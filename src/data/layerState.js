@@ -450,6 +450,12 @@ const OPTION_GROUPS = Object.freeze({
       dots: 'd',
     }),
   ]),
+  'weather-aurora': Object.freeze([
+    enumOption('opacity', 'o', 'strong', ['light', 'strong'], {
+      light: 'l',
+      strong: 's',
+    }),
+  ]),
   'weather-lightning': Object.freeze([
     enumOption('opacity', 'o', 'strong', ['light', 'strong'], {
       light: 'l',
@@ -934,6 +940,12 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     token: 'j',
     disposition: 'enabled+options',
     optionOwner: 'transit',
+  }),
+  Object.freeze({
+    id: 'weather-aurora',
+    token: '00',
+    disposition: 'enabled+options',
+    optionOwner: 'weather-aurora',
   }),
   Object.freeze({
     id: 'weather-cyclones',
