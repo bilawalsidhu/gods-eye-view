@@ -6478,7 +6478,21 @@
       "src/data/norwayTrainLines.js",
       "src/layers/transit/categories.js",
       "src/layers/transit/controls.js",
-      "src/maps/labelNames.js"
+      "src/maps/labelNames.js",
+      "src/data/unavailableRetry.js",
+      "src/sources/retryAfter.js",
+      "src/sources/proxyRows.js",
+      "src/sources/httpUrl.js",
+      "src/data/fnv1a.js",
+      "src/data/satelliteViews.js",
+      "src/data/satelliteDotArt.js",
+      "src/data/satelliteViews.json",
+      "src/layers/satellites/viewSprites.js",
+      "src/data/vesselViews.js",
+      "src/data/vesselViews.json",
+      "src/layers/aurora/rendering.js",
+      "src/layers/aurora/source.js",
+      "src/layers/aurora/index.js"
     ],
     "external": [
       "hls.js",
@@ -7443,7 +7457,9 @@
       "src/data/norwayTrainLines.js",
       "src/layers/transit/categories.js",
       "src/layers/transit/controls.js",
-      "src/maps/labelNames.js"
+      "src/maps/labelNames.js",
+      "src/layers/aurora/rendering.js",
+      "src/layers/aurora/index.js"
     ],
     "external": [
       "hls.js",
