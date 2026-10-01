@@ -2307,6 +2307,7 @@
   "ui-styles": {
     "exports": ["./ui/styles"],
     "modules": [
+      "src/ui/styles/temperature.css",
       "src/ui/styles.js",
       "src/ui/styles/bhote-koshi.css",
       "src/ui/styles/cctv.css",
@@ -5408,6 +5409,24 @@
     ],
     "modules": [
       "src/data/cctvFrameTime.js",
+      "src/app/layers/temperature.js",
+      "src/layers/temperature/controls.js",
+      "src/layers/temperature/dates.js",
+      "src/layers/temperature/index.js",
+      "src/layers/temperature/ingestion.js",
+      "src/layers/temperature/lifecycle.js",
+      "src/layers/temperature/playback.js",
+      "src/layers/temperature/filmstrip.js",
+      "src/layers/temperature/indicator.js",
+      "src/layers/temperature/policy.js",
+      "src/layers/temperature/source.js",
+      "src/layers/temperature/state.js",
+      "src/layers/temperature/probe.js",
+      "src/layers/temperature/scale.js",
+      "src/layers/temperature/colormap.js",
+      "src/layers/temperature/sampler.js",
+      "src/layers/temperature/sampling.js",
+      "src/layers/temperature/tiles.js",
       "src/data/flightLevelRule.js",
       "src/app/openingState.js",
       "src/data/floorPins.js",
@@ -7194,6 +7213,24 @@
     "exports": ["./application/layers"],
     "modules": [
       "src/data/cctvFrameTime.js",
+      "src/app/layers/temperature.js",
+      "src/layers/temperature/controls.js",
+      "src/layers/temperature/dates.js",
+      "src/layers/temperature/index.js",
+      "src/layers/temperature/ingestion.js",
+      "src/layers/temperature/lifecycle.js",
+      "src/layers/temperature/playback.js",
+      "src/layers/temperature/filmstrip.js",
+      "src/layers/temperature/indicator.js",
+      "src/layers/temperature/policy.js",
+      "src/layers/temperature/source.js",
+      "src/layers/temperature/state.js",
+      "src/layers/temperature/probe.js",
+      "src/layers/temperature/scale.js",
+      "src/layers/temperature/colormap.js",
+      "src/layers/temperature/sampler.js",
+      "src/layers/temperature/sampling.js",
+      "src/layers/temperature/tiles.js",
       "src/data/flightLevelRule.js",
       "scripts/qa-street-level.mjs",
       "src/annotations/annotationPalette.js",
@@ -11621,5 +11658,37 @@
       "src/layers/cctv/videoPlayback.js"
     ],
     "external": ["satellite.js", "hls.js"]
+  },
+  "temperature-layer": {
+    "exports": ["./layers/temperature"],
+    "modules": [
+      "src/layers/temperature/controls.js",
+      "src/layers/temperature/dates.js",
+      "src/layers/temperature/index.js",
+      "src/layers/temperature/ingestion.js",
+      "src/layers/temperature/lifecycle.js",
+      "src/layers/temperature/playback.js",
+      "src/layers/temperature/filmstrip.js",
+      "src/layers/temperature/indicator.js",
+      "src/layers/temperature/policy.js",
+      "src/layers/temperature/source.js",
+      "src/layers/temperature/state.js",
+      "src/layers/temperature/scale.js",
+      "src/layers/temperature/colormap.js",
+      "src/layers/temperature/sampler.js",
+      "src/layers/temperature/sampling.js",
+      "src/layers/temperature/tiles.js",
+      "src/data/inputOwnership.js"
+    ],
+    "external": ["cesium"]
+  },
+  "temperature-source": {
+    "exports": ["./layers/temperature/source"],
+    "modules": [
+      "src/layers/temperature/dates.js",
+      "src/layers/temperature/policy.js",
+      "src/layers/temperature/source.js"
+    ],
+    "external": []
   }
 }
