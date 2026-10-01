@@ -294,6 +294,7 @@ export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
     other: true,
   }),
   'local-firms': Object.freeze({ minFrp: 0, confidence: 'all' }),
+  magnetosphere: Object.freeze({ opacity: 'strong' }),
   traffic: Object.freeze({
     roadMode: null,
     lines: false,

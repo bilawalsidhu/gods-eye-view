@@ -288,16 +288,16 @@ test('production registry is exact, canonical, and rejects incomplete contracts'
       alpha: '9',
       bravo: '00',
     }),
-    '01',
+    '03',
   );
   const digitsExhausted = {
     ...beforeNews,
     ...Object.fromEntries([...'9'].map((digit) => [`prior-${digit}`, digit])),
   };
-  assert.equal(nextLayerStateToken(digitsExhausted), '00');
+  assert.equal(nextLayerStateToken(digitsExhausted), '01');
   assert.equal(
-    nextLayerStateToken({ ...digitsExhausted, retired: '00', used: '01' }),
-    '02',
+    nextLayerStateToken({ ...digitsExhausted, retired: '01', used: '02' }),
+    '03',
   );
   assert.equal(
     nextLayerStateToken({
@@ -355,11 +355,12 @@ test('production registry is exact, canonical, and rejects incomplete contracts'
         ...beforeNews,
         future: '01',
       }),
-    /next free token 00/,
+    /next free token 01/,
   );
   const beforeLastDigit = { ...digitsExhausted };
   delete beforeLastDigit['prior-9'];
   delete beforeLastDigit['wildlife-sightings'];
+  delete beforeLastDigit['magnetosphere'];
   assert.equal(
     validateLayerStateAllocations(beforeLastDigit, {
       ...beforeLastDigit,
@@ -371,8 +372,8 @@ test('production registry is exact, canonical, and rejects incomplete contracts'
   assert.equal(
     validateLayerStateAllocations(digitsExhausted, {
       ...digitsExhausted,
-      pairB: '01',
-      pairA: '00',
+      pairB: '02',
+      pairA: '01',
     }),
     true,
   );
@@ -382,7 +383,7 @@ test('production registry is exact, canonical, and rejects incomplete contracts'
         { ...beforeNews, merged: '9' },
         { ...beforeNews, merged: '9', competing: '9' },
       ),
-    /next free token 00/,
+    /next free token 02/,
   );
   assert.throws(
     () => validateLayerStateAllocations({ future: '00' }, { future: '01' }),
