@@ -230,6 +230,22 @@ const layers = [
     },
   },
   {
+    id: 'air-quality',
+    aliases: ['aqi', 'air pollution', 'smog', 'smoke'],
+    context: false,
+    query: {
+      fields: {
+        usAqi: ['n'],
+        band: ['t'],
+        pm25: ['n', 'ug/m3'],
+        pm10: ['n', 'ug/m3'],
+        ozone: ['n', 'ug/m3'],
+        timeMs: ['ms'],
+      },
+      viewportLoaded: true,
+    },
+  },
+  {
     id: 'earthquakes',
     aliases: ['quakes', 'seismic'],
     context: false,

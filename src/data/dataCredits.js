@@ -168,6 +168,12 @@ export const DATA_CREDITS = [
       '<a href="https://odin.ornl.gov/" target="_blank" rel="noopener">ORNL ODIN</a> (participating utilities only)',
   },
   {
+    key: 'open-meteo-air-quality',
+    html:
+      'Air quality: ' +
+      '<a href="https://open-meteo.com/en/licence" target="_blank" rel="noopener">Open-Meteo.com</a> (CAMS model, CC BY 4.0)',
+  },
+  {
     key: 'faa-tfr',
     html:
       'Flight restrictions: ' +

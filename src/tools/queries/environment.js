@@ -1,5 +1,5 @@
 /**
- * Environment queries: weather, regional briefs, cyclones, fire perimeters,
+ * Environment queries: weather, air quality, regional briefs, cyclones, fire perimeters,
  * terrain height, mapped military sites and map features.
  */
 
@@ -16,6 +16,7 @@ import {
   resolvePoint,
 } from '../area.js';
 import { LIMIT_SCHEMA, capRows, countNoun, isoTime } from '../results.js';
+import { AQI_BANDS } from '../../layers/airQuality/records.js';
 
 const MAX_TERRAIN_POINTS = 20;
 const MAX_SITE_BOX_DEGREES = 10;
@@ -85,6 +86,56 @@ function describeWeather(row) {
   ].filter(Boolean);
   return parts.join(', ') || 'conditions unknown';
 }
+
+export const getAirQuality = defineTool({
+  name: 'get_air_quality',
+  title: 'Current air quality',
+  description:
+    'Modelled current air quality at a location: US AQI with its EPA band, ' +
+    'PM2.5, PM10 and ozone in micrograms per cubic metre. Values come from ' +
+    'the CAMS atmospheric model via Open-Meteo at roughly 10-40 km ' +
+    'resolution; they are not readings from a local sensor.',
+  inputSchema: {
+    type: 'object',
+    properties: { location: POINT_SCHEMA },
+    required: ['location'],
+    additionalProperties: false,
+  },
+  requires: ['airQuality'],
+  async run(args, { services, signal }) {
+    const point = await resolvePoint(args.location, { services, signal });
+    const [row] = await services.airQuality.getPoints({
+      points: [{ lat: round(point.lat, 2), lon: round(point.lon, 2) }],
+      signal,
+    });
+    if (!row || row.band < 0)
+      throw new ToolError(
+        'not_found',
+        `No modelled air quality is available at ${point.label}`,
+      );
+    const band = AQI_BANDS[row.band].label;
+    return {
+      summary: `Air quality at ${point.label}: US AQI ${Math.round(row.usAqi)} (${band}), modelled.`,
+      data: {
+        location: point,
+        view: suggestView(services, {
+          point: { lat: point.lat, lon: point.lon },
+          altitudeM: 300_000,
+          layers: ['air-quality'],
+        }),
+        air_quality: {
+          us_aqi: row.usAqi,
+          band,
+          pm2_5_ugm3: row.pm25,
+          pm10_ugm3: row.pm10,
+          ozone_ugm3: row.ozone,
+          valid_time: isoTime(row.timeMs),
+        },
+        attribution: 'Open-Meteo.com (CAMS model), CC BY 4.0',
+      },
+    };
+  },
+});
 
 export const getWeather = defineTool({
   name: 'get_weather',

@@ -1,5 +1,10 @@
 # Changelog
 
+- New **Air Quality** layer in the Weather group: modelled US AQI (CAMS via
+  Open-Meteo) sampled on a grid across the view and coloured by EPA band.
+  Keyless. Adds the `get_air_quality` query tool. Share token `9`, the last
+  single digit; the next layer takes `00`.
+
 - New **Power Outages (US)** layer in the Infrastructure group: customers
   without power by county from ORNL ODIN, sized and coloured by count. Keyless.
   Covers participating utilities only. Adds the `get_power_outages` query

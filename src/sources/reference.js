@@ -1,5 +1,6 @@
 import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
 import { createUsgsVolcanoSource } from '../layers/volcanoes/source.js';
+import { createOpenMeteoAirQualitySource } from '../layers/airQuality/source.js';
 import { createOdinOutageSource } from '../layers/powerOutages/source.js';
 import { createTsunamiSource } from '../layers/tsunami/source.js';
 import { createFaaAirspaceSource } from '../layers/airspace/source.js';
@@ -12,6 +13,7 @@ export function createReferenceSources() {
   return {
     earthquakes: createUsgsEarthquakeSource(),
     volcanoes: createUsgsVolcanoSource(),
+    'air-quality': createOpenMeteoAirQualitySource(),
     'power-outages': createOdinOutageSource(),
     tsunami: createTsunamiSource(),
     airspace: createFaaAirspaceSource(),

@@ -46,6 +46,7 @@ export const CATALOG_SOURCE_CONTRACTS = Object.freeze({
   cyclones: contract(['weather-cyclones'], ['getSnapshot']),
   earthquakes: contract(['earthquakes'], ['getSnapshot']),
   volcanoes: contract(['volcanoes'], ['getSnapshot']),
+  'air-quality': contract(['air-quality'], ['getPoints']),
   'power-outages': contract(['power-outages'], ['getSnapshot']),
   tsunami: contract(['tsunami'], ['getSnapshot']),
   airspace: contract(['airspace'], ['getSnapshot']),

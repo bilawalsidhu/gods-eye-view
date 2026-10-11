@@ -366,6 +366,7 @@
   "src/layers/airspace/airspace.test.mjs",
   "src/layers/alerts/alerts.test.mjs",
   "src/layers/tsunami/tsunami.test.mjs",
+  "src/layers/airQuality/airQuality.test.mjs",
   "src/layers/powerOutages/powerOutages.test.mjs",
   "src/layers/perimeters/index.js",
   "src/layers/perimeters/records.js",
