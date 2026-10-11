@@ -19,6 +19,8 @@ import {
   loadCalgarySourcesFromOpenData,
   loadDelDOTSourcesFromOpenData,
   loadVegvesenSourcesFromOpenData,
+  loadColoradoSourcesFromOpenData,
+  loadAlaskaSourcesFromOpenData,
 } from './sources.js';
 
 /** Env kill switch: unset or anything but "0" means enabled. */
@@ -97,6 +99,16 @@ const LIVE_PACKS = [
     name: 'vegvesen',
     enabled: () => envEnabled('CCTV_VEGVESEN_ENABLED'),
     load: loadVegvesenSourcesFromOpenData,
+  },
+  {
+    name: 'colorado',
+    enabled: () => envEnabled('CCTV_COLORADO_ENABLED'),
+    load: loadColoradoSourcesFromOpenData,
+  },
+  {
+    name: 'alaska',
+    enabled: () => envEnabled('CCTV_ALASKA_ENABLED'),
+    load: loadAlaskaSourcesFromOpenData,
   },
 ];
 /**

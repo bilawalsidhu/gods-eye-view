@@ -299,3 +299,53 @@ export const CCTV_MEDIA_FETCH_TIMEOUT_MS = 15 * 1000;
 export const CCTV_MEDIA_IDLE_TIMEOUT_MS = 30 * 1000;
 /** Declared size ceiling for fixed media responses. */
 export const CCTV_MEDIA_MAX_BODY_BYTES = 64 * 1024 * 1024;
+
+/** Colorado (COtrip): one keyless statewide JSON catalog published for the
+ * COtrip traveller site. Frames are stills on the catalog's own camera host;
+ * the live HLS views the catalog also lists are not registered. */
+export const COLORADO_CAMERAS_URL =
+  'https://cotg.carsprogram.org/cameras_v1/api/cameras';
+/** The only origin Colorado camera frames may come from. */
+export const COLORADO_IMAGE_ORIGIN = 'https://cocam.carsprogram.org';
+export const DEFAULT_COLORADO_MAX_SOURCES = 400;
+/** Hard ceiling on the Colorado catalog body (~0.7 MB for ~1,040 cameras). */
+export const COLORADO_MAX_CATALOG_BYTES = 8 * 1024 * 1024;
+export const COLORADO_ANCHORS = [
+  { lat: 39.7392, lon: -104.9903 }, // Denver
+  { lat: 38.8339, lon: -104.8214 }, // Colorado Springs
+  { lat: 40.5853, lon: -105.0844 }, // Fort Collins
+  { lat: 39.6806, lon: -105.9 }, // Eisenhower Tunnel (I-70 mountain corridor)
+  { lat: 39.0639, lon: -108.5506 }, // Grand Junction
+  { lat: 38.2544, lon: -104.6091 }, // Pueblo
+];
+/** One flat prior for a state that runs from ~1,000 m to passes above
+ * 3,600 m; the client's ground snap corrects it where 3D tiles resolve. */
+export const COLORADO_GROUND_ELEVATION_M = 1900;
+
+/** Alaska 511 (ADOT&PF): the camera list the public 511 site itself loads.
+ * The documented `/api/v2/get/cameras` endpoint needs a developer key; this
+ * list is keyless but undocumented, so the pack has its own kill switch. The
+ * list answers at most 100 sites per request and is paged with `start`. */
+export const ALASKA_511_ORIGIN = 'https://511.alaska.gov';
+export const ALASKA_511_PAGE_SIZE = 100;
+/** Pages fetched per refresh; 130 sites exist, so this leaves headroom. */
+export const ALASKA_511_MAX_PAGES = 5;
+export const ALASKA_511_CAMERAS_URL = (start) =>
+  `${ALASKA_511_ORIGIN}/List/GetData/Cameras?query=${encodeURIComponent(
+    JSON.stringify({
+      columns: [],
+      start,
+      length: ALASKA_511_PAGE_SIZE,
+    }),
+  )}&lang=en`;
+/** Frames: `<origin><imageId>`. Image ids are synthesized into this origin
+ * rather than read from the payload, so no upstream field can steer the frame
+ * proxy off-host. */
+export const ALASKA_511_IMAGE_ORIGIN = `${ALASKA_511_ORIGIN}/map/Cctv/`;
+export const DEFAULT_ALASKA_MAX_SOURCES = 300;
+export const ALASKA_MAX_CATALOG_BYTES = 4 * 1024 * 1024;
+export const ALASKA_ANCHORS = [
+  { lat: 61.2181, lon: -149.9003 }, // Anchorage
+  { lat: 64.8378, lon: -147.7164 }, // Fairbanks
+  { lat: 58.3019, lon: -134.4197 }, // Juneau
+];

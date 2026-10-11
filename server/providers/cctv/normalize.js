@@ -367,6 +367,28 @@ export function isLikelyCalgaryCoordinate(lat, lon) {
   );
 }
 
+/** Colorado's state rectangle, with slack for border cameras. */
+export function isLikelyColoradoCoordinate(lat, lon) {
+  return (
+    isPlausibleLatLon(lat, lon) &&
+    lat >= 36.9 &&
+    lat <= 41.1 &&
+    lon >= -109.15 &&
+    lon <= -101.95
+  );
+}
+
+/** Alaska, mainland and the Aleutians east of the antimeridian. */
+export function isLikelyAlaskaCoordinate(lat, lon) {
+  return (
+    isPlausibleLatLon(lat, lon) &&
+    lat >= 51.0 &&
+    lat <= 71.6 &&
+    lon >= -180 &&
+    lon <= -129.9
+  );
+}
+
 /** Mainland Norway, with slack for the coast and the Finnmark border. */
 export function isLikelyNorwayCoordinate(lat, lon) {
   return (

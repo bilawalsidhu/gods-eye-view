@@ -65,6 +65,19 @@ import {
   DEFAULT_VEGVESEN_MAX_SOURCES,
   VEGVESEN_MAX_CATALOG_BYTES,
   NORWAY_ANCHORS,
+  COLORADO_CAMERAS_URL,
+  COLORADO_IMAGE_ORIGIN,
+  DEFAULT_COLORADO_MAX_SOURCES,
+  COLORADO_MAX_CATALOG_BYTES,
+  COLORADO_ANCHORS,
+  COLORADO_GROUND_ELEVATION_M,
+  ALASKA_511_CAMERAS_URL,
+  ALASKA_511_IMAGE_ORIGIN,
+  ALASKA_511_PAGE_SIZE,
+  ALASKA_511_MAX_PAGES,
+  DEFAULT_ALASKA_MAX_SOURCES,
+  ALASKA_MAX_CATALOG_BYTES,
+  ALASKA_ANCHORS,
 } from './constants.js';
 import {
   toFiniteNumber,
@@ -83,6 +96,8 @@ import {
   isLikelyNswCoordinate,
   isLikelyCalgaryCoordinate,
   isLikelyNorwayCoordinate,
+  isLikelyColoradoCoordinate,
+  isLikelyAlaskaCoordinate,
   cameraDisplayCode,
   rowArrayToObject,
   prioritizeSources,
@@ -1858,6 +1873,284 @@ export async function loadVegvesenSourcesFromOpenData() {
   } catch (error) {
     console.warn(
       '[CCTV] Vegvesen camera download error:',
+      error?.message || error,
+    );
+    return [];
+  }
+}
+
+/**
+ * Pin a COtrip frame URL to the catalog's camera host.
+ *
+ * @param {unknown} raw - A view `url` or `videoPreviewUrl`.
+ * @returns {?string} The accepted HTTPS frame URL, or null.
+ */
+export function normalizeColoradoImageUrl(raw) {
+  let parsed;
+  try {
+    parsed = new URL(String(raw ?? '').trim());
+  } catch {
+    return null;
+  }
+  if (
+    parsed.origin !== COLORADO_IMAGE_ORIGIN ||
+    parsed.username ||
+    parsed.password ||
+    parsed.search ||
+    parsed.hash ||
+    !/^(?:\/[A-Za-z0-9_-][A-Za-z0-9_.-]*){1,4}$/.test(parsed.pathname)
+  )
+    return null;
+  return parsed.href;
+}
+
+/**
+ * One COtrip catalog row -> one catalog source, or null.
+ *
+ * A camera lists one or more views. A `STILL_IMAGE` view's `url` is the
+ * frame; a `WMP` (live video) view carries its still as `videoPreviewUrl`.
+ * The first view with an accepted still is the camera. Route names carry an
+ * unambiguous travel token ("I-70 MP 227.00 EB"), which sets the heading.
+ *
+ * @param {object} record - One element of the COtrip cameras array.
+ * @returns {?object}
+ */
+export function coloradoCameraToSource(record) {
+  if (!record || typeof record !== 'object') return null;
+  if (record.active === false || record.public === false) return null;
+  const rawId = String(record.id ?? '').trim();
+  if (!/^[0-9]{1,12}$/.test(rawId)) return null;
+  const lat = toFiniteNumber(record?.location?.latitude);
+  const lon = toFiniteNumber(record?.location?.longitude);
+  if (!isLikelyColoradoCoordinate(lat, lon)) return null;
+
+  let imageUrl = null;
+  for (const view of Array.isArray(record.views) ? record.views : []) {
+    imageUrl = normalizeColoradoImageUrl(
+      view?.type === 'STILL_IMAGE' ? view?.url : view?.videoPreviewUrl,
+    );
+    if (imageUrl) break;
+  }
+  if (!imageUrl) return null;
+
+  const cameraId = `co-${rawId}`;
+  const name = String(record.name ?? '').trim() || `COtrip Camera ${rawId}`;
+  const owner = String(record?.cameraOwner?.name ?? '').trim();
+  const heading = directionToHeading(name);
+  const hasHeading = Number.isFinite(heading);
+  return {
+    id: cameraId,
+    name,
+    city: 'Colorado',
+    cityId: 'colorado',
+    provider:
+      owner && owner !== 'Colorado DOT' ? `COtrip (${owner})` : 'COtrip',
+    lat,
+    lon,
+    headingDeg: hasHeading ? heading : fallbackHeadingFromId(cameraId),
+    headingConfidence: hasHeading ? 'high' : 'low',
+    pitchDeg: hasHeading ? -24 : -18,
+    fovDeg: hasHeading ? 56 : 44,
+    rangeM: hasHeading ? 210 : 145,
+    mountHeightM: hasHeading ? 10 : 8,
+    groundElevationM: COLORADO_GROUND_ELEVATION_M,
+    feedType: 'image',
+    url: imageUrl,
+    snapshotUrl: imageUrl,
+    sourceKind: 'colorado-cotrip',
+    license: 'Public COtrip traveller camera (Colorado DOT and partners)',
+    code: cameraDisplayCode(name.toUpperCase()),
+  };
+}
+
+/**
+ * Fetch Colorado traveller cameras from the keyless COtrip catalog. Frames are
+ * stills on cocam.carsprogram.org.
+ *
+ * @returns {Promise<Array<object>>} Normalized camera source objects.
+ */
+export async function loadColoradoSourcesFromOpenData() {
+  try {
+    const resp = await fetch(COLORADO_CAMERAS_URL, {
+      headers: { Accept: 'application/json' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(CCTV_SOURCE_FETCH_TIMEOUT_MS),
+    });
+    if (!resp.ok) {
+      console.warn('[CCTV] Colorado camera download failed:', resp.status);
+      try {
+        await resp.body?.cancel();
+      } catch {
+        /* no-op */
+      }
+      return [];
+    }
+    const rows = await readResponseJsonCapped(resp, COLORADO_MAX_CATALOG_BYTES);
+    if (!Array.isArray(rows)) return [];
+    const cameras = [];
+    const seen = new Set();
+    for (const record of rows) {
+      const camera = coloradoCameraToSource(record);
+      if (!camera || seen.has(camera.id)) continue;
+      seen.add(camera.id);
+      cameras.push(camera);
+    }
+    const maxRaw = Number(
+      process.env.CCTV_COLORADO_MAX_SOURCES || DEFAULT_COLORADO_MAX_SOURCES,
+    );
+    const maxCount = Number.isFinite(maxRaw)
+      ? Math.max(8, Math.min(1200, Math.floor(maxRaw)))
+      : DEFAULT_COLORADO_MAX_SOURCES;
+    const prioritized = prioritizeSources(cameras, maxCount, COLORADO_ANCHORS);
+    console.log(
+      `[CCTV] Loaded Colorado camera sources: ${cameras.length} (using nearest ${prioritized.length})`,
+    );
+    return prioritized;
+  } catch (error) {
+    console.warn(
+      '[CCTV] Colorado camera download error:',
+      error?.message || error,
+    );
+    return [];
+  }
+}
+
+/** Parse the `POINT (lon lat)` text the Alaska 511 list publishes. */
+function alaskaSiteCoordinates(row) {
+  const match = /^POINT\s*\(\s*(-?[0-9.]+)\s+(-?[0-9.]+)\s*\)$/.exec(
+    String(row?.latLng?.geography?.wellKnownText ?? '').trim(),
+  );
+  if (!match) return null;
+  const lon = toFiniteNumber(match[1]);
+  const lat = toFiniteNumber(match[2]);
+  return isLikelyAlaskaCoordinate(lat, lon) ? { lat, lon } : null;
+}
+
+/**
+ * One Alaska 511 camera site -> one catalog source per usable view.
+ *
+ * A site lists up to eight fixed views that share its position; each view is
+ * one camera here, as with Fintraffic presets. Only the site carries a travel
+ * direction, so a single-view site takes it as a heading and a multi-view site
+ * falls back to the id hash, which fans the gizmos apart.
+ *
+ * @param {object} row - One element of the list response's `data` array.
+ * @returns {Array<object>}
+ */
+export function alaskaSiteToSources(row) {
+  if (!row || typeof row !== 'object' || row.visible === false) return [];
+  const coordinates = alaskaSiteCoordinates(row);
+  if (!coordinates) return [];
+  const views = (Array.isArray(row.images) ? row.images : []).filter(
+    (image) =>
+      image &&
+      !image.disabled &&
+      !image.blocked &&
+      /^[0-9]{1,9}$/.test(String(image.id ?? '')) &&
+      !/^test data$/i.test(String(image.description ?? '').trim()),
+  );
+  // "(#12)" is the site's list index, not part of the place name.
+  const place =
+    String(row.location ?? row.roadway ?? '')
+      .replace(/\s*\(#\d+\)\s*$/, '')
+      .trim() || 'Alaska 511 Camera';
+  const siteHeading =
+    views.length === 1 ? directionToHeading(row.direction, true) : NaN;
+  return views.map((image, index) => {
+    const imageId = String(image.id);
+    const cameraId = `ak-${imageId}`;
+    const imageUrl = `${ALASKA_511_IMAGE_ORIGIN}${imageId}`;
+    const hasHeading = Number.isFinite(siteHeading);
+    const name = views.length > 1 ? `${place} - View ${index + 1}` : place;
+    return {
+      id: cameraId,
+      name,
+      city: 'Alaska',
+      cityId: 'alaska',
+      provider: 'Alaska 511',
+      lat: coordinates.lat,
+      lon: coordinates.lon,
+      headingDeg: hasHeading ? siteHeading : fallbackHeadingFromId(cameraId),
+      headingConfidence: hasHeading ? 'high' : 'low',
+      pitchDeg: hasHeading ? -24 : -18,
+      fovDeg: hasHeading ? 56 : 44,
+      rangeM: hasHeading ? 210 : 145,
+      mountHeightM: hasHeading ? 10 : 8,
+      // Estimated prior; client ground resolution owns placement.
+      groundElevationM: 50,
+      feedType: 'image',
+      url: imageUrl,
+      snapshotUrl: imageUrl,
+      sourceKind: 'alaska-511',
+      license: 'Public Alaska 511 traveller camera (ADOT&PF)',
+      code: cameraDisplayCode(place.toUpperCase()),
+    };
+  });
+}
+
+/**
+ * Fetch Alaska 511 cameras from the list the public 511 site loads. Keyless
+ * but undocumented, so a changed response shape yields an empty pack rather
+ * than a guess. Frames are stills on 511.alaska.gov/map/Cctv/.
+ *
+ * @returns {Promise<Array<object>>} Normalized camera source objects.
+ */
+export async function loadAlaskaSourcesFromOpenData() {
+  try {
+    const cameras = [];
+    const seen = new Set();
+    for (let page = 0; page < ALASKA_511_MAX_PAGES; page++) {
+      const resp = await fetch(
+        ALASKA_511_CAMERAS_URL(page * ALASKA_511_PAGE_SIZE),
+        {
+          headers: { Accept: 'application/json' },
+          redirect: 'error',
+          signal: AbortSignal.timeout(CCTV_SOURCE_FETCH_TIMEOUT_MS),
+        },
+      );
+      if (!resp.ok) {
+        console.warn('[CCTV] Alaska 511 camera download failed:', resp.status);
+        try {
+          await resp.body?.cancel();
+        } catch {
+          /* no-op */
+        }
+        break;
+      }
+      const payload = await readResponseJsonCapped(
+        resp,
+        ALASKA_MAX_CATALOG_BYTES,
+      );
+      const rows = Array.isArray(payload?.data) ? payload.data : [];
+      for (const row of rows) {
+        for (const camera of alaskaSiteToSources(row)) {
+          if (seen.has(camera.id)) continue;
+          seen.add(camera.id);
+          cameras.push(camera);
+        }
+      }
+      const total = Number(payload?.recordsTotal);
+      if (
+        rows.length < ALASKA_511_PAGE_SIZE ||
+        !Number.isFinite(total) ||
+        (page + 1) * ALASKA_511_PAGE_SIZE >= total
+      )
+        break;
+    }
+    const maxRaw = Number(
+      process.env.CCTV_ALASKA_MAX_SOURCES || DEFAULT_ALASKA_MAX_SOURCES,
+    );
+    const maxCount = Number.isFinite(maxRaw)
+      ? Math.max(8, Math.min(800, Math.floor(maxRaw)))
+      : DEFAULT_ALASKA_MAX_SOURCES;
+    const prioritized = prioritizeSources(cameras, maxCount, ALASKA_ANCHORS);
+    console.log(
+      `[CCTV] Loaded Alaska 511 camera sources: ${cameras.length} (using nearest ${prioritized.length})`,
+    );
+    return prioritized;
+  } catch (error) {
+    console.warn(
+      '[CCTV] Alaska 511 camera download error:',
       error?.message || error,
     );
     return [];

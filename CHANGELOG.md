@@ -1,5 +1,13 @@
 # Changelog
 
+- CCTV gains two keyless US packs: Colorado (COtrip, ~1,040 cameras, stills
+  pinned to `cocam.carsprogram.org`) and Alaska (Alaska 511, one camera per
+  site view, frames built on `511.alaska.gov/map/Cctv/`). Each has a kill
+  switch and cap (`CCTV_COLORADO_ENABLED`, `CCTV_COLORADO_MAX_SOURCES`,
+  `CCTV_ALASKA_ENABLED`, `CCTV_ALASKA_MAX_SOURCES`). The Alaska list is the
+  undocumented one the public 511 site loads, because the documented API needs
+  a key.
+
 - Treat explicitly current, complete empty vessel coverage as a successful update,
   clearing obsolete contacts while retaining stale or incomplete snapshots.
 
