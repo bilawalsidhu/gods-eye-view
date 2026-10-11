@@ -17,6 +17,12 @@ import {
   thinEvenly,
 } from '../results.js';
 
+import {
+  TFR_TYPES,
+  tfrLimitsText,
+  tfrStatus,
+} from '../../layers/airspace/records.js';
+
 const ICAO24_SCHEMA = Object.freeze({
   type: 'string',
   pattern: '^[0-9a-fA-F]{6}$',
@@ -382,6 +388,91 @@ export const getAircraftInfo = defineTool({
     return {
       summary: `${summary.charAt(0).toUpperCase()}${summary.slice(1)}.`,
       data: { aircraft, route: flight },
+    };
+  },
+});
+
+export const getFlightRestrictions = defineTool({
+  name: 'get_flight_restrictions',
+  title: 'US temporary flight restrictions',
+  description:
+    'FAA temporary flight restrictions (TFRs) over the United States: outline ' +
+    'centre, category (security, VIP, hazards, space operations, air shows and ' +
+    'sports, UAS public gathering), floor and ceiling with their reference ' +
+    '(AGL or MSL), and effective period. By default only restrictions in ' +
+    'effect now are returned; set include_upcoming for those not yet in ' +
+    'effect. A restriction with no published period is a standing one and ' +
+    'counts as in effect. Restrictions with a daily schedule are reported for ' +
+    'their whole published period. United States only. Not for navigation.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      area: AREA_SCHEMA,
+      type: { type: 'string', enum: [...TFR_TYPES] },
+      include_upcoming: { type: 'boolean' },
+      limit: LIMIT_SCHEMA,
+    },
+    additionalProperties: false,
+  },
+  requires: ['airspace'],
+  async run(args, { services, signal }) {
+    const area = args.area
+      ? await resolveArea(args.area, { services, signal })
+      : null;
+    const nowMs = Date.now();
+    const all = await services.airspace.getSnapshot({ signal });
+    const restrictions = all
+      .map((row) => ({ row, status: tfrStatus(row, nowMs) }))
+      .filter(
+        ({ row, status }) =>
+          (status === 'active' ||
+            (status === 'upcoming' && args.include_upcoming === true)) &&
+          (!args.type || row.type === args.type) &&
+          (!area || areaContains(area, row)),
+      )
+      .sort(
+        (a, b) =>
+          (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1) ||
+          (a.row.effectiveMs ?? 0) - (b.row.effectiveMs ?? 0) ||
+          a.row.stableId.localeCompare(b.row.stableId),
+      );
+    const result = capRows(restrictions, args.limit);
+    const active = restrictions.filter(({ status }) => status === 'active');
+    const where = area ? ` in ${area.label}` : ' over the United States';
+    const upcoming = restrictions.length - active.length;
+    return {
+      summary: `${countNoun(active.length, 'flight restriction')} in effect${where}${upcoming ? `, ${upcoming} upcoming` : ''}.`,
+      data: {
+        view: suggestView(
+          services,
+          area
+            ? { area, layers: ['airspace'] }
+            : {
+                point: { lat: 39, lon: -96 },
+                altitudeM: 8_000_000,
+                layers: ['airspace'],
+              },
+        ),
+        ...result,
+        rows: result.rows.map(({ row, status }) => ({
+          id: row.stableId,
+          notam: row.notamId,
+          type: row.type,
+          title: row.title,
+          state: row.state,
+          status,
+          limits: tfrLimitsText(row),
+          lower_ft: row.lowerFt,
+          lower_reference: row.lowerRef,
+          upper_ft: row.upperFt,
+          upper_reference: row.upperRef,
+          effective_time: isoTime(row.effectiveMs),
+          expire_time: isoTime(row.expireMs),
+          lat: row.lat,
+          lon: row.lon,
+          url: row.url,
+        })),
+      },
     };
   },
 });

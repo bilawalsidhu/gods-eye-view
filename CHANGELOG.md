@@ -1,5 +1,34 @@
 # Changelog
 
+- New **Cross-Layer Alerts** layer in the Utilities group. It fetches nothing:
+  it reads what the layers that are switched on already hold and reports
+  combinations no single layer can see. Emergency squawks (7500, 7600, 7700);
+  aircraft inside a flight restriction in effect; aircraft orbiting (two or
+  more turns inside 20 km within 15 minutes); slow vessels holding over a
+  submarine cable for 20 minutes, away from its landing stations; cameras near
+  strong recent earthquakes, volcanoes at watch or warning and gauges in
+  moderate or major flood. **Camera cueing:** when the aircraft or vessel you
+  are following enters a CCTV camera's view, its feed opens (toggle "Auto-cue
+  cameras"). **Watch zones:** "+ Watch this view" stores the area on screen and
+  alerts when an aircraft, vessel or notable hazard enters it; zones are kept
+  in this browser only. Every alert reports behaviour, not intent: an aircraft
+  inside a restriction may be authorised. Share token `6`.
+
+- Flight records now carry the transponder `squawk` code from both aircraft
+  feeds, exposed to `analyst_query` on the Flights layer.
+
+- New **Airspace TFRs (US)** layer in the Movement group: FAA temporary flight
+  restrictions drawn as 3D volumes from floor to ceiling, coloured by category,
+  on a new keyless `/api/airspace` route. Restrictions in effect are solid;
+  those starting within a day are faint. Adds the `get_flight_restrictions`
+  query tool and `analyst_query` fields. Daily schedules inside a published
+  period are not modelled. Not for navigation. Share token `5`.
+
+- New **Flood Gauges (US)** layer in the Events group: NOAA river gauges at or
+  above action stage, coloured by NWS flood category, with labels on gauges in
+  flood. Keyless. Adds the `get_flood_gauges` query tool and `analyst_query`
+  fields. Observed stages only; forecasts are not shown. Share token `4`.
+
 - New **Volcanoes (US)** layer in the Events group: the USGS Volcano Hazards
   Program catalogue (170 volcanoes) joined with current notices, coloured by
   alert level, with labels on anything above normal. Keyless. Adds the

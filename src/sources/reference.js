@@ -1,5 +1,7 @@
 import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
 import { createUsgsVolcanoSource } from '../layers/volcanoes/source.js';
+import { createFaaAirspaceSource } from '../layers/airspace/source.js';
+import { createNoaaFloodGaugeSource } from '../layers/floodGauges/source.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
 import { createBundledCableSource } from '../layers/submarineCables/bundledSource.js';
 
@@ -8,6 +10,8 @@ export function createReferenceSources() {
   return {
     earthquakes: createUsgsEarthquakeSource(),
     volcanoes: createUsgsVolcanoSource(),
+    airspace: createFaaAirspaceSource(),
+    'flood-gauges': createNoaaFloodGaugeSource(),
     'fire-perimeters': createWfigsPerimeterSource(),
     cables: createBundledCableSource(),
   };

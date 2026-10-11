@@ -1,9 +1,13 @@
-/** Natural hazard queries: earthquakes, volcanoes and active fires. */
+/** Natural hazard queries: earthquakes, volcanoes, floods and active fires. */
 
 import { suggestView } from '../views.js';
 import { defineTool, ToolError } from '../catalog.js';
 import { AREA_SCHEMA, areaContains, resolveArea } from '../area.js';
 import { LIMIT_SCHEMA, capRows, countNoun, isoTime } from '../results.js';
+import {
+  FLOOD_CATEGORIES,
+  floodSeverity,
+} from '../../layers/floodGauges/records.js';
 import {
   VOLCANO_ALERT_LEVELS,
   volcanoConcern,
@@ -148,6 +152,95 @@ export const getVolcanoes = defineTool({
           elevation_m: volcano.elevationM,
           notice_time: isoTime(volcano.noticeTimeMs),
           notice_url: volcano.noticeUrl,
+        })),
+      },
+    };
+  },
+});
+
+export const getFloodGauges = defineTool({
+  name: 'get_flood_gauges',
+  title: 'US river gauges in flood',
+  description:
+    'United States river gauges currently at or above action stage, from the ' +
+    'NOAA National Water Prediction Service, worst flooding first. Categories ' +
+    'rise action, minor, moderate, major; action is near-flood, not flooding. ' +
+    'By default only gauges in flood (minor or worse) are returned; set ' +
+    'min_category to action to include near-flood gauges. Observed stages ' +
+    'only, no forecasts. Covers US states and territories only.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      area: AREA_SCHEMA,
+      min_category: { type: 'string', enum: [...FLOOD_CATEGORIES] },
+      limit: LIMIT_SCHEMA,
+    },
+    additionalProperties: false,
+  },
+  requires: ['floodGauges'],
+  async run(args, { services, signal }) {
+    const area = args.area
+      ? await resolveArea(args.area, { services, signal })
+      : null;
+    const minimum = FLOOD_CATEGORIES.indexOf(args.min_category ?? 'minor') + 1;
+    const all = await services.floodGauges.getSnapshot({ signal });
+    const gauges = all
+      .filter(
+        (gauge) =>
+          (!area || areaContains(area, gauge)) &&
+          floodSeverity(gauge) >= minimum,
+      )
+      .sort(
+        (a, b) =>
+          floodSeverity(b) - floodSeverity(a) || a.lid.localeCompare(b.lid),
+      );
+    const result = capRows(gauges, args.limit);
+    const where = area ? ` in ${area.label}` : ' in the United States';
+    const counts = FLOOD_CATEGORIES.slice()
+      .reverse()
+      .map((category) => [
+        category,
+        gauges.filter((gauge) => gauge.category === category).length,
+      ])
+      .filter(([, count]) => count > 0)
+      .map(([category, count]) => `${count} ${category}`)
+      .join(', ');
+    return {
+      summary: `${countNoun(gauges.length, 'river gauge')} at or above ${FLOOD_CATEGORIES[minimum - 1]} stage${where}${counts ? ` (${counts})` : ''}.`,
+      data: {
+        view: suggestView(
+          services,
+          area
+            ? { area, layers: ['flood-gauges'] }
+            : gauges[0]
+              ? {
+                  point: { lat: gauges[0].lat, lon: gauges[0].lon },
+                  altitudeM: 400_000,
+                  layers: ['flood-gauges'],
+                }
+              : {
+                  point: { lat: 39, lon: -96 },
+                  altitudeM: 8_000_000,
+                  layers: ['flood-gauges'],
+                },
+        ),
+        ...result,
+        rows: result.rows.map((gauge) => ({
+          id: gauge.lid,
+          name: gauge.name,
+          waterbody: gauge.waterbody,
+          state: gauge.state,
+          category: gauge.category,
+          stage: gauge.stage,
+          units: gauge.units,
+          flood_stage: gauge.floodStage,
+          moderate_stage: gauge.moderateStage,
+          major_stage: gauge.majorStage,
+          flow_kcfs: gauge.flowKcfs,
+          lat: gauge.lat,
+          lon: gauge.lon,
+          observed_time: isoTime(gauge.observedAtMs),
+          url: gauge.url,
         })),
       },
     };

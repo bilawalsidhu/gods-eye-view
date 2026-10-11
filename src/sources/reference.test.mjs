@@ -15,6 +15,8 @@ test('reference factories retain compatibility without starting acquisition or s
   assert.deepEqual(Object.keys(first), [
     'earthquakes',
     'volcanoes',
+    'airspace',
+    'flood-gauges',
     'fire-perimeters',
     'cables',
   ]);
@@ -24,6 +26,10 @@ test('reference factories retain compatibility without starting acquisition or s
   assert.equal(typeof first.earthquakes.getSnapshot, 'function');
   assert.notEqual(first.volcanoes, second.volcanoes);
   assert.equal(typeof first.volcanoes.getSnapshot, 'function');
+  assert.notEqual(first.airspace, second.airspace);
+  assert.equal(typeof first.airspace.getSnapshot, 'function');
+  assert.notEqual(first['flood-gauges'], second['flood-gauges']);
+  assert.equal(typeof first['flood-gauges'].getSnapshot, 'function');
   assert.equal(typeof first['fire-perimeters'].getSnapshot, 'function');
   assert.equal(typeof first.cables.fetch, 'function');
   assert.equal(requests, 0);

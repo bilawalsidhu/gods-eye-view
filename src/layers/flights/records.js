@@ -44,6 +44,7 @@ export class FlightRecords {
       ellipsoidAltitudeM: geo_alt,
       category,
       verticalRateMps: vertical_rate,
+      squawk,
     } = observation;
 
     const onGround = on_ground === true;
@@ -222,6 +223,9 @@ export class FlightRecords {
       }),
       turnRateDps: prevMeta?.turnRateDps || 0,
       verticalRate: stickyNumber(vertical_rate, prevMeta?.verticalRate, null),
+      // The code currently set, not sticky: a pilot who resets 7700 is no
+      // longer squawking it.
+      squawk: squawk ?? null,
       // Analyst seam: OpenSky origin_country (state[2]) — additive, sticky
       // like callsign so a transient blank row doesn't blank the field.
       originCountry:

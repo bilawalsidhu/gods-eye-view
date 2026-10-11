@@ -24,6 +24,7 @@ const PANEL_GROUPS = [
       'flights',
       'military',
       'local-adsb',
+      'airspace',
       'ais-live-vessels',
       'traffic',
       'transit',
@@ -50,6 +51,7 @@ const PANEL_GROUPS = [
       'rocket-launches',
       'earthquakes',
       'volcanoes',
+      'flood-gauges',
       'local-firms',
       'fire-perimeters',
     ],
@@ -66,7 +68,7 @@ const PANEL_GROUPS = [
   },
   {
     label: 'Utilities',
-    ids: ['directions', 'radio'],
+    ids: ['alerts', 'directions', 'radio'],
   },
 ];
 const PANEL_ORDER = PANEL_GROUPS.flatMap(({ label, ids }) =>

@@ -150,6 +150,18 @@ export const DATA_CREDITS = [
       '<a href="https://www.usgs.gov/programs/VHP" target="_blank" rel="noopener">U.S. Geological Survey Volcano Hazards Program</a>',
   },
   {
+    key: 'noaa-river-gauges',
+    html:
+      'Flood gauges: ' +
+      '<a href="https://water.noaa.gov/" target="_blank" rel="noopener">NOAA National Water Prediction Service</a>',
+  },
+  {
+    key: 'faa-tfr',
+    html:
+      'Flight restrictions: ' +
+      '<a href="https://tfr.faa.gov/" target="_blank" rel="noopener">FAA Temporary Flight Restrictions</a>. Not for navigation',
+  },
+  {
     key: 'nasa-gibs',
     html:
       'Recent imagery: We acknowledge the use of imagery provided by services from ' +

@@ -45,6 +45,7 @@ const layers = [
     query: {
       fields: {
         ...AIRCRAFT_FIELDS,
+        squawk: ['t'],
         routeOrigin: ['t'],
         routeDestination: ['t'],
       },
@@ -150,6 +151,49 @@ const layers = [
         threat: ['t'],
         region: ['t'],
         noticeTimeMs: ['ms'],
+      },
+    },
+  },
+  {
+    id: 'flood-gauges',
+    aliases: ['flood gauges', 'river gauges', 'flooding', 'river levels'],
+    context: false,
+    query: {
+      fields: {
+        name: ['t'],
+        waterbody: ['t'],
+        state: ['t'],
+        category: ['t'],
+        severity: ['n'],
+        stage: ['n'],
+        floodStage: ['n'],
+        flowKcfs: ['n'],
+        observedAtMs: ['ms'],
+      },
+    },
+  },
+  {
+    id: 'airspace',
+    aliases: [
+      'flight restrictions',
+      'tfrs',
+      'restricted airspace',
+      'no-fly zones',
+    ],
+    context: false,
+    query: {
+      fields: {
+        notamId: ['t'],
+        type: ['t'],
+        title: ['t'],
+        state: ['t'],
+        status: ['t'],
+        lowerFt: ['n', 'ft'],
+        upperFt: ['n', 'ft'],
+        lowerRef: ['t'],
+        upperRef: ['t'],
+        effectiveMs: ['ms'],
+        expireMs: ['ms'],
       },
     },
   },
@@ -371,6 +415,23 @@ const layers = [
     aliases: ['submarine cables', 'undersea cables', 'cables', 'telegeography'],
     context: false,
     noQuery: 'cable records are not loaded for queries',
+  },
+  {
+    id: 'alerts',
+    aliases: ['cross-layer alerts', 'anomalies', 'watch zones'],
+    context: false,
+    query: {
+      fields: {
+        kind: ['t'],
+        severity: ['n'],
+        title: ['t'],
+        detail: ['t'],
+        subjectLayer: ['t'],
+        subjectId: ['t'],
+        relatedLayer: ['t'],
+        firstSeenMs: ['ms'],
+      },
+    },
   },
   {
     // Global Context owns this layer; voice reaches it through

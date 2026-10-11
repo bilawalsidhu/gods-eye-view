@@ -217,7 +217,8 @@ export function createQueries({
    *   military flag + route-plausibility verdict.
    * @returns {{id: string, icao24: string, callsign: string|null, lat: number|null,
    *   lon: number|null, altitudeM: number|null, speedMps: number|null,
-   *   heading: number|null, verticalRateMps: number|null, onGround: boolean,
+   *   heading: number|null, verticalRateMps: number|null,
+   *   squawk: string|null, onGround: boolean,
    *   military: boolean, aircraftClass: string|null, originCountry: string|null,
    *   operator: string|null, routeOrigin: string|null, routeDestination: string|null}}
    */
@@ -246,6 +247,7 @@ export function createQueries({
       speedMps: num(info?.velocity),
       heading: num(info?.true_track),
       verticalRateMps: num(info?.verticalRate),
+      squawk: text(info?.squawk),
       onGround: info?.onGround === true,
       military,
       // A converted contact reports the class it RENDERS as, so an analyst

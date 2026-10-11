@@ -675,10 +675,11 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // list descriptions; the missions still ride existing tools.
   // Street Level adds toggle enum values and the generated alias hint.
   // Volcanoes adds its toggle enum values, alias and analyst field hints.
-  assert.equal(block.length, 29969, 'serialized tool schema length drifted');
+  // Flood Gauges, Airspace and Alerts add the same; Flights gains squawk.
+  assert.equal(block.length, 30483, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    '98630614b94a4fef1f0cf13d2b099fd52f7988dd2b721fe6bab76c903573744f',
+    '8e6b843eb40d522620c7aba3a2710192398843ab565bc1c8230ea64238d30701',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(new URL('../server/providers/openai/instructions.js', import.meta.url), 'utf8');

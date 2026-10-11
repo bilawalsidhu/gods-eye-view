@@ -38,7 +38,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // requested radius and center authority in descriptions only.
     // Street Level adds its toggle enum values and generated alias hint.
     // Volcanoes adds its toggle enum values, alias and analyst field hints.
-    'ee757e9415d0e4717bc3cc45c5c6e85c5f29baafc7b86f64a7a1638ecf964d54',
+    // Flood Gauges, Airspace and Alerts add the same; Flights gains squawk.
+    '381f6d3d54e9110d11380fae51889b0bed35d4f80f72c517ebb31b293a776f65',
   );
 });
 

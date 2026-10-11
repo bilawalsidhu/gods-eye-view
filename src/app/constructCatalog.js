@@ -25,6 +25,9 @@ import { createApplicationAwareness } from './layers/militaryAwareness.js';
 import { createApplicationFirms } from './layers/firms.js';
 import { createApplicationEarthquakes } from './layers/earthquakes.js';
 import { createApplicationVolcanoes } from './layers/volcanoes.js';
+import { createApplicationAirspace } from './layers/airspace.js';
+import { createApplicationAlerts } from './layers/alerts.js';
+import { createApplicationFloodGauges } from './layers/floodGauges.js';
 import { createApplicationFirePerimeters } from './layers/perimeters.js';
 import { createApplicationCables } from './layers/submarineCables.js';
 import { createApplicationStreetLevel } from './layers/streetLevel.js';
@@ -96,6 +99,18 @@ export function createApplicationCatalog({
       source: sources.vessels,
       options: vesselOptions,
     });
+    const earthquakes = createApplicationEarthquakes({
+      source: sources.earthquakes,
+    });
+    const volcanoes = createApplicationVolcanoes({ source: sources.volcanoes });
+    const airspace = createApplicationAirspace({
+      surface,
+      source: sources.airspace,
+    });
+    const floodGauges = createApplicationFloodGauges({
+      source: sources['flood-gauges'],
+    });
+    const cctv = createApplicationCctv({ surface, source: sources.cctv });
     const installations = createApplicationInstallations({
       surface,
       source: sources.installations,
@@ -117,8 +132,10 @@ export function createApplicationCatalog({
           displayParams: () => flights.getParams(),
           ...(resolveAsset ? { resolveAsset } : {}),
         }),
-        createApplicationEarthquakes({ source: sources.earthquakes }),
-        createApplicationVolcanoes({ source: sources.volcanoes }),
+        earthquakes,
+        volcanoes,
+        airspace,
+        floodGauges,
         createApplicationFirePerimeters({
           source: sources['fire-perimeters'],
         }),
@@ -131,7 +148,7 @@ export function createApplicationCatalog({
         satellites,
         createApplicationLaunches({ source: sources.launches, satellites }),
         createApplicationTraffic({ source: sources.traffic, surface }),
-        createApplicationCctv({ surface, source: sources.cctv }),
+        cctv,
         createApplicationRadio({ surface, source: sources.radio }),
         createApplicationTransit({ surface, source: sources.transit }),
         createApplicationBikeshare({ source: sources.bikeshare }),
@@ -144,6 +161,17 @@ export function createApplicationCatalog({
           military,
           vessels,
           installations,
+        }),
+        createApplicationAlerts({
+          flights,
+          military,
+          vessels,
+          airspace,
+          cctv,
+          earthquakes,
+          volcanoes,
+          floodGauges,
+          cableSource: sources.cables,
         }),
         createWindLayer({ feed: sources.wind, clock: weatherClock }),
         createWeatherLayer({
