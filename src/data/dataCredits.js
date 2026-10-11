@@ -144,6 +144,12 @@ export const DATA_CREDITS = [
     html: 'Earthquakes: Data courtesy of the U.S. Geological Survey',
   },
   {
+    key: 'usgs-volcanoes',
+    html:
+      'Volcanoes: Data courtesy of the ' +
+      '<a href="https://www.usgs.gov/programs/VHP" target="_blank" rel="noopener">U.S. Geological Survey Volcano Hazards Program</a>',
+  },
+  {
     key: 'nasa-gibs',
     html:
       'Recent imagery: We acknowledge the use of imagery provided by services from ' +

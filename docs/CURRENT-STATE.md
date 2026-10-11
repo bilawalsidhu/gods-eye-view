@@ -81,7 +81,7 @@ The development and preview servers also serve the tools over HTTP at `/mcp`,
 accepting only direct local requests: a loopback host on the port reached,
 an `Origin` (when sent) from that same host, no proxy forwarding headers, and
 launcher sharing off.
-Queries cover earthquakes, active fires, recent launches, aircraft (in an
+Queries cover earthquakes, US volcano status, active fires, recent launches, aircraft (in an
 area, by identifier, tracks, and type and route lookups), ships (in an area,
 by identifier, and tracks), satellites (next
 pass over a point, and those overhead now), public cameras (including a
@@ -750,6 +750,8 @@ and scene services. Disable and teardown cancel pending refreshes; malformed
 snapshots preserve the last good display. Refresh restoration keeps selection
 identity without announcing a new user selection. Source/label, LOD thresholds,
 card limits, fire identities, altitude placement and analyst records are retained.
+
+Volcano rendering is exposed through `./layers/volcanoes` and its source through `./layers/volcanoes/source`. The layer joins the USGS catalogue with current notices by volcano number, rejects a malformed payload whole so the last good snapshot stays, and labels only volcanoes above normal status.
 
 Earthquake rendering is exposed through `./layers/earthquakes`. The layer owns
 its entities and request lifecycle; the application supplies the overlay host
@@ -3051,6 +3053,7 @@ its criteria cannot be silently ignored.
 | Live AIS Vessels 🚢    | AISStream websocket                                                                                                                                                                             | `src/data/aisLiveVessels.js`                          | `/api/vessels`                                          | 60s (+800ms visibility pass)                                                      |
 | Mapped Installations ⌖ | OpenFreeMap military areas; optional configured Overpass names and Google Places search | `src/data/militaryInstallations.js` | OpenFreeMap tiles, `/api/military-installations`, `/api/google/text-search` | viewport-driven; transient errors back off, missing capability switches to tiles |
 | Earthquakes            | USGS                                                                                                                                                                                            | `src/data/earthquakes.js`                             | —                                                        | 60s                                                                               |
+| Volcanoes (US) | USGS Volcano Hazards Program (HANS public API), keyless, browser-direct |
 | Satellites             | CelesTrak                                                                                                                                                                                       | `src/data/satellites.js`                              | `/api/celestrak`                                         | 120s                                                                              |
 | Space Missions (30d)   | Launch Library 2 + CelesTrak                                                                                                                                                                    | `src/data/rocketLaunches.js`                          | `/api/launches` + `/api/celestrak/active`                | 5 min                                                                             |
 | Traffic | Selectable TomTom / OpenStreetMap / Hybrid roads; optional TomTom flow (BYOK) | `src/data/traffic.js` | browser-direct OpenFreeMap tiles; `/api/tomtom` for flow | viewport-driven; capped tile cache |

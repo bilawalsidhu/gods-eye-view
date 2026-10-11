@@ -1,5 +1,11 @@
 # Changelog
 
+- New **Volcanoes (US)** layer in the Events group: the USGS Volcano Hazards
+  Program catalogue (170 volcanoes) joined with current notices, coloured by
+  alert level, with labels on anything above normal. Keyless. Adds the
+  `get_volcanoes` query tool and `analyst_query` fields. A volcano without an
+  assigned status is shown as unassigned, never as normal. Share token `3`.
+
 - CCTV gains two keyless US packs: Colorado (COtrip, ~1,040 cameras, stills
   pinned to `cocam.carsprogram.org`) and Alaska (Alaska 511, one camera per
   site view, frames built on `511.alaska.gov/map/Cctv/`). Each has a kill

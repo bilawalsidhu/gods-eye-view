@@ -136,6 +136,24 @@ const layers = [
     },
   },
   {
+    id: 'volcanoes',
+    aliases: ['volcano', 'volcanic activity', 'eruptions'],
+    context: false,
+    query: {
+      fields: {
+        name: ['t'],
+        alertLevel: ['t'],
+        colorCode: ['t'],
+        concern: ['n'],
+        monitored: ['f'],
+        elevationM: ['n', 'm'],
+        threat: ['t'],
+        region: ['t'],
+        noticeTimeMs: ['ms'],
+      },
+    },
+  },
+  {
     id: 'earthquakes',
     aliases: ['quakes', 'seismic'],
     context: false,

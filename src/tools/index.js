@@ -26,7 +26,11 @@ import {
   getWeather,
 } from './queries/environment.js';
 import { getBhoteKoshiFlood } from './queries/events.js';
-import { getActiveFires, getEarthquakes } from './queries/hazards.js';
+import {
+  getActiveFires,
+  getEarthquakes,
+  getVolcanoes,
+} from './queries/hazards.js';
 import { getRecentImagery } from './queries/imagery.js';
 import { findInfrastructure } from './queries/infrastructure.js';
 import {
@@ -85,6 +89,7 @@ export {
 /** Every query Core defines, in a stable order. */
 export const coreTools = Object.freeze([
   getEarthquakes,
+  getVolcanoes,
   getActiveFires,
   getRecentLaunches,
   aircraftInArea,

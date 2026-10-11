@@ -934,6 +934,16 @@
     ],
     "external": ["cesium"]
   },
+  "volcanoes": {
+    "exports": ["./layers/volcanoes"],
+    "modules": [
+      "src/layers/volcanoes/index.js",
+      "src/layers/volcanoes/model.js",
+      "src/layers/volcanoes/source.js",
+      "src/layers/volcanoes/records.js"
+    ],
+    "external": ["cesium"]
+  },
   "recent-imagery": {
     "exports": ["./layers/recent-imagery"],
     "modules": [
@@ -1451,6 +1461,7 @@
       "src/app/layers/bikeshare.js",
       "src/app/layers/cctv.js",
       "src/app/layers/earthquakes.js",
+      "src/app/layers/volcanoes.js",
       "src/app/layers/firms.js",
       "src/app/layers/flights.js",
       "src/app/layers/militaryAwareness.js",
@@ -1675,8 +1686,11 @@
       "src/layers/cctv/state.js",
       "src/layers/cctv/testing.js",
       "src/layers/earthquakes/index.js",
+      "src/layers/volcanoes/index.js",
       "src/layers/earthquakes/model.js",
+      "src/layers/volcanoes/model.js",
       "src/layers/earthquakes/source.js",
+      "src/layers/volcanoes/source.js",
       "src/layers/firms/anchors.js",
       "src/layers/firms/cards.js",
       "src/layers/firms/index.js",
@@ -2017,6 +2031,7 @@
       "src/data/layerSnapshot.js",
       "src/layers/alpr/records.js",
       "src/layers/earthquakes/records.js",
+      "src/layers/volcanoes/records.js",
       "src/app/layers/perimeters.js",
       "src/layers/perimeters/index.js",
       "src/layers/perimeters/source.js",
@@ -2249,6 +2264,7 @@
       "src/app/layers/bikeshare.js",
       "src/app/layers/cctv.js",
       "src/app/layers/earthquakes.js",
+      "src/app/layers/volcanoes.js",
       "src/app/layers/firms.js",
       "src/app/layers/flights.js",
       "src/app/layers/militaryAwareness.js",
@@ -2399,8 +2415,11 @@
       "src/layers/cctv/state.js",
       "src/layers/cctv/testing.js",
       "src/layers/earthquakes/index.js",
+      "src/layers/volcanoes/index.js",
       "src/layers/earthquakes/model.js",
+      "src/layers/volcanoes/model.js",
       "src/layers/earthquakes/source.js",
+      "src/layers/volcanoes/source.js",
       "src/layers/firms/anchors.js",
       "src/layers/firms/cards.js",
       "src/layers/firms/index.js",
@@ -2596,6 +2615,7 @@
       "src/app/localGeojsonServices.js",
       "src/layers/alpr/records.js",
       "src/layers/earthquakes/records.js",
+      "src/layers/volcanoes/records.js",
       "src/app/layers/perimeters.js",
       "src/layers/perimeters/index.js",
       "src/layers/perimeters/source.js",
@@ -3029,6 +3049,14 @@
     ],
     "external": []
   },
+  "volcanoes-source": {
+    "exports": ["./layers/volcanoes/source"],
+    "modules": [
+      "src/layers/volcanoes/records.js",
+      "src/layers/volcanoes/source.js"
+    ],
+    "external": []
+  },
   "firms-source": {
     "exports": ["./layers/firms/source"],
     "modules": ["src/layers/firms/source.js"],
@@ -3093,7 +3121,9 @@
     "modules": [
       "src/sources/reference.js",
       "src/layers/earthquakes/source.js",
+      "src/layers/volcanoes/source.js",
       "src/layers/earthquakes/records.js",
+      "src/layers/volcanoes/records.js",
       "src/sources/httpBody.js",
       "src/layers/perimeters/source.js",
       "src/layers/perimeters/records.js",
@@ -3365,7 +3395,8 @@
       "src/view/index.js",
       "src/tools/views.js",
       "src/tools/globePanel.js",
-      "src/tools/queries/panelRequest.js"
+      "src/tools/queries/panelRequest.js",
+      "src/layers/volcanoes/records.js"
     ],
     "external": ["satellite.js"]
   },
@@ -3400,7 +3431,9 @@
       "src/layers/cyclones/source.js",
       "src/sources/httpBody.js",
       "src/layers/earthquakes/source.js",
+      "src/layers/volcanoes/source.js",
       "src/layers/earthquakes/records.js",
+      "src/layers/volcanoes/records.js",
       "src/layers/firms/source.js",
       "src/layers/installations/source.js",
       "src/sources/requestDeadline.js",

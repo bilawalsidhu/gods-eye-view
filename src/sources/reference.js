@@ -1,4 +1,5 @@
 import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
+import { createUsgsVolcanoSource } from '../layers/volcanoes/source.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
 import { createBundledCableSource } from '../layers/submarineCables/bundledSource.js';
 
@@ -6,6 +7,7 @@ import { createBundledCableSource } from '../layers/submarineCables/bundledSourc
 export function createReferenceSources() {
   return {
     earthquakes: createUsgsEarthquakeSource(),
+    volcanoes: createUsgsVolcanoSource(),
     'fire-perimeters': createWfigsPerimeterSource(),
     cables: createBundledCableSource(),
   };

@@ -37,7 +37,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // omit top-level anyOf (OpenAI rejects it). Contacts list routing preserves
     // requested radius and center authority in descriptions only.
     // Street Level adds its toggle enum values and generated alias hint.
-    '9eb113454c5af5e32e27ffcdc7919d0e4600ba1d204f8f175e071152be41ad0f',
+    // Volcanoes adds its toggle enum values, alias and analyst field hints.
+    'ee757e9415d0e4717bc3cc45c5c6e85c5f29baafc7b86f64a7a1638ecf964d54',
   );
 });
 
