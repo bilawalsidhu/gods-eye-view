@@ -33,7 +33,7 @@ const PANEL_GROUPS = [
   },
   {
     label: 'Cameras',
-    ids: ['cctv', 'recent-imagery', 'street-level'],
+    ids: ['cctv', 'recent-imagery', 'night-lights', 'street-level'],
   },
   {
     label: 'Infrastructure',

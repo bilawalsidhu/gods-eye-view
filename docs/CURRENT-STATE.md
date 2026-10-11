@@ -761,6 +761,8 @@ Power outage rendering is exposed through `./layers/power-outages` and its sourc
 
 Air quality rendering is exposed through `./layers/air-quality` and its source through `./layers/air-quality/source`. The layer samples a world-fixed lattice across the view (at most 80 points; the step is the finest of 0.25 to 30 degrees that fits), resamples 0.9 s after the camera stops and every ten minutes, and the source does not ask for a point again within 30 minutes. Values are modelled, not measured; a point with no modelled index is not drawn. A view wider than 150 degrees or across the antimeridian uses the 30-degree worldwide lattice.
 
+Night lights are exposed through `./layers/night-lights`. The layer has no acquisition source: it mounts one GIBS tile layer on the globe or, when the globe is hidden, on the photoreal tileset, and reports the usual "choose a globe map" guidance when neither can host imagery. The default product is the 2016 Black Marble composite, which does not show last night; the "Recent night" chip switches to the VIIRS day/night band from two days ago. It is the first layer with a two-character share token (`00`).
+
 Flood gauge rendering is exposed through `./layers/flood-gauges` and its source through `./layers/flood-gauges/source`. One fixed nationwide query returns the gauges at or above action stage; a malformed or error payload is rejected whole so the last good display is kept, every reading is parsed from the service's strings with blanks and sentinels as null, and only gauges in flood (minor or worse) carry a label.
 
 Volcano rendering is exposed through `./layers/volcanoes` and its source through `./layers/volcanoes/source`. The layer joins the USGS catalogue with current notices by volcano number, rejects a malformed payload whole so the last good snapshot stays, and labels only volcanoes above normal status.
@@ -3069,6 +3071,7 @@ its criteria cannot be silently ignored.
 | Tsunami Bulletins | NOAA/NWS tsunami.gov Atom feeds (NTWC, PTWC), keyless, through `/api/tsunami` |
 | Power Outages (US) | ORNL ODIN county outage export, keyless, browser-direct |
 | Air Quality | Open-Meteo air quality API (CAMS model), keyless, browser-direct |
+| Night Lights | NASA GIBS WMTS tiles (`VIIRS_Black_Marble`, `VIIRS_SNPP_DayNightBand_At_Sensor_Radiance`), keyless, browser-direct |
 | Flood Gauges (US) | NOAA National Water Prediction Service river gauge map service, keyless, browser-direct |
 | Volcanoes (US) | USGS Volcano Hazards Program (HANS public API), keyless, browser-direct |
 | Satellites             | CelesTrak                                                                                                                                                                                       | `src/data/satellites.js`                              | `/api/celestrak`                                         | 120s                                                                              |

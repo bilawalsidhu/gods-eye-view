@@ -1,0 +1,177 @@
+import * as Cesium from 'cesium';
+import { NO_IMAGERY_HOST, resolveImageryHost } from '../../maps/imageryHost.js';
+import {
+  DEFAULT_NIGHT_LIGHT_MODE,
+  NIGHT_LIGHT_MODES,
+  nightLightsDay,
+  nightLightsTemplate,
+} from './model.js';
+export * from './model.js';
+
+const ALPHA = 0.9;
+// GIBS EPSG:3857 tiles do not exist beyond the Web-Mercator limit.
+const MERCATOR_LAT_LIMIT = 85.0511;
+
+/**
+ * Own one draped night-lights image. It has no data to fetch or parse: it
+ * mounts a NASA GIBS tile layer on whichever surface the map stack offers and
+ * moves it when that surface changes.
+ */
+export function createNightLightsLayer({
+  cesium = Cesium,
+  host = resolveImageryHost,
+  requestRender = () => {},
+  now = () => Date.now(),
+} = {}) {
+  let _viewer = null;
+  let _tileset = null;
+  let _enabled = false;
+  let _mode = DEFAULT_NIGHT_LIGHT_MODE;
+  /** @type {{layer: object, collection: object, key: string}|null} */
+  let _mounted = null;
+  let _hostKind = 'none';
+  let _lastUpdate = null;
+  let _controlsListener = null;
+
+  function unmount() {
+    if (!_mounted) return;
+    try {
+      _mounted.collection.remove(_mounted.layer, true);
+    } catch {
+      /* the collection is already gone */
+    }
+    _mounted = null;
+  }
+
+  // Bring what is mounted in line with the mode, the day and the current host.
+  function sync() {
+    const target = _enabled
+      ? host({ viewer: _viewer, tileset: _tileset }) || {
+          collection: null,
+          kind: 'none',
+        }
+      : { collection: null, kind: 'none' };
+    _hostKind = target.kind;
+    const nowMs = now();
+    const key = `${_mode}:${nightLightsDay(_mode, nowMs)}`;
+    if (
+      _mounted &&
+      (_mounted.collection !== target.collection || _mounted.key !== key)
+    )
+      unmount();
+    if (!target.collection || _mounted) return;
+    const spec = NIGHT_LIGHT_MODES[_mode];
+    const layer = target.collection.addImageryProvider(
+      new cesium.UrlTemplateImageryProvider({
+        url: nightLightsTemplate(_mode, nowMs),
+        subdomains: ['a', 'b', 'c'],
+        minimumLevel: 0,
+        maximumLevel: spec.maxLevel,
+        tilingScheme: new cesium.WebMercatorTilingScheme(),
+        rectangle: cesium.Rectangle.fromDegrees(
+          -180,
+          -MERCATOR_LAT_LIMIT,
+          180,
+          MERCATOR_LAT_LIMIT,
+        ),
+        credit: 'NASA GIBS / Black Marble',
+        hasAlphaChannel: true,
+      }),
+    );
+    layer.alpha = ALPHA;
+    _mounted = { layer, collection: target.collection, key };
+    _lastUpdate = nowMs;
+    requestRender('night-lights');
+  }
+
+  const layer = {
+    id: 'night-lights',
+    name: 'Night Lights',
+    icon: '🌃',
+    source: 'NASA GIBS',
+    // No feed to poll; this only notices a changed map surface or a new day.
+    updateInterval: 5000,
+
+    init(viewer) {
+      if (_viewer) throw new Error('Night lights layer is already initialized');
+      _viewer = viewer;
+      _enabled = false;
+    },
+
+    enable() {
+      _enabled = true;
+      sync();
+    },
+
+    disable() {
+      _enabled = false;
+      unmount();
+      _hostKind = 'none';
+      requestRender('night-lights');
+    },
+
+    async update() {
+      if (!_enabled) return false;
+      sync();
+      return Boolean(_mounted);
+    },
+
+    destroy() {
+      layer.disable();
+      _viewer = null;
+      _tileset = null;
+      _lastUpdate = null;
+    },
+
+    /** The photoreal tileset, for draping while the globe is hidden. */
+    attachTileset(tileset) {
+      _tileset = tileset || null;
+      if (_enabled) sync();
+    },
+
+    setRowControlsListener(listener) {
+      _controlsListener = typeof listener === 'function' ? listener : null;
+    },
+
+    getRowControls() {
+      return {
+        chips: Object.entries(NIGHT_LIGHT_MODES).map(([mode, spec]) => ({
+          id: mode,
+          label: spec.label,
+          title: spec.title,
+          active: mode === _mode,
+          params: { mode },
+        })),
+        info:
+          _enabled && _hostKind === 'none'
+            ? NO_IMAGERY_HOST
+            : `${NIGHT_LIGHT_MODES[_mode].label} · ${nightLightsDay(_mode, now())}`,
+      };
+    },
+
+    getParams() {
+      return { mode: _mode };
+    },
+
+    setParams(params = {}) {
+      if (!(params.mode in NIGHT_LIGHT_MODES) || params.mode === _mode)
+        return false;
+      _mode = params.mode;
+      if (_enabled) sync();
+      _controlsListener?.();
+      return true;
+    },
+
+    getStats() {
+      return {
+        count: _mounted ? 1 : 0,
+        mode: _mode,
+        day: nightLightsDay(_mode, now()),
+        host: _hostKind,
+        lastUpdate: _lastUpdate,
+        error: _enabled && _hostKind === 'none' ? NO_IMAGERY_HOST : null,
+      };
+    },
+  };
+  return layer;
+}

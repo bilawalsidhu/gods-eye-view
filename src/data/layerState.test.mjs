@@ -202,8 +202,8 @@ function encode(state) {
 
 test('production registry is exact, canonical, and rejects incomplete contracts', async () => {
   assert.equal(validateLayerStateRegistry(), true);
-  assert.equal(REGISTERED_LAYER_IDS.length, 36);
-  assert.equal(new Set(REGISTERED_LAYER_IDS).size, 36);
+  assert.equal(REGISTERED_LAYER_IDS.length, 37);
+  assert.equal(new Set(REGISTERED_LAYER_IDS).size, 37);
   assert.ok(REGISTERED_LAYER_IDS.includes('transit'));
   assert.deepEqual(REGISTERED_LAYER_IDS, [...REGISTERED_LAYER_IDS].sort());
   assert.deepEqual(LEGACY_LAYER_STATE_TOKENS, {
@@ -242,18 +242,27 @@ test('production registry is exact, canonical, and rejects incomplete contracts'
   for (const [id, token] of Object.entries(LEGACY_LAYER_STATE_TOKENS)) {
     assert.equal(LAYER_STATE_TOKEN_RESERVATIONS[id], token);
   }
-  assert.equal(nextLayerStateToken(), '00');
+  assert.equal(nextLayerStateToken(), '01');
+  // The boundary cases below stand on the ledger as it was when the last
+  // single digit was taken, so they do not move as two-character tokens are
+  // published.
+  const SINGLE_CHARACTER_LEDGER = Object.freeze(
+    Object.fromEntries(
+      Object.entries(LAYER_STATE_TOKEN_RESERVATIONS).filter(
+        ([, token]) => token.length === 1,
+      ),
+    ),
+  );
+  assert.equal(nextLayerStateToken(SINGLE_CHARACTER_LEDGER), '00');
   assert.equal(
     nextLayerStateToken({
-      ...LAYER_STATE_TOKEN_RESERVATIONS,
+      ...SINGLE_CHARACTER_LEDGER,
       alpha: '00',
       bravo: '01',
     }),
     '02',
   );
-  // Production has used every single digit, so the ledger itself is the
-  // digits-exhausted case.
-  const digitsExhausted = { ...LAYER_STATE_TOKEN_RESERVATIONS };
+  const digitsExhausted = { ...SINGLE_CHARACTER_LEDGER };
   assert.equal(nextLayerStateToken(digitsExhausted), '00');
   assert.equal(
     nextLayerStateToken({ ...digitsExhausted, retired: '00', used: '01' }),
@@ -302,8 +311,8 @@ test('production registry is exact, canonical, and rejects incomplete contracts'
     true,
   );
   assert.equal(
-    validateLayerStateAllocations(LAYER_STATE_TOKEN_RESERVATIONS, {
-      ...LAYER_STATE_TOKEN_RESERVATIONS,
+    validateLayerStateAllocations(SINGLE_CHARACTER_LEDGER, {
+      ...SINGLE_CHARACTER_LEDGER,
       future: '00',
       next: '01',
     }),
@@ -311,8 +320,8 @@ test('production registry is exact, canonical, and rejects incomplete contracts'
   );
   assert.throws(
     () =>
-      validateLayerStateAllocations(LAYER_STATE_TOKEN_RESERVATIONS, {
-        ...LAYER_STATE_TOKEN_RESERVATIONS,
+      validateLayerStateAllocations(SINGLE_CHARACTER_LEDGER, {
+        ...SINGLE_CHARACTER_LEDGER,
         future: '01',
       }),
     /next free token 00/,
@@ -338,8 +347,8 @@ test('production registry is exact, canonical, and rejects incomplete contracts'
   assert.throws(
     () =>
       validateLayerStateAllocations(
-        { ...LAYER_STATE_TOKEN_RESERVATIONS, merged: '00' },
-        { ...LAYER_STATE_TOKEN_RESERVATIONS, merged: '00', competing: '00' },
+        { ...SINGLE_CHARACTER_LEDGER, merged: '00' },
+        { ...SINGLE_CHARACTER_LEDGER, merged: '00', competing: '00' },
       ),
     /next free token 01/,
   );
@@ -497,7 +506,7 @@ test('unknown enabled-layer tokens reject the payload instead of becoming an emp
 });
 
 test('malformed enabled-layer lists reject the entire payload', () => {
-  for (const value of ['.c', 'c.', 'c..e', 'c.c', '00', 'c.00']) {
+  for (const value of ['.c', 'c.', 'c..e', 'c.c', 'zz', 'c.zz']) {
     assert.equal(
       decodeLayerStateParams(new URLSearchParams(`v=2&l=${value}`)),
       null,

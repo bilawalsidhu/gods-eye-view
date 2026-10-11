@@ -1,5 +1,10 @@
 # Changelog
 
+- New **Night Lights** layer in the Cameras group: NASA Black Marble city
+  lights draped on the globe or the photoreal tiles, with a chip to switch
+  from the 2016 composite to the real VIIRS night band from two nights ago.
+  Share token `00`, the first two-character token.
+
 - New **Air Quality** layer in the Weather group: modelled US AQI (CAMS via
   Open-Meteo) sampled on a grid across the view and coloured by EPA band.
   Keyless. Adds the `get_air_quality` query tool. Share token `9`, the last

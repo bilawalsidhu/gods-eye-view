@@ -25,6 +25,7 @@ import { createApplicationAwareness } from './layers/militaryAwareness.js';
 import { createApplicationFirms } from './layers/firms.js';
 import { createApplicationEarthquakes } from './layers/earthquakes.js';
 import { createApplicationVolcanoes } from './layers/volcanoes.js';
+import { createApplicationNightLights } from './layers/nightLights.js';
 import { createApplicationAirQuality } from './layers/airQuality.js';
 import { createApplicationPowerOutages } from './layers/powerOutages.js';
 import { createApplicationTsunami } from './layers/tsunami.js';
@@ -160,6 +161,7 @@ export function createApplicationCatalog({
         createApplicationBikeshare({ source: sources.bikeshare }),
         createApplicationDirections({ source: sources.directions }),
         createApplicationRecentImagery({ source: sources['recent-imagery'] }),
+        createApplicationNightLights(),
         vessels,
         installations,
         createApplicationAwareness({

@@ -675,7 +675,7 @@ test('public transit documentation uses courtesy attribution and the approved gr
   );
   assert.ok(
     readme.includes(
-      'Twenty-six layers and map sources. **Twenty-three have a keyless path.**',
+      'Twenty-seven layers and map sources. **Twenty-four have a keyless path.**',
     ),
   );
   assert.ok(

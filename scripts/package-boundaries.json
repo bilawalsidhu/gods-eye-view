@@ -946,6 +946,15 @@
     ],
     "external": ["cesium"]
   },
+  "night-lights": {
+    "exports": ["./layers/night-lights"],
+    "modules": [
+      "src/layers/nightLights/index.js",
+      "src/layers/nightLights/model.js",
+      "src/maps/imageryHost.js"
+    ],
+    "external": ["cesium"]
+  },
   "volcanoes": {
     "exports": ["./layers/volcanoes"],
     "modules": [
@@ -1145,7 +1154,9 @@
       "src/layers/awareness/history.js",
       "src/layers/awareness/index.js",
       "src/layers/alerts/index.js",
+      "src/layers/nightLights/index.js",
       "src/layers/alerts/model.js",
+      "src/layers/nightLights/model.js",
       "src/layers/alerts/detectors.js",
       "src/layers/alerts/cameras.js",
       "src/layers/alerts/watchZones.js",
@@ -1541,6 +1552,7 @@
       "src/app/layers/flights.js",
       "src/app/layers/militaryAwareness.js",
       "src/app/layers/alerts.js",
+      "src/app/layers/nightLights.js",
       "src/app/layers/militaryFlights.js",
       "src/app/layers/militaryInstallations.js",
       "src/app/layers/overlayHost.js",
@@ -1711,7 +1723,9 @@
       "src/layers/awareness/history.js",
       "src/layers/awareness/index.js",
       "src/layers/alerts/index.js",
+      "src/layers/nightLights/index.js",
       "src/layers/alerts/model.js",
+      "src/layers/nightLights/model.js",
       "src/layers/alerts/detectors.js",
       "src/layers/alerts/cameras.js",
       "src/layers/alerts/watchZones.js",
@@ -2376,6 +2390,7 @@
       "src/app/layers/flights.js",
       "src/app/layers/militaryAwareness.js",
       "src/app/layers/alerts.js",
+      "src/app/layers/nightLights.js",
       "src/app/layers/militaryFlights.js",
       "src/app/layers/militaryInstallations.js",
       "src/app/layers/overlayHost.js",
@@ -2472,7 +2487,9 @@
       "src/layers/awareness/history.js",
       "src/layers/awareness/index.js",
       "src/layers/alerts/index.js",
+      "src/layers/nightLights/index.js",
       "src/layers/alerts/model.js",
+      "src/layers/nightLights/model.js",
       "src/layers/alerts/detectors.js",
       "src/layers/alerts/cameras.js",
       "src/layers/alerts/watchZones.js",

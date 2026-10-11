@@ -465,6 +465,12 @@ const layers = [
     noQuery: 'cable records are not loaded for queries',
   },
   {
+    id: 'night-lights',
+    aliases: ['night lights', 'city lights', 'black marble', 'lights at night'],
+    context: false,
+    noQuery: 'imagery only; nothing to query',
+  },
+  {
     id: 'alerts',
     aliases: ['cross-layer alerts', 'anomalies', 'watch zones'],
     context: false,
