@@ -1,5 +1,10 @@
 # Changelog
 
+- New **Power Outages (US)** layer in the Infrastructure group: customers
+  without power by county from ORNL ODIN, sized and coloured by count. Keyless.
+  Covers participating utilities only. Adds the `get_power_outages` query
+  tool. Share token `8`.
+
 - New **Tsunami Bulletins** layer in the Events group, on a new keyless
   `/api/tsunami` route: each US tsunami warning centre's latest bulletin at the
   epicentre, coloured by level. Old bulletins are listed but not drawn. Adds

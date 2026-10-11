@@ -1,4 +1,4 @@
-/** Bundled OpenStreetMap infrastructure: datacenters and dams. */
+/** Infrastructure: bundled OpenStreetMap datacenters and dams, and US power outages. */
 
 import { suggestView } from '../views.js';
 import { defineTool } from '../catalog.js';
@@ -9,7 +9,7 @@ import {
   distanceKm,
   resolveArea,
 } from '../area.js';
-import { LIMIT_SCHEMA, capRows, countNoun } from '../results.js';
+import { LIMIT_SCHEMA, capRows, countNoun, isoTime } from '../results.js';
 
 const KINDS = {
   datacenters: { layerId: 'local-datacenters', noun: 'datacenter' },
@@ -66,6 +66,76 @@ export const findInfrastructure = defineTool({
         view: suggestView(services, { area, layers: [layerId] }),
         ...capRows(rows, args.limit),
         attribution: ATTRIBUTION[args.kind],
+      },
+    };
+  },
+});
+
+export const getPowerOutages = defineTool({
+  name: 'get_power_outages',
+  title: 'US power outages by county',
+  description:
+    'Customers without power by US county, largest first, from the Oak Ridge ' +
+    'National Laboratory ODIN feed. ODIN carries reports only from utilities ' +
+    'that take part, so a county that is not listed is unreported, not ' +
+    'necessarily powered, and totals understate national outages. By default ' +
+    'counties with at least 100 customers out are returned. United States only.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      area: AREA_SCHEMA,
+      min_customers: { type: 'integer', minimum: 1, maximum: 10_000_000 },
+      limit: LIMIT_SCHEMA,
+    },
+    additionalProperties: false,
+  },
+  requires: ['powerOutages'],
+  async run(args, { services, signal }) {
+    const area = args.area
+      ? await resolveArea(args.area, { services, signal })
+      : null;
+    const minimum = args.min_customers ?? 100;
+    const all = await services.powerOutages.getSnapshot({ signal });
+    const counties = all.filter(
+      (row) =>
+        row.customersOut >= minimum && (!area || areaContains(area, row)),
+    );
+    const result = capRows(counties, args.limit);
+    const total = counties.reduce((sum, row) => sum + row.customersOut, 0);
+    const where = area ? ` in ${area.label}` : ' in the United States';
+    const top = counties[0];
+    return {
+      summary: `${total.toLocaleString('en-US')} customers reported out across ${countNoun(counties.length, 'county', 'counties')}${where}${top ? `; largest ${top.county}, ${top.state} (${top.customersOut.toLocaleString('en-US')})` : ''}. Participating utilities only.`,
+      data: {
+        view: suggestView(
+          services,
+          area
+            ? { area, layers: ['power-outages'] }
+            : top
+              ? {
+                  point: { lat: top.lat, lon: top.lon },
+                  altitudeM: 600_000,
+                  layers: ['power-outages'],
+                }
+              : {
+                  point: { lat: 39, lon: -96 },
+                  altitudeM: 8_000_000,
+                  layers: ['power-outages'],
+                },
+        ),
+        attribution: 'ORNL ODIN (participating utilities only)',
+        ...result,
+        rows: result.rows.map((row) => ({
+          id: row.fips,
+          county: row.county,
+          state: row.state,
+          customers_out: row.customersOut,
+          utilities: row.utilities,
+          cause: row.cause,
+          started_time: isoTime(row.startedAtMs),
+          lat: row.lat,
+          lon: row.lon,
+        })),
       },
     };
   },

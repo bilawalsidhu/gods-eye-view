@@ -35,7 +35,10 @@ import {
   getVolcanoes,
 } from './queries/hazards.js';
 import { getRecentImagery } from './queries/imagery.js';
-import { findInfrastructure } from './queries/infrastructure.js';
+import {
+  findInfrastructure,
+  getPowerOutages,
+} from './queries/infrastructure.js';
 import {
   findVessel,
   getVesselTrack,
@@ -123,6 +126,7 @@ export const coreTools = Object.freeze([
   getRecentImagery,
   findSubmarineCables,
   findInfrastructure,
+  getPowerOutages,
   getBhoteKoshiFlood,
   getRegionalBrief,
   getCyclones,

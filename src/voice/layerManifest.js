@@ -214,6 +214,22 @@ const layers = [
     },
   },
   {
+    id: 'power-outages',
+    aliases: ['power outages', 'blackouts', 'outages', 'power cuts'],
+    context: false,
+    query: {
+      fields: {
+        county: ['t'],
+        state: ['t'],
+        customersOut: ['n'],
+        severity: ['n'],
+        utility: ['t'],
+        cause: ['t'],
+        startedAtMs: ['ms'],
+      },
+    },
+  },
+  {
     id: 'earthquakes',
     aliases: ['quakes', 'seismic'],
     context: false,

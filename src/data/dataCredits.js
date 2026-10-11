@@ -162,6 +162,12 @@ export const DATA_CREDITS = [
       '<a href="https://www.tsunami.gov/" target="_blank" rel="noopener">NOAA/NWS U.S. Tsunami Warning System</a>',
   },
   {
+    key: 'ornl-odin',
+    html:
+      'Power outages: ' +
+      '<a href="https://odin.ornl.gov/" target="_blank" rel="noopener">ORNL ODIN</a> (participating utilities only)',
+  },
+  {
     key: 'faa-tfr',
     html:
       'Flight restrictions: ' +

@@ -757,6 +757,8 @@ Airspace rendering is exposed through `./layers/airspace` and its source through
 
 Tsunami rendering is exposed through `./layers/tsunami` and its source through `./layers/tsunami/source`. The `/api/tsunami` route reads both warning-centre feeds (cached one minute); one centre failing keeps its last bulletins and names it in `unavailable`, both failing serves the last snapshot stale. A bulletin sits at the earthquake epicentre, not the coasts covered. The feeds keep each centre's latest bulletin indefinitely, so the layer draws an information statement for 48 hours and a watch, advisory, threat or warning for seven days; older bulletins remain in query results flagged `current: false`. A category outside the five known levels is kept with a null level.
 
+Power outage rendering is exposed through `./layers/power-outages` and its source through `./layers/power-outages/source`. One fixed export (without county outlines) is summed per county FIPS and drawn at the county centroid; counties with 1,000 or more customers out carry a label. ODIN carries only participating utilities, so absence of a county means unreported. Transmission-line geometry is not part of this layer.
+
 Flood gauge rendering is exposed through `./layers/flood-gauges` and its source through `./layers/flood-gauges/source`. One fixed nationwide query returns the gauges at or above action stage; a malformed or error payload is rejected whole so the last good display is kept, every reading is parsed from the service's strings with blanks and sentinels as null, and only gauges in flood (minor or worse) carry a label.
 
 Volcano rendering is exposed through `./layers/volcanoes` and its source through `./layers/volcanoes/source`. The layer joins the USGS catalogue with current notices by volcano number, rejects a malformed payload whole so the last good snapshot stays, and labels only volcanoes above normal status.
@@ -3063,6 +3065,7 @@ its criteria cannot be silently ignored.
 | Earthquakes            | USGS                                                                                                                                                                                            | `src/data/earthquakes.js`                             | —                                                        | 60s                                                                               |
 | Airspace TFRs (US) | FAA TFR GeoServer outlines + XNOTAM detail documents, keyless, through `/api/airspace` |
 | Tsunami Bulletins | NOAA/NWS tsunami.gov Atom feeds (NTWC, PTWC), keyless, through `/api/tsunami` |
+| Power Outages (US) | ORNL ODIN county outage export, keyless, browser-direct |
 | Flood Gauges (US) | NOAA National Water Prediction Service river gauge map service, keyless, browser-direct |
 | Volcanoes (US) | USGS Volcano Hazards Program (HANS public API), keyless, browser-direct |
 | Satellites             | CelesTrak                                                                                                                                                                                       | `src/data/satellites.js`                              | `/api/celestrak`                                         | 120s                                                                              |
