@@ -61,6 +61,7 @@ import {
 } from './queries/media.js';
 import {
   getRecentLaunches,
+  nextImagingOverpass,
   nextSatellitePass,
   satellitesOverhead,
 } from './queries/space.js';
@@ -110,6 +111,7 @@ export const coreTools = Object.freeze([
   findVessel,
   getVesselTrack,
   nextSatellitePass,
+  nextImagingOverpass,
   satellitesOverhead,
   findCctvCameras,
   getCctvSnapshot,

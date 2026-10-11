@@ -1,10 +1,11 @@
-/** Space queries: launches, satellite passes and satellites overhead. */
+/** Space queries: launches, satellite passes, imaging overpasses and satellites overhead. */
 
 import { suggestView } from '../views.js';
 import { twoline2satrec } from 'satellite.js';
 import {
   findNextSatellitePass,
   lookAnglesAt,
+  observerSolarElevation,
 } from '../../data/satellitePass.js';
 import { parseTleText, tleCatalogNumber } from '../../sources/tle.js';
 import { POINT_SCHEMA, resolvePoint } from '../area.js';
@@ -80,6 +81,7 @@ const GROUPS = [
   'galileo',
   'geo',
   'starlink',
+  'resource',
 ];
 const ISS_NORAD = 25544;
 const COMPASS = [
@@ -245,6 +247,176 @@ export const nextSatellitePass = defineTool({
           rise_direction: compass(pass.riseAzDeg),
           visible: pass.visible,
         },
+      },
+    };
+  },
+});
+
+/**
+ * Open-data optical imagers whose scenes the Recent Imagery layer shows, with
+ * the swath each images and its nominal orbit height.
+ */
+export const OPEN_IMAGERS = Object.freeze([
+  {
+    match: /^SENTINEL-2[A-D]$/,
+    product: 'HLS S30',
+    swathKm: 290,
+    altitudeKm: 786,
+  },
+  {
+    match: /^LANDSAT [89]$/,
+    product: 'HLS L30',
+    swathKm: 185,
+    altitudeKm: 705,
+  },
+]);
+const EARTH_RADIUS_KM = 6371;
+const PASS_SEARCH_WINDOW_HOURS = 72;
+const PASS_SEARCH_ELEVATION_DEG = 60;
+/** The sun must be this high at the target for a usable optical image. */
+const IMAGING_MIN_SUN_ELEVATION_DEG = 10;
+
+/**
+ * The lowest peak elevation at which a point is still inside a nadir imager's
+ * swath: the elevation of the satellite seen from the swath edge.
+ */
+export function swathEdgeElevationDeg({ swathKm, altitudeKm }) {
+  const central = swathKm / 2 / EARTH_RADIUS_KM;
+  return (
+    (Math.atan(
+      (Math.cos(central) - EARTH_RADIUS_KM / (EARTH_RADIUS_KM + altitudeKm)) /
+        Math.sin(central),
+    ) *
+      180) /
+    Math.PI
+  );
+}
+
+/**
+ * Daylight passes of one imager that put a point inside its swath.
+ * @returns {Array<{peakMs: number, maxElevDeg: number, sunElevDeg: number}>}
+ */
+export function imagingOverpasses({
+  satrec,
+  imager,
+  latDeg,
+  lonDeg,
+  fromMs,
+  hours,
+  maxPasses = 6,
+}) {
+  const untilMs = fromMs + hours * 3_600_000;
+  const swathElevDeg = swathEdgeElevationDeg(imager);
+  const passes = [];
+  let cursor = fromMs;
+  while (cursor < untilMs && passes.length < maxPasses) {
+    // The pass finder looks at most three days ahead, so search in windows.
+    const windowHours = Math.min(
+      PASS_SEARCH_WINDOW_HOURS,
+      (untilMs - cursor) / 3_600_000,
+    );
+    // Search at a lower elevation than the swath needs: a pass that only
+    // clips the swath edge is above that edge for seconds and would slip
+    // between coarse samples.
+    const pass = findNextSatellitePass({
+      satrec,
+      latDeg,
+      lonDeg,
+      fromMs: cursor,
+      minElevDeg: PASS_SEARCH_ELEVATION_DEG,
+      horizonHours: windowHours,
+    });
+    if (!pass) {
+      cursor += windowHours * 3_600_000;
+      continue;
+    }
+    const sunElevDeg = observerSolarElevation(latDeg, lonDeg, pass.maxElevMs);
+    if (
+      pass.maxElevDeg >= swathElevDeg &&
+      sunElevDeg >= IMAGING_MIN_SUN_ELEVATION_DEG
+    )
+      passes.push({
+        peakMs: pass.maxElevMs,
+        maxElevDeg: pass.maxElevDeg,
+        sunElevDeg,
+      });
+    // Step past this pass; the next overhead pass is at least an orbit away.
+    cursor = Math.max(pass.setMs, cursor) + 10 * 60_000;
+  }
+  return passes;
+}
+
+export const nextImagingOverpass = defineTool({
+  name: 'next_imaging_overpass',
+  title: 'Next imaging satellite overpass',
+  description:
+    'When the open-data optical imaging satellites (Sentinel-2A/B/C and ' +
+    'Landsat 8/9, the sources of the Recent Imagery layer) will next pass ' +
+    'with a location inside their swath in daylight, soonest first. This is ' +
+    'an orbit prediction, not a tasking schedule: it does not know about ' +
+    'cloud cover or whether the satellite records that pass, and processed ' +
+    'imagery reaches Recent Imagery days later.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      location: POINT_SCHEMA,
+      days: { type: 'number', minimum: 1, maximum: 10 },
+      limit: LIMIT_SCHEMA,
+    },
+    required: ['location'],
+    additionalProperties: false,
+  },
+  requires: ['satellites'],
+  async run(args, { services, signal }) {
+    const point = await resolvePoint(args.location, { services, signal });
+    const days = args.days ?? 5;
+    const fromMs = nowMs(services);
+    const { entries, stale } = await readCatalog(services, 'resource', signal);
+    const rows = [];
+    for (const entry of entries) {
+      const imager = OPEN_IMAGERS.find(({ match }) =>
+        match.test(entry.name.trim().toUpperCase()),
+      );
+      if (!imager) continue;
+      signal?.throwIfAborted();
+      for (const pass of imagingOverpasses({
+        satrec: entry.satrec,
+        imager,
+        latDeg: point.lat,
+        lonDeg: point.lon,
+        fromMs,
+        hours: days * 24,
+      }))
+        rows.push({
+          satellite: entry.name.trim(),
+          norad: entry.norad,
+          product: imager.product,
+          time: isoTime(pass.peakMs),
+          peak_elevation_deg: round(pass.maxElevDeg, 1),
+          sun_elevation_deg: round(pass.sunElevDeg, 0),
+          peakMs: pass.peakMs,
+        });
+    }
+    rows.sort((a, b) => a.peakMs - b.peakMs);
+    const staleNote = stale ? ' (orbit data may be stale)' : '';
+    const next = rows[0];
+    return {
+      summary: next
+        ? `${next.satellite} next images ${point.label} at ${next.time}; ${countNoun(rows.length, 'daylight overpass', 'daylight overpasses')} in the next ${days} days${staleNote}. Orbit prediction only.`
+        : `No Sentinel-2 or Landsat daylight overpass of ${point.label} in the next ${days} days${staleNote}.`,
+      data: {
+        view: suggestView(services, {
+          point,
+          altitudeM: 400_000,
+          layers: ['recent-imagery'],
+        }),
+        ...capRows(
+          rows.map(({ peakMs, ...row }) => row),
+          args.limit,
+        ),
+        stale,
+        location: point,
+        days,
       },
     };
   },

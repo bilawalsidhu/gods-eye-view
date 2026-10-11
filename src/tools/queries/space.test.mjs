@@ -196,3 +196,103 @@ test('satellite and launch sources read the proxies stale markers', async () => 
   const { getLaunches } = launches;
   assert.deepEqual(await getLaunches(), []);
 });
+
+// Element sets published on 11 October 2026.
+const IMAGER_TLE = `SENTINEL-2B
+1 42063U 17013A   26284.29141795 -.00000047  00000+0 -13330-5 0  9994
+2 42063  98.5698 357.3984 0001135  89.5761 270.5552 14.30819100501242
+LANDSAT 9
+1 49260U 21088A   26284.17989403  .00000319  00000+0  80781-4 0  9993
+2 49260  98.2169 352.8812 0001339  87.4652 272.6700 14.57110633267892
+ISS (ZARYA)
+1 25544U 98067A   24001.50000000  .00016717  00000-0  30270-3 0  9994
+2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.50377579432414
+`;
+const IMAGER_CLOCK = { now: () => Date.UTC(2026, 9, 11, 18) };
+const AUSTIN = { lat: 30.27, lon: -97.74 };
+
+test('a point is inside a swath only at a near-overhead peak elevation', async () => {
+  const { OPEN_IMAGERS, swathEdgeElevationDeg } = await import('./space.js');
+  const [sentinel, landsat] = OPEN_IMAGERS;
+  assert.equal(Math.round(swathEdgeElevationDeg(sentinel) * 10) / 10, 78.3);
+  assert.equal(Math.round(swathEdgeElevationDeg(landsat) * 10) / 10, 81.7);
+  assert.ok(sentinel.match.test('SENTINEL-2C'));
+  assert.ok(!sentinel.match.test('SENTINEL-1A'));
+  assert.ok(landsat.match.test('LANDSAT 9'));
+  assert.ok(!landsat.match.test('LANDSAT 7'));
+});
+
+test('imaging overpasses are daylight, in-swath passes of the open imagers only', async () => {
+  const source = satellites(IMAGER_TLE);
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: { satellites: source, clock: IMAGER_CLOCK },
+  });
+  const result = await catalog.call('next_imaging_overpass', {
+    location: AUSTIN,
+    days: 10,
+  });
+  assert.deepEqual(source.calls, ['resource']);
+  const rows = result.data.rows;
+  assert.deepEqual(
+    rows.map((row) => [row.satellite, row.product, row.time.slice(0, 16)]),
+    [
+      ['SENTINEL-2B', 'HLS S30', '2026-10-12T17:15'],
+      ['LANDSAT 9', 'HLS L30', '2026-10-14T17:03'],
+      ['SENTINEL-2B', 'HLS S30', '2026-10-15T17:25'],
+    ],
+  );
+  for (const row of rows) {
+    assert.ok(row.sun_elevation_deg >= 10, 'imaged in daylight');
+    assert.ok(row.peak_elevation_deg >= 78, 'inside the swath');
+    assert.equal('peakMs' in row, false);
+  }
+  assert.match(
+    result.summary,
+    /^SENTINEL-2B next images .* Orbit prediction only\.$/,
+  );
+  assert.deepEqual(result.data.view.layers, ['recent-imagery']);
+
+  // A window with no qualifying pass says so instead of inventing one.
+  const dayAfter = composeCatalog({
+    tools: coreTools,
+    services: {
+      satellites: satellites(IMAGER_TLE),
+      clock: { now: () => Date.UTC(2026, 9, 12, 18) },
+    },
+  });
+  const none = await dayAfter.call('next_imaging_overpass', {
+    location: AUSTIN,
+    days: 1,
+  });
+  assert.match(none.summary, /^No Sentinel-2 or Landsat daylight overpass/);
+  assert.equal(none.data.rows.length, 0);
+});
+
+test('a stale or unavailable resource catalog is reported, not hidden', async () => {
+  const stale = composeCatalog({
+    tools: coreTools,
+    services: {
+      satellites: {
+        async readGroup() {
+          return { ok: true, status: 200, text: IMAGER_TLE, stale: true };
+        },
+      },
+      clock: IMAGER_CLOCK,
+    },
+  });
+  const result = await stale.call('next_imaging_overpass', {
+    location: AUSTIN,
+    days: 10,
+  });
+  assert.equal(result.data.stale, true);
+  assert.match(result.summary, /orbit data may be stale/);
+  const down = composeCatalog({
+    tools: coreTools,
+    services: { satellites: satellites('', false), clock: IMAGER_CLOCK },
+  });
+  await assert.rejects(
+    down.call('next_imaging_overpass', { location: AUSTIN }),
+    /resource satellite catalog is unavailable/,
+  );
+});

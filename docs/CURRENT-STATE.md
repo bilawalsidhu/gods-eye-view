@@ -81,7 +81,7 @@ The development and preview servers also serve the tools over HTTP at `/mcp`,
 accepting only direct local requests: a loopback host on the port reached,
 an `Origin` (when sent) from that same host, no proxy forwarding headers, and
 launcher sharing off.
-Queries cover earthquakes, US volcano status, US river gauges in flood, FAA flight restrictions, active fires, recent launches, aircraft (in an
+Queries cover earthquakes, US volcano status, US river gauges in flood, FAA flight restrictions, tsunami bulletins, county power outages, modelled air quality, imaging-satellite overpasses, active fires, recent launches, aircraft (in an
 area, by identifier, tracks, and type and route lookups), ships (in an area,
 by identifier, and tracks), satellites (next
 pass over a point, and those overhead now), public cameras (including a

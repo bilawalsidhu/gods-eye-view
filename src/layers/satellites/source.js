@@ -6,6 +6,8 @@ const GROUPS = new Set([
   'galileo',
   'geo',
   'starlink',
+  // Earth-observation satellites, for imaging overpass prediction.
+  'resource',
 ]);
 
 /** Read catalog text from the existing group endpoint using a supplied transport. */

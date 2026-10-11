@@ -1,5 +1,10 @@
 # Changelog
 
+- New `next_imaging_overpass` query tool: when Sentinel-2A/B/C and Landsat 8/9
+  will next pass with a location inside their swath in daylight, from the
+  CelesTrak `resource` group. An orbit prediction, not a tasking schedule: it
+  knows nothing about cloud or whether the pass is recorded.
+
 - New **Night Lights** layer in the Cameras group: NASA Black Marble city
   lights draped on the globe or the photoreal tiles, with a chip to switch
   from the 2016 composite to the real VIIRS night band from two nights ago.
