@@ -31,6 +31,7 @@ import {
   getActiveFires,
   getEarthquakes,
   getFloodGauges,
+  getTsunamiBulletins,
   getVolcanoes,
 } from './queries/hazards.js';
 import { getRecentImagery } from './queries/imagery.js';
@@ -92,6 +93,7 @@ export {
 export const coreTools = Object.freeze([
   getEarthquakes,
   getVolcanoes,
+  getTsunamiBulletins,
   getFloodGauges,
   getFlightRestrictions,
   getActiveFires,

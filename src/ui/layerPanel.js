@@ -51,6 +51,7 @@ const PANEL_GROUPS = [
       'rocket-launches',
       'earthquakes',
       'volcanoes',
+      'tsunami',
       'flood-gauges',
       'local-firms',
       'fire-perimeters',

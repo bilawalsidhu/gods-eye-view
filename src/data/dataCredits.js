@@ -156,6 +156,12 @@ export const DATA_CREDITS = [
       '<a href="https://water.noaa.gov/" target="_blank" rel="noopener">NOAA National Water Prediction Service</a>',
   },
   {
+    key: 'noaa-tsunami',
+    html:
+      'Tsunami bulletins: ' +
+      '<a href="https://www.tsunami.gov/" target="_blank" rel="noopener">NOAA/NWS U.S. Tsunami Warning System</a>',
+  },
+  {
     key: 'faa-tfr',
     html:
       'Flight restrictions: ' +

@@ -198,6 +198,22 @@ const layers = [
     },
   },
   {
+    id: 'tsunami',
+    aliases: ['tsunami bulletins', 'tsunami warnings', 'tsunami alerts'],
+    context: false,
+    query: {
+      fields: {
+        center: ['t'],
+        level: ['t'],
+        severity: ['n'],
+        region: ['t'],
+        magnitude: ['n'],
+        issuedAtMs: ['ms'],
+        current: ['f'],
+      },
+    },
+  },
+  {
     id: 'earthquakes',
     aliases: ['quakes', 'seismic'],
     context: false,

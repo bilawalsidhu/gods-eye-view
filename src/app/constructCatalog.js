@@ -25,6 +25,7 @@ import { createApplicationAwareness } from './layers/militaryAwareness.js';
 import { createApplicationFirms } from './layers/firms.js';
 import { createApplicationEarthquakes } from './layers/earthquakes.js';
 import { createApplicationVolcanoes } from './layers/volcanoes.js';
+import { createApplicationTsunami } from './layers/tsunami.js';
 import { createApplicationAirspace } from './layers/airspace.js';
 import { createApplicationAlerts } from './layers/alerts.js';
 import { createApplicationFloodGauges } from './layers/floodGauges.js';
@@ -134,6 +135,7 @@ export function createApplicationCatalog({
         }),
         earthquakes,
         volcanoes,
+        createApplicationTsunami({ source: sources.tsunami }),
         airspace,
         floodGauges,
         createApplicationFirePerimeters({

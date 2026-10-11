@@ -9,6 +9,10 @@ import {
   floodSeverity,
 } from '../../layers/floodGauges/records.js';
 import {
+  TSUNAMI_LEVELS,
+  tsunamiSeverity,
+} from '../../layers/tsunami/records.js';
+import {
   VOLCANO_ALERT_LEVELS,
   volcanoConcern,
 } from '../../layers/volcanoes/records.js';
@@ -241,6 +245,78 @@ export const getFloodGauges = defineTool({
           lon: gauge.lon,
           observed_time: isoTime(gauge.observedAtMs),
           url: gauge.url,
+        })),
+      },
+    };
+  },
+});
+
+export const getTsunamiBulletins = defineTool({
+  name: 'get_tsunami_bulletins',
+  title: 'Tsunami bulletins',
+  description:
+    'The latest bulletin from each US tsunami warning centre (NTWC for North ' +
+    'America, PTWC for the Pacific and Caribbean), highest level first: ' +
+    'INFORMATION (no threat), WATCH, ADVISORY, THREAT or WARNING, with the ' +
+    'triggering earthquake magnitude, epicentre and issue time. Each centre ' +
+    'publishes only its most recent bulletin, which may be days old; check ' +
+    'issued_time. The position is the epicentre, not the coasts covered. A ' +
+    'null level is a bulletin type this tool does not classify: read the ' +
+    'bulletin at its url.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      min_level: { type: 'string', enum: [...TSUNAMI_LEVELS] },
+    },
+    additionalProperties: false,
+  },
+  requires: ['tsunami'],
+  async run(args, { services, signal }) {
+    const minimum = TSUNAMI_LEVELS.indexOf(args.min_level ?? 'INFORMATION');
+    const all = await services.tsunami.getSnapshot({ signal });
+    const bulletins = all
+      .filter(
+        (row) =>
+          tsunamiSeverity(row) >= minimum && (minimum === 0 || row.level),
+      )
+      .sort(
+        (a, b) =>
+          tsunamiSeverity(b) - tsunamiSeverity(a) ||
+          b.issuedAtMs - a.issuedAtMs,
+      );
+    const top = bulletins[0];
+    return {
+      summary: top
+        ? `${countNoun(bulletins.length, 'tsunami bulletin')}; highest ${top.level ?? top.category ?? 'unclassified'} from ${top.center}, issued ${isoTime(top.issuedAtMs)}.`
+        : 'No tsunami bulletins at that level.',
+      data: {
+        view: suggestView(
+          services,
+          top
+            ? {
+                point: { lat: top.lat, lon: top.lon },
+                altitudeM: 3_000_000,
+                layers: ['tsunami'],
+              }
+            : {
+                point: { lat: 20, lon: -150 },
+                altitudeM: 15_000_000,
+                layers: ['tsunami'],
+              },
+        ),
+        count: bulletins.length,
+        rows: bulletins.map((row) => ({
+          id: row.stableId,
+          center: row.center,
+          level: row.level,
+          category: row.category,
+          headline: row.headline,
+          region: row.region,
+          magnitude: row.magnitude,
+          lat: row.lat,
+          lon: row.lon,
+          issued_time: isoTime(row.issuedAtMs),
+          url: row.url,
         })),
       },
     };

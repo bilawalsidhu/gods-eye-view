@@ -263,6 +263,7 @@ and the development server's internal routes. See SECURITY.md.
 | `get_earthquakes`     | `earthquakes` | USGS M2.5+ events in the last 24 hours, strongest first        |
 | `get_flight_restrictions` | `airspace` | FAA temporary flight restrictions in effect (optionally upcoming), with limits and period |
 | `get_flood_gauges` | `floodGauges` | US river gauges at or above action stage, worst flooding first |
+| `get_tsunami_bulletins` | `tsunami` | Latest bulletin from each US tsunami warning centre, highest level first |
 | `get_volcanoes` | `volcanoes` | US volcanoes with USGS alert level and colour code, most concerning first |
 | `get_active_fires`    | `fires`       | NASA FIRMS detections in an area, highest radiative power first |
 | `get_recent_launches` | `launches`    | Launch Library 2 launches in the last 30 days, newest first    |

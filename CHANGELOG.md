@@ -1,5 +1,10 @@
 # Changelog
 
+- New **Tsunami Bulletins** layer in the Events group, on a new keyless
+  `/api/tsunami` route: each US tsunami warning centre's latest bulletin at the
+  epicentre, coloured by level. Old bulletins are listed but not drawn. Adds
+  the `get_tsunami_bulletins` query tool. Share token `7`.
+
 - CCTV markers from road-agency feeds (every DOT and road-authority pack) are
   now traffic-cone orange (`#ff6700`); municipal webcams and operator-configured
   sources keep the cyan marker. A selected camera brightens toward yellow.
