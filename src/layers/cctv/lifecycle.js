@@ -4,8 +4,8 @@ import { CCTV_OVERLAY_SOURCE_ID } from '../../data/cctvCards.js';
 import { GIZMO_ID_PREFIX } from '../../data/cctvGizmo.js';
 import {
   GROUND_PRIOR_INIT_WAIT_MS,
-  CAMERA_ICON,
-  IDLE_CAMERA_COLOR,
+  cameraIconFor,
+  cameraMarkerColor,
   CALIBRATION_RANGE_FLOOR_M,
 } from './policy.js';
 
@@ -147,9 +147,9 @@ export function createLifecycle({
         );
         const billboard = layerState._billboards.add({
           id: camera.id,
-          image: CAMERA_ICON,
+          image: cameraIconFor(camera),
           position,
-          color: IDLE_CAMERA_COLOR,
+          color: cameraMarkerColor(camera),
           width: 24,
           height: 24,
           // Field-test fix (2026-07-06): always-on-top. The old finite value

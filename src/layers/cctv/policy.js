@@ -146,27 +146,81 @@ export const DEFAULT_CAMERA_CALIBRATION = Object.freeze({
   heightM: 0,
 });
 
-/** Base64-encoded SVG camera icon for billboard rendering. */
-
-export const CAMERA_ICON = (() => {
+// The camera glyph in one palette; the marker tint multiplies these colours,
+// so each palette carries its own hue rather than relying on the tint.
+function cameraIcon({ lens, stroke, lensRing, base }) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
     <defs>
       <linearGradient id="lens" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#c9f6ff"/>
-        <stop offset="45%" stop-color="#6fd9ff"/>
-        <stop offset="100%" stop-color="#1a5f78"/>
+        <stop offset="0%" stop-color="${lens[0]}"/>
+        <stop offset="45%" stop-color="${lens[1]}"/>
+        <stop offset="100%" stop-color="${lens[2]}"/>
       </linearGradient>
     </defs>
     <g transform="translate(4 6)">
-      <rect x="0" y="8" width="20" height="9" rx="2.5" fill="#0e1720" stroke="#75e7ff" stroke-width="1.2"/>
-      <rect x="17" y="10" width="10" height="5" rx="1.5" fill="#132433" stroke="#75e7ff" stroke-width="1"/>
-      <circle cx="24" cy="12.5" r="3.1" fill="url(#lens)" stroke="#dbfbff" stroke-width="0.8"/>
-      <rect x="6.4" y="17" width="4.2" height="8.5" rx="1.2" fill="#10212d" stroke="#75e7ff" stroke-width="1"/>
-      <rect x="4.2" y="24" width="8.6" height="2.5" rx="1.1" fill="#0b151d" stroke="#4ecde7" stroke-width="0.8"/>
+      <rect x="0" y="8" width="20" height="9" rx="2.5" fill="#0e1720" stroke="${stroke}" stroke-width="1.2"/>
+      <rect x="17" y="10" width="10" height="5" rx="1.5" fill="#132433" stroke="${stroke}" stroke-width="1"/>
+      <circle cx="24" cy="12.5" r="3.1" fill="url(#lens)" stroke="${lensRing}" stroke-width="0.8"/>
+      <rect x="6.4" y="17" width="4.2" height="8.5" rx="1.2" fill="#10212d" stroke="${stroke}" stroke-width="1"/>
+      <rect x="4.2" y="24" width="8.6" height="2.5" rx="1.1" fill="#0b151d" stroke="${base}" stroke-width="0.8"/>
     </g>
   </svg>`;
   return 'data:image/svg+xml;base64,' + btoa(svg);
-})();
+}
+
+/** Base64-encoded SVG camera icon for billboard rendering. */
+
+export const CAMERA_ICON = cameraIcon({
+  lens: ['#c9f6ff', '#6fd9ff', '#1a5f78'],
+  stroke: '#75e7ff',
+  lensRing: '#dbfbff',
+  base: '#4ecde7',
+});
+
+/** The same glyph in traffic-cone orange, for road-agency cameras. */
+export const ROAD_AGENCY_CAMERA_ICON = cameraIcon({
+  lens: ['#ffe2c9', '#ff8a33', '#8a3400'],
+  stroke: '#ff6700',
+  lensRing: '#ffe9d6',
+  base: '#e65c00',
+});
+
+/**
+ * Source kinds published by a department of transportation or road authority.
+ * Anything else (municipal webcams, seeds, operator-configured sources) keeps
+ * the default marker.
+ */
+export const ROAD_AGENCY_SOURCE_KINDS = Object.freeze(
+  new Set([
+    'alaska-511',
+    'austin-open-data',
+    'calgary-open-data',
+    'caltrans-open-data',
+    'colorado-cotrip',
+    'deldot-open-data',
+    'drivebc-open-data',
+    'fintraffic-open-data',
+    'nsw-livetraffic',
+    'ontario-511-open-data',
+    'tallinn-ristmikud',
+    'tarktee-datex',
+    'tfl-open-data',
+    'txdot-its',
+    'vegvesen-datex',
+  ]),
+);
+
+/** Whether a camera comes from a road-agency traffic feed. */
+export function isRoadAgencyCamera(camera) {
+  return ROAD_AGENCY_SOURCE_KINDS.has(
+    String(camera?.sourceKind ?? '').toLowerCase(),
+  );
+}
+
+/** The marker glyph for a camera. */
+export function cameraIconFor(camera) {
+  return isRoadAgencyCamera(camera) ? ROAD_AGENCY_CAMERA_ICON : CAMERA_ICON;
+}
 
 /**
  * Seed camera definitions used when no live sources are available.
@@ -409,6 +463,21 @@ export const IDLE_CAMERA_COLOR =
 
 export const ACTIVE_CAMERA_COLOR =
   Cesium.Color.fromCssColorString('#ffd97a').withAlpha(0.95);
+
+// The orange glyph carries its own hue, so its tints stay near white.
+export const ROAD_AGENCY_IDLE_CAMERA_COLOR = Cesium.Color.WHITE.withAlpha(0.92);
+
+export const ROAD_AGENCY_ACTIVE_CAMERA_COLOR =
+  Cesium.Color.fromCssColorString('#fff1a8').withAlpha(1);
+
+/** The marker tint for a camera, idle or selected. */
+export function cameraMarkerColor(camera, active = false) {
+  if (isRoadAgencyCamera(camera))
+    return active
+      ? ROAD_AGENCY_ACTIVE_CAMERA_COLOR
+      : ROAD_AGENCY_IDLE_CAMERA_COLOR;
+  return active ? ACTIVE_CAMERA_COLOR : IDLE_CAMERA_COLOR;
+}
 
 export const IDLE_COVERAGE_COLOR =
   Cesium.Color.fromCssColorString('#2fe0ff').withAlpha(0.24);

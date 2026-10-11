@@ -1,5 +1,9 @@
 # Changelog
 
+- CCTV markers from road-agency feeds (every DOT and road-authority pack) are
+  now traffic-cone orange (`#ff6700`); municipal webcams and operator-configured
+  sources keep the cyan marker. A selected camera brightens toward yellow.
+
 - New **Cross-Layer Alerts** layer in the Utilities group. It fetches nothing:
   it reads what the layers that are switched on already hold and reports
   combinations no single layer can see. Emergency squawks (7500, 7600, 7700);
