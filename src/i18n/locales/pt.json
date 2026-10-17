@@ -5319,5 +5319,10 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "Ao alcance · incidência {inc}°, {deg}° fora do nadir · a {km} km à direita do traço",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "Ao alcance · incidência {inc}°, {deg}° fora do nadir · a {km} km à esquerda do traço",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "No limite do alcance · incidência {inc}°, {deg}° fora do nadir · a {km} km à direita do traço",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "No limite do alcance · incidência {inc}°, {deg}° fora do nadir · a {km} km à esquerda do traço"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "No limite do alcance · incidência {inc}°, {deg}° fora do nadir · a {km} km à esquerda do traço",
+  "NOAA SWPC solar wind": "Vento solar NOAA SWPC",
+  "extrapolated": "extrapolado",
+  "Solar wind feed unavailable": "Fluxo de vento solar indisponível",
+  "Field lines not re-traced · previous lines kept": "Linhas de campo não retraçadas · linhas anteriores mantidas",
+  "Magnetosphere": "Magnetosfera"
 }

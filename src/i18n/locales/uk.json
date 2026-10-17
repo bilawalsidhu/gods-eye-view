@@ -5449,5 +5449,10 @@
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "У зоні досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км праворуч від траси",
   "In reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "У зоні досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км ліворуч від траси",
   "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km right of its track": "На краю зони досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км праворуч від траси",
-  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "На краю зони досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км ліворуч від траси"
+  "Edge of reach · {inc}° incidence, {deg}° off nadir · {km} km left of its track": "На краю зони досяжності · кут падіння {inc}°, {deg}° від надиру · {km} км ліворуч від траси",
+  "NOAA SWPC solar wind": "Сонячний вітер NOAA SWPC",
+  "extrapolated": "екстрапольовано",
+  "Solar wind feed unavailable": "Потік даних сонячного вітру недоступний",
+  "Field lines not re-traced · previous lines kept": "Силові лінії не перераховано · попередні лінії збережено",
+  "Magnetosphere": "Магнітосфера"
 }
