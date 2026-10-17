@@ -6253,5 +6253,10 @@
     "other": "أُضيف {count} ملف · حُوِّل {name} من {system}."
   },
   "Converted from {system}": "حُوِّل من {system}",
-  "Details from the file · first {kept} of {count}": "تفاصيل من الملف · أول {kept} من {count}"
+  "Details from the file · first {kept} of {count}": "تفاصيل من الملف · أول {kept} من {count}",
+  "NOAA SWPC solar wind": "الرياح الشمسية من NOAA SWPC",
+  "extrapolated": "مستقرأ",
+  "Solar wind feed unavailable": "تغذية الرياح الشمسية غير متاحة",
+  "Field lines not re-traced · previous lines kept": "لم تُعَد خطوط المجال · أُبقيت الخطوط السابقة",
+  "Magnetosphere": "الغلاف المغناطيسي"
 }

@@ -5513,5 +5513,10 @@
     "other": "{count} Dateien hinzugefügt · {name} aus {system} umgerechnet."
   },
   "Converted from {system}": "Aus {system} umgerechnet",
-  "Details from the file · first {kept} of {count}": "Details aus der Datei · die ersten {kept} von {count}"
+  "Details from the file · first {kept} of {count}": "Details aus der Datei · die ersten {kept} von {count}",
+  "NOAA SWPC solar wind": "NOAA-SWPC-Sonnenwind",
+  "extrapolated": "extrapoliert",
+  "Solar wind feed unavailable": "Sonnenwind-Datenfeed nicht verfügbar",
+  "Field lines not re-traced · previous lines kept": "Feldlinien nicht neu verfolgt · vorherige Linien beibehalten",
+  "Magnetosphere": "Magnetosphäre"
 }
