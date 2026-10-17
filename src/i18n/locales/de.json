@@ -5454,5 +5454,10 @@
   "{count} cells": {
     "one": "{count} Zelle",
     "other": "{count} Zellen"
-  }
+  },
+  "NOAA SWPC solar wind": "NOAA-SWPC-Sonnenwind",
+  "extrapolated": "extrapoliert",
+  "Solar wind feed unavailable": "Sonnenwind-Datenfeed nicht verfügbar",
+  "Field lines not re-traced · previous lines kept": "Feldlinien nicht neu verfolgt · vorherige Linien beibehalten",
+  "Magnetosphere": "Magnetosphäre"
 }
