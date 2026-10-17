@@ -4954,5 +4954,10 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} dispo · {docks} bornes libres · {capacity} places",
   "newest clear day · {days} days ago": "jour dégagé le plus récent · il y a {days} jours",
   "no clear day in {days} days · newest shown, {percent}% cloud": "aucun jour dégagé en {days} jours · le plus récent affiché, {percent} % de nuages",
-  "no clear day in {days} days · newest shown": "aucun jour dégagé en {days} jours · le plus récent affiché"
+  "no clear day in {days} days · newest shown": "aucun jour dégagé en {days} jours · le plus récent affiché",
+  "NOAA SWPC solar wind": "Vent solaire NOAA SWPC",
+  "extrapolated": "extrapolé",
+  "Solar wind feed unavailable": "Flux de vent solaire indisponible",
+  "Field lines not re-traced · previous lines kept": "Lignes de champ non retracées · lignes précédentes conservées",
+  "Magnetosphere": "Magnétosphère"
 }
