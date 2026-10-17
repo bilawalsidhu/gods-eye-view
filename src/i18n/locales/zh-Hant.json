@@ -5402,5 +5402,10 @@
   "No recent questions": "暫無最近的提問",
   "Finland and the Baltic only": "僅限芬蘭和波羅的海",
   "Zoom in to load ships": "放大以加載船舶",
-  "feed settings rejected — {detail}": "數據源設置被拒絕——{detail}"
+  "feed settings rejected — {detail}": "數據源設置被拒絕——{detail}",
+  "NOAA SWPC solar wind": "NOAA SWPC 太陽風",
+  "extrapolated": "外推",
+  "Solar wind feed unavailable": "太陽風資料來源無法使用",
+  "Field lines not re-traced · previous lines kept": "磁力線未重新追蹤 · 保留先前的磁力線",
+  "Magnetosphere": "磁層"
 }
