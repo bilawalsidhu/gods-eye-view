@@ -669,7 +669,8 @@
       "src/i18n/marker.js",
       "server/providers/common/rate-limit.js",
       "src/sources/rateLimit.js",
-      "src/data/fnv1a.js"
+      "src/data/fnv1a.js",
+      "server/providers/cctv/feedAvailability.js"
     ],
     "external": []
   },

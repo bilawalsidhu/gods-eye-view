@@ -161,6 +161,11 @@ export function createModel({ state: layerState, services, parts, source }) {
     return String(camera?.sourceKind || '').startsWith('quebec-');
   }
 
+  /** 'none' = location-only camera (the server found no public picture). */
+  function isNoFeedType(feedType) {
+    return normalizeFeedType(feedType) === 'none';
+  }
+
   /**
    * Initializes or recomputes a camera's derived pose fields from its base pose
    * and calibration offsets. Also sets intrinsics, extrinsics, and anchor.
@@ -407,6 +412,7 @@ export function createModel({ state: layerState, services, parts, source }) {
     isVideoFeedType,
     isVideoFeedCamera,
     isBrowserOverlayCamera,
+    isNoFeedType,
     safeNumber,
     headingFromId,
     quantize,
