@@ -4684,5 +4684,10 @@
   "aircraft category|Helicopters": "Helicópteros",
   "aircraft category|Ground": "En tierra",
   "aircraft category|Other": "Otros",
-  "aircraft class|Aircraft": "Aeronave"
+  "aircraft class|Aircraft": "Aeronave",
+  "Water": "Agua",
+  "USGS Springs": "USGS: manantiales",
+  "Zoom in to a region to load river gauges": "Acércate a una región para cargar los medidores de ríos",
+  "USGS Lakes & Reservoirs": "USGS: lagos y embalses",
+  "USGS Rivers & Streams": "USGS: ríos y arroyos"
 }
