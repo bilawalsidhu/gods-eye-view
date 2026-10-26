@@ -1,5 +1,6 @@
 import { nextTick } from 'vue';
 import { prefersReducedMotion } from '../reducedMotion.js';
+import { MOBILE_SHELL_MEDIA_QUERY } from '../ui/panelRailGeometry.js';
 
 // The last height each dock root showed, so the next panel can grow from it.
 const handoffs = new WeakMap();
@@ -26,7 +27,7 @@ function layOut({ ui, name }) {
   const view = doc.defaultView || window;
   const listen = (target, event, handler) =>
     target?.addEventListener(event, handler, { signal: lifetime.signal });
-  const isMobile = () => view.matchMedia?.('(max-width: 720px)').matches;
+  const isMobile = () => view.matchMedia?.(MOBILE_SHELL_MEDIA_QUERY).matches;
   const shown = (element) =>
     !element.hidden && element.checkVisibility?.() !== false;
   const floatingReply = panel.querySelector('#gev-chat-mini-reply');
