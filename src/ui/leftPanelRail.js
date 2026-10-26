@@ -11,6 +11,7 @@ import {
   visibleObstacles,
 } from './panelRailGeometry.js';
 import { settleSideAccordion } from './panelAccordion.js';
+import { MOBILE_SHELL_MEDIA_QUERY } from './panelRailGeometry.js';
 
 /**
  * Whether the desktop Omnibar dock is laid out, by the condition
@@ -78,7 +79,7 @@ export function layoutLeftPanelRail({
 
   // The existing narrow-screen composition has its own full-width stack.
   // Keep this desktop lane engine from fighting those dedicated rules.
-  const isMobile = windowRef.matchMedia('(max-width: 720px)').matches;
+  const isMobile = windowRef.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches;
   if (isMobile) {
     // toggle(…, false) writes only on a change; remove() rewrites the class
     // every time, and the controller lays the rail out again on any class
