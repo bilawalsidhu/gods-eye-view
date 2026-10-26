@@ -3,6 +3,7 @@ import {
   panelStackAutoCollapseIndices,
 } from '../panelStackLayout.js';
 import {
+  MOBILE_SHELL_MEDIA_QUERY,
   preferredFirst,
   resolveHudRailLayout,
   visibleObstacles,
@@ -107,7 +108,7 @@ export function layoutRightPanelRail({
   }
   // One panel is open per desktop side; this marker is distinct from
   // Tactical's space-based collapse.
-  const isMobile = windowRef.matchMedia('(max-width: 720px)').matches;
+  const isMobile = windowRef.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches;
   settleSideAccordion({
     panels,
     enabled: !isMobile,

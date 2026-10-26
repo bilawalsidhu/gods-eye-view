@@ -1,6 +1,7 @@
 import { nextTick } from 'vue';
 import { prefersReducedMotion } from '../reducedMotion.js';
 import { coverStartPanels, startColumn } from '../ui/coveredStartPanels.js';
+import { MOBILE_SHELL_MEDIA_QUERY } from '../ui/panelRailGeometry.js';
 
 // The last height each dock root showed, so the next panel can grow from it.
 const handoffs = new WeakMap();
@@ -205,7 +206,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
       ...options,
       signal: lifetime.signal,
     });
-  const isMobile = () => view.matchMedia?.('(max-width: 719.98px)').matches;
+  const isMobile = () => view.matchMedia?.(MOBILE_SHELL_MEDIA_QUERY).matches;
   const shown = (element) =>
     !element.hidden && element.checkVisibility?.() !== false;
   // Shown on the page, as an obstacle a docked panel keeps clear of.
