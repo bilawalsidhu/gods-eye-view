@@ -4684,5 +4684,8 @@
   "aircraft category|Helicopters": "Elicotteri",
   "aircraft category|Ground": "A terra",
   "aircraft category|Other": "Altri",
-  "aircraft class|Aircraft": "Aeromobile"
+  "aircraft class|Aircraft": "Aeromobile",
+  "Clean view: hide the controls": "Vista pulita: nascondi i controlli",
+  "Exit clean view: show the controls": "Esci dalla vista pulita: mostra i controlli",
+  "{label} (V)": "{label} (V)"
 }

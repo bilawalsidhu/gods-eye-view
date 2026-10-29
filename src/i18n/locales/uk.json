@@ -4789,5 +4789,8 @@
   "aircraft category|Helicopters": "Гелікоптери",
   "aircraft category|Ground": "Наземні",
   "aircraft category|Other": "Інші",
-  "aircraft class|Aircraft": "Повітряне судно"
+  "aircraft class|Aircraft": "Повітряне судно",
+  "Clean view: hide the controls": "Чистий інтерфейс: сховати елементи керування",
+  "Exit clean view: show the controls": "Повернути інтерфейс: показати елементи керування",
+  "{label} (V)": "{label} (V)"
 }

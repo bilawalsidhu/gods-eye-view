@@ -4684,5 +4684,8 @@
   "aircraft category|Helicopters": "Helicópteros",
   "aircraft category|Ground": "Em solo",
   "aircraft category|Other": "Outros",
-  "aircraft class|Aircraft": "Aeronave"
+  "aircraft class|Aircraft": "Aeronave",
+  "Clean view: hide the controls": "Vista limpa: ocultar os controles",
+  "Exit clean view: show the controls": "Sair da vista limpa: mostrar os controles",
+  "{label} (V)": "{label} (V)"
 }

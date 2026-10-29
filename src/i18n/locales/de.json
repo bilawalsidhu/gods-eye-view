@@ -4579,5 +4579,8 @@
   "aircraft category|Helicopters": "Hubschrauber",
   "aircraft category|Ground": "Am Boden",
   "aircraft category|Other": "Sonstige",
-  "aircraft class|Aircraft": "Luftfahrzeug"
+  "aircraft class|Aircraft": "Luftfahrzeug",
+  "Clean view: hide the controls": "Reine Ansicht: Steuerelemente ausblenden",
+  "Exit clean view: show the controls": "Reine Ansicht beenden: Steuerelemente anzeigen",
+  "{label} (V)": "{label} (V)"
 }
