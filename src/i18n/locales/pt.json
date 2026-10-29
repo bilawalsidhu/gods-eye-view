@@ -4684,5 +4684,10 @@
   "aircraft category|Helicopters": "Helicópteros",
   "aircraft category|Ground": "Em solo",
   "aircraft category|Other": "Outros",
-  "aircraft class|Aircraft": "Aeronave"
+  "aircraft class|Aircraft": "Aeronave",
+  "USGS Lakes & Reservoirs": "USGS: lagos e reservatórios",
+  "Water": "Água",
+  "USGS Rivers & Streams": "USGS: rios e riachos",
+  "Zoom in to a region to load river gauges": "Aproxime uma região para carregar os medidores de rios",
+  "USGS Springs": "USGS: nascentes"
 }

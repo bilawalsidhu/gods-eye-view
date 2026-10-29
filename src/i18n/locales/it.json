@@ -4684,5 +4684,10 @@
   "aircraft category|Helicopters": "Elicotteri",
   "aircraft category|Ground": "A terra",
   "aircraft category|Other": "Altri",
-  "aircraft class|Aircraft": "Aeromobile"
+  "aircraft class|Aircraft": "Aeromobile",
+  "USGS Lakes & Reservoirs": "USGS: laghi e bacini",
+  "Water": "Acqua",
+  "USGS Rivers & Streams": "USGS: fiumi e torrenti",
+  "Zoom in to a region to load river gauges": "Ingrandisci una regione per caricare i misuratori dei fiumi",
+  "USGS Springs": "USGS: sorgenti"
 }
