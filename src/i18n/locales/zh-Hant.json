@@ -4474,5 +4474,10 @@
   "aircraft category|Helicopters": "直升機",
   "aircraft category|Ground": "地面",
   "aircraft category|Other": "其他",
-  "aircraft class|Aircraft": "航空器"
+  "aircraft class|Aircraft": "航空器",
+  "USGS Springs": "USGS：泉水",
+  "Water": "水",
+  "USGS Rivers & Streams": "USGS：河流與溪流",
+  "Zoom in to a region to load river gauges": "放大到某個區域以載入河流水位站",
+  "USGS Lakes & Reservoirs": "USGS：湖泊與水庫"
 }
