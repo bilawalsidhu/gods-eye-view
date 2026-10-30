@@ -4579,5 +4579,10 @@
   "aircraft category|Helicopters": "Hubschrauber",
   "aircraft category|Ground": "Am Boden",
   "aircraft category|Other": "Sonstige",
-  "aircraft class|Aircraft": "Luftfahrzeug"
+  "aircraft class|Aircraft": "Luftfahrzeug",
+  "USGS Lakes & Reservoirs": "USGS: Seen und Stauseen",
+  "Water": "Wasser",
+  "Zoom in to a region to load river gauges": "Zoomen Sie in eine Region, um Pegelmessstellen zu laden",
+  "USGS Springs": "USGS: Quellen",
+  "USGS Rivers & Streams": "USGS: Flüsse und Bäche"
 }

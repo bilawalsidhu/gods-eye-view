@@ -4684,5 +4684,10 @@
   "aircraft category|Helicopters": "Hélicoptères",
   "aircraft category|Ground": "Au sol",
   "aircraft category|Other": "Autres",
-  "aircraft class|Aircraft": "Aéronef"
+  "aircraft class|Aircraft": "Aéronef",
+  "USGS Lakes & Reservoirs": "USGS : lacs et réservoirs",
+  "Water": "Eau",
+  "Zoom in to a region to load river gauges": "Zoomez sur une région pour charger les stations hydrométriques",
+  "USGS Springs": "USGS : sources",
+  "USGS Rivers & Streams": "USGS : rivières et ruisseaux"
 }
