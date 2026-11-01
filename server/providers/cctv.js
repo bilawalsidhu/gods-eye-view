@@ -195,7 +195,7 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
    * frame deadline, so a slow lookup cannot push the answer past it.
    */
   const resolveSingaporeFrameUrl = createSingaporeFrameResolver();
-  async function fetchSingaporeFrame(cameraId, catalogUrl) {
+  async function fetchSingaporeFrame(cameraId, catalogUrl, outcome) {
     const startedAt = Date.now();
     const frameUrl = await resolveSingaporeFrameUrl(cameraId, catalogUrl);
     return fetchCctvImageFromUpstream(frameUrl, {
@@ -203,6 +203,7 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
         1000,
         CCTV_FRAME_FETCH_TIMEOUT_MS - (Date.now() - startedAt),
       ),
+      ...(outcome ? { outcome } : {}),
     });
   }
 
@@ -753,6 +754,7 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
           !source?.snapshotUrl &&
           isPullableHlsUrl(source?.url || '');
 
+        const fetchOutcome = { transient: false };
         const upstreamImage =
           source?.pack === 'world-cameras'
             ? await fetchThrottledFrame(source, cameraId, upstreamCandidate)
@@ -763,11 +765,18 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
                   ottawaAuthorizedFrameUrl(upstreamCandidate),
                 )
               : source?.sourceKind === 'txdot-its'
-                ? await fetchTxdotSnapshot(upstreamCandidate)
+                ? await fetchTxdotSnapshot(upstreamCandidate, {
+                    outcome: fetchOutcome,
+                  })
                 : source?.sourceKind === SINGAPORE_SOURCE_KIND
-                  ? await fetchSingaporeFrame(cameraId, upstreamCandidate)
+                  ? await fetchSingaporeFrame(
+                      cameraId,
+                      upstreamCandidate,
+                      fetchOutcome,
+                    )
                   : await fetchCctvImageFromUpstream(upstreamCandidate, {
                       allowMjpeg: source?.sourceKind === 'taiwan-highway-motc',
+                      outcome: fetchOutcome,
                     });
         // A docked still is labeled live. Only a current camera frame may load.
         const liveOnly = url.searchParams.get('liveOnly') === '1';
@@ -843,9 +852,12 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
           );
           return;
         }
-        // Learn cameras with no public picture.
+        // Learn cameras with no public picture. A 5xx/timeout is not
+        // evidence of that (see feedAvailability.js).
         if (source && upstreamCandidate)
-          feedAvailability.recordFrame(cameraId, !!upstreamImage?.ok);
+          feedAvailability.recordFrame(cameraId, !!upstreamImage?.ok, {
+            transient: fetchOutcome.transient,
+          });
         if (upstreamImage?.ok) {
           if (!snapshotOnly)
             setHealth(cameraId, {
