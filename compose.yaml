@@ -1,6 +1,7 @@
 services:
   gods-eye-view:
     build: .
+    restart: unless-stopped
     # Everything the app writes (.env with your keys, .gev-cache, .gev-logs)
     # lands in the bind-mounted repo, so run as you, not root. UID/GID are
     # unset on Docker Desktop, where the 1000 fallback is ignored anyway.
@@ -10,6 +11,7 @@ services:
     environment:
       - GEV_KEY_SETUP_TRUSTED_PEERS
       - GEV_ALLOWED_HOSTS
+      - CCTV_SOURCES_FILE=config/cctv_sources.melbourne.json
     ports:
       # Publish to loopback only. Docker's default ("4173:4173") would bind
       # every host interface, which quietly turns the LAN warning in the README

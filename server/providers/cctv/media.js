@@ -588,7 +588,38 @@ export async function fetchWithinHost(url, init, fetchImpl = fetch) {
     } catch {
       return null;
     }
-    if (next.origin !== origin || !withinPinnedPrefix(next)) return null;
+        // Permit only webcam.io's known camera-image redirect chain.
+    // Never accept arbitrary external redirect targets.
+    const webcamCamera = current.hostname === 'webcam.io'
+      ? current.pathname.match(/^\/webcams\/([A-Za-z0-9]+)\/latest\.jpg$/)
+      : current.hostname === 'assets1.webcam.io'
+        ? current.pathname.match(/^\/w\/([A-Za-z0-9]+)\/latest\.jpg$/)
+        : null;
+
+    const webcamRedirectAllowed = Boolean(
+      webcamCamera &&
+      next.protocol === 'https:' &&
+      next.port === '' &&
+      (
+        (
+          current.hostname === 'assets1.webcam.io' &&
+          next.hostname === 'webcam.io' &&
+          next.pathname === `/webcams/${webcamCamera[1]}/latest.jpg`
+        ) ||
+        (
+          current.hostname === 'webcam.io' &&
+          /^assets[0-9]+\.webcam\.io$/.test(next.hostname) &&
+          new RegExp(
+            `^/w[0-9]+/${webcamCamera[1]}/[0-9]{8}/[A-Za-z0-9-]+\\.jpg$`
+          ).test(next.pathname)
+        )
+      )
+    );
+
+    if (
+      !webcamRedirectAllowed &&
+      (next.origin !== origin || !withinPinnedPrefix(next))
+    ) return null;
     current = next;
   }
   return null;
