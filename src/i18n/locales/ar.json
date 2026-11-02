@@ -4999,5 +4999,10 @@
   "aircraft category|Helicopters": "مروحيات",
   "aircraft category|Ground": "أرضية",
   "aircraft category|Other": "أخرى",
-  "aircraft class|Aircraft": "طائرة"
+  "aircraft class|Aircraft": "طائرة",
+  "Zoom in to a region to load river gauges": "قرّب إلى منطقة لتحميل محطات قياس الأنهار",
+  "Water": "المياه",
+  "USGS Springs": "USGS: الينابيع",
+  "USGS Lakes & Reservoirs": "USGS: البحيرات والخزانات",
+  "USGS Rivers & Streams": "USGS: الأنهار والجداول"
 }
