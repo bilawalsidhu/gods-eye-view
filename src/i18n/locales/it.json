@@ -4675,5 +4675,6 @@
   "aircraft category|Helicopters": "Elicotteri",
   "aircraft category|Ground": "A terra",
   "aircraft category|Other": "Altri",
-  "aircraft class|Aircraft": "Aeromobile"
+  "aircraft class|Aircraft": "Aeromobile",
+  "{name} opacity": "Opacità di {name}"
 }

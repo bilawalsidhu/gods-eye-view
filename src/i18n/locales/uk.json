@@ -4779,5 +4779,6 @@
   "aircraft category|Helicopters": "Гелікоптери",
   "aircraft category|Ground": "Наземні",
   "aircraft category|Other": "Інші",
-  "aircraft class|Aircraft": "Повітряне судно"
+  "aircraft class|Aircraft": "Повітряне судно",
+  "{name} opacity": "Непрозорість: {name}"
 }

@@ -1127,7 +1127,9 @@
       "src/ui/kit/UiIcon.vue",
       "src/ui/rail/fieldValue.js",
       "src/ui/kit/UiSlider.js",
-      "src/ui/kit/UiSegmented.vue"
+      "src/ui/kit/UiSegmented.vue",
+      "src/data/layerOpacity.js",
+      "src/ui/layerPanel/LayerOpacityRow.vue"
     ],
     "external": ["vue"]
   },
@@ -1853,7 +1855,9 @@
       "src/browserStorage.js",
       "src/data/approxDistance.js",
       "src/reducedMotion.js",
-      "src/data/units.js"
+      "src/data/units.js",
+      "src/data/layerOpacity.js",
+      "src/ui/layerPanel/LayerOpacityRow.vue"
     ],
     "external": [
       "cesium",
@@ -5975,7 +5979,11 @@
       "src/data/satelliteViews.json",
       "src/layers/satellites/viewSprites.js",
       "src/data/vesselViews.js",
-      "src/data/vesselViews.json"
+      "src/data/vesselViews.json",
+      "src/data/layerOpacity.js",
+      "src/ui/layerOpacity.js",
+      "src/ui/layerPanel/LayerOpacityRow.vue",
+      "src/layers/sceneOpacity.js"
     ],
     "external": [
       "hls.js",
@@ -6878,7 +6886,8 @@
       "src/data/satelliteViews.json",
       "src/layers/satellites/viewSprites.js",
       "src/data/vesselViews.js",
-      "src/data/vesselViews.json"
+      "src/data/vesselViews.json",
+      "src/layers/sceneOpacity.js"
     ],
     "external": [
       "hls.js",
@@ -8338,7 +8347,8 @@
       "src/render/cesium/zoomOutGuard.js",
       "src/render/camera/followTransition.js",
       "src/sources/proxyRows.js",
-      "src/overlays/worldOverlayTokens.js"
+      "src/overlays/worldOverlayTokens.js",
+      "src/layers/sceneOpacity.js"
     ],
     "external": ["cesium"]
   },
@@ -8593,7 +8603,8 @@
       "src/styles/styleStages.js",
       "src/sources/proxyRows.js",
       "src/overlays/worldOverlayTokens.js",
-      "src/data/fnv1a.js"
+      "src/data/fnv1a.js",
+      "src/layers/sceneOpacity.js"
     ],
     "external": ["cesium"]
   },
