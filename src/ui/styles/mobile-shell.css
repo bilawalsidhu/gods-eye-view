@@ -10,7 +10,11 @@
     var(--mobile-tab-height) + var(--mobile-bottom-inset)
   );
   --mobile-sheet-max-height: min(62vh, calc(100vh - 168px));
-  --mobile-view-switcher-bottom: calc(var(--mobile-tab-space) + 106px);
+  --mobile-voice-height: 5.35rem;
+  /* Dock offset + voice height + gap; preserves 106px at a 16px root. */
+  --mobile-view-switcher-bottom: calc(
+    var(--mobile-tab-space) + 10px + var(--mobile-voice-height) + 10.4px
+  );
 }
 
 /* Dynamic viewport units keep sheets inside the area a mobile browser's
@@ -282,6 +286,13 @@ body.mobile-shell:not(.cockpit-mode):not(.scene-playback-mode):not(
   &[data-mobile-sheet] :is(#command-dock, #gev-omnibar) {
     display: none;
   }
+}
+
+/* The phone voice control and the switcher clearance are one root-font-relative
+   height: --mobile-view-switcher-bottom is computed from it, so measure and
+   space from the same value ai-chat.css gives the control (5.35rem). */
+body.mobile-shell #command-dock #gev-voice-control {
+  height: var(--mobile-voice-height);
 }
 
 /* ── Credits and corner chips clear the tab bar ────────────────────────── */
