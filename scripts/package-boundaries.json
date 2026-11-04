@@ -2028,15 +2028,7 @@
       "src/data/viewSheet.js",
       "src/data/spriteOrder.js"
     ],
-    "external": [
-      "cesium",
-      "vue",
-      "pinia",
-      "vue-i18n",
-      "kdbush",
-      "astronomy-engine",
-      "tz-lookup"
-    ]
+    "external": ["cesium", "vue", "pinia", "vue-i18n", "kdbush"]
   },
   "live-observations": {
     "exports": ["./sources/live"],
@@ -7158,14 +7150,7 @@
       "src/geoDistance.js",
       "src/data/motionModel.js"
     ],
-    "external": [
-      "cesium",
-      "vue",
-      "pinia",
-      "vue-i18n",
-      "astronomy-engine",
-      "tz-lookup"
-    ]
+    "external": ["cesium", "vue", "pinia", "vue-i18n"]
   },
   "ui-panel-chrome": {
     "exports": ["./ui/panel-chrome"],
