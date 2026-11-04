@@ -1411,6 +1411,11 @@
       "src/data/headingDegrees.js",
       "src/data/distanceFormat.js",
       "src/i18n/marker.js",
+      "src/solunar/panel.js",
+      "src/solunar/rating.js",
+      "src/solunar/solunarDay.js",
+      "src/solunar/solunarShell.js",
+      "src/solunar/zone.js",
       "src/ui/mobileShell.js",
       "src/ui/mobileSheets.js",
       "src/exclusiveSurfaces.js",
@@ -1820,7 +1825,9 @@
       "vue-i18n",
       "pbf",
       "@mapbox/vector-tile",
-      "kdbush"
+      "kdbush",
+      "astronomy-engine",
+      "tz-lookup"
     ]
   },
   "ui-styles": {
@@ -2021,7 +2028,15 @@
       "src/data/viewSheet.js",
       "src/data/spriteOrder.js"
     ],
-    "external": ["cesium", "vue", "pinia", "vue-i18n", "kdbush"]
+    "external": [
+      "cesium",
+      "vue",
+      "pinia",
+      "vue-i18n",
+      "kdbush",
+      "astronomy-engine",
+      "tz-lookup"
+    ]
   },
   "live-observations": {
     "exports": ["./sources/live"],
@@ -4421,6 +4436,11 @@
       "src/data/fleetModelInstances.js",
       "src/data/fleetModelDraw.js",
       "src/app/layers/fleetModels.js",
+      "src/solunar/panel.js",
+      "src/solunar/rating.js",
+      "src/solunar/solunarDay.js",
+      "src/solunar/solunarShell.js",
+      "src/solunar/zone.js",
       "src/sources/adsbFields.js",
       "src/data/headingDegrees.js",
       "src/data/distanceFormat.js",
@@ -5868,6 +5888,7 @@
       "src/data/vesselViews.json"
     ],
     "external": [
+      "astronomy-engine",
       "hls.js",
       "@mapbox/vector-tile",
       "cesium",
@@ -5880,6 +5901,7 @@
       "hyparquet",
       "fzstd",
       "h3-js",
+      "tz-lookup",
       "vue",
       "pinia",
       "vue-i18n",
@@ -7136,7 +7158,14 @@
       "src/geoDistance.js",
       "src/data/motionModel.js"
     ],
-    "external": ["cesium", "vue", "pinia", "vue-i18n"]
+    "external": [
+      "cesium",
+      "vue",
+      "pinia",
+      "vue-i18n",
+      "astronomy-engine",
+      "tz-lookup"
+    ]
   },
   "ui-panel-chrome": {
     "exports": ["./ui/panel-chrome"],

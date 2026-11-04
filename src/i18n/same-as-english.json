@@ -305,7 +305,9 @@
     "{seconds} s",
     "Mode",
     "UTC",
-    "Radius"
+    "Radius",
+    "SOLUNAR",
+    "Solunar"
   ],
   "es": [
     "1 min/s",
@@ -504,7 +506,11 @@
     "{seconds} s",
     "UTC",
     "{fps} fps",
-    "{name} · sensor"
+    "{name} · sensor",
+    "SOLUNAR",
+    "Solunar",
+    "12 h",
+    "24 h"
   ],
   "fr": [
     "1 min/s",
@@ -767,7 +773,9 @@
     "train",
     "UTC",
     "air quality monitors|STATIONS",
-    "{count} stations"
+    "{count} stations",
+    "12 h",
+    "24 h"
   ],
   "it": [
     "1 min/s",
@@ -1005,7 +1013,9 @@
     "{utc} UTC",
     "{seconds} s",
     "UTC",
-    "{fps} fps"
+    "{fps} fps",
+    "12 h",
+    "24 h"
   ],
   "ja": [
     "1090 MHz",
@@ -1290,7 +1300,11 @@
     "Manual",
     "{seconds} s",
     "UTC",
-    "{name} · sensor"
+    "{name} · sensor",
+    "SOLUNAR",
+    "Solunar",
+    "12 h",
+    "24 h"
   ],
   "ru": [
     "1900–1945",
@@ -1534,7 +1548,42 @@
     "{seconds} s",
     "UTC",
     "{count} stations",
-    "{name} · sensor"
+    "{name} · sensor",
+    "New Moon",
+    "Waxing Crescent",
+    "First Quarter",
+    "Waxing Gibbous",
+    "Full Moon",
+    "Waning Gibbous",
+    "Last Quarter",
+    "Waning Crescent",
+    "Moon overhead",
+    "Moon underfoot",
+    "Moonrise",
+    "Moonset",
+    "none",
+    "Click the map to choose a spot",
+    "Use map centre",
+    "12 h",
+    "24 h",
+    "Times are local to the spot ({zone})",
+    "{percent}% lit",
+    "Hunting",
+    "Solunar fishing",
+    "{label}: {stars} of {max} stars",
+    "Major window",
+    "Minor window",
+    "Sunrise",
+    "Sunset",
+    "How the stars are rated",
+    "Moon: new or full moon within {near} day = 2 points, within {close} days = 1 point.",
+    "Dawn and dusk: {hours} h either side of sunrise and of sunset.",
+    "Fishing: +1 for dawn and +1 for dusk when a major window (moon overhead or underfoot, about 2 h) overlaps it.",
+    "Hunting: +1 for dawn and +1 for dusk when any window (major, or minor at moonrise or moonset, about 1 h) overlaps it.",
+    "Stars = points, at least 1 and at most 4.",
+    "Computed in your browser from the Sun and Moon positions. No outside data is used.",
+    "SOLUNAR",
+    "Solunar"
   ],
   "uk": [
     "1900–1945",
@@ -1866,6 +1915,41 @@
     "3D",
     "KT",
     "{utc} UTC",
-    "UTC"
+    "UTC",
+    "New Moon",
+    "Waxing Crescent",
+    "First Quarter",
+    "Waxing Gibbous",
+    "Full Moon",
+    "Waning Gibbous",
+    "Last Quarter",
+    "Waning Crescent",
+    "Moon overhead",
+    "Moon underfoot",
+    "Moonrise",
+    "Moonset",
+    "none",
+    "Click the map to choose a spot",
+    "Use map centre",
+    "12 h",
+    "24 h",
+    "Times are local to the spot ({zone})",
+    "{percent}% lit",
+    "Hunting",
+    "Solunar fishing",
+    "{label}: {stars} of {max} stars",
+    "Major window",
+    "Minor window",
+    "Sunrise",
+    "Sunset",
+    "How the stars are rated",
+    "Moon: new or full moon within {near} day = 2 points, within {close} days = 1 point.",
+    "Dawn and dusk: {hours} h either side of sunrise and of sunset.",
+    "Fishing: +1 for dawn and +1 for dusk when a major window (moon overhead or underfoot, about 2 h) overlaps it.",
+    "Hunting: +1 for dawn and +1 for dusk when any window (major, or minor at moonrise or moonset, about 1 h) overlaps it.",
+    "Stars = points, at least 1 and at most 4.",
+    "Computed in your browser from the Sun and Moon positions. No outside data is used.",
+    "SOLUNAR",
+    "Solunar"
   ]
 }
