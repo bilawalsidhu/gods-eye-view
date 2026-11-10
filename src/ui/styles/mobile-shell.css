@@ -220,6 +220,15 @@ body.mobile-shell #right-context-rail > #news-panel:not(.collapsed) {
   flex-shrink: 0;
 }
 
+/* Preserve the expanded card's constrained flex chain inside the phone sheet. */
+body.mobile-shell[data-mobile-sheet='context']
+  #right-context-rail
+  > #solunar-panel:not([hidden]):not(.collapsed) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
 /* ── Dock: [mic] [Omnibar] [chat] above the World Timeline ─────────────
    The desktop dock (omnibar-dock.css), spanning the width above the tab
    bar, with touch-sized targets. A keyboard on screen lifts it above the
