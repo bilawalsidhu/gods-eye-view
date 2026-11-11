@@ -5778,5 +5778,10 @@
   "No recent questions": "אין שאלות אחרונות",
   "Finland and the Baltic only": "פינלנד והים הבלטי בלבד",
   "Zoom in to load ships": "התקרב כדי לטעון אוניות",
-  "feed settings rejected — {detail}": "הגדרות הפיד נדחו — {detail}"
+  "feed settings rejected — {detail}": "הגדרות הפיד נדחו — {detail}",
+  "NOAA SWPC solar wind": "רוח סולארית מ-NOAA SWPC",
+  "extrapolated": "מוערך באקסטרפולציה",
+  "Solar wind feed unavailable": "נתוני הרוח הסולארית אינם זמינים",
+  "Field lines not re-traced · previous lines kept": "קווי השדה לא חושבו מחדש · הקווים הקודמים נשמרו",
+  "Magnetosphere": "מגנטוספרה"
 }
