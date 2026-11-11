@@ -4579,5 +4579,10 @@
   "aircraft category|Helicopters": "Helikoptrar",
   "aircraft category|Ground": "På marken",
   "aircraft category|Other": "Övriga",
-  "aircraft class|Aircraft": "Luftfartyg"
+  "aircraft class|Aircraft": "Luftfartyg",
+  "USGS Lakes & Reservoirs": "USGS sjöar och reservoarer",
+  "Zoom in to a region to load river gauges": "Zooma in på en region för att läsa in flodmätare",
+  "USGS Rivers & Streams": "USGS floder och vattendrag",
+  "USGS Springs": "USGS källor",
+  "Water": "Vatten"
 }
