@@ -4684,5 +4684,10 @@
   "aircraft category|Helicopters": "מסוקים",
   "aircraft category|Ground": "קרקע",
   "aircraft category|Other": "אחרים",
-  "aircraft class|Aircraft": "כלי טיס"
+  "aircraft class|Aircraft": "כלי טיס",
+  "USGS Lakes & Reservoirs": "אגמים ומאגרי מים של USGS",
+  "Water": "מים",
+  "USGS Springs": "מעיינות של USGS",
+  "USGS Rivers & Streams": "נהרות ונחלים של USGS",
+  "Zoom in to a region to load river gauges": "התקרבו לאזור כדי לטעון מדי מפלס נהרות"
 }
