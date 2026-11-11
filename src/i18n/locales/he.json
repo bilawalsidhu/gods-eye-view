@@ -4684,5 +4684,8 @@
   "aircraft category|Helicopters": "מסוקים",
   "aircraft category|Ground": "קרקע",
   "aircraft category|Other": "אחרים",
-  "aircraft class|Aircraft": "כלי טיס"
+  "aircraft class|Aircraft": "כלי טיס",
+  "Clean view: hide the controls": "תצוגה נקייה: הסתרת הפקדים",
+  "Exit clean view: show the controls": "יציאה מהתצוגה הנקייה: הצגת הפקדים",
+  "{label} (V)": "{label} (V)"
 }
