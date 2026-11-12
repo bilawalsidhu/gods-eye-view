@@ -12,6 +12,8 @@ function showStartupError(error) {
   const loaderStatus = document.querySelector(
     '#loading-screen .loader-status',
   );
+  // A page without the loading screen must still report the original error.
+  if (!loaderStatus) return;
   loaderStatus.textContent = t('Error: {message}', {
     message: describeError(error),
   });
