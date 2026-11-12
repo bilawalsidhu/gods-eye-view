@@ -6,13 +6,26 @@ import { createMapillarySource } from './layers/streetLevel/providers/mapillary/
 import { t } from './i18n/index.js';
 import { PHOTON_SETTING as photonSetting } from './search/photonSetting.js';
 
+/** Say on the loading screen why the application did not start. */
+function showStartupError(error) {
+  console.error("God's Eye View initialization failed:", error);
+  const loaderStatus = document.querySelector(
+    '#loading-screen .loader-status',
+  );
+  loaderStatus.textContent = t('Error: {message}', {
+    message: describeError(error),
+  });
+  loaderStatus.style.color = '#ff4444';
+}
+
 // The page's language loads before any view renders: its catalog, then the
 // application that renders in it. The Cesium ion and Mapillary tokens stay on
 // the server (server/providers/keyIsolation); before it starts, the browser
-// only learns whether the server holds each of them (two booleans, asked
-// together). Street Level picks its first source from the Mapillary one when
-// it is built. No top-level await: the production build targets es2020, which
-// rejects it.
+// only learns what the server holds, asked together: for ion a marker
+// ('server-managed', or '' when the server holds no token; not a credential),
+// for Mapillary a boolean. Street Level picks its first source from the
+// Mapillary answer when it is built. No top-level await: the production build
+// targets es2020, which rejects it.
 const application = startPageLocale(document)
   .then(() => fetchServerKeyStatus())
   .then(({ cesiumToken, mapillaryConfigured }) =>
@@ -30,17 +43,6 @@ const application = startPageLocale(document)
     }),
   );
 
-application
-  .then((app) => app.start())
-  .catch((error) => {
-    console.error("God's Eye View initialization failed:", error);
-    const loaderStatus = document.querySelector(
-      '#loading-screen .loader-status',
-    );
-    loaderStatus.textContent = t('Error: {message}', {
-      message: describeError(error),
-    });
-    loaderStatus.style.color = '#ff4444';
-  });
+application.then((app) => app.start()).catch(showStartupError);
 
 export { application }
