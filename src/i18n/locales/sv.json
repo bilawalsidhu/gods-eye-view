@@ -4579,5 +4579,8 @@
   "aircraft category|Helicopters": "Helikoptrar",
   "aircraft category|Ground": "På marken",
   "aircraft category|Other": "Övriga",
-  "aircraft class|Aircraft": "Luftfartyg"
+  "aircraft class|Aircraft": "Luftfartyg",
+  "Clean view: hide the controls": "Rent gränssnitt: dölj kontrollerna",
+  "Exit clean view: show the controls": "Lämna rent gränssnitt: visa kontrollerna",
+  "{label} (V)": "{label} (V)"
 }
