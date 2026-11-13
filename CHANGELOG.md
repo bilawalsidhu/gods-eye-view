@@ -25,6 +25,11 @@
   epicentre, coloured by level. Old bulletins are listed but not drawn. Adds
   the `get_tsunami_bulletins` query tool. Share token `7`.
 
+- New `CCTV_HOME_ANCHORS` setting: semicolon-separated `lat,lon` pairs for
+  places you care about. Every camera pack keeps cameras within 25 km of one
+  ahead of its downtown anchors, so a per-pack or catalog-wide cap no longer
+  drops your own neighbourhood first.
+
 - CCTV markers from road-agency feeds (every DOT and road-authority pack) are
   now traffic-cone orange (`#ff6700`); municipal webcams and operator-configured
   sources keep the cyan marker. A selected camera brightens toward yellow.

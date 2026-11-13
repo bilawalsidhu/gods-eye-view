@@ -459,6 +459,37 @@ export function rowArrayToObject(row, columns) {
   return record;
 }
 
+/** Cameras this close to a home anchor outrank every pack anchor. */
+export const HOME_ANCHOR_RADIUS_KM = 25;
+const MAX_HOME_ANCHORS = 12;
+
+/**
+ * Places the operator cares about, from `CCTV_HOME_ANCHORS`: semicolon-
+ * separated `lat,lon` pairs, e.g. `32.9756,-96.89;39.5186,-104.7614`. A pair
+ * that is not two in-range numbers is ignored.
+ * @param {Record<string, string|undefined>} [env]
+ * @returns {Array<{lat:number,lon:number}>}
+ */
+export function homeAnchors(env = process.env) {
+  const anchors = [];
+  for (const pair of String(env?.CCTV_HOME_ANCHORS ?? '').split(';')) {
+    const parts = pair.split(',').map((part) => part.trim());
+    if (parts.length !== 2 || !parts[0] || !parts[1]) continue;
+    const lat = Number(parts[0]);
+    const lon = Number(parts[1]);
+    if (
+      !Number.isFinite(lat) ||
+      Math.abs(lat) > 90 ||
+      !Number.isFinite(lon) ||
+      Math.abs(lon) > 180
+    )
+      continue;
+    anchors.push({ lat, lon });
+    if (anchors.length >= MAX_HOME_ANCHORS) break;
+  }
+  return anchors;
+}
+
 /**
  * Distance-prioritizes cameras to a cap: keeps the maxCount cameras closest
  * to ANY of the given anchor points (min distance over anchors), tie-broken
@@ -466,12 +497,23 @@ export function rowArrayToObject(row, columns) {
  * downtown anchor; Caltrans: one anchor per major CA metro; TfL: central
  * London) so a cap always keeps the densest, most interesting cores.
  *
+ * Cameras within HOME_ANCHOR_RADIUS_KM of a home anchor come first, nearest
+ * first, ahead of everything ranked by the pack's own anchors. Both the pack
+ * cap and the catalog-wide cap trim from the end of this order, so the
+ * operator's own neighbourhood is the last thing either one drops.
+ *
  * @param {Array<object>} cameras - Normalized camera source objects.
  * @param {number} maxCount - Cap (<=0 or >= length disables).
  * @param {Array<{lat:number,lon:number}>} anchors - At least one anchor.
+ * @param {Array<{lat:number,lon:number}>} [home] - Operator home anchors.
  * @returns {Array<object>} Capped, priority-ordered camera list.
  */
-export function prioritizeSources(cameras, maxCount, anchors) {
+export function prioritizeSources(
+  cameras,
+  maxCount,
+  anchors,
+  home = homeAnchors(),
+) {
   const list = Array.isArray(cameras) ? cameras : [];
   const anchorList = (Array.isArray(anchors) ? anchors : []).filter(
     (a) => Number.isFinite(a?.lat) && Number.isFinite(a?.lon),
@@ -485,20 +527,32 @@ export function prioritizeSources(cameras, maxCount, anchors) {
     Number.isFinite(maxCount) && maxCount > 0
       ? Math.min(maxCount, list.length)
       : list.length;
+  const nearest = (lat, lon, points) =>
+    Math.min(...points.map((a) => haversineKm(lat, lon, a.lat, a.lon)));
 
   const scored = list.map((camera, idx) => {
     const lat = Number(camera?.lat);
     const lon = Number(camera?.lon);
-    const distKm =
-      Number.isFinite(lat) && Number.isFinite(lon)
-        ? Math.min(
-            ...anchorList.map((a) => haversineKm(lat, lon, a.lat, a.lon)),
-          )
+    const placed = Number.isFinite(lat) && Number.isFinite(lon);
+    const homeKm =
+      placed && home.length
+        ? nearest(lat, lon, home)
         : Number.POSITIVE_INFINITY;
-    return { camera, idx, distKm };
+    const nearHome = homeKm <= HOME_ANCHOR_RADIUS_KM;
+    return {
+      camera,
+      idx,
+      tier: nearHome ? 0 : 1,
+      distKm: nearHome
+        ? homeKm
+        : placed
+          ? nearest(lat, lon, anchorList)
+          : Number.POSITIVE_INFINITY,
+    };
   });
 
   scored.sort((a, b) => {
+    if (a.tier !== b.tier) return a.tier - b.tier;
     if (a.distKm !== b.distKm) return a.distKm - b.distKm;
     return a.idx - b.idx;
   });
