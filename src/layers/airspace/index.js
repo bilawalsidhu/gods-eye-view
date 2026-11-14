@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium';
+import { msg } from '../../i18n/index.js';
 import {
   AIRSPACE_OVERLAY_SOURCE_ID,
   AIRSPACE_OVERLAY_COHORT_LIMIT,
@@ -164,7 +165,7 @@ export function createAirspaceLayer({
       } catch (e) {
         if (superseded()) return false;
         console.warn('[Data:Airspace] Fetch error:', e);
-        _lastError = e?.message || 'Airspace source unavailable';
+        _lastError = e?.message || msg('Airspace source unavailable');
         return false;
       } finally {
         if (_request === request) _request = null;

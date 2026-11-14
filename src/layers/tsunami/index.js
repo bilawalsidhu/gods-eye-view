@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium';
+import { msg } from '../../i18n/index.js';
 import {
   TSUNAMI_OVERLAY_SOURCE_ID,
   TSUNAMI_OVERLAY_COHORT_LIMIT,
@@ -123,7 +124,7 @@ export function createTsunamiLayer({
         if (request.signal.aborted || _request !== request || !_enabled)
           return false;
         console.warn('[Data:Tsunami] Fetch error:', e);
-        _lastError = e?.message || 'Tsunami source unavailable';
+        _lastError = e?.message || msg('Tsunami source unavailable');
         return false;
       } finally {
         if (_request === request) _request = null;

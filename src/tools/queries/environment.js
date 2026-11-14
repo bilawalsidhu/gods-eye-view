@@ -1,5 +1,5 @@
 /**
- * Environment queries: weather, air quality, regional briefs, cyclones, fire perimeters,
+ * Environment queries: weather, regional briefs, cyclones, fire perimeters,
  * terrain height, mapped military sites and map features.
  */
 
@@ -16,7 +16,6 @@ import {
   resolvePoint,
 } from '../area.js';
 import { LIMIT_SCHEMA, capRows, countNoun, isoTime } from '../results.js';
-import { AQI_BANDS } from '../../layers/airQuality/records.js';
 
 const MAX_TERRAIN_POINTS = 20;
 const MAX_SITE_BOX_DEGREES = 10;
@@ -72,6 +71,7 @@ function weatherRow(weather) {
     precipitation_mm: weather.precipitationMm ?? null,
     cloud_cover_pct: weather.cloudCoverPct ?? null,
     wind_kph: weather.windKph ?? null,
+    // Raw Open-Meteo value, so north reads 360.
     wind_direction_deg: weather.windDirectionDeg ?? null,
     visibility_m: weather.visibilityM ?? null,
   };
@@ -86,56 +86,6 @@ function describeWeather(row) {
   ].filter(Boolean);
   return parts.join(', ') || 'conditions unknown';
 }
-
-export const getAirQuality = defineTool({
-  name: 'get_air_quality',
-  title: 'Current air quality',
-  description:
-    'Modelled current air quality at a location: US AQI with its EPA band, ' +
-    'PM2.5, PM10 and ozone in micrograms per cubic metre. Values come from ' +
-    'the CAMS atmospheric model via Open-Meteo at roughly 10-40 km ' +
-    'resolution; they are not readings from a local sensor.',
-  inputSchema: {
-    type: 'object',
-    properties: { location: POINT_SCHEMA },
-    required: ['location'],
-    additionalProperties: false,
-  },
-  requires: ['airQuality'],
-  async run(args, { services, signal }) {
-    const point = await resolvePoint(args.location, { services, signal });
-    const [row] = await services.airQuality.getPoints({
-      points: [{ lat: round(point.lat, 2), lon: round(point.lon, 2) }],
-      signal,
-    });
-    if (!row || row.band < 0)
-      throw new ToolError(
-        'not_found',
-        `No modelled air quality is available at ${point.label}`,
-      );
-    const band = AQI_BANDS[row.band].label;
-    return {
-      summary: `Air quality at ${point.label}: US AQI ${Math.round(row.usAqi)} (${band}), modelled.`,
-      data: {
-        location: point,
-        view: suggestView(services, {
-          point: { lat: point.lat, lon: point.lon },
-          altitudeM: 300_000,
-          layers: ['air-quality'],
-        }),
-        air_quality: {
-          us_aqi: row.usAqi,
-          band,
-          pm2_5_ugm3: row.pm25,
-          pm10_ugm3: row.pm10,
-          ozone_ugm3: row.ozone,
-          valid_time: isoTime(row.timeMs),
-        },
-        attribution: 'Open-Meteo.com (CAMS model), CC BY 4.0',
-      },
-    };
-  },
-});
 
 export const getWeather = defineTool({
   name: 'get_weather',
@@ -308,7 +258,14 @@ export const getFirePerimeters = defineTool({
   requires: ['perimeters'],
   async run(args, { services, signal }) {
     const area = await resolveArea(args.area, { services, signal });
-    const rows = (await services.perimeters.getSnapshot({ signal }))
+    const snapshot =
+      typeof services.perimeters.getSnapshotDetail === 'function'
+        ? await services.perimeters.getSnapshotDetail({ signal })
+        : { rows: await services.perimeters.getSnapshot({ signal }) };
+    // The proxy answers from its last snapshot, marked stale, while WFIGS is
+    // unreachable.
+    const stale = snapshot.stale === true;
+    const rows = snapshot.rows
       .filter((fire) => polygonsTouchArea(fire.polygons, area))
       .map((fire) => ({ fire, point: polygonCenter(fire.polygons) }))
       .filter(({ point }) => point)
@@ -330,29 +287,38 @@ export const getFirePerimeters = defineTool({
       }))
       .sort((a, b) => (b.acres ?? 0) - (a.acres ?? 0));
     return {
-      summary: `${countNoun(rows.length, 'mapped wildfire perimeter')} in ${area.label}.`,
+      summary:
+        `${countNoun(rows.length, 'mapped wildfire perimeter')} in ${area.label}` +
+        (stale ? ' (data may be stale).' : '.'),
       data: {
         view: suggestView(services, { area, layers: ['fire-perimeters'] }),
+        stale,
+        retrieved_at: isoTime(snapshot.fetchedAt),
         ...capRows(rows, args.limit),
       },
     };
   },
 });
 
-/** The average vertex of a perimeter's outer rings, enough to place it in an area. */
+/** Average outer-ring vertices, using a circular longitude mean at the dateline. */
 function polygonCenter(polygons) {
   let lat = 0;
-  let lon = 0;
+  let sinLon = 0;
+  let cosLon = 0;
   let count = 0;
+  const toRad = Math.PI / 180;
   for (const polygon of polygons || []) {
     for (const [x, y] of polygon?.[0] || []) {
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-      lon += x;
+      sinLon += Math.sin(x * toRad);
+      cosLon += Math.cos(x * toRad);
       lat += y;
       count += 1;
     }
   }
-  return count ? { lat: lat / count, lon: lon / count } : null;
+  return count
+    ? { lat: lat / count, lon: Math.atan2(sinLon, cosLon) / toRad }
+    : null;
 }
 
 export const getTerrainHeight = defineTool({

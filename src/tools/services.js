@@ -25,7 +25,6 @@ import { rankLatest, wvsSnapshotUrl } from '../layers/recentImagery/model.js';
 import { createSatelliteSource } from '../layers/satellites/source.js';
 import { createTrafficSource } from '../layers/traffic/source.js';
 import { createUsgsVolcanoSource } from '../layers/volcanoes/source.js';
-import { createOpenMeteoAirQualitySource } from '../layers/airQuality/source.js';
 import { createOdinOutageSource } from '../layers/powerOutages/source.js';
 import { createTsunamiSource } from '../layers/tsunami/source.js';
 import { createFaaAirspaceSource } from '../layers/airspace/source.js';
@@ -56,7 +55,6 @@ export function createToolServices({ fetchImpl, appUrl, panelKey }) {
     app: { baseUrl: appUrl, fetch: fetchImpl, panelKey },
     earthquakes: createUsgsEarthquakeSource({ fetchImpl }),
     volcanoes: createUsgsVolcanoSource({ fetchImpl }),
-    airQuality: createOpenMeteoAirQualitySource({ fetchImpl }),
     powerOutages: createOdinOutageSource({ fetchImpl }),
     tsunami: createTsunamiSource({ fetchImpl }),
     airspace: createFaaAirspaceSource({ fetchImpl }),

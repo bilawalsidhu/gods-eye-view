@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium';
+import { t } from '../../i18n/index.js';
 import { NO_IMAGERY_HOST, resolveImageryHost } from '../../maps/imageryHost.js';
 import {
   DEFAULT_NIGHT_LIGHT_MODE,
@@ -137,8 +138,8 @@ export function createNightLightsLayer({
       return {
         chips: Object.entries(NIGHT_LIGHT_MODES).map(([mode, spec]) => ({
           id: mode,
-          label: spec.label,
-          title: spec.title,
+          label: t(spec.label),
+          title: t(spec.title),
           active: mode === _mode,
           params: { mode },
         })),

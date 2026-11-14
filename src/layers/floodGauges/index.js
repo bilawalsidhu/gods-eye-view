@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium';
+import { msg } from '../../i18n/index.js';
 import {
   FLOOD_GAUGE_OVERLAY_SOURCE_ID,
   FLOOD_GAUGE_OVERLAY_COHORT_LIMIT,
@@ -119,7 +120,7 @@ export function createFloodGaugesLayer({ source, overlayHost } = {}) {
         if (request.signal.aborted || _request !== request || !_enabled)
           return false;
         console.warn('[Data:FloodGauges] Fetch error:', e);
-        _lastError = e?.message || 'Flood gauge source unavailable';
+        _lastError = e?.message || msg('Flood gauge source unavailable');
         return false;
       } finally {
         if (_request === request) _request = null;

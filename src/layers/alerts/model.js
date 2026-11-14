@@ -77,6 +77,7 @@ export function notableHazards({ quakes, volcanoes, gauges }, nowMs) {
       hazards.push({
         id: String(quake.id),
         layer: 'earthquakes',
+        // i18n-ignore: alert records are English data, read by analyst_query
         title: `M${quake.magnitude.toFixed(1)} earthquake${quake.place ? `, ${quake.place}` : ''}`,
         lat: quake.lat,
         lon: quake.lon,
@@ -100,6 +101,7 @@ export function notableHazards({ quakes, volcanoes, gauges }, nowMs) {
       hazards.push({
         id: String(gauge.id),
         layer: 'flood-gauges',
+        // i18n-ignore: alert records are English data, read by analyst_query
         title: `${gauge.category} flooding, ${gauge.waterbody ?? gauge.name}`,
         lat: gauge.lat,
         lon: gauge.lon,

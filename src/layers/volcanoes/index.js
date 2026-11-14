@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium';
+import { msg } from '../../i18n/index.js';
 import {
   VOLCANO_OVERLAY_SOURCE_ID,
   VOLCANO_OVERLAY_COHORT_LIMIT,
@@ -120,7 +121,7 @@ export function createVolcanoesLayer({ source, overlayHost } = {}) {
         if (request.signal.aborted || _request !== request || !_enabled)
           return false;
         console.warn('[Data:Volcanoes] Fetch error:', e);
-        _lastError = e?.message || 'Volcano source unavailable';
+        _lastError = e?.message || msg('Volcano source unavailable');
         return false;
       } finally {
         if (_request === request) _request = null;

@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium';
+import { msg } from '../../i18n/index.js';
 import {
   OUTAGE_OVERLAY_SOURCE_ID,
   OUTAGE_OVERLAY_COHORT_LIMIT,
@@ -118,7 +119,7 @@ export function createPowerOutagesLayer({ source, overlayHost } = {}) {
         if (request.signal.aborted || _request !== request || !_enabled)
           return false;
         console.warn('[Data:PowerOutages] Fetch error:', e);
-        _lastError = e?.message || 'Power outage source unavailable';
+        _lastError = e?.message || msg('Power outage source unavailable');
         return false;
       } finally {
         if (_request === request) _request = null;

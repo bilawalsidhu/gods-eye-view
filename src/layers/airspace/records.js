@@ -223,7 +223,7 @@ export function buildAirspaceRows(collection, details = new Map()) {
       stableId: `${notamId}#${part}`,
       notamId,
       type: TFR_TYPES.includes(legal) ? legal : 'OTHER',
-      title: text(properties.TITLE) ?? `TFR ${notamId}`,
+      title: text(properties.TITLE) ?? `TFR ${notamId}`, // i18n-ignore: NOTAM id
       state: text(properties.STATE)?.toUpperCase() ?? null,
       facility: text(properties.CNS_LOCATION_ID)?.toUpperCase() ?? null,
       lat: (bounds[1] + bounds[3]) / 2,

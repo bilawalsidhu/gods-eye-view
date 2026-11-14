@@ -86,6 +86,7 @@ export function createAirspaceOverlayEntry({ row, position, status }) {
     id: String(row.stableId),
     position,
     variant: 'label',
+    // i18n-ignore: TFR type code and altitude limits, as the FAA publishes them
     title: `TFR ${row.type} · ${tfrLimitsText(row)}${status === 'upcoming' ? ' · upcoming' : ''}`,
     accent: airspaceColor(row),
     priority:

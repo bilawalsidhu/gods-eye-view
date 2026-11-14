@@ -103,6 +103,7 @@ export function detectAirspaceIncursions(aircraft, restrictions) {
         id: `tfr:${plane.icao24}:${row.stableId}`,
         kind: 'airspace-incursion',
         severity: 2,
+        // i18n-ignore: alert records are English data, read by analyst_query
         title: `${aircraftName(plane)} inside ${row.type} TFR ${row.notamId}`,
         detail: `${Math.round(altitudeFt / 100) * 100} ft inside a restriction to ${row.upperFt} ft ${row.upperRef}. May be authorised.`,
         lat: plane.lat,
@@ -341,6 +342,7 @@ export function createCableLoiterTracker({
             id: `cable:${vessel.mmsi}:${cableId}`,
             kind: 'vessel-over-cable',
             severity: 1,
+            // i18n-ignore: alert records are English data, read by analyst_query
             title: `${vessel.name || vessel.mmsi} holding over ${near.cable.name || 'a submarine cable'}`,
             detail: `Under ${maxSpeedKts} kn within ${withinKm} km of the cable for ${Math.round((nowMs - entry.since) / 60_000)} min.`,
             lat: vessel.lat,

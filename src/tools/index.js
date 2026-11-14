@@ -19,7 +19,6 @@ import {
 } from './queries/brief.js';
 import {
   findMilitaryInstallations,
-  getAirQuality,
   getCyclones,
   getFirePerimeters,
   getMapFeatures,
@@ -124,7 +123,6 @@ export const coreTools = Object.freeze([
   getTransitVehicles,
   getTrafficFlow,
   getWeather,
-  getAirQuality,
   getWeatherMap,
   getWind,
   getRecentImagery,

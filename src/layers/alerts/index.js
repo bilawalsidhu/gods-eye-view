@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium';
+import { msg, t } from '../../i18n/index.js';
 import { detectHazardCameras, findCueCamera } from './cameras.js';
 import {
   createCableIndex,
@@ -220,6 +221,7 @@ export function createAlertsLayer({
         id: `cue:${key}`,
         kind: 'camera-cue',
         severity: 1,
+        // i18n-ignore: alert records are English data, read by analyst_query
         title: `${subject.title} in view of ${cue.camera.name || cue.camera.id}`,
         detail: `${Math.round(cue.distanceM)} m from the camera.${_settings.autoCue ? '' : ' Auto-cue is off.'}`,
         lat: subject.lat,
@@ -291,15 +293,20 @@ export function createAlertsLayer({
     if (!loud.length || typeof _showToast !== 'function') return;
     _showToast(
       loud.length === 1
-        ? `Alert: ${loud[0].title}`
-        : `${loud.length} new alerts: ${loud[0].title}…`,
+        ? t('Alert: {title}', { title: loud[0].title })
+        : t('{count} new alerts: {title}…', {
+            count: loud.length,
+            title: loud[0].title,
+          }),
     );
   }
 
   function addZoneFromView() {
     if (!_viewer) return false;
     if (_settings.zones.length >= WATCH_ZONE_LIMIT) {
-      _showToast?.(`Watch zone limit reached (${WATCH_ZONE_LIMIT})`);
+      _showToast?.(
+        t('Watch zone limit reached ({limit})', { limit: WATCH_ZONE_LIMIT }),
+      );
       return false;
     }
     const view = _viewer.camera.computeViewRectangle?.();
@@ -314,7 +321,7 @@ export function createAlertsLayer({
       degrees[2] - degrees[0] > MAX_ZONE_SPAN_DEG ||
       degrees[3] - degrees[1] > MAX_ZONE_SPAN_DEG
     ) {
-      _showToast?.('Zoom in to set a watch zone');
+      _showToast?.(t('Zoom in to set a watch zone'));
       return false;
     }
     const nowMs = now();
@@ -329,7 +336,7 @@ export function createAlertsLayer({
     if (!zone) return false;
     _settings = { ..._settings, zones: [..._settings.zones, zone] };
     saveSettings();
-    _showToast?.(`Watching ${zone.name}`);
+    _showToast?.(t('Watching {zone}', { zone: zone.name }));
     return true;
   }
 
@@ -452,7 +459,7 @@ export function createAlertsLayer({
         return true;
       } catch (e) {
         console.warn('[Data:Alerts] Update error:', e);
-        _lastError = e?.message || 'Alert derivation failed';
+        _lastError = e?.message || msg('Alert derivation failed');
         return false;
       }
     },
@@ -486,32 +493,36 @@ export function createAlertsLayer({
         chips: [
           {
             id: 'watch-view',
-            label: '+ Watch this view',
-            title:
+            label: t('+ Watch this view'),
+            title: t(
               'Alert when an aircraft, vessel or hazard enters the area now on screen',
+            ),
             active: false,
             disabled: _settings.zones.length >= WATCH_ZONE_LIMIT,
             onClick: addZoneFromView,
           },
           {
             id: 'auto-cue',
-            label: 'Auto-cue cameras',
-            title:
+            label: t('Auto-cue cameras'),
+            title: t(
               'Open a CCTV feed when the contact you are following enters its view',
+            ),
             active: _settings.autoCue,
             params: { autoCue: !_settings.autoCue },
           },
           ..._settings.zones.map((zone) => ({
             id: `zone-${zone.id}`,
             label: `✕ ${zone.name}`,
-            title: `Stop watching ${zone.name}`,
+            title: t('Stop watching {zone}', { zone: zone.name }),
             active: true,
             params: { removeZone: zone.id },
           })),
         ],
-        info: 'Derived from the layers that are switched on: Flights, Military, Vessels, Airspace, CCTV, Earthquakes, Volcanoes and Flood Gauges.',
+        info: t(
+          'Derived from the layers that are switched on: Flights, Military, Vessels, Airspace, CCTV, Earthquakes, Volcanoes and Flood Gauges.',
+        ),
         list: {
-          ariaLabel: 'Current alerts',
+          ariaLabel: t('Current alerts'),
           items: _alerts.length
             ? _alerts.slice(0, PANEL_ALERTS).map((alert) => ({
                 id: alert.id,

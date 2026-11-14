@@ -1,3 +1,4 @@
+import { msg } from '../../i18n/marker.js';
 /**
  * Night-time lights imagery products served keyless by NASA GIBS.
  * `day` is fixed for the composite and derived from the clock for the nightly
@@ -5,17 +6,19 @@
  */
 export const NIGHT_LIGHT_MODES = Object.freeze({
   composite: Object.freeze({
-    label: '2016 composite',
-    title:
+    label: msg('2016 composite'),
+    title: msg(
       'Black Marble 2016: a cloud-free composite of city lights. It does not show last night',
+    ),
     gibsLayer: 'VIIRS_Black_Marble',
     day: '2016-01-01',
     maxLevel: 8,
   }),
   nightly: Object.freeze({
-    label: 'Recent night',
-    title:
+    label: msg('Recent night'),
+    title: msg(
       'VIIRS day/night band radiance from two nights ago: real, with clouds, moonlight and gaps',
+    ),
     gibsLayer: 'VIIRS_SNPP_DayNightBand_At_Sensor_Radiance',
     day: null,
     maxLevel: 8,

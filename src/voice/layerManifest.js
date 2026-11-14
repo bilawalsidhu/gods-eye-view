@@ -34,9 +34,55 @@ const AIRCRAFT_FIELDS = {
   aircraftClass: ['t'],
   military: ['f'],
   onGround: ['f'],
+  squawk: ['t'],
+  emergency: ['f'],
+  emergencyKind: ['t'],
+  emergencySource: ['t'],
+  emergencyBroadcast: ['t'],
+  lastContactAtMs: ['ms'],
 };
 
 const layers = [
+  {
+    id: 'gnss-integrity',
+    aliases: [
+      'gnss integrity',
+      'navigation integrity',
+      'low navigation accuracy',
+      'gnss interference',
+      'gps interference',
+      'gps jamming',
+      'gnss',
+    ],
+    context: false,
+    noQuery: 'navigation-integrity cells; no countable analyst records',
+  },
+  {
+    id: 's2-ghostmaps',
+    aliases: [
+      's2 ghostmaps',
+      'ghost maps',
+      'ghostmaps',
+      's2 underground',
+      's2 intel',
+      'intel picture',
+      'common intelligence picture',
+    ],
+    context: false,
+    noQuery: 'published third-party intel placemarks; not analyst records',
+  },
+  {
+    id: 'sea-marks',
+    aliases: ['seamarks', 'nautical charts', 'buoys', 'openseamap'],
+    context: false,
+    noQuery: 'raster tile overlay; no countable records',
+  },
+  {
+    id: 'ski-pistes',
+    aliases: ['ski slopes', 'ski runs', 'snow map', 'opensnowmap'],
+    context: false,
+    noQuery: 'raster tile overlay; no countable records',
+  },
   {
     id: 'flights',
     track: true,
@@ -137,115 +183,6 @@ const layers = [
     },
   },
   {
-    id: 'volcanoes',
-    aliases: ['volcano', 'volcanic activity', 'eruptions'],
-    context: false,
-    query: {
-      fields: {
-        name: ['t'],
-        alertLevel: ['t'],
-        colorCode: ['t'],
-        concern: ['n'],
-        monitored: ['f'],
-        elevationM: ['n', 'm'],
-        threat: ['t'],
-        region: ['t'],
-        noticeTimeMs: ['ms'],
-      },
-    },
-  },
-  {
-    id: 'flood-gauges',
-    aliases: ['flood gauges', 'river gauges', 'flooding', 'river levels'],
-    context: false,
-    query: {
-      fields: {
-        name: ['t'],
-        waterbody: ['t'],
-        state: ['t'],
-        category: ['t'],
-        severity: ['n'],
-        stage: ['n'],
-        floodStage: ['n'],
-        flowKcfs: ['n'],
-        observedAtMs: ['ms'],
-      },
-    },
-  },
-  {
-    id: 'airspace',
-    aliases: [
-      'flight restrictions',
-      'tfrs',
-      'restricted airspace',
-      'no-fly zones',
-    ],
-    context: false,
-    query: {
-      fields: {
-        notamId: ['t'],
-        type: ['t'],
-        title: ['t'],
-        state: ['t'],
-        status: ['t'],
-        lowerFt: ['n', 'ft'],
-        upperFt: ['n', 'ft'],
-        lowerRef: ['t'],
-        upperRef: ['t'],
-        effectiveMs: ['ms'],
-        expireMs: ['ms'],
-      },
-    },
-  },
-  {
-    id: 'tsunami',
-    aliases: ['tsunami bulletins', 'tsunami warnings', 'tsunami alerts'],
-    context: false,
-    query: {
-      fields: {
-        center: ['t'],
-        level: ['t'],
-        severity: ['n'],
-        region: ['t'],
-        magnitude: ['n'],
-        issuedAtMs: ['ms'],
-        current: ['f'],
-      },
-    },
-  },
-  {
-    id: 'power-outages',
-    aliases: ['power outages', 'blackouts', 'outages', 'power cuts'],
-    context: false,
-    query: {
-      fields: {
-        county: ['t'],
-        state: ['t'],
-        customersOut: ['n'],
-        severity: ['n'],
-        utility: ['t'],
-        cause: ['t'],
-        startedAtMs: ['ms'],
-      },
-    },
-  },
-  {
-    id: 'air-quality',
-    aliases: ['aqi', 'air pollution', 'smog', 'smoke'],
-    context: false,
-    query: {
-      fields: {
-        usAqi: ['n'],
-        band: ['t'],
-        pm25: ['n', 'ug/m3'],
-        pm10: ['n', 'ug/m3'],
-        ozone: ['n', 'ug/m3'],
-        timeMs: ['ms'],
-      },
-      viewportLoaded: true,
-    },
-  },
-  {
     id: 'earthquakes',
     aliases: ['quakes', 'seismic'],
     context: false,
@@ -341,6 +278,24 @@ const layers = [
     noQuery: 'map overlay; no countable records',
   },
   {
+    id: 'air-quality',
+    aliases: ['air quality', 'aqhi', 'smog', 'air pollution'],
+    context: false,
+    query: {
+      fields: {
+        value: ['n', 'AQHI'],
+        band: ['t'],
+        scale: ['t'],
+        provider: ['t'],
+        name: ['t'],
+        zone: ['t'],
+        risk: ['t'],
+        observedMs: ['ms'],
+      },
+      timeField: 'observedMs',
+    },
+  },
+  {
     id: 'traffic',
     aliases: ['street traffic', 'road traffic', 'congestion'],
     context: false,
@@ -410,7 +365,12 @@ const layers = [
   },
   {
     id: 'street-level',
-    aliases: ['street level', 'street-level imagery', 'mapillary'],
+    aliases: [
+      'street level',
+      'street-level imagery',
+      'mapillary',
+      'street view',
+    ],
     context: false,
     noQuery: 'street-level imagery; no countable records',
   },
@@ -465,25 +425,19 @@ const layers = [
     noQuery: 'cable records are not loaded for queries',
   },
   {
-    id: 'night-lights',
-    aliases: ['night lights', 'city lights', 'black marble', 'lights at night'],
-    context: false,
-    noQuery: 'imagery only; nothing to query',
-  },
-  {
-    id: 'alerts',
-    aliases: ['cross-layer alerts', 'anomalies', 'watch zones'],
+    // Results of the last osm_query ("hospitals in Kathmandu").
+    id: 'osm-places',
+    aliases: ['osm places', 'map search results', 'search results'],
     context: false,
     query: {
       fields: {
+        name: ['t'],
         kind: ['t'],
-        severity: ['n'],
-        title: ['t'],
-        detail: ['t'],
-        subjectLayer: ['t'],
-        subjectId: ['t'],
-        relatedLayer: ['t'],
-        firstSeenMs: ['ms'],
+        operator: ['t'],
+        emergency: ['t'],
+        wheelchair: ['t'],
+        openingHours: ['t'],
+        city: ['t'],
       },
     },
   },
@@ -505,6 +459,25 @@ const layers = [
 export const VOICE_OFF_LAYERS = Object.freeze({
   'bhote-koshi-2026': 'scene-driven event layer (control_scene)',
   'bhote-koshi-locator': 'scene-driven event layer (control_scene)',
+  // The Realtime prompt is at its 55,500-character budget; voice toggle and
+  // query for this layer wait until there is room.
+  'drone-airspace':
+    'informational airspace layer; no room in the prompt budget',
+  // Same budget: a historical wreck archive waits for room too.
+  shipwrecks: 'historical shipwreck archive; no room in the prompt budget',
+  news: 'browsed in the News panel; voice tools are a later step',
+  'wildlife-sightings':
+    'community observation layer; no room in the prompt budget',
+  rail: 'train layer; no room in the prompt budget, and "trains" still names transit',
+  // The hazard and cross-layer additions wait for prompt room too; their
+  // query tools stay available to AI clients through src/tools.
+  volcanoes: 'US volcano alert layer; no room in the prompt budget',
+  'flood-gauges': 'US river gauge layer; no room in the prompt budget',
+  airspace: 'US TFR layer; no room in the prompt budget',
+  tsunami: 'tsunami bulletin layer; no room in the prompt budget',
+  'power-outages': 'US outage layer; no room in the prompt budget',
+  'night-lights': 'imagery-only layer; no room in the prompt budget',
+  alerts: 'derived alert layer; no room in the prompt budget',
 });
 
 const TYPE_NAMES = Object.freeze({
@@ -608,19 +581,30 @@ const SELF_EVIDENT_IDS = new Set([
   'directions',
 ]);
 
+/** Lower case with spaces and hyphens removed: "Data centers" → "datacenters". */
+const spelled = (text) => text.toLowerCase().replace(/[\s-]+/g, '');
+
 /**
  * Compact model-facing alias hint: "alias/alias→id; …" for toggleable layers
  * whose id is not already the spoken word. At most two aliases per layer keep
- * the tool JSON small; the runner accepts the full alias list.
+ * the tool JSON small; the runner accepts the full alias list. Of those two,
+ * an alias the id already spells ("dams"→local-dams, "weather radar"→
+ * weather-radar) is left out, and a layer with neither left gets no hint.
  * @returns {string} One line for the layerId description.
  */
 export function voiceLayerAliasHint() {
   return VOICE_LAYER_MANIFEST.filter(
-    (entry) =>
-      entry.toggle && entry.aliases.length && !SELF_EVIDENT_IDS.has(entry.id),
+    (entry) => entry.toggle && !SELF_EVIDENT_IDS.has(entry.id),
   )
-    .map((entry) => `${entry.aliases.slice(0, 2).join('/')}→${entry.id}`)
-    .join('; ');
+    .map((entry) => ({
+      id: entry.id,
+      aliases: entry.aliases
+        .slice(0, 2)
+        .filter((alias) => !spelled(entry.id).includes(spelled(alias))),
+    }))
+    .filter((entry) => entry.aliases.length)
+    .map((entry) => `${entry.aliases.join('/')}→${entry.id}`)
+    .join(';');
 }
 
 /** Field names that already carry their unit (altitudeM, speedKts, …). */
