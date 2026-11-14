@@ -19,7 +19,7 @@ export const NIGHT_LIGHT_MODES = Object.freeze({
     title: msg(
       'VIIRS day/night band radiance from two nights ago: real, with clouds, moonlight and gaps',
     ),
-    gibsLayer: 'VIIRS_SNPP_DayNightBand_At_Sensor_Radiance',
+    gibsLayer: 'VIIRS_NOAA20_DayNightBand_At_Sensor_Radiance',
     day: null,
     maxLevel: 8,
   }),

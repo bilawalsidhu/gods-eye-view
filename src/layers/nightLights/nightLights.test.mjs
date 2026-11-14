@@ -15,7 +15,7 @@ test('the composite has a fixed day; the nightly product lags two days', () => {
   );
   assert.match(
     nightLightsTemplate('nightly', NOW),
-    /VIIRS_SNPP_DayNightBand_At_Sensor_Radiance\/default\/2026-10-09\//,
+    /VIIRS_NOAA20_DayNightBand_At_Sensor_Radiance\/default\/2026-10-09\//,
   );
   assert.equal(nightLightsTemplate('nope', NOW), null);
 });
