@@ -241,13 +241,11 @@ test("each piece draws as a clamped fill, and its fire's edge as a draped line o
     assert.deepEqual(item.fill, PERIMETER_FILL);
   assert.equal(h.layer.getStats().count, 2);
   h.layer.disable();
-  assert.equal(h.fills().show, false);
-  assert.equal(h.lines().show, false);
-  assert.equal(h.halos().show, false);
-  h.layer.destroy();
-  assert.equal(h.fills(), undefined, 'destroy disposes the sets');
+  assert.equal(h.fills(), undefined, 'disable disposes the sets');
   assert.equal(h.lines(), undefined);
   assert.equal(h.halos(), undefined);
+  assert.equal(h.layer.getStats().count, 0, 'and lets go of the fires');
+  h.layer.destroy();
 });
 
 test('a piece of a fire the snapshot does not list is dropped', async () => {
@@ -385,6 +383,49 @@ test("another layer's overlay on top keeps a click off the area", async () => {
     h.overlay.entries.get('fire-perimeters')[0].id,
     'fire-perimeter-card:2026-NMGNF-000123',
   );
+});
+
+// A turned-off layer holds nothing (hidden sets kept every polygon of a
+// US-wide snapshot), and the next enable draws again even from a snapshot
+// of the same revision: drawn whole, then by piece id.
+test('disable frees every set and fire; the next enable and update draws them again', async () => {
+  for (const byId of [false, true]) {
+    let fetches = 0;
+    const h = harness({
+      getSnapshot: async () => {
+        fetches += 1;
+        return snap([fire], {
+          pieces: [pieceOf(fire.id, byId ? { id: 'p1' } : {})],
+        });
+      },
+    });
+    const items = () =>
+      ['fills', 'lines', 'halos', 'markers'].map(
+        (kind) => liveSet(h.draw, `:${kind}`)?.items.size ?? 0,
+      );
+    assert.equal(await h.layer.update(h.viewer), true);
+    assert.ok(
+      items().every((size) => size > 0),
+      `drawn (by id: ${byId})`,
+    );
+    assert.ok(h.layer.contextOutline(fire), 'its polygons held for a card');
+    h.layer.disable(h.viewer);
+    assert.deepEqual(items(), [0, 0, 0, 0], 'nothing kept while off');
+    assert.equal(h.layer.getStats().count, 0);
+    assert.equal(h.layer.contextOutline(fire), null, 'nor a copy of them');
+    h.layer.enable(h.viewer);
+    assert.deepEqual(items(), [0, 0, 0, 0], 'enable alone draws nothing');
+    assert.equal(await h.layer.update(h.viewer), true);
+    assert.ok(
+      items().every((size) => size > 0),
+      `drawn again on enable (by id: ${byId})`,
+    );
+    assert.equal(h.fills().show, true);
+    assert.equal(h.layer.getStats().count, 1);
+    assert.equal(fetches, 2, 'a fresh read, not the dropped snapshot');
+    h.layer.destroy(h.viewer);
+    assert.deepEqual(items(), [0, 0, 0, 0], 'destroy frees the same sets');
+  }
 });
 
 test('disable removes the click handler, pick ownership, and any card', async () => {
