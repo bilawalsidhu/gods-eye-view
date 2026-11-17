@@ -21,6 +21,7 @@ export const WEATHER_PANEL_LAYER_IDS = Object.freeze([
   'weather-satellite',
   'weather-lightning',
   'weather-cyclones',
+  'weather-turbulence',
 ]);
 
 /** The layers behind each list. */
