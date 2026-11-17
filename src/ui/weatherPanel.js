@@ -13,6 +13,7 @@ export const WEATHER_PANEL_LAYER_IDS = Object.freeze([
   'weather-satellite',
   'weather-lightning',
   'weather-cyclones',
+  'weather-turbulence',
 ]);
 
 const OBSERVED = new Set(WEATHER_LIST_LAYERS.slice(2, 5));

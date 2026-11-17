@@ -819,7 +819,8 @@
     "{value} M",
     "smart layers|AUTO",
     "{layers} +{count}",
-    "view band|GLOBE"
+    "view band|GLOBE",
+    "Turbulence"
   ],
   "it": [
     "1 min/s",
