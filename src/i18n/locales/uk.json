@@ -4789,5 +4789,6 @@
   "aircraft category|Helicopters": "Гелікоптери",
   "aircraft category|Ground": "Наземні",
   "aircraft category|Other": "Інші",
-  "aircraft class|Aircraft": "Повітряне судно"
+  "aircraft class|Aircraft": "Повітряне судно",
+  "The application could not start.": "Не вдалося запустити застосунок."
 }

@@ -4684,5 +4684,6 @@
   "aircraft category|Helicopters": "Helicópteros",
   "aircraft category|Ground": "Em solo",
   "aircraft category|Other": "Outros",
-  "aircraft class|Aircraft": "Aeronave"
+  "aircraft class|Aircraft": "Aeronave",
+  "The application could not start.": "Não foi possível iniciar o aplicativo."
 }
