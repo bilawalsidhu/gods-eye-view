@@ -152,6 +152,10 @@ const DRAW_FROM_CALLER = new Set([
   './ui/cockpit',
   // The application shell and what assembles it reach Cockpit's swath; their
   // own controls fly, read the eye and shade the globe through the ports.
+  // The shell also loads the SOLUNAR card lazily, and the card marks its spot
+  // through `drawOf`, so a viewer with no renderer bound draws once its owner
+  // has loaded `./render/cesium/unbound`; until then the mount fails, naming
+  // the export, rather than showing a card that never marks.
   './ui/shell',
   './ui/composition',
   './application/controls',
