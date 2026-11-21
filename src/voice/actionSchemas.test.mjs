@@ -66,7 +66,7 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // Fire Perimeters queries add lastGrowthTime.
     // The dock's Location and Visual Presets trays leave set_panel_open's
     // targets; Visual (pp-toggles) takes the presets' and map sources' names.
-    '8df28dafaafde3e83e983528e2cc486dc68f282df99f6cde939325a2ee5461a0',
+    '9337e8ccc35bc0921b7b58985f60e50b676bac3a4c1e02b6284d0e86f535b577',
   );
 });
 
