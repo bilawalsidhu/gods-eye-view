@@ -1,6 +1,6 @@
 <script setup>
 import { storeToRefs } from 'pinia';
-import { ref, watch } from 'vue';
+import { defineAsyncComponent, ref, watch } from 'vue';
 import { retainRowPanel } from '../../layerPanel/rowPanelPlacement.js';
 import { t } from '../../../i18n/index.js';
 import { HACKRF_GAIN_STEPS_DB, R820T_GAIN_STEPS_DB } from '../../../sdr/gain.js';
@@ -29,6 +29,7 @@ watch([receiverCard, () => Boolean(sdr.value?.connectionActive)], ([element, con
 const frequency = ref(null);
 const GAINS = R820T_GAIN_STEPS_DB.map((gain) => gain.toFixed(1));
 const tune = () => act('tuneSdr', frequency.value.value);
+const AircraftAtcChannels = defineAsyncComponent(() => import('./AircraftAtcChannels.vue'));
 </script>
 
 <template>
@@ -101,5 +102,6 @@ const tune = () => act('tuneSdr', frequency.value.value);
   </label>
   <div id="sdr-status" class="radio-playback-state" :class="{ error: sdr?.statusError }" role="status" aria-live="polite">{{ sdr ? sdr.statusText : t('Connect an SDR receiver to begin.') }}</div>
   <div id="sdr-feed-status" class="sdr-feed-status" role="status" aria-live="off" :hidden="sdr ? sdr.feedLine === null : true">{{ sdr?.feedLine ?? '' }}</div>
+  <AircraftAtcChannels v-if="sdr?.atcActive" />
 </div>
 </template>

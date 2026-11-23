@@ -1,6 +1,6 @@
 <script setup>
 import { STREET_LEVEL_LAYER } from '../../streetLevelEvents.js';
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
@@ -53,6 +53,7 @@ import UiButton from '../../kit/UiButton.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiEmpty from '../../kit/UiEmpty.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import { useRadioStore } from '../../stores/radio.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { rideFaceFor } from '../../rideFace.js';
@@ -70,7 +71,7 @@ const props = defineProps({
   embeddedClose: { type: Function, default: null },
 });
 const store = useEntityCardStore();
-const AircraftAtcChannels = defineAsyncComponent(() => import('./AircraftAtcChannels.vue'));
+const radio = useRadioStore();
 const display = useDisplayStore();
 
 function closeCard() {
@@ -787,7 +788,6 @@ watch(
               <strong>{{ tile.number }}<small v-if="tile.unit">{{ tile.unit }}</small></strong>
             </div>
           </div>
-          <AircraftAtcChannels v-if="card.kind === 'aircraft'" :aircraft="card" :lost="lost" />
           <div ref="actions" class="entity-card__actions" :class="{ 'entity-card__actions--cued': controlsCued }">
             <div :class="backRunId ? 'entity-card__action-row' : 'entity-card__lead-slot'">
               <UiButton v-if="leadAction === 'cockpit'" class="entity-card__action entity-card__action--primary entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">
@@ -795,6 +795,9 @@ watch(
               </UiButton>
               <UiButton v-if="backRunId" class="entity-card__action" data-entity-action="back-to-run" @click="backToRun"><span aria-hidden="true">‹</span> {{ t('Back to the run') }}</UiButton>
             </div>
+            <UiButton v-if="card.kind === 'aircraft' && radio.sdr" class="entity-card__action" :disabled="radio.sdr.connectDisabled" @click="radio.act('openManualAtc')">
+              {{ t('ATC channels') }}
+            </UiButton>
             <div class="entity-card__action-row entity-card__action-row--joined">
               <UiButton v-if="store.canFollow()" class="entity-card__action" :class="{ 'entity-card__action--primary': leadAction === 'follow' && !store.isFollowing() }" :pressed="Boolean(store.isFollowing())" pressed-class="entity-card__action--on" @click="store.toggleFollow()">
                 <UiIcon name="navigation" :size="null" />{{ store.isFollowing() ? t('Following') : t('Follow') }}
