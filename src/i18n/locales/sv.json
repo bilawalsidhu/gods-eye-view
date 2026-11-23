@@ -1172,7 +1172,6 @@
   "Choose files": "Välj filer",
   "Choose GeoJSON, KML, KMZ or GPX files": "Välj GeoJSON-, KML-, KMZ- eller GPX-filer",
   "Choose Internet stations to play this pin.": "Välj internetradiostationer för att spela den här fästa stationen.",
-  "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · en lokal tuner som delas av FM-radion och lagret ”Lokal ADS-B”.",
   "CINEMATIC": "FILMISKT",
   "Cities": "Städer",
   "CITIES": "STÄDER",
@@ -5261,5 +5260,10 @@
   "Travel mode": "Färdsätt",
   "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Vägbeskrivning från A till B, sväng för sväng (OSM-ruttning)",
   "Receiving ATC on {channel}": "Tar emot flygtrafikledning på kanal {channel}",
-  "Browser audio is suspended; select ATC again to resume it": "Webbläsarens ljud är pausat. Välj ATC igen för att återuppta det"
+  "Browser audio is suspended; select ATC again to resume it": "Webbläsarens ljud är pausat. Välj ATC igen för att återuppta det",
+  "Local ATC stopped: internet radio started": "Lokal ATC-mottagning stoppades när internetradion startade",
+  "Enter a valid ATC channel, such as 118.005.": "Ange en giltig ATC-kanal, till exempel 118.005.",
+  "receiver is in ATC mode": "mottagaren är i ATC-läge",
+  "ATC channel": "ATC-kanal",
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · en lokal mottagare för FM, ATC eller ADS-B."
 }

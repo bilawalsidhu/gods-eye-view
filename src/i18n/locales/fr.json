@@ -1257,7 +1257,6 @@
   "Choose files": "Choisir des fichiers",
   "Choose GeoJSON, KML, KMZ or GPX files": "Choisir des fichiers GeoJSON, KML, KMZ ou GPX",
   "Choose Internet stations to play this pin.": "Sélectionnez Stations Internet pour écouter cette station épinglée.",
-  "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · un seul tuner local partagé entre la FM et la couche ADS-B local.",
   "CINEMATIC": "CINÉMATIQUE",
   "Cities": "Villes",
   "CITIES": "VILLES",
@@ -5394,5 +5393,10 @@
   "Travel mode": "Mode de transport",
   "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Itinéraire routier de A à B, étape par étape (itinéraire OSM)",
   "Receiving ATC on {channel}": "Réception du contrôle aérien sur le canal {channel}",
-  "Browser audio is suspended; select ATC again to resume it": "L’audio du navigateur est suspendu. Sélectionnez à nouveau ATC pour le reprendre"
+  "Browser audio is suspended; select ATC again to resume it": "L’audio du navigateur est suspendu. Sélectionnez à nouveau ATC pour le reprendre",
+  "Local ATC stopped: internet radio started": "Réception ATC locale arrêtée au démarrage de la radio Internet",
+  "Enter a valid ATC channel, such as 118.005.": "Saisissez un canal ATC valide, par exemple 118.005.",
+  "receiver is in ATC mode": "récepteur en mode ATC",
+  "ATC channel": "Canal ATC",
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · un récepteur local pour la FM, le contrôle aérien ou l’ADS-B."
 }

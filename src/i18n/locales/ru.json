@@ -1342,7 +1342,6 @@
   "Choose files": "Выбрать файлы",
   "Choose GeoJSON, KML, KMZ or GPX files": "Выберите файлы GeoJSON, KML, KMZ или GPX",
   "Choose Internet stations to play this pin.": "Выберите интернет-станции, чтобы включить эту закреплённую станцию.",
-  "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · один локальный тюнер для FM и слоя «Локальный ADS-B».",
   "CINEMATIC": "КИНЕМАТОГРАФИЧНЫЙ",
   "Cities": "Города",
   "CITIES": "ГОРОДА",
@@ -5527,5 +5526,10 @@
   "Travel mode": "Способ передвижения",
   "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут по улицам от A до B с поворотами (маршруты OSM)",
   "Browser audio is suspended; select ATC again to resume it": "Звук в браузере приостановлен. Выберите ATC ещё раз, чтобы возобновить его",
-  "Receiving ATC on {channel}": "Приём диспетчерской связи на канале {channel}"
+  "Receiving ATC on {channel}": "Приём диспетчерской связи на канале {channel}",
+  "Local ATC stopped: internet radio started": "Локальный приём ATC остановлен после запуска интернет-радио",
+  "Enter a valid ATC channel, such as 118.005.": "Введите допустимый канал ATC, например 118.005.",
+  "receiver is in ATC mode": "приёмник в режиме ATC",
+  "ATC channel": "Канал ATC",
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · один локальный приёмник для FM, ATC или ADS-B."
 }
