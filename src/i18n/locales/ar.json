@@ -5791,5 +5791,7 @@
   "CLICK THE GLOBE": "انقر على الكرة",
   "MOVE": "نقل",
   "Travel mode": "وسيلة التنقل",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "اتجاهات الشوارع من A إلى B، مع خطوات منعطف بمنعطف (توجيه OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "اتجاهات الشوارع من A إلى B، مع خطوات منعطف بمنعطف (توجيه OSM)",
+  "Receiving ATC on {channel}": "جارٍ استقبال مراقبة الحركة الجوية على القناة {channel}",
+  "Browser audio is suspended; select ATC again to resume it": "صوت المتصفح معلق، اختر ATC مجددًا لاستئنافه"
 }

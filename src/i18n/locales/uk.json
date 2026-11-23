@@ -5525,5 +5525,7 @@
   "CLICK THE GLOBE": "КЛАЦНІТЬ ПО ГЛОБУСУ",
   "MOVE": "ПЕРЕНЕСТИ",
   "Travel mode": "Спосіб пересування",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут вулицями від A до B з поворотами (маршрути OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Маршрут вулицями від A до B з поворотами (маршрути OSM)",
+  "Receiving ATC on {channel}": "Приймання зв’язку з диспетчером на каналі {channel}",
+  "Browser audio is suspended; select ATC again to resume it": "Звук у браузері призупинено. Виберіть ATC ще раз, щоб відновити його"
 }

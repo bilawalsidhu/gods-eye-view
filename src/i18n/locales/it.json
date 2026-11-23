@@ -5392,5 +5392,7 @@
   "CLICK THE GLOBE": "FAI CLIC SUL GLOBO",
   "MOVE": "SPOSTA",
   "Travel mode": "Mezzo di trasporto",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Indicazioni stradali da A a B, svolta per svolta (percorsi OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Indicazioni stradali da A a B, svolta per svolta (percorsi OSM)",
+  "Receiving ATC on {channel}": "Ricezione ATC sul canale {channel}",
+  "Browser audio is suspended; select ATC again to resume it": "L’audio del browser è sospeso. Seleziona di nuovo ATC per riprenderlo"
 }

@@ -5126,5 +5126,7 @@
   "CLICK THE GLOBE": "地球儀をクリック",
   "MOVE": "移動",
   "Travel mode": "移動手段",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "A から B までの道順と曲がり角ごとの案内（OSM ルート検索）"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "A から B までの道順と曲がり角ごとの案内（OSM ルート検索）",
+  "Receiving ATC on {channel}": "チャンネル {channel} で航空管制を受信中",
+  "Browser audio is suspended; select ATC again to resume it": "ブラウザーの音声が停止しています。ATC を選び直して再開してください"
 }

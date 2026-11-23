@@ -5392,5 +5392,7 @@
   "CLICK THE GLOBE": "CLIQUEZ SUR LE GLOBE",
   "MOVE": "DÉPLACER",
   "Travel mode": "Mode de transport",
-  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Itinéraire routier de A à B, étape par étape (itinéraire OSM)"
+  "Street directions from A to B, with turn-by-turn steps (OSM routing)": "Itinéraire routier de A à B, étape par étape (itinéraire OSM)",
+  "Receiving ATC on {channel}": "Réception du contrôle aérien sur le canal {channel}",
+  "Browser audio is suspended; select ATC again to resume it": "L’audio du navigateur est suspendu. Sélectionnez à nouveau ATC pour le reprendre"
 }
