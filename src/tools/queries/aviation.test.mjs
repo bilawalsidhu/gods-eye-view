@@ -196,6 +196,50 @@ test('aircraft are found by exactly one identifier across feeds', async () => {
   );
 });
 
+test('a US tail number finds the aircraft in the civil feed by its address', async () => {
+  // The civil feed reports addresses, never registrations.
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      aircraft: feed([
+        ...civil,
+        record('a835af', 34.1, -118.2, { callsign: 'N628TS' }),
+      ]),
+      military: feed(military),
+    },
+  });
+  const found = await catalog.call('find_aircraft', { registration: 'n628ts' });
+  assert.deepEqual(
+    found.data.rows.map((row) => row.id),
+    ['a835af'],
+  );
+  assert.equal(found.data.icao24, 'a835af');
+  assert.equal(
+    found.summary,
+    'Found 1 aircraft with registration N628TS (ICAO address a835af).',
+  );
+  // One not flying says which address was looked for.
+  const none = await catalog.call('find_aircraft', { registration: 'N89321' });
+  assert.equal(none.data.rows.length, 0);
+  assert.match(
+    none.summary,
+    /^No aircraft with registration N89321 \(ICAO address a[0-9a-f]{5}\) is currently reported\./,
+  );
+  // A registration from elsewhere is still looked for in the military feed only.
+  const elsewhere = await catalog.call('find_aircraft', {
+    registration: '07-7175',
+  });
+  assert.deepEqual(
+    elsewhere.data.rows.map((row) => row.id),
+    ['ae0001'],
+  );
+  assert.equal(elsewhere.data.icao24, undefined);
+  assert.deepEqual(
+    elsewhere.data.feeds.map((f) => f.feed),
+    ['military'],
+  );
+});
+
 test('tracks are ordered and thinned to 200 points', async () => {
   const start = Date.UTC(2026, 0, 1);
   const track = Array.from({ length: 450 }, (_, index) => ({
