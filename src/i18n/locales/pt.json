@@ -5398,5 +5398,10 @@
   "Enter a valid ATC channel, such as 118.005.": "Introduza um canal ATC válido, como 118.005.",
   "receiver is in ATC mode": "recetor no modo ATC",
   "ATC channel": "Canal ATC",
-  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · um sintonizador local para FM, ATC ou ADS-B."
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · um sintonizador local para FM, ATC ou ADS-B.",
+  "Tower": "Torre",
+  "Approach": "Aproximação",
+  "ATC channels": "Canais ATC",
+  "Nearby airport": "Aeroporto próximo",
+  "Manual tuning": "Sintonia manual"
 }

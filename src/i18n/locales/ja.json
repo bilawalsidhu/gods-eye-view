@@ -5132,5 +5132,10 @@
   "Enter a valid ATC channel, such as 118.005.": "118.005 など、有効な航空管制チャンネルを入力してください。",
   "receiver is in ATC mode": "受信機は航空管制モードです",
   "ATC channel": "航空管制チャンネル",
-  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · 1 台のローカル受信機で FM、航空管制、ADS-B のいずれかを受信します。"
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · 1 台のローカル受信機で FM、航空管制、ADS-B のいずれかを受信します。",
+  "Tower": "飛行場管制",
+  "Approach": "進入管制",
+  "ATC channels": "航空管制チャンネル",
+  "Nearby airport": "近くの空港",
+  "Manual tuning": "手動で選局"
 }

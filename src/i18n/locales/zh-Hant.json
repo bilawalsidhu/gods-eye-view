@@ -5132,5 +5132,10 @@
   "Enter a valid ATC channel, such as 118.005.": "請輸入有效的 ATC 信道，如 118.005。",
   "receiver is in ATC mode": "接收器處於 ATC 模式",
   "ATC channel": "ATC 信道",
-  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · 一個本地接收器可接收 FM、ATC 或 ADS-B。"
+  "Chrome/Edge · WebUSB · one local tuner for FM, ATC or ADS-B.": "Chrome/Edge · WebUSB · 一個本地接收器可接收 FM、ATC 或 ADS-B。",
+  "Tower": "塔臺",
+  "Approach": "進近管制",
+  "ATC channels": "空中交通管制信道",
+  "Nearby airport": "附近機場",
+  "Manual tuning": "手動調諧"
 }

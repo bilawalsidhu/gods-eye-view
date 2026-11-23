@@ -1,6 +1,6 @@
 <script setup>
 import { STREET_LEVEL_LAYER } from '../../streetLevelEvents.js';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
@@ -70,6 +70,7 @@ const props = defineProps({
   embeddedClose: { type: Function, default: null },
 });
 const store = useEntityCardStore();
+const AircraftAtcChannels = defineAsyncComponent(() => import('./AircraftAtcChannels.vue'));
 const display = useDisplayStore();
 
 function closeCard() {
@@ -786,6 +787,7 @@ watch(
               <strong>{{ tile.number }}<small v-if="tile.unit">{{ tile.unit }}</small></strong>
             </div>
           </div>
+          <AircraftAtcChannels v-if="card.kind === 'aircraft'" :aircraft="card" :lost="lost" />
           <div ref="actions" class="entity-card__actions" :class="{ 'entity-card__actions--cued': controlsCued }">
             <div :class="backRunId ? 'entity-card__action-row' : 'entity-card__lead-slot'">
               <UiButton v-if="leadAction === 'cockpit'" class="entity-card__action entity-card__action--primary entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">

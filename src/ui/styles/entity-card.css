@@ -570,6 +570,15 @@
   gap: 0.35rem;
 }
 
+.aircraft-atc__airport {
+  margin-top: 0.5rem;
+}
+
+.aircraft-atc__airport .entity-card__action-row {
+  flex-wrap: wrap;
+  margin-top: 0.25rem;
+}
+
 .entity-card__action-row .entity-card__action {
   flex: 1;
   height: 2.1rem;
