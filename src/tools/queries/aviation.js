@@ -236,9 +236,13 @@ export const findAircraft = defineTool({
     const [key] = given;
     const wanted = args[key].trim().toUpperCase();
     // A US registration is its ICAO address by the FAA's fixed scheme, so it
-    // is looked for by address in every feed, as well as by registration.
+    // is looked for by address in every feed, as well as by registration. A
+    // US light aircraft flies with its tail number as its callsign, so one
+    // given as a callsign is looked for by its address too.
     const address =
-      key === 'registration' ? nNumberToIcao24(wanted)?.toUpperCase() : null;
+      key === 'registration' || key === 'callsign'
+        ? nNumberToIcao24(wanted)?.toUpperCase()
+        : null;
     const field = {
       callsign: 'callsign',
       icao24: 'id',
