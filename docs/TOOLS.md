@@ -160,7 +160,9 @@ The `airQuality` service reads OpenAQ through the app server's
 The `weather`, `regional`, `terrain`, `summary` and `features` services are the
 application request services from `gods-eye-view/application/requests`.
 `situation_brief` and `military_awareness` run each section whose services are supplied and mark the
-others unavailable. `app` is `{ baseUrl }`, the address links open. The `bikeshare` service is `{ systems, getStations }`: the system registry and
+others unavailable. A section that could not be read is named in the
+summary as well as in the data (`Fires: unavailable.`), so a reader of the summary
+alone does not take it as nothing to report. `app` is `{ baseUrl }`, the address links open. The `bikeshare` service is `{ systems, getStations }`: the system registry and
 the GBFS source. `createGeocodePlaceService` resolves place names through `/api/geocode`, preferring
 places inside the box its optional `bounds()` returns (`createToolServices`' `viewBounds`; voice
 reads the view at each lookup with `viewBounds` in `src/voice/viewBounds.js`: the view rectangle, or
