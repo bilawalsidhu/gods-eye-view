@@ -225,6 +225,24 @@ test('a US tail number finds the aircraft in the civil feed by its address', asy
     none.summary,
     /^No aircraft with registration N89321 \(ICAO address a[0-9a-f]{5}\) is currently reported\./,
   );
+  // Given as a callsign, as a light aircraft flies with its tail number, it
+  // is found by its address even when the feed reports no callsign for it.
+  const quiet = composeCatalog({
+    tools: coreTools,
+    services: {
+      aircraft: feed([...civil, record('a835af', 34.1, -118.2)]),
+      military: feed(military),
+    },
+  });
+  const asCallsign = await quiet.call('find_aircraft', { callsign: 'N628TS' });
+  assert.deepEqual(
+    asCallsign.data.rows.map((row) => row.id),
+    ['a835af'],
+  );
+  assert.equal(asCallsign.data.icao24, 'a835af');
+  // A callsign that is no N-number is matched as a callsign only.
+  const airline = await catalog.call('find_aircraft', { callsign: 'UAL123' });
+  assert.equal(airline.data.icao24, undefined);
   // A registration from elsewhere is still looked for in the military feed only.
   const elsewhere = await catalog.call('find_aircraft', {
     registration: '07-7175',
