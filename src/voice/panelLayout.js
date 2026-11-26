@@ -271,7 +271,15 @@ function layOut({ ui, name, placement = null, handle = null }) {
     const dockRect = doc
       .getElementById?.('command-dock')
       ?.getBoundingClientRect();
-    if (mobile && !minimized) panel.style.width = `${w - 16}px`;
+    const phoneStyle = mobile ? view.getComputedStyle?.(doc.body) : null;
+    const leftInset =
+      parseFloat(phoneStyle?.getPropertyValue('--mobile-left-inset')) || 0;
+    const rightInset =
+      parseFloat(phoneStyle?.getPropertyValue('--mobile-right-inset')) || 0;
+    const sheetWidth = w - leftInset - rightInset - 16;
+    const landscape = mobile && w > h && dockRect?.width > 0;
+    if (mobile && !minimized)
+      panel.style.width = `${landscape ? Math.min(sheetWidth, dockRect.width) : sheetWidth}px`;
     else panel.style.removeProperty('width');
     const before = snapNext ? panel.getBoundingClientRect() : null;
     const rect = panel.getBoundingClientRect();
@@ -283,12 +291,18 @@ function layOut({ ui, name, placement = null, handle = null }) {
     let x;
     let y;
     if (mobile) {
-      // Phones: a full-width sheet above the dock, on its centre line. The
-      // bottom edge is the anchor, so height changes grow upward.
+      // Phones: a sheet above the dock, on its centre line: full width in
+      // portrait and the dock's width on a phone held sideways, clear of the
+      // notch on either side. The bottom edge is the anchor, so height
+      // changes grow upward.
       const centre = dockRect?.width
         ? dockRect.left + dockRect.width / 2
         : w / 2;
-      x = clamp(centre - rect.width / 2, EDGE, w - rect.width - EDGE);
+      x = clamp(
+        centre - rect.width / 2,
+        EDGE + leftInset,
+        w - rect.width - EDGE - rightInset,
+      );
       const ceiling = base - rect.height - GAP;
       y = Math.max(EDGE + above, Math.min(ceiling, h - rect.height - EDGE));
       panel.style.removeProperty('--gev-assistant-room');
