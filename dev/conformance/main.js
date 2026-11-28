@@ -42,6 +42,11 @@ const status = (text) => ($('status').textContent = text);
 
 const RENDERERS = {
   cesium: () => createCesiumSceneRenderer({ container: $('stage') }),
+  // Loaded on demand: three.js only when this renderer is picked.
+  webgpu: async () =>
+    (await import('../../src/render/webgpu/index.js'))
+      .createWebGPURendererPlugin({ bare: true })
+      .create({ container: $('stage') }),
 };
 
 const HARNESSES = {
