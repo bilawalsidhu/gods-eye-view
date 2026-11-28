@@ -470,12 +470,20 @@ export function createWorldClock({
         if (sources.delete(entry)) changed();
       };
     },
-    /** Each registered source's own span (prototype: the timeline's lanes). */
+    /** Each registered source's own span and optional metadata (timeline lanes). */
     sources() {
       const list = [];
       for (const { source } of sources) {
         const span = spanOf(source);
-        if (span) list.push({ id: source.id, ...span });
+        if (!span) continue;
+        const meta = {};
+        if (typeof source.label === 'string' && source.label) meta.label = source.label;
+        if (typeof source.kind === 'string' && source.kind) meta.kind = source.kind;
+        if (typeof source.sourceLabel === 'string' && source.sourceLabel)
+          meta.sourceLabel = source.sourceLabel;
+        if (Number.isFinite(source.cadenceMs) && source.cadenceMs > 0)
+          meta.cadenceMs = source.cadenceMs;
+        list.push({ id: source.id, ...meta, ...span });
       }
       return list;
     },

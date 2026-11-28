@@ -30,6 +30,7 @@ import { COUNT_TILE_LAYERS } from '../../layerCounts.js';
 import { useLayerCountsStore } from '../../stores/layerCounts.js';
 import { useSpaceMissionsStore } from '../../stores/spaceMissions.js';
 import { useWorldTimeStore } from '../../stores/worldTime.js';
+import { useTimeZoneStore } from '../../stores/timeZone.js';
 
 // The Inspector refreshes after the camera settles and while it is visible.
 // Data Layers owns layer switches.
@@ -51,6 +52,7 @@ const inspectorNow = computed(() => {
 // The time the globe shows: the place's clock reads it, so a replay of last
 // Tuesday says last Tuesday's local time there.
 const worldTime = useWorldTimeStore();
+const tz = useTimeZoneStore();
 const shownLive = computed(() => worldTime.time.live !== false);
 const shownNow = computed(() => (shownLive.value ? inspectorNow.value : worldTime.time.timeMs));
 const doc = globalThis.document;
@@ -112,6 +114,9 @@ const viewZone = computed(() => {
 });
 const clock = computed(() => {
   const now = shownNow.value;
+  if (tz.mode === 'utc') return `${utcClock(now)} UTC`;
+  if (tz.mode === 'viewer')
+    return `${tz.formatTime(now)} ${tz.labelAt(now)}, ${utcClock(now)} UTC`;
   const point = weatherPoint(view.value?.center);
   if (globeView.value || !point) return clockLine(null, now);
   const observation = viewWeather.value;
@@ -143,7 +148,7 @@ const TILE_ICONS = {
 };
 const tileIcon = (id) => TILE_ICONS[id] || entityKind(id).icon;
 function inspectorFeedLabel(tone) {
-  if (tone === 'nominal') return t('Live');
+  if (tone === 'nominal') return shownLive.value ? t('Live') : t('Replay');
   if (tone === 'loading') return t('Loading');
   if (tone === 'stale') return t('Stale');
   const locale = getLocale();
@@ -528,21 +533,28 @@ function dayLength(minutes, display) {
 const emptyFacts = computed(() => {
   const time = shownNow.value;
   if (globeView.value)
-    return [{ label: t('UTC'), value: utcClock(time) }];
+    return [{ label: tz.labelAt(time), value: tz.formatTime(time) }];
   const facts = [];
-  const now = weather.value;
-  const failure = weatherFailed.value ? t('No weather reading here.') : '';
-  facts.push({
-    label: t('Weather'),
-    value: Number.isFinite(now?.temperatureC)
-      ? t('{n} °C', { n: formatNumber(Math.round(now.temperatureC) + 0) })
-      : failure || '…',
-    title: failure || (now ? t(look.value.label) : ''),
-    failure,
-    weatherCredit: now?.source === 'open-meteo' && Number.isFinite(now.temperatureC),
-    age: Number.isFinite(now?.temperatureC) ? weatherAge.value : '',
-    busy: !Number.isFinite(now?.temperatureC) && !weatherFailed.value,
-  });
+  if (shownLive.value) {
+    const now = weather.value;
+    const failure = weatherFailed.value ? t('No weather reading here.') : '';
+    facts.push({
+      label: t('Weather'),
+      value: Number.isFinite(now?.temperatureC)
+        ? t('{n} °C', { n: formatNumber(Math.round(now.temperatureC) + 0) })
+        : failure || '…',
+      title: failure || (now ? t(look.value.label) : ''),
+      failure,
+      weatherCredit: now?.source === 'open-meteo' && Number.isFinite(now.temperatureC),
+      age: Number.isFinite(now?.temperatureC) ? weatherAge.value : '',
+      busy: !Number.isFinite(now?.temperatureC) && !weatherFailed.value,
+    });
+  } else {
+    facts.push({
+      label: tz.labelAt(time),
+      value: tz.formatStamp(time),
+    });
+  }
   const center = view.value?.center;
   if (center) {
     const minutes = dayLengthMinutes(center.lat, time, { lon: center.lon, zone: viewZone.value });

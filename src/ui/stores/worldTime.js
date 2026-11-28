@@ -91,11 +91,26 @@ export const useWorldTimeStore = defineStore('gev-world-time', () => {
       playing: state.playing,
       stepping: state.stepping,
       buffering: state.buffering,
+      rate: state.rate,
       timeMs: state.timeMs,
       supported: state.supported,
       span: spanOf(state),
     });
   const time = shallowRef(read());
+  /**
+   * Optional Spatial Intelligence / analytical overlay drawn directly on the
+   * timeline track: usual-baseline band (p25–p75 + median), observed surge
+   * series, verdict badge, and typed pins (`anomaly`, `pass-predicted`,
+   * `pass-published`, `event`) with optional action buttons.
+   */
+  const overlay = shallowRef(null);
+  /** Optional layer id pinned by the user (from lanes or LegendDock) for the activity sparkline. */
+  const pinnedSparklineLayer = shallowRef(null);
+  /**
+   * One-shot window/replay request pushed by Omnibar temporal queries
+   * ("Ukraine fires Aug 1 to Sep 27", "last 48h") and consumed by WorldTimeline.
+   */
+  const windowRequest = shallowRef(null);
   // The speed shown follows the world clock's rate, whoever set it: a rate
   // not among those offered shows as the nearest that is (by ratio), while
   // play still runs at the clock's own rate.
@@ -139,6 +154,28 @@ export const useWorldTimeStore = defineStore('gev-world-time', () => {
 
   return {
     time,
+    overlay,
+    pinnedSparklineLayer,
+    windowRequest,
+    setOverlay(next) {
+      overlay.value = next ? Object.freeze({ ...next }) : null;
+    },
+    clearOverlay() {
+      overlay.value = null;
+    },
+    setPinnedSparklineLayer(layerId) {
+      pinnedSparklineLayer.value = layerId ? String(layerId) : null;
+    },
+    requestWindow(fromMs, toMs, { play = false } = {}) {
+      if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs)
+        return;
+      windowRequest.value = Object.freeze({
+        id: Date.now() + Math.random(),
+        fromMs,
+        toMs,
+        play: Boolean(play),
+      });
+    },
     /**
      * Play runs the track at the world clock's rate (the speed chosen, which
      * sets it), from where the clock is, or from the start when it is paused
