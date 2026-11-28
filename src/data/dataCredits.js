@@ -833,10 +833,11 @@ export function creditsFromMarkup(html) {
 }
 
 /** Add a data credit to the attribution list through the renderer. */
-function addDataCredit(viewer, credit) {
+function addDataCredit(viewer, credit, { catalog = false } = {}) {
   const credits = findCredits(viewer);
   if (!credits) return false;
-  for (const one of creditsFromMarkup(credit.html)) credits.addStatic(one);
+  for (const one of creditsFromMarkup(credit.html))
+    credits.addStatic(catalog ? { ...one, catalog: true } : one);
   return true;
 }
 
@@ -845,8 +846,8 @@ const _dynamicCreditKeys = new Set();
 
 /**
  * Register a conditional credit at the moment its data source activates.
- * Idempotent per `credit.key`; lands in the same "Data attribution" list
- * as the static credits, through the renderer's credits port.
+ * Idempotent per `credit.key`; lands in the active section of the Sources
+ * list through the renderer's credits port.
  * @param {object} viewer — the scene object the renderer is bound to
  * @param {{ key: string, html: string }} credit — e.g. `TOMTOM_CREDIT`
  * @returns {boolean} True when the credit is (now) registered.
@@ -861,13 +862,14 @@ export function registerDynamicCredit(viewer, credit) {
 
 /**
  * Register every per-layer data credit through the renderer's credits
- * port. Safe to call once at init. Credits are static and always present
- * in the "Data attribution" list, not on the map's credit line.
+ * port. Safe to call once at init. Credits are static catalog entries
+ * listed under "All sources", not on the map's credit line.
  * @param {object} viewer — the scene object the renderer is bound to
  */
 export function registerDataCredits(viewer, credits = DATA_CREDITS) {
   if (!viewer) return;
-  for (const credit of credits) addDataCredit(viewer, credit);
+  for (const credit of credits)
+    addDataCredit(viewer, credit, { catalog: true });
 }
 
 /** The credits registered under each replaceable key: viewer, markup, and their removers. */

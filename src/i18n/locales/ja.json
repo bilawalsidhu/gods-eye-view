@@ -4435,5 +4435,9 @@
   "The spy-satellite simulator: circular scope, tactical HUD, and FLIR/NVG looks. For exploring.": "偵察衛星シミュレーター：円形スコープ、タクティカル HUD、FLIR/NVG ルック。探索向け。",
   "Tactical HUD": "タクティカル HUD",
   "FLIR, NVG & CRT": "FLIR・NVG・CRT",
-  "ENTER KEYHOLE": "鍵穴モードで開始"
+  "ENTER KEYHOLE": "鍵穴モードで開始",
+  "Map & Data Sources": "地図・データ出典",
+  "On the map now": "現在の地図に表示中",
+  "All sources": "すべての出典",
+  "No active map or layer sources in this view.": "この表示で有効な地図・レイヤー出典はありません。"
 }
