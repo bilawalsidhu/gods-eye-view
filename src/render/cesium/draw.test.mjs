@@ -9309,3 +9309,111 @@ test('a draw port registers view sheets only with viewSheets, each port its own'
   setOne.dispose();
   setTwo.dispose();
 });
+
+test('trail-order line sets route render and ID-pick commands before Pass.OPAQUE and restore on depth picks', async () => {
+  const { UNDER_PASS } = await import('./setBlend.js');
+  const { TRAIL_DRAW_ORDER } = await import('../../data/spriteOrder.js');
+  withImageClasses(() => {
+    const scene = fakeScene();
+    scene.frameState = { context: { depthTexture: true } };
+    const { port, sets } = createCesiumDraw({
+      scene,
+      report: (error) => assert.fail(error),
+    });
+    const trail = port.lines({
+      id: 'trail:under',
+      drawOrder: TRAIL_DRAW_ORDER,
+    });
+    trail.set([
+      {
+        id: 'seg',
+        positions: [
+          { lon: -122.4, lat: 37.6, height: 3000 },
+          { lon: -122.3, lat: 37.65, height: 3000 },
+        ],
+        widthPx: 3,
+        style: { kind: 'solid', color: [0, 0.9, 1, 0.85] },
+        depthFail: { kind: 'solid', color: [0, 0.9, 1, 0.4] },
+      },
+    ]);
+    const allPrims = (p) =>
+      p instanceof Cesium.PrimitiveCollection
+        ? Array.from({ length: p.length }, (_, i) => allPrims(p.get(i))).flat()
+        : [p];
+    const record = sets.get('trail:under');
+    const host = record.host;
+    // Normal and depthFail commands both route into UNDER_PASS (post-globe/3D-tile,
+    // pre-opaque), so within a frustum opaque sprites, single-pass translucent
+    // sprites, 3D models and translucent edges all draw above both visible and
+    // terrain-dimmed trails.
+    const bounds = new Cesium.BoundingSphere(Cesium.Cartesian3.ZERO, 100);
+    const makeCmd = (depthFunc) =>
+      new Cesium.DrawCommand({
+        pass: Cesium.Pass.TRANSLUCENT,
+        renderState: Cesium.RenderState.fromCache({
+          depthTest: { enabled: true, func: depthFunc },
+          depthMask: false,
+          blending: Cesium.BlendingState.ALPHA_BLEND,
+        }),
+        boundingVolume: bounds,
+      });
+    const visibleCmd = makeCmd(Cesium.DepthFunction.LESS);
+    const depthFailCmd = makeCmd(Cesium.DepthFunction.GREATER);
+    const probe = {
+      update: (fs) => fs.commandList.push(visibleCmd, depthFailCmd),
+      isDestroyed: () => false,
+      destroy() {},
+    };
+    for (const child of allPrims(host)) child.update = () => {};
+    host.add(probe);
+
+    const renderFrame = { commandList: [], passes: { render: true } };
+    host.update(renderFrame);
+    assert.equal(visibleCmd.pass, UNDER_PASS);
+    assert.equal(depthFailCmd.pass, UNDER_PASS);
+    assert.equal(visibleCmd.renderState.depthMask, false);
+    assert.equal(visibleCmd.renderState.blending.enabled, true);
+    assert.equal(
+      depthFailCmd.renderState.depthTest.func,
+      Cesium.DepthFunction.GREATER,
+    );
+
+    // Colour-ID pick keeps UNDER_PASS (before Pass.OPAQUE) so an overlapping
+    // sprite writes its pick ID over both visible and depthFail trail commands,
+    // while exposed trail segments remain pickable.
+    host.update({
+      commandList: [],
+      passes: { render: false, pick: true, depth: false },
+    });
+    assert.equal(visibleCmd.pass, UNDER_PASS);
+    assert.equal(depthFailCmd.pass, UNDER_PASS);
+
+    // Depth-only pick (pickPosition) restores Pass.TRANSLUCENT.
+    host.update({
+      commandList: [],
+      passes: { render: false, pick: true, depth: true },
+    });
+    assert.equal(visibleCmd.pass, Cesium.Pass.TRANSLUCENT);
+    assert.equal(depthFailCmd.pass, Cesium.Pass.TRANSLUCENT);
+
+    // Moving drawOrder above TRAIL_DRAW_ORDER (e.g. an ordinary shape outline
+    // at -2) restores normal Pass.TRANSLUCENT rendering on the next frame.
+    trail.setOptions({ drawOrder: -2 });
+    host.update({ commandList: [], passes: { render: true } });
+    assert.equal(visibleCmd.pass, Cesium.Pass.TRANSLUCENT);
+    assert.equal(depthFailCmd.pass, Cesium.Pass.TRANSLUCENT);
+
+    // An explicit blend at TRAIL_DRAW_ORDER stays on its requested blend.
+    trail.setOptions({ drawOrder: TRAIL_DRAW_ORDER, blend: 'translucent' });
+    host.update({ commandList: [], passes: { render: true } });
+    assert.equal(visibleCmd.pass, Cesium.Pass.TRANSLUCENT);
+    assert.equal(depthFailCmd.pass, Cesium.Pass.TRANSLUCENT);
+
+    // Clearing explicit blend returns the line set to UNDER_PASS.
+    trail.setOptions({ drawOrder: TRAIL_DRAW_ORDER, blend: undefined });
+    host.update({ commandList: [], passes: { render: true } });
+    assert.equal(visibleCmd.pass, UNDER_PASS);
+    assert.equal(depthFailCmd.pass, UNDER_PASS);
+    trail.dispose();
+  });
+});

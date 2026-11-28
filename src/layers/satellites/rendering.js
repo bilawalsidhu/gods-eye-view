@@ -1,5 +1,6 @@
 import { drawOf, findCamera, findQuery } from '../../render/rendererOf.js';
 import { distance } from '../../geo/vector.js';
+import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { gstime } from 'satellite.js';
 import { reckonEarthFixed, sampleOrbit } from './motion.js';
 import {
@@ -211,7 +212,11 @@ export function createRendering({
       points: draw.points({ id: `${prefix}:points`, show: pointsShown }),
       tracked: draw.points({ id: `${prefix}:tracked` }),
       // Ring clicks fall through to the satellites and the deselect.
-      rings: draw.lines({ id: `${prefix}:rings`, pickable: false }),
+      rings: draw.lines({
+        id: `${prefix}:rings`,
+        pickable: false,
+        drawOrder: TRAIL_DRAW_ORDER,
+      }),
     };
     layerState._sets = sets;
     dirty.clear();

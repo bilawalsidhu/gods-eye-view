@@ -201,7 +201,17 @@ optional:
 - `SetSpec.drawOrder` stacks sets drawn over depth: a higher one draws over
   a lower one and is picked first; equal ones keep the order they were
   made in. The Cesium port stacks opaque icons and points by it;
-  translucent ones blend order-independently there.
+  translucent ones blend order-independently there. A line set at or below
+  `TRAIL_DRAW_ORDER` (with no explicit `blend`) draws alpha-blended after
+  globe and 3D-tile passes and before `Pass.OPAQUE` (via Cesium's
+  `Pass.VOXELS` pass). Within each camera frustum, both visible and
+  terrain-dimmed (`depthFail`) trail segments composite under opaque
+  sprites, single-pass translucent sprites, 3D models and translucent icon
+  edges, and colour-ID picks keep `Pass.VOXELS` so sprites win clicks at
+  crossings while exposed trail segments stay pickable (a nearer frustum's
+  trail still draws after a farther frustum). Ground-clamped lines keep
+  their classification passes (already before `Pass.OPAQUE`). Depth-only
+  pick passes restore the command's original pass and render state.
 - A rectangle shape's `rotation` (radians counter-clockwise) turns it about
   its centre in longitude and latitude, as a KML ground overlay turns, and
   its image fill turns with it. The Cesium port drapes image fills too, each

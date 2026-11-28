@@ -72,7 +72,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -1360,7 +1361,8 @@
       "src/data/detectionOcclusion.js",
       "src/layers/satellites/issMounts.js",
       "src/layers/satellites/tiangongMounts.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -1796,7 +1798,8 @@
       "src/data/youtubeLivePlayer.js",
       "src/ui/liveControls.js",
       "src/data/viewSheet.js",
-      "src/ui/contextCard.js"
+      "src/ui/contextCard.js",
+      "src/data/spriteOrder.js"
     ],
     "external": [
       "cesium",
@@ -2002,7 +2005,8 @@
       "src/data/detectionOcclusion.js",
       "src/scenes/storyTags.js",
       "src/scenes/storyThumb.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "vue", "pinia", "vue-i18n", "kdbush"]
   },
@@ -2178,7 +2182,8 @@
       "src/data/aircraftViews.js",
       "src/data/aircraftViews.json",
       "src/data/viewSheet.js",
-      "src/renderPace.js"
+      "src/renderPace.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2333,7 +2338,8 @@
       "src/data/aircraftViews.js",
       "src/data/aircraftViews.json",
       "src/data/viewSheet.js",
-      "src/renderPace.js"
+      "src/renderPace.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2499,7 +2505,8 @@
       "src/layers/vessels/photos.js",
       "src/data/openVesselPhoto.js",
       "src/data/viewSheet.js",
-      "src/renderPace.js"
+      "src/renderPace.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2629,7 +2636,8 @@
       "src/layers/wind/model.js",
       "src/sky/assets.js",
       "src/render/cesium/cardPreviews.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
   },
@@ -2726,7 +2734,8 @@
       "src/data/detectionOcclusion.js",
       "src/maps/keylessTerrain.js",
       "src/time/frameWait.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
   },
@@ -2880,7 +2889,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3009,7 +3019,8 @@
       "src/layers/satellites/tiangongJoints.js",
       "src/layers/satellites/tiangongArticulation.js",
       "src/data/viewSheet.js",
-      "src/renderPace.js"
+      "src/renderPace.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "satellite.js", "kdbush"]
   },
@@ -3115,7 +3126,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3229,7 +3241,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "@mapbox/vector-tile", "pbf", "kdbush"]
   },
@@ -3312,7 +3325,8 @@
       "src/ui/layerNames.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/ui/statusText.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3438,7 +3452,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
   },
@@ -3632,7 +3647,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["hls.js", "cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
   },
@@ -3764,7 +3780,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": [
       "cesium",
@@ -3859,7 +3876,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "@mapbox/vector-tile", "pbf", "kdbush"]
   },
@@ -3973,7 +3991,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -4061,7 +4080,8 @@
       "src/geo/julian.js",
       "src/data/followed.js",
       "src/geo/geodesic.js",
-      "src/data/clickSelect.js"
+      "src/data/clickSelect.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -4200,7 +4220,8 @@
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
       "src/maps/keylessTerrain.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
   },
@@ -6802,7 +6823,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": [
       "cesium",
@@ -6918,7 +6940,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -7909,7 +7932,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "pbf", "kdbush"]
   },
@@ -8224,7 +8248,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -8802,6 +8827,11 @@
   "context-card": {
     "exports": ["./ui/context/card"],
     "modules": ["src/ui/contextCard.js"],
+    "external": []
+  },
+  "sprite-order": {
+    "exports": ["./data/sprite-order"],
+    "modules": ["src/data/spriteOrder.js"],
     "external": []
   }
 }

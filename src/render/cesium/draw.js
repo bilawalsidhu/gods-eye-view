@@ -32,6 +32,7 @@
  * `findDraw` for one (`rendererOf.js`).
  */
 import * as Cesium from 'cesium';
+import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { temeToPseudoFixed } from '../../geo/celestial.js';
 import { alongLength } from '../../geo/polyline.js';
 import { clusterScreenPoints } from '../../geo/screenCluster.js';
@@ -1448,9 +1449,24 @@ export function createCesiumDraw({
     if (!old) orderHosts();
   }
 
+  /**
+   * Whether a line set draws beneath contact sprites and 3D models: lines at
+   * or below `TRAIL_DRAW_ORDER` with default blend (`blend === undefined`)
+   * route trails and orbital paths into the post-globe/3D-tile, pre-opaque
+   * pass (`'under'`), without touching ordinary negative-order shape outlines
+   * or explicit-blend line sets.
+   */
+  const underSprites = (record) =>
+    record.kind === 'lines' &&
+    record.spec.blend === undefined &&
+    (record.spec.drawOrder ?? 0) <= TRAIL_DRAW_ORDER;
+
   /** A set's host drawn in the set's `blend`, as it is each frame. */
   function blendSetHost(record, host) {
-    blendHost(host, () => record.spec.blend ?? undefined);
+    blendHost(
+      host,
+      () => record.spec.blend ?? (underSprites(record) ? 'under' : undefined),
+    );
   }
 
   /**
