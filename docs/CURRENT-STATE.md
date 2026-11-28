@@ -9538,7 +9538,11 @@ japan" and "traffic city hall" keep their plans). Further places joined
 with "and" are offered as their own rows. Things loaded on the map that
 match the line are offered too: a callsign, tail number or transponder
 code puts them first, and otherwise the place row keeps the top, so
-"Hamburg" goes to the city before the ship HAMBURG. An unrecognized explicit command
+"Hamburg" goes to the city before the ship HAMBURG. For a code, Enter picks
+a loaded one only when one of its fields is the line, spaces aside
+(`exact` from `searchEntities` in `src/data/entityContext.js`): "SAS 1415"
+or the transponder code 4ac9e1 picks SAS1415, while one that only starts
+with the line (BAW42DB for "BAW42") is listed but never run. An unrecognized explicit command
 stays in search. Questions can be sent through Ask GEV, which uses the
 existing typed chat.
 

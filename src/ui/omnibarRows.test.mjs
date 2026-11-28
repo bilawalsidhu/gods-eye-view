@@ -585,6 +585,35 @@ test('a callsign or flight number is never flown to as a place, nor a loaded one
   assert.equal(answered.defaultIndex, 0);
 });
 
+// Without a host lookup, what Enter does for a code rests on the aircraft
+// loaded on the map.
+test('a loaded aircraft named exactly by its hex code or a spaced callsign is picked by Enter', () => {
+  const omnibar = createOmnibar({ layers: layers() });
+  const sas = (exact) => () => [
+    {
+      key: 'flights:4ac9e1',
+      icon: 'flight',
+      identity: { layerId: 'flights', id: '4ac9e1' },
+      title: 'SAS1415',
+      layerName: 'Flights',
+      exact,
+    },
+  ];
+  for (const text of ['4ac9e1', '4AC9E1', 'SAS 1415', 'sas1415']) {
+    const { rows, defaultIndex } = omnibar.rows(text, { entities: sas(true) });
+    assert.equal(rows[defaultIndex]?.label, 'SAS1415', text);
+    assert.ok(!rows[defaultIndex].loose, text);
+  }
+  // Only the start of a callsign: listed, never run.
+  const prefix = omnibar.rows('SAS14', { entities: sas(false) });
+  assert.equal(prefix.rows[0].loose, true);
+  assert.equal(prefix.defaultIndex, -1);
+  // A flight number with nothing loaded: offered as a place only to pick.
+  const none = omnibar.rows('SK1415', { entities: () => [] });
+  assert.equal(none.defaultIndex, -1);
+  assert.ok(none.rows.some((row) => row.kind === 'place' && row.explicit));
+});
+
 test('a long name can be searched on purpose', () => {
   const omnibar = createOmnibar({ layers: layers() });
   for (const text of ['San Miguel de las Piedras Primera Sección']) {
