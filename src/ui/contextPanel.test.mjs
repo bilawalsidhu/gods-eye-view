@@ -79,6 +79,7 @@ function fixture(
     useInspector = Boolean(fetchImpl || brief),
     startOpen = true,
     finderControls = true,
+    isFollowed = null,
   } = {},
 ) {
   // Weather and hazard reads stay off the network: every feed answers 503.
@@ -128,6 +129,7 @@ function fixture(
   const followed = [];
   const flown = [];
   const picked = [];
+  const unfollowed = [];
   const letGone = [];
   const asked = [];
   // The data manager's change listeners: a test announces a layer change.
@@ -194,6 +196,9 @@ function fixture(
       canFollow: (card) =>
         ['flights', 'military', 'satellites'].includes(card?.layerId),
       follow: (card) => followed.push(card.key),
+      unfollow: (card) => unfollowed.push(card.key),
+      // Whether the camera follows the card's item, as the app reads it.
+      ...(isFollowed ? { isFollowed } : {}),
       flyTo: (card) => flown.push(card.key),
       // As the app answers it: a layer that selects by id takes the pick.
       pick: (card) =>
@@ -214,6 +219,7 @@ function fixture(
     cards,
     pinia,
     followed,
+    unfollowed,
     flown,
     picked,
     letGone,
@@ -3354,4 +3360,71 @@ test('globe search names a layer whose feed is unavailable with no records', asy
   contextSearchText.value = 'est dam';
   await nextTick();
   assert.match(status() ?? '', /Unavailable layers: .*Satellites/);
+});
+
+test('a card opened for an item the camera already follows reads TRACKING; pressed, it stops tracking and keeps the card', async (t) => {
+  const flights = flightsOn([flight('near01', 30.28, -97.74)]);
+  const { $, cards, followed, unfollowed } = fixture(t, [flights], {
+    isFollowed: (card) => card?.key === 'flights:near01',
+  });
+  cards.setView({ center: HERE, heightM: 40_000 });
+  assert.ok(cards.select({ layerId: 'flights', id: 'near01' }));
+  await nextTick();
+  const track = $('[data-entity-track]');
+  assert.equal(Boolean(track), true, 'Track is shown');
+  assert.match(track.textContent, /TRACKING/);
+  assert.equal(track.classList.contains('entity-card__action--on'), true);
+  assert.equal(track.getAttribute('aria-label'), 'Stop tracking');
+  track.click();
+  assert.deepEqual(unfollowed, ['flights:near01'], 'stops tracking');
+  assert.deepEqual(followed, [], 'never tracks again');
+  assert.equal(cards.card?.key, 'flights:near01', 'the card stays');
+});
+
+test('the controls cue plays when the card mounts after it, as when Context was closed', async (t) => {
+  const flights = flightsOn([flight('near01', 30.28, -97.74)]);
+  const { $, cards, open } = fixture(t, [flights], { startOpen: false });
+  cards.setView({ center: HERE, heightM: 40_000 });
+  assert.ok(cards.select({ layerId: 'flights', id: 'near01' }));
+  cards.cueControls();
+  await nextTick();
+  assert.equal(
+    $('.entity-card__action-row') === null,
+    true,
+    'Context is closed',
+  );
+  open();
+  await nextTick();
+  await nextTick();
+  assert.ok(
+    $('.entity-card__action-row')?.classList.contains(
+      'entity-card__action-row--cued',
+    ),
+    'cued once the card is in the page',
+  );
+});
+
+test('the icon-only Fly to carries its name as a tooltip', async (t) => {
+  const flights = flightsOn([flight('near01', 30.28, -97.74)]);
+  const { $, cards } = fixture(t, [flights]);
+  cards.setView({ center: HERE, heightM: 40_000 });
+  assert.ok(cards.select({ layerId: 'flights', id: 'near01' }));
+  await nextTick();
+  const fly = $('[data-entity-fly-to]');
+  assert.equal(fly?.getAttribute('aria-label'), 'Fly to');
+  assert.equal(fly?.getAttribute('title'), 'Fly to');
+});
+
+test("a cue to the card's controls turns Context to the card's tab", async (t) => {
+  const flights = flightsOn([flight('near01', 30.28, -97.74)]);
+  const { cards } = fixture(t, [flights]);
+  t.after(() => (activeTab.value = 'view'));
+  cards.setView({ center: HERE, heightM: 40_000 });
+  assert.ok(cards.select({ layerId: 'flights', id: 'near01' }));
+  await nextTick();
+  // The card is open; Context was turned to the layer settings since.
+  activeTab.value = 'props';
+  cards.cueControls();
+  await nextTick();
+  assert.equal(activeTab.value, 'view');
 });

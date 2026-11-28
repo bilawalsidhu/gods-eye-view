@@ -16,10 +16,21 @@ import { createLayerCounts } from './layerCounts.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 import { useOmnibarStore } from './stores/omnibar.js';
+import { useCockpitStore } from './stores/cockpit.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { useSpaceMissionsStore } from './stores/spaceMissions.js';
 import { bindRenderer, findCamera } from '../render/rendererOf.js';
 import { fakeInput } from '../input/testDoubles.mjs';
+import { withEntityRecord } from '../data/entityRecords.js';
+import { entityFollowTarget } from '../data/followed.js';
+import {
+  _setTrackedOverlayHostForTest,
+  activateTrackedReadout,
+  destroyTrackedReadout,
+  initTrackedReadout,
+  setTrackedReadoutActivation,
+  TRACKED_OVERLAY_SOURCE_ID,
+} from '../data/trackedReadout.js';
 import {
   _resetSelectionForTest,
   claimSelection,
@@ -31,6 +42,11 @@ import {
   setClickCardHitTest,
   unregisterPickOwner,
 } from '../data/pickRegistry.js';
+import {
+  SLIDE_GRACE_MS,
+  _setSlideClockForTest,
+  noteSelectionSlide,
+} from '../data/selectionSlide.js';
 
 // The card or label painted on top takes the click: Context names nothing
 // under it, exact or nearby, an acting owner's item or a passive one, and
@@ -705,6 +721,384 @@ test('a vessel card offers Follow, which tracks it as for an aircraft, and says 
   });
   await setImmediate();
   assert.equal(Boolean(store.isFollowing()), true, 'Following');
+});
+
+/**
+ * A bridge over one layer holding `records`, with a camera port that
+ * follows what it is given and says so. `document`, when given, stands in
+ * for the page while the bridge is installed.
+ */
+function cardBridge(
+  t,
+  { layerId, records, module = {}, document = null, install = {} },
+) {
+  _resetSelectionForTest();
+  const previousDocument = globalThis.document;
+  if (document) globalThis.document = document;
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  let followed = null;
+  const listeners = new Set();
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ heading: 0 }),
+      on: (name, cb) => {
+        if (name !== 'followChanged') return () => {};
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+      get followed() {
+        return followed;
+      },
+      follow(target) {
+        followed = target;
+        for (const cb of [...listeners]) cb();
+      },
+      flyToBounds: () => {},
+    },
+  });
+  const layer = {
+    id: layerId,
+    enabled: true,
+    module: { getAnalystRecords: () => records, ...module },
+  };
+  const dm = {
+    layers: new Map([[layer.id, layer]]),
+    getAll: () => [layer],
+    isEnabled: () => true,
+  };
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => dm,
+    ...install,
+  });
+  const store = useEntityCardStore(pinia);
+  t.after(() => {
+    store.clear();
+    disconnect();
+    input.destroy();
+    unbind();
+    _resetSelectionForTest();
+    if (document) {
+      if (previousDocument === undefined) delete globalThis.document;
+      else globalThis.document = previousDocument;
+    }
+  });
+  return {
+    store,
+    pinia,
+    viewer,
+    input,
+    camera: findCamera(viewer),
+    get followed() {
+      return followed;
+    },
+  };
+}
+
+test("the card's Track button tracks, and pressed while tracking stops tracking and keeps the card", async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const lettings = [];
+  const app = cardBridge(t, {
+    layerId: 'flights',
+    records: [{ id: 'abc123', icao24: 'abc123', lat: 30, lon: -97 }],
+    module: {
+      stopTracking: () => lettings.push('stopTracking'),
+      clearSelection: () => lettings.push('clearSelection'),
+    },
+  });
+  const { store } = app;
+  const runs = [];
+  useOmnibarStore(app.pinia).connectRunner((name, args) =>
+    runs.push([name, args.query, args.layerId]),
+  );
+  claimSelection('flights', 'abc123');
+  assert.ok(
+    store.select({ layerId: 'flights', id: 'abc123', lat: 30, lon: -97 }),
+  );
+  const key = store.card.key;
+  store.toggleFollow();
+  await Promise.resolve();
+  assert.deepEqual(runs, [['track_entity', 'abc123', 'flights']], 'Track');
+  // The layer follows it with the key naming it: the button says TRACKING.
+  app.camera.follow({ key: 'flights:abc123', position: () => null });
+  assert.equal(Boolean(store.isFollowing()), true);
+  // Pressed again: the camera lets go; the card and the selection stay.
+  store.toggleFollow();
+  assert.equal(app.followed, null, 'the camera lets go');
+  t.mock.timers.tick(300);
+  assert.equal(Boolean(store.isFollowing()), false, 'TRACK again');
+  assert.equal(store.card?.key, key, 'the card stays open');
+  assert.equal(currentSelection()?.id, 'abc123', 'still selected');
+  assert.deepEqual(lettings, [], 'the layer keeps its selection');
+  assert.equal(runs.length, 1, 'no new track');
+});
+
+test("the card's Track button lets go only of its own item's follow", (t) => {
+  const app = cardBridge(t, {
+    layerId: 'flights',
+    records: [{ id: 'abc123', icao24: 'abc123', lat: 30, lon: -97 }],
+  });
+  claimSelection('flights', 'abc123');
+  assert.ok(
+    app.store.select({ layerId: 'flights', id: 'abc123', lat: 30, lon: -97 }),
+  );
+  const other = { key: 'satellites:25544', position: () => null };
+  app.camera.follow(other);
+  app.store.unfollow();
+  assert.equal(app.followed, other);
+});
+
+/** A page with the Cockpit's entry button, counting its clicks. */
+function pageWithEntry() {
+  const entry = {
+    clicks: 0,
+    click() {
+      this.clicks += 1;
+    },
+  };
+  return {
+    entry,
+    document: {
+      body: { classList: { contains: () => false } },
+      activeElement: null,
+      querySelector: () => null,
+      getElementById: (id) => (id === 'cockpit-entry' ? entry : null),
+      addEventListener() {},
+      removeEventListener() {},
+    },
+  };
+}
+
+// Each subject with an inside view offers it on the card, worded as the
+// Contacts and HUD entries word it, whenever that view can be entered.
+const VIEW_CASES = [
+  {
+    layerId: 'flights',
+    id: 'abc123',
+    word: 'COCKPIT',
+    icon: 'flight',
+    by: 'runner',
+  },
+  {
+    layerId: 'military',
+    id: 'ae1234',
+    word: 'COCKPIT',
+    icon: 'flight',
+    by: 'runner',
+  },
+  {
+    layerId: 'ais-live-vessels',
+    id: 'v1',
+    word: 'BRIDGE',
+    icon: 'directions_boat',
+    presence: { entryKind: 'vessel' },
+  },
+  {
+    layerId: 'satellites',
+    id: '25544',
+    word: 'ORBIT',
+    icon: 'satellite_alt',
+    presence: { entryKind: 'satellite' },
+  },
+  {
+    layerId: 'rail',
+    id: 'ice-123',
+    word: 'CAB',
+    icon: 'train',
+    presence: {
+      entryKind: 'train',
+      entryFace: { icon: 'train', label: 'CAB' },
+    },
+  },
+];
+
+for (const view of VIEW_CASES) {
+  test(`a ${view.layerId} card offers ${view.word} while that view can be entered, and enters it`, async (t) => {
+    const page = pageWithEntry();
+    const app = cardBridge(t, {
+      layerId: view.layerId,
+      records: [{ id: view.id, icao24: view.id, lat: 30, lon: -97 }],
+      document: page.document,
+    });
+    const { store } = app;
+    const cockpit = useCockpitStore(app.pinia);
+    claimSelection(view.layerId, view.id);
+    assert.ok(
+      store.select({ layerId: view.layerId, id: view.id, lat: 30, lon: -97 }),
+    );
+    assert.equal(store.cockpitEntry(), null, 'not available yet');
+    const runs = [];
+    if (view.by === 'runner') {
+      useOmnibarStore(app.pinia).connectRunner((name, args) => {
+        runs.push([name, args.action ?? args.query]);
+      });
+    } else {
+      // Another layer's subject would be entered: not this card's view.
+      cockpit.publishPresence({
+        active: false,
+        entryAvailable: true,
+        ...view.presence,
+        entryLayerId: 'some-other-layer',
+      });
+      assert.equal(store.cockpitEntry(), null, "another subject's view");
+      cockpit.publishPresence({
+        active: false,
+        entryAvailable: false,
+        ...view.presence,
+        entryLayerId: view.layerId,
+      });
+      assert.equal(store.cockpitEntry(), null, 'its gate is shut');
+      cockpit.publishPresence({
+        active: false,
+        entryAvailable: true,
+        ...view.presence,
+        entryLayerId: view.layerId,
+      });
+    }
+    const offered = store.cockpitEntry();
+    assert.equal(offered?.label, view.word);
+    assert.equal(offered?.icon, view.icon);
+    assert.ok(offered?.name, 'an accessible name');
+    // The Cockpit's own entry, as the Contacts button runs it.
+    let entered = 0;
+    cockpit.connectEntry(() => {
+      entered += 1;
+      return true;
+    });
+    store.cockpit();
+    await setImmediate();
+    assert.equal(page.entry.clicks, 0, 'no button is clicked for it');
+    if (view.by === 'runner') {
+      assert.deepEqual(runs, [
+        ['track_entity', view.id],
+        ['control_cockpit', 'enter'],
+      ]);
+      assert.equal(entered, 0);
+    } else {
+      assert.equal(entered, 1, 'the Cockpit entry');
+    }
+  });
+}
+
+/**
+ * Context over a flight the camera follows with no card open, as a spoken
+ * "track" leaves it, and the tracked box drawn over it.
+ */
+function trackedBoxBridge(t) {
+  const originalWindow = globalThis.window;
+  globalThis.window = new EventTarget();
+  const rail = {
+    clicks: 0,
+    getAttribute: () => 'false',
+    click() {
+      this.clicks += 1;
+    },
+  };
+  const reveals = [];
+  const app = cardBridge(t, {
+    layerId: 'flights',
+    records: [{ id: 'abc123', icao24: 'abc123', lat: 30, lon: -97 }],
+    document: { ...pageWithEntry().document, querySelector: () => rail },
+    install: {
+      revealPanel: (panelId) => reveals.push(panelId),
+      // As the application composes it.
+      trackedReadout: {
+        sourceId: TRACKED_OVERLAY_SOURCE_ID,
+        setActivation: setTrackedReadoutActivation,
+        activate: activateTrackedReadout,
+      },
+    },
+  });
+  const published = [];
+  _setTrackedOverlayHostForTest({
+    setEntries: (sourceId, entries) => published.push(entries[0]),
+    setVisible() {},
+    clearSource() {},
+  });
+  t.after(() => {
+    destroyTrackedReadout();
+    _setTrackedOverlayHostForTest();
+    setClickCardHitTest(null);
+    globalThis.window = originalWindow;
+  });
+  const { store } = app;
+  const runs = [];
+  useOmnibarStore(app.pinia).connectRunner((name) => runs.push(name));
+  // The camera follows the aircraft its layer selected; its box is drawn.
+  const entity = withEntityRecord(
+    { id: 'generated' },
+    {
+      trackedId: 'flights:abc123',
+      displayPosition: () => ({ x: 1, y: 2, z: 3 }),
+      labelModel: { title: 'ABC123', details: [] },
+    },
+  );
+  const subject = entityFollowTarget(entity, {});
+  claimSelection('flights', 'abc123', { subject });
+  app.camera.follow(subject);
+  initTrackedReadout(app.viewer);
+  // The box is the card painted on top of the click.
+  setClickCardHitTest(() => ({
+    sourceId: 'tracked',
+    entryId: 'flights:abc123',
+  }));
+  return { app, store, rail, reveals, published, runs, subject };
+}
+
+test("a click on the tracked box opens its item's card, shows Context and cues the controls, and changes nothing else", async (t) => {
+  const { app, store, rail, reveals, published, runs, subject } =
+    trackedBoxBridge(t);
+  assert.equal(store.card, null, 'no card yet');
+  app.input.tap({ x: 10, y: 10 });
+  assert.equal(store.card?.layerId, 'flights', "its item's card");
+  assert.equal(String(store.card?.identity?.id), 'abc123');
+  assert.equal(rail.clicks, 1, 'Context opens');
+  assert.deepEqual(reveals, ['global-context-panel'], 'the phone sheet too');
+  assert.equal(store.controlsCue, 1, 'the controls are cued');
+  // Tracking, the camera and the selection stay as they were.
+  assert.equal(app.followed, subject);
+  assert.equal(currentSelection()?.id, 'abc123');
+  assert.equal(currentSelection()?.subject, subject);
+  assert.deepEqual(runs, []);
+  // Its entry in the map's action list does the same.
+  const entry = published.at(-1);
+  assert.equal(entry.accessibilityLabel, 'Show controls for ABC123');
+  assert.equal(entry.activate(), true);
+  assert.equal(store.controlsCue, 2);
+  assert.equal(app.followed, subject);
+  // A box over an item Context has no card for stays inert.
+  const stray = withEntityRecord(
+    { id: 'stray' },
+    {
+      trackedId: 'nowhere:1',
+      displayPosition: () => ({ x: 1, y: 2, z: 3 }),
+      labelModel: { title: 'STRAY', details: [] },
+    },
+  );
+  claimSelection('nowhere', '1', { subject: entityFollowTarget(stray, {}) });
+  app.camera.follow(null);
+  assert.equal(published.at(-1).interactive, false);
+});
+
+test('a card opened for the item the camera already follows reads TRACKING, and its press stops tracking and keeps the card', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { app, store, runs } = trackedBoxBridge(t);
+  // Tracked by voice, with no card; then its box is clicked.
+  app.input.tap({ x: 10, y: 10 });
+  const key = store.card?.key;
+  assert.ok(key, 'its card opens');
+  assert.equal(Boolean(store.isFollowing()), true, 'TRACKING at once');
+  store.toggleFollow();
+  await Promise.resolve();
+  assert.equal(app.followed, null, 'the camera lets go');
+  t.mock.timers.tick(300);
+  assert.equal(Boolean(store.isFollowing()), false, 'TRACK again');
+  assert.equal(store.card?.key, key, 'the card stays open');
+  assert.equal(currentSelection()?.id, 'abc123', 'still selected');
+  assert.deepEqual(runs, [], 'no new track');
 });
 
 test('a row its layer cannot select now is still framed', (t) => {
@@ -1629,4 +2023,61 @@ test('bridge replacement keeps saved counts, cancels both old requests, and wait
   );
   assert.equal(f.countStore.state.lastAttemptAt, completedAttempt);
   assert.equal(f.countStore.state.counts.flights.count, 1000);
+});
+
+// A click's centring slides the selected contact away from where it was
+// clicked; a click there while it slides is a second click on it, which
+// its layer tracks, so the card stays (src/data/selectionSlide.js).
+test('a click where the selected contact was when its centring began keeps the card; elsewhere, after it lands, or once another is selected, the map lets go', (t) => {
+  const clock = { ms: 0 };
+  _setSlideClockForTest(() => clock.ms);
+  _resetSelectionForTest();
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => ({
+      isEnabled: () => true,
+      layers: new Map(),
+      getAll: () => [],
+    }),
+    pinia,
+  });
+  t.after(() => {
+    disconnect();
+    input.destroy();
+    _setSlideClockForTest(null);
+    _resetSelectionForTest();
+  });
+  const store = useEntityCardStore(pinia);
+  let clears = 0;
+  store.clear = () => clears++;
+  const start = { x: 800, y: 300 };
+  const slide = () => {
+    claimSelection('flights', 'abc123');
+    clock.ms = 0;
+    noteSelectionSlide(currentSelection(), start, 1000);
+  };
+
+  slide();
+  clock.ms = 300;
+  input.tap({ x: 805, y: 296 });
+  assert.equal(clears, 0, 'a second click on the sliding contact');
+  clock.ms = 700;
+  input.tap(start);
+  assert.equal(clears, 0, 'later in the slide too');
+  input.tap({ x: 700, y: 300 });
+  assert.equal(clears, 1, 'open map away from it');
+
+  slide();
+  clock.ms = 1000 + SLIDE_GRACE_MS + 1;
+  input.tap(start);
+  assert.equal(clears, 2, 'after the slide landed');
+
+  slide();
+  claimSelection('flights', 'def456');
+  clock.ms = 300;
+  input.tap(start);
+  assert.equal(clears, 3, 'another selection ended the slide');
 });

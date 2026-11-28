@@ -91,6 +91,8 @@ const PAINT_LANE_INDEX = new Map(
  *   ECEF metres.
  * @property {'label'|'track'|'card'|'thumbnail'|'selected'|'tracked'} variant
  * @property {string} [accessibilityLabel] Accessible name for an actionable card.
+ * @property {string} [activationStatus] What its activation announces, where
+ *   "Focusing {accessibilityLabel}" would not read right.
  * @property {function():*} [activate] Keyboard/assistive activation callback.
  */
 /**
@@ -493,6 +495,7 @@ export function normalizeOverlayEntry(sourceId, entry) {
         }) * 10,
     interactive: entry.interactive === true,
     accessibilityLabel: String(entry.accessibilityLabel || '').trim(),
+    activationStatus: String(entry.activationStatus || '').trim(),
     activate: typeof entry.activate === 'function' ? entry.activate : null,
     minDistance: Number.isFinite(Number(entry.minDistance))
       ? Math.max(0, Number(entry.minDistance))
@@ -2535,7 +2538,7 @@ export function activateWorldOverlayAction(owner, key) {
   if (accepted !== false && _actions?.owner === owner) {
     presentActions({
       ..._actions,
-      status: t('Focusing {label}', { label: item.label }),
+      status: item.status || t('Focusing {label}', { label: item.label }),
       announced: _actions.announced + 1,
     });
   }
@@ -2556,6 +2559,7 @@ function syncAccessibleActions() {
     items.push({
       key: rect.key,
       label: entry.accessibilityLabel,
+      status: entry.activationStatus,
       selected: entry.selected === true,
     });
   }

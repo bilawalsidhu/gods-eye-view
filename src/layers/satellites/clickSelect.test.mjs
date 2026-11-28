@@ -33,6 +33,10 @@ import { globeOutOfFrame } from '../../globeInView.js';
 import { worldClock } from '../../time/worldClock.js';
 import { readShareFollowSubject } from '../../ui/shareFollow.js';
 import { bindClickCamera, dragOnMap } from '../../testSupport/clickCamera.mjs';
+import {
+  SLIDE_HIT_RADIUS_PX,
+  _setSlideClockForTest,
+} from '../../data/selectionSlide.js';
 
 const part = (named = {}) =>
   new Proxy(named, {
@@ -58,7 +62,10 @@ const geoAt = (norad, ms) =>
           altitude: 400_000,
         };
 
-function satellitesLayer(t, { height = 20_000, pose = null } = {}) {
+function satellitesLayer(
+  t,
+  { height = 20_000, pose = null, query = null } = {},
+) {
   _resetSelectionForTest();
   const previousDocument = globalThis.document;
   globalThis.document = Object.assign(new EventTarget(), {
@@ -74,7 +81,7 @@ function satellitesLayer(t, { height = 20_000, pose = null } = {}) {
       drillPick: () => drilled,
     },
   };
-  const camera = bindClickCamera(viewer, { height, pose });
+  const camera = bindClickCamera(viewer, { height, pose, query });
   const input = fakeInput(viewer);
   const services = {
     overlays: part(),
@@ -134,9 +141,9 @@ function satellitesLayer(t, { height = 20_000, pose = null } = {}) {
     camera,
     input,
     viewer,
-    click(hit) {
+    click(hit, at = { x: 10, y: 10 }) {
       picked = hit ? { id: hit } : null;
-      input.tap({ x: 10, y: 10 });
+      input.tap(at);
       picked = null;
     },
     /** A click on `hit` with a trail drawn over it. */
@@ -476,4 +483,40 @@ test('only a person letting go flies: another layer, another follow or a program
   app.tracking._clearTracking(false, { origin: 'user', globeView: true });
   assert.equal(app.camera.flights.length, before + 1);
   assertGlobeViewOver(app.camera.flights.at(-1), 25544, 18_000_000);
+});
+
+/** Where the clicked satellite is drawn when its centring begins. */
+const SLIDE_START = Object.freeze({ x: 800, y: 300 });
+
+/** A satellites layer whose clicked dot is drawn at SLIDE_START, and the
+ *  slide's clock from 0 ms (src/data/selectionSlide.js). */
+function slidingSatellites(t) {
+  const clock = { ms: 0 };
+  _setSlideClockForTest(() => clock.ms);
+  t.after(() => _setSlideClockForTest(null));
+  const app = satellitesLayer(t, {
+    query: { project: () => ({ ...SLIDE_START }) },
+  });
+  return { app, clock };
+}
+
+test('a second click where the satellite was, while its centring slides it away, follows it', (t) => {
+  const { app, clock } = slidingSatellites(t);
+  app.click(DOT(25544), SLIDE_START);
+  clock.ms = 300;
+  app.click(null, SLIDE_START);
+  assert.equal(app.state._trackedNorad, 25544, 'still selected');
+  assert.equal(app.camera.followed === app.state._followTarget, true);
+});
+
+test('during the centring, a click on the map away from where the satellite was deselects it', (t) => {
+  const { app, clock } = slidingSatellites(t);
+  app.click(DOT(25544), SLIDE_START);
+  clock.ms = 300;
+  app.click(null, {
+    x: SLIDE_START.x - SLIDE_HIT_RADIUS_PX - 20,
+    y: SLIDE_START.y,
+  });
+  assert.equal(app.state._trackedNorad ?? null, null, 'deselected');
+  assert.equal(app.camera.followed, null);
 });

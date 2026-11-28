@@ -1,6 +1,6 @@
-// A double-click on the followed track enters first person, and the
-// renderer's own double-click follow is held off for that press, so it
-// cannot let go of the track first.
+// A double-click on the followed track never enters first person (entry is
+// by the entry buttons or voice), and the renderer's own double-click
+// follow is held off for that press, so it cannot let go of the track.
 //
 // Run with: npm test
 import test from 'node:test';
@@ -13,7 +13,7 @@ import {
 import { bindRenderer } from '../render/rendererOf.js';
 import { entityFollowTarget } from '../data/followed.js';
 import { createCesiumInput } from '../render/cesium/input.js';
-import { routeSceneDoubleClick, onSceneDoubleClick } from './cockpitInput.js';
+import { routeSceneDoubleClick } from './cockpitInput.js';
 import { inputFor } from '../input/dispatcher.js';
 
 function harness(t, { stock = null } = {}) {
@@ -63,9 +63,6 @@ function harness(t, { stock = null } = {}) {
     resolveEntryKind: () => 'aircraft',
     enter() {
       this.entered += 1;
-    },
-    onSceneDoubleClick(position) {
-      return onSceneDoubleClick.call(this, position);
     },
   };
   const stop = routeSceneDoubleClick.call(controller);
@@ -121,7 +118,7 @@ const doubleClick = (input, position) => {
   input.dblclick(position);
 };
 
-test('a double-click on the followed track enters, with the stock follow held off for the press', async (t) => {
+test('a double-click on the followed track never enters; the stock follow is held off for the press', async (t) => {
   const { input, controller } = harness(t);
   const on = { x: 110, y: 95 };
   input.down(on);
@@ -135,7 +132,7 @@ test('a double-click on the followed track enters, with the stock follow held of
   input.down(on);
   input.up(on);
   input.dblclick(on);
-  assert.equal(controller.entered, 1);
+  assert.equal(controller.entered, 0, 'no Cockpit');
   // Given back once the double-click's dispatch is over.
   await Promise.resolve();
   assert.equal(controller.holds, 0, 'given back');
@@ -205,7 +202,7 @@ test('a press on the track long after the last keeps no hold past its release', 
   assert.equal(controller.holds, 1, 'a quick second press keeps it');
 });
 
-test('a double-click that ends on the track holds the stock follow off', async (t) => {
+test('a double-click that ends on the track holds the stock follow off, and never enters', async (t) => {
   const follows = [];
   const { input, controller } = harness(t, {
     stock: (event) => follows.push(event.position),
@@ -214,7 +211,7 @@ test('a double-click that ends on the track holds the stock follow off', async (
   input.tap({ x: 140, y: 100 });
   input.tap(on);
   input.dblclick(on);
-  assert.equal(controller.entered, 1);
+  assert.equal(controller.entered, 0, 'no Cockpit');
   assert.deepEqual(follows, [], 'the stock follow did not run');
   await Promise.resolve();
   assert.equal(input.stockEnabled('dblclickFollow'), true, 'given back');

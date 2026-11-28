@@ -9,6 +9,7 @@ import {
   releaseSelection,
   yieldSelectionToOthers,
 } from '../../data/clickSelect.js';
+import { isOnSlidingSelection } from '../../data/selectionSlide.js';
 import { FOLLOW_MIN_RANGE_M } from '../../data/trackedCamera.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { vec } from '../../geo/index.js';
@@ -94,6 +95,17 @@ export function createSelection({
 
       if (record) {
         clickVessel(record);
+      } else if (
+        // Where the selected ship was when its centring began: it has slid
+        // away, and this is the second click on it
+        // (src/data/selectionSlide.js).
+        isOnSlidingSelection(
+          'ais-live-vessels',
+          state.selectedRecord?.id,
+          event.position,
+        )
+      ) {
+        clickVessel(state.selectedRecord);
       } else {
         const transition = components.queries.reduceVesselSelection({
           selectedId: state.selectedRecord?.id,
@@ -227,6 +239,7 @@ export function createSelection({
       position: components.rendering.iconPosition(record),
       // The camera keeps its distance and angle; the vessel slides to the centre.
       keepView: true,
+      selection: { layerId: 'ais-live-vessels', id: record.id },
     });
     return true;
   }

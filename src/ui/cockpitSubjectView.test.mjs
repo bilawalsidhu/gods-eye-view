@@ -1292,16 +1292,7 @@ test('a subject first seen together with a built-in one comes after it', async (
  * Every world position projects to (x, y): the scene query port projects
  * through Cesium.SceneTransforms.
  */
-function everythingAt(t, x, y) {
-  t.mock.method(
-    Cesium.SceneTransforms,
-    'worldToWindowCoordinates',
-    (_scene, _position, result = new Cesium.Cartesian2()) =>
-      Object.assign(result, { x, y }),
-  );
-}
-
-test("a double-click on the selected vessel does not enter an application's subject", async (t) => {
+test('the entry names the layer whose item it would ride', async (t) => {
   const clock = manualClock(t, 10_000);
   const ride = subjectProvider();
   ride.subject.candidate = null;
@@ -1309,41 +1300,19 @@ test("a double-click on the selected vessel does not enter an application's subj
     providers: [ride],
     vessel: VESSEL,
   });
-  everythingAt(t, 100, 100);
   cockpit.syncEntry();
   assert.equal(store.presence.entryKind, 'vessel');
-  // The first press of the double-click notes where the vessel is drawn.
-  cockpit.onScenePointerDown();
+  assert.equal(store.presence.entryLayerId, 'ais-live-vessels');
   // The application's subject is selected after the vessel: it takes entry.
   clock.advance(500);
   ride.subject.candidate = { id: 'a1', name: 'Example 12', selectedAt: 1 };
   cockpit.syncEntry();
   assert.equal(store.presence.entryKind, 'example-kind');
-  // The user double-clicks the vessel, still selected.
-  assert.equal(cockpit.onSceneDoubleClick({ x: 100, y: 100 }), false);
+  assert.equal(store.presence.entryLayerId, 'example-layer');
+  // Inside, the entry names nothing.
+  assert.equal(cockpit.enter(), true);
   await settle();
-  assert.equal(
-    cockpit.subjectProvider ?? null,
-    null,
-    'no provider view entered from a double-click on the vessel',
-  );
-  assert.equal(
-    ride.calls.some(([name]) => name === 'hold'),
-    false,
-    'the provider subject was not held',
-  );
-});
-
-test('the same double-click on the vessel alone enters its bridge', async (t) => {
-  manualClock(t, 10_000);
-  const { cockpit, store } = fixture(t, { vessel: VESSEL });
-  everythingAt(t, 100, 100);
-  cockpit.syncEntry();
-  assert.equal(store.presence.entryKind, 'vessel');
-  assert.equal(cockpit.onSceneDoubleClick({ x: 100, y: 100 }), true);
-  await settle();
-  assert.equal(store.presence.active, true, 'the bridge is entered');
-  assert.equal(cockpit.subjectKind, 'vessel');
+  assert.equal(store.presence.entryLayerId, null);
 });
 
 test("a moving vessel's first bridge update after entry stands the anchor on its fix", async (t) => {

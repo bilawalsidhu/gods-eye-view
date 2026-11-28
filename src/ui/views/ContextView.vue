@@ -116,10 +116,15 @@ watch(availableTabs, (tabs) => {
     globalThis.document?.body.classList.toggle(`ctx-tab-${tab.id}`, tabs.some((x) => x.id === tab.id));
   if (activeTab.value === 'props' && !tabs.length) activeTab.value = 'view';
 });
-// Picking something shows its card.
+// Picking something shows its card; so does a cue to its controls (a click
+// on the tracked box over the map), from the layer settings tab too.
 watch(entityCard, (next, prev) => {
   if (next && next?.key !== prev?.key) activeTab.value = 'view';
 });
+watch(
+  () => entityCards.controlsCue,
+  () => (activeTab.value = 'view'),
+);
 // The two tabs swap with the arrow keys, and focus follows (tabs pattern).
 function switchTab() {
   activeTab.value = activeTab.value === 'view' ? 'props' : 'view';

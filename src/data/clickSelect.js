@@ -28,7 +28,7 @@ import {
   sub,
   toLonLatH,
 } from '../geo/index.js';
-import { findCamera } from '../render/rendererOf.js';
+import { findCamera, findQuery } from '../render/rendererOf.js';
 import { worldClock } from '../time/worldClock.js';
 import { stopFollowing } from './followed.js';
 import {
@@ -36,6 +36,7 @@ import {
   SELECTION_FOLLOW_TRANSITION_S,
 } from './trackedCamera.js';
 import { announceNavigationAuthority } from '../navigationPolicy.js';
+import { endSelectionSlide, noteSelectionSlide } from './selectionSlide.js';
 
 /** Seconds a click's centring flight takes. */
 export const CLICK_CENTER_S = SELECTION_FOLLOW_TRANSITION_S;
@@ -147,9 +148,18 @@ let centring = null;
  * @param {object} camera The camera port.
  * @param {{x: number, y: number, z: number}} at ECEF.
  * @param {number} [durationS]
+ * @param {{selection?: {layerId: string, id: string|number}|null, from?: object, query?: object|null}} [slide]
+ *   `selection`: the selected thing this centres. While the flight runs, a
+ *   click where it stood on screen at the start (`from`, ECEF, projected by
+ *   `query`) is a click on it (src/data/selectionSlide.js).
  * @returns {boolean} Whether a flight started.
  */
-export function flyKeepingView(camera, at, durationS = CLICK_CENTER_S) {
+export function flyKeepingView(
+  camera,
+  at,
+  durationS = CLICK_CENTER_S,
+  { selection = null, from = at, query = null } = {},
+) {
   if (!camera || !isPoint(at)) return false;
   const pose = camera.pose();
   const kept = keptViewFrom(pose, at);
@@ -159,10 +169,12 @@ export function flyKeepingView(camera, at, durationS = CLICK_CENTER_S) {
   let up = pose.up;
   const slides = slideSees(pose.position, destination, at);
   if (!slides) ({ destination, direction, up } = framingOf(pose, at));
+  const start = selection ? screenPointOf(query, from) : null;
   camera.cancelFlight();
+  const flightS = durationS > 0 ? durationS : CLICK_CENTER_S;
   const flight = camera.flyTo(destination, {
     orientation: { direction, up },
-    durationS: durationS > 0 ? durationS : CLICK_CENTER_S,
+    durationS: flightS,
     easing: 'cubicInOut',
     // A slide keeps below both ends: no arc, so the camera does not climb
     // on the way. A framing flight arcs as any long flight does.
@@ -175,14 +187,45 @@ export function flyKeepingView(camera, at, durationS = CLICK_CENTER_S) {
     direction: { ...direction },
     range: distance(destination, at),
     landed: false,
+    // A flight of anything else ends the slide before it.
+    slide: noteSelectionSlide(
+      isSelected(selection) ? current : null,
+      start,
+      flightS * 1000,
+    ),
   };
   centring = mine;
   Promise.resolve(flight?.done)
     .catch(() => {})
-    .then(() => {
+    .then((result) => {
       mine.landed = true;
+      // Stopped on the way (a drag, another flight): the camera is not
+      // where the slide was taking it.
+      if (result === 'cancelled') endSelectionSlide(mine.slide);
     });
   return true;
+}
+
+/** Whether `selection` ({layerId, id}) is what is selected now. */
+function isSelected(selection) {
+  return (
+    Boolean(selection && current) &&
+    current.layerId === String(selection.layerId) &&
+    current.id === String(selection.id)
+  );
+}
+
+/** Where `query` draws `at` on screen now, or null. */
+function screenPointOf(query, at) {
+  if (!isPoint(at) || typeof query?.project !== 'function') return null;
+  try {
+    const p = query.project(at);
+    return Number.isFinite(p?.x) && Number.isFinite(p?.y)
+      ? { x: p.x, y: p.y }
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Cancel the centring flight of `selection`, if it is still on its way. */
@@ -241,37 +284,49 @@ function cockpitHoldsCamera() {
  * @param {(aheadMs: number) => ({x: number, y: number, z: number}|null)} positionAt
  *   Where the thing is `aheadMs` from now (ECEF) on its layer's own clock.
  *   Something that barely moves may ignore `aheadMs`.
- * @param {{durationS?: number, clockId?: string}} [options] `clockId`: the
- *   layer's clock (`worldTimeFor`'s id), so the lead is the time that
- *   passes on it while the camera flies: the flight's length at the
- *   playback rate, none while it is paused.
+ * @param {{durationS?: number, clockId?: string, selection?: {layerId: string, id: string|number}}} [options]
+ *   `clockId`: the layer's clock (`worldTimeFor`'s id), so the lead is the
+ *   time that passes on it while the camera flies: the flight's length at
+ *   the playback rate, none while it is paused. `selection`: the selected
+ *   thing this centres, so a click where it was when the slide began is
+ *   still a click on it (`flyKeepingView`).
  * @returns {boolean} Whether the camera was sent.
  */
 export function centerOnClick(
   viewer,
   positionAt,
-  { durationS = CLICK_CENTER_S, clockId = null } = {},
+  { durationS = CLICK_CENTER_S, clockId = null, selection = null } = {},
 ) {
   if (!viewer || typeof positionAt !== 'function' || cockpitHoldsCamera())
     return false;
   const camera = findCamera(viewer);
   if (!camera) return false;
-  let at = null;
-  try {
-    const aheadMs = durationS * 1000 * clockRateFor(clockId);
-    at = positionAt(aheadMs);
-    if (!isPoint(at) && aheadMs !== 0) at = positionAt(0);
-  } catch {
-    at = null;
-  }
-  if (!isPoint(at)) return false;
+  const aheadMs = durationS * 1000 * clockRateFor(clockId);
+  const positionIn = (ms) => {
+    try {
+      const p = positionAt(ms);
+      return isPoint(p) ? p : null;
+    } catch {
+      return null;
+    }
+  };
+  let at = positionIn(aheadMs);
+  // Where it is drawn now: the fallback, and where a selection's slide
+  // starts from.
+  const from = aheadMs === 0 ? at : selection || !at ? positionIn(0) : null;
+  at ??= from;
+  if (!at) return false;
   stopFollowing(viewer);
   // The click supersedes a search or a fly-to still on its way, as a
   // vessel's focus does; a pending shared selection is the layer's to drop.
   announceNavigationAuthority('click-select', {
     cancelPendingSelection: false,
   });
-  return flyKeepingView(camera, at, durationS);
+  return flyKeepingView(camera, at, durationS, {
+    selection,
+    from: from ?? at,
+    query: selection ? findQuery(viewer) : null,
+  });
 }
 
 /**
@@ -328,6 +383,7 @@ export function claimSelection(
 ) {
   const previous = current;
   if (previous) cancelCentring(previous);
+  endSelectionSlide();
   current = {
     layerId: String(layerId),
     id: id === null || id === undefined ? null : String(id),
@@ -349,6 +405,7 @@ export function releaseSelection(layerId, id) {
   if (id !== undefined && id !== null && current.id !== String(id)) return;
   const previous = current;
   current = null;
+  endSelectionSlide();
   // Deselected while the camera is on its way to it: the camera stops.
   cancelCentring(previous);
   notify(null, previous);
@@ -403,5 +460,6 @@ function notify(selection, previous) {
 export function _resetSelectionForTest() {
   current = null;
   centring = null;
+  endSelectionSlide();
   listeners.clear();
 }

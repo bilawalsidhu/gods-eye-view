@@ -955,3 +955,20 @@ test("what the host's entity lookup found is listed, one named exactly first", (
   ])
     assert.equal(omnibar.lookupQuery(text), text, text);
 });
+
+test("the selected item's rows word Track and draw its glyphs as the card does", () => {
+  const omnibar = createOmnibar({ layers: layers() });
+  const { rows } = omnibar.rows('', {
+    selection: {
+      title: 'UAL123',
+      layerName: 'Live Flights',
+      canFollow: true,
+      canCockpit: false,
+    },
+  });
+  const row = (kind) => rows.find((item) => item.kind === kind);
+  assert.equal(row('sel-follow')?.label, 'Track UAL123');
+  assert.equal(row('sel-follow')?.icon, 'my_location');
+  assert.equal(row('sel-fly')?.label, 'Fly to UAL123');
+  assert.equal(row('sel-fly')?.icon, 'navigation');
+});

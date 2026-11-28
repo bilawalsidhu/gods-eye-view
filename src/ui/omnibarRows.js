@@ -1409,7 +1409,8 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
       {
         key: 'sel:fly',
         kind: 'sel-fly',
-        icon: 'my_location',
+        // As the card draws Track and Fly to.
+        icon: 'navigation',
         label: t('Fly to {name}', { name }),
         hint: selection.layerName,
       },
@@ -1418,8 +1419,8 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
             {
               key: 'sel:follow',
               kind: 'sel-follow',
-              icon: 'navigation',
-              label: t('Follow {name}', { name }),
+              icon: 'my_location',
+              label: t('Track {name}', { name }),
               hint: t('Camera'),
             },
           ]

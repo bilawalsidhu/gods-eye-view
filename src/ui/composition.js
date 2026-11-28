@@ -24,8 +24,11 @@ import {
   setKeyholeFadeTuning,
 } from '../celestialRing.js';
 import {
+  activateTrackedReadout,
   destroyTrackedReadout,
   initTrackedReadout,
+  setTrackedReadoutActivation,
+  TRACKED_OVERLAY_SOURCE_ID,
 } from '../data/trackedReadout.js';
 import {
   activateWorldOverlayAction,
@@ -100,6 +103,12 @@ export class StyleManager extends ApplicationShell {
         setKeyholeFadeTuning,
         destroyTrackedReadout,
         initTrackedReadout,
+        // A click on the tracked box leads to its item's controls in Context.
+        trackedReadoutControls: {
+          sourceId: TRACKED_OVERLAY_SOURCE_ID,
+          setActivation: setTrackedReadoutActivation,
+          activate: activateTrackedReadout,
+        },
         destroyWorldOverlay,
         initWorldOverlay,
         subscribeWorldOverlayActions,

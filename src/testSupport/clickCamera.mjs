@@ -33,13 +33,21 @@ function poseAt({ lon, lat, height, heading = 0 }) {
 
 /**
  * @param {object} viewer The viewer double to bind the port to.
- * @param {{lon?: number, lat?: number, height?: number, pose?: object|null}} [at]
+ * @param {{lon?: number, lat?: number, height?: number, pose?: object|null, query?: object|null}} [at]
  *   `pose`: an eye of the test's own (`position`, `direction`, `up`) in
- *   place of the one looking straight down.
+ *   place of the one looking straight down. `query`: a query port bound
+ *   beside the camera (one without `pick` leaves clicks on the double's
+ *   own scene picks).
  */
 export function bindClickCamera(
   viewer,
-  { lon = -97.74, lat = 30.27, height = 20_000, pose: own = null } = {},
+  {
+    lon = -97.74,
+    lat = 30.27,
+    height = 20_000,
+    pose: own = null,
+    query = null,
+  } = {},
 ) {
   let pose = poseAt({ lon, lat, height });
   if (own) {
@@ -86,7 +94,10 @@ export function bindClickCamera(
       emit('followChanged');
     },
   };
-  const unbind = bindRenderer(viewer, { camera: port });
+  const unbind = bindRenderer(viewer, {
+    camera: port,
+    ...(query ? { query } : {}),
+  });
   return {
     port,
     flights,

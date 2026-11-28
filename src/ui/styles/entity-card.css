@@ -652,7 +652,8 @@
   border-radius: 999px;
 }
 
-/* Actions: the three moves in a row, then asking GEV across the width. */
+/* Actions: the three moves in a row (Track, the inside view, Fly to as a
+   glyph alone), then asking GEV across the width. */
 #entity-card .entity-card__actions {
   display: grid;
   gap: 0.35rem;
@@ -664,6 +665,38 @@
 .entity-card__action-row {
   display: flex;
   gap: 0.35rem;
+}
+
+#entity-card .entity-card__action--icon {
+  flex: 0 0 2.4rem;
+}
+
+/* Cued from the tracked box over the map: one accent pulse round the row. */
+#entity-card .entity-card__action-row--cued {
+  border-radius: 9px;
+  animation: entity-card-controls-cue 1.4s ease-out 1;
+}
+
+@keyframes entity-card-controls-cue {
+  0%,
+  45% {
+    box-shadow:
+      0 0 0 2px rgba(54, 220, 255, 0.85),
+      0 0 18px rgba(54, 220, 255, 0.45);
+  }
+
+  100% {
+    box-shadow:
+      0 0 0 2px rgba(54, 220, 255, 0),
+      0 0 18px rgba(54, 220, 255, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #entity-card .entity-card__action-row--cued {
+    animation: none;
+    box-shadow: 0 0 0 2px rgba(54, 220, 255, 0.85);
+  }
 }
 
 #entity-card .entity-card__action--ask {
@@ -782,7 +815,7 @@
 /* The minimap's compass, top right: north at the top (the view is north up),
    the cyan needle on the course to the destination, its bearing beneath. */
 
-/* Follow, while the camera is on the craft. */
+/* Track, while the camera is on the item. */
 #entity-card .entity-card__action--on {
   color: #36dcff;
   background: rgba(54, 220, 255, 0.12);
@@ -1143,27 +1176,7 @@
   text-transform: uppercase;
 }
 
-/* ── Cockpit leads an aircraft's actions ─────────────────────────────── */
-#entity-card .entity-card__action--primary {
-  width: 100%;
-  height: 2.3rem;
-  color: #04131a;
-  font-size: 0.74rem;
-  font-weight: 600;
-  letter-spacing: 0.04rem;
-  background: #36dcff;
-  border-color: #36dcff;
-  box-shadow: 0 0 18px rgba(54, 220, 255, 0.28);
-}
-
-#entity-card .entity-card__action--primary:hover,
-#entity-card .entity-card__action--primary:focus-visible {
-  color: #04131a;
-  background: #7be8ff;
-  border-color: #7be8ff;
-}
-
-/* Following is a state, not the main action: outlined, not filled. */
+/* Tracking is a state, not the main action: outlined, not filled. */
 #entity-card .entity-card__action--on {
   background: transparent;
 }
@@ -1275,6 +1288,19 @@
 .altitude-graph__scale--low {
   top: auto;
   bottom: 1px;
+}
+
+/* No reading now: the last figure and line, dimmed, as the card's "last reading". */
+.altitude-graph--stale .altitude-graph__now {
+  color: rgba(199, 214, 222, 0.6);
+}
+
+.altitude-graph--stale .altitude-graph__plot {
+  opacity: 0.55;
+}
+
+.altitude-graph--stale .altitude-graph__head-dot {
+  box-shadow: none;
 }
 
 /* The compact graph: caption, figure and a short line, nothing else. */

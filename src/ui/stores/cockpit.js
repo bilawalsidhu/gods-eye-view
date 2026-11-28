@@ -152,9 +152,33 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
     utilityLayout.value = next && markRaw(next);
   }
 
+  /**
+   * The Cockpit's own entry (`CockpitViewController#enter`), the one the
+   * Contacts button runs, with the same gates. The controller connects it;
+   * the entity card's view button runs it through `enter`.
+   */
+  let entryAction = null;
+  /**
+   * @param {() => boolean} enter
+   * @returns {() => void} Disconnects this entry.
+   */
+  function connectEntry(enter) {
+    entryAction = typeof enter === 'function' ? enter : null;
+    const connected = entryAction;
+    return () => {
+      if (entryAction === connected) entryAction = null;
+    };
+  }
+  /** Enter the subject the Cockpit's entry would ride now; true on entry. */
+  function enter() {
+    return entryAction ? entryAction() === true : false;
+  }
+
   return {
     presence,
     publishPresence,
+    connectEntry,
+    enter,
     brief,
     publishBrief,
     context,

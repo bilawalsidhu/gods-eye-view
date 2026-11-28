@@ -7,7 +7,7 @@ import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPinia } from 'pinia';
-import { createApp, defineComponent, h, nextTick } from 'vue';
+import { createApp, defineComponent, h, nextTick, ref } from 'vue';
 import { DataLayerManager } from '../data/manager.js';
 import { withEntityRecord } from '../data/entityRecords.js';
 import {
@@ -18,6 +18,7 @@ import { followedOf } from '../data/followed.js';
 import { fakeScenePorts } from '../testSupport/fakeCesiumScene.mjs';
 import { createDependencies } from '../layers/awareness/dependencies.js';
 import { CockpitCoordinator } from './cockpitCoordinator.js';
+import { returnEntryFocus } from './cockpitTrackingController.js';
 import { ContextControls } from './contextControls.js';
 import { _handleContextLayerChange } from './contextLayerChanges.js';
 import { useCockpitStore } from './stores/cockpit.js';
@@ -137,7 +138,11 @@ function fixture(
     },
     elements: {},
     operations: {
-      publishCockpit: { presence: (view) => store.publishPresence(view) },
+      publishCockpit: {
+        presence: (view) => store.publishPresence(view),
+        // The entry the card's view button runs, as the shell connects it.
+        entry: (enter) => store.connectEntry?.(enter),
+      },
       _stampNavigation() {},
       getAircraftTrackingTarget: () =>
         tracked ? { layerId: tracked.layerId, id: tracked.info.icao24 } : null,
@@ -345,28 +350,26 @@ test('other layers may be turned off during a session; the ridden layer ends it'
   assert.equal(cockpit.active, false, 'the ridden layer going off ends it');
 });
 
-test('the readout offers the same entry, labelled by kind, and enters on click', async (t) => {
-  const { $, cockpit, pinia } = fixture(t, {
+test('the HUD readout carries no entry; the store runs the same entry as Contacts', async (t) => {
+  const { $, cockpit, store, pinia } = fixture(t, {
     enabled: ['flights'],
     tracked: { layerId: 'flights', info: CIVIL },
   });
   useHudStore(pinia);
-  const readoutEntry = $('#cockpit-entry-readout');
-  assert.equal(readoutEntry.hidden, true, 'hidden until entry is available');
   cockpit.syncEntry();
   await nextTick();
-  assert.equal(readoutEntry.hidden, false);
-  assert.match(readoutEntry.textContent, /flight/);
-  assert.match(readoutEntry.textContent, /COCKPIT/);
+  assert.ok($('#hud-ais-vessel'), 'the HUD readout is there');
   assert.equal(
-    $('#cockpit-entry').hidden,
+    Boolean($('#cockpit-entry-readout')),
     false,
-    'the Contacts entry follows the same presence',
+    'with no entry under it',
   );
-  readoutEntry.click();
+  assert.equal($('#cockpit-entry').hidden, false, 'Contacts offers it');
+  assert.match($('#cockpit-entry').textContent, /COCKPIT/);
+  assert.equal(store.enter(), true, "the card's entry");
   await nextTick();
   assert.equal(cockpit.active, true);
-  assert.equal(readoutEntry.hidden, true, 'inside, there is nothing to enter');
+  assert.equal(store.enter(), false, 'inside, there is nothing to enter');
 });
 
 const AIR_AND_SEA = [
@@ -601,7 +604,7 @@ test('without a Cockpit, ending Contacts restores the layers it found', async (t
   assert.deepEqual(on(manager), [], 'Live Flights goes back off');
 });
 
-test('the readout entry reads BRIDGE for a selected vessel', async (t) => {
+test('the Contacts entry reads BRIDGE for a selected vessel', async (t) => {
   const { $, store } = fixture(t);
   store.publishPresence({
     active: false,
@@ -611,10 +614,10 @@ test('the readout entry reads BRIDGE for a selected vessel', async (t) => {
     tr3b: null,
   });
   await nextTick();
-  const readoutEntry = $('#cockpit-entry-readout');
-  assert.equal(readoutEntry.hidden, false);
-  assert.match(readoutEntry.textContent, /directions_boat/);
-  assert.match(readoutEntry.textContent, /BRIDGE/);
+  const entry = $('#cockpit-entry');
+  assert.equal(entry.hidden, false);
+  assert.match(entry.textContent, /directions_boat/);
+  assert.match(entry.textContent, /BRIDGE/);
 });
 
 test('without providers the built-in order decides: a vessel selected after an aircraft still reads COCKPIT', async (t) => {
@@ -629,7 +632,7 @@ test('without providers the built-in order decides: a vessel selected after an a
   cockpit.syncEntry();
   await nextTick();
   assert.equal(store.presence.entryKind, 'aircraft');
-  assert.match($('#cockpit-entry-readout').textContent, /COCKPIT/);
+  assert.match($('#cockpit-entry').textContent, /COCKPIT/);
   // And the other way round: an aircraft tracked after the vessel.
   const later = fixture(t, {
     enabled: ['flights', 'ais-live-vessels'],
@@ -652,23 +655,22 @@ test('a tracked satellite needs Satellites on for the ORBIT entry', async (t) =>
 });
 
 test('with Satellites on, the tracked satellite offers ORBIT and reports itself', async (t) => {
-  const { $, cockpit, coordinator, pinia } = fixture(t, {
+  const { $, cockpit, coordinator, pinia, store } = fixture(t, {
     enabled: ['satellites'],
     satellite: SATELLITE,
   });
   useHudStore(pinia);
   cockpit.syncEntry();
   await nextTick();
-  for (const selector of ['#cockpit-entry', '#cockpit-entry-readout']) {
-    assert.equal($(selector).hidden, false, selector);
-    assert.match($(selector).textContent, /satellite_alt/);
-    assert.match($(selector).textContent, /ORBIT/);
-  }
+  assert.equal($('#cockpit-entry').hidden, false);
+  assert.match($('#cockpit-entry').textContent, /satellite_alt/);
+  assert.match($('#cockpit-entry').textContent, /ORBIT/);
   // Voice stays aircraft-only: it neither offers nor takes the satellite.
   assert.equal(coordinator.getCockpitState().entryAllowed, false);
   assert.equal(coordinator.controlCockpit('enter').ok, false);
   assert.equal(cockpit.active, false);
-  $('#cockpit-entry-readout').click();
+  // The satellite card's ORBIT runs the same entry.
+  assert.equal(store.enter(), true);
   await nextTick();
   assert.equal(cockpit.active, true);
   assert.equal(cockpit.subjectKind, 'satellite');
@@ -697,8 +699,7 @@ test('tracked debris offers no ORBIT entry and refuses to be entered', async (t)
   });
   cockpit.syncEntry();
   await nextTick();
-  for (const selector of ['#cockpit-entry', '#cockpit-entry-readout'])
-    assert.equal($(selector).hidden, true, selector);
+  assert.equal($('#cockpit-entry').hidden, true);
   assert.equal(cockpit.enter(), false);
   assert.equal(cockpit.enter({ kind: 'satellite' }), false);
   assert.equal(cockpit.active, false);
@@ -774,7 +775,7 @@ test("a provider's subject needs only its own layer, and never a Context change 
   await nextTick();
   assert.equal(on.$('#cockpit-entry').hidden, false);
   assert.match(on.$('#cockpit-entry').textContent, /RIDE/);
-  assert.match(on.$('#cockpit-entry-readout').textContent, /commute/);
+  assert.match(on.$('#cockpit-entry').textContent, /commute/);
 });
 
 test("a provider's view reports its subject, refuses voice entry and ends with its layer", async (t) => {
@@ -944,4 +945,59 @@ test('a voice entry with no matching aircraft says so and follows nothing', (t) 
   assert.equal(result.ok, false);
   assert.match(result.error, /No helicopter military contact is available/);
   assert.deepEqual(tracked, []);
+});
+
+// Leaving BRIDGE, ORBIT or a provider's view entered from the card: the card
+// has no view button inside, and draws a new one in the flush that publishes
+// the exit, before focus is put back. Elements are compared as booleans: a
+// failed assert.equal on two happy-dom nodes inspects the whole document and
+// never finishes.
+for (const [view, icon] of [
+  ['BRIDGE', 'directions_boat'],
+  ['ORBIT', 'satellite_alt'],
+]) {
+  test(`leaving ${view} entered from the card returns focus to the card's view button, drawn again`, async (t) => {
+    document.body.replaceChildren();
+    const host = document.body.appendChild(document.createElement('div'));
+    const outside = ref(true);
+    const app = createApp(
+      defineComponent(
+        () => () =>
+          outside.value
+            ? h('button', { 'data-entity-cockpit-entry': '' }, [icon, view])
+            : null,
+      ),
+    );
+    app.mount(host);
+    t.after(() => app.unmount());
+    const origin = document.querySelector('[data-entity-cockpit-entry]');
+    origin.focus();
+    // Inside, the card has no view button.
+    outside.value = false;
+    await nextTick();
+    assert.equal(origin.isConnected, false, 'gone inside');
+    // Exit publishes the presence (the button is drawn on the next flush),
+    // then puts focus back.
+    outside.value = true;
+    await returnEntryFocus(origin, null);
+    const back = document.querySelector('[data-entity-cockpit-entry]');
+    assert.equal(Boolean(back), true, 'drawn again');
+    assert.equal(back !== origin, true, 'a new button');
+    assert.equal(document.activeElement === back, true, 'focused');
+  });
+}
+
+test('focus goes back to the Contacts entry, and not while the Cockpit is entered again', async () => {
+  document.body.replaceChildren();
+  const entry = document.body.appendChild(document.createElement('button'));
+  const elsewhere = document.body.appendChild(document.createElement('button'));
+  elsewhere.focus();
+  await returnEntryFocus(null, entry, () => false);
+  assert.equal(
+    document.activeElement === elsewhere,
+    true,
+    'entered again meanwhile',
+  );
+  await returnEntryFocus(elsewhere, entry);
+  assert.equal(document.activeElement === entry, true, 'the Contacts entry');
 });

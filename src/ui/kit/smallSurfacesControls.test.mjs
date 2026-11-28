@@ -40,7 +40,8 @@ const SURFACES = {
   // The overlay targets' buttons and the title logo.
   'views/SceneChromeView.vue': [2, 0, 0],
   'views/DisplayControlsView.vue': [1, 0, 0],
-  'views/IntelHudView.vue': [1, 0, 1],
+  // Readouts only: the Cockpit is entered from the card and Contacts.
+  'views/IntelHudView.vue': [0, 0, 0],
   // The card's face and the selected card's clear chip.
   'news/NewsCard.vue': [2, 0, 0],
   'rail/RailCard.vue': [1, 0, 0],

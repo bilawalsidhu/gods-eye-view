@@ -103,12 +103,7 @@ import {
   syncContextLayout,
   syncSignalLayout,
 } from './cockpitLayout.js';
-import {
-  onKeyDown,
-  onSceneDoubleClick,
-  onScenePointerDown,
-  routeSceneDoubleClick,
-} from './cockpitInput.js';
+import { onKeyDown, routeSceneDoubleClick } from './cockpitInput.js';
 import { DEFAULT_RADAR_RANGE_NM, nextRadarRange } from '../cockpitRadar.js';
 import { VESSEL_BRIDGE_PITCH_DEG } from '../cockpitSubjects.js';
 import { stepLook } from '../cockpitLook.js';
@@ -294,8 +289,10 @@ export class CockpitViewController {
     this.presence = {
       active: false,
       entryAvailable: false,
-      // Which subject the entry button would enter, and the active subject.
+      // Which subject the entry button would enter (its kind and its
+      // layer), and the active subject.
       entryKind: null,
+      entryLayerId: null,
       // A provider's entry face, `{icon, label}`; null for the built-ins.
       entryFace: null,
       subjectKind: null,
@@ -342,13 +339,11 @@ export class CockpitViewController {
       }),
     );
     this._listen(this.entry, 'click', () => this.enter());
-    // Double-clicking the followed track is a third way in.
-    this._listen(
-      canvasOf(viewer),
-      'pointerdown',
-      () => this.onScenePointerDown(),
-      true,
-    );
+    // The entity card's view button runs the same entry, through the store.
+    const offEntry = publish.entry?.(() => this.enter());
+    if (typeof offEntry === 'function') this._listenerRemovers.push(offEntry);
+    // A double-click on the followed track keeps it followed; in orbit one
+    // on a mapped ground point is a focus. It never enters.
     this._listenerRemovers.push(routeSceneDoubleClick.call(this));
     // In orbit a click on a mapped point keeps the camera on it.
     this._listenerRemovers.push(routeSceneClick.call(this));
@@ -360,11 +355,6 @@ export class CockpitViewController {
       (event) => this.onOrbitalWheel(event),
       { passive: false },
     );
-    // The readout's entry renders inside the Intel HUD, which may mount after
-    // this controller; delegated like the radar's range button.
-    this._listen(document, 'click', (event) => {
-      if (event.target?.closest?.('#cockpit-entry-readout')) this.enter();
-    });
     this._listen(this.tr3bToggle, 'click', () => this.toggleTrackedTr3b());
     this._listen(this.mapViewButton, 'click', () => this.exit());
     this._listen(this.visionPrevious, 'click', () => this.cycleVisionMode(-1));
@@ -811,12 +801,6 @@ export class CockpitViewController {
   }
   onKeyDown(event) {
     return onKeyDown.call(this, event);
-  }
-  onSceneDoubleClick(position, nowMs) {
-    return onSceneDoubleClick.call(this, position, nowMs);
-  }
-  onScenePointerDown(nowMs) {
-    return onScenePointerDown.call(this, nowMs);
   }
 
   handleSignalClick(event) {

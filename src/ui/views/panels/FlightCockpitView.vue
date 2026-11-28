@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { cockpitAltitudeDisplayFt } from '../../../cockpitMath.js';
 import { formatNumber, t } from '../../../i18n/index.js';
 import { ESRI_IMAGERY_CREDIT } from '../../../maps/attribution.js';
 import { useEntityCardStore } from '../../stores/entityCard.js';
@@ -17,6 +18,8 @@ const props = defineProps({
   lon: { type: Number, default: null },
   /** Height above the ellipsoid, metres. */
   altitudeM: { type: Number, default: null },
+  /** On the ground, the tape reads 0 ft, as the Cockpit does. */
+  onGround: { type: Boolean, default: false },
   /** Degrees from north. */
   heading: { type: Number, default: null },
   /** Ground speed, metres a second. */
@@ -58,7 +61,10 @@ onBeforeUnmount(() => {
 // roll by the remainder, so a change in the figure moves them.
 const TICK_PX = 8;
 const knots = computed(() => (Number.isFinite(props.speedMps) ? Math.round(props.speedMps * 1.94384) : null));
-const altFeet = computed(() => (Number.isFinite(props.altitudeM) ? Math.round(props.altitudeM * 3.28084) : null));
+const altFeet = computed(() => {
+  const ft = cockpitAltitudeDisplayFt(props.altitudeM, props.onGround);
+  return ft === null ? null : Math.round(ft);
+});
 const feet = computed(() => (altFeet.value === null ? '' : t('{n} ft', { n: formatNumber(Math.round(altFeet.value / 100) * 100) })));
 const roll = (value, per) => (value === null ? 0 : ((value % per) / per) * TICK_PX);
 const speedRoll = computed(() => `${roll(knots.value, 10)}px`);

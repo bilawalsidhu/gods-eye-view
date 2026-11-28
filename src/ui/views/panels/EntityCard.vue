@@ -1,7 +1,7 @@
 <script setup>
 import { approximatePosition } from '../../distanceText.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { t } from '../../../i18n/index.js';
 import { factFigure, factLabel, factValue, sayWords, useEntityCardStore } from '../../stores/entityCard.js';
@@ -17,6 +17,7 @@ import CctvPreview from './CctvPreview.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import { vClassToggle } from '../../rail/classToggle.js';
 import { useCctvStore } from '../../stores/cctv.js';
 import SpotConditions from './SpotConditions.vue';
 import { shownLayerName } from '../../layerNames.js';
@@ -95,7 +96,7 @@ const ageText = computed(() => {
 // (how high, how fast and which way for an aircraft; a quake's magnitude and
 // depth; a fire's power), in that order. The rest stay in the grid. An
 // aircraft's altitude is left out: its graph already leads with the figure.
-const altitudeGraphed = computed(() => card.value?.kind === 'aircraft' && Number.isFinite(card.value?.altitudeM));
+const altitudeGraphed = computed(() => card.value?.kind === 'aircraft' && (Number.isFinite(card.value?.altitudeM) || card.value?.onGround === true));
 // A satellite graphs its altitude and its speed, and leaves both out of the
 // tiles and the grid.
 const orbitGraphed = computed(() => card.value?.kind === 'satellite' && Number.isFinite(card.value?.altitudeM));
@@ -324,6 +325,35 @@ watch(
 // following a jet does not ask for the weather every few seconds.
 const settleKm = computed(() => (card.value?.moving ? 25 : 1));
 
+// The item's inside view (COCKPIT, BRIDGE, ORBIT, a cab), or null. Read
+// again on each refresh: the selection and the follow it checks are not
+// reactive.
+const viewEntry = computed(() => {
+  void tick.value;
+  void store.following;
+  return store.cockpitEntry();
+});
+
+// Asked to show its controls (a click on the tracked box over the map): the
+// row scrolls into view and is highlighted once. Context opened by the same
+// click mounts the card after the cue, which it plays then.
+const actionRow = ref(null);
+const controlsCued = ref(false);
+let cueTimer = 0;
+async function playCue() {
+  if (!store.card || !store.takeControlsCue()) return;
+  clearTimeout(cueTimer);
+  controlsCued.value = false;
+  await nextTick();
+  const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  actionRow.value?.scrollIntoView?.({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+  controlsCued.value = true;
+  cueTimer = setTimeout(() => (controlsCued.value = false), 1400);
+}
+watch(() => store.controlsCue, playCue);
+onMounted(playCue);
+onBeforeUnmount(() => clearTimeout(cueTimer));
+
 const kindLabel = computed(() => (card.value ? t(card.value.kind) : ''));
 // What it is, then the layer it came from, unless the layer's name already
 // says what it is ("fire perimeter · Fire Perimeters").
@@ -370,7 +400,7 @@ watch(
           </a>
           <RouteGlobe v-if="routeKnown" :key="`route-${card.key}`" class="entity-hero__layer" :class="{ 'is-shown': activeFlightPreview === 'route' }" :active="activeFlightPreview === 'route'" :from="card.route.fromAt" :to="card.route.toAt" :at="{ lat: card.lat, lon: card.lon }" @failed="routeFailed = true" />
           <AircraftModelHero v-if="modelKnown" :key="card.key" class="entity-hero__layer" :class="{ 'is-shown': activeFlightPreview === 'model' }" :active="activeFlightPreview === 'model'" :aircraft="card.aircraftModel" :heading="card.heading || 0" :callouts="callouts" @failed="modelFailed = true" @cycle="showOtherView" />
-          <FlightCockpitView v-if="cockpitMade && cockpitKnown" :key="`cockpit-${card.key}`" class="entity-hero__layer" :class="{ 'is-shown': activeFlightPreview === 'cockpit' }" :active="activeFlightPreview === 'cockpit'" :lat="card.lat" :lon="card.lon" :altitude-m="card.altitudeM" :heading="card.heading" :speed-mps="card.speedMps" @failed="onCockpitFailed" />
+          <FlightCockpitView v-if="cockpitMade && cockpitKnown" :key="`cockpit-${card.key}`" class="entity-hero__layer" :class="{ 'is-shown': activeFlightPreview === 'cockpit' }" :active="activeFlightPreview === 'cockpit'" :lat="card.lat" :lon="card.lon" :altitude-m="card.altitudeM" :on-ground="card.onGround" :heading="card.heading" :speed-mps="card.speedMps" @failed="onCockpitFailed" />
           <div v-if="cockpitKnown || (routeKnown && modelKnown) || (photoAvailable && (routeKnown || modelKnown))" class="entity-card__preview-switch" role="group" :aria-label="t('Preview')">
             <UiButton v-if="photoAvailable" :pressed="activeFlightPreview === 'photo'" pressed-class="active" :label="t('Photos')" @click="choosePreview('photo')"><UiIcon name="photo_camera" :size="null" /></UiButton>
             <UiButton v-if="routeKnown" :pressed="activeFlightPreview === 'route'" pressed-class="active" :label="t('Route')" @click="choosePreview('route')"><UiIcon name="timeline" :size="null" /></UiButton>
@@ -435,7 +465,7 @@ watch(
         <span>{{ routePlaces.from }}</span>
         <span>{{ routePlaces.to }}</span>
       </p>
-      <AltitudeGraph v-if="altitudeGraphed" v-show="!props.withContacts" :key="`altitude:${card.key}`" :altitude-m="lost ? null : card.altitudeM" :tick="tick" />
+      <AltitudeGraph v-if="altitudeGraphed" v-show="!props.withContacts" :key="`altitude:${card.key}`" :altitude-m="lost ? null : card.altitudeM" :on-ground="!lost && card.onGround" :tick="tick" />
       <template v-if="orbitGraphed">
         <AltitudeGraph :key="`orbit-altitude:${card.key}`" :altitude-m="lost ? null : card.altitudeM" :tick="tick" unit="km" />
         <AltitudeGraph v-if="Number.isFinite(card.speedMps)" :key="`orbit-speed:${card.key}`" :altitude-m="lost ? null : card.speedMps" :tick="tick" unit="km/s" :label="t('Speed')" />
@@ -479,17 +509,15 @@ watch(
       </div>
 
       <div class="entity-card__actions">
-        <!-- On an aircraft or a satellite, Cockpit leads: it is the action people come for. -->
-        <UiButton v-if="store.canCockpit()" class="entity-card__action entity-card__action--primary" data-entity-cockpit-entry @click="store.cockpit()">
-          <UiIcon :name="card.layerId === 'satellites' ? 'satellite_alt' : 'flight'" :size="null" />{{ card.layerId === 'satellites' ? t('Enter orbital view') : t('Enter Cockpit') }}
-        </UiButton>
-        <div class="entity-card__action-row">
-          <UiButton class="entity-card__action" @click="store.flyTo()">
-            <UiIcon name="my_location" :size="null" />{{ t('Fly to') }}
+        <!-- Track (pressed again, it stops tracking), the item's inside view, and Fly to. -->
+        <div ref="actionRow" class="entity-card__action-row" v-class-toggle="{ 'entity-card__action-row--cued': controlsCued }">
+          <UiButton v-if="store.canFollow()" class="entity-card__action" v-class-toggle="{ 'entity-card__action--on': store.isFollowing() }" data-entity-track :label="store.isFollowing() ? t('Stop tracking') : t('Track', { context: 'card action' })" @click="store.toggleFollow()">
+            <UiIcon name="my_location" :size="null" />{{ store.isFollowing() ? t('TRACKING', { context: 'card action' }) : t('TRACK', { context: 'card action' }) }}
           </UiButton>
-          <UiButton v-if="store.canFollow()" class="entity-card__action" :pressed="Boolean(store.isFollowing())" pressed-class="entity-card__action--on" @click="store.follow()">
-            <UiIcon name="navigation" :size="null" />{{ store.isFollowing() ? t('Following') : t('Follow') }}
+          <UiButton v-if="viewEntry" class="entity-card__action" data-entity-cockpit-entry :label="viewEntry.name" @click="store.cockpit()">
+            <UiIcon :name="viewEntry.icon" :size="null" />{{ viewEntry.label }}
           </UiButton>
+          <UiButton class="entity-card__action entity-card__action--icon" data-entity-fly-to :label="t('Fly to')" @click="store.flyTo()"><UiIcon name="navigation" :size="null" /></UiButton>
         </div>
         <!-- The chat bubble is no Material symbol the page loads, so it stays drawn. -->
         <UiButton class="entity-card__action entity-card__action--ask" @click="store.ask()">

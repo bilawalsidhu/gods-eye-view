@@ -248,6 +248,10 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     if (!next) return false;
     card.value = markRaw(next);
     lost.value = false;
+    // A card opened for what the camera already follows (tracked by voice,
+    // from Space Missions, then clicked) says TRACKING from the start.
+    const followed = shell.value?.isFollowed?.(next);
+    if (followed !== undefined) following.value = followed ? next.key : null;
     tick.value++;
     return true;
   }
@@ -269,7 +273,12 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     const layer = dm?.getAll?.().find((row) => row.id === current.layerId);
     return layerSourceText(layer) || '';
   }
-  const canCockpit = () => Boolean(shell.value?.canCockpit?.(card.value));
+  /**
+   * The card's inside view button, `{icon, label, name}`: the view its item
+   * can be entered in now (a cockpit, a bridge, an orbit, a cab), or null.
+   */
+  const cockpitEntry = () => shell.value?.cockpitEntry?.(card.value) ?? null;
+  const canCockpit = () => Boolean(cockpitEntry());
   function cockpit() {
     if (card.value) shell.value?.cockpit?.(card.value);
   }
@@ -771,7 +780,25 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   const following = ref(null);
 
   /**
-   * Picking an item never follows it, whatever it is: the card's Follow
+   * Bumped to cue the card's controls (Track, the inside view, Fly to): a
+   * click on the tracked box over the map asks for them. The card scrolls
+   * its controls into view and highlights them once; a card that mounts
+   * after the cue (Context was closed when it came) plays it then.
+   */
+  const controlsCue = ref(0);
+  let cuePlayed = 0;
+  const cueControls = () => {
+    controlsCue.value++;
+  };
+  /** Whether a cue is still to play; taking it marks it played. */
+  const takeControlsCue = () => {
+    if (cuePlayed === controlsCue.value) return false;
+    cuePlayed = controlsCue.value;
+    return true;
+  };
+
+  /**
+   * Picking an item never follows it, whatever it is: the card's Track
    * does (src/data/clickSelect.js).
    * @param {object} identity
    * @param {{fly?: boolean}} [options]
@@ -802,6 +829,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     // the item is still the one selected or followed).
     if (card.value) shell.value?.letGo?.(card.value);
     following.value = null;
+    // A closed card plays no cue left for it.
+    cuePlayed = controlsCue.value;
     clearInterval(timer);
     timer = null;
     card.value = null;
@@ -823,6 +852,12 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   };
   const isFollowing = () =>
     Boolean(card.value && following.value === card.value.key);
+  /** Stop tracking: the camera lets go; the item stays selected, its card open. */
+  const unfollow = () => {
+    if (card.value) shell.value?.unfollow?.(card.value);
+  };
+  /** The card's Track button: tracks the item, or stops tracking it. */
+  const toggleFollow = () => (isFollowing() ? unfollow() : follow());
   const ask = () => currentActionCard() && shell.value?.ask?.(card.value);
   /** Reads the shell's regional brief for the selected card's weather. */
   const readBrief = (lat, lon, options) =>
@@ -866,6 +901,11 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     refresh,
     flyTo,
     follow,
+    unfollow,
+    toggleFollow,
+    controlsCue,
+    cueControls,
+    takeControlsCue,
     ask,
     readBrief,
     previews,
@@ -899,6 +939,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     matchesIn,
     sourceOf,
     canCockpit,
+    cockpitEntry,
     cockpit,
     inView,
     askAboutView,

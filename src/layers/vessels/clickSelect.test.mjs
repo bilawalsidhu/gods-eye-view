@@ -18,13 +18,20 @@ import { distance, fromDegrees, normalize, sub } from '../../geo/index.js';
 import { bindClickCamera, dragOnMap } from '../../testSupport/clickCamera.mjs';
 import { createSelection } from './selection.js';
 import { readShareFollowSubject } from '../../ui/shareFollow.js';
+import { routeSceneDoubleClick } from '../../ui/cockpitInput.js';
+import {
+  SLIDE_GRACE_MS,
+  SLIDE_HIT_RADIUS_PX,
+  _setSlideClockForTest,
+} from '../../data/selectionSlide.js';
+import { CLICK_CENTER_S } from '../../data/clickSelect.js';
 
 const part = (named = {}) =>
   new Proxy(named, {
     get: (target, key) => (key in target ? target[key] : () => undefined),
   });
 
-function vesselsLayer(t) {
+function vesselsLayer(t, { query = null } = {}) {
   _resetSelectionForTest();
   let picked = null;
   let drilled = [];
@@ -36,7 +43,7 @@ function vesselsLayer(t) {
       drillPick: () => drilled,
     },
   };
-  const camera = bindClickCamera(viewer);
+  const camera = bindClickCamera(viewer, { query });
   const input = fakeInput(viewer);
   let drawnHeightM = 0;
   const vessel = { id: 'v1', name: 'NORTHERN STAR', lat: 30.2, lon: -97.6 };
@@ -120,9 +127,9 @@ function vesselsLayer(t) {
     },
     input,
     focusRequests,
-    click(id) {
+    click(id, at = { x: 10, y: 10 }) {
       picked = id ? { id: { set: 'vessels:icons', id } } : null;
-      input.tap({ x: 10, y: 10 });
+      input.tap(at);
       picked = null;
     },
     /** A click on `id`'s icon with its trail's head drawn over it. */
@@ -136,6 +143,39 @@ function vesselsLayer(t) {
     },
   };
 }
+
+test('a fast double-click on a vessel selects and tracks it; it never enters the bridge', (t) => {
+  // The selected ship is drawn under the clicks.
+  const app = vesselsLayer(t, { query: { project: () => ({ x: 10, y: 10 }) } });
+  // The Cockpit's scene double-click routing beside the layer, as its
+  // controller wires it, with the selected ship as the bridge's subject.
+  const cockpit = {
+    viewer: app.viewer,
+    services: {},
+    active: false,
+    destroyed: false,
+    entered: 0,
+    resolveEntryKind: () => (app.state.selectedRecord ? 'vessel' : null),
+    readVesselInfo: () => {
+      const record = app.state.selectedRecord;
+      return record
+        ? { id: record.id, latitude: record.lat, longitude: record.lon }
+        : null;
+    },
+    enter() {
+      this.entered += 1;
+    },
+    onOrbitalDoubleClick: () => false,
+  };
+  t.after(routeSceneDoubleClick.call(cockpit));
+  // As the browser raises a fast double-click: click, click, dblclick.
+  app.click('v1');
+  app.click('v1');
+  app.input.dblclick({ x: 10, y: 10 });
+  assert.equal(app.state.selectedRecord, app.vessel, 'selected');
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1', 'tracked');
+  assert.equal(cockpit.entered, 0, 'no bridge');
+});
 
 test('a click on a vessel selects it and centres it once; nothing is followed', (t) => {
   const app = vesselsLayer(t);
@@ -244,4 +284,74 @@ test('another layer’s selection lets the vessel go; the vessel’s takes it ba
   app.click(null);
   assert.equal(app.state.selectedRecord, null);
   assert.equal(currentSelection(), null);
+});
+
+/**
+ * Where the clicked ship is drawn when its centring begins: 400 px right of
+ * the middle of an 800 px wide view. The slide (cubicInOut over
+ * CLICK_CENTER_S) has moved it 43 px by 0.3 s and 357 px by 0.7 s, so a
+ * pick there finds only the sea.
+ */
+const SLIDE_START = Object.freeze({ x: 800, y: 300 });
+
+/** A vessel layer whose clicked ship is drawn at SLIDE_START, and the
+ *  slide's clock from 0 ms (src/data/selectionSlide.js). */
+function slidingVessels(t) {
+  const clock = { ms: 0 };
+  _setSlideClockForTest(() => clock.ms);
+  t.after(() => _setSlideClockForTest(null));
+  const app = vesselsLayer(t, {
+    query: { project: () => ({ ...SLIDE_START }) },
+  });
+  return { app, clock };
+}
+
+for (const ms of [300, 700]) {
+  test(`a second click where the ship was, ${ms} ms into its centring, tracks it`, (t) => {
+    const { app, clock } = slidingVessels(t);
+    app.click('v1', SLIDE_START);
+    assert.equal(app.camera.flights.length, 1, 'the slide started');
+    clock.ms = ms;
+    app.click(null, { x: SLIDE_START.x + 5, y: SLIDE_START.y - 5 });
+    assert.equal(app.state.selectedRecord?.id, 'v1', 'still selected');
+    assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1', 'tracked');
+    assert.equal(currentSelection()?.id, 'v1');
+  });
+}
+
+test('once the centring has landed, a click where the ship was is a click on the sea', (t) => {
+  const { app, clock } = slidingVessels(t);
+  app.click('v1', SLIDE_START);
+  clock.ms = CLICK_CENTER_S * 1000 + SLIDE_GRACE_MS + 1;
+  app.click(null, SLIDE_START);
+  assert.equal(app.state.selectedRecord ?? null, null, 'deselected');
+  assert.equal(app.camera.followed ?? null, null);
+  assert.equal(currentSelection(), null);
+});
+
+test('during the centring, a click on the sea away from where the ship was deselects it', (t) => {
+  const { app, clock } = slidingVessels(t);
+  app.click('v1', SLIDE_START);
+  clock.ms = 300;
+  app.click(null, {
+    x: SLIDE_START.x,
+    y: SLIDE_START.y + SLIDE_HIT_RADIUS_PX + 20,
+  });
+  assert.equal(app.state.selectedRecord ?? null, null, 'deselected');
+  assert.equal(app.camera.followed ?? null, null);
+  assert.equal(currentSelection(), null);
+});
+
+test("another layer's selection during the centring ends it: the ship's old spot is sea again", (t) => {
+  const { app, clock } = slidingVessels(t);
+  app.click('v1', SLIDE_START);
+  claimSelection('flights', 'abc123');
+  assert.equal(app.state.selectedRecord ?? null, null, 'let go');
+  clock.ms = 300;
+  // Selected again without a slide (as from a list): nothing slides.
+  app.selection.selectVessel(app.vessel);
+  assert.equal(currentSelection()?.id, 'v1');
+  app.click(null, SLIDE_START);
+  assert.equal(app.camera.followed ?? null, null, 'not tracked');
+  assert.equal(app.state.selectedRecord ?? null, null, 'deselected');
 });

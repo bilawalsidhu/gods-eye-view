@@ -1376,6 +1376,8 @@ export function describeEntity(
     lat: at?.lat ?? null,
     lon: at?.lon ?? null,
     altitudeM: finite(record?.altitudeM ?? identity.altitudeM),
+    // An aircraft on the ground reads so on the card, as in the Cockpit.
+    onGround: kind.kind === 'aircraft' && record?.onGround === true,
     ...(layerId === 'bhote-koshi-locator' &&
       Number.isFinite(record?.pinHeightM) && {
         pinHeightM: record.pinHeightM,

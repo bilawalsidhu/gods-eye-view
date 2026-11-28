@@ -1,15 +1,21 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
+import { cockpitAltitudeDisplayFt } from '../../../cockpitMath.js';
 import { formatNumber, t } from '../../../i18n/index.js';
+import { contextAgeText } from '../../contextTime.js';
 
 // A figure as a filled graph (an aircraft's altitude, the camera's height, a
 // satellite's altitude and speed):
 // each reading since it opened, left to right. The scale fits the readings (never less than about
 // 2,000 ft tall), so a climb or descent shows as a slope, and the fill
-// fades from the line down to the baseline.
+// fades from the line down to the baseline. An aircraft's figure is the
+// Cockpit's: to the foot, or "On the ground". Without a reading (the item
+// left the feed) the last figure stays, dimmed and marked as the last one.
 const props = defineProps({
   /** The current altitude in metres, or null when unknown. */
   altitudeM: { type: Number, default: null },
+  /** An aircraft on the ground: it reads "On the ground", drawn at 0. */
+  onGround: { type: Boolean, default: false },
   /** Bumped on each card refresh; a reading is taken on every bump. */
   tick: { type: Number, default: 0 },
   /** The caption; 'Altitude' when not given. */
@@ -33,14 +39,17 @@ const readings = ref([]);
 watch(
   () => props.tick,
   () => {
-    if (!Number.isFinite(props.altitudeM)) return;
-    const next = [...readings.value, { at: Date.now(), m: Math.max(0, props.altitudeM) }];
+    const reading = props.onGround ? { m: 0, ground: true } : Number.isFinite(props.altitudeM) ? { m: Math.max(0, props.altitudeM) } : null;
+    if (!reading) return;
+    const next = [...readings.value, { at: Date.now(), ...reading }];
     readings.value = next.length > MAX_READINGS ? next.slice(-MAX_READINGS) : next;
   },
   { immediate: true },
 );
 
 const feet = (m) => Math.round((m * 3.28084) / 100) * 100;
+/** The current figure, as the Cockpit reads it. */
+const nowFeet = (item) => (item.ground ? t('On the ground') : t('{n} ft', { n: number(Math.round(cockpitAltitudeDisplayFt(item.m, false))) }));
 const number = (value) => formatNumber(value, { maximumFractionDigits: 1 });
 const metric = (m) =>
   m >= 100_000
@@ -57,7 +66,12 @@ const shown = (m) => (SHOW[props.unit] || ((value) => t('{n} ft', { n: number(fe
 /** The least each scale spans, so a steady figure still reads as a line. */
 const LEAST = { feet: MIN_RANGE_M, km: 2000, 'km/s': 20 };
 
+// No reading now: what the graph shows is the last one.
+const stale = computed(() => !props.onGround && !Number.isFinite(props.altitudeM));
+
 const graph = computed(() => {
+  // Each refresh, so a last reading's age keeps up.
+  void props.tick;
   const list = readings.value;
   if (!list.length) return null;
   const last = list[list.length - 1];
@@ -91,24 +105,27 @@ const graph = computed(() => {
     line,
     area: `${line} L${WIDTH} ${HEIGHT} L0 ${HEIGHT} Z`,
     headY: y(last.m),
-    now: shown(last.m),
+    now: feetScale ? nowFeet(last) : shown(last.m),
+    stale: stale.value,
     top: shown(log ? 10 ** top : top),
     bottom: shown(log ? 10 ** bottom : bottom),
     trend: change > 0 ? 'up' : change < 0 ? 'down' : 'level',
     change: change ? `${change > 0 ? '+' : '−'}${changeText}` : t('Level', { context: 'altitude' }),
-    since: minutes >= 1 ? t('Last {n} min', { n: minutes }) : props.unit === 'metric' ? t('Just now') : t('Since selected'),
+    since: stale.value
+      ? t('Last reading · {age}', { age: contextAgeText(Date.now() - last.at) })
+      : minutes >= 1 ? t('Last {n} min', { n: minutes }) : props.unit === 'metric' ? t('Just now') : t('Since selected'),
   };
 });
 </script>
 
 <template>
-  <figure v-if="graph" class="altitude-graph" :class="{ 'altitude-graph--compact': compact }" :data-trend="graph.trend">
+  <figure v-if="graph" class="altitude-graph" :class="{ 'altitude-graph--compact': compact, 'altitude-graph--stale': graph.stale }" :data-trend="graph.trend">
     <figcaption class="altitude-graph__head">
       <span class="altitude-graph__label">{{ label || t('Altitude') }}</span>
       <strong class="altitude-graph__now">{{ graph.now }}</strong>
     </figcaption>
     <div class="altitude-graph__plot">
-      <svg :viewBox="`0 0 ${WIDTH} ${HEIGHT}`" preserveAspectRatio="none" role="img" :aria-label="`${label || t('Altitude')} ${graph.now}, ${graph.change}`">
+      <svg :viewBox="`0 0 ${WIDTH} ${HEIGHT}`" preserveAspectRatio="none" role="img" :aria-label="`${label || t('Altitude')} ${graph.now}, ${graph.stale ? graph.since : graph.change}`">
         <defs>
           <linearGradient id="altitude-graph-fill" gradientUnits="userSpaceOnUse" x1="0" :y1="0" x2="0" :y2="HEIGHT">
             <stop offset="0" class="altitude-graph__stop altitude-graph__stop--high" />

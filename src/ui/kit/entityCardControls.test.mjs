@@ -31,8 +31,8 @@ const heroViews = [
 test('the entity card hand-writes no button; each is a UiButton', () => {
   for (const markup of [card, camera, nearby, ...heroViews])
     assert.deepEqual(markup.match(/<button\b/gi) ?? [], []);
-  // Photos, Route, 3D, Cockpit view, Find it, the cockpit entry, Fly to,
-  // Follow and Ask GEV.
+  // Photos, Route, 3D, Cockpit view, Find it, Track, the inside view, Fly
+  // to and Ask GEV.
   assert.equal(card.match(/<UiButton\b/g)?.length, 9);
   assert.equal(card.match(/<UiCloseButton\b/g)?.length, 1);
   // A camera's bigger view and More info; its popup closes with a UiCloseButton.
@@ -42,17 +42,22 @@ test('the entity card hand-writes no button; each is a UiButton', () => {
   assert.equal(nearby.match(/<UiButton\b/g)?.length, 4);
 });
 
-test('the preview switch and Follow are pressed toggles with their classes', () => {
+test('the preview switch buttons are pressed toggles; Track says its state in its name and class', () => {
   const previews = card.match(/<UiButton v-if="\w+" :pressed[^>]*>/g) ?? [];
   assert.equal(previews.length, 4);
   for (const button of previews) {
     assert.match(button, /pressed-class="active"/);
     assert.doesNotMatch(button, /aria-pressed|:class=/);
   }
+  // Its name turns to Stop tracking, so it carries no aria-pressed besides.
+  const track = card.match(/<UiButton [^>]*data-entity-track[^>]*>/)?.[0];
+  assert.ok(track);
+  assert.doesNotMatch(track, /:pressed|aria-pressed|:class=/);
   assert.match(
-    card,
-    /<UiButton v-if="store\.canFollow\(\)" class="entity-card__action" :pressed="Boolean\(store\.isFollowing\(\)\)" pressed-class="entity-card__action--on"/,
+    track,
+    /v-class-toggle="\{ 'entity-card__action--on': store\.isFollowing\(\) \}"/,
   );
+  assert.match(track, /:label="store\.isFollowing\(\) \? t\('Stop tracking'\)/);
 });
 
 test('the entity card hand-writes no Material glyph; each is a UiIcon', () => {
@@ -61,7 +66,7 @@ test('the entity card hand-writes no Material glyph; each is a UiIcon', () => {
   const counts = [
     // The preview switch's three, the hero glyph, the header icon, Find
     // it, the warning, the route's plane, the route note and the three
-    // actions.
+    // actions (Track, the inside view, Fly to).
     [card, 12],
     // Bigger view, the popup's camera and More info.
     [camera, 3],

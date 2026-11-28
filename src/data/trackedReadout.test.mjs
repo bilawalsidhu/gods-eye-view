@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   _setTrackedOverlayHostForTest,
+  activateTrackedReadout,
   cachedTrackedDisplayPosition,
   cachedTrackedVisualPosition,
   createTrackedOverlayEntry,
@@ -11,12 +12,13 @@ import {
   getActiveTrackedReadoutId,
   initTrackedReadout,
   refreshTrackedReadout,
+  setTrackedReadoutActivation,
   trackedLabelModelFromText,
 } from './trackedReadout.js';
 import { entityRecord, readEntityRecord, withEntityRecord } from './entityRecords.js';
 import { entityFollowTarget } from './followed.js';
 import { bindRenderer } from '../render/rendererOf.js';
-import { _resetSelectionForTest, claimSelection, releaseSelection } from './clickSelect.js';
+import { _resetSelectionForTest, claimSelection, currentSelection, releaseSelection } from './clickSelect.js';
 
 function makeCesiumEvent() {
   const listeners = new Set();
@@ -326,6 +328,91 @@ test('a clicked selection shows its card with nothing followed, and takes it awa
     destroyTrackedReadout();
     _setTrackedOverlayHostForTest();
     _resetSelectionForTest();
+    globalThis.window = originalWindow;
+  }
+});
+
+test('with the controls activation set, the tracked box is a named click target that shows its own item', () => {
+  const originalWindow = globalThis.window;
+  globalThis.window = new EventTarget();
+  _resetSelectionForTest();
+  const changed = makeCesiumEvent();
+  const entity = withEntityRecord({ id: 'generated' }, { trackedId: 'flights:abc123', displayPosition: () => ({ x: 1, y: 2, z: 3 }), labelModel: { title: 'UAL123', details: [] } });
+  const { viewer } = followingViewer(null, changed);
+  const recorder = makeHostRecorder();
+  _setTrackedOverlayHostForTest(recorder.host);
+  const lastEntry = () => recorder.calls.filter(({ op }) => op === 'set').at(-1)?.entries[0];
+  const shown = [];
+  let canShow = true;
+  try {
+    initTrackedReadout(viewer);
+    const subject = entityFollowTarget(entity, {});
+    claimSelection('flights', 'abc123', { subject });
+    assert.equal(lastEntry().interactive, false, 'inert until the panel connects');
+    assert.equal(lastEntry().accessibilityLabel, undefined);
+    const off = setTrackedReadoutActivation({
+      canShow: () => canShow,
+      show: (identity) => {
+        shown.push(identity);
+        return true;
+      },
+    });
+    const entry = lastEntry();
+    assert.equal(entry.interactive, true, 'republished as a click target');
+    assert.equal(entry.accessibilityLabel, 'Show controls for UAL123');
+    assert.equal(entry.activationStatus, 'Showing controls for UAL123');
+    assert.equal(entry.activate(), true);
+    assert.deepEqual(shown, [{ layerId: 'flights', id: 'abc123' }]);
+    // The pointer's route: the painted entry's id.
+    assert.equal(activateTrackedReadout('flights:abc123'), true);
+    assert.equal(activateTrackedReadout('flights:other'), false, 'not the box shown');
+    assert.equal(shown.length, 2);
+    // Showing the controls changes no selection.
+    assert.equal(currentSelection()?.id, 'abc123');
+    assert.equal(currentSelection()?.subject, subject);
+    // An item with no card keeps an inert box.
+    canShow = false;
+    refreshTrackedReadout(entity);
+    assert.equal(lastEntry().interactive, false);
+    assert.equal(lastEntry().activate, undefined);
+    off();
+    canShow = true;
+    refreshTrackedReadout(entity);
+    assert.equal(lastEntry().interactive, false, 'disconnected: inert again');
+    assert.equal(activateTrackedReadout('flights:abc123'), false);
+  } finally {
+    setTrackedReadoutActivation(null);
+    destroyTrackedReadout();
+    _setTrackedOverlayHostForTest();
+    _resetSelectionForTest();
+    globalThis.window = originalWindow;
+  }
+});
+
+test("a static camera's box names its item from the selected record", () => {
+  const originalWindow = globalThis.window;
+  const fakeWindow = new EventTarget();
+  globalThis.window = fakeWindow;
+  const changed = makeCesiumEvent();
+  const { viewer } = followingViewer(null, changed);
+  const recorder = makeHostRecorder();
+  _setTrackedOverlayHostForTest(recorder.host);
+  const shown = [];
+  try {
+    setTrackedReadoutActivation({ canShow: () => true, show: (identity) => shown.push(identity) });
+    initTrackedReadout(viewer);
+    const camera = withEntityRecord({}, { trackedId: 'alpr:42', displayPosition: () => ({ x: 4, y: 5, z: 6 }), labelModel: { title: 'ALPR-0042', details: [] } });
+    fakeWindow.dispatchEvent(new CustomEvent('gev:entity-selected', {
+      detail: { layerId: 'alpr-cameras', id: 'alpr:42', entity: camera },
+    }));
+    const entry = recorder.calls.filter(({ op }) => op === 'set').at(-1).entries[0];
+    assert.equal(entry.accessibilityLabel, 'Show controls for ALPR-0042');
+    entry.activate();
+    assert.deepEqual(shown, [{ layerId: 'alpr-cameras', id: 'alpr:42' }]);
+  } finally {
+    setTrackedReadoutActivation(null);
+    destroyTrackedReadout();
+    _setTrackedOverlayHostForTest();
     globalThis.window = originalWindow;
   }
 });

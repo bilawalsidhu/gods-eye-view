@@ -14,6 +14,7 @@ import {
   enter as cockpitEnter,
   exit as cockpitExit,
   readAircraftInfo,
+  returnEntryFocus,
   _adoptTrackedEntity,
 } from './ui/cockpitTrackingController.js';
 import { cycleVisionMode } from './ui/cockpitInstruments.js';
@@ -233,7 +234,13 @@ test('Cockpit Escape handling precedes form-control shortcut suppression and foc
   assert.ok(enter && exit, 'Cockpit entry/exit methods are missing');
   assert.match(enter, /activeElement/);
   assert.match(enter, /mapViewButton.*focus|focus.*mapViewButton/s);
-  assert.match(exit, /focus\(\{ preventScroll: true \}\)/);
+  // Exit hands focus back through returnEntryFocus, which moves it
+  // without scrolling the page.
+  assert.match(exit, /returnEntryFocus\(/);
+  assert.match(
+    returnEntryFocus.toString(),
+    /focus\(\{ preventScroll: true \}\)/,
+  );
   assert.match(exit, /this\.restoreTrackingFrame\(entity\)/);
   assert.doesNotMatch(exit, /applyTrackedCameraFrame/);
   assert.match(

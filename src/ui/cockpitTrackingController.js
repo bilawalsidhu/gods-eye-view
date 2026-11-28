@@ -347,6 +347,7 @@ export function syncEntry() {
     entryKind && chosen.provider
       ? (chosen.candidate.face ?? chosen.provider.entryFace)
       : null;
+  const entryLayerId = entryKind ? entryLayerOf.call(this, chosen) : null;
   const available = entryKind !== null;
   // Change-only publishes: this runs on a preUpdate cadence, and a fresh
   // presence every frame would re-render the views even when nothing
@@ -354,14 +355,29 @@ export function syncEntry() {
   if (
     this.presence.entryAvailable === available &&
     this.presence.entryKind === entryKind &&
+    this.presence.entryLayerId === entryLayerId &&
     this.presence.entryFace?.icon === face?.icon &&
     this.presence.entryFace?.label === face?.label
   )
     return;
   this.presence.entryAvailable = available;
   this.presence.entryKind = entryKind;
+  this.presence.entryLayerId = entryLayerId;
   this.presence.entryFace = face && { icon: face.icon, label: face.label };
   this.publishPresenceView();
+}
+
+/**
+ * The layer whose item an entry candidate rides: the provider's own, or the
+ * built-in kind's (an aircraft's is its flights or military layer).
+ * @param {{kind: string, provider?: object}} candidate
+ * @returns {string|null}
+ */
+function entryLayerOf(candidate) {
+  if (candidate.provider) return candidate.provider.layerId ?? null;
+  if (candidate.kind === 'vessel') return 'ais-live-vessels';
+  if (candidate.kind === 'satellite') return 'satellites';
+  return this.readAircraftInfo()?.layerId ?? null;
 }
 
 export function navigateContext(direction, options = {}) {
@@ -537,6 +553,7 @@ function enterSubject(provider) {
     active: true,
     entryAvailable: false,
     entryKind: null,
+    entryLayerId: null,
     entryFace: null,
     subjectKind: provider.kind,
     subjectGeneric: true,
@@ -666,6 +683,7 @@ export function enter({ kind = null } = {}) {
     active: true,
     entryAvailable: false,
     entryKind: null,
+    entryLayerId: null,
     subjectKind,
     tr3b: null,
   });
@@ -838,24 +856,37 @@ export function exit({ restoreTracking = true } = {}) {
     layer?.refocusTrackedById?.(subject);
   }
   this.syncEntry();
-  // Return to the card or readout control that opened Cockpit.
-  const readoutEntry = document.getElementById('cockpit-entry-readout');
-  const restoreTarget =
-    this.entryFocusOrigin === this.entry ||
-    this.entryFocusOrigin?.hasAttribute('data-entity-cockpit-entry') ||
-    (readoutEntry && this.entryFocusOrigin === readoutEntry)
-      ? this.entryFocusOrigin
-      : this.entry || this.entryFocusOrigin;
+  returnEntryFocus(
+    this.entryFocusOrigin,
+    this.entry,
+    () => !this.destroyed && !this.active,
+  );
   this.entryFocusOrigin = null;
-  // The entry shows when Vue flushes the presence; read it after.
-  Promise.resolve().then(() => {
-    if (
-      !this.destroyed &&
-      !this.active &&
-      restoreTarget?.isConnected &&
-      !restoreTarget.hidden
-    )
-      restoreTarget.focus({ preventScroll: true });
-  });
   return true;
+}
+
+/**
+ * Put focus back on the control that opened Cockpit: the card's view button
+ * or the Contacts entry; else the Contacts entry, when it shows. Both show
+ * when Vue flushes the presence the exit published, so this reads them
+ * after. The card has no view button inside and draws a new one on exit:
+ * one that opened Cockpit and is gone is found again by its attribute.
+ * @param {HTMLElement|null} origin What had focus when Cockpit was entered.
+ * @param {HTMLElement|null} entry The Contacts entry.
+ * @param {() => boolean} [stillOut] Whether focus may still move (not
+ *   entered again, not torn down).
+ * @returns {Promise<void>}
+ */
+export function returnEntryFocus(origin, entry, stillOut = () => true) {
+  const fromCard = Boolean(origin?.hasAttribute?.('data-entity-cockpit-entry'));
+  const target = origin === entry || fromCard ? origin : entry || origin;
+  return Promise.resolve().then(() => {
+    if (!stillOut()) return;
+    const shown =
+      fromCard && !target.isConnected
+        ? document.querySelector('[data-entity-cockpit-entry]')
+        : target;
+    if (shown?.isConnected && !shown.hidden)
+      shown.focus({ preventScroll: true });
+  });
 }

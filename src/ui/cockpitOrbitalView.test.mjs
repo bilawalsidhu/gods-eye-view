@@ -361,16 +361,15 @@ async function orbitAt(t, options) {
   return { ...scene, clock };
 }
 
-test('a tracked satellite offers an ORBIT entry in Contacts and the readout', async (t) => {
+test('a tracked satellite offers an ORBIT entry in Contacts, and none under the HUD readout', async (t) => {
   const { $, cockpit } = fixture(t);
   cockpit.syncEntry();
   await nextTick();
-  for (const selector of ['#cockpit-entry', '#cockpit-entry-readout']) {
-    const entry = $(selector);
-    assert.equal(entry.hidden, false, selector);
-    assert.match(entry.textContent, /satellite_alt/);
-    assert.match(entry.textContent, /ORBIT/);
-  }
+  const entry = $('#cockpit-entry');
+  assert.equal(entry.hidden, false);
+  assert.match(entry.textContent, /satellite_alt/);
+  assert.match(entry.textContent, /ORBIT/);
+  assert.equal(Boolean($('#cockpit-entry-readout')), false);
   assert.equal($('#tr3b-toggle').hidden, true, 'TR-3B stays aircraft-only');
 });
 
@@ -379,7 +378,6 @@ test('a shut orbit gate keeps the entry hidden and refuses entry', async (t) => 
   cockpit.syncEntry();
   await nextTick();
   assert.equal($('#cockpit-entry').hidden, true);
-  assert.equal($('#cockpit-entry-readout').hidden, true);
   assert.equal(cockpit.enter(), false);
   assert.equal(cockpit.active, false);
 });
@@ -890,42 +888,33 @@ function doubleClickNearSatellite(scene, offsetPx) {
   return { stock: handler.stockCalls > before };
 }
 
-test('double-clicking the followed satellite enters the orbital view', async (t) => {
+test('a double-click on the followed satellite never enters the orbital view, and Cesium never sees it', async (t) => {
   const scene = fixture(t);
-  const { store } = scene;
+  const { cockpit, store } = scene;
   const miss = doubleClickNearSatellite(scene, 60);
   assert.equal(miss.stock, true, 'a double-click elsewhere goes to Cesium');
-  assert.equal(store.orbital, null);
   const hit = doubleClickNearSatellite(scene, 20);
   assert.equal(hit.stock, false, 'Cesium never sees it');
   await settle();
-  assert.ok(store.orbital, 'the orbital HUD is up');
-  assert.equal(
-    doubleClickNearSatellite(scene, 0).stock,
-    true,
-    'inside, a double-click is not the entry',
-  );
-});
-
-test('a double-click a tool owns, or one the gate refuses, does not enter', async (t) => {
-  const scene = fixture(t, { orbitAllowed: false });
-  const { cockpit, store } = scene;
-  // On the track but refused: no entry, and no untracking either.
-  assert.equal(doubleClickNearSatellite(scene, 0).stock, false);
-  assert.equal(store.orbital, null);
-  cockpit.isOrbitEntryAllowed = () => true;
-  // Drawing ends a shape with a double-click.
-  const lease = claimPointer('draw');
-  t.after(() => releasePointer(lease));
-  doubleClickNearSatellite(scene, 0);
-  assert.equal(store.orbital, null);
-  releasePointer(lease);
-  doubleClickNearSatellite(scene, 0);
+  assert.equal(store.orbital, null, 'no orbital view');
+  // Entry is by the entry buttons; inside, a press on the satellite holds
+  // nothing back.
+  assert.equal(cockpit.enter(), true);
   await settle();
   assert.ok(store.orbital);
+  assert.equal(doubleClickNearSatellite(scene, 0).stock, true);
 });
 
-test('a double-click on the followed aircraft model enters instead of untracking', async (t) => {
+test('a double-click on the satellite is held from Cesium whether or not orbit can be entered', async (t) => {
+  const scene = fixture(t, { orbitAllowed: false });
+  const { store } = scene;
+  // On the track but refused: no entry, and no untracking either.
+  assert.equal(doubleClickNearSatellite(scene, 0).stock, false);
+  await settle();
+  assert.equal(store.orbital, null);
+});
+
+test('a double-click on the followed aircraft model keeps it tracked and never enters', async (t) => {
   const aircraftInfo = {
     icao24: 'abc123',
     callsign: 'TEST1',
@@ -943,8 +932,8 @@ test('a double-click on the followed aircraft model enters instead of untracking
   // would untrack it.
   doubleClickNearSatellite(scene, 0);
   await settle();
-  assert.equal(viewer.screenSpaceEventHandler.stockCalls, 0);
-  assert.equal(store.presence.active, true, 'the cockpit is entered');
+  assert.equal(viewer.screenSpaceEventHandler.stockCalls, 0, 'not untracked');
+  assert.notEqual(store.presence?.active, true, 'no Cockpit');
 });
 
 test('the Cockpit hands the double-click back to Cesium when it stops', async (t) => {

@@ -7,11 +7,11 @@ import { inputFor } from '../input/dispatcher.js';
 import { findInput, findQuery } from '../render/rendererOf.js';
 import { trackedPositionNow } from './cockpitCamera.js';
 
-/** How far from the followed track a double-click may land, CSS pixels. */
+/** How far from the followed track a press may land on it, CSS pixels. */
 export const SUBJECT_DOUBLE_CLICK_RADIUS_PX = 32;
 
 /**
- * Whether a double-click landed on the followed track's mark.
+ * Whether a press landed on the followed track's mark.
  * @param {{x: number, y: number}|null} click Canvas position of the click.
  * @param {{x: number, y: number}|null|undefined} subject Canvas position of
  *   the track, or nothing when it is off screen.
@@ -26,13 +26,6 @@ export function doubleClickHitsSubject(
   const distance = Math.hypot(click.x - subject.x, click.y - subject.y);
   return Number.isFinite(distance) && distance <= radiusPx;
 }
-
-/**
- * How long the first press of a double-click keeps its picture of the track,
- * ms: a click on a selected ship re-centres the camera, so the ship can move
- * on screen before the second click lands.
- */
-export const DOUBLE_CLICK_MEMORY_MS = 700;
 
 /** Where the track `kind` would ride is drawn now, as a world position. */
 function subjectWorldPosition(kind) {
@@ -64,60 +57,6 @@ function subjectCanvasPosition() {
   return findQuery(this.viewer)?.project(world) ?? null;
 }
 
-/**
- * Note where the selected ship is drawn as a press begins, for a
- * double-click whose first click moves it. The second press of the gesture
- * keeps the first one's picture: by then the first click may have moved it.
- * @param {number} [nowMs]
- */
-export function onScenePointerDown(nowMs = performance.now()) {
-  if (this.active || this.destroyed) return;
-  const start = this.doubleClickStart;
-  if (start && nowMs - start.atMs <= DOUBLE_CLICK_MEMORY_MS) return;
-  // Only a ship moves under its own click (selecting it re-centres the
-  // camera); a followed aircraft stays put, so its hit area stays its own.
-  if (this.resolveEntryKind() !== 'vessel') {
-    this.doubleClickStart = null;
-    return;
-  }
-  const at = subjectCanvasPosition.call(this);
-  const vesselId = this.readVesselInfo()?.id ?? null;
-  this.doubleClickStart = at
-    ? { x: at.x, y: at.y, atMs: nowMs, vesselId }
-    : null;
-}
-
-/**
- * Enter first person when the followed track itself is double-clicked: the
- * same entry, and the same gates, as the entry buttons. The click may
- * land where the track is drawn now or where it was as the gesture began. A
- * double-click anywhere else, or one a tool owns (drawing ends a shape with
- * one), is left alone.
- * @param {{x: number, y: number}|null|undefined} position Canvas position.
- * @param {number} [nowMs]
- * @returns {boolean} True when it landed on the followed track, entered or
- *   refused by the gate: the caller does nothing else with it.
- */
-export function onSceneDoubleClick(position, nowMs = performance.now()) {
-  const start = this.doubleClickStart;
-  this.doubleClickStart = null;
-  if (this.active || this.destroyed || !isPointerFree()) return false;
-  if (!Number.isFinite(position?.x) || !Number.isFinite(position?.y))
-    return false;
-  const hit =
-    doubleClickHitsSubject(position, subjectCanvasPosition.call(this)) ||
-    (Boolean(start) &&
-      nowMs - start.atMs <= DOUBLE_CLICK_MEMORY_MS &&
-      // The memory is the ship's it was taken for: one followed since (an
-      // aircraft, another ship) is hit only where it is drawn.
-      this.resolveEntryKind() === 'vessel' &&
-      start.vesselId === (this.readVesselInfo()?.id ?? null) &&
-      doubleClickHitsSubject(position, start));
-  if (!hit) return false;
-  this.enter();
-  return true;
-}
-
 /** Hold the renderer's own double-click follow off; returns the release. */
 const holdStockFollow = (viewer) =>
   findInput(viewer)?.behaviours?.dblclickFollow?.suppress?.() ?? null;
@@ -132,22 +71,24 @@ const SUBJECT_PRESS_HOLD_MS = 700;
 const DOUBLE_CLICK_SLOP_PX = 8;
 
 /**
- * Take the scene's double-click on the followed track for the Cockpit. The
- * renderer's own double-click follow lets go of whatever is followed when
- * the double-click does not land on something it can follow itself: on a
- * followed aircraft's model it would drop the very track the double-click
- * means to ride. It runs before any subscriber and cannot be refused from
- * one, so a press on the followed track holds it off for that press
- * (`behaviours.dblclickFollow`, a hold a `down` subscriber takes covers its
- * press), and the double-click it ends in enters. A double-click anywhere
- * else is the renderer's, as before. The renderer decides a double-click's
- * stock follow from its second press, as the hold stood when that press
- * went down, so a press that cannot end a double-click on the track (no
- * press on the track came just before it, at about the same spot) gives
- * its hold back at its release: a second press off the track then finds
- * the follow free. In orbit a press on a mapped ground point holds it
- * off the same way, and the double-click it ends in is a focus. `this.holdStockFollow`, when set, takes
- * the hold in place of the renderer's input port (tests).
+ * Keep the scene's double-click on the followed track from letting go of
+ * it. A double-click never enters first person: it is two clicks, and a
+ * second click on the selected track follows it (src/data/clickSelect.js).
+ * The renderer's own double-click follow lets go of whatever is followed
+ * when the double-click does not land on something it can follow itself:
+ * on a followed aircraft's model it would drop the very track. It runs
+ * before any subscriber and cannot be refused from one, so a press on the
+ * followed track holds it off for that press (`behaviours.dblclickFollow`,
+ * a hold a `down` subscriber takes covers its press). A double-click
+ * anywhere else is the renderer's, as before. The renderer decides a
+ * double-click's stock follow from its second press, as the hold stood
+ * when that press went down, so a press that cannot end a double-click on
+ * the track (no press on the track came just before it, at about the same
+ * spot) gives its hold back at its release: a second press off the track
+ * then finds the follow free. In orbit a press on a mapped ground point
+ * holds it off the same way, and the double-click it ends in is a focus.
+ * `this.holdStockFollow`, when set, takes the hold in place of the
+ * renderer's input port (tests).
  * @returns {() => void} Stops listening and lets any hold go.
  */
 export function routeSceneDoubleClick() {
@@ -201,11 +142,9 @@ export function routeSceneDoubleClick() {
   const offDouble = input.onPointer('dblclick', ({ position }) => {
     // In orbit, a double-click on a mapped ground point is a focus, never a
     // retarget that would end the view.
-    if (!this.onSceneDoubleClick(position))
-      this.onOrbitalDoubleClick?.(position);
+    this.onOrbitalDoubleClick?.(position);
     // The hold covers the whole double-click: it is given back once the
     // dispatch is over.
-
     queueMicrotask(drop);
   });
   return () => {
@@ -295,7 +234,8 @@ function handleOrbitalKey(event) {
 /**
  * The Cockpit's capture-phase keydown: Escape, on a bridge the look-around
  * keys and in orbit the tilt and zoom keys. C is left to the app-wide CCTV
- * shortcut; entry is by double-click or the entry buttons.
+ * shortcut; entry is by the entry buttons (Contacts, the card) or
+ * voice.
  * @param {KeyboardEvent} event
  */
 export function onKeyDown(event) {

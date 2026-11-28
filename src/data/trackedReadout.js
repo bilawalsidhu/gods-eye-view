@@ -7,6 +7,7 @@ import {
 } from '../overlays/worldOverlay.js';
 import { WORLD_OVERLAY_STYLE } from '../overlays/worldOverlayTokens.js';
 import { readEntityRecord } from './entityRecords.js';
+import { onLocaleChange, t } from '../i18n/index.js';
 
 /**
  * @module trackedReadout
@@ -45,6 +46,14 @@ let _contextClearedHandler = null;
 let _aircraftSelectedHandler = null;
 let _activeEntryId = null;
 let _overlayHost = DEFAULT_TRACKED_OVERLAY_HOST;
+let _localeChangeRemove = null;
+/**
+ * What a click on the tracked box does (`setTrackedReadoutActivation`), or
+ * null: the box is then no click target.
+ * @type {{canShow?: (identity: {layerId: string, id: string}) => boolean,
+ *   show: (identity: {layerId: string, id: string}) => boolean}|null}
+ */
+let _activation = null;
 
 /**
  * Convert the former newline/inline label text into the explicit presentation
@@ -196,8 +205,71 @@ export function createTrackedOverlayEntry(entity) {
   };
 }
 
+/**
+ * The item the box shows, as the Context card names it: the selection it is
+ * the subject of, the static layer's selected record, else what the camera
+ * follows (its key is `layer:id`).
+ * @param {Object|null} entity
+ * @returns {{layerId: string, id: string}|null}
+ */
+function identityOf(entity) {
+  if (!entity) return null;
+  const selection = currentSelection();
+  if (selection?.id && selection.subject?.entity === entity)
+    return { layerId: selection.layerId, id: selection.id };
+  if (_selectedContext?.entity === entity && _selectedContext.layerId) {
+    const id =
+      _selectedContext.id ?? readEntityRecord(entity)?.trackedId ?? null;
+    return id === null || id === ''
+      ? null
+      : { layerId: String(_selectedContext.layerId), id: String(id) };
+  }
+  const followed = followedOf(_viewer);
+  if (followed?.entity !== entity) return null;
+  const key = String(followed.key || '');
+  const at = key.indexOf(':');
+  return at > 0 ? { layerId: key.slice(0, at), id: key.slice(at + 1) } : null;
+}
+
+/** Show the controls of the item `entity` stands for; false when none. */
+function showControlsOf(entity) {
+  const identity = _activation ? identityOf(entity) : null;
+  if (!identity) return false;
+  try {
+    return _activation.show(identity) !== false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Make the box a click target that leads to its item's controls, when the
+ * Context panel can show them: an accessible name for the map's action list
+ * and the activation it runs.
+ */
+function withActivation(entry, entity) {
+  const identity = _activation ? identityOf(entity) : null;
+  let showable = false;
+  try {
+    showable = Boolean(identity) && _activation.canShow?.(identity) !== false;
+  } catch {
+    showable = false;
+  }
+  if (!showable) return entry;
+  entry.interactive = true;
+  entry.accessibilityLabel = t('Show controls for {name}', {
+    name: entry.title,
+  });
+  entry.activationStatus = t('Showing controls for {name}', {
+    name: entry.title,
+  });
+  entry.activate = () => showControlsOf(entity);
+  return entry;
+}
+
 function publishEntity(entity) {
-  const entry = createTrackedOverlayEntry(entity);
+  const created = createTrackedOverlayEntry(entity);
+  const entry = created && withActivation(created, entity);
   if (!entry) {
     clearTrackedSource();
     return;
@@ -233,6 +305,38 @@ export function refreshTrackedReadout(entity) {
 /** Current tracked host entry id, used to resolve its actual painted rectangle. */
 export function getActiveTrackedReadoutId() {
   return _activeEntryId;
+}
+
+/**
+ * Let a click on the tracked box lead to its item's controls. `show`
+ * receives the item (`{layerId, id}`) when the box is clicked or activated
+ * from the map's action list; `canShow` says whether it has controls to
+ * show, and without them the box stays no click target. Neither may change
+ * tracking or the selection. The Context panel connects it; null
+ * disconnects.
+ * @param {{canShow?: Function, show: Function}|null} activation
+ * @returns {() => void} Disconnects this activation.
+ */
+export function setTrackedReadoutActivation(activation) {
+  _activation = typeof activation?.show === 'function' ? activation : null;
+  const connected = _activation;
+  if (_viewer) syncActiveEntity();
+  return () => {
+    if (_activation !== connected) return;
+    _activation = null;
+    if (_viewer) syncActiveEntity();
+  };
+}
+
+/**
+ * A pointer click on the painted box `entryId` (the overlay's hit test names
+ * it): its item's controls are shown, as the box's own activation does.
+ * @param {string} entryId
+ * @returns {boolean} Whether the controls were shown.
+ */
+export function activateTrackedReadout(entryId) {
+  if (!entryId || entryId !== _activeEntryId) return false;
+  return showControlsOf(activeEntity());
 }
 
 /** Static-context layers whose click selection publishes the readout card. */
@@ -290,6 +394,8 @@ export function initTrackedReadout(viewer) {
     'gev:awareness-subject-selected',
     _aircraftSelectedHandler,
   );
+  // The box's accessible name follows the page's language.
+  _localeChangeRemove = onLocaleChange(() => syncActiveEntity());
   syncActiveEntity();
   // Boot-verification contract: the track regression harness asserts this
   // exact line at init (dropped by the host migration; restored).
@@ -317,6 +423,8 @@ export function destroyTrackedReadout() {
   _contextSelectedHandler = null;
   _contextClearedHandler = null;
   _aircraftSelectedHandler = null;
+  _localeChangeRemove?.();
+  _localeChangeRemove = null;
   _selectedContext = null;
   clearTrackedSource();
   _overlayHost.setVisible(TRACKED_OVERLAY_SOURCE_ID, false);
