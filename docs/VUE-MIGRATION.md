@@ -124,12 +124,12 @@ context's place and layer chips) are `UiButton`s too; the key setup chip
 is still a plain button. `UiChip`
 is a non-interactive label chip, used by the voice card.
 The welcome card's buttons (SKIP, the three start tiles, BROWSE STORIES,
-BACK and the main NEXT / ENTER GOD MODE action) are ghost `UiButton`s:
+BACK and the main NEXT / ENTER KEYHOLE action) are ghost `UiButton`s:
 the start tiles are pressed toggles, and all but SKIP keep `aria-disabled`
 rather than `disabled`, so they stay focusable while the card is busy. Its
 tile, tip, Stories and arrow glyphs are `UiIcon`s with `:size="null"`, so
 first-run.css still sizes them (`src/ui/kit/welcomeControls.test.mjs` pins
-it). God mode's preview globe and callouts stay inline SVG drawings, and
+it). Default mode's preview globe and callouts stay inline SVG drawings, and
 its outbound links stay links.
 Every button in the Stories views (the Stories entry and its popup and
 toast, Explore, the Story screen, its header, rail, timeline and context
@@ -734,7 +734,8 @@ holds each class to its state and every stylesheet to the pattern.
   components are compiled by a test loader; component tests render with
   `@vue/test-utils` and `happy-dom`. `npm test` registers the loader; to run
   one file that reaches a component (including anything importing the
-  shell), use `node --import=./build/registerVue.js --test <file>`.
+  shell), use `node --import=./build/registerVue.js --test <file>` (add
+  `--import=./src/testSupport/loadCatalogs.mjs` when it switches language).
 - Never pass happy-dom nodes to `assert.equal` or `deepEqual`: a failure
   prints both operands, and a node reaches the whole page and window, which
   runs the process out of memory. Compare nodes with `assertSameNode()`
