@@ -91,7 +91,9 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
    * The orbital view's HUD: null outside a satellite subject. Shape:
    * `{ name, classLabel, altitudeM, velocityMps|null, latitude, longitude,
    *    zoom, zoomSteps: number[], maxZoom, footprintKm|null,
-   *    sensor: { label|null, swathKm, stripFraction|null, zoom|null }|null,
+   *    sensor: { label|null, swathKm, swathApprox, reachKm|null,
+   *      reachSide: 'both'|'right'|'left'|null, reachApprox, tasked,
+   *      zoomMode|null, zoom|null }|null,
    *    transition: { active, blurPx, lockTick },
    *    look: { offset, readout, swathScale, swathKm|null,
    *      focus: { key, label }|null }, trackUp, northDeg,
