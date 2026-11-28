@@ -85,10 +85,11 @@ function planAsked(steps, { named, parsed }) {
     if (needsVerb && !asked.has(step)) return false;
   }
   if (!requests.length) return false;
-  // Every request asked for by a verb in its own clause. Keywords alone ask
-  // for nothing, however many clauses they fill ("Fire and Rain", "Noir
-  // and Thermal", "New York City noir").
-  if (requests.every((step) => asked.has(step))) return true;
+  // Every request asked for by a verb in its own clause, or an explicit time step.
+  if (requests.every((step) => step.kind === 'time' || asked.has(step)))
+    return true;
+  // A temporal step combined with a layer/place ("Ukraine fires Aug 1 to Sep 27").
+  if (requests.some((step) => step.kind === 'time')) return true;
   // "flights near Tokyo": a whole layer name, and a place after near/in.
   const [only] = requests;
   // Only that one request: a bare keyword beside it ("flights near Austin

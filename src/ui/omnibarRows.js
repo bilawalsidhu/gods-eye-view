@@ -14,6 +14,7 @@ import { minPlaceChars } from '../search/placeSuggestions.js';
 import { shownLayerName } from './layerNames.js';
 import { featureGuideFor } from './omnibarGuide.js';
 import { enterDefault, isPlaceWord, orderForEnter } from './omnibarEnter.js';
+import { extractTimeClause } from './omnibarTime.js';
 import {
   hasActionVerb,
   isPanelText,
@@ -762,6 +763,8 @@ export function stepLabel(step) {
       return t('Nearest aircraft');
     case 'follow':
       return t('Follow {target}', { target: step.query.toUpperCase() });
+    case 'time':
+      return step.label || 'Timeline';
     default:
       return '';
   }
@@ -910,7 +913,11 @@ const guideRow = (key, guide, label, icon = 'east', flags = {}) => ({
  * it offers, and what may go to the place service.
  * @param {{layers?: Array<object>, isEntity?: (text: string) => boolean}} options
  */
-export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
+export function createOmnibar({
+  layers = [],
+  isEntity = () => false,
+  getTimeContext = () => ({}),
+} = {}) {
   const { matchLayers, matchLayersLoosely, all } = createLayerIndex(layers);
   const cache = new Map();
 
@@ -1500,6 +1507,64 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
       return { rows: list, defaultIndex: -1 };
     }
     const line = readLine(text);
+    const temporal = extractTimeClause(line, getTimeContext?.() || {});
+    if (temporal) {
+      const timeStep = temporal.time;
+      if (!temporal.rest) {
+        const row = {
+          key: `time:${timeStep.action}:${timeStep.atMs ?? timeStep.fromMs ?? 'live'}`,
+          kind: 'plan',
+          icon: timeStep.action === 'live' ? 'bolt' : 'schedule',
+          steps: [timeStep],
+          asked: true,
+          label:
+            timeStep.action === 'live'
+              ? 'Back to live'
+              : timeStep.action === 'range'
+                ? timeStep.label
+                : `Jump to ${timeStep.label}`,
+          hint: timeStep.action === 'live' ? 'Live' : 'Timeline',
+        };
+        const ordered = [row, askRow(text)];
+        return { rows: ordered, defaultIndex: 0 };
+      }
+      // Compound spatio-temporal query: "Ukraine fires Aug 1 to Sep 27",
+      // "Shibuya CCTV yesterday 5pm", or temporal entity search "UAL428 yesterday".
+      const restParsed = read(temporal.rest).parsed;
+      const seekAtMs = timeStep.atMs ?? timeStep.fromMs ?? null;
+      const foundRows = Array.isArray(context.found)
+        ? context.found.map((match) => ({
+            key: `found:${match.layerId}:${match.id}`,
+            kind: 'found',
+            icon: LOOKUP_ICONS[match.kind] || 'search',
+            match,
+            seekAtMs,
+            label: match.name || match.id,
+            hint: match.detail || timeStep.label,
+          }))
+        : [];
+      if (
+        !restParsed.question &&
+        !restParsed.sentence &&
+        restParsed.steps.length > 0
+      ) {
+        const steps = [...restParsed.steps, timeStep];
+        const plan = {
+          key: `plan:${JSON.stringify(steps)}`,
+          kind: 'plan',
+          icon: 'schedule',
+          steps,
+          asked: true,
+          label: steps.map(stepLabel).filter(Boolean).join(' · '),
+          hint: 'Timeline',
+        };
+        const ordered = [...foundRows, plan, askRow(text)];
+        return { rows: ordered, defaultIndex: 0 };
+      }
+      if (foundRows.length) {
+        return { rows: [...foundRows, askRow(text)], defaultIndex: 0 };
+      }
+    }
     const { parsed } = read(line);
     const enterContext = { named: Boolean(exactCommand(line)) };
     const finish = (list) => {
@@ -1738,10 +1803,30 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
     return { layer: layer.layer, minMagnitude };
   }
 
+  /**
+   * Like `lookupQuery`, also peeling an inline temporal clause ("UAL428 yesterday")
+   * so entity search queries the host for that exact target time.
+   * @returns {{text: string, atMs: number|null}|null}
+   */
+  function lookupTarget(typed) {
+    const line = readLine(String(typed || '').trim());
+    const temporal = extractTimeClause(line, getTimeContext?.() || {});
+    if (temporal) {
+      if (!temporal.rest) return null;
+      const stripped = lookupQuery(temporal.rest);
+      if (!stripped) return null;
+      const atMs = temporal.time.atMs ?? temporal.time.fromMs ?? null;
+      return { text: stripped, atMs };
+    }
+    const direct = lookupQuery(typed);
+    return direct ? { text: direct, atMs: null } : null;
+  }
+
   return {
     rows,
     placeQuery,
     lookupQuery,
+    lookupTarget,
     countRequest,
     matchLayers,
     /** The line as read: for tests and diagnostics. */

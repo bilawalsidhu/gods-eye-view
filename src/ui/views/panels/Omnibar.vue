@@ -17,6 +17,8 @@ import { useGlobeActionsStore } from '../../stores/globeActions.js';
 import { useLocationStore } from '../../stores/location.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
 import { useVoiceStore } from '../../stores/voice.js';
+import { useWorldTimeStore } from '../../stores/worldTime.js';
+import { useTimeZoneStore } from '../../stores/timeZone.js';
 import { worldClock } from '../../../time/worldClock.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -50,6 +52,24 @@ const PRESET_CITIES = Object.entries(CITY_POIS).map(([id, city]) => ({
 }));
 const voice = useVoiceStore();
 const entityCard = useEntityCardStore();
+const worldTime = useWorldTimeStore();
+const tz = useTimeZoneStore();
+/** While scrubbed into the past, the user can flip entity search between playhead and Live. */
+const searchAtLive = ref(false);
+watch(
+  () => worldTime.time.live,
+  (isLive) => {
+    if (isLive) searchAtLive.value = false;
+  },
+);
+const replayTimeBadge = computed(() => {
+  if (worldTime.time.live) return null;
+  const ms = worldTime.time.timeMs;
+  return {
+    short: tz.formatDate(ms),
+    full: `${tz.formatStamp(ms)} ${tz.labelAt(ms)}`,
+  };
+});
 
 const input = ref(null);
 const results = ref(null);
@@ -133,7 +153,11 @@ const suggester = createPlaceSuggester(
 // place service and count requests all come from it.
 const reader = computed(() => {
   void layerRevision.value;
-  return createOmnibar({ layers: controls.value?.layers() || [], isEntity });
+  return createOmnibar({
+    layers: controls.value?.layers() || [],
+    isEntity,
+    getTimeContext: () => ({ nowMs: worldClock.wallNow(), zone: tz.activeZone }),
+  });
 });
 
 /** Whether the text names something loaded on the map ("ISS"), to follow. */
@@ -189,14 +213,23 @@ const found = ref([]);
 const foundFor = ref('');
 let foundAbort = null;
 let foundTimer = null;
-/** Whether the line goes to the host's lookup. */
-const asksHost = (text) => typeof controls.value?.lookupEntities === 'function' && !voiceOn.value && Boolean(reader.value.lookupQuery(text));
-watch(query, (value) => {
+/** Whether the line goes to the host's lookup (including inline temporal searches like "UAL428 yesterday"). */
+const lookupTargetFor = (text) =>
+  typeof controls.value?.lookupEntities === 'function' && !voiceOn.value
+    ? reader.value.lookupTarget(text)
+    : null;
+const replayMinuteBucket = computed(() =>
+  worldTime.time.live || searchAtLive.value
+    ? 'live'
+    : Math.floor(worldTime.time.timeMs / 60_000),
+);
+watch([query, searchAtLive, replayMinuteBucket], ([value]) => {
   const text = value.trim();
   clearTimeout(foundTimer);
   foundAbort?.abort();
   foundAbort = null;
-  if (!asksHost(text)) {
+  const target = lookupTargetFor(text);
+  if (!target) {
     found.value = [];
     foundFor.value = '';
     return;
@@ -205,9 +238,13 @@ watch(query, (value) => {
     const controller = new AbortController();
     foundAbort = controller;
     try {
-      // A clock held in the past asks for things as they were then.
-      const at = worldClock.isLive() ? undefined : Math.round(worldClock.now());
-      const answer = await controls.value.lookupEntities({ text, at, signal: controller.signal });
+      // Explicit query date ("UAL428 yesterday") wins; otherwise use playhead unless Live override is active.
+      const at = Number.isFinite(target.atMs)
+        ? Math.round(target.atMs)
+        : worldTime.time.live || searchAtLive.value
+          ? undefined
+          : Math.round(worldTime.time.timeMs);
+      const answer = await controls.value.lookupEntities({ text: target.text, at, signal: controller.signal });
       if (controller.signal.aborted) return;
       found.value = lookupMatches(answer);
       foundFor.value = text;
@@ -864,6 +901,22 @@ async function runPlan(steps, current) {
       case 'follow':
         result = await run('track_entity', { query: step.query });
         break;
+      case 'time':
+        if (step.action === 'live') {
+          worldClock.goLive();
+        } else if (step.action === 'seek' && Number.isFinite(step.atMs)) {
+          worldClock.pause();
+          worldClock.seek(step.atMs);
+        } else if (
+          step.action === 'range' &&
+          Number.isFinite(step.fromMs) &&
+          Number.isFinite(step.toMs)
+        ) {
+          worldTime.requestWindow(step.fromMs, step.toMs, {
+            play: Boolean(step.play),
+          });
+        }
+        break;
     }
     // A superseded plan neither reports nor goes on.
     if (current !== generation) return;
@@ -928,6 +981,10 @@ async function choose(item, { viaKey = false } = {}) {
       // Context row picks it; one the layer had yet to load is picked there
       // already, with the camera centred on it, and only its card opens.
       if (!controls.value?.findLookedUp) throw new Error();
+      if (Number.isFinite(item.seekAtMs) && !Number.isFinite(item.match?.at)) {
+        worldClock.pause();
+        worldClock.seek(item.seekAtMs);
+      }
       const found = await controls.value.findLookedUp(item.match, { signal });
       if (current !== generation || signal.aborted || found?.reason === 'cancelled') return;
       // Nothing to pick at this time: the host's line says why, under the field.
@@ -1108,6 +1165,15 @@ function followFocus(event) {
 onUpdated(() => followFocus());
 
 
+function onFieldFocus() {
+  focused.value = true;
+  dismissed.value = false;
+  navigated.value = false;
+  inStrip.value = false;
+  layerRevision.value++;
+  globalThis.window?.dispatchEvent?.(new Event('gev:omnibar-focus'));
+}
+
 // Chips come and go as the text changes; the arrow keys stay on one that is
 // there, and leave the strip when it empties.
 watch(
@@ -1126,6 +1192,26 @@ watch(
     <div class="omnibar-field">
       <span class="omnibar-edge" aria-hidden="true"></span>
       <UiIcon class="omnibar-search-icon" name="search" :size="null" />
+      <UiButton
+        v-if="replayTimeBadge"
+        class="omnibar-time-pill"
+        :class="{ 'is-live-override': searchAtLive }"
+        :pressed="!searchAtLive"
+        :title="
+          searchAtLive
+            ? `Searching live · click to search at ${replayTimeBadge.full}`
+            : `Searching at ${replayTimeBadge.full} · click to search live`
+        "
+        :aria-label="
+          searchAtLive
+            ? 'Searching live'
+            : `Searching at ${replayTimeBadge.full}`
+        "
+        @mousedown.prevent
+        @click="searchAtLive = !searchAtLive"
+      >
+        {{ searchAtLive ? 'LIVE' : replayTimeBadge.short }}
+      </UiButton>
       <input
         ref="input"
         id="gev-omnibar-input"
@@ -1143,12 +1229,16 @@ watch(
         :aria-invalid="showFeedback ? 'true' : undefined"
         :aria-describedby="showFeedback ? 'omnibar-error' : undefined"
         :aria-label="t('Search places, layers and things on the map, or ask GEV')"
-        :placeholder="t('Search places, layers, flights… or ask GEV  ·  > for commands')"
+        :placeholder="
+          replayTimeBadge && !searchAtLive
+            ? `Search at ${replayTimeBadge.short}, or type a date…`
+            : t('Search places, layers, flights… or ask GEV  ·  > for commands')
+        "
         :value="query"
         @input="onInput"
         @compositionend="onInput"
         @keydown="onKeydown"
-        @focus="focused = true; dismissed = false; navigated = false; inStrip = false; layerRevision++"
+        @focus="onFieldFocus"
         @blur="focused = false"
       />
       <kbd class="omnibar-kbd" aria-hidden="true">{{ shortcut }}</kbd>
@@ -1157,6 +1247,25 @@ watch(
       </UiButton>
     </div>
     <div v-show="showResults" ref="results" class="omnibar-results" :class="{ 'has-feedback': showFeedback }">
+      <div v-if="replayTimeBadge && query.trim()" class="omnibar-time-banner">
+        <span>{{
+          searchAtLive
+            ? 'Searching Live now'
+            : `Searching at ${replayTimeBadge.full}`
+        }}</span>
+        <UiButton
+          class="omnibar-time-banner__toggle"
+          :pressed="searchAtLive"
+          @mousedown.prevent
+          @click="searchAtLive = !searchAtLive"
+        >
+          {{
+            searchAtLive
+              ? `Use ${replayTimeBadge.short}`
+              : 'Search live'
+          }}
+        </UiButton>
+      </div>
       <p id="omnibar-error" v-show="showFeedback" role="alert">{{ feedback }}</p>
     <ul v-if="open" id="gev-omnibar-list" class="omnibar-list" role="listbox" :aria-label="t('Suggestions')">
       <li v-if="strip" class="omnibar-strip" role="group" :aria-label="strip.title">
@@ -1242,6 +1351,51 @@ watch(
   color: rgba(199, 225, 231, 0.65);
   font-size: 1.1rem;
   pointer-events: none;
+}
+.omnibar-time-pill {
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 180, 90, 0.65);
+  border-radius: 4px;
+  background: rgba(255, 180, 90, 0.16);
+  color: #ffb45a;
+  font: 600 0.6rem/1 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.omnibar-time-pill.is-live-override {
+  border-color: rgba(0, 212, 255, 0.55);
+  background: rgba(0, 212, 255, 0.14);
+  color: #7ee8ff;
+}
+.omnibar-time-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 180, 90, 0.09);
+  color: rgba(255, 220, 178, 0.92);
+  font-size: 0.64rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.omnibar-time-banner__toggle {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 4px;
+  color: #fff;
+  font: 500 0.6rem/1.3 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.omnibar-time-banner__toggle:hover {
+  border-color: rgba(0, 212, 255, 0.6);
+  background: rgba(0, 212, 255, 0.14);
 }
 #gev-omnibar-input {
   flex: 1;
