@@ -43,6 +43,7 @@ import {
   transitModelSpec,
 } from '../../data/fleetModels.js';
 import { createFleetModelLayer } from '../../data/fleetModelInstances.js';
+import { MODEL_DISSOLVE_SHAPE_CHANGE_MS } from '../../data/iconTrueSize.js';
 import { groundVehiclePartState } from '../../data/modelPartDrivers.js';
 
 /** Layers built so far, so each one's draw sets have ids of their own. */
@@ -244,6 +245,8 @@ export function createRendering({ state, services, parts }) {
     item.color = marker.color;
     item.rotation = marker.rotation;
     item.show = marker.show;
+    if (entry.dissolve) item.dissolve = entry.dissolve;
+    else delete item.dissolve;
     return item;
   }
 
@@ -519,13 +522,7 @@ export function createRendering({ state, services, parts }) {
     entry.surfaceReady = !!known;
     entry.heightPending = !known;
     // A vehicle a first-person view rides keeps moving, unseen.
-    setShown(
-      entry,
-      !!known &&
-        vehicleInView(entry) &&
-        !entry.modelOwnsVisual &&
-        entry.key !== state._cockpitSubjectKey,
-    );
+    setShown(entry, Boolean(known) && markerShown(entry));
     if (known) {
       const p = entry.marker.position;
       const s = state._scratchCartesian;
@@ -915,9 +912,9 @@ export function createRendering({ state, services, parts }) {
         dirty.add(selected);
       }
     }
+    updateModels();
     flushMarkers();
     if (state._heightDirty.size) governorRequestRender('transit-height-batch');
-    updateModels();
     syncRenderHold();
   }
 
@@ -967,18 +964,27 @@ export function createRendering({ state, services, parts }) {
     });
   }
 
+  /** Whether an entry's badge should be drawn right now. */
+  function markerShown(entry) {
+    return Boolean(
+      vehicleInView(entry) &&
+      !entry.heightPending &&
+      entry.surfaceReady !== false &&
+      entry.key !== state._cockpitSubjectKey &&
+      (!entry.modelOwnsVisual || Boolean(entry.dissolve)),
+    );
+  }
+
   /** Hand an entry's visual back to its icon, unless a view rides it. */
   function handBack(entry) {
-    if (!entry.modelOwnsVisual) return;
+    if (!entry.modelOwnsVisual && !entry.dissolve) return;
     entry.modelOwnsVisual = false;
-    if (entry.marker)
-      setShown(
-        entry,
-        vehicleInView(entry) &&
-          !entry.heightPending &&
-          entry.surfaceReady !== false &&
-          entry.key !== state._cockpitSubjectKey,
-      );
+    const hadDissolve = Boolean(entry.dissolve);
+    entry.dissolve = undefined;
+    if (entry.marker) {
+      setShown(entry, markerShown(entry));
+      if (hadDissolve) markDirty(entry);
+    }
   }
 
   function updateModels() {
@@ -1021,6 +1027,16 @@ export function createRendering({ state, services, parts }) {
       }
       item.position = entry.marker.position;
       item.headingDeg = Number.isFinite(entry.courseDeg) ? entry.courseDeg : 0;
+      // Angular handoff from the 20 px round badge: swap when the vehicle's
+      // real length equals the badge diameter (add 20 / keep 16 / prewarm 12),
+      // keeping the badge fixed-size (no smooth-max) and models strictly 1.0x.
+      item.trueSizeM = item.spec?.length > 0 ? item.spec.length : 0;
+      item.symPx = MARKER_PIXEL_SIZE;
+      item.addPx = MARKER_PIXEL_SIZE;
+      item.keepPx = 16;
+      item.prewarmPx = 12;
+      item.matchSpriteScale = false;
+      item.dissolveMs = MODEL_DISSOLVE_SHAPE_CHANGE_MS;
       // A vehicle a first-person view rides draws no model: the camera is
       // inside it (cockpitSubject.js).
       item.show =
@@ -1037,8 +1053,12 @@ export function createRendering({ state, services, parts }) {
     for (const item of modelItems.values()) {
       const entry = item.entry;
       if (item.modelOwnsVisual) {
+        const nextDissolve = item.iconDissolve;
+        const dissolveChanged = entry.dissolve !== nextDissolve;
         entry.modelOwnsVisual = true;
-        setShown(entry, false);
+        entry.dissolve = nextDissolve;
+        setShown(entry, markerShown(entry));
+        if (dissolveChanged) markDirty(entry);
       } else handBack(entry);
     }
     if (fleetModels.settling) governorRequestRender('transit-models');
@@ -1051,7 +1071,10 @@ export function createRendering({ state, services, parts }) {
 
   /** Drop every model (layer disabled); `destroy` also lets their set go. */
   function stopModels(destroy = false) {
-    for (const item of modelItems.values()) item.entry.modelOwnsVisual = false;
+    for (const item of modelItems.values()) {
+      item.entry.modelOwnsVisual = false;
+      item.entry.dissolve = undefined;
+    }
     modelItems.clear();
     spareItems.clear();
     if (destroy) {
@@ -1160,16 +1183,7 @@ export function createRendering({ state, services, parts }) {
           placeSample(entry);
         }
       }
-      setShown(
-        entry,
-        Boolean(
-          !held &&
-          visible &&
-          !entry.heightPending &&
-          entry.surfaceReady !== false &&
-          !entry.modelOwnsVisual,
-        ),
-      );
+      setShown(entry, Boolean(!held && visible) && markerShown(entry));
       visibility.heightPending = !!entry.heightPending;
       visibility.surfaceReady = entry.surfaceReady ?? null;
       schedulePlayback(entry);

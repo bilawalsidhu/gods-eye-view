@@ -349,6 +349,7 @@
     "./render/stub/harness": "./src/render/stub/harness.js",
     "./render/motion": "./src/render/motion/iconMotion.js",
     "./render/iconSegment": "./src/data/iconSegment.js",
+    "./render/iconTrueSize": "./src/data/iconTrueSize.js",
     "./render/recession": "./src/render/recession.js",
     "./render/modelParts": "./src/render/modelParts.js",
     "./render/windStreamlines": "./src/layers/wind/streamlines.js",

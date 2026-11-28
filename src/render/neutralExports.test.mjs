@@ -27,6 +27,7 @@ const NEUTRAL = [
   './render/stub/harness',
   './render/motion',
   './render/iconSegment',
+  './render/iconTrueSize',
   './render/recession',
   './render/modelParts',
   './render/windStreamlines',

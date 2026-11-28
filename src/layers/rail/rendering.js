@@ -1,4 +1,5 @@
 import {
+  canvasOf,
   drawOf,
   findCamera,
   findFrame,
@@ -48,6 +49,11 @@ import {
   transitModelSpec,
 } from '../../data/fleetModels.js';
 import { createFleetModelLayer } from '../../data/fleetModelInstances.js';
+import {
+  MODEL_DISSOLVE_SHAPE_CHANGE_MS,
+  MODEL_HANDOFF_MIN_PREWARM_PX,
+  modelHandoffRangeM,
+} from '../../data/iconTrueSize.js';
 import { groundVehiclePartState } from '../../data/modelPartDrivers.js';
 
 /** How often the trains near enough for a model are gathered again (wall ms). */
@@ -214,6 +220,8 @@ export function createRendering({ state, services, parts }) {
     item.size[1] = marker.height;
     item.color = marker.color;
     item.show = marker.show;
+    if (entry.dissolve) item.dissolve = entry.dissolve;
+    else delete item.dissolve;
     return item;
   }
 
@@ -707,7 +715,7 @@ export function createRendering({ state, services, parts }) {
   function markerShown(entry) {
     return (
       categoryShown(entry) &&
-      !entry.modelOwnsVisual &&
+      (!entry.modelOwnsVisual || Boolean(entry.dissolve)) &&
       entry.key !== state._cockpitSubjectKey
     );
   }
@@ -949,9 +957,12 @@ export function createRendering({ state, services, parts }) {
 
   /** Hand a train's visual back to its icon. */
   function handBack(entry) {
-    if (!entry.modelOwnsVisual) return;
+    if (!entry.modelOwnsVisual && !entry.dissolve) return;
     entry.modelOwnsVisual = false;
+    const hadDissolve = Boolean(entry.dissolve);
+    entry.dissolve = undefined;
     setShown(entry, markerShown(entry));
+    if (hadDissolve) touch(entry);
   }
 
   function modelItem(entry, set) {
@@ -975,6 +986,16 @@ export function createRendering({ state, services, parts }) {
     }
     item.position = entry.marker.position;
     item.headingDeg = Number.isFinite(entry.courseDeg) ? entry.courseDeg : 0;
+    // Angular handoff from the 18 px round badge: swap when the train's drawn
+    // length reaches 18 px (keep 14 / prewarm 12), keeping the badge fixed-size
+    // and models strictly 1.0x with a 260 ms cross-fade.
+    item.trueSizeM = item.spec?.length > 0 ? item.spec.length : 0;
+    item.symPx = MARKER_PIXEL_SIZE;
+    item.addPx = MARKER_PIXEL_SIZE;
+    item.keepPx = 14;
+    item.prewarmPx = 12;
+    item.matchSpriteScale = false;
+    item.dissolveMs = MODEL_DISSOLVE_SHAPE_CHANGE_MS;
     // A train a first-person view rides draws no model: the camera is inside
     // it (cockpitSubject.js).
     item.show = categoryShown(entry) && entry.key !== state._cockpitSubjectKey;
@@ -997,13 +1018,27 @@ export function createRendering({ state, services, parts }) {
     next.clear();
     if (now - modelCandidatesAtMs >= MODEL_CANDIDATES_MS) {
       modelCandidatesAtMs = now;
-      const eye = cameraPose()?.position;
+      const pose = cameraPose();
+      const eye = pose?.position;
       const keepM = services.fleet.policy.keepM;
-      const limitSq = keepM * keepM * 1.44;
+      const viewportHeight = Number(canvasOf(state._viewer)?.clientHeight) || 0;
+      // Cover the longest train (~260 m) down to prewarmPx across any viewport/FOV.
+      const angularGatherM = modelHandoffRangeM(
+        260,
+        MODEL_HANDOFF_MIN_PREWARM_PX,
+        pose,
+        viewportHeight,
+      );
+      const gatherM = Math.max(keepM * 1.2, angularGatherM * 1.25, 6_000);
+      const limitSq = gatherM * gatherM;
       if (eye)
         for (const entry of state._trains.values()) {
           if (!entry.marker || !categoryShown(entry)) continue;
-          if (distanceSquared(eye, entry.marker.position) > limitSq) continue;
+          if (
+            !entry.modelOwnsVisual &&
+            distanceSquared(eye, entry.marker.position) > limitSq
+          )
+            continue;
           next.set(entry.key, modelItem(entry, set));
         }
     } else {
@@ -1019,8 +1054,12 @@ export function createRendering({ state, services, parts }) {
     for (const item of modelItems.values()) {
       const entry = item.entry;
       if (item.modelOwnsVisual) {
+        const nextDissolve = item.iconDissolve;
+        const dissolveChanged = entry.dissolve !== nextDissolve;
         entry.modelOwnsVisual = true;
-        setShown(entry, false);
+        entry.dissolve = nextDissolve;
+        setShown(entry, markerShown(entry));
+        if (dissolveChanged) touch(entry);
       } else handBack(entry);
     }
     if (fleetModels.settling) governorRequestRender('rail-models');
@@ -1028,7 +1067,10 @@ export function createRendering({ state, services, parts }) {
 
   /** Drop every model (layer disabled); `destroy` also removes the collection. */
   function stopModels(destroy = false) {
-    for (const item of modelItems.values()) item.entry.modelOwnsVisual = false;
+    for (const item of modelItems.values()) {
+      item.entry.modelOwnsVisual = false;
+      item.entry.dissolve = undefined;
+    }
     modelItems.clear();
     spareItems.clear();
     modelCandidatesAtMs = -Infinity;

@@ -24,6 +24,8 @@ own `.d.ts`:
   conformance harness;
 - `gods-eye-view/render/motion`: where a moving icon is drawn at a time;
 - `gods-eye-view/render/iconSegment`: icon motion segments;
+- `gods-eye-view/render/iconTrueSize`: true-size icon smooth-max, handoff
+  thresholds, wall-clock dissolve and far-zoom glyph/view cross-fade maths;
 - `gods-eye-view/render/recession`: how a set that recedes shrinks and
   fades its items toward the limb;
 - `gods-eye-view/render/windStreamlines`: the wind field's streamlines;
@@ -870,7 +872,8 @@ software rasterizer such as SwiftShader draws the glow line differently.
 It has only the members the scenes need.
 
 Some behaviour is only drawn, so the logic checks cannot see it: course
-easing (`courseGlide`), view sheets (`viewSheets`), and a hidden row keeping
+easing (`courseGlide`), view sheets (`viewSheets`), true-size icon handoffs
+(`iconTrueSize`), and a hidden row keeping
 its eased course. The stub keeps no drawn course. These checks still need
 scenes that capture an icon mid-turn or from an oblique angle. Height
 queries that count a set (`includeInHeightQueries`) are not checked either:

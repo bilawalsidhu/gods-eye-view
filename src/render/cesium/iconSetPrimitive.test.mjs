@@ -241,3 +241,63 @@ test('over-depth rows reject out-of-frustum log depths, guard globe depth at com
   });
   assert.equal(depthCmds.length, 0);
 });
+
+test('shader wires smooth-max true size, wall-clock dissolve, tint mix and view cross-fade', () => {
+  const source = fs.readFileSync(
+    new URL('./iconSetPrimitive.js', import.meta.url),
+    'utf8',
+  );
+  const [vertex, fragment] = source
+    .slice(source.indexOf('const VERTEX_SHADER'))
+    .split('const FRAGMENT_SHADER')
+    .map((shader) => shader.replace(/\/\/.*$/gm, ''));
+  assert.match(vertex, /in vec4 style4;/);
+  assert.match(vertex, /iconSmoothMax\(/);
+  assert.match(vertex, /iconDissolveAlpha\(u_wallTime,/);
+  assert.match(vertex, /iconTrueSizeTintMix\(/);
+  assert.match(vertex, /iconViewGlyphWeight\(/);
+  assert.match(fragment, /v_viewWeight/);
+  assert.match(fragment, /v_glyphUv/);
+  // Pick coverage: cross-fade runs in pick pass too, and pick proxies never flatten.
+  assert.doesNotMatch(vertex, /w < 0\.999 && u_pickPass <= 0\.5/);
+  assert.match(vertex, /v_proxy <= 0\.5 && !views &&/);
+});
+
+test('WebGL 1 keeps 13 vertex attributes and omits ICON_TRUE_SIZE / style4', () => {
+  const captured = [];
+  const fromCache = Cesium.ShaderProgram.fromCache;
+  Cesium.ShaderProgram.fromCache = ({
+    vertexShaderSource,
+    attributeLocations,
+  }) => {
+    const program = {
+      vertexDefines: vertexShaderSource.defines,
+      attributeLocations,
+      destroy() {},
+    };
+    captured.push(program);
+    return program;
+  };
+  try {
+    const p1 = new IconSetPrimitive({
+      set: createIconSet(),
+      renderTime: () => Cesium.JulianDate.now(),
+    });
+    p1._createCommands({ webgl2: false });
+    assert.equal(Object.keys(captured[0].attributeLocations).length, 13);
+    assert.equal('style4' in captured[0].attributeLocations, false);
+    assert.equal(captured[0].vertexDefines.includes('ICON_TRUE_SIZE'), false);
+
+    captured.length = 0;
+    const p2 = new IconSetPrimitive({
+      set: createIconSet(),
+      renderTime: () => Cesium.JulianDate.now(),
+    });
+    p2._createCommands({ webgl2: true });
+    assert.equal(Object.keys(captured[0].attributeLocations).length, 14);
+    assert.equal(captured[0].attributeLocations.style4, 13);
+    assert.equal(captured[0].vertexDefines.includes('ICON_TRUE_SIZE'), true);
+  } finally {
+    Cesium.ShaderProgram.fromCache = fromCache;
+  }
+});
