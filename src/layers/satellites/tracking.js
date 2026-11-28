@@ -125,6 +125,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
 
     // Invalidate the per-frame tracked-position cache (WS-D2)
     layerState._trackedFrameNumber = -1;
+    layerState._trackedCameraReadFrame = -1;
     layerState._trackedFrameGeo = null;
 
     // Remove the tracked dot and orbit path
@@ -578,6 +579,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
 
     layerState._trackedNorad = noradId;
     layerState._trackedFrameNumber = -1;
+    layerState._trackedCameraReadFrame = -1;
     layerState._trackedFrameGeo = null;
     parts.labels._syncIssOverlay();
 
@@ -656,7 +658,11 @@ export function createTracking({ state: layerState, services, parts, source }) {
     // rules at orbital distances. The carrier is what the tracked card reads
     // (its entity record).
     layerState._followTarget = entityFollowTarget(layerState._trackedEntity, {
-      position: trackedPosition,
+      position: () => {
+        layerState._trackedCameraReadFrame =
+          parts.rendering._drawnFrameNumber();
+        return trackedPosition();
+      },
       frame: 'autodetect',
       viewFrom,
     });

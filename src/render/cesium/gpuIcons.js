@@ -369,6 +369,8 @@ export function createGpuIcons({
       cull: () => spec.horizonCull === true,
       recede: () => spec.recede,
       translucent: () => spec.blend === 'translucent',
+      blend: () => spec.blend,
+      drawOrder: () => spec.drawOrder ?? 0,
       views: () => (record.views ? (viewsOf(record.views) ?? null) : null),
       // Picked as the draw port's other items are: `{set, id, meta}` as
       // the item now is, hidden row by row for drill picks.

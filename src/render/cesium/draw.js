@@ -1176,7 +1176,8 @@ export function createCesiumDraw({
         showHosts(record);
         // No longer culled: what the cull hid comes back.
         if (culled && !spec.horizonCull) uncull(record);
-        if ((spec.drawOrder ?? 0) !== drawOrder) orderHosts(true);
+        if ((spec.drawOrder ?? 0) !== drawOrder || spec.blend !== blend)
+          orderHosts(true);
         requestRender();
       },
       size: () => items.size,
@@ -1371,6 +1372,9 @@ export function createCesiumDraw({
     // see them, so there is nothing to see through.
     record.pickIds = [];
     replaceHost(record, record.gpu.host);
+    // Surface GPU icon sets (drawOrder < 0) render without depth writes in
+    // ascending order, so promoting an existing surface set re-sorts its slot.
+    if ((record.spec.drawOrder ?? 0) < 0) orderHosts(true);
     return true;
   }
 
@@ -1483,8 +1487,29 @@ export function createCesiumDraw({
    * items in different view frustums stack nearer frustum first.
    * @param {boolean} [changed]
    */
+  /**
+   * Whether GPU icon sets with `drawOrder < 0` can run on the depth-texture
+   * log-depth surface path (matching `IconSetPrimitive` and Cesium's
+   * `Scene.prototype.updateFrameState` log-depth check, which disables log
+   * depth on orthographic frustums).
+   */
+  function surfaceDepthSupported() {
+    if (scene.context?.depthTexture === false) return false;
+    if (scene.logarithmicDepthBuffer === false) return false;
+    const frustum = scene.camera?.frustum;
+    if (
+      frustum instanceof Cesium.OrthographicFrustum ||
+      frustum instanceof Cesium.OrthographicOffCenterFrustum
+    )
+      return false;
+    return true;
+  }
+  let lastSurfaceDepthSupported = surfaceDepthSupported();
+
   function orderHosts(changed = false) {
     if (!live()) return;
+    const surfaceSupported = surfaceDepthSupported();
+    lastSurfaceDepthSupported = surfaceSupported;
     let ordered = changed;
     for (const record of sets.values())
       if ((record.spec.drawOrder ?? 0) !== 0) ordered = true;
@@ -1496,11 +1521,33 @@ export function createCesiumDraw({
       if (slot >= 0) placed.push({ record, slot });
     }
     const slots = placed.map(({ slot }) => slot).sort((a, b) => a - b);
-    const wanted = [...placed].sort(
-      (a, b) =>
+    // Surface GPU icon sets (drawOrder < 0, default or translucent blend) on
+    // depth-texture log-depth scenes render and pick with depthMask: false in
+    // Pass.OPAQUE (so PickDepth ignores icons and orbital 3D models/satellites
+    // stay in front); they draw last in ascending drawOrder (ties: later-made
+    // first so earlier-made paints/picks on top). Without depthTexture or log
+    // depth (including orthographic frustums), or with opaque/additive blend,
+    // GPU sets keep standard descending drawOrder.
+    const isSurfaceGpu = (record) =>
+      surfaceSupported &&
+      Boolean(record.gpu) &&
+      (record.spec.drawOrder ?? 0) < 0 &&
+      record.spec.blend !== 'opaque' &&
+      record.spec.blend !== 'additive';
+    const wanted = [...placed].sort((a, b) => {
+      const aSurf = isSurfaceGpu(a.record);
+      const bSurf = isSurfaceGpu(b.record);
+      if (aSurf !== bSurf) return aSurf ? 1 : -1;
+      if (aSurf)
+        return (
+          (a.record.spec.drawOrder ?? 0) - (b.record.spec.drawOrder ?? 0) ||
+          b.record.seq - a.record.seq
+        );
+      return (
         (b.record.spec.drawOrder ?? 0) - (a.record.spec.drawOrder ?? 0) ||
-        a.record.seq - b.record.seq,
-    );
+        a.record.seq - b.record.seq
+      );
+    });
     if (wanted.every(({ slot }, i) => slot === slots[i])) return;
     // Each slot, lowest first, takes its host by trading places with the
     // host in it (taken out and put back, not destroyed): what lies between
@@ -6429,6 +6476,8 @@ export function createCesiumDraw({
     building: () => anySet((record) => record.pending),
     /** Each frame, before it draws: the horizon cull. */
     beforeRender() {
+      if (surfaceDepthSupported() !== lastSurfaceDepthSupported)
+        orderHosts(true);
       pulsing = runPulses();
       cullHorizon();
       clusterIcons();

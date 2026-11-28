@@ -252,6 +252,7 @@ export function createCockpitSubject({ state: layerState, parts }) {
       if (!layerState._enabled || layerState._trackedNorad === null)
         return null;
       if (!parts.tracking._getTrackedFramePosition()) return null;
+      layerState._trackedCameraReadFrame = parts.rendering._drawnFrameNumber();
       const { x, y, z } = layerState._trackedFrameCartesian;
       const out = result ?? {};
       out.x = x;
