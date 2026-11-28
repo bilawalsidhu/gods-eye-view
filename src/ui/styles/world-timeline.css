@@ -167,8 +167,30 @@ body.cockpit-mode #world-timeline {
 }
 
 .wt-left {
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
+}
+
+.is-flank .wt-left {
+  gap: 5px;
+}
+
+.is-flank .wt-clock-time {
+  font-size: 16.5px;
+}
+
+.is-flank .wt-clock-sub {
+  font-size: 10px;
+}
+
+.is-flank .wt-key {
+  width: 26px;
+  height: 26px;
+}
+
+.is-flank .wt-chip {
+  padding: 0 6px;
+  font-size: 10px;
 }
 
 .wt-right {
@@ -181,7 +203,35 @@ body.cockpit-mode #world-timeline {
   gap: 2px;
 }
 
-/* ── The clock ── */
+/* ── The clock + clickable zone pill ── */
+.wt-clock-wrap {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.wt .wt-tz-pill {
+  flex: none;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid rgba(123, 189, 211, 0.28);
+  border-radius: 3px;
+  background: rgba(123, 189, 211, 0.08);
+  color: var(--wt-ink);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.wt .wt-tz-pill:hover {
+  border-color: var(--wt-tense);
+  color: #fff;
+  background: color-mix(in srgb, var(--wt-tense) 18%, transparent);
+}
+
 .wt .wt-clock {
   display: flex;
   flex: none;
@@ -461,8 +511,8 @@ body.cockpit-mode #world-timeline {
 .wt-scope {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 0 4px 0 8px;
+  gap: 1px;
+  padding: 0 4px 0 6px;
   min-width: 0;
 }
 
@@ -471,8 +521,8 @@ body.cockpit-mode #world-timeline {
   flex: 1 1 auto;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  min-width: 24px;
+  gap: 4px;
+  min-width: 28px;
   height: 100%;
   color: var(--wt-dim);
   white-space: nowrap;
@@ -511,11 +561,11 @@ body.cockpit-mode #world-timeline {
 .wt .wt-scope-step,
 .wt .wt-scope-x {
   flex: none;
-  width: 22px;
+  width: 17px;
   height: 100%;
   max-height: var(--wt-control);
   color: var(--wt-dim);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1;
 }
 
@@ -1193,7 +1243,17 @@ body.cockpit-mode #world-timeline {
   left: 0;
 }
 
-.wt-menu--speed,
+.wt-menu--speed {
+  left: 228px;
+  max-width: calc(100% - 228px);
+}
+
+.is-stack .wt-menu--speed,
+.is-phone .wt-menu--speed {
+  left: 0;
+  max-width: 100%;
+}
+
 .wt-menu--range {
   right: 0;
 }
@@ -1388,9 +1448,12 @@ body:is([data-world-timeline='flank'], [data-world-timeline='stack'], [data-worl
   align-self: stretch;
 }
 
-:is(.is-phone, .is-stack).is-rest .wt-clock {
+:is(.is-phone, .is-stack).is-rest .wt-clock-wrap {
   grid-row: 1;
   grid-column: 1;
+}
+
+:is(.is-phone, .is-stack).is-rest .wt-clock {
   padding: 0;
 }
 
@@ -1410,19 +1473,66 @@ body:is([data-world-timeline='flank'], [data-world-timeline='stack'], [data-worl
   background: rgba(4, 8, 12, 0.9);
 }
 
-.is-phone.is-engaged .wt-clock {
+.is-phone.is-engaged .wt-clock-wrap {
   grid-area: clock;
   justify-self: start;
+  min-width: 0;
+  gap: 4px;
+}
+
+.is-phone.is-engaged .wt-clock {
   padding: 0;
+  gap: 6px;
 }
 
 .is-phone.is-engaged .wt-clock-time {
-  font-size: 24px;
+  font-size: 19px;
+}
+
+.is-phone.is-engaged .wt-clock-sub {
+  font-size: 10px;
+}
+
+.is-phone.is-engaged .wt-tense {
+  min-width: 0;
+  padding: 3px 5px;
+  font-size: 9.5px;
+}
+
+.is-phone.is-engaged .wt-tz-pill {
+  padding: 0 4px;
+  font-size: 9px;
 }
 
 .is-phone.is-engaged .wt-live {
   grid-area: live;
   justify-self: end;
+  padding: 0 7px;
+  gap: 4px;
+  font-size: 10.5px;
+}
+
+.wt .wt-phone-search {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(123, 189, 211, 0.3);
+  border-radius: 3px;
+  color: var(--wt-ink);
+}
+
+.wt .wt-phone-search svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+.is-phone.is-engaged .wt-phone-search {
+  grid-area: live;
+  justify-self: end;
+  margin-right: 60px;
 }
 
 #world-timeline.is-phone.is-engaged .wt-key--play {
@@ -1528,11 +1638,6 @@ body:is([data-world-timeline='flank'], [data-world-timeline='stack'], [data-worl
   overflow-y: auto;
 }
 
-/* The sheet takes the voice dock's place while it is up. */
-body[data-world-timeline='phone-sheet'] :is(#command-dock, #gev-omnibar) {
-  display: none !important;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .is-live .wt-dot,
   .wt-wait {
@@ -1545,13 +1650,31 @@ body[data-world-timeline='phone-sheet'] :is(#command-dock, #gev-omnibar) {
   }
 }
 
-/* A phone's time sheet is a mode of its own: the search steps aside while it
-   is open, and comes back with DONE or LIVE. */
+/* A phone's time sheet is a mode of its own: the search fades aside smoothly
+   while it is open, and returns via the sheet's search button, DONE, or LIVE. */
 body[data-world-timeline='phone-sheet'] #gev-omnibar,
 body[data-world-timeline='phone-sheet'] #command-dock {
   opacity: 0;
   pointer-events: none;
   transition: opacity 160ms ease;
+}
+
+/* Keep Omnibar autocomplete results and inline cards cleanly above the
+   timeline deck on desktop/tablet so they never cover the scrubber track.
+   Note: #gev-omnibar uses transform:translateX(-50%) so descendants position
+   relative to #gev-omnibar (whose bottom is --omnibar-dock-raised + 11px). */
+body:is([data-world-timeline='flank'], [data-world-timeline='stack'])
+  #gev-omnibar
+  .omnibar-results {
+  bottom: calc(
+    var(--world-timeline-top, 128px) - var(--omnibar-dock-raised, 74px) - 2px
+  ) !important;
+  max-height: min(
+    360px,
+    max(120px, calc(100dvh - var(--world-timeline-top, 128px) - 104px))
+  ) !important;
+  border-radius: 14px !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
 }
 
 /* Where the bar has one control row (the deck, under the dock, a tablet's
@@ -1569,40 +1692,175 @@ body[data-world-timeline='phone-sheet'] #command-dock {
   flex: none;
 }
 
-/* How much there was, as time passed: the busiest observed layer's count,
-   drawn under the ticks across the track. */
+/* Single-layer gutter label (Core standalone clean view) */
+.wt .wt-scope-single {
+  display: inline-flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0 8px;
+  color: var(--wt-ink);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wt .wt-scope-single:hover {
+  color: #fff;
+  background: rgba(123, 189, 211, 0.1);
+}
+
+/* Left-edge reach start date */
+.wt-reach-from {
+  position: absolute;
+  top: 3px;
+  left: 5px;
+  z-index: 1;
+  color: rgba(222, 240, 247, 0.78);
+  font-size: 10px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  pointer-events: none;
+}
+
+/* Activity sparkline, aircraft altitude profile, & SI TimelineOverlay */
 .wt-activity {
   position: absolute;
   right: 0;
   bottom: 9px;
   left: 0;
   width: 100%;
-  height: 18px;
+  height: 22px;
   overflow: visible;
   pointer-events: none;
 }
 
 .wt-activity-area {
-  fill: color-mix(in srgb, var(--wt-tense) 16%, transparent);
+  fill: color-mix(in srgb, var(--wt-tense) 15%, transparent);
 }
 
 .wt-activity-line {
   fill: none;
-  stroke: color-mix(in srgb, var(--wt-tense) 80%, white);
-  stroke-width: 1.25px;
+  stroke: color-mix(in srgb, var(--wt-tense) 82%, white);
+  stroke-width: 1.3px;
   stroke-linejoin: round;
+}
+
+.wt-activity.is-altitude .wt-activity-area {
+  fill: rgba(110, 224, 255, 0.16);
+}
+
+.wt-activity.is-altitude .wt-activity-line {
+  stroke: rgba(160, 236, 255, 0.92);
+}
+
+.wt-overlay-band {
+  fill: rgba(160, 205, 222, 0.18);
+}
+
+.wt-overlay-baseline {
+  fill: none;
+  stroke: rgba(210, 232, 242, 0.55);
+  stroke-width: 1px;
+  stroke-dasharray: 3 3;
+}
+
+.wt-overlay-surge {
+  fill: rgba(255, 160, 64, 0.36);
 }
 
 .wt-activity-label {
   position: absolute;
-  top: 2px;
-  right: 6px;
-  font: 500 9px/1 var(--wt-mono, ui-monospace, monospace);
+  bottom: 11px;
+  left: 6px;
+  z-index: 1;
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: rgba(4, 8, 12, 0.78);
+  font: 500 9px/1.2 var(--font-mono, 'JetBrains Mono', ui-monospace, monospace);
   letter-spacing: 0.08em;
-  color: var(--wt-dim, rgba(219, 232, 239, 0.55));
+  color: rgba(219, 232, 239, 0.78);
   pointer-events: none;
 }
 
 .is-rest :is(.wt-activity, .wt-activity-label) {
   display: none;
+}
+
+/* Typed pins: anomaly (amber), Truth A pass-predicted (hollow ring), Truth B pass-published (solid) */
+.wt-pin.is-anomaly {
+  background: linear-gradient(transparent 20%, rgba(255, 170, 68, 0.85));
+}
+
+.wt-pin.is-anomaly b {
+  border-color: #ffb45a;
+  background: #ffb45a;
+  color: #05090d;
+}
+
+.wt-pin.is-hollow {
+  background: linear-gradient(transparent 30%, rgba(160, 205, 222, 0.45));
+}
+
+.wt-pin.is-hollow b {
+  border: 1.5px dashed rgba(196, 226, 240, 0.9);
+  background: rgba(4, 8, 12, 0.94);
+  color: rgba(196, 226, 240, 0.92);
+}
+
+.wt-pin.is-published {
+  background: linear-gradient(transparent 20%, rgba(0, 212, 255, 0.85));
+}
+
+.wt-pin.is-published b {
+  border-color: #00d4ff;
+  background: #00d4ff;
+  color: #05090d;
+}
+
+/* Overlay verdict badge & active pin action button */
+.wt-verdict {
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+}
+
+.wt-verdict.is-alert,
+.wt-verdict.is-warn {
+  background: rgba(255, 180, 90, 0.22);
+  border: 1px solid rgba(255, 180, 90, 0.65);
+  color: #ffb45a;
+}
+
+.wt-verdict.is-good {
+  background: rgba(0, 212, 255, 0.2);
+  border: 1px solid rgba(0, 212, 255, 0.6);
+  color: #7ee8ff;
+}
+
+.wt-verdict.is-neutral {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.wt .wt-pin-action {
+  padding: 3px 8px;
+  border-radius: 2px;
+  background: #fff;
+  color: #05090d;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+
+.wt-lane.is-pinned .wt-lane-name {
+  color: var(--wt-tense);
 }

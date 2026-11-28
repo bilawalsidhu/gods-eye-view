@@ -23,6 +23,7 @@ import { t } from '../../../i18n/index.js';
 import { worldClock } from '../../../time/worldClock.js';
 import { useWorldTimeStore } from '../../stores/worldTime.js';
 import { useEntityCardStore } from '../../stores/entityCard.js';
+import { formatWall24, useTimeZoneStore } from '../../stores/timeZone.js';
 import { vRootClass } from '../../rail/rootClass.js';
 import { journeyMoments } from '../../../time/journeyMoments.js';
 import { createSoftFollow } from '../../../time/softFollow.js';
@@ -37,8 +38,9 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
 const store = useWorldTimeStore();
-const { time } = storeToRefs(store);
+const { time, overlay, pinnedSparklineLayer, windowRequest } = storeToRefs(store);
 const cards = useEntityCardStore();
+const tz = useTimeZoneStore();
 
 // Rendered on a server too (Core's tests): no window there.
 const win0 = globalThis.window;
@@ -62,8 +64,11 @@ const LANES = {
   'gnss-integrity': { label: 'GPS JAMMING', kind: 'frames', order: 6.5, source: 'Aircraft navigation integrity, 6-hour windows' },
   'local-firms': { label: 'FIRES', kind: 'frames', order: 6.6, source: 'Satellite fire detections, hourly' },
   firms: { label: 'FIRES', kind: 'frames', order: 6.6, source: 'Satellite fire detections, hourly' },
+  'fire-perimeters': { label: 'PERIMETERS', kind: 'frames', order: 6.65, source: 'Wildfire burn perimeters' },
   wind: { label: 'WIND', kind: 'frames', order: 6.7, source: 'Model runs, hourly steps' },
+  'air-quality': { label: 'AIR QUALITY', kind: 'frames', order: 6.75, source: 'Air quality grid' },
   'weather-cyclones': { label: 'CYCLONES', kind: 'events', order: 6.8, source: 'Advisories' },
+  cctv: { label: 'CCTV', kind: 'frames', order: 6.9, source: 'Archived camera frames' },
   'ais-live-vessels': { label: 'VESSELS', kind: 'observed', order: 3, source: 'AIS positions' },
   'rocket-launches': { label: 'LAUNCHES', kind: 'events', order: 9, source: 'Launch schedule' },
 };
@@ -178,7 +183,7 @@ const width = computed(() => Math.min(1180, vw.value - 48));
 const layout = computed(() => {
   if (phone.value) return 'phone';
   if (variant === 'under') return 'under';
-  const need = coarse.value ? 392 : 344;
+  const need = coarse.value ? 404 : 368;
   if (dock.value && (width.value - dock.value.width - 24) / 2 >= need) return 'flank';
   return 'stack';
 });
@@ -210,11 +215,11 @@ function pinSpeed() {
   if (!speedPinned.value) speedIndex.value = autoSpeed(win.value.length);
   applyRate();
 }
-function setLength(length, anchorMs, share) {
+function setLength(length, anchorMs, share, { keepRate = false } = {}) {
   const next = Math.min(maxLength.value, Math.max(MIN_LENGTH, length));
   const end = anchorMs + (1 - share) * next;
   win.value = { length: next, end: end >= nowMs() + next * 0.04 && !future.value ? null : end };
-  pinSpeed();
+  if (!keepRate) pinSpeed();
 }
 function setRange(key) {
   menu.value = null;
@@ -313,6 +318,9 @@ const sources = computed(() => {
       return {
         ...source,
         ...lane,
+        ...(source.label ? { label: source.label } : {}),
+        ...(source.kind ? { kind: source.kind } : {}),
+        ...(source.sourceLabel ? { source: source.sourceLabel } : {}),
         end,
         spacing,
         archive: archive !== null && archive < source.start ? archive : null,
@@ -334,10 +342,23 @@ const observed = computed(() => {
 // As far back as anything on reaches, loaded or in the archive.
 const floor = computed(() => {
   const list = observed.value.map((source) => source.archive ?? source.start);
-  return list.length ? Math.min(...list) : nowMs() - 30 * DAY;
+  if (list.length) return Math.min(...list);
+  const all = sources.value.map((source) => source.archive ?? source.start);
+  return all.length ? Math.min(...all) : nowMs() - DAY;
 });
-const maxAgo = computed(() => Math.max(30 * DAY, nowMs() - floor.value));
+const maxAgo = computed(() => Math.max(HOUR, nowMs() - floor.value));
 const maxLength = computed(() => maxAgo.value * 1.08);
+/** Only show the logarithmic HOW FAR BACK strip when real coverage exceeds 7 days. */
+const showReach = computed(() => engaged.value && maxAgo.value > 7 * DAY);
+/** Presets clamped to the real coverage span so Core stays lean and honest. */
+const visibleRanges = computed(() =>
+  RANGES.filter((range) => range.length <= maxLength.value),
+);
+const visibleSpeeds = computed(() =>
+  SPEEDS.map((entry, index) => ({ ...entry, index })).filter(
+    (entry) => entry.index <= 2 || entry.rate * 60_000 <= maxLength.value * 4,
+  ),
+);
 // The one strip of the bar: each stretch says how many of those layers have
 // data there. All of them: solid. Some: hatched. None: empty.
 const strip = computed(() => {
@@ -426,7 +447,7 @@ const laneInfo = computed(() => {
       if (frame) rows.push(`Showing the ${clockOf(frame)} picture`);
     }
     if (lane.archive !== null)
-      rows.push(`Hosted archive from ${dateOf(lane.archive)} (hollow bar): not loaded in this build`);
+      rows.push(`Archive from ${dateOf(lane.archive)} (hollow bar)`);
   }
   const nearest = lane.missing ? Math.min(Math.min(lane.end, nowMs()), Math.max(lane.start, at)) : null;
   return { ...lane, rows, nearest };
@@ -483,7 +504,7 @@ const gap = computed(() => {
   );
   return {
     text: archived
-      ? `${names}: IN THE HOSTED ARCHIVE HERE, NOT LOADED IN THIS BUILD`
+      ? `${names}: ARCHIVED RANGE NOT LOADED HERE`
       : missing.length === list.length
         ? 'NOTHING RECORDED AT THIS TIME'
         : `NO ${names} AT THIS TIME`,
@@ -498,53 +519,32 @@ const marks = computed(() => {
     .map((mark) => ({ ...mark, left: place(mark.time) }));
 });
 
-// ── Saying a time ───────────────────────────────────────────────────────
-// Local time first, as the person's own clock says it; UTC beside it.
+// ── Saying a time (Place-Local / UTC / Viewer via shared timeZone store) ──
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const two = (n) => String(n).padStart(2, '0');
-const hourFormat = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
-const secondFormat = new Intl.DateTimeFormat([], {
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  timeZoneName: 'short',
-});
-const clockOf = (ms) => hourFormat.format(ms).toUpperCase().replace(':00', '');
-const utcOf = (ms) => {
-  const d = new Date(ms);
-  return `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}Z`;
-};
-const dayOf = (ms) => {
-  const d = new Date(ms);
-  return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
-};
-const dateOf = (ms) => {
-  const d = new Date(ms);
-  const year = d.getFullYear() === new Date(nowMs()).getFullYear() ? '' : ` ${d.getFullYear()}`;
-  return `${dayOf(ms)}${year}`;
-};
-const stamp = (ms) =>
-  new Date(ms).toDateString() === new Date(nowMs()).toDateString()
-    ? clockOf(ms)
-    : `${dateOf(ms)}, ${clockOf(ms)}`;
+const clockOf = (ms) => tz.formatTime(ms);
+const utcOf = (ms) => `${formatWall24(ms, { timeZone: 'UTC' })}Z`;
+const dayOf = (ms) => tz.formatDate(ms, nowMs());
+const dateOf = (ms) => tz.formatDate(ms, nowMs());
+const stamp = (ms) => tz.formatStamp(ms, nowMs());
 
 // ── The ruler ───────────────────────────────────────────────────────────
 const STEPS = [MIN, 5 * MIN, 15 * MIN, HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR];
 const MINORS = { [MIN]: 4, [5 * MIN]: 5, [15 * MIN]: 3, [HOUR]: 4, [3 * HOUR]: 3, [6 * HOUR]: 6, [12 * HOUR]: 4 };
 const ruler = computed(() => {
+  void tz.activeZone;
   const { start, end } = view.value;
   const want = (win.value.length / Math.max(1, trackW.value)) * (coarse.value ? 112 : 96);
   const ticks = [];
   const fixed = STEPS.find((each) => each >= want);
   if (fixed) {
-    // Whole steps of the person's own clock, not of UTC's.
-    const offset = new Date(start).getTimezoneOffset() * MIN;
+    // Align ruler steps & midnight dividers to the active display timezone.
+    const offsetMs = tz.offsetMsAt((start + end) / 2);
     const minor = fixed / MINORS[fixed];
-    for (let ms = Math.ceil((start - offset) / minor) * minor + offset; ms <= end; ms += minor) {
-      const local = ms - offset;
-      const major = local % fixed === 0;
-      const midnight = local % DAY === 0;
+    for (let ms = Math.ceil((start + offsetMs) / minor) * minor - offsetMs; ms <= end; ms += minor) {
+      const zoned = ms + offsetMs;
+      const major = Math.abs(zoned % fixed) < 1;
+      const midnight = Math.abs(((zoned % DAY) + DAY) % DAY) < 1;
       ticks.push({
         ms,
         left: place(ms),
@@ -556,44 +556,48 @@ const ruler = computed(() => {
     return ticks;
   }
   const days = want / DAY;
-  const from = new Date(start);
   if (days <= 14) {
     const every = days <= 1 ? 1 : days <= 2 ? 2 : days <= 7 ? 7 : 14;
-    const each = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+    let cur = tz.midnightMs(start);
     const minors = (DAY / win.value.length) * trackW.value >= 5;
-    for (; each.getTime() <= end; each.setDate(each.getDate() + 1)) {
-      const ms = each.getTime();
-      const count = Math.round((ms - each.getTimezoneOffset() * MIN) / DAY);
-      const major = count % every === 0;
-      if (ms < start || (!major && !minors)) continue;
-      ticks.push({ ms, left: place(ms), major, midnight: major, label: major ? dayOf(ms) : '' });
+    let guard = 0;
+    while (cur <= end && guard < 400) {
+      guard += 1;
+      const count = Math.round((cur + tz.offsetMsAt(cur)) / DAY);
+      const major = ((count % every) + every) % every === 0;
+      if (cur >= start && (major || minors)) {
+        ticks.push({ ms: cur, left: place(cur), major, midnight: major, label: major ? dayOf(cur) : '' });
+      }
+      // Step to next wall midnight cleanly across DST transitions.
+      cur = tz.midnightMs(cur + DAY + 3 * HOUR);
     }
     return ticks;
   }
+  const from = new Date(start);
   if (days <= 183) {
     const every = days <= 31 ? 1 : days <= 92 ? 3 : 6;
-    const each = new Date(from.getFullYear(), from.getMonth(), 1);
-    for (; each.getTime() <= end; each.setMonth(each.getMonth() + 1)) {
-      const ms = each.getTime();
-      const major = each.getMonth() % every === 0;
+    const each = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), 1));
+    for (; each.getTime() <= end; each.setUTCMonth(each.getUTCMonth() + 1)) {
+      const ms = each.getTime() - tz.offsetMsAt(each.getTime());
+      const major = each.getUTCMonth() % every === 0;
       if (ms < start) continue;
       ticks.push({
         ms,
         left: place(ms),
         major,
         midnight: major,
-        label: major ? (each.getMonth() === 0 ? String(each.getFullYear()) : MONTHS[each.getMonth()]) : '',
+        label: major ? (each.getUTCMonth() === 0 ? String(each.getUTCFullYear()) : MONTHS[each.getUTCMonth()]) : '',
       });
     }
     return ticks;
   }
   const every = days <= 366 ? 1 : days <= 732 ? 2 : 5;
-  const each = new Date(from.getFullYear(), 0, 1);
-  for (; each.getTime() <= end; each.setFullYear(each.getFullYear() + 1)) {
-    const ms = each.getTime();
-    const major = each.getFullYear() % every === 0;
+  const each = new Date(Date.UTC(from.getUTCFullYear(), 0, 1));
+  for (; each.getTime() <= end; each.setUTCFullYear(each.getUTCFullYear() + 1)) {
+    const ms = each.getTime() - tz.offsetMsAt(each.getTime());
+    const major = each.getUTCFullYear() % every === 0;
     if (ms < start) continue;
-    ticks.push({ ms, left: place(ms), major, midnight: major, label: major ? String(each.getFullYear()) : '' });
+    ticks.push({ ms, left: place(ms), major, midnight: major, label: major ? String(each.getUTCFullYear()) : '' });
   }
   return ticks;
 });
@@ -651,11 +655,8 @@ const reachUp = () => (reaching = false);
 
 // ── The clock ───────────────────────────────────────────────────────────
 const clock = computed(() => {
+  void tz.activeZone;
   const ms = time.value.timeMs;
-  const d = new Date(ms);
-  const parts = Object.fromEntries(
-    secondFormat.formatToParts(ms).map((part) => [part.type, part.value]),
-  );
   const offset = ms - nowMs();
   const abs = Math.abs(offset);
   let ago = '';
@@ -666,13 +667,25 @@ const clock = computed(() => {
     else if (abs < 730 * DAY) ago = `${Math.floor(abs / (30.44 * DAY))} MO`;
     else ago = `${(abs / (365.25 * DAY)).toFixed(1)} Y`;
   }
+  const zone = tz.labelAt(ms);
+  const secondary = tz.secondaryLabel(ms);
+  const modeHint =
+    tz.activeZone.effectiveMode === 'place'
+      ? `Place local time (${zone}) · click to switch to UTC`
+      : tz.activeZone.effectiveMode === 'viewer'
+        ? `Your browser time (${zone}) · click to switch`
+        : 'UTC · click to switch time zone';
+  const timeText = tz.formatTime(ms, { seconds: true });
+  const dateText = tz.formatDayDate(ms, nowMs());
   return {
-    time: `${parts.hour}:${parts.minute}:${parts.second}`,
-    zone: `${parts.dayPeriod ?? ''} ${parts.timeZoneName ?? ''}`.trim().toUpperCase(),
-    date: `${DAYS[d.getDay()]} ${dateOf(ms)}`,
+    time: timeText,
+    zone,
+    zoneTitle: modeHint,
+    date: dateText,
+    secondary,
     utc: utcOf(ms),
     ago: ago ? `${offset < 0 ? '−' : '+'}${ago}` : '',
-    spoken: `${d.toLocaleString()} ${tense.value === 'live' ? 'live' : tense.value === 'past' ? 'replay' : 'predicted'}`,
+    spoken: `${dateText} ${timeText} ${zone} ${tense.value === 'live' ? 'live' : tense.value === 'past' ? 'replay' : 'predicted'}`,
   };
 });
 const headPct = computed(() => place(time.value.timeMs));
@@ -1092,16 +1105,23 @@ const journeyGapBars = computed(() => {
 });
 // ── Activity: how much there was, as time passes ────────────────────────
 // Each observed layer's count is kept for the times the clock passes through
-// (playing or dragged), and the track draws the busiest layer's as a line, so
-// a ground stop shows as a cliff once it has been played through, and a
-// click on the line goes there. Counts are what the layer held at that time,
-// by the bucket of the track they fell in.
-const ACTIVITY_LAYERS = ['flights', 'military', 'ais-live-vessels', 'local-firms', 'firms'];
+// (playing or dragged), stamped at the layer's own loaded timestamp (never
+// smearing a buffering frame's stale count across new timestamps).
+const ACTIVITY_LAYERS = [
+  'flights',
+  'military',
+  'ais-live-vessels',
+  'local-firms',
+  'firms',
+  'gnss-integrity',
+  'earthquakes',
+  'weather-cyclones',
+];
 const ACTIVITY_BUCKETS = 240;
 const activity = shallowRef(new Map());
 let activityTick = 0;
 function recordActivity() {
-  if (time.value.live) return;
+  if (time.value.live || time.value.buffering) return;
   const now = performance.now();
   if (now - activityTick < 200) return;
   activityTick = now;
@@ -1110,22 +1130,137 @@ function recordActivity() {
   const next = new Map(activity.value);
   for (const id of ACTIVITY_LAYERS) {
     const layer = cards.layerModule(id);
-    const count = layer?.getStats?.()?.count;
+    const stats = layer?.getStats?.();
+    const count = stats?.count;
     if (!Number.isFinite(count) || count <= 0) continue;
+    // Stamp at the layer's own loaded window/snapshot time when reported so
+    // slow-cadence layers (GNSS 6h, FIRMS 1h) land on accurate timestamps.
+    const rawStamp = stats?.window?.end ?? stats?.at ?? at;
+    const stampMs =
+      Number.isFinite(rawStamp) && Math.abs(rawStamp - at) <= 24 * HOUR
+        ? rawStamp
+        : at;
     const series = new Map(next.get(id) ?? []);
-    series.set(Math.round(at / MIN) * MIN, count);
+    series.set(Math.round(stampMs / MIN) * MIN, count);
     next.set(id, series);
     changed = true;
   }
   if (changed) activity.value = next;
 }
-watch(() => time.value.timeMs, recordActivity);
-// The busiest layer's counts across the track, as a line and an area under
-// it, in percent of the track's width and height.
-const activityLine = computed(() => {
+watch(() => [time.value.timeMs, time.value.buffering], recordActivity);
+
+// ── Spatial Intelligence TimelineOverlay (baselines, surges, orbital passes) ─
+const activeOverlay = computed(() => {
+  if (overlay.value) return overlay.value;
+  if (answer.value?.pins?.length) return answer.value;
+  return null;
+});
+const overlayChart = computed(() => {
+  const ov = overlay.value;
+  const series = ov?.series;
+  if (!Array.isArray(series) || series.length < 2) return null;
   const { start, end } = view.value;
+  const visible = series.filter((pt) => Number.isFinite(pt?.t) && pt.t >= start && pt.t <= end);
+  if (visible.length < 2) return null;
+  let peak = 0;
+  for (const pt of visible) {
+    peak = Math.max(peak, pt.v ?? 0, pt.p75 ?? 0, pt.baseline ?? 0);
+  }
+  if (peak <= 0) return null;
+  const maxVal = peak * 1.12;
+  const xOf = (t) => ((t - start) / Math.max(1, end - start)) * 100;
+  const yOf = (v) => 100 - (Math.max(0, v) / maxVal) * 92;
+  const fmt = (n) => n.toFixed(2);
+  const line = `M${visible.map((pt) => `${fmt(xOf(pt.t))},${fmt(yOf(pt.v))}`).join('L')}`;
+  const area = `M${fmt(xOf(visible[0].t))},100L${visible.map((pt) => `${fmt(xOf(pt.t))},${fmt(yOf(pt.v))}`).join('L')}L${fmt(xOf(visible.at(-1).t))},100Z`;
+  const hasBand = visible.every((pt) => Number.isFinite(pt.p25) && Number.isFinite(pt.p75));
+  const band = hasBand
+    ? `M${visible.map((pt) => `${fmt(xOf(pt.t))},${fmt(yOf(pt.p75))}`).join('L')}L${[...visible].reverse().map((pt) => `${fmt(xOf(pt.t))},${fmt(yOf(pt.p25))}`).join('L')}Z`
+    : '';
+  const hasBaseline = visible.every((pt) => Number.isFinite(pt.baseline));
+  const baseline = hasBaseline
+    ? `M${visible.map((pt) => `${fmt(xOf(pt.t))},${fmt(yOf(pt.baseline))}`).join('L')}`
+    : '';
+  // Highlight anomalous/surge runs above the p75 upper band.
+  const surgeRuns = [];
+  for (const pt of visible) {
+    const isSurge = pt.anomaly === true || (Number.isFinite(pt.p75) && pt.v > pt.p75);
+    if (isSurge) {
+      const current = surgeRuns.at(-1);
+      if (current && current._open) current.push(pt);
+      else {
+        const run = [pt];
+        run._open = true;
+        surgeRuns.push(run);
+      }
+    } else if (surgeRuns.length) {
+      surgeRuns.at(-1)._open = false;
+    }
+  }
+  const surge = surgeRuns
+    .filter((run) => run.length >= 2)
+    .map(
+      (run) =>
+        `M${fmt(xOf(run[0].t))},${fmt(yOf(run[0].p75 ?? run[0].baseline ?? 0))}L${run.map((pt) => `${fmt(xOf(pt.t))},${fmt(yOf(pt.v))}`).join('L')}L${fmt(xOf(run.at(-1).t))},${fmt(yOf(run.at(-1).p75 ?? run.at(-1).baseline ?? 0))}Z`,
+    )
+    .join('');
+  return {
+    label: `${ov.title}${ov.unit ? ` (${ov.unit})` : ''}`,
+    line,
+    area,
+    band,
+    baseline,
+    surge,
+  };
+});
+
+// Aircraft altitude profile on the track when an aircraft is focused.
+const altitudeLine = computed(() => {
+  if (overlayChart.value) return null;
+  const current = subject.value;
+  if (!current?.path?.length || /vessel/.test(selected.value?.layerId ?? '') || current.computed)
+    return null;
+  const { start, end } = view.value;
+  const pts = [];
+  let maxAlt = 0;
+  for (const fix of current.path) {
+    const ms = fix[0] * 1000;
+    const alt = fix[3];
+    if (ms < start || ms > end || !Number.isFinite(alt) || alt < 0) continue;
+    pts.push([ms, alt]);
+    if (alt > maxAlt) maxAlt = alt;
+  }
+  if (pts.length < 3 || maxAlt < 100) return null;
+  // Downsample gently to <= 200 points for crisp SVG rendering.
+  const stride = Math.max(1, Math.floor(pts.length / 200));
+  const sampled = [];
+  for (let i = 0; i < pts.length; i += stride) sampled.push(pts[i]);
+  if (sampled.at(-1) !== pts.at(-1)) sampled.push(pts.at(-1));
+  const fmt = (n) => n.toFixed(2);
+  const coords = sampled.map(([ms, alt]) => [
+    ((ms - start) / Math.max(1, end - start)) * 100,
+    100 - (alt / (maxAlt * 1.08)) * 92,
+  ]);
+  const line = `M${coords.map(([x, y]) => `${fmt(x)},${fmt(y)}`).join('L')}`;
+  const area = `M${fmt(coords[0][0])},100L${coords.map(([x, y]) => `${fmt(x)},${fmt(y)}`).join('L')}L${fmt(coords.at(-1)[0])},100Z`;
+  const peakFt = Math.round(maxAlt * 3.28084);
+  return {
+    label: `ALTITUDE · PEAK ${peakFt.toLocaleString()} FT`,
+    line,
+    area,
+    altitude: true,
+  };
+});
+
+// The pinned (or busiest) layer's counts across the track, as a line and area.
+const activityLine = computed(() => {
+  if (overlayChart.value) return null;
+  if (altitudeLine.value) return altitudeLine.value;
+  const { start, end } = view.value;
+  const pinned = pinnedSparklineLayer.value;
   let best = null;
   for (const [id, series] of activity.value) {
+    if (pinned && id !== pinned) continue;
     let peak = 0;
     let inView = 0;
     for (const [ms, count] of series)
@@ -1145,7 +1280,7 @@ const activityLine = computed(() => {
   }
   const points = [...buckets.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([k, count]) => [((k + 0.5) / ACTIVITY_BUCKETS) * 100, 100 - (count / best.peak) * 100]);
+    .map(([k, count]) => [((k + 0.5) / ACTIVITY_BUCKETS) * 100, 100 - (count / best.peak) * 92]);
   // A stretch not yet played through is a gap in the line, not a fall to zero.
   const runs = [];
   for (const point of points) {
@@ -1155,6 +1290,8 @@ const activityLine = computed(() => {
   }
   const fmt = (n) => n.toFixed(2);
   return {
+    id: best.id,
+    pinned: pinned === best.id,
     label: `${laneOf(best.id).label} · PEAK ${best.peak.toLocaleString()}`,
     line: runs.map((run) => `M${run.map(([x, y]) => `${fmt(x)},${fmt(y)}`).join('L')}`).join(''),
     area: runs
@@ -1165,20 +1302,21 @@ const activityLine = computed(() => {
 });
 // Played fast, the track widens to hold about half a minute of play, so the
 // time shown moves across it instead of paging it several times a second.
+// Watch reactive `time.rate` and preserve the external rate (`keepRate: true`).
 watch(
-  () => [time.value.playing, time.value.live, worldClock.getRate()],
+  () => [time.value.playing, time.value.live, time.value.rate],
   ([playingNow, live, rate]) => {
     if (!playingNow || live || !(rate > 0) || pointers.size > 0) return;
     const wanted = rate * 30_000;
     if (win.value.length >= wanted / 4) return;
     const at = time.value.timeMs;
-    setLength(Math.min(maxLength.value, wanted), at, 0.25);
+    setLength(Math.min(maxLength.value, wanted), at, 0.25, { keepRate: true });
   },
 );
 // A replay with something selected keeps the camera on it: the layer's own
 // follow camera holds it wherever it was at the time shown, picked up again
 // whenever it comes back into its feed; a replay running into a stretch with
-// no positions skips over it, and says so.
+// no positions skips over it immediately on the clock tick, and says so.
 // A contact the follow camera does not track (a vessel) is kept in frame by
 // moving the camera as it moves along its journey.
 const softFollow = createSoftFollow(() => globalThis.__godsEyeView?.viewer ?? null);
@@ -1187,28 +1325,40 @@ watch(
   [() => subject.value, () => time.value.live],
   ([current, live]) => {
     const soft = current?.path && !live && !cards.canFollow();
-    softFollow.set(soft ? current.path : null, () => worldClock.now(), selected.value?.id);
+    const vessel = /vessel/.test(selected.value?.layerId ?? '');
+    softFollow.set(
+      soft ? current.path : null,
+      () => worldClock.now(),
+      selected.value?.id,
+      { maxGapS: vessel ? 3 * 3600 : 10 * 60 },
+    );
   },
 );
 const skipped = shallowRef(null);
 let skippedTimer = null;
 let followLoop = null;
-function keepOnSubject() {
-  if (!subject.value || time.value.live) return;
+function checkSubjectGap() {
+  if (!subject.value || time.value.live || direction.value === 0 || pointers.size > 0)
+    return false;
   const at = worldClock.now();
   const dark = subjectGapAt(at);
-  if (dark && direction.value !== 0 && pointers.size === 0) {
-    const to = direction.value > 0 ? dark.to + 1000 : dark.from - 1000;
-    worldClock.seek(to);
-    skipped.value = {
-      length: dark.to - dark.from,
-      title: subject.value.title,
-      parked: dark.parked,
-    };
-    clearTimeout(skippedTimer);
-    skippedTimer = setTimeout(() => (skipped.value = null), 4000);
-    return;
-  }
+  if (!dark) return false;
+  const to = direction.value > 0 ? dark.to + 1000 : dark.from - 1000;
+  worldClock.seek(to);
+  skipped.value = {
+    length: dark.to - dark.from,
+    title: subject.value.title,
+    parked: dark.parked,
+  };
+  clearTimeout(skippedTimer);
+  skippedTimer = setTimeout(() => (skipped.value = null), 4000);
+  return true;
+}
+function keepOnSubject() {
+  if (!subject.value || time.value.live) return;
+  if (checkSubjectGap()) return;
+  const at = worldClock.now();
+  const dark = subjectGapAt(at);
   if (dark || at < subject.value.start) return;
   if (!cards.lost && !cards.isFollowing() && cards.canFollow()) {
     cards.follow();
@@ -1218,6 +1368,8 @@ function keepOnSubject() {
   // view to where its journey puts it, so it is drawn there when it lands.
   if (cards.lost && subject.value.path) viewJourneyAt(subject.value.path, at);
 }
+// Frame-accurate gap skipping on every clock move (no 400ms stall inside gaps).
+watch(() => time.value.timeMs, checkSubjectGap);
 watch(
   () => Boolean(subject.value) && !time.value.live,
   (on) => {
@@ -1226,7 +1378,16 @@ watch(
   },
   { immediate: true },
 );
-const pinList = computed(() => answer.value?.pins ?? subject.value?.moments ?? []);
+const subjectFitLabel = computed(() => {
+  if (!subject.value) return 'Full track';
+  if (subject.value.computed || selected.value?.layerId === 'satellites')
+    return 'One orbit';
+  if (/vessel/.test(selected.value?.layerId ?? '')) return 'The whole voyage';
+  return 'The whole flight';
+});
+const pinList = computed(
+  () => activeOverlay.value?.pins ?? subject.value?.moments ?? [],
+);
 const pins = computed(() => {
   const { start, end } = view.value;
   const at = time.value.timeMs;
@@ -1276,9 +1437,97 @@ function setAnswer(next) {
   fitPins();
   seekTo(answer.value.pins.at(-1).time);
 }
+watch(windowRequest, (req) => {
+  if (!req) return;
+  still();
+  touched.value = true;
+  const span = Math.max(MIN_LENGTH, req.toMs - req.fromMs);
+  const padded = Math.min(maxLength.value, span * 1.12);
+  const end = req.toMs + padded * 0.04;
+  win.value = {
+    length: padded,
+    end: end >= nowMs() - MIN ? null : end,
+  };
+  pinSpeed();
+  worldClock.seek(req.fromMs);
+  if (req.play) run(1);
+});
+
+watch(
+  overlay,
+  (next) => {
+    if (!next) return;
+    touched.value = true;
+    const times = [
+      ...(next.pins ?? []).map((p) => p.time),
+      ...(next.series ?? []).map((s) => s.t),
+    ].filter(Number.isFinite);
+    if (times.length) {
+      const from = Math.min(...times);
+      const to = Math.max(...times);
+      const length = Math.max(20 * MIN, (to - from) * 1.18);
+      const end = to + length * 0.08;
+      win.value = {
+        length: Math.min(length, maxLength.value),
+        end: end >= nowMs() ? null : end,
+      };
+      pinSpeed();
+      const target =
+        next.pins?.find((p) => p.kind === 'anomaly' || p.kind === 'pass-published')?.time ??
+        next.pins?.at(-1)?.time;
+      if (Number.isFinite(target)) seekTo(target);
+    }
+  },
+);
 function clearScope() {
-  if (answer.value) answer.value = null;
+  if (overlay.value) store.clearOverlay();
+  else if (answer.value) answer.value = null;
   else if (subject.value) dismissed.value = selected.value?.id ?? null;
+}
+
+/** Prototype preview helpers for baseline/surge and satellite-pass overlays. */
+function previewRamstein() {
+  const end = nowMs() - 2 * HOUR;
+  const start = end - 7 * DAY;
+  const series = [];
+  for (let h = 0; h <= 7 * 24; h += 3) {
+    const t = start + h * HOUR;
+    const dayPhase = Math.sin(((h % 24) / 24) * Math.PI * 2 - 1.2) * 3;
+    const baseline = 12 + Math.max(0, dayPhase);
+    const p25 = baseline - 3;
+    const p75 = baseline + 3.5;
+    const surge1 = Math.abs(h - 78) <= 9 ? 16 * Math.exp(-(((h - 78) / 5) ** 2)) : 0;
+    const surge2 = Math.abs(h - 138) <= 12 ? 21 * Math.exp(-(((h - 138) / 6) ** 2)) : 0;
+    const v = Math.round((baseline + surge1 + surge2) * 10) / 10;
+    series.push({ t, v, baseline, p25, p75, anomaly: v > p75 + 2 });
+  }
+  store.setOverlay({
+    id: 'preview-ramstein-sorties',
+    title: 'RAMSTEIN MILITARY SORTIES · 7D VS 30D USUAL',
+    unit: 'sorties/3h',
+    verdict: { label: '2.1× USUAL', tone: 'alert' },
+    series,
+    pins: [
+      { time: start + 78 * HOUR, label: 'AIRLIFT SURGE · 28 SORTIES', kind: 'anomaly' },
+      { time: start + 138 * HOUR, label: 'PEAK WAVE · 33 SORTIES (+175%)', kind: 'anomaly' },
+    ],
+  });
+}
+function previewKyivPasses() {
+  const now = nowMs();
+  const start = now - 36 * HOUR;
+  store.setOverlay({
+    id: 'preview-kyiv-passes',
+    title: 'KYIV EO IMAGING PASSES · LAST 36H',
+    verdict: { label: '2 SCENES READY · 3 OVERPASSES', tone: 'good' },
+    pins: [
+      { time: start + 4 * HOUR, label: 'SENTINEL-2A · PASS (NO SCENE YET)', kind: 'pass-predicted' },
+      { time: start + 11 * HOUR, label: 'HLS L30 · SCENE READY · 8% CLOUD', kind: 'pass-published' },
+      { time: start + 19 * HOUR, label: 'SENTINEL-2B · PASS (CLOUDY)', kind: 'pass-predicted' },
+      { time: start + 26 * HOUR, label: 'LANDSAT-9 · SCENE READY · 4% CLOUD', kind: 'pass-published' },
+      { time: start + 33 * HOUR, label: 'SENTINEL-2A · PASS (PENDING)', kind: 'pass-predicted' },
+    ],
+  });
 }
 
 // ── The pointer on the track ────────────────────────────────────────────
@@ -1403,10 +1652,7 @@ function onWheel(event) {
 
 // ── Jumping to a time ───────────────────────────────────────────────────
 const jumpInput = ref('');
-const inputValue = (ms) => {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
-};
+const inputValue = (ms) => tz.formatInput(ms);
 const jumps = computed(() => {
   if (menu.value !== 'jump') return [];
   const now = nowMs();
@@ -1436,8 +1682,19 @@ function openLane(id) {
   menu.value = laneMenu.value ? 'lane' : null;
 }
 function jumpToInput() {
-  const ms = new Date(jumpInput.value).getTime();
+  const parsed = tz.parseInput(jumpInput.value);
+  const ms = Number.isFinite(parsed) ? parsed : new Date(jumpInput.value).getTime();
   if (Number.isFinite(ms)) seekTo(ms);
+}
+function openPhoneSearch() {
+  menu.value = null;
+  touched.value = false;
+  lanesOpen.value = false;
+  phoneMinimized.value = true;
+  nextTick(() => {
+    const input = globalThis.document?.getElementById('gev-omnibar-input');
+    input?.focus?.();
+  });
 }
 
 // ── Keys ────────────────────────────────────────────────────────────────
@@ -1455,6 +1712,7 @@ function onKey(event) {
   )
     return;
   const key = event.key.toLowerCase();
+  const focusedHere = Boolean(root.value?.contains(globalThis.document?.activeElement));
   if (key === 'j') shuttle(-1);
   else if (key === 'l') shuttle(1);
   else if (key === 'k') togglePlay();
@@ -1462,8 +1720,8 @@ function onKey(event) {
   else if (key === '.') step(1);
   else if (key === '[') toMark(-1);
   else if (key === ']') toMark(1);
-  else if (key === '-') zoomBy(2);
-  else if (key === '=' || key === '+') zoomBy(0.5);
+  else if ((key === '-' || key === '=' || key === '+') && (engaged.value || focusedHere))
+    zoomBy(key === '-' ? 2 : 0.5);
   else if (key === 'r') replaySpan();
   else if (key === '\\') goLive();
   else return;
@@ -1484,15 +1742,17 @@ function onOutside(event) {
 // sheet), a gesture that began at rest finishes at rest: nothing moves under
 // a finger or a held button.
 const holding = ref(false);
+const phoneMinimized = ref(false);
 const engaged = computed(
   () =>
     !holding.value &&
+    !(layout.value === 'phone' && phoneMinimized.value) &&
     (layout.value === 'under' ||
-    !time.value.live ||
-    lanesOpen.value ||
-    direction.value !== 0 ||
-    touched.value ||
-    menu.value !== null),
+      !time.value.live ||
+      lanesOpen.value ||
+      direction.value !== 0 ||
+      touched.value ||
+      menu.value !== null),
 );
 let restTimer = null;
 function onLeave() {
@@ -1546,7 +1806,7 @@ const top = computed(() => {
         ? (dock.value?.bottom ?? 74)
         : (dock.value ? dock.value.bottom + dock.value.height + 8 : 16);
   // The caption and the notice stand above the bar; the corners clear them too.
-  const above = engaged.value && (answer.value || gap.value || skipped.value) ? 40 : 0;
+  const above = engaged.value && (activeOverlay.value || gap.value || skipped.value) ? 40 : 0;
   return bottom + rootHeight.value + above;
 });
 // The HUD's stamp says what the picture is: a recording being made (REC) is
@@ -1598,8 +1858,33 @@ onMounted(() => {
     arrive();
   }, 700);
   pinSpeed();
-  window.__wt = { worldClock, cards, answer: setAnswer, layout, win, subject, softFollow };
+  window.__wt = {
+    worldClock,
+    cards,
+    tz,
+    answer: setAnswer,
+    setOverlay: store.setOverlay,
+    clearOverlay: store.clearOverlay,
+    previewRamstein,
+    previewKyivPasses,
+    layout,
+    win,
+    subject,
+    softFollow,
+  };
+  // Close open timeline menus when the Omnibar receives focus so popovers never overlap.
+  window.addEventListener('gev:omnibar-focus', closeMenusOnOmnibar);
 });
+function closeMenusOnOmnibar() {
+  if (menu.value) menu.value = null;
+  if (layout.value === 'phone') phoneMinimized.value = true;
+}
+function onRootPointerDown(event) {
+  if (layout.value !== 'phone' || !phoneMinimized.value) return;
+  if (event.target instanceof Element && event.target.closest('.wt-phone-search')) return;
+  phoneMinimized.value = false;
+  touched.value = true;
+}
 onBeforeUnmount(() => {
   focusSubject(null);
   softFollow.stop();
@@ -1607,6 +1892,7 @@ onBeforeUnmount(() => {
   clearTimeout(skippedTimer);
   window.removeEventListener('keydown', onKey);
   window.removeEventListener('resize', measure);
+  window.removeEventListener('gev:omnibar-focus', closeMenusOnOmnibar);
   document.removeEventListener('pointerdown', onOutside, true);
   clearInterval(dockTimer);
   clearTimeout(restTimer);
@@ -1657,13 +1943,30 @@ const playing = computed(
     :style="rootStyle"
     role="group"
     :aria-label="t('World time')"
+    @pointerdown.capture="onRootPointerDown"
     @pointerleave="onLeave"
     @pointerenter="onEnter"
   >
-    <!-- Above the bar: what an answer's pins are, and a layer on that has
-         nothing at the time shown, with the way out. -->
-    <div v-if="engaged && !menu && (answer || gap || skipped)" class="wt-above">
-      <span v-if="answer" class="wt-caption"><b>{{ pins.length }}</b>{{ answer.title }}</span>
+    <!-- Above the bar: overlay verdict/pins, skipped gap, or missing-data notice. -->
+    <div v-if="engaged && !menu && (activeOverlay || gap || skipped)" class="wt-above">
+      <span v-if="activeOverlay" class="wt-caption">
+        <b v-if="pins.length">{{ pins.length }}</b>
+        <span>{{ activeOverlay.title }}</span>
+        <em
+          v-if="activeOverlay.verdict?.label"
+          class="wt-verdict"
+          :class="`is-${activeOverlay.verdict.tone ?? 'neutral'}`"
+          >{{ activeOverlay.verdict.label }}</em
+        >
+        <button
+          v-if="activePin?.action?.label"
+          type="button"
+          class="wt-pin-action"
+          @click="activePin.action.onClick?.(activePin)"
+        >
+          {{ activePin.action.label }}
+        </button>
+      </span>
       <p v-if="skipped && !gap" class="wt-notice is-skip"><span>{{ skipped.parked ? `SKIPPED ${spanLabel(skipped.length)} ON THE GROUND` : `SKIPPED ${spanLabel(skipped.length)} WITH NO POSITIONS OF ${skipped.title}` }}</span></p>
       <button v-if="gap" type="button" class="wt-notice" :disabled="gap.nearest === null" @click="seekTo(gap.nearest)">
         <span>{{ gap.text }}</span><b v-if="gap.label">{{ gap.label }} ›</b>
@@ -1677,7 +1980,7 @@ const playing = computed(
         <span>{{ each.label }}</span><em>{{ each.when }}</em>
       </button>
       <form class="wt-menu-date" @submit.prevent="jumpToInput">
-        <label for="wt-jump-input">A date and time</label>
+        <label for="wt-jump-input">A date and time ({{ clock.zone }})</label>
         <span><input id="wt-jump-input" v-model="jumpInput" type="datetime-local" :max="hasFuture ? undefined : inputValue(nowMs())" /><button type="submit">GO</button></span>
       </form>
     </div>
@@ -1685,21 +1988,24 @@ const playing = computed(
       <button type="button" role="menuitemradio" :aria-checked="!speedPinned" @click="setSpeed(null)">
         <span>Fit the span</span><em>{{ SPEEDS[autoSpeed(win.length)].label }}</em>
       </button>
-      <button v-for="(each, index) in SPEEDS" :key="each.rate" type="button" role="menuitemradio" :aria-checked="speedPinned && index === speedIndex" @click="setSpeed(index)">
+      <button v-for="each in visibleSpeeds" :key="each.rate" type="button" role="menuitemradio" :aria-checked="speedPinned && each.index === speedIndex" @click="setSpeed(each.index)">
         <span>{{ each.name }}</span><em>{{ each.label }}</em>
       </button>
     </div>
     <div v-if="menu === 'range'" class="wt-menu wt-menu--range" role="menu" :aria-label="t('Time shown')">
       <button type="button" role="menuitem" @click="replaySpan"><span>Replay this from its start</span><em>▶</em></button>
-      <button v-if="subject" type="button" role="menuitem" @click="setRange('FIT')"><span>The whole flight</span><em>{{ subject.title }}</em></button>
-      <button v-for="each in RANGES.filter((range) => range.length <= maxLength)" :key="each.key" type="button" role="menuitemradio" :aria-checked="rangeLabel === each.key" @click="setRange(each.key)">
+      <button v-if="subject" type="button" role="menuitem" @click="setRange('FIT')"><span>{{ subjectFitLabel }}</span><em>{{ subject.title }}</em></button>
+      <button v-for="each in visibleRanges" :key="each.key" type="button" role="menuitemradio" :aria-checked="rangeLabel === each.key" @click="setRange(each.key)">
         <span>{{ each.name }}</span><em>{{ each.key }}</em>
       </button>
-      <button type="button" role="menuitemradio" :aria-checked="rangeLabel === 'ALL'" @click="setRange('ALL')"><span>Everything, from {{ reach.from }}</span><em>ALL</em></button>
+      <button v-if="maxAgo > 2 * HOUR" type="button" role="menuitemradio" :aria-checked="rangeLabel === 'ALL'" @click="setRange('ALL')"><span>Everything, from {{ reach.from }}</span><em>ALL</em></button>
     </div>
     <div v-if="menu === 'lane' && laneInfo" class="wt-menu wt-menu--lane" role="dialog" :aria-label="laneInfo.label">
       <strong>{{ laneInfo.label }}</strong>
       <p v-for="row in laneInfo.rows" :key="row">{{ row }}</p>
+      <button v-if="ACTIVITY_LAYERS.includes(laneInfo.id)" type="button" @click="store.setPinnedSparklineLayer(pinnedSparklineLayer === laneInfo.id ? null : laneInfo.id); menu = null">
+        <span>{{ pinnedSparklineLayer === laneInfo.id ? 'Unpin sparkline' : 'Pin on sparkline' }}</span><em>📈</em>
+      </button>
       <button v-if="laneInfo.nearest !== null" type="button" @click="seekTo(laneInfo.nearest)"><span>Go to its nearest data</span><em>{{ stamp(laneInfo.nearest) }}</em></button>
     </div>
 
@@ -1707,7 +2013,7 @@ const playing = computed(
       <!-- The lanes: each layer's own stretch of data, opened on demand. The
            names keep to a gutter, so nothing is written over the data. -->
       <div v-if="lanesOpen" class="wt-lanes">
-        <div v-for="lane in lanes" :key="lane.id" class="wt-lane" :class="[`is-${lane.kind}`, { 'is-missing': lane.missing }]">
+        <div v-for="lane in lanes" :key="lane.id" class="wt-lane" :class="[`is-${lane.kind}`, { 'is-missing': lane.missing, 'is-pinned': pinnedSparklineLayer === lane.id }]">
           <button type="button" class="wt-gutter wt-lane-name" :aria-expanded="laneMenu === lane.id && menu === 'lane'" :title="lane.missing ? 'Nothing at this time' : KINDS[lane.kind]" @click="openLane(lane.id)">
             <i></i><span>{{ lane.label }}</span>
           </button>
@@ -1721,10 +2027,11 @@ const playing = computed(
         </div>
       </div>
 
-      <!-- How far back: the whole reach of the layers on, and where the track is in it. -->
-      <div v-if="engaged" class="wt-reach">
+      <!-- How far back: only shown when real coverage exceeds 7 days (Core stays clean). -->
+      <div v-if="showReach" class="wt-reach">
         <span class="wt-gutter wt-reach-name">HOW FAR BACK</span>
         <span ref="reachEl" class="wt-reach-track" :title="`Everything on reaches back to ${reach.from}`" @pointerdown="reachDown" @pointermove="reachMove" @pointerup="reachUp" @pointercancel="reachUp">
+          <em class="wt-reach-from">{{ reach.from }}</em>
           <span v-if="reach.archive !== null" class="wt-reach-archive" :style="{ left: `${reach.archive}%`, right: `${100 - reach.loaded}%` }"></span>
           <span class="wt-reach-loaded" :style="{ left: `${reach.loaded}%` }"></span>
           <span v-for="tick in reach.ticks" :key="tick.label" class="wt-reach-tick" :style="{ left: `${tick.left}%` }"><em>{{ tick.label }}</em></span>
@@ -1734,20 +2041,38 @@ const playing = computed(
       </div>
 
       <div class="wt-trackrow">
-        <!-- The gutter says what the track is about: the layers on, the thing selected, or an answer. -->
+        <!-- The gutter says what the track is about: the layers on, the thing selected, or an overlay. -->
         <div class="wt-gutter wt-scope">
-          <template v-if="answer">
-            <button type="button" class="wt-scope-step" :aria-label="t('Previous')" @click="toPin(-1)">‹</button>
-            <span class="wt-scope-name" :title="answer.title">{{ activePin ? activePin.n : '·' }}/{{ pins.length }}</span>
-            <button type="button" class="wt-scope-step" :aria-label="t('Next')" @click="toPin(1)">›</button>
+          <template v-if="activeOverlay">
+            <button v-if="pins.length > 1" type="button" class="wt-scope-step" :aria-label="t('Previous')" @click="toPin(-1)">‹</button>
+            <span class="wt-scope-name" :title="activeOverlay.title">{{ pins.length ? `${activePin ? activePin.n : '·'}/${pins.length}` : 'SERIES' }}</span>
+            <button v-if="pins.length > 1" type="button" class="wt-scope-step" :aria-label="t('Next')" @click="toPin(1)">›</button>
             <button type="button" class="wt-scope-x" :aria-label="t('Clear')" @click="clearScope">×</button>
           </template>
           <template v-else-if="subject">
             <button type="button" class="wt-scope-name is-subject" title="Fit the track to its journey" @click="setRange('FIT')">{{ subject.title }}</button>
             <button type="button" class="wt-scope-x" :aria-label="t('Clear')" @click="clearScope">×</button>
           </template>
-          <button type="button" class="wt-scope-lanes" :aria-pressed="lanesOpen" :aria-label="t('Layers on the timeline')" title="Show each layer's data" @click="lanesOpen = !lanesOpen; touched = true">
-            <span v-if="!answer && !subject">LAYERS · {{ lanes.length }}</span>
+          <button
+            v-if="lanes.length === 1 && !activeOverlay && !subject"
+            type="button"
+            class="wt-scope-single"
+            :aria-expanded="laneMenu === lanes[0].id && menu === 'lane'"
+            :title="KINDS[lanes[0].kind]"
+            @click="openLane(lanes[0].id)"
+          >
+            <span>{{ lanes[0].label }}</span>
+          </button>
+          <button
+            v-else
+            type="button"
+            class="wt-scope-lanes"
+            :aria-pressed="lanesOpen"
+            :aria-label="t('Layers on the timeline')"
+            title="Show each layer's data"
+            @click="lanesOpen = !lanesOpen; touched = true"
+          >
+            <span v-if="!activeOverlay && !subject">LAYERS · {{ lanes.length }}</span>
             <svg viewBox="0 0 12 12" aria-hidden="true"><path :d="lanesOpen ? 'M2 4.5l4 4 4-4' : 'M2 7.5l4-4 4 4'" /></svg>
           </button>
         </div>
@@ -1777,12 +2102,22 @@ const playing = computed(
           <span v-for="tick in ruler" :key="tick.ms" class="wt-tick" :class="{ 'is-major': tick.major, 'is-midnight': tick.midnight }" :style="{ left: `${tick.left}%` }"
             ><em v-if="tick.label">{{ tick.label }}</em></span
           >
-          <svg v-if="activityLine" class="wt-activity" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <svg v-if="overlayChart" class="wt-activity wt-overlay-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <title>{{ overlayChart.label }}</title>
+            <path v-if="overlayChart.band" class="wt-overlay-band" :d="overlayChart.band" />
+            <path v-if="overlayChart.surge" class="wt-overlay-surge" :d="overlayChart.surge" />
+            <path v-if="overlayChart.baseline" class="wt-overlay-baseline" :d="overlayChart.baseline" vector-effect="non-scaling-stroke" />
+            <path class="wt-activity-area" :d="overlayChart.area" />
+            <path class="wt-activity-line" :d="overlayChart.line" vector-effect="non-scaling-stroke" />
+          </svg>
+          <svg v-else-if="activityLine" class="wt-activity" :class="{ 'is-altitude': activityLine.altitude }" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <title>{{ activityLine.label }}</title>
             <path class="wt-activity-area" :d="activityLine.area" />
             <path class="wt-activity-line" :d="activityLine.line" vector-effect="non-scaling-stroke" />
           </svg>
-          <span v-if="activityLine" class="wt-activity-label">{{ activityLine.label }}</span>
+          <span v-if="overlayChart || activityLine" class="wt-activity-label">
+            {{ (overlayChart ?? activityLine).label }}
+          </span>
           <span class="wt-strip">
             <span v-if="stripArchive" class="wt-strip-archive" :style="{ left: `${stripArchive.left}%`, width: `${stripArchive.width}%` }"></span>
             <span v-for="(part, index) in strip" :key="index" class="wt-strip-part" :class="{ 'is-all': part.all, 'is-future': part.future }" :style="{ left: `${part.left}%`, width: `${part.width}%` }"></span>
@@ -1792,12 +2127,24 @@ const playing = computed(
           <span v-for="mark in marks" :key="`${mark.time}${mark.label}`" class="wt-mark" :style="{ left: `${mark.left}%` }"></span>
           <span v-if="nowPct >= 0 && nowPct <= 100" class="wt-now" :style="{ left: `${nowPct}%` }"><em>NOW</em></span>
           <template v-for="pin in pins" :key="`p${pin.n}`">
-            <span v-if="pin.shown" class="wt-pin" :class="{ 'is-active': pin.active, 'is-answer': Boolean(answer) }" :style="{ left: `${pin.left}%` }"><b>{{ pin.n }}</b></span>
+            <span
+              v-if="pin.shown"
+              class="wt-pin"
+              :class="{
+                'is-active': pin.active,
+                'is-answer': Boolean(activeOverlay),
+                'is-anomaly': pin.kind === 'anomaly',
+                'is-hollow': pin.kind === 'pass-predicted',
+                'is-published': pin.kind === 'pass-published',
+              }"
+              :style="{ left: `${pin.left}%` }"
+              ><b>{{ pin.n }}</b></span
+            >
           </template>
           <span v-if="pinsBefore" class="wt-pins-off is-before">‹ {{ pinsBefore }}</span>
           <span v-if="pinsAfter" class="wt-pins-off is-after">{{ pinsAfter }} ›</span>
           <span v-if="hover && pointers.size === 0" class="wt-hover" :class="{ 'is-late': hover.pct > 70 }" :style="{ left: `${hover.pct}%` }"
-            ><em>{{ hover.label ? `${hover.label} · ` : '' }}{{ stamp(hover.ms) }} · {{ utcOf(hover.ms) }}</em></span
+            ><em>{{ hover.label ? `${hover.label} · ` : '' }}{{ stamp(hover.ms) }} {{ clock.zone }}<template v-if="clock.zone !== 'UTC'"> · {{ utcOf(hover.ms) }}</template></em></span
           >
           <span v-if="headPct >= 0 && headPct <= 100" class="wt-head" :class="{ 'is-late': headPct > 70 }" :style="{ left: `${headPct}%` }"
             ><i></i><em v-if="activePin">{{ activePin.n }} · {{ activePin.label }}</em></span
@@ -1808,17 +2155,28 @@ const playing = computed(
 
       <div class="wt-controls">
         <div class="wt-left">
-          <!-- The clock: one place to read the time. It opens the ways to another. -->
-          <button type="button" class="wt-clock" :aria-expanded="menu === 'jump'" :aria-label="`${clock.spoken}. ${t('Go to a time')}`" title="Go to a time" @click="openMenu('jump')">
-            <span class="wt-clock-main">
-              <span class="wt-clock-time">{{ clock.time }}<i>{{ clock.zone }}</i></span>
-              <span class="wt-clock-sub">{{ clock.date }} · {{ clock.utc }}</span>
-            </span>
-            <span class="wt-tense">
-              <template v-if="tense === 'live'"><b class="wt-dot"></b>LIVE</template>
-              <template v-else><b>{{ tense === 'past' ? 'REPLAY' : 'PREDICTED' }}</b><span>{{ clock.ago }}</span></template>
-            </span>
-          </button>
+          <!-- The clock + 1-click timezone pill (Place Local / UTC / Browser). -->
+          <div class="wt-clock-wrap">
+            <button type="button" class="wt-clock" :aria-expanded="menu === 'jump'" :aria-label="`${clock.spoken}. ${t('Go to a time')}`" title="Go to a time" @click="openMenu('jump')">
+              <span class="wt-clock-main">
+                <span class="wt-clock-time">{{ clock.time }}</span>
+                <span class="wt-clock-sub">{{ clock.date }}<template v-if="clock.secondary"> · {{ clock.secondary }}</template></span>
+              </span>
+              <span class="wt-tense">
+                <template v-if="tense === 'live'"><b class="wt-dot"></b>LIVE</template>
+                <template v-else><b>{{ tense === 'past' ? 'REPLAY' : 'PREDICTED' }}</b><span>{{ clock.ago }}</span></template>
+              </span>
+            </button>
+            <button
+              type="button"
+              class="wt-tz-pill"
+              :title="clock.zoneTitle"
+              :aria-label="clock.zoneTitle"
+              @click.stop="tz.cycleMode()"
+            >
+              {{ clock.zone }}
+            </button>
+          </div>
           <div class="wt-shuttle">
             <button type="button" class="wt-key" :class="{ 'is-on': direction < 0 }" :aria-label="t('Rewind')" :aria-pressed="direction < 0" title="Rewind · tap to run, hold to rewind while held · J" @pointerdown="holdStart(-1, $event)" @pointerup="holdEnd" @pointercancel="holdEnd" @click="holdKey(-1, $event)">
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11L2.5 10zM17.5 4.5v11L10 10z" /></svg>
@@ -1845,6 +2203,9 @@ const playing = computed(
           <button type="button" class="wt-resting" title="Play it from the start" @click="replaySpan"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4l10 6-10 6z" /></svg>{{ restLabel }}</button>
           <!-- How far from now, beside the way back to it. -->
           <span v-if="tense !== 'live'" class="wt-tense wt-tense--side"><b>{{ tense === 'past' ? 'REPLAY' : 'PREDICTED' }}</b><span>{{ clock.ago }}</span></span>
+          <button v-if="layout === 'phone' && engaged" type="button" class="wt-phone-search" :aria-label="t('Search')" title="Search" @click="openPhoneSearch">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 3a5.5 5.5 0 1 0 3.53 9.72l3.62 3.63 1.42-1.42-3.63-3.62A5.5 5.5 0 0 0 8.5 3zm0 2a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z" /></svg>
+          </button>
           <button type="button" class="wt-live" :class="{ 'is-live': time.live }" :disabled="time.live && !engaged" :title="time.live ? 'Live' : 'Back to live · \\'" @click="goLive()"><b class="wt-dot"></b>{{ time.live && layout === 'phone' ? 'DONE' : 'LIVE' }}</button>
         </div>
       </div>
