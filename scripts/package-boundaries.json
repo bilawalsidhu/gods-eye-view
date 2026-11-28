@@ -3031,7 +3031,10 @@
       "src/layers/satellites/tiangongArticulation.js",
       "src/data/viewSheet.js",
       "src/renderPace.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/data/satelliteViews.js",
+      "src/data/satelliteViews.json",
+      "src/layers/satellites/viewSprites.js"
     ],
     "external": ["cesium", "satellite.js", "kdbush"]
   },
@@ -5813,7 +5816,10 @@
       "src/data/aircraftViews.js",
       "src/data/aircraftViews.json",
       "src/data/viewSheet.js",
-      "src/ui/contextCard.js"
+      "src/ui/contextCard.js",
+      "src/data/satelliteViews.js",
+      "src/data/satelliteViews.json",
+      "src/layers/satellites/viewSprites.js"
     ],
     "external": [
       "hls.js",
@@ -6691,7 +6697,10 @@
       "src/localRequestGate.mjs",
       "src/data/aircraftViews.js",
       "src/data/aircraftViews.json",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/satelliteViews.js",
+      "src/data/satelliteViews.json",
+      "src/layers/satellites/viewSprites.js"
     ],
     "external": [
       "hls.js",
