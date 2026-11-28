@@ -62,8 +62,10 @@ function harness({ ground = () => null }) {
   parts.motion = createMotion({ flightState, services, parts, layer: {} });
   let meta = null;
   let fixEpochMs = 0;
+  const contexts = [];
   const records = stub({
-    receive: () => {
+    receive: (aircraft, context) => {
+      contexts.push(context);
       flightState.records.data.set(ICAO, meta);
       return { prevMeta: meta, meta, groundFlipped: false, fixEpochMs };
     },
@@ -78,16 +80,18 @@ function harness({ ground = () => null }) {
     rendering: parts.rendering,
     tracking: stub({
       _militaryLayerSuppresses: () => false,
-      _appendTrailFix: (position, epochMs) =>
-        appended.push({ position, epochMs }),
+      _appendTrailFix: (position, epochMs, options) =>
+        appended.push({ position, epochMs, options }),
     }),
     motion: parts.motion,
     icons: parts.icons,
     queries: stub({ _likelyLanded: () => false }),
   });
   return {
+    flightState,
     history,
     appended,
+    contexts,
     poll(nextMeta, epochMs) {
       meta = nextMeta;
       fixEpochMs = epochMs;
@@ -171,4 +175,25 @@ test('military: with the ground unknown, a low barometric altitude alone does no
   assert.equal(h.history.length, 2);
   assert.equal(h.history[0].staleHolds, false);
   assert.equal(h.appended.length, 1);
+});
+
+test('military: a confirmed position jump lifts the pen in the tracked trail', (t) => {
+  const t0 = Date.UTC(2026, 10, 9, 20, 0);
+  t.mock.timers.enable({ apis: ['Date'], now: t0 });
+  const h = harness({});
+  h.poll(lightAircraft(36.4, 63), t0);
+  h.poll({ ...lightAircraft(36.4, 63), positionJumped: true }, t0 + 30 * SEC);
+  assert.deepEqual(
+    h.appended.map((entry) => entry.options.breakBefore),
+    [false, true],
+  );
+});
+
+test('military: records are told whether the layer follows the clock', () => {
+  const h = harness({});
+  h.poll(lightAircraft(36.4, 63), Date.UTC(2026, 10, 9, 20, 0));
+  assert.equal(h.contexts.at(-1).followsClock, false);
+  h.flightState.timeline = { active: () => true };
+  h.poll(lightAircraft(36.4, 63), Date.UTC(2026, 10, 9, 20, 0, 30));
+  assert.equal(h.contexts.at(-1).followsClock, true);
 });

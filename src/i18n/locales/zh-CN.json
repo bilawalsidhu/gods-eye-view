@@ -844,6 +844,7 @@
   "PAYLOAD DATA UNAVAILABLE": "有效载荷数据不可用",
   "{value} KM DOWNRANGE": "落点距离 {value} km",
   "POSITION UNAVAILABLE": "位置不可用",
+  "POSITION UNCONFIRMED": "位置未确认",
   "FLIGHT {count}": "第 {count} 次飞行",
   "REUSED": "复用",
   "NO STAGE RE-ENTRY / RECOVERY DATA": "无子级再入 / 回收数据",
@@ -3060,6 +3061,7 @@
   "Which place?": "是哪个地点？",
   "Not drawn: {parts}": "未绘制：{parts}",
   "approximate": "近似",
+  "position unconfirmed": "位置未确认",
   "{pct}% cloud": "云量 {pct}%",
   "Over {area}": "覆盖 {area}",
   "{count} of {total} acquisitions match": {

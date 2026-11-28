@@ -210,7 +210,7 @@ const HIDDEN_FACTS = new Set([
   'description',
   // Repeats of what another fact already says, and feed bookkeeping.
   'parts',
-  // Controls whether a sighting's position can be shared.
+  // Controls whether a sighting's or an aircraft's position can be shared.
   'positionUnconfirmed',
   'roads',
   'link',

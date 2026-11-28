@@ -290,6 +290,7 @@
   "PAYLOAD DATA UNAVAILABLE": "NYTTOLASTDATA SAKNAS",
   "{value} KM DOWNRANGE": "{value} KM MARKAVSTÅND",
   "POSITION UNAVAILABLE": "POSITION SAKNAS",
+  "POSITION UNCONFIRMED": "POSITION OBEKRÄFTAD",
   "FLIGHT {count}": "FLYGNING {count}",
   "REUSED": "ÅTERANVÄNT",
   "NO STAGE RE-ENTRY / RECOVERY DATA": "INGA DATA OM ÅTERINTRÄDE / BÄRGNING AV STEG",
@@ -3051,6 +3052,7 @@
   "Which place?": "Vilken plats?",
   "Not drawn: {parts}": "Inte ritat: {parts}",
   "approximate": "ungefärlig",
+  "position unconfirmed": "position obekräftad",
   "{pct}% cloud": "{pct} % molnighet",
   "Over {area}": "Över {area}",
   "{count} of {total} acquisitions match": {

@@ -567,6 +567,7 @@
   "LATEST LOCATION-MATCHED REPORTING": "أحدث التقارير المطابقة للموقع",
   "PLACE / CONDITIONS / POSITION": "المكان / الأحوال / الموضع",
   "POSITION UNAVAILABLE": "الموضع غير متاح",
+  "POSITION UNCONFIRMED": "الموضع غير مؤكد",
   "REGIONAL NEWS UNAVAILABLE": "الأخبار الإقليمية غير متاحة",
   "CACHED · REFRESH FAILED": "مخزّنة · فشل التحديث",
   "REGION UNAVAILABLE": "المنطقة غير متاحة",
@@ -3448,6 +3449,7 @@
   "Which place?": "أي مكان تقصد؟",
   "Not drawn: {parts}": "لم يُرسم المخطط: {parts}",
   "approximate": "تقريبي",
+  "position unconfirmed": "الموقع غير مؤكد",
   "{pct}% cloud": "الغيوم {pct}%",
   "Over {area}": "فوق {area}",
   "{count} of {total} acquisitions match": {

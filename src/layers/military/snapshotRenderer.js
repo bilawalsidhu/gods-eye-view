@@ -69,7 +69,7 @@ export function createMilitarySnapshotRenderer({
     if (!flightState._icons) return { count: 0, ids: new Set() };
     const currentIcaos = new Set();
     const receiptNowMs = snapshot.observedAtMs;
-    records.beginSnapshot(snapshot.observedAtMs);
+    records.beginSnapshot(snapshot.observedAtMs, snapshot.records);
     // Live, the display delay follows how late this delivery's reports are.
     if (!replace && !followsClock(flightState))
       noteDelivery(flightState, snapshot);
@@ -90,6 +90,7 @@ export function createMilitarySnapshotRenderer({
           modelOwnsVisual: aircraft.onGround
             ? rendering._modelOwnsVisual(icao24)
             : false,
+          followsClock: followsClock(flightState),
         },
       );
       const position = motion._fixPosition(
@@ -190,6 +191,8 @@ export function createMilitarySnapshotRenderer({
               {
                 nullAltitude: meta.renderAltitudeInvented === true,
                 track: meta.track,
+                // A confirmed position jump: the pen lifts, however near.
+                breakBefore: meta.positionJumped === true,
               },
             );
         } else {

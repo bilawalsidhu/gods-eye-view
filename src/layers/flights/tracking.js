@@ -344,17 +344,23 @@ export function createTracking({
    * @param {{x: number, y: number, z: number}} position - The report's ECEF position.
    * @param {number} [epochMs] - The report's time; defaults to the tracked
    *   aircraft's newest position-history fix, which every caller has just pushed.
-   * @param {{nullAltitude?: boolean, track?: number, estimated?: boolean}} [options] - `nullAltitude`:
+   * @param {{nullAltitude?: boolean, track?: number, estimated?: boolean, breakBefore?: boolean}} [options] - `nullAltitude`:
    *   the report had no altitude, so its position is not kept and the line
    *   breaks there; `track`: its reported track, which the line leaves it along;
    *   `estimated`: the feed estimated it, so it stands in only until the next
-   *   received report.
+   *   received report; `breakBefore`: it confirmed a position jump, so the
+   *   line breaks before it.
    */
 
   function _appendTrailFix(
     position,
     epochMs,
-    { nullAltitude = false, track = undefined, estimated = false } = {},
+    {
+      nullAltitude = false,
+      track = undefined,
+      estimated = false,
+      breakBefore = false,
+    } = {},
   ) {
     const history = flightState._positionHistory.get(flightState._trackedIcao);
     const timeMs = Number.isFinite(epochMs)
@@ -365,7 +371,7 @@ export function createTracking({
       position,
       timeMs,
       TRAIL_MAX_POINTS,
-      { nullAltitude, track, estimated },
+      { nullAltitude, track, estimated, breakBefore },
     );
     _refreshTrailDisplay();
   }
@@ -818,6 +824,9 @@ export function createTracking({
    *   report has come.
    * - STALE, dimmed: it has missed an update and still coasts, or the whole
    *   feed is backing off.
+   * - POSITION UNCONFIRMED, dimmed: its position is in doubt (a jump held
+   *   back, whose repeated fix time is no missed update, or a quadrant flag;
+   *   a flagged fix the feed keeps re-sending reads STALE).
    * @param {string} icao24
    * @returns {{text: string, dimmed: boolean}}
    */
@@ -827,17 +836,24 @@ export function createTracking({
     const misses = records.missingPolls.get(icao24) || 0;
     const repeated = records.fixRepeated?.has(icao24) === true;
     const backoff = flightState.feed._backoff === true;
+    const info = records.data.get(icao24);
+    const unconfirmed = info?.positionUnconfirmed === true;
+    // A held jump keeps its fix time: that repeat is no missed update.
+    const held = Boolean(info?.positionCandidate);
     // Computed once per frame for the label, the icon colour and the model
     // fade; a poll between frames changes the key.
     const frame = renderedFrames(flightState._viewer);
     const key =
-      frame >= 0 ? `${frame}|${icao24}|${misses}|${repeated}|${backoff}` : null;
+      frame >= 0
+        ? `${frame}|${icao24}|${misses}|${repeated}|${backoff}|${unconfirmed}|${held}`
+        : null;
     const cached = flightState._trackedStaleCueCache;
     if (key !== null && cached?.key === key) return cached.cue;
     const cue = _computeTrackedStaleCue(
       icao24,
-      misses > 0 || repeated,
+      misses > 0 || (repeated && !held),
       backoff,
+      unconfirmed,
     );
     flightState._trackedStaleCueCache = key === null ? null : { key, cue };
     return cue;
@@ -845,7 +861,7 @@ export function createTracking({
 
   /** `_trackedStaleCue` without the per-frame cache. A repeated fix counts as missed. */
 
-  function _computeTrackedStaleCue(icao24, missed, backoff) {
+  function _computeTrackedStaleCue(icao24, missed, backoff, unconfirmed) {
     const lost = parts.motion._signalLost(icao24);
     if (lost && (missed || !lost.holds)) {
       const sec = Math.max(
@@ -860,6 +876,7 @@ export function createTracking({
     }
     // A missed update or a stalled feed: no newer position is coming in.
     if (missed || backoff) return { text: t('STALE'), dimmed: true };
+    if (unconfirmed) return { text: t('POSITION UNCONFIRMED'), dimmed: true };
     return { text: '', dimmed: false };
   }
 

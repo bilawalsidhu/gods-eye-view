@@ -2780,3 +2780,13 @@ test('destroying the layer empties the result array detection last read', () => 
   }
   assert.equal(list.length, 0, 'no contact stays reachable through it');
 });
+
+test('flights analyst record: a position in doubt is marked, and only then', () => {
+  const plain = mapAnalystRecord('a1b2c3', FULL_INFO);
+  assert.equal(Object.hasOwn(plain, 'positionUnconfirmed'), false);
+  const doubt = mapAnalystRecord('a1b2c3', {
+    ...FULL_INFO,
+    positionUnconfirmed: true,
+  });
+  assert.equal(doubt.positionUnconfirmed, true);
+});

@@ -978,3 +978,49 @@ test('a view carries the contact’s flat glyph as its fallback', async (t) => {
     aircraftIcon('helicopter', FLEET_ICON_PX, ROTOR_STILL_FRAME),
   );
 });
+
+test('a contact whose position is in doubt is drawn with the stale fade', () => {
+  const records = new Map([
+    ['ok', { klass: 'airliner', onGround: true }],
+    ['doubt', { klass: 'airliner', onGround: true, positionUnconfirmed: true }],
+  ]);
+  const state = {
+    now: () => Date.now(),
+    _icons: createContactIcons(),
+    _positionHistory: new Map(),
+    _cockpitNearContacts: new Set(),
+    records: { data: records, missingPolls: new Map() },
+  };
+  const icons = createAircraftIcons({
+    state,
+    services: { focus: { focusPassIsNeeded: () => false } },
+    parts: {
+      rendering: {
+        _iconKind: (_id, klass) => klass,
+        _fleetBillboardColor: () => [1, 1, 1, 1],
+        _fleetBillboardScale: () => 1,
+      },
+    },
+    layerId: 'flights',
+    staleAlpha: 0.45,
+    courseMaxDps: 3,
+    cockpitContactSizePx: 8,
+  });
+  for (const id of records.keys()) {
+    state._icons.put(
+      {
+        id,
+        pos: fromDegrees(0, 30, 300),
+        motion: { kind: 'hold', courseDeg: 0 },
+        size: [20, 20],
+      },
+      { expiresAt: Infinity },
+    );
+    icons._applyIconPresentation(id);
+  }
+  assert.equal(state._icons.item('ok').alpha, 1);
+  assert.equal(state._icons.item('doubt').alpha, 0.45);
+  records.get('doubt').positionUnconfirmed = false;
+  icons._applyIconPresentation('doubt');
+  assert.equal(state._icons.item('doubt').alpha, 1);
+});

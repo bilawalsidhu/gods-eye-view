@@ -79,7 +79,7 @@ export function createFlightSnapshotRenderer({
     const viewerLatDeg = hasSubpoint ? pose.lat : null;
     const viewerLonDeg = hasSubpoint ? pose.lon : null;
     const floorWarmPoints = [];
-    records.beginSnapshot(snapshot.observedAtMs);
+    records.beginSnapshot(snapshot.observedAtMs, snapshot.records);
     // Live, the display delay follows how late this delivery's reports are.
     if (!replace && !followsClock(flightState))
       noteDelivery(flightState, snapshot);
@@ -109,6 +109,7 @@ export function createFlightSnapshotRenderer({
           viewerLonDeg,
           trackedId: flightState._trackedIcao,
           floorWarmPoints,
+          followsClock: followsClock(flightState),
         },
       );
       const position = motion._fixPosition(
@@ -218,6 +219,8 @@ export function createFlightSnapshotRenderer({
                 nullAltitude: meta.renderAltitudeInvented === true,
                 track: meta.true_track,
                 estimated: meta.estimated === true,
+                // A confirmed position jump: the pen lifts, however near.
+                breakBefore: meta.positionJumped === true,
               },
             );
         } else {

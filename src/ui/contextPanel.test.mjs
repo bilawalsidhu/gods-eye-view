@@ -3355,3 +3355,57 @@ test('globe search names a layer whose feed is unavailable with no records', asy
   await nextTick();
   assert.match(status() ?? '', /Unavailable layers: .*Satellites/);
 });
+
+test('a selected flight whose position is in doubt says so where it is', async (t) => {
+  const { $, cards } = fixture(t, [
+    flightsOn([
+      { ...flight('doubt1', HERE.lat, HERE.lon), positionUnconfirmed: true },
+    ]),
+  ]);
+  cards.setView({ center: HERE, heightM: 40_000 });
+  await nextTick();
+  $(NEAREST).click();
+  await nextTick();
+  assert.match(
+    $('.entity-card__where').textContent,
+    /\d°[NS].*\(position unconfirmed\)/,
+  );
+});
+
+test('a selected flight with a confirmed position does not', async (t) => {
+  const { $, cards } = fixture(t, [
+    flightsOn([flight('fine01', HERE.lat, HERE.lon)]),
+  ]);
+  cards.setView({ center: HERE, heightM: 40_000 });
+  await nextTick();
+  $(NEAREST).click();
+  await nextTick();
+  assert.doesNotMatch($('.entity-card__where').textContent, /unconfirmed/);
+});
+
+test('a selected military aircraft whose position is in doubt says so where it is', async (t) => {
+  const { $, cards } = fixture(t, [
+    {
+      id: 'military',
+      name: 'Military Flights',
+      enabled: true,
+      records: [
+        {
+          ...flight('mil001', HERE.lat, HERE.lon),
+          military: true,
+          positionUnconfirmed: true,
+        },
+      ],
+      stats: { count: 1, lastUpdate: Date.now() },
+    },
+  ]);
+  cards.setView({ center: HERE, heightM: 40_000 });
+  await nextTick();
+  $(NEAREST).click();
+  await nextTick();
+  assert.equal(cards.card?.layerId, 'military');
+  assert.match(
+    $('.entity-card__where').textContent,
+    /\(position unconfirmed\)/,
+  );
+});
