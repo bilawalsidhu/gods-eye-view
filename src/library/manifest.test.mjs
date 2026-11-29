@@ -63,6 +63,51 @@ test('upstream URLs must be https without credentials or fragments', () => {
   assert.ok(libraryUpstreamUrl('https://t.example.org/{z}/{x}/{y}.png'));
 });
 
+test('source.csv names a CSV delimiter and decimal mark', () => {
+  const csv = (settings, format = 'csv') =>
+    validateLibraryManifest(
+      dataset({
+        source: {
+          format,
+          url: 'https://data.example.org/points.csv',
+          fetch: 'proxied',
+          csv: settings,
+        },
+      }),
+    );
+  const ok = csv({ delimiter: ';', decimal: ',' });
+  assert.deepEqual(ok.errors, []);
+  assert.deepEqual(ok.entry.source.csv, { delimiter: ';', decimal: ',' });
+  assert.deepEqual(csv({ delimiter: '\t' }).errors, []);
+  assert.deepEqual(csv({ decimal: '.' }).errors, []);
+  for (const bad of [
+    { delimiter: ':' },
+    { decimal: ';' },
+    { delimiter: ',', decimal: ',' },
+    { delimiter: ';', separator: ';' },
+    'semicolon',
+  ])
+    assert.deepEqual(
+      csv(bad).errors,
+      [
+        'source.csv takes a delimiter (, ; tab |) and a decimal mark (. ,) that differ',
+      ],
+      JSON.stringify(bad),
+    );
+  assert.deepEqual(csv({ delimiter: ';' }, 'geojson').errors, [
+    'source.csv applies to csv only',
+  ]);
+});
+
+test('field names may use any script, but not spaces or markup', () => {
+  const named = (label) =>
+    validateLibraryManifest(dataset({ display: { label } })).errors;
+  assert.deepEqual(named('ubicación'), []);
+  assert.deepEqual(named('название'), []);
+  for (const bad of ['tipo de cámara', '<b>', '1st', ''])
+    assert.ok(named(bad).length, bad);
+});
+
 test('a keyed source must be proxied, so a key never reaches the browser', () => {
   const keyed = dataset({
     source: {

@@ -101,5 +101,7 @@ test('isMacPlatform reads the browser’s platform', () => {
   assert.equal(isMacPlatform({ platform: 'iPad' }), true);
   assert.equal(isMacPlatform({ platform: 'Win32' }), false);
   assert.equal(isMacPlatform({ userAgentData: { platform: 'Linux' } }), false);
-  assert.equal(isMacPlatform(undefined), false);
+  // No navigator at all. Not `undefined`: that falls back to Node's own
+  // `globalThis.navigator`, whose platform is MacIntel on a Mac.
+  assert.equal(isMacPlatform(null), false);
 });

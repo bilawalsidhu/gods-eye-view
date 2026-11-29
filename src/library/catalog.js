@@ -16,6 +16,7 @@ import amsterdamTrafficCameras from './entries/amsterdam-traffic-cameras.json' w
 import bayernDop40 from './entries/bayern-dop40.json' with { type: 'json' };
 import bismarckMandanNd from './entries/bismarck-mandan-nd.json' with { type: 'json' };
 import bkgTopplusOpen from './entries/bkg-topplus-open.json' with { type: 'json' };
+import buenosAiresEnforcementCameras from './entries/buenos-aires-enforcement-cameras.json' with { type: 'json' };
 import cctvFloridaFl511 from './entries/cctv-florida-fl511.json' with { type: 'json' };
 import cctvLithuania from './entries/cctv-lithuania.json' with { type: 'json' };
 import cctvNycDot from './entries/cctv-nyc-dot.json' with { type: 'json' };
@@ -115,6 +116,7 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   bayernDop40,
   bismarckMandanNd,
   bkgTopplusOpen,
+  buenosAiresEnforcementCameras,
   cctvFloridaFl511,
   cctvLithuania,
   cctvNycDot,

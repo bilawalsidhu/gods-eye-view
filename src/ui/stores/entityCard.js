@@ -838,6 +838,11 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       ? shell.value.spotWeather(lat, lon, options)
       : readBrief(lat, lon, options);
   const canFollow = () => Boolean(shell.value?.canFollow?.(card.value));
+  const canStreetLevel = () =>
+    Boolean(shell.value?.canStreetLevel?.(card.value));
+  /** The nearest street-level photo of the card's place. */
+  const streetLevel = () =>
+    currentActionCard() && shell.value?.streetLevel?.(card.value);
   /** The renderer's card previews (`CardPreviews`), or null without them. */
   const previews = () => shell.value?.previews?.() ?? null;
   /** Loaded items whose name or id matches typed text, for the omnibar. */
@@ -872,6 +877,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     canFollow,
     isFollowing,
     following,
+    canStreetLevel,
+    streetLevel,
     search,
     nearbyGroups,
     nearbySelected,

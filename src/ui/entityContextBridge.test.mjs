@@ -707,6 +707,88 @@ test('a vessel card offers Follow, which tracks it as for an aircraft, and says 
   assert.equal(Boolean(store.isFollowing()), true, 'Following');
 });
 
+test('a Data Library feature card offers Street photo, which opens the nearest street-level photo there', async (t) => {
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ heading: 0 }),
+      on: () => () => {},
+      flyToBounds: () => {},
+    },
+  });
+  const records = {
+    'lib-example-cameras': {
+      id: 'c1',
+      layerId: 'lib-example-cameras',
+      label: 'AV. RIVADAVIA 4987 Y ACOYTE',
+      latitude: -34.6179844,
+      longitude: -58.4361597,
+      properties: {},
+    },
+    'ais-live-vessels': {
+      id: 'v1',
+      layerId: 'ais-live-vessels',
+      label: 'NORTHERN STAR',
+      latitude: 30,
+      longitude: -97,
+      properties: { vesselId: 'v1' },
+    },
+  };
+  const layers = Object.entries(records).map(([id, record]) => ({
+    id,
+    enabled: true,
+    module: { getAnalystRecords: () => [record] },
+  }));
+  const dm = {
+    layers: new Map(layers.map((layer) => [layer.id, layer])),
+    getAll: () => layers,
+    isEnabled: () => true,
+  };
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => dm,
+  });
+  const store = useEntityCardStore(pinia);
+  t.after(() => {
+    store.clear();
+    disconnect();
+    input.destroy();
+    unbind();
+  });
+  const select = (record) =>
+    store.select({
+      layerId: record.layerId,
+      id: record.id,
+      label: record.label,
+      lat: record.latitude,
+      lon: record.longitude,
+    });
+  assert.ok(select(records['lib-example-cameras']));
+  assert.equal(
+    store.canStreetLevel(),
+    false,
+    'no button until the app can run actions',
+  );
+  const asked = [];
+  useOmnibarStore(pinia).connectRunner((name, args) =>
+    asked.push([name, args]),
+  );
+  assert.equal(store.canStreetLevel(), true);
+  store.streetLevel();
+  await setImmediate();
+  assert.deepEqual(asked, [
+    ['show_street_level', { latitude: -34.6179844, longitude: -58.4361597 }],
+  ]);
+  assert.ok(select(records['ais-live-vessels']));
+  assert.equal(store.canStreetLevel(), false, 'core layers keep their card');
+  store.streetLevel();
+  await setImmediate();
+  assert.equal(asked.length, 1);
+});
+
 test('a row its layer cannot select now is still framed', (t) => {
   const viewer = { scene: {} };
   const input = fakeInput(viewer);

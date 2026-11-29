@@ -769,7 +769,11 @@ export class LayerPanel {
       libraryEntry: layer.libraryEntryId || null,
       icon: layer.icon,
       name: panelLabel(layer),
-      count: row.count ? presentLayerCount(layer.stats) : null,
+      // Off, a layer still holds its last load for a quick re-enable, but its
+      // row reads as quiet as one never switched on.
+      count: row.count
+        ? presentLayerCount(layer.enabled ? layer.stats : {})
+        : null,
       toggle,
       meta: this._buildMetaText(layer),
       controls: row.controls ? this._presentControls(row, layer) : null,
@@ -786,12 +790,20 @@ export class LayerPanel {
    * controls for good, and a shown info line stays.
    */
   _presentControls(row, layer) {
-    // A quiet row stays quiet while off, except Data Library rows, whose
-    // actions (zoom, remove) work on a layer that is off.
-    const controls =
+    // A quiet row stays quiet while off: only the chips that work on a layer
+    // that is off (a Data Library row's Zoom and Remove) stay, without the
+    // legend and readouts of its last load.
+    const all =
       layer.enabled || layer.libraryEntryId
         ? this._rowControlsFor(layer.id)
         : null;
+    const controls =
+      all && !layer.enabled
+        ? {
+            readout: all.readout,
+            chips: (all.chips || []).filter((chip) => chip.whileOff),
+          }
+        : all;
     if (controls?.readout) {
       // The row became a rail readout: its controls go for good.
       row.controls = false;

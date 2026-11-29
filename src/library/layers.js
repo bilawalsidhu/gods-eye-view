@@ -49,10 +49,10 @@ const VIEW_MIN_HALF_DEG = 0.003;
 const VIEW_MAX_HALF_DEG = 0.05;
 
 /**
- * The row's chips. Unlike other layers' row controls they stay visible while
- * the layer is off (layerPanel.js honours `whileOff`).
- * Both are icon actions that also work while the layer is off: Zoom to
- * layer (the controller switches the layer on first) and Remove.
+ * The row's chips, both icon actions: Zoom to layer and Remove. Unlike
+ * other layers' row controls, Remove stays while the layer is off
+ * (layerPanel.js honours `whileOff`), so an off row is as quiet as a
+ * built-in one but for the way to take it out.
  * @param {() => object|null} getExtent
  * @param {(() => void) | null} onZoom
  * @param {(() => void) | null} onRemove
@@ -64,7 +64,6 @@ function libraryRowControls(getExtent, onZoom, onRemove, legend = []) {
       id: 'zoom',
       icon: 'zoom_in_map',
       action: true,
-      whileOff: true,
       label: t('Zoom to layer'),
       title: t('Zoom to layer · fly to where this layer has data'),
       onClick: onZoom,

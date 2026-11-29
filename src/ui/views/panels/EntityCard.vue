@@ -492,6 +492,9 @@ watch(
           <UiButton v-if="store.canFollow()" class="entity-card__action" :pressed="Boolean(store.isFollowing())" pressed-class="entity-card__action--on" @click="store.follow()">
             <UiIcon name="navigation" :size="null" />{{ store.isFollowing() ? t('Following') : t('Follow') }}
           </UiButton>
+          <UiButton v-if="store.canStreetLevel()" class="entity-card__action" @click="store.streetLevel()">
+            <UiIcon name="streetview" :size="null" />{{ t('Street photo') }}
+          </UiButton>
         </div>
         <!-- The chat bubble is no Material symbol the page loads, so it stays drawn. -->
         <UiButton class="entity-card__action entity-card__action--ask" @click="store.ask()">

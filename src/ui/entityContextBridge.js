@@ -3,6 +3,7 @@ import {
   OBSCURED_CELL_DEG,
 } from '../layers/wildlifeSightings/records.js';
 import { ref, shallowRef, watch } from 'vue';
+import { libraryEntryIdOf } from '../data/libraryLayerIds.js';
 import { resolvePickedContext } from '../data/pickedContext.js';
 import { onScreen } from '../data/locate.js';
 import { clickCard } from '../data/pickRegistry.js';
@@ -160,6 +161,24 @@ export function installEntityContext({
       run('track_entity', {
         query: card.identity.id || card.title,
         layerId: card.layerId,
+      }),
+    ).catch(() => {});
+  }
+
+  // A Data Library feature is a place on the ground (a power plant, a
+  // camera post): the nearest street-level photo shows what stands there.
+  const canStreetLevel = (card) =>
+    Boolean(omnibar.runner) &&
+    libraryEntryIdOf(card?.layerId) !== null &&
+    Number.isFinite(card?.lat) &&
+    Number.isFinite(card?.lon);
+
+  function streetLevel(card) {
+    if (!canStreetLevel(card)) return;
+    Promise.resolve(
+      omnibar.runner('show_street_level', {
+        latitude: card.lat,
+        longitude: card.lon,
       }),
     ).catch(() => {});
   }
@@ -368,6 +387,8 @@ export function installEntityContext({
     canCockpit: (card) =>
       Boolean(omnibar.runner) && COCKPIT_LAYERS.has(card?.layerId),
     canFollow: (card) => FOLLOWABLE.has(card?.layerId),
+    streetLevel,
+    canStreetLevel,
     // Where the camera is, so a search prefers what is close by.
     here: () => {
       const pose = camera()?.pose();
