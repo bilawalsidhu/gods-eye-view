@@ -29,6 +29,7 @@
 import { cssColor } from '../render/color.js';
 import { findDraw } from '../render/rendererOf.js';
 import { registerPickOwner } from './pickRegistry.js';
+import { TRAIL_DRAW_ORDER } from './spriteOrder.js';
 
 // Trail lines are pickable (a click on one must not fall through to the
 // ground under it). A trail hugs its aircraft, so an unclaimed pick would
@@ -137,7 +138,11 @@ export function createTrail(viewer, { color, width = 2.5 }) {
   function ensureSet() {
     if (set || destroyed || !viewer || viewer.isDestroyed?.()) return set;
     set =
-      findDraw(viewer)?.lines({ id: `trail:${seq}`, show: visible }) ?? null;
+      findDraw(viewer)?.lines({
+        id: `trail:${seq}`,
+        show: visible,
+        drawOrder: TRAIL_DRAW_ORDER,
+      }) ?? null;
     return set;
   }
 

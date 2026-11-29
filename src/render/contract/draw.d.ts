@@ -126,7 +126,12 @@ export interface SetSpec {
    * Among sets that do not depth-test against each other (items drawn with
    * `disableDepthTest`), a higher one draws over a lower one whatever order
    * they were made in; equal ones keep that order. `pick` and `drillPick`
-   * name them topmost first. Default 0.
+   * name them topmost first. A line set at or below `TRAIL_DRAW_ORDER` with no
+   * explicit `blend` draws after globe and 3D-tile passes and before
+   * `Pass.OPAQUE` in each camera frustum (both render and colour-ID pick), so
+   * visible and terrain-dimmed (`depthFail`) trail segments sit beneath
+   * same-frustum sprites and 3D models while keeping terrain/3D-tile occlusion.
+   * Default 0.
    */
   drawOrder?: number;
   /** `false`: the set never takes part in picks. */

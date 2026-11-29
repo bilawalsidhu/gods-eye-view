@@ -5776,6 +5776,18 @@ down | auth-failed` (plus the unchanged `missing-key`/`unsupported`) with
 >   still draws over all of them. Always-visible contact
 >   depth settings are unchanged. Cesium OIT weighted blending may soften strict
 >   alpha layering on some GPUs, so the ordering remains a real-browser check.
+> - **Sprites over trails:** flight, military, local ADS-B, vessel, transit,
+>   rail, launch and satellite orbit line sets use `TRAIL_DRAW_ORDER` (below
+>   every sprite layer). In the Cesium port, a default-blend line set at or
+>   below `TRAIL_DRAW_ORDER` routes its colour-pass commands into `Pass.VOXELS`
+>   (after globe and 3D-tile passes, before `Pass.OPAQUE` and
+>   `Pass.TRANSLUCENT`) for both colour rendering and colour-ID picking. Within
+>   each camera frustum, visible and terrain-dimmed (`depthFail`) trail
+>   segments draw and pick beneath opaque sprites, single-pass translucent
+>   sprites, 3D models and translucent edges while exposed trail segments stay
+>   pickable (a nearer frustum still draws after a farther frustum).
+>   Ground-clamped lines stay in their classification passes, and depth-only
+>   picks restore the command's original pass and render state.
 > - **Deterministic card stacking:** CCTV, FIRMS, vessel, and tracked-target
 >   cards use the shared world-overlay canvas. Detection paints through the
 >   same host/frame contract onto one host-owned blend surface beneath that
