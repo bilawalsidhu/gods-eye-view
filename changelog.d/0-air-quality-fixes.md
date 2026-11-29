@@ -4,7 +4,7 @@
   never before the time the server gives, where it used to wait for the next
   minute's update; a refresh no longer cancels the same view's request in
   flight. STALE now shows only when the newest hourly mean ended more than
-  three hours ago, as hourly means arrive up to two hours late. A station that
+  three and a half hours ago, as hourly means arrive up to two hours late. A station that
   measures PM2.5 or PM10 but has no usable particle value is shown unrated
   instead of "Good" or "Moderate" on its gases alone (a Delhi station read 25
   "Good" on NO2 where its PM2.5 gives 168); gases reading above 100 still rate

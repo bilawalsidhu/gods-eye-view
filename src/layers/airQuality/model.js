@@ -36,10 +36,11 @@ export const OBSERVATION_MAX_AGE_MS = 6 * 60 * 60 * 1000;
  * the source's own observation time instead. Readings are hourly means stamped
  * at the hour's end; networks file them up to about two hours late and the
  * server reads new hours at most hourly, so an hour that ended up to three
- * hours ago is the newest a live feed has. Older than that, a publication was
- * missed and the feed should not be described as live.
+ * hours ago is the newest a live feed has; half an hour more keeps a feed that
+ * is on time from blinking stale around the hour. Older than that, a
+ * publication was missed and the feed should not be described as live.
  */
-export const STALE_AFTER_MS = 3 * 60 * 60 * 1000;
+export const STALE_AFTER_MS = 3.5 * 60 * 60 * 1000;
 
 /**
  * The newest observation time across a set of readings, or null when empty.
