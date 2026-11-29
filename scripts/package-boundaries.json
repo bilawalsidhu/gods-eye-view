@@ -2189,6 +2189,7 @@
       "src/data/detectionOcclusion.js",
       "src/layers/flights/placed.js",
       "src/data/courseFromFixes.js",
+      "src/data/positionPlausibility.js",
       "src/data/aircraftViews.js",
       "src/data/aircraftViews.json",
       "src/data/viewSheet.js",
@@ -2345,6 +2346,8 @@
       "src/data/detectionOcclusion.js",
       "src/layers/flights/placed.js",
       "src/data/courseFromFixes.js",
+      "src/data/positionPlausibility.js",
+      "src/geoDistance.js",
       "src/data/approxDistance.js",
       "src/data/aircraftViews.js",
       "src/data/aircraftViews.json",
@@ -5782,6 +5785,7 @@
       "src/layers/flights/placed.js",
       "src/data/placementProvider.js",
       "src/data/courseFromFixes.js",
+      "src/data/positionPlausibility.js",
       "src/time/frameWait.js",
       "src/scenes/storyTags.js",
       "src/scenes/storyThumb.js",
@@ -6679,6 +6683,7 @@
       "src/layers/flights/placed.js",
       "src/data/placementProvider.js",
       "src/data/courseFromFixes.js",
+      "src/data/positionPlausibility.js",
       "src/time/frameWait.js",
       "src/maps/attribution.js",
       "src/layers/satellites/issModel.js",
@@ -7142,7 +7147,9 @@
       "src/render/modelParts.js",
       "src/data/vesselTypes.js",
       "src/data/fleetTrailAnchors.js",
-      "src/data/courseFromFixes.js"
+      "src/data/courseFromFixes.js",
+      "src/data/positionPlausibility.js",
+      "src/geoDistance.js"
     ],
     "external": []
   },
@@ -7166,6 +7173,8 @@
       "src/data/aircraftClass.js",
       "src/data/aircraftEmergency.js",
       "src/data/courseFromFixes.js",
+      "src/data/positionPlausibility.js",
+      "src/geoDistance.js",
       "src/data/approxDistance.js"
     ],
     "external": []

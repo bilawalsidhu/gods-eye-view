@@ -14,6 +14,7 @@ import {
   aircraftModelSpec,
   fleetModelSet,
 } from '../../data/fleetModels.js';
+import { judgeFix, quadrantSuspects } from '../../data/positionPlausibility.js';
 import {
   approxDistanceKm,
   GROUND_FLOOR_CLAMP_RADIUS_KM,
@@ -49,6 +50,8 @@ export class FlightRecords {
     this.fixRepeated = new Set();
     this.lastSnapshotMs = null;
     this.snapshotAdvanced = true;
+    // This snapshot's contacts whose position is in doubt (quadrantSuspects).
+    this.quadrantSuspects = new Set();
     this.geoidNCache = new Map();
     this.geoidReady = false;
   }
@@ -56,10 +59,13 @@ export class FlightRecords {
   /**
    * Start reading a snapshot taken at `observedAtMs`. A fix re-sent in a
    * newer snapshot marks its contact as not updated; the same snapshot read
-   * again does not.
+   * again does not. Its observations, when given, are checked once for
+   * positions a wrongly resolved surface window put a quadrant away.
    * @param {number} observedAtMs
+   * @param {Iterable<object>} [observations]
    */
-  beginSnapshot(observedAtMs) {
+  beginSnapshot(observedAtMs, observations = null) {
+    this.quadrantSuspects = quadrantSuspects(observations);
     this.snapshotAdvanced =
       !Number.isFinite(observedAtMs) ||
       !Number.isFinite(this.lastSnapshotMs) ||
@@ -86,15 +92,21 @@ export class FlightRecords {
 
   receive(
     observation,
-    { viewerLatDeg, viewerLonDeg, trackedId, floorWarmPoints },
+    {
+      viewerLatDeg,
+      viewerLonDeg,
+      trackedId,
+      floorWarmPoints,
+      followsClock = false,
+    },
   ) {
     const { geoidHeight, cachedGroundFloor, floorAltitudeM } = this.services;
     const {
       id: icao24,
       callsign,
       originCountry: origin_country,
-      longitude: lon,
-      latitude: lat,
+      longitude: reportedLon,
+      latitude: reportedLat,
       baroAltitudeM: reportedBaroAlt,
       onGround: on_ground,
       speedMps: velocity,
@@ -114,6 +126,44 @@ export class FlightRecords {
     const airframe = prevMeta ?? this.airframes.get(icao24);
     this.airframes.delete(icao24);
     const nextCallsign = stickyText(callsign, airframe?.callsign);
+    const reportedFixMs =
+      Number.isFinite(observation.positionTimeMs) &&
+      observation.positionTimeMs > 0
+        ? observation.positionTimeMs
+        : this.now();
+    // A fix farther and faster than an aircraft flies from the last accepted
+    // one is held back until the next fix decides (data/positionPlausibility):
+    // meanwhile the contact keeps its accepted position, fix time, speed and
+    // track, so its history and trail gain nothing and it coasts on as after
+    // a missed poll, never toward the held fix. A contact whose accepted position was
+    // itself in doubt (a quadrant flag, or a feed's estimate) takes it.
+    // Following the clock, the fix is taken as reported and no quadrant flag
+    // applies: the record's own track places the contact, and the clock moves
+    // both ways.
+    const fix = { lat: reportedLat, lon: reportedLon, ms: reportedFixMs };
+    const judged = followsClock
+      ? { accepted: fix, candidate: null, jumped: false }
+      : judgeFix(
+          Number.isFinite(prevMeta?.rawLat) && Number.isFinite(prevMeta?.rawLon)
+            ? {
+                lat: prevMeta.rawLat,
+                lon: prevMeta.rawLon,
+                ms: prevMeta.newestFixMs ?? reportedFixMs,
+              }
+            : null,
+          prevMeta?.positionCandidate ?? null,
+          fix,
+          {
+            acceptedInDoubt:
+              !prevMeta?.positionCandidate &&
+              (prevMeta?.positionUnconfirmed === true ||
+                prevMeta?.estimated === true),
+            sameSnapshot: !this.snapshotAdvanced,
+            nowMs: this.lastSnapshotMs ?? this.now(),
+          },
+        );
+    const positionHeld = judged.candidate !== null;
+    const { lat, lon } = judged.accepted;
     // The feed's own ICAO type classes the contact and picks its model from
     // the first fix; a looked-up type outranks it once one has answered.
     // A ground vehicle or ground station (a feed's ZVEH or GRND) is known
@@ -346,17 +396,15 @@ export class FlightRecords {
     const routeHeld =
       Boolean(airframe?.routeCallsign) &&
       airframe.routeCallsign === nextCallsign.toUpperCase();
-    const fixEpochMs =
-      Number.isFinite(observation.positionTimeMs) &&
-      observation.positionTimeMs > 0
-        ? observation.positionTimeMs
-        : this.now();
-    const course = courseFromFixes(prevMeta?.courseAnchor, {
-      lat,
-      lon,
-      ms: fixEpochMs,
-      speedMps: velocity,
-    });
+    const fixEpochMs = positionHeld ? judged.accepted.ms : reportedFixMs;
+    const course = positionHeld
+      ? { courseDeg: null, anchor: prevMeta?.courseAnchor ?? null }
+      : courseFromFixes(prevMeta?.courseAnchor, {
+          lat,
+          lon,
+          ms: fixEpochMs,
+          speedMps: velocity,
+        });
     const meta = {
       sourceReference: observation.reference,
       observedReceiptMs: this.now(),
@@ -378,14 +426,15 @@ export class FlightRecords {
       // Round 7: sticky airborne history — the landed fast-cull only
       // applies to contacts that actually flew this session.
       wasAirborne: prevMeta?.wasAirborne === true || !onGround,
-      velocity: stickyNumber(velocity, prevMeta?.velocity, 0),
+      // A held fix's speed, track and climb are not the accepted fix's: kept.
+      velocity: positionHeld
+        ? prevMeta.velocity
+        : stickyNumber(velocity, prevMeta?.velocity, 0),
       // With no reported track or true heading, a moving contact faces the
       // way its fixes went (src/data/courseFromFixes.js); else the last one.
-      true_track: stickyNumber(
-        true_track,
-        course.courseDeg ?? prevMeta?.true_track,
-        0,
-      ),
+      true_track: positionHeld
+        ? prevMeta.true_track
+        : stickyNumber(true_track, course.courseDeg ?? prevMeta?.true_track, 0),
       courseAnchor: course.anchor,
       category: cat,
       // A type code (the feed's, or a looked-up one) outranks the coarse
@@ -404,7 +453,9 @@ export class FlightRecords {
       feedTransmitter,
       stationType,
       turnRateDps: prevMeta?.turnRateDps || 0,
-      verticalRate: stickyNumber(vertical_rate, prevMeta?.verticalRate, null),
+      verticalRate: positionHeld
+        ? prevMeta.verticalRate
+        : stickyNumber(vertical_rate, prevMeta?.verticalRate, null),
       // Analyst seam: OpenSky origin_country (state[2]) — additive, sticky
       // like callsign so a transient blank row doesn't blank the field.
       originCountry:
@@ -451,6 +502,14 @@ export class FlightRecords {
       // actual reported fix.
       rawLat: lat,
       rawLon: lon,
+      // The position is in doubt: a jump held back, or fewer low neighbours
+      // than busy traffic a quadrant away. Drawn faded; its card says so.
+      positionUnconfirmed:
+        positionHeld || (!followsClock && this.quadrantSuspects.has(icao24)),
+      // The fix held back, {lat, lon, ms, heldSinceMs}, until one decides.
+      positionCandidate: judged.candidate,
+      // This fix confirmed a held jump: the tracked trail lifts the pen here.
+      positionJumped: judged.jumped,
     };
     this.data.set(icao24, meta);
 

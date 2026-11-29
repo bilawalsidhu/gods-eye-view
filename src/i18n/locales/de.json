@@ -290,6 +290,7 @@
   "PAYLOAD DATA UNAVAILABLE": "NUTZLASTDATEN NICHT VERFÜGBAR",
   "{value} KM DOWNRANGE": "{value} KM DOWNRANGE",
   "POSITION UNAVAILABLE": "POSITION NICHT VERFÜGBAR",
+  "POSITION UNCONFIRMED": "POSITION UNBESTÄTIGT",
   "FLIGHT {count}": "FLUG {count}",
   "REUSED": "WIEDERVERWENDET",
   "NO STAGE RE-ENTRY / RECOVERY DATA": "KEINE DATEN ZU STUFEN-WIEDEREINTRITT / BERGUNG",
@@ -3140,6 +3141,7 @@
   "Which place?": "Welcher Ort?",
   "Not drawn: {parts}": "Nicht gezeichnet: {parts}",
   "approximate": "ungefähr",
+  "position unconfirmed": "Position unbestätigt",
   "{pct}% cloud": "{pct} % Bewölkung",
   "Over {area}": "Gebiet: {area}",
   "{count} of {total} acquisitions match": {

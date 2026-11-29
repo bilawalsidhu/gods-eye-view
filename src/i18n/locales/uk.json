@@ -923,6 +923,7 @@
   "PAYLOAD DATA UNAVAILABLE": "ДАНІ КОРИСНОГО НАВАНТАЖЕННЯ НЕДОСТУПНІ",
   "{value} KM DOWNRANGE": "ДАЛЬНІСТЬ {value} КМ",
   "POSITION UNAVAILABLE": "ПОЗИЦІЯ НЕДОСТУПНА",
+  "POSITION UNCONFIRMED": "ПОЗИЦІЮ НЕ ПІДТВЕРДЖЕНО",
   "FLIGHT {count}": "ПОЛІТ {count}",
   "REUSED": "ПОВТОРНО ВИКОРИСТАНИЙ",
   "NO STAGE RE-ENTRY / RECOVERY DATA": "НЕМАЄ ДАНИХ ПРО ВХІД СТУПЕНЯ В АТМОСФЕРУ / ПОВЕРНЕННЯ",
@@ -3300,6 +3301,7 @@
   "Which place?": "Яке місце?",
   "Not drawn: {parts}": "Не намальовано: {parts}",
   "approximate": "приблизно",
+  "position unconfirmed": "місцезнаходження не підтверджено",
   "{pct}% cloud": "Хмарність {pct}%",
   "Over {area}": "Область: {area}",
   "{count} of {total} acquisitions match": {

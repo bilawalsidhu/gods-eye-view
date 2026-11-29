@@ -300,6 +300,7 @@
   "PAYLOAD DATA UNAVAILABLE": "ДАННЫЕ ПОЛЕЗНОЙ НАГРУЗКИ НЕДОСТУПНЫ",
   "{value} KM DOWNRANGE": "{value} КМ ПО ТРАССЕ",
   "POSITION UNAVAILABLE": "ПОЗИЦИЯ НЕДОСТУПНА",
+  "POSITION UNCONFIRMED": "ПОЗИЦИЯ НЕ ПОДТВЕРЖДЕНА",
   "FLIGHT {count}": "ПОЛЁТ {count}",
   "REUSED": "ЛЕТАВШАЯ",
   "NO STAGE RE-ENTRY / RECOVERY DATA": "НЕТ ДАННЫХ О ВХОДЕ В АТМОСФЕРУ / ВОЗВРАТЕ СТУПЕНИ",
@@ -3300,6 +3301,7 @@
   "Which place?": "Какое место?",
   "Not drawn: {parts}": "Контур не нарисован: {parts}",
   "approximate": "приблизительно",
+  "position unconfirmed": "местоположение не подтверждено",
   "{pct}% cloud": "Облачность {pct}%",
   "Over {area}": "Область: {area}",
   "{count} of {total} acquisitions match": {

@@ -905,6 +905,7 @@
   "PAYLOAD DATA UNAVAILABLE": "DONNÉES DE CHARGE UTILE INDISPONIBLES",
   "{value} KM DOWNRANGE": "DIST. SOL : {value} KM",
   "POSITION UNAVAILABLE": "POSITION INDISPONIBLE",
+  "POSITION UNCONFIRMED": "POSITION NON CONFIRMÉE",
   "FLIGHT {count}": "VOL {count}",
   "REUSED": "RÉUTILISÉ",
   "NO STAGE RE-ENTRY / RECOVERY DATA": "AUCUNE DONNÉE DE RENTRÉE / RÉCUPÉRATION D'ÉTAGE",
@@ -3220,6 +3221,7 @@
   "Which place?": "Quel lieu ?",
   "Not drawn: {parts}": "Contour non tracé : {parts}",
   "approximate": "approximatif",
+  "position unconfirmed": "position non confirmée",
   "{pct}% cloud": "{pct} % de nuages",
   "Over {area}": "Zone : {area}",
   "{count} of {total} acquisitions match": {
