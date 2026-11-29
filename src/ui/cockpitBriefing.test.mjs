@@ -21,6 +21,7 @@ import {
   renderRegionalBrief,
   renderRegionalBriefStatus,
   setBriefAutoRotate,
+  setBriefInstrument,
   setBriefLiveOffered,
   showBriefPage,
   updateLocalFields,
@@ -163,7 +164,7 @@ test('pages, the cycle toggle and the source follow the controller', async (t) =
 
 test('without a stream the briefing keeps its three pages and hides the LIVE tab', async (t) => {
   const { $, text, owner, visiblePages } = fixture(t);
-  const liveTab = $('[data-cockpit-brief-index="3"]');
+  const liveTab = $('[data-cockpit-brief-tab="live"]');
   assert.equal(liveTab.hidden, true);
   assert.equal(liveTab.textContent, 'LIVE');
   assert.equal(liveTab.getAttribute('aria-label'), 'Show Live Video');
@@ -183,7 +184,7 @@ test('with a stream the LIVE page is the fourth, reached by the arrows and its t
   const { $, text, owner, visiblePages, current, offerLive } = fixture(t);
   await offerLive({});
   assert.equal(text('#cockpit-brief-position'), '1 / 4');
-  const liveTab = $('[data-cockpit-brief-index="3"]');
+  const liveTab = $('[data-cockpit-brief-tab="live"]');
   assert.equal(liveTab.hidden, false);
   assert.deepEqual(current(), ['true', 'false', 'false', 'false']);
   showBriefPage.call(owner, 2);
@@ -282,7 +283,7 @@ test('the stream going while LIVE is shown falls back to Live Signals with three
   await offerLive(null);
   assert.deepEqual(visiblePages(), ['signals']);
   assert.equal(text('#cockpit-brief-position'), '1 / 3');
-  assert.equal($('[data-cockpit-brief-index="3"]').hidden, true);
+  assert.equal($('[data-cockpit-brief-tab="live"]').hidden, true);
   // Going on another page, the page stays and only the count changes.
   showBriefPage.call(owner, 1);
   await offerLive({});
@@ -310,6 +311,108 @@ test('the automatic cycle never turns to the LIVE page and waits while it is sho
     'Local goes back to Live Signals, past LIVE',
   );
   assert.equal(briefCycleTarget(four, 3), null, 'shown by hand, LIVE stays');
+});
+
+test('in a short window the instrument gets a page after Local, and LIVE moves past it', async (t) => {
+  const { $, text, owner, visiblePages, current, offerLive } = fixture(t);
+  const instrumentTab = $('[data-cockpit-brief-tab="instrument"]');
+  assert.equal(instrumentTab.hidden, true, 'no instrument page by default');
+  setBriefInstrument.call(owner, 'radar');
+  await nextTick();
+  assert.equal(text('#cockpit-brief-position'), '1 / 4');
+  assert.equal(instrumentTab.hidden, false);
+  assert.equal(instrumentTab.textContent, 'RADAR');
+  assert.equal(instrumentTab.getAttribute('aria-label'), 'Show the radar');
+  assert.equal(instrumentTab.dataset.cockpitBriefIndex, '3');
+  assert.deepEqual(current(), ['true', 'false', 'false', 'false']);
+  // The page holds the place CockpitView moves the instrument into.
+  const page = $('[data-cockpit-brief-page="instrument"]');
+  assert.ok(page.querySelector('#cockpit-brief-instrument'));
+  showBriefPage.call(owner, 3);
+  await nextTick();
+  assert.deepEqual(visiblePages(), ['instrument']);
+  assert.equal(text('#cockpit-brief-kicker'), 'RADAR');
+  assert.equal(text('#cockpit-brief-subtitle'), 'AIS CONTACTS · HEADING UP');
+  assert.equal(text('#cockpit-brief-source'), '');
+  assert.equal($('#cockpit-signal-stream').dataset.briefPage, 'instrument');
+  assert.deepEqual(current(), ['false', 'false', 'false', 'true']);
+  // A stream adds LIVE after it: the instrument page stays shown.
+  await offerLive({});
+  assert.equal(text('#cockpit-brief-position'), '4 / 5');
+  const liveTab = $('[data-cockpit-brief-tab="live"]');
+  assert.equal(liveTab.dataset.cockpitBriefIndex, '4');
+  assert.deepEqual(visiblePages(), ['instrument']);
+  showBriefPage.call(owner, 4);
+  await nextTick();
+  assert.deepEqual(visiblePages(), ['live']);
+  assert.deepEqual(current(), ['false', 'false', 'false', 'false', 'true']);
+});
+
+test('each instrument names its page and tab, in the UI language', async (t) => {
+  t.after(() => setLocale('en'));
+  const { $, text, owner } = fixture(t);
+  setBriefInstrument.call(owner, 'orbit');
+  showBriefPage.call(owner, 3);
+  await nextTick();
+  const tab = $('[data-cockpit-brief-tab="instrument"]');
+  assert.equal(text('#cockpit-brief-kicker'), 'SATELLITE');
+  assert.equal(text('#cockpit-brief-subtitle'), 'IDENTITY · ORBIT · ELEMENTS');
+  assert.equal(tab.textContent, 'SATELLITE');
+  assert.equal(tab.getAttribute('aria-label'), 'Show the satellite card');
+  // Another kind keeps the page shown and words it anew.
+  setBriefInstrument.call(owner, 'contact');
+  await nextTick();
+  assert.equal(owner.brief.pageId, 'instrument');
+  assert.equal(text('#cockpit-brief-kicker'), 'CONTACT');
+  assert.equal(
+    text('#cockpit-brief-subtitle'),
+    'NEARBY COHORTS · CONTEXT ONLY',
+  );
+  assert.equal(tab.getAttribute('aria-label'), 'Show the Contact card');
+  setLocale('de');
+  showBriefPage.call(owner, owner.briefPageIndex);
+  await nextTick();
+  assert.equal(tab.textContent, 'KONTAKT');
+  assert.notEqual(tab.getAttribute('aria-label'), 'Show the Contact card');
+});
+
+test('the instrument page withdrawn while shown falls back to Live Signals', async (t) => {
+  const { $, text, owner, visiblePages } = fixture(t);
+  setBriefInstrument.call(owner, 'radar');
+  showBriefPage.call(owner, 3);
+  setBriefInstrument.call(owner, null);
+  await nextTick();
+  assert.deepEqual(visiblePages(), ['signals']);
+  assert.equal(text('#cockpit-brief-position'), '1 / 3');
+  assert.equal($('[data-cockpit-brief-tab="instrument"]').hidden, true);
+  // Elsewhere the page shown stays as the instrument comes and goes.
+  showBriefPage.call(owner, 2);
+  setBriefInstrument.call(owner, 'orbit');
+  await nextTick();
+  assert.deepEqual(visiblePages(), ['local']);
+  assert.equal(text('#cockpit-brief-position'), '3 / 4');
+  // Offering what is on offer, or an unknown kind, changes nothing.
+  const views = [];
+  owner.publishBrief = (view) => views.push(view);
+  setBriefInstrument.call(owner, 'orbit');
+  assert.equal(views.length, 0);
+  setBriefInstrument.call(owner, 'constructor');
+  assert.equal(owner.briefInstrument, null, 'an unknown kind offers none');
+});
+
+test('the automatic cycle never turns to the instrument page and waits on it', () => {
+  const pages = cockpitBriefPages(true, 'radar');
+  assert.deepEqual(
+    pages.map((page) => page.id),
+    ['signals', 'news', 'local', 'instrument', 'live'],
+  );
+  assert.deepEqual(
+    [0, 1, 2].map((index) => briefCycleTarget(pages, index)),
+    [1, 2, 0],
+    'Local goes back to Live Signals, past the instrument and LIVE',
+  );
+  assert.equal(briefCycleTarget(pages, 3), null, 'shown by hand, it stays');
+  assert.equal(cockpitBriefPages(false, 'nothing').length, 3);
 });
 
 test('regional news and local conditions render what the region returned', async (t) => {

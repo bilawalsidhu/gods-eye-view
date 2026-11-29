@@ -79,6 +79,7 @@ import {
   publishBriefView,
   showBriefPage,
   setBriefAutoRotate,
+  setBriefInstrument,
   setBriefLiveOffered,
   startBriefRotation,
   stopBriefRotation,
@@ -102,6 +103,7 @@ import {
   setContextCollapsed,
   setSignalCollapsed,
   syncContextLayout,
+  syncInstrumentPlacement,
   syncSignalLayout,
 } from './cockpitLayout.js';
 import {
@@ -279,6 +281,8 @@ export class CockpitViewController {
     this.briefAutoRotateEnabled = false;
     /** Whether the briefing offers its LIVE page (the subject has a stream). */
     this.briefLiveOffered = false;
+    /** The instrument the briefing shows on a page, in a short window. */
+    this.briefInstrument = null;
     // Cockpit's views render what these receive.
     this.publishPresence = publish.presence ?? (() => {});
     this.publishBrief = publish.brief ?? (() => {});
@@ -310,6 +314,9 @@ export class CockpitViewController {
       // The Contact and briefing cards' collapse, which their toggles show.
       contextCollapsed: false,
       signalCollapsed: false,
+      // Whether the instrument is on a page of the briefing card (a short
+      // window) rather than in its own box under it.
+      instrumentInCard: false,
     };
     this.instruments = createInstrumentState();
     this.routeView = createRouteState();
@@ -755,6 +762,9 @@ export class CockpitViewController {
   setBriefLiveOffered(offered) {
     return setBriefLiveOffered.call(this, offered);
   }
+  setBriefInstrument(instrument) {
+    return setBriefInstrument.call(this, instrument);
+  }
   startBriefRotation(options) {
     return startBriefRotation.call(this, options);
   }
@@ -818,6 +828,9 @@ export class CockpitViewController {
   }
   syncContextLayout() {
     return syncContextLayout.call(this);
+  }
+  syncInstrumentPlacement() {
+    return syncInstrumentPlacement.call(this);
   }
   syncSignalLayout() {
     return syncSignalLayout.call(this);

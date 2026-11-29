@@ -1,6 +1,11 @@
 /** The Cockpit signal rows: which contacts and statuses they show, and their selection. */
+import { AIRCRAFT_CLASS_LABELS } from '../data/aircraftClass.js';
 import { formatNumber, t, tn } from '../i18n/index.js';
-import { formatCockpitDistance } from './cockpitPresentation.js';
+import {
+  cockpitUnitCase,
+  formatCockpitDistance,
+} from './cockpitPresentation.js';
+import { formatQuantity } from './unitLabels.js';
 
 /** The most rows Live Signals shows. */
 const SIGNAL_ROWS = 5;
@@ -277,6 +282,103 @@ export function updateBridgeSignals(contacts) {
       detail: t('THE BRIDGE STAYS WITH THE SELECTED VESSEL'),
       target: null,
     });
+  const unchanged =
+    rows.length === this.signalItems.length &&
+    rows.every((row, index) => {
+      const shown = this.signalItems[index];
+      return (
+        shown.key === row.key &&
+        shown.title === row.title &&
+        shown.detail === row.detail
+      );
+    });
+  if (unchanged) return;
+  const now = Date.now();
+  this.signalItems = rows.map((row) =>
+    row === track
+      ? row
+      : { ...row, timestamp: previous.get(row.key)?.timestamp ?? now },
+  );
+  this.signalSignatures.clear();
+  this.publishCockpitSignals();
+}
+
+const FEET_PER_METRE = 3.28084;
+
+/**
+ * A nearby aircraft's height against the ridden one's, in feet to the
+ * nearest hundred: "+1200 FT", "-800 FT"; null when either is unknown.
+ * @param {{altitudeM?: ?number, altitudeFt?: ?number}} item A `getNearby` row.
+ * @param {?number} ownAltitudeFt The altitude the HUD reads out.
+ */
+function relativeAltitude(item, ownAltitudeFt) {
+  const altitudeFt = Number.isFinite(item.altitudeFt)
+    ? item.altitudeFt
+    : Number.isFinite(item.altitudeM)
+      ? item.altitudeM * FEET_PER_METRE
+      : null;
+  if (altitudeFt === null || !Number.isFinite(ownAltitudeFt)) return null;
+  const deltaFt = Math.round((altitudeFt - ownAltitudeFt) / 100) * 100;
+  return cockpitUnitCase(
+    formatQuantity(deltaFt, 'ft', { signDisplay: 'exceptZero' }),
+  );
+}
+
+/**
+ * Rebuild an aircraft cockpit's rows without Global Context: a row naming
+ * an air feed that is off first, so the list never reads as the whole
+ * picture, then TRACK ACQUIRED, then the nearest aircraft the flight layers
+ * already hold (name, type, distance, height against ours). Like the
+ * bridge's ship rows they are read-only: no target, so a click selects
+ * nothing. Published only when a row changed.
+ * @param {Array<{layerId: string, item: object}>} contacts Nearest first,
+ *   the ridden aircraft left out (`readNearbyAircraft`).
+ * @param {?{title: string, detail: string}} [partialPicture] The feed-off
+ *   row (see `readPartialPicture`), or null with every air feed on.
+ * @param {?number} [ownAltitudeFt] The ridden aircraft's altitude as the
+ *   HUD reads it out.
+ */
+export function updateNearbyAircraftSignals(
+  contacts,
+  partialPicture = null,
+  ownAltitudeFt = null,
+) {
+  const previous = new Map(this.signalItems.map((item) => [item.key, item]));
+  const rows = [];
+  if (partialPicture)
+    rows.push({
+      key: 'feed-status',
+      tone: 'warning',
+      title: partialPicture.title,
+      detail: partialPicture.detail,
+      target: null,
+    });
+  const track = previous.get('track');
+  if (track) rows.push(track);
+  for (const { layerId, item } of contacts ?? []) {
+    if (rows.length >= SIGNAL_ROWS) break;
+    const military = layerId === 'military';
+    const classLabel = AIRCRAFT_CLASS_LABELS[item.aircraftClass];
+    const type = military
+      ? item.type || t('MILITARY FLIGHT')
+      : classLabel
+        ? t(classLabel).toUpperCase()
+        : t('COMMERCIAL FLIGHT');
+    const height = relativeAltitude(item, ownAltitudeFt);
+    rows.push({
+      key: `aircraft:${layerId}:${item.icao24}`,
+      tone: military ? 'nearby military' : 'nearby',
+      title: item.callsign || item.id || item.icao24,
+      detail: [
+        type,
+        Number.isFinite(item.distance)
+          ? formatCockpitDistance(item.distance)
+          : t('DISTANCE UNKNOWN'),
+        ...(height ? [height] : []),
+      ].join(' · '),
+      target: null,
+    });
+  }
   const unchanged =
     rows.length === this.signalItems.length &&
     rows.every((row, index) => {

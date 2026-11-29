@@ -60,31 +60,87 @@ export const COCKPIT_LIVE_BRIEF_PAGE = Object.freeze({
 });
 
 /**
- * The pages on offer: the three fixed ones, and LIVE after them while the
- * ridden subject has a stream.
- * @param {boolean} liveOffered
- * @returns {readonly object[]}
+ * The instrument page: in a short window (cockpitLayout.js) the view's
+ * instrument, which otherwise stands in its own box under the card, is
+ * shown on a page of the card instead. One per instrument, keyed by kind.
+ * The instrument names its own source, so the page's footer is left empty.
  */
-export function cockpitBriefPages(liveOffered) {
-  return liveOffered
-    ? [...COCKPIT_BRIEF_PAGES, COCKPIT_LIVE_BRIEF_PAGE]
-    : COCKPIT_BRIEF_PAGES;
+export const COCKPIT_INSTRUMENT_BRIEF_PAGES = Object.freeze({
+  radar: Object.freeze({
+    id: 'instrument',
+    kickerKey: msg('RADAR'),
+    subtitleKey: msg('AIS CONTACTS · HEADING UP'),
+    tabKey: msg('RADAR'),
+    tabLabelKey: msg('Show the radar'),
+    source: '',
+  }),
+  orbit: Object.freeze({
+    id: 'instrument',
+    kickerKey: msg('SATELLITE'),
+    subtitleKey: msg('IDENTITY · ORBIT · ELEMENTS'),
+    tabKey: msg('SATELLITE'),
+    tabLabelKey: msg('Show the satellite card'),
+    source: '',
+  }),
+  contact: Object.freeze({
+    id: 'instrument',
+    kickerKey: msg('CONTACT'),
+    subtitleKey: msg('NEARBY COHORTS · CONTEXT ONLY'),
+    tabKey: msg('CONTACT'),
+    tabLabelKey: msg('Show the Contact card'),
+    source: '',
+  }),
+});
+
+/**
+ * The instrument page for a kind, or null for none or an unknown kind.
+ * @param {?string} instrument
+ * @returns {?object}
+ */
+export function instrumentBriefPage(instrument) {
+  return typeof instrument === 'string' &&
+    Object.hasOwn(COCKPIT_INSTRUMENT_BRIEF_PAGES, instrument)
+    ? COCKPIT_INSTRUMENT_BRIEF_PAGES[instrument]
+    : null;
 }
 
 /**
+ * The pages on offer: the three fixed ones, then the instrument page while
+ * the instrument is shown in the card, then LIVE while the ridden subject
+ * has a stream.
+ * @param {boolean} liveOffered
+ * @param {?('radar'|'orbit'|'contact')} [instrument] The instrument shown
+ *   on a page of the card, or null.
+ * @returns {readonly object[]}
+ */
+export function cockpitBriefPages(liveOffered, instrument = null) {
+  const extra = instrumentBriefPage(instrument);
+  if (!liveOffered && !extra) return COCKPIT_BRIEF_PAGES;
+  return [
+    ...COCKPIT_BRIEF_PAGES,
+    ...(extra ? [extra] : []),
+    ...(liveOffered ? [COCKPIT_LIVE_BRIEF_PAGE] : []),
+  ];
+}
+
+/** Pages the automatic cycle never turns to, and waits on while shown. */
+const HELD_BRIEF_PAGES = new Set(['live', 'instrument']);
+
+/**
  * Where the automatic cycle goes from the page at `index`: the next page
- * that is not LIVE (video is never started by the cycle), wrapping; null
- * while LIVE is the shown page, where the cycle waits as it does under the
- * pointer.
+ * it may turn to, wrapping; null while a page it never turns to is shown,
+ * where the cycle waits as it does under the pointer. It never turns to
+ * LIVE (video is never started by the cycle) nor to the instrument, which
+ * the reader picked by hand.
  * @param {readonly object[]} pages
  * @param {number} index
  * @returns {number|null}
  */
 export function briefCycleTarget(pages, index) {
-  if (pages[index]?.id === 'live') return null;
+  if (HELD_BRIEF_PAGES.has(pages[index]?.id)) return null;
   const count = pages.length;
   let next = (index + 1) % count;
-  if (pages[next]?.id === 'live') next = (next + 1) % count;
+  while (HELD_BRIEF_PAGES.has(pages[next]?.id)) next = (next + 1) % count;
   return next;
 }
 
@@ -138,5 +194,8 @@ export function createBriefState() {
     // quality): `[{id, name, value, detail}]`, kept apart from `local`,
     // which each regional answer replaces.
     fields: [],
+    // The instrument page's tab, `{label, ariaLabel}`, while the card offers
+    // one (see COCKPIT_INSTRUMENT_BRIEF_PAGES); null otherwise.
+    instrumentTab: null,
   };
 }

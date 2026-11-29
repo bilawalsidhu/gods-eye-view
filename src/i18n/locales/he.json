@@ -1656,8 +1656,6 @@
   "MILITARY FEED OFF · PARTIAL PICTURE": "פיד צבאי כבוי · תמונה חלקית",
   "FLIGHTS FEED OFF · PARTIAL PICTURE": "פיד טיסות כבוי · תמונה חלקית",
   "NEARBY AIRCRAFT INCOMPLETE · NOT AN ALL-CLEAR": "נתוני המטוסים הסמוכים חלקיים · לא אות הרגעה",
-  "CONTEXT STANDBY": "ההקשר בהמתנה",
-  "ENABLE GLOBAL CONTEXT FOR PROXIMITY PINGS": "הפעל הקשר גלובלי לפינגים של קרבה",
   "CONTACT LOST · LAST KNOWN READOUT · NOT AN ALL-CLEAR": "המגע אבד · הקריאה האחרונה הידועה · לא אות הרגעה",
   "CONTACT LOST · {subject}": "המגע אבד · {subject}",
   "SUBJECT LEFT ITS FEED · READOUT HOLDING LAST KNOWN": "העצם יצא מהפיד · הקריאה מחזיקה את האחרון הידוע",
@@ -4656,5 +4654,12 @@
   "Dual Reg": "סימון כפול",
   "Vault": "כספת",
   "Dual Bezel": "מסגרת כפולה",
-  "Classic": "קלאסי"
+  "Classic": "קלאסי",
+  "RADAR": "מכ״ם",
+  "AIS CONTACTS · HEADING UP": "מגעי AIS · חרטום למעלה",
+  "Show the radar": "הצגת המכ״ם",
+  "IDENTITY · ORBIT · ELEMENTS": "זהות · מסלול · אלמנטים",
+  "Show the satellite card": "הצגת כרטיס הלוויין",
+  "NEARBY COHORTS · CONTEXT ONLY": "קבוצות סמוכות · הקשר בלבד",
+  "Show the Contact card": "הצגת כרטיס המגע"
 }

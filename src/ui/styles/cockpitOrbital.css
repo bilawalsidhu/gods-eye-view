@@ -1,9 +1,11 @@
 /* Orbital view HUD (src/ui/views/panels/CockpitOrbital.vue). The section
-   covers the picture it is placed over: the reticle sits on its centre, the
-   readout top-left and the optics bottom-centre. Square-cornered like the
-   bridge view. The Cockpit controller publishes the zoom step's blur as
-   --cockpit-orbital-blur and its lock tick as a reticle class. */
-.cockpit-orbital {
+   covers the picture it is placed over: the reticle sits on its centre and
+   the optics bottom-centre; the readout card stands in the right column
+   (cockpitColumn.css), so it carries its own type and lines. Square-cornered
+   like the bridge view. The Cockpit controller publishes the zoom step's
+   blur as --cockpit-orbital-blur and its lock tick as a reticle class. */
+.cockpit-orbital,
+.cockpit-orbital-readout {
   --orbital-line: color-mix(
     in srgb,
     var(--cockpit-accent, #00dcff) 42%,
@@ -14,14 +16,16 @@
     var(--cockpit-accent, #00dcff) 18%,
     transparent
   );
-  --orbital-reticle-size: min(38vmin, 320px);
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
   color: rgba(244, 251, 255, 0.86);
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: 0.08em;
+}
+.cockpit-orbital {
+  --orbital-reticle-size: min(38vmin, 320px);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
   pointer-events: none;
 }
 .cockpit-orbital[hidden] {
@@ -142,18 +146,22 @@
   }
 }
 
-/* Bottom-left, where the aircraft Contact card sits (hidden in orbit): clear
-   of the Intel HUD's top-left classification block and above its MGRS and
-   coordinate lines. */
+/* The readout card: under the briefing card in the right column on a
+   desktop (cockpitColumn.css). A phone keeps it bottom-left, above the
+   Intel HUD's MGRS and coordinate lines. */
 .cockpit-orbital-readout {
-  position: absolute;
-  bottom: clamp(150px, 19vh, 190px);
-  left: clamp(16px, 4vw, 48px);
-  max-width: min(320px, calc(100% - 32px));
   padding: 8px 10px;
   border: 1px solid var(--orbital-faint);
   border-radius: 2px;
   background: rgba(0, 9, 14, 0.62);
+}
+@media (max-width: 760px) {
+  .cockpit-orbital-readout {
+    position: absolute;
+    bottom: clamp(150px, 19vh, 190px);
+    left: clamp(16px, 4vw, 48px);
+    max-width: min(320px, calc(100% - 32px));
+  }
 }
 .cockpit-orbital-readout p,
 .cockpit-orbital-data,
@@ -424,10 +432,9 @@
   }
 }
 
-/* A short window: the card stops below the left rail (DATA LAYERS,
-   UTILITIES, which end ~340px down) and scrolls its own content, the TLE
-   block included, instead of running into the rail. */
-@media (max-height: 760px) and (min-width: 561px) {
+/* A short, narrow window: the card stops below the HUD's top-left block and
+   scrolls its own content, the TLE block included. */
+@media (max-height: 760px) and (min-width: 561px) and (max-width: 760px) {
   .cockpit-orbital-readout {
     max-height: max(120px, calc(100vh - clamp(150px, 19vh, 190px) - 350px));
     overflow-y: auto;

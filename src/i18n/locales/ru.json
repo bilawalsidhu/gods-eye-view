@@ -553,8 +553,6 @@
     "other": "{count} ИСТОЧНИКА ДАННЫХ НЕИЗВЕСТНО · ОТСУТСТВИЕ УГРОЗ НЕ ПОДТВЕРЖДЕНО"
   },
   "AVAILABLE INPUTS CURRENT · NOT AN ALL-CLEAR": "ДОСТУПНЫЕ ДАННЫЕ АКТУАЛЬНЫ · ОТСУТСТВИЕ УГРОЗ НЕ ПОДТВЕРЖДЕНО",
-  "CONTEXT STANDBY": "КОНТЕКСТ В ОЖИДАНИИ",
-  "ENABLE GLOBAL CONTEXT FOR PROXIMITY PINGS": "ВКЛЮЧИТЕ ГЛОБАЛЬНЫЙ КОНТЕКСТ ДЛЯ ПИНГОВ ПОБЛИЗОСТИ",
   "CONTACT LOST · LAST KNOWN READOUT · NOT AN ALL-CLEAR": "КОНТАКТ ПОТЕРЯН · ПОСЛЕДНИЕ ИЗВЕСТНЫЕ ДАННЫЕ · ОТСУТСТВИЕ УГРОЗ НЕ ПОДТВЕРЖДЕНО",
   "CONTACT LOST · {subject}": "КОНТАКТ ПОТЕРЯН · {subject}",
   "SUBJECT LEFT ITS FEED · READOUT HOLDING LAST KNOWN": "ОБЪЕКТ ВЫПАЛ ИЗ ПОТОКА · ПОКАЗАНЫ ПОСЛЕДНИЕ ДАННЫЕ",
@@ -4761,5 +4759,12 @@
   "Dual Reg": "Двойные метки",
   "Vault": "Хранилище",
   "Dual Bezel": "Двойная рамка",
-  "Classic": "Классический"
+  "Classic": "Классический",
+  "RADAR": "РАДАР",
+  "AIS CONTACTS · HEADING UP": "КОНТАКТЫ AIS · КУРС ВВЕРХ",
+  "Show the radar": "Показать радар",
+  "IDENTITY · ORBIT · ELEMENTS": "ИДЕНТИФИКАЦИЯ · ОРБИТА · ЭЛЕМЕНТЫ",
+  "Show the satellite card": "Показать карточку спутника",
+  "NEARBY COHORTS · CONTEXT ONLY": "КОНТАКТЫ ПОБЛИЗОСТИ · ТОЛЬКО КОНТЕКСТ",
+  "Show the Contact card": "Показать карточку контакта"
 }

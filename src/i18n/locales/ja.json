@@ -1727,8 +1727,6 @@
   "MILITARY FEED OFF · PARTIAL PICTURE": "軍用フィード オフ · 部分的な状況",
   "FLIGHTS FEED OFF · PARTIAL PICTURE": "フライトフィード オフ · 部分的な状況",
   "NEARBY AIRCRAFT INCOMPLETE · NOT AN ALL-CLEAR": "付近の航空機情報は不完全 · 安全の保証ではありません",
-  "CONTEXT STANDBY": "コンテキスト待機",
-  "ENABLE GLOBAL CONTEXT FOR PROXIMITY PINGS": "グローバルコンテキストを有効にすると近接ピングを表示",
   "CONTACT LOST · LAST KNOWN READOUT · NOT AN ALL-CLEAR": "コンタクト喪失 · 最終既知の値 · 安全の保証ではありません",
   "CONTACT LOST · {subject}": "コンタクト喪失 · {subject}",
   "SUBJECT LEFT ITS FEED · READOUT HOLDING LAST KNOWN": "対象がフィードから外れました · 最終既知の値を保持",
@@ -4446,5 +4444,12 @@
   "Dual Reg": "デュアルレジ",
   "Vault": "ヴォールト",
   "Dual Bezel": "デュアルベゼル",
-  "Classic": "クラシック"
+  "Classic": "クラシック",
+  "RADAR": "レーダー",
+  "AIS CONTACTS · HEADING UP": "AIS目標 · ヘディングアップ",
+  "Show the radar": "レーダーを表示",
+  "IDENTITY · ORBIT · ELEMENTS": "識別 · 軌道 · 軌道要素",
+  "Show the satellite card": "衛星カードを表示",
+  "NEARBY COHORTS · CONTEXT ONLY": "周辺の種別 · 参考情報のみ",
+  "Show the Contact card": "コンタクトカードを表示"
 }

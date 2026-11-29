@@ -1,19 +1,14 @@
 /* Ship bridge
    A vessel's bridge reads as a wheelhouse rather than an aircraft visor: a
    straight speed tape and heading tape, square panels, and a radar console
-   in the bottom-right corner. Every rule is scoped to the bridge, so the
-   aircraft cockpit keeps its keyhole. */
+   at the foot of the right column (cockpitColumn.css). Every rule is scoped
+   to the bridge, so the aircraft cockpit keeps its keyhole. */
 #cockpit-hud[data-subject='vessel'] {
   --cockpit-radar-size: 240px;
   --cockpit-radar-label-height: 28px;
-  --cockpit-radar-right: clamp(24px, 4vw, 58px);
-  /* Above the position readout, which sits above the language picker. */
-  --cockpit-radar-bottom: calc(max(clamp(22px, 4vh, 42px), 3.5rem) + 40px);
-  /* From the viewport bottom to clear above the console (border + gap). */
-  --cockpit-radar-clearance: calc(
-    var(--cockpit-radar-bottom) + var(--cockpit-radar-size) +
-      var(--cockpit-radar-label-height) + 14px
-  );
+  /* Where the column puts the console. */
+  --cockpit-radar-right: var(--cockpit-column-right);
+  --cockpit-radar-bottom: var(--cockpit-column-bottom);
 }
 
 :root body.cockpit-bridge {
@@ -224,23 +219,13 @@ body.cockpit-bridge #view-switcher button {
   border-radius: 2px;
 }
 
-/* The briefing card sits flat and shorter, above the radar console. Its top
-   leaves the utility strip room below the REC readout. */
+/* The briefing card sits flat above the radar console. */
 #cockpit-hud[data-subject='vessel'] .cockpit-signal-window {
-  bottom: var(--cockpit-radar-clearance);
-  max-height: max(
-    44px,
-    min(30vh, 280px, calc(100vh - var(--cockpit-radar-clearance) - 290px))
-  );
   border-radius: 2px;
   transform: none;
 }
 /* The radar console: CockpitRadar fills it, label row included. */
 #cockpit-hud[data-subject='vessel'] .cockpit-radar-console {
-  position: absolute;
-  z-index: 4;
-  right: var(--cockpit-radar-right);
-  bottom: var(--cockpit-radar-bottom);
   display: grid;
   width: var(--cockpit-radar-size);
   height: calc(var(--cockpit-radar-size) + var(--cockpit-radar-label-height));
@@ -274,12 +259,6 @@ body.cockpit-bridge #view-switcher button {
     );
   }
 }
-@media (min-width: 761px) and (min-height: 601px) {
-  /* The console takes the intel HUD's bottom-right corner. */
-  body.cockpit-bridge #intel-hud .hud-bottom-right {
-    display: none;
-  }
-}
 @media (max-width: 1280px), (max-height: 820px) {
   #cockpit-hud[data-subject='vessel'] {
     --cockpit-radar-size: 192px;
@@ -292,11 +271,8 @@ body.cockpit-bridge #view-switcher button {
     --cockpit-radar-label-height: 22px;
   }
 }
-/* Too small for a console: the briefing card returns to its usual place. */
-@media (max-width: 760px), (max-height: 600px) {
-  #cockpit-hud[data-subject='vessel'] {
-    --cockpit-radar-clearance: var(--cockpit-bottom-rail-safe);
-  }
+/* A phone has no room for a console. */
+@media (max-width: 760px) {
   #cockpit-hud[data-subject='vessel'] .cockpit-radar-console {
     display: none;
   }
@@ -320,7 +296,7 @@ body.cockpit-bridge #view-switcher button {
   opacity: 1;
 }
 /* Without the console, the controls take its corner. */
-@media (max-width: 760px), (max-height: 600px) {
+@media (max-width: 760px) {
   #cockpit-hud[data-subject='vessel'] .cockpit-look {
     right: var(--cockpit-radar-right);
   }

@@ -1243,6 +1243,7 @@
     "modules": [
       "src/data/headingDegrees.js",
       "src/data/distanceFormat.js",
+      "src/data/aircraftClass.js",
       "src/ui/cockpit.js",
       "src/ui/cockpitBriefing.js",
       "src/geo/index.js",

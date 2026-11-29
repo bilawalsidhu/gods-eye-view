@@ -1702,8 +1702,6 @@
   "MILITARY FEED OFF · PARTIAL PICTURE": "军用数据源已关闭 · 态势不完整",
   "FLIGHTS FEED OFF · PARTIAL PICTURE": "航班数据源已关闭 · 态势不完整",
   "NEARBY AIRCRAFT INCOMPLETE · NOT AN ALL-CLEAR": "附近飞机信息不完整 · 不代表安全无虞",
-  "CONTEXT STANDBY": "态势待机",
-  "ENABLE GLOBAL CONTEXT FOR PROXIMITY PINGS": "启用全局态势以接收邻近目标提醒",
   "CONTACT LOST · LAST KNOWN READOUT · NOT AN ALL-CLEAR": "目标丢失 · 最后已知读数 · 不代表安全无虞",
   "CONTACT LOST · {subject}": "目标丢失 · {subject}",
   "SUBJECT LEFT ITS FEED · READOUT HOLDING LAST KNOWN": "目标已脱离其数据源 · 读数保持最后已知值",
@@ -4446,5 +4444,12 @@
   "Dual Reg": "双色对准",
   "Vault": "密库",
   "Dual Bezel": "双框视野",
-  "Classic": "经典"
+  "Classic": "经典",
+  "RADAR": "雷达",
+  "AIS CONTACTS · HEADING UP": "AIS 目标 · 船首向上",
+  "Show the radar": "显示雷达",
+  "IDENTITY · ORBIT · ELEMENTS": "标识 · 轨道 · 轨道根数",
+  "Show the satellite card": "显示卫星卡片",
+  "NEARBY COHORTS · CONTEXT ONLY": "附近各类目标 · 仅供参考",
+  "Show the Contact card": "显示目标卡片"
 }
