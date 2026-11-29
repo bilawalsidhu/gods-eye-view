@@ -55,7 +55,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div id="intel-hud" ref="root" :class="{ active: hud?.active }" v-root-class="{ 'hud-minimal-active': Boolean(hud?.active) && hud?.variant === 'minimal' }" :data-variant="hud?.variant" :data-hud-style="hud?.style" :data-time-state="hud?.timeState" :data-recording="hud?.recording ? 'on' : undefined" :data-identity-accent="hud?.identityAccent ? 'on' : undefined" :style="hud?.colors ?? undefined">
+  <div id="intel-hud" ref="root" :class="{ active: hud?.active }" v-root-class="{ 'hud-minimal-active': Boolean(hud?.active) && hud?.variant === 'minimal' }" :data-variant="hud?.variant" :data-hud-style="hud?.style" :data-time-state="hud?.timeState" :data-caret="hud?.caret" :data-recording="hud?.recording ? 'on' : undefined" :data-identity-accent="hud?.identityAccent ? 'on' : undefined" :style="hud?.colors ?? undefined">
     <div class="hud-sonar" aria-hidden="true"></div>
     <div class="hud-corner hud-top-left">
       <div class="hud-bracket">┌</div>
