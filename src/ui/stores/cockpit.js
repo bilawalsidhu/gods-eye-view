@@ -91,7 +91,9 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
    * The orbital view's HUD: null outside a satellite subject. Shape:
    * `{ name, classLabel, altitudeM, velocityMps|null, latitude, longitude,
    *    zoom, zoomSteps: number[], maxZoom, footprintKm|null,
-   *    sensor: { label|null, swathKm, stripFraction|null, zoom|null }|null,
+   *    sensor: { label|null, swathKm, swathApprox, reachKm|null,
+   *      reachSide: 'both'|'right'|'left'|null, reachApprox, tasked,
+   *      zoomMode|null, zoom|null }|null,
    *    transition: { active, blurPx, lockTick },
    *    look: { offset, readout, swathScale, swathKm|null,
    *      focus: { key, label }|null }, trackUp, northDeg,
@@ -109,8 +111,9 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
    * sub-satellite point in degrees, `zoom` is one of `zoomSteps` (1, 2, 4, 8,
    * and up to 128 for an imaging satellite with a known sensor: `maxZoom`) or
    * the SENSOR step's zoom between them, `sensor` is the imaging sensor's
-   * narrowest swath with the fraction of the view it spans (kept off nadir)
-   * and the zoom that frames it (null when outside 1x..maxZoom),
+   * standard-mode swath and Reach as drawn on the ground (the same off
+   * nadir) and the zoom that frames its narrowest swath (null when outside
+   * 1x..maxZoom),
    * `footprintKm` is the nadir ground width across the frame at that zoom
    * (null while the view is tilted off nadir), `transition` is a zoom step in
    * flight: `active` while the field of view moves, `blurPx` the focus-pull

@@ -21,6 +21,9 @@ export const SATELLITE_COCKPIT_LAYER_ID = 'satellites';
  */
 export const COCKPIT_ORBIT_DIM_FACTOR = 0.3;
 
+/** The most sub-satellite points one ground-track request returns. */
+export const GROUND_TRACK_MAX_POINTS = 512;
+
 /**
  * Who and what a catalog entry is: class, COSPAR id, TLE, owner, operator.
  * Fixed for the entry's life, so it is worked out once and kept on it.
@@ -259,6 +262,52 @@ export function createCockpitSubject({ state: layerState, parts }) {
       out.y = y;
       out.z = z;
       return out;
+    },
+
+    /**
+     * The tracked satellite's ground track: its sub-satellite points from
+     * `fromMs` to `toMs` every `stepMs`, propagated as the dot is (SGP4, so
+     * the Earth turning under the orbit is in it). The Cockpit draws the
+     * imaging sensor's Swath and Reach along it. At most
+     * GROUND_TRACK_MAX_POINTS; a time SGP4 cannot propagate (a decayed
+     * orbit) is left out, so the points may be fewer than the steps, and
+     * each carries its time to show where.
+     * @param {{fromMs: number, toMs: number, stepMs: number}} window Epoch ms.
+     * @returns {Array<{latitude: number, longitude: number, atMs: number}>|null}
+     *   Null while the layer is off, nothing is tracked or the window is not
+     *   a range.
+     */
+    getCockpitGroundTrack({ fromMs, toMs, stepMs } = {}) {
+      if (!layerState._enabled || layerState._trackedNorad === null)
+        return null;
+      const sat = layerState._catalog.get(layerState._trackedNorad);
+      if (!sat?.satrec) return null;
+      if (
+        ![fromMs, toMs, stepMs].every(Number.isFinite) ||
+        stepMs <= 0 ||
+        toMs < fromMs
+      )
+        return null;
+      const count = Math.min(
+        GROUND_TRACK_MAX_POINTS,
+        Math.floor((toMs - fromMs) / stepMs) + 1,
+      );
+      const points = [];
+      for (let i = 0; i < count; i += 1) {
+        const atMs = fromMs + i * stepMs;
+        const pos = parts.orbits.propagatePosition(sat.satrec, new Date(atMs));
+        if (
+          pos &&
+          Number.isFinite(pos.latitude) &&
+          Number.isFinite(pos.longitude)
+        )
+          points.push({
+            latitude: pos.latitude,
+            longitude: pos.longitude,
+            atMs,
+          });
+      }
+      return points;
     },
 
     /**

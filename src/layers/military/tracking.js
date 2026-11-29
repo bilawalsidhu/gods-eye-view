@@ -60,6 +60,7 @@ import {
 } from '../../data/trailContinuity.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
 import { entityRecord } from '../../data/entityRecords.js';
+import { isStationClass } from '../../data/aircraftClass.js';
 
 /**
  * The icao a click's hit carries (`event.hit`, the contract's `Hit`): a
@@ -1158,7 +1159,7 @@ export function createTracking({
         if (!tracked || !pos || !flightState._viewer)
           return flightState._lastTrackedRotation;
         // A ground station's mast stands upright.
-        if (tracked.klass === 'station') return 0;
+        if (isStationClass(tracked.klass)) return 0;
         const projected = courseScreenRotation(
           _pose(),
           pos,
