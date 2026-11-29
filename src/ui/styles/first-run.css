@@ -95,8 +95,8 @@
   gap: 1rem;
   color: rgba(171, 210, 220, 0.6);
   font-family: var(--font-mono);
-  font-size: 0.58rem;
-  letter-spacing: 0.1rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.08rem;
   text-transform: uppercase;
 }
 
@@ -351,7 +351,7 @@
   font-size: 0.62rem;
 }
 
-/* ── Start with: where ENTER GOD MODE begins ── */
+/* ── Start with: where ENTER KEYHOLE begins ── */
 .first-run-missions {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -395,7 +395,7 @@
   font-size: 1rem;
 }
 
-/* The selected start: what ENTER GOD MODE will run. */
+/* The selected start: what ENTER KEYHOLE will run. */
 .first-run-missions button[aria-pressed='true'] {
   background: rgba(25, 151, 178, 0.18);
   border-color: rgba(48, 194, 224, 0.75);
@@ -1527,7 +1527,7 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
   margin-top: 0.55rem;
   padding-top: 0.55rem;
   border-top: 1px solid rgba(100, 200, 220, 0.14);
-  font-size: 0.48rem;
+  font-size: 0.75rem;
   letter-spacing: 0.055rem;
 }
 
