@@ -1969,7 +1969,7 @@ its history and trail gain nothing (not even a forward motion aid). It is
 drawn as a contact whose feed missed a poll: it coasts on its accepted course
 and speed under the usual stale limit (a contact on or near the ground holds
 still), never toward the held fix, and when the hold ends the next report
-eases it onto its path as any new report does. A host-supplied placement is
+eases it onto its path as any new report does. The live placement callback is
 told the accepted fix again, as for a missed poll, and never the held one, so
 it places the contact the same way. The hold lasts until a newer fix in a later
 snapshot follows on from the old position (candidate dropped) or from the candidate

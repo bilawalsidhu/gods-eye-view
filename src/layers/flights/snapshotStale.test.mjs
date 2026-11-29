@@ -335,7 +335,7 @@ test('released by a fix on from its accepted one, a held contact goes on from wh
   assert.ok(step < 100, `released with a ${step.toFixed(0)} m step`);
 });
 
-test('a host-supplied placement is told the accepted fix again while a jump is held, never the held one', (t) => {
+test('the placement callback is told the accepted fix again while a jump is held, never the held one', (t) => {
   const t0 = Date.UTC(2026, 10, 9, 20, 0);
   t.mock.timers.enable({ apis: ['Date'], now: t0 });
   const observed = [];
