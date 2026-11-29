@@ -209,10 +209,36 @@ export function decodeOpenFreeMapMilitaryTile(bytes, z, x, y) {
   return decodeLayers(bytes, z, x, y, ['landuse']);
 }
 
+/**
+ * Decode only the water polygons, for the bridge radar's chart: every ring
+ * of every polygon as flat `[u0, v0, u1, v1, …]` tile fractions (0..1 across
+ * the tile, v down; the tile's buffer reaches a little beyond). Outer rings
+ * and holes alike, so an even-odd fill leaves islands out.
+ */
+export function decodeOpenFreeMapWater(bytes, z, x, y, parsedTile = null) {
+  return decodeLayers(bytes, z, x, y, ['water'], parsedTile).water;
+}
+
+/** Every ring of a polygon feature as flat tile fractions. */
+function waterRings(feature, extent) {
+  const rings = [];
+  for (const ring of feature.loadGeometry()) {
+    if (ring.length < 3) continue;
+    const flat = new Array(ring.length * 2);
+    for (let i = 0; i < ring.length; i++) {
+      flat[2 * i] = ring[i].x / extent;
+      flat[2 * i + 1] = ring[i].y / extent;
+    }
+    rings.push(flat);
+  }
+  return rings;
+}
+
 function decodeLayers(bytes, z, x, y, layerNames, parsedTile = null) {
   const tile = parsedTile || new VectorTile(new PbfReader(bytes));
   const roads = [],
-    military = [];
+    military = [],
+    water = [];
   const box = tileToBBox(z, x, y);
   for (const name of layerNames) {
     const layer = tile.layers[name];
@@ -222,6 +248,12 @@ function decodeLayers(bytes, z, x, y, layerNames, parsedTile = null) {
     for (let i = 0; i < layer.length; i++) {
       const feature = layer.feature(i),
         props = feature.properties;
+      if (name === 'water') {
+        // Polygons only (type 3).
+        if (feature.type === 3)
+          water.push(...waterRings(feature, layer.extent));
+        continue;
+      }
       if (
         name === 'transportation'
           ? !isDrivableOpenMapRoad(props)
@@ -278,7 +310,7 @@ function decodeLayers(bytes, z, x, y, layerNames, parsedTile = null) {
       }
     }
   }
-  return { roads, military };
+  return { roads, military, water };
 }
 
 function decodeSharedOpenFreeMapTile(bytes, z, x, y) {
