@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { gstime } from 'satellite.js';
 import {
   advanceDissolveTrack,
   BUDGET_DISSOLVE_MS,
@@ -614,12 +615,25 @@ test('stationary paused scene stops scanning and upserting once steady', () => {
 
 test('accelerated playback and seek move sprites immediately without stale extrapolation', () => {
   const h = makeHarness();
+  const t0 = 1_000_000;
+  const g0 = gstime(new Date(t0));
+  const cosG = Math.cos(g0);
+  const sinG = Math.sin(g0);
+  // TEME state whose ECEF position at t0 is (7300 km, 0, 0) — 500 km from eye.
   const sample = new Float64Array([
-    1_000_000, // t0
-    7300, 0, 0, // pos km
-    0, 7.5, 0, // vel km/s
-    0, 0, 0, // acc
-    0, 0, 0, // jerk
+    t0,
+    7300 * cosG,
+    7300 * sinG,
+    0,
+    -7.5 * sinG,
+    7.5 * cosG,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
   ]);
   h.points.set(40001, { x: 7_300_000, y: 0, z: 0 });
   h.catalog.set(40001, {
@@ -631,19 +645,21 @@ test('accelerated playback and seek move sprites immediately without stale extra
 
   h.vs._updateViewSprites(1000);
   const p0 = h.drawn.get('40001');
+  assert.ok(p0, 'sprite admitted at t0');
   assert.equal(p0.motion.kind, 'hold', 'uses hold motion driven directly by satellites clock');
 
   // Advance world time by 30 s in only 16 ms of wall time (accelerated playback).
-  h.setWorldMs(1_030_000);
+  h.setWorldMs(t0 + 30_000);
   h.vs._updateViewSprites(1016);
   const p1 = h.drawn.get('40001');
+  assert.ok(p1, 'sprite stays admitted after 30 s step');
   const movedM = Math.hypot(p1.pos.x - p0.pos.x, p1.pos.y - p0.pos.y, p1.pos.z - p0.pos.z);
   assert.ok(movedM > 100_000, `sprite moved smoothly at 60x+: ${movedM} m`);
 
   // Beyond ORBIT_RECKON_LIMIT_MS (120 s) with no satrec, falls back to dot position instead of diverging.
   const dotFallback = { x: 7_350_000, y: 1000, z: 0 };
   h.points.set(40001, dotFallback);
-  h.setWorldMs(1_500_000);
+  h.setWorldMs(t0 + 500_000);
   h.vs._updateViewSprites(1032);
   const pStale = h.drawn.get('40001');
   assert.deepEqual(pStale.pos, dotFallback, 'stale sample beyond 120s never extrapolates');
@@ -930,12 +946,25 @@ test('icon set uses owner-paced motionClock, rejects occluded and seek-distant s
 
   // 4. Seeking a dense satellite whose cached dot is still near (<300 km) while its sampled
   //    orbit position is >300 km away rejects admission and clears immediately without fading dot.
+  const t0 = 1_000_000;
+  const g0 = gstime(new Date(t0));
+  const cosG = Math.cos(g0);
+  const sinG = Math.sin(g0);
+  // TEME state starting at ECEF (6900 km, 0, 0) (100 km from eye) moving 7.6 km/s sideways.
   const denseSample = new Float64Array([
-    1_000_000, // t0
-    6900, 0, 0, // pos km (100 km from eye at t0)
-    0, 7.6, 0, // vel km/s -> after 60 s moves ~456 km sideways (>300 km cutoff)
-    0, 0, 0,
-    0, 0, 0,
+    t0,
+    6900 * cosG,
+    6900 * sinG,
+    0,
+    -7.6 * sinG,
+    7.6 * cosG,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
   ]);
   h.points.set(50001, { x: 6_900_000, y: 0, z: 0 }); // stale cached dot stays at 100 km
   h.catalog.set(50001, {
@@ -944,12 +973,18 @@ test('icon set uses owner-paced motionClock, rejects occluded and seek-distant s
     group: 'dense',
     orbitSample: denseSample,
   });
-  h.setWorldMs(1_060_000); // +60 s: sampled position is >450 km away (>300 km dense cutoff)
+  // First verify it IS admitted at t0 (100 km from eye).
+  h.setWorldMs(t0);
+  h.vs._updateViewSprites(1450);
+  assert.equal(h.drawn.has('50001'), true, 'dense satellite admitted at t0 (100 km)');
+
+  // Now seek +60 s: cached dot stays at 100 km, sampled position is ~460 km away (>300 km dense cutoff).
+  h.setWorldMs(t0 + 60_000);
   h.vs._updateViewSprites(1500);
   assert.equal(
     h.drawn.has('50001'),
     false,
     'seek-distant dense satellite rejected at sampled position despite stale cached dot',
   );
-  assert.notEqual(h.dotAlphas.get(50001), 0, 'rejected satellite dot is never faded');
+  assert.equal(h.dotAlphas.get(50001), 1, 'rejected satellite dot alpha restored to 1');
 });
