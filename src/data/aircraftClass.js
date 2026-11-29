@@ -662,8 +662,9 @@ export function isGroundTransmitter({ callsign, onGround, transmitter } = {}) {
  * ADS-B emitter category. So does one whose type code is in no set (a KODI
  * sent as light is `light`, one sent as rotorcraft a `helicopter`), except
  * that a small or large category (OpenSky 3 to 5, ADS-B A3 or A4), which
- * names an airliner by weight alone, leaves it `unknown`. A contact with
- * nothing else to go on is `unknown`.
+ * names an airliner by weight alone, leaves it `unknown`, as does no
+ * category. A contact with no type and no usable category is an `airliner`,
+ * the default.
  * @param {{typeCode?: string|null, category?: string|number|null,
  *   callsign?: string|null, onGround?: boolean, transmitter?: boolean}} [record]
  * @returns {string}
@@ -714,8 +715,9 @@ export function classifyAircraft({
         .trim()
         .toUpperCase()
     ];
-  if (!fromCategory || (code && fromCategory === 'airliner')) return 'unknown';
-  return fromCategory;
+  if (code && (!fromCategory || fromCategory === 'airliner')) return 'unknown';
+  // No type and no category to go on: the default airliner.
+  return fromCategory || 'airliner';
 }
 
 /**

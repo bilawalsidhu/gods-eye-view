@@ -161,13 +161,13 @@ test('each contact counts in its category, and every category draws by default',
   h.apply(FLEET);
   assert.equal(h.iconIds.size, FLEET.length);
   assert.deepEqual(Object.fromEntries(h.flightState._categoryCounts), {
-    airliners: 2,
+    airliners: 3,
     regional: 1,
     bizjets: 1,
     light: 1,
     helicopters: 1,
     ground: 3,
-    other: 3,
+    other: 2,
   });
   // Transmitters keep their finer class, a station; test transmitters theirs.
   assert.equal(h.flightState.records.data.get('f10002').klass, 'station');
@@ -175,7 +175,9 @@ test('each contact counts in its category, and every category draws by default',
     h.flightState.records.data.get('f10003').klass,
     'testtransmitter',
   );
-  assert.equal(h.flightState.records.data.get('0a0002').klass, 'unknown');
+  // An unlisted type is unknown; no type and no category, the default airliner.
+  assert.equal(h.flightState.records.data.get('0a0001').klass, 'unknown');
+  assert.equal(h.flightState.records.data.get('0a0002').klass, 'airliner');
   assert.ok(h.invalidations() > 0, 'the row paints the counts');
 });
 
@@ -201,7 +203,7 @@ test('a hidden category goes at once and stays away; showing it polls again', ()
   h.apply(FLEET);
   assert.equal(h.iconIds.has('a10001'), false);
   assert.equal(h.iconIds.has('d10001'), false);
-  assert.equal(h.flightState._categoryCounts.get('airliners'), 2);
+  assert.equal(h.flightState._categoryCounts.get('airliners'), 3);
   // The looked-up type was kept: it is still a light aircraft, still hidden.
   assert.equal(h.iconIds.has('0a0001'), false);
   assert.equal(h.flightState.records.airframes.get('0a0001')?.typeCode, 'C172');
@@ -256,7 +258,7 @@ test('the row has a Show/Hide chip per category, keyed and counted while shown',
   assert.equal(airliners.title, 'Hide Airliners');
   assert.equal(airliners.active, true);
   assert.deepEqual(airliners.params, { airliners: false });
-  assert.equal(airliners.count, 2);
+  assert.equal(airliners.count, 3);
   assert.ok(airliners.swatch);
   const ground = chips[5];
   assert.equal(ground.title, 'Show Ground');

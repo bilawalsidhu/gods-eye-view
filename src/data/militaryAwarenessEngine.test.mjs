@@ -154,7 +154,7 @@ test('a category word matches every class in that Flights category', () => {
 
   const fastjet = { aircraftClass: 'fastjet' };
   assert.equal(aircraftClassMatches(fastjet, 'other'), true);
-  assert.equal(aircraftClassMatches(nearbyRow('untyped', {}), 'other'), true);
+  assert.equal(aircraftClassMatches(nearbyRow('zzzz', { typeCode: 'ZZZZ' }), 'other'), true);
   assert.equal(aircraftClassMatches(nearbyRow('c56x', { typeCode: 'C56X' }), 'business jet'), true);
   assert.equal(aircraftClassMatches(nearbyRow('c56x', { typeCode: 'C56X' }), 'bizjet'), true);
 });
@@ -231,8 +231,8 @@ test('the Business chip label matches business jets only', () => {
   }
 });
 
-test('untyped contacts match only the Other category and the unknown word', () => {
-  const untyped = nearbyRow('untyped', {});
+test('an unlisted type matches only the Other category and the unknown word', () => {
+  const untyped = nearbyRow('zzzz', { typeCode: 'ZZZZ' });
   assert.equal(untyped.aircraftClass, 'unknown');
   for (const word of ['other', 'unknown']) {
     assert.equal(aircraftClassMatches(untyped, word), true, word);
@@ -244,6 +244,11 @@ test('untyped contacts match only the Other category and the unknown word', () =
     assert.equal(aircraftClassMatches({ aircraftClass: klass }, 'unknown'), false, klass);
   }
   assert.equal(aircraftClassMatches({ icao24: 'none' }, 'other'), false);
+  // A contact with no type and no category is the default airliner.
+  const bare = nearbyRow('bare', {});
+  assert.equal(bare.aircraftClass, 'airliner');
+  assert.equal(aircraftClassMatches(bare, 'airliner'), true);
+  assert.equal(aircraftClassMatches(bare, 'other'), false);
 });
 
 test('an exact class word still matches only its class', () => {

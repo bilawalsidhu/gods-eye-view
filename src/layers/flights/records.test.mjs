@@ -727,7 +727,7 @@ test('a ground transmitter outranks a looked-up ZVEH type', () => {
 test('a kept airframe classes the same when its contact comes back', () => {
   const store = records();
   const meta = store.receive(observation({ typeCode: null }), view()).meta;
-  assert.equal(meta.klass, 'unknown');
+  assert.equal(meta.klass, 'airliner');
   meta.typeCode = 'C172';
   meta.typeLookedUp = true;
   const facts = store.airframeOf('abc123');
@@ -770,5 +770,6 @@ test('a hidden contact keeps its callsign and category through a dropout, but no
   ).meta;
   assert.equal(after.callsign, '');
   assert.equal(after.category, null);
-  assert.equal(after.klass, 'unknown');
+  // Nothing to go on: the default airliner.
+  assert.equal(after.klass, 'airliner');
 });

@@ -182,15 +182,16 @@ test('late lookup: an answer that lands while the contact is hidden is not lost'
     },
   });
   h.apply([['0b0001', { callsign: '' }]]);
-  assert.equal(h.flightState.records.data.get('0b0001').klass, 'unknown');
+  // No type and no category: the default airliner.
+  assert.equal(h.flightState.records.data.get('0b0001').klass, 'airliner');
   h.enrichment._requestTypeEnrichment('0b0001', true);
   await settle();
   assert.equal(calls, 1, 'the lookup was dispatched');
-  h.categories.setCategories({ other: false });
+  h.categories.setCategories({ airliners: false });
   assert.equal(h.iconIds.has('0b0001'), false);
   pending.resolve({ found: true, typeCode: 'C172' });
   await settle();
-  h.categories.setCategories({ other: true });
+  h.categories.setCategories({ airliners: true });
   h.apply([['0b0001', { callsign: '' }]]);
   h.enrichment._requestTypeEnrichment('0b0001', true);
   await settle();
@@ -210,7 +211,7 @@ test('enrichment counts: a lookup that hides a contact updates the total and tal
   h.apply([['0c0001', { callsign: '' }]]);
   assert.equal(h.iconIds.has('0c0001'), true);
   assert.equal(h.flightState.feed._count, 1);
-  assert.equal(h.flightState._categoryCounts.get('other'), 1);
+  assert.equal(h.flightState._categoryCounts.get('airliners'), 1);
   h.enrichment._requestTypeEnrichment('0c0001', true);
   await settle();
   h.flightState.lifetime.abort();
@@ -218,10 +219,10 @@ test('enrichment counts: a lookup that hides a contact updates the total and tal
   assert.deepEqual(
     {
       count: h.flightState.feed._count,
-      other: h.flightState._categoryCounts.get('other') ?? 0,
+      airliners: h.flightState._categoryCounts.get('airliners') ?? 0,
     },
-    { count: 0, other: 0 },
-    'the total and the Other tally still count the removed contact',
+    { count: 0, airliners: 0 },
+    'the total and the Airliners tally still count the removed contact',
   );
 });
 

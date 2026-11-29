@@ -13,8 +13,9 @@
   flight stays drawn while its category is hidden. An aircraft type the
   classifier does not know takes the feed's emitter category (a light
   `KODI` is Light, a rotorcraft one a helicopter), unless that category
-  only gives an airliner's weight; then, as with nothing to go on, it reads
-  as Aircraft in Other instead of Airliner; more light, turboprop,
+  only gives an airliner's weight or is missing; then it reads as Aircraft
+  in Other instead of Airliner. A contact with no type and no category
+  still reads as an Airliner; more light, turboprop,
   business-jet and balloon types are known. Voice and Cockpit filters take a
   category word too: "next regional" takes regional jets and turboprops,
   while a class word such as "turboprop", "glider" or "unknown" takes that

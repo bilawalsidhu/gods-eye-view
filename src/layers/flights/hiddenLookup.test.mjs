@@ -133,7 +133,7 @@ function downwardPose() {
   };
 }
 
-test('an untyped contact hidden with Other is still looked up and drawn once its type is known', async () => {
+test('an untyped contact hidden with Airliners is still looked up and drawn once its type is known', async () => {
   const asked = [];
   const h = harness({
     getEnrichment: async ({ id }) => {
@@ -149,10 +149,11 @@ test('an untyped contact hidden with Other is still looked up and drawn once its
   const unbind = bindRenderer(viewer, { camera: { pose: () => pose } });
   h.flightState._viewer = scene;
   try {
-    h.parts.categories.setCategories({ other: false });
+    // No type and no category: the default airliner.
+    h.parts.categories.setCategories({ airliners: false });
     const row = ['a0f1bc', { callsign: 'N123AC', category: 0 }];
     h.apply([row]);
-    assert.equal(h.iconIds.has('a0f1bc'), false, 'Other is hidden');
+    assert.equal(h.iconIds.has('a0f1bc'), false, 'Airliners is hidden');
     h.flightState._viewer = viewer;
     h.parts.enrichment._sweepAmbientEnrichment();
     h.flightState._viewer = scene;

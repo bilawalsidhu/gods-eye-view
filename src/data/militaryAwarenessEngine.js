@@ -45,7 +45,7 @@ const CATEGORY_WORDS = new Map([
 /**
  * The classes each class word names: its id, its card word and the card
  * word's first part ("drone" is `uav`, "airliner" also `regionaljet`,
- * "ground station" `station`). An untyped contact's card word ("Aircraft")
+ * "ground station" `station`). The `unknown` class's card word ("Aircraft")
  * names nothing; only its id does.
  */
 const CLASS_WORDS = new Map();
@@ -77,8 +77,8 @@ function wordForms(word) {
  * A class word ("turboprop", "widebody", "drone", "unknown") matches only its
  * class, even where it also names a category, whatever its type fields say.
  * A category's word ("regional", "ground", "other") matches every class in
- * that Flights category, so an untyped contact matches "other" and "unknown"
- * only. Only a word that names neither a class nor a category matches part
+ * that Flights category, so a contact of an unlisted type (`unknown`) matches
+ * "other" and "unknown" only. Only a word that names neither a class nor a category matches part
  * of the class or type fields. No filter matches everything; an
  * aircraft with no class or type matches no filter.
  * @param {object} item Aircraft summary (`getNearby` row or cohort item).

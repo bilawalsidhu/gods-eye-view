@@ -51,8 +51,10 @@ test('ADS-B emitter string categories', () => {
 
 test('typeCode outranks category; unknown → unknown', () => {
   assert.equal(classifyAircraft({ typeCode: 'F18', category: 6 }), 'fastjet');
-  assert.equal(classifyAircraft({}), 'unknown');
-  assert.equal(classifyAircraft({ typeCode: null, category: 0 }), 'unknown');
+  // No type and no usable category: the default airliner, as before.
+  assert.equal(classifyAircraft({}), 'airliner');
+  assert.equal(classifyAircraft({ typeCode: null, category: 0 }), 'airliner');
+  assert.equal(classifyAircraft({ typeCode: '', category: 'A0' }), 'airliner');
   // A type in no set with no category to go on is unknown.
   assert.equal(classifyAircraft({ typeCode: 'ZZZZ' }), 'unknown');
   assert.equal(classifyAircraft({ typeCode: 'ZZZZ', category: 0 }), 'unknown');
@@ -249,7 +251,11 @@ test('every class falls in one of the seven categories', () => {
       category,
       category,
     );
-  assert.equal(aircraftCategory(classifyAircraft({})), 'other');
+  assert.equal(aircraftCategory(classifyAircraft({})), 'airliners');
+  assert.equal(
+    aircraftCategory(classifyAircraft({ typeCode: 'ZZZZ' })),
+    'other',
+  );
 });
 
 test('every class has a label', () => {
