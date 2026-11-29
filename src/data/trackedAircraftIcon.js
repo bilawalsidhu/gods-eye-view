@@ -22,7 +22,7 @@
  * the eye and tracking a contact does not flatten it.
  */
 import { findDraw, findFrame } from '../render/rendererOf.js';
-import { isAircraftViewRef } from './aircraftViews.js';
+import { isViewRef } from './viewSheet.js';
 
 /** Uniquifier for the sets' ids. */
 let instances = 0;
@@ -33,6 +33,14 @@ const sameColor = (a, b) =>
     Array.isArray(b) &&
     a.length === b.length &&
     a.every((value, i) => value === b[i]));
+
+const sameDissolve = (a, b) =>
+  a === b ||
+  (Boolean(a) &&
+    Boolean(b) &&
+    a.startedAtMs === b.startedAtMs &&
+    a.durationMs === b.durationMs &&
+    a.direction === b.direction);
 
 /** `trackedIconColor`'s answers, by base colour then alpha. */
 const tintsAtAlpha = new Map();
@@ -111,20 +119,43 @@ export function createTrackedAircraftIcon({ viewer, setPrefix }) {
   function draw() {
     if (!shown || !set) return;
     const pos = shown.position();
-    const alongCourse =
-      typeof shown.course === 'function' && isAircraftViewRef(shown.image);
+    const alongCourse = isViewRef(shown.image);
+    const color = shown.color();
+    const trueSizeM =
+      typeof shown.trueSizeM === 'function'
+        ? shown.trueSizeM()
+        : (shown.trueSizeM ?? 0);
+    const tintToModel =
+      typeof shown.tintToModel === 'function'
+        ? Boolean(shown.tintToModel())
+        : Boolean(shown.tintToModel);
+    const dissolve =
+      typeof shown.dissolve === 'function' ? shown.dissolve() : shown.dissolve;
     const item = {
       id: shown.id,
       pos: pos ? { x: pos.x, y: pos.y, z: pos.z } : { x: 0, y: 0, z: 0 },
       show: Boolean(pos) && visible,
       image: shown.image,
-      ...(shown.imageLod && !alongCourse ? { imageLod: shown.imageLod } : {}),
+      ...(shown.imageLod ? { imageLod: shown.imageLod } : {}),
       size: [shown.sprite.width, shown.sprite.height],
       scale: shown.sprite.scale,
       scaleByDistance: shown.sprite.scaleByDistance,
-      color: shown.color(),
+      ...(trueSizeM > 0 ? { trueSizeM } : {}),
+      ...(tintToModel ? { tintToModel: true } : {}),
+      ...(dissolve ? { dissolve } : {}),
+      color,
       ...(alongCourse
-        ? { rotationMode: 'course', course: pos ? shown.course() : 0 }
+        ? {
+            rotationMode: 'course',
+            course: pos ? shown.course() : 0,
+            ...(color[3] !== 0
+              ? {
+                  pickProxy: {
+                    size: [shown.sprite.width, shown.sprite.height],
+                  },
+                }
+              : {}),
+          }
         : { rotationMode: 'screen', rotation: pos ? shown.rotation() : 0 }),
       disableDepthTest: Number.POSITIVE_INFINITY,
     };
@@ -141,6 +172,9 @@ export function createTrackedAircraftIcon({ viewer, setPrefix }) {
       written.size[0] === item.size[0] &&
       written.size[1] === item.size[1] &&
       written.scale === item.scale &&
+      written.trueSizeM === item.trueSizeM &&
+      written.tintToModel === item.tintToModel &&
+      sameDissolve(written.dissolve, item.dissolve) &&
       written.rotationMode === item.rotationMode &&
       written.rotation === item.rotation &&
       written.course === item.course &&
@@ -157,7 +191,7 @@ export function createTrackedAircraftIcon({ viewer, setPrefix }) {
      * next one on.
      * @param {object} target
      * @param {string} target.id The contact's id.
-     * @param {string|{views: string, first: number}} target.image A flat
+     * @param {string|{views: string, first: number, fallback: string}} target.image A flat
      *   glyph, or a view-sheet image (drawn along `course`).
      * @param {{near: string, switchPx: number}} [target.imageLod] The
      *   sharper image a flat glyph switches to once drawn larger than

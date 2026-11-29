@@ -2,21 +2,20 @@
 /**
  * qa-aircraft-views.mjs: screenshots of the aircraft view sheet in the app.
  *
- * Seeds a grid of synthetic military contacts (every icon class down the
- * rows, eight courses across) through a fetch shim, then photographs it from
- * straight above, tilted from several sides and from below, so a person can
- * check that each sprite shows its aircraft from where the camera is: the
- * nose along the course, the far wing foreshortened, the underside from
- * below.
+ * Seeds synthetic Military Flights contacts (Flights with `--layer flights`),
+ * one row per class and eight courses across. Shots from above, below and
+ * several oblique angles show the nose direction, wing shape and underside.
+ * The sheet must load, or fail with `--block-sheet` for the glyph fallback.
  *
  * Run:  node scripts/qa-aircraft-views.mjs --url http://localhost:4173 [--out qa-shots/views]
- *         [--layer military|flights|vessels] [--block-sheet] [--headful]
+ *         [--layer military|flights] [--block-sheet] [--headful] [--gpu] (default: SwiftShader)
  *         [--orbit [--orbit-step 2] [--orbit-pitch -35]]
  * Needs the dev server (`npm run dev`).
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer';
+import { ICON_VIEWS } from '../src/data/iconSet.js';
 import { stubPlanespotters } from './qa-photo-stub.mjs';
 
 const argv = process.argv.slice(2);
@@ -27,13 +26,9 @@ const opt = (name, fallback) => {
 const APP_URL = opt('--url', 'http://localhost:4173');
 const OUT = path.resolve(opt('--out', 'qa-shots/views'));
 const HEADFUL = argv.includes('--headful');
-// `military` (amber, every class by type code), `flights` (white, the
-// classes an ADS-B emitter category gives) or `vessels` (every hull kind by
-// AIS ship type, at sea level).
+// `military` (amber, every class by type code) or `flights` (white, the
+// classes an ADS-B emitter category gives).
 const LAYER = opt('--layer', 'military');
-const VESSELS = LAYER === 'vessels';
-// The app's id of the layer.
-const LAYER_ID = VESSELS ? 'ais-live-vessels' : LAYER;
 // Fail the sheet's request: the contacts should draw their flat glyphs.
 const BLOCK_SHEET = argv.includes('--block-sheet');
 const GPU = argv.includes('--gpu');
@@ -60,27 +55,11 @@ const CATEGORIES = [
   ['glider', 9],
   ['helicopter', 8],
 ];
-// An AIS ship type for each hull kind (vesselTypes.js).
-const HULLS = [
-  ['cargo', 70],
-  ['tanker', 80],
-  ['passenger', 60],
-  ['highspeed', 40],
-  ['fishing', 30],
-  ['tug', 52],
-  ['sailing', 36],
-  ['pleasure', 37],
-  ['military', 35],
-  ['other', 90],
-  ['dredger', 33],
-  ['pilot', 50],
-];
-const ROWS = VESSELS ? HULLS : LAYER === 'flights' ? CATEGORIES : CLASSES;
+const ROWS = LAYER === 'flights' ? CATEGORIES : CLASSES;
 const COURSES = [0, 45, 90, 135, 180, 225, 270, 315];
-// Aircraft over Austin; vessels on open water in the North Sea.
-const CENTRE = VESSELS ? { lon: 3.2, lat: 52.6 } : { lon: -97.74, lat: 30.3 };
+const CENTRE = { lon: -97.74, lat: 30.3 };
 const STEP_DEG = 0.03;
-const ALT_FT = VESSELS ? 0 : 12000;
+const ALT_FT = 12000;
 
 const contacts = [];
 ROWS.forEach(([klass, type], row) =>
@@ -108,11 +87,7 @@ const SHOTS = [
   { name: '4-tilt55-east', heading: 90, pitch: -35, rangeKm: 50 },
   { name: '5-tilt55-southwest', heading: 225, pitch: -35, rangeKm: 50 },
   { name: '6-tilt75-north', heading: 0, pitch: -15, rangeKm: 52 },
-  // From below, looking up at the grid; a vessel is never seen from there,
-  // so vessels get a shot from just above the water in its place.
-  VESSELS
-    ? { name: '7-horizon-north', heading: 0, pitch: -5, rangeKm: 30 }
-    : { name: '7-below-north', heading: 0, pitch: 12, rangeKm: 15.5 },
+  { name: '7-below-north', heading: 0, pitch: 12, rangeKm: 15.5 },
 ];
 
 // `--orbit`: the camera swung round the grid a little at a time, a frame
@@ -136,16 +111,26 @@ async function main() {
   const browser = await puppeteer.launch({
     headless: HEADFUL ? false : 'new',
     args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
       ...(GPU ? [] : ['--use-gl=angle', '--use-angle=swiftshader']),
-      '--disable-web-security',
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
       '--window-size=1500,1000',
     ],
   });
   const errors = [];
+  let errorCount = 0;
+  const noteError = (text) => {
+    errorCount += 1;
+    if (errors.length < 20)
+      errors.push(
+        String(text)
+          .slice(0, 500)
+          .replace(
+            /\p{Cc}/gu,
+            (c) => `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`,
+          ),
+      );
+  };
   try {
     const page = await browser.newPage();
     await stubPlanespotters(page);
@@ -155,15 +140,15 @@ async function main() {
         msg.type() === 'error' &&
         !/Failed to load resource/i.test(msg.text())
       )
-        errors.push(msg.text());
+        noteError(msg.text());
     });
-    page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+    page.on('pageerror', (error) => noteError(`pageerror: ${error.message}`));
 
     if (BLOCK_SHEET) {
       await page.setRequestInterception(true);
       page.on('request', (request) => {
         if (request.isInterceptResolutionHandled()) return;
-        if (/\/sprites\/[a-z]+-views\./.test(request.url())) request.abort();
+        if (/\/sprites\/aircraft-views\./.test(request.url())) request.abort();
         else request.continue();
       });
     }
@@ -221,39 +206,6 @@ async function main() {
                 ),
               }),
             );
-          if (url.includes('/api/vessels') && seed.layer === 'vessels') {
-            const now = Date.now();
-            return Promise.resolve(
-              json({
-                rows: seed.contacts.map((c, i) => ({
-                  ...at(c),
-                  name: c.flight,
-                  mmsi: String(235000000 + i),
-                  imo: '0',
-                  type: String(c.t),
-                  destination: 'QA',
-                  length: 120,
-                  beam: 20,
-                  speed: SPEED_MPS * 1.9438,
-                  course: c.courseDeg,
-                  heading: c.courseDeg,
-                  last_position_UTC: new Date(now).toISOString(),
-                  last_position_epoch: Math.floor(now / 1000),
-                })),
-                source: 'AISStream',
-                status: 'live',
-                error: null,
-                refreshing: false,
-                newestPositionAt: now,
-                lastMessageAt: now,
-                silentForMs: 0,
-                reconnectAttempt: 0,
-                nextAttemptAt: null,
-                staleAfterMs: 120000,
-                watchdog: 'armed',
-              }),
-            );
-          }
           if (url.includes('/api/flights/track'))
             return Promise.resolve(json({ path: [] }));
           if (url.includes('/api/flights') && seed.layer === 'flights') {
@@ -292,32 +244,28 @@ async function main() {
       { layer: LAYER, contacts },
     );
 
-    console.log(`Loading ${APP_URL} ...`);
-    await page.goto(APP_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    console.log(`Loading ${new URL(APP_URL).origin} ...`);
+    try {
+      await page.goto(APP_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    } catch (error) {
+      const reason =
+        /net::ERR_[A-Z_]+/.exec(String(error?.message))?.[0] ??
+        error?.name ??
+        'error';
+      throw new Error(`could not load ${new URL(APP_URL).origin} (${reason})`);
+    }
     await page.waitForFunction(
       () => window.__godsEyeView?.viewer && window.__godsEyeView?.dataManager,
       { timeout: 60000, polling: 200 },
     );
-    const seeded = await page.evaluate(
-      async (name, centre) => {
-        const { dataManager, viewer } = window.__godsEyeView;
-        // Over the grid first: a layer may ask only for what is in view.
-        const Cartesian3 = viewer.camera.position.constructor;
-        viewer.camera.setView({
-          destination: Cartesian3.fromDegrees(centre.lon, centre.lat, 60000),
-        });
-        await dataManager.setEnabled(name, true);
-        const layer = dataManager.layers.get(name).module;
-        for (let i = 0; i < 4; i++) {
-          await layer.update(viewer);
-          await new Promise((resolve) => setTimeout(resolve, 500));
-        }
-        window.__viewQaDriver = setInterval(() => layer.update(viewer), 8000);
-        return layer.getStats().count;
-      },
-      LAYER_ID,
-      CENTRE,
-    );
+    const seeded = await page.evaluate(async (name) => {
+      const { dataManager, viewer } = window.__godsEyeView;
+      await dataManager.setEnabled(name, true);
+      const layer = dataManager.layers.get(name).module;
+      for (let i = 0; i < 4; i++) await layer.update(viewer);
+      window.__viewQaDriver = setInterval(() => layer.update(viewer), 8000);
+      return layer.getStats().count;
+    }, LAYER);
     console.log(`  ${LAYER} contacts: ${seeded}/${contacts.length}`);
     if (seeded !== contacts.length)
       throw new Error(
@@ -325,6 +273,54 @@ async function main() {
       );
     // Past the layer's render delay, so every contact is drawn.
     await sleep(20000);
+    // Wait for every set's sheet to settle.
+    const settleBy = Date.now() + 120000;
+    let views;
+    for (;;) {
+      views = await page.evaluate((viewsFlag) => {
+        const count = { ready: 0, failed: 0, other: 0, rows: 0, fallbacks: 0 };
+        function visit(p) {
+          if (typeof p.viewsState === 'function' && p._views?.()) {
+            const state = p.viewsState();
+            if (state === 'ready') count.ready += 1;
+            else if (state === 'failed') count.failed += 1;
+            else count.other += 1;
+            const set = p.set;
+            for (let row = 0; row < set.count; row++) {
+              if (!set.shown(row) || !(set.flags(row) & viewsFlag)) continue;
+              count.rows += 1;
+              const slot = set.imageNear(row);
+              if (slot >= 0 && p._slots?.[slot]?.z > 0) count.fallbacks += 1;
+            }
+          }
+          if (typeof p.get === 'function')
+            for (let i = 0; i < p.length; i++) visit(p.get(i));
+        }
+        visit(window.__godsEyeView.viewer.scene.primitives);
+        return count;
+      }, ICON_VIEWS);
+      if (
+        (views.ready + views.failed > 0 && !views.other) ||
+        Date.now() > settleBy
+      )
+        break;
+      await sleep(1000);
+    }
+    const sets = views.ready + views.failed + views.other;
+    console.log(
+      `  view sheet: ${views.ready} ready, ${views.failed} failed, ${views.other} other`,
+    );
+    const expected = BLOCK_SHEET ? views.failed : views.ready;
+    if (!sets || expected !== sets)
+      throw new Error(
+        `View sheet not ${BLOCK_SHEET ? 'failed' : 'ready'} in every set`,
+      );
+    if (!views.rows) throw new Error('No contact is drawn from the view sheet');
+    if (BLOCK_SHEET) {
+      console.log(`  fallback glyphs: ${views.fallbacks}/${views.rows} view rows`);
+      if (views.fallbacks !== views.rows)
+        throw new Error('Not every view row draws its loaded fallback glyph');
+    }
 
     for (const shot of argv.includes('--orbit') ? ORBIT_SHOTS : SHOTS) {
       await page.evaluate(
@@ -369,9 +365,9 @@ async function main() {
   } finally {
     await browser.close();
   }
-  if (errors.length) {
-    console.log(`\nConsole errors (${errors.length}):`);
-    for (const error of errors.slice(0, 20)) console.log(`  ${error}`);
+  if (errorCount) {
+    console.log(`\nConsole errors (${errorCount}):`);
+    for (const error of errors) console.log(`  ${error}`);
     process.exitCode = 1;
   }
 }

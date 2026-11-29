@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
+  AIRCRAFT_VIEW_EDGE_SHRINK,
+  AIRCRAFT_VIEW_FILL,
+  VEHICLE_SPRITE_FILL,
+  aircraftViewQuadDiameterM,
   aircraftViewRef,
-  isAircraftViewRef,
   registerAircraftViews,
-  VIEW_SHEETS_CAPABILITY,
-  withAircraftView,
+  AIRCRAFT_VIEWS,
 } from './aircraftViews.js';
-import { AIRCRAFT_VIEWS } from './viewSheet.js';
 import { ROTOR_FRAMES, ROTOR_STILL_FRAME } from './rotorFrames.js';
 import { aircraftIcon, FLEET_ICON_PX } from './aircraftIcons.js';
+import { CLASS_MODELS } from './fleetModels.js';
+import manifest from './aircraftViews.json' with { type: 'json' };
 
 const STILL_KINDS = [
   'airliner',
@@ -72,16 +76,8 @@ test('a helicopter draws the block of its rotor frame, the still frame by defaul
     assert.equal(aircraftViewRef('helicopter', frame).first, still, `${frame}`);
 });
 
-test('the TR-3B, airport vehicles, ground stations and unknown kinds have no views', () => {
-  for (const kind of [
-    'tr3b',
-    'tr3bHot',
-    'vehicle',
-    'station',
-    'jet',
-    '',
-    undefined,
-  ])
+test('the TR-3B, ground stations and unknown kinds have no views', () => {
+  for (const kind of ['tr3b', 'tr3bHot', 'station', 'jet', '', undefined])
     assert.equal(aircraftViewRef(kind), null, String(kind));
   assert.equal(
     aircraftViewRef('airliner', 1).first,
@@ -90,22 +86,10 @@ test('the TR-3B, airport vehicles, ground stations and unknown kinds have no vie
   );
 });
 
-test('a view ref is told apart from flat images', () => {
-  assert.equal(isAircraftViewRef(aircraftViewRef('glider')), true);
-  for (const image of [
-    'data:image/svg+xml;base64,AAA',
-    null,
-    undefined,
-    { atlas: 'a', slot: 's' },
-  ])
-    assert.equal(isAircraftViewRef(image), false, String(image));
-});
-
 test('the sheet is registered once per draw port, only with the capability', () => {
   const calls = [];
   const port = { views: (id, sheet) => calls.push([id, sheet]) };
-  const caps = new Set([VIEW_SHEETS_CAPABILITY]);
-  assert.equal(VIEW_SHEETS_CAPABILITY, 'viewSheets');
+  const caps = new Set(['viewSheets']);
   assert.equal(registerAircraftViews(port, new Set()), false);
   assert.equal(registerAircraftViews(port, null), false);
   assert.equal(calls.length, 0, 'nothing registered without the capability');
@@ -123,41 +107,10 @@ test('the sheet is registered once per draw port, only with the capability', () 
   assert.equal(registerAircraftViews(null, caps), false);
 });
 
-test('a look takes the view only when views are on and it is drawn along its course', () => {
-  const look = {
-    image: 'flat',
-    imageLod: { near: 'near', switchPx: 30 },
-    size: [20, 20],
-    scale: 1.5,
-  };
-  const on = { views: true, kind: 'airliner', rotationMode: 'course' };
-  const viewed = withAircraftView(look, on);
-  assert.deepEqual(viewed, {
-    image: aircraftViewRef('airliner'),
-    imageLod: undefined,
-    size: [20, 20],
-    scale: 1.5,
-  });
-  assert.ok('imageLod' in viewed, 'imageLod is cleared, so an update drops it');
-  assert.equal(look.image, 'flat', 'the look given is left as it was');
-  assert.equal(withAircraftView(look, { ...on, views: false }), look);
-  assert.equal(withAircraftView(look, { ...on, rotationMode: 'screen' }), look);
-  assert.equal(
-    withAircraftView(look, { ...on, rotationMode: undefined }),
-    look,
-  );
-  assert.equal(withAircraftView(look, { ...on, kind: 'tr3b' }), look);
-  assert.equal(withAircraftView(look, { ...on, kind: 'station' }), look);
-  assert.equal(
-    withAircraftView(look, { ...on, kind: 'helicopter', frame: 2 }).image,
-    aircraftViewRef('helicopter', 2),
-  );
-});
-
 test('the sheet is registered with its image resolved as the layer resolves its assets', () => {
   const calls = [];
   const port = { views: (id, sheet) => calls.push([id, sheet]) };
-  const caps = new Set([VIEW_SHEETS_CAPABILITY]);
+  const caps = new Set(['viewSheets']);
   registerAircraftViews(port, caps, (url) => `https://cdn.example/app${url}`);
   assert.equal(calls.length, 1);
   const [id, sheet] = calls[0];
@@ -172,4 +125,125 @@ test('the sheet is registered with its image resolved as the layer resolves its 
     'the layout as it is',
   );
   assert.equal(AIRCRAFT_VIEWS.sheet.image, '/sprites/aircraft-views.webp');
+});
+
+test('each class is baked from the model it is drawn with up close', () => {
+  const unmatched = [];
+  for (const [name, { model }] of Object.entries(manifest.subjects)) {
+    const kind = name.replace(/\d+$/, '');
+    if (!(kind in CLASS_MODELS)) {
+      unmatched.push(name);
+      continue;
+    }
+    assert.equal(
+      model.replace(/^.*\//, '').replace(/\.glb$/, ''),
+      CLASS_MODELS[kind],
+      name,
+    );
+  }
+  // Airliner has no class model: each airliner type draws its own, so the
+  // sheet stands them all in with the A320, the most common. An airport
+  // vehicle is a fire truck, tug, van or car by its callsign; the sheet
+  // draws them all as the car, the model a vehicle takes by default.
+  assert.deepEqual(unmatched, ['airliner', 'vehicle']);
+});
+
+test('aircraftViewQuadDiameterM matches real aircraft length without nativeRadiusM box oversize', () => {
+  assert.equal(AIRCRAFT_VIEW_FILL, manifest.fill);
+  const catalog = JSON.parse(
+    readFileSync(
+      new URL('../../public/models/fleet/catalog.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  // Every still kind's visual subject length matches its baked model's catalog
+  // length within ±2% (eliminating the 1.10-1.40x nativeRadiusM box-corner oversize).
+  const stillKinds = Object.keys(manifest.subjects).filter(
+    (k) => !k.startsWith('helicopter'),
+  );
+  for (const kind of stillKinds) {
+    const subj = manifest.subjects[kind];
+    const modelName = subj.model.split('/').pop().replace('.glb', '');
+    const cat = catalog[modelName];
+    assert.ok(cat, `${kind} catalog entry exists`);
+    const trueSizeM = aircraftViewQuadDiameterM(
+      kind,
+      {
+        url: `/models/fleet/${subj.model}`,
+        length: cat.length,
+        nativeRadiusM: 999, // must be ignored in favor of baked radiusM + length ratio
+        scale: 1,
+      },
+      { view: true },
+    );
+    const subjectLengthGeom =
+      (trueSizeM / AIRCRAFT_VIEW_EDGE_SHRINK) *
+      AIRCRAFT_VIEW_FILL *
+      (subj.lengthM / (2 * subj.radiusM));
+    assert.ok(
+      Math.abs(subjectLengthGeom - cat.length) / cat.length < 1e-6,
+      `${kind}: geometry length matches catalog (${subjectLengthGeom.toFixed(3)} vs ${cat.length})`,
+    );
+    // Including the 1.8 cell-px dark outline halo, visual length matches within ±2%.
+    const visualLength =
+      trueSizeM *
+      ((manifest.cellPx * AIRCRAFT_VIEW_FILL + 1.8) / manifest.cellPx) *
+      (subj.lengthM / (2 * subj.radiusM));
+    assert.ok(
+      Math.abs(visualLength - cat.length) / cat.length <= 0.02,
+      `${kind}: visual length (${visualLength.toFixed(2)} m) within ±2% of ${cat.length} m`,
+    );
+  }
+
+  // Proxy airframe (54.9 m B763 drawn with 62.8 m B789 widebody sprite) scales
+  // by length ratio to ~59.1 m instead of inflating to 80.3 m.
+  const b763Quad = aircraftViewQuadDiameterM('widebody', {
+    url: '/models/fleet/aircraft/b763.glb',
+    length: 54.9,
+    nativeRadiusM: 36.9,
+    scale: 1,
+  });
+  assert.ok(
+    b763Quad > 57 && b763Quad < 62,
+    `B763 proxy quad is ~59.1 m (got ${b763Quad.toFixed(2)} m)`,
+  );
+
+  // Fallback before fleet model set loads uses manifest radiusM directly.
+  const a320Fallback = aircraftViewQuadDiameterM('airliner', {
+    url: null,
+    length: 0,
+    nativeRadiusM: 26.42,
+    scale: 1,
+  });
+  assert.ok(
+    Math.abs(
+      a320Fallback -
+        ((2 * manifest.subjects.airliner.radiusM) / AIRCRAFT_VIEW_FILL) *
+          AIRCRAFT_VIEW_EDGE_SHRINK,
+    ) < 1e-6,
+  );
+
+  // Helicopters map to helicopter0; airport vehicles (ZVEH) compensate for
+  // the ~0.89 van glyph body fill so visual length matches real car length.
+  assert.ok(aircraftViewQuadDiameterM('helicopter') > 14);
+  const zvehCar = aircraftViewQuadDiameterM('vehicle', {
+    url: '/models/fleet/other/car.glb',
+    length: 4.62,
+    nativeRadiusM: 2.6,
+    scale: 1,
+  });
+  assert.ok(
+    Math.abs(zvehCar * VEHICLE_SPRITE_FILL - 4.62) < 1e-6,
+    `ZVEH car visual length matches 4.62 m (quad=${zvehCar.toFixed(3)} m)`,
+  );
+  const vehFallback = aircraftViewQuadDiameterM('vehicle');
+  assert.ok(
+    Math.abs(vehFallback * VEHICLE_SPRITE_FILL - 5) < 1e-6,
+    `ZVEH fallback visual length matches 5 m (quad=${vehFallback.toFixed(3)} m)`,
+  );
+
+  // Symbolic-only kinds stay at 0 (no true-size takeover).
+  assert.equal(aircraftViewQuadDiameterM('station'), 0);
+  assert.equal(aircraftViewQuadDiameterM('tr3b'), 0);
+  assert.equal(aircraftViewQuadDiameterM('tr3bHot'), 0);
 });

@@ -38,7 +38,7 @@ const MAX_HULL_LENGTH_M = 460;
 const MAX_HULL_BEAM_M = 75;
 
 /** The model a known aircraft class draws when its type has no entry. */
-const CLASS_MODELS = Object.freeze({
+export const CLASS_MODELS = Object.freeze({
   light: 'c172',
   glider: 'glider',
   turboprop: 'at72',
@@ -381,6 +381,7 @@ export function fleetModelSpec(set, name, length, { beam } = {}) {
     category: model.category,
     icon: model.icon,
     length: model.length * scaleXYZ[0],
+    beam: (model.beam || 0) * scaleXYZ[1],
     scale: scaleXYZ[0],
     scaleXYZ: Object.freeze(scaleXYZ),
     clearanceM: model.clearance * scaleXYZ[2],

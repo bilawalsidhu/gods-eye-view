@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { registerVesselViews, vesselViewRef } from './vesselViews.js';
-import { VESSEL_VIEWS, viewLayout } from './viewSheet.js';
+import { viewLayout } from './viewSheet.js';
+import { VESSEL_VIEWS } from './vesselViews.js';
 import { vesselSprite } from './vesselSprites.js';
 import {
   VESSEL_KINDS,
@@ -142,4 +143,38 @@ test('the sheet is registered once a port, at the layer’s asset URL, on a rend
   assert.equal(registerVesselViews(port, null), false);
   assert.equal(registerVesselViews(null, views), false);
   assert.equal(registerVesselViews({}, views), false);
+});
+
+test('a view is drawn as long as its 3D model: every hull at its model length, a proxy at its own', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { vesselViewQuadDiameterM, VESSEL_VIEW_FILL } =
+    await import('./vesselViews.js');
+  const manifest = JSON.parse(
+    readFileSync(new URL('./vesselViews.json', import.meta.url), 'utf8'),
+  );
+  const catalog = JSON.parse(
+    readFileSync(
+      new URL('../../public/models/fleet/catalog.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  const edge =
+    (manifest.cellPx * VESSEL_VIEW_FILL - 1.8) /
+    (manifest.cellPx * VESSEL_VIEW_FILL);
+  for (const [shape, subj] of Object.entries(manifest.subjects)) {
+    const model = catalog[subj.model.split('/').pop().replace('.glb', '')];
+    assert.ok(model, `${shape}: its model is in the fleet`);
+    assert.ok(Math.abs(subj.lengthM - model.length) < 1e-3, `${shape} length`);
+    const kind = VESSEL_KINDS.includes(shape) ? shape : 'other';
+    const quadM = vesselViewQuadDiameterM(shape, kind, model.length);
+    // The hull drawn in the quad: the sphere's share of the cell, then the
+    // hull's share of the sphere, less the dark edge.
+    const hullM =
+      (quadM / edge) * VESSEL_VIEW_FILL * (subj.lengthM / (2 * subj.radiusM));
+    assert.ok(Math.abs(hullM - model.length) < 1e-6, `${shape}: ${hullM}`);
+    // A 150 m ship drawn as this shape is drawn 150 m long.
+    const proxy = vesselViewQuadDiameterM(shape, kind, 150);
+    assert.ok(Math.abs(proxy / quadM - 150 / model.length) < 1e-9, shape);
+  }
+  assert.equal(vesselViewQuadDiameterM('cargo', 'cargo', 0), 0, 'no length');
 });

@@ -1860,6 +1860,47 @@ test('tracked aircraft yields to strongest-fire and vessel voice flights before 
   }
 });
 
+test('track_entity on a vessel follows it through its layer instead of flying to it', async () => {
+  globalThis.window = globalThis.window || {
+    clearTimeout,
+    setTimeout,
+    requestIdleCallback: null,
+  };
+  const { order, viewer, styleManager } = createVoiceNavigationHarness();
+  const tracked = [];
+  const module = {
+    findByQuery: () => ({
+      id: 'v1',
+      mmsi: '123456789',
+      name: 'Test vessel',
+      latitude: 29.75,
+      longitude: -95.35,
+    }),
+    selectById(id) {
+      order.push(`select:${id}`);
+      return true;
+    },
+    trackById(id, options) {
+      tracked.push([id, options?.origin]);
+      return true;
+    },
+  };
+  const dataManager = {
+    layers: new Map([['ais-live-vessels', { module }]]),
+    isEnabled: (id) => id === 'ais-live-vessels',
+    getAll: () => [],
+  };
+  const runner = createGevActionRunner({ viewer, styleManager, dataManager });
+  const result = await runner('track_entity', {
+    query: 'Test vessel',
+    layerId: 'ais-live-vessels',
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(tracked, [['v1', 'voice']]);
+  assert.ok(!order.some((step) => step.startsWith('fly:')), 'no fly-to');
+  assert.ok(!order.includes('select:v1'));
+});
+
 test('move_camera and fly_route validate first, then use the shared camera authority seam', async () => {
   globalThis.window = globalThis.window || {
     clearTimeout,
@@ -5861,7 +5902,10 @@ test('general satellite pass resolves once, refuses ambiguity, and preserves ISS
   assert.equal(iss.action, 'next_iss_pass');
 });
 
-function manifestRunner(modules, { enabled = Object.keys(modules) } = {}) {
+function manifestRunner(
+  modules,
+  { enabled = Object.keys(modules), areaOptions = null } = {},
+) {
   const viewer = {
     clock: { onTick: { addEventListener: () => () => {} } },
     scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
@@ -5895,6 +5939,7 @@ function manifestRunner(modules, { enabled = Object.keys(modules) } = {}) {
         return true;
       },
     },
+    ...(areaOptions ? { areaOptions } : {}),
   });
   return { runner, toggles };
 }
@@ -6014,6 +6059,54 @@ test('analyst_query keeps its answer when one record has an out-of-range time', 
   const r = result.items.find((item) => item.id === 'r');
   assert.ok(r, 'the record is still listed');
   assert.equal(r.time, undefined, 'an unrepresentable time is omitted');
+});
+
+test("analyst_query keeps a fire's discovery time apart from its last growth", async (t) => {
+  globalThis.window = globalThis.window || {
+    clearTimeout,
+    setTimeout,
+    requestIdleCallback: null,
+  };
+  const T = Date.parse('2026-09-04T00:00:00Z');
+  t.mock.method(Date, 'now', () => T);
+  const records = [
+    {
+      id: 'fire-a',
+      name: 'Alpha Fire',
+      lat: 35.2,
+      lon: -108.1,
+      discoveredTime: Date.parse('2026-09-01T00:00:00Z'),
+      lastGrowthTime: Date.parse('2026-09-02T00:00:00Z'),
+    },
+    {
+      id: 'fire-b',
+      name: 'Bravo Fire',
+      lat: 35.3,
+      lon: -108.2,
+      discoveredTime: Date.parse('2026-09-01T00:00:00Z'),
+      lastGrowthTime: null,
+    },
+  ];
+  const module = {
+    getStats: () => ({ count: records.length, lastUpdate: T }),
+    getAnalystRecords: () => records,
+  };
+  const { runner } = manifestRunner(
+    { 'fire-perimeters': module },
+    { enabled: ['fire-perimeters'] },
+  );
+  const result = await runner('analyst_query', {
+    layers: ['fire-perimeters'],
+    scope: { kind: 'anywhere' },
+    limit: 5,
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const a = result.items.find((item) => item.id === 'fire-a');
+  const b = result.items.find((item) => item.id === 'fire-b');
+  assert.equal(a.time, '2026-09-01T00:00:00.000Z');
+  assert.equal(a.lastGrowthTime, '2026-09-02T00:00:00.000Z');
+  assert.equal(b.time, '2026-09-01T00:00:00.000Z');
+  assert.equal('lastGrowthTime' in b, false);
 });
 
 test('spoken layer names from the manifest reach the newer layers', async () => {
@@ -8948,4 +9041,218 @@ test('a failed military voice entry switches off only the layer it switched on',
     );
     assert.equal(fixture.enabled.has('military'), militaryOn);
   }
+});
+
+test('a radius count over air quality describes its viewport coverage', async () => {
+  const { runner } = manifestRunner({
+    'air-quality': {
+      getStats: () => ({ count: 0, lastUpdate: Date.now() }),
+      getAnalystRecords: () => [],
+    },
+  });
+  const result = await runner('analyst_query', {
+    layers: ['air-quality'],
+    scope: { kind: 'radius', lat: 30, lon: -97, radiusKm: 20 },
+    operation: 'count',
+  });
+  assert.match(
+    result.coverage.note,
+    /air-quality loads OpenAQ stations by viewport/,
+  );
+  assert.doesNotMatch(result.coverage.note, /flights layer loads by viewport/);
+});
+
+test('region and area counts over air quality describe its viewport coverage', async () => {
+  const ring = [
+    [129, 31],
+    [146, 31],
+    [146, 46],
+    [129, 46],
+    [129, 31],
+  ];
+  const japan = {
+    kind: 'country',
+    name: 'Japan',
+    source: 'natural-earth',
+    polygons: [[ring]],
+  };
+  // The camera is over the central US: no station in Japan is loaded.
+  const { runner } = manifestRunner(
+    {
+      'air-quality': {
+        getStats: () => ({ count: 0, lastUpdate: Date.now() }),
+        getAnalystRecords: () => [],
+      },
+    },
+    {
+      areaOptions: {
+        findRegion: async () => null,
+        findAdminCandidates: async (q) => (/^japan$/i.test(q) ? [japan] : []),
+      },
+    },
+  );
+  const viewportNote = /air-quality loads OpenAQ stations by viewport/;
+  const region = await runner('analyst_query', {
+    layers: ['air-quality'],
+    scope: { kind: 'region', name: 'Japan' },
+  });
+  assert.equal(region.ok, true, region.error);
+  assert.equal(region.scopeLabel, 'over Japan');
+  assert.match(region.coverage.note, viewportNote);
+  const followUp = await runner('analyst_query', {
+    layers: ['air-quality'],
+    followUp: true,
+    sortBy: 'pm25',
+  });
+  assert.equal(followUp.ok, true, followUp.error);
+  assert.match(followUp.coverage.note, viewportNote);
+  const area = await runner('resolve_area', { query: 'Japan' });
+  assert.equal(area.ok, true, area.error);
+  const inside = await runner('analyst_query', {
+    layers: ['air-quality'],
+    scope: { kind: 'area', areaId: area.areaId },
+  });
+  assert.equal(inside.ok, true, inside.error);
+  assert.match(inside.coverage.note, viewportNote);
+});
+
+test('an air-quality count while OpenAQ is still finding stations is a floor naming its progress', async () => {
+  let discovery = [{ network: 'OpenAQ', checked: 4, eligible: 100 }];
+  const rows = [40, 30, 20, 10].map((pm25, i) => ({
+    id: String(i),
+    lat: 1,
+    lon: 2,
+    parameter: 'aqi',
+    pm25,
+  }));
+  const { runner } = manifestRunner({
+    'air-quality': {
+      getStats: () => ({ count: rows.length, lastUpdate: Date.now(), discovery }),
+      getAnalystRecords: () => rows,
+    },
+  });
+  const progress = /^OpenAQ: loading stations, 4 of 100(;|$)/;
+  const counted = await runner('analyst_query', {
+    layers: ['air-quality'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(counted.count, 4);
+  assert.equal(counted.complete, false);
+  assert.match(counted.display.caveat, progress);
+  // A ranking of that set stays a floor until discovery completes.
+  const ranked = await runner('analyst_query', {
+    layers: ['air-quality'],
+    followUp: true,
+    sortBy: 'pm25',
+  });
+  assert.equal(ranked.complete, false);
+  assert.match(ranked.display.caveat, progress);
+  discovery = [];
+  const done = await runner('analyst_query', {
+    layers: ['air-quality'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(done.complete, true);
+  assert.doesNotMatch(done.display.caveat || '', /loading stations/);
+});
+
+test('AQI station concentrations can be filtered by pollutant', async () => {
+  const rows = [40, 10].map((pm25, i) => ({
+    id: String(i),
+    lat: 1,
+    lon: 2,
+    parameter: 'aqi',
+    pm25,
+  }));
+  const { runner } = manifestRunner({
+    'air-quality': {
+      getStats: () => ({ count: 2, lastUpdate: Date.now() }),
+      getAnalystRecords: () => rows,
+    },
+  });
+  const result = await runner('analyst_query', {
+    layers: ['air-quality'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'pm25', op: 'gt', value: 35 }],
+  });
+  assert.equal(result.count, 1);
+});
+
+// A place picked from the search box's suggestions: its kind and extent come
+// with its coordinates, and it is framed at its own scale rather than 250 m
+// over its point (street level wherever the basemap has no terrain).
+function pickedPlaceHarness() {
+  const flights = [];
+  const viewer = bindFakeCesiumCamera({
+    flights,
+    scene: {
+      globe: null,
+      canvas: {
+        clientWidth: 0,
+        clientHeight: 0,
+        addEventListener() {},
+        removeEventListener() {},
+      },
+    },
+    camera: {
+      positionCartographic: {
+        longitude: Cesium.Math.toRadians(-97.7431),
+        latitude: Cesium.Math.toRadians(30.2672),
+        height: 1200,
+      },
+      cancelFlight() {},
+      flyTo(options) {
+        flights.push(options);
+      },
+      flyToBoundingSphere(sphere, options) {
+        flights.push({ sphere, ...options });
+      },
+      lookAt() {},
+      lookAtTransform() {},
+    },
+  });
+  const runner = createGevActionRunner({
+    viewer,
+    dataManager: { layers: new Map(), getAll: () => [] },
+  });
+  return { viewer, flights, runner };
+}
+
+test('fly_to_location frames a picked city by its extent, not 250 m over its point', async () => {
+  const { flights, runner } = pickedPlaceHarness();
+  const result = await runner('fly_to_location', {
+    latitude: 53.4794892,
+    longitude: -2.2451148,
+    placeTypes: ['locality'],
+    extent: [-2.3199185, 53.5445923, -2.1468288, 53.3401044],
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.navigationMode, 'city-overview');
+  assert.equal(flights.length, 1);
+  const rectangle = flights[0].destination;
+  assert.ok(rectangle instanceof Cesium.Rectangle, 'a city frames its box');
+  assert.ok(Cesium.Math.toDegrees(rectangle.south) < 53.3401044);
+  assert.ok(Cesium.Math.toDegrees(rectangle.north) > 53.5445923);
+});
+
+test('fly_to_location flies a picked airport at its kind range; typed coordinates keep 250 m', async () => {
+  const airport = pickedPlaceHarness();
+  const flown = await airport.runner('fly_to_location', {
+    latitude: 51.4677522,
+    longitude: -0.4547893,
+    placeTypes: ['airport'],
+    extent: [-0.4943776, 51.4794056, -0.4151697, 51.4560987],
+  });
+  assert.equal(flown.ok, true);
+  assert.equal(flown.rangeM, 3000);
+  assert.equal(airport.flights[0].offset.range, 3000);
+
+  const typed = pickedPlaceHarness();
+  const spot = await typed.runner('fly_to_location', {
+    latitude: 30.27,
+    longitude: -97.74,
+  });
+  assert.equal(spot.rangeM, 250);
+  assert.equal(spot.navigationMode, 'close-coordinate');
+  assert.equal(typed.flights[0].offset.range, 250);
 });

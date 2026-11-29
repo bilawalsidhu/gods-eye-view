@@ -49,35 +49,49 @@ import {
   vesselKind,
   vesselShape,
 } from '../../data/vesselTypes.js';
-import { aidSprite, vesselSprite } from '../../data/vesselSprites.js';
-import { registerVesselViews, vesselViewRef } from '../../data/vesselViews.js';
+import {
+  aidSprite,
+  VESSEL_SPRITE_HULL_FILL,
+  vesselSprite,
+} from '../../data/vesselSprites.js';
+import {
+  registerVesselViews,
+  vesselViewQuadDiameterM,
+  vesselViewRef,
+} from '../../data/vesselViews.js';
+import {
+  cssMetersPerPixel,
+  iconDrawnPx,
+  MODEL_HANDOFF_MIN_PREWARM_PX,
+  modelHandoffRangeM,
+} from '../../data/iconTrueSize.js';
 import { cssColor } from '../../render/color.js';
 import { KNOT_MPS } from '../../data/units.js';
+import { PACE_MAX_HZ, PACE_MIN_HZ, PACE_STEP_PX } from '../../renderPace.js';
 
 /** A moving vessel's next frame is asked for once it would move this far on
  * screen (pixels), so it glides when it moves visibly and the scene idles
  * when it does not. */
-const VESSEL_STEP_PX = 0.5;
-/** A frame is asked for at least this often while any drawn vessel moves. */
-const PLACEMENT_FRAME_MS = 1000;
+const VESSEL_STEP_PX = PACE_STEP_PX;
+/** A frame is asked for at least this often while any drawn vessel moves:
+ * the floor every moving layer keeps (renderPace.js). */
+const PLACEMENT_FRAME_MS = 1000 / PACE_MIN_HZ;
+/** And at most this often: the most a moving layer draws (renderPace.js). */
+const PLACEMENT_MIN_WAIT_MS = 1000 / PACE_MAX_HZ;
+/** While vessels' emphasis changes for a focus, they are drawn this often. */
+const VESSEL_FOCUS_FPS = 20;
 /** How often each vessel not drawn moves on as the world clock plays (wall
  * ms), so one that comes into view is judged where it is. */
 const HIDDEN_FOLLOW_MS = 250;
 
 /** A vessel or aid sprite's drawn size before its scale (CSS px). */
 const SHIP_ICON_PX = 32;
-/**
- * How a vessel or aid sprite's size follows its range from the eye, on the
- * aircraft icons' range (`aircraftIconLayer.js`): half as large again up
- * close, where a hull's shape reads; as it was drawn before at some
- * 1,000 km; and a third from 8,000 km out. Under an aircraft's icon at every
- * range, so a world of ships is a field of small marks.
- */
-const SHIP_SCALE_BY_DISTANCE = Object.freeze({
+/** Gentle distance-based scale curve so zoomed-out vessels stay balanced against airliners. */
+const VESSEL_SCALE_BY_DISTANCE = Object.freeze({
   near: 1000,
-  nearValue: 1.5,
-  far: 8000000,
-  farValue: 0.35,
+  nearValue: 1.0,
+  far: 8_000_000,
+  farValue: 0.55,
 });
 
 let instances = 0;
@@ -283,6 +297,7 @@ export function createRendering({
     if (!viewer || state.icons) return;
     const capabilities = rendererOf(viewer)?.capabilities ?? null;
     iconMotion = capabilities?.has('motionSegments') === true;
+    iconTrueSize = capabilities?.has('iconTrueSize') === true;
     segmentsWere = segmentsOn();
     // On a renderer that draws view sheets a vessel is the view of its
     // hull from where the eye is, not the flat hull.
@@ -312,11 +327,12 @@ export function createRendering({
   }
 
   // The icon draw set, and whether its renderer moves icons along motion
-  // segments on its own clock.
+  // segments on its own clock or supports GPU smooth-max true-size handoffs.
   let iconSet = null;
   let iconMotion = false;
   // Whether a vessel's icon is drawn from the vessel view sheet.
   let iconViews = false;
+  let iconTrueSize = false;
   // Whether the icons last moved on the renderer's clock.
   let segmentsWere = false;
   // The record drawn under each icon id, for replanning an id.
@@ -413,6 +429,8 @@ export function createRendering({
     state.icons = null;
     iconSet = null;
     iconViews = false;
+    iconMotion = false;
+    iconTrueSize = false;
     iconRecords.clear();
     planFrom.clear();
     replannedAtMs = -Infinity;
@@ -441,6 +459,47 @@ export function createRendering({
     }
   }
 
+  /** World quad diameter (m) matching a vessel hull sprite 1:1 to its 3D length
+   *  (the view sheet's subject when it draws a view, else the flat hull).
+   *  Active only while 3D models are active (`fleetModels.active()`) so vessels
+   *  stay compact symbolic icons when 3D is toggled off or above altitude ceiling. */
+  function vesselTrueSizeM(record, spec = null, { force = false } = {}) {
+    if (!iconTrueSize || isAidToNavigation(record) || record.virtual === true)
+      return 0;
+    if (!force && !fleetModels?.active?.()) return 0;
+    const visual = getVisual(record);
+    const specKey = `${record.type}|${record.mmsi}|${record.length}|${record.beam}|${record.name}`;
+    let resolved = spec ?? modelItems.get(record.id)?.spec ?? null;
+    if (!resolved) {
+      if (visual.cachedSpecKey === specKey) {
+        resolved = visual.cachedSpec;
+      } else {
+        const set = fleetModelSet();
+        resolved = set ? vesselModelSpec(set, record) : null;
+        if (set) {
+          visual.cachedSpecKey = specKey;
+          visual.cachedSpec = resolved;
+        }
+      }
+    }
+    const lengthM =
+      resolved?.length > 0
+        ? resolved.length
+        : Number(record.length) > 0
+          ? Number(record.length)
+          : 0;
+    if (!(lengthM > 0)) return 0;
+    if (iconViews) {
+      const viewM = vesselViewQuadDiameterM(
+        vesselShape(record.type),
+        vesselKind(record.type),
+        lengthM,
+      );
+      if (viewM > 0) return viewM;
+    }
+    return lengthM / VESSEL_SPRITE_HULL_FILL;
+  }
+
   /** The icon item a record draws, as it now is. */
   function iconItem(record, visual) {
     const aid = isAidToNavigation(record);
@@ -451,18 +510,28 @@ export function createRendering({
       ? planMotion(record, vesselState.worldNow())
       : null;
     visual.plan = plan;
+    const trueSizeM = vesselTrueSizeM(record);
+    const dissolve = visual.dissolve;
     return {
       id: visual.iconId,
-      // Hidden while the bridge camera rides it, its model draws it, or it
-      // is not there yet.
-      show: !isCockpitSubject(record) && !visual.modelOwnsVisual && visual.seen,
+      // Hidden while the bridge camera rides it, its model owns the visual
+      // (past any active 180 ms dissolve), or it is not there yet.
+      show:
+        !isCockpitSubject(record) &&
+        (!visual.modelOwnsVisual || Boolean(dissolve)) &&
+        visual.seen,
       pos: plan?.pos ?? visual.position,
       image: shipIcon(record),
       size: [SHIP_ICON_PX, SHIP_ICON_PX],
+      // A view lies flat on the water: it is picked by its upright square,
+      // as an aircraft's view is.
+      ...(iconViews && !aid
+        ? { pickProxy: { size: [SHIP_ICON_PX, SHIP_ICON_PX] } }
+        : {}),
       // Tinted by type; selection changes neither the colour nor the size.
       color: shipTint(record),
       scale: shipScale(record),
-      scaleByDistance: SHIP_SCALE_BY_DISTANCE,
+      scaleByDistance: VESSEL_SCALE_BY_DISTANCE,
       // An aid's buoy stands upright on screen; a vessel turns with course.
       rotationMode: aid ? 'screen' : 'course',
       rotation: 0,
@@ -470,6 +539,8 @@ export function createRendering({
       // `course` for renderers without motion segments.
       course: courseDeg,
       motion: plan?.motion ?? { kind: 'hold', courseDeg },
+      ...(trueSizeM > 0 ? { trueSizeM, alignGroundPlane: true } : {}),
+      ...(dissolve ? { dissolve } : {}),
       focus: state.icons?.focus(visual.iconId) ?? 1,
       disableDepthTest: Infinity,
       meta: visual.meta,
@@ -515,6 +586,12 @@ export function createRendering({
   function putIcon(visual, item) {
     if (!segmentsOn()) {
       planFrom.delete(item.id);
+      // In a placement pass, written with the pass's others at its end:
+      // one write to the set, not one a vessel.
+      if (placedIcons && state.icons.expiresAt(item.id) === undefined) {
+        placedIcons.push(item);
+        return;
+      }
       state.icons.put(item, { expiresAt: null });
       return;
     }
@@ -541,9 +618,8 @@ export function createRendering({
 
   function shipScale(record) {
     const speed = Number(record.speed || 0);
-    if (speed >= 18) return 0.78;
-    if (speed >= 8) return 0.68;
-    return 0.6;
+    const t = Math.max(0, Math.min(1, (speed - 6) / (20 - 6)));
+    return 0.6 + (0.78 - 0.6) * t;
   }
 
   /**
@@ -604,6 +680,7 @@ export function createRendering({
   let modelItems = new Map();
   let spareItems = new Map();
   let modelCandidatesAtMs = -Infinity;
+  let wasModelsActive = false;
 
   function ensureModels(viewer) {
     const fleet = services.fleet;
@@ -618,6 +695,8 @@ export function createRendering({
       resolveAsset: fleet.resolveAsset,
       // A hull below the waterline would show through a plain globe.
       waterline: true,
+      // The models float on a moving sea surface when one is drawn.
+      seaSurface: fleet.seaSurface ?? null,
       // Its radar sweeps while it is under way (speed in knots).
       partState: (item, table) =>
         vesselPartState(table, {
@@ -651,22 +730,44 @@ export function createRendering({
     item.position = getVisual(record).waterline;
     // An aid to navigation is a fixed mark: it does not turn to a heading.
     item.headingDeg = item.spec?.fixed ? 0 : vesselCourseDeg(record);
+    item.trueSizeM = vesselTrueSizeM(record, item.spec, { force: true });
+    item.symPx = SHIP_ICON_PX * shipScale(record);
+    item.symScaleCurve = VESSEL_SCALE_BY_DISTANCE;
     item.show = record.id !== state.cockpitSubjectId && seenYet(record);
     return item;
   }
 
-  /** Gather the vessels within the models' keep radius of the camera into `into`. */
+  /** Gather the vessels within the models' keep radius (or angular range for
+   *  large ships when `iconTrueSize` is enabled) of the camera into `into`. */
   function gatherModelItems(set, into) {
-    const eye = state.viewer
-      ? findCamera(state.viewer)?.pose()?.position
-      : null;
+    const pose = state.viewer ? findCamera(state.viewer)?.pose?.() : null;
+    const eye = pose?.position;
     if (!eye) return;
     const keepM = services.fleet.policy.keepM;
-    const limitSq = keepM * keepM * 1.44;
+    const viewportHeight =
+      iconTrueSize && state.viewer
+        ? Number(canvasOf(state.viewer)?.clientHeight) || 0
+        : 0;
+    // Cover the largest ships (~450 m hull / 0.875 fill ≈ 520 m quad) down to
+    // prewarmPx across any viewport/FOV while still culling >99% of global AIS.
+    const angularGatherM = iconTrueSize
+      ? modelHandoffRangeM(
+          520,
+          MODEL_HANDOFF_MIN_PREWARM_PX,
+          pose,
+          viewportHeight,
+        )
+      : 0;
+    const gatherM = iconTrueSize
+      ? Math.max(keepM * 1.2, angularGatherM * 1.25, 22_000)
+      : keepM * 1.2;
+    const limitSq = gatherM * gatherM;
     for (const record of state.records.all) {
-      const waterline = getVisual(record).waterline;
+      const visual = getVisual(record);
+      const waterline = visual.waterline;
       if (!waterline) continue;
-      if (distanceSquared(eye, waterline) > limitSq) continue;
+      if (!visual.modelOwnsVisual && distanceSquared(eye, waterline) > limitSq)
+        continue;
       const item = modelItem(record, set);
       if (item) into.set(record.id, item);
     }
@@ -675,20 +776,33 @@ export function createRendering({
   /** Give a vessel's chevron back when its model no longer draws it. */
   function handBackVisual(record) {
     const visual = getVisual(record);
-    if (!visual.modelOwnsVisual) return;
+    if (!visual.modelOwnsVisual && !visual.dissolve) return;
     visual.modelOwnsVisual = false;
+    visual.dissolve = undefined;
     syncRecordIcon(record);
   }
 
   function updateModels() {
     if (!fleetModels) return;
-    if (!fleetModels.active()) {
+    const active = fleetModels.active();
+    if (!active) {
+      const flipped = wasModelsActive;
+      wasModelsActive = false;
       if (modelItems.size) {
         modelItems.clear();
         fleetModels.frame(modelItems, performance.now());
         for (const record of state.records.all) handBackVisual(record);
       }
+      if (flipped && iconTrueSize) {
+        for (const record of state.records.all) syncRecordIcon(record);
+      }
       return;
+    }
+    if (!wasModelsActive && iconTrueSize) {
+      wasModelsActive = true;
+      for (const record of state.records.all) syncRecordIcon(record);
+    } else {
+      wasModelsActive = true;
     }
     const set = fleetModelSet();
     const now = performance.now();
@@ -711,9 +825,15 @@ export function createRendering({
     fleetModels.frame(modelItems, now);
     for (const item of modelItems.values()) {
       const visual = getVisual(item.record);
-      if (item.modelOwnsVisual) {
-        if (!visual.modelOwnsVisual) {
+      const nextOwns = Boolean(item.modelOwnsVisual);
+      const nextDissolve = item.iconDissolve;
+      if (nextOwns) {
+        if (
+          visual.modelOwnsVisual !== true ||
+          visual.dissolve !== nextDissolve
+        ) {
           visual.modelOwnsVisual = true;
+          visual.dissolve = nextDissolve;
           syncRecordIcon(item.record);
         }
       } else handBackVisual(item.record);
@@ -1026,26 +1146,88 @@ export function createRendering({
     return Math.abs(atMs - clockStep.atMs) * clockStep.pxPerMs < VESSEL_STEP_PX;
   }
 
-  // Live with a host-supplied placement, vessels move on between refreshes:
-  // drawn where it places them every frame, with the next frame asked for
-  // as soon as a drawn vessel would move visibly, so they move while the
-  // scene idles.
+  // Live with a host-supplied placement, vessels move on between refreshes.
+  // Drawn ones move once the fastest would have moved VESSEL_STEP_PX on
+  // screen since the pass that last moved them, at least three times a second
+  // and at most thirty (renderPace.js), and
+  // at once when the camera moves or zooms, new rows come or a vessel comes
+  // into view (underClockStep, on wall time). Moving an icon asks for a
+  // frame, so moving them on every frame would draw every frame: the frames
+  // between are left alone, and the next one is asked for when it is due.
+  let placementDue = true;
+  /** The icons a placement pass moved, while it runs (`putIcon`). */
+  let placedIcons = null;
+  /** Wall ms of the last pass that moved live-placed vessels. */
+  let placedWallMs = -Infinity;
   function followPlacements() {
     const nowMs = vesselState._aisRuntime.now();
+    const wallMs = performance.now();
+    // Never more often than a moving layer draws: a pass moving icons asks
+    // for a frame of its own, so without this a vessel close by moving
+    // over half a pixel a frame would draw every frame.
+    const sinceMs = wallMs - placedWallMs;
+    if (!placementDue && sinceMs < PLACEMENT_MIN_WAIT_MS) {
+      askFrameIn(PLACEMENT_MIN_WAIT_MS - sinceMs);
+      return;
+    }
+    if (!placementDue && underClockStep(nowMs, wallMs)) {
+      askFrameIn(
+        Math.max(
+          0,
+          Math.min(
+            PLACEMENT_FRAME_MS - (wallMs - clockStep.wallMs),
+            VESSEL_STEP_PX / clockStep.pxPerMs - (nowMs - clockStep.atMs),
+          ),
+        ),
+      );
+      return;
+    }
+    placementDue = false;
+    placedWallMs = wallMs;
     const motion = startMotionPass();
-    // Drawn vessels only, as a sprite or a model: a hidden one is placed
-    // again when it is drawn.
-    for (const record of state.records.all) {
-      const visual = visualRecords.get(record);
-      if (!visual?.position) continue;
-      if (!drawnNow(record, visual)) continue;
-      const placed = services.placement.place(record.id, nowMs);
-      if (placed) motion.moving = true;
-      const { lat, lon } = placed ?? record;
-      if (lat === visual.drawnLat && lon === visual.drawnLon) continue;
-      moveDrawnVisual(record, visual, lat, lon, motion);
+    placedIcons = [];
+    try {
+      // Drawn vessels only, as a sprite or a model: a hidden one is placed
+      // again when it is drawn.
+      for (const record of state.records.all) {
+        const visual = visualRecords.get(record);
+        if (!visual?.position) continue;
+        if (!drawnNow(record, visual)) continue;
+        const placed = services.placement.place(record.id, nowMs);
+        if (placed) motion.moving = true;
+        const { lat, lon } = placed ?? record;
+        // How fast it moves is measured over the time since it was last
+        // placed.
+        const elapsedMs =
+          placed && visual.placedAtMs > 0
+            ? nowMs - visual.placedAtMs
+            : undefined;
+        visual.placedAtMs = placed ? nowMs : undefined;
+        if (lat === visual.drawnLat && lon === visual.drawnLon) continue;
+        moveDrawnVisual(
+          record,
+          visual,
+          lat,
+          lon,
+          motion,
+          elapsedMs > 0 ? elapsedMs : undefined,
+        );
+      }
+    } finally {
+      const moved = placedIcons;
+      placedIcons = null;
+      state.icons?.putMany(moved);
     }
     askMotionFrame(motion);
+    noteClockStep(nowMs, motion);
+  }
+
+  /** Move live-placed vessels on the next frame however little they moved,
+   * and ask for that frame: new rows came, or a vessel came into view. */
+  function placeNow() {
+    if (!services.placement || followsClock(vesselState)) return;
+    placementDue = true;
+    if (state.feed.enabled) governorRequestRender('ais-vessels-placement');
   }
 
   // One pass of moving vessels: whether any drawn vessel is moving, how far
@@ -1163,6 +1345,12 @@ export function createRendering({
   /** Ask for a vessel frame `waitMs` from now; one already asked for no
    * later stands. */
   function askFrameIn(waitMs) {
+    // A frame sooner than the next pass may come would move nothing, then
+    // ask again: two frames a move.
+    waitMs = Math.max(
+      waitMs,
+      PLACEMENT_MIN_WAIT_MS - (performance.now() - placedWallMs),
+    );
     const runtime = vesselState._aisRuntime;
     const dueMs = runtime.now() + waitMs;
     if (placementFrameTimer !== null) {
@@ -1180,6 +1368,7 @@ export function createRendering({
   function cancelPlacementFrame() {
     motionPassWallMs = null;
     forgetClockStep();
+    placementDue = true;
     drawnBehind = false;
     hiddenFollowedAtWallMs = null;
     if (placementFrameTimer === null) return;
@@ -1208,6 +1397,8 @@ export function createRendering({
   function updateVisibility(force = false) {
     if (!state.feed.enabled) return;
     if (force) governorRequestRender('ais-vessels-update');
+    // New rows are drawn where they were reported: placed before they show.
+    if (force) placementDue = true;
     const now = focusNowMs(performance.now());
     const focusTarget = getFocusTarget();
     const regularPass =
@@ -1267,9 +1458,13 @@ export function createRendering({
       // The time the clock pass drew (a playing clock's time moves on within
       // the frame), so only vessels it did not reach are moved.
       const catchUpAtMs = worldMs === null ? null : (clockPassAtMs ?? worldMs);
+      let cameIntoView = false;
       for (const record of state.records.all) {
         const visual = getVisual(record);
+        const wasVisible = visual.visible;
         visual.visible = isVisible(visual.cullPosition, occluder, record);
+        // One that comes into view was not placed while hidden.
+        if (visual.visible && wasVisible === false) cameIntoView = true;
         // One in view that the clock passes have not moved to the time yet
         // (a seek while paused shows it before its turn) is moved there and
         // judged again: no later pass would move it while the clock rests.
@@ -1283,6 +1478,7 @@ export function createRendering({
         if (visual.seen !== seenYet(record)) syncRecordIcon(record);
         if (visual.visible) labelCandidates.push(record);
       }
+      if (cameIntoView) placeNow();
       updateClusteredLabels(labelCandidates);
     }
     if (focusPass && query && pose) {
@@ -1295,8 +1491,9 @@ export function createRendering({
         cameraDistanceFor: (position) => distance(pose.position, position),
       });
       state.activeFocusCount = result.activeCount;
+      // Drawn while emphasis changes, at the rate fades draw elsewhere.
       if (result.activeCount > 0 || result.transitioning)
-        holdContinuousRender('ais-vessels');
+        holdContinuousRender('ais-vessels', { maxFps: VESSEL_FOCUS_FPS });
       else releaseContinuousRender('ais-vessels');
     }
   }
@@ -1345,13 +1542,23 @@ export function createRendering({
         !focusAlphaNeedsWrite(icons.focus(id), 1, params)
       )
         continue;
+      const pose = state.viewer ? findCamera(state.viewer)?.pose() : null;
+      const viewportHeight = Number(canvasOf(state.viewer)?.clientHeight) || 0;
+      // The sprite's size as drawn at its range from the eye: its scale by
+      // distance, then grown to the hull's true size when that is larger.
       const cameraDistance = cameraDistanceFor(position);
-      // The sprite's half size as drawn at that range.
-      const half =
-        (item.scale ?? 1) *
-        (nearFarScalarValueAtDistance?.(item.scaleByDistance, cameraDistance) ??
-          1) *
-        0.5;
+      const rangeScale =
+        nearFarScalarValueAtDistance?.(item.scaleByDistance, cameraDistance) ??
+        1;
+      let widthPx = item.size[0] * (item.scale ?? 1) * rangeScale;
+      let heightPx = item.size[1] * (item.scale ?? 1) * rangeScale;
+      if (item.trueSizeM > 0 && pose && viewportHeight > 0) {
+        const mpp = cssMetersPerPixel(pose, position, viewportHeight);
+        if (mpp > 0) {
+          widthPx = iconDrawnPx(widthPx, item.trueSizeM, mpp);
+          heightPx = iconDrawnPx(heightPx, item.trueSizeM, mpp);
+        }
+      }
       const focus = advanceSpriteFocus(sprite, {
         // Hidden/far-side icons still finish any pending release so the active
         // count remains truthful and they cannot reappear with stale dim alpha.
@@ -1360,10 +1567,10 @@ export function createRendering({
         nowMs,
         target,
         params,
-        // Vessel artwork is 32 px before scale. Including the ambient
-        // chevron's own rendered extent prevents edge-overlap misses.
-        spriteHalfWidthPx: item.size[0] * half,
-        spriteHalfHeightPx: item.size[1] * half,
+        // Vessel artwork is 32 px before scale (or true-size hull when zoomed in).
+        // Including the rendered extent prevents edge-overlap misses.
+        spriteHalfWidthPx: widthPx * 0.5,
+        spriteHalfHeightPx: heightPx * 0.5,
       });
       transitioning ||= focus.transitioning;
       if (focus.active) activeCount += 1;
@@ -1567,8 +1774,12 @@ export function createRendering({
     fleetModels?.setVisible(show);
     if (!show && fleetModels) {
       fleetModels.clear();
-      for (const item of modelItems.values())
-        getVisual(item.record).modelOwnsVisual = false;
+      for (const item of modelItems.values()) {
+        const visual = getVisual(item.record);
+        visual.modelOwnsVisual = false;
+        visual.dissolve = undefined;
+        syncRecordIcon(item.record);
+      }
       modelItems.clear();
     }
     vesselState._vesselOverlayHost.setVisible(VESSEL_OVERLAY_SOURCE_ID, show);

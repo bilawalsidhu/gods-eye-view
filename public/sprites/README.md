@@ -1,106 +1,128 @@
-# View Sheets
+# Aircraft View Sheet
 
-A view sheet is one image of small shaded sprites: each subject rendered from
-a sphere of camera angles. On a renderer with the `viewSheets` capability a
-layer lays a contact flat on the earth along its course and the renderer
-draws the frame nearest to where the eye is, as a card that tilts as the eye
-moves off its direction until the next frame is the nearer (frames are not
-blended), so a contact seen at an oblique angle looks solid and turns with
-the camera.
-
-- `aircraft-views.webp` holds the far-away aircraft of Flights, Military
-  Flights and Local ADS-B.
-- `vessel-views.webp` holds the vessels of the vessel layer.
-
-Each has a manifest beside it (`.json`).
+`aircraft-views.webp` is the sheet of shaded sprites far-away aircraft are
+drawn with in Flights, Military Flights and Local ADS-B, on a renderer with the
+`viewSheets` capability. Each aircraft class is rendered from a sphere of
+camera angles. The renderer chooses the frame for the camera's direction.
+Its manifest is [`src/data/aircraftViews.json`](../../src/data/aircraftViews.json),
+which the app imports.
 
 The sprites are rendered from the project's own procedural fleet models
 ([`../models/fleet/`](../models/README.md)), so, like them, they contain no
 third-party artwork and are covered by the repository's
 [MIT license](../../LICENSE).
 
-| Path                  | What it holds                                                                                                                                              |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `aircraft-views.webp` | 4096 × 3648 px, lossless WebP: 64 px cells, 64 a row, 57 rows. Grey: every pixel's red, green and blue are equal.                                          |
-| `aircraft-views.json` | The layout (`cellPx`, `columns`, `rows`, `ringStepDeg`, `rings`, `fill`, `grey`) and each subject's first cell, fleet model and bounding radius in metres. |
-| `vessel-views.webp`   | 4096 × 2496 px, lossless WebP: 64 px cells, 64 a row, 39 rows. Grey.                                                                                       |
-| `vessel-views.json`   | Its manifest, of the same shape.                                                                                                                           |
+| Path                          | What it holds                                                                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `aircraft-views.webp`         | 4096 × 3648 px, lossless WebP: 64 px cells, 64 a row, 57 rows. Grey: every pixel's red, green and blue are equal.                                  |
+| `src/data/aircraftViews.json` | The layout (`cellPx`, `columns`, `rows`, `ringStepDeg`, `rings`, `fill`) and each subject's first cell, fleet model and bounding radius in metres. |
 
 ## Layout
 
-A sheet holds each subject as a block of consecutive cells, row-major:
-subject `i` starts at cell `i × frames`. Within a block the frames lie in
-rings 7.5° apart from straight above (ring 0, one frame) downward. A ring
-runs from the eye dead ahead of the nose or bow, round the starboard side, to
-dead astern. The renderer mirrors a starboard frame for an eye on the port
-side, so the light is symmetric about the subject's centre plane. A frame is
-an orthographic view centred on the model's origin, its bounding sphere
-spanning 0.92 of the cell, turned so that straight above the nose points up
-the image. `src/data/viewSheet.js` holds the layouts (`AIRCRAFT_VIEWS`,
-`VESSEL_VIEWS`) and the maths that picks a frame;
-`src/data/viewSheet.test.mjs` checks the manifests, the shipped images and
-the bake script against them.
+Each subject owns 302 consecutive cells, row-major: subject `i` starts at
+cell `i × 302`. The subjects, in order, are `airliner`, `widebody`, `quadjet`,
+`turboprop`, `light`, `glider`, `fastjet`, `bizjet`, `uav`, and `helicopter0`
+to `helicopter2` (the helicopter's three rotor frames, with angles set in `src/data/aircraftIcons.js`).
 
-| Sheet    | Frames a subject | Rings                                                                                                 | Subjects, in order                                                                                                                                                                                 |
-| -------- | ---------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Aircraft | 302              | 17, to 30° below the horizon: 1, 4, 7, 10, 13, 16, 18, 20, 22, 23, 24, 25, 25, 25, 24, 23, 22         | `airliner`, `widebody`, `quadjet`, `turboprop`, `light`, `glider`, `fastjet`, `bizjet`, `uav`, and `helicopter0` to `helicopter2` (the helicopter's three rotor frames, `src/data/rotorFrames.js`) |
-| Vessels  | 208              | 13, to the horizon (a ship is never seen from below): 1, 4, 7, 10, 13, 16, 18, 20, 22, 23, 24, 25, 25 | `cargo`, `tanker`, `passenger`, `highspeed`, `fishing`, `tug`, `sailing`, `pleasure`, `military`, `other` (the kinds of `vesselKind`, `src/data/vesselTypes.js`), `dredger`, `pilot`               |
+Each frame is an orthographic view centred on the model's origin. Its bounding
+sphere spans 0.92 of the cell. The bake script's constants are the one source
+of the layout: it writes them into the manifest, and `AIRCRAFT_VIEWS` in
+`src/data/aircraftViews.js` is built from the manifest. `src/data/viewSheet.js`
+describes the frame maths. Each class is baked from the fleet model it is
+drawn with up close (`CLASS_MODELS` in `src/data/fleetModels.js`), which
+`src/data/aircraftViews.test.mjs` checks. The airliner, which has no class
+model, uses the A320.
 
-The sprites are neutral (light paint, grey shading, dark glass, a dark edge)
+The sprites are neutral (white paint, grey shading, dark glass, a dark edge)
 so each layer's tint multiplies them, as it does the flat glyphs. They are
-exactly grey (`"grey": true`): the renderer keeps a sheet as grey and alpha,
-reading its red channel, which halves its memory. The bake refuses a frame
-that is not grey, and so does the step that writes the WebP. Every cell keeps
-its outer 2 px transparent, so the renderer's mipmaps never pull in a
-neighbour.
+exactly grey: the renderer keeps the sheet as grey and
+alpha, reading its red channel, which halves its memory. The bake refuses a
+frame that is not grey. The thin
+glider, UAV, light aircraft and helicopter are thickened a little before
+their edge so they still read 20 to 30 px wide. Every cell keeps its outer
+2 px transparent, so the renderer's mipmaps never pull in a neighbour.
 
-Thin subjects are thickened a little before their edge so they still read
-20 to 30 px wide: the glider, UAV, light aircraft and helicopter, and every
-vessel (the container ship, tanker and patrol boat most).
+## Changing the sheet
 
-Vessels differ from aircraft in four ways:
+The image and its manifest change together, as one pair: the manifest's layout
+(cell size, columns, rows, rings and fill) must describe the image, which
+`src/data/aircraftViews.test.mjs` checks, with each subject's block and the
+fleet model it was drawn from. A rebake keeps the same frame directions
+(`src/data/viewSheet.js`), so only the pixels and the measured sizes change.
+
+To review a bake, write a contact sheet per subject (its rings as rows over a
+dark sea, pale land and a mid satellite tone, plus a few frames at 40, 30 and
+20 px in the fleet and military tints):
+
+```
+node scripts/qa-aircraft-view-sheet.mjs [--manifest src/data/aircraftViews.json] [--out qa-shots/aircraft-views]
+```
+
+---
+
+# Vessel View Sheet
+
+`vessel-views.webp` is the sheet of shaded sprites vessels are drawn with in
+the vessel layer, on a renderer with the `viewSheets` capability. Its manifest
+is [`src/data/vesselViews.json`](../../src/data/vesselViews.json), which
+`src/data/vesselViews.js` builds `VESSEL_VIEWS` from. Like the aircraft sheet,
+it is drawn from the project's procedural fleet models.
+
+| Path                        | What it holds                                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `vessel-views.webp`         | 4096 × 2496 px, lossless WebP: 64 px cells, 64 a row, 39 rows. Grey.                                                      |
+| `src/data/vesselViews.json` | The layout and each subject's first cell, fleet model, bounding radius and model length in metres (`radiusM`, `lengthM`). |
+
+Each subject owns 208 cells in 13 rings, 7.5° apart from straight above down
+to the horizon: a ship is never seen from below. The subjects, in order, are
+the kinds of `vesselKind` (`src/data/vesselTypes.js`): `cargo`, `tanker`,
+`passenger`, `highspeed`, `fishing`, `tug`, `sailing`, `pleasure`,
+`military` and `other`, then two hull shapes drawn within a kind, `dredger`
+and `pilot` (`vesselShape`).
+
+Vessels differ from aircraft in two ways:
 
 - **Waterline.** A ship model's origin is its waterline. Each model is cut
-  there before it is rendered, so no hull below the water is drawn, even from
-  the horizon.
+  there before it is drawn, so no hull below the water shows, even from the
+  horizon.
 - **Paint.** The ship models are many colours (hull paint, decks,
-  containers). The vessel paint makes every colour a light grey, black hull
-  paint included, except the windows (a dark colour whose blue stands above
-  its red), which stay dark.
-- **Beam.** Hulls are long and thin, so most are widened across the beam
-  (1.2 to 1.5 times; the trawler and tug as built). The side view keeps its
-  true height.
-- **Sailboat.** The sailboat's mast is taller than its hull is long. Above
-  1.2 m it is squashed to 0.4 of its height, so the hull fills its cell from
-  above and the sail still reads from the side.
+  containers). The sheet makes every colour a light grey, black hull paint
+  included, except the windows, which stay dark.
+
+Hulls keep their true shape. Up close, a vessel's sprite grows to its true
+length the way an aircraft's does: the subject's sphere over the sheet's fill,
+scaled by the vessel's length over its model's (`vesselViewQuadDiameterM`).
+`src/data/viewSheet.test.mjs` checks the image against its layout.
+
+---
+
+# Satellite View Sheet
+
+`satellite-views.webp` is the sheet of shaded sprites drawn for tracked,
+station, and nearby satellites on a renderer with the `viewSheets` capability.
+Its manifest is [`src/data/satelliteViews.json`](../../src/data/satelliteViews.json),
+which the app imports.
+
+| Path                           | What it holds                                                                                                                                            |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `satellite-views.webp`         | 4096 × 1856 px, lossless WebP: 64 px cells, 64 a row, 29 rows. Grey: every pixel's red, green and blue are equal.                                        |
+| `src/data/satelliteViews.json` | The layout (`cellPx`, `columns`, `rows`, `ringStepDeg`, `rings`, `fill`) and each subject's first cell, nominal span, bounding radius and render radius. |
+
+## Layout
+
+Each subject owns 226 consecutive cells across 18 rings (0° to 170° in 10°
+steps, covering orbital views from above and ground/Cockpit views looking up).
+The subjects, in order, are `iss`, `tiangong`, `imaging`, `telecom`,
+`starlink`, `probes`, `debrisRB`, and `debrisFrag`. `iss` and `tiangong` are
+baked from [`../models/iss.glb`](../models/README.md) and `tiangong.glb` in
+LVLH orientation; the remaining six classes are built procedurally in
+`scripts/build-satellite-view-sheet.py`. Every cell keeps a 4 px transparent
+border so mipmaps down to 16 CSS px never bleed across neighbours, and uses a
+2.4 cell px dark outline for legibility over sunlit clouds.
 
 ## Rebuilding
 
 ```
-npm run build:aircraft-views               # about 7 minutes
-npm run build:vessel-views                 # about 4 minutes
-npm run build:vessel-views -- --only tug,sailing --out /tmp/views
-```
-
-This needs Blender (`$BLENDER`, else `blender` on the `PATH`, else
-`/Applications/Blender.app`). Each runs `scripts/build-view-sheet.mjs`, which
-runs `scripts/bake-view-sheet.py --sheet aircraft|vessels` headless (one
-script, with each sheet's layout, models, paint and adjustments). The bake
-renders every frame with Cycles and refuses a frame whose pixels reach
-within 2 px of its cell's edge. `build-view-sheet.mjs` then writes the PNG as
-lossless WebP here with the manifest. With `--only`, the other subjects'
-cells are left empty, so ship only a full bake. Cycles is not
-bit-reproducible, so a rebuild changes the WebP's bytes slightly; rebuild a
-sheet only to change it.
-
-To review a bake, write a contact sheet per subject: its rings as rows, plus
-a few frames at 40, 30 and 20 px in each tint the layers draw it with.
-
-- Aircraft: over a dark sea, pale land and a mid satellite tone, in the
-  fleet, tracked and military tints.
-- Vessels: over a dark sea, pale shallow water and a satellite ocean tone,
-  in white and the kind's colour.
-
-```
-node scripts/qa-view-sheet.mjs --manifest public/sprites/vessel-views.json [--out qa-shots/vessel-views]
+npm run build:satellite-views
+npm run build:satellite-views -- --only iss,imaging --out /tmp/sat-views
 ```

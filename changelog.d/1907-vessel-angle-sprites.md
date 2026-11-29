@@ -4,7 +4,8 @@
   rendered from straight above down to the horizon, laid flat on the water
   along its course, so a ship seen at an oblique angle looks solid. A
   vessel keeps its kind's colour; aids to navigation keep their upright buoy,
-  and a renderer without view sheets draws the flat hulls as before. A
-  vessel's size now follows the camera's range: larger up close, smaller
-  than an aircraft from far out, and shrinking and fading toward the
-  horizon as aircraft do (Mazeyar Moeini Feizabadi, #1907).
+  and a renderer without view sheets draws the flat hulls as before
+  (Mazeyar Moeini Feizabadi, #1907).
+- The vessel sprites keep each hull's true shape and grow to the vessel's true
+  length up close, as aircraft do, so they meet the 3D models at the same size
+  (Sameh Khamis).

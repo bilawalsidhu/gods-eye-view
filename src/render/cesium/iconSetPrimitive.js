@@ -20,26 +20,27 @@
  * above, taken between the heights under its segment's two ends. On WebGL 1
  * the extras are not drawn (the draw port refuses rows that need them).
  *
- * A row flagged `ICON_VIEWS` draws from the set's view sheet
- * ({@link module:viewSheet}), a texture of its own, in place of the atlas
- * (on WebGL 2; the shader has none of it on WebGL 1): it lies flat on the
- * ground, forward along its course, and draws the frame nearest the eye's
- * direction, mirrored for the eye on its left. The frame is a card standing
- * at the row's anchor, square to the frame's own direction, so between
- * frames the sprite is tilted (foreshortened and turned) as its subject is,
- * with no blending of frames; the row's quad stays upright on screen. Until the
- * sheet has loaded it draws its near image from the atlas, turned along its
- * course as any row, if it has one.
+ * A row flagged `ICON_VIEWS` draws its frame from the set's view sheet
+ * (WebGL 2 only, see `data/viewSheet.js`). Until the sheet is ready, and for
+ * good if it fails, the row draws its fallback from the atlas (held in the
+ * near slot), turned along its course.
  *
  * This module is the one place the icon sets touch Cesium's renderer internals.
  */
 import * as Cesium from 'cesium';
 import { ICON_SEGMENT_GLSL, SEGMENT_STRIDE } from '../../data/iconSegment.js';
 import {
+  ICON_SMOOTH_MAX_K_PX,
+  ICON_TRUE_SIZE_GLSL,
+  wallClockSeconds,
+} from '../../data/iconTrueSize.js';
+import {
   EXTRA_STRIDE,
   ICON_CULL_HEIGHT_M,
   ICON_CULL_LIFT,
   ICON_EXTRA_TEXELS,
+  ICON_GROUND_PLANE,
+  ICON_TINT_TO_MODEL,
   ICON_VIEWS,
   STYLE_STRIDE,
 } from '../../data/iconSet.js';
@@ -52,17 +53,12 @@ import {
 } from '../../data/iconAtlas.js';
 import { recedeFrame, recedeParams } from '../recession.js';
 import { rawTexture, webglContext } from './internals.js';
-import {
-  VIEW_RINGS_MAX,
-  VIEW_SHEET_FRAGMENT_GLSL,
-  VIEW_SHEET_GLSL,
-  viewUniforms,
-} from '../../data/viewSheet.js';
+import { VIEW_RINGS_MAX, viewUniforms } from '../../data/viewSheet.js';
 
 /** The parameters the uniforms hold while the set does not recede. */
 const NO_RECEDE = recedeParams({});
 
-const ATTRIBUTE_LOCATIONS = Object.freeze({
+const ATTRIBUTE_LOCATIONS_WEBGL1 = Object.freeze({
   corner: 0,
   seg0: 1,
   seg1: 2,
@@ -78,6 +74,78 @@ const ATTRIBUTE_LOCATIONS = Object.freeze({
   style3: 12,
 });
 
+const ATTRIBUTE_LOCATIONS = Object.freeze({
+  ...ATTRIBUTE_LOCATIONS_WEBGL1,
+  style4: 13,
+});
+
+/**
+ * The frame for an eye direction (viewNearest) and a frame's direction and
+ * image up (viewFrameAxes). u_viewGrid holds columns, rows, ring step in
+ * radians and ring count. u_viewRings holds the frame count and first frame
+ * for each ring, two rings per vector.
+ */
+const VIEW_SHEET_GLSL = /* glsl */ `
+uniform vec4 u_viewGrid;
+uniform vec4 u_viewRings[${VIEW_RINGS_MAX / 2}];
+
+// A ring's frames and its first frame, from the subject's first cell.
+vec2 viewRing(float ring) {
+  vec4 pair = u_viewRings[int(ring * 0.5)];
+  return ring - 2.0 * floor(ring * 0.5) < 0.5 ? pair.xy : pair.zw;
+}
+
+// The frame that shows a subject from d (unit, toward the eye, as forward,
+// right, up): its ring, its index in the ring, and 1 when it is drawn
+// mirrored (the eye on the left side).
+vec3 viewNearest(vec3 d) {
+  float ring = clamp(
+    floor(acos(clamp(d.z, -1.0, 1.0)) / u_viewGrid.z + 0.5),
+    0.0, u_viewGrid.w - 1.0);
+  float span = viewRing(ring).x - 1.0;
+  float side = abs(d.y);
+  float bearing = side + abs(d.x) > 0.0 ? atan(side, d.x) : 0.0;
+  return vec3(
+    ring,
+    span > 0.0 ? floor(bearing / 3.141592653589793 * span + 0.5) : 0.0,
+    d.y < 0.0 ? 1.0 : 0.0);
+}
+
+// The direction a frame shows its subject from (toward the eye, as forward,
+// right, up; flip 1 for the left side) and the frame's image up.
+void viewFrameAxes(float ring, float index, float flip, out vec3 toEye, out vec3 up) {
+  float span = viewRing(ring).x - 1.0;
+  float off = ring * u_viewGrid.z;
+  float turn = span > 0.0 ? index / span * 3.141592653589793 : 0.0;
+  toEye = vec3(
+    sin(off) * cos(turn),
+    sin(off) * sin(turn) * (1.0 - 2.0 * flip),
+    cos(off));
+  float k = 1.0 / max(1.0 + toEye.z, 1.0e-6);
+  up = vec3(1.0 - toEye.x * toEye.x * k, -toEye.x * toEye.y * k, -toEye.x);
+}
+`;
+
+/**
+ * Reading a view sheet's cells in a fragment shader: `viewCell(cell, uv,
+ * lod)` is the colour of a cell at `uv` (0..1 across it, v down) and that
+ * level of detail, nothing outside it, from `u_views` over `u_viewGrid`.
+ */
+const VIEW_SHEET_FRAGMENT_GLSL = /* glsl */ `
+uniform sampler2D u_views;
+uniform vec4 u_viewGrid;
+
+vec4 viewCell(float cell, vec2 uv, float lod) {
+  float at = floor(cell + 0.5);
+  float row = floor((at + 0.5) / u_viewGrid.x);
+  float column = at - row * u_viewGrid.x;
+  vec2 inside = step(vec2(0.0), uv) * step(uv, vec2(1.0));
+  vec4 color = textureLod(
+    u_views, (vec2(column, row) + clamp(uv, 0.0, 1.0)) / u_viewGrid.xy, lod);
+  return color * (inside.x * inside.y);
+}
+`;
+
 const VERTEX_SHADER = /* glsl */ `
 in vec2 corner;
 in vec4 seg0;
@@ -90,10 +158,16 @@ in vec4 style0; // width, height, scale, alpha
 in vec4 style1; // far image, near image, flags, focus
 in vec4 style2; // scale by distance (near, near value, far, far value)
 in vec4 style3; // near-image switch (CSS px), pick proxy size (CSS px), depth-test distance
+#ifdef ICON_TRUE_SIZE
+in vec4 style4; // trueSizeM (m), dissolveT0 (s), dissolveRate (1/s), true-size flags
+#endif
 in vec4 color;
 in vec4 pickColor;
 
 uniform float u_tau;
+#ifdef ICON_TRUE_SIZE
+uniform float u_wallTime;
+#endif
 uniform vec3 u_cameraPosition;
 uniform vec4 u_horizon; // camera in ellipsoid-scaled space, squared scaled limb distance
 uniform vec3 u_cameraRight;
@@ -113,11 +187,14 @@ out vec4 v_color;
 out vec4 v_pickColor;
 out float v_proxy;
 out float v_overDepth; // 1 for a row drawn over depth, on the near plane
-out float v_views; // 1 for a row drawn from the view sheet
 #ifdef ICON_VIEW_SHEETS
 // A view row's frame: its cell in the sheet (v_uv is then this corner's
-// place in that cell, not in the atlas).
+// place in that cell, not in the atlas), and its far-zoom cross-fade weight
+// against the flat fallback glyph (1 = view only, 0..1 = premultiplied blend).
 out float v_viewCell;
+out float v_viewWeight;
+out vec2 v_glyphUv;
+out vec4 v_glyphRect;
 #endif
 
 // The row's anchor in clip space before screen offsets, for effects that wrap
@@ -125,15 +202,13 @@ out float v_viewCell;
 vec4 iconAnchorClip = vec4(0.0, 0.0, 0.0, -1.0);
 
 ${ICON_SEGMENT_GLSL}
+${ICON_TRUE_SIZE_GLSL}
 #ifdef ICON_VIEW_SHEETS
 ${VIEW_SHEET_GLSL}
 
-// Where a corner of the row's quad falls in a frame's cell (0..1 across it,
-// v down). The frame is a card standing at the row's anchor, square to the
-// direction it shows its subject from: the corner (offset, in the eye's
-// axes) is carried along the eye's ray onto that card, so a frame seen from
-// a little off its direction is tilted (foreshortened and turned) as its
-// subject is, until the next frame is the nearer.
+// Where a corner of the quad falls in its cell (0..1, v down). The frame is
+// a card at the anchor, square to its own direction (data/viewSheet.js,
+// "Between frames").
 // axes takes the subject's forward, right and up to the eye's axes; cardHalf
 // is the card's half size, in the offset's units.
 vec2 viewCardUv(float ring, float index, float flip, mat3 axes, vec3 offset, vec3 ray, vec2 cardHalf) {
@@ -177,14 +252,22 @@ void main() {
   v_color = vec4(0.0);
   v_proxy = 0.0;
   v_overDepth = 0.0;
-  v_views = 0.0;
 #ifdef ICON_VIEW_SHEETS
-  v_viewCell = 0.0;
+  v_viewCell = -1.0;
+  v_viewWeight = 1.0;
+  v_glyphUv = vec2(0.0);
+  v_glyphRect = vec4(0.0);
 #endif
   gl_Position = vec4(0.0, 0.0, 2.0, 1.0); // outside the clip volume: not drawn
 
   float flags = style1.z;
   if (!iconFlag(flags, 1.0)) return;
+#ifdef ICON_TRUE_SIZE
+  float dissolve = iconDissolveAlpha(u_wallTime, style4.y, style4.z);
+  if (dissolve <= 0.001) return;
+#else
+  float dissolve = 1.0;
+#endif
 
   vec3 rte = iconSegmentPosition(seg0, seg1, seg2, seg3, seg4, seg5, u_tau);
   vec3 world = u_cameraPosition + rte;
@@ -245,19 +328,52 @@ void main() {
     alpha *= focus;
   }
 
-  float glyphPx = style0.x * scale * distanceScale * czm_pixelRatio;
+  alpha *= dissolve;
+  float symScale = scale * distanceScale;
+  float mpp = czm_metersPerPixel(positionEC);
+  float baseMax = max(style0.x, style0.y);
+  float symPx = baseMax * symScale;
+#ifdef ICON_TRUE_SIZE
+  float trueSizeM = style4.x;
+  float truePx = trueSizeM > 0.0 && mpp > 0.0 ? trueSizeM / mpp : 0.0;
+  float drawnPx = trueSizeM > 0.0
+    ? iconSmoothMax(symPx, truePx, ${ICON_SMOOTH_MAX_K_PX.toFixed(1)})
+    : symPx;
+#else
+  float trueSizeM = 0.0;
+  float truePx = 0.0;
+  float drawnPx = symPx;
+#endif
+  float effectiveScale = baseMax > 0.0 ? drawnPx / baseMax : symScale;
+
+  float glyphPx = drawnPx * czm_pixelRatio;
   bool nearImage = style3.x > 0.0
     ? glyphPx / czm_pixelRatio > style3.x
     : glyphPx > ${NEAR_IMAGE_DEVICE_PX.toFixed(1)};
   // A view row's far image is its subject's first cell in the view sheet,
-  // its near image the atlas slot drawn in its place while the sheet is not
-  // registered or loaded.
+  // its near image the fallback drawn until the sheet is ready, for good
+  // if it fails, and at far zoom where tiny views dissolve into crisp glyphs.
   bool views = false;
+  bool viewCrossFade = false;
   vec2 viewUv = vec2(0.0);
+  vec4 fallbackRect = vec4(0.0);
   float slot = nearImage ? style1.y : style1.x;
   if (iconFlag(flags, ${ICON_VIEWS.toFixed(1)})) {
 #ifdef ICON_VIEW_SHEETS
     views = u_viewsReady > 0.5 && style1.x >= 0.0;
+    if (views && style1.y >= 0.0 && style1.y < float(ICON_SLOTS)) {
+      vec4 fb = u_slots[int(style1.y)];
+      if (fb.z > 0.0) {
+        float w = iconViewGlyphWeight(drawnPx);
+        if (w <= 0.001) {
+          views = false;
+        } else if (w < 0.999 && iconFlag(flags, 2.0)) {
+          viewCrossFade = true;
+          v_viewWeight = w;
+          fallbackRect = fb;
+        }
+      }
+    }
 #endif
     slot = views ? style1.x : style1.y;
   }
@@ -269,7 +385,7 @@ void main() {
     if (rect.z <= 0.0) return; // image not loaded yet
   }
 
-  vec2 halfSize = style0.xy * (scale * distanceScale * 0.5) * corner;
+  vec2 halfSize = style0.xy * (effectiveScale * 0.5) * corner;
   vec2 shift = vec2(0.0);
 #ifdef ICON_EXTRAS
   alpha *= fade;
@@ -282,6 +398,8 @@ void main() {
     halfSize = max(abs(halfSize), style3.yz * 0.5) * corner;
     v_proxy = 1.0;
   }
+  vec3 courseForward = vec3(0.0);
+  vec3 courseUp = vec3(0.0);
   if (iconFlag(flags, 2.0)) {
     float course = radians(iconSegmentCourse(seg3, seg4, seg5, u_tau));
     vec3 up = czm_geodeticSurfaceNormal(world, vec3(0.0), czm_ellipsoidInverseRadii * czm_ellipsoidInverseRadii);
@@ -290,6 +408,8 @@ void main() {
     vec3 east = dot(horizontal, horizontal) > 1.0 ? normalize(vec3(horizontal, 0.0)) : vec3(0.0, 1.0, 0.0);
     vec3 north = cross(up, east);
     vec3 forward = east * sin(course) + north * cos(course);
+    courseForward = forward;
+    courseUp = up;
 #ifdef ICON_VIEW_SHEETS
     if (views) {
       // A view lies flat on the ground, forward along its course, and draws
@@ -302,10 +422,28 @@ void main() {
       // The subject's axes in the eye's (x right, y up, z back).
       mat3 axes = transpose(mat3(u_cameraRight, u_cameraUp, cross(u_cameraRight, u_cameraUp))) *
         mat3(forward, right, up);
-      // This corner, square to the eye's ray (the eye's right and up, turned
-      // as its back turns onto the ray): a card facing the eye then fills
-      // the quad wherever on screen it is, without the stretch a wide view
-      // gives what is off its centre.
+      // During the far-zoom cross-fade against the rotated flat glyph, grow
+      // the quad by sqrt(2) so rotated glyph corners never clip, while
+      // keeping the view card at its unexpanded size.
+      if (viewCrossFade && v_proxy <= 0.5) {
+        halfSize *= 1.41421356;
+        float dx = dot(forward, u_cameraRight);
+        float dy = -dot(forward, u_cameraUp);
+        float c = 1.0;
+        float s = 0.0;
+        if (dx * dx + dy * dy >= 6.25e-8) {
+          float rot = atan(-dx, -dy);
+          c = cos(rot);
+          s = sin(rot);
+        }
+        vec2 glyphHalf = max(style0.xy * (effectiveScale * 0.5), vec2(1.0e-4));
+        vec2 gPx = mat2(c, -s, s, c) * (corner * glyphHalf * 1.41421356);
+        vec2 gCorner = gPx / glyphHalf;
+        v_glyphUv = vec2(gCorner.x * 0.5 + 0.5, 0.5 - gCorner.y * 0.5);
+        v_glyphRect = fallbackRect;
+      }
+      // The corner on the plane square to the eye's ray, so an off-centre
+      // card is not stretched by the field of view.
       vec3 ray = normalize(positionEC.xyz);
       vec3 turned = vec3(0.0, 0.0, 1.0) - ray;
       vec3 offset =
@@ -313,7 +451,7 @@ void main() {
         (vec3(0.0, 1.0, 0.0) + turned * (ray.y / turned.z)) * halfSize.y;
       viewUv = viewCardUv(
         frame.x, frame.y, frame.z, axes, offset, ray,
-        style0.xy * (scale * distanceScale * 0.5));
+        style0.xy * (effectiveScale * 0.5));
       v_viewCell = slot + viewRing(frame.x).y + frame.y;
     } else
 #endif
@@ -345,7 +483,20 @@ void main() {
     }
   }
 #endif
-  positionEC.xy += (halfSize + shift) * czm_metersPerPixel(positionEC);
+  vec3 worldOffsetEC = vec3((halfSize + shift) * mpp, 0.0);
+#ifdef ICON_TRUE_SIZE
+  if (v_proxy <= 0.5 && !views && iconFlag(flags, 2.0) && trueSizeM > 0.0 && iconFlag(style4.w, ${ICON_GROUND_PLANE.toFixed(1)})) {
+    float planeW = iconTrueSizeTintMix(symPx, truePx, ${ICON_SMOOTH_MAX_K_PX.toFixed(1)});
+    if (planeW > 0.0) {
+      vec3 planeRight = cross(courseForward, courseUp);
+      vec2 halfM = (style0.xy * (effectiveScale * 0.5)) * mpp;
+      vec3 planeWorld = planeRight * (corner.x * halfM.x) + courseForward * (corner.y * halfM.y);
+      vec3 planeEC = (czm_modelViewRelativeToEye * vec4(planeWorld, 0.0)).xyz + vec3(shift * mpp, 0.0);
+      worldOffsetEC = mix(worldOffsetEC, planeEC, planeW);
+    }
+  }
+#endif
+  positionEC.xyz += worldOffsetEC;
   gl_Position = czm_projection * positionEC;
 
 #ifdef LOG_DEPTH
@@ -367,16 +518,29 @@ void main() {
   v_uv = views
     ? viewUv
     : mix(rect.xy, rect.zw, vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5));
-  v_views = views ? 1.0 : 0.0;
-  v_color = vec4(color.rgb, color.a * alpha);
+  vec3 tintRgb = color.rgb;
+#ifdef ICON_TRUE_SIZE
+  if (trueSizeM > 0.0 && iconFlag(style4.w, ${ICON_TINT_TO_MODEL.toFixed(1)})) {
+    float tintMix = iconTrueSizeTintMix(symPx, truePx, ${ICON_SMOOTH_MAX_K_PX.toFixed(1)});
+    tintRgb = mix(tintRgb, vec3(1.0), tintMix);
+  }
+#endif
+  v_color = vec4(tintRgb, color.a * alpha);
 }
 `;
 
 const FRAGMENT_SHADER = /* glsl */ `
 uniform sampler2D u_atlas;
+#ifdef ICON_GLOBE_DEPTH
+uniform float u_surfaceDepth;
+uniform float u_overDepthBias;
+#endif
 #ifdef ICON_VIEW_SHEETS
 ${VIEW_SHEET_FRAGMENT_GLSL}
 in float v_viewCell;
+in float v_viewWeight;
+in vec2 v_glyphUv;
+in vec4 v_glyphRect;
 #endif
 
 in vec2 v_uv;
@@ -384,17 +548,29 @@ in vec4 v_color;
 in vec4 v_pickColor;
 in float v_proxy;
 in float v_overDepth;
-in float v_views;
 
 void main() {
   vec4 color = texture(u_atlas, v_uv);
 #ifdef ICON_VIEW_SHEETS
-  // How small the sheet's cells are drawn (v_uv runs 0..1 across a view
-  // row's cell), worked out for every row so the cell can be read inside
-  // the branch.
+  // Compute texture derivatives before branching: WebGL requires uniform flow.
   vec2 texels = v_uv * (float(textureSize(u_views, 0).x) / max(u_viewGrid.x, 1.0));
   float lod = log2(max(max(length(dFdx(texels)), length(dFdy(texels))), 1.0e-6));
-  if (v_views > 0.5) color = viewCell(v_viewCell, v_uv, lod);
+  vec2 gUv = mix(v_glyphRect.xy, v_glyphRect.zw, clamp(v_glyphUv, 0.0, 1.0));
+  vec2 gDx = dFdx(gUv);
+  vec2 gDy = dFdy(gUv);
+  if (v_viewCell >= 0.0) {
+    vec4 viewColor = viewCell(v_viewCell, v_uv, lod);
+    if (v_viewWeight < 0.999) {
+      vec2 gIn = step(vec2(0.0), v_glyphUv) * step(v_glyphUv, vec2(1.0));
+      vec4 glyphColor = textureGrad(u_atlas, gUv, gDx, gDy) * (gIn.x * gIn.y);
+      vec4 pmG = vec4(glyphColor.rgb * glyphColor.a, glyphColor.a);
+      vec4 pmV = vec4(viewColor.rgb * viewColor.a, viewColor.a);
+      vec4 blended = mix(pmG, pmV, v_viewWeight);
+      color = blended.a > 1.0e-5 ? vec4(blended.rgb / blended.a, blended.a) : vec4(0.0);
+    } else {
+      color = viewColor;
+    }
+  }
 #endif
   color = czm_gammaCorrect(color);
   color *= czm_gammaCorrect(v_color);
@@ -406,113 +582,192 @@ void main() {
 #elif defined(TRANSLUCENT)
   if (color.a >= 0.995) discard;
 #endif
+#ifdef ICON_PICK_OUTPUT
+  out_FragColor = v_pickColor;
+#else
   out_FragColor = color;
+#endif
 #ifdef LOG_DEPTH
-  // Over depth: exactly the near plane's depth, written here and not through
-  // czm_writeLogDepth. That function discards a fragment whose interpolated
-  // depth arrives a rounding step under the near plane (the icon drops for a
-  // frame as it moves), and any depth past the near plane is a surface to
-  // Cesium's depth pick: the camera controller then sizes a zoom step from an
-  // icon under the canvas centre, a near plane's distance away, and the wheel
-  // stops zooming. The pick reads a depth of 0 as nothing drawn, and keeps
-  // the depth of the ground under the icon.
-  if (v_overDepth > 0.5) gl_FragDepth = 0.0;
-  else czm_writeLogDepth(v_depthFromNearPlusOne);
+  // Reject rows outside the active camera frustum before applying overDepth.
+  // czm_vertexLogDepth clamps gl_Position.z into [-w, +w] so distant rows
+  // reach the fragment shader; without this frustum gate (matching Cesium's
+  // writeLogDepth cutoff), an over-depth sprite outside the near frustum
+  // draws over closer 3D geometry.
+  if (
+    v_depthFromNearPlusOne <= 0.9999999 ||
+    v_depthFromNearPlusOne > czm_farDepthFromNearPlusOne
+  ) {
+    discard;
+  }
+  if (v_overDepth > 0.5) {
+#ifdef ICON_GLOBE_DEPTH
+    if (u_surfaceDepth > 0.5) {
+      // Surface sprite sets (drawOrder < 0) test against terrain and 3D-tile
+      // depth (czm_globeDepthTexture) with depthMask: false in both render and
+      // pick passes, so closer 3D stations, orbital satellites and
+      // drawOrder >= 0 overlays stay in front, PickDepth / pickPosition never
+      // sees an icon (even immediately after scene.pick), and ascending host
+      // order makes render and pick agree on every pixel over terrain or sky.
+      float gev_own =
+        log2(v_depthFromNearPlusOne) * czm_oneOverLog2FarDepthFromNearPlusOne;
+      float gev_globe = czm_unpackDepth(
+        texture(
+          czm_globeDepthTexture,
+          (gl_FragCoord.xy - czm_viewport.xy) / czm_viewport.zw
+        )
+      );
+      float gev_target = gev_globe > 0.0 ? min(gev_own, gev_globe) : gev_own;
+      gl_FragDepth = clamp(gev_target - u_overDepthBias, 1.0e-5, 1.0);
+    } else {
+      gl_FragDepth = 0.0;
+    }
+#else
+    gl_FragDepth = 0.0;
+#endif
+  } else {
+    czm_writeLogDepth(v_depthFromNearPlusOne);
+  }
 #endif
 }
 `;
 
 /** The coarsest mip level a view sheet is sampled at (half-size cells). */
 const VIEW_SHEET_MAX_LOD = 1;
+/** How long a view sheet's download may go without a byte before it fails. */
+const VIEW_SHEET_IDLE_MS = 60000;
+/** Maximum download size for a view sheet (the shipped one is 3.3 MB). */
+const VIEW_SHEET_MAX_BYTES = 64 * 2 ** 20;
 
 /** Each context's view sheet textures, by URL. */
 const sheetTextures = new WeakMap();
 
+// Atlas textures shared by sets drawing the same version in a context.
+const atlasTextures = new WeakMap();
+
 /**
- * A view sheet's image as a texture on `context`, loaded once however many
- * icon sets draw from it: `{state, texture}`, `state` going from `loading`
- * to `ready` (its `texture` set) or `failed`. `onChange` runs when it does.
- * Mipmapped where the context can (to `VIEW_SHEET_MAX_LOD`), so a sprite
- * drawn smaller than its cell stays smooth; a cell's transparent margin
- * keeps its neighbours out. The texture lives as long as its context.
- * A sheet larger than the context's textures fails, as one that cannot load.
- * @param {object} context A Cesium Context.
- * @param {string} url
- * @param {() => void} [onChange]
- * @param {boolean} [grey] The sheet's pixels are grey: kept as one channel
- *   and alpha.
+ * Fetch and decode a shared grey-and-alpha texture asynchronously. Keep levels
+ * 0 through VIEW_SHEET_MAX_LOD for the life of its context. A load failure,
+ * a grid size mismatch or a context texture limit leaves the fallback in use.
  */
-export function viewSheetTexture(context, url, onChange, grey = false) {
+function viewSheetTexture(context, sheet) {
   let byUrl = sheetTextures.get(context);
   if (!byUrl) sheetTextures.set(context, (byUrl = new Map()));
-  const key = `${grey ? 'grey' : 'colour'}|${url}`;
-  let entry = byUrl.get(key);
-  if (!entry) {
-    entry = { state: 'loading', texture: null, listeners: new Set() };
-    byUrl.set(key, entry);
-    const settle = (state) => {
-      entry.state = state;
-      for (const listener of entry.listeners) listener();
-      entry.listeners.clear();
-    };
-    if (typeof Image === 'undefined') settle('failed');
-    else {
-      const image = new Image();
-      image.decoding = 'async';
-      // A cross-origin image would taint the upload.
-      image.crossOrigin = 'anonymous';
-      image.onload = () => {
-        if (context.isDestroyed?.()) return;
-        // This context's own limit (Cesium's is the last context's made).
-        const gl = webglContext({ context });
-        const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-        if (Math.max(image.naturalWidth, image.naturalHeight) > limit) {
-          console.warn(
-            `[iconSetPrimitive] View sheet is larger than this context's textures (${limit} px): ${url}`,
-          );
-          settle('failed');
-          return;
-        }
-        const mipmapped = context.webgl2 === true;
-        entry.texture = new Cesium.Texture({
-          context,
-          source: image,
-          // A grey sheet as its grey (its red) and alpha: half the memory.
-          pixelFormat: grey
-            ? Cesium.PixelFormat.LUMINANCE_ALPHA
-            : Cesium.PixelFormat.RGBA,
-          flipY: false,
-          sampler: new Cesium.Sampler({
-            wrapS: Cesium.TextureWrap.CLAMP_TO_EDGE,
-            wrapT: Cesium.TextureWrap.CLAMP_TO_EDGE,
-            minificationFilter: mipmapped
-              ? Cesium.TextureMinificationFilter.LINEAR_MIPMAP_LINEAR
-              : Cesium.TextureMinificationFilter.LINEAR,
-            magnificationFilter: Cesium.TextureMagnificationFilter.LINEAR,
-          }),
-        });
-        if (mipmapped) {
-          entry.texture.generateMipmap();
-          // No coarser than this: past it a cell's transparent margin is
-          // under a texel, and its neighbours would show at its edges.
-          gl.bindTexture(gl.TEXTURE_2D, rawTexture(entry.texture));
-          gl.texParameterf(
-            gl.TEXTURE_2D,
-            gl.TEXTURE_MAX_LOD,
-            VIEW_SHEET_MAX_LOD,
-          );
-          gl.bindTexture(gl.TEXTURE_2D, null);
-        }
-        settle('ready');
-      };
-      image.onerror = () => {
-        console.warn(`[iconSetPrimitive] View sheet failed to load: ${url}`);
-        settle('failed');
-      };
-      image.src = url;
-    }
+  const url = sheet.image;
+  const { columns, rows, cellPx } = sheet.layout;
+  const width = columns * cellPx;
+  const height = rows * cellPx;
+  const cached = byUrl.get(url);
+  if (cached?.width === width && cached.height === height) return cached;
+  const entry = {
+    state: 'loading',
+    texture: null,
+    listeners: new Set(),
+    width,
+    height,
+  };
+  byUrl.set(url, entry);
+  const settle = (state) => {
+    entry.state = state;
+    const listeners = [...entry.listeners];
+    entry.listeners.clear();
+    for (const listener of listeners) listener();
+  };
+  if (typeof fetch !== 'function' || typeof createImageBitmap !== 'function') {
+    settle('failed');
+    return entry;
   }
-  if (onChange && entry.state === 'loading') entry.listeners.add(onChange);
+  async function load() {
+    const controller = new AbortController();
+    let idle;
+    const wait = () => {
+      clearTimeout(idle);
+      idle = setTimeout(() => controller.abort(), VIEW_SHEET_IDLE_MS);
+    };
+    let blob;
+    try {
+      wait();
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const reader = response.body.getReader();
+      const chunks = [];
+      let bytes = 0;
+      for (;;) {
+        wait();
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > VIEW_SHEET_MAX_BYTES)
+          throw new Error(`over ${VIEW_SHEET_MAX_BYTES / 2 ** 20} MiB`);
+        chunks.push(value);
+      }
+      blob = new Blob(chunks, {
+        type: response.headers.get('Content-Type') ?? '',
+      });
+    } catch (error) {
+      const stalled = controller.signal.aborted;
+      controller.abort(); // stops a body still arriving
+      throw stalled
+        ? new Error(`no data for ${VIEW_SHEET_IDLE_MS / 1000} s`)
+        : error;
+    } finally {
+      clearTimeout(idle);
+    }
+    const bitmap = await createImageBitmap(blob, {
+      premultiplyAlpha: 'none',
+      colorSpaceConversion: 'none',
+    });
+    try {
+      if (context.isDestroyed?.()) return;
+      if (bitmap.width !== width || bitmap.height !== height)
+        throw new Error(
+          `Image is ${bitmap.width}×${bitmap.height} px, expected ${width}×${height}`,
+        );
+      const gl = webglContext({ context });
+      const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+      if (Math.max(bitmap.width, bitmap.height) > limit)
+        throw new Error(
+          `View sheet is larger than this context's textures (${limit} px)`,
+        );
+      const texture = new Cesium.Texture({
+        context,
+        source: bitmap,
+        pixelFormat: Cesium.PixelFormat.LUMINANCE_ALPHA,
+        flipY: false,
+        sampler: new Cesium.Sampler({
+          wrapS: Cesium.TextureWrap.CLAMP_TO_EDGE,
+          wrapT: Cesium.TextureWrap.CLAMP_TO_EDGE,
+          minificationFilter:
+            Cesium.TextureMinificationFilter.LINEAR_MIPMAP_LINEAR,
+          magnificationFilter: Cesium.TextureMagnificationFilter.LINEAR,
+        }),
+      });
+      try {
+        gl.bindTexture(gl.TEXTURE_2D, rawTexture(texture));
+        gl.texParameteri(
+          gl.TEXTURE_2D,
+          gl.TEXTURE_MAX_LEVEL,
+          VIEW_SHEET_MAX_LOD,
+        );
+        gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, VIEW_SHEET_MAX_LOD);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        texture.generateMipmap();
+        entry.texture = texture;
+      } catch (error) {
+        texture.destroy();
+        throw error;
+      }
+    } finally {
+      bitmap.close();
+    }
+    settle('ready');
+  }
+  load().catch((error) => {
+    const shown = String(url).split(/[?#]/, 1)[0];
+    console.warn(
+      `[iconSetPrimitive] View sheet failed to load: ${shown} (${error.message})`,
+    );
+    settle('failed');
+  });
   return entry;
 }
 
@@ -539,9 +794,22 @@ const EARTH_BOUNDS = new Cesium.BoundingSphere(
 );
 
 /**
+ * Small log-depth bias subtracted from an over-depth surface icon's depth so it
+ * clears terrain and 3D-tile noise while staying behind closer 3D models and
+ * orbital satellites, and preserves `SetSpec.drawOrder` stacking (a higher
+ * `drawOrder` gets a slightly larger bias and therefore a smaller depth).
+ * @param {number} [drawOrder=0]
+ * @returns {number}
+ */
+export function overDepthBias(drawOrder = 0) {
+  const rank = Math.min(32, Math.max(1, drawOrder + 16));
+  return rank * 1.5e-6;
+}
+
+/**
  * @param {{ set: object, renderTime: (frameState: object) => Cesium.JulianDate,
  *   requestRender?: () => void, cull?: () => boolean,
- *   translucent?: () => boolean,
+ *   translucent?: () => boolean, drawOrder?: () => number,
  *   pickObject?: (id: string, set: object, primitive: object) => object }} options
  *   `renderTime` gives the instant to draw at (the layer's delayed clock), from
  *   the frame being drawn. `requestRender` asks for a frame when the atlas packs
@@ -550,10 +818,12 @@ const EARTH_BOUNDS = new Cesium.BoundingSphere(
  *   default always). `translucent` says whether every row is drawn in one
  *   alpha-blended pass in the opaque pass, in row order, the last on top, as
  *   Cesium's `BlendOption.TRANSLUCENT` billboards are, in place of an opaque
- *   pass and a translucent one (by default never). `pickObject` builds a row's pick object around the
+ *   pass and a translucent one (by default never). `drawOrder` gives the set's
+ *   `SetSpec.drawOrder` so over-depth layers keep their stacking order against
+ *   the surface depth texture. `pickObject` builds a row's pick object around the
  *   `primitive` drill picks hide it by (by default `{ id, iconSet, meta,
  *   primitive }`). `views` gives the view sheet the set's view rows draw from
- *   (`{image, layout, grey}`, `layout` as `viewLayout` returns; null: none),
+ *   (`{image, layout}`, `layout` as `viewLayout` returns; null: none),
  *   the same object until the sheet changes.
  */
 export class IconSetPrimitive {
@@ -564,12 +834,15 @@ export class IconSetPrimitive {
     cull,
     recede,
     translucent,
+    blend,
+    drawOrder,
     pickObject,
     views,
   }) {
     this.set = set;
     this.renderTime = renderTime;
     this._requestRender = requestRender ?? null;
+    this._onViewSheet = () => this._requestRender?.();
     // The set's view sheet: what it was last read as, its texture's entry
     // and its layout as uniforms.
     this._views = views ?? (() => null);
@@ -578,7 +851,7 @@ export class IconSetPrimitive {
     this._viewGrid = new Cesium.Cartesian4();
     this._viewRings = Array.from(
       { length: VIEW_RINGS_MAX / 2 },
-      () => new Cesium.Cartesian4(1, 0, 1, 0),
+      () => new Cesium.Cartesian4(),
     );
     this._blank = null;
     this._cull = cull ?? (() => true);
@@ -588,19 +861,28 @@ export class IconSetPrimitive {
     this._recedeResolved = null;
     this._recedeFrame = { active: false, limbM: 1, strength: 0 };
     this._translucent = translucent ?? (() => false);
+    this._blend = blend ?? (() => undefined);
+    this._drawOrder = drawOrder ?? (() => 0);
     this._pickObject = pickObject ?? null;
     this._pickPass = 0;
+    this._hasDepthTexture = false;
+    this._surfaceActive = false;
+    this._surfaceDepth = 0;
+    this._overDepthBias = overDepthBias(0);
     this._stopAtlasListener = requestRender
       ? iconAtlas.onChange(requestRender)
       : null;
     this.show = true;
     this._tau = 0;
+    this._wallTime = 0;
     this._generation = -1;
     this._buffers = null;
     this._vertexArray = null;
     this._pickColors = null;
     this._programs = null;
     this._commands = null;
+    this._surfaceCommand = null;
+    this._surfacePickCommand = null;
     this._texture = null;
     // The rows' extras, on WebGL 2 (null until allocated, and on WebGL 1).
     this._extras = null;
@@ -626,6 +908,7 @@ export class IconSetPrimitive {
     const primitive = this;
     this._uniforms = {
       u_tau: () => primitive._tau,
+      u_wallTime: () => primitive._wallTime,
       u_cameraPosition: () => primitive._cameraPosition,
       u_horizon: () => primitive._horizon,
       u_cameraRight: () => primitive._cameraRight,
@@ -641,18 +924,22 @@ export class IconSetPrimitive {
       u_extras: () => primitive._extras,
       u_cull: () => (primitive._cull() ? 1 : 0),
       u_pickPass: () => primitive._pickPass,
+      u_surfaceDepth: () => primitive._surfaceDepth,
+      u_overDepthBias: () => primitive._overDepthBias,
     };
   }
 
   update(frameState) {
     const set = this.set;
     // Icons are screen overlays, not world surfaces: they stay out of the
-    // offscreen ray picks behind pickFromRay and sampleHeight, so a layer's
-    // ground and mesh probes never hit its own (or another layer's) icons.
+    // offscreen ray picks behind pickFromRay and sampleHeight and out of
+    // depth-only picks (pickPosition / wheel zoom), so ground probes and the
+    // zoom controller always land on the underlying surface, never on an icon.
     if (
       !this.show ||
       !set.show ||
       (!frameState.passes.render && !frameState.passes.pick) ||
+      frameState.passes.depth ||
       frameState.passes.offscreen
     )
       return;
@@ -662,8 +949,21 @@ export class IconSetPrimitive {
     // Nothing to draw from yet: no atlas image packed, no view sheet.
     if (!this._texture && !this._viewEntry) return;
     this._blank = context.defaultTexture;
-    // Read as the commands run, which they do right after this update.
+    // Read by the vertex shader for pick proxies (`v_proxy`) right after update.
     this._pickPass = frameState.passes.pick ? 1 : 0;
+    const drawOrder = this._drawOrder();
+    const blend = this._blend();
+    this._hasDepthTexture = Boolean(context?.depthTexture);
+    const surfaceSet =
+      this._hasDepthTexture &&
+      Boolean(frameState.useLogDepth) &&
+      drawOrder < 0 &&
+      blend !== 'opaque' &&
+      blend !== 'additive';
+    this._surfaceActive = surfaceSet;
+    this._surfaceDepth =
+      surfaceSet && frameState.mode === Cesium.SceneMode.SCENE3D ? 1 : 0;
+    this._overDepthBias = overDepthBias(drawOrder);
     const renderTime = this.renderTime(frameState);
     set.rebase(renderTime);
     if (this._generation !== set.generation) this._allocate(context);
@@ -671,6 +971,9 @@ export class IconSetPrimitive {
     if (set.count === 0) return;
 
     this._tau = set.seconds(renderTime);
+    this._wallTime = wallClockSeconds();
+    if (frameState.passes.render && this._wallTime < set.dissolveUntil)
+      this._requestRender?.();
     this._syncCamera(frameState);
     if (!this._programs) this._createCommands(context);
     if (iconAtlas.size > this._slotCount && !this._warnedSlots) {
@@ -679,9 +982,15 @@ export class IconSetPrimitive {
         `[iconSetPrimitive] This context addresses ${this._slotCount} icon images; the atlas holds ${iconAtlas.size}, and rows drawing the rest draw nothing`,
       );
     }
-    const commands = this._translucent()
-      ? [this._singleCommand]
-      : this._commands;
+    const commands = surfaceSet
+      ? [
+          frameState.passes.pick
+            ? this._surfacePickCommand
+            : this._surfaceCommand,
+        ]
+      : this._translucent()
+        ? [this._singleCommand]
+        : this._commands;
     for (const command of commands) {
       command.instanceCount = set.count;
       frameState.commandList.push(command);
@@ -693,32 +1002,65 @@ export class IconSetPrimitive {
    * commands as they are (`setBlend.js`).
    */
   drawsBlend(blend) {
-    return blend === 'translucent' && this._translucent();
+    return (
+      blend === 'translucent' && (this._translucent() || this._surfaceActive)
+    );
   }
 
   _syncAtlas(context) {
-    if (iconAtlas.version === this._atlasVersion || !iconAtlas.canvas) return;
-    this._atlasVersion = iconAtlas.version;
-    this._texture?.destroy();
-    this._texture = new Cesium.Texture({
-      context,
-      source: iconAtlas.canvas,
-      flipY: false,
-      sampler: new Cesium.Sampler({
-        wrapS: Cesium.TextureWrap.CLAMP_TO_EDGE,
-        wrapT: Cesium.TextureWrap.CLAMP_TO_EDGE,
-        minificationFilter: Cesium.TextureMinificationFilter.LINEAR,
-        magnificationFilter: Cesium.TextureMagnificationFilter.LINEAR,
-      }),
-    });
+    if (
+      (context === this._atlasContext &&
+        iconAtlas.version === this._atlasVersion) ||
+      !iconAtlas.canvas
+    )
+      return;
+    this._releaseAtlas();
+    let versions = atlasTextures.get(context);
+    if (!versions) atlasTextures.set(context, (versions = new Map()));
+    const version = iconAtlas.version;
+    let entry = versions.get(version);
+    if (!entry) {
+      const texture = new Cesium.Texture({
+        context,
+        source: iconAtlas.canvas,
+        flipY: false,
+        sampler: new Cesium.Sampler({
+          wrapS: Cesium.TextureWrap.CLAMP_TO_EDGE,
+          wrapT: Cesium.TextureWrap.CLAMP_TO_EDGE,
+          minificationFilter: Cesium.TextureMinificationFilter.LINEAR,
+          magnificationFilter: Cesium.TextureMagnificationFilter.LINEAR,
+        }),
+      });
+      entry = { texture, users: new Set() };
+      versions.set(version, entry);
+    }
+    entry.users.add(this);
+    this._atlasEntry = entry;
+    this._atlasContext = context;
+    this._atlasVersion = version;
+    this._texture = entry.texture;
     for (let slot = 0; slot < MAX_ICON_SLOTS; slot++)
       Cesium.Cartesian4.unpack(iconAtlas.rects, slot * 4, this._slots[slot]);
+  }
+
+  _releaseAtlas() {
+    const entry = this._atlasEntry;
+    if (!entry) return;
+    entry.users.delete(this);
+    if (!entry.users.size) {
+      entry.texture.destroy();
+      atlasTextures.get(this._atlasContext).delete(this._atlasVersion);
+    }
+    this._atlasEntry = null;
+    this._atlasContext = null;
+    this._texture = null;
   }
 
   /** Follow the set's view sheet: its layout's uniforms and its texture. */
   _syncViews(context) {
     const sheet = this._views();
     if (sheet === this._viewsFrom) return;
+    this._viewEntry?.listeners.delete(this._onViewSheet);
     this._viewsFrom = sheet;
     this._viewEntry = null;
     if (!sheet) return;
@@ -727,17 +1069,15 @@ export class IconSetPrimitive {
     rings.forEach((pair, k) =>
       Cesium.Cartesian4.fromArray(pair, 0, this._viewRings[k]),
     );
-    this._viewEntry = viewSheetTexture(
-      context,
-      sheet.image,
-      () => this._requestRender?.(),
-      sheet.grey === true,
-    );
+    this._viewEntry = viewSheetTexture(context, sheet);
+    if (this._viewEntry.state === 'loading')
+      this._viewEntry.listeners.add(this._onViewSheet);
   }
 
-  /** The set's view sheet: `none`, `loading`, `failed` or `ready`. */
+  /** The set's view sheet: `loading`, `failed` or `ready`. */
   viewsState() {
-    return this._viewEntry?.state ?? (this._views() ? 'loading' : 'none');
+    if (this._viewsFrom !== this._views()) return 'loading';
+    return this._viewEntry?.state ?? 'loading';
   }
 
   _allocate(context) {
@@ -798,7 +1138,8 @@ export class IconSetPrimitive {
         strideInBytes: SEGMENT_BYTES,
         instanceDivisor: 1,
       });
-    for (let i = 0; i < 4; i++)
+    const styleAttrs = context.webgl2 ? 5 : 4;
+    for (let i = 0; i < styleAttrs; i++)
       attributes.push({
         index: ATTRIBUTE_LOCATIONS[`style${i}`],
         vertexBuffer: buffers.style,
@@ -843,7 +1184,12 @@ export class IconSetPrimitive {
     this._generation = set.generation;
     for (const rows of Object.values(set.dirty)) rows.markAll();
     if (this._commands)
-      for (const command of [...this._commands, this._singleCommand])
+      for (const command of [
+        ...this._commands,
+        this._singleCommand,
+        this._surfaceCommand,
+        this._surfacePickCommand,
+      ])
         command.vertexArray = this._vertexArray;
   }
 
@@ -1004,9 +1350,18 @@ export class IconSetPrimitive {
   _createCommands(context) {
     this._slotCount = contextIconSlots(context);
     this._slotUniform = this._slots.slice(0, this._slotCount);
-    // View sheets are drawn on WebGL 2 only (as the draw port offers them):
-    // on WebGL 1 the shader is as it was without them.
+    // View sheets and true-size scaling/dissolves are WebGL 2 only (as the draw
+    // port offers them): on WebGL 1 the shader keeps its 13 vertex attributes.
+    // Surface depth lookup (czm_globeDepthTexture) is compiled in only when the
+    // context actually supports depth textures (so WebGL 1 with EXT_frag_depth
+    // but no WEBGL_depth_texture never links an unbound sampler).
     const viewDefines = context?.webgl2 ? ['ICON_VIEW_SHEETS'] : [];
+    const trueSizeDefines = context?.webgl2 ? ['ICON_TRUE_SIZE'] : [];
+    const attributeLocations = context?.webgl2
+      ? ATTRIBUTE_LOCATIONS
+      : ATTRIBUTE_LOCATIONS_WEBGL1;
+    this._hasDepthTexture = Boolean(context?.depthTexture);
+    const depthDefines = this._hasDepthTexture ? ['ICON_GLOBE_DEPTH'] : [];
     const programFor = (pass) =>
       Cesium.ShaderProgram.fromCache({
         context,
@@ -1014,6 +1369,7 @@ export class IconSetPrimitive {
           defines: [
             `ICON_SLOTS ${this._slotCount}`,
             ...viewDefines,
+            ...trueSizeDefines,
             ...(this._extras
               ? [
                   'ICON_EXTRAS',
@@ -1027,23 +1383,27 @@ export class IconSetPrimitive {
         fragmentShaderSource: new Cesium.ShaderSource({
           defines: [
             ...viewDefines,
+            ...depthDefines,
             ...(pass === 'opaque'
               ? ['OPAQUE']
               : pass === 'translucent'
                 ? ['TRANSLUCENT']
-                : []),
+                : pass === 'surfacePick'
+                  ? ['ICON_PICK_OUTPUT']
+                  : []),
           ],
           sources: [FRAGMENT_SHADER],
         }),
-        attributeLocations: ATTRIBUTE_LOCATIONS,
+        attributeLocations,
       });
     this._programs = {
       opaque: programFor('opaque'),
       translucent: programFor('translucent'),
       single: programFor('single'),
+      surfacePick: programFor('surfacePick'),
     };
     const depthTest = { enabled: true, func: Cesium.DepthFunction.LESS };
-    const command = (pass, program, renderState) =>
+    const command = (pass, program, renderState, extra = {}) =>
       new Cesium.DrawCommand({
         owner: this,
         pass,
@@ -1056,6 +1416,7 @@ export class IconSetPrimitive {
         renderState,
         boundingVolume: EARTH_BOUNDS,
         pickId: 'v_pickColor',
+        ...extra,
       });
     this._commands = [
       command(
@@ -1086,6 +1447,33 @@ export class IconSetPrimitive {
         blending: Cesium.BlendingState.ALPHA_BLEND,
       }),
     );
+    // Surface sprite sets (drawOrder < 0) with depthTexture + log depth draw in
+    // one Pass.OPAQUE command without writing depth in EITHER render or pick
+    // passes: PickDepth never sees an icon (even right after scene.pick),
+    // closer orbital 3D models and satellites stay in front, and ascending
+    // orderHosts stacking makes render and pick agree over both terrain and
+    // empty sky. Setting pickId: undefined on the surface pick command bypasses
+    // Cesium's DerivedCommand.getPickRenderState (which would force depthMask).
+    this._surfaceCommand = command(
+      Cesium.Pass.OPAQUE,
+      this._programs.single,
+      Cesium.RenderState.fromCache({
+        depthTest: { enabled: true, func: Cesium.DepthFunction.LESS_OR_EQUAL },
+        depthMask: false,
+        blending: Cesium.BlendingState.ALPHA_BLEND,
+      }),
+      { pickId: undefined },
+    );
+    this._surfacePickCommand = command(
+      Cesium.Pass.OPAQUE,
+      this._programs.surfacePick,
+      Cesium.RenderState.fromCache({
+        depthTest: { enabled: true, func: Cesium.DepthFunction.LESS_OR_EQUAL },
+        depthMask: false,
+        blending: Cesium.BlendingState.DISABLED,
+      }),
+      { pickId: undefined, pickOnly: true },
+    );
   }
 
   _destroyBuffers() {
@@ -1101,12 +1489,14 @@ export class IconSetPrimitive {
   }
 
   destroy() {
+    this._viewEntry?.listeners.delete(this._onViewSheet);
     this._stopAtlasListener?.();
     this._destroyBuffers();
     this._programs?.opaque.destroy();
     this._programs?.translucent.destroy();
     this._programs?.single.destroy();
-    this._texture?.destroy();
+    this._programs?.surfacePick.destroy();
+    this._releaseAtlas();
     // The set outlives its renderer: release only the pick ids this one made.
     const set = this.set;
     for (let row = 0; row < set.count; row++) {

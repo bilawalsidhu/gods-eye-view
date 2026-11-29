@@ -4,7 +4,7 @@ import * as Cesium from 'cesium';
 import { createVesselLayer } from './index.js';
 import { bindFakeCesiumScene } from '../../testSupport/fakeCesiumScene.mjs';
 import { aidSprite, vesselSprite } from '../../data/vesselSprites.js';
-import { VESSEL_VIEWS } from '../../data/viewSheet.js';
+import { VESSEL_VIEWS } from '../../data/vesselViews.js';
 
 // Following the world clock on a renderer that moves icons along motion
 // segments on its own clock, each vessel's icon is drawn along its track
@@ -313,6 +313,8 @@ test('on a renderer that draws view sheets a vessel is a view of its hull, an ai
   });
   assert.equal(cargo.rotationMode, 'course', 'a view lies along its course');
   assert.equal(cargo.imageLod, undefined);
+  // Lying flat on the water, it is picked by its upright square.
+  assert.deepEqual(cargo.pickProxy, { size: cargo.size });
   assert.equal(set.items.get('222').image.first, VESSEL_VIEWS.subjects.sailing);
   // A pilot boat: its own hull from the sheet, a service boat's flat hull.
   assert.deepEqual(set.items.get('333').image, {
@@ -323,6 +325,7 @@ test('on a renderer that draws view sheets a vessel is a view of its hull, an ai
   const buoy = set.items.get('993672001');
   assert.equal(buoy.image, aidSprite());
   assert.equal(buoy.rotationMode, 'screen');
+  assert.equal(buoy.pickProxy, undefined, 'a buoy stands upright');
 });
 
 test('without view sheets a vessel keeps its flat hull', (t) => {
@@ -332,23 +335,18 @@ test('without view sheets a vessel keeps its flat hull', (t) => {
   ]);
   assert.deepEqual(draw.viewSheets, []);
   assert.equal(icons().items.get('111').image, vesselSprite('cargo'));
+  assert.equal(icons().items.get('111').pickProxy, undefined);
 });
 
-test('a vessel is drawn larger near than far, under an aircraft at every range, and recedes toward the horizon', (t) => {
+test("a vessel's size follows its range on the aircraft icons' range and recedes toward the horizon", (t) => {
   const { layer, viewer, icons } = setup(t);
   layer.testing._reconcileVesselsForTest(viewer, [
-    // The fastest step of a vessel's own scale.
     { ...row(minuteFixes), type: 'Cargo', speed: 20 },
   ]);
   const set = icons();
   assert.deepEqual(set.spec.recede, {}, "the renderer's own recession");
-  const item = set.items.get('111');
-  const curve = item.scaleByDistance;
-  const px = (value) => item.size[0] * item.scale * value;
-  assert.ok(px(curve.nearValue) > px(1), 'larger up close than it was');
-  // An aircraft icon: 20 px, three times that near and half of it far, over
-  // the same range (aircraftIconLayer.js).
+  const curve = set.items.get('111').scaleByDistance;
+  // The range aircraft icons scale over (aircraftIconLayer.js).
   assert.deepEqual([curve.near, curve.far], [1000, 8000000]);
-  assert.ok(px(curve.nearValue) < 20 * 3);
-  assert.ok(px(curve.farValue) < 20 * 0.5);
+  assert.ok(curve.farValue < curve.nearValue, 'smaller far than near');
 });
