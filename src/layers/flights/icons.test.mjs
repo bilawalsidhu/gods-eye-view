@@ -420,3 +420,63 @@ test('following the clock, a move back within the fixes draws a contact where it
       'half way between its first two fixes',
     );
 });
+
+test('a held contact is planned to stop where it is drawn when the hold stops it, and holds there', (t) => {
+  const t0 = Date.UTC(2026, 10, 9, 12);
+  t.mock.timers.enable({ apis: ['Date'], now: t0 });
+  const a = at(0);
+  const b = at(0.1);
+  const fix = (position, ms) => ({
+    position,
+    time: Cesium.JulianDate.fromDate(new Date(ms)),
+    epochMs: ms,
+    velocity: 250,
+    track: 90,
+  });
+  const regime = createMotionRegime();
+  const asked = [];
+  const stopped = at(0.05);
+  const { flightState, icons, set } = setup({
+    motion: {
+      _motionRegime: (history, info, renderTime) =>
+        aircraftMotionRegime(
+          history,
+          info,
+          renderTime,
+          { speed: 'velocity', track: 'true_track' },
+          regime,
+        ),
+      _deadReckon: (id, out, time) => {
+        asked.push(Cesium.JulianDate.toDate(time).getTime());
+        return stopped;
+      },
+    },
+  });
+  const delay = Date.now() - icons._displayMs();
+  const history = [fix(a, t0), fix(b, t0 + 40_000)];
+  flightState._positionHistory.set('c', history);
+  // The hold began while it coasted 10 s past its newest report.
+  const holdStartMs = t0 + 50_000;
+  flightState.records.data.set('c', {
+    velocity: 250,
+    true_track: 90,
+    positionCandidate: { lat: 30, lon: 90, ms: t0 + 60_000 },
+    positionHoldDisplayMs: holdStartMs,
+  });
+  hold(set, 'c', a, 90, true);
+  // Before then: it coasts on to that point, and is planned again there.
+  t.mock.timers.setTime(t0 + delay + 45_000);
+  icons._planIcon('c');
+  assert.equal(set.expires('c'), holdStartMs);
+  assert.equal(set.item('c').motion.kind, 'arc');
+  assert.equal(set.item('c').motion.maxDtS, 10);
+  // Past it: held where it is drawn at that time, from then on.
+  t.mock.timers.setTime(t0 + delay + 55_000);
+  icons._planIcon('c');
+  assert.equal(asked.at(-1), holdStartMs);
+  assert.equal(set.item('c').motion.kind, 'hold');
+  for (const ms of [55_000, 120_000, 400_000]) {
+    const p = set.position('c', t0 + ms);
+    assert.ok(Cesium.Cartesian3.distance(p, stopped) < 1, `${ms} ms`);
+  }
+});

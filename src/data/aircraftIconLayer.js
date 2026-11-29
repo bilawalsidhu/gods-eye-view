@@ -760,7 +760,22 @@ export function createAircraftIcons({
     let expiresAt = Infinity;
     // From when the motion holds: before it, the time drawn has moved back.
     let validFrom = t;
-    if (regime.kind === 'between' && regime.piece) {
+    // A contact whose newer report is held back as an impossible jump stops
+    // at `holdAtMs` (aircraftMotionRegime): past it, it holds where it is
+    // drawn then; before it, its motion runs on to it.
+    const holdAtMs = regime.holdAtMs;
+    if (holdAtMs !== null && t >= holdAtMs) {
+      // Read the regime first: dead reckoning reuses it.
+      const stopped = parts.motion._deadReckon(
+        icao24,
+        vec(),
+        parts.motion._displayTimeAt(holdAtMs),
+      );
+      speed = 0;
+      course = shownCourse ?? state._drCourseDeg ?? 0;
+      pos = clone(stopped ?? history[history.length - 1].position);
+      motion = { kind: 'hold', courseDeg: course };
+    } else if (regime.kind === 'between' && regime.piece) {
       // Along the curve between the two reports, a piece at a time.
       const segment = regime.piece.segment;
       speed = segment.speedMps;
@@ -839,6 +854,8 @@ export function createAircraftIcons({
         }
       }
     }
+    if (holdAtMs !== null && t < holdAtMs)
+      expiresAt = Math.min(expiresAt, holdAtMs);
     // A new report that puts a moving contact somewhere else than it is
     // drawn now (it was coasting past its newest report): it eases from
     // where it is onto the new path instead of jumping, unless that is

@@ -55,6 +55,7 @@ import {
 import { readEntityRecord } from '../../data/entityRecords.js';
 import {
   aircraftMotionRegime,
+  regimeDrawTime,
   createMotionRegime,
   fixEpochMs,
   fixPosition,
@@ -164,9 +165,11 @@ export function createMotion({
     // Following the clock, a time well before its first fix is before it
     // was there: it is not drawn.
     flightState._drUnseen = regime.unseen;
+    // A held contact is drawn where it stopped (aircraftMotionRegime).
+    const drawTime = regimeDrawTime(regime, renderTime);
     if (regime.kind === 'between' && regime.piece) {
       // Along the curve between the two reports, as the icon and the trail.
-      const ms = julianToEpochMs(renderTime);
+      const ms = julianToEpochMs(drawTime);
       const segment = regime.piece.segment;
       flightState._drCourseDeg = motionCourse(segment, undefined, ms);
       flightState._drSpeedMps = segment.speedMps;
@@ -175,7 +178,7 @@ export function createMotion({
     }
     if (regime.kind === 'between') {
       const { a, b, span } = regime;
-      const t = span > 0 ? secondsDifference(renderTime, a.time) / span : 1.0;
+      const t = span > 0 ? secondsDifference(drawTime, a.time) / span : 1.0;
       const trackCourse = lerpAngleDeg(regime.trackFrom, regime.trackTo, t);
       flightState._drCourseDeg =
         regime.chordCourse != null
@@ -186,7 +189,7 @@ export function createMotion({
       return lerpInto(a.position, b.position, t, out);
     }
     const dt = clamp(
-      secondsDifference(renderTime, regime.fix.time),
+      secondsDifference(drawTime, regime.fix.time),
       regime.minDt,
       regime.maxDt,
     );

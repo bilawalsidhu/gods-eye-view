@@ -10,7 +10,7 @@ import {
   mergeAircraftTimelineFixes,
 } from '../../data/timelineHistory.js';
 import { POSITION_HISTORY_LIMIT } from './recordPolicy.js';
-import { followsClock } from './policy.js';
+import { displayDelayMs, followsClock } from './policy.js';
 import { newestReport, pushReport } from '../../data/aircraftMotionRegime.js';
 import { observeLiveAircraft } from '../flights/placed.js';
 
@@ -97,6 +97,12 @@ export function createMilitarySnapshotRenderer({
           followsClock: followsClock(flightState),
         },
       );
+      // A held jump: the display time it began at, where the contact stops
+      // if it is drawn past its accepted report then (aircraftMotionRegime).
+      meta.positionHoldDisplayMs = meta.positionCandidate
+        ? (prevMeta?.positionHoldDisplayMs ??
+          flightState.now() - displayDelayMs(flightState))
+        : null;
       const position = motion._fixPosition(
         meta.rawLon,
         meta.rawLat,
