@@ -207,7 +207,6 @@ body.recording-mode #intel-hud[data-hud-style] #hud-rec-dot {
 
 #intel-hud[data-hud-style='dual-reg'] * {
   color: var(--hud-reg-ink);
-  text-shadow: var(--hud-reg-glow);
 }
 
 #intel-hud[data-hud-style='dual-reg'] .hud-bracket {
@@ -322,7 +321,6 @@ body.recording-mode #intel-hud[data-hud-style] #hud-rec-dot {
 #intel-hud[data-hud-style='dual-reg'][data-identity-accent='on']
   .hud-classification {
   color: var(--hud-reg-amber);
-  text-shadow: var(--hud-reg-glow-amber);
 }
 
 #intel-hud[data-hud-style='dual-reg'] .hud-system {
@@ -331,7 +329,6 @@ body.recording-mode #intel-hud[data-hud-style] #hud-rec-dot {
   letter-spacing: 0.2em;
   line-height: 1.3;
   color: var(--hud-reg-hot);
-  text-shadow: var(--hud-reg-glow-hot);
   opacity: 1;
   max-width: 380px;
   white-space: nowrap;
@@ -370,7 +367,6 @@ body.recording-mode #intel-hud[data-hud-style] #hud-rec-dot {
   font-weight: 600;
   letter-spacing: 0.22em;
   color: var(--hud-reg-red-ink);
-  text-shadow: 0 0 8px rgba(255, 69, 58, 0.5);
 }
 
 #intel-hud[data-hud-style='dual-reg'] #hud-timestamp {
@@ -379,7 +375,6 @@ body.recording-mode #intel-hud[data-hud-style] #hud-rec-dot {
   letter-spacing: 0.14em;
   line-height: 1.3;
   color: var(--hud-reg-hot);
-  text-shadow: var(--hud-reg-glow-hot);
 }
 
 html:not([dir='rtl'])
@@ -390,7 +385,6 @@ html:not([dir='rtl'])
   top: 0;
   right: 0;
   color: var(--hud-reg-amber);
-  text-shadow: var(--hud-reg-glow-amber);
 }
 
 #intel-hud[data-hud-style='dual-reg'] .hud-orbital {
@@ -412,12 +406,10 @@ html:not([dir='rtl'])
 
 #intel-hud[data-hud-style='dual-reg'][data-time-state='replay'] .hud-rec-label {
   color: var(--hud-reg-amber);
-  text-shadow: var(--hud-reg-glow-amber);
 }
 
 #intel-hud[data-hud-style='dual-reg'][data-time-state='replay'] #hud-timestamp {
   color: var(--hud-reg-amber);
-  text-shadow:
     0 0 10px rgba(255, 179, 0, 0.5),
     0 0 1px rgba(0, 0, 0, 0.5);
 }
@@ -431,7 +423,6 @@ html:not([dir='rtl'])
   padding: 0 5px;
   border: 1px solid rgba(255, 179, 0, 0.62);
   color: var(--hud-reg-amber);
-  text-shadow: 0 0 8px rgba(255, 179, 0, 0.45);
 }
 
 #intel-hud[data-hud-style='dual-reg'] :is(#hud-mgrs, #hud-gsd) {
@@ -440,7 +431,6 @@ html:not([dir='rtl'])
   letter-spacing: 0.14em;
   line-height: 1.5;
   color: var(--hud-reg-hot);
-  text-shadow: var(--hud-reg-glow-hot);
 }
 
 #intel-hud[data-hud-style='dual-reg'] :is(#hud-latlon, #hud-alt) {
@@ -465,7 +455,6 @@ html:not([dir='rtl'])
   font-size: 9.5px;
   letter-spacing: 0.24em;
   color: var(--hud-reg-edge);
-  text-shadow: none;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
