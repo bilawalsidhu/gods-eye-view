@@ -10,4 +10,4 @@
   "Good" on NO2 where its PM2.5 gives 168); gases reading above 100 still rate
   it. India CPCB's NO2, SO2 and CO, which OpenAQ labels ppb, are read in their
   real units (µg/m³, and mg/m³ for CO): CO read about 1,000 times too low, NO2
-  and SO2 1.9 and 2.6 times too high (Denis Groshev, @ZloyS, #0).
+  and SO2 1.9 and 2.6 times too high (Denis Groshev, @ZloyS, #2023).
