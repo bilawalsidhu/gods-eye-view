@@ -7,6 +7,7 @@ import {
   recoveryMs,
 } from './motionModel.js';
 import { straightSegment } from './fixCurve.js';
+import { isStationClass } from './aircraftClass.js';
 import {
   norm180,
   distance,
@@ -485,7 +486,8 @@ function fixedDelay(ms) {
  * @param {() => boolean} [options.followsClock] True while the layer follows
  *   the world clock: contacts draw at the world's time (`state.now()`, the
  *   scene's time) with no delay.
- * @param {number} [options.staleAlpha] A contact's alpha after a missed update.
+ * @param {number} [options.staleAlpha] A contact's alpha after a missed update,
+ *   or while its record's `positionUnconfirmed` is set.
  * @param {number} options.courseMaxDps The fleet's course slew cap.
  * @param {number} options.cockpitContactSizePx Cockpit far-contact pip size.
  * @param {(icao24: string) => boolean} [options.holdsPlan] True while something
@@ -1265,7 +1267,7 @@ export function createAircraftIcons({
     const heliFrame = _rotorFrameOf(icao24, info, Date.now());
     // A ground station's mast stands upright; every other glyph turns
     // along its course.
-    const station = info?.klass === 'station';
+    const station = isStationClass(info?.klass);
     const cockpitDot =
       state._cockpitContactMode &&
       !tracked &&
@@ -1300,7 +1302,11 @@ export function createAircraftIcons({
       look.rotationMode = 'screen';
       look.rotation = 0;
     }
-    look.alpha = state.records.missingPolls.get(icao24) ? staleAlpha : 1;
+    // Faded after a missed update, and while its position is in doubt.
+    look.alpha =
+      state.records.missingPolls.get(icao24) || info?.positionUnconfirmed
+        ? staleAlpha
+        : 1;
     icons.update(icao24, look);
     // An airborne helicopter drawn as its glyph turns its rotor.
     const frame = cockpitDot ? undefined : heliFrame;

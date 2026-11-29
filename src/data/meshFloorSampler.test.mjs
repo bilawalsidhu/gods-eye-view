@@ -20,7 +20,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
-import { sampleMeshFloorCells } from './meshFloorSampler.js';
+import { sampleMeshFloorCells, MAX_SAMPLE_DIST_KM } from './meshFloorSampler.js';
 import { createMeshFloorSampler } from '../services/meshFloorSampler.js';
 import * as groundFloor from './groundFloor.js';
 import { bindRenderer } from '../render/rendererOf.js';
@@ -370,6 +370,61 @@ test('sampler: a spot refused while the DEM prior was evicted is probed again', 
   assert.equal(groundFloor.cachedMeshFloor(onDeck.lat, onDeck.lon), 129.0);
 });
 
+/** The callbacks' reports, as the sampler makes them. */
+function reports() {
+  const missed = [];
+  const refused = [];
+  return {
+    missed,
+    refused,
+    onMissed: (point) => missed.push(point),
+    onRefused: (point) => refused.push(point),
+  };
+}
+
+test('sampler: tells the caller of the points it probed and kept no reading for', async () => {
+  reset();
+  const kept = nextSite();
+  const refused = nextSite();
+  const unloaded = nextSite();
+  for (const cell of [kept, refused, unloaded]) await seedDem(cell, 120.0);
+  const heights = new Map([[kept.lat, 137.0], [refused.lat, 400.0]]);
+  const scene = fakeScene(({ latitude }) =>
+    heights.get(+Cesium.Math.toDegrees(latitude).toFixed(3)));
+  const out = reports();
+  const returned = sampleMeshFloorCells(scene, [kept, refused, unloaded], {
+    viewerLat: kept.lat,
+    viewerLon: kept.lon,
+    onMissed: out.onMissed,
+  });
+  assert.equal(returned, undefined, 'reports come through the callbacks only');
+  assert.deepEqual(out.missed, [refused, unloaded]);
+  const none = reports();
+  sampleMeshFloorCells(undefined, [kept], none);
+  assert.deepEqual(none.missed, []);
+  assert.equal(MAX_SAMPLE_DIST_KM, 15);
+});
+
+test('sampler: names the points the gate refused against a known DEM, not the ones with no tiles loaded or no DEM yet', async () => {
+  reset();
+  const refused = nextSite();
+  const unloaded = nextSite();
+  const cold = nextSite();
+  for (const cell of [refused, unloaded]) await seedDem(cell, 120.0);
+  const heights = new Map([[refused.lat, 400.0], [cold.lat, 400.0]]);
+  const scene = fakeScene(({ latitude }) =>
+    heights.get(+Cesium.Math.toDegrees(latitude).toFixed(3)));
+  const out = reports();
+  sampleMeshFloorCells(scene, [refused, unloaded, cold], {
+    viewerLat: refused.lat,
+    viewerLon: refused.lon,
+    onMissed: out.onMissed,
+    onRefused: out.onRefused,
+  });
+  assert.deepEqual(out.missed, [refused, unloaded, cold]);
+  assert.deepEqual(out.refused, [refused]);
+});
+
 /** A sampler whose frames the test runs by hand. */
 function framedSampler() {
   const frames = [];
@@ -494,4 +549,56 @@ test('sampler: with no frames to spread over, a call takes every read at once', 
   const scene = fakeScene(() => undefined);
   sample(scene, apartPoints(cell, 5), { viewerLat: cell.lat, viewerLon: cell.lon });
   assert.equal(scene.asked.length, 5);
+});
+
+test('sampler: refusals spread over frames reach the caller as each probe is taken', async () => {
+  reset();
+  const refused = nextSite();
+  const unloaded = nextSite();
+  const cold = nextSite();
+  const later = nextSite();
+  for (const cell of [refused, unloaded, later]) await seedDem(cell, 120.0);
+  const heights = new Map([[refused.lat, 400.0], [cold.lat, 400.0], [later.lat, 400.0]]);
+  const { sampleMeshFloorCells: sample, runFrame } = framedSampler();
+  const viewer = { asked: [] };
+  bindRenderer(viewer, {
+    capabilities: { has: (name) => name === 'sampleHeight' },
+    // Among the four sites, each within the sampler's reach of it.
+    camera: { pose: () => ({ lat: cold.lat, lon: cold.lon, height: 900 }) },
+    globe: { isGlobeVisible: () => false, isSettled: () => true },
+    query: {
+      sampleHeightNow: (point) => (viewer.asked.push(point), heights.get(+point.lat.toFixed(3))),
+    },
+  });
+  const out = reports();
+  // A callback that throws holds up neither the walk nor the next report.
+  let threw = false;
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    sample(viewer, [unloaded, refused, cold, later], {
+      viewerLat: cold.lat,
+      viewerLon: cold.lon,
+      sets: ['flights'],
+      onMissed: out.onMissed,
+      onRefused: (point) => {
+        out.onRefused(point);
+        if (!threw) {
+          threw = true;
+          throw new Error('caller failed');
+        }
+      },
+    });
+    assert.deepEqual(out.missed, [unloaded], 'the first probe at once');
+    assert.deepEqual(out.refused, []);
+    runFrame();
+    assert.deepEqual(out.missed, [unloaded, refused]);
+    assert.deepEqual(out.refused, [refused], 'a refusal lands on the frame its probe is taken');
+    while (runFrame());
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(viewer.asked.length, 4);
+  assert.deepEqual(out.missed, [unloaded, refused, cold, later]);
+  assert.deepEqual(out.refused, [refused, later], 'a cold DEM or unloaded tiles are no refusal');
 });

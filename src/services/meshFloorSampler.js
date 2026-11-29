@@ -137,11 +137,23 @@ export function createMeshFloorSampler({
   /** @type {Map<string|symbol, {viewer: object, points: Array<{lat: number, lon: number}>,
    *  next: number, attempted: Set<string>, sampled: number,
    *  exclude: string[]|undefined, viewerLat: number|undefined,
-   *  viewerLon: number|undefined}>} Per caller (its `sets`), the points of its
+   *  viewerLon: number|undefined, onMissed: Function|undefined,
+   *  onRefused: Function|undefined}>} Per caller (its `sets`), the points of its
    *  latest call not yet walked. The callers take turns, one sample a frame
    *  in all. */
   const _pending = new Map();
   let _frameRequested = false;
+
+  /** Tell a caller's callback about `point`; a callback that throws stops
+   *  neither the walk nor the other callers' turns. */
+  function _tell(callback, point) {
+    if (typeof callback !== 'function') return;
+    try {
+      callback(point);
+    } catch (error) {
+      console.warn('[meshFloorSampler] callback failed:', error);
+    }
+  }
 
   /**
    * Walk `batch`'s points from where it stopped, taking at most `budget`
@@ -150,6 +162,7 @@ export function createMeshFloorSampler({
    */
   function _walk(batch, heights, budget) {
     const { points, attempted, exclude, viewerLat, viewerLon } = batch;
+    const { onMissed, onRefused } = batch;
     let taken = 0;
     while (batch.next < points.length) {
       if (batch.sampled >= MAX_SAMPLES_PER_CALL) return true;
@@ -191,7 +204,10 @@ export function createMeshFloorSampler({
       // gate a probe only throws mid-teardown, when every later cell would too.
       batch.sampled += 1;
       taken += 1;
-      if (height === null) continue; // tiles not loaded yet — no negative latch
+      if (height === null) {
+        _tell(onMissed, p); // tiles not loaded yet — no negative latch
+        continue;
+      }
       // Round 5: a REAL Re:Earth prior is REQUIRED before any sample latches.
       //  - A geoid-fallback prior (cached while the proxy was failing) is a
       //    sea-level poison that rejected legitimate samples at elevated
@@ -221,12 +237,14 @@ export function createMeshFloorSampler({
       // the project roadmap, which bundles it with the fly_route probe so
       // one post-launch pass settles rendered-mesh sampling everywhere.
       const accepted = reportValidatedMeshFloorCell(p.lat, p.lon, height);
+      if (!accepted) _tell(onMissed, p);
       // A spot counts as probed once the gate has judged it against a real
       // prior: accepted, or refused with the cell's DEM warm. A spot refused
       // only because the DEM was still cold is tried again later. Each spot is
       // recorded once, so a cell retried while it has no reading does not fill
       // its probe allowance with the same spot.
       if (!accepted && !meshFloorPriorReady(cell.lat, cell.lon)) continue;
+      if (!accepted) _tell(onRefused, p);
       if (!probes) _probedPoints.set(key, [{ lat: p.lat, lon: p.lon }]);
       else if (
         probes.length < MAX_PROBES_PER_CELL &&
@@ -292,11 +310,21 @@ export function createMeshFloorSampler({
    *   through as well.
    * @param {number} [options.viewerLat] @param {number} [options.viewerLon]
    *   Viewer subpoint (computed once by the caller's poll).
+   * @param {(point: {lat: number, lon: number}) => void} [options.onMissed] -
+   *   Called with each point probed that kept no reading (tiles not loaded
+   *   there, or refused by the gate), as its probe is taken: during this
+   *   call or a later frame. A point whose probe is never taken (the call's
+   *   budget spent, its place taken by a later call, tiles streaming when its
+   *   frame comes) is not reported.
+   * @param {(point: {lat: number, lon: number}) => void} [options.onRefused] -
+   *   Called, after `onMissed`, with each point whose reading the gate
+   *   refused against a real DEM prior; never for a point refused while the
+   *   DEM there was still cold, nor for tiles not loaded.
    */
   function sampleMeshFloorCells(
     viewer,
     points,
-    { sets, viewerLat, viewerLon } = {},
+    { sets, viewerLat, viewerLon, onMissed, onRefused } = {},
   ) {
     const exclude = Array.isArray(sets) ? sets : undefined;
     // A caller is known by its sets. A call without any (a single point, as
@@ -318,6 +346,8 @@ export function createMeshFloorSampler({
       exclude,
       viewerLat,
       viewerLon,
+      onMissed,
+      onRefused,
     };
     // With no frames to spread over (no `requestAnimationFrame`), every read
     // is taken now, as one call took them all before.
@@ -341,5 +371,5 @@ export function createMeshFloorSampler({
     () => eventTarget?.removeEventListener('gev:map-stack-changed', onStack),
     { once: true },
   );
-  return { sampleMeshFloorCells, cachedGroundFloor };
+  return { MAX_SAMPLE_DIST_KM, sampleMeshFloorCells, cachedGroundFloor };
 }
