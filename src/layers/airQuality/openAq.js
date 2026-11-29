@@ -21,6 +21,25 @@ const text = (v) => (typeof v === 'string' ? v.trim().slice(0, 200) : '');
 const coordinate = (v, max) =>
   typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max;
 
+/**
+ * Units OpenAQ labels wrongly, by network (OpenAQ's provider name) and
+ * pollutant: the unit the values are really in. India's CPCB files NO2 and
+ * SO2 in µg/m³ and CO in mg/m³, which OpenAQ labels ppb; read as ppb, NO2
+ * and SO2 came out 1.9 and 2.6 times too high and CO about 1,000 times too
+ * low (NO + NO2 matches the stations' NOx only in µg/m³; CO reads 0.1 to 6).
+ */
+const MISLABELLED_PPB = Object.freeze({
+  CPCB: Object.freeze({ NO2: 'µg/m³', SO2: 'µg/m³', CO: 'mg/m³' }),
+});
+
+/** The unit a sensor's values are in: its label, unless `MISLABELLED_PPB` knows better. */
+export function openAqUnits(network, parameter, units) {
+  const fixed = Object.hasOwn(MISLABELLED_PPB, network)
+    ? MISLABELLED_PPB[network][parameter]
+    : undefined;
+  return fixed && String(units).trim().toLowerCase() === 'ppb' ? fixed : units;
+}
+
 /** Preserve identity, sensor metadata and originating-network attribution. */
 export function normalizeOpenAqLocations(locations) {
   const unique = new Map();
@@ -99,6 +118,7 @@ export function normalizeOpenAqLatest(station, results, now = Date.now()) {
         (previous.observedMs === observedMs && previous.sensorId <= sensor.id))
     )
       continue;
+    const units = openAqUnits(station.network, sensor.parameter, sensor.units);
     records.set(id, {
       stationId: station.stationId,
       name: station.name,
@@ -115,14 +135,14 @@ export function normalizeOpenAqLatest(station, results, now = Date.now()) {
       sensorId: sensor.id,
       parameter: sensor.parameter,
       scale: sensor.parameter,
-      units: sensor.units,
+      units,
       value: item.value,
       observedMs,
       kind: 'observation',
       averagingMinutes: null,
       band: null,
       color: AIR_QUALITY_UNRATED_COLOR,
-      label: `${item.value.toFixed(2)} ${sensor.units}`,
+      label: `${item.value.toFixed(2)} ${units}`,
       note: 'OpenAQ observation; source averaging period unspecified; not an AQI or emissions estimate.',
     });
   }
@@ -239,7 +259,7 @@ export function openAqHourReadings(station, sensor, hours) {
     sensorId: sensor.id,
     parameter: sensor.parameter,
     scale: sensor.parameter,
-    units: sensor.units,
+    units: openAqUnits(station.network, sensor.parameter, sensor.units),
     value: hour.value,
     observedMs: hour.endMs,
     kind: 'observation',

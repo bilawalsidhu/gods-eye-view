@@ -343,7 +343,9 @@ function extraWithin(extra, used) {
  * as the newest. Ozone's 1-hour mean (`hourValues`) and SO2's 24-hour
  * average (`dayValues`) count with the value they go with. A station marked
  * `monitor: false` (a low-cost sensor) gets no index: the categories are
- * defined for reference and equivalent monitors.
+ * defined for reference and equivalent monitors. Nor does a station with a
+ * PM2.5 or PM10 value (or one left out) but no usable PM: its gases alone
+ * would rate air its particles may make unhealthy.
  * @returns {{aqi: {index: number, leading: string} | null,
  *   used: object, excluded: Object<string, string>, observedMs: number|null}}
  *   `excluded` gives each value left out its reason: `'units'` or
@@ -385,10 +387,18 @@ export function stationIndex({
   }
   const { fresh, old, newest } = spread;
   for (const key of old) reasons[key] = 'too-old';
-  const aqi = usAqi(fresh, {
-    hourValues: extraWithin(hourValues, fresh),
-    dayValues: extraWithin(dayValues, fresh),
-  });
+  // A station that measures particles is not rated on its gases alone: late
+  // or incomplete PM hours would leave, say, a NO2-only "Good".
+  const measuresPm = ['pm25', 'pm10'].some(
+    (key) => key in (values ?? {}) || key in reasons,
+  );
+  const aqi =
+    measuresPm && fresh.pm25 === undefined && fresh.pm10 === undefined
+      ? null
+      : usAqi(fresh, {
+          hourValues: extraWithin(hourValues, fresh),
+          dayValues: extraWithin(dayValues, fresh),
+        });
   const leadingTime = aqi ? valueTimes[aqi.leading] : undefined;
   return {
     aqi,

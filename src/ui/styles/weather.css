@@ -371,10 +371,9 @@ html:not([lang='en']) .rail-card-setting {
   padding-bottom: 0;
 }
 
-/* Tiles inside a card: the Globe view's worldwide tiles
-   (view-context__world-tile, entity-card.css), each a choice that shows its
-   value, with a band-colour bar where that tile has its icon. */
-.rail-card-tiles.view-context__world {
+/* Tiles inside a card, two to a row, each a choice that shows its value,
+   with a band-colour bar at its start. */
+.rail-card-tiles {
   margin: 0.6rem 0 0.15rem;
 }
 
@@ -383,6 +382,19 @@ html:not([lang='en']) .rail-card-setting {
   align-items: baseline;
   justify-content: space-between;
   gap: 0.5rem;
+  margin: 0 0 0.4rem;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 500;
+  letter-spacing: 0.14rem;
+  text-transform: uppercase;
+}
+
+.rail-card-tiles-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem;
 }
 
 .rail-card-tiles-sub {
@@ -395,8 +407,19 @@ html:not([lang='en']) .rail-card-setting {
 }
 
 .rail-card-tile {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.05rem 0.5rem;
   width: 100%;
+  padding: 0.5rem 0.6rem;
+  color: inherit;
+  font: inherit;
+  text-align: start;
   cursor: pointer;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
 }
 
 /* A group of one tile (the Index group's US AQI) spans its row. */
@@ -426,6 +449,21 @@ html:not([lang='en']) .rail-card-setting {
 .rail-card-tile strong {
   min-width: 0;
   overflow-wrap: break-word;
+  color: rgba(240, 247, 250, 0.98);
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.rail-card-tile > span:last-child {
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.58rem;
+  letter-spacing: 0.04rem;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 /* The band in words beside a tile's value. */

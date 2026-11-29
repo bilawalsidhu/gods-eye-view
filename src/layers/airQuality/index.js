@@ -115,6 +115,12 @@ const GROUP_OUTLINE_WIDTH = 1.5;
 /** A click on a group flies to its stations in this many seconds. */
 const GROUP_FLIGHT_S = 1.4;
 /**
+ * A view that failed with no `retryAt` of its own is asked again after 5 s,
+ * doubling with each failure in a row up to a minute.
+ */
+const FAILED_VIEW_RETRY_MS = 5000;
+const FAILED_VIEW_RETRY_MAX_MS = 60_000;
+/**
  * A provider that answered "no key" is asked again after this long. Saving a
  * key in Provider Settings restarts the server and reloads the page, which
  * starts the layer afresh; a host that adds a key without a reload is caught
@@ -385,7 +391,12 @@ export function createAirQualityLayer({
     coverage: null,
     error: null,
     retryAt: null,
+    /** Failures in a row, for the failed-view backoff. */
+    failures: 0,
     request: null,
+    /** What the request in flight asks (view and time), and its `run`. */
+    ask: null,
+    job: null,
     requestedView: null,
     /** The hour last asked for, null for now (`stationsAt`). */
     requestedAt: null,
@@ -588,6 +599,8 @@ export function createAirQualityLayer({
       },
       at - Date.now() + 100,
     );
+    // Under Node (tests, tools) a pending retry keeps no process alive.
+    retryTimer?.unref?.();
   };
   const setRetry = (entry, at) => {
     stateOf(entry).retryAt =
@@ -1437,6 +1450,7 @@ export function createAirQualityLayer({
       const coverage = source.getCoverage?.(entry.id) ?? null;
       state.request = null;
       state.status = 'ok';
+      state.failures = 0;
       state.settled = true;
       state.keyRejected = false;
       state.rateLimited = false;
@@ -1483,7 +1497,22 @@ export function createAirQualityLayer({
               : '') ||
             error?.message ||
             msg('Air quality request failed');
-      setRetry(entry, error?.retryAt);
+      // A failed view with no time of its own to try again backs off; a key
+      // the network refused waits for the user.
+      const backoff =
+        state.status === 'failed' &&
+        !state.keyRejected &&
+        error?.code !== 'access_denied'
+          ? Math.min(
+              FAILED_VIEW_RETRY_MAX_MS,
+              FAILED_VIEW_RETRY_MS * 2 ** Math.min(state.failures++, 4),
+            )
+          : null;
+      const ownRetry = Number.isFinite(error?.retryAt);
+      setRetry(
+        entry,
+        ownRetry || backoff === null ? error?.retryAt : Date.now() + backoff,
+      );
       if (!isParked(state))
         console.warn(
           `[Data:AirQuality] Refresh failed (${entry.id}):`,
@@ -1492,7 +1521,9 @@ export function createAirQualityLayer({
       // "No key" and "disabled" are guidance, not a failure: the layer stays
       // on and says so (`firstAnswer`).
       if (isParked(state)) return 'parked';
-      return state.retryAt !== null;
+      // A failure the network gave a time for is a wait, not a failed
+      // update; the backoff retries a failure without one.
+      return ownRetry && state.retryAt !== null;
     } finally {
       armRetry();
       notify();
@@ -1558,6 +1589,16 @@ export function createAirQualityLayer({
     const jobs = [];
     for (const entry of entries) {
       const state = stateOf(entry);
+      const ask = JSON.stringify([
+        entry.viewDriven ? rect : null,
+        requestFor(),
+      ]);
+      // The same view and time still in flight (a periodic update, a retry):
+      // it is let finish, not asked again.
+      if (state.request && state.ask === ask) {
+        jobs.push(state.job);
+        continue;
+      }
       state.request?.abort();
       state.request = null;
       state.retryAt = null;
@@ -1577,7 +1618,9 @@ export function createAirQualityLayer({
       }
       const request = new AbortController();
       state.request = request;
-      jobs.push(run(entry, state, request, entry.viewDriven ? rect : null));
+      state.ask = ask;
+      state.job = run(entry, state, request, entry.viewDriven ? rect : null);
+      jobs.push(state.job);
     }
     armRetry();
     notify();
@@ -2243,13 +2286,18 @@ export function createAirQualityLayer({
     const key = JSON.stringify(currentView());
     // Only providers that fetch per view follow the camera; one still
     // waiting for a key is asked again by a scheduled refresh, once
-    // NO_KEY_RETRY_MS has passed.
+    // NO_KEY_RETRY_MS has passed. A view that failed is asked again on the
+    // next stop even unmoved, unless the network's budget or a refused key
+    // holds it back.
     const moved = asked().filter(
       (entry) =>
         entry.viewDriven &&
         !isParked(stateOf(entry)) &&
         (stateOf(entry).requestedView !== key ||
-          stateOf(entry).requestedAt !== stationsAt()),
+          stateOf(entry).requestedAt !== stationsAt() ||
+          (stateOf(entry).status === 'failed' &&
+            !stateOf(entry).rateLimited &&
+            !stateOf(entry).keyRejected)),
     );
     if (moved.length) {
       for (const entry of moved) {

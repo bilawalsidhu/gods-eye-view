@@ -1320,9 +1320,8 @@ test('in the AQI view a value older than six hours leaves the index', async (t) 
   t.mock.timers.tick(3600_000);
   await flush();
   const [row] = layer.getRowControls().list.items;
-  // PM2.5 is now 6.5 hours old: NO2 alone (20 µg/m³, 10 ppb: 9) sets the
-  // index.
-  assert.equal(row.lead, '9');
+  // PM2.5 is now 6.5 hours old: the station is not rated on NO2 alone.
+  assert.equal(row.lead, '—');
   assert.match(row.title, /Not used: PM2\.5 \(too old\)/);
   layer.disable();
 });

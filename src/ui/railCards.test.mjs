@@ -435,8 +435,7 @@ test('a tiles block draws one button per tile with its value, bracketed note and
   const view = createRailCards(f);
   view.update([{ ...card, blocks: [tilesBlock()] }]);
   const block = f.find((n) => n.dataset.blockId === 'tiles-index');
-  // The Globe view's worldwide tiles, two to a row.
-  assert.ok(block.classList.contains('view-context__world'));
+  assert.ok(block.classList.contains('rail-card-tiles'));
   assert.equal(block.querySelector('h4').firstChild.textContent, 'Pollutants');
   assert.equal(
     block.querySelector('.rail-card-tiles-sub').textContent,
@@ -447,9 +446,7 @@ test('a tiles block draws one button per tile with its value, bracketed note and
     tiles.map((tile) => tile.dataset.tileId),
     ['aqi', 'PM2.5'],
   );
-  assert.ok(
-    tiles.every((tile) => tile.classList.contains('view-context__world-tile')),
-  );
+  assert.ok(tiles.every((tile) => tile.classList.contains('rail-card-tile')));
   const [aqi, pm25] = tiles;
   assert.equal(aqi.querySelector('strong').textContent, '56 (Moderate)');
   assert.equal(aqi.querySelector('span').textContent, 'US AQI');
@@ -497,6 +494,46 @@ test('a group of one tile fills its row; a group of two shares it', async () => 
         ['aqi', 'auto'],
         [pm25.id, 'auto'],
       ],
+    );
+    view.destroy();
+  } finally {
+    style.remove();
+  }
+});
+
+test('the card styles its own tiles: a two-column grid of framed tiles', async () => {
+  // weather.css alone frames the tiles: no other stylesheet lends them rules.
+  const { readFileSync } = await import('node:fs');
+  const style = document.createElement('style');
+  style.textContent = readFileSync(
+    new URL('./styles/weather.css', import.meta.url),
+    'utf8',
+  );
+  document.head.appendChild(style);
+  try {
+    const f = railFixture();
+    const view = createRailCards(f);
+    view.update([{ ...card, blocks: [tilesBlock()] }]);
+    const block = f.find((n) => n.dataset.blockId === 'tiles-index');
+    const grid = block.querySelector('.rail-card-tiles-grid');
+    assert.ok(grid);
+    assert.equal(getComputedStyle(grid).display, 'grid');
+    assert.match(
+      getComputedStyle(grid).gridTemplateColumns,
+      /repeat\(2, minmax\(0(px)?, 1fr\)\)/,
+    );
+    assert.equal(
+      getComputedStyle(block.querySelector('h4')).textTransform,
+      'uppercase',
+    );
+    const tile = block.querySelector('[data-tile-id="PM2.5"]');
+    const look = getComputedStyle(tile);
+    assert.equal(look.display, 'grid');
+    assert.equal(look.borderTopLeftRadius, '8px');
+    assert.equal(look.textAlign, 'start');
+    assert.equal(
+      getComputedStyle(tile.querySelector('span')).textTransform,
+      'uppercase',
     );
     view.destroy();
   } finally {

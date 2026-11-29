@@ -249,3 +249,129 @@ test('navigation cancels the old view retry and only refreshes the new camera', 
     layer.destroy();
   }
 });
+
+/** A layer on the bundled OpenAQ provider whose snapshots `getSnapshot` answers. */
+function viewportLayer(getSnapshot, camera = {}) {
+  const definition = createAirQualitySource().definitions.find(
+    (p) => p.id === 'openaq',
+  );
+  const layer = createAirQualityLayer({
+    source: { definitions: [definition], getSnapshot },
+    overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
+  });
+  initAirQualityTestLayer(layer, {
+    dataSources: { add() {}, remove() {} },
+    camera: {
+      computeViewRectangle: () => ({
+        west: 0,
+        south: 0,
+        east: 0.1,
+        north: 0.1,
+      }),
+      ...camera,
+    },
+  });
+  layer.enable();
+  return layer;
+}
+const unavailable = () =>
+  Object.assign(new Error('Air quality provider unavailable'), {
+    code: 'unavailable',
+  });
+
+test('a failed view without retryAt is asked again after 5 s, then 10 s, until it answers', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  let calls = 0;
+  const layer = viewportLayer(async () => {
+    calls++;
+    if (calls <= 2) throw unavailable();
+    return [];
+  });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  try {
+    // The update failed; its retry is due all the same.
+    assert.equal(await layer.update(), false);
+    assert.equal(calls, 1);
+    t.mock.timers.tick(4999);
+    assert.equal(calls, 1);
+    t.mock.timers.tick(102);
+    await settle();
+    assert.equal(calls, 2);
+    // The second failure in a row waits twice as long.
+    t.mock.timers.tick(9999);
+    assert.equal(calls, 2);
+    t.mock.timers.tick(102);
+    await settle();
+    assert.equal(calls, 3);
+    // Answered: no retry left.
+    t.mock.timers.tick(120_000);
+    await settle();
+    assert.equal(calls, 3);
+    assert.equal(layer.getRowControls().summary.status, '0 stations');
+  } finally {
+    layer.destroy();
+  }
+});
+
+test('a failed view is asked again at the next camera stop, though unmoved', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  let moveEnd;
+  let calls = 0;
+  const layer = viewportLayer(
+    async () => {
+      calls++;
+      if (calls === 1) throw unavailable();
+      return [];
+    },
+    {
+      moveEnd: {
+        addEventListener(fn) {
+          moveEnd = fn;
+          return () => {};
+        },
+      },
+    },
+  );
+  try {
+    await layer.update();
+    assert.equal(calls, 1);
+    moveEnd();
+    t.mock.timers.tick(401);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls, 2);
+    // Answered and unmoved: a stop asks nothing.
+    moveEnd();
+    t.mock.timers.tick(401);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls, 2);
+  } finally {
+    layer.destroy();
+  }
+});
+
+test('a periodic update lets the same view in flight finish', async () => {
+  const calls = [];
+  let answer;
+  const layer = viewportLayer((request) => {
+    calls.push(request);
+    return new Promise((resolve) => {
+      answer = resolve;
+    });
+  });
+  try {
+    const first = layer.update();
+    const second = layer.update();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].signal.aborted, false);
+    answer([]);
+    assert.equal(await first, true);
+    assert.equal(await second, true);
+    // Once it has answered, the next update asks again.
+    const third = layer.update();
+    assert.equal(calls.length, 2);
+    answer([]);
+    assert.equal(await third, true);
+  } finally {
+    layer.destroy();
+  }
+});

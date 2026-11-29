@@ -93,6 +93,18 @@ export function createAirQualitySnapshotSource({
                 ),
                 { code: 'access_denied' },
               );
+          } else if (response.status === 503) {
+            // The route may say when it can answer again.
+            const body = await readResponseJsonCapped(
+              response,
+              8192,
+              requestSignal,
+            ).catch(() => null);
+            requestSignal.throwIfAborted();
+            if (Number.isFinite(body?.retryAt))
+              throw Object.assign(failure('unavailable'), {
+                retryAt: body.retryAt,
+              });
           } else await response.body?.cancel().catch(() => {});
           if (keyed && (response.status === 401 || response.status === 403))
             throw Object.assign(
