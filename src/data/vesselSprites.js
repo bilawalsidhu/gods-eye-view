@@ -3,6 +3,7 @@
  * @description The map sprites of the vessel layer, as SVG data URIs: one hull
  * per vessel kind (`vesselKind` in vesselTypes.js), seen from above with its
  * bow up (north), and one buoy for every aid to navigation, standing upright.
+ * What else is not a vessel reuses those and the aircraft glyphs.
  *
  * Every sprite is white with dark detail, drawn on the 96-unit frame of
  * aircraftIcons.js (centre 48,48). The layer tints it at draw time (the
@@ -11,6 +12,8 @@
  * share one length and differ in shape only; widths are exaggerated so they
  * read at small sizes.
  */
+
+import { aircraftIcon } from './aircraftIcons.js';
 
 const VIEW = 96;
 const C = VIEW / 2;
@@ -171,4 +174,19 @@ export function vesselSprite(kind) {
  */
 export function aidSprite() {
   return sprite('aid', BUOY);
+}
+
+/**
+ * The sprite of a record that is not a vessel (`nonVesselKind` in
+ * vesselTypes.js): a station is the ground-station mast of aircraftIcons.js,
+ * drawn upright; a search-and-rescue aircraft is its turboprop, turned with
+ * its course; an aid to navigation, a platform and a distress beacon are
+ * the aids' buoy, upright (the layer tints a beacon's red).
+ * @param {string} kind `aid`, `station`, `platform`, `aircraft` or `beacon`.
+ * @returns {string} SVG data URI.
+ */
+export function nonVesselSprite(kind) {
+  if (kind === 'station') return aircraftIcon('station', VESSEL_SPRITE_PX);
+  if (kind === 'aircraft') return aircraftIcon('turboprop', VESSEL_SPRITE_PX);
+  return aidSprite();
 }
