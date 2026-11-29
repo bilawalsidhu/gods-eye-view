@@ -23,8 +23,9 @@ export const useStatusStore = defineStore('gev-status', () => {
   const cctv = shallowRef(null);
 
   /**
-   * The page toast, `{text, visible, shown}`; null until the first one.
-   * `shown` changes with every show, which rewrites the text.
+   * The page toast, `{text, visible, shown, action, hold, release}`; null
+   * until the first one. `shown` changes with every show, which rewrites the
+   * text. `action` is `{label, run}` or null.
    */
   const toast = shallowRef(null);
 
@@ -56,7 +57,7 @@ export const useStatusStore = defineStore('gev-status', () => {
     cctv.value = next && markRaw(next);
   }
 
-  /** @param {?{text: string, visible: boolean, shown: number}} next */
+  /** @param {?{text: string, visible: boolean, shown: number, action?: ?{label: string, run: () => void}, hold?: () => void, release?: () => void}} next */
   function publishToast(next) {
     toast.value = next && markRaw(next);
   }

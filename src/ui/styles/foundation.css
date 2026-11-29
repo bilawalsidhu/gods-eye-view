@@ -14,6 +14,9 @@
   --scroll-track: rgba(255, 255, 255, 0.06);
   --accent-dim: rgba(0, 212, 255, 0.15);
   --accent-glow: rgba(0, 212, 255, 0.4);
+  --smart-auto-color: #9defff;
+  --smart-auto-border: rgba(0, 212, 255, 0.45);
+  --smart-auto-bg: rgba(0, 212, 255, 0.06);
   --text-primary: #e8eaed;
   --text-secondary: rgba(232, 234, 237, 0.5);
   --text-dim: rgba(232, 234, 237, 0.3);

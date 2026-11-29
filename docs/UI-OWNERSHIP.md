@@ -17,6 +17,7 @@ scene playback and voice. It delegates; new behavior belongs with its owner.
 | `displayBindings.js` | Keyboard/display subscriptions and frame-rate monitor lifetime |
 | `shareRestoration.js` | Initial share/layer restoration and cancellation |
 | `shellFeedback.js` | Loading feedback, notices and toast lifetime |
+| `smartLayersPresenter.js` | Smart Layers switch store, row `AUTO` chips and settled action toast with Undo |
 
 Owners that present UI do so through Vue: they publish plain view objects to a
 Pinia store in `src/ui/stores/`, views in `src/ui/views/` render them, and user

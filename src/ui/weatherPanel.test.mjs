@@ -378,6 +378,33 @@ test('a stored or shared collapse choice is not overridden on first appearance',
   view.destroy();
 });
 
+test('weather layers turned on automatically reveal the rail entry without expanding the panel', () => {
+  const f = fixture();
+  f.panel.dataset.collapsedPreference = 'default';
+  const view = createWeatherPanel(f);
+  view.update([{ ...radar, auto: true }]);
+  assert.equal(f.panel.hidden, false);
+  assert.equal(f.clicks(), 0, 'auto weather layer leaves the panel collapsed');
+  // Turning Smart Layers off or pinning an already-active auto layer must not pop Weather open.
+  view.update([{ ...radar, auto: false }]);
+  assert.equal(
+    f.clicks(),
+    0,
+    'clearing AUTO on an already-active weather layer leaves the panel collapsed',
+  );
+  // Explicitly enabling a new weather layer still expands once if no collapse preference was stored.
+  view.update([
+    { ...radar, auto: false },
+    { ...wind, auto: false },
+  ]);
+  assert.equal(
+    f.clicks(),
+    1,
+    'a newly added explicit weather layer expands on first explicit appearance',
+  );
+  view.destroy();
+});
+
 test('settings, reading and footer actions pass the layer id, params and user origin', async () => {
   const { windReadingResult } = await import('../layers/wind/presentation.js');
   const { createWindLayer } = await import('../layers/wind/index.js');

@@ -106,6 +106,20 @@ export function layerNameForId(id) {
 }
 
 /**
+ * A layer's panel label in the active language: `PANEL_LABEL_KEYS` wins over
+ * `LAYER_NAME_KEYS`, falling back to `fallbackName` or `id`. Matches how
+ * `LayerPanel` labels each row.
+ * @param {string} id Layer id.
+ * @param {string} [fallbackName]
+ * @returns {string}
+ */
+export function panelLayerName(id, fallbackName = '') {
+  if (Object.hasOwn(PANEL_LABEL_KEYS, id)) return t(PANEL_LABEL_KEYS[id]);
+  if (Object.hasOwn(LAYER_NAME_KEYS, id)) return t(LAYER_NAME_KEYS[id]);
+  return fallbackName || String(id ?? '');
+}
+
+/**
  * A layer as shown: its English module name or its id, whichever is known,
  * in the active language; otherwise the text as given.
  * @param {string} [name] English `layer.name`, or an id when the layer had none.

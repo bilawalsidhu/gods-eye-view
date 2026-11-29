@@ -132,6 +132,7 @@ export class PanelChrome {
   }
 
   _initPanelChrome() {
+    this._panelPosition._resetStrayDisplayOpen();
     for (const control of this._panelDisclosureControls || [])
       control.destroy();
     this._panelDisclosureControls = [];
@@ -435,7 +436,7 @@ export class PanelChrome {
       this._cockpitContextCollapsedForDataPanel = false;
       this.cockpitView.setContextCollapsed(false);
     }
-    if (persist !== false)
+    if (persist !== false && !this._persistenceHolds)
       this._savePanelCollapsedState(panelId, nextCollapsed);
     if (panelId === 'pp-toggles') {
       this._layoutRightPanels();
@@ -450,6 +451,22 @@ export class PanelChrome {
       reconsiderAutoCollapse: this._leftPanelStack?.contains(panelEl) === true,
     });
     if (syncShare) this.shareLinkManager?.onPanelStateChange?.();
+  }
+
+  /**
+   * While held, panels open and close as asked but no collapsed-state choice
+   * is written to localStorage. Returns an idempotent release function.
+   * @returns {() => void}
+   */
+  suspendPanelPersistence() {
+    this._persistenceHolds = (this._persistenceHolds ?? 0) + 1;
+    let held = true;
+    return () => {
+      if (held) {
+        held = false;
+        this._persistenceHolds -= 1;
+      }
+    };
   }
 
   _layoutRightPanels() {

@@ -1,5 +1,6 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { distance, dot } from '../../geo/vector.js';
+import { greatCircleKm } from '../../geoDistance.js';
 import { canvasOf, findCamera, findGlobe } from '../../render/rendererOf.js';
 import { viewshedColors, cameraHue } from '../../data/cctvViewshed.js';
 import { CCTV_OVERLAY_SOURCE_ID } from '../../data/cctvCards.js';
@@ -195,6 +196,7 @@ export function createLifecycle({
     for (const record of layerState._records || [])
       if (record) record.probeToken = (record.probeToken || 0) + 1;
     layerState._records = [];
+    layerState._catalogLoaded = false;
     layerState._recordById = new Map();
     layerState._viewRecords = [];
     layerState._pickerRecords = [];
@@ -360,6 +362,7 @@ export function createLifecycle({
       }
 
       layerState._count = layerState._records.length;
+      layerState._catalogLoaded = true;
       // No camera is picked here: enable() opens on the one nearest the
       // viewer, unless restored params selected one first.
 
@@ -609,10 +612,42 @@ export function createLifecycle({
     },
   };
 
+  /**
+   * Whether the loaded camera catalog has any camera within `radiusKm` of
+   * `(lat, lon)`. Returns `null` while the catalog has not loaded yet.
+   *
+   * @param {number} lat
+   * @param {number} lon
+   * @param {number} [radiusKm=25]
+   * @returns {boolean|null}
+   */
+  function hasCamerasNear(lat, lon, radiusKm = 25) {
+    if (!layerState._catalogLoaded) return null;
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      !Number.isFinite(radiusKm) ||
+      radiusKm < 0
+    )
+      return false;
+    const latMargin = radiusKm / 111 + 0.1;
+    const point = { lat, lon };
+    for (const record of layerState._records) {
+      const cam = record?.camera;
+      if (!cam || !Number.isFinite(cam.lat) || !Number.isFinite(cam.lon))
+        continue;
+      if (Math.abs(cam.lat - lat) > latMargin) continue;
+      if (greatCircleKm(point, { lat: cam.lat, lon: cam.lon }) <= radiusKm)
+        return true;
+    }
+    return false;
+  }
+
   return {
     clearRuntimeState,
     attachViewListeners,
     detachViewListeners,
+    hasCamerasNear,
     methods,
   };
 }

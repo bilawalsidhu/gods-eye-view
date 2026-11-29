@@ -104,6 +104,7 @@ export class LayerStateCoordinator {
     allowLocalState = true,
     shareCreatedAtMs = null,
     startLayerIds = [],
+    origin = null,
   } = {}) {
     if (this._destroyed)
       throw new Error('Layer-state coordinator is destroyed');
@@ -146,9 +147,10 @@ export class LayerStateCoordinator {
     this._notifyDurableState();
     if (!selected) return this.restorePromise;
     this.restorePromise = this._restoreSelectedState(
-      this._source === 'share'
-        ? LAYER_RESTORE_ORIGINS.share
-        : LAYER_RESTORE_ORIGINS.local,
+      origin ||
+        (this._source === 'share'
+          ? LAYER_RESTORE_ORIGINS.share
+          : LAYER_RESTORE_ORIGINS.local),
     );
     return this.restorePromise;
   }
@@ -163,6 +165,7 @@ export class LayerStateCoordinator {
   applyShareLayerState({
     shareLayerState = null,
     shareCreatedAtMs = null,
+    origin = LAYER_RESTORE_ORIGINS.share,
   } = {}) {
     if (this._destroyed) return Promise.resolve([]);
     for (const controller of this._restoreControllers.values())
@@ -175,9 +178,7 @@ export class LayerStateCoordinator {
     this._durableState = selected || createDefaultLayerState();
     this.shareLinkManager?.onLayerStateChange?.();
     this._notifyDurableState();
-    this.restorePromise = this._restoreSelectedState(
-      LAYER_RESTORE_ORIGINS.share,
-    );
+    this.restorePromise = this._restoreSelectedState(origin);
     return this.restorePromise;
   }
 
@@ -403,7 +404,7 @@ export class LayerStateCoordinator {
           const controller = controllers.get(entry.id);
           const targetEnabled = enabled.has(entry.id);
           const options = layerOptionsForRestore(this._durableState, entry.id);
-          if (origin === LAYER_RESTORE_ORIGINS.share && options) {
+          if (this._source === 'share' && options) {
             for (const trackingKey of Object.values(
               TRACKING_OPTION_KEY_BY_LAYER,
             )) {

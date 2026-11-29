@@ -368,7 +368,11 @@
       "src/ui/entityMark.js",
       "src/data/aircraftIcons.js",
       "src/data/vesselSprites.js",
-      "src/ui/views/panels/NearbyLists.vue"
+      "src/ui/views/panels/NearbyLists.vue",
+      "src/data/layerOfferable.js",
+      "src/ui/kit/UiSwitch.vue",
+      "src/ui/stores/smartLayers.js",
+      "src/ui/views/panels/SmartLayersSwitch.vue"
     ],
     "external": ["vue", "pinia", "vue-i18n"]
   },
@@ -4497,6 +4501,7 @@
       "src/app/startupChrome.js",
       "src/app/stateChannel.js",
       "src/app/surfaceServices.js",
+      "src/app/smartLayersPause.js",
       "src/app/tools.js",
       "src/data/followed.js",
       "src/render/cesium/applicationViewer.js",
@@ -5819,7 +5824,14 @@
       "src/ui/contextCard.js",
       "src/data/satelliteViews.js",
       "src/data/satelliteViews.json",
-      "src/layers/satellites/viewSprites.js"
+      "src/layers/satellites/viewSprites.js",
+      "src/data/layerOfferable.js",
+      "src/smartLayers/preference.js",
+      "src/smartLayers/coverage.js",
+      "src/smartLayers/policy.js",
+      "src/smartLayers/controller.js",
+      "src/ui/stores/smartLayers.js",
+      "src/ui/smartLayersPresenter.js"
     ],
     "external": [
       "hls.js",
