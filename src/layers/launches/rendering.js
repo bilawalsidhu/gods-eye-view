@@ -2,6 +2,7 @@ import { fromDegrees, fromDegreesInto } from '../../geo/ellipsoid.js';
 import { horizonFrom } from '../../geo/horizon.js';
 import { clamp } from '../../geo/vector.js';
 import { hexColor } from '../../render/color.js';
+import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { drawOf, findCamera, findQuery } from '../../render/rendererOf.js';
 import {
   TRAJECTORY_STAGE_COLORS,
@@ -126,13 +127,21 @@ export function createRendering({
       pad: `${base}:pad`,
     };
     const sets = {
-      lines: draw.lines({ id: setIds.lines, show: false }),
+      lines: draw.lines({
+        id: setIds.lines,
+        show: false,
+        drawOrder: TRAIL_DRAW_ORDER,
+      }),
       sites: draw.points({ id: setIds.sites, show: false }),
       markers: draw.points({ id: setIds.markers, show: false }),
       reticles: draw.icons({ id: setIds.reticles, show: false }),
       // Their inertial rings turn at the frame's time, the world time the
       // sky is drawn at, so away from live they sit under the payload.
-      orbits: draw.lines({ id: setIds.orbits, motionClock: { kind: 'scene' } }),
+      orbits: draw.lines({
+        id: setIds.orbits,
+        motionClock: { kind: 'scene' },
+        drawOrder: TRAIL_DRAW_ORDER,
+      }),
       pad: draw.shapes({ id: setIds.pad }),
     };
     layerState._missionSets = sets;

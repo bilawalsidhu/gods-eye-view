@@ -7,8 +7,10 @@ import {
   ICON_ALWAYS_OVER_DEPTH,
   ICON_CULL_HEIGHT_M,
   ICON_CULL_LIFT,
+  ICON_GROUND_PLANE,
   ICON_ROTATES,
   ICON_SHOWN,
+  ICON_TINT_TO_MODEL,
   ICON_CULL_LIFT_BELOW_M,
 } from './iconSet.js';
 import {
@@ -409,4 +411,64 @@ test('colours and cull points read as the default renderer computes them', () =>
     );
     assert.ok(Cesium.Cartesian3.equals(set.cullPoint(row, p), want), `h=${h}`);
   }
+});
+
+test('trueSizeM, dissolve and true-size flags round-trip, stay clean when unchanged, and move on removal', () => {
+  const set = createIconSet({ capacity: 8 });
+  const a = set.add('a');
+  const b = set.add('b');
+  set.add('c');
+  set.add('d');
+  set.add('e');
+  assert.equal(set.trueSize(a), 0);
+  assert.equal(set.dissolveT0(a), 0);
+  assert.equal(set.dissolveRate(a), 0);
+  assert.equal(set.trueSizeFlags(a), 0);
+  assert.equal(set.dissolveUntil, -Infinity);
+
+  settle(set);
+  set.setTrueSize(b, 41.05);
+  set.setDissolve(b, 10.5, -1 / 0.18);
+  set.setTrueSizeFlags(b, ICON_TINT_TO_MODEL | ICON_GROUND_PLANE);
+  assert.deepEqual(set.dirty.style.runs(set.count), [[1, 1]]);
+  assert.ok(Math.abs(set.trueSize(b) - 41.05) < 1e-4);
+  assert.ok(Math.abs(set.dissolveT0(b) - 10.5) < 1e-4);
+  assert.ok(Math.abs(set.dissolveRate(b) + 1 / 0.18) < 1e-4);
+  assert.equal(set.trueSizeFlags(b), ICON_TINT_TO_MODEL | ICON_GROUND_PLANE);
+  assert.ok(set.dissolveUntil >= 10.5 + 0.18 - 1e-4);
+
+  settle(set);
+  set.setTrueSize(b, 41.05);
+  set.setDissolve(b, 10.5, -1 / 0.18);
+  set.setTrueSizeFlags(b, ICON_TINT_TO_MODEL | ICON_GROUND_PLANE);
+  assert.ok(set.dirty.style.empty, 'unchanged writes stay clean');
+
+  // Removing `a` moves the last row (`e`) into row 0; removing `e` then leaves `b` at row 1,
+  // and removing `d`, `c` then `a` moves `b` into row 0 with its style4 columns intact.
+  set.remove('e');
+  set.remove('d');
+  set.remove('c');
+  set.remove('a');
+  assert.equal(set.row('b'), 0);
+  assert.ok(Math.abs(set.trueSize(0) - 41.05) < 1e-4);
+  assert.ok(Math.abs(set.dissolveT0(0) - 10.5) < 1e-4);
+  assert.equal(set.trueSizeFlags(0), ICON_TINT_TO_MODEL | ICON_GROUND_PLANE);
+
+  // Canceling a long dissolve, removing a dissolving row, or clearing the set
+  // recomputes dissolveUntil so canceled dissolves never keep requesting frames.
+  set.setDissolve(0, 100, -1 / 3600);
+  assert.ok(set.dissolveUntil > 3000);
+  set.setDissolve(0, 0, 0);
+  assert.equal(set.dissolveUntil, -Infinity, 'canceled dissolve clears deadline');
+
+  set.setDissolve(0, 100, -1 / 3600);
+  assert.ok(set.dissolveUntil > 3000);
+  set.remove('b');
+  assert.equal(set.dissolveUntil, -Infinity, 'removed row clears deadline');
+
+  const f = set.add('f');
+  set.setDissolve(f, 100, -1 / 3600);
+  assert.ok(set.dissolveUntil > 3000);
+  set.clear();
+  assert.equal(set.dissolveUntil, -Infinity, 'clear resets deadline');
 });

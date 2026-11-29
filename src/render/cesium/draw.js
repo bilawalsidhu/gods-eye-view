@@ -32,12 +32,17 @@
  * `findDraw` for one (`rendererOf.js`).
  */
 import * as Cesium from 'cesium';
+import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { temeToPseudoFixed } from '../../geo/celestial.js';
 import { alongLength } from '../../geo/polyline.js';
 import { clusterScreenPoints } from '../../geo/screenCluster.js';
 import { provideUnboundDraw } from '../rendererOf.js';
 import { blobUrl, listenerList, toCartesian, uncaught } from './common.js';
 import { blockFits, createGpuIcons, gpuIconCapabilities } from './gpuIcons.js';
+import {
+  iconDissolveAlpha,
+  wallClockSeconds,
+} from '../../data/iconTrueSize.js';
 import { isViewRef, viewLayout } from '../../data/viewSheet.js';
 import { blendHost } from './setBlend.js';
 import { createModelSets } from './drawModels.js';
@@ -1175,7 +1180,8 @@ export function createCesiumDraw({
         showHosts(record);
         // No longer culled: what the cull hid comes back.
         if (culled && !spec.horizonCull) uncull(record);
-        if ((spec.drawOrder ?? 0) !== drawOrder) orderHosts(true);
+        if ((spec.drawOrder ?? 0) !== drawOrder || spec.blend !== blend)
+          orderHosts(true);
         requestRender();
       },
       size: () => items.size,
@@ -1191,6 +1197,8 @@ export function createCesiumDraw({
         return listeners[event]?.on(cb) ?? (() => {});
       },
       dispose() {
+        record.stopWarmAtlas?.();
+        record.stopWarmAtlas = null;
         if (record.host && !record.host.isDestroyed?.() && live())
           scene.primitives.remove(record.host);
         record.host = null;
@@ -1350,6 +1358,22 @@ export function createCesiumDraw({
    * cannot draw: of `list`, and, unless `replacing` them, of the items the
    * set already holds.
    */
+  function promoteToGpu(record) {
+    record.stopWarmAtlas?.();
+    record.stopWarmAtlas = null;
+    record.gpu = gpu.attach(record);
+    record.billboards = null;
+    record.billboardHost = null;
+    record.placed = [];
+    // Icons on the GPU stay out of offscreen passes: height queries never
+    // see them, so there is nothing to see through.
+    record.pickIds = [];
+    replaceHost(record, record.gpu.host);
+    // Surface GPU icon sets (drawOrder < 0) render without depth writes in
+    // ascending order, so promoting an existing surface set re-sorts its slot.
+    if ((record.spec.drawOrder ?? 0) < 0) orderHosts(true);
+  }
+
   function onGpu(record, list, replacing = false, force = false) {
     if (record.kind !== 'icons') return false;
     if (
@@ -1362,14 +1386,49 @@ export function createCesiumDraw({
     gpu.check(list, record.spec, record);
     if (record.gpu) return true;
     if (!replacing) gpu.check(record.items.values(), record.spec, record);
-    record.gpu = gpu.attach(record);
-    record.billboards = null;
-    record.billboardHost = null;
-    record.placed = [];
-    // Icons on the GPU stay out of offscreen passes: height queries never
-    // see them, so there is nothing to see through.
-    record.pickIds = [];
-    replaceHost(record, record.gpu.host);
+    // When promoting an already-populated BillboardCollection on demand (e.g. a
+    // first Transit dissolve), pre-warm cold SVG images in the GPU atlas while
+    // keeping billboards visible so unrelated badges never blank mid-decode or
+    // vanish if an atlas image fails to load.
+    if (!force && record.billboards && record.items.size > 0) {
+      const existingState = replacing
+        ? 'ready'
+        : gpu.warmImages(record, record.items.values());
+      const incomingState = gpu.warmImages(record, list);
+      if (existingState === 'failed' || incomingState === 'failed') {
+        record.stopWarmAtlas?.();
+        record.stopWarmAtlas = null;
+        return false;
+      }
+      if (existingState === 'loading' || incomingState === 'loading') {
+        record.stopWarmAtlas ??= gpu.onAtlasChange(() => {
+          if (sets.get(record.spec.id) !== record || record.gpu || !live()) {
+            record.stopWarmAtlas?.();
+            record.stopWarmAtlas = null;
+            return;
+          }
+          const state = gpu.warmImages(record, record.items.values());
+          if (state === 'loading') return;
+          record.stopWarmAtlas?.();
+          record.stopWarmAtlas = null;
+          if (state === 'failed') return;
+          if (
+            record.spec.recede ||
+            [...record.items.values()].some((item) =>
+              gpu.wants(item, item.image),
+            )
+          ) {
+            gpu.check(record.items.values(), record.spec, record);
+            promoteToGpu(record);
+            record.gpu.sync();
+            setsVersion += 1;
+            requestRender();
+          }
+        });
+        return false;
+      }
+    }
+    promoteToGpu(record);
     return true;
   }
 
@@ -1448,9 +1507,24 @@ export function createCesiumDraw({
     if (!old) orderHosts();
   }
 
+  /**
+   * Whether a line set draws beneath contact sprites and 3D models: lines at
+   * or below `TRAIL_DRAW_ORDER` with default blend (`blend === undefined`)
+   * route trails and orbital paths into the post-globe/3D-tile, pre-opaque
+   * pass (`'under'`), without touching ordinary negative-order shape outlines
+   * or explicit-blend line sets.
+   */
+  const underSprites = (record) =>
+    record.kind === 'lines' &&
+    record.spec.blend === undefined &&
+    (record.spec.drawOrder ?? 0) <= TRAIL_DRAW_ORDER;
+
   /** A set's host drawn in the set's `blend`, as it is each frame. */
   function blendSetHost(record, host) {
-    blendHost(host, () => record.spec.blend ?? undefined);
+    blendHost(
+      host,
+      () => record.spec.blend ?? (underSprites(record) ? 'under' : undefined),
+    );
   }
 
   /**
@@ -1467,8 +1541,29 @@ export function createCesiumDraw({
    * items in different view frustums stack nearer frustum first.
    * @param {boolean} [changed]
    */
+  /**
+   * Whether GPU icon sets with `drawOrder < 0` can run on the depth-texture
+   * log-depth surface path (matching `IconSetPrimitive` and Cesium's
+   * `Scene.prototype.updateFrameState` log-depth check, which disables log
+   * depth on orthographic frustums).
+   */
+  function surfaceDepthSupported() {
+    if (scene.context?.depthTexture === false) return false;
+    if (scene.logarithmicDepthBuffer === false) return false;
+    const frustum = scene.camera?.frustum;
+    if (
+      frustum instanceof Cesium.OrthographicFrustum ||
+      frustum instanceof Cesium.OrthographicOffCenterFrustum
+    )
+      return false;
+    return true;
+  }
+  let lastSurfaceDepthSupported = surfaceDepthSupported();
+
   function orderHosts(changed = false) {
     if (!live()) return;
+    const surfaceSupported = surfaceDepthSupported();
+    lastSurfaceDepthSupported = surfaceSupported;
     let ordered = changed;
     for (const record of sets.values())
       if ((record.spec.drawOrder ?? 0) !== 0) ordered = true;
@@ -1480,11 +1575,33 @@ export function createCesiumDraw({
       if (slot >= 0) placed.push({ record, slot });
     }
     const slots = placed.map(({ slot }) => slot).sort((a, b) => a - b);
-    const wanted = [...placed].sort(
-      (a, b) =>
+    // Surface GPU icon sets (drawOrder < 0, default or translucent blend) on
+    // depth-texture log-depth scenes render and pick with depthMask: false in
+    // Pass.OPAQUE (so PickDepth ignores icons and orbital 3D models/satellites
+    // stay in front); they draw last in ascending drawOrder (ties: later-made
+    // first so earlier-made paints/picks on top). Without depthTexture or log
+    // depth (including orthographic frustums), or with opaque/additive blend,
+    // GPU sets keep standard descending drawOrder.
+    const isSurfaceGpu = (record) =>
+      surfaceSupported &&
+      Boolean(record.gpu) &&
+      (record.spec.drawOrder ?? 0) < 0 &&
+      record.spec.blend !== 'opaque' &&
+      record.spec.blend !== 'additive';
+    const wanted = [...placed].sort((a, b) => {
+      const aSurf = isSurfaceGpu(a.record);
+      const bSurf = isSurfaceGpu(b.record);
+      if (aSurf !== bSurf) return aSurf ? 1 : -1;
+      if (aSurf)
+        return (
+          (a.record.spec.drawOrder ?? 0) - (b.record.spec.drawOrder ?? 0) ||
+          b.record.seq - a.record.seq
+        );
+      return (
         (b.record.spec.drawOrder ?? 0) - (a.record.spec.drawOrder ?? 0) ||
-        a.record.seq - b.record.seq,
-    );
+        a.record.seq - b.record.seq
+      );
+    });
     if (wanted.every(({ slot }, i) => slot === slots[i])) return;
     // Each slot, lowest first, takes its host by trading places with the
     // host in it (taken out and put back, not destroyed): what lies between
@@ -1962,16 +2079,52 @@ export function createCesiumDraw({
     return image?.canvas ?? image?.blob ?? image;
   }
 
+  /** Wall-clock dissolve multiplier in `[0, 1]` for billboard-rendered icons. */
+  function billboardDissolveAlpha(item, nowMs = Date.now()) {
+    const d = item.dissolve;
+    if (!d || !(d.durationMs > 0) || !Number.isFinite(d.startedAtMs)) return 1;
+    const rate = (d.direction === 'out' ? -1 : 1) / (d.durationMs / 1000);
+    return iconDissolveAlpha(
+      wallClockSeconds(nowMs),
+      wallClockSeconds(d.startedAtMs),
+      rate,
+    );
+  }
+
+  /** Advance active wall-clock dissolves on non-GPU billboard sets each frame. */
+  function runBillboardDissolves() {
+    let active = false;
+    const nowMs = Date.now();
+    for (const record of sets.values()) {
+      if (record.kind !== 'icons' || !record.billboards || record.gpu) continue;
+      for (const [id, entry] of record.billboards) {
+        const item = record.items.get(id);
+        const d = item?.dissolve;
+        if (!d || !(d.durationMs > 0) || !Number.isFinite(d.startedAtMs))
+          continue;
+        const alpha = billboardDissolveAlpha(item, nowMs);
+        entry.billboard.color = toColor(
+          item.color,
+          (item.alpha ?? 1) * Math.min(1, Math.max(0, item.focus ?? 1)) * alpha,
+        );
+        if (nowMs < d.startedAtMs + d.durationMs) active = true;
+      }
+    }
+    return active;
+  }
+
   /** How a billboard draws an icon item at `position`, but its image and id. */
   function iconLook(record, item, position) {
     const look = {
       position,
       width: item.size[0] * (item.scale ?? 1),
       height: item.size[1] * (item.scale ?? 1),
-      // Focus emphasis as the GPU icons draw it: a fade, at most to none.
+      // Focus emphasis and wall-clock dissolve as the GPU icons draw them.
       color: toColor(
         item.color,
-        (item.alpha ?? 1) * Math.min(1, Math.max(0, item.focus ?? 1)),
+        (item.alpha ?? 1) *
+          Math.min(1, Math.max(0, item.focus ?? 1)) *
+          billboardDissolveAlpha(item),
       ),
       verticalOrigin: ANCHORS[item.anchor ?? 'center'],
       disableDepthTestDistance: item.disableDepthTest ?? 0,
@@ -2050,6 +2203,13 @@ export function createCesiumDraw({
         ? [item.alignedAxis.x, item.alignedAxis.y, item.alignedAxis.z]
         : undefined,
       course: item.course,
+      dissolve: item.dissolve
+        ? [
+            item.dissolve.startedAtMs,
+            item.dissolve.durationMs,
+            item.dissolve.direction,
+          ]
+        : undefined,
       pixelOffset: item.pixelOffset
         ? [item.pixelOffset.x ?? 0, item.pixelOffset.y ?? 0]
         : undefined,
@@ -2106,6 +2266,11 @@ export function createCesiumDraw({
           style.alignedAxis[2] === item.alignedAxis.z
         : style.alignedAxis === undefined) &&
       style.course === item.course &&
+      (item.dissolve
+        ? style.dissolve?.[0] === item.dissolve.startedAtMs &&
+          style.dissolve[1] === item.dissolve.durationMs &&
+          style.dissolve[2] === item.dissolve.direction
+        : style.dissolve === undefined) &&
       (item.pixelOffset
         ? style.pixelOffset?.[0] === (item.pixelOffset.x ?? 0) &&
           style.pixelOffset[1] === (item.pixelOffset.y ?? 0)
@@ -6261,6 +6426,8 @@ export function createCesiumDraw({
   const buildModels = (record) => modelSets.build(record);
   // Whether shapes pulsed in the last frame, which draws on in the next.
   let pulsing = false;
+  // Whether non-GPU billboards are running a wall-clock dissolve, likewise.
+  let dissolving = false;
   // Whether a shown model's parts spun in the last frame, likewise.
   let spinning = false;
   const lineWidth = (px) =>
@@ -6413,7 +6580,10 @@ export function createCesiumDraw({
     building: () => anySet((record) => record.pending),
     /** Each frame, before it draws: the horizon cull. */
     beforeRender() {
+      if (surfaceDepthSupported() !== lastSurfaceDepthSupported)
+        orderHosts(true);
       pulsing = runPulses();
+      dissolving = runBillboardDissolves();
       cullHorizon();
       clusterIcons();
       runFlows();
@@ -6454,7 +6624,14 @@ export function createCesiumDraw({
       // Rows moving on a live clock, and flowing lines, draw on in the
       // frames that follow.
       const playing = quadSets.afterRender(sets.values());
-      if (anySet(animating) || flowing() || pulsing || spinning || playing)
+      if (
+        anySet(animating) ||
+        flowing() ||
+        pulsing ||
+        dissolving ||
+        spinning ||
+        playing
+      )
         requestRender();
     },
     /**
@@ -6474,6 +6651,8 @@ export function createCesiumDraw({
           dropAge(record, material, entry);
       // Late model loads find no host and destroy themselves.
       for (const record of sets.values()) {
+        record.stopWarmAtlas?.();
+        record.stopWarmAtlas = null;
         if (removeHosts && !scene.isDestroyed?.()) {
           if (record.host) scene.primitives.remove(record.host);
           retire(record);
