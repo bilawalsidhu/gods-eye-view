@@ -104,11 +104,12 @@ export function createMeshFloorSampler({
   }
 
   /**
-   * The query port to probe `viewer` with, or null when nothing may be probed
-   * now: another regime, a torn-down viewer, no depth-texture support, a
-   * camera too high for fine tiles, or drawn tiles still streaming.
+   * The query port to probe `viewer` with and the camera's pose, or null when
+   * nothing may be probed now: another regime, a torn-down viewer, no
+   * depth-texture support, a camera too high for fine tiles, or drawn tiles
+   * still streaming.
    * @param {object|undefined} viewer
-   * @returns {object|null}
+   * @returns {{heights: object, pose: object}|null}
    */
   function _probeHeights(viewer) {
     if (!meshFloorPreferred()) return null;
@@ -121,18 +122,19 @@ export function createMeshFloorSampler({
     // numbers, wildly wrong — and the one-shot latch made them permanent.
     // Only sample when the drawn tiles report they have settled AND the
     // camera is low enough that the streamed LOD near it is fine-grained.
-    let camH;
+    let pose;
     try {
-      camH = findCamera(viewer)?.pose().height;
+      pose = findCamera(viewer)?.pose();
     } catch {
       return null; // mid-teardown
     }
+    const camH = pose?.height;
     if (!Number.isFinite(camH) || camH > MAX_CAMERA_HEIGHT_M) return null;
     if (!_surfaceSettled(viewer)) return null;
-    return heights;
+    return { heights, pose };
   }
 
-  /** @type {Map<string, {viewer: object, points: Array<{lat: number, lon: number}>,
+  /** @type {Map<string|symbol, {viewer: object, points: Array<{lat: number, lon: number}>,
    *  next: number, attempted: Set<string>, sampled: number,
    *  exclude: string[]|undefined, viewerLat: number|undefined,
    *  viewerLon: number|undefined}>} Per caller (its `sets`), the points of its
@@ -253,10 +255,18 @@ export function createMeshFloorSampler({
     _pending.delete(key);
     // Tiles streaming or the camera up high: dropped, as a call then takes
     // nothing; the caller's next poll brings its points again.
-    const heights = _probeHeights(batch.viewer);
-    // Not done: back in line behind the other callers.
-    if (heights && !_walk(batch, heights, SAMPLES_PER_FRAME))
-      _pending.set(key, batch);
+    const probe = _probeHeights(batch.viewer);
+    if (probe) {
+      // Near the camera where it is now, not where it was at the call: the
+      // fine tiles are streamed around it.
+      if (Number.isFinite(probe.pose.lat) && Number.isFinite(probe.pose.lon)) {
+        batch.viewerLat = probe.pose.lat;
+        batch.viewerLon = probe.pose.lon;
+      }
+      // Not done: back in line behind the other callers.
+      if (!_walk(batch, probe.heights, SAMPLES_PER_FRAME))
+        _pending.set(key, batch);
+    }
     if (_pending.size) _requestFrame();
   }
 
@@ -288,8 +298,15 @@ export function createMeshFloorSampler({
     points,
     { sets, viewerLat, viewerLon } = {},
   ) {
-    const heights = _probeHeights(viewer);
-    if (!heights) return;
+    const exclude = Array.isArray(sets) ? sets : undefined;
+    // A caller is known by its sets. A call without any (a single point, as
+    // a camera asks) is its own: it never takes another's place.
+    const key = exclude?.length ? exclude.join('\n') : Symbol('call');
+    // Whatever this call reads, it takes the place of what the caller's last
+    // call has left: those points are older than these.
+    _pending.delete(key);
+    const probe = _probeHeights(viewer);
+    if (!probe) return;
     if (!Array.isArray(points) || !points.length) return;
     const batch = {
       viewer,
@@ -298,13 +315,16 @@ export function createMeshFloorSampler({
       next: 0,
       attempted: new Set(),
       sampled: 0,
-      exclude: Array.isArray(sets) ? sets : undefined,
+      exclude,
       viewerLat,
       viewerLon,
     };
-    const key = batch.exclude ? batch.exclude.join('\n') : '';
-    _pending.delete(key);
-    if (_walk(batch, heights, SAMPLES_PER_FRAME)) return;
+    // With no frames to spread over (no `requestAnimationFrame`), every read
+    // is taken now, as one call took them all before.
+    if (
+      _walk(batch, probe.heights, requestFrame ? SAMPLES_PER_FRAME : Infinity)
+    )
+      return;
     _pending.set(key, batch);
     _requestFrame();
   }

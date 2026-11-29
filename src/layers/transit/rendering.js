@@ -466,13 +466,13 @@ export function createRendering({ state, services, parts }) {
    * @param {object[]} cells
    */
   function sampleMeshFloors(cells) {
-    if (!sampleMeshFloorCells) return;
-    const sets = setIds();
-    for (let i = 0; i < cells.length; i += 8)
-      sampleMeshFloorCells(state._viewer, cells.slice(i, i + 8), {
-        sets,
-        ...viewerSubpoint(),
-      });
+    if (!sampleMeshFloorCells || !cells.length) return;
+    // One call: the sampler spreads its reads over frames, and a later call
+    // with the same sets takes the place of what an earlier one has left.
+    sampleMeshFloorCells(state._viewer, cells, {
+      sets: setIds(),
+      ...viewerSubpoint(),
+    });
   }
 
   /**
