@@ -110,22 +110,18 @@ export function createRendering({
    * of the probe so it cannot land on an aircraft instead of the pavement.
    * @param {Array<{lat: number, lon: number}>} points
    * @param {number|null} viewerLat @param {number|null} viewerLon
-   * @param {Array<{lat: number, lon: number}>} [refused] - Filled with the
-   *   points the mesh gate refused against a known DEM floor.
-   * @returns {Array<{lat: number, lon: number}>|undefined} The points probed
-   *   that kept no reading.
+   * @param {{onMissed?: Function, onRefused?: Function}} [reports] - The
+   *   sampler's reports of probes that kept no reading and of readings its
+   *   gate refused against a known DEM floor; they can come frames later.
    */
-  function _sampleMeshFloor(points, viewerLat, viewerLon, refused) {
-    return services.meshFloor.sampleMeshFloorCells(
-      flightState._viewer,
-      points,
-      {
-        sets: models._groundSampleExclusions().sets,
-        viewerLat,
-        viewerLon,
-        refused,
-      },
-    );
+  function _sampleMeshFloor(points, viewerLat, viewerLon, reports = {}) {
+    services.meshFloor.sampleMeshFloorCells(flightState._viewer, points, {
+      sets: models._groundSampleExclusions().sets,
+      viewerLat,
+      viewerLon,
+      onMissed: reports.onMissed,
+      onRefused: reports.onRefused,
+    });
   }
 
   return {

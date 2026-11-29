@@ -401,16 +401,16 @@ export function createFlightSnapshotRenderer({
     // per cell, budget-capped, viewer-proximate, google-3d regime only). Own
     // billboards/models are excluded so a vertical probe can't land on an
     // aircraft instead of the pavement.
-    const refused = [];
-    tracking._refloorTrail(
-      rendering._sampleMeshFloor(
-        floorBatch.mesh,
-        viewerLatDeg,
-        viewerLonDeg,
-        refused,
-      ),
-      refused,
+    // The probes are spread over the frames after this poll; what they
+    // miss or the gate refuses reaches the history's cells through the
+    // batch's reports, and readings they take are drawn on the next poll.
+    rendering._sampleMeshFloor(
+      floorBatch.mesh,
+      viewerLatDeg,
+      viewerLonDeg,
+      floorBatch,
     );
+    tracking._refloorTrail();
 
     // Round 5: the grounded exact-key warm that used to live here is gone —
     // see the note where _warmGroundedAircraftSurfaceCache was removed. The

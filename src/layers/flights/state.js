@@ -175,7 +175,7 @@ export function createFlightState({ source, services }) {
 
   flightState._trailFixes = [];
 
-  /** @type {{current: () => boolean, refloor: (missed?: Array<{lat: number, lon: number}>, options?: {force?: boolean}) => boolean, floorCells: (viewerLat: number|null, viewerLon: number|null) => {mesh: Array<{lat: number, lon: number}>, cold: Array<{lat: number, lon: number}>}}|null}
+  /** @type {{current: () => boolean, refloor: (options?: {force?: boolean}) => boolean, floorCells: (viewerLat: number|null, viewerLon: number|null, points?: Array<{lat: number, lon: number}>) => {mesh: Array<{lat: number, lon: number}>, cold: Array<{lat: number, lon: number}>, onMissed: (point: {lat: number, lon: number}) => void, onRefused: (point: {lat: number, lon: number}) => void}}|null}
    *  The tracked history's floor handle: the cells a poll adds to its floor
    *  batch, and the re-floor it runs after (`_backfillTrail`). */
 

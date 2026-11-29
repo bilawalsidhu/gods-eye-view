@@ -804,8 +804,6 @@ export function createTracking({
     const missedAt = new Map();
     /** @type {Map<string, number>} Cell → probes the mesh gate refused. */
     const refusals = new Map();
-    /** @type {Set<string>} The cells this poll offered the sampler. */
-    let offered = new Set();
     const cellKey = (lat, lon) => {
       const cell = coarseFloorCoord(lat, lon);
       return `${cell.lat},${cell.lon}`;
@@ -818,16 +816,26 @@ export function createTracking({
       }
       return waypoint;
     };
-    const refloor = (missed = [], { force = false, refused = [] } = {}) => {
+    // The sampler's reports for one poll's batch, which can come frames
+    // after the poll (its probes are spread over frames): bound to that
+    // poll's offered cells and count, so a late report lands in its own
+    // cell, and dropped once tracking has moved on or the layer stopped. A
+    // point in a cell this poll did not offer (a contact's) is not the
+    // history's.
+    const reportsFor = (offered, poll) => ({
+      onMissed: ({ lat, lon }) => {
+        const key = cellKey(lat, lon);
+        if (current() && offered.has(key))
+          missedAt.set(key, Math.max(missedAt.get(key) ?? -Infinity, poll));
+      },
+      onRefused: ({ lat, lon }) => {
+        const key = cellKey(lat, lon);
+        if (current() && offered.has(key))
+          refusals.set(key, (refusals.get(key) ?? 0) + 1);
+      },
+    });
+    const refloor = ({ force = false } = {}) => {
       if (!current()) return false;
-      for (const { lat, lon } of missed ?? []) {
-        const key = cellKey(lat, lon);
-        if (offered.has(key)) missedAt.set(key, pollCount);
-      }
-      for (const { lat, lon } of refused ?? []) {
-        const key = cellKey(lat, lon);
-        if (offered.has(key)) refusals.set(key, (refusals.get(key) ?? 0) + 1);
-      }
       // On a globe stack with every floor known nothing can move it.
       if (!force && !onMesh && !meshFloorPreferred() && shown.cold === 0)
         return false;
@@ -881,12 +889,13 @@ export function createTracking({
     // (a later pass high over the field) comes first.
     const floorCells = (viewerLat, viewerLon, points = []) => {
       pollCount += 1;
-      offered = new Set();
+      const offered = new Set();
       const mesh = [];
       const cold = [];
+      const reports = reportsFor(offered, pollCount);
       const preferred = meshFloorPreferred();
       const wantCold = shown.cold > 0;
-      if (!preferred && !wantCold) return { mesh, cold };
+      if (!preferred && !wantCold) return { mesh, cold, ...reports };
       const reach = Number.isFinite(viewerLat) && Number.isFinite(viewerLon);
       // Cells settled for the mesh list, starting with the ones the contacts
       // of this poll are in: those are theirs to probe.
@@ -937,12 +946,12 @@ export function createTracking({
         mesh.push({ lat, lon });
         offered.add(key);
       }
-      return { mesh, cold };
+      return { mesh, cold, ...reports };
     };
     flightState._trailFloor = { current, refloor, floorCells };
     if (floorLookup?.late) {
       await floorLookup.late;
-      refloor([], { force: true });
+      refloor({ force: true });
     }
   }
 
@@ -951,10 +960,14 @@ export function createTracking({
    * DEM warm (the contacts' points, then the history's cold cells), `mesh`
    * for the mesh sampler (the history's first TRAIL_FLOOR_PROBE_SHARE cells
    * ahead of the contacts' points, so a busy airport cannot starve it, and
-   * the rest of its cells after them; never a cell a contact is in).
+   * the rest of its cells after them; never a cell a contact is in), and,
+   * with the history in it, the sampler's `onMissed` / `onRefused` reports
+   * for this poll's cells.
    * @param {Array<{lat: number, lon: number}>} points - The contacts' cells.
    * @param {number|null} viewerLat @param {number|null} viewerLon - Viewer subpoint.
-   * @returns {{warm: Array<{lat: number, lon: number}>, mesh: Array<{lat: number, lon: number}>}}
+   * @returns {{warm: Array<{lat: number, lon: number}>, mesh: Array<{lat: number, lon: number}>,
+   *   onMissed?: (point: {lat: number, lon: number}) => void,
+   *   onRefused?: (point: {lat: number, lon: number}) => void}}
    */
   function _floorBatch(points, viewerLat, viewerLon) {
     const floor = flightState._trailFloor;
@@ -964,6 +977,8 @@ export function createTracking({
     if (!trail?.mesh.length && !trail?.cold.length)
       return { warm: points, mesh: points };
     return {
+      onMissed: trail.onMissed,
+      onRefused: trail.onRefused,
       warm: trail.cold.length ? points.concat(trail.cold) : points,
       mesh: trail.mesh.length
         ? trail.mesh
@@ -974,16 +989,13 @@ export function createTracking({
   }
 
   /**
-   * After a poll has sampled the floor: floor the tracked history again if
-   * the floor under it changed.
-   * @param {Array<{lat: number, lon: number}>} [missed] - Points the sampler
-   *   probed and kept no reading for.
-   * @param {Array<{lat: number, lon: number}>} [refused] - Those of them the
-   *   mesh gate refused against a known DEM floor.
+   * After a poll has asked for the floor: floor the tracked history again if
+   * the floor under it changed (mesh readings taken in the frames after a
+   * poll are drawn on the next one).
    * @returns {boolean} Whether the history was redrawn.
    */
-  function _refloorTrail(missed, refused) {
-    return flightState._trailFloor?.refloor(missed, { refused }) ?? false;
+  function _refloorTrail() {
+    return flightState._trailFloor?.refloor() ?? false;
   }
 
   /**

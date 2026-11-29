@@ -2563,7 +2563,13 @@ the same way; a cell keeps at most sixteen). A read answers from the cell's
 reading nearest the asked point, so a viaduct and the street beside it in one
 cell keep their own heights; two readings within about 5 m of each other keep
 the lower. A spot refused only because the cell's DEM prior was cold is tried
-again later. Transit offers the sampler the latest point of each vehicle's path
+again later. A call takes at most 40 probes, the first at once and the rest
+one a frame (all at once without `requestAnimationFrame`), and a caller's next
+call (known by its `sets`) takes the place of what its last one left. A caller
+hears of its probes through `onMissed` (a point that kept no reading: no tiles
+loaded there, or refused by the gate) and `onRefused` (a reading the gate
+refused against a known DEM prior, never one refused while the prior was cold),
+each called as its probe is taken, on the call or a later frame. Transit offers the sampler the latest point of each vehicle's path
 in a cell (its newest fix in its own cell), and the grounded-flight display
 clamp reads at the contact, held inside its sticky cell. Before this, one probe
 at the cell's centre latched for the session, so a centre on a roof lifted
@@ -2676,12 +2682,15 @@ reads it where the contact is), one with its centre beyond the sampler's 15 km f
 camera, or one whose probe kept no reading in the last 4 polls is skipped, so older
 cells of a long taxi get their turn; once the mesh gate has refused 3 probes in a cell
 against a known DEM floor, the history stops offering that cell while the flight stays
-selected (a probe that found no tiles loaded does not count); a later
+selected (a probe that found no tiles loaded, or a cold DEM floor, does not count). The
+sampler reports each probe as it is taken, in the frames after the poll; a report
+counts for the cell of the poll that offered it, and none reaches a trail that has
+been cleared or another aircraft's; a later
 pass high over a cell does not hide the ground waypoint under it. The history is
 built again, ahead of
 the live reports, whenever the floor under it moves a vertex by more than 0.25 m: a
-floor lookup that outlasted its 1.2 s wait, a cold cell a poll found, or a poll's mesh
-readings. Vertices that did not move keep their positions, so their lines are not
+floor lookup that outlasted its 1.2 s wait, a cold cell a poll found, or mesh
+readings (taken in the frames after a poll, they are drawn on the next poll). Vertices that did not move keep their positions, so their lines are not
 drawn again; nothing is redone while nothing new lands, on a globe stack with every
 floor known the poll skips the history, and it never touches a trail once another
 aircraft has been selected or the trail cleared. Only the newest 2,000 waypoints are

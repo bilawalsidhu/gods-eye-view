@@ -726,14 +726,13 @@ function assertTaxiOnDeck({ flightState, trail }, groundFloor) {
 function poll(harness, groundFloor, { contacts = [], meshM = null } = {}) {
   const batch = harness.tracking._floorBatch(contacts, VIEWER.lat, VIEWER.lon);
   groundFloor.warmGroundFloor(batch.warm);
-  const missed = [];
   if (meshM != null)
     for (const point of batch.mesh)
       if (
         !groundFloor.reportValidatedMeshFloorCell(point.lat, point.lon, meshM)
       )
-        missed.push(point);
-  return { batch, redrawn: harness.tracking._refloorTrail(missed) };
+        batch.onMissed?.(point);
+  return { batch, redrawn: harness.tracking._refloorTrail() };
 }
 
 test('a departure history with a cold floor draws nothing at sea level and breaks where the height is unknown', async () => {
@@ -977,22 +976,23 @@ test('a long taxi has its older cells offered once the newer ones are read, and 
   const first = harness.tracking._floorBatch([], VIEWER.lat, VIEWER.lon);
   assert.deepEqual(cells(first), rowCells.slice(30).reverse());
   const missed = first.mesh.slice(0, 8);
+  for (const point of missed) first.onMissed(point);
   for (const point of first.mesh.slice(8))
     groundFloor.reportValidatedMeshFloorCell(point.lat, point.lon, FIELD_M);
-  harness.tracking._refloorTrail(missed);
+  harness.tracking._refloorTrail();
 
   // Next: the 30 older cells; the missed ones wait their turn.
   const second = harness.tracking._floorBatch([], VIEWER.lat, VIEWER.lon);
   assert.deepEqual(cells(second), rowCells.slice(0, 30).reverse());
   for (const point of second.mesh)
     groundFloor.reportValidatedMeshFloorCell(point.lat, point.lon, FIELD_M);
-  harness.tracking._refloorTrail([]);
+  harness.tracking._refloorTrail();
 
   // Polls later the missed cells are offered again.
   let again = [];
   for (let i = 0; i < 10 && !again.length; i++) {
     again = cells(harness.tracking._floorBatch([], VIEWER.lat, VIEWER.lon));
-    harness.tracking._refloorTrail([]);
+    harness.tracking._refloorTrail();
   }
   assert.deepEqual(again, missed.map(cellOf));
 });
@@ -1022,9 +1022,11 @@ test('at a busy airport the history is probed on the first poll, and the contact
   await settle();
 
   const batch = harness.tracking._floorBatch(contacts, VIEWER.lat, VIEWER.lon);
-  const missed = sampler.sampleMeshFloorCells(viewer, batch.mesh, {
+  sampler.sampleMeshFloorCells(viewer, batch.mesh, {
     viewerLat: VIEWER.lat,
     viewerLon: VIEWER.lon,
+    onMissed: batch.onMissed,
+    onRefused: batch.onRefused,
   });
   const trailCells = new Set(
     DEPARTURE_ROWS.slice(0, 3).map(([, lat, lon]) => cellOf({ lat, lon })),
@@ -1032,7 +1034,7 @@ test('at a busy airport the history is probed on the first poll, and the contact
   const trailProbes = asked.filter((cell) => trailCells.has(cell)).length;
   assert.equal(trailProbes, 3);
   assert.equal(asked.length, 40);
-  assert.equal(harness.tracking._refloorTrail(missed), true);
+  assert.equal(harness.tracking._refloorTrail(), true);
   assertTaxiOnDeck(harness, groundFloor);
 });
 
@@ -1329,9 +1331,18 @@ test('a floor service without the mesh members still takes the poll floor work',
 /**
  * The real mesh sampler over a drawn surface that reads `heightAt(point)`
  * (null where no tiles are loaded), with every probed point in `asked`.
+ * With `framed`, the sampler spreads its probes over frames the test runs
+ * with `runFrames`; without, a call takes them all at once.
  */
-function meshFixture(groundFloor, heightAt) {
-  const sampler = createMeshFloorSampler({ groundFloor });
+function meshFixture(groundFloor, heightAt, { framed = false } = {}) {
+  const frames = [];
+  const sampler = createMeshFloorSampler({
+    groundFloor,
+    requestFrame: framed ? (fn) => frames.push(fn) : null,
+  });
+  const runFrames = () => {
+    while (frames.length) frames.shift()();
+  };
   const asked = [];
   const viewer = { isDestroyed: () => false };
   bindRenderer(viewer, {
@@ -1354,15 +1365,16 @@ function meshFixture(groundFloor, heightAt) {
       VIEWER.lon,
     );
     groundFloor.warmGroundFloor(batch.warm);
-    const refused = [];
-    const missed = sampler.sampleMeshFloorCells(viewer, batch.mesh, {
+    sampler.sampleMeshFloorCells(viewer, batch.mesh, {
+      sets: ['flights'],
       viewerLat: VIEWER.lat,
       viewerLon: VIEWER.lon,
-      refused,
+      onMissed: batch.onMissed,
+      onRefused: batch.onRefused,
     });
-    return { batch, redrawn: harness.tracking._refloorTrail(missed, refused) };
+    return { batch, redrawn: harness.tracking._refloorTrail() };
   };
-  return { asked, meshPoll };
+  return { asked, meshPoll, runFrames };
 }
 
 test('the mesh is never read under a low waypoint in the air, and a cell a contact is in is read where the contact is', async () => {
@@ -1414,6 +1426,57 @@ test('a cell whose probes the mesh gate keeps refusing is given up after a few t
   await settle();
   for (let i = 0; i < 12 * TRAIL_FLOOR_RETRY_POLLS; i++) meshPoll(harness);
   assert.equal(asked.length, TRAIL_FLOOR_MAX_REFUSALS);
+});
+
+test('refusals taken in the frames after a poll count for their own cell, and none reach a stopped trail', async () => {
+  const rows = [
+    [T0_S, 50.03, 8.54, null, 90, true],
+    [T0_S + 20, 50.031, 8.54, null, 90, true],
+  ];
+  const { groundFloor } = floorFixture({ floorM: DEM_UNDER_DECK_M });
+  const { asked, meshPoll, runFrames } = meshFixture(groundFloor, () => 400, {
+    framed: true,
+  });
+  const harness = historyHarness(rows, groundFloor);
+  harness.tracking._startTrail('abc123');
+  await settle();
+  // The newest cell is probed with the poll, the older one on the next frame.
+  meshPoll(harness);
+  assert.deepEqual(asked.map(cellOf), ['50.031,8.540']);
+  runFrames();
+  assert.deepEqual(asked.map(cellOf), ['50.031,8.540', '50.030,8.540']);
+  for (let i = 0; i < 12 * TRAIL_FLOOR_RETRY_POLLS; i++) {
+    meshPoll(harness);
+    runFrames();
+  }
+  for (const cell of ['50.030,8.540', '50.031,8.540'])
+    assert.equal(
+      asked.filter((point) => cellOf(point) === cell).length,
+      TRAIL_FLOOR_MAX_REFUSALS,
+      cell,
+    );
+
+  // A poll's probes left for later frames when tracking stops: they land
+  // on nothing, and nothing is drawn again.
+  const rows2 = rows.map(([t, lat, ...rest]) => [t, lat + 0.002, ...rest]);
+  const second = historyHarness(rows2, groundFloor);
+  second.tracking._startTrail('abc123');
+  await settle();
+  const before = asked.length;
+  meshPoll(second);
+  second.tracking._destroyTrail();
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = (...args) => warnings.push(args);
+  try {
+    runFrames();
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(asked.length, before + 2, 'the sampler still walks the batch');
+  assert.deepEqual(warnings, [], 'the late reports fail nowhere');
+  assert.equal(second.flightState._trailFloor, null);
+  assert.deepEqual(second.flightState._trailFixes, []);
 });
 
 test('a cell whose tiles have not loaded yet is still asked again', async () => {
