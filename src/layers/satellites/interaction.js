@@ -90,9 +90,21 @@ export function createInteraction({
       };
       if (parts.rendering._hitIsTracked(hit)) return followSelected();
 
-      // A satellite dot (its item id is the NORAD catalog number). A click
-      // selects and centres it once; it does not follow it
-      // (src/data/clickSelect.js).
+      // A satellite dot or view-sheet sprite (item id is the NORAD catalog
+      // number). Clicking the tracked satellite's sprite follows on second
+      // click; clicking another selects and centres it once.
+      const spriteNorad = parts.viewSprites?._hitSpriteId?.(hit) ?? null;
+      if (spriteNorad !== null) {
+        if (spriteNorad === layerState._trackedNorad) return followSelected();
+        if (layerState._catalog.has(spriteNorad)) {
+          parts.tracking._cancelPendingTrackingRestore();
+          parts.tracking._trackSatellite(spriteNorad, {
+            origin: 'user',
+            follow: false,
+          });
+          return;
+        }
+      }
       const noradId = parts.rendering._hitPointId(hit);
       if (noradId !== null && layerState._catalog.has(noradId)) {
         parts.tracking._cancelPendingTrackingRestore();

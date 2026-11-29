@@ -26,7 +26,10 @@ export function createLabels({ state: layerState, services, parts, source }) {
         far: 30_000_000,
         farValue: 0.4,
       },
-      gapPx: 14,
+      gapPx: (() => {
+        const spritePx = parts.viewSprites?._issSpritePx?.();
+        return spritePx ? Math.round(spritePx / 2 + 4) : 14;
+      })(),
       verticalOnly: true,
       placement: 'above',
       edgeFade: 'keyhole',

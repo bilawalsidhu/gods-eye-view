@@ -1,4 +1,4 @@
-import { toCartographicRadians } from '../../geo/ellipsoid.js';
+import { fromDegrees, toCartographicRadians } from '../../geo/ellipsoid.js';
 import { PI_OVER_TWO } from '../../geo/vector.js';
 import { formatNumber, isolate, onLocaleChange, t } from '../../i18n/index.js';
 import { cameraOf } from '../../render/rendererOf.js';
@@ -407,7 +407,7 @@ export function createPanel({ state: layerState, parts }) {
     const range = missionHoverPreviewRange(camera.pose().height);
     layerState._cameraReleased = false;
     camera.flyToBounds(
-      { center: { lon: launch.lon, lat: launch.lat }, radius: 0 },
+      { center: fromDegrees(launch.lon, launch.lat), radius: 0 },
       {
         offset: { heading: 0, pitch: -PI_OVER_TWO, range },
         durationS: 0.8,

@@ -2,6 +2,7 @@
 // and publishes them to subscribers; Core's mission components render them.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { fromDegrees } from '../../geo/ellipsoid.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { createPanel } from './panel.js';
 import { createState } from './state.js';
@@ -108,7 +109,7 @@ test('an unchanged roster keeps its view and the preview; a changed one drops it
   assert.equal(views.length, published);
   assert.equal(state._hoveredRosterLaunchId, 'b');
   await new Promise((resolve) => setTimeout(resolve, 160));
-  assert.deepEqual(calls.at(-1), ['preview', { lon: -80.6, lat: 28.5 }]);
+  assert.deepEqual(calls.at(-1), ['preview', fromDegrees(-80.6, 28.5)]);
   state._launches = [launch('b'), launch('a')];
   panel.renderMissionRoster();
   assert.equal(state._hoveredRosterLaunchId, null);

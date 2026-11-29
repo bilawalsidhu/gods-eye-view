@@ -1,5 +1,6 @@
 import { drawOf } from '../../render/rendererOf.js';
 import { cssColor } from '../../render/color.js';
+import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { distance } from '../../geo/vector.js';
 import { classifyTrain, getRegisteredRailFeed } from '../../data/railFeeds.js';
@@ -116,7 +117,14 @@ export function createRouteDisplay({
 
   /** A set of draped lines, never picked. */
   function lineSet(id) {
-    return draw()?.lines({ id, pickable: false, show: false }) ?? null;
+    return (
+      draw()?.lines({
+        id,
+        pickable: false,
+        show: false,
+        drawOrder: TRAIL_DRAW_ORDER,
+      }) ?? null
+    );
   }
 
   // ---------------------------------------------------------------------------

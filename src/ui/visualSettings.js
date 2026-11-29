@@ -49,8 +49,10 @@ import {
   setCyberSonarEnabled,
 } from '../cyberSonar.js';
 import {
+  DEFAULT_HUD_STYLE,
   isLegacySonarHudLayout,
   LEGACY_SONAR_HUD_LAYOUTS,
+  normalizeHudStyle,
 } from '../hudLayouts.js';
 const DETECTION_ALLOCATION_STORAGE_KEY = 'gev:detection-allocation:v1';
 
@@ -241,6 +243,7 @@ export class VisualSettings {
     // initial markup stands.
     this._hudVisibleShown = null;
     this._hudVariantShown = null;
+    this._hudStyleShown = DEFAULT_HUD_STYLE;
     this._sonarShown = null;
     // What the Scope and Celestial controls show; null until first set.
     this._scopeEnabledShown = null;
@@ -513,7 +516,11 @@ export class VisualSettings {
       bloom: { active: this.bloomEnabled, intensity: this.bloomIntensityPct },
       sharpen: { active: this.sharpenEnabled, intensity: this._sharpenPct },
       detection: this._presentDetection(),
-      hud: { visible: this._hudVisibleShown, variant: this._hudVariantShown },
+      hud: {
+        visible: this._hudVisibleShown,
+        variant: this._hudVariantShown,
+        style: this._hudStyleShown ?? DEFAULT_HUD_STYLE,
+      },
       sonar: this._sonarShown,
       scope: {
         enabled: this._scopeEnabledShown,
@@ -743,6 +750,19 @@ export class VisualSettings {
     this._publishDisplay();
     this._syncCyberSonarControl();
     this._syncShareState();
+    this._scheduleAdaptivePanelLayout({ settle: true });
+  }
+
+  /**
+   * Switch the HUD visual style theme and update the Display selector.
+   * @param {string} styleName - One of `'dual-reg'`, `'vault'`, `'dual-bezel'`, `'classic'`.
+   */
+  _setHudStyle(styleName) {
+    if (!styleName) return;
+    this.hud?.setHudStyle?.(styleName);
+    this._hudStyleShown =
+      this.hud?.getHudStyle?.() ?? normalizeHudStyle(styleName);
+    this._publishDisplay();
     this._scheduleAdaptivePanelLayout({ settle: true });
   }
 
@@ -1625,6 +1645,7 @@ export class VisualSettings {
   _syncHudControls() {
     this._hudVisibleShown = Boolean(this.hud.visible);
     this._hudVariantShown = this.hud.getVariant();
+    this._hudStyleShown = this.hud.getHudStyle?.() ?? DEFAULT_HUD_STYLE;
     this._publishDisplay();
     this._scheduleAdaptivePanelLayout({ settle: true });
   }

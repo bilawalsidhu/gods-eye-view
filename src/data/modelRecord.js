@@ -98,7 +98,7 @@ export function placeModel(record, position, heading) {
  * @param {Float64Array|number[]} out
  * @returns {Float64Array|number[]} `out`.
  */
-function headingFrame(origin, heading, out) {
+export function headingFrame(origin, heading, out) {
   const enu = eastNorthUp(origin);
   const c = Math.cos(heading);
   const s = Math.sin(heading);

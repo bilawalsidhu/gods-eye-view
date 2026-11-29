@@ -89,6 +89,7 @@ test('Cesium’s logo is off the map and CesiumJS is in the list, until disposed
       text: 'CesiumJS',
       href: 'https://cesium.com/cesiumjs/',
       inline: false,
+      catalog: true,
     },
   ]);
   t.part.dispose();

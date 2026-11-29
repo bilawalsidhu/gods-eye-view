@@ -381,6 +381,7 @@ export function fleetModelSpec(set, name, length, { beam } = {}) {
     category: model.category,
     icon: model.icon,
     length: model.length * scaleXYZ[0],
+    beam: (model.beam || 0) * scaleXYZ[1],
     scale: scaleXYZ[0],
     scaleXYZ: Object.freeze(scaleXYZ),
     clearanceM: model.clearance * scaleXYZ[2],

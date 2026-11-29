@@ -49,6 +49,7 @@ export function createLifecycle({
       clearFocusTarget('satellites');
       for (const model of parts.stationModels ?? [])
         model._destroyStationModel();
+      parts.viewSprites?._destroy?.();
       layerState._viewer = viewer;
       layerState._catalog = new Map();
       layerState._points = new Map();
@@ -107,17 +108,14 @@ export function createLifecycle({
           layerState._params.showPoints,
         ),
       );
-      // Orbit rings + persistent ISS host label — show them; the ISS's ring
-      // follows its class (and its tracking).
+      // Orbit rings + persistent ISS host label — show them.
       for (const noradId of layerState._orbitPaths.keys())
         parts.rendering._setOrbitPathShown(
           noradId,
-          noradId === ISS_NORAD
-            ? parts.controls._issOrbitVisible()
-            : parts.controls.satelliteVisualsVisible(
-                layerState._enabled,
-                layerState._params.showOrbits,
-              ),
+          parts.controls.satelliteVisualsVisible(
+            layerState._enabled,
+            layerState._params.showOrbits,
+          ),
         );
       parts.labels._syncIssOverlay();
       // Re-attach input handlers and preRender propagation
@@ -187,6 +185,7 @@ export function createLifecycle({
       layerState._overlayHost.setVisible(ISS_OVERLAY_SOURCE_ID, false);
       for (const model of parts.stationModels ?? [])
         model._destroyStationModel();
+      parts.viewSprites?._destroy?.();
       parts.stationPanel._destroyStationPanel();
       // The dots', tracked dot's and rings' sets are disposed of
       parts.rendering._detach(viewer);
