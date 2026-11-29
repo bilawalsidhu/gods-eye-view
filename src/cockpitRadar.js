@@ -14,7 +14,7 @@ import { greatCircleMeters } from './geoDistance.js';
 export const METRES_PER_NM = 1852;
 
 /** The radar's range steps in nautical miles, shortest first. */
-export const RADAR_RANGES_NM = Object.freeze([3, 6, 12, 24]);
+export const RADAR_RANGES_NM = Object.freeze([1, 3, 6, 12, 24]);
 
 /** The range the radar opens on. */
 export const DEFAULT_RADAR_RANGE_NM = 3;
@@ -35,13 +35,18 @@ export function radarRangeNm(rangeNm) {
 }
 
 /**
- * The range after this one; the longest range wraps to the shortest.
+ * The range `step` steps on from this one, wrapping at either end: the
+ * longest range steps forward to the shortest, the shortest back to the
+ * longest.
  * @param {number} rangeNm Current range in nautical miles.
- * @returns {number} The next range step.
+ * @param {number} [step=1] Steps to move; negative steps back.
+ * @returns {number} The range step reached.
  */
-export function nextRadarRange(rangeNm) {
+export function nextRadarRange(rangeNm, step = 1) {
+  const count = RADAR_RANGES_NM.length;
   const index = RADAR_RANGES_NM.indexOf(radarRangeNm(rangeNm));
-  return RADAR_RANGES_NM[(index + 1) % RADAR_RANGES_NM.length];
+  const by = Number.isInteger(step) ? step : 1;
+  return RADAR_RANGES_NM[(((index + by) % count) + count) % count];
 }
 
 /**
@@ -78,11 +83,12 @@ const round4 = (value) => Math.round(value * 1e4) / 1e4;
  *   Own ship position and the heading the radar is drawn up from.
  * @param {Array<{id: string, name?: string, latitude: number,
  *   longitude: number, course?: number|null, color?: string,
- *   stale?: boolean}>} contacts Nearby vessels.
+ *   stale?: boolean, typeLabel?: string}>} contacts Nearby vessels.
  * @param {{rangeNm?: number, maxCount?: number}} [options]
  * @returns {Array<{id: string, name: string, x: number, y: number,
  *   distanceNm: number, relativeBearingDeg: number,
- *   relativeCourseDeg: number|null, color: string, stale: boolean}>}
+ *   relativeCourseDeg: number|null, color: string, stale: boolean,
+ *   typeLabel: string}>} `typeLabel` is the type as worded, '' unknown.
  *   relativeBearingDeg and relativeCourseDeg are clockwise from the bow in
  *   [-180, 180).
  */
@@ -130,6 +136,7 @@ export function projectRadarContacts(own, contacts, options = {}) {
         : null,
       color: contact.color || '',
       stale: contact.stale === true,
+      typeLabel: String(contact.typeLabel || ''),
     });
   }
   projected.sort((a, b) => a.distanceNm - b.distanceNm);

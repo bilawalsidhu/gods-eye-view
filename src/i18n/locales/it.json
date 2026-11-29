@@ -2842,7 +2842,6 @@
   "LOOK {elevation}": "VISTA {elevation}",
   "Estimated destination direction": "Direzione stimata della destinazione",
   "DEST ---°": "DEST ---°",
-  "BRIDGE WINDOW · FWD": "FINESTRA PLANCIA · AVANTI",
   "OPTICAL PLANE · 01": "PIANO OTTICO · 01",
   "HEADING HOLD · AIS": "BLOCCO PRUA · AIS",
   "NO HEADING · AIS": "PRUA N/D · AIS",
@@ -2884,6 +2883,7 @@
     "other": "{count} CONTATTI"
   },
   "Radar range {range}. Select for the next range.": "Portata radar {range}. Seleziona per passare alla portata successiva.",
+  "Radar range {range}. Click for the next range, right-click for the previous one.": "Portata radar {range}. Fai clic per la portata successiva, clic destro per quella precedente.",
   "Bridge radar": "Radar di plancia",
   "Contact navigation": "Navigazione contatti",
   "CONTEXT ONLY": "SOLO CONTESTO",

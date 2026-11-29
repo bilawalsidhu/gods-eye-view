@@ -817,7 +817,6 @@
   "Exit bridge view": "Выйти с мостика",
   "Exit orbital view": "Выйти из орбитального вида",
   "Estimated destination direction": "Расчётное направление на пункт назначения",
-  "BRIDGE WINDOW · FWD": "ОКНО МОСТИКА · ПО НОСУ",
   "OPTICAL PLANE · 01": "ОПТИЧЕСКАЯ ПЛОСКОСТЬ · 01",
   "HEADING HOLD · AIS": "УДЕРЖАНИЕ КУРСА · AIS",
   "NO HEADING · AIS": "НЕТ КУРСА · AIS",
@@ -894,6 +893,7 @@
     "other": "{count} КОНТАКТА"
   },
   "Radar range {range}. Select for the next range.": "Шкала дальности радара {range} — выберите, чтобы перейти к следующей шкале.",
+  "Radar range {range}. Click for the next range, right-click for the previous one.": "Шкала дальности радара {range} — щёлкните, чтобы перейти к следующей шкале, или щёлкните правой кнопкой, чтобы вернуться к предыдущей.",
   "Bridge radar": "Радар ходового мостика",
   "Show the globe without a visual filter.": "Показывает глобус без визуального фильтра.",
   "Emulate a green phosphor CRT with scanlines and screen curvature.": "Имитирует CRT-экран с зелёным люминофором, строками развёртки и кривизной экрана.",

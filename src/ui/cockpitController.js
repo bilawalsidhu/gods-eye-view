@@ -83,6 +83,7 @@ import {
   startBriefRotation,
   stopBriefRotation,
   updateLocalPosition,
+  updateLocalFields,
   maybeRefreshRegionalBrief,
   renderRegionalBriefStatus,
   renderRegionalBrief,
@@ -391,10 +392,16 @@ export class CockpitViewController {
     this._listen(window, 'gev:cockpit-weather-state', (event) => {
       this.syncWeatherToggle(event?.detail?.enabled !== false);
     });
-    // The radar mounts only on a bridge, so its range button is delegated.
+    // The radar mounts only on a bridge, so its range button is delegated:
+    // a click steps to the next range, a right-click back to the previous.
     this._listen(document, 'click', (event) => {
       if (event.target?.closest?.('#cockpit-radar-range'))
         this.cycleRadarRange();
+    });
+    this._listen(document, 'contextmenu', (event) => {
+      if (!event.target?.closest?.('#cockpit-radar-range')) return;
+      event.preventDefault();
+      this.cycleRadarRange(-1);
     });
     // The look-ahead button shows only on a turned bridge view; delegated.
     this._listen(document, 'click', (event) => {
@@ -650,9 +657,12 @@ export class CockpitViewController {
   updateRadar(info) {
     return updateRadar.call(this, info);
   }
-  /** Step the bridge radar to its next range and redraw it at once. */
-  cycleRadarRange() {
-    this.radarRangeNm = nextRadarRange(this.radarRangeNm);
+  /**
+   * Step the bridge radar's range and redraw it at once.
+   * @param {number} [step=1] 1 for the next range, -1 for the previous one.
+   */
+  cycleRadarRange(step = 1) {
+    this.radarRangeNm = nextRadarRange(this.radarRangeNm, step);
     if (this.active && this.subjectKind === 'vessel' && this.lastSubjectInfo)
       this.updateRadar(this.lastSubjectInfo);
   }
@@ -753,6 +763,9 @@ export class CockpitViewController {
   }
   updateLocalPosition(info) {
     return updateLocalPosition.call(this, info);
+  }
+  updateLocalFields(own, nowMs) {
+    return updateLocalFields.call(this, own, nowMs);
   }
   maybeRefreshRegionalBrief(info) {
     return maybeRefreshRegionalBrief.call(this, info);

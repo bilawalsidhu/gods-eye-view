@@ -82,6 +82,8 @@ function leaveSignals() {
           <div><span>{{ t('WIND') }}</span><strong id="cockpit-local-wind">{{ b.local.wind }}</strong><small id="cockpit-local-wind-direction">{{ b.local.windDirection }}</small></div>
           <div><span>{{ t('SKY') }}</span><strong id="cockpit-local-condition">{{ b.local.condition }}</strong><small id="cockpit-local-cloud">{{ b.local.cloud }}</small></div>
           <div><span>{{ t('PRECIP') }}</span><strong id="cockpit-local-precipitation">{{ b.local.precipitation }}</strong><small>{{ t('MM') }}</small></div>
+          <!-- The field layers that are on, read where the subject is. -->
+          <div v-for="field in b.fields" :key="field.id" class="cockpit-local-field" :data-layer-id="field.id"><span>{{ field.name }}</span><strong>{{ field.value }}</strong><small v-if="field.detail">{{ field.detail }}</small></div>
         </div>
         <a class="cockpit-weather-credit" href="https://open-meteo.com/" target="_blank" rel="noopener">{{ t('Weather data by Open-Meteo.com') }}</a>
       </section>

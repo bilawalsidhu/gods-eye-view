@@ -1,7 +1,7 @@
 import { distance } from '../../geo/vector.js';
 import { t, msg } from '../../i18n/index.js';
 import { vesselCockpitInfo } from './cockpitSubject.js';
-import { vesselTypeCss } from '../../data/vesselLabels.js';
+import { displayVesselType, vesselTypeCss } from '../../data/vesselLabels.js';
 import { greatCircleMeters } from '../../geoDistance.js';
 
 // ingestion.js is a portable export (package.json) and writes English labels
@@ -448,8 +448,9 @@ export function createQueries({
      * @param {number} [maxCount=60] Maximum entries to return.
      * @returns {Array<{ id: string, name: string, latitude: number,
      *   longitude: number, course: number|null, heading: number|null,
-     *   type: string, color: string, stale: boolean }>} Empty while the
-     *   layer is off. A ship with no id has an `unkeyed:` id.
+     *   type: string, typeLabel: string, color: string, stale: boolean }>}
+     *   Empty while the layer is off. A ship with no id has an `unkeyed:`
+     *   id. `typeLabel` is the type as the card words it, '' when unknown.
      */
     getRadarContacts(lat, lon, rangeM, maxCount = 60) {
       const records = state.records.all;
@@ -486,6 +487,7 @@ export function createQueries({
         course: finite(record.course),
         heading: finite(record.heading),
         type: String(record.type || ''),
+        typeLabel: displayVesselType(record.type),
         color: vesselTypeCss(record.type),
         stale: (record.missedRefreshes || 0) > 0,
       }));

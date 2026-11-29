@@ -134,5 +134,9 @@ export function createBriefState() {
       cloud: '—',
       precipitation: '—',
     },
+    // The Local page's field layer readings at the subject (wind, air
+    // quality): `[{id, name, value, detail}]`, kept apart from `local`,
+    // which each regional answer replaces.
+    fields: [],
   };
 }

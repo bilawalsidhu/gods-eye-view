@@ -1901,6 +1901,13 @@ html:not([lang='en']) #cockpit-brief-auto {
   font-size: 6px;
   letter-spacing: 0.07em;
 }
+/* A field layer's reading takes a full row: its values run long. */
+.cockpit-local-grid > .cockpit-local-field {
+  grid-column: 1 / -1;
+}
+.cockpit-local-field strong {
+  font-size: 11px;
+}
 
 .cockpit-weather-credit {
   display: inline-block;
@@ -2096,7 +2103,11 @@ body.cockpit-mode #gev-stories #hPop {
 body.cockpit-mode #left-panel-stack {
   z-index: 147;
   display: flex;
-  top: var(--left-stack-safe-top, var(--left-stack-top));
+  /* Risen to the HUD readout as in the normal view (rail-split.css). */
+  top: calc(
+    var(--left-stack-safe-top, var(--left-stack-top)) +
+      var(--panel-rail-lift, 0px)
+  );
   bottom: var(--left-stack-safe-bottom, 24px);
   height: auto;
   max-height: none;
@@ -2122,8 +2133,8 @@ body.cockpit-mode #intel-hud.active {
   opacity: 0.72;
   visibility: visible;
 }
-body.cockpit-mode #intel-hud .hud-top-left,
-body.cockpit-mode #intel-hud .hud-bottom-left {
+body.cockpit-mode.mobile-shell #intel-hud .hud-top-left,
+body.cockpit-mode.mobile-shell #intel-hud .hud-bottom-left {
   left: clamp(18px, 3vw, 44px);
   transform: scale(0.78);
   transform-origin: left center;
@@ -2134,19 +2145,43 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   transform: scale(0.78);
   transform-origin: right center;
 }
-body.cockpit-mode #intel-hud .hud-top-left,
+body.cockpit-mode.mobile-shell #intel-hud .hud-top-left,
 body.cockpit-mode #intel-hud .hud-top-right {
   top: clamp(104px, 13vh, 138px);
 }
-body.cockpit-mode #intel-hud .hud-bottom-left,
+body.cockpit-mode.mobile-shell #intel-hud .hud-bottom-left,
 body.cockpit-mode #intel-hud .hud-bottom-right {
   bottom: clamp(84px, 11vh, 118px);
 }
-body.cockpit-mode #intel-hud .hud-summary-wrap {
+body.cockpit-mode.mobile-shell #intel-hud .hud-summary-wrap {
   max-width: min(34vw, 380px);
 }
-body.cockpit-mode #intel-hud .hud-summary {
+body.cockpit-mode.mobile-shell #intel-hud .hud-summary {
   font-size: 9px;
+}
+/* On desktop the left column (the HUD's top-left block, Data Layers under it
+   and the coordinates in the bottom-left corner) keeps the normal view's
+   place and size, so nothing on the left moves as a cockpit opens or closes.
+   The Omnibar layout's corner placement (omnibar-dock.css, hud-styles.css)
+   leaves the cockpit out, so its left half is repeated here; the left
+   stack's layout pass then puts Data Layers under the block. */
+body.cockpit-mode:not(.mobile-shell):where(.has-omnibar.dock-has-voice *) {
+  #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
+    .hud-top-left {
+    top: clamp(92px, 10vh, 112px);
+  }
+  #intel-hud[data-hud-style][data-variant='tactical'] .hud-top-left {
+    top: clamp(110px, 12vh, 124px);
+  }
+  #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
+    .hud-top-left
+    .hud-readout:has(> #hud-mode) {
+    display: none;
+  }
+  #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
+    .hud-bottom-left {
+    bottom: max(4.25rem, calc(1rem + var(--credit-line-height, 28px) + 6px));
+  }
 }
 body.cockpit-mode #intel-hud .hud-left-edge {
   left: 22px;

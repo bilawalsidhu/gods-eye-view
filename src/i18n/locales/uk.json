@@ -2920,7 +2920,6 @@
   "LOOK {elevation}": "ПОГЛЯД {elevation}",
   "Estimated destination direction": "Орієнтовний напрямок до пункту призначення",
   "DEST ---°": "ПРИЗН. ---°",
-  "BRIDGE WINDOW · FWD": "ВІКНО МІСТКА · ПО НОСІ",
   "OPTICAL PLANE · 01": "ОПТИЧНА ПЛОЩИНА · 01",
   "HEADING HOLD · AIS": "УТРИМАННЯ КУРСУ · AIS",
   "NO HEADING · AIS": "НЕМАЄ КУРСУ · AIS",
@@ -2964,6 +2963,7 @@
     "other": "{count} КОНТАКТУ"
   },
   "Radar range {range}. Select for the next range.": "Шкала дальності радара {range} — виберіть, щоб перейти до наступної шкали.",
+  "Radar range {range}. Click for the next range, right-click for the previous one.": "Шкала дальності радара {range} — клацніть, щоб перейти до наступної шкали, або клацніть правою кнопкою, щоб повернутися до попередньої.",
   "Bridge radar": "Радар ходового містка",
   "Contact navigation": "Навігація контактами",
   "CONTEXT ONLY": "ЛИШЕ КОНТЕКСТ",

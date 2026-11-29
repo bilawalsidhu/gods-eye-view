@@ -90,6 +90,7 @@ test('radar contacts are within range, nearest first and capped', () => {
     course: 45,
     heading: 40,
     type: '70',
+    typeLabel: 'CARGO',
     color: vesselTypeCss('70'),
     stale: false,
   });

@@ -14,6 +14,8 @@ import {
   createBriefState,
 } from './cockpitBriefPages.js';
 import {
+  LOCAL_FIELDS_REFRESH_MS,
+  fieldValuesAt,
   maybeRefreshRegionalBrief,
   publishBriefView,
   renderRegionalBrief,
@@ -21,6 +23,7 @@ import {
   setBriefAutoRotate,
   setBriefLiveOffered,
   showBriefPage,
+  updateLocalFields,
   updateLocalPosition,
 } from './cockpitBriefing.js';
 import { setSignalCollapsed } from './cockpitLayout.js';
@@ -709,6 +712,111 @@ test('an unchanged position publishes nothing new', (t) => {
   updateLocalPosition.call(owner, INFO);
   updateLocalPosition.call(owner, INFO);
   assert.equal(views.length, 1);
+});
+
+test('the field layers that are on give their reading at a point', () => {
+  const asked = [];
+  const field = (value) => ({
+    name: 'Wind',
+    getValueAt(lat, lon) {
+      asked.push([lat, lon]);
+      return value;
+    },
+  });
+  const layers = new Map([
+    [
+      'wind',
+      { enabled: true, module: field({ value: '12 KM/H NW', detail: 'GFS' }) },
+    ],
+    [
+      'air-quality',
+      {
+        enabled: true,
+        module: {
+          name: 'Air Quality',
+          getValueAt: () => ({
+            value: null,
+            reason: 'No station within 50 km',
+          }),
+        },
+      },
+    ],
+    ['gnss-integrity', { enabled: false, module: field({ value: 'LOW' }) }],
+    ['flights', { enabled: true, module: { name: 'Flights' } }],
+    ['empty', { enabled: true, module: field(null) }],
+    [
+      'broken',
+      {
+        enabled: true,
+        module: {
+          getValueAt() {
+            throw new Error('read failed');
+          },
+        },
+      },
+    ],
+  ]);
+  const rows = fieldValuesAt({ layers }, 54.5, 10.2);
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    ['wind', 'air-quality'],
+  );
+  assert.deepEqual(rows[0], {
+    id: 'wind',
+    name: 'Wind',
+    value: '12 KM/H NW',
+    detail: 'GFS',
+  });
+  assert.equal(rows[1].value, '—');
+  assert.equal(rows[1].detail, 'No station within 50 km');
+  assert.deepEqual(asked[0], [54.5, 10.2]);
+  assert.equal(asked.length, 2, 'a layer that is off is not read');
+  assert.deepEqual(fieldValuesAt(null, 0, 0), []);
+});
+
+test('the Local page lists the field readings, read only while it is shown and not every tick', async (t) => {
+  const { $, owner } = fixture(t);
+  const reads = [];
+  let rows = [{ id: 'wind', name: 'Wind', value: '12 KM/H NW', detail: 'GFS' }];
+  owner.services.layerValuesAt = (lat, lon) => {
+    reads.push([lat, lon]);
+    return rows;
+  };
+  const views = [];
+  const publish = owner.publishBrief;
+  owner.publishBrief = (view) => {
+    views.push(view);
+    publish(view);
+  };
+  updateLocalFields.call(owner, INFO, 0);
+  assert.equal(reads.length, 0, 'not read while another page is shown');
+  showBriefPage.call(owner, 2);
+  const shown = views.length;
+  updateLocalFields.call(owner, INFO, 10);
+  await nextTick();
+  assert.deepEqual(reads, [[INFO.latitude, INFO.longitude]]);
+  const field = $('.cockpit-local-field[data-layer-id="wind"]');
+  assert.ok(field, 'the reading has a tile on the Local page');
+  assert.match(field.textContent, /Wind/);
+  assert.match(field.textContent, /12 KM\/H NW/);
+  assert.equal(views.length, shown + 1);
+  updateLocalFields.call(owner, INFO, 10 + LOCAL_FIELDS_REFRESH_MS / 2);
+  assert.equal(reads.length, 1, 'not read again within the refresh');
+  updateLocalFields.call(owner, INFO, 10 + LOCAL_FIELDS_REFRESH_MS);
+  assert.equal(reads.length, 2);
+  assert.equal(
+    views.length,
+    shown + 1,
+    'an unchanged reading publishes nothing',
+  );
+  rows = [];
+  updateLocalFields.call(owner, INFO, 10 + 2 * LOCAL_FIELDS_REFRESH_MS);
+  await nextTick();
+  assert.equal(
+    $('.cockpit-local-field') === null,
+    true,
+    'a layer turned off leaves',
+  );
 });
 
 test('the route card sits in the briefing card, hidden until a route', (t) => {

@@ -2844,7 +2844,6 @@
   "LOOK {elevation}": "VISTA · {elevation}",
   "Estimated destination direction": "Direção estimada do destino",
   "DEST ---°": "DEST ---°",
-  "BRIDGE WINDOW · FWD": "JANELA DO PASSADIÇO · VANTE",
   "OPTICAL PLANE · 01": "PLANO ÓPTICO · 01",
   "HEADING HOLD · AIS": "TRAVA DE PROA · AIS",
   "NO HEADING · AIS": "SEM PROA · AIS",
@@ -2886,6 +2885,7 @@
     "other": "{count} CONTATOS"
   },
   "Radar range {range}. Select for the next range.": "Alcance do radar {range}. Selecione para passar ao próximo alcance.",
+  "Radar range {range}. Click for the next range, right-click for the previous one.": "Alcance do radar {range}. Clique para passar ao próximo alcance ou clique com o botão direito para voltar ao anterior.",
   "Bridge radar": "Radar do passadiço",
   "Contact navigation": "Navegação de contatos",
   "CONTEXT ONLY": "SÓ CONTEXTO",

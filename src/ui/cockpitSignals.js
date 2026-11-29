@@ -1,6 +1,9 @@
 /** The Cockpit signal rows: which contacts and statuses they show, and their selection. */
-import { t, tn } from '../i18n/index.js';
+import { formatNumber, t, tn } from '../i18n/index.js';
 import { formatCockpitDistance } from './cockpitPresentation.js';
+
+/** The most rows Live Signals shows. */
+const SIGNAL_ROWS = 5;
 
 /**
  * Publish the signal rows. A row's key includes its action target, so a
@@ -229,6 +232,68 @@ export function updateCockpitSignals(
     });
   }
   this.signalItems = nextItems;
+  this.signalSignatures.clear();
+  this.publishCockpitSignals();
+}
+
+/**
+ * Rebuild the bridge's rows from its radar: TRACK ACQUIRED first, then the
+ * nearest contacts on the scope (name, type, distance), then, while there is
+ * room, the notice that contact navigation stays off. The contact rows are
+ * read-only: they carry no target, so a click selects nothing and the
+ * bridge stays with its ship. Published only when a row changed.
+ * @param {Array<{id: string, name: string, distanceNm: number,
+ *   typeLabel?: string}>} contacts The radar's contacts, nearest first.
+ */
+export function updateBridgeSignals(contacts) {
+  const previous = new Map(this.signalItems.map((item) => [item.key, item]));
+  const rows = [];
+  const track = previous.get('track');
+  if (track) rows.push(track);
+  for (const contact of contacts ?? []) {
+    if (rows.length >= SIGNAL_ROWS) break;
+    const nm = contact.distanceNm;
+    rows.push({
+      key: `vessel:${contact.id}`,
+      tone: 'nearby',
+      title: contact.name,
+      detail: [
+        contact.typeLabel || t('VESSEL'),
+        tn(nm, '{range} NM', '{range} NM', {
+          range: formatNumber(nm, {
+            minimumFractionDigits: 1,
+            maximumFractionDigits: 1,
+          }),
+        }),
+      ].join(' · '),
+      target: null,
+    });
+  }
+  if (rows.length < SIGNAL_ROWS)
+    rows.push({
+      key: 'context-status',
+      tone: 'info',
+      title: t('CONTACT NAVIGATION OFF'),
+      detail: t('THE BRIDGE STAYS WITH THE SELECTED VESSEL'),
+      target: null,
+    });
+  const unchanged =
+    rows.length === this.signalItems.length &&
+    rows.every((row, index) => {
+      const shown = this.signalItems[index];
+      return (
+        shown.key === row.key &&
+        shown.title === row.title &&
+        shown.detail === row.detail
+      );
+    });
+  if (unchanged) return;
+  const now = Date.now();
+  this.signalItems = rows.map((row) =>
+    row === track
+      ? row
+      : { ...row, timestamp: previous.get(row.key)?.timestamp ?? now },
+  );
   this.signalSignatures.clear();
   this.publishCockpitSignals();
 }

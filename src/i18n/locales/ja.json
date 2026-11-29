@@ -2684,7 +2684,6 @@
   "LOOK {elevation}": "視線 {elevation}",
   "Estimated destination direction": "推定目的地の方向",
   "DEST ---°": "目的地 ---°",
-  "BRIDGE WINDOW · FWD": "ブリッジ窓 · 前方",
   "OPTICAL PLANE · 01": "光学面 · 01",
   "HEADING HOLD · AIS": "船首方位保持 · AIS",
   "NO HEADING · AIS": "船首方位なし · AIS",
@@ -2722,6 +2721,7 @@
     "other": "コンタクト {count}件"
   },
   "Radar range {range}. Select for the next range.": "レーダーレンジ {range}。選択すると次のレンジに切り替わります。",
+  "Radar range {range}. Click for the next range, right-click for the previous one.": "レーダーレンジ {range}。クリックで次のレンジ、右クリックで前のレンジに切り替わります。",
   "Bridge radar": "ブリッジレーダー",
   "Contact navigation": "コンタクトナビゲーション",
   "CONTEXT ONLY": "参考情報のみ",

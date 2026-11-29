@@ -3383,7 +3383,6 @@
   "Exit orbital view": "Lämna omloppsvyn",
   "EXIT BRIDGE": "LÄMNA BRYGGAN",
   "EXIT ORBIT": "LÄMNA OMLOPPET",
-  "BRIDGE WINDOW · FWD": "BRYGGFÖNSTER · FRAM",
   "COURSE HOLD · AIS": "KURS ÖVER GRUND · AIS",
   "HEADING HOLD · AIS": "STYRD KURS · AIS",
   "NO HEADING · AIS": "INGEN KURS · AIS",
@@ -3441,6 +3440,7 @@
     "other": "{count} KONTAKTER"
   },
   "Radar range {range}. Select for the next range.": "Radarräckvidd {range}. Välj för nästa räckvidd.",
+  "Radar range {range}. Click for the next range, right-click for the previous one.": "Radarräckvidd {range}. Klicka för nästa räckvidd, högerklicka för föregående.",
   "Bridge radar": "Bryggradar",
   "Reported voyage": "Angiven resa",
   "REPORTED VOYAGE": "ANGIVEN RESA",

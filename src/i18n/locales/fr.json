@@ -2842,7 +2842,6 @@
   "LOOK {elevation}": "VUE {elevation}",
   "Estimated destination direction": "Direction estimée de la destination",
   "DEST ---°": "DEST ---°",
-  "BRIDGE WINDOW · FWD": "VITRE PASSERELLE · AVANT",
   "OPTICAL PLANE · 01": "PLAN OPTIQUE · 01",
   "HEADING HOLD · AIS": "VERROU CAP · AIS",
   "NO HEADING · AIS": "SANS CAP · AIS",
@@ -2884,6 +2883,7 @@
     "other": "{count} CONTACTS"
   },
   "Radar range {range}. Select for the next range.": "Portée radar {range}. Sélectionnez pour passer à la portée suivante.",
+  "Radar range {range}. Click for the next range, right-click for the previous one.": "Portée radar {range}. Cliquez pour passer à la portée suivante, clic droit pour revenir à la précédente.",
   "Bridge radar": "Radar de passerelle",
   "Contact navigation": "Navigation des contacts",
   "CONTEXT ONLY": "CONTEXTE SEULEMENT",

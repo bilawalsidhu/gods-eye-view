@@ -173,6 +173,7 @@
     "other": "{count} CONTACTOS"
   },
   "Radar range {range}. Select for the next range.": "Alcance del radar {range}. Selecciona para pasar al siguiente alcance.",
+  "Radar range {range}. Click for the next range, right-click for the previous one.": "Alcance del radar {range}. Haz clic para pasar al siguiente alcance o clic derecho para volver al anterior.",
   "Bridge radar": "Radar del puente",
   "LIVE SIGNALS": "SEÑALES EN VIVO",
   "OBSERVED / MAPPED PINGS": "PINGS OBSERVADOS / MAPEADOS",
@@ -245,7 +246,6 @@
   "LOOK {elevation}": "VISTA {elevation}",
   "Estimated destination direction": "Dirección estimada del destino",
   "DEST ---°": "DEST ---°",
-  "BRIDGE WINDOW · FWD": "VENTANA DEL PUENTE · AVANTE",
   "OPTICAL PLANE · 01": "PLANO ÓPTICO · 01",
   "HEADING HOLD · AIS": "BLOQUEO DE PROA · AIS",
   "NO HEADING · AIS": "PROA N/D · AIS",

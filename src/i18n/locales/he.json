@@ -3285,7 +3285,6 @@
   "Exit orbital view": "יציאה מהתצוגה המסלולית",
   "EXIT BRIDGE": "יציאה מהגשר",
   "EXIT ORBIT": "יציאה מהמסלול",
-  "BRIDGE WINDOW · FWD": "חלון הגשר · קדימה",
   "COURSE HOLD · AIS": "החזקת מהלך · AIS",
   "HEADING HOLD · AIS": "החזקת כיוון · AIS",
   "NO HEADING · AIS": "ללא כיוון · AIS",
@@ -3344,6 +3343,7 @@
     "other": "{count} מגעים"
   },
   "Radar range {range}. Select for the next range.": "טווח הרדאר {range}. בחר כדי לעבור לטווח הבא.",
+  "Radar range {range}. Click for the next range, right-click for the previous one.": "טווח הרדאר {range}. לחצו למעבר לטווח הבא, לחיצה ימנית לחזרה לטווח הקודם.",
   "Bridge radar": "רדאר הגשר",
   "Reported voyage": "הפלגה שדווחה",
   "REPORTED VOYAGE": "הפלגה שדווחה",

@@ -836,7 +836,6 @@
   "LOOK {elevation}": "BLICK {elevation}",
   "Estimated destination direction": "Geschätzte Richtung zum Ziel",
   "DEST ---°": "DEST ---°",
-  "BRIDGE WINDOW · FWD": "BRÜCKENFENSTER · VORAUS",
   "OPTICAL PLANE · 01": "OPTISCHE EBENE · 01",
   "HEADING HOLD · AIS": "STEUERKURS FIX · AIS",
   "NO HEADING · AIS": "KEIN STEUERKURS · AIS",
@@ -874,6 +873,7 @@
     "other": "{count} KONTAKTE"
   },
   "Radar range {range}. Select for the next range.": "Radarreichweite {range}. Auswählen, um zur nächsten Reichweite zu wechseln.",
+  "Radar range {range}. Click for the next range, right-click for the previous one.": "Radarreichweite {range}. Klicken für die nächste Reichweite, Rechtsklick für die vorherige.",
   "Bridge radar": "Brückenradar",
   "Contact navigation": "Kontaktnavigation",
   "CONTEXT ONLY": "NUR KONTEXT",

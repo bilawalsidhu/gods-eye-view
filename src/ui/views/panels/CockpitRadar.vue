@@ -119,7 +119,7 @@ const ringFractions = computed(() =>
     ? radar.value.ringsNm.map((ring) => ring / radar.value.rangeNm)
     : [],
 );
-// The spacing is a fraction at the shorter ranges (0.75, 1.5 NM), which
+// The spacing is a fraction at the shorter ranges (0.25, 0.75, 1.5 NM), which
 // Intl.PluralRules gives a form of its own: ru «0,75 МОР. МИЛИ».
 const ringLabel = computed(() =>
   radar.value?.ringsNm.length
@@ -138,6 +138,13 @@ const rangeAction = computed(() =>
   t('Radar range {range}. Select for the next range.', {
     range: rangeLabel.value,
   }),
+);
+// The pointer's tooltip also names the right-click back to the last range.
+const rangeTitle = computed(() =>
+  t(
+    'Radar range {range}. Click for the next range, right-click for the previous one.',
+    { range: rangeLabel.value },
+  ),
 );
 </script>
 
@@ -159,7 +166,7 @@ const rangeAction = computed(() =>
       </template>
     </div>
     <div class="cockpit-radar-readout">
-      <UiButton id="cockpit-radar-range" class="cockpit-radar-range" :aria-label="rangeAction" :title="rangeAction">{{ rangeLabel }}</UiButton>
+      <UiButton id="cockpit-radar-range" class="cockpit-radar-range" :aria-label="rangeAction" :title="rangeTitle">{{ rangeLabel }}</UiButton>
       <span class="cockpit-radar-rings">{{ ringLabel }}</span>
       <span class="cockpit-radar-count">{{ countLabel }}</span>
     </div>

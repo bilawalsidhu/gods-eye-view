@@ -19,6 +19,7 @@ import {
   recentRegionalArticles,
   regionalNewsWindowHours,
 } from '../data/regionalNewsWindow.js';
+import { shownLayerName } from './layerNames.js';
 
 const NEWS_ROWS = 4;
 
@@ -181,6 +182,67 @@ export function updateLocalPosition(info) {
   if (coordinates === this.brief.local.coordinates) return;
   this.brief.local.coordinates = coordinates;
   this.publishBriefView();
+}
+
+/** How often the Local page reads the field layers at the subject, ms. */
+export const LOCAL_FIELDS_REFRESH_MS = 1000;
+
+/**
+ * What the field layers that are on read at a point (`getValueAt`: wind,
+ * air quality, GNSS integrity), in the data manager's order:
+ * `[{id, name, value, detail}]`. A layer with no reading there is left out,
+ * as is one whose read throws; a reason in place of a value (no station in
+ * reach) stands as its detail.
+ * @param {object|null|undefined} dataManager
+ * @param {number} lat
+ * @param {number} lon
+ */
+export function fieldValuesAt(dataManager, lat, lon) {
+  const rows = [];
+  if (!dataManager?.layers) return rows;
+  for (const [id, entry] of dataManager.layers) {
+    const module = entry?.module;
+    if (!entry.enabled || typeof module?.getValueAt !== 'function') continue;
+    let found;
+    try {
+      found = module.getValueAt(lat, lon);
+    } catch {
+      continue;
+    }
+    if (!found || (!found.value && !found.reason)) continue;
+    rows.push({
+      id,
+      name: shownLayerName(module.name, id),
+      value: found.value || '—',
+      detail: found.value ? found.detail || '' : found.reason,
+    });
+  }
+  return rows;
+}
+
+/**
+ * Read the field layers that are on (wind, air quality, anything with a
+ * value at a point) where the subject is, for the Local page: one row per
+ * layer. Read only while the Local page is shown, at most once every
+ * LOCAL_FIELDS_REFRESH_MS, and published only when a row changed.
+ * @param {{latitude: number, longitude: number}} own Where the subject is.
+ * @param {number} nowMs
+ */
+export function updateLocalFields(own, nowMs) {
+  const read = this.services.layerValuesAt;
+  if (typeof read !== 'function' || this.brief.pageId !== 'local') return;
+  if (nowMs - (this.localFieldsReadMs ?? -Infinity) < LOCAL_FIELDS_REFRESH_MS)
+    return;
+  this.localFieldsReadMs = nowMs;
+  const fields =
+    Number.isFinite(own?.latitude) && Number.isFinite(own?.longitude)
+      ? (read(own.latitude, own.longitude) ?? [])
+      : [];
+  const signature = JSON.stringify(fields);
+  if (signature === JSON.stringify(this.brief.fields ?? [])) return;
+  this.brief.fields = fields;
+  this.publishBriefView();
+  this.scheduleContextLayout();
 }
 
 export function maybeRefreshRegionalBrief(info) {

@@ -2584,7 +2584,6 @@
   "LOOK {elevation}": "視線 {elevation}",
   "Estimated destination direction": "預估目的地方向",
   "DEST ---°": "目的地 ---°",
-  "BRIDGE WINDOW · FWD": "駕駛臺窗口 · 前方",
   "OPTICAL PLANE · 01": "光學平面 · 01",
   "HEADING HOLD · AIS": "船首向保持 · AIS",
   "NO HEADING · AIS": "無船首向 · AIS",
@@ -2622,6 +2621,7 @@
     "other": "{count} 個目標"
   },
   "Radar range {range}. Select for the next range.": "雷達量程 {range}。選擇以切換到下一量程。",
+  "Radar range {range}. Click for the next range, right-click for the previous one.": "雷達量程 {range}。單擊切換到下一量程，右鍵單擊返回上一量程。",
   "Bridge radar": "駕駛臺雷達",
   "Contact navigation": "目標導航",
   "CONTEXT ONLY": "僅供參考",

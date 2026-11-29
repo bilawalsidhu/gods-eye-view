@@ -33,18 +33,34 @@ function contact(id, northNm, eastNm, extra = {}) {
   };
 }
 
-test('the range steps 3, 6, 12, 24 NM, opens on 3 and wraps', () => {
-  assert.deepEqual(RADAR_RANGES_NM, [3, 6, 12, 24]);
+test('the range steps 1, 3, 6, 12, 24 NM, opens on 3 and wraps', () => {
+  assert.deepEqual(RADAR_RANGES_NM, [1, 3, 6, 12, 24]);
   assert.equal(DEFAULT_RADAR_RANGE_NM, 3);
+  assert.equal(nextRadarRange(1), 3);
   assert.equal(nextRadarRange(3), 6);
   assert.equal(nextRadarRange(6), 12);
   assert.equal(nextRadarRange(12), 24);
-  assert.equal(nextRadarRange(24), 3);
+  assert.equal(nextRadarRange(24), 1);
   assert.equal(nextRadarRange(7), 6, 'an unknown range steps from the default');
   assert.equal(radarRangeM(6), 6 * METRES_PER_NM);
 });
 
+test('a step back goes 24, 12, 6, 3, 1 NM and wraps from 1 to 24', () => {
+  assert.equal(nextRadarRange(24, -1), 12);
+  assert.equal(nextRadarRange(12, -1), 6);
+  assert.equal(nextRadarRange(6, -1), 3);
+  assert.equal(nextRadarRange(3, -1), 1);
+  assert.equal(nextRadarRange(1, -1), 24);
+  assert.equal(
+    nextRadarRange(7, -1),
+    1,
+    'an unknown range steps from the default',
+  );
+  assert.equal(nextRadarRange(6, 1), 12, 'a step of 1 is the next range');
+});
+
 test('range rings sit at each quarter of the range', () => {
+  assert.deepEqual(radarRingsNm(1), [0.25, 0.5, 0.75, 1]);
   assert.deepEqual(radarRingsNm(6), [1.5, 3, 4.5, 6]);
   assert.deepEqual(radarRingsNm(24), [6, 12, 18, 24]);
 });

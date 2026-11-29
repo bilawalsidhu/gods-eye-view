@@ -305,6 +305,7 @@
     "other": "{count} هدف"
   },
   "Radar range {range}. Select for the next range.": "مدى الرادار {range}. اختر للانتقال إلى المدى التالي.",
+  "Radar range {range}. Click for the next range, right-click for the previous one.": "مدى الرادار {range}. انقر للانتقال إلى المدى التالي، أو انقر بزر الفأرة الأيمن للعودة إلى المدى السابق.",
   "Bridge radar": "رادار غرفة القيادة",
   "LIVE SIGNALS": "إشارات مباشرة",
   "OBSERVED / MAPPED PINGS": "إشارات مرصودة / مرسومة",
@@ -377,7 +378,6 @@
   "LOOK {elevation}": "النظر {elevation}",
   "Estimated destination direction": "اتجاه الوجهة التقديري",
   "DEST ---°": "الوجهة ---°",
-  "BRIDGE WINDOW · FWD": "نافذة غرفة القيادة · الأمام",
   "OPTICAL PLANE · 01": "المستوى البصري · 01",
   "HEADING HOLD · AIS": "تثبيت الاتجاه · AIS",
   "NO HEADING · AIS": "لا اتجاه · AIS",

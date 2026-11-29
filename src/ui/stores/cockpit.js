@@ -77,7 +77,7 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
    * `{ rangeNm, rangeLabel, ringsNm: number[], headingDeg,
    *    ownRelativeCourseDeg|null,
    *    contacts: [{ id, name, x, y, distanceNm, relativeBearingDeg,
-   *    relativeCourseDeg|null, color, stale }] }` where x/y are heading-up
+   *    relativeCourseDeg|null, color, stale, typeLabel }] }` where x/y are heading-up
    * screen fractions in [-1, 1] (x right, y up) of the range circle.
    */
   const radar = shallowRef(null);
