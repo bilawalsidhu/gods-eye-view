@@ -30,6 +30,7 @@ import {
   followedEntity,
 } from '../testSupport/fakeCameraPort.mjs';
 import { followedOf } from '../data/followed.js';
+import { findDraw } from '../render/rendererOf.js';
 import { fakeScenePorts } from '../testSupport/fakeCesiumScene.mjs';
 import { fakeInput } from '../input/testDoubles.mjs';
 
@@ -80,6 +81,23 @@ function satelliteLayer(subject) {
     refocusTrackedById(noradId) {
       calls.push(['refocus', noradId]);
       return true;
+    },
+    /** The windows the ground track was asked for. */
+    trackWindows: [],
+    /** A northbound track through the subject, 0.4° a step. */
+    getCockpitGroundTrack(window) {
+      this.trackWindows.push(window);
+      if (!current) return null;
+      const points = [];
+      for (let atMs = window.fromMs; atMs <= window.toMs; atMs += window.stepMs)
+        points.push({
+          latitude:
+            current.latitude +
+            ((atMs - window.fromMs) / window.stepMs - 80) * 0.4,
+          longitude: current.longitude,
+          atMs,
+        });
+      return points;
     },
   };
 }
@@ -1102,6 +1120,36 @@ const LANDSAT = Object.freeze({
   }),
 });
 
+test('the Swath and Reach are drawn on the ground, and go with the view', async (t) => {
+  const satellite = {
+    ...WORLDVIEW,
+    atMs: START_MS,
+    sensor: {
+      ...WORLDVIEW.sensor,
+      id: 'worldview-3',
+      imagingMode: 'tasked_agile',
+      modes: [{ swathKm: 13.1 }],
+      maxOffNadirDeg: 45,
+      tasked: true,
+      needsDaylight: false,
+    },
+  };
+  const { cockpit, satellites, viewer } = await orbitAt(t, { satellite });
+  assert.equal(satellites.trackWindows.length, 1, 'built on the first frame');
+  const draw = findDraw(viewer);
+  const ids = [
+    'cockpit-swath-fill',
+    'cockpit-reach-fill',
+    'cockpit-swath-edge',
+    'cockpit-reach-edge',
+  ];
+  for (const id of ids) assert.ok(draw.set(id).items.size > 0, id);
+  cockpit.update();
+  assert.equal(satellites.trackWindows.length, 1, 'not rebuilt every frame');
+  cockpit.exit();
+  for (const id of ids) assert.equal(draw.set(id), undefined, `${id} gone`);
+});
+
 test('an imaging satellite zooms past 8x as far as its sensor swath', async (t) => {
   const { $, cockpit, store } = await orbitAt(t, { satellite: WORLDVIEW });
   assert.equal(store.orbital.maxZoom, 64);
@@ -1111,13 +1159,10 @@ test('an imaging satellite zooms past 8x as far as its sensor swath', async (t) 
   await settle();
   assert.equal($('#cockpit-orbital-zoom-in').disabled, true);
   assert.match($('.cockpit-orbital-zoom').textContent, /64×/);
-  // The swath, to scale: 13.1 km of a ~20 km view.
   assert.match(
     $('.cockpit-orbital-sensor-swath').textContent,
     /SENSOR SWATH 13\.1 KM/,
   );
-  const width = parseFloat($('.cockpit-orbital-sensor-strip').style.width);
-  assert.ok(width > 50 && width < 100, String(width));
   // The swath is narrower than the 64x view: no SENSOR step to take.
   assert.equal($('#cockpit-orbital-sensor'), null);
 });
@@ -1145,27 +1190,25 @@ test("the SENSOR step frames a wide sensor's swath", async (t) => {
   assert.equal(store.orbital.zoom, zoom, 'the button takes it again');
 });
 
-test('off nadir the sensor strip stays and its swath reads approximate', async (t) => {
+test('off nadir the sensor swath reads the width drawn on the ground', async (t) => {
   const { $, cockpit, store } = await orbitAt(t, { satellite: LANDSAT });
   await settle();
   assert.equal(
     $('.cockpit-orbital-sensor-swath').textContent,
     'SENSOR SWATH 185 KM',
   );
-  const nadirWidth = $('.cockpit-orbital-sensor-strip').style.width;
   press(cockpit, 'ArrowRight');
   press(cockpit, 'ArrowRight');
   await settle();
   assert.equal(store.orbital.look.offset, true);
-  // Across the frame by 10°: 185 km / cos² 10° ≈ 190.8 km.
-  const text = $('.cockpit-orbital-sensor-swath').textContent;
-  const km = Number(text.match(/^SENSOR SWATH ≈ ([\d.]+) KM$/)[1]);
-  assert.ok(Math.abs(km - 185 / Math.cos((10 * Math.PI) / 180) ** 2) < 0.1);
+  // The Swath on the ground does not move with the view: still 185 km,
+  // while the view's own footprint scales with the tilt.
   assert.equal(
-    $('.cockpit-orbital-sensor-strip').style.width,
-    nadirWidth,
-    'the strip keeps its share of the view',
+    $('.cockpit-orbital-sensor-swath').textContent,
+    'SENSOR SWATH 185 KM',
   );
+  assert.equal(store.orbital.sensor.swathKm, 185);
+  assert.ok(store.orbital.look.swathScale > 1, 'the view footprint scales');
   assert.equal($('#cockpit-orbital-sensor'), null, 'no SENSOR step tilted');
   press(cockpit, 'Home');
   await settle();
@@ -1190,27 +1233,6 @@ test('S does nothing in an orbital view, even with a SENSOR step', async (t) => 
     /SENSOR/,
     'no key hint',
   );
-});
-
-test('the sensor strip follows the view through a zoom step, not ahead of it', async (t) => {
-  const { cockpit, store, clock } = await orbitAt(t, {
-    satellite: WORLDVIEW,
-    reducedMotion: false,
-  });
-  const strip = () => store.orbital.sensor.stripFraction;
-  const atOne = strip();
-  assert.ok(atOne > 0 && atOne < 1);
-  press(cockpit, '+');
-  cockpit.update();
-  near(strip(), atOne, 'the step starts at 1x, and so does the strip');
-  clock.advance(ORBITAL_ZOOM_TRANSITION_MS / 2);
-  cockpit.update();
-  const midway = strip();
-  clock.advance(ORBITAL_ZOOM_TRANSITION_MS + 1000);
-  cockpit.update();
-  const atTwo = strip();
-  assert.ok(atTwo > atOne * 1.5, 'twice the zoom, about twice the share');
-  assert.ok(midway > atOne && midway < atTwo, 'part-way through the step');
 });
 
 test('an unconfirmed sensor swath is drawn but adds no zoom steps', async (t) => {
@@ -1417,29 +1439,248 @@ const GEO_IMAGER = Object.freeze({
   }),
 });
 
-test('looking past the limb shows no sensor swath; a GEO view draws no strip', async (t) => {
+test('looking past the limb shows no sensor swath; a GEO view reaches nowhere', async (t) => {
   const { cockpit, store } = await orbitAt(t, { satellite: GEO_IMAGER });
   assert.ok(store.orbital.sensor, 'the sensor reads at nadir');
-  assert.equal(
-    store.orbital.sensor.stripFraction,
-    null,
-    'no ground track, no strip',
-  );
+  assert.equal(store.orbital.sensor.reachKm, null, 'nothing drawn from GEO');
   for (let step = 0; step < 3; step += 1) press(cockpit, 'ArrowRight');
   await settle();
   assert.equal(store.orbital.look.swathKm, null);
   assert.equal(store.orbital.sensor, null, 'nothing below to sense');
 });
 
-test('a SAR swath reads but draws no strip under nadir', async (t) => {
-  const { store } = await orbitAt(t, {
+test('no strip fraction is published', async (t) => {
+  for (const satellite of [
+    WORLDVIEW,
+    LANDSAT,
+    { ...WORLDVIEW, sensor: { ...WORLDVIEW.sensor, type: 'SAR' } },
+  ]) {
+    const { $, store } = await orbitAt(t, { satellite });
+    await settle();
+    assert.ok(store.orbital.sensor.swathKm > 0);
+    assert.equal('stripFraction' in store.orbital.sensor, false);
+    assert.equal($('.cockpit-orbital-sensor-strip'), null, 'none on screen');
+  }
+});
+
+/** Sentinel-1: the strip is IW, 250 km; its narrowest standard swath is SM. */
+const SENTINEL_1 = Object.freeze({
+  ...ISS,
+  id: '39634',
+  noradId: 39634,
+  name: 'SENTINEL-1A',
+  satelliteClass: 'imaging',
+  classLabel: 'IMAGING',
+  altitudeM: 693_000,
+  groundTrackDeg: 190,
+  sensor: Object.freeze({
+    label: 'Sentinel-1A/C/D',
+    type: 'SAR',
+    modes: [
+      { name: 'C-SAR · Stripmap (SM)', swathKm: 80 },
+      { name: 'C-SAR · Interferometric Wide (IW)', swathKm: 250 },
+      { name: 'C-SAR · Extra Wide (EW)', swathKm: 400 },
+    ],
+    narrowestSwathKm: 80,
+    swathConfirmed: true,
+    imagingMode: 'side_looking_sar',
+    lookSide: 'right',
+    incidenceDeg: [18.3, 47],
+    standardMode: 1,
+    maxOffNadirDeg: 41.3,
+    tasked: false,
+    needsDaylight: false,
+    unverified: ['maxOffNadirDeg derived from incidenceDeg'],
+  }),
+});
+
+test("the HUD swath is the standard mode's width", async (t) => {
+  const { $, store } = await orbitAt(t, { satellite: SENTINEL_1 });
+  await settle();
+  assert.equal(store.orbital.sensor.swathKm, 250, 'IW, as drawn on the ground');
+  assert.equal(
+    $('.cockpit-orbital-sensor-swath').textContent,
+    'SENSOR SWATH 250 KM',
+  );
+  // The SENSOR step still frames the finest swath, and says which.
+  assert.equal(store.orbital.sensor.zoomMode, 'Stripmap (SM)');
+  const narrow = await orbitAt(t, {
     satellite: {
-      ...WORLDVIEW,
-      sensor: { ...WORLDVIEW.sensor, type: 'SAR', label: 'SAR' },
+      ...SENTINEL_1,
+      sensor: { ...SENTINEL_1.sensor, standardMode: 0 },
     },
   });
-  assert.ok(store.orbital.sensor.swathKm > 0);
-  assert.equal(store.orbital.sensor.stripFraction, null);
+  assert.equal(narrow.store.orbital.sensor.swathKm, 80);
+  assert.equal(narrow.store.orbital.sensor.zoomMode, null, 'the same mode');
+  assert.equal(store.orbital.sensor.zoom, narrow.store.orbital.sensor.zoom);
+  // A right-looking radar reaches out to its far incidence, to one side.
+  assert.ok(
+    store.orbital.sensor.reachKm > 600 && store.orbital.sensor.reachKm < 800,
+  );
+  assert.equal(store.orbital.sensor.reachSide, 'right');
+  assert.equal(
+    $('.cockpit-orbital-sensor-reach').textContent,
+    `REACH RIGHT ${Math.round(store.orbital.sensor.reachKm)} KM`,
+  );
+});
+
+test('an agile subject publishes a reach and the tasked note', async (t) => {
+  const agile = {
+    ...WORLDVIEW,
+    sensor: {
+      ...WORLDVIEW.sensor,
+      modes: [{ name: 'Nadir', swathKm: 13.1 }],
+      imagingMode: 'tasked_agile',
+      maxOffNadirDeg: 45,
+      tasked: true,
+      needsDaylight: true,
+      unverified: [],
+    },
+  };
+  const { $, store } = await orbitAt(t, { satellite: agile });
+  await settle();
+  const { sensor } = store.orbital;
+  assert.ok(Math.abs(sensor.reachKm - 651) < 2, String(sensor.reachKm));
+  assert.equal(sensor.reachSide, 'both');
+  assert.equal(sensor.tasked, true);
+  assert.equal($('.cockpit-orbital-sensor-reach').textContent, 'REACH ±651 KM');
+  assert.equal(
+    $('.cockpit-orbital-sensor-reach').title,
+    'Reach: where it can point',
+  );
+  assert.equal(
+    $('.cockpit-orbital-sensor-swath').title,
+    'Swath: what the sensor sees in its standard mode (straight down for optical)\nNot where it is imaging now',
+  );
+  // A limit no source confirmed reads as approximate.
+  const rough = await orbitAt(t, {
+    satellite: {
+      ...agile,
+      sensor: {
+        ...agile.sensor,
+        swathConfirmed: false,
+        unverified: ['maxOffNadirDeg (not confirmed)'],
+      },
+    },
+  });
+  await settle();
+  assert.equal(
+    rough.$('.cockpit-orbital-sensor-reach').textContent,
+    'REACH ±~651 KM',
+  );
+  assert.equal(
+    rough.$('.cockpit-orbital-sensor-swath').textContent,
+    'SENSOR SWATH ~13.1 KM',
+  );
+  // Imaging on a standing plan: no tasked note; no limit, no reach.
+  const plan = await orbitAt(t, {
+    satellite: {
+      ...agile,
+      sensor: { ...agile.sensor, tasked: false, maxOffNadirDeg: null },
+    },
+  });
+  await settle();
+  assert.equal(plan.store.orbital.sensor.reachKm, null);
+  assert.equal(plan.$('.cockpit-orbital-sensor-reach'), null);
+  assert.doesNotMatch(
+    plan.$('.cockpit-orbital-sensor-swath').title,
+    /Not where it is imaging now/,
+  );
+});
+
+test('a sensor with a Reach and no published swath reads its Reach only', async (t) => {
+  // BlackSky: tasked, ±30° from a 450 km orbit, no swath found.
+  const blacksky = {
+    ...WORLDVIEW,
+    altitudeM: 450_000,
+    sensor: {
+      label: 'BlackSky Global',
+      type: 'multispectral',
+      modes: [{ name: 'Global · Frame', swathKm: null }],
+      narrowestSwathKm: null,
+      swathConfirmed: false,
+      imagingMode: 'tasked_agile',
+      maxOffNadirDeg: 30,
+      tasked: true,
+      needsDaylight: true,
+      unverified: [
+        'narrowestSwathKm',
+        'maxOffNadirDeg (not published by BlackSky; 30° as resellers list it)',
+      ],
+    },
+  };
+  const { $, store } = await orbitAt(t, { satellite: blacksky });
+  await settle();
+  const { sensor } = store.orbital;
+  assert.ok(sensor, 'the HUD reads the Reach drawn');
+  assert.equal(sensor.swathKm, null);
+  assert.ok(
+    sensor.reachKm > 240 && sensor.reachKm < 270,
+    String(sensor.reachKm),
+  );
+  assert.equal(sensor.reachSide, 'both');
+  assert.equal(sensor.zoom, null);
+  assert.equal($('.cockpit-orbital-sensor-swath'), null, 'no swath line');
+  assert.equal(
+    $('.cockpit-orbital-sensor-reach').textContent,
+    `REACH ±~${Math.round(sensor.reachKm)} KM`,
+  );
+  assert.equal($('#cockpit-orbital-sensor'), null, 'no SENSOR step');
+  // Neither a swath nor a Reach: no sensor line at all.
+  const none = await orbitAt(t, {
+    satellite: {
+      ...blacksky,
+      sensor: { ...blacksky.sensor, maxOffNadirDeg: null },
+    },
+  });
+  assert.equal(none.store.orbital.sensor, null);
+});
+
+test("a note on a radar mode's incidence does not mark its swath approximate", async (t) => {
+  // RCM: the standard mode's incidence is its first beam's; its 350 km
+  // swath is confirmed.
+  const rcm = {
+    ...SENTINEL_1,
+    sensor: {
+      ...SENTINEL_1.sensor,
+      unverified: [
+        'standardMode incidence (the mode’s first beam, SC50MA)',
+        'maxOffNadirDeg derived from incidenceDeg',
+      ],
+    },
+  };
+  const { $ } = await orbitAt(t, { satellite: rcm });
+  await settle();
+  assert.equal(
+    $('.cockpit-orbital-sensor-swath').textContent,
+    'SENSOR SWATH 250 KM',
+  );
+  assert.doesNotMatch($('.cockpit-orbital-sensor-reach').textContent, /~/);
+  // A note on the standard mode itself, or on how its range was converted,
+  // does.
+  for (const [note, selector] of [
+    [
+      'standardMode (not stated on the cited pages)',
+      '.cockpit-orbital-sensor-swath',
+    ],
+    [
+      'incidenceDeg converted from the published look angles',
+      '.cockpit-orbital-sensor-reach',
+    ],
+    [
+      'incidenceDeg (90° minus the published grazing range)',
+      '.cockpit-orbital-sensor-reach',
+    ],
+  ]) {
+    const rough = await orbitAt(t, {
+      satellite: {
+        ...SENTINEL_1,
+        sensor: { ...SENTINEL_1.sensor, unverified: [note] },
+      },
+    });
+    await settle();
+    assert.match(rough.$(selector).textContent, /~/, note);
+  }
 });
 
 test('back to nadir from past the limb, the sensor waits for the view', async (t) => {
