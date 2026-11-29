@@ -150,13 +150,12 @@ export function createEnrichment({
   }
 
   /**
-   * Stand a contact a lookup found to be a ground station on the ground at
-   * once, as its next report would: its record and every fix it is drawn
-   * from move to the surface under it. Whether it moved.
+   * Put a station on the ground floor under it, when that floor is known: its
+   * record and every fix it is drawn from. Whether it moved.
    * @param {string} icao24
    * @returns {boolean}
    */
-  function _groundStation(icao24) {
+  function _placeStation(icao24) {
     const grounded = flightState.records.groundStation(icao24);
     if (!grounded) return false;
     flightState._grounded.add(icao24);
@@ -168,6 +167,54 @@ export function createEnrichment({
       copyInto(fromRadians(carto.lon, carto.lat, grounded.toM), entry.position);
     }
     return true;
+  }
+
+  /** Stations waiting for the ground floor under them to resolve. */
+  const stationFloorsPending = new Set();
+
+  /**
+   * Stand a contact a lookup found to be a ground station on the drawn ground:
+   * its record and every fix it is drawn from move to the ground floor under
+   * it (`FlightRecords.groundStation`). With that floor not yet known, it is
+   * asked for and the station is placed when it arrives; until then it stays
+   * where it is drawn. Whether it moved now.
+   * @param {string} icao24
+   * @returns {boolean}
+   */
+  function _groundStation(icao24) {
+    if (_placeStation(icao24)) return true;
+    const meta = flightState.records.data.get(icao24);
+    const resolve = services.groundFloor?.resolveGroundFloorCellsBounded;
+    if (
+      !meta ||
+      !resolve ||
+      stationFloorsPending.has(icao24) ||
+      !Number.isFinite(meta.rawLat) ||
+      !Number.isFinite(meta.rawLon) ||
+      Number.isFinite(
+        services.groundFloor.cachedGroundFloor?.(meta.rawLat, meta.rawLon),
+      )
+    )
+      return false;
+    stationFloorsPending.add(icao24);
+    const lifetime = flightState.lifetime;
+    Promise.resolve(resolve([{ lat: meta.rawLat, lon: meta.rawLon }]))
+      .catch(() => {
+        /* unresolved: the next report places it */
+      })
+      .finally(() => {
+        stationFloorsPending.delete(icao24);
+        if (lifetime.signal.aborted || lifetime !== flightState.lifetime)
+          return;
+        const now = flightState.records.data.get(icao24);
+        if (!now || !isStationClass(now.klass) || !_placeStation(icao24))
+          return;
+        if (!flightState._icons?.has(icao24)) return;
+        parts.icons._applyIconPresentation(icao24);
+        parts.icons._planIcon(icao24);
+        parts.rendering._syncModelToClass(icao24);
+      });
+    return false;
   }
 
   function _requestTypeEnrichment(icao24, priority = false) {
@@ -204,8 +251,9 @@ export function createEnrichment({
           if (klass !== meta.klass) {
             const previous = meta.klass;
             meta.klass = klass;
-            // Found to be a ground station: it stands on the ground now, not
-            // at the height it was reported at until its next report.
+            // Found to be a ground station: it stands on the drawn ground as
+            // soon as the floor under it is known, not at the height it was
+            // reported at until its next report.
             const grounded = isStationClass(klass) && _groundStation(icao24);
             // Now in a hidden category: it goes, as at the next poll.
             if (

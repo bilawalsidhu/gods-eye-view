@@ -25,17 +25,16 @@ function deferred() {
 const settle = () => new Promise((done) => setTimeout(done, 20));
 
 /** categories.test.mjs's harness, plus a real enrichment over a fixture source. */
-function harness({
-  getEnrichment = async () => null,
-  groundFloorM = null,
-} = {}) {
+function harness({ getEnrichment = async () => null, ground = {} } = {}) {
   const iconIds = new Set();
   const planned = [];
   const updates = [];
   let invalidations = 0;
   const groundFloor = stub({
-    cachedGroundFloor: () => groundFloorM,
+    cachedGroundFloor: () => ground.floorM ?? null,
     floorAltitudeM: (altitude) => altitude,
+    resolveGroundFloorCellsBounded: (points) =>
+      ground.resolve ? ground.resolve(points) : Promise.resolve(),
   });
   const services = stub({
     geoid: { geoidHeight: () => 0 },
@@ -85,6 +84,7 @@ function harness({
     services: {
       militaryRegistry: { isMilitaryIcao: () => false },
       aircraftPresentation: { isTr3b: () => false },
+      groundFloor,
     },
     parts,
   });
@@ -297,7 +297,7 @@ test('feed station: a TWR row keeps its station class across a ZVEH lookup', asy
 test('lookup station: a lookup-only TWR stands on the ground', async () => {
   const h = harness({
     getEnrichment: async () => ({ found: true, typeCode: 'TWR' }),
-    groundFloorM: 612,
+    ground: { floorM: 612 },
   });
   const row = {
     callsign: 'RX1',
@@ -338,6 +338,107 @@ test('lookup station: a lookup-only TWR stands on the ground', async () => {
     { klass: meta.klass, onGround: meta.onGround },
     { klass: 'station', onGround: true },
     `the mast stays airborne at ${meta.altitude} m`,
+  );
+});
+
+test('lookup station: with its ground not yet known it waits for the floor, never the geoid', async () => {
+  const pending = deferred();
+  const asked = [];
+  const ground = {
+    floorM: null,
+    resolve: (points) => {
+      asked.push(...points);
+      return pending.promise;
+    },
+  };
+  const h = harness({
+    getEnrichment: async () => ({ found: true, typeCode: 'TWR' }),
+    ground,
+  });
+  // An elevated field, its ground cell cold, the geoid known (40 m).
+  h.flightState.records.geoidReady = true;
+  h.flightState.records.services.geoidHeight = () => 40;
+  const row = {
+    callsign: 'RX1',
+    onGround: false,
+    baroAltitudeM: 300,
+    speedMps: 0,
+  };
+  h.apply([['3c0004', row]]);
+  h.enrichment._requestTypeEnrichment('3c0004', true);
+  await settle();
+  const drawnAtM = () =>
+    Math.round(
+      toCartographicRadians(
+        h.flightState._positionHistory.get('3c0004').at(-1).position,
+      ).height,
+    );
+  const waiting = h.flightState.records.data.get('3c0004');
+  assert.equal(waiting.klass, 'station');
+  assert.deepEqual(asked, [{ lat: 36, lon: -115 }], 'the floor is asked for');
+  assert.notEqual(waiting.renderAltitudeM, 40, 'not at the geoid');
+  assert.notEqual(waiting.renderAltitudeM, 0, 'not at 0 m');
+  assert.notEqual(drawnAtM(), 40);
+  assert.notEqual(drawnAtM(), 0);
+  // The floor resolves, with no further report: it stands on it.
+  ground.floorM = 1_650;
+  pending.resolve();
+  await settle();
+  h.flightState.lifetime.abort();
+  const placed = h.flightState.records.data.get('3c0004');
+  assert.deepEqual(
+    {
+      onGround: placed.onGround,
+      renderAltitudeM: placed.renderAltitudeM,
+      drawnAtM: drawnAtM(),
+      grounded: h.flightState._grounded.has('3c0004'),
+      replanned: h.planned.includes('3c0004'),
+    },
+    {
+      onGround: true,
+      renderAltitudeM: 1_650,
+      drawnAtM: 1_650,
+      grounded: true,
+      replanned: true,
+    },
+  );
+});
+
+test('lookup station: one already on the ground is moved onto its floor', async () => {
+  const ground = { floorM: null };
+  const h = harness({
+    getEnrichment: async () => ({ found: true, typeCode: 'GND' }),
+    ground,
+  });
+  h.flightState.records.geoidReady = true;
+  h.flightState.records.services.geoidHeight = () => 40;
+  // On the ground with no height, its cell cold: the poll draws it at the geoid.
+  h.apply([
+    [
+      '3c0005',
+      { callsign: 'RX2', onGround: true, baroAltitudeM: null, speedMps: 0 },
+    ],
+  ]);
+  assert.equal(h.flightState.records.data.get('3c0005').renderAltitudeM, 40);
+  ground.floorM = 1_650;
+  h.enrichment._requestTypeEnrichment('3c0005', true);
+  await settle();
+  h.flightState.lifetime.abort();
+  const meta = h.flightState.records.data.get('3c0005');
+  const newest = h.flightState._positionHistory.get('3c0005').at(-1);
+  assert.deepEqual(
+    {
+      klass: meta.klass,
+      renderAltitudeM: meta.renderAltitudeM,
+      drawnAtM: Math.round(toCartographicRadians(newest.position).height),
+      replanned: h.planned.includes('3c0005'),
+    },
+    {
+      klass: 'station',
+      renderAltitudeM: 1_650,
+      drawnAtM: 1_650,
+      replanned: true,
+    },
   );
 });
 

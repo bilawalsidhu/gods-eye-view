@@ -459,52 +459,33 @@ export class FlightRecords {
 
   /**
    * Stand a contact a lookup has just found to be a ground station (a looked-up
-   * TWR, GND or GRND) on the ground now, as its next report will: on the
-   * ground, with no reported height, at the surface under its fix. Returns the
-   * height it was drawn at and the one it stands at, or null when it already
-   * stood on the ground or has no fix.
+   * TWR, GND or GRND) on the drawn ground under its fix: on the ground, with no
+   * reported height, at its cell's ground floor. Only a known floor places it:
+   * with none cached it is left where it is drawn, never put at the geoid or
+   * 0 m. One already marked on the ground is moved too when its height is not
+   * the floor's. Returns the height it was drawn at and the one it stands at,
+   * or null when nothing moved (no record, no fix, no floor yet, or already on
+   * it).
    * @param {string} icao24
    * @returns {{fromM: number|null, toM: number}|null}
    */
   groundStation(icao24) {
     const meta = this.data.get(icao24);
-    if (!meta || meta.onGround === true) return null;
+    if (!meta) return null;
     const { rawLat: lat, rawLon: lon } = meta;
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-    const { geoidHeight, cachedGroundFloor } = this.services;
-    let geoidN = this.geoidNCache.get(icao24);
-    if (geoidN === undefined && this.geoidReady) {
-      geoidN = geoidHeight(lat, lon);
-      this.geoidNCache.set(icao24, geoidN);
-    }
-    // The surface chain a grounded report takes, with no height reported and
-    // none held on the ground before.
-    const floorM = cachedGroundFloor(lat, lon);
-    const surfaceM = Number.isFinite(floorM)
-      ? floorM
-      : geoidSurfaceLastResortM({
-          geoAltM: null,
-          baroAltM: null,
-          priorRenderM: null,
-          geoidN,
-        });
+    const floorM = this.services.cachedGroundFloor(lat, lon);
+    if (!Number.isFinite(floorM)) return null;
+    if (meta.onGround === true && meta.renderAltitudeM === floorM) return null;
     const fromM = Number.isFinite(meta.renderAltitudeM)
       ? meta.renderAltitudeM
       : null;
-    const toM =
-      pickRenderAltitudeM({
-        geoAltM: null,
-        baroAltM: null,
-        onGround: true,
-        surfaceM,
-        geoidN,
-      }) ?? 0;
     meta.onGround = true;
     meta.geoAltitudeM = null;
-    meta.renderAltitudeM = toM;
+    meta.renderAltitudeM = floorM;
     meta.renderAltitudeInvented = false;
-    meta.groundM = Number.isFinite(surfaceM) ? surfaceM : null;
-    return { fromM, toM };
+    meta.groundM = floorM;
+    return { fromM, toM: floorM };
   }
 
   absence(

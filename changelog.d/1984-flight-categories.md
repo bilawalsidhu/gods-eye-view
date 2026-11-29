@@ -6,8 +6,10 @@
   ground stations, and test callsigns on
   the ground (`ADSTEST`, `TEST`) as test transmitters, even when a feed or a
   lookup types them `ZVEH`; Local ADS-B and Military Flights class them so
-  too while they report on the ground. A contact a lookup finds to be a
-  ground station stands on the ground at once. The selected or followed
+  too while they report on the ground, and draw their 3D model as the
+  mast. A contact a lookup finds to be a ground station moves onto the drawn
+  ground as soon as the ground under it is known, without waiting for its
+  next report. The selected or followed
   flight stays drawn while its category is hidden. An aircraft type the
   classifier does not know takes the feed's emitter category (a light
   `KODI` is Light, a rotorcraft one a helicopter), unless that category

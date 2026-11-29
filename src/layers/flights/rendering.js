@@ -1,4 +1,5 @@
 import {
+  GROUND_STATION_MODEL,
   aircraftLayerModelSpec,
   aircraftModelSpecCacheKey,
 } from './modelSpec.js';
@@ -13,9 +14,6 @@ import {
 } from './policy.js';
 import * as policy from './policy.js';
 import { createAircraftModels } from '../../data/aircraftModelLayer.js';
-
-/** What a ground transmitter's model is chosen by: a ground station's type. */
-const GROUND_STATION = Object.freeze({ typeCode: 'GRND' });
 
 export function createRendering({
   flightState,
@@ -67,7 +65,8 @@ export function createRendering({
    *  a ground transmitter or a feed's station (GRND, TWR, GND) draws a ground
    *  station's mast whatever its type. */
   function _modelSpec(meta) {
-    if (meta?.transmitter === true || meta?.stationType) meta = GROUND_STATION;
+    if (meta?.transmitter === true || meta?.stationType)
+      meta = GROUND_STATION_MODEL;
     const key = aircraftModelSpecCacheKey(meta);
     const cached = flightState._specCache.get(key);
     if (cached) return cached;
