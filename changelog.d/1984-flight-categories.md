@@ -5,10 +5,17 @@
   `GND`, readsb `C0` non-transponder emitters on the ground) now read as
   ground stations, and test callsigns on
   the ground (`ADSTEST`, `TEST`) as test transmitters, even when a feed or a
-  lookup types them `ZVEH`. An aircraft type the classifier does not know, or
-  a contact with nothing to go on, reads as Aircraft in Other instead of
-  Airliner, and more light, turboprop, business-jet and balloon types are
-  known. Voice and Cockpit filters take a category word too: "next
-  regional" takes regional jets and turboprops, while a class word such as
-  "turboprop" or "unknown" takes that class only (Denis Groshev, @ZloyS,
-  #1984).
+  lookup types them `ZVEH`; Local ADS-B and Military Flights class them so
+  too while they report on the ground. A contact a lookup finds to be a
+  ground station stands on the ground at once. The selected or followed
+  flight stays drawn while its category is hidden. An aircraft type the
+  classifier does not know takes the feed's emitter category (a light
+  `KODI` is Light, a rotorcraft one a helicopter), unless that category
+  only gives an airliner's weight; then, as with nothing to go on, it reads
+  as Aircraft in Other instead of Airliner; more light, turboprop,
+  business-jet and balloon types are known. Voice and Cockpit filters take a
+  category word too: "next regional" takes regional jets and turboprops,
+  while a class word such as "turboprop", "glider" or "unknown" takes that
+  class only, whatever the type name says. A live Flights poll that started
+  before one already applied is dropped, answer or failure, so polls never
+  apply out of order (Denis Groshev, @ZloyS, #1984).

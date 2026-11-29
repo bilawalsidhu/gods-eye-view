@@ -506,7 +506,9 @@ export class LayerLifecycle {
    * Lifecycle success alone is deliberately insufficient for this decision.
    * A layer may hold the target drawable through that refresh
    * (`prepareTrackingRestoreTarget`), without following it; it lets go once
-   * the module has resolved it.
+   * the module has resolved it (`releaseTrackingRestoreTarget`, called on
+   * every path after a prepare). Both hooks are optional and synchronous:
+   * each takes the target id and returns nothing.
    */
   async resolveLayerTrackingTarget(
     layerId,

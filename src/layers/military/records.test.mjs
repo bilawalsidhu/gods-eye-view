@@ -338,3 +338,29 @@ test('a military contact reported with no course faces the way its newer fixes w
     'an older fix gives no course',
   );
 });
+
+test('military records class a ground transmitter on the ground as a station', () => {
+  const records = store();
+  const onGround = { onGround: true, baroAltitudeM: null, speedMps: 0 };
+  const klass = (fields) =>
+    records.receive(observation({ id: fields.id, ...fields }), context()).meta
+      .klass;
+  assert.equal(
+    klass({ id: 'aaa101', ...onGround, callsign: 'TXLU03', typeCode: 'C17' }),
+    'station',
+  );
+  assert.equal(
+    klass({ id: 'aaa102', ...onGround, callsign: 'ADSTEST', typeCode: '' }),
+    'testtransmitter',
+  );
+  assert.equal(
+    klass({ id: 'aaa103', ...onGround, callsign: '', transmitter: true }),
+    'station',
+  );
+  // Reported airborne, it classes as any other aircraft.
+  assert.equal(
+    klass({ id: 'aaa104', callsign: 'TXLU03' }),
+    klass({ id: 'aaa105' }),
+  );
+  assert.notEqual(klass({ id: 'aaa106', callsign: 'TXLU03' }), 'station');
+});

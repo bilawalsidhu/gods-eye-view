@@ -261,6 +261,23 @@ test('an exact class word still matches only its class', () => {
   assert.equal(aircraftClassMatches({ aircraftClass: 'airliner' }, null), true);
 });
 
+test('a class word never matches another class through its type text', () => {
+  for (const [item, word] of [
+    [{ aircraftClass: 'unknown', typeName: 'Experimental glider' }, 'glider'],
+    [{ aircraftClass: 'light', typeName: 'Glider tug' }, 'gliders'],
+    [{ aircraftClass: 'airliner', typeName: 'Boeing 767 widebody' }, 'widebody'],
+    [{ aircraftClass: 'fastjet', typeName: 'Target drone launcher' }, 'drone'],
+    [{ aircraftClass: 'vehicle', type: 'Ground station tug' }, 'ground station'],
+    [{ aircraftClass: 'unknown', typeCode: 'BALL', typeName: 'Balloon' }, 'balloon'],
+  ]) {
+    assert.equal(aircraftClassMatches(item, word), false, `${word}: ${item.typeName ?? item.type}`);
+  }
+  // A category word does not reach the type text either.
+  assert.equal(aircraftClassMatches({ aircraftClass: 'fastjet', typeName: 'Regional trainer' }, 'regional'), false);
+  // A word that names no class or category still matches the type fields.
+  assert.equal(aircraftClassMatches({ aircraftClass: 'airliner', typeName: 'Boeing 737-800' }, 'boeing'), true);
+});
+
 test('a class card word does not match another category', () => {
   assert.equal(aircraftClassMatches(nearbyRow('a320', { typeCode: 'A320' }), 'light aircraft'), false);
 });

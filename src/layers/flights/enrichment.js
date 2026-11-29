@@ -1,8 +1,9 @@
-import { classifyAircraft } from '../../data/aircraftClass.js';
+import { classifyAircraft, isStationClass } from '../../data/aircraftClass.js';
+import { fromRadians, toCartographicRadians } from '../../geo/ellipsoid.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { frustumPlanes, sphereOutside } from '../../geo/frustum.js';
 import { horizonFrom } from '../../geo/horizon.js';
-import { distanceSquared, vec } from '../../geo/vector.js';
+import { copyInto, distanceSquared, vec } from '../../geo/vector.js';
 import { parsePlanespottersPhoto } from '../../data/planespottersPhoto.js';
 import {
   ENRICH_MAX_INFLIGHT,
@@ -148,6 +149,27 @@ export function createEnrichment({
     }
   }
 
+  /**
+   * Stand a contact a lookup found to be a ground station on the ground at
+   * once, as its next report would: its record and every fix it is drawn
+   * from move to the surface under it. Whether it moved.
+   * @param {string} icao24
+   * @returns {boolean}
+   */
+  function _groundStation(icao24) {
+    const grounded = flightState.records.groundStation(icao24);
+    if (!grounded) return false;
+    flightState._grounded.add(icao24);
+    flightState._groundSnap.forget(icao24);
+    // A station is fixed: each fix it was drawn from stands on the ground.
+    for (const entry of flightState._positionHistory.get(icao24) ?? []) {
+      const carto = entry?.position && toCartographicRadians(entry.position);
+      if (!carto) continue;
+      copyInto(fromRadians(carto.lon, carto.lat, grounded.toM), entry.position);
+    }
+    return true;
+  }
+
   function _requestTypeEnrichment(icao24, priority = false) {
     if (!/^[0-9a-f]{6}$/i.test(icao24)) return;
     _enqueueEnrich(
@@ -182,6 +204,9 @@ export function createEnrichment({
           if (klass !== meta.klass) {
             const previous = meta.klass;
             meta.klass = klass;
+            // Found to be a ground station: it stands on the ground now, not
+            // at the height it was reported at until its next report.
+            const grounded = isStationClass(klass) && _groundStation(icao24);
             // Now in a hidden category: it goes, as at the next poll.
             if (
               parts.categories &&
@@ -189,6 +214,7 @@ export function createEnrichment({
             )
               return;
             parts.icons._applyIconPresentation(icao24);
+            if (grounded) parts.icons._planIcon(icao24);
           }
           // The type picks the fleet model and its length — resync the live
           // model, any in-flight load, and the tracked standalone model.

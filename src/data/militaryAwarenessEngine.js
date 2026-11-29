@@ -75,10 +75,11 @@ function wordForms(word) {
 /**
  * Whether an aircraft matches a spoken class filter ("helicopter", "tanker").
  * A class word ("turboprop", "widebody", "drone", "unknown") matches only its
- * class, even where it also names a category. A category's word ("regional",
- * "ground", "other") matches every class in that Flights category, so an
- * untyped contact matches "other" and "unknown" only. Any other word matches
- * part of the class or type fields. No filter matches everything; an
+ * class, even where it also names a category, whatever its type fields say.
+ * A category's word ("regional", "ground", "other") matches every class in
+ * that Flights category, so an untyped contact matches "other" and "unknown"
+ * only. Only a word that names neither a class nor a category matches part
+ * of the class or type fields. No filter matches everything; an
  * aircraft with no class or type matches no filter.
  * @param {object} item Aircraft summary (`getNearby` row or cohort item).
  * @param {string|null} aircraftClass Requested class.
@@ -107,13 +108,13 @@ export function aircraftClassMatches(item, aircraftClass) {
       )
     )
       return true;
+    // A class word names only its class: no other class, no type text.
+    if (forms.some((form) => CLASS_WORDS.has(form))) return false;
     const category = forms
       .map((form) => CATEGORY_WORDS.get(form))
       .find(Boolean);
-    if (category) {
-      if (forms.some((form) => CLASS_WORDS.has(form))) return false;
+    if (category)
       return classes.some((klass) => aircraftCategory(klass) === category);
-    }
   }
   return [
     item?.aircraftClass,

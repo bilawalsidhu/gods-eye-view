@@ -19,6 +19,8 @@
  *                                 // ('A1' light, 'A3' large, 'A7' rotorcraft…)
  *   onGround: boolean,            // the receiver reported the aircraft on the
  *                                 // surface (dump1090 `alt_baro: "ground"`)
+ *   transmitter?: true,           // a decoder feed's ground transmitter
+ *                                 // (isReadsbGroundTransmitter)
  *   lastPositionAt: number|null,  // epoch ms of the newest decoded position
  *   lastMessageAt: number,        // epoch ms of the newest CRC-valid message
  *   messageCount: number,
@@ -30,7 +32,10 @@
  * This module is portable: no Cesium, DOM, network or storage access.
  */
 
-import { readAdsbVerticalRateFpm } from './adsbFields.js';
+import {
+  isReadsbGroundTransmitter,
+  readAdsbVerticalRateFpm,
+} from './adsbFields.js';
 
 /** A marker is dropped once its newest position is this old. */
 export const LOCAL_ADSB_POSITION_STALE_MS = 60_000;
@@ -259,6 +264,8 @@ export function normalizeDump1090Aircraft(json, nowMs, { band = '1090' } = {}) {
       rssiDbfs: finiteOrNull(entry.rssi),
       band: recordBand,
       source: 'feed',
+      // A ground transmitter (`isReadsbGroundTransmitter`) says so.
+      ...(isReadsbGroundTransmitter(entry) && { transmitter: true }),
     });
   }
   return records;

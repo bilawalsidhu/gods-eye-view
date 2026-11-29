@@ -241,7 +241,15 @@ test('the row has a Show/Hide chip per category, keyed and counted while shown',
   );
   assert.deepEqual(
     chips.map((chip) => chip.label),
-    ['AIRLINERS', 'REGIONAL', 'BUSINESS', 'LIGHT', 'HELICOPTERS', 'GROUND', 'OTHER'],
+    [
+      'AIRLINERS',
+      'REGIONAL',
+      'BUSINESS',
+      'LIGHT',
+      'HELICOPTERS',
+      'GROUND',
+      'OTHER',
+    ],
   );
   const airliners = chips[0];
   assert.equal(airliners.label, 'AIRLINERS');
@@ -529,4 +537,37 @@ test('a category refresh repaints the row when it settles', async () => {
   await new Promise((done) => setTimeout(done, 0));
   assert.equal(h.updates.length, 1);
   assert.equal(h.invalidations(), painted + 1);
+});
+
+test('a selected contact, not followed, stays drawn when its category is hidden', () => {
+  const h = harness();
+  h.apply([
+    ['a10001', { typeCode: 'B738' }],
+    ['a10002', { typeCode: 'A320' }],
+  ]);
+  // Select it as a click does (selected, not followed: pickById).
+  const queries = createQueries({
+    flightState: h.flightState,
+    services: stub(),
+    parts: {
+      categories: h.categories,
+      testing: stub(),
+      tracking: stub({
+        _trackFlight: (id, { follow }) => {
+          assert.equal(follow, false, 'a click selects without following');
+          h.flightState._trackedIcao = id;
+        },
+      }),
+    },
+  }).methods;
+  assert.equal(queries.pickById('a10001'), true);
+  h.categories.setCategories({ airliners: false });
+  assert.equal(h.iconIds.has('a10001'), true, 'the selected one stays');
+  assert.equal(h.iconIds.has('a10002'), false, 'the other airliner goes');
+  h.apply([
+    ['a10001', { typeCode: 'B738' }],
+    ['a10002', { typeCode: 'A320' }],
+  ]);
+  assert.equal(h.iconIds.has('a10001'), true, 'and through the next poll');
+  assert.equal(h.iconIds.has('a10002'), false);
 });

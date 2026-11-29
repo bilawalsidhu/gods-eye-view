@@ -658,9 +658,12 @@ export function isGroundTransmitter({ callsign, onGround, transmitter } = {}) {
  * ICAO type code decides, else its OpenSky integer or ADS-B emitter category.
  * Besides the aircraft classes, `vehicle` is an airport vehicle (type ZVEH,
  * emitter C1 or C2) and `station` a ground station or obstacle (type GRND,
- * TWR or GND, emitter C3 to C5). A type code in no set is `unknown`; only a
- * contact with no type falls back to its OpenSky or ADS-B emitter category,
- * and a contact with nothing to go on is `unknown` too.
+ * TWR or GND, emitter C3 to C5). A contact with no type takes its OpenSky or
+ * ADS-B emitter category. So does one whose type code is in no set (a KODI
+ * sent as light is `light`, one sent as rotorcraft a `helicopter`), except
+ * that a small or large category (OpenSky 3 to 5, ADS-B A3 or A4), which
+ * names an airliner by weight alone, leaves it `unknown`. A contact with
+ * nothing else to go on is `unknown`.
  * @param {{typeCode?: string|null, category?: string|number|null,
  *   callsign?: string|null, onGround?: boolean, transmitter?: boolean}} [record]
  * @returns {string}
@@ -700,15 +703,19 @@ export function classifyAircraft({
     if (BALLOON.has(code)) return 'balloon';
     if (BIZJET.has(code)) return 'bizjet';
     if (LIGHT.has(code)) return 'light';
-    return 'unknown';
   }
-  if (Number.isFinite(category) && OPENSKY_CATEGORY[category])
-    return OPENSKY_CATEGORY[category];
-  const cat = String(category || '')
-    .trim()
-    .toUpperCase();
-  if (EMITTER_CATEGORY[cat]) return EMITTER_CATEGORY[cat];
-  return 'unknown';
+  // A type in no set, or none: the feed's emitter category says what it is.
+  // For a type in no set, a small or large fixed-wing category (an airliner
+  // only by weight) says too little: it stays unknown.
+  const fromCategory =
+    (Number.isFinite(category) && OPENSKY_CATEGORY[category]) ||
+    EMITTER_CATEGORY[
+      String(category || '')
+        .trim()
+        .toUpperCase()
+    ];
+  if (!fromCategory || (code && fromCategory === 'airliner')) return 'unknown';
+  return fromCategory;
 }
 
 /**

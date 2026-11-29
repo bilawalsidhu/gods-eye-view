@@ -53,14 +53,40 @@ test('typeCode outranks category; unknown → unknown', () => {
   assert.equal(classifyAircraft({ typeCode: 'F18', category: 6 }), 'fastjet');
   assert.equal(classifyAircraft({}), 'unknown');
   assert.equal(classifyAircraft({ typeCode: null, category: 0 }), 'unknown');
-  // A type in no set is unknown, whatever its category says.
+  // A type in no set with no category to go on is unknown.
   assert.equal(classifyAircraft({ typeCode: 'ZZZZ' }), 'unknown');
+  assert.equal(classifyAircraft({ typeCode: 'ZZZZ', category: 0 }), 'unknown');
+  assert.equal(AIRCRAFT_CLASS_LABELS.unknown, 'Aircraft');
+});
+
+test('a type in no set takes the feed emitter category', () => {
+  // A Kodiak (KODI, in no set) sent as light is a light aircraft, not Other.
+  assert.equal(classifyAircraft({ typeCode: 'KODI', category: 'A1' }), 'light');
   assert.equal(
-    classifyAircraft({ typeCode: 'ZZZZ', category: 'A1' }),
+    aircraftCategory(classifyAircraft({ typeCode: 'KODI', category: 'A1' })),
+    'light',
+  );
+  assert.equal(
+    classifyAircraft({ typeCode: 'ZZZZ', category: 'A7' }),
+    'helicopter',
+  );
+  assert.equal(
+    classifyAircraft({ typeCode: 'ZZZZ', category: 'A5' }),
+    'widebody',
+  );
+  assert.equal(
+    classifyAircraft({ typeCode: 'ZZZZ', category: 8 }),
+    'helicopter',
+  );
+  // A small or large category names an airliner by weight alone: still
+  // unknown for a type in no set (src/data/unlistedTypeOther.test.mjs).
+  assert.equal(classifyAircraft({ typeCode: 'ZZZZ', category: 4 }), 'unknown');
+  assert.equal(
+    classifyAircraft({ typeCode: 'ZZZZ', category: 'A3' }),
     'unknown',
   );
-  assert.equal(classifyAircraft({ typeCode: 'ZZZZ', category: 4 }), 'unknown');
-  assert.equal(AIRCRAFT_CLASS_LABELS.unknown, 'Aircraft');
+  // A known type still outranks the category.
+  assert.equal(classifyAircraft({ typeCode: 'C172', category: 'A5' }), 'light');
 });
 
 test('narrow-body jets are airliners, regional jets their own class', () => {

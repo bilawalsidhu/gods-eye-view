@@ -457,6 +457,56 @@ export class FlightRecords {
     return { icao24, prevMeta, meta, groundFlipped, fixEpochMs };
   }
 
+  /**
+   * Stand a contact a lookup has just found to be a ground station (a looked-up
+   * TWR, GND or GRND) on the ground now, as its next report will: on the
+   * ground, with no reported height, at the surface under its fix. Returns the
+   * height it was drawn at and the one it stands at, or null when it already
+   * stood on the ground or has no fix.
+   * @param {string} icao24
+   * @returns {{fromM: number|null, toM: number}|null}
+   */
+  groundStation(icao24) {
+    const meta = this.data.get(icao24);
+    if (!meta || meta.onGround === true) return null;
+    const { rawLat: lat, rawLon: lon } = meta;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const { geoidHeight, cachedGroundFloor } = this.services;
+    let geoidN = this.geoidNCache.get(icao24);
+    if (geoidN === undefined && this.geoidReady) {
+      geoidN = geoidHeight(lat, lon);
+      this.geoidNCache.set(icao24, geoidN);
+    }
+    // The surface chain a grounded report takes, with no height reported and
+    // none held on the ground before.
+    const floorM = cachedGroundFloor(lat, lon);
+    const surfaceM = Number.isFinite(floorM)
+      ? floorM
+      : geoidSurfaceLastResortM({
+          geoAltM: null,
+          baroAltM: null,
+          priorRenderM: null,
+          geoidN,
+        });
+    const fromM = Number.isFinite(meta.renderAltitudeM)
+      ? meta.renderAltitudeM
+      : null;
+    const toM =
+      pickRenderAltitudeM({
+        geoAltM: null,
+        baroAltM: null,
+        onGround: true,
+        surfaceM,
+        geoidN,
+      }) ?? 0;
+    meta.onGround = true;
+    meta.geoAltitudeM = null;
+    meta.renderAltitudeM = toM;
+    meta.renderAltitudeInvented = false;
+    meta.groundM = Number.isFinite(surfaceM) ? surfaceM : null;
+    return { fromM, toM };
+  }
+
   absence(
     id,
     { complete, retainIds, likelyLanded, tracked = false, nowMs = this.now() },

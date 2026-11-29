@@ -8,6 +8,7 @@ import { createFlightState } from './state.js';
 import { createEnrichment } from './enrichment.js';
 import { createClockFollow } from './clockFollow.js';
 import { createIngestion } from './ingestion.js';
+import { toCartographicRadians } from '../../geo/ellipsoid.js';
 
 function stub(overrides = {}) {
   return new Proxy(overrides, {
@@ -24,12 +25,16 @@ function deferred() {
 const settle = () => new Promise((done) => setTimeout(done, 20));
 
 /** categories.test.mjs's harness, plus a real enrichment over a fixture source. */
-function harness({ getEnrichment = async () => null } = {}) {
+function harness({
+  getEnrichment = async () => null,
+  groundFloorM = null,
+} = {}) {
   const iconIds = new Set();
+  const planned = [];
   const updates = [];
   let invalidations = 0;
   const groundFloor = stub({
-    cachedGroundFloor: () => null,
+    cachedGroundFloor: () => groundFloorM,
     floorAltitudeM: (altitude) => altitude,
   });
   const services = stub({
@@ -59,6 +64,7 @@ function harness({ getEnrichment = async () => null } = {}) {
     rendering: stub({ _modelOwnsVisual: () => false }),
     icons: stub({
       _addIcon: (id) => iconIds.add(id),
+      _planIcon: (id) => planned.push(id),
       _forgetContact: (id) => {
         iconIds.delete(id);
         flightState.records.forget(id);
@@ -113,6 +119,7 @@ function harness({ getEnrichment = async () => null } = {}) {
     flightState,
     parts,
     iconIds,
+    planned,
     updates,
     categories: parts.categories,
     enrichment: parts.enrichment,
@@ -290,6 +297,7 @@ test('feed station: a TWR row keeps its station class across a ZVEH lookup', asy
 test('lookup station: a lookup-only TWR stands on the ground', async () => {
   const h = harness({
     getEnrichment: async () => ({ found: true, typeCode: 'TWR' }),
+    groundFloorM: 612,
   });
   const row = {
     callsign: 'RX1',
@@ -298,10 +306,32 @@ test('lookup station: a lookup-only TWR stands on the ground', async () => {
     speedMps: 0,
   };
   h.apply([['3c0003', row]]);
+  assert.equal(h.flightState.records.data.get('3c0003').renderAltitudeM, 300);
   h.enrichment._requestTypeEnrichment('3c0003', true);
   await settle();
   h.flightState.lifetime.abort();
-  assert.equal(h.flightState.records.data.get('3c0003').klass, 'station');
+  // Grounded as soon as the lookup answers, before any other report: the
+  // record and the fix it is drawn from stand on the surface under it.
+  const looked = h.flightState.records.data.get('3c0003');
+  const newest = h.flightState._positionHistory.get('3c0003').at(-1);
+  assert.deepEqual(
+    {
+      klass: looked.klass,
+      onGround: looked.onGround,
+      renderAltitudeM: looked.renderAltitudeM,
+      grounded: h.flightState._grounded.has('3c0003'),
+      drawnAtM: Math.round(toCartographicRadians(newest.position).height),
+      replanned: h.planned.includes('3c0003'),
+    },
+    {
+      klass: 'station',
+      onGround: true,
+      renderAltitudeM: 612,
+      grounded: true,
+      drawnAtM: 612,
+      replanned: true,
+    },
+  );
   h.apply([['3c0003', row]]);
   const meta = h.flightState.records.data.get('3c0003');
   assert.deepEqual(

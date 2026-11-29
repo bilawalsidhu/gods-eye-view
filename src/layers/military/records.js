@@ -196,10 +196,15 @@ export class MilitaryFlightRecords {
       type: stickyType,
       // The emitter category, kept for the fleet model a type-less row draws.
       category: aircraft?.category ?? prevMeta?.category ?? null,
-      // Type outranks category automatically inside classifyAircraft.
+      // Type outranks category automatically inside classifyAircraft. A
+      // ground transmitter or a test transmitter on the ground is a station
+      // whatever its type; one reported airborne classes as any other.
       klass: classifyAircraft({
         typeCode: stickyType,
         category: aircraft?.category,
+        callsign: onGround === true ? callsign : null,
+        onGround: onGround === true,
+        transmitter: onGround === true && aircraft?.transmitter === true,
       }),
       registration: stickyText(registration, prevMeta?.registration),
       operator: stickyText(operator, prevMeta?.operator),
