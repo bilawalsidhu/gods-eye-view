@@ -39,6 +39,13 @@ export function normalizeVessel(row) {
     heading: finiteNumber(row.heading),
     // A virtual aid to navigation: a mark with nothing physical there.
     virtual: row.virtual === true,
+    // A search-and-rescue aircraft's altitude (metres above the sea surface)
+    // and what gave it; null and `sea-surface` for everything on the sea.
+    altitudeM: finiteNumber(row.altitudeM),
+    altitudeDatum:
+      finiteNumber(row.altitudeM) === null
+        ? 'sea-surface'
+        : String(row.altitudeDatum || 'gnss'),
     lastPositionUtc: String(row.last_position_UTC || ''),
     lastPositionEpoch: finiteNumber(row.last_position_epoch),
     // Its own track around the time, from a snapshot at a time (see
@@ -192,6 +199,8 @@ export class VesselRecords {
         record.course = next.course;
         record.heading = next.heading;
         record.virtual = next.virtual;
+        record.altitudeM = next.altitudeM;
+        record.altitudeDatum = next.altitudeDatum;
         record.lastPositionUtc = next.lastPositionUtc;
         record.lastPositionEpoch = next.lastPositionEpoch;
         record.missedRefreshes = 0;

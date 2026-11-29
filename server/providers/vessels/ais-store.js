@@ -9,6 +9,10 @@ export const AISSTREAM_STALE_MS = 30 * 60 * 1000;
 // A capped snapshot leads with SAR aircraft and distress beacons, up to this
 // share of it, so a burst of beacon MMSIs cannot push the ships out.
 const AISSTREAM_SAFETY_ROW_SHARE = 0.1;
+// Coast and base stations report every few seconds, so they stay the most
+// recently updated rows: at most this many are kept, so they cannot push
+// ships out of the cache.
+export const AISSTREAM_STATION_MAX = Math.floor(AISSTREAM_CACHE_MAX / 10);
 // Per-MMSI recent-path ring buffers (PRD WS-F F3). Float32 lat/lon (~1m
 // precision, fine for 25m thinning) + Uint32 epoch seconds ≈ 12B/sample;
 // 64 samples × 50k MMSIs worst case ≈ 38MB. Tracks exist only while the dev
@@ -24,6 +28,8 @@ const _aisStreamStatic = new Map();
 const _aisStreamTracks = new Map();
 /** @type {Map<string,{lat:number,lon:number,epochSec:number}>} mmsi -> first fix awaiting second (lazy buffer allocation) */
 const _aisStreamTrackPending = new Map();
+/** @type {Set<string>} The stations' MMSIs, least recently updated first. */
+const _aisStreamStations = new Set();
 
 /**
  * Store one parsed AIS envelope.
@@ -163,11 +169,16 @@ export function ingestAisStreamEnvelope(envelope, worldwide = false) {
     // A virtual aid is broadcast where nothing physical stands. Only such a
     // row carries the field, so ship rows stay their size.
     ...(aidReport && message.VirtualAtoN === true && { virtual: true }),
+    // A SAR aircraft's altitude (metres) and whether its barometer gave it
+    // rather than its GNSS receiver; only such a row carries them.
+    ...(messageType === 'StandardSearchAndRescueAircraftReport' &&
+      aircraftAltitude(message)),
     _updatedAt: Date.now(),
     _worldwide: worldwide,
   };
   row._kind = nonVesselKind(row);
   _aisStreamVessels.set(mmsi, row);
+  keepStationsCapped(mmsi, row);
 
   appendAisTrackSample(
     mmsi,
@@ -190,6 +201,7 @@ function dropAisVessel(mmsi) {
 /** Drop a vessel's row and track, keeping its static entry for its return. */
 function evictAisVessel(mmsi) {
   _aisStreamVessels.delete(mmsi);
+  _aisStreamStations.delete(mmsi);
   _aisStreamTracks.delete(mmsi);
   _aisStreamTrackPending.delete(mmsi);
 }
@@ -309,6 +321,20 @@ function mergeAisStaticIntoLiveVessel(mmsi, staticData) {
   if (staticData.beam) existing.beam = staticData.beam;
   // A row's _kind is its nonVesselKind, kept with its type and destination.
   existing._kind = nonVesselKind(existing);
+  keepStationsCapped(mmsi, existing);
+}
+
+/**
+ * Note a row just stored or retyped: a station goes to the back of the
+ * stations' queue, and the least recently updated station beyond
+ * AISSTREAM_STATION_MAX is dropped.
+ */
+function keepStationsCapped(mmsi, row) {
+  _aisStreamStations.delete(mmsi);
+  if (row._kind !== 'station') return;
+  _aisStreamStations.add(mmsi);
+  while (_aisStreamStations.size > AISSTREAM_STATION_MAX)
+    evictAisVessel(_aisStreamStations.values().next().value);
 }
 
 /**
@@ -433,6 +459,7 @@ export function aisStreamCacheStats() {
     statics: _aisStreamStatic.size,
     tracks: _aisStreamTracks.size,
     pendingTracks: _aisStreamTrackPending.size,
+    stations: _aisStreamStations.size,
   };
 }
 
@@ -494,6 +521,21 @@ function normalizedSpeedOverGround(value) {
 function aircraftSpeedOverGround(value) {
   const speed = numberValue(value);
   return speed !== null && speed >= 0 && speed < 1023 ? speed : null;
+}
+
+/**
+ * A SAR aircraft report's (message 9) altitude, as `{altitude,
+ * altitude_source}`: metres, where 4095 is "not available" and 4094 means
+ * "4094 m or higher", and `barometric` when `AltFromBaro` is set, else
+ * `gnss`. Empty when it gives none.
+ */
+function aircraftAltitude(message) {
+  const altitude = numberValue(message.Altitude);
+  if (altitude === null || altitude < 0 || altitude >= 4095) return {};
+  return {
+    altitude,
+    altitude_source: message.AltFromBaro === true ? 'barometric' : 'gnss',
+  };
 }
 
 /**

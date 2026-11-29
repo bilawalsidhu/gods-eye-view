@@ -23,8 +23,14 @@ export const observation = (id, extra = {}) => ({
 /** The latitude `nm` nautical miles north of the fixture's observations. */
 export const north = (nm) => 54.5 + nm / 60;
 
-/** `panel`: told when the row changes, as the layer panel's handle is. */
-export async function setupVesselLayer(fleet, { panel = null } = {}) {
+/**
+ * `panel`: told when the row changes, as the layer panel's handle is.
+ * `groundFloor`: the drawn ground (src/services/groundFloor.js), or none.
+ */
+export async function setupVesselLayer(
+  fleet,
+  { panel = null, groundFloor = null } = {},
+) {
   const log = { hud: [], entries: [] };
   let current = fleet;
   let at = 500;
@@ -78,6 +84,7 @@ export async function setupVesselLayer(fleet, { panel = null } = {}) {
         releaseContinuousRender: noop,
         governorRequestRender: noop,
       },
+      ...(groundFloor && { groundFloor }),
     },
   });
   const icons = createVesselIconBook();

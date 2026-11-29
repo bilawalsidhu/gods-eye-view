@@ -2695,7 +2695,7 @@
 
 .view-context__bar [data-tone='4'],
 .view-context__bar-key [data-tone='4']::before {
-  background: #ff7a7a;
+  background: #ff7adf;
 }
 
 .view-context__bar [data-tone='5'],

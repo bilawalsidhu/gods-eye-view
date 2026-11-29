@@ -445,42 +445,21 @@ test('aids to navigation are the buoy of the mark their type names', () => {
   }
 });
 
-test('a platform gets the offshore platform model', () => {
+test('a platform no aid report names has no model: it keeps its mark', () => {
   for (const vessel of [
     { type: 'Offshore Platform' },
     { type: 'Drilling Rig' },
     { type: 'Drilling Jack Up' },
     { type: '', destination: 'STEADY OBJECT' },
   ]) {
-    const spec = vesselModelSpec(set, vessel);
-    assert.equal(spec?.key.split('@')[0], 'offshore_platform', vessel.type);
-    assert.equal(spec.model, 'offshore_platform');
-    assert.equal(spec.fixed, true);
-    // It stands on the seabed: the sea surface does not move it.
-    assert.equal(spec.grounded, true);
-    // Drawn as built, whatever length a report gives.
-    assert.equal(spec.scale, 1);
+    assert.equal(nonVesselKind(vessel), 'platform', JSON.stringify(vessel));
+    assert.equal(vesselModelSpec(set, vessel), null, JSON.stringify(vessel));
   }
-  assert.equal(catalog.offshore_platform.category, 'other');
-  assert.equal(catalog.offshore_platform.icon, 'platform');
-  assert.equal(
-    vesselModelSpec(set, { type: 'Offshore Platform', length: 300 }).scale,
-    1,
-  );
-  // A virtual one has no model; nor has a platform the catalog lacks.
-  assert.equal(
-    vesselModelSpec(set, { type: 'Offshore Platform', virtual: true }),
-    null,
-  );
-  assert.equal(
-    vesselModelSpec({ catalog: {}, types }, { type: 'Offshore Platform' }),
-    null,
-  );
+  assert.equal(catalog.offshore_platform, undefined);
 });
 
 test('an aid-kind platform, lightship or LANBY gets the special-mark buoy', () => {
-  // Aid types 3 and 31 also mark wind-farm turbines: the platform icon, but
-  // not the jacket.
+  // Aid types 3 and 31 also mark wind-farm turbines: the buoy, as any aid.
   for (const vessel of [
     { type: 'Fixed structure off shore', mmsi: '993672001' },
     { type: 'Light Vessel / LANBY / Rigs', mmsi: '993672001' },
@@ -490,7 +469,6 @@ test('an aid-kind platform, lightship or LANBY gets the special-mark buoy', () =
     const spec = vesselModelSpec(set, vessel);
     assert.equal(spec?.model, 'buoy_special', JSON.stringify(vessel));
     assert.equal(spec.fixed, true);
-    assert.equal(spec.grounded, undefined, 'a buoy floats');
   }
   assert.equal(
     vesselModelSpec(set, {
@@ -521,7 +499,6 @@ test('a beacon gets the red can', () => {
     assert.equal(spec?.key.split('@')[0], 'can_red', mmsi);
     assert.equal(spec.model, 'can_red');
     assert.equal(spec.fixed, true);
-    assert.equal(spec.grounded, undefined, 'the can floats');
   }
 });
 

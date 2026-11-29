@@ -148,6 +148,7 @@ test('the timed prune drops expired vessels and their static entries', (t) => {
     statics: 0,
     tracks: 0,
     pendingTracks: 0,
+    stations: 0,
   });
 
   const mmsi = '211000003';
@@ -334,4 +335,79 @@ test('a static report that changes what a row is moves it to its run, and the ru
   assert.deepEqual(order(), [mmsiAt(11), mmsiAt(10)]);
   assert.equal(store.aisStreamVesselCount().count, 2);
   assert.ok(noInternalFields());
+});
+
+/** One AISStream report of `messageType` from `mmsi` at the clock's time. */
+const report = (target, messageType, mmsi, body = {}, lat = 53.4) =>
+  target.ingestAisStreamEnvelope({
+    MessageType: messageType,
+    Message: { [messageType]: { UserID: Number(mmsi), ...body } },
+    MetaData: {
+      MMSI: Number(mmsi),
+      latitude: lat,
+      longitude: 6.2,
+      time_utc: new Date(now).toISOString(),
+    },
+  });
+
+test('base stations are capped so they cannot push ships out of the cache', async (t) => {
+  useClock(t);
+  const own = await import('./ais-store.js?station-cap');
+  const { AISSTREAM_STATION_MAX } = own;
+  const stationAt = (index) => `002${String(index).padStart(6, '0')}`;
+  for (let index = 0; index < 3; index++) {
+    now += 1;
+    report(own, 'PositionReport', mmsiAt(index), { Sog: 10, Cog: 90 });
+  }
+  for (let index = 0; index < AISSTREAM_STATION_MAX + 5; index++) {
+    now += 1;
+    report(own, 'BaseStationReport', stationAt(index));
+  }
+  const stats = own.aisStreamCacheStats();
+  assert.equal(stats.stations, AISSTREAM_STATION_MAX);
+  assert.equal(stats.vessels, AISSTREAM_STATION_MAX + 3);
+  const kept = new Set(
+    own.aisStreamRows(AISSTREAM_CACHE_MAX).map((row) => row.mmsi),
+  );
+  // The ships stay, however long since they were heard; the stations heard
+  // longest ago go.
+  for (let index = 0; index < 3; index++) assert.ok(kept.has(mmsiAt(index)));
+  for (let index = 0; index < 5; index++)
+    assert.equal(kept.has(stationAt(index)), false, stationAt(index));
+  assert.ok(kept.has(stationAt(AISSTREAM_STATION_MAX + 4)));
+  // A station heard again moves to the back of the queue.
+  now += 1;
+  report(own, 'BaseStationReport', stationAt(5));
+  now += 1;
+  report(own, 'BaseStationReport', stationAt(0));
+  const after = new Set(
+    own.aisStreamRows(AISSTREAM_CACHE_MAX).map((row) => row.mmsi),
+  );
+  assert.ok(after.has(stationAt(5)));
+  assert.equal(after.has(stationAt(6)), false);
+});
+
+test('a SAR aircraft report keeps its altitude and what gave it', (t) => {
+  useClock(t);
+  const sar = (mmsi, body) =>
+    report(store, 'StandardSearchAndRescueAircraftReport', mmsi, {
+      Sog: 140,
+      Cog: 90,
+      ...body,
+    });
+  sar('111232501', { Altitude: 450, AltFromBaro: false });
+  sar('111232502', { Altitude: 300, AltFromBaro: true });
+  sar('111232503', { Altitude: 4095 });
+  assert.deepEqual(
+    [rowFor('111232501').altitude, rowFor('111232501').altitude_source],
+    [450, 'gnss'],
+  );
+  assert.deepEqual(
+    [rowFor('111232502').altitude, rowFor('111232502').altitude_source],
+    [300, 'barometric'],
+  );
+  // 4095 is "not available": no altitude, as a ship's row has none.
+  assert.equal('altitude' in rowFor('111232503'), false);
+  position('211000099');
+  assert.equal('altitude' in rowFor('211000099'), false);
 });

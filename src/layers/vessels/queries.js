@@ -133,7 +133,8 @@ export function createQueries({
 
   /**
    * The layer's count: the feed's, less the records of hidden categories
-   * (the row's toggles), which the map does not show. Read from the last
+   * (the row's toggles), which the map does not show, but with the selected
+   * vessel and the one the bridge rides, which it does. Read from the last
    * visibility pass's tally; records it did not count are walked.
    * @returns {number}
    */
@@ -145,6 +146,17 @@ export function createQueries({
     for (const [category, n] of vesselState.categoryCounts) {
       tallied += n;
       if (categories[category] !== false) count += n;
+    }
+    for (const id of new Set([
+      state.selectedRecord?.id,
+      state.cockpitSubjectId,
+    ])) {
+      const record = id ? state.records.byId.get(id) : null;
+      if (
+        record &&
+        categories[components.rendering.categoryOf(record)] === false
+      )
+        count += 1;
     }
     if (tallied !== state.records.all.length) {
       count = 0;
@@ -645,15 +657,19 @@ export function createQueries({
      * Select a vessel by id via the same path as a map click
      * (highlight + HUD update). An AIS feed's vessels are keyed by MMSI.
      * @param {string|number} id Vessel id.
+     * @param {{origin?: string}} [options] `origin: 'share-restore'`: a share
+     *   link's vessel, selected even when its category is hidden, as the
+     *   vessel it was made with stays drawn.
      * @returns {boolean} True if a matching vessel was selected; false for a
-     *   vessel of a hidden category.
+     *   vessel of a hidden category otherwise.
      */
-    selectById(id) {
+    selectById(id, { origin = 'programmatic' } = {}) {
       if (id === null || id === undefined) return false;
       const target = String(id).trim();
       if (!target) return false;
       const record = recordFor(target);
-      if (!record || !shown(record)) return false;
+      if (!record || (!shown(record) && origin !== 'share-restore'))
+        return false;
       components.selection.selectVessel(record);
       return true;
     },
@@ -663,13 +679,16 @@ export function createQueries({
      * "track"): selected as a click selects it, then followed where the
      * layer draws it. The one already followed stays followed.
      * @param {string|number} id Vessel id.
+     * @param {{origin?: string}} [options] `origin: 'share-restore'`: a share
+     *   link's vessel, followed even when its category is hidden.
      * @returns {boolean} True if the camera follows the vessel; false for a
-     *   vessel of a hidden category.
+     *   vessel of a hidden category otherwise.
      */
-    trackById(id) {
+    trackById(id, { origin = 'programmatic' } = {}) {
       if (id === null || id === undefined || !state.feed.enabled) return false;
       const record = recordFor(String(id).trim());
-      if (!record || !shown(record)) return false;
+      if (!record || (!shown(record) && origin !== 'share-restore'))
+        return false;
       if (state.selectedRecord?.id !== record.id)
         components.selection.selectVessel(record);
       return components.selection.followSelected();
@@ -766,11 +785,6 @@ export function createQueries({
       const next = normalizeSelectionId(id);
       if (state.cockpitSubjectId === next) return true;
       state.cockpitSubjectId = next;
-      // Let go by the bridge, a ship whose category was hidden during the ride
-      // lets its selection go, as hiding its category does (controls.js).
-      const selected = state.selectedRecord;
-      if (selected && selected.id !== next && !shown(selected))
-        components.selection.clearVesselInspection();
       // The ridden ship's trail runs from under the eye: hidden, its history
       // kept, while the bridge holds the ship it belongs to.
       state.trail?.setVisible?.(!next || next !== state.trailId);

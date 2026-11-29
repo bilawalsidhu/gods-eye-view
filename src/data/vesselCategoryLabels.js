@@ -21,8 +21,11 @@ export const VESSEL_CATEGORY_LABELS = Object.freeze({
 export const VESSEL_CATEGORY_CONTEXT = 'vessel category';
 
 /**
- * Each category's chip colour: the map colour of the vessel kind it holds
- * (`VESSEL_KIND_STYLES`), so a chip's dot matches its ships.
+ * Each category's chip colour: a representative colour, the map colour of
+ * the vessel kind most of its ships are (`VESSEL_KIND_STYLES`). It is not
+ * every contact's colour: each keeps its own kind's (a high-speed craft is
+ * Passenger in lime, a sailing vessel Leisure in purple, a military vessel
+ * Service in grey, a station Other in the aids' white).
  */
 export const VESSEL_CATEGORY_SWATCH = Object.freeze({
   tankers: VESSEL_KIND_STYLES.tanker.css,

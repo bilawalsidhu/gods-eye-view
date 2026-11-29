@@ -31,3 +31,38 @@ test('a hidden category is not selected by id, name or track', async () => {
   layer.setParams({ tankers: true });
   assert.equal(layer.selectById('244000001'), true);
 });
+
+test('a selected, unfollowed vessel stays drawn and selected when its category is hidden', async () => {
+  const { layer, icons, publishedCards } = await setupVesselLayer([
+    observation('244000003', { type: '80' }),
+    observation('366000004', { latitude: north(1), type: '80' }),
+  ]);
+  // Selected by a click's path, not followed.
+  assert.equal(layer.selectById('244000003'), true);
+  assert.equal(layer.isFollowed(), false);
+  layer.setParams({ tankers: false });
+  assert.equal(icons.item('244000003').show, true);
+  assert.equal(icons.item('366000004').show, false);
+  assert.equal(layer.getSelectedInfo()?.id, '244000003');
+  assert.deepEqual(publishedCards(), ['vessel:244000003']);
+  assert.equal(layer.findByQuery('244000003')?.id, '244000003');
+  assert.equal(layer.findByQuery('366000004'), null);
+  // Let go, it hides with its category.
+  layer.clearSelection();
+  assert.equal(icons.item('244000003').show, false);
+  assert.equal(layer.findByQuery('244000003'), null);
+});
+
+test("a share link's vessel is selected even when its category is hidden", async () => {
+  const { layer, icons } = await setupVesselLayer([
+    observation('244000005', { type: '80' }),
+  ]);
+  layer.setParams({ tankers: false });
+  assert.equal(layer.selectById('244000005'), false);
+  assert.equal(
+    layer.selectById('244000005', { origin: 'share-restore' }),
+    true,
+  );
+  assert.equal(icons.item('244000005').show, true);
+  assert.equal(layer.getSelectedInfo()?.id, '244000005');
+});

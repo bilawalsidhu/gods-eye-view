@@ -2,9 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   aidSprite,
-  beaconSprite,
   nonVesselSprite,
-  platformSprite,
   vesselSprite,
   VESSEL_SPRITE_PX,
 } from './vesselSprites.js';
@@ -31,11 +29,32 @@ test('vessel types pick their kind by AIS code or text family', () => {
     tug: ['31', '32', '50', '52', '53', '54', 'Tug', 'Pilot Vessel', 'Supply'],
     sailing: ['36', 'Sailing Vessel'],
     pleasure: ['37', 'Pleasure Craft', 'Yacht'],
-    military: ['35', '55', '51', 'Military', 'Law Enforcement', 'Coast Guard', 'SAR'],
-    other: ['0', '20', '33', '34', '58', '90', 'Dredger', '', null, undefined, '255'],
+    military: [
+      '35',
+      '55',
+      '51',
+      'Military',
+      'Law Enforcement',
+      'Coast Guard',
+      'SAR',
+    ],
+    other: [
+      '0',
+      '20',
+      '33',
+      '34',
+      '58',
+      '90',
+      'Dredger',
+      '',
+      null,
+      undefined,
+      '255',
+    ],
   };
   for (const [kind, types] of Object.entries(cases))
-    for (const type of types) assert.equal(vesselKind(type), kind, String(type));
+    for (const type of types)
+      assert.equal(vesselKind(type), kind, String(type));
   assert.deepEqual(new Set(Object.keys(cases)), new Set(VESSEL_KINDS));
 });
 
@@ -61,15 +80,28 @@ test('vessel colours: one per kind, the new kinds apart from the rest', () => {
   for (const kind of ['sailing', 'pleasure', 'military', 'highspeed']) {
     const own = VESSEL_KIND_STYLES[kind].css;
     for (const other of VESSEL_KINDS)
-      if (other !== kind) assert.notEqual(own, VESSEL_KIND_STYLES[other].css, `${kind} vs ${other}`);
+      if (other !== kind)
+        assert.notEqual(
+          own,
+          VESSEL_KIND_STYLES[other].css,
+          `${kind} vs ${other}`,
+        );
     assert.notEqual(own, AID_TO_NAVIGATION_STYLE.css);
   }
   // The sprite tint and the card accent are the same colour.
-  for (const [type, kind] of [['36', 'sailing'], ['37', 'pleasure'], ['55', 'military'], ['41', 'highspeed'], ['71', 'cargo']]) {
+  for (const [type, kind] of [
+    ['36', 'sailing'],
+    ['37', 'pleasure'],
+    ['55', 'military'],
+    ['41', 'highspeed'],
+    ['71', 'cargo'],
+  ]) {
     const { css: hex, accent } = VESSEL_KIND_STYLES[kind];
     assert.equal(vesselTypeCss(type), hex);
     assert.equal(accentForVesselType(type), accent);
-    const rgb = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)).join(', ');
+    const rgb = [1, 3, 5]
+      .map((i) => Number.parseInt(hex.slice(i, i + 2), 16))
+      .join(', ');
     assert.equal(accent, rgb, kind);
   }
 });
@@ -85,45 +117,42 @@ test('an aid to navigation is the one buoy sprite, white with no halo', () => {
 });
 
 test('a station, a SAR aircraft and a distress beacon have their own marks and colours', () => {
-  assert.equal(nonVesselSprite('station'), aircraftIcon('station', VESSEL_SPRITE_PX));
-  assert.equal(nonVesselSprite('aircraft'), aircraftIcon('turboprop', VESSEL_SPRITE_PX));
+  assert.equal(
+    nonVesselSprite('station'),
+    aircraftIcon('station', VESSEL_SPRITE_PX),
+  );
+  assert.equal(
+    nonVesselSprite('aircraft'),
+    aircraftIcon('turboprop', VESSEL_SPRITE_PX),
+  );
   assert.equal(nonVesselSprite('aid'), aidSprite());
   for (const kind of ['station', 'aircraft'])
-    assert.ok(!VESSEL_KINDS.map(vesselSprite).includes(nonVesselSprite(kind)), kind);
+    assert.ok(
+      !VESSEL_KINDS.map(vesselSprite).includes(nonVesselSprite(kind)),
+      kind,
+    );
   // A distress beacon's red is no vessel kind's colour, nor the aids' white.
-  const vesselColours = VESSEL_KINDS.map((kind) => VESSEL_KIND_STYLES[kind].css);
+  const vesselColours = VESSEL_KINDS.map(
+    (kind) => VESSEL_KIND_STYLES[kind].css,
+  );
   assert.ok(!vesselColours.includes(NON_VESSEL_STYLES.beacon.css));
   assert.notEqual(NON_VESSEL_STYLES.beacon.css, AID_TO_NAVIGATION_STYLE.css);
   assert.equal(NON_VESSEL_STYLES.station, AID_TO_NAVIGATION_STYLE);
 });
 
-test('nonVesselSprite gives the platform its own sprite', () => {
-  const uri = nonVesselSprite('platform');
-  assert.ok(uri.startsWith('data:image/svg+xml'));
-  assert.equal(uri, platformSprite());
-  assert.notEqual(uri, aidSprite());
-  assert.notEqual(uri, nonVesselSprite('station'));
-  assert.ok(!VESSEL_KINDS.map(vesselSprite).includes(uri));
-  const text = svg(uri);
-  assert.match(text, new RegExp(`width="${VESSEL_SPRITE_PX}"`));
-  assert.match(text, /viewBox="0 0 96 96"/);
-  // White for the tint, with the hulls' dark edge.
-  assert.match(text, /fill="white"/);
-  assert.match(text, /stroke="rgba\(4,18,24,0.9\)" stroke-width="2.1"/);
-  assert.doesNotMatch(text, /#[0-9a-f]{6}/i);
-});
-
-test('beacons get the flash-ring sprite', () => {
-  const uri = nonVesselSprite('beacon');
-  assert.ok(uri.startsWith('data:image/svg+xml'));
-  assert.equal(uri, beaconSprite());
-  assert.notEqual(uri, aidSprite());
-  assert.notEqual(uri, platformSprite());
-  // The buoy, with a ring of arcs above it; the red is the layer's tint.
-  const text = svg(uri);
-  assert.ok(text.includes(svg(aidSprite()).match(/<path d="M27.6[^"]*"/)[0]));
-  assert.match(text, /opacity="0.85"/);
-  assert.doesNotMatch(text, /#[0-9a-f]{6}/i);
+test("a platform and a distress beacon reuse the aids' buoy: no new art", () => {
+  assert.equal(nonVesselSprite('platform'), aidSprite());
+  assert.equal(nonVesselSprite('beacon'), aidSprite());
+  // Every mark is an existing sprite: the aids' buoy or an aircraft glyph.
+  const existing = new Set([
+    aidSprite(),
+    aircraftIcon('station', VESSEL_SPRITE_PX),
+    aircraftIcon('turboprop', VESSEL_SPRITE_PX),
+  ]);
+  for (const kind of ['aid', 'station', 'platform', 'aircraft', 'beacon'])
+    assert.ok(existing.has(nonVesselSprite(kind)), kind);
+  // A beacon is told from an aid by its tint, not its shape.
+  assert.notEqual(NON_VESSEL_STYLES.beacon.css, NON_VESSEL_STYLES.aid.css);
 });
 
 test('platforms are drawn upright', () => {

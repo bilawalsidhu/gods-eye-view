@@ -210,9 +210,11 @@ export function createRendering({
       visualRecords.set(record, visual);
     }
     const { lat, lon } = drawnAt(record);
-    visual.position = anchorAt(lat, lon);
+    visual.position = anchorAt(lat, lon, VESSEL_LIFT_M, record);
     // A ship model's origin is its waterline: the sea surface, unlifted.
-    visual.waterline = anchorAt(lat, lon, 0);
+    visual.waterline = anchorAt(lat, lon, 0, record);
+    // Placed before the ground under it was known: placed again once it is.
+    visual.groundPending = groundPending(record, lat, lon);
     visual.drawnLat = lat;
     visual.drawnLon = lon;
     // The world time it is drawn at, while it follows the clock.
@@ -237,22 +239,79 @@ export function createRendering({
     return { lat, lon };
   }
 
+  /** The drawn ground under the layer (`groundFloor`), or null without it. */
+  const groundFloor = services.groundFloor ?? null;
+
+  /**
+   * Whether a record is drawn over the ground rather than on the sea: a
+   * coast or base station stands on the land it is built on, and a
+   * search-and-rescue aircraft flies over it.
+   */
+  function overGround(record) {
+    const { kind } = recordClass(record);
+    return kind === 'station' || kind === 'aircraft';
+  }
+
+  /**
+   * Whether `record` at `lat`/`lon` is drawn over the ground and the ground
+   * there is not known yet (it is asked for when it is placed).
+   */
+  function groundPending(record, lat, lon) {
+    return (
+      Boolean(groundFloor) &&
+      overGround(record) &&
+      !Number.isFinite(groundFloor.cachedGroundFloor(lat, lon))
+    );
+  }
+
+  /**
+   * The ellipsoidal height an icon at `lat`/`lon` is drawn at: `liftM`
+   * above the sea surface (the geoid, once its grid has loaded). A
+   * search-and-rescue aircraft that reports its altitude is drawn at that
+   * altitude above the sea surface, and a station on its ground: either is
+   * never drawn under the drawn ground (`groundFloor`), whose cell is warmed
+   * when it is not known yet.
+   * @param {number} lat
+   * @param {number} lon
+   * @param {number} liftM
+   * @param {Object|null} record
+   * @returns {number}
+   */
+  function anchorHeightM(lat, lon, liftM, record) {
+    const geoidN = components.tracking.currentGeoidN(lat, lon);
+    const seaM = components.queries.vesselDatumHeightM(geoidN, liftM);
+    if (!record || !overGround(record)) return seaM;
+    const altitudeM =
+      recordClass(record).kind === 'aircraft' &&
+      Number.isFinite(record.altitudeM)
+        ? components.queries.vesselDatumHeightM(
+            geoidN,
+            Math.max(record.altitudeM, liftM),
+          )
+        : seaM;
+    if (!groundFloor) return altitudeM;
+    const groundM = groundFloor.cachedGroundFloor(lat, lon);
+    if (!Number.isFinite(groundM)) {
+      groundFloor.warmGroundFloor([{ lat, lon }]);
+      return altitudeM;
+    }
+    return groundFloor.floorAltitudeM(altitudeM, groundM, liftM);
+  }
+
   /**
    * Where an icon at `lat`/`lon` is anchored: VESSEL_LIFT_M above the sea
-   * surface (the geoid, once its grid has loaded).
+   * surface (the geoid, once its grid has loaded), or for `record` above
+   * what it stands or flies over (`anchorHeightM`).
    * @param {number} lat
    * @param {number} lon
    * @param {number} [liftM] Height above the sea surface (the icon's lift by
    *   default; 0 for a ship model's waterline).
+   * @param {Object|null} [record] The record drawn there.
    * @returns {{x: number, y: number, z: number}} ECEF metres: icon items,
    *   focus and the layer's queries take it as it is.
    */
-  function anchorAt(lat, lon, liftM = VESSEL_LIFT_M) {
-    const heightM = components.queries.vesselDatumHeightM(
-      components.tracking.currentGeoidN(lat, lon),
-      liftM,
-    );
-    return fromDegrees(lon, lat, heightM);
+  function anchorAt(lat, lon, liftM = VESSEL_LIFT_M, record = null) {
+    return fromDegrees(lon, lat, anchorHeightM(lat, lon, liftM, record));
   }
 
   /**
@@ -263,7 +322,7 @@ export function createRendering({
    */
   function anchorPosition(record, liftM = VESSEL_LIFT_M) {
     const { lat, lon } = drawnAt(record);
-    return anchorAt(lat, lon, liftM);
+    return anchorAt(lat, lon, liftM, record);
   }
 
   /**
@@ -273,12 +332,12 @@ export function createRendering({
    * second. Its icon is drawn there again.
    */
   function moveRecordVisual(record, visual, lat, lon) {
-    const heightM = components.queries.vesselDatumHeightM(
-      components.tracking.currentGeoidN(lat, lon),
-      VESSEL_LIFT_M,
-    );
+    const heightM = anchorHeightM(lat, lon, VESSEL_LIFT_M, record);
     fromDegreesInto(lon, lat, heightM, visual.position);
+    // A ship's waterline is its icon's lift below it; what is drawn over the
+    // ground has no ship model to stand there.
     fromDegreesInto(lon, lat, heightM - VESSEL_LIFT_M, visual.waterline);
+    visual.groundPending = groundPending(record, lat, lon);
     visual.drawnLat = lat;
     visual.drawnLon = lon;
     // Moving on the renderer's clock, its icon is where it is already.
@@ -409,7 +468,7 @@ export function createRendering({
       }
       return {
         motion: null,
-        pos: anchorAt(span.lat, span.lon),
+        pos: anchorAt(span.lat, span.lon, VESSEL_LIFT_M, record),
         expiresAt: untilMs,
         validFrom: fromMs,
       };
@@ -435,12 +494,12 @@ export function createRendering({
           : greatCircleAt(span.lat0, span.lon0, span.lat1, span.lon1, i / n);
     const a = at(k);
     const b = at(k + 1);
-    const to = anchorAt(b.lat, b.lon);
+    const to = anchorAt(b.lat, b.lon, VESSEL_LIFT_M, record);
     const courseDeg = vesselCourseDeg(record);
     return {
       motion: {
         kind: 'lerp',
-        from: anchorAt(a.lat, a.lon),
+        from: anchorAt(a.lat, a.lon, VESSEL_LIFT_M, record),
         to,
         t0,
         t1,
@@ -489,12 +548,25 @@ export function createRendering({
   }
 
   /**
-   * Whether a record's category is shown (the row's toggles,
-   * `vesselState.categories`). A hidden one draws no icon, model or card and
-   * is not picked.
+   * Whether a record is shown by the row's toggles (`vesselState.categories`):
+   * its category is shown, or it is the selected (and so the followed)
+   * vessel or the one the bridge camera rides, which stay drawn and selected
+   * when their category is hidden.
+   * A hidden one draws no icon, model or card and is not picked.
    */
   function categoryShown(record) {
-    return vesselState.categories[recordClass(record).category] !== false;
+    if (vesselState.categories[recordClass(record).category] !== false)
+      return true;
+    const id = record?.id;
+    return (
+      Boolean(id) &&
+      (id === state.selectedRecord?.id || id === state.cockpitSubjectId)
+    );
+  }
+
+  /** A record's category (`vesselCategory`), as the row's toggles read it. */
+  function categoryOf(record) {
+    return recordClass(record).category;
   }
 
   /**
@@ -1514,6 +1586,15 @@ export function createRendering({
         const { category } = recordClass(record);
         categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
         const visual = getVisual(record);
+        // Its ground has arrived since it was placed: it moves onto it now,
+        // not at the next poll.
+        if (
+          visual.groundPending &&
+          !groundPending(record, visual.drawnLat, visual.drawnLon)
+        ) {
+          prepareRecordVisual(record);
+          syncRecordIcon(record);
+        }
         const wasVisible = visual.visible;
         visual.visible = isVisible(visual.cullPosition, occluder, record);
         // One that comes into view was not placed while hidden.
@@ -1851,6 +1932,7 @@ export function createRendering({
     vesselCourseDeg,
     shipIcon,
     categoryShown,
+    categoryOf,
     applyCategoryVisibility,
     installRuntime,
     updateVisibility,

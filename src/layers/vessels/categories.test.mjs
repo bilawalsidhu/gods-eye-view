@@ -17,9 +17,7 @@ import {
 } from '../../data/vesselLabels.js';
 import {
   aidSprite,
-  beaconSprite,
   nonVesselSprite,
-  platformSprite,
   vesselSprite,
 } from '../../data/vesselSprites.js';
 import { aircraftIcon } from '../../data/aircraftIcons.js';
@@ -170,15 +168,14 @@ test('stations and navigation aids are Other, shown by default, and drawn as wha
   );
   layer.setParams({ other: true });
   // A SAR aircraft is an aircraft, turned with its course; a distress beacon
-  // an upright buoy with a flash ring, in alarm red. Both are with the
-  // service vessels.
+  // the aids' upright buoy, in alarm red. Both are with the service vessels.
   assert.equal(item('111244100').image, aircraftIcon('turboprop', 64));
   assert.equal(item('111244100').rotationMode, 'course');
   assert.deepEqual(
     item('111244100').color,
     cssColor(VESSEL_KIND_STYLES.military.css),
   );
-  assert.equal(item('974123456').image, beaconSprite());
+  assert.equal(item('974123456').image, aidSprite());
   assert.equal(item('974123456').rotationMode, 'screen');
   assert.deepEqual(
     item('974123456').color,
@@ -203,10 +200,11 @@ test('platforms follow the other chip', async () => {
     observation('993672020', { type: 'Fixed structure off shore', ...fixed }),
   ]);
   const platforms = ['366999020', 'PLATFORM', '993672020'];
-  // Shown by default, with the stations and aids: upright, bone white.
+  // Shown by default, with the stations and aids: the aids' buoy, upright,
+  // bone white.
   for (const id of platforms) {
     assert.equal(icons.item(id).show, true, id);
-    assert.equal(icons.item(id).image, platformSprite(), id);
+    assert.equal(icons.item(id).image, aidSprite(), id);
     assert.equal(icons.item(id).rotationMode, 'screen', id);
     assert.deepEqual(
       icons.item(id).color,
@@ -242,9 +240,17 @@ test('a hidden category hides its icons, its cards and its records', async () =>
   // Non-booleans and unknown keys change nothing.
   assert.equal(layer.getParams().other, true);
   assert.equal(Object.hasOwn(layer.getParams(), 'bogus'), false);
+  // The selected tanker stays drawn, selected and counted, as a tracked
+  // flight does; let go, it hides with its category.
+  assert.equal(icons.item('366999001').show, true);
+  assert.equal(layer.getSelectedInfo()?.id, '366999001');
+  assert.equal(layer.getStats().count, 8);
+  assert.ok(
+    layer.getAnalystRecords().some((record) => record.vesselId === '366999001'),
+  );
+  layer.clearSelection();
   assert.equal(icons.item('366999001').show, false);
   assert.equal(icons.item('366999002').show, true);
-  // The selected tanker lets its selection go.
   assert.equal(layer.getSelectedInfo(), null);
   assert.equal(layer.getStats().count, 7);
   assert.ok(
@@ -286,8 +292,9 @@ test('the vessels row has seven chips in order, all on', async () => {
   assert.deepEqual(Object.keys(VESSEL_CATEGORY_LABELS), [...VESSEL_CATEGORIES]);
 });
 
-test('a shown chip carries the colour its ships are drawn in, a hidden one none', async () => {
-  // One ship of each category by its AIS ship-type code.
+test("a shown chip carries its category's representative colour, a hidden one none", async () => {
+  // One ship of each category by its AIS ship-type code: the representative
+  // colour is the one its main kind is drawn in.
   const codes = {
     tankers: '80',
     cargo: '70',
@@ -319,6 +326,30 @@ test('a shown chip carries the colour its ships are drawn in, a hidden one none'
   const [tankers, cargo] = layer.getRowControls().chips;
   assert.equal(tankers.swatch, undefined);
   assert.equal(cargo.swatch, VESSEL_KIND_STYLES.cargo.css);
+});
+
+test('a category holding several kinds keeps each kind its own colour', async () => {
+  const { icons, layer } = await setup([
+    observation('366999201', { type: '40' }),
+    observation('366999202', { type: '36' }),
+  ]);
+  const swatch = (category) =>
+    layer
+      .getRowControls()
+      .chips.find((chip) => chip.id === `vessels-${category}`).swatch;
+  // A high-speed craft is Passenger, a sailing vessel Leisure: each is drawn
+  // in its own kind's colour, not its chip's representative one.
+  assert.equal(vesselCategory({ type: '40' }), 'passenger');
+  assert.deepEqual(
+    icons.item('366999201').color,
+    cssColor(VESSEL_KIND_STYLES.highspeed.css),
+  );
+  assert.notEqual(swatch('passenger'), VESSEL_KIND_STYLES.highspeed.css);
+  assert.equal(vesselCategory({ type: '36' }), 'leisure');
+  assert.deepEqual(
+    icons.item('366999202').color,
+    cssColor(VESSEL_KIND_STYLES.sailing.css),
+  );
 });
 
 test("the chips read as plural category names, apart from the card's ship type words", async () => {

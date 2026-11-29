@@ -1,10 +1,11 @@
 // Leaving the bridge of a ship whose category was hidden during the ride
-// must not bring back its card over a hidden icon.
+// keeps it selected and drawn: the selected vessel stays when its category
+// is hidden.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { observation, setupVesselLayer } from './vesselLayerFixture.mjs';
 
-test('bridge release clears a ship whose category was hidden during the ride', async () => {
+test('bridge release keeps a selected ship whose category was hidden during the ride', async () => {
   const { layer, icons, publishedCards } = await setupVesselLayer([
     observation('366000020', { type: '80' }),
   ]);
@@ -14,8 +15,11 @@ test('bridge release clears a ship whose category was hidden during the ride', a
   // Held while ridden, as intended.
   assert.equal(layer.getSelectedInfo()?.id, '366000020');
   layer.setCockpitSubject(null);
+  assert.equal(icons.item('366000020').show, true);
+  assert.equal(layer.getSelectedInfo()?.id, '366000020');
+  assert.deepEqual(publishedCards(), ['vessel:366000020']);
+  layer.clearSelection();
   assert.equal(icons.item('366000020').show, false);
-  assert.equal(layer.getSelectedInfo(), null);
   assert.deepEqual(publishedCards(), []);
 });
 

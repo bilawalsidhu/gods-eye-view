@@ -12,9 +12,9 @@
  * length over the model's built length is its scale.
  *
  * An aid to navigation (a buoy, beacon, mark, RACON or light) is drawn as
- * the set's buoy of its IALA mark, by the mark its type names; an offshore
- * platform as its jacket, unless an aid report names it, and a distress
- * beacon as the small red can.
+ * the set's buoy of its IALA mark, by the mark its type names; a platform an
+ * aid report names as the special-mark buoy, and a distress beacon as the
+ * small red can. Any other offshore platform has no model.
  *
  * The resolvers are plain functions over the parsed JSON; `loadFleetModelSet`
  * fetches the JSON and every GLB once, up front, so no model is fetched
@@ -116,19 +116,13 @@ const AID_MODELS = [
 /** The buoy an aid to navigation whose type names no mark is drawn as. */
 export const DEFAULT_AID_MODEL = 'can_red';
 
-/**
- * The model each other fixed mark is drawn with ({@link nonVesselKind}): an
- * offshore platform its jacket, a distress beacon the small red can.
- */
-const MARK_MODELS = Object.freeze({
-  platform: 'offshore_platform',
-  beacon: 'can_red',
-});
+/** The model a distress beacon ({@link nonVesselKind}) is drawn with. */
+const BEACON_MODEL = 'can_red';
 
 /**
  * The model of a platform an aid report names (types 3 and 31,
- * {@link isPlatformAid}): those also mark wind-farm turbines and
- * substations, so the special-mark buoy rather than the jacket.
+ * {@link isPlatformAid}), which also mark wind-farm turbines and
+ * substations: the special-mark buoy. Any other platform has none.
  */
 const PLATFORM_AID_MODEL = 'buoy_special';
 
@@ -463,21 +457,20 @@ export function aircraftModelSpec(
  * ({@link nonVesselKind}: its type names a buoy, beacon, mark, RACON or
  * light, or its MMSI is an aid's) is the buoy of its mark
  * ({@link aidToNavigationModel}), else {@link DEFAULT_AID_MODEL}, drawn as
- * built and flagged `fixed`: it has no heading to turn to. So is an offshore
- * platform, as its jacket ({@link PLATFORM_AID_MODEL} when an aid report
- * names it), and a distress beacon, as the small red can
- * ({@link MARK_MODELS}); either has none when the catalog lacks it. A
+ * built and flagged `fixed`: it has no heading to turn to. So is a platform
+ * an aid report names, as {@link PLATFORM_AID_MODEL}, and a distress beacon,
+ * as {@link BEACON_MODEL}; either has none when the catalog lacks it. A
  * virtual aid or platform (`virtual`) is broadcast where nothing physical
- * stands, so it has no model; nor has a station or search-and-rescue
- * aircraft ({@link nonVesselKind}): no ship model is one.
+ * stands, so it has no model; nor has any other platform, a station or a
+ * search-and-rescue aircraft ({@link nonVesselKind}): no ship model is one.
  * @param {{catalog: object, types: object}} set
  * @param {{type?: string|number|null, typeBroad?: string|null,
  *   mmsi?: string|number|null, destination?: string|null,
  *   virtual?: boolean, length?: number|null, beam?: number|null,
  *   name?: string|null}} vessel
  * @returns {object|null} {@link fleetModelSpec}, with `fixed` for a fixed
- *   mark and `grounded` for the jacket; null for a virtual aid and for a
- *   station or SAR aircraft
+ *   mark; null for a virtual aid, a platform no aid report names, a station
+ *   and a SAR aircraft
  */
 export function vesselModelSpec(
   set,
@@ -485,19 +478,10 @@ export function vesselModelSpec(
 ) {
   if (virtual === true) return null;
   const mark = nonVesselKind({ type, typeBroad, mmsi, destination });
-  if (Object.hasOwn(MARK_MODELS, mark)) {
-    const model =
-      mark === 'platform' && isPlatformAid(type)
-        ? PLATFORM_AID_MODEL
-        : MARK_MODELS[mark];
+  if (mark === 'beacon' || (mark === 'platform' && isPlatformAid(type))) {
+    const model = mark === 'beacon' ? BEACON_MODEL : PLATFORM_AID_MODEL;
     if (!set.catalog[model]) return null;
-    // The jacket stands on the seabed: no sea surface lifts or tilts it.
-    const grounded = model === MARK_MODELS.platform ? { grounded: true } : {};
-    return Object.freeze({
-      ...fleetModelSpec(set, model, null),
-      fixed: true,
-      ...grounded,
-    });
+    return Object.freeze({ ...fleetModelSpec(set, model, null), fixed: true });
   }
   if (mark !== null && mark !== 'aid') return null;
   if (mark === 'aid') {

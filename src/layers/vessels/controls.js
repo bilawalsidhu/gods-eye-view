@@ -35,8 +35,6 @@ function categoryLabel(category) {
  * @returns {{methods: object}}
  */
 export function createControls({ vesselState, parts: components }) {
-  const { state } = vesselState;
-
   const methods = {
     /** The category toggles, for share links and restoration. */
     getParams() {
@@ -53,23 +51,16 @@ export function createControls({ vesselState, parts: components }) {
       )
         return true;
       vesselState.categories = next;
-      // A hidden vessel lets its selection go, unless the bridge camera
-      // rides it: the bridge holds it until it lets go, and then it lets go.
-      const selected = state.selectedRecord;
-      if (
-        selected &&
-        !components.rendering.categoryShown(selected) &&
-        selected.id !== state.cockpitSubjectId
-      )
-        components.selection.clearVesselInspection();
+      // The selected (or followed) vessel stays drawn and selected when its
+      // category is hidden (`categoryShown`), as a tracked flight does.
       components.rendering.applyCategoryVisibility();
       vesselState._panel?.invalidate();
       return true;
     },
 
     /**
-     * One chip per category; a shown one carries its ships' colour and its
-     * count of records.
+     * One chip per category; a shown one carries its representative colour
+     * (`VESSEL_CATEGORY_SWATCH`) and its count of records.
      */
     getRowControls() {
       const counts = vesselState.categoryCounts;

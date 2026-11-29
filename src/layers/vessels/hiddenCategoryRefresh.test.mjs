@@ -1,15 +1,11 @@
 // A feed refresh that moves the selected contact into a hidden category
-// must clear its inspection, as hiding the category does.
+// keeps it drawn and selected, as hiding its category does.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { observation, setupVesselLayer } from './vesselLayerFixture.mjs';
-import {
-  aidSprite,
-  platformSprite,
-  vesselSprite,
-} from '../../data/vesselSprites.js';
+import { aidSprite, vesselSprite } from '../../data/vesselSprites.js';
 
-test('a selected contact reclassified into a hidden category lets go', async () => {
+test('a selected contact reclassified into a hidden category stays selected', async () => {
   const { layer, icons, log, refresh, publishedCards } = await setupVesselLayer(
     [observation('366000010', { type: '' })],
   );
@@ -19,9 +15,13 @@ test('a selected contact reclassified into a hidden category lets go', async () 
     [observation('366000010', { type: '80', observedAtMs: 600 })],
     600,
   );
+  assert.equal(icons.item('366000010').show, true);
+  assert.equal(layer.getSelectedInfo()?.id, '366000010');
+  assert.notEqual(log.hud.at(-1), null);
+  assert.deepEqual(publishedCards(), ['vessel:366000010']);
+  // Let go, it hides with its category.
+  layer.clearSelection();
   assert.equal(icons.item('366000010').show, false);
-  assert.equal(layer.getSelectedInfo(), null);
-  assert.equal(log.hud.at(-1), null);
   assert.deepEqual(publishedCards(), []);
 });
 
@@ -43,10 +43,10 @@ test('a contact whose type fields change is drawn and counted as its new kind', 
     observation('366999030', { type: 'Cargo' }),
   ]);
   const steps = [
-    [{ type: 'Offshore Platform' }, platformSprite(), false],
+    [{ type: 'Offshore Platform' }, aidSprite(), false],
     [{ type: '', typeBroad: 'Navigation Aid' }, aidSprite(), false],
     [{ type: 'Cargo', mmsi: '992440001' }, aidSprite(), false],
-    [{ type: '', destination: 'STEADY OBJECT' }, platformSprite(), false],
+    [{ type: '', destination: 'STEADY OBJECT' }, aidSprite(), false],
     [{ type: 'Cargo', virtual: true }, aidSprite(), false],
     [{ type: 'Cargo' }, vesselSprite('cargo'), true],
   ];
