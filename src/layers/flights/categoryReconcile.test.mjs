@@ -33,8 +33,10 @@ function harness({ getEnrichment = async () => null, ground = {} } = {}) {
   const groundFloor = stub({
     cachedGroundFloor: () => ground.floorM ?? null,
     floorAltitudeM: (altitude) => altitude,
-    resolveGroundFloorCellsBounded: (points) =>
+    resolveGroundFloorCells: (points) =>
       ground.resolve ? ground.resolve(points) : Promise.resolve(),
+    // The bounded wait gives up (an empty cache) before the floor lands.
+    resolveGroundFloorCellsBounded: () => Promise.resolve(),
   });
   const services = stub({
     geoid: { geoidHeight: () => 0 },
@@ -380,7 +382,8 @@ test('lookup station: with its ground not yet known it waits for the floor, neve
   assert.notEqual(waiting.renderAltitudeM, 0, 'not at 0 m');
   assert.notEqual(drawnAtM(), 40);
   assert.notEqual(drawnAtM(), 0);
-  // The floor resolves, with no further report: it stands on it.
+  // The floor lands well after the bounded wait has given up, with no
+  // further report: it stands on it.
   ground.floorM = 1_650;
   pending.resolve();
   await settle();

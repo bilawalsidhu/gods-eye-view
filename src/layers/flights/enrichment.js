@@ -176,15 +176,16 @@ export function createEnrichment({
    * Stand a contact a lookup found to be a ground station on the drawn ground:
    * its record and every fix it is drawn from move to the ground floor under
    * it (`FlightRecords.groundStation`). With that floor not yet known, it is
-   * asked for and the station is placed when it arrives; until then it stays
-   * where it is drawn. Whether it moved now.
+   * asked for, with no deadline (`resolveGroundFloorCells`, ended with the
+   * layer), and the station is placed when it lands, however late; until then
+   * it stays where it is drawn. Whether it moved now.
    * @param {string} icao24
    * @returns {boolean}
    */
   function _groundStation(icao24) {
     if (_placeStation(icao24)) return true;
     const meta = flightState.records.data.get(icao24);
-    const resolve = services.groundFloor?.resolveGroundFloorCellsBounded;
+    const resolve = services.groundFloor?.resolveGroundFloorCells;
     if (
       !meta ||
       !resolve ||
@@ -198,7 +199,12 @@ export function createEnrichment({
       return false;
     stationFloorsPending.add(icao24);
     const lifetime = flightState.lifetime;
-    Promise.resolve(resolve([{ lat: meta.rawLat, lon: meta.rawLon }]))
+    // Not the bounded wait: it gives up while the floor is still on its way.
+    Promise.resolve(
+      resolve([{ lat: meta.rawLat, lon: meta.rawLon }], {
+        signal: lifetime.signal,
+      }),
+    )
       .catch(() => {
         /* unresolved: the next report places it */
       })
