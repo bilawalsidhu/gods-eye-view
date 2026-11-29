@@ -3100,7 +3100,9 @@ published width. Nothing is
 drawn for a geostationary view (no ground track), or a radar whose sides or
 incidence are not known. Where the sensor needs daylight, the parts on the
 night side draw at a third of their opacity (the Sun's elevation per 6 s
-step). The satellites layer propagates the track as it does the dot
+step); a band the day/night line cuts across its width is split along that
+line (`terminatorOffsetKm`, where the line square to the track at each
+point crosses it), lit on one side and dimmed on the other. The satellites layer propagates the track as it does the dot
 (`getCockpitGroundTrack`, on the world clock; a time SGP4 cannot propagate
 is left out and the marks break there). The marks are rebuilt around the
 satellite every 30 s of its time (at once after a world clock jump, or for a
@@ -3108,11 +3110,16 @@ new satellite or sensor, whose old marks are cleared first), within the frame
 that asks, and, while the marks drawn still cover the satellite, no sooner
 than 500 ms of wall time after the last; a paused clock rebuilds nothing, and
 marks the satellite has left are taken away at once, whatever happens to the
-next build. While the clock runs more than 30 s a frame two frames in a row
-(fast playback; one such frame is a jump), the marks are hidden and nothing is
-built; the first slower frame draws them again. Each band's fill is one
-polygon per run of 6 s steps lit alike (one for a sensor that does not need
-daylight), out along one edge and back along the other, and each edge one
+next build. While the clock runs faster than 480× wall time two frames in a
+row (fast playback, at any frame rate; one such frame is a jump), the marks
+are hidden and nothing is built, so a rebuild never lags more than half the
+window behind the satellite; the first slower frame draws them again. Each
+rebuild replaces every draw set's items at once, and the renderer keeps
+drawing the old bands until the new ones are ready, so none blinks out
+between builds. Each band's fill is one polygon per run of 6 s steps lit
+alike in each part either side of the day/night line (one for a sensor that
+does not need daylight), out along one edge and back along the other, and
+each edge one
 line per run in its own colour; a run ends at a gap in the track and at the
 step over a pole, which is left out, so a band wider than the distance from
 its orbit's highest point to the pole (MODIS, VIIRS) leaves a gap of one step
@@ -3129,9 +3136,11 @@ its Reach. The swath's
 tooltip says what it shows, and for a satellite that images only where it is
 tasked that it is not where it is imaging now. A SENSOR button zooms to
 exactly the narrowest swath's width when it lies between 1× and the cap.
-Tilted off nadir the readout scales as the swath readout does
-(`SENSOR SWATH ≈ 191 KM`), and SENSOR, a nadir framing, is hidden; tilted
-past the Earth's limb neither the sensor nor the swath reads. A swath is
+Tilted off nadir the sensor readouts stay as they are, the widths of the
+bands drawn on the ground (tilting the view does not move where the sensor
+images; only the view's own `SWATH ≈` footprint scales), and SENSOR, a nadir
+framing, is hidden; tilted past the Earth's limb neither the sensor nor the
+swath reads. A swath is
 confirmed only on the operator's, an agency's (ESA's eoPortal included) or
 an academic page for its platform. From
 16×, with flat imagery on the globe (not Google 3D tiles) and the view at

@@ -3518,7 +3518,6 @@
   "STARLINK ···": "STARLINK ···",
   "STARLINK ⚠": "STARLINK ⚠",
   "SENSOR SWATH {value} KM": "BARRIDO DEL SENSOR {value} KM",
-  "SENSOR SWATH ≈ {value} KM": "BARRIDO DEL SENSOR ≈ {value} KM",
   "REACH ±{value} KM": "ALCANCE ±{value} KM",
   "REACH {side} {value} KM": "ALCANCE {side} {value} KM",
   "Swath: what the sensor sees in its standard mode (straight down for optical)": "Barrido: lo que ve el sensor en su modo estándar (en vertical, para los ópticos)",

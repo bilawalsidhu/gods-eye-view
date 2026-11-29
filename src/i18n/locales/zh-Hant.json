@@ -3340,7 +3340,6 @@
   "STARLINK ···": "STARLINK ···",
   "STARLINK ⚠": "STARLINK ⚠",
   "SENSOR SWATH {value} KM": "傳感器幅寬 {value} km",
-  "SENSOR SWATH ≈ {value} KM": "傳感器幅寬 ≈ {value} km",
   "REACH ±{value} KM": "可達範圍 ±{value} km",
   "REACH {side} {value} KM": "可達範圍 {side} {value} km",
   "Swath: what the sensor sees in its standard mode (straight down for optical)": "幅寬：傳感器在標準模式下所見的範圍（光學傳感器為垂直向下）",

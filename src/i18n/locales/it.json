@@ -3518,7 +3518,6 @@
   "STARLINK ···": "STARLINK ···",
   "STARLINK ⚠": "STARLINK ⚠",
   "SENSOR SWATH {value} KM": "STRISCIATA SENSORE {value} KM",
-  "SENSOR SWATH ≈ {value} KM": "STRISCIATA SENSORE ≈ {value} KM",
   "REACH ±{value} KM": "PORTATA ±{value} KM",
   "REACH {side} {value} KM": "PORTATA {side} {value} KM",
   "Swath: what the sensor sees in its standard mode (straight down for optical)": "Strisciata: ciò che il sensore vede nella sua modalità standard (in verticale per gli ottici)",

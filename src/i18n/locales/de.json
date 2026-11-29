@@ -3429,7 +3429,6 @@
   "STARLINK ···": "STARLINK ···",
   "STARLINK ⚠": "STARLINK ⚠",
   "SENSOR SWATH {value} KM": "SENSORSTREIFEN {value} KM",
-  "SENSOR SWATH ≈ {value} KM": "SENSORSTREIFEN ≈ {value} KM",
   "REACH ±{value} KM": "REICHWEITE ±{value} KM",
   "REACH {side} {value} KM": "REICHWEITE {side} {value} KM",
   "Swath: what the sensor sees in its standard mode (straight down for optical)": "Streifen: was der Sensor in seinem Standardmodus sieht (bei optischen Sensoren senkrecht nach unten)",

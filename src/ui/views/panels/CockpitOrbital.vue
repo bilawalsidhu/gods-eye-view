@@ -69,9 +69,9 @@ const atTightest = computed(() => zoom.value >= maxZoom.value);
 
 // The imaging sensor's Swath and Reach, drawn on the ground by the Cockpit:
 // their widths as readouts (~ where no source confirmed them), and the SENSOR
-// step that zooms the view to its narrowest swath. Off nadir the swath
-// readout scales as the view's swath does (≈), and the SENSOR step, a nadir
-// framing, is hidden.
+// step that zooms the view to its narrowest swath. Off nadir the readouts
+// stay as they are, since the bands on the ground do not move with the
+// view, and the SENSOR step, a nadir framing, is hidden.
 const sensor = computed(() => orbital.value?.sensor || null);
 // Track-up turns the frame to the ground track; north's pointer turns back.
 const trackUp = computed(() => orbital.value?.trackUp === true);
@@ -92,15 +92,8 @@ const northLetterStyle = computed(() => {
 const sensorText = computed(() => {
   const km = sensor.value?.swathKm;
   if (!finite(km)) return '';
-  const look = orbital.value?.look;
-  if (look?.offset === true) {
-    const scale = look.swathScale;
-    if (!finite(scale)) return '';
-    return t('SENSOR SWATH ≈ {value} KM', {
-      value: formatNumber(km * scale, { maximumFractionDigits: 1 }),
-    });
-  }
-  // As published: 13.1 km, 185 km.
+  // As published, the width of the Swath drawn on the ground: 13.1 km,
+  // 185 km. Tilting the view does not change where the sensor images.
   return t('SENSOR SWATH {value} KM', {
     value: `${sensor.value.swathApprox ? '~' : ''}${formatNumber(km, { maximumFractionDigits: 1 })}`,
   });

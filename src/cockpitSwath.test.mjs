@@ -11,8 +11,10 @@ import {
   polygonHoldsPole,
   sunAboveHorizon,
   swathBands,
+  terminatorOffsetKm,
   trackBreaks,
 } from './cockpitSwath.js';
+import { sunPositionFixed } from './geo/celestial.js';
 import { loadImagingSensors } from './data/imagingSensors.js';
 import { standardSwathKm } from './layers/satellites/sensors.js';
 
@@ -460,4 +462,43 @@ test('sunAboveHorizon reads the Sun against the local vertical', () => {
   assert.equal(sunAboveHorizon({ latitude: 0, longitude: 180 }, sun), false);
   assert.equal(sunAboveHorizon({ latitude: 10, longitude: 89 }, sun), true);
   assert.equal(sunAboveHorizon({ latitude: 10, longitude: 91 }, sun), false);
+});
+
+test('terminatorOffsetKm finds where the day/night line crosses the line across the track', () => {
+  // The March equinox at noon UTC: the dusk line runs near 90°E.
+  const sun = sunPositionFixed(Date.UTC(2026, 2, 20, 12));
+  // Northbound at 88°E: the line lies a little east, to the right.
+  const point = { latitude: 10, longitude: 88 };
+  const km = terminatorOffsetKm(point, 0, sun);
+  assert.ok(km > 0 && km < 500, String(km));
+  const lit = (offsetKm) => {
+    const at = destinationPoint(
+      10,
+      88,
+      offsetKm > 0 ? 90 : 270,
+      Math.abs(offsetKm) * 1000,
+    );
+    return sunAboveHorizon({ latitude: at.lat, longitude: at.lon }, sun);
+  };
+  assert.equal(lit(km - 1), true, 'day just before it');
+  assert.equal(lit(km + 1), false, 'night just past it');
+  // Southbound, the same line is to the left.
+  near(terminatorOffsetKm(point, 180, sun), -km, 1e-6, 'mirrored');
+  // Along an eastbound equator the line across the track is a meridian,
+  // parallel to the day/night line: a crossing is far off, or none.
+  const along = terminatorOffsetKm({ latitude: 0, longitude: 60 }, 90, sun);
+  assert.ok(along === null || Math.abs(along) > 5000, String(along));
+});
+
+test('bandEdges with splitKmAt adds a line held within the band', () => {
+  const track = [0, 1, 2].map((i) => ({ latitude: i, longitude: 0 }));
+  const band = { fromKm: -100, toKm: 100 };
+  const edges = bandEdges(track, band, {
+    splitKmAt: (i) => [-500, 20, null][i],
+  });
+  assert.deepEqual(edges.splitKm, [-100, 20, -100]);
+  assert.deepEqual(edges.split[0], edges.from[0]);
+  assert.deepEqual(edges.split[2], edges.from[2]);
+  near(greatCircleKm(edges.split[1], edges.from[1]), 120, 1e-6);
+  assert.equal(bandEdges(track, band).split, undefined);
 });

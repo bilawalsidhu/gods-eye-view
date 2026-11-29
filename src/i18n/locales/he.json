@@ -3303,7 +3303,6 @@
   "ARROWS TILT": "חצים להטיה",
   "HOME NADIR": "Home אל הנדיר",
   "ZOOM {zoom}×": "זום {zoom}×",
-  "SENSOR SWATH ≈ {value} KM": "רוחב רצועת החיישן ≈ {value} ק\"מ",
   "REACH ±{value} KM": "טווח הפנייה ±{value} ק\"מ",
   "REACH {side} {value} KM": "טווח הפנייה {side} {value} ק\"מ",
   "Swath: what the sensor sees in its standard mode (straight down for optical)": "רצועת החיישן: מה שהחיישן רואה במצב התקני שלו (ישר למטה בחיישנים אופטיים)",

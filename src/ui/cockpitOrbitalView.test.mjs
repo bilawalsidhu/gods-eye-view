@@ -1190,7 +1190,7 @@ test("the SENSOR step frames a wide sensor's swath", async (t) => {
   assert.equal(store.orbital.zoom, zoom, 'the button takes it again');
 });
 
-test('off nadir the sensor swath reads approximate', async (t) => {
+test('off nadir the sensor swath reads the width drawn on the ground', async (t) => {
   const { $, cockpit, store } = await orbitAt(t, { satellite: LANDSAT });
   await settle();
   assert.equal(
@@ -1201,10 +1201,14 @@ test('off nadir the sensor swath reads approximate', async (t) => {
   press(cockpit, 'ArrowRight');
   await settle();
   assert.equal(store.orbital.look.offset, true);
-  // Across the frame by 10°: 185 km / cos² 10° ≈ 190.8 km.
-  const text = $('.cockpit-orbital-sensor-swath').textContent;
-  const km = Number(text.match(/^SENSOR SWATH ≈ ([\d.]+) KM$/)[1]);
-  assert.ok(Math.abs(km - 185 / Math.cos((10 * Math.PI) / 180) ** 2) < 0.1);
+  // The Swath on the ground does not move with the view: still 185 km,
+  // while the view's own footprint scales with the tilt.
+  assert.equal(
+    $('.cockpit-orbital-sensor-swath').textContent,
+    'SENSOR SWATH 185 KM',
+  );
+  assert.equal(store.orbital.sensor.swathKm, 185);
+  assert.ok(store.orbital.look.swathScale > 1, 'the view footprint scales');
   assert.equal($('#cockpit-orbital-sensor'), null, 'no SENSOR step tilted');
   press(cockpit, 'Home');
   await settle();

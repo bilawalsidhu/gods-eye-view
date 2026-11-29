@@ -3518,7 +3518,6 @@
   "STARLINK ···": "STARLINK ···",
   "STARLINK ⚠": "STARLINK ⚠",
   "SENSOR SWATH {value} KM": "FAUCHÉE CAPTEUR {value} KM",
-  "SENSOR SWATH ≈ {value} KM": "FAUCHÉE CAPTEUR ≈ {value} KM",
   "REACH ±{value} KM": "PORTÉE ±{value} KM",
   "REACH {side} {value} KM": "PORTÉE {side} {value} KM",
   "Swath: what the sensor sees in its standard mode (straight down for optical)": "Fauchée : ce que voit le capteur dans son mode standard (à la verticale pour l'optique)",

@@ -3607,7 +3607,6 @@
   "STARLINK ···": "STARLINK ···",
   "STARLINK ⚠": "STARLINK ⚠",
   "SENSOR SWATH {value} KM": "ПОЛОСА ЗАХВАТА {value} КМ",
-  "SENSOR SWATH ≈ {value} KM": "ПОЛОСА ЗАХВАТА ≈ {value} КМ",
   "REACH ±{value} KM": "ЗОНА ДОСТУПА ±{value} КМ",
   "REACH {side} {value} KM": "ЗОНА ДОСТУПА {side} {value} КМ",
   "Swath: what the sensor sees in its standard mode (straight down for optical)": "Полоса захвата: что сенсор видит в стандартном режиме (для оптики — строго вниз)",

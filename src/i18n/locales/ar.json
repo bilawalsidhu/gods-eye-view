@@ -3785,7 +3785,6 @@
   "STARLINK ···": "STARLINK ···",
   "STARLINK ⚠": "STARLINK ⚠",
   "SENSOR SWATH {value} KM": "عرض نطاق المستشعر {value} كم",
-  "SENSOR SWATH ≈ {value} KM": "عرض نطاق المستشعر ≈ {value} كم",
   "REACH ±{value} KM": "مدى التوجيه ±{value} كم",
   "REACH {side} {value} KM": "مدى التوجيه {side} {value} كم",
   "Swath: what the sensor sees in its standard mode (straight down for optical)": "نطاق المستشعر: ما يراه المستشعر في وضعه القياسي (عموديًا إلى الأسفل للمستشعرات البصرية)",

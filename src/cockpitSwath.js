@@ -203,14 +203,18 @@ function offset(point, bearingDeg, km) {
  * A band's two edges along a ground track: every point moved square to the
  * track there (its bearing toward the next point; the last point of a run
  * keeps the bearing it arrived on), `band.fromKm` and `band.toKm` across.
+ * With `splitKmAt`, also a line between them: at each point the distance it
+ * gives, held within the band (null gives `fromKm`).
  * @param {Array<LatLon & {atMs?: number}>} track Sub-satellite points in time order.
  * @param {Band} band
- * @param {{breaks?: number[]}} [options] Where the track's runs start
- *   (`trackBreaks`): a point before a gap is not turned toward the next run.
- * @returns {{from: LatLon[], to: LatLon[]}|null} Null without two points or
- *   a band.
+ * @param {{breaks?: number[],
+ *   splitKmAt?: (i: number, point: LatLon, bearingDeg: number) => number|null}}
+ *   [options] Where the track's runs start (`trackBreaks`): a point before
+ *   a gap is not turned toward the next run.
+ * @returns {{from: LatLon[], to: LatLon[], split?: LatLon[],
+ *   splitKm?: number[]}|null} Null without two points or a band.
  */
-export function bandEdges(track, band, { breaks = [] } = {}) {
+export function bandEdges(track, band, { breaks = [], splitKmAt } = {}) {
   if (!Array.isArray(track) || track.length < 2) return null;
   if (!Number.isFinite(band?.fromKm) || !Number.isFinite(band?.toKm))
     return null;
@@ -218,6 +222,8 @@ export function bandEdges(track, band, { breaks = [] } = {}) {
   const last = track.length - 1;
   const from = [];
   const to = [];
+  const split = splitKmAt ? [] : null;
+  const splitKm = splitKmAt ? [] : null;
   for (let i = 0; i <= last; i += 1) {
     const point = track[i];
     const ahead = i < last && !runEnds.has(i);
@@ -229,8 +235,63 @@ export function bandEdges(track, band, { breaks = [] } = {}) {
         : initialBearingDeg(point, track[Math.min(i + 1, last)]);
     from.push(offset(point, bearing, band.fromKm));
     to.push(offset(point, bearing, band.toKm));
+    if (split) {
+      const km = splitKmAt(i, point, bearing);
+      const held = Number.isFinite(km)
+        ? Math.min(band.toKm, Math.max(band.fromKm, km))
+        : band.fromKm;
+      splitKm.push(held);
+      split.push(
+        held === band.fromKm
+          ? from[i]
+          : held === band.toKm
+            ? to[i]
+            : offset(point, bearing, held),
+      );
+    }
   }
-  return { from, to };
+  return split ? { from, to, split, splitKm } : { from, to };
+}
+
+/**
+ * Where the line square to the track at `point` (heading `bearingDeg`)
+ * crosses the day/night line, as a signed distance from the track, km
+ * (positive to the right): the nearer of the two places the Sun is on the
+ * horizon along that great circle (`sunAboveHorizon`'s test). Past it, day
+ * turns to night or night to day.
+ * @param {LatLon} point
+ * @param {number} bearingDeg
+ * @param {{x: number, y: number, z: number}} sunEcef Earth-fixed metres.
+ * @returns {number|null} Null where the Sun is never on the horizon along it.
+ */
+export function terminatorOffsetKm(point, bearingDeg, sunEcef) {
+  const phi = toRadians(point.latitude);
+  const lambda = toRadians(point.longitude);
+  const across = toRadians(bearingDeg + 90);
+  const p = unitVector(point);
+  // The unit direction across the track, from local north and east.
+  const north = [
+    -Math.sin(phi) * Math.cos(lambda),
+    -Math.sin(phi) * Math.sin(lambda),
+    Math.cos(phi),
+  ];
+  const east = [-Math.sin(lambda), Math.cos(lambda), 0];
+  const d = north.map(
+    (n, k) => n * Math.cos(across) + east[k] * Math.sin(across),
+  );
+  // Along it u(θ) = p·cos θ + d·sin θ, and the Sun is on the horizon where
+  // u·S = R: a·cos θ + b·sin θ = R.
+  const a = p[0] * sunEcef.x + p[1] * sunEcef.y + p[2] * sunEcef.z;
+  const b = d[0] * sunEcef.x + d[1] * sunEcef.y + d[2] * sunEcef.z;
+  const rho = Math.hypot(a, b);
+  if (!(rho > R)) return null;
+  const phase = Math.atan2(b, a);
+  const spread = Math.acos(R / rho);
+  const wrap = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
+  const one = wrap(phase + spread);
+  const other = wrap(phase - spread);
+  const theta = Math.abs(one) <= Math.abs(other) ? one : other;
+  return (theta * R) / 1000;
 }
 
 /** The unit vector toward a point on the sphere, Earth-centred. */

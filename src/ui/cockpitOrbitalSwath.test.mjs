@@ -266,14 +266,16 @@ test('a daylight sensor dims its night side, one item per run lit alike', (t) =>
     ['cockpit-swath-fill', 'cockpit-swath-edge', 0.16, 0.85],
     ['cockpit-reach-fill', 'cockpit-reach-edge', 0.05, 0.5],
   ]) {
-    // One track run: at most one polygon per run lit alike.
+    // One track run: at most one polygon per run lit alike in each of the
+    // band's two parts either side of the day/night line.
     const fills = items(c, fillId);
-    assert.ok(fills.length >= 2 && fills.length <= runs, `${fills.length}`);
+    assert.ok(fills.length >= 2 && fills.length <= 2 * runs, `${fills.length}`);
     fills.forEach((fill, k) => {
       const lit = steps[Number(fill.id.split(':').at(-1))];
       const expected = lit ? fillAlpha : fillAlpha / 3;
       assert.ok(Math.abs(alphaOf(fill.fill) - expected) < 1e-12, fill.id);
-      if (k > 0)
+      const part = (item) => item.id.split(':').slice(0, 2).join(':');
+      if (k > 0 && part(fills[k - 1]) === part(fill))
         assert.notEqual(alphaOf(fill.fill), alphaOf(fills[k - 1].fill));
     });
     // Each edge: a line per run, in its own colour; no segment colours.
@@ -298,6 +300,58 @@ test('a daylight sensor dims its night side, one item per run lit alike', (t) =>
     assert.equal(edge.segmentColors, undefined);
     assert.equal(alphaOf(edge.style.color), 0.85);
   }
+});
+
+test('a band the day/night line cuts across its width is lit on one side, dimmed on the other', (t) => {
+  // Northbound at 89°E at noon UTC on the equinox: through the window the
+  // dusk line runs between 93.5°E and 89.5°E, while the Reach (±651 km, ~6°)
+  // reaches 83°E to the west and 95°E to the east of the track.
+  const c = controller(t);
+  c.tick(subject(WORLDVIEW_3, { longitude: 89, groundTrackDeg: 0 }));
+  const middle = Math.round(SWATH_WINDOW_MS / SWATH_STEP_MS);
+  const fills = items(c, 'cockpit-reach-fill');
+  // The fills over the satellite's own step: more than one across it.
+  const over = fills.filter((fill) => {
+    const start = Number(fill.id.split(':').at(-1));
+    const end = start + fill.geometry.rings[0].length / 2 - 1;
+    return start <= middle && middle < end;
+  });
+  const day = over.filter(
+    (fill) => Math.abs(alphaOf(fill.fill) - 0.05) < 1e-12,
+  );
+  const night = over.filter(
+    (fill) => Math.abs(alphaOf(fill.fill) - 0.05 / 3) < 1e-12,
+  );
+  assert.equal(day.length, 1, 'one lit part over the satellite');
+  assert.equal(night.length, 1, 'one dimmed part over the satellite');
+  const meanLon = (fill) => {
+    const ring = fill.geometry.rings[0];
+    return ring.reduce((sum, p) => sum + p.lon, 0) / ring.length;
+  };
+  assert.ok(meanLon(day[0]) < 89, 'the west side is lit');
+  assert.ok(meanLon(night[0]) > 89, 'the east side is dimmed');
+  // Every corner sits on its own side of the day/night line at its step's
+  // time: a kilometre further out from the line (west for the lit part, east
+  // for the dimmed one) is lit or dark, corners on the line included.
+  const track = trackFor(c.lastSubjectInfo, c.requests[0]);
+  const sideOf = (fill, bearingDeg) => {
+    const ring = fill.geometry.rings[0];
+    const start = Number(fill.id.split(':').at(-1));
+    const n = ring.length / 2;
+    return ring.map((p, j) => {
+      const step = start + (j < n ? j : 2 * n - 1 - j);
+      const out = destinationPoint(p.lat, p.lon, bearingDeg, 1000);
+      return sunAboveHorizon(
+        { latitude: out.lat, longitude: out.lon },
+        sunPositionFixed(track[step].atMs),
+      );
+    });
+  };
+  assert.ok(sideOf(day[0], 270).every(Boolean), 'the lit part is in daylight');
+  assert.ok(
+    sideOf(night[0], 90).every((lit) => !lit),
+    'the dimmed part is in the dark',
+  );
 });
 
 test('a gap in the track: at most one item per lit run in each track run', (t) => {
@@ -429,19 +483,19 @@ test('rebuilds are half a second of wall time apart while the marks cover the sa
   const c = controller(t);
   const info = subject(SENTINEL_2, { longitude: 0 });
   c.tick(info, 0);
-  // Ten minutes a second at 60 frames a second: 10 s a frame, past the
-  // redraw interval every third frame.
+  // Just under SWATH_MAX_RATE: 7.5 s a 16 ms frame, past the redraw
+  // interval every fourth frame.
   let atMs = START_MS;
   let wallMs = 0;
   for (let frame = 0; frame < 30; frame += 1) {
-    atMs += 10_000;
+    atMs += 7_500;
     wallMs += 16;
     c.tick({ ...info, atMs }, wallMs);
   }
   assert.ok(atMs - START_MS < SWATH_WINDOW_MS, 'still inside the marks drawn');
   assert.equal(c.requests.length, 1, 'no rebuild within the floor');
   assert.ok(items(c, 'cockpit-swath-fill').length > 0, 'the marks stay');
-  atMs += 10_000;
+  atMs += 7_500;
   c.tick({ ...info, atMs }, SWATH_MIN_REBUILD_MS);
   assert.equal(c.requests.length, 2, 'rebuilt once the floor has passed');
   // Marks the satellite has left are rebuilt at once, floor or not.
@@ -479,6 +533,46 @@ test('fast playback hides the marks; slower, they come back', (t) => {
   frame(SWATH_WINDOW_MS + 1);
   assert.equal(c.requests.length, 3);
   assert.ok(items(c, 'cockpit-swath-fill').length > 0);
+});
+
+test('an hour a second hides the marks at any frame rate', (t) => {
+  // At 144 frames a second an hour a second is 25 s a frame, under the
+  // redraw interval: hidden all the same, rather than rebuilt every half
+  // second around a satellite that has left them by then.
+  const c = controller(t);
+  const info = subject(WORLDVIEW_3, { longitude: 0 });
+  c.tick(info, 0);
+  assert.equal(c.requests.length, 1);
+  let atMs = START_MS;
+  let wallMs = 0;
+  for (let i = 0; i < 300; i += 1) {
+    wallMs += 1000 / 144;
+    atMs += (1000 / 144) * 3_600;
+    c.tick({ ...info, atMs }, wallMs);
+  }
+  assert.equal(c.requests.length, 1, 'nothing built while it runs');
+  for (const id of SET_IDS) assert.equal(items(c, id).length, 0, id);
+});
+
+test('a minute a second rebuilds without a frame lacking its marks', (t) => {
+  const c = controller(t);
+  const info = subject(WORLDVIEW_3, { longitude: 0 });
+  let atMs = START_MS;
+  let wallMs = 0;
+  c.tick(info, wallMs);
+  // Twenty seconds at 60 frames a second, 60 s of the satellite's a second.
+  for (let i = 0; i < 1200; i += 1) {
+    wallMs += 1000 / 60;
+    atMs += 1000;
+    c.tick({ ...info, atMs }, wallMs);
+    for (const id of SET_IDS)
+      assert.ok(items(c, id).length > 0, `${id} at frame ${i}`);
+  }
+  // Every half second of wall time (30 s of the satellite's).
+  assert.ok(
+    c.requests.length >= 38 && c.requests.length <= 41,
+    String(c.requests.length),
+  );
 });
 
 test('a build that throws clears the marks and warns once', (t) => {

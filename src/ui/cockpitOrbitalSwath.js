@@ -14,6 +14,7 @@ import {
   bandPolygons,
   sunAboveHorizon,
   swathBands,
+  terminatorOffsetKm,
   trackBreaks,
 } from '../cockpitSwath.js';
 import { sunPositionFixed } from '../geo/celestial.js';
@@ -44,12 +45,23 @@ export const SWATH_REDRAW_MS = 30_000;
  */
 export const SWATH_MIN_REBUILD_MS = 500;
 
+/**
+ * The fastest the satellite's clock may run against wall time with the
+ * marks drawn: at most half the window in SWATH_MIN_REBUILD_MS, so they
+ * always reach well ahead of it and are rebuilt before it leaves them
+ * (480× real time). Faster, they are hidden.
+ */
+export const SWATH_MAX_RATE = SWATH_WINDOW_MS / 2 / SWATH_MIN_REBUILD_MS;
+
 /** The marks' colour, #00dcff, as renderer `[r, g, b]`. */
 const RGB = Object.freeze([0, 220 / 255, 1]);
 const color = (alpha) => [...RGB, alpha];
 const EDGE_WIDTH_PX = 2;
 /** Opacity on the night side, for a sensor that needs daylight. */
 const NIGHT_FACTOR = 1 / 3;
+
+/** A band part's key over steps where it has no width: not drawn. */
+const NO_WIDTH = Symbol('no width');
 
 /** Warned once a session at most: a failed build retries every interval. */
 let buildFailureWarned = false;
@@ -96,10 +108,12 @@ export function startOrbitalSwath() {
  * after the last. A paused clock builds nothing more. A new subject or
  * sensor is built for at once, what was drawn for the old one cleared
  * first; marks the satellite has left (the clock jumped) go at once,
- * whether or not the next build succeeds. While the clock runs more than
- * SWATH_REDRAW_MS a frame (two frames in a row; one alone is a jump), the
- * marks are hidden and nothing is built; the first slower frame builds them
- * again.
+ * whether or not the next build succeeds. While the clock runs faster than
+ * SWATH_MAX_RATE times wall time (more than SWATH_REDRAW_MS a frame without
+ * wall time), two frames in a row (one alone is a jump), the marks are
+ * hidden and nothing is built; the first slower frame builds them again.
+ * A build replaces each draw set's items in one `set`; the renderer keeps
+ * drawing the old ones until the new ones are ready.
  * @param {object} info The orbital subject this frame.
  * @param {number} [nowMs] The frame's wall time, ms; without it, no floor.
  */
@@ -116,8 +130,19 @@ export function tickOrbitalSwath(info, nowMs) {
   swath ??= state.swath = { sets: null, ...freshMarks(key) };
   const { atMs } = info;
   const frameMs = swath.lastAtMs === null ? 0 : Math.abs(atMs - swath.lastAtMs);
+  // With wall time, fast is faster than SWATH_MAX_RATE, whatever the frame
+  // rate; without it, more than SWATH_REDRAW_MS a frame.
+  const wallMs =
+    Number.isFinite(nowMs) && Number.isFinite(swath.lastWallMs)
+      ? nowMs - swath.lastWallMs
+      : null;
+  const fast =
+    wallMs === null
+      ? frameMs > SWATH_REDRAW_MS
+      : frameMs > Math.max(wallMs, 0) * SWATH_MAX_RATE;
   swath.lastAtMs = atMs;
-  swath.fastFrames = frameMs > SWATH_REDRAW_MS ? swath.fastFrames + 1 : 0;
+  swath.lastWallMs = Number.isFinite(nowMs) ? nowMs : null;
+  swath.fastFrames = fast ? swath.fastFrames + 1 : 0;
   if (swath.fastFrames >= 2) {
     // Fast playback: marks rebuilt this rarely would only lag behind.
     clearMarks(swath);
@@ -164,6 +189,7 @@ const freshMarks = (key) => ({
   builtWallMs: null,
   triedAtMs: null,
   lastAtMs: null,
+  lastWallMs: null,
   fastFrames: 0,
 });
 
@@ -255,9 +281,14 @@ function buildMarks(swath, info) {
   const runs = runsOf(track.length, breaks);
   // Whether a point is lit at track step `i`'s time: the Sun once a step.
   const suns = [];
+  const sunAt = (i) => (suns[i] ??= sunPositionFixed(track[i].atMs));
   const litAt = (i, point) =>
-    !bands.needsDaylight ||
-    sunAboveHorizon(point, (suns[i] ??= sunPositionFixed(track[i].atMs)));
+    !bands.needsDaylight || sunAboveHorizon(point, sunAt(i));
+  // Where the day/night line crosses the band at each point, so a band it
+  // cuts across its width is lit on one side and dimmed on the other.
+  const splitKmAt = bands.needsDaylight
+    ? (i, point, bearingDeg) => terminatorOffsetKm(point, bearingDeg, sunAt(i))
+    : undefined;
   for (const [name, mark] of Object.entries(MARKS)) {
     const fills = [];
     const lines = [];
@@ -267,16 +298,40 @@ function buildMarks(swath, info) {
     const edgeDay = mark.edgeStyle(color(mark.edgeAlpha));
     const edgeNight = mark.edgeStyle(color(mark.edgeAlpha * NIGHT_FACTOR));
     bands[name].forEach((band, b) => {
-      const edges = bandEdges(track, band, { breaks });
+      const edges = bandEdges(track, band, { breaks, splitKmAt });
       if (!edges) return;
+      // Split across its width at the day/night line: the part from the
+      // `from` edge to it and the part from it to the `to` edge. Where the
+      // line is outside the band one part has no width there and is skipped.
+      const parts = edges.split
+        ? [
+            {
+              from: edges.from,
+              to: edges.split,
+              flat: (i) => edges.splitKm[i] === band.fromKm,
+            },
+            {
+              from: edges.split,
+              to: edges.to,
+              flat: (i) => edges.splitKm[i] === band.toKm,
+            },
+          ]
+        : [{ from: edges.from, to: edges.to, flat: () => false }];
       // One polygon per run of steps lit alike, judged at each quad's centre.
-      const polygons = bandPolygons(edges, {
-        breaks,
-        keyOf: (i, quad) => litAt(i, centreOf(quad)),
-      });
-      for (const { ring, start, key: day } of polygons)
+      const polygons = parts.flatMap((part, p) =>
+        bandPolygons(part, {
+          breaks,
+          keyOf: (i, quad) =>
+            part.flat(i) && part.flat(i + 1)
+              ? NO_WIDTH
+              : litAt(i, centreOf(quad)),
+        })
+          .filter(({ key }) => key !== NO_WIDTH)
+          .map((polygon) => ({ ...polygon, part: p })),
+      );
+      for (const { ring, start, key: day, part } of polygons)
         fills.push({
-          id: `${b}:${start}`,
+          id: `${b}:${part}:${start}`,
           geometry: { kind: 'polygon', rings: [ring.map(toLonLat)] },
           fill: day ? fillColor : fillNight,
           height: 'clampGround',
