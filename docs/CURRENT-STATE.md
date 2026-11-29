@@ -13,7 +13,7 @@ north.
 A selected vessel, aircraft or military aircraft can be found again from its
 Context card. While it is off screen, behind the globe or out of its layer's
 feed (the clock jumped to a time the feed lacks it, or the view moved away
-from it), the card's header shows Find it (`store.locate()`,
+from it), the card's header shows Find it, a magnifier glyph (`store.locate()`,
 `src/ui/stores/entityCard.js`). One still in its feed is flown to (an
 aircraft followed). One out of its feed is looked up at the layer's time on
 its own track (`locate` on the vessels, flights and military layers, through
@@ -985,8 +985,12 @@ gate open or not, and runs through it (`track_entity`, then
 `control_cockpit`), which refuses entry the gate would refuse
 (`cockpitEntry` in `src/ui/entityContextBridge.js`). Fly to is a glyph alone. A double-click is
 two clicks: it selects and tracks, and never enters the Cockpit (nor does a
-double-tap); entry is by these buttons, Contacts, the Omnibar's "Cockpit
-behind" row or voice. The first click's centring slides the item to the
+double-tap); entry is by these buttons, Contacts, the Omnibar's view row or
+voice. With the field empty, that row names the selected item's view with the
+button's glyph: "Cockpit behind" an aircraft, "Bridge of" a vessel, "Orbit
+with" a satellite, or the subject's own word, as "Cab of ICE 597"
+(`viewRow` in `src/ui/omnibarRows.js`, from the card's `cockpitEntry`), and
+shows only while the button does. The first click's centring slides the item to the
 middle over a second while picks read the frame drawn now, so a quick second
 click lands where the item was: while the slide runs and 150 ms after, a
 click on open map within 24 px of where the item was drawn when

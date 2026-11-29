@@ -961,6 +961,8 @@ for (const view of VIEW_CASES) {
     const offered = store.cockpitEntry();
     assert.equal(offered?.label, view.word);
     assert.equal(offered?.icon, view.icon);
+    // The Omnibar's view row words it by the subject's kind.
+    assert.equal(offered?.kind, view.presence?.entryKind ?? 'aircraft');
     assert.ok(offered?.name, 'an accessible name');
     // The Cockpit's own entry, as the Contacts button runs it.
     let entered = 0;

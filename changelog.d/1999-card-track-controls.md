@@ -11,10 +11,10 @@
   action list) opens that item's card and highlights these controls, without
   changing tracking or the selection. The COCKPIT button under the Intel
   HUD's bottom-right readout is gone; the card, Contacts, the Omnibar and
-  voice remain (Denis Groshev, @ZloyS, #0).
+  voice remain (Denis Groshev, @ZloyS, #1999).
 - A landing aircraft's card now reads its altitude as the Cockpit does: to
   the foot rather than the nearest 100 ft, and "On the ground" once it
   touches down, where it stayed at the last airborne figure (200 ft against
   the Cockpit's 0 ft). When the aircraft leaves the feed, the card's altitude
   is dimmed and marked as the last reading instead of reading as current
-  (Denis Groshev, @ZloyS, #0).
+  (Denis Groshev, @ZloyS, #1999).

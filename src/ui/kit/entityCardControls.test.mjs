@@ -88,3 +88,14 @@ test('the only inline SVG glyph is the Ask GEV chat bubble', () => {
   for (const markup of [camera, nearby])
     assert.deepEqual(markup.match(/<svg\b/gi) ?? [], []);
 });
+
+test("Find it draws a magnifier, not Track's crosshair", () => {
+  const glyph = (attribute) =>
+    card.match(
+      new RegExp(
+        String.raw`<UiButton [^>]*${attribute}[^>]*>\s*<UiIcon name="(\w+)"`,
+      ),
+    )?.[1];
+  assert.equal(glyph('data-entity-find'), 'search');
+  assert.equal(glyph('data-entity-track'), 'my_location');
+});

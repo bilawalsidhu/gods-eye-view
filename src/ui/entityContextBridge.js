@@ -286,8 +286,8 @@ export function installEntityContext({
   /**
    * The card's inside view button: its glyph and word, as Contacts shows
    * them (COCKPIT, BRIDGE, ORBIT, or a provider's own, such as a
-   * train's cab), and its full name; null when the item has no view that
-   * can be entered now.
+   * train's cab), the subject's kind and its full name; null when the item
+   * has no view that can be entered now.
    */
   function cockpitEntry(card) {
     if (!card) return null;
@@ -302,7 +302,7 @@ export function installEntityContext({
       kind,
       kind === presence?.entryKind ? presence.entryFace : null,
     );
-    return { ...face, name: entryName(kind, face) };
+    return { ...face, kind, name: entryName(kind, face) };
   }
   async function cockpit(card) {
     try {

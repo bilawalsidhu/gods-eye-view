@@ -623,7 +623,7 @@ const built = computed(() => {
     found: foundFor.value === text ? found.value : [],
     entities: (needle, options) => entityCard.search(needle, options),
     selection: card
-      ? { title: card.title, layerName: card.layerName, canFollow: entityCard.canFollow(), canCockpit: entityCard.canCockpit() }
+      ? { title: card.title, layerName: card.layerName, canFollow: entityCard.canFollow(), view: entityCard.cockpitEntry() }
       : null,
     viewPlace: viewPlace.value,
     counted: text ? countQuery.value : null,
