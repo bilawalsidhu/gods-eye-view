@@ -255,6 +255,15 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   bottom: calc(clamp(84px, 11vh, 118px) - 20px);
   transform-origin: right bottom;
 }
+/* On desktop the clock and position readout sit under the right block
+   (.cockpit-position-readout: two lines, 3.5rem up; locale-picker.css), so
+   the block keeps clear of it however short the window. */
+body.cockpit-mode:not(.mobile-shell) #intel-hud .hud-bottom-right {
+  bottom: max(
+    calc(clamp(84px, 11vh, 118px) - 20px),
+    calc(max(clamp(22px, 4vh, 42px), 3.5rem) + 38px)
+  );
+}
 
 /* ── Live signals rows ──────────────────────────────────────────────────
    Callsign on the left, time small at the top right, the detail under it.

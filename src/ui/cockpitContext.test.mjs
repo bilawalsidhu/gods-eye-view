@@ -510,6 +510,24 @@ test('the ridden aircraft is measured from its reported position when the layer 
   );
 });
 
+test('a tracked military aircraft in both layers is never listed as its own neighbour', async (t) => {
+  manualClock(t);
+  const { owner } = fixture(t, null);
+  withSignals(owner);
+  // Riding it from Live Flights; Military Flights holds it too, at 0 km.
+  const layers = flightLayers({
+    flights: NEARBY,
+    military: [{ ...NEARBY[0], type: 'C17' }],
+  });
+  Object.assign(owner.services, layers.services);
+  owner.services.isLayerEnabled = () => true;
+  updateContext.call(owner, RIDDEN, 0);
+  assert.equal(
+    owner.signalItems.some((item) => item.key.endsWith(`:${RIDDEN.icao24}`)),
+    false,
+  );
+});
+
 test('with no flight layer loaded there are no aircraft rows, only what the session shows', async (t) => {
   manualClock(t);
   const { owner } = fixture(t, null);

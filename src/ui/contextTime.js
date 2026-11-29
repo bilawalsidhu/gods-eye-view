@@ -12,6 +12,25 @@ export function contextAgeText(ms) {
   return t('{n} d ago', { n: formatNumber(Math.round(hours / 24)) });
 }
 
+/**
+ * Field layers whose point reading (`getValueAt`) is an observation with a
+ * time, `at`, rather than a forecast or a model's.
+ */
+const OBSERVED_READING_LAYERS = new Set(['air-quality', 'gnss-integrity']);
+
+/**
+ * "Updated 5 h ago" for an observed layer's reading with a time, else ''.
+ * The view's Context panel and the Cockpit's Local page word it alike.
+ * @param {string} layerId
+ * @param {{at?: number}|null|undefined} reading
+ * @param {number} [now]
+ */
+export function readingAgeText(layerId, reading, now = Date.now()) {
+  return OBSERVED_READING_LAYERS.has(layerId) && Number.isFinite(reading?.at)
+    ? t('Updated {age}', { age: contextAgeText(now - reading.at) })
+    : '';
+}
+
 const pad = (n) => String(n).padStart(2, '0');
 
 /** "HH:MM" in UTC. */

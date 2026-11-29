@@ -89,7 +89,8 @@ export function readNearbyAircraft(info) {
         includeHidden: true,
       }) ?? [];
     for (const item of found) {
-      if (layerId === ownLayerId && item.icao24 === info.icao24) continue;
+      // In either layer: a tracked military aircraft is in both.
+      if (info.icao24 && item.icao24 === info.icao24) continue;
       nearby.push({ layerId, item });
     }
   }

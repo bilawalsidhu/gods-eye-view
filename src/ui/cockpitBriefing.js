@@ -21,6 +21,7 @@ import {
   regionalNewsWindowHours,
 } from '../data/regionalNewsWindow.js';
 import { shownLayerName } from './layerNames.js';
+import { readingAgeText } from './contextTime.js';
 
 const NEWS_ROWS = 4;
 
@@ -228,14 +229,16 @@ export const LOCAL_FIELDS_REFRESH_MS = 1000;
 /**
  * What the field layers that are on read at a point (`getValueAt`: wind,
  * air quality, GNSS integrity), in the data manager's order:
- * `[{id, name, value, detail}]`. A layer with no reading there is left out,
- * as is one whose read throws; a reason in place of a value (no station in
- * reach) stands as its detail.
+ * `[{id, name, value, detail, age, stale}]`. A layer with no reading there
+ * is left out, as is one whose read throws; a reason in place of a value
+ * (no station in reach) stands as its detail. An observed reading carries
+ * its age ("Updated 5 h ago") and whether the layer calls it stale.
  * @param {object|null|undefined} dataManager
  * @param {number} lat
  * @param {number} lon
+ * @param {number} [nowMs]
  */
-export function fieldValuesAt(dataManager, lat, lon) {
+export function fieldValuesAt(dataManager, lat, lon, nowMs = Date.now()) {
   const rows = [];
   if (!dataManager?.layers) return rows;
   for (const [id, entry] of dataManager.layers) {
@@ -248,11 +251,14 @@ export function fieldValuesAt(dataManager, lat, lon) {
       continue;
     }
     if (!found || (!found.value && !found.reason)) continue;
+    const age = found.value ? readingAgeText(id, found, nowMs) : '';
     rows.push({
       id,
       name: shownLayerName(module.name, id),
       value: found.value || '—',
       detail: found.value ? found.detail || '' : found.reason,
+      age,
+      stale: Boolean(found.value) && found.stale === true,
     });
   }
   return rows;

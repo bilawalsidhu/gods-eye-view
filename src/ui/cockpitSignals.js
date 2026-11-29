@@ -242,6 +242,33 @@ export function updateCockpitSignals(
 }
 
 /**
+ * Publish read-only rows when one differs from what is shown: each keeps
+ * the time it first appeared (`previous`, by key), and `track` (TRACK
+ * ACQUIRED) stays as it is.
+ */
+function publishSignalRows(rows, previous, track) {
+  const unchanged =
+    rows.length === this.signalItems.length &&
+    rows.every((row, index) => {
+      const shown = this.signalItems[index];
+      return (
+        shown.key === row.key &&
+        shown.title === row.title &&
+        shown.detail === row.detail
+      );
+    });
+  if (unchanged) return;
+  const now = Date.now();
+  this.signalItems = rows.map((row) =>
+    row === track
+      ? row
+      : { ...row, timestamp: previous.get(row.key)?.timestamp ?? now },
+  );
+  this.signalSignatures.clear();
+  this.publishCockpitSignals();
+}
+
+/**
  * Rebuild the bridge's rows from its radar: TRACK ACQUIRED first, then the
  * nearest contacts on the scope (name, type, distance), then, while there is
  * room, the notice that contact navigation stays off. The contact rows are
@@ -282,25 +309,7 @@ export function updateBridgeSignals(contacts) {
       detail: t('THE BRIDGE STAYS WITH THE SELECTED VESSEL'),
       target: null,
     });
-  const unchanged =
-    rows.length === this.signalItems.length &&
-    rows.every((row, index) => {
-      const shown = this.signalItems[index];
-      return (
-        shown.key === row.key &&
-        shown.title === row.title &&
-        shown.detail === row.detail
-      );
-    });
-  if (unchanged) return;
-  const now = Date.now();
-  this.signalItems = rows.map((row) =>
-    row === track
-      ? row
-      : { ...row, timestamp: previous.get(row.key)?.timestamp ?? now },
-  );
-  this.signalSignatures.clear();
-  this.publishCockpitSignals();
+  publishSignalRows.call(this, rows, previous, track);
 }
 
 const FEET_PER_METRE = 3.28084;
@@ -379,25 +388,7 @@ export function updateNearbyAircraftSignals(
       target: null,
     });
   }
-  const unchanged =
-    rows.length === this.signalItems.length &&
-    rows.every((row, index) => {
-      const shown = this.signalItems[index];
-      return (
-        shown.key === row.key &&
-        shown.title === row.title &&
-        shown.detail === row.detail
-      );
-    });
-  if (unchanged) return;
-  const now = Date.now();
-  this.signalItems = rows.map((row) =>
-    row === track
-      ? row
-      : { ...row, timestamp: previous.get(row.key)?.timestamp ?? now },
-  );
-  this.signalSignatures.clear();
-  this.publishCockpitSignals();
+  publishSignalRows.call(this, rows, previous, track);
 }
 
 export function handleSignalClick(event) {

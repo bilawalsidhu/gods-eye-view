@@ -869,12 +869,77 @@ test('the field layers that are on give their reading at a point', () => {
     name: 'Wind',
     value: '12 KM/H NW',
     detail: 'GFS',
+    age: '',
+    stale: false,
   });
   assert.equal(rows[1].value, '—');
   assert.equal(rows[1].detail, 'No station within 50 km');
   assert.deepEqual(asked[0], [54.5, 10.2]);
   assert.equal(asked.length, 2, 'a layer that is off is not read');
   assert.deepEqual(fieldValuesAt(null, 0, 0), []);
+});
+
+test('an old observation reads as stale on the Local page, with its age, as in the Context panel', async (t) => {
+  const NOW = Date.UTC(2026, 10, 29, 12);
+  const reading = (at, stale) => ({
+    enabled: true,
+    module: {
+      name: 'Air Quality',
+      getValueAt: () => ({
+        value: 'US AQI 85',
+        detail: 'Moderate',
+        at,
+        ...(stale && { stale: true }),
+      }),
+    },
+  });
+  const [old] = fieldValuesAt(
+    { layers: new Map([['air-quality', reading(NOW - 5 * 3600_000, true)]]) },
+    54.5,
+    10.2,
+    NOW,
+  );
+  assert.equal(old.stale, true);
+  assert.equal(old.age, 'Updated 5 h ago');
+  const [fresh] = fieldValuesAt(
+    { layers: new Map([['air-quality', reading(NOW - 20 * 60_000, false)]]) },
+    54.5,
+    10.2,
+    NOW,
+  );
+  assert.equal(fresh.stale, false);
+  assert.equal(fresh.age, 'Updated 20 min ago');
+  // A forecast's time is not an observation's: wind shows no age.
+  const [wind] = fieldValuesAt(
+    {
+      layers: new Map([
+        [
+          'wind',
+          {
+            enabled: true,
+            module: {
+              name: 'Wind',
+              getValueAt: () => ({ value: '12 KM/H NW', at: NOW - 3600_000 }),
+            },
+          },
+        ],
+      ]),
+    },
+    0,
+    0,
+    NOW,
+  );
+  assert.equal(wind.age, '');
+
+  const { $, owner } = fixture(t);
+  owner.services.layerValuesAt = () => [old];
+  showBriefPage.call(owner, 2);
+  updateLocalFields.call(owner, INFO, 10);
+  await nextTick();
+  const field = $('.cockpit-local-field[data-layer-id="air-quality"]');
+  assert.equal(field.classList.contains('cockpit-local-field-stale'), true);
+  assert.match(field.textContent, /Stale/);
+  assert.match(field.textContent, /Moderate · Updated 5 h ago/);
 });
 
 test('the Local page lists the field readings, read only while it is shown and not every tick', async (t) => {

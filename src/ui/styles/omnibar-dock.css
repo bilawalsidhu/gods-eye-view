@@ -3,6 +3,17 @@
    layout. It applies while the Omnibar is on the page and the voice control
    is in the dock; that state, and the states its rules select on below, are
    the page-root classes of src/ui/rail/rootClass.js. */
+/* The Intel HUD's corners in this layout. The desktop cockpit keeps its left
+   column in the same place (cockpit.css), so both read them from here. */
+:root {
+  --hud-corner-top: clamp(92px, 10vh, 112px);
+  /* A styled Tactical HUD's corner marks need room under the title. */
+  --hud-corner-top-styled: clamp(110px, 12vh, 124px);
+  --hud-corner-bottom: max(
+    4.25rem,
+    calc(1rem + var(--credit-line-height, 28px) + 6px)
+  );
+}
 body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     .recording-mode
   ):where(.has-omnibar.dock-has-voice *) {
@@ -304,11 +315,11 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
 body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
     .ui-clean-view
   ):not(.recording-mode):where(.has-omnibar.dock-has-voice *) {
-  --omnibar-coordinates-bottom: max(4.25rem, var(--omnibar-credits-clear));
+  --omnibar-coordinates-bottom: var(--hud-corner-bottom);
 
   #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
     :is(.hud-top-left, .hud-top-right) {
-    top: clamp(92px, 10vh, 112px);
+    top: var(--hud-corner-top);
   }
 
   #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])

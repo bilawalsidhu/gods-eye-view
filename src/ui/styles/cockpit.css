@@ -969,7 +969,7 @@ body.cockpit-mode #view-switcher button {
   position: absolute;
   z-index: 4;
   top: auto;
-  left: var(--cockpit-context-left, clamp(24px, 4vw, 58px));
+  left: clamp(24px, 4vw, 58px);
   bottom: var(--cockpit-bottom-rail-safe);
   display: grid;
   gap: 7px;
@@ -1252,11 +1252,6 @@ body.cockpit-mode #view-switcher button {
   opacity: 0.16;
   transition: opacity 180ms ease;
 }
-.cockpit-context-window[data-layout-mode='rail-left-constrained'] {
-  gap: 5px;
-  padding-top: 8px;
-  padding-bottom: 8px;
-}
 .cockpit-context-window[data-collapsed='true'] {
   width: min(248px, 22vw);
   max-height: none;
@@ -1292,7 +1287,7 @@ body.cockpit-mode #view-switcher button {
   position: absolute;
   z-index: 3;
   top: auto;
-  right: var(--cockpit-signal-right, clamp(24px, 4vw, 58px));
+  right: clamp(24px, 4vw, 58px);
   bottom: var(--cockpit-bottom-rail-safe);
   display: grid;
   gap: 7px;
@@ -1908,6 +1903,15 @@ html:not([lang='en']) #cockpit-brief-auto {
 .cockpit-local-field strong {
   font-size: 11px;
 }
+/* A stale reading (an old observation), marked as the Context panel marks it. */
+.cockpit-local-field-tone {
+  margin-inline-start: 6px;
+  color: #ffc861;
+  font-style: normal;
+}
+.cockpit-local-field-stale strong {
+  color: rgba(244, 251, 255, 0.55);
+}
 
 .cockpit-weather-credit {
   display: inline-block;
@@ -2022,9 +2026,6 @@ html:not([lang='en']) .cockpit-brief-tabs button {
 }
 .cockpit-live-credit a {
   color: inherit;
-}
-.cockpit-signal-window[data-layout-mode='rail-right-constrained'] {
-  gap: 5px;
 }
 .cockpit-signal-window[data-collapsed='true'] {
   width: min(248px, 22vw);
@@ -2163,15 +2164,16 @@ body.cockpit-mode.mobile-shell #intel-hud .hud-summary {
    and the coordinates in the bottom-left corner) keeps the normal view's
    place and size, so nothing on the left moves as a cockpit opens or closes.
    The Omnibar layout's corner placement (omnibar-dock.css, hud-styles.css)
-   leaves the cockpit out, so its left half is repeated here; the left
-   stack's layout pass then puts Data Layers under the block. */
+   leaves the cockpit out, so its left half is repeated here from the same
+   corner properties (--hud-corner-*, omnibar-dock.css); the left stack's
+   layout pass then puts Data Layers under the block. */
 body.cockpit-mode:not(.mobile-shell):where(.has-omnibar.dock-has-voice *) {
   #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
     .hud-top-left {
-    top: clamp(92px, 10vh, 112px);
+    top: var(--hud-corner-top);
   }
   #intel-hud[data-hud-style][data-variant='tactical'] .hud-top-left {
-    top: clamp(110px, 12vh, 124px);
+    top: var(--hud-corner-top-styled);
   }
   #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
     .hud-top-left
@@ -2180,7 +2182,7 @@ body.cockpit-mode:not(.mobile-shell):where(.has-omnibar.dock-has-voice *) {
   }
   #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
     .hud-bottom-left {
-    bottom: max(4.25rem, calc(1rem + var(--credit-line-height, 28px) + 6px));
+    bottom: var(--hud-corner-bottom);
   }
 }
 body.cockpit-mode #intel-hud .hud-left-edge {

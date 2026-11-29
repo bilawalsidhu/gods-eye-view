@@ -13,7 +13,7 @@ import { translateFeedError, translateStatusMessage } from '../../statusText.js'
 import { entityKind } from '../../../data/entityContext.js';
 import { CONTEXT_RADIUS_STEPS, contextRadiusKm, contextRadiusText as radiusText, contextRadiusIndex as radiusIndex, pickContextRadius as pickRadius } from '../../contextRadius.js';
 import { weatherFacts, weatherLook } from '../../spotConditions.js';
-import { clockLine, contextAgeText, dayLengthMinutes, utcClock } from '../../contextTime.js';
+import { clockLine, contextAgeText, dayLengthMinutes, readingAgeText, utcClock } from '../../contextTime.js';
 import { approximatePosition, distanceText } from '../../distanceText.js';
 import { suggestLayers } from '../../layerSuggestions.js';
 import { useLayerFinderStore } from '../../stores/layerFinder.js';
@@ -218,10 +218,7 @@ const valueTiles = computed(() => {
     }
     // A reason (a coverage limit, a map-only product) in place of a value;
     // "No value" only for a real empty reading.
-    const observed = layer.id === 'air-quality' || layer.id === 'gnss-integrity';
-    const age = observed && Number.isFinite(found?.at)
-      ? t('Updated {age}', { age: contextAgeText(Date.now() - found.at) })
-      : '';
+    const age = readingAgeText(layer.id, found);
     const tone = found?.stale && layer.tone === 'nominal' ? 'stale' : layer.tone;
     return [{ ...layer, tone, toneText: inspectorFeedLabel(tone), value: found?.value || '—', detail: found?.reason || found?.detail || (found?.value ? '' : t('No value at the centre of the view')), age }];
   });
