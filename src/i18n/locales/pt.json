@@ -4647,5 +4647,16 @@
   "The spy-satellite simulator: circular scope, tactical HUD, and FLIR/NVG looks. For exploring.": "O simulador de satélite espião: visor circular, HUD tático e visuais FLIR/NVG. Para explorar.",
   "Tactical HUD": "HUD tático",
   "FLIR, NVG & CRT": "FLIR, NVG e CRT",
-  "ENTER KEYHOLE": "ENTRAR EM MIRA"
+  "ENTER KEYHOLE": "ENTRAR EM MIRA",
+  "Map & Data Sources": "Fontes do mapa e dados",
+  "On the map now": "No mapa agora",
+  "All sources": "Todas as fontes",
+  "No active map or layer sources in this view.": "Nenhuma fonte ativa de mapa ou camadas nesta visualização.",
+  "REPLAY": "REPRODUÇÃO",
+  "Style": "Estilo",
+  "HUD style": "Estilo do HUD",
+  "Dual Reg": "Registro duplo",
+  "Vault": "Cofre",
+  "Dual Bezel": "Moldura dupla",
+  "Classic": "Clássico"
 }

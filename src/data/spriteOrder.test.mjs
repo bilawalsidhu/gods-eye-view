@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as sprites from './spriteOrder.js';
-import { SPRITE_LAYER_ORDER, spriteDrawOrder } from './spriteOrder.js';
+import {
+  SPRITE_LAYER_ORDER,
+  TRAIL_DRAW_ORDER,
+  spriteDrawOrder,
+} from './spriteOrder.js';
 import { createAircraftIcons } from './aircraftIconLayer.js';
 import { createRendering as createBikeshareRendering } from '../layers/bikeshare/rendering.js';
 import { createRendering as createCctvRendering } from '../layers/cctv/rendering.js';
@@ -24,6 +28,11 @@ test('each sprite layer draws at its place in the order, flights on top', () => 
   assert.equal(spriteDrawOrder('flights'), -1);
   assert.equal(spriteDrawOrder('street-level:marker'), 0);
   assert.equal(spriteDrawOrder(undefined), 0);
+  // Trails sit strictly below every sprite layer so sprites render on top.
+  assert.ok(
+    TRAIL_DRAW_ORDER < Math.min(...SPRITE_LAYER_ORDER.map(spriteDrawOrder)),
+  );
+  assert.equal(TRAIL_DRAW_ORDER, -(SPRITE_LAYER_ORDER.length + 1));
 });
 
 /** A viewer double with a fake draw port, unbound after the test. */
