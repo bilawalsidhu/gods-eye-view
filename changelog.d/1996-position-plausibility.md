@@ -6,4 +6,4 @@
   traffic 90° or 180° of longitude away at its latitude is flagged. Either way
   the aircraft is drawn faded, its card reads "position unconfirmed", and a
   tracked one reads POSITION UNCONFIRMED instead of STALE (Denis Groshev,
-  @ZloyS, #0).
+  @ZloyS, #1996).
