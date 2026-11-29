@@ -168,7 +168,8 @@ export function createMotionRegime() {
  *   per report), and a chain of synthetic fixes never coasts further than
  *   the real report they were built from would. A contact whose newer
  *   report is held back as an impossible jump (its record's
- *   `positionCandidate`) holds at the newest fix too. Following the clock, a
+ *   `positionCandidate`) holds at its newest report, past any synthetic fix
+ *   after it. Following the clock, a
  *   warm-up well before a contact's own first fix is `unseen`: it was not
  *   there yet, and is not drawn (`historyUnseenAt`).
  *
@@ -192,15 +193,18 @@ export function aircraftMotionRegime(
   // contact is drawn report to report, as its trail is.
   let report = history.length - 1;
   while (report >= 0 && isSyntheticFix(history[report])) report--;
+  // A contact whose newer report is held back as an impossible jump (its
+  // record's `positionCandidate`, data/positionPlausibility) is drawn up to
+  // its accepted report and stays there: no synthetic fix after that report
+  // moves it on, and it does not coast.
+  const held = Boolean(info?.positionCandidate) && report >= 0;
+  const last = held ? report : history.length - 1;
   // The pairs are read back from the fix after the first one at or after
   // the render time (so a fix at exactly that time takes the later pair, as
   // it always did; past any superseded synthetic fix there), found by
   // halving, and stop at the first pair wholly before it: a contact
   // following the clock keeps a long history.
-  let start = Math.min(
-    historyBracketIndex(history, renderTime) + 1,
-    history.length - 1,
-  );
+  let start = Math.min(historyBracketIndex(history, renderTime) + 1, last);
   while (start < report && isSyntheticFix(history[start])) start++;
   let b = null;
   for (let i = start; i >= 0; i--) {
@@ -239,7 +243,7 @@ export function aircraftMotionRegime(
     result.unseen = false;
     return result;
   }
-  const newest = history[history.length - 1];
+  const newest = history[last];
   const warming = julianLessThan(renderTime, history[0].time);
   result.kind = 'fix';
   result.piece = null;
@@ -253,11 +257,10 @@ export function aircraftMotionRegime(
   result.turnRateDps = 0;
   result.minDt = -60;
   // A warm-up ends when real time reaches the oldest fix; a single fix keeps
-  // coasting forward on the same line. A contact whose newer report is held
-  // back as an impossible jump (data/positionPlausibility) stays at its
-  // accepted position until the next report decides.
+  // coasting forward on the same line. A held contact stays at its accepted
+  // report until the next report decides.
   result.maxDt =
-    (warming && history.length > 1) || info?.positionCandidate
+    (warming && history.length > 1) || held
       ? 0
       : staleCoastSeconds(newest, info, cachedGroundFloor);
   return result;

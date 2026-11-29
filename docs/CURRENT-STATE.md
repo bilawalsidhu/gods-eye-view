@@ -1966,14 +1966,14 @@ only within a 90° window, so a wrongly resolved one puts an aircraft 90°, 180�
 at more than 1,500 kt (the interval floored at 5 s) is held back as a candidate:
 the contact keeps its accepted position, fix time, speed, track and climb, so
 its history and trail gain nothing (not even a forward motion aid) and it is
-drawn at its accepted fix instead of coasting on past it
-(`src/data/aircraftMotionRegime.js`), until a newer fix in a later snapshot
+drawn up to its accepted fix and held there, past any motion aid already
+after it, instead of coasting on (`src/data/aircraftMotionRegime.js`), until a newer fix in a later snapshot
 follows on from the old position (candidate dropped) or from the candidate
 (accepted, and the tracked trail lifts the pen there). The candidate re-sent
-with the same fix time is no newer fix and keeps the hold, so a bad fix the
-feed re-sends is never confirmed by the re-send; once a candidate has been
-held two minutes of snapshots (`POSITION_HOLD_MAX_MS`), a re-send confirms
-it, since a parked aircraft's frozen fix may be a real relocation that no
+with the same fix time is no newer fix and keeps the hold, so before the
+two-minute cap a bad fix the feed re-sends is not confirmed by the re-send;
+once a candidate has been held two minutes of snapshots
+(`POSITION_HOLD_MAX_MS`), a re-send confirms it, since a parked aircraft's frozen fix may be a real relocation that no
 newer fix will follow. The same snapshot read again decides nothing. A long
 gap passes at once, and so does a fix after a feed-estimated position.
 Following the clock, fixes are taken as reported and the quadrant check below

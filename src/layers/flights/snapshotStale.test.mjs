@@ -260,3 +260,44 @@ test('a held position jump keeps the accepted course, adds no history and does n
   );
   assert.ok(coasting.maxDt > 0);
 });
+
+test('a jump held after a repeated report drew a synthetic fix is drawn at the accepted report, not the synthetic fix', (t) => {
+  const t0 = Date.UTC(2026, 10, 9, 20, 0);
+  t.mock.timers.enable({ apis: ['Date'], now: t0 });
+  const h = harness({ realRecords: true });
+  h.flightState.now = () => Date.now();
+  const row = (lon, ms, speedMps, courseDeg) => ({
+    id: ICAO,
+    reference: ICAO,
+    callsign: 'TEST1',
+    latitude: 45,
+    longitude: lon,
+    baroAltitudeM: 10_000,
+    ellipsoidAltitudeM: null,
+    onGround: false,
+    speedMps,
+    courseDeg,
+    positionTimeMs: ms,
+  });
+  h.snapshot([row(-30, t0, 250, 90)], t0);
+  const accepted = h.history[0].position;
+  // The same fix re-sent with a new course and speed: a synthetic fix.
+  t.mock.timers.tick(30 * SEC);
+  h.snapshot([row(-30, t0, 230, 120)], t0 + 30 * SEC);
+  assert.equal(h.history.length, 2, 'a synthetic fix after the report');
+  assert.ok(Cesium.Cartesian3.distance(h.history[1].position, accepted) > 1000);
+  // An impossible jump: held back.
+  t.mock.timers.tick(30 * SEC);
+  h.snapshot([row(60, t0 + 60 * SEC, 250, 90)], t0 + 60 * SEC);
+  const info = h.flightState.records.data.get(ICAO);
+  assert.ok(info.positionCandidate, 'the jump is held');
+  for (const sec of [10, 45, 90, 240]) {
+    const at = Cesium.JulianDate.fromDate(new Date(t0 + sec * SEC));
+    const position = h.motion._deadReckon(ICAO, undefined, at);
+    const off = Cesium.Cartesian3.distance(position, accepted);
+    assert.ok(
+      off < 1,
+      `${sec} s past the report, drawn ${off.toFixed(0)} m from it`,
+    );
+  }
+});
