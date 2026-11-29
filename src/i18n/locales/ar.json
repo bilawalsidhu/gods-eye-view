@@ -4973,5 +4973,12 @@
   "Map & Data Sources": "مصادر الخريطة والبيانات",
   "On the map now": "على الخريطة الآن",
   "All sources": "جميع المصادر",
-  "No active map or layer sources in this view.": "لا توجد مصادر خريطة أو طبقات نشطة في هذا العرض."
+  "No active map or layer sources in this view.": "لا توجد مصادر خريطة أو طبقات نشطة في هذا العرض.",
+  "REPLAY": "إعادة",
+  "Style": "النمط",
+  "HUD style": "نمط HUD",
+  "Dual Reg": "تسجيل مزدوج",
+  "Vault": "قبو",
+  "Dual Bezel": "إطار مزدوج",
+  "Classic": "كلاسيكي"
 }

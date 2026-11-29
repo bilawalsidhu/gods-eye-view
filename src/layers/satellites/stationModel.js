@@ -2,8 +2,13 @@ import { eciToGeodetic, gstime, propagate } from 'satellite.js';
 import { fromRadians } from '../../geo/ellipsoid.js';
 import { headingPitchRollOfAxes } from '../../geo/frames.js';
 import { copyInto, distance, vec } from '../../geo/vector.js';
-import { canvasOf, drawOf, findCamera } from '../../render/rendererOf.js';
-import { stationTrackedOn } from './policy.js';
+import {
+  canvasOf,
+  drawOf,
+  findCamera,
+  rendererOf,
+} from '../../render/rendererOf.js';
+import { ORBIT_CLOSE_ALPHA_FLOOR, stationTrackedOn } from './policy.js';
 
 /**
  * A space station as a 3D model when the camera is close, driven by a
@@ -32,8 +37,8 @@ import { stationTrackedOn } from './policy.js';
  * @property {number} minPx The model is never drawn smaller than this.
  * @property {number} maxDistanceM Within this camera distance the model
  *   replaces the dot.
- * @property {number} orbitHideM Within this camera distance the station's
- *   orbit ring is hidden.
+ * @property {number} orbitHideM Reference distance for dimming the station's
+ *   orbit ring up close down to `ORBIT_CLOSE_ALPHA_FLOOR`.
  * @property {number} cardClearM How many meters of the station the tracked
  *   card keeps clear of.
  * @property {number} companionRadiusM Objects within this of the station,
@@ -79,6 +84,83 @@ export const STATION_MODEL_UNLOAD_AFTER_MS = 60_000;
  * update, and a model that is not ready is not sent).
  */
 export const STATION_MODEL_RETRY_AFTER_MS = 30_000;
+
+/** Default apparent pixel size matching the ISS hero dot at `maxDistanceM`. */
+export const STATION_DOT_MATCH_PX = 18;
+/** Tracked satellite dot outer diameter (14 px fill + 2×2 px outline). */
+const TRACKED_DOT_MATCH_PX = 18;
+/** Fraction of `maxDistanceM` where the station dot finishes fading out over the model. */
+export const STATION_DOT_FADE_NEAR_RATIO = 0.78;
+/** Fraction of `maxDistanceM` where the station model reaches full `spec.minPx`. */
+export const STATION_MIN_PX_FULL_RATIO = 0.5;
+/** Orbit ring close-up fade band relative to `spec.orbitHideM`. */
+const ORBIT_FADE_FAR_RATIO = 1.4;
+const ORBIT_FADE_NEAR_RATIO = 0.45;
+/** Within this multiple of `spec.orbitHideM`, turn the station's ring every frame. */
+const ORBIT_SMOOTH_ROTATE_RATIO = 2.0;
+
+/** Hermite smoothstep clamped to `[0, 1]`. */
+function smoothstep(edge0, edge1, x) {
+  if (!(edge1 > edge0)) return x >= edge1 ? 1 : 0;
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Continuous logarithmic `minPixelSize` for a space station model: starts at
+ * `dotMatchPx` (matching the station's own on-screen dot size at `maxDistanceM`)
+ * and ramps smoothly to `maxMinPx` (e.g. 72 px) by `maxDistanceM * 0.5`
+ * (covering the ~726 km tracked view), eliminating the abrupt pop at `maxDistanceM`.
+ * @param {number} distanceM Camera-to-station distance, metres.
+ * @param {number} maxMinPx Full hero `minPixelSize` (`spec.minPx`).
+ * @param {number} maxDistanceM Outer model display distance (`spec.maxDistanceM`).
+ * @param {number} [dotMatchPx] Apparent pixel diameter of the dot at `maxDistanceM`.
+ * @returns {number}
+ */
+export function stationMinPixelSize(
+  distanceM,
+  maxMinPx,
+  maxDistanceM,
+  dotMatchPx = STATION_DOT_MATCH_PX,
+) {
+  const startPx =
+    Number.isFinite(dotMatchPx) && dotMatchPx > 0
+      ? dotMatchPx
+      : STATION_DOT_MATCH_PX;
+  const dotPx = Math.min(maxMinPx, startPx);
+  const nearM = maxDistanceM * STATION_MIN_PX_FULL_RATIO;
+  if (!(distanceM > nearM) || !(maxDistanceM > nearM) || !(dotPx > 0))
+    return maxMinPx;
+  if (distanceM >= maxDistanceM) return dotPx;
+  const t = smoothstep(
+    Math.log(nearM),
+    Math.log(maxDistanceM),
+    Math.log(distanceM),
+  );
+  if (t <= 0) return maxMinPx;
+  if (t >= 1) return dotPx;
+  return Math.exp(
+    Math.log(maxMinPx) + (Math.log(dotPx) - Math.log(maxMinPx)) * t,
+  );
+}
+
+/**
+ * Smooth dot opacity factor in `[0, 1]` over the station's overlap band
+ * `[maxDistanceM * STATION_DOT_FADE_NEAR_RATIO, maxDistanceM]`.
+ * @param {number} distanceM
+ * @param {number} maxDistanceM
+ * @returns {number}
+ */
+export function stationDotFadeAlpha(distanceM, maxDistanceM) {
+  const nearM = maxDistanceM * STATION_DOT_FADE_NEAR_RATIO;
+  if (!(distanceM > nearM)) return 0;
+  if (distanceM >= maxDistanceM) return 1;
+  return smoothstep(
+    Math.log(nearM),
+    Math.log(maxDistanceM),
+    Math.log(distanceM),
+  );
+}
 
 /**
  * Whether a station model may be drawn: the dot's own rules (layer on, points
@@ -252,12 +334,24 @@ export function createStationModel(
   if (telemetry) articulation.setTelemetry?.(() => telemetry.pose());
   /** The eye distances the model draws at. */
   const nearRange = Object.freeze([0, spec.maxDistanceM]);
-  /** The eye distances the dots the model stands in for are drawn at. */
-  const farRange = Object.freeze([spec.maxDistanceM, Number.MAX_VALUE]);
+  /**
+   * The eye distances the station's own dot draws at once the model is ready:
+   * kept down to `STATION_DOT_FADE_NEAR_RATIO * maxDistanceM` so the dot
+   * cross-fades cleanly over the already-visible opaque model instead of cutting.
+   */
+  const dotFadeNearM = spec.maxDistanceM * STATION_DOT_FADE_NEAR_RATIO;
+  const farRange = Object.freeze([dotFadeNearM, Number.MAX_VALUE]);
+  const exactFarRange = Object.freeze([spec.maxDistanceM, Number.MAX_VALUE]);
+  /** Current ramped `minPixelSize` sent to the model item (for `_cardClearPx`). */
+  let currentMinPx = spec.minPx;
   /** Whether the station's own dot is left to the model within its range. */
   let dotHanded = false;
   /** Whether the tracked dot is, the tracked satellite being the station. */
   let trackedDotHanded = false;
+  /** Whether the orbit ring's alpha was dimmed for a close-up approach. */
+  let orbitFaded = false;
+  /** Station/companion NORAD ids whose close orbit ring rotates every frame. */
+  let smoothOrbitNorads = null;
   /**
    * @type {Set<number>} Objects docked to the station, orbit against orbit,
    * at the last scan: the same body as the model whether or not it draws.
@@ -270,10 +364,8 @@ export function createStationModel(
   /** Wall-clock ms since when the model has not been drawn, or null. */
   let undrawnSince = null;
   let lastCompanionScanMs = Number.NEGATIVE_INFINITY;
-  /** Whether the station's orbit ring is hidden for the close-up. */
-  let orbitHidden = false;
-  /** The tracked docked object whose ring is hidden for the close-up, or null. */
-  let companionRingHidden = null;
+  /** The tracked docked object whose ring alpha was dimmed for close-up, or null. */
+  let companionRingFaded = null;
   const scratchPosition = vec();
   const scratchMountCentre = vec();
   /** The station centre the model last rendered at (for the tracked card). */
@@ -391,6 +483,18 @@ export function createStationModel(
     );
   }
 
+  /** Drawing-buffer pixels per CSS pixel for matching `minimumPixelSize` on high-DPI displays. */
+  function _drawingPixelRatio() {
+    const renderer = rendererOf(layerState._viewer);
+    const qualityRatio = renderer?.quality?.get?.()?.pixelRatio;
+    if (Number.isFinite(qualityRatio) && qualityRatio > 0) return qualityRatio;
+    const canvas = canvasOf(layerState._viewer);
+    if (canvas?.height > 0 && canvas?.clientHeight > 0) {
+      return canvas.height / canvas.clientHeight;
+    }
+    return 1;
+  }
+
   /**
    * Leave the near range to the model: the station's dot, and the tracked
    * dot while the tracked satellite is the station, draw only beyond it.
@@ -399,19 +503,43 @@ export function createStationModel(
    * arrive with no range, and a tracked satellite that leaves the station
    * (a vehicle undocking) gets its tracked dot back.
    */
-  function _handOverDots() {
-    dotHanded = parts.rendering._setPointDisplayRange(norad, farRange);
+  function _handOverDots(cameraDistance = Number.POSITIVE_INFINITY) {
+    const handoff = parts.stationHandoff?.(norad) ?? null;
+    const ownsDots = Boolean(handoff?.ownsDots);
+    const activeFarRange = ownsDots ? exactFarRange : farRange;
+    dotHanded = parts.rendering._setPointDisplayRange(norad, activeFarRange);
+    const dotAlpha = ownsDots
+      ? cameraDistance <= spec.maxDistanceM
+        ? 0
+        : 1
+      : stationDotFadeAlpha(cameraDistance, spec.maxDistanceM);
+    parts.rendering._setPointAlphaFactor?.(norad, dotAlpha);
+    for (const companionId of handedCompanions) {
+      parts.rendering._setPointDisplayRange(companionId, activeFarRange);
+      parts.rendering._setPointAlphaFactor?.(companionId, dotAlpha);
+    }
     const trackedHere = _trackedOnStation();
-    if (trackedHere) parts.rendering._setTrackedDotDisplayRange(farRange);
-    else if (trackedDotHanded) parts.rendering._setTrackedDotDisplayRange(null);
+    if (trackedHere) {
+      parts.rendering._setTrackedDotDisplayRange(activeFarRange);
+      parts.rendering._setTrackedDotAlphaFactor?.(dotAlpha);
+    } else if (trackedDotHanded) {
+      parts.rendering._setTrackedDotDisplayRange(null);
+      parts.rendering._setTrackedDotAlphaFactor?.(1);
+    }
     trackedDotHanded = trackedHere;
   }
 
   /** Give the station's dot and the tracked dot back at every distance. */
   function _releaseDots() {
-    if (dotHanded) parts.rendering._setPointDisplayRange(norad, null);
+    if (dotHanded) {
+      parts.rendering._setPointDisplayRange(norad, null);
+      parts.rendering._setPointAlphaFactor?.(norad, 1);
+    }
     dotHanded = false;
-    if (trackedDotHanded) parts.rendering._setTrackedDotDisplayRange(null);
+    if (trackedDotHanded) {
+      parts.rendering._setTrackedDotDisplayRange(null);
+      parts.rendering._setTrackedDotAlphaFactor?.(1);
+    }
     trackedDotHanded = false;
   }
 
@@ -456,10 +584,14 @@ export function createStationModel(
       if (docked) dockedByOrbit.add(noradId);
       else dockedByOrbit.delete(noradId);
       if (docked && handOver) {
-        parts.rendering._setPointDisplayRange(noradId, farRange); // no-op when equal
+        const activeFarRange = parts.stationHandoff?.(norad)?.ownsDots
+          ? exactFarRange
+          : farRange;
+        parts.rendering._setPointDisplayRange(noradId, activeFarRange); // no-op when equal
         handedCompanions.add(noradId);
       } else if (handedCompanions.has(noradId)) {
         parts.rendering._setPointDisplayRange(noradId, null);
+        parts.rendering._setPointAlphaFactor?.(noradId, 1);
         handedCompanions.delete(noradId);
       }
     }
@@ -469,65 +601,62 @@ export function createStationModel(
 
   /** Give docked objects their dots back at every distance. */
   function _releaseCompanions() {
-    for (const noradId of handedCompanions)
+    for (const noradId of handedCompanions) {
       parts.rendering._setPointDisplayRange(noradId, null);
+      parts.rendering._setPointAlphaFactor?.(noradId, 1);
+    }
     handedCompanions.clear();
   }
 
-  /** The station's ring back to its own rules (see `syncOrbit`). */
-  function _restoreOrbit() {
-    if (spec.syncOrbit) {
-      spec.syncOrbit();
-      return;
-    }
-    parts.rendering._setOrbitPathShown(
-      norad,
-      parts.controls.satelliteVisualsVisible(
-        layerState._enabled,
-        layerState._params.showOrbits,
-      ),
-    );
-  }
-
   /**
-   * Up close the orbit ring (polyline chords, turned once a second) runs off
-   * the model and jumps across it, so it is hidden there.
-   * @param {boolean} near Camera within `orbitHideM` of the station.
+   * Up close the orbit ring dims smoothly over `[1.4 * orbitHideM ->
+   * 0.45 * orbitHideM]` down to `ORBIT_CLOSE_ALPHA_FLOOR` instead of hiding,
+   * keeping a subtle spatial tether around the station while per-frame GMST
+   * rotation and ultra-fine chords keep it aligned through the hull.
+   * @param {number} cameraDistance Distance from eye to station, metres (Infinity to restore).
    */
-  function _syncOrbitCloseUp(near) {
-    if (near) {
-      // Kept hidden every frame: the ring may be built after this.
-      parts.rendering._setOrbitPathShown(norad, false);
-      orbitHidden = true;
-    } else if (orbitHidden) {
-      orbitHidden = false;
-      // Back to the ring's own rules, unless the Cockpit holds it hidden.
-      if (layerState._cockpitHiddenPath !== norad) _restoreOrbit();
+  function _syncOrbitCloseUp(cameraDistance) {
+    const fadeFarM = spec.orbitHideM * ORBIT_FADE_FAR_RATIO;
+    const fadeNearM = spec.orbitHideM * ORBIT_FADE_NEAR_RATIO;
+    const smoothFarM = Math.max(
+      spec.orbitHideM * ORBIT_SMOOTH_ROTATE_RATIO,
+      spec.maxDistanceM,
+    );
+    const inFade = cameraDistance < fadeFarM;
+    const alpha = inFade
+      ? ORBIT_CLOSE_ALPHA_FLOOR +
+        (1 - ORBIT_CLOSE_ALPHA_FLOOR) *
+          smoothstep(fadeNearM, fadeFarM, cameraDistance)
+      : 1;
+    if (inFade) {
+      parts.rendering._setOrbitPathAlpha?.(norad, alpha, 'station');
+      orbitFaded = true;
+    } else if (orbitFaded) {
+      orbitFaded = false;
+      // Reset the station alpha channel unconditionally so a Cockpit release
+      // outside the fade band never inherits stale close-up dimming.
+      parts.rendering._setOrbitPathAlpha?.(norad, 1, 'station');
     }
     // A tracked docked object draws a ring of its own through the model.
     const tracked = layerState._trackedNorad;
-    const companion =
-      near && tracked !== norad && _trackedOnStation() ? tracked : null;
-    if (companionRingHidden !== null && companionRingHidden !== companion) {
-      // A tracked satellite's ring follows the Orbits toggle; untracking has
-      // already hidden it.
-      if (
-        tracked === companionRingHidden &&
-        layerState._cockpitHiddenPath !== companionRingHidden
-      )
-        parts.rendering._setOrbitPathShown(
-          companionRingHidden,
-          parts.controls.satelliteVisualsVisible(
-            layerState._enabled,
-            layerState._params.showOrbits,
-          ),
-        );
-      companionRingHidden = null;
+    const trackedCompanion =
+      tracked !== norad && _trackedOnStation() ? tracked : null;
+    const fadedCompanion = inFade ? trackedCompanion : null;
+    if (companionRingFaded !== null && companionRingFaded !== fadedCompanion) {
+      if (tracked === companionRingFaded)
+        parts.rendering._setOrbitPathAlpha?.(companionRingFaded, 1, 'station');
+      companionRingFaded = null;
     }
-    if (companion !== null) {
-      parts.rendering._setOrbitPathShown(companion, false);
-      companionRingHidden = companion;
+    if (fadedCompanion !== null) {
+      parts.rendering._setOrbitPathAlpha?.(fadedCompanion, alpha, 'station');
+      companionRingFaded = fadedCompanion;
     }
+    smoothOrbitNorads =
+      cameraDistance < smoothFarM
+        ? trackedCompanion !== null
+          ? [norad, trackedCompanion]
+          : [norad]
+        : null;
   }
 
   /**
@@ -601,6 +730,7 @@ export function createStationModel(
     if (!ready || !_trackedOnStation() || !_shouldShow()) return null;
     const frame = _stationFrame(scratchMountCentre);
     if (!frame) return null;
+    layerState._trackedCameraReadFrame = parts.rendering._drawnFrameNumber();
     return spec.cockpitMount({
       key,
       centre: scratchMountCentre,
@@ -652,7 +782,7 @@ export function createStationModel(
       _releaseDots();
       if (handedCompanions.size) _releaseCompanions();
       handingOver = false;
-      _syncOrbitCloseUp(false);
+      _syncOrbitCloseUp(Number.POSITIVE_INFINITY);
       // Off, the layer gives the model's memory back at once; hidden, after
       // a while.
       if (!layerState._enabled) _unload();
@@ -685,7 +815,7 @@ export function createStationModel(
       _releaseDots();
       if (handedCompanions.size) _releaseCompanions();
       handingOver = false;
-      _syncOrbitCloseUp(false);
+      _syncOrbitCloseUp(Number.POSITIVE_INFINITY);
       if (
         failedAt !== null &&
         Date.now() - failedAt >=
@@ -703,8 +833,8 @@ export function createStationModel(
       lastCompanionScanMs = Number.NEGATIVE_INFINITY;
       _scanCompanions(Date.now(), true);
     }
-    _handOverDots();
-    _syncOrbitCloseUp(cameraDistance < spec.orbitHideM);
+    _handOverDots(cameraDistance);
+    _syncOrbitCloseUp(cameraDistance);
     // Out of range the model would not draw anyway: skip the SGP4 sample.
     if (cameraDistance > spec.maxDistanceM * 1.5) {
       _hide();
@@ -724,6 +854,21 @@ export function createStationModel(
     const { date, axes } = frame;
     copyInto(scratchPosition, visualPosition);
     copyInto(scratchPosition, item.pos);
+    const handoff = parts.stationHandoff?.(norad) ?? null;
+    const dotMatchPx =
+      handoff?.px > 0
+        ? handoff.px
+        : _trackedOnStation()
+          ? TRACKED_DOT_MATCH_PX
+          : (parts.rendering._pointDrawnSizeAt?.(norad, spec.maxDistanceM) ??
+            STATION_DOT_MATCH_PX);
+    currentMinPx = stationMinPixelSize(
+      cameraDistance,
+      spec.minPx,
+      spec.maxDistanceM,
+      dotMatchPx,
+    );
+    item.minPixelSize = currentMinPx * _drawingPixelRatio();
     item.orientation = stationModelOrientation(
       scratchPosition,
       axes,
@@ -764,8 +909,9 @@ export function createStationModel(
     if (!(cameraDistance > 0)) return null;
     const pixelsPerMeter = height / (2 * Math.tan(fovy / 2)) / cameraDistance;
     return Math.min(
-      height * 0.45,
-      Math.max(spec.minPx * 0.35, spec.cardClearM * pixelsPerMeter),
+      height * 0.22,
+      160,
+      Math.max(currentMinPx, spec.cardClearM * pixelsPerMeter),
     );
   }
 
@@ -815,7 +961,7 @@ export function createStationModel(
     telemetry?.destroy();
     dockedByOrbit.clear();
     lastCompanionScanMs = Number.NEGATIVE_INFINITY;
-    _syncOrbitCloseUp(false);
+    _syncOrbitCloseUp(Number.POSITIVE_INFINITY);
   }
 
   /** Whether the model is standing in for this docked object's dot. */
@@ -847,6 +993,7 @@ export function createStationModel(
     _hitNorad,
     _cockpitMount,
     _trackedOnStation,
+    _smoothOrbitNorads: () => smoothOrbitNorads,
     /** Where the joints' angles come from, or null for a station without telemetry. */
     _telemetryStatus: () => telemetry?.status() ?? null,
     /** The joint driver, for the STATION section. */

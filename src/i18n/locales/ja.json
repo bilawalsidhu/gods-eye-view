@@ -4448,5 +4448,12 @@
   "Map & Data Sources": "地図・データ出典",
   "On the map now": "現在の地図に表示中",
   "All sources": "すべての出典",
-  "No active map or layer sources in this view.": "この表示で有効な地図・レイヤー出典はありません。"
+  "No active map or layer sources in this view.": "この表示で有効な地図・レイヤー出典はありません。",
+  "REPLAY": "リプレイ",
+  "Style": "スタイル",
+  "HUD style": "HUDスタイル",
+  "Dual Reg": "デュアルレジ",
+  "Vault": "ヴォールト",
+  "Dual Bezel": "デュアルベゼル",
+  "Classic": "クラシック"
 }

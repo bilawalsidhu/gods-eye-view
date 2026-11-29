@@ -76,6 +76,70 @@ export function aircraftViewRef(kind, frame) {
   return STILL_KINDS.has(kind) ? refAt(subjects[kind], kind) : null;
 }
 
+/** Fraction of each view cell diameter spanned by the baked subject's bounding sphere. */
+export const AIRCRAFT_VIEW_FILL = manifest.fill;
+
+/**
+ * Dark-outline compensation: `build-aircraft-view-sheet.py` dilates a 0.9 cell px
+ * dark edge around each rendered silhouette (1.8 cell px across its diameter),
+ * making the sprite read ~3% wider than the bare mesh. Shrinking the world quad
+ * by `(cellSubjectPx - 1.8) / cellSubjectPx` keeps the visible silhouette
+ * length locked to the 3D model's length across the handoff.
+ */
+const CELL_SUBJECT_PX = manifest.cellPx * AIRCRAFT_VIEW_FILL;
+export const AIRCRAFT_VIEW_EDGE_SHRINK =
+  (CELL_SUBJECT_PX - 1.8) / CELL_SUBJECT_PX;
+
+/**
+ * Fraction of the 96-unit `vehicle` glyph cell filled by the van body's length:
+ * in `aircraftIcons.js` the body spans y −39..40 (79 units) scaled by
+ * `GLYPH_HALF_EXTENT / BODY_HALF_EXTENT.vehicle` (44 / 40.7) inside 96 units.
+ */
+export const VEHICLE_SPRITE_FILL = (79 * (44 / 40.7)) / 96;
+
+/** Fallback world length (m) for airport vehicles before the fleet model set loads. */
+const VEHICLE_TRUE_SIZE_FALLBACK_M = 5;
+
+/**
+ * World quad diameter (metres) that makes an aircraft's view sprite match its
+ * 3D fleet model's real fuselage length 1:1 at perspective size.
+ *
+ * The view sheet frames each baked class by its farthest mesh vertex
+ * (`manifest.subjects[key].radiusM`, NOT the bounding-box half-diagonal
+ * `modelSpec.nativeRadiusM`, which is 1.10–1.40× larger). Scaling the baked
+ * quad by `modelSpec.length / subject.lengthM` matches the exact airframe
+ * length even for proxy airframes (e.g. a 54.9 m B763 drawn with the 62.8 m
+ * B789 widebody sprite). Returns `0` for symbolic-only kinds (`station`, `tr3b`).
+ * @param {string|null|undefined} kind Icon kind (`rendering._iconKind`).
+ * @param {{url?: string|null, length?: number, nativeRadiusM?: number, scale?: number}|null|undefined} [modelSpec]
+ * @returns {number}
+ */
+export function aircraftViewQuadDiameterM(kind, modelSpec) {
+  if (!kind || kind === 'station' || kind === 'tr3b' || kind === 'tr3bHot')
+    return 0;
+  if (kind === 'vehicle') {
+    const lengthM =
+      modelSpec?.url && modelSpec.length > 0
+        ? modelSpec.length
+        : VEHICLE_TRUE_SIZE_FALLBACK_M;
+    return lengthM / VEHICLE_SPRITE_FILL;
+  }
+  const key = kind === 'helicopter' ? 'helicopter0' : kind;
+  const subject = manifest.subjects[key];
+  const radiusM = subject?.radiusM;
+  if (!(radiusM > 0)) {
+    return modelSpec?.url && modelSpec.length > 0 ? modelSpec.length : 0;
+  }
+  const lengthRatio =
+    modelSpec?.url && modelSpec.length > 0 && subject.lengthM > 0
+      ? modelSpec.length / subject.lengthM
+      : 1;
+  return (
+    ((2 * radiusM * lengthRatio) / AIRCRAFT_VIEW_FILL) *
+    AIRCRAFT_VIEW_EDGE_SHRINK
+  );
+}
+
 /** Draw ports the sheet is registered on. */
 const registered = new WeakSet();
 

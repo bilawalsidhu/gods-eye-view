@@ -4553,5 +4553,12 @@
   "Map & Data Sources": "Karten- & Datenquellen",
   "On the map now": "Aktuell auf der Karte",
   "All sources": "Alle Quellen",
-  "No active map or layer sources in this view.": "Keine aktiven Karten- oder Ebenenquellen in dieser Ansicht."
+  "No active map or layer sources in this view.": "Keine aktiven Karten- oder Ebenenquellen in dieser Ansicht.",
+  "REPLAY": "WIEDERGABE",
+  "Style": "Stil",
+  "HUD style": "HUD-Stil",
+  "Dual Reg": "Dual-Raster",
+  "Vault": "Tresor",
+  "Dual Bezel": "Doppelrahmen",
+  "Classic": "Klassisch"
 }
