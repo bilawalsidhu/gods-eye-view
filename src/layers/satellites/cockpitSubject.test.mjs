@@ -12,6 +12,7 @@ import { createInteraction } from './interaction.js';
 import { createIngestion } from './ingestion.js';
 import {
   COCKPIT_ORBIT_DIM_FACTOR,
+  GROUND_TRACK_MAX_POINTS,
   createCockpitSubject,
   satelliteCockpitInfo,
 } from './cockpitSubject.js';
@@ -286,6 +287,81 @@ test('no subject while the layer is off or nothing is tracked', async (t) => {
   f.state._enabled = false;
   assert.equal(f.methods.getCockpitSubject(), null);
   assert.equal(f.methods.getCockpitPosition(), null);
+});
+
+/** Great-circle distance between two `{latitude, longitude}` points, km. */
+function groundKm(a, b) {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((b.latitude - a.latitude) * rad) / 2) ** 2 +
+    Math.cos(a.latitude * rad) *
+      Math.cos(b.latitude * rad) *
+      Math.sin(((b.longitude - a.longitude) * rad) / 2) ** 2;
+  return 2 * 6371.0088 * Math.asin(Math.sqrt(h));
+}
+
+test('the ground track is the tracked satellite propagated over the window', async (t) => {
+  const f = await fixture(t);
+  const window = { fromMs: Date.UTC(2026, 9, 17), toMs: 0, stepMs: 10_000 };
+  window.toMs = window.fromMs + 60_000;
+  assert.equal(
+    f.methods.getCockpitGroundTrack(window),
+    null,
+    'nothing tracked',
+  );
+  f.track(ISS_NORAD);
+  const track = f.methods.getCockpitGroundTrack(window);
+  assert.equal(track.length, 7, 'both ends and every step between');
+  const sat = f.state._catalog.get(ISS_NORAD);
+  track.forEach((point, i) => {
+    const expected = f.parts.orbits.propagatePosition(
+      sat.satrec,
+      new Date(window.fromMs + i * window.stepMs),
+    );
+    assert.equal(point.latitude, expected.latitude);
+    assert.equal(point.longitude, expected.longitude);
+  });
+  // About 7 km/s over the ground: 10 s apart, 60 to 80 km.
+  const km = groundKm(track[0], track[1]);
+  assert.ok(km > 60 && km < 80, `${km} km`);
+
+  const long = { ...window, toMs: window.fromMs + 1e9, stepMs: 1000 };
+  assert.equal(
+    f.methods.getCockpitGroundTrack(long).length,
+    GROUND_TRACK_MAX_POINTS,
+  );
+  assert.equal(f.methods.getCockpitGroundTrack({ ...window, stepMs: 0 }), null);
+  assert.equal(
+    f.methods.getCockpitGroundTrack({ ...window, toMs: window.fromMs - 1 }),
+    null,
+  );
+  f.state._enabled = false;
+  assert.equal(f.methods.getCockpitGroundTrack(window), null, 'layer off');
+});
+
+test('points carry their times, and a time SGP4 cannot propagate is left out', async (t) => {
+  const f = await fixture(t);
+  f.track(ISS_NORAD);
+  const window = { fromMs: Date.UTC(2026, 9, 17), stepMs: 6000 };
+  window.toMs = window.fromMs + 5 * window.stepMs;
+  const track = f.methods.getCockpitGroundTrack(window);
+  assert.deepEqual(
+    track.map((point) => point.atMs),
+    [0, 1, 2, 3, 4, 5].map((i) => window.fromMs + i * window.stepMs),
+  );
+  // A decayed orbit: SGP4 fails for two of the times.
+  const failing = new Set([window.fromMs + 12_000, window.fromMs + 18_000]);
+  const propagate = f.parts.orbits.propagatePosition;
+  f.parts.orbits.propagatePosition = (satrec, date) =>
+    failing.has(date.getTime()) ? null : propagate(satrec, date);
+  t.after(() => {
+    f.parts.orbits.propagatePosition = propagate;
+  });
+  const gappy = f.methods.getCockpitGroundTrack(window);
+  assert.deepEqual(
+    gappy.map((point) => point.atMs),
+    [0, 1, 4, 5].map((i) => window.fromMs + i * window.stepMs),
+  );
 });
 
 test('the tracked satellite is a subject read from the per-frame sample', async (t) => {
