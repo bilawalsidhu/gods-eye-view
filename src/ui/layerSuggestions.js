@@ -1,3 +1,5 @@
+import { layerOfferable } from '../data/layerOfferable.js';
+
 /** With no local coverage information, only the globe has default suggestions. */
 const GLOBE_DEFAULTS = ['satellites', 'flights', 'ais-live-vessels'];
 
@@ -29,18 +31,7 @@ export function suggestLayers(rows, { globe = false } = {}) {
   for (const id of candidates) {
     if (picked.length >= MAX_SUGGESTIONS) break;
     const row = byId.get(id);
-    if (
-      !row ||
-      row.enabled ||
-      picked.includes(id) ||
-      row.showInTogglePanel === false ||
-      row.stats?.keyRequired === true ||
-      row.stats?.sourceUnavailable === true ||
-      // AIS and FIRMS use server-side keys. Before a successful update the
-      // browser cannot distinguish a keyless host from an unused feed.
-      ((id === 'ais-live-vessels' || id === 'local-firms') &&
-        !row.stats?.lastUpdate)
-    )
+    if (!row || row.enabled || picked.includes(id) || !layerOfferable(row))
       continue;
     picked.push(id);
   }

@@ -61,7 +61,8 @@
     "{source} HTTP {status}",
     "{speed} {direction}",
     "{utc} UTC",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{layers} +{count}"
   ],
   "de": [
     "1 min/s",
@@ -317,7 +318,10 @@
     "ΔN",
     "Ⅱ PAUSE",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "smart layers|AUTO",
+    "smart layers|Live",
+    "{layers} +{count}"
   ],
   "es": [
     "1 min/s",
@@ -523,7 +527,9 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "smart layers|AUTO",
+    "{layers} +{count}"
   ],
   "fr": [
     "1 min/s",
@@ -797,7 +803,9 @@
     "ΔN",
     "Ⅱ PAUSE",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "smart layers|AUTO",
+    "{layers} +{count}"
   ],
   "it": [
     "1 min/s",
@@ -1042,7 +1050,11 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "smart layers|AUTO",
+    "smart layers|Replay",
+    "smart layers|Live",
+    "{layers} +{count}"
   ],
   "ja": [
     "1090 MHz",
@@ -1133,7 +1145,8 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{layers} +{count}"
   ],
   "pt": [
     "1 min/s",
@@ -1339,7 +1352,9 @@
     "{value} M",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "smart layers|AUTO",
+    "{layers} +{count}"
   ],
   "ru": [
     "1900–1945",
@@ -1389,7 +1404,8 @@
     "{n}%",
     "{n}°",
     "{region}, {country}",
-    "{utc} UTC"
+    "{utc} UTC",
+    "{layers} +{count}"
   ],
   "sv": [
     "1 min/s",
@@ -1594,7 +1610,10 @@
     "{value} M",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "smart layers|AUTO",
+    "smart layers|Live",
+    "{layers} +{count}"
   ],
   "uk": [
     "1900–1945",
@@ -1638,7 +1657,8 @@
     "{n}%",
     "{n}°",
     "{region}, {country}",
-    "{utc} UTC"
+    "{utc} UTC",
+    "{layers} +{count}"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1727,7 +1747,8 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{layers} +{count}"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -1816,7 +1837,8 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{layers} +{count}"
   ],
   "he": [
     "1090 MHz",
@@ -1938,6 +1960,7 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{layers} +{count}"
   ]
 }

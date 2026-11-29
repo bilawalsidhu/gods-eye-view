@@ -354,7 +354,13 @@ export class ShareRestoration {
       this._navigatedShareRestoreActive = false;
       window.dispatchEvent(
         new CustomEvent('gev:share-navigation-restore-settled', {
-          detail: result,
+          detail: {
+            ...result,
+            layerOrigin: state.layerOrigin ?? null,
+            ...(typeof state.dormantShare === 'boolean'
+              ? { dormantShare: state.dormantShare }
+              : {}),
+          },
         }),
       );
     };
@@ -402,6 +408,7 @@ export class ShareRestoration {
       ? this._layerStateCoordinator.applyShareLayerState({
           shareLayerState: state.layerState || null,
           shareCreatedAtMs: state.sharedAtMs ?? null,
+          ...(state.layerOrigin ? { origin: state.layerOrigin } : {}),
         })
       : null;
     return this._runShareRestore(state, {
@@ -434,6 +441,9 @@ export class ShareRestoration {
         // their own, so clearing the address always resets the view.
         allowLocalState: false,
         startLayerIds: this._initialShareState ? [] : this._startLayers,
+        ...(this._initialShareState?.layerOrigin
+          ? { origin: this._initialShareState.layerOrigin }
+          : {}),
       });
       if (this._initialShareSelectionSuperseded) {
         this._layerStateCoordinator.cancelPendingShareTracking(

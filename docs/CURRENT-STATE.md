@@ -1,5 +1,28 @@
 # God's Eye View Current State
 
+Smart Layers (`src/smartLayers/`, `src/ui/smartLayersPresenter.js`,
+`src/ui/views/panels/SmartLayersSwitch.vue`) adapts an allowlisted set of data
+layers across seven altitude bands (`G0` Globe >= 7,000 km down to `G6`
+District < 9 km) with ±12 % hysteresis, a 1.3 s camera settle (2.6 s long dwell
+for heavy/slow `local-firms` and `cctv`), a 1.5 s live/replay settle, pure
+viewport coverage checks (plus a one-shot `cctv.hasCamerasNear` probe), and
+measured session heap budgets (400 MB / max 10 automatic layers on desktop;
+130 MB / max 5 excluding Active Fires and Cameras on constrained devices).
+Automatic layer changes use the non-explicit origin `'smart'`
+(`SMART_LAYER_ORIGIN`), never write `gev:layer-state:v2`, never appear in share
+links, never touch layers explicitly chosen by the user, and suppress failure /
+block toasts in `contextLayerChanges.js`. Owned layers display a clickable
+`AUTO` chip in the Data Layers row that pins them via origin `'user'`, and each
+settled transition announces a 7 s action toast with `Undo` (paused on hover or
+focus, suppressed during pauses, clean view, recording, start and resume). The
+master switch lives at the top of Data Layers and persists in
+`gev:smart-layers:v1`. Panel edge-scroll (`src/ui/railEdgeScroll.js`) bounds
+its edge strip vertically to the rail box and ignores the margin when no panel
+is open; `PanelChrome.suspendPanelPersistence()` holds collapsed-state storage
+writes for guided flows; `_revealStyleParameters()` opens `pp-toggles` with
+`persist: false`; and `_resetStrayDisplayOpen()` clears legacy stray `'0'`
+entries for `pp-toggles` once via `godsEyeView.v6.panelCollapsed.pp-toggles.reset1`.
+
 An aircraft (civil or military) faces its reported ground track, else its
 true heading (readsb `true_heading`). With neither, it faces the way its own
 fixes went (`courseFromFixes`, `src/data/courseFromFixes.js`): the course runs

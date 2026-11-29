@@ -141,7 +141,7 @@ export function createWeatherPanel({
     render({ force: true });
   };
   const offOpening = onPanelOpening(panel, flush);
-  const render = ({ force = false } = {}) => {
+  const render = ({ force = false, explicitArrival = false } = {}) => {
     if (destroyed) return;
     const state = clock?.getState() || {
       mode: 'latest',
@@ -329,10 +329,13 @@ export function createWeatherPanel({
     shownOpenId = active.length ? openId : null;
     if (count) set(count, 'textContent', String(active.length));
     if (panel) set(panel, 'hidden', hidden);
-    if (!hidden && panel && !appearedPanels.has(panel)) {
+    if (!hidden && explicitArrival && panel && !appearedPanels.has(panel)) {
       appearedPanels.add(panel);
-      // First appearance opens the panel unless a stored or shared collapse
-      // choice exists (marked by the panel chrome when it restored the state).
+      // First explicit appearance opens the panel unless a stored or shared
+      // collapse choice exists (marked by the panel chrome when it restored
+      // the state). Layers enabled only by Smart Layers reveal the collapsed
+      // rail entry without opening the drawer on their own, and turning Smart
+      // Layers off or pinning an already-active layer never pops it open.
       const preference = panel.dataset?.collapsedPreference;
       if (
         panel.classList.contains('collapsed') &&
@@ -379,9 +382,13 @@ export function createWeatherPanel({
         }
         selections.set(id, key);
       }
+      const explicitArrival =
+        previousIds === null
+          ? entries.some((entry) => !entry.auto)
+          : added.some((entry) => !entry.auto);
       if (ids.size) hasAppeared = true;
       previousIds = ids;
-      render();
+      render({ explicitArrival });
     },
     destroy() {
       destroyed = true;

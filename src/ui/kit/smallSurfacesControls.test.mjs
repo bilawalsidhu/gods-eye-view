@@ -37,14 +37,16 @@ const SURFACES = {
   // The sun and moon markers.
   'views/panels/CelestialRing.vue': [0, 0, 2],
   'views/panels/OmnibarGuide.vue': [3, 1, 0],
-  // The overlay targets' buttons and the title logo.
-  'views/SceneChromeView.vue': [2, 0, 0],
+  // The overlay targets' buttons, the title logo and the toast action button.
+  'views/SceneChromeView.vue': [3, 0, 0],
   'views/DisplayControlsView.vue': [1, 0, 0],
   'views/IntelHudView.vue': [1, 0, 1],
   // The card's face and the selected card's clear chip.
   'news/NewsCard.vue': [2, 0, 0],
   'rail/RailCard.vue': [1, 0, 0],
-  'layerPanel/LayerRows.vue': [1, 0, 0],
+  // The AUTO pin chip and the layer toggle button.
+  'layerPanel/LayerRows.vue': [2, 0, 0],
+  'views/panels/SmartLayersSwitch.vue': [0, 0, 1],
   'credits/CreditsView.vue': [1, 1, 0],
   'cctv/CctvCalValue.vue': [1, 0, 0],
 };

@@ -578,3 +578,33 @@ test('a share navigated to in this tab hands its library tokens over', (t) => {
   assert.deepEqual(received, [['01'], [], ['01']]);
   manager.destroy();
 });
+
+test('restore forwards an optional layerOrigin on the navigated state', (t) => {
+  installTab(t, '');
+  const manager = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()));
+  const seen = [];
+  manager.watchNavigation((state) =>
+    seen.push([state.layerOrigin, state.dormantShare]),
+  );
+  assert.equal(
+    manager.restore(SHARE_A, {
+      layerOrigin: 'local-restore',
+      dormantShare: false,
+    }),
+    true,
+  );
+  assert.equal(
+    manager.restore(SHARE_B, {
+      layerOrigin: 'share-restore',
+      dormantShare: true,
+    }),
+    true,
+  );
+  assert.equal(manager.restore(SHARE_A), true);
+  assert.deepEqual(seen, [
+    ['local-restore', false],
+    ['share-restore', true],
+    [undefined, undefined],
+  ]);
+  manager.destroy();
+});

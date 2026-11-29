@@ -1537,7 +1537,10 @@ export class VisualSettings {
     if (!this._parameters) return;
     if (this._cockpitDisplayPortalActive) return;
     this._presentPanel(this._sliderPanel, { collapsed: false });
-    this.setPanelCollapsed('pp-toggles', false, { explicit: true });
+    this.setPanelCollapsed('pp-toggles', false, {
+      explicit: true,
+      persist: false,
+    });
     this._lifetime.frame(() =>
       this._lifetime.frame(() => {
         const scrollOwner = this._ppToggles;

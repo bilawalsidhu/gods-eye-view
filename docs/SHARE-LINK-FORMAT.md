@@ -249,6 +249,14 @@ index in `0–9a–z`, a two-character token is 36 + first × 36 + second. The
 token ledger never reassigns a token, so layer numbers never change and new
 layers need no change here.
 
+Only durable layers (`LayerStateCoordinator.getDurableState()`, originating
+from explicit `'user' | 'voice' | 'tool'` choices or start layers) are written
+into a share link. Automatic toggles performed by Smart Layers carry the
+non-explicit origin `'smart'` (`SMART_LAYER_ORIGIN` in `src/data/layerState.js`)
+and are never persisted to `gev:layer-state:v2` or serialized into a share
+link; pinning an `AUTO` chip issues an explicit `'user'` request and promotes
+the layer into durable state like any manual toggle.
+
 Field 10 is a bitset: bit _n_ of byte ⌊n/8⌋ (least significant first) is set
 when layer _n_ is on. Present-but-empty means "every layer off"; an absent
 field leaves the recipient's layers alone (the long form's `l=` versus no `l`).
