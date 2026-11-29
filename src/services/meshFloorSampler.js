@@ -7,6 +7,7 @@ export function createMeshFloorSampler({
   groundFloor,
   signal,
   eventTarget = null,
+  now = () => Date.now(),
 }) {
   const {
     coarseFloorCoord,
@@ -61,8 +62,13 @@ export function createMeshFloorSampler({
   /** @constant {number} How far apart (degrees, about 17 m) a new probe must
    *  be from the cell's earlier ones to be worth taking. */
   const PROBE_APART_DEG = 0.00015;
-  /** @type {Map<string, Array<{lat: number, lon: number}>>} Points probed
-   *  per cell that returned a reading. */
+  /** @constant {number} In a cell with no reading kept, how long (ms) a spot
+   *  whose reading was refused waits before it is probed again. Every probe
+   *  is a synchronous read of the drawn surface (tens of ms), and a parked
+   *  vehicle over a roof was otherwise probed again on every poll. */
+  const REFUSED_RETRY_MS = 30_000;
+  /** @type {Map<string, Array<{lat: number, lon: number, at: number}>>}
+   *  Points probed per cell that returned a reading, and when. */
   const _probedPoints = new Map();
   /** Scratch for probe coordinates (degrees). */
   const _scratchProbe = { lon: 0, lat: 0 };
@@ -148,15 +154,22 @@ export function createMeshFloorSampler({
       // A cell with a reading is probed again only at a point well apart
       // from the ones already probed, a few times at most, so the cell's
       // readings follow where its vehicles actually are.
+      // Without a reading kept, a refused spot is left alone for
+      // REFUSED_RETRY_MS, and so is the cell once its probe allowance is all
+      // refused spots: the surface under them may refine, but not every poll.
       const probes = _probedPoints.get(key);
+      const t = now();
+      const counted =
+        cachedMeshFloor(cell.lat, cell.lon) != null
+          ? probes
+          : probes?.filter((q) => t - q.at < REFUSED_RETRY_MS);
       if (
-        cachedMeshFloor(cell.lat, cell.lon) != null &&
-        (probes?.length >= MAX_PROBES_PER_CELL ||
-          probes?.some(
-            (q) =>
-              Math.abs(q.lat - p.lat) < PROBE_APART_DEG &&
-              Math.abs(q.lon - p.lon) < PROBE_APART_DEG,
-          ))
+        counted?.length >= MAX_PROBES_PER_CELL ||
+        counted?.some(
+          (q) =>
+            Math.abs(q.lat - p.lat) < PROBE_APART_DEG &&
+            Math.abs(q.lon - p.lon) < PROBE_APART_DEG,
+        )
       )
         continue;
       attempted.add(key);
@@ -168,6 +181,9 @@ export function createMeshFloorSampler({
       ) {
         continue; // too far: tiles not streamed there, probe would be a guaranteed miss
       }
+      // A reading is judged against the cell's DEM prior and kept only with
+      // one, so a cell whose prior has not landed is not probed yet.
+      if (!meshFloorPriorReady(cell.lat, cell.lon)) continue;
       // Probe where the caller's point is, not at the cell's centre: a
       // centre that falls on a roof would lift everything in the cell.
       _scratchProbe.lon = p.lon;
@@ -212,16 +228,24 @@ export function createMeshFloorSampler({
       // recorded once, so a cell retried while it has no reading does not fill
       // its probe allowance with the same spot.
       if (!accepted && !meshFloorPriorReady(cell.lat, cell.lon)) continue;
-      if (!probes) _probedPoints.set(key, [{ lat: p.lat, lon: p.lon }]);
-      else if (
-        probes.length < MAX_PROBES_PER_CELL &&
-        !probes.some(
-          (q) =>
-            Math.abs(q.lat - p.lat) < PROBE_APART_DEG &&
-            Math.abs(q.lon - p.lon) < PROBE_APART_DEG,
-        )
-      )
-        probes.push({ lat: p.lat, lon: p.lon });
+      const spot = { lat: p.lat, lon: p.lon, at: t };
+      if (!probes) {
+        _probedPoints.set(key, [spot]);
+        continue;
+      }
+      const same = probes.find(
+        (q) =>
+          Math.abs(q.lat - p.lat) < PROBE_APART_DEG &&
+          Math.abs(q.lon - p.lon) < PROBE_APART_DEG,
+      );
+      if (same) same.at = t;
+      else if (probes.length < MAX_PROBES_PER_CELL) probes.push(spot);
+      else {
+        // A full cell replaces the spot probed longest ago.
+        let oldest = probes[0];
+        for (const q of probes) if (q.at < oldest.at) oldest = q;
+        Object.assign(oldest, spot);
+      }
     }
   }
 
