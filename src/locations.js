@@ -756,6 +756,151 @@ function defaultRangeForNavigationMode(mode) {
   return 250;
 }
 
+/**
+ * Ranges for a place picked from the search box's suggestions that has no
+ * extent to frame, or is better seen close than whole (an airport's extent,
+ * padded as a city's is, would be seen from over 10 km up). A picked house or
+ * shop keeps the 250 m a typed coordinate gets.
+ */
+const PICKED_PLACE_RANGE_M = Object.freeze({
+  'region-overview': 400000,
+  'city-overview': 12000,
+  'neighborhood-close': 1400,
+  'street-corridor': 900,
+  'area-overview': 1400,
+  'precise-place': 250,
+});
+/** An airport is seen whole, runways and terminals, from about 1.7 km up. */
+const PICKED_AIRPORT_RANGE_M = 3000;
+
+/** The most longitude an extent spans and still has two distinct edges. */
+const FULL_TURN_LON_DEG = 359.99;
+/** Latitude an extent's edges are held inside, so padding never inverts it. */
+const EXTENT_POLE_LAT_DEG = 89.85;
+
+/**
+ * A Photon extent (`[west, north, east, south]`) as the `{southwest,
+ * northeast}` bounds viewportMetrics reads, or null when there is no area
+ * to frame. West east of east runs across the date line, as viewportMetrics
+ * reads it; a span of a whole turn is held just under one, since a full
+ * 360° reads as none; the edges are held off the poles, so padding a polar
+ * box never turns it inside out; and a single point is no extent.
+ * @param {?number[]} extent
+ * @returns {?{southwest: {lat: number, lng: number}, northeast: {lat: number, lng: number}}}
+ */
+function pickedExtentBounds(extent) {
+  if (!Array.isArray(extent) || extent.length !== 4) return null;
+  const [west, north, east, south] = extent;
+  if (![west, north, east, south].every(Number.isFinite)) return null;
+  if ([north, south].some((lat) => Math.abs(lat) > 90)) return null;
+  if ([west, east].some((lon) => Math.abs(lon) > 180)) return null;
+  const hold = (lat) =>
+    Math.max(-EXTENT_POLE_LAT_DEG, Math.min(EXTENT_POLE_LAT_DEG, lat));
+  const low = hold(Math.min(north, south));
+  const high = hold(Math.max(north, south));
+  const lonSpan = west > east ? east + 360 - west : east - west;
+  if (high - low <= 0 && lonSpan <= 0) return null;
+  return {
+    southwest: { lat: low, lng: west },
+    northeast: {
+      lat: high,
+      lng:
+        lonSpan >= FULL_TURN_LON_DEG
+          ? ((((west + FULL_TURN_LON_DEG + 180) % 360) + 360) % 360) - 180
+          : east,
+    },
+  };
+}
+
+/**
+ * How a place picked from the search box's suggestions is framed, at its own
+ * scale and never by what the basemap draws. Pure; exported for tests.
+ *
+ * A city or region frames its extent, gated as a searched one is
+ * (placeFramingViewport); a natural feature (a strait, a lake, a range)
+ * frames its extent, or a swath when it is region-sized (regionFramingPlan).
+ * Everything else, and a place with no extent, is flown to at its kind's
+ * range.
+ * @param {{lat: number, lon: number, types?: string[], extent?: ?number[]}} place
+ *   `types` as geocodeNavigationMode reads them; `extent` as Photon gives it,
+ *   `[west, north, east, south]`.
+ * @returns {{navigationMode: string} & (
+ *   {mode: 'viewport', viewport: object}
+ *   | {mode: 'swath', centerLat: number, centerLng: number, rangeM: number,
+ *      pitchDeg: number, headingDeg: number}
+ *   | {mode: 'range', rangeM: number})}
+ */
+export function pickedPlaceFraming({ lat, lon, types = [], extent = null }) {
+  const kinds = Array.isArray(types) ? types : [];
+  const navigationMode = geocodeNavigationMode(kinds);
+  const viewport = pickedExtentBounds(extent);
+  if (
+    viewport &&
+    (navigationMode === 'city-overview' || navigationMode === 'region-overview')
+  )
+    return {
+      mode: 'viewport',
+      navigationMode,
+      viewport: placeFramingViewport(viewport, lat, lon, kinds),
+    };
+  if (viewport && kinds.includes('natural_feature')) {
+    const plan = regionFramingPlan(viewport);
+    if (plan?.mode === 'swath')
+      return { ...plan, mode: 'swath', navigationMode };
+    return { mode: 'viewport', navigationMode, viewport };
+  }
+  return {
+    mode: 'range',
+    navigationMode,
+    rangeM: kinds.includes('airport')
+      ? PICKED_AIRPORT_RANGE_M
+      : PICKED_PLACE_RANGE_M[navigationMode],
+  };
+}
+
+/**
+ * Fly to a place picked from the search box's suggestions, framed as
+ * pickedPlaceFraming plans. Returns what flyToViewportBounds or
+ * flyToLandmark returned, with the plan's `navigationMode`.
+ * @param {object} viewer
+ * @param {{lat: number, lon: number, types?: string[], extent?: ?number[]}} place
+ * @param {{duration?: number, onStart?: Function, onComplete?: Function,
+ *   onCancel?: Function}} [options]
+ */
+export function flyToPickedPlace(viewer, place, options = {}) {
+  const plan = pickedPlaceFraming(place);
+  const hooks = {
+    duration: finitePositive(options.duration) || 3.0,
+    onStart: options.onStart ?? null,
+    onComplete: options.onComplete ?? null,
+    onCancel: options.onCancel ?? null,
+  };
+  if (plan.mode === 'viewport') {
+    const flight = flyToViewportBounds(viewer, plan.viewport, {
+      ...hooks,
+      navigationMode: plan.navigationMode,
+    });
+    return flight && { ...flight, navigationMode: plan.navigationMode };
+  }
+  const swath = plan.mode === 'swath';
+  const flight = flyToLandmark(
+    viewer,
+    swath ? plan.centerLat : place.lat,
+    swath ? plan.centerLng : place.lon,
+    {
+      range: plan.rangeM,
+      pitch: swath ? plan.pitchDeg : -35,
+      heading: swath ? plan.headingDeg : 0,
+      buildingHeight: 0,
+      ...hooks,
+    },
+  );
+  return {
+    ...flight,
+    navigationMode: swath ? 'natural-region-swath' : plan.navigationMode,
+  };
+}
+
 function shouldFrameGeocodeViewport(mode) {
   return (
     mode === 'region-overview' ||

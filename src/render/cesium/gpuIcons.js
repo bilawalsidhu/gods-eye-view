@@ -58,11 +58,14 @@ import {
   ICON_CULL_LIFT,
   ICON_GROUND_CLAMP,
   ICON_GROUND_NONE,
+  ICON_GROUND_PLANE,
   ICON_GROUND_RELATIVE,
   ICON_RECEDES,
   ICON_ROTATES,
+  ICON_TINT_TO_MODEL,
   ICON_VIEWS,
 } from '../../data/iconSet.js';
+import { wallClockSeconds } from '../../data/iconTrueSize.js';
 import {
   writeArcSegment,
   writeCourseGlide,
@@ -88,14 +91,15 @@ const GPU_ICON_CAPABILITIES = Object.freeze([
 ]);
 
 /**
- * GPU icon sets also offer `viewSheets` except on WebGL 1, where a set
- * drawing views could not read its rows' display range, fade and offset.
+ * GPU icon sets also offer `viewSheets` and `iconTrueSize` except on WebGL 1,
+ * where a set drawing views or true-size sprites could not read its rows'
+ * display range, fade and offset.
  * @param {object} [scene] A Cesium scene; none (a test's) is taken as WebGL 2.
  */
 export function gpuIconCapabilities(scene) {
   return scene?.context?.webgl2 === false
     ? [...GPU_ICON_CAPABILITIES]
-    : [...GPU_ICON_CAPABILITIES, 'viewSheets'];
+    : [...GPU_ICON_CAPABILITIES, 'viewSheets', 'iconTrueSize'];
 }
 
 /** Whether a subject's block of frames, from its first cell, is in `layout`. */
@@ -252,6 +256,11 @@ export function createGpuIcons({
     return (
       (item.motion && can('motionSegments')) ||
       (item.courseGlide && can('courseGlide')) ||
+      ((item.trueSizeM > 0 ||
+        item.dissolve ||
+        item.tintToModel ||
+        item.alignGroundPlane) &&
+        can('iconTrueSize')) ||
       item.pickProxy ||
       item.imageLod ||
       isViewRef(image)
@@ -369,6 +378,8 @@ export function createGpuIcons({
       cull: () => spec.horizonCull === true,
       recede: () => spec.recede,
       translucent: () => spec.blend === 'translucent',
+      blend: () => spec.blend,
+      drawOrder: () => spec.drawOrder ?? 0,
       views: () => (record.views ? (viewsOf(record.views) ?? null) : null),
       // Picked as the draw port's other items are: `{set, id, meta}` as
       // the item now is, hidden row by row for drill picks.
@@ -504,6 +515,21 @@ export function createGpuIcons({
         item.pickProxy?.size?.[1] ?? 0,
       );
       set.setDepthTestDistance(row, item.disableDepthTest ?? 0);
+      if (can('iconTrueSize')) {
+        set.setTrueSize(row, item.trueSizeM > 0 ? item.trueSizeM : 0);
+        const d = item.dissolve;
+        if (d && d.durationMs > 0 && Number.isFinite(d.startedAtMs)) {
+          const rate = (d.direction === 'out' ? -1 : 1) / (d.durationMs / 1000);
+          set.setDissolve(row, wallClockSeconds(d.startedAtMs), rate);
+        } else {
+          set.setDissolve(row, 0, 0);
+        }
+        set.setTrueSizeFlags(
+          row,
+          (item.tintToModel ? ICON_TINT_TO_MODEL : 0) |
+            (item.alignGroundPlane ? ICON_GROUND_PLANE : 0),
+        );
+      }
       // An empty range shows it nowhere.
       set.setShown(
         row,
@@ -980,11 +1006,63 @@ export function createGpuIcons({
     };
   }
 
+  /**
+   * Ensure every atlas image needed by `items` has a slot in `iconAtlas` and
+   * report whether all slots are `'ready'`, `'loading'`, or `'failed'`. Used
+   * before promoting a populated BillboardCollection so unrelated badges never
+   * blank while cold SVG data URLs decode or vanish if an atlas load fails.
+   * @returns {'ready'|'loading'|'failed'}
+   */
+  function warmImages(record, items) {
+    if (
+      typeof Image === 'undefined' ||
+      (typeof document === 'undefined' &&
+        typeof OffscreenCanvas === 'undefined')
+    )
+      return 'ready';
+    let loading = false;
+    const warmOne = (image, item) => {
+      const resolved = imageOf(record, image);
+      if (resolved === undefined) return 'ready';
+      const url = imageUrl(resolved);
+      if (url === null) return 'ready';
+      const slot = iconAtlas.slot(url, rasterPxOf(url, item), resolved?.canvas);
+      if (iconAtlas.failed(slot)) return 'failed';
+      return iconAtlas.ready(slot) ? 'ready' : 'loading';
+    };
+    for (const item of items) {
+      if (isViewRef(item.image)) {
+        if (item.image.fallback !== undefined) {
+          const state = warmOne(item.image.fallback, item);
+          if (state === 'failed') return 'failed';
+          if (state === 'loading') loading = true;
+        }
+        continue;
+      }
+      const s0 = warmOne(item.image, item);
+      if (s0 === 'failed') return 'failed';
+      if (s0 === 'loading') loading = true;
+      if (item.imageLod) {
+        const s1 = warmOne(item.imageLod.near, item);
+        if (s1 === 'failed') return 'failed';
+        if (s1 === 'loading') loading = true;
+      }
+    }
+    return loading ? 'loading' : 'ready';
+  }
+
   /** A frame's ground samples, shared by the port's GPU icon sets. */
   const groundBudget = () => ({
     ends: GROUND_SAMPLES_PER_FRAME,
     surface: SURFACE_SAMPLES_PER_FRAME,
   });
 
-  return { wants, check, attach, groundBudget };
+  return {
+    wants,
+    check,
+    warmImages,
+    onAtlasChange: (listener) => iconAtlas.onChange(listener),
+    attach,
+    groundBudget,
+  };
 }

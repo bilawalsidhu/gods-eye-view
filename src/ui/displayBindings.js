@@ -155,6 +155,9 @@ export class DisplayBindings {
         this.shareLinkManager?.claimRestoreLane?.('visual');
         this._setCyberSonarEnabled();
       },
+      setHudStyle: (value) => {
+        this._setHudStyle(value);
+      },
       setSonarRings: (value) => this._setCyberSonarSetting('rings', value),
       setSonarRange: (value) => this._setCyberSonarSetting('range', value),
       setSonarIntensity: (value) =>

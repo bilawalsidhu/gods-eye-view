@@ -1,5 +1,14 @@
 import { selectModelEligible } from './modelEligibility.js';
 import {
+  cssMetersPerPixel,
+  iconDissolveReverse,
+  iconModelHandoffThresholds,
+  iconModelMatchMinPixelSize,
+  iconNearFarScale,
+  iconTrueSizePx,
+  MODEL_DISSOLVE_MS,
+} from './iconTrueSize.js';
+import {
   FLEET_HEADING_OFFSET_DEG,
   fleetAxisScale,
   fleetColor,
@@ -7,14 +16,19 @@ import {
 } from './fleetModelDraw.js';
 import { AIRCRAFT_ENVIRONMENT_MAP_OPTIONS } from './aircraftModelLighting.js';
 import { fleetModelSet, fleetPartTable } from './fleetModels.js';
-import { findCamera, findDraw } from '../render/rendererOf.js';
+import { findCamera, findDraw, rendererOf } from '../render/rendererOf.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
-import { horizonFrom } from '../geo/horizon.js';
+import {
+  horizonFrom,
+  liftedForHorizon,
+  liftedForHorizonInto,
+} from '../geo/horizon.js';
 import {
   distanceSquared,
   dot,
   RADIANS_PER_DEGREE,
   sub,
+  vec,
 } from '../geo/vector.js';
 
 /**
@@ -37,20 +51,23 @@ const RETRY_MS = 5000;
 const WHITE = Object.freeze([1, 1, 1, 1]);
 
 /**
- * Whether `point` is inside the eye's view cone (`pose`), a metre's slack.
+ * Whether `point` is inside the eye's view cone (`pose`), with `slack` metres
+ * of margin (at least half the vehicle's length so large hulls stay in view
+ * while their centre passes the viewport edge).
  * @param {object} pose The camera port's pose.
  * @param {{x:number,y:number,z:number}} point
+ * @param {number} [slack=1]
  * @returns {boolean}
  */
-function inView(pose, point) {
+function inView(pose, point, slack = 1) {
   const v = sub(point, pose.position);
   const depth = dot(v, pose.direction);
-  if (depth < -1) return false;
+  if (depth < -slack) return false;
   const tanY = Math.tan(pose.fovy / 2);
   const tanX = tanY * pose.aspectRatio;
   return (
-    Math.abs(dot(v, pose.right)) <= Math.max(0, depth) * tanX + 1 &&
-    Math.abs(dot(v, pose.up)) <= Math.max(0, depth) * tanY + 1
+    Math.abs(dot(v, pose.right)) <= Math.max(0, depth) * tanX + slack &&
+    Math.abs(dot(v, pose.up)) <= Math.max(0, depth) * tanY + slack
   );
 }
 
@@ -62,6 +79,14 @@ function sameColor(a, b) {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
 }
+
+/** Maximum pre-warmed hidden instances admitted ahead of `addPx`. */
+const PREWARM_CAP = 8;
+/** Maximum distinct fleet model types warmed up in view at once. */
+const WARMUP_TYPE_CAP = 8;
+
+/** Quantize handoff `minPixelSize` to 0.25 px (preserving exact 0 at deep zoom). */
+const quantizeMinPx = (px) => (px > 0 ? Math.round(px * 4) / 4 : 0);
 
 let instances = 0;
 
@@ -127,16 +152,32 @@ export function createFleetModelLayer({
   draw,
 }) {
   const port = draw ?? findDraw(viewer);
+  const instanceId = ++instances;
   const set =
     typeof port?.models === 'function'
-      ? port.models({ id: `fleet-models:${++instances}` })
+      ? port.models({ id: `fleet-models:${instanceId}` })
+      : null;
+  const warmupSet =
+    typeof port?.models === 'function'
+      ? port.models({ id: `fleet-warmup:${instanceId}`, pickable: false })
       : null;
   /** @type {Map<string, object>} id -> admitted model */
   const models = new Map();
+  /** Pre-warmed hidden contact ids (`prewarmPx <= truePx < addPx`): not active until `addPx`. */
+  const prewarmModels = new Set();
+  /** Per-type hidden warm-up model names currently held in `warmupSet`. */
+  const warmedTypes = new Set();
+  /** Active enter dissolves (`1 -> 0` on icon over opaque model): id -> {startedAtMs, durationMs, direction}. */
+  const dissolvingOut = new Map();
+  /** Models held alive during zoom-out while their icon dissolves back in (`0 -> 1`). */
+  const exitingModels = new Map();
   let destroyed = false;
   let lastEligibilityAt = -Infinity;
   let eligible = new Set();
   let settling = 0;
+
+  const canTrueSize = () =>
+    rendererOf(viewer)?.capabilities?.has?.('iconTrueSize') === true;
   const offs = set
     ? [
         set.on('ready', (id) => {
@@ -153,13 +194,23 @@ export function createFleetModelLayer({
     : [];
 
   function release(id) {
+    prewarmModels.delete(id);
+    dissolvingOut.delete(id);
+    exitingModels.delete(id);
     if (!models.delete(id)) return;
     set?.remove([id]);
   }
 
   function releaseAll() {
+    prewarmModels.clear();
+    dissolvingOut.clear();
+    exitingModels.clear();
     if (models.size) set?.clear();
     models.clear();
+    if (warmedTypes.size) {
+      warmedTypes.clear();
+      warmupSet?.clear();
+    }
   }
 
   function preferences() {
@@ -180,15 +231,27 @@ export function createFleetModelLayer({
     return height < policy.altitudeCeilingM;
   }
 
-  function admit(id, item, cap) {
+  function admit(id, item, cap, { prewarm = false } = {}) {
     const fleet = fleetModelSet();
     const gltf = fleet?.bytes?.get(item.spec.model);
     // A model whose GLB did not load draws nothing: the icon stays.
     if (!gltf) return;
     const current = models.get(id);
-    if (current && current.specKey === item.spec.key) return;
+    if (current && current.specKey === item.spec.key) {
+      if (!prewarm && prewarmModels.has(id)) {
+        const activeCount = models.size - prewarmModels.size;
+        if (activeCount >= cap) return;
+        prewarmModels.delete(id);
+      }
+      return;
+    }
     if (current) release(id);
-    if (models.size >= cap) return;
+    if (prewarm) {
+      if (prewarmModels.size >= PREWARM_CAP) return;
+    } else {
+      const activeCount = models.size - prewarmModels.size;
+      if (activeCount >= cap) return;
+    }
     models.set(id, {
       specKey: item.spec.key,
       url: resolveAsset(item.spec.url),
@@ -197,27 +260,185 @@ export function createFleetModelLayer({
       failedAt: 0,
       sent: null,
     });
+    if (prewarm) prewarmModels.add(id);
+  }
+
+  /** Warm up one hidden instance per distinct model type currently in view (<=8). */
+  function syncWarmupTypes(items, eye) {
+    if (!warmupSet || !canTrueSize()) return;
+    const fleet = fleetModelSet();
+    if (!fleet?.bytes) return;
+    const writes = [];
+    for (const item of items.values()) {
+      if (warmedTypes.size >= WARMUP_TYPE_CAP) break;
+      const modelName = item.spec?.model;
+      if (!modelName || warmedTypes.has(modelName)) continue;
+      if (!item.position || item.show === false || !inView(eye, item.position))
+        continue;
+      const gltf = fleet.bytes.get(modelName);
+      if (!gltf) continue;
+      warmedTypes.add(modelName);
+      writes.push({
+        id: modelName,
+        pos: { x: item.position.x, y: item.position.y, z: item.position.z },
+        url: resolveAsset(item.spec.url),
+        gltf,
+        orientation: { heading: 0, pitch: 0, roll: 0 },
+        scale: item.spec.scale,
+        environmentMap: AIRCRAFT_ENVIRONMENT_MAP_OPTIONS.enabled,
+        shading: 'pbr',
+        ...(waterline ? { clip: 'belowOrigin' } : {}),
+        show: false,
+      });
+    }
+    if (writes.length) warmupSet.upsert(writes);
+  }
+
+  function symPxAt(item, distanceM) {
+    const base = item.symPx ?? 22;
+    return item.symScaleCurve
+      ? base * iconNearFarScale(item.symScaleCurve, distanceM)
+      : base;
+  }
+
+  function thresholdsFor(item, distanceM) {
+    const base = iconModelHandoffThresholds(symPxAt(item, distanceM));
+    return {
+      prewarmPx: item.prewarmPx ?? base.prewarmPx,
+      addPx: item.addPx ?? base.addPx,
+      keepPx: item.keepPx ?? base.keepPx,
+    };
+  }
+
+  function drawingPixelRatio() {
+    const renderer = rendererOf(viewer);
+    const qualityRatio = renderer?.quality?.get?.()?.pixelRatio;
+    if (Number.isFinite(qualityRatio) && qualityRatio > 0) return qualityRatio;
+    const canvas = renderer?.canvas;
+    if (canvas?.height > 0 && canvas?.clientHeight > 0) {
+      return canvas.height / canvas.clientHeight;
+    }
+    return 1;
   }
 
   function refreshEligibility(items, prefs, eye) {
     const all = prefs.models3dMode === 'all';
     const cap = all ? policy.capAll : policy.cap;
     const { addM, keepM } = policy;
+    const viewportHeight =
+      Number(rendererOf(viewer)?.canvas?.clientHeight) || 0;
+    const useAngular = canTrueSize() && viewportHeight > 0 && eye.fovy > 0;
+    const tanHalfFovy = useAngular ? Math.tan(eye.fovy / 2) : 0;
     const candidates = [];
+    const prewarmCandidates = [];
     for (const [id, item] of items) {
       if (!item.position || item.show === false || !item.spec?.url) continue;
       const distanceSq = distanceSquared(eye.position, item.position);
-      if (distanceSq > keepM * keepM) continue;
-      candidates.push([id, distanceSq, inView(eye, item.position)]);
+      if (useAngular && item.trueSizeM > 0) {
+        const d = Math.sqrt(distanceSq);
+        const visible = inView(
+          eye,
+          item.position,
+          Math.max(1, item.trueSizeM * 0.5),
+        );
+        const mpp = visible
+          ? cssMetersPerPixel(eye, item.position, viewportHeight) ||
+            (d > 0 ? (2 * d * tanHalfFovy) / viewportHeight : Number.NaN)
+          : d > 0
+            ? (2 * d * tanHalfFovy) / viewportHeight
+            : Number.NaN;
+        const truePx = iconTrueSizePx(item.trueSizeM, mpp);
+        if (!(truePx > 0)) continue;
+        const { prewarmPx, addPx, keepPx } = thresholdsFor(item, d);
+        if (truePx < prewarmPx) continue;
+        if (truePx >= keepPx) {
+          candidates.push([id, truePx >= addPx ? 0 : 2, visible, truePx]);
+        }
+        if (truePx < addPx && visible) {
+          prewarmCandidates.push([id, truePx]);
+        }
+      } else {
+        if (distanceSq > keepM * keepM) continue;
+        const metric = useAngular
+          ? distanceSq <= addM * addM
+            ? 0
+            : 2
+          : distanceSq;
+        candidates.push([id, metric, inView(eye, item.position), -distanceSq]);
+      }
     }
-    candidates.sort((a, b) => a[1] - b[1]);
+    if (useAngular) candidates.sort((a, b) => b[3] - a[3]);
+    else candidates.sort((a, b) => a[1] - b[1]);
     eligible = selectModelEligible(candidates, {
       cap,
-      addDistSq: addM * addM,
-      isModeled: (id) => models.has(id),
+      addDistSq: useAngular ? 1 : addM * addM,
+      isModeled: (id) =>
+        models.has(id) && !exitingModels.has(id) && !prewarmModels.has(id),
     });
-    for (const id of [...models.keys()]) if (!eligible.has(id)) release(id);
+    prewarmCandidates.sort((a, b) => b[1] - a[1]);
+    const wantedPrewarm = new Set();
+    for (const [id] of prewarmCandidates) {
+      if (eligible.has(id)) continue;
+      if (wantedPrewarm.size >= PREWARM_CAP) break;
+      wantedPrewarm.add(id);
+    }
+    const nowWall = Date.now();
+    const dissolveEnabled = canTrueSize();
+    for (const id of [...models.keys()]) {
+      if (eligible.has(id)) {
+        const prevExit = exitingModels.get(id);
+        if (prevExit) {
+          exitingModels.delete(id);
+          const item = items.get(id);
+          dissolvingOut.set(
+            id,
+            iconDissolveReverse(
+              prevExit.dissolve,
+              'out',
+              nowWall,
+              item?.dissolveMs ?? MODEL_DISSOLVE_MS,
+            ),
+          );
+        }
+        continue;
+      }
+      if (wantedPrewarm.has(id)) {
+        if (prewarmModels.has(id)) continue;
+        // Previously active model that dropped out of eligible into prewarm:
+        // let its exit dissolve run normally below before releasing.
+      }
+      const record = models.get(id);
+      const item = items.get(id);
+      if (
+        dissolveEnabled &&
+        !prewarmModels.has(id) &&
+        record?.ready &&
+        item &&
+        item.show !== false
+      ) {
+        if (!exitingModels.has(id)) {
+          const prevEnter = dissolvingOut.get(id);
+          dissolvingOut.delete(id);
+          const dissolve = iconDissolveReverse(
+            prevEnter,
+            'in',
+            nowWall,
+            item.dissolveMs ?? MODEL_DISSOLVE_MS,
+          );
+          exitingModels.set(id, {
+            endMs: dissolve.startedAtMs + dissolve.durationMs,
+            dissolve,
+          });
+        }
+      } else {
+        release(id);
+      }
+    }
     for (const id of eligible) admit(id, items.get(id), cap);
+    for (const id of wantedPrewarm) {
+      if (!models.has(id)) admit(id, items.get(id), cap, { prewarm: true });
+    }
+    syncWarmupTypes(items, eye);
   }
 
   /** The sea surface under `item` this frame (`seaSurface`), or null. */
@@ -252,7 +473,17 @@ export function createFleetModelLayer({
   }
 
   /** The draw item for an admitted model, as the set draws it, at `at`. */
-  function itemOf(id, record, item, show, boost, at, parts, tilt) {
+  function itemOf(
+    id,
+    record,
+    item,
+    show,
+    boost,
+    at,
+    parts,
+    tilt,
+    minPixelSize,
+  ) {
     const mask = item.spec.tinted && !boost ? fleetColor(item.tint) : null;
     return {
       id,
@@ -267,6 +498,7 @@ export function createFleetModelLayer({
         roll: tilt.roll,
       },
       scale: item.spec.scale,
+      minPixelSize,
       ...(fleetAxisScale(item.spec)
         ? { axisScale: fleetAxisScale(item.spec) }
         : {}),
@@ -292,7 +524,7 @@ export function createFleetModelLayer({
    * is built only when something did (a fleet passes every model each
    * frame, and most of what it draws stays).
    */
-  function changed(id, record, item, show, boost, surface) {
+  function changed(id, record, item, show, boost, surface, minPixelSize = 0) {
     const wave = waveUnder(item, surface);
     const at = placement(item, wave);
     const heading = item.headingDeg || 0;
@@ -311,6 +543,7 @@ export function createFleetModelLayer({
       sent.pitch === tilt.pitch &&
       sent.roll === tilt.roll &&
       sent.specKey === item.spec.key &&
+      sent.minPixelSize === minPixelSize &&
       sameColor(sent.mask, mask) &&
       sent.boost === boost &&
       sent.show === show &&
@@ -326,14 +559,48 @@ export function createFleetModelLayer({
     next.pitch = tilt.pitch;
     next.roll = tilt.roll;
     next.specKey = item.spec.key;
+    next.minPixelSize = minPixelSize;
     // A colour array is kept as a copy: the layer may change its own.
     next.mask = Array.isArray(mask) ? [...mask] : mask;
     next.boost = boost;
     next.show = show;
     next.meta = meta;
     next.partsKey = partsKey;
-    return itemOf(id, record, item, show, boost, at, parts, tilt);
+    return itemOf(id, record, item, show, boost, at, parts, tilt, minPixelSize);
   }
+
+  /** Per-frame handoff `minPixelSize` matching smooth-maxed sprites, or 0 at deep zoom / badge layers. */
+  function handoffMinPixelSize(
+    item,
+    eye,
+    viewportHeight,
+    tanHalfFovy,
+    pixelRatio = 1,
+  ) {
+    if (
+      item.matchSpriteScale === false ||
+      !(item.trueSizeM > 0) ||
+      !(item.spec?.nativeRadiusM > 0) ||
+      !(viewportHeight > 0) ||
+      !(tanHalfFovy > 0)
+    )
+      return 0;
+    const d = Math.sqrt(distanceSquared(eye.position, item.position));
+    let mpp = cssMetersPerPixel(eye, item.position, viewportHeight);
+    if (!(mpp > 0)) {
+      mpp = d > 0 ? (2 * d * tanHalfFovy) / viewportHeight : Number.NaN;
+    }
+    const truePx = iconTrueSizePx(item.trueSizeM, mpp);
+    const cssPx = iconModelMatchMinPixelSize({
+      symPx: symPxAt(item, d),
+      truePx,
+      trueSizeM: item.trueSizeM,
+      modelDiameterM: 2 * item.spec.nativeRadiusM * (item.spec.scale || 1),
+    });
+    return quantizeMinPx(cssPx * pixelRatio);
+  }
+
+  const horizonScratch = vec();
 
   return {
     /** Ids whose model admission is current. */
@@ -355,9 +622,12 @@ export function createFleetModelLayer({
       const eye = pose();
       if (!eye || !regime(prefs, eye)) {
         settling = 0;
-        if (models.size) releaseAll();
+        if (models.size || warmedTypes.size) releaseAll();
         eligible = new Set();
-        for (const item of items.values()) item.modelOwnsVisual = false;
+        for (const item of items.values()) {
+          item.modelOwnsVisual = false;
+          item.iconDissolve = undefined;
+        }
         return false;
       }
       const boost = prefs.irBoost === true;
@@ -365,15 +635,35 @@ export function createFleetModelLayer({
         lastEligibilityAt = nowMs;
         refreshEligibility(items, prefs, eye);
       }
-      for (const item of items.values()) item.modelOwnsVisual = false;
-      const horizon = horizonFrom(eye.position);
+      for (const item of items.values()) {
+        item.modelOwnsVisual = false;
+        item.iconDissolve = undefined;
+      }
+      const nowWall = Date.now();
+      const dissolveEnabled = canTrueSize();
+      const viewportHeight = dissolveEnabled
+        ? Number(rendererOf(viewer)?.canvas?.clientHeight) || 0
+        : 0;
+      const tanHalfFovy =
+        dissolveEnabled && eye.fovy > 0 ? Math.tan(eye.fovy / 2) : 0;
+      const pixelRatio = dissolveEnabled ? drawingPixelRatio() : 1;
+      // Lift both eye and target to at least HORIZON_LIFT_M above WGS84 so
+      // sea-level and coastal models in negative-geoid regions (e.g. US East
+      // Coast / Atlantic, geoid ≈ -28 m) match GPU icon horizon culling and
+      // never drop back to 2D during low-altitude close-up orbits.
+      const horizon = horizonFrom(liftedForHorizon(eye.position));
       const surface = seaSurface?.() ?? null;
       const writes = [];
       let drawn = false;
       settling = 0;
-      for (const [id, record] of models) {
+      for (const [id, record] of [...models]) {
         const item = items.get(id);
         if (!item) {
+          release(id);
+          continue;
+        }
+        const exit = exitingModels.get(id);
+        if (exit && nowWall >= exit.endMs) {
           release(id);
           continue;
         }
@@ -393,21 +683,79 @@ export function createFleetModelLayer({
         const visible =
           !!item.position &&
           item.show !== false &&
-          horizon.isPointVisible(item.position);
+          horizon.isPointVisible(
+            liftedForHorizonInto(item.position, horizonScratch),
+          );
         if (!visible) {
+          dissolvingOut.delete(id);
+          if (exit) {
+            release(id);
+            continue;
+          }
           if (record.sent !== null) {
-            const write = changed(id, record, item, false, boost, surface);
+            const write = changed(id, record, item, false, boost, surface, 0);
             if (write) writes.push(write);
           }
           continue;
         }
+        // Pre-warmed models stay hidden while loading/compiling ahead of `addPx`.
+        if (prewarmModels.has(id)) {
+          const write = changed(id, record, item, false, boost, surface, 0);
+          if (write) writes.push(write);
+          continue;
+        }
+        const minPixelSize = dissolveEnabled
+          ? handoffMinPixelSize(
+              item,
+              eye,
+              viewportHeight,
+              tanHalfFovy,
+              pixelRatio,
+            )
+          : 0;
         // Placed before the readiness test: its first drawn frame is here.
+        const wasShown = record.sent?.show === true;
         const show = record.ready;
-        const write = changed(id, record, item, show, boost, surface);
+        const write = changed(
+          id,
+          record,
+          item,
+          show,
+          boost,
+          surface,
+          minPixelSize,
+        );
         if (write) writes.push(write);
         if (!show) {
           if (!record.failedAt) settling += 1;
           continue;
+        }
+        if (exit) {
+          item.modelOwnsVisual = true;
+          item.iconDissolve = exit.dissolve;
+          settling += 1;
+          drawn = true;
+          continue;
+        }
+        if (dissolveEnabled) {
+          const dissolveMs = item.dissolveMs ?? MODEL_DISSOLVE_MS;
+          let enter = dissolvingOut.get(id);
+          if (!wasShown && !enter) {
+            enter = {
+              startedAtMs: nowWall,
+              durationMs: dissolveMs,
+              direction: 'out',
+            };
+            dissolvingOut.set(id, enter);
+          }
+          if (enter) {
+            if (nowWall < enter.startedAtMs + enter.durationMs) {
+              item.iconDissolve = enter;
+              settling += 1;
+            } else {
+              dissolvingOut.delete(id);
+            }
+          }
         }
         item.modelOwnsVisual = true;
         drawn = true;
@@ -462,6 +810,7 @@ export function createFleetModelLayer({
       releaseAll();
       for (const off of offs) off();
       set?.dispose();
+      warmupSet?.dispose();
     },
   };
 }

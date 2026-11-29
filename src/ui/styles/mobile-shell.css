@@ -228,7 +228,7 @@ body.mobile-shell:not(.cockpit-mode):not(.scene-playback-mode):not(
     100vw - 24px - env(safe-area-inset-left, 0px) -
       env(safe-area-inset-right, 0px)
   );
-  --omnibar-dock-bottom: calc(var(--mobile-tab-space) + 10px);
+  --omnibar-dock-bottom: calc(var(--mobile-tab-space) + 32px);
   --omnibar-dock-raised: max(
     calc(var(--omnibar-dock-bottom) + var(--world-timeline-lift, 0px)),
     calc(var(--mobile-keyboard-inset, 0px) + 8px)
@@ -284,14 +284,16 @@ body.mobile-shell:not(.cockpit-mode):not(.scene-playback-mode):not(
 }
 
 /* ── Credits and corner chips clear the tab bar ────────────────────────── */
-/* While the tab bar shows, the credit line sits above the dock. The desktop
-   placements (including the Minimal HUD's :has() variant) outrank any phone
+/* While the tab bar shows, the unified attribution strip (#gev-credits) sits
+   in a dedicated 32px footer band beneath the Omnibar dock so it reads as a
+   grounded footer, avoids #view-switcher, and stays out of map-pan/thumb reach.
+   Desktop placements (including Minimal HUD's :has() variant) outrank any phone
    selector, so the offset must win. Clean view keeps its own corner. */
 body.mobile-shell:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view)
   #cesium-credits {
   right: auto;
   bottom: calc(
-    var(--mobile-tab-space) + 74px + var(--world-timeline-lift, 0px)
+    var(--mobile-tab-space) + 96px + var(--world-timeline-lift, 0px)
   ) !important;
   left: 10px;
   /* With the base rule's nowrap the credits run off the right edge, and a
@@ -310,14 +312,75 @@ body.mobile-shell:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view)
   #gev-credits {
   right: auto;
   bottom: calc(
-    var(--mobile-tab-space) + 74px + var(--world-timeline-lift, 0px)
+    var(--mobile-tab-space) + 6px + var(--world-timeline-lift, 0px)
   ) !important;
-  left: 10px;
-  width: calc((100vw - 20px) / 0.8) !important;
-  max-width: none !important;
-  white-space: normal;
-  transform-origin: left bottom;
-  scale: 0.8;
+  left: 12px;
+  width: auto !important;
+  max-width: calc(100vw - 24px) !important;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: rgba(235, 238, 242, 0.86);
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.96),
+    0 0 6px rgba(0, 0, 0, 0.82);
+}
+
+/* Soft edge-to-edge footer scrim behind the attribution band so provider marks
+   and supplier text stay legible over bright daytime 3D tiles without boxing
+   or dimming the logo. */
+body.mobile-shell:not([data-mobile-sheet]):not(.mobile-keyboard-open):not(
+    .recording-mode
+  ):not(.cockpit-mode):not(.ui-clean-view)
+  #gev-credits::before {
+  content: '';
+  position: fixed;
+  right: 0;
+  bottom: calc(var(--mobile-tab-space) + var(--world-timeline-lift, 0px));
+  left: 0;
+  height: 36px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    rgba(8, 14, 22, 0.62) 0%,
+    rgba(8, 14, 22, 0.28) 62%,
+    rgba(8, 14, 22, 0) 100%
+  );
+}
+
+body.mobile-shell #gev-credits .gev-credits-suppliers {
+  max-width: min(223px, calc(100vw - 178px));
+}
+
+body.mobile-shell #gev-credits .gev-credits-sep {
+  opacity: 0.55;
+}
+
+body.mobile-shell #gev-credits .gev-credits-expand {
+  position: relative;
+  color: rgba(255, 255, 255, 0.94);
+  border-bottom-color: rgba(255, 255, 255, 0.52);
+}
+
+/* Fill the 32px footer band for intentional taps on Sources without bleeding
+   into the Omnibar above (10px top clear space), the tab bar below (6px), or
+   the supplier text beside it. */
+body.mobile-shell #gev-credits .gev-credits-expand::after {
+  content: '';
+  position: absolute;
+  inset: -10px -10px -6px -4px;
+}
+
+/* When the software keyboard raises the Omnibar, there is no footer band below
+   it, so keep the attribution directly above the raised dock. */
+body.mobile-shell.mobile-keyboard-open:not(.recording-mode):not(
+    .cockpit-mode
+  ):not(.ui-clean-view)
+  #gev-credits {
+  bottom: calc(
+    var(--omnibar-dock-raised, calc(var(--mobile-keyboard-inset, 0px) + 8px)) +
+      56px + 6px
+  ) !important;
 }
 
 /* An open sheet lifts the required attribution above everything it covers. */
@@ -337,11 +400,11 @@ body.mobile-shell[data-mobile-sheet]:not(.recording-mode):not(
   z-index: 166;
 }
 
-/* The view switcher clears the tab bar and the dock, opposite the credit. */
+/* The view switcher clears the tab bar, footer attribution band, and dock. */
 body.mobile-shell:not(.cockpit-mode) #view-switcher {
   right: 12px;
   bottom: calc(
-    var(--mobile-tab-space) + 74px + var(--world-timeline-lift, 0px)
+    var(--mobile-tab-space) + 96px + var(--world-timeline-lift, 0px)
   );
 }
 
@@ -366,9 +429,9 @@ body.mobile-shell.cockpit-mode #mobile-tab-bar {
 }
 
 /* Outside the Omnibar layout (scene playback) the dock still clears the tab
-   bar. */
+   bar and the attribution footer band. */
 body.mobile-shell #command-dock {
   bottom: calc(
-    var(--mobile-tab-space) + 10px + var(--world-timeline-lift, 0px)
+    var(--mobile-tab-space) + 32px + var(--world-timeline-lift, 0px)
   );
 }

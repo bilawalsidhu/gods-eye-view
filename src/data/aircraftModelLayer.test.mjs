@@ -551,3 +551,508 @@ test("an icon's speed is read over what is left of its drawn path", () => {
   assert.equal(paceSpanMs(1_000, 1_010), 0);
   assert.equal(paceSpanMs(1_000, 900), 0);
 });
+
+test('with iconTrueSize, eligibility uses apparent world size and dissolves smoothly on enter and exit', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const base = fakeDrawPort();
+  const viewer = {};
+  let eyeHeight = 11_000;
+  // Camera looking straight down along -z (in local test coords: place targets along -z from eye).
+  const eyePos = () => ({ x: 0, y: 0, z: eyeHeight });
+  bindRenderer(viewer, {
+    draw: base,
+    capabilities: new Set(['viewSheets', 'iconTrueSize']),
+    canvas: { clientWidth: 1280, clientHeight: 900 },
+    camera: {
+      pose: () => ({
+        position: eyePos(),
+        direction: { x: 0, y: 0, z: -1 },
+        up: { x: 0, y: 1, z: 0 },
+        right: { x: 1, y: 0, z: 0 },
+        fovy: Math.PI / 3,
+        aspectRatio: 1280 / 900,
+        height: eyeHeight,
+      }),
+    },
+  });
+  // Widebody (70 m diameter) and small vehicle (8 m diameter) both 1.1 km below the eye:
+  // at 1.1 km depth with H=900, fovy=60deg -> mpp = 2*1100*tan(30)/900 = 1.411 m/px.
+  // Widebody truePx = 70 / 1.411 = 49.6 px (with symPx = 30, addPx = 41.8 -> ELIGIBLE!)
+  // Vehicle truePx = 8 / 1.411 = 5.7 px (below keepPx = 26 -> NOT eligible!)
+  const items = new Map([
+    [
+      'wide',
+      {
+        id: 'wide',
+        pos: { x: 0, y: 0, z: 9_900 },
+        size: [20, 20],
+        scale: 1,
+        scaleByDistance: { near: 1000, nearValue: 1.5, far: 8e6, farValue: 0.5 },
+        trueSizeM: 70,
+        show: true,
+        dissolve: undefined,
+      },
+    ],
+    [
+      'veh',
+      {
+        id: 'veh',
+        pos: { x: 20, y: 0, z: 9_900 },
+        size: [20, 20],
+        scale: 0.8,
+        scaleByDistance: { near: 1000, nearValue: 0.75, far: 8e6, farValue: 0.5 },
+        trueSizeM: 8,
+        show: true,
+        dissolve: undefined,
+      },
+    ],
+  ]);
+  const icons = {
+    show: true,
+    setId: 'flights-icons:ts',
+    ids: () => [...items.keys()],
+    has: (id) => items.has(id),
+    item: (id) => items.get(id),
+    position: (id) => items.get(id).pos,
+    course: () => 90,
+    alpha: () => 1,
+    focus: () => 1,
+    shown: (id) => items.get(id).show !== false,
+    setShown: (id, v) => {
+      items.get(id).show = v;
+    },
+    update: (id, patch) => Object.assign(items.get(id), patch),
+    unseen: () => false,
+    expires: () => Infinity,
+    flush() {},
+  };
+  const state = {
+    _viewer: viewer,
+    _icons: icons,
+    _models: new Map(),
+    _modelSets: null,
+    _trackedIcao: null,
+    _trackedModel: null,
+    _models3dEnabled: true,
+    _models3dMode: 'proximity',
+    _cockpitContactMode: false,
+    _irBoost: false,
+    _lastFleetTickMs: 0,
+    _lastModelCapWarnMs: 0,
+    records: {
+      data: new Map([
+        ['wide', { klass: 'widebody' }],
+        ['veh', { klass: 'vehicle' }],
+      ]),
+    },
+  };
+  const models = createAircraftModels({
+    state,
+    services: {
+      aircraftPresentation: { isTr3b: () => false },
+      focus: { focusNowMs: () => Date.now(), getFocusTarget: () => null },
+    },
+    parts: {
+      icons: {
+        _displayMs: () => Date.now(),
+        _syncImageSwitch() {},
+        _replanExpired() {},
+        _focusIcons() {},
+        _occluder: () => null,
+        _aboveHorizon: () => true,
+        _syncRecede() {},
+        expires: () => Infinity,
+      },
+      motion: { _displayTimeAt: () => null },
+      tracking: {
+        _refreshCockpitNearContacts() {},
+        _trackedModelRegimeActive: () => false,
+      },
+    },
+    resolveAsset: (u) => u,
+    logLabel: 'Test',
+    setPrefix: 'flights',
+    policy: POLICY,
+    modelSpec: () => SPEC,
+    modelColor: () => ({ red: 1, green: 1, blue: 1, alpha: 1 }),
+  });
+  models._createModelSets(viewer);
+  const fleetId = models._modelSetIds()[0];
+  const tick = (advanceMs = 100) => {
+    t.mock.timers.tick(advanceMs);
+    models._fleetTick();
+  };
+
+  // Tick 1: widebody is admitted by angular size; small vehicle stays a sprite!
+  tick();
+  assert.deepEqual([...base.set(fleetId).items.keys()], ['wide']);
+  assert.equal(items.get('wide').show, true, 'sprite stays while loading');
+
+  // Model becomes ready: shows opaque 3D model and starts 180 ms sprite dissolve OUT!
+  base.ready(fleetId, 'wide');
+  tick(100);
+  assert.equal(base.set(fleetId).items.get('wide').show, true);
+  assert.equal(items.get('wide').show, true, 'kept visible during 180 ms dissolve');
+  assert.equal(items.get('wide').dissolve?.direction, 'out');
+
+  // After 180 ms: sprite hides cleanly and clears dissolve.
+  tick(200);
+  assert.equal(items.get('wide').show, false);
+  assert.equal(items.get('wide').dissolve, undefined);
+
+  // Pull camera out past prewarmPx (widebody truePx ~ 11.7 px < prewarmPx 14 px):
+  // model stays alive for 180 ms while sprite dissolves IN!
+  eyeHeight = 14_500;
+  tick(100);
+  assert.equal(items.get('wide').show, true);
+  assert.equal(items.get('wide').dissolve?.direction, 'in');
+  assert.ok(base.set(fleetId).items.has('wide'), '3D model kept alive during exit dissolve');
+
+  // After 180 ms: 3D model is released and sprite settles opaque with no dissolve.
+  tick(200);
+  assert.equal(base.set(fleetId).items.has('wide'), false);
+  assert.equal(items.get('wide').show, true);
+  assert.equal(items.get('wide').dissolve, undefined);
+});
+
+test('with iconTrueSize, prewarm loads hidden ahead of addPx, minPixelSize updates per frame (between 80 ms ticks), and deep zoom + ZVEH cars use minPixelSize 0', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 3_000_000 });
+  const base = fakeDrawPort();
+  const viewer = {};
+  // Widebody at z=9900 (trueSizeM=67.7, symPx=30 -> prewarm 14 / add 30 / keep 22 / exact >= 38).
+  // Airport car (ZVEH) at z=9900 (trueSizeM=4.62, symPx=14 -> prewarm 12 / add 20 / keep 16 / exact >= 22).
+  let eyeHeight = 12_900; // 3.0 km above target => mpp ~ 3.85 m/px => widebody truePx ~ 17.6 px (in prewarm!)
+  bindRenderer(viewer, {
+    draw: base,
+    capabilities: new Set(['viewSheets', 'iconTrueSize']),
+    canvas: { clientWidth: 1280, clientHeight: 900 },
+    camera: {
+      pose: () => ({
+        position: { x: 0, y: 0, z: eyeHeight },
+        direction: { x: 0, y: 0, z: -1 },
+        up: { x: 0, y: 1, z: 0 },
+        right: { x: 1, y: 0, z: 0 },
+        fovy: Math.PI / 3,
+        aspectRatio: 1280 / 900,
+        height: eyeHeight,
+      }),
+    },
+  });
+  const items = new Map([
+    [
+      'wide',
+      {
+        id: 'wide',
+        pos: { x: 0, y: 0, z: 9_900 },
+        size: [20, 20],
+        scale: 1,
+        scaleByDistance: { near: 1000, nearValue: 1.5, far: 8e6, farValue: 0.5 },
+        trueSizeM: 67.7,
+        show: true,
+        dissolve: undefined,
+      },
+    ],
+    [
+      'zveh',
+      {
+        id: 'zveh',
+        pos: { x: 10, y: 0, z: 9_900 },
+        size: [20, 20],
+        scale: 0.7,
+        scaleByDistance: { near: 1000, nearValue: 1.0, far: 8e6, farValue: 0.5 },
+        trueSizeM: 4.62,
+        show: true,
+        dissolve: undefined,
+      },
+    ],
+  ]);
+  const icons = {
+    show: true,
+    setId: 'flights-icons:perframe',
+    ids: () => [...items.keys()],
+    has: (id) => items.has(id),
+    item: (id) => items.get(id),
+    position: (id) => items.get(id).pos,
+    course: () => 90,
+    alpha: () => 1,
+    focus: () => 1,
+    shown: (id) => items.get(id).show !== false,
+    setShown: (id, v) => {
+      items.get(id).show = v;
+    },
+    update: (id, patch) => Object.assign(items.get(id), patch),
+    unseen: () => false,
+    expires: () => Infinity,
+    flush() {},
+  };
+  const state = {
+    _viewer: viewer,
+    _icons: icons,
+    _models: new Map(),
+    _modelSets: null,
+    _trackedIcao: null,
+    _trackedModel: null,
+    _models3dEnabled: true,
+    _models3dMode: 'proximity',
+    _cockpitContactMode: false,
+    _irBoost: false,
+    _lastFleetTickMs: 0,
+    _lastModelCapWarnMs: 0,
+    records: {
+      data: new Map([
+        ['wide', { klass: 'widebody' }],
+        ['zveh', { klass: 'vehicle' }],
+      ]),
+    },
+  };
+  const specs = {
+    wide: {
+      url: '/models/fleet/aircraft/b789.glb',
+      model: 'b789',
+      scale: 1,
+      bellyM: 0,
+      nativeRadiusM: 43.76,
+      key: 'b789@1',
+    },
+    zveh: {
+      url: '/models/fleet/other/car.glb',
+      model: 'car',
+      scale: 1,
+      bellyM: 0,
+      nativeRadiusM: 2.6,
+      key: 'car@1',
+    },
+  };
+  const models = createAircraftModels({
+    state,
+    services: {
+      aircraftPresentation: { isTr3b: () => false },
+      focus: { focusNowMs: () => Date.now(), getFocusTarget: () => null },
+    },
+    parts: {
+      icons: {
+        _displayMs: () => Date.now(),
+        _syncImageSwitch() {},
+        _replanExpired() {},
+        _focusIcons() {},
+        _occluder: () => null,
+        _aboveHorizon: () => true,
+        _syncRecede() {},
+        expires: () => Infinity,
+      },
+      motion: { _displayTimeAt: () => null },
+      tracking: {
+        _refreshCockpitNearContacts() {},
+        _trackedModelRegimeActive: () => false,
+      },
+    },
+    resolveAsset: (u) => u,
+    logLabel: 'Test',
+    setPrefix: 'flights',
+    policy: { ...POLICY, MODEL_ALT_CEIL_M: 25_000 },
+    modelSpec: (meta) => (meta?.klass === 'vehicle' ? specs.zveh : specs.wide),
+    modelColor: () => ({ red: 1, green: 1, blue: 1, alpha: 1 }),
+  });
+  models._createModelSets(viewer);
+  const fleetId = models._modelSetIds()[0];
+  const tick = (advanceMs = 100) => {
+    t.mock.timers.tick(advanceMs);
+    models._fleetTick();
+  };
+
+  // At 3.0 km: widebody is in [prewarmPx=14, addPx=30) -> pre-warmed hidden, sprite stays shown!
+  tick();
+  assert.ok(base.set(fleetId).items.has('wide'), 'widebody pre-warmed hidden');
+  assert.equal(base.set(fleetId).items.get('wide').show, false);
+  assert.equal(base.set(fleetId).items.has('zveh'), false, 'ZVEH car stays sprite at 3 km');
+  base.ready(fleetId, 'wide');
+  tick(100);
+  assert.equal(
+    base.set(fleetId).items.get('wide').show,
+    false,
+    'ready pre-warmed model stays hidden until addPx',
+  );
+
+  // Zoom into handoff band (1.7 km above target => mpp ~ 2.18 m/px => widebody truePx ~ 31 px in [30, 38)):
+  // already ready -> shows immediately with minPixelSize matching smooth-maxed sprite!
+  eyeHeight = 11_600;
+  tick(100);
+  assert.equal(base.set(fleetId).items.get('wide').show, true);
+  const bandMinPx = base.set(fleetId).items.get('wide').minPixelSize;
+  assert.ok(bandMinPx > 0, `handoff band sends positive minPixelSize (${bandMinPx})`);
+
+  // Advance ONLY 16 ms (well inside 80 ms FLEET_DR_INTERVAL_MS!) and zoom to deep zoom (100 m above target):
+  // per-frame _syncHandoffModelSizes drops widebody minPixelSize to exact 0 immediately!
+  eyeHeight = 10_000;
+  tick(16);
+  assert.equal(
+    base.set(fleetId).items.get('wide').minPixelSize,
+    0,
+    'per-frame sync drops widebody minPixelSize to exact 0 without waiting for 80 ms fleet tick',
+  );
+
+  // Next fleet tick at 100 m above target: ZVEH car (4.62 m -> ~36 px >= 22 px) admits with minPixelSize 0 (strictly 1.0x)!
+  tick(100);
+  base.ready(fleetId, 'zveh');
+  tick(100);
+  assert.equal(base.set(fleetId).items.get('zveh').show, true);
+  assert.equal(
+    base.set(fleetId).items.get('zveh').minPixelSize,
+    0,
+    'ZVEH airport car stays strictly 1.0x (minPixelSize === 0) at deep zoom',
+  );
+  const drawnCarScale = models._modelDrawnScale(
+    state._models.get('zveh'),
+    specs.zveh,
+  );
+  assert.equal(drawnCarScale, specs.zveh.scale);
+});
+
+test('with iconTrueSize, selecting mid-dissolve, disabling 3D, and deselecting never leaves an aircraft invisible', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 2_000_000 });
+  const base = fakeDrawPort();
+  const viewer = {};
+  const eyeHeight = 11_000;
+  bindRenderer(viewer, {
+    draw: base,
+    capabilities: new Set(['viewSheets', 'iconTrueSize']),
+    canvas: { clientWidth: 1280, clientHeight: 900 },
+    camera: {
+      pose: () => ({
+        position: { x: 0, y: 0, z: eyeHeight },
+        direction: { x: 0, y: 0, z: -1 },
+        up: { x: 0, y: 1, z: 0 },
+        right: { x: 1, y: 0, z: 0 },
+        fovy: Math.PI / 3,
+        aspectRatio: 1280 / 900,
+        height: eyeHeight,
+      }),
+    },
+  });
+  const items = new Map([
+    [
+      'wide',
+      {
+        id: 'wide',
+        pos: { x: 0, y: 0, z: 9_900 },
+        size: [20, 20],
+        scale: 1,
+        scaleByDistance: { near: 1000, nearValue: 1.5, far: 8e6, farValue: 0.5 },
+        trueSizeM: 70,
+        show: true,
+        dissolve: undefined,
+      },
+    ],
+    [
+      'fallback',
+      {
+        id: 'fallback',
+        pos: { x: 10, y: 0, z: 9_900 },
+        size: [20, 20],
+        scale: 1,
+        scaleByDistance: { near: 1000, nearValue: 1.5, far: 8e6, farValue: 0.5 },
+        trueSizeM: 0,
+        show: true,
+        dissolve: undefined,
+      },
+    ],
+  ]);
+  const icons = {
+    show: true,
+    setId: 'flights-icons:repro',
+    ids: () => [...items.keys()],
+    has: (id) => items.has(id),
+    item: (id) => items.get(id),
+    position: (id) => items.get(id).pos,
+    course: () => 90,
+    alpha: () => 1,
+    focus: () => 1,
+    shown: (id) => items.get(id).show !== false,
+    setShown: (id, v) => {
+      items.get(id).show = v;
+    },
+    update: (id, patch) => Object.assign(items.get(id), patch),
+    unseen: () => false,
+    expires: () => Infinity,
+    flush() {},
+  };
+  const state = {
+    _viewer: viewer,
+    _icons: icons,
+    _models: new Map(),
+    _modelSets: null,
+    _trackedIcao: null,
+    _trackedModel: null,
+    _models3dEnabled: true,
+    _models3dMode: 'proximity',
+    _cockpitContactMode: false,
+    _irBoost: false,
+    _lastFleetTickMs: 0,
+    _lastModelCapWarnMs: 0,
+    records: {
+      data: new Map([
+        ['wide', { klass: 'widebody' }],
+        ['fallback', { klass: 'airliner' }],
+      ]),
+    },
+  };
+  const models = createAircraftModels({
+    state,
+    services: {
+      aircraftPresentation: { isTr3b: () => false },
+      focus: { focusNowMs: () => Date.now(), getFocusTarget: () => null },
+    },
+    parts: {
+      icons: {
+        _displayMs: () => Date.now(),
+        _syncImageSwitch() {},
+        _replanExpired() {},
+        _focusIcons() {},
+        _occluder: () => null,
+        _aboveHorizon: () => true,
+        _syncRecede() {},
+        expires: () => Infinity,
+      },
+      motion: { _displayTimeAt: () => null },
+      tracking: {
+        _refreshCockpitNearContacts() {},
+        _trackedModelRegimeActive: () => false,
+      },
+    },
+    resolveAsset: (u) => u,
+    logLabel: 'Test',
+    setPrefix: 'flights',
+    policy: POLICY,
+    modelSpec: () => SPEC,
+    modelColor: () => ({ red: 1, green: 1, blue: 1, alpha: 1 }),
+  });
+  models._createModelSets(viewer);
+  const fleetId = models._modelSetIds()[0];
+  const tick = (advanceMs = 100) => {
+    t.mock.timers.tick(advanceMs);
+    models._fleetTick();
+  };
+
+  // Both true-size widebody AND trueSizeM=0 fallback inside addM admit models!
+  tick();
+  assert.deepEqual([...base.set(fleetId).items.keys()].sort(), ['fallback', 'wide']);
+
+  // Ready -> starts enter dissolve ('out') on fleet icon.
+  base.ready(fleetId, 'wide');
+  tick(100);
+  assert.equal(items.get('wide').dissolve?.direction, 'out');
+
+  // Select 'wide' mid-dissolve, disable 3D, advance past 180 ms, then deselect.
+  state._trackedIcao = 'wide';
+  items.get('wide').show = false;
+  state._models3dEnabled = false;
+  tick(250);
+  state._trackedIcao = null;
+  models._handBackDeselected('wide');
+  assert.equal(items.get('wide').show, true, 'fleet icon restored on deselect');
+  assert.equal(
+    items.get('wide').dissolve,
+    undefined,
+    'expired fade-out dissolve cleared so icon is visible, not alpha 0',
+  );
+});

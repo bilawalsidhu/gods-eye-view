@@ -439,6 +439,9 @@ def main():
     opts = args_after_dashes()
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     models = os.path.join(root, "public", "models", "fleet")
+    with open(os.path.join(models, "catalog.json")) as f:
+        catalog = json.load(f)
+    length_by_file = {entry["file"]: entry["length"] for entry in catalog.values()}
     only = set(opts["only"].split(",")) if opts["only"] else None
     if only:
         known = [name for name, _, _ in SUBJECTS]
@@ -479,6 +482,8 @@ def main():
             rotor_material,
         )
         manifest["subjects"][name]["radiusM"] = round(radius, 3)
+        if model in length_by_file:
+            manifest["subjects"][name]["lengthM"] = round(length_by_file[model], 3)
         for n, (_, _, d) in enumerate(directions):
             aim(camera, fill, d, radius)
             scene.render.filepath = tmp
