@@ -1,0 +1,80 @@
+{
+ "image": "satellite-views.webp",
+ "cellPx": 64,
+ "columns": 64,
+ "rows": 29,
+ "ringStepDeg": 10,
+ "rings": [
+  1,
+  4,
+  7,
+  10,
+  13,
+  15,
+  17,
+  18,
+  19,
+  19,
+  19,
+  18,
+  17,
+  15,
+  13,
+  10,
+  7,
+  4
+ ],
+ "fill": 0.78,
+ "subjects": {
+  "iss": {
+   "first": 0,
+   "spanM": 109.0,
+   "model": "iss.glb",
+   "radiusM": 72.002,
+   "renderRadiusM": 73.233
+  },
+  "tiangong": {
+   "first": 226,
+   "spanM": 57.2,
+   "model": "tiangong.glb",
+   "radiusM": 35.457,
+   "renderRadiusM": 36.221
+  },
+  "imaging": {
+   "first": 452,
+   "spanM": 12.0,
+   "radiusM": 1.762,
+   "renderRadiusM": 2.03
+  },
+  "telecom": {
+   "first": 678,
+   "spanM": 40.0,
+   "radiusM": 4.788,
+   "renderRadiusM": 4.975
+  },
+  "starlink": {
+   "first": 904,
+   "spanM": 30.0,
+   "radiusM": 6.249,
+   "renderRadiusM": 6.321
+  },
+  "probes": {
+   "first": 1130,
+   "spanM": 3.0,
+   "radiusM": 2.446,
+   "renderRadiusM": 2.758
+  },
+  "debrisRB": {
+   "first": 1356,
+   "spanM": 12.0,
+   "radiusM": 2.038,
+   "renderRadiusM": 2.059
+  },
+  "debrisFrag": {
+   "first": 1582,
+   "spanM": 1.0,
+   "radiusM": 1.109,
+   "renderRadiusM": 1.234
+  }
+ }
+}
