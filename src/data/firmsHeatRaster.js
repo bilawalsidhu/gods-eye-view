@@ -10,20 +10,26 @@
 export const HEAT_FLOOR = 0.03;
 
 /**
+ * No stop is more opaque than this: the map, its coastlines and the layers
+ * under the heat stay readable through the hottest regions.
+ */
+export const HEAT_MAX_ALPHA = 0.6;
+
+/**
  * The FRP marker ramp as a continuous glow, from a red edge through orange
  * and gold to a pale white-hot core. The edge is a bright red, not the
- * markers' dark ember, and starts more than half opaque: most of the world
- * sits low on a scale set by the hottest regions, and a dark translucent red
- * vanishes into forest and savanna imagery.
+ * markers' dark ember, and starts half opaque so weak regions still read over
+ * forest and savanna, and never more than 60% opaque: the hottest regions used
+ * to reach 92% and hid the coast under them.
  */
 export const HEAT_PALETTE = Object.freeze([
   { at: 0.0, rgb: [232, 58, 30], alpha: 0 },
-  { at: 0.08, rgb: [232, 58, 30], alpha: 0.58 },
-  { at: 0.25, rgb: [242, 86, 34], alpha: 0.7 },
-  { at: 0.45, rgb: [248, 122, 40], alpha: 0.76 },
-  { at: 0.65, rgb: [252, 166, 52], alpha: 0.82 },
-  { at: 0.82, rgb: [254, 208, 92], alpha: 0.87 },
-  { at: 1.0, rgb: [255, 245, 190], alpha: 0.92 },
+  { at: 0.08, rgb: [232, 58, 30], alpha: 0.5 },
+  { at: 0.25, rgb: [242, 86, 34], alpha: 0.53 },
+  { at: 0.45, rgb: [248, 122, 40], alpha: 0.56 },
+  { at: 0.65, rgb: [252, 166, 52], alpha: 0.58 },
+  { at: 0.82, rgb: [254, 208, 92], alpha: 0.59 },
+  { at: 1.0, rgb: [255, 245, 190], alpha: HEAT_MAX_ALPHA },
 ]);
 
 export function heatColorAt(t) {

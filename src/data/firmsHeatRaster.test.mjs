@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  HEAT_MAX_ALPHA,
   HEAT_MIN_WEIGHT_MW,
   HEAT_PALETTE,
   heatColorAt,
@@ -25,6 +26,20 @@ test('palette runs ember to white-hot and starts fully transparent', () => {
   for (let i = 1; i <= 100; i++) {
     const [r, , b] = heatColorAt(i / 100);
     assert.ok(r >= b, `no cold hue at ${i}%`);
+  }
+});
+
+test('the heat never hides the map: no stop is more than 60% opaque', () => {
+  assert.equal(HEAT_MAX_ALPHA, 0.6);
+  assert.equal(
+    Math.max(...HEAT_PALETTE.map((stop) => stop.alpha)),
+    HEAT_MAX_ALPHA,
+  );
+  for (let i = 0; i <= 100; i++) {
+    assert.ok(
+      heatColorAt(i / 100)[3] <= 153,
+      `alpha at ${i}% exceeded 60% ceiling`,
+    );
   }
 });
 

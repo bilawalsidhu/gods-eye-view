@@ -33,10 +33,10 @@ export const LOD_LEVELS = [
     labelDistance: 8500000,
   },
   {
-    // Up to 40,000 markers: at the 3,600 km end of the hand-off the padded
-    // view over Africa, the densest region, holds ~40,000 detections, and a
-    // tighter cap left the heatmap's weak spots dissolving into nothing.
-    // A rebuild of that many costs ~60 ms, only there.
+    // Up to 40,000 markers: over Africa, the densest region, the padded view
+    // holds ~40,000 detections where the markers are whole, and a tighter cap
+    // left the heatmap's weak spots dissolving into nothing. A rebuild of that
+    // many costs ~60 ms, only there.
     id: 'local',
     minHeight: 750000,
     mode: 'detections',
@@ -69,12 +69,12 @@ export const HEAT_RASTER = Object.freeze({
 
 /**
  * Camera heights, in metres, over which the heatmap and the markers
- * cross-fade around the 4,500 km band edge: markers alone below `from`,
- * heatmap alone above `to`. Wider than the ±10 % band hysteresis, so
- * whichever band is active inside it, both layers are already built.
+ * cross-fade: markers alone below `from` (2,500 km), heatmap alone above `to`
+ * (5,000 km). Wider than the ±10 % band hysteresis around the 4,500 km edge,
+ * so whichever band is active inside it, both layers are already built.
  */
 
-export const HANDOFF_FADE = Object.freeze({ from: 3_600_000, to: 5_400_000 });
+export const HANDOFF_FADE = Object.freeze({ from: 2_500_000, to: 5_000_000 });
 
 /**
  * Trailing delay before a stale heatmap is rebuilt while one is already on
