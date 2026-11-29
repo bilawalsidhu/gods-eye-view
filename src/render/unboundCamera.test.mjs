@@ -145,6 +145,16 @@ const DRAW_FROM_CALLER = new Set([
   // The application's tools (scene director, annotations, embed views,
   // Import): they draw, fly and take clicks through the ports.
   './application/tools',
+  // It loads no factory: Cockpit moves the camera on the frame port's
+  // preUpdate (`frameOf` throws, naming the export, until the caller has
+  // loaded it), and its orbital view draws the sensor's swath and reach
+  // through `findDraw`, drawing nothing without a draw port.
+  './ui/cockpit',
+  // The application shell and what assembles it reach Cockpit's swath; their
+  // own controls fly, read the eye and shade the globe through the ports.
+  './ui/shell',
+  './ui/composition',
+  './application/controls',
 ]);
 
 /**
@@ -157,10 +167,6 @@ const CAMERA_FROM_CALLER = new Set([
   // The click dispatcher: it takes input, picks and grounds through
   // `findInput`, `findQuery` and the adapter's native clicks.
   './input',
-  // It loads no factory: Cockpit moves the camera on the frame port's
-  // preUpdate, and
-  // `frameOf` throws, naming the export, until the caller has loaded it.
-  './ui/cockpit',
   './ui/navigation',
   // Its Quebec camera overlay reads the eye, projects and redraws through
   // `findCamera`, `findQuery` and `findFrame`, and shows nothing without them.
@@ -185,11 +191,8 @@ const CAMERA_FROM_CALLER = new Set([
   // the eye, shade the globe and set styles through the ports alone; the
   // application's renderer is bound to its viewer, and a viewer with no
   // renderer bound gets its ports from `./render/cesium/unbound`.
-  './ui/shell',
-  './ui/composition',
   './ui/hud',
   './ui/visual-settings',
-  './application/controls',
   './application/data',
   // The opening flies the camera of the viewer it is given (`findCamera`),
   // and plays nothing without one; the view over the visitor's country only

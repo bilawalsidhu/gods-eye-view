@@ -2563,7 +2563,13 @@ the same way; a cell keeps at most sixteen). A read answers from the cell's
 reading nearest the asked point, so a viaduct and the street beside it in one
 cell keep their own heights; two readings within about 5 m of each other keep
 the lower. A spot refused only because the cell's DEM prior was cold is tried
-again later. Transit offers the sampler the latest point of each vehicle's path
+again later. A call takes at most 40 probes, the first at once and the rest
+one a frame (all at once without `requestAnimationFrame`), and a caller's next
+call (known by its `sets`) takes the place of what its last one left. A caller
+hears of its probes through `onMissed` (a point that kept no reading: no tiles
+loaded there, or refused by the gate) and `onRefused` (a reading the gate
+refused against a known DEM prior, never one refused while the prior was cold),
+each called as its probe is taken, on the call or a later frame. Transit offers the sampler the latest point of each vehicle's path
 in a cell (its newest fix in its own cell), and the grounded-flight display
 clamp reads at the contact, held inside its sticky cell. Before this, one probe
 at the cell's centre latched for the session, so a centre on a roof lifted
@@ -2648,7 +2654,47 @@ camera, terrain floor, trail, selection and measured model-size policies remain.
 A tracked civil or military aircraft's trail (`src/data/trailContinuity.js`) lifts
 the pen, drawing nothing, between two points more than 48 minutes or over 1,500 kt
 apart (a parked aircraft within 0.1 nm keeps one line for up to three hours) and at a
-waypoint with no altitude; a ground waypoint is drawn on the ground. The head joins the
+waypoint with no altitude; a ground waypoint is drawn on the ground. In a civil
+aircraft's history backfill only a positive barometric altitude is a height (the feed
+sends 0 for a waypoint with none, the take-off roll included). A ground waypoint stands
+on the ground floor; while the floor is unknown it is left out and the line breaks
+there, never drawn at its barometric height, and its cell is asked for again like the
+others. A run of waypoints in the air with no altitude rests on the floor too. The part
+of it within 2 minutes and 3 km of a ground waypoint, or of one within 150 m of the
+floor, next to the run joins the line there (the take-off roll, the end of an
+approach); the rest of the run, as a run between two higher waypoints, is a dropout
+and stands alone, so the line never dives to the ground or runs along it for long.
+A waypoint of the part joined to a ground waypoint stands on its own cell's floor
+only, never on another cell's; while that is unknown it is left out and the line
+breaks there, never drawn at sea level under the field, and its cell is asked of the
+DEM again until the floor lands. The floor is the one the live aircraft stand
+on: the rendered mesh where it has been sampled, else the bare-earth DEM. Each flights
+poll adds the history's cells to its floor batch, newest first, at most 40 of each
+kind: cold cells under ground waypoints and waypoints with no altitude go to the DEM
+lookup again, so a failed lookup recovers, and warm cells under a ground report
+(whatever barometric altitude it reports) go to the mesh sampler, the first 8 ahead of
+the contacts' cells so a busy airport cannot starve the history. The mesh is read only
+under reports the feed marks as on the ground, never under a report in the air, with an
+altitude or without one (a take-off roll with no altitude is drawn on the ground but
+not read), so a probe cannot land on a roof or bridge that grounded aircraft in that
+cell would then stand on. A cell already read, one a contact of the same poll is in (the contact's own probe
+reads it where the contact is), one with its centre beyond the sampler's 15 km from the
+camera, or one whose probe kept no reading in the last 4 polls is skipped, so older
+cells of a long taxi get their turn; once the mesh gate has refused 3 probes in a cell
+against a known DEM floor, the history stops offering that cell while the flight stays
+selected (a probe that found no tiles loaded, or a cold DEM floor, does not count). The
+sampler reports each probe as it is taken, in the frames after the poll; a report
+counts for the cell of the poll that offered it, and none reaches a trail that has
+been cleared or another aircraft's; a later
+pass high over a cell does not hide the ground waypoint under it. The history is
+built again, ahead of
+the live reports, whenever the floor under it moves a vertex by more than 0.25 m: a
+floor lookup that outlasted its 1.2 s wait, a cold cell a poll found, or mesh
+readings (taken in the frames after a poll, they are drawn on the next poll). Vertices that did not move keep their positions, so their lines are not
+drawn again; nothing is redone while nothing new lands, on a globe stack with every
+floor known the poll skips the history, and it never touches a trail once another
+aircraft has been selected or the trail cleared. Only the newest 2,000 waypoints are
+looked up and kept. The head joins the
 aircraft only within 150 km. Each trail keeps up to 2,000 reports, a full day of history
 at one fix per minute plus the live session; past that the oldest go first. The renderer
 (`src/data/trailRenderer.js`) freezes every chunk of 128 points except the newest into
@@ -3075,17 +3121,75 @@ the satellite's live altitude and the window's shape is still at least as
 wide as that swath (`orbitalMaxZoom` in `src/cockpitOrbital.js`); when the
 cap falls below the zoom shown, the view steps back to it. Unconfirmed
 swaths add no steps, but are still drawn, read out and offered to SENSOR.
-The sensor's swath is drawn to scale as a strip along the ground track (its
-width follows the view through a zoom step, not ahead of it) with
-a SENSOR SWATH readout, and a SENSOR button zooms to exactly that width when
-it lies between 1× and the cap. No strip is drawn for a geostationary view
-(no ground track; its sensors image areas, not strips) or a SAR (it images
-to one side of nadir, not under it); the readout stays. Tilted off nadir
-the strip stays (view and swath widen alike), the readout scales as the swath
-readout does (`SENSOR SWATH ≈ 191 KM`), and SENSOR, a nadir framing, is
-hidden; tilted past the Earth's limb neither the sensor nor the swath
-reads. A swath is confirmed only on the operator's, an agency's (ESA's
-eoPortal included) or an academic page for its platform. From
+The sensor's marks are drawn on the ground (`src/ui/cockpitOrbitalSwath.js`,
+through the renderer's draw port), along the satellite's ground track from
+8 minutes behind it to 8 minutes ahead, far enough to reach the Earth's limb
+in a view tilted along the track: the **Swath**, what the sensor sees in its
+standard mode, a translucent cyan strip with solid edges; and the **Reach**,
+where it can point, a much fainter band in the same hue with dashed edges.
+How each sensor images comes from its pack entry (`imagingMode`,
+`maxOffNadirDeg`, a radar's `lookSide`, `usualLookSide` and `incidenceDeg`,
+`standardMode`, `tasked`, `needsDaylight`; the pack README has the rules),
+and the bands from `src/cockpitSwath.js` on a sphere: a scanner or agile
+optical satellite has its Swath centred under the track at the standard
+mode's width and a Reach as far either side as its routine pointing limit
+(R·λ, λ = asin(((R + h)/R)·sin η) − η); a radar has its Swath between the
+standard mode's near and far incidence on the side it looks to (its usual
+side when it looks both ways) and its Reach over its whole incidence range on
+every side it can look to. A radar's Swath is drawn only where its standard
+mode has an incidence range of its own spanning at most 1.5× the mode's
+published width (Sentinel-1, NISAR, RCM, ALOS-4); one whose standard mode can
+be placed anywhere in a wider range (TerraSAR-X, COSMO-SkyMed, CSG, ALOS-2,
+KOMPSAT-5), or with no published usual side (ICEYE, Capella, Umbra,
+Gaofen-3), draws only its Reach, while the HUD still reads the mode's
+published width. Nothing is
+drawn for a geostationary view (no ground track), or a radar whose sides or
+incidence are not known. Where the sensor needs daylight, the parts on the
+night side draw at a third of their opacity (the Sun's elevation per 6 s
+step); a band the day/night line cuts across its width is split along that
+line (`terminatorOffsetKm`, where the line square to the track at each
+point crosses it), lit on one side and dimmed on the other. The satellites layer propagates the track as it does the dot
+(`getCockpitGroundTrack`, on the world clock; a time SGP4 cannot propagate
+is left out and the marks break there). The marks are rebuilt around the
+satellite every 30 s of its time (at once after a world clock jump, or for a
+new satellite or sensor, whose old marks are cleared first), within the frame
+that asks, and, while the marks drawn still cover the satellite, no sooner
+than 500 ms of wall time after the last; a paused clock rebuilds nothing, and
+marks the satellite has left are taken away at once, whatever happens to the
+next build. While the clock runs faster than 480× wall time two frames in a
+row (fast playback, at any frame rate; one such frame is a jump), the marks
+are hidden and nothing is built, so at the 500 ms rebuild pace a rebuild
+stays within about half the window of the satellite (a late frame can stretch
+that); the first slower frame draws them again. Each
+rebuild replaces every draw set's items at once, and the renderer keeps
+drawing the old bands until the new ones are ready, so none blinks out
+between builds. Each band's fill is one polygon per run of 6 s steps lit
+alike in each part either side of the day/night line (one for a sensor that
+does not need daylight), out along one edge and back along the other, and
+each edge one
+line per run in its own colour; a run ends at a gap in the track and at the
+step over a pole, which is left out, so a band wider than the distance from
+its orbit's highest point to the pole (MODIS, VIIRS) leaves a gap of one step
+there. Longitudes are unwrapped along each ring, so none spans the globe at
+the antimeridian. They sit on the imagery or
+3D tiles, take no clicks, and go with the satellite, its sensor or the view.
+The HUD reads the standard mode's swath (`SENSOR SWATH 250 KM` for
+Sentinel-1's IW, while SENSOR frames its 80 km Stripmap and names it in its
+label) and the Reach (`REACH ±651 KM` for WorldView-3, or `REACH RIGHT
+637 KM` for Sentinel-1, a radar that looks one way), each with `~` when no
+source confirmed it (the pack names the field itself as unverified, not a part
+of it); a sensor with a Reach and no published swath (BlackSky) reads only
+its Reach. The swath's
+tooltip says what it shows, and for a satellite that images only where it is
+tasked that it is not where it is imaging now. A SENSOR button zooms to
+exactly the narrowest swath's width when it lies between 1× and the cap.
+Tilted off nadir the sensor readouts stay as they are, the widths of the
+bands drawn on the ground (tilting the view does not move where the sensor
+images; only the view's own `SWATH ≈` footprint scales), and SENSOR, a nadir
+framing, is hidden; tilted past the Earth's limb neither the sensor nor the
+swath reads. A swath is
+confirmed only on the operator's, an agency's (ESA's eoPortal included) or
+an academic page for its platform. From
 16×, with flat imagery on the globe (not Google 3D tiles) and the view at
 nadir, every 2 s the Cesium renderer asks the base imagery layer for the
 tiles the view will need 5 to 20 s ahead along the ground track, so the
@@ -8021,7 +8125,7 @@ silently demoting every later lookup for the session.
 - The satellites row in DATA LAYERS carries per-layer sub-controls (the first consumer of the optional `getRowControls()` layer hook, which the layer panel reads in `src/ui/layerPanel.js`): one chip per class (the STARLINK chip exposes the existing `catalog` param); a class that is on shows its point colour, its name and its live count in its chip (`swatch` and `count`, drawn by `src/ui/rail/RailChips.vue`), and a class that is off shows only its name; and an info line while SATCAT is stale or unavailable (`Classes may lag: SATCAT is a cached copy` / `Classes may lag: SATCAT unavailable`). Default is the sparse core catalog. The chips are stateless — each declares the params to apply and the manager owns the write — so the Space Missions capture/restore path over the same param stays authoritative. Controls stay hidden while the layer is off. An explicit CORE or DENSE choice participates in versioned local and share-link state; temporary Space Missions overrides do not.
 - **Class toggles** (`src/layers/satellites/classes.js`): the layer row carries one chip per class — STATIONS, IMAGING, TELECOM (communications and navigation), PROBES (science, technology development and demonstration, unknown purpose) and DEBRIS (rocket bodies, fragments, unknown objects launched before last year and dead payloads) on by default, so the layer shows what it did before classes; STARLINK off, as DENSE was. Points of a hidden class stay built and are only hidden, so a toggle needs no reload; hidden classes are left out of the detection overlay, the voice/framing position lists and analyst answers (the tracked satellite still answers), and only the chips of classes on screen carry a colour and a count; an on class with nothing loaded shows its colour without a count. The class comes, strongest evidence first, from CelesTrak SATCAT (object type and operational status, fetched per group through `/api/celestrak-satcat/<group>`, cached a day by the proxy; the layer keeps a current read six hours rather than asking on every five-minute update), the bundled UCS Satellite Database pack (UCS-Satellite-Database 5-1-2023: operator, owner country and purpose; `src/data/local_data/ucs_satellites/`), name patterns for satellites launched after May 2023, and finally the CelesTrak groups the TLE came in (a mission group such as `weather` before the orbit group `geo`; a UCS purpose of "Unknown" counts as none). Only crewed stations and the craft that visit them, by name, are STATIONS: the CubeSats CelesTrak's stations group also carries after their deployment from the ISS are classed like any other satellite. A payload whose SATCAT record gives no status, with no UCS record and no recognisable name, that launched 20 or more years ago (SATCAT's launch date, else the TLE designator's year) is presumed dead and filed as debris; without a SATCAT record (a failed read) nothing is presumed. To cover imaging launched after the UCS snapshot the core catalog also reads CelesTrak's `resource`, `weather`, `planet`, `sar` and `science` groups. Debris can be tracked but is never ridden: the orbital entry gate (`orbitEntryAllowed`) refuses it, so no ORBIT entry is offered and double-click does nothing for it. Retired stations and the shuttles have re-entered and have no orbit to show. An explicit class choice is kept in local and share-link state as the `classes` option, one letter per class shown (`sitpd`: stations, imaging, telecom, probes, debris; `0`: none; `src/data/satelliteClassMask.js`), and the layer takes those letters back through `setParams({classes})`; STARLINK maps to the existing `catalog: 'dense'` param instead.
 - The satellite Cockpit subject (`getCockpitSubject()`) also carries `satelliteClass`, `cosparId` (from SATCAT, else TLE line 1), `tle` (`{line1, line2, epochMs}`), `owner` (`{countryCode, label}`: ISO 3166-1 alpha-2 for a single country, `null` code for organisations such as ESA, EUMETSAT or Intelsat and for joint owners) and `operator` (UCS; SpaceX for Starlink). UCS names the operator's country and wins over the SATCAT owner code; CelesTrak's CIS (former USSR) is filed under Russia.
-- **The STARLINK chip (formerly DENSE) reports the dense LOAD, not the catalog param.** The param flips synchronously while the Starlink shell takes seconds to arrive over a chunked load, and CelesTrak 502s that feed regularly. So the chip reads `STARLINK ···` (busy, disabled) while loading, ACTIVE only once dense points are actually on screen, and `STARLINK ✕` with the reason on hover when the load fails — a failure also reverts `catalog` to `core`, drops any partial chunk, and leaves the chip clickable to retry. A load is judged by points added, not by HTTP status: a 200 carrying an empty body, a passed-through HTML error page, or only TLEs the core catalog already owns fails with the same revert semantics as a 502. Any explicit request for `core` clears a latched error even when the mode does not change, so a Space Missions restore of an already-core snapshot never leaves the user with a failure they did not cause. Because the load settles asynchronously, the layer calls `panel.invalidate()` (the handle `init` receives); nothing else would repaint that row before the 5-minute catalog refresh, so the counts would otherwise sit stale.
+- **The STARLINK chip (formerly DENSE) reports the dense LOAD, not the catalog param.** The param flips synchronously while the Starlink shell takes seconds to arrive over a chunked load, and CelesTrak 502s that feed regularly. So the chip reads `STARLINK ···` (busy, disabled) while loading, ACTIVE only once dense points are actually on screen, and, when the load fails, its normal off look marked `STARLINK ⚠`, with the reason on hover ("Starlink didn't load: … Click to try again") — a failure reverts `catalog` to `core` and drops any partial chunk, so Starlink is off and the chip says so rather than reading on and broken; a click retries, and a successful retry removes the mark. A load is judged by points added, not by HTTP status: a 200 carrying an empty body, a passed-through HTML error page, or only TLEs the core catalog already owns fails with the same revert semantics as a 502. Any explicit request for `core` clears a latched error even when the mode does not change, so a Space Missions restore of an already-core snapshot never leaves the user with a failure they did not cause. Because the load settles asynchronously, the layer calls `panel.invalidate()` (the handle `init` receives); nothing else would repaint that row before the 5-minute catalog refresh, so the counts would otherwise sit stale.
 - **A dependency owner takes the row with it.** Space Missions borrows this layer for TLE lookup with `showPoints:false`; while points are hidden the layer returns empty row controls, so no count describes an empty sky and the chip cannot accept a write that the owner's restore would silently revert.
 - The detection-overlay record cache (`_detectionObjects`) is cleared with the catalog on every rebuild: it stamps id/class at creation only, and a rebuild can re-tag a satellite when a partial CelesTrak outage changes which group wins dedupe.
 - **Catalog numbers above 99999** can be written in a TLE as Alpha-5: a letter A–Z, skipping I and O, for the first two digits, so `A0000` is 100000 and `Z9999` is 339999. CelesTrak's TLE feed carries no satellite above 99999 (that needs the OMM feed, #1191), so this is compatibility with Alpha-5 TLEs. `src/sources/tle.js` decodes the field through one shared helper: `noradIdFromSatnum()` for the satellites layer, which keys and deduplicates its catalog by that number, and `tleCatalogNumber()` for the satellite tools. Plain digits read as before (`noradIdFromSatnum()` accepts any length, as an OMM satrec carries the number unpadded); a malformed field — a sign, decimal point, hex, exponent, embedded space, stray or lowercase letter, or blank — is rejected rather than partly read, as `NaN` in the layer and `null` in the tools.
