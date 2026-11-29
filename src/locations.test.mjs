@@ -14,8 +14,10 @@ import {
   PLACE_VIEWPORT_MAX_SPAN_KM,
   PLACE_ANCHOR_OFFSET_RATIO,
   flyToGlobeView,
+  flyToPickedPlace,
   flyToPresetLocation,
   geocodeNavigationMode,
+  pickedPlaceFraming,
   regionFramingPlan,
   REGION_SWATH_SPAN_KM,
   GLOBE_VIEW,
@@ -826,4 +828,167 @@ test('searchAndFlyTo reports the place it flew to, whichever framing it chose', 
   });
   assert.equal(region.latitude, 43.7);
   assert.equal(region.longitude, -110.7);
+});
+
+// A place picked from the search box's suggestions arrives with its own
+// coordinates, its kind and (often) its extent, as Photon gives them
+// ([west, north, east, south]). It is framed at its own scale, the same on
+// every basemap: never 250 m over its point, which put the eye at street level.
+const MANCHESTER_EXTENT = [-2.3199185, 53.5445923, -2.1468288, 53.3401044];
+const DOVER_STRAIT_EXTENT = [0.9585544, 51.3803543, 2.0956393, 50.6494622];
+const HEATHROW_EXTENT = [-0.4943776, 51.4794056, -0.4151697, 51.4560987];
+
+test('a picked city or region frames its extent', () => {
+  const city = pickedPlaceFraming({
+    lat: 53.4794892,
+    lon: -2.2451148,
+    types: ['locality'],
+    extent: MANCHESTER_EXTENT,
+  });
+  assert.equal(city.mode, 'viewport');
+  assert.equal(city.navigationMode, 'city-overview');
+  assert.deepEqual(city.viewport, {
+    southwest: { lat: 53.3401044, lng: -2.3199185 },
+    northeast: { lat: 53.5445923, lng: -2.1468288 },
+  });
+  const strait = pickedPlaceFraming({
+    lat: 51,
+    lon: 1.45,
+    types: ['natural_feature'],
+    extent: DOVER_STRAIT_EXTENT,
+  });
+  assert.equal(strait.mode, 'viewport');
+  assert.equal(strait.navigationMode, 'area-overview');
+  // A box bigger than any city and not centred on its own place is the
+  // same metro box a searched name gets.
+  const offCentre = pickedPlaceFraming({
+    lat: 29,
+    lon: 101,
+    types: ['administrative_area_level_1'],
+    extent: [100, 30, 120, 10],
+  });
+  assert.equal(offCentre.mode, 'viewport');
+  assert.ok(offCentre.viewport.northeast.lat - offCentre.viewport.southwest.lat < 1);
+  // A mountain range is a swath, as when searched.
+  const range = pickedPlaceFraming({
+    lat: 43.7,
+    lon: -110.7,
+    types: ['natural_feature'],
+    extent: [-118, 52, -104, 35],
+  });
+  assert.equal(range.mode, 'swath');
+});
+
+test('a picked airport, park or house is framed at its kind range', () => {
+  const airport = pickedPlaceFraming({
+    lat: 51.4677522,
+    lon: -0.4547893,
+    types: ['airport'],
+    extent: HEATHROW_EXTENT,
+  });
+  assert.deepEqual(
+    { mode: airport.mode, rangeM: airport.rangeM },
+    { mode: 'range', rangeM: 3000 },
+  );
+  assert.equal(
+    pickedPlaceFraming({ lat: 30.26, lon: -97.77, types: ['park'] }).rangeM,
+    1400,
+  );
+  assert.equal(
+    pickedPlaceFraming({ lat: 30.26, lon: -97.74, types: ['route'] }).rangeM,
+    900,
+  );
+  assert.equal(
+    pickedPlaceFraming({ lat: 30.26, lon: -97.74, types: [] }).rangeM,
+    250,
+  );
+  // A city with no extent still stands well above its rooftops.
+  const city = pickedPlaceFraming({ lat: 53.48, lon: -2.24, types: ['locality'] });
+  assert.equal(city.mode, 'range');
+  assert.ok(city.rangeM >= 10000, `city range ${city.rangeM}`);
+});
+
+test('flyToPickedPlace flies a city to its extent and an airport to its range', () => {
+  const cityViewer = stubViewer();
+  const city = flyToPickedPlace(cityViewer, {
+    lat: 53.4794892,
+    lon: -2.2451148,
+    types: ['locality'],
+    extent: MANCHESTER_EXTENT,
+  });
+  assert.equal(city.navigationMode, 'city-overview');
+  const box = flownRectangleDegrees(cityViewer);
+  assert.ok(box.south < 53.3401044 && box.north > 53.5445923);
+  assert.ok(box.west < -2.3199185 && box.east > -2.1468288);
+
+  const airportViewer = stubViewer();
+  const airport = flyToPickedPlace(airportViewer, {
+    lat: 51.4677522,
+    lon: -0.4547893,
+    types: ['airport'],
+    extent: HEATHROW_EXTENT,
+  });
+  assert.equal(airport.range, 3000);
+  assert.equal(airportViewer.flights[0].offset.range, 3000);
+});
+
+test('a picked extent across the date line frames both of its sides', () => {
+  const plan = pickedPlaceFraming({
+    lat: 0,
+    lon: 180,
+    types: ['natural_feature'],
+    extent: [179, 1, -179, -1],
+  });
+  assert.equal(plan.mode, 'viewport');
+  const viewer = stubViewer();
+  flyToPickedPlace(viewer, {
+    lat: 0,
+    lon: 180,
+    types: ['natural_feature'],
+    extent: [179, 1, -179, -1],
+  });
+  const box = flownRectangleDegrees(viewer);
+  assert.equal(box.crossesAntimeridian, true);
+  // Two degrees of longitude (about 222 km) and its padding, not the globe.
+  assert.ok(box.widthDeg > 2 && box.widthDeg < 3, `width ${box.widthDeg}`);
+});
+
+test('a picked extent all the way round frames every longitude', () => {
+  const antarctica = {
+    lat: -82,
+    lon: 0,
+    types: ['country'],
+    extent: [-180, -60, 180, -90],
+  };
+  const viewer = stubViewer();
+  flyToPickedPlace(viewer, antarctica);
+  const box = flownRectangleDegrees(viewer);
+  assert.ok(box.widthDeg > 359, `width ${box.widthDeg}`);
+  // As a natural feature it is region-sized: a swath, never a thin strip.
+  assert.equal(
+    pickedPlaceFraming({ ...antarctica, types: ['natural_feature'] }).mode,
+    'swath',
+  );
+});
+
+test('a picked polar or point extent never frames an inverted box', () => {
+  // A point is no extent: the kind's range.
+  assert.equal(
+    pickedPlaceFraming({
+      lat: 90,
+      lon: 0,
+      types: ['locality'],
+      extent: [0, 90, 0, 90],
+    }).mode,
+    'range',
+  );
+  const viewer = stubViewer();
+  flyToPickedPlace(viewer, {
+    lat: 89.97,
+    lon: 5,
+    types: ['locality'],
+    extent: [0, 90, 10, 89.95],
+  });
+  const box = flownRectangleDegrees(viewer);
+  assert.ok(box.south < box.north, `south ${box.south} north ${box.north}`);
 });

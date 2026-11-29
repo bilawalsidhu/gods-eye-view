@@ -1787,5 +1787,6 @@
   "src/layers/vessels/categories.test.mjs",
   "src/layers/vessels/categoryCounts.test.mjs",
   "src/data/vesselCategoryLabels.js",
-  "src/layers/transit/clickSelect.test.mjs"
+  "src/layers/transit/clickSelect.test.mjs",
+  "src/ui/styles/hud-styles.css"
 ]

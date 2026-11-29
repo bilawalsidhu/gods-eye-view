@@ -8713,13 +8713,21 @@ its suggestions show, or a recent-place chip that came from them, the
 OpenStreetMap credit shows too; recent chips from the bundled packs credit
 Wikidata. A suggested house is named by its number and its street (or,
 without a street, its locality, district or city) in the order its country
-writes them: "10 Downing Street", "Hauptstraße 12". Nothing typed is held
+writes them: "10 Downing Street", "Hauptstraße 12". A picked suggestion is
+flown to at its own scale, the same whatever the map draws
+(`pickedPlaceFraming` in `src/locations.js`, from the kind and extent Photon
+gives it): a city or region frames its extent, checked as a searched one is
+(`placeFramingViewport`); a natural feature (a strait, a lake) frames its
+extent, or a swath when it is region-sized; an airport is seen from a 3 km
+range (about 1.7 km up), a park or neighbourhood from 1.4 km, a street from
+900 m, and a house or shop from 250 m, as typed coordinates are. A city or
+region with no extent is seen from 12 km or 400 km. Nothing typed is held
 back as private: what is typed goes to place suggestions, the place search
 and Ask GEV as any other line does. A place's name is six words at most, or ten
 when it has a number in it (an address: "1600 Pennsylvania Ave NW
 Washington DC 20500"). The places picked from the Omnibar's rows and chips that carry a position
 (a typed name searched as a place, or a plan's place, is not kept; the last 20:
-name, position and where the name came from) are kept in this browser's
+name, position, a suggestion's kind and extent, and where the name came from) are kept in this browser's
 `localStorage` under `gev:omnibar:recent-places` for the strip; nothing
 clears them but the browser's own site data. Setting `PHOTON_URL`
 empty turns the suggestions off along with it. Small places come from the
