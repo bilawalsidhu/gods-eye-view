@@ -90,15 +90,17 @@ Each subject owns 226 consecutive cells across 18 rings (0° to 170° in 10°
 steps, covering orbital views from above and ground/Cockpit views looking up).
 The subjects, in order, are `iss`, `tiangong`, `imaging`, `telecom`,
 `starlink`, `probes`, `debrisRB`, and `debrisFrag`. `iss` and `tiangong` are
-baked from [`../models/iss.glb`](../models/README.md) and `tiangong.glb` in
-LVLH orientation; the remaining six classes are built procedurally in
-`scripts/build-satellite-view-sheet.py`. Every cell keeps a 4 px transparent
+drawn from [`../models/iss.glb`](../models/README.md) and `tiangong.glb` in
+LVLH orientation, the ISS with its arrays turned 65° so its wings read from
+every side; each of the other six classes is one representative spacecraft
+model, centred in its cells. A subject's `spanM` is the real size the layer
+draws it at up close. Every cell keeps a 4 px transparent
 border so mipmaps down to 16 CSS px never bleed across neighbours, and uses a
 2.4 cell px dark outline for legibility over sunlit clouds.
 
-## Rebuilding
+## Changing the sheet
 
-```
-npm run build:satellite-views
-npm run build:satellite-views -- --only iss,imaging --out /tmp/sat-views
-```
+The image and its manifest change together, as one pair: the manifest's layout
+must describe the image, which `src/data/satelliteViews.test.mjs` checks. A
+new sheet keeps the frame directions (`src/data/viewSheet.js`) and the subject
+order.
