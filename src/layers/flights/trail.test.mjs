@@ -699,6 +699,29 @@ function assertOnFloor({ flightState, trail }, groundFloor, groundM = FIELD_M) {
   );
 }
 
+/**
+ * Taxi read on the runway deck, the roll (no altitude, not reported on the
+ * ground, so never probed) on its own cells' bare earth, and the departure
+ * still one line.
+ */
+function assertTaxiOnDeck({ flightState, trail }, groundFloor) {
+  const fixes = flightState._trailFixes;
+  assert.equal(fixes.length, DEPARTURE_ROWS.length);
+  const lift = groundFloor.GROUND_FLOOR_LIFT_M;
+  fixes.slice(0, 5).forEach((fix, i) => {
+    const floorM = (i < 3 ? FIELD_M : DEM_UNDER_DECK_M) + lift;
+    assert.ok(
+      Math.abs(heightOf(fix) - floorM) < 0.01,
+      `${i}: ${heightOf(fix)}`,
+    );
+  });
+  assertClimb(fixes);
+  assert.deepEqual(
+    trail.last().map((segment) => segment.length),
+    [DEPARTURE_ROWS.length],
+  );
+}
+
 /** One poll's floor work, the way the layer's poll does it. */
 function poll(harness, groundFloor, { contacts = [], meshM = null } = {}) {
   const batch = harness.tracking._floorBatch(contacts, VIEWER.lat, VIEWER.lon);
@@ -886,18 +909,18 @@ test('mesh readings at a runway deck lift the history off the bare earth below i
   await settle();
   assertOnFloor(harness, groundFloor, DEM_UNDER_DECK_M);
 
-  // The poll asks the mesh under the waypoints that rest on the floor:
-  // taxi and roll, newest first, and not the climb.
+  // The poll asks the mesh under the ground reports only: the taxi, newest
+  // first, and not the roll or the climb.
   const draws = harness.trail.calls.length;
   const { batch, redrawn } = poll(harness, groundFloor, { meshM: FIELD_M });
   assert.deepEqual(
     batch.mesh.map(({ lat, lon }) => [lat, lon]),
-    DEPARTURE_ROWS.slice(0, 5)
+    DEPARTURE_ROWS.slice(0, 3)
       .reverse()
       .map(([, lat, lon]) => [lat, lon]),
   );
   assert.equal(redrawn, true);
-  assertOnFloor(harness, groundFloor, FIELD_M);
+  assertTaxiOnDeck(harness, groundFloor);
   assert.equal(harness.trail.calls.length, draws + 1);
 
   // The next poll finds every cell read: it offers none and draws nothing.
@@ -1004,13 +1027,13 @@ test('at a busy airport the history is probed on the first poll, and the contact
     viewerLon: VIEWER.lon,
   });
   const trailCells = new Set(
-    DEPARTURE_ROWS.slice(0, 5).map(([, lat, lon]) => cellOf({ lat, lon })),
+    DEPARTURE_ROWS.slice(0, 3).map(([, lat, lon]) => cellOf({ lat, lon })),
   );
   const trailProbes = asked.filter((cell) => trailCells.has(cell)).length;
-  assert.equal(trailProbes, 5);
+  assert.equal(trailProbes, 3);
   assert.equal(asked.length, 40);
   assert.equal(harness.tracking._refloorTrail(missed), true);
-  assertOnFloor(harness, groundFloor, FIELD_M);
+  assertTaxiOnDeck(harness, groundFloor);
 });
 
 test('a re-floor with live reports keeps them once each and judges the join again', async () => {
@@ -1440,7 +1463,8 @@ function longDropoutRows({ approach }) {
   const run = Array.from({ length: 30 }, (_, i) => i + 1);
   const at = (step) => (approach ? 32 - step : step);
   const rows = [[at(0), 50.03, 8.54, null, 90, true]];
-  for (const step of run) rows.push([at(step), 50.03, 8.54 + step * 0.004, 0, 90, false]);
+  for (const step of run)
+    rows.push([at(step), 50.03, 8.54 + step * 0.004, 0, 90, false]);
   rows.push([at(34), 50.03, 8.54 + 34 * 0.004, 5_000, 90, false]);
   rows.push([at(37), 50.03, 8.54 + 37 * 0.004, 5_000, 90, false]);
   return rows
@@ -1473,4 +1497,91 @@ test('a long run with no altitude next to a ground report is drawn on the ground
     for (const position of cruise)
       assert.ok(Cesium.Cartographic.fromCartesian(position).height > 4_000);
   }
+});
+
+test('a report in the air with no altitude next to a ground report is drawn on the ground but never probed, so a roof under it is not read', async () => {
+  const ground = { lat: 50.03, lon: 8.54 };
+  // 20 s later and about 500 m on, in the air with no altitude, over a roof.
+  const overRoof = { lat: 50.03, lon: 8.547 };
+  const rows = [
+    [T0_S, ground.lat, ground.lon, null, 90, true],
+    [T0_S + 20, overRoof.lat, overRoof.lon, 0, 90, false],
+    [T0_S + 40, 50.03, 8.554, 300, 90, false],
+  ];
+  const { groundFloor } = floorFixture({ floorM: DEM_UNDER_DECK_M });
+  // 20 m over the bare earth: a reading the mesh gate would accept.
+  const roofM = DEM_UNDER_DECK_M + 20;
+  const { asked, meshPoll } = meshFixture(groundFloor, ({ lon }) =>
+    Math.abs(lon - overRoof.lon) < 1e-6 ? roofM : FIELD_M,
+  );
+  const harness = historyHarness(rows, groundFloor);
+  harness.tracking._startTrail('abc123');
+  await settle();
+  const { batch } = meshPoll(harness);
+  assert.deepEqual(batch.mesh.map(cellOf), [cellOf(ground)]);
+  assert.ok(
+    !asked.some(({ lon }) => Math.abs(lon - overRoof.lon) < 1e-6),
+    'probed under the report in the air',
+  );
+  assert.equal(groundFloor.cachedMeshFloor(overRoof.lat, overRoof.lon), null);
+  // Still one line: it stands on its own cell's floor, the bare earth.
+  const fixes = harness.flightState._trailFixes;
+  assert.equal(fixes.length, rows.length);
+  assert.ok(
+    Math.abs(
+      heightOf(fixes[1]) - (DEM_UNDER_DECK_M + groundFloor.GROUND_FLOOR_LIFT_M),
+    ) < 0.01,
+  );
+  assert.deepEqual(
+    harness.trail.last().map((segment) => segment.length),
+    [rows.length],
+  );
+});
+
+test('a report with no altitude whose own cell is cold stands on the floor of the ground report it joins', async () => {
+  const rows = [
+    [T0_S, 50.03, 8.54, null, 90, true],
+    [T0_S + 20, 50.03, 8.547, 0, 90, false],
+  ];
+  const groundCell = cellOf({ lat: 50.03, lon: 8.54 });
+  const groundFloor = createGroundFloor({
+    terrain: {
+      cachedRealEllipsoidalGround: (lat, lon) =>
+        cellOf({ lat, lon }) === groundCell ? FIELD_M : null,
+      async resolveEllipsoidalGround() {},
+    },
+    floorResolveDeadlineMs: DEADLINE_MS,
+  });
+  const harness = historyHarness(rows, groundFloor);
+  harness.tracking._startTrail('abc123');
+  await settle();
+  const fixes = harness.flightState._trailFixes;
+  assert.equal(fixes.length, 2);
+  const floorM = FIELD_M + groundFloor.GROUND_FLOOR_LIFT_M;
+  for (const fix of fixes) assert.ok(Math.abs(heightOf(fix) - floorM) < 0.01);
+});
+
+test('a run with no altitude next to a ground report joins it only within 3 km, even inside two minutes', async () => {
+  // Every 20 s and 0.02° of longitude (about 1.4 km): the third report is
+  // 60 s but 4.3 km from the ground.
+  const rows = [[T0_S, 50.03, 8.54, null, 90, true]];
+  for (let step = 1; step <= 5; step++)
+    rows.push([T0_S + step * 20, 50.03, 8.54 + step * 0.02, 0, 90, false]);
+  rows.push([T0_S + 120, 50.03, 8.54 + 6 * 0.02, 5_000, 90, false]);
+  rows.push([T0_S + 140, 50.03, 8.54 + 7 * 0.02, 5_000, 90, false]);
+  const { groundFloor } = floorFixture({ floorM: FIELD_M });
+  const harness = historyHarness(rows, groundFloor);
+  harness.tracking._startTrail('abc123');
+  await settle();
+  const segments = harness.trail.last();
+  assert.deepEqual(
+    segments.map((segment) => segment.length),
+    [3, 2],
+  );
+  const floorM = FIELD_M + groundFloor.GROUND_FLOOR_LIFT_M;
+  for (const position of segments[0])
+    assert.ok(
+      Math.abs(Cesium.Cartographic.fromCartesian(position).height - floorM) <
+        0.01,
+    );
 });

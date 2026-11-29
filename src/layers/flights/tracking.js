@@ -680,10 +680,9 @@ export function createTracking({
         noHeight: !onGround && heightM == null,
         // Stands on the floor once it is known: cold until then.
         restsOnFloor: onGround || heightM == null,
-        // On the pavement: a ground waypoint, or one with no altitude that
-        // a ground waypoint's run reaches (see `runs`). Only these have the
-        // rendered mesh read under them.
-        onPavement: onGround,
+        // A ground waypoint whose run of no-altitude waypoints reaches this
+        // one (see `runs`): its floor stands in while this cell's is unknown.
+        groundAnchor: null,
       };
     });
     const count = waypoints.length;
@@ -736,8 +735,8 @@ export function createTracking({
         end,
         (anchor) => waypoints[anchor].onGround,
       );
-      for (let k = start; k < end; k++)
-        if (k < from || k >= to) waypoints[k].onPavement = true;
+      for (let k = start; k < from; k++) waypoints[k].groundAnchor = start - 1;
+      for (let k = to; k < end; k++) waypoints[k].groundAnchor = end;
     }
     // Heights on the floor as it reads now: the rendered mesh where a poll
     // has sampled it, else the bare-earth DEM (`cachedGroundFloor`).
@@ -745,8 +744,13 @@ export function createTracking({
       const floors = waypoints.map(({ lat, lon }) =>
         cachedGroundFloor(lat, lon),
       );
-      const heights = waypoints.map(({ onGround, heightM }, i) =>
-        floorAltitudeM(onGround ? null : heightM, floors[i]),
+      // A take-off roll or landing run with no altitude stands on its own
+      // cell's floor, else on the floor of the ground waypoint it joins.
+      const heights = waypoints.map(({ onGround, heightM, groundAnchor }, i) =>
+        floorAltitudeM(
+          onGround ? null : heightM,
+          floors[i] ?? (groundAnchor == null ? null : floors[groundAnchor]),
+        ),
       );
       const lowOrGround = (i) => {
         const { onGround, heightM } = waypoints[i];
@@ -877,14 +881,15 @@ export function createTracking({
     // floor cell and at most TRAIL_FLOOR_MAX_CELLS of each kind:
     //  - `cold`: cells with no floor under a waypoint that stands on it once
     //    known, asked of the DEM again so a failed lookup recovers;
-    //  - `mesh`: warm cells under a waypoint on the pavement (`onPavement`:
-    //    never one in the air, whose probe could land on a roof or a bridge
-    //    the cell's grounded aircraft would then stand on), left out once
-    //    read, while a contact of this poll is in the cell (its own probe
-    //    reads the cell where it is), with their centre beyond the sampler's
-    //    reach from the camera, while a probe that kept nothing waits
-    //    TRAIL_FLOOR_RETRY_POLLS, and for good once the mesh gate has
-    //    refused TRAIL_FLOOR_MAX_REFUSALS probes there.
+    //  - `mesh`: warm cells under a ground report (`onGround`). Never under
+    //    a report in the air, with an altitude or without one (a take-off
+    //    roll is drawn on the runway, but nothing says it was over it): its
+    //    probe could land on a roof or a bridge the cell's grounded aircraft
+    //    would then stand on. Left out once read, while a contact of this
+    //    poll is in the cell (its own probe reads the cell where it is), with
+    //    their centre beyond the sampler's reach from the camera, while a
+    //    probe that kept nothing waits TRAIL_FLOOR_RETRY_POLLS, and for good
+    //    once the mesh gate has refused TRAIL_FLOOR_MAX_REFUSALS probes there.
     // A cell counts for a list once a waypoint in it is taken or the cell
     // is settled for that list, not when a waypoint that does not need it
     // (a later pass high over the field) comes first.
@@ -912,7 +917,7 @@ export function createTracking({
           (wantCold && cold.length < TRAIL_FLOOR_MAX_CELLS));
         i -= 1
       ) {
-        const { lat, lon, onPavement, restsOnFloor, cell, key } = withCell(
+        const { lat, lon, onGround, restsOnFloor, cell, key } = withCell(
           waypoints[i],
         );
         const floorM = cachedGroundFloor(lat, lon);
@@ -941,7 +946,7 @@ export function createTracking({
           meshSeen.add(key);
           continue;
         }
-        if (!onPavement) continue;
+        if (!onGround) continue;
         meshSeen.add(key);
         mesh.push({ lat, lon });
         offered.add(key);

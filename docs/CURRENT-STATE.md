@@ -2658,18 +2658,20 @@ of it within 2 minutes and 3 km of a ground waypoint, or of one within 150 m of 
 floor, next to the run joins the line there (the take-off roll, the end of an
 approach); the rest of the run, as a run between two higher waypoints, is a dropout
 and stands alone, so the line never dives to the ground or runs along it for long.
-While the floor is unknown such a waypoint is left out and the line breaks there,
-never drawn at sea level under the field. The floor is the one the live aircraft stand
+A waypoint of the part joined to a ground waypoint stands on its own cell's floor, or
+on that ground waypoint's floor while its own is unknown. While neither is known such
+a waypoint is left out and the line breaks there, never drawn at sea level under the
+field. The floor is the one the live aircraft stand
 on: the rendered mesh where it has been sampled, else the bare-earth DEM. Each flights
 poll adds the history's cells to its floor batch, newest first, at most 40 of each
 kind: cold cells under ground waypoints and waypoints with no altitude go to the DEM
-lookup again, so a failed lookup recovers, and warm cells under a waypoint on the
-pavement (a ground waypoint, whatever barometric altitude it reports, or a waypoint
-with no altitude in the part of a run that joins a ground waypoint) go to the mesh
-sampler, the first 8 ahead of the contacts' cells so a busy airport cannot starve the
-history. The mesh is never read under a waypoint in the air, however low, so a probe
-cannot land on a roof or bridge that grounded aircraft in that cell would then stand
-on. A cell already read, one a contact of the same poll is in (the contact's own probe
+lookup again, so a failed lookup recovers, and warm cells under a ground report
+(whatever barometric altitude it reports) go to the mesh sampler, the first 8 ahead of
+the contacts' cells so a busy airport cannot starve the history. The mesh is read only
+under reports the feed marks as on the ground, never under a report in the air, with an
+altitude or without one (a take-off roll with no altitude is drawn on the ground but
+not read), so a probe cannot land on a roof or bridge that grounded aircraft in that
+cell would then stand on. A cell already read, one a contact of the same poll is in (the contact's own probe
 reads it where the contact is), one with its centre beyond the sampler's 15 km from the
 camera, or one whose probe kept no reading in the last 4 polls is skipped, so older
 cells of a long taxi get their turn; once the mesh gate has refused 3 probes in a cell

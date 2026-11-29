@@ -10,8 +10,9 @@
   is the rendered 3D surface where the flights layer has sampled it, as for
   the live aircraft, so a runway deck that bare-earth terrain puts metres
   lower lifts the history onto it. The surface is read only under the
-  history's ground points, never under a point in the air, never in place of
-  a live aircraft's own reading, and a spot the surface check keeps refusing
-  is given up after three tries. A floor that arrives after the trail's 1.2 s wait, a
+  history's reports marked as on the ground, never under a report in the
+  air (with an altitude or without one), never in place of a live aircraft's
+  own reading, and a spot the surface check keeps refusing is given up after
+  three tries. A floor that arrives after the trail's 1.2 s wait, a
   failed lookup that succeeds on a later poll, or new surface readings
   redraw the history once on it (Denis Groshev, @ZloyS, #1986).
