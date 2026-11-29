@@ -49,7 +49,17 @@ import {
   vesselCategory,
   vesselKind,
 } from '../../data/vesselTypes.js';
-import { nonVesselSprite, vesselSprite } from '../../data/vesselSprites.js';
+import {
+  nonVesselSprite,
+  VESSEL_SPRITE_HULL_FILL,
+  vesselSprite,
+} from '../../data/vesselSprites.js';
+import {
+  cssMetersPerPixel,
+  iconDrawnPx,
+  MODEL_HANDOFF_MIN_PREWARM_PX,
+  modelHandoffRangeM,
+} from '../../data/iconTrueSize.js';
 import { cssColor } from '../../render/color.js';
 import { KNOT_MPS } from '../../data/units.js';
 import { PACE_MAX_HZ, PACE_MIN_HZ, PACE_STEP_PX } from '../../renderPace.js';
@@ -71,6 +81,13 @@ const HIDDEN_FOLLOW_MS = 250;
 
 /** A vessel or aid sprite's drawn size before its scale (CSS px). */
 const SHIP_ICON_PX = 32;
+/** Gentle distance-based scale curve so zoomed-out vessels stay balanced against airliners. */
+const VESSEL_SCALE_BY_DISTANCE = Object.freeze({
+  near: 1000,
+  nearValue: 1.0,
+  far: 8_000_000,
+  farValue: 0.55,
+});
 
 let instances = 0;
 
@@ -322,6 +339,7 @@ export function createRendering({
     if (!viewer || state.icons) return;
     const capabilities = rendererOf(viewer)?.capabilities ?? null;
     iconMotion = capabilities?.has('motionSegments') === true;
+    iconTrueSize = capabilities?.has('iconTrueSize') === true;
     segmentsWere = segmentsOn();
     const set = drawOf(viewer).icons({
       id: `ais-vessels:${++instances}`,
@@ -341,9 +359,10 @@ export function createRendering({
   }
 
   // The icon draw set, and whether its renderer moves icons along motion
-  // segments on its own clock.
+  // segments on its own clock or supports GPU smooth-max true-size handoffs.
   let iconSet = null;
   let iconMotion = false;
+  let iconTrueSize = false;
   // Whether the icons last moved on the renderer's clock.
   let segmentsWere = false;
   // The record drawn under each icon id, for replanning an id.
@@ -439,6 +458,8 @@ export function createRendering({
     state.icons?.dispose();
     state.icons = null;
     iconSet = null;
+    iconMotion = false;
+    iconTrueSize = false;
     iconRecords.clear();
     planFrom.clear();
     replannedAtMs = -Infinity;
@@ -500,6 +521,38 @@ export function createRendering({
     updateVisibility(true);
   }
 
+  /** World quad diameter (m) matching a vessel hull sprite 1:1 to its 3D length.
+   *  Active only while 3D models are active (`fleetModels.active()`) so vessels
+   *  stay compact symbolic icons when 3D is toggled off or above altitude ceiling.
+   *  A fixed mark (aid, station, platform, beacon) has no hull and keeps its symbol. */
+  function vesselTrueSizeM(record, spec = null, { force = false } = {}) {
+    if (!iconTrueSize || isFixedMark(record) || record.virtual === true)
+      return 0;
+    if (!force && !fleetModels?.active?.()) return 0;
+    const visual = getVisual(record);
+    const specKey = `${record.type}|${record.mmsi}|${record.length}|${record.beam}|${record.name}`;
+    let resolved = spec ?? modelItems.get(record.id)?.spec ?? null;
+    if (!resolved) {
+      if (visual.cachedSpecKey === specKey) {
+        resolved = visual.cachedSpec;
+      } else {
+        const set = fleetModelSet();
+        resolved = set ? vesselModelSpec(set, record) : null;
+        if (set) {
+          visual.cachedSpecKey = specKey;
+          visual.cachedSpec = resolved;
+        }
+      }
+    }
+    const lengthM =
+      resolved?.length > 0
+        ? resolved.length
+        : Number(record.length) > 0
+          ? Number(record.length)
+          : 0;
+    return lengthM > 0 ? lengthM / VESSEL_SPRITE_HULL_FILL : 0;
+  }
+
   /** The icon item a record draws, as it now is. */
   function iconItem(record, visual) {
     const fixed = isFixedMark(record);
@@ -510,13 +563,16 @@ export function createRendering({
       ? planMotion(record, vesselState.worldNow())
       : null;
     visual.plan = plan;
+    const trueSizeM = vesselTrueSizeM(record);
+    const dissolve = visual.dissolve;
     return {
       id: visual.iconId,
-      // Hidden while the bridge camera rides it, its model draws it, it is
-      // not there yet or its category is hidden.
+      // Hidden while the bridge camera rides it, its model owns the visual
+      // (past any active 180 ms dissolve), it is not there yet or its
+      // category is hidden.
       show:
         !isCockpitSubject(record) &&
-        !visual.modelOwnsVisual &&
+        (!visual.modelOwnsVisual || Boolean(dissolve)) &&
         visual.seen &&
         categoryShown(record),
       pos: plan?.pos ?? visual.position,
@@ -525,6 +581,7 @@ export function createRendering({
       // Tinted by type; selection changes neither the colour nor the size.
       color: shipTint(record),
       scale: shipScale(record),
+      scaleByDistance: VESSEL_SCALE_BY_DISTANCE,
       // A fixed mark stands upright on screen; a vessel turns with course.
       rotationMode: fixed ? 'screen' : 'course',
       rotation: 0,
@@ -532,6 +589,8 @@ export function createRendering({
       // `course` for renderers without motion segments.
       course: courseDeg,
       motion: plan?.motion ?? { kind: 'hold', courseDeg },
+      ...(trueSizeM > 0 ? { trueSizeM, alignGroundPlane: true } : {}),
+      ...(dissolve ? { dissolve } : {}),
       focus: state.icons?.focus(visual.iconId) ?? 1,
       disableDepthTest: Infinity,
       meta: visual.meta,
@@ -609,9 +668,8 @@ export function createRendering({
 
   function shipScale(record) {
     const speed = Number(record.speed || 0);
-    if (speed >= 18) return 0.78;
-    if (speed >= 8) return 0.68;
-    return 0.6;
+    const t = Math.max(0, Math.min(1, (speed - 6) / (20 - 6)));
+    return 0.6 + (0.78 - 0.6) * t;
   }
 
   /**
@@ -667,6 +725,7 @@ export function createRendering({
   let modelItems = new Map();
   let spareItems = new Map();
   let modelCandidatesAtMs = -Infinity;
+  let wasModelsActive = false;
 
   function ensureModels(viewer) {
     const fleet = services.fleet;
@@ -719,22 +778,44 @@ export function createRendering({
     item.position = getVisual(record).waterline;
     // A fixed mark (an aid, platform or beacon) does not turn to a heading.
     item.headingDeg = item.spec?.fixed ? 0 : vesselCourseDeg(record);
+    item.trueSizeM = vesselTrueSizeM(record, item.spec, { force: true });
+    item.symPx = SHIP_ICON_PX * shipScale(record);
+    item.symScaleCurve = VESSEL_SCALE_BY_DISTANCE;
     item.show = record.id !== state.cockpitSubjectId && seenYet(record);
     return item;
   }
 
-  /** Gather the vessels within the models' keep radius of the camera into `into`. */
+  /** Gather the vessels within the models' keep radius (or angular range for
+   *  large ships when `iconTrueSize` is enabled) of the camera into `into`. */
   function gatherModelItems(set, into) {
-    const eye = state.viewer
-      ? findCamera(state.viewer)?.pose()?.position
-      : null;
+    const pose = state.viewer ? findCamera(state.viewer)?.pose?.() : null;
+    const eye = pose?.position;
     if (!eye) return;
     const keepM = services.fleet.policy.keepM;
-    const limitSq = keepM * keepM * 1.44;
+    const viewportHeight =
+      iconTrueSize && state.viewer
+        ? Number(canvasOf(state.viewer)?.clientHeight) || 0
+        : 0;
+    // Cover the largest ships (~450 m hull / 0.875 fill ≈ 520 m quad) down to
+    // prewarmPx across any viewport/FOV while still culling >99% of global AIS.
+    const angularGatherM = iconTrueSize
+      ? modelHandoffRangeM(
+          520,
+          MODEL_HANDOFF_MIN_PREWARM_PX,
+          pose,
+          viewportHeight,
+        )
+      : 0;
+    const gatherM = iconTrueSize
+      ? Math.max(keepM * 1.2, angularGatherM * 1.25, 22_000)
+      : keepM * 1.2;
+    const limitSq = gatherM * gatherM;
     for (const record of state.records.all) {
-      const waterline = getVisual(record).waterline;
+      const visual = getVisual(record);
+      const waterline = visual.waterline;
       if (!waterline) continue;
-      if (distanceSquared(eye, waterline) > limitSq) continue;
+      if (!visual.modelOwnsVisual && distanceSquared(eye, waterline) > limitSq)
+        continue;
       const item = modelItem(record, set);
       if (item) into.set(record.id, item);
     }
@@ -743,20 +824,33 @@ export function createRendering({
   /** Give a vessel's chevron back when its model no longer draws it. */
   function handBackVisual(record) {
     const visual = getVisual(record);
-    if (!visual.modelOwnsVisual) return;
+    if (!visual.modelOwnsVisual && !visual.dissolve) return;
     visual.modelOwnsVisual = false;
+    visual.dissolve = undefined;
     syncRecordIcon(record);
   }
 
   function updateModels() {
     if (!fleetModels) return;
-    if (!fleetModels.active()) {
+    const active = fleetModels.active();
+    if (!active) {
+      const flipped = wasModelsActive;
+      wasModelsActive = false;
       if (modelItems.size) {
         modelItems.clear();
         fleetModels.frame(modelItems, performance.now());
         for (const record of state.records.all) handBackVisual(record);
       }
+      if (flipped && iconTrueSize) {
+        for (const record of state.records.all) syncRecordIcon(record);
+      }
       return;
+    }
+    if (!wasModelsActive && iconTrueSize) {
+      wasModelsActive = true;
+      for (const record of state.records.all) syncRecordIcon(record);
+    } else {
+      wasModelsActive = true;
     }
     const set = fleetModelSet();
     const now = performance.now();
@@ -779,9 +873,15 @@ export function createRendering({
     fleetModels.frame(modelItems, now);
     for (const item of modelItems.values()) {
       const visual = getVisual(item.record);
-      if (item.modelOwnsVisual) {
-        if (!visual.modelOwnsVisual) {
+      const nextOwns = Boolean(item.modelOwnsVisual);
+      const nextDissolve = item.iconDissolve;
+      if (nextOwns) {
+        if (
+          visual.modelOwnsVisual !== true ||
+          visual.dissolve !== nextDissolve
+        ) {
           visual.modelOwnsVisual = true;
+          visual.dissolve = nextDissolve;
           syncRecordIcon(item.record);
         }
       } else handBackVisual(item.record);
@@ -1496,6 +1596,17 @@ export function createRendering({
         !focusAlphaNeedsWrite(icons.focus(id), 1, params)
       )
         continue;
+      const pose = state.viewer ? findCamera(state.viewer)?.pose() : null;
+      const viewportHeight = Number(canvasOf(state.viewer)?.clientHeight) || 0;
+      let widthPx = item.size[0] * (item.scale ?? 1);
+      let heightPx = item.size[1] * (item.scale ?? 1);
+      if (item.trueSizeM > 0 && pose && viewportHeight > 0) {
+        const mpp = cssMetersPerPixel(pose, position, viewportHeight);
+        if (mpp > 0) {
+          widthPx = iconDrawnPx(widthPx, item.trueSizeM, mpp);
+          heightPx = iconDrawnPx(heightPx, item.trueSizeM, mpp);
+        }
+      }
       const focus = advanceSpriteFocus(sprite, {
         // Hidden/far-side icons still finish any pending release so the active
         // count remains truthful and they cannot reappear with stale dim alpha.
@@ -1504,10 +1615,10 @@ export function createRendering({
         nowMs,
         target,
         params,
-        // Vessel artwork is 32 px before scale. Including the ambient
-        // chevron's own rendered extent prevents edge-overlap misses.
-        spriteHalfWidthPx: item.size[0] * (item.scale ?? 1) * 0.5,
-        spriteHalfHeightPx: item.size[1] * (item.scale ?? 1) * 0.5,
+        // Vessel artwork is 32 px before scale (or true-size hull when zoomed in).
+        // Including the rendered extent prevents edge-overlap misses.
+        spriteHalfWidthPx: widthPx * 0.5,
+        spriteHalfHeightPx: heightPx * 0.5,
       });
       transitioning ||= focus.transitioning;
       if (focus.active) activeCount += 1;
@@ -1711,8 +1822,12 @@ export function createRendering({
     fleetModels?.setVisible(show);
     if (!show && fleetModels) {
       fleetModels.clear();
-      for (const item of modelItems.values())
-        getVisual(item.record).modelOwnsVisual = false;
+      for (const item of modelItems.values()) {
+        const visual = getVisual(item.record);
+        visual.modelOwnsVisual = false;
+        visual.dissolve = undefined;
+        syncRecordIcon(item.record);
+      }
       modelItems.clear();
     }
     vesselState._vesselOverlayHost.setVisible(VESSEL_OVERLAY_SOURCE_ID, show);

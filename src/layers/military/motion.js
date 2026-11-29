@@ -20,6 +20,7 @@ import {
   copyInto,
   distance,
   lerpInto,
+  RADIANS_PER_DEGREE,
   scale,
   sub,
   vec,
@@ -40,10 +41,12 @@ import {
   modelVisualAnchor,
   modelAnchorWorld,
 } from '../../data/modelVisualAnchor.js';
+import { headingFrame } from '../../data/modelRecord.js';
 import {
   displayDelayMs,
   followsClock,
   BILLBOARD_SCALE,
+  MODEL_HEADING_OFFSET_DEG,
   TRACKED_BILLBOARD_SCALE_BY_DISTANCE,
   DR_CORRECTION_MS,
   COURSE_SLEW_DT_MAX_SEC,
@@ -562,6 +565,9 @@ export function createMotion({
   /** Trail endpoint for the rendered tracked owner. Brackets/readouts stay on
    * the visual centre; only the trail moves to the model's aft-belly hardpoint. */
 
+  /** Scratch 4x4 ENU heading frame for pre-model aft-belly trail anchoring. */
+  const _trailAnchorFrame = new Float64Array(16);
+
   function _trackedTrailCached() {
     if (
       flightState._trackedIcao &&
@@ -582,9 +588,36 @@ export function createMotion({
     }
     // Only this frame's: the trail head is drawn before the frame's own
     // position callbacks run, and the frame before may be long gone.
-    return flightState._cachedDRFrame === renderedFrames(flightState._viewer)
-      ? _trackedDisplayCached()
-      : null;
+    const cached =
+      flightState._cachedDRFrame === renderedFrames(flightState._viewer)
+        ? _trackedDisplayCached()
+        : null;
+    if (!cached || !flightState._trackedIcao) return cached;
+    // Project the aft-belly hardpoint even before the 3D model owns the visual
+    // so the trail head never jumps laterally or aft at the 2D↔3D handoff.
+    const spec = parts.rendering._modelSpec?.(
+      flightState.records.data.get(flightState._trackedIcao),
+    );
+    const anchor = spec?.trailAnchorNative;
+    if (
+      spec?.url &&
+      anchor &&
+      (anchor[0] || anchor[1] || anchor[2]) &&
+      !services.aircraftPresentation?.isTr3b?.(flightState._trackedIcao)
+    ) {
+      const heading =
+        ((_trackedDisplayCourse() || 0) +
+          (spec.headingOffsetDeg ?? MODEL_HEADING_OFFSET_DEG)) *
+        RADIANS_PER_DEGREE;
+      headingFrame(cached, heading, _trailAnchorFrame);
+      return modelAnchorWorld(
+        _trailAnchorFrame,
+        anchor,
+        spec.scale,
+        flightState._trackedTrailPos,
+      );
+    }
+    return cached;
   }
 
   /** Smoothed world course for the tracked aircraft this frame. Reads the
