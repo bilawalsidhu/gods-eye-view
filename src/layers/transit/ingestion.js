@@ -275,8 +275,12 @@ export function createIngestion({ state, services, parts, source }) {
           if (heard.reason !== 'repeat') rejectedFixes += 1;
           continue;
         }
-        if (entry.mode !== mode) parts.rendering.paintMode(entry, mode);
+        // The route type picks the vehicle's model, and with it its view:
+        // set before the mode repaints it, and repainted when only it changed.
+        const routeTypeChanged = entry.routeType !== routeType;
         entry.routeType = routeType;
+        if (entry.mode !== mode) parts.rendering.paintMode(entry, mode);
+        else if (routeTypeChanged) parts.rendering.applySpriteStyle(entry);
         entry.modeInferred = modeInferred;
         updatePlayback(entry, now, monoNow);
         parts.rendering.schedulePlayback(entry);
