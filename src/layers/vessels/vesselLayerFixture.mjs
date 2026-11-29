@@ -166,6 +166,7 @@ export async function setupVesselLayer(
   };
   return {
     layer,
+    viewer,
     icons,
     log,
     drawFrame,

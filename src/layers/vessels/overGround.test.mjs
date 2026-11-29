@@ -359,32 +359,109 @@ test('a station has no trail: no seed, no track, no live vertices, no head', asy
   assert.equal(log.head ?? null, null);
 });
 
-test('a station cell whose tiles reading the gate keeps refusing is given up after STATION_FLOOR_MAX_REFUSALS tries', async () => {
-  const ground = scriptedGround();
-  ground.set(54.5, 10.2, 50);
-  const asked = [];
-  // Every probe is refused against the known bare earth.
-  const meshFloor = {
-    sampleMeshFloorCells(viewer, points, { refused } = {}) {
-      asked.push(...points);
-      refused?.push(...points);
+/** A mesh floor sampler that keeps each call's points and callbacks, so a
+ *  test reports its probes when it likes: frames later, as the real one may. */
+function deferredMeshFloor() {
+  const calls = [];
+  return {
+    calls,
+    meshFloor: {
+      sampleMeshFloorCells(viewer, points, options = {}) {
+        calls.push({ points: points.slice(), ...options });
+      },
+    },
+    /** Report every pending call's points as refused, oldest call first. */
+    refuseAll() {
+      for (const call of calls.splice(0))
+        for (const point of call.points) call.onRefused?.(point);
     },
   };
-  const station = (observedAtMs) =>
-    observation('002320001', {
-      type: 'Coast Station',
-      speedMps: 0,
-      observedAtMs,
-    });
-  const { icons, refresh } = await setupVesselLayer([station(500)], {
-    groundFloor: ground.groundFloor,
-    meshFloor,
+}
+
+const coastStation = (observedAtMs) =>
+  observation('002320001', {
+    type: 'Coast Station',
+    speedMps: 0,
+    observedAtMs,
   });
-  for (let poll = 1; poll <= STATION_FLOOR_MAX_REFUSALS + 2; poll++)
-    await refresh([station(500 + poll * 100)], 500 + poll * 100);
-  assert.equal(asked.length, STATION_FLOOR_MAX_REFUSALS);
+
+test('a station cell whose tiles reading the gate keeps refusing is given up after STATION_FLOOR_MAX_REFUSALS tries, its refusals told frames later', async () => {
+  const ground = scriptedGround();
+  ground.set(54.5, 10.2, 50);
+  const sampler = deferredMeshFloor();
+  const { icons, refresh } = await setupVesselLayer([coastStation(500)], {
+    groundFloor: ground.groundFloor,
+    meshFloor: sampler.meshFloor,
+  });
+  let offered = sampler.calls.length;
+  assert.ok(offered >= 1, 'the station is offered');
+  assert.ok(Array.isArray(sampler.calls[0].sets), 'with its own draw sets');
+  // Each poll's refusal arrives only after the call has returned.
+  for (let poll = 1; poll <= STATION_FLOOR_MAX_REFUSALS + 2; poll++) {
+    sampler.refuseAll();
+    await refresh([coastStation(500 + poll * 100)], 500 + poll * 100);
+    offered += sampler.calls.length;
+  }
+  assert.equal(offered, STATION_FLOOR_MAX_REFUSALS);
   // It keeps the bare earth.
   near(heightOf(icons.item('002320001').pos), 50 + VESSEL_LIFT_M, 'bare earth');
+});
+
+test('a refusal told after the layer is disabled is not counted', async () => {
+  const ground = scriptedGround();
+  ground.set(54.5, 10.2, 50);
+  const sampler = deferredMeshFloor();
+  const { layer, viewer, icons, refresh } = await setupVesselLayer(
+    [coastStation(500)],
+    { groundFloor: ground.groundFloor, meshFloor: sampler.meshFloor },
+  );
+  let time = 500;
+  const poll = async () => {
+    time += 100;
+    await refresh([coastStation(time)], time);
+  };
+  // Two refusals counted; the third call's is still out when the layer goes.
+  for (let i = 0; i < STATION_FLOOR_MAX_REFUSALS - 1; i++) {
+    sampler.refuseAll();
+    await poll();
+  }
+  const late = sampler.calls.splice(0);
+  assert.equal(late.length, 1);
+  layer.disable();
+  layer.testing._setVesselStateForTest({
+    viewer,
+    icons,
+    interactionKeyTarget: new EventTarget(),
+  });
+  for (const call of late)
+    for (const point of call.points) call.onRefused?.(point);
+  // The cell starts over: offered STATION_FLOOR_MAX_REFUSALS times again.
+  let offered = 0;
+  for (let i = 0; i < STATION_FLOOR_MAX_REFUSALS + 2; i++) {
+    await poll();
+    offered += sampler.calls.length;
+    sampler.refuseAll();
+  }
+  assert.equal(offered, STATION_FLOOR_MAX_REFUSALS);
+});
+
+test('probes that find no tiles, or are refused while the bare earth is cold, never give a station cell up', async () => {
+  const ground = scriptedGround();
+  ground.set(54.5, 10.2, 50);
+  const sampler = deferredMeshFloor();
+  const { refresh } = await setupVesselLayer([coastStation(500)], {
+    groundFloor: ground.groundFloor,
+    meshFloor: sampler.meshFloor,
+  });
+  let offered = sampler.calls.length;
+  for (let poll = 1; poll <= STATION_FLOOR_MAX_REFUSALS + 3; poll++) {
+    // The sampler tells only onMissed for these: no onRefused.
+    for (const call of sampler.calls.splice(0))
+      for (const point of call.points) call.onMissed?.(point);
+    await refresh([coastStation(500 + poll * 100)], 500 + poll * 100);
+    offered += sampler.calls.length;
+  }
+  assert.equal(offered, STATION_FLOOR_MAX_REFUSALS + 4);
 });
 
 /** A query port that projects as the production one does: it reads the

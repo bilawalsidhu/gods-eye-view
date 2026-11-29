@@ -342,6 +342,9 @@ export function createRendering({
 
   /** @type {Map<string, number>} Station cell → probes the mesh gate refused. */
   const stationFloorRefusals = new Map();
+  /** Bumped when the layer is disabled or destroyed: a refusal the sampler
+   *  reports frames after a call made before then is not counted. */
+  let stationGroundGeneration = 0;
   const stationCellKey = (lat, lon) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
 
   /**
@@ -350,7 +353,8 @@ export function createRendering({
    * tiles rather than on the bare earth under them. Its own icons are seen
    * through. A cell whose reading the gate has refused
    * STATION_FLOOR_MAX_REFUSALS times is not offered again: its stations
-   * keep the bare earth.
+   * keep the bare earth. The sampler reports a refusal as its probe is
+   * taken, which can be frames after this call.
    */
   function sampleStationGround() {
     const sample = services.meshFloor?.sampleMeshFloorCells;
@@ -377,17 +381,25 @@ export function createRendering({
     } catch {
       return;
     }
-    const refused = [];
+    const generation = stationGroundGeneration;
     sample(state.viewer, points, {
       sets: [iconSet?.id].filter(Boolean),
       viewerLat: pose?.lat,
       viewerLon: pose?.lon,
-      refused,
+      onRefused: ({ lat, lon }) => {
+        if (generation !== stationGroundGeneration) return;
+        const key = stationCellKey(lat, lon);
+        stationFloorRefusals.set(key, (stationFloorRefusals.get(key) ?? 0) + 1);
+      },
     });
-    for (const { lat, lon } of refused) {
-      const key = stationCellKey(lat, lon);
-      stationFloorRefusals.set(key, (stationFloorRefusals.get(key) ?? 0) + 1);
-    }
+  }
+
+  /** Forget the station cells' refusals (the layer is disabled or
+   *  destroyed); a refusal reported after this for an earlier call is not
+   *  counted. */
+  function forgetStationGround() {
+    stationGroundGeneration += 1;
+    stationFloorRefusals.clear();
   }
 
   /**
@@ -2038,6 +2050,7 @@ export function createRendering({
     overGround,
     trailVertexAt,
     sampleStationGround,
+    forgetStationGround,
     isAirborneMark: (record) => recordClass(record).kind === 'aircraft',
     isGroundStation: onGround,
     applyCategoryVisibility,

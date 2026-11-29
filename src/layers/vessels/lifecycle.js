@@ -88,6 +88,7 @@ export function createLifecycle({
 
   function resetState() {
     components.rendering.resetRecordVisuals();
+    components.rendering.forgetStationGround();
     state.feed.abort?.abort();
     state.trailAbort?.abort();
     state.trailAbort = null;
@@ -212,6 +213,7 @@ export function createLifecycle({
       vesselState.timeline?.stop();
       removeViewListener();
       state.feed.enabled = false;
+      components.rendering.forgetStationGround();
       invalidateAisSession();
       releaseContinuousRender('ais-vessels');
       components.rendering.cancelTrailingVisibilityPass();
