@@ -412,7 +412,7 @@ test('a SAR aircraft report keeps its altitude and what gave it', (t) => {
   assert.equal('altitude' in rowFor('211000099'), false);
 });
 
-test('a full cache gives up a station before any ship', async (t) => {
+test('a full cache gives up the row heard longest ago, station or ship', async (t) => {
   useClock(t);
   const own = await import('./ais-store.js?station-full');
   const ship = (index) => {
@@ -425,19 +425,20 @@ test('a full cache gives up a station before any ship', async (t) => {
   };
   const kept = () =>
     new Set(own.aisStreamRows(AISSTREAM_CACHE_MAX).map((row) => row.mmsi));
-  for (let index = 0; index < AISSTREAM_CACHE_MAX - 1; index++) ship(index);
   station('002320001');
+  for (let index = 0; index < AISSTREAM_CACHE_MAX - 2; index++) ship(index);
+  station('002320002');
   assert.equal(own.aisStreamCacheStats().vessels, AISSTREAM_CACHE_MAX);
-  // A new ship pushes the station out, not the ship heard longest ago.
-  ship(AISSTREAM_CACHE_MAX - 1);
+  // The station heard first is the row heard longest ago: it goes.
+  ship(AISSTREAM_CACHE_MAX - 2);
   let rows = kept();
   assert.equal(rows.has('002320001'), false);
-  assert.ok(rows.has(mmsiAt(0)), 'the oldest ship stays');
-  assert.equal(own.aisStreamCacheStats().stations, 0);
-  // A station heard into a cache full of ships does not push one out.
-  station('002320002');
+  assert.ok(rows.has(mmsiAt(0)));
+  // Next the oldest ship goes; the station heard just now stays.
+  ship(AISSTREAM_CACHE_MAX - 1);
   rows = kept();
+  assert.equal(rows.has(mmsiAt(0)), false);
+  assert.ok(rows.has('002320002'), 'a recently heard station stays');
+  assert.equal(own.aisStreamCacheStats().stations, 1);
   assert.equal(own.aisStreamCacheStats().vessels, AISSTREAM_CACHE_MAX);
-  for (let index = 0; index < AISSTREAM_CACHE_MAX; index++)
-    if (!rows.has(mmsiAt(index))) assert.fail(`ship ${mmsiAt(index)} evicted`);
 });

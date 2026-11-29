@@ -10,10 +10,8 @@ export const AISSTREAM_STALE_MS = 30 * 60 * 1000;
 // share of it, so a burst of beacon MMSIs cannot push the ships out.
 const AISSTREAM_SAFETY_ROW_SHARE = 0.1;
 // Coast and base stations report every few seconds, so they stay the most
-// recently updated rows: at most this many are kept, and a full cache drops
-// a station before any other row, so stations never push a ship out. Past
-// the cap the station heard longest ago goes, and comes back with its next
-// report.
+// recently updated rows: at most this many are kept. Past the cap the
+// station heard longest ago goes, and comes back with its next report.
 export const AISSTREAM_STATION_MAX = Math.floor(AISSTREAM_CACHE_MAX / 10);
 // Per-MMSI recent-path ring buffers (PRD WS-F F3). Float32 lat/lon (~1m
 // precision, fine for 25m thinning) + Uint32 epoch seconds ≈ 12B/sample;
@@ -189,14 +187,9 @@ export function ingestAisStreamEnvelope(envelope, worldwide = false) {
     aisEpochSeconds(metadata.time_utc ?? metadata.TimeUtc),
   );
 
-  // A full cache gives up a station (the one heard longest ago) before it
-  // gives up anything else, the least recently updated row.
+  // A full cache gives up the row heard longest ago, whatever it is.
   while (_aisStreamVessels.size > AISSTREAM_CACHE_MAX)
-    evictAisVessel(
-      _aisStreamStations.size
-        ? _aisStreamStations.values().next().value
-        : _aisStreamVessels.keys().next().value,
-    );
+    evictAisVessel(_aisStreamVessels.keys().next().value);
   return true;
 }
 

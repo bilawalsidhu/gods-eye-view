@@ -6,7 +6,7 @@ import { observation, setupVesselLayer } from './vesselLayerFixture.mjs';
 import { createGroundFloor } from '../../services/groundFloor.js';
 import { vesselSnapshot } from '../../sources/live/vessels.js';
 import { toLonLatH } from '../../geo/ellipsoid.js';
-import { VESSEL_LIFT_M } from './policy.js';
+import { STATION_FLOOR_MAX_REFUSALS, VESSEL_LIFT_M } from './policy.js';
 
 /** The real ground-floor service over a terrain whose heights the test sets. */
 function scriptedGround() {
@@ -229,7 +229,7 @@ test("a SAR aircraft's trail is drawn at its altitude, and its unknown past is l
       observedAtMs,
     });
   const tracks = [];
-  const { layer, icons, log, refresh } = await setupVesselLayer(
+  const { layer, icons, log, refresh, drawFrame } = await setupVesselLayer(
     [aircraft(500, 54.5, 450)],
     {
       track: (reference) => {
@@ -256,9 +256,12 @@ test("a SAR aircraft's trail is drawn at its altitude, and its unknown past is l
   // The Cockpit reads its altitude too.
   near(layer.getCockpitSubject().markHeightM, 480, 'cockpit mark');
   near(layer.getCockpitSubject().seaSurfaceHeightM, 480, 'cockpit surface');
-  // A fix with no altitude adds no vertex.
+  // A fix with no altitude adds no vertex, and no head runs down from the
+  // last airborne vertex to where it is drawn now.
   await refresh([aircraft(700, 54.6, null)], 700);
   assert.equal(log.trail.length, 2);
+  drawFrame();
+  assert.equal(log.head, null);
 });
 
 test("a vessel's trail still splices its track on the sea", async () => {
@@ -274,4 +277,109 @@ test("a vessel's trail still splices its track on the sea", async () => {
   assert.equal(layer.selectById('366000002'), true);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(log.trail.length, 3);
+});
+
+/** A camera port that follows what it is given. */
+const followingCamera = () => ({
+  followed: null,
+  follow(target) {
+    this.followed = target;
+  },
+  cancelFlight() {},
+  pose: () => null,
+});
+
+test('a share link names a station whose ground is not known: it is restored once the ground is, never at sea level', async () => {
+  const ground = scriptedGround();
+  const camera = followingCamera();
+  const station = (latitude, observedAtMs) =>
+    observation('002320001', {
+      type: 'Coast Station',
+      speedMps: 0,
+      latitude,
+      observedAtMs,
+    });
+  const { layer, refresh } = await setupVesselLayer([station(54.5, 500)], {
+    groundFloor: ground.groundFloor,
+    camera,
+  });
+  const restore = { origin: 'share-restore' };
+  // Not selected or followed while it is not drawn: the restore asks again.
+  assert.equal(layer.selectById('002320001', restore), false);
+  assert.equal(layer.trackById('002320001', restore), false);
+  assert.equal(layer.getSelectedInfo(), null);
+  assert.equal(camera.followed, null);
+  ground.set(54.5, 10.2, 120);
+  layer.testing._runVisibilityPassForTest(true);
+  assert.equal(layer.trackById('002320001', restore), true);
+  near(heightOf(camera.followed.position()), 120 + VESSEL_LIFT_M, 'followed');
+  near(heightOf(layer.getSelectedFix().position), 120 + VESSEL_LIFT_M, 'fix');
+  // It reports from ground not known yet: nothing hands out a sea-level
+  // stand-in for it.
+  await refresh([station(54.8, 600)], 600);
+  assert.equal(layer.getSelectedInfo()?.id, '002320001');
+  assert.equal(camera.followed.position(), null);
+  assert.equal(layer.getSelectedFix(), null);
+  assert.equal(layer.getCockpitSubject(), null);
+});
+
+test('a station has no trail: no seed, no track, no live vertices, no head', async () => {
+  const ground = scriptedGround();
+  ground.set(54.5, 10.2, 120);
+  ground.set(54.51, 10.2, 120);
+  const tracks = [];
+  const station = (latitude, observedAtMs) =>
+    observation('002320001', {
+      type: 'Coast Station',
+      speedMps: 0,
+      latitude,
+      observedAtMs,
+    });
+  const { layer, log, refresh, drawFrame } = await setupVesselLayer(
+    [station(54.5, 500)],
+    {
+      groundFloor: ground.groundFloor,
+      track: (reference) => {
+        tracks.push(reference);
+        return [{ latitude: 54.4, longitude: 10.2, observedAtMs: 300 }];
+      },
+    },
+  );
+  assert.equal(layer.selectById('002320001'), true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(tracks, [], 'its track is not asked for');
+  assert.deepEqual(log.trail, []);
+  // Its position corrected a kilometre north: still no trail.
+  await refresh([station(54.51, 600)], 600);
+  assert.deepEqual(log.trail, []);
+  drawFrame();
+  assert.equal(log.head ?? null, null);
+});
+
+test('a station cell whose tiles reading the gate keeps refusing is given up after STATION_FLOOR_MAX_REFUSALS tries', async () => {
+  const ground = scriptedGround();
+  ground.set(54.5, 10.2, 50);
+  const asked = [];
+  // Every probe is refused against the known bare earth.
+  const meshFloor = {
+    sampleMeshFloorCells(viewer, points, { refused } = {}) {
+      asked.push(...points);
+      refused?.push(...points);
+    },
+  };
+  const station = (observedAtMs) =>
+    observation('002320001', {
+      type: 'Coast Station',
+      speedMps: 0,
+      observedAtMs,
+    });
+  const { icons, refresh } = await setupVesselLayer([station(500)], {
+    groundFloor: ground.groundFloor,
+    meshFloor,
+  });
+  for (let poll = 1; poll <= STATION_FLOOR_MAX_REFUSALS + 2; poll++)
+    await refresh([station(500 + poll * 100)], 500 + poll * 100);
+  assert.equal(asked.length, STATION_FLOOR_MAX_REFUSALS);
+  // It keeps the bare earth.
+  near(heightOf(icons.item('002320001').pos), 50 + VESSEL_LIFT_M, 'bare earth');
 });

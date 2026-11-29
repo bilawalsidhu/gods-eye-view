@@ -72,6 +72,10 @@ export const TRAIL_HEIGHT_M = 3;
 
 export const VESSEL_LIFT_M = 3;
 
+/** @constant {number} Probes the mesh gate may refuse in a station's ground
+ *  cell before the layer stops offering that cell to the mesh sampler. */
+export const STATION_FLOOR_MAX_REFUSALS = 3;
+
 /** Combined cap on trail vertices (server backfill + live accumulation). */
 
 export const TRAIL_MAX_POINTS = 400;

@@ -2,6 +2,7 @@
 // snapshot the test can replace, with spies on the HUD and the overlay host.
 import { createVesselLayer } from './index.js';
 import { createVesselIconBook } from './iconBook.js';
+import { bindRenderer } from '../../render/rendererOf.js';
 
 const noop = () => {};
 
@@ -28,13 +29,35 @@ export const north = (nm) => 54.5 + nm / 60;
  * `groundFloor`: the drawn ground (src/services/groundFloor.js), or none;
  * `meshFloor`: the drawn 3D tiles' sampler, or none. `track(reference)`: the
  * source's track samples for a vessel, or none. `log.trail` is the trail's
- * last drawn body.
+ * last drawn body and `log.head` its last drawn head; `drawFrame()` runs the
+ * handlers the layer put on the frame's `preRender`. `camera`: the viewer's
+ * camera port (one that follows: `follow`, `followed`, `cancelFlight`), or
+ * none.
  */
 export async function setupVesselLayer(
   fleet,
-  { panel = null, groundFloor = null, meshFloor = null, track = null } = {},
+  {
+    panel = null,
+    groundFloor = null,
+    meshFloor = null,
+    track = null,
+    camera = null,
+  } = {},
 ) {
-  const log = { hud: [], entries: [], trail: [] };
+  const log = { hud: [], entries: [], trail: [], head: null };
+  // A viewer whose frame port runs the layer's preRender work on drawFrame.
+  const viewer = {};
+  const preRender = new Set();
+  bindRenderer(viewer, {
+    ...(camera && { camera }),
+    frame: {
+      on(name, handler) {
+        if (name !== 'preRender') return noop;
+        preRender.add(handler);
+        return () => preRender.delete(handler);
+      },
+    },
+  });
   let current = fleet;
   let at = 500;
   const layer = createVesselLayer({
@@ -66,6 +89,9 @@ export async function setupVesselLayer(
         createTrail: () => ({
           setPositions: (positions) => {
             log.trail = positions;
+          },
+          setHead: (positions) => {
+            log.head = positions;
           },
           clear: noop,
           destroy: noop,
@@ -100,7 +126,7 @@ export async function setupVesselLayer(
   });
   const icons = createVesselIconBook();
   layer.testing._setVesselStateForTest({
-    viewer: {},
+    viewer,
     icons,
     interactionKeyTarget: new EventTarget(),
     panel,
@@ -130,10 +156,14 @@ export async function setupVesselLayer(
     layer.testing._updateVesselCardsForTest([]);
     return (log.entries.at(-1) ?? []).map((entry) => entry.id);
   };
+  const drawFrame = () => {
+    for (const handler of [...preRender]) handler();
+  };
   return {
     layer,
     icons,
     log,
+    drawFrame,
     refresh,
     publishedCards,
     record: (id) => layer.testing._vesselRecordForTest(id),

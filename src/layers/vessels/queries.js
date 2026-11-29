@@ -45,6 +45,9 @@ export function createQueries({
 
   /** Whether the map shows `record`: its category is not hidden by the row's toggles. */
   const shown = (record) => components.rendering.categoryShown(record);
+  // A station whose ground has not arrived is not drawn anywhere yet.
+  const groundPending = (record) =>
+    components.rendering.getVisual?.(record)?.groundUnknown === true;
 
   /** A radar contact's colour: what it is when it is not a vessel, else its ship type's. */
   function radarColor(record) {
@@ -661,7 +664,8 @@ export function createQueries({
      *   link's vessel, selected even when its category is hidden, as the
      *   vessel it was made with stays drawn.
      * @returns {boolean} True if a matching vessel was selected; false for a
-     *   vessel of a hidden category otherwise.
+     *   vessel of a hidden category otherwise, and for a station whose
+     *   ground is not known yet (a share link's restore asks again).
      */
     selectById(id, { origin = 'programmatic' } = {}) {
       if (id === null || id === undefined) return false;
@@ -670,6 +674,7 @@ export function createQueries({
       const record = recordFor(target);
       if (!record || (!shown(record) && origin !== 'share-restore'))
         return false;
+      if (groundPending(record)) return false;
       components.selection.selectVessel(record);
       return true;
     },
@@ -682,13 +687,15 @@ export function createQueries({
      * @param {{origin?: string}} [options] `origin: 'share-restore'`: a share
      *   link's vessel, followed even when its category is hidden.
      * @returns {boolean} True if the camera follows the vessel; false for a
-     *   vessel of a hidden category otherwise.
+     *   vessel of a hidden category otherwise, and for a station whose
+     *   ground is not known yet.
      */
     trackById(id, { origin = 'programmatic' } = {}) {
       if (id === null || id === undefined || !state.feed.enabled) return false;
       const record = recordFor(String(id).trim());
       if (!record || (!shown(record) && origin !== 'share-restore'))
         return false;
+      if (groundPending(record)) return false;
       if (state.selectedRecord?.id !== record.id)
         components.selection.selectVessel(record);
       return components.selection.followSelected();
@@ -759,12 +766,13 @@ export function createQueries({
      *   (the height of what it stands on or flies at: the local geoid for a
      *   vessel, a station's ground, a SAR aircraft's altitude) and
      *   `markHeightM` (the height the sprite is drawn at), or null when the
-     *   layer is off or nothing is selected.
+     *   layer is off, nothing is selected or it is a station whose ground
+     *   is not known yet.
      */
     getCockpitSubject() {
       if (!state.feed.enabled) return null;
       const info = vesselCockpitInfo(state.selectedRecord);
-      if (!info) return null;
+      if (!info || groundPending(state.selectedRecord)) return null;
       // The surface under it and its mark's height as the layer draws it: a
       // station's ground, a SAR aircraft's reported altitude, else the sea.
       const record = state.selectedRecord;

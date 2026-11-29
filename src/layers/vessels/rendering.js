@@ -22,6 +22,7 @@ import { poseSignature } from '../../render/camera/poseSignature.js';
 import { createVesselIconBook } from './iconBook.js';
 import {
   VESSEL_LIFT_M,
+  STATION_FLOOR_MAX_REFUSALS,
   DEFAULT_RENDER_ROWS,
   DEFAULT_ACTIVE_LABELS,
   VISIBILITY_UPDATE_MS,
@@ -177,10 +178,12 @@ export function createRendering({
   }
 
   /** Where a record's icon is drawn: its row holds at the visual position
-   * (brought up to the time drawn while the renderer moves the icons). */
+   * (brought up to the time drawn while the renderer moves the icons); null
+   * for a station whose ground is not known, which is not drawn. */
   function iconPosition(record) {
     readVesselNow(record);
-    return getVisual(record).position;
+    const visual = getVisual(record);
+    return visual.groundUnknown === true ? null : visual.position;
   }
 
   /**
@@ -190,6 +193,7 @@ export function createRendering({
    */
   function drawnPositionNow(record) {
     const visual = getVisual(record);
+    if (visual.groundUnknown === true) return null;
     if (!segmentsOn() || !visual.position) return visual.position;
     return (
       state.icons?.position(visual.iconId, vesselState.worldNow()) ??
@@ -336,11 +340,17 @@ export function createRendering({
     return anchorAt(record.lat, record.lon, liftM, record);
   }
 
+  /** @type {Map<string, number>} Station cell → probes the mesh gate refused. */
+  const stationFloorRefusals = new Map();
+  const stationCellKey = (lat, lon) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
+
   /**
    * Offer the drawn 3D tiles' sampler (`meshFloor`) the cells of the stations
    * that have no reading of them yet, once a poll, so a station stands on the
    * tiles rather than on the bare earth under them. Its own icons are seen
-   * through.
+   * through. A cell whose reading the gate has refused
+   * STATION_FLOOR_MAX_REFUSALS times is not offered again: its stations
+   * keep the bare earth.
    */
   function sampleStationGround() {
     const sample = services.meshFloor?.sampleMeshFloorCells;
@@ -353,6 +363,11 @@ export function createRendering({
       const lat = visual.drawnLat ?? record.lat;
       const lon = visual.drawnLon ?? record.lon;
       if (groundFloor.cachedMeshFloor(lat, lon) != null) continue;
+      if (
+        (stationFloorRefusals.get(stationCellKey(lat, lon)) ?? 0) >=
+        STATION_FLOOR_MAX_REFUSALS
+      )
+        continue;
       points.push({ lat, lon });
     }
     if (!points.length) return;
@@ -362,11 +377,17 @@ export function createRendering({
     } catch {
       return;
     }
+    const refused = [];
     sample(state.viewer, points, {
       sets: [iconSet?.id].filter(Boolean),
       viewerLat: pose?.lat,
       viewerLon: pose?.lon,
+      refused,
     });
+    for (const { lat, lon } of refused) {
+      const key = stationCellKey(lat, lon);
+      stationFloorRefusals.set(key, (stationFloorRefusals.get(key) ?? 0) + 1);
+    }
   }
 
   /**
@@ -2014,6 +2035,7 @@ export function createRendering({
     trailVertexAt,
     sampleStationGround,
     isAirborneMark: (record) => recordClass(record).kind === 'aircraft',
+    isGroundStation: onGround,
     applyCategoryVisibility,
     installRuntime,
     updateVisibility,

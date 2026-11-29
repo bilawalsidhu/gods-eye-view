@@ -11,13 +11,13 @@
   coast stations, platforms and navigation aids are no longer drawn as ships:
   they get no ship model, are left out of vessel counts, and draw as the
   existing ground-station mast or buoy. A coast station stands on the drawn
-  ground (the 3D tiles on the photoreal stack), and is not drawn until that
-  ground is known. MMSIs that AISStream sends as a number get their leading zeros back,
-  so a `00` station is known; a `111` search-and-rescue aircraft draws as the
-  turboprop glyph at its reported altitude, with its trail at that altitude,
-  and a `970`/`972`/`974` distress beacon as a red buoy. The server keeps at
-  most a tenth of its cache as stations, and a full cache drops a station
-  before any ship (Denis Groshev, @ZloyS, #1985).
+  ground (the 3D tiles on the photoreal stack), has no trail, and is not
+  drawn, nor restored from a share link, until that ground is known. MMSIs
+  that AISStream sends as a number get their leading zeros back, so a `00`
+  station is known; a `111` search-and-rescue aircraft draws as the turboprop
+  glyph at its reported altitude, with its trail at that altitude, and a
+  `970`/`972`/`974` distress beacon as a red buoy. The server keeps at most
+  5,000 stations, a tenth of its cache (Denis Groshev, @ZloyS, #1985).
 - Draw offshore platforms, rigs and fixed offshore structures as fixed marks
   under Other: the aids' buoy, with no model except the special-mark buoy for
   the aid types that also mark wind farms. Lightships, light vessels and

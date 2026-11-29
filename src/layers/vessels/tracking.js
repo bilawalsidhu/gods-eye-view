@@ -43,17 +43,19 @@ export function createTracking({
   /**
    * Build a slightly lifted trail vertex for a vessel record — raised
    * TRAIL_HEIGHT_M above what its icon is drawn over (the sea surface, a
-   * station's ground, a SAR aircraft's reported altitude; `trailVertexAt`)
-   * to avoid z-fighting.
+   * SAR aircraft's reported altitude; `trailVertexAt`) to avoid z-fighting.
    * @param {Object} record - Vessel record with lat/lon.
    * @returns {{x: number, y: number, z: number}|null} Lifted ECEF position;
-   *   null without a fix, or where its height is not known.
+   *   null without a fix, for a station (which has no trail), or where its
+   *   height is not known.
    */
 
   function vesselTrailPosition(record) {
     if (!Number.isFinite(record?.lat) || !Number.isFinite(record?.lon))
       return null;
-    // A station or SAR aircraft: over its ground or at its altitude.
+    // A station stands still: it has no trail.
+    if (components.rendering.isGroundStation?.(record)) return null;
+    // A SAR aircraft: at its altitude.
     if (components.rendering.overGround?.(record))
       return components.rendering.trailVertexAt(record, TRAIL_HEIGHT_M);
     const heightM = components.queries.vesselDatumHeightM(
@@ -120,6 +122,8 @@ export function createTracking({
         findFrame(state.viewer)?.on('preRender', drawSelectedVesselTrail) ??
         null;
     drawTrailBody();
+    // A station has no trail: its track is not asked for.
+    if (components.rendering.isGroundStation?.(record)) return;
     backfillVesselTrail(record.id, state.trailBackfillToken, record.reference);
   }
 
@@ -138,6 +142,7 @@ export function createTracking({
     state.trailAbort = new AbortController();
     state.trailBackfillToken += 1;
     drawSelectedVesselTrail();
+    if (components.rendering.isGroundStation?.(record)) return;
     backfillVesselTrail(record.id, state.trailBackfillToken, record.reference, {
       replace: true,
     });
@@ -171,6 +176,13 @@ export function createTracking({
   function trailHeadPositions() {
     const record = state.selectedRecord;
     if (!record || record.id !== state.trailId || state.trailBodyCount < 1)
+      return null;
+    // A SAR aircraft with no altitude now is drawn at the vessels' height:
+    // no line runs down to it from its last airborne vertex.
+    if (
+      components.rendering.isAirborneMark?.(record) &&
+      !Number.isFinite(record.altitudeM)
+    )
       return null;
     // Where its icon is drawn now (the renderer's, while it moves the icons).
     const at = components.rendering.drawnPositionNow(record);
@@ -233,9 +245,14 @@ export function createTracking({
       return;
     if (state.trailId !== id) return;
     // A SAR aircraft's track holds no altitude: its past is not drawn as a
-    // path along the sea, so its trail is what it reported live.
+    // path along the sea, so its trail is what it reported live. A station
+    // has no trail at all.
     const selected = state.selectedRecord;
-    if (selected?.id === id && components.rendering.isAirborneMark?.(selected))
+    if (
+      selected?.id === id &&
+      (components.rendering.isAirborneMark?.(selected) ||
+        components.rendering.isGroundStation?.(selected))
+    )
       samples = [];
 
     const older = [];
