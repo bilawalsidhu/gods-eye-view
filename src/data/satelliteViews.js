@@ -69,8 +69,8 @@ export const SATELLITE_SUBJECT_BASE_PX = Object.freeze({
   imaging: 20,
   probes: 18,
   starlink: 16,
-  debrisRB: 16,
-  debrisFrag: 16,
+  debrisRB: 14,
+  debrisFrag: 14,
 });
 
 /** One frozen image ref per subject, so equal refs share object identity. */

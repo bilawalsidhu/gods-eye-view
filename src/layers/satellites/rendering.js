@@ -333,23 +333,23 @@ export function createRendering({
     _markDirty(noradId);
   }
 
-  /** Compose a dot's style colour with independent focus, station-fade and sprite-fade factors. */
+  /** Compose a dot's style colour with independent focus, station, and sprite-fade factors. */
   function _applyPointAlpha(noradId, point) {
     const base = point._baseColor ?? point.color;
     const baseOutline = point._baseOutline ?? point.outlineColor;
     const focusFactor = point._focusAlpha ?? 1;
     const stationFactor = point._stationAlphaFactor ?? 1;
     const spriteFactor = point._spriteAlphaFactor ?? 1;
-    const combinedMod = stationFactor * spriteFactor;
-    const fillFactor = focusFactor * combinedMod;
+    const fadeFactor = stationFactor * spriteFactor;
+    const fillFactor = focusFactor * fadeFactor;
     if (base)
       point.color =
         fillFactor === 1 ? base : withAlpha(base, (base[3] ?? 1) * fillFactor);
     if (baseOutline)
       point.outlineColor =
-        combinedMod === 1
+        fadeFactor === 1
           ? baseOutline
-          : withAlpha(baseOutline, (baseOutline[3] ?? 1) * combinedMod);
+          : withAlpha(baseOutline, (baseOutline[3] ?? 1) * fadeFactor);
     _markDirty(noradId);
   }
 
@@ -381,6 +381,44 @@ export function createRendering({
     return layerState._points.get(noradId)?._focusAlpha ?? 1;
   }
 
+  /** Compose tracked dot fill, outline, and size from independent ring and station-fade factors. */
+  function _applyTrackedDotStyle() {
+    if (!trackedDot) return;
+    const stationAlpha = trackedDot.alphaFactor ?? 1;
+    const ring = trackedDot.ring;
+    const ringFill = ring ? ring.fillAlpha : 1;
+    const ringOutline = ring ? ring.outlineAlpha : 1;
+    const fillFactor = ringFill * stationAlpha;
+    const outlineFactor = ringOutline * stationAlpha;
+    const nextPx = ring ? ring.pixelSize : TRACKED_DOT.pixelSize;
+    const base =
+      trackedDot.baseColor ?? trackedSolidColor ?? trackedDot.item.color;
+    const baseOutline = trackedDot.baseOutline ?? TRACKED_DOT.outlineColor;
+    const nextColorAlpha = (base?.[3] ?? 1) * fillFactor;
+    const nextOutlineAlpha = (baseOutline?.[3] ?? 1) * outlineFactor;
+    if (
+      trackedDot.item.pixelSize === nextPx &&
+      Math.abs((trackedDot.item.color?.[3] ?? 1) - nextColorAlpha) < 0.005 &&
+      Math.abs((trackedDot.item.outlineColor?.[3] ?? 1) - nextOutlineAlpha) <
+        0.005
+    ) {
+      return;
+    }
+    trackedDot.item.pixelSize = nextPx;
+    trackedDot.item.color = base
+      ? fillFactor >= 0.995
+        ? base
+        : withAlpha(base, nextColorAlpha)
+      : [1, 1, 1, fillFactor];
+    trackedDot.item.outlineColor = baseOutline
+      ? outlineFactor >= 0.995
+        ? baseOutline
+        : withAlpha(baseOutline, nextOutlineAlpha)
+      : TRACKED_DOT.outlineColor;
+    trackedDot.item.outlineWidth = TRACKED_DOT.outlineWidth;
+    if (trackedDot.drawn) sets?.tracked.upsert([trackedDot.item]);
+  }
+
   /**
    * Crossfade the tracked satellite's dot between a hollow white ring around
    * its view sprite (`{pixelSize, fillAlpha, outlineAlpha}`) and its normal solid dot (`null`).
@@ -391,30 +429,28 @@ export function createRendering({
       return;
     }
     if (ring) {
-      trackedDot.ring = {
-        pixelSize: ring.pixelSize,
-        fillAlpha:
-          ring.fillAlpha <= 0
-            ? 0
-            : ring.fillAlpha >= 1
-              ? 1
-              : (ring.fillAlpha ?? 0),
-        outlineAlpha:
-          ring.outlineAlpha === undefined
+      const fillAlpha =
+        ring.fillAlpha <= 0
+          ? 0
+          : ring.fillAlpha >= 1
             ? 1
-            : ring.outlineAlpha <= 0
-              ? 0
-              : ring.outlineAlpha >= 1
-                ? 1
-                : ring.outlineAlpha,
-      };
+            : (ring.fillAlpha ?? 0);
+      const outlineAlpha =
+        ring.outlineAlpha === undefined
+          ? 1
+          : ring.outlineAlpha <= 0
+            ? 0
+            : ring.outlineAlpha >= 1
+              ? 1
+              : ring.outlineAlpha;
+      trackedDot.ring = { pixelSize: ring.pixelSize, fillAlpha, outlineAlpha };
       trackedRingActive = true;
-      _applyTrackedDotStyle();
-    } else if (trackedRingActive || trackedDot.ring) {
+    } else {
+      if (!trackedRingActive && !trackedDot.ring) return;
       trackedRingActive = false;
       trackedDot.ring = null;
-      _applyTrackedDotStyle();
     }
+    _applyTrackedDotStyle();
   }
 
   /** Position and epoch of the tracked dot as drawn this frame, or null. */
@@ -492,42 +528,6 @@ export function createRendering({
     point._stationAlphaFactor = clamped;
     _applyPointAlpha(noradId, point);
     return true;
-  }
-
-  /** Compose the tracked dot's size, fill and outline from base colour, ring and station fade. */
-  function _applyTrackedDotStyle() {
-    if (!trackedDot) return;
-    const ring = trackedDot.ring ?? null;
-    const stationAlpha = trackedDot.alphaFactor ?? 1;
-    const nextPx = ring ? ring.pixelSize : TRACKED_DOT.pixelSize;
-    const fillFactor = (ring ? ring.fillAlpha : 1) * stationAlpha;
-    const outlineFactor = (ring ? ring.outlineAlpha : 1) * stationAlpha;
-    const base =
-      trackedDot.baseColor ?? trackedSolidColor ?? trackedDot.item.color;
-    const baseOutline = trackedDot.baseOutline ?? TRACKED_DOT.outlineColor;
-    const nextColorAlpha = (base?.[3] ?? 1) * fillFactor;
-    const nextOutlineAlpha = (baseOutline?.[3] ?? 1) * outlineFactor;
-    if (
-      trackedDot.item.pixelSize === nextPx &&
-      Math.abs((trackedDot.item.color?.[3] ?? 1) - nextColorAlpha) < 0.005 &&
-      Math.abs((trackedDot.item.outlineColor?.[3] ?? 1) - nextOutlineAlpha) <
-        0.005
-    ) {
-      return;
-    }
-    trackedDot.item.pixelSize = nextPx;
-    trackedDot.item.color = base
-      ? fillFactor >= 0.995
-        ? base
-        : withAlpha(base, nextColorAlpha)
-      : [1, 1, 1, fillFactor];
-    trackedDot.item.outlineColor = baseOutline
-      ? outlineFactor >= 0.995
-        ? baseOutline
-        : withAlpha(baseOutline, nextOutlineAlpha)
-      : TRACKED_DOT.outlineColor;
-    trackedDot.item.outlineWidth = TRACKED_DOT.outlineWidth;
-    if (trackedDot.drawn) sets?.tracked.upsert([trackedDot.item]);
   }
 
   /** Scale the tracked satellite dot's opacity by `factor` in `[0, 1]`. */

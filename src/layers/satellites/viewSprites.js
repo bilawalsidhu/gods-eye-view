@@ -21,7 +21,6 @@ import { reckonEarthFixed } from './motion.js';
 import {
   ISS_COMPANION_RADIUS_M,
   ISS_MODEL_MAX_DISTANCE_M,
-  ISS_MODEL_MIN_PX,
   ISS_NORAD,
   ORBIT_RECKON_LIMIT_MS,
   STATIONS,
@@ -32,20 +31,25 @@ import { modelFor } from './stationModels.js';
 /** Station sprite outer range (metres): dot crossfades to sprite over [4000, 3000 km]. */
 export const STATION_SPRITE_MAX_M = 4_000_000;
 export const STATION_SPRITE_FULL_M = 3_000_000;
-/** Station sprite target size (CSS px) as it meets the 3D GLB at 1,500 km. */
-export const STATION_HANDOFF_SPRITE_PX = ISS_MODEL_MIN_PX;
+/** Station sprite target size (CSS px) as it meets the 3D GLB at 1,500 km (native 64 px cell). */
+export const STATION_HANDOFF_SPRITE_PX = 64;
 /** Upper CSS px cap for a station sprite when its 3D GLB is absent/failed up close. */
 const MAX_STATION_FALLBACK_PX = 256;
-/** Station ISS red-to-cream colour blend band (metres) ahead of the 1,500 km GLB handoff. */
-export const ISS_TINT_NEAR_M = ISS_MODEL_MAX_DISTANCE_M;
-export const ISS_TINT_FAR_M = 2_000_000;
+/** Tracked station hollow white ring fade band (metres) ahead of the 1,500 km GLB takeover. */
+const STATION_RING_FADE_FAR_M = 2_000_000;
 
 /** Nearby payload (`imaging`, `telecom`, `probes`) sprite distance band (metres). */
 export const NEARBY_PAYLOAD_MAX_M = 2_500_000;
 export const NEARBY_PAYLOAD_FULL_M = 2_000_000;
-/** Nearby dense (`starlink`, `debris`) sprite distance band (metres) to avoid visual soup. */
-export const NEARBY_DENSE_MAX_M = 300_000;
-export const NEARBY_DENSE_FULL_M = 240_000;
+/** Nearby Starlink sprite distance band (metres): visible as crisp silhouettes below 1,000 km. */
+export const NEARBY_STARLINK_MAX_M = 1_000_000;
+export const NEARBY_STARLINK_FULL_M = 800_000;
+/** Nearby debris sprite distance band (metres) to avoid high-altitude visual soup. */
+export const NEARBY_DEBRIS_MAX_M = 300_000;
+export const NEARBY_DEBRIS_FULL_M = 240_000;
+/** Alias for the tightest dense distance floor (debris + payload growth near stop). */
+export const NEARBY_DENSE_MAX_M = NEARBY_DEBRIS_MAX_M;
+export const NEARBY_DENSE_FULL_M = NEARBY_DEBRIS_FULL_M;
 
 /** Maximum nearby non-station sprites drawn simultaneously. */
 export const NEARBY_SPRITE_BUDGET = 48;
@@ -62,11 +66,19 @@ export const MAX_SPRITE_PX = 64;
 export const BUDGET_DISSOLVE_MS = 220;
 export const STATION_HANDOFF_DISSOLVE_MS = 300;
 
-/** Tracked sprite scale multiplier and white-mix weight. */
+/** Tracked sprite scale multiplier and sprite-only white-mix weights for dark-globe legibility. */
 export const TRACKED_SPRITE_SCALE = 1.25;
 export const TRACKED_TINT_WHITE_MIX = 0.4;
+export const SPRITE_TINT_WHITE_MIX = Object.freeze({
+  starlink: 0.6,
+  debris: 0.5,
+  default: 0.3,
+});
+/** Non-station follow minimum camera range floor (metres). */
+const FOLLOW_MIN_RANGE_FLOOR_M = 150;
+/** Ratio of camera range to sprite world quad size at which a 64 px sprite reaches native 1:1 on a 1000 px 60° FOV viewport. */
+const FOLLOW_NATIVE_64PX_RANGE_FACTOR = 13.5;
 
-const ISS_RED = Object.freeze([1, 0.267, 0.267, 1]);
 const STATION_CREAM = Object.freeze([1, 0.965, 0.898, 1]);
 const IR_STYLES = new Set(['surveillance', 'thermal', 'nvg']);
 const SMOOTH_MAX_K_PX = 8;
@@ -176,9 +188,30 @@ export function satelliteVelocityCourseDeg(positionEcef, velocityEcefAxes) {
 }
 
 /**
+ * CSS pixel `minPixelSize` for a station's 3D GLB at its 1,500 km handoff so
+ * the model's rendered bounding sphere matches the 64 CSS px view sprite 1:1
+ * (accounting for the view sheet's orthographic `fill = 0.78` and the ratio of
+ * the GLB's runtime bounding radius to its bake radius).
+ * @param {number} noradId
+ * @returns {number}
+ */
+export function stationHandoffModelPx(noradId) {
+  const subject = satelliteViewSubject({ noradId });
+  const meta = satelliteViewMeta(subject);
+  const radiusRatio =
+    meta?.renderRadiusM > 0 && meta?.radiusM > 0
+      ? meta.renderRadiusM / meta.radiusM
+      : 1;
+  // Cesium scales `minimumPixelSize` by the model's full bounding-sphere
+  // diameter (slightly looser than the rendered solar-array span), so 0.88×
+  // of the 64 px sprite matches the painted silhouette 1:1 across 1,500 km.
+  return Math.round(STATION_HANDOFF_SPRITE_PX * 0.88 * radiusRatio);
+}
+
+/**
  * Compute drawn CSS pixel size for a satellite view sprite.
  * Stations grow from `dotDrawnPx * 1.3` at 4,000 km to `STATION_HANDOFF_SPRITE_PX`
- * (`72` px, matching `ISS_MODEL_MIN_PX`) at 1,500 km, easing out the tracked
+ * (`64` px, native cell resolution) at 1,500 km, easing out the tracked
  * scale boost across `[3,000 → 1,500 km]` so tracked and untracked stations
  * meet the 3D GLB at the same size.
  * @param {{subject: string, distanceM: number, tracked?: boolean,
@@ -222,14 +255,16 @@ export function satelliteSpriteSizePx({
       px *= trackedBoost;
     }
     // If the 3D GLB is absent/failed inside 1,500 km, allow perspective growth
-    // so close flybys continue expanding naturally past the 72 px handoff size.
+    // using the orthographic sheet's true diameter (`2 * radiusM / fill`) so
+    // close flybys expand at real physical scale.
     if (
       distanceM < ISS_MODEL_MAX_DISTANCE_M &&
-      meta?.spanM > 0 &&
+      (meta?.radiusM > 0 || meta?.spanM > 0) &&
       Number.isFinite(mpp) &&
       mpp > 0
     ) {
-      const quadM = meta.spanM / (SATELLITE_VIEWS.fill || 0.78);
+      const diameterM = meta.radiusM > 0 ? 2 * meta.radiusM : meta.spanM;
+      const quadM = diameterM / (SATELLITE_VIEWS.fill || 0.78);
       const truePx = quadM / mpp;
       px = smoothMax(px, truePx, SMOOTH_MAX_K_PX);
     }
@@ -259,35 +294,35 @@ export function satelliteSpriteSizePx({
 /**
  * Compute sprite RGBA tint `[r, g, b, 1]`.
  * - `irBoost`: pure white `[1, 1, 1, 1]`.
- * - ISS: mixes hero red `#ff4444` to cream `#fff6e5` over `[2,000 → 1,500 km]`
- *   so the station meets its untinted GLB with no colour jump.
- * - Tracked: mixes 40% toward white for legibility inside its hollow ring.
- * @param {{noradId: number, baseColor: readonly number[], distanceM: number,
- *   tracked?: boolean, irBoost?: boolean}} input
+ * - ISS: warm cream `#fff6e5` across its entire sprite band (`4,000 → 1,500 km`)
+ *   so the station matches its untinted 3D GLB with zero mid-zoom colour shift.
+ * - Other classes: mixes class colour toward white (stronger on Starlink/debris
+ *   and tracked satellites) so shaded silhouettes read cleanly over dark oceans
+ *   and night hemispheres while dots keep their original palette.
+ * @param {{noradId: number, baseColor: readonly number[], distanceM?: number,
+ *   satelliteClass?: string|null, tracked?: boolean, irBoost?: boolean}} input
  * @returns {[number, number, number, number]}
  */
 export function satelliteSpriteColor({
   noradId,
   baseColor,
-  distanceM,
+  satelliteClass = null,
   tracked = false,
   irBoost = false,
 }) {
   if (irBoost) return [1, 1, 1, 1];
+  if (noradId === ISS_NORAD) {
+    return [STATION_CREAM[0], STATION_CREAM[1], STATION_CREAM[2], 1];
+  }
   let r = baseColor?.[0] ?? 1;
   let g = baseColor?.[1] ?? 1;
   let b = baseColor?.[2] ?? 1;
-  if (noradId === ISS_NORAD) {
-    const w = logDistanceWeight(ISS_TINT_NEAR_M, ISS_TINT_FAR_M, distanceM);
-    r = ISS_RED[0] + (STATION_CREAM[0] - ISS_RED[0]) * w;
-    g = ISS_RED[1] + (STATION_CREAM[1] - ISS_RED[1]) * w;
-    b = ISS_RED[2] + (STATION_CREAM[2] - ISS_RED[2]) * w;
-  }
-  if (tracked) {
-    r += (1 - r) * TRACKED_TINT_WHITE_MIX;
-    g += (1 - g) * TRACKED_TINT_WHITE_MIX;
-    b += (1 - b) * TRACKED_TINT_WHITE_MIX;
-  }
+  const classMix =
+    SPRITE_TINT_WHITE_MIX[satelliteClass] ?? SPRITE_TINT_WHITE_MIX.default;
+  const mix = tracked ? Math.max(classMix, TRACKED_TINT_WHITE_MIX) : classMix;
+  r += (1 - r) * mix;
+  g += (1 - g) * mix;
+  b += (1 - b) * mix;
   return [r, g, b, 1];
 }
 
@@ -310,10 +345,17 @@ export function satelliteSpriteDistanceWeight({
       distanceM,
     );
   }
-  if (satelliteClass === 'starlink' || satelliteClass === 'debris') {
+  if (satelliteClass === 'starlink') {
     return logDistanceWeight(
-      NEARBY_DENSE_FULL_M,
-      NEARBY_DENSE_MAX_M,
+      NEARBY_STARLINK_FULL_M,
+      NEARBY_STARLINK_MAX_M,
+      distanceM,
+    );
+  }
+  if (satelliteClass === 'debris') {
+    return logDistanceWeight(
+      NEARBY_DEBRIS_FULL_M,
+      NEARBY_DEBRIS_MAX_M,
       distanceM,
     );
   }
@@ -400,6 +442,8 @@ export function createSatelliteViewSprites({
   let shown = true;
   /** Active sprite records by NORAD id. */
   const active = new Map();
+  /** Stations whose 3D GLB was active on the previous update (for seamless zoom-out & dot suppression). */
+  const prevGlbActive = new Set();
   /** Cached per-frame ISS sprite CSS px (for persistent ambient label gap). */
   let issSpritePx = null;
   let lastIssGapPx = DEFAULT_ISS_LABEL_GAP_PX;
@@ -481,6 +525,12 @@ export function createSatelliteViewSprites({
       }
       active.clear();
     }
+    if (prevGlbActive.size) {
+      for (const noradId of prevGlbActive) {
+        parts.rendering?._setPointAlpha?.(noradId, 1);
+      }
+      prevGlbActive.clear();
+    }
     parts.rendering?._setTrackedDotRing?.(null);
     issSpritePx = null;
     if (lastIssGapPx !== DEFAULT_ISS_LABEL_GAP_PX) {
@@ -535,6 +585,68 @@ export function createSatelliteViewSprites({
   /** Current drawn sprite CSS px for any active NORAD id, or null. */
   function _spritePx(noradId) {
     return active.get(noradId)?.sizePx ?? null;
+  }
+
+  /**
+   * Stateless station 3D GLB handoff contract for `stationModel.js`: while view
+   * sprites are attached and visible, the station's 3D GLB matches the 64 CSS px
+   * sprite (`~51 px` bounding sphere) and leaves dot suppression exact at 1,500 km.
+   */
+  function _stationHandoff(noradId) {
+    if (
+      !iconSet ||
+      !shown ||
+      !layerState._enabled ||
+      !layerState._params.showPoints
+    )
+      return null;
+    if (!STATION_NORAD_SET.has(noradId)) return null;
+    return { px: stationHandoffModelPx(noradId), ownsDots: true };
+  }
+
+  /**
+   * Card anchor clearance diameter (CSS px) for the tracked satellite while its
+   * view sprite is visible, so the card leader meets the outer rim of the hollow
+   * white ring without cutting through the sprite.
+   */
+  function _cardClearPx(noradId) {
+    const rec = active.get(noradId);
+    if (rec && rec.lastAlpha > 0.05) {
+      return rec.isStation ? Math.round(rec.sizePx * 0.88) : rec.sizePx + 10;
+    }
+    // On the exact zoom-out frame when a station's 3D GLB hands back to its
+    // sprite, `_updateTrackedSatelliteLabelModel` runs before `_updateViewSprites`:
+    // bridge the single frame with the handoff clearance so the card never blips.
+    if (prevGlbActive.has(noradId) && STATION_NORAD_SET.has(noradId)) {
+      return Math.round(STATION_HANDOFF_SPRITE_PX * 0.88);
+    }
+    return null;
+  }
+
+  /**
+   * Close-range follow camera floor (metres) for a non-station satellite so
+   * zooming all the way in stops cleanly at native 64 px sprite resolution
+   * without passing through or untethering the satellite. Returns `undefined`
+   * for stations (which have 3D GLB close-up inspection).
+   */
+  function _followMinRangeM(noradId) {
+    if (STATION_NORAD_SET.has(noradId) || modelFor(parts, noradId)) {
+      return undefined;
+    }
+    const sat = layerState._catalog.get(noradId);
+    const subject = satelliteViewSubject({
+      noradId,
+      satelliteClass: sat?.satelliteClass,
+      name: sat?.name,
+      satcat: sat?.satcat,
+    });
+    const meta = satelliteViewMeta(subject);
+    if (!(meta?.spanM > 0)) return FOLLOW_MIN_RANGE_FLOOR_M;
+    const quadM = meta.spanM / (SATELLITE_VIEWS.fill || 0.78);
+    return Math.max(
+      FOLLOW_MIN_RANGE_FLOOR_M,
+      Math.round(quadM * FOLLOW_NATIVE_64PX_RANGE_FACTOR),
+    );
   }
 
   function _courseFromOrbitSample(sample, posEcef, atMs, gmst) {
@@ -912,11 +1024,10 @@ export function createSatelliteViewSprites({
       if (!isTracked) {
         if (isStation) {
           if (distM >= STATION_SPRITE_MAX_M) continue;
-        } else if (
-          sat.satelliteClass === 'starlink' ||
-          sat.satelliteClass === 'debris'
-        ) {
-          if (distM >= NEARBY_DENSE_MAX_M) continue;
+        } else if (sat.satelliteClass === 'starlink') {
+          if (distM >= NEARBY_STARLINK_MAX_M) continue;
+        } else if (sat.satelliteClass === 'debris') {
+          if (distM >= NEARBY_DEBRIS_MAX_M) continue;
         } else if (distM >= NEARBY_PAYLOAD_MAX_M) {
           continue;
         }
@@ -1096,6 +1207,7 @@ export function createSatelliteViewSprites({
       const color = satelliteSpriteColor({
         noradId,
         baseColor: style.color,
+        satelliteClass: c.sat.satelliteClass,
         distanceM: c.distM,
         tracked: c.isTracked,
         irBoost,
@@ -1105,13 +1217,28 @@ export function createSatelliteViewSprites({
       const durationMs = c.isStation
         ? STATION_HANDOFF_DISSOLVE_MS
         : BUDGET_DISSOLVE_MS;
-      const dissolve = advanceDissolveTrack(
-        prev?.dissolve ?? null,
-        true,
-        durationMs,
-        nowWallMs,
-        prev ? prev.lastAlpha : null,
-      );
+      // Returning from an active 3D GLB (zooming out past 1,500 km): seed at
+      // full opacity immediately so there is never a blank handoff frame.
+      const returningFromGlb =
+        !prev &&
+        c.isStation &&
+        prevGlbActive.has(noradId) &&
+        !stationGlbActive.has(noradId);
+      const dissolve = returningFromGlb
+        ? {
+            direction: 'in',
+            startedAtMs: nowWallMs - durationMs,
+            durationMs,
+            alpha: 1,
+            done: true,
+          }
+        : advanceDissolveTrack(
+            prev?.dissolve ?? null,
+            true,
+            durationMs,
+            nowWallMs,
+            prev ? prev.lastAlpha : null,
+          );
       if (!dissolve.done) anyDissolving = true;
       const spriteAlpha = Math.min(c.distWeight, dissolve.alpha);
       const focusFactor = c.isTracked
@@ -1126,13 +1253,22 @@ export function createSatelliteViewSprites({
         parts.rendering._setPointAlpha?.(noradId, clamp01(1 - spriteAlpha));
       } else {
         // Crossfade tracked dot fill alpha and expand its ring smoothly as the
-        // sprite dissolves in, eliminating any empty-ring flash.
+        // sprite dissolves in; on stations approaching their 1,500 km 3D GLB
+        // takeover, also fade the white ring out across [2,000 → 1,500 km].
+        const outlineAlpha = c.isStation
+          ? smoothstep(
+              ISS_MODEL_MAX_DISTANCE_M,
+              STATION_RING_FADE_FAR_M,
+              c.distM,
+            )
+          : 1;
         trackedRingSpec = {
           pixelSize: Math.round(
             TRACKED_DOT_BASE_PX +
               (sizePx + 6 - TRACKED_DOT_BASE_PX) * spriteAlpha,
           ),
           fillAlpha: clamp01(1 - spriteAlpha),
+          outlineAlpha,
         };
       }
 
@@ -1217,10 +1353,12 @@ export function createSatelliteViewSprites({
         (!prev.isStation &&
           Boolean(owningModel) &&
           stationGlbActive.has(owningModel.norad));
+      const glbOwns =
+        Boolean(owningModel) && stationGlbActive.has(owningModel.norad);
       if (hideImmediate) {
         active.delete(noradId);
         removals.push(String(noradId));
-        parts.rendering._setPointAlpha?.(noradId, 1);
+        parts.rendering._setPointAlpha?.(noradId, glbOwns ? 0 : 1);
         continue;
       }
       const durationMs = prev.isStation
@@ -1237,7 +1375,7 @@ export function createSatelliteViewSprites({
       if (dissolve.done || exitAlpha <= 0.005) {
         active.delete(noradId);
         removals.push(String(noradId));
-        parts.rendering._setPointAlpha?.(noradId, 1);
+        parts.rendering._setPointAlpha?.(noradId, glbOwns ? 0 : 1);
         continue;
       }
       anyDissolving = true;
@@ -1256,18 +1394,19 @@ export function createSatelliteViewSprites({
       const focusFactor = isTrackedNow
         ? 1
         : (parts.rendering?._pointFocusAlpha?.(noradId) ?? 1);
-      if (!isTrackedNow && !stationGlbActive.has(noradId)) {
+      if (!isTrackedNow && !glbOwns) {
         parts.rendering._setPointAlpha?.(noradId, clamp01(1 - exitAlpha));
-      } else if (stationGlbActive.has(noradId)) {
-        parts.rendering._setPointAlpha?.(noradId, 1);
+      } else if (glbOwns) {
+        parts.rendering._setPointAlpha?.(noradId, 0);
       }
-      if (isTrackedNow && !stationGlbActive.has(noradId)) {
+      if (isTrackedNow && !glbOwns) {
         trackedRingSpec = {
           pixelSize: Math.round(
             TRACKED_DOT_BASE_PX +
               (prev.sizePx + 6 - TRACKED_DOT_BASE_PX) * exitAlpha,
           ),
           fillAlpha: clamp01(1 - exitAlpha),
+          outlineAlpha: 1,
         };
       }
       if (noradId === ISS_NORAD && exitAlpha > 0.05) {
@@ -1287,7 +1426,10 @@ export function createSatelliteViewSprites({
         course: courseDeg,
         motion: { kind: 'hold', courseDeg },
         pickProxy: { size: [prev.sizePx, prev.sizePx] },
-        disableDepthTest: isTrackedNow ? Number.POSITIVE_INFINITY : 0,
+        disableDepthTest:
+          isTrackedNow || (prev.isStation && glbOwns)
+            ? Number.POSITIVE_INFINITY
+            : 0,
         show: true,
         meta: { noradId },
       };
@@ -1311,6 +1453,34 @@ export function createSatelliteViewSprites({
         show: true,
       };
       upserts.push(item);
+    }
+
+    // Keep dots suppressed for every station whose 3D GLB is active (preventing
+    // any red-dot flash across the 1,500 km handoff), and restore dots for any
+    // station that left GLB ownership without re-entering the sprite band.
+    for (const noradId of stationGlbActive) {
+      parts.rendering._setPointAlpha?.(noradId, 0);
+    }
+    for (const noradId of prevGlbActive) {
+      if (!stationGlbActive.has(noradId) && !active.has(noradId)) {
+        parts.rendering._setPointAlpha?.(noradId, 1);
+      }
+    }
+    prevGlbActive.clear();
+    for (const noradId of stationGlbActive) prevGlbActive.add(noradId);
+
+    // While a station's 3D GLB owns the tracked satellite (station or docked
+    // companion), keep the tracked dot fully transparent rather than restoring
+    // the solid dot.
+    if (trackedRingSpec === null && trackedNorad !== null) {
+      const trackedModel = modelFor(parts, trackedNorad);
+      if (trackedModel && stationGlbActive.has(trackedModel.norad)) {
+        trackedRingSpec = {
+          pixelSize: TRACKED_DOT_BASE_PX,
+          fillAlpha: 0,
+          outlineAlpha: 0,
+        };
+      }
     }
 
     parts.rendering._setTrackedDotRing?.(trackedRingSpec);
@@ -1341,6 +1511,9 @@ export function createSatelliteViewSprites({
     _hitSpriteId,
     _issSpritePx,
     _spritePx,
+    _stationHandoff,
+    _cardClearPx,
+    _followMinRangeM,
     _updateViewSprites,
     _activeCountForTest: () => active.size,
   };

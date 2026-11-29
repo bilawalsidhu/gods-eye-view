@@ -5,25 +5,31 @@ import {
   advanceDissolveTrack,
   BUDGET_DISSOLVE_MS,
   createSatelliteViewSprites,
-  ISS_TINT_FAR_M,
-  ISS_TINT_NEAR_M,
   logDistanceWeight,
   MAX_SPRITE_PX,
   MIN_SPRITE_PX,
+  NEARBY_DEBRIS_MAX_M,
   NEARBY_DENSE_MAX_M,
   NEARBY_PAYLOAD_MAX_M,
   NEARBY_SPRITE_BUDGET,
+  NEARBY_STARLINK_MAX_M,
   satelliteSpriteColor,
   satelliteSpriteDistanceWeight,
   satelliteSpriteSizePx,
   satelliteVelocityCourseDeg,
   STATION_HANDOFF_SPRITE_PX,
   STATION_SPRITE_MAX_M,
+  stationHandoffModelPx,
 } from './viewSprites.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import * as focusDeemphasis from '../../data/focusDeemphasis.js';
-import { ISS_NORAD, POINT_STYLES, TIANGONG_NORAD } from './policy.js';
+import {
+  ISS_MODEL_MAX_DISTANCE_M,
+  ISS_NORAD,
+  POINT_STYLES,
+  TIANGONG_NORAD,
+} from './policy.js';
 import { createRendering } from './rendering.js';
 import { stationFlightAxes } from './stationModel.js';
 
@@ -32,7 +38,11 @@ test('satelliteVelocityCourseDeg agrees with stationFlightAxes forward within 0.
   const R = 6_791_000;
   const cases = [
     // Equatorial eastward over (0, 0)
-    { pos: { x: R, y: 0, z: 0 }, vel: { x: 0, y: 7660, z: 0 }, expectedDeg: 90 },
+    {
+      pos: { x: R, y: 0, z: 0 },
+      vel: { x: 0, y: 7660, z: 0 },
+      expectedDeg: 90,
+    },
     // Polar northward over (0, 0)
     { pos: { x: R, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 7660 }, expectedDeg: 0 },
     // Polar southward over (0, 90E)
@@ -75,7 +85,8 @@ test('satelliteVelocityCourseDeg agrees with stationFlightAxes forward within 0.
       reconstructedFwd[0] * axes.x[0] +
       reconstructedFwd[1] * axes.x[1] +
       reconstructedFwd[2] * axes.x[2];
-    const angleErrDeg = (Math.acos(Math.min(1, Math.max(-1, dot))) * 180) / Math.PI;
+    const angleErrDeg =
+      (Math.acos(Math.min(1, Math.max(-1, dot))) * 180) / Math.PI;
     assert.ok(
       angleErrDeg < 0.5,
       `view forward matches stationFlightAxes within 0.5 deg (got ${angleErrDeg.toFixed(4)} deg)`,
@@ -107,12 +118,12 @@ test('distance weights enforce strict anti-soup bands per class', () => {
     }),
     1,
   );
-  // Starlink & debris stay dots past 300 km so shells never turn into soup.
+  // Starlink admits inside 1,000 km (full by 800 km); debris stays dots past 300 km.
   assert.equal(
     satelliteSpriteDistanceWeight({
       noradId: 50001,
       satelliteClass: 'starlink',
-      distanceM: 400_000,
+      distanceM: 1_100_000,
       tracked: false,
     }),
     0,
@@ -121,6 +132,24 @@ test('distance weights enforce strict anti-soup bands per class', () => {
     satelliteSpriteDistanceWeight({
       noradId: 50001,
       satelliteClass: 'starlink',
+      distanceM: 700_000,
+      tracked: false,
+    }),
+    1,
+  );
+  assert.equal(
+    satelliteSpriteDistanceWeight({
+      noradId: 50002,
+      satelliteClass: 'debris',
+      distanceM: 400_000,
+      tracked: false,
+    }),
+    0,
+  );
+  assert.equal(
+    satelliteSpriteDistanceWeight({
+      noradId: 50002,
+      satelliteClass: 'debris',
       distanceM: 200_000,
       tracked: false,
     }),
@@ -156,11 +185,13 @@ test('distance weights enforce strict anti-soup bands per class', () => {
     1,
   );
   assert.equal(NEARBY_SPRITE_BUDGET, 48);
+  assert.equal(NEARBY_STARLINK_MAX_M, 1_000_000);
+  assert.equal(NEARBY_DEBRIS_MAX_M, 300_000);
   assert.equal(NEARBY_DENSE_MAX_M, 300_000);
   assert.equal(NEARBY_PAYLOAD_MAX_M, 2_500_000);
 });
 
-test('sprite sizes grow smoothly, stay within [12, 64] px for nearby, and stations match 72 px GLB at 1,500 km', () => {
+test('sprite sizes grow smoothly, stay within [12, 64] px for nearby, and stations meet GLB at 64 px native cell', () => {
   const issFar = satelliteSpriteSizePx({
     subject: 'iss',
     distanceM: STATION_SPRITE_MAX_M,
@@ -169,13 +200,13 @@ test('sprite sizes grow smoothly, stay within [12, 64] px for nearby, and statio
   });
   const issNear = satelliteSpriteSizePx({
     subject: 'iss',
-    distanceM: ISS_TINT_NEAR_M,
+    distanceM: ISS_MODEL_MAX_DISTANCE_M,
     dotDrawnPx: 18,
     isStation: true,
   });
   const issTrackedNear = satelliteSpriteSizePx({
     subject: 'iss',
-    distanceM: ISS_TINT_NEAR_M,
+    distanceM: ISS_MODEL_MAX_DISTANCE_M,
     dotDrawnPx: 18,
     isStation: true,
     tracked: true,
@@ -188,18 +219,20 @@ test('sprite sizes grow smoothly, stay within [12, 64] px for nearby, and statio
     tracked: true,
   });
   assert.ok(Math.abs(issFar - 16 * 1.3) < 1e-6);
-  assert.equal(STATION_HANDOFF_SPRITE_PX, 72);
+  assert.equal(STATION_HANDOFF_SPRITE_PX, 64);
+  assert.equal(stationHandoffModelPx(ISS_NORAD), 57);
+  assert.equal(stationHandoffModelPx(TIANGONG_NORAD), 58);
   assert.equal(issNear, STATION_HANDOFF_SPRITE_PX);
   assert.equal(
     issTrackedNear,
     STATION_HANDOFF_SPRITE_PX,
-    'tracked 1.25x boost eases out to 1.0x at 1,500 km so both meet the GLB at 72 px',
+    'tracked 1.25x boost eases out to 1.0x at 1,500 km so both meet the GLB at 64 px',
   );
   assert.ok(
     issTrackedFar > issFar * 1.2,
     'tracked station keeps scale boost at outer band edge',
   );
-  // If GLB is absent inside 1,500 km, close flyby grows perspectively past 72 px.
+  // If GLB is absent inside 1,500 km, close flyby grows perspectively using 2 * radiusM / fill (~185 m).
   const issFallbackClose = satelliteSpriteSizePx({
     subject: 'iss',
     distanceM: 500,
@@ -208,8 +241,8 @@ test('sprite sizes grow smoothly, stay within [12, 64] px for nearby, and statio
     isStation: true,
   });
   assert.ok(
-    issFallbackClose > STATION_HANDOFF_SPRITE_PX,
-    'station fallback grows perspectively when GLB is absent',
+    issFallbackClose > 180,
+    `station fallback uses 2 * radiusM / fill (~185 px at 1 m/px, got ${issFallbackClose.toFixed(1)})`,
   );
 
   // Close approach grows smoothly up to MAX_SPRITE_PX = 64.
@@ -226,24 +259,42 @@ test('sprite sizes grow smoothly, stay within [12, 64] px for nearby, and statio
   assert.ok(farDebris >= MIN_SPRITE_PX);
 });
 
-test('ISS blends hero red to cream before 1,500 km, tracked mixes 40% white, IR boost is pure white', () => {
+test('ISS stays warm cream across its entire sprite band, classes mix toward white for readability, IR boost is pure white', () => {
   const issFar = satelliteSpriteColor({
     noradId: ISS_NORAD,
     baseColor: [1, 0.267, 0.267, 1],
-    distanceM: ISS_TINT_FAR_M + 100_000,
+    distanceM: STATION_SPRITE_MAX_M,
   });
-  assert.ok(issFar[1] < 0.3, 'hero red beyond 2,000 km');
-
   const issAtGlb = satelliteSpriteColor({
     noradId: ISS_NORAD,
     baseColor: [1, 0.267, 0.267, 1],
-    distanceM: ISS_TINT_NEAR_M,
+    distanceM: ISS_MODEL_MAX_DISTANCE_M,
   });
-  assert.ok(issAtGlb[1] > 0.95 && issAtGlb[2] > 0.88, 'cream at 1,500 km');
+  assert.deepEqual(
+    issFar,
+    issAtGlb,
+    'ISS keeps one consistent warm cream tint across [4000, 1500 km]',
+  );
+  assert.ok(
+    issAtGlb[1] > 0.95 && issAtGlb[2] > 0.88,
+    'warm cream matching untinted GLB',
+  );
+
+  const untrackedStarlink = satelliteSpriteColor({
+    noradId: 50001,
+    baseColor: [0.4, 0.5, 0.6, 1],
+    satelliteClass: 'starlink',
+    tracked: false,
+  });
+  assert.ok(
+    Math.abs(untrackedStarlink[0] - (0.4 + 0.6 * 0.6)) < 1e-6,
+    'starlink sprites mix 60% white for dark-globe legibility',
+  );
 
   const trackedBlue = satelliteSpriteColor({
     noradId: 40001,
     baseColor: [0, 0.5, 1, 1],
+    satelliteClass: 'imaging',
     distanceM: 1_000_000,
     tracked: true,
   });
@@ -285,8 +336,14 @@ test('createSatelliteViewSprites stays inactive without viewSheets capability', 
   bindRenderer(viewer, {
     capabilities: new Set(),
     canvas: { clientHeight: 1000 },
-    draw: { icons: () => { throw new Error('must not allocate icon set'); } },
-    camera: { pose: () => ({ position: { x: 0, y: 0, z: 0 }, fovy: Math.PI / 3 }) },
+    draw: {
+      icons: () => {
+        throw new Error('must not allocate icon set');
+      },
+    },
+    camera: {
+      pose: () => ({ position: { x: 0, y: 0, z: 0 }, fovy: Math.PI / 3 }),
+    },
     frame: { requestRender() {} },
     query: { project: () => ({ x: 500, y: 500 }) },
   });
@@ -415,7 +472,11 @@ test('createSatelliteViewSprites enforces declutter, budget, tracked hollow ring
     false,
     'crowded lower-priority satellite within 28 px stays a dot',
   );
-  assert.equal(drawn.has('40003'), true, 'un-crowded nearby satellite admitted');
+  assert.equal(
+    drawn.has('40003'),
+    true,
+    'un-crowded nearby satellite admitted',
+  );
   assert.ok(
     ring && ring.pixelSize > 20,
     'tracked dot becomes hollow white ring around sprite',
@@ -500,7 +561,11 @@ function makeHarness({
   const state = {
     _enabled: true,
     _viewer: viewer,
-    _params: { showPoints: true, catalog: 'core', classes: { stations: true, imaging: true } },
+    _params: {
+      showPoints: true,
+      catalog: 'core',
+      classes: { stations: true, imaging: true },
+    },
     _catalog: catalog,
     _points: points,
     _catalogRevision: 1,
@@ -571,13 +636,20 @@ test('leaving a distance band edge never flashes upward to full opacity', () => 
   const h = makeHarness({ eye: { x: 6_800_000, y: 0, z: 0 } });
   const posNearEdge = { x: 6_800_000 + 2_450_000, y: 0, z: 0 };
   h.points.set(40001, posNearEdge);
-  h.catalog.set(40001, { name: 'LANDSAT-9', satelliteClass: 'imaging', group: 'resource' });
+  h.catalog.set(40001, {
+    name: 'LANDSAT-9',
+    satelliteClass: 'imaging',
+    group: 'resource',
+  });
 
   // Enter and complete wall-clock dissolve while near the outer edge (distWeight ~ 0.023).
   h.vs._updateViewSprites(1000);
   h.vs._updateViewSprites(1500);
   const edgeAlpha = h.drawn.get('40001')?.alpha ?? 0;
-  assert.ok(edgeAlpha > 0.005 && edgeAlpha < 0.08, `small edge alpha: ${edgeAlpha}`);
+  assert.ok(
+    edgeAlpha > 0.005 && edgeAlpha < 0.08,
+    `small edge alpha: ${edgeAlpha}`,
+  );
 
   // Move just outside 2,500 km: exit alpha must NEVER exceed edgeAlpha.
   h.points.set(40001, { x: 6_800_000 + 2_510_000, y: 0, z: 0 });
@@ -598,7 +670,11 @@ test('leaving a distance band edge never flashes upward to full opacity', () => 
 test('stationary paused scene stops scanning and upserting once steady', () => {
   const h = makeHarness();
   h.points.set(40001, { x: 7_300_000, y: 0, z: 0 });
-  h.catalog.set(40001, { name: 'SAT-1', satelliteClass: 'imaging', group: 'resource' });
+  h.catalog.set(40001, {
+    name: 'SAT-1',
+    satelliteClass: 'imaging',
+    group: 'resource',
+  });
 
   h.vs._updateViewSprites(1000);
   h.vs._updateViewSprites(1300); // finishes 220 ms dissolve
@@ -609,8 +685,16 @@ test('stationary paused scene stops scanning and upserting once steady', () => {
   h.vs._updateViewSprites(1400);
   h.vs._updateViewSprites(1500);
   h.vs._updateViewSprites(2000);
-  assert.equal(h.getUpsertCalls(), upsertsSteady, 'no redundant upserts while stationary');
-  assert.equal(h.getRenderRequests(), requestsSteady, 'no render loop while stationary');
+  assert.equal(
+    h.getUpsertCalls(),
+    upsertsSteady,
+    'no redundant upserts while stationary',
+  );
+  assert.equal(
+    h.getRenderRequests(),
+    requestsSteady,
+    'no render loop while stationary',
+  );
 });
 
 test('accelerated playback and seek move sprites immediately without stale extrapolation', () => {
@@ -646,14 +730,22 @@ test('accelerated playback and seek move sprites immediately without stale extra
   h.vs._updateViewSprites(1000);
   const p0 = h.drawn.get('40001');
   assert.ok(p0, 'sprite admitted at t0');
-  assert.equal(p0.motion.kind, 'hold', 'uses hold motion driven directly by satellites clock');
+  assert.equal(
+    p0.motion.kind,
+    'hold',
+    'uses hold motion driven directly by satellites clock',
+  );
 
   // Advance world time by 30 s in only 16 ms of wall time (accelerated playback).
   h.setWorldMs(t0 + 30_000);
   h.vs._updateViewSprites(1016);
   const p1 = h.drawn.get('40001');
   assert.ok(p1, 'sprite stays admitted after 30 s step');
-  const movedM = Math.hypot(p1.pos.x - p0.pos.x, p1.pos.y - p0.pos.y, p1.pos.z - p0.pos.z);
+  const movedM = Math.hypot(
+    p1.pos.x - p0.pos.x,
+    p1.pos.y - p0.pos.y,
+    p1.pos.z - p0.pos.z,
+  );
   assert.ok(movedM > 100_000, `sprite moved smoothly at 60x+: ${movedM} m`);
 
   // Beyond ORBIT_RECKON_LIMIT_MS (120 s) with no satrec, falls back to dot position instead of diverging.
@@ -662,7 +754,11 @@ test('accelerated playback and seek move sprites immediately without stale extra
   h.setWorldMs(t0 + 500_000);
   h.vs._updateViewSprites(1032);
   const pStale = h.drawn.get('40001');
-  assert.deepEqual(pStale.pos, dotFallback, 'stale sample beyond 120s never extrapolates');
+  assert.deepEqual(
+    pStale.pos,
+    dotFallback,
+    'stale sample beyond 120s never extrapolates',
+  );
 });
 
 test('off-camera and out-of-viewport candidates never consume the 48 nearby budget', () => {
@@ -677,23 +773,39 @@ test('off-camera and out-of-viewport candidates never consume the 48 nearby budg
     const pos = { x: 6_800_000 + 200_000 + i * 1000, y: 0, z: 0 };
     proj.set(pos.x, null);
     h.points.set(41000 + i, pos);
-    h.catalog.set(41000 + i, { name: `BEHIND-${i}`, satelliteClass: 'imaging', group: 'resource' });
+    h.catalog.set(41000 + i, {
+      name: `BEHIND-${i}`,
+      satelliteClass: 'imaging',
+      group: 'resource',
+    });
   }
   for (let i = 0; i < 10; i++) {
     const pos = { x: 6_800_000 + 300_000 + i * 1000, y: 0, z: 0 };
     proj.set(pos.x, { x: 5000, y: 5000 });
     h.points.set(42000 + i, pos);
-    h.catalog.set(42000 + i, { name: `OFFSCREEN-${i}`, satelliteClass: 'imaging', group: 'resource' });
+    h.catalog.set(42000 + i, {
+      name: `OFFSCREEN-${i}`,
+      satelliteClass: 'imaging',
+      group: 'resource',
+    });
   }
   // One farther visible satellite must still be admitted!
   const visPos = { x: 6_800_000 + 600_000, y: 0, z: 0 };
   proj.set(visPos.x, { x: 500, y: 400 });
   h.points.set(43001, visPos);
-  h.catalog.set(43001, { name: 'VISIBLE-1', satelliteClass: 'imaging', group: 'resource' });
+  h.catalog.set(43001, {
+    name: 'VISIBLE-1',
+    satelliteClass: 'imaging',
+    group: 'resource',
+  });
 
   h.vs._updateViewSprites(1000);
   h.vs._updateViewSprites(1300);
-  assert.equal(h.drawn.has('43001'), true, 'visible satellite admitted despite 58 invisible nearer ones');
+  assert.equal(
+    h.drawn.has('43001'),
+    true,
+    'visible satellite admitted despite 58 invisible nearer ones',
+  );
   assert.equal(h.drawn.size, 1, 'invisible candidates are never drawn');
 });
 
@@ -704,18 +816,33 @@ test('tracking a docked companion suppresses duplicate station sprite and class-
   });
   const sharedPos = { x: 6_800_000 + 2_000_000, y: 0, z: 0 };
   h.points.set(ISS_NORAD, sharedPos);
-  h.catalog.set(ISS_NORAD, { name: 'ISS (ZARYA)', satelliteClass: 'stations', group: 'stations' });
+  h.catalog.set(ISS_NORAD, {
+    name: 'ISS (ZARYA)',
+    satelliteClass: 'stations',
+    group: 'stations',
+  });
   h.points.set(55001, { x: sharedPos.x + 200, y: 0, z: 0 });
-  h.catalog.set(55001, { name: 'CREW DRAGON', satelliteClass: 'probes', group: 'stations' });
+  h.catalog.set(55001, {
+    name: 'CREW DRAGON',
+    satelliteClass: 'probes',
+    group: 'stations',
+  });
 
   // Track docked companion while ISS GLB is absent: only companion sprite draws & picks.
   h.state._trackedNorad = 55001;
   h.state._trackedDockedToStation = ISS_NORAD;
-  h.setTrackedDotState({ pos: { x: sharedPos.x + 200, y: 0, z: 0 }, atMs: 1_000_000 });
+  h.setTrackedDotState({
+    pos: { x: sharedPos.x + 200, y: 0, z: 0 },
+    atMs: 1_000_000,
+  });
   h.vs._updateViewSprites(1000);
   h.vs._updateViewSprites(1400);
   assert.equal(h.drawn.has('55001'), true, 'tracked companion sprite drawn');
-  assert.equal(h.drawn.has(String(ISS_NORAD)), false, 'overlapping station sprite suppressed');
+  assert.equal(
+    h.drawn.has(String(ISS_NORAD)),
+    false,
+    'overlapping station sprite suppressed',
+  );
 
   // Untrack companion so ISS draws as station sprite, then hide stations class: ISS vanishes immediately.
   h.state._trackedNorad = null;
@@ -723,14 +850,28 @@ test('tracking a docked companion suppresses duplicate station sprite and class-
   h.setTrackedDotState(null);
   h.vs._updateViewSprites(2000);
   h.vs._updateViewSprites(2400);
-  assert.equal(h.drawn.has(String(ISS_NORAD)), true, 'ISS station sprite admitted');
-  assert.equal(h.vs._hitSpriteId({ set: h.getSetId(), id: String(ISS_NORAD) }), ISS_NORAD);
+  assert.equal(
+    h.drawn.has(String(ISS_NORAD)),
+    true,
+    'ISS station sprite admitted',
+  );
+  assert.equal(
+    h.vs._hitSpriteId({ set: h.getSetId(), id: String(ISS_NORAD) }),
+    ISS_NORAD,
+  );
 
   stationsVisible = false;
   h.state._params.classes.stations = false;
   h.vs._updateViewSprites(2420);
-  assert.equal(h.drawn.has(String(ISS_NORAD)), false, 'hiding stations removes ISS immediately');
-  assert.equal(h.vs._hitSpriteId({ set: h.getSetId(), id: String(ISS_NORAD) }), null);
+  assert.equal(
+    h.drawn.has(String(ISS_NORAD)),
+    false,
+    'hiding stations removes ISS immediately',
+  );
+  assert.equal(
+    h.vs._hitSpriteId({ set: h.getSetId(), id: String(ISS_NORAD) }),
+    null,
+  );
 });
 
 test('ISS label overlay refreshes as ISS sprite grows, and tracked dot crossfades smoothly', () => {
@@ -742,7 +883,11 @@ test('ISS label overlay refreshes as ISS sprite grows, and tracked dot crossfade
     },
   });
   h.points.set(ISS_NORAD, { x: 6_800_000 + 3_500_000, y: 0, z: 0 });
-  h.catalog.set(ISS_NORAD, { name: 'ISS (ZARYA)', satelliteClass: 'stations', group: 'stations' });
+  h.catalog.set(ISS_NORAD, {
+    name: 'ISS (ZARYA)',
+    satelliteClass: 'stations',
+    group: 'stations',
+  });
 
   h.vs._updateViewSprites(1000);
   h.vs._updateViewSprites(1400);
@@ -758,29 +903,52 @@ test('ISS label overlay refreshes as ISS sprite grows, and tracked dot crossfade
 
   // Track a nearby payload and check mid-dissolve ring interpolation (no empty ring pop).
   h.points.set(40099, { x: 6_800_000 + 2_200_000, y: 0, z: 0 });
-  h.catalog.set(40099, { name: 'SAT-TRACK', satelliteClass: 'imaging', group: 'resource' });
+  h.catalog.set(40099, {
+    name: 'SAT-TRACK',
+    satelliteClass: 'imaging',
+    group: 'resource',
+  });
   h.state._trackedNorad = 40099;
-  h.setTrackedDotState({ pos: { x: 6_800_000 + 2_200_000, y: 0, z: 0 }, atMs: 1_000_000 });
+  h.setTrackedDotState({
+    pos: { x: 6_800_000 + 2_200_000, y: 0, z: 0 },
+    atMs: 1_000_000,
+  });
   h.vs._updateViewSprites(2000);
   h.vs._updateViewSprites(2110); // halfway through 220 ms dissolve
   const midRing = h.getRing();
-  assert.ok(midRing && midRing.fillAlpha > 0.3 && midRing.fillAlpha < 0.7, 'tracked fill crossfades');
+  assert.ok(
+    midRing && midRing.fillAlpha > 0.3 && midRing.fillAlpha < 0.7,
+    'tracked fill crossfades',
+  );
   h.vs._updateViewSprites(2300);
   const endRing = h.getRing();
-  assert.ok(endRing && endRing.fillAlpha <= 0.01, 'tracked ring hollow once sprite opaque');
+  assert.ok(
+    endRing && endRing.fillAlpha <= 0.01,
+    'tracked ring hollow once sprite opaque',
+  );
 });
 
 test('declutter hysteresis prevents boundary flicker for already-admitted nearby sprites', () => {
   const proj = new Map();
-  const h = makeHarness({ project: (pos) => proj.get(pos.x) ?? { x: 500, y: 500 } });
+  const h = makeHarness({
+    project: (pos) => proj.get(pos.x) ?? { x: 500, y: 500 },
+  });
   const p1 = { x: 6_800_000 + 500_000, y: 0, z: 0 };
   const p2 = { x: 6_800_000 + 520_000, y: 0, z: 0 };
   proj.set(p1.x, { x: 500, y: 500 });
   proj.set(p2.x, { x: 530, y: 500 }); // 30 px apart (> 28 px): both admitted
   h.points.set(40001, p1);
   h.points.set(40002, p2);
-  h.catalog.set(40001, { name: 'SAT-A', satelliteClass: 'imaging', group: 'resource' });
-  h.catalog.set(40002, { name: 'SAT-B', satelliteClass: 'imaging', group: 'resource' });
+  h.catalog.set(40001, {
+    name: 'SAT-A',
+    satelliteClass: 'imaging',
+    group: 'resource',
+  });
+  h.catalog.set(40002, {
+    name: 'SAT-B',
+    satelliteClass: 'imaging',
+    group: 'resource',
+  });
 
   h.vs._updateViewSprites(1000);
   h.vs._updateViewSprites(1300);
@@ -790,7 +958,11 @@ test('declutter hysteresis prevents boundary flicker for already-admitted nearby
   proj.set(p2.x, { x: 525, y: 500 });
   h.setWorldMs(1_001_000);
   h.vs._updateViewSprites(1350);
-  assert.equal(h.drawn.has('40002'), true, 'hysteresis keeps active sprite at 25 px');
+  assert.equal(
+    h.drawn.has('40002'),
+    true,
+    'hysteresis keeps active sprite at 25 px',
+  );
 });
 
 test('gev:vision-change toggles IR white tint on view sprites', () => {
@@ -807,15 +979,28 @@ test('gev:vision-change toggles IR white tint on view sprites', () => {
   try {
     const h = makeHarness();
     h.points.set(40001, { x: 7_300_000, y: 0, z: 0 });
-    h.catalog.set(40001, { name: 'SAT-IR', satelliteClass: 'imaging', group: 'resource' });
+    h.catalog.set(40001, {
+      name: 'SAT-IR',
+      satelliteClass: 'imaging',
+      group: 'resource',
+    });
 
     h.vs._updateViewSprites(1000);
     h.vs._updateViewSprites(1300);
-    assert.ok(h.drawn.get('40001').color[0] < 0.5, 'normal colour before thermal');
+    assert.ok(
+      h.drawn.get('40001').color[0] < 0.7,
+      'normal colour before thermal',
+    );
 
-    listeners.get('gev:vision-change')?.({ detail: { style: 'thermal', cockpit: false } });
+    listeners.get('gev:vision-change')?.({
+      detail: { style: 'thermal', cockpit: false },
+    });
     h.vs._updateViewSprites(1350);
-    assert.deepEqual(h.drawn.get('40001').color, [1, 1, 1, 1], 'pure white in thermal');
+    assert.deepEqual(
+      h.drawn.get('40001').color,
+      [1, 1, 1, 1],
+      'pure white in thermal',
+    );
 
     h.vs._destroy();
     assert.equal(listeners.size, 0, 'listeners removed on destroy');
@@ -849,23 +1034,41 @@ test('rendering dot opacity composes sprite fade, focus dim, outline fade, rebui
   rendering._attach(viewer);
 
   // Add ISS dot with visible outline and fade to 0 via sprite crossfade.
-  rendering._addPoint(ISS_NORAD, { x: 7e6, y: 0, z: 0 }, POINT_STYLES.iss, true);
+  rendering._addPoint(
+    ISS_NORAD,
+    { x: 7e6, y: 0, z: 0 },
+    POINT_STYLES.iss,
+    true,
+  );
   rendering._setPointAlpha(ISS_NORAD, 0);
   const pt1 = state._points.get(ISS_NORAD);
   assert.equal(pt1.color[3], 0, 'fill alpha faded to 0');
   assert.equal(pt1.outlineColor[3], 0, 'ISS outline alpha also faded to 0');
 
   // Catalog rebuild replaces the point object: re-applying 0 must NOT early-return!
-  rendering._addPoint(ISS_NORAD, { x: 7e6, y: 0, z: 0 }, POINT_STYLES.iss, true);
+  rendering._addPoint(
+    ISS_NORAD,
+    { x: 7e6, y: 0, z: 0 },
+    POINT_STYLES.iss,
+    true,
+  );
   const pt2 = state._points.get(ISS_NORAD);
-  assert.equal(pt2.color[3], POINT_STYLES.iss.color[3], 'fresh rebuilt point starts opaque');
+  assert.equal(
+    pt2.color[3],
+    POINT_STYLES.iss.color[3],
+    'fresh rebuilt point starts opaque',
+  );
   rendering._setPointAlpha(ISS_NORAD, 0);
   assert.equal(pt2.color[3], 0, 'rebuilt point immediately fades back to 0');
   assert.equal(pt2.outlineColor[3], 0, 'rebuilt point outline also fades to 0');
 
   // Untrack restores the point: re-applying 0 must NOT early-return!
   rendering._restorePoint(ISS_NORAD, POINT_STYLES.iss, true);
-  assert.equal(pt2.color[3], POINT_STYLES.iss.color[3], 'restored point starts opaque');
+  assert.equal(
+    pt2.color[3],
+    POINT_STYLES.iss.color[3],
+    'restored point starts opaque',
+  );
   rendering._setPointAlpha(ISS_NORAD, 0.5);
   assert.ok(Math.abs(pt2.color[3] - POINT_STYLES.iss.color[3] * 0.5) < 1e-6);
 
@@ -903,7 +1106,8 @@ test('rendering dot opacity composes sprite fade, focus dim, outline fade, rebui
   // Changing sprite factor preserves focus dimming instead of brightening the dot!
   rendering._setPointAlpha(ISS_NORAD, 0.8);
   assert.ok(
-    Math.abs(pt2.color[3] - POINT_STYLES.iss.color[3] * focusFactor * 0.8) < 1e-5,
+    Math.abs(pt2.color[3] - POINT_STYLES.iss.color[3] * focusFactor * 0.8) <
+      1e-5,
     'sprite fade preserves focus dimming multiplicatively',
   );
   rendering._detach();
@@ -928,21 +1132,41 @@ test('icon set uses owner-paced motionClock, rejects occluded and seek-distant s
   occludedX.add(occPos.x);
   h.points.set(44001, occPos);
   h.points.set(44002, visPos);
-  h.catalog.set(44001, { name: 'OCCLUDED', satelliteClass: 'imaging', group: 'resource' });
-  h.catalog.set(44002, { name: 'VISIBLE', satelliteClass: 'imaging', group: 'resource' });
+  h.catalog.set(44001, {
+    name: 'OCCLUDED',
+    satelliteClass: 'imaging',
+    group: 'resource',
+  });
+  h.catalog.set(44002, {
+    name: 'VISIBLE',
+    satelliteClass: 'imaging',
+    group: 'resource',
+  });
 
   // 3. Nearby sprite carries focus factor and updates immediately when focus changes.
   h.focusAlphas.set(44002, 0.3);
   h.vs._updateViewSprites(1000);
   h.vs._updateViewSprites(1300);
-  assert.equal(h.drawn.has('44001'), false, 'occluded satellite never admitted');
-  assert.equal(h.drawn.has('44002'), true, 'visible satellite admitted despite same screen coord');
+  assert.equal(
+    h.drawn.has('44001'),
+    false,
+    'occluded satellite never admitted',
+  );
+  assert.equal(
+    h.drawn.has('44002'),
+    true,
+    'visible satellite admitted despite same screen coord',
+  );
   assert.equal(h.drawn.get('44002').focus, 0.3, 'sprite carries focus dimming');
 
   // Changing focus while camera & world time are stationary wakes update & refreshes focus.
   h.focusAlphas.set(44002, 0.85);
   h.vs._updateViewSprites(1400);
-  assert.equal(h.drawn.get('44002').focus, 0.85, 'focus refresh updates sprite');
+  assert.equal(
+    h.drawn.get('44002').focus,
+    0.85,
+    'focus refresh updates sprite',
+  );
 
   // 4. Seeking a dense satellite whose cached dot is still near (<300 km) while its sampled
   //    orbit position is >300 km away rejects admission and clears immediately without fading dot.
@@ -968,17 +1192,21 @@ test('icon set uses owner-paced motionClock, rejects occluded and seek-distant s
   ]);
   h.points.set(50001, { x: 6_900_000, y: 0, z: 0 }); // stale cached dot stays at 100 km
   h.catalog.set(50001, {
-    name: 'STARLINK-SEEK',
-    satelliteClass: 'starlink',
+    name: 'DEBRIS-SEEK',
+    satelliteClass: 'debris',
     group: 'dense',
     orbitSample: denseSample,
   });
   // First verify it IS admitted at t0 (100 km from eye).
   h.setWorldMs(t0);
   h.vs._updateViewSprites(1450);
-  assert.equal(h.drawn.has('50001'), true, 'dense satellite admitted at t0 (100 km)');
+  assert.equal(
+    h.drawn.has('50001'),
+    true,
+    'dense satellite admitted at t0 (100 km)',
+  );
 
-  // Now seek +60 s: cached dot stays at 100 km, sampled position is ~460 km away (>300 km dense cutoff).
+  // Now seek +60 s: cached dot stays at 100 km, sampled position is ~460 km away (>300 km debris cutoff).
   h.setWorldMs(t0 + 60_000);
   h.vs._updateViewSprites(1500);
   assert.equal(
@@ -986,5 +1214,153 @@ test('icon set uses owner-paced motionClock, rejects occluded and seek-distant s
     false,
     'seek-distant dense satellite rejected at sampled position despite stale cached dot',
   );
-  assert.equal(h.dotAlphas.get(50001), 1, 'rejected satellite dot alpha restored to 1');
+  assert.equal(
+    h.dotAlphas.get(50001),
+    1,
+    'rejected satellite dot alpha restored to 1',
+  );
+});
+
+test('ISS GLB handoff keeps dots suppressed (zero red-dot flash) and zoom-out reseeds sprite at full alpha', () => {
+  let glbActive = false;
+  const issPos = { x: 6_800_000 + 1_600_000, y: 0, z: 0 };
+  const h = makeHarness({
+    eye: { x: 6_800_000, y: 0, z: 0 },
+    stationModels: [
+      {
+        norad: ISS_NORAD,
+        _visualPosition: () => (glbActive ? issPos : null),
+        _standsInFor: (id) => id === ISS_NORAD,
+        _trackedOnStation: () => h.state._trackedNorad === ISS_NORAD,
+      },
+    ],
+  });
+  h.points.set(ISS_NORAD, issPos);
+  h.catalog.set(ISS_NORAD, {
+    name: 'ISS (ZARYA)',
+    satelliteClass: 'stations',
+    group: 'stations',
+  });
+  h.state._trackedNorad = ISS_NORAD;
+  h.setTrackedDotState({ pos: issPos, atMs: 1_000_000 });
+
+  // Approach at 1,600 km: sprite is full opacity, stationHandoff advertises 57 px + ownsDots.
+  h.vs._updateViewSprites(1000);
+  h.vs._updateViewSprites(1400);
+  assert.deepEqual(h.vs._stationHandoff(ISS_NORAD), { px: 57, ownsDots: true });
+  assert.equal(h.drawn.get(String(ISS_NORAD))?.alpha, 1);
+
+  // Cross 1,500 km -> 3D GLB takes over: ISS dot MUST stay alpha 0 during AND after dissolve,
+  // and tracked dot stays transparent (zero red-dot flash).
+  glbActive = true;
+  h.vs._updateViewSprites(1450);
+  assert.equal(
+    h.dotAlphas.get(ISS_NORAD),
+    0,
+    'ISS dot stays suppressed during GLB takeover',
+  );
+  assert.equal(
+    h.getRing()?.fillAlpha,
+    0,
+    'tracked dot stays transparent during GLB takeover',
+  );
+  assert.equal(
+    h.getRing()?.outlineAlpha,
+    0,
+    'tracked outline stays transparent during GLB takeover',
+  );
+
+  // After dissolve finishes, GLB still owns ISS: dot & tracked dot MUST stay suppressed!
+  h.vs._updateViewSprites(1900);
+  assert.equal(
+    h.drawn.has(String(ISS_NORAD)),
+    false,
+    'sprite finished dissolving onto GLB',
+  );
+  assert.equal(
+    h.dotAlphas.get(ISS_NORAD),
+    0,
+    'ISS dot stays suppressed while GLB is active',
+  );
+  assert.equal(
+    h.getRing()?.fillAlpha,
+    0,
+    'tracked dot never flashes back while GLB is active',
+  );
+
+  // Zoom OUT past 1,500 km: before `_updateViewSprites` even runs on the
+  // handoff frame, `_cardClearPx` bridges the 1-frame gap so the card never blips.
+  glbActive = false;
+  assert.equal(
+    h.vs._cardClearPx(ISS_NORAD),
+    Math.round(STATION_HANDOFF_SPRITE_PX * 0.88),
+    'bridges zoom-out card clearance before _updateViewSprites runs',
+  );
+  h.vs._updateViewSprites(1950);
+  assert.equal(
+    h.drawn.get(String(ISS_NORAD))?.alpha,
+    1,
+    'zoom-out frame 1 immediately reseeds ISS sprite at alpha 1',
+  );
+  assert.equal(h.getRing()?.fillAlpha, 0, 'zoom-out frame 1 keeps fillAlpha 0');
+  h.setWorldMs(1_000_016);
+  h.vs._updateViewSprites(1966);
+  assert.equal(
+    h.drawn.get(String(ISS_NORAD))?.alpha,
+    1,
+    'zoom-out frame 2 (+16 ms) stays at alpha 1 without re-dissolving from 0',
+  );
+  assert.equal(
+    h.getRing()?.fillAlpha,
+    0,
+    'zoom-out frame 2 (+16 ms) keeps tracked dot fillAlpha 0 (no red disc flash)',
+  );
+});
+
+test('non-station tracked sprites advertise ring-clearing _cardClearPx and native-64px _followMinRangeM', () => {
+  const h = makeHarness({ eye: { x: 6_800_000, y: 0, z: 0 } });
+  const pos = { x: 6_800_000 + 500_000, y: 0, z: 0 };
+  h.points.set(36508, pos);
+  h.catalog.set(36508, {
+    name: 'CRYOSAT 2',
+    satelliteClass: 'imaging',
+    group: 'resource',
+  });
+  h.catalog.set(50001, {
+    name: 'STARLINK-1001',
+    satelliteClass: 'starlink',
+    group: 'dense',
+  });
+  h.catalog.set(27843, {
+    name: 'MOST',
+    satelliteClass: 'probes',
+    group: 'science',
+  });
+  h.catalog.set(ISS_NORAD, {
+    name: 'ISS (ZARYA)',
+    satelliteClass: 'stations',
+    group: 'stations',
+  });
+
+  // Track Cryosat 2 and let its sprite dissolve in.
+  h.state._trackedNorad = 36508;
+  h.setTrackedDotState({ pos, atMs: 1_000_000 });
+  h.vs._updateViewSprites(1000);
+  h.vs._updateViewSprites(1400);
+  const spritePx = h.vs._spritePx(36508);
+  assert.equal(
+    h.vs._cardClearPx(36508),
+    spritePx + 10,
+    'non-station card clearance clears outer edge of hollow white ring',
+  );
+
+  // Follow zoom floors: undefined for ISS (3D GLB), subject-scaled native 64 px for non-stations.
+  assert.equal(h.vs._followMinRangeM(ISS_NORAD), undefined);
+  assert.ok(
+    h.vs._followMinRangeM(36508) >= 200 && h.vs._followMinRangeM(36508) <= 220,
+  );
+  assert.ok(
+    h.vs._followMinRangeM(50001) >= 500 && h.vs._followMinRangeM(50001) <= 540,
+  );
+  assert.equal(h.vs._followMinRangeM(27843), 150);
 });

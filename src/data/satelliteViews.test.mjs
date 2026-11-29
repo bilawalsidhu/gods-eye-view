@@ -44,7 +44,7 @@ test('satellite view sheet manifest satisfies viewLayout with full 0..170 deg sk
     assert.ok(meta.radiusM > 0, `${name} records positive radiusM`);
     assert.ok(meta.renderRadiusM > 0, `${name} records positive renderRadiusM`);
     assert.ok(meta.spanM > 0, `${name} records positive spanM`);
-    assert.ok(SATELLITE_SUBJECT_BASE_PX[name] >= 16);
+    assert.ok(SATELLITE_SUBJECT_BASE_PX[name] >= 14);
   }
 });
 

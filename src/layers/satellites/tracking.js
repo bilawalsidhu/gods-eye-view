@@ -507,11 +507,13 @@ export function createTracking({ state: layerState, services, parts, source }) {
           : t('DOCKED · {name}', { name: companions[0] }),
       );
     }
-    // While a station's model shows, the card keeps clear of it: the gap
-    // follows the station's size on screen, in steps so the card is not
+    // While a station's model or view sprite shows, the card keeps clear of it:
+    // the gap follows the drawn size on screen, in steps so the card is not
     // republished every frame.
     const clearPx =
-      modelFor(parts, layerState._trackedNorad)?._cardClearPx?.() ?? null;
+      modelFor(parts, layerState._trackedNorad)?._cardClearPx?.() ??
+      parts.viewSprites?._cardClearPx?.(layerState._trackedNorad) ??
+      null;
     const current = readEntityRecord(layerState._trackedEntity)?.labelModel;
     // The overlay's gap is twice the anchor radius, so half the clearance,
     // in 4 px steps. The step kept stands until the clearance has moved a
@@ -666,7 +668,13 @@ export function createTracking({ state: layerState, services, parts, source }) {
     // fast mover (autodetect), as the tracked entity had; no close-range
     // rules at orbital distances. The carrier is what the tracked card reads
     // (its entity record).
-    const minRange = !modelFor(parts, noradId) ? 500 : undefined;
+    const spriteMinRange = parts.viewSprites?._followMinRangeM?.(noradId);
+    const minRange =
+      spriteMinRange !== undefined
+        ? spriteMinRange
+        : !modelFor(parts, noradId)
+          ? 500
+          : undefined;
     layerState._followTarget = entityFollowTarget(layerState._trackedEntity, {
       position: () => {
         layerState._trackedCameraReadFrame =

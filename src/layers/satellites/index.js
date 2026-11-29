@@ -41,6 +41,8 @@ export function createSatellitesLayer({
   parts.tiangongModel = createTiangongModel({ ...context, resolveAsset });
   parts.stationModels = [parts.issModel, parts.tiangongModel];
   parts.viewSprites = createSatelliteViewSprites({ ...context, resolveAsset });
+  parts.stationHandoff = (noradId) =>
+    parts.viewSprites?._stationHandoff?.(noradId) ?? null;
   parts.stationPanel = createStationPanel({
     ...context,
     stations: [
