@@ -9,4 +9,4 @@
   aircraft, so a runway deck that bare-earth terrain puts metres lower lifts
   the history onto it. A floor that arrives after the trail's 1.2 s wait, a
   failed lookup that succeeds on a later poll, or new surface readings
-  redraw the history once on it (Denis Groshev, @ZloyS, #0).
+  redraw the history once on it (Denis Groshev, @ZloyS, #1986).
