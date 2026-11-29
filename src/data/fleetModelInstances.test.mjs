@@ -43,11 +43,15 @@ const POLICY = Object.freeze({
 const CENTRE = fromDegrees(-122.4, 37.8, 0);
 
 /** A scene host with a fake draw port and a camera `height` m above CENTRE, looking down. */
-function fakeViewer(height = 1_000) {
-  const viewer = {};
+function fakeViewer(
+  height = 1_000,
+  { capabilities = null, clientHeight = 0 } = {},
+) {
+  const viewer = clientHeight ? { canvas: { clientHeight } } : {};
   const position = fromDegrees(-122.4, 37.8, height);
   const enu = eastNorthUp(position);
   const { draw } = bindFakeDraw(viewer, {
+    ...(capabilities ? { capabilities: new Set(capabilities) } : {}),
     camera: {
       pose: () => ({
         lon: -122.4,
@@ -618,4 +622,481 @@ test('without a sea surface models stand level, as before', () => {
   const rise = toLonLatH(placed.pos).height - toLonLatH(item.position).height;
   assert.ok(Math.abs(rise - (ship.elevationM || 0)) < 1e-3);
   layer.destroy();
+});
+
+test('with iconTrueSize, fleet eligibility scales by apparent pixel size: large tankers admit far out, small boats wait until close', () => {
+  // Camera 6 km up, 1000 px tall, 60° fovy => mpp ~ 6.93 m/px directly underneath.
+  // A 335 m true-size tanker spans ~48.3 px (>= addPx 22) at 6 km and is admitted!
+  // A 16 m true-size boat spans ~2.3 px (< prewarmPx 12) at 6 km and stays an icon!
+  const { viewer, draw } = fakeViewer(6_000, {
+    capabilities: ['iconTrueSize'],
+    clientHeight: 1000,
+  });
+  const layer = createFleetModelLayer({
+    viewer,
+    display: () => ({ models3d: true, models3dMode: 'proximity' }),
+    policy: { ...POLICY, altitudeCeilingM: 30_000 },
+  });
+  const tankerSpec = vesselModelSpec(set, {
+    type: '80',
+    length: 300,
+    beam: 50,
+  });
+  const boatSpec = vesselModelSpec(set, { type: '37', length: 14, beam: 4 });
+  const items = new Map([
+    [
+      'tanker',
+      itemAt(0, tankerSpec, { pickId: 'tanker', trueSizeM: 335, symPx: 22 }),
+    ],
+    [
+      'boat',
+      itemAt(20, boatSpec, { pickId: 'boat', trueSizeM: 16, symPx: 14 }),
+    ],
+  ]);
+  layer.frame(items, 0);
+  const models = modelSet(draw);
+  assert.deepEqual(
+    [...models.items.keys()],
+    ['tanker'],
+    '300 m tanker admitted at 6 km; 14 m boat stays a readable sprite',
+  );
+  // At deep zoom (48.3 px >= symPx + 8 = 30 px): minPixelSize is strictly 0 (1.0x).
+  assert.equal(models.items.get('tanker').minPixelSize, 0);
+  layer.destroy();
+});
+
+test('with iconTrueSize, prewarm admits hidden models ahead of addPx, handoff matches sprite size, and deep zoom sends minPixelSize 0', () => {
+  // Camera 15 km up => mpp ~ 17.32 m/px.
+  // 280 m tanker spans ~16.2 px: inside [prewarmPx=12, addPx=22) -> prewarmed hidden!
+  const { viewer, draw } = fakeViewer(15_000, {
+    capabilities: ['iconTrueSize'],
+    clientHeight: 1000,
+  });
+  const layer = createFleetModelLayer({
+    viewer,
+    display: () => ({ models3d: true, models3dMode: 'proximity' }),
+    policy: { ...POLICY, altitudeCeilingM: 30_000, intervalMs: 0 },
+  });
+  const tankerSpec = vesselModelSpec(set, {
+    type: '80',
+    length: 250,
+    beam: 42,
+  });
+  const items = new Map([
+    [
+      'tanker',
+      itemAt(0, tankerSpec, { pickId: 'tanker', trueSizeM: 280, symPx: 22 }),
+    ],
+  ]);
+  layer.frame(items, 0);
+  const models = modelSet(draw);
+  assert.ok(models.items.has('tanker'), 'pre-warmed hidden ahead of addPx');
+  assert.equal(models.items.get('tanker').show, false);
+  draw.ready(models.spec.id, 'tanker');
+  layer.frame(items, 10);
+  assert.equal(
+    models.items.get('tanker').show,
+    false,
+    'ready pre-warmed model stays hidden until addPx',
+  );
+  assert.equal(items.get('tanker').modelOwnsVisual, false);
+  layer.destroy();
+
+  // Inside handoff band (camera 10.5 km => mpp ~ 12.12 m/px, truePx ~ 23.1 px in [22, 30)):
+  // model receives positive minPixelSize matching smooth-maxed sprite!
+  const mid = fakeViewer(10_500, {
+    capabilities: ['iconTrueSize'],
+    clientHeight: 1000,
+  });
+  const midLayer = createFleetModelLayer({
+    viewer: mid.viewer,
+    display: () => ({ models3d: true, models3dMode: 'proximity' }),
+    policy: { ...POLICY, altitudeCeilingM: 30_000, intervalMs: 0 },
+  });
+  const midItems = new Map([
+    [
+      'tanker',
+      itemAt(0, tankerSpec, { pickId: 'tanker', trueSizeM: 280, symPx: 22 }),
+    ],
+  ]);
+  midLayer.frame(midItems, 0);
+  const midModels = modelSet(mid.draw);
+  assert.ok(
+    midModels.items.get('tanker').minPixelSize > 0,
+    'matches smooth-maxed sprite size inside handoff band',
+  );
+  midLayer.destroy();
+});
+
+test('with iconTrueSize, transit and rail use angular eligibility with 260 ms dissolve and strict 1.0x scale', () => {
+  // Camera 500 m up => mpp ~ 0.577 m/px.
+  // A 12 m bus spans ~20.8 px (>= addPx 20) -> admitted with minPixelSize 0 and 260 ms dissolve!
+  // A 12 m bus at 2 km spans ~5.2 px (< prewarmPx 12) -> stays a 20 px badge!
+  const { viewer, draw } = fakeViewer(500, {
+    capabilities: ['iconTrueSize'],
+    clientHeight: 1000,
+  });
+  const layer = createFleetModelLayer({
+    viewer,
+    display: () => ({ models3d: true, models3dMode: 'proximity' }),
+    policy: { ...POLICY, cap: 4, intervalMs: 0 },
+  });
+  const busSpec = transitModelSpec(set, { mode: 'bus' });
+  const items = new Map([
+    [
+      'near-bus',
+      itemAt(0, busSpec, {
+        pickId: 'near-bus',
+        trueSizeM: busSpec.length,
+        symPx: 20,
+        addPx: 20,
+        keepPx: 16,
+        prewarmPx: 12,
+        matchSpriteScale: false,
+        dissolveMs: 260,
+      }),
+    ],
+    [
+      'far-bus',
+      itemAt(2_000, busSpec, {
+        pickId: 'far-bus',
+        trueSizeM: busSpec.length,
+        symPx: 20,
+        addPx: 20,
+        keepPx: 16,
+        prewarmPx: 12,
+        matchSpriteScale: false,
+        dissolveMs: 260,
+      }),
+    ],
+  ]);
+  layer.frame(items, 0);
+  const models = modelSet(draw);
+  assert.deepEqual([...models.items.keys()], ['near-bus']);
+  assert.equal(models.items.get('near-bus').minPixelSize, 0);
+  draw.ready(models.spec.id, 'near-bus');
+  layer.frame(items, 10);
+  assert.equal(items.get('near-bus').iconDissolve?.durationMs, 260);
+  layer.destroy();
+});
+
+test('with iconTrueSize, fleet models trigger enter and exit icon dissolves while keeping the 3D model alive during zoom-out', async () => {
+  const { viewer, draw } = fakeViewer(1_000, {
+    capabilities: ['iconTrueSize'],
+    clientHeight: 1000,
+  });
+  const layer = createFleetModelLayer({
+    viewer,
+    display: () => ({ models3d: true, models3dMode: 'proximity' }),
+    policy: { ...POLICY, intervalMs: 0 },
+  });
+  const shipSpec = vesselModelSpec(set, { type: '70', length: 200, beam: 32 });
+  const items = new Map([
+    ['s', itemAt(0, shipSpec, { pickId: 's', trueSizeM: 223, symPx: 22 })],
+  ]);
+  layer.frame(items, 0);
+  const models = modelSet(draw);
+  draw.ready(models.spec.id, 's');
+  // Ready frame starts enter dissolve ('out': sprite fades 1 -> 0 over opaque 3D model)
+  layer.frame(items, 10);
+  assert.equal(items.get('s').modelOwnsVisual, true);
+  assert.equal(items.get('s').iconDissolve?.direction, 'out');
+  assert.ok(
+    layer.settling > 0,
+    'keeps frames moving while enter dissolve runs',
+  );
+
+  // Let enter dissolve finish so 3D model owns visual completely (sprite opacity = 0).
+  await new Promise((r) => setTimeout(r, 200));
+  layer.frame(items, 210);
+  assert.equal(items.get('s').iconDissolve, undefined);
+
+  // Move far away so angular size drops below prewarmPx => starts exit dissolve ('in')
+  // while keeping the 3D model alive in the set!
+  items.set(
+    's',
+    itemAt(40_000, shipSpec, { pickId: 's', trueSizeM: 223, symPx: 22 }),
+  );
+  layer.frame(items, 220);
+  assert.ok(models.items.has('s'), '3D model stays alive during exit dissolve');
+  assert.equal(items.get('s').iconDissolve?.direction, 'in');
+  assert.equal(items.get('s').modelOwnsVisual, true);
+  assert.ok(layer.settling > 0, 'keeps frames moving while exit dissolve runs');
+
+  // After dissolve duration (180 ms), model is cleanly released.
+  await new Promise((r) => setTimeout(r, 200));
+  layer.frame(items, 250);
+  assert.equal(
+    models.items.has('s'),
+    false,
+    'released once exit dissolve completes',
+  );
+  assert.equal(items.get('s').modelOwnsVisual, false);
+  assert.equal(items.get('s').iconDissolve, undefined);
+  layer.destroy();
+});
+
+test('with iconTrueSize, distance-based items without trueSizeM still admit models alongside true-size vessels', () => {
+  const { viewer, draw } = fakeViewer(1_000, {
+    capabilities: ['iconTrueSize'],
+    clientHeight: 1000,
+  });
+  const layer = createFleetModelLayer({
+    viewer,
+    display: () => ({ models3d: true, models3dMode: 'proximity' }),
+    policy: { ...POLICY, cap: 4 },
+  });
+  const tramSpec = transitModelSpec(set, { mode: 'tram' });
+  const tankerSpec = vesselModelSpec(set, {
+    type: '80',
+    length: 300,
+    beam: 50,
+  });
+  const items = new Map([
+    ['tram-in', itemAt(100, tramSpec, { pickId: 'tram-in' })],
+    ['tram-out', itemAt(3_500, tramSpec, { pickId: 'tram-out' })],
+    [
+      'tanker',
+      itemAt(0, tankerSpec, { pickId: 'tanker', trueSizeM: 335, symPx: 22 }),
+    ],
+  ]);
+  layer.frame(items, 0);
+  const models = modelSet(draw);
+  assert.deepEqual(
+    [...models.items.keys()].sort(),
+    ['tanker', 'tram-in'],
+    'tram without trueSizeM admits normally alongside true-size tanker',
+  );
+  layer.destroy();
+});
+
+test('with iconTrueSize, reversing an exit dissolve mid-fade preserves sprite opacity continuously', async () => {
+  const { viewer, draw } = fakeViewer(1_000, {
+    capabilities: ['iconTrueSize'],
+    clientHeight: 1000,
+  });
+  const layer = createFleetModelLayer({
+    viewer,
+    display: () => ({ models3d: true, models3dMode: 'proximity' }),
+    policy: { ...POLICY, intervalMs: 0 },
+  });
+  const shipSpec = vesselModelSpec(set, { type: '70', length: 200, beam: 32 });
+  const items = new Map([
+    ['s', itemAt(0, shipSpec, { pickId: 's', trueSizeM: 223, symPx: 22 })],
+  ]);
+  layer.frame(items, 0);
+  const models = modelSet(draw);
+  draw.ready(models.spec.id, 's');
+  layer.frame(items, 10);
+  await new Promise((r) => setTimeout(r, 200));
+  layer.frame(items, 210);
+  assert.equal(items.get('s').iconDissolve, undefined);
+
+  items.set(
+    's',
+    itemAt(40_000, shipSpec, { pickId: 's', trueSizeM: 223, symPx: 22 }),
+  );
+  layer.frame(items, 220);
+  assert.equal(items.get('s').iconDissolve?.direction, 'in');
+  await new Promise((r) => setTimeout(r, 90));
+
+  items.set(
+    's',
+    itemAt(0, shipSpec, { pickId: 's', trueSizeM: 223, symPx: 22 }),
+  );
+  layer.frame(items, 310);
+  const rev = items.get('s').iconDissolve;
+  assert.equal(
+    rev?.direction,
+    'out',
+    'reversed back to smooth fade-out instead of vanishing',
+  );
+  assert.ok(
+    rev.startedAtMs < Date.now() - 20,
+    'startedAtMs back-dated to preserve partial opacity instead of jumping to 1.0',
+  );
+  layer.destroy();
+});
+
+test('prewarm promotion never exceeds the active model cap while an exiting model dissolves out', async () => {
+  const { viewer, draw } = fakeViewer(1_000, {
+    capabilities: ['iconTrueSize'],
+    clientHeight: 1000,
+  });
+  const layer = createFleetModelLayer({
+    viewer,
+    display: () => ({ models3d: true, models3dMode: 'proximity' }),
+    policy: { ...POLICY, cap: 1, intervalMs: 0 },
+  });
+  const shipSpec = vesselModelSpec(set, { type: '70', length: 200, beam: 32 });
+  // Camera straight down from 1,000 m (mpp ≈ 1.155 m/px at 1000 px height / 60° FOV):
+  // Ship A (trueSizeM 223 → ~193 px) is inside addPx; ship B (trueSizeM 18 → ~15.6 px)
+  // is right under the camera (inView=true) in the prewarm band [12, 22).
+  const items = new Map([
+    ['a', itemAt(0, shipSpec, { pickId: 'a', trueSizeM: 223, symPx: 22 })],
+    ['b', itemAt(10, shipSpec, { pickId: 'b', trueSizeM: 18, symPx: 22 })],
+  ]);
+  layer.frame(items, 0);
+  const models = modelSet(draw);
+  draw.ready(models.spec.id, 'a');
+  draw.ready(models.spec.id, 'b');
+  layer.frame(items, 10);
+  assert.equal(models.items.get('a')?.show, true, 'active ship A shows');
+  assert.equal(
+    models.items.get('b')?.show,
+    false,
+    'prewarmed ship B stays hidden',
+  );
+
+  // Let A finish its enter dissolve so its sprite is at alpha 0 and exiting takes a full 180 ms.
+  await new Promise((r) => setTimeout(r, 200));
+  layer.frame(items, 210);
+
+  // Move A out of range (triggers 180 ms exit dissolve) and bring B inside addPx simultaneously.
+  items.set(
+    'a',
+    itemAt(40_000, shipSpec, { pickId: 'a', trueSizeM: 223, symPx: 22 }),
+  );
+  items.set(
+    'b',
+    itemAt(10, shipSpec, { pickId: 'b', trueSizeM: 223, symPx: 22 }),
+  );
+  layer.frame(items, 220);
+  const shownCount = [...models.items.values()].filter((m) => m.show).length;
+  assert.ok(
+    shownCount <= 1,
+    `at most cap=1 models shown during exit dissolve (got ${shownCount})`,
+  );
+  assert.equal(models.items.get('a')?.show, true, 'A finishes exit dissolve');
+  assert.equal(
+    models.items.get('b')?.show,
+    false,
+    'B waits hidden until A releases its slot',
+  );
+
+  // Once A finishes dissolving out, B promotes cleanly into the freed slot.
+  await new Promise((r) => setTimeout(r, 200));
+  layer.frame(items, 420);
+  layer.frame(items, 430);
+  assert.equal(models.items.has('a'), false, 'A released after exit dissolve');
+  assert.equal(models.items.get('b')?.show, true, 'B promoted once slot freed');
+  layer.destroy();
+});
+
+test('negative-geoid low-altitude orbit keeps 3D ship models visible instead of dropping back to 2D', () => {
+  // Port Everglades / US Atlantic: sea level sits ~28 m below the WGS84 ellipsoid.
+  // An orbiting eye 10 m above the water (-18 m ellipsoid) looking at a ship 150 m
+  // away (-28 m ellipsoid) must keep the 3D model shown, matching GPU icon culling.
+  const lat = 26.09;
+  const lon = -80.11;
+  const shipPos = fromDegrees(lon, lat, -28);
+  const eyePos = fromDegrees(lon, lat - 150 / 111_000, -18);
+  const enu = eastNorthUp(eyePos);
+  const viewer = { canvas: { clientHeight: 1000, height: 1000 } };
+  const { draw } = bindFakeDraw(viewer, {
+    capabilities: new Set(['iconTrueSize']),
+    camera: {
+      pose: () => ({
+        lon,
+        lat: lat - 150 / 111_000,
+        height: -18,
+        position: eyePos,
+        direction: enu.y,
+        up: enu.z,
+        right: enu.x,
+        fovy: Math.PI / 3,
+        aspectRatio: 1.5,
+      }),
+    },
+  });
+  const layer = createFleetModelLayer({
+    viewer,
+    display: () => ({ models3d: true, models3dMode: 'proximity' }),
+    policy: { ...POLICY, intervalMs: 0 },
+  });
+  const shipSpec = vesselModelSpec(set, { type: '70', length: 200, beam: 32 });
+  const items = new Map([
+    [
+      'fl-ship',
+      {
+        position: shipPos,
+        headingDeg: 90,
+        spec: shipSpec,
+        tint: null,
+        pickId: 'fl-ship',
+        trueSizeM: 228,
+        symPx: 22,
+      },
+    ],
+  ]);
+  layer.frame(items, 0);
+  const models = modelSet(draw);
+  draw.ready(models.spec.id, 'fl-ship');
+  layer.frame(items, 10);
+  assert.equal(models.items.get('fl-ship')?.show, true);
+  assert.equal(items.get('fl-ship').modelOwnsVisual, true);
+  layer.destroy();
+});
+
+test('handoff minPixelSize scales by drawing-buffer pixelRatio and respects symScaleCurve', () => {
+  const shipSpec = vesselModelSpec(set, { type: '70', length: 100, beam: 16 });
+  // Camera at 3,500 m => mpp ≈ 4.04 m/px, trueSizeM 114 m => truePx ≈ 28.2 px (inside [addPx, symPx + 8)).
+  const runWith = (pixelRatio) => {
+    const viewer = {
+      canvas: { clientHeight: 1000, height: 1000 * pixelRatio },
+    };
+    const position = fromDegrees(-122.4, 37.8, 3_500);
+    const enu = eastNorthUp(position);
+    const { draw } = bindFakeDraw(viewer, {
+      capabilities: new Set(['iconTrueSize']),
+      camera: {
+        pose: () => ({
+          lon: -122.4,
+          lat: 37.8,
+          height: 3_500,
+          position,
+          direction: scale(enu.z, -1),
+          up: enu.y,
+          right: enu.x,
+          fovy: Math.PI / 3,
+          aspectRatio: 1.5,
+        }),
+      },
+    });
+    const layer = createFleetModelLayer({
+      viewer,
+      display: () => ({ models3d: true, models3dMode: 'proximity' }),
+      policy: { ...POLICY, intervalMs: 0 },
+    });
+    const items = new Map([
+      [
+        's',
+        itemAt(0, shipSpec, {
+          pickId: 's',
+          trueSizeM: 114,
+          symPx: 26,
+          symScaleCurve: {
+            near: 1000,
+            nearValue: 1.0,
+            far: 8_000_000,
+            farValue: 0.55,
+          },
+        }),
+      ],
+    ]);
+    layer.frame(items, 0);
+    const models = modelSet(draw);
+    draw.ready(models.spec.id, 's');
+    layer.frame(items, 10);
+    const minPx = models.items.get('s')?.minPixelSize ?? 0;
+    layer.destroy();
+    return minPx;
+  };
+  const at1x = runWith(1);
+  const at2x = runWith(2);
+  assert.ok(at1x > 0, `expected handoff minPixelSize > 0 at 1x, got ${at1x}`);
+  assert.ok(
+    Math.abs(at2x - at1x * 2) <= 0.5,
+    `expected 2x drawing-buffer minPixelSize (${at2x}) ≈ 2× 1x (${at1x})`,
+  );
 });

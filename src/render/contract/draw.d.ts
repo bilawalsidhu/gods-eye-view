@@ -126,7 +126,12 @@ export interface SetSpec {
    * Among sets that do not depth-test against each other (items drawn with
    * `disableDepthTest`), a higher one draws over a lower one whatever order
    * they were made in; equal ones keep that order. `pick` and `drillPick`
-   * name them topmost first. Default 0.
+   * name them topmost first. A line set at or below `TRAIL_DRAW_ORDER` with no
+   * explicit `blend` draws after globe and 3D-tile passes and before
+   * `Pass.OPAQUE` in each camera frustum (both render and colour-ID pick), so
+   * visible and terrain-dimmed (`depthFail`) trail segments sit beneath
+   * same-frustum sprites and 3D models while keeping terrain/3D-tile occlusion.
+   * Default 0.
    */
   drawOrder?: number;
   /** `false`: the set never takes part in picks. */
@@ -315,6 +320,35 @@ export interface IconItem extends Placed {
    * it (in a set that recedes, as `RecedeSpec` says).
    */
   focus?: number;
+  /**
+   * `iconTrueSize`: world diameter (metres) the icon's quad corresponds to at
+   * 1:1 scale. As eye distance shrinks, the drawn size smoothly transitions
+   * (finite-support quadratic smooth-max over 8 CSS px) from symbolic size to
+   * true perspective size (`trueSizeM / metersPerPixel`).
+   */
+  trueSizeM?: number;
+  /**
+   * `iconTrueSize`: wall-clock opacity dissolve across a 2D↔3D handoff
+   * (`startedAtMs` in wall-clock `Date.now()` milliseconds; `direction: 'out'`
+   * fades 1→0; `'in'` fades 0→1).
+   */
+  dissolve?: {
+    startedAtMs: number;
+    durationMs: number;
+    direction: 'in' | 'out';
+  };
+  /**
+   * `iconTrueSize`: smoothly shift the icon's RGB tint toward white across
+   * the smooth-max band so tinted sprites match un-tinted 3D models at handoff.
+   */
+  tintToModel?: boolean;
+  /**
+   * `iconTrueSize`: smoothly tilt a course-rotated flat (non-view) icon onto
+   * the local horizontal tangent plane across the smooth-max band so hulls
+   * foreshorten identically to their 3D models at oblique pitch. Ignored for
+   * view-sheet rows.
+   */
+  alignGroundPlane?: boolean;
 }
 
 export interface PointItem extends Placed {

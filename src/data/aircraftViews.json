@@ -28,62 +28,74 @@
   "airliner": {
    "first": 0,
    "model": "aircraft/a320.glb",
-   "radiusM": 18.883
+   "radiusM": 18.883,
+   "lengthM": 37.57
   },
   "widebody": {
    "first": 302,
    "model": "aircraft/b789.glb",
-   "radiusM": 32.121
+   "radiusM": 32.121,
+   "lengthM": 62.8
   },
   "quadjet": {
    "first": 604,
    "model": "aircraft/b744.glb",
-   "radiusM": 37.959
+   "radiusM": 37.959,
+   "lengthM": 71.139
   },
   "turboprop": {
    "first": 906,
    "model": "aircraft/at72.glb",
-   "radiusM": 14.14
+   "radiusM": 14.14,
+   "lengthM": 27.17
   },
   "light": {
    "first": 1208,
    "model": "aircraft/c172.glb",
-   "radiusM": 5.825
+   "radiusM": 5.825,
+   "lengthM": 8.964
   },
   "glider": {
    "first": 1510,
    "model": "aircraft/glider.glb",
-   "radiusM": 7.506
+   "radiusM": 7.506,
+   "lengthM": 6.961
   },
   "fastjet": {
    "first": 1812,
    "model": "aircraft/t38.glb",
-   "radiusM": 7.408
+   "radiusM": 7.408,
+   "lengthM": 14.144
   },
   "bizjet": {
    "first": 2114,
    "model": "aircraft/c56x.glb",
-   "radiusM": 8.741
+   "radiusM": 8.741,
+   "lengthM": 15.923
   },
   "uav": {
    "first": 2416,
    "model": "aircraft/mq9.glb",
-   "radiusM": 9.811
+   "radiusM": 9.811,
+   "lengthM": 11.35
   },
   "helicopter0": {
    "first": 2718,
    "model": "helicopters/generic_heli.glb",
-   "radiusM": 7.556
+   "radiusM": 7.556,
+   "lengthM": 13.297
   },
   "helicopter1": {
    "first": 3020,
    "model": "helicopters/generic_heli.glb",
-   "radiusM": 7.556
+   "radiusM": 7.556,
+   "lengthM": 13.297
   },
   "helicopter2": {
    "first": 3322,
    "model": "helicopters/generic_heli.glb",
-   "radiusM": 7.556
+   "radiusM": 7.556,
+   "lengthM": 13.297
   }
  }
 }
