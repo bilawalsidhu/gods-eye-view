@@ -205,6 +205,8 @@ export function createPlaceSuggester({
             latitude: normalized.lat,
             longitude: normalized.lng,
             type: (osmType === 'administrative' ? type : osmType || type) || '',
+            // The kind the camera frames it by (geocodeNavigationMode).
+            types: normalized.types,
             state: state || null,
             country: country || null,
             countryCode: /^[a-z]{2}$/i.test(countryCode ?? '')

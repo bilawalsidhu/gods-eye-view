@@ -1833,3 +1833,45 @@ test('bundled place names never default to an action', async (t) => {
   assert.ok(sample.length > 1900, `${sample.length} names`);
   assert.deepEqual(wrong, []);
 });
+
+test('a picked place suggestion flies with its kind and extent, and is remembered with them', async (t) => {
+  const store = globalThis.localStorage;
+  store.removeItem('gev:omnibar:recent-places');
+  t.after(() => store.removeItem('gev:omnibar:recent-places'));
+  const extent = [-2.3199185, 53.5445923, -2.1468288, 53.3401044];
+  stubPhoton(t, () => [
+    {
+      geometry: { type: 'Point', coordinates: [-2.2451148, 53.4794892] },
+      properties: {
+        name: 'Manchester',
+        state: 'England',
+        country: 'United Kingdom',
+        countrycode: 'gb',
+        osm_key: 'boundary',
+        osm_value: 'administrative',
+        type: 'city',
+        extent,
+      },
+    },
+  ]);
+  const { type, key, calls } = recordingOmnibar(t);
+  await type('Manchester');
+  await settle();
+  assert.equal(omnibarRows()[0], 'place: Go to Manchester');
+  await key('Enter');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(calls, [
+    [
+      'fly_to_location',
+      {
+        latitude: 53.4794892,
+        longitude: -2.2451148,
+        placeTypes: ['locality'],
+        extent,
+      },
+    ],
+  ]);
+  const [recent] = JSON.parse(store.getItem('gev:omnibar:recent-places'));
+  assert.deepEqual(recent.placeTypes, ['locality']);
+  assert.deepEqual(recent.extent, extent);
+});
