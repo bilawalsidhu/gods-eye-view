@@ -3,4 +3,4 @@
   and its upper stage (`starship_ship`, 52.1 m), life size from their
   published dimensions, in the fleet frame (nose toward −X), built by
   `scripts/build-starship-models.py`. No Core layer draws them; they load
-  with the set, 290 KB more (Denis Groshev, @ZloyS, #0).
+  with the set, 290 KB more (Denis Groshev, @ZloyS, #1987).
