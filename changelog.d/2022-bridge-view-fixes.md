@@ -24,4 +24,4 @@
   now lists the nearby aircraft Live Flights and Military Flights already
   show (callsign, type, distance, height against yours), read-only and read
   once a second, instead of asking for Global Context (Denis Groshev, @ZloyS,
-  #0).
+  #2022).
