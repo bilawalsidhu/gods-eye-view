@@ -8,8 +8,8 @@
   reads the standard mode's swath and a REACH line, marks values no source
   confirmed with `~`, and says when a satellite images only where it is tasked.
   Every imaging sensor entry now records how it images, with its sources
-  (Denis Groshev, @ZloyS, #0).
+  (Denis Groshev, @ZloyS, #1995).
 - When the full Starlink catalog fails to load, the STARLINK chip in the
   Satellites row goes back to its normal off look with a small `⚠` and the
   reason on hover, instead of a red `STARLINK ✕` that looked on and broken
-  while Starlink was off. A click still tries again (Denis Groshev, @ZloyS, #0).
+  while Starlink was off. A click still tries again (Denis Groshev, @ZloyS, #1995).
