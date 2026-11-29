@@ -105,8 +105,12 @@ export function localAdsbSourceText(record) {
  */
 export function localAdsbClassLine(record, aircraftClass = {}) {
   if (!aircraftClass.evidence) return '';
-  const label = AIRCRAFT_CLASS_LABELS[aircraftClass.klass];
-  return [label && t(label), record?.category].filter(Boolean).join(' · ');
+  const label =
+    aircraftClass.klass === 'unknown'
+      ? t('Aircraft', { context: 'aircraft class' })
+      : AIRCRAFT_CLASS_LABELS[aircraftClass.klass] &&
+        t(AIRCRAFT_CLASS_LABELS[aircraftClass.klass]);
+  return [label, record?.category].filter(Boolean).join(' · ');
 }
 
 /**
