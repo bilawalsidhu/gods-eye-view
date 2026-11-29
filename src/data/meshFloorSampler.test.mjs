@@ -21,6 +21,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { sampleMeshFloorCells } from './meshFloorSampler.js';
+import { createMeshFloorSampler } from '../services/meshFloorSampler.js';
+import * as groundFloor from './groundFloor.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { resolveEllipsoidalGround } from './terrainHeights.js';
 import {
@@ -366,4 +368,130 @@ test('sampler: a spot refused while the DEM prior was evicted is probed again', 
   prior = 120.0;
   sampler.sampleMeshFloorCells(scene, [onDeck], opts);
   assert.equal(groundFloor.cachedMeshFloor(onDeck.lat, onDeck.lon), 129.0);
+});
+
+/** A sampler whose frames the test runs by hand. */
+function framedSampler() {
+  const frames = [];
+  const sampler = createMeshFloorSampler({ groundFloor, requestFrame: (fn) => frames.push(fn) });
+  const runFrame = () => {
+    const due = frames.splice(0);
+    for (const fn of due) fn();
+    return due.length;
+  };
+  return { ...sampler, runFrame, frames };
+}
+
+/** A viewer whose camera the test moves; `asked` records each probe. */
+function movableViewer(camera) {
+  const viewer = { asked: [] };
+  bindRenderer(viewer, {
+    capabilities: { has: (name) => name === 'sampleHeight' },
+    camera: { pose: () => ({ ...camera }) },
+    globe: { isGlobeVisible: () => false, isSettled: () => true },
+    query: { sampleHeightNow: (point) => (viewer.asked.push({ ...point }), undefined) },
+  });
+  return viewer;
+}
+
+/** `n` points in cells apart from one another, beside `cell`. */
+const apartPoints = (cell, n, from = 0) =>
+  Array.from({ length: n }, (_, i) => ({ lat: cell.lat, lon: cell.lon + (from + i) * 0.002 }));
+
+test('sampler: a call samples one point at once and the rest one a frame', () => {
+  reset();
+  const cell = nextSite();
+  const { sampleMeshFloorCells: sample, runFrame } = framedSampler();
+  const scene = movableViewer({ lat: cell.lat, lon: cell.lon, height: 900 });
+  sample(scene, apartPoints(cell, 5), { viewerLat: cell.lat, viewerLon: cell.lon });
+  assert.equal(scene.asked.length, 1, 'one now');
+  for (let frame = 2; frame <= 5; frame++) {
+    runFrame();
+    assert.equal(scene.asked.length, frame, `one more on frame ${frame - 1}`);
+  }
+  assert.equal(runFrame(), 0, 'no frame is asked for once every point is walked');
+  assert.equal(scene.asked.length, 5);
+});
+
+test('sampler: a call still takes forty samples at most, over forty frames', () => {
+  reset();
+  const cell = nextSite();
+  const { sampleMeshFloorCells: sample, runFrame } = framedSampler();
+  const scene = movableViewer({ lat: cell.lat, lon: cell.lon, height: 900 });
+  sample(scene, apartPoints(cell, 60), { viewerLat: cell.lat, viewerLon: cell.lon });
+  let frames = 0;
+  while (runFrame()) frames += 1;
+  assert.equal(scene.asked.length, 40);
+  assert.ok(frames >= 39 && frames <= 40, `${frames} frames`);
+});
+
+test('sampler: a caller’s next call takes the place of its leftovers; callers take turns', () => {
+  reset();
+  const cell = nextSite();
+  const { sampleMeshFloorCells: sample, runFrame } = framedSampler();
+  const scene = movableViewer({ lat: cell.lat, lon: cell.lon, height: 900 });
+  const opts = { viewerLat: cell.lat, viewerLon: cell.lon };
+  const lons = () => scene.asked.map((a) => Math.round((a.lon - cell.lon) / 0.002));
+  sample(scene, apartPoints(cell, 3, 0), { ...opts, sets: ['flights'] });
+  sample(scene, apartPoints(cell, 3, 10), { ...opts, sets: ['military'] });
+  assert.deepEqual(lons(), [0, 10]);
+  runFrame();
+  sample(scene, apartPoints(cell, 2, 20), { ...opts, sets: ['flights'] });
+  while (runFrame());
+  // Flights' leftover (2) gave way to its next call (20, 21); military went on.
+  assert.deepEqual(lons(), [0, 10, 1, 20, 11, 21, 12]);
+});
+
+test('sampler: leftovers are dropped when the camera goes up', () => {
+  reset();
+  const cell = nextSite();
+  const { sampleMeshFloorCells: sample, runFrame } = framedSampler();
+  let height = 900;
+  const viewer = { sampleHeightSupported: true, asked: [] };
+  bindRenderer(viewer, {
+    capabilities: { has: (name) => name === 'sampleHeight' },
+    camera: { pose: () => ({ lon: 0, lat: 0, height }) },
+    globe: { isGlobeVisible: () => false, isSettled: () => true },
+    query: { sampleHeightNow: (point) => (viewer.asked.push(point), undefined) },
+  });
+  sample(viewer, apartPoints(cell, 4), { viewerLat: cell.lat, viewerLon: cell.lon });
+  height = 90_000;
+  runFrame();
+  assert.equal(runFrame(), 0);
+  assert.equal(viewer.asked.length, 1);
+});
+
+
+test('sampler: a caller’s empty call takes the place of its leftovers too', () => {
+  reset();
+  const cell = nextSite();
+  const { sampleMeshFloorCells: sample, runFrame } = framedSampler();
+  const scene = movableViewer({ lat: cell.lat, lon: cell.lon, height: 900 });
+  const opts = { viewerLat: cell.lat, viewerLon: cell.lon, sets: ['transit'] };
+  sample(scene, apartPoints(cell, 4), opts);
+  sample(scene, [], opts);
+  while (runFrame());
+  assert.equal(scene.asked.length, 1);
+});
+
+test('sampler: a later read is near the camera where it is now', () => {
+  reset();
+  const cell = nextSite();
+  const { sampleMeshFloorCells: sample, runFrame } = framedSampler();
+  const camera = { lat: cell.lat, lon: cell.lon, height: 900 };
+  const viewer = movableViewer(camera);
+  sample(viewer, apartPoints(cell, 4), { viewerLat: cell.lat, viewerLon: cell.lon });
+  // Flown 50 km east, still low: the points left are now far from the camera.
+  camera.lon = cell.lon + 0.6;
+  while (runFrame());
+  assert.equal(viewer.asked.length, 1);
+});
+
+test('sampler: with no frames to spread over, a call takes every read at once', () => {
+  reset();
+  const cell = nextSite();
+  const { sampleMeshFloorCells: sample } = createMeshFloorSampler({ groundFloor, requestFrame: null });
+  const scene = fakeScene(() => undefined);
+  sample(scene, apartPoints(cell, 5), { viewerLat: cell.lat, viewerLon: cell.lon });
+  assert.equal(scene.asked.length, 5);
 });
