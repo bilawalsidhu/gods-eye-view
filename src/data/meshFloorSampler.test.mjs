@@ -21,11 +21,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { sampleMeshFloorCells } from './meshFloorSampler.js';
+import { createMeshFloorSampler } from '../services/meshFloorSampler.js';
+import * as groundFloorModule from './groundFloor.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { resolveEllipsoidalGround } from './terrainHeights.js';
 import {
   cachedGroundFloor, cachedMeshFloor, setMeshFloorPreferred,
-  _clearMeshFloorCellsForTest, reportValidatedMeshFloorCell,
+  _clearMeshFloorCellsForTest, reportValidatedMeshFloorCell, coarseFloorCoord,
 } from './groundFloor.js';
 
 /** Distinct site per test — terrainHeights' cache is module-global and warm
@@ -150,8 +152,10 @@ test('sampler: outside the google-3d regime nothing is sampled at all', () => {
   assert.equal(cachedMeshFloor(cell.lat, cell.lon), null);
 });
 
-test('sampler: a cell just across the antimeridian is still near the viewer', () => {
+test('sampler: a cell just across the antimeridian is still near the viewer', async () => {
   reset();
+  await seedDem(coarseFloorCoord(-16.8, -179.999), 10.0);
+  await seedDem(coarseFloorCoord(-16.81, 179.999), 10.0);
   let calls = 0;
   const scene = fakeScene(() => { calls += 1; return undefined; });
   sampleMeshFloorCells(scene, [{ lat: -16.8, lon: -179.999 }], { viewerLat: -16.8, viewerLon: 179.999 });
@@ -272,7 +276,7 @@ test('sampler: a cell with a reading is probed a few times at most', async () =>
   assert.equal(calls, 8);
 });
 
-test('sampler: a cell with no accepted reading is probed again on every call', async () => {
+test('sampler: a cell is probed once its DEM prior is warm, not before', async () => {
   reset();
   const cell = nextSite();
   let calls = 0;
@@ -282,7 +286,7 @@ test('sampler: a cell with no accepted reading is probed again on every call', a
   });
   const opts = { viewerLat: cell.lat, viewerLon: cell.lon };
   for (let i = 0; i < 3; i++) sampleMeshFloorCells(scene, [cell], opts);
-  assert.equal(calls, 3, 'no DEM prior yet, so nothing is kept and the cell is retried');
+  assert.equal(calls, 0, 'no DEM prior yet, so nothing could be kept: not probed');
   await seedDem(cell, 120.0);
   sampleMeshFloorCells(scene, [cell], opts);
   assert.equal(cachedMeshFloor(cell.lat, cell.lon), 138.0, 'and lands once the prior is warm');
@@ -306,6 +310,51 @@ test('sampler: a spot whose reading is refused does not use up the cell', async 
   sampleMeshFloorCells(scene, [{ lat: cell.lat - 0.0003, lon: cell.lon }], opts);
   sampleMeshFloorCells(scene, [{ lat: deckLat, lon: cell.lon - 0.0003 }], opts);
   assert.equal(cachedMeshFloor(deckLat, cell.lon - 0.0003), 129.0, 'the deck is still probed');
+});
+
+test('sampler: a spot refused against a warm prior waits before it is probed again', async () => {
+  reset();
+  const cell = nextSite();
+  await seedDem(cell, 120.0);
+  let clock = 1_000_000;
+  const sampler = createMeshFloorSampler({ groundFloor: groundFloorModule, now: () => clock });
+  let calls = 0;
+  const scene = fakeScene(() => {
+    calls += 1;
+    return 400.0; // a roof under every probe
+  });
+  const opts = { viewerLat: cell.lat, viewerLon: cell.lon };
+  // Every poll asks for the same parked vehicle.
+  for (let i = 0; i < 20; i++) {
+    sampler.sampleMeshFloorCells(scene, [cell], opts);
+    clock += 1_000;
+  }
+  assert.equal(calls, 1, 'refused once, then left alone');
+  clock += 30_000;
+  sampler.sampleMeshFloorCells(scene, [cell], opts);
+  assert.equal(calls, 2, 'and asked again once the wait is over');
+  assert.equal(cachedMeshFloor(cell.lat, cell.lon), null);
+});
+
+test('sampler: a cell with no reading probes at most a few refused spots at a time', async () => {
+  reset();
+  const cell = nextSite();
+  await seedDem(cell, 120.0);
+  const clock = 1_000_000;
+  const sampler = createMeshFloorSampler({ groundFloor: groundFloorModule, now: () => clock });
+  let calls = 0;
+  const scene = fakeScene(() => {
+    calls += 1;
+    return 400.0;
+  });
+  const opts = { viewerLat: cell.lat, viewerLon: cell.lon };
+  for (let i = 0; i < 20; i++)
+    sampler.sampleMeshFloorCells(
+      scene,
+      [{ lat: cell.lat - 0.0004 + (i % 5) * 0.0002, lon: cell.lon - 0.00045 + Math.floor(i / 5) * 0.0003 }],
+      opts,
+    );
+  assert.equal(calls, 8);
 });
 
 test('ground floor: a cell keeps at most sixteen readings', async () => {
@@ -339,7 +388,7 @@ test('sampler: a spot refused while the DEM was cold is probed again once it is 
   await seedDem(cell, 120.0);
   sampleMeshFloorCells(scene, [{ lat: cell.lat - 0.0003, lon: cell.lon }], opts);
   sampleMeshFloorCells(scene, [onDeck], opts);
-  assert.equal(calls, 3);
+  assert.equal(calls, 2, 'the cold call probed nothing');
   assert.equal(cachedMeshFloor(onDeck.lat, onDeck.lon), 129.0);
 });
 
