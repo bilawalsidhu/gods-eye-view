@@ -4446,5 +4446,11 @@
   "Dual Reg": "雙色對準",
   "Vault": "密庫",
   "Dual Bezel": "雙框視野",
-  "Classic": "經典"
+  "Classic": "經典",
+  "CHART": "海圖",
+  "NAMES": "名稱",
+  "Chart under the radar": "雷達下的海圖",
+  "Contact names on the radar": "雷達上的目標名稱",
+  "Water and land under the radar, with Sea Marks and Submarine Cables while those layers are on": "雷達下方的水域和陸地；航標和海底電纜圖層開啟時也一併顯示",
+  "Names of the nearest contacts on the radar; hover an echo for its name": "雷達上最近目標的名稱；將指針懸停在回波上可查看其名稱"
 }

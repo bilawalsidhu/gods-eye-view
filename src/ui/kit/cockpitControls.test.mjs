@@ -42,8 +42,8 @@ const views = {
   // The LIVE page's Previous, Next, Play and Try again; the first three draw
   // a glyph.
   'panels/CockpitLivePage.vue': { buttons: 4, icons: 3 },
-  // The range step.
-  'panels/CockpitRadar.vue': { buttons: 1, icons: 0 },
+  // The range step, CHART and NAMES.
+  'panels/CockpitRadar.vue': { buttons: 3, icons: 0 },
   // The flight plan's arrow.
   'panels/CockpitRoute.vue': { buttons: 0, icons: 1 },
   // Readouts only.
@@ -99,8 +99,9 @@ test('the pressed toggles take the kit pressed state', () => {
     (view) =>
       view.match(tag(String.raw`<UiButton\bATTRS\s:pressed=ATTRS>`, 'g')) ?? [],
   );
-  // Radio's Enable, the briefing's Auto and the Contact card's Weather.
-  assert.equal(pressed.length, 3);
+  // Radio's Enable, the briefing's Auto, the Contact card's Weather and the
+  // radar's CHART and NAMES.
+  assert.equal(pressed.length, 5);
   for (const button of pressed) assert.match(button, /:pressed="Boolean\(/);
   assert.match(
     markup['panels/CockpitUtilityControls.vue'],

@@ -4656,5 +4656,11 @@
   "Dual Reg": "סימון כפול",
   "Vault": "כספת",
   "Dual Bezel": "מסגרת כפולה",
-  "Classic": "קלאסי"
+  "Classic": "קלאסי",
+  "CHART": "מפה",
+  "NAMES": "שמות",
+  "Chart under the radar": "מפה מתחת לרדאר",
+  "Contact names on the radar": "שמות המגעים ברדאר",
+  "Water and land under the radar, with Sea Marks and Submarine Cables while those layers are on": "מים ויבשה מתחת לרדאר, עם סימני ים וכבלים תת-ימיים כשהשכבות האלה פעילות",
+  "Names of the nearest contacts on the radar; hover an echo for its name": "שמות המגעים הקרובים ביותר ברדאר; רחפו מעל הד כדי לראות את שמו"
 }

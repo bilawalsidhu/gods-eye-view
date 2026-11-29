@@ -4551,5 +4551,11 @@
   "Dual Reg": "Dubbelpassning",
   "Vault": "Valv",
   "Dual Bezel": "Dubbelram",
-  "Classic": "Klassisk"
+  "Classic": "Klassisk",
+  "CHART": "KORT",
+  "NAMES": "NAMN",
+  "Chart under the radar": "Sjökort under radarn",
+  "Contact names on the radar": "Kontaktnamn på radarn",
+  "Water and land under the radar, with Sea Marks and Submarine Cables while those layers are on": "Vatten och land under radarn, med Sjömärken och Sjökablar när de lagren är på",
+  "Names of the nearest contacts on the radar; hover an echo for its name": "Namn på de närmaste kontakterna på radarn; håll pekaren över ett eko för att se namnet"
 }

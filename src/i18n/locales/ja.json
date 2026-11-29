@@ -4446,5 +4446,11 @@
   "Dual Reg": "デュアルレジ",
   "Vault": "ヴォールト",
   "Dual Bezel": "デュアルベゼル",
-  "Classic": "クラシック"
+  "Classic": "クラシック",
+  "CHART": "海図",
+  "NAMES": "船名",
+  "Chart under the radar": "レーダー下の海図",
+  "Contact names on the radar": "レーダー上のコンタクト名",
+  "Water and land under the radar, with Sea Marks and Submarine Cables while those layers are on": "レーダーの下に水域と陸地を表示。航路標識と海底ケーブルのレイヤーがオンのときはそれらも表示",
+  "Names of the nearest contacts on the radar; hover an echo for its name": "レーダー上で最も近いコンタクトの名前。エコーにカーソルを合わせると名前を表示"
 }

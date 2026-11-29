@@ -4656,5 +4656,11 @@
   "Dual Reg": "Doppio registro",
   "Vault": "Caveau",
   "Dual Bezel": "Cornice doppia",
-  "Classic": "Classico"
+  "Classic": "Classico",
+  "CHART": "CARTA",
+  "NAMES": "NOMI",
+  "Chart under the radar": "Carta sotto il radar",
+  "Contact names on the radar": "Nomi dei contatti sul radar",
+  "Water and land under the radar, with Sea Marks and Submarine Cables while those layers are on": "Acqua e terra sotto il radar, con Segnalamenti marittimi e Cavi sottomarini quando quei livelli sono attivi",
+  "Names of the nearest contacts on the radar; hover an echo for its name": "Nomi dei contatti più vicini sul radar; passa sopra un'eco per vederne il nome"
 }

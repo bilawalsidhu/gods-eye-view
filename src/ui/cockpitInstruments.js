@@ -43,6 +43,11 @@ import {
   radarRangeM,
   radarRangeNm,
 } from '../cockpitRadar.js';
+import {
+  endRadarChart,
+  presentRadarChart,
+  radarNameIds,
+} from './cockpitRadarChart.js';
 
 /** A transponder status name (src/data/aircraftEmergency.js) for the HUD. */
 const emergencyLabel = ({ name }) => t(name).toUpperCase();
@@ -504,6 +509,7 @@ export function updateRadar(info) {
   const layer = this.services.aisLiveVesselsLayer;
   if (!info || typeof layer?.getRadarContacts !== 'function') {
     this.publishRadar(null);
+    endRadarChart.call(this);
     return [];
   }
   const rangeNm = radarRangeNm(this.radarRangeNm);
@@ -514,22 +520,34 @@ export function updateRadar(info) {
     radarRangeM(rangeNm),
     RADAR_MAX_CONTACTS,
   );
+  const headingDeg = normalizeHeading(this.heading ?? info.track ?? 0);
   const picture = radarPicture(
     {
       latitude: own.latitude,
       longitude: own.longitude,
-      headingDeg: normalizeHeading(this.heading ?? info.track ?? 0),
+      headingDeg,
       courseDeg: info.course,
     },
     contacts,
     rangeNm,
   );
+  const { chart, credit } = presentRadarChart.call(this, {
+    latitude: Number(own.latitude),
+    longitude: Number(own.longitude),
+    headingDeg,
+    rangeNm,
+  });
   this.publishRadar({
     ...picture,
     // A plural, as the ring spacing is: ru «3 МОР. МИЛИ», «12 МОР. МИЛЬ».
     rangeLabel: tn(rangeNm, '{range} NM', '{range} NM', {
       range: formatNumber(rangeNm),
     }),
+    chartOn: this.radarChartOn,
+    namesOn: this.radarNamesOn,
+    chart,
+    credit,
+    nameIds: radarNameIds.call(this, picture.contacts),
   });
   return picture.contacts;
 }

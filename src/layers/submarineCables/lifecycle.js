@@ -150,6 +150,15 @@ export function createLifecycle({ state, parts, source, mapStackEventTarget }) {
       return cableAnalystRecords(state, maxCount);
     },
 
+    /**
+     * The cable collection the layer loaded, read-only, while the layer is
+     * on; null while it is off. The bridge radar's chart draws it, whichever
+     * source the application gave the layer.
+     */
+    loadedCables() {
+      return state._enabled ? state._cachedCableJson : null;
+    },
+
     getStats() {
       return {
         count: state._count,

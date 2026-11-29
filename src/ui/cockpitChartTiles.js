@@ -1,19 +1,10 @@
 /**
- * The bridge radar chart's tiles: OpenFreeMap water polygons and OpenSeaMap
- * sea-mark images around the ship, asked for on the bridge tick and held in
- * a small cache that the bridge empties when it closes.
+ * The bridge radar chart's tiles: water polygons and sea-mark images around
+ * the ship, asked for on the bridge tick and held in a small cache that the
+ * bridge empties when it closes. The fetchers are the application's
+ * (cockpitChartSources.js), so the Cockpit imports no tile source.
  */
 import { chartTiles } from '../cockpitChart.js';
-import {
-  createOpenFreeMapSource,
-  decodeOpenFreeMapWater,
-  registerOpenFreeMapProjection,
-} from '../sources/openFreeMap.js';
-import { OSM_OVERLAYS } from '../data/osmOverlays.js';
-import { tileToBBox } from '../data/tomtomTiles.js';
-
-/** The shared OpenFreeMap decode's view for the chart: water rings only. */
-const WATER_PROJECTION = 'bridge-chart-water';
 
 const tileKey = (kind, z, x, y) => `${kind}:${z}/${x}/${y}`;
 
@@ -142,54 +133,6 @@ export function createChartTiles({
       failed = new Set();
       wanted = new Set();
       rangeNm = null;
-    },
-  };
-}
-
-/**
- * The chart's network fetchers. Nothing is fetched until a tile is asked
- * for. Water comes through the OpenFreeMap source (its TileJSON resolved
- * once, its decoded tiles shared with traffic and installations); sea marks
- * from the Sea Marks overlay's own tile URL.
- * @param {{fetchImpl?: typeof fetch,
- *   decodeImage?: (blob: Blob) => Promise<object>}} [options]
- * @returns {{fetchWater: Function, loadSeamark: Function, clear: Function}}
- *   `clear` drops the water source's own decoded tiles.
- */
-export function createChartTileSources({
-  fetchImpl = (...args) => globalThis.fetch(...args),
-  decodeImage = (blob) => globalThis.createImageBitmap(blob),
-} = {}) {
-  let water = null;
-  const seaMarks = OSM_OVERLAYS.find((overlay) => overlay.id === 'sea-marks');
-  return {
-    async fetchWater(z, x, y, signal) {
-      if (!water) {
-        registerOpenFreeMapProjection(WATER_PROJECTION, decodeOpenFreeMapWater);
-        water = createOpenFreeMapSource({
-          projection: WATER_PROJECTION,
-          fetchImpl,
-        });
-      }
-      const { tiles } = await water.fetchBounds(tileToBBox(z, x, y), {
-        zoom: z,
-        tiles: [{ z, x, y }],
-        signal,
-      });
-      return tiles[0] ?? [];
-    },
-    async loadSeamark(z, x, y, signal) {
-      const url = seaMarks.urlTemplate
-        .replace('{z}', z)
-        .replace('{x}', x)
-        .replace('{y}', y);
-      const response = await fetchImpl(url, { signal });
-      if (!response.ok)
-        throw new Error(`Sea-mark tile unavailable (HTTP ${response.status})`);
-      return decodeImage(await response.blob());
-    },
-    clear() {
-      water?.clear();
     },
   };
 }

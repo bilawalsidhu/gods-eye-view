@@ -13,6 +13,7 @@
     transparent
   );
   --radar-readout-height: 22px;
+  --radar-footer-height: 10px;
   container-type: size;
   display: flex;
   flex-direction: column;
@@ -35,7 +36,12 @@
 .cockpit-radar-scope {
   position: relative;
   flex: none;
-  width: min(100cqw, calc(100cqh - var(--radar-readout-height) - 4px));
+  width: min(
+    100cqw,
+    calc(
+      100cqh - var(--radar-readout-height) - var(--radar-footer-height) - 8px
+    )
+  );
   aspect-ratio: 1;
   overflow: hidden;
   border: 1px solid var(--radar-line);
@@ -46,6 +52,15 @@
     rgba(0, 9, 14, 0.82) 100%
   );
   box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.5);
+}
+/* The chart under everything else in the scope, fainter than the echoes. */
+.cockpit-radar-chart-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.85;
+  pointer-events: none;
 }
 .cockpit-radar-ring,
 .cockpit-radar-sweep,
@@ -125,6 +140,12 @@
   box-shadow: 0 0 4px var(--radar-contact-color);
   will-change: opacity;
 }
+/* A larger hover target, for the echo's name. */
+.cockpit-radar-contact::after {
+  position: absolute;
+  inset: -4px;
+  content: '';
+}
 .cockpit-radar-contact-stale {
   border: 1px solid var(--radar-contact-color);
   background: transparent;
@@ -144,6 +165,20 @@
 .cockpit-radar-own-vector {
   height: 14px;
   background: #f4fbff;
+}
+/* A contact's name, beside its echo and over everything in the scope. */
+.cockpit-radar-name {
+  position: absolute;
+  transform: translate(5px, -50%);
+  color: rgba(244, 251, 255, 0.9);
+  font-size: 8px;
+  line-height: 11px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  text-shadow:
+    0 0 2px #000,
+    0 0 3px #000;
+  pointer-events: none;
 }
 .cockpit-radar-readout {
   display: flex;
@@ -173,15 +208,63 @@
   pointer-events: auto;
 }
 .cockpit-radar-range:hover,
-.cockpit-radar-range:focus-visible {
+.cockpit-radar-range:focus-visible,
+.cockpit-radar-switch:hover,
+.cockpit-radar-switch:focus-visible {
   border-color: var(--cockpit-accent, #00dcff);
   color: #fff;
   outline: none;
 }
-.cockpit-radar-rings,
+.cockpit-radar-switch {
+  flex: none;
+  height: 20px;
+  padding: 0 4px;
+  border: 1px solid var(--radar-faint);
+  border-radius: 2px;
+  background: rgba(0, 7, 12, 0.6);
+  color: rgba(244, 251, 255, 0.5);
+  font: inherit;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.cockpit-radar-switch[aria-pressed='true'] {
+  border-color: var(--radar-line);
+  color: var(--cockpit-accent, #00dcff);
+}
 .cockpit-radar-count {
+  margin-left: auto;
+}
+.cockpit-radar-rings,
+.cockpit-radar-count,
+.cockpit-radar-credit {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Ring spacing and the chart's credit, in small type under the readout. */
+.cockpit-radar-footer {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--radar-footer-height);
+  overflow: hidden;
+  color: rgba(244, 251, 255, 0.55);
+  font-size: 7px;
+  line-height: var(--radar-footer-height);
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+/* Short of room, the ring spacing gives way before the credit. */
+.cockpit-radar-footer .cockpit-radar-rings {
+  flex: 0 4 auto;
+}
+.cockpit-radar-credit {
+  flex: 0 1 auto;
 }
 .cockpit-radar-count {
   color: var(--cockpit-accent, #00dcff);

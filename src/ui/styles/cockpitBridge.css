@@ -5,7 +5,7 @@
    aircraft cockpit keeps its keyhole. */
 #cockpit-hud[data-subject='vessel'] {
   --cockpit-radar-size: 240px;
-  --cockpit-radar-label-height: 28px;
+  --cockpit-radar-label-height: 42px;
   --cockpit-radar-right: clamp(24px, 4vw, 58px);
   /* Above the position readout, which sits above the language picker. */
   --cockpit-radar-bottom: calc(max(clamp(22px, 4vh, 42px), 3.5rem) + 40px);
@@ -283,13 +283,13 @@ body.cockpit-bridge #view-switcher button {
 @media (max-width: 1280px), (max-height: 820px) {
   #cockpit-hud[data-subject='vessel'] {
     --cockpit-radar-size: 192px;
-    --cockpit-radar-label-height: 24px;
+    --cockpit-radar-label-height: 38px;
   }
 }
 @media (max-width: 960px) {
   #cockpit-hud[data-subject='vessel'] {
     --cockpit-radar-size: 152px;
-    --cockpit-radar-label-height: 22px;
+    --cockpit-radar-label-height: 36px;
   }
 }
 /* Too small for a console: the briefing card returns to its usual place. */

@@ -4761,5 +4761,11 @@
   "Dual Reg": "Подвійні мітки",
   "Vault": "Сховище",
   "Dual Bezel": "Подвійна рамка",
-  "Classic": "Класичний"
+  "Classic": "Класичний",
+  "CHART": "КАРТА",
+  "NAMES": "НАЗВИ",
+  "Chart under the radar": "Карта під радаром",
+  "Contact names on the radar": "Назви контактів на радарі",
+  "Water and land under the radar, with Sea Marks and Submarine Cables while those layers are on": "Вода й суходіл під радаром, а також навігаційні знаки й підводні кабелі, поки ці шари ввімкнено",
+  "Names of the nearest contacts on the radar; hover an echo for its name": "Назви найближчих контактів на радарі; наведіть на ехо, щоб побачити назву"
 }

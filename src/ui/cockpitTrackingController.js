@@ -548,6 +548,7 @@ function enterSubject(provider) {
   });
   this.publishPresenceView();
   this.publishRadar(null);
+  this.endRadarChart();
   this.signalItems = [];
   this.signalSignatures.clear();
   // The last subject's field readings are another place's.
@@ -674,7 +675,10 @@ export function enter({ kind = null } = {}) {
   });
   this.publishPresenceView();
   // Only a bridge has a radar.
-  if (!vessel) this.publishRadar(null);
+  if (!vessel) {
+    this.publishRadar(null);
+    this.endRadarChart();
+  }
   this.signalItems = [];
   this.signalSignatures.clear();
   // The last subject's field readings are another place's.
@@ -802,6 +806,7 @@ export function exit({ restoreTracking = true } = {}) {
   this.routeView.visible = false;
   this.clearPredictiveRoute();
   this.publishRadar(null);
+  this.endRadarChart();
   this.setVisionMode('optical');
   this.releaseCameraInput?.();
   this.releaseCameraInput = null;

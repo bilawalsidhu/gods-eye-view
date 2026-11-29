@@ -4971,5 +4971,11 @@
   "Dual Reg": "تسجيل مزدوج",
   "Vault": "قبو",
   "Dual Bezel": "إطار مزدوج",
-  "Classic": "كلاسيكي"
+  "Classic": "كلاسيكي",
+  "CHART": "خريطة",
+  "NAMES": "الأسماء",
+  "Chart under the radar": "الخريطة تحت الرادار",
+  "Contact names on the radar": "أسماء الأهداف على الرادار",
+  "Water and land under the radar, with Sea Marks and Submarine Cables while those layers are on": "الماء واليابسة تحت الرادار، مع العلامات البحرية والكابلات البحرية عندما تكون هاتان الطبقتان مفعّلتين",
+  "Names of the nearest contacts on the radar; hover an echo for its name": "أسماء أقرب الأهداف على الرادار؛ مرّر المؤشر فوق صدى لمعرفة اسمه"
 }

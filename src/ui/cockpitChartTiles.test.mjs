@@ -6,10 +6,8 @@ import assert from 'node:assert/strict';
 import { PbfWriter } from 'pbf';
 import { chartTiles } from '../cockpitChart.js';
 import { decodeOpenFreeMapWater } from '../sources/openFreeMap.js';
-import {
-  createChartTileSources,
-  createChartTiles,
-} from './cockpitChartTiles.js';
+import { createChartTiles } from './cockpitChartTiles.js';
+import { createChartTileSources } from './cockpitChartSources.js';
 
 const SHIP = Object.freeze({ latitude: 41.11, longitude: 29.059 });
 const key = ({ z, x, y }) => `${z}/${x}/${y}`;

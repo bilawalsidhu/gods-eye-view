@@ -20,6 +20,7 @@ import {
 import { fakeScenePorts } from '../testSupport/fakeCesiumScene.mjs';
 import { vesselCockpitInfo } from '../layers/vessels/cockpitSubject.js';
 import { VesselRecords } from '../layers/vessels/records.js';
+import { recordingContext } from '../testSupport/recordingCanvas.mjs';
 
 const RECORD = Object.freeze({
   id: '211000000',
@@ -153,7 +154,12 @@ function sceneQuery(viewer, ports) {
 
 function fixture(
   t,
-  { bridgeAllowed = true, record = RECORD, aircraftInfo = null } = {},
+  {
+    bridgeAllowed = true,
+    record = RECORD,
+    aircraftInfo = null,
+    services: extraServices = {},
+  } = {},
 ) {
   document.body.replaceChildren();
   const host = document.body.appendChild(document.createElement('div'));
@@ -225,6 +231,7 @@ function fixture(
       // Open water: no rendered floor above the sea surface.
       cachedGroundFloor: () => null,
       GROUND_FLOOR_LIFT_M: 0,
+      ...extraServices,
     },
     // The aircraft gate stays shut: the bridge must not depend on Contacts.
     isEntryAllowed: () => Boolean(aircraftInfo),
@@ -505,6 +512,171 @@ test('the radar range and ring spacing agree with their distance (ru)', async (t
     }
     assert.deepEqual(shown(), labels);
   }
+});
+
+/**
+ * Chart services whose tiles the test answers by hand, and a canvas that
+ * records what the chart paints (happy-dom has no 2D context).
+ */
+function chartFixture(t, { seaMarks = false } = {}) {
+  const requests = { water: [], seamark: [] };
+  let cleared = 0;
+  const loader = (kind) => (z, x, y, signal) =>
+    new Promise((resolve, reject) => {
+      requests[kind].push({ z, x, y, signal, resolve, reject });
+    });
+  const layers = { seaMarks, cables: null };
+  const contexts = [];
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function () {
+    this._recording ??= recordingContext();
+    if (!contexts.includes(this._recording)) contexts.push(this._recording);
+    return this._recording;
+  };
+  t.after(() => {
+    HTMLCanvasElement.prototype.getContext = getContext;
+  });
+  const calls = () => contexts.flatMap((ctx) => ctx.calls);
+  return {
+    requests,
+    layers,
+    cleared: () => cleared,
+    /** Each chart paint starts by clearing the canvas. */
+    paints: () => calls().filter((call) => call.name === 'clearRect').length,
+    images: () => calls().filter((call) => call.name === 'drawImage').length,
+    services: {
+      chartSources: {
+        fetchWater: loader('water'),
+        loadSeamark: loader('seamark'),
+        clear() {
+          cleared += 1;
+        },
+      },
+      chartLayers: () => ({ ...layers }),
+    },
+  };
+}
+
+test('the radar chart starts on with names off; each switch repaints once', async (t) => {
+  const chart = chartFixture(t);
+  const { $, cockpit, store } = fixture(t, { services: chart.services });
+  cockpit.enter();
+  await settle();
+  const chartButton = $('#cockpit-radar-chart');
+  const namesButton = $('#cockpit-radar-names');
+  assert.equal(chartButton.getAttribute('aria-pressed'), 'true');
+  assert.equal(namesButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(store.radar.chartOn, true);
+  assert.equal(store.radar.namesOn, false);
+  assert.ok(chart.requests.water.length > 0, 'the chart asks for its water');
+  assert.match($('.cockpit-radar-credit').textContent, /OpenStreetMap/);
+  assert.doesNotMatch($('.cockpit-radar-credit').textContent, /OpenSeaMap/);
+  assert.equal(document.querySelectorAll('.cockpit-radar-name').length, 0);
+  const tick = async () => {
+    cockpit.updateRadar(cockpit.lastSubjectInfo);
+    await settle();
+  };
+  await tick();
+  const painted = chart.paints();
+  assert.ok(painted >= 1, 'the chart is painted');
+  await tick();
+  assert.equal(chart.paints(), painted, 'nothing changed: no repaint');
+
+  chartButton.click();
+  await settle();
+  assert.equal(store.radar.chartOn, false);
+  assert.equal(chartButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(chart.paints(), painted + 1, 'CHART repaints once');
+  assert.equal($('.cockpit-radar-credit'), null, 'no credit without a chart');
+  await tick();
+  assert.equal(chart.paints(), painted + 1);
+
+  namesButton.click();
+  await settle();
+  assert.equal(store.radar.namesOn, true);
+  assert.equal(namesButton.getAttribute('aria-pressed'), 'true');
+  assert.equal(chart.paints(), painted + 2, 'NAMES repaints once');
+  const names = document.querySelectorAll('.cockpit-radar-name');
+  assert.equal(names.length, 1);
+  assert.equal(names[0].textContent.trim(), NEIGHBOUR.name);
+  await tick();
+  assert.equal(chart.paints(), painted + 2);
+  assert.equal(
+    $('.cockpit-radar-contact').getAttribute('title'),
+    NEIGHBOUR.name,
+    'an echo names its ship on hover',
+  );
+});
+
+test('a landed tile repaints the chart on the next tick, once', async (t) => {
+  const chart = chartFixture(t);
+  const { cockpit } = fixture(t, { services: chart.services });
+  cockpit.enter();
+  await settle();
+  const painted = chart.paints();
+  chart.requests.water[0].resolve([[0, 0, 1, 0, 1, 1]]);
+  await settle();
+  assert.equal(chart.paints(), painted, 'not before the tick');
+  cockpit.updateRadar(cockpit.lastSubjectInfo);
+  await settle();
+  assert.equal(chart.paints(), painted + 1);
+  cockpit.updateRadar(cockpit.lastSubjectInfo);
+  await settle();
+  assert.equal(chart.paints(), painted + 1);
+});
+
+test('leaving the bridge empties the chart tiles and cancels their requests', async (t) => {
+  const chart = chartFixture(t);
+  const { cockpit } = fixture(t, { services: chart.services });
+  cockpit.enter();
+  await settle();
+  const pending = chart.requests.water.slice();
+  assert.ok(pending.length > 0);
+  cockpit.exit();
+  await settle();
+  assert.equal(chart.cleared(), 1, 'the water source is cleared');
+  assert.ok(pending.every((request) => request.signal.aborted));
+  const asked = chart.requests.water.length;
+  cockpit.updateRadar(null);
+  assert.equal(chart.requests.water.length, asked, 'nothing asked after');
+});
+
+test('Sea Marks turned off while its tiles load paints no sea mark', async (t) => {
+  const chart = chartFixture(t, { seaMarks: true });
+  const { $, cockpit } = fixture(t, { services: chart.services });
+  cockpit.enter();
+  await settle();
+  assert.match($('.cockpit-radar-credit').textContent, /OpenSeaMap/);
+  const [first, ...rest] = chart.requests.seamark;
+  assert.ok(rest.length > 0, 'sea-mark tiles asked for');
+  first.resolve({ width: 256, height: 256 });
+  await settle();
+  cockpit.updateRadar(cockpit.lastSubjectInfo);
+  await settle();
+  assert.equal(chart.images(), 1, 'a landed sea mark is drawn');
+  chart.layers.seaMarks = false;
+  cockpit.updateRadar(cockpit.lastSubjectInfo);
+  await settle();
+  const drawn = chart.images();
+  for (const request of rest) request.resolve({ width: 256, height: 256 });
+  await settle();
+  cockpit.updateRadar(cockpit.lastSubjectInfo);
+  await settle();
+  assert.equal(chart.images(), drawn, 'no sea mark after Sea Marks is off');
+  assert.doesNotMatch($('.cockpit-radar-credit').textContent, /OpenSeaMap/);
+});
+
+test('with no position the chart asks for nothing', async (t) => {
+  const chart = chartFixture(t);
+  const { cockpit } = fixture(t, { services: chart.services });
+  cockpit.updateRadar({
+    ...vesselCockpitInfo(RECORD),
+    latitude: NaN,
+    longitude: NaN,
+  });
+  cockpit.updateRadar(null);
+  assert.equal(chart.requests.water.length, 0);
+  assert.equal(chart.requests.seamark.length, 0);
 });
 
 test('Live Signals lists the radar ships read-only, and the bridge stays', async (t) => {

@@ -494,6 +494,7 @@ export class StyleManager extends ShellFacade {
         fetchRegionalBrief: services.fetchRegionalBrief,
         regionalDistanceM: services.regionalDistanceM,
         weatherCodeLabel: services.weatherCodeLabel,
+        chartSources: services.bridgeChartSources,
         // Orbit reads flat Esri imagery: Google 3D tiles stay coarse from
         // hundreds of kilometres up. The lease puts the map back on exit.
         acquireOrbitImagery: () =>

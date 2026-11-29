@@ -4551,5 +4551,11 @@
   "Dual Reg": "Dual-Raster",
   "Vault": "Tresor",
   "Dual Bezel": "Doppelrahmen",
-  "Classic": "Klassisch"
+  "Classic": "Klassisch",
+  "CHART": "KARTE",
+  "NAMES": "NAMEN",
+  "Chart under the radar": "Karte unter dem Radar",
+  "Contact names on the radar": "Kontaktnamen auf dem Radar",
+  "Water and land under the radar, with Sea Marks and Submarine Cables while those layers are on": "Wasser und Land unter dem Radar, mit Seezeichen und Seekabeln, solange diese Ebenen an sind",
+  "Names of the nearest contacts on the radar; hover an echo for its name": "Namen der nächsten Kontakte auf dem Radar; ein Echo zeigt beim Überfahren seinen Namen"
 }
