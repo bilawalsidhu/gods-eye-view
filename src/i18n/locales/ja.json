@@ -867,6 +867,7 @@
   "PAYLOAD DATA UNAVAILABLE": "ペイロードデータなし",
   "{value} KM DOWNRANGE": "ダウンレンジ {value} km",
   "POSITION UNAVAILABLE": "位置を取得できません",
+  "POSITION UNCONFIRMED": "位置未確認",
   "FLIGHT {count}": "{count}回目の飛行",
   "REUSED": "再使用",
   "NO STAGE RE-ENTRY / RECOVERY DATA": "段の再突入 / 回収データなし",
@@ -3060,6 +3061,7 @@
   "Which place?": "どの場所ですか？",
   "Not drawn: {parts}": "未描画：{parts}",
   "approximate": "近似",
+  "position unconfirmed": "位置未確認",
   "{pct}% cloud": "雲量 {pct}%",
   "Over {area}": "範囲：{area}",
   "{count} of {total} acquisitions match": {

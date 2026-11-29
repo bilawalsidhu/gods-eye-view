@@ -1961,6 +1961,54 @@ backoff. The snapshot renderer owns Cartesian history, billboard/model changes
 and follow transitions. Aviation altitude remains separate from render height;
 partial retention, military suppression and ground-sampling policies are unchanged.
 
+Civil and military flight records check each position before using it
+(`src/data/positionPlausibility.js`). An ADS-B surface position fixes longitude
+only within a 90° window, so a wrongly resolved one puts an aircraft 90°, 180° or
+270° away at the same latitude. A fix more than 25 km from the last accepted one
+at more than 1,500 kt (the interval floored at 5 s) is held back as a candidate:
+the contact keeps its accepted position, fix time, speed, track and climb, so
+its history and trail gain nothing (not even a forward motion aid). It is
+drawn as a contact whose feed missed a poll: it coasts on its accepted course
+and speed under the usual stale limit (a contact on or near the ground holds
+still), never toward the held fix, and when the hold ends the next report
+eases it onto its path as any new report does. The live placement callback is
+told the accepted fix again, as for a missed poll, and never the held one, so
+it places the contact the same way. The hold lasts until a newer fix in a later
+snapshot follows on from the old position (candidate dropped) or from the candidate
+(accepted, and the tracked trail lifts the pen there). The candidate re-sent
+with the same fix time is no newer fix and keeps the hold, so before the
+two-minute cap a bad fix the feed re-sends is not confirmed by the re-send;
+once a candidate has been held two minutes of snapshots
+(`POSITION_HOLD_MAX_MS`), a re-send confirms it, since a parked aircraft's frozen fix may be a real relocation that no
+newer fix will follow. The same snapshot read again decides nothing. A long
+gap passes at once, and so does a fix after a feed-estimated position.
+Following the clock, fixes are taken as reported and the quadrant check below
+does not run. Once per live snapshot, a low contact (on the ground, or under 1,500 m and
+110 m/s) with at most two other low contacts within 8 km is in doubt when at
+least three, and more than are here counting itself, lie within 8 km at its
+latitude 90° or 180° of longitude away (a 0.1° grid keeps this linear). That
+also catches two aircraft decoded into the same wrong place. A fix moving away
+from such a position is taken at once. The military layer runs the check over
+its own snapshot, so only military contacts count, at either end; civil
+traffic at an airfield does not put a military contact in doubt.
+
+The quadrant check can flag a real aircraft by chance: a small group of low
+contacts that happens to sit 90° or 180° from busier airport traffic at the
+same latitude. Measured on two worldwide snapshots, by the same test at
+shifts no surface window gives, that is about 0.1–0.4 contacts per snapshot,
+none seen at the real shifts. Such an aircraft is drawn faded and labelled
+position unconfirmed for as long as the coincidence holds (usually one poll);
+its position is never held back, and its next fix is taken at once.
+
+A held or flagged contact carries `positionUnconfirmed`: its icon and tracked
+billboard take the stale fade, its tracked label reads POSITION UNCONFIRMED
+(STALE stays for a missed update or a stalled feed; a held fix's repeated time
+is not one, but a flagged fix the feed keeps re-sending is), and its card reads
+"position unconfirmed" and withholds the position from conditions and chat
+references. A fast low military jet (110 m/s or more) is not low, so the
+quadrant check leaves it alone. Local ADS-B keeps its own markers and does not
+run these checks.
+
 The UI facade composes separate owners for navigation authority, share restoration,
 visual settings and panel chrome. Navigation owns request generations and follow
 handoff; restoration owns its coordinator, deferred notices, gestures and timer;

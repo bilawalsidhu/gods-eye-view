@@ -119,7 +119,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   const card = shallowRef(null);
   /** True once a moving item has dropped out of its feed. */
   const lost = ref(false);
-  /** Withhold a sighting's position if the feed lost it or no longer confirms it. */
+  /** Withhold a sighting's position if the feed lost it, or any position the feed no longer confirms. */
   const locationWithheld = computed(
     () =>
       Boolean(card.value) &&

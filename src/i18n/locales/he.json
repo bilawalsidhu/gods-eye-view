@@ -816,6 +816,7 @@
   "UNSPECIFIED": "לא צוין",
   "{value} KM DOWNRANGE": "{value} ק\"מ לאורך המסלול",
   "POSITION UNAVAILABLE": "מיקום אינו זמין",
+  "POSITION UNCONFIRMED": "המיקום לא אומת",
   "FLIGHT {count}": "טיסה {count}",
   "REUSED": "בשימוש חוזר",
   "+{count} additional payload records": "+{count} רשומות מטען נוספות",
@@ -3007,6 +3008,7 @@
   "voice area|Area": "אזור",
   "Not drawn: {parts}": "לא שורטטו: {parts}",
   "approximate": "משוער",
+  "position unconfirmed": "המיקום לא אומת",
   "{pct}% cloud": "{pct}% עננות",
   "Over {area}": "מעל {area}",
   "{count} of {total} acquisitions match": {

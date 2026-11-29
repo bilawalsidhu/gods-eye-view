@@ -905,6 +905,7 @@
   "PAYLOAD DATA UNAVAILABLE": "DATI PAYLOAD NON DISPONIBILI",
   "{value} KM DOWNRANGE": "{value} KM DOWNRANGE",
   "POSITION UNAVAILABLE": "POSIZIONE NON DISPONIBILE",
+  "POSITION UNCONFIRMED": "POSIZIONE NON CONFERMATA",
   "FLIGHT {count}": "VOLO {count}",
   "REUSED": "RIUTILIZZATO",
   "NO STAGE RE-ENTRY / RECOVERY DATA": "NESSUN DATO DI RIENTRO / RECUPERO DEGLI STADI",
@@ -3220,6 +3221,7 @@
   "Which place?": "Quale luogo?",
   "Not drawn: {parts}": "Contorno non disegnato: {parts}",
   "approximate": "approssimata",
+  "position unconfirmed": "posizione non confermata",
   "{pct}% cloud": "{pct}% di nuvole",
   "Over {area}": "Area: {area}",
   "{count} of {total} acquisitions match": {
