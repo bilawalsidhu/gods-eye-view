@@ -286,7 +286,7 @@ export function installEntityContext({
   }
 
   function mapItemReference(card) {
-    // A sighting gone from the feed, or no longer confirmed, may have been hidden.
+    // A sighting gone from the feed, or a position no longer confirmed, may have been hidden.
     const hidden = store.locationWithheld;
     // Acartia rounds observation coordinates to ACARTIA_PRECISION_DEG.
     const rounded = !hidden && card.source === 'Acartia';

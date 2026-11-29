@@ -13,8 +13,8 @@
  *
  * Two points are not one path when time does not advance, when the gap is
  * longer than 48 minutes (a coverage hole or a separate flight), when the
- * implied great-circle speed is over 1,500 kt, or when either point has no
- * reported altitude. A parked aircraft is the exception: a pair under three
+ * implied great-circle speed is over 1,500 kt, when either point has no
+ * reported altitude, or before a confirmed position jump. A parked aircraft is the exception: a pair under three
  * hours apart within 0.1 nm stays one path. A history backfill that ends in
  * the air does not join an aircraft now on the ground (or the reverse) when
  * more than five minutes lie between them: the landing or take-off was not
@@ -103,13 +103,15 @@ export function trailDistanceM(a, b) {
 }
 
 /**
- * Whether the pen lifts between two consecutive fixes.
+ * Whether the pen lifts between two consecutive fixes: always before a fix
+ * marked `jumped` (a confirmed position jump).
  * @param {object|undefined} prev - Earlier fix, if any.
  * @param {object} next - Later fix.
  * @returns {boolean}
  */
 export function trailFixBreaks(prev, next) {
-  if (!prev || prev.nullAltitude || next.nullAltitude) return true;
+  if (!prev || prev.nullAltitude || next.nullAltitude || next.jumped)
+    return true;
   return trailPairBreaks(
     next.timeMs - prev.timeMs,
     trailDistanceM(prev.position, next.position),
@@ -444,13 +446,15 @@ function insertionIndex(fixes, timeMs) {
  * @param {{x: number, y: number, z: number}} position - Owned position.
  * @param {number} timeMs - The report's epoch ms.
  * @param {number} maxPoints - Point limit across all segments.
- * @param {{nullAltitude?: boolean, onGround?: boolean, track?: number, estimated?: boolean}} [options]
+ * @param {{nullAltitude?: boolean, onGround?: boolean, track?: number, estimated?: boolean, breakBefore?: boolean}} [options]
  *   `onGround`: whether the report was on the ground, when known;
  *   `track`: its reported track, which the curve leaves it along;
  *   `estimated`: the feed estimated the position rather than received it. An
  *   estimated report stands in only until the next received one, which takes
  *   every estimated report out of the trail: the line runs between received
  *   positions, never through a feed's guesses and the jump back.
+ *   `breakBefore`: the line breaks before it whatever its neighbour (a
+ *   confirmed position jump, whose held time would otherwise join it).
  * @returns {object[]} `fixes`.
  */
 export function insertTrailFix(
@@ -463,6 +467,7 @@ export function insertTrailFix(
     onGround = undefined,
     track = undefined,
     estimated = false,
+    breakBefore = false,
   } = {},
 ) {
   if (!estimated) dropEstimatedFixes(fixes);
@@ -473,6 +478,7 @@ export function insertTrailFix(
     breakBefore: false,
   };
   if (estimated) entry.estimated = true;
+  if (breakBefore) entry.jumped = true;
   if (Number.isFinite(track)) entry.track = track;
   // Whether the report was on the ground, when known: a history backfill
   // joins it only across a landing or take-off it saw.

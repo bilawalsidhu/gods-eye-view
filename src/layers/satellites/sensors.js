@@ -11,13 +11,64 @@
  */
 
 /**
- * One sensor-pack entry as the app uses it.
+ * One sensor-pack entry as the app uses it. How it images (the pack's
+ * README has the rules): `imagingMode`; `maxOffNadirDeg`, the furthest it
+ * points from straight down in routine collection; for a radar, the sides
+ * it can look to (`lookSide`), the one it usually looks to when it can look
+ * both ways (`usualLookSide`), and the incidence range it uses
+ * (`incidenceDeg`, near then far); the mode its strip is drawn from
+ * (`standardMode`, an index into `modes`, optionally with its own
+ * `incidenceDeg`); whether it images only where it is tasked (`tasked`);
+ * and whether its standard mode needs daylight (`needsDaylight`). A missing
+ * or invalid value is null.
  * @typedef {{id: string, label: string, operator: string|null,
  *   sensor: string, type: string, altitudeKm: number|null,
- *   modes: Array<{name: string, swathKm: number|null, gsdM: number|null}>,
+ *   modes: Array<{name: string, swathKm: number|null, gsdM: number|null,
+ *     incidenceDeg?: number[]}>,
  *   narrowestSwathKm: number|null, swathConfirmed: boolean,
+ *   imagingMode: ImagingMode|null, maxOffNadirDeg: number|null,
+ *   lookSide: 'right'|'left'|'both'|null, usualLookSide: 'right'|'left'|null,
+ *   incidenceDeg: readonly number[]|null, standardMode: number|null,
+ *   tasked: boolean|null, needsDaylight: boolean|null,
  *   sources: string[], unverified: string[]}} ImagingSensor
  */
+
+/**
+ * @typedef {'continuous_pushbroom'|'tasked_agile'|'side_looking_sar'|
+ *   'geostationary'} ImagingMode
+ */
+
+const IMAGING_MODES = new Set([
+  'continuous_pushbroom',
+  'tasked_agile',
+  'side_looking_sar',
+  'geostationary',
+]);
+const LOOK_SIDES = new Set(['right', 'left', 'both']);
+const USUAL_LOOK_SIDES = new Set(['right', 'left']);
+
+const oneOf = (allowed, value) => (allowed.has(value) ? value : null);
+const flag = (value) => (typeof value === 'boolean' ? value : null);
+
+/** Degrees off nadir, 0 up to (not including) 90; else null. */
+const offNadirDeg = (value) =>
+  Number.isFinite(value) && value >= 0 && value < 90 ? value : null;
+
+/**
+ * An incidence range `[near, far]`, degrees, frozen: two finite numbers,
+ * near below far, both within 0..90; else null.
+ */
+export function incidenceRange(value) {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const [near, far] = value;
+  if (!Number.isFinite(near) || !Number.isFinite(far)) return null;
+  if (near < 0 || far >= 90 || near >= far) return null;
+  return Object.freeze([near, far]);
+}
+
+/** An index into `modes`, or null. */
+const modeIndex = (value, modes) =>
+  Number.isInteger(value) && value >= 0 && value < modes.length ? value : null;
 
 /**
  * Index the pack for matching: exact NORAD numbers first, then name patterns
@@ -39,12 +90,26 @@ export function indexImagingSensors(pack) {
       type: entry.type || '',
       altitudeKm: Number.isFinite(entry.altitudeKm) ? entry.altitudeKm : null,
       modes: Object.freeze(
-        (entry.modes || []).map((mode) => Object.freeze({ ...mode })),
+        (entry.modes || []).map((mode) =>
+          Object.freeze(
+            'incidenceDeg' in mode
+              ? { ...mode, incidenceDeg: incidenceRange(mode.incidenceDeg) }
+              : { ...mode },
+          ),
+        ),
       ),
       narrowestSwathKm: Number.isFinite(entry.narrowestSwathKm)
         ? entry.narrowestSwathKm
         : null,
       swathConfirmed: entry.swathConfirmed === true,
+      imagingMode: oneOf(IMAGING_MODES, entry.imagingMode),
+      maxOffNadirDeg: offNadirDeg(entry.maxOffNadirDeg),
+      lookSide: oneOf(LOOK_SIDES, entry.lookSide),
+      usualLookSide: oneOf(USUAL_LOOK_SIDES, entry.usualLookSide),
+      incidenceDeg: incidenceRange(entry.incidenceDeg),
+      standardMode: modeIndex(entry.standardMode, entry.modes || []),
+      tasked: flag(entry.tasked),
+      needsDaylight: flag(entry.needsDaylight),
       sources: Object.freeze([...(entry.sources || [])]),
       unverified: Object.freeze([...(entry.unverified || [])]),
     });
@@ -97,4 +162,20 @@ export function zoomableSwathKm(sensor) {
     swathKm > 0
     ? swathKm
     : null;
+}
+
+/**
+ * The swath of the sensor's standard mode, the strip the orbital view draws
+ * on the ground: that mode's width when it has one, else the narrowest
+ * standard swath.
+ * @param {ImagingSensor|null|undefined} sensor
+ * @returns {number|null} Kilometres.
+ */
+export function standardSwathKm(sensor) {
+  const mode = Number.isInteger(sensor?.standardMode)
+    ? sensor.modes?.[sensor.standardMode]
+    : null;
+  if (Number.isFinite(mode?.swathKm) && mode.swathKm > 0) return mode.swathKm;
+  const swathKm = sensor?.narrowestSwathKm;
+  return Number.isFinite(swathKm) && swathKm > 0 ? swathKm : null;
 }

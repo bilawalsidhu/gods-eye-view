@@ -41,6 +41,10 @@ import {
   COCKPIT_AIR_ALL_KEEP_M,
   COCKPIT_AIR_PROX_ADD_M,
   COCKPIT_AIR_PROX_KEEP_M,
+  TRAIL_FLOOR_MAX_CELLS,
+  TRAIL_FLOOR_PROBE_SHARE,
+  TRAIL_FLOOR_RETRY_POLLS,
+  TRAIL_FLOOR_MAX_REFUSALS,
   TRAIL_MAX_POINTS,
   TRAIL_COLOR,
   STALE_ALPHA,
@@ -60,7 +64,10 @@ import {
   trailTimeAt,
 } from '../../data/trailContinuity.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
+import { approxDistanceKm } from '../../data/approxDistance.js';
+import { STALE_HOLD_MAX_HEIGHT_M } from '../../data/motionModel.js';
 import { entityRecord } from '../../data/entityRecords.js';
+import { isStationClass } from '../../data/aircraftClass.js';
 
 /**
  * The icao a click's hit carries (`event.hit`, the contract's `Hit`): a
@@ -89,8 +96,21 @@ export function createTracking({
     services.aircraftPresentation;
   const { createTrail } = services.trails;
   const { ensureGeoidReady, geoidHeight } = services.geoid;
-  const { resolveGroundFloorCellsBounded, floorAltitudeM, cachedGroundFloor } =
-    services.groundFloor;
+  const {
+    resolveGroundFloorCellsBounded,
+    floorAltitudeM,
+    cachedGroundFloor,
+    // Members an application's floor service may predate: the history's
+    // floor work then reads the DEM cell grid and no mesh.
+    coarseFloorCoord = (lat, lon) => ({
+      lat: Number(lat.toFixed(3)),
+      lon: Number(lon.toFixed(3)),
+    }),
+    cachedMeshFloor = () => null,
+    meshFloorPreferred = () => true,
+  } = services.groundFloor;
+  /** How far from the camera the mesh sampler reads (km). */
+  const meshReachKm = services.meshFloor?.MAX_SAMPLE_DIST_KM ?? Infinity;
   const { clearFocusTarget } = services.focus;
   const { isMilitaryLayerActive, isMilitaryIcao } = services.militaryRegistry;
   const { trackedLabelModelFromText, refreshTrackedReadout } = services.readout;
@@ -284,7 +304,9 @@ export function createTracking({
   function _resetTrackedSelectionState() {
     flightState._trackedModelEligible = Boolean(
       flightState._trackedIcao &&
-      flightState._models?.has(flightState._trackedIcao),
+      (parts.models?._isFleetModelActive
+        ? parts.models._isFleetModelActive(flightState._trackedIcao)
+        : flightState._models?.has(flightState._trackedIcao)),
     );
     flightState._trackedModelFailIcao = null;
     flightState._trackedModelFailCount = 0;
@@ -344,17 +366,23 @@ export function createTracking({
    * @param {{x: number, y: number, z: number}} position - The report's ECEF position.
    * @param {number} [epochMs] - The report's time; defaults to the tracked
    *   aircraft's newest position-history fix, which every caller has just pushed.
-   * @param {{nullAltitude?: boolean, track?: number, estimated?: boolean}} [options] - `nullAltitude`:
+   * @param {{nullAltitude?: boolean, track?: number, estimated?: boolean, breakBefore?: boolean}} [options] - `nullAltitude`:
    *   the report had no altitude, so its position is not kept and the line
    *   breaks there; `track`: its reported track, which the line leaves it along;
    *   `estimated`: the feed estimated it, so it stands in only until the next
-   *   received report.
+   *   received report; `breakBefore`: it confirmed a position jump, so the
+   *   line breaks before it.
    */
 
   function _appendTrailFix(
     position,
     epochMs,
-    { nullAltitude = false, track = undefined, estimated = false } = {},
+    {
+      nullAltitude = false,
+      track = undefined,
+      estimated = false,
+      breakBefore = false,
+    } = {},
   ) {
     const history = flightState._positionHistory.get(flightState._trackedIcao);
     const timeMs = Number.isFinite(epochMs)
@@ -365,7 +393,7 @@ export function createTracking({
       position,
       timeMs,
       TRAIL_MAX_POINTS,
-      { nullAltitude, track, estimated },
+      { nullAltitude, track, estimated, breakBefore },
     );
     _refreshTrailDisplay();
   }
@@ -508,6 +536,7 @@ export function createTracking({
 
   function _startTrail(icao24) {
     flightState._trailBackfillToken += 1;
+    flightState._trailFloor = null;
     flightState._trailFixes = [];
     const history = flightState._positionHistory.get(icao24) || [];
     // Seed every report. The body only draws those at or before the delayed
@@ -615,6 +644,10 @@ export function createTracking({
       });
     }
     if (!parsed.length) return;
+    // Only the newest TRAIL_MAX_POINTS are ever drawn: the rest is neither
+    // looked up nor kept.
+    if (parsed.length > TRAIL_MAX_POINTS)
+      parsed.splice(0, parsed.length - TRAIL_MAX_POINTS);
 
     // Field-test fix (WAKE01 trail-underground, 2026-07-06 — mirror of
     // militaryFlights.js): resolve the coarse ellipsoidal ground along the track
@@ -625,47 +658,351 @@ export function createTracking({
     // resolve is BOUNDED (≤1.2 s), not a blocking await — a cold Re:Earth
     // lookup across a long path could stall the paint for seconds-to-timeout.
     // Paint with whatever cells are warm; the resolve keeps filling the cache
-    // in the background for the next paint/select.
-    await resolveGroundFloorCellsBounded(parsed);
+    // in the background, and the history is floored again once it lands.
+    const floorLookup = await resolveGroundFloorCellsBounded(parsed);
     // Re-check the backfill token after the await (same guard as post-fetch):
     // tracking may have moved on while the terrain race was in flight.
-    if (
-      token !== flightState._trailBackfillToken ||
-      icao24 !== flightState._trackedIcao
-    )
-      return;
+    const current = () =>
+      token === flightState._trailBackfillToken &&
+      icao24 === flightState._trackedIcao;
+    if (!current()) return;
 
-    // Every waypoint is kept, each leg its own segment. A ground waypoint is
-    // at altitude 0, floored at the ground. A waypoint with no altitude is a
-    // break on both sides: it sits on the ground where the floor is known and
-    // is skipped otherwise; a skipped point still breaks the line.
-    const backfill = trailBackfillFixes(
-      parsed.map(({ lat, lon, baroAlt, onGround, timeMs }) => {
-        const known = Number.isFinite(baroAlt) ? baroAlt : onGround ? 0 : null;
-        const altM = floorAltitudeM(
-          known == null ? null : known + geoidHeight(lat, lon),
-          cachedGroundFloor(lat, lon),
+    // Every waypoint is kept, each leg its own segment. Only a positive baro
+    // altitude is a height: the feed sends 0 (or nothing) for a waypoint with
+    // no altitude, the take-off roll included, and drawing that at sea level
+    // puts it under the field. A ground waypoint stands on the floor, and is
+    // left out (the line breaks there) until the floor under it is known,
+    // never drawn at its baro height. A waypoint in the air with no altitude
+    // rests on the floor too (see `layout`).
+    const waypoints = parsed.map(({ lat, lon, baroAlt, onGround, timeMs }) => {
+      const heightM = baroAlt > 0 ? baroAlt + geoidHeight(lat, lon) : null;
+      return {
+        lat,
+        lon,
+        cell: null,
+        key: null,
+        timeMs,
+        onGround,
+        heightM,
+        noHeight: !onGround && heightM == null,
+        // Stands on the floor once it is known: cold until then.
+        restsOnFloor: onGround || heightM == null,
+      };
+    });
+    const count = waypoints.length;
+    // A run of waypoints in the air with no altitude joins the line where it
+    // is next to a ground waypoint, or one low over a known floor (within
+    // STALE_HOLD_MAX_HEIGHT_M, the height a contact counts as landing or
+    // taking off at): a take-off roll, the end of an approach. Only the part
+    // of the run within RUN_JOIN_MAX_MS and RUN_JOIN_MAX_KM of that waypoint
+    // joins it; the rest of the run is a dropout and stands alone, so a long
+    // gap is never drawn along the ground.
+    const RUN_JOIN_MAX_MS = 120_000;
+    const RUN_JOIN_MAX_KM = 3;
+    const nearTo = (k, anchor) => {
+      const a = waypoints[k];
+      const b = waypoints[anchor];
+      return (
+        Math.abs(a.timeMs - b.timeMs) <= RUN_JOIN_MAX_MS &&
+        approxDistanceKm(a.lat, a.lon, b.lat, b.lon) <= RUN_JOIN_MAX_KM
+      );
+    };
+    /** Each run of no-altitude waypoints, `[start, end)`. */
+    const runs = [];
+    for (let i = 0; i < count;) {
+      if (!waypoints[i].noHeight) {
+        i += 1;
+        continue;
+      }
+      let end = i;
+      while (end < count && waypoints[end].noHeight) end += 1;
+      runs.push([i, end]);
+      i = end;
+    }
+    /**
+     * The part of the run `[start, end)` that joins waypoint `start - 1`
+     * (from its start) and waypoint `end` (back from its end), each only
+     * where `joins(anchor)` holds: `[from, to)` is what stays alone.
+     */
+    const joinedPart = (start, end, joins) => {
+      let from = start;
+      let to = end;
+      if (start > 0 && joins(start - 1))
+        while (from < end && nearTo(from, start - 1)) from += 1;
+      if (end < count && joins(end))
+        while (to > from && nearTo(to - 1, end)) to -= 1;
+      return { from, to };
+    };
+    // Heights on the floor as it reads now: the rendered mesh where a poll
+    // has sampled it, else the bare-earth DEM (`cachedGroundFloor`).
+    const layout = () => {
+      const floors = waypoints.map(({ lat, lon }) =>
+        cachedGroundFloor(lat, lon),
+      );
+      // A waypoint that stands on the floor stands on its own cell's floor
+      // only, and is left out until that is known: a floor from another
+      // cell, even a nearby one, can be at another height.
+      const heights = waypoints.map(({ onGround, heightM }, i) =>
+        floorAltitudeM(onGround ? null : heightM, floors[i]),
+      );
+      const lowOrGround = (i) => {
+        const { onGround, heightM } = waypoints[i];
+        return (
+          onGround ||
+          (heightM != null &&
+            floors[i] != null &&
+            heightM - floors[i] < STALE_HOLD_MAX_HEIGHT_M)
         );
-        return {
-          position: altM == null ? null : fromDegrees(lon, lat, altM),
+      };
+      const alone = new Array(count).fill(false);
+      for (const [start, end] of runs) {
+        const { from, to } = joinedPart(start, end, lowOrGround);
+        alone.fill(true, from, to);
+      }
+      let cold = 0;
+      for (let i = 0; i < count; i++)
+        if (floors[i] == null && waypoints[i].restsOnFloor) cold += 1;
+      return { heights, alone, cold };
+    };
+    // A height that moves less than this keeps its vertex: a re-read floor
+    // jitters by centimetres, and an unchanged vertex is not drawn again.
+    const SAME_HEIGHT_M = 0.25;
+    const sameHeight = (a, b) =>
+      a == null ? b == null : b != null && Math.abs(a - b) <= SAME_HEIGHT_M;
+    const backfillFixes = ({ heights, alone }, positions) =>
+      trailBackfillFixes(
+        waypoints.map(({ timeMs }, i) => ({
+          position: positions[i],
           timeMs,
-          nullAltitude: known == null,
-        };
-      }),
-    );
+          nullAltitude: alone[i],
+        })),
+      );
     // A history that ends in the air does not join an aircraft now on the
     // ground (or the reverse) across a landing or take-off nobody saw.
-    flightState._trailFixes = joinTrailBackfill(
-      backfill,
-      flightState._trailFixes,
-      TRAIL_MAX_POINTS,
-      {
+    const join = (backfill, live) =>
+      joinTrailBackfill(backfill, live, TRAIL_MAX_POINTS, {
         backfillEndsOnGround: parsed[parsed.length - 1].onGround,
         onGroundNow: flightState.records.data.get(icao24)?.onGround,
         nowMs: flightState.now(),
-      },
+      });
+    let shown = layout();
+    let onMesh = meshFloorPreferred();
+    let positions = shown.heights.map((height, i) =>
+      height == null
+        ? null
+        : fromDegrees(waypoints[i].lon, waypoints[i].lat, height),
     );
+    let backfill = backfillFixes(shown, positions);
+    // The history's own fixes, taken before the join: with no live fix the
+    // joined trail is the history's array, and live reports appended to it
+    // later are not history.
+    let shownFixes = new Set(backfill.fixes);
+    flightState._trailFixes = join(backfill, flightState._trailFixes);
     _refreshTrailDisplay();
+
+    // Floored again when the floor under the history changes (a DEM lookup
+    // that outlived the deadline, a cold cell a poll asked for again, or mesh
+    // readings a poll took): the history is rebuilt ahead of the live fixes
+    // and drawn once, only when a vertex moves or a run joins or breaks, and
+    // never once tracking has moved on. A vertex that did not move keeps its
+    // position, so its stretch of line is not drawn again.
+    let pollCount = 0;
+    /** @type {Map<string, number>} Cell → poll its probe kept no reading. */
+    const missedAt = new Map();
+    /** @type {Map<string, number>} Cell → probes the mesh gate refused. */
+    const refusals = new Map();
+    const cellKey = (lat, lon) => {
+      const cell = coarseFloorCoord(lat, lon);
+      return `${cell.lat},${cell.lon}`;
+    };
+    /** A waypoint with its floor cell and the cell's key, worked out once. */
+    const withCell = (waypoint) => {
+      if (!waypoint.cell) {
+        waypoint.cell = coarseFloorCoord(waypoint.lat, waypoint.lon);
+        waypoint.key = `${waypoint.cell.lat},${waypoint.cell.lon}`;
+      }
+      return waypoint;
+    };
+    // The sampler's reports for one poll's batch, which can come frames
+    // after the poll (its probes are spread over frames): bound to that
+    // poll's offered cells and count, so a late report lands in its own
+    // cell, and dropped once tracking has moved on or the layer stopped. A
+    // point in a cell this poll did not offer (a contact's) is not the
+    // history's.
+    const reportsFor = (offered, poll) => ({
+      onMissed: ({ lat, lon }) => {
+        const key = cellKey(lat, lon);
+        if (current() && offered.has(key))
+          missedAt.set(key, Math.max(missedAt.get(key) ?? -Infinity, poll));
+      },
+      onRefused: ({ lat, lon }) => {
+        const key = cellKey(lat, lon);
+        if (current() && offered.has(key))
+          refusals.set(key, (refusals.get(key) ?? 0) + 1);
+      },
+    });
+    const refloor = ({ force = false } = {}) => {
+      if (!current()) return false;
+      // On a globe stack with every floor known nothing can move it.
+      if (!force && !onMesh && !meshFloorPreferred() && shown.cold === 0)
+        return false;
+      onMesh = meshFloorPreferred();
+      const next = layout();
+      const moved = next.heights.some(
+        (height, i) =>
+          !sameHeight(height, shown.heights[i]) ||
+          next.alone[i] !== shown.alone[i],
+      );
+      if (!moved) {
+        shown = { ...shown, cold: next.cold };
+        return false;
+      }
+      const kept = next.heights.map((height, i) =>
+        sameHeight(height, shown.heights[i]) ? shown.heights[i] : height,
+      );
+      positions = kept.map((height, i) =>
+        height == null
+          ? null
+          : height === shown.heights[i] && positions[i]
+            ? positions[i]
+            : fromDegrees(waypoints[i].lon, waypoints[i].lat, height),
+      );
+      shown = { ...next, heights: kept };
+      const previous = shownFixes;
+      backfill = backfillFixes(shown, positions);
+      shownFixes = new Set(backfill.fixes);
+      flightState._trailFixes = join(
+        backfill,
+        flightState._trailFixes.filter((fix) => !previous.has(fix)),
+      );
+      _refreshTrailDisplay();
+      return true;
+    };
+    // This poll's share of the floor work, newest first, one waypoint per
+    // floor cell and at most TRAIL_FLOOR_MAX_CELLS of each kind:
+    //  - `cold`: cells with no floor under a waypoint that stands on it once
+    //    known, asked of the DEM again so a failed lookup recovers;
+    //  - `mesh`: warm cells under a ground report (`onGround`). Never under
+    //    a report in the air, with an altitude or without one (a take-off
+    //    roll is drawn on the runway, but nothing says it was over it): its
+    //    probe could land on a roof or a bridge the cell's grounded aircraft
+    //    would then stand on. Left out once read, while a contact of this
+    //    poll is in the cell (its own probe reads the cell where it is), with
+    //    their centre beyond the sampler's reach from the camera, while a
+    //    probe that kept nothing waits TRAIL_FLOOR_RETRY_POLLS, and for good
+    //    once the mesh gate has refused TRAIL_FLOOR_MAX_REFUSALS probes there.
+    // A cell counts for a list once a waypoint in it is taken or the cell
+    // is settled for that list, not when a waypoint that does not need it
+    // (a later pass high over the field) comes first.
+    const floorCells = (viewerLat, viewerLon, points = []) => {
+      pollCount += 1;
+      const offered = new Set();
+      const mesh = [];
+      const cold = [];
+      const reports = reportsFor(offered, pollCount);
+      const preferred = meshFloorPreferred();
+      const wantCold = shown.cold > 0;
+      if (!preferred && !wantCold) return { mesh, cold, ...reports };
+      const reach = Number.isFinite(viewerLat) && Number.isFinite(viewerLon);
+      // Cells settled for the mesh list, starting with the ones the contacts
+      // of this poll are in: those are theirs to probe.
+      const meshSeen = new Set();
+      if (preferred)
+        for (const point of points)
+          if (Number.isFinite(point?.lat) && Number.isFinite(point?.lon))
+            meshSeen.add(cellKey(point.lat, point.lon));
+      const coldSeen = new Set();
+      for (
+        let i = count - 1;
+        i >= 0 &&
+        ((preferred && mesh.length < TRAIL_FLOOR_MAX_CELLS) ||
+          (wantCold && cold.length < TRAIL_FLOOR_MAX_CELLS));
+        i -= 1
+      ) {
+        const { lat, lon, onGround, restsOnFloor, cell, key } = withCell(
+          waypoints[i],
+        );
+        const floorM = cachedGroundFloor(lat, lon);
+        if (floorM == null) {
+          if (
+            restsOnFloor &&
+            cold.length < TRAIL_FLOOR_MAX_CELLS &&
+            !coldSeen.has(key)
+          ) {
+            coldSeen.add(key);
+            cold.push({ lat, lon });
+          }
+          continue;
+        }
+        if (!preferred || mesh.length >= TRAIL_FLOOR_MAX_CELLS) continue;
+        if (meshSeen.has(key)) continue;
+        if (
+          cachedMeshFloor(lat, lon) != null ||
+          (refusals.get(key) ?? 0) >= TRAIL_FLOOR_MAX_REFUSALS ||
+          pollCount - (missedAt.get(key) ?? -Infinity) <
+            TRAIL_FLOOR_RETRY_POLLS ||
+          (reach &&
+            approxDistanceKm(viewerLat, viewerLon, cell.lat, cell.lon) >
+              meshReachKm)
+        ) {
+          meshSeen.add(key);
+          continue;
+        }
+        if (!onGround) continue;
+        meshSeen.add(key);
+        mesh.push({ lat, lon });
+        offered.add(key);
+      }
+      return { mesh, cold, ...reports };
+    };
+    flightState._trailFloor = { current, refloor, floorCells };
+    if (floorLookup?.late) {
+      await floorLookup.late;
+      refloor({ force: true });
+    }
+  }
+
+  /**
+   * This poll's floor batch with the tracked history in it: `warm` for the
+   * DEM warm (the contacts' points, then the history's cold cells), `mesh`
+   * for the mesh sampler (the history's first TRAIL_FLOOR_PROBE_SHARE cells
+   * ahead of the contacts' points, so a busy airport cannot starve it, and
+   * the rest of its cells after them; never a cell a contact is in), and,
+   * with the history in it, the sampler's `onMissed` / `onRefused` reports
+   * for this poll's cells.
+   * @param {Array<{lat: number, lon: number}>} points - The contacts' cells.
+   * @param {number|null} viewerLat @param {number|null} viewerLon - Viewer subpoint.
+   * @returns {{warm: Array<{lat: number, lon: number}>, mesh: Array<{lat: number, lon: number}>,
+   *   onMissed?: (point: {lat: number, lon: number}) => void,
+   *   onRefused?: (point: {lat: number, lon: number}) => void}}
+   */
+  function _floorBatch(points, viewerLat, viewerLon) {
+    const floor = flightState._trailFloor;
+    const trail = floor?.current()
+      ? floor.floorCells(viewerLat, viewerLon, points)
+      : null;
+    if (!trail?.mesh.length && !trail?.cold.length)
+      return { warm: points, mesh: points };
+    return {
+      onMissed: trail.onMissed,
+      onRefused: trail.onRefused,
+      warm: trail.cold.length ? points.concat(trail.cold) : points,
+      mesh: trail.mesh.length
+        ? trail.mesh
+            .slice(0, TRAIL_FLOOR_PROBE_SHARE)
+            .concat(points, trail.mesh.slice(TRAIL_FLOOR_PROBE_SHARE))
+        : points,
+    };
+  }
+
+  /**
+   * After a poll has asked for the floor: floor the tracked history again if
+   * the floor under it changed (mesh readings taken in the frames after a
+   * poll are drawn on the next one).
+   * @returns {boolean} Whether the history was redrawn.
+   */
+  function _refloorTrail() {
+    return flightState._trailFloor?.refloor() ?? false;
   }
 
   /**
@@ -674,6 +1011,7 @@ export function createTracking({
 
   function _clearTrail() {
     flightState._trailBackfillToken += 1;
+    flightState._trailFloor = null;
     flightState._trailFixes = [];
     if (flightState._trail) flightState._trail.clear();
     flightState._trailHeadOff?.();
@@ -763,6 +1101,8 @@ export function createTracking({
     parts.motion._resetTrackedDisplay();
     _clearTrail();
     releaseSelection('flights', clearedIcao);
+    // Its category may be hidden: it goes now, not at the next poll.
+    parts.categories?.refilter(clearedIcao);
   }
 
   /**
@@ -807,8 +1147,10 @@ export function createTracking({
   }
 
   function _cancelPendingTrackingRestore() {
+    const previous = flightState._pendingTrackingRestore?.id;
     flightState._trackingIntentGeneration += 1;
     flightState._pendingTrackingRestore = null;
+    if (previous) parts.categories?.refilter(previous);
   }
 
   /**
@@ -818,6 +1160,9 @@ export function createTracking({
    *   report has come.
    * - STALE, dimmed: it has missed an update and still coasts, or the whole
    *   feed is backing off.
+   * - POSITION UNCONFIRMED, dimmed: its position is in doubt (a jump held
+   *   back, whose repeated fix time is no missed update, or a quadrant flag;
+   *   a flagged fix the feed keeps re-sending reads STALE).
    * @param {string} icao24
    * @returns {{text: string, dimmed: boolean}}
    */
@@ -827,17 +1172,24 @@ export function createTracking({
     const misses = records.missingPolls.get(icao24) || 0;
     const repeated = records.fixRepeated?.has(icao24) === true;
     const backoff = flightState.feed._backoff === true;
+    const info = records.data.get(icao24);
+    const unconfirmed = info?.positionUnconfirmed === true;
+    // A held jump keeps its fix time: that repeat is no missed update.
+    const held = Boolean(info?.positionCandidate);
     // Computed once per frame for the label, the icon colour and the model
     // fade; a poll between frames changes the key.
     const frame = renderedFrames(flightState._viewer);
     const key =
-      frame >= 0 ? `${frame}|${icao24}|${misses}|${repeated}|${backoff}` : null;
+      frame >= 0
+        ? `${frame}|${icao24}|${misses}|${repeated}|${backoff}|${unconfirmed}|${held}`
+        : null;
     const cached = flightState._trackedStaleCueCache;
     if (key !== null && cached?.key === key) return cached.cue;
     const cue = _computeTrackedStaleCue(
       icao24,
-      misses > 0 || repeated,
+      misses > 0 || (repeated && !held),
       backoff,
+      unconfirmed,
     );
     flightState._trackedStaleCueCache = key === null ? null : { key, cue };
     return cue;
@@ -845,7 +1197,7 @@ export function createTracking({
 
   /** `_trackedStaleCue` without the per-frame cache. A repeated fix counts as missed. */
 
-  function _computeTrackedStaleCue(icao24, missed, backoff) {
+  function _computeTrackedStaleCue(icao24, missed, backoff, unconfirmed) {
     const lost = parts.motion._signalLost(icao24);
     if (lost && (missed || !lost.holds)) {
       const sec = Math.max(
@@ -860,6 +1212,7 @@ export function createTracking({
     }
     // A missed update or a stalled feed: no newer position is coming in.
     if (missed || backoff) return { text: t('STALE'), dimmed: true };
+    if (unconfirmed) return { text: t('POSITION UNCONFIRMED'), dimmed: true };
     return { text: '', dimmed: false };
   }
 
@@ -870,7 +1223,10 @@ export function createTracking({
   function _trackedIconColor() {
     const icao24 = flightState._trackedIcao;
     const color = parts.rendering._fleetBillboardColor(icao24);
-    if (parts.rendering._modelOwnsVisual(icao24))
+    if (
+      parts.rendering._modelOwnsVisual(icao24) &&
+      !parts.rendering._trackedDissolveActive?.(icao24)
+    )
       return trackedIconColor(color, 0);
     return _trackedStaleCue(icao24).dimmed
       ? trackedIconColor(color, STALE_ALPHA)
@@ -1011,6 +1367,7 @@ export function createTracking({
       }
     }
     parts.icons._applyIconPresentation(id);
+    parts.categories?.refilter(id);
     if (id === flightState._trackedIcao) {
       _syncTrackedBillboardImage();
       _updateTrackedLabelModel(id);
@@ -1175,6 +1532,9 @@ export function createTracking({
       image: _trackedBillboardLook().image,
       imageLod: _trackedBillboardLook().imageLod,
       sprite,
+      trueSizeM: () => _trackedBillboardLook().trueSizeM ?? 0,
+      tintToModel: () => parts.icons._fleetTintToModel?.(icao24) ?? false,
+      dissolve: () => parts.rendering._trackedIconDissolve?.(icao24),
       position: getTrackedPosition,
       // Its own colour (faded while stale) when the billboard is the visual (zoomed out, 3D off,
       // or model still loading); transparent once the tracked model is actually up.
@@ -1194,7 +1554,7 @@ export function createTracking({
         if (!tracked || !pos || !flightState._viewer)
           return flightState._lastTrackedRotation;
         // A ground station's mast stands upright.
-        if (tracked.klass === 'station') return 0;
+        if (isStationClass(tracked.klass)) return 0;
         const projected = courseScreenRotation(
           _pose(),
           pos,
@@ -1466,6 +1826,8 @@ export function createTracking({
     _refreshTrailDisplay,
     _startTrail,
     _backfillTrail,
+    _floorBatch,
+    _refloorTrail,
     _clearTrail,
     _destroyTrail,
     /** Let the tracked billboard's set go (layer teardown). */

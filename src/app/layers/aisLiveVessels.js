@@ -39,10 +39,13 @@ export function vesselGround(surface) {
  * source. `displayParams` reads the Flights layer's DISPLAY-rail 3D
  * preference, under which nearby vessels are drawn as fleet models.
  * `placement`: a host-supplied placement for its live vessels, or null.
- * `surface`: the application's surface services; with them, vessels on lakes
- * and rivers are drawn at the water's own level (without, on the geoid).
  * `seaSurface`: a moving sea surface the vessels' models float on, or null
  * (`seaSurface` in ../../data/fleetModelInstances.js).
+ * `surface`: the application's surface services. With them, vessels on lakes
+ * and rivers are drawn at the water's own level (without, on the geoid), and
+ * coast stations stand on, and SAR aircraft fly over, their drawn ground
+ * (`groundFloor`, sampled on the drawn 3D tiles by `meshFloor`; without it
+ * they are drawn over the sea surface).
  */
 export function createApplicationVessels({
   source,
@@ -50,8 +53,8 @@ export function createApplicationVessels({
   options = {},
   displayParams = null,
   resolveAsset,
-  surface = null,
   seaSurface = null,
+  surface = null,
 }) {
   const ground = vesselGround(surface);
   return createVesselLayer({
@@ -71,6 +74,8 @@ export function createApplicationVessels({
       render,
       readouts,
       placement,
+      groundFloor: surface?.groundFloor ?? null,
+      meshFloor: surface?.meshFloor ?? null,
       fleet: fleetModelServices({
         display: displayParams,
         ...(resolveAsset ? { resolveAsset } : {}),

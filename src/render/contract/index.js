@@ -42,6 +42,7 @@ export const CAPABILITIES = Object.freeze([
   'fields',
   'courseGlide',
   'viewSheets',
+  'iconTrueSize',
   'lineAgeFade',
   'lineTimeWindow',
   'lineBreaks',
