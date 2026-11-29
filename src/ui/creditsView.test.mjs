@@ -32,7 +32,7 @@ test("the renderer's credits show on the line, and the rest in the list it opens
   renderer.credits.addStatic({ text: 'Wildlife: iNaturalist' });
   renderer.credits.addStatic({ text: 'OSM', href: 'javascript:alert(1)' });
   assert.equal(expand.hidden, false);
-  assert.equal(expand.textContent, 'Data attribution');
+  assert.equal(expand.textContent, 'Sources');
   const panel = document.getElementById('gev-credits-panel');
   assert.equal(panel.hidden, true);
   expand.click();
@@ -164,19 +164,25 @@ test('the line and its list follow the locale', () => {
   const close = document.querySelector('.gev-credits-close');
   try {
     setLocale('fr');
-    assert.equal(expand.textContent, 'Attribution des données');
+    assert.equal(expand.textContent, 'Sources');
     assert.equal(
       document.getElementById('gev-credits-panel-title').textContent,
-      'Données fournies par\u202f:',
+      'Sources cartographiques et données',
     );
     assert.equal(
       close.getAttribute('aria-label'),
       "Fermer l'attribution des données",
     );
+    setLocale('de');
+    assert.equal(expand.textContent, 'Quellen');
+    assert.equal(
+      document.getElementById('gev-credits-panel-title').textContent,
+      'Karten- & Datenquellen',
+    );
   } finally {
     setLocale('en');
   }
-  assert.equal(expand.textContent, 'Data attribution');
+  assert.equal(expand.textContent, 'Sources');
   off();
 });
 
@@ -206,4 +212,179 @@ test('the line and its list are the last of the body, and its close button is th
     [...document.body.children].map((element) => element.tagName),
     ['MAIN'],
   );
+});
+
+test('Google 3D logo stays pinned, duplicate Google text is deduped, and hover popover shows full suppliers', () => {
+  const { viewer, renderer } = scene();
+  renderer.credits.addStatic({
+    text: 'Google Maps',
+    logoUrl: 'https://assets.ion.cesium.com/google-credit.png',
+    inline: true,
+  });
+  renderer.credits.addStatic({ text: 'Google', inline: true });
+  renderer.credits.addStatic({ text: 'Vexcel Imaging US, Inc.', inline: true });
+  renderer.credits.addStatic({ text: 'Landsat / Copernicus', inline: true });
+  renderer.credits.addStatic({
+    text: 'Data SIO, NOAA, U.S. Navy, NGA, GEBCO',
+    inline: true,
+  });
+  renderer.credits.addStatic({ text: 'CesiumJS', catalog: true });
+
+  const off = mountCreditsView(viewer);
+  const logo = document.querySelector('#gev-credits .gev-credit-logo');
+  assert.ok(logo);
+  assert.equal(logo.alt, 'Google Maps');
+  const suppliers = document.querySelector(
+    '#gev-credits .gev-credits-suppliers',
+  );
+  assert.equal(
+    suppliers.textContent,
+    'Vexcel Imaging US, Inc., Landsat / Copernicus, Data SIO, NOAA, U.S. Navy, NGA, GEBCO',
+  );
+  assert.equal(document.querySelector('.gev-credits-popover'), null);
+
+  suppliers.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+  const popover = document.querySelector('.gev-credits-popover');
+  assert.ok(popover, 'hover shows full supplier popover');
+  assert.match(popover.textContent, /Vexcel Imaging US, Inc\..*GEBCO/);
+
+  suppliers.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }));
+  assert.equal(document.querySelector('.gev-credits-popover'), null);
+  off();
+});
+
+test('Esri pins Powered by Esri inline and splits active view credits from catalog feeds in the drawer', () => {
+  const { viewer, renderer } = scene();
+  renderer.credits.addStatic({
+    text: 'Powered by Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+    inline: true,
+  });
+  renderer.credits.addStatic({ text: 'Re:Earth Terrain / Mapterhorn' });
+  renderer.credits.addStatic({
+    text: 'CesiumJS',
+    href: 'https://cesium.com/cesiumjs/',
+    catalog: true,
+  });
+  renderer.credits.addStatic({
+    text: 'Flights: OpenSky Network',
+    catalog: true,
+  });
+
+  const off = mountCreditsView(viewer);
+  const pinned = document.querySelector('#gev-credits .gev-credit--pinned');
+  assert.equal(pinned.textContent, 'Powered by Esri');
+  const suppliers = document.querySelector(
+    '#gev-credits .gev-credits-suppliers',
+  );
+  assert.equal(
+    suppliers.textContent,
+    'Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+  );
+
+  const expand = document.querySelector('.gev-credits-expand');
+  expand.click();
+  const panel = document.getElementById('gev-credits-panel');
+  assert.equal(panel.hidden, false);
+
+  const activeSection = panel.querySelector('[data-section="active"]');
+  const catalogSection = panel.querySelector('[data-section="catalog"]');
+  assert.match(activeSection.textContent, /Powered by Esri/);
+  assert.match(activeSection.textContent, /Maxar, Earthstar Geographics/);
+  assert.match(activeSection.textContent, /Re:Earth Terrain/);
+  assert.doesNotMatch(activeSection.textContent, /OpenSky/);
+  assert.match(catalogSection.textContent, /CesiumJS/);
+  assert.match(catalogSection.textContent, /OpenSky Network/);
+
+  // Clicking outside the panel dismisses it.
+  const outside = document.createElement('div');
+  document.body.appendChild(outside);
+  outside.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  assert.equal(panel.hidden, true);
+  off();
+});
+
+test('only a still intentional tap on Sources opens the drawer; supplier taps and drags are ignored', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(
+    new URL('./styles/foundation.css', import.meta.url),
+    'utf8',
+  ).replace(/\s+/g, ' ');
+  assert.match(css, /#gev-credits \{[^}]*pointer-events: none;/);
+  assert.match(
+    css,
+    /@media \(hover: none\) \{ #gev-credits a, #gev-credits \.gev-credits-suppliers \{ pointer-events: none; \} \}/,
+  );
+
+  const { viewer, renderer } = scene();
+  renderer.credits.addStatic({
+    text: 'Vexcel Imaging US, Inc.',
+    inline: true,
+  });
+  renderer.credits.addStatic({ text: 'CesiumJS', catalog: true });
+  const off = mountCreditsView(viewer);
+  const panel = document.getElementById('gev-credits-panel');
+  const suppliers = document.querySelector(
+    '#gev-credits .gev-credits-suppliers',
+  );
+  const expand = document.querySelector('.gev-credits-expand');
+
+  // Clicking supplier text never opens the drawer.
+  suppliers.dispatchEvent(
+    new MouseEvent('click', { bubbles: true, detail: 1 }),
+  );
+  assert.equal(panel.hidden, true);
+
+  // A pointer click on Sources whose pointerdown began elsewhere (e.g. a globe
+  // pan ending over the button) is ignored.
+  expand.dispatchEvent(
+    new MouseEvent('click', {
+      bubbles: true,
+      detail: 1,
+      clientX: 200,
+      clientY: 770,
+    }),
+  );
+  assert.equal(panel.hidden, true);
+
+  // A press that drags more than 10px before releasing is ignored.
+  expand.dispatchEvent(
+    new Event('pointerdown', { bubbles: true }) &&
+      Object.assign(new Event('pointerdown', { bubbles: true }), {
+        clientX: 200,
+        clientY: 770,
+      }),
+  );
+  expand.dispatchEvent(
+    Object.assign(new Event('pointermove', { bubbles: true }), {
+      clientX: 220,
+      clientY: 770,
+    }),
+  );
+  expand.dispatchEvent(
+    new MouseEvent('click', {
+      bubbles: true,
+      detail: 1,
+      clientX: 220,
+      clientY: 770,
+    }),
+  );
+  assert.equal(panel.hidden, true);
+
+  // A still press + click on Sources opens the drawer.
+  expand.dispatchEvent(
+    Object.assign(new Event('pointerdown', { bubbles: true }), {
+      clientX: 200,
+      clientY: 770,
+    }),
+  );
+  expand.dispatchEvent(
+    new MouseEvent('click', {
+      bubbles: true,
+      detail: 1,
+      clientX: 202,
+      clientY: 771,
+    }),
+  );
+  assert.equal(panel.hidden, false);
+  off();
 });

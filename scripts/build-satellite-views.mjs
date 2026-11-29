@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 /**
- * build-aircraft-views.mjs: bake the aircraft view sheet and ship it.
+ * build-satellite-views.mjs: bake the satellite and station view sheet and ship it.
  *
- * Runs `scripts/build-aircraft-view-sheet.py` in Blender (headless) into a
- * scratch directory, then writes `public/sprites/aircraft-views.webp`
- * (lossless WebP of the baked PNG) and `src/data/aircraftViews.json` (its
+ * Runs `scripts/build-satellite-view-sheet.py` in Blender (headless) into a
+ * scratch directory, then writes `public/sprites/satellite-views.webp`
+ * (lossless WebP of the baked PNG) and `src/data/satelliteViews.json` (its
  * manifest, which the app imports). With `--out`, the manifest is written
  * next to the WebP instead, unless `--manifest` names a path.
  * See `public/sprites/README.md`.
  *
- * Run:  npm run build:aircraft-views [-- --only airliner,light --out /tmp/views]
+ * Run:  npm run build:satellite-views [-- --only iss,imaging --out /tmp/sat-views]
  *         [--manifest <path>]
- * Requires Blender 5.2 or newer for EXT_meshopt_compression in the fleet models.
- * Uses `$BLENDER`, else `blender` on the PATH, else the macOS app.
+ * Requires Blender 5.2 or newer. Uses `$BLENDER`, else `blender` on the PATH,
+ * else the macOS app.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -34,8 +34,8 @@ const MANIFEST = path.resolve(
   opt(
     '--manifest',
     OUT === SHIPPED
-      ? 'src/data/aircraftViews.json'
-      : path.join(OUT, 'aircraft-views.json'),
+      ? 'src/data/satelliteViews.json'
+      : path.join(OUT, 'satellite-views.json'),
   ),
 );
 const ONLY = opt('--only', null);
@@ -51,10 +51,10 @@ const inside = (dir, file) => {
 if (
   ONLY &&
   (inside(SHIPPED, OUT) ||
-    MANIFEST === path.join(root, 'src', 'data', 'aircraftViews.json'))
+    MANIFEST === path.join(root, 'src', 'data', 'satelliteViews.json'))
 ) {
   console.error(
-    '--only leaves other subjects empty. Give --out a directory outside public/sprites, and a --manifest other than src/data/aircraftViews.json.',
+    '--only leaves other subjects empty. Give --out a directory outside public/sprites, and a --manifest other than src/data/satelliteViews.json.',
   );
   process.exit(1);
 }
@@ -68,7 +68,7 @@ function blender() {
   throw new Error('no Blender: set BLENDER to its executable');
 }
 
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'aircraft-views-'));
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'satellite-views-'));
 try {
   const bake = spawnSync(
     blender(),
@@ -76,7 +76,7 @@ try {
       '-b',
       '--factory-startup',
       '--python',
-      path.join(root, 'scripts', 'build-aircraft-view-sheet.py'),
+      path.join(root, 'scripts', 'build-satellite-view-sheet.py'),
       '--',
       '--out',
       scratch,
@@ -92,16 +92,16 @@ try {
     throw new Error(`the bake failed (exit ${bake.status})`);
   }
   const manifest = JSON.parse(
-    fs.readFileSync(path.join(scratch, 'aircraft-views.json'), 'utf8'),
+    fs.readFileSync(path.join(scratch, 'satellite-views.json'), 'utf8'),
   );
-  const png = path.join(scratch, 'aircraft-views.png');
+  const png = path.join(scratch, 'satellite-views.png');
   fs.mkdirSync(OUT, { recursive: true });
   const webp = path.join(OUT, manifest.image);
   await sharp(png)
     .webp({ lossless: true, effort: 6, exact: true })
     .toFile(webp);
   fs.mkdirSync(path.dirname(MANIFEST), { recursive: true });
-  fs.copyFileSync(path.join(scratch, 'aircraft-views.json'), MANIFEST);
+  fs.copyFileSync(path.join(scratch, 'satellite-views.json'), MANIFEST);
   const kb = Math.round(fs.statSync(webp).size / 1024);
   console.log(
     `wrote ${path.relative(root, webp)} (${kb} KB) and ${path.relative(root, MANIFEST)}`,

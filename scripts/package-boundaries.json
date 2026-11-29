@@ -21,6 +21,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/motionModel.js",
       "src/geo/julian.js",
       "src/render/cesium/frame.js",
@@ -72,7 +73,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -343,7 +345,6 @@
       "src/search/gridReference.js",
       "src/search/coordinateParser.js",
       "src/search/placeSuggestions.js",
-      "src/search/bip39Words.js",
       "src/ui/stores/station.js",
       "src/ui/views/panels/StationPanel.vue",
       "src/ui/stores/live.js",
@@ -424,6 +425,7 @@
       "build/allowedHosts.js",
       "build/embed-framing.js",
       "build/panel.js",
+      "build/localeChunks.js",
       "build/vueOptions.js",
       "build/registerVue.js",
       "build/vueLoader.js"
@@ -1076,6 +1078,8 @@
       "src/ui/rail/rangeValue.js",
       "src/ui/weather/WeatherReadout.vue",
       "src/ui/newsPanel.js",
+      "src/ui/displayWatch.js",
+      "src/ui/rail/panelContent.js",
       "src/ui/news/NewsFeed.vue",
       "src/ui/news/NewsCard.vue",
       "src/ui/kit/UiEmpty.vue",
@@ -1260,6 +1264,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/render/cesium/frame.js",
       "src/render/cesium/query.js",
       "src/render/cesium/heights.js",
@@ -1297,6 +1302,7 @@
       "src/ui/cockpitPresentation.js",
       "src/ui/cockpitSignals.js",
       "src/ui/cockpitTrackingController.js",
+      "src/ui/rail/panelContent.js",
       "src/cockpitMath.js",
       "src/cockpitUtilityLayout.js",
       "src/cockpitVisionPolicy.js",
@@ -1357,13 +1363,15 @@
       "src/data/detectionOcclusion.js",
       "src/layers/satellites/issMounts.js",
       "src/layers/satellites/tiangongMounts.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
   "scene-controls": {
     "exports": ["./ui/scenes"],
     "modules": [
+      "src/ui/rail/panelContent.js",
       "src/ui/scenes.js",
       "src/ui/sceneControls.js",
       "src/ui/scenePresentation.js",
@@ -1471,6 +1479,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/iconAtlas.js",
       "src/render/cesium/frame.js",
       "src/render/cesium/query.js",
@@ -1571,6 +1580,7 @@
       "src/ui/mapSourceControls.js",
       "src/ui/navigationController.js",
       "src/ui/panelChrome.js",
+      "src/ui/rail/panelContent.js",
       "src/ui/panelDisclosure.js",
       "src/ui/panelLayoutController.js",
       "src/ui/panelMeasurement.js",
@@ -1627,6 +1637,7 @@
       "src/ui/localSdrPresentation.js",
       "src/data/cameraArrival.js",
       "src/i18n/index.js",
+      "src/i18n/page.js",
       "src/i18n/locale.js",
       "src/i18n/locales/ar.json",
       "src/i18n/locales/de.json",
@@ -1667,6 +1678,7 @@
       "src/ui/rail/rangeValue.js",
       "src/ui/weather/WeatherReadout.vue",
       "src/ui/newsPanel.js",
+      "src/ui/displayWatch.js",
       "src/ui/news/NewsFeed.vue",
       "src/ui/news/NewsCard.vue",
       "src/ui/kit/UiEmpty.vue",
@@ -1788,7 +1800,9 @@
       "src/data/youtubeApi.js",
       "src/data/youtubeLivePlayer.js",
       "src/ui/liveControls.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/ui/contextCard.js",
+      "src/data/spriteOrder.js"
     ],
     "external": [
       "cesium",
@@ -1864,6 +1878,7 @@
   "scenes": {
     "exports": ["./scenes"],
     "modules": [
+      "src/ui/rail/panelContent.js",
       "src/scenes/nepalEvidencePack.js",
       "src/data/bhoteKoshiIncidentPlaces.js",
       "src/data/bhoteKoshiShotPaths.js",
@@ -1880,6 +1895,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/iconAtlas.js",
       "src/render/cesium/frame.js",
       "src/render/cesium/query.js",
@@ -1993,7 +2009,8 @@
       "src/data/detectionOcclusion.js",
       "src/scenes/storyTags.js",
       "src/scenes/storyThumb.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "vue", "pinia", "vue-i18n", "kdbush"]
   },
@@ -2095,6 +2112,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/iconAtlas.js",
       "src/data/aircraftRecession.js",
       "src/data/modelRecord.js",
@@ -2169,7 +2187,8 @@
       "src/data/aircraftViews.js",
       "src/data/aircraftViews.json",
       "src/data/viewSheet.js",
-      "src/renderPace.js"
+      "src/renderPace.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2257,6 +2276,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/iconAtlas.js",
       "src/data/aircraftRecession.js",
       "src/data/modelRecord.js",
@@ -2324,7 +2344,8 @@
       "src/data/aircraftViews.js",
       "src/data/aircraftViews.json",
       "src/data/viewSheet.js",
-      "src/renderPace.js"
+      "src/renderPace.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2417,6 +2438,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/iconAtlas.js",
       "src/data/aircraftRecession.js",
       "src/data/motionModel.js",
@@ -2490,7 +2512,8 @@
       "src/layers/vessels/photos.js",
       "src/data/openVesselPhoto.js",
       "src/data/viewSheet.js",
-      "src/renderPace.js"
+      "src/renderPace.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2578,6 +2601,7 @@
       "src/render/creditMarkup.js",
       "src/render/cesium/nativeClick.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/iconSet.js",
       "src/data/iconAtlas.js",
       "src/render/cesium/iconSetPrimitive.js",
@@ -2620,7 +2644,8 @@
       "src/layers/wind/model.js",
       "src/sky/assets.js",
       "src/render/cesium/cardPreviews.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
   },
@@ -2646,6 +2671,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/iconAtlas.js",
       "src/render/cesium/frame.js",
       "src/render/cesium/query.js",
@@ -2717,7 +2743,8 @@
       "src/data/detectionOcclusion.js",
       "src/maps/keylessTerrain.js",
       "src/time/frameWait.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
   },
@@ -2824,6 +2851,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/iconAtlas.js",
       "src/data/aircraftRecession.js",
       "src/data/motionModel.js",
@@ -2871,7 +2899,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2913,6 +2942,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/motionModel.js",
       "src/data/iconAtlas.js",
       "src/render/cesium/frame.js",
@@ -3000,7 +3030,11 @@
       "src/layers/satellites/tiangongJoints.js",
       "src/layers/satellites/tiangongArticulation.js",
       "src/data/viewSheet.js",
-      "src/renderPace.js"
+      "src/renderPace.js",
+      "src/data/spriteOrder.js",
+      "src/data/satelliteViews.js",
+      "src/data/satelliteViews.json",
+      "src/layers/satellites/viewSprites.js"
     ],
     "external": ["cesium", "satellite.js", "kdbush"]
   },
@@ -3024,6 +3058,7 @@
       "src/data/iconAtlas.js",
       "src/data/iconSet.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/render/cesium/frame.js",
       "src/render/cesium/query.js",
       "src/render/cesium/heights.js",
@@ -3106,7 +3141,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3128,6 +3164,7 @@
       "src/geo/julian.js",
       "src/data/iconSet.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/render/cesium/frame.js",
       "src/render/cesium/query.js",
       "src/render/cesium/heights.js",
@@ -3220,7 +3257,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "@mapbox/vector-tile", "pbf", "kdbush"]
   },
@@ -3303,7 +3341,8 @@
       "src/ui/layerNames.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/ui/statusText.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3362,6 +3401,7 @@
       "src/geo/horizon.js",
       "src/data/aircraftRecession.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/motionModel.js",
       "src/render/motion/iconMotion.js",
       "src/data/iconAtlas.js",
@@ -3429,7 +3469,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
   },
@@ -3581,6 +3622,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/iconAtlas.js",
       "src/data/aircraftRecession.js",
       "src/data/motionModel.js",
@@ -3623,7 +3665,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["hls.js", "cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
   },
@@ -3646,6 +3689,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/motionModel.js",
       "src/geo/julian.js",
       "src/data/iconAtlas.js",
@@ -3755,7 +3799,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": [
       "cesium",
@@ -3850,7 +3895,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "@mapbox/vector-tile", "pbf", "kdbush"]
   },
@@ -3886,6 +3932,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/motionModel.js",
       "src/data/iconAtlas.js",
       "src/render/cesium/frame.js",
@@ -3964,7 +4011,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -4045,7 +4093,15 @@
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
       "src/geoDistance.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/trackedCamera.js",
+      "src/time/worldClock.js",
+      "src/navigationPolicy.js",
+      "src/geo/julian.js",
+      "src/data/followed.js",
+      "src/geo/geodesic.js",
+      "src/data/clickSelect.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -4099,6 +4155,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/motionModel.js",
       "src/data/iconAtlas.js",
       "src/render/cesium/frame.js",
@@ -4184,7 +4241,8 @@
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
       "src/maps/keylessTerrain.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
   },
@@ -4347,6 +4405,7 @@
       "src/render/recession.js",
       "src/data/iconSet.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/iconAtlas.js",
       "src/scenes/nepalEvidencePack.js",
       "src/data/approxDistance.js",
@@ -5005,6 +5064,7 @@
       "src/ui/mapSourceControls.js",
       "src/ui/navigationController.js",
       "src/ui/panelChrome.js",
+      "src/ui/rail/panelContent.js",
       "src/ui/panelDisclosure.js",
       "src/ui/panelLayoutController.js",
       "src/ui/panelMeasurement.js",
@@ -5182,7 +5242,6 @@
       "src/data/transitFeeds.js",
       "src/data/transitIcons.js",
       "src/data/transitPresetStyle.js",
-      "src/layers/transit/controls.js",
       "src/layers/transit/height.js",
       "src/layers/transit/index.js",
       "src/layers/transit/cockpitSubject.js",
@@ -5369,6 +5428,7 @@
       "src/view/index.js",
       "src/app/embed.js",
       "src/i18n/index.js",
+      "src/i18n/page.js",
       "src/i18n/locale.js",
       "src/i18n/locales/ar.json",
       "src/i18n/locales/de.json",
@@ -5542,6 +5602,7 @@
       "src/ui/rail/rangeValue.js",
       "src/ui/weather/WeatherReadout.vue",
       "src/ui/newsPanel.js",
+      "src/ui/displayWatch.js",
       "src/ui/news/NewsFeed.vue",
       "src/ui/news/NewsCard.vue",
       "src/ui/kit/UiSelect.js",
@@ -5754,7 +5815,11 @@
       "src/layers/airQuality/units.js",
       "src/data/aircraftViews.js",
       "src/data/aircraftViews.json",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/ui/contextCard.js",
+      "src/data/satelliteViews.js",
+      "src/data/satelliteViews.json",
+      "src/layers/satellites/viewSprites.js"
     ],
     "external": [
       "hls.js",
@@ -5799,6 +5864,7 @@
       "src/render/modelParts.js",
       "src/data/iconSet.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/iconAtlas.js",
       "src/data/fleetModels.js",
       "src/data/fleetTrailAnchors.js",
@@ -6344,7 +6410,6 @@
       "src/data/transitFeeds.js",
       "src/data/transitIcons.js",
       "src/data/transitPresetStyle.js",
-      "src/layers/transit/controls.js",
       "src/layers/transit/height.js",
       "src/layers/transit/index.js",
       "src/layers/transit/cockpitSubject.js",
@@ -6632,7 +6697,10 @@
       "src/localRequestGate.mjs",
       "src/data/aircraftViews.js",
       "src/data/aircraftViews.json",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/satelliteViews.js",
+      "src/data/satelliteViews.json",
+      "src/layers/satellites/viewSprites.js"
     ],
     "external": [
       "hls.js",
@@ -6686,6 +6754,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/motionModel.js",
       "src/geo/julian.js",
       "src/data/iconAtlas.js",
@@ -6784,7 +6853,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": [
       "cesium",
@@ -6850,6 +6920,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/motionModel.js",
       "src/data/iconAtlas.js",
       "src/render/cesium/frame.js",
@@ -6900,7 +6971,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -7012,6 +7084,7 @@
       "src/panelStackLayout.js",
       "src/ui/leftPanelRail.js",
       "src/ui/panelChrome.js",
+      "src/ui/rail/panelContent.js",
       "src/ui/panelDisclosure.js",
       "src/ui/panelLayoutController.js",
       "src/ui/panelMeasurement.js",
@@ -7622,6 +7695,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/motionModel.js",
       "src/geo/julian.js",
       "src/data/iconAtlas.js",
@@ -7678,7 +7752,6 @@
       "src/data/transitIcons.js",
       "src/data/transitPresetStyle.js",
       "src/data/transitProxy.js",
-      "src/layers/transit/controls.js",
       "src/layers/transit/height.js",
       "src/layers/transit/index.js",
       "src/layers/transit/cockpitSubject.js",
@@ -7787,7 +7860,6 @@
       "src/geoDistance.js",
       "src/data/transitIcons.js",
       "src/data/transitPresetStyle.js",
-      "src/layers/transit/controls.js",
       "src/layers/transit/height.js",
       "src/layers/transit/index.js",
       "src/layers/transit/cockpitSubject.js",
@@ -7813,6 +7885,7 @@
       "src/data/iconSet.js",
       "src/geo/horizon.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/motionModel.js",
       "src/data/iconAtlas.js",
       "src/render/cesium/query.js",
@@ -7892,7 +7965,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "pbf", "kdbush"]
   },
@@ -8169,6 +8243,7 @@
       "src/data/motionModel.js",
       "src/data/iconSet.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/iconAtlas.js",
       "src/render/cesium/camera.js",
       "src/render/camera/events.js",
@@ -8207,7 +8282,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -8641,6 +8717,7 @@
       "./render/stub/harness",
       "./render/motion",
       "./render/iconSegment",
+      "./render/iconTrueSize",
       "./render/recession",
       "./render/modelParts",
       "./render/windStreamlines",
@@ -8687,6 +8764,7 @@
       "src/render/weather.js",
       "src/render/stub/harness.js",
       "src/data/iconSegment.js",
+      "src/data/iconTrueSize.js",
       "src/data/motionModel.js",
       "src/layers/wind/streamlines.js",
       "src/layers/wind/model.js",
@@ -8780,6 +8858,16 @@
   "rail-paths": {
     "exports": ["./layers/rail/paths"],
     "modules": ["src/data/railPaths.js"],
+    "external": []
+  },
+  "context-card": {
+    "exports": ["./ui/context/card"],
+    "modules": ["src/ui/contextCard.js"],
+    "external": []
+  },
+  "sprite-order": {
+    "exports": ["./data/sprite-order"],
+    "modules": ["src/data/spriteOrder.js"],
     "external": []
   }
 }
