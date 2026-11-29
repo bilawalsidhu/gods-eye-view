@@ -28,9 +28,10 @@ const views = {
   // Display's and Radio's collapse and launcher buttons, Radio's Enable,
   // Previous, Play and Next, and the desktop rail's two items and glyphs.
   'panels/CockpitUtilityControls.vue': { buttons: 10, icons: 2 },
-  // Previous, Next, Auto, the card's collapse and the four page tabs (LIVE
-  // shows only with a stream); the first, second and fourth draw a glyph.
-  'panels/CockpitBriefing.vue': { buttons: 8, icons: 3 },
+  // Previous, Next, Auto, the card's collapse and the five page tabs (the
+  // instrument's shows only in a short window, LIVE only with a stream); the
+  // first, second and fourth draw a glyph.
+  'panels/CockpitBriefing.vue': { buttons: 9, icons: 3 },
   // Previous, Next, the card's collapse and Weather; three of them draw a
   // glyph, and the nearest contact's arrow is the fourth.
   'panels/CockpitContext.vue': { buttons: 4, icons: 4 },

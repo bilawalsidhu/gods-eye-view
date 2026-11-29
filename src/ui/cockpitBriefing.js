@@ -13,6 +13,7 @@ import {
   briefCycleTarget,
   cockpitBriefPages,
   createBriefState,
+  instrumentBriefPage,
   newsWindowFooter,
 } from './cockpitBriefPages.js';
 import {
@@ -50,9 +51,15 @@ export function publishBriefView() {
   });
 }
 
-/** The pages on offer now: three, or four with LIVE while a stream is. */
+/**
+ * The pages on offer now: three, then the instrument page while the
+ * instrument is shown in the card, then LIVE while a stream is.
+ */
 function briefPages() {
-  return cockpitBriefPages(this.briefLiveOffered === true);
+  return cockpitBriefPages(
+    this.briefLiveOffered === true,
+    this.briefInstrument ?? null,
+  );
 }
 
 export function showBriefPage(index, { manual = false } = {}) {
@@ -61,7 +68,11 @@ export function showBriefPage(index, { manual = false } = {}) {
   const count = pages.length;
   this.briefPageIndex = ((Number(index) % count) + count) % count;
   const page = pages[this.briefPageIndex];
+  const instrument = instrumentBriefPage(this.briefInstrument);
   Object.assign(this.brief, {
+    instrumentTab: instrument
+      ? { label: t(instrument.tabKey), ariaLabel: t(instrument.tabLabelKey) }
+      : null,
     pageIndex: this.briefPageIndex,
     pageId: page.id,
     kicker: t(page.kickerKey),
@@ -110,6 +121,17 @@ export function relocalizeBrief() {
 }
 
 /**
+ * Show the pages on offer again after one came or went: the page shown
+ * stays, its position counted anew; a page withdrawn while shown falls back
+ * to Live Signals.
+ * @param {string|undefined} shownId The page shown before the change.
+ */
+function reofferBriefPages(shownId) {
+  const index = briefPages.call(this).findIndex((page) => page.id === shownId);
+  this.showBriefPage(index >= 0 ? index : 0);
+}
+
+/**
  * Offer or withdraw the LIVE page, as the ridden subject's stream comes and
  * goes. A LIVE page shown as its stream goes falls back to Live Signals;
  * otherwise the shown page stays and its position counts the pages anew.
@@ -118,9 +140,25 @@ export function setBriefLiveOffered(offered) {
   if (this.destroyed) return;
   const next = offered === true;
   if (next === this.briefLiveOffered) return;
+  const shownId = briefPages.call(this)[this.briefPageIndex]?.id;
   this.briefLiveOffered = next;
-  const count = cockpitBriefPages(next).length;
-  this.showBriefPage(this.briefPageIndex < count ? this.briefPageIndex : 0);
+  reofferBriefPages.call(this, shownId);
+}
+
+/**
+ * Offer the instrument page for an instrument shown in the card ('radar',
+ * 'orbit', 'contact'), or withdraw it (null) as the instrument returns to
+ * its own box or goes. As with LIVE, an instrument page shown as it goes
+ * falls back to Live Signals; one that changes kind stays shown.
+ * @param {?string} instrument
+ */
+export function setBriefInstrument(instrument) {
+  if (this.destroyed) return;
+  const next = instrumentBriefPage(instrument) ? instrument : null;
+  if (next === (this.briefInstrument ?? null)) return;
+  const shownId = briefPages.call(this)[this.briefPageIndex]?.id;
+  this.briefInstrument = next;
+  reofferBriefPages.call(this, shownId);
 }
 
 export function setBriefAutoRotate(enabled) {

@@ -12,6 +12,53 @@ import {
   isRenderedOnScreen,
 } from './cockpitPresentation.js';
 
+/**
+ * Desktop windows this short show the view's instrument (the bridge radar,
+ * the orbital card, the Contact card) on a page of the briefing card rather
+ * than in its own box under it, so the right column is not crushed. Phones
+ * keep their own layout.
+ */
+export const COCKPIT_SHORT_WINDOW_QUERY =
+  '(min-width: 761px) and (max-height: 820px)';
+
+/**
+ * The instrument under the briefing card in the right column: the radar on
+ * a bridge, the orbital card in orbit, and the Contact card in an aircraft
+ * while Global Context shows it; null for a provider's view or none.
+ * @param {{subjectKind: ?string, generic?: boolean, context?: boolean}} view
+ * @returns {?('radar'|'orbit'|'contact')}
+ */
+export function cockpitInstrumentKind({ subjectKind, generic, context }) {
+  if (generic) return null;
+  if (subjectKind === 'vessel') return 'radar';
+  if (subjectKind === 'satellite') return 'orbit';
+  if (subjectKind === 'aircraft' && context) return 'contact';
+  return null;
+}
+
+/**
+ * Put the instrument in its box under the briefing card, or on the card's
+ * instrument page in a short window (COCKPIT_SHORT_WINDOW_QUERY). The view
+ * moves it where `presence.instrumentInCard` says.
+ */
+export function syncInstrumentPlacement() {
+  const short = window.matchMedia(COCKPIT_SHORT_WINDOW_QUERY).matches;
+  const kind =
+    short && this.active
+      ? cockpitInstrumentKind({
+          subjectKind: this.subjectKind,
+          generic: this.presence.subjectGeneric,
+          context: this.presence.context,
+        })
+      : null;
+  const inCard = kind !== null;
+  if (this.presence.instrumentInCard !== inCard) {
+    this.presence.instrumentInCard = inCard;
+    this.publishPresenceView();
+  }
+  this.setBriefInstrument(kind);
+}
+
 export function scheduleContextLayout() {
   if (this.destroyed) return false;
   // The published presence shows the cards on Vue's next flush, before this
@@ -25,6 +72,7 @@ export function scheduleContextLayout() {
   this.contextLayoutFrame = requestAnimationFrame(() => {
     this.contextLayoutFrame = null;
     if (this.destroyed) return;
+    this.syncInstrumentPlacement();
     this.syncContextLayout();
     this.syncSignalLayout();
   });
@@ -63,18 +111,12 @@ export function setSignalCollapsed(collapsed, { user = false } = {}) {
 
 export function syncContextLayout() {
   if (!this.context || this.context.hidden) return;
-  if (window.matchMedia('(max-width: 760px)').matches) {
-    this.context.dataset.layoutMode = 'compact-bottom';
-    this.context.style.removeProperty('--cockpit-context-left');
-    return;
-  }
-
-  const desktopInset = Math.max(24, Math.min(58, window.innerWidth * 0.04));
-  this.context.dataset.layoutMode = 'bottom-left';
-  this.context.style.setProperty(
-    '--cockpit-context-left',
-    `${desktopInset.toFixed(1)}px`,
-  );
+  // On desktop the card is the aircraft's instrument in the right column
+  // (cockpitColumn.css), under the briefing card or on its page.
+  this.context.dataset.layoutMode = window.matchMedia('(max-width: 760px)')
+    .matches
+    ? 'compact-bottom'
+    : 'column';
 }
 
 export function syncSignalLayout() {
@@ -84,16 +126,12 @@ export function syncSignalLayout() {
     this.signalStream.dataset.layoutMode = 'compact-top';
     // The compact strip shows only an expanded control.
     this.publishUtilityLayout(utilityLayoutView({ hideCollapsed: true }));
-    this.signalStream.style.removeProperty('--cockpit-signal-right');
     return;
   }
 
-  const desktopInset = Math.max(24, Math.min(58, window.innerWidth * 0.04));
-  this.signalStream.dataset.layoutMode = 'bottom-right';
-  this.signalStream.style.setProperty(
-    '--cockpit-signal-right',
-    `${desktopInset.toFixed(1)}px`,
-  );
+  // The right column (cockpitColumn.css) places the card, its instrument
+  // under it; the utility strip hangs above the card.
+  this.signalStream.dataset.layoutMode = 'column';
   const signalBounds = this.signalStream.getBoundingClientRect();
   const utilityBounds = utilityControls?.getBoundingClientRect();
   if (utilityBounds) {

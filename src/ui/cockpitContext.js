@@ -1,10 +1,11 @@
 /** Contact readouts and nearby-signal presentation for the Cockpit controller. */
-import { toLonLatH } from '../geo/index.js';
+import { fromDegrees, toLonLatH } from '../geo/index.js';
 import { formatNumber, t, tn } from '../i18n/index.js';
 import { sourceStatusLabel } from './layerNames.js';
 import { unitLabel } from './unitLabels.js';
 import {
   bearingBetweenCoordinates,
+  cockpitAltitudeDisplayFt,
   formatCockpitContextScope,
   relativeBearing,
   resolveCockpitContextReadout,
@@ -13,6 +14,14 @@ import {
   cockpitUnitCase,
   formatCockpitDistance,
 } from './cockpitPresentation.js';
+import { updateNearbyAircraftSignals } from './cockpitSignals.js';
+
+/** How far Live Signals looks for aircraft without Global Context: 50 NM. */
+export const NEARBY_AIRCRAFT_RADIUS_M = 92_600;
+/** How often those aircraft are read, ms: not every HUD update. */
+export const NEARBY_AIRCRAFT_REFRESH_MS = 1000;
+/** Rows asked of each flight layer: enough to fill Live Signals. */
+const NEARBY_AIRCRAFT_LIMIT = 6;
 
 /** The Context scope line in the active language (see cockpitMath.js). */
 const LOCALIZED_CONTEXT_SCOPE = Object.freeze({
@@ -46,6 +55,48 @@ export function readPartialPicture() {
   };
 }
 
+/**
+ * The aircraft near the ridden one that the flight layers already hold
+ * (Live Flights, and Military while it is on), nearest first, the ridden
+ * aircraft left out. Nothing is fetched: a layer that is off holds none.
+ * Measured from where the layer draws the ridden aircraft, or from its
+ * reported position.
+ * @param {object} info The ridden aircraft (`readAircraftInfo`).
+ * @returns {Array<{layerId: string, item: object}>}
+ */
+export function readNearbyAircraft(info) {
+  const { flightsLayer, militaryFlightsLayer } = this.services;
+  const ownLayerId = info.layerId === 'military' ? 'military' : 'flights';
+  const ownLayer =
+    ownLayerId === 'military' ? militaryFlightsLayer : flightsLayer;
+  const own =
+    ownLayer?.getTrackedSubject?.()?.position ??
+    (Number.isFinite(info.latitude) && Number.isFinite(info.longitude)
+      ? fromDegrees(
+          info.longitude,
+          info.latitude,
+          Number.isFinite(info.altitudeM) ? info.altitudeM : 0,
+        )
+      : null);
+  if (!own) return [];
+  const nearby = [];
+  for (const [layerId, layer] of [
+    ['flights', flightsLayer],
+    ['military', militaryFlightsLayer],
+  ]) {
+    const found =
+      layer?.getNearby?.(own, NEARBY_AIRCRAFT_RADIUS_M, NEARBY_AIRCRAFT_LIMIT, {
+        includeHidden: true,
+      }) ?? [];
+    for (const item of found) {
+      if (layerId === ownLayerId && item.icao24 === info.icao24) continue;
+      nearby.push({ layerId, item });
+    }
+  }
+  nearby.sort((a, b) => a.item.distance - b.item.distance);
+  return nearby;
+}
+
 /** Hand a fresh copy of the Contact card to the view. */
 export function publishContextView() {
   const view = this.contextView;
@@ -60,11 +111,16 @@ export function publishContextView() {
   });
 }
 
-/** Show or hide the Contact card; the HUD marks it with `context-active`. */
+/**
+ * Show or hide the Contact card; the HUD marks it with `context-active`.
+ * The card is the aircraft's instrument in the right column, so the layout
+ * places it again.
+ */
 export function showContextCard(visible) {
   if (this.presence.context === visible) return;
   this.presence.context = visible;
   this.publishPresenceView();
+  this.scheduleContextLayout?.();
 }
 
 export function updateContext(info, heading) {
@@ -77,24 +133,28 @@ export function updateContext(info, heading) {
   const partial = readPartialPicture.call(this);
   if (!readout.visible) {
     // Contacts just went off: the rows its snapshot built stop being
-    // measured, so they go before the standby rows replace them.
-    if (this.presence.context) this.dropContextSnapshotSignals?.();
+    // measured, so they go, and the nearby aircraft are read at once.
+    if (this.presence.context) {
+      this.dropContextSnapshotSignals?.();
+      this.nearbyAircraftReadMs = -Infinity;
+    }
     this.showContextCard(false);
     this.contextLayoutStamp = null;
-    this.pushCockpitSignal(
-      'context-status',
-      'info',
-      t('CONTEXT STANDBY'),
-      t('ENABLE GLOBAL CONTEXT FOR PROXIMITY PINGS'),
-    );
-    if (partial)
-      this.pushCockpitSignal(
-        'feed-status',
-        'warning',
-        partial.title,
-        partial.detail,
+    // Without Contacts, Live Signals lists the aircraft the flight layers
+    // already hold, read at most once every NEARBY_AIRCRAFT_REFRESH_MS.
+    const nowMs = performance.now();
+    if (
+      nowMs - (this.nearbyAircraftReadMs ?? -Infinity) >=
+      NEARBY_AIRCRAFT_REFRESH_MS
+    ) {
+      this.nearbyAircraftReadMs = nowMs;
+      updateNearbyAircraftSignals.call(
+        this,
+        readNearbyAircraft.call(this, info),
+        partial,
+        cockpitAltitudeDisplayFt(info.altitudeM, info.onGround),
       );
-    else this.dropCockpitSignal?.('feed-status');
+    }
     return;
   }
 

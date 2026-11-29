@@ -1,0 +1,173 @@
+/* The right column (CockpitView): Display/Radio at the top, which the
+   layout pass (cockpitLayout.js) hangs above the briefing card, then the
+   briefing card, then the view's instrument: the radar on a bridge, the
+   orbital card in orbit, the Contact card in an aircraft while Global
+   Context shows it. The left side keeps only the page's own column (the
+   HUD's top-left block, Data Layers, the coordinates).
+
+   In a short window (COCKPIT_SHORT_WINDOW_QUERY in cockpitLayout.js) the
+   instrument stands on the card's instrument page instead of its own box,
+   and the card takes the column's height. Phones keep their own layout:
+   there the column and the instrument's box add no box of their own. */
+#cockpit-hud {
+  /* As the cards stood: phones keep it. */
+  --cockpit-column-right: clamp(24px, 4vw, 58px);
+  /* The aircraft's column stands above the HUD's bottom readouts (GSD /
+     ALT), as the briefing card did. */
+  --cockpit-column-bottom: calc(clamp(84px, 11vh, 118px) + 54px);
+  /* Room above the column for Display/Radio: the strip's highest top
+     (COCKPIT_UTILITY_MIN_TOP_PX and _RATIO in cockpitPresentation.js),
+     both launchers and the gap under them. */
+  --cockpit-column-top: calc(max(206px, 22vh) + 100px);
+  --cockpit-column-height: calc(
+    100vh - var(--cockpit-column-top) - var(--cockpit-column-bottom)
+  );
+  /* The briefing card's width (cockpit-panels.css). */
+  --cockpit-column-card-width: min(280px, 23vw);
+}
+/* On a bridge and in orbit the instrument takes the bottom-right corner,
+   above the position readout and the language picker; the HUD's corner
+   readouts give way to it. */
+#cockpit-hud:is([data-subject='vessel'], [data-subject='satellite']) {
+  --cockpit-column-bottom: calc(max(clamp(22px, 4vh, 42px), 3.5rem) + 40px);
+}
+
+.cockpit-column,
+.cockpit-instrument-slot {
+  display: contents;
+}
+
+@media (min-width: 761px) {
+  /* Display/Radio's inset (cockpit-panels.css), mirroring the left rail. */
+  #cockpit-hud {
+    --cockpit-column-right: 52px;
+  }
+  .cockpit-column {
+    position: absolute;
+    z-index: 3;
+    right: var(--cockpit-column-right);
+    bottom: var(--cockpit-column-bottom);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 10px;
+    max-height: var(--cockpit-column-height);
+    pointer-events: none;
+  }
+  /* The card gives way first; the instrument keeps its size. */
+  .cockpit-column > .cockpit-signal-window,
+  .cockpit-instrument-slot
+    > :is(
+      .cockpit-context-window,
+      .cockpit-radar-console,
+      .cockpit-orbital-readout
+    ) {
+    position: relative;
+    inset: auto;
+    flex: none;
+    pointer-events: auto;
+  }
+  .cockpit-column > .cockpit-signal-window {
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+  /* Contact under the card leans the way the card does. */
+  .cockpit-instrument-slot > .cockpit-context-window {
+    transform: perspective(900px) rotateY(-4deg) translateZ(18px);
+    transform-origin: right center;
+  }
+  .cockpit-instrument-slot > .cockpit-orbital-readout {
+    box-sizing: border-box;
+    width: var(--cockpit-column-card-width);
+    max-width: none;
+  }
+  /* In orbit the card sits flat and square over the orbital card. */
+  #cockpit-hud[data-subject='satellite']
+    .cockpit-column
+    > .cockpit-signal-window {
+    border-radius: 2px;
+    transform: none;
+  }
+  /* The instrument takes the bottom-right corner from the HUD readout. */
+  body.cockpit-bridge #intel-hud .hud-bottom-right,
+  body.cockpit-orbit #intel-hud .hud-bottom-right {
+    display: none;
+  }
+
+  /* A short window: on the instrument page the card takes the column's
+     height, and the instrument fills the page without its own frame. */
+  .cockpit-column
+    > .cockpit-signal-window[data-brief-page='instrument']:not(
+      [data-collapsed='true']
+    ) {
+    display: flex;
+    flex-direction: column;
+    height: min(var(--cockpit-column-height), 440px);
+  }
+  .cockpit-signal-window[data-brief-page='instrument'] > * {
+    flex: none;
+  }
+  /* The instrument takes the route card's room. */
+  .cockpit-signal-window[data-brief-page='instrument'] > .cockpit-route-card {
+    display: none;
+  }
+  .cockpit-signal-window[data-brief-page='instrument'] > .cockpit-brief-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  [data-cockpit-brief-page='instrument'],
+  .cockpit-brief-instrument {
+    height: 100%;
+  }
+  .cockpit-brief-instrument {
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  #cockpit-hud
+    #cockpit-brief-instrument
+    > :is(
+      .cockpit-context-window,
+      .cockpit-radar-console,
+      .cockpit-orbital-readout
+    ) {
+    position: static;
+    width: auto;
+    max-width: none;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    transform: none;
+  }
+  #cockpit-hud #cockpit-brief-instrument > .cockpit-radar-console {
+    height: 100%;
+  }
+  /* LOOK AHEAD stands left of the card, and the heading tape clears it. */
+  #cockpit-hud[data-subject='vessel'][data-instrument-in-card] .cockpit-look {
+    right: calc(
+      var(--cockpit-column-right) + var(--cockpit-column-card-width) + 14px
+    );
+  }
+  #cockpit-hud[data-subject='vessel'][data-instrument-in-card]
+    .cockpit-compass {
+    width: min(
+      760px,
+      72vw,
+      calc(
+        100vw - 2 *
+          (
+            var(--cockpit-column-right) + var(--cockpit-column-card-width) +
+              24px
+          )
+      )
+    );
+  }
+}

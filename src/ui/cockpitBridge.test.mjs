@@ -7,6 +7,10 @@ import assert from 'node:assert/strict';
 import { createPinia } from 'pinia';
 import { createApp, defineComponent, h, nextTick } from 'vue';
 import { CockpitViewController } from './cockpitController.js';
+import {
+  COCKPIT_SHORT_WINDOW_QUERY,
+  cockpitInstrumentKind,
+} from './cockpitLayout.js';
 import { setLocale } from '../i18n/index.js';
 import { useCockpitStore } from './stores/cockpit.js';
 import CockpitView from './views/CockpitView.vue';
@@ -453,6 +457,129 @@ test('the bridge radar shows nearby ships without its own and steps its range', 
   await settle();
   assert.equal(store.radar, null, 'the radar ends with the bridge');
   assert.ok(!$('#cockpit-radar') || $('#cockpit-radar').hidden);
+});
+
+/**
+ * Report a short desktop window, or a tall one, to the layout's query;
+ * returns a setter for the window turning short or tall.
+ */
+function windowHeight(t, short) {
+  const original = globalThis.matchMedia;
+  let matches = short;
+  globalThis.matchMedia = (query) =>
+    query === COCKPIT_SHORT_WINDOW_QUERY
+      ? { matches, addEventListener() {}, removeEventListener() {} }
+      : original.call(globalThis, query);
+  t.after(() => {
+    globalThis.matchMedia = original;
+  });
+  return (next) => {
+    matches = next;
+  };
+}
+
+test('the radar console stands under the briefing card in the right column', async (t) => {
+  windowHeight(t, false);
+  const { $, cockpit, store } = fixture(t);
+  cockpit.enter();
+  await settle();
+  cockpit.syncInstrumentPlacement();
+  await settle();
+  const slot = $('.cockpit-column > #cockpit-instrument-slot');
+  assert.equal(
+    slot.previousElementSibling === $('#cockpit-signal-stream'),
+    true,
+    'the briefing card, then the instrument',
+  );
+  assert.equal($('.cockpit-radar-console').parentElement === slot, true);
+  assert.equal(store.presence.instrumentInCard, false);
+  assert.equal(cockpit.briefInstrument, null, 'no instrument page');
+});
+
+test('in a short window the radar moves onto the briefing card and keeps working', async (t) => {
+  windowHeight(t, true);
+  const { $, cockpit, store } = fixture(t);
+  cockpit.enter();
+  await settle();
+  cockpit.syncInstrumentPlacement();
+  await settle();
+  await settle();
+  assert.equal(store.presence.instrumentInCard, true);
+  assert.equal(cockpit.briefInstrument, 'radar');
+  const page = $('#cockpit-brief-instrument');
+  assert.equal($('.cockpit-radar-console').parentElement === page, true);
+  assert.equal($('#cockpit-instrument-slot .cockpit-radar-console'), null);
+  // The range button is delegated, so it still steps the range there.
+  $('#cockpit-radar-range').click();
+  await settle();
+  assert.equal(store.radar.rangeNm, 6);
+  assert.equal($('#cockpit-radar-range').textContent.trim(), '6 NM');
+  // Leaving the bridge withdraws the page with it.
+  cockpit.exit();
+  cockpit.syncInstrumentPlacement();
+  await settle();
+  assert.equal(store.presence.instrumentInCard, false);
+  assert.equal(cockpit.briefInstrument, null);
+});
+
+test("with Global Context the Contact card is the aircraft's instrument, never bottom-left", async (t) => {
+  const setShort = windowHeight(t, false);
+  const { $, cockpit, viewer, aircraft, store } = fixture(t, {
+    aircraftInfo: {
+      icao24: 'abc123',
+      callsign: 'TEST1',
+      latitude: 54.5,
+      longitude: 10.2,
+      altitudeM: 3000,
+      track: 45,
+      onGround: false,
+    },
+  });
+  followEntity(viewer, aircraft);
+  assert.equal(cockpit.enter({ kind: 'aircraft' }), true);
+  await settle();
+  const contact = () => $('#cockpit-context');
+  const slot = $('#cockpit-instrument-slot');
+  assert.equal(contact().parentElement === slot, true, 'under the briefing card');
+  // Without Contacts there is no instrument, so no page either.
+  cockpit.syncInstrumentPlacement();
+  assert.equal(cockpit.briefInstrument, null);
+  cockpit.showContextCard(true);
+  setShort(true);
+  cockpit.syncInstrumentPlacement();
+  await settle();
+  await settle();
+  assert.equal(store.presence.instrumentInCard, true);
+  assert.equal(cockpit.briefInstrument, 'contact');
+  assert.equal(
+    contact().parentElement === $('#cockpit-brief-instrument'),
+    true,
+    'on the briefing card in a short window',
+  );
+  assert.equal(contact() === cockpit.context, true, 'the same card moves');
+  cockpit.showContextCard(false);
+  cockpit.syncInstrumentPlacement();
+  await settle();
+  await settle();
+  assert.equal(cockpit.briefInstrument, null);
+  assert.equal(contact().parentElement === slot, true);
+});
+
+test('each view names its instrument; a provider view and a bare aircraft have none', () => {
+  assert.equal(cockpitInstrumentKind({ subjectKind: 'vessel' }), 'radar');
+  assert.equal(cockpitInstrumentKind({ subjectKind: 'satellite' }), 'orbit');
+  assert.equal(
+    cockpitInstrumentKind({ subjectKind: 'aircraft', context: true }),
+    'contact',
+  );
+  assert.equal(
+    cockpitInstrumentKind({ subjectKind: 'aircraft', context: false }),
+    null,
+  );
+  assert.equal(
+    cockpitInstrumentKind({ subjectKind: 'vessel', generic: true }),
+    null,
+  );
 });
 
 test('a right-click on the radar range steps back and keeps the menu shut', async (t) => {
