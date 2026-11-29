@@ -843,9 +843,21 @@ same station's PM10 (more than 1.5 × PM10 + 10 µg/m³, so smoke, where PM2.5
 nearly equals PM10, still counts), a value more than three hours older than the station's
 newest value kept, and a value whose units do not convert are left out and
 named in the station's details; the station's time is that of the pollutant
-leading its index. Gas mixing ratios
+leading its index. A station that measures PM2.5 or PM10 but has no usable PM
+value (late, incomplete or too few hours) gets no US AQI while its gases alone
+read 100 or below, since its particles may make the air unhealthy; a higher
+gas index stands, as PM could only raise it. OpenAQ's catalogue lists the
+station's sensors: a PM sensor with no hourly means in its NowCast's 13 hours
+whose latest value is under a week old still counts (an outage), one silent
+longer leaves a gas-only station. That is known where the station's latest
+values are read (a station with NO2 or SO2); elsewhere, and for a past hour,
+only the PM rows decide. Gas mixing ratios
 (ppb, ppm) convert to µg/m³ at 25 °C (`src/layers/airQuality/units.js`), the
-same conversion for the US AQI and for the EEA comparison of a pollutant view. Each view colours, ranks and builds its
+same conversion for the US AQI and for the EEA comparison of a pollutant view.
+OpenAQ labels India CPCB's NO2, SO2 and CO "ppb", but they are CPCB's own
+µg/m³ (NO2, SO2) and mg/m³ (CO); they are read in those units where rows are
+built (`openAqUnits` in `src/layers/airQuality/openAq.js`), except a CO value
+of 50 or more, which cannot be mg/m³ and keeps its label. Each view colours, ranks and builds its
 legend on one scale (the US AQI, or the pollutant's EEA hourly bands). It is the
 one index everywhere: no network's own index is used or shown, and Canada's
 AQHI is retired.

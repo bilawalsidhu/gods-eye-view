@@ -701,7 +701,10 @@ test("one provider's request budget is its own line, not the card status", async
 test('the retry timer asks again only providers whose cooldown has ended', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const budget = (ms) =>
-    Object.assign(new Error('budget'), { retryAt: Date.now() + ms });
+    Object.assign(new Error('budget'), {
+      code: 'rate_limited',
+      retryAt: Date.now() + ms,
+    });
   const { layer, calls } = cardHarness(
     { soon: budget(1_000), later: budget(60_000) },
     {

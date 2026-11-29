@@ -278,6 +278,11 @@ export function createDefaultAirQualityProviders({ fetchImpl, now } = {}) {
  *   not convert or above the fault ceilings (`AQI_CEILINGS`) count as
  *   missing; the newest reading of a pollutant decides, so an unrated newest
  *   one leaves the pollutant unrated.
+ * - A station with PM2.5 or PM10 rows (or, already folded, a PM key in
+ *   `excluded`) but no usable PM value gets no US AQI while its gases alone
+ *   read 100 or below; a higher gas index stands. A station with no PM rows
+ *   is rated on its gases, so a source that knows a PM sensor is in an
+ *   outage sends its station with `excluded.pm25` (or `pm10`) set.
  * - A row with `monitor: false` (a low-cost sensor) gets no US AQI; the
  *   pollutant views keep it, marked as a sensor.
  * Rows older than six hours are not shown.

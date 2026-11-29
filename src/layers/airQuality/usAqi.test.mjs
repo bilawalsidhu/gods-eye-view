@@ -337,6 +337,50 @@ test('a station whose PM is late or incomplete is not rated on its gases alone',
   assert.deepEqual(indexOf([no2]).aqi, { index: 25, leading: 'no2' });
 });
 
+test('gases above Moderate rate a station whose PM is unusable: PM can only raise the index', () => {
+  const t0 = Date.parse('2026-11-28T10:00:00Z');
+  const hour = 3600_000;
+  const row = (parameter, value, observedMs, extra = {}) => ({
+    id: `openaq:s:${parameter}`,
+    provider: 'openaq',
+    stationId: 's',
+    name: 'S',
+    lat: 28.56,
+    lon: 77.18,
+    parameter,
+    units: 'µg/m³',
+    value,
+    averagingMinutes: 60,
+    observedMs,
+    ...extra,
+  });
+  // An 8-hour ozone average of 0.090 ppm: 161 "Unhealthy" on its own.
+  const ozone = [row('O3', 90 * 1.963, t0, { averagingMinutes: 480 })];
+  const indexOf = (rows) => stationIndex(aqiStations(rows)[0]);
+  assert.deepEqual(indexOf(ozone).aqi, { index: 161, leading: 'o3' });
+  // Beside three PM2.5 hours under 75 % covered, the ozone index stands.
+  const thinPm = [0, 1, 2].map((ago) =>
+    row('PM2.5', 10, t0 - ago * hour, { coveragePercent: 50 }),
+  );
+  const rated = indexOf([...ozone, ...thinPm]);
+  assert.deepEqual(rated.aqi, { index: 161, leading: 'o3' });
+  assert.equal(rated.excluded.pm25, 'incomplete');
+  // NO2 at 700 ppb beside one PM2.5 hour (too few for its NowCast).
+  const high = indexOf([row('NO2', 700 * 1.882, t0), row('PM2.5', 10, t0)]);
+  assert.equal(high.excluded.pm25, 'nowcast');
+  assert.equal(high.aqi?.leading, 'no2');
+  assert.ok(high.aqi.index > 200, String(high.aqi.index));
+  // A gas index of 100 or below is still withheld.
+  const withheld = (ppb) =>
+    stationIndex({
+      values: { no2: ppb * 1.882 },
+      valueTimes: { no2: t0 },
+      excluded: { pm25: 'nowcast' },
+    }).aqi;
+  assert.equal(withheld(100), null, 'NO2 100 ppb gives 100');
+  assert.ok(withheld(120)?.index > 100);
+});
+
 test('per-pollutant readings become one station with every pollutant', () => {
   const row = (parameter, value, units, extra = {}) => ({
     id: `x:1:${parameter}`,

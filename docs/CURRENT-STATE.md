@@ -10282,7 +10282,10 @@ stations. A host using the reference source needs the `/api/air-quality` routes
 or its own providers, or should withhold the layer.
 There is no provider picker: the card offers views only, the US AQI (the
 default) or one pollutant (PM2.5, PM10, NO2, O3, SO2, CO). Observations retain
-original units and channel timestamps; each view rates them on its own scale
+original units and channel timestamps, except where OpenAQ mislabels a
+network's unit: India CPCB's NO2 and SO2 labelled ppb are read as µg/m³ and its
+CO as mg/m³ (a CO value of 50 or more keeps ppb; `openAqUnits`). Each view
+rates them on its own scale
 (below), and no network's own index is requested or shown. A view with no reporting station in sight is displayed as a coverage gap.
 Stations that would overlap on screen draw as one cluster dot at far zoom,
 coloured by the mean of its rated members. A click flies to where its stations
@@ -10316,7 +10319,13 @@ incomplete coverage and source attribution.
 Camera movement triggers debounced viewport discovery, starting near the
 map focus and continuing through the visible bounds (including dateline crossings).
 Loading and partial discovery are distinct from completed searches with no recent
-observations. The OpenAQ fixture gate is `scripts/qa-openaq.mjs`; live coverage
+observations. A view that fails is asked again after 5 s, doubling to a minute
+with each failure in a row and never before a 503's own `retryAt`; a
+rate-limited view waits for its `retryAt` and does not count toward that
+backoff; a refused key waits for the user. A camera stop asks an unmoved failed
+view again only once its retry time has come. A refresh joins the same view and
+hour still in flight while that request is under a minute old.
+The OpenAQ fixture gate is `scripts/qa-openaq.mjs`; live coverage
 requires the operator's key.
 OpenAQ navigation reuses stable catalog regions and recent station observations.
 Each pass fetches at most one new catalog page and checks four nearby stations (hours or `/latest`);
@@ -10385,6 +10394,12 @@ marked as a sensor. Values more than three hours older than the
 station's newest value kept are left out, as are implausible ones (above a
 pollutant's ceiling, or PM2.5 more than 1.5 × PM10 + 10 µg/m³: smoke, where PM2.5
 nearly equals PM10, still counts); details name each value left out and why.
+A station that measures PM2.5 or PM10 but has no usable PM value gets no US
+AQI while its gases alone read 100 or below; a higher gas index stands. The
+OpenAQ server marks a PM sensor with no hours in its 13-hour NowCast window but
+a latest value under a week old as `excluded: 'nowcast'`, so the rule holds
+through a long outage where the station's `/latest` is read (it has NO2 or
+SO2); a PM sensor silent longer leaves a gas-only station.
 The pollutant views leave a value above the same ceilings unrated (CO's at
 200 mg/m³, so its top band, above 100, stays reachable). Gas
 mixing ratios convert at 25 °C (`units.js`) for both the US AQI and the EEA
