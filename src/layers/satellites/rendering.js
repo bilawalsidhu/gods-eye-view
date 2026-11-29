@@ -211,9 +211,15 @@ export function createRendering({
     return renderedFrame;
   }
 
+  /** Base solid colour of the tracked dot (restored when hollow sprite ring ends). */
+  let trackedSolidColor = null;
+  /** Whether the tracked dot is currently drawn as a hollow/faded ring around a sprite. */
+  let trackedRingActive = false;
+
   /** Make the sets the dots, the tracked dot and the rings draw in. */
   function _attach(viewer) {
     _attachTo(drawOf(viewer));
+    parts.viewSprites?._attach?.(viewer);
   }
 
   /** Make the layer's sets on `draw`, a draw port. */
@@ -241,6 +247,9 @@ export function createRendering({
 
   /** Dispose of the sets; the dots and rings go with them. */
   function _detach(viewer) {
+    parts.viewSprites?._detach?.();
+    trackedSolidColor = null;
+    trackedRingActive = false;
     if (!sets) return;
     sets.points.dispose();
     sets.tracked.dispose();
@@ -267,6 +276,7 @@ export function createRendering({
     if (!sets) return;
     pointsShown = show;
     sets.points.show = show;
+    parts.viewSprites?._setShown?.(show);
   }
 
   /** Show or hide every ring. */
@@ -323,6 +333,132 @@ export function createRendering({
     _markDirty(noradId);
   }
 
+  /** Compose a dot's style colour with independent focus, station, and sprite-fade factors. */
+  function _applyPointAlpha(noradId, point) {
+    const base = point._baseColor ?? point.color;
+    const baseOutline = point._baseOutline ?? point.outlineColor;
+    const focusFactor = point._focusAlpha ?? 1;
+    const stationFactor = point._stationAlphaFactor ?? 1;
+    const spriteFactor = point._spriteAlphaFactor ?? 1;
+    const fadeFactor = stationFactor * spriteFactor;
+    const fillFactor = focusFactor * fadeFactor;
+    if (base)
+      point.color =
+        fillFactor === 1 ? base : withAlpha(base, (base[3] ?? 1) * fillFactor);
+    if (baseOutline)
+      point.outlineColor =
+        fadeFactor === 1
+          ? baseOutline
+          : withAlpha(baseOutline, (baseOutline[3] ?? 1) * fadeFactor);
+    _markDirty(noradId);
+  }
+
+  /**
+   * Modulate one satellite dot's alpha factor during a view-sheet sprite
+   * crossfade (`1` restores its normal style/focus alpha).
+   */
+  function _setPointAlpha(noradId, factor) {
+    const point = layerState._points.get(noradId);
+    if (!point) return;
+    const clamped = factor <= 0 ? 0 : factor >= 1 ? 1 : factor;
+    const prev = point._spriteAlphaFactor ?? 1;
+    if (
+      Math.abs(prev - clamped) < 0.005 &&
+      (clamped === 0 || clamped === 1 ? prev === clamped : true)
+    )
+      return;
+    point._spriteAlphaFactor = clamped;
+    _applyPointAlpha(noradId, point);
+  }
+
+  /** Current view-sheet sprite alpha factor on one dot (`1` when unmodulated). */
+  function _pointSpriteAlpha(noradId) {
+    return layerState._points.get(noradId)?._spriteAlphaFactor ?? 1;
+  }
+
+  /** Current focus-deemphasis factor on one dot (`1` when not dimmed). */
+  function _pointFocusAlpha(noradId) {
+    return layerState._points.get(noradId)?._focusAlpha ?? 1;
+  }
+
+  /** Compose tracked dot fill, outline, and size from independent ring and station-fade factors. */
+  function _applyTrackedDotStyle() {
+    if (!trackedDot) return;
+    const stationAlpha = trackedDot.alphaFactor ?? 1;
+    const ring = trackedDot.ring;
+    const ringFill = ring ? ring.fillAlpha : 1;
+    const ringOutline = ring ? ring.outlineAlpha : 1;
+    const fillFactor = ringFill * stationAlpha;
+    const outlineFactor = ringOutline * stationAlpha;
+    const nextPx = ring ? ring.pixelSize : TRACKED_DOT.pixelSize;
+    const base =
+      trackedDot.baseColor ?? trackedSolidColor ?? trackedDot.item.color;
+    const baseOutline = trackedDot.baseOutline ?? TRACKED_DOT.outlineColor;
+    const nextColorAlpha = (base?.[3] ?? 1) * fillFactor;
+    const nextOutlineAlpha = (baseOutline?.[3] ?? 1) * outlineFactor;
+    if (
+      trackedDot.item.pixelSize === nextPx &&
+      Math.abs((trackedDot.item.color?.[3] ?? 1) - nextColorAlpha) < 0.005 &&
+      Math.abs((trackedDot.item.outlineColor?.[3] ?? 1) - nextOutlineAlpha) <
+        0.005
+    ) {
+      return;
+    }
+    trackedDot.item.pixelSize = nextPx;
+    trackedDot.item.color = base
+      ? fillFactor >= 0.995
+        ? base
+        : withAlpha(base, nextColorAlpha)
+      : [1, 1, 1, fillFactor];
+    trackedDot.item.outlineColor = baseOutline
+      ? outlineFactor >= 0.995
+        ? baseOutline
+        : withAlpha(baseOutline, nextOutlineAlpha)
+      : TRACKED_DOT.outlineColor;
+    trackedDot.item.outlineWidth = TRACKED_DOT.outlineWidth;
+    if (trackedDot.drawn) sets?.tracked.upsert([trackedDot.item]);
+  }
+
+  /**
+   * Crossfade the tracked satellite's dot between a hollow white ring around
+   * its view sprite (`{pixelSize, fillAlpha, outlineAlpha}`) and its normal solid dot (`null`).
+   */
+  function _setTrackedDotRing(ring) {
+    if (!trackedDot) {
+      trackedRingActive = false;
+      return;
+    }
+    if (ring) {
+      const fillAlpha =
+        ring.fillAlpha <= 0
+          ? 0
+          : ring.fillAlpha >= 1
+            ? 1
+            : (ring.fillAlpha ?? 0);
+      const outlineAlpha =
+        ring.outlineAlpha === undefined
+          ? 1
+          : ring.outlineAlpha <= 0
+            ? 0
+            : ring.outlineAlpha >= 1
+              ? 1
+              : ring.outlineAlpha;
+      trackedDot.ring = { pixelSize: ring.pixelSize, fillAlpha, outlineAlpha };
+      trackedRingActive = true;
+    } else {
+      if (!trackedRingActive && !trackedDot.ring) return;
+      trackedRingActive = false;
+      trackedDot.ring = null;
+    }
+    _applyTrackedDotStyle();
+  }
+
+  /** Position and epoch of the tracked dot as drawn this frame, or null. */
+  function _trackedDotState() {
+    if (!trackedDot?.drawn) return null;
+    return { pos: trackedDot.item.pos, atMs: trackedDot.atMs };
+  }
+
   /** Whether a satellite's dot is shown; false when it has none. */
   function _pointShown(noradId) {
     return layerState._points.get(noradId)?.show === true;
@@ -375,24 +511,6 @@ export function createRendering({
     return trackedDot?.item.displayRange ?? null;
   }
 
-  /** Compose a dot's style colour with independent focus and station-fade factors. */
-  function _applyPointAlpha(noradId, point) {
-    const base = point._baseColor ?? point.color;
-    const baseOutline = point._baseOutline ?? point.outlineColor;
-    const focusFactor = point._focusAlpha ?? 1;
-    const stationFactor = point._stationAlphaFactor ?? 1;
-    const fillFactor = focusFactor * stationFactor;
-    if (base)
-      point.color =
-        fillFactor === 1 ? base : withAlpha(base, (base[3] ?? 1) * fillFactor);
-    if (baseOutline)
-      point.outlineColor =
-        stationFactor === 1
-          ? baseOutline
-          : withAlpha(baseOutline, (baseOutline[3] ?? 1) * stationFactor);
-    _markDirty(noradId);
-  }
-
   /**
    * Scale a satellite dot's opacity by `factor` in `[0, 1]` relative to its
    * base style colour (for smooth dot↔3D station cross-fades); 1 restores it.
@@ -410,35 +528,6 @@ export function createRendering({
     point._stationAlphaFactor = clamped;
     _applyPointAlpha(noradId, point);
     return true;
-  }
-
-  /** Compose the tracked dot's fill and outline from its base colour and station-fade factor. */
-  function _applyTrackedDotStyle() {
-    if (!trackedDot) return;
-    const stationAlpha = trackedDot.alphaFactor ?? 1;
-    const base = trackedDot.baseColor ?? trackedDot.item.color;
-    const baseOutline = trackedDot.baseOutline ?? TRACKED_DOT.outlineColor;
-    const nextColorAlpha = (base?.[3] ?? 1) * stationAlpha;
-    const nextOutlineAlpha = (baseOutline?.[3] ?? 1) * stationAlpha;
-    if (
-      Math.abs((trackedDot.item.color?.[3] ?? 1) - nextColorAlpha) < 0.005 &&
-      Math.abs((trackedDot.item.outlineColor?.[3] ?? 1) - nextOutlineAlpha) <
-        0.005
-    ) {
-      return;
-    }
-    trackedDot.item.color = base
-      ? stationAlpha >= 0.995
-        ? base
-        : withAlpha(base, nextColorAlpha)
-      : [1, 1, 1, stationAlpha];
-    trackedDot.item.outlineColor = baseOutline
-      ? stationAlpha >= 0.995
-        ? baseOutline
-        : withAlpha(baseOutline, nextOutlineAlpha)
-      : TRACKED_DOT.outlineColor;
-    trackedDot.item.outlineWidth = TRACKED_DOT.outlineWidth;
-    if (trackedDot.drawn) sets?.tracked.upsert([trackedDot.item]);
   }
 
   /** Scale the tracked satellite dot's opacity by `factor` in `[0, 1]`. */
@@ -518,6 +607,7 @@ export function createRendering({
       _baseOutline: style.outlineColor,
       _focusAlpha: 1,
       _stationAlphaFactor: 1,
+      _spriteAlphaFactor: 1,
       scaleByDistance: POINT_SCALE_BY_DISTANCE,
       disableDepthTest: 0,
       show,
@@ -603,6 +693,7 @@ export function createRendering({
     point.pixelSize = style.pixelSize;
     point._baseColor = style.color;
     point._baseOutline = style.outlineColor;
+    point._spriteAlphaFactor = 1;
     point.outlineWidth = style.outlineWidth;
     point.disableDepthTest = 0;
     _applyPointAlpha(noradId, point);
@@ -620,6 +711,8 @@ export function createRendering({
   function _addTrackedEntity({ position, color }) {
     const noradId = layerState._trackedNorad;
     const carrier = { noradId };
+    trackedSolidColor = color;
+    trackedRingActive = false;
     trackedDot = {
       position,
       baseColor: color,
@@ -642,6 +735,8 @@ export function createRendering({
   function _removeTrackedEntity() {
     if (trackedDot?.drawn) sets?.tracked.clear();
     trackedDot = null;
+    trackedSolidColor = null;
+    trackedRingActive = false;
   }
 
   /** Put the tracked dot where the tracker says it is now. */
@@ -1035,6 +1130,11 @@ export function createRendering({
 
     _updatePointFocus(now);
 
+    // Shaded multi-angle view-sheet sprites for tracked, station and nearby
+    // satellites (WebGL 2 `viewSheets` capability; dots stay default elsewhere).
+    // Runs after `_updatePointFocus` so sprites read this frame's focus factor.
+    parts.viewSprites?._updateViewSprites?.(now);
+
     // Hidden standalone orbit rings do not need turning while Space Missions
     // draws the selected mission orbit itself.
     if (layerState._params.showOrbits) {
@@ -1222,7 +1322,11 @@ export function createRendering({
       const base = baseColorFor(noradId);
       point._baseColor = base;
       point._focusAlpha = focus.factor;
-      const alpha = base[3] * focus.factor * (point._stationAlphaFactor ?? 1);
+      const alpha =
+        base[3] *
+        focus.factor *
+        (point._stationAlphaFactor ?? 1) *
+        (point._spriteAlphaFactor ?? 1);
       if (focusAlphaNeedsWrite(point.color?.[3], alpha, params)) {
         // Point stays continuously present at the non-zero emphasis floor; its
         // own alpha yields around the tracked target, independent of draw order.
@@ -1248,10 +1352,15 @@ export function createRendering({
     _orbitPathShown,
     _setOrbitPathAlpha,
     _setPointShown,
+    _setPointAlpha,
+    _pointSpriteAlpha,
+    _pointFocusAlpha,
     _setPointStyle,
     _pointShown,
     _setTrackedDotShown,
     _trackedDrawnPosition,
+    _setTrackedDotRing,
+    _trackedDotState,
     _setPointDisplayRange,
     _pointDisplayRange,
     _setTrackedDotDisplayRange,
