@@ -129,11 +129,13 @@ export class FlightRecords {
         : this.now();
     // A fix farther and faster than an aircraft flies from the last accepted
     // one is held back until the next fix decides (data/positionPlausibility):
-    // meanwhile the contact stays at its accepted position and fix time, so
-    // its history and trail gain nothing. A contact whose accepted position
-    // was itself in doubt (a quadrant flag, or a feed's estimate) takes it.
-    // Following the clock, the fix is taken as reported: the record's own
-    // track places the contact, and the clock moves both ways.
+    // meanwhile the contact keeps its accepted position, fix time, speed and
+    // track, so its history and trail gain nothing and it does not coast on
+    // (data/aircraftMotionRegime). A contact whose accepted position was
+    // itself in doubt (a quadrant flag, or a feed's estimate) takes it.
+    // Following the clock, the fix is taken as reported and no quadrant flag
+    // applies: the record's own track places the contact, and the clock moves
+    // both ways.
     const fix = { lat: reportedLat, lon: reportedLon, ms: reportedFixMs };
     const judged = followsClock
       ? { accepted: fix, candidate: null, jumped: false }
@@ -153,6 +155,7 @@ export class FlightRecords {
               (prevMeta?.positionUnconfirmed === true ||
                 prevMeta?.estimated === true),
             sameSnapshot: !this.snapshotAdvanced,
+            nowMs: this.lastSnapshotMs ?? this.now(),
           },
         );
     const positionHeld = judged.candidate !== null;
@@ -400,21 +403,24 @@ export class FlightRecords {
       // Round 7: sticky airborne history — the landed fast-cull only
       // applies to contacts that actually flew this session.
       wasAirborne: prevMeta?.wasAirborne === true || !onGround,
-      velocity: stickyNumber(velocity, prevMeta?.velocity, 0),
+      // A held fix's speed, track and climb are not the accepted fix's: kept.
+      velocity: positionHeld
+        ? prevMeta.velocity
+        : stickyNumber(velocity, prevMeta?.velocity, 0),
       // With no reported track or true heading, a moving contact faces the
       // way its fixes went (src/data/courseFromFixes.js); else the last one.
-      true_track: stickyNumber(
-        true_track,
-        course.courseDeg ?? prevMeta?.true_track,
-        0,
-      ),
+      true_track: positionHeld
+        ? prevMeta.true_track
+        : stickyNumber(true_track, course.courseDeg ?? prevMeta?.true_track, 0),
       courseAnchor: course.anchor,
       category: cat,
       // A type code (the feed's, or a looked-up one) outranks the coarse
       // emitter category, from the first fix.
       klass: classifyAircraft({ typeCode, category: cat }),
       turnRateDps: prevMeta?.turnRateDps || 0,
-      verticalRate: stickyNumber(vertical_rate, prevMeta?.verticalRate, null),
+      verticalRate: positionHeld
+        ? prevMeta.verticalRate
+        : stickyNumber(vertical_rate, prevMeta?.verticalRate, null),
       // Analyst seam: OpenSky origin_country (state[2]) — additive, sticky
       // like callsign so a transient blank row doesn't blank the field.
       originCountry:
@@ -463,8 +469,9 @@ export class FlightRecords {
       rawLon: lon,
       // The position is in doubt: a jump held back, or fewer low neighbours
       // than busy traffic a quadrant away. Drawn faded; its card says so.
-      positionUnconfirmed: positionHeld || this.quadrantSuspects.has(icao24),
-      // The fix held back, {lat, lon, ms}, until the next one decides.
+      positionUnconfirmed:
+        positionHeld || (!followsClock && this.quadrantSuspects.has(icao24)),
+      // The fix held back, {lat, lon, ms, heldSinceMs}, until one decides.
       positionCandidate: judged.candidate,
       // This fix confirmed a held jump: the tracked trail lifts the pen here.
       positionJumped: judged.jumped,

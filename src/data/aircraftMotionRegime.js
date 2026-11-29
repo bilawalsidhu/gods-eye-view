@@ -166,7 +166,9 @@ export function createMotionRegime() {
  *   five minutes past it, then stops (SIGNAL LOST). A contact last heard on
  *   or near the ground holds there instead (`staleHoldsForFix`, decided once
  *   per report), and a chain of synthetic fixes never coasts further than
- *   the real report they were built from would. Following the clock, a
+ *   the real report they were built from would. A contact whose newer
+ *   report is held back as an impossible jump (its record's
+ *   `positionCandidate`) holds at the newest fix too. Following the clock, a
  *   warm-up well before a contact's own first fix is `unseen`: it was not
  *   there yet, and is not drawn (`historyUnseenAt`).
  *
@@ -251,9 +253,11 @@ export function aircraftMotionRegime(
   result.turnRateDps = 0;
   result.minDt = -60;
   // A warm-up ends when real time reaches the oldest fix; a single fix keeps
-  // coasting forward on the same line.
+  // coasting forward on the same line. A contact whose newer report is held
+  // back as an impossible jump (data/positionPlausibility) stays at its
+  // accepted position until the next report decides.
   result.maxDt =
-    warming && history.length > 1
+    (warming && history.length > 1) || info?.positionCandidate
       ? 0
       : staleCoastSeconds(newest, info, cachedGroundFloor);
   return result;

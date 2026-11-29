@@ -19,12 +19,13 @@ function stub(overrides = {}) {
   });
 }
 
-function harness({ ground = () => null }) {
+function harness({ ground = () => null, realRecords = false }) {
   const appended = [];
   const history = [];
   const iconIds = new Set();
   const groundFloor = stub({
     cachedGroundFloor: ground,
+    floorAltitudeM: (altitude) => altitude,
     GROUND_FLOOR_LIFT_M: 0.5,
   });
   const services = stub({
@@ -33,6 +34,7 @@ function harness({ ground = () => null }) {
     groundFloor,
     meshFloor: stub(),
     groundSnap: stub({ createGroundSnap: () => stub() }),
+    placement: null,
   });
   const flightState = createFlightState({
     services,
@@ -71,9 +73,11 @@ function harness({ ground = () => null }) {
     },
     absence: () => 'retain',
   });
+  // Or the layer's own records, reconciling real feed rows.
+  const used = realRecords ? flightState.records : records;
   const apply = createMilitarySnapshotRenderer({
     flightState,
-    records,
+    records: used,
     militaryRegistry: stub(),
     groundFloor,
     meshFloor: stub(),
@@ -92,10 +96,15 @@ function harness({ ground = () => null }) {
     history,
     appended,
     contexts,
+    motion: parts.motion,
     poll(nextMeta, epochMs) {
       meta = nextMeta;
       fixEpochMs = epochMs;
       apply({ records: [{ id: ICAO }], complete: true }, null);
+    },
+    /** One snapshot of feed rows at `observedAtMs`, through `used`. */
+    snapshot(rows, observedAtMs) {
+      apply({ records: rows, complete: true, observedAtMs }, null);
     },
   };
 }
@@ -196,4 +205,59 @@ test('military: records are told whether the layer follows the clock', () => {
   h.flightState.timeline = { active: () => true };
   h.poll(lightAircraft(36.4, 63), Date.UTC(2026, 10, 9, 20, 0, 30));
   assert.equal(h.contexts.at(-1).followsClock, true);
+});
+
+test('military: a held position jump keeps the accepted course, adds no history and does not coast past the accepted fix', (t) => {
+  const t0 = Date.UTC(2026, 10, 9, 20, 0);
+  t.mock.timers.enable({ apis: ['Date'], now: t0 });
+  const h = harness({ realRecords: true });
+  h.flightState.now = () => Date.now();
+  const row = (lon, ms, speedMps, courseDeg) => ({
+    id: ICAO,
+    reference: ICAO,
+    callsign: 'TEST1',
+    latitude: 45,
+    longitude: lon,
+    baroAltitudeM: 10_000,
+    ellipsoidAltitudeM: null,
+    onGround: false,
+    speedMps,
+    courseDeg,
+    positionTimeMs: ms,
+  });
+  h.snapshot([row(-30, t0, 250, 90)], t0);
+  assert.equal(h.history.length, 1);
+  const accepted = h.history[0].position;
+  t.mock.timers.tick(30 * SEC);
+  // 90° of longitude off in 30 s, turned round and slowed: held back.
+  h.snapshot([row(60, t0 + 30 * SEC, 120, 270)], t0 + 30 * SEC);
+  const info = h.flightState.records.data.get(ICAO);
+  assert.ok(info.positionCandidate, 'the jump is held');
+  assert.equal(info.speedMps, 250);
+  assert.equal(info.track, 90);
+  assert.equal(h.history.length, 1, 'a held report adds no history');
+  assert.equal(h.appended.length, 1, 'nor a trail point');
+  // Drawn at the accepted fix, however far past it the display time runs.
+  for (const sec of [10, 60, 240]) {
+    const at = Cesium.JulianDate.fromDate(new Date(t0 + sec * SEC));
+    const motion = h.motion._motionRegime(h.history, info, at);
+    assert.equal(motion.kind, 'fix');
+    assert.equal(motion.maxDt, 0, `${sec} s`);
+    const position = h.motion._deadReckon(ICAO, undefined, at);
+    assert.ok(
+      Cesium.Cartesian3.distance(position, accepted) < 1,
+      `${sec} s past it, drawn ${Cesium.Cartesian3.distance(position, accepted).toFixed(0)} m on`,
+    );
+  }
+  // The next fix on from the accepted one moves it on as before.
+  t.mock.timers.tick(30 * SEC);
+  h.snapshot([row(-29.8, t0 + 60 * SEC, 250, 90)], t0 + 60 * SEC);
+  assert.equal(h.flightState.records.data.get(ICAO).positionCandidate, null);
+  assert.equal(h.history.length, 2);
+  const coasting = h.motion._motionRegime(
+    h.history,
+    h.flightState.records.data.get(ICAO),
+    Cesium.JulianDate.fromDate(new Date(t0 + 90 * SEC)),
+  );
+  assert.ok(coasting.maxDt > 0);
 });

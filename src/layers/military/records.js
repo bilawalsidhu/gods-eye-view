@@ -81,9 +81,10 @@ export class MilitaryFlightRecords {
     this.missingPolls.delete(icao24);
     const prevMeta = this.data.get(icao24);
     const reportedFixMs = aircraft.positionTimeMs ?? observedAtMs;
-    // An impossible jump is held at the last accepted position until the next
-    // fix decides, as civil records do (data/positionPlausibility); following
-    // the clock, the fix is taken as reported.
+    // An impossible jump is held at the last accepted position, fix time,
+    // speed and track until the next fix decides, as civil records do
+    // (data/positionPlausibility); following the clock, the fix is taken as
+    // reported and no quadrant flag applies.
     const fix = {
       lat: aircraft.latitude,
       lon: aircraft.longitude,
@@ -107,6 +108,7 @@ export class MilitaryFlightRecords {
               (prevMeta?.positionUnconfirmed === true ||
                 prevMeta?.estimated === true),
             sameSnapshot: !this.snapshotAdvanced,
+            nowMs: this.lastSnapshotMs ?? this.now(),
           },
         );
     const positionHeld = judged.candidate !== null;
@@ -259,25 +261,24 @@ export class MilitaryFlightRecords {
       // A poll that omits track/speed holds the last values, like the civil
       // records; 0 only until one is known. A grounded row without a speed
       // reads 0, so a parked plane never coasts at its landing speed.
-      speedMps: stickyNumber(
-        aircraft.speedMps,
-        onGround ? 0 : prevMeta?.speedMps,
-        0,
-      ),
+      // A held fix's speed, track and climb are not the accepted fix's: kept.
+      speedMps: positionHeld
+        ? prevMeta.speedMps
+        : stickyNumber(aircraft.speedMps, onGround ? 0 : prevMeta?.speedMps, 0),
       // With no reported track or true heading, a moving contact faces the
       // way its fixes went (src/data/courseFromFixes.js); else the last one.
-      track: stickyNumber(
-        aircraft.courseDeg,
-        course.courseDeg ?? prevMeta?.track,
-        0,
-      ),
+      track: positionHeld
+        ? prevMeta.track
+        : stickyNumber(
+            aircraft.courseDeg,
+            course.courseDeg ?? prevMeta?.track,
+            0,
+          ),
       courseAnchor: course.anchor,
       // Analyst seam (additive): sticky like the other kinematics.
-      verticalRateMps: stickyNumber(
-        verticalRateMps,
-        prevMeta?.verticalRateMps,
-        null,
-      ),
+      verticalRateMps: positionHeld
+        ? prevMeta.verticalRateMps
+        : stickyNumber(verticalRateMps, prevMeta?.verticalRateMps, null),
       lastContactEpochMs: stickyNumber(
         aircraft.contactTimeMs,
         prevMeta?.lastContactEpochMs,
@@ -296,8 +297,9 @@ export class MilitaryFlightRecords {
       rawLon: lon,
       // The position is in doubt: a jump held back, or fewer low neighbours
       // than busy traffic a quadrant away. Drawn faded; its card says so.
-      positionUnconfirmed: positionHeld || this.quadrantSuspects.has(icao24),
-      // The fix held back, {lat, lon, ms}, until the next one decides.
+      positionUnconfirmed:
+        positionHeld || (!followsClock && this.quadrantSuspects.has(icao24)),
+      // The fix held back, {lat, lon, ms, heldSinceMs}, until one decides.
       positionCandidate: judged.candidate,
       // This fix confirmed a held jump: the tracked trail lifts the pen here.
       positionJumped: judged.jumped,

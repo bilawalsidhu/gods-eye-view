@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FlightRecords } from './records.js';
-import { POSITION_JUMP_MAX_SPEED_KT } from '../../data/positionPlausibility.js';
+import {
+  POSITION_HOLD_MAX_MS,
+  POSITION_JUMP_MAX_SPEED_KT,
+} from '../../data/positionPlausibility.js';
 import { TRAIL_CONTINUITY_MAX_SPEED_KT } from '../../data/trailContinuity.js';
 
 // Rows from OpenSky state vectors and tracks (position source ADS-B), where a
@@ -92,7 +95,7 @@ test('a jump the next fix agrees with is accepted', () => {
   assert.equal(b3.meta.positionJumped, false);
 });
 
-test('a held fix seen again in a newer snapshot confirms, even with the same position time', () => {
+test('a held fix re-sent with the same position time keeps holding, until it has been held two minutes', () => {
   // N216ST, first fixed 270° from Scottsdale (alone, so not flagged), then
   // reporting its real place, parked, the feed re-sending that same fix.
   const store = records();
@@ -105,12 +108,67 @@ test('a held fix seen again in a newer snapshot confirms, even with the same pos
   const [reread] = poll(store, T + 30 * SEC, [real]);
   assert.equal(reread.meta.rawLon, 158.096);
   assert.equal(reread.meta.positionUnconfirmed, true);
-  // The next snapshot re-sends it with the same position time: confirmed.
-  const [confirmed] = poll(store, T + 60 * SEC, [real]);
+  // Newer snapshots re-send it with the same position time: no new fix.
+  for (const s of [60, 90, 120]) {
+    const [resent] = poll(store, T + s * SEC, [real]);
+    assert.equal(resent.meta.rawLon, 158.096, `${s} s`);
+    assert.equal(resent.meta.positionUnconfirmed, true, `${s} s`);
+  }
+  // Held two minutes: a relocation the feed keeps re-sending is believed.
+  assert.equal(POSITION_HOLD_MAX_MS, 120 * SEC);
+  const [confirmed] = poll(store, T + 150 * SEC, [real]);
   assert.equal(confirmed.meta.rawLon, -111.904);
   assert.equal(confirmed.meta.positionUnconfirmed, false);
   assert.equal(confirmed.meta.positionCandidate, null);
+  assert.equal(confirmed.meta.positionJumped, true);
   assert.equal(confirmed.fixEpochMs, T + 30 * SEC);
+});
+
+test('a bad fix re-sent with the same position time does not confirm it, so the real fix after it is taken at once', () => {
+  // A parked aircraft at a small field (no traffic for the quadrant check)
+  // gets one surface fix 90° off, which the feed re-sends.
+  const store = records();
+  const parked = { onGround: true, baroAltitudeM: null, speedMps: 0 };
+  poll(store, T, [fix(-111.904, 33.6286, T, parked)]);
+  const bad = fix(-21.904, 33.6286, T + 30 * SEC, parked);
+  assert.equal(poll(store, T + 30 * SEC, [bad])[0].meta.rawLon, -111.904);
+  const [resent] = poll(store, T + 60 * SEC, [bad]);
+  assert.equal(resent.meta.rawLon, -111.904, 'a re-send is no new fix');
+  assert.equal(resent.meta.positionUnconfirmed, true);
+  assert.equal(resent.fixEpochMs, T, 'history and trail hold');
+  // The real fix comes back: taken at once, never held.
+  const [back] = poll(store, T + 90 * SEC, [
+    fix(-111.9041, 33.6286, T + 90 * SEC, parked),
+  ]);
+  assert.equal(back.meta.rawLon, -111.9041);
+  assert.equal(back.meta.positionUnconfirmed, false);
+  assert.equal(back.meta.positionCandidate, null);
+  assert.equal(back.meta.positionJumped, false);
+});
+
+test("a held fix keeps the accepted speed, track and climb, not the held report's", () => {
+  const store = records();
+  const cruise = { baroAltitudeM: 10668, speedMps: 250, courseDeg: 90 };
+  poll(store, T, [fix(-30, 45, T, { ...cruise, verticalRateMps: 0 })]);
+  // 90° off, turned round and climbing.
+  const [held] = poll(store, T + 30 * SEC, [
+    fix(60, 45, T + 30 * SEC, {
+      ...cruise,
+      speedMps: 120,
+      courseDeg: 270,
+      verticalRateMps: 15,
+    }),
+  ]);
+  assert.equal(held.meta.rawLon, -30);
+  assert.ok(held.meta.positionCandidate);
+  assert.equal(held.meta.velocity, 250);
+  assert.equal(held.meta.true_track, 90);
+  assert.equal(held.meta.verticalRate, 0);
+  // Its next real fix brings its own.
+  const [next] = poll(store, T + 60 * SEC, [
+    fix(-29.86, 45, T + 60 * SEC, { ...cruise, courseDeg: 95 }),
+  ]);
+  assert.equal(next.meta.true_track, 95);
 });
 
 test('a fix after a feed-estimated position is taken at once', () => {
@@ -459,4 +517,20 @@ test('replaying the SWA2929 track ends at Phoenix-area positions only', () => {
       assert.ok(inPhoenix(drawn[2]), 'a flagged fix does not hold the next');
     }
   }
+});
+
+test('following the clock, no quadrant flag applies either', () => {
+  const rows = [...goodyear, var488()];
+  // Live, the same snapshot flags VAR488.
+  assert.equal(unconfirmed(poll(records(), T, rows)).a60665, true);
+  const store = records();
+  store.beginSnapshot(T, rows);
+  const flags = Object.fromEntries(
+    rows.map((row) => {
+      const r = store.receive(row, { ...view(), followsClock: true });
+      return [r.icao24, r.meta.positionUnconfirmed];
+    }),
+  );
+  assert.equal(flags.a60665, false);
+  for (const row of goodyear) assert.equal(flags[row.id], false, row.id);
 });

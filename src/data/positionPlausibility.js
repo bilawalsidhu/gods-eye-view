@@ -9,9 +9,12 @@
  *
  * - `judgeFix`: a fix more than 25 km from the last accepted one, at more than
  *   POSITION_JUMP_MAX_SPEED_KT (the interval floored at 5 s), is held back as
- *   a candidate and the aircraft stays where it was. The next snapshot decides:
- *   a fix that follows on from the old position drops the candidate, one that
- *   follows on from the candidate (the candidate re-sent included) confirms it.
+ *   a candidate and the aircraft stays where it was. A newer fix decides: one
+ *   that follows on from the old position drops the candidate, one that
+ *   follows on from the candidate confirms it. The candidate re-sent with the
+ *   same fix time is no new fix and confirms nothing, until it has been held
+ *   POSITION_HOLD_MAX_MS: a feed that keeps re-sending a real relocation (a
+ *   parked aircraft's frozen fix) is believed then.
  *   After a long gap (oceanic re-acquisition) the implied speed is low, so the
  *   new position passes at once.
  * - `quadrantSuspects`: once per snapshot, a low contact with at most two other
@@ -32,6 +35,13 @@ export const POSITION_JUMP_MAX_SPEED_KT = 1_500;
 export const POSITION_JUMP_MIN_KM = 25;
 /** The interval a jump's speed is judged over is never shorter than this. */
 export const POSITION_JUMP_MIN_INTERVAL_MS = 5_000;
+/**
+ * A candidate re-sent with the same fix time is confirmed once it has been
+ * held this long (ms): no newer fix may ever come for a parked aircraft.
+ */
+export const POSITION_HOLD_MAX_MS = 120_000;
+/** Fix times closer than this (ms) are the same fix re-sent (feed jitter). */
+const SAME_FIX_MS = 1_000;
 /** A contact below this barometric altitude (m) and speed (m/s) is low. */
 export const QUADRANT_LOW_MAX_BARO_M = 1_500;
 export const QUADRANT_LOW_MAX_SPEED_MPS = 110;
@@ -71,41 +81,51 @@ export function fixJumped(from, to) {
 
 /**
  * Where a contact is, given its last accepted fix, any fix held back from it
- * and a new fix. With a candidate, a fix in a newer snapshot decides: on from
- * the accepted fix drops the candidate, on from the candidate (or the
- * candidate re-sent, whatever its time) confirms it. A position the feed
- * keeps re-sending cannot be told right from wrong by its time, and holding
- * it for ever would hold a right one too; the quadrant check still flags a
- * wrong one.
+ * and a new fix. With a candidate, a newer fix in a newer snapshot decides:
+ * on from the accepted fix drops the candidate, on from the candidate
+ * confirms it. The candidate re-sent with the same fix time (within a second)
+ * is no newer fix: it keeps the hold until the candidate has been held
+ * POSITION_HOLD_MAX_MS, then confirms it, since a feed re-sending a parked
+ * aircraft's real new position would otherwise be held for ever.
  * @param {{lat: number, lon: number, ms: number}|null} accepted
- * @param {{lat: number, lon: number, ms: number}|null} candidate
+ * @param {{lat: number, lon: number, ms: number, heldSinceMs?: number}|null} candidate
  * @param {{lat: number, lon: number, ms: number}} fix
- * @param {{acceptedInDoubt?: boolean, sameSnapshot?: boolean}} [options]
+ * @param {{acceptedInDoubt?: boolean, sameSnapshot?: boolean, nowMs?: number}} [options]
  *   `acceptedInDoubt`: the accepted fix is itself in doubt, so a fix moving
  *   away from it is taken at once; `sameSnapshot`: the snapshot that gave the
- *   candidate is being read again, which decides nothing.
- * @returns {{accepted: {lat: number, lon: number, ms: number}, candidate: {lat: number, lon: number, ms: number}|null, jumped: boolean}}
- *   The position to keep, the fix held back (null when none is), and whether
- *   a held jump was just confirmed (a trail lifts the pen there).
+ *   candidate is being read again, which decides nothing; `nowMs`: the
+ *   snapshot's time, which a new candidate is held from (with none, a re-sent
+ *   candidate is confirmed at once).
+ * @returns {{accepted: {lat: number, lon: number, ms: number}, candidate: {lat: number, lon: number, ms: number, heldSinceMs: number}|null, jumped: boolean}}
+ *   The position to keep, the fix held back (null when none is) with the time
+ *   it has been held since, and whether a held jump was just confirmed (a
+ *   trail lifts the pen there).
  */
 export function judgeFix(
   accepted,
   candidate,
   fix,
-  { acceptedInDoubt = false, sameSnapshot = false } = {},
+  { acceptedInDoubt = false, sameSnapshot = false, nowMs = NaN } = {},
 ) {
   if (!accepted || acceptedInDoubt)
     return { accepted: fix, candidate: null, jumped: false };
+  const hold = (held) => ({ accepted, candidate: held, jumped: false });
+  const newCandidate = () => hold({ ...fix, heldSinceMs: nowMs });
   if (candidate) {
-    if (sameSnapshot) return { accepted, candidate, jumped: false };
+    if (sameSnapshot) return hold(candidate);
     if (!fixJumped(accepted, fix))
       return { accepted: fix, candidate: null, jumped: false };
-    if (!fixJumped(candidate, fix))
+    if (!fixJumped(candidate, fix)) {
+      const resent = Math.abs(fix.ms - candidate.ms) < SAME_FIX_MS;
+      // Unknown times (NaN) never hold: the re-send confirms.
+      if (resent && nowMs - candidate.heldSinceMs < POSITION_HOLD_MAX_MS)
+        return hold(candidate);
       return { accepted: fix, candidate: null, jumped: true };
-    return { accepted, candidate: fix, jumped: false };
+    }
+    return newCandidate();
   }
   return fixJumped(accepted, fix)
-    ? { accepted, candidate: fix, jumped: false }
+    ? newCandidate()
     : { accepted: fix, candidate: null, jumped: false };
 }
 

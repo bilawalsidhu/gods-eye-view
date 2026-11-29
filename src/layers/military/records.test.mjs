@@ -448,7 +448,7 @@ test('military: a confirmed jump breaks the trail there, and the next fix does n
   assert.equal(b3.meta.positionJumped, false);
 });
 
-test('military: a held fix seen again in a newer snapshot confirms, even with the same position time', () => {
+test('military: a held fix re-sent with the same position time keeps holding, until it has been held two minutes', () => {
   const records = store();
   poll(records, T, [at(158.096, 33.6286, T)]);
   const real = at(-111.904, 33.6286, T + 30 * SEC);
@@ -458,9 +458,51 @@ test('military: a held fix seen again in a newer snapshot confirms, even with th
     158.096,
     'the same snapshot read again decides nothing',
   );
-  const [confirmed] = poll(records, T + 60 * SEC, [real]);
+  for (const s of [60, 90, 120])
+    assert.equal(
+      poll(records, T + s * SEC, [real])[0].meta.rawLon,
+      158.096,
+      `re-sent at ${s} s: no new fix`,
+    );
+  const [confirmed] = poll(records, T + 150 * SEC, [real]);
   assert.equal(confirmed.meta.rawLon, -111.904);
   assert.equal(confirmed.meta.positionUnconfirmed, false);
+});
+
+test('military: a bad fix re-sent with the same position time does not confirm it, so the real fix after it is taken at once', () => {
+  const records = store();
+  const parked = { onGround: true, baroAltitudeM: null, speedMps: 0 };
+  poll(records, T, [at(-111.904, 33.6286, T, parked)]);
+  const bad = at(-21.904, 33.6286, T + 30 * SEC, parked);
+  poll(records, T + 30 * SEC, [bad]);
+  const [resent] = poll(records, T + 60 * SEC, [bad]);
+  assert.equal(resent.meta.rawLon, -111.904);
+  assert.equal(resent.meta.positionUnconfirmed, true);
+  const [back] = poll(records, T + 90 * SEC, [
+    at(-111.9041, 33.6286, T + 90 * SEC, parked),
+  ]);
+  assert.equal(back.meta.rawLon, -111.9041);
+  assert.equal(back.meta.positionUnconfirmed, false);
+  assert.equal(back.meta.positionCandidate, null);
+});
+
+test("military: a held fix keeps the accepted speed, track and climb, not the held report's", () => {
+  const records = store();
+  const cruise = { baroAltitudeM: 10668, speedMps: 250, courseDeg: 90 };
+  poll(records, T, [at(-30, 45, T, { ...cruise, verticalRateMps: 0 })]);
+  const [held] = poll(records, T + 30 * SEC, [
+    at(60, 45, T + 30 * SEC, {
+      ...cruise,
+      speedMps: 120,
+      courseDeg: 270,
+      verticalRateMps: 15,
+    }),
+  ]);
+  assert.equal(held.meta.rawLon, -30);
+  assert.ok(held.meta.positionCandidate);
+  assert.equal(held.meta.speedMps, 250);
+  assert.equal(held.meta.track, 90);
+  assert.equal(held.meta.verticalRateMps, 0);
 });
 
 test('military: following the clock, a fix is taken as reported', () => {
@@ -513,5 +555,34 @@ test('military: a pair fixed into the same wrong quadrant are both flagged', () 
   assert.deepEqual(
     results.map((r) => r.meta.positionUnconfirmed),
     [false, false, false, true, true],
+  );
+});
+
+test('military: following the clock, no quadrant flag applies either', () => {
+  const base = [
+    ['b1', -112.3679, 33.4265],
+    ['b2', -112.3652, 33.4313],
+    ['b3', -112.3728, 33.4261],
+  ].map(([id, lon, lat]) =>
+    at(lon, lat, T, { id, reference: id, onGround: true, baroAltitudeM: null }),
+  );
+  const lone = at(157.6371, 33.4325, T, {
+    id: 'aaa009',
+    reference: 'aaa009',
+    onGround: true,
+    baroAltitudeM: null,
+    speedMps: 2,
+  });
+  const rows = [...base, lone];
+  // Live, the same snapshot flags the lone contact.
+  assert.equal(poll(store(), T, rows).at(-1).meta.positionUnconfirmed, true);
+  const records = store();
+  records.beginSnapshot(T, rows);
+  const results = rows.map((row) =>
+    records.receive(row, context({ observedAtMs: T, followsClock: true })),
+  );
+  assert.deepEqual(
+    results.map((r) => r.meta.positionUnconfirmed),
+    [false, false, false, false],
   );
 });

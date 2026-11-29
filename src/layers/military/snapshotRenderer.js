@@ -69,7 +69,11 @@ export function createMilitarySnapshotRenderer({
     if (!flightState._icons) return { count: 0, ids: new Set() };
     const currentIcaos = new Set();
     const receiptNowMs = snapshot.observedAtMs;
-    records.beginSnapshot(snapshot.observedAtMs, snapshot.records);
+    // Following the clock, fixes are taken as reported: no quadrant check.
+    records.beginSnapshot(
+      snapshot.observedAtMs,
+      followsClock(flightState) ? null : snapshot.records,
+    );
     // Live, the display delay follows how late this delivery's reports are.
     if (!replace && !followsClock(flightState))
       noteDelivery(flightState, snapshot);
@@ -209,7 +213,8 @@ export function createMilitarySnapshotRenderer({
             onGround: meta.onGround,
             cachedGroundFloor,
           });
-          if (kinematicsChanged && !holds) {
+          // A held jump's report is not believed: it adds nothing.
+          if (kinematicsChanged && !holds && !meta.positionCandidate) {
             const synthetic = synthesizeForwardKinematicsFix(newest, {
               // Following the clock, the snapshot's time is the moment it moves on from.
               epochMs: followsClock(flightState)
