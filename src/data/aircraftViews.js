@@ -73,8 +73,12 @@ export function aircraftViewRef(kind, frame) {
     const f = rotorFrameIndex(frame);
     return refAt(subjects[`helicopter${f}`], kind, f);
   }
-  return STILL_KINDS.has(kind) ? refAt(subjects[kind], kind) : null;
+  const still = DEFAULT_JET_KINDS.has(kind) ? 'airliner' : kind;
+  return STILL_KINDS.has(still) ? refAt(subjects[still], still) : null;
 }
+
+/** Classes with no glyph of their own, drawn as the default jet. */
+const DEFAULT_JET_KINDS = new Set(['unknown', 'balloon', 'regionaljet']);
 
 /** Fraction of each view cell diameter spanned by the baked subject's bounding sphere. */
 export const AIRCRAFT_VIEW_FILL = manifest.fill;
@@ -124,7 +128,12 @@ export function aircraftViewQuadDiameterM(kind, modelSpec) {
         : VEHICLE_TRUE_SIZE_FALLBACK_M;
     return lengthM / VEHICLE_SPRITE_FILL;
   }
-  const key = kind === 'helicopter' ? 'helicopter0' : kind;
+  const key =
+    kind === 'helicopter'
+      ? 'helicopter0'
+      : DEFAULT_JET_KINDS.has(kind)
+        ? 'airliner'
+        : kind;
   const subject = manifest.subjects[key];
   const radiusM = subject?.radiusM;
   if (!(radiusM > 0)) {

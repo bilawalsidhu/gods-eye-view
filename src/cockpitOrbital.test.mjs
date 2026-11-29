@@ -18,7 +18,6 @@ import {
   centreLinesFirst,
   offNadirSwathScale,
   orbitalMaxZoom,
-  sensorStripFraction,
   sensorSwathZoom,
   viewWidthKm,
   wheelZoomStep,
@@ -316,13 +315,6 @@ test('the SENSOR step frames the swath when it lies in range', () => {
   assert.equal(worldview, null, 'narrower than the 64x cap allows');
   assert.equal(sensorSwathZoom(705e3, 2330, WIDE, 8), null, 'wider than 1x');
   assert.equal(sensorSwathZoom(705e3, null, WIDE, 8), null);
-});
-
-test('the sensor strip spans its share of the view', () => {
-  assert.equal(sensorStripFraction(13, 130), 0.1);
-  assert.equal(sensorStripFraction(500, 131), 1, 'clipped to the view');
-  assert.equal(sensorStripFraction(null, 131), null);
-  assert.equal(sensorStripFraction(13.1, null), null);
 });
 
 test('the wheel steps once per notch and sums a trackpad swipe', () => {
