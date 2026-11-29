@@ -4969,5 +4969,9 @@
   "The spy-satellite simulator: circular scope, tactical HUD, and FLIR/NVG looks. For exploring.": "محاكي القمر الصناعي التجسسي: منظار دائري، واجهة تكتيكية، ومظاهر FLIR/NVG. للاستكشاف.",
   "Tactical HUD": "واجهة تكتيكية",
   "FLIR, NVG & CRT": "FLIR وNVG وCRT",
-  "ENTER KEYHOLE": "ادخل وضع المنظار"
+  "ENTER KEYHOLE": "ادخل وضع المنظار",
+  "Map & Data Sources": "مصادر الخريطة والبيانات",
+  "On the map now": "على الخريطة الآن",
+  "All sources": "جميع المصادر",
+  "No active map or layer sources in this view.": "لا توجد مصادر خريطة أو طبقات نشطة في هذا العرض."
 }

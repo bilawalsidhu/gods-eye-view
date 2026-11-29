@@ -37,7 +37,14 @@ import { creditDisplayContents } from './internals.js';
 const CESIUM_CREDIT_HTML =
   '<a href="https://cesium.com/cesiumjs/" target="_blank" rel="noopener">CesiumJS</a>';
 
-const CREDIT_KEYS = new Set(['text', 'href', 'linkText', 'logoUrl', 'inline']);
+const CREDIT_KEYS = new Set([
+  'text',
+  'href',
+  'linkText',
+  'logoUrl',
+  'inline',
+  'catalog',
+]);
 /** Readings kept per Cesium credit id; past this many, the cache restarts. */
 const READINGS_KEPT = 512;
 
@@ -122,7 +129,11 @@ export function createCesiumCredits({ display, scene, report, requestRender }) {
       read = creditFromMarkup(credit.html);
       readings.set(credit.id, read);
     }
-    return { ...read, inline: Boolean(credit.showOnScreen) };
+    return {
+      ...read,
+      inline: Boolean(credit.showOnScreen),
+      ...(credit === cesiumListed ? { catalog: true } : {}),
+    };
   };
 
   // The display shows a frame's credits most frequent first, sorting them

@@ -4549,5 +4549,9 @@
   "The spy-satellite simulator: circular scope, tactical HUD, and FLIR/NVG looks. For exploring.": "Spionsatellitsimulatorn: rund siktvy, taktisk HUD och FLIR/NVG-utseenden. För utforskning.",
   "Tactical HUD": "Taktisk HUD",
   "FLIR, NVG & CRT": "FLIR, NVG och CRT",
-  "ENTER KEYHOLE": "STARTA NYCKELHÅL"
+  "ENTER KEYHOLE": "STARTA NYCKELHÅL",
+  "Map & Data Sources": "Kart- och datakällor",
+  "On the map now": "På kartan nu",
+  "All sources": "Alla källor",
+  "No active map or layer sources in this view.": "Inga aktiva kart- eller lagerkällor i den här vyn."
 }

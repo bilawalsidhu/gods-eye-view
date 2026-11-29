@@ -288,15 +288,24 @@ function readRecent() {
 }
 
 /**
+ * What frames a looked-up place at its own scale when flown to: its kind and
+ * extent, as fly_to_location reads them. Typed coordinates have neither.
+ */
+function framingOf({ types, extent } = {}) {
+  if (!Array.isArray(types)) return {};
+  return { placeTypes: types, ...(Array.isArray(extent) && { extent }) };
+}
+
+/**
  * Keep a place you went to, newest first, for the strip, with where its
  * name came from (`photon`: OpenStreetMap data, `wikidata`: the bundled
  * packs), so its chip later shows that credit.
  */
-function rememberPlace({ id, name, latitude, longitude, source }) {
+function rememberPlace({ id, name, latitude, longitude, placeTypes, extent, source }) {
   if (!name || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
   try {
     const list = readRecent().filter((place) => placeKey(place) !== placeKey({ id, name, latitude, longitude }));
-    list.unshift({ ...(id && { id }), name, latitude, longitude, ...(source && { source }) });
+    list.unshift({ ...(id && { id }), name, latitude, longitude, ...framingOf({ types: placeTypes, extent }), ...(source && { source }) });
     globalThis.localStorage?.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 20)));
     recentRevision.value++;
   } catch {
@@ -485,8 +494,8 @@ const strip = computed(() => {
  * coordinates go: with its name, "Paris, Texas" would fly to the city
  * preset Paris.
  */
-async function goTo({ latitude, longitude }) {
-  if (runner.value) return settled(await runner.value('fly_to_location', { latitude, longitude }));
+async function goTo({ latitude, longitude, placeTypes, extent }) {
+  if (runner.value) return settled(await runner.value('fly_to_location', { latitude, longitude, ...framingOf({ types: placeTypes, extent }) }));
   const location = locationStore.controls;
   if (!location || location.destroyed) throw new Error();
   searchedFor.value = query.value;
@@ -937,8 +946,9 @@ async function choose(item, { viaKey = false } = {}) {
     else if (item.kind === 'count-show' || item.kind === 'place') {
       const { coords, place } = item;
       if (coords && runner.value) {
-        // The coordinates alone: a name would win over them (see goTo).
-        if (!settled(await runner.value('fly_to_location', { ...coords }))) return;
+        // The coordinates alone: a name would win over them (see goTo). A
+        // looked-up place's kind and extent frame it at its own scale.
+        if (!settled(await runner.value('fly_to_location', { ...coords, ...framingOf(item) }))) return;
       } else {
         const location = locationStore.controls;
         if (!location || location.destroyed) throw new Error();
@@ -949,7 +959,7 @@ async function choose(item, { viaKey = false } = {}) {
         if (result !== true || locationView.value?.searchOrigin !== 'omnibar' || searchError.value) return;
       }
       // A typed spot is the user's own; a looked-up place keeps its source.
-      if (coords && item.kind === 'place') rememberPlace({ name: place, ...coords, source: item.source || 'typed' });
+      if (coords && item.kind === 'place') rememberPlace({ name: place, ...coords, ...framingOf(item), source: item.source || 'typed' });
     } else if (item.kind === 'layer') {
       if (!controls.value) throw new Error();
       // A layer already as asked ("show flights" with Flights on) is left alone.

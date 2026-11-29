@@ -4759,5 +4759,9 @@
   "The spy-satellite simulator: circular scope, tactical HUD, and FLIR/NVG looks. For exploring.": "Симулятор супутника-шпигуна: круглий приціл, тактичний HUD і режими FLIR/NVG. Для дослідження.",
   "Tactical HUD": "Тактичний HUD",
   "FLIR, NVG & CRT": "FLIR, NVG та CRT",
-  "ENTER KEYHOLE": "УВІЙТИ В ШПАРИНУ"
+  "ENTER KEYHOLE": "УВІЙТИ В ШПАРИНУ",
+  "Map & Data Sources": "Джерела карт і даних",
+  "On the map now": "Зараз на карті",
+  "All sources": "Усі джерела",
+  "No active map or layer sources in this view.": "У цьому перегляді немає активних джерел карт або шарів."
 }

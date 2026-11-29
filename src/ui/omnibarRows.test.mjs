@@ -1012,3 +1012,25 @@ test("the selected item's view row names its own view, as the card's view button
     assert.equal(row?.hint, hint, view.kind);
   }
 });
+
+test('a suggested place row keeps its kind and extent for framing', () => {
+  const omnibar = createOmnibar({ layers: layers() });
+  const extent = [-2.3199185, 53.5445923, -2.1468288, 53.3401044];
+  const { rows } = omnibar.rows('Manchester', {
+    places: [
+      {
+        name: 'Manchester',
+        detail: 'England, United Kingdom',
+        latitude: 53.4794892,
+        longitude: -2.2451148,
+        type: 'city',
+        types: ['locality'],
+        extent,
+      },
+    ],
+  });
+  const row = rows.find((item) => item.kind === 'place');
+  assert.deepEqual(row.coords, { latitude: 53.4794892, longitude: -2.2451148 });
+  assert.deepEqual(row.types, ['locality']);
+  assert.deepEqual(row.extent, extent);
+});

@@ -1120,6 +1120,9 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
       icon: 'location_on',
       place: found.name,
       coords: { latitude: found.latitude, longitude: found.longitude },
+      // What frames it at its own scale when picked (see fly_to_location).
+      types: Array.isArray(found.types) ? found.types : [],
+      extent: Array.isArray(found.extent) ? found.extent : null,
       source: 'photon',
       label: t('Go to {place}', { place: found.name }),
       hint: found.detail || t('Place'),

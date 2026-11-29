@@ -47,6 +47,7 @@ import {
   findPoiByName,
   flyToGlobeView,
   flyToLandmark,
+  flyToPickedPlace,
   flyToPOI,
   flyToPresetLocation,
   GLOBE_VIEW,
@@ -4515,6 +4516,34 @@ async function flyToRequestedLocation(
 
   const latitude = Number(args.latitude);
   const longitude = Number(args.longitude);
+  // A place picked from the search box's suggestions names its kind (and
+  // often its extent): it is framed at its own scale, as a searched name is,
+  // never 250 m over its point. Typed coordinates have neither.
+  const picked =
+    !rangeM && Array.isArray(args.placeTypes)
+      ? { types: args.placeTypes, extent: args.extent ?? null }
+      : null;
+  if (Number.isFinite(latitude) && Number.isFinite(longitude) && picked) {
+    const label = `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
+    const result = immediate(() =>
+      flyToPickedPlace(
+        viewer,
+        { lat: latitude, lon: longitude, ...picked },
+        { duration: 2.2, onStart: immediateOnStart, ...arrivalHooks },
+      ),
+    );
+    if (result === false) return cancelled(label);
+    const response = {
+      ok: true,
+      action: 'fly_to_location',
+      latitude,
+      longitude,
+      label,
+      rangeM: Number.isFinite(result?.range) ? Math.round(result.range) : null,
+      navigationMode: result?.navigationMode ?? 'close-coordinate',
+    };
+    return afterArrival(response, response.label);
+  }
   if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
     const result = immediate(() =>
       flyToLandmark(viewer, latitude, longitude, {
