@@ -7,6 +7,7 @@
  * both orbital views from above and ground/Cockpit views looking up).
  */
 import manifest from './satelliteViews.json' with { type: 'json' };
+import { SATELLITE_DOT_SVG } from './satelliteDotArt.js';
 
 const ISS_NORAD = 25544;
 const TIANGONG_NORAD = 48274;
@@ -55,11 +56,7 @@ const _b64 = (s) =>
     ? btoa(s)
     : Buffer.from(s, 'utf8').toString('base64');
 
-export const SATELLITE_DOT_FALLBACK = `data:image/svg+xml;base64,${_b64(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">' +
-    '<circle cx="16" cy="16" r="6" fill="white" stroke="rgba(0,0,0,0.45)" stroke-width="1.5"/>' +
-    '</svg>',
-)}`;
+export const SATELLITE_DOT_FALLBACK = `data:image/svg+xml;base64,${_b64(SATELLITE_DOT_SVG)}`;
 
 /** Nominal base CSS px size per satellite view subject. */
 export const SATELLITE_SUBJECT_BASE_PX = Object.freeze({
