@@ -1938,6 +1938,138 @@ test('sprite layers stack flights on top, all under a set at the default order',
   for (const set of [highlight, endpoint, ...sets]) set.dispose();
 });
 
+test('surface GPU icon sets (drawOrder < 0) order ascending after overlays so higher drawOrder paints last', () => {
+  const scene = fakeScene();
+  scene.primitives = new Cesium.PrimitiveCollection();
+  const { draw } = drawOver(scene);
+  const dot = { id: 'a', pos: { lon: 0, lat: 0 }, pixelSize: 4, color: '#fff' };
+  const gpuItem = {
+    id: 'g',
+    pos: { lon: 0, lat: 0 },
+    image:
+      'data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%228%22%20height%3D%228%22%2F%3E',
+    size: [16, 16],
+    motion: { kind: 'hold', courseDeg: 0 },
+    disableDepthTest: Infinity,
+  };
+  const overlay = draw.points({ id: 'overlay' });
+  overlay.set([dot]);
+  const flights = draw.icons({
+    id: 'flights',
+    drawOrder: spriteDrawOrder('flights'),
+  });
+  const ais = draw.icons({
+    id: 'ais',
+    blend: 'translucent',
+    drawOrder: spriteDrawOrder('ais'),
+  });
+  const transit = draw.icons({
+    id: 'transit',
+    blend: 'translucent',
+    drawOrder: spriteDrawOrder('transit'),
+  });
+  flights.set([gpuItem]);
+  ais.set([gpuItem]);
+  transit.set([gpuItem]);
+  const readOrder = (collection) => {
+    const out = [];
+    for (let i = 0; i < collection.length; i++) {
+      out.push(collection.get(i).drawSetId);
+    }
+    return out;
+  };
+  assert.deepEqual(readOrder(scene.primitives), [
+    'overlay',
+    'transit',
+    'ais',
+    'flights',
+  ]);
+  // Explicit blend: 'opaque' or 'additive' opts a set out of ascending surface
+  // order, and restoring blend: 'translucent' puts it back in ascending order.
+  for (const blend of ['opaque', 'additive']) {
+    ais.setOptions({ blend });
+    assert.deepEqual(readOrder(scene.primitives), [
+      'overlay',
+      'ais',
+      'transit',
+      'flights',
+    ]);
+  }
+  ais.setOptions({ blend: 'translucent' });
+  assert.deepEqual(readOrder(scene.primitives), [
+    'overlay',
+    'transit',
+    'ais',
+    'flights',
+  ]);
+  // Switching to an orthographic frustum (or turning off log depth live)
+  // triggers beforeRender() to re-order hosts to descending fallback, and
+  // switching back restores ascending surface order even while
+  // frameState.useLogDepth still holds the previous frame's false.
+  scene.camera.frustum = new Cesium.OrthographicFrustum();
+  scene.frameState.useLogDepth = false;
+  scene.preRender.raiseEvent();
+  assert.deepEqual(readOrder(scene.primitives), [
+    'overlay',
+    'flights',
+    'ais',
+    'transit',
+  ]);
+  scene.camera.frustum = new Cesium.PerspectiveFrustum();
+  // Still stale false from the previous orthographic frame when preRender fires.
+  scene.preRender.raiseEvent();
+  assert.deepEqual(readOrder(scene.primitives), [
+    'overlay',
+    'transit',
+    'ais',
+    'flights',
+  ]);
+  for (const set of [overlay, flights, ais, transit]) set.dispose();
+
+  // Without depthTexture, without logarithmicDepthBuffer, or with an
+  // orthographic frustum, GPU icon sets fall back to standard descending drawOrder.
+  for (const overrides of [
+    { context: { depthTexture: false } },
+    { logarithmicDepthBuffer: false },
+    {
+      camera: {
+        positionWC: new Cesium.Cartesian3(2e7, 0, 0),
+        frustum: new Cesium.OrthographicFrustum(),
+      },
+    },
+  ]) {
+    const fallbackScene = Object.assign(fakeScene(), overrides);
+    fallbackScene.primitives = new Cesium.PrimitiveCollection();
+    const { draw: fallbackDraw } = drawOver(fallbackScene);
+    const fOverlay = fallbackDraw.points({ id: 'overlay' });
+    fOverlay.set([dot]);
+    const fFlights = fallbackDraw.icons({
+      id: 'flights',
+      drawOrder: spriteDrawOrder('flights'),
+    });
+    const fAis = fallbackDraw.icons({
+      id: 'ais',
+      blend: 'translucent',
+      drawOrder: spriteDrawOrder('ais'),
+    });
+    const fTransit = fallbackDraw.icons({
+      id: 'transit',
+      blend: 'translucent',
+      drawOrder: spriteDrawOrder('transit'),
+    });
+    fFlights.set([gpuItem]);
+    fAis.set([gpuItem]);
+    fTransit.set([gpuItem]);
+    assert.deepEqual(readOrder(fallbackScene.primitives), [
+      'overlay',
+      'flights',
+      'ais',
+      'transit',
+    ]);
+    for (const set of [fOverlay, fFlights, fAis, fTransit]) set.dispose();
+  }
+});
+
 test('changing an option rebuilds only the kinds that build it in, in their place', () => {
   const scene = fakeScene();
   scene.primitives = new Cesium.PrimitiveCollection();

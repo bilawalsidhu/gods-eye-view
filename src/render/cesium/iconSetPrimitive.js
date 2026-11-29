@@ -422,6 +422,10 @@ void main() {
 
 const FRAGMENT_SHADER = /* glsl */ `
 uniform sampler2D u_atlas;
+#ifdef ICON_GLOBE_DEPTH
+uniform float u_surfaceDepth;
+uniform float u_overDepthBias;
+#endif
 #ifdef ICON_VIEW_SHEETS
 ${VIEW_SHEET_FRAGMENT_GLSL}
 in float v_viewCell;
@@ -451,18 +455,51 @@ void main() {
 #elif defined(TRANSLUCENT)
   if (color.a >= 0.995) discard;
 #endif
+#ifdef ICON_PICK_OUTPUT
+  out_FragColor = v_pickColor;
+#else
   out_FragColor = color;
+#endif
 #ifdef LOG_DEPTH
-  // Over depth: exactly the near plane's depth, written here and not through
-  // czm_writeLogDepth. That function discards a fragment whose interpolated
-  // depth arrives a rounding step under the near plane (the icon drops for a
-  // frame as it moves), and any depth past the near plane is a surface to
-  // Cesium's depth pick: the camera controller then sizes a zoom step from an
-  // icon under the canvas centre, a near plane's distance away, and the wheel
-  // stops zooming. The pick reads a depth of 0 as nothing drawn, and keeps
-  // the depth of the ground under the icon.
-  if (v_overDepth > 0.5) gl_FragDepth = 0.0;
-  else czm_writeLogDepth(v_depthFromNearPlusOne);
+  // Reject rows outside the active camera frustum before applying overDepth.
+  // czm_vertexLogDepth clamps gl_Position.z into [-w, +w] so distant rows
+  // reach the fragment shader; without this frustum gate (matching Cesium's
+  // writeLogDepth cutoff), an over-depth sprite outside the near frustum
+  // draws over closer 3D geometry.
+  if (
+    v_depthFromNearPlusOne <= 0.9999999 ||
+    v_depthFromNearPlusOne > czm_farDepthFromNearPlusOne
+  ) {
+    discard;
+  }
+  if (v_overDepth > 0.5) {
+#ifdef ICON_GLOBE_DEPTH
+    if (u_surfaceDepth > 0.5) {
+      // Surface sprite sets (drawOrder < 0) test against terrain and 3D-tile
+      // depth (czm_globeDepthTexture) with depthMask: false in both render and
+      // pick passes, so closer 3D stations, orbital satellites and
+      // drawOrder >= 0 overlays stay in front, PickDepth / pickPosition never
+      // sees an icon (even immediately after scene.pick), and ascending host
+      // order makes render and pick agree on every pixel over terrain or sky.
+      float gev_own =
+        log2(v_depthFromNearPlusOne) * czm_oneOverLog2FarDepthFromNearPlusOne;
+      float gev_globe = czm_unpackDepth(
+        texture(
+          czm_globeDepthTexture,
+          (gl_FragCoord.xy - czm_viewport.xy) / czm_viewport.zw
+        )
+      );
+      float gev_target = gev_globe > 0.0 ? min(gev_own, gev_globe) : gev_own;
+      gl_FragDepth = clamp(gev_target - u_overDepthBias, 1.0e-5, 1.0);
+    } else {
+      gl_FragDepth = 0.0;
+    }
+#else
+    gl_FragDepth = 0.0;
+#endif
+  } else {
+    czm_writeLogDepth(v_depthFromNearPlusOne);
+  }
 #endif
 }
 `;
@@ -630,9 +667,22 @@ const EARTH_BOUNDS = new Cesium.BoundingSphere(
 );
 
 /**
+ * Small log-depth bias subtracted from an over-depth surface icon's depth so it
+ * clears terrain and 3D-tile noise while staying behind closer 3D models and
+ * orbital satellites, and preserves `SetSpec.drawOrder` stacking (a higher
+ * `drawOrder` gets a slightly larger bias and therefore a smaller depth).
+ * @param {number} [drawOrder=0]
+ * @returns {number}
+ */
+export function overDepthBias(drawOrder = 0) {
+  const rank = Math.min(32, Math.max(1, drawOrder + 16));
+  return rank * 1.5e-6;
+}
+
+/**
  * @param {{ set: object, renderTime: (frameState: object) => Cesium.JulianDate,
  *   requestRender?: () => void, cull?: () => boolean,
- *   translucent?: () => boolean,
+ *   translucent?: () => boolean, drawOrder?: () => number,
  *   pickObject?: (id: string, set: object, primitive: object) => object }} options
  *   `renderTime` gives the instant to draw at (the layer's delayed clock), from
  *   the frame being drawn. `requestRender` asks for a frame when the atlas packs
@@ -641,7 +691,9 @@ const EARTH_BOUNDS = new Cesium.BoundingSphere(
  *   default always). `translucent` says whether every row is drawn in one
  *   alpha-blended pass in the opaque pass, in row order, the last on top, as
  *   Cesium's `BlendOption.TRANSLUCENT` billboards are, in place of an opaque
- *   pass and a translucent one (by default never). `pickObject` builds a row's pick object around the
+ *   pass and a translucent one (by default never). `drawOrder` gives the set's
+ *   `SetSpec.drawOrder` so over-depth layers keep their stacking order against
+ *   the surface depth texture. `pickObject` builds a row's pick object around the
  *   `primitive` drill picks hide it by (by default `{ id, iconSet, meta,
  *   primitive }`). `views` gives the view sheet the set's view rows draw from
  *   (`{image, layout}`, `layout` as `viewLayout` returns; null: none),
@@ -655,6 +707,8 @@ export class IconSetPrimitive {
     cull,
     recede,
     translucent,
+    blend,
+    drawOrder,
     pickObject,
     views,
   }) {
@@ -680,8 +734,14 @@ export class IconSetPrimitive {
     this._recedeResolved = null;
     this._recedeFrame = { active: false, limbM: 1, strength: 0 };
     this._translucent = translucent ?? (() => false);
+    this._blend = blend ?? (() => undefined);
+    this._drawOrder = drawOrder ?? (() => 0);
     this._pickObject = pickObject ?? null;
     this._pickPass = 0;
+    this._hasDepthTexture = false;
+    this._surfaceActive = false;
+    this._surfaceDepth = 0;
+    this._overDepthBias = overDepthBias(0);
     this._stopAtlasListener = requestRender
       ? iconAtlas.onChange(requestRender)
       : null;
@@ -693,6 +753,8 @@ export class IconSetPrimitive {
     this._pickColors = null;
     this._programs = null;
     this._commands = null;
+    this._surfaceCommand = null;
+    this._surfacePickCommand = null;
     this._texture = null;
     // The rows' extras, on WebGL 2 (null until allocated, and on WebGL 1).
     this._extras = null;
@@ -733,18 +795,22 @@ export class IconSetPrimitive {
       u_extras: () => primitive._extras,
       u_cull: () => (primitive._cull() ? 1 : 0),
       u_pickPass: () => primitive._pickPass,
+      u_surfaceDepth: () => primitive._surfaceDepth,
+      u_overDepthBias: () => primitive._overDepthBias,
     };
   }
 
   update(frameState) {
     const set = this.set;
     // Icons are screen overlays, not world surfaces: they stay out of the
-    // offscreen ray picks behind pickFromRay and sampleHeight, so a layer's
-    // ground and mesh probes never hit its own (or another layer's) icons.
+    // offscreen ray picks behind pickFromRay and sampleHeight and out of
+    // depth-only picks (pickPosition / wheel zoom), so ground probes and the
+    // zoom controller always land on the underlying surface, never on an icon.
     if (
       !this.show ||
       !set.show ||
       (!frameState.passes.render && !frameState.passes.pick) ||
+      frameState.passes.depth ||
       frameState.passes.offscreen
     )
       return;
@@ -754,8 +820,21 @@ export class IconSetPrimitive {
     // Nothing to draw from yet: no atlas image packed, no view sheet.
     if (!this._texture && !this._viewEntry) return;
     this._blank = context.defaultTexture;
-    // Read as the commands run, which they do right after this update.
+    // Read by the vertex shader for pick proxies (`v_proxy`) right after update.
     this._pickPass = frameState.passes.pick ? 1 : 0;
+    const drawOrder = this._drawOrder();
+    const blend = this._blend();
+    this._hasDepthTexture = Boolean(context?.depthTexture);
+    const surfaceSet =
+      this._hasDepthTexture &&
+      Boolean(frameState.useLogDepth) &&
+      drawOrder < 0 &&
+      blend !== 'opaque' &&
+      blend !== 'additive';
+    this._surfaceActive = surfaceSet;
+    this._surfaceDepth =
+      surfaceSet && frameState.mode === Cesium.SceneMode.SCENE3D ? 1 : 0;
+    this._overDepthBias = overDepthBias(drawOrder);
     const renderTime = this.renderTime(frameState);
     set.rebase(renderTime);
     if (this._generation !== set.generation) this._allocate(context);
@@ -771,9 +850,15 @@ export class IconSetPrimitive {
         `[iconSetPrimitive] This context addresses ${this._slotCount} icon images; the atlas holds ${iconAtlas.size}, and rows drawing the rest draw nothing`,
       );
     }
-    const commands = this._translucent()
-      ? [this._singleCommand]
-      : this._commands;
+    const commands = surfaceSet
+      ? [
+          frameState.passes.pick
+            ? this._surfacePickCommand
+            : this._surfaceCommand,
+        ]
+      : this._translucent()
+        ? [this._singleCommand]
+        : this._commands;
     for (const command of commands) {
       command.instanceCount = set.count;
       frameState.commandList.push(command);
@@ -785,7 +870,9 @@ export class IconSetPrimitive {
    * commands as they are (`setBlend.js`).
    */
   drawsBlend(blend) {
-    return blend === 'translucent' && this._translucent();
+    return (
+      blend === 'translucent' && (this._translucent() || this._surfaceActive)
+    );
   }
 
   _syncAtlas(context) {
@@ -964,7 +1051,12 @@ export class IconSetPrimitive {
     this._generation = set.generation;
     for (const rows of Object.values(set.dirty)) rows.markAll();
     if (this._commands)
-      for (const command of [...this._commands, this._singleCommand])
+      for (const command of [
+        ...this._commands,
+        this._singleCommand,
+        this._surfaceCommand,
+        this._surfacePickCommand,
+      ])
         command.vertexArray = this._vertexArray;
   }
 
@@ -1126,8 +1218,13 @@ export class IconSetPrimitive {
     this._slotCount = contextIconSlots(context);
     this._slotUniform = this._slots.slice(0, this._slotCount);
     // View sheets are drawn on WebGL 2 only (as the draw port offers them):
-    // on WebGL 1 the shader is as it was without them.
+    // on WebGL 1 the shader is as it was without them. Surface depth lookup
+    // (czm_globeDepthTexture) is compiled in only when the context actually
+    // supports depth textures (so WebGL 1 with EXT_frag_depth but no
+    // WEBGL_depth_texture never links an unbound sampler).
     const viewDefines = context?.webgl2 ? ['ICON_VIEW_SHEETS'] : [];
+    this._hasDepthTexture = Boolean(context?.depthTexture);
+    const depthDefines = this._hasDepthTexture ? ['ICON_GLOBE_DEPTH'] : [];
     const programFor = (pass) =>
       Cesium.ShaderProgram.fromCache({
         context,
@@ -1148,11 +1245,14 @@ export class IconSetPrimitive {
         fragmentShaderSource: new Cesium.ShaderSource({
           defines: [
             ...viewDefines,
+            ...depthDefines,
             ...(pass === 'opaque'
               ? ['OPAQUE']
               : pass === 'translucent'
                 ? ['TRANSLUCENT']
-                : []),
+                : pass === 'surfacePick'
+                  ? ['ICON_PICK_OUTPUT']
+                  : []),
           ],
           sources: [FRAGMENT_SHADER],
         }),
@@ -1162,9 +1262,10 @@ export class IconSetPrimitive {
       opaque: programFor('opaque'),
       translucent: programFor('translucent'),
       single: programFor('single'),
+      surfacePick: programFor('surfacePick'),
     };
     const depthTest = { enabled: true, func: Cesium.DepthFunction.LESS };
-    const command = (pass, program, renderState) =>
+    const command = (pass, program, renderState, extra = {}) =>
       new Cesium.DrawCommand({
         owner: this,
         pass,
@@ -1177,6 +1278,7 @@ export class IconSetPrimitive {
         renderState,
         boundingVolume: EARTH_BOUNDS,
         pickId: 'v_pickColor',
+        ...extra,
       });
     this._commands = [
       command(
@@ -1207,6 +1309,33 @@ export class IconSetPrimitive {
         blending: Cesium.BlendingState.ALPHA_BLEND,
       }),
     );
+    // Surface sprite sets (drawOrder < 0) with depthTexture + log depth draw in
+    // one Pass.OPAQUE command without writing depth in EITHER render or pick
+    // passes: PickDepth never sees an icon (even right after scene.pick),
+    // closer orbital 3D models and satellites stay in front, and ascending
+    // orderHosts stacking makes render and pick agree over both terrain and
+    // empty sky. Setting pickId: undefined on the surface pick command bypasses
+    // Cesium's DerivedCommand.getPickRenderState (which would force depthMask).
+    this._surfaceCommand = command(
+      Cesium.Pass.OPAQUE,
+      this._programs.single,
+      Cesium.RenderState.fromCache({
+        depthTest: { enabled: true, func: Cesium.DepthFunction.LESS_OR_EQUAL },
+        depthMask: false,
+        blending: Cesium.BlendingState.ALPHA_BLEND,
+      }),
+      { pickId: undefined },
+    );
+    this._surfacePickCommand = command(
+      Cesium.Pass.OPAQUE,
+      this._programs.surfacePick,
+      Cesium.RenderState.fromCache({
+        depthTest: { enabled: true, func: Cesium.DepthFunction.LESS_OR_EQUAL },
+        depthMask: false,
+        blending: Cesium.BlendingState.DISABLED,
+      }),
+      { pickId: undefined, pickOnly: true },
+    );
   }
 
   _destroyBuffers() {
@@ -1228,6 +1357,7 @@ export class IconSetPrimitive {
     this._programs?.opaque.destroy();
     this._programs?.translucent.destroy();
     this._programs?.single.destroy();
+    this._programs?.surfacePick.destroy();
     this._releaseAtlas();
     // The set outlives its renderer: release only the pick ids this one made.
     const set = this.set;
