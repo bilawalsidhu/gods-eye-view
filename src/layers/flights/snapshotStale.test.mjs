@@ -21,6 +21,9 @@ function stub(overrides = {}) {
 
 function harness({
   ground = () => null,
+  rendering = {},
+  tracking = {},
+  floor = {},
   realRecords = false,
   placement = null,
 }) {
@@ -31,6 +34,7 @@ function harness({
     cachedGroundFloor: ground,
     floorAltitudeM: (altitude) => altitude,
     GROUND_FLOOR_LIFT_M: 0.5,
+    ...floor,
   });
   const services = stub({
     camera: stub(),
@@ -55,7 +59,7 @@ function harness({
   flightState._trackedIcao = ICAO;
   flightState._positionHistory.set(ICAO, history);
   const parts = {
-    rendering: stub({ _modelOwnsVisual: () => false }),
+    rendering: stub({ _modelOwnsVisual: () => false, ...rendering }),
     icons: stub({
       _iconIds: () => [...iconIds],
       _addIcon: (id) => iconIds.add(id),
@@ -88,6 +92,7 @@ function harness({
       _militaryLayerSuppresses: () => false,
       _appendTrailFix: (position, epochMs, options) =>
         appended.push({ position, epochMs, options }),
+      ...tracking,
     }),
     motion: parts.motion,
     icons: parts.icons,
@@ -357,4 +362,38 @@ test('the placement callback is told the accepted fix again while a jump is held
     [again.timeMs, again.lat, again.lon, again.speedMps, again.courseDeg],
     [first.timeMs, first.lat, first.lon, first.speedMps, first.courseDeg],
   );
+});
+
+test("a poll puts the tracked history in its floor batch, samples it with the history's reports, then re-floors it", () => {
+  const steps = [];
+  const trailPoint = { lat: 38.2, lon: -122.6 };
+  const coldPoint = { lat: 38.3, lon: -122.6 };
+  const onMissed = () => {};
+  const onRefused = () => {};
+  const h = harness({
+    floor: { warmGroundFloor: (points) => steps.push(['warm', points]) },
+    rendering: {
+      _sampleMeshFloor: (points, viewerLat, viewerLon, reports) =>
+        steps.push(['sample', points, reports]),
+    },
+    tracking: {
+      _floorBatch: (points) => ({
+        warm: [...points, coldPoint],
+        mesh: [trailPoint, ...points],
+        onMissed,
+        onRefused,
+      }),
+      _refloorTrail: (...given) => steps.push(['refloor', given]),
+    },
+  });
+  h.poll(lightAircraft(36.4, 63), Date.UTC(2026, 10, 9, 20, 0));
+  assert.deepEqual(
+    steps.map(([step]) => step),
+    ['warm', 'sample', 'refloor'],
+  );
+  assert.ok(steps[0][1].includes(coldPoint));
+  assert.equal(steps[1][1][0], trailPoint);
+  assert.equal(steps[1][2].onMissed, onMissed);
+  assert.equal(steps[1][2].onRefused, onRefused);
+  assert.deepEqual(steps[2][1], []);
 });

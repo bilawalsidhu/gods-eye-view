@@ -20,7 +20,6 @@ import {
   orbitalBaseFovRad,
   orbitalMaxZoom,
   previousOrbitalZoom,
-  sensorStripFraction,
   sensorSwathZoom,
   wheelZoomStep,
   zoomSettleHolding,
@@ -50,6 +49,12 @@ import {
   orbitalEyePosition,
   switchOrbitalSatellite,
 } from './cockpitOrbitalSatellites.js';
+import {
+  currentOrbitalBands,
+  startOrbitalSwath,
+  stopOrbitalSwath,
+  tickOrbitalSwath,
+} from './cockpitOrbitalSwath.js';
 import {
   COCKPIT_CONTEXT_UPDATE_MS,
   COCKPIT_HUD_UPDATE_MS,
@@ -102,7 +107,6 @@ export function beginOrbital() {
     // card shown in place of the entry it rides; null otherwise.
     mountCard: null,
     altitudeM: null,
-    verticalFov: null,
     lastBriefMs: 0,
     lookTarget: { ...NADIR_LOOK },
     lookView: { ...NADIR_LOOK },
@@ -111,6 +115,8 @@ export function beginOrbital() {
     // lookup lands, then a place or null (nothing named there).
     place: undefined,
     placeTracker: null,
+    // The Swath and Reach drawn on the ground (src/ui/cockpitOrbitalSwath.js).
+    swath: null,
   };
   state.placeTracker = createPlaceTracker({
     lookup: this.services.placeBelow,
@@ -122,12 +128,14 @@ export function beginOrbital() {
     },
   });
   this.orbital = state;
+  startOrbitalSwath.call(this);
 }
 
 /** End the orbital session: restore the field of view and clear the HUD. */
 export function endOrbital() {
   const state = this.orbital;
   if (!state) return;
+  stopOrbitalSwath.call(this);
   this.orbital = null;
   state.placeTracker?.reset();
   // The renderer's own field of view again, following the view's shape.
@@ -240,7 +248,6 @@ function applyFov(state, altitudeM, nowMs) {
     state.transition = null;
     reading.transition = IDLE_TRANSITION;
   }
-  state.verticalFov = reading.fov;
   cameraOf(this.viewer).setFov({ vertical: reading.fov });
   return reading;
 }
@@ -388,6 +395,7 @@ export function updateOrbital(nowMs) {
     },
   });
   this.lastSubjectInfo = info;
+  tickOrbitalSwath.call(this, info, nowMs);
   if (
     zoomStepping ||
     cockpitUiUpdateDue(nowMs, this.lastHudUpdateMs, COCKPIT_HUD_UPDATE_MS)
@@ -506,13 +514,13 @@ export function publishOrbitalView(info, transition = IDLE_TRANSITION) {
   const aspect = viewAspect(this.viewer);
   const settledFov = fovForZoom(orbitalBaseFovRad(info.altitudeM), state.zoom);
   const footprintKm = footprintWidthKm(info.altitudeM, settledFov, aspect);
-  // The strip is drawn over the picture, so it follows the view as a step
-  // zooms (republished every frame then), not the step it is heading for.
-  const shownKm = Number.isFinite(state.verticalFov)
-    ? footprintWidthKm(info.altitudeM, state.verticalFov, aspect)
-    : footprintKm;
   const maxZoom = orbitalMaxZoomFor.call(this, info);
-  const swathKm = sensorSwathKm(info);
+  // The SENSOR step frames the narrowest standard swath; the readout gives
+  // the standard mode's, the Swath drawn on the ground.
+  const zoomSwathKm = sensorSwathKm(info);
+  const bands = currentOrbitalBands.call(this, info);
+  const swathKm = bands?.swathKm ?? zoomSwathKm;
+  const reachKm = bands?.reachKm ?? null;
   const trackUp = Number.isFinite(info.groundTrackDeg);
   // A ground focus sets the tilt; otherwise the look target does.
   const tilt = focus
@@ -562,24 +570,35 @@ export function publishOrbitalView(info, transition = IDLE_TRANSITION) {
     zoomSteps: ORBITAL_ZOOM_LADDER.filter((step) => step <= maxZoom),
     maxZoom,
     footprintKm: offset || mount !== null ? null : footprintKm,
-    // The imaging sensor's swath, drawn to scale; null without one. The
-    // SENSOR step's zoom is null when the swath lies outside 1x..maxZoom.
-    // Looking past the limb there is no ground for it to cover: no sensor.
+    // The imaging sensor's Swath and Reach, as drawn on the ground
+    // (src/ui/cockpitOrbitalSwath.js); null with neither (a sensor with a
+    // Reach and no published swath has a null `swathKm`). `~` marks a
+    // value no source confirmed (`swathApprox`, `reachApprox`); `reachKm`
+    // is the Reach's furthest ground distance from the track, on
+    // `reachSide`. The SENSOR step's zoom is null when the narrowest swath
+    // lies outside 1x..maxZoom; `zoomMode` names its mode when that is not
+    // the standard one. Looking past the limb there is no ground for it to
+    // cover: no sensor.
     sensor:
-      swathKm === null || !seesEarth || mount !== null
+      (swathKm === null && reachKm === null) || !seesEarth || mount !== null
         ? null
         : {
             label: info.sensor?.label ?? null,
             swathKm,
-            // Off nadir the view and the swath widen alike: the strip
-            // keeps its share of the frame. No strip where it would
-            // mislead: a geostationary view has no ground track to run
-            // along, and a SAR images to one side of nadir, not under it.
-            stripFraction:
-              trackUp && info.sensor?.type !== 'SAR'
-                ? sensorStripFraction(swathKm, shownKm)
-                : null,
-            zoom: sensorSwathZoom(info.altitudeM, swathKm, aspect, maxZoom),
+            swathApprox:
+              info.sensor?.swathConfirmed !== true ||
+              unverifiedField(info.sensor, 'standardMode'),
+            reachKm,
+            reachSide: bands?.reachSide ?? null,
+            reachApprox: unverifiedField(
+              info.sensor,
+              info.sensor?.imagingMode === 'side_looking_sar'
+                ? 'incidenceDeg'
+                : 'maxOffNadirDeg',
+            ),
+            tasked: bands?.tasked === true,
+            zoomMode: sensorZoomMode(info.sensor, swathKm),
+            zoom: sensorSwathZoom(info.altitudeM, zoomSwathKm, aspect, maxZoom),
           },
     transition: { ...transition },
     look: {
@@ -772,10 +791,37 @@ export function onOrbitalWheel(event) {
   return changed;
 }
 
-/** The sensor swath the view draws and the SENSOR step targets, km, or null. */
+/** The narrowest standard swath, which the SENSOR step frames, km, or null. */
 function sensorSwathKm(info) {
   const swathKm = info?.sensor?.narrowestSwathKm;
   return Number.isFinite(swathKm) && swathKm > 0 ? swathKm : null;
+}
+
+/**
+ * Whether the sensor pack names `field` itself as unverified for this
+ * sensor: the note is the field's name, alone or followed by `(why)` or by
+ * how the value was converted or derived. A note on a part of it
+ * (`standardMode incidence (...)`) does not count.
+ */
+function unverifiedField(sensor, field) {
+  return (sensor?.unverified ?? []).some(
+    (note) =>
+      note === field ||
+      [' (', ' converted ', ' derived '].some((tail) =>
+        note.startsWith(`${field}${tail}`),
+      ),
+  );
+}
+
+/**
+ * The SENSOR step's own mode (`Stripmap (SM)` of `C-SAR · Stripmap (SM)`)
+ * when it frames a narrower swath than the standard mode's, else null.
+ */
+function sensorZoomMode(sensor, standardKm) {
+  const narrowKm = sensor?.narrowestSwathKm;
+  if (!Number.isFinite(narrowKm) || narrowKm === standardKm) return null;
+  const name = sensor.modes?.find((mode) => mode.swathKm === narrowKm)?.name;
+  return name ? name.split(' · ').at(-1) : null;
 }
 
 /**
