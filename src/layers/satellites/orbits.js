@@ -120,8 +120,10 @@ export function createOrbits({ state: layerState, services, parts, source }) {
 
   /**
    * Compute full orbital path as ECEF `{x, y, z}` positions, metres.
-   * Local chord refinement over `±220 s` (`<= 2.5 s` steps, `< 7 m` sag vs
-   * `~260 m` under 1° geodesic steps) keeps close-up station views smooth.
+   * Local chord refinement uses `<= 0.25 s` steps over `±20 s` (`< 0.07 m`
+   * sag, sub-pixel even at 100 m close-up) nested inside `<= 2.5 s` steps over
+   * `±220 s` (`< 7 m` sag vs `~260 m` under 1° geodesic steps) so close-up
+   * orbit rings stay dead-center through the satellite.
    * When `centered` is true, samples `[-period/2, +period/2]` so the curve
    * passes seamlessly through `t = 0` and places the tiny J2 nodal precession
    * seam on the opposite side of Earth. When false (default, for launch
@@ -135,11 +137,21 @@ export function createOrbits({ state: layerState, services, parts, source }) {
     const stepSec = periodSec / ORBIT_PATH_STEPS;
     const nearWindowSec = Math.min(220, halfPeriodSec * 0.4);
     const fineStepSec = Math.min(stepSec, 2.5);
+    const ultraFineWindowSec = Math.min(20, nearWindowSec * 0.5);
+    const ultraFineStepSec = Math.min(fineStepSec, 0.25);
     const offsets = [];
     if (centered) {
       for (let s = -halfPeriodSec; s < -nearWindowSec; s += stepSec)
         offsets.push(s);
-      for (let s = -nearWindowSec; s < nearWindowSec; s += fineStepSec)
+      for (let s = -nearWindowSec; s < -ultraFineWindowSec; s += fineStepSec)
+        offsets.push(s);
+      for (
+        let s = -ultraFineWindowSec;
+        s < ultraFineWindowSec;
+        s += ultraFineStepSec
+      )
+        offsets.push(s);
+      for (let s = ultraFineWindowSec; s < nearWindowSec; s += fineStepSec)
         offsets.push(s);
       for (let s = nearWindowSec; s < halfPeriodSec; s += stepSec)
         offsets.push(s);

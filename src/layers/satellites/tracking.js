@@ -294,32 +294,41 @@ export function createTracking({ state: layerState, services, parts, source }) {
       // together so voice never narrates a fix the card has already replaced.
       _refreshTrackedSubjectContext();
       if (clusterChanged) parts.labels._syncIssOverlay();
-      const name = sat.name?.trim() || `SAT-${layerState._trackedNorad}`;
-      const altitudeText = `${Math.round(pos.altitude / 1000)} km · NORAD ${layerState._trackedNorad}`;
-      const labelWidthPx =
-        Math.max(name.length, altitudeText.length) * 7.8 + 20;
-      const labelHeightPx = 2 * 13 + 12;
-      const trackedPointDiameterPx = 14 + 4; // point plus its 2 px outline on both sides
-      // Exact SGP4 frame cache only: dot, host readout, camera, and focus rectangle all
-      // share one epoch, avoiding a second propagation phase and its old jitter.
-      parts.rendering._publishTrackedFocus({
-        ownerLayer: 'satellites',
-        id: layerState._trackedNorad,
-        displayPosition: layerState._trackedFrameCartesian,
-        widthPx: Math.max(trackedPointDiameterPx, Math.min(260, labelWidthPx)),
-        // Union of the 14 px point and the two-line label shifted 18 px upward.
-        heightPx: trackedPointDiameterPx + 18 + labelHeightPx,
-      });
+      if (!parts.rendering._trackedDrawnPosition?.()) {
+        _publishTrackedFocusAt(layerState._trackedFrameCartesian);
+      }
     }
     return layerState._trackedFrameGeo;
+  }
+
+  /** Publish the tracked focus rectangle at the exact drawn ECEF position. */
+  function _publishTrackedFocusAt(displayPosition = _trackedDisplayCached()) {
+    if (layerState._trackedNorad === null || !displayPosition) return;
+    const sat = layerState._catalog.get(layerState._trackedNorad);
+    const pos = layerState._trackedFrameGeo;
+    if (!sat || !pos) return;
+    const name = sat.name?.trim() || `SAT-${layerState._trackedNorad}`;
+    const altitudeText = `${Math.round(pos.altitude / 1000)} km · NORAD ${layerState._trackedNorad}`;
+    const labelWidthPx = Math.max(name.length, altitudeText.length) * 7.8 + 20;
+    const labelHeightPx = 2 * 13 + 12;
+    const trackedPointDiameterPx = 14 + 4; // point plus its 2 px outline on both sides
+    parts.rendering._publishTrackedFocus({
+      ownerLayer: 'satellites',
+      id: layerState._trackedNorad,
+      displayPosition,
+      widthPx: Math.max(trackedPointDiameterPx, Math.min(260, labelWidthPx)),
+      // Union of the 14 px point and the two-line label shifted 18 px upward.
+      heightPx: trackedPointDiameterPx + 18 + labelHeightPx,
+    });
   }
 
   /** Cached ECEF display point only; never propagates a fresh SGP4 sample. */
 
   function _trackedDisplayCached() {
-    return layerState._trackedFrameGeo
-      ? layerState._trackedFrameCartesian
-      : null;
+    return (
+      parts.rendering._trackedDrawnPosition?.() ??
+      (layerState._trackedFrameGeo ? layerState._trackedFrameCartesian : null)
+    );
   }
 
   /**
@@ -657,6 +666,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
     // fast mover (autodetect), as the tracked entity had; no close-range
     // rules at orbital distances. The carrier is what the tracked card reads
     // (its entity record).
+    const minRange = !modelFor(parts, noradId) ? 500 : undefined;
     layerState._followTarget = entityFollowTarget(layerState._trackedEntity, {
       position: () => {
         layerState._trackedCameraReadFrame =
@@ -665,6 +675,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
       },
       frame: 'autodetect',
       viewFrom,
+      ...(minRange > 0 ? { minRange } : {}),
     });
     // The one selection: any other layer's selected thing lets go.
     claimSelection('satellites', noradId, {
@@ -682,6 +693,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
     _cancelPendingTrackingRestore,
     _clearTracking,
     _getTrackedFramePosition,
+    _publishTrackedFocusAt,
     _trackedDisplayCached,
     _contextSubjectMetadata,
     _reconcileTrackedSubjectContext,

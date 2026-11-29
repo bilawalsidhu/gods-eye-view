@@ -20,6 +20,7 @@ import {
 } from './stationModel.js';
 import {
   ISS_MODEL_LOCAL_AXES,
+  ORBIT_CLOSE_ALPHA_FLOOR,
   POINT_STYLES,
   TRACKED_ORBIT_COLOR,
 } from './policy.js';
@@ -164,6 +165,8 @@ function fixture(t) {
     state,
     parts,
     model,
+    camera,
+    draw,
     updates,
     stationPos,
     strangerPos,
@@ -410,10 +413,11 @@ test('turning the layer off, or a while undrawn, releases the model; the next ap
   assert.equal(f.drawn(STATION).displayRange, undefined);
 });
 
-test('within its range the model stands in for the dots and hides the ring; beyond it the dots draw', async (t) => {
+test('within its range the model stands in for the dots and dims the ring; beyond it the dots draw', async (t) => {
   const f = fixture(t);
   await f.load();
   f.parts.rendering._showOrbitPath(STATION, TRACKED_ORBIT_COLOR);
+  const fullRingAlpha = f.ring(STATION).style.color[3];
   f.cameraAt(20_000);
   f.tick();
   assert.equal(f.modelItem().show, true);
@@ -434,8 +438,14 @@ test('within its range the model stands in for the dots and hides the ring; beyo
   assert.equal(f.model._standsInFor(STRANGER), false);
   assert.equal(
     f.ring(STATION).show,
-    false,
-    'the ring runs off the model up close',
+    true,
+    'the ring stays visible up close as a dimmed tether',
+  );
+  assert.ok(
+    Math.abs(
+      f.ring(STATION).style.color[3] - fullRingAlpha * ORBIT_CLOSE_ALPHA_FLOOR,
+    ) < 1e-6,
+    `ring dims to persistent close-up floor (got ${f.ring(STATION).style.color[3]})`,
   );
   assert.ok(f.model._visualPosition(), 'the card anchors on the model');
   assert.ok(f.model._cardClearPx() > 0);
@@ -455,18 +465,28 @@ test('within its range the model stands in for the dots and hides the ring; beyo
   assert.equal(f.model._visualPosition(), null);
   assert.deepEqual(f.drawn(STATION).displayRange, FAR_RANGE);
   assert.equal(f.ring(STATION).show, true, "back to the layer's orbit toggle");
+  assert.ok(
+    Math.abs(f.ring(STATION).style.color[3] - fullRingAlpha) < 1e-6,
+    'ring returns to full opacity beyond close-up band',
+  );
 });
 
-test('the dots and the ring come back when the model may not show, and on destroy', async (t) => {
+test('the dots and full ring opacity come back when the model may not show, and on destroy', async (t) => {
   const f = fixture(t);
   await f.load();
   f.parts.rendering._showOrbitPath(STATION, TRACKED_ORBIT_COLOR);
+  const fullRingAlpha = f.ring(STATION).style.color[3];
   f.track(COMPANION, f.stationPos);
   f.cameraAt(20_000);
   f.tick();
   assert.deepEqual(f.drawn(STATION).displayRange, FAR_RANGE);
   assert.deepEqual(f.trackedDot().displayRange, FAR_RANGE);
-  assert.equal(f.ring(STATION).show, false);
+  assert.equal(f.ring(STATION).show, true);
+  assert.ok(
+    Math.abs(
+      f.ring(STATION).style.color[3] - fullRingAlpha * ORBIT_CLOSE_ALPHA_FLOOR,
+    ) < 1e-6,
+  );
   // Points off: the model may not show, so every dot draws at any distance.
   f.state._params.showPoints = false;
   f.tick();
@@ -476,6 +496,7 @@ test('the dots and the ring come back when the model may not show, and on destro
   assert.equal(f.trackedDot().displayRange, undefined);
   assert.equal(f.model._standsInFor(COMPANION), false);
   assert.equal(f.ring(STATION).show, true);
+  assert.ok(Math.abs(f.ring(STATION).style.color[3] - fullRingAlpha) < 1e-6);
   // Points on again: handed over again.
   f.state._params.showPoints = true;
   f.tick();
@@ -483,7 +504,12 @@ test('the dots and the ring come back when the model may not show, and on destro
   assert.deepEqual(f.drawn(STATION).displayRange, FAR_RANGE);
   assert.deepEqual(f.drawn(COMPANION).displayRange, FAR_RANGE);
   assert.deepEqual(f.trackedDot().displayRange, FAR_RANGE);
-  assert.equal(f.ring(STATION).show, false);
+  assert.equal(f.ring(STATION).show, true);
+  assert.ok(
+    Math.abs(
+      f.ring(STATION).style.color[3] - fullRingAlpha * ORBIT_CLOSE_ALPHA_FLOOR,
+    ) < 1e-6,
+  );
   // Destroyed: the model leaves the scene and the dots are given back.
   f.model._destroyStationModel();
   f.parts.rendering._flushPoints();
@@ -492,6 +518,7 @@ test('the dots and the ring come back when the model may not show, and on destro
   assert.equal(f.drawn(COMPANION).displayRange, undefined);
   assert.equal(f.trackedDot().displayRange, undefined);
   assert.equal(f.ring(STATION).show, true);
+  assert.ok(Math.abs(f.ring(STATION).style.color[3] - fullRingAlpha) < 1e-6);
   assert.equal(f.model._visualPosition(), null);
 });
 
@@ -543,20 +570,33 @@ test('station model ramps minPixelSize smoothly from dot size and fades dot & or
   f.tick();
   assert.ok(Math.abs(f.modelItem().minPixelSize - 64) < 1e-9);
   const fullRingAlpha = f.ring(STATION).style.color[3];
+  const floorAlpha = fullRingAlpha * ORBIT_CLOSE_ALPHA_FLOOR;
   // At 50 km (inside orbit ring fade band [22.5 km, 70 km]):
-  // ring is still shown with reduced alpha instead of popping off at 50 km.
+  // ring stays shown with intermediate dimmed alpha above the close-up floor.
   f.cameraAt(50_000);
   f.tick();
   const fadingRing = f.ring(STATION);
   assert.equal(fadingRing.show, true);
   assert.ok(
-    fadingRing.style.color[3] > 0 && fadingRing.style.color[3] < fullRingAlpha,
-    `orbit ring smoothly dimmed (${fadingRing.style.color[3]} vs ${fullRingAlpha})`,
+    fadingRing.style.color[3] > floorAlpha &&
+      fadingRing.style.color[3] < fullRingAlpha,
+    `orbit ring smoothly dimmed (${fadingRing.style.color[3]} between ${floorAlpha} and ${fullRingAlpha})`,
   );
-  // At 20 km (below 22.5 km): ring hides completely.
+  // At 20 km and 300 m (below 22.5 km): ring stays visible at the persistent ~20% opacity floor.
   f.cameraAt(20_000);
   f.tick();
-  assert.equal(f.ring(STATION).show, false);
+  assert.equal(f.ring(STATION).show, true);
+  assert.ok(
+    Math.abs(f.ring(STATION).style.color[3] - floorAlpha) < 1e-6,
+    `ring holds persistent floor ${floorAlpha} at 20 km (got ${f.ring(STATION).style.color[3]})`,
+  );
+  f.cameraAt(300);
+  f.tick();
+  assert.equal(f.ring(STATION).show, true);
+  assert.ok(
+    Math.abs(f.ring(STATION).style.color[3] - floorAlpha) < 1e-6,
+    `ring holds persistent floor ${floorAlpha} at 300 m (got ${f.ring(STATION).style.color[3]})`,
+  );
   // Zooming back out to 100 km restores full orbit ring alpha and show=true.
   f.cameraAt(100_000);
   f.tick();
@@ -567,7 +607,7 @@ test('station model ramps minPixelSize smoothly from dot size and fades dot & or
   );
 });
 
-test('computeOrbitPath supports centered seamless station rings and t=0 launch rings', () => {
+test('computeOrbitPath supports centered seamless station rings with 0.25 s near chords and t=0 launch rings', () => {
   const orbits = createOrbits({ state: {}, services: {}, parts: {} });
   const refDate = new Date(AT_MS);
   const issNow = ecef(ISS, AT_MS);
@@ -592,9 +632,10 @@ test('computeOrbitPath supports centered seamless station rings and t=0 launch r
     `nearest vertex (${bestIdx}/${centered.length}) is interior, away from the antipodal seam`,
   );
   assert.ok(
-    bestDist < 10_000,
-    `passes right through the satellite (nearest vertex ${bestDist.toFixed(1)} m away)`,
+    bestDist < 1,
+    `passes right through the satellite at t=0 (nearest vertex ${bestDist.toFixed(3)} m away)`,
   );
+  // Ultra-fine inner window (±20 s at 0.25 s steps ≈ 1.9 km chords -> < 0.08 m sag).
   for (let i = bestIdx - 5; i <= bestIdx + 5; i++) {
     const seg = Math.hypot(
       centered[i + 1].x - centered[i].x,
@@ -602,10 +643,50 @@ test('computeOrbitPath supports centered seamless station rings and t=0 launch r
       centered[i + 1].z - centered[i].z,
     );
     assert.ok(
-      seg > 10_000 && seg < 25_000,
-      `fine continuous chord near station (${(seg / 1000).toFixed(1)} km)`,
+      seg > 1_000 && seg < 2_600,
+      `ultra-fine 0.25 s chord near station (${(seg / 1000).toFixed(2)} km)`,
     );
   }
+  // Check exact midpoint sagitta after GMST Earth rotation at t = +8.125 s
+  // (midpoint between the +8.00 s and +8.25 s vertices, right before close rebake).
+  const offsetMs = 8_125;
+  const liveAtMid = ecef(ISS, AT_MS + offsetMs);
+  const idx8 = bestIdx + 32; // +8.00 s at 0.25 s spacing
+  const angle = -(gstime(new Date(AT_MS + offsetMs)) - gstime(refDate));
+  const cosA = Math.cos(angle);
+  const sinA = Math.sin(angle);
+  const rot = (p) => ({
+    x: cosA * p.x - sinA * p.y,
+    y: sinA * p.x + cosA * p.y,
+    z: p.z,
+  });
+  const p0 = rot(centered[idx8]);
+  const p1 = rot(centered[idx8 + 1]);
+  const chordMid = {
+    x: (p0.x + p1.x) * 0.5,
+    y: (p0.y + p1.y) * 0.5,
+    z: (p0.z + p1.z) * 0.5,
+  };
+  const sagM = Math.hypot(
+    chordMid.x - liveAtMid.x,
+    chordMid.y - liveAtMid.y,
+    chordMid.z - liveAtMid.z,
+  );
+  assert.ok(
+    sagM < 0.15,
+    `rotated 0.25 s chord midpoint at +8.125 s stays sub-pixel (${sagM.toFixed(4)} m)`,
+  );
+  // Outside ±20 s (inside ±220 s): 2.5 s mid-range chords (~19 km).
+  const midIdx = bestIdx + 90;
+  const midSeg = Math.hypot(
+    centered[midIdx + 1].x - centered[midIdx].x,
+    centered[midIdx + 1].y - centered[midIdx].y,
+    centered[midIdx + 1].z - centered[midIdx].z,
+  );
+  assert.ok(
+    midSeg > 10_000 && midSeg < 25_000,
+    `mid-window 2.5 s chord outside ±20 s (${(midSeg / 1000).toFixed(1)} km)`,
+  );
 
   // Default non-centered mode (used by launches): path[0] stays at t=0.
   const uncentered = orbits.computeOrbitPath(ISS, refDate);
@@ -759,7 +840,7 @@ test('leaving close-up fade band while Cockpit holds ring resets station alpha s
   );
 });
 
-test('close-up station orbit ring rotates every frame within 2x orbitHideM instead of stepping at 1 Hz', async (t) => {
+test('close-up station orbit ring rotates every frame all the way into 300 m close-up instead of stepping at 1 Hz', async (t) => {
   const f = fixture(t);
   await f.load();
   f.parts.rendering._showOrbitPath(STATION, TRACKED_ORBIT_COLOR);
@@ -767,7 +848,7 @@ test('close-up station orbit ring rotates every frame within 2x orbitHideM inste
   f.state._lastRingRotation = Date.now();
   let worldMs = AT_MS;
   f.state.now = () => worldMs;
-  f.cameraAt(35_000);
+  f.cameraAt(300);
   f.tick();
   const pos0 = Array.from(f.ring(STATION).positions.slice(0, 3));
   // Advance world time by 200 ms (well under RING_ROTATION_MS = 1000 ms).
@@ -781,7 +862,7 @@ test('close-up station orbit ring rotates every frame within 2x orbitHideM inste
   );
   assert.ok(
     moved > 10,
-    `close-up ring rotated smoothly on frame tick (moved ${moved.toFixed(1)} m)`,
+    `300 m close-up ring rotated smoothly on frame tick (moved ${moved.toFixed(1)} m)`,
   );
 });
 
@@ -836,4 +917,176 @@ test('stationMinPixelSize matches per-station dot size and docked companions fad
     Math.abs(companionAlpha - expectedAlpha) < 0.02,
     `companion alpha (${companionAlpha.toFixed(3)}) matches stationDotFadeAlpha (${expectedAlpha.toFixed(3)})`,
   );
+});
+
+test('stationHandoff override uses exact far range, suppresses dots at <= maxDistanceM, and scales minPixelSize by drawingPixelRatio', async (t) => {
+  const f = fixture(t);
+  // Retina 2x drawing buffer over 1000 CSS px viewport.
+  f.state._viewer.canvas.height = 2000;
+  f.state._viewer.canvas.clientHeight = 1000;
+  f.parts.stationHandoff = (noradId) =>
+    noradId === STATION ? { px: 51, ownsDots: true } : null;
+  await f.load();
+
+  // Just inside MAX_M: exactFarRange [MAX_M, MAX_VALUE], dot alpha 0, minPixelSize ≈ 51 * 2 = 102 drawing px.
+  f.cameraAt(MAX_M - 1);
+  f.tick();
+  assert.deepEqual(f.parts.rendering._pointDisplayRange(STATION), [
+    MAX_M,
+    Number.MAX_VALUE,
+  ]);
+  assert.equal(f.drawn(STATION).color[3], 0);
+  assert.equal(f.drawn(COMPANION).color[3], 0);
+  assert.ok(
+    Math.abs(f.modelItem().minPixelSize - 102) < 0.01,
+    `Retina 2x minPixelSize ≈ 51 * 2 = 102 (got ${f.modelItem().minPixelSize})`,
+  );
+  // Card clearance stays in CSS pixels (full 51 CSS px diameter -> 24 px anchorRadiusPx, not doubled).
+  const clearPx = f.model._cardClearPx();
+  assert.ok(
+    clearPx >= 50 && clearPx <= 52,
+    `card clearance stays in CSS px (~51, got ${clearPx})`,
+  );
+  // Keep model opaque (no alpha tint shader recompile) so far-field sprites crossfade cleanly on top.
+  assert.equal(f.modelItem().alpha, undefined);
+
+  // Just outside MAX_M: dot alpha immediately returns to 1 (no 0.85x overlap band).
+  f.cameraAt(MAX_M + 1_000);
+  f.tick();
+  assert.equal(f.drawn(STATION).color[3], 1);
+  assert.equal(f.drawn(COMPANION).color[3], 1);
+});
+
+test('tracked non-station satellite stays welded to the follow camera drawn instant and rotates/fades its orbit ring smoothly', async (t) => {
+  const f = fixture(t);
+  await f.load();
+  const SAT = 36508;
+  const CRYOSAT = twoline2satrec(
+    '1 36508U 10013A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927',
+    '2 36508  92.0282 140.1234 0012345 120.0000 240.0000 14.52125391563537',
+  );
+  let worldMs = AT_MS;
+  f.state.now = () => worldMs;
+  const pPrev = ecef(CRYOSAT, worldMs);
+  const pNext = ecef(CRYOSAT, worldMs + 100);
+  f.state._catalog.set(SAT, {
+    satrec: CRYOSAT,
+    group: 'imaging',
+    name: 'CRYOSAT 2',
+  });
+  f.parts.rendering._addPoint(SAT, pPrev, POINT_STYLES.visual);
+  f.state._trackedNorad = SAT;
+  f.state._trackedFrameGeo = {
+    longitude: 0,
+    latitude: 0,
+    altitude: 720_000,
+    atMs: worldMs,
+  };
+  f.state._trackedFrameCartesian = { ...pPrev };
+  f.parts.rendering._addTrackedEntity({
+    position: () => f.state._trackedFrameCartesian,
+    color: POINT_STYLES.visual.color,
+  });
+  const focusPublished = [];
+  f.parts.tracking._publishTrackedFocusAt = (pos) =>
+    focusPublished.push({ ...pos });
+  // Simulate trailing resample advancing _trackedFrameCartesian to t(N) = pNext.
+  f.parts.tracking._getTrackedFramePosition = () => {
+    worldMs += 100;
+    f.state._trackedFrameGeo = {
+      longitude: 0,
+      latitude: 0,
+      altitude: 720_000,
+      atMs: worldMs,
+    };
+    f.state._trackedFrameCartesian.x = pNext.x;
+    f.state._trackedFrameCartesian.y = pNext.y;
+    f.state._trackedFrameCartesian.z = pNext.z;
+    f.state._trackedFrameNumber = f.parts.rendering._drawnFrameNumber();
+    return f.state._trackedFrameGeo;
+  };
+  // Follow camera read pPrev on the previous frame; now tick runs!
+  f.state._trackedFrameNumber = f.parts.rendering._drawnFrameNumber();
+  f.state._trackedCameraReadFrame = f.parts.rendering._drawnFrameNumber();
+  f.parts.rendering._showOrbitPath(SAT, TRACKED_ORBIT_COLOR);
+  f.state._lastRingRotation = Date.now();
+  // Place camera 20 km from Cryosat (inside smooth 2000 km & close-up fade [35 km, 10 km]).
+  const dirLen = Math.hypot(pPrev.x, pPrev.y, pPrev.z);
+  f.camera.setPose({
+    position: {
+      x: pPrev.x + (pPrev.x / dirLen) * 20_000,
+      y: pPrev.y + (pPrev.y / dirLen) * 20_000,
+      z: pPrev.z + (pPrev.z / dirLen) * 20_000,
+    },
+    fovy: Math.PI / 3,
+  });
+
+  f.tick();
+
+  // Drawn tracked dot, hidden catalog point, and focus target MUST all match pPrev (NOT pNext!).
+  const drawnPos = f.parts.rendering._trackedDrawnPosition();
+  const pointPos = f.parts.rendering._pointPosition(SAT);
+  assert.deepEqual(
+    drawnPos,
+    pPrev,
+    'tracked dot stays at follow camera instant pPrev',
+  );
+  assert.deepEqual(
+    pointPos,
+    pPrev,
+    'hidden catalog point welded to drawn instant pPrev',
+  );
+  assert.deepEqual(
+    focusPublished.at(-1),
+    pPrev,
+    'focus rectangle welded to drawn instant pPrev',
+  );
+
+  // Orbit ring dimmed smoothly inside [10 km, 35 km] (between 20% floor and 60% full).
+  const ringAlphaAt20km = f.ring(SAT).style.color[3];
+  assert.ok(
+    ringAlphaAt20km > 0.2 && ringAlphaAt20km < 0.55,
+    `non-station tracked orbit ring dims cleanly at 20 km (alpha ${ringAlphaAt20km.toFixed(3)})`,
+  );
+
+  // Move right up to 500 m: ring stays visible at the persistent ~20% opacity floor instead of vanishing.
+  f.camera.setPose({
+    position: {
+      x: pPrev.x + (pPrev.x / dirLen) * 500,
+      y: pPrev.y + (pPrev.y / dirLen) * 500,
+      z: pPrev.z + (pPrev.z / dirLen) * 500,
+    },
+    fovy: Math.PI / 3,
+  });
+  f.state._trackedCameraReadFrame = f.parts.rendering._drawnFrameNumber();
+  f.tick();
+  const ringAlphaAt500m = f.ring(SAT).style.color[3];
+  assert.equal(f.ring(SAT).show, true);
+  assert.ok(
+    Math.abs(ringAlphaAt500m - 0.6 * ORBIT_CLOSE_ALPHA_FLOOR) < 1e-6,
+    `non-station tracked orbit ring holds persistent ~20% floor at 500 m (got ${ringAlphaAt500m.toFixed(3)})`,
+  );
+
+  // Advance world clock by 200 ms (< 1 Hz timer) and tick again: ring rotates smoothly every frame.
+  const ringPos0 = Array.from(f.ring(SAT).positions.slice(0, 3));
+  worldMs += 200;
+  f.state._trackedFrameGeo.atMs = worldMs;
+  f.state._trackedCameraReadFrame = f.parts.rendering._drawnFrameNumber();
+  f.tick();
+  const ringPos1 = Array.from(f.ring(SAT).positions.slice(0, 3));
+  const ringMoved = Math.hypot(
+    ringPos1[0] - ringPos0[0],
+    ringPos1[1] - ringPos0[1],
+    ringPos1[2] - ringPos0[2],
+  );
+  assert.ok(
+    ringMoved > 10,
+    `non-station tracked orbit ring rotates smoothly per frame (moved ${ringMoved.toFixed(1)} m)`,
+  );
+
+  // Tracked dot alpha fade preserves original base colour on restore.
+  f.parts.rendering._setTrackedDotAlphaFactor(0);
+  assert.equal(f.trackedDot().color[3], 0);
+  f.parts.rendering._setTrackedDotAlphaFactor(1);
+  assert.deepEqual(f.trackedDot().color, POINT_STYLES.visual.color);
 });
