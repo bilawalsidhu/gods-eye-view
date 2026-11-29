@@ -19,7 +19,11 @@ function stub(overrides = {}) {
   });
 }
 
-function harness({ ground = () => null, realRecords = false }) {
+function harness({
+  ground = () => null,
+  realRecords = false,
+  placement = null,
+}) {
   const appended = [];
   const history = [];
   const iconIds = new Set();
@@ -78,6 +82,7 @@ function harness({ ground = () => null, realRecords = false }) {
   const apply = createMilitarySnapshotRenderer({
     flightState,
     records: used,
+    placement,
     militaryRegistry: stub(),
     groundFloor,
     meshFloor: stub(),
@@ -207,69 +212,6 @@ test('military: records are told whether the layer follows the clock', () => {
   assert.equal(h.contexts.at(-1).followsClock, true);
 });
 
-test('military: a held position jump keeps the accepted course, adds no history and does not coast past the accepted fix', (t) => {
-  const t0 = Date.UTC(2026, 10, 9, 20, 0);
-  t.mock.timers.enable({ apis: ['Date'], now: t0 });
-  const h = harness({ realRecords: true });
-  h.flightState.now = () => Date.now();
-  const row = (lon, ms, speedMps, courseDeg) => ({
-    id: ICAO,
-    reference: ICAO,
-    callsign: 'TEST1',
-    latitude: 45,
-    longitude: lon,
-    baroAltitudeM: 10_000,
-    ellipsoidAltitudeM: null,
-    onGround: false,
-    speedMps,
-    courseDeg,
-    positionTimeMs: ms,
-  });
-  h.snapshot([row(-30, t0, 250, 90)], t0);
-  assert.equal(h.history.length, 1);
-  const accepted = h.history[0].position;
-  t.mock.timers.tick(30 * SEC);
-  // 90° of longitude off in 30 s, turned round and slowed: held back.
-  h.snapshot([row(60, t0 + 30 * SEC, 120, 270)], t0 + 30 * SEC);
-  const info = h.flightState.records.data.get(ICAO);
-  assert.ok(info.positionCandidate, 'the jump is held');
-  assert.equal(info.speedMps, 250);
-  assert.equal(info.track, 90);
-  assert.equal(h.history.length, 1, 'a held report adds no history');
-  assert.equal(h.appended.length, 1, 'nor a trail point');
-  // Drawn up to the later of its report and where it was drawn when the
-  // hold began, and held there, however far the display time runs.
-  const stopMs = Math.max(t0, info.positionHoldDisplayMs);
-  const stop = unheldAt(h, stopMs);
-  for (const sec of [10, 60, 240]) {
-    const at = Cesium.JulianDate.fromDate(new Date(stopMs + sec * SEC));
-    const motion = h.motion._motionRegime(h.history, info, at);
-    assert.equal(motion.kind, 'fix');
-    assert.equal(motion.holdAtMs, stopMs, `${sec} s`);
-    const off = Cesium.Cartesian3.distance(
-      h.motion._deadReckon(ICAO, undefined, at),
-      stop,
-    );
-    assert.ok(off < 1, `${sec} s past it, drawn ${off.toFixed(0)} m on`);
-  }
-  assert.ok(
-    Cesium.Cartesian3.distance(stop, accepted) <=
-      250 * ((stopMs - t0) / SEC) + 1,
-    'never further than it had coasted',
-  );
-  // The next fix on from the accepted one moves it on as before.
-  t.mock.timers.tick(30 * SEC);
-  h.snapshot([row(-29.8, t0 + 60 * SEC, 250, 90)], t0 + 60 * SEC);
-  assert.equal(h.flightState.records.data.get(ICAO).positionCandidate, null);
-  assert.equal(h.history.length, 2);
-  const coasting = h.motion._motionRegime(
-    h.history,
-    h.flightState.records.data.get(ICAO),
-    Cesium.JulianDate.fromDate(new Date(t0 + 90 * SEC)),
-  );
-  assert.ok(coasting.maxDt > 0);
-});
-
 const heldRow = (lon, ms, speedMps, courseDeg) => ({
   id: ICAO,
   reference: ICAO,
@@ -292,96 +234,128 @@ const drawnAt = (h, ms) =>
     Cesium.JulianDate.fromDate(new Date(ms)),
   );
 
-/** Where it would be drawn at `ms` were nothing held. */
-function unheldAt(h, ms) {
-  const info = h.flightState.records.data.get(ICAO);
-  const candidate = info.positionCandidate;
-  info.positionCandidate = null;
-  try {
-    return drawnAt(h, ms);
-  } finally {
-    info.positionCandidate = candidate;
+const lonOf = (position) =>
+  Cesium.Math.toDegrees(Cesium.Cartographic.fromCartesian(position).longitude);
+
+/**
+ * Two runs of the same contact on a mocked clock: the second snapshot of
+ * `held` carries an impossible jump, that of `missed` re-sends its last fix
+ * as a feed that missed an update does. `before` snapshots run first in both.
+ */
+function heldAndMissed(t, t0, before) {
+  t.mock.timers.enable({ apis: ['Date'], now: t0 });
+  const runs = {};
+  for (const name of ['held', 'missed']) {
+    t.mock.timers.setTime(t0);
+    const h = harness({ realRecords: true });
+    h.flightState.now = () => Date.now();
+    for (const [rows, sec] of before) {
+      t.mock.timers.setTime(t0 + sec * SEC);
+      h.snapshot(rows, t0 + sec * SEC);
+    }
+    runs[name] = h;
   }
+  return runs;
 }
 
-test('military: a jump held while it is drawn past its report on a synthetic fix stops where it is drawn: never back, never on', (t) => {
+test('military: a held position jump is drawn as a missed poll: it coasts on its accepted course, never toward the held fix, and adds no history', (t) => {
   const t0 = Date.UTC(2026, 10, 9, 20, 0);
-  t.mock.timers.enable({ apis: ['Date'], now: t0 });
-  const h = harness({ realRecords: true });
-  h.flightState.now = () => Date.now();
-  h.snapshot([heldRow(-30, t0, 250, 90)], t0);
-  const accepted = h.history[0].position;
-  // The same fix re-sent with a new course and speed: a synthetic fix.
-  t.mock.timers.tick(30 * SEC);
-  h.snapshot([heldRow(-30, t0, 230, 120)], t0 + 30 * SEC);
-  assert.equal(h.history.length, 2, 'a synthetic fix after the report');
-  // An impossible jump: held back.
-  t.mock.timers.tick(30 * SEC);
-  h.snapshot([heldRow(60, t0 + 60 * SEC, 250, 90)], t0 + 60 * SEC);
-  const info = h.flightState.records.data.get(ICAO);
+  const { held, missed } = heldAndMissed(t, t0, [
+    [[heldRow(-30, t0, 250, 90)], 0],
+  ]);
+  t.mock.timers.setTime(t0 + 30 * SEC);
+  // 90° of longitude off in 30 s, turned round and slowed: held back.
+  held.snapshot([heldRow(60, t0 + 30 * SEC, 120, 270)], t0 + 30 * SEC);
+  missed.snapshot([heldRow(-30, t0, 250, 90)], t0 + 30 * SEC);
+  const info = held.flightState.records.data.get(ICAO);
   assert.ok(info.positionCandidate, 'the jump is held');
-  const startMs = info.positionHoldDisplayMs;
-  assert.ok(startMs > t0, 'drawn past its report when the hold began');
-  // Where it was drawn when the hold began, km past the accepted report.
-  const stop = unheldAt(h, startMs);
-  assert.ok(Cesium.Cartesian3.distance(stop, accepted) > 1000);
-  for (const sec of [0, 10, 60, 240]) {
-    const off = Cesium.Cartesian3.distance(
-      drawnAt(h, startMs + sec * SEC),
-      stop,
+  assert.equal(info.speedMps, 250);
+  assert.equal(info.track, 90);
+  assert.equal(held.history.length, 1, 'a held report adds no history');
+  assert.equal(held.appended.length, 1, 'nor a trail point');
+  let lastLon = -Infinity;
+  for (const sec of [0, 10, 30, 60, 120, 240]) {
+    const at = t0 + sec * SEC;
+    const drawn = drawnAt(held, at);
+    const off = Cesium.Cartesian3.distance(drawn, drawnAt(missed, at));
+    assert.ok(off < 1, `${sec} s: ${off.toFixed(0)} m off a missed poll`);
+    const lon = lonOf(drawn);
+    assert.ok(lon >= lastLon, `${sec} s: never back`);
+    assert.ok(lon < -25, `${sec} s: never toward the held fix`);
+    if (sec === 240) assert.ok(lon > -29.9, 'it moved on');
+    lastLon = lon;
+    const regime = held.motion._motionRegime(
+      held.history,
+      info,
+      Cesium.JulianDate.fromDate(new Date(at)),
     );
-    assert.ok(
-      off < 1,
-      `${sec} s into the hold, ${off.toFixed(0)} m from where it stopped`,
-    );
+    if (regime.kind === 'fix') assert.equal(regime.heading, 90);
   }
-  // Released by a fix on from the accepted one: it moves on again.
-  t.mock.timers.tick(30 * SEC);
-  h.snapshot([heldRow(-29.7, t0 + 90 * SEC, 250, 90)], t0 + 90 * SEC);
-  assert.equal(h.flightState.records.data.get(ICAO).positionCandidate, null);
-  assert.equal(
-    h.flightState.records.data.get(ICAO).positionHoldDisplayMs,
-    null,
-  );
-  assert.ok(
-    Cesium.Cartesian3.distance(
-      drawnAt(h, startMs + 10 * SEC),
-      drawnAt(h, startMs + 20 * SEC),
-    ) > 100,
-  );
 });
 
-test('military: a jump held before the contact has reached its report flies on to the report and stops there', (t) => {
+test('military: a held contact with a synthetic fix already in its history coasts on from it as a missed poll would', (t) => {
+  const t0 = Date.UTC(2026, 10, 9, 20, 0);
+  const { held, missed } = heldAndMissed(t, t0, [
+    [[heldRow(-30, t0, 250, 90)], 0],
+    // The same fix re-sent with a new course and speed: a synthetic fix.
+    [[heldRow(-30, t0, 230, 100)], 30],
+  ]);
+  assert.equal(held.history.length, 2);
+  t.mock.timers.setTime(t0 + 60 * SEC);
+  held.snapshot([heldRow(60, t0 + 60 * SEC, 120, 270)], t0 + 60 * SEC);
+  missed.snapshot([heldRow(-30, t0, 230, 100)], t0 + 60 * SEC);
+  assert.ok(held.flightState.records.data.get(ICAO).positionCandidate);
+  assert.equal(held.history.length, 2, 'the held report adds nothing');
+  for (const sec of [10, 45, 90, 240]) {
+    const at = t0 + sec * SEC;
+    const off = Cesium.Cartesian3.distance(
+      drawnAt(held, at),
+      drawnAt(missed, at),
+    );
+    assert.ok(off < 1, `${sec} s: ${off.toFixed(0)} m off a missed poll`);
+  }
+});
+
+test('military: released by a fix on from its accepted one, a held contact goes on from where it was drawn, without a jump', (t) => {
+  const t0 = Date.UTC(2026, 10, 9, 20, 0);
+  const { held } = heldAndMissed(t, t0, [[[heldRow(-30, t0, 250, 90)], 0]]);
+  t.mock.timers.setTime(t0 + 30 * SEC);
+  held.snapshot([heldRow(60, t0 + 30 * SEC, 120, 270)], t0 + 30 * SEC);
+  // Where it is drawn at a display time, just before the release.
+  const atMs = t0 + 50 * SEC;
+  const before = drawnAt(held, atMs);
+  // The real fix 60 s after the first, where 250 m/s east has it.
+  const lon = -30 + (250 * 60) / (111_195 * Math.cos((45 * Math.PI) / 180));
+  t.mock.timers.setTime(t0 + 60 * SEC);
+  held.snapshot([heldRow(lon, t0 + 60 * SEC, 250, 90)], t0 + 60 * SEC);
+  const info = held.flightState.records.data.get(ICAO);
+  assert.equal(info.positionCandidate, null, 'released');
+  assert.equal(held.history.length, 2);
+  const after = drawnAt(held, atMs);
+  const step = Cesium.Cartesian3.distance(before, after);
+  assert.ok(step < 100, `released with a ${step.toFixed(0)} m step`);
+});
+
+test('military: a host-supplied placement is told the accepted fix again while a jump is held, never the held one', (t) => {
   const t0 = Date.UTC(2026, 10, 9, 20, 0);
   t.mock.timers.enable({ apis: ['Date'], now: t0 });
-  const h = harness({ realRecords: true });
+  const observed = [];
+  const h = harness({
+    realRecords: true,
+    placement: {
+      observe: (id, fix) => observed.push(fix),
+      place: () => null,
+      forget() {},
+    },
+  });
   h.flightState.now = () => Date.now();
   h.snapshot([heldRow(-30, t0, 250, 90)], t0);
-  t.mock.timers.tick(60 * SEC);
-  // 60 s on at 250 m/s: 15 km east.
-  h.snapshot([heldRow(-29.81, t0 + 60 * SEC, 250, 90)], t0 + 60 * SEC);
-  const report = h.history.at(-1).position;
-  // A second later, an impossible jump: drawn behind real time, it has not
-  // reached that report yet.
-  t.mock.timers.tick(1 * SEC);
-  h.snapshot([heldRow(60, t0 + 61 * SEC, 250, 90)], t0 + 61 * SEC);
-  const info = h.flightState.records.data.get(ICAO);
-  assert.ok(info.positionCandidate, 'the jump is held');
-  const startMs = info.positionHoldDisplayMs;
-  assert.ok(startMs < t0 + 60 * SEC, 'not at its report when the hold began');
-  // It flies on toward the report...
-  const early = drawnAt(h, startMs);
-  const later = drawnAt(h, (startMs + t0 + 60 * SEC) / 2);
-  assert.ok(
-    Cesium.Cartesian3.distance(early, report) >
-      Cesium.Cartesian3.distance(later, report) + 100,
+  t.mock.timers.setTime(t0 + 30 * SEC);
+  h.snapshot([heldRow(60, t0 + 30 * SEC, 120, 270)], t0 + 30 * SEC);
+  assert.equal(observed.length, 2);
+  const [first, again] = observed;
+  assert.deepEqual(
+    [again.timeMs, again.lat, again.lon, again.speedMps, again.courseDeg],
+    [first.timeMs, first.lat, first.lon, first.speedMps, first.courseDeg],
   );
-  // ...and stops there.
-  for (const sec of [0, 10, 60, 240]) {
-    const off = Cesium.Cartesian3.distance(
-      drawnAt(h, t0 + 60 * SEC + sec * SEC),
-      report,
-    );
-    assert.ok(off < 1, `${sec} s past the report, ${off.toFixed(0)} m from it`);
-  }
 });

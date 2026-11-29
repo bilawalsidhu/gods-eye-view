@@ -1965,13 +1965,13 @@ only within a 90° window, so a wrongly resolved one puts an aircraft 90°, 180�
 270° away at the same latitude. A fix more than 25 km from the last accepted one
 at more than 1,500 kt (the interval floored at 5 s) is held back as a candidate:
 the contact keeps its accepted position, fix time, speed, track and climb, so
-its history and trail gain nothing (not even a forward motion aid). Its
-drawn motion stops: it goes on along the path it already has up to the later
-of its accepted fix and where it was drawn when the hold began (the display
-time then, kept on the record as `positionHoldDisplayMs`), and stays there,
-so it never moves back and never goes further
-(`src/data/aircraftMotionRegime.js`). When the hold ends it moves on from
-there as after any new report. The hold lasts until a newer fix in a later
+its history and trail gain nothing (not even a forward motion aid). It is
+drawn as a contact whose feed missed a poll: it coasts on its accepted course
+and speed under the usual stale limit (a contact on or near the ground holds
+still), never toward the held fix, and when the hold ends the next report
+eases it onto its path as any new report does. A host-supplied placement is
+told the accepted fix again, as for a missed poll, and never the held one, so
+it places the contact the same way. The hold lasts until a newer fix in a later
 snapshot follows on from the old position (candidate dropped) or from the candidate
 (accepted, and the tracked trail lifts the pen there). The candidate re-sent
 with the same fix time is no newer fix and keeps the hold, so before the

@@ -421,11 +421,9 @@ test('following the clock, a move back within the fixes draws a contact where it
     );
 });
 
-test('a held contact is planned to stop where it is drawn when the hold stops it, and holds there', (t) => {
+test('a held contact is planned as a contact whose feed missed a poll: on along its accepted course from its newest fix', (t) => {
   const t0 = Date.UTC(2026, 10, 9, 12);
   t.mock.timers.enable({ apis: ['Date'], now: t0 });
-  const a = at(0);
-  const b = at(0.1);
   const fix = (position, ms) => ({
     position,
     time: Cesium.JulianDate.fromDate(new Date(ms)),
@@ -433,50 +431,51 @@ test('a held contact is planned to stop where it is drawn when the hold stops it
     velocity: 250,
     track: 90,
   });
-  const regime = createMotionRegime();
-  const asked = [];
-  const stopped = at(0.05);
-  const { flightState, icons, set } = setup({
-    motion: {
-      _motionRegime: (history, info, renderTime) =>
-        aircraftMotionRegime(
-          history,
-          info,
-          renderTime,
-          { speed: 'velocity', track: 'true_track' },
-          regime,
-        ),
-      _deadReckon: (id, out, time) => {
-        asked.push(Cesium.JulianDate.toDate(time).getTime());
-        return stopped;
+  const plan = (info) => {
+    const regime = createMotionRegime();
+    const { flightState, icons, set } = setup({
+      motion: {
+        _motionRegime: (history, record, renderTime) =>
+          aircraftMotionRegime(
+            history,
+            record,
+            renderTime,
+            { speed: 'velocity', track: 'true_track' },
+            regime,
+          ),
+        _deadReckon: () => null,
       },
-    },
-  });
-  const delay = Date.now() - icons._displayMs();
-  const history = [fix(a, t0), fix(b, t0 + 40_000)];
-  flightState._positionHistory.set('c', history);
-  // The hold began while it coasted 10 s past its newest report.
-  const holdStartMs = t0 + 50_000;
-  flightState.records.data.set('c', {
-    velocity: 250,
-    true_track: 90,
+    });
+    const delay = Date.now() - icons._displayMs();
+    flightState._positionHistory.set('c', [
+      fix(at(0), t0),
+      fix(at(0.1), t0 + 40_000),
+    ]);
+    flightState.records.data.set('c', info);
+    hold(set, 'c', at(0), 90, true);
+    t.mock.timers.setTime(t0 + delay + 45_000);
+    icons._planIcon('c');
+    const item = set.item('c');
+    return {
+      motion: item.motion,
+      expires: set.expires('c'),
+      at: (ms) => set.position('c', ms),
+    };
+  };
+  const record = { velocity: 250, true_track: 90 };
+  const missed = plan(record);
+  const held = plan({
+    ...record,
+    positionUnconfirmed: true,
     positionCandidate: { lat: 30, lon: 90, ms: t0 + 60_000 },
-    positionHoldDisplayMs: holdStartMs,
   });
-  hold(set, 'c', a, 90, true);
-  // Before then: it coasts on to that point, and is planned again there.
-  t.mock.timers.setTime(t0 + delay + 45_000);
-  icons._planIcon('c');
-  assert.equal(set.expires('c'), holdStartMs);
-  assert.equal(set.item('c').motion.kind, 'arc');
-  assert.equal(set.item('c').motion.maxDtS, 10);
-  // Past it: held where it is drawn at that time, from then on.
-  t.mock.timers.setTime(t0 + delay + 55_000);
-  icons._planIcon('c');
-  assert.equal(asked.at(-1), holdStartMs);
-  assert.equal(set.item('c').motion.kind, 'hold');
-  for (const ms of [55_000, 120_000, 400_000]) {
-    const p = set.position('c', t0 + ms);
-    assert.ok(Cesium.Cartesian3.distance(p, stopped) < 1, `${ms} ms`);
-  }
+  assert.equal(held.motion.kind, 'arc');
+  assert.equal(held.motion.trackDeg, 90, 'its accepted course');
+  assert.equal(held.motion.maxDtS, missed.motion.maxDtS, 'the usual coast');
+  assert.equal(held.expires, missed.expires);
+  for (const ms of [45_000, 120_000, 300_000])
+    assert.ok(
+      Cesium.Cartesian3.distance(held.at(t0 + ms), missed.at(t0 + ms)) < 1,
+      `${ms} ms`,
+    );
 });

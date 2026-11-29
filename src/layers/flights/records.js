@@ -130,8 +130,8 @@ export class FlightRecords {
     // A fix farther and faster than an aircraft flies from the last accepted
     // one is held back until the next fix decides (data/positionPlausibility):
     // meanwhile the contact keeps its accepted position, fix time, speed and
-    // track, so its history and trail gain nothing and it does not coast on
-    // (data/aircraftMotionRegime). A contact whose accepted position was
+    // track, so its history and trail gain nothing and it coasts on as after
+    // a missed poll, never toward the held fix. A contact whose accepted position was
     // itself in doubt (a quadrant flag, or a feed's estimate) takes it.
     // Following the clock, the fix is taken as reported and no quadrant flag
     // applies: the record's own track places the contact, and the clock moves

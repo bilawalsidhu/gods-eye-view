@@ -138,7 +138,6 @@ export function createMotionRegime() {
     minDt: 0,
     maxDt: 0,
     unseen: false,
-    holdAtMs: null,
   };
 }
 
@@ -167,11 +166,7 @@ export function createMotionRegime() {
  *   five minutes past it, then stops (SIGNAL LOST). A contact last heard on
  *   or near the ground holds there instead (`staleHoldsForFix`, decided once
  *   per report), and a chain of synthetic fixes never coasts further than
- *   the real report they were built from would. A contact whose newer
- *   report is held back as an impossible jump (its record's
- *   `positionCandidate`) goes on along its path up to the later of its
- *   newest report and where it was drawn when the hold began, and stops
- *   there (`holdAtMs`; `regimeDrawTime`). Following the clock, a
+ *   the real report they were built from would. Following the clock, a
  *   warm-up well before a contact's own first fix is `unseen`: it was not
  *   there yet, and is not drawn (`historyUnseenAt`).
  *
@@ -195,14 +190,6 @@ export function aircraftMotionRegime(
   // contact is drawn report to report, as its trail is.
   let report = history.length - 1;
   while (report >= 0 && isSyntheticFix(history[report])) report--;
-  // A contact whose newer report is held back as an impossible jump (its
-  // record's `positionCandidate`, data/positionPlausibility) goes on along
-  // its path, synthetic fixes included, up to the later of its newest report
-  // and where it was drawn when the hold began, and stops there: it never
-  // goes back, and never further.
-  result.holdAtMs = heldUntilMs(history, report, info);
-  if (result.holdAtMs !== null && julianToEpochMs(renderTime) > result.holdAtMs)
-    renderTime = julianAt(result.holdAtMs, holdScratch);
   // The pairs are read back from the fix after the first one at or after
   // the render time (so a fix at exactly that time takes the later pair, as
   // it always did; past any superseded synthetic fix there), found by
@@ -264,53 +251,12 @@ export function aircraftMotionRegime(
   result.turnRateDps = 0;
   result.minDt = -60;
   // A warm-up ends when real time reaches the oldest fix; a single fix keeps
-  // coasting forward on the same line. A held contact coasts no further
-  // than where it stops.
+  // coasting forward on the same line.
   result.maxDt =
     warming && history.length > 1
       ? 0
       : staleCoastSeconds(newest, info, cachedGroundFloor);
-  if (result.holdAtMs !== null)
-    result.maxDt = Math.max(
-      0,
-      Math.min(result.maxDt, (result.holdAtMs - fixEpochMs(result.fix)) / 1000),
-    );
   return result;
-}
-
-const holdScratch = { dayNumber: 0, secondsOfDay: 0 };
-const heldScratch = { dayNumber: 0, secondsOfDay: 0 };
-
-/**
- * When a held contact stops (epoch ms), or null when it is not held: the
- * later of its newest report's time and the display time when the hold began
- * (the record's `positionHoldDisplayMs`, set where the snapshot is applied).
- * @param {Array<object>} history
- * @param {number} report The newest report's index (not a synthetic fix).
- * @param {object|undefined} info
- * @returns {number|null}
- */
-function heldUntilMs(history, report, info) {
-  if (!info?.positionCandidate || report < 0) return null;
-  const reportMs = fixEpochMs(history[report]);
-  return Number.isFinite(info.positionHoldDisplayMs)
-    ? Math.max(reportMs, info.positionHoldDisplayMs)
-    : reportMs;
-}
-
-/**
- * The time a regime's motion is drawn at: `renderTime`, or the time a held
- * contact stopped (`holdAtMs`) once past it. Reused scratch: read it before
- * the next call.
- * @param {{holdAtMs: number|null}} regime
- * @param {{dayNumber: number, secondsOfDay: number}} renderTime
- * @returns {{dayNumber: number, secondsOfDay: number}}
- */
-export function regimeDrawTime(regime, renderTime) {
-  return regime.holdAtMs !== null &&
-    julianToEpochMs(renderTime) > regime.holdAtMs
-    ? julianAt(regime.holdAtMs, heldScratch)
-    : renderTime;
 }
 
 /**
