@@ -3112,8 +3112,9 @@ than 500 ms of wall time after the last; a paused clock rebuilds nothing, and
 marks the satellite has left are taken away at once, whatever happens to the
 next build. While the clock runs faster than 480× wall time two frames in a
 row (fast playback, at any frame rate; one such frame is a jump), the marks
-are hidden and nothing is built, so a rebuild never lags more than half the
-window behind the satellite; the first slower frame draws them again. Each
+are hidden and nothing is built, so at the 500 ms rebuild pace a rebuild
+stays within about half the window of the satellite (a late frame can stretch
+that); the first slower frame draws them again. Each
 rebuild replaces every draw set's items at once, and the renderer keeps
 drawing the old bands until the new ones are ready, so none blinks out
 between builds. Each band's fill is one polygon per run of 6 s steps lit
