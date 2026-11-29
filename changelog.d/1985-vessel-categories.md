@@ -10,9 +10,10 @@
   its category is hidden, as a tracked flight does. Vessel traffic service and
   coast stations, platforms and navigation aids are no longer drawn as ships:
   they get no ship model, are left out of vessel counts, and draw as the
-  existing ground-station mast or buoy. A coast station stands on the drawn
-  ground (the 3D tiles on the photoreal stack), has no trail, and is not
-  drawn, nor restored from a share link, until that ground is known. MMSIs
+  existing ground-station mast or buoy. A coast station stands on the
+  ground, is lifted onto the 3D tiles on the photoreal stack once they are
+  read under it, has no trail, and is not drawn, nor restored from a share
+  link, until its ground is known. MMSIs
   that AISStream sends as a number get their leading zeros back, so a `00`
   station is known; a `111` search-and-rescue aircraft draws as the turboprop
   glyph at its reported altitude, with its trail at that altitude, and a

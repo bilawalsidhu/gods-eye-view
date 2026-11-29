@@ -32,6 +32,8 @@ export const north = (nm) => 54.5 + nm / 60;
  * last drawn body and `log.head` its last drawn head; `drawFrame()` runs the
  * handlers the layer put on the frame's `preRender`. `camera`: the viewer's
  * camera port (one that follows: `follow`, `followed`, `cancelFlight`), or
+ * none; `query`, its query port (`project`, `projectMany`), or none;
+ * `drawSet`, the icon book's draw set (its `id` names the drawn items), or
  * none.
  */
 export async function setupVesselLayer(
@@ -42,6 +44,8 @@ export async function setupVesselLayer(
     meshFloor = null,
     track = null,
     camera = null,
+    query = null,
+    drawSet = null,
   } = {},
 ) {
   const log = { hud: [], entries: [], trail: [], head: null };
@@ -50,6 +54,7 @@ export async function setupVesselLayer(
   const preRender = new Set();
   bindRenderer(viewer, {
     ...(camera && { camera }),
+    ...(query && { query }),
     frame: {
       on(name, handler) {
         if (name !== 'preRender') return noop;
@@ -124,7 +129,7 @@ export async function setupVesselLayer(
       ...(meshFloor && { meshFloor }),
     },
   });
-  const icons = createVesselIconBook();
+  const icons = createVesselIconBook(drawSet);
   layer.testing._setVesselStateForTest({
     viewer,
     icons,

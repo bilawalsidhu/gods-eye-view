@@ -1848,8 +1848,12 @@ export function createRendering({
     const query = viewer ? findQuery(viewer) : null;
     const selected = state.selectedRecord;
     // From the bridge, the selected vessel is the viewer; its card would be
-    // pinned to the camera position.
-    const selectedCarded = selected && selected.id !== state.cockpitSubjectId;
+    // pinned to the camera position. A selected station whose ground is not
+    // known is not drawn, so it has no card until its ground lands.
+    const selectedCarded =
+      selected &&
+      selected.id !== state.cockpitSubjectId &&
+      getVisual(selected).groundUnknown !== true;
     const entries = selectedCarded
       ? [components.cards.buildSelectedVesselCard(selected)]
       : [];

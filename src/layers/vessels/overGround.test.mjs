@@ -6,7 +6,10 @@ import { observation, setupVesselLayer } from './vesselLayerFixture.mjs';
 import { createGroundFloor } from '../../services/groundFloor.js';
 import { vesselSnapshot } from '../../sources/live/vessels.js';
 import { toLonLatH } from '../../geo/ellipsoid.js';
+import * as Cesium from 'cesium';
 import { STATION_FLOOR_MAX_REFUSALS, VESSEL_LIFT_M } from './policy.js';
+import { headlessCamera } from '../../render/cesium/cameraGoldens.js';
+import { createCesiumCamera } from '../../render/cesium/camera.js';
 
 /** The real ground-floor service over a terrain whose heights the test sets. */
 function scriptedGround() {
@@ -382,4 +385,132 @@ test('a station cell whose tiles reading the gate keeps refusing is given up aft
   assert.equal(asked.length, STATION_FLOOR_MAX_REFUSALS);
   // It keeps the bare earth.
   near(heightOf(icons.item('002320001').pos), 50 + VESSEL_LIFT_M, 'bare earth');
+});
+
+/** A query port that projects as the production one does: it reads the
+ *  position it is given, so a null one throws. */
+const projectingQuery = () => ({
+  project: (position) => ({ x: 100 + position.x * 0, y: 100 }),
+  projectMany(xyz, out) {
+    for (let i = 0; i < out.length; i += 2) {
+      out[i] = 100 + (i / 2) * 200;
+      out[i + 1] = 100;
+    }
+  },
+});
+
+test('a selected station whose ground is no longer known has no card, and gets it back once the ground lands', async () => {
+  const ground = scriptedGround();
+  ground.set(54.5, 10.2, 120);
+  ground.set(54.6, 10.2, 0);
+  const station = (latitude, observedAtMs) =>
+    observation('002320001', {
+      type: 'Coast Station',
+      speedMps: 0,
+      latitude,
+      observedAtMs,
+    });
+  const ship = (observedAtMs) =>
+    observation('366000002', { latitude: 54.6, type: '70', observedAtMs });
+  const { layer, log, refresh, record } = await setupVesselLayer(
+    [station(54.5, 500), ship(500)],
+    { groundFloor: ground.groundFloor, query: projectingQuery() },
+  );
+  assert.equal(layer.selectById('002320001'), true);
+  const cards = () => {
+    log.entries.length = 0;
+    layer.testing._updateVesselCardsForTest([record('366000002')]);
+    return (log.entries.at(-1) ?? []).map((entry) => entry.id);
+  };
+  const stationCard = (ids) => ids.some((id) => id.includes('002320001'));
+  assert.ok(stationCard(cards()), 'carded on known ground');
+  // Its position corrected into a cell whose ground is not known.
+  await refresh([station(54.8, 600), ship(600)], 600);
+  layer.testing._runVisibilityPassForTest(true);
+  const ids = cards();
+  assert.equal(stationCard(ids), false, 'no card while not drawn');
+  assert.ok(ids.length > 0, 'the ship is still carded');
+  assert.equal(layer.getSelectedInfo()?.id, '002320001', 'still selected');
+  ground.set(54.8, 10.2, 90);
+  layer.testing._runVisibilityPassForTest(true);
+  assert.ok(stationCard(cards()), 'carded again');
+});
+
+test("the follow camera holds while a followed station's ground is not known, not at its hidden icon", async () => {
+  const ground = scriptedGround();
+  ground.set(54.5, 10.2, 120);
+  const camera = followingCamera();
+  const station = (latitude, observedAtMs) =>
+    observation('002320001', {
+      type: 'Coast Station',
+      speedMps: 0,
+      latitude,
+      observedAtMs,
+    });
+  const drawSet = {
+    id: 'vessel-icons',
+    show: true,
+    upsert() {},
+    remove() {},
+    dispose() {},
+  };
+  const { layer, refresh } = await setupVesselLayer([station(54.5, 500)], {
+    groundFloor: ground.groundFloor,
+    camera,
+    drawSet,
+  });
+  assert.equal(layer.trackById('002320001'), true);
+  const target = camera.followed;
+  assert.deepEqual(target.item, { set: 'vessel-icons', id: '002320001' });
+  // The production follow over a headless camera, whose draw port still
+  // holds the hidden icon at a provisional place on the sea.
+  const { scene, camera: cesiumCamera } = headlessCamera();
+  for (const name of ['preUpdate', 'postUpdate', 'preRender', 'postRender'])
+    scene[name] = new Cesium.Event();
+  scene.requestRender = () => {};
+  scene.screenSpaceCameraController = {
+    inertiaZoom: 0.8,
+    minimumZoomDistance: 1,
+  };
+  const entities = new Cesium.EntityCollection();
+  let tracked;
+  const widget = {
+    scene,
+    camera: cesiumCamera,
+    entities,
+    clock: { currentTime: Cesium.JulianDate.fromDate(new Date(0)) },
+    trackedEntityChanged: new Cesium.Event(),
+    get trackedEntity() {
+      return tracked;
+    },
+    set trackedEntity(value) {
+      tracked = value;
+    },
+  };
+  const provisional = Cesium.Cartesian3.fromDegrees(10.2, 54.8, 3);
+  const { port } = createCesiumCamera({
+    scene,
+    camera: cesiumCamera,
+    widget,
+    report: (error) => {
+      throw error;
+    },
+    itemPosition: (item) =>
+      item.id === '002320001' ? Cesium.Cartesian3.clone(provisional) : null,
+  });
+  port.follow(target);
+  const followedAt = () =>
+    entities.values[0].position.getValue(widget.clock.currentTime);
+  assert.ok(followedAt(), 'followed at its item on known ground');
+  // Its position corrected into a cell whose ground is not known: the
+  // camera is given no position, not the hidden icon's.
+  await refresh([station(54.8, 600)], 600);
+  assert.equal(followedAt() ?? null, null);
+  // The ground lands: it is followed at its drawn item again.
+  ground.set(54.8, 10.2, 90);
+  layer.testing._runVisibilityPassForTest(true);
+  assert.ok(
+    Cesium.Cartesian3.equals(followedAt(), provisional),
+    'at its drawn item',
+  );
 });

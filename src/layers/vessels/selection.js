@@ -170,14 +170,11 @@ export function createSelection({
     };
     const visual = components.rendering.getVisual?.(record);
     const setId = state.icons?.setId;
-    return {
+    const target = {
       key: `ais-live-vessels:${id}`,
       name: components.cards.displayVesselName(record),
       position: drawn,
       displayPosition: drawn,
-      ...(setId && visual?.iconId
-        ? { item: { set: setId, id: String(visual.iconId) } }
-        : {}),
       frame: 'enu',
       viewFrom: vec(
         0,
@@ -186,6 +183,23 @@ export function createSelection({
       ),
       minRange: FOLLOW_MIN_RANGE_M,
     };
+    if (setId && visual?.iconId) {
+      const item = { set: setId, id: String(visual.iconId) };
+      // Its drawn item, read each time: none while it is a station whose
+      // ground is not known, so the camera does not follow its hidden icon
+      // (where the renderer still holds a provisional position) but holds.
+      Object.defineProperty(target, 'item', {
+        enumerable: true,
+        get() {
+          const now = current();
+          return now &&
+            components.rendering.getVisual?.(now)?.groundUnknown === true
+            ? undefined
+            : item;
+        },
+      });
+    }
+    return target;
   }
 
   /** Whether the camera follows the selected ship now. */
