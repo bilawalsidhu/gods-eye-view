@@ -37,7 +37,7 @@ const props = defineProps({
   onPopoverChange: { type: Function, default: () => {} },
 });
 
-/** Between pinned credits and before the Sources trigger. */
+/** Between pinned credits and before the Data attribution trigger. */
 const SEPARATOR = ' · ';
 /** A credit's key: the same text and link are one credit. */
 const key = (credit) => `${credit.text}\u0000${credit.href ?? ''}`;
@@ -119,8 +119,8 @@ function handleExpandPointerCancel() {
 function handleExpandClick(event) {
   const press = expandPress;
   expandPress = null;
-  // Pointer clicks (detail > 0) must originate on Sources and stay still so a
-  // globe pan/pinch ending on the button never triggers the Sources sheet.
+  // Pointer clicks (detail > 0) must originate on Data attribution and stay still so a
+  // globe pan/pinch ending on the button never triggers the Data attribution sheet.
   // Keyboard activation and programmatic clicks (detail === 0) pass through.
   if (event?.detail > 0) {
     if (!press || press.dragged) return;
@@ -183,7 +183,7 @@ function handleExpandClick(event) {
         @pointercancel="handleExpandPointerCancel"
         @click="handleExpandClick"
         ><template v-if="redrawWithView" #default>{{
-          t('Sources')
+          t('Data attribution')
         }}</template></UiButton
       ><div
         v-if="props.popoverOpen && supplierText"

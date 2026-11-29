@@ -32,7 +32,7 @@ test("the renderer's credits show on the line, and the rest in the list it opens
   renderer.credits.addStatic({ text: 'Wildlife: iNaturalist' });
   renderer.credits.addStatic({ text: 'OSM', href: 'javascript:alert(1)' });
   assert.equal(expand.hidden, false);
-  assert.equal(expand.textContent, 'Sources');
+  assert.equal(expand.textContent, 'Data attribution');
   const panel = document.getElementById('gev-credits-panel');
   assert.equal(panel.hidden, true);
   expand.click();
@@ -164,7 +164,7 @@ test('the line and its list follow the locale', () => {
   const close = document.querySelector('.gev-credits-close');
   try {
     setLocale('fr');
-    assert.equal(expand.textContent, 'Sources');
+    assert.equal(expand.textContent, 'Attribution des données');
     assert.equal(
       document.getElementById('gev-credits-panel-title').textContent,
       'Sources cartographiques et données',
@@ -174,7 +174,7 @@ test('the line and its list follow the locale', () => {
       "Fermer l'attribution des données",
     );
     setLocale('de');
-    assert.equal(expand.textContent, 'Quellen');
+    assert.equal(expand.textContent, 'Datenquellen');
     assert.equal(
       document.getElementById('gev-credits-panel-title').textContent,
       'Karten- & Datenquellen',
@@ -182,7 +182,7 @@ test('the line and its list follow the locale', () => {
   } finally {
     setLocale('en');
   }
-  assert.equal(expand.textContent, 'Sources');
+  assert.equal(expand.textContent, 'Data attribution');
   off();
 });
 
