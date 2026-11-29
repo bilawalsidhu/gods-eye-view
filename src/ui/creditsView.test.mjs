@@ -302,3 +302,89 @@ test('Esri pins Powered by Esri inline and splits active view credits from catal
   assert.equal(panel.hidden, true);
   off();
 });
+
+test('only a still intentional tap on Sources opens the drawer; supplier taps and drags are ignored', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(
+    new URL('./styles/foundation.css', import.meta.url),
+    'utf8',
+  ).replace(/\s+/g, ' ');
+  assert.match(css, /#gev-credits \{[^}]*pointer-events: none;/);
+  assert.match(
+    css,
+    /@media \(hover: none\) \{ #gev-credits a, #gev-credits \.gev-credits-suppliers \{ pointer-events: none; \} \}/,
+  );
+
+  const { viewer, renderer } = scene();
+  renderer.credits.addStatic({
+    text: 'Vexcel Imaging US, Inc.',
+    inline: true,
+  });
+  renderer.credits.addStatic({ text: 'CesiumJS', catalog: true });
+  const off = mountCreditsView(viewer);
+  const panel = document.getElementById('gev-credits-panel');
+  const suppliers = document.querySelector(
+    '#gev-credits .gev-credits-suppliers',
+  );
+  const expand = document.querySelector('.gev-credits-expand');
+
+  // Clicking supplier text never opens the drawer.
+  suppliers.dispatchEvent(
+    new MouseEvent('click', { bubbles: true, detail: 1 }),
+  );
+  assert.equal(panel.hidden, true);
+
+  // A pointer click on Sources whose pointerdown began elsewhere (e.g. a globe
+  // pan ending over the button) is ignored.
+  expand.dispatchEvent(
+    new MouseEvent('click', {
+      bubbles: true,
+      detail: 1,
+      clientX: 200,
+      clientY: 770,
+    }),
+  );
+  assert.equal(panel.hidden, true);
+
+  // A press that drags more than 10px before releasing is ignored.
+  expand.dispatchEvent(
+    new Event('pointerdown', { bubbles: true }) &&
+      Object.assign(new Event('pointerdown', { bubbles: true }), {
+        clientX: 200,
+        clientY: 770,
+      }),
+  );
+  expand.dispatchEvent(
+    Object.assign(new Event('pointermove', { bubbles: true }), {
+      clientX: 220,
+      clientY: 770,
+    }),
+  );
+  expand.dispatchEvent(
+    new MouseEvent('click', {
+      bubbles: true,
+      detail: 1,
+      clientX: 220,
+      clientY: 770,
+    }),
+  );
+  assert.equal(panel.hidden, true);
+
+  // A still press + click on Sources opens the drawer.
+  expand.dispatchEvent(
+    Object.assign(new Event('pointerdown', { bubbles: true }), {
+      clientX: 200,
+      clientY: 770,
+    }),
+  );
+  expand.dispatchEvent(
+    new MouseEvent('click', {
+      bubbles: true,
+      detail: 1,
+      clientX: 202,
+      clientY: 771,
+    }),
+  );
+  assert.equal(panel.hidden, false);
+  off();
+});

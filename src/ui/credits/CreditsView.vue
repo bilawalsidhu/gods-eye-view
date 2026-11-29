@@ -70,6 +70,13 @@ const hasActiveInDrawer = computed(
 );
 const hasSplitSections = computed(() => props.catalog.length > 0);
 
+const EXPAND_DRAG_THRESHOLD_PX = 10;
+const canHover =
+  typeof window === 'undefined' ||
+  typeof window.matchMedia !== 'function' ||
+  !window.matchMedia('(hover: none)').matches;
+let expandPress = null;
+
 function isSupplierTruncated() {
   const el = props.elements.suppliers;
   if (!el) return false;
@@ -87,9 +94,44 @@ function handleSuppliersLeave() {
   props.onPopoverChange(false);
 }
 
-function handleSuppliersClick() {
-  if (props.listed.length > 0) props.onExpand();
-  else if (isSupplierTruncated()) props.onPopoverChange(!props.popoverOpen);
+function handleExpandPointerDown(event) {
+  expandPress = {
+    x: event.clientX,
+    y: event.clientY,
+    dragged: false,
+  };
+}
+
+function handleExpandPointerMove(event) {
+  if (!expandPress || expandPress.dragged) return;
+  if (
+    Math.hypot(event.clientX - expandPress.x, event.clientY - expandPress.y) >
+    EXPAND_DRAG_THRESHOLD_PX
+  ) {
+    expandPress.dragged = true;
+  }
+}
+
+function handleExpandPointerCancel() {
+  expandPress = null;
+}
+
+function handleExpandClick(event) {
+  const press = expandPress;
+  expandPress = null;
+  // Pointer clicks (detail > 0) must originate on Sources and stay still so a
+  // globe pan/pinch ending on the button never triggers the Sources sheet.
+  // Keyboard activation and programmatic clicks (detail === 0) pass through.
+  if (event?.detail > 0) {
+    if (!press || press.dragged) return;
+    if (
+      Math.hypot(event.clientX - press.x, event.clientY - press.y) >
+      EXPAND_DRAG_THRESHOLD_PX
+    ) {
+      return;
+    }
+  }
+  props.onExpand();
 }
 </script>
 
@@ -114,7 +156,7 @@ function handleSuppliersClick() {
           :ref="keep('suppliers')"
           class="gev-credits-suppliers"
           :title="fullInlineText"
-          tabindex="0"
+          :tabindex="canHover ? 0 : undefined"
           :aria-describedby="
             props.popoverOpen ? `${props.panelId}-popover` : undefined
           "
@@ -122,7 +164,6 @@ function handleSuppliersClick() {
           @mouseleave="handleSuppliersLeave"
           @focus="handleSuppliersEnter"
           @blur="handleSuppliersLeave"
-          @click="handleSuppliersClick"
           >{{ supplierText }}</span
         ><span
           v-if="hasLineContent && props.listed.length > 0"
@@ -137,7 +178,10 @@ function handleSuppliersClick() {
         :aria-controls="props.panelId"
         :aria-expanded="String(props.open)"
         :hidden="props.listed.length === 0"
-        @click="props.onExpand()"
+        @pointerdown="handleExpandPointerDown"
+        @pointermove="handleExpandPointerMove"
+        @pointercancel="handleExpandPointerCancel"
+        @click="handleExpandClick"
         ><template v-if="redrawWithView" #default>{{
           t('Sources')
         }}</template></UiButton

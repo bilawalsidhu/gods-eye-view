@@ -345,7 +345,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   align-items: center;
   max-width: 90vw;
   white-space: nowrap;
-  pointer-events: auto;
+  pointer-events: none;
   font-family:
     system-ui,
     -apple-system,
@@ -373,6 +373,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 }
 #gev-credits a,
 #gev-credits .gev-credits-expand {
+  pointer-events: auto;
   color: rgba(235, 238, 242, 0.72);
   text-decoration: none;
   border-bottom: 1px solid rgba(235, 238, 242, 0.28);
@@ -392,22 +393,24 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #gev-credits .gev-credit--pinned {
   color: rgba(235, 238, 242, 0.72);
 }
-/* Provider logos (e.g. Google Maps) stay unmodified, full opacity, with clear space. */
+/* Provider logos (e.g. Google Maps) stay unmodified, full opacity, with 10px clear space. */
 #gev-credits .gev-credit-logo {
   height: 16px;
   width: auto;
   opacity: 1;
   filter: none;
   vertical-align: -3px;
-  margin-inline-end: 8px;
+  margin-inline-end: 10px;
 }
 #gev-credits .gev-credits-suppliers {
   display: inline-block;
+  min-width: 0;
   max-width: min(240px, calc(100vw - 220px));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   vertical-align: bottom;
+  pointer-events: auto;
   cursor: default;
   transition: color 120ms ease;
 }
@@ -430,6 +433,16 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   background: none;
   font: inherit;
   cursor: pointer;
+  touch-action: manipulation;
+}
+/* On touch devices only the Sources button is interactive so globe pans/pinches
+   pass through the strip and stray taps never launch external tabs. Full links
+   stay clickable inside the Sources sheet (.gev-credits-list a). */
+@media (hover: none) {
+  #gev-credits a,
+  #gev-credits .gev-credits-suppliers {
+    pointer-events: none;
+  }
 }
 /* Hover / keyboard-focus popover showing the full unclipped active supplier list. */
 #gev-credits .gev-credits-popover {
@@ -615,7 +628,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 }
 @media (max-width: 575px) {
   #gev-credits .gev-credits-suppliers {
-    max-width: min(145px, calc(100vw - 190px));
+    max-width: min(210px, calc(100vw - 196px));
   }
   .gev-credits-panel {
     inset: 0;
@@ -623,6 +636,20 @@ body.cockpit-mode #cockpit-cloud-effects.active {
     max-width: none;
     max-height: 100dvh;
     border-radius: 0;
+    border: 0;
+  }
+  .gev-credits-header {
+    padding: max(12px, env(safe-area-inset-top)) 14px 10px 16px;
+  }
+  .gev-credits-close {
+    min-width: 32px;
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .gev-credits-body {
+    padding: 12px 16px max(18px, env(safe-area-inset-bottom));
   }
 }
 
