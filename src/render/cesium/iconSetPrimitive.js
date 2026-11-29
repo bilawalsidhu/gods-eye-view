@@ -30,10 +30,17 @@
 import * as Cesium from 'cesium';
 import { ICON_SEGMENT_GLSL, SEGMENT_STRIDE } from '../../data/iconSegment.js';
 import {
+  ICON_SMOOTH_MAX_K_PX,
+  ICON_TRUE_SIZE_GLSL,
+  wallClockSeconds,
+} from '../../data/iconTrueSize.js';
+import {
   EXTRA_STRIDE,
   ICON_CULL_HEIGHT_M,
   ICON_CULL_LIFT,
   ICON_EXTRA_TEXELS,
+  ICON_GROUND_PLANE,
+  ICON_TINT_TO_MODEL,
   ICON_VIEWS,
   STYLE_STRIDE,
 } from '../../data/iconSet.js';
@@ -51,7 +58,7 @@ import { VIEW_RINGS_MAX, viewUniforms } from '../../data/viewSheet.js';
 /** The parameters the uniforms hold while the set does not recede. */
 const NO_RECEDE = recedeParams({});
 
-const ATTRIBUTE_LOCATIONS = Object.freeze({
+const ATTRIBUTE_LOCATIONS_WEBGL1 = Object.freeze({
   corner: 0,
   seg0: 1,
   seg1: 2,
@@ -65,6 +72,11 @@ const ATTRIBUTE_LOCATIONS = Object.freeze({
   color: 10,
   pickColor: 11,
   style3: 12,
+});
+
+const ATTRIBUTE_LOCATIONS = Object.freeze({
+  ...ATTRIBUTE_LOCATIONS_WEBGL1,
+  style4: 13,
 });
 
 /**
@@ -146,10 +158,16 @@ in vec4 style0; // width, height, scale, alpha
 in vec4 style1; // far image, near image, flags, focus
 in vec4 style2; // scale by distance (near, near value, far, far value)
 in vec4 style3; // near-image switch (CSS px), pick proxy size (CSS px), depth-test distance
+#ifdef ICON_TRUE_SIZE
+in vec4 style4; // trueSizeM (m), dissolveT0 (s), dissolveRate (1/s), true-size flags
+#endif
 in vec4 color;
 in vec4 pickColor;
 
 uniform float u_tau;
+#ifdef ICON_TRUE_SIZE
+uniform float u_wallTime;
+#endif
 uniform vec3 u_cameraPosition;
 uniform vec4 u_horizon; // camera in ellipsoid-scaled space, squared scaled limb distance
 uniform vec3 u_cameraRight;
@@ -171,8 +189,12 @@ out float v_proxy;
 out float v_overDepth; // 1 for a row drawn over depth, on the near plane
 #ifdef ICON_VIEW_SHEETS
 // A view row's frame: its cell in the sheet (v_uv is then this corner's
-// place in that cell, not in the atlas).
+// place in that cell, not in the atlas), and its far-zoom cross-fade weight
+// against the flat fallback glyph (1 = view only, 0..1 = premultiplied blend).
 out float v_viewCell;
+out float v_viewWeight;
+out vec2 v_glyphUv;
+out vec4 v_glyphRect;
 #endif
 
 // The row's anchor in clip space before screen offsets, for effects that wrap
@@ -180,6 +202,7 @@ out float v_viewCell;
 vec4 iconAnchorClip = vec4(0.0, 0.0, 0.0, -1.0);
 
 ${ICON_SEGMENT_GLSL}
+${ICON_TRUE_SIZE_GLSL}
 #ifdef ICON_VIEW_SHEETS
 ${VIEW_SHEET_GLSL}
 
@@ -231,11 +254,20 @@ void main() {
   v_overDepth = 0.0;
 #ifdef ICON_VIEW_SHEETS
   v_viewCell = -1.0;
+  v_viewWeight = 1.0;
+  v_glyphUv = vec2(0.0);
+  v_glyphRect = vec4(0.0);
 #endif
   gl_Position = vec4(0.0, 0.0, 2.0, 1.0); // outside the clip volume: not drawn
 
   float flags = style1.z;
   if (!iconFlag(flags, 1.0)) return;
+#ifdef ICON_TRUE_SIZE
+  float dissolve = iconDissolveAlpha(u_wallTime, style4.y, style4.z);
+  if (dissolve <= 0.001) return;
+#else
+  float dissolve = 1.0;
+#endif
 
   vec3 rte = iconSegmentPosition(seg0, seg1, seg2, seg3, seg4, seg5, u_tau);
   vec3 world = u_cameraPosition + rte;
@@ -296,19 +328,52 @@ void main() {
     alpha *= focus;
   }
 
-  float glyphPx = style0.x * scale * distanceScale * czm_pixelRatio;
+  alpha *= dissolve;
+  float symScale = scale * distanceScale;
+  float mpp = czm_metersPerPixel(positionEC);
+  float baseMax = max(style0.x, style0.y);
+  float symPx = baseMax * symScale;
+#ifdef ICON_TRUE_SIZE
+  float trueSizeM = style4.x;
+  float truePx = trueSizeM > 0.0 && mpp > 0.0 ? trueSizeM / mpp : 0.0;
+  float drawnPx = trueSizeM > 0.0
+    ? iconSmoothMax(symPx, truePx, ${ICON_SMOOTH_MAX_K_PX.toFixed(1)})
+    : symPx;
+#else
+  float trueSizeM = 0.0;
+  float truePx = 0.0;
+  float drawnPx = symPx;
+#endif
+  float effectiveScale = baseMax > 0.0 ? drawnPx / baseMax : symScale;
+
+  float glyphPx = drawnPx * czm_pixelRatio;
   bool nearImage = style3.x > 0.0
     ? glyphPx / czm_pixelRatio > style3.x
     : glyphPx > ${NEAR_IMAGE_DEVICE_PX.toFixed(1)};
   // A view row's far image is its subject's first cell in the view sheet,
-  // its near image the fallback drawn until the sheet is ready, or for good
-  // if it fails.
+  // its near image the fallback drawn until the sheet is ready, for good
+  // if it fails, and at far zoom where tiny views dissolve into crisp glyphs.
   bool views = false;
+  bool viewCrossFade = false;
   vec2 viewUv = vec2(0.0);
+  vec4 fallbackRect = vec4(0.0);
   float slot = nearImage ? style1.y : style1.x;
   if (iconFlag(flags, ${ICON_VIEWS.toFixed(1)})) {
 #ifdef ICON_VIEW_SHEETS
     views = u_viewsReady > 0.5 && style1.x >= 0.0;
+    if (views && style1.y >= 0.0 && style1.y < float(ICON_SLOTS)) {
+      vec4 fb = u_slots[int(style1.y)];
+      if (fb.z > 0.0) {
+        float w = iconViewGlyphWeight(drawnPx);
+        if (w <= 0.001) {
+          views = false;
+        } else if (w < 0.999 && iconFlag(flags, 2.0)) {
+          viewCrossFade = true;
+          v_viewWeight = w;
+          fallbackRect = fb;
+        }
+      }
+    }
 #endif
     slot = views ? style1.x : style1.y;
   }
@@ -320,7 +385,7 @@ void main() {
     if (rect.z <= 0.0) return; // image not loaded yet
   }
 
-  vec2 halfSize = style0.xy * (scale * distanceScale * 0.5) * corner;
+  vec2 halfSize = style0.xy * (effectiveScale * 0.5) * corner;
   vec2 shift = vec2(0.0);
 #ifdef ICON_EXTRAS
   alpha *= fade;
@@ -333,6 +398,8 @@ void main() {
     halfSize = max(abs(halfSize), style3.yz * 0.5) * corner;
     v_proxy = 1.0;
   }
+  vec3 courseForward = vec3(0.0);
+  vec3 courseUp = vec3(0.0);
   if (iconFlag(flags, 2.0)) {
     float course = radians(iconSegmentCourse(seg3, seg4, seg5, u_tau));
     vec3 up = czm_geodeticSurfaceNormal(world, vec3(0.0), czm_ellipsoidInverseRadii * czm_ellipsoidInverseRadii);
@@ -341,6 +408,8 @@ void main() {
     vec3 east = dot(horizontal, horizontal) > 1.0 ? normalize(vec3(horizontal, 0.0)) : vec3(0.0, 1.0, 0.0);
     vec3 north = cross(up, east);
     vec3 forward = east * sin(course) + north * cos(course);
+    courseForward = forward;
+    courseUp = up;
 #ifdef ICON_VIEW_SHEETS
     if (views) {
       // A view lies flat on the ground, forward along its course, and draws
@@ -353,6 +422,26 @@ void main() {
       // The subject's axes in the eye's (x right, y up, z back).
       mat3 axes = transpose(mat3(u_cameraRight, u_cameraUp, cross(u_cameraRight, u_cameraUp))) *
         mat3(forward, right, up);
+      // During the far-zoom cross-fade against the rotated flat glyph, grow
+      // the quad by sqrt(2) so rotated glyph corners never clip, while
+      // keeping the view card at its unexpanded size.
+      if (viewCrossFade && v_proxy <= 0.5) {
+        halfSize *= 1.41421356;
+        float dx = dot(forward, u_cameraRight);
+        float dy = -dot(forward, u_cameraUp);
+        float c = 1.0;
+        float s = 0.0;
+        if (dx * dx + dy * dy >= 6.25e-8) {
+          float rot = atan(-dx, -dy);
+          c = cos(rot);
+          s = sin(rot);
+        }
+        vec2 glyphHalf = max(style0.xy * (effectiveScale * 0.5), vec2(1.0e-4));
+        vec2 gPx = mat2(c, -s, s, c) * (corner * glyphHalf * 1.41421356);
+        vec2 gCorner = gPx / glyphHalf;
+        v_glyphUv = vec2(gCorner.x * 0.5 + 0.5, 0.5 - gCorner.y * 0.5);
+        v_glyphRect = fallbackRect;
+      }
       // The corner on the plane square to the eye's ray, so an off-centre
       // card is not stretched by the field of view.
       vec3 ray = normalize(positionEC.xyz);
@@ -362,7 +451,7 @@ void main() {
         (vec3(0.0, 1.0, 0.0) + turned * (ray.y / turned.z)) * halfSize.y;
       viewUv = viewCardUv(
         frame.x, frame.y, frame.z, axes, offset, ray,
-        style0.xy * (scale * distanceScale * 0.5));
+        style0.xy * (effectiveScale * 0.5));
       v_viewCell = slot + viewRing(frame.x).y + frame.y;
     } else
 #endif
@@ -394,7 +483,20 @@ void main() {
     }
   }
 #endif
-  positionEC.xy += (halfSize + shift) * czm_metersPerPixel(positionEC);
+  vec3 worldOffsetEC = vec3((halfSize + shift) * mpp, 0.0);
+#ifdef ICON_TRUE_SIZE
+  if (v_proxy <= 0.5 && !views && iconFlag(flags, 2.0) && trueSizeM > 0.0 && iconFlag(style4.w, ${ICON_GROUND_PLANE.toFixed(1)})) {
+    float planeW = iconTrueSizeTintMix(symPx, truePx, ${ICON_SMOOTH_MAX_K_PX.toFixed(1)});
+    if (planeW > 0.0) {
+      vec3 planeRight = cross(courseForward, courseUp);
+      vec2 halfM = (style0.xy * (effectiveScale * 0.5)) * mpp;
+      vec3 planeWorld = planeRight * (corner.x * halfM.x) + courseForward * (corner.y * halfM.y);
+      vec3 planeEC = (czm_modelViewRelativeToEye * vec4(planeWorld, 0.0)).xyz + vec3(shift * mpp, 0.0);
+      worldOffsetEC = mix(worldOffsetEC, planeEC, planeW);
+    }
+  }
+#endif
+  positionEC.xyz += worldOffsetEC;
   gl_Position = czm_projection * positionEC;
 
 #ifdef LOG_DEPTH
@@ -416,7 +518,14 @@ void main() {
   v_uv = views
     ? viewUv
     : mix(rect.xy, rect.zw, vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5));
-  v_color = vec4(color.rgb, color.a * alpha);
+  vec3 tintRgb = color.rgb;
+#ifdef ICON_TRUE_SIZE
+  if (trueSizeM > 0.0 && iconFlag(style4.w, ${ICON_TINT_TO_MODEL.toFixed(1)})) {
+    float tintMix = iconTrueSizeTintMix(symPx, truePx, ${ICON_SMOOTH_MAX_K_PX.toFixed(1)});
+    tintRgb = mix(tintRgb, vec3(1.0), tintMix);
+  }
+#endif
+  v_color = vec4(tintRgb, color.a * alpha);
 }
 `;
 
@@ -429,6 +538,9 @@ uniform float u_overDepthBias;
 #ifdef ICON_VIEW_SHEETS
 ${VIEW_SHEET_FRAGMENT_GLSL}
 in float v_viewCell;
+in float v_viewWeight;
+in vec2 v_glyphUv;
+in vec4 v_glyphRect;
 #endif
 
 in vec2 v_uv;
@@ -440,10 +552,25 @@ in float v_overDepth;
 void main() {
   vec4 color = texture(u_atlas, v_uv);
 #ifdef ICON_VIEW_SHEETS
-  // The sheet's lod, before the branch: derivatives need uniform control flow.
+  // Compute texture derivatives before branching: WebGL requires uniform flow.
   vec2 texels = v_uv * (float(textureSize(u_views, 0).x) / max(u_viewGrid.x, 1.0));
   float lod = log2(max(max(length(dFdx(texels)), length(dFdy(texels))), 1.0e-6));
-  if (v_viewCell >= 0.0) color = viewCell(v_viewCell, v_uv, lod);
+  vec2 gUv = mix(v_glyphRect.xy, v_glyphRect.zw, clamp(v_glyphUv, 0.0, 1.0));
+  vec2 gDx = dFdx(gUv);
+  vec2 gDy = dFdy(gUv);
+  if (v_viewCell >= 0.0) {
+    vec4 viewColor = viewCell(v_viewCell, v_uv, lod);
+    if (v_viewWeight < 0.999) {
+      vec2 gIn = step(vec2(0.0), v_glyphUv) * step(v_glyphUv, vec2(1.0));
+      vec4 glyphColor = textureGrad(u_atlas, gUv, gDx, gDy) * (gIn.x * gIn.y);
+      vec4 pmG = vec4(glyphColor.rgb * glyphColor.a, glyphColor.a);
+      vec4 pmV = vec4(viewColor.rgb * viewColor.a, viewColor.a);
+      vec4 blended = mix(pmG, pmV, v_viewWeight);
+      color = blended.a > 1.0e-5 ? vec4(blended.rgb / blended.a, blended.a) : vec4(0.0);
+    } else {
+      color = viewColor;
+    }
+  }
 #endif
   color = czm_gammaCorrect(color);
   color *= czm_gammaCorrect(v_color);
@@ -747,6 +874,7 @@ export class IconSetPrimitive {
       : null;
     this.show = true;
     this._tau = 0;
+    this._wallTime = 0;
     this._generation = -1;
     this._buffers = null;
     this._vertexArray = null;
@@ -780,6 +908,7 @@ export class IconSetPrimitive {
     const primitive = this;
     this._uniforms = {
       u_tau: () => primitive._tau,
+      u_wallTime: () => primitive._wallTime,
       u_cameraPosition: () => primitive._cameraPosition,
       u_horizon: () => primitive._horizon,
       u_cameraRight: () => primitive._cameraRight,
@@ -842,6 +971,9 @@ export class IconSetPrimitive {
     if (set.count === 0) return;
 
     this._tau = set.seconds(renderTime);
+    this._wallTime = wallClockSeconds();
+    if (frameState.passes.render && this._wallTime < set.dissolveUntil)
+      this._requestRender?.();
     this._syncCamera(frameState);
     if (!this._programs) this._createCommands(context);
     if (iconAtlas.size > this._slotCount && !this._warnedSlots) {
@@ -1006,7 +1138,8 @@ export class IconSetPrimitive {
         strideInBytes: SEGMENT_BYTES,
         instanceDivisor: 1,
       });
-    for (let i = 0; i < 4; i++)
+    const styleAttrs = context.webgl2 ? 5 : 4;
+    for (let i = 0; i < styleAttrs; i++)
       attributes.push({
         index: ATTRIBUTE_LOCATIONS[`style${i}`],
         vertexBuffer: buffers.style,
@@ -1217,12 +1350,16 @@ export class IconSetPrimitive {
   _createCommands(context) {
     this._slotCount = contextIconSlots(context);
     this._slotUniform = this._slots.slice(0, this._slotCount);
-    // View sheets are drawn on WebGL 2 only (as the draw port offers them):
-    // on WebGL 1 the shader is as it was without them. Surface depth lookup
-    // (czm_globeDepthTexture) is compiled in only when the context actually
-    // supports depth textures (so WebGL 1 with EXT_frag_depth but no
-    // WEBGL_depth_texture never links an unbound sampler).
+    // View sheets and true-size scaling/dissolves are WebGL 2 only (as the draw
+    // port offers them): on WebGL 1 the shader keeps its 13 vertex attributes.
+    // Surface depth lookup (czm_globeDepthTexture) is compiled in only when the
+    // context actually supports depth textures (so WebGL 1 with EXT_frag_depth
+    // but no WEBGL_depth_texture never links an unbound sampler).
     const viewDefines = context?.webgl2 ? ['ICON_VIEW_SHEETS'] : [];
+    const trueSizeDefines = context?.webgl2 ? ['ICON_TRUE_SIZE'] : [];
+    const attributeLocations = context?.webgl2
+      ? ATTRIBUTE_LOCATIONS
+      : ATTRIBUTE_LOCATIONS_WEBGL1;
     this._hasDepthTexture = Boolean(context?.depthTexture);
     const depthDefines = this._hasDepthTexture ? ['ICON_GLOBE_DEPTH'] : [];
     const programFor = (pass) =>
@@ -1232,6 +1369,7 @@ export class IconSetPrimitive {
           defines: [
             `ICON_SLOTS ${this._slotCount}`,
             ...viewDefines,
+            ...trueSizeDefines,
             ...(this._extras
               ? [
                   'ICON_EXTRAS',
@@ -1256,7 +1394,7 @@ export class IconSetPrimitive {
           ],
           sources: [FRAGMENT_SHADER],
         }),
-        attributeLocations: ATTRIBUTE_LOCATIONS,
+        attributeLocations,
       });
     this._programs = {
       opaque: programFor('opaque'),

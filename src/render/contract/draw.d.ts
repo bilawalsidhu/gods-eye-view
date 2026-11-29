@@ -320,6 +320,35 @@ export interface IconItem extends Placed {
    * it (in a set that recedes, as `RecedeSpec` says).
    */
   focus?: number;
+  /**
+   * `iconTrueSize`: world diameter (metres) the icon's quad corresponds to at
+   * 1:1 scale. As eye distance shrinks, the drawn size smoothly transitions
+   * (finite-support quadratic smooth-max over 8 CSS px) from symbolic size to
+   * true perspective size (`trueSizeM / metersPerPixel`).
+   */
+  trueSizeM?: number;
+  /**
+   * `iconTrueSize`: wall-clock opacity dissolve across a 2D↔3D handoff
+   * (`startedAtMs` in wall-clock `Date.now()` milliseconds; `direction: 'out'`
+   * fades 1→0; `'in'` fades 0→1).
+   */
+  dissolve?: {
+    startedAtMs: number;
+    durationMs: number;
+    direction: 'in' | 'out';
+  };
+  /**
+   * `iconTrueSize`: smoothly shift the icon's RGB tint toward white across
+   * the smooth-max band so tinted sprites match un-tinted 3D models at handoff.
+   */
+  tintToModel?: boolean;
+  /**
+   * `iconTrueSize`: smoothly tilt a course-rotated flat (non-view) icon onto
+   * the local horizontal tangent plane across the smooth-max band so hulls
+   * foreshorten identically to their 3D models at oblique pitch. Ignored for
+   * view-sheet rows.
+   */
+  alignGroundPlane?: boolean;
 }
 
 export interface PointItem extends Placed {
