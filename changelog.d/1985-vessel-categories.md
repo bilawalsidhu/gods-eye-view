@@ -11,10 +11,10 @@
   MMSIs that AISStream sends as a number get their leading zeros back, so a
   `00` station is known; a `111` search-and-rescue aircraft draws as an
   aircraft and a `970`/`972`/`974` distress beacon as a red buoy (Denis
-  Groshev, @ZloyS, #0).
+  Groshev, @ZloyS, #1985).
 - Draw offshore platforms, rigs and fixed offshore structures as platforms: an
   upright deck-on-legs icon and a jacket platform model (the special-mark buoy
   for the aid types that also mark wind farms), shown under Other.
   Lightships, light vessels and LANBYs are navigation aids. A distress
   beacon's buoy gets a flash ring and, under 3D, the red can model (Denis
-  Groshev, @ZloyS, #0).
+  Groshev, @ZloyS, #1985).
