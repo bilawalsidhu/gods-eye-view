@@ -4649,5 +4649,12 @@
   "Map & Data Sources": "Fonti mappa e dati",
   "On the map now": "Sulla mappa ora",
   "All sources": "Tutte le fonti",
-  "No active map or layer sources in this view.": "Nessuna fonte attiva di mappa o livelli in questa vista."
+  "No active map or layer sources in this view.": "Nessuna fonte attiva di mappa o livelli in questa vista.",
+  "REPLAY": "RIPRODUZIONE",
+  "Style": "Stile",
+  "HUD style": "Stile HUD",
+  "Dual Reg": "Doppio registro",
+  "Vault": "Caveau",
+  "Dual Bezel": "Cornice doppia",
+  "Classic": "Classico"
 }
