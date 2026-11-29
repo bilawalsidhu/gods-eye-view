@@ -2438,7 +2438,9 @@
   display: block;
 }
 
-.view-context__tiles--facts .view-context__tile strong:not(.view-context__tile-status) {
+.view-context__tiles--facts
+  .view-context__tile
+  strong:not(.view-context__tile-status) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2695,7 +2697,7 @@
 
 .view-context__bar [data-tone='4'],
 .view-context__bar-key [data-tone='4']::before {
-  background: #ff7adf;
+  background: #b6f04a;
 }
 
 .view-context__bar [data-tone='5'],

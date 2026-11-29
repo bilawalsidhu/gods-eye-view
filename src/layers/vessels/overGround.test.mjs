@@ -59,27 +59,108 @@ test('a coast station on a hillside stands on the drawn ground, not at sea level
   near(heightOf(icons.item('366000002').pos), VESSEL_LIFT_M, 'ship');
 });
 
-test('a station placed before its ground is known moves onto it when it arrives', async () => {
+test('a station is not drawn until its ground is known, then stands on it', async () => {
   const ground = scriptedGround();
-  const { layer, icons } = await setupVesselLayer(
+  const { layer, icons, refresh } = await setupVesselLayer(
     [observation('002320001', { type: 'Coast Station', speedMps: 0 })],
     { groundFloor: ground.groundFloor },
   );
-  near(heightOf(icons.item('002320001').pos), VESSEL_LIFT_M, 'unknown ground');
-  assert.ok(
-    ground.asked.some(
+  // Never at sea level: hidden, found nowhere, while its ground is asked for.
+  assert.equal(icons.item('002320001').show, false);
+  assert.equal(layer.findByQuery('002320001'), null);
+  assert.deepEqual(layer.getAllPositions(), []);
+  const asks = () =>
+    ground.asked.filter(
       (cell) =>
         Math.abs(cell.lat - 54.5) < 1e-6 && Math.abs(cell.lon - 10.2) < 1e-6,
-    ),
-    'its ground is asked for',
+    ).length;
+  assert.ok(asks() >= 1, 'its ground is asked for');
+  // The lookup gave nothing: the next poll asks again, still hidden.
+  const before = asks();
+  await refresh(
+    [
+      observation('002320001', {
+        type: 'Coast Station',
+        speedMps: 0,
+        observedAtMs: 600,
+      }),
+    ],
+    600,
   );
+  assert.ok(asks() > before, 'asked again');
+  assert.equal(icons.item('002320001').show, false);
   ground.set(54.5, 10.2, 85);
   layer.testing._runVisibilityPassForTest(true);
+  assert.equal(icons.item('002320001').show, true);
   near(
     heightOf(icons.item('002320001').pos),
     85 + VESSEL_LIFT_M,
     'on its ground',
   );
+  near(
+    heightOf(layer.findByQuery('002320001').position),
+    85 + VESSEL_LIFT_M,
+    'found at',
+  );
+});
+
+test('a station on ground below the sea surface stands on it, not on the sea', async () => {
+  const ground = scriptedGround();
+  ground.set(54.5, 10.2, -10);
+  const { icons } = await setupVesselLayer(
+    [observation('002320001', { type: 'Coast Station', speedMps: 0 })],
+    { groundFloor: ground.groundFloor },
+  );
+  near(heightOf(icons.item('002320001').pos), -10 + VESSEL_LIFT_M, 'icon');
+});
+
+test('a station stands on the drawn 3D tiles once they are sampled under it', async () => {
+  const ground = scriptedGround();
+  // Bare earth at 50 m; the tiles drawn there (a quay) at 60 m.
+  ground.set(54.5, 10.2, 50);
+  ground.set(54.6, 10.2, 0);
+  const asked = [];
+  let tiles = null;
+  const meshFloor = {
+    sampleMeshFloorCells(viewer, points) {
+      asked.push(...points);
+      if (tiles !== null)
+        for (const point of points)
+          ground.groundFloor.reportValidatedMeshFloorCell(
+            point.lat,
+            point.lon,
+            tiles,
+          );
+    },
+  };
+  const station = (observedAtMs) =>
+    observation('002320001', {
+      type: 'Coast Station',
+      speedMps: 0,
+      observedAtMs,
+    });
+  const ship = (observedAtMs) =>
+    observation('366000002', { latitude: 54.6, type: '70', observedAtMs });
+  const { icons, refresh } = await setupVesselLayer([station(500), ship(500)], {
+    groundFloor: ground.groundFloor,
+    meshFloor,
+  });
+  near(heightOf(icons.item('002320001').pos), 50 + VESSEL_LIFT_M, 'bare earth');
+  // Only the station's cell is offered to the sampler, not the ship's.
+  assert.ok(asked.length > 0);
+  assert.ok(asked.every((point) => Math.abs(point.lat - 54.5) < 1e-6));
+  // The tiles load: a reading lands, and the station moves onto it.
+  tiles = 60;
+  await refresh([station(600), ship(600)], 600);
+  near(
+    heightOf(icons.item('002320001').pos),
+    60 + VESSEL_LIFT_M,
+    'on the tiles',
+  );
+  // Sampled once it has a reading, it is not asked for again.
+  const count = asked.length;
+  await refresh([station(700), ship(700)], 700);
+  assert.equal(asked.length, count);
 });
 
 test('an airborne SAR aircraft is drawn and found at its reported altitude', async () => {
@@ -132,4 +213,65 @@ test('an airborne SAR aircraft is drawn and found at its reported altitude', asy
     rows: [{ ...rows[0], altitude: undefined, altitude_source: undefined }],
   });
   assert.equal(bare[0].altitudeDatum, 'sea-surface');
+});
+
+/** The heights (metres) of the drawn trail's vertices. */
+const trailHeights = (log) => log.trail.map(heightOf);
+
+test("a SAR aircraft's trail is drawn at its altitude, and its unknown past is left out", async () => {
+  const aircraft = (observedAtMs, latitude, altitudeM) =>
+    observation('111232501', {
+      latitude,
+      type: '',
+      speedMps: 70,
+      altitudeM,
+      altitudeDatum: 'gnss',
+      observedAtMs,
+    });
+  const tracks = [];
+  const { layer, icons, log, refresh } = await setupVesselLayer(
+    [aircraft(500, 54.5, 450)],
+    {
+      track: (reference) => {
+        tracks.push(reference);
+        // The server's track holds positions only, no altitude.
+        return [
+          { latitude: 54.4, longitude: 10.2, observedAtMs: 300 },
+          { latitude: 54.45, longitude: 10.2, observedAtMs: 400 },
+        ];
+      },
+    },
+  );
+  assert.equal(layer.selectById('111232501'), true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(tracks, ['111232501'], 'its track was asked for');
+  // Backfill: the altitude-less past is not drawn along the sea.
+  assert.equal(log.trail.length, 1);
+  near(trailHeights(log)[0], 450, 'seed vertex');
+  near(heightOf(icons.item('111232501').pos), 450, 'icon');
+  // Live: each new fix adds a vertex at its own altitude.
+  await refresh([aircraft(600, 54.55, 480)], 600);
+  assert.equal(log.trail.length, 2);
+  near(trailHeights(log)[1], 480, 'live vertex');
+  // The Cockpit reads its altitude too.
+  near(layer.getCockpitSubject().markHeightM, 480, 'cockpit mark');
+  near(layer.getCockpitSubject().seaSurfaceHeightM, 480, 'cockpit surface');
+  // A fix with no altitude adds no vertex.
+  await refresh([aircraft(700, 54.6, null)], 700);
+  assert.equal(log.trail.length, 2);
+});
+
+test("a vessel's trail still splices its track on the sea", async () => {
+  const { layer, log } = await setupVesselLayer(
+    [observation('366000002', { type: '70' })],
+    {
+      track: () => [
+        { latitude: 54.4, longitude: 10.2, observedAtMs: 300 },
+        { latitude: 54.45, longitude: 10.2, observedAtMs: 400 },
+      ],
+    },
+  );
+  assert.equal(layer.selectById('366000002'), true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(log.trail.length, 3);
 });

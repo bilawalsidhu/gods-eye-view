@@ -213,8 +213,7 @@ export function createRendering({
     visual.position = anchorAt(lat, lon, VESSEL_LIFT_M, record);
     // A ship model's origin is its waterline: the sea surface, unlifted.
     visual.waterline = anchorAt(lat, lon, 0, record);
-    // Placed before the ground under it was known: placed again once it is.
-    visual.groundPending = groundPending(record, lat, lon);
+    noteGround(record, visual, lat, lon);
     visual.drawnLat = lat;
     visual.drawnLon = lon;
     // The world time it is drawn at, while it follows the clock.
@@ -252,25 +251,37 @@ export function createRendering({
     return kind === 'station' || kind === 'aircraft';
   }
 
+  /** Whether a record is a coast or base station, which stands on the ground. */
+  function onGround(record) {
+    return recordClass(record).kind === 'station';
+  }
+
   /**
-   * Whether `record` at `lat`/`lon` is drawn over the ground and the ground
-   * there is not known yet (it is asked for when it is placed).
+   * Note the ground a record was placed on (`groundM`, the drawn ground's
+   * height then, or null) when it is drawn over the ground: the visibility
+   * pass places it again when that changes (its cell arrives, or a reading
+   * of the drawn 3D tiles replaces the bare-earth one). A station whose
+   * ground is not known yet (`groundUnknown`) is not drawn at all.
    */
-  function groundPending(record, lat, lon) {
-    return (
-      Boolean(groundFloor) &&
-      overGround(record) &&
-      !Number.isFinite(groundFloor.cachedGroundFloor(lat, lon))
-    );
+  function noteGround(record, visual, lat, lon) {
+    visual.groundWatched = Boolean(groundFloor) && overGround(record);
+    visual.groundM = visual.groundWatched
+      ? groundFloor.cachedGroundFloor(lat, lon)
+      : null;
+    visual.groundUnknown =
+      visual.groundWatched &&
+      onGround(record) &&
+      !Number.isFinite(visual.groundM);
   }
 
   /**
    * The ellipsoidal height an icon at `lat`/`lon` is drawn at: `liftM`
-   * above the sea surface (the geoid, once its grid has loaded). A
+   * above the sea surface (the geoid, once its grid has loaded). A station
+   * stands `liftM` above the drawn ground (`groundFloor`), below the sea
+   * surface too where the ground is; while that is not known its cell is
+   * asked for and the station is not drawn (`noteGround`). A
    * search-and-rescue aircraft that reports its altitude is drawn at that
-   * altitude above the sea surface, and a station on its ground: either is
-   * never drawn under the drawn ground (`groundFloor`), whose cell is warmed
-   * when it is not known yet.
+   * altitude above the sea surface, never under the drawn ground.
    * @param {number} lat
    * @param {number} lon
    * @param {number} liftM
@@ -280,22 +291,82 @@ export function createRendering({
   function anchorHeightM(lat, lon, liftM, record) {
     const geoidN = components.tracking.currentGeoidN(lat, lon);
     const seaM = components.queries.vesselDatumHeightM(geoidN, liftM);
-    if (!record || !overGround(record)) return seaM;
-    const altitudeM =
-      recordClass(record).kind === 'aircraft' &&
-      Number.isFinite(record.altitudeM)
+    const kind = record ? recordClass(record).kind : null;
+    if (kind !== 'station' && kind !== 'aircraft') return seaM;
+    const aircraft = kind === 'aircraft';
+    const airM =
+      aircraft && Number.isFinite(record.altitudeM)
         ? components.queries.vesselDatumHeightM(
             geoidN,
             Math.max(record.altitudeM, liftM),
           )
         : seaM;
-    if (!groundFloor) return altitudeM;
+    if (!groundFloor) return airM;
     const groundM = groundFloor.cachedGroundFloor(lat, lon);
     if (!Number.isFinite(groundM)) {
       groundFloor.warmGroundFloor([{ lat, lon }]);
-      return altitudeM;
+      return airM;
     }
-    return groundFloor.floorAltitudeM(altitudeM, groundM, liftM);
+    return aircraft
+      ? groundFloor.floorAltitudeM(airM, groundM, liftM)
+      : groundM + liftM;
+  }
+
+  /**
+   * Where a trail vertex of `record` at its own fix stands, `liftM` above
+   * what it is drawn over (`anchorHeightM`); null for a vertex whose height
+   * is not known: a station whose ground has not arrived, or a
+   * search-and-rescue aircraft that reports no altitude, which is never
+   * drawn as a path along the sea.
+   * @param {Object} record
+   * @param {number} liftM
+   * @returns {{x: number, y: number, z: number}|null}
+   */
+  function trailVertexAt(record, liftM) {
+    if (!Number.isFinite(record?.lat) || !Number.isFinite(record?.lon))
+      return null;
+    const { kind } = recordClass(record);
+    if (kind === 'aircraft' && !Number.isFinite(record.altitudeM)) return null;
+    if (
+      kind === 'station' &&
+      groundFloor &&
+      !Number.isFinite(groundFloor.cachedGroundFloor(record.lat, record.lon))
+    )
+      return null;
+    return anchorAt(record.lat, record.lon, liftM, record);
+  }
+
+  /**
+   * Offer the drawn 3D tiles' sampler (`meshFloor`) the cells of the stations
+   * that have no reading of them yet, once a poll, so a station stands on the
+   * tiles rather than on the bare earth under them. Its own icons are seen
+   * through.
+   */
+  function sampleStationGround() {
+    const sample = services.meshFloor?.sampleMeshFloorCells;
+    if (!sample || !groundFloor?.meshFloorPreferred?.() || !state.viewer)
+      return;
+    const points = [];
+    for (const record of state.records.all) {
+      if (!onGround(record) || !categoryShown(record)) continue;
+      const visual = getVisual(record);
+      const lat = visual.drawnLat ?? record.lat;
+      const lon = visual.drawnLon ?? record.lon;
+      if (groundFloor.cachedMeshFloor(lat, lon) != null) continue;
+      points.push({ lat, lon });
+    }
+    if (!points.length) return;
+    let pose = null;
+    try {
+      pose = findCamera(state.viewer)?.pose?.() ?? null;
+    } catch {
+      return;
+    }
+    sample(state.viewer, points, {
+      sets: [iconSet?.id].filter(Boolean),
+      viewerLat: pose?.lat,
+      viewerLon: pose?.lon,
+    });
   }
 
   /**
@@ -337,7 +408,7 @@ export function createRendering({
     // A ship's waterline is its icon's lift below it; what is drawn over the
     // ground has no ship model to stand there.
     fromDegreesInto(lon, lat, heightM - VESSEL_LIFT_M, visual.waterline);
-    visual.groundPending = groundPending(record, lat, lon);
+    noteGround(record, visual, lat, lon);
     visual.drawnLat = lat;
     visual.drawnLon = lon;
     // Moving on the renderer's clock, its icon is where it is already.
@@ -551,10 +622,13 @@ export function createRendering({
    * Whether a record is shown by the row's toggles (`vesselState.categories`):
    * its category is shown, or it is the selected (and so the followed)
    * vessel or the one the bridge camera rides, which stay drawn and selected
-   * when their category is hidden.
-   * A hidden one draws no icon, model or card and is not picked.
+   * when their category is hidden. A station whose ground is not known yet
+   * is not shown either (`noteGround`). A hidden one draws no icon, model or
+   * card and is not picked.
    */
   function categoryShown(record) {
+    // A station whose ground is not known yet is drawn nowhere.
+    if (getVisual(record).groundUnknown === true) return false;
     if (vesselState.categories[recordClass(record).category] !== false)
       return true;
     const id = record?.id;
@@ -1586,11 +1660,13 @@ export function createRendering({
         const { category } = recordClass(record);
         categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
         const visual = getVisual(record);
-        // Its ground has arrived since it was placed: it moves onto it now,
-        // not at the next poll.
+        // The ground under it changed since it was placed (its cell arrived,
+        // or a reading of the drawn tiles replaced the bare earth): it moves
+        // onto it now, not at the next poll.
         if (
-          visual.groundPending &&
-          !groundPending(record, visual.drawnLat, visual.drawnLon)
+          visual.groundWatched &&
+          groundFloor.cachedGroundFloor(visual.drawnLat, visual.drawnLon) !==
+            visual.groundM
         ) {
           prepareRecordVisual(record);
           syncRecordIcon(record);
@@ -1933,6 +2009,11 @@ export function createRendering({
     shipIcon,
     categoryShown,
     categoryOf,
+    anchorHeightM,
+    overGround,
+    trailVertexAt,
+    sampleStationGround,
+    isAirborneMark: (record) => recordClass(record).kind === 'aircraft',
     applyCategoryVisibility,
     installRuntime,
     updateVisibility,

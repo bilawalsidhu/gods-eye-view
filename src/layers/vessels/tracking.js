@@ -42,15 +42,20 @@ export function createTracking({
 
   /**
    * Build a slightly lifted trail vertex for a vessel record — raised
-   * TRAIL_HEIGHT_M above the sea surface (geoid, same datum as the anchor)
+   * TRAIL_HEIGHT_M above what its icon is drawn over (the sea surface, a
+   * station's ground, a SAR aircraft's reported altitude; `trailVertexAt`)
    * to avoid z-fighting.
    * @param {Object} record - Vessel record with lat/lon.
-   * @returns {{x: number, y: number, z: number}|null} Lifted ECEF position, or null without a fix.
+   * @returns {{x: number, y: number, z: number}|null} Lifted ECEF position;
+   *   null without a fix, or where its height is not known.
    */
 
   function vesselTrailPosition(record) {
     if (!Number.isFinite(record?.lat) || !Number.isFinite(record?.lon))
       return null;
+    // A station or SAR aircraft: over its ground or at its altitude.
+    if (components.rendering.overGround?.(record))
+      return components.rendering.trailVertexAt(record, TRAIL_HEIGHT_M);
     const heightM = components.queries.vesselDatumHeightM(
       currentGeoidN(record.lat, record.lon),
       TRAIL_HEIGHT_M,
@@ -227,6 +232,11 @@ export function createTracking({
     )
       return;
     if (state.trailId !== id) return;
+    // A SAR aircraft's track holds no altitude: its past is not drawn as a
+    // path along the sea, so its trail is what it reported live.
+    const selected = state.selectedRecord;
+    if (selected?.id === id && components.rendering.isAirborneMark?.(selected))
+      samples = [];
 
     const older = [];
     const olderTimes = [];

@@ -20,8 +20,9 @@ import { fleetModelServices } from './fleetModels.js';
  * `seaSurface`: a moving sea surface the vessels' models float on, or null
  * (`seaSurface` in ../../data/fleetModelInstances.js).
  * `surface`: the application's surface services, whose drawn ground
- * (`groundFloor`) coast stations stand on and SAR aircraft fly over; without
- * it they are drawn over the sea surface.
+ * (`groundFloor`, sampled on the drawn 3D tiles by `meshFloor`) coast
+ * stations stand on and SAR aircraft fly over; without it they are drawn
+ * over the sea surface.
  */
 export function createApplicationVessels({
   source,
@@ -49,6 +50,7 @@ export function createApplicationVessels({
       readouts,
       placement,
       groundFloor: surface?.groundFloor ?? null,
+      meshFloor: surface?.meshFloor ?? null,
       fleet: fleetModelServices({
         display: displayParams,
         ...(resolveAsset ? { resolveAsset } : {}),

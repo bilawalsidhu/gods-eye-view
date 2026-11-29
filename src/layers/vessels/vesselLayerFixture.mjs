@@ -25,13 +25,16 @@ export const north = (nm) => 54.5 + nm / 60;
 
 /**
  * `panel`: told when the row changes, as the layer panel's handle is.
- * `groundFloor`: the drawn ground (src/services/groundFloor.js), or none.
+ * `groundFloor`: the drawn ground (src/services/groundFloor.js), or none;
+ * `meshFloor`: the drawn 3D tiles' sampler, or none. `track(reference)`: the
+ * source's track samples for a vessel, or none. `log.trail` is the trail's
+ * last drawn body.
  */
 export async function setupVesselLayer(
   fleet,
-  { panel = null, groundFloor = null } = {},
+  { panel = null, groundFloor = null, meshFloor = null, track = null } = {},
 ) {
-  const log = { hud: [], entries: [] };
+  const log = { hud: [], entries: [], trail: [] };
   let current = fleet;
   let at = 500;
   const layer = createVesselLayer({
@@ -48,6 +51,11 @@ export async function setupVesselLayer(
           rawRowCount: current.length,
         };
       },
+      ...(track && {
+        async getTrack(reference) {
+          return { records: track(reference) };
+        },
+      }),
     },
     services: {
       context: {
@@ -56,7 +64,9 @@ export async function setupVesselLayer(
       },
       trails: {
         createTrail: () => ({
-          setPositions: noop,
+          setPositions: (positions) => {
+            log.trail = positions;
+          },
           clear: noop,
           destroy: noop,
           setVisible: noop,
@@ -85,6 +95,7 @@ export async function setupVesselLayer(
         governorRequestRender: noop,
       },
       ...(groundFloor && { groundFloor }),
+      ...(meshFloor && { meshFloor }),
     },
   });
   const icons = createVesselIconBook();

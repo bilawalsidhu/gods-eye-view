@@ -756,22 +756,29 @@ export function createQueries({
     /**
      * Describe the selected vessel for the Cockpit bridge view.
      * @returns {object|null} `vesselCockpitInfo` fields plus `seaSurfaceHeightM`
-     *   (the local geoid height the sprite datum uses) and `markHeightM` (the
-     *   height the sprite is drawn at), or null when the layer is off or
-     *   nothing is selected.
+     *   (the height of what it stands on or flies at: the local geoid for a
+     *   vessel, a station's ground, a SAR aircraft's altitude) and
+     *   `markHeightM` (the height the sprite is drawn at), or null when the
+     *   layer is off or nothing is selected.
      */
     getCockpitSubject() {
       if (!state.feed.enabled) return null;
       const info = vesselCockpitInfo(state.selectedRecord);
       if (!info) return null;
-      const geoidN = components.tracking.currentGeoidN(
-        info.latitude,
-        info.longitude,
-      );
+      // The surface under it and its mark's height as the layer draws it: a
+      // station's ground, a SAR aircraft's reported altitude, else the sea.
+      const record = state.selectedRecord;
+      const heightM = (liftM) =>
+        components.rendering.anchorHeightM(
+          info.latitude,
+          info.longitude,
+          liftM,
+          record,
+        );
       return {
         ...info,
-        seaSurfaceHeightM: vesselDatumHeightM(geoidN, 0),
-        markHeightM: vesselDatumHeightM(geoidN, VESSEL_LIFT_M),
+        seaSurfaceHeightM: heightM(0),
+        markHeightM: heightM(VESSEL_LIFT_M),
       };
     },
 
