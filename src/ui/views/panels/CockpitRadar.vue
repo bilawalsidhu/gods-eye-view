@@ -2,7 +2,7 @@
 import { storeToRefs } from 'pinia';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
-import { paintChart } from '../../cockpitChartPainter.js';
+import { createChartPainter } from '../../cockpitChartPainter.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import UiButton from '../../kit/UiButton.vue';
 
@@ -116,26 +116,21 @@ const contactStyle = (contact) => ({
 const rotate = (deg) => ({ transform: `rotate(${deg}deg)` });
 
 // The chart canvas is painted when it mounts, when the controller presents
-// a new chart (see src/ui/cockpitRadarChart.js) and when the scope resizes.
+// a new chart (see src/ui/cockpitRadarChart.js) and when the scope resizes;
+// not while it has no size (the radar on a briefing page not shown).
 const chartCanvas = ref(null);
+const paintChart = createChartPainter();
 function paintChartCanvas() {
   const canvas = chartCanvas.value;
-  const ctx = canvas?.getContext?.('2d');
-  if (!ctx) return;
-  const chart = radar.value?.chart ?? null;
+  if (!canvas) return;
   const pixelRatio = window.devicePixelRatio || 1;
   const size = Math.round((canvas.clientWidth || 0) * pixelRatio);
+  if (!size) return;
+  const ctx = canvas.getContext?.('2d');
+  if (!ctx) return;
   if (canvas.width !== size) canvas.width = size;
   if (canvas.height !== size) canvas.height = size;
-  paintChart(ctx, {
-    size,
-    pixelRatio,
-    project: chart?.project ?? null,
-    tiles: chart?.tiles ?? null,
-    tileList: chart?.tileList ?? null,
-    cables: chart?.cables ?? null,
-    show: chart?.show ?? { chart: false },
-  });
+  paintChart(ctx, { size, pixelRatio, chart: radar.value?.chart ?? null });
 }
 watch(() => radar.value?.chart ?? null, paintChartCanvas, { flush: 'post' });
 const resizeObserver =
@@ -146,13 +141,21 @@ onMounted(() => {
   if (chartCanvas.value) resizeObserver?.observe(chartCanvas.value);
   paintChartCanvas();
 });
-onBeforeUnmount(() => resizeObserver?.disconnect());
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
+  paintChart.clear();
+});
 
-// The named contacts, as the controller chose them (nearest, not crowded).
+// The named contacts, as the controller chose them (nearest, not crowded,
+// inside the scope), each with the side of its echo the label is on.
 const namedContacts = computed(() => {
-  const ids = new Set(radar.value?.nameIds ?? []);
-  return ids.size
-    ? radar.value.contacts.filter((contact) => ids.has(contact.id))
+  const sides = new Map(
+    (radar.value?.names ?? []).map((name) => [name.id, name.side]),
+  );
+  return sides.size
+    ? radar.value.contacts
+        .filter((contact) => sides.has(contact.id))
+        .map((contact) => ({ ...contact, side: sides.get(contact.id) }))
     : [];
 });
 const nameStyle = (contact) => ({
@@ -214,7 +217,7 @@ const rangeTitle = computed(() =>
         <span class="cockpit-radar-own">
           <span v-if="radar.ownRelativeCourseDeg !== null && radar.ownRelativeCourseDeg !== undefined" class="cockpit-radar-vector cockpit-radar-own-vector" :style="rotate(radar.ownRelativeCourseDeg)"></span>
         </span>
-        <span v-for="contact in namedContacts" :key="contact.id" class="cockpit-radar-name" :style="nameStyle(contact)">{{ contact.name }}</span>
+        <span v-for="contact in namedContacts" :key="contact.id" class="cockpit-radar-name" :class="{ 'cockpit-radar-name-left': contact.side === 'left' }" :style="nameStyle(contact)">{{ contact.name }}</span>
       </template>
     </div>
     <div class="cockpit-radar-readout">

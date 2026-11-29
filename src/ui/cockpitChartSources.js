@@ -18,7 +18,9 @@ const WATER_PROJECTION = 'bridge-chart-water';
  * The chart's network fetchers. Nothing is fetched until a tile is asked
  * for. Water comes through the OpenFreeMap source (its TileJSON resolved
  * once, its decoded tiles shared with traffic and installations); sea marks
- * from the Sea Marks overlay's own tile URL.
+ * from the Sea Marks overlay's own tile URL. A water tile that fails because
+ * the TileJSON did says so (`sourceDown`), so the chart draws no water and
+ * no land rather than land everywhere.
  * @param {{fetchImpl?: typeof fetch,
  *   decodeImage?: (blob: Blob) => Promise<object>}} [options]
  * @returns {{fetchWater: Function, loadSeamark: Function, clear: Function}}
@@ -38,6 +40,18 @@ export function createChartTileSources({
           projection: WATER_PROJECTION,
           fetchImpl,
         });
+      }
+      try {
+        await water.getMetadata(signal);
+      } catch (error) {
+        if (error?.name === 'AbortError') throw error;
+        // The TileJSON, so every water tile: the chart shows no water.
+        throw Object.assign(
+          new Error('Chart water unavailable', { cause: error }),
+          {
+            sourceDown: true,
+          },
+        );
       }
       const { tiles } = await water.fetchBounds(tileToBBox(z, x, y), {
         zoom: z,

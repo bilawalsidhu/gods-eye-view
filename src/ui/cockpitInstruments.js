@@ -46,7 +46,7 @@ import {
 import {
   endRadarChart,
   presentRadarChart,
-  radarNameIds,
+  radarNames,
 } from './cockpitRadarChart.js';
 
 /** A transponder status name (src/data/aircraftEmergency.js) for the HUD. */
@@ -547,7 +547,7 @@ export function updateRadar(info) {
     namesOn: this.radarNamesOn,
     chart,
     credit,
-    nameIds: radarNameIds.call(this, picture.contacts),
+    names: radarNames.call(this, picture.contacts),
   });
   return picture.contacts;
 }

@@ -6,7 +6,11 @@ import assert from 'node:assert/strict';
 import { PbfWriter } from 'pbf';
 import { chartTiles } from '../cockpitChart.js';
 import { decodeOpenFreeMapWater } from '../sources/openFreeMap.js';
-import { createChartTiles } from './cockpitChartTiles.js';
+import {
+  CHART_RETRY_MAX_MS,
+  CHART_RETRY_MS,
+  createChartTiles,
+} from './cockpitChartTiles.js';
 import { createChartTileSources } from './cockpitChartSources.js';
 
 const SHIP = Object.freeze({ latitude: 41.11, longitude: 29.059 });
@@ -113,24 +117,94 @@ test('a tile for the last range is kept but not reported for this one', async ()
   assert.equal(changes(), 0, 'not reported for the current range');
 });
 
-test('a failed tile is asked again once, only after the range changes', async () => {
-  const { tiles, water, changes } = cache();
+test('a failed tile is asked again after a wait that doubles, or at a new range', async () => {
+  let clock = 0;
+  const { tiles, water, changes } = cache({ now: () => clock });
   const at3 = { ...SHIP, rangeNm: 3, seaMarks: false };
   tiles.want(at3);
   const failed = water.requests[0];
-  failed.reject(new Error('HTTP 404'));
-  await settle();
   const count = () =>
     water.requests.filter((request) => request.key === failed.key).length;
+  const failLast = async () => {
+    water.requests.filter((request) => request.key === failed.key).at(-1)
+      .reject(new Error('HTTP 503'));
+    await settle();
+  };
+  await failLast();
   tiles.want(at3);
-  tiles.want(at3);
-  assert.equal(count(), 1, 'not retried at the same range');
+  assert.equal(count(), 1, 'not asked again at once');
   assert.equal(changes(), 0, 'a failure changes nothing drawn');
+  clock = CHART_RETRY_MS - 1;
+  tiles.want(at3);
+  assert.equal(count(), 1);
+  clock = CHART_RETRY_MS;
+  tiles.want(at3);
+  assert.equal(count(), 2, 'asked again after the wait, at the same range');
+  await failLast();
+  clock += CHART_RETRY_MS;
+  tiles.want(at3);
+  assert.equal(count(), 2, 'the second wait is twice as long');
+  clock += CHART_RETRY_MS;
+  tiles.want(at3);
+  assert.equal(count(), 3);
+  for (let i = 0; i < 6; i++) {
+    await failLast();
+    clock += CHART_RETRY_MAX_MS;
+    tiles.want(at3);
+  }
+  assert.equal(count(), 9, 'the wait stops growing at its longest');
+  await failLast();
   tiles.want({ ...SHIP, rangeNm: 6, seaMarks: false });
   tiles.want(at3);
-  assert.equal(count(), 2, 'asked once more after the range changed');
-  tiles.want(at3);
-  assert.equal(count(), 2);
+  assert.equal(count(), 10, 'a range change asks again at once');
+  water.requests.at(-1).resolve([[0, 0, 1, 0, 1, 1]]);
+  await settle();
+  assert.notEqual(tiles.water(failed.z, failed.x, failed.y), null);
+});
+
+test('a failed TileJSON marks the water down until a water tile lands', async () => {
+  let clock = 0;
+  const { tiles, water, changes } = cache({ now: () => clock });
+  const view = { ...SHIP, rangeNm: 3, seaMarks: false };
+  assert.equal(tiles.want(view).waterDown, false);
+  const down = Object.assign(new Error('Chart water unavailable'), {
+    sourceDown: true,
+  });
+  for (const request of water.requests) request.reject(down);
+  await settle();
+  assert.equal(tiles.want(view).waterDown, true);
+  assert.equal(changes(), 1, 'reported once, so the chart is painted again');
+  clock = CHART_RETRY_MS;
+  tiles.want(view);
+  water.requests.at(-1).resolve([[0, 0, 1, 0, 1, 1]]);
+  await settle();
+  assert.equal(tiles.want(view).waterDown, false, 'back with the first tile');
+  assert.equal(changes(), 2);
+  // One tile failing on its own says nothing about the source.
+  water.requests.at(-2).reject(new Error('HTTP 404'));
+  await settle();
+  assert.equal(tiles.want(view).waterDown, false);
+});
+
+test('at 41°, 60°, 70° and 78° the tiles of both kinds fit the cache', async () => {
+  for (const latitude of [41, 60, 70, 78]) {
+    const { tiles, water, seamark } = cache();
+    for (const rangeNm of [1, 3, 6, 12, 24]) {
+      const view = { latitude, longitude: 18.9, rangeNm, seaMarks: true };
+      const wanted = tiles.want(view);
+      assert.ok(
+        wanted.water.length + wanted.seaMarks.length <= 64,
+        `${latitude}° at ${rangeNm} NM: ${wanted.water.length} + ${wanted.seaMarks.length}`,
+      );
+      for (const request of [...water.requests, ...seamark.requests])
+        request.resolve([[0, 0, 1, 0, 1, 1]]);
+      await settle();
+      for (const tile of wanted.water)
+        assert.notEqual(tiles.water(tile.z, tile.x, tile.y), null);
+      for (const tile of wanted.seaMarks)
+        assert.notEqual(tiles.seamark(tile.z, tile.x, tile.y), null);
+    }
+  }
 });
 
 test('sea-mark tiles are asked for only while Sea Marks is on', async () => {
@@ -242,6 +316,36 @@ test('water polygons decode to rings of tile fractions, holes included', () => {
   assert.deepEqual(rings[1].slice(0, 4), [0.25, 0.25, 0.25, 0.5]);
 });
 
+test('water rings are thinned to under a pixel, their winding kept', () => {
+  // A square whose top edge has 200 points within a hair of the line.
+  const tile = new PbfWriter();
+  const layer = new PbfWriter();
+  layer.writeVarintField(15, 2);
+  layer.writeStringField(1, 'water');
+  const top = Array.from({ length: 200 }, (_, i) => [
+    i * 20,
+    i % 2, // 1/4096 of a tile off the line, far under the tolerance
+  ]);
+  const polygon = new PbfWriter();
+  polygon.writeVarintField(3, 3);
+  polygon.writePackedVarint(
+    4,
+    ringCommands([...top, [4096, 0], [4096, 4096], [0, 4096]], {
+      x: 0,
+      y: 0,
+    }),
+  );
+  layer.writeBytesField(2, polygon.finish());
+  layer.writeVarintField(5, 4096);
+  tile.writeBytesField(3, layer.finish());
+  const [ring] = decodeOpenFreeMapWater(tile.finish(), 13, 4757, 3061);
+  assert.ok(ring.length <= 12, `${ring.length / 2} points left`);
+  let area = 0;
+  for (let i = 0; i + 3 < ring.length; i += 2)
+    area += ring[i] * ring[i + 3] - ring[i + 2] * ring[i + 1];
+  assert.ok(area > 0.9, 'still the clockwise square');
+});
+
 test('the fetchers read water through the OpenFreeMap TileJSON and sea marks from OpenSeaMap', async () => {
   const urls = [];
   const { fetchWater, loadSeamark } = createChartTileSources({
@@ -269,4 +373,14 @@ test('the fetchers read water through the OpenFreeMap TileJSON and sea marks fro
     'https://tiles.openseamap.org/seamark/13/4757/3061.png',
   );
   assert.equal(image.decoded, 4);
+});
+
+test('a water tile that fails with the TileJSON says the source is down', async () => {
+  const { fetchWater } = createChartTileSources({
+    fetchImpl: async () => new Response('busy', { status: 503 }),
+  });
+  await assert.rejects(fetchWater(13, 4757, 3061), (error) => {
+    assert.equal(error.sourceDown, true);
+    return true;
+  });
 });

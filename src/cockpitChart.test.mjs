@@ -4,7 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CHART_TILE_ZOOM,
+  MAX_CHART_TILES,
   chartProjector,
+  chartTileZoom,
   chartTiles,
   clipCables,
   declutterLabels,
@@ -66,8 +68,7 @@ test('each range asks for its own zoom', () => {
 test('tiles across the antimeridian wrap to x = 0', () => {
   const rangeNm = 6;
   const tiles = chartTiles({ latitude: 60, longitude: 179.9, rangeNm });
-  const z = CHART_TILE_ZOOM[rangeNm];
-  const n = 2 ** z;
+  const n = 2 ** tiles[0].z;
   assert.ok(
     tiles.some((tile) => tile.x === 0),
     'the far side wraps to 0',
@@ -230,6 +231,47 @@ test('a cable leaving the range and coming back is split at the gap', () => {
   assert.equal(parts[1].length, 2);
 });
 
+test('further from the equator the zoom drops, so the tile count stays put', () => {
+  // Lowered by round(log2(1 / cos(latitude))): 0 at 41°, 1 at 60°, 2 at
+  // 70° and 78°; never raised above the mid-latitude zooms.
+  const drops = { 41: 0, 60: 1, 70: 2, 78: 2 };
+  for (const [latitude, drop] of Object.entries(drops).map(([lat, d]) => [
+    Number(lat),
+    d,
+  ])) {
+    for (const rangeNm of [1, 3, 6, 12, 24]) {
+      assert.equal(
+        chartTileZoom(rangeNm, latitude),
+        CHART_TILE_ZOOM[rangeNm] - drop,
+        `${latitude}° at ${rangeNm} NM`,
+      );
+      let worst = 0;
+      for (let i = 0; i < 40; i++) {
+        const tiles = chartTiles({
+          latitude: latitude + (i % 8) * 0.011,
+          longitude: 10 + i * 0.0173,
+          rangeNm,
+        });
+        assert.ok(tiles.every((tile) => tile.z === tiles[0].z));
+        worst = Math.max(worst, tiles.length);
+      }
+      assert.ok(worst <= 25, `${latitude}° at ${rangeNm} NM: ${worst} tiles`);
+    }
+  }
+  assert.equal(chartTileZoom(3, -60), CHART_TILE_ZOOM[3] - 1, 'south too');
+  assert.equal(chartTileZoom(3), CHART_TILE_ZOOM[3], 'no latitude: unchanged');
+});
+
+test('the tile list never outgrows MAX_CHART_TILES, even near the pole', () => {
+  for (const latitude of [82, 84, 85]) {
+    for (const rangeNm of [1, 3, 6, 12, 24]) {
+      const tiles = chartTiles({ latitude, longitude: 15, rangeNm });
+      assert.ok(tiles.length > 0 && tiles.length <= MAX_CHART_TILES);
+    }
+  }
+  assert.ok(MAX_CHART_TILES * 2 <= 64, 'both kinds fit the tile cache');
+});
+
 test('labels: at most eight, the nearest first, none overlapping', () => {
   const items = Array.from({ length: 12 }, (_, index) => ({
     id: `c${index}`,
@@ -244,19 +286,38 @@ test('labels: at most eight, the nearest first, none overlapping', () => {
   });
   assert.equal(winners.length, 8);
   assert.equal(winners[0].id, 'c11', 'the nearest first');
+  assert.ok(winners.every((item) => item.side === 'right'));
   const stacked = declutterLabels(
     [
-      { id: 'far', x: 0.2, y: 0.2, distanceNm: 2 },
+      { id: 'far', x: 0.2, y: 0.2, distanceNm: 3 },
       { id: 'near', x: 0.2, y: 0.2, distanceNm: 1 },
+      { id: 'farthest', x: 0.2, y: 0.2, distanceNm: 4 },
     ],
     { width: () => 0.2, height: 0.05 },
   );
   assert.deepEqual(
-    stacked.map((item) => item.id),
-    ['near'],
+    stacked.map((item) => [item.id, item.side]),
+    [
+      ['near', 'right'],
+      ['far', 'left'],
+    ],
+    'the second label on one spot goes left, a third finds no room',
   );
   assert.equal(
     declutterLabels(items, { max: 3, width: () => 0.01, height: 0.01 }).length,
     3,
+  );
+});
+
+test("labels stay inside the scope's circle: flipped left at the edge, or dropped", () => {
+  const options = { width: () => 40, height: 11, gap: 5, radius: 100 };
+  const [edge] = declutterLabels([{ id: 'edge', x: 90, y: 0 }], options);
+  assert.equal(edge.side, 'left', 'past the right edge: to the left');
+  const [west] = declutterLabels([{ id: 'west', x: -90, y: 0 }], options);
+  assert.equal(west.side, 'right');
+  // Near the top of the circle a 40-wide label fits neither way.
+  assert.deepEqual(
+    declutterLabels([{ id: 'top', x: 0, y: -97 }], options),
+    [],
   );
 });

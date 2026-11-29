@@ -12,8 +12,10 @@ import { EARTH_RADIUS_KM } from './geoDistance.js';
 import { METRES_PER_NM, radarRangeNm } from './cockpitRadar.js';
 
 /**
- * Tile zoom per radar range (NM). Each range is about three tiles across at
- * mid latitudes, so a range needs 9 to 16 tiles.
+ * Tile zoom per radar range (NM) at low and mid latitudes. Each range is
+ * about three tiles across there, so a range needs 9 to 16 tiles. Further
+ * north or south a tile covers less ground, so the zoom is lowered there
+ * (see chartTileZoom).
  */
 export const CHART_TILE_ZOOM = Object.freeze({
   1: 14,
@@ -22,6 +24,12 @@ export const CHART_TILE_ZOOM = Object.freeze({
   12: 11,
   24: 10,
 });
+
+/**
+ * At most this many tiles of one kind per view: water and sea marks together
+ * then fit the chart's tile cache (64), so a wanted tile is never evicted.
+ */
+export const MAX_CHART_TILES = 32;
 
 /** Cables are kept this far out, as a multiple of the range. */
 const CABLE_WINDOW = 1.5;
@@ -52,28 +60,22 @@ const metresPerWorld = (lat) =>
   Math.cos(Math.max(-89, Math.min(89, lat)) * DEG);
 
 /**
- * The tile zoom for a range.
+ * The tile zoom for a range at a latitude: the range's zoom, lowered by one
+ * for each doubling of the ground a tile loses to the latitude (one at 60°,
+ * two at 70°), never raised, so the scope stays about three tiles across.
  * @param {number} rangeNm
+ * @param {number} [latitude] Without one, the low-latitude zoom.
  * @returns {number}
  */
-export function chartTileZoom(rangeNm) {
-  return CHART_TILE_ZOOM[radarRangeNm(rangeNm)];
+export function chartTileZoom(rangeNm, latitude = 0) {
+  const zoom = CHART_TILE_ZOOM[radarRangeNm(rangeNm)];
+  const cos = Math.cos(Math.min(MAX_LATITUDE, Math.abs(latitude || 0)) * DEG);
+  return Math.max(0, zoom - Math.max(0, Math.round(Math.log2(1 / cos))));
 }
 
-/**
- * Every tile overlapping the square around the range circle, with x wrapped
- * across the antimeridian.
- * @param {{latitude: number, longitude: number, rangeNm: number}} view
- * @returns {Array<{z: number, x: number, y: number}>} Empty without a position.
- */
-export function chartTiles({ latitude, longitude, rangeNm }) {
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
-  const z = chartTileZoom(rangeNm);
+/** Every tile at zoom z overlapping the square around the range circle. */
+function tilesAt(z, cx, cy, half) {
   const n = 2 ** z;
-  const half =
-    (radarRangeNm(rangeNm) * METRES_PER_NM) / metresPerWorld(latitude);
-  const cx = mercatorX(longitude);
-  const cy = mercatorY(latitude);
   const x0 = Math.floor((cx - half) * n);
   const x1 = Math.floor((cx + half) * n);
   const y0 = Math.max(0, Math.floor((cy - half) * n));
@@ -90,6 +92,26 @@ export function chartTiles({ latitude, longitude, rangeNm }) {
     }
   }
   return tiles;
+}
+
+/**
+ * Every tile overlapping the square around the range circle, with x wrapped
+ * across the antimeridian, at the range's zoom for the latitude (one lower
+ * again while there would be more than MAX_CHART_TILES).
+ * @param {{latitude: number, longitude: number, rangeNm: number}} view
+ * @returns {Array<{z: number, x: number, y: number}>} Empty without a position.
+ */
+export function chartTiles({ latitude, longitude, rangeNm }) {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
+  const half =
+    (radarRangeNm(rangeNm) * METRES_PER_NM) / metresPerWorld(latitude);
+  const cx = mercatorX(longitude);
+  const cy = mercatorY(latitude);
+  let z = chartTileZoom(rangeNm, latitude);
+  let tiles = tilesAt(z, cx, cy, half);
+  while (tiles.length > MAX_CHART_TILES && z > 0)
+    tiles = tilesAt(--z, cx, cy, half);
+  return tiles.slice(0, MAX_CHART_TILES);
 }
 
 /**
@@ -215,15 +237,23 @@ export function clipCables(cables, { latitude, longitude, rangeNm }) {
 }
 
 /**
- * The contacts whose names fit: nearest first, at most `max`, each label a
- * box from its contact to the right (`width(item)` wide, `height` tall,
- * centred on it) that overlaps no label already placed.
+ * The contacts whose names fit: nearest first, at most `max`. A label is a
+ * box `width(item)` wide and `height` tall, centred on its contact's height
+ * and `gap` beside it: to the right, or to the left when the right would
+ * leave the circle of `radius` round the origin or cover a label already
+ * placed. A contact whose label fits neither way goes unnamed.
  * @template {{x: number, y: number, distanceNm?: number}} T
- * @param {T[]} items Contacts in one unit (the caller's width and height).
- * @param {{max?: number, width: (item: T) => number, height: number}} options
- * @returns {T[]} The winners, nearest first.
+ * @param {T[]} items Contacts, in the unit of the width, height, gap and
+ *   radius (the caller's), x right of the scope's centre.
+ * @param {{max?: number, width: (item: T) => number, height: number,
+ *   gap?: number, radius?: number}} options
+ * @returns {Array<T & {side: 'right'|'left'}>} The winners, nearest first,
+ *   with the side their label is on.
  */
-export function declutterLabels(items, { max = 8, width, height }) {
+export function declutterLabels(
+  items,
+  { max = 8, width, height, gap = 0, radius = Infinity },
+) {
   if (!Array.isArray(items)) return [];
   const sorted = items
     .filter((item) => Number.isFinite(item?.x) && Number.isFinite(item?.y))
@@ -234,26 +264,42 @@ export function declutterLabels(items, { max = 8, width, height }) {
     );
   const boxes = [];
   const winners = [];
+  const inside = (box) =>
+    [box.left, box.right].every((x) =>
+      [box.top, box.bottom].every((y) => Math.hypot(x, y) <= radius),
+    );
+  const free = (box) =>
+    !boxes.some(
+      (other) =>
+        box.left < other.right &&
+        other.left < box.right &&
+        box.top < other.bottom &&
+        other.top < box.bottom,
+    );
   for (const item of sorted) {
     if (winners.length >= max) break;
-    const box = {
-      left: item.x,
-      right: item.x + width(item),
-      top: item.y - height / 2,
-      bottom: item.y + height / 2,
+    const w = width(item);
+    const top = item.y - height / 2;
+    const bottom = item.y + height / 2;
+    const right = {
+      left: item.x + gap,
+      right: item.x + gap + w,
+      top,
+      bottom,
     };
-    if (
-      boxes.some(
-        (other) =>
-          box.left < other.right &&
-          other.left < box.right &&
-          box.top < other.bottom &&
-          other.top < box.bottom,
-      )
-    )
-      continue;
-    boxes.push(box);
-    winners.push(item);
+    const left = {
+      left: item.x - gap - w,
+      right: item.x - gap,
+      top,
+      bottom,
+    };
+    const side = [
+      ['right', right],
+      ['left', left],
+    ].find(([, box]) => inside(box) && free(box));
+    if (!side) continue;
+    boxes.push(side[1]);
+    winners.push({ ...item, side: side[0] });
   }
   return winners;
 }

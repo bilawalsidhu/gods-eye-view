@@ -13,7 +13,8 @@
     transparent
   );
   --radar-readout-height: 22px;
-  --radar-footer-height: 10px;
+  /* Two lines: the ring spacing, then the chart's credit. */
+  --radar-footer-height: 20px;
   container-type: size;
   display: flex;
   flex-direction: column;
@@ -180,6 +181,10 @@
     0 0 3px #000;
   pointer-events: none;
 }
+/* Short of room to the right, before the scope's edge, the name goes left. */
+.cockpit-radar-name-left {
+  transform: translate(calc(-100% - 5px), -50%);
+}
 .cockpit-radar-readout {
   display: flex;
   flex: none;
@@ -243,28 +248,31 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Ring spacing and the chart's credit, in small type under the readout. */
+/* Ring spacing and the chart's credit, in small type under the readout, a
+   line each: side by side they do not fit the narrower consoles. */
 .cockpit-radar-footer {
   display: flex;
   flex: none;
-  justify-content: space-between;
-  gap: 6px;
+  flex-direction: column;
+  align-items: center;
   box-sizing: border-box;
   width: 100%;
   height: var(--radar-footer-height);
   overflow: hidden;
   color: rgba(244, 251, 255, 0.55);
   font-size: 7px;
-  line-height: var(--radar-footer-height);
+  line-height: calc(var(--radar-footer-height) / 2);
   letter-spacing: 0;
   white-space: nowrap;
 }
-/* Short of room, the ring spacing gives way before the credit. */
-.cockpit-radar-footer .cockpit-radar-rings {
-  flex: 0 4 auto;
+.cockpit-radar-footer > span {
+  max-width: 100%;
 }
-.cockpit-radar-credit {
-  flex: 0 1 auto;
+/* The 152 px console: the credit with Sea Marks on still fits. */
+@container (max-width: 179px) {
+  .cockpit-radar-footer {
+    font-size: 6px;
+  }
 }
 .cockpit-radar-count {
   color: var(--cockpit-accent, #00dcff);

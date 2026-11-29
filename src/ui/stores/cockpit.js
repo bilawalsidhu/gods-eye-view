@@ -78,12 +78,14 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
    *    ownRelativeCourseDeg|null,
    *    contacts: [{ id, name, x, y, distanceNm, relativeBearingDeg,
    *    relativeCourseDeg|null, color, stale, typeLabel }],
-   *    chartOn, namesOn, chart, credit: string[], nameIds: string[] }` where
+   *    chartOn, namesOn, chart, credit: string[],
+   *    names: [{ id, side: 'right'|'left' }] }` where
    * x/y are heading-up screen fractions in [-1, 1] (x right, y up) of the
    * range circle. `chartOn` and `namesOn` are the CHART and NAMES switches;
    * `chart` is what the chart canvas paints, a new object only when it must
    * be painted again (src/ui/cockpitRadarChart.js); `credit` names the chart's
-   * sources while it is drawn; `nameIds` are the contacts to name.
+   * sources while it is drawn; `names` are the contacts to name, with the
+   * side of the echo each label is on.
    */
   const radar = shallowRef(null);
 

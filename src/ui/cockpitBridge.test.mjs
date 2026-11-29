@@ -13,6 +13,7 @@ import {
 } from './cockpitLayout.js';
 import { setLocale } from '../i18n/index.js';
 import { useCockpitStore } from './stores/cockpit.js';
+import { radarNames } from './cockpitRadarChart.js';
 import CockpitView from './views/CockpitView.vue';
 import ContextView from './views/ContextView.vue';
 import * as Cesium from 'cesium';
@@ -653,24 +654,45 @@ function chartFixture(t, { seaMarks = false } = {}) {
       requests[kind].push({ z, x, y, signal, resolve, reject });
     });
   const layers = { seaMarks, cables: null };
-  const contexts = [];
-  const getContext = HTMLCanvasElement.prototype.getContext;
-  HTMLCanvasElement.prototype.getContext = function () {
-    this._recording ??= recordingContext();
-    if (!contexts.includes(this._recording)) contexts.push(this._recording);
-    return this._recording;
-  };
-  t.after(() => {
-    HTMLCanvasElement.prototype.getContext = getContext;
+  const canvases = [];
+  // The scope's canvas and the painter's north-up one (an OffscreenCanvas)
+  // record what is drawn on them.
+  const prototypes = [HTMLCanvasElement.prototype, OffscreenCanvas.prototype];
+  const getContexts = prototypes.map((prototype) => prototype.getContext);
+  for (const prototype of prototypes)
+    prototype.getContext = function () {
+      this._recording ??= recordingContext();
+      if (!canvases.includes(this)) canvases.push(this);
+      return this._recording;
+    };
+  // happy-dom lays nothing out: the scope's canvas is given its 240 px.
+  Object.defineProperty(HTMLCanvasElement.prototype, 'clientWidth', {
+    configurable: true,
+    get() {
+      return 240;
+    },
   });
-  const calls = () => contexts.flatMap((ctx) => ctx.calls);
+  t.after(() => {
+    prototypes.forEach((prototype, index) => {
+      prototype.getContext = getContexts[index];
+    });
+    delete HTMLCanvasElement.prototype.clientWidth;
+  });
+  // The scope's canvas is in the page; the north-up chart's is not.
+  const calls = (shown) =>
+    canvases
+      .filter((canvas) => Boolean(canvas.isConnected) === shown)
+      .flatMap((canvas) => canvas._recording.calls);
   return {
     requests,
     layers,
     cleared: () => cleared,
-    /** Each chart paint starts by clearing the canvas. */
-    paints: () => calls().filter((call) => call.name === 'clearRect').length,
-    images: () => calls().filter((call) => call.name === 'drawImage').length,
+    /** Each chart paint starts by clearing the scope's canvas. */
+    paints: () =>
+      calls(true).filter((call) => call.name === 'clearRect').length,
+    /** Sea marks are drawn on the north-up chart. */
+    images: () =>
+      calls(false).filter((call) => call.name === 'drawImage').length,
     services: {
       chartSources: {
         fetchWater: loader('water'),
@@ -684,7 +706,7 @@ function chartFixture(t, { seaMarks = false } = {}) {
   };
 }
 
-test('the radar chart starts on with names off; each switch repaints once', async (t) => {
+test('the radar chart starts on with names off; CHART repaints once, NAMES not at all', async (t) => {
   const chart = chartFixture(t);
   const { $, cockpit, store } = fixture(t, { services: chart.services });
   cockpit.enter();
@@ -722,12 +744,12 @@ test('the radar chart starts on with names off; each switch repaints once', asyn
   await settle();
   assert.equal(store.radar.namesOn, true);
   assert.equal(namesButton.getAttribute('aria-pressed'), 'true');
-  assert.equal(chart.paints(), painted + 2, 'NAMES repaints once');
+  assert.equal(chart.paints(), painted + 1, 'NAMES repaints nothing');
   const names = document.querySelectorAll('.cockpit-radar-name');
   assert.equal(names.length, 1);
   assert.equal(names[0].textContent.trim(), NEIGHBOUR.name);
   await tick();
-  assert.equal(chart.paints(), painted + 2);
+  assert.equal(chart.paints(), painted + 1);
   assert.equal(
     $('.cockpit-radar-contact').getAttribute('title'),
     NEIGHBOUR.name,
@@ -791,6 +813,114 @@ test('Sea Marks turned off while its tiles load paints no sea mark', async (t) =
   await settle();
   assert.equal(chart.images(), drawn, 'no sea mark after Sea Marks is off');
   assert.doesNotMatch($('.cockpit-radar-credit').textContent, /OpenSeaMap/);
+});
+
+test('a failed TileJSON leaves the plain radar: no land, no water', async (t) => {
+  const chart = chartFixture(t);
+  const { cockpit, store } = fixture(t, { services: chart.services });
+  cockpit.enter();
+  await settle();
+  assert.equal(store.radar.chart.show.water, true);
+  const down = Object.assign(new Error('Chart water unavailable'), {
+    sourceDown: true,
+  });
+  for (const request of chart.requests.water) request.reject(down);
+  await settle();
+  cockpit.updateRadar(cockpit.lastSubjectInfo);
+  await settle();
+  assert.equal(store.radar.chart.show.water, false);
+  assert.equal(store.radar.chart.show.chart, true, 'cables and marks stay');
+});
+
+/** Names chosen with the scope laid out `px` wide. */
+function namesAt(px, contacts) {
+  document.body.replaceChildren();
+  const radar = document.body.appendChild(document.createElement('section'));
+  radar.id = 'cockpit-radar';
+  const scope = radar.appendChild(document.createElement('div'));
+  scope.className = 'cockpit-radar-scope';
+  Object.defineProperty(scope, 'clientWidth', { get: () => px });
+  const names = radarNames.call({ radarNamesOn: true }, contacts);
+  document.body.replaceChildren();
+  return names;
+}
+
+test('names keep inside the round scope at 240, 192 and 152 px, with no label over another', () => {
+  // Label geometry as cockpitRadar.css sets it: 8px monospace capitals
+  // (about 5 px each), 11px lines, 5px off the echo.
+  const box = (contact, side, radius) => {
+    const x = contact.x * radius;
+    const y = -contact.y * radius;
+    const width = contact.name.length * 5.12;
+    return side === 'right'
+      ? { left: x + 5, right: x + 5 + width, top: y - 5.5, bottom: y + 5.5 }
+      : { left: x - 5 - width, right: x - 5, top: y - 5.5, bottom: y + 5.5 };
+  };
+  const contacts = Array.from({ length: 40 }, (_, index) => {
+    const angle = index * 2.39996;
+    const reach = Math.sqrt((index + 0.5) / 40) * 0.95;
+    return {
+      id: `c${index}`,
+      name: ['EVER GIVEN', 'MSC GULSUN', 'ALPHA', 'NORDIC STAR'][index % 4],
+      x: Math.sin(angle) * reach,
+      y: Math.cos(angle) * reach,
+      distanceNm: reach * 3,
+    };
+  });
+  for (const px of [240, 192, 152]) {
+    const radius = px / 2;
+    const names = namesAt(px, contacts);
+    assert.ok(names.length > 0, `${px} px: some names`);
+    const boxes = names.map(({ id, side }) =>
+      box(
+        contacts.find((contact) => contact.id === id),
+        side,
+        radius,
+      ),
+    );
+    for (const b of boxes)
+      for (const [x, y] of [
+        [b.left, b.top],
+        [b.right, b.top],
+        [b.left, b.bottom],
+        [b.right, b.bottom],
+      ])
+        assert.ok(
+          Math.hypot(x, y) <= radius,
+          `${px} px: a label corner at ${Math.hypot(x, y).toFixed(1)} px`,
+        );
+    boxes.forEach((a, i) =>
+      boxes.slice(i + 1).forEach((b) =>
+        assert.ok(
+          !(
+            a.left < b.right &&
+            b.left < a.right &&
+            a.top < b.bottom &&
+            b.top < a.bottom
+          ),
+          `${px} px: two labels overlap`,
+        ),
+      ),
+    );
+  }
+  // The scope's real size counts: a name that fits to the right at 240 px
+  // has to go left at 152.
+  const ship = [{ id: 'ever', name: 'EVER GIVEN', x: 0.3, y: 0, distanceNm: 1 }];
+  assert.deepEqual(namesAt(240, ship), [{ id: 'ever', side: 'right' }]);
+  assert.deepEqual(namesAt(152, ship), [{ id: 'ever', side: 'left' }]);
+  // Two ships 12 px apart at 240 px are 7.6 px apart at 152: one flips.
+  const pair = [
+    { id: 'a', name: 'ALPHA', x: -0.2, y: 0, distanceNm: 1 },
+    { id: 'b', name: 'BRAVO', x: -0.2, y: 0.1, distanceNm: 2 },
+  ];
+  assert.deepEqual(
+    namesAt(240, pair).map((name) => name.side),
+    ['right', 'right'],
+  );
+  assert.deepEqual(
+    namesAt(152, pair).map((name) => name.side),
+    ['right', 'left'],
+  );
 });
 
 test('with no position the chart asks for nothing', async (t) => {

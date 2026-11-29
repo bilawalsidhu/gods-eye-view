@@ -5,8 +5,9 @@
    to the bridge, so the aircraft cockpit keeps its keyhole. */
 #cockpit-hud[data-subject='vessel'] {
   --cockpit-radar-size: 240px;
-  /* Two readout lines: range and switches, then rings and the chart credit. */
-  --cockpit-radar-label-height: 42px;
+  /* Under the scope: range and switches, then the ring spacing and the
+     chart credit, a line each. */
+  --cockpit-radar-label-height: 52px;
   /* Where the column puts the console. */
   --cockpit-radar-right: var(--cockpit-column-right);
   --cockpit-radar-bottom: var(--cockpit-column-bottom);
@@ -263,13 +264,13 @@ body.cockpit-bridge #view-switcher button {
 @media (max-width: 1280px), (max-height: 820px) {
   #cockpit-hud[data-subject='vessel'] {
     --cockpit-radar-size: 192px;
-    --cockpit-radar-label-height: 38px;
+    --cockpit-radar-label-height: 48px;
   }
 }
 @media (max-width: 960px) {
   #cockpit-hud[data-subject='vessel'] {
     --cockpit-radar-size: 152px;
-    --cockpit-radar-label-height: 36px;
+    --cockpit-radar-label-height: 46px;
   }
 }
 /* A phone has no room for a console. */
