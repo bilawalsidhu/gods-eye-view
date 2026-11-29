@@ -4649,5 +4649,12 @@
   "Map & Data Sources": "מקורות מפה ונתונים",
   "On the map now": "על המפה כעת",
   "All sources": "כל המקורות",
-  "No active map or layer sources in this view.": "אין מקורות מפה או שכבות פעילים בתצוגה זו."
+  "No active map or layer sources in this view.": "אין מקורות מפה או שכבות פעילים בתצוגה זו.",
+  "REPLAY": "שידור חוזר",
+  "Style": "סגנון",
+  "HUD style": "סגנון ה-HUD",
+  "Dual Reg": "סימון כפול",
+  "Vault": "כספת",
+  "Dual Bezel": "מסגרת כפולה",
+  "Classic": "קלאסי"
 }
