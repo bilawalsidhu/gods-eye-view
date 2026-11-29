@@ -12,7 +12,7 @@
   submarine cables while those layers are on. A CHART button (on) turns it
   off; a NAMES button (off) names the nearest contacts that fit, and an echo
   shows its name on hover. The chart's sources are credited under the radar
-  (Denis Groshev, @ZloyS, #0).
+  (Denis Groshev, @ZloyS, #2022).
 - Cockpit right column. In the aircraft cockpit, the orbital view and the
   bridge, the right side holds one column: DISPLAY and RADIO, the briefing
   card, then the view's instrument (the bridge radar, the satellite card, or
