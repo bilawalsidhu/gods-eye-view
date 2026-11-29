@@ -130,7 +130,13 @@ body.recording-mode #intel-hud[data-hud-style] #hud-rec-dot {
   height: 0.95em;
   margin-inline-start: 5px;
   vertical-align: -0.12em;
-  animation: hud-summary-caret 1.1s steps(1, end) infinite;
+  opacity: 0.9;
+}
+
+/* The HUD's timer blinks the caret (data-caret): an infinite CSS animation
+   would keep the page drawing every frame for one small mark. */
+#intel-hud[data-hud-style][data-caret='off'] .hud-summary::after {
+  opacity: 0;
 }
 
 /* Allow the 2-line brief to wrap inside its Scope OFF backing plate. */
@@ -152,21 +158,13 @@ body.recording-mode #intel-hud[data-hud-style] #hud-rec-dot {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #intel-hud[data-hud-style] .hud-summary::after,
+  #intel-hud[data-hud-style][data-caret='off'] .hud-summary::after {
+    opacity: 0.9;
+  }
+
   #intel-hud[data-hud-style][data-recording='on'] #hud-rec-dot,
   body.recording-mode #intel-hud[data-hud-style] #hud-rec-dot {
     animation: none;
-  }
-}
-
-@keyframes hud-summary-caret {
-  0%,
-  55% {
-    opacity: 0.9;
-  }
-  56%,
-  100% {
-    opacity: 0;
   }
 }
 
