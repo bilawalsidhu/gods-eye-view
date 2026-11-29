@@ -4,4 +4,4 @@
   model it hands over to up close, laid flat on the ground along its course
   and tinted in its mode's colour. Trams, metros and trains, under a pixel
   wide at icon size, keep their glyphs and badges, as does a vehicle with no
-  known course (Sameh Khamis).
+  known course (`samehkhamis`, #2026).
