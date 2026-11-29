@@ -77,6 +77,8 @@ const position = computed(() => {
   if (!Number.isFinite(current?.lat) || !Number.isFinite(current?.lon)) return '';
   if (current.obscured) return t('Location obscured to a 0.2° cell');
   const text = formatCockpitCoordinatePair(current.lat, current.lon);
+  // An aircraft whose reported position may be a misdecoded one.
+  if (current.kind === 'aircraft' && current.positionUnconfirmed) return `${text} (${t('position unconfirmed')})`;
   return approximatePosition(current) ? `${text} (${t('approximate')})` : text;
 });
 
