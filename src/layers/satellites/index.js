@@ -11,6 +11,7 @@ import { issStationDescription } from './issStation.js';
 import { createStationPanel } from './stationPanel.js';
 import { createIssModel } from './issModel.js';
 import { createTiangongModel } from './tiangongModel.js';
+import { createSatelliteViewSprites } from './viewSprites.js';
 import { tiangongStationDescription } from './tiangongStation.js';
 import { createLifecycle } from './lifecycle.js';
 import { createIngestion } from './ingestion.js';
@@ -39,6 +40,9 @@ export function createSatellitesLayer({
   parts.issModel = createIssModel({ ...context, resolveAsset });
   parts.tiangongModel = createTiangongModel({ ...context, resolveAsset });
   parts.stationModels = [parts.issModel, parts.tiangongModel];
+  parts.viewSprites = createSatelliteViewSprites({ ...context, resolveAsset });
+  parts.stationHandoff = (noradId) =>
+    parts.viewSprites?._stationHandoff?.(noradId) ?? null;
   parts.stationPanel = createStationPanel({
     ...context,
     stations: [
