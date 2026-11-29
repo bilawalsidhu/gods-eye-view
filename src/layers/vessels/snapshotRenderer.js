@@ -99,6 +99,8 @@ export function createVesselSnapshotRenderer({
     // The selected vessel at the new time: its trail is drawn to it.
     if (replace && state.selectedRecord && state.trailId)
       tracking.retimeSelectedVesselTrail(state.selectedRecord);
+    // Once a poll: the drawn tiles are asked for the stations' ground.
+    rendering.sampleStationGround?.();
     state.lastVisibilityUpdate = 0;
     rendering.updateVisibility(true);
   }

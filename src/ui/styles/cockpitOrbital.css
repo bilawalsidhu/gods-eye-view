@@ -524,23 +524,10 @@ body.cockpit-orbit #view-switcher button {
   border-radius: 2px;
 }
 
-/* The imaging sensor's narrowest swath, to scale across the view's width. The
-   view is track-up, so the swath runs top to bottom along the ground track. */
-.cockpit-orbital-sensor-strip {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  min-width: 2px;
-  border-inline: 1px dashed var(--orbital-line);
-  background: color-mix(
-    in srgb,
-    var(--cockpit-accent, #00dcff) 6%,
-    transparent
-  );
-  transform: translateX(-50%);
-}
-.cockpit-orbital-sensor-swath {
+/* The imaging sensor's Swath and Reach readouts, in the hue drawn on the
+   ground. */
+.cockpit-orbital-sensor-swath,
+.cockpit-orbital-sensor-reach {
   color: var(--cockpit-accent, #00dcff);
 }
 .cockpit-orbital-sensor-step {
