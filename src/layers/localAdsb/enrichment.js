@@ -1,4 +1,7 @@
-import { classifyAircraft } from '../../data/aircraftClass.js';
+import {
+  classifyAircraft,
+  isGroundTransmitter,
+} from '../../data/aircraftClass.js';
 import { stickyText } from '../../data/aircraftMeta.js';
 import {
   ENRICH_DISPATCH_GAP_MS,
@@ -13,19 +16,31 @@ const META_LIMIT = 2_000;
 
 /**
  * Class of a locally heard aircraft: the adsbdb ICAO type when known, else
- * the emitter category it broadcasts. `evidence` is false when neither is
- * known, so the card never presents the classifier's default as fact.
- * @param {{category?:string|null}} record
+ * the emitter category it broadcasts. A ground transmitter on the ground (a
+ * TXLU callsign, a test transmitter, a receiver's C0 non-transponder row) is a
+ * station whatever its type, as on the Flights layer; one reported airborne
+ * classes as any other. `evidence` is false when none of these is known, so
+ * the card never presents the classifier's default as fact.
+ * @param {{category?:string|null, callsign?:string|null, onGround?:boolean,
+ *   transmitter?:boolean}} record
  * @param {{typeCode?:string|null}} [meta]
  * @returns {{klass:string, evidence:boolean}}
  */
 export function localAdsbClass(record, meta = null) {
   const typeCode = meta?.typeCode || null;
   const category = record?.category || null;
+  const onGround = record?.onGround === true;
+  const contact = {
+    callsign: onGround ? record?.callsign || null : null,
+    onGround,
+    transmitter: onGround && record?.transmitter === true,
+  };
   return {
-    klass: classifyAircraft({ typeCode, category }),
+    klass: classifyAircraft({ typeCode, category, ...contact }),
     evidence:
-      Boolean(typeCode) || /^(?:A[1-7]|B1|C[1-5])$/.test(category || ''),
+      Boolean(typeCode) ||
+      /^(?:A[1-7]|B1|C[1-5])$/.test(category || '') ||
+      isGroundTransmitter(contact),
   };
 }
 

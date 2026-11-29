@@ -4558,5 +4558,15 @@
   "Dual Reg": "Dubbelpassning",
   "Vault": "Valv",
   "Dual Bezel": "Dubbelram",
-  "Classic": "Klassisk"
+  "Classic": "Klassisk",
+  "Balloon": "Ballong",
+  "Aircraft": "Luftfartyg",
+  "Test transmitter": "Testsändare",
+  "aircraft category|Airliners": "Trafikflygplan",
+  "aircraft category|Regional": "Regionala",
+  "aircraft category|Business": "Affärsjetar",
+  "aircraft category|Light": "Lätta",
+  "aircraft category|Helicopters": "Helikoptrar",
+  "aircraft category|Ground": "På marken",
+  "aircraft category|Other": "Övriga"
 }

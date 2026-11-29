@@ -4453,5 +4453,15 @@
   "Dual Reg": "デュアルレジ",
   "Vault": "ヴォールト",
   "Dual Bezel": "デュアルベゼル",
-  "Classic": "クラシック"
+  "Classic": "クラシック",
+  "Balloon": "気球",
+  "Aircraft": "航空機",
+  "Test transmitter": "試験用送信機",
+  "aircraft category|Airliners": "旅客機",
+  "aircraft category|Regional": "リージョナル",
+  "aircraft category|Business": "ビジネスジェット",
+  "aircraft category|Light": "軽飛行機",
+  "aircraft category|Helicopters": "ヘリコプター",
+  "aircraft category|Ground": "地上",
+  "aircraft category|Other": "その他"
 }

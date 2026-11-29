@@ -4663,5 +4663,15 @@
   "Dual Reg": "Doppio registro",
   "Vault": "Caveau",
   "Dual Bezel": "Cornice doppia",
-  "Classic": "Classico"
+  "Classic": "Classico",
+  "Balloon": "Pallone aerostatico",
+  "Aircraft": "Aeromobile",
+  "Test transmitter": "Trasmettitore di prova",
+  "aircraft category|Airliners": "Aerei di linea",
+  "aircraft category|Regional": "Regionali",
+  "aircraft category|Business": "Business",
+  "aircraft category|Light": "Leggeri",
+  "aircraft category|Helicopters": "Elicotteri",
+  "aircraft category|Ground": "A terra",
+  "aircraft category|Other": "Altri"
 }

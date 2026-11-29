@@ -4558,5 +4558,15 @@
   "Dual Reg": "Dual-Raster",
   "Vault": "Tresor",
   "Dual Bezel": "Doppelrahmen",
-  "Classic": "Klassisch"
+  "Classic": "Klassisch",
+  "Balloon": "Ballon",
+  "Aircraft": "Luftfahrzeug",
+  "Test transmitter": "Testsender",
+  "aircraft category|Airliners": "Verkehrsflugzeuge",
+  "aircraft category|Regional": "Regional",
+  "aircraft category|Business": "Businessjets",
+  "aircraft category|Light": "Leichtflugzeuge",
+  "aircraft category|Helicopters": "Hubschrauber",
+  "aircraft category|Ground": "Am Boden",
+  "aircraft category|Other": "Sonstige"
 }
