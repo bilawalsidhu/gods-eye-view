@@ -332,55 +332,174 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   color: rgba(232, 234, 237, 0.7);
 }
 
-/* The application's own attribution line (src/ui/creditsView.js), for a
-   renderer without a credit display of its own: the same place and look. */
+/* The application's unified attribution line (src/ui/creditsView.js), shared
+   by every renderer (Cesium and WorldFX). Quiet, predictable single-line width
+   with unmodified provider marks, ellipsized supplier tail + hover popover,
+   and a bottom-left split "Map & Data Sources" drawer. */
 #gev-credits {
   position: fixed;
   bottom: 36px;
   left: 36px;
   z-index: 90;
+  display: inline-flex;
+  align-items: center;
   max-width: 90vw;
   white-space: nowrap;
-  pointer-events: auto;
-  font-family: var(--font-mono);
+  pointer-events: none;
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
   font-size: 10px;
-  color: rgba(232, 234, 237, 0.55);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  font-weight: 400;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  color: rgba(235, 238, 242, 0.64);
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.94),
+    0 0 6px rgba(0, 0, 0, 0.72);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+#gev-credits .gev-credits-line {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
 }
 #gev-credits a,
 #gev-credits .gev-credits-expand {
-  color: rgba(232, 234, 237, 0.7);
+  pointer-events: auto;
+  color: rgba(235, 238, 242, 0.72);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(235, 238, 242, 0.28);
+  transition:
+    color 120ms ease,
+    border-color 120ms ease;
 }
+#gev-credits a:hover,
+#gev-credits .gev-credits-expand:hover,
+#gev-credits .gev-credits-expand[aria-expanded='true'] {
+  color: #ffffff;
+  border-bottom-color: rgba(255, 255, 255, 0.7);
+}
+#gev-credits .gev-credit {
+  flex-shrink: 0;
+}
+#gev-credits .gev-credit--pinned {
+  color: rgba(235, 238, 242, 0.72);
+}
+/* Provider logos (e.g. Google Maps) stay unmodified, full opacity, with 10px clear space. */
 #gev-credits .gev-credit-logo {
-  height: 14px;
-  vertical-align: middle;
+  height: 16px;
+  width: auto;
+  opacity: 1;
+  filter: none;
+  vertical-align: -3px;
+  margin-inline-end: 10px;
+}
+#gev-credits .gev-credits-suppliers {
+  display: inline-block;
+  min-width: 0;
+  max-width: min(240px, calc(100vw - 220px));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  pointer-events: auto;
+  cursor: default;
+  transition: color 120ms ease;
+}
+#gev-credits .gev-credits-suppliers:hover,
+#gev-credits .gev-credits-suppliers:focus-visible {
+  color: rgba(255, 255, 255, 0.88);
+  outline: none;
+}
+#gev-credits .gev-credits-sep {
+  margin: 0 6px;
+  opacity: 0.42;
+  flex-shrink: 0;
 }
 #gev-credits .gev-credits-expand {
-  padding: 0;
-  border: 0;
+  flex-shrink: 0;
+  padding: 0 0 0.5px;
+  border-top: 0;
+  border-right: 0;
+  border-left: 0;
   background: none;
   font: inherit;
-  text-decoration: underline;
   cursor: pointer;
+  touch-action: manipulation;
 }
-/* The "Data attribution" list, once opened, is over everything else on the
-   page: panels, players and their controls (both renderers' lists). */
+/* On touch devices only the Sources button is interactive so globe pans/pinches
+   pass through the strip and stray taps never launch external tabs. Full links
+   stay clickable inside the Sources sheet (.gev-credits-list a). */
+@media (hover: none) {
+  #gev-credits a,
+  #gev-credits .gev-credits-suppliers {
+    pointer-events: none;
+  }
+}
+/* Hover / keyboard-focus popover showing the full unclipped active supplier list. */
+#gev-credits .gev-credits-popover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  inset-inline-start: 0;
+  z-index: 210;
+  width: max-content;
+  max-width: min(440px, calc(100vw - 3rem));
+  white-space: normal;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: rgba(11, 14, 19, 0.94);
+  border: 1px solid rgba(235, 238, 242, 0.14);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  text-shadow: none;
+  pointer-events: none;
+}
+#gev-credits .gev-credits-popover-kicker {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(103, 212, 232, 0.85);
+  margin-bottom: 3px;
+}
+#gev-credits .gev-credits-popover-text {
+  font-size: 11px;
+  line-height: 1.4;
+  color: rgba(235, 238, 242, 0.88);
+}
+/* The "Map & Data Sources" drawer opens anchored bottom-left above the strip
+   so it never dims or blocks the globe, above every panel and player. */
 .gev-credits-panel {
   position: fixed;
-  bottom: 60px;
-  left: 36px;
+  bottom: 44px;
+  inset-inline-start: 1.5rem;
   z-index: 9000;
   display: flex;
   flex-direction: column;
-  width: 470px;
+  width: 440px;
   max-width: calc(100vw - 2rem);
-  max-height: min(70dvh, 36rem);
+  max-height: min(68dvh, 34rem);
   overflow: hidden;
-  border: 1px solid rgba(232, 234, 237, 0.2);
-  border-radius: 6px;
-  background: rgba(16, 18, 22, 0.94);
-  color: rgba(232, 234, 237, 0.85);
-  font-family: var(--font-mono);
+  border: 1px solid rgba(235, 238, 242, 0.14);
+  border-radius: 10px;
+  background: rgba(11, 15, 21, 0.94);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+  color: rgba(235, 238, 242, 0.88);
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
   font-size: 12px;
 }
 .gev-credits-panel[hidden] {
@@ -390,38 +509,147 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px 4px 20px;
+  padding: 12px 14px 10px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.gev-credits-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f3f6fa;
 }
 .gev-credits-close {
   border: 0;
   background: none;
-  color: inherit;
+  color: rgba(235, 238, 242, 0.58);
   font-size: 18px;
+  line-height: 1;
   cursor: pointer;
 }
-.gev-credits-list {
+.gev-credits-close:hover {
+  color: #ffffff;
+}
+.gev-credits-body {
   flex: 1;
   min-height: 0;
-  margin: 0;
-  padding: 4px 20px 14px 40px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  line-height: 1.35;
+  padding: 12px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.gev-credits-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.gev-credits-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gev-credits-section-label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(103, 212, 232, 0.88);
+}
+.gev-credits-section-label--muted {
+  color: rgba(235, 238, 242, 0.52);
+}
+.gev-credits-count {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(235, 238, 242, 0.65);
+}
+.gev-credits-active-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.gev-credits-active-marks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #f3f6fa;
+}
+.gev-credits-active-marks .gev-credit-logo {
+  height: 16px;
+  width: auto;
+  opacity: 1;
+  filter: none;
+  vertical-align: middle;
+}
+.gev-credits-active-suppliers {
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgba(235, 238, 242, 0.72);
+  overflow-wrap: anywhere;
+}
+.gev-credits-empty {
+  margin: 0;
+  font-size: 11px;
+  color: rgba(235, 238, 242, 0.5);
+}
+.gev-credits-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 11px;
+  line-height: 1.42;
+  color: rgba(235, 238, 242, 0.68);
 }
 .gev-credits-list > li {
-  padding-bottom: 5px;
   overflow-wrap: anywhere;
 }
 .gev-credits-list a {
-  color: rgba(232, 234, 237, 0.85);
+  color: rgba(235, 238, 242, 0.88);
+  text-decoration: underline;
+  text-decoration-color: rgba(235, 238, 242, 0.3);
+}
+.gev-credits-list a:hover {
+  color: #ffffff;
+  text-decoration-color: rgba(255, 255, 255, 0.7);
 }
 @media (max-width: 575px) {
+  #gev-credits .gev-credits-suppliers {
+    max-width: min(210px, calc(100vw - 196px));
+  }
   .gev-credits-panel {
     inset: 0;
     width: 100%;
     max-width: none;
     max-height: 100dvh;
     border-radius: 0;
+    border: 0;
+  }
+  .gev-credits-header {
+    padding: max(12px, env(safe-area-inset-top)) 14px 10px 16px;
+  }
+  .gev-credits-close {
+    min-width: 32px;
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .gev-credits-body {
+    padding: 12px 16px max(18px, env(safe-area-inset-bottom));
   }
 }
 
