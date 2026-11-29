@@ -4676,7 +4676,6 @@
   "vessel category|Leisure": "Recreativos",
   "vessel category|Other": "Otros",
   "Balloon": "Globo",
-  "Aircraft": "Aeronave",
   "Test transmitter": "Transmisor de prueba",
   "aircraft category|Airliners": "Aviones comerciales",
   "aircraft category|Regional": "Regionales",
@@ -4684,5 +4683,6 @@
   "aircraft category|Light": "Ligeros",
   "aircraft category|Helicopters": "Helicópteros",
   "aircraft category|Ground": "En tierra",
-  "aircraft category|Other": "Otros"
+  "aircraft category|Other": "Otros",
+  "aircraft class|Aircraft": "Aeronave"
 }

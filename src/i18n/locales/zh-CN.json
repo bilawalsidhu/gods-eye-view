@@ -4466,7 +4466,6 @@
   "vessel category|Leisure": "游艇",
   "vessel category|Other": "其他",
   "Balloon": "气球",
-  "Aircraft": "航空器",
   "Test transmitter": "测试发射机",
   "aircraft category|Airliners": "客机",
   "aircraft category|Regional": "支线飞机",
@@ -4474,5 +4473,6 @@
   "aircraft category|Light": "轻型飞机",
   "aircraft category|Helicopters": "直升机",
   "aircraft category|Ground": "地面",
-  "aircraft category|Other": "其他"
+  "aircraft category|Other": "其他",
+  "aircraft class|Aircraft": "航空器"
 }

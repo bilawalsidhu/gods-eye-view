@@ -1382,3 +1382,13 @@ test("a feature's description is the card's paragraph, not one of its facts", ()
     null,
   );
 });
+
+test('an unlisted type is named with the card word of its own context', () => {
+  const fact = formatFact('aircraftClass', 'unknown');
+  assert.equal(fact.value, 'Aircraft');
+  assert.equal(fact.words.context, 'aircraft class');
+  assert.equal(
+    formatFact('aircraftClass', 'airliner').words.context,
+    undefined,
+  );
+});
