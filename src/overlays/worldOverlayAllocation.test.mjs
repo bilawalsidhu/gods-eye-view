@@ -284,7 +284,7 @@ const WORKLOADS = [
     entries: 5_000,
     candidates: 5_000,
     maxBytesPerFrame: 700_000,
-    detectionLabelBudget: 56,
+    detectionLabelBudget: 110,
     saturated: false,
   },
 ];

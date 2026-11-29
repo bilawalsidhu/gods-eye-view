@@ -366,30 +366,13 @@ export function syncEntry() {
 
 export function navigateContext(direction, options = {}) {
   if (this.destroyed) return false;
-  // Contact navigation moves between aircraft; a bridge does not jump ship,
-  // an orbital view stays with its satellite and a provider's view with its
-  // subject.
-  if (
-    this.subjectKind === 'vessel' ||
-    this.subjectKind === 'satellite' ||
-    this.subjectProvider
-  )
-    return false;
-  const method = direction < 0 ? 'navigatePrevious' : 'navigateNext';
-  const wasActive = this.active;
-  if (wasActive) this.contextNavigationDeadlineMs = performance.now() + 1500;
-  const navigationOptions = wasActive
-    ? { ...options, aircraftOnly: true }
-    : options;
-  const changed = Boolean(
-    this.services.militaryAwarenessLayer?.[method]?.(navigationOptions),
-  );
-  if (!changed) {
-    this.contextNavigationDeadlineMs = 0;
-    return false;
+  // A provider's view stays with its own subject.
+  if (this.subjectProvider) return false;
+  if (this.active) {
+    return Boolean(this.stepNearby?.(direction, options));
   }
-  if (wasActive) this._adoptTrackedEntity(performance.now());
-  return true;
+  const method = direction < 0 ? 'navigatePrevious' : 'navigateNext';
+  return Boolean(this.services.militaryAwarenessLayer?.[method]?.(options));
 }
 
 export function _adoptTrackedEntity(nowMs, suppliedInfo = null) {
@@ -548,6 +531,8 @@ function enterSubject(provider) {
   });
   this.publishPresenceView();
   this.publishRadar(null);
+  this._subjectSignature = null;
+  this.publishSubject?.(null);
   this.signalItems = [];
   this.signalSignatures.clear();
   this.showBriefPage(0);
@@ -609,6 +594,12 @@ export function enter({ kind = null } = {}) {
   this.onCameraTakeover?.();
   cameraOf(this.viewer).cancelFlight();
   this.subjectKind = subjectKind;
+  // Each session builds its own nearby ring on its entry anchor.
+  this.nearbyRing = null;
+  this.nearbyLayerFilter = null;
+  this._nearbyFailedRides?.clear();
+  this._nearbyLastRefreshAt = -Infinity;
+  this._subjectSignature = null;
   // Each session reads its own water: never a height left from the last.
   this.vesselWaterline = null;
   this.vesselFix = null;
@@ -759,6 +750,12 @@ export function exit({ restoreTracking = true } = {}) {
   this.lookRestPitchDeg = null;
   this.vesselWaterline = null;
   this.vesselFix = null;
+  this.nearbyRing = null;
+  this.nearbyLayerFilter = null;
+  this._nearbyFailedRides?.clear();
+  this._nearbyLastRefreshAt = -Infinity;
+  this._subjectSignature = null;
+  this.publishSubject?.(null);
   this.subjectId = null;
   this.services.releaseContinuousRender('cockpit');
   this.trackedEntity = null;
@@ -788,6 +785,7 @@ export function exit({ restoreTracking = true } = {}) {
   this.onExited?.();
   this.publishUtilityLayout(null);
   this.presence.active = false;
+  this.presence.context = false;
   this.presence.subjectKind = null;
   this.presence.subjectGeneric = false;
   this.presence.subjectLabels = null;

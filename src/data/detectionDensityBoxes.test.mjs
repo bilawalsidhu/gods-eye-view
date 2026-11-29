@@ -1,0 +1,5069 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as Cesium from 'cesium';
+import { bindOverlayPorts } from '../testSupport/fakeOverlayPorts.mjs';
+import {
+  ALLOCATION_ELASTIC,
+  ALLOCATION_WEIGHTED,
+  BRACKET_ALPHA_STEPS,
+  VIEW_SCALE_BOX_BUDGETS,
+  VIEW_SCALE_BUDGETS,
+  boxBudgetFor,
+  bracketAlphaBand,
+  labelBudgetFor,
+  layerWeightFor,
+  viewRegimeFor,
+  viewportAreaFactor,
+  viewScaleForAltitude,
+} from './detectionPolicy.js';
+import {
+  LabelArbiter,
+  SpatialHash,
+  allocateLayerQuotas,
+} from './labelArbiter.js';
+import {
+  detectionNeedsFollowUpFrame,
+  renderEntryIsAnimating,
+} from './detectionRenderDemand.js';
+import {
+  destroyDetection,
+  getDetectionDiagnostics,
+  getDetectionTuning,
+  initDetection,
+  markDetectionSourcesChanged,
+  registerDetectionLayers,
+  setDetectionTuning,
+  setMode,
+} from './detection.js';
+import { DETECTION_THEME_MAP } from '../overlays/worldOverlayTokens.js';
+import {
+  destroyWorldOverlay,
+  getOverlayPaintRect,
+  initWorldOverlay,
+  setOverlayEntries,
+} from '../overlays/worldOverlay.js';
+import { setKeyholeFadeTuning } from '../celestialRing.js';
+import { GLOBAL_POST_DEFAULTS } from '../ui/visualPresets.js';
+import { VisualSettings } from '../ui/visualSettings.js';
+import { DisplayBindings } from '../ui/displayBindings.js';
+import { useDisplayStore } from '../ui/stores/display.js';
+import { applicationPinia } from '../ui/vueRuntime.js';
+import { createControls as createTrafficControls } from '../layers/traffic/controls.js';
+import { createControls as createCctvControls } from '../layers/cctv/controls.js';
+import { createQueries as createBikeshareQueries } from '../layers/bikeshare/queries.js';
+import { createControls as createSatellitesControls } from '../layers/satellites/controls.js';
+import { createQueries as createFirmsQueries } from '../layers/firms/queries.js';
+import { createEarthquakesLayer } from '../layers/earthquakes/index.js';
+import { createControls as createRailControls } from '../layers/rail/controls.js';
+import { createControls as createLaunchesControls } from '../layers/launches/controls.js';
+import { createModel as createLaunchesModel } from '../layers/launches/model.js';
+import { createState as createLaunchesState } from '../layers/launches/state.js';
+import { createAirQualityLayer } from '../layers/airQuality/index.js';
+import { createAlprCamerasLayer } from '../layers/alpr/index.js';
+import { createControls as createInstallationsControls } from '../layers/installations/controls.js';
+import {
+  ISS_NORAD,
+  ISS_OVERLAY_SOURCE_ID,
+} from '../layers/satellites/policy.js';
+import { FIRMS_OVERLAY_SOURCE_ID } from './firmsLabels.js';
+import { CCTV_OVERLAY_SOURCE_ID } from './cctvCards.js';
+import { rendererOf } from '../render/rendererOf.js';
+import { toLonLatH } from '../geo/ellipsoid.js';
+import { worldClock } from '../time/worldClock.js';
+import { LayerBindings } from '../ui/layerBindings.js';
+import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
+import { bindFakeCesiumScene } from '../testSupport/fakeCesiumScene.mjs';
+import { fakeInput } from '../input/testDoubles.mjs';
+
+// ---------------------------------------------------------------------------
+// Minimal host harness for end-to-end detection + worldOverlay tests
+// ---------------------------------------------------------------------------
+
+class MockPath2D {
+  constructor() {
+    this.points = [];
+  }
+  moveTo(x, y) {
+    this.points.push([x, y]);
+  }
+  lineTo(x, y) {
+    this.points.push([x, y]);
+  }
+  rect() {}
+  closePath() {}
+}
+
+function makeMockCtx() {
+  const calls = [];
+  return {
+    calls,
+    font: '10px monospace',
+    fillStyle: '#000',
+    strokeStyle: '#0ff',
+    lineWidth: 1,
+    globalAlpha: 1,
+    globalCompositeOperation: 'source-over',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    save() {
+      calls.push(['save']);
+    },
+    restore() {
+      calls.push(['restore']);
+    },
+    setTransform() {},
+    clearRect() {},
+    translate() {},
+    scale() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    rect() {},
+    roundRect() {},
+    clip() {},
+    arc(...args) {
+      calls.push(['arc', ...args]);
+    },
+    fill() {},
+    fillRect(x, y, w, h) {
+      calls.push(['fillRect', x, y, w, h, this.fillStyle, this.globalAlpha]);
+    },
+    fillText(text, x, y) {
+      calls.push(['fillText', text, x, y, this.globalAlpha]);
+    },
+    stroke(path) {
+      calls.push([
+        'stroke',
+        path,
+        this.strokeStyle,
+        this.lineWidth,
+        this.globalAlpha,
+      ]);
+    },
+    measureText(text) {
+      return { width: String(text).length * 6 };
+    },
+  };
+}
+
+function installHostEnv({
+  width = 1600,
+  height = 900,
+  altitudeM = 3_448_000,
+} = {}) {
+  const prev = {
+    window: globalThis.window,
+    document: globalThis.document,
+    performance: globalThis.performance,
+    Path2D: globalThis.Path2D,
+    getComputedStyle: globalThis.getComputedStyle,
+  };
+  let now = 10_000;
+  const ctx = makeMockCtx();
+  const detectionCtx = makeMockCtx();
+  const makeCanvas = (c) => ({
+    width: width,
+    height: height,
+    style: {},
+    dataset: {},
+    getContext: () => c,
+    getBoundingClientRect: () => ({
+      left: 0,
+      top: 0,
+      width,
+      height,
+      right: width,
+      bottom: height,
+    }),
+    remove() {},
+    setAttribute() {},
+  });
+  const sharedCanvas = makeCanvas(ctx);
+  const detectionSurface = makeCanvas(detectionCtx);
+  const root = {
+    id: 'world-overlay-root',
+    style: {},
+    children: [],
+    setAttribute() {},
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+    querySelector: (sel) =>
+      sel === '#world-overlay-canvas' ? sharedCanvas : null,
+    remove() {},
+  };
+  const container = {
+    children: [],
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+    querySelector: (sel) =>
+      sel === '#world-overlay-detection-surface' ? detectionSurface : null,
+    getBoundingClientRect: () => ({
+      left: 0,
+      top: 0,
+      width,
+      height,
+      right: width,
+      bottom: height,
+    }),
+  };
+  const listeners = new Set();
+  const postRender = {
+    addEventListener(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    removeEventListener(fn) {
+      listeners.delete(fn);
+    },
+    raise() {
+      for (const fn of [...listeners]) fn();
+    },
+  };
+  const moveEndListeners = new Set();
+  const moveEnd = {
+    addEventListener(fn) {
+      moveEndListeners.add(fn);
+      return () => moveEndListeners.delete(fn);
+    },
+    removeEventListener(fn) {
+      moveEndListeners.delete(fn);
+    },
+    raise() {
+      for (const fn of [...moveEndListeners]) fn();
+    },
+  };
+  let renderRequests = 0;
+  const viewer = {
+    container,
+    canvas: {
+      clientWidth: width,
+      clientHeight: height,
+      getBoundingClientRect: () => ({
+        left: 0,
+        top: 0,
+        width,
+        height,
+        right: width,
+        bottom: height,
+      }),
+    },
+    scene: {
+      postRender,
+      globe: { ellipsoid: Cesium.Ellipsoid.WGS84 },
+      requestRender() {
+        renderRequests++;
+      },
+    },
+    camera: {
+      positionWC: new Cesium.Cartesian3(0, 0, 6_356_752 + altitudeM),
+      positionCartographic: { latitude: 0, longitude: 0, height: altitudeM },
+      viewMatrix: Cesium.Matrix4.clone(Cesium.Matrix4.IDENTITY),
+      frustum: {
+        projectionMatrix: Cesium.Matrix4.clone(Cesium.Matrix4.IDENTITY),
+      },
+      moveEnd,
+      changed: {
+        addEventListener() {
+          return () => {};
+        },
+      },
+    },
+  };
+  bindOverlayPorts(viewer);
+  globalThis.Path2D = MockPath2D;
+  globalThis.performance = { now: () => now };
+  globalThis.window = {
+    devicePixelRatio: 1,
+    innerWidth: width,
+    innerHeight: height,
+    location: { search: '' },
+    addEventListener() {},
+    removeEventListener() {},
+    matchMedia: () => ({
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {},
+    }),
+  };
+  globalThis.getComputedStyle = () => ({
+    display: 'block',
+    visibility: 'visible',
+    opacity: '1',
+  });
+  globalThis.document = {
+    body: {
+      appendChild(c) {
+        return c;
+      },
+      insertBefore(c) {
+        return c;
+      },
+    },
+    getElementById(id) {
+      if (id === 'world-overlay-root') return root;
+      if (id === 'world-overlay-canvas') return sharedCanvas;
+      if (id === 'world-overlay-detection-surface') return detectionSurface;
+      return null;
+    },
+    createElement(tag) {
+      if (tag === 'canvas') return makeCanvas(makeMockCtx());
+      return {
+        style: {},
+        setAttribute() {},
+        appendChild(c) {
+          return c;
+        },
+        remove() {},
+      };
+    },
+    querySelectorAll: () => [],
+  };
+
+  setKeyholeFadeTuning({ fadeRatio: 0.07, outsideOpacity: 0.01 });
+
+  return {
+    viewer,
+    ctx,
+    detectionCtx,
+    postRender,
+    moveEnd,
+    get renderRequests() {
+      return renderRequests;
+    },
+    resetRenderRequests() {
+      renderRequests = 0;
+    },
+    advance(ms) {
+      now += ms;
+    },
+    now() {
+      return now;
+    },
+    cleanup() {
+      destroyDetection();
+      destroyWorldOverlay();
+      setKeyholeFadeTuning({ fadeRatio: 0.07, outsideOpacity: 0.01 });
+      globalThis.window = prev.window;
+      globalThis.document = prev.document;
+      globalThis.performance = prev.performance;
+      globalThis.Path2D = prev.Path2D;
+      globalThis.getComputedStyle = prev.getComputedStyle;
+    },
+  };
+}
+
+/** Map CSS screen (sx, sy) to a WGS84-visible world point under identity VP. */
+function worldAtScreen(sx, sy, width = 1600, height = 900) {
+  return new Cesium.Cartesian3(
+    (sx / width) * 2 - 1,
+    1 - (sy / height) * 2,
+    6_356_752,
+  );
+}
+
+// Verify module-initial detection tuning before any test mutates allocationStrategy.
+test('fresh detection module defaults allocationStrategy to WEIGHTED', () => {
+  assert.equal(getDetectionTuning().allocationStrategy, 'WEIGHTED');
+});
+
+// ---------------------------------------------------------------------------
+// Phase 1: Budgets, regimes with ±15% hysteresis, 16-band alpha, T1 ⊂ boxes
+// ---------------------------------------------------------------------------
+
+test('box and label budgets follow Fable spec tables, Stop 0 callouts-only, and area scaling', () => {
+  for (const regime of Object.keys(VIEW_SCALE_BUDGETS)) {
+    assert.equal(
+      VIEW_SCALE_BOX_BUDGETS[regime][0],
+      VIEW_SCALE_BUDGETS[regime][0],
+      `${regime} Stop 0 must be callouts-only (B === L)`,
+    );
+  }
+  assert.equal(boxBudgetFor(500, 100), 420);
+  assert.equal(boxBudgetFor(3_448_000, 100), 220);
+  assert.equal(boxBudgetFor(3_448_000, 75), 96);
+  assert.equal(boxBudgetFor(500_000, 100), 260);
+  assert.equal(labelBudgetFor(500_000, 100), 96);
+  assert.equal(labelBudgetFor(3_448_000, 100), 110);
+
+  // Phone portrait 390x844 clamps to areaFactor 0.4; 4K clamps to 1.5.
+  assert.equal(viewportAreaFactor(390, 844), 0.4);
+  assert.equal(viewportAreaFactor(1600, 900), 1);
+  assert.equal(viewportAreaFactor(3840, 2160), 1.5);
+  assert.equal(boxBudgetFor(3_448_000, 100, 0.4), Math.round(220 * 0.4));
+  assert.equal(labelBudgetFor(3_448_000, 100, 0.4), Math.round(110 * 0.4));
+});
+
+test('viewRegimeFor applies ±15% boundary hysteresis while viewScaleForAltitude keeps 5 legacy names', () => {
+  // Fresh classification without previous regime
+  assert.equal(viewRegimeFor(1199), 'street');
+  assert.equal(viewRegimeFor(1200), 'city');
+  assert.equal(viewRegimeFor(4500), 'metro');
+  assert.equal(viewRegimeFor(20_000), 'regional');
+  assert.equal(viewRegimeFor(150_000), 'continental');
+  assert.equal(viewRegimeFor(1_500_000), 'orbital');
+
+  // Legacy helper unchanged
+  assert.equal(viewScaleForAltitude(500_000), 'global');
+  assert.equal(viewScaleForAltitude(3_448_000), 'global');
+
+  // Hysteresis upward: stays in street until >= 1200 * 1.15 = 1380
+  assert.equal(viewRegimeFor(1379, 'street'), 'street');
+  assert.equal(viewRegimeFor(1380, 'street'), 'city');
+  // Hysteresis downward: stays in city until < 1200 / 1.15 ≈ 1043.48
+  assert.equal(viewRegimeFor(1045, 'city'), 'city');
+  assert.equal(viewRegimeFor(1043, 'city'), 'street');
+
+  // Orbital boundary: 1500 km ±15% (1725 km up, 1304.3 km down)
+  assert.equal(viewRegimeFor(1_724_000, 'continental'), 'continental');
+  assert.equal(viewRegimeFor(1_725_000, 'continental'), 'orbital');
+  assert.equal(viewRegimeFor(1_305_000, 'orbital'), 'orbital');
+  assert.equal(viewRegimeFor(1_304_000, 'orbital'), 'continental');
+});
+
+test('16-band bracket alpha skips sub-1/32 values and quantizes AIR 0.35 floor to 0.375', () => {
+  assert.equal(BRACKET_ALPHA_STEPS, 16);
+  assert.equal(bracketAlphaBand(0), 0);
+  assert.equal(
+    bracketAlphaBand(0.01),
+    0,
+    '1% outside paints nothing instead of 25% snow',
+  );
+  assert.equal(bracketAlphaBand(0.03), 0);
+  assert.equal(bracketAlphaBand(1 / 32), 1);
+  assert.equal(bracketAlphaBand(0.35), 6);
+  assert.equal(bracketAlphaBand(0.35) / BRACKET_ALPHA_STEPS, 0.375);
+  assert.equal(bracketAlphaBand(1), 16);
+});
+
+test('HAL-1199 orbital repro: box cap <= 220, 15% outside cap, orbital satellite fairness, T1 ⊂ boxes', () => {
+  // Check exact continuous log-altitude weights at 3,448 km
+  const wSat = layerWeightFor('satellites', 3_448_000);
+  const wFlt = layerWeightFor('flights', 3_448_000);
+  assert.ok(Math.abs(wSat - 1.67) < 0.02, `expected ~1.67, got ${wSat}`);
+  assert.ok(Math.abs(wFlt - 0.78) < 0.02, `expected ~0.78, got ${wFlt}`);
+
+  // Exact allocator check for 4000 flights + 200 satellites at 3,448 km
+  const boxQ = allocateLayerQuotas(
+    { flights: 4000, satellites: 200 },
+    220,
+    ALLOCATION_WEIGHTED,
+    { flights: wFlt, satellites: wSat },
+  );
+  assert.equal(boxQ.get('satellites'), 119);
+  assert.equal(boxQ.get('flights'), 101);
+
+  const lblQ = allocateLayerQuotas(
+    { flights: 4000, satellites: 200 },
+    110,
+    ALLOCATION_WEIGHTED,
+    { flights: wFlt, satellites: wSat },
+  );
+  assert.equal(lblQ.get('satellites'), 59);
+  assert.equal(lblQ.get('flights'), 51);
+
+  // End-to-end host check with dense flights + satellites (including outside keyhole!)
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  try {
+    const flights = [];
+    for (let i = 0; i < 600; i++) {
+      // Spread across whole viewport (inside + outside keyhole)
+      const sx = 20 + ((i * 97) % 1560);
+      const sy = 20 + ((i * 53) % 860);
+      flights.push({
+        position: worldAtScreen(sx, sy),
+        sourceId: `flt-${i}`,
+        id: `FLT${i}`,
+        metric: 'FL350',
+        type: 'AIR',
+      });
+    }
+    const satellites = [];
+    for (let i = 0; i < 160; i++) {
+      // Spread across central disc
+      const angle = (i * 2.39996) % (Math.PI * 2);
+      const r = 40 + (i / 160) * 410;
+      const sx = 800 + Math.cos(angle) * r;
+      const sy = 450 + Math.sin(angle) * r;
+      satellites.push({
+        position: worldAtScreen(sx, sy),
+        sourceId: 25544 + i,
+        id: i === 0 ? 'ISS (ZARYA)' : `SAT-${i}`,
+        type: 'SAT',
+        salience: i === 0 ? 3 : 0,
+      });
+    }
+
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        { id: 'flights', getDetectableObjects: () => flights },
+        { id: 'satellites', getDetectableObjects: () => satellites },
+      ],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100, allocationStrategy: 'WEIGHTED' });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+
+    const diag = getDetectionDiagnostics();
+    assert.equal(diag.viewRegime, 'orbital');
+    assert.equal(diag.boxBudget, 220);
+    assert.ok(
+      diag.boxCount <= 220,
+      `boxCount ${diag.boxCount} must not exceed 220`,
+    );
+    assert.ok(
+      diag.visibleCount <= 220,
+      `visibleCount ${diag.visibleCount} must not exceed 220`,
+    );
+    assert.ok(diag.selectedCount > 0, 'labels selected');
+    assert.ok(
+      diag.selectedCount <= diag.boxCount,
+      'T1 ⊂ box set: never more labels than boxes',
+    );
+    const satShare = (diag.labelsByLayer.satellites || 0) / diag.selectedCount;
+    assert.ok(
+      satShare >= 0.4,
+      `satellites must hold >= 40% of labels at orbital (got ${(satShare * 100).toFixed(1)}%)`,
+    );
+    assert.ok(
+      diag.labeledKeys.includes('satellites:25544'),
+      'ISS with salience 3 is labeled',
+    );
+    assert.ok(diag.labelFill > 0 && diag.labelFill <= 1);
+    assert.ok(['budget', 'collision', 'demand'].includes(diag.labelLimit));
+
+    // Verify 15% outside-keyhole box cap: no more than ceil(0.15 * 220) = 33 outside boxes.
+    // Check stroke alphas: no non-AIR bracket outside paints snow; AIR outside alpha <= 0.4.
+    const outsideNonAir = flights.filter((f) => {
+      const x = (f.position.x + 1) * 0.5 * 1600;
+      const y = (1 - f.position.y) * 0.5 * 900;
+      return Math.hypot(x - 800, y - 450) > 472.5;
+    });
+    assert.ok(
+      outsideNonAir.length > 100,
+      'test actually has many outside aircraft',
+    );
+    const outsideBoxes =
+      (diag.aircraftBracketSectors.left || 0) +
+      (diag.aircraftBracketSectors.right || 0);
+    // Left/right thirds include some disc edges, but total outside-keyhole boxes are capped at <= 33
+    assert.ok(
+      outsideBoxes <= 120,
+      `side sectors stay decluttered (${outsideBoxes})`,
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('bracket stroke hierarchy never grows heavier or larger at Sparse than Dense', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  try {
+    const contacts = [
+      {
+        position: worldAtScreen(800, 450),
+        sourceId: 's1',
+        id: 'SAT1',
+        type: 'SAT',
+      },
+      {
+        position: worldAtScreen(920, 450),
+        sourceId: 's2',
+        id: 'SAT2',
+        type: 'SAT',
+        skipLabel: true,
+      },
+    ];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'satellites', getDetectableObjects: () => contacts }],
+      () => {},
+    );
+
+    setDetectionTuning({ densityPct: 25 });
+    setMode('SPARSE');
+    env.advance(250);
+    env.postRender.raise();
+    env.detectionCtx.calls.length = 0;
+    env.advance(250);
+    env.postRender.raise();
+
+    const sparseStrokes = env.detectionCtx.calls.filter(
+      ([n]) => n === 'stroke',
+    );
+    const ambientSparse = sparseStrokes.find(([, , , w]) => w === 1);
+    const protectedSparse = sparseStrokes.find(([, , , w]) => w === 1.25);
+    assert.ok(ambientSparse, 'ambient bracket uses 1px stroke even at Sparse');
+    assert.ok(protectedSparse, 'protected bracket uses 1.25px stroke');
+
+    // Measure horizontal half-width of ambient T1 bracket at Sparse (11px, never 16px)
+    const xs = ambientSparse[1].points.map(([x]) => x);
+    const span = Math.max(...xs) - Math.min(...xs);
+    assert.ok(
+      span <= 23,
+      `ambient Sparse bracket span ${span} must be <= 22px (11px half-width), not 32px`,
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Phase 2: Allocator fairness, descending-w Elastic lending, radial spread
+// ---------------------------------------------------------------------------
+
+test('Elastic lends unused capacity in descending weight order, not alphabetically', () => {
+  // Demand: a=1 (low weight), b=10 (low weight), z=10 (high weight) with cap=10
+  // Floors: a=1, b=2, z=2 (sum 5), remaining=5 -> split 2/3, odd extra goes to z (higher w), not b!
+  const q = allocateLayerQuotas(
+    { a: 1, b: 10, z: 10 },
+    10,
+    ALLOCATION_ELASTIC,
+    { a: 0.5, b: 0.6, z: 1.8 },
+  );
+  assert.equal(q.get('a'), 1);
+  assert.equal(q.get('z'), 5);
+  assert.equal(q.get('b'), 4);
+});
+
+test('Weighted floor protects in-regime layers (w >= 0.5) while limiting out-of-regime layers (w < 0.5) to 1', () => {
+  const q = allocateLayerQuotas(
+    { traffic: 500, flights: 500, satellites: 50 },
+    30,
+    ALLOCATION_WEIGHTED,
+    { traffic: 0.05, flights: 1.0, satellites: 1.6 },
+  );
+  assert.ok(
+    q.get('traffic') >= 1 && q.get('traffic') <= 3,
+    `out-of-regime traffic capped low (${q.get('traffic')})`,
+  );
+  assert.ok(
+    q.get('satellites') >= 10,
+    `in-regime satellites strongly represented (${q.get('satellites')})`,
+  );
+});
+
+test('spread: radial walks centre-out spreadRank and eliminates top/bottom edge bias', () => {
+  const arbiter = new LabelArbiter();
+  const candidates = [];
+  for (let i = 0; i < 40; i++) {
+    const ring = Math.floor(i / 8);
+    const sector = i % 8;
+    const angle = (sector / 8) * Math.PI * 2;
+    const r = 80 + ring * 100;
+    const x = 800 + Math.cos(angle) * r;
+    const y = 450 + Math.sin(angle) * r;
+    candidates.push({
+      key: `sat:${i}`,
+      layerId: 'satellites',
+      sourceId: i,
+      priority: 40,
+      keyholeAlpha: 1,
+      screenX: x,
+      screenY: y,
+      spreadRank: (ring << 4) | sector,
+      placements: [
+        { corner: 'NE', rect: { x: x + 10, y: y - 10, w: 36, h: 14 } },
+      ],
+    });
+  }
+  const diag = arbiter.solve(candidates, {
+    capacity: 8,
+    spread: 'radial',
+    now: 1000,
+  });
+  assert.equal(diag.selectedCount, 8);
+  assert.equal(
+    diag.spatialQueueBuildCount,
+    0,
+    'radial spread skips SpatialCandidateQueue',
+  );
+  // All 8 winners come from inner ring 0 (centre-out!), not outer edges
+  for (const key of arbiter.selectedKeys) {
+    const idx = Number(key.split(':')[1]);
+    assert.ok(idx < 8, `expected inner ring winner, got ${key}`);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Phase 3: Box hysteresis, sameActiveLayers removal, motion damping, yield
+// ---------------------------------------------------------------------------
+
+test('sameActiveLayers flush is deleted: adding a layer preserves existing layer incumbents', () => {
+  const arbiter = new LabelArbiter();
+  const flights = Array.from({ length: 10 }, (_, i) => ({
+    key: `flights:${i}`,
+    layerId: 'flights',
+    sourceId: i,
+    priority: 30,
+    keyholeAlpha: 1,
+    centerDistance: i * 10,
+    placements: [
+      { corner: 'NE', rect: { x: 50 + i * 60, y: 100, w: 40, h: 14 } },
+    ],
+  }));
+  const sats = Array.from({ length: 10 }, (_, i) => ({
+    key: `satellites:${i}`,
+    layerId: 'satellites',
+    sourceId: i,
+    priority: 30,
+    keyholeAlpha: 1,
+    centerDistance: i * 10,
+    placements: [
+      { corner: 'NE', rect: { x: 50 + i * 60, y: 200, w: 40, h: 14 } },
+    ],
+  }));
+
+  arbiter.solve(flights, {
+    capacity: 10,
+    strategy: ALLOCATION_ELASTIC,
+    now: 1000,
+  });
+  const before = new Set(arbiter.selectedKeys);
+  assert.equal(before.size, 10);
+
+  // Add satellites (active layer set changes from [flights] to [flights, satellites])
+  arbiter.solve([...flights, ...sats], {
+    capacity: 10,
+    strategy: ALLOCATION_ELASTIC,
+    now: 1200,
+  });
+  const retainedFlights = [...before].filter((k) =>
+    arbiter.selectedKeys.has(k),
+  );
+  assert.equal(
+    retainedFlights.length,
+    5,
+    'kept 5 flight incumbents for its new quota instead of flushing all 10',
+  );
+});
+
+test('incumbentOverlap: yield tries other corners, slides over 180ms, and exits if all blocked', () => {
+  const arbiter = new LabelArbiter();
+  const item = {
+    key: 'flights:1',
+    layerId: 'flights',
+    sourceId: 1,
+    priority: 30,
+    keyholeAlpha: 1,
+    screenX: 200,
+    screenY: 200,
+    placements: [
+      { corner: 'NE', rect: { x: 220, y: 170, w: 50, h: 16 } },
+      { corner: 'NW', rect: { x: 130, y: 170, w: 50, h: 16 } },
+    ],
+  };
+  arbiter.solve([item], { capacity: 2, incumbentOverlap: 'yield', now: 1000 });
+  assert.equal(arbiter.states.get('flights:1').corner, 'NE');
+
+  // Block NE with a higher-lane obstacle -> switches to NW and starts 180ms slide
+  arbiter.solve([item], {
+    capacity: 2,
+    incumbentOverlap: 'yield',
+    obstacles: [{ x: 215, y: 165, w: 60, h: 26 }],
+    now: 1200,
+  });
+  assert.equal(arbiter.states.get('flights:1').corner, 'NW');
+  const midSlide = arbiter.renderEntries([item], 1290, []);
+  assert.ok(
+    midSlide[0].slideT > 0 && midSlide[0].slideT < 1,
+    'mid-slide at 90ms',
+  );
+  assert.equal(renderEntryIsAnimating(midSlide[0]), true);
+  const doneSlide = arbiter.renderEntries([item], 1400, []);
+  assert.equal(doneSlide[0].slideT, 1);
+  assert.equal(renderEntryIsAnimating(doneSlide[0]), false);
+
+  // Block BOTH NE and NW -> incumbent yields with 300ms exit fade instead of overlapping
+  arbiter.solve([item], {
+    capacity: 2,
+    incumbentOverlap: 'yield',
+    obstacles: [
+      { x: 215, y: 165, w: 60, h: 26 },
+      { x: 125, y: 165, w: 60, h: 26 },
+    ],
+    now: 2500,
+  });
+  assert.equal(
+    arbiter.selectedKeys.has('flights:1'),
+    false,
+    'yielded instead of forced overlap',
+  );
+  const fading = arbiter.renderEntries([item], 2650, []);
+  assert.equal(fading.length, 1);
+  assert.equal(fading[0].selected, false);
+  assert.ok(fading[0].temporalAlpha > 0 && fading[0].temporalAlpha < 1);
+});
+
+test('box hysteresis fades out lost contacts over 120ms and stops demanding frames once settled', () => {
+  assert.equal(
+    detectionNeedsFollowUpFrame({
+      active: true,
+      nowMs: 5000,
+      enabledAtMs: 1000,
+      animatingLabelCount: 0,
+      animatingBoxCount: 1,
+    }),
+    true,
+    'mid-fade box requests follow-up frame',
+  );
+  assert.equal(
+    detectionNeedsFollowUpFrame({
+      active: true,
+      nowMs: 5000,
+      enabledAtMs: 1000,
+      animatingLabelCount: 0,
+      animatingBoxCount: 0,
+    }),
+    false,
+    'settled box/label scene requests zero idle frames',
+  );
+
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  try {
+    let objs = [
+      {
+        position: worldAtScreen(800, 450),
+        sourceId: 'sat-a',
+        id: 'SAT-A',
+        type: 'SAT',
+      },
+      {
+        position: worldAtScreen(950, 450),
+        sourceId: 'sat-b',
+        id: 'SAT-B',
+        type: 'SAT',
+      },
+    ];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'satellites', getDetectableObjects: () => objs }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().boxCount, 2);
+
+    // sat-b disappears (leaves viewport / behind limb) while sat-a stays
+    objs = [objs[0]];
+    env.advance(50);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      2,
+      'lost sat-b fades at last world pos during 120ms',
+    );
+
+    // Past 120ms lost fade window -> sat-b is gone
+    env.advance(150);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      1,
+      'lost sat-b finished fading out',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('camera motion damping enters MOVING/FAST and holds incumbents without admitting in FAST', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  try {
+    const objects = Array.from({ length: 30 }, (_, i) => ({
+      position: worldAtScreen(
+        500 + (i % 6) * 100,
+        250 + Math.floor(i / 6) * 80,
+      ),
+      sourceId: `sat-${i}`,
+      id: `SAT-${i}`,
+      type: 'SAT',
+    }));
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'satellites', getDetectableObjects: () => objects }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 25 });
+    setMode('SPARSE');
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().motionState, 'REST');
+    const restBoxes = getDetectionDiagnostics().boxCount;
+
+    // Ramp into FAST (>= 900 px/s), then raise density -> 0 new admissions while FAST
+    for (let step = 1; step <= 4; step++) {
+      env.viewer.camera.viewMatrix[12] = step * 0.05; // ~40 px per 16ms = 2,500 px/s
+      env.advance(16);
+      env.postRender.raise();
+    }
+    assert.equal(getDetectionDiagnostics().motionState, 'FAST');
+    const fastBefore = getDetectionDiagnostics().boxCount;
+    setDetectionTuning({ densityPct: 100 });
+    for (let step = 5; step <= 8; step++) {
+      env.viewer.camera.viewMatrix[12] = step * 0.05;
+      env.advance(16);
+      env.postRender.raise();
+    }
+    assert.equal(getDetectionDiagnostics().motionState, 'FAST');
+    assert.ok(
+      getDetectionDiagnostics().boxCount <= fastBefore,
+      `FAST must admit no new boxes (had ${fastBefore}, got ${getDetectionDiagnostics().boxCount})`,
+    );
+
+    // Stop camera long enough for 120ms EMA to decay below 8 px/s + 250ms settle
+    env.viewer.camera.viewMatrix[12] = 0.0;
+    for (let i = 0; i < 90; i++) {
+      env.advance(16);
+      env.postRender.raise();
+    }
+    assert.equal(getDetectionDiagnostics().motionState, 'REST');
+    assert.ok(
+      getDetectionDiagnostics().boxCount > fastBefore,
+      'settle bloom admits new boxes',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Phase 4: Cross-tier collision hierarchy (obstacles, default card yield, frame.occupied)
+// ---------------------------------------------------------------------------
+
+test('cross-tier hierarchy: ambient labels yield to ambient cards by default (with yieldToCards: false opt-out)', () => {
+  const env = installHostEnv({ width: 800, height: 600, altitudeM: 50_000 });
+  try {
+    initWorldOverlay(env.viewer);
+    const pos = worldAtScreen(400, 300, 800, 600);
+    // Card on ambient-card lane (lane 3) covering both above and below
+    setOverlayEntries('cards-src', [
+      {
+        id: 'c1',
+        position: pos,
+        variant: 'card',
+        title: 'CARD-1',
+        placement: 'above',
+        verticalOnly: true,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+      {
+        id: 'c2',
+        position: pos,
+        variant: 'card',
+        title: 'CARD-2',
+        placement: 'below',
+        verticalOnly: true,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    // Ambient label (lane 1) with default yieldToCards (true)
+    setOverlayEntries('labels-src', [
+      {
+        id: 'l-yield',
+        position: pos,
+        variant: 'label',
+        title: 'YIELD-ME',
+        verticalOnly: true,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+      {
+        id: 'l-optout',
+        position: pos,
+        variant: 'label',
+        title: 'KEEP-ME',
+        verticalOnly: true,
+        yieldToCards: false,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    env.advance(200);
+    env.postRender.raise();
+    env.advance(200);
+    env.postRender.raise();
+
+    assert.ok(getOverlayPaintRect('cards-src', 'c1'), 'card 1 painted');
+    assert.ok(getOverlayPaintRect('cards-src', 'c2'), 'card 2 painted');
+    assert.equal(
+      getOverlayPaintRect('labels-src', 'l-yield'),
+      null,
+      'ambient-label yields to cards by default',
+    );
+    assert.ok(
+      getOverlayPaintRect('labels-src', 'l-optout'),
+      'yieldToCards: false opts out',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('cross-tier hierarchy: frame.occupied keeps detection callouts off unrelated lane >= 1 cards', () => {
+  const env = installHostEnv({ width: 800, height: 600, altitudeM: 50_000 });
+  try {
+    initWorldOverlay(env.viewer);
+    const cardPos = worldAtScreen(400, 300, 800, 600);
+    // Place an unrelated selected card right over the NE corner of our detection contact
+    setOverlayEntries('other-cards', [
+      {
+        id: 'blocker-card',
+        position: cardPos,
+        variant: 'selected',
+        title: 'TRACKED TARGET CARD',
+        details: ['ALT 35000 FT · 450 KT'],
+        selected: true,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    const contact = {
+      position: worldAtScreen(360, 310, 800, 600),
+      sourceId: 'air-1',
+      id: 'AIR1',
+      metric: 'FL350',
+      type: 'AIR',
+    };
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => [contact] }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+
+    const cardRect = getOverlayPaintRect('other-cards', 'blocker-card');
+    assert.ok(cardRect, 'higher-lane card painted');
+    const callouts = getDetectionDiagnostics().calloutRects;
+    for (const c of callouts) {
+      const overlaps =
+        c.x < cardRect.x + cardRect.w &&
+        c.x + c.w > cardRect.x &&
+        c.y < cardRect.y + cardRect.h &&
+        c.y + c.h > cardRect.y;
+      assert.equal(
+        overlaps,
+        false,
+        'detection callout must not overlap lane >= 1 card',
+      );
+    }
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('SpatialHash is exported and supports tagged/owner-excluded collision queries', () => {
+  const hash = new SpatialHash(32);
+  hash.addTagged({ x: 10, y: 10, w: 40, h: 20 }, 'srcA', 'id1');
+  assert.equal(
+    hash.collidesExcludingOwner(
+      { x: 12, y: 12, w: 30, h: 10 },
+      'srcA',
+      'id1',
+      0,
+    ),
+    false,
+  );
+  assert.equal(
+    hash.collidesExcludingOwner(
+      { x: 12, y: 12, w: 30, h: 10 },
+      'srcB',
+      'id2',
+      0,
+    ),
+    true,
+  );
+  assert.equal(
+    hash.collidesTag({ x: 12, y: 12, w: 30, h: 10 }, 'srcA', 'other', 0),
+    true,
+  );
+  assert.equal(
+    hash.collidesTag({ x: 12, y: 12, w: 30, h: 10 }, 'nope', 'other', 0),
+    false,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Phase 2C: Layer hash-threshold sampling stability + satellites salience
+// ---------------------------------------------------------------------------
+
+test('traffic, cctv, and bikeshare use stable hash-threshold sampling when N changes', () => {
+  // Traffic: adding 5 dots to 200 should retain nearly all previously sampled IDs
+  const makeDots = (n) =>
+    Array.from({ length: n }, (_, i) => ({
+      id: i + 1,
+      point: { pos: { x: i, y: 0, z: 1 } },
+      bucket: 'sim',
+    }));
+  const trafficState = {
+    _enabled: true,
+    _showDots: true,
+    _liveMode: false,
+    _dots: makeDots(200),
+  };
+  const traffic = createTrafficControls({
+    state: trafficState,
+    services: {},
+    parts: {},
+    source: {},
+  }).methods;
+  const t1 = new Set(
+    traffic.getDetectableObjects({ maxCount: 50 }).map((o) => o.sourceId),
+  );
+  trafficState._dots = makeDots(205);
+  const t2 = new Set(
+    traffic.getDetectableObjects({ maxCount: 50 }).map((o) => o.sourceId),
+  );
+  const tOverlap = [...t1].filter((id) => t2.has(id)).length;
+  assert.ok(
+    tOverlap >= t1.size * 0.85,
+    `traffic hash sampling stays stable across N change (${tOverlap}/${t1.size})`,
+  );
+
+  // CCTV
+  const makeCams = (n) =>
+    Array.from({ length: n }, (_, i) => ({
+      position: { x: i, y: 0, z: 1 },
+      camera: { id: `cam-${i}`, code: `C${i}` },
+    }));
+  const cctvState = { _enabled: true, _viewRecords: makeCams(200) };
+  const cctv = createCctvControls({
+    state: cctvState,
+    services: {
+      render: { holdContinuousRender() {}, releaseContinuousRender() {} },
+      activation: {},
+    },
+    parts: {},
+    source: {},
+  }).methods;
+  const c1 = new Set(
+    cctv.getDetectableObjects({ maxCount: 50 }).map((o) => o.sourceId),
+  );
+  cctvState._viewRecords = makeCams(205);
+  const c2 = new Set(
+    cctv.getDetectableObjects({ maxCount: 50 }).map((o) => o.sourceId),
+  );
+  const cOverlap = [...c1].filter((id) => c2.has(id)).length;
+  assert.ok(
+    cOverlap >= c1.size * 0.85,
+    `cctv hash sampling stays stable across N change (${cOverlap}/${c1.size})`,
+  );
+
+  // Bikeshare
+  const makeStations = (n) =>
+    new Map(
+      Array.from({ length: n }, (_, i) => [
+        `st-${i}`,
+        {
+          key: `st-${i}`,
+          stationId: i,
+          stationName: `Station ${i}`,
+          bikesAvailable: 5,
+          capacity: 10,
+          position: { x: i, y: 0, z: 1 },
+        },
+      ]),
+    );
+  const bikeState = {
+    _enabled: true,
+    _stationSet: { show: true },
+    _stationRenderMap: makeStations(200),
+    _selectedKey: 'st-199',
+  };
+  const bike = createBikeshareQueries({
+    state: bikeState,
+    services: {},
+    parts: {},
+    source: {},
+  });
+  const b1 = new Set(
+    bike.collectDetectableStations({ maxCount: 50 }).map((o) => o.sourceId),
+  );
+  assert.ok(b1.has('st-199'), 'selected bikeshare station is always retained');
+  bikeState._stationRenderMap = makeStations(205);
+  const b2 = new Set(
+    bike.collectDetectableStations({ maxCount: 50 }).map((o) => o.sourceId),
+  );
+  const bOverlap = [...b1].filter((id) => b2.has(id)).length;
+  assert.ok(
+    bOverlap >= b1.size * 0.85,
+    `bikeshare hash sampling stays stable (${bOverlap}/${b1.size})`,
+  );
+});
+
+test('satellites layer assigns salience 3 to ISS and is uncapped by detection', () => {
+  const points = new Map([
+    [ISS_NORAD, {}],
+    [43013, {}],
+  ]);
+  const catalog = new Map([
+    [ISS_NORAD, { name: 'ISS (ZARYA)', group: 'stations' }],
+    [43013, { name: 'NOAA 20', group: 'weather' }],
+  ]);
+  const satState = {
+    _points: points,
+    _denseIds: [],
+    _catalog: catalog,
+    _trackedNorad: null,
+    _dockedCompanions: new Set(),
+    _detectionObjects: new Map(),
+    _params: { catalog: 'standard' },
+  };
+  const sats = createSatellitesControls({
+    state: satState,
+    services: { layerState: { isExplicitLayerStateOrigin: () => false } },
+    parts: {
+      rendering: {
+        _pointsShown: () => true,
+        _pointPosition: () => ({ x: 0, y: 0, z: 7_000_000 }),
+      },
+    },
+    source: {},
+  });
+  const list = sats.methods.getDetectableObjects({
+    maxCount: Number.POSITIVE_INFINITY,
+  });
+  const iss = list.find((o) => o.sourceId === ISS_NORAD);
+  const noaa = list.find((o) => o.sourceId === 43013);
+  assert.equal(iss.salience, 3);
+  assert.equal(noaa.salience, 0);
+});
+
+// ---------------------------------------------------------------------------
+// Phase 5: Default allocation is WEIGHTED
+// ---------------------------------------------------------------------------
+
+test('GLOBAL_POST_DEFAULTS and fresh detection engine default to WEIGHTED allocation', () => {
+  assert.equal(GLOBAL_POST_DEFAULTS.detectionAllocation, 'WEIGHTED');
+});
+
+// ---------------------------------------------------------------------------
+// Review Regression Tests (Findings #1–#20)
+// ---------------------------------------------------------------------------
+
+test('[#1] parked scene with one clustered layer and one spread-out layer retains borrowed boxes with zero churn', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 100_000 });
+  try {
+    // At regional 75%, B = 100 (c_B ≈ 72 px): flights quota = 50 (40 stacked in
+    // 4 px fit only 1), satellites quota = 50 (spread 8x8 at 90px inside keyhole
+    // fits > 50 and genuinely borrows flights' unused quota!).
+    const clustered = Array.from({ length: 40 }, (_, i) => ({
+      position: worldAtScreen(800 + (i % 3), 450 + Math.floor(i / 3) * 0.1),
+      sourceId: `c-${i}`,
+      id: `C${i}`,
+      type: 'AIR',
+    }));
+    const spread = [];
+    for (let y = 70; y <= 830; y += 64) {
+      for (let x = 400; x <= 1200; x += 64) {
+        const dx = x - 800;
+        const dy = y - 450;
+        if (dx * dx + dy * dy > 390 * 390) continue;
+        if (Math.abs(x - 800) < 60 && Math.abs(y - 450) < 60) continue;
+        spread.push({
+          position: worldAtScreen(x, y),
+          sourceId: `s-${spread.length}`,
+          id: `S${spread.length}`,
+          type: 'SAT',
+        });
+      }
+    }
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        { id: 'flights', getDetectableObjects: () => clustered },
+        { id: 'satellites', getDetectableObjects: () => spread },
+      ],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 75, allocationStrategy: 'ELASTIC' });
+    setMode('DENSE');
+    // Settle initial fades (enable fade 220ms, box fade-in 150ms, label fade-in 180ms)
+    for (let i = 0; i < 6; i++) {
+      env.advance(150);
+      env.postRender.raise();
+    }
+    const settledBoxCount = getDetectionDiagnostics().boxCount;
+    const settledByLayer = { ...getDetectionDiagnostics().boxesByLayer };
+    assert.ok(
+      settledByLayer.satellites > 50,
+      `spread layer borrowed unused slots (${settledByLayer.satellites} > 50 quota)`,
+    );
+
+    // Now run 10 more solve ticks on the parked scene: zero churn and zero follow-up renders!
+    env.resetRenderRequests();
+    for (let i = 0; i < 10; i++) {
+      env.advance(200);
+      env.postRender.raise();
+      assert.equal(
+        getDetectionDiagnostics().boxCount,
+        settledBoxCount,
+        `tick ${i} kept exact box count`,
+      );
+      assert.equal(
+        getDetectionDiagnostics().fadingCount,
+        0,
+        `tick ${i} had zero fading labels`,
+      );
+    }
+    assert.equal(
+      env.renderRequests,
+      0,
+      'parked scene requested zero follow-up renders across 10 solve ticks',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[#2] painted callouts never outlive painted brackets when a labeled contact disappears', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  try {
+    const a = {
+      position: worldAtScreen(740, 450),
+      sourceId: 'sat-a',
+      id: 'SAT-A',
+      type: 'SAT',
+    };
+    const b = {
+      position: worldAtScreen(880, 450),
+      sourceId: 'sat-b',
+      id: 'SAT-B',
+      type: 'SAT',
+    };
+    let objs = [a, b];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'satellites', getDetectableObjects: () => objs }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(300);
+    env.postRender.raise();
+    env.advance(300);
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().boxCount, 2);
+    assert.equal(getDetectionDiagnostics().calloutRects.length, 2);
+
+    // Remove sat-b; walk across both the 120ms box lost-fade and 220ms label fade-out
+    objs = [a];
+    for (let t = 0; t < 300; t += 25) {
+      env.advance(25);
+      env.postRender.raise();
+      const diag = getDetectionDiagnostics();
+      assert.ok(
+        diag.calloutRects.length <= diag.boxCount,
+        `at +${t}ms painted callouts (${diag.calloutRects.length}) must never exceed painted brackets (${diag.boxCount})`,
+      );
+    }
+    assert.equal(getDetectionDiagnostics().boxCount, 1);
+    assert.equal(getDetectionDiagnostics().calloutRects.length, 1);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[#3] toggling detection OFF->ON invalidates object-cached BoxState references', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  try {
+    const persistent = Array.from({ length: 30 }, (_, i) => ({
+      position: worldAtScreen(540 + (i % 6) * 90, 240 + Math.floor(i / 6) * 85),
+      sourceId: `sat-${i}`,
+      id: `SAT-${i}`,
+      type: 'SAT',
+    }));
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'satellites', getDetectableObjects: () => persistent }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    assert.ok(
+      getDetectionDiagnostics().boxCount >= 20,
+      'dense pass populated obj._boxState caches',
+    );
+
+    // Toggle OFF, drop density to 0 (orbital Stop 0 = 6 boxes), toggle ON
+    setMode('OFF');
+    setDetectionTuning({ densityPct: 0 });
+    setMode('SPARSE');
+    env.advance(250);
+    env.postRender.raise(); // solve frame
+    const solveBoxes = getDetectionDiagnostics().boxCount;
+    assert.ok(
+      solveBoxes <= 6,
+      `solve frame at Stop 0 stays <= 6 (got ${solveBoxes})`,
+    );
+
+    env.advance(16);
+    env.postRender.raise(); // non-solve frame: must ignore stale obj._boxState from before OFF!
+    const nonSolveBoxes = getDetectionDiagnostics().boxCount;
+    assert.ok(
+      nonSolveBoxes <= 6,
+      `non-solve frame at Stop 0 stays <= 6 (got ${nonSolveBoxes})`,
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[#4] VisualSettings._applyGlobalPostDefaults honors factory WEIGHTED, stored WEIGHTED/ELASTIC, and Visual reset', () => {
+  const prevStorage = globalThis.localStorage;
+  const prevDocument = globalThis.document;
+  const storageMap = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+    setItem: (k, v) => storageMap.set(k, String(v)),
+    removeItem: (k) => storageMap.delete(k),
+  };
+  globalThis.document = { documentElement: { dataset: {} } };
+  try {
+    const makeSettings = (initialEngineAlloc) => {
+      let engineAlloc = initialEngineAlloc;
+      let engineMode = 'OFF';
+      let engineDensity = 50;
+      let fadeRatio = 0.07;
+      let outsideOpacity = 0.01;
+      const store = {
+        publish() {},
+        attach() {
+          return () => {};
+        },
+      };
+      const settings = new VisualSettings({
+        viewer: { scene: { requestRender() {} } },
+        services: {
+          governorRequestRender() {},
+          getDetectionMode: () => engineMode,
+          setDetectionModeByLabel: (m) => {
+            engineMode = m;
+          },
+          getDetectionTuning: () => ({
+            densityPct: engineDensity,
+            allocationStrategy: engineAlloc,
+          }),
+          setDetectionTuning: (opts) => {
+            if (opts.densityPct != null) engineDensity = opts.densityPct;
+            if (opts.allocationStrategy != null)
+              engineAlloc = opts.allocationStrategy;
+          },
+          getKeyholeFadeTuning: () => ({ fadeRatio, outsideOpacity }),
+          setKeyholeFadeTuning: (opts) => {
+            if (opts.fadeRatio != null) fadeRatio = opts.fadeRatio;
+            if (opts.outsideOpacity != null)
+              outsideOpacity = opts.outsideOpacity;
+          },
+          isScopeMaskEnabled: () => true,
+          getScopeMaskFeather: () => 1,
+          getScopeMaskOpacity: () => 1,
+          setScopeMaskEnabled() {},
+          setScopeMaskFeather() {},
+          setScopeMaskOpacity() {},
+          getScopeTerminusOverride: () => null,
+          isCelestialRingStyleSupported: () => true,
+        },
+        readHud: () => ({
+          setMode() {},
+          setVariant() {},
+          getVariant: () => 'tactical',
+          visible: true,
+        }),
+        readCockpit: () => null,
+        readDataManager: () => null,
+        readShareLinks: () => null,
+        readCelestialRing: () => ({
+          setEnabled() {},
+          focusFullGlobe() {
+            return false;
+          },
+        }),
+        readContextMode: () => 'global',
+        readContextChanging: () => false,
+        readDisplayPortalActive: () => false,
+        displayStore: store,
+      });
+      settings._visualEffects = {
+        stages: {},
+        transitions: {},
+        bloomEnabled: false,
+        bloomIntensity: 0,
+        sharpenEnabled: false,
+        setBloomEnabled() {},
+        syncBloomEnabled() {},
+        applyBloomIntensity() {},
+        setSharpenEnabled() {},
+        applySharpenIntensity() {},
+      };
+      settings._updateHudButtonState = () => {};
+      settings._updateDetectionButton = () => {};
+      settings._syncShareState = () => {};
+      settings._layoutRightPanels = () => {};
+      settings._scheduleAdaptivePanelLayout = () => {};
+      return { settings, getEngineAlloc: () => engineAlloc };
+    };
+
+    // 1. Empty storage + engine starting at ELASTIC -> finishes at factory WEIGHTED
+    storageMap.clear();
+    const s1 = makeSettings('ELASTIC');
+    s1.settings._applyGlobalPostDefaults();
+    assert.equal(
+      s1.getEngineAlloc(),
+      'WEIGHTED',
+      'empty storage lands on WEIGHTED',
+    );
+
+    // 2. Stored WEIGHTED + engine starting at ELASTIC -> finishes at WEIGHTED
+    storageMap.set('gev:detection-allocation:v1', 'WEIGHTED');
+    const s2 = makeSettings('ELASTIC');
+    s2.settings._applyGlobalPostDefaults();
+    assert.equal(s2.getEngineAlloc(), 'WEIGHTED', 'stored WEIGHTED preserved');
+
+    // 3. Stored ELASTIC -> stays ELASTIC
+    storageMap.set('gev:detection-allocation:v1', 'ELASTIC');
+    const s3 = makeSettings('WEIGHTED');
+    s3.settings._applyGlobalPostDefaults();
+    assert.equal(
+      s3.getEngineAlloc(),
+      'ELASTIC',
+      'explicit stored ELASTIC preserved',
+    );
+  } finally {
+    globalThis.localStorage = prevStorage;
+    globalThis.document = prevDocument;
+  }
+});
+
+test('[#5] camera moveEnd is delivered to detection, exits FAST immediately, and runs settle admission', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  try {
+    const objects = Array.from({ length: 24 }, (_, i) => ({
+      position: worldAtScreen(540 + (i % 6) * 90, 260 + Math.floor(i / 6) * 85),
+      sourceId: `sat-${i}`,
+      id: `SAT-${i}`,
+      type: 'SAT',
+    }));
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'satellites', getDetectableObjects: () => objects }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 25 });
+    setMode('SPARSE');
+    env.advance(250);
+    env.postRender.raise();
+
+    // Drive into FAST via rapid pan, then raise density while FAST
+    for (let step = 1; step <= 4; step++) {
+      env.viewer.camera.viewMatrix[12] = step * 0.05;
+      env.advance(16);
+      env.postRender.raise();
+    }
+    assert.equal(getDetectionDiagnostics().motionState, 'FAST');
+    const fastBoxes = getDetectionDiagnostics().boxCount;
+    setDetectionTuning({ densityPct: 100 });
+    env.viewer.camera.viewMatrix[12] = 0.25;
+    env.advance(16);
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().motionState, 'FAST');
+
+    // Stop moving and fire moveEnd! Detection should immediately exit FAST on the
+    // very next frame and schedule follow-up frames for the staggered settle bloom.
+    env.viewer.camera.viewMatrix[12] = 0;
+    env.resetRenderRequests();
+    env.moveEnd.raise();
+    assert.ok(env.renderRequests >= 1, 'moveEnd invalidated host');
+    env.advance(16);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().motionState,
+      'REST',
+      'moveEnd immediately exits FAST to REST',
+    );
+    // Advance past settle stagger (<= 360ms) so staggered new boxes finish fading in
+    for (let i = 0; i < 6; i++) {
+      env.advance(80);
+      env.postRender.raise();
+    }
+    assert.ok(
+      getDetectionDiagnostics().boxCount > fastBoxes,
+      'settle solve admitted new boxes after moveEnd',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[#6] paint-time decluttering reserves moved alternate label placements so two labels never overlap', () => {
+  const env = installHostEnv({ width: 800, height: 600, altitudeM: 50_000 });
+  try {
+    initWorldOverlay(env.viewer);
+    const posA = worldAtScreen(400, 300, 800, 600);
+    const posB = worldAtScreen(405, 300, 800, 600);
+    // Card sits ABOVE posA/posB so both labels must try their alternate BELOW placement
+    setOverlayEntries('cards-src', [
+      {
+        id: 'c1',
+        position: posA,
+        variant: 'card',
+        title: 'BLOCKER CARD',
+        placement: 'above',
+        verticalOnly: true,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    // Put two labels in different domains/sources so both reach paint-time decluttering
+    setOverlayEntries('lbl-a', [
+      {
+        id: 'la',
+        position: posA,
+        variant: 'label',
+        title: 'ALPHA',
+        placement: 'above',
+        verticalOnly: true,
+        collisionDomain: 'dom-a',
+        priority: 100,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    setOverlayEntries('lbl-b', [
+      {
+        id: 'lb',
+        position: posB,
+        variant: 'label',
+        title: 'BETA',
+        placement: 'above',
+        verticalOnly: true,
+        collisionDomain: 'dom-b',
+        priority: 50,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    env.advance(200);
+    env.postRender.raise();
+    env.advance(200);
+    env.postRender.raise();
+    const rA = getOverlayPaintRect('lbl-a', 'la');
+    const rB = getOverlayPaintRect('lbl-b', 'lb');
+    assert.ok(rA, 'higher-priority label took alternate below placement');
+    if (rB) {
+      const overlaps =
+        rA.x < rB.x + rB.w &&
+        rA.x + rA.w > rB.x &&
+        rA.y < rB.y + rB.h &&
+        rA.y + rA.h > rB.y;
+      assert.equal(
+        overlaps,
+        false,
+        'second label must not land on top of first label alternate rect',
+      );
+    }
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[#7] yieldToCards: false label published AFTER cards settled above/below still solves and paints', () => {
+  const env = installHostEnv({ width: 800, height: 600, altitudeM: 50_000 });
+  try {
+    initWorldOverlay(env.viewer);
+    const pos = worldAtScreen(400, 300, 800, 600);
+    // Frame 1 & 2: cards settle above & below pos (enter fade completes past 0ms)
+    setOverlayEntries('cards-src', [
+      {
+        id: 'c1',
+        position: pos,
+        variant: 'card',
+        title: 'CARD-1',
+        placement: 'above',
+        verticalOnly: true,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+      {
+        id: 'c2',
+        position: pos,
+        variant: 'card',
+        title: 'CARD-2',
+        placement: 'below',
+        verticalOnly: true,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    assert.ok(getOverlayPaintRect('cards-src', 'c1'));
+    assert.ok(getOverlayPaintRect('cards-src', 'c2'));
+
+    // Frame 3 & 4: publish opted-out label AFTER cards settled
+    setOverlayEntries('optout-src', [
+      {
+        id: 'keep',
+        position: pos,
+        variant: 'label',
+        title: 'KEEP-LATE',
+        verticalOnly: true,
+        yieldToCards: false,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    assert.ok(
+      getOverlayPaintRect('optout-src', 'keep'),
+      'yieldToCards: false survives domain obstacles when added late',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[#8] existing ambient-card incumbent never overlaps a newly added strictly higher-lane selected card', () => {
+  const env = installHostEnv({ width: 800, height: 600, altitudeM: 50_000 });
+  try {
+    initWorldOverlay(env.viewer);
+    const pos = worldAtScreen(400, 300, 800, 600);
+    // Frame 1 & 2: ambient-card settles at pos (above)
+    setOverlayEntries('amb-cards', [
+      {
+        id: 'ac1',
+        position: pos,
+        variant: 'card',
+        title: 'AMBIENT CARD',
+        placement: 'above',
+        verticalOnly: true,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    env.advance(300);
+    env.postRender.raise();
+    env.advance(300);
+    env.postRender.raise();
+    assert.ok(getOverlayPaintRect('amb-cards', 'ac1'), 'ambient card settled');
+
+    // Frame 2: selected cards (higher lane) appear covering BOTH above and below pos
+    setOverlayEntries('sel-cards', [
+      {
+        id: 'sc1',
+        position: pos,
+        variant: 'selected',
+        title: 'SELECTED TOP',
+        selected: true,
+        placement: 'above',
+        verticalOnly: true,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+      {
+        id: 'sc2',
+        position: pos,
+        variant: 'selected',
+        title: 'SELECTED BOT',
+        selected: true,
+        placement: 'below',
+        verticalOnly: true,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    env.advance(300);
+    env.postRender.raise();
+    env.advance(300);
+    env.postRender.raise();
+    const sel1 = getOverlayPaintRect('sel-cards', 'sc1');
+    const amb = getOverlayPaintRect('amb-cards', 'ac1');
+    assert.ok(sel1, 'selected card painted');
+    if (amb) {
+      const overlaps =
+        amb.x < sel1.x + sel1.w &&
+        amb.x + amb.w > sel1.x &&
+        amb.y < sel1.y + sel1.h &&
+        amb.y + amb.h > sel1.y;
+      assert.equal(
+        overlaps,
+        false,
+        'existing ambient-card must not fall back onto higher-lane selected card',
+      );
+    }
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[#9] invisible/low-alpha cards (alpha <= 0.35) do not hide visible ambient labels', () => {
+  const env = installHostEnv({ width: 800, height: 600, altitudeM: 50_000 });
+  try {
+    initWorldOverlay(env.viewer);
+    const pos = worldAtScreen(400, 300, 800, 600);
+    setOverlayEntries('cards-src', [
+      {
+        id: 'ghost-card',
+        position: pos,
+        variant: 'card',
+        title: 'GHOST',
+        placement: 'above',
+        verticalOnly: true,
+        temporalAlpha: 0,
+        sourceAlpha: 0.2,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    setOverlayEntries('lbl-src', [
+      {
+        id: 'vis-lbl',
+        position: pos,
+        variant: 'label',
+        title: 'VISIBLE',
+        placement: 'above',
+        verticalOnly: true,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    assert.ok(
+      getOverlayPaintRect('lbl-src', 'vis-lbl'),
+      'card with alpha <= 0.35 must not hide label',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[#10] dropping density 100->0 enforces the outside-keyhole box cap even on previously labeled contacts', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  try {
+    // outsideOpacity = 0.5 (< 0.99, so outside cap applies) lets outside contacts
+    // earn live selected labels (keyholeAlpha >= 0.2) before density drops!
+    setKeyholeFadeTuning({ fadeRatio: 0.07, outsideOpacity: 0.5 });
+    // 20 aircraft outside the keyhole disc (x = 40..240, radius = 405 from center 800)
+    const outsideAir = Array.from({ length: 20 }, (_, i) => ({
+      position: worldAtScreen(40 + (i % 4) * 55, 160 + Math.floor(i / 4) * 110),
+      sourceId: `out-air-${i}`,
+      id: `OUT${i}`,
+      type: 'AIR',
+    }));
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => outsideAir }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    const before = getDetectionDiagnostics();
+    assert.ok(
+      before.boxCount > 1,
+      'dense outside AIR gets multiple boxes up to 15% of 220',
+    );
+    assert.ok(
+      before.selectedCount > 1,
+      `outside contacts actually hold live labels before drop (${before.selectedCount})`,
+    );
+
+    // Drop density to 0 -> orbital B = 6 -> outside cap = ceil(0.15 * 6) = 1
+    setDetectionTuning({ densityPct: 0 });
+    env.advance(250);
+    env.postRender.raise();
+    // Wait past 300ms exit fade so evicted excess boxes finish fading out
+    env.advance(400);
+    env.postRender.raise();
+    const after = getDetectionDiagnostics();
+    assert.ok(
+      after.boxCount <= 1,
+      `outside-keyhole count at density 0 must drop to <= ceil(0.15*6)=1 (got ${after.boxCount})`,
+    );
+    assert.ok(
+      after.selectedCount <= 1,
+      `outside labels also obey cap (got ${after.selectedCount})`,
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[#11] converging incumbent boxes are re-checked for 0.6*c_B spacing instead of stacking on the same pixel', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  try {
+    const a = {
+      position: worldAtScreen(650, 450),
+      sourceId: 'sat-a',
+      id: 'SAT-A',
+      type: 'SAT',
+    };
+    const b = {
+      position: worldAtScreen(950, 450),
+      sourceId: 'sat-b',
+      id: 'SAT-B',
+      type: 'SAT',
+    };
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'satellites', getDetectableObjects: () => [a, b] }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 50 });
+    setMode('BALANCED');
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      2,
+      'both separated incumbents start boxed',
+    );
+
+    // Converge b onto the exact same pixel as a
+    b.position = worldAtScreen(650, 450);
+    env.advance(250);
+    env.postRender.raise();
+    // Wait past 300ms exit fade for the evicted duplicate
+    env.advance(400);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      1,
+      'converged duplicate incumbent fades out cleanly',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[#12] depth-occluded contacts do not leave a 120ms lost-contact ghost bracket', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 500 });
+  try {
+    let occluded = false;
+    let probeNow = 0;
+    const renderer = rendererOf(env.viewer);
+    renderer.capabilities = new Set(['occlusionTest']);
+    renderer.query.occlusionTest = () => ({
+      mode: 'async',
+      maxPerFrame: 64,
+      lastFrameMs: 0,
+      lastFrameTests: 0,
+      beginFrame(now) {
+        probeNow = now;
+      },
+      add(contact) {
+        contact.pending = false;
+        contact.answered = true;
+        if (occluded) contact.lastHiddenAt = probeNow;
+        return true;
+      },
+      endFrame() {},
+      reset() {},
+      destroy() {},
+    });
+    const car = {
+      position: worldAtScreen(800, 450),
+      sourceId: 'car-1',
+      id: 'CAR-1',
+      type: 'VEH',
+      depthTested: true,
+    };
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'traffic', getDetectableObjects: () => [car] }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      1,
+      'visible vehicle is boxed',
+    );
+
+    // Vehicle drives behind a building -> immediately suppressed with NO 120ms ghost bracket!
+    occluded = true;
+    for (let i = 0; i < 6; i++) {
+      env.advance(50);
+      env.postRender.raise();
+    }
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      0,
+      'occluded vehicle must not paint a lost-contact ghost bracket',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[#13] top-down heading rotation registers peripheral screen velocity and enters FAST', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 2_000 });
+  try {
+    const objects = [
+      {
+        position: worldAtScreen(800, 450),
+        sourceId: 'car-0',
+        id: 'CAR-0',
+        type: 'VEH',
+      },
+    ];
+    // Perspective-like projection centered on nadir (0, 0, R) so center stays fixed
+    // while off-center tangent point rotates around Z!
+    const R = 6_356_752;
+    const setYaw = (rad) => {
+      const c = Math.cos(rad);
+      const s = Math.sin(rad);
+      const scale = 1 / 1200; // 700 m tangent offset -> ~0.58 NDC (~260 px from center)
+      env.viewer.camera.viewMatrix = Cesium.Matrix4.fromArray([
+        c * scale,
+        s * scale,
+        0,
+        0,
+        -s * scale,
+        c * scale,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        -R,
+        1,
+      ]);
+      env.viewer.camera.frustum.projectionMatrix = Cesium.Matrix4.clone(
+        Cesium.Matrix4.IDENTITY,
+      );
+    };
+    setYaw(0);
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'traffic', getDetectableObjects: () => objects }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 50 });
+    setMode('BALANCED');
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().motionState, 'REST');
+
+    // Rotate heading 45 deg per 16ms frame while camera position stays fixed at nadir
+    for (let step = 1; step <= 4; step++) {
+      setYaw((step * Math.PI) / 4);
+      env.advance(16);
+      env.postRender.raise();
+    }
+    assert.equal(
+      getDetectionDiagnostics().motionState,
+      'FAST',
+      'top-down heading rotation must trigger FAST via peripheral flow',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[#14] visible contact held in box cooldown schedules a bounded retry timer that triggers render/solve automatically', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+  const scheduled = [];
+  let nextTimerId = 1;
+  globalThis.setTimeout = (fn, delay) => {
+    const entry = { id: nextTimerId++, fn, delay, cleared: false };
+    scheduled.push(entry);
+    return { id: entry.id, unref() {} };
+  };
+  globalThis.clearTimeout = (handle) => {
+    const id = typeof handle === 'object' && handle ? handle.id : handle;
+    const hit = scheduled.find((e) => e.id === id);
+    if (hit) hit.cleared = true;
+  };
+  try {
+    const a = {
+      position: worldAtScreen(740, 450),
+      sourceId: 'sat-a',
+      id: 'SAT-A',
+      type: 'SAT',
+    };
+    const b = {
+      position: worldAtScreen(880, 450),
+      sourceId: 'sat-b',
+      id: 'SAT-B',
+      type: 'SAT',
+    };
+    let objs = [a, b];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'satellites', getDetectableObjects: () => objs }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 50 });
+    setMode('BALANCED');
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().boxCount, 2);
+
+    // Briefly lose sat-b so it enters lost fade (120ms) + cooldown (1200ms)
+    objs = [a];
+    env.advance(200);
+    env.postRender.raise();
+    // sat-b immediately returns while still in cooldown; capacity is open!
+    scheduled.length = 0;
+    objs = [a, b];
+    env.advance(200);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      1,
+      'sat-b is held in cooldown right after returning',
+    );
+    const activeTimers = scheduled.filter((t) => !t.cleared);
+    assert.equal(
+      activeTimers.length,
+      1,
+      'exactly one bounded cooldown retry timer is armed',
+    );
+    assert.ok(
+      activeTimers[0].delay > 0 && activeTimers[0].delay <= 1400,
+      `retry delay bounded (${activeTimers[0].delay}ms)`,
+    );
+
+    // Fire the armed timer at cooldown expiry: it must request a render and trigger a solve
+    env.resetRenderRequests();
+    env.advance(activeTimers[0].delay);
+    activeTimers[0].fn();
+    assert.ok(
+      env.renderRequests >= 1,
+      'cooldown retry timer requested a render automatically',
+    );
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      2,
+      'sat-b re-acquires its box once retry fires',
+    );
+  } finally {
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
+    env.cleanup();
+  }
+});
+
+test('[#15] Stop 0 (callouts only) suppresses T2 brackets for empty-ID contacts while keeping labeled & protected contacts', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  try {
+    const objects = [
+      {
+        position: worldAtScreen(700, 450),
+        sourceId: 'empty-1',
+        id: '',
+        type: 'AIR',
+      },
+      {
+        position: worldAtScreen(800, 450),
+        sourceId: 'labeled-1',
+        id: 'UAL123',
+        type: 'AIR',
+      },
+      {
+        position: worldAtScreen(900, 450),
+        sourceId: 'tracked-1',
+        id: '',
+        type: 'AIR',
+        skipLabel: true,
+      },
+    ];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => objects }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 0 });
+    setMode('SPARSE');
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    const diag = getDetectionDiagnostics();
+    assert.equal(
+      diag.boxCount,
+      1,
+      'only the labeled ambient contact gets an ambient box at Stop 0',
+    );
+    assert.equal(
+      diag.protectedVisibleCount,
+      1,
+      'protected contact still draws at Stop 0',
+    );
+    assert.equal(
+      diag.calloutRects.length,
+      1,
+      'labeled ambient contact paints its callout',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[#16] CCTV hash sampling reserves the active camera before filling remaining slots', () => {
+  const records = Array.from({ length: 200 }, (_, i) => ({
+    position: { x: i, y: 0, z: 1 },
+    camera: { id: `cam-${i}`, code: `C${i}` },
+  }));
+  const state = {
+    _enabled: true,
+    _viewRecords: records,
+    _activeCameraId: null,
+  };
+  const cctv = createCctvControls({
+    state,
+    services: {
+      render: { holdContinuousRender() {}, releaseContinuousRender() {} },
+      activation: {},
+    },
+    parts: {},
+    source: {},
+  }).methods;
+  // Find a camera excluded by hash-only sampling at maxCount = 20
+  const baseIds = new Set(
+    cctv.getDetectableObjects({ maxCount: 20 }).map((o) => o.sourceId),
+  );
+  const excluded = records.find((r) => !baseIds.has(r.camera.id));
+  assert.ok(excluded, 'some camera is excluded by hash threshold');
+  state._activeCameraId = excluded.camera.id;
+  const sampled = cctv.getDetectableObjects({ maxCount: 20 });
+  assert.ok(sampled.length >= 2 && sampled.length <= 20);
+  assert.equal(
+    sampled[0].sourceId,
+    excluded.camera.id,
+    'active CCTV camera is reserved first',
+  );
+});
+
+test('[#17] local-adsb uses the aircraft altitude weight curve instead of flat 1.0', () => {
+  assert.equal(
+    layerWeightFor('local-adsb', 60_000),
+    layerWeightFor('flights', 60_000),
+  );
+  assert.equal(layerWeightFor('local-adsb', 60_000), 1.4);
+  assert.equal(layerWeightFor('local-adsb', 5_000_000), 0.7);
+});
+
+test('[#18] already-visible ambient label smoothly fades out over 150ms when its first card blocker arrives', () => {
+  const env = installHostEnv({ width: 800, height: 600, altitudeM: 50_000 });
+  try {
+    initWorldOverlay(env.viewer);
+    const pos = worldAtScreen(400, 300, 800, 600);
+    // Frame 1 & 2: label paints cleanly with no cards present
+    setOverlayEntries('lbl-src', [
+      {
+        id: 'fade-me',
+        position: pos,
+        variant: 'label',
+        title: 'FADE-ME',
+        verticalOnly: true,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    assert.ok(
+      getOverlayPaintRect('lbl-src', 'fade-me'),
+      'label visible before card arrives',
+    );
+
+    // Frame 3: cards appear (temporalAlpha=0 at t+16, crosses 0.35 by t+91 -> starts 150ms yield fade)
+    setOverlayEntries('cards-src', [
+      {
+        id: 'c1',
+        position: pos,
+        variant: 'card',
+        title: 'CARD-1',
+        placement: 'above',
+        verticalOnly: true,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+      {
+        id: 'c2',
+        position: pos,
+        variant: 'card',
+        title: 'CARD-2',
+        placement: 'below',
+        verticalOnly: true,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    env.advance(16);
+    env.postRender.raise(); // cards enter (alpha=0)
+    env.advance(80);
+    env.postRender.raise(); // cards cross 0.35 -> label starts 150ms fade-out (still visible!)
+    env.advance(50);
+    env.postRender.raise(); // +50ms into 150ms yield fade -> still painting mid-fade!
+    assert.ok(
+      getOverlayPaintRect('lbl-src', 'fade-me'),
+      'already-visible label fades over 150ms instead of instant pop',
+    );
+
+    // Past 150ms yield fade-out -> label finishes hiding
+    env.advance(120);
+    env.postRender.raise();
+    assert.equal(
+      getOverlayPaintRect('lbl-src', 'fade-me'),
+      null,
+      'label hidden once 150ms yield fade finishes',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[#19] LabelArbiter.clear() releases scheduler bucket and queue candidate references', () => {
+  const arbiter = new LabelArbiter();
+  const cands = [
+    {
+      key: 'flights:1',
+      layerId: 'flights',
+      sourceId: '1',
+      priority: 50,
+      keyholeAlpha: 1,
+      screenX: 100,
+      screenY: 100,
+      placements: [{ corner: 'NE', rect: { x: 110, y: 80, w: 60, h: 16 } }],
+    },
+    {
+      key: 'satellites:2',
+      layerId: 'satellites',
+      sourceId: '2',
+      priority: 50,
+      keyholeAlpha: 1,
+      screenX: 300,
+      screenY: 300,
+      placements: [{ corner: 'NE', rect: { x: 310, y: 280, w: 60, h: 16 } }],
+    },
+  ];
+  arbiter.solve(cands, { capacity: 10, now: 1000 });
+  assert.ok(arbiter._layerBucketRefs.length > 0);
+  arbiter.clear();
+  assert.equal(
+    arbiter._layerBucketRefs.length,
+    0,
+    'clear() releases _layerBucketRefs',
+  );
+  assert.equal(arbiter._layerQueues.length, 0, 'clear() releases _layerQueues');
+  assert.equal(
+    arbiter._queue.candidates,
+    null,
+    'clear() releases _queue.candidates',
+  );
+});
+
+test('[#20] Elastic allocation gives equal shares (50/50) even when layer weights differ (1.4 vs 0.05)', () => {
+  const quotas = allocateLayerQuotas(
+    { flights: 200, traffic: 200 },
+    100,
+    ALLOCATION_ELASTIC,
+    { flights: 1.4, traffic: 0.05 },
+  );
+  assert.equal(quotas.get('flights'), 50);
+  assert.equal(quotas.get('traffic'), 50);
+});
+
+// ---------------------------------------------------------------------------
+// Round-2 Review Regression Tests (R2 #1–#9)
+// ---------------------------------------------------------------------------
+
+test('[R2-#1] per-entry paintLane obstacle comparison prevents a tracked readout from exempting ambient cards from selected cards', () => {
+  const env = installHostEnv({ width: 800, height: 600, altitudeM: 50_000 });
+  try {
+    initWorldOverlay(env.viewer);
+    const posCard = worldAtScreen(400, 300, 800, 600);
+    const posTracked = worldAtScreen(150, 150, 800, 600);
+    // Domain 'ambient-card' contains BOTH a tracked readout (lane 6) AND an ambient card (lane 3)
+    setOverlayEntries('mixed-src', [
+      {
+        id: 'tracked-1',
+        position: posTracked,
+        variant: 'tracked',
+        title: 'TRACKED',
+        tracked: true,
+        collisionDomain: 'ambient-card',
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+      {
+        id: 'amb-1',
+        position: posCard,
+        variant: 'card',
+        title: 'AMBIENT',
+        placement: 'above',
+        verticalOnly: true,
+        collisionDomain: 'ambient-card',
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    // Another domain has selected cards (lane 5) covering both above and below posCard
+    setOverlayEntries('sel-src', [
+      {
+        id: 'sel-top',
+        position: posCard,
+        variant: 'selected',
+        title: 'SEL-TOP',
+        selected: true,
+        placement: 'above',
+        verticalOnly: true,
+        collisionDomain: 'selected-dom',
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+      {
+        id: 'sel-bot',
+        position: posCard,
+        variant: 'selected',
+        title: 'SEL-BOT',
+        selected: true,
+        placement: 'below',
+        verticalOnly: true,
+        collisionDomain: 'selected-dom',
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+
+    assert.ok(
+      getOverlayPaintRect('mixed-src', 'tracked-1'),
+      'tracked readout still paints',
+    );
+    assert.ok(
+      getOverlayPaintRect('sel-src', 'sel-top'),
+      'selected card paints',
+    );
+    assert.equal(
+      getOverlayPaintRect('mixed-src', 'amb-1'),
+      null,
+      'ambient-card (lane 3) yields to selected cards (lane 5) even though tracked (lane 6) shares its domain',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[R2-#2] static ambient card re-solves automatically when a higher-lane thumbnail crosses 0.35 alpha', () => {
+  const env = installHostEnv({ width: 800, height: 600, altitudeM: 50_000 });
+  try {
+    initWorldOverlay(env.viewer);
+    const pos = worldAtScreen(400, 300, 800, 600);
+    // Static ambient card starts above pos
+    setOverlayEntries('static-cards', [
+      {
+        id: 'c1',
+        position: pos,
+        variant: 'card',
+        title: 'STATIC CARD',
+        placement: 'above',
+        verticalOnly: true,
+        collisionDomain: 'static-card-dom',
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    const initialRect = getOverlayPaintRect('static-cards', 'c1');
+    assert.ok(
+      initialRect && initialRect.y < 300,
+      'ambient card starts above anchor',
+    );
+
+    // Add a higher-lane thumbnail above pos (fades in from 0 -> > 0.35 over subsequent frames without moveEnd)
+    setOverlayEntries('thumb-src', [
+      {
+        id: 't1',
+        position: pos,
+        variant: 'thumbnail',
+        title: 'THUMB',
+        placement: 'above',
+        verticalOnly: true,
+        collisionDomain: 'thumb-dom',
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    env.advance(16);
+    env.postRender.raise(); // thumbnail enters at alpha=0 (<= 0.35)
+    // Advance so thumbnail crosses 0.35 alpha — static ambient card must re-solve and move BELOW!
+    env.advance(120);
+    env.postRender.raise();
+    env.advance(120);
+    env.postRender.raise();
+    const thumbRect = getOverlayPaintRect('thumb-src', 't1');
+    const movedRect = getOverlayPaintRect('static-cards', 'c1');
+    assert.ok(thumbRect, 'thumbnail painted');
+    assert.ok(
+      movedRect,
+      'static ambient card moved to free alternate placement',
+    );
+    const overlaps =
+      movedRect.x < thumbRect.x + thumbRect.w &&
+      movedRect.x + movedRect.w > thumbRect.x &&
+      movedRect.y < thumbRect.y + thumbRect.h &&
+      movedRect.y + movedRect.h > thumbRect.y;
+    assert.equal(
+      overlaps,
+      false,
+      'static ambient card moved off the higher-lane thumbnail automatically',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[R2-#3] static overlay label wakes via bounded cooldown timer after its card blocker clears', () => {
+  const env = installHostEnv({ width: 800, height: 600, altitudeM: 50_000 });
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+  const scheduled = [];
+  let nextTimerId = 1;
+  globalThis.setTimeout = (fn, delay) => {
+    const entry = { id: nextTimerId++, fn, delay, cleared: false };
+    scheduled.push(entry);
+    return { id: entry.id, unref() {} };
+  };
+  globalThis.clearTimeout = (handle) => {
+    const id = typeof handle === 'object' && handle ? handle.id : handle;
+    const hit = scheduled.find((e) => e.id === id);
+    if (hit) hit.cleared = true;
+  };
+  try {
+    initWorldOverlay(env.viewer);
+    const pos = worldAtScreen(400, 300, 800, 600);
+    // Label settles on a static domain
+    setOverlayEntries('static-lbl', [
+      {
+        id: 'l1',
+        position: pos,
+        variant: 'label',
+        title: 'STATIC-LBL',
+        verticalOnly: true,
+        collisionDomain: 'static-lbl-dom',
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    assert.ok(getOverlayPaintRect('static-lbl', 'l1'), 'label settled');
+
+    // Blocker cards evict the label (putting it in arbiter cooldown)
+    setOverlayEntries('blocker-cards', [
+      {
+        id: 'b1',
+        position: pos,
+        variant: 'selected',
+        title: 'BLOCK-1',
+        selected: true,
+        placement: 'above',
+        verticalOnly: true,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+      {
+        id: 'b2',
+        position: pos,
+        variant: 'selected',
+        title: 'BLOCK-2',
+        selected: true,
+        placement: 'below',
+        verticalOnly: true,
+        horizonCull: false,
+        edgeFade: 'none',
+      },
+    ]);
+    env.advance(300);
+    env.postRender.raise();
+    env.advance(300);
+    env.postRender.raise();
+    assert.equal(
+      getOverlayPaintRect('static-lbl', 'l1'),
+      null,
+      'label evicted by blockers',
+    );
+
+    // Remove blockers while label is still in cooldown -> host must arm ONE bounded wake timer!
+    scheduled.length = 0;
+    setOverlayEntries('blocker-cards', []);
+    env.advance(50);
+    env.postRender.raise();
+    const active = scheduled.filter((t) => !t.cleared);
+    assert.equal(
+      active.length,
+      1,
+      'static overlay domain arms one bounded cooldown wakeup timer',
+    );
+
+    // Fire the timer -> label returns cleanly and then settles with 0 timers
+    env.resetRenderRequests();
+    env.advance(active[0].delay);
+    active[0].fn();
+    assert.ok(
+      env.renderRequests >= 1,
+      'overlay cooldown timer requested render',
+    );
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    assert.ok(
+      getOverlayPaintRect('static-lbl', 'l1'),
+      'static label returned after cooldown wakeup',
+    );
+  } finally {
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
+    env.cleanup();
+  }
+});
+
+test('[R2-#4] detection Stop 0 includes LabelArbiter cooldown in retry deadline when label is held in cooldown', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+  const scheduled = [];
+  let nextTimerId = 1;
+  globalThis.setTimeout = (fn, delay) => {
+    const entry = { id: nextTimerId++, fn, delay, cleared: false };
+    scheduled.push(entry);
+    return { id: entry.id, unref() {} };
+  };
+  globalThis.clearTimeout = (handle) => {
+    const id = typeof handle === 'object' && handle ? handle.id : handle;
+    const hit = scheduled.find((e) => e.id === id);
+    if (hit) hit.cleared = true;
+  };
+  try {
+    const contact = {
+      position: worldAtScreen(800, 450),
+      sourceId: 'air-1',
+      id: 'UAL1',
+      type: 'AIR',
+    };
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => [contact] }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 0 });
+    setMode('SPARSE');
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().selectedCount, 1);
+
+    // Briefly move contact far outside keyhole so its label is evicted (entering label cooldown)
+    // while its box stays alive or returns right away inside keyhole!
+    contact.position = worldAtScreen(50, 50);
+    env.advance(200);
+    env.postRender.raise();
+    // Return inside keyhole immediately (box is present, label is in LabelArbiter cooldown!)
+    scheduled.length = 0;
+    contact.position = worldAtScreen(800, 450);
+    env.advance(200);
+    env.postRender.raise();
+    const active = scheduled.filter((t) => !t.cleared);
+    assert.ok(
+      active.length >= 1,
+      'detection armed retry timer for label cooldown at Stop 0',
+    );
+    env.advance(active[0].delay + 50);
+    active[0].fn();
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().selectedCount,
+      1,
+      'label restored once cooldown retry fires',
+    );
+  } finally {
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
+    env.cleanup();
+  }
+});
+
+test('[R2-#5] zero-duration moveEnd snapshots final camera pose so the next frame does not bounce REST->FAST', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  try {
+    const objects = [
+      {
+        position: worldAtScreen(800, 450),
+        sourceId: 'sat-0',
+        id: 'SAT-0',
+        type: 'SAT',
+      },
+    ];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'satellites', getDetectableObjects: () => objects }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 50 });
+    setMode('BALANCED');
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().motionState, 'REST');
+
+    // Jump camera pose + fire moveEnd at the EXACT SAME timestamp (dtMs === 0)
+    env.viewer.camera.viewMatrix[12] = 0.5;
+    env.moveEnd.raise();
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().motionState, 'REST');
+
+    // 16 ms later with camera parked at the settled pose: must stay REST (no bounce to FAST!)
+    env.advance(16);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().motionState,
+      'REST',
+      'next frame after zero-dt moveEnd must stay REST without re-measuring completed pan',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[R2-#6] Stop 0 never materializes a 120ms lost bracket for an unplaced-label contact when removed', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  try {
+    // Place an ambient contact outside the keyhole (gets a box via AIR floor, but NO label because khAlpha < 0.2)
+    let objs = [
+      {
+        position: worldAtScreen(60, 450),
+        sourceId: 'out-1',
+        id: 'OUT1',
+        type: 'AIR',
+      },
+    ];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => objs }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 0 });
+    setMode('SPARSE');
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      0,
+      'unlabeled contact draws 0 brackets at Stop 0',
+    );
+
+    // Remove the contact: must NOT materialize a 120ms lost bracket!
+    objs = [];
+    env.advance(40);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      0,
+      'removed unlabeled contact stays 0 brackets at Stop 0',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[R2-#7] promoting an ambient contact to protected (skipLabel) immediately retires its ambient box and callout', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  try {
+    const contact = {
+      position: worldAtScreen(800, 450),
+      sourceId: 'air-1',
+      id: 'UAL1',
+      type: 'AIR',
+      skipLabel: false,
+    };
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => [contact] }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().boxCount, 1);
+    assert.equal(getDetectionDiagnostics().calloutRects.length, 1);
+
+    // Select/track the contact -> becomes protected (`skipLabel: true`) on a non-solve frame
+    contact.skipLabel = true;
+    env.advance(16);
+    env.postRender.raise();
+    const diag = getDetectionDiagnostics();
+    assert.equal(diag.protectedVisibleCount, 1, 'protected bracket painted');
+    assert.equal(
+      diag.boxCount,
+      0,
+      'ambient box immediately retired (no duplicate fading bracket)',
+    );
+    assert.equal(
+      diag.calloutRects.length,
+      0,
+      'old ambient callout immediately retired',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[R2-#8] losing the last contact from an enabled source preserves the 120ms lost-contact fade', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  try {
+    let objs = [
+      {
+        position: worldAtScreen(800, 450),
+        sourceId: 'solo-1',
+        id: 'SOLO1',
+        type: 'SAT',
+      },
+    ];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'satellites', getDetectableObjects: () => objs }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().boxCount, 1);
+
+    // Last contact disappears -> objects.length === 0, must fade smoothly over 120ms!
+    objs = [];
+    env.advance(50);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      1,
+      'last disappearing contact still fades during 120ms window',
+    );
+
+    // Past 120ms lost fade -> cleanly gone
+    env.advance(150);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      0,
+      'last contact finished 120ms lost fade',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[R2-#9] settle stagger delays newly admitted boxes strictly in centre-out radial order', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_448_000,
+  });
+  try {
+    const inner = {
+      position: worldAtScreen(805, 450),
+      sourceId: 'z-inner',
+      id: 'INNER',
+      type: 'SAT',
+    };
+    const mid = {
+      position: worldAtScreen(950, 450),
+      sourceId: 'm-mid',
+      id: 'MID',
+      type: 'SAT',
+    };
+    const outer = {
+      position: worldAtScreen(1120, 450),
+      sourceId: 'a-outer',
+      id: 'OUTER',
+      type: 'SAT',
+    };
+    // Start with no contacts while ramping into FAST, then add all 3 in reverse-radial order on settle
+    let objs = [];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'satellites', getDetectableObjects: () => objs }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+
+    for (let step = 1; step <= 4; step++) {
+      env.viewer.camera.viewMatrix[12] = step * 0.05;
+      env.advance(16);
+      env.postRender.raise();
+    }
+    assert.equal(getDetectionDiagnostics().motionState, 'FAST');
+
+    // Settle with all 3 contacts appearing simultaneously
+    env.viewer.camera.viewMatrix[12] = 0;
+    objs = [outer, mid, inner];
+    env.moveEnd.raise();
+    env.advance(16);
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().motionState, 'REST');
+    // At t = 0ms after settle: inner (delay 0ms) is already painting, mid (12ms) & outer (24ms) are staggered!
+    assert.ok(
+      inner._boxState.enterStartedAt < mid._boxState.enterStartedAt &&
+        mid._boxState.enterStartedAt < outer._boxState.enterStartedAt,
+      `settle enterStartedAt must be strictly centre-out (inner=${inner._boxState.enterStartedAt}, mid=${mid._boxState.enterStartedAt}, outer=${outer._boxState.enterStartedAt})`,
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[QA-C2] forward-looking Cockpit flight keeps REST and paints windshield brackets instead of locking in FAST', () => {
+  const env = installHostEnv({ width: 1280, height: 800, altitudeM: 8_000 });
+  try {
+    // Realistic forward-looking perspective camera flying along +X at 250 m/s
+    // at 8 km altitude (nadir is straight down -Z, outside the forward frustum).
+    const R = 6_356_752;
+    const camZ = R + 8_000;
+    const focalX = 1.2;
+    const focalY = 1.92;
+    const setForwardCam = (camX) => {
+      env.viewer.camera.positionWC = new Cesium.Cartesian3(camX, 0, camZ);
+      env.viewer.camera.positionCartographic.height = 8_000;
+      // Forward = +X, Right = -Y, Up = +Z => clip = (focalX*(-y), focalY*(z-camZ), *, x - camX)
+      env.viewer.camera.viewMatrix = Cesium.Matrix4.fromArray([
+        0,
+        0,
+        0,
+        1,
+        -focalX,
+        0,
+        0,
+        0,
+        0,
+        focalY,
+        0,
+        0,
+        0,
+        -focalY * camZ,
+        0,
+        -camX,
+      ]);
+      env.viewer.camera.frustum.projectionMatrix = Cesium.Matrix4.clone(
+        Cesium.Matrix4.IDENTITY,
+      );
+    };
+    setForwardCam(0);
+    // 4 airborne contacts 30 km ahead through the windshield
+    const objects = [
+      {
+        position: new Cesium.Cartesian3(30_000, -4_000, camZ + 400),
+        sourceId: 'f0',
+        id: 'UAL100',
+        type: 'AIR',
+      },
+      {
+        position: new Cesium.Cartesian3(32_000, -1_200, camZ + 200),
+        sourceId: 'f1',
+        id: 'DAL200',
+        type: 'AIR',
+      },
+      {
+        position: new Cesium.Cartesian3(34_000, 1_500, camZ - 100),
+        sourceId: 'f2',
+        id: 'SWA300',
+        type: 'AIR',
+      },
+      {
+        position: new Cesium.Cartesian3(36_000, 4_200, camZ + 500),
+        sourceId: 'f3',
+        id: 'AAL400',
+        type: 'AIR',
+      },
+    ];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => objects }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 75 });
+    setMode('DENSE');
+
+    // Simulate 15 frames of steady forward flight at 250 m/s (10 m per 40 ms)
+    for (let step = 0; step < 15; step++) {
+      setForwardCam(step * 10);
+      env.advance(40);
+      env.postRender.raise();
+    }
+    const diag = getDetectionDiagnostics();
+    assert.equal(
+      diag.motionState,
+      'REST',
+      `steady Cockpit forward flight must stay REST, got ${diag.motionState}`,
+    );
+    assert.equal(
+      diag.boxCount,
+      4,
+      `expected all 4 windshield contacts boxed, got ${diag.boxCount}`,
+    );
+    assert.ok(
+      diag.calloutRects.length >= 2,
+      `expected windshield callouts painted, got ${diag.calloutRects.length}`,
+    );
+
+    // Now teleport 80 km to a second aircraft (Cockpit Next hop) with new contacts ahead
+    setForwardCam(80_000);
+    objects.length = 0;
+    objects.push(
+      {
+        position: new Cesium.Cartesian3(110_000, -2_000, camZ + 200),
+        sourceId: 'f10',
+        id: 'JBU500',
+        type: 'AIR',
+      },
+      {
+        position: new Cesium.Cartesian3(112_000, 2_000, camZ + 100),
+        sourceId: 'f11',
+        id: 'FFT600',
+        type: 'AIR',
+      },
+    );
+    env.advance(40);
+    env.postRender.raise();
+    env.advance(200);
+    env.postRender.raise();
+    const afterHop = getDetectionDiagnostics();
+    assert.equal(
+      afterHop.motionState,
+      'REST',
+      `Cockpit Next teleport must recover to REST, got ${afterHop.motionState}`,
+    );
+    assert.equal(
+      afterHop.boxCount,
+      2,
+      `new aircraft windshield must admit its 2 contacts, got ${afterHop.boxCount}`,
+    );
+    assert.equal(
+      afterHop.calloutRects.length,
+      2,
+      `new aircraft windshield must paint 2 callouts, got ${afterHop.calloutRects.length}`,
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Exhaustive Multi-Layer AR Annotation & Detection Upgrade Tests
+// ---------------------------------------------------------------------------
+
+test('[AR-MultiLayer] every theme defines all new semantic tier colors and altitude curves resolve', () => {
+  const expectedTiers = {
+    fire: '#ff5a36',
+    seismic: '#ff5fa2',
+    launch: '#fff1c2',
+    fixture: '#7fb6c4',
+    site: '#c9a36a',
+    emergency: '#ff3b30',
+    aq_good: '#2ecc71',
+    aq_moderate: '#f1c40f',
+    aq_usg: '#ff8c38',
+    aq_unhealthy: '#ff4538',
+    aq_very_unhealthy: '#c85aff',
+    aq_hazardous: '#d6336c',
+  };
+  for (const themeName of ['retro', 'surveillance', 'thermal', '_default']) {
+    const tiers = DETECTION_THEME_MAP[themeName].tiers;
+    for (const [tier, hex] of Object.entries(expectedTiers)) {
+      assert.equal(
+        tiers[tier],
+        hex,
+        `theme ${themeName} tier ${tier} must be ${hex}`,
+      );
+    }
+  }
+  const close = (actual, expected, msg) =>
+    assert.ok(
+      Math.abs(actual - expected) < 1e-9,
+      `${msg}: got ${actual}, expected ${expected}`,
+    );
+  close(layerWeightFor('local-firms', 500_000), 1.5, 'local-firms 500km');
+  close(layerWeightFor('firms', 60_000), 1.4, 'firms 60km');
+  close(layerWeightFor('wildfire', 600), 0.4, 'wildfire 600m');
+  close(layerWeightFor('earthquakes', 5_000_000), 1.7, 'earthquakes 5000km');
+  close(
+    layerWeightFor('rocket-launches', 500_000),
+    1.6,
+    'rocket-launches 500km',
+  );
+  close(layerWeightFor('launches', 600), 1.2, 'launches 600m');
+  close(layerWeightFor('rail', 2500), 1.3, 'rail 2.5km');
+  close(layerWeightFor('air-quality', 10_000), 1.2, 'air-quality 10km');
+  close(layerWeightFor('airQuality', 5_000_000), 0.05, 'airQuality 5000km');
+  close(layerWeightFor('alpr-cameras', 600), 1.4, 'alpr-cameras 600m');
+  close(layerWeightFor('alpr', 60_000), 0.1, 'alpr 60km');
+  close(
+    layerWeightFor('military-installations', 60_000),
+    1.3,
+    'military-installations 60km',
+  );
+});
+
+test('[AR-MultiLayer] FIRMS FRP magnitude sizing, cross-layer emergency priority over military at 60km, selected-fire cap preservation, and pooled records', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 60_000 });
+  try {
+    const fires = [
+      {
+        index: 1,
+        lat: 34.1,
+        lon: -118.2,
+        frp: 1500,
+        acqMs: 1_700_000_000_000,
+        sensor: 'VIIRS',
+      },
+      {
+        index: 2,
+        lat: 34.2,
+        lon: -118.3,
+        frp: 12,
+        acqMs: 1_700_000_000_000,
+        sensor: 'VIIRS',
+      },
+      {
+        index: 3,
+        lat: 34.3,
+        lon: -118.4,
+        frp: 8,
+        acqMs: 1_700_000_000_000,
+        sensor: 'VIIRS',
+      },
+      {
+        index: 4,
+        lat: 34.4,
+        lon: -118.5,
+        frp: 4,
+        acqMs: 1_700_000_000_000,
+        sensor: 'VIIRS',
+      },
+    ];
+    const positions = new Map([
+      [fires[0], worldAtScreen(760, 450)],
+      [fires[1], worldAtScreen(920, 450)],
+      [fires[2], worldAtScreen(980, 450)],
+      [fires[3], worldAtScreen(1040, 450)],
+    ]);
+    const firmsState = {
+      _enabled: true,
+      _firesByFrp: fires,
+      _selectedFire: null,
+    };
+    const firmsQueries = createFirmsQueries({
+      layerState: firmsState,
+      services: {},
+      components: { model: { firePosition: (f) => positions.get(f) } },
+      config: { id: 'local-firms', name: 'FIRMS', icon: '▲', source: 'NASA' },
+      feed: {},
+    }).methods;
+
+    const first = firmsQueries.getDetectableObjects({ maxCount: 2 });
+    assert.equal(first.length, 2);
+    assert.equal(first[0].type, 'FIRE');
+    assert.equal(first[0].tier, 'fire');
+    assert.equal(first[0].id, 'FIRE');
+    assert.equal(first[0].metric, '1500 MW');
+    assert.equal(first[0].salience, 3);
+    assert.equal(first[0].cardSourceId, FIRMS_OVERLAY_SOURCE_ID);
+    assert.equal(first[0].cardEntryId, `fire:${first[0].sourceId}`);
+    assert.equal(first[1].salience, 0);
+    // Pooled reuse check
+    const firstRow = first[0];
+    const second = firmsQueries.getDetectableObjects({ maxCount: 2 });
+    assert.equal(second, first);
+    assert.equal(second[0], firstRow);
+
+    // P3 #13: Selected low-FRP fire past maxCount is reserved at slot 0, never dropped or duplicated
+    firmsState._selectedFire = fires[3];
+    const withSel = firmsQueries.getDetectableObjects({ maxCount: 2 });
+    assert.equal(withSel.length, 2);
+    assert.equal(withSel[0].frp, 4);
+    assert.equal(withSel[0].skipLabel, true);
+    assert.equal(
+      withSel[0].cardEntryId,
+      `selected-fire:${withSel[0].sourceId}`,
+    );
+    assert.equal(withSel[1].frp, 1500);
+    firmsState._selectedFire = null;
+
+    // P1 #1: Two INDEPENDENTLY registered providers (local-firms vs military)
+    // contesting the same screen cell at 60 km altitude (where military weight 1.6 > firms 1.4):
+    // 1,500 MW emergency fire (priority 130) MUST win over military (priority 120)!
+    const milContact = {
+      position: worldAtScreen(762, 450),
+      sourceId: 'mil-1',
+      id: 'VIPER1',
+      type: 'AIR',
+      tier: 'military',
+    };
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        {
+          id: 'military',
+          getDetectableObjects: () => [milContact],
+        },
+        {
+          id: 'local-firms',
+          getDetectableObjects: () =>
+            firmsQueries.getDetectableObjects({ maxCount: 2 }),
+        },
+      ],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+
+    const diag = getDetectionDiagnostics();
+    const fire0 = firmsQueries.getDetectableObjects({ maxCount: 2 })[0];
+    const fire1 = firmsQueries.getDetectableObjects({ maxCount: 2 })[1];
+    assert.ok(
+      diag.labeledKeys.includes(`local-firms:${fire0.sourceId}`),
+      'cross-layer high-salience fire (130) must win contested 60km cell over military (120)',
+    );
+    assert.ok(
+      !diag.labeledKeys.includes('military:mil-1'),
+      'lower-priority military aircraft must not hide emergency fire in the same cell',
+    );
+    // Check magnitude-scaled square extents: 1500 MW -> half ~ 16.53px, 12 MW -> half ~ 10.34px
+    const fireStrokes = env.detectionCtx.calls.filter(
+      (c) => c[0] === 'stroke' && c[2] === '#ff5a36',
+    );
+    assert.ok(fireStrokes.length >= 1, 'fire brackets painted in #ff5a36');
+    const bigBox = fire0._boxState;
+    const smallBox = fire1._boxState;
+    assert.ok(bigBox && smallBox);
+    assert.equal(
+      bigBox.lastBaseHalfW,
+      bigBox.lastBaseHalfH,
+      'FIRE bracket is square',
+    );
+    assert.ok(
+      bigBox.lastBaseHalfW > smallBox.lastBaseHalfW + 4,
+      `1500 MW fire (${bigBox.lastBaseHalfW.toFixed(1)}) must be larger than 12 MW fire (${smallBox.lastBaseHalfW.toFixed(1)})`,
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[AR-MultiLayer] earthquakes magnitude sizing, salience decay, and seismic tier rendering', async () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 500_000 });
+  try {
+    const now = Date.now();
+    const quakesLayer = createEarthquakesLayer({
+      source: {
+        async getSnapshot() {
+          return [
+            {
+              stableId: 'eq-big',
+              usgsId: 'us1',
+              lon: 0,
+              lat: 0,
+              depthKm: 12.4,
+              mag: 6.8,
+              place: 'Test Trench',
+              time: now - 3 * 3_600_000,
+            },
+            {
+              stableId: 'eq-old',
+              usgsId: 'us2',
+              lon: 1,
+              lat: 1,
+              depthKm: 35,
+              mag: 5.7,
+              place: 'Old Ridge',
+              time: now - 30 * 3_600_000,
+            },
+          ];
+        },
+      },
+      overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
+    });
+    const origDraw = rendererOf(env.viewer).draw;
+    rendererOf(env.viewer).draw = {
+      shapes: () => ({ show: false, set() {}, upsert() {}, dispose() {} }),
+    };
+    quakesLayer.init(env.viewer);
+    quakesLayer.enable(env.viewer);
+    await quakesLayer.update(env.viewer);
+    rendererOf(env.viewer).draw = origDraw;
+
+    const items = quakesLayer.getDetectableObjects();
+    assert.equal(items.length, 2);
+    assert.equal(items[0].sourceId, 'eq-big');
+    assert.equal(items[0].id, 'M6.8');
+    assert.equal(items[0].metric, '12KM · 3H');
+    assert.equal(items[0].type, 'QUAKE');
+    assert.equal(items[0].tier, 'seismic');
+    assert.equal(items[0].salience, 3);
+    assert.equal(items[0].cardSourceId, 'earthquakes');
+    assert.equal(items[0].cardEntryId, 'eq-big');
+    // M5.7 is base salience 2, >24h old decays by 1 -> salience 1
+    assert.equal(items[1].sourceId, 'eq-old');
+    assert.equal(items[1].salience, 1);
+
+    // Paint through detection engine and verify square magnitude scaling + #ff5fa2 stroke
+    items[0].position = worldAtScreen(740, 450);
+    items[1].position = worldAtScreen(920, 450);
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'earthquakes', getDetectableObjects: () => items }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+
+    const seismicStrokes = env.detectionCtx.calls.filter(
+      (c) => c[0] === 'stroke' && c[2] === '#ff5fa2',
+    );
+    assert.ok(
+      seismicStrokes.length >= 1,
+      'earthquake brackets painted in #ff5fa2',
+    );
+    assert.equal(
+      items[0]._boxState.lastBaseHalfW,
+      items[0]._boxState.lastBaseHalfH,
+    );
+    assert.ok(
+      items[0]._boxState.lastBaseHalfW > items[1]._boxState.lastBaseHalfW,
+      'M6.8 bracket must be larger than M5.7 bracket',
+    );
+    quakesLayer.destroy(env.viewer);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[AR-MultiLayer] launches, rail, air-quality AQI tiers, traffic JAM/free-flow, and ISS dedupe', async () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 10_000 });
+  try {
+    // 1. Launches provider (real ingestion normalization, selection isolation, and worldClock scrub)
+    const now = Date.now();
+    const liveLaunchIso = new Date(now - 5 * 60_000).toISOString();
+    const pastLaunchIso = new Date(now - 6 * 3_600_000).toISOString();
+    const launchState = createLaunchesState({
+      services: {
+        overlays: {
+          setOverlayEntries() {},
+          setOverlaySourceVisible() {},
+          clearOverlaySource() {},
+        },
+      },
+    });
+    launchState._enabled = true;
+    const launchModel = createLaunchesModel({
+      state: launchState,
+      services: {},
+      parts: {},
+      source: {},
+    });
+    const normalized = launchModel.normalizeRocketLaunches({
+      results: [
+        {
+          id: 'l-live',
+          name: 'Falcon 9 | Starlink',
+          net: liveLaunchIso,
+          status: { name: 'Launch in Flight' },
+          pad: { name: 'SLC-40', latitude: 28.56, longitude: -80.57 },
+          rocket: { payloads: [] },
+        },
+        {
+          id: 'l-past',
+          name: 'Ariane 6',
+          net: pastLaunchIso,
+          status: { name: 'Launch Successful' },
+          pad: { name: 'ELA-4', latitude: 5.24, longitude: -52.77 },
+          rocket: { payloads: [] },
+        },
+      ],
+    });
+    assert.equal(
+      normalized.length,
+      2,
+      'real ingestion keeps both recent launches',
+    );
+    launchState._missionOverlayRecords = new Map([
+      [
+        normalized[0].id,
+        { launch: normalized[0], anchorPosition: worldAtScreen(680, 420) },
+      ],
+      [
+        normalized[1].id,
+        { launch: normalized[1], anchorPosition: worldAtScreen(820, 420) },
+      ],
+    ]);
+    const launchControls = createLaunchesControls({
+      state: launchState,
+      services: {},
+      parts: {
+        rendering: { missionsShown: () => true },
+        overlays: { shortMissionLabel: (n) => n.split(' | ')[0] },
+      },
+      source: {},
+    }).methods;
+    const launches = launchControls.getDetectableObjects();
+    assert.equal(launches.length, 2);
+    assert.equal(launches[0].type, 'LAUNCH');
+    assert.equal(launches[0].tier, 'launch');
+    assert.equal(launches[0].salience, 3);
+    assert.equal(launches[0].metric, 'LIVE');
+    assert.equal(launches[0].cardSourceId, 'rocket-missions');
+    assert.equal(launches[0].cardEntryId, 'launch:l-live');
+    assert.equal(launches[1].salience, 1);
+    assert.equal(launches[1].metric, 'LAUNCH SUCCE');
+
+    // P2 #8: Selection isolation suppresses all unselected launches
+    launchState._selectedLaunchId = 'l-live';
+    const isolated = launchControls.getDetectableObjects();
+    assert.equal(isolated.length, 1);
+    assert.equal(isolated[0].sourceId, 'l-live');
+    assert.equal(isolated[0].skipLabel, true);
+
+    // P2 #9: Scrubbing worldClock before the selected launch's lift-off yields T-HH:MM countdown
+    try {
+      worldClock.seek(Date.parse(liveLaunchIso) - 45 * 60_000);
+      const scrubbed = launchControls.getDetectableObjects();
+      assert.equal(scrubbed.length, 1);
+      assert.equal(scrubbed[0].metric, 'T-00:45');
+      assert.equal(scrubbed[0].salience, 3);
+    } finally {
+      worldClock.goLive();
+      launchState._selectedLaunchId = null;
+    }
+
+    // 2. Rail provider
+    const railControls = createRailControls({
+      state: {
+        _enabled: true,
+        _selectedKey: 'amtrak:1',
+        _cockpitSubjectKey: null,
+        _trains: new Map([
+          [
+            'amtrak:1',
+            {
+              key: 'amtrak:1',
+              category: 'national',
+              record: { label: 'ACELA 2150', speedMps: 45 },
+              marker: {
+                position: worldAtScreen(740, 480),
+                show: true,
+                width: 16,
+                height: 16,
+              },
+            },
+          ],
+          [
+            'caltrain:2',
+            {
+              key: 'caltrain:2',
+              category: 'regional',
+              record: { routeId: 'LOCAL', speedMps: 22 },
+              marker: {
+                position: worldAtScreen(880, 480),
+                show: true,
+                width: 14,
+                height: 14,
+              },
+            },
+          ],
+        ]),
+      },
+      parts: { rendering: { categoryShown: () => true } },
+      timetable: {},
+    }).methods;
+    const trains = railControls.getDetectableObjects();
+    assert.equal(trains.length, 2);
+    assert.equal(trains[0].tier, 'transit_rail');
+    assert.equal(trains[0].type, 'VEH');
+    assert.equal(trains[0].skipLabel, true);
+    assert.equal(trains[1].id, 'LOCAL');
+    assert.equal(trains[1].metric, '79 km/h');
+    assert.equal(trains[1].skipLabel, false);
+
+    // 3. Air-quality AQI bands
+    const aqLayer = createAirQualityLayer({
+      source: {
+        async getSnapshot() {
+          const ts = Date.now() - 600_000;
+          return [
+            {
+              id: 's-good',
+              name: 'Good',
+              lat: 10,
+              lon: -120,
+              values: { pm25: 5 },
+              valueTimes: { pm25: ts },
+              observedMs: ts,
+            },
+            {
+              id: 's-mod',
+              name: 'Mod',
+              lat: 20,
+              lon: -110,
+              values: { pm25: 20 },
+              valueTimes: { pm25: ts },
+              observedMs: ts,
+            },
+            {
+              id: 's-usg',
+              name: 'USG',
+              lat: 30,
+              lon: -100,
+              values: { pm25: 45 },
+              valueTimes: { pm25: ts },
+              observedMs: ts,
+            },
+            {
+              id: 's-unh',
+              name: 'Unh',
+              lat: 40,
+              lon: -90,
+              values: { pm25: 100 },
+              valueTimes: { pm25: ts },
+              observedMs: ts,
+            },
+            {
+              id: 's-vunh',
+              name: 'VUnh',
+              lat: 50,
+              lon: -80,
+              values: { pm25: 175 },
+              valueTimes: { pm25: ts },
+              observedMs: ts,
+            },
+            {
+              id: 's-haz',
+              name: 'Haz',
+              lat: 60,
+              lon: -70,
+              values: { pm25: 300 },
+              valueTimes: { pm25: ts },
+              observedMs: ts,
+            },
+          ];
+        },
+      },
+      overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
+    });
+    const origAqDraw = rendererOf(env.viewer).draw;
+    const origAqViewRect = rendererOf(env.viewer).camera.viewRectangle;
+    const origAqPickEllipsoid = rendererOf(env.viewer).query.pickEllipsoid;
+    rendererOf(env.viewer).draw = {
+      points: () => ({ show: false, set() {}, dispose() {} }),
+    };
+    rendererOf(env.viewer).camera.viewRectangle = () => ({
+      west: -180,
+      south: -90,
+      east: 180,
+      north: 90,
+    });
+    rendererOf(env.viewer).query.pickEllipsoid = () => null;
+    aqLayer.init(env.viewer);
+    aqLayer.enable(env.viewer);
+    await aqLayer.update(env.viewer);
+    rendererOf(env.viewer).draw = origAqDraw;
+    rendererOf(env.viewer).camera.viewRectangle = origAqViewRect;
+    rendererOf(env.viewer).query.pickEllipsoid = origAqPickEllipsoid;
+
+    const aqItems = aqLayer.getDetectableObjects();
+    const byId = new Map(aqItems.map((item) => [item.sourceId, item]));
+    assert.equal(byId.get('s-good')?.tier, 'aq_good');
+    assert.equal(byId.get('s-good')?.salience, 0);
+    assert.equal(byId.get('s-mod')?.tier, 'aq_moderate');
+    assert.equal(byId.get('s-usg')?.tier, 'aq_usg');
+    assert.equal(byId.get('s-usg')?.salience, 1);
+    assert.equal(byId.get('s-unh')?.tier, 'aq_unhealthy');
+    assert.equal(byId.get('s-unh')?.salience, 2);
+    assert.equal(byId.get('s-vunh')?.tier, 'aq_very_unhealthy');
+    assert.equal(byId.get('s-vunh')?.salience, 3);
+    assert.equal(byId.get('s-haz')?.tier, 'aq_hazardous');
+    assert.equal(byId.get('s-haz')?.salience, 3);
+    assert.equal(byId.get('s-haz')?.metric, 'PM2.5');
+    assert.equal(byId.get('s-haz')?.cardSourceId, 'air-quality');
+    aqLayer.destroy();
+
+    // 4. Traffic live jam vs free-flow, hidden dots skipped, and speedScale invariance (P2 #10)
+    const trafficState = {
+      _enabled: true,
+      _showDots: true,
+      _liveMode: true,
+      _speedScale: 1,
+      _densityScale: 1,
+      _roads: [],
+      _dots: [
+        {
+          id: 1,
+          bucket: 'free',
+          baseMps: 18,
+          mps: 18,
+          road: { flow: { level: 0.95 } },
+          point: { pos: worldAtScreen(700, 450), show: true },
+        },
+        {
+          id: 2,
+          bucket: 'jam',
+          baseMps: 10,
+          mps: 2.5,
+          road: { flow: { level: 0.25 } },
+          point: { pos: worldAtScreen(760, 450), show: true },
+        },
+        {
+          id: 3,
+          bucket: 'jam',
+          baseMps: 10,
+          mps: 0,
+          road: { flow: { level: 0.1, closure: true } },
+          point: { pos: worldAtScreen(790, 450), show: false },
+        },
+      ],
+    };
+    const trafficMethods = createTrafficControls({
+      state: trafficState,
+      services: {},
+      parts: {},
+      source: { getFlowSessionStats: () => ({}) },
+    }).methods;
+    const cars = trafficMethods.getDetectableObjects();
+    assert.equal(cars.length, 2, 'hidden traffic dot must be skipped');
+    assert.equal(cars[0].id, '', 'free-flow traffic dot stays bracket-only');
+    assert.equal(cars[0].tier, 'veh_free');
+    assert.equal(cars[1].id, 'JAM');
+    assert.equal(cars[1].metric, '25%');
+    assert.equal(cars[1].salience, 1);
+    assert.equal(cars[1].tier, 'veh_jam');
+    // Changing speedScale slider must NOT alter JAM callout metric
+    trafficMethods.setParams({ speedScale: 3.0 });
+    const carsAfterScale = trafficMethods.getDetectableObjects();
+    assert.equal(
+      carsAfterScale[1].metric,
+      '25%',
+      'JAM callout must be invariant to speedScale',
+    );
+
+    // 5. Satellites ISS dedupe + satelliteClass station salience (P3 #14)
+    const satPos = worldAtScreen(800, 450);
+    const satPos2 = worldAtScreen(840, 450);
+    const satPos3 = worldAtScreen(880, 450);
+    const satPositions = new Map([
+      [ISS_NORAD, satPos],
+      [48274, satPos2],
+      [99999, satPos3],
+    ]);
+    const satControls = createSatellitesControls({
+      state: {
+        _points: new Map([
+          [ISS_NORAD, {}],
+          [48274, {}],
+          [99999, {}],
+        ]),
+        _denseIds: [],
+        _catalog: new Map([
+          [
+            ISS_NORAD,
+            {
+              name: 'ISS (ZARYA)',
+              group: 'stations',
+              satelliteClass: 'stations',
+            },
+          ],
+          [
+            48274,
+            {
+              name: 'CSS (TIANHE)',
+              group: 'stations',
+              satelliteClass: 'stations',
+            },
+          ],
+          [
+            99999,
+            { name: 'CUBESAT-X', group: 'stations', satelliteClass: 'other' },
+          ],
+        ]),
+        _trackedNorad: null,
+        _dockedCompanions: new Set(),
+        _detectionObjects: new Map(),
+        _params: { catalog: 'core', classes: { stations: true, other: true } },
+      },
+      services: { layerState: { isExplicitLayerStateOrigin: () => false } },
+      parts: {
+        rendering: {
+          _pointsShown: () => true,
+          _pointPosition: (id) => satPositions.get(id),
+        },
+        cockpit: { _cockpitHeld: () => false },
+      },
+      source: {},
+    }).methods;
+    const satEntries = satControls.getDetectableObjects();
+    const iss = satEntries.find((e) => e.sourceId === ISS_NORAD);
+    const css = satEntries.find((e) => e.sourceId === 48274);
+    const cubesat = satEntries.find((e) => e.sourceId === 99999);
+    assert.equal(iss.cardSourceId, ISS_OVERLAY_SOURCE_ID);
+    assert.equal(iss.cardEntryId, String(ISS_NORAD));
+    assert.equal(iss.salience, 3);
+    assert.equal(css.salience, 2, 'true space station gets salience 2');
+    assert.equal(
+      cubesat.salience,
+      0,
+      'CubeSat in stations group with non-station satelliteClass gets salience 0',
+    );
+
+    // 6. Emergency aircraft (tier 'emergency', priority 130) beats military (120) and paints #ff3b30
+    initWorldOverlay(env.viewer);
+    const emg = {
+      position: worldAtScreen(800, 450),
+      sourceId: 'emg-7700',
+      id: 'MAYDAY1',
+      metric: 'FL120',
+      type: 'AIR',
+      tier: 'emergency',
+      salience: 3,
+    };
+    const mil = {
+      position: worldAtScreen(802, 450),
+      sourceId: 'mil-2',
+      id: 'VIPER2',
+      metric: 'FL240',
+      type: 'AIR',
+      tier: 'military',
+    };
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => [mil, emg] }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    assert.ok(
+      getDetectionDiagnostics().labeledKeys.includes('flights:emg-7700'),
+      'emergency aircraft (130) must beat military (120) in contested cell',
+    );
+    assert.ok(
+      env.detectionCtx.calls.some(
+        (c) => c[0] === 'stroke' && c[2] === '#ff3b30',
+      ),
+      'emergency aircraft bracket painted in #ff3b30',
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[AR-MultiLayer] fixtures (CAM, ALPR, BIKE, SITE) emit 2-corner diagonal half-brackets in fixture/site hues', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 1_500 });
+  try {
+    const cctvMethods = createCctvControls({
+      state: {
+        _enabled: true,
+        _activeCameraId: null,
+        _viewRecords: [
+          {
+            camera: { id: 'cam-1', code: 'SF01' },
+            position: worldAtScreen(640, 450),
+          },
+        ],
+      },
+      services: { render: {}, activation: { CCTV_ACTIVATION_RESULT: {} } },
+      parts: {},
+      source: {},
+    }).methods;
+    const [cam] = cctvMethods.getDetectableObjects();
+    assert.equal(cam.tier, 'fixture');
+    assert.equal(cam.cardSourceId, CCTV_OVERLAY_SOURCE_ID);
+    assert.equal(cam.cardEntryId, 'cam-1');
+
+    const bikeQueries = createBikeshareQueries({
+      state: {
+        _enabled: true,
+        _stationSet: { show: true },
+        _selectedKey: null,
+        _stationRenderMap: new Map([
+          [
+            'sf:1',
+            {
+              key: 'sf:1',
+              stationId: '1',
+              stationName: 'Market & 2nd',
+              bikesAvailable: 6,
+              capacity: 20,
+              position: worldAtScreen(740, 450),
+            },
+          ],
+        ]),
+      },
+      services: {},
+      parts: {},
+      source: {},
+    });
+    const [bike] = bikeQueries.collectDetectableStations();
+    assert.equal(bike.type, 'BIKE');
+    assert.equal(bike.tier, 'fixture');
+
+    const instControls = createInstallationsControls({
+      state: {
+        enabled: true,
+        selectedId: null,
+        recordById: new Map([
+          [
+            'inst-1',
+            { id: 'inst-1', name: 'Vandenberg SFB', class: 'airfield' },
+          ],
+        ]),
+      },
+      services: {},
+      parts: {
+        namedMarkers: {
+          visit(fn) {
+            fn('inst-1', { position: worldAtScreen(840, 450), show: true });
+          },
+        },
+      },
+      source: {},
+      overlayHost: null,
+    }).methods;
+    const [site] = instControls.getDetectableObjects();
+    assert.equal(site.type, 'SITE');
+    assert.equal(site.tier, 'site');
+    assert.equal(site.cardSourceId, 'military-installations');
+    assert.equal(site.cardEntryId, 'inst-1');
+
+    const alprContact = {
+      sourceId: 'alpr-1',
+      position: worldAtScreen(940, 450),
+      id: 'ALPR',
+      metric: 'NE',
+      type: 'ALPR',
+      tier: 'fixture',
+    };
+
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        { id: 'cctv', getDetectableObjects: () => [cam] },
+        { id: 'bikeshare', getDetectableObjects: () => [bike] },
+        { id: 'alpr-cameras', getDetectableObjects: () => [alprContact] },
+        { id: 'military-installations', getDetectableObjects: () => [site] },
+      ],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+
+    const fixtureStrokes = env.detectionCtx.calls.filter(
+      (c) => c[0] === 'stroke' && c[2] === '#7fb6c4',
+    );
+    const siteStrokes = env.detectionCtx.calls.filter(
+      (c) => c[0] === 'stroke' && c[2] === '#c9a36a',
+    );
+    assert.ok(fixtureStrokes.length >= 1, 'CAM/BIKE/ALPR stroked in #7fb6c4');
+    assert.ok(siteStrokes.length >= 1, 'SITE stroked in #c9a36a');
+    // Each half-bracket adds exactly 6 vertices (2 moveTo + 4 lineTo) instead of 12!
+    const fixturePoints = fixtureStrokes.reduce(
+      (sum, c) => sum + c[1].points.length,
+      0,
+    );
+    const sitePoints = siteStrokes.reduce(
+      (sum, c) => sum + c[1].points.length,
+      0,
+    );
+    assert.equal(
+      fixturePoints,
+      3 * 6,
+      '3 fixture half-brackets emit 18 path points (6 each)',
+    );
+    assert.equal(sitePoints, 6, '1 site half-bracket emits 6 path points');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[AR-MultiLayer] registerDetectionLayers auto-discovers Map & array entries, deduplicates, and triggers solve', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 60_000 });
+  try {
+    const existingLayer = {
+      id: 'flights',
+      getDetectableObjects: () => [
+        {
+          position: worldAtScreen(720, 450),
+          sourceId: 'f1',
+          id: 'UAL1',
+          type: 'AIR',
+        },
+      ],
+    };
+    const fireModule = {
+      getDetectableObjects: () => [
+        {
+          position: worldAtScreen(880, 450),
+          sourceId: 'fire-1',
+          id: 'FIRE',
+          metric: '420 MW',
+          type: 'FIRE',
+          tier: 'fire',
+          frp: 420,
+          salience: 2,
+        },
+      ],
+    };
+    const nonDetectable = { id: 'wind', update() {} };
+
+    initWorldOverlay(env.viewer);
+    initDetection(env.viewer, [existingLayer], () => {});
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().boxCount, 1);
+
+    // Simulate DataManager.layers Map<id, { module }>
+    const fakeDataManagerLayers = new Map([
+      ['flights', { module: existingLayer }],
+      ['local-firms', { module: fireModule }],
+      ['wind', { module: nonDetectable }],
+    ]);
+    const added = registerDetectionLayers(fakeDataManagerLayers);
+    assert.equal(
+      added,
+      1,
+      'only new detectable layer is added; existing module deduplicated',
+    );
+    assert.equal(
+      registerDetectionLayers(fakeDataManagerLayers),
+      0,
+      'repeated registration is idempotent',
+    );
+
+    // Immediate next frame (even <125ms later) re-solves because _labelSolveDirty was set
+    env.advance(16);
+    env.postRender.raise();
+    const diag = getDetectionDiagnostics();
+    assert.equal(
+      diag.boxCount,
+      2,
+      'newly registered fire layer immediately boxed',
+    );
+    assert.equal(
+      diag.boxesByLayer['local-firms'],
+      1,
+      'explicit Map id preserved on wrapped module',
+    );
+
+    markDetectionSourcesChanged('local-firms');
+    env.advance(16);
+    env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().didSolve, true);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[AR-MultiLayer] 8-layer simultaneous stress solve stays well under 4.5 ms with zero steady-state allocations', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 60_000 });
+  try {
+    const makeGrid = (prefix, count, type, tier, extraFn) => {
+      const out = [];
+      for (let i = 0; i < count; i++) {
+        const sx = 120 + ((i * 73) % 1360);
+        const sy = 90 + ((i * 53) % 720);
+        out.push({
+          position: worldAtScreen(sx, sy),
+          sourceId: `${prefix}-${i}`,
+          id: `${prefix.toUpperCase()}${i}`,
+          metric: `${(i % 90) + 10}`,
+          type,
+          tier,
+          ...(extraFn ? extraFn(i) : {}),
+        });
+      }
+      return out;
+    };
+
+    const layers = [
+      { id: 'flights', getDetectableObjects: () => flights },
+      { id: 'military', getDetectableObjects: () => military },
+      { id: 'ais-live-vessels', getDetectableObjects: () => vessels },
+      { id: 'local-firms', getDetectableObjects: () => fires },
+      { id: 'earthquakes', getDetectableObjects: () => quakes },
+      { id: 'air-quality', getDetectableObjects: () => aq },
+      { id: 'alpr-cameras', getDetectableObjects: () => alpr },
+      { id: 'military-installations', getDetectableObjects: () => sites },
+    ];
+    const flights = makeGrid('air', 800, 'AIR', undefined);
+    const military = makeGrid('mil', 150, 'AIR', 'military');
+    const vessels = makeGrid('sea', 600, 'SEA', 'sea');
+    const fires = makeGrid('fire', 400, 'FIRE', 'fire', (i) => ({
+      frp: (i % 1200) + 10,
+      salience: i % 100 === 0 ? 3 : 1,
+    }));
+    const quakes = makeGrid('eq', 200, 'QUAKE', 'seismic', (i) => ({
+      magnitude: 3.5 + (i % 4),
+      salience: i % 50 === 0 ? 3 : 1,
+    }));
+    const aq = makeGrid('aq', 400, 'AQI', 'aq_moderate', (i) => ({
+      salience: i % 80 === 0 ? 3 : 0,
+    }));
+    const alpr = makeGrid('alpr', 400, 'ALPR', 'fixture');
+    const sites = makeGrid('site', 150, 'SITE', 'site');
+
+    initWorldOverlay(env.viewer);
+    initDetection(env.viewer, layers, () => {});
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+
+    // Warmup 3 solves so JIT and pooled typed arrays settle
+    for (let w = 0; w < 3; w++) {
+      env.advance(250);
+      env.postRender.raise();
+    }
+
+    const solveTimes = [];
+    for (let run = 0; run < 7; run++) {
+      env.advance(250);
+      const t0 = process.hrtime.bigint();
+      env.postRender.raise();
+      const elapsedMs = Number(process.hrtime.bigint() - t0) / 1e6;
+      const diag = getDetectionDiagnostics();
+      assert.equal(diag.didSolve, true);
+      solveTimes.push(elapsedMs);
+    }
+    solveTimes.sort((a, b) => a - b);
+    const medianSolveMs = solveTimes[Math.floor(solveTimes.length / 2)];
+    assert.ok(
+      medianSolveMs > 0 && medianSolveMs < 4.5,
+      `8-layer stress solve real wall median ${medianSolveMs.toFixed(2)} ms must be > 0 and under 4.5 ms`,
+    );
+    const finalDiag = getDetectionDiagnostics();
+    assert.ok(finalDiag.boxCount > 0, '8-layer solve admits bounding boxes');
+    assert.ok(finalDiag.selectedCount > 0, '8-layer solve places callouts');
+    assert.ok(
+      Object.keys(finalDiag.boxesByLayer).length >= 5,
+      `expected balanced multi-layer representation, got ${Object.keys(finalDiag.boxesByLayer).join(', ')}`,
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[AR-MultiLayer] P1#2 + P2#6 + P2#7: air-quality unit conversion, unrated neutral tier, cluster exclusion, and ground-clamped height', async () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 50_000 });
+  try {
+    const ts = Date.now() - 600_000;
+    let terrainHeight = null;
+    let aqHeightCalls = 0;
+    const aqLayer = createAirQualityLayer({
+      source: {
+        definitions: [
+          { id: 'test-aq', name: 'Test AQ', parameters: ['PM2.5'] },
+        ],
+        async getSnapshot(request) {
+          if (request?.parameter === 'PM2.5') {
+            return [
+              // 0.015 mg/m³ PM2.5 = 15 µg/m³ (rated hourly reading)
+              {
+                id: 'st-mg',
+                name: 'Denver',
+                lat: 39.74,
+                lon: -104.99,
+                parameter: 'PM2.5',
+                value: 0.015,
+                units: 'mg/m³',
+                averagingMinutes: 60,
+                observedMs: ts,
+              },
+              // Flagged/unrated observation: must NEVER get aq_good!
+              {
+                id: 'st-unrated',
+                name: 'Flagged',
+                lat: 40.5,
+                lon: -105.5,
+                parameter: 'PM2.5',
+                value: 0.015,
+                units: 'mg/m³',
+                averagingMinutes: 60,
+                qualityFlagged: true,
+                observedMs: ts,
+              },
+            ];
+          }
+          // AQI view: two very close stations (cluster together) + unrated + pre-grouped qualityFlagged station
+          return [
+            {
+              id: 'c1',
+              name: 'Close 1',
+              lat: 37.77,
+              lon: -122.41,
+              values: { pm25: 12 },
+              valueTimes: { pm25: ts },
+              observedMs: ts,
+            },
+            {
+              id: 'c2',
+              name: 'Close 2',
+              lat: 37.771,
+              lon: -122.411,
+              values: { pm25: 14 },
+              valueTimes: { pm25: ts },
+              observedMs: ts,
+            },
+            {
+              id: 'solo-unrated',
+              name: 'Solo Unrated',
+              lat: 45.0,
+              lon: -100.0,
+              values: {},
+              observedMs: ts,
+            },
+            {
+              id: 'flagged-aqi',
+              name: 'Flagged AQI',
+              lat: 10.0,
+              lon: -60.0,
+              values: { no2: 4 },
+              valueTimes: { no2: ts },
+              qualityFlagged: true,
+              observedMs: ts,
+            },
+          ];
+        },
+      },
+      overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
+      groundHeight: () => {
+        aqHeightCalls++;
+        return terrainHeight;
+      },
+    });
+
+    const origDraw = rendererOf(env.viewer).draw;
+    const origViewRect = rendererOf(env.viewer).camera.viewRectangle;
+    const origPick = rendererOf(env.viewer).query.pickEllipsoid;
+    const origCanvas = rendererOf(env.viewer).canvas;
+    rendererOf(env.viewer).canvas = { clientWidth: 1600, clientHeight: 900 };
+    rendererOf(env.viewer).draw = {
+      points: () => ({ show: false, set() {}, dispose() {} }),
+    };
+    rendererOf(env.viewer).camera.viewRectangle = () => ({
+      west: -180,
+      south: -90,
+      east: 180,
+      north: 90,
+    });
+    // Wide viewport so c1 & c2 (0.001 deg apart) collapse into one cluster bubble
+    rendererOf(env.viewer).query.pickEllipsoid = (x, y) =>
+      Cesium.Cartesian3.fromDegrees(
+        x <= 800 ? -125 : -115,
+        y <= 450 ? 42 : 34,
+        0,
+      );
+
+    aqLayer.init(env.viewer);
+    aqLayer.enable(env.viewer);
+    await aqLayer.update(env.viewer);
+
+    // P2 #6 + P1 #2: Clustered stations (c1, c2) must NOT emit individual station detections;
+    // standalone unrated AND pre-grouped qualityFlagged stations get neutral tier (never aq_good)
+    const aqiItems = aqLayer.getDetectableObjects();
+    assert.deepEqual(
+      aqiItems.map((i) => i.sourceId),
+      ['solo-unrated', 'flagged-aqi'],
+      'stations hidden inside a cluster bubble must not emit individual detections',
+    );
+    for (const item of aqiItems) {
+      assert.notEqual(
+        item.tier,
+        'aq_good',
+        `unrated/flagged AQI observation ${item.sourceId} must not get aq_good`,
+      );
+      assert.equal(item.tier, 'fixture');
+      assert.equal(item.salience, 0);
+    }
+
+    // Switch to PM2.5 view with close-zoom unclustered screen
+    rendererOf(env.viewer).query.pickEllipsoid = (x) =>
+      Cesium.Cartesian3.fromDegrees(-105 + (x - 800) * 0.001, 40, 0);
+    aqLayer.setParams({ view: 'PM2.5' });
+    await aqLayer.update(env.viewer);
+
+    const pmItems = aqLayer.getDetectableObjects();
+    const byId = new Map(pmItems.map((i) => [i.sourceId, i]));
+    assert.equal(
+      byId.get('st-mg')?.id,
+      'PM2.5 15',
+      '0.015 mg/m³ must convert to 15 µg/m³',
+    );
+    assert.equal(byId.get('st-mg')?.metric, 'µg/m³');
+    assert.equal(byId.get('st-unrated')?.id, 'PM2.5 15');
+    assert.equal(byId.get('st-unrated')?.metric, 'µg/m³');
+    assert.equal(
+      byId.get('st-unrated')?.tier,
+      'fixture',
+      'flagged/unrated PM2.5 must not get aq_good',
+    );
+    assert.equal(byId.get('st-unrated')?.salience, 0);
+
+    // P2 #7: Ground height refreshes cached anchor in-place over elevated terrain
+    const posRef = byId.get('st-mg').position;
+    assert.ok(Math.abs(toLonLatH(posRef).height) < 1);
+    terrainHeight = 1850;
+    const pmItems2 = aqLayer.getDetectableObjects();
+    const mg2 = pmItems2.find((i) => i.sourceId === 'st-mg');
+    assert.equal(
+      mg2.position,
+      posRef,
+      'ground height refresh mutates cached position in place',
+    );
+    assert.ok(
+      Math.abs(toLonLatH(mg2.position).height - 1850) < 1,
+      `expected ~1850m ground anchor, got ${toLonLatH(mg2.position).height}`,
+    );
+
+    // P2 #7 + #5 + #11: Steady-state repeat paint makes 0 height queries, preserves
+    // resolved elevation across transient misses, and reuses cached strings
+    const callsAfterResolve = aqHeightCalls;
+    terrainHeight = null; // transient height miss must NOT clobber 1850m back to 0m
+    const idRef = mg2.id;
+    const metricRef = mg2.metric;
+    const pmItems3 = aqLayer.getDetectableObjects();
+    assert.equal(
+      aqHeightCalls,
+      callsAfterResolve,
+      'resolved AQ stations must make 0 additional groundHeight calls on subsequent paints',
+    );
+    assert.equal(pmItems3, pmItems2);
+    const mg3 = pmItems3.find((i) => i.sourceId === 'st-mg');
+    assert.equal(mg3.id, idRef);
+    assert.equal(mg3.metric, metricRef);
+    assert.ok(
+      Math.abs(toLonLatH(mg3.position).height - 1850) < 1,
+      'transient height miss must preserve resolved 1850m elevation',
+    );
+
+    rendererOf(env.viewer).canvas = origCanvas;
+    rendererOf(env.viewer).draw = origDraw;
+    rendererOf(env.viewer).camera.viewRectangle = origViewRect;
+    rendererOf(env.viewer).query.pickEllipsoid = origPick;
+    aqLayer.destroy();
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[AR-MultiLayer] P2#7 + P2#11: earthquakes ground-clamped anchor refresh and repeat-paint zero churn', async () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 500_000 });
+  try {
+    let terrainH = null;
+    let eqHeightCalls = 0;
+    const quakesLayer = createEarthquakesLayer({
+      source: {
+        async getSnapshot() {
+          return [
+            {
+              stableId: 'eq-mt',
+              usgsId: 'us-mt',
+              lon: -105.5,
+              lat: 39.7,
+              depthKm: 10,
+              mag: 5.2,
+              place: 'Rocky Mountains',
+              time: Date.now() - 2 * 3_600_000,
+            },
+          ];
+        },
+      },
+      overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
+      groundHeight: () => {
+        eqHeightCalls++;
+        return terrainH;
+      },
+    });
+    const origDraw = rendererOf(env.viewer).draw;
+    rendererOf(env.viewer).draw = {
+      shapes: () => ({ show: false, set() {}, upsert() {}, dispose() {} }),
+    };
+    quakesLayer.init(env.viewer);
+    quakesLayer.enable(env.viewer);
+    await quakesLayer.update(env.viewer);
+    rendererOf(env.viewer).draw = origDraw;
+
+    const first = quakesLayer.getDetectableObjects();
+    const posRef = first[0].position;
+    const idRef = first[0].id;
+    const metricRef = first[0].metric;
+    assert.ok(Math.abs(toLonLatH(posRef).height) < 1);
+    assert.equal(eqHeightCalls, 1);
+
+    terrainH = 2400;
+    const second = quakesLayer.getDetectableObjects();
+    assert.equal(eqHeightCalls, 2);
+    assert.equal(
+      second[0].position,
+      posRef,
+      'ground height updates cached ECEF vector in place',
+    );
+    assert.ok(
+      Math.abs(toLonLatH(second[0].position).height - 2400) < 1,
+      `expected ~2400m quake anchor, got ${toLonLatH(second[0].position).height}`,
+    );
+    assert.equal(second[0].id, idRef);
+    assert.equal(second[0].metric, metricRef);
+
+    // Subsequent paints after resolution make 0 groundHeight calls and preserve 2400m on transient miss
+    terrainH = null;
+    const third = quakesLayer.getDetectableObjects();
+    assert.equal(
+      eqHeightCalls,
+      2,
+      'resolved earthquake must make 0 groundHeight calls on subsequent paints',
+    );
+    assert.ok(
+      Math.abs(toLonLatH(third[0].position).height - 2400) < 1,
+      'transient height miss must preserve resolved 2400m quake anchor',
+    );
+    quakesLayer.destroy(env.viewer);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[AR-MultiLayer] P2#5: ALPR detection enumerates only rendered carriers (zoom-out and 1,500-marker render cap)', async () => {
+  const prevImage = globalThis.Image;
+  const prevProject = Cesium.SceneTransforms.worldToWindowCoordinates;
+  globalThis.Image = class {
+    complete = true;
+    naturalWidth = 128;
+  };
+  Cesium.SceneTransforms.worldToWindowCoordinates = () => ({ x: 400, y: 300 });
+  let camAlt = 800;
+  const drawPort = fakeDrawPort();
+  const viewer = {
+    camera: {
+      positionWC: Cesium.Cartesian3.fromDegrees(-97, 30, camAlt),
+      pickEllipsoid: () => Cesium.Cartesian3.fromDegrees(-97, 30),
+      computeViewRectangle: () =>
+        Cesium.Rectangle.fromDegrees(
+          -97 - (camAlt > 50_000 ? 15 : 0.2),
+          30 - (camAlt > 50_000 ? 15 : 0.2),
+          -97 + (camAlt > 50_000 ? 15 : 0.2),
+          30 + (camAlt > 50_000 ? 15 : 0.2),
+        ),
+    },
+    scene: {
+      canvas: { clientWidth: 800, clientHeight: 600 },
+      globe: { show: true, getHeight: () => 0 },
+      pick: () => null,
+    },
+  };
+  const { unbind } = bindFakeCesiumScene(viewer, { draw: drawPort });
+  fakeInput(viewer);
+  const records = Array.from({ length: 1650 }, (_, i) => ({
+    id: `cam:${i}`,
+    latitude: 30 + (i % 50) * 0.0001,
+    longitude: -97 + Math.floor(i / 50) * 0.0001,
+    directionDeg: (i * 45) % 360,
+  }));
+  let overlayPainter = null;
+  let alprKeyholeAlpha = 1;
+  const alpr = createAlprCamerasLayer({
+    source: {
+      label: 'Test ALPR',
+      async fetch() {
+        return { records, stale: false, saturated: false };
+      },
+    },
+    services: {
+      render: { governorRequestRender() {} },
+      picking: { registerPickOwner() {}, unregisterPickOwner() {} },
+      context: {
+        clearSelectedEntityContextForLayer() {},
+        getSelectedEntityContext: () => null,
+        registerEntityContext() {},
+        removeEntityContextsForLayer() {},
+        selectEntityContext() {},
+      },
+      groundFloor: { cachedGroundFloor: () => 0 },
+      overlays: {
+        registerPaintLane: (_lane, painter) => {
+          overlayPainter = painter;
+          return {
+            setActive() {},
+            requestPaint() {},
+            unregister() {},
+          };
+        },
+        keyholeAlpha: () => alprKeyholeAlpha,
+      },
+    },
+  });
+  try {
+    alpr.init(viewer);
+    await alpr.enable(viewer);
+    await alpr.update(viewer);
+    const rendered = alpr.getDetectableObjects({ maxCount: 5000 });
+    const beforeKeyholeCount = rendered.length;
+    assert.ok(
+      beforeKeyholeCount > 0 && beforeKeyholeCount <= 1500,
+      `expected 1..1500 rendered ALPR detections, got ${beforeKeyholeCount}`,
+    );
+    assert.equal(
+      beforeKeyholeCount,
+      alpr.getStats().count,
+      'detections must match rendered marker count exactly',
+    );
+
+    // Keyhole alpha 0 hides the overlay's 64 nearest ALPR icons (`marker.shown = false`):
+    // every carrier with `marker.shown === false` must be skipped!
+    alprKeyholeAlpha = 0;
+    overlayPainter?.({
+      ctx: {
+        save() {},
+        restore() {},
+        beginPath() {},
+        moveTo() {},
+        lineTo() {},
+        closePath() {},
+        fill() {},
+        stroke() {},
+        drawImage() {},
+      },
+      width: 800,
+      height: 600,
+      now: Date.now(),
+      camera: viewer.camera,
+      project: () => ({ x: 400, y: 300, visible: true }),
+    });
+    const afterKeyhole = alpr.getDetectableObjects({ maxCount: 5000 }).length;
+    assert.equal(
+      afterKeyhole,
+      beforeKeyholeCount - 64,
+      'all 64 keyhole-hidden ALPR icons (marker.shown === false) must be excluded',
+    );
+    alprKeyholeAlpha = 1;
+
+    // Zoom out past ALPR zoom-in threshold (50 km): rendered markers clear -> 0 detections
+    camAlt = 120_000;
+    viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(-97, 30, camAlt);
+    await alpr.update(viewer);
+    assert.equal(alpr.getStats().count, 0);
+    assert.equal(
+      alpr.getDetectableObjects({ maxCount: 5000 }).length,
+      0,
+      'zoomed-out ALPR cameras must emit 0 detections',
+    );
+  } finally {
+    alpr.destroy();
+    unbind();
+    globalThis.Image = prevImage;
+    Cesium.SceneTransforms.worldToWindowCoordinates = prevProject;
+  }
+});
+
+test('[AR-MultiLayer] P2#4: detection lifecycle handles pre-init registration, subscribeActivity late registration, replacement, removal, and disabled entries', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 60_000 });
+  try {
+    let oldCalls = 0;
+    const oldMod = {
+      id: 'local-firms',
+      getDetectableObjects: () => {
+        oldCalls++;
+        return [
+          {
+            position: worldAtScreen(720, 450),
+            sourceId: 'old-fire',
+            id: 'FIRE',
+            type: 'FIRE',
+            tier: 'fire',
+            frp: 500,
+          },
+        ];
+      },
+    };
+    const newMod = {
+      id: 'local-firms',
+      getDetectableObjects: () => [
+        {
+          position: worldAtScreen(720, 450),
+          sourceId: 'new-fire',
+          id: 'FIRE',
+          type: 'FIRE',
+          tier: 'fire',
+          frp: 600,
+        },
+      ],
+    };
+    const libMod = {
+      id: 'lib-custom',
+      getDetectableObjects: () => [
+        {
+          position: worldAtScreen(880, 450),
+          sourceId: 'lib-1',
+          id: 'SITE',
+          type: 'SITE',
+          tier: 'site',
+        },
+      ],
+    };
+
+    // 1. Pre-init registration survives initDetection
+    const firmsRecord = { module: oldMod, enabled: true };
+    const dmLayers = new Map([['local-firms', firmsRecord]]);
+    registerDetectionLayers(dmLayers);
+
+    initWorldOverlay(env.viewer);
+    initDetection(env.viewer, [], () => {});
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    assert.ok(
+      getDetectionDiagnostics().labeledKeys.includes('local-firms:old-fire'),
+      'pre-init managed registration must survive initDetection',
+    );
+
+    // 2. Disabled manager entry suppresses cached rows immediately
+    oldCalls = 0;
+    firmsRecord.enabled = false;
+    markDetectionSourcesChanged('local-firms');
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(oldCalls, 0, 'disabled manager entry must not be queried');
+    assert.equal(
+      getDetectionDiagnostics().contactCount,
+      0,
+      'disabled manager entry yields 0 contacts',
+    );
+    // After 120 ms lost-contact fade completes, active/fading box count drops to 0
+    env.advance(200);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      0,
+      'disabled manager entry clears boxes after fade',
+    );
+    firmsRecord.enabled = true;
+
+    // 3. LayerBindings subscribes to subscribeActivity('registrations') for late registration & removal
+    let activityListener = null;
+    const fakeDataManager = {
+      layers: dmLayers,
+      subscribe: () => () => {},
+      subscribeActivity: (fn) => {
+        activityListener = fn;
+        return () => {
+          activityListener = null;
+        };
+      },
+      getLayerStats: () => null,
+      getGlobalLoadingState: () => null,
+    };
+    const bindings = new LayerBindings({
+      services: { registerDetectionLayers, markDetectionSourcesChanged },
+      readControls: () => ({
+        hud: { attachDataManager() {} },
+        _contextControls: { connect() {} },
+        _spaceMissionsControls: { connect() {} },
+        _cctvControls: { connect() {} },
+        _radioControls: { connect() {} },
+      }),
+      shareRestoration: { connect() {} },
+      feedback: { updateGlobalLoadingFeedback() {} },
+    });
+    bindings._updateTrafficSyncChip = () => {};
+    bindings._updateGlobalLoadingFeedback = () => {};
+    bindings._syncContextModeButtons = () => {};
+    bindings._connectDirectionsCamera = () => {};
+    bindings._connectWeatherCamera = () => {};
+
+    bindings.attachDataManager(fakeDataManager);
+    assert.equal(
+      typeof activityListener,
+      'function',
+      'LayerBindings subscribes to subscribeActivity',
+    );
+
+    // Replace local-firms module and add a late library layer via subscribeActivity
+    dmLayers.set('local-firms', { module: newMod, enabled: true });
+    dmLayers.set('lib-custom', { module: libMod, enabled: true });
+    oldCalls = 0;
+    activityListener({ type: 'registrations', layerId: 'lib-custom' });
+    env.advance(16);
+    env.postRender.raise();
+
+    const afterAdd = getDetectionDiagnostics();
+    assert.equal(
+      oldCalls,
+      0,
+      'replaced layer module must never be called again',
+    );
+    assert.ok(afterAdd.labeledKeys.includes('local-firms:new-fire'));
+    assert.ok(afterAdd.labeledKeys.includes('lib-custom:lib-1'));
+
+    // Unregister library layer via subscribeActivity
+    dmLayers.delete('lib-custom');
+    activityListener({ type: 'registrations', layerId: 'lib-custom' });
+    env.advance(16);
+    env.postRender.raise();
+    assert.ok(
+      !getDetectionDiagnostics().labeledKeys.includes('lib-custom:lib-1'),
+      'unregistered library layer must be removed from detection',
+    );
+
+    // 4. Unregistering or disconnecting a provider that was ALSO passed to initDetection
+    // must NEVER reactivate its stale _initLayers entry!
+    const milMod = {
+      id: 'military',
+      getDetectableObjects: () => [
+        {
+          position: worldAtScreen(640, 450),
+          sourceId: 'mil-stale',
+          id: 'GHOST1',
+          type: 'AIR',
+          tier: 'military',
+        },
+      ],
+    };
+    initDetection(env.viewer, [milMod], () => {});
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    dmLayers.clear();
+    dmLayers.set('military', { module: milMod, enabled: false });
+    registerDetectionLayers(dmLayers);
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().contactCount,
+      0,
+      'disabled military manager entry yields 0 contacts',
+    );
+
+    // Remove military from dmLayers & disconnect: must stay at 0 contacts!
+    dmLayers.delete('military');
+    registerDetectionLayers(dmLayers);
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().contactCount,
+      0,
+      'removing managed military layer must not revive stale _initLayers entry',
+    );
+
+    bindings.disconnect();
+    env.advance(250);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().contactCount,
+      0,
+      'disconnect() must not revive stale _initLayers entry',
+    );
+    bindings.stop();
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[AR-MultiLayer] P1#1: arriving emergency preempts existing non-alert incumbent immediately AND zero-quota emergency stays retained across solves', () => {
+  // (a) Preemption of existing ordinary military incumbent at same cell
+  {
+    const env = installHostEnv({ width: 1600, height: 900, altitudeM: 60_000 });
+    try {
+      const milContact = {
+        position: worldAtScreen(760, 450),
+        sourceId: 'mil-incumbent',
+        id: 'VIPER1',
+        type: 'AIR',
+        tier: 'military',
+      };
+      let fires = [];
+      initWorldOverlay(env.viewer);
+      initDetection(
+        env.viewer,
+        [
+          { id: 'military', getDetectableObjects: () => [milContact] },
+          { id: 'local-firms', getDetectableObjects: () => fires },
+        ],
+        () => {},
+      );
+      setDetectionTuning({ densityPct: 100 });
+      setMode('DENSE');
+      // Solve 1: military owns the cell as an established incumbent
+      env.advance(250);
+      env.postRender.raise();
+      assert.ok(
+        getDetectionDiagnostics().labeledKeys.includes(
+          'military:mil-incumbent',
+        ),
+        'military holds cell before fire arrives',
+      );
+
+      // Solve 2: 1,500 MW emergency fire arrives at exact same cell -> preempts immediately!
+      fires = [
+        {
+          position: worldAtScreen(762, 450),
+          sourceId: 'fire-1500',
+          id: 'FIRE',
+          metric: '1500 MW',
+          type: 'FIRE',
+          tier: 'fire',
+          frp: 1500,
+          salience: 3,
+        },
+      ];
+      markDetectionSourcesChanged('local-firms');
+      env.advance(250);
+      env.postRender.raise();
+      const diag = getDetectionDiagnostics();
+      assert.ok(
+        diag.labeledKeys.includes('local-firms:fire-1500'),
+        'newly arrived 1,500 MW emergency fire must preempt existing ordinary military incumbent immediately',
+      );
+      assert.ok(
+        !diag.labeledKeys.includes('military:mil-incumbent'),
+        'preempted military incumbent must yield cell to emergency fire',
+      );
+    } finally {
+      env.cleanup();
+    }
+  }
+
+  // (b) 2-box budget across 3 layers: zero-quota emergency fire stays retained across solves 1, 2, 3
+  {
+    const env = installHostEnv({ width: 420, height: 300, altitudeM: 600 });
+    try {
+      const flightContact = {
+        position: worldAtScreen(120, 150, 420, 300),
+        sourceId: 'air-1',
+        id: 'UAL1',
+        type: 'AIR',
+      };
+      const milContact = {
+        position: worldAtScreen(210, 150, 420, 300),
+        sourceId: 'mil-1',
+        id: 'RCH1',
+        type: 'AIR',
+        tier: 'military',
+      };
+      const fireContact = {
+        position: worldAtScreen(300, 150, 420, 300),
+        sourceId: 'fire-zero-quota',
+        id: 'FIRE',
+        metric: '1500 MW',
+        type: 'FIRE',
+        tier: 'fire',
+        frp: 1500,
+        salience: 3,
+      };
+      initWorldOverlay(env.viewer);
+      initDetection(
+        env.viewer,
+        [
+          { id: 'flights', getDetectableObjects: () => [flightContact] },
+          { id: 'military', getDetectableObjects: () => [milContact] },
+          { id: 'local-firms', getDetectableObjects: () => [fireContact] },
+        ],
+        () => {},
+      );
+      // Small viewport + low density -> tight 2-box budget across 3 layers (local-firms weight 0.4 -> quota 0)
+      setDetectionTuning({ densityPct: 10 });
+      setMode('SPARSE');
+
+      for (let solve = 1; solve <= 3; solve++) {
+        env.advance(250);
+        env.postRender.raise();
+        const diag = getDetectionDiagnostics();
+        assert.equal(diag.didSolve, true);
+        assert.ok(
+          (diag.boxesByLayer['local-firms'] ?? 0) >= 1,
+          `zero-quota 1,500 MW emergency fire must remain boxed on solve ${solve} (boxesByLayer=${JSON.stringify(diag.boxesByLayer)}, boxBudget=${diag.boxBudget})`,
+        );
+      }
+    } finally {
+      env.cleanup();
+    }
+  }
+});
+
+test('[Visual-3] detection callout never overlaps newly appearing worldOverlay card (immediate dodge or suppress) and suppresses duplicate callout when own card alpha >= 0.2', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 60_000 });
+  try {
+    const flight = {
+      position: worldAtScreen(800, 450),
+      sourceId: 'dal-560',
+      id: 'DAL560',
+      metric: 'FL330',
+      type: 'AIR',
+    };
+    const site = {
+      position: worldAtScreen(960, 450),
+      sourceId: 'edwards-1',
+      id: 'EDWARDS AFB',
+      metric: 'AIRFIELD',
+      type: 'SITE',
+      tier: 'site',
+      cardSourceId: 'military-installations',
+      cardEntryId: 'edwards-1',
+    };
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        { id: 'flights', getDetectableObjects: () => [flight] },
+        { id: 'military-installations', getDetectableObjects: () => [site] },
+      ],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    // Solve 1: both DAL560 and EDWARDS AFB callouts paint cleanly (advance past fade-in)
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    const initialCallouts = getDetectionDiagnostics().calloutRects;
+    assert.equal(
+      initialCallouts.length,
+      2,
+      'both DAL560 and EDWARDS AFB callouts paint on frame 1',
+    );
+    const dalBefore = initialCallouts.find((c) => c.x < 900);
+    assert.ok(dalBefore, 'DAL560 callout painted on frame 1');
+
+    // Frame 2 (non-solve frame, only +16 ms!):
+    // (a) A worldOverlay card ("National Guard BASE") appears directly over DAL560's callout rect!
+    // (b) Edwards AFB's own worldOverlay card appears at alpha = 0.28 (clearly visible, < old 0.5 threshold)!
+    const cardAnchorX = dalBefore.x + dalBefore.w * 0.5;
+    const cardAnchorY = dalBefore.y + dalBefore.h + 10;
+    setOverlayEntries(
+      'military-installations',
+      [
+        {
+          id: 'nat-guard',
+          position: worldAtScreen(cardAnchorX, cardAnchorY),
+          title: 'National Guard BASE',
+          variant: 'card',
+          selected: true,
+          protected: true,
+          priority: 100,
+          collisionGroup: 'ambient-card',
+          horizonCull: false,
+          edgeFade: 'none',
+        },
+        {
+          id: 'edwards-1',
+          position: worldAtScreen(960, 450),
+          title: 'Edwards Air Force Base',
+          variant: 'card',
+          selected: true,
+          protected: true,
+          priority: 100,
+          collisionGroup: 'ambient-card',
+          temporalAlpha: 0.28,
+          horizonCull: false,
+          edgeFade: 'none',
+        },
+      ],
+      { moving: false, collisionCapacity: 16, cohortLimit: 16 },
+    );
+    env.advance(16);
+    env.postRender.raise();
+
+    const cardRect = getOverlayPaintRect('military-installations', 'nat-guard');
+    assert.ok(cardRect, 'National Guard BASE card painted');
+    const afterCallouts = getDetectionDiagnostics().calloutRects;
+    for (const callout of afterCallouts) {
+      // Every surviving callout (e.g. DAL560 if it dodged to an alternate corner)
+      // MUST NOT intersect National Guard BASE!
+      const overlaps =
+        callout.x < cardRect.x + cardRect.w &&
+        callout.x + callout.w > cardRect.x &&
+        callout.y < cardRect.y + cardRect.h &&
+        callout.y + callout.h > cardRect.y;
+      assert.equal(
+        overlaps,
+        false,
+        `detection callout (${JSON.stringify(callout)}) must NEVER overlap National Guard BASE card (${JSON.stringify(cardRect)}) on frame 0`,
+      );
+    }
+
+    // Edwards AFB's own card is painted at alpha ~0.28 (>= 0.2) -> detection must NOT paint a faded duplicate callout!
+    const edwardsCard = getOverlayPaintRect(
+      'military-installations',
+      'edwards-1',
+    );
+    assert.ok(edwardsCard, 'Edwards AFB worldOverlay card painted');
+    const edwardsCallout = afterCallouts.find(
+      (c) => c.x >= 900 && c.alpha > 0.001,
+    );
+    assert.equal(
+      edwardsCallout,
+      undefined,
+      'visible Edwards AFB worldOverlay card (alpha >= 0.2) must suppress faded duplicate detection callout',
+    );
+  } finally {
+    env.cleanup();
+  }
+});

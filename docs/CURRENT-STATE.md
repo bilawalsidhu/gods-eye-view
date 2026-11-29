@@ -10580,3 +10580,118 @@ browser-only media links, refresh cadence, and location provenance where
 available. When MLIT serves its recognized adjustment image, `/api/cctv/frame`
 returns a God’s Eye maintenance card and `/api/cctv/health` reports the camera
 as degraded with the provider-adjustment reason.
+
+## Cockpit left panel and nearby contact ring
+
+Every Cockpit domain (Aircraft, Vessel Bridge, and Satellite Orbital) mounts
+the Contact card (`#cockpit-context`, `src/ui/views/panels/CockpitContext.vue`)
+inside `.cockpit-left-column` at the same bottom-left anchor, width
+(`min(280px, 23vw)`), height (`min(27vh, 260px)`), and mirrored 2.5° 3D slant
+as the right-hand Live Signals card (`#cockpit-signal-stream`). The card stays
+visible even when the Contacts overlay is off or unavailable: disabled feeds
+render dimmed `—` (`OFF`), unavailable Contacts cohorts render amber `?`, and
+live enabled layers query directly within the selected radius (capped at 2,000
+with a `+` lower bound).
+
+The generic subject info card (`#cockpit-subject-card`,
+`src/ui/views/panels/CockpitSubjectCard.vue`) now populates for **Aircraft**,
+**Vessel Bridge**, and **Satellite Orbital** views, stacking 8 px above
+`#cockpit-context` inside `.cockpit-left-column` with its own collapse chip
+(`#cockpit-subject-toggle`), compact `<869px` height mode, short-viewport
+height clamping (`max-height: 540px`), and clean two-row identity layout (with
+single-line `GROUND POINT` in Orbital view). When `#cockpit-subject-card` is
+expanded above `#cockpit-context`, `#cockpit-context` collapses its redundant
+subject header and folds the radius pill onto its top header row. Opening Data
+Layers or Directions on the left rail folds both stacked left cards to chips
+and restores their prior expanded state on close.
+
+Nearby contact cycling (`src/cockpitNearby.js`, `src/ui/cockpitNearby.js`)
+maintains a sticky, anchor-centered ring ordered by distance from the initial
+entry contact so stepping with `[` / `]` or the header Prev / Next buttons
+never ping-pongs between two neighbors. Inside `#cockpit-context`, the
+`NEXT IN RANGE` strip is a direct click target (`]` keycap) paired with a
+clickable 2nd/3rd up-next quick-hop roster (`previewNearbyStep`, semantic
+`<ul>/<li>/<button>` with focus retention) and interactive `FLT` / `MIL`
+cohort filter toggles (`aria-pressed`, applied before the 24-neighbor cap while
+explicit voice targets override the tile filter). Phones (`≤760px`) expose a
+floating `#cockpit-mobile-hop` quick-hop pill registered in
+`worldOverlayChrome.js` and pin `#gev-credits` cleanly below `#view-switcher`.
+Domain radius ladders step through `100 / 250 / 500 / 1,000 km` (Aircraft),
+`3 / 6 / 12 / 24 NM` (Vessel Bridge, synchronized bidirectionally with the
+bridge radar range control), and `1,000 / 2,500 / 5,000 / GLOBAL` km
+(Satellite Orbital). Ring membership refreshes at 1 Hz with a 2-miss grace
+window, `1.1×` outer eviction hysteresis, 15 s failed-ride suppression (shared
+across step and direct roster hops and preserved across cohort filter toggles),
+and empty-ring widening through the radius pill and Next button.
+
+## Detection bounding-box budgets, altitude regimes, and spatial-temporal hysteresis
+
+Detection density (`0 / 25 / 50 / 75 / 100%`) and allocation strategy
+(`WEIGHTED` default for fresh sessions; legacy share links without an explicit
+strategy still decode as `ELASTIC`) govern both bounding boxes and text
+callouts across four altitude regimes (`orbital` ≥ 400 km, `regional`
+20–400 km, `metro` 2–20 km, `street` < 2 km) with ±15% boundary hysteresis
+(`src/data/detectionPolicy.js`).
+
+Every point-feature layer with `getDetectableObjects()` is auto-discovered by
+`LayerBindings.attachDataManager` (`src/ui/layerBindings.js`, reconciling on
+both `subscribe` and `subscribeActivity` `'registrations'` events and honoring
+each entry's `enabled` state) through `registerDetectionLayers` in
+`src/data/detection.js`. Coverage spans moving tracks (`flights`, `military`,
+`local-adsb`, `vessels`, `satellites`, `traffic`, `transit`, `rail`),
+stationary events (`local-firms` / Hosted `wildfire`, `earthquakes`,
+`rocket-launches`, `air-quality`), and fixed ground fixtures (`cctv`,
+`bikeshare`, `alpr-cameras`, `military-installations`), while area/polygon and
+editorial media layers (`cyclones`, `perimeters`, `gnss`, `droneAirspace`,
+`wildlife`, `news`, `shipwrecks`) stay exclusively on `worldOverlay` cards.
+
+Each solve enforces a unified two-rung hierarchy (`T1 ⊂ box set`,
+`paintedCallouts ⊆ paintedBrackets`) and distinct visual grammar in
+`src/data/detection.js` and `src/data/detectionDraw.js`:
+- **Three bracket geometries & semantic palette**: wide 4-corner rectangles for
+  moving tracks, magnitude/FRP-scaled 4-corner squares for stationary events
+  (`fire`, `seismic`, `launch`, `aq_good`..`aq_hazardous`), and diagonal
+  2-corner half-brackets (`appendHalfBracket`) for fixed fixtures (`fixture`,
+  `site`), plus an `emergency` tier across all 4 visual themes
+  (`src/overlays/worldOverlayTokens.js`).
+- **Cross-layer alert floor**: Emergency / salience-3 contacts (`ALERT_BOX_PRIORITY = 130`,
+  e.g. emergency transponders, high-FRP fires, M6+ quakes, T-1h launches,
+  hazardous AQI) run alert-first passes across independently registered layers
+  before ordinary quota-deficit / altitude-weight tie-breaking (`military: 120`).
+- **One-label-per-object coordination**: Providers pass `cardSourceId` /
+  `cardEntryId` (including ISS, installations, fires, selected fires, CCTV,
+  bikeshare, and standalone air-quality stations) so detection suppresses
+  duplicate callouts whenever a native `worldOverlay` card owns the object.
+- **Zero-allocation pooled providers**: Ground-clamped anchors (`earthquakes`,
+  `air-quality`), rendered-only enumeration (`alpr-cameras`, unclustered
+  `air-quality`, selection-isolated `launches`, visible `traffic` dots with
+  `speedScale`-invariant congestion ratios), and cached label/meta strings keep
+  per-paint allocations flat.
+- Bounding boxes use per-regime, viewport-area-scaled budgets (`VIEW_SCALE_BOX_BUDGETS`)
+  solved on an interleaved per-layer jittered spatial grid with `0.6 × cellSize`
+  3×3 neighbor rejection, a `ceil(0.15 × B)` outside-keyhole cap, and borrowed
+  spillover retention for incumbents so parked scenes remain zero-churn.
+- Stop 0 (`0%`) operates in callouts-only mode (`B = L`), suppressing
+  unlabeled T2 brackets while retaining labeled and protected (tracked/selected)
+  contacts.
+- Bracket strokes stay at 1 px for ambient contacts and 1.25 px for protected
+  contacts across every density stop (no sparse-mode thickness inversion) and
+  quantize alpha into 16 bands (`BRACKET_ALPHA_STEPS = 16`, skipping band 0).
+- Pooled `BoxState` records provide 200 ms fade-in, 240 ms fade-out, 120 ms
+  lost-contact reprojected fade, 1.5 s minimum lifetime, and 1.2 s cooldown
+  with bounded retry wake-ups.
+- Camera motion damping (`REST` / `MOVING` / `FAST`) measures viewport-visible
+  nadir/peripheral screen flow, falls back to the camera's forward look ray for
+  horizon views (Aircraft Cockpit, Vessel Bridge), resets cleanly on
+  single-frame scene cuts / Cockpit subject hops, holds incumbents with zero
+  new admissions in `FAST`, and runs a centre-out staggered settle bloom on
+  `camera.moveEnd` or rest settle.
+- `LabelArbiter` (`src/data/labelArbiter.js`) removes the active-layer flush,
+  interleaves layers proportionally in descending weight order, walks radial
+  centre-out spread rank, yields overlapping incumbents over an 180 ms corner
+  slide, and honors `frame.occupied` cross-tier obstacles from `worldOverlay.js`.
+- Dense ground layers (`traffic`, `cctv`, `bikeshare`, `alpr-cameras`,
+  `air-quality`) use deterministic identity-hash threshold sampling
+  (`stableSampleHash` in `src/data/detectionCohort.js`), and `satellites`
+  assigns tiered salience using resolved `satelliteClass` (`ISS` / space
+  stations highest) with uncapped orbital detection candidates.

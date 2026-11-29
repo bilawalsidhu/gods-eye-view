@@ -5,11 +5,12 @@
    and stand the same height. The text glow goes; the state colours on the
    top edge (uncertain, lost) stay. */
 
+.cockpit-subject-card,
 .cockpit-context-window,
 .cockpit-signal-window {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-top-color: rgba(255, 255, 255, 0.14);
-  border-radius: 16px;
+  border-radius: var(--cockpit-card-radius);
   background: rgba(12, 12, 20, 0.72);
   box-shadow:
     0 8px 32px rgba(0, 0, 0, 0.42),
@@ -20,46 +21,255 @@
   scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
 
-/* Open, both windows share one compact size; their lists scroll. */
-.cockpit-context-window:not([data-collapsed='true']),
+/* Open, both side cards share one compact size; their lists scroll. */
+.cockpit-context-window:not([data-collapsed='true']) {
+  width: 100%;
+  height: var(--cockpit-card-height);
+}
 .cockpit-signal-window:not([data-collapsed='true']) {
-  width: min(280px, 23vw);
-  height: min(27vh, 260px);
+  width: var(--cockpit-card-width);
+  height: var(--cockpit-card-height);
 }
 
-/* Contact's header: the buttons share the kicker's row, so the subject runs
-   the full width on at most two lines instead of wrapping beside them. */
-.cockpit-context-window:not([data-collapsed='true'])
-  .cockpit-context-header
-  > div {
-  display: contents;
+/* Generic subject card in the left column above Contact. Redeclares the
+   orbital line/faint tokens and monospace typography it used to inherit from
+   .cockpit-orbital. */
+.cockpit-subject-card {
+  --orbital-line: color-mix(
+    in srgb,
+    var(--cockpit-accent, #00dcff) 42%,
+    transparent
+  );
+  --orbital-faint: color-mix(
+    in srgb,
+    var(--cockpit-accent, #00dcff) 18%,
+    transparent
+  );
+  width: 100%;
+  max-height: max(
+    32px,
+    calc(
+      100vh - var(--cockpit-card-foot) - var(--cockpit-context-h) -
+        var(--cockpit-card-gap) - var(--cockpit-rail-foot)
+    )
+  );
+  overflow-x: hidden;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  color: rgba(244, 251, 255, 0.86);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  scrollbar-width: thin;
 }
-
-.cockpit-context-window:not([data-collapsed='true']) .cockpit-context-kicker {
+.cockpit-subject-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 6px;
+}
+.cockpit-subject-kicker-row {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.cockpit-subject-toggle {
+  grid-column: 2;
+  grid-row: 1;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--cockpit-card-button-radius);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(224, 236, 242, 0.82);
+  cursor: pointer;
+}
+.cockpit-subject-toggle:hover,
+.cockpit-subject-toggle:focus-visible {
+  border-color: rgba(0, 212, 255, 0.45);
+  background: rgba(0, 212, 255, 0.1);
+  color: #fff;
+  outline: none;
+}
+.cockpit-subject-toggle .material-symbols-outlined {
+  font-size: 15px;
+}
+.cockpit-subject-header .cockpit-orbital-title {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin-top: 0;
+}
+.cockpit-subject-card
+  .cockpit-orbital-ident-part
+  + .cockpit-orbital-ident-part::before {
+  content: ' · ';
+  white-space: pre;
+}
+/* Meta row (EPOCH + AGE) wraps beside the TLE button on compact cards: use
+   spacing rather than a leading middot so wrapped age never starts with `· `. */
+.cockpit-subject-card
+  .cockpit-orbital-ident-row--meta
+  .cockpit-orbital-ident-part
+  + .cockpit-orbital-ident-part::before {
+  content: none;
+}
+.cockpit-subject-card .cockpit-orbital-ident-row--meta {
+  column-gap: 8px;
+  row-gap: 1px;
+}
+.cockpit-subject-card .cockpit-orbital-ident-part[data-part='age'] {
+  color: color-mix(in srgb, var(--cockpit-accent, #00dcff) 78%, #fff);
+}
+@media (max-height: 869px) {
+  #cockpit-hud {
+    --cockpit-card-height: min(28vh, 224px);
+    --cockpit-rail-foot: calc(max(188px, 21vh) + 56px);
+  }
+  .cockpit-context-window:not([data-collapsed='true']) {
+    gap: 3px;
+    padding: 6px 9px 5px;
+  }
+  .cockpit-context-cohorts > div {
+    padding: 3px 5px;
+  }
+  .cockpit-context-cohorts strong {
+    font-size: 12px;
+  }
+  .cockpit-context-nearest {
+    padding: 3px 5px;
+  }
+  .cockpit-context-roster-row {
+    min-height: 17px;
+    padding: 1px 5px;
+  }
+  .cockpit-context-footer {
+    padding-top: 4px;
+  }
+  .cockpit-subject-card {
+    padding: 7px 10px;
+    font-size: 9px;
+  }
+  .cockpit-subject-card .cockpit-orbital-name {
+    font-size: 13px;
+  }
+  .cockpit-subject-card .cockpit-orbital-ident {
+    margin-top: 3px;
+  }
+  .cockpit-subject-card .cockpit-orbital-data {
+    gap: 2px;
+    margin-top: 4px;
+  }
+  .cockpit-subject-card .cockpit-orbital-look {
+    margin-top: 5px;
+    padding-top: 5px;
+  }
+  .cockpit-subject-card .cockpit-orbital-operator,
+  .cockpit-subject-card .cockpit-orbital-class,
+  .cockpit-subject-card .cockpit-orbital-ident-row--meta,
+  .cockpit-subject-card .cockpit-orbital-ident-part[data-part='epoch'],
+  .cockpit-subject-card .cockpit-orbital-ident-part[data-part='age'] {
+    display: none;
+  }
+}
+.cockpit-subject-card[data-collapsed='true'] {
+  min-height: 32px;
+  padding: 4px 10px;
+  overflow: hidden;
+  border-radius: var(--cockpit-card-chip-radius);
+  background: rgba(12, 12, 20, 0.66);
+}
+.cockpit-subject-card[data-collapsed='true'] .cockpit-subject-kicker-row,
+.cockpit-subject-card[data-collapsed='true'] .cockpit-subject-body {
+  display: none;
+}
+.cockpit-subject-card[data-collapsed='true'] .cockpit-orbital-title {
   grid-column: 1;
   grid-row: 1;
 }
-
-.cockpit-context-window:not([data-collapsed='true']) .cockpit-context-actions {
-  grid-column: 2;
-  grid-row: 1;
+.cockpit-subject-card[data-collapsed='true'] .cockpit-orbital-name {
+  font-size: 12px;
 }
 
-.cockpit-context-window:not([data-collapsed='true']) #cockpit-context-subject {
-  display: -webkit-box;
-  grid-column: 1 / -1;
-  grid-row: 2;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+/* On phones (<=760px) .cockpit-left-column is display: contents and Contact is
+   hidden, so the subject card overrides the desktop rail clearance here
+   (cockpit-panels.css loads after cockpitOrbital.css). */
+@media (max-width: 760px) {
+  .cockpit-subject-card {
+    position: absolute;
+    bottom: clamp(150px, 19vh, 190px);
+    left: clamp(16px, 4vw, 48px);
+    width: auto;
+    max-width: min(320px, calc(100% - 32px));
+    max-height: max(120px, calc(100vh - 320px));
+  }
+}
+
+@media (max-width: 560px) {
+  .cockpit-subject-card {
+    --cockpit-subject-bottom: min(284px, max(76px, calc(100vh - 152px)));
+    right: 16px;
+    left: 16px;
+    bottom: var(--cockpit-subject-bottom);
+    width: auto;
+    max-width: none;
+    max-height: max(44px, calc(100vh - var(--cockpit-subject-bottom) - 64px));
+  }
+  #cockpit-hud:has(#cockpit-mobile-hop:not([hidden])) .cockpit-subject-card {
+    --cockpit-subject-bottom: min(298px, max(76px, calc(100vh - 152px)));
+  }
+}
+
+/* Short viewports on phone widths (e.g. 520x300): guarantee the subject card
+   header and collapse toggle stay inside the viewport below the top chrome. */
+@media (max-width: 760px) and (max-height: 540px) {
+  .cockpit-subject-card,
+  #cockpit-hud:has(#cockpit-mobile-hop:not([hidden])) .cockpit-subject-card {
+    --cockpit-subject-bottom: min(148px, max(76px, calc(100vh - 152px)));
+    bottom: var(--cockpit-subject-bottom);
+    max-height: max(44px, calc(100vh - var(--cockpit-subject-bottom) - 64px));
+  }
+  /* When Display/Radio sits in its right-aligned bottom row (bottom: 152px,
+     42px tall: satellite, generic, or non-mobile-shell views), lift the subject
+     card cleanly above that row so its expand/collapse button is never covered
+     by Display/Radio on short viewports like 520x300. */
+  body.cockpit-mode:not(.mobile-shell) .cockpit-subject-card,
+  body.cockpit-mode:not(.mobile-shell)
+    #cockpit-hud:has(#cockpit-mobile-hop:not([hidden]))
+    .cockpit-subject-card,
+  #cockpit-hud[data-subject='satellite'] .cockpit-subject-card,
+  #cockpit-hud[data-subject='satellite']:has(#cockpit-mobile-hop:not([hidden]))
+    .cockpit-subject-card,
+  #cockpit-hud[data-generic] .cockpit-subject-card,
+  #cockpit-hud[data-generic]:has(#cockpit-mobile-hop:not([hidden]))
+    .cockpit-subject-card {
+    --cockpit-subject-bottom: min(202px, max(198px, calc(100vh - 98px)));
+    bottom: var(--cockpit-subject-bottom);
+    max-height: max(36px, calc(100vh - var(--cockpit-subject-bottom) - 56px));
+  }
+}
+
+@media (max-width: 389px) and (max-height: 449px) {
+  .cockpit-subject-card,
+  #cockpit-hud:has(#cockpit-mobile-hop:not([hidden])) .cockpit-subject-card {
+    --cockpit-subject-bottom: min(202px, max(198px, calc(100vh - 98px)));
+    bottom: var(--cockpit-subject-bottom);
+    max-height: max(36px, calc(100vh - var(--cockpit-subject-bottom) - 56px));
+  }
 }
 
 /* Their foot sits just above the bottom HUD readouts (MGRS / GSD), which
    stand at clamp(84px, 11vh, 118px) and are about 38px tall. */
-.cockpit-context-window,
+.cockpit-left-column,
 .cockpit-signal-window {
-  bottom: calc(clamp(84px, 11vh, 118px) + 54px);
+  bottom: var(--cockpit-card-foot);
 }
 
 .cockpit-context-window[data-state='uncertain'] {
@@ -70,9 +280,10 @@
   border-top-color: rgba(213, 168, 99, 0.72);
 }
 
+.cockpit-subject-card[data-collapsed='true'],
 .cockpit-context-window[data-collapsed='true'],
 .cockpit-signal-window[data-collapsed='true'] {
-  border-radius: 12px;
+  border-radius: var(--cockpit-card-chip-radius);
   background: rgba(12, 12, 20, 0.66);
 }
 
@@ -83,7 +294,7 @@
 
 .cockpit-card-actions button {
   border-color: rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
+  border-radius: var(--cockpit-card-button-radius);
   background: rgba(255, 255, 255, 0.04);
   color: rgba(224, 236, 242, 0.82);
 }
@@ -101,7 +312,7 @@
 .cockpit-news-list li,
 .cockpit-local-grid > div {
   border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 10px;
+  border-radius: var(--cockpit-card-inner-radius);
   background: rgba(255, 255, 255, 0.035);
 }
 
@@ -273,7 +484,10 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
 
 .cockpit-signal-list li {
   position: relative;
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 6px;
+  align-items: baseline;
   padding: 5px 10px 5px 12px;
   border: 1px solid rgba(255, 255, 255, 0.06);
   box-shadow: inset 2px 0 0 rgba(244, 251, 255, 0.22);
@@ -301,22 +515,38 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
 }
 
 .cockpit-signal-list time {
-  position: absolute;
-  top: 6px;
-  inset-inline-end: 28px;
-  color: rgba(224, 236, 242, 0.4);
+  position: static;
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  padding-top: 2px;
+  color: rgba(224, 236, 242, 0.44);
   font: 7px/1 var(--font-mono);
   letter-spacing: 0.06em;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .cockpit-signal-list li > div {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
   gap: 1px;
+  min-width: 0;
+}
+
+.cockpit-signal-list li > div > strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .cockpit-signal-target {
   grid-template-columns: minmax(0, 1fr) 14px;
-  gap: 8px;
+  gap: 6px;
   font-size: 10.5px;
   letter-spacing: 0.1em;
 }
@@ -342,14 +572,42 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   letter-spacing: 0.08em;
 }
 
-/* Keep a long callsign clear of the time at the row's end. */
+/* Time sits in its own grid column, so callsign labels take full width cleanly. */
 .cockpit-signal-list .cockpit-signal-target-label {
-  margin-inline-end: 50px;
+  margin-inline-end: 0;
 }
 
 /* ── Briefing content fits the narrower window ────────────────────────── */
 .cockpit-signal-window {
   grid-template-columns: minmax(0, 1fr);
+}
+.cockpit-signal-window:not([data-collapsed='true']) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.cockpit-signal-window:not([data-collapsed='true']) > .cockpit-route-card,
+.cockpit-signal-window:not([data-collapsed='true']) > .cockpit-signal-header,
+.cockpit-signal-window:not([data-collapsed='true']) > .cockpit-signal-footer {
+  flex: none;
+}
+.cockpit-signal-window:not([data-collapsed='true']) .cockpit-brief-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-bottom: 12px;
+  scrollbar-width: thin;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - 14px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - 14px),
+    transparent 100%
+  );
 }
 
 .cockpit-signal-window > *,

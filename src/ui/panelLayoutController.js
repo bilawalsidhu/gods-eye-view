@@ -25,6 +25,7 @@ const LEFT_STACK_OBSTACLE_SELECTOR = [
   '#intel-hud .hud-bottom-bar',
   '#intel-hud .hud-left-edge',
   '#intel-hud .hud-right-edge',
+  '#cockpit-subject-card',
   '#cockpit-context',
   '#cesium-credits .cesium-credit-logoContainer',
   '#cesium-credits .cesium-credit-textContainer',
@@ -54,6 +55,7 @@ const RIGHT_STACK_OBSTACLE_SELECTOR = [
   '#intel-hud .hud-bottom-bar',
   '#intel-hud .hud-left-edge',
   '#intel-hud .hud-right-edge',
+  '#cockpit-subject-card',
   '#cockpit-context',
   '#cockpit-signal-stream',
   // The "NEW: GEV Stories" card under the Stories button: panels start below

@@ -383,6 +383,7 @@ function fixture(t, { reducedMotion = false } = {}) {
     isOrbitEntryAllowed: () => true,
     publish: {
       presence: (view) => store.publishPresence(view),
+      context: (view) => store.publishContext(view),
       instruments: (view) => store.publishInstruments(view),
       route: (view) => store.publishRoute(view),
       radar: (view) => store.publishRadar(view),
@@ -407,7 +408,6 @@ function fixture(t, { reducedMotion = false } = {}) {
     scheduleContextLayout() {},
     updateLocalPosition() {},
     maybeRefreshRegionalBrief() {},
-    updateContext() {},
     updateRoute() {},
   });
   // Named markers pick as items carrying `{ installationId }`, as the layer
@@ -584,7 +584,12 @@ test('in orbit Live Signals lists the sites getNearby finds and the nearest sate
   const scene = await inOrbit(t);
   const { $, sites } = scene;
   assert.ok(sites.calls.getNearby > 0, 'asked the installations layer');
-  assert.equal($('#cockpit-context').hidden, true, 'no Contact card in orbit');
+  assert.equal(
+    $('#cockpit-context').hidden,
+    false,
+    'Contact card shown in orbit',
+  );
+  assert.equal($('#cockpit-context').dataset.domain, 'satellite');
   const shown = rows(scene);
   assert.ok(shown.length <= 5, 'five rows at most');
   assert.equal(shown[0].title, 'TRACK ACQUIRED', 'the track row stays first');
@@ -894,10 +899,13 @@ test('a satellite row rides it, staying in orbit; RETURN goes back', async (t) =
     newTrack[0].timestamp > firstTrack.timestamp,
     'the new ride’s own time',
   );
-  assert.deepEqual(satellites.calls.slice(-2), [
-    ['track', 49260],
-    ['subject', 49260],
-  ]);
+  assert.deepEqual(
+    satellites.calls.filter(([op]) => op !== 'nearest').slice(-2),
+    [
+      ['track', 49260],
+      ['subject', 49260],
+    ],
+  );
   assert.equal(followedOf(viewer), null, 'the Cockpit keeps the camera');
   assert.equal(cockpit.subjectId, 49260);
   assert.equal(cockpit.orbital.focus, null, 'the focus is reset');

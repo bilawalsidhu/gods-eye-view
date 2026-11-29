@@ -16,6 +16,7 @@ import CockpitOrbital from './panels/CockpitOrbital.vue';
 import CockpitProgress from './panels/CockpitProgress.vue';
 import CockpitRadar from './panels/CockpitRadar.vue';
 import CockpitRollingValue from './panels/CockpitRollingValue.vue';
+import CockpitSubjectCard from './panels/CockpitSubjectCard.vue';
 import CockpitUtilityControls from './panels/CockpitUtilityControls.vue';
 import UiButton from '../kit/UiButton.vue';
 import UiIcon from '../kit/UiIcon.vue';
@@ -27,12 +28,23 @@ import UiIcon from '../kit/UiIcon.vue';
 // layout pass stays with it, and the controls keep its listeners.
 const {
   presence,
+  context: contextView,
   instruments,
   route,
   vision,
   utilityLayout,
   orbital: orbitalView,
 } = storeToRefs(useCockpitStore());
+const mobileHop = computed(() => contextView.value ?? null);
+const mobileHopVisible = computed(
+  () =>
+    Boolean(
+      presence.value?.context &&
+        !generic.value &&
+        (mobileHop.value?.ringCount ?? 0) > 1 &&
+        mobileHop.value?.nearest?.ariaLabel,
+    ),
+);
 const active = computed(() => Boolean(presence.value?.active));
 // A vessel subject swaps the aviation readouts for bridge ones.
 const bridge = computed(() => presence.value?.subjectKind === 'vessel');
@@ -274,14 +286,64 @@ const tickStyle = (tick) =>
       </dl>
     </div>
     <CockpitProgress v-if="generic && hud.progress" :progress="hud.progress" />
-    <CockpitContext />
+    <div id="cockpit-left-column" class="cockpit-left-column">
+      <CockpitSubjectCard />
+      <CockpitContext />
+    </div>
     <CockpitBriefing />
     <!-- The bridge radar's console: bottom right, below the briefing card. -->
     <div v-if="bridge" class="cockpit-radar-console">
       <CockpitRadar />
     </div>
     <CockpitUtilityControls />
-    <div class="cockpit-help"><bdi>{{ t('ESC EXIT') }}</bdi><template v-if="looks"> <span>·</span> <bdi>{{ t('ARROWS LOOK') }}</bdi> <span>·</span> <bdi>{{ t('HOME RESET') }}</bdi></template><template v-if="orbital"> <span>·</span> <bdi>{{ t('+/− ZOOM') }}</bdi> <span>·</span> <template v-if="stationView"><bdi>{{ t('ARROWS LOOK') }}</bdi> <span>·</span> <bdi>{{ t('HOME RESET') }}</bdi></template><template v-else><bdi>{{ t('ARROWS TILT') }}</bdi> <span>·</span> <bdi>{{ t('HOME NADIR') }}</bdi></template></template></div>
+    <nav
+      v-if="!generic"
+      id="cockpit-mobile-hop"
+      class="cockpit-mobile-hop"
+      :aria-label="t('Contact navigation')"
+      :hidden="!mobileHopVisible"
+    >
+      <UiButton
+        id="cockpit-mobile-hop-prev"
+        class="cockpit-mobile-hop-step"
+        :disabled="!mobileHop?.canPrevious"
+        :aria-label="t('Previous contact in range ([)')"
+        :title="t('Previous contact in range ([)')"
+      >
+        <UiIcon name="chevron_left" :size="null" />
+      </UiButton>
+      <UiButton
+        id="cockpit-mobile-hop-next-label"
+        class="cockpit-mobile-hop-target"
+        :disabled="!mobileHop?.canNext"
+        :aria-label="
+          mobileHop?.nearest?.ariaLabel
+            ? t('Next in range: {label}', { label: mobileHop.nearest.ariaLabel })
+            : t('Next contact in range (])')
+        "
+      >
+        <strong class="cockpit-mobile-hop-name">{{ mobileHop?.nearest?.label ?? '—' }}</strong>
+        <span
+          v-if="mobileHop?.distance?.text && mobileHop.distance.text !== '—'"
+          class="cockpit-mobile-hop-sep"
+          aria-hidden="true"
+        >·</span>
+        <span
+          v-if="mobileHop?.distance?.text && mobileHop.distance.text !== '—'"
+          class="cockpit-mobile-hop-dist"
+        >{{ mobileHop.distance.text }}</span>
+      </UiButton>
+      <UiButton
+        id="cockpit-mobile-hop-next"
+        class="cockpit-mobile-hop-step"
+        :disabled="!mobileHop?.canNext"
+        :aria-label="t('Next contact in range (])')"
+        :title="t('Next contact in range (])')"
+      >
+        <UiIcon name="chevron_right" :size="null" />
+      </UiButton>
+    </nav>
+    <div class="cockpit-help"><bdi>{{ t('ESC EXIT') }}</bdi><template v-if="!generic">{{ ' ' }}<span>·</span>{{ ' ' }}<bdi>{{ t('[ ] CONTACT') }}</bdi></template><template v-if="looks">{{ ' ' }}<span>·</span>{{ ' ' }}<bdi>{{ t('ARROWS LOOK') }}</bdi>{{ ' ' }}<span>·</span>{{ ' ' }}<bdi>{{ t('HOME RESET') }}</bdi></template><template v-if="orbital">{{ ' ' }}<span>·</span>{{ ' ' }}<bdi>{{ t('+/− ZOOM') }}</bdi>{{ ' ' }}<span>·</span>{{ ' ' }}<template v-if="stationView"><bdi>{{ t('ARROWS LOOK') }}</bdi>{{ ' ' }}<span>·</span>{{ ' ' }}<bdi>{{ t('HOME RESET') }}</bdi></template><template v-else><bdi>{{ t('ARROWS TILT') }}</bdi>{{ ' ' }}<span>·</span>{{ ' ' }}<bdi>{{ t('HOME NADIR') }}</bdi></template></template></div>
   </section>
 
   <nav id="view-switcher" :aria-label="t('View switcher')">

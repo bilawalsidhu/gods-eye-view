@@ -326,10 +326,10 @@ export function updateOrbital(nowMs) {
     );
   }
   state.mount = mount ? mount.label || '' : null;
-  // On the satellite, or on the way to it after Previous/Next.
-  const eye = mount
-    ? clone(mount.position)
-    : orbitalEyePosition(state, position, nowMs);
+  // On the satellite (or station mount), or on the way to it after Previous/Next.
+  const targetEye = mount ? clone(mount.position) : position;
+  const eye = orbitalEyePosition(state, targetEye, nowMs);
+  const hopping = Boolean(state.hop);
   // Track-up: the ground track at the top, so the picture scrolls along it.
   // A geostationary satellite has no track and stays north-up.
   const nadir = nadirOrientation(eye, {
@@ -349,6 +349,7 @@ export function updateOrbital(nowMs) {
     this.lastSubjectInfo = info;
     goToZoom.call(this, maxZoom);
   }
+  const activeFrame = mount && !hopping ? mount : nadir;
   // A ground focus aims the look itself (src/ui/cockpitOrbitalFocus.js),
   // in the frame the arrows turn: from a station view, its own, from its
   // camera point on the station. The same ±45° reach holds about it.
@@ -356,10 +357,10 @@ export function updateOrbital(nowMs) {
     !updateOrbitalFocus.call(
       this,
       state,
-      mount ?? nadir,
+      activeFrame,
       eye,
       nowMs,
-      mount ? nadir : null,
+      mount && !hopping ? nadir : null,
     )
   )
     state.lookView = easeOrbitalLook(
@@ -369,8 +370,8 @@ export function updateOrbital(nowMs) {
     );
   state.lookLastMs = nowMs;
   // The arrows tilt the view about its own frame: the nadir one, or the
-  // mount's.
-  const view = offNadirOrientation(mount ?? nadir, {
+  // mount's (after any great-circle hop lands).
+  const view = offNadirOrientation(activeFrame, {
     northDeg: state.lookView.pitchDeg,
     eastDeg: state.lookView.yawDeg,
   });
@@ -654,13 +655,13 @@ export function orbitalViewSignal(info) {
  */
 export function updateOrbitalHud(info, nowMs = performance.now()) {
   this.lastSubjectInfo = info;
-  // A satellite has no flight plan and no Contact card.
+  // A satellite has no flight plan.
   this.routeView.visible = false;
   this.clearPredictiveRoute();
-  this.showContextCard(false);
   trackPlace.call(this, info, nowMs);
   publishOrbitalView.call(this, info);
   updateOrbitalContext.call(this, info, nowMs, true);
+  this.updateContext?.(info, null);
 }
 
 /**

@@ -108,6 +108,10 @@ html[dir='rtl'] body.cockpit-mode #left-panel-stack {
   left: var(--left-stack-x);
   right: auto;
 }
+html[dir='rtl'] #cockpit-hud .cockpit-left-column {
+  left: var(--cockpit-context-left, clamp(24px, 4vw, 58px));
+  right: auto;
+}
 html[dir='rtl']
   #cockpit-hud
   :is(

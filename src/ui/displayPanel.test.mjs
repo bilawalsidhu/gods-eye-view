@@ -198,6 +198,12 @@ test('detection renders its mode, rows, sliders and allocation', async (t) => {
   ])
     assert.equal($(id).classList.contains('visible'), true, id);
   assert.equal($('detection-density-slider').value, '75', 'nearest stop');
+  assert.equal($('detection-density-slider').getAttribute('aria-label'), 'Detection density');
+  assert.equal($('detection-density-slider').getAttribute('aria-valuetext'), 'Dense');
+  assert.equal(
+    $('detection-density-slider').getAttribute('title'),
+    'How many contacts get a box, and how many of those get a label',
+  );
   assert.equal($('detection-density-value').textContent, '75%');
   assert.equal(engine.tuning.densityPct, 75);
 
@@ -212,8 +218,20 @@ test('detection renders its mode, rows, sliders and allocation', async (t) => {
   const elastic = $('detection-allocation-elastic');
   assert.equal(weighted.classList.contains('active'), true);
   assert.equal(weighted.getAttribute('aria-checked'), 'true');
+  assert.equal(
+    weighted.getAttribute('title'),
+    'Layers that matter most at this altitude get more',
+  );
   assert.equal(elastic.classList.contains('active'), false);
   assert.equal(elastic.getAttribute('aria-checked'), 'false');
+  assert.equal(
+    elastic.getAttribute('title'),
+    'Every layer gets an equal share of boxes and labels',
+  );
+  assert.equal(
+    $('detection-allocation-row').querySelector('[role="radiogroup"]').getAttribute('aria-label'),
+    'Detection allocation',
+  );
   assert.deepEqual(owner.getDetectionState(), {
     detectionMode: 'DENSE',
     densityPct: 75,

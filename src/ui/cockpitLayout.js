@@ -44,6 +44,19 @@ export function setContextCollapsed(collapsed) {
   this.scheduleContextLayout();
 }
 
+export function setSubjectCardCollapsed(collapsed) {
+  const wasCollapsed = this.subjectCardCollapsed;
+  this.subjectCardCollapsed = Boolean(collapsed);
+  if (this.presence.subjectCardCollapsed !== this.subjectCardCollapsed) {
+    this.presence.subjectCardCollapsed = this.subjectCardCollapsed;
+    this.publishPresenceView();
+  }
+  if (this.active && wasCollapsed && !this.subjectCardCollapsed) {
+    window.dispatchEvent(new CustomEvent('gev:cockpit-context-expanded'));
+  }
+  this.scheduleContextLayout();
+}
+
 export function setSignalCollapsed(collapsed, { user = false } = {}) {
   const wasCollapsed = this.signalCollapsed;
   this.signalCollapsed = Boolean(collapsed);
@@ -62,19 +75,32 @@ export function setSignalCollapsed(collapsed, { user = false } = {}) {
 }
 
 export function syncContextLayout() {
-  if (!this.context || this.context.hidden) return;
+  const column = this.leftColumn || this.context;
+  if (!column) return;
+  if (
+    this.context &&
+    this.context.hidden &&
+    (!this.leftColumn || !this.presence?.active)
+  )
+    return;
   if (window.matchMedia('(max-width: 760px)').matches) {
-    this.context.dataset.layoutMode = 'compact-bottom';
-    this.context.style.removeProperty('--cockpit-context-left');
+    column.dataset.layoutMode = 'compact-bottom';
+    column.style.removeProperty('--cockpit-context-left');
+    if (this.context && this.context !== column) {
+      this.context.dataset.layoutMode = 'compact-bottom';
+      this.context.style.removeProperty('--cockpit-context-left');
+    }
     return;
   }
 
   const desktopInset = Math.max(24, Math.min(58, window.innerWidth * 0.04));
-  this.context.dataset.layoutMode = 'bottom-left';
-  this.context.style.setProperty(
-    '--cockpit-context-left',
-    `${desktopInset.toFixed(1)}px`,
-  );
+  const insetPx = `${desktopInset.toFixed(1)}px`;
+  column.dataset.layoutMode = 'bottom-left';
+  column.style.setProperty('--cockpit-context-left', insetPx);
+  if (this.context && this.context !== column) {
+    this.context.dataset.layoutMode = 'bottom-left';
+    this.context.style.removeProperty('--cockpit-context-left');
+  }
 }
 
 export function syncSignalLayout() {

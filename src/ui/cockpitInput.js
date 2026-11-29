@@ -293,9 +293,31 @@ function handleOrbitalKey(event) {
 }
 
 /**
+ * Cycle nearby contacts with physical `[` (`BracketLeft`) and `]` (`BracketRight`).
+ * Uses `event.code` so non-US keyboard layouts where `[` requires AltGr still work
+ * with the modifier guard. Same guards as the look keys.
+ * @returns {boolean} True when the key was taken.
+ */
+function handleContactCycleKey(event) {
+  if (!this.active || this.subjectProvider) return false;
+  if (event.repeat) return false;
+  if (event.metaKey || event.ctrlKey || event.altKey) return false;
+  if (event.code !== 'BracketLeft' && event.code !== 'BracketRight')
+    return false;
+  if (event.target?.closest?.(LOOK_KEY_OWNERS)) return false;
+  if (this.isUtilityDisclosureOpen?.()) return false;
+  event.preventDefault();
+  this.navigateContext(event.code === 'BracketLeft' ? -1 : 1, {
+    origin: 'user',
+  });
+  return true;
+}
+
+/**
  * The Cockpit's capture-phase keydown: Escape, on a bridge the look-around
- * keys and in orbit the tilt and zoom keys. C is left to the app-wide CCTV
- * shortcut; entry is by double-click or the entry buttons.
+ * keys, in orbit the tilt and zoom keys, and `[` / `]` to cycle nearby
+ * contacts. C is left to the app-wide CCTV shortcut; entry is by double-click
+ * or the entry buttons.
  * @param {KeyboardEvent} event
  */
 export function onKeyDown(event) {
@@ -348,6 +370,7 @@ export function onKeyDown(event) {
   }
   if (event.target?.closest?.('input, textarea, select, [contenteditable]'))
     return;
+  if (handleContactCycleKey.call(this, event)) return;
   if (handleLookKey.call(this, event)) return;
   handleOrbitalKey.call(this, event);
 }

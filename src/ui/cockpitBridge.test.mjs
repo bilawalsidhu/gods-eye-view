@@ -224,6 +224,7 @@ function fixture(
     isBridgeEntryAllowed: () => bridgeAllowed,
     publish: {
       presence: (view) => store.publishPresence(view),
+      context: (view) => store.publishContext(view),
       instruments: (view) => store.publishInstruments(view),
       route: (view) => store.publishRoute(view),
       radar: (view) => store.publishRadar(view),
@@ -1680,4 +1681,78 @@ test("a double-click's second press keeps the first press's picture of the ship"
   assert.equal(cockpit.onSceneDoubleClick({ x: 400, y: 300 }, 1250), true);
   await settle();
   assert.equal(store.presence.active, true);
+});
+
+test('bridge Contact card hops between nearby ships without leaving the bridge and syncs radius with radar range', async (t) => {
+  const { $, cockpit, vessels, store } = fixture(t);
+  const second = {
+    ...RECORD,
+    id: '211000002',
+    mmsi: '211000002',
+    name: 'BALTIC STAR',
+    lat: 54.52,
+    lon: 10.22,
+    heading: 180,
+    course: 180,
+  };
+  const fleet = new Map([
+    [RECORD.id, RECORD],
+    [second.id, second],
+  ]);
+  vessels.selectById = (id) => {
+    const rec = fleet.get(String(id));
+    if (!rec) return false;
+    vessels.select(rec);
+    return true;
+  };
+  vessels.getNearby = () => [
+    {
+      id: RECORD.id,
+      name: RECORD.name,
+      distanceM: 0,
+      latitude: RECORD.lat,
+      longitude: RECORD.lon,
+    },
+    {
+      id: second.id,
+      name: second.name,
+      distanceM: 2500,
+      latitude: second.lat,
+      longitude: second.lon,
+    },
+  ];
+
+  cockpit.enter();
+  await settle();
+  assert.equal($('#cockpit-context').hidden, false);
+  assert.equal($('#cockpit-context').dataset.domain, 'vessel');
+  assert.equal($('#cockpit-context-position').textContent.trim(), '1 / 2');
+  assert.equal($('#cockpit-context-radius').textContent.trim(), '3 NM');
+
+  // Clicking the Contact radius pill advances the bridge radar range too.
+  $('#cockpit-context-radius').click();
+  await settle();
+  assert.equal(cockpit.radarRangeNm, 6);
+  assert.equal($('#cockpit-context-radius').textContent.trim(), '6 NM');
+  assert.equal($('#cockpit-radar-range').textContent.trim(), '6 NM');
+
+  // Pressing physical ']' hops to BALTIC STAR without exiting the bridge.
+  document.dispatchEvent(
+    new KeyboardEvent('keydown', { key: ']', code: 'BracketRight', bubbles: true }),
+  );
+  await settle();
+  assert.equal(cockpit.active, true);
+  assert.equal(cockpit.subjectKind, 'vessel');
+  assert.equal(cockpit.subjectId, second.id);
+  assert.equal($('#cockpit-context-subject').textContent.trim(), 'BALTIC STAR');
+  assert.equal($('#cockpit-context-position').textContent.trim(), '2 / 2');
+  assert.equal(store.presence.active, true);
+
+  // Pressing '[' steps right back to the anchor vessel.
+  document.dispatchEvent(
+    new KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', bubbles: true }),
+  );
+  await settle();
+  assert.equal(cockpit.subjectId, RECORD.id);
+  assert.equal($('#cockpit-context-position').textContent.trim(), '1 / 2');
 });

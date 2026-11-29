@@ -47,7 +47,7 @@ function sitesLayerOn(controller) {
 }
 
 /** Where another satellite is, from the top of the frame, worded. */
-function bearingWords(info, satellite) {
+export function bearingWords(info, satellite) {
   const bearing = bearingBetweenCoordinates(
     info.latitude,
     info.longitude,
@@ -233,6 +233,7 @@ export function refreshOrbitalSignals() {
   }));
   this.signalSignatures.clear();
   this.publishCockpitSignals();
+  this.updateContext?.(info, null);
 }
 
 /**
@@ -256,6 +257,10 @@ export function updateOrbitalSignals(nowMs) {
 export function handleOrbitalSignalClick(layerId, id) {
   if (!inOrbit(this)) return false;
   if (layerId === SITES_LAYER_ID) this.toggleOrbitalFocus(id);
-  else if (layerId === 'satellites') this.rideOrbitalSatellite(id);
+  else if (layerId === 'satellites') {
+    if (typeof this.rideNearby === 'function')
+      this.rideNearby('satellites', id, { origin: 'user' });
+    else this.rideOrbitalSatellite(id);
+  }
   return true;
 }

@@ -117,16 +117,135 @@ export function detectionHorizontalSector(screenX, viewportWidth) {
   return 'front';
 }
 
-const VIEW_SCALE_BUDGETS = Object.freeze({
-  street: Object.freeze({ 0: 9, 25: 23, 50: 45, 75: 68, 100: 90 }),
-  city: Object.freeze({ 0: 7, 25: 18, 50: 35, 75: 53, 100: 70 }),
-  metro: Object.freeze({ 0: 6, 25: 14, 50: 28, 75: 41, 100: 55 }),
-  regional: Object.freeze({ 0: 4, 25: 10, 50: 20, 75: 30, 100: 40 }),
-  // Full-globe views leave substantial radial screen space around the Earth.
-  // Dense satellite fields can use that space without card overlap, so the
-  // global row intentionally has a larger ceiling than the regional row.
-  global: Object.freeze({ 0: 6, 25: 14, 50: 28, 75: 42, 100: 56 }),
+/** Number of quantized alpha bands for detection brackets (0 skips painting). */
+export const BRACKET_ALPHA_STEPS = 16;
+
+/**
+ * Quantize a bracket paint alpha into `0..steps` using nearest rounding.
+ * Band 0 means skip painting completely (anything below `1 / (2 * steps)`).
+ * @param {number} alpha - Paint alpha, 0-1.
+ * @param {number} [steps=16] - Quantization step count.
+ * @returns {number} Integer band in `[0, steps]`.
+ */
+export function bracketAlphaBand(alpha, steps = BRACKET_ALPHA_STEPS) {
+  const clamped = Math.max(0, Math.min(1, Number(alpha) || 0));
+  return Math.round(clamped * steps);
+}
+
+/** Ordered altitude regimes for unified box + label budgeting. */
+export const VIEW_REGIMES = Object.freeze([
+  'street',
+  'city',
+  'metro',
+  'regional',
+  'continental',
+  'orbital',
+]);
+
+const VIEW_REGIME_THRESHOLDS_M = Object.freeze([
+  1200, 4500, 20000, 150000, 1500000,
+]);
+
+const VIEW_REGIME_HYSTERESIS = 1.15;
+
+export const VIEW_SCALE_BUDGETS = Object.freeze({
+  street: Object.freeze({ 0: 9, 25: 23, 50: 45, 75: 68, 100: 140 }),
+  city: Object.freeze({ 0: 7, 25: 18, 50: 35, 75: 53, 100: 120 }),
+  metro: Object.freeze({ 0: 6, 25: 14, 50: 28, 75: 41, 100: 100 }),
+  regional: Object.freeze({ 0: 4, 25: 10, 50: 20, 75: 30, 100: 80 }),
+  continental: Object.freeze({ 0: 6, 25: 14, 50: 28, 75: 42, 100: 96 }),
+  orbital: Object.freeze({ 0: 6, 25: 14, 50: 28, 75: 42, 100: 110 }),
 });
+
+export const VIEW_SCALE_BOX_BUDGETS = Object.freeze({
+  street: Object.freeze({ 0: 9, 25: 46, 50: 110, 75: 200, 100: 420 }),
+  city: Object.freeze({ 0: 7, 25: 36, 50: 90, 75: 170, 100: 360 }),
+  metro: Object.freeze({ 0: 6, 25: 28, 50: 72, 75: 140, 100: 300 }),
+  regional: Object.freeze({ 0: 4, 25: 20, 50: 50, 75: 100, 100: 240 }),
+  continental: Object.freeze({ 0: 6, 25: 28, 50: 64, 75: 120, 100: 260 }),
+  orbital: Object.freeze({ 0: 6, 25: 24, 50: 56, 75: 96, 100: 220 }),
+});
+
+const REFERENCE_VIEWPORT_AREA = 1_440_000;
+
+/**
+ * Viewport area multiplier normalized against a 1600x900 reference viewport,
+ * clamped to `[0.4, 1.5]`. Invalid dimensions fall back to 1.
+ */
+export function viewportAreaFactor(width, height) {
+  const w = Number(width);
+  const h = Number(height);
+  if (!(w > 0) || !(h > 0) || !Number.isFinite(w) || !Number.isFinite(h))
+    return 1;
+  return Math.max(0.4, Math.min(1.5, (w * h) / REFERENCE_VIEWPORT_AREA));
+}
+
+const LAYER_WEIGHT_LOG_ANCHORS = Object.freeze([
+  Math.log10(600),
+  Math.log10(2500),
+  Math.log10(10000),
+  Math.log10(60000),
+  Math.log10(500000),
+  Math.log10(5000000),
+]);
+
+const FIRMS_WEIGHT_CURVE = Object.freeze([0.4, 0.6, 1.0, 1.4, 1.5, 1.2]);
+const LAUNCHES_WEIGHT_CURVE = Object.freeze([1.2, 1.2, 1.3, 1.5, 1.6, 1.6]);
+const AIR_QUALITY_WEIGHT_CURVE = Object.freeze([0.9, 1.1, 1.2, 0.8, 0.2, 0.05]);
+const ALPR_WEIGHT_CURVE = Object.freeze([1.4, 1.2, 0.6, 0.1, 0.05, 0.05]);
+
+const LAYER_WEIGHT_CURVES = Object.freeze({
+  traffic: Object.freeze([1.6, 1.4, 0.8, 0.2, 0.05, 0.05]),
+  transit: Object.freeze([1.5, 1.4, 1.0, 0.3, 0.05, 0.05]),
+  rail: Object.freeze([1.2, 1.3, 1.2, 0.7, 0.15, 0.05]),
+  cctv: Object.freeze([1.5, 1.3, 0.8, 0.2, 0.05, 0.05]),
+  bikeshare: Object.freeze([1.2, 1.1, 0.6, 0.1, 0.05, 0.05]),
+  'alpr-cameras': ALPR_WEIGHT_CURVE,
+  alpr: ALPR_WEIGHT_CURVE,
+  'air-quality': AIR_QUALITY_WEIGHT_CURVE,
+  airQuality: AIR_QUALITY_WEIGHT_CURVE,
+  flights: Object.freeze([1.0, 1.0, 1.2, 1.4, 1.2, 0.7]),
+  'local-adsb': Object.freeze([1.0, 1.0, 1.2, 1.4, 1.2, 0.7]),
+  localAdsb: Object.freeze([1.0, 1.0, 1.2, 1.4, 1.2, 0.7]),
+  military: Object.freeze([1.4, 1.4, 1.5, 1.6, 1.5, 1.0]),
+  'military-installations': Object.freeze([0.5, 0.6, 0.9, 1.3, 1.3, 0.6]),
+  'ais-live-vessels': Object.freeze([0.8, 0.9, 1.1, 1.3, 1.1, 0.6]),
+  'local-firms': FIRMS_WEIGHT_CURVE,
+  firms: FIRMS_WEIGHT_CURVE,
+  wildfire: FIRMS_WEIGHT_CURVE,
+  earthquakes: Object.freeze([0.3, 0.4, 0.7, 1.2, 1.6, 1.7]),
+  'rocket-launches': LAUNCHES_WEIGHT_CURVE,
+  launches: LAUNCHES_WEIGHT_CURVE,
+  satellites: Object.freeze([0.1, 0.1, 0.2, 0.5, 1.0, 1.8]),
+});
+
+/**
+ * Continuous log-altitude relevance weight for a detection layer.
+ * Piecewise-linear in `log10(altitudeM)` across the six anchor heights and
+ * flat beyond the ends. Unknown layers return `1.0` throughout.
+ * @param {string} layerId
+ * @param {number} altitudeM
+ * @returns {number}
+ */
+export function layerWeightFor(layerId, altitudeM) {
+  const curve = LAYER_WEIGHT_CURVES[layerId];
+  if (!curve) return 1;
+  const raw = Number(altitudeM);
+  const alt = Number.isFinite(raw) ? Math.max(1, raw) : 5_000_000;
+  const logH = Math.log10(alt);
+  const last = LAYER_WEIGHT_LOG_ANCHORS.length - 1;
+  if (logH <= LAYER_WEIGHT_LOG_ANCHORS[0]) return curve[0];
+  if (logH >= LAYER_WEIGHT_LOG_ANCHORS[last]) return curve[last];
+  for (let i = 0; i < last; i++) {
+    const a = LAYER_WEIGHT_LOG_ANCHORS[i];
+    const b = LAYER_WEIGHT_LOG_ANCHORS[i + 1];
+    if (logH <= b) {
+      const t = (logH - a) / (b - a);
+      return curve[i] + (curve[i + 1] - curve[i]) * t;
+    }
+  }
+  return curve[last];
+}
 
 /** Clamp and canonicalize arbitrary input onto the five approved density stops. */
 export function canonicalizeDensity(inputPct, fallback = 50) {
@@ -184,7 +303,7 @@ export function normalizeAllocationStrategy(
     : ALLOCATION_ELASTIC;
 }
 
-/** Classify camera altitude into the shared label-budget view scale. */
+/** Classify camera altitude into the five legacy view-scale names. */
 export function viewScaleForAltitude(altitudeM) {
   const altitude = Number.isFinite(Number(altitudeM))
     ? Math.max(0, Number(altitudeM))
@@ -196,11 +315,69 @@ export function viewScaleForAltitude(altitudeM) {
   return 'global';
 }
 
-/** Resolve the collective text-callout cap for an altitude and density stop. */
-export function labelBudgetFor(altitudeM, densityPct) {
-  const scale = viewScaleForAltitude(altitudeM);
+/**
+ * Classify camera altitude into the six unified altitude regimes with ±15%
+ * boundary hysteresis (`T * 1.15` going up, `T / 1.15` going down).
+ * @param {number} altitudeM - Camera altitude in metres.
+ * @param {string|null} [previousRegime] - Last active regime for hysteresis.
+ * @returns {'street'|'city'|'metro'|'regional'|'continental'|'orbital'}
+ */
+export function viewRegimeFor(altitudeM, previousRegime = null) {
+  const altitude = Number.isFinite(Number(altitudeM))
+    ? Math.max(0, Number(altitudeM))
+    : 1e9;
+  let index = previousRegime ? VIEW_REGIMES.indexOf(previousRegime) : -1;
+  if (index < 0) {
+    for (let i = 0; i < VIEW_REGIME_THRESHOLDS_M.length; i++) {
+      if (altitude < VIEW_REGIME_THRESHOLDS_M[i]) return VIEW_REGIMES[i];
+    }
+    return VIEW_REGIMES[VIEW_REGIMES.length - 1];
+  }
+  while (
+    index < VIEW_REGIMES.length - 1 &&
+    altitude >= VIEW_REGIME_THRESHOLDS_M[index] * VIEW_REGIME_HYSTERESIS
+  ) {
+    index++;
+  }
+  while (
+    index > 0 &&
+    altitude < VIEW_REGIME_THRESHOLDS_M[index - 1] / VIEW_REGIME_HYSTERESIS
+  ) {
+    index--;
+  }
+  return VIEW_REGIMES[index];
+}
+
+function clampAreaFactor(areaFactor) {
+  if (areaFactor === undefined || areaFactor === null) return 1;
+  const raw = Number(areaFactor);
+  return Number.isFinite(raw) ? Math.max(0.4, Math.min(1.5, raw)) : 1;
+}
+
+/** Resolve the collective text-callout cap for an altitude, stop, and viewport area factor. */
+export function labelBudgetFor(
+  altitudeM,
+  densityPct,
+  areaFactor = 1,
+  previousRegime = null,
+) {
+  const regime = viewRegimeFor(altitudeM, previousRegime);
   const stop = canonicalizeDensity(densityPct);
-  return VIEW_SCALE_BUDGETS[scale][stop];
+  const factor = clampAreaFactor(areaFactor);
+  return Math.max(1, Math.round(VIEW_SCALE_BUDGETS[regime][stop] * factor));
+}
+
+/** Resolve the collective bounding-box cap for an altitude, stop, and viewport area factor. */
+export function boxBudgetFor(
+  altitudeM,
+  densityPct,
+  areaFactor = 1,
+  previousRegime = null,
+) {
+  const regime = viewRegimeFor(altitudeM, previousRegime);
+  const stop = canonicalizeDensity(densityPct);
+  const factor = clampAreaFactor(areaFactor);
+  return Math.max(1, Math.round(VIEW_SCALE_BOX_BUDGETS[regime][stop] * factor));
 }
 
 /**

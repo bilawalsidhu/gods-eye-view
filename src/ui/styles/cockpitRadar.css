@@ -150,25 +150,28 @@
   flex: none;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   box-sizing: border-box;
   width: 100%;
   height: var(--radar-readout-height);
+  padding-inline: 2px;
   overflow: hidden;
+  font-size: 8.5px;
+  letter-spacing: 0.05em;
   white-space: nowrap;
 }
 .cockpit-radar-range {
   flex: none;
-  min-width: 44px;
+  min-width: 38px;
   height: 20px;
-  padding: 0 6px;
+  padding: 0 5px;
   border: 1px solid var(--radar-line);
   border-radius: 2px;
   background: rgba(0, 7, 12, 0.6);
   color: #f4fbff;
   font: inherit;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.06em;
   cursor: pointer;
   pointer-events: auto;
 }

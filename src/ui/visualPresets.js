@@ -58,7 +58,7 @@ export const GLOBAL_POST_DEFAULTS = {
   // suppresses the military-style auto-enable for the rest of the session.
   detectionMode: MILITARY_DETECTION_PRESET.mode.toUpperCase(),
   detectionDensity: MILITARY_DETECTION_PRESET.densityPct,
-  detectionAllocation: 'ELASTIC',
+  detectionAllocation: 'WEIGHTED',
   detectionFadePct: 7,
   detectionOutsideOpacityPct: 1,
   celestialRing: false,

@@ -4,9 +4,10 @@ import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPinia } from 'pinia';
-import { createApp, nextTick } from 'vue';
+import { createApp, defineComponent, h, nextTick } from 'vue';
 import { useCockpitStore } from './stores/cockpit.js';
 import CockpitOrbital from './views/panels/CockpitOrbital.vue';
+import CockpitSubjectCard from './views/panels/CockpitSubjectCard.vue';
 import { ownerFlagStyle } from './ownerFlag.js';
 
 /** Let a settled promise reach the view. */
@@ -32,14 +33,16 @@ function fixture(t) {
   document.body.replaceChildren();
   const host = document.body.appendChild(document.createElement('div'));
   const pinia = createPinia();
-  const app = createApp(CockpitOrbital).use(pinia);
+  const app = createApp(
+    defineComponent(() => () => [h(CockpitOrbital), h(CockpitSubjectCard)]),
+  ).use(pinia);
   app.mount(host);
   t.after(() => app.unmount());
   const store = useCockpitStore(pinia);
   const section = () => document.getElementById('cockpit-orbital');
   const text = (selector) =>
-    section().querySelector(selector)?.textContent.trim() ?? null;
-  return { store, section, text };
+    host.querySelector(selector)?.textContent.trim() ?? null;
+  return { store, section, text, host };
 }
 
 test('the orbital HUD is hidden until a satellite view is published', async (t) => {
@@ -216,7 +219,7 @@ test('an owner country shows its flag from the sheet, or its code if the sheet w
     owner: { countryCode: 'US', label: 'USA' },
   });
   await nextTick();
-  assert.equal(f.section().querySelector('.cockpit-orbital-flag') === null, true);
+  assert.equal(f.host.querySelector('.cockpit-orbital-flag') === null, true);
   assert.equal(images.length, 1, 'the sheet is asked for');
   images[0].onerror();
   await settle();
@@ -237,18 +240,26 @@ test('an owner country shows its flag from the sheet, or its code if the sheet w
   assert.equal(images.length, 3);
   images[2].onload();
   await settle();
-  const flag = f.section().querySelector('.cockpit-orbital-flag');
+  const flag = f.host.querySelector('.cockpit-orbital-flag');
   assert.equal(flag.getAttribute('role'), 'img');
   assert.equal(flag.getAttribute('aria-label'), 'France');
   assert.equal(
     flag.style.backgroundPosition,
     ownerFlagStyle('FR').backgroundPosition,
   );
-  assert.equal(f.section().querySelector('.cockpit-orbital-owner-badge') === null, true);
+  assert.equal(
+    f.host.querySelector('.cockpit-orbital-owner-badge') === null,
+    true,
+  );
 });
 
 test('the readout names the owner, operator and element set', async (t) => {
   const f = fixture(t);
+  const identParts = () =>
+    [...f.host.querySelectorAll('.cockpit-orbital-ident-part')].map((el) => [
+      el.dataset.part,
+      el.textContent,
+    ]);
   f.store.publishOrbital({
     ...VIEW,
     noradId: 25544,
@@ -263,30 +274,33 @@ test('the readout names the owner, operator and element set', async (t) => {
   assert.equal(f.text('.cockpit-orbital-name'), 'ISS (ZARYA)');
   assert.equal(f.text('.cockpit-orbital-owner-badge'), 'Ísland');
   assert.equal(
-    f.section().querySelector('.cockpit-orbital-owner-badge').title,
+    f.host.querySelector('.cockpit-orbital-owner-badge').title,
     'Iceland',
   );
   assert.equal(f.text('.cockpit-orbital-operator'), 'NASA');
-  assert.equal(
-    f.text('.cockpit-orbital-ident-text'),
-    'NORAD 25544 · 1998-067A · EPOCH 2026-11-04 08:12Z',
-  );
+  assert.deepEqual(identParts(), [
+    ['norad', 'NORAD 25544'],
+    ['cospar', '1998-067A'],
+    ['epoch', 'EPOCH 2026-11-04 08:12Z'],
+  ]);
   // The element set's age, as the controller reads it on each publish.
   f.store.publishOrbital({
     ...f.store.orbital,
     tleAgeMs: 13.5 * 3_600_000,
   });
   await nextTick();
-  assert.equal(
-    f.text('.cockpit-orbital-ident-text'),
-    'NORAD 25544 · 1998-067A · EPOCH 2026-11-04 08:12Z · 13 H OLD',
-  );
+  assert.deepEqual(identParts(), [
+    ['norad', 'NORAD 25544'],
+    ['cospar', '1998-067A'],
+    ['epoch', 'EPOCH 2026-11-04 08:12Z'],
+    ['age', '13 H OLD'],
+  ]);
   f.store.publishOrbital({ ...f.store.orbital, tleAgeMs: 50 * 3_600_000 });
   await nextTick();
-  assert.match(f.text('.cockpit-orbital-ident-text'), / · 2 D OLD$/);
+  assert.deepEqual(identParts().at(-1), ['age', '2 D OLD']);
   f.store.publishOrbital({ ...f.store.orbital, tleAgeMs: 10 * 60_000 });
   await nextTick();
-  assert.match(f.text('.cockpit-orbital-ident-text'), / · <1 H OLD$/);
+  assert.deepEqual(identParts().at(-1), ['age', '<1 H OLD']);
   f.store.publishOrbital({ ...f.store.orbital, tleAgeMs: null });
   await nextTick();
   const toggle = document.getElementById('cockpit-orbital-tle-toggle');
@@ -327,7 +341,7 @@ test('unknown identity fields leave their rows out', async (t) => {
     '.cockpit-orbital-ident',
     '#cockpit-orbital-tle',
   ])
-    assert.equal(f.section().querySelector(selector) === null, true, selector);
+    assert.equal(f.host.querySelector(selector) === null, true, selector);
   // An element set with no NORAD id still dates itself.
   f.store.publishOrbital({ ...VIEW, tle: ISS_TLE });
   await nextTick();
@@ -335,4 +349,24 @@ test('unknown identity fields leave their rows out', async (t) => {
     f.text('.cockpit-orbital-ident-text'),
     'EPOCH 2026-11-04 08:12Z',
   );
+});
+
+test('subject card toggle reflects presence.subjectCardCollapsed', async (t) => {
+  const f = fixture(t);
+  f.store.publishOrbital({ ...VIEW });
+  f.store.publishPresence({ subjectCardCollapsed: false });
+  await nextTick();
+  const card = document.getElementById('cockpit-subject-card');
+  const toggle = document.getElementById('cockpit-subject-toggle');
+  assert.equal(card.dataset.collapsed, 'false');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(toggle.getAttribute('aria-label'), 'Collapse subject card');
+  assert.equal(toggle.textContent.trim(), 'left_panel_close');
+
+  f.store.publishPresence({ subjectCardCollapsed: true });
+  await nextTick();
+  assert.equal(card.dataset.collapsed, 'true');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(toggle.getAttribute('aria-label'), 'Expand subject card');
+  assert.equal(toggle.textContent.trim(), 'left_panel_open');
 });

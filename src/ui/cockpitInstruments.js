@@ -59,6 +59,93 @@ const LOCALIZED_EMERGENCY = Object.freeze({
       : t('ADS-B EMERGENCY · {status}', { status: emergencyLabel(parts) }),
 });
 
+/** Clean trimmed string or null. */
+function cleanText(value) {
+  const s = String(value ?? '').trim();
+  return s || null;
+}
+
+/** Build the Subject Card view-model for a ridden aircraft. */
+function buildAircraftSubjectView(info) {
+  if (!info) return null;
+  const layerId = info.layerId === 'military' ? 'military' : 'flights';
+  const origin = cleanText(info.route?.origin?.code ?? info.origin);
+  const destination = cleanText(
+    info.route?.destination?.code ?? info.destination,
+  );
+  const verticalRateMps = Number.isFinite(info.verticalRateMps)
+    ? info.verticalRateMps
+    : null;
+  return {
+    kind: 'aircraft',
+    layerId,
+    callsign:
+      cleanText(info.callsign) ||
+      cleanText(info.registration) ||
+      cleanText(info.icao24) ||
+      t('AIRCRAFT'),
+    operator: cleanText(info.operator ?? info.airline),
+    typeName: cleanText(info.typeName),
+    typeCode: cleanText(info.typeCode),
+    registration: cleanText(info.registration),
+    icao24: cleanText(info.icao24),
+    squawk: cleanText(info.squawk),
+    origin,
+    destination,
+    verticalRateMps,
+  };
+}
+
+/** Build the Subject Card view-model for a ridden vessel. */
+function buildVesselSubjectView(info) {
+  if (!info) return null;
+  const flagRaw = cleanText(info.flag);
+  const countryCode = cleanText(info.countryCode);
+  const owner =
+    info.owner && (info.owner.countryCode || info.owner.label)
+      ? {
+          countryCode: cleanText(info.owner.countryCode),
+          label: cleanText(info.owner.label),
+        }
+      : countryCode
+        ? { countryCode, label: flagRaw }
+        : flagRaw
+          ? {
+              countryCode: /^[A-Za-z]{2}$/.test(flagRaw)
+                ? flagRaw.toUpperCase()
+                : null,
+              label: flagRaw,
+            }
+          : null;
+  const lengthM = Number.isFinite(info.lengthM)
+    ? info.lengthM
+    : Number.isFinite(info.length)
+      ? info.length
+      : null;
+  return {
+    kind: 'vessel',
+    id: cleanText(info.id),
+    name: cleanText(info.name) || cleanText(info.mmsi) || cleanText(info.id),
+    typeLabel: cleanText(info.typeLabel),
+    type: cleanText(info.type),
+    mmsi: cleanText(info.mmsi),
+    callsign: cleanText(info.callsign),
+    destination: cleanText(info.destination),
+    navStatus: cleanText(info.navStatus),
+    lengthM,
+    owner,
+  };
+}
+
+/** Publish aircraft/vessel Subject Card metadata only when its fields change. */
+function publishSubjectIfChanged(next) {
+  if (typeof this.publishSubject !== 'function') return;
+  const signature = next ? JSON.stringify(next) : '';
+  if (signature === this._subjectSignature) return;
+  this._subjectSignature = signature;
+  this.publishSubject(next);
+}
+
 /** Place a rim's ticks; a tick with no reading hides and keeps its place. */
 function placeRimTicks(ticks, readings, label) {
   ticks.forEach((tick, index) => {
@@ -235,6 +322,7 @@ function updateSubjectHud(info, nowMs, forceContext) {
   view.layer = provider.layerId;
   this.presentLook();
   this.publishInstrumentsView();
+  publishSubjectIfChanged.call(this, null);
   const route = this.routeView;
   route.kind = 'subject';
   route.title = hud.route?.title ?? '';
@@ -289,6 +377,7 @@ export function updateHud(
   }
   // The orbital view keeps its own HUD (CockpitOrbital).
   if (info?.kind === 'satellite') {
+    publishSubjectIfChanged.call(this, null);
     this.updateOrbitalHud(info, nowMs);
     return;
   }
@@ -375,6 +464,7 @@ export function updateHud(
   view.meta.emergency = info.emergency?.severity === 'emergency';
   view.layer = info.layerId || 'flights';
   this.publishInstrumentsView();
+  publishSubjectIfChanged.call(this, buildAircraftSubjectView(info));
   this.updateRoute(info);
   if (
     forceContext ||
@@ -393,8 +483,8 @@ export function updateHud(
 
 /**
  * Present the bridge readouts: speed and course over ground, true heading,
- * the vessel type and its assumed eye height. Contact navigation and Live
- * Signals stay aircraft-only, so the Contact card is withdrawn.
+ * the vessel type and its assumed eye height, plus the bridge radar and
+ * nearby Contact ring.
  */
 function updateVesselHud(info, nowMs, forceContext) {
   this.lastSubjectInfo = info;
@@ -469,6 +559,7 @@ function updateVesselHud(info, nowMs, forceContext) {
   // Reworded here too, so a language switch reaches the look readout.
   this.presentLook();
   this.publishInstrumentsView();
+  publishSubjectIfChanged.call(this, buildVesselSubjectView(info));
   updateVesselRoute.call(this, info);
   if (
     forceContext ||
@@ -482,13 +573,7 @@ function updateVesselHud(info, nowMs, forceContext) {
     this.updateLocalPosition(info);
     this.maybeRefreshRegionalBrief(info);
     this.updateRadar(info);
-    this.showContextCard(false);
-    this.pushCockpitSignal(
-      'context-status',
-      'info',
-      t('CONTACT NAVIGATION OFF'),
-      t('THE BRIDGE STAYS WITH THE SELECTED VESSEL'),
-    );
+    this.updateContext(info, heading);
   }
 }
 
