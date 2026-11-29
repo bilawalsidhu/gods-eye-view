@@ -130,7 +130,6 @@ body.recording-mode #intel-hud[data-hud-style] #hud-rec-dot {
   height: 0.95em;
   margin-inline-start: 5px;
   vertical-align: -0.12em;
-  animation: hud-summary-caret 1.1s steps(1, end) infinite;
 }
 
 /* Allow the 2-line brief to wrap inside its Scope OFF backing plate. */
