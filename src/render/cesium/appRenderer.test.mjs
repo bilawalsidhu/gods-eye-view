@@ -125,11 +125,11 @@ test('the plugin wraps the viewer it is given, behind the accessor only', async 
     signal: new AbortController().signal,
   });
   assert.equal(given.container, container);
-  assert.equal(given.creditContainer.id, 'cesium-credits');
+  assert.ok(given.creditContainer, 'off-DOM credit collector for Cesium');
   assert.deepEqual(
     doc.children,
-    [given.creditContainer],
-    'credits on the page',
+    [],
+    'Cesium credits stay off-DOM; unified CreditsView renders them',
   );
 
   assert.equal(renderer.id, 'cesium');
@@ -155,7 +155,11 @@ test('the plugin wraps the viewer it is given, behind the accessor only', async 
     undefined,
     'the map stacks switch through the globe port',
   );
-  assert.equal(hooks.ownCreditDisplay, true, 'Cesium shows its own credits');
+  assert.equal(
+    hooks.ownCreditDisplay,
+    false,
+    'application renders unified CreditsView',
+  );
   assert.equal(hooks.qaHandles.viewer, viewer, 'QA scripts read the viewer');
   assert.equal(hooks.engine.kind, 'cesium', 'the engine says what it is');
   assert.equal(hooks.engine.viewer, viewer, 'an application may draw with it');

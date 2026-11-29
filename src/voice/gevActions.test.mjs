@@ -9177,3 +9177,82 @@ test('AQI station concentrations can be filtered by pollutant', async () => {
   });
   assert.equal(result.count, 1);
 });
+
+// A place picked from the search box's suggestions: its kind and extent come
+// with its coordinates, and it is framed at its own scale rather than 250 m
+// over its point (street level wherever the basemap has no terrain).
+function pickedPlaceHarness() {
+  const flights = [];
+  const viewer = bindFakeCesiumCamera({
+    flights,
+    scene: {
+      globe: null,
+      canvas: {
+        clientWidth: 0,
+        clientHeight: 0,
+        addEventListener() {},
+        removeEventListener() {},
+      },
+    },
+    camera: {
+      positionCartographic: {
+        longitude: Cesium.Math.toRadians(-97.7431),
+        latitude: Cesium.Math.toRadians(30.2672),
+        height: 1200,
+      },
+      cancelFlight() {},
+      flyTo(options) {
+        flights.push(options);
+      },
+      flyToBoundingSphere(sphere, options) {
+        flights.push({ sphere, ...options });
+      },
+      lookAt() {},
+      lookAtTransform() {},
+    },
+  });
+  const runner = createGevActionRunner({
+    viewer,
+    dataManager: { layers: new Map(), getAll: () => [] },
+  });
+  return { viewer, flights, runner };
+}
+
+test('fly_to_location frames a picked city by its extent, not 250 m over its point', async () => {
+  const { flights, runner } = pickedPlaceHarness();
+  const result = await runner('fly_to_location', {
+    latitude: 53.4794892,
+    longitude: -2.2451148,
+    placeTypes: ['locality'],
+    extent: [-2.3199185, 53.5445923, -2.1468288, 53.3401044],
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.navigationMode, 'city-overview');
+  assert.equal(flights.length, 1);
+  const rectangle = flights[0].destination;
+  assert.ok(rectangle instanceof Cesium.Rectangle, 'a city frames its box');
+  assert.ok(Cesium.Math.toDegrees(rectangle.south) < 53.3401044);
+  assert.ok(Cesium.Math.toDegrees(rectangle.north) > 53.5445923);
+});
+
+test('fly_to_location flies a picked airport at its kind range; typed coordinates keep 250 m', async () => {
+  const airport = pickedPlaceHarness();
+  const flown = await airport.runner('fly_to_location', {
+    latitude: 51.4677522,
+    longitude: -0.4547893,
+    placeTypes: ['airport'],
+    extent: [-0.4943776, 51.4794056, -0.4151697, 51.4560987],
+  });
+  assert.equal(flown.ok, true);
+  assert.equal(flown.rangeM, 3000);
+  assert.equal(airport.flights[0].offset.range, 3000);
+
+  const typed = pickedPlaceHarness();
+  const spot = await typed.runner('fly_to_location', {
+    latitude: 30.27,
+    longitude: -97.74,
+  });
+  assert.equal(spot.rangeM, 250);
+  assert.equal(spot.navigationMode, 'close-coordinate');
+  assert.equal(typed.flights[0].offset.range, 250);
+});

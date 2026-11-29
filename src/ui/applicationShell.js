@@ -33,7 +33,11 @@ import { LocationNavigation } from './locationNavigation.js';
 import { bindCameraOrientationControls } from './cameraOrientationControls.js';
 import { createMapSourceControls } from './mapSource.js';
 import { STYLES } from './effects.js';
-import { isHudLayout, isLegacySonarHudLayout } from '../hudLayouts.js';
+import {
+  isHudLayout,
+  isHudStyle,
+  isLegacySonarHudLayout,
+} from '../hudLayouts.js';
 import {
   getCyberSonarControlState,
   setCyberSonarControls,
@@ -679,6 +683,7 @@ export class StyleManager extends ShellFacade {
         _setSharpenEnabled: (...args) => this._setSharpenEnabled(...args),
         _setSharpenIntensity: (...args) => this._setSharpenIntensity(...args),
         _setHudVariant: (...args) => this._setHudVariant(...args),
+        _setHudStyle: (...args) => this._setHudStyle(...args),
         _setCyberSonarEnabled: (...args) => this._setCyberSonarEnabled(...args),
         _setCyberSonarSetting: (...args) => this._setCyberSonarSetting(...args),
         _setDetectionDensity: (...args) => this._setDetectionDensity(...args),
@@ -1557,6 +1562,33 @@ export class StyleManager extends ShellFacade {
   }
 
   /**
+   * Switch the HUD visual style theme (`'dual-reg'`, `'vault'`, `'dual-bezel'`, `'classic'`).
+   * @param {string} styleName
+   * @returns {{ok: boolean, style?: string, visible?: boolean, error?: string}}
+   */
+  setHudStyle(styleName) {
+    const style = String(styleName ?? '').toLowerCase();
+    if (!isHudStyle(style)) {
+      return { ok: false, error: `Unknown HUD style: ${styleName}` };
+    }
+    this._setHudStyle(style);
+    return {
+      ok: true,
+      style: this.hud?.getHudStyle?.() ?? style,
+      visible: !!this.hud?.visible,
+    };
+  }
+
+  /**
+   * Set or clear optional host-supplied HUD identity banner lines.
+   * @param {{classification?: string|null, system?: string|null, accent?: boolean}|null} [identity]
+   */
+  setHudIdentity(identity = null) {
+    this.hud?.setIdentity?.(identity);
+    return this.hud?.getIdentity?.() ?? null;
+  }
+
+  /**
    * Full control-state snapshot — single source for voice read-back so the
    * agent confirms from the same state it acted on.
    * @returns {object} Current style/stack/HUD/detection/post-processing state.
@@ -1568,6 +1600,7 @@ export class StyleManager extends ShellFacade {
       hud: {
         visible: !!this.hud?.visible,
         layout: this.hud?.getVariant?.() || null,
+        style: this.hud?.getHudStyle?.() || null,
         sonar: getCyberSonarControlState(globalThis.document, {
           hudActive: this.hud ? !!this.hud.visible : undefined,
         }),

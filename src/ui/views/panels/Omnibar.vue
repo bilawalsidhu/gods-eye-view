@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, watch }
 import { storeToRefs } from 'pinia';
 import { getLocale, t, tn } from '../../../i18n/index.js';
 import { EXCLUSIVE_SURFACE_CLASSES } from '../../../exclusiveSurfaces.js';
-import { createOmnibar, drawAsked, escapeRegExp, readLine, VILLAGES } from '../../omnibarRows.js';
+import { CALLSIGN, createOmnibar, drawAsked, escapeRegExp, readLine, VILLAGES } from '../../omnibarRows.js';
 import { lookupMatches } from '../../entityLookup.js';
 import { FEATURE_GUIDES, layerGuide, layerSettingsGuide, startGuide } from '../../omnibarGuide.js';
 import { citiesInRegion, createPlaceSuggester, inExtent, minPlaceChars } from '../../../search/placeSuggestions.js';
@@ -189,6 +189,10 @@ const found = ref([]);
 const foundFor = ref('');
 let foundAbort = null;
 let foundTimer = null;
+// Settles when the lookup of the line typed answers, fails or gives way to
+// an edit: what Enter waits on for a code (see enterAfterLookup).
+let foundPending = null;
+let foundSettle = null;
 /** Whether the line goes to the host's lookup. */
 const asksHost = (text) => typeof controls.value?.lookupEntities === 'function' && !voiceOn.value && Boolean(reader.value.lookupQuery(text));
 watch(query, (value) => {
@@ -196,11 +200,17 @@ watch(query, (value) => {
   clearTimeout(foundTimer);
   foundAbort?.abort();
   foundAbort = null;
+  foundSettle?.();
+  foundSettle = null;
+  foundPending = null;
   if (!asksHost(text)) {
     found.value = [];
     foundFor.value = '';
     return;
   }
+  let settle;
+  foundPending = new Promise((resolve) => (settle = resolve));
+  foundSettle = settle;
   foundTimer = setTimeout(async () => {
     const controller = new AbortController();
     foundAbort = controller;
@@ -213,13 +223,50 @@ watch(query, (value) => {
       foundFor.value = text;
     } catch {
       if (!controller.signal.aborted) found.value = [];
+    } finally {
+      settle();
     }
   }, 250);
 });
 onBeforeUnmount(() => {
   clearTimeout(foundTimer);
   foundAbort?.abort();
+  foundSettle?.();
 });
+
+/** The longest Enter waits for the lookup of a code typed (see enterAfterLookup). */
+const LOOKUP_ENTER_WAIT_MS = 3000;
+/**
+ * Whether Enter waits for the host's lookup before running a row: the line
+ * is a callsign, flight number or tail number ("BA117", "N26909") whose
+ * lookup has yet to answer, and no row was chosen with the keyboard. Only
+ * the lookup can say what such a line is.
+ */
+function waitsForLookup() {
+  const text = query.value.trim();
+  return (
+    !navigated.value &&
+    foundPending !== null &&
+    foundFor.value !== text &&
+    CALLSIGN.test(text.replace(/\s+/g, ''))
+  );
+}
+/** Enter on a code: runs the default row once the lookup answers (or after
+ *  LOOKUP_ENTER_WAIT_MS), unless the line changed meanwhile. */
+async function enterAfterLookup() {
+  const text = query.value.trim();
+  const pending = foundPending;
+  busy.value = true;
+  let timer;
+  await Promise.race([pending, new Promise((resolve) => (timer = setTimeout(resolve, LOOKUP_ENTER_WAIT_MS)))]);
+  clearTimeout(timer);
+  // An edit cleared busy and stands; a closed field runs nothing.
+  if (query.value.trim() !== text) return;
+  busy.value = false;
+  if (!open.value) return;
+  await nextTick();
+  if (query.value.trim() === text && !navigated.value) choose(items.value[active.value], { viaKey: true });
+}
 
 // ── Place strip ──────────────────────────────────────────────────────
 // When the text names a place, a row of chips under the field offers
@@ -241,15 +288,24 @@ function readRecent() {
 }
 
 /**
+ * What frames a looked-up place at its own scale when flown to: its kind and
+ * extent, as fly_to_location reads them. Typed coordinates have neither.
+ */
+function framingOf({ types, extent } = {}) {
+  if (!Array.isArray(types)) return {};
+  return { placeTypes: types, ...(Array.isArray(extent) && { extent }) };
+}
+
+/**
  * Keep a place you went to, newest first, for the strip, with where its
  * name came from (`photon`: OpenStreetMap data, `wikidata`: the bundled
  * packs), so its chip later shows that credit.
  */
-function rememberPlace({ id, name, latitude, longitude, source }) {
+function rememberPlace({ id, name, latitude, longitude, placeTypes, extent, source }) {
   if (!name || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
   try {
     const list = readRecent().filter((place) => placeKey(place) !== placeKey({ id, name, latitude, longitude }));
-    list.unshift({ ...(id && { id }), name, latitude, longitude, ...(source && { source }) });
+    list.unshift({ ...(id && { id }), name, latitude, longitude, ...framingOf({ types: placeTypes, extent }), ...(source && { source }) });
     globalThis.localStorage?.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 20)));
     recentRevision.value++;
   } catch {
@@ -438,8 +494,8 @@ const strip = computed(() => {
  * coordinates go: with its name, "Paris, Texas" would fly to the city
  * preset Paris.
  */
-async function goTo({ latitude, longitude }) {
-  if (runner.value) return settled(await runner.value('fly_to_location', { latitude, longitude }));
+async function goTo({ latitude, longitude, placeTypes, extent }) {
+  if (runner.value) return settled(await runner.value('fly_to_location', { latitude, longitude, ...framingOf({ types: placeTypes, extent }) }));
   const location = locationStore.controls;
   if (!location || location.destroyed) throw new Error();
   searchedFor.value = query.value;
@@ -890,8 +946,9 @@ async function choose(item, { viaKey = false } = {}) {
     else if (item.kind === 'count-show' || item.kind === 'place') {
       const { coords, place } = item;
       if (coords && runner.value) {
-        // The coordinates alone: a name would win over them (see goTo).
-        if (!settled(await runner.value('fly_to_location', { ...coords }))) return;
+        // The coordinates alone: a name would win over them (see goTo). A
+        // looked-up place's kind and extent frame it at its own scale.
+        if (!settled(await runner.value('fly_to_location', { ...coords, ...framingOf(item) }))) return;
       } else {
         const location = locationStore.controls;
         if (!location || location.destroyed) throw new Error();
@@ -902,7 +959,7 @@ async function choose(item, { viaKey = false } = {}) {
         if (result !== true || locationView.value?.searchOrigin !== 'omnibar' || searchError.value) return;
       }
       // A typed spot is the user's own; a looked-up place keeps its source.
-      if (coords && item.kind === 'place') rememberPlace({ name: place, ...coords, source: item.source || 'typed' });
+      if (coords && item.kind === 'place') rememberPlace({ name: place, ...coords, ...framingOf(item), source: item.source || 'typed' });
     } else if (item.kind === 'layer') {
       if (!controls.value) throw new Error();
       // A layer already as asked ("show flights" with Flights on) is left alone.
@@ -1016,6 +1073,7 @@ function onKeydown(event) {
     // flight; an edited line (which clears busy) runs.
     if (event.repeat || busy.value) return;
     if (inStrip.value && chips[chipIndex.value]) chooseChip(chips[chipIndex.value], { viaKey: true });
+    else if (waitsForLookup()) enterAfterLookup();
     else choose(items.value[active.value], { viaKey: true });
   } else if (event.key === 'Escape' && !showResults.value && !query.value.trim()) {
     // An empty, closed field lets go, so the app's own keys work again.

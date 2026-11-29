@@ -160,19 +160,6 @@ export function sensorSwathZoom(altitudeM, sensorSwathKm, aspect, maxZoom) {
 }
 
 /**
- * How much of the view's width a sensor swath covers, for the strip drawn
- * to scale in the reticle: 0..1, 1 when the swath fills the view or more.
- * @param {number|null|undefined} sensorSwathKm
- * @param {number|null|undefined} viewKm The view's current ground width.
- * @returns {number|null} Null without both widths.
- */
-export function sensorStripFraction(sensorSwathKm, viewKm) {
-  if (!Number.isFinite(sensorSwathKm) || sensorSwathKm <= 0) return null;
-  if (!Number.isFinite(viewKm) || viewKm <= 0) return null;
-  return Math.min(1, sensorSwathKm / viewKm);
-}
-
-/**
  * Angular radius of the Earth's disk seen from an altitude, radians.
  * @param {number} altitudeM Height above the mean sphere, metres.
  * @returns {number} Half-angle from nadir to the limb (π/2 at the surface).

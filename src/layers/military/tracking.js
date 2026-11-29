@@ -60,6 +60,7 @@ import {
 } from '../../data/trailContinuity.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
 import { entityRecord } from '../../data/entityRecords.js';
+import { isStationClass } from '../../data/aircraftClass.js';
 
 /**
  * The icao a click's hit carries (`event.hit`, the contract's `Hit`): a
@@ -322,7 +323,10 @@ export function createTracking({
   function _trackedIconColor() {
     const icao24 = flightState._trackedIcao;
     const color = parts.rendering._fleetBillboardColor(icao24);
-    if (parts.rendering._modelOwnsVisual(icao24))
+    if (
+      parts.rendering._modelOwnsVisual(icao24) &&
+      !parts.rendering._trackedDissolveActive?.(icao24)
+    )
       return trackedIconColor(color, 0);
     return _trackedStaleCue(icao24).dimmed
       ? trackedIconColor(color, STALE_ALPHA)
@@ -482,7 +486,9 @@ export function createTracking({
   function _resetTrackedSelectionState() {
     flightState._trackedModelEligible = Boolean(
       flightState._trackedIcao &&
-      flightState._models?.has(flightState._trackedIcao),
+      (parts.models?._isFleetModelActive
+        ? parts.models._isFleetModelActive(flightState._trackedIcao)
+        : flightState._models?.has(flightState._trackedIcao)),
     );
     flightState._trackedModelFailIcao = null;
     flightState._trackedModelFailCount = 0;
@@ -1131,6 +1137,9 @@ export function createTracking({
       image: _trackedBillboardLook().image,
       imageLod: _trackedBillboardLook().imageLod,
       sprite,
+      trueSizeM: () => _trackedBillboardLook().trueSizeM ?? 0,
+      tintToModel: () => parts.icons._fleetTintToModel?.(icao24) ?? false,
+      dissolve: () => parts.rendering._trackedIconDissolve?.(icao24),
       position: getTrackedPosition,
       // Its own colour (faded while stale) when the billboard is the visual (zoomed out, 3D off,
       // or model still loading); transparent once the tracked model is actually up (ready + shown).
@@ -1150,7 +1159,7 @@ export function createTracking({
         if (!tracked || !pos || !flightState._viewer)
           return flightState._lastTrackedRotation;
         // A ground station's mast stands upright.
-        if (tracked.klass === 'station') return 0;
+        if (isStationClass(tracked.klass)) return 0;
         const projected = courseScreenRotation(
           _pose(),
           pos,
