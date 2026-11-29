@@ -658,6 +658,87 @@ async function main() {
       await step(
         'a line selects its sequence, and a cone opens its photo with a caption',
         async () => {
+          console.log(
+            'DIAG probe ' +
+              JSON.stringify(
+                await page.evaluate(async () => {
+                  const out = {
+                    frames: 0,
+                    longTasks: 0,
+                    longMs: 0,
+                    mut: 0,
+                    byTarget: {},
+                    trans: 0,
+                    animIter: 0,
+                    picks: 0,
+                    pickMs: 0,
+                  };
+                  const key = (n) =>
+                    n.id
+                      ? '#' + n.id
+                      : n.className?.toString?.().slice(0, 30) || n.nodeName;
+                  const po = new PerformanceObserver((l) => {
+                    for (const e of l.getEntries()) {
+                      out.longTasks++;
+                      out.longMs += e.duration;
+                    }
+                  });
+                  try {
+                    po.observe({ type: 'longtask', buffered: false });
+                  } catch {}
+                  const mo = new MutationObserver((rs) => {
+                    for (const r of rs) {
+                      out.mut++;
+                      const k =
+                        key(r.target) + ':' + (r.attributeName || r.type);
+                      out.byTarget[k] = (out.byTarget[k] || 0) + 1;
+                    }
+                  });
+                  mo.observe(document.body, {
+                    subtree: true,
+                    attributes: true,
+                    childList: true,
+                    characterData: true,
+                  });
+                  const t = () => out.trans++;
+                  const a = () => out.animIter++;
+                  document.addEventListener('transitionend', t, true);
+                  document.addEventListener('animationiteration', a, true);
+                  let run = true;
+                  const tick = () => {
+                    if (!run) return;
+                    out.frames++;
+                    requestAnimationFrame(tick);
+                  };
+                  requestAnimationFrame(tick);
+                  await new Promise((r) => setTimeout(r, 5000));
+                  const { scene } = window.__godsEyeView.viewer;
+                  const rect = scene.canvas.getBoundingClientRect();
+                  const t0 = performance.now();
+                  for (let i = 0; i < 20; i++) {
+                    scene.pick({
+                      x: 20 + i * 30,
+                      y: Math.round(rect.height / 2),
+                    });
+                    out.picks++;
+                  }
+                  out.pickMs = Math.round((performance.now() - t0) / 20);
+                  run = false;
+                  po.disconnect();
+                  mo.disconnect();
+                  document.removeEventListener('transitionend', t, true);
+                  document.removeEventListener('animationiteration', a, true);
+                  out.longMs = Math.round(out.longMs);
+                  out.byTarget = Object.fromEntries(
+                    Object.entries(out.byTarget)
+                      .sort((x, y) => y[1] - x[1])
+                      .slice(0, 12),
+                  );
+                  out.canvas = { w: rect.width, h: rect.height };
+                  return out;
+                }),
+              ),
+          );
           // Fixtures answer lookups for the photo sequence only.
           const line = await findPickUntil(
             page,
