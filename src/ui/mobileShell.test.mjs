@@ -633,8 +633,11 @@ test('the phone shell keeps the required attribution visible', () => {
   const idleCredit = rule(
     'body.mobile-shell:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view) #cesium-credits',
   );
-  // The dock (omnibar-dock.css, 56px tall) floats over the tab bar, rising
-  // over the World Timeline as the credit line does.
+  const idleUnifiedCredit = rule(
+    'body.mobile-shell:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view) #gev-credits',
+  );
+  // The dock (omnibar-dock.css, 56px tall) floats over the tab bar and the
+  // unified attribution footer band, rising over the World Timeline together.
   const floor = Number(
     /--omnibar-dock-bottom: calc\(var\(--mobile-tab-space\) \+ (\d+)px\);/.exec(
       css,
@@ -644,8 +647,17 @@ test('the phone shell keeps the required attribution visible', () => {
     css,
     /--omnibar-dock-raised: max\(calc\(var\(--omnibar-dock-bottom\) \+ var\(--world-timeline-lift, 0px\)\),/,
   );
-  // Idle: the credit line clears the dock, which clears the tab bar.
+  // Idle: unified attribution (#gev-credits) sits cleanly inside the footer
+  // band beneath the dock with Google's >=5dp bottom and >=10dp top clear
+  // space; legacy #cesium-credits clears above the dock.
   assert.ok(floor > 0);
+  assert.ok(lift(idleUnifiedCredit) >= 5);
+  assert.ok(lift(idleUnifiedCredit) + 16 + 10 <= floor);
+  assert.match(idleUnifiedCredit, /\) !important;/);
+  assert.doesNotMatch(
+    idleUnifiedCredit,
+    /display:\s*none|visibility:\s*hidden|opacity:\s*0|scale:/,
+  );
   assert.ok(lift(idleCredit) >= floor + 56 + 6);
   // It must beat the dock's :has() placements, so the offset is !important.
   assert.match(idleCredit, /\) !important;/);
@@ -663,12 +675,27 @@ test('the phone shell keeps the required attribution visible', () => {
   );
   assert.match(idleCredit, /max-width: none !important;/);
   assert.match(idleCredit, /scale: 0\.8;/);
+  // Keyboard open: unified attribution lifts above the raised Omnibar dock.
+  const keyboardCredit = rule(
+    'body.mobile-shell.mobile-keyboard-open:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view) #gev-credits',
+  );
+  assert.match(
+    keyboardCredit,
+    /bottom: calc\(var\(--omnibar-dock-raised,.+\) \+ 56px \+ 6px\) !important;/,
+  );
   // Open sheet: above everything the sheet covers, drawn above the sheets.
   const sheetCredit = rule(
     'body.mobile-shell[data-mobile-sheet]:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view) #cesium-credits',
   );
+  const sheetUnifiedCredit = rule(
+    'body.mobile-shell[data-mobile-sheet]:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view) #gev-credits',
+  );
   assert.match(
     sheetCredit,
+    /bottom: calc\(var\(--mobile-sheet-cover, 0px\) \+ 6px\) !important;/,
+  );
+  assert.match(
+    sheetUnifiedCredit,
     /bottom: calc\(var\(--mobile-sheet-cover, 0px\) \+ 6px\) !important;/,
   );
   // An open sheet puts the dock away rather than covering or crowding it.
@@ -680,6 +707,7 @@ test('the phone shell keeps the required attribution visible', () => {
     "body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack",
   );
   assert.ok(z(sheetCredit) > z(railSheet));
+  assert.ok(z(sheetUnifiedCredit) > z(railSheet));
 });
 
 function touchEvent(

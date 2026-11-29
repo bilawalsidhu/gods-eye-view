@@ -18,6 +18,13 @@ const C = VIEW / 2;
 /** Raster size of every vessel sprite (px): sharp at its largest drawn size. */
 export const VESSEL_SPRITE_PX = 64;
 
+/**
+ * Fraction of the 96-unit SVG square spanned by every vessel hull from bow
+ * (`y = -43`) to stern (`y = +43`). Dividing a ship's real length (m) by this
+ * gives the quad world diameter (`trueSizeM`) that matches the 3D hull 1:1.
+ */
+export const VESSEL_SPRITE_HULL_FILL = 86 / VIEW;
+
 /** The hull edge: dark so a light tint still reads on light ground. */
 const EDGE =
   'stroke="rgba(4,18,24,0.9)" stroke-width="2.1" stroke-linejoin="round"';

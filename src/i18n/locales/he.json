@@ -4651,5 +4651,16 @@
   "The spy-satellite simulator: circular scope, tactical HUD, and FLIR/NVG looks. For exploring.": "סימולטור לוויין הריגול: תצוגה עגולה, תצוגה עילית טקטית ומצבי FLIR/NVG. לחקירה וגילוי.",
   "Tactical HUD": "תצוגה עילית טקטית",
   "FLIR, NVG & CRT": "FLIR, NVG ו-CRT",
-  "ENTER KEYHOLE": "כניסה לתצוגת העינית"
+  "ENTER KEYHOLE": "כניסה לתצוגת העינית",
+  "Map & Data Sources": "מקורות מפה ונתונים",
+  "On the map now": "על המפה כעת",
+  "All sources": "כל המקורות",
+  "No active map or layer sources in this view.": "אין מקורות מפה או שכבות פעילים בתצוגה זו.",
+  "REPLAY": "שידור חוזר",
+  "Style": "סגנון",
+  "HUD style": "סגנון ה-HUD",
+  "Dual Reg": "סימון כפול",
+  "Vault": "כספת",
+  "Dual Bezel": "מסגרת כפולה",
+  "Classic": "קלאסי"
 }

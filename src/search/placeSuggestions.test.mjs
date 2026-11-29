@@ -45,6 +45,7 @@ test('Photon suggestions keep distinct valid candidates and their region bounds'
       name: 'Texas',
       detail: 'United States',
       type: 'state',
+      types: ['administrative_area_level_1'],
       latitude: 31,
       longitude: -99,
       state: null,

@@ -168,6 +168,7 @@ function createAtlas() {
       console.warn(
         `[iconAtlas] Icon failed to load: ${entry.url.slice(0, 80)}`,
       );
+      for (const listener of listeners) listener();
     };
     image.src = entry.url;
   }
