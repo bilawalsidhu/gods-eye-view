@@ -66,17 +66,17 @@ const NORMAL_SCALE_BY_DISTANCE = Object.freeze({
 const classScaleCurve = (nearValue) =>
   Object.freeze({ near: 1000, nearValue, far: 8000000, farValue: 0.5 });
 const CLASS_SCALE_BY_DISTANCE = Object.freeze({
-  quadjet: classScaleCurve(1.9),
-  widebody: classScaleCurve(1.85),
-  airliner: classScaleCurve(1.5),
-  turboprop: classScaleCurve(1.35),
-  bizjet: classScaleCurve(1.2),
-  uav: classScaleCurve(1.2),
-  fastjet: classScaleCurve(1.2),
-  glider: classScaleCurve(1.15),
-  helicopter: classScaleCurve(1.15),
-  light: classScaleCurve(1.0),
-  vehicle: classScaleCurve(0.7),
+  quadjet: classScaleCurve(2.0),
+  widebody: classScaleCurve(1.95),
+  airliner: classScaleCurve(1.7),
+  turboprop: classScaleCurve(1.55),
+  bizjet: classScaleCurve(1.4),
+  uav: classScaleCurve(1.4),
+  fastjet: classScaleCurve(1.4),
+  glider: classScaleCurve(1.35),
+  helicopter: classScaleCurve(1.35),
+  light: classScaleCurve(1.25),
+  vehicle: classScaleCurve(0.9),
   station: classScaleCurve(1.05),
 });
 const COCKPIT_SCALE_BY_DISTANCE = Object.freeze({

@@ -8,6 +8,7 @@ import {
 import { poseSignature } from '../../render/camera/poseSignature.js';
 import { heightsOf } from '../../queries/heights.js';
 import { fromDegreesInto } from '../../geo/ellipsoid.js';
+import { liftedForHorizonInto } from '../../geo/horizon.js';
 import { Vec3 } from '../../geo/vector.js';
 import { viewPlanes } from '../../geo/frustum.js';
 import { perspectiveCourseRotation } from '../../data/screenRotation.js';
@@ -1027,14 +1028,18 @@ export function createRendering({ state, services, parts }) {
       }
       item.position = entry.marker.position;
       item.headingDeg = Number.isFinite(entry.courseDeg) ? entry.courseDeg : 0;
-      // Angular handoff from the 20 px round badge: swap when the vehicle's
-      // real length equals the badge diameter (add 20 / keep 16 / prewarm 12),
-      // keeping the badge fixed-size (no smooth-max) and models strictly 1.0x.
-      item.trueSizeM = item.spec?.length > 0 ? item.spec.length : 0;
+      // Angular handoff from the round badge: base eligibility on width-clamped
+      // size (`min(length, 6 * beam)`) so long subway trains wait until their
+      // hull is ~4 px wide (~660 m) instead of swapping to a 0.5 px hairline at
+      // 5 km, while keeping the badge fixed-size and models strictly 1.0x.
+      const lengthM = item.spec?.length > 0 ? item.spec.length : 0;
+      const beamM = item.spec?.beam > 0 ? item.spec.beam : 0;
+      item.trueSizeM =
+        lengthM > 0 ? (beamM > 0 ? Math.min(lengthM, 6 * beamM) : lengthM) : 0;
       item.symPx = MARKER_PIXEL_SIZE;
-      item.addPx = MARKER_PIXEL_SIZE;
-      item.keepPx = 16;
-      item.prewarmPx = 12;
+      item.addPx = 24;
+      item.keepPx = 19;
+      item.prewarmPx = 14;
       item.matchSpriteScale = false;
       item.dissolveMs = MODEL_DISSOLVE_SHAPE_CHANGE_MS;
       // A vehicle a first-person view rides draws no model: the camera is
@@ -1084,6 +1089,7 @@ export function createRendering({ state, services, parts }) {
   }
 
   const candidatePosition = { x: 0, y: 0, z: 0 };
+  const horizonCandidate = { x: 0, y: 0, z: 0 };
   /** Visibility work runs off the frame path, coalesced at four sweeps/second. */
   function requestVisibility() {
     state._visibilityDirty = true;
@@ -1134,7 +1140,10 @@ export function createRendering({ state, services, parts }) {
       // view. The current frustum is authoritative; the horizon still rejects
       // the far side when the rectangle is missing or stale.
       const bounds = vehicleNearView(state._viewBounds, entry);
-      const horizon = !(query?.isOccluded(center) ?? false);
+      const horizon = !(
+        query?.isOccluded(liftedForHorizonInto(center, horizonCandidate)) ??
+        false
+      );
       let inFrustum = true;
       if (planes) {
         for (let i = 0; i < planes.length; i++) {

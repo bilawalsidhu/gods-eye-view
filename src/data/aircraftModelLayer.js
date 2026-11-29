@@ -62,18 +62,18 @@ function rgba(color) {
 }
 
 /**
- * Whether `point` is inside the eye's view cone (`pose`), a metre's slack:
- * the camera's culling volume against a one-metre sphere.
+ * Whether `point` is inside the eye's view cone (`pose`), with `slack` metres
+ * of margin.
  */
-function inView(pose, point) {
+function inView(pose, point, slack = 1) {
   const v = sub(point, pose.position);
   const depth = dot(v, pose.direction);
-  if (depth < -1) return false;
+  if (depth < -slack) return false;
   const tanY = Math.tan(pose.fovy / 2);
   const tanX = tanY * pose.aspectRatio;
   return (
-    Math.abs(dot(v, pose.right)) <= Math.max(0, depth) * tanX + 1 &&
-    Math.abs(dot(v, pose.up)) <= Math.max(0, depth) * tanY + 1
+    Math.abs(dot(v, pose.right)) <= Math.max(0, depth) * tanX + slack &&
+    Math.abs(dot(v, pose.up)) <= Math.max(0, depth) * tanY + slack
   );
 }
 
@@ -262,10 +262,17 @@ export function createAircraftModels({
   function _viewport() {
     const renderer = rendererOf(state._viewer);
     const canvas = renderer?.canvas;
+    const rawRatio = renderer?.quality?.get?.()?.pixelRatio;
+    const pixelRatio =
+      Number.isFinite(rawRatio) && rawRatio > 0
+        ? rawRatio
+        : canvas?.height > 0 && canvas?.clientHeight > 0
+          ? canvas.height / canvas.clientHeight
+          : 1;
     return {
       width: Number(canvas?.clientWidth) || 0,
       height: Number(canvas?.clientHeight) || 0,
-      pixelRatio: renderer?.quality?.get?.()?.pixelRatio ?? 1,
+      pixelRatio,
     };
   }
 
@@ -620,14 +627,14 @@ export function createAircraftModels({
       : 20;
     const symPx =
       basePx * (item.scale ?? 1) * iconNearFarScale(item.scaleByDistance, d);
-    return quantizeMinPx(
-      iconModelMatchMinPixelSize({
-        symPx,
-        truePx,
-        trueSizeM,
-        modelDiameterM: 2 * spec.nativeRadiusM * (spec.scale || 1),
-      }),
-    );
+    const cssPx = iconModelMatchMinPixelSize({
+      symPx,
+      truePx,
+      trueSizeM,
+      modelDiameterM: 2 * spec.nativeRadiusM * (spec.scale || 1),
+    });
+    const ratio = viewport.pixelRatio > 0 ? viewport.pixelRatio : 1;
+    return quantizeMinPx(cssPx * ratio);
   }
 
   /**
@@ -1567,7 +1574,7 @@ export function createAircraftModels({
         cand.push([icao, metric, inView(pose, position), -d2]);
       } else {
         const d = Math.sqrt(d2);
-        const visible = inView(pose, position);
+        const visible = inView(pose, position, Math.max(1, trueSizeM * 0.5));
         const mpp = visible
           ? cssMetersPerPixel(pose, position, viewport.height) ||
             (d > 0 ? (2 * d * tanHalfFovy) / viewport.height : Number.NaN)

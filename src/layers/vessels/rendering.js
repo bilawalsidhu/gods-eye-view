@@ -77,6 +77,13 @@ const HIDDEN_FOLLOW_MS = 250;
 
 /** A vessel or aid sprite's drawn size before its scale (CSS px). */
 const SHIP_ICON_PX = 32;
+/** Gentle distance-based scale curve so zoomed-out vessels stay balanced against airliners. */
+const VESSEL_SCALE_BY_DISTANCE = Object.freeze({
+  near: 1000,
+  nearValue: 1.0,
+  far: 8_000_000,
+  farValue: 0.55,
+});
 
 let instances = 0;
 
@@ -486,6 +493,7 @@ export function createRendering({
       // Tinted by type; selection changes neither the colour nor the size.
       color: shipTint(record),
       scale: shipScale(record),
+      scaleByDistance: VESSEL_SCALE_BY_DISTANCE,
       // An aid's buoy stands upright on screen; a vessel turns with course.
       rotationMode: aid ? 'screen' : 'course',
       rotation: 0,
@@ -682,6 +690,7 @@ export function createRendering({
     item.headingDeg = item.spec?.fixed ? 0 : vesselCourseDeg(record);
     item.trueSizeM = vesselTrueSizeM(record, item.spec, { force: true });
     item.symPx = SHIP_ICON_PX * shipScale(record);
+    item.symScaleCurve = VESSEL_SCALE_BY_DISTANCE;
     item.show = record.id !== state.cockpitSubjectId && seenYet(record);
     return item;
   }

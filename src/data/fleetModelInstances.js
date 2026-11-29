@@ -4,6 +4,7 @@ import {
   iconDissolveReverse,
   iconModelHandoffThresholds,
   iconModelMatchMinPixelSize,
+  iconNearFarScale,
   iconTrueSizePx,
   MODEL_DISSOLVE_MS,
 } from './iconTrueSize.js';
@@ -17,12 +18,17 @@ import { AIRCRAFT_ENVIRONMENT_MAP_OPTIONS } from './aircraftModelLighting.js';
 import { fleetModelSet, fleetPartTable } from './fleetModels.js';
 import { findCamera, findDraw, rendererOf } from '../render/rendererOf.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
-import { horizonFrom } from '../geo/horizon.js';
+import {
+  horizonFrom,
+  liftedForHorizon,
+  liftedForHorizonInto,
+} from '../geo/horizon.js';
 import {
   distanceSquared,
   dot,
   RADIANS_PER_DEGREE,
   sub,
+  vec,
 } from '../geo/vector.js';
 
 /**
@@ -45,20 +51,23 @@ const RETRY_MS = 5000;
 const WHITE = Object.freeze([1, 1, 1, 1]);
 
 /**
- * Whether `point` is inside the eye's view cone (`pose`), a metre's slack.
+ * Whether `point` is inside the eye's view cone (`pose`), with `slack` metres
+ * of margin (at least half the vehicle's length so large hulls stay in view
+ * while their centre passes the viewport edge).
  * @param {object} pose The camera port's pose.
  * @param {{x:number,y:number,z:number}} point
+ * @param {number} [slack=1]
  * @returns {boolean}
  */
-function inView(pose, point) {
+function inView(pose, point, slack = 1) {
   const v = sub(point, pose.position);
   const depth = dot(v, pose.direction);
-  if (depth < -1) return false;
+  if (depth < -slack) return false;
   const tanY = Math.tan(pose.fovy / 2);
   const tanX = tanY * pose.aspectRatio;
   return (
-    Math.abs(dot(v, pose.right)) <= Math.max(0, depth) * tanX + 1 &&
-    Math.abs(dot(v, pose.up)) <= Math.max(0, depth) * tanY + 1
+    Math.abs(dot(v, pose.right)) <= Math.max(0, depth) * tanX + slack &&
+    Math.abs(dot(v, pose.up)) <= Math.max(0, depth) * tanY + slack
   );
 }
 
@@ -285,13 +294,31 @@ export function createFleetModelLayer({
     if (writes.length) warmupSet.upsert(writes);
   }
 
-  function thresholdsFor(item) {
-    const base = iconModelHandoffThresholds(item.symPx ?? 22);
+  function symPxAt(item, distanceM) {
+    const base = item.symPx ?? 22;
+    return item.symScaleCurve
+      ? base * iconNearFarScale(item.symScaleCurve, distanceM)
+      : base;
+  }
+
+  function thresholdsFor(item, distanceM) {
+    const base = iconModelHandoffThresholds(symPxAt(item, distanceM));
     return {
       prewarmPx: item.prewarmPx ?? base.prewarmPx,
       addPx: item.addPx ?? base.addPx,
       keepPx: item.keepPx ?? base.keepPx,
     };
+  }
+
+  function drawingPixelRatio() {
+    const renderer = rendererOf(viewer);
+    const qualityRatio = renderer?.quality?.get?.()?.pixelRatio;
+    if (Number.isFinite(qualityRatio) && qualityRatio > 0) return qualityRatio;
+    const canvas = renderer?.canvas;
+    if (canvas?.height > 0 && canvas?.clientHeight > 0) {
+      return canvas.height / canvas.clientHeight;
+    }
+    return 1;
   }
 
   function refreshEligibility(items, prefs, eye) {
@@ -309,7 +336,11 @@ export function createFleetModelLayer({
       const distanceSq = distanceSquared(eye.position, item.position);
       if (useAngular && item.trueSizeM > 0) {
         const d = Math.sqrt(distanceSq);
-        const visible = inView(eye, item.position);
+        const visible = inView(
+          eye,
+          item.position,
+          Math.max(1, item.trueSizeM * 0.5),
+        );
         const mpp = visible
           ? cssMetersPerPixel(eye, item.position, viewportHeight) ||
             (d > 0 ? (2 * d * tanHalfFovy) / viewportHeight : Number.NaN)
@@ -318,7 +349,7 @@ export function createFleetModelLayer({
             : Number.NaN;
         const truePx = iconTrueSizePx(item.trueSizeM, mpp);
         if (!(truePx > 0)) continue;
-        const { prewarmPx, addPx, keepPx } = thresholdsFor(item);
+        const { prewarmPx, addPx, keepPx } = thresholdsFor(item, d);
         if (truePx < prewarmPx) continue;
         if (truePx >= keepPx) {
           candidates.push([id, truePx >= addPx ? 0 : 2, visible, truePx]);
@@ -539,7 +570,13 @@ export function createFleetModelLayer({
   }
 
   /** Per-frame handoff `minPixelSize` matching smooth-maxed sprites, or 0 at deep zoom / badge layers. */
-  function handoffMinPixelSize(item, eye, viewportHeight, tanHalfFovy) {
+  function handoffMinPixelSize(
+    item,
+    eye,
+    viewportHeight,
+    tanHalfFovy,
+    pixelRatio = 1,
+  ) {
     if (
       item.matchSpriteScale === false ||
       !(item.trueSizeM > 0) ||
@@ -548,21 +585,22 @@ export function createFleetModelLayer({
       !(tanHalfFovy > 0)
     )
       return 0;
+    const d = Math.sqrt(distanceSquared(eye.position, item.position));
     let mpp = cssMetersPerPixel(eye, item.position, viewportHeight);
     if (!(mpp > 0)) {
-      const d = Math.sqrt(distanceSquared(eye.position, item.position));
       mpp = d > 0 ? (2 * d * tanHalfFovy) / viewportHeight : Number.NaN;
     }
     const truePx = iconTrueSizePx(item.trueSizeM, mpp);
-    return quantizeMinPx(
-      iconModelMatchMinPixelSize({
-        symPx: item.symPx ?? 22,
-        truePx,
-        trueSizeM: item.trueSizeM,
-        modelDiameterM: 2 * item.spec.nativeRadiusM * (item.spec.scale || 1),
-      }),
-    );
+    const cssPx = iconModelMatchMinPixelSize({
+      symPx: symPxAt(item, d),
+      truePx,
+      trueSizeM: item.trueSizeM,
+      modelDiameterM: 2 * item.spec.nativeRadiusM * (item.spec.scale || 1),
+    });
+    return quantizeMinPx(cssPx * pixelRatio);
   }
+
+  const horizonScratch = vec();
 
   return {
     /** Ids whose model admission is current. */
@@ -608,7 +646,12 @@ export function createFleetModelLayer({
         : 0;
       const tanHalfFovy =
         dissolveEnabled && eye.fovy > 0 ? Math.tan(eye.fovy / 2) : 0;
-      const horizon = horizonFrom(eye.position);
+      const pixelRatio = dissolveEnabled ? drawingPixelRatio() : 1;
+      // Lift both eye and target to at least HORIZON_LIFT_M above WGS84 so
+      // sea-level and coastal models in negative-geoid regions (e.g. US East
+      // Coast / Atlantic, geoid ≈ -28 m) match GPU icon horizon culling and
+      // never drop back to 2D during low-altitude close-up orbits.
+      const horizon = horizonFrom(liftedForHorizon(eye.position));
       const surface = seaSurface?.() ?? null;
       const writes = [];
       let drawn = false;
@@ -640,7 +683,9 @@ export function createFleetModelLayer({
         const visible =
           !!item.position &&
           item.show !== false &&
-          horizon.isPointVisible(item.position);
+          horizon.isPointVisible(
+            liftedForHorizonInto(item.position, horizonScratch),
+          );
         if (!visible) {
           dissolvingOut.delete(id);
           if (exit) {
@@ -660,7 +705,13 @@ export function createFleetModelLayer({
           continue;
         }
         const minPixelSize = dissolveEnabled
-          ? handoffMinPixelSize(item, eye, viewportHeight, tanHalfFovy)
+          ? handoffMinPixelSize(
+              item,
+              eye,
+              viewportHeight,
+              tanHalfFovy,
+              pixelRatio,
+            )
           : 0;
         // Placed before the readiness test: its first drawn frame is here.
         const wasShown = record.sent?.show === true;

@@ -986,14 +986,17 @@ export function createRendering({ state, services, parts }) {
     }
     item.position = entry.marker.position;
     item.headingDeg = Number.isFinite(entry.courseDeg) ? entry.courseDeg : 0;
-    // Angular handoff from the 18 px round badge: swap when the train's drawn
-    // length reaches 18 px (keep 14 / prewarm 12), keeping the badge fixed-size
-    // and models strictly 1.0x with a 260 ms cross-fade.
-    item.trueSizeM = item.spec?.length > 0 ? item.spec.length : 0;
+    // Angular handoff from the round badge: base eligibility on width-clamped
+    // size (`min(length, 6 * beam)`) so long trains wait until their hull is
+    // ~4 px wide (~660 m) instead of swapping to a 0.5 px hairline at 5 km.
+    const lengthM = item.spec?.length > 0 ? item.spec.length : 0;
+    const beamM = item.spec?.beam > 0 ? item.spec.beam : 0;
+    item.trueSizeM =
+      lengthM > 0 ? (beamM > 0 ? Math.min(lengthM, 6 * beamM) : lengthM) : 0;
     item.symPx = MARKER_PIXEL_SIZE;
-    item.addPx = MARKER_PIXEL_SIZE;
-    item.keepPx = 14;
-    item.prewarmPx = 12;
+    item.addPx = 24;
+    item.keepPx = 19;
+    item.prewarmPx = 14;
     item.matchSpriteScale = false;
     item.dissolveMs = MODEL_DISSOLVE_SHAPE_CHANGE_MS;
     // A train a first-person view rides draws no model: the camera is inside

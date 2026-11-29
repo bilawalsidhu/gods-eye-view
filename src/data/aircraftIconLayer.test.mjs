@@ -1042,7 +1042,8 @@ test('with iconTrueSize, icons carry class-proportional curves, exact trueSizeM,
   const stn = state._icons.item('stn1');
   assert.ok(b744.scaleByDistance.nearValue > a320.scaleByDistance.nearValue);
   assert.ok(
-    veh.scaleByDistance.nearValue < a320.scaleByDistance.nearValue / 2,
+    veh.scaleByDistance.nearValue * veh.scale <
+      a320.scaleByDistance.nearValue * a320.scale * 0.5,
     'airport vehicles draw much smaller than airliners',
   );
   assert.ok(b744.trueSizeM > a320.trueSizeM);

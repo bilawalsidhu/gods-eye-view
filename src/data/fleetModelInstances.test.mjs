@@ -982,3 +982,121 @@ test('prewarm promotion never exceeds the active model cap while an exiting mode
   assert.equal(models.items.get('b')?.show, true, 'B promoted once slot freed');
   layer.destroy();
 });
+
+test('negative-geoid low-altitude orbit keeps 3D ship models visible instead of dropping back to 2D', () => {
+  // Port Everglades / US Atlantic: sea level sits ~28 m below the WGS84 ellipsoid.
+  // An orbiting eye 10 m above the water (-18 m ellipsoid) looking at a ship 150 m
+  // away (-28 m ellipsoid) must keep the 3D model shown, matching GPU icon culling.
+  const lat = 26.09;
+  const lon = -80.11;
+  const shipPos = fromDegrees(lon, lat, -28);
+  const eyePos = fromDegrees(lon, lat - 150 / 111_000, -18);
+  const enu = eastNorthUp(eyePos);
+  const viewer = { canvas: { clientHeight: 1000, height: 1000 } };
+  const { draw } = bindFakeDraw(viewer, {
+    capabilities: new Set(['iconTrueSize']),
+    camera: {
+      pose: () => ({
+        lon,
+        lat: lat - 150 / 111_000,
+        height: -18,
+        position: eyePos,
+        direction: enu.y,
+        up: enu.z,
+        right: enu.x,
+        fovy: Math.PI / 3,
+        aspectRatio: 1.5,
+      }),
+    },
+  });
+  const layer = createFleetModelLayer({
+    viewer,
+    display: () => ({ models3d: true, models3dMode: 'proximity' }),
+    policy: { ...POLICY, intervalMs: 0 },
+  });
+  const shipSpec = vesselModelSpec(set, { type: '70', length: 200, beam: 32 });
+  const items = new Map([
+    [
+      'fl-ship',
+      {
+        position: shipPos,
+        headingDeg: 90,
+        spec: shipSpec,
+        tint: null,
+        pickId: 'fl-ship',
+        trueSizeM: 228,
+        symPx: 22,
+      },
+    ],
+  ]);
+  layer.frame(items, 0);
+  const models = modelSet(draw);
+  draw.ready(models.spec.id, 'fl-ship');
+  layer.frame(items, 10);
+  assert.equal(models.items.get('fl-ship')?.show, true);
+  assert.equal(items.get('fl-ship').modelOwnsVisual, true);
+  layer.destroy();
+});
+
+test('handoff minPixelSize scales by drawing-buffer pixelRatio and respects symScaleCurve', () => {
+  const shipSpec = vesselModelSpec(set, { type: '70', length: 100, beam: 16 });
+  // Camera at 3,500 m => mpp ≈ 4.04 m/px, trueSizeM 114 m => truePx ≈ 28.2 px (inside [addPx, symPx + 8)).
+  const runWith = (pixelRatio) => {
+    const viewer = {
+      canvas: { clientHeight: 1000, height: 1000 * pixelRatio },
+    };
+    const position = fromDegrees(-122.4, 37.8, 3_500);
+    const enu = eastNorthUp(position);
+    const { draw } = bindFakeDraw(viewer, {
+      capabilities: new Set(['iconTrueSize']),
+      camera: {
+        pose: () => ({
+          lon: -122.4,
+          lat: 37.8,
+          height: 3_500,
+          position,
+          direction: scale(enu.z, -1),
+          up: enu.y,
+          right: enu.x,
+          fovy: Math.PI / 3,
+          aspectRatio: 1.5,
+        }),
+      },
+    });
+    const layer = createFleetModelLayer({
+      viewer,
+      display: () => ({ models3d: true, models3dMode: 'proximity' }),
+      policy: { ...POLICY, intervalMs: 0 },
+    });
+    const items = new Map([
+      [
+        's',
+        itemAt(0, shipSpec, {
+          pickId: 's',
+          trueSizeM: 114,
+          symPx: 26,
+          symScaleCurve: {
+            near: 1000,
+            nearValue: 1.0,
+            far: 8_000_000,
+            farValue: 0.55,
+          },
+        }),
+      ],
+    ]);
+    layer.frame(items, 0);
+    const models = modelSet(draw);
+    draw.ready(models.spec.id, 's');
+    layer.frame(items, 10);
+    const minPx = models.items.get('s')?.minPixelSize ?? 0;
+    layer.destroy();
+    return minPx;
+  };
+  const at1x = runWith(1);
+  const at2x = runWith(2);
+  assert.ok(at1x > 0, `expected handoff minPixelSize > 0 at 1x, got ${at1x}`);
+  assert.ok(
+    Math.abs(at2x - at1x * 2) <= 0.5,
+    `expected 2x drawing-buffer minPixelSize (${at2x}) ≈ 2× 1x (${at1x})`,
+  );
+});
