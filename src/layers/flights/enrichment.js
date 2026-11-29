@@ -169,57 +169,74 @@ export function createEnrichment({
     return true;
   }
 
-  /** Stations waiting for the ground floor under them to resolve. */
-  const stationFloorsPending = new Set();
+  /** Stations waiting for the ground floor under them, by floor cell:
+   *  one request per cell, however many stations stand in it. */
+  const stationFloorWaits = new Map();
 
   /**
    * Stand a contact a lookup found to be a ground station on the drawn ground:
    * its record and every fix it is drawn from move to the ground floor under
    * it (`FlightRecords.groundStation`). With that floor not yet known, it is
-   * asked for, with no deadline (`resolveGroundFloorCells`, ended with the
-   * layer), and the station is placed when it lands, however late; until then
-   * it stays where it is drawn. Whether it moved now.
+   * asked for, with no deadline (`resolveGroundFloorCells`), and the station is
+   * placed when it lands, however late; until then it stays where it is drawn.
+   * The wait ends when the layer stops, whether or not the request ever
+   * settles. Whether it moved now.
    * @param {string} icao24
    * @returns {boolean}
    */
   function _groundStation(icao24) {
     if (_placeStation(icao24)) return true;
     const meta = flightState.records.data.get(icao24);
-    const resolve = services.groundFloor?.resolveGroundFloorCells;
+    const ground = services.groundFloor;
+    const resolve = ground?.resolveGroundFloorCells;
     if (
       !meta ||
       !resolve ||
-      stationFloorsPending.has(icao24) ||
       !Number.isFinite(meta.rawLat) ||
       !Number.isFinite(meta.rawLon) ||
-      Number.isFinite(
-        services.groundFloor.cachedGroundFloor?.(meta.rawLat, meta.rawLon),
-      )
+      Number.isFinite(ground.cachedGroundFloor?.(meta.rawLat, meta.rawLon))
     )
       return false;
-    stationFloorsPending.add(icao24);
+    const cell = ground.coarseFloorCoord?.(meta.rawLat, meta.rawLon) ?? {
+      lat: meta.rawLat,
+      lon: meta.rawLon,
+    };
+    const key = `${cell.lat},${cell.lon}`;
+    const waiting = stationFloorWaits.get(key);
+    if (waiting) {
+      waiting.add(icao24);
+      return false;
+    }
+    const stations = new Set([icao24]);
+    stationFloorWaits.set(key, stations);
     const lifetime = flightState.lifetime;
+    const { signal } = lifetime;
+    let onAbort;
+    const stopped = new Promise((done) => {
+      onAbort = done;
+      if (signal.aborted) done();
+      else signal.addEventListener('abort', done, { once: true });
+    });
     // Not the bounded wait: it gives up while the floor is still on its way.
-    Promise.resolve(
-      resolve([{ lat: meta.rawLat, lon: meta.rawLon }], {
-        signal: lifetime.signal,
-      }),
-    )
+    const landed = Promise.resolve()
+      .then(() => resolve([{ lat: meta.rawLat, lon: meta.rawLon }], { signal }))
       .catch(() => {
         /* unresolved: the next report places it */
-      })
-      .finally(() => {
-        stationFloorsPending.delete(icao24);
-        if (lifetime.signal.aborted || lifetime !== flightState.lifetime)
-          return;
-        const now = flightState.records.data.get(icao24);
-        if (!now || !isStationClass(now.klass) || !_placeStation(icao24))
-          return;
-        if (!flightState._icons?.has(icao24)) return;
-        parts.icons._applyIconPresentation(icao24);
-        parts.icons._planIcon(icao24);
-        parts.rendering._syncModelToClass(icao24);
       });
+    Promise.race([landed, stopped]).then(() => {
+      signal.removeEventListener('abort', onAbort);
+      if (stationFloorWaits.get(key) === stations)
+        stationFloorWaits.delete(key);
+      if (signal.aborted || lifetime !== flightState.lifetime) return;
+      for (const id of stations) {
+        const now = flightState.records.data.get(id);
+        if (!now || !isStationClass(now.klass) || !_placeStation(id)) continue;
+        if (!flightState._icons?.has(id)) continue;
+        parts.icons._applyIconPresentation(id);
+        parts.icons._planIcon(id);
+        parts.rendering._syncModelToClass(id);
+      }
+    });
     return false;
   }
 
@@ -449,5 +466,8 @@ export function createEnrichment({
     _ambientBudgetKnobs,
     _refillAmbientBudget,
     _sweepAmbientEnrichment,
+    /** Stations waiting for their ground floor (tests). */
+    _stationFloorWaitCount: () =>
+      [...stationFloorWaits.values()].reduce((n, set) => n + set.size, 0),
   };
 }

@@ -202,7 +202,10 @@ export class MilitaryFlightRecords {
       klass: classifyAircraft({
         typeCode: stickyType,
         category: aircraft?.category,
-        callsign: onGround === true ? callsign : null,
+        // The held callsign, as Flights: a report that omits it keeps the
+        // class (and the mast or aircraft model it picks).
+        callsign:
+          onGround === true ? stickyText(callsign, prevMeta?.callsign) : null,
         onGround: onGround === true,
         transmitter: onGround === true && aircraft?.transmitter === true,
       }),

@@ -364,3 +364,27 @@ test('military records class a ground transmitter on the ground as a station', (
   );
   assert.notEqual(klass({ id: 'aaa106', callsign: 'TXLU03' }), 'station');
 });
+
+test('military records keep a TXLU station through a report without its callsign', () => {
+  const records = store();
+  const fix = {
+    id: 'aaa201',
+    onGround: true,
+    baroAltitudeM: null,
+    speedMps: 0,
+    typeCode: 'C17',
+  };
+  assert.equal(
+    records.receive(observation({ ...fix, callsign: 'TXLU03' }), context()).meta
+      .klass,
+    'station',
+  );
+  const next = records.receive(
+    observation({ ...fix, callsign: '' }),
+    context(),
+  ).meta;
+  assert.deepEqual(
+    { klass: next.klass, callsign: next.callsign },
+    { klass: 'station', callsign: 'TXLU03' },
+  );
+});

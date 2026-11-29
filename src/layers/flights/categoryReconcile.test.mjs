@@ -9,6 +9,7 @@ import { createEnrichment } from './enrichment.js';
 import { createClockFollow } from './clockFollow.js';
 import { createIngestion } from './ingestion.js';
 import { toCartographicRadians } from '../../geo/ellipsoid.js';
+import { createGroundFloor } from '../../services/groundFloor.js';
 
 function stub(overrides = {}) {
   return new Proxy(overrides, {
@@ -443,6 +444,51 @@ test('lookup station: one already on the ground is moved onto its floor', async 
       replanned: true,
     },
   );
+});
+
+test('lookup station: the floor wait ends when the layer stops, even if the request never settles', async () => {
+  // The real ground floor service over terrain whose request never settles
+  // (a geoid load still pending after a failed terrain request).
+  let terrainAsked = 0;
+  const floor = createGroundFloor({
+    terrain: {
+      cachedRealEllipsoidalGround: () => null,
+      resolveEllipsoidalGround: () => {
+        terrainAsked += 1;
+        return new Promise(() => {});
+      },
+    },
+  });
+  const ground = { floorM: null, resolve: floor.resolveGroundFloorCells };
+  const h = harness({
+    getEnrichment: async () => ({ found: true, typeCode: 'TWR' }),
+    ground,
+  });
+  const row = {
+    callsign: 'RX1',
+    onGround: false,
+    baroAltitudeM: 300,
+    speedMps: 0,
+  };
+  // Two stations in one floor cell share one request.
+  h.apply([
+    ['3c0006', row],
+    ['3c0007', { ...row, callsign: 'RX2' }],
+  ]);
+  h.enrichment._requestTypeEnrichment('3c0006', true);
+  h.enrichment._requestTypeEnrichment('3c0007', true);
+  // Lookups are dispatched a drip gap apart.
+  await new Promise((done) => setTimeout(done, 500));
+  assert.equal(h.enrichment._stationFloorWaitCount(), 2);
+  assert.equal(terrainAsked, 1, 'one request for the cell');
+  h.flightState.lifetime.abort();
+  await settle();
+  assert.equal(
+    h.enrichment._stationFloorWaitCount(),
+    0,
+    'released on teardown',
+  );
+  assert.equal(h.flightState.records.data.get('3c0006').renderAltitudeM, 300);
 });
 
 test('refresh ordering: an older poll never applies over a newer one', async () => {
