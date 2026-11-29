@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { createFlightState } from './state.js';
 import { createTracking } from './tracking.js';
-import { TRAIL_MAX_POINTS } from './policy.js';
+import {
+  TRAIL_FLOOR_MAX_REFUSALS,
+  TRAIL_FLOOR_RETRY_POLLS,
+  TRAIL_MAX_POINTS,
+} from './policy.js';
 import {
   insertTrailFix,
   trailHeadJoins,
@@ -783,16 +787,12 @@ test('a report at 0 in the middle of a cruise breaks the line and draws no dive 
       assert.ok(Cesium.Cartographic.fromCartesian(position).height > 9_000);
 });
 
-test('a ground report with an altitude keeps it while the floor is cold, and stands on the floor once known', async () => {
+test('a ground report with an altitude is left out while the floor is cold, never drawn at its barometric height, and stands on the floor once known', async () => {
   const rows = [[T0_S, 50.03, 8.54, 120, 250, true]];
   const cold = historyHarness(rows, floorFixture().groundFloor);
   cold.tracking._startTrail('abc123');
   await settle();
-  assert.equal(cold.flightState._trailFixes.length, 1);
-  assert.ok(
-    Math.abs(heightOf(cold.flightState._trailFixes[0]) - (120 + SEA_LEVEL_M)) <
-      0.5,
-  );
+  assert.deepEqual(cold.flightState._trailFixes, []);
 
   const { groundFloor } = floorFixture({ floorM: FIELD_M });
   const warm = historyHarness(rows, groundFloor);
@@ -1163,7 +1163,7 @@ test('a ground report with an altitude on a cold floor is asked again and lands 
     harness.tracking._startTrail('abc123');
     await settle();
     const heights = () => harness.flightState._trailFixes.map(heightOf);
-    assert.ok(Math.abs(heights()[0] - (120 + SEA_LEVEL_M)) < 0.5);
+    assert.deepEqual(heights(), [], 'not drawn at the barometric height');
 
     heal();
     const { batch } = poll(harness, groundFloor);
@@ -1174,6 +1174,7 @@ test('a ground report with an altitude on a cold floor is asked again and lands 
     );
     await settle();
     assert.equal(harness.tracking._refloorTrail(), true);
+    assert.equal(heights().length, rows.length);
     for (const height of heights())
       assert.ok(
         Math.abs(height - (FIELD_M + groundFloor.GROUND_FLOOR_LIFT_M)) < 0.01,
@@ -1300,4 +1301,176 @@ test('a floor service without the mesh members still takes the poll floor work',
   const batch = tracking._floorBatch(contacts, 40, 10);
   assert.deepEqual(batch.warm, contacts);
   assert.equal(tracking._refloorTrail(), false);
+});
+
+/**
+ * The real mesh sampler over a drawn surface that reads `heightAt(point)`
+ * (null where no tiles are loaded), with every probed point in `asked`.
+ */
+function meshFixture(groundFloor, heightAt) {
+  const sampler = createMeshFloorSampler({ groundFloor });
+  const asked = [];
+  const viewer = { isDestroyed: () => false };
+  bindRenderer(viewer, {
+    capabilities: { has: (name) => name === 'sampleHeight' },
+    camera: { pose: () => ({ ...VIEWER, height: 900 }) },
+    globe: { isGlobeVisible: () => false, isSettled: () => true },
+    query: {
+      sampleHeightNow(point) {
+        const at = { lat: point.lat, lon: point.lon };
+        asked.push(at);
+        return heightAt(at);
+      },
+    },
+  });
+  /** One poll's floor work through the real sampler, as the layer's poll does it. */
+  const meshPoll = (harness, contacts = []) => {
+    const batch = harness.tracking._floorBatch(
+      contacts,
+      VIEWER.lat,
+      VIEWER.lon,
+    );
+    groundFloor.warmGroundFloor(batch.warm);
+    const refused = [];
+    const missed = sampler.sampleMeshFloorCells(viewer, batch.mesh, {
+      viewerLat: VIEWER.lat,
+      viewerLon: VIEWER.lon,
+      refused,
+    });
+    return { batch, redrawn: harness.tracking._refloorTrail(missed, refused) };
+  };
+  return { asked, meshPoll };
+}
+
+test('the mesh is never read under a low waypoint in the air, and a cell a contact is in is read where the contact is', async () => {
+  const ground = { lat: 50.0302, lon: 8.5402 };
+  const lowPass = { lat: 50.0305, lon: 8.5485 };
+  const rows = [
+    [T0_S, ground.lat, ground.lon, null, 90, true],
+    // Short final over a roof: 40 m baro, well under the most the mesh may
+    // stand above the DEM.
+    [T0_S + 600, lowPass.lat, lowPass.lon, 40, 90, false],
+    [T0_S + 620, 50.031, 8.556, 300, 90, false],
+  ];
+  const { groundFloor } = floorFixture({ floorM: DEM_UNDER_DECK_M });
+  const roofM = DEM_UNDER_DECK_M + 20;
+  const { asked, meshPoll } = meshFixture(groundFloor, ({ lat }) =>
+    Math.abs(lat - lowPass.lat) < 1e-6 ? roofM : FIELD_M,
+  );
+  const harness = historyHarness(rows, groundFloor);
+  harness.tracking._startTrail('abc123');
+  await settle();
+
+  // A grounded contact in the ground waypoint's cell, at another spot.
+  const contact = { lat: 50.0298, lon: 8.5398 };
+  assert.equal(cellOf(contact), cellOf(ground));
+  const { batch } = meshPoll(harness, [contact]);
+  assert.deepEqual(batch.mesh, [contact], 'the history offers no cell');
+  assert.deepEqual(
+    asked.map(({ lat, lon }) => [lat.toFixed(6), lon.toFixed(6)]),
+    [[contact.lat.toFixed(6), contact.lon.toFixed(6)]],
+    'probed at the contact, never under the low pass',
+  );
+  assert.equal(groundFloor.cachedMeshFloor(lowPass.lat, lowPass.lon), null);
+  // The contact's reading serves the history's ground waypoint too.
+  assert.ok(
+    Math.abs(
+      heightOf(harness.flightState._trailFixes[0]) -
+        (FIELD_M + groundFloor.GROUND_FLOOR_LIFT_M),
+    ) < 0.01,
+  );
+});
+
+test('a cell whose probes the mesh gate keeps refusing is given up after a few tries', async () => {
+  const rows = [[T0_S, 50.03, 8.54, null, 90, true]];
+  const { groundFloor } = floorFixture({ floorM: DEM_UNDER_DECK_M });
+  // A deck far above the bare earth: the gate refuses every reading.
+  const { asked, meshPoll } = meshFixture(groundFloor, () => 400);
+  const harness = historyHarness(rows, groundFloor);
+  harness.tracking._startTrail('abc123');
+  await settle();
+  for (let i = 0; i < 12 * TRAIL_FLOOR_RETRY_POLLS; i++) meshPoll(harness);
+  assert.equal(asked.length, TRAIL_FLOOR_MAX_REFUSALS);
+});
+
+test('a cell whose tiles have not loaded yet is still asked again', async () => {
+  const rows = [[T0_S, 50.03, 8.54, null, 90, true]];
+  const { groundFloor } = floorFixture({ floorM: DEM_UNDER_DECK_M });
+  let loaded = false;
+  const { asked, meshPoll } = meshFixture(groundFloor, () =>
+    loaded ? FIELD_M : null,
+  );
+  const harness = historyHarness(rows, groundFloor);
+  harness.tracking._startTrail('abc123');
+  await settle();
+  const polls = 4 * TRAIL_FLOOR_MAX_REFUSALS * TRAIL_FLOOR_RETRY_POLLS;
+  for (let i = 0; i < polls; i++) meshPoll(harness);
+  assert.ok(asked.length > TRAIL_FLOOR_MAX_REFUSALS, `${asked.length}`);
+  loaded = true;
+  let redrawn = false;
+  for (let i = 0; i < TRAIL_FLOOR_RETRY_POLLS && !redrawn; i++)
+    redrawn = meshPoll(harness).redrawn;
+  assert.equal(redrawn, true);
+});
+
+test('a ground report whose barometric altitude reads far above the field still has the runway read under it', async () => {
+  // 200 m baro on the ground: 250 m with the geoid, 190 m over the DEM.
+  const rows = [[T0_S, 50.03, 8.54, 200, 250, true]];
+  const { groundFloor } = floorFixture({ floorM: DEM_UNDER_DECK_M });
+  const harness = historyHarness(rows, groundFloor);
+  harness.tracking._startTrail('abc123');
+  await settle();
+  const { batch, redrawn } = poll(harness, groundFloor, { meshM: FIELD_M });
+  assert.deepEqual(batch.mesh.map(cellOf), [cellOf({ lat: 50.03, lon: 8.54 })]);
+  assert.equal(redrawn, true);
+  assert.ok(
+    Math.abs(
+      heightOf(harness.flightState._trailFixes[0]) -
+        (FIELD_M + groundFloor.GROUND_FLOOR_LIFT_M),
+    ) < 0.01,
+  );
+});
+
+/**
+ * A ground report and a ten-minute run with no altitude next to it, every
+ * 20 s and 0.004° of longitude (about 290 m), then two reports at 5,000 m:
+ * a departure, or reversed in time, an approach.
+ */
+function longDropoutRows({ approach }) {
+  const run = Array.from({ length: 30 }, (_, i) => i + 1);
+  const at = (step) => (approach ? 32 - step : step);
+  const rows = [[at(0), 50.03, 8.54, null, 90, true]];
+  for (const step of run) rows.push([at(step), 50.03, 8.54 + step * 0.004, 0, 90, false]);
+  rows.push([at(34), 50.03, 8.54 + 34 * 0.004, 5_000, 90, false]);
+  rows.push([at(37), 50.03, 8.54 + 37 * 0.004, 5_000, 90, false]);
+  return rows
+    .map(([step, ...rest]) => [T0_S + step * 20, ...rest])
+    .sort((a, b) => a[0] - b[0]);
+}
+
+test('a long run with no altitude next to a ground report is drawn on the ground only near it, and breaks after', async () => {
+  for (const approach of [false, true]) {
+    const rows = longDropoutRows({ approach });
+    const { groundFloor } = floorFixture({ floorM: FIELD_M });
+    const harness = historyHarness(rows, groundFloor);
+    harness.tracking._startTrail('abc123');
+    await settle();
+    const segments = harness.trail.last();
+    // The ground report and the six reports within two minutes of it, on
+    // the floor; the cruise pair on its own; nothing in between.
+    assert.deepEqual(
+      segments.map((segment) => segment.length),
+      approach ? [2, 7] : [7, 2],
+      `approach: ${approach}`,
+    );
+    const floorM = FIELD_M + groundFloor.GROUND_FLOOR_LIFT_M;
+    const [onGround, cruise] = approach ? segments.slice().reverse() : segments;
+    for (const position of onGround)
+      assert.ok(
+        Math.abs(Cesium.Cartographic.fromCartesian(position).height - floorM) <
+          0.01,
+      );
+    for (const position of cruise)
+      assert.ok(Cesium.Cartographic.fromCartesian(position).height > 4_000);
+  }
 });

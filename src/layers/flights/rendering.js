@@ -108,10 +108,14 @@ export function createRendering({
    * Sample the rendered mesh under the collected floor cells (see
    * meshFloorSampler.js), leaving this layer's own icon and model sets out
    * of the probe so it cannot land on an aircraft instead of the pavement.
+   * @param {Array<{lat: number, lon: number}>} points
+   * @param {number|null} viewerLat @param {number|null} viewerLon
+   * @param {Array<{lat: number, lon: number}>} [refused] - Filled with the
+   *   points the mesh gate refused against a known DEM floor.
    * @returns {Array<{lat: number, lon: number}>|undefined} The points probed
    *   that kept no reading.
    */
-  function _sampleMeshFloor(points, viewerLat, viewerLon) {
+  function _sampleMeshFloor(points, viewerLat, viewerLon, refused) {
     return services.meshFloor.sampleMeshFloorCells(
       flightState._viewer,
       points,
@@ -119,6 +123,7 @@ export function createRendering({
         sets: models._groundSampleExclusions().sets,
         viewerLat,
         viewerLon,
+        refused,
       },
     );
   }

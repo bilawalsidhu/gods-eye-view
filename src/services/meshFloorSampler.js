@@ -111,13 +111,16 @@ export function createMeshFloorSampler({
    *   through as well.
    * @param {number} [options.viewerLat] @param {number} [options.viewerLon]
    *   Viewer subpoint (computed once by the caller's poll).
+   * @param {Array<{lat: number, lon: number}>} [options.refused] - When
+   *   given, the points whose reading the gate refused against a real DEM
+   *   prior are added to it (a subset of the returned points).
    * @returns {Array<{lat: number, lon: number}>} The points probed that kept
    *   no reading (tiles not loaded there, or refused by the gate).
    */
   function sampleMeshFloorCells(
     viewer,
     points,
-    { sets, viewerLat, viewerLon } = {},
+    { sets, viewerLat, viewerLon, refused } = {},
   ) {
     const missed = [];
     if (!meshFloorPreferred()) return missed;
@@ -219,6 +222,7 @@ export function createMeshFloorSampler({
       // recorded once, so a cell retried while it has no reading does not fill
       // its probe allowance with the same spot.
       if (!accepted && !meshFloorPriorReady(cell.lat, cell.lon)) continue;
+      if (!accepted) refused?.push(p);
       if (!probes) _probedPoints.set(key, [{ lat: p.lat, lon: p.lon }]);
       else if (
         probes.length < MAX_PROBES_PER_CELL &&

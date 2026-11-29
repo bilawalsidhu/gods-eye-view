@@ -179,7 +179,7 @@ test('with the ground unknown, a low barometric altitude alone does not hold a c
   assert.equal(h.appended.length, 1);
 });
 
-test('a poll puts the tracked history in its floor batch, samples it, then re-floors it', () => {
+test('a poll puts the tracked history in its floor batch, samples it, then re-floors it with the refusals', () => {
   const steps = [];
   const trailPoint = { lat: 38.2, lon: -122.6 };
   const coldPoint = { lat: 38.3, lon: -122.6 };
@@ -187,8 +187,9 @@ test('a poll puts the tracked history in its floor batch, samples it, then re-fl
   const h = harness({
     floor: { warmGroundFloor: (points) => steps.push(['warm', points]) },
     rendering: {
-      _sampleMeshFloor: (points) => {
+      _sampleMeshFloor: (points, viewerLat, viewerLon, refused) => {
         steps.push(['sample', points]);
+        refused.push(trailPoint);
         return missed;
       },
     },
@@ -197,7 +198,8 @@ test('a poll puts the tracked history in its floor batch, samples it, then re-fl
         warm: [...points, coldPoint],
         mesh: [trailPoint, ...points],
       }),
-      _refloorTrail: (given) => steps.push(['refloor', given]),
+      _refloorTrail: (given, refused) =>
+        steps.push(['refloor', given, refused]),
     },
   });
   h.poll(lightAircraft(36.4, 63), Date.UTC(2026, 10, 9, 20, 0));
@@ -208,4 +210,5 @@ test('a poll puts the tracked history in its floor batch, samples it, then re-fl
   assert.ok(steps[0][1].includes(coldPoint));
   assert.equal(steps[1][1][0], trailPoint);
   assert.equal(steps[2][1], missed);
+  assert.deepEqual(steps[2][2], [trailPoint]);
 });

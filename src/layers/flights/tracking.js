@@ -44,6 +44,7 @@ import {
   TRAIL_FLOOR_MAX_CELLS,
   TRAIL_FLOOR_PROBE_SHARE,
   TRAIL_FLOOR_RETRY_POLLS,
+  TRAIL_FLOOR_MAX_REFUSALS,
   TRAIL_MAX_POINTS,
   TRAIL_COLOR,
   STALE_ALPHA,
@@ -106,7 +107,6 @@ export function createTracking({
     }),
     cachedMeshFloor = () => null,
     meshFloorPreferred = () => true,
-    MESH_FLOOR_ABOVE_PRIOR_M = 0,
   } = services.groundFloor;
   /** How far from the camera the mesh sampler reads (km). */
   const meshReachKm = services.meshFloor?.MAX_SAMPLE_DIST_KM ?? Infinity;
@@ -663,9 +663,9 @@ export function createTracking({
     // Every waypoint is kept, each leg its own segment. Only a positive baro
     // altitude is a height: the feed sends 0 (or nothing) for a waypoint with
     // no altitude, the take-off roll included, and drawing that at sea level
-    // puts it under the field. A ground waypoint stands on the floor; while
-    // the floor is cold it keeps its own positive baro, as any report does,
-    // and is skipped without one. A waypoint in the air with no altitude
+    // puts it under the field. A ground waypoint stands on the floor, and is
+    // left out (the line breaks there) until the floor under it is known,
+    // never drawn at its baro height. A waypoint in the air with no altitude
     // rests on the floor too (see `layout`).
     const waypoints = parsed.map(({ lat, lon, baroAlt, onGround, timeMs }) => {
       const heightM = baroAlt > 0 ? baroAlt + geoidHeight(lat, lon) : null;
@@ -680,61 +680,87 @@ export function createTracking({
         noHeight: !onGround && heightM == null,
         // Stands on the floor once it is known: cold until then.
         restsOnFloor: onGround || heightM == null,
+        // On the pavement: a ground waypoint, or one with no altitude that
+        // a ground waypoint's run reaches (see `runs`). Only these have the
+        // rendered mesh read under them.
+        onPavement: onGround,
       };
     });
     const count = waypoints.length;
-    // Whether waypoint `i` is on the ground or low over a known floor
-    // (within STALE_HOLD_MAX_HEIGHT_M, the height a contact counts as landing
-    // or taking off at), and close enough to waypoint `end` of a run with no
-    // altitude to be the same take-off or landing: at most RUN_JOIN_MAX_MS
-    // and RUN_JOIN_MAX_KM from it.
+    // A run of waypoints in the air with no altitude joins the line where it
+    // is next to a ground waypoint, or one low over a known floor (within
+    // STALE_HOLD_MAX_HEIGHT_M, the height a contact counts as landing or
+    // taking off at): a take-off roll, the end of an approach. Only the part
+    // of the run within RUN_JOIN_MAX_MS and RUN_JOIN_MAX_KM of that waypoint
+    // joins it; the rest of the run is a dropout and stands alone, so a long
+    // gap is never drawn along the ground.
     const RUN_JOIN_MAX_MS = 120_000;
     const RUN_JOIN_MAX_KM = 3;
-    const nearFloor = (i, end, floors) => {
-      const waypoint = waypoints[i];
-      if (!waypoint) return false;
-      const other = waypoints[end];
-      if (
-        !(Math.abs(waypoint.timeMs - other.timeMs) <= RUN_JOIN_MAX_MS) ||
-        !(
-          approxDistanceKm(waypoint.lat, waypoint.lon, other.lat, other.lon) <=
-          RUN_JOIN_MAX_KM
-        )
-      )
-        return false;
-      if (waypoint.onGround) return true;
+    const nearTo = (k, anchor) => {
+      const a = waypoints[k];
+      const b = waypoints[anchor];
       return (
-        waypoint.heightM != null &&
-        floors[i] != null &&
-        waypoint.heightM - floors[i] < STALE_HOLD_MAX_HEIGHT_M
+        Math.abs(a.timeMs - b.timeMs) <= RUN_JOIN_MAX_MS &&
+        approxDistanceKm(a.lat, a.lon, b.lat, b.lon) <= RUN_JOIN_MAX_KM
       );
     };
+    /** Each run of no-altitude waypoints, `[start, end)`. */
+    const runs = [];
+    for (let i = 0; i < count;) {
+      if (!waypoints[i].noHeight) {
+        i += 1;
+        continue;
+      }
+      let end = i;
+      while (end < count && waypoints[end].noHeight) end += 1;
+      runs.push([i, end]);
+      i = end;
+    }
+    /**
+     * The part of the run `[start, end)` that joins waypoint `start - 1`
+     * (from its start) and waypoint `end` (back from its end), each only
+     * where `joins(anchor)` holds: `[from, to)` is what stays alone.
+     */
+    const joinedPart = (start, end, joins) => {
+      let from = start;
+      let to = end;
+      if (start > 0 && joins(start - 1))
+        while (from < end && nearTo(from, start - 1)) from += 1;
+      if (end < count && joins(end))
+        while (to > from && nearTo(to - 1, end)) to -= 1;
+      return { from, to };
+    };
+    for (const [start, end] of runs) {
+      const { from, to } = joinedPart(
+        start,
+        end,
+        (anchor) => waypoints[anchor].onGround,
+      );
+      for (let k = start; k < end; k++)
+        if (k < from || k >= to) waypoints[k].onPavement = true;
+    }
     // Heights on the floor as it reads now: the rendered mesh where a poll
-    // has sampled it, else the bare-earth DEM (`cachedGroundFloor`). A run of
-    // waypoints in the air with no altitude joins the line when it is next
-    // to a ground waypoint or one low over the floor (a take-off roll, the
-    // end of an approach). A run between two higher waypoints is a dropout:
-    // it stands alone on the floor, so the line never dives to the ground.
+    // has sampled it, else the bare-earth DEM (`cachedGroundFloor`).
     const layout = () => {
       const floors = waypoints.map(({ lat, lon }) =>
         cachedGroundFloor(lat, lon),
       );
       const heights = waypoints.map(({ onGround, heightM }, i) =>
-        onGround && floors[i] == null
-          ? heightM
-          : floorAltitudeM(onGround ? null : heightM, floors[i]),
+        floorAltitudeM(onGround ? null : heightM, floors[i]),
       );
+      const lowOrGround = (i) => {
+        const { onGround, heightM } = waypoints[i];
+        return (
+          onGround ||
+          (heightM != null &&
+            floors[i] != null &&
+            heightM - floors[i] < STALE_HOLD_MAX_HEIGHT_M)
+        );
+      };
       const alone = new Array(count).fill(false);
-      for (let i = 0; i < count;) {
-        if (!waypoints[i].noHeight) {
-          i += 1;
-          continue;
-        }
-        let end = i;
-        while (end < count && waypoints[end].noHeight) end += 1;
-        if (!nearFloor(i - 1, i, floors) && !nearFloor(end, end - 1, floors))
-          alone.fill(true, i, end);
-        i = end;
+      for (const [start, end] of runs) {
+        const { from, to } = joinedPart(start, end, lowOrGround);
+        alone.fill(true, from, to);
       }
       let cold = 0;
       for (let i = 0; i < count; i++)
@@ -786,6 +812,8 @@ export function createTracking({
     let pollCount = 0;
     /** @type {Map<string, number>} Cell → poll its probe kept no reading. */
     const missedAt = new Map();
+    /** @type {Map<string, number>} Cell → probes the mesh gate refused. */
+    const refusals = new Map();
     /** @type {Set<string>} The cells this poll offered the sampler. */
     let offered = new Set();
     const cellKey = (lat, lon) => {
@@ -800,11 +828,15 @@ export function createTracking({
       }
       return waypoint;
     };
-    const refloor = (missed = [], { force = false } = {}) => {
+    const refloor = (missed = [], { force = false, refused = [] } = {}) => {
       if (!current()) return false;
       for (const { lat, lon } of missed ?? []) {
         const key = cellKey(lat, lon);
         if (offered.has(key)) missedAt.set(key, pollCount);
+      }
+      for (const { lat, lon } of refused ?? []) {
+        const key = cellKey(lat, lon);
+        if (offered.has(key)) refusals.set(key, (refusals.get(key) ?? 0) + 1);
       }
       // On a globe stack with every floor known nothing can move it.
       if (!force && !onMesh && !meshFloorPreferred() && shown.cold === 0)
@@ -845,15 +877,18 @@ export function createTracking({
     // floor cell and at most TRAIL_FLOOR_MAX_CELLS of each kind:
     //  - `cold`: cells with no floor under a waypoint that stands on it once
     //    known, asked of the DEM again so a failed lookup recovers;
-    //  - `mesh`: warm cells a mesh reading can lift (a waypoint on the floor,
-    //    or less than the most the mesh may stand above the DEM over it),
-    //    left out once read, with their centre beyond the sampler's reach
-    //    from the camera, or while a probe that kept nothing waits
-    //    TRAIL_FLOOR_RETRY_POLLS.
+    //  - `mesh`: warm cells under a waypoint on the pavement (`onPavement`:
+    //    never one in the air, whose probe could land on a roof or a bridge
+    //    the cell's grounded aircraft would then stand on), left out once
+    //    read, while a contact of this poll is in the cell (its own probe
+    //    reads the cell where it is), with their centre beyond the sampler's
+    //    reach from the camera, while a probe that kept nothing waits
+    //    TRAIL_FLOOR_RETRY_POLLS, and for good once the mesh gate has
+    //    refused TRAIL_FLOOR_MAX_REFUSALS probes there.
     // A cell counts for a list once a waypoint in it is taken or the cell
     // is settled for that list, not when a waypoint that does not need it
     // (a later pass high over the field) comes first.
-    const floorCells = (viewerLat, viewerLon) => {
+    const floorCells = (viewerLat, viewerLon, points = []) => {
       pollCount += 1;
       offered = new Set();
       const mesh = [];
@@ -862,7 +897,13 @@ export function createTracking({
       const wantCold = shown.cold > 0;
       if (!preferred && !wantCold) return { mesh, cold };
       const reach = Number.isFinite(viewerLat) && Number.isFinite(viewerLon);
+      // Cells settled for the mesh list, starting with the ones the contacts
+      // of this poll are in: those are theirs to probe.
       const meshSeen = new Set();
+      if (preferred)
+        for (const point of points)
+          if (Number.isFinite(point?.lat) && Number.isFinite(point?.lon))
+            meshSeen.add(cellKey(point.lat, point.lon));
       const coldSeen = new Set();
       for (
         let i = count - 1;
@@ -871,7 +912,7 @@ export function createTracking({
           (wantCold && cold.length < TRAIL_FLOOR_MAX_CELLS));
         i -= 1
       ) {
-        const { lat, lon, heightM, restsOnFloor, cell, key } = withCell(
+        const { lat, lon, onPavement, restsOnFloor, cell, key } = withCell(
           waypoints[i],
         );
         const floorM = cachedGroundFloor(lat, lon);
@@ -890,6 +931,7 @@ export function createTracking({
         if (meshSeen.has(key)) continue;
         if (
           cachedMeshFloor(lat, lon) != null ||
+          (refusals.get(key) ?? 0) >= TRAIL_FLOOR_MAX_REFUSALS ||
           pollCount - (missedAt.get(key) ?? -Infinity) <
             TRAIL_FLOOR_RETRY_POLLS ||
           (reach &&
@@ -899,8 +941,7 @@ export function createTracking({
           meshSeen.add(key);
           continue;
         }
-        if (heightM != null && !(heightM < floorM + MESH_FLOOR_ABOVE_PRIOR_M))
-          continue;
+        if (!onPavement) continue;
         meshSeen.add(key);
         mesh.push({ lat, lon });
         offered.add(key);
@@ -919,7 +960,7 @@ export function createTracking({
    * DEM warm (the contacts' points, then the history's cold cells), `mesh`
    * for the mesh sampler (the history's first TRAIL_FLOOR_PROBE_SHARE cells
    * ahead of the contacts' points, so a busy airport cannot starve it, and
-   * the rest of its cells after them).
+   * the rest of its cells after them; never a cell a contact is in).
    * @param {Array<{lat: number, lon: number}>} points - The contacts' cells.
    * @param {number|null} viewerLat @param {number|null} viewerLon - Viewer subpoint.
    * @returns {{warm: Array<{lat: number, lon: number}>, mesh: Array<{lat: number, lon: number}>}}
@@ -927,7 +968,7 @@ export function createTracking({
   function _floorBatch(points, viewerLat, viewerLon) {
     const floor = flightState._trailFloor;
     const trail = floor?.current()
-      ? floor.floorCells(viewerLat, viewerLon)
+      ? floor.floorCells(viewerLat, viewerLon, points)
       : null;
     if (!trail?.mesh.length && !trail?.cold.length)
       return { warm: points, mesh: points };
@@ -946,10 +987,12 @@ export function createTracking({
    * the floor under it changed.
    * @param {Array<{lat: number, lon: number}>} [missed] - Points the sampler
    *   probed and kept no reading for.
+   * @param {Array<{lat: number, lon: number}>} [refused] - Those of them the
+   *   mesh gate refused against a known DEM floor.
    * @returns {boolean} Whether the history was redrawn.
    */
-  function _refloorTrail(missed) {
-    return flightState._trailFloor?.refloor(missed) ?? false;
+  function _refloorTrail(missed, refused) {
+    return flightState._trailFloor?.refloor(missed, { refused }) ?? false;
   }
 
   /**

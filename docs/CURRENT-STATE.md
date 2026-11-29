@@ -2651,23 +2651,30 @@ apart (a parked aircraft within 0.1 nm keeps one line for up to three hours) and
 waypoint with no altitude; a ground waypoint is drawn on the ground. In a civil
 aircraft's history backfill only a positive barometric altitude is a height (the feed
 sends 0 for a waypoint with none, the take-off roll included). A ground waypoint stands
-on the ground floor; while the floor is unknown it keeps a positive altitude of its own
-and is otherwise left out, its cell asked for again like the others. A run of
-waypoints in the air with no altitude rests on the floor too, and joins the line when
-it is next to a ground waypoint or one within 150 m of the floor, no more than 2
-minutes and 3 km from it (the take-off roll, the end of an approach); otherwise, as
-between two higher waypoints, it is a dropout and stands alone, so the line never
-dives to the ground or runs along it. While the
-floor is unknown such a waypoint is left out and the line breaks there, never drawn at
-sea level under the field. The floor is the one the live aircraft stand on: the
-rendered mesh where it has been sampled, else the bare-earth DEM. Each flights poll
-adds the history's cells to its floor batch, newest first, at most 40 of each kind:
-cold cells under ground waypoints and waypoints with no altitude go to the DEM lookup
-again, so a failed lookup recovers, and warm cells a mesh reading can lift (on the
-floor, or less than 80 m above it) go to the mesh sampler, the first 8 ahead of the
-contacts' cells so a busy airport cannot starve the history. A cell already read, with
-its centre beyond the sampler's 15 km from the camera, or whose probe kept no reading
-in the last 4 polls is skipped, so older cells of a long taxi get their turn; a later
+on the ground floor; while the floor is unknown it is left out and the line breaks
+there, never drawn at its barometric height, and its cell is asked for again like the
+others. A run of waypoints in the air with no altitude rests on the floor too. The part
+of it within 2 minutes and 3 km of a ground waypoint, or of one within 150 m of the
+floor, next to the run joins the line there (the take-off roll, the end of an
+approach); the rest of the run, as a run between two higher waypoints, is a dropout
+and stands alone, so the line never dives to the ground or runs along it for long.
+While the floor is unknown such a waypoint is left out and the line breaks there,
+never drawn at sea level under the field. The floor is the one the live aircraft stand
+on: the rendered mesh where it has been sampled, else the bare-earth DEM. Each flights
+poll adds the history's cells to its floor batch, newest first, at most 40 of each
+kind: cold cells under ground waypoints and waypoints with no altitude go to the DEM
+lookup again, so a failed lookup recovers, and warm cells under a waypoint on the
+pavement (a ground waypoint, whatever barometric altitude it reports, or a waypoint
+with no altitude in the part of a run that joins a ground waypoint) go to the mesh
+sampler, the first 8 ahead of the contacts' cells so a busy airport cannot starve the
+history. The mesh is never read under a waypoint in the air, however low, so a probe
+cannot land on a roof or bridge that grounded aircraft in that cell would then stand
+on. A cell already read, one a contact of the same poll is in (the contact's own probe
+reads it where the contact is), one with its centre beyond the sampler's 15 km from the
+camera, or one whose probe kept no reading in the last 4 polls is skipped, so older
+cells of a long taxi get their turn; once the mesh gate has refused 3 probes in a cell
+against a known DEM floor, the history stops offering that cell while the flight stays
+selected (a probe that found no tiles loaded does not count); a later
 pass high over a cell does not hide the ground waypoint under it. The history is
 built again, ahead of
 the live reports, whenever the floor under it moves a vertex by more than 0.25 m: a

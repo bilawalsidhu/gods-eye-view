@@ -385,3 +385,22 @@ test('sampler: hands back the points it probed and kept no reading for', async (
   assert.deepEqual(sampleMeshFloorCells(undefined, [kept]), []);
   assert.equal(MAX_SAMPLE_DIST_KM, 15);
 });
+
+test('sampler: names the points the gate refused against a known DEM, not the ones with no tiles loaded or no DEM yet', async () => {
+  reset();
+  const refused = nextSite();
+  const unloaded = nextSite();
+  const cold = nextSite();
+  for (const cell of [refused, unloaded]) await seedDem(cell, 120.0);
+  const heights = new Map([[refused.lat, 400.0], [cold.lat, 400.0]]);
+  const scene = fakeScene(({ latitude }) =>
+    heights.get(+Cesium.Math.toDegrees(latitude).toFixed(3)));
+  const out = [];
+  const missed = sampleMeshFloorCells(scene, [refused, unloaded, cold], {
+    viewerLat: refused.lat,
+    viewerLon: refused.lon,
+    refused: out,
+  });
+  assert.deepEqual(missed, [refused, unloaded, cold]);
+  assert.deepEqual(out, [refused]);
+});

@@ -141,6 +141,12 @@ export const TRAIL_FLOOR_PROBE_SHARE = 8;
 
 export const TRAIL_FLOOR_RETRY_POLLS = 4;
 
+/** @constant {number} Probes the mesh gate may refuse in a tracked-history
+ *  cell before the history stops offering that cell while the flight stays
+ *  selected. */
+
+export const TRAIL_FLOOR_MAX_REFUSALS = 3;
+
 // ---------------------------------------------------------------------------
 // Render-behind smoothing (PRD WS-C C2 — approved product decision): the fleet
 // renders at now − the display delay so positions run BETWEEN two known
