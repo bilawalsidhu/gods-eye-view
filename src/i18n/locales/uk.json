@@ -4766,5 +4766,15 @@
   "Dual Reg": "Подвійні мітки",
   "Vault": "Сховище",
   "Dual Bezel": "Подвійна рамка",
-  "Classic": "Класичний"
+  "Classic": "Класичний",
+  "Balloon": "Повітряна куля",
+  "Aircraft": "Повітряне судно",
+  "Test transmitter": "Тестовий передавач",
+  "aircraft category|Airliners": "Авіалайнери",
+  "aircraft category|Regional": "Регіональні",
+  "aircraft category|Business": "Бізнес",
+  "aircraft category|Light": "Легкі",
+  "aircraft category|Helicopters": "Гелікоптери",
+  "aircraft category|Ground": "Наземні",
+  "aircraft category|Other": "Інші"
 }

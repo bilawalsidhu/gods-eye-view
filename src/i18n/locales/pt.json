@@ -4661,5 +4661,15 @@
   "Dual Reg": "Registro duplo",
   "Vault": "Cofre",
   "Dual Bezel": "Moldura dupla",
-  "Classic": "Clássico"
+  "Classic": "Clássico",
+  "Balloon": "Balão",
+  "Aircraft": "Aeronave",
+  "Test transmitter": "Transmissor de teste",
+  "aircraft category|Airliners": "Aviões comerciais",
+  "aircraft category|Regional": "Regionais",
+  "aircraft category|Business": "Executivos",
+  "aircraft category|Light": "Leves",
+  "aircraft category|Helicopters": "Helicópteros",
+  "aircraft category|Ground": "Em solo",
+  "aircraft category|Other": "Outros"
 }

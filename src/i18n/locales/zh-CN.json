@@ -4451,5 +4451,15 @@
   "Dual Reg": "双色对准",
   "Vault": "密库",
   "Dual Bezel": "双框视野",
-  "Classic": "经典"
+  "Classic": "经典",
+  "Balloon": "气球",
+  "Aircraft": "航空器",
+  "Test transmitter": "测试发射机",
+  "aircraft category|Airliners": "客机",
+  "aircraft category|Regional": "支线飞机",
+  "aircraft category|Business": "公务机",
+  "aircraft category|Light": "轻型飞机",
+  "aircraft category|Helicopters": "直升机",
+  "aircraft category|Ground": "地面",
+  "aircraft category|Other": "其他"
 }
