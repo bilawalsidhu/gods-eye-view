@@ -2658,10 +2658,10 @@ of it within 2 minutes and 3 km of a ground waypoint, or of one within 150 m of 
 floor, next to the run joins the line there (the take-off roll, the end of an
 approach); the rest of the run, as a run between two higher waypoints, is a dropout
 and stands alone, so the line never dives to the ground or runs along it for long.
-A waypoint of the part joined to a ground waypoint stands on its own cell's floor, or
-on that ground waypoint's floor while its own is unknown. While neither is known such
-a waypoint is left out and the line breaks there, never drawn at sea level under the
-field. The floor is the one the live aircraft stand
+A waypoint of the part joined to a ground waypoint stands on its own cell's floor
+only, never on another cell's; while that is unknown it is left out and the line
+breaks there, never drawn at sea level under the field, and its cell is asked of the
+DEM again until the floor lands. The floor is the one the live aircraft stand
 on: the rendered mesh where it has been sampled, else the bare-earth DEM. Each flights
 poll adds the history's cells to its floor batch, newest first, at most 40 of each
 kind: cold cells under ground waypoints and waypoints with no altitude go to the DEM

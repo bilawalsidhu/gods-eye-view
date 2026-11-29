@@ -680,9 +680,6 @@ export function createTracking({
         noHeight: !onGround && heightM == null,
         // Stands on the floor once it is known: cold until then.
         restsOnFloor: onGround || heightM == null,
-        // A ground waypoint whose run of no-altitude waypoints reaches this
-        // one (see `runs`): its floor stands in while this cell's is unknown.
-        groundAnchor: null,
       };
     });
     const count = waypoints.length;
@@ -729,28 +726,17 @@ export function createTracking({
         while (to > from && nearTo(to - 1, end)) to -= 1;
       return { from, to };
     };
-    for (const [start, end] of runs) {
-      const { from, to } = joinedPart(
-        start,
-        end,
-        (anchor) => waypoints[anchor].onGround,
-      );
-      for (let k = start; k < from; k++) waypoints[k].groundAnchor = start - 1;
-      for (let k = to; k < end; k++) waypoints[k].groundAnchor = end;
-    }
     // Heights on the floor as it reads now: the rendered mesh where a poll
     // has sampled it, else the bare-earth DEM (`cachedGroundFloor`).
     const layout = () => {
       const floors = waypoints.map(({ lat, lon }) =>
         cachedGroundFloor(lat, lon),
       );
-      // A take-off roll or landing run with no altitude stands on its own
-      // cell's floor, else on the floor of the ground waypoint it joins.
-      const heights = waypoints.map(({ onGround, heightM, groundAnchor }, i) =>
-        floorAltitudeM(
-          onGround ? null : heightM,
-          floors[i] ?? (groundAnchor == null ? null : floors[groundAnchor]),
-        ),
+      // A waypoint that stands on the floor stands on its own cell's floor
+      // only, and is left out until that is known: a floor from another
+      // cell, even a nearby one, can be at another height.
+      const heights = waypoints.map(({ onGround, heightM }, i) =>
+        floorAltitudeM(onGround ? null : heightM, floors[i]),
       );
       const lowOrGround = (i) => {
         const { onGround, heightM } = waypoints[i];

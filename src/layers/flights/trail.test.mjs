@@ -1538,27 +1538,58 @@ test('a report in the air with no altitude next to a ground report is drawn on t
   );
 });
 
-test('a report with no altitude whose own cell is cold stands on the floor of the ground report it joins', async () => {
+test('a report with no altitude whose own cell is cold is left out, its cell asked for again, and drawn once that floor lands', async () => {
   const rows = [
     [T0_S, 50.03, 8.54, null, 90, true],
     [T0_S + 20, 50.03, 8.547, 0, 90, false],
   ];
   const groundCell = cellOf({ lat: 50.03, lon: 8.54 });
+  const rollCell = cellOf({ lat: 50.03, lon: 8.547 });
+  // The ground report's cell is warm at the field; the roll's is lower
+  // and stays cold until a later lookup answers.
+  const ROLL_M = FIELD_M - 30;
+  let rollKnown = false;
+  const asked = [];
   const groundFloor = createGroundFloor({
     terrain: {
-      cachedRealEllipsoidalGround: (lat, lon) =>
-        cellOf({ lat, lon }) === groundCell ? FIELD_M : null,
-      async resolveEllipsoidalGround() {},
+      cachedRealEllipsoidalGround: (lat, lon) => {
+        const cell = cellOf({ lat, lon });
+        if (cell === groundCell) return FIELD_M;
+        if (cell === rollCell && rollKnown) return ROLL_M;
+        return null;
+      },
+      async resolveEllipsoidalGround(cells) {
+        asked.push(...cells.map(cellOf));
+      },
     },
     floorResolveDeadlineMs: DEADLINE_MS,
   });
   const harness = historyHarness(rows, groundFloor);
   harness.tracking._startTrail('abc123');
   await settle();
-  const fixes = harness.flightState._trailFixes;
-  assert.equal(fixes.length, 2);
-  const floorM = FIELD_M + groundFloor.GROUND_FLOOR_LIFT_M;
-  for (const fix of fixes) assert.ok(Math.abs(heightOf(fix) - floorM) < 0.01);
+  const lift = groundFloor.GROUND_FLOOR_LIFT_M;
+  const fixes = () => harness.flightState._trailFixes;
+  // Only the ground report: the roll borrows no floor from its cell.
+  assert.equal(fixes().length, 1);
+  assert.ok(Math.abs(heightOf(fixes()[0]) - (FIELD_M + lift)) < 0.01);
+
+  // The poll asks the DEM for the roll's cell again, and never the mesh.
+  asked.length = 0;
+  const { batch } = poll(harness, groundFloor);
+  assert.ok(batch.warm.map(cellOf).includes(rollCell));
+  assert.ok(!batch.mesh.map(cellOf).includes(rollCell));
+  await settle();
+  assert.ok(asked.includes(rollCell), 'the roll cell is looked up again');
+
+  // Its own floor lands: the roll appears on it, in one line with the taxi.
+  rollKnown = true;
+  assert.equal(harness.tracking._refloorTrail(), true);
+  assert.equal(fixes().length, 2);
+  assert.ok(Math.abs(heightOf(fixes()[1]) - (ROLL_M + lift)) < 0.01);
+  assert.deepEqual(
+    harness.trail.last().map((segment) => segment.length),
+    [2],
+  );
 });
 
 test('a run with no altitude next to a ground report joins it only within 3 km, even inside two minutes', async () => {
