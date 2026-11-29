@@ -1784,5 +1784,6 @@
   "src/layers/flights/clickSelect.test.mjs",
   "src/layers/satellites/clickSelect.test.mjs",
   "src/layers/vessels/clickSelect.test.mjs",
-  "src/layers/transit/clickSelect.test.mjs"
+  "src/layers/transit/clickSelect.test.mjs",
+  "src/ui/styles/hud-styles.css"
 ]

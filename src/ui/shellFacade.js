@@ -686,6 +686,9 @@ export class ShellFacade {
   _setHudVariant(variantName) {
     return this._visualSettings._setHudVariant(...arguments);
   }
+  _setHudStyle(styleName) {
+    return this._visualSettings._setHudStyle(...arguments);
+  }
 
   _setCyberSonarEnabled(enabled) {
     return this._visualSettings._setCyberSonarEnabled(...arguments);
