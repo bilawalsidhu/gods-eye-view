@@ -9,6 +9,7 @@
  */
 import { stopFollowing } from '../data/followed.js';
 import { t } from '../i18n/index.js';
+import { cameraOf } from '../render/rendererOf.js';
 import { zoomTransitionProgress } from '../cockpitOrbital.js';
 import {
   ORBITAL_HOP_MS,
@@ -115,7 +116,10 @@ export function switchOrbitalSatellite(noradId) {
   if (String(noradId) === String(this.subjectId)) return false;
   const layer = this.services?.satellitesLayer;
   const state = this.orbital;
-  const from = state.focusFrame?.position ?? null;
+  const from =
+    state.focusFrame?.position ??
+    cameraOf(this.viewer)?.pose?.()?.position ??
+    null;
   let tracked = false;
   try {
     tracked = Boolean(layer?.trackById?.(noradId, { origin: 'user' }));

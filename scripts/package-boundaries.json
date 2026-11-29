@@ -368,7 +368,9 @@
       "src/ui/entityMark.js",
       "src/data/aircraftIcons.js",
       "src/data/vesselSprites.js",
-      "src/ui/views/panels/NearbyLists.vue"
+      "src/ui/views/panels/NearbyLists.vue",
+      "src/data/detectionPolicy.js",
+      "src/ui/views/panels/CockpitSubjectCard.vue"
     ],
     "external": ["vue", "pinia", "vue-i18n"]
   },
@@ -1364,7 +1366,10 @@
       "src/layers/satellites/issMounts.js",
       "src/layers/satellites/tiangongMounts.js",
       "src/data/viewSheet.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/cockpitNearby.js",
+      "src/ui/cockpitNearby.js",
+      "src/data/militaryAwarenessEngine.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -1802,7 +1807,9 @@
       "src/ui/liveControls.js",
       "src/data/viewSheet.js",
       "src/ui/contextCard.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/cockpitNearby.js",
+      "src/ui/cockpitNearby.js"
     ],
     "external": [
       "cesium",
@@ -3470,7 +3477,8 @@
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
       "src/data/viewSheet.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/data/detectionCohort.js"
     ],
     "external": ["cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
   },
@@ -3530,7 +3538,8 @@
       "src/render/input/router.js",
       "src/queries/heights.js",
       "src/render/cesium/zoomOutGuard.js",
-      "src/render/camera/followTransition.js"
+      "src/render/camera/followTransition.js",
+      "src/data/detectionCohort.js"
     ],
     "external": ["cesium"]
   },
@@ -3666,7 +3675,8 @@
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
       "src/data/viewSheet.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/data/detectionCohort.js"
     ],
     "external": ["hls.js", "cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
   },
@@ -3815,6 +3825,7 @@
     "modules": [
       "src/data/headingDegrees.js",
       "src/layers/alpr/index.js",
+      "src/data/detectionCohort.js",
       "src/data/followed.js",
       "src/geo/index.js",
       "src/geo/geodesic.js",
@@ -5819,7 +5830,9 @@
       "src/ui/contextCard.js",
       "src/data/satelliteViews.js",
       "src/data/satelliteViews.json",
-      "src/layers/satellites/viewSprites.js"
+      "src/layers/satellites/viewSprites.js",
+      "src/cockpitNearby.js",
+      "src/ui/cockpitNearby.js"
     ],
     "external": [
       "hls.js",
@@ -8555,6 +8568,7 @@
     "modules": [
       "src/sources/requestDeadline.js",
       "src/layers/airQuality/index.js",
+      "src/data/detectionCohort.js",
       "src/data/dataCredits.js",
       "src/render/creditMarkup.js",
       "src/time/worldClock.js",

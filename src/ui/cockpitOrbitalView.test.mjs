@@ -1373,6 +1373,19 @@ test('SENSOR hands focus to NADIR when a tilt takes it away', async (t) => {
   assert.equal(document.activeElement?.id, 'cockpit-orbital-nadir');
 });
 
+test('SENSOR hands focus to the subject card toggle when the subject card is collapsed', async (t) => {
+  const { $, cockpit } = await orbitAt(t, { satellite: LANDSAT });
+  await settle();
+  cockpit.setSubjectCardCollapsed(true);
+  await settle();
+  assert.equal($('#cockpit-subject-card').dataset.collapsed, 'true');
+  $('#cockpit-orbital-sensor').focus();
+  press(cockpit, 'ArrowUp');
+  await settle();
+  assert.equal($('#cockpit-orbital-sensor'), null);
+  assert.equal(document.activeElement?.id, 'cockpit-subject-toggle');
+});
+
 test('the readout says OFF-NADIR while the view is tilted', async (t) => {
   const { $, cockpit } = await orbitAt(t);
   await settle();
@@ -1896,9 +1909,11 @@ test('a view with a card of its own shows it in place of the entry’s identity'
   assert.equal(store.orbital.noradId, null);
   assert.equal(store.orbital.tle, null);
   assert.equal(store.orbital.owner, null);
-  assert.equal(
-    $('.cockpit-orbital-ident-text').textContent,
-    '7 WINDOWS · LAUNCHED 8 FEB 2010 · STS-130',
+  assert.deepEqual(
+    [...document.querySelectorAll('.cockpit-orbital-ident-part')].map(
+      (part) => part.textContent,
+    ),
+    ['7 WINDOWS', 'LAUNCHED 8 FEB 2010 · STS-130'],
   );
   assert.equal($('#cockpit-orbital-tle-toggle'), null);
   // Altitude, velocity and the sub-satellite point are the station's still.

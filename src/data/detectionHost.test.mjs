@@ -444,7 +444,7 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
     assert.equal(getMode(), 'SPARSE');
     assert.equal(getDetectionDiagnostics().profile, 'SPARSE');
     assert.equal(getDetectionDiagnostics().allocationStrategy, 'WEIGHTED');
-    assert.ok(env.detectionCtx.calls.some(([name]) => name === 'arc'), 'sparse focus ring remains available');
+    assert.ok(!env.detectionCtx.calls.some(([name]) => name === 'arc'), 'decorative sparse focus ring is removed from normal paint');
 
     setMode('BALANCED');
     env.postRender.raise();
@@ -648,9 +648,10 @@ test('a callout stays readable when its own card is faded out at the keyhole rim
   const height = 900;
   const keyhole = getKeyholeGeometry(width, height);
   const env = installEnvironment({ width, height, dpr: 1 });
-  // Just outside the keyhole's left rim: the card sits above or below the
-  // anchor (outside, 1% alpha), the callout to its right (inside the feather).
-  const position = new Cesium.Cartesian3(270 / (width / 2) - 1, 1 - 460 / (height / 2), 6_356_752);
+  // Right at the keyhole's left feather rim: the bracket stays paintable
+  // (>= 1/32), the card sits above or below the anchor (outside, <= 5% alpha),
+  // and the callout sits to its right (inside the keyhole).
+  const position = new Cesium.Cartesian3(296 / (width / 2) - 1, 1 - 460 / (height / 2), 6_356_752);
   const ship = shipWithCard('200', position);
   try {
     initWorldOverlay(env.viewer);
@@ -716,10 +717,11 @@ test('a callout stays hidden while its card fades out after leaving the publishe
 
 test('a vessel whose ambient card loses the collision keeps its callout', () => {
   const env = installEnvironment({ width: 900, height: 600, dpr: 1 });
-  // Four vessels a few pixels apart: their cards collide (a card goes only
-  // above or below its anchor), so the arbiter paints only some of them.
+  // Four vessels spaced enough for distinct boxes (~68 px apart) while their
+  // wider ambient cards (~140 px) still collide (a card goes only above or
+  // below its anchor), so the arbiter paints only some of them.
   const ships = [0, 1, 2, 3].map((i) =>
-    shipWithCard(String(100 + i), new Cesium.Cartesian3(-0.2 + i * 0.005, i * 0.005, 6_356_752)),
+    shipWithCard(String(100 + i), new Cesium.Cartesian3(-0.3 + i * 0.16, 0.05 * (i % 2), 6_356_752)),
   );
   const painted = (text) => env.ctx.calls.some(([name, value]) => name === 'fillText' && value === text);
   try {

@@ -111,10 +111,12 @@ export function detectionNeedsFollowUpFrame({
   enabledAtMs,
   fadeMs = DETECTION_ENABLE_FADE_MS,
   animatingLabelCount = 0,
+  animatingBoxCount = 0,
   solvePending = false,
 } = {}) {
   if (!active) return false;
   if (Number(animatingLabelCount) > 0) return true;
+  if (Number(animatingBoxCount) > 0) return true;
   if (solvePending === true) return true;
   if (!Number.isFinite(nowMs) || !Number.isFinite(enabledAtMs)) return false;
   const age = nowMs - enabledAtMs;
@@ -179,7 +181,8 @@ export function detectionPaintSkipDecision({
 export function renderEntryIsAnimating(entry) {
   if (!entry) return false;
   if (!entry.selected) return true;
-  return Number(entry.temporalAlpha) < 1;
+  if (Number(entry.temporalAlpha) < 1) return true;
+  return Number.isFinite(entry.slideT) && entry.slideT < 1;
 }
 
 /**

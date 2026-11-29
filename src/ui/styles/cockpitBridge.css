@@ -4,15 +4,19 @@
    panels, and a radar console in the bottom-right corner. Every rule is
    scoped to the bridge, so the aircraft cockpit keeps its keyhole. */
 #cockpit-hud[data-subject='vessel'] {
-  --cockpit-radar-size: 240px;
-  --cockpit-radar-label-height: 28px;
+  --cockpit-card-radius: 2px;
+  --cockpit-card-chip-radius: 2px;
+  --cockpit-card-inner-radius: 2px;
+  --cockpit-card-button-radius: 2px;
+  --cockpit-radar-size: 228px;
+  --cockpit-radar-label-height: 26px;
   --cockpit-radar-right: clamp(24px, 4vw, 58px);
-  /* Above the position readout, which sits above the language picker. */
+  /* Above the position readout (10:04:22Z), which sits above the language picker. */
   --cockpit-radar-bottom: calc(max(clamp(22px, 4vh, 42px), 3.5rem) + 40px);
   /* From the viewport bottom to clear above the console (border + gap). */
   --cockpit-radar-clearance: calc(
     var(--cockpit-radar-bottom) + var(--cockpit-radar-size) +
-      var(--cockpit-radar-label-height) + 14px
+      var(--cockpit-radar-label-height) + 12px
   );
 }
 
@@ -224,7 +228,6 @@
   :is(
     .cockpit-vision-controls,
     .cockpit-vision-controls button,
-    .cockpit-card-actions button,
     .cockpit-utility-glyph,
     .cockpit-radio-transport button,
     .cockpit-route-direction small,
@@ -236,16 +239,28 @@ body.cockpit-bridge #view-switcher button {
   border-radius: 2px;
 }
 
-/* The briefing card sits flat and shorter, above the radar console. Its top
-   leaves the utility strip room below the REC readout. */
+/* The left column sits flat on a bridge to match the flat briefing card. */
+#cockpit-hud[data-subject='vessel'] .cockpit-left-column {
+  transform: none;
+}
+
+/* The briefing card sits flat above the radar console, leaving a clean
+   20px corridor below the Display/Radio rail (292px bottom at 1440x900). */
 #cockpit-hud[data-subject='vessel'] .cockpit-signal-window {
   bottom: var(--cockpit-radar-clearance);
   max-height: max(
     44px,
-    min(30vh, 280px, calc(100vh - var(--cockpit-radar-clearance) - 290px))
+    min(30vh, 280px, calc(100vh - var(--cockpit-radar-clearance) - 312px))
   );
   border-radius: 2px;
   transform: none;
+}
+#cockpit-hud[data-subject='vessel'] .cockpit-route-card {
+  gap: 5px;
+  padding: 0 4px 6px 6px;
+}
+#cockpit-hud[data-subject='vessel'] .cockpit-route-airport {
+  padding: 4px 6px;
 }
 /* The radar console: CockpitRadar fills it, label row included. */
 #cockpit-hud[data-subject='vessel'] .cockpit-radar-console {

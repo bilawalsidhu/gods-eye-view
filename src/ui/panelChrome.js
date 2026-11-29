@@ -94,6 +94,7 @@ export class PanelChrome {
     });
     this._cockpitPanelRestore = null;
     this._cockpitContextCollapsedForDataPanel = false;
+    this._cockpitSubjectCollapsedForDataPanel = false;
     this._panelPosition = new PanelPositionControls({
       presentPanel: (panel, patch) => this._presentPanel(panel, patch),
       shownPanel: (panel) => this._shownPanel(panel),
@@ -190,16 +191,22 @@ export class PanelChrome {
       cockpit?.active &&
       !cockpit.contextCollapsed &&
       document.getElementById('cockpit-context')?.contains(focused);
+    const subjectHeld =
+      cockpit?.active &&
+      !cockpit.subjectCardCollapsed &&
+      document.getElementById('cockpit-subject-card')?.contains(focused);
     this.setPanelCollapsed(panelId, !this._shownPanel(panel).collapsed, {
       explicit: true,
     });
     const stand =
       contactHeld && cockpit.contextCollapsed
         ? document.getElementById('cockpit-context-toggle')
-        : holders
-            .filter((el) => this._shownPanel(el).collapsed)
-            .map((el) => this._railFocusStand(el.id))
-            .find(Boolean);
+        : subjectHeld && cockpit.subjectCardCollapsed
+          ? document.getElementById('cockpit-subject-toggle')
+          : holders
+              .filter((el) => this._shownPanel(el).collapsed)
+              .map((el) => this._railFocusStand(el.id))
+              .find(Boolean);
     stand?.focus({ preventScroll: true });
   }
 
@@ -416,12 +423,18 @@ export class PanelChrome {
       COCKPIT_LEFT_PANEL_IDS.has(panelId)
     ) {
       // Record the fold once: opening the other left panel after the first
-      // must not forget that Contact was folded for them.
+      // must not forget that Contact or the subject card was folded for them.
       if (!this._cockpitContextCollapsedForDataPanel)
         this._cockpitContextCollapsedForDataPanel =
           !this.cockpitView.contextCollapsed;
       if (this._cockpitContextCollapsedForDataPanel) {
         this.cockpitView.setContextCollapsed(true);
+      }
+      if (!this._cockpitSubjectCollapsedForDataPanel)
+        this._cockpitSubjectCollapsedForDataPanel =
+          !this.cockpitView.subjectCardCollapsed;
+      if (this._cockpitSubjectCollapsedForDataPanel) {
+        this.cockpitView.setSubjectCardCollapsed?.(true);
       }
     }
     this._presentPanel(panelEl, { collapsed: nextCollapsed, auto: null });
@@ -429,11 +442,16 @@ export class PanelChrome {
       nextCollapsed &&
       this.cockpitView?.active &&
       COCKPIT_LEFT_PANEL_IDS.has(panelId) &&
-      this._cockpitContextCollapsedForDataPanel &&
       !this._otherCockpitLeftPanelOpen(panelId)
     ) {
-      this._cockpitContextCollapsedForDataPanel = false;
-      this.cockpitView.setContextCollapsed(false);
+      if (this._cockpitContextCollapsedForDataPanel) {
+        this._cockpitContextCollapsedForDataPanel = false;
+        this.cockpitView.setContextCollapsed(false);
+      }
+      if (this._cockpitSubjectCollapsedForDataPanel) {
+        this._cockpitSubjectCollapsedForDataPanel = false;
+        this.cockpitView.setSubjectCardCollapsed?.(false);
+      }
     }
     if (persist !== false)
       this._savePanelCollapsedState(panelId, nextCollapsed);
@@ -461,6 +479,7 @@ export class PanelChrome {
     // panels the operator opens while already inside remain untouched.
     this._cockpitPanelRestore = new Map();
     this._cockpitContextCollapsedForDataPanel = false;
+    this._cockpitSubjectCollapsedForDataPanel = false;
     for (const panelId of COCKPIT_ENTRY_COLLAPSE_PANEL_IDS) {
       const panel = document.getElementById(panelId);
       if (panel) {
@@ -475,12 +494,14 @@ export class PanelChrome {
       });
     }
     this.cockpitView?.setContextCollapsed(false);
+    this.cockpitView?.setSubjectCardCollapsed?.(false);
     this.cockpitView?.setSignalCollapsed(false, { user: true });
   }
   exitCockpit() {
     const restore = this._cockpitPanelRestore;
     this._cockpitPanelRestore = null;
     this._cockpitContextCollapsedForDataPanel = false;
+    this._cockpitSubjectCollapsedForDataPanel = false;
     if (!restore) return;
     for (const [panelId, wasCollapsed] of restore) {
       this.setPanelCollapsed(panelId, wasCollapsed, {

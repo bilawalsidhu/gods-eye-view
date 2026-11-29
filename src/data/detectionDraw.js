@@ -126,9 +126,38 @@ export function appendCornerBracket(sink, sx, sy, halfW, halfH) {
 }
 
 /**
- * Resolves a detectable object's threat tier — the key into a theme's color
- * ramp (civil/military/sea/space/vehicle). A layer-supplied `tier` wins;
- * otherwise it derives from the coarse `type`. Drives per-tier box/card color.
+ * Appends a diagonal half-bracket (top-left and bottom-right L-corners only,
+ * 2 moveTo + 4 lineTo) to a path-like sink for fixed infrastructure fixtures
+ * (`CAM`, `ALPR`, `BIKE`, `SITE`), keeping them visually distinct from
+ * 4-corner tracked vehicles and events.
+ * @param {{moveTo: Function, lineTo: Function}} sink - Path2D or compatible recorder.
+ * @param {number} sx - Screen X centre of the box.
+ * @param {number} sy - Screen Y centre of the box.
+ * @param {number} halfW - Half-width of the box.
+ * @param {number} halfH - Half-height of the box.
+ */
+export function appendHalfBracket(sink, sx, sy, halfW, halfH) {
+  const x0 = sx - halfW;
+  const y0 = sy - halfH;
+  const x1 = sx + halfW;
+  const y1 = sy + halfH;
+  const seg = Math.max(4, Math.floor(Math.min(halfW, halfH) * 0.55));
+
+  // top-left
+  sink.moveTo(x0, y0 + seg);
+  sink.lineTo(x0, y0);
+  sink.lineTo(x0 + seg, y0);
+  // bottom-right
+  sink.moveTo(x1, y1 - seg);
+  sink.lineTo(x1, y1);
+  sink.lineTo(x1 - seg, y1);
+}
+
+/**
+ * Resolves a detectable object's semantic tier — the key into a theme's color
+ * ramp. A layer-supplied `tier` wins; otherwise it derives from the coarse
+ * `type` so hazards, launches, air quality, and fixed infrastructure never
+ * fall through to civil cyan.
  * @param {{type?: string, tier?: string}} obj - Detectable object.
  * @returns {string} Tier key.
  */
@@ -138,6 +167,12 @@ export function resolveTier(obj) {
   if (t === 'SEA') return 'sea';
   if (t === 'SAT') return 'space';
   if (t === 'VEH') return 'vehicle';
+  if (t === 'FIRE') return 'fire';
+  if (t === 'QUAKE') return 'seismic';
+  if (t === 'LAUNCH') return 'launch';
+  if (t === 'SITE') return 'site';
+  if (t === 'AQI') return 'aq_good';
+  if (t === 'CAM' || t === 'ALPR' || t === 'BIKE') return 'fixture';
   return 'civil';
 }
 

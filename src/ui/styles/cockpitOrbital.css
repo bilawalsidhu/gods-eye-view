@@ -142,30 +142,19 @@
   }
 }
 
-/* Bottom-left, where the aircraft Contact card sits (hidden in orbit): clear
-   of the Intel HUD's top-left classification block and above its MGRS and
-   coordinate lines. */
-.cockpit-orbital-readout {
-  position: absolute;
-  bottom: clamp(150px, 19vh, 190px);
-  left: clamp(16px, 4vw, 48px);
-  max-width: min(320px, calc(100% - 32px));
-  padding: 8px 10px;
-  border: 1px solid var(--orbital-faint);
-  border-radius: 2px;
-  background: rgba(0, 9, 14, 0.62);
-}
-.cockpit-orbital-readout p,
-.cockpit-orbital-data,
-.cockpit-orbital-data dd {
+/* Subject card typography moved from .cockpit-orbital-readout into
+   CockpitSubjectCard (sitting above Contact in .cockpit-left-column). */
+.cockpit-subject-card p,
+.cockpit-subject-card .cockpit-orbital-data,
+.cockpit-subject-card .cockpit-orbital-data dd {
   margin: 0;
 }
-.cockpit-orbital-kicker {
+.cockpit-subject-card .cockpit-orbital-kicker {
   color: var(--cockpit-accent, #00dcff);
   font-weight: 700;
   letter-spacing: 0.14em;
 }
-.cockpit-orbital-name {
+.cockpit-subject-card .cockpit-orbital-name {
   margin-top: 4px;
   overflow: hidden;
   color: #f4fbff;
@@ -175,24 +164,24 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.cockpit-orbital-class {
+.cockpit-subject-card .cockpit-orbital-class {
   margin-top: 2px;
   color: rgba(244, 251, 255, 0.66);
 }
 
 /* The name with its owner's flag (or text badge) in front. */
-.cockpit-orbital-title {
+.cockpit-subject-card .cockpit-orbital-title {
   display: flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
   margin-top: 4px;
 }
-.cockpit-orbital-title .cockpit-orbital-name {
+.cockpit-subject-card .cockpit-orbital-title .cockpit-orbital-name {
   min-width: 0;
   margin-top: 0;
 }
-.cockpit-orbital-flag {
+.cockpit-subject-card .cockpit-orbital-flag {
   flex: none;
   box-sizing: content-box;
   width: 20px;
@@ -204,7 +193,7 @@
      the border. */
   background-clip: content-box;
 }
-.cockpit-orbital-owner-badge {
+.cockpit-subject-card .cockpit-orbital-owner-badge {
   flex: none;
   max-width: 96px;
   overflow: hidden;
@@ -218,7 +207,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.cockpit-orbital-operator {
+.cockpit-subject-card .cockpit-orbital-operator {
   margin-top: 2px;
   overflow: hidden;
   color: #f4fbff;
@@ -227,28 +216,39 @@
 }
 
 /* NORAD · COSPAR · epoch, and the element set on request. */
-.cockpit-orbital-ident {
+.cockpit-subject-card .cockpit-orbital-ident {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   margin-top: 6px;
-  color: rgba(244, 251, 255, 0.66);
+  color: rgba(244, 251, 255, 0.74);
   font-variant-numeric: tabular-nums;
 }
-/* Wraps between its parts rather than truncating, so the epoch and the
-   element set's age always show in full. */
-.cockpit-orbital-ident-text {
+/* Split into tidy rows (NORAD · COSPAR, then EPOCH · AGE) so wrapping never
+   strands an orphaned leading middot or collides with the TLE button. */
+.cockpit-subject-card .cockpit-orbital-ident-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.35;
+}
+.cockpit-subject-card .cockpit-orbital-ident-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   min-width: 0;
 }
-.cockpit-orbital-ident-part {
+.cockpit-subject-card .cockpit-orbital-ident-part {
   white-space: nowrap;
 }
-.cockpit-orbital-tle-toggle {
+.cockpit-subject-card .cockpit-orbital-tle-toggle {
   flex: none;
   padding: 1px 6px;
   border: 1px solid var(--orbital-line);
-  border-radius: 2px;
+  border-radius: var(--cockpit-card-button-radius, 6px);
   background: rgba(0, 7, 12, 0.6);
   color: #f4fbff;
   font: inherit;
@@ -257,15 +257,15 @@
   cursor: pointer;
   pointer-events: auto;
 }
-.cockpit-orbital-tle-toggle[aria-expanded='true'],
-.cockpit-orbital-tle-toggle:hover,
-.cockpit-orbital-tle-toggle:focus-visible {
+.cockpit-subject-card .cockpit-orbital-tle-toggle[aria-expanded='true'],
+.cockpit-subject-card .cockpit-orbital-tle-toggle:hover,
+.cockpit-subject-card .cockpit-orbital-tle-toggle:focus-visible {
   border-color: var(--cockpit-accent, #00dcff);
   color: #fff;
   outline: none;
 }
 /* 69 characters a line: small enough to fit the card, and selectable. */
-.cockpit-orbital-tle {
+.cockpit-subject-card .cockpit-orbital-tle {
   margin: 6px 0 0;
   padding: 5px 6px;
   overflow-x: auto;
@@ -314,32 +314,44 @@
   text-overflow: ellipsis;
   text-transform: uppercase;
 }
-.cockpit-orbital-data {
+.cockpit-subject-card .cockpit-orbital-data {
   display: grid;
-  gap: 4px;
-  margin-top: 8px;
+  gap: 3px;
+  margin-top: 6px;
 }
-.cockpit-orbital-datum {
+.cockpit-subject-card .cockpit-orbital-datum {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
 }
-.cockpit-orbital-datum dt {
+.cockpit-subject-card .cockpit-orbital-datum dt {
+  flex: none;
   color: rgba(244, 251, 255, 0.56);
+  font-size: 9px;
+  white-space: nowrap;
 }
-.cockpit-orbital-datum dd {
+.cockpit-subject-card .cockpit-orbital-datum dd {
+  min-width: 0;
+  overflow: hidden;
   color: #f4fbff;
   font-variant-numeric: tabular-nums;
   text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.cockpit-orbital-north {
+.cockpit-subject-card .cockpit-orbital-north {
+  flex: none;
   display: inline-block;
-  margin-top: 8px;
+  margin-top: 0;
   padding: 1px 5px;
   border: 1px solid var(--orbital-line);
-  border-radius: 2px;
+  border-radius: var(--cockpit-card-button-radius, 6px);
   color: var(--cockpit-accent, #00dcff);
+  font-size: 8px;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 /* Above RESET / EXIT ORBIT: #view-switcher sits at clamp(128px, 15vh, 150px)
@@ -405,11 +417,29 @@
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 560px) {
-  .cockpit-orbital-readout {
-    max-width: calc(100% - 32px);
+@media (max-width: 760px) {
+  .cockpit-subject-card {
+    position: absolute;
+    bottom: clamp(150px, 19vh, 190px);
+    left: clamp(16px, 4vw, 48px);
+    width: auto;
+    max-width: min(320px, calc(100% - 32px));
+    max-height: max(120px, calc(100vh - 320px));
   }
-  .cockpit-orbital-name {
+}
+
+@media (max-width: 560px) {
+  .cockpit-orbital-over {
+    top: calc(clamp(18px, 3vh, 34px) + 58px);
+  }
+  .cockpit-subject-card {
+    right: 16px;
+    left: 16px;
+    width: auto;
+    max-width: none;
+    bottom: 284px;
+  }
+  .cockpit-subject-card .cockpit-orbital-name {
     font-size: 13px;
   }
   /* The phone shell lifts RESET / EXIT ORBIT (its row ends ~106px up) and
@@ -418,19 +448,6 @@
      the card sits above the optics. */
   .cockpit-orbital-optics {
     bottom: 200px;
-  }
-  .cockpit-orbital-readout {
-    bottom: 284px;
-  }
-}
-
-/* A short window: the card stops below the left rail (DATA LAYERS,
-   UTILITIES, which end ~340px down) and scrolls its own content, the TLE
-   block included, instead of running into the rail. */
-@media (max-height: 760px) and (min-width: 561px) {
-  .cockpit-orbital-readout {
-    max-height: max(120px, calc(100vh - clamp(150px, 19vh, 190px) - 350px));
-    overflow-y: auto;
   }
 }
 
@@ -448,26 +465,26 @@
   }
 }
 
-/* Off-nadir look: the tilt readout and the way back, tucked under the
-   readout card at the side of the picture. Shown only while tilted. */
-.cockpit-orbital-look {
+/* Off-nadir look: the tilt readout and the way back, tucked inside the
+   subject card. Shown only while tilted. */
+.cockpit-subject-card .cockpit-orbital-look {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 8px;
-  padding-top: 8px;
+  margin-top: 6px;
+  padding-top: 6px;
   border-top: 1px solid var(--orbital-faint);
 }
-.cockpit-orbital-look-readout {
+.cockpit-subject-card .cockpit-orbital-look-readout {
   color: var(--cockpit-accent, #00dcff);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.cockpit-orbital-nadir {
+.cockpit-subject-card .cockpit-orbital-nadir {
   padding: 3px 8px;
   border: 1px solid var(--orbital-line);
-  border-radius: 2px;
+  border-radius: var(--cockpit-card-button-radius, 6px);
   background: rgba(0, 7, 12, 0.6);
   color: #f4fbff;
   font: inherit;
@@ -476,31 +493,33 @@
   cursor: pointer;
   pointer-events: auto;
 }
-.cockpit-orbital-nadir:hover,
-.cockpit-orbital-nadir:focus-visible {
+.cockpit-subject-card .cockpit-orbital-nadir:hover,
+.cockpit-subject-card .cockpit-orbital-nadir:focus-visible {
   border-color: var(--cockpit-accent, #00dcff);
   color: #fff;
   outline: none;
 }
 /* A station view's arrows either side of its name. */
-.cockpit-orbital-views .cockpit-orbital-look-readout {
+.cockpit-subject-card .cockpit-orbital-views .cockpit-orbital-look-readout {
   flex: 1;
   text-align: center;
 }
-.cockpit-orbital-view-step {
+.cockpit-subject-card .cockpit-orbital-view-step {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 1px 4px;
+  border-radius: var(--cockpit-card-button-radius, 6px);
   line-height: 1;
 }
-.cockpit-orbital-view-step .material-symbols-outlined {
+.cockpit-subject-card .cockpit-orbital-view-step .material-symbols-outlined {
   font-size: 18px;
 }
 
 /* The Cockpit HUD in orbit (#cockpit-hud[data-subject='satellite']): the
-   orbital readout names the satellite, so the topline keeps only the
-   vision selector, and panels and buttons stay square like the bridge. */
+   subject card names the satellite, so the topline keeps only the vision
+   selector, and instrument furniture stays square while side cards use the
+   16px glass tokens. */
 #cockpit-hud[data-subject='satellite'] .cockpit-topline > div:first-child {
   visibility: hidden;
 }
@@ -513,10 +532,8 @@
   :is(
     .cockpit-vision-controls,
     .cockpit-vision-controls button,
-    .cockpit-card-actions button,
     .cockpit-utility-glyph,
-    .cockpit-radio-transport button,
-    #cockpit-brief-auto
+    .cockpit-radio-transport button
   ) {
   border-radius: 2px;
 }

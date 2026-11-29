@@ -519,6 +519,15 @@ export function createQueries({
           // military metadata stores altitudeFt (feet); the helper takes metres
           object.metric = formatFlightLevel(altitudeFt * 0.3048);
         }
+        const squawk = info?.squawk;
+        const isEmergency =
+          info?.emergency?.severity === 'emergency' ||
+          info?.emergency === true ||
+          squawk === '7500' ||
+          squawk === '7600' ||
+          squawk === '7700';
+        object.tier = isEmergency ? 'emergency' : 'military';
+        object.salience = isEmergency ? 3 : 0;
         result.push(object);
         if (result.length >= maxCount) break;
       }

@@ -1185,7 +1185,7 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
   ctx.fillStyle = callout.accent;
   ctx.fill();
 
-  ctx.globalAlpha = alpha * 0.6;
+  ctx.globalAlpha = alpha * 0.8;
   ctx.strokeStyle = callout.accent;
   ctx.lineWidth = 1;
   ctx.beginPath();

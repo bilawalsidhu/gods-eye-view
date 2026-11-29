@@ -255,25 +255,23 @@ test('the Contact panel never hides itself out from under its own NEXT button', 
   const updateContext = cockpitContext.toString();
   assert.ok(updateContext, 'Cockpit updateContext is missing');
   const body = updateContext;
-  // Pin the real presentation owner to the readout policy: PREVIOUS/NEXT
-  // remains reachable unless no Context snapshot exists at all.
+  // Built-in domains (aircraft, vessel, satellite) always show the Contact
+  // card; only a missing/provider domain hides it.
   assert.match(body, /resolveCockpitContextReadout\(\{ snapshot, info \}\)/);
   assert.match(
     body,
-    /if \(!readout\.visible\) \{[\s\S]*?this\.showContextCard\(false\);/,
+    /if \(!domain \|\| !info\) \{[\s\S]*?this\.showContextCard\(false\);/,
   );
   assert.equal(
     (body.match(/this\.showContextCard\(false\)/g) || []).length,
     1,
-    'the panel has exactly one hide path, and it is the no-snapshot standby case',
+    'the panel has exactly one hide path, for non-built-in/missing subjects',
   );
   assert.doesNotMatch(
     body,
     /snapshot\.subject\?\.layerId !== info\.layerId/,
     'subject identity must never gate panel visibility again',
   );
-  // A foreign subject dashes the nose-relative arrow/bearing only.
-  assert.match(body, /readout\.aircraftRelative/);
   assert.match(body, /'BRG —'/);
   // A culled subject holds last-known content behind the CONTACT LOST cue.
   assert.match(body, /readout\.contactLost/);
@@ -281,13 +279,13 @@ test('the Contact panel never hides itself out from under its own NEXT button', 
   assert.match(body, /view\.state = 'lost'/);
   assert.match(
     body,
-    /if \(readout\.contactLost\) \{/,
-    'the CONTACT LOST branch is missing',
+    /if \(readout\.contactLost && readout\.subjectMatchesTracked\) \{/,
+    'the CONTACT LOST branch must apply only to the ridden aircraft',
   );
   // PREVIOUS/NEXT must be written before any early return, so the operator can
   // always step off the current contact — including a lost one.
   const navIndex = body.indexOf('view.canNext =');
-  const lostIndex = body.indexOf('if (readout.contactLost)');
+  const lostIndex = body.indexOf('if (readout.contactLost');
   assert.ok(
     navIndex >= 0 && lostIndex > navIndex,
     'nav state must be written before the CONTACT LOST return',
@@ -301,6 +299,11 @@ test('the Contact panel never hides itself out from under its own NEXT button', 
     css,
     /\.cockpit-context-window\[data-state='lost'\]/,
     'CONTACT LOST reuses the panel-level data-state cue that "uncertain" already uses',
+  );
+  assert.match(
+    css,
+    /\.cockpit-context-window\[data-state='empty'\]/,
+    'empty ring state dims the next-up row',
   );
 });
 
@@ -1185,6 +1188,30 @@ test('mobile Cockpit prioritizes flight instruments and collision-safe controls'
     mobileCockpit[1],
     /body\.cockpit-mode #view-switcher button \{[\s\S]*?padding-inline:\s*9px;/,
   );
+  // Phone subject-card height must override desktop rail clearance in cockpit-panels.css.
+  const panelsCss = fs.readFileSync(
+    path.join(ROOT, 'src', 'ui', 'styles', 'cockpit-panels.css'),
+    'utf8',
+  );
+  const desktopSubjectIdx = panelsCss.indexOf('max-height: max(\n    32px,');
+  const phoneSubjectIdx = panelsCss.indexOf(
+    'max-height: max(120px, calc(100vh - 320px));',
+  );
+  assert.ok(
+    desktopSubjectIdx >= 0 && phoneSubjectIdx > desktopSubjectIdx,
+    'phone .cockpit-subject-card max-height override must follow desktop rail clearance in cockpit-panels.css',
+  );
+  // Short phone viewports (e.g. 520x300) clamp bottom and max-height so the
+  // Subject Card collapse header never clips above the HUD or hides beneath
+  // the bottom-right Display/Radio row in satellite/generic/non-mobile-shell views.
+  assert.match(
+    panelsCss,
+    /@media \(max-width: 760px\) and \(max-height: 540px\) \{[\s\S]*?--cockpit-subject-bottom:\s*min\([^;]+\);[\s\S]*?max-height:\s*max\(44px, calc\(100vh - var\(--cockpit-subject-bottom\) - 64px\)\);[\s\S]*?#cockpit-hud\[data-subject='satellite'\] \.cockpit-subject-card[\s\S]*?--cockpit-subject-bottom:\s*min\(202px,[^;]+\);/,
+  );
+  assert.match(
+    mobileCockpit[1],
+    /@media \(max-height: 540px\) \{[\s\S]*?#cockpit-mobile-hop[\s\S]*?bottom:\s*110px;/,
+  );
 });
 
 test('the unread Stories announcement waits until Cockpit closes', () => {
@@ -1242,15 +1269,13 @@ test('cockpit summary presents the focused item as Contact', () => {
     /class="cockpit-card-kicker cockpit-context-kicker">CONTACT</,
   );
   assert.match(match[0], /aria-label="Contact navigation"/);
-  assert.match(
-    match[0],
-    /aria-label="Previous — prior visited contact in the 250 km window"/,
-  );
-  assert.match(
-    match[0],
-    /aria-label="Next — nearest unvisited contact in the 250 km window"/,
-  );
+  assert.match(match[0], /aria-label="Previous contact in range \(\[\)"/);
+  assert.match(match[0], /aria-label="Next contact in range \(\]\)"/);
+  assert.match(match[0], /id="cockpit-context-position"/);
+  assert.match(match[0], /id="cockpit-context-radius"/);
   assert.match(match[0], /aria-label="Collapse Contact panel"/);
+  assert.match(html, /id="cockpit-left-column"/);
+  assert.match(html, /\[ \] CONTACT/);
   assert.doesNotMatch(match[0], />GLOBAL CONTEXT</);
   // The toggle renders the collapse the controller presents.
   assert.match(
@@ -1488,4 +1513,83 @@ test('Contact folded for one Cockpit left panel comes back only once neither is 
   } finally {
     globalThis.document = previous;
   }
+});
+
+test('Cockpit visual polish guards: collapsed subject header, bridge right clearance, loading toast, middot-free wraps, and centered mobile chrome', () => {
+  const panelsCss = fs.readFileSync(
+    path.join(ROOT, 'src', 'ui', 'styles', 'cockpit-panels.css'),
+    'utf8',
+  );
+  const bridgeCss = fs.readFileSync(
+    path.join(ROOT, 'src', 'ui', 'styles', 'cockpitBridge.css'),
+    'utf8',
+  );
+  const radarCss = fs.readFileSync(
+    path.join(ROOT, 'src', 'ui', 'styles', 'cockpitRadar.css'),
+    'utf8',
+  );
+
+  // #1: Desktop Contact always uses its single-row compact header (even when Subject Card is absent during surface acquisition).
+  assert.match(
+    css,
+    /\.cockpit-left-column\s+#cockpit-context:not\(\[data-collapsed='true'\]\)\s+#cockpit-context-subject \{\s*display: none;\s*\}/,
+  );
+  assert.doesNotMatch(
+    css,
+    /\.cockpit-left-column:has\(> #cockpit-subject-card:not\(\[data-collapsed='true'\]\)\)/,
+  );
+
+  // #2: Vessel Bridge keeps radar clear above the UTC clock (+40px), wide enough with compact readout to avoid ellipsis, and clear below Display/Radio (-312px).
+  assert.match(bridgeCss, /--cockpit-radar-size:\s*228px;/);
+  assert.match(
+    bridgeCss,
+    /--cockpit-radar-bottom:\s*calc\(max\(clamp\(22px, 4vh, 42px\), 3\.5rem\) \+ 40px\);/,
+  );
+  assert.match(
+    bridgeCss,
+    /#cockpit-hud\[data-subject='vessel'\] \.cockpit-signal-window \{[\s\S]*?calc\(100vh - var\(--cockpit-radar-clearance\) - 312px\)/,
+  );
+  assert.match(
+    radarCss,
+    /\.cockpit-radar-readout \{[\s\S]*?font-size:\s*8\.5px;[\s\S]*?letter-spacing:\s*0\.05em;/,
+  );
+  // Subtle bottom scroll fade on scrollable Live Signals stage so peeking rows never slice harshly.
+  assert.match(
+    panelsCss,
+    /\.cockpit-signal-window:not\(\[data-collapsed='true'\]\) \.cockpit-brief-stage \{[\s\S]*?overflow-y:\s*auto;[\s\S]*?mask-image:\s*linear-gradient\(/,
+  );
+
+  // #3: Global loading toast moves out of top-center HUD band in Cockpit mode (desktop top-right, mobile bottom-center).
+  assert.match(
+    css,
+    /body\.cockpit-mode #global-loading-status \{[\s\S]*?top:\s*66px;[\s\S]*?left:\s*auto;[\s\S]*?transform:\s*none;/,
+  );
+  assert.match(
+    css,
+    /@media \(max-width: 760px\) \{[\s\S]*?body\.cockpit-mode #global-loading-status \{[\s\S]*?top:\s*auto;[\s\S]*?bottom:\s*max\(40px,/,
+  );
+
+  // #4: Meta ident row (EPOCH / AGE) omits middot ::before; Contact footer hides visual middot separator while stacking lines.
+  assert.match(
+    panelsCss,
+    /\.cockpit-orbital-ident-row--meta\s+\.cockpit-orbital-ident-part\s+\+\s+\.cockpit-orbital-ident-part::before \{\s*content: none;\s*\}/,
+  );
+  assert.match(
+    css,
+    /#cockpit-context-uncertainty \{[\s\S]*?flex-direction:\s*column;[\s\S]*?\.cockpit-context-uncertainty-sep \{[\s\S]*?clip-path:\s*inset\(50%\);/,
+  );
+
+  // #5: Phone <=760px centers Display/Radio with crisp contrast and centers Orbital top vision switcher.
+  assert.match(
+    css,
+    /@media \(max-width: 760px\) \{[\s\S]*?body\.cockpit-mode \.cockpit-utility-controls \{[\s\S]*?right:\s*12px;[\s\S]*?left:\s*12px;[\s\S]*?justify-content:\s*center;/,
+  );
+  assert.match(
+    css,
+    /@media \(max-width: 760px\) \{[\s\S]*?body\.cockpit-mode \.cockpit-utility-launcher \{[\s\S]*?color:\s*rgba\(232, 244, 252, 0\.88\);/,
+  );
+  assert.match(
+    css,
+    /@media \(max-width: 760px\) \{[\s\S]*?#cockpit-hud\[data-subject='satellite'\] \.cockpit-topline \{\s*grid-template-columns:\s*1fr;\s*justify-items:\s*center;\s*\}/,
+  );
 });

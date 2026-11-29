@@ -196,8 +196,8 @@ test('collective budgets follow view scale and canonical stop', () => {
   assert.equal(viewScaleForAltitude(10000), 'metro');
   assert.equal(viewScaleForAltitude(100000), 'regional');
   assert.equal(viewScaleForAltitude(1000000), 'global');
-  assert.equal(labelBudgetFor(1000, 100), 90);
-  assert.equal(labelBudgetFor(1e9, 100), 56);
+  assert.equal(labelBudgetFor(1000, 100), 140);
+  assert.equal(labelBudgetFor(1e9, 100), 110);
   assert.equal(labelBudgetFor(1e9, 75), 42);
   assert.equal(labelBudgetFor(1e9, 28), 28);
 });

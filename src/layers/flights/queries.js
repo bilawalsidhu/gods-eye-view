@@ -561,6 +561,20 @@ export function createQueries({
           object._altitude = altitude;
           object.metric = formatFlightLevel(altitude); // altitude is metres
         }
+        const squawk = info?.squawk;
+        const isEmergency =
+          info?.emergency?.severity === 'emergency' ||
+          info?.emergency === true ||
+          squawk === '7500' ||
+          squawk === '7600' ||
+          squawk === '7700';
+        if (isEmergency) {
+          object.tier = 'emergency';
+          object.salience = 3;
+        } else {
+          if (object.tier !== undefined) object.tier = undefined;
+          if (object.salience !== 0) object.salience = 0;
+        }
         result.push(object);
         if (result.length >= maxCount) break;
       }

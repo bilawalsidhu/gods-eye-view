@@ -67,6 +67,13 @@ import {
   showContextCard,
   updateContext,
 } from './cockpitContext.js';
+import {
+  cycleNearbyRadius,
+  rideNearby,
+  stepNearby,
+  switchBridgeVessel,
+  toggleNearbyLayerFilter,
+} from './cockpitNearby.js';
 import { createContextState } from './cockpitContextState.js';
 import { createBriefState } from './cockpitBriefPages.js';
 import {
@@ -100,6 +107,7 @@ import {
   scheduleContextLayout,
   setContextCollapsed,
   setSignalCollapsed,
+  setSubjectCardCollapsed,
   syncContextLayout,
   syncSignalLayout,
 } from './cockpitLayout.js';
@@ -255,12 +263,22 @@ export class CockpitViewController {
       typeof isUtilityDisclosureOpen === 'function'
         ? isUtilityDisclosureOpen
         : () => false;
+    this.leftColumn = document.getElementById('cockpit-left-column');
+    this.subjectCard = document.getElementById('cockpit-subject-card');
     this.context = document.getElementById('cockpit-context');
     this.contextPrevious = document.getElementById('cockpit-context-previous');
     this.contextNext = document.getElementById('cockpit-context-next');
     this.contextToggle = document.getElementById('cockpit-context-toggle');
+    this.contextRadius = document.getElementById('cockpit-context-radius');
     this.weatherToggle = document.getElementById('cockpit-weather-toggle');
     this.contextCollapsed = false;
+    this.subjectCardCollapsed = false;
+    /** Active nearby contact ring and per-domain session radius indices. */
+    this.nearbyRing = null;
+    this.nearbyLayerFilter = null;
+    this.nearbyRadiusIndex = {};
+    this._nearbyLastRefreshAt = -Infinity;
+    this._subjectSignature = null;
     this.signalStream = document.getElementById('cockpit-signal-stream');
     this.signalList = document.getElementById('cockpit-signal-list');
     this.signalToggle = document.getElementById('cockpit-signal-toggle');
@@ -289,6 +307,7 @@ export class CockpitViewController {
     this.publishUtilityLayout = publish.utilityLayout ?? (() => {});
     this.publishRadar = publish.radar ?? (() => {});
     this.publishOrbital = publish.orbital ?? (() => {});
+    this.publishSubject = publish.subject ?? (() => {});
     /** The bridge radar's range in nautical miles; kept across bridges. */
     this.radarRangeNm = DEFAULT_RADAR_RANGE_NM;
     this.presence = {
@@ -306,8 +325,9 @@ export class CockpitViewController {
       subjectLook: null,
       tr3b: null,
       context: false,
-      // The Contact and briefing cards' collapse, which their toggles show.
+      // The Contact, subject and briefing cards' collapse, which their toggles show.
       contextCollapsed: false,
+      subjectCardCollapsed: false,
       signalCollapsed: false,
     };
     this.instruments = createInstrumentState();
@@ -379,6 +399,43 @@ export class CockpitViewController {
     this._listen(this.contextToggle, 'click', () =>
       this.setContextCollapsed(!this.contextCollapsed),
     );
+    this._listen(this.contextRadius, 'click', () => this.cycleNearbyRadius());
+    // Delegated quick-hop, Next-in-Range button and cohort filter toggles
+    // inside the Contact card and the phone quick-hop strip.
+    this._listen(document, 'click', (event) => {
+      const target = event.target;
+      if (target?.closest?.('#cockpit-context-nearest-btn')) {
+        this.navigateContext(1, { origin: 'user' });
+        return;
+      }
+      const hopRow = target?.closest?.(
+        '[data-nearby-hop-layer][data-nearby-hop-id]',
+      );
+      if (hopRow) {
+        this.rideNearby(
+          hopRow.dataset.nearbyHopLayer,
+          hopRow.dataset.nearbyHopId,
+          { origin: 'user' },
+        );
+        return;
+      }
+      const cohortTile = target?.closest?.(
+        '#cockpit-context [data-context-cohort][role="button"]',
+      );
+      if (cohortTile) {
+        this.toggleNearbyLayerFilter(cohortTile.dataset.contextCohort);
+        return;
+      }
+      if (target?.closest?.('#cockpit-mobile-hop-prev')) {
+        this.navigateContext(-1, { origin: 'user' });
+      } else if (
+        target?.closest?.(
+          '#cockpit-mobile-hop-next, #cockpit-mobile-hop-next-label',
+        )
+      ) {
+        this.navigateContext(1, { origin: 'user' });
+      }
+    });
     this._listen(this.weatherToggle, 'click', () => {
       const enabled = !this.contextView.weather;
       this.syncWeatherToggle(enabled);
@@ -414,6 +471,8 @@ export class CockpitViewController {
         this.previousOrbitalView();
       else if (target?.closest?.('#cockpit-orbital-sensor'))
         this.jumpToSensorSwath();
+      else if (target?.closest?.('#cockpit-subject-toggle'))
+        this.setSubjectCardCollapsed(!this.subjectCardCollapsed);
     });
     this._listen(this.signalToggle, 'click', () =>
       this.setSignalCollapsed(!this.signalCollapsed, { user: true }),
@@ -650,11 +709,31 @@ export class CockpitViewController {
   updateRadar(info) {
     return updateRadar.call(this, info);
   }
-  /** Step the bridge radar to its next range and redraw it at once. */
+  /** Step the bridge radar to its next range and redraw it and the Contact ring at once. */
   cycleRadarRange() {
     this.radarRangeNm = nextRadarRange(this.radarRangeNm);
-    if (this.active && this.subjectKind === 'vessel' && this.lastSubjectInfo)
+    this._nearbyFailedRides?.clear();
+    this._nearbyLastRefreshAt = -Infinity;
+    if (this.active && this.subjectKind === 'vessel' && this.lastSubjectInfo) {
+      this.nearbyRing = null;
       this.updateRadar(this.lastSubjectInfo);
+      this.updateContext(this.lastSubjectInfo, this.heading);
+    }
+  }
+  rideNearby(layerId, id, options) {
+    return rideNearby.call(this, layerId, id, options);
+  }
+  stepNearby(direction, options) {
+    return stepNearby.call(this, direction, options);
+  }
+  cycleNearbyRadius() {
+    return cycleNearbyRadius.call(this);
+  }
+  toggleNearbyLayerFilter(layerId) {
+    return toggleNearbyLayerFilter.call(this, layerId);
+  }
+  switchBridgeVessel(id) {
+    return switchBridgeVessel.call(this, id);
   }
   presentLook() {
     return presentLook.call(this);
@@ -730,8 +809,8 @@ export class CockpitViewController {
   showContextCard(visible) {
     return showContextCard.call(this, visible);
   }
-  updateContext(info, heading) {
-    return updateContext.call(this, info, heading);
+  updateContext(info, heading, options) {
+    return updateContext.call(this, info, heading, options);
   }
   publishBriefView() {
     return publishBriefView.call(this);
@@ -799,6 +878,9 @@ export class CockpitViewController {
   }
   setContextCollapsed(collapsed) {
     return setContextCollapsed.call(this, collapsed);
+  }
+  setSubjectCardCollapsed(collapsed) {
+    return setSubjectCardCollapsed.call(this, collapsed);
   }
   setSignalCollapsed(collapsed, options) {
     return setSignalCollapsed.call(this, collapsed, options);

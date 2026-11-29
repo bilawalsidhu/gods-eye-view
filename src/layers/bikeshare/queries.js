@@ -1,4 +1,10 @@
+import { stableSampleHash } from '../../data/detectionCohort.js';
+import { BIKESHARE_SELECTED_OVERLAY_SOURCE_ID } from './policy.js';
+
 export function createQueries({ state: layerState, services, parts, source }) {
+  const detectResult = [];
+  const detectPool = [];
+  const detectRecords = [];
   /**
    * Build a compact HUD detection ID string for a station.
    * Truncates long names to 24 chars for readability.
@@ -30,45 +36,81 @@ export function createQueries({ state: layerState, services, parts, source }) {
    */
 
   function collectDetectableStations(options = {}) {
+    detectResult.length = 0;
     if (
       !layerState._enabled ||
       !layerState._stationSet ||
       !layerState._stationSet.show ||
       layerState._stationRenderMap.size === 0
     )
-      return [];
+      return detectResult;
 
     // Gather all station records (the selected one too, though its own dot
     // is hidden under the highlight)
-    const records = [];
+    detectRecords.length = 0;
     for (const record of layerState._stationRenderMap.values()) {
       if (!record.position) continue;
-      records.push(record);
+      detectRecords.push(record);
     }
-    if (records.length === 0) return [];
+    if (detectRecords.length === 0) return detectResult;
 
-    // Deterministic subsampling: pick every Nth station, offset by seed
+    // Stable hash-threshold sampling: a change in N only flips ids near the
+    // threshold, avoiding index-shift churn. Selected stations are always kept.
+    const total = detectRecords.length;
     const maxCount = Number.isFinite(options.maxCount)
       ? Math.max(1, Math.floor(options.maxCount))
-      : records.length;
-    const seed = Number.isFinite(options.seed) ? Math.floor(options.seed) : 0;
-    const stride = Math.max(1, Math.ceil(records.length / maxCount));
-    const start = ((seed % stride) + stride) % stride;
+      : total;
+    const threshold =
+      maxCount >= total
+        ? 0x100000000
+        : Math.floor((0x100000000 * maxCount) / total);
 
-    const result = [];
-    for (let i = start; i < records.length; i += stride) {
-      const record = records[i];
-      result.push({
-        position: record.position,
-        sourceId: record.key,
-        id: buildDetectionId(record),
-        type: 'VEH',
-        skipLabel: record.key === layerState._selectedKey,
-      });
-      if (result.length >= maxCount) break;
+    const pushStation = (record, isSelected) => {
+      const slot = detectResult.length;
+      let entry = detectPool[slot];
+      if (!entry) {
+        entry = {
+          position: null,
+          sourceId: '',
+          id: '',
+          type: 'BIKE',
+          tier: 'fixture',
+          skipLabel: false,
+          cardSourceId: BIKESHARE_SELECTED_OVERLAY_SOURCE_ID,
+          cardEntryId: '',
+        };
+        detectPool[slot] = entry;
+      }
+      entry.position = record.position;
+      entry.sourceId = record.key;
+      entry.id = buildDetectionId(record);
+      entry.type = 'BIKE';
+      entry.tier = 'fixture';
+      entry.skipLabel = isSelected;
+      entry.cardSourceId = BIKESHARE_SELECTED_OVERLAY_SOURCE_ID;
+      entry.cardEntryId = String(record.key);
+      detectResult.push(entry);
+    };
+
+    const selectedKey = layerState._selectedKey;
+    if (selectedKey) {
+      const selected = layerState._stationRenderMap.get(selectedKey);
+      if (selected && selected.position) {
+        pushStation(selected, true);
+      }
+    }
+    for (let i = 0; i < total && detectResult.length < maxCount; i++) {
+      const record = detectRecords[i];
+      if (record.key === selectedKey) continue;
+      if (
+        threshold < 0x100000000 &&
+        stableSampleHash('bikeshare', record.key) >= threshold
+      )
+        continue;
+      pushStation(record, false);
     }
 
-    return result;
+    return detectResult;
   }
   return { buildDetectionId, collectDetectableStations };
 }

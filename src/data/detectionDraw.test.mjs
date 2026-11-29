@@ -10,6 +10,7 @@ import {
   composeLabel,
   acquireAlpha,
   appendCornerBracket,
+  appendHalfBracket,
   resolveTier,
   measureLabelCard,
   measureTrackLabel,
@@ -202,4 +203,39 @@ test('formatKnots writes the unit in the UI language', async () => {
     setLocale('en');
   }
   assert.equal(formatKnots(9.5), '10 kn');
+});
+
+test('appendHalfBracket emits 2 diagonal L-corners (2 moveTo + 4 lineTo)', () => {
+  const calls = [];
+  const sink = {
+    moveTo: (x, y) => calls.push(['m', x, y]),
+    lineTo: (x, y) => calls.push(['l', x, y]),
+  };
+  appendHalfBracket(sink, 100, 100, 12, 12);
+
+  assert.equal(calls.length, 6);
+  assert.equal(calls.filter((c) => c[0] === 'm').length, 2);
+  assert.equal(calls.filter((c) => c[0] === 'l').length, 4);
+  // seg = max(4, floor(12 * 0.55)) = 6; x0=88, y0=88, x1=112, y1=112
+  assert.deepEqual(calls, [
+    ['m', 88, 94],
+    ['l', 88, 88],
+    ['l', 94, 88],
+    ['m', 112, 106],
+    ['l', 112, 112],
+    ['l', 106, 112],
+  ]);
+});
+
+test('resolveTier maps new hazard, launch, air quality, and fixture types without civil fallback', () => {
+  assert.equal(resolveTier({ type: 'FIRE' }), 'fire');
+  assert.equal(resolveTier({ type: 'QUAKE' }), 'seismic');
+  assert.equal(resolveTier({ type: 'LAUNCH' }), 'launch');
+  assert.equal(resolveTier({ type: 'SITE' }), 'site');
+  assert.equal(resolveTier({ type: 'AQI' }), 'aq_good');
+  assert.equal(resolveTier({ type: 'CAM' }), 'fixture');
+  assert.equal(resolveTier({ type: 'ALPR' }), 'fixture');
+  assert.equal(resolveTier({ type: 'BIKE' }), 'fixture');
+  assert.equal(resolveTier({ type: 'AQI', tier: 'aq_hazardous' }), 'aq_hazardous');
+  assert.equal(resolveTier({ type: 'AIR', tier: 'emergency' }), 'emergency');
 });

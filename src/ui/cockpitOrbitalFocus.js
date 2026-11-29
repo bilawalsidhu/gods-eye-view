@@ -439,11 +439,12 @@ export function orbitalSitesInReach(info) {
   // then, and no row is left to focus from.
   if (state && !sitesLayerOn(this)) state.listedSites = new Map();
   if (!frame || typeof layer?.getNearby !== 'function' || !sitesLayerOn(this))
-    return { entries: [] };
+    return { entries: [], queryFailed: false };
   if (!Number.isFinite(info?.latitude) || !Number.isFinite(info?.longitude))
-    return { entries: [] };
+    return { entries: [], queryFailed: false };
   const rangeM = reachGroundRangeM(info.altitudeM);
   let sites = [];
+  let queryFailed = false;
   try {
     sites = layer.getNearby(
       fromDegrees(info.longitude, info.latitude, 0),
@@ -452,6 +453,7 @@ export function orbitalSitesInReach(info) {
     );
   } catch {
     sites = [];
+    queryFailed = true;
   }
   const byId = new Map();
   const candidates = [];
@@ -505,5 +507,6 @@ export function orbitalSitesInReach(info) {
       offNadirDeg: shownOffNadir(key, offNadirDeg),
       focused: key === focusKey,
     })),
+    queryFailed,
   };
 }

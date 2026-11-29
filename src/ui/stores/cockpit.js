@@ -133,6 +133,18 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
   }
 
   /**
+   * Rich non-orbital subject metadata for the left-column Subject Card
+   * (`CockpitSubjectCard.vue`) when riding an aircraft or vessel; null outside
+   * those domains or when orbital owns the card.
+   */
+  const subject = shallowRef(null);
+
+  /** @param {?object} next A fresh presentation of aircraft/vessel subject metadata. */
+  function publishSubject(next) {
+    subject.value = next && markRaw(next);
+  }
+
+  /**
    * The utility strip's measured layout: its top and height limits as CSS
    * lengths (null leaves the stylesheet's), whether only the expanded control
    * fits, and whether a collapsed control beside an expanded one is hidden
@@ -171,6 +183,8 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
     publishRadar,
     orbital,
     publishOrbital,
+    subject,
+    publishSubject,
     utilityLayout,
     publishUtilityLayout,
   };

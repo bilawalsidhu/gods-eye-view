@@ -12,7 +12,11 @@ import {
   keyholeLabelAlphaFromGeometry,
 } from '../celestialRing.js';
 import { BoundedCohort, stableIdentityHash } from '../data/detectionCohort.js';
-import { LabelArbiter, LABEL_ARBITER_TIMING } from '../data/labelArbiter.js';
+import {
+  LabelArbiter,
+  LABEL_ARBITER_TIMING,
+  SpatialHash,
+} from '../data/labelArbiter.js';
 import {
   altitudeFade,
   destroyWorldOverlayDraw,
@@ -231,6 +235,34 @@ let _layoutRevision = 0;
 
 const _uiOcclusionRects = [];
 const _uiOcclusionRectPool = [];
+const AMBIENT_LABEL_LANE = 1;
+const AMBIENT_TRACK_LANE = 2;
+const AMBIENT_CARD_LANE = 3;
+const OBSTACLE_INFLATE_PX = 6;
+const OBSTACLE_ALPHA_MIN = 0.35;
+const YIELD_FADE_MS = 150;
+const _domainSolveOrder = [];
+const _domainObstacles = [];
+const _domainObstaclePool = [];
+const _cardYieldSpatial = new SpatialHash(48);
+const _groupYieldSpatial = new SpatialHash(48);
+const _acceptedDeclutterSpatial = new SpatialHash(48);
+const _occupiedSpatial = new SpatialHash(48);
+let _activeYieldFadeCount = 0;
+let _anyRecordYielded = false;
+let _pendingCameraMoveEnd = false;
+let _prevCamX = 0;
+let _prevCamY = 0;
+let _prevCamZ = 0;
+let _hasPrevCam = false;
+let _cameraTeleported = false;
+const CAMERA_TELEPORT_MIN_M = 250_000;
+const CAMERA_TELEPORT_ALT_RATIO = 0.35;
+let _overlayCooldownTimer = null;
+let _overlayCooldownAt = Number.POSITIVE_INFINITY;
+let _nextDomainCooldownAt = Number.POSITIVE_INFINITY;
+let _nextRecordUid = 1;
+
 /** Shared, allocation-free frame contract passed to custom paint lanes. */
 const _customPaintFrame = {
   canvas: null,
@@ -245,6 +277,8 @@ const _customPaintFrame = {
   cameraPosition: null,
   /** The eye's height above the ellipsoid (m), from the camera port's pose. */
   cameraHeight: Number.NaN,
+  cameraMoveEnd: false,
+  cameraTeleported: false,
   occluder: null,
   keyhole: null,
   // Anchored custom glyphs yield to the same below-host chrome as entries.
@@ -252,6 +286,7 @@ const _customPaintFrame = {
     overlayRectIntersectsAnyHard(rect, _uiOcclusionRects),
   uiRects: _uiOcclusionRects,
   uiRectCount: 0,
+  occupied: _occupiedSpatial,
   layoutRevision: 0,
 };
 const _paintQueue = [];
@@ -479,6 +514,9 @@ export function normalizeOverlayEntry(sourceId, entry) {
     yieldToCollisionGroup: entry.yieldToCollisionGroup
       ? String(entry.yieldToCollisionGroup)
       : null,
+    // Labels and tracks yield to cards (lanes >= ambient-card) by default;
+    // pass `yieldToCards: false` to opt out.
+    yieldToCards: entry.yieldToCards !== false,
     // Explicit field pick rather than `{ ...entry, variant }`: the lane
     // resolver reads only these four, and a full spread re-invokes every
     // accessor the source put on its entry (a throwing one would abort
@@ -823,6 +861,11 @@ function getOrCreateDomain(domainId) {
       lastSolveAt: Number.NEGATIVE_INFINITY,
       moving: false,
       solveIntervalMs: DEFAULT_MOVING_SOLVE_MS,
+      topLane: -1,
+      minLane: Number.POSITIVE_INFINITY,
+      lastObstacleCount: 0,
+      lastObstacleHash: 0,
+      nextCooldownRetryAt: Number.POSITIVE_INFINITY,
     };
     _domains.set(domainId, domain);
     _domainList.push(domain);
@@ -1113,12 +1156,13 @@ export function getQueuedOverlayEntryAlpha(sourceId, entryId) {
   // Pooled items are reassigned every frame: check the frame and the entry.
   if (!item || item.stamp !== _frameStamp) return 0;
   // Declutter has already run when custom lanes call this.
-  if (item.collisionHidden) return 0;
+  if (item.collisionHidden || item.yieldAlpha <= 0.001) return 0;
   const record = item.record;
   if (record.entry.id !== entryId || record.entry.source !== sourceId) return 0;
   return (
     record.sourceAlpha *
     item.temporalAlpha *
+    item.yieldAlpha *
     record.distanceAlpha *
     record.altitudeAlpha *
     (_keyhole ? entryKeyholeAlpha(record.entry, item.placement, _keyhole) : 1)
@@ -1518,6 +1562,9 @@ function pushUiOcclusionRect(rect, canvasRect, hard = false) {
   _uiOcclusionRects.push(out);
 }
 
+const _expandedOccluderRect = { left: 0, top: 0, width: 0, height: 0 };
+const RAIL_SPLIT_LABEL_EXTENSION_PX = 178;
+
 function refreshUiOccluders(timestamp, force = false) {
   if (!_canvas || !_occludersDirty) return false;
   const elapsed = timestamp - _occludersUpdatedAt;
@@ -1552,7 +1599,42 @@ function refreshUiOccluders(timestamp, force = false) {
       }
       const rect = element.getBoundingClientRect?.();
       if (!rect || rect.width <= 0 || rect.height <= 0) continue;
-      pushUiOcclusionRect(rect, canvasRect, !occluderStacksAboveHost(element));
+      let targetRect = rect;
+      if (element.matches?.('.ui-rail--expanded')) {
+        // Split icon/name rails render their 170px frosted name card via ::after
+        // outside the 32–42px icon rail box; include it so labels never sit behind it.
+        const isRightRail = !!element.closest?.('.gev-panel-rail--right');
+        const isLeftRail = !!element.closest?.('.gev-panel-rail--left');
+        if (isRightRail || isLeftRail) {
+          _expandedOccluderRect.left = isRightRail
+            ? rect.left - RAIL_SPLIT_LABEL_EXTENSION_PX
+            : rect.left;
+          _expandedOccluderRect.top = rect.top;
+          _expandedOccluderRect.width =
+            rect.width + RAIL_SPLIT_LABEL_EXTENSION_PX;
+          _expandedOccluderRect.height = rect.height;
+          targetRect = _expandedOccluderRect;
+        }
+      } else if (
+        element.matches?.('.gev-globe-timeline') &&
+        _canvasHeight > 0
+      ) {
+        // Extend the timeline bar exclusion to the viewport bottom so labels
+        // never get trapped or clipped in the dead strip beneath the timeline.
+        const toBottom = canvasRect.top + _canvasHeight - rect.top;
+        if (toBottom > rect.height) {
+          _expandedOccluderRect.left = rect.left;
+          _expandedOccluderRect.top = rect.top;
+          _expandedOccluderRect.width = rect.width;
+          _expandedOccluderRect.height = toBottom;
+          targetRect = _expandedOccluderRect;
+        }
+      }
+      pushUiOcclusionRect(
+        targetRect,
+        canvasRect,
+        !occluderStacksAboveHost(element),
+      );
     }
   }
   // Each element keeps its OWN rectangle. The inventory used to be reduced to
@@ -1726,7 +1808,7 @@ function activeCustomPaintLaneCount(target = null) {
 }
 
 function activeFadeCount(timestamp) {
-  let count = 0;
+  let count = _activeYieldFadeCount;
   for (let d = 0; d < _domainList.length; d++) {
     const arbiter = _domainList[d].arbiter;
     const stateCount = arbiter.activeStateCount();
@@ -1811,6 +1893,28 @@ function prepareCustomPaintFrame(timestamp, keyhole) {
   _eye.y = pose.position.y;
   _eye.z = pose.position.z;
   _eyeHeight = pose.height;
+  if (_hasPrevCam) {
+    const dx = _eye.x - _prevCamX;
+    const dy = _eye.y - _prevCamY;
+    const dz = _eye.z - _prevCamZ;
+    const jumpDistSq = dx * dx + dy * dy + dz * dz;
+    const threshold = Math.max(
+      CAMERA_TELEPORT_MIN_M,
+      Number.isFinite(_eyeHeight)
+        ? _eyeHeight * CAMERA_TELEPORT_ALT_RATIO
+        : CAMERA_TELEPORT_MIN_M,
+    );
+    _cameraTeleported = jumpDistSq > threshold * threshold;
+  } else {
+    _cameraTeleported = false;
+    _hasPrevCam = true;
+  }
+  _prevCamX = _eye.x;
+  _prevCamY = _eye.y;
+  _prevCamZ = _eye.z;
+  if (_cameraTeleported) {
+    _solveDirty = true;
+  }
   _customPaintFrame.canvas = _canvas;
   _customPaintFrame.surface = _canvas;
   _customPaintFrame.ctx = _ctx;
@@ -1820,6 +1924,8 @@ function prepareCustomPaintFrame(timestamp, keyhole) {
   _customPaintFrame.timestamp = timestamp;
   _customPaintFrame.cameraPosition = _eye;
   _customPaintFrame.cameraHeight = _eyeHeight;
+  _customPaintFrame.cameraMoveEnd = _pendingCameraMoveEnd;
+  _customPaintFrame.cameraTeleported = _cameraTeleported;
   _customPaintFrame.occluder = _occluder;
   _customPaintFrame.keyhole = keyhole;
   _customPaintFrame.uiRectCount = _uiOcclusionRects.length;
@@ -1831,6 +1937,7 @@ function getProjectionRecord(entry) {
   let record = _records.get(entry._overlayKey);
   if (!record) {
     record = {
+      uid: _nextRecordUid++,
       key: entry._overlayKey,
       entry,
       position: new Position(),
@@ -1844,6 +1951,12 @@ function getProjectionRecord(entry) {
       contentAlpha: 1,
       altitudeAlpha: 1,
       sourceAlpha: 1,
+      yieldAlpha: 1,
+      yieldTarget: 1,
+      yieldStartAlpha: 1,
+      yieldChangedAt: Number.NEGATIVE_INFINITY,
+      yieldInitialized: false,
+      paintedVisible: false,
       protectedPlacement: null,
       distanceOptions: {},
       altitudeOptions: {},
@@ -1861,6 +1974,8 @@ function getProjectionRecord(entry) {
       screenX: 0,
       screenY: 0,
       frameStamp: 0,
+      paintLane: -1,
+      ignoreObstacles: entry.yieldToCards === false,
       // Declared up front so the arbiter's per-solve scalar caches land in
       // stable double fields instead of transitioning the shape every frame.
       _anchorX: 0,
@@ -1901,6 +2016,8 @@ function resetFrameDomains() {
     domain.capacity = 0;
     domain.moving = false;
     domain.solveIntervalMs = Number.POSITIVE_INFINITY;
+    domain.topLane = -1;
+    domain.minLane = Number.POSITIVE_INFINITY;
   }
 }
 
@@ -2147,16 +2264,24 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
     record.placements[softClear++] = placement;
   }
   if (softClear === 0) {
-    // Nothing is clear of everything: fall back to placements that at least
-    // clear the below-host chrome, and veto the entry if even that is impossible.
-    let hardClear = 0;
-    for (let i = 0; i < record.placements.length; i++) {
-      const placement = record.placements[i];
-      if (overlayRectIntersectsAnyHard(placement.rect, _uiOcclusionRects))
-        continue;
-      record.placements[hardClear++] = placement;
+    if (!isProtected(entry)) {
+      // Ambient entries never slice behind HUD chrome (search bar, timeline,
+      // open drawers, corner actions, attribution): suppress cleanly when no
+      // placement variant clears UI chrome.
+      record.placements.length = 0;
+    } else {
+      // Protected (selected/tracked/pinned) entries fall back to placements
+      // that at least clear below-host chrome so viewport-filling chrome never
+      // deletes the active subject.
+      let hardClear = 0;
+      for (let i = 0; i < record.placements.length; i++) {
+        const placement = record.placements[i];
+        if (overlayRectIntersectsAnyHard(placement.rect, _uiOcclusionRects))
+          continue;
+        record.placements[hardClear++] = placement;
+      }
+      record.placements.length = hardClear;
     }
-    record.placements.length = hardClear;
   } else {
     record.placements.length = softClear;
   }
@@ -2195,6 +2320,7 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
       : 0;
   record.candidate.screenX = record.screen.x;
   record.candidate.screenY = record.screen.y;
+  record.candidate.ignoreObstacles = entry.yieldToCards === false;
   return record;
 }
 
@@ -2283,10 +2409,14 @@ function collectFrameCandidates(keyhole, viewProjection) {
           domain.sepSource[slot] = source.id;
         }
         projectedCount++;
+        const entryLane = paintLaneForOverlayEntry(record.entry);
+        record.candidate.paintLane = entryLane;
         if (isProtected(record.entry)) {
           domain.protectedCandidates[domain.protectedCount++] =
             record.candidate;
         } else {
+          if (entryLane > domain.topLane) domain.topLane = entryLane;
+          if (entryLane < domain.minLane) domain.minLane = entryLane;
           record.candidate.frameStamp = _frameStamp;
           domain.candidates[domain.candidateCount++] = record.candidate;
           domain.candidateMap.set(record.key, record.candidate);
@@ -2377,6 +2507,7 @@ function addPaintItem(record, placement, temporalAlpha, selected) {
   item.zIndex = record.entry.zIndex;
   item.key = record.key;
   item.collisionHidden = false;
+  item.yieldAlpha = 1;
   item.stamp = _frameStamp;
   _paintQueue[_paintCount++] = item;
   // Keyed by source and id, not `record.key`, so a lookup builds no string.
@@ -2412,30 +2543,58 @@ function sourceCanPaint(sourceId) {
   return !!source && sourceActive(source);
 }
 
-function solveDomains(timestamp) {
+function compareDomainSolveOrder(a, b) {
+  return b.topLane - a.topLane || compareStableKeys(a.id, b.id);
+}
+
+function clearOverlayCooldownTimer() {
+  if (_overlayCooldownTimer !== null) {
+    clearTimeout(_overlayCooldownTimer);
+    _overlayCooldownTimer = null;
+  }
+  _overlayCooldownAt = Number.POSITIVE_INFINITY;
+}
+
+function scheduleOverlayCooldownRetry(targetMs, now) {
+  if (!Number.isFinite(targetMs)) {
+    clearOverlayCooldownTimer();
+    return;
+  }
+  if (_overlayCooldownTimer !== null && _overlayCooldownAt <= targetMs + 1) {
+    return;
+  }
+  clearOverlayCooldownTimer();
+  _overlayCooldownAt = targetMs;
+  const delay = Math.max(16, Math.ceil(targetMs - now));
+  _overlayCooldownTimer = setTimeout(() => {
+    _overlayCooldownTimer = null;
+    _overlayCooldownAt = Number.POSITIVE_INFINITY;
+    if (!_destroyed && _viewer) {
+      _solveDirty = true;
+      requestOverlayRender();
+    }
+  }, delay);
+  _overlayCooldownTimer?.unref?.();
+}
+
+function solveDomains(timestamp, keyhole) {
   _paintCount = 0;
+  _nextDomainCooldownAt = Number.POSITIVE_INFINITY;
   let solveMs = 0;
   let selectedCount = 0;
   let fadingCount = 0;
   let solveRevision = 0;
-  for (let d = 0; d < _domainList.length; d++) {
-    const domain = _domainList[d];
-    const movingSolveDue =
-      domain.moving && timestamp - domain.lastSolveAt >= domain.solveIntervalMs;
-    if (_solveDirty || movingSolveDue) {
-      const started = nowMs();
-      domain.arbiter.solve(domain.candidates, {
-        capacity: Math.min(domain.capacity, domain.candidates.length),
-        demandByLayer: domain.demandBySource,
-        limitsByLayer: domain.limitsBySource,
-        now: timestamp,
-        // The host publishes its own pooled counters below, so duplicating a
-        // per-layer diagnostic object in the arbiter adds no observable data.
-        collectDiagnostics: false,
-      });
-      solveMs += nowMs() - started;
-      domain.lastSolveAt = timestamp;
-    }
+  const domainCount = _domainList.length;
+  for (let d = 0; d < domainCount; d++) _domainSolveOrder[d] = _domainList[d];
+  _domainSolveOrder.length = domainCount;
+  if (domainCount > 1) {
+    sortPooledRange(_domainSolveOrder, domainCount, compareDomainSolveOrder);
+  }
+  // Emit all protected (selected/tracked/pinned) entries first so every ambient
+  // domain sees strictly higher-lane protected cards as obstacles regardless of
+  // which domain hosts them.
+  for (let d = 0; d < domainCount; d++) {
+    const domain = _domainSolveOrder[d];
     for (let p = 0; p < domain.protectedCount; p++) {
       const record = domain.protectedCandidates[p]._record;
       addPaintItem(
@@ -2445,6 +2604,130 @@ function solveDomains(timestamp) {
         true,
       );
       selectedCount++;
+    }
+  }
+  for (let d = 0; d < domainCount; d++) {
+    const domain = _domainSolveOrder[d];
+    const movingSolveDue =
+      domain.moving && timestamp - domain.lastSolveAt >= domain.solveIntervalMs;
+    const cooldownDue = timestamp >= domain.nextCooldownRetryAt;
+    const domainMinLane = domain.minLane;
+    let shouldRunSolve = _solveDirty || movingSolveDue || cooldownDue;
+    let obsCount = 0;
+    let obsSig = 0;
+    // Static domains (`!domain.moving`) track which higher-lane entries cross
+    // the 0.35 opacity threshold by identity so underlying cards re-solve when
+    // a new blocker fades in or clears, without 60 Hz scans for moving domains.
+    if (
+      !shouldRunSolve &&
+      !domain.moving &&
+      domain.candidateCount > 0 &&
+      _paintCount > 0
+    ) {
+      for (let q = 0; q < _paintCount; q++) {
+        const prev = _paintQueue[q];
+        if (prev.lane <= domainMinLane) continue;
+        const rec = prev.record;
+        let alpha =
+          rec.sourceAlpha *
+          prev.temporalAlpha *
+          rec.distanceAlpha *
+          rec.altitudeAlpha;
+        if (alpha <= OBSTACLE_ALPHA_MIN) continue;
+        if (keyhole && rec.entry.edgeFade === 'keyhole') {
+          alpha *= entryKeyholeAlpha(rec.entry, prev.placement, keyhole);
+          if (alpha <= OBSTACLE_ALPHA_MIN) continue;
+        }
+        obsCount++;
+        obsSig = (Math.imul(obsSig, 31) + rec.uid) | 0;
+      }
+      if (
+        obsCount !== domain.lastObstacleCount ||
+        obsSig !== domain.lastObstacleHash
+      ) {
+        shouldRunSolve = true;
+      }
+    }
+    if (shouldRunSolve) {
+      if (_cameraTeleported) {
+        // Drop any already-fading entries before solving so off-continent cards
+        // never ghost across an instantaneous camera teleport.
+        for (const [key, state] of domain.arbiter.states) {
+          if (!state.selected) {
+            domain.arbiter.states.delete(key);
+            domain.arbiter._stateListDirty = true;
+          }
+        }
+      }
+      let boxCount = 0;
+      obsCount = 0;
+      obsSig = 0;
+      if (domain.candidateCount > 0 && _paintCount > 0) {
+        for (let q = 0; q < _paintCount; q++) {
+          const prev = _paintQueue[q];
+          if (prev.lane <= domainMinLane) continue;
+          const rec = prev.record;
+          let alpha =
+            rec.sourceAlpha *
+            prev.temporalAlpha *
+            rec.distanceAlpha *
+            rec.altitudeAlpha;
+          if (alpha <= OBSTACLE_ALPHA_MIN) continue;
+          if (keyhole && rec.entry.edgeFade === 'keyhole') {
+            alpha *= entryKeyholeAlpha(rec.entry, prev.placement, keyhole);
+            if (alpha <= OBSTACLE_ALPHA_MIN) continue;
+          }
+          obsCount++;
+          obsSig = (Math.imul(obsSig, 31) + rec.uid) | 0;
+          const r = prev.placement.rect;
+          let box = _domainObstaclePool[boxCount];
+          if (!box) {
+            box = { x: 0, y: 0, w: 0, h: 0, lane: 0 };
+            _domainObstaclePool[boxCount] = box;
+          }
+          box.x = r.x - OBSTACLE_INFLATE_PX;
+          box.y = r.y - OBSTACLE_INFLATE_PX;
+          box.w = r.w + OBSTACLE_INFLATE_PX * 2;
+          box.h = r.h + OBSTACLE_INFLATE_PX * 2;
+          box.lane = prev.lane;
+          _domainObstacles[boxCount++] = box;
+        }
+      }
+      const started = nowMs();
+      domain.arbiter.solve(domain.candidates, {
+        capacity: Math.min(domain.capacity, domain.candidates.length),
+        demandByLayer: domain.demandBySource,
+        limitsByLayer: domain.limitsBySource,
+        obstacles: boxCount > 0 ? _domainObstacles : null,
+        obstacleCount: boxCount,
+        incumbentOverlap: 'yield',
+        now: timestamp,
+        // The host publishes its own pooled counters below, so duplicating a
+        // per-layer diagnostic object in the arbiter adds no observable data.
+        collectDiagnostics: false,
+      });
+      solveMs += nowMs() - started;
+      domain.lastSolveAt = timestamp;
+      domain.lastObstacleCount = obsCount;
+      domain.lastObstacleHash = obsSig;
+      domain.nextCooldownRetryAt = domain.arbiter.nextCooldownRetryAt;
+      if (_cameraTeleported) {
+        // Immediately flush any entry that just transitioned out of view on a
+        // teleport cut (instead of letting it render at full opacity for 1-2
+        // ghost frames over the new continent).
+        for (const [key, state] of domain.arbiter.states) {
+          if (!state.selected) {
+            domain.arbiter.states.delete(key);
+            domain.arbiter._stateListDirty = true;
+          }
+        }
+      }
+    }
+    if (
+      Number.isFinite(domain.nextCooldownRetryAt) &&
+      domain.nextCooldownRetryAt < _nextDomainCooldownAt
+    ) {
+      _nextDomainCooldownAt = domain.nextCooldownRetryAt;
     }
     const rendered = domain.arbiter.renderEntries(
       domain.candidateMap,
@@ -2459,6 +2742,54 @@ function solveDomains(timestamp) {
       if (!record || !sourceCanPaint(record.entry.source)) continue;
       if (renderedEntry.selected && candidate.frameStamp !== _frameStamp)
         continue;
+      // Never replay a fading-out card's stale screen coordinates once its
+      // world anchor has rotated behind the horizon or far off-screen (e.g.
+      // after jumping across continents or zooming into another region).
+      if (!renderedEntry.selected && candidate.frameStamp !== _frameStamp) {
+        if (_cameraTeleported) continue;
+        const pos = record.entry?.cullPosition || record.position;
+        if (pos) {
+          if (_occluder?.isPointVisible && !_occluder.isPointVisible(pos)) {
+            continue;
+          }
+          const vp = _scratchViewProjection;
+          const cw = vp[3] * pos.x + vp[7] * pos.y + vp[11] * pos.z + vp[15];
+          if (!(cw > 0)) continue;
+          const invW = 1 / cw;
+          const sx =
+            ((vp[0] * pos.x + vp[4] * pos.y + vp[8] * pos.z + vp[12]) *
+              invW *
+              0.5 +
+              0.5) *
+            _canvasWidth;
+          const sy =
+            (0.5 -
+              (vp[1] * pos.x + vp[5] * pos.y + vp[9] * pos.z + vp[13]) *
+                invW *
+                0.5) *
+            _canvasHeight;
+          if (
+            sx < -_canvasWidth * 0.25 ||
+            sx > _canvasWidth * 1.25 ||
+            sy < -_canvasHeight * 0.25 ||
+            sy > _canvasHeight * 1.25
+          ) {
+            continue;
+          }
+        }
+      }
+      // Ambient entries never paint underneath HUD chrome (e.g. when a drawer
+      // opens or the camera pans a settled ambient card behind a bar).
+      if (
+        !isProtected(record.entry) &&
+        _uiOcclusionRects.length > 0 &&
+        overlayRectIntersectsAny(
+          renderedEntry.placement.rect,
+          _uiOcclusionRects,
+        )
+      ) {
+        continue;
+      }
       // No second UI veto here. The placement already went through the
       // exclusion preference at projection; re-testing it meant that a panel
       // expanding over a settled card evicted the card outright — it popped
@@ -2621,21 +2952,23 @@ function entryKeyholeAlpha(entry, placement, keyhole) {
 }
 
 function paintEntryItem(item, keyhole, sonar) {
-  if (item.collisionHidden) return;
+  if (item.collisionHidden || item.yieldAlpha <= 0.001) return;
   const { record, placement } = item;
   const entry = record.entry;
   const keyholeAlpha = entryKeyholeAlpha(entry, placement, keyhole);
-  // All five channels are normalized at their source. Keep the multiply on
+  // All channels are normalized at their source. Keep the multiply on
   // the hot paint path so its intermediate doubles remain unboxed; the pure
   // `combinedOverlayAlpha` export still specifies/tests the same binding.
   const finalAlpha =
     record.sourceAlpha *
     item.temporalAlpha *
+    item.yieldAlpha *
     record.distanceAlpha *
     record.altitudeAlpha *
     keyholeAlpha *
     (sonar ? sonar.label(sonar.at(placement.anchorX, placement.anchorY)) : 1);
   if (finalAlpha <= 0.001) return;
+  record.paintedVisible = true;
   if (record.paintScale === 1) {
     paintOverlayEntry(
       _ctx,
@@ -2672,59 +3005,227 @@ function paintEntryItem(item, keyhole, sonar) {
   _paintedBySource[entry.source]++;
 }
 
+function itemYields(item) {
+  const entry = item.record.entry;
+  if (entry.yieldToCollisionGroup) return true;
+  if (isProtected(entry)) return false;
+  return (
+    (item.lane === AMBIENT_LABEL_LANE || item.lane === AMBIENT_TRACK_LANE) &&
+    entry.yieldToCards !== false
+  );
+}
+
 function compareYieldingPaintItems(a, b) {
-  const aYields = !!a.record.entry.yieldToCollisionGroup;
-  const bYields = !!b.record.entry.yieldToCollisionGroup;
+  const aYields = itemYields(a);
+  const bYields = itemYields(b);
   return (
     Number(aYields) - Number(bYields) ||
+    b.lane - a.lane ||
     b.record.entry.priority - a.record.entry.priority ||
     compareStableKeys(a.key, b.key)
   );
 }
 
-/** Recheck yielding content every painted frame, even between camera solves.
- * The arbiter's sticky/exit placements are intentionally retained for cards;
- * labels can only use the remaining rectangles. All buffers are reused. */
-function declutterYieldingEntries() {
-  let hasYielding = false;
-  for (let i = 0; i < _paintCount; i++)
-    if (_paintQueue[i].record.entry.yieldToCollisionGroup) {
-      hasYielding = true;
-      break;
+function stepYieldAlpha(record, accepted, timestamp) {
+  const target = accepted ? 1 : 0;
+  if (!record.yieldInitialized) {
+    record.yieldInitialized = true;
+    if (!accepted && record.paintedVisible) {
+      record.yieldAlpha = 1;
+      record.yieldStartAlpha = 1;
+      record.yieldTarget = 0;
+      record.yieldChangedAt = timestamp;
+      _activeYieldFadeCount++;
+      return 1;
     }
-  if (!hasYielding) return;
-  sortPooledRange(_paintQueue, _paintCount, compareYieldingPaintItems);
+    record.yieldAlpha = target;
+    record.yieldTarget = target;
+    record.yieldStartAlpha = target;
+    record.yieldChangedAt = timestamp;
+    return target;
+  }
+  if (target !== record.yieldTarget) {
+    record.yieldStartAlpha = record.yieldAlpha;
+    record.yieldTarget = target;
+    record.yieldChangedAt = timestamp;
+  }
+  if (record.yieldAlpha !== record.yieldTarget) {
+    const t = Math.max(
+      0,
+      Math.min(1, (timestamp - record.yieldChangedAt) / YIELD_FADE_MS),
+    );
+    const ease = t * t * (3 - 2 * t);
+    record.yieldAlpha =
+      t >= 1
+        ? record.yieldTarget
+        : record.yieldStartAlpha +
+          (record.yieldTarget - record.yieldStartAlpha) * ease;
+    if (record.yieldAlpha !== record.yieldTarget) _activeYieldFadeCount++;
+  }
+  return record.yieldAlpha;
+}
+
+/** Recheck yielding content every painted frame using pooled SpatialHashes,
+ * easing blocked labels/tracks over 150 ms, and populate `frame.occupied`
+ * with all painted lane >= 1 rectangles for detection's lane 0. */
+function declutterYieldingEntries(timestamp, keyhole) {
+  _activeYieldFadeCount = 0;
+  _occupiedSpatial.reset();
+  let hasYielding = false;
+  let hasCardBlocker = false;
+  let hasGroupYield = false;
   for (let i = 0; i < _paintCount; i++) {
     const item = _paintQueue[i];
     const entry = item.record.entry;
-    if (!entry.yieldToCollisionGroup) continue;
-    const placements = item.record.placements;
-    let accepted = null;
-    // Try the arbiter's chosen corner first, then its other valid placements.
-    for (let p = -1; p < placements.length; p++) {
-      const placement = p < 0 ? item.placement : placements[p];
-      if (p >= 0 && placement === item.placement) continue;
-      let blocked = false;
-      for (let j = 0; j < i; j++) {
-        const other = _paintQueue[j];
-        if (other.collisionHidden) continue;
-        const group = other.record.entry.collisionGroup;
-        if (
-          (group === entry.collisionGroup ||
-            group === entry.yieldToCollisionGroup) &&
-          overlayRectsOverlap(placement.rect, other.placement.rect)
+    if (entry.yieldToCollisionGroup) {
+      hasYielding = true;
+      hasGroupYield = true;
+    } else if (
+      !isProtected(entry) &&
+      (item.lane === AMBIENT_LABEL_LANE || item.lane === AMBIENT_TRACK_LANE) &&
+      entry.yieldToCards !== false
+    ) {
+      hasYielding = true;
+    }
+    if (item.lane >= AMBIENT_CARD_LANE) hasCardBlocker = true;
+  }
+  if (hasYielding && (hasCardBlocker || hasGroupYield)) {
+    _cardYieldSpatial.reset();
+    _acceptedDeclutterSpatial.reset();
+    if (hasGroupYield) _groupYieldSpatial.reset();
+    sortPooledRange(_paintQueue, _paintCount, compareYieldingPaintItems);
+    for (let i = 0; i < _paintCount; i++) {
+      const item = _paintQueue[i];
+      const entry = item.record.entry;
+      const yields = itemYields(item);
+      if (!yields) {
+        const rec = item.record;
+        let itemAlpha =
+          rec.sourceAlpha *
+          item.temporalAlpha *
+          rec.distanceAlpha *
+          rec.altitudeAlpha;
+        if (itemAlpha > 0.001 && keyhole && entry.edgeFade === 'keyhole') {
+          itemAlpha *= entryKeyholeAlpha(entry, item.placement, keyhole);
+        }
+        if (item.lane >= AMBIENT_CARD_LANE) {
+          if (itemAlpha > OBSTACLE_ALPHA_MIN) {
+            _cardYieldSpatial.add(item.placement.rect);
+          }
+        } else if (
+          (item.lane === AMBIENT_LABEL_LANE ||
+            item.lane === AMBIENT_TRACK_LANE) &&
+          itemAlpha > 0.001
         ) {
-          blocked = true;
+          _acceptedDeclutterSpatial.add(item.placement.rect);
+        }
+        if (hasGroupYield && itemAlpha > 0.001) {
+          _groupYieldSpatial.addTagged(
+            item.placement.rect,
+            entry.collisionGroup,
+          );
+        }
+        continue;
+      }
+      const yieldsToCards =
+        (item.lane === AMBIENT_LABEL_LANE ||
+          item.lane === AMBIENT_TRACK_LANE) &&
+        entry.yieldToCards !== false;
+      const yieldGroup = entry.yieldToCollisionGroup;
+      const placements = item.record.placements;
+      let accepted = null;
+      // Try the arbiter's chosen corner first, then its other valid placements.
+      for (let p = -1; p < placements.length; p++) {
+        const placement = p < 0 ? item.placement : placements[p];
+        if (p >= 0 && placement === item.placement) continue;
+        let blocked = false;
+        if (yieldsToCards && hasCardBlocker) {
+          if (_cardYieldSpatial.collides(placement.rect, 0)) blocked = true;
+        }
+        if (!blocked && yieldGroup) {
+          if (
+            _groupYieldSpatial.collidesTag(
+              placement.rect,
+              entry.collisionGroup,
+              yieldGroup,
+              0,
+            )
+          ) {
+            blocked = true;
+          }
+        }
+        if (!blocked) {
+          if (_acceptedDeclutterSpatial.collides(placement.rect, 0))
+            blocked = true;
+        }
+        if (!blocked) {
+          accepted = placement;
           break;
         }
       }
-      if (!blocked) {
-        accepted = placement;
-        break;
+      if (yieldGroup) {
+        // Explicit `yieldToCollisionGroup` sources (e.g. wildlife labels
+        // competing with photo cards) keep an immediate hard yield contract.
+        if (accepted) {
+          item.placement = accepted;
+          item.yieldAlpha = 1;
+          item.collisionHidden = false;
+          _acceptedDeclutterSpatial.add(accepted.rect);
+          if (hasGroupYield) {
+            _groupYieldSpatial.addTagged(accepted.rect, entry.collisionGroup);
+          }
+        } else {
+          item.yieldAlpha = 0;
+          item.collisionHidden = true;
+        }
+      } else {
+        const alpha = stepYieldAlpha(item.record, !!accepted, timestamp);
+        if (alpha < 1 || item.record.yieldAlpha !== item.record.yieldTarget)
+          _anyRecordYielded = true;
+        if (accepted) {
+          item.placement = accepted;
+          _acceptedDeclutterSpatial.add(accepted.rect);
+          if (hasGroupYield) {
+            _groupYieldSpatial.addTagged(accepted.rect, entry.collisionGroup);
+          }
+        }
+        item.yieldAlpha = alpha;
+        item.collisionHidden = alpha <= 0.001;
       }
     }
-    if (accepted) item.placement = accepted;
-    else item.collisionHidden = true;
+  } else if (hasYielding && _anyRecordYielded) {
+    // No blockers present this frame: restore any previously yielded entries.
+    let stillYielded = false;
+    for (let i = 0; i < _paintCount; i++) {
+      const item = _paintQueue[i];
+      if (!itemYields(item)) continue;
+      const alpha = stepYieldAlpha(item.record, true, timestamp);
+      if (alpha < 1) stillYielded = true;
+      item.yieldAlpha = alpha;
+      item.collisionHidden = alpha <= 0.001;
+    }
+    _anyRecordYielded = stillYielded;
+  }
+  if (activeCustomPaintLaneCount(PAINT_TARGET_DETECTION) > 0) {
+    for (let i = 0; i < _paintCount; i++) {
+      const item = _paintQueue[i];
+      if (item.lane < 1 || item.collisionHidden || item.yieldAlpha <= 0.001)
+        continue;
+      const rec = item.record;
+      const alpha =
+        rec.sourceAlpha *
+        item.temporalAlpha *
+        item.yieldAlpha *
+        rec.distanceAlpha *
+        rec.altitudeAlpha *
+        (keyhole ? entryKeyholeAlpha(rec.entry, item.placement, keyhole) : 1);
+      if (alpha <= 0.001) continue;
+      _occupiedSpatial.addTagged(
+        item.placement.rect,
+        rec.entry.source,
+        rec.entry.id,
+      );
+    }
   }
 }
 
@@ -2756,7 +3257,7 @@ function syncPaintVisibility(painted = true) {
   }
 }
 
-function paintFrame(keyhole) {
+function paintFrame(keyhole, timestamp) {
   const started = nowMs();
   const sonar = isCyberSonarActive()
     ? createCyberSonarSampler(_canvasWidth, _canvasHeight, started)
@@ -2770,7 +3271,7 @@ function paintFrame(keyhole) {
     clearCanvas(false, true);
   _paintRectCount = 0;
   _hitRectCount = 0;
-  declutterYieldingEntries();
+  declutterYieldingEntries(timestamp, keyhole);
   sortPooledRange(_paintQueue, _paintCount, comparePaintItems);
   // The shared canvas is not clipped either. Cards already avoid solid chrome
   // by placement, and every occluder composites above this host in the DOM, so
@@ -2845,6 +3346,8 @@ function drawWorldOverlay() {
   if (!overlayHasPaintWork(timestamp)) {
     resetFrameDiagnostics();
     _solveDirty = false;
+    _pendingCameraMoveEnd = false;
+    clearOverlayCooldownTimer();
     if (_canvasNeedsClear || _detectionSurfaceNeedsClear) clearCanvas();
     // A detection lane that went inactive gives its backing store back; the
     // shared canvas is left as it is (a dormant host never sizes it).
@@ -2882,8 +3385,12 @@ function drawWorldOverlay() {
   const viewProjection = prepareCustomPaintFrame(timestamp, keyhole);
   collectFrameCandidates(keyhole, viewProjection);
   _diagnostics.projectionMs = nowMs() - projectionStarted;
-  solveDomains(timestamp);
-  paintFrame(keyhole);
+  solveDomains(timestamp, keyhole);
+  paintFrame(keyhole, timestamp);
+  _pendingCameraMoveEnd = false;
+  _cameraTeleported = false;
+  _customPaintFrame.cameraMoveEnd = false;
+  _customPaintFrame.cameraTeleported = false;
   // Labels-only layers need a bounded sweep refresh even with detection off.
   // Empty/hidden hosts and teardown never retain scanner render demand.
   if (_paintRectCount > 0 && isCyberSonarActive()) {
@@ -2895,6 +3402,11 @@ function drawWorldOverlay() {
   const animationsRemaining =
     activeFadeCount(timestamp) + activeLeaderAnimationCount(timestamp);
   if (animationsRemaining > 0) requestOverlayRender();
+  if (Number.isFinite(_nextDomainCooldownAt)) {
+    scheduleOverlayCooldownRetry(_nextDomainCooldownAt, timestamp);
+  } else {
+    clearOverlayCooldownTimer();
+  }
 }
 
 function createDevFacade() {
@@ -2935,7 +3447,16 @@ export function initWorldOverlay(viewer) {
   _removePostRender = frame.on('postRender', () => drawWorldOverlay());
   // Click handlers read the card painted on top through the pick registry.
   setClickCardHitTest(hitTestWorldOverlay);
-  _removeMoveEnd = camera.on('moveEnd', () => invalidateHost());
+  _pendingCameraMoveEnd = false;
+  _hasPrevCam = false;
+  _cameraTeleported = false;
+  _prevCamX = 0;
+  _prevCamY = 0;
+  _prevCamZ = 0;
+  _removeMoveEnd = camera.on('moveEnd', () => {
+    _pendingCameraMoveEnd = true;
+    invalidateHost();
+  });
   installUiOccluderObservers();
   // The backing store and the occluder inventory are both deferred to the
   // first frame with real paint work: a dormant host must not hold a
@@ -2953,6 +3474,8 @@ export function initWorldOverlay(viewer) {
 export function destroyWorldOverlay() {
   if (_sonarRenderTimer !== null) clearTimeout(_sonarRenderTimer);
   _sonarRenderTimer = null;
+  clearOverlayCooldownTimer();
+  _nextDomainCooldownAt = Number.POSITIVE_INFINITY;
   // Tearing down a host that was never initialized must not arm the
   // post-destroy guard: sources are allowed to publish before the first
   // `initWorldOverlay`, and that buffering has to survive a stray destroy.
@@ -3002,6 +3525,23 @@ export function destroyWorldOverlay() {
   _customPaintLaneList.length = 0;
   _domains.clear();
   _domainList.length = 0;
+  _domainSolveOrder.length = 0;
+  _domainObstacles.length = 0;
+  _domainObstaclePool.length = 0;
+  _cardYieldSpatial.clear();
+  _groupYieldSpatial.clear();
+  _acceptedDeclutterSpatial.clear();
+  _occupiedSpatial.clear();
+  _activeYieldFadeCount = 0;
+  _anyRecordYielded = false;
+  _pendingCameraMoveEnd = false;
+  _hasPrevCam = false;
+  _cameraTeleported = false;
+  _prevCamX = 0;
+  _prevCamY = 0;
+  _prevCamZ = 0;
+  _customPaintFrame.cameraMoveEnd = false;
+  _customPaintFrame.cameraTeleported = false;
   _records.clear();
   for (let i = 0; i < _paintItemPool.length; i++) {
     const item = _paintItemPool[i];

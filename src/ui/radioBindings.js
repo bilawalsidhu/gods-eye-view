@@ -337,6 +337,7 @@ export function bindRadioControls() {
       if (event.target?.closest?.('.cockpit-vision-controls')) return;
       if (event.target?.closest?.('#left-panel-stack, #cockpit-context'))
         return;
+      if (event.target?.closest?.('#cockpit-subject-card')) return;
       setCockpitDisclosure('display', false);
       setCockpitDisclosure('radio', false);
     },
