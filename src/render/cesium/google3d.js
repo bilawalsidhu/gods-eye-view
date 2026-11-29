@@ -111,7 +111,12 @@ export function createGoogleDirectTileset(
   // clamped marks land on them, as on the token routes' tiles.
   return Cesium.createGooglePhotorealistic3DTileset(
     { key, onlyUsingWithGoogleGeocoder: true },
-    { ...budget, asynchronouslyLoadImagery: true, enableCollision: true },
+    {
+      ...budget,
+      asynchronouslyLoadImagery: true,
+      enableCollision: true,
+      showCreditsOnScreen: true,
+    },
   );
 }
 
@@ -148,6 +153,7 @@ export async function createGoogleTokenTileset(
     enableCollision: true,
     // Tiles keep drawing their own texture while draped weather loads.
     asynchronouslyLoadImagery: true,
+    showCreditsOnScreen: true,
   });
 }
 
@@ -170,5 +176,6 @@ export async function createGoogleIonTileset(
     enableCollision: true,
     // Tiles keep drawing their own texture while draped weather loads.
     asynchronouslyLoadImagery: true,
+    showCreditsOnScreen: true,
   });
 }
