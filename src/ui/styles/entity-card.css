@@ -942,11 +942,29 @@
 }
 
 .view-context__radius-label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
   color: rgba(199, 214, 222, 0.7);
   font-family: var(--font-mono);
   font-size: 0.58rem;
   letter-spacing: 0.08rem;
   text-transform: uppercase;
+}
+
+.view-context__radius-toggle {
+  display: grid;
+  place-items: center;
+  width: 1.55rem;
+  height: 1.55rem;
+  padding: 0;
+  border-radius: 0.3rem;
+  color: inherit;
+}
+
+.view-context__radius-toggle.is-on {
+  color: #36dcff;
+  background: rgba(54, 220, 255, 0.12);
 }
 
 .view-context__radius-value {

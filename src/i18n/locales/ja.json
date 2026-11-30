@@ -4178,6 +4178,7 @@
   "Turn on layers to see the world now": "レイヤーをオンにして今の世界を見る",
   "Turn on layers to see what is around": "レイヤーをオンにして周囲を見る",
   "Radius": "半径",
+  "Show range on map": "地図に範囲を表示",
   "Click anything on the globe to see its card.": "地球儀上の何かをクリックするとカードが開きます。",
   "Nearby · {radius}": "周辺 · {radius}",
   "Worldwide, last known": "全世界、最終確認値",

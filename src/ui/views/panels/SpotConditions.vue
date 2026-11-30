@@ -9,7 +9,7 @@ import { CONTEXT_EXEMPT, flightsFeedStatus, inspectorFeedLabel, presentLayerRow,
 import { FIELD_ICONS, fieldReading } from '../../fieldReading.js';
 import { entityKind } from '../../../data/entityContext.js';
 import { greatCircleKm } from '../../../geoDistance.js';
-import { contextRadiusKm } from '../../contextRadius.js';
+import { contextRadiusKm, contextRadiusVisible } from '../../contextRadius.js';
 import { contextNeedle, matchesContextSearch } from '../../contextSearch.js';
 import { LIST_BEYOND_ROWS, LIST_ROWS, sayWords, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
 import UiButton from '../../kit/UiButton.vue';
@@ -81,6 +81,14 @@ onBeforeUnmount(() => clearInterval(timer));
 
 const inSwath = computed(() => Number.isFinite(props.swathKm) && props.swathKm > 0);
 const radiusKm = computed(() => (inSwath.value ? props.swathKm / 2 : contextRadiusKm.value));
+watch(
+  [scopeOwner, contextRadiusVisible, () => props.lat, () => props.lon, radiusKm],
+  ([visible, draw, lat, lon, radius]) => {
+    store.setRadiusRing(visible && draw ? { lat, lon } : null, radius);
+  },
+  { immediate: true },
+);
+onBeforeUnmount(() => store.setRadiusRing(null));
 const km = (n) => t('{n} km', { n: formatNumber(n) });
 const title = computed(() =>
   inSwath.value
@@ -391,7 +399,7 @@ const distance = (n) => {
       </ul>
     </div>
 
-    <ContextRadius v-if="!inSwath" class="spot-conditions__radius" :label="t('Radius')" />
+    <ContextRadius class="spot-conditions__radius" :label="t('Radius')" :swath-km="inSwath ? swathKm : null" />
     <section v-if="nearCards.length" class="spot-conditions__near" :aria-label="title">
       <h4 class="nearby-lists__title spot-conditions__near-title" tabindex="-1">{{ title }}</h4>
       <LayerCard

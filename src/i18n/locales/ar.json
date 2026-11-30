@@ -4683,6 +4683,7 @@
   "Turn on layers to see the world now": "فعّل طبقات لترى العالم الآن",
   "Turn on layers to see what is around": "فعّل طبقات لترى ما حولك",
   "Radius": "نصف القطر",
+  "Show range on map": "إظهار النطاق على الخريطة",
   "Click anything on the globe to see its card.": "انقر أي شيء على الكرة الأرضية لترى بطاقته.",
   "Nearby · {radius}": "بالقرب · {radius}",
   "Worldwide, last known": "حول العالم، آخر قيمة معروفة",

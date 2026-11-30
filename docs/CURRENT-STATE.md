@@ -1429,6 +1429,12 @@ application hook (`src/render/cesium/cardPreviews.js`), each in a small scene
 of its own that frees its graphics context as it closes; the model comes from
 the fleet set loaded at startup, so opening a card fetches no model.
 
+The selected item's Nearby control draws a ground ring at the same radius as
+its rows. A satellite uses its swath radius. The Show range on map toggle is
+on by default and remembers its state. The ring moves with the card's position
+and redraws only when its centre or radius changes. Hiding the card or turning
+the toggle off removes it.
+
 ### Nothing-on count tiles
 
 With no layer on, Context shows up to six positive cached layer counts. Flights,

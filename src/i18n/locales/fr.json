@@ -4380,6 +4380,7 @@
   "Turn on layers to see the world now": "Activez des couches pour voir le monde maintenant",
   "Turn on layers to see what is around": "Activez des couches pour voir ce qui est autour",
   "Radius": "Rayon",
+  "Show range on map": "Afficher la portée sur la carte",
   "Click anything on the globe to see its card.": "Cliquez sur n’importe quoi sur le globe pour voir sa fiche.",
   "Nearby · {radius}": "À proximité · {radius}",
   "Worldwide, last known": "Monde entier, dernier relevé",

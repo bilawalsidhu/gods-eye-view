@@ -4380,6 +4380,7 @@
   "Turn on layers to see the world now": "הפעילו שכבות כדי לראות את העולם עכשיו",
   "Turn on layers to see what is around": "הפעילו שכבות כדי לראות מה מסביב",
   "Radius": "רדיוס",
+  "Show range on map": "הצגת הטווח במפה",
   "Click anything on the globe to see its card.": "לחצו על כל דבר בגלובוס כדי לראות את הכרטיס שלו.",
   "Nearby · {radius}": "בקרבת מקום · {radius}",
   "Worldwide, last known": "בכל העולם, הידוע לאחרונה",

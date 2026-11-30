@@ -4481,6 +4481,7 @@
   "Turn on layers to see the world now": "Увімкніть шари, щоб побачити світ зараз",
   "Turn on layers to see what is around": "Увімкніть шари, щоб побачити, що довкола",
   "Radius": "Радіус",
+  "Show range on map": "Показати радіус на карті",
   "Click anything on the globe to see its card.": "Натисніть на будь-що на глобусі, щоб відкрити його картку.",
   "Nearby · {radius}": "Поруч · {radius}",
   "Worldwide, last known": "По всьому світу, останні дані",

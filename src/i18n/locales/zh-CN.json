@@ -4178,6 +4178,7 @@
   "Turn on layers to see the world now": "开启图层以查看此刻的世界",
   "Turn on layers to see what is around": "开启图层以查看周边",
   "Radius": "半径",
+  "Show range on map": "在地图上显示范围",
   "Click anything on the globe to see its card.": "点击地球上的任意对象即可查看其卡片。",
   "Nearby · {radius}": "附近 · {radius}",
   "Worldwide, last known": "全球，最近已知",
