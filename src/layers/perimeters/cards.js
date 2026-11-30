@@ -1,19 +1,12 @@
 /** Card model for one selected fire-perimeter incident. Pure — no Cesium types. */
 import { formatNumber, t, tn } from '../../i18n/index.js';
 import { formatAge } from '../../data/ageFormat.js';
-import { PERIMETER_MARKER_FROM_M } from './drawing.js';
 
 export const PERIMETER_OVERLAY_SOURCE_ID = 'fire-perimeters';
 /** The overlay source of the fires' name labels at middle zoom. */
 export const PERIMETER_LABEL_SOURCE_ID = 'fire-perimeter-labels';
-/**
- * Name labels show between these eye distances, metres: from where the
- * markers do (drawing.js `PERIMETER_MARKER_FROM_M`).
- */
-export const PERIMETER_LABEL_RANGE_M = Object.freeze([
-  PERIMETER_MARKER_FROM_M,
-  1_200_000,
-]);
+/** A fire's name label's entry id: this, then the fire's id. */
+export const PERIMETER_LABEL_ID_PREFIX = 'fire-perimeter-label:';
 
 /** CSS accent for a perimeter card by containment progress. */
 function containmentAccent(containedPct) {
@@ -104,16 +97,16 @@ function acresText(value) {
 
 /**
  * A fire's name label, "name · acres", standing `gapPx` above its anchor
- * (clear of its marker); a click on it selects the fire. Bigger fires win
- * collisions.
+ * (clear of its marker) and shown between the eye distances `range`
+ * (metres); a click on it selects the fire. Bigger fires win collisions.
  * @param {Object} row - Snapshot fire.
- * @param {{gapPx: number}} options
+ * @param {{gapPx: number, range: number[]}} options
  * @returns {Object} World-overlay entry without `position`.
  */
-export function buildFireLabel(row, { gapPx }) {
+export function buildFireLabel(row, { gapPx, range }) {
   const name = row.name || t('Unnamed incident');
   return {
-    id: `fire-perimeter-label:${row.id}`,
+    id: `${PERIMETER_LABEL_ID_PREFIX}${row.id}`,
     variant: 'label',
     title: Number.isFinite(row.acres)
       ? `${name} · ${acresText(row.acres)}`
@@ -123,8 +116,8 @@ export function buildFireLabel(row, { gapPx }) {
     priority: Number.isFinite(row.acres) ? row.acres : 0,
     interactive: true,
     accessibilityLabel: t('Select fire {name}', { name }),
-    minDistance: PERIMETER_LABEL_RANGE_M[0],
-    maxDistance: PERIMETER_LABEL_RANGE_M[1],
+    minDistance: range[0],
+    maxDistance: range[1],
     gapPx,
     verticalOnly: true,
     placement: 'above',

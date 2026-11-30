@@ -4423,7 +4423,7 @@
   "last growth {age} ago": "התפשטות אחרונה לפני {age}",
   "Burned area": "שטח שרוף",
   "Select fire {name}": "בחירת השריפה {name}",
-  "Age counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.": "הגיל נספר ממועד המיפוי של WFIGS, או מהעריכה האחרונה של הרשומה. קווי המתאר מפושטים לכ־100 מ׳.",
+  "Last growth counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.": "התפשטות אחרונה נספרת ממועד המיפוי של WFIGS, או מהעריכה האחרונה של הרשומה. קווי המתאר מפושטים לכ־100 מ׳.",
   "Voice and search controls": "פקדי קול וחיפוש",
   "Unlimited": "ללא הגבלה",
   "Frame rate": "קצב פריימים",

@@ -25,39 +25,40 @@ function offset(lon, lat, km, angle) {
 }
 
 /**
- * One growth ring of a fire, `grow` km out from `last` (each sector's arc
- * of points and their distances from the centre, km; null for the first
- * ring, from 0.5 km), as `sectors` polygons of `2 * (arc + 1) + 1` vertices
- * each, and the fire line along its outer edge. Returns the ring's own
- * arcs as the next ring's `last`.
+ * One growth ring of a fire, `grow` km out from `last` (each ray's distance
+ * from the centre, km, and its point; null for the first ring, every ray at
+ * 0.5 km), as `sectors` polygons of `2 * (arc + 1) + 1` vertices each, and
+ * the fire line along its outer edge. The ring has `sectors * arc` rays,
+ * one wobble each: its sectors share the point on each common ray. Returns
+ * the ring's own rays as the next ring's `last`.
  */
 function growthRing(next, fire, last, grow, sectors, arc) {
+  const rays = sectors * arc;
+  const angles = Array.from(
+    { length: rays },
+    (_, j) => (2 * Math.PI * j) / rays,
+  );
+  const inner = last ?? {
+    km: angles.map(() => 0.5),
+    points: angles.map((angle) => offset(fire.lon, fire.lat, 0.5, angle)),
+  };
+  const wobble = () => 0.9 + 0.2 * next();
+  const km = inner.km.map((r) => r + grow * wobble());
+  const points = angles.map((angle, j) =>
+    offset(fire.lon, fire.lat, km[j], angle),
+  );
   const polygons = [];
   const outline = [];
-  const arcs = [];
-  const wobble = () => 0.9 + 0.2 * next();
   for (let k = 0; k < sectors; k++) {
-    const from = (2 * Math.PI * k) / sectors;
-    const to = (2 * Math.PI * (k + 1)) / sectors;
-    const angles = Array.from(
-      { length: arc + 1 },
-      (_, i) => from + ((to - from) * i) / arc,
-    );
-    const inner = last?.[k] ?? {
-      km: angles.map(() => 0.5),
-      points: angles.map((angle) => offset(fire.lon, fire.lat, 0.5, angle)),
-    };
-    const km = inner.km.map((r) => r + grow * wobble());
-    const points = angles.map((angle, i) =>
-      offset(fire.lon, fire.lat, km[i], angle),
-    );
-    const ring = [...inner.points, ...points.toReversed()];
+    // The last sector ends on ray 0.
+    const at = Array.from({ length: arc + 1 }, (_, i) => (k * arc + i) % rays);
+    const outer = at.map((j) => points[j]);
+    const ring = [...at.map((j) => inner.points[j]), ...outer.toReversed()];
     ring.push(ring[0]);
     polygons.push([ring]);
-    outline.push(points);
-    arcs.push({ km, points });
+    outline.push(outer);
   }
-  return { polygons, outline, arcs };
+  return { polygons, outline, last: { km, points } };
 }
 
 /**
@@ -93,7 +94,7 @@ export function perimeterPeak({
   }
   const total = Math.round(pieceCount * (1 + afterHours / spanHours));
   const pieces = [];
-  // Each fire's outer arcs so far: a piece is its next ring.
+  // Each fire's outer rays so far: a piece is its next ring.
   const reach = new Map();
   for (let i = 0; i < total; i++) {
     const fire = fires[Math.floor(next() * fires.length)];
@@ -102,7 +103,7 @@ export function perimeterPeak({
         spanHours * HOUR_MS +
         ((i + next()) / pieceCount) * spanHours * HOUR_MS,
     );
-    const { polygons, outline, arcs } = growthRing(
+    const { polygons, outline, last } = growthRing(
       next,
       fire.anchor,
       reach.get(fire.id) ?? null,
@@ -110,7 +111,7 @@ export function perimeterPeak({
       sectorsPerPiece,
       arcVertices,
     );
-    reach.set(fire.id, arcs);
+    reach.set(fire.id, last);
     pieces.push({
       id: `${fire.id}|${born}`,
       fireId: fire.id,

@@ -4423,7 +4423,7 @@
   "last growth {age} ago": "ultima espansione {age} fa",
   "Burned area": "Area bruciata",
   "Select fire {name}": "Seleziona l'incendio {name}",
-  "Age counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.": "Età dalla mappatura WFIGS, altrimenti dall’ultima modifica del record. Perimetri semplificati a ~100 m.",
+  "Last growth counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.": "Ultima espansione dalla mappatura WFIGS, altrimenti dall’ultima modifica del record. Perimetri semplificati a ~100 m.",
   "Voice and search controls": "Controlli vocali e di ricerca",
   "Unlimited": "Illimitato",
   "Frame rate": "Frequenza fotogrammi",

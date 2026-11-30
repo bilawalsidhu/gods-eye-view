@@ -83,16 +83,15 @@ test('each fire has a flame marker at its card anchor for far zoom, sized by acr
   assert.ok(big.size[0] > small.size[0], 'a bigger fire, a bigger flame');
   assert.deepEqual(small.meta, { fireId: 'small' });
   assert.deepEqual(small.displayRange, [PERIMETER_MARKER_FROM_M, Infinity]);
-  assert.equal(small.height, 'clampGround');
-  assert.match(small.image, /^data:image\/svg\+xml/);
-  // Nothing about the fires changed: the markers are not written.
-  const record = () =>
-    h.renderer.testing.setRecord(
-      h.renderer.testing.sets().find((set) => set.endsWith(':markers')),
-    );
-  const items = record().items;
+  assert.equal(small.height, 'absolute');
+  assert.match(small.image.svg, /^<svg /);
+  h.iconWrites.length = 0;
   await h.layer.update();
-  assert.equal(record().items, items);
+  assert.deepEqual(
+    h.iconWrites,
+    [],
+    'nothing about the fires changed: the markers are not written',
+  );
   list = fires.slice(1);
   await h.layer.update();
   assert.deepEqual(
@@ -143,5 +142,34 @@ test('a fire has a "name · acres" label at middle zoom; a click on it selects t
   assert.equal(h.card()?.id, 'fire-perimeter-card:b');
   h.layer.disable();
   assert.equal(h.published.has(PERIMETER_LABEL_SOURCE_ID), false);
+  h.layer.destroy();
+});
+
+test("a fire's flame and its label stand on one point", async () => {
+  const h = withOverlay(() =>
+    snapshot([{ ...fireAt('a', -120, 38), acres: 5000 }], []),
+  );
+  await h.layer.update();
+  const marker = markersOf(h).get('fire-perimeter:a:marker');
+  const label = h.labels().find(({ id }) => id === 'fire-perimeter-label:a');
+  assert.equal(marker.height, 'absolute');
+  assert.deepEqual(marker.pos, label.position);
+  h.layer.destroy();
+});
+
+test("a click on a flame marker selects its fire; another layer's does not", async () => {
+  const h = withOverlay(() => snapshot([fireAt('a', -120, 38)], []));
+  await h.layer.update();
+  const set = h.renderer.testing.sets().find((id) => id.endsWith(':markers'));
+  const foreign = {
+    set: 'other-layer:1:markers',
+    id: 'x',
+    meta: { fireId: 'a' },
+  };
+  h.click({ topHit: foreign, drawHit: foreign });
+  assert.equal(h.card(), null);
+  const own = { set, id: 'fire-perimeter:a:marker', meta: { fireId: 'a' } };
+  h.click({ topHit: own, drawHit: own });
+  assert.equal(h.card()?.id, 'fire-perimeter-card:a');
   h.layer.destroy();
 });

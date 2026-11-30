@@ -24,6 +24,7 @@ import {
 import { CLEAR_WEATHER, mergeWeather } from '../weather.js';
 import { CAPABILITIES, CONTRACT_VERSION } from '../contract/index.js';
 import { isViewRef, viewLayout } from '../../data/viewSheet.js';
+import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { createStubCamera } from './camera.js';
 import { motionPosition } from '../motion/iconMotion.js';
 import { computeViewRectangle } from './viewRectangle.js';
@@ -1363,13 +1364,16 @@ export function createStubRenderer(options = {}) {
         (a.over ? b.order - a.order || a.seq - b.seq : 0) ||
         a.depth - b.depth,
     );
-    // Ground items (draped lines, clamped shapes) where ground items are in
-    // that order: the highest draw order first, of one order nearest first.
+    // Ground hits (draped lines, clamped shapes) keep their places among the
+    // hits and are sorted among themselves: the highest draw order first
+    // (trails over the rest), of one order the nearest first.
     const at = [];
     hits.forEach((hit, i) => hit.ground && at.push(i));
+    const rank = (hit) =>
+      hit.order <= TRAIL_DRAW_ORDER ? Infinity : hit.order;
     const ground = at
       .map((i) => hits[i])
-      .sort((a, b) => b.order - a.order || a.depth - b.depth);
+      .sort((a, b) => rank(b) - rank(a) || a.depth - b.depth);
     at.forEach((i, k) => (hits[i] = ground[k]));
     const looked = depth === undefined ? hits : hits.slice(0, depth);
     const out = looked.filter((hit) => !hit.blocked);

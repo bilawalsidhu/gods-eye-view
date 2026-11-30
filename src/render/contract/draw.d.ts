@@ -129,13 +129,15 @@ export interface SetSpec {
    * items (clamped shapes, draped lines), a higher one draws over a lower
    * one whatever order they were made or first drawn in; equal ones stack
    * as the renderer stacks them. A set that holds any ground item stacks
-   * as ground, the rest of its items with it. `pick` and `drillPick` name
-   * them topmost first. A line set at or below `TRAIL_DRAW_ORDER` with no
-   * explicit `blend` draws after globe and 3D-tile passes and before
-   * `Pass.OPAQUE` in each camera frustum (both render and colour-ID pick), so
-   * visible and terrain-dimmed (`depthFail`) trail segments sit beneath
-   * same-frustum sprites and 3D models while keeping terrain/3D-tile occlusion.
-   * Default 0.
+   * as ground, the rest of its items with it. Ground sets at or below
+   * `TRAIL_DRAW_ORDER` stack over every other ground set, and sets clamped
+   * to an `overlay` draw over all ground, whatever their order. `pick` and
+   * `drillPick` name them topmost first. A line set at or below
+   * `TRAIL_DRAW_ORDER` with no explicit `blend` draws after globe and
+   * 3D-tile passes and before `Pass.OPAQUE` in each camera frustum (both
+   * render and colour-ID pick), so visible and terrain-dimmed (`depthFail`)
+   * trail segments sit beneath same-frustum sprites and 3D models while
+   * keeping terrain/3D-tile occlusion. Default 0.
    */
   drawOrder?: number;
   /** `false`: the set never takes part in picks. */

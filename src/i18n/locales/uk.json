@@ -4524,7 +4524,7 @@
   "last growth {age} ago": "останнє зростання {age} тому",
   "Burned area": "Вигоріла площа",
   "Select fire {name}": "Вибрати пожежу {name}",
-  "Age counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.": "Вік — від картування WFIGS, інакше від останнього редагування запису. Контури спрощено до ~100 м.",
+  "Last growth counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.": "Останнє зростання — від картування WFIGS, інакше від останнього редагування запису. Контури спрощено до ~100 м.",
   "Voice and search controls": "Голосове керування та пошук",
   "Unlimited": "Без обмежень",
   "Frame rate": "Частота кадрів",

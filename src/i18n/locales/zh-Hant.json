@@ -4221,7 +4221,7 @@
   "last growth {age} ago": "最近一次擴展於 {age}前",
   "Burned area": "過火區域",
   "Select fire {name}": "選擇火災 {name}",
-  "Age counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.": "時長從 WFIGS 測繪時間算起，否則從記錄的最後編輯時間算起。邊界已簡化至約 100 米。",
+  "Last growth counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.": "最近一次擴展從 WFIGS 測繪時間算起，否則從記錄的最後編輯時間算起。邊界已簡化至約 100 米。",
   "Voice and search controls": "語音和搜索控件",
   "Unlimited": "無限制",
   "Frame rate": "幀率",

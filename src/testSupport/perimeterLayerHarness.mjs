@@ -1,17 +1,13 @@
 /** The Fire Perimeters layer on the stub renderer, for its draw-set tests. */
 import { createFirePerimetersLayer } from '../layers/perimeters/index.js';
-import {
-  PERIMETER_EDGE,
-  PERIMETER_FILL,
-} from '../layers/perimeters/drawing.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { createStubRenderer } from '../render/stub/index.js';
 
-export {
-  FILL_MIN_VERTICES,
-  LINE_MIN_VERTICES,
-} from '../layers/perimeters/drawing.js';
-/** The vertices a square of `piece()` draws: its ring, and its line. */
+export { LINE_MIN_VERTICES } from '../layers/perimeters/drawing.js';
+/**
+ * The vertices of one square of `piece()`: 5 in its ring, and 5 again in
+ * its line.
+ */
 export const SQUARE_VERTICES = 5;
 export const HOUR = 3600000;
 export const AT = Date.UTC(2026, 7, 20, 12);
@@ -61,16 +57,22 @@ export const snapshot = (fires, pieces, { at = AT, revision } = {}) => ({
 /**
  * The layer drawn on the stub renderer, every write to its draw sets
  * logged as `{set, call, ids}` (`set` the set's id, `call` set, upsert or
- * remove, `ids` the item ids).
+ * remove, `ids` the item ids) in `writes`; to its marker sets, in
+ * `iconWrites`.
  */
 export function harness(read, extra = {}) {
   const renderer = createStubRenderer();
   const viewer = {};
   bindRenderer(viewer, renderer);
   const writes = [];
+  const iconWrites = [];
   const sets = new Map();
   const draw = renderer.draw;
-  for (const kind of ['shapes', 'lines']) {
+  for (const [kind, log] of [
+    ['shapes', writes],
+    ['lines', writes],
+    ['icons', iconWrites],
+  ]) {
     const make = draw[kind].bind(draw);
     draw[kind] = (spec) => {
       const set = make(spec);
@@ -78,7 +80,7 @@ export function harness(read, extra = {}) {
       for (const call of ['set', 'upsert', 'remove']) {
         const write = set[call].bind(set);
         set[call] = (items) => {
-          writes.push({
+          log.push({
             set: spec.id,
             call,
             ids: items.map((item) => (call === 'remove' ? item : item.id)),
@@ -106,8 +108,5 @@ export function harness(read, extra = {}) {
     }
     return out;
   };
-  return { renderer, viewer, layer, writes, items, sets };
+  return { renderer, viewer, layer, writes, iconWrites, items, sets };
 }
-
-export const FILL = PERIMETER_FILL;
-export const EDGE = PERIMETER_EDGE;

@@ -8,11 +8,11 @@ import {
   piece,
   snapshot,
   harness,
-  FILL,
-  EDGE,
+  square,
   LINE_MIN_VERTICES,
   SQUARE_VERTICES,
 } from '../../testSupport/perimeterLayerHarness.mjs';
+import { PERIMETER_EDGE, PERIMETER_FILL } from './drawing.js';
 
 test('a read with nothing changed writes nothing', async () => {
   const fires = [fireAt('a', -120, 38)];
@@ -63,10 +63,10 @@ test('every fire draws in one fill and one edge, whatever its age; time passing 
   assert.equal(ours(':halos').length, 1);
   assert.equal(ours(':lines').length, 1);
   for (const item of h.items('fills').values())
-    assert.deepEqual(item.fill, FILL);
+    assert.deepEqual(item.fill, PERIMETER_FILL);
   for (const item of h.items('lines').values()) {
-    assert.deepEqual(item.style, EDGE.style);
-    assert.equal(item.widthPx, EDGE.widthPx);
+    assert.deepEqual(item.style, PERIMETER_EDGE.style);
+    assert.equal(item.widthPx, PERIMETER_EDGE.widthPx);
   }
   h.writes.length = 0;
   at += 100 * HOUR;
@@ -133,23 +133,16 @@ test("one fire's change writes only its own items, and its own edge sets", async
 
 test("a fire's edge leaves out a line newer growth was cut along", async () => {
   const fires = [fireAt('a', -120, 38)];
-  const square = (lon) => [
-    [lon, 38],
-    [lon + 0.01, 38],
-    [lon + 0.01, 38.01],
-    [lon, 38.01],
-    [lon, 38],
-  ];
   const old = {
     id: 'old',
     fireId: 'a',
     born: AT - 50 * HOUR,
-    polygons: [[square(-120)]],
-    outline: [square(-120)],
+    polygons: [[square(-120, 38)]],
+    outline: [square(-120, 38)],
   };
   // Growth east of it, cut from the area around it: its ring runs along
   // the old east side; its line is the new edge only.
-  const grown = square(-119.99);
+  const grown = square(-119.99, 38);
   const growth = {
     id: 'growth',
     fireId: 'a',

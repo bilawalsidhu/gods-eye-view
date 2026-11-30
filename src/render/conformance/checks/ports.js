@@ -1309,6 +1309,27 @@ export function portChecks() {
         });
         const s = r.query.project(h.toEcef({ ...AUSTIN, height: 0 }));
         ok(s, 'the centre projects');
+        const readsPixels = h.pixels !== false;
+        // Which of the two fills shows at the centre: red (high) or blue (low).
+        const shows = async () => {
+          await settled(r);
+          r.frame.renderNow();
+          const { data } = r.readPixels({
+            crop: {
+              x: Math.round(s.x) - 2,
+              y: Math.round(s.y) - 2,
+              width: 5,
+              height: 5,
+            },
+          });
+          let red = 0;
+          let blue = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            red += data[i];
+            blue += data[i + 2];
+          }
+          return red > blue ? 'red' : 'blue';
+        };
         const top = () => r.query.pick(s.x, s.y)?.set;
         const sets = () =>
           r.query
@@ -1335,6 +1356,7 @@ export function portChecks() {
           ['conf:ground-order-high', 'conf:ground-order-low'],
           'topmost first',
         );
+        if (readsPixels) equal(await shows(), 'red', 'the higher fill shows');
         low.setOptions({ drawOrder: 3 });
         await drawn(h, r);
         equal(top(), 'conf:ground-order-low', 'raised, the pick flips');
@@ -1343,8 +1365,10 @@ export function portChecks() {
           ['conf:ground-order-low', 'conf:ground-order-high'],
           'and the drill',
         );
-        // A line set over the fills; a fill set made before it but first
-        // drawn after it, lower, stays under it.
+        if (readsPixels)
+          equal(await shows(), 'blue', 'raised, it shows on top');
+        // A line set over the fills; a lower fill set, made and first drawn
+        // after it, stays under it.
         const lines = r.draw.lines({
           id: 'conf:ground-order-lines',
           drawOrder: 5,

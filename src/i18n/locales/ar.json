@@ -4726,7 +4726,7 @@
   "last growth {age} ago": "آخر توسّع قبل {age}",
   "Burned area": "المساحة المحترقة",
   "Select fire {name}": "اختيار الحريق {name}",
-  "Age counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.": "يُحسب العمر من وقت رسم WFIGS للحدود، وإلا فمن آخر تعديل للسجل. الحدود مبسّطة إلى نحو 100 م.",
+  "Last growth counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.": "يُحسب آخر توسّع من وقت رسم WFIGS للحدود، وإلا فمن آخر تعديل للسجل. الحدود مبسّطة إلى نحو 100 م.",
   "Voice and search controls": "عناصر التحكم في الصوت والبحث",
   "Unlimited": "غير محدود",
   "Frame rate": "معدل الإطارات",

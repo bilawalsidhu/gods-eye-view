@@ -1,22 +1,24 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { drawOf } from '../../render/rendererOf.js';
 import {
+  PERIMETER_LABEL_ID_PREFIX,
   PERIMETER_LABEL_SOURCE_ID,
   PERIMETER_OVERLAY_SOURCE_ID,
   buildFireLabel,
   buildIncidentCard,
 } from './cards.js';
 import {
+  PERIMETER_LABEL_RANGE_M,
   PERIMETER_LEGEND,
   createPerimeterDrawing,
-  perimeterMarkerPx,
+  perimeterMarkerSize,
 } from './drawing.js';
 import {
   findInciwebLinks,
   inciwebNodeId,
   isCurrentPublication,
 } from './inciweb.js';
-import { msg, t } from '../../i18n/index.js';
+import { msg, onLocaleChange, t } from '../../i18n/index.js';
 import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
 export {
   normalizeFirePerimeterSnapshot,
@@ -27,7 +29,11 @@ import { SELECTED_CARD_SOURCE_OPTIONS } from '../../overlays/worldOverlayTokens.
 export { createWfigsPerimeterSource } from './source.js';
 export * from './cards.js';
 export * from './inciweb.js';
-export { PERIMETER_LEGEND, PERIMETER_MARKER_FROM_M } from './drawing.js';
+export {
+  PERIMETER_LEGEND,
+  PERIMETER_LABEL_RANGE_M,
+  PERIMETER_MARKER_FROM_M,
+} from './drawing.js';
 
 const validAnchor = (anchor) =>
   Number.isFinite(anchor?.lon) && Number.isFinite(anchor?.lat);
@@ -44,7 +50,7 @@ let instances = 0;
 // items' ids: such a piece counts as one without an id.
 const LONE_SURROGATE = /\p{Surrogate}/u;
 
-/** The most name labels published, biggest fires first. */
+/** The most name labels shown at once, the biggest fires in view. */
 const LABEL_LIMIT = 64;
 // The InciWeb catalog changes on the order of days; refreshing it on the
 // 5-minute perimeter cadence would hammer a public .gov endpoint for ~200 KB
@@ -53,9 +59,9 @@ const INCIWEB_INDEX_TTL_MS = 6 * 3600000;
 
 /**
  * Own one fire-perimeter display, its refresh lifecycle, and click selection.
- * Each fire draws as one fill with a bright edge over a dark halo, whatever
- * the age of its parts; from far off, as a flame marker sized by its acres,
- * named at middle zoom (`PERIMETER_MARKER_FROM_M`, `PERIMETER_LABEL_RANGE_M`).
+ * Each fire draws as one fill with a bright edge over a dark halo; from far
+ * off, as a flame marker sized by its acres, named at middle zoom
+ * (`PERIMETER_MARKER_FROM_M`, `PERIMETER_LABEL_RANGE_M`).
  *
  * `source.getSnapshot({signal})` resolves to the snapshot the layer draws
  * (records.js `firePerimeterSnapshot` builds it from WFIGS):
@@ -77,17 +83,16 @@ const INCIWEB_INDEX_TTL_MS = 6 * 3600000;
  *   `born` (epoch ms or null; not drawn), `polygons` (each
  *   `[outer, ...holes]`, rings of `[lon, lat]`) and `outline` (lines of
  *   `[lon, lat]` drawn as the fire's edge, apart from the fill, so a piece
- *   cut from a larger area has no line along the cut). A piece's line where
- *   another piece of its fire has a ring through the same two points (newer
- *   growth cut from the area around it) runs inside the fire and is not
- *   drawn (edges.js). Optional `id`: a string, unique among its fire's
- *   pieces, that the source changes with any edit of the piece's `polygons`
- *   or `outline`. A new `revision` alone does not redraw a piece with an
- *   id. With an id on every piece, a read redraws only the fills added or
- *   removed since the last, in snapshot order, and the edges of their
- *   fires. A piece without
- *   an id, or with an id repeated within its fire or holding a lone UTF-16
- *   surrogate, has the snapshot drawn whole.
+ *   cut from a larger area has no line along the cut). Where a piece's line
+ *   runs along another piece's ring of its fire (newer growth cut from the
+ *   area around it), it runs inside the fire and is not drawn (edges.js).
+ *   Optional `id`: a string, unique among its fire's pieces, that the
+ *   source changes with any edit of the piece's `polygons` or `outline`; a
+ *   new `revision` alone does not redraw a piece with an id. With an id on
+ *   every piece, a read redraws only the fills added or removed since the
+ *   last, and the edges of their fires. A piece without an id, or with an
+ *   id repeated within its fire or holding a lone UTF-16 surrogate, has the
+ *   snapshot drawn whole.
  *
  * When to read again (a timeline, the camera) is the host's call, through
  * the manager's `refreshLayer`. Given a Cesium viewer with no renderer bound,
@@ -107,7 +112,8 @@ export function createFirePerimetersLayer({
   let _viewer = null;
   let _request = null;
   let _linkRequest = null;
-  // The revision the sets show when drawn whole (null on the id path).
+  // The revision, and the fires drawn, the sets show when drawn whole (null
+  // on the id path).
   let _drawnKey = null;
   let _draw = null;
   let _setPrefix = null;
@@ -131,6 +137,7 @@ export function createFirePerimetersLayer({
   let _indexFetchedAt = 0;
   let _indexFetchInFlight = false;
   let _fireById = new Map();
+  let _offLocale = null;
   const shownAt = () => _at ?? Date.now();
   const _linkPublications = new Map();
   // Retry failed pages on reselection or when a read finds the card linkless.
@@ -238,20 +245,21 @@ export function createFirePerimetersLayer({
   }
 
   /**
-   * Name labels for the biggest fires (`LABEL_LIMIT`), the selected one's
-   * card standing in for its label.
+   * Name labels for every fire, biggest first, the selected one's card
+   * standing in for its label; the overlay shows at most `LABEL_LIMIT` at
+   * once, the biggest in view.
    */
   function publishLabels() {
     if (!overlayHost) return;
     const rows = [..._fireById.values()]
       .filter(({ id }) => id !== _selectedId)
-      .sort((a, b) => (b.acres || 0) - (a.acres || 0))
-      .slice(0, LABEL_LIMIT);
+      .sort((a, b) => (b.acres || 0) - (a.acres || 0));
     const entries = rows.map((row) => {
       const entry = {
         ...buildFireLabel(row, {
           // Clear of the marker it stands over.
-          gapPx: Math.round(perimeterMarkerPx(row.acres) * 1.25) + 4,
+          gapPx: perimeterMarkerSize(row.acres)[1] + 4,
+          range: PERIMETER_LABEL_RANGE_M,
         }),
         position: fromDegrees(row.anchor.lon, row.anchor.lat),
       };
@@ -264,8 +272,9 @@ export function createFirePerimetersLayer({
       return entry;
     });
     overlayHost.setEntries(PERIMETER_LABEL_SOURCE_ID, entries, {
-      cohortLimit: LABEL_LIMIT,
-      collisionCapacity: Math.max(1, entries.length),
+      cohortLimit: Math.max(1, entries.length),
+      collisionCapacity: LABEL_LIMIT,
+      maxVisible: LABEL_LIMIT,
       moving: false,
     });
   }
@@ -370,9 +379,11 @@ export function createFirePerimetersLayer({
       const cardHit = picking.clickCard?.(event) ?? null;
       if (cardHit) {
         // A fire's name label selects it.
+        const entryId = String(cardHit.entryId);
         const labelled =
           cardHit.sourceId === PERIMETER_LABEL_SOURCE_ID &&
-          String(cardHit.entryId).replace(/^fire-perimeter-label:/, '');
+          entryId.startsWith(PERIMETER_LABEL_ID_PREFIX) &&
+          entryId.slice(PERIMETER_LABEL_ID_PREFIX.length);
         if (labelled && _fireById.has(labelled)) selectFire(labelled);
         else if (
           cardHit.sourceId === PERIMETER_OVERLAY_SOURCE_ID &&
@@ -452,6 +463,11 @@ export function createFirePerimetersLayer({
       overlayHost?.setVisible?.(PERIMETER_OVERLAY_SOURCE_ID, true);
       overlayHost?.setVisible?.(PERIMETER_LABEL_SOURCE_ID, true);
       installClickHandler();
+      // Labels and the card are written in the UI language.
+      _offLocale ??= onLocaleChange(() => {
+        if (_selectedId) publishSelectedCard();
+        else publishLabels();
+      });
     },
 
     disable() {
@@ -462,6 +478,8 @@ export function createFirePerimetersLayer({
         set.show = false;
       });
       removeClickHandler();
+      _offLocale?.();
+      _offLocale = null;
       clearSelection();
     },
 
@@ -528,8 +546,12 @@ export function createFirePerimetersLayer({
                 `[Data:FirePerimeters] Drew ${added} new and ${removed} removed of ${pieces.length} pieces of ${fires.size} fires`,
               );
           } else {
+            // Sorted: a feed reordered under one revision draws nothing.
+            const fireIds = [...new Set(pieces.map(({ fireId }) => fireId))];
             const drawKey =
-              typeof snapshot.revision === 'string' ? snapshot.revision : null;
+              typeof snapshot.revision === 'string'
+                ? `${snapshot.revision}\n${fireIds.sort().join('\n')}`
+                : null;
             if (drawKey === null || drawKey !== _drawnKey) {
               if (_byPieceId !== false) {
                 _drawing.dropPerimeters();
@@ -577,6 +599,8 @@ export function createFirePerimetersLayer({
       _request?.abort();
       _request = null;
       removeClickHandler();
+      _offLocale?.();
+      _offLocale = null;
       clearSelection();
       _fireById = new Map();
       _drawing?.dispose();

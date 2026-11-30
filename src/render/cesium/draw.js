@@ -1501,15 +1501,26 @@ export function createCesiumDraw({
   }
   let lastSurfaceDepthSupported = surfaceDepthSupported();
 
+  const orderOf = (record) => record.spec.drawOrder ?? 0;
+  /**
+   * A ground set's place among ground sets: its draw order, trails (at or
+   * below `TRAIL_DRAW_ORDER`) over every other, as before ground sets
+   * stacked by order.
+   */
+  const groundOrder = (record) =>
+    orderOf(record) <= TRAIL_DRAW_ORDER ? Infinity : orderOf(record);
+
   /**
    * `SetSpec.drawOrder`: the sets' hosts stacked in the scene's primitives
    * by their draw order, in two groups, each among the slots it holds so
    * nothing else in the scene moves.
    * - Hosts with ground primitives (clamped fills, draped lines): Cesium
    *   draws the one later among the scene's primitives on top and picks it,
-   *   so a lower order goes earlier. Of one order they keep their places,
-   *   so the set first drawn later stays on top. A host still retiring
-   *   moves with the set's host, under it.
+   *   so a lower order goes earlier; sets at or below `TRAIL_DRAW_ORDER`
+   *   (trails, rail routes) go after every other (`groundOrder`). Of one
+   *   order they keep their places: a new set's host comes in last, on top
+   *   of its order. A host still retiring moves with the set's host, under
+   *   it.
    * - The rest: of opaque billboards and points that skip the depth test,
    *   Cesium draws the one in the earlier primitive on top (both at the
    *   near plane, the later fails the depth test) and picks it, so a higher
@@ -1544,67 +1555,46 @@ export function createCesiumDraw({
       if (slot === undefined) continue;
       const kind = record.ground?.length ? 'ground' : 'sprites';
       groups[kind].push({ record, slot });
-      if ((record.spec.drawOrder ?? 0) !== 0) ordered[kind] = true;
+      if (orderOf(record) !== 0) ordered[kind] = true;
     }
-    const order = (record) => record.spec.drawOrder ?? 0;
     const isSurfaceGpu = (record) =>
       surfaceSupported &&
       Boolean(record.gpu) &&
-      order(record) < 0 &&
+      orderOf(record) < 0 &&
       record.spec.blend !== 'opaque' &&
       record.spec.blend !== 'additive';
+    // Ground and sprite hosts hold slots of their own: `slots` serves both.
     if (ordered.sprites)
-      tradeSlots(groups.sprites, (a, b) => {
+      placeHosts(groups.sprites, slots, (a, b) => {
         const aSurf = isSurfaceGpu(a.record);
         const bSurf = isSurfaceGpu(b.record);
         if (aSurf !== bSurf) return aSurf ? 1 : -1;
         if (aSurf)
           return (
-            order(a.record) - order(b.record) || b.record.seq - a.record.seq
+            orderOf(a.record) - orderOf(b.record) || b.record.seq - a.record.seq
           );
-        return order(b.record) - order(a.record) || a.record.seq - b.record.seq;
+        return (
+          orderOf(b.record) - orderOf(a.record) || a.record.seq - b.record.seq
+        );
       });
-    if (ordered.ground) placeGround(groups.ground, slots);
+    if (ordered.ground)
+      placeHosts(
+        groups.ground,
+        slots,
+        // Two trails give NaN, which falls through to their slots.
+        (a, b) =>
+          groundOrder(a.record) - groundOrder(b.record) || a.slot - b.slot,
+      );
   }
 
   /**
-   * Each slot of `placed`, lowest first, takes its host in `compare`'s order
-   * by trading places with the host in it (taken out and put back, not
-   * destroyed): what lies between them, and every slot already filled,
-   * stays where it is.
+   * The hosts of `placed` (`{record, slot}`) put by `compare` in the slots
+   * they hold, lowest first, a host still retiring just under its set's.
+   * They are taken out and put back, not destroyed: everything else keeps
+   * its place, and a moved ready ground primitive keeps drawing from the
+   * next frame, without a rebuild.
    */
-  function tradeSlots(placed, compare) {
-    const slots = placed.map(({ slot }) => slot).sort((a, b) => a - b);
-    const wanted = [...placed].sort(compare);
-    if (wanted.every(({ slot }, i) => slot === slots[i])) return;
-    const primitives = scene.primitives;
-    const destroys = primitives.destroyPrimitives;
-    primitives.destroyPrimitives = false;
-    try {
-      wanted.forEach(({ record }, i) => {
-        const to = slots[i];
-        const from = slotOf(record.host);
-        if (from === to) return;
-        // `from` is later: the hosts still to place sit after the filled slots.
-        const other = primitives.get(to);
-        primitives.remove(record.host);
-        primitives.add(record.host, to);
-        primitives.remove(other);
-        primitives.add(other, from);
-      });
-    } finally {
-      primitives.destroyPrimitives = destroys;
-    }
-  }
-
-  /**
-   * Ground hosts, each with the host it still retires just under it, put
-   * in the slots they all hold by draw order, lowest first; of one order
-   * as they are now. Ready ground primitives moved so draw from the next
-   * frame on, without building again.
-   */
-  function placeGround(placed, slots) {
-    const order = (record) => record.spec.drawOrder ?? 0;
+  function placeHosts(placed, slots, compare) {
     const units = placed.map(({ record, slot }) => ({
       record,
       slot,
@@ -1616,9 +1606,7 @@ export function createCesiumDraw({
     const taken = units
       .flatMap(({ hosts }) => hosts.map((host) => slots.get(host)))
       .sort((a, b) => a - b);
-    const wanted = [...units]
-      .sort((a, b) => order(a.record) - order(b.record) || a.slot - b.slot)
-      .flatMap(({ hosts }) => hosts);
+    const wanted = units.sort(compare).flatMap(({ hosts }) => hosts);
     if (wanted.every((host, i) => slots.get(host) === taken[i])) return;
     // Taken out, then put back lowest slot first: the slots below each are
     // final by then, and everything else keeps its order.

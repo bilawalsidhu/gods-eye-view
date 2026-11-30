@@ -4221,7 +4221,7 @@
   "last growth {age} ago": "{age}前に最終拡大",
   "Burned area": "焼失範囲",
   "Select fire {name}": "火災{name}を選択",
-  "Age counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.": "経過時間は WFIGS の測図時刻から、なければ記録の最終編集時刻から数えます。境界線は約 100 m に簡略化されています。",
+  "Last growth counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.": "最終拡大は WFIGS の測図時刻から、なければ記録の最終編集時刻から数えます。境界線は約 100 m に簡略化されています。",
   "Voice and search controls": "音声と検索のコントロール",
   "Unlimited": "無制限",
   "Frame rate": "フレームレート",

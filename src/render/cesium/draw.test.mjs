@@ -2700,10 +2700,10 @@ test('the fire perimeters layer draws holed ground fills and draped edges over h
   const [halo, line] = of(Cesium.GroundPolylinePrimitive);
   assert.equal(line.classificationType, Cesium.ClassificationType.BOTH);
   assert.equal(line.geometryInstances.length, 2, 'the hole is outlined too');
-  assert.equal(line.geometryInstances[0].geometry.width, 3.5);
+  assert.equal(line.geometryInstances[0].geometry.width, 3);
   assert.equal(line.geometryInstances[0].id.id, 'fire-perimeter:a:line:0');
   assert.equal(halo.geometryInstances[0].id.id, 'fire-perimeter:a:halo:0');
-  assert.ok(halo.geometryInstances[0].geometry.width > 3.5);
+  assert.ok(halo.geometryInstances[0].geometry.width > 3);
   layer.destroy();
   assert.equal(scene.added.length, 0);
 });
