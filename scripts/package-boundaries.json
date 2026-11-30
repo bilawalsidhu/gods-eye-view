@@ -2538,7 +2538,9 @@
       "src/data/openVesselPhoto.js",
       "src/data/viewSheet.js",
       "src/renderPace.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/data/vesselViews.js",
+      "src/data/vesselViews.json"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -5861,7 +5863,9 @@
       "src/data/satelliteViews.js",
       "src/data/satelliteDotArt.js",
       "src/data/satelliteViews.json",
-      "src/layers/satellites/viewSprites.js"
+      "src/layers/satellites/viewSprites.js",
+      "src/data/vesselViews.js",
+      "src/data/vesselViews.json"
     ],
     "external": [
       "hls.js",
@@ -6755,7 +6759,9 @@
       "src/data/satelliteViews.js",
       "src/data/satelliteDotArt.js",
       "src/data/satelliteViews.json",
-      "src/layers/satellites/viewSprites.js"
+      "src/layers/satellites/viewSprites.js",
+      "src/data/vesselViews.js",
+      "src/data/vesselViews.json"
     ],
     "external": [
       "hls.js",
