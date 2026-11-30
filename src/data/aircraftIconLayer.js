@@ -83,6 +83,35 @@ const CLASS_SCALE_BY_DISTANCE = Object.freeze({
   vehicle: classScaleCurve(0.9),
   station: classScaleCurve(1.05),
 });
+/** The fleet's scale at globe range unless a layer gives its own. */
+const DEFAULT_FAR_SCALE = 0.5;
+
+/**
+ * The fleet's distance curves with their far end at `farScale` (never above
+ * a curve's near end, so no icon grows with distance).
+ * @param {number} farScale
+ */
+function fleetScaleCurves(farScale) {
+  if (farScale === DEFAULT_FAR_SCALE)
+    return {
+      normal: NORMAL_SCALE_BY_DISTANCE,
+      byClass: CLASS_SCALE_BY_DISTANCE,
+    };
+  const withFar = (curve) =>
+    Object.freeze({ ...curve, farValue: Math.min(farScale, curve.nearValue) });
+  return {
+    normal: withFar(NORMAL_SCALE_BY_DISTANCE),
+    byClass: Object.freeze(
+      Object.fromEntries(
+        Object.entries(CLASS_SCALE_BY_DISTANCE).map(([kind, curve]) => [
+          kind,
+          withFar(curve),
+        ]),
+      ),
+    ),
+  };
+}
+
 const COCKPIT_SCALE_BY_DISTANCE = Object.freeze({
   near: 1000,
   nearValue: 1.15,
@@ -143,11 +172,12 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
   // Ids not drawn whatever their item says: following the clock, the time
   // drawn is before the contact was there (`setUnseen`).
   const unseen = new Set();
-  /** The item as the draw set takes it: hidden while unseen. */
+  // Ids left out to thin a crowded view (`setThinned`).
+  const thinned = new Set();
+  const masked = (id) => unseen.has(id) || thinned.has(id);
+  /** The item as the draw set takes it: hidden while unseen or thinned. */
   const drawnItem = (item) =>
-    unseen.has(item.id) && item.show !== false
-      ? { ...item, show: false }
-      : item;
+    masked(item.id) && item.show !== false ? { ...item, show: false } : item;
   // The ids the draw set holds.
   const sent = new Set();
   let queued = false;
@@ -207,7 +237,7 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     /** Where an id is drawn at `t` (into `result` when given), or null. */
     position: (id, t, result) => book.position(id, t, result),
     course: (id, t) => book.course(id, t),
-    shown: (id) => book.item(id)?.show !== false && !unseen.has(id),
+    shown: (id) => book.item(id)?.show !== false && !masked(id),
     focus: (id) => book.focus(id),
     alpha: (id) => book.item(id)?.alpha ?? 1,
     scale: (id) => book.item(id)?.scale ?? 1,
@@ -254,11 +284,27 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     },
     /** Whether an id is kept from being drawn (`setUnseen`). */
     unseen: (id) => unseen.has(id),
+    /**
+     * Leave an id out to thin a crowded view (true), whatever its item's
+     * `show` says, or draw it as its item says again (false). Independent of
+     * `setUnseen`: either one hides it.
+     */
+    setThinned(id, value) {
+      const item = book.item(id);
+      if (!item || thinned.has(id) === Boolean(value)) return;
+      if (value) thinned.add(id);
+      else thinned.delete(id);
+      pending.set(id, drawnItem(item));
+      schedule();
+    },
+    /** Whether an id is left out to thin the view (`setThinned`). */
+    thinned: (id) => thinned.has(id),
     setFocus: (id, factor) => icons.update(id, { focus: factor }),
     remove(id) {
       if (!book.has(id)) return;
       book.remove(id);
       unseen.delete(id);
+      thinned.delete(id);
       pending.delete(id);
       if (sent.has(id)) {
         removed.add(id);
@@ -268,6 +314,7 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     clear() {
       for (const id of book.ids()) book.remove(id);
       unseen.clear();
+      thinned.clear();
       pending.clear();
       removed.clear();
       sent.clear();
@@ -278,6 +325,7 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     dispose() {
       for (const id of book.ids()) book.remove(id);
       unseen.clear();
+      thinned.clear();
       pending.clear();
       removed.clear();
       sent.clear();
@@ -502,8 +550,11 @@ export function createAircraftIcons({
   afterSettle = () => {},
   onForget = () => {},
   resolveAsset = (url) => url,
+  farScale = DEFAULT_FAR_SCALE,
 }) {
   const { focusPassIsNeeded } = services.focus;
+  // The fleet's distance curves (`fleetScaleCurves`).
+  let scaleCurves = fleetScaleCurves(farScale);
   const placement = services.placement ?? null;
   // A live contact's placed position at a wall time, or null.
   const placeAt = placement
@@ -1155,8 +1206,8 @@ export function createAircraftIcons({
       size,
       scale: rendering._fleetBillboardScale(icao24),
       scaleByDistance: trueSize
-        ? (CLASS_SCALE_BY_DISTANCE[kind] ?? NORMAL_SCALE_BY_DISTANCE)
-        : NORMAL_SCALE_BY_DISTANCE,
+        ? (scaleCurves.byClass[kind] ?? scaleCurves.normal)
+        : scaleCurves.normal,
       ...(trueSizeM > 0 ? { trueSizeM } : {}),
     };
   }
@@ -1363,6 +1414,16 @@ export function createAircraftIcons({
     onForget(icao24);
   }
 
+  /**
+   * Draw the fleet at another scale at globe range (evidence and comparison):
+   * every row is written again.
+   * @param {number} value
+   */
+  function _setFarScale(value) {
+    scaleCurves = fleetScaleCurves(value);
+    for (const id of state._icons?.ids() ?? []) _applyIconPresentation(id);
+  }
+
   /** Icon ids, so ray samples never land on an aircraft instead of the ground. */
   function _iconIds() {
     return state._icons?.ids() ?? [];
@@ -1387,6 +1448,7 @@ export function createAircraftIcons({
     _focusIcons,
     _applyIconPresentation,
     _fleetLook,
+    _setFarScale,
     _fleetTintToModel,
     _turnRotors,
     _rotorsTurning,

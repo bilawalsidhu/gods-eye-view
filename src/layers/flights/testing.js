@@ -293,7 +293,40 @@ export function createTesting({
       cameraPosition,
     );
   }
+  /** Evidence seam: thin the fleet (true) or draw every icon (false). */
+  function _setThinningForTest(value) {
+    parts.thinning.setEnabled(value);
+    parts.thinning.refresh();
+  }
+
+  /** Evidence seam: draw the fleet at another scale at globe range. */
+  const _setFarScaleForTest = (value) => parts.icons._setFarScale(value);
+
+  /** Evidence seam: where each icon drawn now is, and whether it is thinned. */
+  function _iconPositionsForTest() {
+    const icons = flightState._icons;
+    if (!icons) return [];
+    return icons.idList().map((id) => {
+      const p = parts.icons._iconPosition(id, { x: 0, y: 0, z: 0 });
+      return {
+        id,
+        shown: icons.shown(id),
+        thinned: icons.thinned(id),
+        x: p?.x,
+        y: p?.y,
+        z: p?.z,
+      };
+    });
+  }
+
+  /** Evidence seam: how many icons the layer holds and leaves out. */
+  const _thinningStatsForTest = () => parts.thinning.stats();
+
   return {
+    _setThinningForTest,
+    _thinningStatsForTest,
+    _setFarScaleForTest,
+    _iconPositionsForTest,
     _floorGroundedIconsForTest,
     _setIconForTest,
     _floorGroundedDisplayPositionForTest,

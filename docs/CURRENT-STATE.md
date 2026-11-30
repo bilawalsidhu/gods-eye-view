@@ -91,6 +91,24 @@ fixes reuse their local coordinate frame until their coordinates change, includi
 in-place ground-height corrections. Cached frames are weakly keyed by each
 position fix and do not retain retired history.
 
+## Flights thinning
+
+Zoomed out, the Flights layer draws only some of its contacts
+(`src/layers/flights/thinning.js`, `src/data/aircraftThinning.js`). Each contact
+falls in a square fixed to the ground, about 40 px wide on screen at its
+distance and larger where the ground is seen at a slant, rounded up to a power
+of two metres (`src/geo/viewCells.js`, which the CCTV layer groups its cameras
+by too). Each square draws two contacts: airborne before grounded, those
+already drawn before newcomers, higher before lower. A square under 1 km
+draws every contact. From 16 km squares, ground vehicles and stations, light
+aircraft, helicopters and gliders are left out. The tracked contact, one
+about to be tracked, an emergency and a contact drawn as its 3D model always
+draw, and nothing is thinned in the Cockpit. A thinned contact is not drawn,
+picked, labelled or counted as nearby; its record, motion and category count
+stay. Military Flights and Local ADS-B are not thinned. Thinned, the fleet's
+icons keep 0.75 of their size at globe range instead of the 0.5 other
+aircraft layers use.
+
 ## Zoom limits and free look
 
 Touch-first devices use three times the default Cesium zoom sensitivity, so

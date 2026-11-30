@@ -4,9 +4,11 @@ import * as Cesium from 'cesium';
 import { createFlightState } from './state.js';
 import { createIcons } from './icons.js';
 import {
+  createAircraftIcons,
   createContactIcons,
   placedPlanSpread,
 } from '../../data/aircraftIconLayer.js';
+import { FLEET_FAR_SCALE } from './policy.js';
 import { layerPlacement } from '../../data/placementProvider.js';
 import {
   aircraftMotionRegime,
@@ -478,4 +480,25 @@ test('a held contact is planned as a contact whose feed missed a poll: on along 
       Cesium.Cartesian3.distance(held.at(t0 + ms), missed.at(t0 + ms)) < 1,
       `${ms} ms`,
     );
+});
+
+test('the flights layer draws far icons at its own far scale; other layers keep the default', () => {
+  const rendering = {
+    _iconKind: () => 'airliner',
+    _fleetBillboardScale: () => 1,
+  };
+  const { icons } = setup({ rendering });
+  assert.equal(
+    icons._fleetLook('a1', {}).scaleByDistance.farValue,
+    FLEET_FAR_SCALE,
+  );
+
+  const svc = services();
+  const other = createAircraftIcons({
+    state: createFlightState({ services: svc }),
+    services: svc,
+    parts: { rendering },
+    layerId: 'military',
+  });
+  assert.equal(other._fleetLook('a1', {}).scaleByDistance.farValue, 0.5);
 });

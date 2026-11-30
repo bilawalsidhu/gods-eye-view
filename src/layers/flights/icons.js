@@ -5,6 +5,7 @@ import { distanceSquared, norm180 } from '../../geo/vector.js';
 import {
   COCKPIT_CONTACT_SIZE_PX,
   COURSE_MAX_DPS,
+  FLEET_FAR_SCALE,
   FLOOR_FAR_EVERY_TICKS,
   FLOOR_NEAR_M,
   STALE_ALPHA,
@@ -32,6 +33,7 @@ export function createIcons({ flightState, services, parts, resolveAsset }) {
     staleAlpha: STALE_ALPHA,
     courseMaxDps: COURSE_MAX_DPS,
     cockpitContactSizePx: COCKPIT_CONTACT_SIZE_PX,
+    farScale: FLEET_FAR_SCALE,
     holdsPlan: (icao24) =>
       flightState._focusEvidenceIds.has(icao24) ||
       flightState._floorPinned.has(icao24),
