@@ -8,6 +8,7 @@ import {
 import {
   historyAfterTrail,
   mergeAircraftTimelineFixes,
+  recordsGeoid,
 } from '../../data/timelineHistory.js';
 import { POSITION_HISTORY_LIMIT } from './recordPolicy.js';
 import { followsClock } from './policy.js';
@@ -69,7 +70,11 @@ export function createMilitarySnapshotRenderer({
     if (!flightState._icons) return { count: 0, ids: new Set() };
     const currentIcaos = new Set();
     const receiptNowMs = snapshot.observedAtMs;
-    records.beginSnapshot(snapshot.observedAtMs);
+    // Following the clock, fixes are taken as reported: no quadrant check.
+    records.beginSnapshot(
+      snapshot.observedAtMs,
+      followsClock(flightState) ? null : snapshot.records,
+    );
     // Live, the display delay follows how late this delivery's reports are.
     if (!replace && !followsClock(flightState))
       noteDelivery(flightState, snapshot);
@@ -90,6 +95,7 @@ export function createMilitarySnapshotRenderer({
           modelOwnsVisual: aircraft.onGround
             ? rendering._modelOwnsVisual(icao24)
             : false,
+          followsClock: followsClock(flightState),
         },
       );
       const position = motion._fixPosition(
@@ -110,6 +116,7 @@ export function createMilitarySnapshotRenderer({
             meta,
             meta.speedMps,
             snapshot.observedAtMs ?? fixEpochMs,
+            { geoidHeight: recordsGeoid(records) },
           )
         : null;
       // A host-supplied placement, if any, is told every fix as taken.
@@ -132,7 +139,12 @@ export function createMilitarySnapshotRenderer({
             tracking._appendTrailFix(
               motion._copyPosition(entry.position),
               entry.epochMs,
-              { nullAltitude: entry.inventedHeight, track: entry.track },
+              {
+                nullAltitude: entry.inventedHeight,
+                // The fix's own ground state, never the record's now.
+                onGround: entry.onGround,
+                track: entry.track,
+              },
             );
         flightState._positionHistory.set(icao24, timelineHistory);
         meta.turnRateDps = 0;
@@ -181,15 +193,20 @@ export function createMilitarySnapshotRenderer({
           // Trail accumulation is separate from the 5-fix DR history (PRD F2)
           // so the visible trail keeps growing while tracked. Round 2
           // (owner): ground traffic appends too — taxi history stays live
-          // after touchdown; _appendTrailFix floors grounded positions at
-          // the surface so the ground leg drapes instead of diving.
+          // after touchdown; _appendTrailFix stands grounded positions on
+          // the floor (left out until it is known) so the ground leg drapes
+          // instead of diving.
           if (isTracked)
             tracking._appendTrailFix(
               motion._copyPosition(position),
               fixEpochMs,
               {
                 nullAltitude: meta.renderAltitudeInvented === true,
+                // On the ground: the trail stands it on the floor there.
+                onGround: meta.onGround === true,
                 track: meta.track,
+                // A confirmed position jump: the pen lifts, however near.
+                breakBefore: meta.positionJumped === true,
               },
             );
         } else {
@@ -206,7 +223,8 @@ export function createMilitarySnapshotRenderer({
             onGround: meta.onGround,
             cachedGroundFloor,
           });
-          if (kinematicsChanged && !holds) {
+          // A held jump's report is not believed: it adds nothing.
+          if (kinematicsChanged && !holds && !meta.positionCandidate) {
             const synthetic = synthesizeForwardKinematicsFix(newest, {
               // Following the clock, the snapshot's time is the moment it moves on from.
               epochMs: followsClock(flightState)
@@ -262,24 +280,31 @@ export function createMilitarySnapshotRenderer({
     // Field-test fix (RS46): one batch warm of the low-airborne floor cells
     // collected above — fire-and-forget, single-flight, results read
     // synchronously by NEXT poll's clamp (same contract as flights.js's
-    // grounded-surface warm).
-    warmGroundFloor(_floorWarmPoints);
+    // grounded-surface warm). The tracked trail adds its cells: cold ones to
+    // the DEM warm, and ones the mesh can lift to the sampler, a few ahead of
+    // the contacts'. It is floored again on what they found.
+    const pose = findCamera(flightState._viewer)?.pose() ?? null;
+    const hasSubpoint =
+      Number.isFinite(pose?.lat) && Number.isFinite(pose?.lon);
+    const viewerLat = hasSubpoint ? pose.lat : undefined;
+    const viewerLon = hasSubpoint ? pose.lon : undefined;
+    const floorBatch = tracking._floorBatch(
+      _floorWarmPoints,
+      viewerLat,
+      viewerLon,
+    ) ?? { warm: _floorWarmPoints, mesh: _floorWarmPoints };
+    warmGroundFloor(floorBatch.warm);
     // Round 6: re-floor STALE grounded contacts (mirror of flights.js); the
     // motion part owns the positions it rewrites.
     motion._refloorStaleGroundedContacts(currentIcaos);
     // Round 4: sample the RENDERED mesh for those cells (a few probes per
     // cell, budget-capped, viewer-proximate, google-3d regime only), excluding
-    // this layer's own icons/models from the probe.
-    {
-      const pose = findCamera(flightState._viewer)?.pose() ?? null;
-      const hasSubpoint =
-        Number.isFinite(pose?.lat) && Number.isFinite(pose?.lon);
-      motion._sampleMeshFloor(
-        _floorWarmPoints,
-        hasSubpoint ? pose.lat : undefined,
-        hasSubpoint ? pose.lon : undefined,
-      );
-    }
+    // this layer's own icons/models from the probe. The probes are spread
+    // over the frames after this poll; what they miss or the gate refuses
+    // reaches the trail's cells through the batch's reports, and readings
+    // they take are drawn on the next poll.
+    motion._sampleMeshFloor(floorBatch.mesh, viewerLat, viewerLon, floorBatch);
+    tracking._refloorTrail();
 
     // Remove aircraft only after MISSING_POLL_LIMIT consecutive absences.
     // adsb.lol routinely drops aircraft for a single poll; immediate removal

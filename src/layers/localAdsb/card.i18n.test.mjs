@@ -3,7 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setLocale } from '../../i18n/index.js';
-import { localAdsbCardModel, localAdsbSourceText } from './card.js';
+import {
+  localAdsbCardModel,
+  localAdsbClassLine,
+  localAdsbSourceText,
+} from './card.js';
 
 const record = {
   icao: 'abc123',
@@ -97,4 +101,20 @@ test('ru: the receiver line names the bands in Russian', async () => {
   } finally {
     setLocale('en');
   }
+});
+
+test('an unknown type is named with the card word of its own context, never a plural label', () => {
+  const line = (locale) => {
+    setLocale(locale);
+    try {
+      return localAdsbClassLine(
+        { category: 'A3' },
+        { klass: 'unknown', evidence: true },
+      );
+    } finally {
+      setLocale('en');
+    }
+  };
+  assert.equal(line('en'), 'Aircraft · A3');
+  assert.equal(line('de'), 'Luftfahrzeug · A3');
 });

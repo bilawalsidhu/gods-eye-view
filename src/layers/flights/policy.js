@@ -125,6 +125,14 @@ export const TRAIL_COLOR = '#00d4ff';
 
 export const TRAIL_MAX_POINTS = 2000;
 
+// The tracked history's floor work per poll (see data/trailFloor).
+export {
+  TRAIL_FLOOR_MAX_CELLS,
+  TRAIL_FLOOR_PROBE_SHARE,
+  TRAIL_FLOOR_RETRY_POLLS,
+  TRAIL_FLOOR_MAX_REFUSALS,
+} from '../../data/trailFloorPolicy.js';
+
 // ---------------------------------------------------------------------------
 // Render-behind smoothing (PRD WS-C C2 — approved product decision): the fleet
 // renders at now − the display delay so positions run BETWEEN two known

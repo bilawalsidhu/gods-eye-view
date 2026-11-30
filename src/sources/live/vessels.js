@@ -21,8 +21,20 @@ function defaultVesselId(row) {
   return String(row?.mmsi || row?.input_identifier || '');
 }
 
+/** The altitude fields of a row: its own when it reports one, else the sea surface. */
+function observationAltitude(row) {
+  const altitudeM = finite(row?.altitude);
+  if (altitudeM === null || altitudeM < 0)
+    return { altitudeM: null, altitudeDatum: 'sea-surface' };
+  return {
+    altitudeM,
+    altitudeDatum: row.altitude_source === 'barometric' ? 'barometric' : 'gnss',
+  };
+}
+
 /**
- * AIS positions are sea-surface observations; heading and course are distinct.
+ * AIS positions are sea-surface observations, except a search-and-rescue
+ * aircraft's that reports its altitude; heading and course are distinct.
  * `id` is the vessel's key; an MMSI is not one (vessels share numbers and a
  * number can move to another hull), so `mmsi` is an attribute, '' when the
  * row has none. A row with no id of its own is keyed by its MMSI.
@@ -44,6 +56,9 @@ export function normalizeVesselObservation(row, reference = null, id = null) {
     name: String(row.name || row.input_name || mmsi || defaultVesselId(row)),
     imo: String(row.imo || ''),
     type: String(row.type_specific || row.type || ''),
+    // The broad type beside a detailed one ("Cargo" beside "Oil Products
+    // Tanker"), '' when the row names one type only.
+    typeBroad: row.type_specific && row.type ? String(row.type) : '',
     destination: String(row.destination || ''),
     // Hull length and beam (metres) when the source reports them.
     lengthM: positive(row.length),
@@ -54,7 +69,10 @@ export function normalizeVesselObservation(row, reference = null, id = null) {
     observedAtMs:
       epoch(row.last_position_epoch, 1000) ??
       epoch(Date.parse(row.last_position_UTC)),
-    altitudeDatum: 'sea-surface',
+    // A search-and-rescue aircraft's reported altitude (metres above the sea
+    // surface) and what gave it (`gnss` or `barometric`); every other row
+    // is on the sea surface.
+    ...observationAltitude(row),
     // A virtual aid to navigation: a mark broadcast with nothing there.
     virtual: row.virtual === true,
   };

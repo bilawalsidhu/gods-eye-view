@@ -4,6 +4,11 @@ import { courseFromFixes } from '../../data/courseFromFixes.js';
 import { classifyAircraft } from '../../data/aircraftClass.js';
 import { aircraftEmergency } from '../../data/aircraftEmergency.js';
 import {
+  feedJudgement,
+  judgeFix,
+  quadrantSuspects,
+} from '../../data/positionPlausibility.js';
+import {
   GROUND_FLOOR_WARM_MAX_ALT_M,
   LANDED_MISSING_POLL_LIMIT,
   MISSING_POLL_LIMIT,
@@ -27,16 +32,21 @@ export class MilitaryFlightRecords {
     this.fixRepeated = new Set();
     this.lastSnapshotMs = null;
     this.snapshotAdvanced = true;
+    // This snapshot's contacts whose position is in doubt (quadrantSuspects).
+    this.quadrantSuspects = new Set();
     this.geoidNCache = new Map();
     this.geoidReady = false;
   }
   /**
    * Start reading a snapshot taken at `observedAtMs`. A fix re-sent in a
    * newer snapshot marks its contact as not updated; the same snapshot read
-   * again does not.
+   * again does not. Its observations, when given, are checked once for
+   * positions a wrongly resolved surface window put a quadrant away.
    * @param {number} observedAtMs
+   * @param {Iterable<object>} [observations]
    */
-  beginSnapshot(observedAtMs) {
+  beginSnapshot(observedAtMs, observations = null) {
+    this.quadrantSuspects = quadrantSuspects(observations);
     this.snapshotAdvanced =
       !Number.isFinite(observedAtMs) ||
       !Number.isFinite(this.lastSnapshotMs) ||
@@ -63,12 +73,69 @@ export class MilitaryFlightRecords {
 
   receive(
     aircraft,
-    { observedAtMs, floorWarmPoints: _floorWarmPoints, modelOwnsVisual },
+    {
+      observedAtMs,
+      floorWarmPoints: _floorWarmPoints,
+      modelOwnsVisual,
+      followsClock = false,
+    },
   ) {
     const { geoidHeight, cachedGroundFloor, floorAltitudeM } = this.services;
-    const { id: icao24, longitude: lon, latitude: lat } = aircraft;
+    const { id: icao24 } = aircraft;
     this.missingPolls.delete(icao24);
     const prevMeta = this.data.get(icao24);
+    const reportedFixMs = aircraft.positionTimeMs ?? observedAtMs;
+    // An impossible jump is held at the last accepted position, fix time,
+    // speed and track until the next fix decides, as civil records do
+    // (data/positionPlausibility); following the clock, the fix is taken as
+    // reported and no quadrant flag applies. A feed that judges positions
+    // itself is taken at its word (`feedHeld`, `feedJumped`; feedJudgement).
+    const fix = {
+      lat: aircraft.latitude,
+      lon: aircraft.longitude,
+      ms: reportedFixMs,
+    };
+    const judged = followsClock
+      ? { accepted: fix, candidate: null, jumped: false }
+      : (feedJudgement(fix, {
+          held: aircraft.feedHeld,
+          jumped: aircraft.feedJumped,
+          previous:
+            Number.isFinite(prevMeta?.rawLat) &&
+            Number.isFinite(prevMeta?.rawLon)
+              ? {
+                  lat: prevMeta.rawLat,
+                  lon: prevMeta.rawLon,
+                  ms: prevMeta.newestFixMs,
+                }
+              : null,
+          nowMs: this.lastSnapshotMs ?? this.now(),
+        }) ??
+        judgeFix(
+          Number.isFinite(prevMeta?.rawLat) && Number.isFinite(prevMeta?.rawLon)
+            ? {
+                lat: prevMeta.rawLat,
+                lon: prevMeta.rawLon,
+                ms: prevMeta.newestFixMs ?? reportedFixMs,
+              }
+            : null,
+          prevMeta?.positionCandidate ?? null,
+          fix,
+          {
+            acceptedInDoubt:
+              !prevMeta?.positionCandidate &&
+              (prevMeta?.positionUnconfirmed === true ||
+                prevMeta?.estimated === true),
+            sameSnapshot: !this.snapshotAdvanced,
+            nowMs: this.lastSnapshotMs ?? this.now(),
+          },
+        ));
+    const positionHeld = judged.candidate !== null;
+    // A fix this layer holds keeps the last record's speed, track and climb; a
+    // fix the feed holds takes the record's own, the feed's accepted report
+    // (which may be newer than this layer's last record).
+    const keepsPrev = positionHeld && !judged.feed && prevMeta != null;
+    const { lat, lon } = judged.accepted;
     // adsb.lol/readsb reports GROUND traffic as alt_baro === "ground" (no
     // separate boolean). Grounded planes fall back to an altitude they
     // reported while on the ground (field elevation is unknowable here),
@@ -181,13 +248,15 @@ export class MilitaryFlightRecords {
     // Sticky merge — adsb.lol intermittently drops flight/t/r/ownOp; hold
     // last-known-good (bounded by the layer's eviction, which deletes the entry).
     const stickyType = stickyText(type, prevMeta?.type);
-    const fixEpochMs = aircraft.positionTimeMs ?? observedAtMs;
-    const course = courseFromFixes(prevMeta?.courseAnchor, {
-      lat,
-      lon,
-      ms: fixEpochMs,
-      speedMps: aircraft.speedMps,
-    });
+    const fixEpochMs = positionHeld ? judged.accepted.ms : reportedFixMs;
+    const course = positionHeld
+      ? { courseDeg: null, anchor: prevMeta?.courseAnchor ?? null }
+      : courseFromFixes(prevMeta?.courseAnchor, {
+          lat,
+          lon,
+          ms: fixEpochMs,
+          speedMps: aircraft.speedMps,
+        });
     const meta = {
       sourceReference: aircraft.reference,
       observedReceiptMs: this.now(),
@@ -196,10 +265,18 @@ export class MilitaryFlightRecords {
       type: stickyType,
       // The emitter category, kept for the fleet model a type-less row draws.
       category: aircraft?.category ?? prevMeta?.category ?? null,
-      // Type outranks category automatically inside classifyAircraft.
+      // Type outranks category automatically inside classifyAircraft. A
+      // ground transmitter or a test transmitter on the ground is a station
+      // whatever its type; one reported airborne classes as any other.
       klass: classifyAircraft({
         typeCode: stickyType,
         category: aircraft?.category,
+        // The held callsign, as Flights: a report that omits it keeps the
+        // class (and the mast or aircraft model it picks).
+        callsign:
+          onGround === true ? stickyText(callsign, prevMeta?.callsign) : null,
+        onGround: onGround === true,
+        transmitter: onGround === true && aircraft?.transmitter === true,
       }),
       registration: stickyText(registration, prevMeta?.registration),
       operator: stickyText(operator, prevMeta?.operator),
@@ -215,25 +292,24 @@ export class MilitaryFlightRecords {
       // A poll that omits track/speed holds the last values, like the civil
       // records; 0 only until one is known. A grounded row without a speed
       // reads 0, so a parked plane never coasts at its landing speed.
-      speedMps: stickyNumber(
-        aircraft.speedMps,
-        onGround ? 0 : prevMeta?.speedMps,
-        0,
-      ),
+      // A held fix's speed, track and climb are not the accepted fix's: kept.
+      speedMps: keepsPrev
+        ? prevMeta.speedMps
+        : stickyNumber(aircraft.speedMps, onGround ? 0 : prevMeta?.speedMps, 0),
       // With no reported track or true heading, a moving contact faces the
       // way its fixes went (src/data/courseFromFixes.js); else the last one.
-      track: stickyNumber(
-        aircraft.courseDeg,
-        course.courseDeg ?? prevMeta?.track,
-        0,
-      ),
+      track: keepsPrev
+        ? prevMeta.track
+        : stickyNumber(
+            aircraft.courseDeg,
+            course.courseDeg ?? prevMeta?.track,
+            0,
+          ),
       courseAnchor: course.anchor,
       // Analyst seam (additive): sticky like the other kinematics.
-      verticalRateMps: stickyNumber(
-        verticalRateMps,
-        prevMeta?.verticalRateMps,
-        null,
-      ),
+      verticalRateMps: keepsPrev
+        ? prevMeta.verticalRateMps
+        : stickyNumber(verticalRateMps, prevMeta?.verticalRateMps, null),
       lastContactEpochMs: stickyNumber(
         aircraft.contactTimeMs,
         prevMeta?.lastContactEpochMs,
@@ -250,6 +326,16 @@ export class MilitaryFlightRecords {
       // re-floor sweep keys floors off these (mirror of flights.js).
       rawLat: lat,
       rawLon: lon,
+      // The position is in doubt: a jump held back, or fewer low neighbours
+      // than busy traffic a quadrant away. Drawn faded; its card says so.
+      positionUnconfirmed:
+        positionHeld || (!followsClock && this.quadrantSuspects.has(icao24)),
+      // The fix held back, {lat, lon, ms, heldSinceMs}, until one decides.
+      positionCandidate: judged.candidate,
+      // This fix confirmed a held jump: the tracked trail lifts the pen here.
+      positionJumped: judged.jumped,
+      // The feed estimated this position: the next fix is taken at once.
+      estimated: aircraft.estimated === true,
     };
     this.data.set(icao24, meta);
 

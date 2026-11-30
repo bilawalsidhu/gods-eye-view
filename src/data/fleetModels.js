@@ -12,7 +12,9 @@
  * length over the model's built length is its scale.
  *
  * An aid to navigation (a buoy, beacon, mark, RACON or light) is drawn as
- * the set's buoy of its IALA mark, by the mark its type names.
+ * the set's buoy of its IALA mark, by the mark its type names; a platform an
+ * aid report names as the special-mark buoy, and a distress beacon as the
+ * small red can. Any other offshore platform has no model.
  *
  * The resolvers are plain functions over the parsed JSON; `loadFleetModelSet`
  * fetches the JSON and every GLB once, up front, so no model is fetched
@@ -22,7 +24,7 @@
 import { classifyAircraft } from './aircraftClass.js';
 import { readPartTable } from '../render/modelParts.js';
 import { FLEET_TRAIL_ANCHORS } from './fleetTrailAnchors.js';
-import { isAidToNavigation } from './vesselTypes.js';
+import { isPlatformAid, nonVesselKind } from './vesselTypes.js';
 
 /** Where the model set is served, relative to the application base. */
 export const FLEET_MODEL_BASE = '/models/fleet/';
@@ -48,6 +50,7 @@ export const CLASS_MODELS = Object.freeze({
   fastjet: 't38',
   bizjet: 'c56x',
   uav: 'mq9',
+  station: 'radio_mast',
 });
 
 /** OpenSky's integer aircraft category (state vector index 17) → ADS-B emitter category. */
@@ -104,7 +107,7 @@ const AID_MODELS = [
   [/safe water/i, 'buoy_safe_water'],
   [/port hand/i, 'buoy_lateral_port'],
   [/starboard hand/i, 'buoy_lateral_starboard'],
-  [/special mark|light vessel|lanby/i, 'buoy_special'],
+  [/special mark|lightship|light[- ]?vessel|lanby/i, 'buoy_special'],
   [
     /^(beacon|light\b|leading light|racon|reference point|navigation aid)/i,
     'buoy_special',
@@ -113,6 +116,16 @@ const AID_MODELS = [
 
 /** The buoy an aid to navigation whose type names no mark is drawn as. */
 export const DEFAULT_AID_MODEL = 'can_red';
+
+/** The model a distress beacon ({@link nonVesselKind}) is drawn with. */
+const BEACON_MODEL = 'can_red';
+
+/**
+ * The model of a platform an aid report names (types 3 and 31,
+ * {@link isPlatformAid}), which also mark wind-farm turbines and
+ * substations: the special-mark buoy. Any other platform has none.
+ */
+const PLATFORM_AID_MODEL = 'buoy_special';
 
 /**
  * The buoy model of an aid to navigation's type, else undefined when the
@@ -407,16 +420,19 @@ function specOf(set, resolved, fallback, options) {
  * vehicle by its callsign), then the type's entry; then, for a
  * type the map lacks, the model of its class (a fast jet, a helicopter, a
  * glider) when the type names one; then the emitter category's; then
- * `default_aircraft`.
+ * `default_aircraft`. A ground transmitter (`transmitter`) is the ground
+ * station's model whatever its type.
  * @param {{catalog: object, types: object}} set
  * @param {{typeCode?: string|null, type?: string|null,
- *   category?: string|number|null, callsign?: string|null}} aircraft
+ *   category?: string|number|null, callsign?: string|null,
+ *   transmitter?: boolean}} aircraft
  * @returns {object} {@link fleetModelSpec}
  */
 export function aircraftModelSpec(
   set,
-  { typeCode, type, category, callsign } = {},
+  { typeCode, type, category, callsign, transmitter } = {},
 ) {
+  if (transmitter === true) return aircraftModelSpec(set, { typeCode: 'GRND' });
   const { types, catalog } = set;
   const code = String(typeCode ?? type ?? '')
     .trim()
@@ -442,24 +458,37 @@ export function aircraftModelSpec(
 /**
  * The model a vessel is drawn with, from its AIS ship type (a code or a text
  * family), reported length and beam (metres) and name. An aid to navigation
- * ({@link isAidToNavigation}: its type names a buoy, beacon, mark, RACON or
+ * ({@link nonVesselKind}: its type names a buoy, beacon, mark, RACON or
  * light, or its MMSI is an aid's) is the buoy of its mark
  * ({@link aidToNavigationModel}), else {@link DEFAULT_AID_MODEL}, drawn as
- * built and flagged `fixed`: it has no heading to turn to. A virtual aid
- * (`virtual`) is broadcast where nothing physical stands, so it has no model.
+ * built and flagged `fixed`: it has no heading to turn to. So is a platform
+ * an aid report names, as {@link PLATFORM_AID_MODEL}, and a distress beacon,
+ * as {@link BEACON_MODEL}; either has none when the catalog lacks it. A
+ * virtual aid or platform (`virtual`) is broadcast where nothing physical
+ * stands, so it has no model; nor has any other platform, a station or a
+ * search-and-rescue aircraft ({@link nonVesselKind}): no ship model is one.
  * @param {{catalog: object, types: object}} set
- * @param {{type?: string|number|null, mmsi?: string|number|null,
+ * @param {{type?: string|number|null, typeBroad?: string|null,
+ *   mmsi?: string|number|null, destination?: string|null,
  *   virtual?: boolean, length?: number|null, beam?: number|null,
  *   name?: string|null}} vessel
- * @returns {object|null} {@link fleetModelSpec}, with `fixed` for an aid;
- *   null for a virtual aid
+ * @returns {object|null} {@link fleetModelSpec}, with `fixed` for a fixed
+ *   mark; null for a virtual aid, a platform no aid report names, a station
+ *   and a SAR aircraft
  */
 export function vesselModelSpec(
   set,
-  { type, mmsi, virtual, length, beam, name } = {},
+  { type, typeBroad, mmsi, destination, virtual, length, beam, name } = {},
 ) {
   if (virtual === true) return null;
-  if (isAidToNavigation({ type, mmsi })) {
+  const mark = nonVesselKind({ type, typeBroad, mmsi, destination });
+  if (mark === 'beacon' || (mark === 'platform' && isPlatformAid(type))) {
+    const model = mark === 'beacon' ? BEACON_MODEL : PLATFORM_AID_MODEL;
+    if (!set.catalog[model]) return null;
+    return Object.freeze({ ...fleetModelSpec(set, model, null), fixed: true });
+  }
+  if (mark !== null && mark !== 'aid') return null;
+  if (mark === 'aid') {
     const model = aidToNavigationModel(type);
     const known = model && set.catalog[model] ? model : DEFAULT_AID_MODEL;
     if (set.catalog[known])

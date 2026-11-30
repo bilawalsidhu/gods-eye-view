@@ -8,6 +8,7 @@ import {
   VIEW_RINGS_MAX,
 } from './viewSheet.js';
 import { AIRCRAFT_VIEWS } from './aircraftViews.js';
+import { TRANSIT_VIEWS } from './transitViews.js';
 import { VESSEL_VIEWS } from './vesselViews.js';
 
 const layout = viewLayout(AIRCRAFT_VIEWS.sheet);
@@ -96,7 +97,7 @@ test('AIRCRAFT_VIEWS is consistent: a block a subject, every block on the sheet'
   assert.ok(Object.isFrozen(subjects));
 });
 
-for (const VIEWS of [AIRCRAFT_VIEWS, VESSEL_VIEWS])
+for (const VIEWS of [AIRCRAFT_VIEWS, TRANSIT_VIEWS, VESSEL_VIEWS])
   test(`the shipped ${VIEWS.id} sheet is the size the layout says, grey, lit in every used cell and clear at its edge`, async () => {
     const { default: sharp } = await import('sharp');
     const { sheet, frames, subjects } = VIEWS;

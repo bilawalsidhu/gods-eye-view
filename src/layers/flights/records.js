@@ -4,13 +4,21 @@ import {
   geoidSurfaceLastResortM,
   pickRenderAltitudeM,
 } from '../../data/renderAltitude.js';
-import { classifyAircraft } from '../../data/aircraftClass.js';
+import {
+  classifyAircraft,
+  isGroundTransmitter,
+} from '../../data/aircraftClass.js';
 import { aircraftEmergency } from '../../data/aircraftEmergency.js';
 import {
   aircraftCallsignRule,
   aircraftModelSpec,
   fleetModelSet,
 } from '../../data/fleetModels.js';
+import {
+  feedJudgement,
+  judgeFix,
+  quadrantSuspects,
+} from '../../data/positionPlausibility.js';
 import {
   approxDistanceKm,
   GROUND_FLOOR_CLAMP_RADIUS_KM,
@@ -46,6 +54,8 @@ export class FlightRecords {
     this.fixRepeated = new Set();
     this.lastSnapshotMs = null;
     this.snapshotAdvanced = true;
+    // This snapshot's contacts whose position is in doubt (quadrantSuspects).
+    this.quadrantSuspects = new Set();
     this.geoidNCache = new Map();
     this.geoidReady = false;
   }
@@ -53,10 +63,13 @@ export class FlightRecords {
   /**
    * Start reading a snapshot taken at `observedAtMs`. A fix re-sent in a
    * newer snapshot marks its contact as not updated; the same snapshot read
-   * again does not.
+   * again does not. Its observations, when given, are checked once for
+   * positions a wrongly resolved surface window put a quadrant away.
    * @param {number} observedAtMs
+   * @param {Iterable<object>} [observations]
    */
-  beginSnapshot(observedAtMs) {
+  beginSnapshot(observedAtMs, observations = null) {
+    this.quadrantSuspects = quadrantSuspects(observations);
     this.snapshotAdvanced =
       !Number.isFinite(observedAtMs) ||
       !Number.isFinite(this.lastSnapshotMs) ||
@@ -83,15 +96,21 @@ export class FlightRecords {
 
   receive(
     observation,
-    { viewerLatDeg, viewerLonDeg, trackedId, floorWarmPoints },
+    {
+      viewerLatDeg,
+      viewerLonDeg,
+      trackedId,
+      floorWarmPoints,
+      followsClock = false,
+    },
   ) {
     const { geoidHeight, cachedGroundFloor, floorAltitudeM } = this.services;
     const {
       id: icao24,
       callsign,
       originCountry: origin_country,
-      longitude: lon,
-      latitude: lat,
+      longitude: reportedLon,
+      latitude: reportedLat,
       baroAltitudeM: reportedBaroAlt,
       onGround: on_ground,
       speedMps: velocity,
@@ -110,6 +129,65 @@ export class FlightRecords {
     // The airframe's facts: this record's, or those kept across a reset.
     const airframe = prevMeta ?? this.airframes.get(icao24);
     this.airframes.delete(icao24);
+    const nextCallsign = stickyText(callsign, airframe?.callsign);
+    const reportedFixMs =
+      Number.isFinite(observation.positionTimeMs) &&
+      observation.positionTimeMs > 0
+        ? observation.positionTimeMs
+        : this.now();
+    // A fix farther and faster than an aircraft flies from the last accepted
+    // one is held back until the next fix decides (data/positionPlausibility):
+    // meanwhile the contact keeps its accepted position, fix time, speed and
+    // track, so its history and trail gain nothing and it coasts on as after
+    // a missed poll, never toward the held fix. A contact whose accepted position was
+    // itself in doubt (a quadrant flag, or a feed's estimate) takes it.
+    // Following the clock, the fix is taken as reported and no quadrant flag
+    // applies: the record's own track places the contact, and the clock moves
+    // both ways. A feed that judges positions itself by the same rule is taken
+    // at its word (`feedHeld`, `feedJumped`; feedJudgement): its held fix is
+    // this hold's candidate, and a jump it confirmed is accepted at once.
+    const fix = { lat: reportedLat, lon: reportedLon, ms: reportedFixMs };
+    const judged = followsClock
+      ? { accepted: fix, candidate: null, jumped: false }
+      : (feedJudgement(fix, {
+          held: observation.feedHeld,
+          jumped: observation.feedJumped,
+          previous:
+            Number.isFinite(prevMeta?.rawLat) &&
+            Number.isFinite(prevMeta?.rawLon)
+              ? {
+                  lat: prevMeta.rawLat,
+                  lon: prevMeta.rawLon,
+                  ms: prevMeta.newestFixMs,
+                }
+              : null,
+          nowMs: this.lastSnapshotMs ?? this.now(),
+        }) ??
+        judgeFix(
+          Number.isFinite(prevMeta?.rawLat) && Number.isFinite(prevMeta?.rawLon)
+            ? {
+                lat: prevMeta.rawLat,
+                lon: prevMeta.rawLon,
+                ms: prevMeta.newestFixMs ?? reportedFixMs,
+              }
+            : null,
+          prevMeta?.positionCandidate ?? null,
+          fix,
+          {
+            acceptedInDoubt:
+              !prevMeta?.positionCandidate &&
+              (prevMeta?.positionUnconfirmed === true ||
+                prevMeta?.estimated === true),
+            sameSnapshot: !this.snapshotAdvanced,
+            nowMs: this.lastSnapshotMs ?? this.now(),
+          },
+        ));
+    const positionHeld = judged.candidate !== null;
+    // A fix this layer holds keeps the last record's speed, track and climb; a
+    // fix the feed holds takes the record's own, the feed's accepted report
+    // (which may be newer than this layer's last record).
+    const keepsPrev = positionHeld && !judged.feed && prevMeta != null;
+    const { lat, lon } = judged.accepted;
     // The feed's own ICAO type classes the contact and picks its model from
     // the first fix; a looked-up type outranks it once one has answered.
     // A ground vehicle or ground station (a feed's ZVEH or GRND) is known
@@ -117,12 +195,7 @@ export class FlightRecords {
     // altitude at all, a contact drawn with a model built standing is on the
     // ground, where it is, instead of at the airborne default.
     const groundModel = (typeCode) =>
-      drawnAsGroundModel(
-        this.fleetModels(),
-        typeCode,
-        category,
-        stickyText(callsign, prevMeta?.callsign),
-      );
+      drawnAsGroundModel(this.fleetModels(), typeCode, category, nextCallsign);
     const feedType = cleanType(observation.typeCode);
     // A surface category keeps only a feed's ground type: a C1 contact whose
     // feed names an airliner type stays a vehicle.
@@ -138,15 +211,40 @@ export class FlightRecords {
       Boolean(feedType) &&
       (feedType !== 'ZVEH' || driving) &&
       (!groundCategory(category) || GROUND_FEED_TYPES.has(feedType));
-    // A ground station is fixed: it stands on the ground whatever height its
-    // reports carry, as if they carried none.
-    const station = keepFeedType && feedType === 'GRND';
-    const baro_alt = station ? null : reportedBaroAlt;
-    const geo_alt = station ? null : reportedGeoAlt;
     const typeLookedUp = airframe?.typeLookedUp === true;
     const typeCode = typeLookedUp
       ? airframe.typeCode
       : ((keepFeedType ? feedType : null) ?? airframe?.typeCode ?? null);
+    // The feed's own station type (GRND, TWR, GND): what the contact is,
+    // whatever a lookup answers; held while the feed sends no type.
+    const stationType = feedType
+      ? keepFeedType && STATION_FEED_TYPES.has(feedType)
+        ? feedType
+        : null
+      : (airframe?.stationType ?? null);
+    // A feed's transmitter flag holds while the contact stays on the ground
+    // and still; an airborne or moving report clears it.
+    const heldTransmitter =
+      airframe?.feedTransmitter === true &&
+      on_ground === true &&
+      !(Number.isFinite(velocity) && velocity > TRANSMITTER_MAX_SPEED_MPS);
+    const feedTransmitter = observation.transmitter === true || heldTransmitter;
+    // A ground transmitter (a TXLU callsign, a test transmitter on the
+    // ground, a feed's ground transmitter) is one whatever type a feed or a
+    // lookup gives it.
+    const transmitter = isGroundTransmitter({
+      callsign: nextCallsign,
+      onGround: on_ground === true,
+      transmitter: feedTransmitter,
+    });
+    // A ground station is fixed: it stands on the ground whatever height its
+    // reports carry, as if they carried none; a type a lookup gave too.
+    const station =
+      transmitter ||
+      stationType !== null ||
+      STATION_FEED_TYPES.has(typeCode ?? '');
+    const baro_alt = station ? null : reportedBaroAlt;
+    const geo_alt = station ? null : reportedGeoAlt;
     const onGround =
       on_ground === true ||
       station ||
@@ -316,24 +414,21 @@ export class FlightRecords {
       !!prevMeta && (prevMeta.onGround === true) !== onGround;
     // Store flight metadata for click-to-track labels
     // OpenSky's integer category, or a feed's ADS-B emitter category ("C1").
-    const cat = stickyCategory(category, prevMeta?.category);
-    const nextCallsign = stickyText(callsign, prevMeta?.callsign);
+    const cat = stickyCategory(category, airframe?.category);
     // A route (and its airline) belongs to the callsign it was looked up for;
     // a new callsign drops it, so an old flight's route never shows under it.
     const routeHeld =
       Boolean(airframe?.routeCallsign) &&
       airframe.routeCallsign === nextCallsign.toUpperCase();
-    const fixEpochMs =
-      Number.isFinite(observation.positionTimeMs) &&
-      observation.positionTimeMs > 0
-        ? observation.positionTimeMs
-        : this.now();
-    const course = courseFromFixes(prevMeta?.courseAnchor, {
-      lat,
-      lon,
-      ms: fixEpochMs,
-      speedMps: velocity,
-    });
+    const fixEpochMs = positionHeld ? judged.accepted.ms : reportedFixMs;
+    const course = positionHeld
+      ? { courseDeg: null, anchor: prevMeta?.courseAnchor ?? null }
+      : courseFromFixes(prevMeta?.courseAnchor, {
+          lat,
+          lon,
+          ms: fixEpochMs,
+          speedMps: velocity,
+        });
     const meta = {
       sourceReference: observation.reference,
       observedReceiptMs: this.now(),
@@ -355,21 +450,36 @@ export class FlightRecords {
       // Round 7: sticky airborne history — the landed fast-cull only
       // applies to contacts that actually flew this session.
       wasAirborne: prevMeta?.wasAirborne === true || !onGround,
-      velocity: stickyNumber(velocity, prevMeta?.velocity, 0),
+      // A held fix's speed, track and climb are not the accepted fix's: kept.
+      velocity: keepsPrev
+        ? prevMeta.velocity
+        : stickyNumber(velocity, prevMeta?.velocity, 0),
       // With no reported track or true heading, a moving contact faces the
       // way its fixes went (src/data/courseFromFixes.js); else the last one.
-      true_track: stickyNumber(
-        true_track,
-        course.courseDeg ?? prevMeta?.true_track,
-        0,
-      ),
+      true_track: keepsPrev
+        ? prevMeta.true_track
+        : stickyNumber(true_track, course.courseDeg ?? prevMeta?.true_track, 0),
       courseAnchor: course.anchor,
       category: cat,
       // A type code (the feed's, or a looked-up one) outranks the coarse
-      // emitter category, from the first fix.
-      klass: classifyAircraft({ typeCode, category: cat }),
+      // emitter category, from the first fix; a ground transmitter outranks
+      // both.
+      klass: classifyAircraft({
+        typeCode: stationType ?? typeCode,
+        category: cat,
+        callsign: nextCallsign,
+        onGround: on_ground === true,
+        transmitter,
+      }),
+      transmitter,
+      // The feed's own flag, held while on the ground and still. Without a
+      // callsign rule it is what the next report holds.
+      feedTransmitter,
+      stationType,
       turnRateDps: prevMeta?.turnRateDps || 0,
-      verticalRate: stickyNumber(vertical_rate, prevMeta?.verticalRate, null),
+      verticalRate: keepsPrev
+        ? prevMeta.verticalRate
+        : stickyNumber(vertical_rate, prevMeta?.verticalRate, null),
       // Analyst seam: OpenSky origin_country (state[2]) — additive, sticky
       // like callsign so a transient blank row doesn't blank the field.
       originCountry:
@@ -416,10 +526,49 @@ export class FlightRecords {
       // actual reported fix.
       rawLat: lat,
       rawLon: lon,
+      // The position is in doubt: a jump held back, or fewer low neighbours
+      // than busy traffic a quadrant away. Drawn faded; its card says so.
+      positionUnconfirmed:
+        positionHeld || (!followsClock && this.quadrantSuspects.has(icao24)),
+      // The fix held back, {lat, lon, ms, heldSinceMs}, until one decides.
+      positionCandidate: judged.candidate,
+      // This fix confirmed a held jump: the tracked trail lifts the pen here.
+      positionJumped: judged.jumped,
     };
     this.data.set(icao24, meta);
 
     return { icao24, prevMeta, meta, groundFlipped, fixEpochMs };
+  }
+
+  /**
+   * Stand a contact a lookup has just found to be a ground station (a looked-up
+   * TWR, GND or GRND) on the drawn ground under its fix: on the ground, with no
+   * reported height, at its cell's ground floor. Only a known floor places it:
+   * with none cached it is left where it is drawn, never put at the geoid or
+   * 0 m. One already marked on the ground is moved too when its height is not
+   * the floor's. Returns the height it was drawn at and the one it stands at,
+   * or null when nothing moved (no record, no fix, no floor yet, or already on
+   * it).
+   * @param {string} icao24
+   * @returns {{fromM: number|null, toM: number}|null}
+   */
+  groundStation(icao24) {
+    const meta = this.data.get(icao24);
+    if (!meta) return null;
+    const { rawLat: lat, rawLon: lon } = meta;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const floorM = this.services.cachedGroundFloor(lat, lon);
+    if (!Number.isFinite(floorM)) return null;
+    if (meta.onGround === true && meta.renderAltitudeM === floorM) return null;
+    const fromM = Number.isFinite(meta.renderAltitudeM)
+      ? meta.renderAltitudeM
+      : null;
+    meta.onGround = true;
+    meta.geoAltitudeM = null;
+    meta.renderAltitudeM = floorM;
+    meta.renderAltitudeInvented = false;
+    meta.groundM = floorM;
+    return { fromM, toM: floorM };
   }
 
   absence(
@@ -461,26 +610,76 @@ export class FlightRecords {
   /**
    * Forget every observation, as when the world clock jumps to another time:
    * what an airframe is (its type, registration, route and photo) is kept for
-   * when it is seen again; where it was and when is not.
+   * when it is seen again; where it was and when is not. An airframe kept for
+   * a hidden contact loses its callsign, category and transmitter flag too.
    */
   reset() {
-    for (const [id, meta] of this.data) {
-      this.airframes.set(id, {
-        typeCode: meta.typeCode,
-        typeLookedUp: meta.typeLookedUp,
-        typeName: meta.typeName,
-        registration: meta.registration,
-        airline: meta.airline,
-        route: meta.route,
-        routeCallsign: meta.routeCallsign,
-        photo: meta.photo,
-      });
-    }
+    for (const [id, facts] of this.airframes)
+      this.airframes.set(id, airframeFacts(facts));
+    for (const [id, meta] of this.data)
+      this.airframes.set(id, airframeFacts(meta));
     this.data.clear();
     this.missingPolls.clear();
     this.fixRepeated.clear();
     this.lastSnapshotMs = null;
     this.snapshotAdvanced = true;
+  }
+
+  /**
+   * What the airframe of a held contact is, for {@link FlightRecords#keepAirframe},
+   * with the callsign, category and feed's transmitter flag it last had, so a
+   * hidden contact keeps them through a report that omits them. A reset keeps
+   * only the airframe's facts, so a time jump carries no callsign over.
+   * Without a reset they stay with the kept airframe, which has no missed-poll
+   * limit, until the contact is seen again or the oldest airframes are
+   * dropped.
+   * @param {string} id
+   * @returns {object|null}
+   */
+  airframeOf(id) {
+    const meta = this.data.get(id);
+    return meta
+      ? {
+          ...airframeFacts(meta),
+          callsign: meta.callsign,
+          category: meta.category,
+          feedTransmitter: meta.feedTransmitter,
+        }
+      : null;
+  }
+
+  /**
+   * Keep what an airframe is after its contact is forgotten (its category is
+   * hidden), so it classes the same when it is drawn again. At most
+   * MAX_KEPT_AIRFRAMES are kept, the oldest dropped first.
+   * @param {string} id
+   * @param {object|null} facts From {@link FlightRecords#airframeOf}.
+   */
+  keepAirframe(id, facts) {
+    if (!facts) return;
+    this.airframes.delete(id);
+    this.airframes.set(id, facts);
+    if (this.airframes.size > MAX_KEPT_AIRFRAMES)
+      this.airframes.delete(this.airframes.keys().next().value);
+  }
+
+  /**
+   * Note a looked-up type for a contact whose category is hidden, on the
+   * airframe kept for it, so it classes by it when it is drawn again.
+   * @param {string} id
+   * @param {{typeCode?: string, typeName?: string, registration?: string}} [data]
+   * @returns {boolean} Whether an airframe was kept for it.
+   */
+  keepLookedUpType(id, { typeCode, typeName, registration } = {}) {
+    const facts = this.airframes.get(id);
+    if (!facts) return false;
+    if (typeCode) {
+      facts.typeCode = typeCode;
+      facts.typeLookedUp = true;
+    }
+    facts.typeName = typeName || facts.typeName;
+    facts.registration = registration || facts.registration;
+    return true;
   }
 
   forget(id) {
@@ -490,6 +689,25 @@ export class FlightRecords {
     this.fixRepeated.delete(id);
     this.geoidNCache.delete(id);
   }
+}
+
+/** The most airframes {@link FlightRecords#keepAirframe} keeps. */
+const MAX_KEPT_AIRFRAMES = 20000;
+
+/** What an airframe is, kept across a reset or a hidden category. */
+function airframeFacts(meta) {
+  return {
+    typeCode: meta.typeCode,
+    typeLookedUp: meta.typeLookedUp,
+    typeName: meta.typeName,
+    registration: meta.registration,
+    airline: meta.airline,
+    route: meta.route,
+    routeCallsign: meta.routeCallsign,
+    photo: meta.photo,
+    // A station is fixed: its feed's station type is kept across a reset too.
+    stationType: meta.stationType ?? null,
+  };
 }
 
 /** An ADS-B emitter category as a feed gives it ("A3", "C1"). */
@@ -515,10 +733,14 @@ function cleanType(value) {
   return text || null;
 }
 
-/** The types a feed gives airport vehicles (ZVEH) and ground stations (GRND). */
-const GROUND_FEED_TYPES = new Set(['ZVEH', 'GRND']);
+/** The types a feed gives ground stations: GRND, and TWR or GND for a fixed transmitter. */
+const STATION_FEED_TYPES = new Set(['GRND', 'TWR', 'GND']);
+/** The types a feed gives airport vehicles (ZVEH) and ground stations. */
+const GROUND_FEED_TYPES = new Set(['ZVEH', ...STATION_FEED_TYPES]);
 /** The fastest an airport vehicle drives, m/s (144 km/h); faster, it is no vehicle. */
 const VEHICLE_MAX_SPEED_MPS = 40;
+/** The fastest a fixed transmitter's reports may say it moves, m/s (about 2 kt). */
+const TRANSMITTER_MAX_SPEED_MPS = 1;
 
 /** Per loaded fleet model set: whether a type, category and callsign rule draw a ground model. */
 const groundModelCaches = new WeakMap();
