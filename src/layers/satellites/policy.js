@@ -118,12 +118,18 @@ export const ISS_COMPANION_COARSE_M = 3_000_000;
 export const ISS_COMPANION_SCAN_MS = 1_000;
 
 /**
- * Within this camera distance of the ISS its orbit ring is hidden. The ring is
- * drawn as ~230 km chords and turned with the Earth once a second, so up close
- * it runs metres to kilometres off the model and jumps; at the tracked view
- * (~726 km) and beyond it stays.
+ * Reference camera distance for dimming a station's orbit ring up close
+ * (`[1.4× → 0.45×]`, down to `ORBIT_CLOSE_ALPHA_FLOOR`). Ultra-fine near chords
+ * and per-frame GMST rotation keep the dimmed tether aligned with the hull.
  */
 export const ISS_ORBIT_HIDE_M = 50_000;
+
+/**
+ * Close-up orbit ring alpha multiplier relative to full ring opacity
+ * (`RING_ALPHA = 0.6`, so `1 / 3` draws at 20% opacity). Keeps tracked and
+ * station orbit rings visible as a subtle spatial tether at close range.
+ */
+export const ORBIT_CLOSE_ALPHA_FLOOR = 1 / 3;
 
 /**
  * The tracked card keeps clear of the model: its gap from the anchor is this

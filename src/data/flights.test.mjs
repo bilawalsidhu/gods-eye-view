@@ -6,21 +6,7 @@ import assert from 'node:assert/strict';
 import { followedOf } from './followed.js';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import * as Cesium from 'cesium';
-import flightsLayer, {
-  _addFlightTrackingCandidateForTest,
-  _applyPendingFlightTrackingRestoreForTest,
-  _armFlightTrackingRestoreForTest,
-  _militaryLayerSuppressesForTest,
-  _pendingFlightTrackingRestoreForTest,
-  _setFlightTrackingRefreshOutcomeForTest,
-  _setTrackedFlightRefreshStateForTest,
-  _floorGroundedDisplayPositionForTest,
-  _clearDisplayFloorStateForTest,
-  _iconForTest,
-  _floorGroundedIconsForTest,
-  _resetEnrichmentForTest,
-  mapAnalystRecord,
-} from './flights.js';
+import flightsLayer, { mapAnalystRecord } from './flights.js';
 import {
   isMilitaryLayerActive,
   registerMilitaryIcaos,
@@ -40,6 +26,20 @@ import {
   initTrackedReadout,
 } from './trackedReadout.js';
 import { readEntityRecord, withEntityRecord } from './entityRecords.js';
+const {
+  _addFlightTrackingCandidateForTest,
+  _applyPendingFlightTrackingRestoreForTest,
+  _armFlightTrackingRestoreForTest,
+  _militaryLayerSuppressesForTest,
+  _pendingFlightTrackingRestoreForTest,
+  _setFlightTrackingRefreshOutcomeForTest,
+  _setTrackedFlightRefreshStateForTest,
+  _floorGroundedDisplayPositionForTest,
+  _clearDisplayFloorStateForTest,
+  _iconForTest,
+  _floorGroundedIconsForTest,
+  _resetEnrichmentForTest,
+} = flightsLayer.testing;
 
 // Unit tests never reach the network. A test that tracks a plane queues its
 // enrichment (type, route, photo), so every test ends on an empty queue, and a
@@ -118,6 +118,8 @@ test('flights analyst record: full record maps every contract field', () => {
     aircraftClass: 'airliner',
     typeCode: 'B738',
     category: 'A3',
+    transmitter: false,
+    stationType: null,
     originCountry: 'United States',
     operator: 'Southwest Airlines',
     squawk: null,
@@ -2779,4 +2781,14 @@ test('destroying the layer empties the result array detection last read', () => 
     if (previousDocument === undefined) delete globalThis.document;
   }
   assert.equal(list.length, 0, 'no contact stays reachable through it');
+});
+
+test('flights analyst record: a position in doubt is marked, and only then', () => {
+  const plain = mapAnalystRecord('a1b2c3', FULL_INFO);
+  assert.equal(Object.hasOwn(plain, 'positionUnconfirmed'), false);
+  const doubt = mapAnalystRecord('a1b2c3', {
+    ...FULL_INFO,
+    positionUnconfirmed: true,
+  });
+  assert.equal(doubt.positionUnconfirmed, true);
 });

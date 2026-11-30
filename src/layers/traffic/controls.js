@@ -13,7 +13,7 @@ import { t, translateKnown } from '../../i18n/index.js';
 import { findFrame } from '../../render/rendererOf.js';
 import { trafficAnalystRecords } from './records.js';
 
-export function createControls({ state: layerState, services, parts, source }) {
+export function createControls({ state: layerState, parts, source }) {
   /** One status line: feed, drawn road source, then degraded-coverage notes. */
   function roadStatusLabel(feed) {
     const source = layerState._roadSource;

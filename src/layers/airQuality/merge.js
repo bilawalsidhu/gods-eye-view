@@ -17,11 +17,12 @@
  * again from them.
  */
 
+import { EARTH_RADIUS_M } from '../../geoDistance.js';
+
 /** Grid cell edge in degrees: about 2.2 km of latitude. */
 const CELL_DEG = 0.02;
 /** Grid columns around the globe. */
 const COLUMNS = Math.round(360 / CELL_DEG);
-const EARTH_RADIUS_M = 6_371_008.8;
 const METRES_PER_DEGREE = (EARTH_RADIUS_M * Math.PI) / 180;
 
 const observedAt = (reading) =>

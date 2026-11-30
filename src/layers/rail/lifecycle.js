@@ -17,6 +17,7 @@ import {
 export function createLifecycle({ state, services, parts, timetable }) {
   const { registerPickOwner, unregisterPickOwner } = services.picking;
   const { releaseContinuousRender } = services.render;
+  const { setOverlaySourceVisible, clearOverlaySource } = services.overlays;
 
   function dropAllTrains() {
     for (const entry of state._trains.values()) {
@@ -41,8 +42,8 @@ export function createLifecycle({ state, services, parts, timetable }) {
       state._panel = panel;
       parts.rendering.createMarkers(viewer);
       state._enabled = false;
-      state._overlayHost.setVisible(RAIL_SELECTED_OVERLAY_SOURCE_ID, false);
-      state._overlayHost.setVisible(RAIL_STOP_OVERLAY_SOURCE_ID, false);
+      setOverlaySourceVisible(RAIL_SELECTED_OVERLAY_SOURCE_ID, false);
+      setOverlaySourceVisible(RAIL_STOP_OVERLAY_SOURCE_ID, false);
       // A feed that needs its schedule pack runs only once the server's
       // catalog lists it (its pack is built); the catalog's own count is
       // logged when it arrives (viewport.js).
@@ -60,15 +61,13 @@ export function createLifecycle({ state, services, parts, timetable }) {
       state._generation += 1;
       state._error = null;
       parts.rendering.showMarkers(true);
-      state._overlayHost.setVisible(RAIL_SELECTED_OVERLAY_SOURCE_ID, true);
-      state._overlayHost.setVisible(RAIL_STOP_OVERLAY_SOURCE_ID, true);
+      setOverlaySourceVisible(RAIL_SELECTED_OVERLAY_SOURCE_ID, true);
+      setOverlaySourceVisible(RAIL_STOP_OVERLAY_SOURCE_ID, true);
       parts.selection.installClickHandler(viewer);
       registerPickOwner('rail', (pickedId) => state._trains.has(pickedId));
-      if (!state._cameraChangedAttached) {
-        parts.viewport.watchCamera(viewer);
-        // Attached only with a camera to listen to, so a later enable retries.
-        state._cameraChangedAttached = state._cameraChangedOff !== null;
-      }
+      // Skip when already listening; watchCamera attaches only when the viewer
+      // has a camera, so a later enable retries.
+      if (!state._cameraChangedOff) parts.viewport.watchCamera(viewer);
       parts.rendering.startFrames(viewer);
       state._networkFade = -1;
       parts.rendering.startModels();
@@ -83,13 +82,12 @@ export function createLifecycle({ state, services, parts, timetable }) {
       clearTimeout(state._cameraDebounceTimer);
       state._cameraDebounceTimer = null;
       parts.selection.clearSelection();
-      state._overlayHost.setVisible(RAIL_SELECTED_OVERLAY_SOURCE_ID, false);
-      state._overlayHost.setVisible(RAIL_STOP_OVERLAY_SOURCE_ID, false);
+      setOverlaySourceVisible(RAIL_SELECTED_OVERLAY_SOURCE_ID, false);
+      setOverlaySourceVisible(RAIL_STOP_OVERLAY_SOURCE_ID, false);
       parts.selection.removeClickHandler();
       unregisterPickOwner('rail');
       // Unconditional: whatever watching started, none of it outlives this.
       parts.viewport.unwatchCamera();
-      state._cameraChangedAttached = false;
       parts.rendering.stopFrames();
       parts.viewport.cancelCatalog();
       timetable.stop();
@@ -131,7 +129,7 @@ export function createLifecycle({ state, services, parts, timetable }) {
       parts.rendering.stopModels(true);
       parts.routes.destroy();
       parts.rendering.destroyMarkers();
-      state._overlayHost.clearSource(RAIL_SELECTED_OVERLAY_SOURCE_ID);
+      clearOverlaySource(RAIL_SELECTED_OVERLAY_SOURCE_ID);
       state._panel = null;
       state._viewer = null;
     },
