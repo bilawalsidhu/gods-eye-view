@@ -273,7 +273,7 @@ const firesOn = computed(() => {
 async function readHazards() {
   hazardsAt = { lat: props.lat, lon: props.lon };
   const mine = ++readingHazards;
-  const { rows, failed } = await hazardReadNear(props.lat, props.lon, contextRadiusKm.value, { fires: firmsLive() })
+  const { rows, failed } = await hazardReadNear(props.lat, props.lon, contextRadiusKm.value, { fires: firmsLive(), excludeKey: props.excludeKey })
     .catch(() => ({ rows: [], failed: Object.keys(HAZARD_LAYER) }));
   if (readingHazards !== mine) return;
   hazards.value = rows;

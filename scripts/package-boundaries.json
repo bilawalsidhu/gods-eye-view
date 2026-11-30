@@ -274,6 +274,7 @@
       "src/data/areaGeometry.js",
       "src/data/entityContext.js",
       "src/data/contextGeometry.js",
+      "src/data/firmsAdapt.js",
       "src/data/firmsLabels.js",
       "src/data/firmsIntensity.js",
       "src/geo/horizon.js",
