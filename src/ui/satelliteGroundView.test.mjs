@@ -114,11 +114,11 @@ function mount(t, props, shown = null) {
   return (selector) => [...host.querySelectorAll(selector)];
 }
 
-test('the paused high-latitude swath follows the geographic radius through the tile projection', async (t) => {
+test('the high-latitude swath follows the geographic radius through the tile projection', async (t) => {
   const lat = 75;
   const lon = 179;
   const swathKm = 2000;
-  const $$ = mount(t, { lat, lon, active: true, moving: false, swathKm });
+  const $$ = mount(t, { lat, lon, active: true, swathKm });
   await turn();
   await nextTick();
 
@@ -210,7 +210,8 @@ test('the view draws the framed zoom and scale, with place names over the imager
     swath.querySelector('.satellite-ground__swath-edge').getAttribute('d'),
   );
   const [credit] = $$('.satellite-ground__credit');
-  assert.equal(credit.textContent, ESRI_IMAGERY_PLACES_CARD_CREDIT);
+  const summary = credit.querySelector('summary');
+  assert.equal(summary.textContent, ESRI_IMAGERY_PLACES_CARD_CREDIT);
   for (const source of [
     'Vantor',
     'Earthstar Geographics',
@@ -219,13 +220,15 @@ test('the view draws the framed zoom and scale, with place names over the imager
     '© OpenStreetMap contributors',
   ])
     assert.ok(
-      credit.textContent.includes(source),
+      summary.textContent.includes(source),
       `${source} is credited on screen`,
     );
-  assert.equal(credit.getAttribute('title'), ESRI_IMAGERY_PLACES_CREDIT);
-  assert.ok(
-    credit.classList.contains('map-credit'),
-    'the card maps’ shared credit',
+  assert.equal(credit.open, false);
+  summary.click();
+  assert.equal(credit.open, true);
+  assert.equal(
+    credit.querySelector('small').textContent,
+    ESRI_IMAGERY_PLACES_CREDIT,
   );
   assert.equal(
     credit.closest('[aria-hidden="true"]'),
@@ -291,7 +294,7 @@ test('a swath known only after the still was taken reframes it; a changing swath
   await turn();
   await nextTick();
   assert.equal($$('.satellite-ground__swath').length, 0);
-  assert.equal($$('.satellite-ground__rings').length, 1);
+  assert.equal($$('.satellite-ground__point').length, 1);
   props.swathKm = 760;
   await nextTick();
   await turn();
@@ -328,30 +331,7 @@ test('the swath is a faint hairline outline with a faint fill and no crosshair',
   );
   assert.doesNotMatch(edge, /box-shadow|filter/);
   assert.doesNotMatch(css, /\.satellite-ground__swath::(before|after)/);
-  // The HUD's centre ring and its ticks stay off the ground view.
-  assert.match(
-    rule('.preview-hud--ground .preview-hud__ring') || '',
-    /display:\s*none/,
-  );
-});
-
-test('the credit is the card maps’ shared credit, not the cockpit’s', () => {
-  assert.equal(
-    rule('.satellite-ground__credit'),
-    undefined,
-    'no rules of its own',
-  );
-  assert.match(rule('.map-foot') || '', /\bbottom:/);
-  const credit = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(
-    ([, selector]) =>
-      selector.split(',').some((part) => part.trim() === '.map-credit'),
-  );
-  assert.match(credit?.[2] || '', /background:/);
-  assert.doesNotMatch(
-    css,
-    /\.satellite-ground__credit\s*,/,
-    'not sharing the cockpit credit’s two-line rules',
-  );
+  assert.equal(rule('.satellite-ground__point')?.includes('50%'), true);
 });
 
 test('the satellite hero has a height of its own that layout cannot shrink', () => {
@@ -401,73 +381,18 @@ test('a satellite card shows inclination as a tile and orbit class in More detai
   );
 });
 
-test('the credit sits in the view’s foot, the card maps’ full-width strip', async (t) => {
-  const $$ = mount(t, { lat: 48.85, lon: 2.35, active: true });
-  await turn();
-  const [foot] = $$('.satellite-ground__foot');
-  assert.ok(foot.classList.contains('map-foot'));
-  assert.equal(
-    foot.querySelector('.map-credit')?.textContent,
-    ESRI_IMAGERY_PLACES_CARD_CREDIT,
-  );
-});
-
-test('the rings and the HUD hold still until the preview plays, the still taken either way', async (t) => {
-  const props = reactive({
-    lat: 48.85,
-    lon: 2.35,
-    active: true,
-    moving: false,
-  });
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response('', { status: 503 });
-  document.body.replaceChildren();
-  const host = document.body.appendChild(document.createElement('div'));
-  const app = createApp({ render: () => h(SatelliteGroundView, { ...props }) });
-  app.mount(host);
-  t.after(() => {
-    app.unmount();
-    globalThis.fetch = realFetch;
-  });
+test('the still names the sea below with one centre point and no HUD', async (t) => {
+  const $$ = mount(t, { lat: 15, lon: 88, active: true, swathKm: 300 });
   await turn();
   await nextTick();
-  const root = host.querySelector('.satellite-ground');
-  assert.ok(root.classList.contains('is-still'));
-  assert.equal(
-    host.querySelectorAll('.satellite-ground__tile').length,
-    18,
-    'the still is taken',
-  );
-  props.moving = true;
-  await nextTick();
-  assert.equal(root.classList.contains('is-still'), false);
-  props.moving = false;
-  await nextTick();
-  assert.ok(root.classList.contains('is-still'));
-  // Mounted with no say, it holds still.
-  assert.equal(SatelliteGroundView.props.moving.default, false);
-});
-
-test('held still, the rings and every HUD mark are paused; reduced motion stops them outright', () => {
-  const paused = css.match(
-    /\.satellite-ground\.is-still\s+:is\(([^)]*)\)\s*\{([^}]*)\}/,
-  );
-  assert.ok(paused, 'a rule for the still view');
-  const targets = paused[1].split(',').map((part) => part.trim());
-  assert.ok(targets.includes('.satellite-ground__ring'));
-  assert.ok(targets.includes('.preview-hud *'));
-  assert.match(paused[2], /animation-play-state:\s*paused/);
-  const reduced = [
-    ...css.matchAll(
-      /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/g,
-    ),
-  ]
-    .map((m) => m[1])
-    .join('\n');
-  assert.match(reduced, /\.satellite-ground__ring\s*\{\s*animation:\s*none/);
   assert.match(
-    reduced,
-    /\.preview-hud \*,[\s\S]*?animation:\s*none !important/,
+    $$('.satellite-ground__label strong')[0].textContent,
+    /Bay of Bengal/,
+  );
+  assert.equal($$('.satellite-ground__point').length, 1);
+  assert.equal(
+    $$('.preview-hud, .satellite-ground__rings, .is-drifting').length,
+    0,
   );
 });
 
@@ -532,75 +457,15 @@ async function mountSatelliteCard(t, sensor) {
 }
 
 /** Reduced motion as the page reports it, with its change listeners. */
-function motionSetting(t, reduce) {
-  const listeners = new Set();
-  const query = {
-    get matches() {
-      return reduce.value;
-    },
-    addEventListener: (type, cb) => listeners.add(cb),
-    removeEventListener: (type, cb) => listeners.delete(cb),
-  };
-  const real = globalThis.matchMedia;
-  globalThis.matchMedia = () => query;
-  t.after(() => {
-    globalThis.matchMedia = real;
-  });
-  return {
-    change: () => listeners.forEach((cb) => cb({ matches: reduce.value })),
-  };
-}
-
-test('a satellite card’s ground view starts paused: Play moves it, Pause stops it', async (t) => {
-  motionSetting(t, { value: false });
+test('a satellite card has a static ground map and no Play button', async (t) => {
   await mountSatelliteCard(t);
-  const ground = () =>
-    document.querySelector('#entity-card .entity-hero .satellite-ground');
-  const play = () =>
-    document.querySelector(
-      '#entity-card .entity-hero .entity-card__preview-play',
-    );
-  assert.ok(ground().classList.contains('is-still'), 'paused until Play');
-  assert.equal(play().getAttribute('aria-label'), 'Play preview');
-  play().click();
-  await nextTick();
+  assert.ok(document.querySelector('#entity-card .satellite-ground__point'));
   assert.equal(
-    ground().classList.contains('is-still'),
-    false,
-    'Play starts it',
+    document.querySelector('#entity-card .entity-card__preview-play'),
+    null,
   );
-  assert.equal(play().getAttribute('aria-label'), 'Pause preview');
-  play().click();
-  await nextTick();
-  assert.ok(ground().classList.contains('is-still'), 'Pause stops it');
 });
 
-test('with reduced motion the ground view holds still, playing or not', async (t) => {
-  const reduce = { value: false };
-  const motion = motionSetting(t, reduce);
-  await mountSatelliteCard(t);
-  const ground = () =>
-    document.querySelector('#entity-card .entity-hero .satellite-ground');
-  document
-    .querySelector('#entity-card .entity-hero .entity-card__preview-play')
-    .click();
-  await nextTick();
-  assert.equal(ground().classList.contains('is-still'), false);
-  reduce.value = true;
-  motion.change();
-  await nextTick();
-  assert.ok(ground().classList.contains('is-still'));
-  // Play pressed again while motion is reduced moves nothing.
-  document
-    .querySelector('#entity-card .entity-hero .entity-card__preview-play')
-    .click();
-  await nextTick();
-  assert.ok(ground().classList.contains('is-still'));
-});
-
-// The ground under a satellite moves on: while the view shows, its still is
-// taken again once the craft has gone a quarter of its swath, at most every
-// 30 s, so the picture and its label name the ground it sees now.
 test('the ground view is taken again as the satellite moves on, at most every 30 s', async (t) => {
   const shown = reactive({ lat: 10, lon: 20, active: true, swathKm: 100 });
   const $$ = mount(t, null, shown);
@@ -713,7 +578,7 @@ test('a hidden satellite card keeps its still and discards a pending retake', as
     original,
   );
   assert.equal(
-    host.querySelector('.satellite-ground__credit').textContent,
+    host.querySelector('.satellite-ground__credit summary').textContent,
     ESRI_IMAGERY_PLACES_CARD_CREDIT,
   );
 });
@@ -724,7 +589,7 @@ test('over the poles the ground view draws no imagery and no swath on clamped ti
   await nextTick();
   assert.equal($$('.satellite-ground__tile').length, 0);
   assert.equal(
-    $$('.satellite-ground__swath, .satellite-ground__rings').length,
+    $$('.satellite-ground__swath, .satellite-ground__point').length,
     0,
   );
   assert.match($$('.satellite-ground__label')[0].textContent, /89\.00°N/);

@@ -1406,12 +1406,13 @@ A timeout advances past a preview that never becomes ready
 keyboard focus is in the displayed view or its corner control. Every item
 opens paused on its photo, its model, or its first available view, in that
 order. Reduced motion stops playback and switching until the user starts
-them again with reduced motion off. A satellite's ground view has its own
-Play/Pause control for motion. On a phone the switch is hidden and the top
-image stays on its first view. Off-screen or hidden previews suspend
+them again with reduced motion off. On a phone the switch is hidden and the
+top image stays on its first view. Off-screen or hidden previews suspend
 automatic switching and motion (`EntityPreview.vue`). On other model cards,
 Play/Pause also controls model motion. A new pick
-scrolls the panel back to the top. A satellite's ground view is taken again
+scrolls the panel back to the top. A satellite's ground view shows a map with
+a ground point, the swath outline when available, a place or sea name, and
+expandable attribution. The view is taken again
 after enough movement to change the footprint, with a minimum interval between
 captures (`SatelliteGroundView.vue`). A
 vessel shows its Open Vessel Photos photo, a satellite the ground beneath it

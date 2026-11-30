@@ -1,16 +1,15 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { t } from '../../../i18n/index.js';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { nearestCity } from '../../../data/wikidataCities.js';
+import { placeBelow } from '../../../data/placeBelow.js';
 import { ESRI_IMAGERY_PLACES_CARD_CREDIT, ESRI_IMAGERY_PLACES_CREDIT, ESRI_PLACES_TILES } from '../../../maps/attribution.js';
 import { onTileMap, tileBlock } from '../../mapTiles.js';
 import { GROUND_VIEW_WIDTH_PX, groundFrame, swathPaths } from '../../satelliteSwath.js';
-import PreviewHud from './PreviewHud.vue';
 
-// A greyscale Esri image with place names shows the ground beneath the
+// Esri imagery with place names shows the ground beneath the
 // satellite. The still is retaken as the satellite moves, and its tiles
-// load only while the view shows. The image drifts in at first.
+// load only while the view shows.
 // With a swath, the view stands back so the swath, drawn to scale as a
 // faint outline, takes about half its width, with the coast and
 // places round it. Without one, near a town it looks close in, at
@@ -18,18 +17,12 @@ import PreviewHud from './PreviewHud.vue';
 // would be a blank, it stands well back so coasts and terrain show. The
 // image is Esri World Imagery, the app's keyless basemap, from its classic
 // tile endpoint; its credit, naming every source, sits at the foot, the
-// long form in its title.
+// long form expands on demand.
 const props = defineProps({
   lat: { type: Number, default: null },
   lon: { type: Number, default: null },
   /** Whether the view is the one showing; each showing takes a new still. */
   active: { type: Boolean, default: false },
-  /**
-   * Whether its rings and HUD move: only while the card's preview plays
-   * (EntityPreview.vue). They hold still otherwise, and always with reduced
-   * motion (entity-card.css).
-   */
-  moving: { type: Boolean, default: false },
   /** The swath it sees, in km: drawn to scale on the ground when known. */
   swathKm: { type: Number, default: null },
 });
@@ -68,6 +61,12 @@ async function take() {
   const frame = hasSwath.value ? groundFrame(lat, props.swathKm, framedWidth) : null;
   const zoom = frame ? frame.zoom : city ? CLOSE_ZOOM : WIDE_ZOOM;
   spot.value = { lat, lon, zoom, scale: frame?.scale ?? 1, near: city?.name || '' };
+  if (city?.name) return;
+  // The still is already visible while bundled geography names this point.
+  const place = await placeBelow(lat, lon).catch(() => null);
+  if (turn === taking && place?.name) {
+    spot.value = { ...spot.value, near: place.division || place.name };
+  }
 }
 watch(
   () => props.active,
@@ -133,8 +132,8 @@ const where = computed(() => {
 </script>
 
 <template>
-  <div ref="root" class="satellite-ground" :class="{ 'is-still': !active || !moving }">
-    <div :key="where" class="satellite-ground__map" aria-hidden="true" :class="{ 'is-drifting': active }">
+  <div ref="root" class="satellite-ground">
+    <div :key="where" class="satellite-ground__map" aria-hidden="true">
       <div class="satellite-ground__scale" :style="spot && spot.scale !== 1 ? { transform: `scale(${spot.scale})` } : undefined">
         <div class="satellite-ground__imagery">
           <img v-for="tile in tiles" :key="tile.key" class="satellite-ground__tile" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
@@ -146,16 +145,11 @@ const where = computed(() => {
         </svg>
       </div>
     </div>
-    <svg v-if="onMap && !swath" class="satellite-ground__rings" aria-hidden="true" viewBox="-100 -100 200 200">
-      <circle r="88" class="satellite-ground__ring satellite-ground__ring--outer" />
-      <circle r="56" class="satellite-ground__ring satellite-ground__ring--middle" />
-      <circle r="34" class="satellite-ground__ring satellite-ground__ring--inner" />
-    </svg>
-    <PreviewHud variant="ground" :running="active && moving" />
-    <span class="satellite-ground__label" aria-hidden="true">{{ hasSwath ? t('Swath · the ground it sees now') : spot?.near ? t('Over {place}', { place: spot.near }) : t('Below') }}<strong>{{ hasSwath && spot?.near ? `${spot.near} · ${where}` : where }}</strong></span>
-    <!-- The picture is decoration; its credit is not. -->
-    <div class="satellite-ground__foot map-foot">
-      <small class="satellite-ground__credit map-credit" tabindex="0" :title="ESRI_IMAGERY_PLACES_CREDIT">{{ ESRI_IMAGERY_PLACES_CARD_CREDIT }}</small>
-    </div>
+    <span v-if="onMap" class="satellite-ground__point" aria-hidden="true"></span>
+    <span v-if="spot" class="satellite-ground__label"><strong>{{ spot.near ? `${spot.near} · ${where}` : where }}</strong></span>
+    <details v-if="onMap" class="satellite-ground__credit">
+      <summary class="map-credit">{{ ESRI_IMAGERY_PLACES_CARD_CREDIT }}</summary>
+      <small class="map-credit">{{ ESRI_IMAGERY_PLACES_CREDIT }}</small>
+    </details>
   </div>
 </template>

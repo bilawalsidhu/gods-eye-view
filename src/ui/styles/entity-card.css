@@ -1288,7 +1288,6 @@
   background: rgba(199, 214, 222, 0.35);
 }
 
-
 .view-context__bar-key span::before {
   content: '';
   display: inline-block;
@@ -2727,10 +2726,6 @@
   transform-origin: 0 0;
 }
 
-.satellite-ground__imagery {
-  filter: grayscale(1) brightness(0.78) contrast(1.2);
-}
-
 /* The tiles' scale, round the spot, so the swath takes the share of the
    width it is framed for. */
 .satellite-ground__scale {
@@ -2738,19 +2733,6 @@
   top: 0;
   left: 0;
   transform-origin: 0 0;
-}
-
-.satellite-ground__map.is-drifting {
-  animation: satellite-ground-drift 9s ease-out both;
-}
-
-@keyframes satellite-ground-drift {
-  from {
-    transform: scale(1.18);
-  }
-  to {
-    transform: scale(1);
-  }
 }
 
 .satellite-ground__tile {
@@ -2785,54 +2767,31 @@
   vector-effect: non-scaling-stroke;
 }
 
-.satellite-ground__rings {
+.satellite-ground__point {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 150px;
-  height: 150px;
-  overflow: visible;
+  width: 8px;
+  height: 8px;
   transform: translate(-50%, -50%);
+  border: 1px solid #fff;
+  border-radius: 50%;
+  background: #36dcff;
+  box-shadow: 0 0 0 1px #10171d;
   pointer-events: none;
 }
 
-.satellite-ground__ring {
-  fill: none;
-  stroke: rgba(150, 236, 220, 0.85);
-  vector-effect: non-scaling-stroke;
+.satellite-ground__credit {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
 }
 
-.satellite-ground__ring--inner {
-  fill: rgba(150, 236, 220, 0.06);
-  stroke-width: 1.5;
-  animation: satellite-ground-pulse 2.4s ease-in-out infinite;
-}
-
-.satellite-ground__ring--middle,
-.satellite-ground__ring--outer {
-  stroke: rgba(150, 236, 220, 0.5);
-  stroke-dasharray: 1 4;
-  stroke-linecap: round;
-  stroke-width: 1.5;
-  transform-origin: 0 0;
-  animation: satellite-ground-turn 40s linear infinite;
-}
-
-.satellite-ground__ring--outer {
-  stroke: rgba(150, 236, 220, 0.3);
-  animation-direction: reverse;
-}
-
-@keyframes satellite-ground-pulse {
-  50% {
-    stroke: rgba(150, 236, 220, 0.5);
-  }
-}
-
-@keyframes satellite-ground-turn {
-  to {
-    transform: rotate(360deg);
-  }
+.satellite-ground__credit > summary {
+  display: list-item;
+  overflow-x: auto;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 .satellite-ground__label {
@@ -2898,19 +2857,11 @@
   outline-offset: -1px;
 }
 
-/* Hold the preview overlays on their current frame until playback resumes. */
 .flight-cockpit.is-paused .flight-cockpit__ticks,
-.preview-hud.is-paused *,
-.satellite-ground.is-still :is(.satellite-ground__ring, .preview-hud *) {
+.preview-hud.is-paused * {
   animation-play-state: paused;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .satellite-ground__map.is-drifting,
-  .satellite-ground__ring {
-    animation: none;
-  }
-}
 .preview-hud {
   position: absolute;
   inset: 0;
@@ -3070,23 +3021,6 @@
   vector-effect: non-scaling-stroke;
 }
 
-.preview-hud--ground .preview-hud__ring {
-  display: none;
-}
-.preview-hud__sweep {
-  position: absolute;
-  right: 0;
-  left: 0;
-  height: 22px;
-  background: linear-gradient(
-    to bottom,
-    transparent,
-    rgba(150, 236, 220, 0.08) 80%,
-    rgba(150, 236, 220, 0.5) 100%
-  );
-  animation: preview-hud-sweep 4.5s linear infinite;
-}
-
 @keyframes preview-hud-breathe {
   50% {
     opacity: 0.45;
@@ -3126,69 +3060,13 @@
     transform: rotate(360deg);
   }
 }
-@keyframes preview-hud-sweep {
-  from {
-    top: -22px;
-  }
-  to {
-    top: 100%;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .preview-hud *,
   .preview-hud__dash {
     animation: none !important;
   }
-
-  .preview-hud__sweep {
-    display: none;
-  }
-}
-.preview-hud__grid {
-  position: absolute;
-  border: 1px solid rgba(200, 236, 248, 0.14);
-  background:
-    repeating-linear-gradient(
-      to right,
-      rgba(200, 236, 248, 0.14) 0 1px,
-      transparent 1px 22px
-    ),
-    repeating-linear-gradient(
-      to bottom,
-      rgba(200, 236, 248, 0.14) 0 1px,
-      transparent 1px 22px
-    );
 }
 
-.preview-hud__cell {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 23px;
-  height: 23px;
-  border: 1px solid rgba(150, 236, 220, 0.85);
-  background: rgba(150, 236, 220, 0.16);
-  box-shadow: 0 0 6px rgba(150, 236, 220, 0.35);
-  transition: opacity 160ms linear;
-}
-.preview-hud--ground {
-  opacity: 0.4;
-}
-
-.preview-hud--ground .preview-hud__grid {
-  opacity: 0.6;
-}
-
-.preview-hud--ground .preview-hud__cell {
-  border-color: rgba(150, 236, 220, 0.5);
-  background: rgba(150, 236, 220, 0.08);
-  box-shadow: none;
-}
-
-.satellite-ground__rings {
-  opacity: 0.45;
-}
 .flight-cockpit {
   overflow: hidden;
   background: #05080b;
