@@ -350,3 +350,19 @@ test("a vessel's size follows its range on the aircraft icons' range and recedes
   assert.deepEqual([curve.near, curve.far], [1000, 8000000]);
   assert.ok(curve.farValue < curve.nearValue, 'smaller far than near');
 });
+
+test('with 3D models off a vessel still grows to its true length, as an aircraft does; an aid keeps its symbol', (t) => {
+  const { layer, viewer, icons } = setup(t, {
+    capabilities: new Set(['motionSegments', 'viewSheets', 'iconTrueSize']),
+    fleet: { resolveAsset: (url) => url },
+  });
+  layer.testing._reconcileVesselsForTest(viewer, [
+    { ...row(minuteFixes), type: 'Cargo', length: 200 },
+    { ...row(minuteFixes), mmsi: '993672001', type: 'Port Hand Mark' },
+  ]);
+  const cargo = icons().items.get('111');
+  // The quad holds the hull's 200 m plus the view's margin.
+  assert.ok(cargo.trueSizeM > 200, `trueSizeM ${cargo.trueSizeM}`);
+  assert.ok(cargo.trueSizeM < 300, `trueSizeM ${cargo.trueSizeM}`);
+  assert.equal(icons().items.get('993672001').trueSizeM ?? 0, 0);
+});

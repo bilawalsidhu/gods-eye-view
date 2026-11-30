@@ -721,14 +721,12 @@ export function createRendering({
   }
 
   /** World quad diameter (m) matching a vessel hull sprite 1:1 to its 3D length
-   *  (the view sheet's subject when it draws a view, else the flat hull).
-   *  Active only while 3D models are active (`fleetModels.active()`) so vessels
-   *  stay compact symbolic icons when 3D is toggled off or above altitude ceiling.
-   *  A fixed mark (aid, station, platform, beacon) has no hull and keeps its symbol. */
-  function vesselTrueSizeM(record, spec = null, { force = false } = {}) {
+   *  (the view sheet's subject when it draws a view, else the flat hull),
+   *  3D models on or off, as an aircraft's. A fixed mark (aid, station,
+   *  platform, beacon) has no hull and keeps its symbol. */
+  function vesselTrueSizeM(record, spec = null) {
     if (!iconTrueSize || isFixedMark(record) || record.virtual === true)
       return 0;
-    if (!force && !fleetModels?.active?.()) return 0;
     const visual = getVisual(record);
     const specKey = `${record.type}|${record.mmsi}|${record.length}|${record.beam}|${record.name}`;
     let resolved = spec ?? modelItems.get(record.id)?.spec ?? null;
@@ -946,7 +944,6 @@ export function createRendering({
   let modelItems = new Map();
   let spareItems = new Map();
   let modelCandidatesAtMs = -Infinity;
-  let wasModelsActive = false;
 
   function ensureModels(viewer) {
     const fleet = services.fleet;
@@ -999,7 +996,7 @@ export function createRendering({
     item.position = getVisual(record).waterline;
     // A fixed mark (an aid, platform or beacon) does not turn to a heading.
     item.headingDeg = item.spec?.fixed ? 0 : vesselCourseDeg(record);
-    item.trueSizeM = vesselTrueSizeM(record, item.spec, { force: true });
+    item.trueSizeM = vesselTrueSizeM(record, item.spec);
     item.symPx = SHIP_ICON_PX * shipScale(record);
     item.symScaleCurve = VESSEL_SCALE_BY_DISTANCE;
     item.show = record.id !== state.cockpitSubjectId && seenYet(record);
@@ -1055,23 +1052,12 @@ export function createRendering({
     if (!fleetModels) return;
     const active = fleetModels.active();
     if (!active) {
-      const flipped = wasModelsActive;
-      wasModelsActive = false;
       if (modelItems.size) {
         modelItems.clear();
         fleetModels.frame(modelItems, performance.now());
         for (const record of state.records.all) handBackVisual(record);
       }
-      if (flipped && iconTrueSize) {
-        for (const record of state.records.all) syncRecordIcon(record);
-      }
       return;
-    }
-    if (!wasModelsActive && iconTrueSize) {
-      wasModelsActive = true;
-      for (const record of state.records.all) syncRecordIcon(record);
-    } else {
-      wasModelsActive = true;
     }
     const set = fleetModelSet();
     const now = performance.now();

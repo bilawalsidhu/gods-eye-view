@@ -4,6 +4,7 @@ import {
   findCamera,
   findFrame,
   findGlobe,
+  rendererOf,
 } from '../../render/rendererOf.js';
 import { heightsOf } from '../../queries/heights.js';
 import {
@@ -41,21 +42,29 @@ import {
   MARKER_PIXEL_SIZE,
   RAIL_CATEGORY_COLORS,
   UNSELECTED_TRAIN_ALPHA,
+  playbackModeFor,
 } from './policy.js';
 import { placeOnPath } from './pathBinding.js';
 import { RAIL_METRO_M_PATH } from './railBadgeArt.js';
 import {
   fleetModelSet,
   loadFleetModelSet,
+  resolveTransit,
   transitModelSpec,
 } from '../../data/fleetModels.js';
 import { createFleetModelLayer } from '../../data/fleetModelInstances.js';
 import {
-  MODEL_DISSOLVE_SHAPE_CHANGE_MS,
   MODEL_HANDOFF_MIN_PREWARM_PX,
   modelHandoffRangeM,
 } from '../../data/iconTrueSize.js';
 import { groundVehiclePartState } from '../../data/modelPartDrivers.js';
+import { transitIcon } from '../../data/transitIcons.js';
+import {
+  registerTransitViews,
+  setTransitModelHandoff,
+  transitViewQuadDiameterM,
+  transitViewRef,
+} from '../../data/transitViews.js';
 
 /** How often the trains near enough for a model are gathered again (wall ms). */
 const MODEL_CANDIDATES_MS = 500;
@@ -66,6 +75,25 @@ const SPRITE_PX = 64;
 /** Icon tints (0..1 channels); frozen, so sharing one is safe. */
 const FULL_TINT = Object.freeze([1, 1, 1, 1]);
 const DIM_TINT = Object.freeze([1, 1, 1, UNSELECTED_TRAIN_ALPHA]);
+
+/** A view's tint: its category colour, see-through when dimmed. */
+const viewTints = new Map();
+function viewTint(category, dim) {
+  const key = `${category}|${dim ? 1 : 0}`;
+  let tint = viewTints.get(key);
+  if (!tint) {
+    const hex = RAIL_CATEGORY_COLORS[category] || RAIL_CATEGORY_COLORS.local;
+    const n = Number.parseInt(hex.slice(1), 16);
+    tint = Object.freeze([
+      ((n >> 16) & 255) / 255,
+      ((n >> 8) & 255) / 255,
+      (n & 255) / 255,
+      dim ? UNSELECTED_TRAIN_ALPHA : 1,
+    ]);
+    viewTints.set(key, tint);
+  }
+  return tint;
+}
 
 /** @type {Path2D|null} */
 let metroPath = null;
@@ -179,12 +207,23 @@ export function createRendering({ state, services, parts }) {
    */
   function createMarkers(viewer) {
     destroyMarkers();
-    state._icons = drawOf(viewer).icons({
+    const draw = drawOf(viewer);
+    state._icons = draw.icons({
       id: `rail:${instance}`,
       blend: 'translucent',
       show: false,
       drawOrder: services.sprites?.spriteDrawOrder?.('rail') ?? 0,
     });
+    // On a renderer that draws view sheets a train with a course is the view
+    // of one of its cars from where the eye is, not the round badge; zoomed
+    // in, it grows to that car's true size, 3D models on or off.
+    const capabilities = rendererOf(viewer)?.capabilities ?? null;
+    state._views = registerTransitViews(
+      draw,
+      capabilities,
+      services.fleet?.resolveAsset,
+    );
+    state._trueSize = capabilities?.has?.('iconTrueSize') === true;
     state._icons.set([]);
   }
 
@@ -226,6 +265,16 @@ export function createRendering({ state, services, parts }) {
     item.size[0] = marker.width;
     item.size[1] = marker.height;
     item.color = marker.color;
+    // A view turns on the ground along the course; a badge stays upright.
+    if (marker.view) {
+      item.rotationMode = 'course';
+      item.course = marker.course;
+    } else {
+      delete item.rotationMode;
+      delete item.course;
+    }
+    if (marker.trueSizeM > 0) item.trueSizeM = marker.trueSizeM;
+    else delete item.trueSizeM;
     item.show = marker.show;
     if (entry.dissolve) item.dissolve = entry.dissolve;
     else delete item.dissolve;
@@ -763,6 +812,13 @@ export function createRendering({ state, services, parts }) {
     const z = p.z;
     fromDegreesInto(lon, lat, displayHeightFor(entry, lat, lon), p);
     if (p.x !== x || p.y !== y || p.z !== z) touch(entry);
+    // A course found or lost changes the image; a view turns with it.
+    const marker = entry.marker;
+    if (marker.heading !== Number.isFinite(entry.courseDeg)) paint(entry);
+    else if (marker.view && marker.course !== entry.courseDeg) {
+      marker.course = entry.courseDeg;
+      touch(entry);
+    }
     setShown(entry, markerShown(entry));
   }
 
@@ -773,13 +829,53 @@ export function createRendering({ state, services, parts }) {
       : FULL_TINT;
   }
 
+  /**
+   * A train's look: on a renderer that draws view sheets, with a course and
+   * the fleet set loaded, the view of one car of the model it is drawn as up
+   * close (by category and mode, as its 3D model), in its category colour
+   * and pointed along its course, the pointed glyph its fallback; else its
+   * round badge. Zoomed in, a train with a model grows to the car's true
+   * size.
+   * @param {object} entry
+   * @param {object} marker
+   */
+  function lookOf(entry, marker) {
+    const heading = Number.isFinite(entry.courseDeg);
+    const set =
+      heading && (state._views || state._trueSize) ? fleetModelSet() : null;
+    const model = set
+      ? resolveTransit(set.types, {
+          railCategory: entry.category,
+          railMode: entry.railMode,
+        })
+      : null;
+    const view =
+      state._views && model
+        ? transitViewRef(
+            model.model,
+            transitIcon(playbackModeFor(entry.railMode), undefined, {
+              heading: true,
+            }),
+          )
+        : null;
+    const dim = state._selectedKey !== null && entry.key !== state._selectedKey;
+    marker.heading = heading;
+    marker.view = view !== null;
+    marker.course = view ? entry.courseDeg : undefined;
+    marker.image = view ?? spriteFor(entry.category, entry.railMode);
+    // Selection dims the other trains; the selected one keeps its size.
+    marker.color = view ? viewTint(entry.category, dim) : tintFor(entry);
+    marker.trueSizeM =
+      state._trueSize && model
+        ? transitViewQuadDiameterM(model.model, model.length)
+        : 0;
+    marker.width = MARKER_PIXEL_SIZE;
+    marker.height = MARKER_PIXEL_SIZE;
+  }
+
   function paint(entry) {
     if (!entry.marker) return;
-    // Selection dims the other trains; the selected one keeps its size.
-    entry.marker.image = spriteFor(entry.category, entry.railMode);
-    entry.marker.width = MARKER_PIXEL_SIZE;
-    entry.marker.height = MARKER_PIXEL_SIZE;
-    entry.marker.color = tintFor(entry);
+    lookOf(entry, entry.marker);
     entry.marker.show = markerShown(entry);
     touch(entry);
   }
@@ -793,11 +889,8 @@ export function createRendering({ state, services, parts }) {
     const marker = {
       position: { x: 0, y: 0, z: 0 },
       show: false,
-      image: spriteFor(entry.category, entry.railMode),
-      width: MARKER_PIXEL_SIZE,
-      height: MARKER_PIXEL_SIZE,
-      color: tintFor(entry),
     };
+    lookOf(entry, marker);
     entry.marker = marker;
     entry.iconItem = null;
     place(entry);
@@ -932,9 +1025,12 @@ export function createRendering({ state, services, parts }) {
   function startModels() {
     const fleet = services.fleet;
     if (!fleet?.policy || !state._viewer) return;
-    loadFleetModelSet({ resolveAsset: fleet.resolveAsset }).catch(() => {
-      /* models stay off; trains keep their icons */
-    });
+    loadFleetModelSet({ resolveAsset: fleet.resolveAsset }).then(
+      restyleForViews,
+      () => {
+        /* models stay off; trains keep their icons */
+      },
+    );
     fleetModels ||= createFleetModelLayer({
       viewer: state._viewer,
       display: fleet.display,
@@ -960,6 +1056,16 @@ export function createRendering({ state, services, parts }) {
           : null,
       atStop: entry?.record?.status === 'STOPPED_AT',
     });
+  }
+
+  /**
+   * Once the fleet set has loaded, draw each train with a course as its car's
+   * view, grown to true size (until then it drew its badge): one pass.
+   */
+  function restyleForViews() {
+    if (!(state._views || state._trueSize) || !state._icons) return;
+    paintAll();
+    governorRequestRender('rail-views');
   }
 
   /** Hand a train's visual back to its icon. */
@@ -993,19 +1099,7 @@ export function createRendering({ state, services, parts }) {
     }
     item.position = entry.marker.position;
     item.headingDeg = Number.isFinite(entry.courseDeg) ? entry.courseDeg : 0;
-    // Angular handoff from the round badge: base eligibility on width-clamped
-    // size (`min(length, 6 * beam)`) so long trains wait until their hull is
-    // ~4 px wide (~660 m) instead of swapping to a 0.5 px hairline at 5 km.
-    const lengthM = item.spec?.length > 0 ? item.spec.length : 0;
-    const beamM = item.spec?.beam > 0 ? item.spec.beam : 0;
-    item.trueSizeM =
-      lengthM > 0 ? (beamM > 0 ? Math.min(lengthM, 6 * beamM) : lengthM) : 0;
-    item.symPx = MARKER_PIXEL_SIZE;
-    item.addPx = 24;
-    item.keepPx = 19;
-    item.prewarmPx = 14;
-    item.matchSpriteScale = false;
-    item.dissolveMs = MODEL_DISSOLVE_SHAPE_CHANGE_MS;
+    setTransitModelHandoff(item, entry.marker.trueSizeM, MARKER_PIXEL_SIZE);
     // A train a first-person view rides draws no model: the camera is inside
     // it (cockpitSubject.js).
     item.show = categoryShown(entry) && entry.key !== state._cockpitSubjectKey;
