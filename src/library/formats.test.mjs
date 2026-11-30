@@ -130,6 +130,51 @@ test('explicit CSV columns win over the guessed ones', () => {
   assert.deepEqual(candidates[0].geometry.coordinates, [20, 10]);
 });
 
+test('CSV with semicolon fields and decimal commas (source.csv)', () => {
+  assert.deepEqual(parseCsvRows('a;b\n"x; y";2\n', { delimiter: ';' }), [
+    ['a', 'b'],
+    ['x; y', '2'],
+  ]);
+  const { candidates } = parseLibraryBody(
+    'csv',
+    '﻿tipo;ubicación;latitud;longitud\r\nCinemómetro;AU. 25 DE MAYO - KM 8.4;-34,622780;-58,379774\r\n',
+    {
+      columns: { lat: 'latitud', lon: 'longitud' },
+      csv: { delimiter: ';', decimal: ',' },
+    },
+  );
+  assert.deepEqual(candidates[0].geometry.coordinates, [-58.379774, -34.62278]);
+  assert.deepEqual(candidates[0].properties, {
+    tipo: 'Cinemómetro',
+    ubicación: 'AU. 25 DE MAYO - KM 8.4',
+  });
+});
+
+test('a coordinate that is not a whole number is never truncated', () => {
+  // Without `decimal: ","`, "-34,62" used to read as -34: kilometres off.
+  const { candidates } = parseLibraryBody(
+    'csv',
+    'latitud;longitud\n-34,62;-58,37\n',
+    {
+      columns: { lat: 'latitud', lon: 'longitud' },
+      csv: { delimiter: ';' },
+    },
+  );
+  assert.ok(
+    candidates[0].geometry.coordinates.every((value) => Number.isNaN(value)),
+  );
+  // An empty cell is missing, not 0 (the Gulf of Guinea).
+  const empty = parseLibraryBody('csv', 'name,lat,lon\na,,\n').candidates;
+  assert.ok(empty[0].geometry.coordinates.every((value) => Number.isNaN(value)));
+  assert.equal(
+    boundLibraryFeatures(
+      [...candidates, ...empty, point(1, 2)],
+      { maxFeatures: 10 },
+    ).features.length,
+    1,
+  );
+});
+
 test('GeoJSON Lines and malformed bodies', () => {
   const { candidates } = parseLibraryBody(
     'geojsonl',

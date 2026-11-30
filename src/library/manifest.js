@@ -183,6 +183,7 @@ const SOURCE_KEYS = new Set([
   'fetch',
   'query',
   'columns',
+  'csv',
   'records',
   'partitions',
   'view',
@@ -212,14 +213,42 @@ const DISPLAY_KEYS = new Set([
 const COUNTRY_PATTERN = /^[A-Z]{2}$/;
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 const ENV_PATTERN = /^[A-Z][A-Z0-9_]{2,63}$/;
-const FIELD_PATTERN = /^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/;
+// Any script's letters: portals name columns in their own language
+// ("ubicación", "standplaats", "स्थान"). After the first letter, combining
+// marks count too: Devanagari and Thai vowel signs are marks, and a portal
+// may write an accented letter decomposed (NFD).
+const FIELD_PATTERN = /^[\p{L}_][\p{L}\p{M}\p{N}_.:-]{0,63}$/u;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const KEY_PARAM_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
 
 const isObject = (value) =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+/**
+ * A CSV source's `source.csv` settings when the manifest leaves them out:
+ * comma-separated fields and a decimal point.
+ */
+export const LIBRARY_CSV_DEFAULTS = Object.freeze({
+  delimiter: ',',
+  decimal: '.',
+});
+
 const isText = (value, max) =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+
+const CSV_DELIMITERS = [',', ';'];
+const CSV_DECIMALS = ['.', ','];
+/** `{ delimiter?, decimal? }`: known marks, and never the same one. */
+function validCsvSettings(csv) {
+  if (!isObject(csv)) return false;
+  if (Object.keys(csv).some((key) => !(key in LIBRARY_CSV_DEFAULTS)))
+    return false;
+  const { delimiter, decimal } = { ...LIBRARY_CSV_DEFAULTS, ...csv };
+  return (
+    CSV_DELIMITERS.includes(delimiter) &&
+    CSV_DECIMALS.includes(decimal) &&
+    delimiter !== decimal
+  );
+}
 
 /**
  * Parse an upstream URL a manifest may name: https, no credentials, no
@@ -435,6 +464,13 @@ function checkSource(entry, errors) {
     if (!valid)
       errors.push(
         'source.columns needs lat and lon column names (csv or json only)',
+      );
+  }
+  if (source.csv !== undefined) {
+    if (source.format !== 'csv') errors.push('source.csv applies to csv only');
+    else if (!validCsvSettings(source.csv))
+      errors.push(
+        'source.csv takes a delimiter (, ;) and a decimal mark (. ,) that differ',
       );
   }
   if (source.bounded !== undefined) {

@@ -494,7 +494,10 @@ entry without hosting data. Manifests are validated strictly when
 fails the unit suite. Authoring guide: [DATA-LIBRARY.md](DATA-LIBRARY.md).
 
 Three kinds ship. A `dataset` (GeoJSON, GeoJSON Lines, CSV with lat/lon
-columns, a JSON record list read from `source.records` with named or guessed
+columns, its delimiter and decimal mark set by `source.csv` for portals that
+write `;` and `,`, a coordinate cell that is not wholly a number dropping its
+row rather than truncating,
+a JSON record list read from `source.records` with named or guessed
 lat/lon fields, or a paged ArcGIS FeatureServer query) renders through the same
 GeoJSON layer as Datacenters and Dams, with the manifest's label, up to two
 card fields and an optional `rank` field that orders a capped set and feeds the
@@ -973,6 +976,9 @@ within the radius the panel sets (25 to 1,000 km). A pick selects its item as
 a click on it does; the card's Follow (or a second click on the selected
 item) follows an aircraft, satellite or vessel, the card says Following only
 while the camera follows the card's own item, and closing the card lets go.
+A Data Library feature's card offers Street photo, which runs
+`show_street_level` at the feature's position: the lit Street Level source's
+nearest photo there, as the voice action opens it.
 Aircraft and satellites offer Enter Cockpit and Enter orbital view; transit
 vehicles show their motion and fleet. A camera's card shows its latest still
 when available, while live video plays in the CCTV panel. Clicking the
