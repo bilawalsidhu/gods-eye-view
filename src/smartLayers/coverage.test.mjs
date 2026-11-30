@@ -15,7 +15,10 @@ test('transit covers Boston, not London, and slack keeps it on 30 km past the ed
   let edge = null;
   for (let lon = -71.0; lon <= -68.0; lon += 0.05) {
     const point = { lat: 42.36, lon };
-    if (!covers('transit', point, { on: false }) && covers('transit', point, { on: true })) {
+    if (
+      !covers('transit', point, { on: false }) &&
+      covers('transit', point, { on: true })
+    ) {
       edge = point;
       break;
     }
@@ -37,11 +40,55 @@ test('weather-radar covers Kansas and not Paris, with host overrides', () => {
   assert.equal(covers('weather-radar', { lat: 48.856, lon: 2.352 }), false);
   // Host override replaces the built-in extent.
   assert.equal(
-    covers('weather-radar', { lat: 48.856, lon: 2.352 }, {
-      overrides: {
-        'weather-radar': [{ west: -5, south: 42, east: 10, north: 52 }],
+    covers(
+      'weather-radar',
+      { lat: 48.856, lon: 2.352 },
+      {
+        overrides: {
+          'weather-radar': [{ west: -5, south: 42, east: 10, north: 52 }],
+        },
       },
-    }),
+    ),
+    true,
+  );
+});
+
+test('weather-lightning covers GOES GLM Americas/Pacific/Atlantic (160°E–15°W, 57°S–57°N) across dateline', () => {
+  // Americas + Hawaii + Fiji (across antimeridian) + eastern Atlantic inside GLM.
+  assert.equal(covers('weather-lightning', { lat: 42.36, lon: -71.06 }), true);
+  assert.equal(covers('weather-lightning', { lat: 21.31, lon: -157.86 }), true);
+  assert.equal(covers('weather-lightning', { lat: -18.14, lon: 178.44 }), true);
+  assert.equal(covers('weather-lightning', { lat: 16.0, lon: -24.0 }), true);
+  // Europe, Australia, Japan, and high-latitude Alaska outside GLM.
+  assert.equal(
+    covers('weather-lightning', { lat: 51.507, lon: -0.128 }),
+    false,
+  );
+  assert.equal(covers('weather-lightning', { lat: 48.856, lon: 2.352 }), false);
+  assert.equal(
+    covers('weather-lightning', { lat: -33.86, lon: 151.21 }),
+    false,
+  );
+  assert.equal(covers('weather-lightning', { lat: 35.68, lon: 139.69 }), false);
+  assert.equal(
+    covers('weather-lightning', { lat: 64.84, lon: -147.72 }),
+    false,
+  );
+  // Hysteresis slack holds 0.5° past the eastern and dateline-west edges when already on.
+  assert.equal(
+    covers('weather-lightning', { lat: 10.0, lon: -14.5 }, { on: false }),
+    false,
+  );
+  assert.equal(
+    covers('weather-lightning', { lat: 10.0, lon: -14.5 }, { on: true }),
+    true,
+  );
+  assert.equal(
+    covers('weather-lightning', { lat: 10.0, lon: 159.5 }, { on: false }),
+    false,
+  );
+  assert.equal(
+    covers('weather-lightning', { lat: 10.0, lon: 159.5 }, { on: true }),
     true,
   );
 });

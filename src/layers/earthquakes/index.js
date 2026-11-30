@@ -1,5 +1,5 @@
 import { fromDegrees, fromDegreesInto } from '../../geo/ellipsoid.js';
-import { drawOf, findQuery } from '../../render/rendererOf.js';
+import { drawOf, findCamera, findQuery } from '../../render/rendererOf.js';
 import { worldClock } from '../../time/worldClock.js';
 import {
   isTrackingClickGesture,
@@ -50,6 +50,8 @@ const CARD_HOST_OPTIONS = Object.freeze({
 });
 const EQ_HEIGHT_OPTS = Object.freeze({});
 const EQ_HEIGHT_TERRAIN_OPTS = Object.freeze({ against: 'terrain' });
+const EQ_HEIGHT_SAMPLE_MAX_CAM_ALT_M = 1_000_000;
+const EQ_HEIGHT_RETRY_MS = 5_000;
 const _heightQueryPoint = { lon: 0, lat: 0 };
 let instances = 0;
 
@@ -656,20 +658,40 @@ export function createEarthquakesLayer({
         : _eventsByMag.length;
       const limit = Math.min(_eventsByMag.length, maxCount);
       const now = Date.now();
-      const query = _viewer ? findQuery(_viewer) : null;
+      const camHeight = _viewer
+        ? (findCamera(_viewer)?.pose?.()?.height ?? null)
+        : null;
+      const allowHeightSample = !(
+        Number.isFinite(camHeight) && camHeight > EQ_HEIGHT_SAMPLE_MAX_CAM_ALT_M
+      );
+      const query =
+        !groundHeight && allowHeightSample && _viewer
+          ? findQuery(_viewer)
+          : null;
       const canQuery = query && typeof query.sampleHeightNow === 'function';
-      let heightSamplesLeft = 16;
+      let heightSamplesLeft = allowHeightSample
+        ? groundHeight || canQuery
+          ? 4
+          : 0
+        : 0;
       for (let i = 0; i < limit; i++) {
         const event = _eventsByMag[i];
         const mag = Number(event.mag) || 0;
         if (!event._detPos) {
           event._detPos = fromDegrees(event.lon, event.lat, 0);
           event._detHeight = null;
+          event._detHeightMisses = 0;
+          event._detHeightRetryAt = 0;
         }
-        // Sample ground height only while unresolved; once resolved, cache it
-        // so steady-state paints make 0 height queries and transient misses
-        // never overwrite a resolved elevation back to 0 m.
-        if (event._detHeight === null && heightSamplesLeft > 0) {
+        // Sample ground height only while unresolved and below 1,000 km
+        // altitude; once resolved, cache it forever. After two consecutive
+        // misses (off-screen/far-side/unloaded tile), back off per event so
+        // synchronous terrain raycasts never stall every detection solve frame.
+        if (
+          event._detHeight === null &&
+          heightSamplesLeft > 0 &&
+          !(event._detHeightRetryAt > now)
+        ) {
           heightSamplesLeft--;
           let h = null;
           if (groundHeight) {
@@ -723,6 +745,13 @@ export function createEarthquakesLayer({
               fromDegreesInto(event.lon, event.lat, h, event._detPos);
             }
             event._detHeight = h;
+            event._detHeightMisses = 0;
+            event._detHeightRetryAt = 0;
+          } else {
+            event._detHeightMisses = (event._detHeightMisses || 0) + 1;
+            if (event._detHeightMisses >= 2) {
+              event._detHeightRetryAt = now + EQ_HEIGHT_RETRY_MS;
+            }
           }
         }
         if (event._detId === undefined) {

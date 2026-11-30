@@ -1044,8 +1044,15 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
         'osm_query',
         'show_street_level',
         'open_stories',
+        'spotlight_entities',
+        'clear_spotlight',
       ].includes(tool.name),
   );
+  // Semantic spotlight adds an optional `spotlight` flag to analyst_query; strip it for the legacy pin.
+  const analystProps = legacyTools.find((tool) => tool.name === 'analyst_query')
+    .parameters.properties;
+  assert.equal(analystProps.spotlight?.type, 'boolean');
+  delete analystProps.spotlight;
   const hudLayout = legacyTools.find((tool) => tool.name === 'set_hud')
     .parameters.properties.layout;
   assert.deepEqual(hudLayout.enum, ['tactical', 'minimal']);

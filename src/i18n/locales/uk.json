@@ -542,6 +542,7 @@
   "Clear reading": "Очистити покази",
   "Clear search": "Очистити пошук",
   "Clear selected data layers": "Очистити вибрані шари даних",
+  "Clear spotlight": "Зняти виділення",
   "Clear {label} filter": "Скинути фільтр {label}",
   "Cleared {count} data layers": {
     "one": "Очищено {count} шар даних",
@@ -3023,6 +3024,8 @@
   "Sparse": "Рідко",
   "Speed": "Швидкість",
   "Speed vs free flow": "Швидкість відносно вільного потоку",
+  "Spotlight matching entities": "Виділити відповідні обʼєкти",
+  "Spotlight {target}": "Виділити {target}",
   "Squawk": "Сквок",
   "Squawk {code}": "Сквок {code}",
   "Stale": "Застаріло",

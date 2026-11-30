@@ -161,6 +161,44 @@ test('a vessel announced by its layer is named by its own id', (t) => {
     }),
   );
   assert.deepEqual(named, ['5fdca702', 'fire:1']);
+
+  // Deliberate selection clear removes a matching Inspector card; evictions do not.
+  let clearedCount = 0;
+  store.card = { layerId: 'ais-live-vessels', id: '5fdca702' };
+  store.clear = () => {
+    clearedCount++;
+    store.card = null;
+  };
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:entity-selection-cleared', {
+      detail: { layerId: 'ais-live-vessels', reason: 'evicted' },
+    }),
+  );
+  assert.equal(
+    clearedCount,
+    0,
+    'feed eviction keeps last-known Inspector card',
+  );
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:entity-selection-cleared', {
+      detail: { layerId: 'flights', reason: 'deliberate' },
+    }),
+  );
+  assert.equal(
+    clearedCount,
+    0,
+    'clearing another layer leaves vessel Inspector intact',
+  );
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:entity-selection-cleared', {
+      detail: { layerId: 'ais-live-vessels', reason: 'deliberate' },
+    }),
+  );
+  assert.equal(
+    clearedCount,
+    1,
+    'deliberate vessel clear resets Context Inspector',
+  );
 });
 
 test('Context keeps the selected source vessel when a different hull shares its MMSI', async (t) => {

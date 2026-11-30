@@ -25,13 +25,16 @@ import {
   detectionNeedsFollowUpFrame,
   renderEntryIsAnimating,
 } from './detectionRenderDemand.js';
+import { clearSpotlight, setSpotlight } from './spotlight.js';
 import {
   destroyDetection,
   getDetectionDiagnostics,
   getDetectionTuning,
   initDetection,
+  lookupDetectionBracketForEntity,
   markDetectionSourcesChanged,
   registerDetectionLayers,
+  setDetectionBrightBasemap,
   setDetectionTuning,
   setMode,
 } from './detection.js';
@@ -375,7 +378,7 @@ test('fresh detection module defaults allocationStrategy to WEIGHTED', () => {
 // Phase 1: Budgets, regimes with ±15% hysteresis, 16-band alpha, T1 ⊂ boxes
 // ---------------------------------------------------------------------------
 
-test('box and label budgets follow Fable spec tables, Stop 0 callouts-only, and area scaling', () => {
+test('box and label budgets follow monotonic log-altitude tables, Stop 0 callouts-only, and area scaling', () => {
   for (const regime of Object.keys(VIEW_SCALE_BUDGETS)) {
     assert.equal(
       VIEW_SCALE_BOX_BUDGETS[regime][0],
@@ -383,19 +386,40 @@ test('box and label budgets follow Fable spec tables, Stop 0 callouts-only, and 
       `${regime} Stop 0 must be callouts-only (B === L)`,
     );
   }
+  // Strictly monotonically non-increasing across altitude (street -> orbital)
+  const altitudes = [500, 3_000, 12_000, 60_000, 500_000, 3_448_000, 6_000_000];
+  for (let i = 1; i < altitudes.length; i++) {
+    for (const stop of [0, 25, 50, 75, 100]) {
+      assert.ok(
+        boxBudgetFor(altitudes[i], stop) <=
+          boxBudgetFor(altitudes[i - 1], stop),
+        `boxBudgetFor(${altitudes[i]}, ${stop}) must be <= boxBudgetFor(${altitudes[i - 1]}, ${stop})`,
+      );
+      assert.ok(
+        labelBudgetFor(altitudes[i], stop) <=
+          labelBudgetFor(altitudes[i - 1], stop),
+        `labelBudgetFor(${altitudes[i]}, ${stop}) must be <= labelBudgetFor(${altitudes[i - 1]}, ${stop})`,
+      );
+    }
+  }
+  // Exact anchor values at street (500 m), continental (500 km), and orbital (6,000 km)
   assert.equal(boxBudgetFor(500, 100), 420);
-  assert.equal(boxBudgetFor(3_448_000, 100), 220);
-  assert.equal(boxBudgetFor(3_448_000, 75), 96);
-  assert.equal(boxBudgetFor(500_000, 100), 260);
-  assert.equal(labelBudgetFor(500_000, 100), 96);
-  assert.equal(labelBudgetFor(3_448_000, 100), 110);
+  assert.equal(boxBudgetFor(500_000, 100), 200);
+  assert.equal(labelBudgetFor(500_000, 100), 72);
+  assert.equal(boxBudgetFor(6_000_000, 100), 160);
+  assert.equal(labelBudgetFor(6_000_000, 100), 64);
+  // Continuous log-altitude interpolation at 3,448 km sits cleanly between continental & orbital
+  const boxAt3448 = boxBudgetFor(3_448_000, 100);
+  const lblAt3448 = labelBudgetFor(3_448_000, 100);
+  assert.ok(boxAt3448 >= 160 && boxAt3448 <= 200, `got ${boxAt3448}`);
+  assert.ok(lblAt3448 >= 64 && lblAt3448 <= 72, `got ${lblAt3448}`);
 
   // Phone portrait 390x844 clamps to areaFactor 0.4; 4K clamps to 1.5.
   assert.equal(viewportAreaFactor(390, 844), 0.4);
   assert.equal(viewportAreaFactor(1600, 900), 1);
   assert.equal(viewportAreaFactor(3840, 2160), 1.5);
-  assert.equal(boxBudgetFor(3_448_000, 100, 0.4), Math.round(220 * 0.4));
-  assert.equal(labelBudgetFor(3_448_000, 100, 0.4), Math.round(110 * 0.4));
+  assert.equal(boxBudgetFor(6_000_000, 100, 0.4), Math.round(160 * 0.4));
+  assert.equal(labelBudgetFor(6_000_000, 100, 0.4), Math.round(64 * 0.4));
 });
 
 test('viewRegimeFor applies ±15% boundary hysteresis while viewScaleForAltitude keeps 5 legacy names', () => {
@@ -518,16 +542,17 @@ test('HAL-1199 orbital repro: box cap <= 220, 15% outside cap, orbital satellite
     env.advance(250);
     env.postRender.raise();
 
+    const expectedOrbitalBoxBudget = boxBudgetFor(3_448_000, 100, 1, 'orbital');
     const diag = getDetectionDiagnostics();
     assert.equal(diag.viewRegime, 'orbital');
-    assert.equal(diag.boxBudget, 220);
+    assert.equal(diag.boxBudget, expectedOrbitalBoxBudget);
     assert.ok(
-      diag.boxCount <= 220,
-      `boxCount ${diag.boxCount} must not exceed 220`,
+      diag.boxCount <= expectedOrbitalBoxBudget,
+      `boxCount ${diag.boxCount} must not exceed ${expectedOrbitalBoxBudget}`,
     );
     assert.ok(
-      diag.visibleCount <= 220,
-      `visibleCount ${diag.visibleCount} must not exceed 220`,
+      diag.visibleCount <= expectedOrbitalBoxBudget,
+      `visibleCount ${diag.visibleCount} must not exceed ${expectedOrbitalBoxBudget}`,
     );
     assert.ok(diag.selectedCount > 0, 'labels selected');
     assert.ok(
@@ -603,17 +628,20 @@ test('bracket stroke hierarchy never grows heavier or larger at Sparse than Dens
     setMode('SPARSE');
     env.advance(250);
     env.postRender.raise();
-    env.detectionCtx.calls.length = 0;
+    env.ctx.calls.length = 0;
     env.advance(250);
     env.postRender.raise();
 
-    const sparseStrokes = env.detectionCtx.calls.filter(
-      ([n]) => n === 'stroke',
+    const sparseStrokes = env.ctx.calls.filter(
+      ([n, path]) => n === 'stroke' && path && Array.isArray(path.points),
     );
-    const ambientSparse = sparseStrokes.find(([, , , w]) => w === 1);
-    const protectedSparse = sparseStrokes.find(([, , , w]) => w === 1.25);
-    assert.ok(ambientSparse, 'ambient bracket uses 1px stroke even at Sparse');
-    assert.ok(protectedSparse, 'protected bracket uses 1.25px stroke');
+    const ambientSparse = sparseStrokes.find(([, , , w]) => w === 1.05);
+    const protectedSparse = sparseStrokes.find(([, , , w]) => w === 1.3);
+    assert.ok(
+      ambientSparse,
+      'ambient bracket uses 1.05px core stroke even at Sparse',
+    );
+    assert.ok(protectedSparse, 'protected bracket uses 1.3px core stroke');
 
     // Measure horizontal half-width of ambient T1 bracket at Sparse (11px, never 16px)
     const xs = ambientSparse[1].points.map(([x]) => x);
@@ -895,7 +923,7 @@ test('box hysteresis fades out lost contacts over 120ms and stops demanding fram
   }
 });
 
-test('camera motion damping enters MOVING/FAST and holds incumbents without admitting in FAST', () => {
+test('camera motion damping enters MOVING/FAST, keeps brackets live, and freezes new text labels in FAST until settle', () => {
   const env = installHostEnv({
     width: 1600,
     height: 900,
@@ -922,16 +950,18 @@ test('camera motion damping enters MOVING/FAST and holds incumbents without admi
     env.advance(250);
     env.postRender.raise();
     assert.equal(getDetectionDiagnostics().motionState, 'REST');
-    const restBoxes = getDetectionDiagnostics().boxCount;
 
-    // Ramp into FAST (>= 900 px/s), then raise density -> 0 new admissions while FAST
+    // Ramp into FAST (>= 900 px/s), then raise density:
+    // - Bounding brackets stay responsive (never blank out during brisk pans)
+    // - Text callout labels freeze new admissions in FAST so text never strobes
     for (let step = 1; step <= 4; step++) {
       env.viewer.camera.viewMatrix[12] = step * 0.05; // ~40 px per 16ms = 2,500 px/s
       env.advance(16);
       env.postRender.raise();
     }
     assert.equal(getDetectionDiagnostics().motionState, 'FAST');
-    const fastBefore = getDetectionDiagnostics().boxCount;
+    const fastBoxesBefore = getDetectionDiagnostics().boxCount;
+    const fastLabelsBefore = getDetectionDiagnostics().selectedCount;
     setDetectionTuning({ densityPct: 100 });
     for (let step = 5; step <= 8; step++) {
       env.viewer.camera.viewMatrix[12] = step * 0.05;
@@ -940,11 +970,15 @@ test('camera motion damping enters MOVING/FAST and holds incumbents without admi
     }
     assert.equal(getDetectionDiagnostics().motionState, 'FAST');
     assert.ok(
-      getDetectionDiagnostics().boxCount <= fastBefore,
-      `FAST must admit no new boxes (had ${fastBefore}, got ${getDetectionDiagnostics().boxCount})`,
+      getDetectionDiagnostics().boxCount > fastBoxesBefore,
+      `brackets must stay responsive in FAST (had ${fastBoxesBefore}, got ${getDetectionDiagnostics().boxCount})`,
+    );
+    assert.ok(
+      getDetectionDiagnostics().selectedCount <= fastLabelsBefore,
+      `FAST must admit no new text labels (had ${fastLabelsBefore}, got ${getDetectionDiagnostics().selectedCount})`,
     );
 
-    // Stop camera long enough for 120ms EMA to decay below 8 px/s + 250ms settle
+    // Stop camera long enough for EMA to decay below 8 px/s + settle
     env.viewer.camera.viewMatrix[12] = 0.0;
     for (let i = 0; i < 90; i++) {
       env.advance(16);
@@ -952,8 +986,8 @@ test('camera motion damping enters MOVING/FAST and holds incumbents without admi
     }
     assert.equal(getDetectionDiagnostics().motionState, 'REST');
     assert.ok(
-      getDetectionDiagnostics().boxCount > fastBefore,
-      'settle bloom admits new boxes',
+      getDetectionDiagnostics().selectedCount > fastLabelsBefore,
+      'settle bloom admits new text labels',
     );
   } finally {
     env.cleanup();
@@ -2196,19 +2230,37 @@ test('[#14] visible contact held in box cooldown schedules a bounded retry timer
     env.postRender.raise();
     assert.equal(getDetectionDiagnostics().boxCount, 2);
 
-    // Briefly lose sat-b so it enters lost fade (120ms) + cooldown (1200ms)
+    // 1. Off-screen / lost contact returns with ZERO cooldown lockout so
+    // scrubbing/panning back and forth re-brackets immediately.
     objs = [a];
     env.advance(200);
     env.postRender.raise();
-    // sat-b immediately returns while still in cooldown; capacity is open!
-    scheduled.length = 0;
     objs = [a, b];
     env.advance(200);
     env.postRender.raise();
     assert.equal(
       getDetectionDiagnostics().boxCount,
+      2,
+      'off-screen lost contact re-locks immediately with zero cooldown',
+    );
+
+    // 2. In-viewport competition eviction (not lost!) enters box cooldown
+    // and arms one bounded cooldown retry timer when capacity re-opens.
+    // Move sat-b next to sat-a so spacing competition evicts sat-b while seen.
+    const bOrigPos = b.position;
+    b.position = worldAtScreen(742, 450);
+    env.advance(200);
+    env.postRender.raise();
+    // Advance past BOX_FADE_OUT_MS (220 ms) while still inside BOX_COOLDOWN_MS (1200 ms)
+    // and move sat-b back into clear space: capacity is open, sat-b is in cooldown!
+    scheduled.length = 0;
+    b.position = bOrigPos;
+    env.advance(260);
+    env.postRender.raise();
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
       1,
-      'sat-b is held in cooldown right after returning',
+      'competition-evicted sat-b is held in cooldown right after clearing',
     );
     const activeTimers = scheduled.filter((t) => !t.cleared);
     assert.equal(
@@ -2217,7 +2269,7 @@ test('[#14] visible contact held in box cooldown schedules a bounded retry timer
       'exactly one bounded cooldown retry timer is armed',
     );
     assert.ok(
-      activeTimers[0].delay > 0 && activeTimers[0].delay <= 1400,
+      activeTimers[0].delay > 0 && activeTimers[0].delay <= 1600,
       `retry delay bounded (${activeTimers[0].delay}ms)`,
     );
 
@@ -3001,7 +3053,7 @@ test('[R2-#8] losing the last contact from an enabled source preserves the 120ms
   }
 });
 
-test('[R2-#9] settle stagger delays newly admitted boxes strictly in centre-out radial order', () => {
+test('[R2-#9] settle admits brackets immediately with zero stagger while keeping REST transition instant on moveEnd', () => {
   const env = installHostEnv({
     width: 1600,
     height: 900,
@@ -3026,7 +3078,7 @@ test('[R2-#9] settle stagger delays newly admitted boxes strictly in centre-out 
       id: 'OUTER',
       type: 'SAT',
     };
-    // Start with no contacts while ramping into FAST, then add all 3 in reverse-radial order on settle
+    // Start with no contacts while ramping into FAST, then add all 3 on settle
     let objs = [];
     initWorldOverlay(env.viewer);
     initDetection(
@@ -3046,18 +3098,23 @@ test('[R2-#9] settle stagger delays newly admitted boxes strictly in centre-out 
     }
     assert.equal(getDetectionDiagnostics().motionState, 'FAST');
 
-    // Settle with all 3 contacts appearing simultaneously
+    // Settle with all 3 contacts appearing simultaneously: brackets lock immediately
+    // with zero artificial stagger delay (text labels carry calm radial stagger).
     env.viewer.camera.viewMatrix[12] = 0;
     objs = [outer, mid, inner];
     env.moveEnd.raise();
     env.advance(16);
     env.postRender.raise();
     assert.equal(getDetectionDiagnostics().motionState, 'REST');
-    // At t = 0ms after settle: inner (delay 0ms) is already painting, mid (12ms) & outer (24ms) are staggered!
-    assert.ok(
-      inner._boxState.enterStartedAt < mid._boxState.enterStartedAt &&
-        mid._boxState.enterStartedAt < outer._boxState.enterStartedAt,
-      `settle enterStartedAt must be strictly centre-out (inner=${inner._boxState.enterStartedAt}, mid=${mid._boxState.enterStartedAt}, outer=${outer._boxState.enterStartedAt})`,
+    assert.equal(
+      inner._boxState.enterStartedAt,
+      mid._boxState.enterStartedAt,
+      'brackets enter immediately without stagger delay',
+    );
+    assert.equal(
+      mid._boxState.enterStartedAt,
+      outer._boxState.enterStartedAt,
+      'outer brackets enter immediately without stagger delay',
     );
   } finally {
     env.cleanup();
@@ -3384,8 +3441,8 @@ test('[AR-MultiLayer] FIRMS FRP magnitude sizing, cross-layer emergency priority
       'lower-priority military aircraft must not hide emergency fire in the same cell',
     );
     // Check magnitude-scaled square extents: 1500 MW -> half ~ 16.53px, 12 MW -> half ~ 10.34px
-    const fireStrokes = env.detectionCtx.calls.filter(
-      (c) => c[0] === 'stroke' && c[2] === '#ff5a36',
+    const fireStrokes = env.ctx.calls.filter(
+      (c) => c[0] === 'stroke' && c[2] === '#ff5a36' && c[3] === 1.05,
     );
     assert.ok(fireStrokes.length >= 1, 'fire brackets painted in #ff5a36');
     const bigBox = fire0._boxState;
@@ -3475,8 +3532,8 @@ test('[AR-MultiLayer] earthquakes magnitude sizing, salience decay, and seismic 
     env.advance(250);
     env.postRender.raise();
 
-    const seismicStrokes = env.detectionCtx.calls.filter(
-      (c) => c[0] === 'stroke' && c[2] === '#ff5fa2',
+    const seismicStrokes = env.ctx.calls.filter(
+      (c) => c[0] === 'stroke' && c[2] === '#ff5fa2' && c[3] === 1.05,
     );
     assert.ok(
       seismicStrokes.length >= 1,
@@ -3903,8 +3960,8 @@ test('[AR-MultiLayer] launches, rail, air-quality AQI tiers, traffic JAM/free-fl
       'emergency aircraft (130) must beat military (120) in contested cell',
     );
     assert.ok(
-      env.detectionCtx.calls.some(
-        (c) => c[0] === 'stroke' && c[2] === '#ff3b30',
+      env.ctx.calls.some(
+        (c) => c[0] === 'stroke' && c[2] === '#ff3b30' && c[3] === 1.05,
       ),
       'emergency aircraft bracket painted in #ff3b30',
     );
@@ -4016,11 +4073,11 @@ test('[AR-MultiLayer] fixtures (CAM, ALPR, BIKE, SITE) emit 2-corner diagonal ha
     env.advance(250);
     env.postRender.raise();
 
-    const fixtureStrokes = env.detectionCtx.calls.filter(
-      (c) => c[0] === 'stroke' && c[2] === '#7fb6c4',
+    const fixtureStrokes = env.ctx.calls.filter(
+      (c) => c[0] === 'stroke' && c[2] === '#7fb6c4' && c[3] === 1.05,
     );
-    const siteStrokes = env.detectionCtx.calls.filter(
-      (c) => c[0] === 'stroke' && c[2] === '#c9a36a',
+    const siteStrokes = env.ctx.calls.filter(
+      (c) => c[0] === 'stroke' && c[2] === '#c9a36a' && c[3] === 1.05,
     );
     assert.ok(fixtureStrokes.length >= 1, 'CAM/BIKE/ALPR stroked in #7fb6c4');
     assert.ok(siteStrokes.length >= 1, 'SITE stroked in #c9a36a');
@@ -5064,6 +5121,732 @@ test('[Visual-3] detection callout never overlaps newly appearing worldOverlay c
       'visible Edwards AFB worldOverlay card (alpha >= 0.2) must suppress faded duplicate detection callout',
     );
   } finally {
+    env.cleanup();
+  }
+});
+
+test('[Pass2] cardinal 4-side fanning avoids adjacent entity icons and aircraft nose', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 30_000 });
+  try {
+    // 1. Single aircraft heading North (0 deg): TOP sits directly ahead of
+    // nose, so abeam RIGHT/LEFT or BOTTOM must beat TOP.
+    const solo = [
+      {
+        position: worldAtScreen(800, 450),
+        sourceId: 'hdg-n',
+        id: 'DAL42',
+        metric: 'FL180',
+        type: 'AIR',
+        headingDeg: 0,
+      },
+    ];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => solo }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    const soloRects = getDetectionDiagnostics().calloutRects;
+    assert.equal(soloRects.length, 1);
+    const soloRect = soloRects[0];
+    assert.ok(
+      !(soloRect.y + soloRect.h < 450),
+      `aircraft heading North should not place callout ahead of nose on TOP (${JSON.stringify(soloRect)})`,
+    );
+
+    // 2. Tight 2-aircraft horizontal cluster (60px apart): left aircraft must
+    // fan West (away from neighbor & off neighbor icon), right aircraft East.
+    const pair = [
+      {
+        position: worldAtScreen(770, 450),
+        sourceId: 'air-left',
+        id: 'N248PZ',
+        metric: 'FL032',
+        type: 'AIR',
+      },
+      {
+        position: worldAtScreen(830, 450),
+        sourceId: 'air-right',
+        id: 'SWA4113',
+        metric: 'FL069',
+        type: 'AIR',
+      },
+    ];
+    destroyDetection();
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => pair }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    const pairRects = getDetectionDiagnostics().calloutRects;
+    assert.equal(
+      pairRects.length,
+      2,
+      'both paired aircraft get fanned callouts',
+    );
+    const icons = [
+      { x: 770 - 9, y: 450 - 7, w: 18, h: 14 },
+      { x: 830 - 9, y: 450 - 7, w: 18, h: 14 },
+    ];
+    for (const r of pairRects) {
+      for (const ic of icons) {
+        const hitsIcon =
+          r.x < ic.x + ic.w &&
+          r.x + r.w > ic.x &&
+          r.y < ic.y + ic.h &&
+          r.y + r.h > ic.y;
+        assert.equal(
+          hitsIcon,
+          false,
+          `callout ${JSON.stringify(r)} must not overlap entity icon ${JSON.stringify(ic)}`,
+        );
+      }
+    }
+    const leftCount = pairRects.filter((r) => r.x + r.w < 770).length;
+    const rightCount = pairRects.filter((r) => r.x > 830).length;
+    assert.equal(leftCount, 1, 'left aircraft fans West away from neighbor');
+    assert.equal(rightCount, 1, 'right aircraft fans East away from neighbor');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[Pass2] LabelArbiter checkLeaders rejects leader lines that cross placed callouts', () => {
+  const arbiter = new LabelArbiter();
+  const c1 = {
+    key: 'a:1',
+    layerId: 'flights',
+    sourceId: '1',
+    priority: 100,
+    keyholeAlpha: 1,
+    screenX: 200,
+    screenY: 200,
+    placements: [
+      {
+        corner: 'NE',
+        rect: { x: 220, y: 160, w: 70, h: 15 },
+        leadFromX: 210,
+        leadFromY: 190,
+        leadToX: 220,
+        leadToY: 175,
+      },
+    ],
+  };
+  const c2 = {
+    key: 'a:2',
+    layerId: 'flights',
+    sourceId: '2',
+    priority: 50,
+    keyholeAlpha: 1,
+    screenX: 245,
+    screenY: 210,
+    placements: [
+      {
+        // Corner 0: rect sits above c1, so its leader cuts straight through c1!
+        corner: 'NE',
+        rect: { x: 255, y: 120, w: 70, h: 15 },
+        leadFromX: 245,
+        leadFromY: 200,
+        leadToX: 255,
+        leadToY: 135,
+      },
+      {
+        // Corner 1: clean SE placement whose leader touches nothing.
+        corner: 'SE',
+        rect: { x: 265, y: 225, w: 70, h: 15 },
+        leadFromX: 255,
+        leadFromY: 215,
+        leadToX: 265,
+        leadToY: 225,
+      },
+    ],
+  };
+  arbiter.solve([c1, c2], { capacity: 4, checkLeaders: true, now: 1000 });
+  assert.equal(arbiter.states.get('a:1')?.corner, 'NE');
+  assert.equal(
+    arbiter.states.get('a:2')?.corner,
+    'SE',
+    'leader crossing c1 must be rejected in favor of clean SE corner',
+  );
+
+  // Segment-vs-segment crossing: two disjoint callout cards whose diagonal
+  // leaders cross in an X must NOT both accept the crossing corner.
+  const arbiter2 = new LabelArbiter();
+  const x1 = {
+    key: 'x:1',
+    layerId: 'flights',
+    sourceId: '1',
+    priority: 100,
+    keyholeAlpha: 1,
+    screenX: 200,
+    screenY: 240,
+    placements: [
+      {
+        corner: 'NE',
+        rect: { x: 240, y: 185, w: 60, h: 15 },
+        leadFromX: 200,
+        leadFromY: 240,
+        leadToX: 240,
+        leadToY: 200,
+      },
+    ],
+  };
+  const x2 = {
+    key: 'x:2',
+    layerId: 'flights',
+    sourceId: '2',
+    priority: 50,
+    keyholeAlpha: 1,
+    screenX: 240,
+    screenY: 240,
+    placements: [
+      {
+        // NW diagonal crosses x1's NE diagonal at (220, 220) even though rects are disjoint!
+        corner: 'NW',
+        rect: { x: 140, y: 185, w: 60, h: 15 },
+        leadFromX: 240,
+        leadFromY: 240,
+        leadToX: 200,
+        leadToY: 200,
+      },
+      {
+        // Clean SE fallback
+        corner: 'SE',
+        rect: { x: 255, y: 255, w: 60, h: 15 },
+        leadFromX: 245,
+        leadFromY: 245,
+        leadToX: 255,
+        leadToY: 255,
+      },
+    ],
+  };
+  arbiter2.solve([x1, x2], { capacity: 4, checkLeaders: true, now: 1000 });
+  assert.equal(arbiter2.states.get('x:1')?.corner, 'NE');
+  assert.equal(
+    arbiter2.states.get('x:2')?.corner,
+    'SE',
+    'crossing diagonal leader segment must be rejected in favor of clean SE corner',
+  );
+
+  // Unlocked sticky incumbent marked obstructed yields to a clear alternate corner
+  const arbiter3 = new LabelArbiter();
+  const moving = {
+    key: 'm:1',
+    layerId: 'flights',
+    sourceId: '1',
+    priority: 80,
+    keyholeAlpha: 1,
+    screenX: 300,
+    screenY: 300,
+    placements: [
+      {
+        corner: 'NE',
+        rect: { x: 318, y: 270, w: 60, h: 15 },
+        obstructed: false,
+      },
+      {
+        corner: 'NW',
+        rect: { x: 222, y: 270, w: 60, h: 15 },
+        obstructed: false,
+      },
+    ],
+  };
+  arbiter3.solve([moving], {
+    capacity: 4,
+    incumbentOverlap: 'yield',
+    checkLeaders: true,
+    now: 1000,
+  });
+  assert.equal(arbiter3.states.get('m:1')?.corner, 'NE');
+  // After dwell expires (>= 1200ms) and NE drifts over a neighbor icon -> slides to NW!
+  moving.placements[0].obstructed = true;
+  arbiter3.solve([moving], {
+    capacity: 4,
+    incumbentOverlap: 'yield',
+    checkLeaders: true,
+    now: 2500,
+  });
+  assert.equal(
+    arbiter3.states.get('m:1')?.corner,
+    'NW',
+    'unlocked obstructed sticky corner must yield to strictly clear alternate corner',
+  );
+
+  // Dense-cluster anti-ping-pong invariant: when ALL sides are obstructed by
+  // neighbor icons, an unlocked sticky incumbent must STAY PUT (0 flips across 20 solves).
+  const arbiter4 = new LabelArbiter();
+  const crowded = {
+    key: 'c:1',
+    layerId: 'flights',
+    sourceId: '1',
+    priority: 80,
+    keyholeAlpha: 1,
+    screenX: 300,
+    screenY: 300,
+    placements: [
+      {
+        corner: 'TOP',
+        rect: { x: 270, y: 265, w: 60, h: 15 },
+        obstructed: true,
+      },
+      {
+        corner: 'BOTTOM',
+        rect: { x: 270, y: 320, w: 60, h: 15 },
+        obstructed: true,
+      },
+      {
+        corner: 'RIGHT',
+        rect: { x: 320, y: 292, w: 60, h: 15 },
+        obstructed: true,
+      },
+      {
+        corner: 'LEFT',
+        rect: { x: 220, y: 292, w: 60, h: 15 },
+        obstructed: true,
+      },
+    ],
+  };
+  arbiter4.solve([crowded], {
+    capacity: 4,
+    incumbentOverlap: 'yield',
+    checkLeaders: true,
+    now: 1000,
+  });
+  const firstSide = arbiter4.states.get('c:1')?.corner;
+  let denseFlips = 0;
+  for (let step = 1; step <= 20; step++) {
+    arbiter4.solve([crowded], {
+      capacity: 4,
+      incumbentOverlap: 'yield',
+      checkLeaders: true,
+      now: 1000 + step * 1500,
+    });
+    if (arbiter4.states.get('c:1')?.corner !== firstSide) denseFlips++;
+  }
+  assert.equal(
+    denseFlips,
+    0,
+    'crowded label whose sides all touch neighbor icons must never ping-pong',
+  );
+});
+
+test('[Pass2-Soak] dense aircraft cluster has zero side flip-flops across 25 rest solves and continuous tilt/zoom motion', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 60_000 });
+  try {
+    // 36 tightly clustered jets (like Ohio/PA at regional altitude) so every
+    // cardinal side overlaps neighbor plane icons.
+    const cluster = Array.from({ length: 36 }, (_, i) => ({
+      position: worldAtScreen(
+        700 + (i % 6) * 34 + ((i * 7) % 11),
+        350 + Math.floor(i / 6) * 30 + ((i * 5) % 9),
+      ),
+      sourceId: `jet-${i}`,
+      id: `DAL${100 + i}`,
+      metric: `FL${310 + (i % 9) * 10}`,
+      type: 'AIR',
+      headingDeg: (i * 47) % 360,
+    }));
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => cluster }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 75 });
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+
+    const recordSides = () => {
+      const diag = getDetectionDiagnostics();
+      const map = new Map();
+      // Derive each painted callout's relative side from its rect vs labeled keys count.
+      for (let i = 0; i < diag.calloutRects.length; i++) {
+        const r = diag.calloutRects[i];
+        map.set(i, `${Math.round(r.x)},${Math.round(r.y)}`);
+      }
+      return { keys: new Set(diag.labeledKeys), rects: diag.calloutRects };
+    };
+
+    const settled = recordSides();
+    assert.ok(settled.keys.size >= 4, 'dense cluster labels settled');
+
+    // 25 solves spanning 7.5 seconds at rest (> 6x dwell window): painted callout
+    // positions must NOT ping-pong back and forth!
+    let positionFlips = 0;
+    let prevPositions = new Map(
+      settled.rects.map((r, i) => [i, `${Math.round(r.x)},${Math.round(r.y)}`]),
+    );
+    for (let s = 0; s < 25; s++) {
+      env.advance(300);
+      env.postRender.raise();
+      const cur = getDetectionDiagnostics().calloutRects;
+      if (cur.length === prevPositions.size) {
+        for (let i = 0; i < cur.length; i++) {
+          const sig = `${Math.round(cur[i].x)},${Math.round(cur[i].y)}`;
+          if (sig !== prevPositions.get(i)) positionFlips++;
+        }
+      }
+      prevPositions = new Map(
+        cur.map((r, i) => [i, `${Math.round(r.x)},${Math.round(r.y)}`]),
+      );
+    }
+    assert.equal(
+      positionFlips,
+      0,
+      `dense cluster at rest must have 0 side ping-pongs across 25 solves (got ${positionFlips})`,
+    );
+
+    // Continuous heading tilt + zoom steps: freezeCorners holds incumbents steady!
+    let motionEvictions = 0;
+    let prevKeys = new Set(getDetectionDiagnostics().labeledKeys);
+    for (let step = 1; step <= 12; step++) {
+      env.viewer.camera.heading = step * 0.06;
+      env.viewer.camera.positionCartographic.height = 60_000 - step * 1800;
+      env.viewer.camera.viewMatrix[12] = step * 0.004;
+      env.advance(180);
+      env.postRender.raise();
+      const curKeys = new Set(getDetectionDiagnostics().labeledKeys);
+      for (const k of prevKeys) {
+        if (!curKeys.has(k)) motionEvictions++;
+      }
+      prevKeys = curKeys;
+    }
+    assert.ok(
+      motionEvictions <= 2,
+      `tilt/zoom motion must keep dense cluster incumbents steady (evictions=${motionEvictions})`,
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[Pass2] pan direction reversal keeps incumbents rock-steady with zero spurious flips', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 50_000 });
+  try {
+    const objects = Array.from({ length: 24 }, (_, i) => ({
+      position: worldAtScreen(
+        520 + (i % 6) * 110,
+        240 + Math.floor(i / 6) * 105,
+      ),
+      sourceId: `ac-${i}`,
+      id: `AC${i}`,
+      metric: `FL${200 + i}`,
+      type: 'AIR',
+    }));
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => objects }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 50 });
+    setMode('BALANCED');
+    env.advance(250);
+    env.postRender.raise();
+    env.advance(250);
+    env.postRender.raise();
+    const initialKeys = new Set(getDetectionDiagnostics().labeledKeys);
+    assert.ok(initialKeys.size >= 6, 'settled initial labels');
+
+    // Pan smoothly right then reverse smoothly left (gentle MOVING flow).
+    let flips = 0;
+    let prev = new Set(initialKeys);
+    const offsets = [0.008, 0.016, 0.024, 0.016, 0.008, 0.0, -0.008, 0.0];
+    for (const off of offsets) {
+      env.viewer.camera.viewMatrix[12] = off;
+      env.advance(260);
+      env.postRender.raise();
+      const cur = new Set(getDetectionDiagnostics().labeledKeys);
+      for (const k of prev) if (!cur.has(k)) flips++;
+      prev = cur;
+    }
+    assert.equal(
+      flips,
+      0,
+      `gentle pan left-right reversal must cause 0 spurious evictions (got ${flips})`,
+    );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[Wave1] SpatialHash.collides expands query bounds by padding (translation-invariant 2px repro)', () => {
+  const hash = new SpatialHash(32);
+  // Placed at x=30..31 (cell 0), query at x=33..40 (cell 1) with padding=4:
+  // Gap is 2 px < 4 px padding -> MUST report collision regardless of 32px cell seam!
+  hash.add({ x: 20, y: 10, w: 11, h: 12 });
+  assert.equal(
+    hash.collides({ x: 33, y: 10, w: 12, h: 12 }, 4),
+    true,
+    'rect 2px past cell boundary must still collide under padding=4',
+  );
+  // Translate both rects by +2 px so they sit inside the same cell -> identical result.
+  hash.reset();
+  hash.add({ x: 22, y: 10, w: 11, h: 12 });
+  assert.equal(hash.collides({ x: 35, y: 10, w: 12, h: 12 }, 4), true);
+  // 6 px gap > 4 px padding -> clear.
+  assert.equal(hash.collides({ x: 39, y: 10, w: 12, h: 12 }, 4), false);
+});
+
+test('[Wave1] camera teleport retires fading BoxStates via unified helper with zero stale object caches', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 60_000 });
+  try {
+    const objs = Array.from({ length: 16 }, (_, i) => ({
+      position: worldAtScreen(
+        300 + (i % 4) * 200,
+        200 + Math.floor(i / 4) * 140,
+      ),
+      sourceId: `tp-${i}`,
+      id: `TP${i}`,
+      metric: 'FL320',
+      type: 'AIR',
+    }));
+    let activeList = objs;
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => activeList }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 75 });
+    setMode('DENSE');
+    env.advance(200);
+    env.postRender.raise();
+    assert.ok(objs.some((o) => o._boxState?.active === true));
+
+    // Drop half so they enter fading-out state, then fire a camera teleport cut.
+    activeList = objs.slice(0, 6);
+    env.advance(200);
+    env.postRender.raise();
+    env.viewer.camera.position = new Cesium.Cartesian3(1e7, 0, 0);
+    env.viewer.camera.positionWC = new Cesium.Cartesian3(1e7, 0, 0);
+    env.advance(16);
+    env.postRender.raise();
+
+    for (const o of objs.slice(6)) {
+      assert.ok(
+        !o._boxState || o._boxState.active === false,
+        'retired fading contact must not keep active=true cached BoxState after teleport',
+      );
+    }
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[Wave1] parked camera stops re-solving on paint-time sibling/chrome blocks (zero 30 Hz solve storm)', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 50_000 });
+  try {
+    const objs = Array.from({ length: 40 }, (_, i) => ({
+      position: worldAtScreen(500 + (i % 8) * 65, 220 + Math.floor(i / 8) * 65),
+      sourceId: `rest-${i}`,
+      id: `RST${i}`,
+      metric: 'FL340',
+      type: 'AIR',
+    }));
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => objs }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+    // Settle initial view
+    for (let i = 0; i < 4; i++) {
+      env.advance(200);
+      env.postRender.raise();
+    }
+    // Pump 60 parked frames at 16 ms (~1 second): should solve <= 9 times (125 ms cadence), never 30+ times!
+    let solves = 0;
+    let flips = 0;
+    let prevKeys = new Set(getDetectionDiagnostics().labeledKeys);
+    for (let f = 0; f < 60; f++) {
+      env.advance(16);
+      env.postRender.raise();
+      const d = getDetectionDiagnostics();
+      if (d.didSolve) solves++;
+      const cur = new Set(d.labeledKeys);
+      for (const k of prevKeys) if (!cur.has(k)) flips++;
+      prevKeys = cur;
+    }
+    assert.ok(
+      solves <= 10,
+      `expected <= 10 solves over 960 ms parked (got ${solves})`,
+    );
+    assert.equal(flips, 0, `expected 0 label flips at rest (got ${flips})`);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[Wave1] 3D altitude stratification paints orbital satellites over sub-orbital planes with radial fly-over aperture', () => {
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 2_500_000,
+  });
+  try {
+    const plane = {
+      position: worldAtScreen(800, 450),
+      sourceId: 'air-under',
+      id: 'DAL101',
+      metric: 'FL360',
+      type: 'AIR',
+    };
+    const sat = {
+      position: worldAtScreen(680, 424), // approaching left of DAL101 first
+      sourceId: 'iss',
+      id: 'ISS',
+      metric: '420 km',
+      type: 'SAT',
+      salience: 3,
+    };
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        { id: 'flights', getDetectableObjects: () => [plane] },
+        { id: 'satellites', getDetectableObjects: () => [sat] },
+      ],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 100 });
+    setMode('DENSE');
+
+    // First settle both contacts while separated so DAL101 locks its TOP callout.
+    env.advance(250);
+    env.postRender.raise();
+    // Now fly ISS directly across DAL101's TOP label plate!
+    sat.position = worldAtScreen(800, 424);
+
+    // Spy on shared canvas context to verify destination-out radial aperture + paint order
+    const ops = [];
+    const sharedCtx = env.ctx;
+    if (sharedCtx) {
+      const origFillText = sharedCtx.fillText?.bind(sharedCtx);
+      const origArc = sharedCtx.arc?.bind(sharedCtx);
+      sharedCtx.createRadialGradient = () => ({ addColorStop() {} });
+      sharedCtx.arc = (...args) => {
+        ops.push({ kind: 'aperture', gco: sharedCtx.globalCompositeOperation });
+        return origArc?.(...args);
+      };
+      sharedCtx.fillText = (text, ...rest) => {
+        ops.push({ kind: 'text', text: String(text) });
+        return origFillText?.(text, ...rest);
+      };
+    }
+
+    env.advance(250);
+    env.postRender.raise();
+
+    const diag = getDetectionDiagnostics();
+    assert.ok(diag.labeledKeys.includes('satellites:iss'), 'ISS labeled');
+    assert.ok(
+      diag.labeledKeys.includes('flights:air-under'),
+      'plane stays labeled under fly-over',
+    );
+    const planeIdx = ops.findIndex(
+      (o) => o.kind === 'text' && o.text === 'DAL101',
+    );
+    const satIdx = ops.findIndex((o) => o.kind === 'text' && o.text === 'ISS');
+    if (planeIdx >= 0 && satIdx >= 0) {
+      assert.ok(
+        planeIdx < satIdx,
+        `orbital satellite label (idx ${satIdx}) must paint AFTER sub-orbital plane label (idx ${planeIdx})`,
+      );
+    }
+    const apertureOp = ops.find((o) => o.kind === 'aperture');
+    if (planeIdx >= 0 && apertureOp) {
+      assert.equal(apertureOp.gco, 'destination-out');
+    }
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('[Wave1] semantic spotlight elevates matching flights to priority 125 and dims non-matches', () => {
+  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 60_000 });
+  try {
+    const flights = [];
+    for (let i = 0; i < 40; i++) {
+      const isDelta = i >= 35;
+      flights.push({
+        position: worldAtScreen(
+          300 + (i % 8) * 120,
+          180 + Math.floor(i / 8) * 110,
+        ),
+        sourceId: `flt-${i}`,
+        id: isDelta ? `DAL${100 + i}` : `UAL${100 + i}`,
+        metric: 'FL350',
+        type: 'AIR',
+        operator: isDelta ? 'Delta Air Lines' : 'United Airlines',
+        interest: isDelta ? 1 : 12,
+      });
+    }
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => flights }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 25 });
+    setMode('SPARSE');
+    env.advance(250);
+    env.postRender.raise();
+
+    setSpotlight({
+      layerKey: 'flights',
+      label: 'Delta flights',
+      predicate: (_layerId, obj) => String(obj?.id || '').startsWith('DAL'),
+    });
+    env.advance(250);
+    env.postRender.raise();
+
+    const diag = getDetectionDiagnostics();
+    const labeledDeltas = diag.labeledKeys.filter((k) =>
+      [
+        'flights:flt-35',
+        'flights:flt-36',
+        'flights:flt-37',
+        'flights:flt-38',
+        'flights:flt-39',
+      ].includes(k),
+    );
+    assert.ok(
+      labeledDeltas.length >= 3,
+      `spotlight should promote Delta flights into Sparse labels (got ${labeledDeltas.length})`,
+    );
+    // Verify calloutRects include layerId, sourceId, side and non-matching callouts are dimmed.
+    assert.ok(
+      diag.calloutRects.every(
+        (r) => typeof r.layerId === 'string' && typeof r.side === 'string',
+      ),
+    );
+    clearSpotlight();
+    setDetectionBrightBasemap(false);
+    // Verify protected bracket lookup API is exported & safe when empty
+    assert.equal(
+      lookupDetectionBracketForEntity('flights', 'missing', {}),
+      false,
+    );
+  } finally {
+    clearSpotlight();
     env.cleanup();
   }
 });

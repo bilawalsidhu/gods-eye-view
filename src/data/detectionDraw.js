@@ -105,7 +105,12 @@ export function appendCornerBracket(sink, sx, sy, halfW, halfH) {
   const y0 = sy - halfH;
   const x1 = sx + halfW;
   const y1 = sy + halfH;
-  const seg = Math.max(4, Math.floor(Math.min(halfW, halfH) * 0.55));
+  // Crisp refined corner arms: 30% of smaller half-extent, bounded [3, 7] px,
+  // so tight boxes read as precision optical reticles rather than heavy frames.
+  const seg = Math.max(
+    3,
+    Math.min(7, Math.round(Math.min(halfW, halfH) * 0.3)),
+  );
 
   // top-left
   sink.moveTo(x0, y0 + seg);
@@ -141,7 +146,10 @@ export function appendHalfBracket(sink, sx, sy, halfW, halfH) {
   const y0 = sy - halfH;
   const x1 = sx + halfW;
   const y1 = sy + halfH;
-  const seg = Math.max(4, Math.floor(Math.min(halfW, halfH) * 0.55));
+  const seg = Math.max(
+    3,
+    Math.min(7, Math.round(Math.min(halfW, halfH) * 0.3)),
+  );
 
   // top-left
   sink.moveTo(x0, y0 + seg);
@@ -218,22 +226,21 @@ export function measureLabelCard(primary, secondary, charWidth) {
  * @returns {{w: number, h: number, baseline: number, primaryX: number, microX: number, hasMicro: boolean}}
  */
 export function measureTrackLabel(primary, micro, charWidth) {
-  const padX = 6;
-  const padY = 4;
+  const padL = 5;
+  const padR = 5;
+  const padY = 2;
   const ASC = 8;
   const DESC = 3;
-  const tickW = 3; // affiliation/tier tick at the left
-  const tickGap = 4;
-  const microGap = 6; // space between callsign and the micro-field
+  const microGap = 5; // space between callsign and the micro-field
   const MICRO_SCALE = 0.9; // micro renders slightly smaller than the callsign
   const hasMicro = !!(micro && micro.length);
   const wPrimary = monoTextWidth(primary, charWidth);
   const wMicro = hasMicro ? monoTextWidth(micro, charWidth * MICRO_SCALE) : 0;
   const textW = wPrimary + (hasMicro ? microGap + wMicro : 0);
-  const w = Math.ceil(tickW + tickGap + textW + padX);
-  const baseline = padY + ASC;
-  const h = baseline + DESC + padY;
-  const primaryX = tickW + tickGap;
+  const w = Math.ceil(padL + textW + padR);
+  const baseline = padY + ASC + 0.5;
+  const h = Math.ceil(padY + ASC + DESC + padY);
+  const primaryX = padL;
   const microX = primaryX + wPrimary + microGap;
   return { w, h, baseline, primaryX, microX, hasMicro };
 }
@@ -278,23 +285,84 @@ export function nearFarScale(distance, near, nearValue, far, farValue) {
   return nearValue + t * (farValue - nearValue);
 }
 
-/** Transit keeps literal mode colour on the normal-composite surface. */
-export function paintTransitBracket(ctx, path, color, alpha = 1) {
+/**
+ * Mix a hex colour `#RRGGBB` toward white by `pct` (0..1) so tier-tinted
+ * primary callsigns read crisply over dark glass while preserving hue identity.
+ * Non-hex inputs pass through unchanged.
+ * @param {string} color - Hex colour string.
+ * @param {number} [pct=0.28] - White mix fraction in `[0, 1]`.
+ * @returns {string} Mixed RGB string or original color.
+ */
+export function mixColorTowardWhite(color, pct = 0.28) {
+  if (typeof color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(color))
+    return color;
+  const v = Number.parseInt(color.slice(1), 16);
+  const r = Math.round(((v >> 16) & 255) * (1 - pct) + 255 * pct);
+  const g = Math.round(((v >> 8) & 255) * (1 - pct) + 255 * pct);
+  const b = Math.round((v & 255) * (1 - pct) + 255 * pct);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+/**
+ * Unified Light-Casing bracket painter on the normal-blend shared canvas.
+ * Replaces both screen-blended brackets (which washed out on sunlit roofs) and
+ * transit's heavy 3.25 px opaque black outline with one cohesive sensor look:
+ * a subtle colour feather, a dialed-back 0.27-alpha dark casing, and a crisp
+ * core — zero `shadowBlur` passes.
+ * @param {CanvasRenderingContext2D} ctx - Shared normal-blend context.
+ * @param {Path2D} path - Batched pixel-snapped bracket geometry.
+ * @param {string} color - Tier colour.
+ * @param {number} [alpha=1] - Composed bracket opacity in `[0, 1]`.
+ * @param {number} [coreWidth=1.05] - Core stroke width (1.05 ambient, 1.3 protected).
+ */
+export function paintDetectionBracket(
+  ctx,
+  path,
+  color,
+  alpha = 1,
+  coreWidth = 1.05,
+) {
   ctx.save?.();
   ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = alpha;
-  ctx.strokeStyle = '#05080C';
-  ctx.lineWidth = 3.25;
-  ctx.stroke(path);
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'miter';
+  // Whisper outer colour feather (replaces expensive CSS/Canvas shadowBlur)
+  ctx.globalAlpha = alpha * 0.09;
   ctx.strokeStyle = color;
-  ctx.lineWidth = 1.25;
+  ctx.lineWidth = 4;
+  ctx.stroke(path);
+  // Dialed-back dark casing: vanishes on dark ground, holds contrast on white roofs
+  ctx.globalAlpha = alpha * 0.27;
+  ctx.strokeStyle = '#05080C';
+  ctx.lineWidth = 2.15;
+  ctx.stroke(path);
+  // Crisp tier-coloured core
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = coreWidth;
   ctx.stroke(path);
   ctx.restore?.();
 }
 
-/** Centre 1.25 px strokes on pixels, so their cores are fully covered. */
+/** Backwards-compatible alias routing legacy callers through the unified painter. */
+export function paintTransitBracket(ctx, path, color, alpha = 1) {
+  paintDetectionBracket(ctx, path, color, alpha, 1.05);
+}
+
+/** Centre strokes on half-pixels so 1 px cores align cleanly on retina/1x screens. */
 export function appendTransitBracket(sink, sx, sy, halfW, halfH) {
   appendCornerBracket(
+    sink,
+    Math.floor(sx) + 0.5,
+    Math.floor(sy) + 0.5,
+    Math.round(halfW),
+    Math.round(halfH),
+  );
+}
+
+/** Centre diagonal half-bracket strokes on half-pixels for crisp fixed-fixture ticks. */
+export function appendSnappedHalfBracket(sink, sx, sy, halfW, halfH) {
+  appendHalfBracket(
     sink,
     Math.floor(sx) + 0.5,
     Math.floor(sy) + 0.5,

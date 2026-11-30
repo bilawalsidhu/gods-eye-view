@@ -82,6 +82,41 @@ export const FLOOR_REREAD_ATTEMPTS = 6;
 /** On-screen glyph size in CSS px at the near end of the distance ramp. */
 export const MARKER_PIXEL_SIZE = 20;
 /**
+ * GPU altitude scaling curve for transit vehicles (Cesium/WorldFX NearFarScalar
+ * `rawT^0.2` law): crisp 6.4 px glowing corridor pips above 30 km, smoothly
+ * ramping through ~14 km into directional silhouettes and full 20 px at <= 8 km.
+ */
+export const TRANSIT_SCALE_BY_DISTANCE = Object.freeze({
+  near: 8_000,
+  nearValue: 1.0,
+  far: 30_000,
+  farValue: 0.32,
+});
+/**
+ * Drawn CSS px threshold where GPU `imageLod` swaps from a glowing corridor
+ * pip to a directional vehicle silhouette (~14.2 km eye range).
+ */
+export const TRANSIT_SILHOUETTE_SWITCH_PX = 10.5;
+/** Minimum invisible pick target (CSS px) so 6 px corridor pips stay clickable. */
+export const TRANSIT_PIP_PICK_PROXY_PX = 24;
+/** Above this camera height (m), transit renders as corridor pips without brackets. */
+export const TRANSIT_DETECT_MAX_ALTITUDE_M = 15_000;
+
+/** Mirror Cesium/WorldFX `NearFarScalar` (`d^2` normalized to the 0.2 power). */
+export function transitDistanceScale(distanceM) {
+  if (!Number.isFinite(distanceM)) return 1;
+  const nearSq =
+    TRANSIT_SCALE_BY_DISTANCE.near * TRANSIT_SCALE_BY_DISTANCE.near;
+  const farSq = TRANSIT_SCALE_BY_DISTANCE.far * TRANSIT_SCALE_BY_DISTANCE.far;
+  const rawT = (distanceM * distanceM - nearSq) / (farSq - nearSq);
+  const t = Math.pow(Math.max(0, Math.min(1, rawT)), 0.2);
+  return (
+    TRANSIT_SCALE_BY_DISTANCE.nearValue +
+    (TRANSIT_SCALE_BY_DISTANCE.farValue - TRANSIT_SCALE_BY_DISTANCE.nearValue) *
+      t
+  );
+}
+/**
  * How often the fleet's screen-space rotations may be recomputed. Projecting a
  * course into screen space depends on the camera, so a moving camera would
  * otherwise re-solve every glyph every frame; a fifth of a second of rotation
@@ -515,7 +550,7 @@ export function createTransitSelectedOverlayEntry(key, position, copy, mode) {
     accent: TRANSIT_MODE_COLORS[mode] || TRANSIT_MODE_COLORS.unknown,
     interactive: false,
     anchorRadiusPx: 9,
-    minAnchorGapPx: 11,
+    minAnchorGapPx: 10,
     verticalOnly: true,
     placement: 'above',
     edgeFade: 'keyhole',
@@ -600,10 +635,13 @@ export function transitModeAbbr(mode, feed = null) {
 export function transitDetectionId(record, feed = null) {
   const route =
     typeof record?.routeId === 'string' ? record.routeId.trim() : '';
-  if (route) return elideRouteText(transitRouteLabel(feed, route));
+  if (route) {
+    const label = transitRouteLabel(feed, route).replace(/^CR-/i, '');
+    return elideRouteText(label);
+  }
   const label = typeof record?.label === 'string' ? record.label.trim() : '';
   if (label) return elideRouteText(label);
-  return elideRouteText(String(record?.id || 'TRANSIT'));
+  return '';
 }
 
 /** Longest route text the single-line detection label can carry. */
@@ -659,9 +697,12 @@ export function transitDetectionMetric(
   nowMs = Date.now(),
   feed = null,
 ) {
-  const kind = transitModeAbbr(mode, feed);
+  void mode;
+  void feed;
   const state = transitVehicleState(entry, nowMs);
-  return state ? `${kind} ${state}` : kind;
+  if (state === 'WAITING' || state === 'STOPPED') return 'HOLD';
+  if (state === 'NO FIX') return 'STALE';
+  return '';
 }
 
 /**

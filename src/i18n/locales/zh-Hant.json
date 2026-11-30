@@ -533,6 +533,7 @@
   "Clear reading": "清除讀數",
   "Clear search": "清除搜索",
   "Clear selected data layers": "清除已選數據圖層",
+  "Clear spotlight": "清除高亮",
   "Clear {label} filter": "清除 {label} 篩選",
   "Cleared {count} data layers": {
     "other": "已清除 {count} 個數據圖層"
@@ -2960,6 +2961,8 @@
   "Sparse": "稀疏",
   "Speed": "風速",
   "Speed vs free flow": "相對自由流速度",
+  "Spotlight matching entities": "高亮顯示匹配目標",
+  "Spotlight {target}": "高亮顯示 {target}",
   "Squawk": "應答機編碼",
   "Squawk {code}": "應答機編碼 {code}",
   "Stale": "已過時",

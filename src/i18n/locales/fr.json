@@ -539,6 +539,7 @@
   "Clear reading": "Effacer le relevé",
   "Clear search": "Effacer la recherche",
   "Clear selected data layers": "Effacer les couches de données sélectionnées",
+  "Clear spotlight": "Effacer la mise en évidence",
   "Clear {label} filter": "Effacer le filtre {label}",
   "Cleared {count} data layers": {
     "one": "{count} couche de données effacée",
@@ -3002,6 +3003,8 @@
   "Sparse": "Épars",
   "Speed": "Vitesse",
   "Speed vs free flow": "Vitesse par rapport au trafic fluide",
+  "Spotlight matching entities": "Mettre en évidence les entités correspondantes",
+  "Spotlight {target}": "Mettre en évidence {target}",
   "Squawk": "Squawk",
   "Squawk {code}": "Squawk {code}",
   "Stale": "Obsolète",

@@ -539,6 +539,7 @@
   "Clear reading": "ניקוי הקריאה",
   "Clear search": "ניקוי החיפוש",
   "Clear selected data layers": "ניקוי שכבות נתונים נבחרות",
+  "Clear spotlight": "ניקוי הדגשה",
   "Clear {label} filter": "נקה סינון {label}",
   "Cleared {count} data layers": {
     "one": "נוקתה {count} שכבת נתונים",
@@ -3002,6 +3003,8 @@
   "Sparse": "דליל",
   "Speed": "מהירות",
   "Speed vs free flow": "מהירות לעומת זרימה חופשית",
+  "Spotlight matching entities": "הדגשת ישויות תואמות",
+  "Spotlight {target}": "הדגשת {target}",
   "Squawk": "סקוואק",
   "Squawk {code}": "סקוואק {code}",
   "Stale": "לא עדכני",

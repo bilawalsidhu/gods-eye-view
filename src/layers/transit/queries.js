@@ -1,12 +1,16 @@
 import {
   ACTIVATION_ENTER_ALTITUDE_M,
   FEED_STALE_AFTER_MS,
+  TRANSIT_DETECT_MAX_ALTITUDE_M,
   aggregateTransitFeedHealth,
   transitDetectionClass,
   transitDetectionId,
   transitDetectionMetric,
+  transitDistanceScale,
   vehicleReportTimeMs,
 } from './policy.js';
+import { findCamera } from '../../render/rendererOf.js';
+import { distance } from '../../geo/vector.js';
 import {
   TRANSIT_ENABLED_FEEDS,
   getRegisteredTransitFeed,
@@ -137,6 +141,12 @@ export function createQueries({ state, parts }) {
     }
     if (cache)
       for (const contact of cache.contacts) contact._entry.detectContact = null;
+    const camera = state._viewer ? findCamera(state._viewer) : null;
+    const camPose = camera?.pose?.() ?? null;
+    const camHeightM = camPose?.height;
+    const pipOnly =
+      Number.isFinite(camHeightM) && camHeightM > TRANSIT_DETECT_MAX_ALTITUDE_M;
+    const camPos = camera?.position ?? null;
     const visible = [];
     for (const entry of state._visible) {
       const marker = entry.marker;
@@ -174,10 +184,17 @@ export function createQueries({ state, parts }) {
         );
         entry.labelMode = entry.mode;
       }
+      const isSelected = entry.key === state._selectedKey;
+      const distScale =
+        !isSelected && camPos && entry.marker.position
+          ? transitDistanceScale(distance(camPos, entry.marker.position))
+          : 1;
+      const drawnW = entry.marker.width * distScale;
+      const drawnH = entry.marker.height * distScale;
       const contact = {
         position: entry.marker.position,
-        bracketHalfWidth: Math.ceil(entry.marker.width / 2) + 2,
-        bracketHalfHeight: Math.ceil(entry.marker.height / 2) + 2,
+        bracketHalfWidth: Math.max(6, Math.ceil(drawnW / 2) + 2),
+        bracketHalfHeight: Math.max(6, Math.ceil(drawnH / 2) + 2),
         sourceId: entry.key,
         id: entry.labelId,
         type: 'VEH',
@@ -192,7 +209,13 @@ export function createQueries({ state, parts }) {
         // canvas sits above the post-FX chain, where the sprites' own colour
         // is lost under NVG and FLIR. Keyless too — the feeds are keyless.
         tier: transitModeTier(entry.mode),
-        skipLabel: entry.key === state._selectedKey,
+        headingDeg: Number.isFinite(entry.courseDeg)
+          ? entry.courseDeg
+          : Number.isFinite(entry.record?.bearing)
+            ? entry.record.bearing
+            : Number.NaN,
+        pipLod: pipOnly && !isSelected,
+        skipLabel: isSelected,
         _entry: entry,
       };
       entry.detectContact = contact;

@@ -548,6 +548,7 @@
   "Clear reading": "مسح القراءة",
   "Clear search": "مسح البحث",
   "Clear selected data layers": "مسح طبقات البيانات المحددة",
+  "Clear spotlight": "مسح الإبراز",
   "Clear {label} filter": "مسح مرشح {label}",
   "Cleared {count} data layers": {
     "zero": "لم تُمسح أي طبقة بيانات ({count})",
@@ -3065,6 +3066,8 @@
   "Sparse": "متفرّق",
   "Speed": "السرعة",
   "Speed vs free flow": "السرعة مقارنة بالتدفق الحر",
+  "Spotlight matching entities": "إبراز العناصر المطابقة",
+  "Spotlight {target}": "إبراز {target}",
   "Squawk": "رمز المرسل المجيب",
   "Squawk {code}": "رمز المرسل المجيب {code}",
   "Stale": "قديم",

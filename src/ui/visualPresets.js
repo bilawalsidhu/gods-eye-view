@@ -71,7 +71,7 @@ export const STYLE_PRESET_DEFAULTS = {
     sharpen: { enabled: true, intensity: 49 },
     styleParams: {
       retro: {
-        pixelation: 1.0,
+        pixelation: 3.5,
         distortion: 0,
         instability: 0.42,
       },
@@ -85,10 +85,10 @@ export const STYLE_PRESET_DEFAULTS = {
     sharpen: { enabled: true, intensity: 49 },
     styleParams: {
       surveillance: {
-        gain: 0.18,
-        bloom: 0.22,
-        scanlineStr: 0.96,
-        pixelation: 1.0,
+        gain: 0.24,
+        bloom: 0.16,
+        scanlineStr: 0.65,
+        pixelation: 1.5,
       },
     },
     hudVariant: 'tactical',
@@ -100,10 +100,10 @@ export const STYLE_PRESET_DEFAULTS = {
     sharpen: { enabled: true, intensity: 49 },
     styleParams: {
       thermal: {
-        sensitivity: 0.85,
-        bloom: 0.2,
+        sensitivity: 0.78,
+        bloom: 0.18,
         mode: 0.33,
-        pixelation: 1.0,
+        pixelation: 1.25,
       },
     },
     hudVariant: 'tactical',

@@ -536,6 +536,7 @@
   "Clear reading": "Wert ausblenden",
   "Clear search": "Suche leeren",
   "Clear selected data layers": "Ausgewählte Datenebenen ausschalten",
+  "Clear spotlight": "Hervorhebung aufheben",
   "Clear {label} filter": "{label}-Filter entfernen",
   "Cleared {count} data layers": {
     "one": "{count} Datenebene ausgeschaltet",
@@ -2981,6 +2982,8 @@
   "Sparse": "Dünn",
   "Speed": "Geschwindigkeit",
   "Speed vs free flow": "Tempo ggü. freiem Verkehr",
+  "Spotlight matching entities": "Passende Objekte hervorheben",
+  "Spotlight {target}": "{target} hervorheben",
   "Squawk": "Squawk",
   "Squawk {code}": "Squawk {code}",
   "Stale": "Veraltet",

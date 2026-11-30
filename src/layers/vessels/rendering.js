@@ -57,6 +57,18 @@ import {
   modelHandoffRangeM,
 } from '../../data/iconTrueSize.js';
 import { cssColor } from '../../render/color.js';
+
+/** Mirror Cesium/WorldFX `NearFarScalar` (`d^2` normalized to the 0.2 power). */
+function vesselDistanceScale(scalar, distanceM) {
+  if (!scalar || !Number.isFinite(distanceM)) return 1;
+  const nearSq = scalar.near * scalar.near;
+  const farSq = scalar.far * scalar.far;
+  if (!Number.isFinite(nearSq) || !Number.isFinite(farSq) || farSq <= nearSq)
+    return 1;
+  const rawT = (distanceM * distanceM - nearSq) / (farSq - nearSq);
+  const t = Math.pow(Math.max(0, Math.min(1, rawT)), 0.2);
+  return scalar.nearValue + (scalar.farValue - scalar.nearValue) * t;
+}
 import { KNOT_MPS } from '../../data/units.js';
 import { PACE_MAX_HZ, PACE_MIN_HZ, PACE_STEP_PX } from '../../renderPace.js';
 
@@ -75,15 +87,46 @@ const VESSEL_FOCUS_FPS = 20;
  * ms), so one that comes into view is judged where it is. */
 const HIDDEN_FOLLOW_MS = 250;
 
-/** A vessel or aid sprite's drawn size before its scale (CSS px). */
-const SHIP_ICON_PX = 32;
-/** Gentle distance-based scale curve so zoomed-out vessels stay balanced against airliners. */
+/** A vessel or aid sprite's drawn size before its class scale (CSS px). */
+const SHIP_ICON_PX = 20;
+/**
+ * Distance-based scale curve for vessels: crisp 5 px pips at global/continental
+ * altitudes (smaller than 10 px airliners), smoothly growing to 12–20 px hulls
+ * in regional and harbor views before handing off to true-size 3D hulls.
+ */
 const VESSEL_SCALE_BY_DISTANCE = Object.freeze({
-  near: 1000,
+  near: 1_000,
   nearValue: 1.0,
-  far: 8_000_000,
-  farValue: 0.55,
+  far: 3_000_000,
+  farValue: 0.25,
 });
+/** Hide static navigation aids/buoys above City altitude (G5, 45 km) unless selected. */
+const AID_MAX_ALTITUDE_M = 45_000;
+/** Class-proportional scale multipliers (replaces speed scaling so large moored ships stay larger than tugs/yachts). */
+const VESSEL_KIND_SCALE = Object.freeze({
+  cargo: 1.0,
+  tanker: 1.0,
+  passenger: 0.85,
+  military: 0.85,
+  highspeed: 0.8,
+  fishing: 0.72,
+  tug: 0.7,
+  pleasure: 0.62,
+  sailing: 0.62,
+  other: 0.65,
+});
+const AID_SCALE = 0.5;
+const VESSEL_PICK_PROXY_DESKTOP = Object.freeze({
+  size: Object.freeze([24, 24]),
+});
+const VESSEL_PICK_PROXY_TOUCH = Object.freeze({
+  size: Object.freeze([44, 44]),
+});
+function vesselPickProxy() {
+  return globalThis.window?.matchMedia?.('(pointer: coarse)')?.matches
+    ? VESSEL_PICK_PROXY_TOUCH
+    : VESSEL_PICK_PROXY_DESKTOP;
+}
 
 let instances = 0;
 
@@ -467,12 +510,29 @@ export function createRendering({
     return lengthM > 0 ? lengthM / VESSEL_SPRITE_HULL_FILL : 0;
   }
 
+  /** Whether navigation aids/buoys are hidden at the current camera height. */
+  function areAidsHidden(pose = null) {
+    const p =
+      pose ?? (state.viewer ? findCamera(state.viewer)?.pose?.() : null);
+    return Number.isFinite(p?.height) && p.height > AID_MAX_ALTITUDE_M;
+  }
+
+  let lastAidsHidden = false;
+
+  /** Whether `record` is hidden as a wide-altitude unselected aid/buoy. */
+  function isAidCulled(record, aidsHidden = lastAidsHidden) {
+    return (
+      aidsHidden && isAidToNavigation(record) && record !== state.selectedRecord
+    );
+  }
+
   /** The icon item a record draws, as it now is. */
   function iconItem(record, visual) {
     const aid = isAidToNavigation(record);
     const courseDeg = vesselCourseDeg(record);
     // Following the clock, not there yet at the time drawn.
     visual.seen = seenYet(record);
+    visual.aidHidden = isAidCulled(record);
     const plan = segmentsOn()
       ? planMotion(record, vesselState.worldNow())
       : null;
@@ -482,10 +542,11 @@ export function createRendering({
     return {
       id: visual.iconId,
       // Hidden while the bridge camera rides it, its model owns the visual
-      // (past any active 180 ms dissolve), or it is not there yet.
+      // (past any active 180 ms dissolve), it is a wide-view buoy, or it is not there yet.
       show:
         !isCockpitSubject(record) &&
         (!visual.modelOwnsVisual || Boolean(dissolve)) &&
+        !visual.aidHidden &&
         visual.seen,
       pos: plan?.pos ?? visual.position,
       image: shipIcon(record),
@@ -494,6 +555,7 @@ export function createRendering({
       color: shipTint(record),
       scale: shipScale(record),
       scaleByDistance: VESSEL_SCALE_BY_DISTANCE,
+      pickProxy: vesselPickProxy(),
       // An aid's buoy stands upright on screen; a vessel turns with course.
       rotationMode: aid ? 'screen' : 'course',
       rotation: 0,
@@ -579,9 +641,19 @@ export function createRendering({
   }
 
   function shipScale(record) {
-    const speed = Number(record.speed || 0);
-    const t = Math.max(0, Math.min(1, (speed - 6) / (20 - 6)));
-    return 0.6 + (0.78 - 0.6) * t;
+    if (isAidToNavigation(record)) return AID_SCALE;
+    return (
+      VESSEL_KIND_SCALE[vesselKind(record?.type)] ?? VESSEL_KIND_SCALE.other
+    );
+  }
+
+  /** Drawn icon dimensions (CSS px) for `record` at `rangeM` from the eye. */
+  function drawnIconPx(record, rangeM) {
+    const base = SHIP_ICON_PX * shipScale(record);
+    const distScale = Number.isFinite(rangeM)
+      ? vesselDistanceScale(VESSEL_SCALE_BY_DISTANCE, rangeM)
+      : 1;
+    return base * distScale;
   }
 
   /**
@@ -1411,6 +1483,7 @@ export function createRendering({
       // Icons cull and rotate on the GPU; this pass only picks the cards and
       // remembers which vessels the horizon leaves in view for focus.
       if (pose) vesselState._lastCamPoseSig = poseSignature(pose);
+      lastAidsHidden = areAidsHidden(pose);
       const occluder = makeOccluder(pose);
       const labelCandidates = [];
       // The time the clock pass drew (a playing clock's time moves on within
@@ -1420,7 +1493,9 @@ export function createRendering({
       for (const record of state.records.all) {
         const visual = getVisual(record);
         const wasVisible = visual.visible;
-        visual.visible = isVisible(visual.cullPosition, occluder, record);
+        const aidHidden = isAidCulled(record, lastAidsHidden);
+        visual.visible =
+          !aidHidden && isVisible(visual.cullPosition, occluder, record);
         // One that comes into view was not placed while hidden.
         if (visual.visible && wasVisible === false) cameIntoView = true;
         // One in view that the clock passes have not moved to the time yet
@@ -1431,9 +1506,12 @@ export function createRendering({
           catchUpAtMs !== null &&
           catchUpVisual(record, catchUpAtMs)
         )
-          visual.visible = isVisible(visual.cullPosition, occluder, record);
-        // A vessel the time drawn reaches (or leaves) shows (or hides) its icon.
-        if (visual.seen !== seenYet(record)) syncRecordIcon(record);
+          visual.visible =
+            !aidHidden && isVisible(visual.cullPosition, occluder, record);
+        // A vessel the time drawn reaches (or leaves), or a buoy crossing the
+        // 45 km altitude ceiling, shows (or hides) its icon.
+        if (visual.seen !== seenYet(record) || visual.aidHidden !== aidHidden)
+          syncRecordIcon(record);
         if (visual.visible) labelCandidates.push(record);
       }
       if (cameIntoView) placeNow();
@@ -1477,7 +1555,7 @@ export function createRendering({
     cameraDistanceFor,
     params,
   }) {
-    if (!focusPassIsNeeded(target, previousActiveCount)) {
+    if (!focusPassIsNeeded(target, previousActiveCount, 'ais-live-vessels')) {
       return { writes: 0, transitioning: false, activeCount: 0, ran: false };
     }
     let writes = 0;
@@ -1502,8 +1580,12 @@ export function createRendering({
         continue;
       const pose = state.viewer ? findCamera(state.viewer)?.pose() : null;
       const viewportHeight = Number(canvasOf(state.viewer)?.clientHeight) || 0;
-      let widthPx = item.size[0] * (item.scale ?? 1);
-      let heightPx = item.size[1] * (item.scale ?? 1);
+      const camDist = cameraDistanceFor(position);
+      const distScale = Number.isFinite(camDist)
+        ? vesselDistanceScale(VESSEL_SCALE_BY_DISTANCE, camDist)
+        : 1;
+      let widthPx = item.size[0] * (item.scale ?? 1) * distScale;
+      let heightPx = item.size[1] * (item.scale ?? 1) * distScale;
       if (item.trueSizeM > 0 && pose && viewportHeight > 0) {
         const mpp = cssMetersPerPixel(pose, position, viewportHeight);
         if (mpp > 0) {
@@ -1515,14 +1597,17 @@ export function createRendering({
         // Hidden/far-side icons still finish any pending release so the active
         // count remains truthful and they cannot reappear with stale dim alpha.
         screenPosition: visual.visible ? screenPositionFor(position) : null,
-        cameraDistance: cameraDistanceFor(position),
+        cameraDistance: camDist,
         nowMs,
         target,
         params,
-        // Vessel artwork is 32 px before scale (or true-size hull when zoomed in).
+        // Vessel artwork is scaled by class & distance (or true-size hull when zoomed in).
         // Including the rendered extent prevents edge-overlap misses.
         spriteHalfWidthPx: widthPx * 0.5,
         spriteHalfHeightPx: heightPx * 0.5,
+        layerId: 'ais-live-vessels',
+        entityId: record.id ?? id,
+        record,
       });
       transitioning ||= focus.transitioning;
       if (focus.active) activeCount += 1;
@@ -1569,9 +1654,15 @@ export function createRendering({
    * @param {Array<Object>} records - Horizon-visible vessel records.
    */
 
-  function updateClusteredLabels(records) {
-    const viewer = state.viewer;
-    const query = viewer ? findQuery(viewer) : null;
+  /**
+   * Publish the click-selected vessel's full-detail card to the shared
+   * world-overlay host. Ambient vessels no longer emit legacy dark 2-line
+   * cards — they speak the unified Glass Shelf / Cockpit Glass language via
+   * Detection (same as Flights and Transit).
+   * @param {Array<Object>} _records - Unused ambient candidates (retained in signature for callers/tests).
+   */
+
+  function updateClusteredLabels(_records) {
     const selected = state.selectedRecord;
     // From the bridge, the selected vessel is the viewer; its card would be
     // pinned to the camera position.
@@ -1579,73 +1670,8 @@ export function createRendering({
     const entries = selectedCarded
       ? [components.cards.buildSelectedVesselCard(selected)]
       : [];
-    const maxLabels = labelRowLimit();
     carded.clear();
     if (selectedCarded) carded.add(selected);
-
-    if (!query || !records.length || maxLabels <= 0) {
-      state.activeLabelCount = entries.length;
-      publishVesselOverlayEntries(entries);
-      return;
-    }
-
-    // Every candidate projected in one call: NaN behind the eye.
-    const ambient = records.filter((record) => record !== selected);
-    if (worldXyz.length < ambient.length * 3) {
-      worldXyz = new Float64Array(ambient.length * 3);
-      screenXy = new Float32Array(ambient.length * 2);
-    }
-    ambient.forEach((record, i) => {
-      const p = getVisual(record).position;
-      worldXyz[i * 3] = p.x;
-      worldXyz[i * 3 + 1] = p.y;
-      worldXyz[i * 3 + 2] = p.z;
-    });
-    query.projectMany(
-      worldXyz.subarray(0, ambient.length * 3),
-      screenXy.subarray(0, ambient.length * 2),
-    );
-    const cells = new Map();
-    for (let i = 0; i < ambient.length; i++) {
-      const record = ambient[i];
-      const x = screenXy[i * 2];
-      const y = screenXy[i * 2 + 1];
-      if (Number.isNaN(x) || Number.isNaN(y)) continue;
-      const key = `${Math.floor(x / LABEL_GRID_PX)}:${Math.floor(y / LABEL_GRID_PX)}`;
-      const candidate = {
-        record,
-        score: labelPriority(record, selected),
-        x,
-        y,
-      };
-      const existing = cells.get(key);
-      if (!existing || candidate.score > existing.score) {
-        cells.set(key, candidate);
-      }
-    }
-
-    // Greedy min-separation pass over the priority-ranked cell winners: the
-    // selected card's anchor seeds the accepted set so ambient cards keep clear.
-    const accepted = [];
-    if (selectedCarded) {
-      const screen = query.project(iconPosition(selected));
-      if (screen) accepted.push({ x: screen.x, y: screen.y });
-    }
-    const ranked = [...cells.values()].sort((a, b) => b.score - a.score);
-    for (const candidate of ranked) {
-      if (entries.length >= maxLabels) break;
-      if (
-        !components.cards.cardScreenSeparated(
-          accepted,
-          candidate,
-          CARD_MIN_SEP_PX,
-        )
-      )
-        continue;
-      accepted.push({ x: candidate.x, y: candidate.y });
-      entries.push(components.cards.buildVesselCard(candidate.record));
-      carded.add(candidate.record);
-    }
     state.activeLabelCount = entries.length;
     publishVesselOverlayEntries(entries);
   }
@@ -1752,6 +1778,7 @@ export function createRendering({
     syncRecordIcon,
     removeRecordPrimitives,
     shipScale,
+    drawnIconPx,
     vesselCourseDeg,
     shipIcon,
     installRuntime,

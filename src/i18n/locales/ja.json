@@ -533,6 +533,7 @@
   "Clear reading": "読み取り値を消去",
   "Clear search": "検索をクリア",
   "Clear selected data layers": "選択中のデータレイヤーを解除",
+  "Clear spotlight": "強調表示を解除",
   "Clear {label} filter": "{label} フィルターを解除",
   "Cleared {count} data layers": {
     "other": "データレイヤーを{count}件解除しました"
@@ -2960,6 +2961,8 @@
   "Sparse": "低密度",
   "Speed": "風速",
   "Speed vs free flow": "自由流に対する速度",
+  "Spotlight matching entities": "一致する対象を強調表示",
+  "Spotlight {target}": "{target}を強調表示",
   "Squawk": "スコーク",
   "Squawk {code}": "スコーク {code}",
   "Stale": "更新遅延",

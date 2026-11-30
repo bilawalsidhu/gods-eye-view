@@ -905,6 +905,9 @@ const schemas = [
         followUp: {
           type: 'boolean',
         },
+        spotlight: {
+          type: 'boolean',
+        },
       },
     },
   },
@@ -1014,6 +1017,64 @@ const schemas = [
         minElevationDeg: { type: 'number', minimum: 5, maximum: 60 },
         visibleOnly: { type: 'boolean' },
       },
+    },
+  },
+  {
+    name: 'spotlight_entities',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        query: {
+          type: 'string',
+          maxLength: 160,
+        },
+        layer: {
+          type: 'string',
+        },
+        operator: {
+          type: 'string',
+          maxLength: 80,
+        },
+        callsignPrefix: {
+          type: 'string',
+          maxLength: 16,
+        },
+        aircraftClass: {
+          type: 'string',
+          maxLength: 40,
+        },
+        filters: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              field: {
+                type: 'string',
+              },
+              op: {
+                type: 'string',
+                enum: ['gt', 'gte', 'lt', 'lte', 'eq', 'neq', 'contains'],
+              },
+              value: {},
+            },
+            required: ['field', 'op', 'value'],
+          },
+        },
+        label: {
+          type: 'string',
+          maxLength: 80,
+        },
+      },
+    },
+  },
+  {
+    name: 'clear_spotlight',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {},
     },
   },
 ];

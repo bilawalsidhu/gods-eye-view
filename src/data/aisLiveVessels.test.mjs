@@ -1704,7 +1704,7 @@ test('buildSelectedVesselCard: full detail card with MMSI + position time', () =
   ]);
 });
 
-test('vessel host publication preserves the shipped grid winner and separation selector', () => {
+test('vessel host publication omits legacy ambient cards and publishes only the selected vessel card', () => {
   const publications = [];
   // Where the query port projects each candidate, by its position's x.
   const screens = new Map();
@@ -1754,12 +1754,23 @@ test('vessel host publication preserves the shipped grid winner and separation s
     _updateVesselCardsForTest([low, winner, separated]);
     assert.equal(publications.length, 1);
     assert.deepEqual(
-      publications[0].entries.map(({ id }) => id).sort(),
-      ['vessel:200', 'vessel:300'],
-      'one higher-priority winner survives the shared cell and the separated card remains',
+      publications[0].entries,
+      [],
+      'ambient vessels leave labeling to the unified Glass Shelf callout lane',
     );
-    assert.equal(publications[0].options.cohortLimit, 112);
-    assert.equal(publications[0].options.collisionCapacity, 112);
+    _setVesselStateForTest({
+      viewer,
+      records: [low, winner, separated],
+      selectedRecord: winner,
+    });
+    _updateVesselCardsForTest([low, winner, separated]);
+    assert.equal(publications.length, 2);
+    assert.deepEqual(
+      publications[1].entries.map(({ id }) => id),
+      ['vessel:200'],
+      'click-selected vessel publishes its full-detail rich card',
+    );
+    assert.equal(publications[1].entries[0].selected, true);
   } finally {
     unbind();
     _setVesselStateForTest({ enabled: false });

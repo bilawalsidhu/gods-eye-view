@@ -670,6 +670,17 @@ export function installEntityContext({
   };
   globalThis.addEventListener?.('gev:entity-selected', onSelected);
 
+  // Deliberate programmatic clears (stop_tracking, Escape, layer clear) clear
+  // the Inspector card too; feed evictions keep last-known values on screen.
+  const onSelectionCleared = ({ detail }) => {
+    if (!detail?.layerId || detail.reason === 'evicted') return;
+    if (store.card?.layerId === detail.layerId) store.clear();
+  };
+  globalThis.addEventListener?.(
+    'gev:entity-selection-cleared',
+    onSelectionCleared,
+  );
+
   return () => {
     if (disposed) return;
     disposed = true;
@@ -692,6 +703,10 @@ export function installEntityContext({
     doc?.removeEventListener('focusin', onSearchFocus);
     clearTimeout(followCheck);
     globalThis.removeEventListener?.('gev:entity-selected', onSelected);
+    globalThis.removeEventListener?.(
+      'gev:entity-selection-cleared',
+      onSelectionCleared,
+    );
     store.connect(null);
   };
 }

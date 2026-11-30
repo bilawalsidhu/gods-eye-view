@@ -664,8 +664,61 @@ export const ACTION_DESCRIPTIONS = {
             'true = re-filter the last answer (its layers) instead of fresh data.',
           $position: 1,
         },
+        spotlight: {
+          description:
+            'When true, also spotlight the matching entities on the globe while smoothly dimming non-matches.',
+          $position: 1,
+        },
       },
     },
+  },
+  spotlight_entities: {
+    description:
+      'Highlight a matching subset of live contacts on the globe (e.g. "highlight all Delta flights", "spotlight widebodies") while dimming non-matches and elevating matching callout labels.',
+    $position: 1,
+    parameters: {
+      properties: {
+        query: {
+          description:
+            'Plain natural-language description of what to highlight.',
+          $position: 1,
+        },
+        layer: {
+          description:
+            'Optional layer id (e.g. flights, military, ais-live-vessels, satellites, local-firms).',
+          $position: 1,
+        },
+        operator: {
+          description:
+            'Airline or operator name to match (e.g. "Delta", "United", "FedEx").',
+          $position: 1,
+        },
+        callsignPrefix: {
+          description:
+            'Optional ICAO/callsign prefix to match (e.g. "DAL", "UAL", "RCH").',
+          $position: 1,
+        },
+        aircraftClass: {
+          description:
+            'Optional aircraft class (e.g. widebody, heavy, helicopter, fastjet).',
+          $position: 1,
+        },
+        filters: {
+          description:
+            'Optional ANDed structured field filters (same syntax as analyst_query).',
+          $position: 1,
+        },
+        label: {
+          description: 'Short HUD chip label describing the active spotlight.',
+          $position: 1,
+        },
+      },
+    },
+  },
+  clear_spotlight: {
+    description:
+      'Clear the active entity spotlight and restore normal brightness and label ranking across all layers.',
+    $position: 1,
   },
   next_iss_pass: {
     description:

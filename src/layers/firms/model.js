@@ -435,7 +435,7 @@ export function createModel({
       collisionGroup: 'ambient-card',
       cardStyle: 'tactical',
       gapPx,
-      leaderOffsetPx: Math.max(2, gapPx - 6),
+      leaderOffsetPx: Math.max(2, gapPx - (selected ? 10 : 6)),
       verticalOnly: true,
       viewportMargin: 4,
       maxDistance: selected ? Number.POSITIVE_INFINITY : fadeDistance,

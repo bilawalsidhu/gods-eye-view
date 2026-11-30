@@ -542,6 +542,7 @@
   "Clear reading": "Очистить показания",
   "Clear search": "Очистить поиск",
   "Clear selected data layers": "Очистить выбранные слои данных",
+  "Clear spotlight": "Снять выделение",
   "Clear {label} filter": "Сбросить фильтр {label}",
   "Cleared {count} data layers": {
     "one": "Очищен {count} слой данных",
@@ -3023,6 +3024,8 @@
   "Sparse": "Редко",
   "Speed": "Скорость",
   "Speed vs free flow": "Скорость относительно свободного потока",
+  "Spotlight matching entities": "Выделить подходящие объекты",
+  "Spotlight {target}": "Выделить {target}",
   "Squawk": "Сквок",
   "Squawk {code}": "Сквок {code}",
   "Stale": "Устарело",

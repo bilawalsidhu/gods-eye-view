@@ -13,16 +13,19 @@ export function createQueries({ state: layerState, services, parts, source }) {
    */
 
   function buildDetectionId(record) {
+    // Render record stores the station name under `stationName` (see the render-map
+    // shape), so `record.name` was always undefined → every label read "Dock N".
+    const label = record.stationName || `Dock ${record.stationId}`;
+    // Truncate long station names to keep HUD compact and readable
+    return label.length > 18 ? label.slice(0, 17) + '…' : label;
+  }
+
+  function buildDetectionMetric(record) {
     const bikes = Number.isFinite(record.bikesAvailable)
       ? record.bikesAvailable
       : '?';
     const capacity = Number.isFinite(record.capacity) ? record.capacity : '?';
-    // Render record stores the station name under `stationName` (see the render-map
-    // shape), so `record.name` was always undefined → every label read "Dock N".
-    const label = record.stationName || `Dock ${record.stationId}`;
-    // Truncate long station names to keep HUD readable
-    const short = label.length > 24 ? label.slice(0, 22) + '…' : label;
-    return `🚲 ${short} [${bikes}/${capacity}]`;
+    return `${bikes}/${capacity}`;
   }
 
   /**
@@ -73,6 +76,7 @@ export function createQueries({ state: layerState, services, parts, source }) {
           position: null,
           sourceId: '',
           id: '',
+          metric: '',
           type: 'BIKE',
           tier: 'fixture',
           skipLabel: false,
@@ -84,6 +88,7 @@ export function createQueries({ state: layerState, services, parts, source }) {
       entry.position = record.position;
       entry.sourceId = record.key;
       entry.id = buildDetectionId(record);
+      entry.metric = buildDetectionMetric(record);
       entry.type = 'BIKE';
       entry.tier = 'fixture';
       entry.skipLabel = isSelected;

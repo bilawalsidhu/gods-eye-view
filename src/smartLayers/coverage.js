@@ -12,11 +12,36 @@ export const DEFAULT_RADAR_EXTENTS = Object.freeze([
   Object.freeze({ west: -130, south: 20, east: -60, north: 55 }),
 ]);
 
+/** Default GOES-East/West GLM lightning coverage (160°E across dateline to 15°W, 57°S–57°N). */
+export const DEFAULT_LIGHTNING_EXTENTS = Object.freeze([
+  Object.freeze({ west: 160, south: -57, east: -15, north: 57 }),
+]);
+
 /** Default NIFC US fire perimeter coverage (CONUS, Alaska, Hawaii). */
 export const DEFAULT_FIRE_PERIMETER_EXTENTS = Object.freeze([
   Object.freeze({ west: -125, south: 24, east: -66, north: 50 }),
   Object.freeze({ west: -170, south: 51, east: -129, north: 72 }),
   Object.freeze({ west: -161, south: 18.5, east: -154, north: 22.5 }),
+]);
+
+/**
+ * Coarse landmass envelopes for cold `local-firms` admission so dwelling over
+ * open mid-ocean (mid-Atlantic, mid-Pacific, Indian Ocean, polar seas) never
+ * triggers a global fire load.
+ */
+export const DEFAULT_FIRE_LAND_EXTENTS = Object.freeze([
+  // North America + Central America + Caribbean
+  Object.freeze({ west: -168, south: 7, east: -52, north: 72 }),
+  // South America
+  Object.freeze({ west: -84, south: -56, east: -34, north: 13 }),
+  // Europe + Western Russia + Mediterranean
+  Object.freeze({ west: -12, south: 34, east: 60, north: 72 }),
+  // Africa + Madagascar + Middle East
+  Object.freeze({ west: -19, south: -36, east: 60, north: 38 }),
+  // Asia + Japan + Maritime SE Asia
+  Object.freeze({ west: 58, south: -12, east: 156, north: 74 }),
+  // Australia + New Zealand + New Guinea
+  Object.freeze({ west: 111, south: -48, east: 180, north: 2 }),
 ]);
 
 function wrapLongitude(lon) {
@@ -132,11 +157,28 @@ export function covers(layerId, lookAt, { on = false, overrides = null } = {}) {
       on ? RECT_SLACK_DEG : 0,
     );
   }
+  if (layerId === 'weather-lightning') {
+    return insideAnyRect(
+      lookAt,
+      DEFAULT_LIGHTNING_EXTENTS,
+      on ? RECT_SLACK_DEG : 0,
+    );
+  }
   if (layerId === 'fire-perimeters') {
     return insideAnyRect(
       lookAt,
       DEFAULT_FIRE_PERIMETER_EXTENTS,
       on ? RECT_SLACK_DEG : 0,
+    );
+  }
+  if (layerId === 'local-firms') {
+    // Unknown lookAt keeps an already-owned layer, but never authorizes a
+    // cold load over open water or unanchored space.
+    if (!lookAt) return on;
+    return insideAnyRect(
+      lookAt,
+      DEFAULT_FIRE_LAND_EXTENTS,
+      on ? RECT_SLACK_DEG * 2 : 0,
     );
   }
   return true;

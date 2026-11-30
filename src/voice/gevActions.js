@@ -68,6 +68,15 @@ import {
   normalizeAnalystSpec,
   selectAnalystRows,
 } from '../data/analystEngine.js';
+import {
+  buildSpotlightPredicate,
+  clearSpotlight,
+  getSpotlightState,
+  isSpotlightActive,
+  refreshSpotlightFromAnalystItems,
+  resolveAirlineName,
+  resolveAirlinePrefixes,
+} from '../data/spotlight.js';
 import { voiceLayer, voiceLayerAliasMap } from './layerManifest.js';
 import { layerFeedState } from '../data/feedState.js';
 import {
@@ -1536,6 +1545,14 @@ export function createGevActionRunner({
       );
     }
 
+    if (name === 'spotlight_entities') {
+      return runSpotlightEntities(dataManager, args);
+    }
+
+    if (name === 'clear_spotlight') {
+      return runClearSpotlight();
+    }
+
     if (name === 'move_camera') {
       const motion = String(args.motion || '').toLowerCase();
       // A lookup that already found nothing does not hide the last flight
@@ -1807,6 +1824,8 @@ export function createGevActionRunner({
   // direct call still invalidates the older attempt.
   const serializedSiblingActions = new Set([
     'analyst_query',
+    'spotlight_entities',
+    'clear_spotlight',
     'resolve_area',
     'find_imagery',
     'osm_query',
@@ -6341,6 +6360,10 @@ async function runAnalystQuery(
   // arbitrary points — only "how many aircraft around <this contact>" is
   // unified, because that is the question the panel is already answering.
   if (entityWindow) {
+    if (args.spotlight === true) {
+      const spotlight = applyAnalystSpotlight(dataManager, args, entityWindow);
+      return { ...entityWindow, spotlight };
+    }
     return entityWindow;
   }
 
@@ -6370,7 +6393,7 @@ async function runAnalystQuery(
         `"how many aircraft are nearby". This query measured something else — ${result.count} ${result.scopeLabel}. ` +
         'Give this one only if the operator asked about that specific area, and name both scopes if you give both.'
       : null;
-  return {
+  const response = {
     ok: true,
     action: 'analyst_query',
     count: result.count,
@@ -6407,5 +6430,326 @@ async function runAnalystQuery(
         }
       : {}),
     ...(countsReconciliation ? { countsReconciliation } : {}),
+  };
+  if (args.spotlight === true) {
+    response.spotlight = applyAnalystSpotlight(dataManager, args, response);
+  }
+  return response;
+}
+
+const SPOTLIGHT_CLASS_WORDS = Object.freeze([
+  ['business jet', 'bizjet'],
+  ['widebody', 'widebody'],
+  ['quadjet', 'quadjet'],
+  ['helicopter', 'helicopter'],
+  ['turboprop', 'turboprop'],
+  ['fastjet', 'fastjet'],
+  ['fighter', 'fastjet'],
+  ['bizjet', 'bizjet'],
+  ['heavy', 'heavy'],
+  ['glider', 'glider'],
+  ['drone', 'uav'],
+  ['uav', 'uav'],
+]);
+
+function inferSpotlightLayerFromQuery(query) {
+  const lower = String(query || '').toLowerCase();
+  if (/\bmilitary\b/.test(lower)) return 'military';
+  if (/\b(?:ships?|vessels?|boats?|tankers?|cargo ships?)\b/.test(lower))
+    return 'ais-live-vessels';
+  if (/\b(?:satellites?|sats?)\b/.test(lower)) return 'satellites';
+  if (/\b(?:earthquakes?|quakes?)\b/.test(lower)) return 'earthquakes';
+  if (/\b(?:wildfires?|fires?)\b/.test(lower)) return 'local-firms';
+  if (
+    /\b(?:flights?|planes?|aircraft|jets?|airliners?|widebod(?:y|ies)|helicopters?|bizjets?|turboprops?)\b/.test(
+      lower,
+    ) ||
+    resolveAirlinePrefixes(lower).length > 0
+  ) {
+    return 'flights';
+  }
+  return null;
+}
+
+function inferSpotlightAircraftClass(query) {
+  const lower = String(query || '').toLowerCase();
+  for (const [phrase, klass] of SPOTLIGHT_CLASS_WORDS) {
+    if (new RegExp(`\\b${phrase}\\b`).test(lower)) return klass;
+  }
+  return null;
+}
+
+function spotlightLayerNoun(layerKey) {
+  switch (layerKey) {
+    case 'flights':
+      return 'flights';
+    case 'military':
+      return 'military flights';
+    case 'ais-live-vessels':
+      return 'vessels';
+    case 'satellites':
+      return 'satellites';
+    case 'earthquakes':
+      return 'earthquakes';
+    case 'local-firms':
+      return 'fires';
+    default:
+      return 'contacts';
+  }
+}
+
+function capitalizeLeading(text) {
+  const s = String(text || '').trim();
+  return s ? s[0].toUpperCase() + s.slice(1) : '';
+}
+
+function collectLayerRecordsForSpotlight(dataManager, layerIds, predicate) {
+  const matched = [];
+  if (!dataManager?.layers || typeof predicate !== 'function') return matched;
+  for (const layerId of layerIds) {
+    if (
+      typeof dataManager.isEnabled === 'function' &&
+      !dataManager.isEnabled(layerId)
+    ) {
+      continue;
+    }
+    const mod = dataManager.layers.get(layerId)?.module;
+    if (typeof mod?.getAnalystRecords !== 'function') continue;
+    const rows = mod.getAnalystRecords(ANALYST_RECORD_CAP) || [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i];
+      if (row && predicate(layerId, row)) {
+        matched.push({ layerKey: layerId, ...row });
+      }
+    }
+  }
+  return matched;
+}
+
+function applyAnalystSpotlight(dataManager, args, result) {
+  const queriedLayers = (result.coverage?.layersQueried || [])
+    .map((layer) => layer.layerKey)
+    .filter(Boolean);
+  const layers = queriedLayers.length
+    ? queriedLayers
+    : Array.isArray(args.layers) && args.layers.length
+      ? args.layers
+      : ['flights'];
+  const layerKey = layers.length === 1 ? layers[0] : null;
+  const filters = Array.isArray(args.filters) ? args.filters : [];
+  const firstFilter = filters[0] || null;
+  const matchField = firstFilter?.field ? String(firstFilter.field) : null;
+  const matchValue =
+    firstFilter && firstFilter.value !== undefined && firstFilter.value !== null
+      ? String(firstFilter.value)
+      : null;
+
+  const operatorFilter = filters.find(
+    (f) => f && (f.field === 'operator' || f.field === 'airline'),
+  );
+  const operatorName = operatorFilter
+    ? resolveAirlineName(String(operatorFilter.value || '')) ||
+      String(operatorFilter.value || '').trim()
+    : null;
+  const label = operatorName
+    ? `${operatorName} ${spotlightLayerNoun(layerKey || 'flights')}`
+    : matchField && matchValue
+      ? `${matchValue} ${spotlightLayerNoun(layerKey)}`
+      : `${capitalizeLeading(spotlightLayerNoun(layerKey))} spotlight`;
+
+  const spec = {
+    layers,
+    ...(layerKey ? { layerKey } : {}),
+    filters,
+  };
+  const predicate = buildSpotlightPredicate(spec);
+
+  const items = Array.isArray(result.items) ? [...result.items] : [];
+  // When spotlighting flights by airline/operator, also fold in any live
+  // un-enriched ADS-B contacts whose callsign matches the airline's ICAO
+  // prefix so they highlight immediately without waiting for adsbdb.
+  const hasAircraftLayer = layers.some(
+    (id) => id === 'flights' || id === 'military',
+  );
+  const scopeKind = String(args.scope?.kind || 'view').toLowerCase();
+  const unscopedOrView = scopeKind === 'anywhere' || scopeKind === 'view';
+  if (operatorFilter && hasAircraftLayer && unscopedOrView && predicate) {
+    const seen = new Set();
+    for (const item of items) {
+      const key = `${item.layerKey || layerKey || ''}:${item.icao24 || item.id}`;
+      seen.add(key);
+    }
+    const liveMatches = collectLayerRecordsForSpotlight(
+      dataManager,
+      layers.filter((id) => id === 'flights' || id === 'military'),
+      predicate,
+    );
+    for (const row of liveMatches) {
+      const key = `${row.layerKey}:${row.icao24 || row.id}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        items.push(row);
+      }
+    }
+  }
+
+  return refreshSpotlightFromAnalystItems(items, {
+    label,
+    layerKey,
+    matchField,
+    matchValue,
+    predicate,
+    spec,
+  });
+}
+
+function runSpotlightEntities(dataManager, args = {}) {
+  const query = typeof args.query === 'string' ? args.query.trim() : '';
+  const explicitLayer = args.layer ? normalizeLayerId(args.layer) : null;
+  let operator = typeof args.operator === 'string' ? args.operator.trim() : '';
+  const explicitPrefix =
+    typeof args.callsignPrefix === 'string'
+      ? args.callsignPrefix.trim().toUpperCase()
+      : '';
+  let aircraftClass =
+    typeof args.aircraftClass === 'string' ? args.aircraftClass.trim() : '';
+  const filters = Array.isArray(args.filters) ? args.filters : [];
+
+  const queryPrefixes = query ? resolveAirlinePrefixes(query) : [];
+  const operatorPrefixes = operator ? resolveAirlinePrefixes(operator) : [];
+  if (!operator && queryPrefixes.length > 0) {
+    operator = resolveAirlineName(query) || '';
+  }
+  if (!aircraftClass && query) {
+    aircraftClass = inferSpotlightAircraftClass(query) || '';
+  }
+
+  const callsignPrefixes = [
+    ...new Set([
+      ...(explicitPrefix ? [explicitPrefix] : []),
+      ...operatorPrefixes,
+      ...queryPrefixes,
+    ]),
+  ];
+
+  const layerKey =
+    explicitLayer ||
+    inferSpotlightLayerFromQuery(query) ||
+    (operator || explicitPrefix || aircraftClass ? 'flights' : null);
+
+  const spec = {
+    ...(layerKey ? { layerKey } : {}),
+    ...(operator ? { operator } : {}),
+    ...(explicitPrefix ? { callsignPrefix: explicitPrefix } : {}),
+    ...(callsignPrefixes.length ? { callsignPrefixes } : {}),
+    ...(aircraftClass ? { aircraftClass } : {}),
+    ...(filters.length ? { filters } : {}),
+    ...(query ? { query } : {}),
+  };
+
+  const predicate = buildSpotlightPredicate(spec);
+  if (!predicate) {
+    return {
+      ok: false,
+      action: 'spotlight_entities',
+      error:
+        'Specify what to spotlight (query, operator, callsignPrefix, aircraftClass, or filters).',
+    };
+  }
+
+  const targetLayers = layerKey
+    ? [layerKey]
+    : [...(dataManager?.layers?.keys?.() || [])].filter(
+        (id) =>
+          typeof dataManager.isEnabled !== 'function' ||
+          dataManager.isEnabled(id),
+      );
+
+  const matchedItems = collectLayerRecordsForSpotlight(
+    dataManager,
+    targetLayers,
+    predicate,
+  );
+
+  const matchField = operator
+    ? 'operator'
+    : explicitPrefix
+      ? 'callsign'
+      : aircraftClass
+        ? 'aircraftClass'
+        : filters[0]?.field
+          ? String(filters[0].field)
+          : query
+            ? 'query'
+            : null;
+  const matchValue = operator
+    ? operator
+    : explicitPrefix
+      ? explicitPrefix
+      : aircraftClass
+        ? aircraftClass
+        : filters[0]?.value != null
+          ? String(filters[0].value)
+          : query || null;
+
+  const explicitLabel =
+    typeof args.label === 'string' && args.label.trim()
+      ? args.label.trim()
+      : '';
+  const operatorDisplay = operator
+    ? resolveAirlineName(operator) || capitalizeLeading(operator)
+    : '';
+  const label =
+    explicitLabel ||
+    (operatorDisplay
+      ? `${operatorDisplay} ${spotlightLayerNoun(layerKey || 'flights')}`
+      : explicitPrefix
+        ? `${explicitPrefix} ${spotlightLayerNoun(layerKey || 'flights')}`
+        : aircraftClass
+          ? `${capitalizeLeading(aircraftClass)} ${spotlightLayerNoun(layerKey || 'flights')}`
+          : query
+            ? capitalizeLeading(query)
+            : matchValue
+              ? `${matchValue} ${spotlightLayerNoun(layerKey)}`
+              : 'Entity spotlight');
+
+  const state = refreshSpotlightFromAnalystItems(matchedItems, {
+    label,
+    layerKey,
+    matchField,
+    matchValue,
+    predicate,
+    spec,
+  });
+
+  return {
+    ok: true,
+    action: 'spotlight_entities',
+    matchedCount: state.matchCount,
+    label: state.label,
+    layerKey: state.layerKey,
+    callsignPrefixes,
+    spotlight: state,
+    say:
+      state.matchCount > 0
+        ? `Spotlighting ${state.matchCount} ${state.label}.`
+        : `Spotlight set for ${state.label}.`,
+  };
+}
+
+function runClearSpotlight() {
+  const prev = getSpotlightState();
+  const wasActive = isSpotlightActive();
+  clearSpotlight();
+  const state = getSpotlightState();
+  return {
+    ok: true,
+    action: 'clear_spotlight',
+    cleared: wasActive,
+    previousLabel: prev.label || null,
+    spotlight: state,
+    say: wasActive
+      ? `Cleared ${prev.label ? `${prev.label} ` : ''}spotlight.`
+      : 'No spotlight is active.',
   };
 }

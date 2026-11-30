@@ -536,6 +536,7 @@
   "Clear reading": "Rensa avläsningen",
   "Clear search": "Rensa sökningen",
   "Clear selected data layers": "Stäng av valda datalager",
+  "Clear spotlight": "Rensa markering",
   "Clear {label} filter": "Rensa {label}-filter",
   "Cleared {count} data layers": {
     "one": "Stängde av {count} datalager",
@@ -2981,6 +2982,8 @@
   "Sparse": "Gles",
   "Speed": "Hastighet",
   "Speed vs free flow": "Hastighet mot fritt flöde",
+  "Spotlight matching entities": "Markera matchande objekt",
+  "Spotlight {target}": "Markera {target}",
   "Squawk": "Squawk",
   "Squawk {code}": "Squawk {code}",
   "Stale": "Inaktuell",

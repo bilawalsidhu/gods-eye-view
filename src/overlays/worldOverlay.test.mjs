@@ -46,9 +46,14 @@ import {
   removeOverlayEntry,
   selectBoundedOverlayCohort,
   setOverlayEntries,
+  setOverlaySourceAlpha,
   setOverlaySourceVisible,
+  setOverlayTheme,
+  setProtectedBracketLookup,
   upsertOverlayEntry,
 } from './worldOverlay.js';
+import { getWorldOverlayDrawTheme } from './worldOverlayDraw.js';
+import { NATIVE_CARD_THEME_PLATES } from './worldOverlayTokens.js';
 
 class MockEvent {
   constructor() {
@@ -4035,6 +4040,234 @@ test('[Visual-2] ambient cards treat timeline bar, corner actions, command dock,
       getOverlayPaintRect('military-installations', 'clear-center'),
       'unobstructed ambient card still paints cleanly',
     );
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('setOverlaySourceAlpha clamps alpha, repaints in O(1) without re-solving mid-fade, and solves across zero', () => {
+  const env = installMockEnvironment({ width: 640, height: 480, dpr: 1 });
+  try {
+    initWorldOverlay(env.viewer);
+    setOverlayEntries(
+      'fade-source',
+      [
+        {
+          id: 'item-1',
+          position: new Cesium.Cartesian3(0, 0, 0),
+          variant: 'card',
+          title: 'FADE CARD',
+          collisionGroup: 'ambient-card',
+          horizonCull: false,
+          edgeFade: 'none',
+        },
+      ],
+      { moving: false, collisionCapacity: 8 },
+    );
+    env.advanceTime(250);
+    env.postRender.raise();
+    env.advanceTime(250);
+    env.postRender.raise();
+    assert.ok(getOverlayPaintRect('fade-source', 'item-1'));
+    const revisionBefore = getWorldOverlayDiagnostics().solveRevision;
+    const rendersBefore = env.viewer.scene.requestRenderCount;
+
+    // Clamping > 1 is a no-op when already 1.
+    setOverlaySourceAlpha('fade-source', 2.5);
+    assert.equal(env.viewer.scene.requestRenderCount, rendersBefore);
+
+    // Mid-fade update repaints without re-solving the domain arbiter.
+    setOverlaySourceAlpha('fade-source', 0.45);
+    assert.equal(env.viewer.scene.requestRenderCount, rendersBefore + 1);
+    env.postRender.raise();
+    assert.equal(getWorldOverlayDiagnostics().solveRevision, revisionBefore);
+    assert.ok(getOverlayPaintRect('fade-source', 'item-1'));
+
+    // Crossing to 0 hides the source and suppresses paint cleanly.
+    setOverlaySourceAlpha('fade-source', -0.2);
+    env.postRender.raise();
+    assert.equal(getOverlayPaintRect('fade-source', 'item-1'), null);
+
+    // Restoring above 0 brings the card back.
+    setOverlaySourceAlpha('fade-source', 0.8);
+    env.postRender.raise();
+    assert.ok(getOverlayPaintRect('fade-source', 'item-1'));
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('setProtectedBracketLookup derives exact bracket-edge clearance and morphs smoothly from prior callout rect', () => {
+  const env = installMockEnvironment({ width: 800, height: 600, dpr: 1 });
+  try {
+    initWorldOverlay(env.viewer);
+    const priorRect = { x: 360, y: 240, w: 72, h: 16 };
+    setProtectedBracketLookup((sourceId, entryId, out) => {
+      if (sourceId !== 'tracked' || entryId !== 'flights:abc123') return null;
+      out.halfW = 18;
+      out.halfH = 14;
+      out.side = 'TOP';
+      out.rect.x = priorRect.x;
+      out.rect.y = priorRect.y;
+      out.rect.w = priorRect.w;
+      out.rect.h = priorRect.h;
+      return out;
+    });
+    setOverlayEntries(
+      'tracked',
+      [
+        {
+          id: 'flights:abc123',
+          position: new Cesium.Cartesian3(0, 0, 0),
+          variant: 'tracked',
+          tracked: true,
+          protected: true,
+          paintLane: 'tracked',
+          title: 'UAL123 · FL350',
+          details: ['United · B738', 'SFO → JFK'],
+          accent: '#39d0ff',
+          anchorRadiusPx: 10,
+          minAnchorGapPx: 10,
+          anchorGapPaddingPx: 10,
+          verticalOnly: true,
+          horizonCull: false,
+          edgeFade: 'none',
+        },
+      ],
+      { cohortLimit: 1, collisionCapacity: 0 },
+    );
+
+    // Frame 0 (elapsed = 0 ms): morph starts, detail rows deferred (fade starts at 80 ms), render requested.
+    env.ctx.calls.length = 0;
+    env.postRender.raise();
+    const rect = getOverlayPaintRect('tracked', 'flights:abc123');
+    assert.ok(rect);
+    // Anchor projects to (400, 300). Bracket clearance = halfH (14) + tick (10) = 24 px above anchor.
+    assert.equal(
+      Math.round(rect.anchorY - (rect.y + rect.h)),
+      24,
+      'card bottom sits exactly halfH + 10 px from target center',
+    );
+    const frame0Texts = env.ctx.calls
+      .filter(([op]) => op === 'fillText')
+      .map(([, text]) => text);
+    assert.ok(frame0Texts.includes('UAL123'));
+    assert.equal(
+      frame0Texts.includes('United · B738'),
+      false,
+      'detail rows fade in between 80 and 200 ms',
+    );
+
+    // Frame at +120 ms: detail rows visible, morph still animating.
+    const rendersAt120Before = env.viewer.scene.requestRenderCount;
+    env.advanceTime(120);
+    env.ctx.calls.length = 0;
+    env.postRender.raise();
+    const frame120Texts = env.ctx.calls
+      .filter(([op]) => op === 'fillText')
+      .map(([, text]) => text);
+    assert.ok(frame120Texts.includes('United · B738'));
+    assert.equal(env.viewer.scene.requestRenderCount, rendersAt120Before + 1);
+
+    // Frame at +240 ms: morph and detail fade settled; no extra render requested.
+    const rendersAt240Before = env.viewer.scene.requestRenderCount;
+    env.advanceTime(120);
+    env.postRender.raise();
+    assert.equal(
+      env.viewer.scene.requestRenderCount,
+      rendersAt240Before,
+      'morph render demand settles cleanly after 200 ms',
+    );
+
+    // Without detection bracket lookup, falls back to tightened anchorRadius + 10 px tick.
+    setProtectedBracketLookup(null);
+    setOverlayEntries(
+      'tracked',
+      [
+        {
+          id: 'flights:fallback',
+          position: new Cesium.Cartesian3(0, 0, 0),
+          variant: 'tracked',
+          tracked: true,
+          protected: true,
+          paintLane: 'tracked',
+          title: 'DAL200',
+          details: ['Delta · A321'],
+          accent: '#39d0ff',
+          anchorRadiusPx: 10,
+          anchorRadiusScale: null,
+          minAnchorGapPx: 10,
+          anchorGapPaddingPx: 10,
+          verticalOnly: true,
+          horizonCull: false,
+          edgeFade: 'none',
+        },
+      ],
+      { cohortLimit: 1, collisionCapacity: 0 },
+    );
+    env.advanceTime(250);
+    env.postRender.raise();
+    const fallbackRect = getOverlayPaintRect('tracked', 'flights:fallback');
+    assert.ok(fallbackRect);
+    assert.equal(
+      Math.round(fallbackRect.anchorY - (fallbackRect.y + fallbackRect.h)),
+      20,
+      'fallback clearance uses anchorRadius (10) + tick (10) instead of legacy 2*radius+padding',
+    );
+  } finally {
+    setProtectedBracketLookup(null);
+    env.cleanup();
+  }
+});
+
+test('setOverlayTheme and style/vision events keep native card plates aligned with active visual preset', () => {
+  const env = installMockEnvironment({ width: 640, height: 480, dpr: 1 });
+  const fillStyles = [];
+  Object.defineProperty(env.ctx, 'fillStyle', {
+    configurable: true,
+    get() {
+      return fillStyles.at(-1) ?? '';
+    },
+    set(value) {
+      fillStyles.push(value);
+    },
+  });
+  try {
+    initWorldOverlay(env.viewer);
+    setOverlayEntries('theme-card', [
+      selectedEntry('NVG-CHECK', {
+        variant: 'selected',
+        details: ['ALT 12000 ft'],
+      }),
+    ]);
+
+    setOverlayTheme('nvg');
+    assert.equal(getWorldOverlayDrawTheme(), 'nvg');
+    fillStyles.length = 0;
+    env.postRender.raise();
+    assert.equal(fillStyles[0], NATIVE_CARD_THEME_PLATES.surveillance);
+
+    // Window style-change updates overlay theme when cockpit vision is inactive.
+    env.window.dispatch('gev:style-change', { detail: { style: 'flir' } });
+    assert.equal(getWorldOverlayDrawTheme(), 'flir');
+
+    // Cockpit vision override takes precedence over map style events until released.
+    env.window.dispatch('gev:vision-change', {
+      detail: { style: 'noir', cockpit: true },
+    });
+    assert.equal(getWorldOverlayDrawTheme(), 'noir');
+    env.window.dispatch('gev:style-change', { detail: { style: 'crt' } });
+    assert.equal(getWorldOverlayDrawTheme(), 'noir');
+
+    env.window.dispatch('gev:vision-change', {
+      detail: { style: 'crt', cockpit: false },
+    });
+    assert.equal(getWorldOverlayDrawTheme(), 'crt');
+
+    destroyWorldOverlay();
+    assert.equal(env.window.listenerCount('gev:style-change'), 0);
+    assert.equal(env.window.listenerCount('gev:vision-change'), 0);
+    assert.equal(getWorldOverlayDrawTheme(), 'normal');
   } finally {
     env.cleanup();
   }

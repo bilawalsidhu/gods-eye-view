@@ -2,7 +2,7 @@ import { covers } from './coverage.js';
 
 /** Band boundary altitudes in metres: G0/G1, G1/G2, G2/G3, G3/G4, G4/G5, G5/G6. */
 export const BOUNDS_M = Object.freeze([
-  7_000_000, 2_400_000, 800_000, 120_000, 45_000, 9_000,
+  7_000_000, 2_400_000, 800_000, 120_000, 45_000, 8_000,
 ]);
 
 /** Stable analytics gradation ids matching each band index 0..6. */
@@ -27,7 +27,7 @@ export const REPLAY_LIVE_EDGE_MS = 60_000;
 export const CCTV_PROBE_RADIUS_KM = 25;
 
 export const SESSION_BUDGET_MB = Object.freeze({
-  desktop: 400,
+  desktop: 300,
   constrained: 130,
 });
 
@@ -51,7 +51,7 @@ export const LAYER_COST_MB = Object.freeze({
   satellites: 11.5,
   earthquakes: 5,
   'weather-radar': 10.4,
-  'local-firms': 165,
+  'local-firms': 28,
   'fire-perimeters': 10.1,
   transit: 3,
   'air-quality': 5,
@@ -91,6 +91,12 @@ export const LAYER_POLICY = Object.freeze({
     constrained: true,
     roles: Object.freeze(['on', 'on', 'on', 'on', 'on', 'on', 'on']),
   }),
+  military: Object.freeze({
+    costMb: 9.4,
+    dwell: 'short',
+    constrained: true,
+    roles: Object.freeze(['on', 'on', 'on', 'on', 'on', 'on', 'on']),
+  }),
   'ais-live-vessels': Object.freeze({
     costMb: 69.3,
     dwell: 'short',
@@ -103,53 +109,59 @@ export const LAYER_POLICY = Object.freeze({
     constrained: true,
     roles: Object.freeze(['on', 'on', 'keep', null, null, null, null]),
   }),
+  'weather-cyclones': Object.freeze({
+    costMb: 6.6,
+    dwell: 'short',
+    constrained: true,
+    roles: Object.freeze(['on', 'on', 'on', 'keep', null, null, null]),
+  }),
   earthquakes: Object.freeze({
     costMb: 5,
     dwell: 'short',
     constrained: true,
-    roles: Object.freeze([null, 'on', 'on', 'on', null, null, null]),
+    roles: Object.freeze([null, 'on', 'on', 'keep', null, null, null]),
   }),
   'weather-radar': Object.freeze({
     costMb: 10.4,
     dwell: 'short',
     constrained: true,
-    roles: Object.freeze([null, 'keep', 'on', 'on', 'on', 'on', 'keep']),
+    roles: Object.freeze([null, null, 'on', 'on', 'keep', null, null]),
+  }),
+  'weather-lightning': Object.freeze({
+    costMb: 5,
+    dwell: 'short',
+    constrained: true,
+    roles: Object.freeze([null, 'on', 'on', 'keep', null, null, null]),
   }),
   'local-firms': Object.freeze({
-    costMb: 165,
-    dwell: 'long',
-    constrained: false,
-    roles: Object.freeze([null, null, 'keep', 'on', 'keep', 'keep', 'keep']),
+    costMb: 28,
+    dwell: 'short',
+    constrained: true,
+    roles: Object.freeze([null, 'on', 'on', 'on', 'keep', 'keep', 'keep']),
   }),
   'fire-perimeters': Object.freeze({
     costMb: 10.1,
     dwell: 'short',
     constrained: true,
-    roles: Object.freeze([null, null, null, 'on', 'on', 'keep', 'keep']),
+    roles: Object.freeze([null, null, 'on', 'on', 'on', 'keep', 'keep']),
   }),
   transit: Object.freeze({
     costMb: 3,
     dwell: 'short',
     constrained: true,
-    roles: Object.freeze([null, null, null, 'keep', 'on', 'on', 'on']),
-  }),
-  'air-quality': Object.freeze({
-    costMb: 5,
-    dwell: 'short',
-    constrained: true,
-    roles: Object.freeze([null, null, null, null, 'on', 'on', 'keep']),
+    roles: Object.freeze([null, null, null, 'keep', 'keep', 'on', 'on']),
   }),
   bikeshare: Object.freeze({
     costMb: 5,
     dwell: 'short',
     constrained: true,
-    roles: Object.freeze([null, null, null, null, null, 'on', 'on']),
+    roles: Object.freeze([null, null, null, null, null, 'keep', 'on']),
   }),
   cctv: Object.freeze({
     costMb: 40,
     dwell: 'long',
     constrained: false,
-    roles: Object.freeze([null, null, null, null, 'keep', 'on', 'on']),
+    roles: Object.freeze([null, null, null, null, null, 'keep', 'on']),
   }),
   traffic: Object.freeze({
     costMb: 10.5,
@@ -161,61 +173,74 @@ export const LAYER_POLICY = Object.freeze({
 
 /** Priority order per band (highest first); cap drops from the tail. */
 export const PRIORITY = Object.freeze([
-  Object.freeze(['flights', 'ais-live-vessels', 'satellites']),
   Object.freeze([
     'flights',
+    'military',
     'ais-live-vessels',
     'satellites',
-    'earthquakes',
-    'weather-radar',
+    'weather-cyclones',
   ]),
   Object.freeze([
     'flights',
+    'military',
     'ais-live-vessels',
-    'earthquakes',
-    'weather-radar',
     'satellites',
+    'weather-cyclones',
+    'earthquakes',
     'local-firms',
+    'weather-lightning',
   ]),
   Object.freeze([
     'flights',
+    'military',
     'ais-live-vessels',
-    'local-firms',
+    'earthquakes',
+    'weather-cyclones',
     'weather-radar',
+    'local-firms',
     'fire-perimeters',
+    'weather-lightning',
+    'satellites',
+  ]),
+  Object.freeze([
+    'flights',
+    'military',
+    'ais-live-vessels',
+    'local-firms',
+    'fire-perimeters',
+    'weather-radar',
+    'weather-lightning',
     'earthquakes',
+    'weather-cyclones',
     'transit',
   ]),
   Object.freeze([
     'flights',
+    'military',
     'ais-live-vessels',
-    'transit',
-    'air-quality',
-    'weather-radar',
     'fire-perimeters',
     'local-firms',
+    'weather-radar',
+    'transit',
+  ]),
+  Object.freeze([
+    'flights',
+    'military',
+    'ais-live-vessels',
+    'transit',
+    'local-firms',
+    'fire-perimeters',
     'cctv',
-  ]),
-  Object.freeze([
-    'flights',
-    'ais-live-vessels',
-    'transit',
     'bikeshare',
-    'cctv',
-    'air-quality',
-    'weather-radar',
-    'local-firms',
-    'fire-perimeters',
   ]),
   Object.freeze([
     'flights',
+    'military',
     'ais-live-vessels',
     'traffic',
     'transit',
-    'bikeshare',
     'cctv',
-    'air-quality',
-    'weather-radar',
+    'bikeshare',
     'local-firms',
     'fire-perimeters',
   ]),
@@ -416,6 +441,10 @@ export function planSmartLayers({
 
     if (isOwned) {
       const isProtected = protectedAuto.has(id);
+      if (registered && !registered.has(id)) {
+        skipped.push({ id, reason: 'unavailable' });
+        continue;
+      }
       if (profile === 'constrained' && !policy.constrained) {
         skipped.push({ id, reason: 'profile' });
         continue;

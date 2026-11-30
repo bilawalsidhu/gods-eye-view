@@ -148,22 +148,28 @@ const VIEW_REGIME_THRESHOLDS_M = Object.freeze([
 
 const VIEW_REGIME_HYSTERESIS = 1.15;
 
+/**
+ * Monotonically non-increasing label budgets from street -> orbital.
+ * Zooming out never adds labels into a shrinking keyhole disc, eliminating
+ * high-altitude collision thrash.
+ */
 export const VIEW_SCALE_BUDGETS = Object.freeze({
   street: Object.freeze({ 0: 9, 25: 23, 50: 45, 75: 68, 100: 140 }),
   city: Object.freeze({ 0: 7, 25: 18, 50: 35, 75: 53, 100: 120 }),
   metro: Object.freeze({ 0: 6, 25: 14, 50: 28, 75: 41, 100: 100 }),
-  regional: Object.freeze({ 0: 4, 25: 10, 50: 20, 75: 30, 100: 80 }),
-  continental: Object.freeze({ 0: 6, 25: 14, 50: 28, 75: 42, 100: 96 }),
-  orbital: Object.freeze({ 0: 6, 25: 14, 50: 28, 75: 42, 100: 110 }),
+  regional: Object.freeze({ 0: 5, 25: 12, 50: 24, 75: 36, 100: 80 }),
+  continental: Object.freeze({ 0: 5, 25: 11, 50: 22, 75: 32, 100: 72 }),
+  orbital: Object.freeze({ 0: 4, 25: 10, 50: 20, 75: 28, 100: 64 }),
 });
 
+/** Monotonically non-increasing bounding-box budgets from street -> orbital. */
 export const VIEW_SCALE_BOX_BUDGETS = Object.freeze({
   street: Object.freeze({ 0: 9, 25: 46, 50: 110, 75: 200, 100: 420 }),
   city: Object.freeze({ 0: 7, 25: 36, 50: 90, 75: 170, 100: 360 }),
   metro: Object.freeze({ 0: 6, 25: 28, 50: 72, 75: 140, 100: 300 }),
-  regional: Object.freeze({ 0: 4, 25: 20, 50: 50, 75: 100, 100: 240 }),
-  continental: Object.freeze({ 0: 6, 25: 28, 50: 64, 75: 120, 100: 260 }),
-  orbital: Object.freeze({ 0: 6, 25: 24, 50: 56, 75: 96, 100: 220 }),
+  regional: Object.freeze({ 0: 5, 25: 24, 50: 60, 75: 112, 100: 240 }),
+  continental: Object.freeze({ 0: 5, 25: 22, 50: 52, 75: 96, 100: 200 }),
+  orbital: Object.freeze({ 0: 4, 25: 20, 50: 46, 75: 80, 100: 160 }),
 });
 
 const REFERENCE_VIEWPORT_AREA = 1_440_000;
@@ -354,17 +360,39 @@ function clampAreaFactor(areaFactor) {
   return Number.isFinite(raw) ? Math.max(0.4, Math.min(1.5, raw)) : 1;
 }
 
+/** Continuous log10-altitude interpolation across the six regime anchor heights. */
+function interpolateBudgetTable(table, altitudeM, stop) {
+  const raw = Number(altitudeM);
+  const alt = Number.isFinite(raw) ? Math.max(1, raw) : 5_000_000;
+  const logH = Math.log10(alt);
+  const last = LAYER_WEIGHT_LOG_ANCHORS.length - 1;
+  if (logH <= LAYER_WEIGHT_LOG_ANCHORS[0]) return table[VIEW_REGIMES[0]][stop];
+  if (logH >= LAYER_WEIGHT_LOG_ANCHORS[last])
+    return table[VIEW_REGIMES[last]][stop];
+  for (let i = 0; i < last; i++) {
+    const a = LAYER_WEIGHT_LOG_ANCHORS[i];
+    const b = LAYER_WEIGHT_LOG_ANCHORS[i + 1];
+    if (logH <= b) {
+      const t = (logH - a) / (b - a);
+      const va = table[VIEW_REGIMES[i]][stop];
+      const vb = table[VIEW_REGIMES[i + 1]][stop];
+      return va + (vb - va) * t;
+    }
+  }
+  return table[VIEW_REGIMES[last]][stop];
+}
+
 /** Resolve the collective text-callout cap for an altitude, stop, and viewport area factor. */
 export function labelBudgetFor(
   altitudeM,
   densityPct,
   areaFactor = 1,
-  previousRegime = null,
+  _previousRegime = null,
 ) {
-  const regime = viewRegimeFor(altitudeM, previousRegime);
   const stop = canonicalizeDensity(densityPct);
   const factor = clampAreaFactor(areaFactor);
-  return Math.max(1, Math.round(VIEW_SCALE_BUDGETS[regime][stop] * factor));
+  const base = interpolateBudgetTable(VIEW_SCALE_BUDGETS, altitudeM, stop);
+  return Math.max(1, Math.round(base * factor));
 }
 
 /** Resolve the collective bounding-box cap for an altitude, stop, and viewport area factor. */
@@ -372,12 +400,12 @@ export function boxBudgetFor(
   altitudeM,
   densityPct,
   areaFactor = 1,
-  previousRegime = null,
+  _previousRegime = null,
 ) {
-  const regime = viewRegimeFor(altitudeM, previousRegime);
   const stop = canonicalizeDensity(densityPct);
   const factor = clampAreaFactor(areaFactor);
-  return Math.max(1, Math.round(VIEW_SCALE_BOX_BUDGETS[regime][stop] * factor));
+  const base = interpolateBudgetTable(VIEW_SCALE_BOX_BUDGETS, altitudeM, stop);
+  return Math.max(1, Math.round(base * factor));
 }
 
 /**

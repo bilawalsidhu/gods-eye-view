@@ -14,8 +14,15 @@ export function layerOfferable(row, { vouched = false } = {}) {
   if (!row || row.showInTogglePanel === false) return false;
   if (row.stats?.keyRequired === true) return false;
   if (row.stats?.sourceUnavailable === true) return false;
+  if (row.stats?.transportStatus === 'auth-failed') return false;
+  // Core BYOK: a server that explicitly reports `keyRequired: false` or
+  // `keyConfigured: true` has confirmed credentials even before first update.
+  const keyConfirmed =
+    vouched ||
+    row.stats?.keyRequired === false ||
+    row.stats?.keyConfigured === true;
   if (
-    !vouched &&
+    !keyConfirmed &&
     (row.id === 'ais-live-vessels' || row.id === 'local-firms') &&
     !row.stats?.lastUpdate
   )

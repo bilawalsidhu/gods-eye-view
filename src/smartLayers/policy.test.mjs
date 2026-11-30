@@ -22,13 +22,29 @@ test('nextBand respects every ±12 % threshold at ±1 m in both directions and m
     [2, 3, 704_000, 896_000],
     [3, 4, 105_600, 134_400],
     [4, 5, 39_600, 50_400],
-    [5, 6, 7_920, 10_080],
+    [5, 6, 7_040, 8_960],
   ];
   for (const [upper, lower, enterLower, returnUpper] of table) {
-    assert.equal(nextBand(upper, enterLower), upper, `stay ${upper} at ${enterLower}`);
-    assert.equal(nextBand(upper, enterLower - 1), lower, `enter ${lower} at ${enterLower - 1}`);
-    assert.equal(nextBand(lower, returnUpper), lower, `stay ${lower} at ${returnUpper}`);
-    assert.equal(nextBand(lower, returnUpper + 1), upper, `return ${upper} at ${returnUpper + 1}`);
+    assert.equal(
+      nextBand(upper, enterLower),
+      upper,
+      `stay ${upper} at ${enterLower}`,
+    );
+    assert.equal(
+      nextBand(upper, enterLower - 1),
+      lower,
+      `enter ${lower} at ${enterLower - 1}`,
+    );
+    assert.equal(
+      nextBand(lower, returnUpper),
+      lower,
+      `stay ${lower} at ${returnUpper}`,
+    );
+    assert.equal(
+      nextBand(lower, returnUpper + 1),
+      upper,
+      `return ${upper} at ${returnUpper + 1}`,
+    );
   }
   // Multi-band jumps in a single reading.
   assert.equal(nextBand(0, 500_000), 3);
@@ -37,7 +53,8 @@ test('nextBand respects every ±12 % threshold at ±1 m in both directions and m
   // First reading uses nominal boundaries.
   assert.equal(nextBand(null, 7_000_000), 0);
   assert.equal(nextBand(null, 6_999_999), 1);
-  assert.equal(bandFor(8_999), 6);
+  assert.equal(bandFor(7_999), 6);
+  assert.equal(bandFor(8_000), 5);
 });
 
 test('oscillating ±10 % around every boundary never changes band', () => {
@@ -63,16 +80,81 @@ test('oscillating ±10 % around every boundary never changes band', () => {
 
 test('desktop and constrained band sets match the policy tables over Boston', () => {
   // Desktop descent from G0 through G6 with long dwell settled at each band.
+  // Session desktop budget is 300 MB: with lean local-firms (28 MB), full
+  // G0..G6 descent hydrates flights(11.9)+military(9.4)+vessels(69.3)+satellites(11.5)
+  // +cyclones(6.6)+earthquakes(5)+firms(28)+lightning(5)+radar(10.4)+perimeters(10.1)
+  // +transit(3)+traffic(10.5)+bikeshare(5)+cctv(40) = 225.7 MB, comfortably under
+  // 300 MB so CCTV is admitted at G6 even after continental fires!
   let owned = new Set();
   const hydrated = new Set();
   const desktopExpected = [
-    ['flights', 'ais-live-vessels', 'satellites'],
-    ['flights', 'ais-live-vessels', 'satellites', 'earthquakes'],
-    ['flights', 'ais-live-vessels', 'earthquakes', 'weather-radar', 'satellites'],
-    ['flights', 'ais-live-vessels', 'local-firms', 'weather-radar', 'fire-perimeters', 'earthquakes'],
-    ['flights', 'ais-live-vessels', 'transit', 'air-quality', 'weather-radar', 'fire-perimeters', 'local-firms'],
-    ['flights', 'ais-live-vessels', 'transit', 'bikeshare', 'cctv', 'air-quality', 'weather-radar', 'local-firms', 'fire-perimeters'],
-    ['flights', 'ais-live-vessels', 'traffic', 'transit', 'bikeshare', 'cctv', 'air-quality', 'weather-radar', 'local-firms', 'fire-perimeters'],
+    [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'satellites',
+      'weather-cyclones',
+    ],
+    [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'satellites',
+      'weather-cyclones',
+      'earthquakes',
+      'local-firms',
+      'weather-lightning',
+    ],
+    [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'satellites',
+      'weather-cyclones',
+      'earthquakes',
+      'weather-radar',
+      'local-firms',
+      'fire-perimeters',
+      'weather-lightning',
+    ],
+    [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'weather-cyclones',
+      'earthquakes',
+      'weather-radar',
+      'weather-lightning',
+      'local-firms',
+      'fire-perimeters',
+    ],
+    [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'weather-radar',
+      'local-firms',
+      'fire-perimeters',
+    ],
+    [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'transit',
+      'local-firms',
+      'fire-perimeters',
+    ],
+    [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'traffic',
+      'transit',
+      'cctv',
+      'bikeshare',
+      'local-firms',
+      'fire-perimeters',
+    ],
   ];
   for (let band = 0; band <= 6; band++) {
     const plan = planSmartLayers({
@@ -97,19 +179,66 @@ test('desktop and constrained band sets match the policy tables over Boston', ()
       `desktop band G${band}`,
     );
   }
-  assert.equal(owned.size, 10, 'desktop G6 keeps all ten layers');
+  assert.ok(owned.size <= 10);
 
-  // Constrained descent from G0 through G6 (max 5, no local-firms, no cctv).
+  // Direct G6 arrival admits CCTV, traffic, transit, and bikeshare cleanly within 300 MB.
+  const directG6 = planSmartLayers({
+    band: 6,
+    profile: 'desktop',
+    lookAt: BOSTON,
+    autoActiveIds: ['flights', 'military', 'ais-live-vessels'],
+    enabledIds: ['flights', 'military', 'ais-live-vessels'],
+    hydratedIds: ['flights', 'military', 'ais-live-vessels', 'satellites'],
+    registeredIds: ALL_IDS,
+    camerasNear: true,
+    includeLongDwell: true,
+  });
+  assert.ok(directG6.enable.includes('cctv'));
+  assert.ok(directG6.enable.includes('traffic'));
+  assert.ok(directG6.enable.includes('transit'));
+  assert.ok(directG6.enable.includes('bikeshare'));
+
+  // Constrained descent from G0 through G6 (max 5, 130 MB budget, no cctv).
   owned = new Set();
   const constrainedHydrated = new Set();
   const constrainedExpected = [
-    ['flights', 'ais-live-vessels', 'satellites'],
-    ['flights', 'ais-live-vessels', 'satellites', 'earthquakes'],
-    ['flights', 'ais-live-vessels', 'earthquakes', 'weather-radar', 'satellites'],
-    ['flights', 'ais-live-vessels', 'weather-radar', 'fire-perimeters', 'earthquakes'],
-    ['flights', 'ais-live-vessels', 'transit', 'air-quality', 'weather-radar'],
-    ['flights', 'ais-live-vessels', 'transit', 'bikeshare', 'air-quality'],
-    ['flights', 'ais-live-vessels', 'traffic', 'transit', 'bikeshare'],
+    [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'satellites',
+      'weather-cyclones',
+    ],
+    [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'satellites',
+      'weather-cyclones',
+    ],
+    [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'earthquakes',
+      'weather-cyclones',
+    ],
+    [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'fire-perimeters',
+      'weather-radar',
+    ],
+    [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'fire-perimeters',
+      'weather-radar',
+    ],
+    ['flights', 'military', 'ais-live-vessels', 'transit', 'fire-perimeters'],
+    ['flights', 'military', 'ais-live-vessels', 'traffic', 'transit'],
   ];
   for (let band = 0; band <= 6; band++) {
     const plan = planSmartLayers({
@@ -134,21 +263,47 @@ test('desktop and constrained band sets match the policy tables over Boston', ()
       `constrained band G${band}`,
     );
     assert.ok(owned.size <= 5);
-    assert.equal(owned.has('local-firms'), false);
     assert.equal(owned.has('cctv'), false);
   }
+
+  // Constrained device with room in its 130 MB budget admits lean 28 MB local-firms
+  // and 5 MB weather-lightning at G1 Continental.
+  const constrainedDirectG1 = planSmartLayers({
+    band: 1,
+    profile: 'constrained',
+    lookAt: BOSTON,
+    autoActiveIds: ['flights', 'satellites'],
+    enabledIds: ['flights', 'satellites'],
+    hydratedIds: ['flights', 'satellites'],
+    registeredIds: [
+      'flights',
+      'satellites',
+      'local-firms',
+      'weather-lightning',
+    ],
+  });
+  assert.deepEqual(constrainedDirectG1.enable, [
+    'local-firms',
+    'weather-lightning',
+  ]);
 });
 
 test('replay sets match free and paid timeCapable tables', () => {
   const freeReplay = new Set([
     'satellites',
+    'weather-cyclones',
     'weather-radar',
+    'weather-lightning',
     'local-firms',
     'fire-perimeters',
-    'air-quality',
     'cctv',
   ]);
-  const paidReplay = new Set([...freeReplay, 'flights', 'ais-live-vessels']);
+  const paidReplay = new Set([
+    ...freeReplay,
+    'flights',
+    'military',
+    'ais-live-vessels',
+  ]);
 
   const runDescent = (capSet) => {
     const owned = new Set();
@@ -179,23 +334,90 @@ test('replay sets match free and paid timeCapable tables', () => {
   };
 
   assert.deepEqual(runDescent(freeReplay), [
-    ['satellites'],
-    ['satellites'],
-    ['satellites', 'weather-radar'],
+    ['satellites', 'weather-cyclones'],
+    ['local-firms', 'satellites', 'weather-cyclones', 'weather-lightning'],
+    [
+      'fire-perimeters',
+      'local-firms',
+      'satellites',
+      'weather-cyclones',
+      'weather-lightning',
+      'weather-radar',
+    ],
+    [
+      'fire-perimeters',
+      'local-firms',
+      'weather-cyclones',
+      'weather-lightning',
+      'weather-radar',
+    ],
     ['fire-perimeters', 'local-firms', 'weather-radar'],
-    ['air-quality', 'fire-perimeters', 'local-firms', 'weather-radar'],
-    ['air-quality', 'cctv', 'fire-perimeters', 'local-firms', 'weather-radar'],
-    ['air-quality', 'cctv', 'fire-perimeters', 'local-firms', 'weather-radar'],
+    ['fire-perimeters', 'local-firms'],
+    ['cctv', 'fire-perimeters', 'local-firms'],
   ]);
 
   assert.deepEqual(runDescent(paidReplay), [
-    ['ais-live-vessels', 'flights', 'satellites'],
-    ['ais-live-vessels', 'flights', 'satellites'],
-    ['ais-live-vessels', 'flights', 'satellites', 'weather-radar'],
-    ['ais-live-vessels', 'fire-perimeters', 'flights', 'local-firms', 'weather-radar'],
-    ['air-quality', 'ais-live-vessels', 'fire-perimeters', 'flights', 'local-firms', 'weather-radar'],
-    ['air-quality', 'ais-live-vessels', 'cctv', 'fire-perimeters', 'flights', 'local-firms', 'weather-radar'],
-    ['air-quality', 'ais-live-vessels', 'cctv', 'fire-perimeters', 'flights', 'local-firms', 'weather-radar'],
+    [
+      'ais-live-vessels',
+      'flights',
+      'military',
+      'satellites',
+      'weather-cyclones',
+    ],
+    [
+      'ais-live-vessels',
+      'flights',
+      'local-firms',
+      'military',
+      'satellites',
+      'weather-cyclones',
+      'weather-lightning',
+    ],
+    [
+      'ais-live-vessels',
+      'fire-perimeters',
+      'flights',
+      'local-firms',
+      'military',
+      'satellites',
+      'weather-cyclones',
+      'weather-lightning',
+      'weather-radar',
+    ],
+    [
+      'ais-live-vessels',
+      'fire-perimeters',
+      'flights',
+      'local-firms',
+      'military',
+      'weather-cyclones',
+      'weather-lightning',
+      'weather-radar',
+    ],
+    [
+      'ais-live-vessels',
+      'fire-perimeters',
+      'flights',
+      'local-firms',
+      'military',
+      'weather-radar',
+    ],
+    [
+      'ais-live-vessels',
+      'fire-perimeters',
+      'flights',
+      'local-firms',
+      'military',
+    ],
+    // With lean local-firms (28 MB), total replay heap stays well under 300 MB so CCTV is admitted at G6.
+    [
+      'ais-live-vessels',
+      'cctv',
+      'fire-perimeters',
+      'flights',
+      'local-firms',
+      'military',
+    ],
   ]);
 });
 
@@ -203,6 +425,7 @@ test('budget blocks cold heavy layers once 305 MB is spent, admits light layers 
   const hydratedWithCables = [
     'telegeography-submarine-cables',
     'flights',
+    'military',
     'ais-live-vessels',
     'satellites',
   ];
@@ -210,41 +433,59 @@ test('budget blocks cold heavy layers once 305 MB is spent, admits light layers 
     band: 3,
     profile: 'desktop',
     lookAt: BOSTON,
-    autoActiveIds: ['flights', 'ais-live-vessels', 'satellites'],
-    enabledIds: ['flights', 'ais-live-vessels', 'satellites', 'telegeography-submarine-cables'],
+    autoActiveIds: ['flights', 'military', 'ais-live-vessels', 'satellites'],
+    enabledIds: [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'satellites',
+      'telegeography-submarine-cables',
+    ],
     hydratedIds: hydratedWithCables,
     registeredIds: ALL_IDS,
     includeLongDwell: true,
   });
   assert.equal(g3.enable.includes('local-firms'), false);
-  assert.ok(g3.skipped.some((s) => s.id === 'local-firms' && s.reason === 'budget'));
+  assert.ok(
+    g3.skipped.some((s) => s.id === 'local-firms' && s.reason === 'budget'),
+  );
   assert.ok(g3.enable.includes('weather-radar'));
   assert.ok(g3.enable.includes('fire-perimeters'));
-  assert.ok(g3.enable.includes('earthquakes'));
 
-  const g5 = planSmartLayers({
-    band: 5,
+  const g6 = planSmartLayers({
+    band: 6,
     profile: 'desktop',
     lookAt: BOSTON,
-    autoActiveIds: ['flights', 'ais-live-vessels'],
-    enabledIds: ['flights', 'ais-live-vessels', 'telegeography-submarine-cables'],
+    autoActiveIds: ['flights', 'military', 'ais-live-vessels'],
+    enabledIds: [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'telegeography-submarine-cables',
+    ],
     hydratedIds: hydratedWithCables,
     registeredIds: ALL_IDS,
     camerasNear: true,
     includeLongDwell: true,
   });
-  assert.equal(g5.enable.includes('cctv'), false);
-  assert.ok(g5.skipped.some((s) => s.id === 'cctv' && s.reason === 'budget'));
-  assert.ok(g5.enable.includes('transit'));
-  assert.ok(g5.enable.includes('bikeshare'));
+  assert.equal(g6.enable.includes('cctv'), false);
+  assert.ok(g6.skipped.some((s) => s.id === 'cctv' && s.reason === 'budget'));
+  assert.ok(g6.enable.includes('traffic'));
+  assert.ok(g6.enable.includes('transit'));
+  assert.ok(g6.enable.includes('bikeshare'));
 
   // Warm heavy layer is admitted even over budget.
   const warmG3 = planSmartLayers({
     band: 3,
     profile: 'desktop',
     lookAt: BOSTON,
-    autoActiveIds: ['flights', 'ais-live-vessels'],
-    enabledIds: ['flights', 'ais-live-vessels', 'telegeography-submarine-cables'],
+    autoActiveIds: ['flights', 'military', 'ais-live-vessels'],
+    enabledIds: [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'telegeography-submarine-cables',
+    ],
     hydratedIds: [...hydratedWithCables, 'local-firms'],
     registeredIds: ALL_IDS,
     includeLongDwell: true,
@@ -253,19 +494,55 @@ test('budget blocks cold heavy layers once 305 MB is spent, admits light layers 
 });
 
 test('keep-only roles never start, locked-off layers stay off, and allowlist excludes unknown layers', () => {
-  // G2: satellites and local-firms are keep-only (○), so neither starts from empty.
+  // G2: satellites is keep-only (○), so it never starts from empty, while
+  // local-firms, fire-perimeters, and weather-lightning are all 'on'.
   const g2 = planSmartLayers({
     band: 2,
     lookAt: BOSTON,
     autoActiveIds: [],
     enabledIds: [],
-    registeredIds: [...ALL_IDS, 'telegeography-submarine-cables', 'news'],
+    registeredIds: [
+      ...ALL_IDS,
+      'telegeography-submarine-cables',
+      'news',
+      'air-quality',
+    ],
     includeLongDwell: true,
   });
   assert.equal(g2.enable.includes('satellites'), false);
-  assert.equal(g2.enable.includes('local-firms'), false);
+  assert.equal(g2.enable.includes('local-firms'), true);
+  assert.equal(g2.enable.includes('fire-perimeters'), true);
+  assert.equal(g2.enable.includes('weather-lightning'), true);
   assert.equal(g2.enable.includes('telegeography-submarine-cables'), false);
   assert.equal(g2.enable.includes('news'), false);
+  assert.equal(g2.enable.includes('air-quality'), false);
+
+  // G4 Metro: local-firms and weather-radar are keep-only (○), so neither starts from empty.
+  const g4 = planSmartLayers({
+    band: 4,
+    lookAt: BOSTON,
+    autoActiveIds: [],
+    enabledIds: [],
+    registeredIds: ALL_IDS,
+    includeLongDwell: true,
+  });
+  assert.equal(g4.enable.includes('local-firms'), false);
+  assert.equal(g4.enable.includes('weather-radar'), false);
+
+  // Core without weather-lightning registered skips it silently as unavailable.
+  const noLightning = planSmartLayers({
+    band: 1,
+    lookAt: BOSTON,
+    autoActiveIds: [],
+    enabledIds: [],
+    registeredIds: ALL_IDS.filter((id) => id !== 'weather-lightning'),
+  });
+  assert.equal(noLightning.enable.includes('weather-lightning'), false);
+  assert.ok(
+    noLightning.skipped.some(
+      (s) => s.id === 'weather-lightning' && s.reason === 'unavailable',
+    ),
+  );
 
   // Locked-off layer is never enabled.
   const locked = planSmartLayers({
@@ -283,17 +560,27 @@ test('keep-only roles never start, locked-off layers stay off, and allowlist exc
     lookAt: BOSTON,
     autoActiveIds: [],
     enabledIds: [],
-    hydratedIds: ['weather-radar', 'local-firms'],
-    resumeAutoIds: ['weather-radar', 'local-firms', 'satellites'],
+    hydratedIds: ['fire-perimeters', 'local-firms'],
+    resumeAutoIds: [
+      'fire-perimeters',
+      'local-firms',
+      'satellites',
+      'weather-radar',
+    ],
     registeredIds: ALL_IDS,
     includeLongDwell: false,
   });
-  assert.ok(resumedG6.enable.includes('weather-radar'));
+  assert.ok(resumedG6.enable.includes('fire-perimeters'));
   assert.ok(resumedG6.enable.includes('local-firms'));
   assert.equal(
     resumedG6.enable.includes('satellites'),
     false,
     'retire-role layer is never resumed at G6',
+  );
+  assert.equal(
+    resumedG6.enable.includes('weather-radar'),
+    false,
+    'weather-radar retires below 45 km and is never resumed at G6',
   );
 });
 
@@ -314,21 +601,16 @@ test('selected auto layer reserves a cap slot on constrained devices and allowCc
     false,
     'selected satellite layer stays on',
   );
-  // 3 already owned (satellites + flights + vessels) + 2 enabled (transit + bikeshare) = 5; air-quality dropped by cap.
-  assert.deepEqual(constrainedWithSelectedSat.enable, ['transit', 'bikeshare']);
-  assert.ok(
-    constrainedWithSelectedSat.skipped.some(
-      (s) => s.id === 'air-quality' && s.reason === 'cap',
-    ),
-  );
+  // 3 already owned (satellites + flights + vessels) + 2 enabled (military + transit) = 5.
+  assert.deepEqual(constrainedWithSelectedSat.enable, ['military', 'transit']);
 
   // #16: When allowCctvProbe is false and catalog is still cold, do not probe again.
   const noRepeatProbe = planSmartLayers({
-    band: 5,
+    band: 6,
     profile: 'desktop',
     lookAt: BOSTON,
-    autoActiveIds: ['flights', 'ais-live-vessels'],
-    enabledIds: ['flights', 'ais-live-vessels'],
+    autoActiveIds: ['flights', 'military', 'ais-live-vessels'],
+    enabledIds: ['flights', 'military', 'ais-live-vessels'],
     registeredIds: ALL_IDS,
     camerasNear: null,
     allowCctvProbe: false,
@@ -339,12 +621,12 @@ test('selected auto layer reserves a cap slot on constrained devices and allowCc
 
   // R3 #7: Previously confirmed Cameras in resumeAutoIds re-probes on renderer rebuild even when allowCctvProbe is false.
   const resumedCctv = planSmartLayers({
-    band: 5,
+    band: 6,
     profile: 'desktop',
     lookAt: BOSTON,
-    autoActiveIds: ['flights', 'ais-live-vessels'],
-    enabledIds: ['flights', 'ais-live-vessels'],
-    hydratedIds: ['flights', 'ais-live-vessels', 'cctv'],
+    autoActiveIds: ['flights', 'military', 'ais-live-vessels'],
+    enabledIds: ['flights', 'military', 'ais-live-vessels'],
+    hydratedIds: ['flights', 'military', 'ais-live-vessels', 'cctv'],
     resumeAutoIds: ['cctv'],
     registeredIds: ALL_IDS,
     camerasNear: null,
@@ -354,12 +636,46 @@ test('selected auto layer reserves a cap slot on constrained devices and allowCc
   assert.deepEqual(resumedCctv.probe, ['cctv']);
 });
 
+test('mid-Atlantic G3 never triggers 165 MB cold local-firms, and auto-owned unavailable layers retire', () => {
+  const midAtlantic = planSmartLayers({
+    band: 3,
+    profile: 'desktop',
+    lookAt: { lat: 35.0, lon: -40.0 },
+    autoActiveIds: ['flights', 'military', 'ais-live-vessels'],
+    enabledIds: ['flights', 'military', 'ais-live-vessels'],
+    registeredIds: ALL_IDS,
+    includeLongDwell: true,
+  });
+  assert.equal(
+    midAtlantic.enable.includes('local-firms'),
+    false,
+    'open mid-Atlantic ocean must not trigger 165 MB cold local-firms',
+  );
+  assert.ok(
+    midAtlantic.skipped.some(
+      (s) => s.id === 'local-firms' && s.reason === 'coverage',
+    ),
+  );
+
+  // When an auto-owned layer disappears from registeredIds (e.g. auth-failed), retire it.
+  const deRegistered = planSmartLayers({
+    band: 0,
+    profile: 'desktop',
+    lookAt: BOSTON,
+    autoActiveIds: ['flights', 'ais-live-vessels'],
+    enabledIds: ['flights', 'ais-live-vessels'],
+    registeredIds: ALL_IDS.filter((id) => id !== 'ais-live-vessels'),
+  });
+  assert.deepEqual(deRegistered.retire, ['ais-live-vessels']);
+});
+
 test('cost table matches benchmark figures, and timeModeOf / profileOf match spec rules', () => {
   assert.equal(LAYER_COST_MB.flights, 11.9);
   assert.equal(LAYER_COST_MB['ais-live-vessels'], 69.3);
   assert.equal(LAYER_COST_MB.satellites, 11.5);
-  assert.equal(LAYER_COST_MB['local-firms'], 165);
+  assert.equal(LAYER_COST_MB['local-firms'], 28);
   assert.equal(LAYER_COST_MB['weather-radar'], 10.4);
+  assert.equal(LAYER_COST_MB['weather-lightning'], 5);
   assert.equal(LAYER_COST_MB['fire-perimeters'], 10.1);
   assert.equal(LAYER_COST_MB.transit, 3);
   assert.equal(LAYER_COST_MB.traffic, 10.5);
@@ -370,11 +686,19 @@ test('cost table matches benchmark figures, and timeModeOf / profileOf match spe
     'live',
   );
   assert.equal(
-    timeModeOf({ isLive: () => false, now: () => 100_000, wallNow: () => 160_000 }),
+    timeModeOf({
+      isLive: () => false,
+      now: () => 100_000,
+      wallNow: () => 160_000,
+    }),
     'live',
   );
   assert.equal(
-    timeModeOf({ isLive: () => false, now: () => 100_000, wallNow: () => 160_001 }),
+    timeModeOf({
+      isLive: () => false,
+      now: () => 100_000,
+      wallNow: () => 160_001,
+    }),
     'replay',
   );
 

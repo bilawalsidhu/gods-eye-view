@@ -23,6 +23,7 @@ import {
   SELECTED_ICON_PX,
   haloFrame,
   transitIcon,
+  transitPipIcon,
 } from '../../data/transitIcons.js';
 import {
   presetSpriteOutlinePx,
@@ -34,6 +35,10 @@ import {
   CAMERA_PERCENTAGE_CHANGED,
   MARKER_PIXEL_SIZE,
   ROTATION_REFRESH_MS,
+  TRANSIT_DETECT_MAX_ALTITUDE_M,
+  TRANSIT_PIP_PICK_PROXY_PX,
+  TRANSIT_SCALE_BY_DISTANCE,
+  TRANSIT_SILHOUETTE_SWITCH_PX,
   VISIBILITY_REFRESH_MS,
   TRANSIT_MODE_COLORS,
   vehicleNearView,
@@ -219,6 +224,11 @@ export function createRendering({ state, services, parts }) {
     dirty.add(entry);
   }
 
+  /** Minimum invisible pick target so 6 px corridor pips stay effortless to click. */
+  const TRANSIT_PIP_PICK_PROXY = Object.freeze({
+    size: Object.freeze([TRANSIT_PIP_PICK_PROXY_PX, TRANSIT_PIP_PICK_PROXY_PX]),
+  });
+
   /**
    * The icon item a marker draws as: the one item object the vehicle
    * keeps, brought up to date. Its position is the marker's own, which the
@@ -227,6 +237,7 @@ export function createRendering({ state, services, parts }) {
    */
   function itemOf(entry) {
     const marker = entry.marker;
+    const selected = state._selectedKey === entry.key;
     const item = (entry.iconItem ||= {
       id: entry.key,
       pos: marker.position,
@@ -240,7 +251,17 @@ export function createRendering({ state, services, parts }) {
       meta: { layer: 'transit', key: entry.key },
     });
     item.pos = marker.position;
-    item.image = marker.image;
+    if (selected || !marker.pipImage) {
+      item.image = marker.image;
+      delete item.imageLod;
+      delete item.scaleByDistance;
+      delete item.pickProxy;
+    } else {
+      item.image = marker.pipImage;
+      item.imageLod = marker.imageLod;
+      item.scaleByDistance = TRANSIT_SCALE_BY_DISTANCE;
+      item.pickProxy = TRANSIT_PIP_PICK_PROXY;
+    }
     item.size[0] = marker.width;
     item.size[1] = marker.height;
     item.color = marker.color;
@@ -672,6 +693,11 @@ export function createRendering({ state, services, parts }) {
         heading,
       },
     );
+    marker.pipImage = transitPipIcon(style);
+    marker.imageLod = {
+      near: marker.image,
+      switchPx: TRANSIT_SILHOUETTE_SWITCH_PX,
+    };
     marker.width = px;
     marker.height = px;
     if (entry.detectContact) {
@@ -1037,6 +1063,7 @@ export function createRendering({ state, services, parts }) {
       item.trueSizeM =
         lengthM > 0 ? (beamM > 0 ? Math.min(lengthM, 6 * beamM) : lengthM) : 0;
       item.symPx = MARKER_PIXEL_SIZE;
+      item.symScaleCurve = TRANSIT_SCALE_BY_DISTANCE;
       item.addPx = 24;
       item.keepPx = 19;
       item.prewarmPx = 14;
@@ -1115,9 +1142,14 @@ export function createRendering({ state, services, parts }) {
     forgetView();
     const pose = cameraPose();
     if (!pose) return 0;
+    const pipLod =
+      Number.isFinite(pose.height) &&
+      pose.height > TRANSIT_DETECT_MAX_ALTITUDE_M;
+    const pipLodChanged = state._pipLod !== pipLod;
+    state._pipLod = pipLod;
     const query = findQuery(state._viewer);
     const planes = viewPlanes(pose);
-    let changed = false;
+    let changed = pipLodChanged;
     for (const entry of state._vehicles.values()) {
       if (!entry.marker) continue;
       // Refresh hidden clocks before testing admission, even if no frame has

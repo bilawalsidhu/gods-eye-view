@@ -6,11 +6,7 @@ import {
   isCyberContactSonarActive as isCyberSonarActive,
   CYBER_SONAR_RENDER_INTERVAL_MS,
 } from '../cyberSonar.js';
-import {
-  getKeyholeFadeTuning,
-  getKeyholeGeometry,
-  keyholeLabelAlphaFromGeometry,
-} from '../celestialRing.js';
+import { getKeyholeFadeTuning, getKeyholeGeometry } from '../celestialRing.js';
 import { BoundedCohort, stableIdentityHash } from '../data/detectionCohort.js';
 import {
   LabelArbiter,
@@ -19,15 +15,22 @@ import {
 } from '../data/labelArbiter.js';
 import {
   altitudeFade,
+  createOverlayLayout,
+  createOverlayPlacement,
   destroyWorldOverlayDraw,
   distanceFade,
   distanceScale,
+  getWorldOverlayDrawTheme,
   measureOverlayEntry,
   paintOverlayEntry,
   placementVariants,
+  setWorldOverlayDrawTheme,
   truncateOverlayTitle,
 } from './worldOverlayDraw.js';
-import { WORLD_OVERLAY_STYLE } from './worldOverlayTokens.js';
+import {
+  NATIVE_CARD_STYLE,
+  WORLD_OVERLAY_STYLE,
+} from './worldOverlayTokens.js';
 import { overlayPixelRatio, watchTouchOnly } from './canvasPixelRatio.js';
 import { t } from '../i18n/index.js';
 import {
@@ -159,6 +162,9 @@ let _observedOccluderElements = new WeakSet();
 let _occluderRefreshTimer = null;
 let _sonarRenderTimer = null;
 let _cockpitModeHandler = null;
+let _styleChangeHandler = null;
+let _visionChangeHandler = null;
+let _cockpitVisionActive = false;
 let _windowResizeHandler = null;
 /** Stops watching for a fine pointer attached or taken away (`watchTouchOnly`). */
 let _stopTouchOnlyWatch = null;
@@ -213,6 +219,102 @@ class Position {
     this.z = 0.0;
   }
 }
+
+class ScreenPoint {
+  constructor() {
+    this.x = 0.0;
+    this.y = 0.0;
+  }
+}
+
+class PlacementInput {
+  constructor() {
+    this.anchorX = 0.0;
+    this.anchorY = 0.0;
+    this.width = 0.0;
+    this.height = 0.0;
+    this.viewportWidth = 0;
+    this.viewportHeight = 0;
+    this.gap = 12.0;
+    this.gapX = 12.0;
+    this.gapY = 12.0;
+    this.preferred = 'auto';
+    this.leaderOffset = 0.0;
+    this.leaderOffsetX = 0.0;
+    this.leaderOffsetY = 0.0;
+    this.verticalOnly = false;
+    this.viewportMargin = 4;
+  }
+}
+
+class PaintRect {
+  constructor() {
+    this.anchorX = 0.0;
+    this.anchorY = 0.0;
+    this.x = 0;
+    this.y = 0;
+    this.w = 0.0;
+    this.h = 0.0;
+    this.sourceId = '';
+    this.entryId = '';
+    this.entry = null;
+    this.key = '';
+    this.stamp = 0;
+  }
+}
+
+class PaintItem {
+  constructor() {
+    this.record = null;
+    this.placement = null;
+    this.temporalAlpha = 1.0;
+    this.selected = false;
+    this.lane = 0;
+    this.zIndex = 0;
+    this.key = '';
+    this.collisionHidden = false;
+    this.yieldAlpha = 1.0;
+    this.stamp = 0;
+  }
+}
+
+class DistanceOptions {
+  constructor() {
+    this.minDistance = 0.0;
+    this.maxDistance = Number.POSITIVE_INFINITY;
+    this.fadeStartRatio = 0.7;
+  }
+}
+
+class AltitudeOptions {
+  constructor() {
+    this.minAltitude = Number.NEGATIVE_INFINITY;
+    this.fadeStart = Number.POSITIVE_INFINITY;
+    this.fadeEnd = Number.POSITIVE_INFINITY;
+  }
+}
+
+/** Portable detection-bracket hook: `fn(sourceId, entryId, out)` fills `{ halfW, halfH, side, rect }`. */
+let _protectedBracketLookup = null;
+const _bracketProbeRect = { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
+const _bracketProbe = {
+  halfW: 0.0,
+  halfH: 0.0,
+  side: '',
+  rect: _bracketProbeRect,
+};
+const _morphPaintPlacement = createOverlayPlacement();
+const _solveOptions = {
+  capacity: 0,
+  demandByLayer: null,
+  limitsByLayer: null,
+  obstacles: null,
+  obstacleCount: 0,
+  incumbentOverlap: 'yield',
+  now: 0,
+  collectDiagnostics: false,
+};
+let _activeMorphCount = 0;
 /** Column-major projection × view, this frame. */
 const _scratchViewProjection = new Float64Array(16);
 const _viewProjectionScalars = {};
@@ -277,6 +379,8 @@ const _customPaintFrame = {
   cameraPosition: null,
   /** The eye's height above the ellipsoid (m), from the camera port's pose. */
   cameraHeight: Number.NaN,
+  /** Camera heading in radians clockwise from north (0 when north-up). */
+  cameraHeading: 0,
   cameraMoveEnd: false,
   cameraTeleported: false,
   occluder: null,
@@ -493,6 +597,15 @@ export function normalizeOverlayEntry(sourceId, entry) {
     cullPosition: snapshotCullPosition(entry),
     variant,
     title: String(entry.title ?? ''),
+    micro: entry.micro != null ? String(entry.micro) : '',
+    meta: entry.meta != null ? String(entry.meta) : '',
+    status: entry.status != null ? String(entry.status) : '',
+    emphasis:
+      entry.emphasis === true
+        ? true
+        : typeof entry.emphasis === 'string'
+          ? entry.emphasis
+          : false,
     details: Array.isArray(entry.details)
       ? entry.details.map((line) => String(line))
       : [],
@@ -577,7 +690,6 @@ export function normalizeOverlayEntry(sourceId, entry) {
         ? entry.contentAlpha
         : clamp01(entry.contentAlpha, 1),
     anchorDot: entry.anchorDot === true,
-    leaderStyle: entry.leaderStyle === 'elbow' ? 'elbow' : 'straight',
     temporalAlpha: clamp01(entry.temporalAlpha, 1),
     gapPx: Number.isFinite(Number(entry.gapPx))
       ? Math.max(0, Number(entry.gapPx))
@@ -656,6 +768,8 @@ export function normalizeOverlayEntry(sourceId, entry) {
     thumbnailRuleHeight: entry.thumbnailRuleHeight,
     thumbnailRadius: entry.thumbnailRadius,
     _overlayTacticalAccentColors: null,
+    _overlayNativeCache: null,
+    _overlayMorphFromRect: false,
     _overlayTrackDisplayTitle: null,
     _overlayTrackDisplayDetail: null,
     _overlayTrackDisplayText: '',
@@ -689,7 +803,7 @@ export function normalizeOverlayEntry(sourceId, entry) {
     Object.prototype.hasOwnProperty.call(normalized.image, 'frame')
       ? normalized.image
       : null;
-  normalized._overlayLayout = {};
+  normalized._overlayLayout = createOverlayLayout();
   return normalized;
 }
 
@@ -1113,6 +1227,47 @@ export function setOverlaySourceVisible(sourceId, visible) {
   if (source.options.visible === next) return;
   source.options.visible = next;
   invalidateHost();
+}
+
+/**
+ * Update one registered source's opacity multiplier in O(1) and trigger a
+ * repaint without re-submitting entries (used by Smart Layers smooth fades).
+ * Only re-solves domains when crossing the zero-opacity visibility boundary.
+ * @param {string} sourceId
+ * @param {number} alpha Clamped to [0, 1].
+ */
+export function setOverlaySourceAlpha(sourceId, alpha) {
+  if (_destroyed) return;
+  const source = getOrCreateSource(sourceId);
+  const next = clamp01(alpha, 1);
+  const prev = source.options.alpha;
+  if (prev === next) return;
+  source.options.alpha = next;
+  invalidateHost({ solve: prev <= 0 !== next <= 0 });
+}
+
+/**
+ * Register a portable lookup hook that supplies the active detection bracket
+ * half-extents and optional last ambient callout rect for a protected entity:
+ * `fn(sourceId, entryId, out)` populates `{ halfW, halfH, side, rect }` (or
+ * returns such an object / truthy) so `worldOverlay` never imports `detection.js`.
+ * @param {((sourceId: string, entryId: string, out: object) => any)|null} fn
+ */
+export function setProtectedBracketLookup(fn) {
+  _protectedBracketLookup = typeof fn === 'function' ? fn : null;
+}
+
+/**
+ * Set the active visual theme palette used by `paintNativeCard` so selected
+ * and tracked cards match `paintDetectionCallout` across all presets.
+ * @param {string|null|undefined} themeName
+ */
+export function setOverlayTheme(themeName) {
+  if (_destroyed) return;
+  const next = String(themeName || 'normal').trim() || 'normal';
+  if (next === getWorldOverlayDrawTheme()) return;
+  setWorldOverlayDrawTheme(next);
+  if (_viewer && overlayHasPaintWork()) invalidateHost({ solve: false });
 }
 
 function updateEntryDiagnostics() {
@@ -1616,6 +1771,20 @@ function refreshUiOccluders(timestamp, force = false) {
           targetRect = _expandedOccluderRect;
         }
       } else if (
+        element.matches?.('#top-center-actions') &&
+        _canvasHeight > 0
+      ) {
+        // Extend the top-center toolbar exclusion up to the top viewport edge
+        // with comfortable horizontal/bottom clearance so orbital satellite and
+        // approach labels never clip above or brush across the circular buttons.
+        const pad = 8;
+        const topEdge = Math.min(rect.top, canvasRect.top);
+        _expandedOccluderRect.left = rect.left - pad;
+        _expandedOccluderRect.top = topEdge;
+        _expandedOccluderRect.width = rect.width + pad * 2;
+        _expandedOccluderRect.height = rect.bottom - topEdge + pad;
+        targetRect = _expandedOccluderRect;
+      } else if (
         element.matches?.('.gev-globe-timeline') &&
         _canvasHeight > 0
       ) {
@@ -1924,6 +2093,9 @@ function prepareCustomPaintFrame(timestamp, keyhole) {
   _customPaintFrame.timestamp = timestamp;
   _customPaintFrame.cameraPosition = _eye;
   _customPaintFrame.cameraHeight = _eyeHeight;
+  _customPaintFrame.cameraHeading = Number.isFinite(pose.heading)
+    ? pose.heading
+    : 0;
   _customPaintFrame.cameraMoveEnd = _pendingCameraMoveEnd;
   _customPaintFrame.cameraTeleported = _cameraTeleported;
   _customPaintFrame.occluder = _occluder;
@@ -1931,6 +2103,44 @@ function prepareCustomPaintFrame(timestamp, keyhole) {
   _customPaintFrame.uiRectCount = _uiOcclusionRects.length;
   _customPaintFrame.layoutRevision = _layoutRevision;
   return viewProjection;
+}
+
+function isNativeCardEntry(entry) {
+  return (
+    entry.variant === 'tracked' ||
+    ((entry.selected || entry.variant === 'selected') &&
+      entry.variant !== 'thumbnail')
+  );
+}
+
+function bracketSideToCorner(side) {
+  if (side === 'TOP' || side === 'above') return 'above';
+  if (side === 'BOTTOM' || side === 'below') return 'below';
+  if (side === 'RIGHT' || side === 'right') return 'right';
+  if (side === 'LEFT' || side === 'left') return 'left';
+  return '';
+}
+
+function probeProtectedBracket(sourceId, entryId) {
+  if (!_protectedBracketLookup) return null;
+  _bracketProbe.halfW = 0.0;
+  _bracketProbe.halfH = 0.0;
+  _bracketProbe.side = '';
+  _bracketProbe.rect = _bracketProbeRect;
+  _bracketProbeRect.x = 0.0;
+  _bracketProbeRect.y = 0.0;
+  _bracketProbeRect.w = 0.0;
+  _bracketProbeRect.h = 0.0;
+  let result;
+  try {
+    result = _protectedBracketLookup(sourceId, entryId, _bracketProbe);
+  } catch {
+    return null;
+  }
+  if (!result) return null;
+  const info = typeof result === 'object' ? result : _bracketProbe;
+  if (!(info.halfW > 0) && !(info.halfH > 0)) return null;
+  return info;
 }
 
 function getProjectionRecord(entry) {
@@ -1941,45 +2151,53 @@ function getProjectionRecord(entry) {
       key: entry._overlayKey,
       entry,
       position: new Position(),
-      screen: { x: 0, y: 0 },
+      screen: new ScreenPoint(),
       layout: entry._overlayLayout,
       placements: [],
       candidate: null,
-      distanceAlpha: 1,
-      paintScale: 1,
-      leaderProgress: 1,
-      contentAlpha: 1,
-      altitudeAlpha: 1,
-      sourceAlpha: 1,
-      yieldAlpha: 1,
-      yieldTarget: 1,
-      yieldStartAlpha: 1,
+      distanceAlpha: 1.0,
+      paintScale: 1.0,
+      leaderProgress: 1.0,
+      contentAlpha: 1.0,
+      altitudeAlpha: 1.0,
+      sourceAlpha: 1.0,
+      yieldAlpha: 1.0,
+      yieldTarget: 1.0,
+      yieldStartAlpha: 1.0,
       yieldChangedAt: Number.NEGATIVE_INFINITY,
       yieldInitialized: false,
       paintedVisible: false,
+      morphStartedAt: Number.NaN,
+      morphHasFromRect: false,
+      morphFromX: 0.0,
+      morphFromY: 0.0,
+      morphFromW: 0.0,
+      morphFromH: 0.0,
       protectedPlacement: null,
-      distanceOptions: {},
-      altitudeOptions: {},
-      placementInput: {},
-      scaledPaintPlacement: { rect: {} },
+      distanceOptions: new DistanceOptions(),
+      altitudeOptions: new AltitudeOptions(),
+      placementInput: new PlacementInput(),
+      scaledPaintPlacement: createOverlayPlacement(),
     };
     record.candidate = {
       key: record.key,
       layerId: entry.source,
       sourceId: entry.id,
       priority: entry.priority,
-      centerDistance: 0,
-      keyholeAlpha: 1,
+      centerDistance: 0.0,
+      keyholeAlpha: 1.0,
       placements: record.placements,
-      screenX: 0,
-      screenY: 0,
+      screenX: 0.0,
+      screenY: 0.0,
       frameStamp: 0,
       paintLane: -1,
       ignoreObstacles: entry.yieldToCards === false,
+      minAnchorSeparationPx: 0.0,
+      stateless: entry.stateless === true,
       // Declared up front so the arbiter's per-solve scalar caches land in
       // stable double fields instead of transitioning the shape every frame.
-      _anchorX: 0,
-      _anchorY: 0,
+      _anchorX: 0.0,
+      _anchorY: 0.0,
       _record: record,
     };
     _records.set(record.key, record);
@@ -2223,29 +2441,89 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
     return null;
 
   measureOverlayEntry(_ctx, entry, record.layout);
-  record.placementInput.anchorX = record.screen.x;
-  record.placementInput.anchorY = record.screen.y;
-  record.placementInput.width = record.layout.w * record.paintScale;
-  record.placementInput.height = record.layout.h * record.paintScale;
-  record.placementInput.viewportWidth = _canvasWidth;
-  record.placementInput.viewportHeight = _canvasHeight;
-  if (entry.anchorRadiusPx > 0) {
+  const input = record.placementInput;
+  input.anchorX = record.screen.x;
+  input.anchorY = record.screen.y;
+  input.width = record.layout.w * record.paintScale;
+  input.height = record.layout.h * record.paintScale;
+  input.viewportWidth = _canvasWidth;
+  input.viewportHeight = _canvasHeight;
+  let preferred = entry.placement;
+  const nativeCard = isProtected(entry) && isNativeCardEntry(entry);
+  if (!nativeCard && !Number.isNaN(record.morphStartedAt)) {
+    record.morphStartedAt = Number.NaN;
+    record.morphHasFromRect = false;
+  }
+  const bracket = nativeCard
+    ? probeProtectedBracket(entry.source, entry.id)
+    : null;
+  if (bracket) {
+    const halfW = bracket.halfW > 0 ? bracket.halfW : bracket.halfH;
+    const halfH = bracket.halfH > 0 ? bracket.halfH : bracket.halfW;
+    const tick = NATIVE_CARD_STYLE.tickGapPx;
+    input.gap = halfH + tick;
+    input.gapY = halfH + tick;
+    input.gapX = halfW + tick;
+    input.leaderOffset = halfH;
+    input.leaderOffsetY = halfH;
+    input.leaderOffsetX = halfW;
+    if (preferred === 'auto' && bracket.side) {
+      const sideCorner = bracketSideToCorner(bracket.side);
+      if (
+        sideCorner &&
+        (!entry.verticalOnly ||
+          sideCorner === 'above' ||
+          sideCorner === 'below')
+      ) {
+        preferred = sideCorner;
+      }
+    }
+    if (
+      Number.isNaN(record.morphStartedAt) &&
+      bracket.rect &&
+      bracket.rect.w > 0 &&
+      bracket.rect.h > 0 &&
+      Number.isFinite(bracket.rect.x) &&
+      Number.isFinite(bracket.rect.y)
+    ) {
+      record.morphHasFromRect = true;
+      record.morphFromX = bracket.rect.x;
+      record.morphFromY = bracket.rect.y;
+      record.morphFromW = bracket.rect.w;
+      record.morphFromH = bracket.rect.h;
+    }
+  } else if (entry.anchorRadiusPx > 0) {
     const anchorScale = entry.anchorRadiusScale
       ? distanceScale(distance, entry.anchorRadiusScale)
       : 1;
     const anchorRadius = entry.anchorRadiusPx * anchorScale;
-    record.placementInput.gap =
-      anchorRadius +
-      Math.max(entry.minAnchorGapPx, anchorRadius + entry.anchorGapPaddingPx);
-    record.placementInput.leaderOffset = anchorRadius;
+    const clearance = nativeCard
+      ? Math.max(
+          entry.minAnchorGapPx,
+          entry.anchorGapPaddingPx > 0
+            ? entry.anchorGapPaddingPx
+            : NATIVE_CARD_STYLE.tickGapPx,
+        )
+      : Math.max(entry.minAnchorGapPx, anchorRadius + entry.anchorGapPaddingPx);
+    const gap = anchorRadius + clearance;
+    input.gap = gap;
+    input.gapX = gap;
+    input.gapY = gap;
+    input.leaderOffset = anchorRadius;
+    input.leaderOffsetX = anchorRadius;
+    input.leaderOffsetY = anchorRadius;
   } else {
-    record.placementInput.gap = entry.gapPx;
-    record.placementInput.leaderOffset = entry.leaderOffsetPx;
+    input.gap = entry.gapPx;
+    input.gapX = entry.gapPx;
+    input.gapY = entry.gapPx;
+    input.leaderOffset = entry.leaderOffsetPx;
+    input.leaderOffsetX = entry.leaderOffsetPx;
+    input.leaderOffsetY = entry.leaderOffsetPx;
   }
-  record.placementInput.preferred = entry.placement;
-  record.placementInput.verticalOnly = entry.verticalOnly;
-  record.placementInput.viewportMargin = entry.viewportMargin;
-  placementVariants(record.placementInput, record.placements);
+  input.preferred = preferred;
+  input.verticalOnly = entry.verticalOnly;
+  input.viewportMargin = entry.viewportMargin;
+  placementVariants(input, record.placements);
   // UI exclusion is a PREFERENCE for chrome that composites ABOVE the host, and
   // a HARD VETO for chrome that composites below it.
   //
@@ -2287,8 +2565,6 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
   }
   if (record.placements.length === 0) return null;
   let centerDistance = Number.POSITIVE_INFINITY;
-  let closestCenterX = 0;
-  let closestCenterY = 0;
   for (let i = 0; i < record.placements.length; i++) {
     const placement = record.placements[i];
     // `Math.hypot` is variadic and allocates per call; screen-space offsets
@@ -2298,19 +2574,35 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
     const distanceFromCenter = Math.sqrt(dx * dx + dy * dy);
     if (distanceFromCenter < centerDistance) {
       centerDistance = distanceFromCenter;
-      closestCenterX = placement.centerX;
-      closestCenterY = placement.centerY;
     }
   }
   // Shared keyhole alpha is radial and monotonic, so the closest surviving
-  // placement is exactly the maximum-alpha placement. Evaluate the shared
-  // helper once, then evaluate the final chosen rectangle again at paint.
-  record.candidate.keyholeAlpha =
-    entry.edgeFade === 'keyhole'
-      ? centerDistance <= keyhole.radius
-        ? 1
-        : keyholeLabelAlphaFromGeometry(closestCenterX, closestCenterY, keyhole)
-      : 1;
+  // placement is exactly the maximum-alpha placement. Evaluate inline without
+  // `Math.hypot` or cross-module double boxing, then re-evaluate at paint.
+  let keyholeAlpha = 1;
+  if (entry.edgeFade === 'keyhole') {
+    const radius = keyhole.radius;
+    if (!(radius > 0) || !Number.isFinite(centerDistance)) {
+      keyholeAlpha = 0;
+    } else if (centerDistance > radius) {
+      const feather = keyhole.featherPx;
+      const outside = Number.isFinite(_keyholeOutsideOpacity)
+        ? _keyholeOutsideOpacity
+        : 0;
+      if (!(feather > 0) || centerDistance >= radius + feather) {
+        keyholeAlpha = outside;
+      } else {
+        const progress = (centerDistance - radius) / feather;
+        keyholeAlpha =
+          progress <= 0
+            ? 1
+            : progress >= 1
+              ? outside
+              : 1 - (1 - outside) * progress;
+      }
+    }
+  }
+  record.candidate.keyholeAlpha = keyholeAlpha;
   record.candidate.centerDistance = centerDistance;
   // Anchor separation is authored in unscaled CSS px; the shipped pass scaled it
   // with the card, so a zoomed-out (smaller) card needs proportionally less room.
@@ -2498,7 +2790,8 @@ function collectFrameCandidates(keyhole, viewProjection) {
 function addPaintItem(record, placement, temporalAlpha, selected) {
   if (!record || !placement) return;
   const item =
-    _paintItemPool[_paintCount] || (_paintItemPool[_paintCount] = {});
+    _paintItemPool[_paintCount] ||
+    (_paintItemPool[_paintCount] = new PaintItem());
   item.record = record;
   item.placement = placement;
   item.temporalAlpha = temporalAlpha;
@@ -2694,18 +2987,20 @@ function solveDomains(timestamp, keyhole) {
         }
       }
       const started = nowMs();
-      domain.arbiter.solve(domain.candidates, {
-        capacity: Math.min(domain.capacity, domain.candidates.length),
-        demandByLayer: domain.demandBySource,
-        limitsByLayer: domain.limitsBySource,
-        obstacles: boxCount > 0 ? _domainObstacles : null,
-        obstacleCount: boxCount,
-        incumbentOverlap: 'yield',
-        now: timestamp,
-        // The host publishes its own pooled counters below, so duplicating a
-        // per-layer diagnostic object in the arbiter adds no observable data.
-        collectDiagnostics: false,
-      });
+      _solveOptions.capacity = Math.min(
+        domain.capacity,
+        domain.candidates.length,
+      );
+      _solveOptions.demandByLayer = domain.demandBySource;
+      _solveOptions.limitsByLayer = domain.limitsBySource;
+      _solveOptions.obstacles = boxCount > 0 ? _domainObstacles : null;
+      _solveOptions.obstacleCount = boxCount;
+      _solveOptions.incumbentOverlap = 'yield';
+      _solveOptions.now = timestamp;
+      // The host publishes its own pooled counters below, so duplicating a
+      // per-layer diagnostic object in the arbiter adds no observable data.
+      _solveOptions.collectDiagnostics = false;
+      domain.arbiter.solve(domain.candidates, _solveOptions);
       solveMs += nowMs() - started;
       domain.lastSolveAt = timestamp;
       domain.lastObstacleCount = obsCount;
@@ -2818,7 +3113,8 @@ function solveDomains(timestamp, keyhole) {
 function publishPaintRect(item) {
   const { record, placement } = item;
   const rect =
-    _paintRectPool[_paintRectCount] || (_paintRectPool[_paintRectCount] = {});
+    _paintRectPool[_paintRectCount] ||
+    (_paintRectPool[_paintRectCount] = new PaintRect());
   _paintRectCount++;
   rect.anchorX = placement.anchorX;
   rect.anchorY = placement.anchorY;
@@ -2875,6 +3171,21 @@ export function activateWorldOverlayAction(owner, key) {
 /** Keep a stable, bounded accessible mirror of currently painted actions. */
 function syncAccessibleActions() {
   if (!_actions) return;
+  let hasAccessible = false;
+  for (let i = _hitRectCount - 1; i >= 0; i--) {
+    const entry = _hitRects[i].entry;
+    if (entry?.accessibilityLabel && typeof entry.activate === 'function') {
+      hasAccessible = true;
+      break;
+    }
+  }
+  if (!hasAccessible) {
+    if (_accessibleActivatorByKey.size > 0) _accessibleActivatorByKey.clear();
+    if (_accessibilitySignature === '') return;
+    _accessibilitySignature = '';
+    presentActions({ ..._actions, items: [] });
+    return;
+  }
   _accessibleActivatorByKey.clear();
   const items = [];
   for (let i = _hitRectCount - 1; i >= 0; i--) {
@@ -2939,19 +3250,30 @@ function paintCustomLane(lane) {
 /** Keyhole edge fade of one placed entry (1 for entries that do not fade). */
 function entryKeyholeAlpha(entry, placement, keyhole) {
   if (entry.edgeFade !== 'keyhole') return 1;
-  const keyholeX = placement.centerX - keyhole.centerX;
-  const keyholeY = placement.centerY - keyhole.centerY;
-  return keyholeX * keyholeX + keyholeY * keyholeY <=
-    keyhole.radius * keyhole.radius
+  const cx = placement.centerX;
+  const cy = placement.centerY;
+  const radius = keyhole ? keyhole.radius : 0;
+  if (!(radius > 0) || !Number.isFinite(cx) || !Number.isFinite(cy)) return 0;
+  const keyholeX = cx - keyhole.centerX;
+  const keyholeY = cy - keyhole.centerY;
+  const distSq = keyholeX * keyholeX + keyholeY * keyholeY;
+  if (distSq <= radius * radius) return 1;
+  const outside = Number.isFinite(_keyholeOutsideOpacity)
+    ? _keyholeOutsideOpacity
+    : 0;
+  const feather = keyhole.featherPx;
+  if (!(feather > 0)) return outside;
+  const dist = Math.sqrt(distSq);
+  if (dist >= radius + feather) return outside;
+  const progress = (dist - radius) / feather;
+  return progress <= 0
     ? 1
-    : keyholeLabelAlphaFromGeometry(
-        placement.centerX,
-        placement.centerY,
-        keyhole,
-      );
+    : progress >= 1
+      ? outside
+      : 1 - (1 - outside) * progress;
 }
 
-function paintEntryItem(item, keyhole, sonar) {
+function paintEntryItem(item, keyhole, sonar, timestamp) {
   if (item.collisionHidden || item.yieldAlpha <= 0.001) return;
   const { record, placement } = item;
   const entry = record.entry;
@@ -2969,23 +3291,106 @@ function paintEntryItem(item, keyhole, sonar) {
     (sonar ? sonar.label(sonar.at(placement.anchorX, placement.anchorY)) : 1);
   if (finalAlpha <= 0.001) return;
   record.paintedVisible = true;
+  let morphProgress = 1;
+  let detailAlpha = 1;
+  let activePlacement = placement;
+  let morphFromRectActive = false;
+  if (
+    isProtected(entry) &&
+    isNativeCardEntry(entry) &&
+    !(entry.leaderAnimationMs > 0)
+  ) {
+    if (Number.isNaN(record.morphStartedAt)) {
+      record.morphStartedAt = timestamp;
+    }
+    const elapsed = Math.max(0, timestamp - record.morphStartedAt);
+    const morphDuration = NATIVE_CARD_STYLE.morphDurationMs;
+    const fadeStart = NATIVE_CARD_STYLE.detailFadeStartMs;
+    const fadeEnd = NATIVE_CARD_STYLE.detailFadeEndMs;
+    if (elapsed < morphDuration) {
+      const linear = elapsed / morphDuration;
+      const inv = 1 - linear;
+      morphProgress = 1 - inv * inv * inv;
+    }
+    if (elapsed < fadeEnd) {
+      detailAlpha =
+        elapsed <= fadeStart
+          ? 0
+          : (elapsed - fadeStart) / Math.max(1, fadeEnd - fadeStart);
+      _activeMorphCount++;
+    }
+    if (morphProgress < 1 && record.morphHasFromRect) {
+      const toRect = placement.rect;
+      const rx =
+        record.morphFromX + (toRect.x - record.morphFromX) * morphProgress;
+      const ry =
+        record.morphFromY + (toRect.y - record.morphFromY) * morphProgress;
+      const rw =
+        record.morphFromW + (toRect.w - record.morphFromW) * morphProgress;
+      const rh =
+        record.morphFromH + (toRect.h - record.morphFromH) * morphProgress;
+      _morphPaintPlacement.corner = placement.corner;
+      _morphPaintPlacement.rect.x = rx;
+      _morphPaintPlacement.rect.y = ry;
+      _morphPaintPlacement.rect.w = rw;
+      _morphPaintPlacement.rect.h = rh;
+      _morphPaintPlacement.centerX = rx + rw * 0.5;
+      _morphPaintPlacement.centerY = ry + rh * 0.5;
+      _morphPaintPlacement.anchorX = placement.anchorX;
+      _morphPaintPlacement.anchorY = placement.anchorY;
+      _morphPaintPlacement.leadFromX = placement.leadFromX;
+      _morphPaintPlacement.leadFromY = placement.leadFromY;
+      _morphPaintPlacement.leaderOffset = placement.leaderOffset;
+      _morphPaintPlacement.paintScale = placement.paintScale;
+      if (placement.corner === 'above') {
+        _morphPaintPlacement.leadToX = Math.max(
+          rx + 6,
+          Math.min(rx + rw - 6, placement.anchorX),
+        );
+        _morphPaintPlacement.leadToY = ry + rh;
+      } else if (placement.corner === 'below') {
+        _morphPaintPlacement.leadToX = Math.max(
+          rx + 6,
+          Math.min(rx + rw - 6, placement.anchorX),
+        );
+        _morphPaintPlacement.leadToY = ry;
+      } else if (placement.corner === 'right') {
+        _morphPaintPlacement.leadToX = rx;
+        _morphPaintPlacement.leadToY = Math.max(
+          ry + 6,
+          Math.min(ry + rh - 6, placement.anchorY),
+        );
+      } else {
+        _morphPaintPlacement.leadToX = rx + rw;
+        _morphPaintPlacement.leadToY = Math.max(
+          ry + 6,
+          Math.min(ry + rh - 6, placement.anchorY),
+        );
+      }
+      activePlacement = _morphPaintPlacement;
+      morphFromRectActive = true;
+    }
+  }
+  if (morphFromRectActive) entry._overlayMorphFromRect = true;
   if (record.paintScale === 1) {
     paintOverlayEntry(
       _ctx,
       entry,
-      placement,
+      activePlacement,
       finalAlpha,
       record.leaderProgress,
       record.contentAlpha,
+      morphProgress,
+      detailAlpha,
     );
   } else {
     const scaled = localizeScaledPlacement(
-      placement,
+      activePlacement,
       record.paintScale,
       record.scaledPaintPlacement,
     );
     _ctx.save();
-    _ctx.translate(placement.rect.x, placement.rect.y);
+    _ctx.translate(activePlacement.rect.x, activePlacement.rect.y);
     _ctx.scale(record.paintScale, record.paintScale);
     paintOverlayEntry(
       _ctx,
@@ -2994,9 +3399,12 @@ function paintEntryItem(item, keyhole, sonar) {
       finalAlpha,
       record.leaderProgress,
       record.contentAlpha,
+      morphProgress,
+      detailAlpha,
     );
     _ctx.restore();
   }
+  if (morphFromRectActive) entry._overlayMorphFromRect = false;
   publishPaintRect(item);
   if (_paintedBySource[entry.source] === undefined) {
     _paintedBySource[entry.source] = 0;
@@ -3271,6 +3679,7 @@ function paintFrame(keyhole, timestamp) {
     clearCanvas(false, true);
   _paintRectCount = 0;
   _hitRectCount = 0;
+  _activeMorphCount = 0;
   declutterYieldingEntries(timestamp, keyhole);
   sortPooledRange(_paintQueue, _paintCount, comparePaintItems);
   // The shared canvas is not clipped either. Cards already avoid solid chrome
@@ -3283,7 +3692,7 @@ function paintFrame(keyhole, timestamp) {
     // retains its former z5 position below every ordinary host entry at z6.
     paintCustomLane(lane);
     while (itemIndex < _paintCount && _paintQueue[itemIndex].lane === lane) {
-      paintEntryItem(_paintQueue[itemIndex], keyhole, sonar);
+      paintEntryItem(_paintQueue[itemIndex], keyhole, sonar, timestamp);
       itemIndex++;
     }
   }
@@ -3400,7 +3809,9 @@ function drawWorldOverlay() {
     }, CYBER_SONAR_RENDER_INTERVAL_MS);
   }
   const animationsRemaining =
-    activeFadeCount(timestamp) + activeLeaderAnimationCount(timestamp);
+    activeFadeCount(timestamp) +
+    activeLeaderAnimationCount(timestamp) +
+    _activeMorphCount;
   if (animationsRemaining > 0) requestOverlayRender();
   if (Number.isFinite(_nextDomainCooldownAt)) {
     scheduleOverlayCooldownRetry(_nextDomainCooldownAt, timestamp);
@@ -3444,6 +3855,19 @@ export function initWorldOverlay(viewer) {
     invalidateHost();
   };
   window.addEventListener('gev:cockpit-mode-changed', _cockpitModeHandler);
+  const initialStyle = document?.documentElement?.dataset?.gevStyle;
+  if (initialStyle) setWorldOverlayDrawTheme(initialStyle);
+  _cockpitVisionActive = false;
+  _styleChangeHandler = (event) => {
+    if (_cockpitVisionActive) return;
+    setOverlayTheme(event?.detail?.style || 'normal');
+  };
+  _visionChangeHandler = (event) => {
+    _cockpitVisionActive = event?.detail?.cockpit === true;
+    setOverlayTheme(event?.detail?.style || 'normal');
+  };
+  window.addEventListener('gev:style-change', _styleChangeHandler);
+  window.addEventListener('gev:vision-change', _visionChangeHandler);
   _removePostRender = frame.on('postRender', () => drawWorldOverlay());
   // Click handlers read the card painted on top through the pick registry.
   setClickCardHitTest(hitTestWorldOverlay);
@@ -3488,6 +3912,22 @@ export function destroyWorldOverlay() {
     window.removeEventListener('gev:cockpit-mode-changed', _cockpitModeHandler);
   }
   _cockpitModeHandler = null;
+  if (_styleChangeHandler && typeof window !== 'undefined') {
+    window.removeEventListener('gev:style-change', _styleChangeHandler);
+  }
+  _styleChangeHandler = null;
+  if (_visionChangeHandler && typeof window !== 'undefined') {
+    window.removeEventListener('gev:vision-change', _visionChangeHandler);
+  }
+  _visionChangeHandler = null;
+  _cockpitVisionActive = false;
+  _protectedBracketLookup = null;
+  _activeMorphCount = 0;
+  _solveOptions.demandByLayer = null;
+  _solveOptions.limitsByLayer = null;
+  _solveOptions.obstacles = null;
+  _solveOptions.obstacleCount = 0;
+  setWorldOverlayDrawTheme('normal');
   if (_windowResizeHandler && typeof window !== 'undefined') {
     window.removeEventListener('resize', _windowResizeHandler);
   }

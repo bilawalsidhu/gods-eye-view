@@ -1,4 +1,5 @@
 import { distance } from '../../geo/vector.js';
+import { findCamera } from '../../render/rendererOf.js';
 import { t, msg } from '../../i18n/index.js';
 import { vesselCockpitInfo } from './cockpitSubject.js';
 import { vesselTypeCss } from '../../data/vesselLabels.js';
@@ -67,15 +68,22 @@ export function createQueries({
   /** Each vessel's detection object, reused while its record is. */
   const detectionObjects = new WeakMap();
 
+  function readCameraPosition() {
+    if (!state.viewer) return null;
+    const cam = findCamera(state.viewer);
+    return cam?.pose?.()?.position ?? cam?.position ?? null;
+  }
+
   /**
    * A vessel's detection object where it is drawn now (its icon, or its
    * model on the water), or null when it is not drawn: past the horizon, not
    * there yet at the time drawn, or the ship the bridge camera rides with
    * its icon hidden (drawn as its model, it still counts).
    * @param {Object} record
+   * @param {{x: number, y: number, z: number}|null} [camPos]
    * @returns {Object|null}
    */
-  function detectableObject(record) {
+  function detectableObject(record, camPos = undefined) {
     const visual = components.rendering.getVisual(record);
     if (!visual.visible) return null;
     if (
@@ -99,8 +107,19 @@ export function createQueries({
       };
       detectionObjects.set(record, object);
     }
+    const eyePos = camPos === undefined ? readCameraPosition() : camPos;
+    const rangeM = eyePos ? distance(eyePos, position) : NaN;
+    const iconPx = components.rendering.drawnIconPx?.(record, rangeM) ?? 16;
+    const bracketHalf = Math.max(5, Math.ceil(iconPx / 2) + 2);
     object.position = position;
+    object.bracketHalfWidth = bracketHalf;
+    object.bracketHalfHeight = bracketHalf;
     object.skipLabel = record === state.selectedRecord;
+    object.headingDeg = Number.isFinite(record.course)
+      ? record.course
+      : Number.isFinite(record.heading)
+        ? record.heading
+        : Number.NaN;
     // Text is rebuilt only when what it shows changes in place.
     const name = record.name || record.mmsi || 'VESSEL';
     if (object.id !== name) object.id = name;
@@ -773,10 +792,24 @@ export function createQueries({
      * @param {number} [options.seed] - Seed offset for stride sampling.
      * @returns {Array<{position: {x: number, y: number, z: number}, id: string, type: string, skipLabel: boolean, cardSourceId: string, cardEntryId: string}>}
      */
+    getDetectableObjectById(id) {
+      if (!state.feed.enabled || !state.icons?.show || id == null) return null;
+      const record = state.records.byId?.get(id);
+      return record ? detectableObject(record) : null;
+    },
+
+    getTrackedDetectableObject() {
+      if (!state.feed.enabled || !state.icons?.show || !state.selectedRecord)
+        return null;
+      return detectableObject(state.selectedRecord);
+    },
+
     getDetectableObjects(options = {}) {
-      if (!state.feed.enabled || !state.icons?.show) return [];
+      const result = (state._detectionResult ??= []);
+      result.length = 0;
+      if (!state.feed.enabled || !state.icons?.show) return result;
       const records = state.records.all;
-      if (!Array.isArray(records) || !records.length) return [];
+      if (!Array.isArray(records) || !records.length) return result;
 
       const maxCount = Number.isFinite(options.maxCount)
         ? Math.max(1, Math.floor(options.maxCount))
@@ -786,16 +819,18 @@ export function createQueries({
       const stride = Math.max(1, Math.ceil(records.length / maxCount));
       const start = seed % stride;
 
+      const camPos = readCameraPosition();
       const selected = state.selectedRecord;
-      const result = [];
-      const selectedObject = selected ? detectableObject(selected) : null;
+      const selectedObject = selected
+        ? detectableObject(selected, camPos)
+        : null;
       if (selectedObject) result.push(selectedObject);
       for (let idx = 0; idx < records.length; idx += 1) {
         if (result.length >= maxCount) break;
         if ((idx - start) % stride !== 0) continue;
         const record = records[idx];
         if (record === selected) continue;
-        const object = detectableObject(record);
+        const object = detectableObject(record, camPos);
         if (object) result.push(object);
       }
       return result;

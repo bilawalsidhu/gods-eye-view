@@ -95,15 +95,24 @@ export function allocateLayerQuotasInto(
 
   // Floor: ELASTIC gives every active layer an equal share floor regardless of
   // altitude weight (unused slots still lend in descending weight order);
-  // WEIGHTED gates the floor by altitude relevance (w >= 0.5 vs min(demand, 1)).
+  // WEIGHTED ramps smoothly across w in [0.25, 0.75] (eliminating the abrupt
+  // multi-slot jump at w = 0.5 during zoom).
   const inRegimeFloor = Math.max(1, Math.round((0.5 * capacity) / idCount));
   let floorSum = 0;
   for (let i = 0; i < idCount; i++) {
     const entry = priorityOrder[i];
-    const want =
-      strategy === ALLOCATION_ELASTIC || entry.semanticWeight >= 0.5
-        ? Math.min(entry.count, inRegimeFloor)
-        : Math.min(entry.count, 1);
+    let want;
+    if (strategy === ALLOCATION_ELASTIC) {
+      want = Math.min(entry.count, inRegimeFloor);
+    } else if (entry.semanticWeight >= 0.75) {
+      want = Math.min(entry.count, inRegimeFloor);
+    } else if (entry.semanticWeight <= 0.25) {
+      want = Math.min(entry.count, 1);
+    } else {
+      const t = (entry.semanticWeight - 0.25) / 0.5;
+      const smoothFloor = Math.max(1, Math.round(1 + (inRegimeFloor - 1) * t));
+      want = Math.min(entry.count, smoothFloor);
+    }
     entry.floor = want;
     floorSum += want;
   }
@@ -329,9 +338,17 @@ export class SpatialHash {
    */
   _cellKey(x, y) {
     const cx =
-      Math.max(-CELL_ORIGIN, Math.min(CELL_ORIGIN - 1, x)) + CELL_ORIGIN;
+      (x < -CELL_ORIGIN
+        ? -CELL_ORIGIN
+        : x > CELL_ORIGIN - 1
+          ? CELL_ORIGIN - 1
+          : x) + CELL_ORIGIN;
     const cy =
-      Math.max(-CELL_ORIGIN, Math.min(CELL_ORIGIN - 1, y)) + CELL_ORIGIN;
+      (y < -CELL_ORIGIN
+        ? -CELL_ORIGIN
+        : y > CELL_ORIGIN - 1
+          ? CELL_ORIGIN - 1
+          : y) + CELL_ORIGIN;
     // Both coordinates occupy 14 bits. Bit-packing forces the lookup key to a
     // Smi; arithmetic multiplication materializes a boxed double at each
     // spatial-hash get/add on this hot solve path.
@@ -340,10 +357,13 @@ export class SpatialHash {
 
   collides(rect, padding = 4) {
     const size = this.cellSize;
-    const x1 = Math.floor((rect.x + rect.w) / size);
-    const y1 = Math.floor((rect.y + rect.h) / size);
-    for (let y = Math.floor(rect.y / size); y <= y1; y++) {
-      for (let x = Math.floor(rect.x / size); x <= x1; x++) {
+    const pad = padding > 0 ? padding : 0;
+    const x0 = Math.floor((rect.x - pad) / size);
+    const y0 = Math.floor((rect.y - pad) / size);
+    const x1 = Math.floor((rect.x + rect.w + pad) / size);
+    const y1 = Math.floor((rect.y + rect.h + pad) / size);
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
         const bucket = this.cells.get(this._cellKey(x, y));
         if (!bucket || bucket.generation !== this.generation) continue;
         for (let i = 0; i < bucket.count; i++) {
@@ -484,6 +504,172 @@ export class SpatialHash {
     }
     return false;
   }
+
+  /** Test whether a screen-space segment intersects any stored rectangle. */
+  collidesSegment(x1, y1, x2, y2, padding = 0) {
+    const size = this.cellSize;
+    const minX = (x1 < x2 ? x1 : x2) - padding;
+    const maxX = (x1 > x2 ? x1 : x2) + padding;
+    const minY = (y1 < y2 ? y1 : y2) - padding;
+    const maxY = (y1 > y2 ? y1 : y2) + padding;
+    const cx0 = Math.floor(minX / size);
+    const cy0 = Math.floor(minY / size);
+    const cx1 = Math.floor(maxX / size);
+    const cy1 = Math.floor(maxY / size);
+    for (let y = cy0; y <= cy1; y++) {
+      for (let x = cx0; x <= cx1; x++) {
+        const bucket = this.cells.get(this._cellKey(x, y));
+        if (!bucket || bucket.generation !== this.generation) continue;
+        for (let i = 0; i < bucket.count; i++) {
+          if (segmentIntersectsRect(x1, y1, x2, y2, bucket.rects[i], padding)) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Accumulate the inverse-distance-weighted unit direction toward nearby
+   * entries within `radiusPx` of `(cx, cy)`, excluding `(excludeA, excludeB)`.
+   * Deduplicates multi-cell entries via center-cell ownership (zero allocations).
+   */
+  neighborVectorExcludingOwner(cx, cy, radiusPx, excludeA, excludeB, out) {
+    out.dx = 0;
+    out.dy = 0;
+    out.magnitude = 0;
+    out.count = 0;
+    const invSize = 1 / this.cellSize;
+    const invRadius = 1 / radiusPx;
+    const r2 = radiusPx * radiusPx;
+    const x0 = Math.floor((cx - radiusPx) * invSize);
+    const y0 = Math.floor((cy - radiusPx) * invSize);
+    const x1 = Math.floor((cx + radiusPx) * invSize);
+    const y1 = Math.floor((cy + radiusPx) * invSize);
+    const hasExclude = excludeA !== '' && excludeA != null;
+    let sumX = 0;
+    let sumY = 0;
+    let count = 0;
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const bucket = this.cells.get(this._cellKey(x, y));
+        if (!bucket || bucket.generation !== this.generation) continue;
+        const tagsA = bucket.tagsA;
+        const tagsB = bucket.tagsB;
+        const rects = bucket.rects;
+        for (let i = 0; i < bucket.count; i++) {
+          if (
+            hasExclude &&
+            tagsA &&
+            tagsA[i] === excludeA &&
+            tagsB[i] === excludeB
+          ) {
+            continue;
+          }
+          const r = rects[i];
+          const rcx = r.x + r.w * 0.5;
+          const rcy = r.y + r.h * 0.5;
+          if (
+            Math.floor(rcx * invSize) !== x ||
+            Math.floor(rcy * invSize) !== y
+          ) {
+            continue;
+          }
+          const dx = rcx - cx;
+          const dy = rcy - cy;
+          const d2 = dx * dx + dy * dy;
+          if (d2 <= 1 || d2 > r2) continue;
+          const d = Math.sqrt(d2);
+          // Smooth quadratic falloff `(1 - d/R)^2` avoids cliff jumps at the
+          // outer radius and preserves true magnitude so cancelling neighbors
+          // never normalize a 1 px residual into a full-strength 180° flip.
+          const falloff = 1 - d * invRadius;
+          const weight = (falloff * falloff) / d;
+          sumX += dx * weight;
+          sumY += dy * weight;
+          count++;
+        }
+      }
+    }
+    if (count > 0) {
+      const len = Math.sqrt(sumX * sumX + sumY * sumY);
+      if (len > 0.04) {
+        out.dx = sumX / len;
+        out.dy = sumY / len;
+        out.magnitude = len < 1 ? len : 1;
+        out.count = count;
+      }
+    }
+    return out;
+  }
+}
+
+/** Zero-allocation Liang-Barsky segment vs. padded AABB intersection test. */
+function segmentIntersectsRect(x1, y1, x2, y2, rect, pad = 0) {
+  const minX = rect.x - pad;
+  const maxX = rect.x + rect.w + pad;
+  const minY = rect.y - pad;
+  const maxY = rect.y + rect.h + pad;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  let t0 = 0;
+  let t1 = 1;
+  if (Math.abs(dx) < 1e-9) {
+    if (x1 < minX || x1 > maxX) return false;
+  } else {
+    let tx0 = (minX - x1) / dx;
+    let tx1 = (maxX - x1) / dx;
+    if (tx0 > tx1) {
+      const tmp = tx0;
+      tx0 = tx1;
+      tx1 = tmp;
+    }
+    if (tx0 > t0) t0 = tx0;
+    if (tx1 < t1) t1 = tx1;
+    if (t0 > t1) return false;
+  }
+  if (Math.abs(dy) < 1e-9) {
+    if (y1 < minY || y1 > maxY) return false;
+  } else {
+    let ty0 = (minY - y1) / dy;
+    let ty1 = (maxY - y1) / dy;
+    if (ty0 > ty1) {
+      const tmp = ty0;
+      ty0 = ty1;
+      ty1 = tmp;
+    }
+    if (ty0 > t0) t0 = ty0;
+    if (ty1 < t1) t1 = ty1;
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+/** Test whether `rect` intersects any already-placed leader segment in a flat pool. */
+function leaderListCollidesRect(leaders, count, rect, pad = 1) {
+  if (count <= 0) return false;
+  const minX = rect.x - pad;
+  const maxX = rect.x + rect.w + pad;
+  const minY = rect.y - pad;
+  const maxY = rect.y + rect.h + pad;
+  for (let i = 0; i < count; i++) {
+    const base = i * 4;
+    const x1 = leaders[base];
+    const y1 = leaders[base + 1];
+    const x2 = leaders[base + 2];
+    const y2 = leaders[base + 3];
+    if (
+      (x1 < minX && x2 < minX) ||
+      (x1 > maxX && x2 > maxX) ||
+      (y1 < minY && y2 < minY) ||
+      (y1 > maxY && y2 > maxY)
+    ) {
+      continue;
+    }
+    if (segmentIntersectsRect(x1, y1, x2, y2, rect, pad)) return true;
+  }
+  return false;
 }
 
 // Only the sign of a sort comparator is observed, so every branch returns a
@@ -853,6 +1039,90 @@ function firstOrderedPlacement(
  * Walk the canonical attempt order and return the first placement the spatial
  * hash (and optional higher-tier obstacle hash) accepts.
  */
+/** Zero-allocation 2D segment-vs-segment intersection test (inclusive of touching). */
+function segmentsIntersect(ax1, ay1, ax2, ay2, bx1, by1, bx2, by2) {
+  if (
+    Math.max(ax1, ax2) < Math.min(bx1, bx2) - 1 ||
+    Math.max(bx1, bx2) < Math.min(ax1, ax2) - 1 ||
+    Math.max(ay1, ay2) < Math.min(by1, by2) - 1 ||
+    Math.max(by1, by2) < Math.min(ay1, ay2) - 1
+  ) {
+    return false;
+  }
+  const abx = ax2 - ax1;
+  const aby = ay2 - ay1;
+  const cdx = bx2 - bx1;
+  const cdy = by2 - by1;
+  const d1 = abx * (by1 - ay1) - aby * (bx1 - ax1);
+  const d2 = abx * (by2 - ay1) - aby * (bx2 - ax1);
+  if ((d1 > 0 && d2 > 0) || (d1 < 0 && d2 < 0)) return false;
+  const d3 = cdx * (ay1 - by1) - cdy * (ax1 - bx1);
+  const d4 = cdx * (ay2 - by1) - cdy * (ax2 - bx1);
+  if ((d3 > 0 && d4 > 0) || (d3 < 0 && d4 < 0)) return false;
+  return true;
+}
+
+function leaderPlacementClear(
+  placement,
+  spatial,
+  placedLeaders,
+  placedLeaderCount,
+) {
+  const hasLeader =
+    Number.isFinite(placement.leadFromX) &&
+    Number.isFinite(placement.leadFromY) &&
+    Number.isFinite(placement.leadToX) &&
+    Number.isFinite(placement.leadToY);
+  if (
+    hasLeader &&
+    spatial.collidesSegment(
+      placement.leadFromX,
+      placement.leadFromY,
+      placement.leadToX,
+      placement.leadToY,
+      1,
+    )
+  ) {
+    return false;
+  }
+  if (placedLeaders && placedLeaderCount > 0) {
+    if (
+      leaderListCollidesRect(
+        placedLeaders,
+        placedLeaderCount,
+        placement.rect,
+        1,
+      )
+    ) {
+      return false;
+    }
+    if (hasLeader) {
+      const ax1 = placement.leadFromX;
+      const ay1 = placement.leadFromY;
+      const ax2 = placement.leadToX;
+      const ay2 = placement.leadToY;
+      for (let i = 0; i < placedLeaderCount; i++) {
+        const base = i * 4;
+        if (
+          segmentsIntersect(
+            ax1,
+            ay1,
+            ax2,
+            ay2,
+            placedLeaders[base],
+            placedLeaders[base + 1],
+            placedLeaders[base + 2],
+            placedLeaders[base + 3],
+          )
+        ) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
 function firstFreePlacement(
   candidate,
   stickyCorner,
@@ -892,24 +1162,111 @@ function firstFreePlacement(
   return null;
 }
 
-function radialCandidateCompare(a, b, states, now) {
-  const aState = states.get(a.key);
-  const bState = states.get(b.key);
-  const aPinned =
-    !!aState?.selected &&
-    a.stateless !== true &&
-    now - aState.selectedAt < MIN_LIFETIME_MS;
-  const bPinned =
-    !!bState?.selected &&
-    b.stateless !== true &&
-    now - bState.selectedAt < MIN_LIFETIME_MS;
-  if (aPinned !== bPinned) return aPinned ? -1 : 1;
-  const aIncumbent = !!aState?.selected;
-  const bIncumbent = !!bState?.selected;
-  if (aIncumbent !== bIncumbent) return aIncumbent ? -1 : 1;
+function firstFreePlacementWithLeaders(
+  candidate,
+  stickyCorner,
+  spatial,
+  stickyPadding,
+  cornerLocked,
+  softLocked,
+  obstacleSpatial,
+  candidateLane,
+  placedLeaders,
+  placedLeaderCount,
+) {
+  const placements = candidate?.placements;
+  if (!Array.isArray(placements)) return null;
+  let obstructedSticky = null;
+  if (stickyCorner) {
+    for (let i = 0; i < placements.length; i++) {
+      const placement = placements[i];
+      if (placement?.corner !== stickyCorner || !rectIsFinite(placement.rect))
+        continue;
+      const stickyHardClear =
+        !spatial.collides(placement.rect, stickyPadding) &&
+        (!obstacleSpatial ||
+          !obstacleSpatial.collidesAboveLane(placement.rect, candidateLane, 0));
+      if (!stickyHardClear) break;
+      // An incumbent's sticky side is NEVER evicted by transient leader touches
+      // or by neighbor icons during dwell/motion. Even when unlocked at rest,
+      // an icon-obstructed sticky side only yields if another side is STRICTLY
+      // unobstructed (zero ping-pong inside dense clusters).
+      if (placement.obstructed === true && !softLocked) {
+        obstructedSticky = placement;
+        break;
+      }
+      return placement;
+    }
+    if (obstructedSticky) {
+      for (let i = 0; i < placements.length; i++) {
+        const placement = placements[i];
+        if (!rectIsFinite(placement?.rect)) continue;
+        if (placement.corner === stickyCorner) continue;
+        if (placement.obstructed === true) continue;
+        if (
+          !spatial.collides(placement.rect) &&
+          (!obstacleSpatial ||
+            !obstacleSpatial.collidesAboveLane(
+              placement.rect,
+              candidateLane,
+              0,
+            )) &&
+          leaderPlacementClear(
+            placement,
+            spatial,
+            placedLeaders,
+            placedLeaderCount,
+          )
+        ) {
+          return placement;
+        }
+      }
+      // Every clear alternative also overlaps a neighbor icon or label -> stay put!
+      return obstructedSticky;
+    }
+    if (cornerLocked) return null;
+  }
+  for (let i = 0; i < placements.length; i++) {
+    const placement = placements[i];
+    if (!rectIsFinite(placement?.rect)) continue;
+    if (stickyCorner && placement.corner === stickyCorner) continue;
+    if (
+      !spatial.collides(placement.rect) &&
+      (!obstacleSpatial ||
+        !obstacleSpatial.collidesAboveLane(placement.rect, candidateLane, 0)) &&
+      leaderPlacementClear(placement, spatial, placedLeaders, placedLeaderCount)
+    )
+      return placement;
+  }
+  return null;
+}
+
+function radialCandidateCompare(a, b, states, now, preserveIncumbents = true) {
   const aPriority = Number(a.priority) || 0;
   const bPriority = Number(b.priority) || 0;
+  // Emergencies (130) and active user Spotlights (125) always outrank ordinary
+  // contacts (< 125) regardless of incumbency.
+  const aHero = aPriority >= 125;
+  const bHero = bPriority >= 125;
+  if (aHero !== bHero) return aHero ? -1 : 1;
+  const aState = states.get(a.key);
+  const bState = states.get(b.key);
+  const aIncumbent = preserveIncumbents && !!aState?.selected;
+  const bIncumbent = preserveIncumbents && !!bState?.selected;
+  if (aIncumbent !== bIncumbent) return aIncumbent ? -1 : 1;
   if (aPriority !== bPriority) return bPriority > aPriority ? 1 : -1;
+  // Preserve established placement order between two incumbents of equal
+  // priority so solve-1 radial order never inverts against solve-2+ hash order
+  // and triggers delayed CORNER_DWELL_MS eviction ripples on a parked camera.
+  if (aIncumbent && bIncumbent) {
+    const aRank0 = Number.isFinite(aState.solveRank)
+      ? aState.solveRank
+      : 0x7fffffff;
+    const bRank0 = Number.isFinite(bState.solveRank)
+      ? bState.solveRank
+      : 0x7fffffff;
+    if (aRank0 !== bRank0) return aRank0 < bRank0 ? -1 : 1;
+  }
   const aBand = visibilityBand(a);
   const bBand = visibilityBand(b);
   if (aBand !== bBand) return bBand > aBand ? 1 : -1;
@@ -934,17 +1291,72 @@ function resetLayerBucket(bucket) {
   bucket.count = 0;
 }
 
+/** Compute interruptible temporal alpha for a stateful label entry. */
+function stateTemporalAlpha(state, now) {
+  if (state.stateless) return state.selected ? 1 : 0;
+  if (state.selected) {
+    const startAlpha = Number.isFinite(state.fadeStartAlpha)
+      ? state.fadeStartAlpha
+      : 0;
+    const age = now - state.enterStartedAt;
+    if (age <= 0) return startAlpha;
+    if (age >= FADE_IN_MS) return 1;
+    return startAlpha + (1 - startAlpha) * (age / FADE_IN_MS);
+  }
+  const startAlpha = Number.isFinite(state.fadeStartAlpha)
+    ? state.fadeStartAlpha
+    : 1;
+  const age = now - state.exitStartedAt;
+  if (age <= 0) return startAlpha;
+  if (age >= FADE_OUT_MS) return 0;
+  return startAlpha * (1 - age / FADE_OUT_MS);
+}
+
+/** Find a specific corner's placement if clear of higher-lane hard obstacles. */
+function findStickyClearOfObstacles(
+  candidate,
+  stickyCorner,
+  obstacleSpatial,
+  candidateLane,
+) {
+  const placements = candidate?.placements;
+  if (!stickyCorner || !Array.isArray(placements)) return null;
+  for (let i = 0; i < placements.length; i++) {
+    const placement = placements[i];
+    if (placement?.corner !== stickyCorner || !rectIsFinite(placement.rect))
+      continue;
+    if (
+      obstacleSpatial &&
+      obstacleSpatial.collidesAboveLane(placement.rect, candidateLane, 0)
+    ) {
+      return null;
+    }
+    return placement;
+  }
+  return null;
+}
+
 /**
  * Stable in-place insertion sort over a pooled array prefix. Frame-to-frame the
  * cohort order barely changes, so this beats `Array#sort`, whose TimSort work
  * buffers are re-allocated on every solve.
  */
-function sortCandidateRange(items, count, states, now, radial = false) {
+function sortCandidateRange(
+  items,
+  count,
+  states,
+  now,
+  radial = false,
+  preserveIncumbents = true,
+) {
   const compare = radial ? radialCandidateCompare : candidateCompare;
   for (let i = 1; i < count; i++) {
     const item = items[i];
     let j = i - 1;
-    while (j >= 0 && compare(items[j], item, states, now) > 0) {
+    while (
+      j >= 0 &&
+      compare(items[j], item, states, now, preserveIncumbents) > 0
+    ) {
       items[j + 1] = items[j];
       j--;
     }
@@ -1000,6 +1412,8 @@ export class LabelArbiter {
     this._spatial = new SpatialHash();
     this._obstacleSpatial = new SpatialHash();
     this._hasObstacles = false;
+    this._placedLeaders = new Float64Array(256 * 4);
+    this._placedLeaderCount = 0;
     this.nextCooldownRetryAt = Number.POSITIVE_INFINITY;
     this._queue = new SpatialCandidateQueue();
     // Pooled per-layer interleaved-scheduler arrays (zero per-solve allocs).
@@ -1047,6 +1461,7 @@ export class LabelArbiter {
     this._spatial.clear();
     this._obstacleSpatial.clear();
     this._hasObstacles = false;
+    this._placedLeaderCount = 0;
     this.nextCooldownRetryAt = Number.POSITIVE_INFINITY;
   }
 
@@ -1214,7 +1629,10 @@ export class LabelArbiter {
     const collectDiagnostics = options.collectDiagnostics !== false;
     const radialSpread = options.spread === 'radial';
     const yieldOnOverlap = options.incumbentOverlap === 'yield';
+    const checkLeaders = options.checkLeaders === true;
+    const freezeCorners = options.freezeCorners === true;
     const holdAllIncumbents = options.holdAllIncumbents === true;
+    const holdOnMotionConflict = options.holdOnMotionConflict === true;
     const maxNewAdmissions = Number.isFinite(options.maxNewAdmissions)
       ? Math.max(0, Math.floor(options.maxNewAdmissions))
       : Number.POSITIVE_INFINITY;
@@ -1254,6 +1672,7 @@ export class LabelArbiter {
       bucket.list[bucket.count++] = candidate;
     }
     candidateList.length = candidateCount;
+    const preserveIncumbents = options.preserveIncumbents !== false;
     byLayer.forEach((bucket) => {
       bucket.list.length = bucket.count;
       sortCandidateRange(
@@ -1262,6 +1681,7 @@ export class LabelArbiter {
         this.states,
         now,
         radialSpread,
+        preserveIncumbents,
       );
     });
 
@@ -1317,6 +1737,7 @@ export class LabelArbiter {
     );
     const spatial = this._spatial;
     spatial.reset();
+    this._placedLeaderCount = 0;
     const obstacleSpatial = this._obstacleSpatial;
     let hasObstacles = false;
     if (options.obstacles) {
@@ -1344,11 +1765,12 @@ export class LabelArbiter {
 
     const selectedCandidates = this._selectedCandidates;
     const selectedPlacements = this._selectedPlacements;
+    const selectedMotionYield =
+      this._selectedMotionYield || (this._selectedMotionYield = []);
     let selectedCount = 0;
 
     // Never flush incumbents merely because the active layer set changed:
     // per-layer quotas already drop over-quota incumbents smoothly.
-    const preserveIncumbents = options.preserveIncumbents !== false;
     let spatialQueueBuildCount = 0;
     let spatialQueueNextCount = 0;
 
@@ -1380,15 +1802,28 @@ export class LabelArbiter {
       if (!stateless && !previous?.selected && previous?.cooldownUntil > now) {
         if (
           previous.cooldownUntil < earliestCooldownRejected &&
-          firstFreePlacement(
-            candidate,
-            undefined,
-            spatial,
-            4,
-            false,
-            obsHash,
-            candidateLane,
-          )
+          (checkLeaders
+            ? firstFreePlacementWithLeaders(
+                candidate,
+                undefined,
+                spatial,
+                4,
+                false,
+                true,
+                obsHash,
+                candidateLane,
+                this._placedLeaders,
+                this._placedLeaderCount,
+              )
+            : firstFreePlacement(
+                candidate,
+                undefined,
+                spatial,
+                4,
+                false,
+                obsHash,
+                candidateLane,
+              ))
         ) {
           earliestCooldownRejected = previous.cooldownUntil;
         }
@@ -1396,21 +1831,62 @@ export class LabelArbiter {
       }
       const sticky = stateless ? undefined : previous?.corner;
       const stickyPadding = yieldOnOverlap && isIncumbent ? 0 : 4;
-      const cornerLocked =
+      const dwellLocked =
         yieldOnOverlap &&
         isIncumbent &&
         !!previous &&
         Number.isFinite(previous.cornerChangedAt) &&
         now - previous.cornerChangedAt < CORNER_DWELL_MS;
-      let placement = firstFreePlacement(
-        candidate,
-        sticky,
-        spatial,
-        stickyPadding,
-        cornerLocked,
-        obsHash,
-        candidateLane,
-      );
+      const cornerLocked = dwellLocked || (freezeCorners && isIncumbent);
+      const softLocked =
+        cornerLocked ||
+        (isIncumbent &&
+          !!previous &&
+          Number.isFinite(previous.selectedAt) &&
+          now - previous.selectedAt < CORNER_DWELL_MS);
+      let placement = checkLeaders
+        ? firstFreePlacementWithLeaders(
+            candidate,
+            sticky,
+            spatial,
+            stickyPadding,
+            cornerLocked,
+            softLocked,
+            obsHash,
+            candidateLane,
+            this._placedLeaders,
+            this._placedLeaderCount,
+          )
+        : firstFreePlacement(
+            candidate,
+            sticky,
+            spatial,
+            stickyPadding,
+            cornerLocked,
+            obsHash,
+            candidateLane,
+          );
+      let motionYield = false;
+      if (
+        !placement &&
+        holdOnMotionConflict &&
+        isIncumbent &&
+        sticky &&
+        cornerLocked
+      ) {
+        // Keep ownership of a moving incumbent whose locked corner transiently
+        // grazes a sibling label (soft alpha yield instead of 1.5 s eviction!).
+        const heldSticky = findStickyClearOfObstacles(
+          candidate,
+          sticky,
+          obsHash,
+          candidateLane,
+        );
+        if (heldSticky) {
+          placement = heldSticky;
+          motionYield = true;
+        }
+      }
       if (!placement && allowOverlapFallback && !yieldOnOverlap)
         placement = firstOrderedPlacement(
           candidate,
@@ -1419,10 +1895,33 @@ export class LabelArbiter {
           candidateLane,
         );
       if (!placement) return false;
-      spatial.add(placement.rect);
+      if (!motionYield) {
+        spatial.add(placement.rect);
+        if (
+          checkLeaders &&
+          Number.isFinite(placement.leadFromX) &&
+          Number.isFinite(placement.leadFromY) &&
+          Number.isFinite(placement.leadToX) &&
+          Number.isFinite(placement.leadToY)
+        ) {
+          const needed = (this._placedLeaderCount + 1) * 4;
+          if (needed > this._placedLeaders.length) {
+            const grown = new Float64Array(this._placedLeaders.length * 2);
+            grown.set(this._placedLeaders);
+            this._placedLeaders = grown;
+          }
+          const base = this._placedLeaderCount * 4;
+          this._placedLeaders[base] = placement.leadFromX;
+          this._placedLeaders[base + 1] = placement.leadFromY;
+          this._placedLeaders[base + 2] = placement.leadToX;
+          this._placedLeaders[base + 3] = placement.leadToY;
+          this._placedLeaderCount++;
+        }
+      }
       selectStamps.set(candidate.key, stamp);
       selectedCandidates[selectedCount] = candidate;
       selectedPlacements[selectedCount] = placement;
+      selectedMotionYield[selectedCount] = motionYield;
       selectedCount++;
       acceptedByLayer.set(candidate.layerId, layerCount + 1);
       return true;
@@ -1569,7 +2068,12 @@ export class LabelArbiter {
     for (let i = 0; i < exitingStates.length; i++) {
       const state = exitingStates[i];
       if (state.selected && selectStamps.get(state.key) !== stamp) {
+        // Capture current live alpha before exiting so mid-fade labels smoothly
+        // descend from their current alpha instead of snapping up to 1.0.
+        state.fadeStartAlpha = stateTemporalAlpha(state, now);
         state.selected = false;
+        state.motionYield = false;
+        state.solveRank = 1_000_000 + i;
         state.exitStartedAt = now;
         // Stateless entries may be re-selected immediately; the cooldown exists
         // to damp thrash for sources that shipped with hysteresis.
@@ -1592,6 +2096,7 @@ export class LabelArbiter {
         selectedAt: now,
         enterStartedAt: now,
         exitStartedAt: null,
+        fadeStartAlpha: 0,
         cooldownUntil: 0,
         corner: undefined,
         cornerChangedAt: Number.NEGATIVE_INFINITY,
@@ -1599,14 +2104,18 @@ export class LabelArbiter {
         slideFromDx: 0,
         slideFromDy: 0,
         stateless: false,
+        motionYield: false,
+        solveRank: i,
         lastCandidate: null,
         lastPlacement: null,
       };
       const stateless = candidate.stateless === true;
       if (!state.selected) {
+        const curAlpha = previous ? stateTemporalAlpha(state, now) : 0;
+        state.fadeStartAlpha = curAlpha;
         state.selectedAt = now;
         const delay =
-          staggerStepMs > 0
+          staggerStepMs > 0 && curAlpha <= 0.01
             ? Math.min(staggerCapMs, newStateIndex * staggerStepMs)
             : 0;
         newStateIndex++;
@@ -1630,6 +2139,8 @@ export class LabelArbiter {
           state.lastPlacement.rect.y - state.lastCandidate._anchorY;
       }
       state.selected = true;
+      state.motionYield = selectedMotionYield[i] === true;
+      state.solveRank = i;
       state.exitStartedAt = null;
       state.cooldownUntil = 0;
       state.corner = placement.corner;
@@ -1733,21 +2244,7 @@ export class LabelArbiter {
       }
     for (let i = 0; i < states.length; i++) {
       const state = states[i];
-      let temporalAlpha;
-      if (state.stateless) {
-        // Hard cliffs, matching a per-frame rebuild: a stateless entry is either
-        // fully painted this solve or gone. No enter ramp, no exit tail.
-        temporalAlpha = state.selected ? 1 : 0;
-      } else if (state.selected) {
-        temporalAlpha = Math.min(
-          1,
-          Math.max(0, (now - state.enterStartedAt) / FADE_IN_MS),
-        );
-      } else {
-        temporalAlpha =
-          1 -
-          Math.min(1, Math.max(0, (now - state.exitStartedAt) / FADE_OUT_MS));
-      }
+      const temporalAlpha = stateTemporalAlpha(state, now);
       if (temporalAlpha <= 0) continue;
       const candidate = current.get(state.key) || state.lastCandidate;
       if (!candidate) continue;
@@ -1772,12 +2269,29 @@ export class LabelArbiter {
       entry.placement = placement;
       entry.temporalAlpha = temporalAlpha;
       entry.selected = state.selected;
+      entry.motionYield = state.motionYield === true;
+      entry.solveRank = Number.isFinite(state.solveRank)
+        ? state.solveRank
+        : 1_000_000 + i;
       entry.slideT = slideT;
       entry.slideFromDx = state.slideFromDx || 0;
       entry.slideFromDy = state.slideFromDy || 0;
       outIndex++;
     }
     out.length = outIndex;
+    // Emit entries in exact solver-winner order (selected ahead of exiting)
+    // so painter and solver share a single visibility authority (zero-alloc
+    // in-place insertion sort over the bounded output list).
+    for (let i = 1; i < outIndex; i++) {
+      const cur = out[i];
+      const rank = cur.solveRank;
+      let j = i - 1;
+      while (j >= 0 && out[j].solveRank > rank) {
+        out[j + 1] = out[j];
+        j--;
+      }
+      out[j + 1] = cur;
+    }
     return out;
   }
 

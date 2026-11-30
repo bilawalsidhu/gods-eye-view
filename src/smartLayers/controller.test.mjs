@@ -9,7 +9,11 @@ import { LayerStateCoordinator } from '../data/layerStateCoordinator.js';
 import { LayerLifecycle } from '../data/lifecycle.js';
 import { createCameraEvents } from '../render/camera/events.js';
 import { LayerBindings } from '../ui/layerBindings.js';
-import { createSmartLayersController } from './controller.js';
+import {
+  ENABLE_DISSOLVE_MS,
+  RETIRE_DISSOLVE_MS,
+  createSmartLayersController,
+} from './controller.js';
 import {
   LAYER_POLICY,
   LONG_DWELL_MS,
@@ -105,11 +109,21 @@ function fakeManager({
       async setEnabled(id, next, { origin = 'user' } = {}) {
         calls.push({ id, enabled: next, origin });
         for (const fn of [...reqListeners]) {
-          fn({ type: 'visibility-requested', layerId: id, enabled: next, origin });
+          fn({
+            type: 'visibility-requested',
+            layerId: id,
+            enabled: next,
+            origin,
+          });
         }
         if (next && failIds.has(id)) {
           for (const fn of [...listeners]) {
-            fn({ type: 'visibility-failed', layerId: id, enabled: true, origin });
+            fn({
+              type: 'visibility-failed',
+              layerId: id,
+              enabled: true,
+              origin,
+            });
           }
           return false;
         }
@@ -119,7 +133,12 @@ function fakeManager({
           nearState = true;
         }
         for (const fn of [...listeners]) {
-          fn({ type: 'visibility', layerId: id, enabled: Boolean(next), origin });
+          fn({
+            type: 'visibility',
+            layerId: id,
+            enabled: Boolean(next),
+            origin,
+          });
         }
         return true;
       },
@@ -194,7 +213,13 @@ function memoryStorage(initial = {}) {
 test('cold start adopts startLayers with no transition, and nothing runs before 1300 ms quiet', async () => {
   const { timers, advance } = fakeTimers();
   const fm = fakeManager({
-    enabled: ['flights', 'satellites', 'ais-live-vessels'],
+    enabled: [
+      'flights',
+      'military',
+      'satellites',
+      'ais-live-vessels',
+      'weather-cyclones',
+    ],
   });
   const fc = fakeCamera({ ...BOSTON, height: 23_000_000 });
   const transitions = [];
@@ -204,7 +229,13 @@ test('cold start adopts startLayers with no transition, and nothing runs before 
     camera: fc.camera,
     timers,
     storage: memoryStorage(),
-    startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+    startLayerIds: [
+      'flights',
+      'military',
+      'satellites',
+      'ais-live-vessels',
+      'weather-cyclones',
+    ],
   });
   ctrl.subscribe((e) => {
     if (e.type === 'transition') transitions.push(e.transition);
@@ -213,7 +244,9 @@ test('cold start adopts startLayers with no transition, and nothing runs before 
   assert.deepEqual(ctrl.getState().autoActiveIds.sort(), [
     'ais-live-vessels',
     'flights',
+    'military',
     'satellites',
+    'weather-cyclones',
   ]);
   await advance(SETTLE_MS);
   assert.equal(fm.calls.length, 0, 'start settle at G0 makes no calls');
@@ -229,9 +262,15 @@ test('cold start adopts startLayers with no transition, and nothing runs before 
   await advance(1);
   assert.deepEqual(fm.calls, [
     { id: 'earthquakes', enabled: true, origin: SMART_LAYER_ORIGIN },
+    { id: 'weather-lightning', enabled: true, origin: SMART_LAYER_ORIGIN },
+    { id: 'local-firms', enabled: true, origin: SMART_LAYER_ORIGIN },
   ]);
   assert.equal(transitions.length, 1);
-  assert.deepEqual(transitions[0].enabled, ['earthquakes']);
+  assert.deepEqual(transitions[0].enabled, [
+    'earthquakes',
+    'local-firms',
+    'weather-lightning',
+  ]);
   ctrl.destroy();
 });
 
@@ -239,6 +278,7 @@ test('long-dwell layers wait 2600 ms from last activity and merge into active to
   const { timers, advance } = fakeTimers();
   const fm = fakeManager({
     enabled: ['flights', 'satellites', 'ais-live-vessels'],
+    camerasNear: true,
   });
   const fc = fakeCamera({ ...BOSTON, height: 23_000_000 });
   const transitions = [];
@@ -258,21 +298,21 @@ test('long-dwell layers wait 2600 ms from last activity and merge into active to
   });
   await advance(SETTLE_MS);
 
-  // Zoom straight to G3 (500 km): stage 1 at 1300 ms, local-firms at 2600 ms.
-  fc.moveTo({ height: 500_000 });
+  // Zoom straight to G6 (5 km): stage 1 at 1300 ms, long-dwell cctv at 2600 ms.
+  fc.moveTo({ height: 5_000 });
   await advance(SETTLE_MS);
   assert.equal(fm.manager.isEnabled('satellites'), false);
-  assert.equal(fm.manager.isEnabled('fire-perimeters'), true);
-  assert.equal(fm.manager.isEnabled('local-firms'), false);
+  assert.equal(fm.manager.isEnabled('traffic'), true);
+  assert.equal(fm.manager.isEnabled('cctv'), false);
   assert.equal(transitions.length, 1);
 
   await advance(LONG_DWELL_MS - SETTLE_MS - 1);
-  assert.equal(fm.manager.isEnabled('local-firms'), false);
+  assert.equal(fm.manager.isEnabled('cctv'), false);
   await advance(1);
-  assert.equal(fm.manager.isEnabled('local-firms'), true);
+  assert.equal(fm.manager.isEnabled('cctv'), true);
   assert.equal(transitions.length, 2);
   assert.equal(transitions[1].merged, true);
-  assert.ok(transitions[1].enabled.includes('local-firms'));
+  assert.ok(transitions[1].enabled.includes('cctv'));
   assert.ok(transitions[1].retired.includes('satellites'));
   ctrl.destroy();
 });
@@ -387,7 +427,11 @@ test('scene-origin OFF removes ownership without locking; pause suppresses chang
 
   fc.moveTo({ height: 3_500_000 });
   await advance(5_000);
-  assert.equal(fm.manager.isEnabled('earthquakes'), false, 'nothing changes while paused');
+  assert.equal(
+    fm.manager.isEnabled('earthquakes'),
+    false,
+    'nothing changes while paused',
+  );
 
   // Resume: reconciles and evaluates silently (no toast).
   isPaused = false;
@@ -430,12 +474,20 @@ test('fresh share link starts dormant until band changes and never retires share
   assert.equal(ctrl.getState().phase, 'dormant');
   assert.equal(fm.calls.length, 0);
 
-  // Zooming to G4 wakes Smart Layers, adds G4 layers, keeps share-restored satellites & earthquakes.
-  fc.moveTo({ height: 80_000 });
+  // Zooming to G5 wakes Smart Layers, adds G5 layers, keeps share-restored satellites & earthquakes.
+  fc.moveTo({ height: 25_000 });
   await advance(SETTLE_MS);
   assert.equal(ctrl.getState().phase, 'active');
-  assert.equal(fm.manager.isEnabled('satellites'), true, 'share layer never retired');
-  assert.equal(fm.manager.isEnabled('earthquakes'), true, 'share layer never retired');
+  assert.equal(
+    fm.manager.isEnabled('satellites'),
+    true,
+    'share layer never retired',
+  );
+  assert.equal(
+    fm.manager.isEnabled('earthquakes'),
+    true,
+    'share layer never retired',
+  );
   assert.equal(fm.manager.isEnabled('transit'), true);
   assert.equal(transitions.length, 1);
   ctrl.destroy();
@@ -489,7 +541,7 @@ test('selected layer is never retired, failed enable cools down, switch off/on a
   const { timers, advance } = fakeTimers();
   const fm = fakeManager({
     enabled: ['flights', 'satellites', 'ais-live-vessels'],
-    failIds: new Set(['earthquakes']),
+    failIds: new Set(['fire-perimeters']),
   });
   const fc = fakeCamera({ ...BOSTON, height: 23_000_000 });
   let selected = 'satellites';
@@ -504,18 +556,20 @@ test('selected layer is never retired, failed enable cools down, switch off/on a
   });
   await advance(SETTLE_MS);
 
-  // Zoom to G3: satellites stays because it owns selection; earthquakes fails and cools down.
+  // Zoom to G3: satellites stays because it owns selection; fire-perimeters fails and cools down.
   fc.moveTo({ height: 500_000 });
   await advance(SETTLE_MS);
   assert.equal(fm.manager.isEnabled('satellites'), true);
-  const quakeAttempts = fm.calls.filter((c) => c.id === 'earthquakes').length;
-  assert.equal(quakeAttempts, 1);
+  const perimeterAttempts = fm.calls.filter(
+    (c) => c.id === 'fire-perimeters',
+  ).length;
+  assert.equal(perimeterAttempts, 1);
 
-  // Another pan settle inside cooldown does not retry earthquakes.
+  // Another pan settle inside cooldown does not retry fire-perimeters.
   fc.moveTo({ lat: 42.4, height: 500_000 });
   await advance(SETTLE_MS);
   assert.equal(
-    fm.calls.filter((c) => c.id === 'earthquakes').length,
+    fm.calls.filter((c) => c.id === 'fire-perimeters').length,
     1,
     'cooldown suppresses retry',
   );
@@ -563,7 +617,7 @@ test('Cameras probe announces only when cameras are near and retires silently ot
       camerasNear: null,
       cctvLoadImmediate: false,
     });
-    const fc = fakeCamera({ ...BOSTON, height: 25_000 });
+    const fc = fakeCamera({ ...BOSTON, height: 5_000 });
     const transitions = [];
     const ctrl = createSmartLayersController({
       manager: fm.manager,
@@ -578,8 +632,8 @@ test('Cameras probe announces only when cameras are near and retires silently ot
         ctrl.notifyToastShown(e.transition.id);
       }
     });
-    await advance(SETTLE_MS); // start settle at G5
-    fc.moveTo({ height: 24_000 });
+    await advance(SETTLE_MS); // start settle at G6
+    fc.moveTo({ height: 4_500 });
     await advance(SETTLE_MS); // stage 1
     assert.equal(fm.manager.isEnabled('cctv'), false);
     await advance(LONG_DWELL_MS - SETTLE_MS); // long dwell starts probe
@@ -601,7 +655,7 @@ test('Cameras probe announces only when cameras are near and retires silently ot
       camerasNear: null,
       cctvLoadImmediate: false,
     });
-    const fc = fakeCamera({ ...BOSTON, height: 25_000 });
+    const fc = fakeCamera({ ...BOSTON, height: 5_000 });
     const transitions = [];
     const ctrl = createSmartLayersController({
       manager: fm.manager,
@@ -614,20 +668,26 @@ test('Cameras probe announces only when cameras are near and retires silently ot
       if (e.type === 'transition') transitions.push(e.transition);
     });
     await advance(SETTLE_MS);
-    fc.moveTo({ height: 24_000 });
+    fc.moveTo({ height: 4_500 });
     await advance(LONG_DWELL_MS);
     assert.equal(fm.manager.isEnabled('cctv'), true);
     const countBefore = transitions.length;
     await advance(PROBE_TIMEOUT_MS);
     assert.equal(fm.manager.isEnabled('cctv'), false);
-    assert.equal(transitions.length, countBefore, 'unanswered probe never announced');
+    assert.equal(
+      transitions.length,
+      countBefore,
+      'unanswered probe never announced',
+    );
     ctrl.destroy();
   }
 });
 
 test('replay scrub during a camera settle respects TIME_SETTLE_MS and never mutates mid-zoom', async () => {
   const { timers, advance } = fakeTimers();
-  const fm = fakeManager({ enabled: ['flights', 'satellites', 'ais-live-vessels'] });
+  const fm = fakeManager({
+    enabled: ['flights', 'satellites', 'ais-live-vessels'],
+  });
   const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
   const clock = fakeClock();
   const transitions = [];
@@ -705,16 +765,16 @@ test('renderer switch restores keep-only auto layers even across a paused Storie
   });
 
   await advance(SETTLE_MS); // G0
-  // Descend through G3 (dwell for Active Fires + Weather Radar) down to G6 where
+  // Descend through G3 (dwell for Active Fires + Weather Radar) down to G4 where
   // both weather-radar and local-firms are keep-only (○).
   fc.moveTo({ height: 500_000 });
   await advance(LONG_DWELL_MS);
   assert.equal(fm1.manager.isEnabled('local-firms'), true);
   assert.equal(fm1.manager.isEnabled('weather-radar'), true);
 
-  fc.moveTo({ height: 5_000 });
+  fc.moveTo({ height: 80_000 });
   await advance(LONG_DWELL_MS);
-  assert.equal(ctrl1.getState().band, 6);
+  assert.equal(ctrl1.getState().band, 4);
   assert.equal(fm1.manager.isEnabled('local-firms'), true);
   assert.equal(fm1.manager.isEnabled('weather-radar'), true);
 
@@ -876,17 +936,18 @@ test('#3 one slow layer does not block first-stage toast or the 2.6 s long-dwell
   const { timers, advance } = fakeTimers();
   const fm = fakeManager({
     enabled: ['flights', 'satellites', 'ais-live-vessels'],
+    camerasNear: true,
   });
   const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
   const transitions = [];
-  let releaseRadar;
-  const radarBlocked = new Promise((r) => {
-    releaseRadar = r;
+  let releaseTraffic;
+  const trafficBlocked = new Promise((r) => {
+    releaseTraffic = r;
   });
   const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
   fm.manager.setEnabled = async (id, next, opts) => {
-    if (id === 'weather-radar' && next) {
-      await radarBlocked;
+    if (id === 'traffic' && next) {
+      await trafficBlocked;
     }
     return origSetEnabled(id, next, opts);
   };
@@ -906,30 +967,30 @@ test('#3 one slow layer does not block first-stage toast or the 2.6 s long-dwell
   });
   await advance(SETTLE_MS);
 
-  // Descend directly to 500 km (G3): satellites retires, weather-radar hangs,
-  // fire-perimeters + earthquakes finish immediately, local-firms waits for 2.6 s.
-  fc.moveTo({ height: 500_000 });
+  // Descend directly to 5 km (G6): satellites retires, traffic hangs,
+  // transit + bikeshare finish immediately, long-dwell cctv waits for 2.6 s.
+  fc.moveTo({ height: 5_000 });
   await advance(SETTLE_MS);
   assert.ok(
     transitions.length >= 1,
-    'first-stage toast publishes without waiting for slow radar',
+    'first-stage toast publishes without waiting for slow traffic',
   );
-  assert.ok(transitions.at(-1).enabled.includes('fire-perimeters'));
+  assert.ok(transitions.at(-1).enabled.includes('transit'));
   assert.ok(transitions.at(-1).retired.includes('satellites'));
-  assert.equal(fm.manager.isEnabled('local-firms'), false);
+  assert.equal(fm.manager.isEnabled('cctv'), false);
 
   await advance(LONG_DWELL_MS - SETTLE_MS);
   assert.equal(
-    fm.manager.isEnabled('local-firms'),
+    fm.manager.isEnabled('cctv'),
     true,
-    'long-dwell Active Fires fires at 2.6 s even while radar is still pending',
+    'long-dwell Cameras fires at 2.6 s even while traffic is still pending',
   );
-  assert.ok(transitions.at(-1).enabled.includes('local-firms'));
+  assert.ok(transitions.at(-1).enabled.includes('cctv'));
 
-  releaseRadar();
+  releaseTraffic();
   await advance(10);
-  assert.equal(fm.manager.isEnabled('weather-radar'), true);
-  assert.ok(transitions.at(-1).enabled.includes('weather-radar'));
+  assert.equal(fm.manager.isEnabled('traffic'), true);
+  assert.ok(transitions.at(-1).enabled.includes('traffic'));
   ctrl.destroy();
 });
 
@@ -1096,7 +1157,11 @@ test('#5 #6 #7 renderer-switch late share-restore adoption, switch-cycle share p
     assert.equal(ctrl.getState().phase, 'active');
     await advance(SETTLE_MS);
     assert.equal(fm.manager.isEnabled('earthquakes'), true);
-    assert.equal(transitions.length, 0, 'navigation restore evaluation is silent');
+    assert.equal(
+      transitions.length,
+      0,
+      'navigation restore evaluation is silent',
+    );
     ctrl.destroy();
   }
 });
@@ -1238,10 +1303,7 @@ test('#11 #12 production LayerLifecycle: refused retirement keeps ownership and 
     if (change.layerId === 'satellites' && !change.enabled && blockSatOff) {
       return { reason: 'temporarily-held' };
     }
-    if (
-      change.layerId === 'telegeography-submarine-cables' &&
-      change.enabled
-    ) {
+    if (change.layerId === 'telegeography-submarine-cables' && change.enabled) {
       return { reason: 'plan-locked' };
     }
     return null;
@@ -1270,7 +1332,7 @@ test('#11 #12 production LayerLifecycle: refused retirement keeps ownership and 
   assert.equal(cablesOk, false);
 
   // #11: Zoom to Regional (500 km): guard blocks Satellites OFF -> keeps ownership;
-  // Active Fires (165 MB) still fits in 400 MB budget!
+  // Active Fires (165 MB) still fits in 300 MB budget!
   fc.moveTo({ height: 500_000 });
   await advance(LONG_DWELL_MS);
   assert.equal(manager.isEnabled('satellites'), true);
@@ -1297,7 +1359,7 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
   // #15: Production LayerLifecycle where cctv init() invalidates panel before enable() runs.
   {
     const { timers, advance } = fakeTimers();
-    const fc = fakeCamera({ ...BOSTON, height: 25_000 });
+    const fc = fakeCamera({ ...BOSTON, height: 5_000 });
     const manager = new LayerLifecycle({});
     const transitions = [];
     let releaseEnable;
@@ -1307,7 +1369,14 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
     let catalogReady = false;
     let lastUpdate = null;
 
-    for (const id of ['flights', 'ais-live-vessels', 'transit', 'bikeshare', 'air-quality', 'weather-radar']) {
+    for (const id of [
+      'flights',
+      'ais-live-vessels',
+      'transit',
+      'bikeshare',
+      'traffic',
+      'weather-radar',
+    ]) {
       manager.register({
         id,
         name: id,
@@ -1336,8 +1405,12 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
       getStats: () => ({ lastUpdate }),
       hasCamerasNear: () => (catalogReady ? true : null),
     });
-    await manager.setEnabled('flights', true, { origin: LAYER_RESTORE_ORIGINS.local });
-    await manager.setEnabled('ais-live-vessels', true, { origin: LAYER_RESTORE_ORIGINS.local });
+    await manager.setEnabled('flights', true, {
+      origin: LAYER_RESTORE_ORIGINS.local,
+    });
+    await manager.setEnabled('ais-live-vessels', true, {
+      origin: LAYER_RESTORE_ORIGINS.local,
+    });
 
     const ctrl = createSmartLayersController({
       manager,
@@ -1350,7 +1423,7 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
       if (e.type === 'transition') transitions.push(e.transition);
     });
     await advance(SETTLE_MS); // start
-    fc.moveTo({ height: 24_000 });
+    fc.moveTo({ height: 4_500 });
     await advance(LONG_DWELL_MS); // starts cctv probe -> init() fires panel invalidation!
     assert.equal(
       transitions.some((t) => t.enabled.includes('cctv')),
@@ -1375,7 +1448,7 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
       camerasNear: null,
       cctvLoadImmediate: false,
     });
-    const fc = fakeCamera({ ...BOSTON, height: 25_000 });
+    const fc = fakeCamera({ ...BOSTON, height: 5_000 });
     let paused = false;
     const ctrl = createSmartLayersController({
       manager: fm.manager,
@@ -1386,7 +1459,7 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
       startLayerIds: ['flights', 'ais-live-vessels'],
     });
     await advance(SETTLE_MS);
-    fc.moveTo({ height: 24_000 });
+    fc.moveTo({ height: 4_500 });
     await advance(LONG_DWELL_MS);
     const disableBefore = fm.calls.filter(
       (c) => c.id === 'cctv' && c.enabled === false,
@@ -1417,7 +1490,7 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
       camerasNear: null,
       cctvLoadImmediate: false,
     });
-    const fc = fakeCamera({ ...BOSTON, height: 25_000 });
+    const fc = fakeCamera({ ...BOSTON, height: 5_000 });
     const ctrl = createSmartLayersController({
       manager: fm.manager,
       camera: fc.camera,
@@ -1426,7 +1499,7 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
       startLayerIds: ['flights', 'ais-live-vessels'],
     });
     await advance(SETTLE_MS);
-    fc.moveTo({ height: 24_000 });
+    fc.moveTo({ height: 4_500 });
     await advance(LONG_DWELL_MS);
     await advance(PROBE_TIMEOUT_MS);
     const cctvEnablesAfterFirst = fm.calls.filter(
@@ -1434,8 +1507,8 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
     ).length;
     assert.equal(cctvEnablesAfterFirst, 1);
 
-    // Pan within City view and wait 2.6 s -> must NOT probe a second time!
-    fc.moveTo({ lat: 42.38, lon: -71.05, height: 24_000 });
+    // Pan within District view and wait 2.6 s -> must NOT probe a second time!
+    fc.moveTo({ lat: 42.38, lon: -71.05, height: 4_500 });
     await advance(LONG_DWELL_MS);
     assert.equal(
       fm.calls.filter((c) => c.id === 'cctv' && c.enabled === true).length,
@@ -1460,7 +1533,7 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
       host: { session: exported },
     });
     await advance(LONG_DWELL_MS);
-    fc.moveTo({ lat: 42.39, lon: -71.04, height: 24_000 });
+    fc.moveTo({ lat: 42.39, lon: -71.04, height: 4_500 });
     await advance(LONG_DWELL_MS);
     assert.equal(
       fm2.calls.filter((c) => c.id === 'cctv' && c.enabled === true).length,
@@ -1471,7 +1544,7 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
   }
 });
 
-test('R3 #1 + priority order: slow first layer meets toast deadline, Undo mid-flight locks off, late failure retracts, Metro keeps priority order', async () => {
+test('R3 #1 + priority order: slow first layer meets toast deadline, Undo mid-flight locks off, late failure retracts, District keeps priority order', async () => {
   // (a) Slow 925 ms Earthquakes emits toast at SETTLE_MS, not SETTLE_MS + 925.
   {
     const { timers, advance } = fakeTimers();
@@ -1501,6 +1574,12 @@ test('R3 #1 + priority order: slow first layer meets toast deadline, Undo mid-fl
       timers,
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+      host: {
+        available: (id) =>
+          id === 'local-firms' || id === 'weather-lightning'
+            ? false
+            : undefined,
+      },
     });
     ctrl.subscribe((e) => {
       if (e.type === 'transition') {
@@ -1558,6 +1637,12 @@ test('R3 #1 + priority order: slow first layer meets toast deadline, Undo mid-fl
       timers,
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+      host: {
+        available: (id) =>
+          id === 'local-firms' || id === 'weather-lightning'
+            ? false
+            : undefined,
+      },
     });
     ctrl.subscribe((e) => {
       if (e.type === 'transition' || e.type === 'hide-toast') events.push(e);
@@ -1577,7 +1662,7 @@ test('R3 #1 + priority order: slow first layer meets toast deadline, Undo mid-fl
     ctrl.destroy();
   }
 
-  // (c) Metro toast always orders enabled layers by PRIORITY (Live Transit before Air Quality).
+  // (c) District toast always orders enabled layers by PRIORITY (Traffic before Live Transit before Bike Share).
   {
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
@@ -1586,7 +1671,7 @@ test('R3 #1 + priority order: slow first layer meets toast deadline, Undo mid-fl
     });
     const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
     fm.manager.setEnabled = (id, next, opts) => {
-      if (id === 'transit' && next) {
+      if (id === 'traffic' && next) {
         return new Promise((resolve) => {
           timers.setTimeout(() => {
             void origSetEnabled(id, next, opts).then(resolve);
@@ -1607,21 +1692,24 @@ test('R3 #1 + priority order: slow first layer meets toast deadline, Undo mid-fl
       if (e.type === 'transition') transitions.push(e.transition);
     });
     await advance(SETTLE_MS);
-    fc.moveTo({ height: 500_000 }); // Regional: earthquakes + weather-radar + fire-perimeters (satellites off)
+    fc.moveTo({ height: 500_000 }); // Regional: weather-radar + fire-perimeters (satellites off)
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 80_000 }); // Metro: keeps weather-radar + fire-perimeters, retires weather-cyclones
     await advance(SETTLE_MS);
     transitions.length = 0;
-    fc.moveTo({ height: 80_000 }); // Metro: enables transit + air-quality, retires earthquakes
+    fc.moveTo({ height: 5_000 }); // District: enables traffic + transit + bikeshare, retires weather-radar
     await advance(SETTLE_MS);
     assert.equal(transitions.length, 1);
     assert.deepEqual(
       transitions[0].enabled,
-      ['transit', 'air-quality'],
-      'Metro toast preserves PRIORITY order even when Air Quality resolves before Live Transit',
+      ['traffic', 'transit', 'bikeshare'],
+      'District toast preserves PRIORITY order even when Live Transit and Bike Share resolve before Traffic',
     );
-    assert.deepEqual(transitions[0].retired, ['earthquakes']);
+    assert.deepEqual(transitions[0].retired, ['weather-radar']);
     await advance(500);
+    assert.equal(fm.manager.isEnabled('traffic'), true);
     assert.equal(fm.manager.isEnabled('transit'), true);
-    assert.equal(fm.manager.isEnabled('air-quality'), true);
+    assert.equal(fm.manager.isEnabled('bikeshare'), true);
     ctrl.destroy();
   }
 });
@@ -1733,7 +1821,9 @@ test('R3 #3 #4 #5: production LayerLifecycle aborted enable recovery, refused-re
       }
     }
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -1772,14 +1862,17 @@ test('R3 #3 #4 #5: production LayerLifecycle aborted enable recovery, refused-re
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
-    for (const id of Object.keys(LAYER_POLICY)) manager.register(makeStdMod(id));
+    for (const id of Object.keys(LAYER_POLICY))
+      manager.register(makeStdMod(id));
     manager.addVisibilityGuard((change) =>
       change.layerId === 'satellites' && !change.enabled
         ? { reason: 'held-by-guard' }
         : null,
     );
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -1790,19 +1883,27 @@ test('R3 #3 #4 #5: production LayerLifecycle aborted enable recovery, refused-re
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
     await advance(SETTLE_MS);
-    // Country: flights, satellites, ais-live-vessels, earthquakes, weather-radar (5 AUTO).
+    // Country: tries to retire Satellites (refused by guard!) to make room for Earthquakes.
     fc.moveTo({ height: 1_500_000 });
     await advance(SETTLE_MS);
+    assert.equal(manager.isEnabled('satellites'), true);
+    assert.equal(
+      manager.isEnabled('earthquakes'),
+      false,
+      'Earthquakes skipped so constrained cap stays <= 5 when Satellites retirement is refused',
+    );
     assert.equal(ctrl.getState().autoActiveIds.length, 5);
 
-    // Regional tries to retire Satellites (refused by guard!) and add Fire Perimeters.
+    // Regional retires weather-cyclones (1 slot freed), Satellites stays refused, so
+    // Fire Perimeters takes the single freed slot and Weather Radar is skipped to hold cap <= 5.
     fc.moveTo({ height: 500_000 });
     await advance(LONG_DWELL_MS);
     assert.equal(manager.isEnabled('satellites'), true);
+    assert.equal(manager.isEnabled('fire-perimeters'), true);
     assert.equal(
-      manager.isEnabled('fire-perimeters'),
+      manager.isEnabled('weather-radar'),
       false,
-      'Fire Perimeters skipped so constrained cap stays <= 5 when Satellites retirement is refused',
+      'Weather Radar skipped so constrained cap stays <= 5 when Satellites retirement is refused',
     );
     assert.ok(ctrl.getState().autoActiveIds.length <= 5);
     ctrl.destroy();
@@ -1843,7 +1944,9 @@ test('R3 #3 #4 #5: production LayerLifecycle aborted enable recovery, refused-re
       }
     }
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -1882,7 +1985,7 @@ test('R3 #3 #4 #5: production LayerLifecycle aborted enable recovery, refused-re
   }
 });
 
-test('R3 #6 #7: renderer switch retires handedView Satellites at City and restores confirmed Cameras on cold catalog', async () => {
+test('R3 #6 #7: renderer switch retires handedView Satellites at District and restores confirmed Cameras on cold catalog', async () => {
   const { timers, advance } = fakeTimers();
   const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
   const fm1 = fakeManager({
@@ -1899,8 +2002,8 @@ test('R3 #6 #7: renderer switch retires handedView Satellites at City and restor
   });
   await advance(SETTLE_MS);
 
-  // Zoom to Boston City: Satellites retires, Cameras probes and confirms ON.
-  fc.moveTo({ height: 25_000 });
+  // Zoom to Boston District: Satellites retires, Cameras probes and confirms ON.
+  fc.moveTo({ height: 5_000 });
   await advance(LONG_DWELL_MS);
   assert.equal(fm1.manager.isEnabled('satellites'), false);
   assert.equal(fm1.manager.isEnabled('cctv'), true);
@@ -1939,7 +2042,7 @@ test('R3 #6 #7: renderer switch retires handedView Satellites at City and restor
   assert.equal(
     fm2.manager.isEnabled('satellites'),
     false,
-    'R3 #6: handedView-restored Satellites is retired again at City view',
+    'R3 #6: handedView-restored Satellites is retired again at District view',
   );
   assert.equal(
     fm2.manager.isEnabled('cctv'),
@@ -1986,22 +2089,23 @@ test('R3 #8 #9 #10: sticky silent trigger across motion, scoped Undo on older to
     ctrl.destroy();
   }
 
-  // R3 #9: Undoing an older Continental toast after Regional settle started preserves Regional work + Active Fires timer.
+  // R3 #9: Undoing an older Continental toast after District settle started preserves District work + Cameras long-dwell timer.
   {
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const fm = fakeManager({
       enabled: ['flights', 'satellites', 'ais-live-vessels'],
+      camerasNear: true,
     });
     const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
-    let releaseRegional;
-    const regionalGate = new Promise((r) => {
-      releaseRegional = r;
+    let releaseDistrict;
+    const districtGate = new Promise((r) => {
+      releaseDistrict = r;
     });
     fm.manager.setEnabled = async (id, next, opts) => {
       if (id === 'satellites' && !next) {
-        // Delay retirement slightly so Regional hasn't replaced Continental's toast yet.
-        await regionalGate;
+        // Delay retirement slightly so District hasn't replaced Continental's toast yet.
+        await districtGate;
       }
       return origSetEnabled(id, next, opts);
     };
@@ -2011,7 +2115,12 @@ test('R3 #8 #9 #10: sticky silent trigger across motion, scoped Undo on older to
       timers,
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
-      host: { available: (id) => (id === 'local-firms' ? true : undefined) },
+      host: {
+        available: (id) =>
+          id === 'local-firms' || id === 'weather-lightning'
+            ? false
+            : undefined,
+      },
     });
     await advance(SETTLE_MS);
 
@@ -2021,23 +2130,23 @@ test('R3 #8 #9 #10: sticky silent trigger across motion, scoped Undo on older to
     assert.equal(fm.manager.isEnabled('earthquakes'), true);
     assert.deepEqual(ctrl.getLastTransition()?.enabled, ['earthquakes']);
 
-    // Move to Regional: Regional settle starts (retiring Satellites awaited, Active Fires long-dwell timer armed).
-    fc.moveTo({ height: 500_000 });
+    // Move to District: District settle starts (retiring Satellites awaited, Cameras long-dwell timer armed).
+    fc.moveTo({ height: 5_000 });
     await advance(SETTLE_MS);
-    // Click Undo on the older Continental toast while Regional is mid-apply!
+    // Click Undo on the older Continental toast while District is mid-apply!
     assert.equal(await ctrl.undo(), true);
     assert.equal(fm.manager.isEnabled('earthquakes'), false);
     assert.ok(ctrl.getState().sessionLockedOff.includes('earthquakes'));
 
-    // Release Regional work and advance through Active Fires long dwell.
-    releaseRegional();
+    // Release District work and advance through Cameras long dwell.
+    releaseDistrict();
     await advance(LONG_DWELL_MS);
-    assert.equal(fm.manager.isEnabled('weather-radar'), true);
-    assert.equal(fm.manager.isEnabled('fire-perimeters'), true);
+    assert.equal(fm.manager.isEnabled('traffic'), true);
+    assert.equal(fm.manager.isEnabled('transit'), true);
     assert.equal(
-      fm.manager.isEnabled('local-firms'),
+      fm.manager.isEnabled('cctv'),
       true,
-      'Regional enables and Active Fires timer survive Undo of older Continental toast',
+      'District enables and Cameras long-dwell timer survive Undo of older Continental toast',
     );
     ctrl.destroy();
   }
@@ -2045,12 +2154,19 @@ test('R3 #8 #9 #10: sticky silent trigger across motion, scoped Undo on older to
   // R3 #10: Interrupted Cameras probe followed by share-restore enabling Cameras keeps Cameras ON.
   {
     const { timers, advance } = fakeTimers();
-    const fc = fakeCamera({ ...BOSTON, height: 25_000 });
+    const fc = fakeCamera({ ...BOSTON, height: 5_000 });
     const manager = new LayerLifecycle({});
     let paused = false;
     let releaseCctvInit;
     let cctvInits = 0;
-    for (const id of ['flights', 'ais-live-vessels', 'transit', 'bikeshare', 'air-quality', 'weather-radar']) {
+    for (const id of [
+      'flights',
+      'ais-live-vessels',
+      'transit',
+      'bikeshare',
+      'traffic',
+      'weather-radar',
+    ]) {
       manager.register({
         id,
         name: id,
@@ -2079,8 +2195,12 @@ test('R3 #8 #9 #10: sticky silent trigger across motion, scoped Undo on older to
       getStats: () => ({ lastUpdate: 1 }),
       hasCamerasNear: () => (cctvInits === 0 ? null : false),
     });
-    await manager.setEnabled('flights', true, { origin: LAYER_RESTORE_ORIGINS.local });
-    await manager.setEnabled('ais-live-vessels', true, { origin: LAYER_RESTORE_ORIGINS.local });
+    await manager.setEnabled('flights', true, {
+      origin: LAYER_RESTORE_ORIGINS.local,
+    });
+    await manager.setEnabled('ais-live-vessels', true, {
+      origin: LAYER_RESTORE_ORIGINS.local,
+    });
 
     const ctrl = createSmartLayersController({
       manager,
@@ -2092,7 +2212,7 @@ test('R3 #8 #9 #10: sticky silent trigger across motion, scoped Undo on older to
     });
     await advance(SETTLE_MS);
     // Trigger cold probe and interrupt it via pause.
-    fc.moveTo({ height: 24_000 });
+    fc.moveTo({ height: 4_500 });
     await advance(LONG_DWELL_MS);
     paused = true;
     ctrl.syncPause();
@@ -2141,19 +2261,24 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
     for (let i = 0; i < 40; i++) await Promise.resolve();
   };
 
-  // R4 #1: Pinning Air Quality while Undo awaits Transit disable keeps Air Quality ON & lockedOn.
+  // R4 #1: Pinning Bike Share while Undo awaits Traffic disable keeps Bike Share ON & lockedOn.
   {
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
-    const transitOff = makeGate();
+    const trafficOff = makeGate();
     for (const id of Object.keys(LAYER_POLICY)) {
       manager.register(
-        makeStdMod(id, id === 'transit' ? { disable: () => transitOff.promise } : {}),
+        makeStdMod(
+          id,
+          id === 'traffic' ? { disable: () => trafficOff.promise } : {},
+        ),
       );
     }
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -2163,26 +2288,29 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
     await advance(SETTLE_MS);
-    fc.moveTo({ height: 500_000 });
-    await advance(LONG_DWELL_MS);
-    fc.moveTo({ height: 80_000 });
+    fc.moveTo({ height: 25_000 });
     await advance(SETTLE_MS);
-    assert.deepEqual(ctrl.getLastTransition()?.enabled, ['transit', 'air-quality']);
+    fc.moveTo({ height: 5_000 });
+    await advance(SETTLE_MS);
+    assert.deepEqual(ctrl.getLastTransition()?.enabled, [
+      'traffic',
+      'bikeshare',
+    ]);
 
     const undoPromise = ctrl.undo();
     await spin();
-    assert.equal(await ctrl.pin('air-quality'), true);
-    assert.ok(ctrl.getState().sessionLockedOn.includes('air-quality'));
-    transitOff.open(true);
+    assert.equal(await ctrl.pin('bikeshare'), true);
+    assert.ok(ctrl.getState().sessionLockedOn.includes('bikeshare'));
+    trafficOff.open(true);
     await undoPromise;
 
-    assert.equal(manager.isEnabled('transit'), false);
+    assert.equal(manager.isEnabled('traffic'), false);
     assert.equal(
-      manager.isEnabled('air-quality'),
+      manager.isEnabled('bikeshare'),
       true,
       'user pin during Undo must not be overwritten',
     );
-    assert.equal(ctrl.getState().sessionLockedOff.includes('air-quality'), false);
+    assert.equal(ctrl.getState().sessionLockedOff.includes('bikeshare'), false);
     ctrl.destroy();
   }
 
@@ -2198,11 +2326,20 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
       'telegeography-submarine-cables',
     ]) {
       manager.register(
-        makeStdMod(id, id === 'satellites' ? { disable: () => satOff.promise } : {}),
+        makeStdMod(
+          id,
+          id === 'satellites'
+            ? { disable: () => satOff.promise }
+            : id === 'cctv'
+              ? { hasCamerasNear: () => true }
+              : {},
+        ),
       );
     }
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -2211,10 +2348,9 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
       storage: memoryStorage(),
       selectionLayerId: () => selected,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
-      host: { available: (id) => (id === 'local-firms' ? true : undefined) },
     });
     await advance(SETTLE_MS);
-    fc.moveTo({ height: 500_000 });
+    fc.moveTo({ height: 5_000 });
     await advance(SETTLE_MS);
     selected = null;
     await advance(LONG_DWELL_MS - SETTLE_MS); // Stage 2 starts retiring satellites
@@ -2227,9 +2363,9 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
 
     assert.equal(manager.isEnabled('telegeography-submarine-cables'), true);
     assert.equal(
-      manager.isEnabled('local-firms'),
+      manager.isEnabled('cctv'),
       false,
-      'fresh post-retirement plan respects 400 MB heap budget',
+      'fresh post-retirement plan respects 300 MB heap budget',
     );
     ctrl.destroy();
   }
@@ -2255,7 +2391,9 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
       );
     }
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     manager.subscribeVisibilityRequests((e) => {
       if (e.origin === SMART_LAYER_ORIGIN) calls.push([e.layerId, e.enabled]);
@@ -2303,11 +2441,16 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
     const eqInit = makeGate();
     for (const id of Object.keys(LAYER_POLICY)) {
       manager.register(
-        makeStdMod(id, id === 'earthquakes' ? { init: () => eqInit.promise } : {}),
+        makeStdMod(
+          id,
+          id === 'earthquakes' ? { init: () => eqInit.promise } : {},
+        ),
       );
     }
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const events = [];
     const ctrl = createSmartLayersController({
@@ -2316,6 +2459,12 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
       timers,
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+      host: {
+        available: (id) =>
+          id === 'local-firms' || id === 'weather-lightning'
+            ? false
+            : undefined,
+      },
     });
     ctrl.subscribe((e) => {
       if (e.type === 'transition' || e.type === 'hide-toast') events.push(e);
@@ -2477,13 +2626,18 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
         makeStdMod(
           id,
           id === 'earthquakes'
-            ? { update: () => updateGate.promise, disable: () => disableSucceeds }
+            ? {
+                update: () => updateGate.promise,
+                disable: () => disableSucceeds,
+              }
             : {},
         ),
       );
     }
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -2533,18 +2687,18 @@ test('R5 #1–#5: Undo vs share navigation, direct selection adoption, cancelled
     for (let i = 0; i < 60; i++) await Promise.resolve();
   };
 
-  // R5 #1: Share navigation opening while Undo awaits Transit disable must neither
-  // turn off the new share's Air Quality nor restore pre-navigation Earthquakes.
+  // R5 #1: Share navigation opening while Undo awaits Traffic disable must neither
+  // turn off the new share's Bike Share nor restore pre-navigation Weather Radar.
   {
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
-    const transitOff = makeGate();
+    const trafficOff = makeGate();
     for (const id of Object.keys(LAYER_POLICY)) {
       manager.register(
         makeStdMod(
           id,
-          id === 'transit' ? { disable: () => transitOff.promise } : {},
+          id === 'traffic' ? { disable: () => trafficOff.promise } : {},
         ),
       );
     }
@@ -2555,7 +2709,9 @@ test('R5 #1–#5: Undo vs share navigation, direct selection adoption, cancelled
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -2566,25 +2722,28 @@ test('R5 #1–#5: Undo vs share navigation, direct selection adoption, cancelled
     });
     await advance(SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(LONG_DWELL_MS);
+    await advance(SETTLE_MS);
     fc.moveTo({ height: 80_000 });
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 5_000 });
     await advance(SETTLE_MS);
 
     const undoPromise = ctrl.undo();
     await spin();
     const navPromise = coordinator.applyShareLayerState({
-      shareLayerState: { enabledLayerIds: ['air-quality'] },
+      shareLayerState: { enabledLayerIds: ['bikeshare'] },
     });
     await spin();
-    transitOff.open(true);
+    trafficOff.open(true);
     await Promise.all([undoPromise, navPromise]);
     ctrl.notifyNavigationRestoreSettled();
     await advance(LONG_DWELL_MS);
 
-    assert.equal(manager.isEnabled('air-quality'), true);
-    assert.equal(ctrl.getState().sessionLockedOff.includes('air-quality'), false);
+    assert.equal(manager.isEnabled('bikeshare'), true);
+    assert.equal(ctrl.getState().sessionLockedOff.includes('bikeshare'), false);
+    assert.equal(manager.isEnabled('weather-radar'), false);
     assert.deepEqual(coordinator.getDurableState().enabledLayerIds, [
-      'air-quality',
+      'bikeshare',
     ]);
     coordinator.destroy();
     ctrl.destroy();
@@ -2595,7 +2754,8 @@ test('R5 #1–#5: Undo vs share navigation, direct selection adoption, cancelled
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
-    for (const id of Object.keys(LAYER_POLICY)) manager.register(makeStdMod(id));
+    for (const id of Object.keys(LAYER_POLICY))
+      manager.register(makeStdMod(id));
     manager.finalizeRegistrations(
       LAYER_STATE_REGISTRY.filter((r) => manager.layers.has(r.id)),
     );
@@ -2603,7 +2763,9 @@ test('R5 #1–#5: Undo vs share navigation, direct selection adoption, cancelled
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -2658,7 +2820,9 @@ test('R5 #1–#5: Undo vs share navigation, direct selection adoption, cancelled
       );
     }
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -2668,9 +2832,13 @@ test('R5 #1–#5: Undo vs share navigation, direct selection adoption, cancelled
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
     await advance(SETTLE_MS);
-    fc.moveTo({ height: 25_000 });
+    fc.moveTo({ height: 5_000 });
     await advance(LONG_DWELL_MS);
     await spin();
+    assert.equal(
+      manager.getLayerLifecycleState('cctv').lifecycleState,
+      'disabling',
+    );
 
     fc.moveTo({ height: 10_000_000 });
     cctvDisable.open(true);
@@ -2705,7 +2873,9 @@ test('R5 #1–#5: Undo vs share navigation, direct selection adoption, cancelled
       );
     }
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -2829,7 +2999,7 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
     await adv1(SETTLE_MS);
-    fc1.moveTo({ height: 80_000 });
+    fc1.moveTo({ height: 5_000 });
     await adv1(LONG_DWELL_MS);
     const session = ctrl1.exportSession();
     ctrl1.destroy();
@@ -2837,7 +3007,7 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
     let paused = true;
     const transitUpdate = makeGate();
     const { timers, advance } = fakeTimers();
-    const fc = fakeCamera({ ...BOSTON, height: 80_000 });
+    const fc = fakeCamera({ ...BOSTON, height: 5_000 });
     const manager = new LayerLifecycle({});
     for (const id of Object.keys(LAYER_POLICY)) {
       manager.register(
@@ -2873,13 +3043,13 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
     ctrl.notifyInitialShareRestoreSettled();
     await advance(SETTLE_MS);
     await spin();
-    assert.equal(ctrl.isAuto('air-quality'), true);
+    assert.equal(ctrl.isAuto('bikeshare'), true);
 
     paused = true;
     fc.moveTo({ height: 10_000_000 });
     ctrl.syncPause();
     const nav = coordinator.applyShareLayerState({
-      shareLayerState: { enabledLayerIds: ['air-quality'] },
+      shareLayerState: { enabledLayerIds: ['bikeshare'] },
     });
     await spin();
     transitUpdate.open(true);
@@ -2890,12 +3060,12 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
     await spin();
 
     assert.equal(
-      manager.isEnabled('air-quality'),
+      manager.isEnabled('bikeshare'),
       true,
-      'second share Air Quality stays ON after renderer switch',
+      'second share Bike Share stays ON after renderer switch',
     );
     assert.deepEqual(coordinator.getDurableState().enabledLayerIds, [
-      'air-quality',
+      'bikeshare',
     ]);
     coordinator.destroy();
     ctrl.destroy();
@@ -2922,7 +3092,9 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -2966,7 +3138,7 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
   // R6 #3: Entering pause (e.g. Stories) mid-Undo stops remaining Undo layer changes.
   {
     let paused = false;
-    const transitUpdate = makeGate();
+    const trafficUpdate = makeGate();
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
@@ -2974,12 +3146,14 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
       manager.register(
         makeStdMod(
           id,
-          id === 'transit' ? { update: () => transitUpdate.promise } : {},
+          id === 'traffic' ? { update: () => trafficUpdate.promise } : {},
         ),
       );
     }
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const calls = [];
     manager.subscribeVisibilityRequests((e) =>
@@ -2995,8 +3169,10 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
     });
     await advance(SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(LONG_DWELL_MS);
+    await advance(SETTLE_MS);
     fc.moveTo({ height: 80_000 });
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 5_000 });
     await advance(SETTLE_MS);
 
     const undoPromise = ctrl.undo();
@@ -3004,7 +3180,7 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
     paused = true;
     ctrl.syncPause();
     const beforePause = calls.length;
-    transitUpdate.open(true);
+    trafficUpdate.open(true);
     await undoPromise;
     await spin();
 
@@ -3013,7 +3189,8 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
       [],
       'Undo must issue zero layer calls once paused',
     );
-    assert.equal(manager.isEnabled('earthquakes'), false);
+    assert.equal(manager.isEnabled('weather-radar'), false);
+    assert.equal(manager.isEnabled('bikeshare'), true);
     ctrl.destroy();
   }
 
@@ -3028,7 +3205,9 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
       );
     }
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const events = [];
     const ctrl = createSmartLayersController({
@@ -3037,7 +3216,13 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
       timers,
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
-      host: { onEvent: (e) => events.push(e) },
+      host: {
+        available: (id) =>
+          id === 'local-firms' || id === 'weather-lightning'
+            ? false
+            : undefined,
+        onEvent: (e) => events.push(e),
+      },
     });
     await advance(SETTLE_MS);
     fc.moveTo({ height: 3_500_000 });
@@ -3111,7 +3296,9 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -3175,7 +3362,9 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -3205,7 +3394,10 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
     await spin();
 
     assert.equal(manager.isEnabled('satellites'), true);
-    assert.equal(ctrl.getState().sessionLockedOff.includes('satellites'), false);
+    assert.equal(
+      ctrl.getState().sessionLockedOff.includes('satellites'),
+      false,
+    );
     assert.ok(ctrl.getState().sessionLockedOn.includes('satellites'));
     assert.ok(
       coordinator.getDurableState().enabledLayerIds.includes('satellites'),
@@ -3214,9 +3406,9 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
     ctrl.destroy();
   }
 
-  // R7 #3: Switching Smart Layers off while Undo awaits Transit stops further Undo layer changes.
+  // R7 #3: Switching Smart Layers off while Undo awaits Traffic stops further Undo layer changes.
   {
-    const transitOff = makeGate();
+    const trafficOff = makeGate();
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
@@ -3224,12 +3416,14 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
       manager.register(
         makeStdMod(
           id,
-          id === 'transit' ? { disable: () => transitOff.promise } : {},
+          id === 'traffic' ? { disable: () => trafficOff.promise } : {},
         ),
       );
     }
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const calls = [];
     manager.subscribeVisibilityRequests((e) =>
@@ -3244,9 +3438,12 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
     });
     await advance(SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(LONG_DWELL_MS);
+    await advance(SETTLE_MS);
     await spin();
     fc.moveTo({ height: 80_000 });
+    await advance(SETTLE_MS);
+    await spin();
+    fc.moveTo({ height: 5_000 });
     await advance(SETTLE_MS);
     await spin();
 
@@ -3254,7 +3451,7 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
     await spin();
     ctrl.setEnabled(false);
     const beforeSwitchOff = calls.length;
-    transitOff.open(true);
+    trafficOff.open(true);
     await undoPromise;
     await spin();
 
@@ -3263,15 +3460,15 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
       [],
       'switching Smart Layers off stops remaining Undo layer operations',
     );
-    assert.equal(manager.isEnabled('air-quality'), true);
-    assert.equal(manager.isEnabled('earthquakes'), false);
+    assert.equal(manager.isEnabled('bikeshare'), true);
+    assert.equal(manager.isEnabled('weather-radar'), false);
     ctrl.destroy();
   }
 
   // R8 bonus: Clear All (`clearSelectedLayers`, origin 'user') mid-Undo stops Undo
   // from re-enabling retired layers even while Clear All is still awaiting another disable.
   {
-    const transitOff = makeGate();
+    const trafficOff = makeGate();
     const fireOff = makeGate();
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
@@ -3280,8 +3477,8 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
       manager.register(
         makeStdMod(
           id,
-          id === 'transit'
-            ? { disable: () => transitOff.promise }
+          id === 'traffic'
+            ? { disable: () => trafficOff.promise }
             : id === 'fire-perimeters'
               ? { disable: () => fireOff.promise }
               : {},
@@ -3289,7 +3486,9 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
       );
     }
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -3300,9 +3499,12 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
     });
     await advance(SETTLE_MS);
     fc.moveTo({ height: 500_000 });
-    await advance(LONG_DWELL_MS);
+    await advance(SETTLE_MS);
     await spin();
     fc.moveTo({ height: 80_000 });
+    await advance(SETTLE_MS);
+    await spin();
+    fc.moveTo({ height: 5_000 });
     await advance(SETTLE_MS);
     await spin();
 
@@ -3310,18 +3512,18 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
     await spin();
     const clearPromise = manager.clearSelectedLayers({ origin: 'user' });
     await spin();
-    // Release Transit BEFORE Clear All finishes Fire Perimeters!
-    transitOff.open(true);
+    // Release Traffic BEFORE Clear All finishes Fire Perimeters!
+    trafficOff.open(true);
     await undoPromise;
     fireOff.open(true);
     await clearPromise;
     await spin();
     assert.equal(
-      manager.isEnabled('earthquakes'),
+      manager.isEnabled('weather-radar'),
       false,
-      'Clear All mid-Undo prevents Undo from bringing retired Earthquakes back ON',
+      'Clear All mid-Undo prevents Undo from bringing retired Weather Radar back ON',
     );
-    assert.equal(manager.isEnabled('air-quality'), false);
+    assert.equal(manager.isEnabled('bikeshare'), false);
     ctrl.destroy();
   }
 
@@ -3348,7 +3550,9 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -3429,7 +3633,9 @@ test('R7 #1–#3: overlapping retirements + adoption, adoption while Undo disabl
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -3545,7 +3751,9 @@ test('R10 #1–#2: overlapping Undos preserve newer voice OFF lock and direct Cl
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -3614,10 +3822,10 @@ test('R10 #1–#2: overlapping Undos preserve newer voice OFF lock and direct Cl
     ctrl.destroy();
   }
 
-  // R10 #2: Calling LayerLifecycle.clearSelectedLayers() directly during Regional dwell
-  // cancels the pending long-dwell Active Fires enable while Clear All awaits slow disables.
+  // R10 #2: Calling LayerLifecycle.clearSelectedLayers() directly during District dwell
+  // cancels the pending long-dwell Cameras enable while Clear All awaits slow disables.
   {
-    const fireDisable = makeGate();
+    const trafficDisable = makeGate();
     let delay = false;
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
@@ -3626,9 +3834,11 @@ test('R10 #1–#2: overlapping Undos preserve newer voice OFF lock and direct Cl
       manager.register(
         makeStdMod(
           id,
-          id === 'fire-perimeters'
-            ? { disable: () => (delay ? fireDisable.promise : true) }
-            : {},
+          id === 'traffic'
+            ? { disable: () => (delay ? trafficDisable.promise : true) }
+            : id === 'cctv'
+              ? { hasCamerasNear: () => true }
+              : {},
         ),
       );
     }
@@ -3639,7 +3849,9 @@ test('R10 #1–#2: overlapping Undos preserve newer voice OFF lock and direct Cl
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -3647,25 +3859,24 @@ test('R10 #1–#2: overlapping Undos preserve newer voice OFF lock and direct Cl
       timers,
       storage: memoryStorage(),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
-      host: { available: (id) => (id === 'local-firms' ? true : undefined) },
     });
     await coordinator.start({
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       allowLocalState: false,
     });
     await advance(SETTLE_MS);
-    fc.moveTo({ height: 500_000 });
+    fc.moveTo({ height: 5_000 });
     await advance(SETTLE_MS);
     await spin();
-    assert.equal(manager.isEnabled('fire-perimeters'), true);
-    assert.equal(manager.isEnabled('local-firms'), false);
+    assert.equal(manager.isEnabled('traffic'), true);
+    assert.equal(manager.isEnabled('cctv'), false);
 
     delay = true;
     const clearPromise = manager.clearSelectedLayers({ origin: 'user' });
     await spin();
     await advance(LONG_DWELL_MS);
     await spin();
-    fireDisable.open(true);
+    trafficDisable.open(true);
     await clearPromise;
     await advance(LONG_DWELL_MS);
     await spin();
@@ -3673,7 +3884,7 @@ test('R10 #1–#2: overlapping Undos preserve newer voice OFF lock and direct Cl
     assert.deepEqual(
       [...manager.getEnabledLayerIds()],
       [],
-      'direct Clear All during Regional dwell must leave all layers cleared including Active Fires',
+      'direct Clear All during District dwell must leave all layers cleared including Cameras',
     );
     assert.deepEqual(coordinator.getDurableState().enabledLayerIds, []);
     coordinator.destroy();
@@ -3726,7 +3937,9 @@ test('R11 #1–#3: Clear All during retirement stays OFF, overlapping Undos pres
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -3794,7 +4007,9 @@ test('R11 #1–#3: Clear All during retirement stays OFF, overlapping Undos pres
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -3852,7 +4067,8 @@ test('R11 #1–#3: Clear All during retirement stays OFF, overlapping Undos pres
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
-    for (const id of Object.keys(LAYER_POLICY)) manager.register(makeStdMod(id));
+    for (const id of Object.keys(LAYER_POLICY))
+      manager.register(makeStdMod(id));
     manager.finalizeRegistrations(
       LAYER_STATE_REGISTRY.filter((r) => manager.layers.has(r.id)),
     );
@@ -3860,7 +4076,9 @@ test('R11 #1–#3: Clear All during retirement stays OFF, overlapping Undos pres
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -3931,7 +4149,8 @@ test('R12 #1–#2: Clear All suppresses delayed pre-clear moveEnd while keeping 
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
-    for (const id of Object.keys(LAYER_POLICY)) manager.register(makeStdMod(id));
+    for (const id of Object.keys(LAYER_POLICY))
+      manager.register(makeStdMod(id));
     manager.finalizeRegistrations(
       LAYER_STATE_REGISTRY.filter((r) => manager.layers.has(r.id)),
     );
@@ -3939,7 +4158,9 @@ test('R12 #1–#2: Clear All suppresses delayed pre-clear moveEnd while keeping 
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -3981,7 +4202,7 @@ test('R12 #1–#2: Clear All suppresses delayed pre-clear moveEnd while keeping 
     assert.equal(ctrl.getLastTransition(), null);
 
     // Next genuine camera movement still works normally.
-    fc.setPose({ height: 80_000 });
+    fc.setPose({ height: 25_000 });
     fc.emit('moveStart');
     fc.emit('changed');
     fc.emit('moveEnd');
@@ -4022,7 +4243,9 @@ test('R12 #1–#2: Clear All suppresses delayed pre-clear moveEnd while keeping 
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -4116,7 +4339,9 @@ test('R13 #1–#2: scene ON supersedes Clear All retry and sub-threshold post-cl
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -4174,7 +4399,8 @@ test('R13 #1–#2: scene ON supersedes Clear All retry and sub-threshold post-cl
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
-    for (const id of Object.keys(LAYER_POLICY)) manager.register(makeStdMod(id));
+    for (const id of Object.keys(LAYER_POLICY))
+      manager.register(makeStdMod(id));
     manager.finalizeRegistrations(
       LAYER_STATE_REGISTRY.filter((r) => manager.layers.has(r.id)),
     );
@@ -4182,7 +4408,9 @@ test('R13 #1–#2: scene ON supersedes Clear All retry and sub-threshold post-cl
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -4286,7 +4514,9 @@ test('R14 #1–#2: mid-Clear-All scene ON is never re-marked for retry and pause
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -4375,7 +4605,9 @@ test('R14 #1–#2: mid-Clear-All scene ON is never re-marked for retry and pause
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -4445,7 +4677,9 @@ test('R14 #1–#2: mid-Clear-All scene ON is never re-marked for retry and pause
       storage: memoryStorage(),
     });
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -4516,9 +4750,12 @@ test('R17 #1–#2: back-to-back pauses drop un-restored AUTO snapshot and first 
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
-    for (const id of Object.keys(LAYER_POLICY)) manager.register(makeStdMod(id));
+    for (const id of Object.keys(LAYER_POLICY))
+      manager.register(makeStdMod(id));
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -4568,10 +4805,7 @@ test('R17 #1–#2: back-to-back pauses drop un-restored AUTO snapshot and first 
     const manager = new LayerLifecycle({});
     for (const id of Object.keys(LAYER_POLICY)) {
       manager.register(
-        makeStdMod(
-          id,
-          id === 'satellites' ? { enable: () => !rejectSat } : {},
-        ),
+        makeStdMod(id, id === 'satellites' ? { enable: () => !rejectSat } : {}),
       );
     }
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
@@ -4635,9 +4869,12 @@ test('R18 #1–#2: first OFF triggering syncPause preserves pausedAutoIds and sc
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
-    for (const id of Object.keys(LAYER_POLICY)) manager.register(makeStdMod(id));
+    for (const id of Object.keys(LAYER_POLICY))
+      manager.register(makeStdMod(id));
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -4690,9 +4927,12 @@ test('R18 #1–#2: first OFF triggering syncPause preserves pausedAutoIds and sc
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
-    for (const id of Object.keys(LAYER_POLICY)) manager.register(makeStdMod(id));
+    for (const id of Object.keys(LAYER_POLICY))
+      manager.register(makeStdMod(id));
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -4756,9 +4996,12 @@ test('R19 #1–#3: single scene multi-shot keeps final shot ON, Stories restore 
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
-    for (const id of Object.keys(LAYER_POLICY)) manager.register(makeStdMod(id));
+    for (const id of Object.keys(LAYER_POLICY))
+      manager.register(makeStdMod(id));
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -4798,9 +5041,12 @@ test('R19 #1–#3: single scene multi-shot keeps final shot ON, Stories restore 
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
-    for (const id of Object.keys(LAYER_POLICY)) manager.register(makeStdMod(id));
+    for (const id of Object.keys(LAYER_POLICY))
+      manager.register(makeStdMod(id));
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -4849,9 +5095,12 @@ test('R19 #1–#3: single scene multi-shot keeps final shot ON, Stories restore 
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
-    for (const id of Object.keys(LAYER_POLICY)) manager.register(makeStdMod(id));
+    for (const id of Object.keys(LAYER_POLICY))
+      manager.register(makeStdMod(id));
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -4898,9 +5147,12 @@ test('R19 #1–#3: single scene multi-shot keeps final shot ON, Stories restore 
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
     const manager = new LayerLifecycle({});
-    for (const id of Object.keys(LAYER_POLICY)) manager.register(makeStdMod(id));
+    for (const id of Object.keys(LAYER_POLICY))
+      manager.register(makeStdMod(id));
     for (const id of ['flights', 'satellites', 'ais-live-vessels']) {
-      await manager.setEnabled(id, true, { origin: LAYER_RESTORE_ORIGINS.local });
+      await manager.setEnabled(id, true, {
+        origin: LAYER_RESTORE_ORIGINS.local,
+      });
     }
     const ctrl = createSmartLayersController({
       manager,
@@ -5062,10 +5314,629 @@ test('R23: renderer switch preserves dormant share phase without enabling extra 
   assert.equal(fm2.manager.isEnabled('earthquakes'), false);
 
   // Changing band wakes cleanly from dormant without retiring the share's Satellites.
-  fc.moveTo({ height: 80_000 });
+  fc.moveTo({ height: 25_000 });
   await advance(SETTLE_MS);
   assert.equal(ctrl2.getState().phase, 'active');
   assert.equal(fm2.manager.isEnabled('satellites'), true);
   assert.equal(fm2.manager.isEnabled('transit'), true);
   ctrl2.destroy();
+});
+
+test('heavy cold hydrates serialize instead of starting concurrently, while light layers run immediately', async () => {
+  const makeGate = () => {
+    let open;
+    const promise = new Promise((r) => {
+      open = r;
+    });
+    return { open, promise };
+  };
+
+  // (a) Same evaluation: cold ais-live-vessels (69.3 MB) + cold local-firms (165 MB)
+  // serialize on resume while light cold fire-perimeters (10.1 MB) starts concurrently.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 500_000 });
+    const fm = fakeManager({ enabled: ['flights'] });
+    const vesselsGate = makeGate();
+    const firmsGate = makeGate();
+    const enableStarts = [];
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, next, opts) => {
+      if (next) enableStarts.push(id);
+      if (id === 'ais-live-vessels' && next) await vesselsGate.promise;
+      if (id === 'local-firms' && next) await firmsGate.promise;
+      return origSetEnabled(id, next, opts);
+    };
+
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      hasShareState: () => true,
+      host: {
+        session: {
+          autoActiveIds: ['flights', 'local-firms'],
+          startupOwnedIds: ['flights'],
+          sessionLockedOn: [],
+          sessionLockedOff: [],
+          hydratedIds: ['flights'],
+          band: 3,
+        },
+      },
+    });
+
+    await advance(SETTLE_MS);
+    assert.ok(
+      enableStarts.includes('ais-live-vessels'),
+      'first heavy cold layer starts immediately',
+    );
+    assert.ok(
+      enableStarts.includes('fire-perimeters'),
+      'light cold layer starts concurrently with heavy cold hydrate',
+    );
+    assert.equal(
+      enableStarts.includes('local-firms'),
+      false,
+      'second heavy cold layer waits until first heavy cold hydrate settles',
+    );
+
+    vesselsGate.open();
+    await advance(10);
+    assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
+    assert.ok(
+      enableStarts.includes('local-firms'),
+      'second heavy cold layer starts once first settles',
+    );
+    assert.equal(
+      enableStarts.indexOf('ais-live-vessels') <
+        enableStarts.indexOf('local-firms'),
+      true,
+    );
+
+    firmsGate.open();
+    await advance(10);
+    assert.equal(fm.manager.isEnabled('local-firms'), true);
+    assert.equal(ctrl.isAuto('local-firms'), true);
+    ctrl.destroy();
+  }
+
+  // (b) Stage 1 -> Stage 2: slow cold ais-live-vessels (69.3 MB) started at SETTLE_MS
+  // serializes Stage 2's cold local-firms (165 MB) at G3 until ais-live-vessels finishes.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 500_000 });
+    const fm = fakeManager({ enabled: ['flights'] });
+    const vesselsGate = makeGate();
+    const enableStarts = [];
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, next, opts) => {
+      if (next) enableStarts.push(id);
+      if (id === 'ais-live-vessels' && next) await vesselsGate.promise;
+      return origSetEnabled(id, next, opts);
+    };
+
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights'],
+    });
+
+    await advance(LONG_DWELL_MS);
+    assert.ok(enableStarts.includes('ais-live-vessels'));
+    assert.equal(
+      enableStarts.includes('local-firms'),
+      false,
+      'Stage 2 cold local-firms waits for Stage 1 cold ais-live-vessels to settle',
+    );
+
+    vesselsGate.open();
+    await advance(10);
+    assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
+    assert.equal(fm.manager.isEnabled('local-firms'), true);
+    assert.equal(ctrl.isAuto('local-firms'), true);
+    ctrl.destroy();
+  }
+
+  // (c) Stage 1 -> Stage 2 at G6: slow cold ais-live-vessels (69.3 MB) serializes
+  // cold cctv (40 MB) both for direct enable (camerasNear: true) and cold probe (camerasNear: null).
+  for (const camerasNear of [true, null]) {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 5_000 });
+    const fm = fakeManager({
+      enabled: ['flights'],
+      camerasNear,
+      cctvLoadImmediate: true,
+    });
+    const vesselsGate = makeGate();
+    const enableStarts = [];
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, next, opts) => {
+      if (next) enableStarts.push(id);
+      if (id === 'ais-live-vessels' && next) await vesselsGate.promise;
+      return origSetEnabled(id, next, opts);
+    };
+
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights'],
+    });
+
+    await advance(LONG_DWELL_MS);
+    assert.ok(enableStarts.includes('ais-live-vessels'));
+    assert.equal(
+      enableStarts.includes('cctv'),
+      false,
+      `cold cctv (camerasNear=${String(camerasNear)}) waits for in-flight cold ais-live-vessels`,
+    );
+
+    vesselsGate.open();
+    await advance(10);
+    assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
+    assert.equal(fm.manager.isEnabled('cctv'), true);
+    assert.equal(ctrl.isAuto('cctv'), true);
+    ctrl.destroy();
+  }
+
+  // (d) User locking off a queued heavy cold layer while the first heavy cold layer
+  // is still hydrating prevents the second layer from ever calling setEnabled(true).
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 500_000 });
+    const fm = fakeManager({ enabled: ['flights'] });
+    const vesselsGate = makeGate();
+    const smartEnableStarts = [];
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, next, opts) => {
+      if (next && opts?.origin === SMART_LAYER_ORIGIN) {
+        smartEnableStarts.push(id);
+      }
+      if (id === 'ais-live-vessels' && next) await vesselsGate.promise;
+      return origSetEnabled(id, next, opts);
+    };
+
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights'],
+    });
+
+    await advance(LONG_DWELL_MS);
+    assert.equal(smartEnableStarts.includes('local-firms'), false);
+
+    // User explicitly locks local-firms OFF while it is queued behind ais-live-vessels.
+    await fm.manager.setEnabled('local-firms', false, { origin: 'user' });
+    assert.ok(ctrl.getState().sessionLockedOff.includes('local-firms'));
+
+    vesselsGate.open();
+    await advance(10);
+    assert.equal(
+      smartEnableStarts.includes('local-firms'),
+      false,
+      'queued heavy cold layer locked off by user must not be enabled after first finishes',
+    );
+    assert.equal(fm.manager.isEnabled('local-firms'), false);
+    ctrl.destroy();
+  }
+});
+
+test('silently retires AUTO layers whose initial fetch fails unavailable, while preserving manual and previously loaded layers', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 23_000_000 });
+  const statsById = new Map(
+    Object.keys(LAYER_POLICY).map((id) => [
+      id,
+      { lastUpdate: 1, error: null, loading: false, refreshing: false },
+    ]),
+  );
+  // weather-cyclones starts adopted and has not yet completed a successful fetch.
+  statsById.set('weather-cyclones', {
+    lastUpdate: null,
+    error: null,
+    loading: true,
+    refreshing: false,
+  });
+  // satellites already loaded once (lastUpdate != null).
+  statsById.set('satellites', {
+    lastUpdate: 100,
+    error: null,
+    loading: false,
+    refreshing: false,
+  });
+
+  const fm = fakeManager({
+    enabled: [
+      'flights',
+      'military',
+      'satellites',
+      'ais-live-vessels',
+      'weather-cyclones',
+    ],
+  });
+  const activityListeners = new Set();
+  const origGetAll = fm.manager.getAll.bind(fm.manager);
+  fm.manager.getAll = () =>
+    origGetAll().map((row) => ({
+      ...row,
+      lifecycleState: row.enabled ? 'enabled' : 'idle',
+      stats: { ...statsById.get(row.id) },
+    }));
+  fm.manager.subscribeActivity = (fn) => {
+    activityListeners.add(fn);
+    return () => activityListeners.delete(fn);
+  };
+  const emitActivity = (change) => {
+    for (const fn of [...activityListeners]) fn(change);
+  };
+
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: [
+      'flights',
+      'military',
+      'satellites',
+      'ais-live-vessels',
+      'weather-cyclones',
+    ],
+  });
+
+  // Initial fetch for weather-cyclones finishes unavailable with zero prior data.
+  statsById.set('weather-cyclones', {
+    lastUpdate: null,
+    error: 'Cyclone data unavailable',
+    loading: false,
+    refreshing: false,
+  });
+  emitActivity({ type: 'status', layerId: 'weather-cyclones' });
+  await advance(10);
+
+  assert.equal(
+    fm.manager.isEnabled('weather-cyclones'),
+    false,
+    'AUTO layer failing its initial fetch with zero data must silently retire',
+  );
+  assert.equal(ctrl.isAuto('weather-cyclones'), false);
+  assert.equal(
+    ctrl.getState().sessionLockedOff.includes('weather-cyclones'),
+    false,
+    'silent unavailable retirement must NOT lock the layer off for manual toggle',
+  );
+
+  // Start settle must respect cooldown and not immediately re-enable weather-cyclones.
+  await advance(SETTLE_MS);
+  assert.equal(fm.manager.isEnabled('weather-cyclones'), false);
+
+  // A previously loaded AUTO layer hitting a transient refresh error stays ON.
+  statsById.set('satellites', {
+    lastUpdate: 100,
+    error: 'Transient CelesTrak timeout',
+    loading: false,
+    refreshing: false,
+  });
+  emitActivity({ type: 'status', layerId: 'satellites' });
+  await advance(10);
+  assert.equal(
+    fm.manager.isEnabled('satellites'),
+    true,
+    'AUTO layer with prior snapshot keeps its last good data on transient refresh error',
+  );
+
+  // A user-enabled layer that is unavailable stays ON so the user gets explicit feedback.
+  await fm.manager.setEnabled('weather-cyclones', true, { origin: 'user' });
+  emitActivity({ type: 'status', layerId: 'weather-cyclones' });
+  await advance(10);
+  assert.equal(
+    fm.manager.isEnabled('weather-cyclones'),
+    true,
+    'user-enabled unavailable layer must remain ON',
+  );
+
+  ctrl.destroy();
+});
+
+test('Smart Layers dissolve: 380 ms enable ramp, 240 ms retire ramp before disable, reduced-motion snap, abort restore, and safe no-op', async () => {
+  const createFakeRaf = () => {
+    let nextHandle = 1;
+    const pending = new Map();
+    return {
+      pending,
+      requestAnimationFrame(cb) {
+        const handle = nextHandle++;
+        pending.set(handle, cb);
+        return handle;
+      },
+      cancelAnimationFrame(handle) {
+        pending.delete(handle);
+      },
+      async flush(ts) {
+        const batch = [...pending.entries()];
+        pending.clear();
+        for (const [, cb] of batch) cb(ts);
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+      },
+    };
+  };
+
+  // 1. Enable ramps 0 -> 1 over 380 ms; retire ramps 1 -> 0 over 240 ms BEFORE disable, then restores 1.
+  {
+    const { timers, advance } = fakeTimers();
+    const raf = createFakeRaf();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({
+      enabled: ['flights', 'satellites', 'ais-live-vessels'],
+    });
+    const events = [];
+    const origSetEnabled = fm.manager.setEnabled.bind(fm.manager);
+    fm.manager.setEnabled = async (id, enabled, opts) => {
+      events.push({ kind: 'setEnabled', id, enabled });
+      return origSetEnabled(id, enabled, opts);
+    };
+    const host = {
+      setLayerOpacity(id, alpha) {
+        events.push({ kind: 'opacity', id, alpha });
+      },
+    };
+
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+      host,
+      requestAnimationFrame: raf.requestAnimationFrame,
+      cancelAnimationFrame: raf.cancelAnimationFrame,
+      reducedMotion: false,
+    });
+    await advance(SETTLE_MS);
+    events.length = 0;
+
+    // Descend to Continental (3.5M m): local-firms & weather-lightning arrive.
+    fc.moveTo({ height: 3_500_000 });
+    await advance(SETTLE_MS);
+
+    const firmsFirstOpacity = events.findIndex(
+      (e) => e.kind === 'opacity' && e.id === 'local-firms' && e.alpha === 0,
+    );
+    const firmsEnableIdx = events.findIndex(
+      (e) => e.kind === 'setEnabled' && e.id === 'local-firms' && e.enabled,
+    );
+    assert.ok(
+      firmsFirstOpacity >= 0 && firmsFirstOpacity < firmsEnableIdx,
+      'layer opacity is primed to 0 before enable() starts',
+    );
+    assert.ok(raf.pending.size > 0, 'arrival dissolve schedules rAF');
+
+    await advance(ENABLE_DISSOLVE_MS / 2);
+    await raf.flush(timers.now());
+    const midFirms = events
+      .filter((e) => e.kind === 'opacity' && e.id === 'local-firms')
+      .at(-1);
+    assert.ok(
+      Math.abs(midFirms.alpha - 0.5) < 1e-6,
+      `midpoint of 380 ms enable dissolve is 0.5 (got ${midFirms?.alpha})`,
+    );
+
+    await advance(ENABLE_DISSOLVE_MS / 2);
+    await raf.flush(timers.now());
+    const endFirms = events
+      .filter((e) => e.kind === 'opacity' && e.id === 'local-firms')
+      .at(-1);
+    assert.equal(endFirms.alpha, 1);
+    assert.equal(raf.pending.size, 0, 'completed arrival dissolve stops rAF');
+
+    // Now descend to Metro (45 km): satellites retires (1 -> 0 over 240 ms before disable).
+    events.length = 0;
+    fc.moveTo({ height: 45_000 });
+    await advance(SETTLE_MS);
+
+    assert.equal(
+      fm.manager.isEnabled('satellites'),
+      true,
+      'satellites remains enabled while 240 ms retirement dissolve runs',
+    );
+    assert.ok(raf.pending.size > 0, 'retirement dissolve schedules rAF');
+
+    await advance(RETIRE_DISSOLVE_MS / 2);
+    await raf.flush(timers.now());
+    const midSat = events
+      .filter((e) => e.kind === 'opacity' && e.id === 'satellites')
+      .at(-1);
+    assert.ok(
+      Math.abs(midSat.alpha - 0.5) < 1e-6,
+      `midpoint of 240 ms retire dissolve is 0.5 (got ${midSat?.alpha})`,
+    );
+    assert.equal(
+      fm.manager.isEnabled('satellites'),
+      true,
+      'satellites is still enabled halfway through retirement dissolve',
+    );
+
+    await advance(RETIRE_DISSOLVE_MS / 2);
+    await raf.flush(timers.now());
+    assert.equal(
+      fm.manager.isEnabled('satellites'),
+      false,
+      'satellites disables once 240 ms retirement dissolve finishes at alpha 0',
+    );
+    const satEvents = events.filter((e) => e.id === 'satellites');
+    const zeroIdx = satEvents.findIndex(
+      (e) => e.kind === 'opacity' && e.alpha === 0,
+    );
+    const disableIdx = satEvents.findIndex(
+      (e) => e.kind === 'setEnabled' && e.enabled === false,
+    );
+    assert.ok(
+      zeroIdx >= 0 && disableIdx > zeroIdx,
+      'opacity reaches 0 before manager.setEnabled(false)',
+    );
+    assert.equal(
+      satEvents.at(-1).kind === 'opacity' && satEvents.at(-1).alpha === 1,
+      true,
+      'opacity resets to 1 after disable so manual re-enable is full strength',
+    );
+    ctrl.destroy();
+  }
+
+  // 2. prefers-reduced-motion bypasses rAF on both enable and retire.
+  {
+    const { timers, advance } = fakeTimers();
+    const raf = createFakeRaf();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({
+      enabled: ['flights', 'satellites', 'ais-live-vessels'],
+    });
+    const opacities = [];
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+      host: {
+        setLayerOpacity(id, alpha) {
+          opacities.push({ id, alpha });
+        },
+      },
+      requestAnimationFrame: raf.requestAnimationFrame,
+      cancelAnimationFrame: raf.cancelAnimationFrame,
+      reducedMotion: true,
+    });
+    await advance(SETTLE_MS);
+    opacities.length = 0;
+
+    fc.moveTo({ height: 45_000 });
+    await advance(SETTLE_MS);
+    assert.equal(raf.pending.size, 0, 'reduced motion never schedules rAF');
+    assert.equal(
+      fm.manager.isEnabled('satellites'),
+      false,
+      'reduced motion disables retiring layer immediately',
+    );
+    assert.equal(
+      opacities.some((e) => e.alpha < 1),
+      false,
+      'reduced motion snaps directly to alpha 1 without dipping below 1',
+    );
+    ctrl.destroy();
+  }
+
+  // 3. Aborting mid-retire (e.g. camera pan starts) cancels rAF, restores opacity to 1, and skips disable.
+  {
+    const { timers, advance } = fakeTimers();
+    const raf = createFakeRaf();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({
+      enabled: ['flights', 'satellites', 'ais-live-vessels'],
+    });
+    const satAlphas = [];
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+      host: {
+        setLayerOpacity(id, alpha) {
+          if (id === 'satellites') satAlphas.push(alpha);
+        },
+      },
+      requestAnimationFrame: raf.requestAnimationFrame,
+      cancelAnimationFrame: raf.cancelAnimationFrame,
+      reducedMotion: false,
+    });
+    await advance(SETTLE_MS);
+    satAlphas.length = 0;
+
+    fc.moveTo({ height: 45_000 });
+    await advance(SETTLE_MS);
+    await advance(RETIRE_DISSOLVE_MS / 2);
+    await raf.flush(timers.now());
+    assert.ok(satAlphas.at(-1) < 1);
+
+    // Camera begins moving mid-dissolve -> abort retirement & restore full opacity.
+    fc.emit('moveStart');
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    assert.equal(raf.pending.size, 0, 'cancelled retire clears pending rAF');
+    assert.equal(satAlphas.at(-1), 1, 'cancelled retire restores alpha 1');
+    assert.equal(
+      fm.manager.isEnabled('satellites'),
+      true,
+      'cancelled retire skips disable',
+    );
+    ctrl.destroy();
+  }
+
+  // 4. Layers without opacity support (hook returns false) safely no-op without delaying disable.
+  {
+    const { timers, advance } = fakeTimers();
+    const raf = createFakeRaf();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({
+      enabled: ['flights', 'satellites', 'ais-live-vessels'],
+    });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+      host: { setLayerOpacity: () => false },
+      requestAnimationFrame: raf.requestAnimationFrame,
+      cancelAnimationFrame: raf.cancelAnimationFrame,
+      reducedMotion: false,
+    });
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 45_000 });
+    await advance(SETTLE_MS);
+    assert.equal(raf.pending.size, 0, 'unsupported layer schedules no rAF');
+    assert.equal(fm.manager.isEnabled('satellites'), false);
+    ctrl.destroy();
+  }
+
+  // 5. Built-in default resolves `module.setLayerOpacity` (e.g. Hosted wildfire `uOpacity`) automatically.
+  {
+    const { timers, advance } = fakeTimers();
+    const raf = createFakeRaf();
+    const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+    const fm = fakeManager({
+      enabled: ['flights', 'satellites', 'ais-live-vessels'],
+    });
+    const wildfireAlphas = [];
+    fm.manager.layers.set('local-firms', {
+      module: {
+        setLayerOpacity(alpha) {
+          wildfireAlphas.push(alpha);
+        },
+      },
+    });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+      requestAnimationFrame: raf.requestAnimationFrame,
+      cancelAnimationFrame: raf.cancelAnimationFrame,
+      reducedMotion: false,
+    });
+    await advance(SETTLE_MS);
+    fc.moveTo({ height: 3_500_000 });
+    await advance(SETTLE_MS);
+    assert.equal(wildfireAlphas[0], 0);
+    await advance(ENABLE_DISSOLVE_MS);
+    await raf.flush(timers.now());
+    assert.equal(wildfireAlphas.at(-1), 1);
+    ctrl.destroy();
+  }
 });

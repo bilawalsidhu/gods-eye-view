@@ -125,7 +125,7 @@ export function applyVesselOverlayPolicy(
 ) {
   const selected = card?.selected === true;
   const rawGap = Number(card?.gapPx) || 10;
-  const gapPx = Math.max(selected ? 28 : 12, rawGap + 8);
+  const gapPx = Math.max(selected ? 20 : 12, rawGap + 8);
   return {
     ...card,
     variant: selected ? 'selected' : 'card',
@@ -133,7 +133,7 @@ export function applyVesselOverlayPolicy(
     collisionGroup: 'ambient-card',
     cardStyle: 'tactical',
     gapPx,
-    leaderOffsetPx: Math.max(2, gapPx - 6),
+    leaderOffsetPx: Math.max(2, gapPx - (selected ? 10 : 6)),
     // Selected detail cards may move beside the contact to clear solid panels.
     verticalOnly: !selected,
     viewportMargin: 4,
