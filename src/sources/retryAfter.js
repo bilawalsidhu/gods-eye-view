@@ -1,18 +1,13 @@
 /**
- * Parse an HTTP `Retry-After` header into milliseconds.
- * Accepts delta-seconds or an HTTP-date. Returns 0 when absent/unparseable.
+ * Milliseconds a Retry-After header asks to wait (see parseRetryAfterSeconds);
+ * 0 when absent, malformed or past.
  * @param {string|number|undefined|null} raw
  * @param {number} [nowMs] Wall-clock reference for the HTTP-date form.
  * @returns {number}
  */
 export function parseRetryAfterMs(raw, nowMs = Date.now()) {
-  if (raw === null || raw === undefined) return 0;
-  const text = String(raw).trim();
-  if (!text) return 0;
-  if (/^\d+$/.test(text)) return Number(text) * 1000;
-  const date = Date.parse(text);
-  if (Number.isFinite(date)) return Math.max(0, date - nowMs);
-  return 0;
+  const seconds = parseRetryAfterSeconds(raw == null ? '' : String(raw), nowMs);
+  return seconds === null ? 0 : Math.max(0, seconds * 1000);
 }
 
 /**
