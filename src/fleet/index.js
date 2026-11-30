@@ -85,9 +85,10 @@ export {
   registerAircraftViews,
 } from '../data/aircraftViews.js';
 export {
-  ICON_VIEW_MODELS,
+  CAR_VIEW_MODELS,
   TRANSIT_VIEWS,
   registerTransitViews,
+  transitViewQuadDiameterM,
   transitViewRef,
 } from '../data/transitViews.js';
 export {
