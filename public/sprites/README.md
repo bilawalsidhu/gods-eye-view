@@ -60,6 +60,42 @@ node scripts/qa-aircraft-view-sheet.mjs [--manifest src/data/aircraftViews.json]
 
 ---
 
+# Vessel View Sheet
+
+`vessel-views.webp` is the sheet of shaded sprites vessels are drawn with in
+the vessel layer, on a renderer with the `viewSheets` capability. Its manifest
+is [`src/data/vesselViews.json`](../../src/data/vesselViews.json), which
+`src/data/vesselViews.js` builds `VESSEL_VIEWS` from. Like the aircraft sheet,
+it is drawn from the project's procedural fleet models.
+
+| Path                        | What it holds                                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `vessel-views.webp`         | 4096 × 2496 px, lossless WebP: 64 px cells, 64 a row, 39 rows. Grey.                                                      |
+| `src/data/vesselViews.json` | The layout and each subject's first cell, fleet model, bounding radius and model length in metres (`radiusM`, `lengthM`). |
+
+Each subject owns 208 cells in 13 rings, 7.5° apart from straight above down
+to the horizon: a ship is never seen from below. The subjects, in order, are
+the kinds of `vesselKind` (`src/data/vesselTypes.js`): `cargo`, `tanker`,
+`passenger`, `highspeed`, `fishing`, `tug`, `sailing`, `pleasure`,
+`military` and `other`, then two hull shapes drawn within a kind, `dredger`
+and `pilot` (`vesselShape`).
+
+Vessels differ from aircraft in two ways:
+
+- **Waterline.** A ship model's origin is its waterline. Each model is cut
+  there before it is drawn, so no hull below the water shows, even from the
+  horizon.
+- **Paint.** The ship models are many colours (hull paint, decks,
+  containers). The sheet makes every colour a light grey, black hull paint
+  included, except the windows, which stay dark.
+
+Hulls keep their true shape. Up close, a vessel's sprite grows to its true
+length the way an aircraft's does: the subject's sphere over the sheet's fill,
+scaled by the vessel's length over its model's (`vesselViewQuadDiameterM`).
+`src/data/viewSheet.test.mjs` checks the image against its layout.
+
+---
+
 # Satellite View Sheet
 
 `satellite-views.webp` is the sheet of shaded sprites drawn for tracked,
