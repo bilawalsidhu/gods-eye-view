@@ -1578,3 +1578,27 @@ test('a weather setting names its chips as a group', async () => {
     container.remove();
   }
 });
+
+test('a Mass change invalidation repaints its Context list, not only a weather one', async () => {
+  const { panel, restore } = await utilitiesFixture();
+  try {
+    const card = { enabled: true, solutions: [], shownIndex: -1 };
+    const updates = [];
+    panel._gravityPanel = { update: (state) => updates.push(state) };
+    const getAll = panel.getAll.bind(panel);
+    panel.getAll = () => [...getAll(), { id: 'gravity', enabled: true }];
+    const rowControlsFor = panel._rowControlsFor.bind(panel);
+    panel._rowControlsFor = (id) =>
+      id === 'gravity' ? { card } : rowControlsFor(id);
+    // A probe or a month step dirties the gravity row alone.
+    panel.invalidate('gravity');
+    panel.paintPending();
+    assert.deepEqual(updates, [card]);
+    panel.invalidate('flights');
+    panel.paintPending();
+    assert.equal(updates.length, 1, 'another layer leaves it alone');
+  } finally {
+    panel._gravityPanel = null;
+    restore();
+  }
+});
