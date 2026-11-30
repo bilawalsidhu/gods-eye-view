@@ -154,15 +154,17 @@ export function installEntityContext({
     return fly();
   }
 
+  // A card action the omnibar runs; a failure leaves the card as it is.
+  function runQuietly(name, args) {
+    Promise.resolve(omnibar.runner(name, args)).catch(() => {});
+  }
+
   function follow(card) {
-    const run = omnibar.runner;
-    if (!run || !FOLLOWABLE.has(card.layerId)) return flyTo(card);
-    Promise.resolve(
-      run('track_entity', {
-        query: card.identity.id || card.title,
-        layerId: card.layerId,
-      }),
-    ).catch(() => {});
+    if (!omnibar.runner || !FOLLOWABLE.has(card.layerId)) return flyTo(card);
+    runQuietly('track_entity', {
+      query: card.identity.id || card.title,
+      layerId: card.layerId,
+    });
   }
 
   // A Data Library feature is a place on the ground (a power plant, a
@@ -175,12 +177,10 @@ export function installEntityContext({
 
   function streetLevel(card) {
     if (!canStreetLevel(card)) return;
-    Promise.resolve(
-      omnibar.runner('show_street_level', {
-        latitude: card.lat,
-        longitude: card.lon,
-      }),
-    ).catch(() => {});
+    runQuietly('show_street_level', {
+      latitude: card.lat,
+      longitude: card.lon,
+    });
   }
 
   /** Whether `card`'s item is the one selection (src/data/clickSelect.js). */

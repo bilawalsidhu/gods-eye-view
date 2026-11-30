@@ -102,8 +102,8 @@ Unknown fields are errors, so a typo cannot silently drop a cap or a licence.
 | `source.records` | no | JSON only: the property path to the record list, such as `stations` for `{ "stations": [ … ] }`. Omit when the response is the list itself. |
 | `source.fetch` | datasets, tiles | `browser-direct` when the upstream sends CORS headers and needs no key; otherwise `proxied`. |
 | `source.query` | no | Query parameters added to the URL. For `arcgis`, `where` and `outFields`; geometry is always WGS84 GeoJSON. |
-| `source.columns` | no | CSV or JSON: `{ "lat": "…", "lon": "…" }` when the fields are not lat/latitude/y and lon/lng/longitude/x. Field names may use any script's letters (`ubicación`). |
-| `source.csv` | no | CSV only: `{ "delimiter": ";", "decimal": "," }` for files that separate fields with `;` (or a tab or `\|`) and write decimal commas (`-34,6230642`). Defaults `,` and `.`. A coordinate cell must be wholly a number, so a decimal comma read without `decimal: ","` drops the row instead of truncating it to whole degrees. |
+| `source.columns` | no | CSV or JSON: `{ "lat": "…", "lon": "…" }` when the fields are not lat/latitude/y and lon/lng/longitude/x. Field names may use any script's letters and marks (`ubicación`, `स्थान`). |
+| `source.csv` | no | CSV only: `{ "delimiter": ";", "decimal": "," }` for files that separate fields with `;` and write decimal commas (`-34,6230642`). Defaults `,` and `.`. A coordinate cell must be wholly a number, so a decimal comma read without `decimal: ","` drops the row instead of truncating it to whole degrees. |
 | `source.cacheSeconds` | no | 60–86,400, default 3,600. How long the proxy keeps a response. |
 | `source.maxBytes` | no | Body cap, default 16 MiB, at most 32 MiB. |
 | `source.maxFeatures` | no | Feature cap, default 10,000, at most 20,000. A capped dataset reads PARTIAL. |

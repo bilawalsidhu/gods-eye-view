@@ -6,6 +6,7 @@
  * fetched. Pure: no fetch, no DOM. Callers own transport, caps on bytes and
  * cancellation; this module owns shape, coordinate sanity and feature caps.
  */
+import { LIBRARY_CSV_DEFAULTS } from './manifest.js';
 
 const GEOMETRY_TYPES = new Set([
   'Point',
@@ -224,7 +225,10 @@ export function parseLibraryJson(text) {
  * @param {{ delimiter?: string }} [options]
  * @returns {string[][]}
  */
-export function parseCsvRows(text, { delimiter = ',' } = {}) {
+export function parseCsvRows(
+  text,
+  { delimiter = LIBRARY_CSV_DEFAULTS.delimiter } = {},
+) {
   const rows = [];
   let row = [];
   let field = '';
@@ -275,9 +279,9 @@ function csvCoordinate(raw, decimal) {
   return cell ? Number(cell) : Number.NaN;
 }
 
-function csvCandidates(text, columns, settings = {}) {
-  const decimal = settings.decimal || '.';
-  const rows = parseCsvRows(text, { delimiter: settings.delimiter || ',' });
+function csvCandidates(text, columns, csvSettings = {}) {
+  const { delimiter, decimal } = { ...LIBRARY_CSV_DEFAULTS, ...csvSettings };
+  const rows = parseCsvRows(text, { delimiter });
   if (rows.length < 1) throw new LibraryFormatError('CSV has no header');
   const header = rows[0].map((name) => name.trim());
   const lower = header.map((name) => name.toLowerCase());

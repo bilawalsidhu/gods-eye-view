@@ -501,7 +501,8 @@ fails the unit suite. Authoring guide: [DATA-LIBRARY.md](DATA-LIBRARY.md).
 Three kinds ship. A `dataset` (GeoJSON, GeoJSON Lines, CSV with lat/lon
 columns, its delimiter and decimal mark set by `source.csv` for portals that
 write `;` and `,`, a coordinate cell that is not wholly a number dropping its
-row rather than truncating, a JSON record list read from `source.records` with named or guessed
+row rather than truncating,
+a JSON record list read from `source.records` with named or guessed
 lat/lon fields, or a paged ArcGIS FeatureServer query) renders through the same
 GeoJSON layer as Datacenters and Dams, with the manifest's label, up to two
 card fields and an optional `rank` field that orders a capped set and feeds the
@@ -599,15 +600,14 @@ the `lib-<entry id>` namespace and only after `finalizeRegistrations`, and
 `LAYER_STATE_REGISTRY` or the core token ledger. The panel groups them under a
 **Library** heading after every core group and rebuilds its rows on a
 `registrations` activity. Add switches the layer on; Remove destroys it.
-A library layer's row carries two icon chips. Off, the row keeps only
-Remove (the panel shows row controls for an off layer only for Data Library
-rows, and then only their chips marked `whileOff`, without Zoom or the legend
-of the last load): **Zoom to layer**
+A library layer's row carries two icon chips, on or off (the panel shows
+row controls for an off layer only for Data Library rows, whose chips are
+marked `whileOff`): **Zoom to layer**
 (`zoom_in_map`) flies to the extent of the loaded features, or a tiles entry's
 declared coverage, taking the shorter way round the antimeridian and showing the
 whole globe for world-scale sets; **Remove from Data Layers** (`delete`)
-removes the entry. Zoom from the Browse dialog on a layer that is off
-switches it on first (a dataset only knows its extent once loaded). Zoom runs as an immediate
+removes the entry. Zoom on a layer that is off switches it on first (a
+dataset only knows its extent once loaded). Zoom runs as an immediate
 navigation (`layer`), so Cockpit
 refuses it with its own message and the current follow owner is released first;
 reduced motion flies instantly. Icon chips (`chipGroup.js` `icon`/`action`) use
@@ -3790,9 +3790,6 @@ between paints it instead of owing it again. A ResizeObserver
 catches every other way a panel is
 displayed, before the browser draws it. A list whose presented rows equal the
 ones it shows is not rendered again.
-
-A row whose layer is off reads "—" for its count, as one never switched on,
-though the layer keeps its last load for a quick re-enable.
 
 One interface joins a layer to the panel. A layer describes its row and
 readout as data, `getRowControls()` (a read with no side effects, carrying the

@@ -663,7 +663,7 @@ test('zoom flies to an added layer through the caller, reset removes everything'
   assert.deepEqual(
     chips.map(({ id, icon, action, whileOff }) => [id, icon, action, whileOff]),
     [
-      ['zoom', 'zoom_in_map', true, undefined],
+      ['zoom', 'zoom_in_map', true, true],
       ['remove', 'delete', true, true],
     ],
   );

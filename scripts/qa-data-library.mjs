@@ -447,11 +447,12 @@ try {
     );
 
   await step(
-    'An off row keeps only Remove; on, Zoom to layer flies to the data',
+    'Zoom to layer on the row works while off: it switches on and flies',
     async () => {
-      const row = '#data-toggles [data-layer-id="lib-eia-power-plants"]';
-      const chip = `${row} [data-chip-id="zoom"]`;
+      const chip =
+        '#data-toggles [data-layer-id="lib-eia-power-plants"] [data-chip-id="zoom"]';
       await openDataLayers(page);
+      // The icons work while the layer is off; Zoom switches it back on.
       await page.evaluate(() =>
         window.__godsEyeView.dataManager.setEnabled(
           'lib-eia-power-plants',
@@ -459,32 +460,15 @@ try {
           { origin: 'user' },
         ),
       );
-      // Off, the row is as quiet as a built-in one but for Remove.
-      await page.waitForFunction(
-        (selector) => {
-          const node = document.querySelector(selector);
-          return (
-            node &&
-            node.querySelector('.data-count')?.textContent === '—' &&
-            !node.querySelector('[data-chip-id="zoom"]') &&
-            node.querySelector('[data-chip-id="remove"]') &&
-            !node.querySelector('.data-toggle-legend-item')
-          );
-        },
-        { timeout: 30_000 },
-        row,
-      );
-      await page.evaluate(() =>
-        window.__godsEyeView.dataManager.setEnabled(
-          'lib-eia-power-plants',
-          true,
-          { origin: 'user' },
-        ),
-      );
       await page.waitForSelector(chip, { visible: true, timeout: 30_000 });
       await page.evaluate(
         (selector) => document.querySelector(selector).click(),
         chip,
+      );
+      await page.waitForFunction(
+        () =>
+          window.__godsEyeView.dataManager.isEnabled('lib-eia-power-plants'),
+        { timeout: 30_000 },
       );
       await new Promise((resolve) => setTimeout(resolve, 300));
       await waitForFlight();
