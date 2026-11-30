@@ -3197,7 +3197,7 @@ test('an evidence point whose terrain sample misses sits at its fallback elevati
 
 for (const [source, expected] of [['terrain', 'sampled'], ['ellipsoid', 'fallback']]) {
   test(`the default terrain sampler places an evidence point at a ${source} answer's ${expected} height`, async () => {
-      const originalDocument = globalThis.document;
+    const originalDocument = globalThis.document;
     const originalWindow = globalThis.window;
     installEventDom();
     globalThis.window = { setTimeout: () => 71, clearTimeout() {} };
