@@ -5,6 +5,7 @@ import { layerFeedState } from '../../data/feedState.js';
 import { STALE_AFTER_MS } from './model.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { onAqiPeriods } from '../../testSupport/airQualityViewer.mjs';
+import { fromDegrees } from '../../geo/ellipsoid.js';
 
 /** One station network measuring PM2.5, the provider of these readings. */
 const NETWORK = Object.freeze({
@@ -152,6 +153,10 @@ test('stations are ground points in their US AQI colour, shown only while enable
   const point = set.items.get('air-quality:regional:B:aqi');
   assert.deepEqual(point.pos, { lon: -123.12, lat: 49.28, height: 0 });
   assert.equal(point.height, 'clampGround');
+  // Whole over the ground (never cut to a crescent by a slope), hidden past
+  // the horizon.
+  assert.equal(point.disableDepthTest, Number.POSITIVE_INFINITY);
+  assert.equal(set.spec.horizonCull, true);
   // PM2.5 60 µg/m³ is a US AQI of 154: Unhealthy.
   assert.equal(point.color, '#ff0000');
   assert.equal(point.meta.name, 'B');
@@ -163,6 +168,36 @@ test('stations are ground points in their US AQI colour, shown only while enable
   assert.equal(set.show, true);
   assert.equal(await layer.update(), true);
   assert.equal(set.items.size, 2, 'a refresh replaces, not appends');
+});
+
+test('a label stands on the ground its dot is clamped to, once that has loaded', async () => {
+  let ground = null;
+  const { layer, events } = harness(staticSource([reading('A', 2)]), {
+    query: {
+      isOccluded: () => false,
+      sampleHeightNow: () => ground,
+    },
+  });
+  // Not loaded: at the ellipsoid, as before.
+  assert.equal(await layer.update(), true);
+  const anchorOf = () => events.at(-1)[1][0].position;
+  assert.deepEqual(anchorOf(), fromDegrees(-79.38, 43.65));
+  // Loaded: on the ground, so a tilted view's leader ends at the dot.
+  ground = 1300;
+  layer._publishOverlays();
+  assert.deepEqual(anchorOf(), fromDegrees(-79.38, 43.65, 1300));
+  // Below the ellipsoid, the horizon is judged at the ellipsoid.
+  ground = -400;
+  layer._publishOverlays();
+  assert.deepEqual(anchorOf(), fromDegrees(-79.38, 43.65, -400));
+  assert.deepEqual(
+    events.at(-1)[1][0].cullPosition,
+    fromDegrees(-79.38, 43.65),
+  );
+  // A height read kilometres underground before tiles load is not taken.
+  ground = -6000;
+  layer._publishOverlays();
+  assert.deepEqual(anchorOf(), fromDegrees(-79.38, 43.65));
 });
 
 test('the readout lists only readings inside the camera port view rectangle', async () => {
@@ -813,6 +848,7 @@ test('a dense view draws groups, a close view draws singles', async () => {
   assert.equal(bubble.pixelSize, Math.round(12 + 6 * Math.log10(3)));
   assert.deepEqual(bubble.outlineColor, [1, 1, 1, 0.85]);
   assert.equal(bubble.outlineWidth, 1.5);
+  assert.equal(bubble.disableDepthTest, Number.POSITIVE_INFINITY);
   // The mean, 35 µg/m³, is Moderate on the EEA hourly bands; no member is.
   assert.equal(bubble.color, '#f2d45c');
   assert.ok(Math.abs(bubble.pos.lat - 48.85) < 1e-9);
