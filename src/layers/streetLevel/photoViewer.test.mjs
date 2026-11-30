@@ -94,6 +94,7 @@ test('withdrawing a pending card photo keeps the previous drawn frame', async ()
   const env = setup();
   const state = createState({ services: {} });
   state.enabled = true;
+  state.notify = () => {};
   state.street.host = env.host;
   state.providers.set('test', {
     def: { id: 'test', name: 'Test', label: 'Test' },

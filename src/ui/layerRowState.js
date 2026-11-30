@@ -72,9 +72,10 @@ export function presentLayerRow(row) {
 }
 
 // At globe view each layer's block splits its count by kind (airliners,
-// military, cargo; container ships, tankers), as a bar with its leading kinds
-// named under it.
-const BAR_SPLITS = ['Type', 'Class', 'Magnitude', 'Mode'];
+// military, cargo; tankers, fishing), as a bar with its leading kinds named
+// under it. Vessels show their filter categories, the same groups and counts
+// as their chips.
+const BAR_SPLITS = ['Category', 'Type', 'Class', 'Magnitude', 'Mode'];
 export function splitBar(found, minimumParts = 2) {
   if (!found?.total) return null;
   const split =
@@ -83,13 +84,17 @@ export function splitBar(found, minimumParts = 2) {
     ).find(Boolean) || found.splits[0];
   if (!split?.parts?.length || split.parts.length < minimumParts) return null;
   const total = split.parts.reduce((sum, part) => sum + part.count, 0);
+  // A folded tail ("Other" without a category context) is the grey part;
+  // every other part takes the next colour (entity-card.css has 0–6).
+  let colour = 0;
   return {
     total,
-    parts: split.parts.map((part, index) => ({
+    parts: split.parts.map((part) => ({
       label: part.label,
+      context: part.context,
       count: part.count,
       share: part.count / total,
-      tone: index,
+      tone: part.label === 'Other' && !part.context ? 'other' : colour++,
     })),
   };
 }

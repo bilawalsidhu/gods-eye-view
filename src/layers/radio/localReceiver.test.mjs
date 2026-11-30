@@ -4,7 +4,7 @@
 // receiver's card instead of the station steps.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DataLayerManager } from '../../data/manager.js';
+import { DataLayerManager } from '../../testSupport/dataLayerManager.mjs';
 import { createRadioLayer } from './index.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 

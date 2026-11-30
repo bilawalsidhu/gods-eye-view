@@ -170,7 +170,7 @@ function sdrReceiver() {
     webUsbSupported: true,
     connected: false,
     status: 'idle',
-    message: 'Connect an RTL-SDR to begin.',
+    message: 'Connect an SDR receiver to begin.',
     mode: 'fm',
     frequencyHz: 98_500_000,
     volume: 0.8,
@@ -194,7 +194,7 @@ function sdrReceiver() {
   };
 }
 
-test('the fold holds the tuner, transport and volume, and no RTL-SDR card', (t) => {
+test('the fold holds the tuner, transport and volume, and no Local SDR card', (t) => {
   const { $ } = fixture(t);
   const fold = $('radio-panel');
   assert.equal(
@@ -206,7 +206,7 @@ test('the fold holds the tuner, transport and volume, and no RTL-SDR card', (t) 
   assert.equal(fold.querySelector('#sdr-radio-card'), null);
 });
 
-test('the RTL-SDR card renders what LocalSdrControls presents', async (t) => {
+test('the Local SDR card renders what LocalSdrControls presents', async (t) => {
   const { $, owner } = fixture(t);
   const receiver = sdrReceiver();
   const controls = new LocalSdrControls({
@@ -268,7 +268,7 @@ test('the RTL-SDR card renders what LocalSdrControls presents', async (t) => {
   assert.equal($('sdr-volume-value').textContent, '60%');
 });
 
-test('focused RTL-SDR fields keep what the person typed or picked', async (t) => {
+test('focused Local SDR fields keep what the person typed or picked', async (t) => {
   const { $, owner, render } = fixture(t);
   const receiver = sdrReceiver();
   let feeds = { configured: null, polling: false, feeds: [] };

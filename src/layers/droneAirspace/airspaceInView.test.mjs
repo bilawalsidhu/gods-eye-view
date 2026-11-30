@@ -13,7 +13,7 @@ async function layerWith(rows) {
   bindFakeDraw(viewer);
   const input = fakeInputUnderLabel(viewer);
   const layer = createDroneAirspaceLayer({
-    source: { getSnapshot: async () => rows },
+    source: { getSnapshot: async () => ({ rows }) },
     overlayHost: {
       setEntries() {},
       setVisible() {},

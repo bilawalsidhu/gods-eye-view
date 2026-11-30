@@ -2,7 +2,7 @@
 // stubbed /api/launches, so a failed first load takes the browser's path.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DataLayerManager } from '../../data/manager.js';
+import { DataLayerManager } from '../../testSupport/dataLayerManager.mjs';
 import { followedOf } from '../../data/followed.js';
 import { cameraOf } from '../../render/rendererOf.js';
 import { ContextControls } from '../../ui/contextControls.js';
@@ -124,7 +124,7 @@ async function fixture(t, { beforeConnect, missionCamera = false } = {}) {
     },
     render: { holdContinuousRender: noop, releaseContinuousRender: noop },
   };
-  const state = createState({ services });
+  const state = createState();
   const camera = fakeCamera();
   const canvas = Object.assign(new EventTarget(), {
     disableRootEvents: true,
@@ -202,7 +202,7 @@ async function fixture(t, { beforeConnect, missionCamera = false } = {}) {
     parts.selection.setSelectedMission = selection.setSelectedMission;
     parts.selection.focusMission = selection.focusMission;
   }
-  parts.policyHelpers = createPolicyHelpers(context);
+  parts.policyHelpers = createPolicyHelpers();
   parts.model = createModel(context);
   parts.panel = createPanel(context);
   parts.replay = createReplay(context);

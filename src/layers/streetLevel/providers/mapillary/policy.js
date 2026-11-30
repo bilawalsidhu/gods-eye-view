@@ -41,6 +41,14 @@ export const RATE_LIMITED_MESSAGE = msg(
   'Coverage requests are being rate-limited — they resume on their own',
 );
 
+/** Sequence-tile zoom by camera height above ground (m), see zoomForHeight; Mapillary stops at z14. */
+export const COVERAGE_ZOOMS = Object.freeze([
+  [1_800, 14],
+  [5_000, 13],
+  [12_000, 12],
+  [60_000, 11],
+]);
+
 /** Coverage tuning (see LineCoverageTuning in lineCoverage.js). */
 export const COVERAGE_TUNING = Object.freeze({
   maxTiles: 9,
@@ -59,7 +67,7 @@ export const COVERAGE_TUNING = Object.freeze({
 /** Per-sequence image cones after a sequence is selected. */
 export const SEQUENCE_IMAGES_LIMIT = 2000;
 
-/** On-globe credit: Mapillary imagery is CC BY-SA 4.0 and needs attribution. */
+/** Mapillary's credit, in Data attribution: its imagery is CC BY-SA 4.0 and needs attribution. */
 export const MAPILLARY_CREDIT_HTML =
   'Street Level: imagery © <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a> contributors, CC BY-SA 4.0';
 

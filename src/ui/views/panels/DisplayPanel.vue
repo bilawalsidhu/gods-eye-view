@@ -96,6 +96,15 @@ const allocationOptions = computed(() => [
         <option value="minimal">{{ t('Minimal') }}</option>
       </UiSelect>
     </div>
+    <div class="pp-slider-row" :class="{ visible: hud?.visible && (hud?.variant ?? 'tactical') === 'tactical' }" id="hud-style-row">
+      <span class="pp-slider-mini-label">{{ t('Style') }}</span>
+      <UiSelect id="hud-style-select" class="pp-select gev-field gev-field--compact" :model-value="hud?.style ?? 'dual-reg'" @update:model-value="act('setHudStyle', $event)" :aria-label="t('HUD style')">
+        <option value="dual-reg">{{ t('Dual Reg') }}</option>
+        <option value="vault">{{ t('Vault') }}</option>
+        <option value="dual-bezel">{{ t('Dual Bezel') }}</option>
+        <option value="classic">{{ t('Classic') }}</option>
+      </UiSelect>
+    </div>
     <div class="pp-slider-row cyber-sonar-control cyber-sonar-toggle-row" :class="{ visible: hud?.visible }" id="cyber-sonar-row">
       <span class="pp-slider-mini-label">{{ t('Sonar') }}</span>
       <UiButton class="pp-mode-btn" :pressed="sonarOn" pressed-class="active" id="cyber-sonar-toggle" @click="act('toggleSonar')" :title="t('Sonar contact scanner')" :aria-label="t('Sonar contact scanner')">{{ sonarOn ? t('ON') : t('OFF') }}</UiButton>
@@ -176,7 +185,7 @@ const allocationOptions = computed(() => [
       <span class="pp-icon">&#x2708;</span>
       <span class="pp-label">3D</span>
     </UiButton>
-    <div class="pp-slider-row" :class="{ visible: models3d?.rowVisible ?? true }" id="models3d-mode-row">
+    <div class="pp-slider-row" :class="{ visible: models3dOn }" id="models3d-mode-row">
       <span class="pp-slider-mini-label">{{ t('Models') }}</span>
       <UiSegmented class="pp-mode-seg" item-class="pp-mode-btn" keyboard="none" :label="t('3D model coverage')" :options="modelsOptions" :model-value="modelsMode" @update:model-value="act('setModelsMode', $event)" />
     </div>

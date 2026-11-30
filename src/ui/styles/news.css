@@ -83,17 +83,6 @@
 .news-filter {
   min-width: 0;
 }
-.news-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-secondary);
-  font-size: 10px;
-  cursor: pointer;
-}
-.news-toggle input {
-  accent-color: var(--accent);
-}
 .news-readout__footer {
   display: flex;
   align-items: center;

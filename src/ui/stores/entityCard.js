@@ -211,7 +211,11 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     );
   }
 
-  /** Whether this card's position is safe to use for location-based reads. */
+  /**
+   * Withhold a sighting's position if the feed lost it or its layer is off,
+   * a private receiver's position while its source is off, and any position
+   * the feed no longer confirms.
+   */
   const locationWithheld = computed(
     () =>
       Boolean(card.value) &&

@@ -1,68 +1,12 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
 import { nextTick } from 'vue';
 import { presentStreetLevel } from './streetLevelPresentation.js';
 import { streetLevelRowControls } from './streetLevelRowControls.js';
 import { providerSnapshot } from '../testSupport/streetLevelFakes.mjs';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { installFakeResizeObserver } from '../testSupport/fakeResizeObserver.mjs';
-
-test('panel presentation places Transit and Rail between Street Traffic and Bike Share in Movement', () => {
-  const source = readFileSync(
-    new URL('./layerPanel.js', import.meta.url),
-    'utf8',
-  );
-  const declarations = source.slice(
-    source.indexOf('const PANEL_GROUPS ='),
-    source.indexOf('const PANEL_POSITIONS ='),
-  );
-  const order = JSON.parse(
-    runInNewContext(
-      `const msg = (text) => text;\n${declarations}\nJSON.stringify(PANEL_ORDER)`,
-    ),
-  );
-  assert.deepEqual(
-    order.filter(({ label }) => label === 'Movement').map(({ id }) => id),
-    [
-      'satellites',
-      'flights',
-      'military',
-      'local-adsb',
-      'ais-live-vessels',
-      'traffic',
-      'transit',
-      'rail',
-      'bikeshare',
-    ],
-  );
-  assert.equal(order.filter(({ id }) => id === 'transit').length, 1);
-  assert.equal(order.filter(({ id }) => id === 'rail').length, 1);
-});
-
-test('Wildlife follows Events and precedes Weather', () => {
-  const source = readFileSync(
-    new URL('./layerPanel.js', import.meta.url),
-    'utf8',
-  );
-  const declarations = source.slice(
-    source.indexOf('const PANEL_GROUPS ='),
-    source.indexOf('const PANEL_POSITIONS ='),
-  );
-  const order = JSON.parse(
-    runInNewContext(
-      `const msg = (text) => text;\n${declarations}\nJSON.stringify(PANEL_ORDER)`,
-    ),
-  );
-  const wildlife = order.findIndex(({ id }) => id === 'wildlife-sightings');
-  assert.equal(order[wildlife].label, 'Wildlife');
-  // News is the last of Events.
-  assert.equal(order[wildlife - 1].id, 'news');
-  assert.equal(order[wildlife + 1].id, 'air-quality');
-  assert.equal(order.filter(({ id }) => id === 'wildlife-sightings').length, 1);
-});
 
 test('partial feed controls distinguish incomplete records from stale data and outages', async () => {
   const { LayerPanel, layerFeedState, presentLayerToggle } =
@@ -479,6 +423,7 @@ async function utilitiesFixture({
   withUtilities = true,
   prepare = (list) => document.body.append(list),
   prepareUtilities = (list) => document.body.append(list),
+  ids = ['radio', 'directions', 'flights'],
 } = {}) {
   const { LayerPanel } = await import('./layerPanel.js');
   document.body.replaceChildren();
@@ -488,7 +433,7 @@ async function utilitiesFixture({
   const utilities = document.createElement('div');
   utilities.id = 'utilities-toggles';
   if (withUtilities) prepareUtilities(utilities);
-  const layers = ['radio', 'directions', 'flights'].map((id) => ({
+  const layers = ids.map((id) => ({
     id,
     name: id,
     icon: '*',
@@ -552,6 +497,44 @@ test('a refresh updates the Directions row in the Utilities list', async () => {
     panel._refreshTogglePanel();
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.ok(toggle().classList.contains('active'));
+  } finally {
+    restore();
+  }
+});
+
+test('the panel lists Transit and Rail between Street Traffic and Bike Share, and Wildlife between Events and Weather, once each', async () => {
+  // Deliberately shuffled.
+  const { container, headings, rowIds, restore } = await utilitiesFixture({
+    ids: [
+      'air-quality',
+      'bikeshare',
+      'news',
+      'rail',
+      'wildlife-sightings',
+      'traffic',
+      'transit',
+      'earthquakes',
+      'wind',
+    ],
+  });
+  try {
+    assert.deepEqual(rowIds(container), [
+      'traffic',
+      'transit',
+      'rail',
+      'bikeshare',
+      'earthquakes',
+      'news',
+      'wildlife-sightings',
+      'air-quality',
+      'wind',
+    ]);
+    assert.deepEqual(headings(container), [
+      'Movement',
+      'Events',
+      'Wildlife',
+      'Weather',
+    ]);
   } finally {
     restore();
   }

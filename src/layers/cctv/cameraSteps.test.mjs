@@ -32,8 +32,6 @@ function rig({ enabled = true, activeId = null, cameras = CAMERAS } = {}) {
   const parts = {
     model: {
       eyePose: () => eye,
-      haversineKm: (lat1, lon1, lat2, lon2) =>
-        Math.hypot(lat1 - lat2, lon1 - lon2),
     },
     selection: {
       setActiveCamera(id) {
@@ -170,8 +168,8 @@ test("with Context's Cameras list, a walk steps through that list in its order",
   const r = rig({
     cameras: [...CAMERAS, { id: 'far', lat: 40, lon: 0 }],
   });
-  // Context lists the cameras within 2.5 (test units) of (2, 0).
-  const area = { lat: 2, lon: 0, radiusKm: 2.5 };
+  // Context lists the cameras within 300 km (2.5 degrees) of (2, 0).
+  const area = { lat: 2, lon: 0, radiusKm: 300 };
   r.methods.setNearbyArea(area);
   for (let i = 0; i < 5; i += 1) r.chip('next-camera').onClick();
   assert.deepEqual(r.selected, ['c2', 'c3', 'c1', 'c4', 'c2']);
@@ -192,7 +190,7 @@ test("Prev/Next and auto-hop walk the order Context's card lists", () => {
   r.methods.setNearbyArea({
     lat: 2,
     lon: 0,
-    radiusKm: 2.5,
+    radiusKm: 300,
     order: ['c4', 'c1', 'c3'],
   });
   r.chip('next-camera').onClick();
@@ -213,7 +211,7 @@ test('timed hops stay inside a filtered list until it closes', () => {
   r.state._autoHopSec = 1;
   r.state._lastHopAt = 0;
   r.parts.model.currentViewContext = () => 'view';
-  const area = { lat: 2, lon: 0, radiusKm: 2.5 };
+  const area = { lat: 2, lon: 0, radiusKm: 300 };
   const hop = (order, now) => {
     r.methods.setNearbyArea({ ...area, order });
     r.parts.navigation.maybeAutoHop(now);
@@ -235,7 +233,7 @@ test('timed hops stay inside a filtered list until it closes', () => {
 });
 
 test('results A/B/C becoming A/C restart the walk; a recentre keeps it', () => {
-  const area = { lat: 2, lon: 0, radiusKm: 2.5 };
+  const area = { lat: 2, lon: 0, radiusKm: 300 };
   const narrowed = rig();
   narrowed.methods.setNearbyArea({ ...area, order: ['c1', 'c2', 'c3'] });
   narrowed.chip('next-camera').onClick();
@@ -262,7 +260,7 @@ test('the steps are withdrawn while the listed cameras offer nowhere to go', () 
   let repaints = 0;
   state._panel = { invalidate: () => repaints++ };
   const list = (order) =>
-    methods.setNearbyArea({ lat: 2, lon: 0, radiusKm: 2.5, order });
+    methods.setNearbyArea({ lat: 2, lon: 0, radiusKm: 300, order });
   list(['c1']);
   assert.equal(methods.getRowControls(), null);
   assert.equal(repaints, 1);

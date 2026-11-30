@@ -16,9 +16,7 @@ import {
 
 import { msg } from '../../../../i18n/index.js';
 
-export { panoSizeFor } from '../../photoViewer.js';
-
-/** English data: Street Level's UI translates it (translateKnown). */
+/** English data: the Street Level panel translates it (translateKnown). */
 const LOAD_FAILED = msg('The KartaView photo could not be loaded');
 
 /** Load a KartaView photo (see photoViewer.js `loadImage`). */

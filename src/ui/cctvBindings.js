@@ -47,7 +47,7 @@ export function _initCctvPanel() {
 
   this.listen(this._cctvCalibSaveBtn, 'click', () => {
     const cameraId = this._activeCctvCameraId();
-    if (!cameraId || !this.actions.setParams) return;
+    if (!cameraId) return;
     this.actions.setParams(
       {
         selectedCameraId: cameraId,

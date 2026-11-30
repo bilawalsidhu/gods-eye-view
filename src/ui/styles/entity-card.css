@@ -30,13 +30,6 @@
   color: rgba(225, 236, 242, 0.85);
 }
 
-.entity-card__layer {
-  overflow: hidden;
-  color: rgba(199, 214, 222, 0.5);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* A UiCloseButton: close-button.css draws no padding, border or background. */
 .entity-card__close {
   display: grid;
@@ -96,13 +89,24 @@
 
 .entity-card__facts {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-auto-flow: row dense;
   gap: 0.4rem 0.75rem;
   margin: 0 0 0.55rem;
 }
 
 .entity-card__fact {
   min-width: 0;
+}
+
+.entity-card__fact--wide {
+  grid-column: 1 / -1;
+}
+
+/* Above `.entity-card__fact dd`, whichever stylesheet loads last. */
+.entity-card__fact.entity-card__fact--wide dd {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .entity-card__fact dt {
@@ -132,12 +136,6 @@
   overflow: visible;
   -webkit-line-clamp: unset;
   line-clamp: none;
-}
-
-.entity-card__empty {
-  margin: 0 0 0.55rem;
-  color: rgba(199, 214, 222, 0.55);
-  font-size: 0.68rem;
 }
 
 .entity-card__links,
@@ -224,72 +222,6 @@
   outline-offset: 2px;
 }
 
-.entity-card__nearby {
-  margin-top: 0.65rem;
-}
-
-.entity-card__nearby h4 {
-  margin: 0 0 0.25rem;
-  color: rgba(199, 214, 222, 0.5);
-  font-size: 0.56rem;
-  font-weight: 500;
-  letter-spacing: 0.06rem;
-  text-transform: uppercase;
-}
-
-.entity-card__nearby ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.entity-card__nearby button {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  width: 100%;
-  padding: 0.3rem 0.35rem;
-  color: rgba(225, 236, 242, 0.85);
-  font-size: 0.68rem;
-  text-align: left;
-  background: none;
-  border: 0;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.entity-card__nearby button:hover,
-.entity-card__nearby button:focus-visible {
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.entity-card__nearby .material-symbols-outlined {
-  color: rgba(199, 214, 222, 0.6);
-  font-size: 0.95rem;
-}
-
-.entity-card__row-title {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.entity-card__row-title small {
-  color: rgba(199, 214, 222, 0.45);
-  font-size: 0.56rem;
-}
-
-.entity-card__row-meta {
-  flex: none;
-  color: rgba(199, 214, 222, 0.55);
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-}
-
 .entity-card-enter-active,
 .entity-card-leave-active {
   transition:
@@ -339,27 +271,6 @@
   font-size: 1rem;
   font-weight: 600;
   letter-spacing: 0.02em;
-}
-
-.context-empty {
-  display: grid;
-  justify-items: start;
-  gap: 6px;
-  padding: 14px 4px 6px;
-  color: var(--text-secondary);
-  font: 12px/1.45 var(--font-sans);
-}
-
-.context-empty .material-symbols-outlined {
-  color: var(--accent);
-  font-size: 22px;
-}
-
-.context-empty strong {
-  color: var(--text-primary);
-  font: 600 11px/1.2 var(--font-mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
 }
 
 /* A warning leads the card, above the name: an emergency, a tsunami flag. */
@@ -629,8 +540,7 @@
 }
 
 .entity-card__section > h4,
-.entity-card__more > summary,
-#entity-card .entity-card__nearby h4 {
+.entity-card__more > summary {
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -773,7 +683,6 @@
 /* ── Context refinements: one heading style, one tile style, even rhythm ── */
 .spot-conditions__block h4,
 .entity-card__section h4,
-.entity-card__nearby h4,
 .item-charts h4,
 .place-details__head {
   margin: 0 0 0.4rem;
@@ -1267,6 +1176,22 @@
 
 .view-context__bar [data-tone='4'],
 .view-context__bar-key [data-tone='4']::before {
+  background: #b6f04a;
+}
+
+.view-context__bar [data-tone='5'],
+.view-context__bar-key [data-tone='5']::before {
+  background: #f2e35c;
+}
+
+.view-context__bar [data-tone='6'],
+.view-context__bar-key [data-tone='6']::before {
+  background: #5f8bff;
+}
+
+/* A folded "Other" tail. */
+.view-context__bar-key [data-tone='other']::before,
+.view-context__bar [data-tone='other'] {
   background: rgba(199, 214, 222, 0.35);
 }
 
@@ -2328,23 +2253,6 @@
   filter: blur(2px);
 }
 
-@keyframes aircraft-hero-draw {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes aircraft-hero-dot {
-  from {
-    opacity: 0;
-    transform: scale(0);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
 @keyframes aircraft-hero-text {
   from {
     opacity: 0;
@@ -2470,32 +2378,10 @@
   }
 }
 
-@keyframes aircraft-hero-breathe {
-  50% {
-    opacity: 0.45;
-  }
-}
-
 @keyframes aircraft-hero-fade-out {
   to {
     opacity: 0;
     transform: translateX(-4px);
-  }
-}
-
-@keyframes aircraft-hero-retract {
-  from {
-    stroke-dashoffset: 0;
-  }
-  to {
-    stroke-dashoffset: 1;
-  }
-}
-
-@keyframes aircraft-hero-dot-out {
-  to {
-    opacity: 0;
-    transform: scale(0);
   }
 }
 

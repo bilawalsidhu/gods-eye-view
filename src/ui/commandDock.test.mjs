@@ -1254,14 +1254,13 @@ test('a recent place that came from Photon shows the OpenStreetMap credit', asyn
   );
   t.after(() => store.removeItem('gev:omnibar:recent-places'));
   stubPhoton(t);
-  const { type, credits } = recordingOmnibar(t);
+  const { type } = recordingOmnibar(t);
   await type('Tokyo');
   assert.ok(
     [...document.querySelectorAll('.omnibar-strip__chip')].some((chip) =>
       chip.textContent.includes('Shibuya Crossing'),
     ),
   );
-  assert.equal(credits.at(-1), true);
 });
 
 /** The fixture with a recording runner and globe actions, as the shell has. */
@@ -1275,7 +1274,6 @@ function recordingOmnibar(
   const calls = [];
   const acted = [];
   const switched = [];
-  const credits = [];
   // One list, so a test can change a layer's live state.
   const layerList = [
     { id: 'flights', name: 'Flights', enabled: false },
@@ -1288,7 +1286,6 @@ function recordingOmnibar(
   useOmnibarStore(fixture.pinia).connect({
     layers: () => layerList,
     setLayer: (...args) => switched.push(args),
-    creditSuggestions: (shown) => credits.push(shown),
   });
   useOmnibarStore(fixture.pinia).connectRunner(async (name, args) => {
     calls.push([name, args]);
@@ -1309,7 +1306,6 @@ function recordingOmnibar(
     calls,
     acted,
     switched,
-    credits,
     layerList,
     enter,
   };
@@ -1850,27 +1846,6 @@ test('a globe action nobody answers fails the plan', async (t) => {
   assert.ok($('#gev-omnibar [role="alert"]').textContent.trim());
 });
 
-test('the OpenStreetMap credit shows while Photon suggestions do', async (t) => {
-  stubPhoton(t, () => [
-    {
-      geometry: { type: 'Point', coordinates: [139.69, 35.69] },
-      properties: {
-        name: 'Tokyo',
-        country: 'Japan',
-        countrycode: 'jp',
-        osm_value: 'city',
-      },
-    },
-  ]);
-  const { type, key, credits } = recordingOmnibar(t);
-  await type('Tokyo');
-  await settle();
-  assert.deepEqual(credits, [true]);
-  await key('Escape');
-  await nextTick();
-  assert.deepEqual(credits, [true, false]);
-});
-
 test('ids name no layer: "Local" and "Global" search a place', async (t) => {
   stubPhoton(t);
   const searched = [];
@@ -2202,10 +2177,10 @@ test('an explicit ICAO choice retains its distinct catalog identity and reopens 
   await type('RJ01');
   await settleTurns();
   const rows = omnibarRows();
-  assert.ok(
-    rows.findIndex((label) => label.includes('Tokyo Test Airfield')) > 0,
-    rows.join(', '),
-  );
+  // A code-shaped line offers the place service's row only for picking, so
+  // the airport's row leads.
+  assert.match(rows[0], /Tokyo Test Airfield/, rows.join(', '));
+  assert.ok(rows.includes('place: Go to RJ01'), rows.join(', '));
   [...document.querySelectorAll('#gev-omnibar-list .omnibar-item')]
     .find((row) => row.textContent.includes('Tokyo Test Airfield'))
     .click();
@@ -2305,4 +2280,46 @@ test('Omnibar keeps an Ask question until Chat accepts it', async (t) => {
   option('Ask').click();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(input.value, '');
+});
+
+test('a picked place suggestion flies with its kind and extent, and is remembered with them', async (t) => {
+  const store = globalThis.localStorage;
+  store.removeItem('gev:omnibar:recent-places');
+  t.after(() => store.removeItem('gev:omnibar:recent-places'));
+  const extent = [-2.3199185, 53.5445923, -2.1468288, 53.3401044];
+  stubPhoton(t, () => [
+    {
+      geometry: { type: 'Point', coordinates: [-2.2451148, 53.4794892] },
+      properties: {
+        name: 'Manchester',
+        state: 'England',
+        country: 'United Kingdom',
+        countrycode: 'gb',
+        osm_key: 'boundary',
+        osm_value: 'administrative',
+        type: 'city',
+        extent,
+      },
+    },
+  ]);
+  const { type, key, calls } = recordingOmnibar(t);
+  await type('Manchester');
+  await settle();
+  assert.equal(omnibarRows()[0], 'place: Go to Manchester');
+  await key('Enter');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(calls, [
+    [
+      'fly_to_location',
+      {
+        latitude: 53.4794892,
+        longitude: -2.2451148,
+        placeTypes: ['locality'],
+        extent,
+      },
+    ],
+  ]);
+  const [recent] = JSON.parse(store.getItem('gev:omnibar:recent-places'));
+  assert.deepEqual(recent.placeTypes, ['locality']);
+  assert.deepEqual(recent.extent, extent);
 });

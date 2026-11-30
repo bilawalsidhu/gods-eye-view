@@ -1,4 +1,5 @@
 import { nextTick } from 'vue';
+import { prefersReducedMotion } from '../reducedMotion.js';
 
 // The last height each dock root showed, so the next panel can grow from it.
 const handoffs = new WeakMap();
@@ -37,7 +38,7 @@ function layOut({ ui, name }) {
   // What the last placement depended on, short of measuring.
   let placedInputs = '';
   const animateHeight = (from, to) => {
-    if (view.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    if (prefersReducedMotion(view)) return;
     heightAnimation?.cancel();
     heightAnimation = panel.animate?.(
       [

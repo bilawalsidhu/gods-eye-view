@@ -12,7 +12,8 @@ const props = defineProps({
 const colour = (part) => (LEGEND_COLOR.test(part.color || '') ? { '--part-color': part.color } : {});
 
 const listFormatter = computed(() => new Intl.ListFormat(getLocale(), { type: 'unit' }));
-const partLabel = (part) => `${t(part.label)} ${formatNumber(part.count)}`;
+// A part with a context (vessel categories) is worded by it.
+const partLabel = (part) => `${t(part.label, part.context && { context: part.context })} ${formatNumber(part.count)}`;
 const label = computed(() => listFormatter.value.format(props.parts.map(partLabel)));
 </script>
 

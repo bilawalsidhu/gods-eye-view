@@ -61,7 +61,7 @@ export function createLifecycle({
       parts.tuning.endRadioTuning();
       layerState._cancelledTuningPresentationStation = null;
       layerState._tuningUnavailableStationId = null;
-      if (keepStream) parts.playback.clearRadioFallback();
+      if (keepStream) parts.playback.clearPlayFallback();
       else parts.playback.stopRadioPlayback({ origin: 'layer-disable' });
       parts.rendering.setStationsShown(false);
       parts.rendering.removeSelectionEntity();

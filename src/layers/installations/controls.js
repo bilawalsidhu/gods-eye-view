@@ -9,6 +9,8 @@ import { fromDegrees, toCartographicRadians } from '../../geo/ellipsoid.js';
 import { surfaceDistance } from '../../geo/geodesic.js';
 import { toDegrees, toRadians } from '../../geo/vector.js';
 import { cameraOf } from '../../render/rendererOf.js';
+import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { approximateSurfaceDistanceM } from './model.js';
 
 export function createControls({
   state: layerState,
@@ -46,8 +48,6 @@ export function createControls({
     source: 'OpenStreetMap + optional Google Maps Places',
 
     updateInterval: 0,
-
-    statsRefreshInterval: 1000,
 
     visitNamedMarkers(visitor) {
       parts.namedMarkers.visit(visitor);
@@ -125,7 +125,7 @@ export function createControls({
       }
       if (
         previous &&
-        parts.model.approximateSurfaceDistanceM(
+        approximateSurfaceDistanceM(
           toRadians(previous.latitude),
           toRadians(previous.longitude),
           next.latitude,
@@ -151,7 +151,7 @@ export function createControls({
       for (const record of layerState.records) {
         if (record.kind !== 'installation') continue;
         if (
-          parts.model.approximateSurfaceDistanceM(
+          approximateSurfaceDistanceM(
             centerCartographic.lat,
             centerCartographic.lon,
             record.latitude,
@@ -179,7 +179,7 @@ export function createControls({
       nearby.sort((a, b) => a.distanceM - b.distanceM);
       return nearby.slice(
         0,
-        Number.isFinite(maxCount) ? Math.max(1, Math.floor(maxCount)) : 50,
+        analystRecordLimit(maxCount, { fallback: 50, min: 1 }),
       );
     },
 
@@ -257,11 +257,11 @@ export function createControls({
       if (!parts.selection.selectRecord(record.id)) return false;
       cameraOf(layerState.viewer).flyToBounds(
         {
-          center: {
-            lon: record.longitude,
-            lat: record.latitude,
-            height: parts.rendering.installationSurfaceHeightM(record),
-          },
+          center: fromDegrees(
+            record.longitude,
+            record.latitude,
+            parts.rendering.installationSurfaceHeightM(record),
+          ),
           radius: 18000,
         },
         { durationS: 1.4 },

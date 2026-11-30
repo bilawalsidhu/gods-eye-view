@@ -17,6 +17,7 @@ import {
 } from './cctv/constants.js';
 import { sanitizeCctvRangeHeader } from './cctv/range.js';
 import { admitSameSiteKeyless } from './common/same-site.js';
+import { discardBody } from './common/http.js';
 import { PROXY_SIGNALS } from '../../src/localRequestGate.mjs';
 import { createHlsPuller, HlsCapacityError } from './cctv/stream.js';
 import { isMlitRiverAdjustmentImage } from './cctv/worldCameras.js';
@@ -258,11 +259,7 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
       });
       const svType = cctvRasterImageType(svResp.headers.get('content-type'));
       if (!svResp.ok || !svType) {
-        try {
-          await svResp.body?.cancel();
-        } catch {
-          /* no-op */
-        }
+        await discardBody(svResp);
         return null;
       }
 
@@ -537,19 +534,11 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
             });
             if (downstream.closed) {
               // The headers arrived for a viewer who is no longer there.
-              try {
-                await upstream.body?.cancel();
-              } catch {
-                /* already closed */
-              }
+              await discardBody(upstream);
               return;
             }
             if (!upstream.ok) {
-              try {
-                await upstream.body?.cancel();
-              } catch {
-                /* already closed */
-              }
+              await discardBody(upstream);
               setHealth(cameraId, {
                 status: 'degraded',
                 sourceKind: 'upstream',
@@ -575,11 +564,7 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
               upstream.headers.get('content-type'),
             );
             if (!contentType) {
-              try {
-                await upstream.body?.cancel();
-              } catch {
-                /* already closed */
-              }
+              await discardBody(upstream);
               setHealth(cameraId, {
                 status: 'degraded',
                 sourceKind: 'upstream',

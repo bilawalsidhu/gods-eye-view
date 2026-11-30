@@ -2,7 +2,7 @@
    buttons use entity-card.css and action-button.css. This file styles
    the calibration readout and the frame and video surfaces. */
 
-/* Click-to-edit effective-pose readout (viewshed/gizmo design §3d): compact
+/* Click-to-edit effective-pose readout: compact
    value chips replace the seven offset sliders. */
 .cctv-cal-readout {
   display: flex;

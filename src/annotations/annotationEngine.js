@@ -3,7 +3,7 @@ import { defaultGeospatial } from '../search/defaults.js';
 import { cameraOf, findCamera, findQuery } from '../render/rendererOf.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { sphereFromPoints } from '../geo/sphere.js';
-import { distance, toRadians } from '../geo/vector.js';
+import { distance, toRadians, wrapLongitude } from '../geo/vector.js';
 import { greatCircleMeters } from '../geoDistance.js';
 import {
   holdContinuousRender,
@@ -341,7 +341,6 @@ export function createAnnotationEngine({
       anno.ring = null;
       anno.polygons = null;
       anno.footprintKind = null;
-      anno.outlineCredit = null;
       anno.outlineUnavailable = true;
       renderer.update(anno);
     }
@@ -560,7 +559,6 @@ export function createAnnotationEngine({
                 anno.footprintKind = dup.footprintKind || null;
                 anno.buildingHeight = dup.buildingHeight || null;
                 anno.synthesized = Boolean(dup.synthesized);
-                anno.outlineCredit = dup.outlineCredit || null;
                 anno.anchor = { ...dup.anchor };
               }
               if (anno.ring?.length >= 3 && anno.footprintKind === 'building') {
@@ -1107,7 +1105,6 @@ export function createAnnotationEngine({
         anno.ring = fp.ring;
         anno.polygons = fp.polygons || null;
         anno.footprintKind = fp.footprintKind || null;
-        anno.outlineCredit = fp.outlineCredit || null;
         anno.buildingHeight = fp.buildingHeight || null;
         anno.synthesized = Boolean(fp.synthesized);
         // Re-center on the footprint centroid, as the inline path always did.
@@ -1248,7 +1245,6 @@ export function createAnnotationEngine({
           anno.ring = null;
           anno.polygons = null;
           anno.footprintKind = null;
-          anno.outlineCredit = null;
           renderer.add(anno);
           if (installRecord) installRecord.accepted = true;
         } catch {
@@ -1540,7 +1536,6 @@ export function createAnnotationEngine({
             : 'drawn'
           : 'voice',
       footprintKind: resolved.footprintKind || null, // 'building' | 'area'
-      outlineCredit: resolved.outlineCredit || null,
       buildingHeight: resolved.buildingHeight || null, // meters, for extruded volume
       synthesized: Boolean(resolved.synthesized), // approximate buffered area → dashed render
       // Progressive outline: the anchor is placed, the footprint is still resolving —
@@ -1665,7 +1660,7 @@ export function createAnnotationEngine({
         ring,
         polygons: null,
         anchor: {
-          lon: ((((midLon + 180) % 360) + 360) % 360) - 180,
+          lon: wrapLongitude(midLon),
           lat: (Math.min(...lats) + Math.max(...lats)) / 2,
           height: 0,
         },
@@ -1793,11 +1788,7 @@ export function createAnnotationEngine({
       const camera = cameraOf(viewer);
       camera.flyToBounds(
         {
-          center: {
-            lon: target.lon,
-            lat: target.lat,
-            height: anno.anchor.height || 0,
-          },
+          center: fromDegrees(target.lon, target.lat, anno.anchor.height || 0),
           radius: range,
         },
         {
@@ -2187,7 +2178,7 @@ function pendingAnimation(anno, now) {
 // Region-scale viewports (a mountain range, sea, or desert can span thousands of km)
 // must not launch the assist flight to space: frameAnnotation flies at range × 2.4,
 // so this cap keeps the camera at ≈290 km — the same regional swath scale the
-// fly_to_location natural-region heuristic uses (owner field test 2026-07-23).
+// fly_to_location natural-region heuristic uses.
 const VIEWPORT_ASSIST_RANGE_CAP_M = 120000;
 
 /** The view frustum's planes as `row 3 ± row axis` of the view-projection. */

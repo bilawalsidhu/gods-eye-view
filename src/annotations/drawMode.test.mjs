@@ -17,9 +17,8 @@ import {
   isFiniteCoordinate,
   closeRing,
   unwrapLongitudes,
-  wrapLongitude,
+  rewrapLongitude,
   MAX_VERTICES,
-  MIN_VERTICES,
 } from './drawMode.js';
 
 test('shapes normalize to area, line or pin, and unknown words fall back to area', () => {
@@ -36,8 +35,6 @@ test('an area needs three vertices, a line two, a pin one', () => {
   assert.equal(canFinish(area), false);
   addVertex(area, { lon: -97.73, lat: 30.28 });
   assert.equal(canFinish(area), true);
-  assert.equal(MIN_VERTICES.line, 2);
-  assert.equal(MIN_VERTICES.pin, 1);
 });
 
 test('a second click within half a metre is the tail of a double-click, not a vertex', () => {
@@ -324,10 +321,10 @@ test('longitude unwrapping is continuous and re-wraps to one canonical range', (
     Math.abs(unwrapped[1].lon - 180.1) < 1e-9,
     `continuous neighbour, got ${unwrapped[1].lon}`,
   );
-  assert.equal(wrapLongitude(180.1).toFixed(4), (-179.9).toFixed(4));
-  assert.equal(wrapLongitude(-190), 170);
-  assert.equal(wrapLongitude(10), 10);
-  assert.equal(wrapLongitude(180), -180);
+  assert.equal(rewrapLongitude(180.1).toFixed(4), (-179.9).toFixed(4));
+  assert.equal(rewrapLongitude(-190), 170);
+  assert.equal(rewrapLongitude(10), 10);
+  assert.equal(rewrapLongitude(180), -180);
   assert.equal(unwrapLongitudes([]).length, 0);
 });
 

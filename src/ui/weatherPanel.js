@@ -5,6 +5,16 @@ import WeatherReadout from './weather/WeatherReadout.vue';
 import { setContextListPresence, WEATHER_LIST_LAYERS } from './contextLists.js';
 import { renderKey, watchContextListBody } from './contextListBody.js';
 
+/** The Weather group's layers, in the order the layer panel lists them. */
+export const WEATHER_PANEL_LAYER_IDS = Object.freeze([
+  'air-quality',
+  'wind',
+  'weather-radar',
+  'weather-satellite',
+  'weather-lightning',
+  'weather-cyclones',
+]);
+
 const OBSERVED = new Set(WEATHER_LIST_LAYERS.slice(2, 5));
 const utc = (time) =>
   Number.isFinite(Date.parse(time))

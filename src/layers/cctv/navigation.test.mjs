@@ -12,9 +12,6 @@ function fixture() {
   const parts = {
     model: {
       eyePose: () => ({ lat: 40, lon: -101 }),
-      haversineKm(lat1, lon1, lat2, lon2) {
-        return Math.hypot(lat1 - lat2, lon1 - lon2);
-      },
     },
   };
   const navigation = createNavigation({
@@ -72,8 +69,6 @@ test('timed hops stay quiet while manual steps retain their selection intent wit
     model: {
       currentViewContext: () => 'east-region',
       eyePose: () => ({ lat: 40, lon: -101 }),
-      haversineKm: (lat1, lon1, lat2, lon2) =>
-        Math.hypot(lat1 - lat2, lon1 - lon2),
     },
     selection: {
       setActiveCamera(id) {

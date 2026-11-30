@@ -2,8 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { getLocale, t, tn } from '../../../i18n/index.js';
-import { EXCLUSIVE_SURFACE_CLASSES } from '../../../exclusiveSurfaces.js';
-import { airportCanLead, createOmnibar, drawAsked, escapeRegExp, readLine, VILLAGES } from '../../omnibarRows.js';
+import { exclusiveSurfaceActive } from '../../../exclusiveSurfaces.js';
+import { airportCanLead, CALLSIGN, createOmnibar, drawAsked, escapeRegExp, readLine, VILLAGES } from '../../omnibarRows.js';
 import { RETIRED_PANEL_TARGETS } from '../../omnibarIntent.js';
 import { announcePlacePick } from '../../placePick.js';
 import { findAirportByCode, isAirportCode } from '../../../data/airports.js';
@@ -91,9 +91,6 @@ const assistantOpen = computed(() => voice.view?.root?.chatOpen || voice.view?.v
 watch(feedback, (message) => {
   if (message && results.value) results.value.scrollTop = 0;
 }, { flush: 'post' });
-function screenIsOwned() {
-  return EXCLUSIVE_SURFACE_CLASSES.some((name) => document.body.classList.contains(name));
-}
 const query = ref('');
 const focused = ref(false);
 // The row Enter picks. Until the arrow keys choose one it is the default
@@ -217,6 +214,10 @@ const found = ref([]);
 const foundFor = ref('');
 let foundAbort = null;
 let foundTimer = null;
+// Settles when the lookup of the line typed answers, fails or gives way to
+// an edit: what Enter waits on for a code (see enterAfterLookup).
+let foundPending = null;
+let foundSettle = null;
 /** Whether the line goes to the host's lookup. */
 const asksHost = (text) => typeof controls.value?.lookupEntities === 'function' && !voiceOn.value && Boolean(reader.value.lookupQuery(text));
 watch(query, (value) => {
@@ -224,11 +225,17 @@ watch(query, (value) => {
   clearTimeout(foundTimer);
   foundAbort?.abort();
   foundAbort = null;
+  foundSettle?.();
+  foundSettle = null;
+  foundPending = null;
   if (!asksHost(text)) {
     found.value = [];
     foundFor.value = '';
     return;
   }
+  let settle;
+  foundPending = new Promise((resolve) => (settle = resolve));
+  foundSettle = settle;
   foundTimer = setTimeout(async () => {
     const controller = new AbortController();
     foundAbort = controller;
@@ -241,13 +248,50 @@ watch(query, (value) => {
       foundFor.value = text;
     } catch {
       if (!controller.signal.aborted) found.value = [];
+    } finally {
+      settle();
     }
   }, 250);
 });
 onBeforeUnmount(() => {
   clearTimeout(foundTimer);
   foundAbort?.abort();
+  foundSettle?.();
 });
+
+/** The longest Enter waits for the lookup of a code typed (see enterAfterLookup). */
+const LOOKUP_ENTER_WAIT_MS = 3000;
+/**
+ * Whether Enter waits for the host's lookup before running a row: the line
+ * is a callsign, flight number or tail number ("BA117", "N26909") whose
+ * lookup has yet to answer, and no row was chosen with the keyboard. Only
+ * the lookup can say what such a line is.
+ */
+function waitsForLookup() {
+  const text = query.value.trim();
+  return (
+    !navigated.value &&
+    foundPending !== null &&
+    foundFor.value !== text &&
+    CALLSIGN.test(text.replace(/\s+/g, ''))
+  );
+}
+/** Enter on a code: runs the default row once the lookup answers (or after
+ *  LOOKUP_ENTER_WAIT_MS), unless the line changed meanwhile. */
+async function enterAfterLookup() {
+  const text = query.value.trim();
+  const pending = foundPending;
+  busy.value = true;
+  let timer;
+  await Promise.race([pending, new Promise((resolve) => (timer = setTimeout(resolve, LOOKUP_ENTER_WAIT_MS)))]);
+  clearTimeout(timer);
+  // An edit cleared busy and stands; a closed field runs nothing.
+  if (query.value.trim() !== text) return;
+  busy.value = false;
+  if (!open.value) return;
+  await nextTick();
+  if (query.value.trim() === text && !navigated.value) choose(items.value[active.value], { viaKey: true });
+}
 
 // ── Place strip ──────────────────────────────────────────────────────
 // When the text names a place, a row of chips under the field offers
@@ -269,15 +313,24 @@ function readRecent() {
 }
 
 /**
+ * What frames a looked-up place at its own scale when flown to: its kind and
+ * extent, as fly_to_location reads them. Typed coordinates have neither.
+ */
+function framingOf({ types, extent } = {}) {
+  if (!Array.isArray(types)) return {};
+  return { placeTypes: types, ...(Array.isArray(extent) && { extent }) };
+}
+
+/**
  * Keep a place you went to, newest first, for the strip, with where its
  * name came from (`photon`: OpenStreetMap data, `wikidata`: the bundled
  * packs), so its chip later shows that credit.
  */
-function rememberPlace({ id, name, latitude, longitude, source, airport }) {
+function rememberPlace({ id, name, latitude, longitude, placeTypes, extent, source, airport }) {
   if (!name || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
   try {
     const list = readRecent().filter((place) => placeKey(place) !== placeKey({ id, name, latitude, longitude }));
-    list.unshift({ ...(id && { id }), name, latitude, longitude, ...(source && { source }), ...(typeof airport === 'string' && airport && { airport }) });
+    list.unshift({ ...(id && { id }), name, latitude, longitude, ...framingOf({ types: placeTypes, extent }), ...(source && { source }), ...(typeof airport === 'string' && airport && { airport }) });
     globalThis.localStorage?.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 20)));
     recentRevision.value++;
   } catch {
@@ -466,8 +519,8 @@ const strip = computed(() => {
  * coordinates go: with its name, "Paris, Texas" would fly to the city
  * preset Paris.
  */
-async function goTo({ latitude, longitude }) {
-  if (runner.value) return settled(await runner.value('fly_to_location', { latitude, longitude }));
+async function goTo({ latitude, longitude, placeTypes, extent }) {
+  if (runner.value) return settled(await runner.value('fly_to_location', { latitude, longitude, ...framingOf({ types: placeTypes, extent }) }));
   const location = locationStore.controls;
   if (!location || location.destroyed) throw new Error();
   searchedFor.value = query.value;
@@ -489,7 +542,7 @@ function openEntityChoice(identity) {
 }
 
 function chooseChip(chip, { viaKey = false } = {}) {
-  if (screenIsOwned()) return;
+  if (exclusiveSurfaceActive()) return;
   supersede();
   busy.value = false;
   // A chip is a new request: the last one's error goes.
@@ -730,25 +783,13 @@ const defaultRow = computed(() => built.value.defaultIndex);
 // Enter runs nothing.
 const open = computed(() => focused.value && !dismissed.value && !voiceOn.value && (items.value.length > 0 || Boolean(strip.value)));
 
-// Photon's suggestions (place rows, the strip built on them and recent
-// chips that came from them) are OpenStreetMap data: its credit shows while
-// they do. Recent chips from the bundled packs credit Wikidata.
-const photonShown = computed(
-  () =>
-    open.value &&
-    ((placesFor.value === query.value.trim() && places.value.length > 0) ||
-      Boolean(strip.value?.chips.some((chip) => chip.source === 'photon'))),
-);
+// Recent chips from the bundled packs credit Wikidata.
 watch(
   () => open.value && Boolean(strip.value?.chips.some((chip) => chip.source === 'wikidata')),
   (shown) => {
     if (shown) controls.value?.creditPlaces?.();
   },
 );
-watch(photonShown, (shown) => controls.value?.creditSuggestions?.(shown));
-onBeforeUnmount(() => {
-  if (photonShown.value) controls.value?.creditSuggestions?.(false);
-});
 const noCommand = computed(() => focused.value && !dismissed.value && query.value.trim().startsWith('>') && !items.value.length);
 // An error stays in view while voice is on, even with the voice panel open.
 const showFeedback = computed(() => feedback.value && (focused.value || !assistantOpen.value || voiceOn.value));
@@ -945,7 +986,7 @@ const keepsFocus = (viaKey) =>
   !globalThis.document?.body.classList.contains('mobile-shell');
 
 async function choose(item, { viaKey = false } = {}) {
-  if (!item || item.kind === 'none' || screenIsOwned()) return;
+  if (!item || item.kind === 'none' || exclusiveSurfaceActive()) return;
   supersede();
   const current = generation;
   const controller = new AbortController();
@@ -964,8 +1005,9 @@ async function choose(item, { viaKey = false } = {}) {
       const { coords, place } = item;
       const selection = entityCard.selectionGeneration();
       if (coords && runner.value) {
-        // The coordinates alone: a name would win over them (see goTo).
-        if (!settled(await runner.value('fly_to_location', { ...coords }))) return;
+        // The coordinates alone: a name would win over them (see goTo). A
+        // looked-up place's kind and extent frame it at its own scale.
+        if (!settled(await runner.value('fly_to_location', { ...coords, ...framingOf(item) }))) return;
       } else {
         const location = locationStore.controls;
         if (!location || location.destroyed) throw new Error();
@@ -977,7 +1019,7 @@ async function choose(item, { viaKey = false } = {}) {
       }
       if (!ownsPlaceChoice(current, selection)) return;
       // A typed spot is the user's own; a looked-up place keeps its source.
-      if (coords && item.kind === 'place') rememberPlace({ name: place, ...coords, source: item.source || 'typed', airport: item.airport });
+      if (coords && item.kind === 'place') rememberPlace({ name: place, ...coords, ...framingOf(item), source: item.source || 'typed', airport: item.airport });
       if (item.kind === 'place') {
         reset({ blur: !keepsFocus(viaKey) });
         const picked = coords
@@ -1072,7 +1114,7 @@ function showChip() {
 }
 
 function onKeydown(event) {
-  if (event.isComposing || event.keyCode === 229 || screenIsOwned()) return;
+  if (event.isComposing || event.keyCode === 229 || exclusiveSurfaceActive()) return;
   const chips = strip.value?.chips || [];
   if (inStrip.value && !chips.length) inStrip.value = false;
   if (inStrip.value && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
@@ -1128,7 +1170,8 @@ function onKeydown(event) {
           if (pendingAirportEnter === current) pendingAirportEnter = null;
           if (current === generation) busy.value = false;
         });
-    } else choose(items.value[active.value], { viaKey: true });
+    } else if (waitsForLookup()) enterAfterLookup();
+    else choose(items.value[active.value], { viaKey: true });
   } else if (event.key === 'Escape' && !showResults.value && !query.value.trim()) {
     // An empty, closed field lets go, so the app's own keys work again.
     input.value?.blur();
@@ -1155,7 +1198,7 @@ function isShown(element) {
 
 function onGlobalKeydown(event) {
   // With voice on the field is hidden: the shortcut does not focus it.
-  if (event.defaultPrevented || event.isComposing || voiceOn.value || screenIsOwned() || !input.value?.getClientRects().length) return;
+  if (event.defaultPrevented || event.isComposing || voiceOn.value || exclusiveSurfaceActive() || !input.value?.getClientRects().length) return;
   // An open modal dialog, or focus inside any dialog (the guide), keeps its
   // keys: the shortcut does not pull focus out of it. A modal counts only
   // while it is shown: one kept in a hidden container is closed.
@@ -1182,7 +1225,7 @@ onBeforeUnmount(() => {
 
 /** The mic button; pressing it supersedes a plan still running. */
 function onMic(stopRunning = false) {
-  if (screenIsOwned()) return;
+  if (exclusiveSurfaceActive()) return;
   if (stopRunning) {
     supersede();
     busy.value = false;

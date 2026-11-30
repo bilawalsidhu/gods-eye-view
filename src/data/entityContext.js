@@ -22,9 +22,15 @@ import { msg } from '../i18n/marker.js';
 import { t } from '../i18n/index.js';
 import { AIRCRAFT_CLASS_LABELS } from './aircraftClass.js';
 import { aircraftEmergency } from './aircraftEmergency.js';
+import {
+  VESSEL_CATEGORY_CONTEXT,
+  VESSEL_CATEGORY_LABELS,
+} from './vesselCategoryLabels.js';
+import { vesselCategory } from './vesselTypes.js';
 import { fireDetectionKey } from './firmsLabels.js';
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
 import { horizonFrom } from '../geo/horizon.js';
+import { KNOT_MPS } from './units.js';
 
 /**
  * One way to read any thing on the map, whichever layer holds it.
@@ -185,6 +191,9 @@ const HIDDEN_FACTS = new Set([
   'cetacean',
   // Locator pin placement guides the camera.
   'pinHeightM',
+  // What a vessel's category is read from; the card shows its type.
+  'typeBroad',
+  'virtual',
   // Shown as the card's route line instead.
   'routeOrigin',
   'routeDestination',
@@ -218,7 +227,7 @@ const HIDDEN_FACTS = new Set([
   'description',
   // Repeats of what another fact already says, and feed bookkeeping.
   'parts',
-  // Controls whether a sighting's position can be shared.
+  // Controls whether a sighting's or an aircraft's position can be shared.
   'positionUnconfirmed',
   'roads',
   'link',
@@ -390,6 +399,14 @@ const finite = (value) =>
     : Number.isFinite(Number(value))
       ? Number(value)
       : null;
+
+/**
+ * The record field that tells a layer's kinds of item apart; the card names
+ * the kind, so the field is not listed as a fact too.
+ */
+const RECORD_KIND_FIELDS = Object.freeze({
+  'telegeography-submarine-cables': 'feature',
+});
 
 /** Items a layer lists beside its main kind, told apart by a record field. */
 const RECORD_KINDS = Object.freeze({
@@ -621,7 +638,11 @@ const BAND_CONTEXTS = Object.freeze({
   CO: 'EEA hourly quality',
 });
 /** Code words whose English means something else elsewhere in the catalog. */
-const CODE_CONTEXTS = Object.freeze({ 'motion:stopped': 'vehicle motion' });
+const CODE_CONTEXTS = Object.freeze({
+  'motion:stopped': 'vehicle motion',
+  // The card word of an unlisted type, never another screen's plural label.
+  'aircraftClass:unknown': 'aircraft class',
+});
 
 /**
  * Words for the UI to show through t(): `{text, values?, context?, fixed?}`
@@ -1181,14 +1202,6 @@ function storeRecord(identity, { exact = false } = {}) {
   return null;
 }
 
-/**
- * The card for one item.
- * @param {object} dataManager
- * @param {{layerId: string, id?: string, label?: string, lat?: number|null, lon?: number|null, record?: object}} identity
- * @param {object} [options]
- * @param {number} [options.nowMs]
- * @returns {object|null} `{key, layerId, layerName, kind, icon, moving, title, lat, lon, facts, observedAgeMs, links, source}`
- */
 /** What a transponder code means when it is one of the emergency codes. */
 const EMERGENCY_SQUAWKS = Object.freeze({
   7500: msg('Hijack (squawk 7500)'),
@@ -1228,17 +1241,6 @@ function warningEntries(record) {
       found.push({ value, words: null });
   }
   return found;
-}
-
-/**
- * Warnings a record carries, most serious first: an aircraft emergency or
- * emergency squawk, a tsunami flag, or a layer's own alert text. These lead
- * the card, ahead of any facts.
- * @param {?object} record
- * @returns {string[]} In English; cards and alerts also carry their words.
- */
-export function recordWarnings(record) {
-  return warningEntries(record).map((entry) => entry.value);
 }
 
 /** What a routine transponder code says, for the codes with a meaning. */
@@ -1281,7 +1283,7 @@ export function aircraftInsights(record, { nowMs = Date.now() } = {}) {
   const climbMps = finite(record.verticalRateMps);
   const speedMps = finite(
     record.speedMps ??
-      (finite(record.speedKts) !== null ? record.speedKts * 0.514444 : null),
+      (finite(record.speedKts) !== null ? record.speedKts * KNOT_MPS : null),
   );
   if (record.onGround === true)
     out.push({
@@ -1402,15 +1404,21 @@ function modelSubject(layerId, kind, record) {
   if (kind === 'aircraft')
     return {
       fleet: 'aircraft',
-      typeCode: text(record.typeCode ?? record.type) || null,
+      typeCode:
+        text(record.stationType) ||
+        text(record.typeCode ?? record.type) ||
+        null,
       category: record.category ?? null,
       callsign: text(record.callsign) || null,
+      transmitter: record.transmitter === true,
     };
   if (kind === 'vessel')
     return {
       fleet: 'vessel',
       type: text(record.shipType ?? record.type) || null,
+      typeBroad: text(record.typeBroad) || null,
       mmsi: text(record.mmsi) || null,
+      destination: text(record.destination) || null,
       virtual: record.virtual === true,
       length: finite(record.length),
       beam: finite(record.beam),
@@ -1431,6 +1439,14 @@ function modelSubject(layerId, kind, record) {
   return null;
 }
 
+/**
+ * The card for one item.
+ * @param {object} dataManager
+ * @param {{layerId: string, id?: string, label?: string, lat?: number|null, lon?: number|null, record?: object}} identity
+ * @param {object} [options]
+ * @param {number} [options.nowMs]
+ * @returns {object|null} The card, or null without a layerId.
+ */
 export function describeEntity(
   dataManager,
   identity,
@@ -1499,7 +1515,11 @@ export function describeEntity(
     recordPosition(stored) ||
     recordPosition(identity);
   const fromRecord = record
-    ? recordFacts(record, { nowMs, kind: kind.kind })
+    ? recordFacts(record, {
+        nowMs,
+        kind: kind.kind,
+        skip: RECORD_KIND_FIELDS[layerId] ? [RECORD_KIND_FIELDS[layerId]] : [],
+      })
     : null;
   const fromStore = stored ? propertyFacts(stored.properties) : null;
   const facts = [...(fromRecord?.facts || [])];
@@ -1574,7 +1594,7 @@ export function describeEntity(
     heading: finite(record?.heading ?? record?.course),
     speedMps: finite(
       record?.speedMps ??
-        (finite(record?.speedKts) !== null ? record.speedKts * 0.514444 : null),
+        (finite(record?.speedKts) !== null ? record.speedKts * KNOT_MPS : null),
     ),
     route:
       text(record?.routeOrigin) || text(record?.routeDestination)
@@ -2123,6 +2143,7 @@ function tallyBy(records, labelOf, { keep = 4 } = {}) {
 
 const AIRCRAFT_CLASS_NAMES = {
   airliner: msg('Airliners'),
+  regionaljet: msg('Airliners'),
   widebody: msg('Widebodies'),
   bizjet: msg('Business jets'),
   light: msg('Light aircraft'),
@@ -2132,6 +2153,9 @@ const AIRCRAFT_CLASS_NAMES = {
   quadjet: msg('Four-engine jets'),
   vehicle: msg('Airport vehicles'),
   station: msg('Ground stations / obstacles'),
+  testtransmitter: msg('Ground stations / obstacles'),
+  // A type the classifier does not know joins the tail.
+  unknown: msg('Other'),
 };
 
 const BREAKDOWN_KINDS = new Set([
@@ -2146,7 +2170,8 @@ const BREAKDOWN_KINDS = new Set([
  * What a layer's items are made of, for Context: one or two ways of splitting
  * them, each a list of labelled counts that add up to `total`. Aircraft split
  * into civilian in the air, military in the air and on the ground, then by
- * type of aircraft; vessels by type of ship; satellites by class; earthquakes
+ * type of aircraft; vessels by category (the vessels row's chips), then by
+ * type of ship; satellites by class; earthquakes
  * by magnitude. Counts cover the records the layer hands out (it may cap
  * them), inside `rect` when one is given.
  * @param {object} dataManager
@@ -2199,6 +2224,25 @@ function recordBreakdown(kind, records) {
       ),
     });
   } else if (kind === 'vessel') {
+    splits.push({
+      title: msg('Category'),
+      parts: tallyBy(
+        records,
+        (record) =>
+          VESSEL_CATEGORY_LABELS[
+            vesselCategory({
+              type: record.shipType,
+              typeBroad: record.typeBroad,
+              mmsi: record.mmsi,
+              destination: record.destination,
+              virtual: record.virtual,
+            })
+          ],
+        // Every category its own row, as its chip: a folded tail would join
+        // the Other category's row and differ from the Other chip.
+        { keep: Infinity },
+      ).map((part) => ({ ...part, context: VESSEL_CATEGORY_CONTEXT })),
+    });
     splits.push({
       title: msg('Type'),
       parts: tallyBy(records, (record) => shipTypeName(record.shipType)),

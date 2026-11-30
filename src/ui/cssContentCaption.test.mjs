@@ -1,5 +1,5 @@
-// The i18n scanner (scripts/i18n.mjs) never reads CSS, so text in CSS
-// `content:` would stay English in every language.
+// The i18n scanner (scripts/i18n.mjs) never reads CSS, so text in a CSS
+// `content:` would show in English in every locale: user-visible text stays out.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

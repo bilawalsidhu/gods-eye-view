@@ -20,6 +20,7 @@ test('capabilities follow what the scene supports', () => {
     'motionSegments',
     'courseGlide',
     'viewSheets',
+    'iconTrueSize',
     'cluster',
     'styles',
     'bloom',

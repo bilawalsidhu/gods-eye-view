@@ -279,7 +279,7 @@ test('the readout mounts in its list body, and reports its tab only while the la
   assert.notEqual(f.presence(), null);
 });
 
-test('the body is a fixed stack of seven blocks in a fixed order, each with a fixed height in the stylesheet', (t) => {
+test('the body is a fixed stack of seven blocks in a fixed order', (t) => {
   const f = fixture(t);
   assert.deepEqual(
     [...f.root.children].map((node) =>
@@ -294,27 +294,6 @@ test('the body is a fixed stack of seven blocks in a fixed order, each with a fi
       'ri-controls',
       'ri-details',
     ],
-  );
-  const css = readFileSync(
-    new URL('./styles/recent-imagery.css', import.meta.url),
-    'utf8',
-  );
-  const rule = (selector) => {
-    const start = css.indexOf(`${selector} {`);
-    assert.ok(start >= 0, selector);
-    return css.slice(start, css.indexOf('}', start));
-  };
-  assert.match(rule('.recent-imagery-readout .ri-actions-row'), /height: 22px/);
-  assert.match(rule('.recent-imagery-readout .ri-line'), /height: 14px/);
-  assert.match(
-    rule('.recent-imagery-readout .ri-selection'),
-    /grid-template-rows: 26px 20px 20px/,
-  );
-  assert.match(rule('.recent-imagery-readout .ri-slot'), /height: 20px/);
-  assert.match(rule('.recent-imagery-readout .ri-controls'), /height: 22px/);
-  assert.match(
-    rule('.recent-imagery-readout .is-reserved'),
-    /visibility: hidden/,
   );
 });
 

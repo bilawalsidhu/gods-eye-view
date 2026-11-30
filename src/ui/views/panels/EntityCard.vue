@@ -201,9 +201,13 @@ const sourceLine = computed(() => {
 
 const position = computed(() => {
   const current = card.value;
-  if (locationWithheld.value || !Number.isFinite(current?.lat) || !Number.isFinite(current?.lon)) return '';
+  if (!Number.isFinite(current?.lat) || !Number.isFinite(current?.lon)) return '';
+  // An unconfirmed aircraft position is still shown, marked as such.
+  if (locationWithheld.value && !(current.kind === 'aircraft' && current.positionUnconfirmed)) return '';
   if (current.obscured) return t('Location obscured to a 0.2° cell');
   const text = formatCockpitCoordinatePair(current.lat, current.lon);
+  // An aircraft whose reported position may be a misdecoded one.
+  if (current.kind === 'aircraft' && current.positionUnconfirmed) return `${text} (${t('position unconfirmed')})`;
   return approximatePosition(current) ? `${text} (${t('approximate')})` : text;
 });
 
@@ -524,12 +528,22 @@ const subtitle = computed(() => {
     return [camera.value.city, at].filter(Boolean).join(' · ');
   }
   const cls = current.aircraftClass;
-  const clsName = current.aircraftClassName ? t(current.aircraftClassName) : cls && cls[0].toUpperCase() + cls.slice(1);
+  const clsName =
+    cls === 'unknown'
+      ? t('Aircraft', { context: 'aircraft class' })
+      : current.aircraftClassName
+        ? t(current.aircraftClassName)
+        : cls && cls[0].toUpperCase() + cls.slice(1);
   return [current.operator, clsName].filter(Boolean).join(' · ');
 });
 // More details: the facts the figures and the header do not already show.
 // The Context search narrows them to the ones whose name or value holds its
 // text, and looks through every fact, the figures included.
+// A value longer than half the card fits takes the card's full width, on
+// as many lines as it needs, so none is cut short.
+const HALF_WIDTH_CHARS = 18;
+const wideFact = (fact) => String(factValue(fact) ?? '').length > HALF_WIDTH_CHARS;
+
 const gridFacts = computed(() => {
   // A street-level photo's record fields are its own facts (streetFacts).
   if (card.value?.layerId === STREET_LEVEL_LAYER) return [];
@@ -781,7 +795,7 @@ watch(
           <details v-if="contextNeedle ? gridFacts.length || extraFacts.length : hasMore" :key="`more:${detailsKey}`" class="entity-card__section entity-card__more" :open="!!contextNeedle">
             <summary class="entity-card__more-title">{{ contextNeedle ? t('Matching details') : t('More details') }}</summary>
             <dl class="entity-card__facts">
-              <div v-for="fact in gridFacts" :key="fact.field" class="entity-card__fact">
+              <div v-for="fact in gridFacts" :key="fact.field" class="entity-card__fact" :class="{ 'entity-card__fact--wide': wideFact(fact) }">
                 <dt>{{ factLabel(fact) }}</dt>
                 <dd :title="factValue(fact)">{{ factValue(fact) }}</dd>
               </div>

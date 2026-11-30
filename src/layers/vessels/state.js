@@ -2,6 +2,7 @@ import { createVesselFeed } from './ingestion.js';
 import { VesselRecords } from './records.js';
 import { DEFAULT_AIS_RUNTIME, followsClock } from './policy.js';
 import { worldTimeFor } from '../../time/worldClock.js';
+import { DEFAULT_VESSEL_CATEGORY_VISIBILITY } from '../../data/vesselTypes.js';
 
 export function createVesselState({ source, services }) {
   const {
@@ -44,6 +45,15 @@ export function createVesselState({ source, services }) {
 
   vesselState._aisSessionSequence = 0;
 
+  /** Each category shown or hidden by the row's toggles (`controls.js`). */
+  vesselState.categories = { ...DEFAULT_VESSEL_CATEGORY_VISIBILITY };
+
+  /** Records per category, shown or hidden, at the last visibility pass. */
+  vesselState.categoryCounts = new Map();
+
+  /** The panel's handle from init(), told when the row changes. */
+  vesselState._panel = null;
+
   /**
    * True once the EGM96 geoid grid has loaded (fire-and-forget warm at
    * enable(), aircraft idiom — see militaryFlights.js). Gates all synchronous
@@ -74,8 +84,6 @@ export function createVesselState({ source, services }) {
     keydownHandler: null,
     /** Follow-change listener disposer. */
     trackedEntityRemover: null,
-    /** Test-only key target for enable-time interaction installation. */
-    interactionKeyTarget: null,
     preRenderRemover: null,
     /** Pending timer that renders one frame after a cadence-skipped pass. */
     trailingVisibilityTimer: null,
@@ -104,8 +112,6 @@ export function createVesselState({ source, services }) {
     trailHeadOff: null,
     /** @type {string|null} Id of the vessel that owns the active selected-vessel trail. */
     trailId: null,
-    /** @type {number} Monotonic token — invalidates in-flight backfill responses */
-    trailBackfillToken: 0,
     trailAbort: null,
   };
   return vesselState;

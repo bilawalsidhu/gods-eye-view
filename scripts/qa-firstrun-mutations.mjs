@@ -27,14 +27,13 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TESTS = [
   'src/firstRunExperience.test.mjs',
-  'src/standalone/startupChrome.test.mjs',
+  'src/app/startupChrome.test.mjs',
   'src/firstRunLauncherView.test.mjs',
 ];
 
 const FILES = {
   keyboard: path.join(ROOT, 'src', 'ui', 'surfaceKeyboard.js'),
   module: path.join(ROOT, 'src', 'firstRunExperience.js'),
-  copy: path.join(ROOT, 'src', 'firstRunCopy.js'),
   surfaces: path.join(ROOT, 'src', 'exclusiveSurfaces.js'),
   html: path.join(ROOT, 'src', 'ui', 'views', 'WelcomeView.vue'),
   css: path.join(ROOT, 'src', 'ui', 'styles', 'first-run.css'),
@@ -46,7 +45,6 @@ const FILES = {
   main: path.join(ROOT, 'src', 'app', 'startupChrome.js'),
   ui: path.join(ROOT, 'src', 'ui', 'panelPositionControls.js'),
   radio: path.join(ROOT, 'src', 'ui', 'radioBindings.js'),
-  docs: path.join(ROOT, 'docs', 'CURRENT-STATE.md'),
 };
 
 /** @type {Array<{defect: string, file: keyof FILES, from: string, to: string}>} */
@@ -209,13 +207,6 @@ const MUTATIONS = [
     from: '  const syncToExclusiveSurfaces = () => {\n    if (closing) return;',
     to: '  const syncToExclusiveSurfaces = () => {\n    if (closing) return;\n    globalThis.setTimeout?.(reveal, 45000);',
   },
-  {
-    defect:
-      'the accepted no-show vanishes from CURRENT-STATE and reads as a bug',
-    file: 'docs',
-    from: 'a surface class that never clears means no launcher for that page',
-    to: 'the launcher always turns up eventually for that page',
-  },
 
   // ── The checkbox may not promise what storage refused ─────────────────────
   {
@@ -276,7 +267,7 @@ const MUTATIONS = [
   },
   {
     defect: 'the tile stops promising the fires it actually turns on',
-    file: 'module',
+    file: 'html',
     from: "  'Live earthquakes and active fires, from USGS and NASA',",
     to: "  'Live earthquakes worldwide, straight from USGS',",
   },
@@ -321,13 +312,6 @@ const MUTATIONS = [
     file: 'module',
     from: 'if (!mission) return { ok: false, choice };',
     to: 'if (!mission) return { ok: true, choice };',
-  },
-  {
-    defect:
-      'the fires/quakes tile name stops being switchable from one constant',
-    file: 'copy',
-    from: 'ENVIRONMENTAL_LABEL_KEYS[choice] || ENVIRONMENTAL_LABEL_KEYS.ENVIRONMENTAL;',
-    to: 'ENVIRONMENTAL_LABEL_KEYS.ENVIRONMENTAL;',
   },
 
   // ── Defaults interplay (the ruling this whole integration turns on) ────────

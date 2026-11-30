@@ -3,13 +3,8 @@ import { layoutLeftPanelRail, layoutRightPanelRail } from './panelRails.js';
 import { isPanelRailMutation } from './panelRailCatalog.js';
 import { flushDisplayedPanelContent } from './rail/panelContent.js';
 const COCKPIT_LAYOUT_SETTLE_MS = 240;
-/**
- * Fixed UI regions that can occupy the left accordion's vertical lane.
- * Rectangles are filtered at runtime for visibility and horizontal overlap,
- * so right-side/center controls do not reduce the lane unless they actually
- * intersect it at the current viewport size.
- */
-const LEFT_STACK_OBSTACLE_SELECTOR = [
+/** The fixed UI regions either accordion's lane can meet. */
+const SHARED_STACK_OBSTACLES = [
   '#cockpit-hud .cockpit-topline',
   '#cockpit-hud .cockpit-topline > div',
   '#title-bar',
@@ -29,9 +24,18 @@ const LEFT_STACK_OBSTACLE_SELECTOR = [
   '#cesium-credits .cesium-credit-textContainer',
   '#gev-credits',
   '#gev-voice-control',
+  '#world-timeline',
+];
+/**
+ * Fixed UI regions that can occupy the left accordion's vertical lane.
+ * Rectangles are filtered at runtime for visibility and horizontal overlap,
+ * so right-side/center controls do not reduce the lane unless they actually
+ * intersect it at the current viewport size.
+ */
+const LEFT_STACK_OBSTACLE_SELECTOR = [
+  ...SHARED_STACK_OBSTACLES,
   '#pp-toggles',
   '#param-slider-panel',
-  '#world-timeline',
 ].join(', ');
 /**
  * Fixed UI regions that can occupy the right control lane. Runtime rectangle
@@ -45,32 +49,13 @@ const RIGHT_STACK_OBSTACLE_SELECTOR = [
   // picker): the rail stops above them.
   '.context-corner:not(.context-corner--column)',
   '#corner-actions',
-  '#cockpit-hud .cockpit-topline',
-  '#cockpit-hud .cockpit-topline > div',
-  '#title-bar',
-  '#style-indicator',
   '#gev-stories .gs-entry',
-  '#top-center-actions',
-  '#traffic-sync-chip',
-  '#cctv-sync-chip',
-  '#intel-hud .hud-top-left',
-  '#intel-hud .hud-top-right',
-  '#intel-hud .hud-bottom-left',
-  '#intel-hud .hud-bottom-right',
-  '#intel-hud .hud-bottom-bar',
-  '#intel-hud .hud-left-edge',
-  '#intel-hud .hud-right-edge',
-  '#cockpit-context',
+  ...SHARED_STACK_OBSTACLES,
   '#cockpit-signal-stream',
   // The "NEW: GEV Stories" card under the Stories button: panels start below
   // it while it is up, so its buttons never sit over a panel's controls.
   '#hPop',
-  '#cesium-credits .cesium-credit-logoContainer',
-  '#cesium-credits .cesium-credit-textContainer',
-  '#gev-credits',
   '#command-dock',
-  '#gev-voice-control',
-  '#world-timeline',
 ].join(', ');
 /** The body class the welcome sets while BROWSE STORIES loads. */
 const OPENING_STORIES = 'first-run-opening-stories';

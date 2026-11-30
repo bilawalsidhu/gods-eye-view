@@ -19,6 +19,7 @@ import { createControls } from './controls.js';
 import { createIngestion } from './ingestion.js';
 import { createState } from './state.js';
 import { createDrawSets } from './drawSets.js';
+import { CCTV_SOURCE_METHODS } from './sourcePolicy.js';
 
 /**
  * Construct one layer with its own scene state and supplied application services.
@@ -33,11 +34,7 @@ import { createDrawSets } from './drawSets.js';
  * header shows no time.
  */
 export function createCctvLayer({ services, source }) {
-  if (
-    !['getCatalog', 'getHealth', 'getFrameUrl', 'getMediaUrl'].every(
-      (key) => typeof source?.[key] === 'function',
-    )
-  )
+  if (!CCTV_SOURCE_METHODS.every((key) => typeof source?.[key] === 'function'))
     throw new TypeError('A camera source is required');
   const state = createState({ services });
   const parts = {};
@@ -66,7 +63,7 @@ export function createCctvLayer({ services, source }) {
     {},
     parts.controls.methods,
     parts.lifecycle.methods,
-    parts.ingestion?.methods,
+    parts.ingestion.methods,
     {
       calibrationPatchMovesAnchor:
         parts.calibration.calibrationPatchMovesAnchor,
@@ -137,7 +134,6 @@ export function createCctvLayer({ services, source }) {
   );
 }
 export {
-  CCTV_CALIBRATION_STORAGE_KEY_V1,
   CCTV_CALIBRATION_STORAGE_KEY_V2,
   FRUSTUM_GROUND_CLEARANCE_M,
   CCTV_FOCUS_RESULT,

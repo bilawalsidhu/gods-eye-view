@@ -4,7 +4,7 @@
  * port `models` set, held in the layer's maps under the contact's id, so the
  * layer reads what it pushed (and what the set told it) back from itself.
  *
- * Write `show` and the placement with {@link showModel} and
+ * Write `show` directly and the placement with
  * {@link placeModel}; the set's `ready` event sets `ready`, and its
  * `loadFailed` event `failedAt`. The placement is
  * kept as the column-major frame the model is posed in, the same frame a
@@ -71,15 +71,6 @@ export function createModelRecord({
     tint: null,
     sent: null,
   };
-}
-
-/**
- * Show or hide a model and record it.
- * @param {ModelRecord} record
- * @param {boolean} show
- */
-export function showModel(record, show) {
-  record.show = show;
 }
 
 /**

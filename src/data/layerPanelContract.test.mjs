@@ -91,6 +91,10 @@ test(
   'every registered layer keeps the layer panel interface',
   { timeout: 120_000 },
   async (t) => {
+    // The wall clock stands still: rows count down to their next retry in
+    // whole seconds, so a second passing mid-test would repaint them for real
+    // and look like a paint nothing asked for. Timers still run.
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
     t.mock.method(globalThis, 'fetch', async (url) => offlineFetch(url));
     t.mock.method(HTMLCanvasElement.prototype, 'getContext', () => anything());
     const originalWarn = console.warn;
@@ -224,12 +228,17 @@ test(
       painted: [],
       renders: { 'data-toggles': 0, 'utilities-toggles': 0 },
     };
-    // Until the layers' own loads and timers stop changing what they report.
+    // Until the layers' own loads and timers stop changing what they report:
+    // a frame that painted nothing, with no invalidation waiting on the next.
     const quiet = async () => {
       for (let i = 0; i < 200; i++) {
         await settle(1);
         const { painted, renders: counts } = take();
-        if (!painted.length && Object.values(counts).every((n) => n === 0))
+        if (
+          !painted.length &&
+          Object.values(counts).every((n) => n === 0) &&
+          !panel._hasPending()
+        )
           return;
       }
       assert.fail('the layers never stopped changing');

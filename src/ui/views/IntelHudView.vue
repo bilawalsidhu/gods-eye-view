@@ -48,10 +48,16 @@ onBeforeUnmount(() => {
     ref="root"
     :class="{ active: hud?.active }"
     v-root-class="{
-      'hud-minimal-active': hud?.active && hud.variant === 'minimal',
-      'hud-tactical-active': hud?.active && hud.variant === 'tactical',
+      'hud-minimal-active': Boolean(hud?.active) && hud?.variant === 'minimal',
+      'hud-tactical-active':
+        Boolean(hud?.active) && hud?.variant === 'tactical',
     }"
     :data-variant="hud?.variant"
+    :data-hud-style="hud?.style"
+    :data-time-state="hud?.timeState"
+    :data-caret="hud?.caret"
+    :data-recording="hud?.recording ? 'on' : undefined"
+    :data-identity-accent="hud?.identityAccent ? 'on' : undefined"
     :style="hud?.colors ?? undefined"
   >
     <div class="hud-sonar" aria-hidden="true"></div>
@@ -69,7 +75,7 @@ onBeforeUnmount(() => {
     </div>
     <div class="hud-corner hud-top-right">
       <div class="hud-content" style="text-align: right">
-        <div class="hud-readout"><div class="hud-rec"><span id="hud-rec-dot" :style="view.recShown === null ? undefined : { visibility: view.recShown ? 'visible' : 'hidden' }">●</span>{{ view.rec ? ` ${view.rec}  ` : '' }}<span id="hud-timestamp" v-text-data="view.timestamp"></span></div></div>
+        <div class="hud-readout"><div class="hud-rec"><span id="hud-rec-dot" :style="view.recShown === null ? undefined : { visibility: view.recShown ? 'visible' : 'hidden' }">●</span><template v-if="view.rec">{{ ' ' }}<span class="hud-rec-label">{{ view.rec }}</span>{{ '  ' }}</template><span id="hud-timestamp" v-text-data="view.timestamp"></span></div></div>
         <div class="hud-readout"><div class="hud-orbital">{{ view.orbital }}</div></div>
       </div>
       <div class="hud-bracket">┐</div>

@@ -8,7 +8,7 @@ import {
   ZOOM_IN_HINT,
 } from './lineCoverage.js';
 import { resolveFilter } from './filter.js';
-import { metresBetween } from './view.js';
+import { approxDistanceM } from '../../data/approxDistance.js';
 import { viewSummaryForLayer } from '../../data/entityContext.js';
 import { encodeCoverageTile } from './providers/mapillary/coverageFixture.mjs';
 import { decodeCoverageTile } from './providers/mapillary/decode.js';
@@ -23,22 +23,25 @@ import { bindRenderer } from '../../render/rendererOf.js';
 import {
   COLORS,
   COVERAGE_TUNING,
+  COVERAGE_ZOOMS,
   KEY_REJECTED_MESSAGE,
   PICK_PREFIX,
   RATE_LIMITED_MESSAGE,
 } from './providers/mapillary/policy.js';
 import {
-  coverageZoomForHeight,
   lonToTileX,
   latToTileY,
   tileBounds,
+  zoomForHeight,
 } from './tileMath.js';
+
+const mapillaryZoomFor = (h) => zoomForHeight(h, COVERAGE_ZOOMS);
 
 const { maxSequences: COVERAGE_MAX_SEQUENCES, maxTiles: COVERAGE_MAX_TILES } =
   COVERAGE_TUNING;
 
 /** Line coverage as the Mapillary provider builds it, over `source`. */
-function createCoverage({ state, source, zoomFor = coverageZoomForHeight }) {
+function createCoverage({ state, source, zoomFor = mapillaryZoomFor }) {
   return createLineCoverage({
     state,
     fetchTile: async (tile, { signal }) =>
@@ -286,7 +289,7 @@ test('a zoomFor in the older {zoom, kind} shape still draws its lines', async ()
   // an object: it must not ask for no tiles and say nothing.
   const { source, coverage, bytes, onGlobe } = setup({
     zoomFor: (height) => {
-      const zoom = coverageZoomForHeight(height);
+      const zoom = mapillaryZoomFor(height);
       return zoom == null ? null : { zoom, kind: 'sequence' };
     },
   });
@@ -568,7 +571,7 @@ test('the nearest point can lie inside the segment between chunks across the dat
     sequences: new Map([['cross', sequence]]),
   });
   const [line] = coverage.linesNear({ lon: 180, lat: 0.0001 }, 0.05);
-  assert.ok(line && Math.abs(line.km - 0.011054) < 0.00001);
+  assert.ok(line && Math.abs(line.km - 0.011132) < 0.00001);
   assert.equal(Math.abs(line.lon), 180);
   assert.equal(line.lat, 0);
   const rect = { west: 179.999, east: -179.999, south: -0.001, north: 0.001 };
@@ -714,7 +717,7 @@ test('drawn-line lookup matches point-only parts and preserves their distance bo
         let at = null;
         for (const part of sequence.parts)
           for (const [lon, lat] of part) {
-            const metres = metresBetween(point, { lat, lon });
+            const metres = approxDistanceM(point, { lat, lon });
             if (metres < closest) {
               closest = metres;
               at = { lat, lon };

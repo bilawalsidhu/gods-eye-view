@@ -109,6 +109,27 @@ test('a report with no altitude keeps no position and breaks the line', () => {
   assert.equal(trailBodySegments(fixes, fixes.length).length, 2);
 });
 
+test('a report marked to break before starts a new segment, however near, and keeps it', () => {
+  // A confirmed position jump: near enough in time and place to join, but
+  // the pen lifts there.
+  const fixes = [];
+  insertTrailFix(fixes, at(0, 0), 0, LIMIT);
+  insertTrailFix(fixes, at(3_000, 0), 30 * SEC, LIMIT, { breakBefore: true });
+  assert.equal(fixes[1].breakBefore, true);
+  assert.equal(trailBodySegments(fixes, fixes.length).length, 2);
+  // A late report between them is judged again on both sides; the break stays.
+  insertTrailFix(fixes, at(1_500, 0), 15 * SEC, LIMIT);
+  assert.equal(fixes[1].breakBefore, false);
+  assert.equal(fixes[2].breakBefore, true);
+  // So does an estimated report taken out before it.
+  insertTrailFix(fixes, at(4_500, 0), 45 * SEC, LIMIT, { estimated: true });
+  insertTrailFix(fixes, at(6_000, 0), 60 * SEC, LIMIT);
+  assert.deepEqual(
+    fixes.map((fix) => fix.breakBefore),
+    [true, false, true, false],
+  );
+});
+
 test('an estimated report stands in only until the next received one', () => {
   // Out of receiver range a feed carries the aircraft on its last course; the
   // next received report is 900 m off that line. The guesses go, so the line

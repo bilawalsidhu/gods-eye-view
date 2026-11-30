@@ -19,6 +19,7 @@ import {
   shownList,
 } from './contextLists.js';
 import { createGevActionRunner } from '../voice/gevActions.js';
+import { withVisibilityIntent } from '../testSupport/voiceRunnerFakes.mjs';
 
 const flight = (id) => ({
   id,
@@ -403,7 +404,7 @@ test('voice set_context_mode space-missions shows Inspect with the missions list
         return { ok: true, mode };
       },
     },
-    dataManager: {
+    dataManager: withVisibilityIntent({
       layers: new Map([
         [
           'rocket-launches',
@@ -421,7 +422,7 @@ test('voice set_context_mode space-missions shows Inspect with the missions list
         missions.publish({ roster: roster(5), mission: null });
         return true;
       },
-    },
+    }),
   });
   const result = await runner('set_context_mode', { mode: 'space-missions' });
   await nextTick();

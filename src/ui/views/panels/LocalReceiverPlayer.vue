@@ -7,7 +7,7 @@ import UiSlider from '../../kit/UiSlider.js';
 import { useRadioStore } from '../../stores/radio.js';
 
 // Radio in Context with the local receiver chosen on its Data Layers row: a
-// compact player for the USB receiver (RTL-SDR) in place of the station
+// compact player for the USB receiver (RTL-SDR or HackRF One) in place of the station
 // list. Connect, seek and the volume reach LocalSdrControls through the
 // store, as the full card on the row does; that card keeps the tuning,
 // gain and mode.
@@ -22,10 +22,10 @@ const { act } = radio;
     <div class="radio-stations__now">
       <div class="radio-stations__now-head">
         <UiIcon name="radio" :size="null" />
-        <strong>{{ t('LOCAL RTL-SDR') }}</strong>
+        <strong>{{ t('LOCAL SDR') }}</strong>
         <span class="radio-stations__state" :class="{ 'is-on': sdr?.connectionActive }">{{ sdr?.connectionLabel ?? '' }}</span>
       </div>
-      <p class="radio-stations__meta local-receiver__status" :class="{ 'is-error': sdr?.statusError }" role="status" aria-live="polite">{{ sdr ? sdr.statusText : t('Connect an RTL-SDR to begin.') }}</p>
+      <p class="radio-stations__meta local-receiver__status" :class="{ 'is-error': sdr?.statusError }" role="status" aria-live="polite">{{ sdr ? sdr.statusText : t('Connect an SDR receiver to begin.') }}</p>
       <label class="local-receiver__volume">
         <span>{{ t('SDR VOL') }}</span>
         <UiSlider hold min="0" max="100" :aria-label="t('Local SDR volume')" :disabled="sdr ? sdr.volumeDisabled : true" :model-value="sdr ? sdr.volume : 80" @update:model-value="act('setSdrVolume', $event)" />
