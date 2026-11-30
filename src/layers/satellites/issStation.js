@@ -129,13 +129,13 @@ export function issStationDescription({ state: layerState, parts }) {
     subjectName: () =>
       layerState._catalog.get(layerState._trackedNorad)?.name?.trim() ||
       `ISS · NORAD ${ISS_NORAD}`,
-    articulation: () => parts.issModel?._articulation ?? null,
+    articulation: () => parts.issModel._articulation,
     telemetry: () => {
       // The feed is read only while the model is drawn; away from it there
       // is no signal to report, and a stale answer would read as lost.
-      if ((parts.issModel._visualPosition() ?? null) === null)
+      if (parts.issModel._visualPosition() == null)
         return { state: 'idle', poseAgeMs: null, liveUntilMs: null };
-      return parts.issModel?._telemetryStatus?.() ?? null;
+      return parts.issModel._telemetryStatus();
     },
     // The model's centre, else this frame's tracked sample, else the dot as
     // the rendering part draws it.

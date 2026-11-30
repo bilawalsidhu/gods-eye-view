@@ -14,13 +14,12 @@ import {
   fakeThumbnails,
 } from '../layers/recentImagery/testDoubles.mjs';
 import { bindFakeCesiumCamera } from './fakeCameraPort.mjs';
-import { withVisibilityIntent } from './voiceRunnerFakes.mjs';
+import {
+  installVoiceWindow,
+  withVisibilityIntent,
+} from './voiceRunnerFakes.mjs';
 
-globalThis.window = globalThis.window || {
-  clearTimeout,
-  setTimeout,
-  requestIdleCallback: null,
-};
+installVoiceWindow();
 
 const square = (w, s, e, n) => [
   [w, s],

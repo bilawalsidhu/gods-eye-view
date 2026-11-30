@@ -3,11 +3,8 @@ import { wrapLongitude } from './geo/vector.js';
 import { isUnavailableCapability } from './sources/capability.js';
 import { createOverpassFeatureSource } from './sources/overpassFeatures.js';
 import { applicationServices } from './services/application.js';
-import {
-  greatCircleKm,
-  greatCircleMeters,
-  pointInRing,
-} from './geoDistance.js';
+import { greatCircleKm, greatCircleMeters } from './geoDistance.js';
+import { pointInPolygon } from './sources/featureGeometry.js';
 import {
   viewportBias,
   placesNearViewRecovery,
@@ -1054,11 +1051,7 @@ function selectBuildingBounds(elements, targetLat, targetLon, query) {
         .join(' '),
     );
     const nameScore = wordOverlap(queryWords, nameWords);
-    const containsTarget = pointInRing(
-      coordinates.map(({ lat, lon }) => [lon, lat]),
-      targetLat,
-      targetLon,
-    );
+    const containsTarget = pointInPolygon(targetLon, targetLat, coordinates);
     const height =
       element.heightM ??
       Math.max(12, Math.min(80, Math.max(bounds.width, bounds.depth) * 0.8));

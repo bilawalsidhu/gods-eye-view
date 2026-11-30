@@ -187,7 +187,7 @@ export function createRailLayer({
   parts.lifecycle = createLifecycle(context);
   parts.cockpit = createRailCockpitSubject(context);
 
-  return Object.assign(
+  const layer = Object.assign(
     { updateInterval: RAIL_POLL_MS },
     parts.lifecycle.methods,
     parts.controls.methods,
@@ -220,9 +220,14 @@ export function createRailLayer({
         services.render.governorRequestRender('rail-selection');
         return true;
       },
-      /** Test seams: this instance's own state and parts. */
+    },
+  );
+  /** Test seams: this instance's own state and parts. */
+  Object.defineProperty(layer, 'testing', {
+    value: {
       _railStateForTest: () => state,
       _railPartsForTest: () => parts,
     },
-  );
+  });
+  return layer;
 }

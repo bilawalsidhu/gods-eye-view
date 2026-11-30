@@ -28,12 +28,9 @@ const MAX_PORT = 65535;
 export function isLocalIpv4(host) {
   const match = IPV4_RE.exec(host);
   if (!match) return false;
-  const [a, b] = [Number(match[1]), Number(match[2])];
   const octets = match.slice(1).map(Number);
-  if (
-    octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)
-  )
-    return false;
+  if (octets.some((octet) => octet > 255)) return false;
+  const [a, b] = octets;
   return (
     a === 127 || // loopback
     a === 10 || // 10/8

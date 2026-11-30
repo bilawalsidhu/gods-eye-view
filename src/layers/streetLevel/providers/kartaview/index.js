@@ -4,7 +4,6 @@ import {
   freshCoverage,
 } from '../../lineCoverage.js';
 import { createTileCache } from '../../tileCache.js';
-import { zoomForHeight } from '../../tileMath.js';
 import { createLru } from '../../../../data/lru.js';
 import { createSequenceCones, thinImages } from '../../sequenceCones.js';
 import { approxDistanceM } from '../../../../data/approxDistance.js';
@@ -314,7 +313,7 @@ export function createKartaViewProvider({
       const coverage = createLineCoverage({
         state,
         fetchTile,
-        zoomFor: (heightM) => zoomForHeight(heightM, COVERAGE_ZOOMS),
+        zooms: COVERAGE_ZOOMS,
         colors: COLORS,
         pickPrefix: PICK_PREFIX.line,
         renderKey: 'kartaview-coverage',

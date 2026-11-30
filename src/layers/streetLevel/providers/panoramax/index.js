@@ -6,12 +6,7 @@ import {
 } from '../../lineCoverage.js';
 import { createSequenceCones, thinImages } from '../../sequenceCones.js';
 import { passesImageryFilter } from '../../filter.js';
-import {
-  lonToTileX,
-  latToTileY,
-  tileBounds,
-  zoomForHeight,
-} from '../../tileMath.js';
+import { lonToTileX, latToTileY, tileBounds } from '../../tileMath.js';
 import { approxDistanceM } from '../../../../data/approxDistance.js';
 import { findCamera } from '../../../../render/rendererOf.js';
 import { createTileCache } from '../../tileCache.js';
@@ -294,7 +289,7 @@ export function createPanoramaxProvider({
       const coverage = createLineCoverage({
         state,
         fetchTile: (tile, options) => coverageTiles.get(tile, options),
-        zoomFor: (heightM) => zoomForHeight(heightM, COVERAGE_ZOOMS),
+        zooms: COVERAGE_ZOOMS,
         colors: COLORS,
         pickPrefix: PICK_PREFIX.sequence,
         renderKey: 'panoramax-coverage',

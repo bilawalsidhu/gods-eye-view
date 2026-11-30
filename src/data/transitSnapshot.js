@@ -20,7 +20,7 @@ export function reuseSnapshot(previous, next) {
 
 /** `value` when it is a finite number, else null. */
 export function finiteOrNull(value) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  return Number.isFinite(value) ? value : null;
 }
 
 /** The lift the ground provider adds over the floor (m), else 0. */

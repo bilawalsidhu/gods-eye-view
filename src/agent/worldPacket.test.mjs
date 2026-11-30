@@ -201,9 +201,15 @@ function pinnedHarness() {
       [
         'military-awareness',
         module({
-          getContextSnapshot: () => ({ snapshot: true }),
-          contactsWindowFromSnapshot: (snapshot) =>
-            snapshot ? { windowMin: 30, count: 4 } : null,
+          getContextSnapshot: () => ({
+            subject: { label: 'Fixture subject' },
+            radiusM: 30_000,
+            cohorts: [
+              { id: 'flights', count: 3, complete: true },
+              { id: 'military', count: 1, complete: true },
+              { id: 'ais-live-vessels', count: 2 },
+            ],
+          }),
         }),
       ],
     ]),
@@ -242,7 +248,15 @@ const VIEW_STATE_PAYLOAD = {
     modeInternal: 'flights',
     enteringInternal: null,
     priorModeInternal: null,
-    contactsWindow: { windowMin: 30, count: 4 },
+    contactsWindow: {
+      centeredOn: 'Fixture subject',
+      radiusKm: 30,
+      aircraft: 4,
+      flights: 3,
+      military: 1,
+      vessels: 2,
+      complete: true,
+    },
   },
   cockpit: { active: false },
   controls: { hud: { visible: 'auto' } },

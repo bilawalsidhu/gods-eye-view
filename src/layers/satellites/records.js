@@ -88,7 +88,7 @@ export function createRecords({ state, parts }) {
       // A class the user hid stays out of answers too; the tracked one stays.
       if (
         noradId !== state._trackedNorad &&
-        parts.controls._classVisible(noradId) === false
+        !parts.controls._classVisible(noradId)
       )
         return true;
       const pos = analystGeo(noradId, sat, now);

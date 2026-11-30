@@ -557,13 +557,13 @@ function harness(
     silence(feedId) {
       responders.delete(feedId);
     },
-    state: () => layer._transitStateForTest(),
+    state: () => layer.testing._transitStateForTest(),
     /**
      * The items of the markers' draw set, `still` or `moving`, as the draw
      * port holds them (none once the set is gone).
      */
     markers(name = 'still') {
-      const state = layer._transitStateForTest();
+      const state = layer.testing._transitStateForTest();
       const set = name === 'moving' ? state._movingIcons : state._stillIcons;
       return set ? (draw.set(set.id)?.items ?? new Map()) : new Map();
     },
@@ -572,14 +572,16 @@ function harness(
      * id for its item in the set that draws it now.
      */
     pickOf(entry) {
-      const state = layer._transitStateForTest();
+      const state = layer.testing._transitStateForTest();
       const set = entry.animated ? state._movingIcons : state._stillIcons;
       return {
         primitive: {},
         id: { set: set.id, id: entry.key, meta: { layer: 'transit' } },
       };
     },
-    vehicles: () => [...layer._transitStateForTest()._vehicles.values()],
+    vehicles: () => [
+      ...layer.testing._transitStateForTest()._vehicles.values(),
+    ],
     frame() {
       preRender.raiseEvent();
     },
@@ -616,7 +618,7 @@ function harness(
      */
     settle(rounds = 4) {
       for (let i = 0; i < rounds; i += 1) {
-        const parts = layer._transitPartsForTest();
+        const parts = layer.testing._transitPartsForTest();
         parts.height.rereadFloors();
         // The shown/hidden sweep is throttled in the app; running it here
         // keeps the clock out of it, so a test about glide timing is not also
@@ -1061,7 +1063,7 @@ test('destroy releases every shared registration this layer took', async (t) => 
   app.layer.enable(app.viewer);
   await app.layer.update();
   assert.ok(app.pickOwners.has('transit'));
-  const ids = app.layer._transitSetIdsForTest();
+  const ids = app.layer.testing._transitSetIdsForTest();
   assert.deepEqual(
     ids.map((id) => app.draw.set(id)?.spec.id),
     ids,
@@ -1112,8 +1114,8 @@ test('two layers built from the factory share no state', async (t) => {
   app.layer.enable(app.viewer);
   await app.layer.update();
   assert.equal(app.vehicles().length, 1);
-  assert.equal(second._transitStateForTest()._vehicles.size, 0);
-  assert.notEqual(second._transitStateForTest(), app.state());
+  assert.equal(second.testing._transitStateForTest()._vehicles.size, 0);
+  assert.notEqual(second.testing._transitStateForTest(), app.state());
   assert.equal(second.getStats().count, 0);
 });
 
@@ -1560,7 +1562,7 @@ test('the selected card lands where the vehicle stopped, not short of it', async
   app.settle();
 
   const entry = app.vehicles()[0];
-  app.layer._transitPartsForTest().selection.selectVehicle(entry.key);
+  app.layer.testing._transitPartsForTest().selection.selectVehicle(entry.key);
 
   app.advance(TRANSIT_POLL_MS);
   // Stamped exactly one poll after the first fix, so the vehicle's own lag
@@ -1943,7 +1945,7 @@ test('the card keeps the operator claim as a report and says the mode plainly', 
   app.settle();
 
   const entry = app.vehicles()[0];
-  app.layer._transitPartsForTest().selection.selectVehicle(entry.key);
+  app.layer.testing._transitPartsForTest().selection.selectVehicle(entry.key);
   const card = app.overlaySources.get('transit-selected')?.[0];
   assert.ok(card, 'a card is shown');
   const text = card.details.join(' | ');
@@ -2040,12 +2042,12 @@ test('the selected card anchors to the live marker every frame and republishes t
   app.settle();
   const entry = app.vehicles()[0];
   const published = [];
-  app.layer._setTransitOverlayHostForTest({
+  app.layer.testing._setTransitOverlayHostForTest({
     setEntries: (id, entries) => published.push(entries[0]),
     setVisible() {},
     clearSource() {},
   });
-  app.layer._transitPartsForTest().selection.selectVehicle(entry.key);
+  app.layer.testing._transitPartsForTest().selection.selectVehicle(entry.key);
   assert.equal(published.length, 1);
   const card = published[0];
   assert.equal(typeof card.position, 'function', 'the anchor is a getter');
@@ -2115,7 +2117,7 @@ test('DETECT gets the same candidate list back until something could have change
   assert.equal(again, first, 'the same array, not a rebuilt one');
   app.layer.getDetectableObjects({ maxCount: 5, seed: 7 });
   app.advance(250);
-  app.layer._transitPartsForTest().queries.refreshDetectCache();
+  app.layer.testing._transitPartsForTest().queries.refreshDetectCache();
   const other = app.layer.getDetectableObjects({ maxCount: 5, seed: 7 });
   assert.notEqual(other, first, 'a different cap is a different list');
   assert.equal(other.length, 5);
@@ -2126,10 +2128,12 @@ test('DETECT gets the same candidate list back until something could have change
   assert.equal(first[0].id, entry.record.routeId);
 
   // Selecting a vehicle changes what the list says, so it is rebuilt.
-  app.layer._transitPartsForTest().selection.selectVehicle(first[0].sourceId);
+  app.layer.testing
+    ._transitPartsForTest()
+    .selection.selectVehicle(first[0].sourceId);
   app.layer.getDetectableObjects({ maxCount: 10, seed: 7 });
   app.advance(250);
-  app.layer._transitPartsForTest().queries.refreshDetectCache();
+  app.layer.testing._transitPartsForTest().queries.refreshDetectCache();
   const afterSelect = app.layer.getDetectableObjects({ maxCount: 10, seed: 7 });
   assert.notEqual(afterSelect, first);
   assert.equal(afterSelect[0].skipLabel, true);
@@ -2139,7 +2143,7 @@ test('DETECT gets the same candidate list back until something could have change
   app.advance(TRANSIT_POLL_MS);
   await app.layer.update();
   app.settle();
-  app.layer._transitPartsForTest().queries.refreshDetectCache();
+  app.layer.testing._transitPartsForTest().queries.refreshDetectCache();
   const afterPoll = app.layer.getDetectableObjects({ maxCount: 10, seed: 7 });
   assert.notEqual(afterPoll, afterSelect, 'rebuilt after the poll');
   assert.deepEqual(
@@ -2181,7 +2185,7 @@ test('under FLIR and NVG every sprite is white-hot with a dark halo, and selecti
   }
   // Selecting under FLIR keeps the sprite white (cyan would dim it) and its
   // size: a selected vehicle is drawn no bigger than its neighbours.
-  app.layer._transitPartsForTest().selection.selectVehicle(bus.key);
+  app.layer.testing._transitPartsForTest().selection.selectVehicle(bus.key);
   assert.ok(
     Cesium.Color.equals(colourOf(bus.marker.color), Cesium.Color.WHITE),
     'still white when selected',
@@ -2191,7 +2195,7 @@ test('under FLIR and NVG every sprite is white-hot with a dark halo, and selecti
     Math.round(glyphPx(byRoute.get('Red').marker) * 1e6),
     'and no bigger than its neighbours',
   );
-  app.layer._transitPartsForTest().selection.clearSelection();
+  app.layer.testing._transitPartsForTest().selection.clearSelection();
   assert.ok(
     Cesium.Color.equals(colourOf(bus.marker.color), Cesium.Color.WHITE),
     'and white when deselected',
@@ -2291,7 +2295,7 @@ test('the floor cycle samples the rendered mesh for the cells it warms, with its
   );
   assert.deepEqual(
     call.options.sets,
-    app.layer._transitPartsForTest().rendering.setIds(),
+    app.layer.testing._transitPartsForTest().rendering.setIds(),
     'both marker sets excluded',
   );
   assert.ok(
@@ -2455,7 +2459,7 @@ test('selected trail and marker share revised start floors, with unknown history
   await app.layer.update();
   app.settle();
   const entry = app.vehicles()[0],
-    parts = app.layer._transitPartsForTest();
+    parts = app.layer.testing._transitPartsForTest();
   parts.selection.selectVehicle(entry.key);
   app.run(8000, 16);
   let trail = parts.trails.diagnostics();
@@ -2497,7 +2501,7 @@ test('selection restores retained history without changing clock or health; chur
   await app.layer.update();
   app.settle();
   const entry = app.vehicles()[0],
-    parts = app.layer._transitPartsForTest();
+    parts = app.layer.testing._transitPartsForTest();
   const liveT = entry.fixes[0].t;
   const payload = {
     version: 1,
@@ -2558,7 +2562,7 @@ test('selection restores retained history without changing clock or health; chur
 
 test('a long selected history shortens its oldest geometry before sacrificing the active corridor', async (t) => {
   const app = harness(t);
-  const parts = app.layer._transitPartsForTest();
+  const parts = app.layer.testing._transitPartsForTest();
   const { mergeHistory, seek } = await import('../../data/contactPlayback.js');
   serveMbta(app, () => [
     vehicle('long', 42.36, -71.06, reported(), { routeId: 'CR-1' }),
@@ -2600,7 +2604,7 @@ test('a long selected history shortens its oldest geometry before sacrificing th
 
 test('sparse rail reports preserve a bounded marker corridor with and without selection', async (t) => {
   const app = harness(t);
-  const parts = app.layer._transitPartsForTest();
+  const parts = app.layer.testing._transitPartsForTest();
   const { seek } = await import('../../data/contactPlayback.js');
   let latitude = 42.36 - 16000 / 111320;
   let timestamp = reported();
@@ -2666,7 +2670,7 @@ test('missing rectangle still rejects the far side, and frustum rejection wins',
   );
   app.viewer.camera.view = lookingAway();
   app.advance(250);
-  app.layer._transitPartsForTest().rendering.refreshVisibility();
+  app.layer.testing._transitPartsForTest().rendering.refreshVisibility();
   assert.equal(app.state()._visible.size, 0);
   assert.equal(app.state()._moving.size, 0);
   assert.equal(app.holds().includes('transit'), false);
@@ -2695,7 +2699,7 @@ test('motion transitions migrate billboards and update cached positions; disable
   assert.equal(entry.animated, false);
   assert.ok(app.markers('still').has(entry.key));
   assert.equal(app.markers('moving').has(entry.key), false);
-  const parts = app.layer._transitPartsForTest();
+  const parts = app.layer.testing._transitPartsForTest();
   const contacts = app.layer.getDetectableObjects();
   const metric = contacts[0].metric;
   for (let i = 0; i < 20; i++) {
@@ -2723,7 +2727,7 @@ test('every styling path retains the mode palette and exact unpadded size', asyn
   await app.layer.update();
   app.settle();
   const entry = app.vehicles()[0],
-    parts = app.layer._transitPartsForTest();
+    parts = app.layer.testing._transitPartsForTest();
   const check = (hex, display) => {
     assert.equal(
       colourOf(entry.marker.color).toCssHexString().toUpperCase(),
@@ -2761,7 +2765,7 @@ test('QA fleets at both budgets exercise real marker motion', async (t) => {
   app.layer.enable(app.viewer);
   await app.layer.update();
   for (const count of [800, 3000]) {
-    const loaded = app.layer._loadTransitFleetForTest(count, BOSTON, 1);
+    const loaded = app.layer.testing._loadTransitFleetForTest(count, BOSTON, 1);
     assert.equal(loaded.count, count);
     assert.equal(loaded.moving, count);
     assert.equal(loaded.fixBytes, count * 128 * 48);
@@ -2777,10 +2781,10 @@ test('visible motion is recullable without a camera event and releases its hold 
   const app = harness(t, { altitude: 30000 });
   app.layer.enable(app.viewer);
   await app.layer.update();
-  app.layer._loadTransitFleetForTest(1, BOSTON, 1);
+  app.layer.testing._loadTransitFleetForTest(1, BOSTON, 1);
   assert.equal(app.state()._moving.size, 1);
   app.viewer.camera.view = lookingAway();
-  app.layer._transitPartsForTest().rendering.maintainPresentation();
+  app.layer.testing._transitPartsForTest().rendering.maintainPresentation();
   app.advance(250);
   assert.equal(app.state()._moving.size, 0);
   assert.equal(app.state()._renderHeld, false);
@@ -2955,7 +2959,7 @@ test('the selected vehicle is probed at its newest fix in its own cell', async (
 test('selection churn releases past geometry on every retained vehicle', async (t) => {
   const app = harness(t, { floorAt: () => 10 });
   const { mergeHistory, seek } = await import('../../data/contactPlayback.js');
-  const parts = app.layer._transitPartsForTest();
+  const parts = app.layer.testing._transitPartsForTest();
   serveMbta(app, () =>
     Array.from({ length: 5 }, (_, i) =>
       vehicle(`churn-${i}`, 42.36, -71.06, reported()),
@@ -3016,7 +3020,7 @@ test('selection churn releases past geometry on every retained vehicle', async (
 test('tab visibility synchronizes playback before the returning frame and removes its listener', async (t) => {
   const app = harness(t, { floorAt: () => 10 });
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(1, BOSTON, 5);
+  app.layer.testing._loadTransitFleetForTest(1, BOSTON, 5);
   app.settle();
   const entry = app.vehicles()[0];
   app.frame();
@@ -3053,14 +3057,14 @@ for (const bounds of ['null', 'stale']) {
     // A real view over the fleet: the frustum, not the bounds, admits it.
     app.viewer.camera.view = viewFrom(BOSTON.lon, BOSTON.lat, 4000);
     app.layer.enable(app.viewer);
-    const loaded = app.layer._loadTransitFleetForTest(4, BOSTON, 70, [
+    const loaded = app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70, [
       'Red',
       '741',
       '742',
       'Green-E',
     ]);
     const state = app.state(),
-      parts = app.layer._transitPartsForTest();
+      parts = app.layer.testing._transitPartsForTest();
     state._viewBounds =
       bounds === 'null' ? null : { south: 0, north: 1, west: 0, east: 1 };
     for (const entry of app.vehicles()) {
@@ -3090,7 +3094,7 @@ test('keyless loaded terrain resolves a pending surface without needing a frame 
   app.layer.enable(app.viewer);
   await app.layer.update();
   const entry = app.vehicles()[0],
-    parts = app.layer._transitPartsForTest();
+    parts = app.layer.testing._transitPartsForTest();
   assert.equal(entry.heightPending, true);
   assert.equal(entry.marker.show, false);
   floor = 12;
@@ -3104,7 +3108,7 @@ test('keyless loaded terrain resolves a pending surface without needing a frame 
 
 test('the terrain under a vehicle is asked through the query port, and a flat globe stands at the ellipsoid', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
-  const parts = app.layer._transitPartsForTest();
+  const parts = app.layer.testing._transitPartsForTest();
   const lift = parts.height.requestHeight(0, 0).height;
   assert.equal(lift, null, 'with the globe hidden, no terrain is read');
   const asked = [];
@@ -3135,7 +3139,7 @@ test('a flat-globe answer that flips starts one fresh floor cycle, and a failed 
   const app = harness(t, { floorAt: () => undefined });
   app.viewer.scene.globe.show = true;
   app.layer.enable(app.viewer);
-  const parts = app.layer._transitPartsForTest();
+  const parts = app.layer.testing._transitPartsForTest();
   const anchored = [];
   const anchorFloors = parts.height.anchorFloors;
   parts.height.anchorFloors = () => {
@@ -3181,8 +3185,8 @@ test('scripted keyless fleet keeps its known floor through selection and floor r
   const app = harness(t, { floorAt: () => undefined });
   app.viewer.scene.globe.show = true;
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(4, BOSTON, 70);
-  const parts = app.layer._transitPartsForTest(),
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
+  const parts = app.layer.testing._transitPartsForTest(),
     entry = app.vehicles()[0];
   parts.selection.selectVehicle(entry.key);
   parts.height.rereadFloors();
@@ -3205,7 +3209,7 @@ for (const count of [800, 3000]) {
       far: 100000,
     };
     app.layer.enable(app.viewer);
-    const loaded = app.layer._loadTransitFleetForTest(
+    const loaded = app.layer.testing._loadTransitFleetForTest(
       count,
       BOSTON,
       count === 800 ? 5 : 120,
@@ -3227,13 +3231,15 @@ for (const count of [800, 3000]) {
 test('click handler selects a migrated scripted billboard and prepares its draped trail', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(4, BOSTON, 70);
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
   const entry = app.vehicles()[0];
   assert.equal(entry.animated, true);
   app.viewer.scene.pick = () => app.pickOf(entry);
   app.input.click(new Cesium.Cartesian2(500, 400));
   assert.equal(app.state()._selectedKey, entry.key);
-  const body = app.layer._transitPartsForTest().trails.diagnostics().body;
+  const body = app.layer.testing
+    ._transitPartsForTest()
+    .trails.diagnostics().body;
   const lines = [...app.draw.sets.get(body.id).items.values()];
   assert.ok(lines.length > 0);
   assert.ok(lines.every((line) => line.mode === 'draped'));
@@ -3250,7 +3256,7 @@ test("another layer's card over a vehicle keeps the click", async (t) => {
   setClickCardHitTest(() => top);
   t.after(() => setClickCardHitTest(null));
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(4, BOSTON, 70);
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
   const [first, second] = app.vehicles();
   app.viewer.scene.pick = () => app.pickOf(first);
   app.input.click(new Cesium.Cartesian2(500, 400));
@@ -3268,7 +3274,7 @@ test("another layer's card over a vehicle keeps the click", async (t) => {
 
 test('intercepted scripted reports resolve their explicit floor and wake without a preRender bootstrap', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
-  app.layer._setTransitFixtureFloorsForTest(['mbta:sim-straight'], 20);
+  app.layer.testing._setTransitFixtureFloorsForTest(['mbta:sim-straight'], 20);
   let latitude = BOSTON.lat;
   serveMbta(app, () => [
     vehicle('sim-straight', latitude, BOSTON.lon, reported()),
@@ -3340,7 +3346,7 @@ test('a moving fleet frame allocates next to nothing in the layer', async (t) =>
   const FLEET = 3000;
   const h = harness(t, { altitude: 600 });
   await h.layer.enable(h.viewer);
-  h.layer._loadTransitFleetForTest(FLEET, BOSTON, 120);
+  h.layer.testing._loadTransitFleetForTest(FLEET, BOSTON, 120);
   // Warm: the engine optimises the frame path before it is measured.
   for (let i = 0; i < 300; i++) {
     h.advance(16);
@@ -3368,9 +3374,9 @@ test('a moving fleet frame allocates next to nothing in the layer', async (t) =>
 test('hot path reuses sample outputs and reads camera altitude once per frame', async (t) => {
   const h = harness(t);
   await h.layer.enable(h.viewer);
-  h.layer._loadTransitFleetForTest(800, BOSTON, 5);
+  h.layer.testing._loadTransitFleetForTest(800, BOSTON, 5);
   const state = h.state();
-  const parts = h.layer._transitPartsForTest();
+  const parts = h.layer.testing._transitPartsForTest();
   const entry = state._vehicles.values().next().value;
   const out = new Cesium.Cartesian3();
   assert.equal(parts.trails.samplePosition(entry, entry.sample, out), out);
@@ -3478,8 +3484,8 @@ test('scripted straight and changing delay preserve ordinary-frame speed through
 test('a lost prepared surface releases moving playback on that frame', async (t) => {
   const h = harness(t);
   await h.layer.enable(h.viewer);
-  h.layer._loadTransitFleetForTest(1, BOSTON, 5);
-  const parts = h.layer._transitPartsForTest();
+  h.layer.testing._loadTransitFleetForTest(1, BOSTON, 5);
+  const parts = h.layer.testing._transitPartsForTest();
   assert.equal(h.state()._moving.size, 1);
   h.state()._heightDirty.clear();
   clearTimeout(h.state()._visibilityTimer);
@@ -3494,8 +3500,8 @@ test('a lost prepared surface releases moving playback on that frame', async (t)
 test('sensor brackets clear the padded hot body and retain their contact during style changes', async (t) => {
   const h = harness(t);
   await h.layer.enable(h.viewer);
-  h.layer._loadTransitFleetForTest(1, BOSTON, 5);
-  const parts = h.layer._transitPartsForTest(),
+  h.layer.testing._loadTransitFleetForTest(1, BOSTON, 5);
+  const parts = h.layer.testing._transitPartsForTest(),
     entry = h.vehicles()[0];
   const contact = h.layer.getDetectableObjects()[0];
   for (const style of ['thermal', 'surveillance', 'noir', 'normal']) {
@@ -3509,9 +3515,9 @@ test('sensor brackets clear the padded hot body and retain their contact during 
 test('selected anchor rejects nonfinite marker coordinates before sampling and during surface changes', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(4, BOSTON, 70);
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
   const entry = app.vehicles()[0];
-  app.layer._transitPartsForTest().selection.selectVehicle(entry.key);
+  app.layer.testing._transitPartsForTest().selection.selectVehicle(entry.key);
   const card = app.overlaySources.get('transit-selected')[0];
   assert.ok(card.position());
   const position = Cesium.Cartesian3.clone(entry.marker.position);
@@ -3526,9 +3532,9 @@ test('selected anchor rejects nonfinite marker coordinates before sampling and d
 test('preset clicks pick the marker in whichever set draws it, moving or still', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(4, BOSTON, 70);
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
   const entry = app.vehicles()[0],
-    parts = app.layer._transitPartsForTest();
+    parts = app.layer.testing._transitPartsForTest();
   for (const style of ['normal', 'thermal', 'surveillance', 'noir', 'retro'])
     for (const animated of [true, false]) {
       parts.rendering.setStylePreset(style);
@@ -3554,11 +3560,11 @@ test('preset clicks pick the marker in whichever set draws it, moving or still',
 test('QA backwards seek reconstructs the pruned fixture paths before allocation measurement', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(4, BOSTON, 70);
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
   app.run(10000, 16);
   const entry = app.vehicles()[0];
   entry.displayPaths.clear();
-  app.layer._resetTransitFixtureClockForTest();
+  app.layer.testing._resetTransitFixtureClockForTest();
   assert.ok(
     entry.displayPaths.size <= 6,
     'rewind retains only the active and future fixture corridor',
@@ -3573,7 +3579,7 @@ test('QA backwards seek reconstructs the pruned fixture paths before allocation 
 test('sensor clicks map displayed pixels into the pre-shader pick buffer', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(4, BOSTON, 70);
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
   const entry = app.vehicles()[0],
     scene = app.viewer.scene;
   let actual;
@@ -3678,7 +3684,7 @@ test('reject then selected history backfill cannot resurrect a 111 km displaceme
           ),
         )
       : priorFetch(url, options);
-  const parts = app.layer._transitPartsForTest();
+  const parts = app.layer.testing._transitPartsForTest();
   parts.selection.selectVehicle(entry.key);
   for (let i = 0; i < 30; i++) await Promise.resolve();
   assert.equal(entry.track.count, 2);
@@ -3692,8 +3698,8 @@ test('reject then selected history backfill cannot resurrect a 111 km displaceme
 test('moving and stationary transit draw next to each other, above CCTV and Bikeshare and under flights', (t) => {
   const app = harness(t);
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(1, BOSTON, 70);
-  const [still, moving] = app.layer
+  app.layer.testing._loadTransitFleetForTest(1, BOSTON, 70);
+  const [still, moving] = app.layer.testing
     ._transitSetIdsForTest()
     .map((id) => app.draw.set(id).spec.drawOrder);
   assert.equal(still, spriteDrawOrder('transit'));
@@ -3743,7 +3749,7 @@ test('selected trail QA fixture survives repeated live CapMetro snapshots', asyn
     await import('../../data/transitFeeds.js');
   const app = harness(t, { at: { lat: 30.267, lon: -97.7431 } });
   app.layer.enable(app.viewer);
-  const { ingestion, selection } = app.layer._transitPartsForTest();
+  const { ingestion, selection } = app.layer.testing._transitPartsForTest();
   const now = Date.now();
   ingestion.applySnapshot(
     TRAIL_VISIBILITY_FEED,
@@ -3815,9 +3821,9 @@ for (const jump of ['setView', 'flyTo']) {
 test('selected history is prepared while its head is hidden and remains shown outside the head frustum', async (t) => {
   const app = harness(t);
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(1, BOSTON);
+  app.layer.testing._loadTransitFleetForTest(1, BOSTON);
   const entry = app.vehicles()[0],
-    parts = app.layer._transitPartsForTest();
+    parts = app.layer.testing._transitPartsForTest();
   entry.marker.show = false;
   app.state()._visible.delete(entry);
   app.state()._moving.delete(entry);
@@ -3837,9 +3843,9 @@ test('selected history is prepared while its head is hidden and remains shown ou
 test('selected draped history prepares geometry before surface heights resolve', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(1, BOSTON);
+  app.layer.testing._loadTransitFleetForTest(1, BOSTON);
   const entry = app.vehicles()[0],
-    parts = app.layer._transitPartsForTest();
+    parts = app.layer.testing._transitPartsForTest();
   delete entry.qaFloorM;
   entry.marker.show = false;
   entry.heightPending = true;
@@ -4114,7 +4120,7 @@ test('the selected vehicle reads as a snapshot of its place, motion and source',
   const app = harness(t);
   const key = await busRunningNorth(app, 4, { speedMps: 9 });
   assert.equal(app.layer.getSelectedVehicle(), null);
-  app.layer._transitPartsForTest().selection.selectVehicle(key);
+  app.layer.testing._transitPartsForTest().selection.selectVehicle(key);
   const view = app.layer.getSelectedVehicle();
   assert.ok(Object.isFrozen(view));
   assert.equal(view.key, key);
@@ -4138,7 +4144,7 @@ test('the selected vehicle reads as a snapshot of its place, motion and source',
 test('a vehicle read again while nothing changed is the snapshot read before', async (t) => {
   const app = harness(t);
   const key = await busRunningNorth(app);
-  app.layer._transitPartsForTest().selection.selectVehicle(key);
+  app.layer.testing._transitPartsForTest().selection.selectVehicle(key);
   const first = app.layer.getSelectedVehicle();
   assert.equal(app.layer.getSelectedVehicle(), first, 'the same snapshot');
   // It moves on: a new snapshot at its new place, what did not change kept.
@@ -4245,7 +4251,7 @@ test('a held vehicle hides, keeps moving out of view, and lets go when it goes',
   app.lookAt({ west: 10, south: 10, east: 11, north: 11 });
   app.settle();
   assert.equal(
-    app.layer._transitPartsForTest().rendering.vehicleInView(entry),
+    app.layer.testing._transitPartsForTest().rendering.vehicleInView(entry),
     true,
   );
   const before = app.layer.getCockpitSubject().position.latitude;

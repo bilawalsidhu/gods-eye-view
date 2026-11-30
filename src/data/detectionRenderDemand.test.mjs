@@ -33,7 +33,7 @@ import {
   SCANLINE_STEP_MS,
   countAnimatingRenderEntries,
   detectionNeedsFollowUpFrame,
-  detectionPaintSkipDecision,
+  shouldSkipDetectionPaint,
   renderEntryIsAnimating,
   scanlineOffsetPx,
 } from './detectionRenderDemand.js';
@@ -152,7 +152,7 @@ test('the relief valve skips only an expensive odd frame on a stable layout, nev
   const heavy = DETECTION_PAINT_SKIP_THRESHOLD_MS + 13; // a 35 ms paint
 
   // The one case that skips: expensive previous paint, odd frame, stable layout.
-  const skipped = detectionPaintSkipDecision({ layoutChanged: false, lastPaintMs: heavy, frameCount: 1 });
+  const skipped = shouldSkipDetectionPaint({ layoutChanged: false, lastPaintMs: heavy, frameCount: 1 });
   assert.equal(skipped, true, 'an expensive odd frame on a stable layout skips');
 
   // Every other case paints, and a paint needs no deferral.
@@ -162,18 +162,18 @@ test('the relief valve skips only an expensive odd frame on a stable layout, nev
     { layoutChanged: false, lastPaintMs: 1, frameCount: 1 },      // cheap paint — no relief needed
     { layoutChanged: false, lastPaintMs: DETECTION_PAINT_SKIP_THRESHOLD_MS, frameCount: 1 }, // at the threshold, not past it
   ]) {
-    assert.equal(detectionPaintSkipDecision(input), false,
+    assert.equal(shouldSkipDetectionPaint(input), false,
       `expected a paint for ${JSON.stringify(input)}`);
   }
 
   // And the deferral is bounded: consecutive frames cannot both skip, so the
   // work waits one frame rather than forever.
-  const first = detectionPaintSkipDecision({ layoutChanged: false, lastPaintMs: heavy, frameCount: 7 });
-  const second = detectionPaintSkipDecision({ layoutChanged: false, lastPaintMs: heavy, frameCount: 8 });
+  const first = shouldSkipDetectionPaint({ layoutChanged: false, lastPaintMs: heavy, frameCount: 7 });
+  const second = shouldSkipDetectionPaint({ layoutChanged: false, lastPaintMs: heavy, frameCount: 8 });
   assert.equal(first, true);
   assert.equal(second, false, 'the very next frame paints — a skip costs one frame, not the work');
 
-  assert.equal(detectionPaintSkipDecision(), false,
+  assert.equal(shouldSkipDetectionPaint(), false,
     'no input is not a reason to drop a frame');
 });
 

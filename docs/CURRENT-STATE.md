@@ -8873,7 +8873,7 @@ apply to `public/` assets or built-preview serving.
     clock that jumps backwards keeps demand alive until it catches up. Nothing in the draw pass may
     use `Date.now()`.
   - **A skipped paint DEFERS, never cancels.** The relief valve's skip and its follow-up request
-    come from one decision (`detectionPaintSkipDecision`), so it cannot drop the only frame that
+    come from one predicate (`shouldSkipDetectionPaint`), so it cannot drop the only frame that
     was requested.
   - **A changed detectable set dirties the solve.** Detection PULLS candidates per paint but
     re-solves on a private 125 ms throttle, so a layer tick that swaps contact A for B can be

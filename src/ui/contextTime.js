@@ -63,8 +63,7 @@ const SUNRISE_ALTITUDE_SINE = Math.sin(-0.833 * RAD);
 
 /** The sun's declination, from the low-precision solar formula. */
 function sunDeclination(now) {
-  const { eclipticLongitudeRad, obliquityRad } = lowPrecisionSun(now);
-  return Math.asin(Math.sin(obliquityRad) * Math.sin(eclipticLongitudeRad));
+  return lowPrecisionSun(now).declinationRad;
 }
 
 /**

@@ -610,8 +610,7 @@ export class LayerLifecycle {
   }
 
   _armUpdateLoop(layerId, entry) {
-    const updateInterval = Number(entry.module.updateInterval);
-    const intervalMs = updateInterval > 0 ? updateInterval : 0;
+    const intervalMs = Number(entry.module.updateInterval);
     if (intervalMs > 0) {
       const visibilityDocument = this._visibilityTarget;
       let intervalId = null;
@@ -652,7 +651,7 @@ export class LayerLifecycle {
           'visibilitychange',
           onVisibilityChange,
         );
-    } else if (updateInterval === 0) {
+    } else if (intervalMs === 0) {
       entry.intervalId = setInterval(() => {
         if (!entry.enabled) return;
         this._publishActivity({ type: 'status' });

@@ -24,6 +24,9 @@ import {
   CABLE_PIN_SIZES,
 } from './policy.js';
 
+const CABLE_RGBA = cssColor(BASE_CABLE_COLOR);
+const LANDING_RGBA = cssColor(BASE_LANDING_COLOR);
+
 /**
  * The layer's draw sets start with this; each layer has its own
  * (`submarine-cables:1:lines`, …), so several can share a renderer. Picks
@@ -221,7 +224,7 @@ export function createRendering({ state }) {
    */
   function buildFeatures(features, kind, out) {
     const cable = kind === 'cable';
-    const baseColor = cssColor(cable ? BASE_CABLE_COLOR : BASE_LANDING_COLOR);
+    const baseColor = cable ? CABLE_RGBA : LANDING_RGBA;
     features.forEach((feature, index) => {
       // A feature with no reference still draws, as the GeoJSON loader drew
       // it: unstyled, not picked and never culled.

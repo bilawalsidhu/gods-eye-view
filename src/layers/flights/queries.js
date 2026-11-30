@@ -1,4 +1,4 @@
-import { findFrame } from '../../render/rendererOf.js';
+import { findCamera, findFrame } from '../../render/rendererOf.js';
 import { displayedKinematics } from '../../data/motionModel.js';
 import { toLonLatH } from '../../geo/ellipsoid.js';
 import {
@@ -26,6 +26,15 @@ import {
 import { emergencyBroadcastPhrase } from '../../data/aircraftEmergency.js';
 import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+
+/** The feed query around the camera's ground point, or {} with none. */
+export function flightQuery(viewer) {
+  const pose = viewer ? findCamera(viewer)?.pose() : null;
+  // An eye at the earth's centre has no ground point: the pose gives NaN.
+  return pose && Number.isFinite(pose.lat) && Number.isFinite(pose.lon)
+    ? { latitude: pose.lat, longitude: pose.lon }
+    : {};
+}
 
 export function createQueries({
   flightState,

@@ -424,8 +424,8 @@ export function railLayerHarness(
     else globalThis.window = originalWindow;
   });
 
-  const state = () => layer._railStateForTest();
-  const parts = () => layer._railPartsForTest();
+  const state = () => layer.testing._railStateForTest();
+  const parts = () => layer.testing._railPartsForTest();
   /** Let pending promises (a poll's fetch, JSON and packs) settle. */
   const settle = async () => {
     for (let i = 0; i < 24; i += 1) await Promise.resolve();

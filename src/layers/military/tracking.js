@@ -64,6 +64,7 @@ import {
   createTrackingRestore,
   emitWindowEvent,
 } from '../../data/layerTracking.js';
+import { FOOT_M } from '../../data/units.js';
 
 /**
  * The icao a click's hit carries (`event.hit`, the contract's `Hit`): a
@@ -1163,7 +1164,7 @@ export function createTracking({
     const altM = info?.onGround
       ? 0
       : info?.altitudeFt
-        ? info.altitudeFt * 0.3048
+        ? info.altitudeFt * FOOT_M
         : 1500;
     const followRange = Math.min(Math.max(altM * 1.1 + 2500, 3000), 30000);
     const viewFrom = vec(0, -followRange * 0.8, followRange * 0.55);

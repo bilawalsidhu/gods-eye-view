@@ -1,7 +1,7 @@
 import { passesImageryFilter } from './filter.js';
 import { STREET_LEVEL_SET_PREFIX } from './policy.js';
 import { groundUnderCamera, viewFocus, visibleBbox } from './view.js';
-import { tilesForBbox } from './tileMath.js';
+import { tilesForBbox, zoomForHeight } from './tileMath.js';
 import { msg } from '../../i18n/index.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { cssColor } from '../../render/color.js';
@@ -161,7 +161,9 @@ export function coverageZoom(level) {
  * @param {(tile: {x: number, y: number, z: number}, init: {signal: AbortSignal}) => Promise<{sequences: Array<object>}>} options.fetchTile
  *   A decoded tile; sequences are `{id, parts, capturedAt, isPano}`. A
  *   rejection may carry `keyRequired`, `keyRejected` or `retryAfterSec`.
- * @param {(heightM: number|null) => number|{zoom: number, kind?: string}|null} options.zoomFor
+ * @param {ReadonlyArray<[number, number]>} [options.zooms]
+ *   `[maxHeightM, zoom]` bands, read by `zoomForHeight` when `zoomFor` is not given.
+ * @param {(heightM: number|null) => number|{zoom: number, kind?: string}|null} [options.zoomFor]
  *   Tile zoom for a camera height above ground; null draws nothing. The
  *   older `{zoom, kind}` shape is still read (see `coverageZoom`).
  * @param {{coverage: string, selected: string}} options.colors
@@ -174,7 +176,8 @@ export function coverageZoom(level) {
 export function createLineCoverage({
   state,
   fetchTile,
-  zoomFor,
+  zooms,
+  zoomFor = (heightM) => zoomForHeight(heightM, zooms),
   colors,
   pickPrefix,
   renderKey,

@@ -12,7 +12,10 @@ import {
 } from '../../geo/ellipsoid.js';
 import { horizonFrom } from '../../geo/horizon.js';
 import { distanceSquared } from '../../geo/vector.js';
-import { approxDistanceKm } from '../../data/approxDistance.js';
+import {
+  approxDistanceKm,
+  approxDistanceM,
+} from '../../data/approxDistance.js';
 import {
   PLACED_WAKE_MS,
   applyDisplayCourse,
@@ -657,7 +660,7 @@ export function createRendering({ state, services, parts }) {
     const prev = entry.drawnHeight;
     let h = targetH;
     if (prev && Number.isFinite(prev.h)) {
-      const moved = approxDistanceKm(prev.lat, prev.lon, lat, lon) * 1000;
+      const moved = approxDistanceM(prev, { lat, lon });
       const better =
         (prev.q === 0 && targetQ > 0) || (prev.q <= 1 && targetQ >= 2);
       if (moved <= TRACK_SNAP_M && !better) {

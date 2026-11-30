@@ -99,7 +99,7 @@ export function inspectWindAtCenter(
     wind: `${formatWindSpeed(speed, units)}${from === 'Calm' ? ' · calm' : ` from ${from}`}`,
     scalarKind: overlay,
     // The sampled number; speed is formatted from `speed`.
-    scalar: overlay === 'speed' ? null : scalar,
+    scalar,
     scalarLabel:
       overlay === 'speed'
         ? msg('Wind speed')

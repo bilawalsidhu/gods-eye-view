@@ -17,7 +17,7 @@ import {
   isFiniteCoordinate,
   closeRing,
   unwrapLongitudes,
-  wrapLongitude,
+  rewrapLongitude,
   MAX_VERTICES,
 } from './drawMode.js';
 
@@ -321,10 +321,10 @@ test('longitude unwrapping is continuous and re-wraps to one canonical range', (
     Math.abs(unwrapped[1].lon - 180.1) < 1e-9,
     `continuous neighbour, got ${unwrapped[1].lon}`,
   );
-  assert.equal(wrapLongitude(180.1).toFixed(4), (-179.9).toFixed(4));
-  assert.equal(wrapLongitude(-190), 170);
-  assert.equal(wrapLongitude(10), 10);
-  assert.equal(wrapLongitude(180), -180);
+  assert.equal(rewrapLongitude(180.1).toFixed(4), (-179.9).toFixed(4));
+  assert.equal(rewrapLongitude(-190), 170);
+  assert.equal(rewrapLongitude(10), 10);
+  assert.equal(rewrapLongitude(180), -180);
   assert.equal(unwrapLongitudes([]).length, 0);
 });
 

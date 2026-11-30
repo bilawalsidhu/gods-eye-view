@@ -25,7 +25,6 @@ const LAB_WING_LABELS = [
  * @returns {import('./stationPanel.js').StationDescription}
  */
 export function tiangongStationDescription({ state: layerState, parts }) {
-  const model = () => parts.tiangongModel ?? null;
   // Every wing has a joint of its own, so each can be set apart from the
   // others; a wing not touched keeps following the Sun.
   const wingSlider = (joint, label) => ({
@@ -62,11 +61,11 @@ export function tiangongStationDescription({ state: layerState, parts }) {
     subjectName: () =>
       layerState._catalog.get(layerState._trackedNorad)?.name?.trim() ||
       `Tiangong · NORAD ${TIANGONG_NORAD}`,
-    articulation: () => model()?._articulation ?? null,
+    articulation: () => parts.tiangongModel._articulation,
     // No feed exists: the status line says so instead of waiting for one.
     telemetry: () => ({ state: 'none', poseAgeMs: null, liveUntilMs: null }),
     position: () =>
-      model()?._visualPosition?.() ??
+      parts.tiangongModel._visualPosition() ??
       layerState._trackedFrameCartesian ??
       parts.rendering._pointPosition(TIANGONG_NORAD) ??
       null,

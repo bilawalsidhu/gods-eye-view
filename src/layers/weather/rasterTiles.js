@@ -22,8 +22,8 @@ export function geographicTile(x, y, level) {
  * @param {HTMLCanvasElement} canvas Sized to the tile.
  */
 export function drawMosaicTile(texture, bounds, { x, y, level }, canvas) {
-  const { west, east, north } = geographicTile(x, y, level);
-  const size = east - west;
+  const { west, north } = geographicTile(x, y, level);
+  const size = 180 / 2 ** level;
   const perLon = texture.width / (bounds.east - bounds.west);
   const perLat = texture.height / (bounds.north - bounds.south);
   const ctx = canvas.getContext('2d');

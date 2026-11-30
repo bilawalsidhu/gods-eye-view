@@ -24,9 +24,13 @@ export async function runTransitHeadingRegression(base, check) {
       const app = window.__godsEyeView;
       await app.dataManager.setEnabled('transit', true, { source: 'qa' });
       const layer = app.dataManager.layers.get('transit').module;
-      layer._loadTransitFleetForTest(4, { lat: 42.3601, lon: -71.0589 }, 100);
-      const state = layer._transitStateForTest(),
-        parts = layer._transitPartsForTest();
+      layer.testing._loadTransitFleetForTest(
+        4,
+        { lat: 42.3601, lon: -71.0589 },
+        100,
+      );
+      const state = layer.testing._transitStateForTest(),
+        parts = layer.testing._transitPartsForTest();
       const { destroyTrack } = await import('/src/data/contactPlayback.js');
       const {
         initializePlayback,
@@ -76,7 +80,7 @@ export async function runTransitHeadingRegression(base, check) {
           scene = app.viewer.scene;
         const state = app.dataManager.layers
           .get('transit')
-          .module._transitStateForTest();
+          .module.testing._transitStateForTest();
         const mul = (m, v) =>
           [0, 1, 2, 3].map(
             (r) =>

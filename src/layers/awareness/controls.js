@@ -1,9 +1,7 @@
 import { AWARENESS_RADIUS_M } from '../../data/militaryAwarenessEngine.js';
 import { toLonLatH } from '../../geo/ellipsoid.js';
-import {
-  buildAwarenessContextSnapshot,
-  contactsWindowFromSnapshot,
-} from './model.js';
+import { buildAwarenessContextSnapshot } from './model.js';
+import { contactsWindowFromSnapshot } from './policy.js';
 
 const COHORT_FIELDS = Object.freeze({
   flights: 'flightsCount',

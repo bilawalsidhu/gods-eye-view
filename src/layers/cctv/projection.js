@@ -32,7 +32,7 @@ function copyPosition(from, out) {
  * @returns {Object} Shared-host presentation entry.
  */
 
-export function createCctvProjectionOverlayEntry({ cameraId, name, position }) {
+function createCctvProjectionOverlayEntry({ cameraId, name, position }) {
   return {
     id: String(cameraId),
     position,

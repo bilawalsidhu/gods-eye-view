@@ -26,7 +26,6 @@ import { keepPanelRendering } from './panelRendering.js';
 import { useStatusStore } from '../ui/stores/status.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { createSceneHost } from '../render/rendererOf.js';
-import { MAP_STACK_CHANGED_EVENT } from './mapStackEvents.js';
 
 let defaultLoad = null;
 
@@ -230,14 +229,14 @@ export async function createApplicationScene({
     googleTileset: tileset,
     cesiumToken,
     initialStack: tileset ? 'photoreal' : 'esri-imagery',
-    // Rebroadcast stack changes as MAP_STACK_CHANGED_EVENT (subscribeMapStack
+    // Rebroadcast stack changes as 'gev:map-stack-changed' (subscribeMapStack
     // in mapStackEvents.js) so layers react without coupling MapStackController
     // to them. Fires on 'switching'/'ready'/'error'; listeners derive the
     // surface regime from live scene state, so intermediate emissions are
     // harmless.
     onChange: (state) => {
       window.dispatchEvent(
-        new CustomEvent(MAP_STACK_CHANGED_EVENT, { detail: state }),
+        new CustomEvent('gev:map-stack-changed', { detail: state }),
       );
     },
     onError: (message) => console.warn('[MapStack]', message),

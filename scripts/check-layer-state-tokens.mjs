@@ -30,13 +30,9 @@ export function readPublishedLayerStateReservations(
     cwd,
   );
   const ledgerSpec = `${commit}:${LEDGER_PATH}`;
-  let hasLedger = true;
   try {
     git(['cat-file', '-e', ledgerSpec], cwd);
   } catch {
-    hasLedger = false;
-  }
-  if (!hasLedger) {
     throw new Error(
       'Published base has no recognizable layer-state token ledger',
     );

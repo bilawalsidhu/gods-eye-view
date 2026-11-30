@@ -313,6 +313,7 @@
       "src/ui/spotConditions.js",
       "src/ui/views/panels/SpotConditions.vue",
       "src/data/wikidataCities.js",
+      "src/data/lru.js",
       "src/ui/views/panels/EntityCard.vue",
       "src/layers/wildlifeSightings/photoText.js",
       "src/data/aircraftEmergency.js",
@@ -378,7 +379,8 @@
       "src/data/vesselSprites.js",
       "src/ui/views/panels/NearbyLists.vue",
       "src/sources/proxyRows.js",
-      "src/data/approxDistance.js"
+      "src/data/approxDistance.js",
+      "src/data/units.js"
     ],
     "external": ["vue", "pinia", "vue-i18n"]
   },
@@ -480,13 +482,18 @@
       "server/providers/inaturalist/grid.js",
       "src/layers/wildlifeSightings/gridViewport.js",
       "server/providers/inaturalist/queue.js",
-      "src/sources/retryAfter.js"
+      "src/sources/retryAfter.js",
+      "src/data/units.js"
     ],
     "external": ["ws"]
   },
   "adsb-lol-source": {
     "exports": ["./sources/adsb-lol"],
-    "modules": ["src/data/adsbLolFallback.js", "src/sources/adsbFields.js"],
+    "modules": [
+      "src/data/adsbLolFallback.js",
+      "src/sources/adsbFields.js",
+      "src/data/units.js"
+    ],
     "external": []
   },
   "planespotters-source": {
@@ -693,6 +700,7 @@
       "src/data/radioCountry.js",
       "server/providers/common/http.js",
       "src/sources/radioBrowser.js",
+      "src/sources/httpUrl.js",
       "src/sources/httpBody.js",
       "src/i18n/marker.js"
     ],
@@ -1761,6 +1769,7 @@
       "src/ui/wildlifeSightingPlacement.js",
       "src/overlays/worldOverlayChrome.js",
       "src/layers/wildlifeSightings/photoText.js",
+      "src/data/ageFormat.js",
       "src/data/iconOrientation.js",
       "src/ui/quebecCctvOverlay.js",
       "src/ui/views/panels/QuebecCctvOverlay.vue",
@@ -1782,6 +1791,7 @@
       "src/ui/placePacksLoading.js",
       "src/ui/ownerFlag.js",
       "src/data/wikidataCities.js",
+      "src/data/lru.js",
       "src/data/local_data/wikidata_places/files.js",
       "src/ui/ownerFlagSheet.js",
       "src/layers/satellites/sensors.js",
@@ -1833,7 +1843,8 @@
       "src/data/spriteOrder.js",
       "src/browserStorage.js",
       "src/data/approxDistance.js",
-      "src/reducedMotion.js"
+      "src/reducedMotion.js",
+      "src/data/units.js"
     ],
     "external": [
       "cesium",
@@ -2064,7 +2075,8 @@
       "src/sources/live/standalone.js",
       "src/sources/live/vessels.js",
       "src/data/planespottersPhoto.js",
-      "src/data/openVesselPhoto.js"
+      "src/data/openVesselPhoto.js",
+      "src/data/units.js"
     ],
     "external": []
   },
@@ -2394,7 +2406,8 @@
       "src/data/spriteOrder.js",
       "src/layers/flights/ingestion.js",
       "src/reducedMotion.js",
-      "src/data/fnv1a.js"
+      "src/data/fnv1a.js",
+      "src/data/units.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3834,15 +3847,14 @@
       "src/layers/streetLevel/providers/kartaview/viewer.js",
       "src/layers/streetLevel/providers/panoramax/index.js",
       "src/layers/streetLevel/providers/panoramax/policy.js",
-      "src/sources/radioBrowser.js",
-      "src/data/radioCountry.js",
+      "src/sources/httpUrl.js",
       "src/layers/streetLevel/providers/panoramax/source.js",
       "src/sources/retryAfter.js",
       "src/layers/streetLevel/providers/panoramax/decode.js",
       "src/layers/streetLevel/providers/panoramax/viewer.js",
       "src/layers/streetLevel/photoViewer.js",
       "src/layers/streetLevel/photoViewers.js",
-      "src/data/limiter.js",
+      "src/layers/streetLevel/limiter.js",
       "src/data/lru.js",
       "src/render/horizonCull.js",
       "src/layers/streetLevel/imageSize.js",
@@ -4001,6 +4013,7 @@
       "src/data/layerStateTokenReservations.json",
       "src/data/radioCountry.js",
       "src/sources/radioBrowser.js",
+      "src/sources/httpUrl.js",
       "src/layers/radio/catalogModel.js",
       "src/layers/radio/categories.js",
       "src/geo/index.js",
@@ -5490,7 +5503,7 @@
       "src/layers/streetLevel/providers/panoramax/viewer.js",
       "src/layers/streetLevel/photoViewer.js",
       "src/layers/streetLevel/photoViewers.js",
-      "src/data/limiter.js",
+      "src/layers/streetLevel/limiter.js",
       "src/data/lru.js",
       "src/render/horizonCull.js",
       "src/layers/streetLevel/imageSize.js",
@@ -5814,6 +5827,7 @@
       "src/ui/wildlifeSightingPlacement.js",
       "src/overlays/worldOverlayChrome.js",
       "src/layers/wildlifeSightings/photoText.js",
+      "src/data/ageFormat.js",
       "src/layers/wildlifeSightings/performance.js",
       "src/layers/wildlifeSightings/iconCollection.js",
       "src/layers/wildlifeSightings/view.js",
@@ -6621,7 +6635,7 @@
       "src/layers/streetLevel/providers/panoramax/viewer.js",
       "src/layers/streetLevel/photoViewer.js",
       "src/layers/streetLevel/photoViewers.js",
-      "src/data/limiter.js",
+      "src/layers/streetLevel/limiter.js",
       "src/data/lru.js",
       "src/render/horizonCull.js",
       "src/layers/streetLevel/imageSize.js",
@@ -6743,6 +6757,7 @@
       "src/layers/wildlifeSightings/sprites.js",
       "src/overlays/worldOverlayChrome.js",
       "src/layers/wildlifeSightings/photoText.js",
+      "src/data/ageFormat.js",
       "src/layers/wildlifeSightings/performance.js",
       "src/layers/wildlifeSightings/view.js",
       "src/layers/wildlifeSightings/iconCollection.js",
@@ -7269,7 +7284,8 @@
       "src/data/aircraftEmergency.js",
       "src/data/courseFromFixes.js",
       "src/data/approxDistance.js",
-      "src/layers/flights/recordPolicy.js"
+      "src/layers/flights/recordPolicy.js",
+      "src/data/units.js"
     ],
     "external": []
   },
@@ -7369,7 +7385,11 @@
   },
   "radio-browser-source": {
     "exports": ["./sources/radio-browser"],
-    "modules": ["src/sources/radioBrowser.js", "src/data/radioCountry.js"],
+    "modules": [
+      "src/sources/radioBrowser.js",
+      "src/sources/httpUrl.js",
+      "src/data/radioCountry.js"
+    ],
     "external": []
   },
   "cctv-types-source": {
@@ -8200,7 +8220,7 @@
     "exports": ["./layers/perimeters"],
     "modules": [
       "src/data/analystRecordLimit.js",
-      "src/layers/wildlifeSightings/photoText.js",
+      "src/data/ageFormat.js",
       "src/layers/perimeters/index.js",
       "src/render/color.js",
       "src/geo/ellipsoid.js",
@@ -8687,7 +8707,8 @@
       "src/data/openVesselPhoto.js",
       "src/sources/proxyRows.js",
       "src/data/approxDistance.js",
-      "src/geo/vector.js"
+      "src/geo/vector.js",
+      "src/data/units.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf"]
   },
@@ -8794,6 +8815,7 @@
       "src/geo/celestial.js",
       "src/geo/quaternion.js",
       "src/agent/worldPacket.js",
+      "src/layers/awareness/policy.js",
       "src/data/layerSnapshot.js",
       "src/data/feedState.js",
       "src/contextModePolicy.js",
@@ -8980,6 +9002,7 @@
       "src/layers/wildlifeSightings/billboardModel.js",
       "src/layers/wildlifeSightings/sprites.js",
       "src/layers/wildlifeSightings/photoText.js",
+      "src/data/ageFormat.js",
       "src/layers/wildlifeSightings/performance.js",
       "src/geo/horizon.js",
       "src/render/rendererOf.js",

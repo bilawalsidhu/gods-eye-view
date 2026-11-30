@@ -19,6 +19,7 @@ import {
 import { emergencyBroadcastPhrase } from '../../data/aircraftEmergency.js';
 import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { FOOT_M } from '../../data/units.js';
 
 export function createQueries({
   flightState,
@@ -197,7 +198,7 @@ export function createQueries({
       altitudeM: info?.onGround
         ? (info.groundAltitudeM ?? null)
         : Number.isFinite(info?.altitudeFt)
-          ? info.altitudeFt * 0.3048
+          ? info.altitudeFt * FOOT_M
           : null,
       speedMps: num(info?.speedMps),
       heading: num(info?.track),
@@ -506,7 +507,7 @@ export function createQueries({
         if (object._altitudeFt !== altitudeFt) {
           object._altitudeFt = altitudeFt;
           // military metadata stores altitudeFt (feet); the helper takes metres
-          object.metric = formatFlightLevel(altitudeFt * 0.3048);
+          object.metric = formatFlightLevel(altitudeFt * FOOT_M);
         }
         result.push(object);
         if (result.length >= maxCount) break;

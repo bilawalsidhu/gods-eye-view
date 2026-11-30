@@ -7,10 +7,10 @@ import {
   awarenessRefreshIntervalMs,
   awarenessRefreshRequired,
   buildAwarenessContextSnapshot,
-  contactsWindowFromSnapshot,
   contextTargetFlyToAllowed,
   createModel,
 } from '../layers/awareness/model.js';
+import { contactsWindowFromSnapshot } from '../layers/awareness/policy.js';
 import { awarenessClearMatchesSubject } from '../layers/awareness/subject.js';
 import { canNavigateAwarenessNext } from '../layers/awareness/navigation.js';
 import {

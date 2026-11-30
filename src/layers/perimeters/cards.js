@@ -1,6 +1,6 @@
 /** Card model for one selected fire-perimeter incident. Pure — no Cesium types. */
 import { formatNumber, t, tn } from '../../i18n/index.js';
-import { formatAge } from '../wildlifeSightings/photoText.js';
+import { formatAge } from '../../data/ageFormat.js';
 
 export const PERIMETER_OVERLAY_SOURCE_ID = 'fire-perimeters';
 

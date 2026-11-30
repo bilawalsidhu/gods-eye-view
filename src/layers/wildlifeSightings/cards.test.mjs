@@ -18,7 +18,7 @@ import {
   WILDLIFE_CARD_HIDE_MAX_METERS,
   WILDLIFE_LABEL_LIMIT,
 } from './policy.js';
-import { formatAge } from './photoText.js';
+import { formatAge } from '../../data/ageFormat.js';
 import { createSelection } from './selection.js';
 import { setLocale } from '../../i18n/index.js';
 import {

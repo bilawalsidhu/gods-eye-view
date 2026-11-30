@@ -64,6 +64,9 @@ function clean(value, max = MAX_TEXT) {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
+/** A cleaned link as an http(s) URL, or null. */
+const linkUrl = (value) => httpUrl(clean(value, 400));
+
 /** Free text with none of the person keywords in it, or null. */
 function impersonalText(value, max) {
   const text = clean(value, max);
@@ -170,14 +173,14 @@ export function normalizeEmodnetFeatures(payload) {
       survivors: null,
       country: clean(p.country, 60),
       originator: origin,
-      url: httpUrl(clean(p.website1, 400)),
+      url: linkUrl(p.website1),
     });
   }
   return out;
 }
 
 function wikiUrl(value) {
-  const url = httpUrl(clean(value, 400));
+  const url = linkUrl(value);
   return url && /^https:\/\/[a-z]{2,3}\.wikipedia\.org\/wiki\//.test(url)
     ? url
     : null;
@@ -428,7 +431,7 @@ export function normalizeShipwreckSnapshot(payload) {
     rows.push({
       ...record,
       year: Number.isInteger(record.year) ? record.year : null,
-      url: httpUrl(clean(record.url, 400)),
+      url: linkUrl(record.url),
     });
   }
   return rows;

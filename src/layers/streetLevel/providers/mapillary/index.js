@@ -4,7 +4,6 @@ import {
   sequenceIdFromPick,
 } from '../../lineCoverage.js';
 import { createSequenceCones, thinImages } from '../../sequenceCones.js';
-import { zoomForHeight } from '../../tileMath.js';
 import { passesImageryFilter } from '../../filter.js';
 import { approxDistanceM } from '../../../../data/approxDistance.js';
 import { decodeCoverageTile } from './decode.js';
@@ -96,7 +95,7 @@ export function createMapillaryProvider({ source, photoViewer = null }) {
             }),
             tile,
           ),
-        zoomFor: (heightM) => zoomForHeight(heightM, COVERAGE_ZOOMS),
+        zooms: COVERAGE_ZOOMS,
         colors: COLORS,
         pickPrefix: PICK_PREFIX.sequence,
         renderKey: 'mapillary-coverage',

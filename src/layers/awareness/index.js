@@ -1,4 +1,4 @@
-import { contactsWindowFromSnapshot, createModel } from './model.js';
+import { createModel } from './model.js';
 import { createSubject } from './subject.js';
 import { createPanel } from './panel.js';
 import { createQueries } from './queries.js';
@@ -43,7 +43,6 @@ export function createAwarenessLayer({ services }) {
     {
       subscribePanel: parts.panel.subscribePanel,
       subscribeDirectionOverlay: parts.rendering.subscribeDirectionOverlay,
-      contactsWindowFromSnapshot,
     },
   );
   Object.defineProperty(layer, 'testing', { value: parts.testing });

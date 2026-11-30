@@ -84,7 +84,7 @@ export const DETECTION_PAINT_SKIP_THRESHOLD_MS = 22;
  * @param {number} input.frameCount - Monotonic detection frame counter.
  * @returns {boolean}
  */
-export function detectionPaintSkipDecision({
+export function shouldSkipDetectionPaint({
   layoutChanged,
   lastPaintMs,
   frameCount,

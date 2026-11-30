@@ -143,12 +143,11 @@ export function replayCameraView(state, altitudeM) {
     REPLAY_INITIAL_RANGE_M,
     REPLAY_LOCAL_MAX_RANGE_M,
   );
-  const rawContextBlend = clamp(
-    (altitude - 20000) / (REPLAY_CONTEXT_ALTITUDE_END_M - 20000),
-    0,
-    1,
+  const contextBlend = smoothstep(
+    20000,
+    REPLAY_CONTEXT_ALTITUDE_END_M,
+    altitude,
   );
-  const contextBlend = smoothstep(0, 1, rawContextBlend);
   const contextRange = clamp(
     180000 + altitude * 3.8,
     MISSION_CLOSE_VIEW_RANGE_M,
@@ -159,12 +158,11 @@ export function replayCameraView(state, altitudeM) {
   if (state?.ascending) {
     return { range: ascentRange, pitch: ascentPitch };
   }
-  const rawBlend = clamp(
-    (Number(state?.phaseProgress) || 0) / REPLAY_ORBIT_PULLBACK_FRACTION,
+  const blend = smoothstep(
     0,
-    1,
+    REPLAY_ORBIT_PULLBACK_FRACTION,
+    Number(state?.phaseProgress) || 0,
   );
-  const blend = smoothstep(0, 1, rawBlend);
   return {
     range: lerp(ascentRange, REPLAY_ORBIT_GLOBE_RANGE_M, blend),
     // Keep an oblique tactical view of the complete orbit rather than ending

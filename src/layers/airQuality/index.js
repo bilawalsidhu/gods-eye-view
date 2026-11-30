@@ -89,7 +89,7 @@ const STATION_CLICK_SOURCE = 'air-quality-stations';
 /** A label's claim for the selected station: above any reading's. */
 const SELECTED_LABEL_VALUE = 1e7;
 /** Time on either side of now for which stations can accompany the current step. */
-const STATIONS_NOW_MS = 3600_000;
+const STATIONS_NOW_MS = HOUR_MS;
 /** A network still discovering the stations in view: its counts are a floor. */
 const discovering = (coverage) =>
   coverage?.partial === true &&
@@ -131,7 +131,7 @@ const NO_KEY_RETRY_MS = 10 * 60_000;
 /** An update resolves on the first provider's answer, or after this long. */
 const FIRST_ANSWER_CAP_MS = 5_000;
 /** Remembered AQI-view values fill other views' tiles for this long. */
-const REMEMBERED_MS = 3600_000;
+const REMEMBERED_MS = HOUR_MS;
 /** The layer's id on the world clock. */
 const CLOCK_ID = 'air-quality';
 /** At now a model field's manifest is asked again this often, for a newer run. */
@@ -139,7 +139,7 @@ const FIELD_MANIFEST_MS = 10 * 60_000;
 /** A model field request that failed is tried again after this long. */
 const FIELD_RETRY_MS = 60_000;
 /** Away from now, the run covering a time is asked once per this much of it. */
-const FIELD_ASK_BUCKET_MS = 3 * 3600_000;
+const FIELD_ASK_BUCKET_MS = 3 * HOUR_MS;
 /** Playing, the clock waits at most this long for the next step. */
 const FIELD_WAIT_MS = 20_000;
 /** Farthest a station's reading stands for a point, in kilometres. */
@@ -599,7 +599,7 @@ export function createAirQualityLayer({
   const setRetry = (entry, at) => {
     stateOf(entry).retryAt =
       entry.viewDriven && _enabled && Number.isFinite(at)
-        ? Math.min(Date.now() + 24 * 3600_000, Math.max(Date.now() + 1000, at))
+        ? Math.min(Date.now() + 24 * HOUR_MS, Math.max(Date.now() + 1000, at))
         : null;
   };
   /** Abort every request and timer; loading states return to idle. */

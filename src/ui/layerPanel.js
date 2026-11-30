@@ -89,7 +89,7 @@ const PANEL_GROUPS = [
   },
   {
     label: msg('Weather'),
-    ids: [...WEATHER_PANEL_LAYER_IDS],
+    ids: WEATHER_PANEL_LAYER_IDS,
   },
   // Directions renders in the Utilities panel, beside Draw and Import, and
   // needs no heading there.

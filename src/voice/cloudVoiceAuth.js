@@ -13,23 +13,23 @@ function normalizeCloudVoiceAuthMode(mode) {
     : DEFAULT_CLOUD_VOICE_AUTH_MODE;
 }
 
-export function readStoredCloudVoiceAuthMode(storage) {
+export function readStoredCloudVoiceAuthMode(storage = browserStorage()) {
   try {
     return normalizeCloudVoiceAuthMode(
-      (storage || browserStorage())?.getItem(CLOUD_VOICE_AUTH_STORAGE_KEY),
+      storage?.getItem(CLOUD_VOICE_AUTH_STORAGE_KEY),
     );
   } catch {
     return DEFAULT_CLOUD_VOICE_AUTH_MODE;
   }
 }
 
-export function writeStoredCloudVoiceAuthMode(mode, storage) {
+export function writeStoredCloudVoiceAuthMode(
+  mode,
+  storage = browserStorage(),
+) {
   const resolved = normalizeCloudVoiceAuthMode(mode);
   try {
-    (storage || browserStorage())?.setItem(
-      CLOUD_VOICE_AUTH_STORAGE_KEY,
-      resolved,
-    );
+    storage?.setItem(CLOUD_VOICE_AUTH_STORAGE_KEY, resolved);
   } catch {
     /* best effort */
   }

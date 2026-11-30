@@ -2,9 +2,8 @@ import {
   OPENSKY_EMITTER_CATEGORY,
   readAdsbVerticalRateFpm,
 } from '../sources/adsbFields.js';
+import { FOOT_M, KNOT_MPS } from './units.js';
 
-const KNOT_TO_MPS = 0.514444;
-const FOOT_TO_M = 0.3048;
 const FPM_TO_MPS = 0.00508;
 
 // ADS-B emitter category → OpenSky integer category
@@ -78,13 +77,13 @@ export function normalizeAdsbLolAircraftState(aircraft, nowSeconds) {
     Number.isFinite(seen) ? Math.max(0, nowSeconds - seen) : null,
     longitude,
     latitude,
-    barometricFeet === null ? null : barometricFeet * FOOT_TO_M,
+    barometricFeet === null ? null : barometricFeet * FOOT_M,
     onGround,
-    groundSpeedKnots === null ? null : groundSpeedKnots * KNOT_TO_MPS,
+    groundSpeedKnots === null ? null : groundSpeedKnots * KNOT_MPS,
     track,
     verticalRateFpm === null ? null : verticalRateFpm * FPM_TO_MPS,
     null,
-    geometricFeet === null ? null : geometricFeet * FOOT_TO_M,
+    geometricFeet === null ? null : geometricFeet * FOOT_M,
     aircraft?.squawk || null,
     aircraft?.spi === 1,
     0,

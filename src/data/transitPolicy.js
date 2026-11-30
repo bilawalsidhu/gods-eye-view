@@ -10,7 +10,7 @@ import { displayMotion } from './transitMovement.js';
 import { roundHeadingDegrees } from './headingDegrees.js';
 
 /** Camera altitude (m) above which the layer idles: a national fleet still reads at 3,000 km. */
-export const ACTIVATION_ALTITUDE_M = 3_000_000;
+const ACTIVATION_ALTITUDE_M = 3_000_000;
 export const ACTIVATION_ENTER_ALTITUDE_M = ACTIVATION_ALTITUDE_M - 150_000;
 export const ACTIVATION_EXIT_ALTITUDE_M = ACTIVATION_ALTITUDE_M + 150_000;
 /** Debounce (ms) for camera-change proximity checks. */
@@ -105,12 +105,8 @@ export function vehicleFix(record, fetchedAt) {
  * @returns {number} Age in ms (never negative).
  */
 export function vehicleFixAgeMs(record, nowMs, fetchedAtMs = null) {
-  const seconds = Number(record?.timestamp);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.max(0, nowMs - seconds * 1000);
-  }
-  if (Number.isFinite(fetchedAtMs)) return Math.max(0, nowMs - fetchedAtMs);
-  return 0;
+  const fallbackMs = Number.isFinite(fetchedAtMs) ? fetchedAtMs : nowMs;
+  return Math.max(0, nowMs - vehicleReportTimeMs(record, fallbackMs));
 }
 
 /**

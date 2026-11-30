@@ -1,4 +1,4 @@
-import { createLimiter } from '../../../../data/limiter.js';
+import { createLimiter } from '../../limiter.js';
 import { msg } from '../../../../i18n/index.js';
 import {
   API_CONCURRENCY,

@@ -9,23 +9,13 @@ import { createIngestion } from './ingestion.js';
 import { createLifecycle } from './lifecycle.js';
 import { createEvidence } from './evidence.js';
 import { createTesting } from './testing.js';
-import { createQueries } from './queries.js';
+import { createQueries, flightQuery } from './queries.js';
 import { createClockFollow } from './clockFollow.js';
 import {
   createSnapshotTimeline,
   snapshotAnswer,
 } from '../../time/snapshotTimeline.js';
 import { worldClock } from '../../time/worldClock.js';
-import { findCamera } from '../../render/rendererOf.js';
-
-/** The feed query around the camera's ground point, or {} with none. */
-export function flightQuery(viewer) {
-  const pose = viewer ? findCamera(viewer)?.pose() : null;
-  // An eye at the earth's centre has no ground point: the pose gives NaN.
-  return pose && Number.isFinite(pose.lat) && Number.isFinite(pose.lon)
-    ? { latitude: pose.lat, longitude: pose.lon }
-    : {};
-}
 
 /** Compose one civil-flight layer with application-owned scene services. */
 export function createCivilFlightLayer({

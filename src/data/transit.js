@@ -34,8 +34,8 @@ const layer = createTransitLayer({
 });
 
 export const _setTransitOverlayHostForTest =
-  layer._setTransitOverlayHostForTest;
-export const _transitStateForTest = layer._transitStateForTest;
+  layer.testing._setTransitOverlayHostForTest;
+export const _transitStateForTest = layer.testing._transitStateForTest;
 export { createTransitLayer } from '../layers/transit/index.js';
 export {
   TRANSIT_MODE_COLORS,

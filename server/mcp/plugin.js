@@ -123,26 +123,17 @@ export function localMcpPlugin({
       } catch (error) {
         if (disconnect.signal.aborted) return;
         if (res.headersSent) return res.destroy();
-        const status =
+        const [status, message] =
           error?.code === 'BODY_TOO_LARGE'
-            ? 413
+            ? [413, 'Request too large']
             : error?.name === 'TimeoutError'
-              ? 408
-              : 400;
+              ? [408, 'Request timed out']
+              : [400, 'Bad request'];
         res.writeHead(status, {
           'Content-Type': 'application/json',
           'Cache-Control': 'no-store',
         });
-        res.end(
-          JSON.stringify({
-            error:
-              status === 413
-                ? 'Request too large'
-                : status === 408
-                  ? 'Request timed out'
-                  : 'Bad request',
-          }),
-        );
+        res.end(JSON.stringify({ error: message }));
       } finally {
         res.off('close', onClose);
       }

@@ -17,7 +17,7 @@ import { DEFAULT_CAMERA_CALIBRATION } from './policy.js';
  * @returns {number}
  */
 
-export function safeNumber(value, fallback = NaN) {
+function safeNumber(value, fallback = NaN) {
   if (
     value == null ||
     typeof value === 'boolean' ||
@@ -35,7 +35,7 @@ export function safeNumber(value, fallback = NaN) {
  * @returns {number} Heading in degrees [0, 360).
  */
 
-export function headingFromId(id) {
+function headingFromId(id) {
   const text = String(id || '');
   let acc = 0;
   for (let i = 0; i < text.length; i++) {
@@ -51,7 +51,7 @@ export function headingFromId(id) {
  * @returns {number}
  */
 
-export function quantize(value, step = 0.1) {
+function quantize(value, step = 0.1) {
   return Math.round(value / step) * step;
 }
 
@@ -64,7 +64,7 @@ export function quantize(value, step = 0.1) {
  * @returns {'off'|'on'|'viewshed'}
  */
 
-export function normalizeCoverageMode(value, current) {
+function normalizeCoverageMode(value, current) {
   if (value === true) return 'on';
   if (value === false) return 'off';
   if (value === 'off' || value === 'on' || value === 'viewshed') return value;
@@ -80,7 +80,7 @@ export function normalizeCoverageMode(value, current) {
  * @returns {{ latOffset: number, lonOffset: number }} Degree deltas.
  */
 
-export function offsetDegrees(latDeg, northMeters, eastMeters) {
+function offsetDegrees(latDeg, northMeters, eastMeters) {
   const latOffset = northMeters / 111320;
   const lonDivisor = Math.max(0.15, Math.cos(toRadians(latDeg)));
   const lonOffset = eastMeters / (111320 * lonDivisor);
@@ -94,7 +94,7 @@ export function offsetDegrees(latDeg, northMeters, eastMeters) {
  * @returns {number} Area in km^2.
  */
 
-export function sectorAreaKm2(rangeM, fovDeg) {
+function sectorAreaKm2(rangeM, fovDeg) {
   const theta = toRadians(clamp(fovDeg, 12, 170));
   const areaM2 = 0.5 * rangeM * rangeM * theta;
   return areaM2 / 1_000_000;
@@ -110,7 +110,7 @@ export function sectorAreaKm2(rangeM, fovDeg) {
  * @returns {boolean} Whether activation work must run.
  */
 
-export function cctvRecordNeedsActivation(cameraId, activeCameraId, record) {
+function cctvRecordNeedsActivation(cameraId, activeCameraId, record) {
   return cameraId !== activeCameraId || record?.activationDone !== true;
 }
 

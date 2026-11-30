@@ -164,12 +164,7 @@ export function layoutRightPanelRail({
     obstacles,
     stack,
     getComputedStyle,
-  ).map(({ rect }) => ({
-    left: rect.left,
-    right: rect.right,
-    top: rect.top,
-    bottom: rect.bottom,
-  }));
+  ).map(({ rect }) => rect);
 
   // Auto-collapsed headers contribute the same need even when exclusive
   // presentation hides them. Manually collapsed launchers keep their policy.

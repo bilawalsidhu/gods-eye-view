@@ -1,6 +1,6 @@
 import { COLORS as SHARED_COLORS, PROVIDER_COLORS } from '../../policy.js';
 import { msg } from '../../../../i18n/index.js';
-import { publicRadioHttpsUrl } from '../../../../sources/radioBrowser.js';
+import { publicHttpsUrl } from '../../../../sources/httpUrl.js';
 
 export { NEAREST_RADIUS_M } from '../../policy.js';
 
@@ -294,13 +294,11 @@ export function normalizeItem(item) {
     width: Number.isFinite(width) && width > 0 ? width : null,
     prevId: linkedId(item, 'prev'),
     nextId: linkedId(item, 'next'),
-    // Federated instances name these hosts. publicRadioHttpsUrl keeps https URLs
-    // without credentials whose host is not written as a local or private
-    // address; it does not resolve DNS or follow redirects.
+    // Federated instances name these hosts: only public https ones load.
     urls: {
-      thumb: publicRadioHttpsUrl(assets.thumb?.href),
-      sd: publicRadioHttpsUrl(assets.sd?.href),
-      hd: publicRadioHttpsUrl(assets.hd?.href),
+      thumb: publicHttpsUrl(assets.thumb?.href),
+      sd: publicHttpsUrl(assets.sd?.href),
+      hd: publicHttpsUrl(assets.hd?.href),
     },
   };
 }

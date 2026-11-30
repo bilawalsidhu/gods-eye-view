@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { createIngestion } from './ingestion.js';
-import { flightQuery } from './index.js';
+import { flightQuery } from './queries.js';
 
 function setup(source) {
   const feed = {

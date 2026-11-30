@@ -17,6 +17,7 @@ import { aircraftEmergency } from './aircraftEmergency.js';
 import { fireDetectionKey } from './firmsLabels.js';
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
 import { horizonFrom } from '../geo/horizon.js';
+import { KNOT_MPS } from './units.js';
 
 /**
  * One way to read any thing on the map, whichever layer holds it.
@@ -1158,7 +1159,7 @@ export function aircraftInsights(record, { nowMs = Date.now() } = {}) {
   const climbMps = finite(record.verticalRateMps);
   const speedMps = finite(
     record.speedMps ??
-      (finite(record.speedKts) !== null ? record.speedKts * 0.514444 : null),
+      (finite(record.speedKts) !== null ? record.speedKts * KNOT_MPS : null),
   );
   if (record.onGround === true)
     out.push({
@@ -1397,7 +1398,7 @@ export function describeEntity(
     heading: finite(record?.heading ?? record?.course),
     speedMps: finite(
       record?.speedMps ??
-        (finite(record?.speedKts) !== null ? record.speedKts * 0.514444 : null),
+        (finite(record?.speedKts) !== null ? record.speedKts * KNOT_MPS : null),
     ),
     route:
       text(record?.routeOrigin) || text(record?.routeDestination)

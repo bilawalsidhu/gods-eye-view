@@ -56,9 +56,12 @@ export function lookAnglesAt(satrec, dateMs, latDeg, lonDeg) {
  * @returns {{ x: number, y: number, z: number, raDeg: number, decDeg: number }}
  */
 export function solarPositionECI(dateMs) {
-  const { eclipticLongitudeRad: L, obliquityRad: e } = lowPrecisionSun(dateMs);
+  const {
+    eclipticLongitudeRad: L,
+    obliquityRad: e,
+    declinationRad: dec,
+  } = lowPrecisionSun(dateMs);
   const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
-  const dec = Math.asin(Math.sin(e) * Math.sin(L));
   return {
     x: AU_KM * Math.cos(dec) * Math.cos(ra),
     y: AU_KM * Math.cos(dec) * Math.sin(ra),

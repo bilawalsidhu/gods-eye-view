@@ -9,6 +9,7 @@
 
 import { EARTH_RADIUS_KM, greatCircleKm } from '../geoDistance.js';
 import { createRetryableLoader } from './retryableLoad.js';
+import { createLru } from './lru.js';
 
 const CELL_DEG = 1;
 
@@ -225,7 +226,7 @@ const MAX_TILES = 64;
  */
 export const PLACE_TILE_KM = 500;
 const NAMED = /\p{L}/u;
-const tiles = new Map();
+const tiles = createLru(MAX_TILES);
 let loadTileIndex;
 
 /** The detail tiles touched by the circle's enclosing latitude/longitude box. */
@@ -265,16 +266,14 @@ async function readPlaceTiles(latitude, longitude, radiusKm, fetchImpl) {
   const settled = await Promise.allSettled(
     keys.map((key) => {
       let load = tiles.get(key);
-      if (load) tiles.delete(key);
-      else
+      if (!load) {
         load = createRetryableLoader(async () => {
           const pack = await readPlacePack(TILE_URLS[key](), fetchImpl);
           // A name without a letter ("380") is no name to show.
           return indexCities(pack.rows.filter((row) => NAMED.test(row[0])));
         });
-      // Most recently used last; the least recently used goes past the cap.
-      tiles.set(key, load);
-      while (tiles.size > MAX_TILES) tiles.delete(tiles.keys().next().value);
+        tiles.set(key, load);
+      }
       return load();
     }),
   );

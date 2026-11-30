@@ -38,11 +38,7 @@ export function localAdsbClass(record, meta = null) {
  * @param {() => number} [options.now]
  * @returns {object}
  */
-export function createLocalAdsbEnrichment({
-  source,
-  onChange,
-  now = () => Date.now(),
-}) {
+export function createLocalAdsbEnrichment({ source, onChange, now }) {
   const meta = new Map();
   let lifetime = new AbortController();
   const queue = createEnrichmentQueue({

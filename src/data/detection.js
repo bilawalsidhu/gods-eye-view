@@ -4,7 +4,7 @@ import {
   DETECTION_ENABLE_FADE_MS,
   countAnimatingRenderEntries,
   detectionNeedsFollowUpFrame,
-  detectionPaintSkipDecision,
+  shouldSkipDetectionPaint,
   scanlineOffsetPx,
 } from './detectionRenderDemand.js';
 import {
@@ -728,7 +728,7 @@ function _shouldPaintDetectionLane(frame) {
   // frame this declines may be the only one anybody asked for, so every skip
   // requests a follow-up.
   if (
-    detectionPaintSkipDecision({
+    shouldSkipDetectionPaint({
       layoutChanged,
       lastPaintMs: _lastPaintMs,
       frameCount: _frameCount,

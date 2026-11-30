@@ -55,7 +55,7 @@ export function createTransitLayer({
   parts.testing = createTesting(context);
   parts.cockpit = createTransitCockpitSubject(context);
 
-  return Object.assign(
+  const layer = Object.assign(
     { updateInterval: TRANSIT_POLL_MS },
     parts.lifecycle.methods,
     parts.queries.methods,
@@ -81,6 +81,7 @@ export function createTransitLayer({
         return true;
       },
     },
-    parts.testing,
   );
+  Object.defineProperty(layer, 'testing', { value: parts.testing });
+  return layer;
 }
