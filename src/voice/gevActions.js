@@ -2218,22 +2218,22 @@ export function createGevActionRunner({
             error: `Not run: another navigation took the camera during the flight, so the ${motion} was dropped.`,
           };
       }
-      const navigate = (move, releaseOptions) =>
+      const runNavigation = (navigate, releaseOptions) =>
         runManagedVoiceNavigation(
           styleManager,
           'camera',
           'move_camera',
-          move,
+          navigate,
           releaseOptions,
         );
       // A globe rotation asked for from close in zooms out to the whole
       // globe itself first, as the Globe View reset does.
       const result = await (motion === 'rotate_globe'
-        ? rotateGlobe(args, navigate, {
+        ? rotateGlobe(args, runNavigation, {
             zoomOut: (view) => zoomOutToGlobe(viewer, styleManager, view),
             isCurrent: current,
           })
-        : moveCamera(args, navigate));
+        : moveCamera(args, runNavigation));
       if (result?.ok && !result.cancelled && motion !== 'stop')
         useEntityCardStore(applicationPinia()).noteViewCommand();
       return result;
