@@ -133,7 +133,12 @@ export class LayerBindings {
     for (const layer of this._weatherShellModules)
       layer.attachShellServices?.(null);
     this._weatherShellModules = [];
-    for (const id of WEATHER_PANEL_LAYER_IDS) {
+    // Air Quality attaches last, as it did before the shared id list, so the
+    // imagery host sees the same redraw order when layers are already on.
+    for (const id of [
+      ...WEATHER_PANEL_LAYER_IDS.filter((id) => id !== 'air-quality'),
+      'air-quality',
+    ]) {
       const layer = this._dataManager?.layers?.get(id)?.module;
       if (typeof layer?.attachShellServices !== 'function') continue;
       let noun = 'weather';
