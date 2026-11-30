@@ -338,11 +338,13 @@ export function createLifecycle({ state, services, parts }) {
             state.rows.get(state.selectedId) ||
             null;
         const retainedRows = sameParams
-          ? (parts.selection.retainedAmbientRows() || []).filter(
-              (row) =>
-                state.rows.has(row.stableId) &&
-                isRecentWildlifeSighting(row, services.now(), params.taxa),
-            )
+          ? parts.selection
+              .retainedAmbientRows()
+              .filter(
+                (row) =>
+                  state.rows.has(row.stableId) &&
+                  isRecentWildlifeSighting(row, services.now(), params.taxa),
+              )
           : [];
         const retainedIds = new Set(retainedRows.map((row) => row.stableId));
         if (state.selectedRow) retainedIds.add(state.selectedRow.stableId);

@@ -5,12 +5,7 @@ import {
 } from './policy.js';
 import { cameraOf } from '../../render/rendererOf.js';
 
-export function createLifecycle({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+export function createLifecycle({ state: layerState, services, parts }) {
   const { registerPickOwner, unregisterPickOwner } = services.picking;
   const { setOverlaySourceVisible } = services.overlays;
 

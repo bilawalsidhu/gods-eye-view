@@ -23,12 +23,7 @@ function stationsWithinCity(city, stationMap) {
   return kept;
 }
 
-export function createIngestion({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+export function createIngestion({ state: layerState, parts, source }) {
   /** Increment the loading reference count. */
 
   function beginLoading() {

@@ -4,14 +4,16 @@ import {
   getRegisteredRailFeed,
 } from '../../data/railFeeds.js';
 import {
-  ACTIVATION_ENTER_ALTITUDE_M,
-  FEED_STALE_AFTER_MS,
   RAIL_CATEGORY_COLORS,
   RAIL_CATEGORY_LABELS,
-  aggregateTransitFeedHealth,
   normalizeRailCategories,
-  vehicleReportTimeMs,
 } from './policy.js';
+import {
+  ACTIVATION_ENTER_ALTITUDE_M,
+  FEED_STALE_AFTER_MS,
+  aggregateTransitFeedHealth,
+  vehicleReportTimeMs,
+} from '../../data/transitPolicy.js';
 
 /**
  * Category toggles, the layer row and the stats the panel reads.

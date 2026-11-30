@@ -3,15 +3,14 @@ import {
   destroyTrack,
   trimTrack,
 } from '../../data/contactPlayback.js';
+import { MAX_VEHICLES_TOTAL, transitVehicleKey } from './policy.js';
 import {
+  vehicleFix,
   FEED_EVICT_AFTER_MS,
   FEED_STALE_AFTER_MS,
-  MAX_VEHICLES_TOTAL,
   MISSED_POLLS_TO_DROP,
   isStaleVehicleFix,
-  transitVehicleKey,
-} from './policy.js';
-import { vehicleFix } from '../../data/transitPolicy.js';
+} from '../../data/transitPolicy.js';
 import {
   transitModeFor,
   transitModeResolved,

@@ -11,16 +11,18 @@ import {
   updatePlayback,
 } from '../../data/transitMovement.js';
 import {
-  FEED_EVICT_AFTER_MS,
-  FEED_STALE_AFTER_MS,
   MAX_TRAINS_TOTAL,
-  MISSED_POLLS_TO_DROP,
   isLiveRailPositionSource,
-  isStaleVehicleFix,
   playbackModeFor,
   railTrainKey,
 } from './policy.js';
-import { vehicleFix } from '../../data/transitPolicy.js';
+import {
+  vehicleFix,
+  FEED_EVICT_AFTER_MS,
+  FEED_STALE_AFTER_MS,
+  MISSED_POLLS_TO_DROP,
+  isStaleVehicleFix,
+} from '../../data/transitPolicy.js';
 import { bindTrainPath, followFix, rebindTrainPath } from './pathBinding.js';
 import { scheduleRetryDelayMs } from './schedules.js';
 import { createDuplicateFilter } from './dedupe.js';

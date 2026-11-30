@@ -119,7 +119,7 @@ async function fixture(t, { beforeConnect } = {}) {
     },
     render: { holdContinuousRender: noop, releaseContinuousRender: noop },
   };
-  const state = createState({ services });
+  const state = createState();
   const camera = fakeCamera();
   const canvas = Object.assign(new EventTarget(), {
     disableRootEvents: true,

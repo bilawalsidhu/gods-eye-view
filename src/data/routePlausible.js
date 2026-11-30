@@ -18,7 +18,7 @@ import {
 } from '../geoDistance.js';
 
 /** Signed cross-track distance (km) of point from the great circle p1→p2. */
-export function crossTrackKm(lat, lon, lat1, lon1, lat2, lon2) {
+function crossTrackKm(lat, lon, lat1, lon1, lat2, lon2) {
   const d13 =
     greatCircleKm({ lat: lat1, lon: lon1 }, { lat, lon }) / EARTH_RADIUS_KM;
   const b13 = initialBearingRad(lat1, lon1, lat, lon);

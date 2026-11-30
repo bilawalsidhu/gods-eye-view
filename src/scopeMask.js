@@ -318,16 +318,12 @@ function watchDevicePixelRatio() {
   };
   if (typeof query.addEventListener === 'function')
     query.addEventListener('change', _dprListener, { once: true });
-  else if (typeof query.addListener === 'function')
-    query.addListener(_dprListener);
 }
 
 function teardownDevicePixelRatioWatch() {
   if (_dprQuery && _dprListener) {
     if (typeof _dprQuery.removeEventListener === 'function')
       _dprQuery.removeEventListener('change', _dprListener);
-    else if (typeof _dprQuery.removeListener === 'function')
-      _dprQuery.removeListener(_dprListener);
   }
   _dprQuery = null;
   _dprListener = null;

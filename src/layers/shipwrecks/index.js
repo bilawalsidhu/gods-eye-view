@@ -274,7 +274,7 @@ export function createShipwrecksLayer({
       // click so every layer agrees: ours opens its source whatever is drawn
       // under it; another layer's is that layer's click, so the markers
       // under it do not act and the selection stays.
-      const cardHit = picking.clickCard(click) ?? null;
+      const cardHit = picking.clickCard(click);
       if (cardHit) {
         if (
           cardHit.sourceId === SHIPWRECKS_OVERLAY_SOURCE_ID &&

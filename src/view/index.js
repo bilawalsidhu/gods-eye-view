@@ -12,7 +12,7 @@ import {
   encodeLayerStateParams,
 } from '../data/layerState.js';
 import { encodeIdSwitches } from '../data/idSwitches.js';
-import { wrapLongitude } from '../geo/vector.js';
+import { clamp, wrapLongitude } from '../geo/vector.js';
 
 /**
  * Styles the app no longer offers, by the name share links used: a view,
@@ -348,7 +348,6 @@ function annotationOf(input) {
     (entry.latitude !== undefined && entry.longitude !== undefined);
   return placed ? Object.freeze(entry) : null;
 }
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 /**
  * A complete view from its parts. `camera` needs lat and lon; the rest has

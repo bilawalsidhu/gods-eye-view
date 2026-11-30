@@ -10,8 +10,8 @@ import { scale } from '../geo/vector.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeDrawPort } from './fakeDrawPort.mjs';
 import { layerPlacement } from '../data/placementProvider.js';
-import { CAMERA_DEBOUNCE_MS } from '../layers/rail/policy.js';
 import { publicRailCatalog } from '../data/railFeeds.js';
+import { CAMERA_DEBOUNCE_MS } from '../data/transitPolicy.js';
 
 /** The tests' wall clock at the start: 2026-09-10T00:26:40Z. */
 export const RAIL_HARNESS_T0 = 1_789_000_000_000;

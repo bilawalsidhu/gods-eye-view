@@ -78,7 +78,6 @@ function toPolygons(geom) {
 function containingOuterRing(feature, lon, lat) {
   for (const poly of toPolygons(feature.geometry)) {
     const outer = poly[0];
-    if (!outer || outer.length < 3) continue;
     if (!pointInRing(outer, lat, lon)) continue;
     let inHole = false;
     for (let h = 1; h < poly.length; h++) {

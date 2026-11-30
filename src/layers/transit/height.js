@@ -3,10 +3,10 @@ import {
   FLOOR_REREAD_MS,
   FLOOR_WARM_PER_POLL,
   TRANSIT_POLL_MS,
-  HEIGHT_SAMPLE_MAX_ALTITUDE_M,
   withinViewBounds,
 } from './policy.js';
 import { heightsOf } from '../../queries/heights.js';
+import { HEIGHT_SAMPLE_MAX_ALTITUDE_M } from '../../data/transitPolicy.js';
 
 /** Surface preparation off the render path, shared by markers and history. */
 export function createHeight({ state, services, parts }) {

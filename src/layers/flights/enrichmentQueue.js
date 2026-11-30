@@ -43,7 +43,6 @@ export function createEnrichmentQueue({
   let active = 0;
   let lastDispatchAt = -Infinity;
   let dripTimer = null;
-  let epoch = 0;
 
   function held(key) {
     if (seen.has(key)) return true;
@@ -80,8 +79,6 @@ export function createEnrichmentQueue({
       const job = queue.shift();
       active += 1;
       const jobSignal = signal();
-      const jobEpoch = epoch;
-      const stale = () => jobSignal.aborted || jobEpoch !== epoch;
       Promise.resolve()
         .then(() => {
           jobSignal.throwIfAborted();
@@ -90,10 +87,10 @@ export function createEnrichmentQueue({
         .then(
           (answer) => {
             const data = job.read ? job.read(answer) : answer;
-            if (!stale() && data?.found) job.onData(data);
+            if (!jobSignal.aborted && data?.found) job.onData(data);
           },
           (error) => {
-            if (stale() || enrichFailureIsFinal(error)) return;
+            if (jobSignal.aborted || enrichFailureIsFinal(error)) return;
             seen.delete(job.key);
             retryAfter.set(job.key, now() + ENRICH_RETRY_COOLDOWN_MS);
           },
@@ -102,7 +99,7 @@ export function createEnrichmentQueue({
           /* enrichment never surfaces errors */
         })
         .finally(() => {
-          if (stale()) return;
+          if (jobSignal.aborted) return;
           active -= 1;
           drain();
         });
@@ -110,7 +107,6 @@ export function createEnrichmentQueue({
   }
 
   function reset() {
-    epoch += 1;
     queue.length = 0;
     seen.clear();
     retryAfter.clear();
@@ -120,15 +116,5 @@ export function createEnrichmentQueue({
     dripTimer = null;
   }
 
-  return {
-    enqueue,
-    held,
-    drain,
-    reset,
-    get active() {
-      return active;
-    },
-    seen,
-    retryAfter,
-  };
+  return { enqueue, held, reset };
 }

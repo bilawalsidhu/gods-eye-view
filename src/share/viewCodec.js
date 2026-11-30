@@ -58,6 +58,7 @@ import {
   unzigzag,
   zigzag,
 } from './wire.js';
+import { clamp } from '../geo/vector.js';
 
 export {
   SHARE_VIEW_ENTITY_KINDS,
@@ -507,7 +508,6 @@ const finite = (value) =>
     : typeof value === 'string' &&
       value.trim() !== '' &&
       Number.isFinite(Number(value));
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 // `+ 0` turns -0 into 0, which is what the decoder produces.
 function intOr(value, fallback, min, max) {

@@ -18,9 +18,7 @@ export const VESSEL_OVERLAY_SOURCE_ID = 'ais-live-vessels';
 /** Existing selector grid size; one ambient winner is retained per cell. */
 export const VESSEL_LABEL_GRID_PX = 118;
 /** Existing environment-default ceiling for ambient vessel rows. */
-export const VESSEL_DEFAULT_LABEL_LIMIT = 900;
-/** Existing configured absolute ceiling; viewport grid demand is usually lower. */
-export const VESSEL_OVERLAY_MAX_COHORT = VESSEL_DEFAULT_LABEL_LIMIT;
+const VESSEL_DEFAULT_LABEL_LIMIT = 900;
 /** Existing ambient vessel-card distance fade reaches zero at 5000 km. */
 export const VESSEL_CARD_FADE_DISTANCE_M = 5_000_000;
 /** Share of VESSEL_CARD_FADE_DISTANCE_M at which ambient cards begin to fade. */
@@ -106,7 +104,7 @@ export function vesselOverlayCohortLimit(
   const gridCapacity =
     Math.ceil(w / VESSEL_LABEL_GRID_PX) * Math.ceil(h / VESSEL_LABEL_GRID_PX);
   return Math.min(
-    VESSEL_OVERLAY_MAX_COHORT,
+    VESSEL_DEFAULT_LABEL_LIMIT,
     Math.floor(requested),
     gridCapacity,
   );

@@ -2,7 +2,7 @@ import { msg, t } from '../../i18n/index.js';
 import { ACTIVATION_ENTER_ALTITUDE_M, STATUS_POLL_MS } from './policy.js';
 import { GBFS_CITY_REGISTRY } from './registry.js';
 
-export function createControls({ state: layerState, services, parts, source }) {
+export function createControls({ state: layerState, parts }) {
   const methods = {
     id: 'bikeshare',
 

@@ -5,6 +5,7 @@
  * This is a separate HUD/contact treatment, not a port of that PR's shader.
  */
 import { prefersReducedMotion } from './reducedMotion.js';
+import { clamp } from './geo/vector.js';
 
 export const CYBER_SONAR_PERIOD_MS = 5_200;
 // Parked-scene wake-ups and shared overlays use the fleet cadence. Native
@@ -21,7 +22,6 @@ const CYBER_SONAR_DEFAULTS = Object.freeze({
 });
 
 const clamp01 = (value) => Math.min(1, Math.max(0, value));
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const sweepAnimations = new WeakMap();
 
 /** Pin the compositor animation to the absolute clock used by contact sampling.

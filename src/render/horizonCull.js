@@ -50,9 +50,7 @@ export function createHorizonCull({ getViewer, items, onChange }) {
   /** The camera's position, or null without one (or with no finite height). */
   function eyeOf(viewer) {
     const pose = viewer ? findCamera(viewer)?.pose() : null;
-    return (
-      (pose && Number.isFinite(pose.height) ? pose.position : null) ?? null
-    );
+    return pose && Number.isFinite(pose.height) ? pose.position : null;
   }
   const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z;
 

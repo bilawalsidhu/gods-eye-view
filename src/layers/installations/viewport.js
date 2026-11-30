@@ -75,8 +75,7 @@ export function createViewport({ state: layerState, services, parts, source }) {
   return {
     loadArea,
     viewportBox,
-    scheduleUnavailableRetry: (retryAfterMs) =>
-      retry.schedule(retryAfterMs ?? 0),
+    scheduleUnavailableRetry: retry.schedule,
     clearUnavailableRetry: retry.clear,
     scheduleLoad,
   };

@@ -8,14 +8,6 @@ export const FIX_FLAGS = Object.freeze({
   BREAK: 16,
   LIVE: 32,
 });
-
-/**
- * Consecutive out-of-order fixes that reset the history: the earlier ones are
- * refused, the last is accepted and starts it afresh. Without this, a feed
- * whose clock stepped back would be refused until real time caught up.
- */
-export const ORDER_REJECTS_BEFORE_RESET = 3;
-
 const clampDelay = (n) => Math.max(25_000, Math.min(120_000, n));
 
 export function createLagReservoir(capacity = 256) {
@@ -263,7 +255,7 @@ export function insertFix(track, fix, observation = {}) {
       return { accepted: false, reason };
     }
     track.pendingCount++;
-    const required = reason === 'out-of-order' ? ORDER_REJECTS_BEFORE_RESET : 2;
+    const required = reason === 'out-of-order' ? 3 : 2;
     if (track.pendingCount < required) {
       track.pending = { ...fix, reason };
       return { accepted: false, reason };

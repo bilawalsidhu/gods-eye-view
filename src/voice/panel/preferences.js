@@ -1,4 +1,4 @@
-import { optionalStorage } from '../../browserStorage.js';
+import { browserStorage } from '../../browserStorage.js';
 
 export const VOICE_PREVIEW_STORAGE_KEY = 'godsEyeView.voice.previewEnabled';
 export const VOICE_TIMEOUT_STORAGE_KEY = 'godsEyeView.voice.inactivityMinutes';
@@ -16,7 +16,7 @@ function parseMinutes(value) {
 /** Outer, browser-local live state. Construction never writes storage. */
 export function createVoicePreferences({ storage } = {}) {
   const listeners = new Set();
-  const target = () => optionalStorage(storage);
+  const target = () => (storage === undefined ? browserStorage() : storage);
   const read = (key) => {
     try {
       return target()?.getItem?.(key);

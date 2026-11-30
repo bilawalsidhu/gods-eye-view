@@ -23,13 +23,6 @@ export function finiteOrNull(value) {
   return Number.isFinite(value) ? value : null;
 }
 
-/** The lift the ground provider adds over the floor (m), else 0. */
-export function groundLiftM(services) {
-  return Number.isFinite(services.ground?.GROUND_FLOOR_LIFT_M)
-    ? services.ground.GROUND_FLOOR_LIFT_M
-    : 0;
-}
-
 /** Fill the draft `next` with a feed's names and licence; returns `next`. */
 export function fillFeedView(next, feed) {
   next.id = feed.id;

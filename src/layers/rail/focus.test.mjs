@@ -13,17 +13,14 @@ import {
   currentSelection,
 } from '../../data/clickSelect.js';
 import { distance } from '../../geo/vector.js';
-import {
-  ACTIVATION_EXIT_ALTITUDE_M,
-  RAIL_POLL_MS,
-  railTrainKey,
-} from './policy.js';
+import { RAIL_POLL_MS, railTrainKey } from './policy.js';
 import {
   BOSTON,
   railLayerHarness,
   railTrain as train,
   railTrainMoving,
 } from '../../testSupport/railLayerHarness.mjs';
+import { ACTIVATION_EXIT_ALTITUDE_M } from '../../data/transitPolicy.js';
 
 const MADRID = { lat: 40.4168, lon: -3.7038 };
 const ORBITAL_M = 20_000_000;

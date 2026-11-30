@@ -6,7 +6,7 @@
 // catalog, which is asked for again with a backoff when it fails.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FEED_EVICT_AFTER_MS, RAIL_POLL_MS, railTrainKey } from './policy.js';
+import { RAIL_POLL_MS, railTrainKey } from './policy.js';
 import * as policy from './policy.js';
 import {
   SCHEDULE_RETRY_FIRST_MS,
@@ -23,6 +23,7 @@ import {
   railLayerHarness as harness,
   railTrain as train,
 } from '../../testSupport/railLayerHarness.mjs';
+import { FEED_EVICT_AFTER_MS } from '../../data/transitPolicy.js';
 
 const FEED = 'septa-regional-rail';
 const PHILADELPHIA = { lat: 40.0, lon: -75.25 };

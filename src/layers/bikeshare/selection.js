@@ -12,12 +12,7 @@ import { COVERAGE_ID_PREFIX } from './rendering.js';
 import { cameraOf } from '../../render/rendererOf.js';
 import { createSelectedVehicleOverlayEntry } from '../../data/transitPolicy.js';
 
-export function createSelection({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+export function createSelection({ state: layerState, services, parts }) {
   const { setOverlayEntries, clearOverlaySource } = services.overlays;
 
   /**

@@ -6,8 +6,3 @@ export function browserStorage() {
     return null;
   }
 }
-
-/** `storage`, or the page's localStorage when none was given. */
-export function optionalStorage(storage) {
-  return storage === undefined ? browserStorage() : storage;
-}

@@ -45,18 +45,6 @@ function isExplicitLayerIntentOrigin(origin) {
   return origin === 'user' || origin === 'voice' || origin === 'tool';
 }
 
-function cancelPendingLayerRestore(entry, origin, reason) {
-  if (!isExplicitLayerIntentOrigin(origin)) return;
-  try {
-    entry.module?.cancelPendingTrackingRestore?.({ origin, reason });
-  } catch (error) {
-    console.warn(
-      `[Data] ${entry.module?.id || 'layer'} pending restore cancellation error:`,
-      error,
-    );
-  }
-}
-
 function refreshFailureFromStats(stats, label) {
   const specific = stats?.error || stats?.lastError;
   if (specific)
@@ -1202,7 +1190,11 @@ export class LayerLifecycle {
         promise: Promise.resolve(desiredState === false),
       };
     }
-    cancelPendingLayerRestore(entry, origin, 'explicit-visibility');
+    if (isExplicitLayerIntentOrigin(origin))
+      this.cancelPendingLayerRestore(layerId, {
+        origin,
+        reason: 'explicit-visibility',
+      });
     const intentEpoch = ++entry.visibilityIntentEpoch;
     entry.visibilityIntentEnabled = desiredState;
     entry.visibilityIntentOrigin = origin;
@@ -1899,7 +1891,11 @@ export class LayerLifecycle {
       typeof entry.module?.setParams !== 'function'
     )
       return null;
-    cancelPendingLayerRestore(entry, origin, 'explicit-params');
+    if (isExplicitLayerIntentOrigin(origin))
+      this.cancelPendingLayerRestore(layerId, {
+        origin,
+        reason: 'explicit-params',
+      });
     const paramsIntentEpoch = ++entry.paramsIntentEpoch;
     entry.paramsIntentOrigin = origin;
     this._notifyListeners({
@@ -2088,11 +2084,11 @@ export class LayerLifecycle {
     const desiredState = Boolean(enabled);
     if (!entry || entry.enabled !== desiredState || entry.lifecycleUncertain)
       return false;
-    cancelPendingLayerRestore(
-      entry,
-      origin,
-      'superseded-by-explicit-visibility-adoption',
-    );
+    if (isExplicitLayerIntentOrigin(origin))
+      this.cancelPendingLayerRestore(layerId, {
+        origin,
+        reason: 'superseded-by-explicit-visibility-adoption',
+      });
     this._publishActivity({ type: 'status' });
     this._notifyListeners({
       type: 'visibility',

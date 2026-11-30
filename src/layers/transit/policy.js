@@ -26,24 +26,6 @@ export const TRANSIT_SELECTED_OVERLAY_SOURCE_ID = 'transit-selected';
 export const TRANSIT_SELECTED_OVERLAY_SOURCE_OPTIONS =
   SELECTED_VEHICLE_OVERLAY_SOURCE_OPTIONS;
 
-// Activation, feed aging and the ground gate are shared with Rail.
-export {
-  ACTIVATION_ENTER_ALTITUDE_M,
-  ACTIVATION_EXIT_ALTITUDE_M,
-  CAMERA_DEBOUNCE_MS,
-  CAMERA_PERCENTAGE_CHANGED,
-  FEED_EVICT_AFTER_MS,
-  FEED_STALE_AFTER_MS,
-  HEIGHT_SAMPLE_MAX_ALTITUDE_M,
-  MISSED_POLLS_TO_DROP,
-  RANGE_SLACK_KM,
-  VEHICLE_MAX_FIX_AGE_MS,
-  aggregateTransitFeedHealth,
-  isStaleVehicleFix,
-  vehicleFixAgeMs,
-  vehicleReportTimeMs,
-} from '../../data/transitPolicy.js';
-
 /** Poll interval (ms). */
 export const TRANSIT_POLL_MS = 15_000;
 /** Hard cap on rendered vehicles across all active feeds. */

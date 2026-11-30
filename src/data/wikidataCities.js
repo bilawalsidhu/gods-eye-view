@@ -38,7 +38,6 @@ export const foldName = (name) =>
     .toLocaleLowerCase('en')
     .replace(/[łøđðıßæœþ]/g, (letter) => PLAIN_LETTERS[letter])
     .trim();
-const EARTH_KM = EARTH_RADIUS_KM;
 const rad = (deg) => (deg * Math.PI) / 180;
 
 const cellKey = (lat, lon) =>
@@ -85,12 +84,13 @@ function toCity(row, km) {
  * where every meridian passes through it.
  */
 export function lonHalfSpan(latitude, radiusKm) {
-  const angle = radiusKm / EARTH_KM;
+  const angle = radiusKm / EARTH_RADIUS_KM;
   const fromPole = Math.PI / 2 - Math.abs(rad(latitude));
   if (angle >= fromPole) return 180;
   return (Math.asin(Math.sin(angle) / Math.cos(rad(latitude))) * 180) / Math.PI;
 }
-const latHalfSpan = (radiusKm) => ((radiusKm / EARTH_KM) * 180) / Math.PI;
+const latHalfSpan = (radiusKm) =>
+  ((radiusKm / EARTH_RADIUS_KM) * 180) / Math.PI;
 
 /** Rows within `radiusKm` of a point, each with its distance. */
 export function citiesWithin(cells, latitude, longitude, radiusKm) {
@@ -305,7 +305,7 @@ export async function placesNear(
     radiusKm < 0
   )
     return [];
-  const radius = Math.min(radiusKm, Math.PI * EARTH_KM);
+  const radius = Math.min(radiusKm, Math.PI * EARTH_RADIUS_KM);
   const [{ cells }, detail] = await Promise.all([
     loadCities(fetchImpl),
     // Without the pack's index there are still the cities.

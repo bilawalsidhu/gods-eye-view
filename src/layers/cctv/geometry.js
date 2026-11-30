@@ -537,7 +537,7 @@ export function createGeometry({ state: layerState, services, parts, source }) {
       const inRange = (d) => Number.isFinite(d) && d > 0 && d < camera.rangeM;
       return Promise.all([
         parts.rendering.obstructionHit(mountPos, dir),
-        parts.rendering.terrainHit(mountPos, dir) ?? null,
+        parts.rendering.terrainHit(mountPos, dir),
       ])
         .then(([hit, terrain]) => {
           if (record.probeToken !== token) return;

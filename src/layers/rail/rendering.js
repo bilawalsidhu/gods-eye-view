@@ -41,7 +41,6 @@ import {
   FLOOR_CELLS_BURST,
   FLOOR_CELLS_PER_MINUTE,
   FLOOR_WARM_MAX_DIST_KM,
-  HEIGHT_SAMPLE_MAX_ALTITUDE_M,
   MARKER_PIXEL_SIZE,
   RAIL_CATEGORY_COLORS,
   UNSELECTED_TRAIN_ALPHA,
@@ -59,6 +58,7 @@ import {
   modelHandoffRangeM,
 } from '../../data/iconTrueSize.js';
 import { groundVehiclePartState } from '../../data/modelPartDrivers.js';
+import { HEIGHT_SAMPLE_MAX_ALTITUDE_M } from '../../data/transitPolicy.js';
 
 /** How often the trains near enough for a model are gathered again (wall ms). */
 const MODEL_CANDIDATES_MS = 500;

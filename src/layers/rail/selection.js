@@ -1,6 +1,5 @@
 import {
   RAIL_SELECTED_OVERLAY_SOURCE_ID,
-  SELECTED_VEHICLE_OVERLAY_SOURCE_OPTIONS,
   SELECTED_CARD_REFRESH_MS,
   buildRailSelectionCopy,
   createRailSelectedOverlayEntry,
@@ -15,6 +14,7 @@ import {
   yieldSelectionToOthers,
 } from '../../data/clickSelect.js';
 import { t } from '../../i18n/index.js';
+import { SELECTED_VEHICLE_OVERLAY_SOURCE_OPTIONS } from '../../data/transitPolicy.js';
 
 /**
  * Click-to-select one train, a card that stays on it, and one camera

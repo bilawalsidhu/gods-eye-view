@@ -48,12 +48,6 @@ function drawSuppliedImage(pixels, product, mode, size, signal, createCanvas) {
   }
 }
 
-/** Decode locally with `createImageBitmap`. */
-export function decodeInfraredImage(blob, signal) {
-  signal.throwIfAborted();
-  return globalThis.createImageBitmap(blob);
-}
-
 /** Fetch one capped whole-extent frame, or a `bbox` detail window of it, and draw
  * it into a canvas. Infrared frames get the display transfer; a canvas also keeps
  * Cesium's texture row order, which an ImageBitmap upload would not. The decoded
@@ -70,7 +64,10 @@ export async function acquireWeatherImage(
     maxBytes,
     createCanvas,
     fetchImpl,
-    decodeImage = decodeInfraredImage,
+    decodeImage = (blob, signal) => {
+      signal.throwIfAborted();
+      return globalThis.createImageBitmap(blob);
+    },
     now = () => performance.now(),
     onFetched = () => {},
     frameSource = null,

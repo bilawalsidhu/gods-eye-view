@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   acquireInfraredMosaic,
   acquireWeatherImage,
-  decodeInfraredImage,
   processInfraredImage,
   MAX_MOSAIC_BYTES,
 } from './infraredImage.js';
@@ -122,24 +121,6 @@ test('mosaic fetch is capped at 4 MiB, forwards cancellation, and releases decod
     { name: 'AbortError' },
   );
   assert.equal(closes, 2);
-});
-
-test('bitmap decoding returns the decoded bitmap', async (t) => {
-  const original = Object.getOwnPropertyDescriptor(
-    globalThis,
-    'createImageBitmap',
-  );
-  t.after(() => {
-    if (original)
-      Object.defineProperty(globalThis, 'createImageBitmap', original);
-    else delete globalThis.createImageBitmap;
-  });
-  const bitmap = {};
-  globalThis.createImageBitmap = async () => bitmap;
-  assert.equal(
-    await decodeInfraredImage(new Blob(), new AbortController().signal),
-    bitmap,
-  );
 });
 
 const pixels = (width, height) => ({

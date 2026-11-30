@@ -49,7 +49,6 @@ const SATELLITE = {
   label: () => t('Satellite clouds'),
   units: () => '',
   stops: [],
-  blurb: (value) => t('{value} dBZ radar reflectivity', { value }),
   viewCoverage: () => t('View coverage'),
   infoTitle: () =>
     t(

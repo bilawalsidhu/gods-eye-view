@@ -88,7 +88,7 @@ export function sunGroup() {
 }
 
 /** A seven-joint arm posed by joint, in degrees. */
-export function armGroup(id, label, joints, resume) {
+export function armGroup(id, label, joints) {
   return {
     id,
     label,
@@ -107,7 +107,7 @@ export function armGroup(id, label, joints, resume) {
           (value * Math.PI) / 180,
         ),
     })),
-    resumeApply: resume,
+    resumeApply: (a) => a.resumeArm(id),
   };
 }
 
@@ -223,9 +223,7 @@ export function issStationDescription({ state: layerState, parts }) {
           },
         ],
       },
-      armGroup('arm', msg('Canadarm2 (degrees)'), ISS_ARM_JOINTS, (a) =>
-        a.resumeArm(),
-      ),
+      armGroup('arm', msg('Canadarm2 (degrees)'), ISS_ARM_JOINTS),
     ],
     automatic: (a) => {
       a.setTelemetryAllowed?.(true);

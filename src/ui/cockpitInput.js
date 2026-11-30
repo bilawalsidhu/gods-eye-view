@@ -15,16 +15,13 @@ const SUBJECT_DOUBLE_CLICK_RADIUS_PX = 32;
  * @param {{x: number, y: number}|null} click Canvas position of the click.
  * @param {{x: number, y: number}|null|undefined} subject Canvas position of
  *   the track, or nothing when it is off screen.
- * @param {number} [radiusPx]
  */
-function doubleClickHitsSubject(
-  click,
-  subject,
-  radiusPx = SUBJECT_DOUBLE_CLICK_RADIUS_PX,
-) {
+function doubleClickHitsSubject(click, subject) {
   if (!click || !subject) return false;
   const distance = Math.hypot(click.x - subject.x, click.y - subject.y);
-  return Number.isFinite(distance) && distance <= radiusPx;
+  return (
+    Number.isFinite(distance) && distance <= SUBJECT_DOUBLE_CLICK_RADIUS_PX
+  );
 }
 
 /**

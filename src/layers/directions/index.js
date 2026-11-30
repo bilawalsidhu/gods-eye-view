@@ -1611,7 +1611,7 @@ export function createDirectionsLayer({ services, source, overlayHost }) {
           id: `${prefix}:steps`,
           blend: 'translucent',
           show: false,
-          drawOrder: services.sprites.spriteDrawOrder('directions') ?? 0,
+          drawOrder: services.sprites.spriteDrawOrder('directions'),
         }),
         route: draw.lines({ id: `${prefix}:route` }),
       };

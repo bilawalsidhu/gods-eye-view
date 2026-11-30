@@ -237,9 +237,12 @@ export function createTesting({
     );
   }
 
-  /** Forget every enrichment lookup and the dispatch clock, so a test that
-   *  moved `Date.now` leaves no future-dated drip or cool-down behind. */
+  /** Abort the layer lifetime as teardown does, then forget every enrichment
+   *  lookup and the dispatch clock, so a test that moved `Date.now` leaves no
+   *  future-dated drip or cool-down behind. */
   function _resetEnrichmentForTest() {
+    flightState.lifetime.abort();
+    flightState.lifetime = new AbortController();
     flightState._enrich.reset();
   }
 

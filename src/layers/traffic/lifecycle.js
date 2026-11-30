@@ -6,12 +6,7 @@ import { cameraOf, drawOf, frameOf } from '../../render/rendererOf.js';
 /** Numbers each layer instance's draw sets apart. */
 let instances = 0;
 
-export function createLifecycle({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+export function createLifecycle({ state: layerState, parts, source }) {
   const { resetFlowTileCache } = source;
 
   const methods = {

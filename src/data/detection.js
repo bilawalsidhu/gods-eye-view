@@ -494,7 +494,6 @@ export function cycleMode() {
  * @param {string} modeLabel - Mode name (e.g. 'SPARSE', 'PANOPTIC', 'OFF', or legacy 'SURVEY'/'GOD').
  */
 export function setMode(modeLabel) {
-  if (!modeLabel) return;
   const target = normalizeProfile(modeLabel);
   if (!target) return;
   if (target === 'OFF') {

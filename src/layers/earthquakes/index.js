@@ -358,7 +358,7 @@ export function createEarthquakesLayer({
       // click so every layer agrees: another layer's is that layer's click
       // (the disc under it is background), and ours acts whatever is drawn
       // under it.
-      const top = picking.clickCard(click) ?? null;
+      const top = picking.clickCard(click);
       if (top?.sourceId === EARTHQUAKE_CARD_SOURCE_ID) {
         // The card's action, as its keyboard action: open the source, or
         // with none, fly to the quake.

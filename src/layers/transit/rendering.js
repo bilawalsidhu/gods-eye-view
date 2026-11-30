@@ -31,7 +31,6 @@ import {
   transitStyleProfile,
 } from '../../data/transitPresetStyle.js';
 import {
-  CAMERA_PERCENTAGE_CHANGED,
   MARKER_PIXEL_SIZE,
   ROTATION_REFRESH_MS,
   VISIBILITY_REFRESH_MS,
@@ -46,6 +45,7 @@ import {
 import { createFleetModelLayer } from '../../data/fleetModelInstances.js';
 import { MODEL_DISSOLVE_SHAPE_CHANGE_MS } from '../../data/iconTrueSize.js';
 import { groundVehiclePartState } from '../../data/modelPartDrivers.js';
+import { CAMERA_PERCENTAGE_CHANGED } from '../../data/transitPolicy.js';
 
 /** Layers built so far, so each one's draw sets have ids of their own. */
 let instances = 0;

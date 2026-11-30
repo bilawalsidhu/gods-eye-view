@@ -1,11 +1,7 @@
 import {
-  ACTIVATION_ENTER_ALTITUDE_M,
-  FEED_STALE_AFTER_MS,
-  aggregateTransitFeedHealth,
   transitDetectionClass,
   transitDetectionId,
   transitDetectionMetric,
-  vehicleReportTimeMs,
 } from './policy.js';
 import {
   TRANSIT_ENABLED_FEEDS,
@@ -14,6 +10,12 @@ import {
 } from '../../data/transitFeeds.js';
 import { transitModeTier } from '../../data/transitPresetStyle.js';
 import { displayMotion } from '../../data/transitMovement.js';
+import {
+  ACTIVATION_ENTER_ALTITUDE_M,
+  FEED_STALE_AFTER_MS,
+  aggregateTransitFeedHealth,
+  vehicleReportTimeMs,
+} from '../../data/transitPolicy.js';
 
 /** The display's motion word as a record field for the Context card. */
 const MOTION_FIELD = Object.freeze({

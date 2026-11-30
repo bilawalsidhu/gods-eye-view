@@ -15,7 +15,7 @@ import {
   FETCH_DEBOUNCE,
 } from './policy.js';
 
-export function createViewport({ state: layerState, services, parts, source }) {
+export function createViewport({ state: layerState, parts }) {
   const reticleFootprint = createReticleFootprint();
 
   /**
@@ -99,9 +99,6 @@ export function createViewport({ state: layerState, services, parts, source }) {
       lon: (bounds.west + bounds.east) / 2,
     };
   }
-
-  /** Kilometres between two `{lat, lon}` points. */
-  const distanceKm = (a, b) => approxDistanceKm(a.lat, a.lon, b.lat, b.lon);
 
   /**
    * Check whether two bounding boxes overlap by at least a given fraction of
@@ -193,14 +190,19 @@ export function createViewport({ state: layerState, services, parts, source }) {
             ? clampBoundsAroundCenter(bounds, center)
             : clampBounds(bounds));
         const previous = layerState._lastBounds;
+        const shown = getBoundsCenter(clamped);
         const sameCoverage = clamped.coverage
           ? previous?.coverage?.key === clamped.coverage.key &&
             previous.coverage.viewKey === clamped.coverage.viewKey
           : previous &&
             layerState._lastViewCenter &&
             boundsOverlap(clamped, previous, OVERLAP_THRESHOLD) &&
-            distanceKm(getBoundsCenter(clamped), layerState._lastViewCenter) <
-              MIN_CENTER_SHIFT_KM;
+            approxDistanceKm(
+              shown.lat,
+              shown.lon,
+              layerState._lastViewCenter.lat,
+              layerState._lastViewCenter.lon,
+            ) < MIN_CENTER_SHIFT_KM;
         if (
           sameCoverage &&
           !layerState._roadPartial &&

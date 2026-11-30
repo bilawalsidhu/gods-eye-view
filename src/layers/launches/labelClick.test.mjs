@@ -53,7 +53,7 @@ function rig(t, { overlayHit = null, geometryLaunchId = null } = {}) {
     },
     render: { holdContinuousRender: noop, releaseContinuousRender: noop },
   };
-  const state = createState({ services });
+  const state = createState();
   const focused = [];
   const moved = [];
   const restoreFailure = { error: null };

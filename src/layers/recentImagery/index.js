@@ -71,16 +71,6 @@ const boxSignature = (box) =>
   box ? BOX_EDGES.map((edge) => Number(box[edge]).toFixed(6)).join(',') : '';
 const sourceOf = (product) => PRODUCTS[product]?.source || null;
 
-/**
- * The ground under the canvas centre, in degrees; null when the centre is
- * sky or the viewer cannot pick.
- * @param {object} viewer
- * @returns {{ lon: number, lat: number } | null}
- */
-function viewCentre(viewer) {
-  const ground = groundAtViewCentre(viewer);
-  return ground && { lon: ground.lon, lat: ground.lat };
-}
 const modeFrom = (value) =>
   MODES.includes(value)
     ? value
@@ -1043,7 +1033,7 @@ export function createRecentImageryLayer({
         const { width, height } = boxSideKm(box);
         return refuseBox(
           sizeRefusal('View', Math.max(width, height)),
-          viewCentre(viewer) || boxCentre(box),
+          groundAtViewCentre(viewer) || boxCentre(box),
         );
       }
       return chooseBox(box);

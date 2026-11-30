@@ -8,9 +8,7 @@ import { createPanel } from './panel.js';
 import { createState } from './state.js';
 
 function fixture() {
-  const state = createState({
-    services: { overlays: {}, render: {} },
-  });
+  const state = createState();
   state._enabled = true;
   const calls = [];
   const viewer = {};

@@ -14,5 +14,4 @@ const aisLiveVesselsLayer = createApplicationVessels({
     maxLabels: import.meta.env?.VITE_AIS_LIVE_LABEL_MAX_ROWS,
   },
 });
-export { AIS_FIRST_CONNECT_GRACE_MS } from '../layers/vessels/policy.js';
 export default aisLiveVesselsLayer;

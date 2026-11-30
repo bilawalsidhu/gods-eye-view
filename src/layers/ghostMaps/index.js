@@ -697,7 +697,7 @@ export function createGhostMapsLayer({
       // click so every layer agrees: ours opens its source whatever is drawn
       // under it; another layer's is that layer's click, so the maps under
       // it do not act and the selection stays.
-      const cardHit = picking.clickCard(event) ?? null;
+      const cardHit = picking.clickCard(event);
       if (cardHit) {
         if (
           cardHit.sourceId === GHOSTMAPS_OVERLAY_SOURCE_ID &&

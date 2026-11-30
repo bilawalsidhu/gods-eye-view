@@ -1,20 +1,20 @@
 import { rectangleCenter } from '../../geo/rectangle.js';
 import { toDegrees, toRadians } from '../../geo/vector.js';
 import { findCamera, findFrame } from '../../render/rendererOf.js';
-import {
-  ACTIVATION_ENTER_ALTITUDE_M,
-  ACTIVATION_EXIT_ALTITUDE_M,
-  CAMERA_DEBOUNCE_MS,
-  CAMERA_PERCENTAGE_CHANGED,
-  RANGE_SLACK_KM,
-  isLiveRailPositionSource,
-} from './policy.js';
+import { isLiveRailPositionSource } from './policy.js';
 import { scheduleRetryDelayMs } from './schedules.js';
 import {
   RAIL_ENABLED_FEEDS,
   railFeedNeedsSchedulePack,
   railFeedsInRange,
 } from '../../data/railFeeds.js';
+import {
+  ACTIVATION_ENTER_ALTITUDE_M,
+  ACTIVATION_EXIT_ALTITUDE_M,
+  CAMERA_DEBOUNCE_MS,
+  CAMERA_PERCENTAGE_CHANGED,
+  RANGE_SLACK_KM,
+} from '../../data/transitPolicy.js';
 
 /**
  * Camera-driven feed activation: only the feeds whose coverage circle contains

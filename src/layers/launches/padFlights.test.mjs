@@ -20,7 +20,6 @@ function rig() {
   const state = { _viewer: viewer, _enabled: true, _selectedLaunchId: null };
   const parts = {
     replay: { stopMissionReplay: () => {} },
-    rendering: { selectLaunchEntity: () => {} },
   };
   return {
     spheres,

@@ -25,6 +25,7 @@
 import { julianToEpochMs } from '../geo/julian.js';
 import { cross, distance, dot, magnitude, normalize } from '../geo/vector.js';
 import { curvePoints, fixCurveCached } from './fixCurve.js';
+import { EARTH_RADIUS_M } from '../geoDistance.js';
 
 /** @constant {number} A gap longer than this is a coverage hole or a separate flight. */
 const TRAIL_CONTINUITY_MAX_GAP_MS = 48 * 60_000;
@@ -49,9 +50,6 @@ const TRAIL_UNSEEN_TRANSITION_MAX_GAP_MS = 5 * 60_000;
 const TRAIL_HEAD_JOIN_MAX_M = 150_000;
 
 const METRES_PER_NM = 1852;
-
-/** @constant {number} Mean Earth radius (m) for great-circle trail distances. */
-const EARTH_MEAN_RADIUS_M = 6_371_008.8;
 
 /**
  * Whether two consecutive trail points belong to different paths. Time that
@@ -99,7 +97,7 @@ function trailDistanceM(a, b) {
   const unitA = normalize(a);
   const unitB = normalize(b);
   const angle = Math.atan2(magnitude(cross(unitA, unitB)), dot(unitA, unitB));
-  return angle * EARTH_MEAN_RADIUS_M;
+  return angle * EARTH_RADIUS_M;
 }
 
 /**

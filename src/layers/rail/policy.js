@@ -37,22 +37,6 @@ export const RAIL_SELECTED_OVERLAY_SOURCE_ID = 'rail-selected';
 export const RAIL_POLL_MS = 15_000;
 export const MAX_TRAINS_TOTAL = 5_000;
 
-export {
-  ACTIVATION_ENTER_ALTITUDE_M,
-  ACTIVATION_EXIT_ALTITUDE_M,
-  CAMERA_DEBOUNCE_MS,
-  CAMERA_PERCENTAGE_CHANGED,
-  FEED_EVICT_AFTER_MS,
-  FEED_STALE_AFTER_MS,
-  HEIGHT_SAMPLE_MAX_ALTITUDE_M,
-  MISSED_POLLS_TO_DROP,
-  RANGE_SLACK_KM,
-  SELECTED_VEHICLE_OVERLAY_SOURCE_OPTIONS,
-  aggregateTransitFeedHealth,
-  isStaleVehicleFix,
-  vehicleReportTimeMs,
-} from '../../data/transitPolicy.js';
-
 /**
  * Where a drawn train's position may come from: the operator's GPS, or the
  * station or timing point its signalling last reported. No train is placed

@@ -8,6 +8,7 @@ import { fromDegrees } from '../../geo/ellipsoid.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { fakeInput } from '../../input/testDoubles.mjs';
 import { setClickCardHitTest } from '../../data/pickRegistry.js';
+import { createBikeshareSelectedOverlayEntry } from '../../data/bikeshare.js';
 
 /** A station layer's selection on a viewer whose pick is scripted. */
 function harness(t) {
@@ -89,6 +90,27 @@ function makeRecord() {
     color: [0, 1, 0, 1],
   };
 }
+
+test('selected bikeshare entry preserves source copy and protected-lane policy', () => {
+  const record = makeRecord();
+  const entry = createBikeshareSelectedOverlayEntry(
+    'austin-capmetro:3790',
+    record,
+  );
+  assert.equal(entry.position, record.position);
+  assert.equal(entry.title, 'Congress & 6th');
+  assert.deepEqual(entry.details, [
+    '🚲 7 avail · 4 docks · 11 cap',
+    '⚠️ Not renting',
+  ]);
+  assert.equal(entry.variant, 'selected');
+  assert.equal(entry.selected, true);
+  assert.equal(entry.protected, true);
+  assert.equal(entry.paintLane, 'selected');
+  assert.equal(entry.collisionGroup, 'ambient-card');
+  assert.equal(entry.edgeFade, 'keyhole');
+  assert.equal(entry.horizonCull, true);
+});
 
 test('real station select/clear path publishes one card and draws no native label', () => {
   const calls = [];

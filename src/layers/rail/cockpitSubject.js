@@ -4,7 +4,6 @@ import {
   fillFeedView,
   fillMotionView,
   finiteOrNull,
-  groundLiftM,
   reuseSnapshot,
 } from '../../data/transitSnapshot.js';
 
@@ -115,7 +114,7 @@ export function createRailCockpitSubject({
   services,
   timetable,
 }) {
-  const liftM = groundLiftM(services);
+  const liftM = services.ground.GROUND_FLOOR_LIFT_M;
   const scratch = {};
   /** Each train's last snapshot, returned again while nothing in it changed. */
   const views = new WeakMap();

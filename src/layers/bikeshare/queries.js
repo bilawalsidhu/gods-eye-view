@@ -1,4 +1,4 @@
-export function createQueries({ state: layerState, services, parts, source }) {
+export function createQueries({ state: layerState }) {
   /**
    * Build a compact HUD detection ID string for a station.
    * Truncates long names to 24 chars for readability.

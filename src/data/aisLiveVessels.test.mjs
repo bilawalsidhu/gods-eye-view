@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
-import { AIS_FIRST_CONNECT_GRACE_MS } from './aisLiveVessels.js';
+import { AIS_FIRST_CONNECT_GRACE_MS } from '../layers/vessels/policy.js';
 import aisLiveVesselsLayer from './aisLiveVessels.js';
 import { registerEntityContext, selectEntityContext } from './contextStore.js';
 import { WORLD_FOCUS_REQUEST_EVENT } from '../worldFocus.js';

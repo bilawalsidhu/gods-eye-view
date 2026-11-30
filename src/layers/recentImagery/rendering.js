@@ -92,7 +92,7 @@ export function createRecentImageryRenderer({
   credit,
   maxTileRequests = 6,
   requestRender = () => {},
-} = {}) {
+}) {
   let host = NO_HOST;
   let destroyed = false;
   const admission = { limit: maxTileRequests, inFlight: 0 };

@@ -667,9 +667,8 @@ export class SdrController {
     this._stopWatchdog();
     this._watchdog = setInterval(() => {
       if (!this._device) return;
-      const now = monotonicNow();
-      const oldest = this._oldestPendingAgeMs(now);
-      if (oldest > this._admission.maxAgeMs) this._overload('stalled');
+      if (this._oldestPendingAgeMs() > this._admission.maxAgeMs)
+        this._overload('stalled');
     }, this._admission.watchdogMs);
     this._watchdog.unref?.();
   }
@@ -703,20 +702,18 @@ export class SdrController {
   }
 
   _overloadSnapshot(reason) {
-    const now = monotonicNow();
-    const snapshot = {
+    return {
       reason,
       worker: this._workerSerial,
       pendingBlocks: this._pendingBlocks.size,
       pendingBytes: this._pendingBytes,
-      oldestPendingMs: this._oldestPendingAgeMs(now),
+      oldestPendingMs: this._oldestPendingAgeMs(),
       inflightReads: this._usbGate.reads.length,
       controlWaiting: this._usbGate.waiting,
       lastAckId: this._lastAckId,
       nextBlockId: this._nextBlockId,
       ackAnomalies: this._ackAnomalies,
     };
-    return snapshot;
   }
 
   _configureWorker() {

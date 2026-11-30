@@ -7,7 +7,6 @@ import {
   fillFeedView,
   fillMotionView,
   finiteOrNull,
-  groundLiftM,
   reuseSnapshot,
 } from '../../data/transitSnapshot.js';
 
@@ -36,7 +35,7 @@ import {
  * @returns {{methods: object}}
  */
 export function createTransitCockpitSubject({ state, parts, services }) {
-  const liftM = groundLiftM(services);
+  const liftM = services.ground.GROUND_FLOOR_LIFT_M;
   /** Each vehicle's last snapshot, returned again while nothing changed. */
   const views = new WeakMap();
   /** The drafts vehicleView fills on every read (reuseSnapshot). */

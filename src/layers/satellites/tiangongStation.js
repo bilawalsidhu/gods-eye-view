@@ -79,12 +79,8 @@ export function tiangongStationDescription({ state: layerState, parts }) {
       sunGroup(),
       tianheWings,
       labWings,
-      armGroup('cmm', msg('Tianhe arm (degrees)'), TIANGONG_ARMS.cmm, (a) =>
-        a.resumeArm('cmm'),
-      ),
-      armGroup('emm', msg('Wentian arm (degrees)'), TIANGONG_ARMS.emm, (a) =>
-        a.resumeArm('emm'),
-      ),
+      armGroup('cmm', msg('Tianhe arm (degrees)'), TIANGONG_ARMS.cmm),
+      armGroup('emm', msg('Wentian arm (degrees)'), TIANGONG_ARMS.emm),
     ],
     automatic: (a) => {
       a.setOverride(null);

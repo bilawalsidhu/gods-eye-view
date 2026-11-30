@@ -5,19 +5,20 @@ import inspector from 'node:inspector/promises';
 import { createTransitLayer } from './index.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import {
-  FEED_EVICT_AFTER_MS,
-  FEED_STALE_AFTER_MS,
-  MISSED_POLLS_TO_DROP,
   TRANSIT_POLL_MS,
   TRANSIT_SELECTED_OVERLAY_SOURCE_ID,
-  VEHICLE_MAX_FIX_AGE_MS,
 } from './policy.js';
 import { FLOOR_WARM_PER_POLL } from './policy.js';
 import { fleetModelFakes } from '../../testSupport/fleetModelFakes.mjs';
 import { layerPlacement } from '../../data/placementProvider.js';
 import { PLACED_WAKE_MS } from '../../data/transitMovement.js';
-import { FUTURE_STAMP_TOLERANCE_MS } from '../../data/transitPolicy.js';
-import { ORDER_REJECTS_BEFORE_RESET } from '../../data/contactPlayback.js';
+import {
+  FUTURE_STAMP_TOLERANCE_MS,
+  FEED_EVICT_AFTER_MS,
+  FEED_STALE_AFTER_MS,
+  MISSED_POLLS_TO_DROP,
+  VEHICLE_MAX_FIX_AGE_MS,
+} from '../../data/transitPolicy.js';
 
 /**
  * Fixes in these tests are AGE_MS old when they arrive, which makes the lag
@@ -2417,14 +2418,14 @@ test('a run of out-of-order fixes restarts the history instead of freezing the v
   const entry = app.vehicles()[0];
   const firstRecord = entry.record;
   // The feed's clock steps BACK: every following stamp is older than the first.
-  for (let poll = 1; poll <= ORDER_REJECTS_BEFORE_RESET; poll += 1) {
+  for (let poll = 1; poll <= 3; poll += 1) {
     app.advance(TRANSIT_POLL_MS);
     const stale = later - 60 + poll;
     serveMbta(app, () => [
       vehicle('o', 42.365, -71.06, stale, { label: `poll${poll}` }),
     ]);
     await app.layer.update();
-    if (poll < ORDER_REJECTS_BEFORE_RESET) {
+    if (poll < 3) {
       assert.equal(
         entry.record,
         firstRecord,

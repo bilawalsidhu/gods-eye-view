@@ -20,7 +20,7 @@ import { createState } from './state.js';
 export function createRocketLaunchesLayer({ services, source }) {
   if (typeof source?.getLaunches !== 'function')
     throw new TypeError('A launches source is required');
-  const state = createState({ services });
+  const state = createState();
   const parts = {};
   const context = { state, services, parts, source };
   parts.policyHelpers = createPolicyHelpers(context);

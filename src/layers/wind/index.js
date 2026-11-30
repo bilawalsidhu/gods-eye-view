@@ -146,9 +146,8 @@ export function createWindLayer({
       });
       rendering.attach();
       rendering.setOptions?.({ overlay, paused });
-      const target = nextViewer.container;
       inspectionMarker = createWindInspectionMarker({
-        container: target,
+        container: nextViewer.container,
         viewer,
       });
     },

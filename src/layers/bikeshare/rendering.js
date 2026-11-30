@@ -36,12 +36,7 @@ const BIKESHARE_SET_ID = 'bikeshare';
 export const COVERAGE_ID_PREFIX = 'city:';
 let instances = 0;
 
-export function createRendering({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+export function createRendering({ state: layerState, services, parts }) {
   const { governorRequestRender } = services.render;
   // The ground under the stations: one batched terrain request per city
   // (`resolveEllipsoidalGround`, cached), absent where none is supplied.
