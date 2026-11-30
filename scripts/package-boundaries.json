@@ -282,6 +282,7 @@
       "src/data/vesselCategoryLabels.js",
       "src/data/contextGeometry.js",
       "src/data/firmsAdapt.js",
+      "src/data/firmsCsv.js",
       "src/data/firmsLabels.js",
       "src/data/firmsIntensity.js",
       "src/geo/horizon.js",

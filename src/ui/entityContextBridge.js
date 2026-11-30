@@ -4,7 +4,7 @@ import {
   OBSCURED_CELL_DEG,
 } from '../layers/wildlifeSightings/records.js';
 import { resolvePickedContext } from '../data/pickedContext.js';
-import { destinationPoint } from '../cockpitOrbital.js';
+import { destinationPoint } from '../geoDistance.js';
 import { isStreetViewerExpanded } from './streetLevelViewerPlacement.js';
 import { CCTV_SELECTED_EVENT } from './cctvEvents.js';
 import {
