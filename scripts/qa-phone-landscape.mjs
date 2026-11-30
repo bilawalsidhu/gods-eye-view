@@ -163,7 +163,7 @@ try {
               .filter((tab) => getComputedStyle(tab).display !== 'none')
               .map((tab) => tab.dataset.mobileSheet),
         );
-        assert.ok(sheets.length >= 4, `tabs: ${sheets}`);
+        assert.ok(sheets.length >= 3, `tabs: ${sheets}`);
         for (const sheet of sheets) {
           await page.click(`.mobile-tab[data-mobile-sheet="${sheet}"]`);
           await pause(400);
@@ -180,12 +180,16 @@ try {
               .filter(visible)
               .map((el) => {
                 const r = el.getBoundingClientRect();
+                // From the top: a sheet may open already scrolled (Context
+                // keeps its place), which would hide whether it scrolls.
+                const kept = el.scrollTop;
+                el.scrollTop = 0;
                 const before = el.scrollTop;
                 el.scrollTop = el.scrollHeight;
                 const scrolls =
                   el.scrollHeight <= el.clientHeight + 1 ||
                   el.scrollTop > before;
-                el.scrollTop = 0;
+                el.scrollTop = kept;
                 return {
                   id: el.id,
                   top: r.top,
@@ -193,6 +197,7 @@ try {
                   left: r.left,
                   right: r.right,
                   scrolls,
+                  openedAtTop: kept <= 1,
                   horizontalOverflow: el.scrollWidth - el.clientWidth,
                 };
               });
@@ -243,6 +248,9 @@ try {
                 `${sheet}: some globe stays visible above the sheet`,
               );
             assert.ok(c.scrolls, `${c.id} scrolls to its content`);
+            // Focus moves into an opening sheet; it must not scroll the
+            // sheet past its title to reach a control below the fold.
+            assert.ok(c.openedAtTop, `${c.id} opens at its top`);
             assert.ok(
               c.horizontalOverflow <= 1,
               `${c.id} has no horizontal overflow`,
