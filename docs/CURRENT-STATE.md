@@ -4917,7 +4917,7 @@ A phone held sideways (the gate's short arm, in landscape orientation) gets
 the same tabs and dock, sized for the height: the tab bar is 48px, sheets cap
 their height so some globe stays above them, and Data Layers keeps its full
 height in its sheet, which scrolls (shrunk to the room left by the collapsed
-panels under it, its list ran on beneath them). The dock keeps a desktop-like
+panels under it, its list ran on beneath them). A sheet opens at its top: focus moves to its first control without scrolling the sheet down to it. The dock keeps a desktop-like
 width, at most 560px, on the centre line, and Voice Settings opens at the
 dock's width above it; the corner buttons and the Stories entry step aside
 while a sheet is open, since the sheet rises to their height. The tab bar,

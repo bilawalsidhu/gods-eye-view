@@ -348,7 +348,9 @@ export function initMobileShell({
         active === openedWith ||
         (active === body && !body.contains(openedWith))
       )
-        sheetFocusTarget(sheet)?.focus?.();
+        // Without scrolling: a short landscape sheet scrolls, and its first
+        // control may sit below the fold (Context's Suggested layers).
+        sheetFocusTarget(sheet)?.focus?.({ preventScroll: true });
     });
   };
 
