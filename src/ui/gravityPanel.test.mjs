@@ -28,21 +28,16 @@ function card(overrides = {}) {
 function mount() {
   const f = railFixture();
   f.document.createElementNS = (_ns, tag) => f.document.createElement(tag);
-  const panel = f.document.createElement('div');
-  panel.hidden = true;
-  panel.dataset.collapsedPreference = 'user';
-  panel.classList.contains = () => false;
-  panel.querySelector = () => null;
-  panel.appendChild(f.container);
-  f.container.closest = (selector) =>
-    selector === '#gravity-panel' ? panel : null;
   const calls = [];
+  const presence = [];
   const view = createGravityPanel({
     container: f.container,
     setLayerParams: (id, params) => calls.push([id, params]),
+    onPresence: (state) => presence.push(state),
   });
+  const root = f.find((node) => node.className === 'gravity-readout');
   const byText = (text) => f.find((node) => node.textContent === text);
-  return { f, panel, view, calls, byText };
+  return { f, root, view, calls, presence, byText };
 }
 
 test('the chart breaks at the mission gap and marks the shown solution', () => {
@@ -61,12 +56,18 @@ test('the chart breaks at the mission gap and marks the shown solution', () => {
   );
 });
 
-test('the card follows the layer: hidden while off, transport and display chips send params', () => {
-  const { panel, view, calls, byText } = mount();
+test('the list follows the layer: off it hides and leaves Context, transport and display chips send params', () => {
+  const { root, view, calls, presence, byText } = mount();
   view.update(null);
-  assert.equal(panel.hidden, true);
+  assert.equal(root.hidden, true);
+  assert.deepEqual(
+    presence,
+    [null],
+    'no Mass change tab while the layer is off',
+  );
   view.update(card());
-  assert.equal(panel.hidden, false);
+  assert.equal(root.hidden, false);
+  assert.deepEqual(presence.at(-1), { count: null }, 'its tab shows once on');
   assert.ok(byText('2018-07-01 – 2018-08-01'));
   assert.equal(byText('›').disabled, true, 'nothing newer than the latest');
   byText('‹').click();
@@ -106,4 +107,13 @@ test('a probed point shows its value and history, and Clear removes it', () => {
   assert.equal(group.children.length, 2);
   byText('Clear').click();
   assert.deepEqual(calls.at(-1), ['gravity', { clearProbe: true }]);
+});
+
+test('destroying the list takes its Context tab away', () => {
+  const { view, presence } = mount();
+  view.update(card());
+  view.destroy();
+  assert.equal(presence.at(-1), null);
+  view.update(card());
+  assert.equal(presence.at(-1), null, 'a destroyed list reports nothing');
 });
