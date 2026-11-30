@@ -99,6 +99,7 @@ function queuedLayer() {
   };
   return { layer, held, drawnIds };
 }
+
 /** PM2.5 rows in the PM2.5 view, nothing in the others. */
 const pm25Only = (rows) => (request) =>
   request.parameter === 'PM2.5' ? rows : [];
@@ -120,29 +121,6 @@ test('switching view clears old markers and a late answer for the old view canno
   );
   assert.equal(layer.getStats().count, 1);
   assert.equal(layer.getParams().view, 'PM2.5');
-  layer.destroy();
-});
-
-test('a late response after the view changes is dropped', async () => {
-  const { layer, release } = heldLayer({
-    regional: (request) => (request.parameter === 'PM2.5' ? 'hold' : []),
-    national: (request) =>
-      request.mode === 'aqi' ? stationRows('national') : [],
-  });
-  layer.setParams({ view: 'PM2.5' });
-  layer.enable();
-  const pendingRegional = layer.update();
-  layer.setParams({ view: 'aqi' });
-  assert.equal(await layer.update(), true);
-  release('regional', stationRows('regional'));
-  await pendingRegional;
-  assert.equal(layer.getParams().view, 'aqi');
-  assert.equal(layer.getStats().count, 1);
-  assert.deepEqual(
-    layer.getAnalystRecords().map((record) => record.provider),
-    ['national'],
-  );
-  assert.equal(layer.getRowControls().legend.length, 6);
   layer.destroy();
 });
 

@@ -1,38 +1,26 @@
 import { defineStore } from 'pinia';
 import { markRaw, shallowRef } from 'vue';
+import { createOwners } from './owners.js';
+import { presented } from './presented.js';
 
 /**
  * Cockpit content as its views render it. The Cockpit controller presents
  * which Cockpit surfaces are shown, the briefing card's pages, cycle toggle, regional news and local
  * conditions, the Contact card's readouts and weather toggle, the
  * instruments, the flight plan, the vision selector and the signal rows,
- * and publishes them
- * here; it keeps the controls' listeners.
+ * and publishes them here. Card actions return through the app's connected
+ * Cockpit owner.
  */
 export const useCockpitStore = defineStore('gev-cockpit', () => {
+  const { connect, act, detach } = createOwners();
   /** Which Cockpit surfaces are shown; null until the controller first syncs. */
-  const presence = shallowRef(null);
-
-  /** @param {?object} next A fresh presentation of the shown surfaces. */
-  function publishPresence(next) {
-    presence.value = next && markRaw(next);
-  }
+  const [presence, publishPresence] = presented();
 
   /** The presented briefing; null until the controller first presents it. */
-  const brief = shallowRef(null);
-
-  /** @param {?object} next A fresh presentation of the briefing card. */
-  function publishBrief(next) {
-    brief.value = next && markRaw(next);
-  }
+  const [brief, publishBrief] = presented();
 
   /** The presented Contact card; null until the controller first presents it. */
-  const context = shallowRef(null);
-
-  /** @param {?object} next A fresh presentation of the Contact card. */
-  function publishContext(next) {
-    context.value = next && markRaw(next);
-  }
+  const [context, publishContext] = presented();
 
   /**
    * The presented instruments; null until the first HUD update. Besides the
@@ -41,36 +29,16 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
    * starboard positive; the radar draws its look line there) and the worded
    * readout. An aircraft's look always rests (`offset: false`).
    */
-  const instruments = shallowRef(null);
-
-  /** @param {?object} next A fresh presentation of the instruments. */
-  function publishInstruments(next) {
-    instruments.value = next && markRaw(next);
-  }
+  const [instruments, publishInstruments] = presented();
 
   /** The presented flight plan and destination arrow; null until the first. */
-  const route = shallowRef(null);
-
-  /** @param {?object} next A fresh presentation of the route. */
-  function publishRoute(next) {
-    route.value = next && markRaw(next);
-  }
+  const [route, publishRoute] = presented();
 
   /** The presented vision selector; null until the first vision change. */
-  const vision = shallowRef(null);
-
-  /** @param {?object} next A fresh presentation of the vision selector. */
-  function publishVision(next) {
-    vision.value = next && markRaw(next);
-  }
+  const [vision, publishVision] = presented();
 
   /** The presented signal rows; null until the controller first presents them. */
-  const signals = shallowRef(null);
-
-  /** @param {?object[]} next A fresh presentation of the signal rows. */
-  function publishSignals(next) {
-    signals.value = next && markRaw(next);
-  }
+  const [signals, publishSignals] = presented();
 
   /**
    * The bridge radar: null outside a vessel bridge. Shape:
@@ -80,18 +48,15 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
    *    relativeCourseDeg|null, color, stale }] }` where x/y are heading-up
    * screen fractions in [-1, 1] (x right, y up) of the range circle.
    */
-  const radar = shallowRef(null);
-
-  /** @param {?object} next A fresh presentation of the bridge radar. */
-  function publishRadar(next) {
-    radar.value = next && markRaw(next);
-  }
+  const [radar, publishRadar] = presented();
 
   /**
    * The orbital view's HUD: null outside a satellite subject. Shape:
    * `{ name, classLabel, altitudeM, velocityMps|null, latitude, longitude,
    *    zoom, zoomSteps: number[], maxZoom, footprintKm|null,
-   *    sensor: { label|null, swathKm, stripFraction|null, zoom|null }|null,
+   *    sensor: { label|null, swathKm, swathApprox, reachKm|null,
+   *      reachSide: 'both'|'right'|'left'|null, reachApprox, tasked,
+   *      zoomMode|null, zoom|null }|null,
    *    transition: { active, blurPx, lockTick },
    *    look: { offset, readout, swathScale, swathKm|null,
    *      focus: { key, label }|null }, trackUp, northDeg,
@@ -109,8 +74,9 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
    * sub-satellite point in degrees, `zoom` is one of `zoomSteps` (1, 2, 4, 8,
    * and up to 128 for an imaging satellite with a known sensor: `maxZoom`) or
    * the SENSOR step's zoom between them, `sensor` is the imaging sensor's
-   * narrowest swath with the fraction of the view it spans (kept off nadir)
-   * and the zoom that frames it (null when outside 1x..maxZoom),
+   * standard-mode swath and Reach as drawn on the ground (the same off
+   * nadir) and the zoom that frames its narrowest swath (null when outside
+   * 1x..maxZoom),
    * `footprintKm` is the nadir ground width across the frame at that zoom
    * (null while the view is tilted off nadir), `transition` is a zoom step in
    * flight: `active` while the field of view moves, `blurPx` the focus-pull
@@ -125,12 +91,7 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
    * which stays north-up) and `northDeg` where north sits, in degrees
    * clockwise from the top (0 when north-up).
    */
-  const orbital = shallowRef(null);
-
-  /** @param {?object} next A fresh presentation of the orbital view HUD. */
-  function publishOrbital(next) {
-    orbital.value = next && markRaw(next);
-  }
+  const [orbital, publishOrbital] = presented();
 
   /**
    * The utility strip's measured layout: its top and height limits as CSS
@@ -153,6 +114,9 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
   }
 
   return {
+    connect,
+    act,
+    detach,
     presence,
     publishPresence,
     brief,

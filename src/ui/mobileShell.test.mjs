@@ -117,6 +117,8 @@ function fixture({
   expanded = [],
   afterPublish,
   visualViewport = null,
+  canStepBack,
+  stepBack,
 } = {}) {
   const document = new EventTarget();
   document.ids = new Map();
@@ -210,6 +212,8 @@ function fixture({
     publish,
     afterPublish,
     visualViewport,
+    canStepBack,
+    stepBack,
     matchMedia: () => media,
     MutationObserverImpl: FakeMutationObserver,
     ResizeObserverImpl: null,
@@ -270,6 +274,8 @@ test('every tab names a sheet and every sheet panel maps back to its sheet', () 
   );
   for (const [sheet, panels] of Object.entries(MOBILE_SHEET_PANELS))
     for (const panelId of panels) assert.equal(sheetForPanelId(panelId), sheet);
+  // Radio has no panel of its own: its stations show inside Context.
+  assert.equal(sheetForPanelId('radio-panel'), null);
   assert.equal(sheetForPanelId('unknown-panel'), null);
 });
 
@@ -303,13 +309,11 @@ test('sheets borrow panels and put them back exactly as they were', () => {
   // The user left Data Layers and Visual open on desktop.
   const kept = ['data-panel', 'pp-toggles'];
   const { calls, press, collapsed } = fixture({ expanded: kept });
-  press('cameras');
-  assert.equal(collapsed('cctv-panel'), false);
-  assert.equal(collapsed('street-level-panel'), false);
   press('context');
-  assert.equal(collapsed('cctv-panel'), true, 'Cameras put back on switch');
   assert.equal(collapsed('global-context-panel'), false);
-  press('context');
+  press('layers');
+  assert.equal(collapsed('global-context-panel'), true);
+  press('layers');
   for (const id of PANEL_IDS)
     assert.equal(collapsed(id), !kept.includes(id), `${id} is back as it was`);
   // Nothing a sheet does is the user's choice, persisted or shared.
@@ -363,23 +367,21 @@ test('a sheet repaints owed content of an already expanded panel before it is me
 
 test('a panel the user changes inside a sheet stays as they left it', () => {
   const { press, collapsed, document } = fixture();
-  press('cameras');
-  // The user collapses CCTV inside the sheet (their own, persisted choice).
-  document.getElementById('cctv-panel').classList.add('collapsed');
-  press('cameras');
-  assert.equal(collapsed('cctv-panel'), true, 'their collapse is kept');
-  assert.equal(
-    collapsed('street-level-panel'),
-    true,
-    'the borrowed one is put back',
-  );
+  press('layers');
+  // The user collapses Data Layers inside the sheet (their own, persisted
+  // choice).
+  document.getElementById('data-panel').classList.add('collapsed');
+  press('layers');
+  assert.equal(collapsed('data-panel'), true, 'their collapse is kept');
 
   // Expanding one in a sheet is kept too, and later sheets respect it.
+  press('context');
+  press('context');
   press('layers');
-  document.getElementById('cctv-panel').classList.remove('collapsed');
+  document.getElementById('global-context-panel').classList.remove('collapsed');
   press('more');
   press('more');
-  assert.equal(collapsed('cctv-panel'), false);
+  assert.equal(collapsed('global-context-panel'), false);
 });
 
 test('focus moves into the sheet and returns to the tab on close', () => {
@@ -403,17 +405,17 @@ test('focus moves into the sheet and returns to the tab on close', () => {
 
 test('the share link keeps the state from before the sheets', () => {
   const { shell, press, document, closedCount } = fixture({
-    expanded: ['street-level-panel'],
+    expanded: ['global-context-panel'],
   });
   assert.equal(shell.sharedCollapsed('data-panel'), undefined);
   press('layers');
   // Data Layers is open only because the sheet borrowed it.
   assert.equal(shell.sharedCollapsed('data-panel'), true);
-  assert.equal(shell.sharedCollapsed('street-level-panel'), false);
+  assert.equal(shell.sharedCollapsed('global-context-panel'), false);
   assert.equal(shell.sharedCollapsed('unrelated-panel'), undefined);
   // A user change inside the sheet is theirs to share.
-  document.getElementById('cctv-panel').classList.remove('collapsed');
-  assert.equal(shell.sharedCollapsed('cctv-panel'), false);
+  document.getElementById('pp-toggles').classList.remove('collapsed');
+  assert.equal(shell.sharedCollapsed('pp-toggles'), false);
   press('more');
   assert.equal(closedCount(), 0, 'switching sheets is not closing');
   press('more');
@@ -447,14 +449,14 @@ test('Escape closes the sheet only when nothing else took it', () => {
 
 test('share state and restores follow the preference, not layout collapse', () => {
   const { shell, press, collapsed, document } = fixture();
-  // Layout collapsed Street Level only for space; the user left it open.
-  const street = document.getElementById('street-level-panel');
-  street.classList.add('layout-auto-collapsed');
-  press('cameras');
-  assert.equal(shell.sharedCollapsed('street-level-panel'), false);
-  press('cameras');
+  // Layout collapsed Context only for space; the user left it open.
+  const context = document.getElementById('global-context-panel');
+  context.classList.add('layout-auto-collapsed');
+  press('context');
+  assert.equal(shell.sharedCollapsed('global-context-panel'), false);
+  press('context');
   assert.equal(
-    collapsed('street-level-panel'),
+    collapsed('global-context-panel'),
     false,
     'not turned into a real collapse',
   );
@@ -462,14 +464,14 @@ test('share state and restores follow the preference, not layout collapse', () =
 
 test('layout settling after a sheet opens is part of opening', () => {
   const { press, runFrames, collapsed, document } = fixture({
-    expanded: ['street-level-panel'],
+    expanded: ['global-context-panel'],
   });
-  press('cameras');
-  // A rail layout pass on the next frame collapses Street Level.
-  document.getElementById('street-level-panel').classList.add('collapsed');
+  press('context');
+  // A rail layout pass on the next frame collapses Context.
+  document.getElementById('global-context-panel').classList.add('collapsed');
   runFrames();
-  press('cameras');
-  assert.equal(collapsed('street-level-panel'), false, 'put back as it was');
+  press('context');
+  assert.equal(collapsed('global-context-panel'), false, 'put back as it was');
 });
 
 test('only taps on a tab toggle sheets', () => {
@@ -551,14 +553,13 @@ test('desktop widths never see the shell; crossing to desktop restores it', () =
     'width=device-width, initial-scale=1.0',
   );
 
-  const phone = fixture({ expanded: ['street-level-panel'] });
+  const phone = fixture({ expanded: ['global-context-panel'] });
   assert.match(phone.viewport.getAttribute('content'), /viewport-fit=cover$/);
-  phone.press('cameras');
+  phone.press('context');
   phone.resize(false);
   assert.equal(phone.shell.getSheet(), null);
   assert.equal(phone.document.body.classList.contains('mobile-shell'), false);
-  assert.equal(phone.collapsed('cctv-panel'), true);
-  assert.equal(phone.collapsed('street-level-panel'), false);
+  assert.equal(phone.collapsed('global-context-panel'), false);
   assert.equal(
     phone.viewport.getAttribute('content'),
     'width=device-width, initial-scale=1.0',
@@ -572,10 +573,10 @@ test('the shell publishes whether it is on and which sheet is open', () => {
     sheet: null,
     tabs: MOBILE_TABS,
   });
-  phone.press('cameras');
+  phone.press('context');
   assert.deepEqual(phone.views.at(-1), {
     enabled: true,
-    sheet: 'cameras',
+    sheet: 'context',
     tabs: MOBILE_TABS,
   });
   phone.resize(false);
@@ -633,8 +634,11 @@ test('the phone shell keeps the required attribution visible', () => {
   const idleCredit = rule(
     'body.mobile-shell:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view) #cesium-credits',
   );
-  // The dock (omnibar-dock.css, 56px tall) floats over the tab bar, rising
-  // over the World Timeline as the credit line does.
+  const idleUnifiedCredit = rule(
+    'body.mobile-shell:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view) #gev-credits',
+  );
+  // The dock (omnibar-dock.css, 56px tall) floats over the tab bar and the
+  // unified attribution footer band, rising over the World Timeline together.
   const floor = Number(
     /--omnibar-dock-bottom: calc\(var\(--mobile-tab-space\) \+ (\d+)px\);/.exec(
       css,
@@ -644,8 +648,17 @@ test('the phone shell keeps the required attribution visible', () => {
     css,
     /--omnibar-dock-raised: max\(calc\(var\(--omnibar-dock-bottom\) \+ var\(--world-timeline-lift, 0px\)\),/,
   );
-  // Idle: the credit line clears the dock, which clears the tab bar.
+  // Idle: unified attribution (#gev-credits) sits cleanly inside the footer
+  // band beneath the dock with Google's >=5dp bottom and >=10dp top clear
+  // space; legacy #cesium-credits clears above the dock.
   assert.ok(floor > 0);
+  assert.ok(lift(idleUnifiedCredit) >= 5);
+  assert.ok(lift(idleUnifiedCredit) + 16 + 10 <= floor);
+  assert.match(idleUnifiedCredit, /\) !important;/);
+  assert.doesNotMatch(
+    idleUnifiedCredit,
+    /display:\s*none|visibility:\s*hidden|opacity:\s*0|scale:/,
+  );
   assert.ok(lift(idleCredit) >= floor + 56 + 6);
   // It must beat the dock's :has() placements, so the offset is !important.
   assert.match(idleCredit, /\) !important;/);
@@ -663,12 +676,27 @@ test('the phone shell keeps the required attribution visible', () => {
   );
   assert.match(idleCredit, /max-width: none !important;/);
   assert.match(idleCredit, /scale: 0\.8;/);
+  // Keyboard open: unified attribution lifts above the raised Omnibar dock.
+  const keyboardCredit = rule(
+    'body.mobile-shell.mobile-keyboard-open:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view) #gev-credits',
+  );
+  assert.match(
+    keyboardCredit,
+    /bottom: calc\(var\(--omnibar-dock-raised,.+\) \+ 56px \+ 6px\) !important;/,
+  );
   // Open sheet: above everything the sheet covers, drawn above the sheets.
   const sheetCredit = rule(
     'body.mobile-shell[data-mobile-sheet]:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view) #cesium-credits',
   );
+  const sheetUnifiedCredit = rule(
+    'body.mobile-shell[data-mobile-sheet]:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view) #gev-credits',
+  );
   assert.match(
     sheetCredit,
+    /bottom: calc\(var\(--mobile-sheet-cover, 0px\) \+ 6px\) !important;/,
+  );
+  assert.match(
+    sheetUnifiedCredit,
     /bottom: calc\(var\(--mobile-sheet-cover, 0px\) \+ 6px\) !important;/,
   );
   // An open sheet puts the dock away rather than covering or crowding it.
@@ -680,6 +708,7 @@ test('the phone shell keeps the required attribution visible', () => {
     "body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack",
   );
   assert.ok(z(sheetCredit) > z(railSheet));
+  assert.ok(z(sheetUnifiedCredit) > z(railSheet));
 });
 
 function touchEvent(
@@ -892,20 +921,11 @@ test('a slow downward pull is claimed before Android native scroll takes ownersh
   shell.destroy();
 });
 
-test('on phones the News panel shows in the Context sheet only, like Weather', () => {
-  const css = readFileSync(
-    new URL('./styles/mobile-shell.css', import.meta.url),
-    'utf8',
-  );
-  // Hidden by id: the rail's own `#news-panel:not(.collapsed)` rule outranks
-  // the generic `#right-context-rail > *` hiding rule.
-  assert.match(
-    css,
-    /body\.mobile-shell #right-context-rail > #news-panel,\n[^{}]*\{\s*display: none;/,
-  );
-  assert.match(
-    css,
-    /body\.mobile-shell\[data-mobile-sheet='context'\]\s+#right-context-rail\s+> #news-panel:not\(\[hidden\]\),/,
+test('the phone tab bar routes Space Missions through Context', () => {
+  assert.equal(sheetForPanelId('space-missions-panel'), null);
+  assert.deepEqual(
+    MOBILE_TABS.map((tab) => tab.sheet),
+    ['layers', 'context', 'more'],
   );
 });
 
@@ -950,5 +970,34 @@ test('a phone keyboard lifts the dock by the height it covers', () => {
     assert.equal(inset(), undefined);
   } finally {
     globalThis.innerHeight = innerHeight;
+  }
+});
+
+// The phone's back gesture on the Context sheet: a swipe across it steps back
+// through the cards opened from a card, even scrolled down; without a card
+// to return to, the swipe stays the page's.
+test('a rightward swipe on the Context sheet steps back to the previous card', () => {
+  for (const [history, scrolledTop, expected] of [
+    [true, 0, 1],
+    [true, 60, 1],
+    [false, 0, 0],
+  ]) {
+    let steps = 0;
+    const { document, shell, press } = fixture({
+      canStepBack: () => history,
+      stepBack: () => {
+        steps += 1;
+      },
+    });
+    press('context');
+    const panel = document.getElementById('global-context-panel');
+    document.getElementById('right-context-rail').scrollTop = scrolledTop;
+    touchEvent(document, 'touchstart', panel);
+    const move = touchEvent(document, 'touchmove', panel, { x: 90, y: 14 });
+    assert.equal(move.defaultPrevented, history);
+    touchEvent(document, 'touchend', panel, { x: 90, y: 14 });
+    assert.equal(steps, expected);
+    assert.equal(shell.getSheet(), 'context', 'the sheet stays open');
+    shell.destroy();
   }
 });

@@ -5,7 +5,7 @@ import {
 } from './roadModes.js';
 import { FLOW_BUCKET_COLORS } from './policy.js';
 
-export function createState({ services, source }) {
+export function createState({ source }) {
   const layerState = {};
   /** The host's offered road sources (createTrafficSource `roadModes`). */
   layerState._roadModes = normalizeRoadModes(source?.roadModes);

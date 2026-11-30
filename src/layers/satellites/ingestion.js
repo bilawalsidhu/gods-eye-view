@@ -249,10 +249,11 @@ export function createIngestion({
           `[Data:Satellites] Loaded ${results.map((r) => `${r.tag}:${r.entries.length}`).join(' ')}`,
         );
 
-        // CelesTrak outage guard (H3): if EVERY group failed, bail BEFORE clearing.
-        // Wiping the collection + catalog here would blank every satellite while
-        // the chip still read "just now". Keep the existing (stale) catalog on
-        // screen and surface the outage instead — do NOT stamp _lastUpdate.
+        // CelesTrak outage guard: if EVERY group failed, bail BEFORE clearing.
+        // Wiping the collection + catalog here would blank every satellite
+        // while the chip still read "just now". Keep the existing (stale)
+        // catalog on screen and surface the outage instead — do NOT stamp
+        // _lastUpdate.
         if (results.every((r) => !r.ok)) {
           // English data (stats reach the voice tools); the panel translates it.
           layerState._lastError = msg('CelesTrak unreachable');

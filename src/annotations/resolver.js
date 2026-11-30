@@ -13,6 +13,7 @@ import {
   pointInPolygon,
   nearestPointOnLines,
 } from '../sources/featureGeometry.js';
+import { approxDistanceKm } from '../data/approxDistance.js';
 import { defaultGeospatial } from '../search/defaults.js';
 import { lookupNeighborhoodRing } from '../data/neighborhoodPolygons.js';
 import {
@@ -46,6 +47,7 @@ import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { isPickedWorldPosition } from '../data/scenePick.js';
 import { heightsOf } from '../queries/heights.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
+import { wrapLongitude } from '../geo/vector.js';
 import { canvasOf, findCamera, findQuery } from '../render/rendererOf.js';
 
 /** Prepare only local dateline outlines for planar admission and centering. */
@@ -364,7 +366,7 @@ export function createAnnotationResolver({
             let geocodeFar = source !== 'geocode';
             if (
               source === 'geocode' &&
-              approximateDistanceM(center.lat, center.lon, lat, lon) / 1000 >
+              approxDistanceKm(center.lat, center.lon, lat, lon) >
                 MIN_DRIFT_FLOOR_KM
             ) {
               geocodeFar = true;
@@ -471,8 +473,7 @@ export function createAnnotationResolver({
     const vpGate = viewportProximity(viewer);
     const gateDrift = (gLat, gLon) => {
       if (!vpGate) return null; // no camera info → pass
-      const driftKm =
-        approximateDistanceM(vpGate.lat, vpGate.lon, gLat, gLon) / 1000;
+      const driftKm = approxDistanceKm(vpGate.lat, vpGate.lon, gLat, gLon);
       const limitKm = Math.max(
         VIEWPORT_DRIFT_FACTOR * vpGate.radiusKm,
         MIN_DRIFT_FLOOR_KM,
@@ -524,7 +525,7 @@ export function createAnnotationResolver({
         : typedScope;
     // Point-like targets (monuments/statues/memorials/…) resolve POINT-FIRST: only an
     // (almost) exactly-named, monument-scale polygon may replace the point; a nearby polygon
-    // sharing locality words must not (docs/field-test-rootcause-2026-06-30.md §1).
+    // sharing locality words must not.
     const pointLike = isPointLikeTarget(
       target,
       entityKind,
@@ -569,8 +570,7 @@ export function createAnnotationResolver({
       // dressing itself in a range-sized ring. Range-scale geometry deliberately
       // BYPASSES the compound/building scope caps and the centroid drift bound
       // below: the region IS the asked scope ("outline the Alps"), the 60 km²
-      // compound cap is for campuses (the meadow bug,
-      // docs/voice-engine-evaluation-2026-07-23.md §3), and a continental ring's
+      // compound cap is for campuses, and a continental ring's
       // centroid legitimately sits far from any anchor. Admin and street scopes
       // are excluded — "Texas" must keep resolving as an admin boundary.
       if (!isAdmin && scope !== 'street' && !around) {
@@ -659,7 +659,7 @@ export function createAnnotationResolver({
         // FIRST: a bundled neighborhood polygon (reliable, deterministic, OFFLINE — no live
         // Overpass). Covered neighborhoods (e.g. SF: Chinatown/Marina/Mission/Presidio)
         // resolve here instantly to a REAL boundary, sidestepping the slow/flaky live-Overpass
-        // path that times out and falls back to points (see docs/field-test-2-analysis.md).
+        // path that times out and falls back to points.
         const ext = await lookupNeighborhoodRing(lat, lon, matchName);
         signal?.throwIfAborted();
         if (ext) {
@@ -768,9 +768,8 @@ export function createAnnotationResolver({
         // primary footprint above returns the BUILDING (the dome) or null — neither is the grounds. The
         // real enclosing polygon (e.g. "Capitol Square", leisure=park) IS in OSM but only surfaces via a
         // radius sweep for NAMED non-building polygons, taking the SMALLEST that geometrically contains
-        // the point (research docs/compound-containment-research.md §1.4–1.5). So when a grounds-like
-        // query produced a building or no polygon, prefer that REAL enclosing outline; fall to a
-        // synthesized disc only when OSM DEFINITIVELY has none.
+        // the point. So when a grounds-like query produced a building or no polygon, prefer that REAL
+        // enclosing outline; fall to a synthesized disc only when OSM DEFINITIVELY has none.
         if (groundsLike && (fp === null || fp?.kind === 'building')) {
           const area = await fetchEnclosingArea(lat, lon, signal, matchName);
           if (isUnavailableCapability(area)) return area;
@@ -852,7 +851,7 @@ export function createAnnotationResolver({
         frame.reference !== null &&
         (centroid.lon < -180 || centroid.lon >= 180)
       )
-        centroid.lon = ((((centroid.lon + 180) % 360) + 360) % 360) - 180;
+        centroid.lon = wrapLongitude(centroid.lon);
       // Same drift bound as the anchor gate: a polygon whose centroid would drag a good
       // anchor out of plausibility is the wrong feature — drop it, keep the point.
       if (
@@ -1552,10 +1551,9 @@ export function createAnnotationResolver({
     // of pivots.
     let transient = false;
     for (const cand of scored.slice(0, 4)) {
-      // Client budget must OUTLAST the QL timeout (25 s) + proxy transit: aborting at
-      // 16 s turned finishable region pivots (Sicilia's dense coastline) into permanent
-      // "transients" — every retry died the same death (field test 2026-07-23). The
-      // outline is progressive, so a long budget blocks nothing; repeats are disk-cached.
+      // Client budget must outlast the QL timeout (25 s) plus proxy transit, or
+      // dense regions abort on every retry. Outlines are progressive and
+      // disk-cached, so a long budget blocks nothing.
       const relEls = await featureSource.getAreaGeometry(cand.el.id, {
         signal: signal,
       });
@@ -1830,7 +1828,7 @@ export function createAnnotationResolver({
    * leisure=park). OSM has no deterministic "parent polygon" call and the canonical
    * compound name is rarely what the user utters ("grounds", not "Capitol Square"),
    * so SELECTION is by containment → smallest area, with a name-match only as a
-   * tiebreak BONUS (never a filter). See docs/compound-containment-research.md §1.4–1.5.
+   * tiebreak BONUS (never a filter).
    *
    * Modeled on fetchLocalMonument: a 12 s fail-fast (an enrichment, not worth blocking
    * narration — and narration no longer waits on it since outlines went progressive, so
@@ -2233,6 +2231,10 @@ export function createAnnotationResolver({
     }
   }
 
+  function recoveryCenter(viewer) {
+    return pickWorldFromScreen(viewer, 0.5, 0.5) || viewportProximity(viewer);
+  }
+
   /**
    * View-biased Places recovery for a NAME whose geocode missed or landed implausibly
    * far from what the user is looking at — the searchAndFlyTo twin of the recovery
@@ -2249,14 +2251,12 @@ export function createAnnotationResolver({
     geocoded = null,
     signal = undefined,
     placeSearch = defaultGeospatial,
+    center = recoveryCenter(viewer),
   ) {
-    const center =
-      pickWorldFromScreen(viewer, 0.5, 0.5) || viewportProximity(viewer);
     if (!center) return null;
     const geocodeFar =
       !geocoded ||
-      approximateDistanceM(center.lat, center.lon, geocoded.lat, geocoded.lon) /
-        1000 >
+      approxDistanceKm(center.lat, center.lon, geocoded.lat, geocoded.lon) >
         MIN_DRIFT_FLOOR_KM;
     if (!geocodeFar) return null;
     const hit = await placesTextSearch(
@@ -2487,6 +2487,7 @@ export function createAnnotationResolver({
     isGroundsLikeAsk,
     selectFootprint,
     viewportBias,
+    recoveryCenter,
     placesNearViewRecovery,
     resolveRegionRingForQuery,
     // Scene helpers, not resolution: the manual draw tool turns a click into a

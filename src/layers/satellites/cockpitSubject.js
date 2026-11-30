@@ -12,7 +12,7 @@ import { ISS_NORAD } from './policy.js';
 import { trackedStation } from './stationModels.js';
 
 /** The layer id a satellite subject carries through Cockpit events and state. */
-export const SATELLITE_COCKPIT_LAYER_ID = 'satellites';
+const SATELLITE_COCKPIT_LAYER_ID = 'satellites';
 
 /**
  * While the Cockpit rides a satellite, every other orbit ring draws at this
@@ -20,6 +20,9 @@ export const SATELLITE_COCKPIT_LAYER_ID = 'satellites';
  * with the nadir picture.
  */
 export const COCKPIT_ORBIT_DIM_FACTOR = 0.3;
+
+/** The most sub-satellite points one ground-track request returns. */
+export const GROUND_TRACK_MAX_POINTS = 512;
 
 /**
  * Who and what a catalog entry is: class, COSPAR id, TLE, owner, operator.
@@ -103,7 +106,7 @@ export function satelliteCockpitInfo(noradId, sat, fix) {
     // 'probes'|'debris'.
     satelliteClass: identity.satelliteClass,
     // Whether its class may be ridden in the orbital view (debris may not);
-    // the Cockpit's entry gate reads it (orbitEntryAllowed).
+    // the Cockpit's entry gate reads it (entryAllowed).
     enterable: satelliteClassEnterable(identity.satelliteClass),
     // International designator, e.g. '1998-067A'.
     cosparId: identity.cosparId,
@@ -216,6 +219,26 @@ export function createCockpitSubject({ state: layerState, parts }) {
 
   const methods = {
     /**
+     * Whether a satellite in the catalog can be ridden in the orbital view:
+     * its class decides (debris never is). Asked before it is tracked, so a
+     * card offers the orbital view only where entry would follow.
+     * @param {string|number} noradId
+     * @returns {boolean} False for a satellite the catalog does not hold.
+     */
+    cockpitEnterable(noradId) {
+      const id = parts.tracking._normalizeTrackedNorad(noradId);
+      const sat = id === null ? null : layerState._catalog.get(id);
+      if (!sat) return false;
+      // Read as satelliteIdentity reads it, without keeping it: the catalog's
+      // records may still refine the class before the satellite is ridden.
+      return satelliteClassEnterable(
+        sat.cockpitIdentity?.satelliteClass ||
+          sat.satelliteClass ||
+          classifySatellite({ noradId: id, name: sat.name, group: sat.group }),
+      );
+    },
+
+    /**
      * The tracked satellite as Cockpit subject info, from the same per-frame
      * SGP4 sample the dot and the follow camera use.
      * @returns {{kind: 'satellite', layerId: 'satellites', id: string,
@@ -252,12 +275,59 @@ export function createCockpitSubject({ state: layerState, parts }) {
       if (!layerState._enabled || layerState._trackedNorad === null)
         return null;
       if (!parts.tracking._getTrackedFramePosition()) return null;
+      layerState._trackedCameraReadFrame = parts.rendering._drawnFrameNumber();
       const { x, y, z } = layerState._trackedFrameCartesian;
       const out = result ?? {};
       out.x = x;
       out.y = y;
       out.z = z;
       return out;
+    },
+
+    /**
+     * The tracked satellite's ground track: its sub-satellite points from
+     * `fromMs` to `toMs` every `stepMs`, propagated as the dot is (SGP4, so
+     * the Earth turning under the orbit is in it). The Cockpit draws the
+     * imaging sensor's Swath and Reach along it. At most
+     * GROUND_TRACK_MAX_POINTS; a time SGP4 cannot propagate (a decayed
+     * orbit) is left out, so the points may be fewer than the steps, and
+     * each carries its time to show where.
+     * @param {{fromMs: number, toMs: number, stepMs: number}} window Epoch ms.
+     * @returns {Array<{latitude: number, longitude: number, atMs: number}>|null}
+     *   Null while the layer is off, nothing is tracked or the window is not
+     *   a range.
+     */
+    getCockpitGroundTrack({ fromMs, toMs, stepMs } = {}) {
+      if (!layerState._enabled || layerState._trackedNorad === null)
+        return null;
+      const sat = layerState._catalog.get(layerState._trackedNorad);
+      if (!sat?.satrec) return null;
+      if (
+        ![fromMs, toMs, stepMs].every(Number.isFinite) ||
+        stepMs <= 0 ||
+        toMs < fromMs
+      )
+        return null;
+      const count = Math.min(
+        GROUND_TRACK_MAX_POINTS,
+        Math.floor((toMs - fromMs) / stepMs) + 1,
+      );
+      const points = [];
+      for (let i = 0; i < count; i += 1) {
+        const atMs = fromMs + i * stepMs;
+        const pos = parts.orbits.propagatePosition(sat.satrec, new Date(atMs));
+        if (
+          pos &&
+          Number.isFinite(pos.latitude) &&
+          Number.isFinite(pos.longitude)
+        )
+          points.push({
+            latitude: pos.latitude,
+            longitude: pos.longitude,
+            atMs,
+          });
+      }
+      return points;
     },
 
     /**

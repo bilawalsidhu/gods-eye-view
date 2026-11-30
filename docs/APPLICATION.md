@@ -190,10 +190,10 @@ renderer answers no `surface` or `tiles` height; `now` still answers
 
 The app reaches private Cesium fields only through
 `src/render/cesium/internals.js`, one named helper per field (the main and
-offscreen pick views, a billboard's collection, a cluster's point collection,
-the widget's render-loop latch, the WebGL context and whether a camera flight
-is under way). `internals.test.mjs` fails when the installed Cesium stops
-declaring one of them, and when a private field is reached anywhere else.
+offscreen pick views, the widget's render-loop latch, the WebGL context and
+whether a camera flight is under way). `internals.test.mjs` fails when the
+installed Cesium stops declaring one of them, and when a private field is
+reached anywhere else.
 Imagery that rations its tile requests states the policy as a hook with
 `withTileRequestHook(provider, { requestImage, credit })` from
 `src/render/cesium/tileRequests.js`, which leaves the provider untouched.
@@ -426,7 +426,9 @@ their `this`; one that throws or returns a promise is treated as having
 failed. What a method returns may carry getters: one that throws when read
 makes a candidate none, a frame malformed (the view ends) and a HUD view keep
 the last; a worded member (labels, entry face, look) that throws keeps its
-last good words. An entry face's `icon` is a Material Symbols name whose glyph
+last good words. The entry face is what the subject's card in Context shows
+on its lead button while entry would ride that item (`src/ui/rideFace.js`).
+An entry face's `icon` is a Material Symbols name whose glyph
 the application's page must load (GEV's own `index.html` loads a subset, its
 `icon_names`); a glyph the page does not load renders as its name.
 

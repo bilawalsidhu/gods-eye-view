@@ -1,6 +1,7 @@
 import { installationClassLabel, installationTitle } from './classLabel.js';
 import { t } from '../../i18n/index.js';
 import { LAYER_ID, MAX_RENDERED, COLOR_BY_CLASS } from './policy.js';
+import { colorFor as classColor, installationSourceLabel } from './model.js';
 import { entityRecord } from '../../data/entityRecords.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { drawOf, findGlobe } from '../../render/rendererOf.js';
@@ -42,7 +43,7 @@ export function createRendering({
 
   /** A record's class colour with alpha `alpha`, as the draw port takes it. */
   function colorFor(record, alpha = null) {
-    const [r, g, b, a] = parts.model.colorFor(record);
+    const [r, g, b, a] = classColor(record);
     return [r, g, b, alpha ?? a];
   }
 
@@ -247,15 +248,9 @@ export function createRendering({
   }
 
   /**
-   * The records that get drawn this paint: the nearest `MAX_RENDERED`, plus
-   * the selected one when it falls outside that window.
-   *
-   * Context navigation walks the FULL nearby cohort, which is not bounded by the
-   * render cap, so selecting item 701+ used to produce no marker at all — the
-   * camera flew, the lookup returned null, and the selection was silently dropped
-   * on the floor, leaving the Context subject stale so NEXT offered the same
-   * installation forever. One extra marker keeps every cohort item selectable
-   * and the cohort count honest.
+   * The records that get drawn this paint: the nearest `MAX_RENDERED`, plus the
+   * selected one beyond the cap: Context navigation walks the whole cohort, and
+   * every item must stay selectable.
    * @returns {Array<object>} Records to render this paint.
    */
 
@@ -295,7 +290,7 @@ export function createRendering({
       }
     }
     // Post-moveEnd debounced fetches commit after the camera settles; the
-    // rebuilt markers need one frame in idle mode. (perf wave 2 fix)
+    // rebuilt markers need one frame in idle mode.
     governorRequestRender('installations-render');
     const records = renderableRecords();
     const keys = new Map(
@@ -383,7 +378,7 @@ export function createRendering({
           record.kind === 'place_candidate'
             ? 'Military Site Search Candidates'
             : 'Mapped Military Installations',
-        source: parts.model.installationSourceLabel(record),
+        source: installationSourceLabel(record),
         label: record.name,
         latitude: record.latitude,
         longitude: record.longitude,
@@ -421,8 +416,7 @@ export function createRendering({
    * `resolveGroundFloorCellsBounded` gives up after FLOOR_RESOLVE_DEADLINE_MS so
    * a cold DEM can never hold the dots hostage — but the resolve keeps running
    * and lands seconds later, and without this the records it covers stay pinned
-   * at ellipsoid height 0, sitting visibly under the 3D tiles (owner playtest
-   * 2026-08-18: "orange dots at the bottom").
+   * at ellipsoid height 0, under the 3D tiles.
    *
    * This is the render -> warm -> re-render chain FIRMS already uses, with one
    * difference the installations path forces: the trigger is whether a cell that
