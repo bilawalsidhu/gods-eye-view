@@ -394,6 +394,7 @@ test('selected-card nearby rows open a cable at the point used for its distance'
     nearbyEntities(layers, { layerId, ...here }).same[0],
     nearbyForLayer(layers, layer, here).items[0],
     nearbyForLayer(layers, layer, here, { query: 'example' }).items[0],
+    nearbyForLayer(layers, layer, here, { radiusKm: 25, beyond: 10 }).items[0],
   ];
   assert.deepEqual(
     rows.map((row) => [
@@ -408,6 +409,36 @@ test('selected-card nearby rows open a cable at the point used for its distance'
     const { lat, lon } = describeEntity(layers, row.identity);
     assert.deepEqual({ lat, lon }, here);
   }
+});
+
+test('Street Level Nearby retains drawn sequences while listing loaded photos beyond the radius', () => {
+  const layerId = 'street-level';
+  const here = { lat: 0, lon: 0 };
+  const photo = { id: 'mapillary:1', lat: 0, lon: 1 };
+  const sequence = {
+    id: 'near:mapillary:sample',
+    lat: 0,
+    lon: 0.01,
+    providerId: 'mapillary',
+    sequenceId: 'drawn',
+  };
+  const layers = manager({ [layerId]: { records: [photo] } });
+  const layer = layers.layers.get(layerId);
+  layer.module.getRecordsNear = () => [photo, sequence];
+
+  const group = nearbyForLayer(layers, layer, here, {
+    radiusKm: 25,
+    beyond: 10,
+  });
+  assert.equal(group.count, 1);
+  assert.deepEqual(
+    group.items.map(({ key }) => key),
+    ['street-level:near:mapillary:drawn'],
+  );
+  assert.deepEqual(
+    group.beyond.map(({ identity }) => identity.id),
+    [photo.id],
+  );
 });
 
 test('a rounded GeoJSON pick stays on its selected part when the card refreshes', () => {

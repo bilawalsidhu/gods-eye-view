@@ -1,13 +1,12 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
 import { focusedRow, replacementRow } from '../../cardFocus.js';
 import { storeToRefs } from 'pinia';
 import { contextNeedle, contextSearchText, matchesMissionSearch } from '../../contextSearch.js';
 import { formatNumber, getLocale, t, tn } from '../../../i18n/index.js';
 import { nearestCity } from '../../../data/wikidataCities.js';
 import { weatherPoint } from '../../viewWeather.js';
-import { INSPECTOR_PULSE_MS, sayWords, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
-import { useOmnibarStore } from '../../stores/omnibar.js';
+import { INSPECTOR_PULSE_MS, LIST_BEYOND_ROWS, LIST_ROWS, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
 import { revealDataLayers, usePanelChromeStore } from '../../stores/panelChrome.js';
 import { PANEL_LABEL_KEYS, layerSourceText, shownLayerName } from '../../layerNames.js';
 import { translateFeedError, translateStatusMessage } from '../../statusText.js';
@@ -16,7 +15,6 @@ import { missionSitePin, placeIdentity, viewPin, viewPlaceName } from '../../pla
 import { overheadRangeKm } from '../../contextRadius.js';
 import { weatherFacts, weatherLook } from '../../spotConditions.js';
 import { clockLine, contextAgeText, dayLengthMinutes, utcClock } from '../../contextTime.js';
-import { approximatePosition, distanceText } from '../../distanceText.js';
 import { suggestLayers } from '../../layerSuggestions.js';
 import { FIELD_ICONS, fieldReading } from '../../fieldReading.js';
 import { useLayerFinderStore } from '../../stores/layerFinder.js';
@@ -24,7 +22,7 @@ import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import EntityMark from './EntityMark.vue';
 import ContextRadius from './ContextRadius.vue';
-import NearbyLists from './NearbyLists.vue';
+import LayerCard from './LayerCard.vue';
 import ContextBreakdownBar from './ContextBreakdownBar.vue';
 import ContextSummary from './ContextSummary.vue';
 import FieldPill from './FieldPill.vue';
@@ -192,30 +190,6 @@ const layerById = computed(() => Object.fromEntries(liveLayers.value.map((layer)
 // A feed in trouble keeps its line, Space Missions' index included.
 const problems = computed(() => layerRows.value.filter((layer) => layer.problem));
 const anyOn = computed(() => inspectorHasLayers(store.inspectorRows, missions.enabled));
-// The local Inspect view uses the same explicit switch as Data Layers.
-const omnibar = useOmnibarStore();
-const flightsOff = computed(() => store.inspectorRows.some(row => row.id === 'flights' && !row.enabled && !row.stats?.sourceUnavailable));
-const showFlightsOff = computed(() => flightsOff.value && omnibar.controls?.setLayer && !store.card && !contextNeedle.value && !globeView.value && view.value?.center && view.value.groundFootprint !== false);
-const enablingFlights = ref(false);
-const flightsEnableFailed = ref(false);
-watch(showFlightsOff, () => { flightsEnableFailed.value = false; });
-async function turnOnFlights(event) {
-  if (enablingFlights.value || !showFlightsOff.value) return;
-  const button = event.currentTarget;
-  const focused = button === doc.activeElement;
-  enablingFlights.value = true;
-  flightsEnableFailed.value = false;
-  try {
-    flightsEnableFailed.value = (await omnibar.controls.setLayer('flights', true)) === false;
-  } catch {
-    flightsEnableFailed.value = true;
-  } finally {
-    enablingFlights.value = false;
-  }
-  await nextTick();
-  if (focused && !button.isConnected && doc.activeElement === doc.body) viewBox.value?.focus({ preventScroll: true });
-}
-
 // Layers with a point reading show its value at the centre of the view.
 // Air Quality also has station records that belong in Nearby.
 const valueTiles = computed(() => {
@@ -255,7 +229,7 @@ const hasReading = (reading) => Boolean(reading && !reading.empty && !reading.fa
 const readingById = computed(() => Object.fromEntries(valueTiles.value.filter(hasReading).map((tile) => [tile.id, tile])));
 const localTiles = computed(() =>
   globeView.value ? [] : tiles.value.map((tile) => {
-    const reading = readingById.value[tile.id];
+    const reading = contextNeedle.value ? null : readingById.value[tile.id];
     return reading ? { ...tile, reading, tone: reading.tone, toneText: reading.toneText } : tile;
   }),
 );
@@ -273,7 +247,7 @@ const countLine = (tile) =>
 // What a layer says of itself in Context (getContextSummary): its items by
 // legend band, the ones worth a look, and its coverage.
 const summaries = computed(() => {
-  if (!store.inspector.shown || (globeView.value && contextNeedle.value)) return {};
+  if (!store.inspector.shown || contextNeedle.value) return {};
   void tick.value;
   void view.value;
   void store.layerRevision;
@@ -297,14 +271,6 @@ const summaries = computed(() => {
       return summary && typeof summary === 'object' ? [[layer.id, summary]] : [];
     }),
   );
-});
-// Zoomed in, show the layer's sampled bands even when there are no worst readings.
-const localSummaries = computed(() => {
-  if (globeView.value || contextNeedle.value) return [];
-  return liveLayers.value.filter(({ id }) => {
-    const summary = summaries.value[id];
-    return !supportsLocalScopes(id) && (summary?.items?.length || summary?.bands?.some(band => band.count > 0));
-  });
 });
 // A summary row opens where it is: an item's own card, or the spot itself,
 // flying there as Nearby's rows do.
@@ -350,7 +316,7 @@ function readGroups(query) {
   // Search uses the viewport; browsing uses the enabled layers’ local scopes.
   const groups = query
     ? store.inView({ perLayer: 12, query, breakdown: true, includeEmpty: true, includeDrawnCoverage: true, viewport: true, excludeLayers: excluded })
-    : store.inspectorGroups(ids);
+    : store.inspectorGroups(ids, { list: true });
   const center = view.value?.center;
   const satellites = !query && !globeView.value && satellitesOn.value && center
     ? store.nearbyLayers(center.lat, center.lon, {
@@ -358,7 +324,8 @@ function readGroups(query) {
       overheadRange: true,
       radiusKm: overheadRangeKm.value,
       breakdown: true,
-      limit: 3,
+      limit: LIST_ROWS,
+      beyond: LIST_BEYOND_ROWS,
     })
     : [];
   return [...groups, ...satellites].map(group => ({
@@ -371,8 +338,6 @@ const lists = computed(() => contextNeedle.value ? readGroups(contextNeedle.valu
 const globeGroups = computed(() => Object.fromEntries(lists.value.map(group => [group.layerId, group])));
 const displayedByLayer = computed(() => new Map(displayedGroups.value.map(group => [group.layerId, group])));
 const inlineGroup = group => !contextNeedle.value && supportsLocalScopes(group.layerId);
-const overheadRows = computed(() => lists.value.filter(group => group.scope === 'overhead'));
-const closestRows = computed(() => lists.value.filter(group => group.scope === 'closest' && !inlineGroup(group)));
 const scopeLabel = (scope) => inspectorScopeLabel(scope, overheadRangeKm.value);
 function tileScopeLabel(tile) {
   if (tile.scope !== 'total' && (tile.readFailed || tile.loading || (!tile.count && ['unavailable', 'loading'].includes(tile.tone)))) return '';
@@ -385,26 +350,9 @@ function tileScopeLabel(tile) {
   }
   return scope;
 }
-const localTileGroups = computed(() => {
-  const items = [];
-  const closest = [];
-  const empty = [];
-  for (const tile of localTiles.value) {
-    if (tile.scope === 'closest') closest.push(tile);
-    else if (tile.scope === 'none' && tile.count === 0 && !tile.reading && !countStatus(tile)) empty.push(tile);
-    else items.push(tile);
-  }
-  if (!closest.length) return [{ key: 'items', tiles: localTiles.value }].filter(group => group.tiles.length);
-  return [{ key: 'items', tiles: items }, { key: 'closest', tiles: closest }, { key: 'empty', tiles: empty }].filter(group => group.tiles.length);
-});
-const layerTileHeading = computed(() =>
-  globeView.value || localTileGroups.value[0]?.tiles.some(tile => ['nearby', 'overhead'].includes(tile.scope))
-    ? t('Layers')
-    : t('In view')
-);
-const scopeRank = (tile) => tile.scope === 'none' ? 2 : tile.scope === 'closest' ? 1 : 0;
+// Items in range, then rows only past the range, then empty layers.
+const scopeRank = (tile) => tile.scope === 'closest' || (tile.scope === 'none' && tile.list?.beyond?.length) ? 1 : tile.scope === 'none' ? 2 : 0;
 const tileOrder = (a, b) => scopeRank(a) - scopeRank(b) || (b.count ?? -1) - (a.count ?? -1);
-const visibleRows = computed(() => lists.value.filter(group => group.inView && !inlineGroup(group)));
 const tiles = computed(() => {
   if (!store.inspector.shown) return [];
   if (globeView.value)
@@ -456,6 +404,7 @@ const tiles = computed(() => {
     inView: list.inView,
     scope: list.scope,
     group: inlineGroup(list) ? list : null,
+    list,
     loading: list.loading,
     readFailed: list.readFailed,
     // Still loading with nothing in: … rather than 0.
@@ -473,8 +422,8 @@ const countStatus = (tile) => {
   return tile.statusText || '';
 };
 const countText = (tile) => countStatus(tile) || (tile.count === null ? '…' : formatNumber(tile.count));
-// At globe view, under each layer's block: the three of its items nearest
-// the centre of the view on the visible hemisphere, to pick from when the
+// At globe view, under each layer's card: a page of its items nearest the
+// centre of the view on the visible hemisphere, to pick from when the
 // globe's icons are too small to click. At this height the Inspector uses
 // the visible hemisphere, while the omnibar uses the viewport bounds.
 const globeTiles = computed(() => {
@@ -483,6 +432,55 @@ const globeTiles = computed(() => {
     ? tiles.value.filter((tile) => globeGroups.value[tile.id]?.items.length)
     : tiles.value;
 });
+// Every items layer as one card, at every zoom: its count and what the
+// count covers, the bar, then its items nearest first. Below globe the list
+// carries on past the range ("Beyond the view") so it never dead-ends; a
+// count read only for the view's window says the list stops there. A
+// layer whose reading leads (Air Quality) keeps its compact tile.
+const readingTiles = computed(() => localTiles.value.filter((tile) => tile.reading));
+const layerCards = computed(() => {
+  const shown = globeView.value ? globeTiles.value : localTiles.value.filter((tile) => !tile.reading);
+  return shown.map((tile) => {
+    const list = globeView.value ? globeGroups.value[tile.id] : tile.list;
+    // The closest fallback is an empty range with rows past it.
+    const fallback = list?.scope === 'closest';
+    const rows = fallback ? [] : (list?.items ?? []);
+    const count = fallback ? 0 : tile.count;
+    const overhead = tile.scope === 'overhead';
+    const listed = (list?.scope === 'view' || overhead) && Number.isFinite(count) ? Math.max(0, count - rows.length) : 0;
+    const beyond = globeView.value || listed ? [] : fallback ? list.items : (list?.beyond ?? []);
+    const card = { ...tile, count, scope: fallback ? 'none' : tile.scope };
+    return {
+      ...tile,
+      headline: summaries.value[tile.id]?.headline || (tile.state ?? countText(card)),
+      stateWord: !summaries.value[tile.id]?.headline && tile.state == null && Boolean(countStatus(card)),
+      scopeText: fallback || card.scope === 'none' ? (rows.length || beyond.length ? scopeLabel('view') : tileScopeLabel(card)) : tileScopeLabel(card),
+      rows,
+      beyond,
+      more: listed,
+      divider: overhead ? t('Beyond {n} km', { n: formatNumber(overheadRangeKm.value) }) : t('Beyond the view'),
+      end: !globeView.value && store.isViewLoaded(tile.id) && rows.length + beyond.length ? t('Only what is loaded for this view is listed') : '',
+      rowsLabel: globeView.value ? t('Nearest to the view centre') : '',
+    };
+  });
+});
+// A layer with a summary but no card (a field: GNSS) lists its bands below.
+const fieldSummaries = computed(() => {
+  if (globeView.value || contextNeedle.value) return [];
+  const carded = new Set([...layerCards.value, ...readingTiles.value].map(({ id }) => id));
+  return liveLayers.value.filter(({ id }) => {
+    const summary = summaries.value[id];
+    return !carded.has(id) && (summary?.items?.length || summary?.bands?.some((band) => band.count > 0));
+  });
+});
+// A list moves to page one when the view it is measured from settles
+// somewhere new, or the overhead range changes.
+const listPageKey = computed(() => {
+  const at = view.value?.center;
+  return at ? `${at.lat.toFixed(2)},${at.lon.toFixed(2)},${Math.round(view.value.heightM ?? 0)},${overheadRangeKm.value},${contextNeedle.value}` : contextNeedle.value;
+});
+// With three or more layers on, the cards start folded to their head and bar.
+const collapseCards = computed(() => layerCards.value.length >= 3);
 // Own row focus in the view so it survives a switch between list layouts.
 const viewBox = ref(null);
 function selectRow(item, event) {
@@ -502,6 +500,9 @@ onBeforeUpdate(() => {
   awaitingRow = null;
   if (!active || !viewBox.value?.contains(active)) return;
   heldFocus = focusedRow(viewBox.value, active);
+  if (!heldFocus && active.matches('.layer-card__toggle, .context-list-card__page-button')) {
+    heldFocus = { fallback: active.closest('.layer-card') ?? active };
+  }
   if (!heldFocus && active.matches('.view-context__block, .view-context__blocks, .nearby-lists__title, .view-context__radius input')) {
     heldFocus = { fallback: active };
   }
@@ -595,20 +596,11 @@ const countTiles = computed(() => {
       };
     });
 });
-const countSections = computed(() => {
-  const worldwide = countTiles.value;
-  const worldwideIds = new Set(worldwide.map(({ id }) => id));
-  const loaded = [...store.inspectorLastLoaded.values()]
-    .filter(({ id }) => !worldwideIds.has(id))
-    .map(({ id, name, count, at }) => ({
-      id, name: shownLayerName(name, id), icon: tileIcon(id), count: formatNumber(count),
-      age: contextAgeText(Math.max(0, inspectorNow.value - at)),
-    }));
-  return [
-    { heading: t('Worldwide, last known'), tiles: worldwide },
-    { heading: t('Last loaded counts'), tiles: loaded },
-  ].filter(({ tiles }) => tiles.length);
-});
+// At globe with every layer off: worldwide counts only, each with its age.
+// A count read from one view's window never stands in for the world's.
+const countSections = computed(() => [
+  { heading: t('Worldwide, last known'), tiles: countTiles.value },
+].filter(({ tiles }) => tiles.length));
 const cameraTick = ref(0);
 watch([view, tick], () => cameraTick.value++);
 // A day's length in the page's own units: "10h 32m" on the tile, "45m"
@@ -693,11 +685,6 @@ function openSuggested() {
       <NearbyMissions :feed="missionsFeed" />
     </template>
 
-    <div v-if="showFlightsOff" class="view-context__block" data-flights-off>
-      <span>{{ t('{layer} off', { layer: shownLayerName('Live Flights', 'flights') }) }}</span>
-      <UiButton class="view-context__pointer" :disabled="enablingFlights" @click="turnOnFlights">{{ t('Turn on Flights') }}</UiButton>
-      <p v-if="flightsEnableFailed" class="view-context__problem" role="status">{{ t('Data source unavailable') }}</p>
-    </div>
     <template v-if="!anyOn">
       <p v-if="contextNeedle" class="view-context__empty" role="status">{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</p>
       <template v-for="section in countSections" :key="section.heading">
@@ -713,7 +700,6 @@ function openSuggested() {
           </div>
         </div>
       </template>
-      <p v-if="countSections.length" class="view-context__hint view-context__hint--counts">{{ t('No live requests') }}</p>
       <div class="view-context__tiles view-context__tiles--facts">
         <div v-for="fact in emptyFacts" :key="fact.label" class="view-context__tile" :title="fact.title || undefined" :aria-busy="fact.busy || undefined">
           <span class="view-context__tile-name">{{ fact.label }}</span>
@@ -751,80 +737,79 @@ function openSuggested() {
       <ContextRadius v-if="showRange" :label="t('Overhead range')" overhead />
 
       <slot name="cameras" />
-      <h4 v-if="globeView ? tiles.length || overlayTiles.length : localTileGroups.some(group => group.key === 'items') || overlayTiles.length" class="view-context__label">{{ layerTileHeading }}</h4>
-      <!-- Search status stays visible when search hides the local tiles.
-           In globe view this also contains the layer results and focus target. -->
-      <div v-if="globeView || searchStatus" :class="{ 'view-context__blocks': globeView }" :tabindex="globeView ? -1 : undefined">
+      <h4 v-if="layerCards.length || readingTiles.length || overlayTiles.length" class="view-context__label">{{ t('Layers') }}</h4>
+      <!-- Search status stays visible when search narrows the cards. The
+           cards' box is the focus target when a row goes. -->
+      <div v-if="layerCards.length || searchStatus" class="view-context__blocks" tabindex="-1">
         <p v-if="searchStatus" class="view-context__empty" role="status">{{ searchStatus }}</p>
-        <div v-for="tile in globeTiles" :key="tile.id" class="view-context__block" :data-layer="tile.id" :aria-label="[tile.name, tileScopeLabel(tile), countText(tile)].filter(Boolean).join(' · ')" tabindex="-1">
-          <div class="view-context__block-head">
-            <i class="view-context__dot" :class="`view-context__dot--${tile.tone}`" role="img" :aria-label="tile.toneText" :title="tile.toneText"></i>
-            <EntityMark :layer="tile.id" :icon="tile.icon" />
-            <span class="view-context__block-name">{{ tile.name }}</span>
-            <strong>{{ summaries[tile.id]?.headline || (tile.state ?? countText(tile)) }}</strong>
-          </div>
-          <p v-if="tileScopeLabel(tile)" class="view-context__tile-age">{{ tileScopeLabel(tile) }}</p>
-          <p v-if="tile.sampleFailed" class="view-context__problem" role="status">{{ scopeLabel('loaded') }} · {{ inspectorFeedLabel('unavailable') }}</p>
-          <p v-if="tile.id === 'traffic' && Number.isFinite(tile.count) && !countStatus(tile)" class="view-context__count-unit">{{ t('Road segments') }}</p>
-          <ContextSummary
-            v-if="summaries[tile.id]"
-            :center="view?.center || null"
-            :layer-id="tile.id"
-            :summary="summaries[tile.id]"
-            :caption="summaries[tile.id].caption || (summaries[tile.id].headline ? tile.state || '' : '')"
-            @pick="(item, event) => openSummaryItem(tile.id, item, event)"
-          />
-          <template v-else-if="tile.bar">
-            <p v-if="tile.scope === 'total'" class="view-context__count-unit">{{ scopeLabel('loaded') }}</p>
-            <ContextBreakdownBar :parts="tile.bar.parts" />
-            <p v-if="tile.id === 'satellites' && tile.scope !== 'total' && tile.bar.total !== tile.count" class="view-context__bar-key">
-              {{ t('Breakdown covers {n} of {total} loaded', { n: formatNumber(tile.bar.total), total: formatNumber(tile.count) }) }}
+        <LayerCard
+          v-for="card in layerCards"
+          :key="card.id"
+          :memory-id="`layer:${card.id}`"
+          :layer-id="card.id"
+          :name="card.name"
+          :icon="card.icon"
+          :tone="card.tone"
+          :tone-text="card.toneText"
+          :headline="card.headline"
+          :state-word="card.stateWord"
+          :scope="card.scopeText"
+          :bar="summaries[card.id] ? null : card.bar"
+          :rows="card.rows"
+          :beyond="card.beyond"
+          :more="card.more"
+          :divider="card.divider"
+          :end="card.end"
+          :rows-label="card.rowsLabel"
+          :nearest-badge="!globeView"
+          :collapsed="collapseCards"
+          :page-key="listPageKey"
+          :expanded="Boolean(contextNeedle)"
+          :select-item="selectRow"
+          :aria-label="[card.name, card.scopeText, card.headline].filter(Boolean).join(' · ')"
+        >
+          <template v-if="summaries[card.id]" #summary>
+            <div class="view-context__summary" :data-layer="card.id">
+              <ContextSummary
+                :center="view?.center || null"
+                :layer-id="card.id"
+                :summary="summaries[card.id]"
+                :caption="summaries[card.id].caption || (summaries[card.id].headline ? card.state || '' : '')"
+                @pick="(item, event) => openSummaryItem(card.id, item, event)"
+              />
+            </div>
+          </template>
+          <template v-else-if="card.bar" #summary>
+            <p v-if="card.scope === 'total'" class="view-context__count-unit">{{ scopeLabel('loaded') }}</p>
+            <ContextBreakdownBar :parts="card.bar.parts" />
+            <p v-if="card.id === 'satellites' && card.scope !== 'total' && card.bar.total !== card.count" class="view-context__bar-key">
+              {{ t('Breakdown covers {n} of {total} loaded', { n: formatNumber(card.bar.total), total: formatNumber(card.count) }) }}
             </p>
           </template>
-          <div v-if="globeGroups[tile.id]?.items.length" class="nearby-lists view-context__block-rows">
-            <p v-if="!contextNeedle" class="view-context__tile-age">{{ scopeLabel('loaded') }}</p>
-            <ul :aria-label="t('Nearest the centre of the view: {layer}', { layer: tile.name })">
-              <li v-for="(item, index) in globeGroups[tile.id].items" :key="item.key">
-                <UiButton :data-row-key="item.key" :data-row-layer="tile.id" :data-row-index="index" @click="selectRow(item, $event)">
-                  <span class="nearby-lists__name">{{ sayWords(item.titleWords, item.title) }}</span>
-                  <span class="nearby-lists__meta">{{ distanceText(item.distanceKm, approximatePosition(item.identity.record)) }}</span>
-                </UiButton>
-              </li>
-            </ul>
-          </div>
-        </div>
+          <p v-if="card.sampleFailed" class="view-context__problem" role="status">{{ scopeLabel('loaded') }} · {{ inspectorFeedLabel('unavailable') }}</p>
+          <p v-if="card.id === 'traffic' && Number.isFinite(card.count) && !countStatus(card)" class="view-context__count-unit">{{ t('Road segments') }}</p>
+        </LayerCard>
       </div>
-      <template v-if="!globeView" v-for="group in localTileGroups" :key="group.key">
-      <h4 v-if="group.key === 'closest'" class="view-context__label">{{ t('Closest to view') }}</h4>
-      <h4 v-if="group.key === 'empty'" class="view-context__label">{{ t('None in view') }}</h4>
-      <div class="view-context__tiles">
-        <div v-for="tile in group.tiles" :key="tile.id" class="view-context__tile" :class="{ 'view-context__tile--value': tile.reading }" :data-layer="tile.id" :aria-label="[tile.name, tileScopeLabel(tile), countText(tile)].filter(Boolean).join(' · ')" :title="tile.reading?.detail || undefined">
+      <div v-if="readingTiles.length" class="view-context__tiles">
+        <div v-for="tile in readingTiles" :key="tile.id" class="view-context__tile view-context__tile--value" :data-layer="tile.id" :aria-label="[tile.name, tileScopeLabel(tile), countText(tile)].filter(Boolean).join(' · ')" :title="tile.reading.detail || undefined">
           <span class="view-context__tile-name">
             <i class="view-context__dot" :class="`view-context__dot--${tile.tone}`" role="img" :aria-label="tile.toneText" :title="tile.toneText"></i>
             <UiIcon :name="tile.icon" :size="null" />
             <span>{{ tile.name }}</span>
           </span>
-          <template v-if="tile.reading">
-            <FieldPill :text="tile.reading.short || tile.reading.value" :level="tile.reading.level || ''" :color="tile.reading.color || ''" />
-            <small v-if="tile.reading.measure" class="view-context__tile-age">{{ tile.reading.measure }}</small>
-            <small v-if="tile.reading.detail" class="view-context__tile-age">{{ tile.reading.detail }}</small>
-            <small v-if="countLine(tile)" class="view-context__tile-age view-context__tile-count">{{ countLine(tile) }}</small>
-            <small v-if="countStatus(tile)" class="view-context__tile-age" role="status">{{ countStatus(tile) }}</small>
-            <small v-if="tile.reading.age" class="view-context__tile-age">{{ tile.reading.age }}</small>
-          </template>
-          <strong v-else :role="tile.readFailed ? 'status' : undefined" :class="{ 'view-context__tile-status': countStatus(tile) }">{{ countText(tile) }}</strong>
-          <ContextBreakdownBar v-if="tile.bar && !tile.reading && !summaries[tile.id]?.bands?.length" :parts="tile.bar.parts" />
+          <FieldPill :text="tile.reading.short || tile.reading.value" :level="tile.reading.level || ''" :color="tile.reading.color || ''" />
+          <small v-if="tile.reading.measure" class="view-context__tile-age">{{ tile.reading.measure }}</small>
+          <small v-if="tile.reading.detail" class="view-context__tile-age">{{ tile.reading.detail }}</small>
+          <small v-if="countLine(tile)" class="view-context__tile-age view-context__tile-count">{{ countLine(tile) }}</small>
+          <small v-if="countStatus(tile)" class="view-context__tile-age" role="status">{{ countStatus(tile) }}</small>
+          <small v-if="tile.reading.age" class="view-context__tile-age">{{ tile.reading.age }}</small>
           <small v-if="tileScopeLabel(tile)" class="view-context__tile-age">{{ tileScopeLabel(tile) }}</small>
-          <div v-if="tile.group && (summaries[tile.id]?.items?.length || (tile.id === 'air-quality' && summaries[tile.id]?.caption))" class="view-context__summary" :data-layer="tile.id">
+          <div v-if="tile.group && (summaries[tile.id]?.items?.length || summaries[tile.id]?.caption)" class="view-context__summary" :data-layer="tile.id">
             <span v-if="summaries[tile.id].items?.length" class="view-context__block-name">{{ summaries[tile.id].itemsLabel || tile.name }}</span>
             <ContextSummary :center="view?.center || null" :layer-id="tile.id" :summary="summaries[tile.id]" :caption="summaries[tile.id].caption || ''" @pick="(item, event) => openSummaryItem(tile.id, item, event)" />
           </div>
-          <NearbyLists v-if="tile.group?.items.length && !summaries[tile.id]?.items?.length" :lists="[tile.group]" :title="tileScopeLabel(tile)" rows-only :select-item="selectRow" external-focus />
-          <small v-if="tile.worldwide" class="view-context__tile-age">{{ t('Worldwide') }}</small>
-          <small v-if="tile.id === 'traffic' && Number.isFinite(tile.count) && !countStatus(tile)" class="view-context__tile-age">{{ t('Road segments') }}</small>
         </div>
       </div>
-      </template>
       <template v-if="!globeView">
         <template v-for="group in sideGroups" :key="group.key">
           <h4 v-if="group.key === 'values'" class="view-context__label">{{ t('At the centre of the view') }}</h4>
@@ -843,9 +828,9 @@ function openSuggested() {
           </div>
         </template>
       </template>
-      <!-- A layer's own list under the tiles: its worst readings, by band. -->
+      <!-- A field's own list under the tiles: its areas by band (GNSS). -->
       <template v-if="!globeView">
-        <div v-for="layer in localSummaries" :key="layer.id" class="view-context__block view-context__summary" :data-layer="layer.id">
+        <div v-for="layer in fieldSummaries" :key="layer.id" class="view-context__block view-context__summary" :data-layer="layer.id">
           <div class="view-context__block-head">
             <EntityMark :layer="layer.id" :icon="layer.icon" />
             <span class="view-context__block-name">{{ summaries[layer.id].itemsLabel || layer.name }}</span>
@@ -856,9 +841,6 @@ function openSuggested() {
       <p v-for="layer in problems" :key="layer.id" class="view-context__problem">{{ layer.name }} · {{ layer.problem }}</p>
 
       <p v-if="globeView" class="view-context__hint">{{ t('Click anything on the globe to see its card.') }}</p>
-      <NearbyLists v-if="!globeView && overheadRows.length" :lists="overheadRows" :title="scopeLabel('overhead')" :select-item="selectRow" external-focus />
-      <NearbyLists v-if="!globeView && closestRows.length" :lists="closestRows" :title="t('Closest to view')" :select-item="selectRow" external-focus />
-      <NearbyLists v-if="!globeView && visibleRows.length" :lists="visibleRows" :title="t('In view')" :select-item="selectRow" external-focus />
     </template>
     <SuggestedLayers v-if="hasDataLayers" :layers="suggestions" @open="openSuggested" />
     <UiButton v-if="hasDataLayers && (contextNeedle || (!anyOn && !suggestions.length))" class="view-context__pointer" @click="openDataLayers">

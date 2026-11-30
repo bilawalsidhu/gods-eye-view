@@ -11,11 +11,10 @@ import { entityKind } from '../../../data/entityContext.js';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { contextRadiusKm } from '../../contextRadius.js';
 import { contextNeedle, matchesContextSearch } from '../../contextSearch.js';
-import { sayWords, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
+import { LIST_BEYOND_ROWS, LIST_ROWS, sayWords, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
-import NearbyLists from './NearbyLists.vue';
-import ContextBreakdownBar from './ContextBreakdownBar.vue';
+import LayerCard from './LayerCard.vue';
 import { inspectorScopeLabel } from '../../inspectorSpatialIndex.js';
 import ContextRadius from './ContextRadius.vue';
 import { focusCardTitle, focusedRow, replacementRow } from '../../cardFocus.js';
@@ -65,6 +64,7 @@ const spatialLayers = computed(() => {
 const scopedGroups = computed(() => spatialLayers.value.map(row => {
   const group = store.inspectorGroup(row.id, radiusKm.value, {
     row, anchor: {lat: props.lat, lon: props.lon}, excludeKey: row.id === props.ownLayer ? props.excludeKey : '',
+    limit: LIST_ROWS, beyond: LIST_BEYOND_ROWS,
   });
   return group && { ...group, bar: splitBar(group.breakdown, 1), layerId: row.id, layerName: shownLayerName(row.name, row.id) };
 }).filter(Boolean));
@@ -85,7 +85,9 @@ const km = (n) => t('{n} km', { n: formatNumber(n) });
 const title = computed(() =>
   inSwath.value
     ? t('Inside the swath · {width} wide', { width: km(Math.round(props.swathKm)) })
-    : t('Nearby · {radius}', { radius: km(contextRadiusKm.value) }),
+    : store.card?.title
+      ? t('Near {item}', { item: store.card.title })
+      : t('Nearby · {radius}', { radius: km(contextRadiusKm.value) }),
 );
 
 // Each field layer that is on, read at the item on the same poll as the
@@ -121,7 +123,10 @@ const lists = computed(() => {
   if (!scopeOwner()) return [];
   const found = store.nearbyLayers(props.lat, props.lon, {
     radiusKm: radiusKm.value,
-    limit: searching.value ? 12 : 3,
+    limit: searching.value ? 12 : LIST_ROWS,
+    // Past the radius too, nearest first, so the list never stops at an
+    // empty radius; a swath and a search keep to their own.
+    beyond: searching.value || inSwath.value ? 0 : LIST_BEYOND_ROWS,
     excludeKey: props.excludeKey,
     query: contextNeedle.value,
     excludeLayers: ['radio', ...spatialLayers.value.map(row => row.id)],
@@ -143,9 +148,8 @@ const flightsBlock = computed(() => {
   const row = store.allLayers().find((layer) => layer.id === FLIGHTS && layer.enabled);
   if (!row) return null;
   const group = lists.value.find((list) => list.layerId === FLIGHTS);
-  if (group?.items.length && group.scope !== 'closest') return null;
+  if (group?.items.length || group?.beyond?.length) return null;
   const name = shownLayerName(row.name, row.id);
-  if (group?.scope === 'closest') return { name, group, status: '' };
   const { tone, updatedAt } = presentLayerRow(row);
   const status = flightsFeedStatus({
     readFailed: group?.readFailed,
@@ -154,19 +158,57 @@ const flightsBlock = computed(() => {
   }) || t('No nearby aircraft');
   return { name, group: null, status };
 });
-const shownLists = computed(() => lists.value.filter((list) => list !== flightsBlock.value?.group));
-// The closest aircraft go with their list, which then cannot hand focus on:
-// a focused row moves to the same row now listed in Nearby, or one of the
-// same layer, else to the card's title. Focus that moved elsewhere stays.
+// Each layer as one card, as in Inspect: the count within the radius, its
+// bar, then its items nearest first, carrying on past the radius.
+const tones = computed(() => {
+  void tick.value;
+  void store.layerRevision;
+  return new Map(store.liveLayers().map((row) => [row.id, presentLayerRow(row).tone]));
+});
+const nearCards = computed(() => {
+  const item = store.card?.title || '';
+  // A local-scope layer that is on always has its card; another layer's
+  // shows while it has rows.
+  const listed = lists.value.filter((list) => (list.layerId !== FLIGHTS || !flightsBlock.value) && (list.items.length || list.beyond?.length));
+  return [...scopedGroups.value, ...listed].map((group) => {
+    // The closest fallback is an empty radius with rows past it.
+    const fallback = group.scope === 'closest';
+    const rows = fallback ? [] : group.items;
+    const beyond = fallback ? group.items : (group.beyond ?? []);
+    const count = fallback ? 0 : group.count;
+    const tone = tones.value.get(group.layerId) || 'nominal';
+    const unlisted = Number.isFinite(count) ? Math.max(0, count - rows.length) : 0;
+    const empty = !rows.length && !beyond.length;
+    return {
+      id: group.layerId,
+      name: shownLayerName(group.layerName, group.layerId),
+      icon: group.icon,
+      tone,
+      toneText: inspectorFeedLabel(tone),
+      headline: group.readFailed ? t('Unavailable') : group.loading ? t('Loading') : formatNumber(count),
+      stateWord: Boolean(group.readFailed || group.loading),
+      scope: group.readFailed || group.loading || inSwath.value ? '' : groupLabel(empty ? 'none' : 'nearby'),
+      bar: group.bar ?? splitBar(group.breakdown, 1),
+      rows,
+      beyond: unlisted ? [] : beyond,
+      more: searching.value ? 0 : unlisted,
+    };
+  });
+});
+const divider = computed(() => t('Beyond {n} km', { n: formatNumber(radiusKm.value) }));
+// A card that goes (its layer has nothing left to list) takes its rows with
+// it, which then cannot hand focus on: a focused row moves to the same row
+// now listed elsewhere in Nearby, or one of the same layer, else to the
+// card's title. Focus that moved elsewhere stays.
 const root = ref(null);
-const flightsSection = ref(null);
-watch(flightsBlock, (next) => {
+watch(nearCards, () => {
   const doc = globalThis.document;
-  if (next?.group || !flightsSection.value?.contains(doc?.activeElement)) return;
-  const was = focusedRow(flightsSection.value, doc.activeElement);
+  const active = doc?.activeElement;
+  if (!root.value?.contains(active)) return;
+  const was = focusedRow(root.value, active);
   void nextTick(() => {
-    const active = doc.activeElement;
-    if (active && active !== doc.body && active.isConnected) return;
+    const now = doc.activeElement;
+    if (now && now !== doc.body && now.isConnected) return;
     const row = was && root.value && replacementRow(root.value, was, 'button[data-via-key]');
     if (row) row.focus();
     else focusCardTitle();
@@ -350,21 +392,37 @@ const distance = (n) => {
     </div>
 
     <ContextRadius v-if="!inSwath" class="spot-conditions__radius" :label="t('Radius')" />
-    <section v-for="group in scopedGroups" :key="group.layerId" class="spot-conditions__block" :data-spatial-layer="group.layerId">
-      <h4>{{ group.layerName }} · {{ group.readFailed ? t('Unavailable') : group.loading ? t('Loading') : formatNumber(group.count) }}</h4>
-      <template v-if="!group.readFailed && !group.loading">
-        <p>{{ groupLabel(group.scope) }}</p>
-        <ContextBreakdownBar v-if="group.bar" :parts="group.bar.parts" />
-        <NearbyLists :lists="[group]" :title="group.layerName" rows-only :approximate="approximate" @focus-lost="focusCardTitle()" />
-      </template>
+    <section v-if="nearCards.length" class="spot-conditions__near" :aria-label="title">
+      <h4 class="nearby-lists__title spot-conditions__near-title" tabindex="-1">{{ title }}</h4>
+      <LayerCard
+        v-for="card in nearCards"
+        :key="card.id"
+        :memory-id="`near:${card.id}`"
+        :layer-id="card.id"
+        :data-spatial-layer="card.id"
+        :name="card.name"
+        :icon="card.icon"
+        :tone="card.tone"
+        :tone-text="card.toneText"
+        :headline="card.headline"
+        :state-word="card.stateWord"
+        :scope="card.scope"
+        :bar="card.bar"
+        :rows="card.rows"
+        :beyond="card.beyond"
+        :more="card.more"
+        :divider="divider"
+        :collapsed="nearCards.length >= 3"
+        :page-key="`${excludeKey}:${radiusKm}:${contextNeedle}`"
+        :expanded="searching"
+        :approximate="approximate"
+        :external-focus="false"
+        :aria-label="[card.name, card.scope, card.headline].filter(Boolean).join(' · ')"
+        @focus-lost="focusCardTitle()"
+      />
     </section>
-    <NearbyLists :lists="shownLists" :title="title" :approximate="approximate" @focus-lost="focusCardTitle()" />
-    <section v-if="flightsBlock" ref="flightsSection" class="spot-conditions__block" data-spatial-layer="flights">
-      <h4>{{ flightsBlock.name }} · {{ flightsBlock.group ? formatNumber(flightsBlock.group.count) : flightsBlock.status }}</h4>
-      <template v-if="flightsBlock.group">
-        <p>{{ groupLabel('closest') }}</p>
-        <NearbyLists :lists="[flightsBlock.group]" :title="flightsBlock.name" rows-only :approximate="approximate" @focus-lost="focusCardTitle()" />
-      </template>
+    <section v-if="flightsBlock" class="spot-conditions__block" data-spatial-layer="flights">
+      <h4>{{ flightsBlock.name }} · {{ flightsBlock.status }}</h4>
     </section>
 
     <div v-if="shownHazards.length || hazardState" class="spot-conditions__block spot-conditions__hazards">

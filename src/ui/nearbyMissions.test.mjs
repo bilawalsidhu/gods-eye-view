@@ -221,6 +221,13 @@ const settle = async () => {
   await nextTick();
   await new Promise((resolve) => setTimeout(resolve, 0));
   await nextTick();
+  // With three or more layers on, layer cards start folded: open them, as
+  // a tap on each head does, to reach their rows.
+  for (const toggle of document.querySelectorAll(
+    '.layer-card__toggle[aria-expanded="false"]',
+  ))
+    toggle.click();
+  await nextTick();
 };
 const LIST = '.nearby-missions';
 const rowButtons = () => [...document.querySelectorAll(`${LIST} li button`)];
@@ -394,12 +401,14 @@ test('with Missions on, telemetry-only Satellites and the launches layer have no
   });
   await settle();
   const shown = () => ({
-    satellitesTile: Boolean($('.view-context__tile[data-layer="satellites"]')),
+    satellitesTile: Boolean(
+      $(':is(.view-context__tile, .layer-card)[data-layer="satellites"]'),
+    ),
     launchesTile: Boolean(
-      $('.view-context__tile[data-layer="rocket-launches"]'),
+      $(':is(.view-context__tile, .layer-card)[data-layer="rocket-launches"]'),
     ),
     missionsTile: Boolean(
-      $('.view-context__tile[data-layer="space-missions"]'),
+      $(':is(.view-context__tile, .layer-card)[data-layer="space-missions"]'),
     ),
     launchesGroup: Boolean(
       $('.nearby-lists__layer[data-layer="rocket-launches"]'),
@@ -419,7 +428,7 @@ test('with Missions on, telemetry-only Satellites and the launches layer have no
     launchesGroup: false,
   });
   assert.ok(
-    $('.view-context__tile[data-layer="flights"]'),
+    $(':is(.view-context__tile, .layer-card)[data-layer="flights"]'),
     'other layers stay',
   );
   cards.setView({ center: HERE, heightM: 18_000_000 });

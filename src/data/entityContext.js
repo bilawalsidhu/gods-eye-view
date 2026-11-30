@@ -1917,6 +1917,7 @@ export function nearbyByKind(
  * @param {boolean} [options.breakdown] Summarize categories for the counted rows.
  * @param {boolean} [options.overheadRange] Use ground positions and show the closest points when the range is empty.
  * @param {boolean} [options.closestFallback] Show the closest three, with distances, when the radius is empty (Flights on a card).
+ * @param {number} [options.beyond] Also keep this many of the nearest items past the radius, as `beyond` rows, instead of the closest three standing in.
  * @param {(name: string, id: string) => string} [options.shownLayerName] A display alias to match.
  * @param {boolean} [options.throwOnReadError] Let a caller with a retry policy handle a reader error.
  * @param {() => void} [options.onSnapshotFallback] Use ordinary records and report an optional reader failure.
@@ -1934,6 +1935,7 @@ export function nearbyForLayer(
     breakdown = false,
     overheadRange = false,
     closestFallback = false,
+    beyond = 0,
     shownLayerName,
     throwOnReadError = false,
     onSnapshotFallback,
@@ -1957,8 +1959,10 @@ export function nearbyForLayer(
   // A degree of latitude exceeds 110 km. This cheap rejection leaves the
   // exact great-circle test to handle the boundary, poles and date line.
   const latitudeSpan = radiusKm / 110;
-  // Satellites' range and Flights on a card fall back to the closest three.
-  const reach = overheadRange || closestFallback;
+  // The closest fallback ranks point positions. Showing beyond rows need
+  // not change how a normal Nearby query measures a drawn record.
+  const pointFallback = overheadRange || closestFallback;
+  const reach = pointFallback || beyond > 0;
   function summarize({ source, points }) {
     const best = [];
     const closest = [];
@@ -1971,7 +1975,7 @@ export function nearbyForLayer(
         continue;
       const { at, km } = source
         ? { at: point, km: distanceKm(here, point) }
-        : reach
+        : pointFallback
           ? {
               at: recordPosition(point),
               km: distanceKm(here, recordPosition(point)),
@@ -1998,11 +2002,23 @@ export function nearbyForLayer(
       if (within) {
         count++;
         keepBest(best, keep, -km, point, at);
+      } else if (beyond > 0) {
+        keepBest(closest, beyond, -km, point, at);
       } else if (!count) {
         keepBest(closest, 3, -km, point, at);
       }
     }
-    const fallback = reach && !count && closest.length > 0;
+    const fallback = reach && !beyond && !count && closest.length > 0;
+    const row = ({ point, score, at }) => ({
+      ...spatialRow(
+        layerId,
+        name,
+        source ? source.recordForPoint(point) : point,
+        at,
+        -score,
+      ),
+      layerId,
+    });
     return {
       layerId,
       layerName: name,
@@ -2016,19 +2032,13 @@ export function nearbyForLayer(
       ...(classified && !fallback
         ? { breakdown: recordBreakdown(kind.kind, classified) }
         : {}),
-      items: (fallback ? closest : best).map(({ point, score, at }) => ({
-        ...spatialRow(
-          layerId,
-          name,
-          source ? source.recordForPoint(point) : point,
-          at,
-          -score,
-        ),
-        layerId,
-      })),
+      items: (fallback ? closest : best).map(row),
+      ...(reach && beyond > 0 && { beyond: closest.map(row) }),
     };
   }
-  const near = reach ? null : moduleRecordsNear(module, here, radiusKm);
+  // Street Level's radius reader returns loaded photos and adds drawn
+  // sequences near the card. Both still go through the same cutoff below.
+  const near = pointFallback ? null : moduleRecordsNear(module, here, radiusKm);
   if (near) return summarize({ points: near });
   return readLayerPoints(
     dataManager,
@@ -2453,6 +2463,7 @@ export function inViewTest(
  * @property {number} [closestLimit] Maximum distance in kilometres for the closest fallback.
  * @property {?((point: object) => number)} [closest] Measure closest distance in kilometres.
  * @property {?Iterable<{cell: Iterable<object>, minKm: number}>} [closestCells] Candidate cells ordered by their distance lower bound.
+ * @property {number} [beyond] Also keep this many of the nearest items past the view (or past the radius around a selected item), as `beyond` rows, within `closestLimit`.
  */
 
 /**
@@ -2724,13 +2735,36 @@ export function viewSummaryForLayer(
           order,
         );
     }
-    if (!count && !nearbyCount && inspector?.closestCells) {
+    // Past the range: the nearest items outside the view, or outside the
+    // radius around a selected item. Without `beyond`, only when nothing is
+    // in range (the closest fallback).
+    const beyondKeep = Math.max(3, Math.floor(inspector?.beyond ?? 0));
+    const wantBeyond =
+      inspector?.closestCells &&
+      (inspector.beyond > 0 || (!count && !nearbyCount));
+    if (wantBeyond) {
       for (const { cell, minKm } of inspector.closestCells) {
         if (minKm > inspector.closestLimit) break;
-        if (outside.length === 3 && minKm > -outside[2].score) break;
+        if (
+          outside.length === beyondKeep &&
+          minKm > -outside[beyondKeep - 1].score
+        )
+          break;
         for (const at of cell) {
           const point = at.point;
           if (!inspector.isPoint(point)) continue;
+          // In range already: listed above the divider.
+          if (
+            dual
+              ? distanceKm(dual.anchor, at) <= inspector.radius
+              : scoreInView(
+                  at,
+                  isSatelliteLayer || (aircraft && point?.onGround === false)
+                    ? point?.altitudeM
+                    : null,
+                ) !== -Infinity
+          )
+            continue;
           if (
             dual?.excludeKey &&
             isExcludedNearRecord(
@@ -2752,16 +2786,22 @@ export function viewSummaryForLayer(
             continue;
           const km = inspector.closest(at);
           if (km <= inspector.closestLimit)
-            keepBest(outside, 3, -km, point, at);
+            keepBest(outside, beyondKeep, -km, point, at);
         }
       }
     }
-    const closest = !count && outside.length > 0;
+    // Asked for rows past the range, an empty range is 0 with those rows;
+    // otherwise its closest three stand in (the closest fallback).
+    const closest = !count && outside.length > 0 && !(inspector?.beyond > 0);
     const nearestOnly = inspector?.nearestOnly;
     const truncated = nearestOnly && count > best.length;
     if (!count && !closest && !includeEmpty) return null;
     const read = (point) =>
       hasPointReader ? source.recordForPoint(point) : point;
+    const beyondRows = () =>
+      outside.map(({ point, at, score }) =>
+        spatialRow(layerId, name, read(point), at, -score),
+      );
     if (classified && (closest || nearestOnly))
       for (const { point } of closest ? outside : best)
         classified.push(read(point));
@@ -2803,8 +2843,24 @@ export function viewSummaryForLayer(
             : Math.acos(Math.min(1, Math.max(-1, score))) * EARTH_RADIUS_KM,
         ),
       ),
+      ...(inspector?.beyond > 0 &&
+        !closest && {
+          beyond: beyondRows(),
+          beyondLimitKm: inspector.closestLimit,
+        }),
     };
-    if (!dual || !nearbyCount) return viewGroup;
+    if (!dual) return viewGroup;
+    if (!nearbyCount)
+      return inspector?.beyond > 0 && outside.length
+        ? {
+            ...viewGroup,
+            count: 0,
+            scope: 'nearby',
+            items: [],
+            beyond: beyondRows(),
+            beyondLimitKm: inspector.closestLimit,
+          }
+        : viewGroup;
     const nearbyGroup = {
       layerId,
       layerName: name,
@@ -2824,6 +2880,10 @@ export function viewSummaryForLayer(
         breakdown: recordBreakdown(kind.kind, nearbyClassified),
       }),
       ...(nearbyPopulation && { population: nearbyPopulation }),
+      ...(inspector?.beyond > 0 && {
+        beyond: beyondRows(),
+        beyondLimitKm: inspector.closestLimit,
+      }),
     };
     return nearbyGroup;
   }

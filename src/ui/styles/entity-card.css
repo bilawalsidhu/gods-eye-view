@@ -1139,6 +1139,90 @@
   margin-top: 0.4rem;
 }
 
+/* A layer card (LayerCard.vue): the head's fold toggle, the one scope line,
+   the divider into items past the range, and a note at the list's end. */
+.layer-card__toggle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-block-size: 24px;
+  min-inline-size: 24px;
+  padding: 0;
+  color: rgba(199, 214, 222, 0.75);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.layer-card__toggle:hover,
+.layer-card__toggle:focus-visible {
+  color: #e8fbff;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.layer-card__toggle:focus-visible {
+  outline: 1px solid #36dcff;
+  outline-offset: 1px;
+}
+
+.layer-card__toggle .material-symbols-outlined {
+  font-size: 1rem;
+  transition: transform 0.15s ease;
+}
+
+/* Pager and folded card carets follow the reading direction. */
+:root[dir='rtl']
+  :is(.layer-card__toggle, .context-list-card__page-button)
+  .material-symbols-outlined {
+  transform: scaleX(-1);
+}
+
+.layer-card__toggle[aria-expanded='true'] .material-symbols-outlined {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layer-card__toggle .material-symbols-outlined {
+    transition: none;
+  }
+}
+
+.layer-card__scope {
+  margin: 0.15rem 0 0.3rem;
+}
+
+.layer-card__divider {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.35rem 0 0.2rem;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.layer-card__divider::before,
+.layer-card__divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px dashed rgba(255, 255, 255, 0.14);
+}
+
+.layer-card__end {
+  margin: 0.3rem 0 0;
+}
+
+.spot-conditions__near .layer-card {
+  margin-top: 0.4rem;
+}
+
+.layer-card .context-list-card__pager {
+  margin-top: 0.3rem;
+}
+
 .view-context__block-rows ul {
   display: grid;
   gap: 0.15rem;
@@ -1426,8 +1510,8 @@
   font-size: 0.6rem;
 }
 
-/* Previous, where the page is (the page size's control), Next. At either
-   end a button stays in the tab order, dimmed. */
+/* Previous, where the page is, Next: small carets. At either end a button
+   stays in the tab order, dimmed. Layer cards use the same pager. */
 .context-list-card__pager {
   display: flex;
   align-items: center;
@@ -1437,7 +1521,7 @@
 
 .context-list-card__pager--paged {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
 }
 
 .context-list-card__page-button,
@@ -1477,8 +1561,7 @@
 }
 
 .context-list-card__page-button,
-.context-list-card__back,
-select.context-list-card__range {
+.context-list-card__back {
   box-sizing: border-box;
   min-block-size: 24px;
   min-inline-size: 0;
@@ -1492,8 +1575,7 @@ select.context-list-card__range {
 }
 
 .context-list-card__page-button:focus-visible,
-.context-list-card__back:focus-visible,
-select.context-list-card__range:focus-visible {
+.context-list-card__back:focus-visible {
   outline: 1px solid #36dcff;
   outline-offset: 1px;
 }

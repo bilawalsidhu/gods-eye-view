@@ -1,6 +1,6 @@
 <script setup>
 import { STREET_LEVEL_LAYER } from '../../streetLevelEvents.js';
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
@@ -32,6 +32,8 @@ import { markKind } from '../../entityMark.js';
 import { roundHeadingDegrees } from '../../../data/headingDegrees.js';
 import { usePinnedStore } from '../../stores/pinned.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
+import { revealDataLayers, usePanelChromeStore } from '../../stores/panelChrome.js';
+import { useLayerFinderStore } from '../../stores/layerFinder.js';
 import SuggestedLayers from './SuggestedLayers.vue';
 import { PLACE_LAYER, groundSpeedTrend, placePin, spotCoordinates } from '../../placeCard.js';
 import { pinMap } from '../../mapTiles.js';
@@ -77,8 +79,6 @@ watch(
   },
   { flush: 'post' },
 );
-const pendingEnable = ref(null);
-const enableFailed = ref(null);
 function readPinnedLayer() {
   const current = card.value;
   if (!fromPin.value || !current || isPlace.value) return null;
@@ -95,41 +95,18 @@ function readPinnedLayer() {
     name: panelName ? t(panelName) : shownLayerName(row?.name || current.layerName, id),
     icon: row?.icon || current.icon,
     available: canSuggest && row.stats?.sourceUnavailable !== true,
-    busy: row?.lifecycleState === 'enabling' || row?.lifecycleState === 'disabling',
   };
 }
 const pinnedLayer = computed(readPinnedLayer);
-// Enabling can publish visibility before its promise settles. Keep that
-// request only while the same selection and enable attempt still own it.
-watch([() => store.selectionGeneration(), () => pinnedLayer.value?.available], ([generation, available], [previous]) => {
-  if (generation !== previous || available !== undefined) pendingEnable.value = null;
-  enableFailed.value = null;
-}, { flush: 'sync' });
-onBeforeUnmount(() => { pendingEnable.value = null; });
-async function enablePinLayer(event) {
-  const layer = readPinnedLayer();
-  const controls = omnibar.controls;
-  if (!layer?.available || layer.busy || pendingEnable.value || !controls?.setLayer) return;
-  const selection = store.selectionGeneration();
-  const request = Symbol();
-  const button = event.currentTarget;
-  const focused = button === button.ownerDocument.activeElement;
-  pendingEnable.value = request;
-  enableFailed.value = null;
-  try {
-    const enabled = await controls.setLayer(layer.id, true);
-    if (pendingEnable.value !== request) return;
-    if (enabled === false) enableFailed.value = layer.id;
-    else if (layer.id === 'cctv' && !store.layerOff(layer.id))
-      store.layerModule(layer.id)?.selectCamera?.(card.value.identity.id);
-  } catch {
-    if (pendingEnable.value === request) enableFailed.value = layer.id;
-  } finally {
-    if (pendingEnable.value === request) pendingEnable.value = null;
-  }
-  await nextTick();
-  if (focused && store.selectionGeneration() === selection && !pendingEnable.value && button.ownerDocument.activeElement === button.ownerDocument.body)
-    (button.isConnected ? button : cardRoot.value?.querySelector('.entity-card__actions button'))?.focus({ preventScroll: true });
+// Context never switches a layer on: a pinned item's layer that is off is
+// suggested, and Open shows it picked out in Data Layers.
+const finder = useLayerFinderStore();
+const chrome = usePanelChromeStore();
+function openPinnedLayer() {
+  const layer = pinnedLayer.value;
+  if (!layer) return;
+  revealDataLayers(chrome);
+  finder.pick([layer.id]);
 }
 
 // A matching frame can supply a label for the camera card.
@@ -719,14 +696,7 @@ watch(
             <p class="view-context__hint" data-pinned-layer-hint>{{ pinnedLayer.available
               ? t('Turn on {layer} for more context.', { layer: pinnedLayer.name })
               : t('{layer} is unavailable. Showing the saved item.', { layer: pinnedLayer.name }) }}</p>
-            <SuggestedLayers v-if="pinnedLayer.available && omnibar.controls?.setLayer" :layers="[pinnedLayer]">
-              <template #action>
-                <UiButton class="view-context__pointer" data-enable-pinned-layer :label="t('Turn on {layer} here', { layer: pinnedLayer.name })" :aria-disabled="pinnedLayer.busy || Boolean(pendingEnable)" @click="enablePinLayer">
-                  <UiIcon name="layers" :size="null" />{{ t('Turn on') }}
-                </UiButton>
-              </template>
-            </SuggestedLayers>
-            <p v-if="enableFailed === pinnedLayer.id" class="view-context__problem" role="status">{{ t('Data source unavailable') }}</p>
+            <SuggestedLayers v-if="pinnedLayer.available && finder.controlsMounted" :layers="[pinnedLayer]" @open="openPinnedLayer" />
           </template>
 
           <PlaceDetails v-if="isPlace && !contextNeedle" :key="`place:${card.key}`" :card="card" :airport-speeds="airportSpeeds" />

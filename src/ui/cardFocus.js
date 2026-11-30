@@ -66,11 +66,13 @@ export function focusedRow(root, active) {
   const row = active?.closest?.('[data-row-key], [data-via-key]');
   if (!row || !root?.contains(row)) return null;
   const { rowKey, viaKey, rowLayer, rowIndex } = row.dataset;
+  const rows = [...root.querySelectorAll('[data-row-key]')];
+  const first = rows.find((item) => item.dataset.rowLayer === rowLayer);
   return {
     key: rowKey ?? viaKey,
     via: viaKey !== undefined,
     layer: rowLayer,
-    index: Number(rowIndex),
+    index: Number(rowIndex) - Number(first?.dataset.rowIndex ?? 0),
   };
 }
 

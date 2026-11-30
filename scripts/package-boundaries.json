@@ -398,6 +398,7 @@
       "src/data/vesselSprites.js",
       "src/data/airports.js",
       "src/ui/views/panels/NearbyLists.vue",
+      "src/ui/views/panels/LayerCard.vue",
       "src/stories/thumbs.js",
       "src/ui/cctvVideo.js",
       "src/ui/views/panels/PlaceLine.vue",

@@ -178,6 +178,14 @@ export const isCoverageLineCard = (card) =>
 
 /** How often an open card re-reads its item, so moving things stay current. */
 const REFRESH_MS = 2000;
+/** Rows on one page of a layer card. */
+const LIST_PAGE = 5;
+/**
+ * A layer card's list: up to this many rows in range, then up to
+ * LIST_BEYOND_ROWS past it, nearest first.
+ */
+export const LIST_ROWS = 20;
+export const LIST_BEYOND_ROWS = 10;
 /** How many cards Back can step through. */
 const HISTORY_MAX = 5;
 
@@ -276,7 +284,6 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   const inspector = shallowRef({ shown: false, mountId: null });
   let readInspectorVisibility;
   const inspectorRows = shallowRef([]);
-  const inspectorLastLoaded = shallowRef(new Map());
   const inspectorPulse = ref(0);
   const viewWeather = shallowRef(null);
   /**
@@ -310,48 +317,6 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   function publishInspectorRows(rows) {
     if (inspectorRows.value === rows) triggerRef(inspectorRows);
     else inspectorRows.value = rows;
-
-    // Disabled layers can clear their renderer counts. Use the last settled
-    // layer row, without asking a provider or treating it as worldwide.
-    let loaded = inspectorLastLoaded.value;
-    for (const { id, name, enabled, stats } of rows) {
-      if (
-        !enabled ||
-        stats?.loading ||
-        stats?.sourceUnavailable ||
-        stats?.status === 'unavailable'
-      )
-        continue;
-      const { count, lastUpdate: at } = stats ?? {};
-      if (
-        !Number.isFinite(count) ||
-        count < 0 ||
-        !Number.isFinite(at) ||
-        at <= 0
-      )
-        continue;
-      if (
-        count === 0 &&
-        (stats.error || stats.lastError || stats.managerRefreshError)
-      )
-        continue;
-      const known = loaded.get(id);
-      if (
-        known &&
-        (at < known.at || (at === known.at && count === known.count))
-      )
-        continue;
-      const module = layerModule(id);
-      if (
-        typeof module?.getAnalystRecords !== 'function' ||
-        module.supportsAnalystRecords === false
-      )
-        continue;
-      if (loaded === inspectorLastLoaded.value) loaded = new Map(loaded);
-      loaded.set(id, { id, name, at, count });
-    }
-    if (loaded !== inspectorLastLoaded.value)
-      inspectorLastLoaded.value = loaded;
   }
 
   function pulseInspector() {
@@ -426,7 +391,6 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     previous.off?.();
     previous.offActivity?.();
     lastDirectOn.value = null;
-    inspectorLastLoaded.value = new Map();
     const selected = card.value;
     replaceContextRecordRelease(
       selected &&
@@ -459,11 +423,6 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         // Removal retires all answers for this registration, even while
         // Inspector is closed and before the id can be added again.
         onLayerChange({ type, layerId });
-        // A disabled layer keeps its last loaded count until it is removed.
-        if (!inspectorLastLoaded.value.has(layerId)) return;
-        const loaded = new Map(inspectorLastLoaded.value);
-        loaded.delete(layerId);
-        inspectorLastLoaded.value = loaded;
       });
     } catch {
       // Read the manager even if it cannot send notifications.
@@ -793,6 +752,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       options.limit,
       options.query,
       options.page,
+      options.beyond,
       getLocale(),
     ]);
     const scopeKey = `${optionsKey}:${viewKey(where, where.corners)}`;
@@ -897,6 +857,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         page: options.page,
         index: source?.index,
         localScopes: dual ? { anchor, excludeKey: options.excludeKey } : null,
+        beyond: options.beyond ?? 0,
         collectPopulation: summarizePopulation && !globe,
         nearestOnly,
         isPoint: inspectorPointRecord,
@@ -925,9 +886,14 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
           sky &&
           !selected && { snapshot: { source: null, points: [] } }),
       };
+      const perLayer = globe
+        ? options.beyond
+          ? LIST_PAGE
+          : 3
+        : (options.limit ?? 3);
       const summarize = (optionsForScope) =>
         viewSummaryForLayer(dataManager(), row, rect, center, {
-          perLayer: globe ? 3 : (options.limit ?? 3),
+          perLayer,
           query: options.query,
           shownLayerName,
           breakdown: !globe,
@@ -954,12 +920,12 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
             },
           });
           if (
-            value.items.length >= 3 ||
+            value.items.length >= perLayer ||
             value.items.length === source.index.count
           )
             break;
         }
-        if (value.items.length < Math.min(3, source.index.count))
+        if (value.items.length < Math.min(perLayer, source.index.count))
           value = summarize({ ...scope, page: null });
       } else {
         value = summarize(scope);
@@ -1013,14 +979,20 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     return value;
   }
 
-  function inspectorGroups(ids) {
+  /**
+   * @param {string[]} ids
+   * @param {{list?: boolean}} [options] `list`: a layer card's sorted list
+   *   (rows in range, then rows past it), not the three nearest.
+   */
+  function inspectorGroups(ids, { list = false } = {}) {
     const enabled = new Map(liveLayers().map((row) => [row.id, row]));
     scopeIndex.retain(enabled);
     for (const id of scopedAnswers.keys())
       if (!enabled.has(id)) scopedAnswers.delete(id);
+    const sized = list ? { limit: LIST_ROWS, beyond: LIST_BEYOND_ROWS } : {};
     return ids.flatMap((id) => {
       const row = enabled.get(id);
-      const group = row && inspectorGroup(id, undefined, { row });
+      const group = row && inspectorGroup(id, undefined, { row, ...sized });
       return group ? [group] : [];
     });
   }
@@ -1264,6 +1236,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         asked.breakdown === true,
         asked.overheadRange === true,
         asked.closestFlights === true,
+        asked.beyond ?? 0,
         getLocale(),
       ]),
       (row, onSnapshotFallback) =>
@@ -1929,12 +1902,13 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     scopeTier,
     inspectorGroup,
     inspectorGroups,
+    /** Whether a layer's feed loads only the view's window (so it can list only what is in it). */
+    isViewLoaded: (id) => viewLoaded.has(id),
     viewCommandRevision,
     noteViewCommand,
     setView,
     inspector,
     inspectorRows,
-    inspectorLastLoaded,
     inspectorPulse,
     viewWeather,
     setViewContextShown,

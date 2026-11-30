@@ -34,9 +34,8 @@ const heroViews = [
 test('the entity card hand-writes no button; each is a UiButton', () => {
   for (const markup of [card, preview, camera, nearby, ...places, ...heroViews])
     assert.deepEqual(markup.match(/<button\b/gi) ?? [], []);
-  // Find it, the cockpit entry, Follow, Fly to, Pin, Dock, Ask GEV and
-  // the pinned layer action.
-  assert.equal(card.match(/<UiButton\b/g)?.length, 8);
+  // Find it, the cockpit entry, Follow, Fly to, Pin, Dock and Ask GEV.
+  assert.equal(card.match(/<UiButton\b/g)?.length, 7);
   assert.equal(card.match(/<UiCloseButton\b/g)?.length, 1);
   // Show here (while docked), Photos, Route, 3D, Cockpit view, Map,
   // Play/Pause, a satellite's Play/Pause, a place's Street View photo, TR-3B
@@ -78,8 +77,8 @@ test('the entity card hand-writes no Material glyph; each is a UiIcon', () => {
     assert.deepEqual(markup.match(/material-symbols-outlined/g) ?? [], []);
   const counts = [
     // The hero glyph, Find it, the warning, the cockpit entry, Follow, Fly
-    // to, Pin, Dock, the pinned layer action, the route's plane and the route note.
-    [card, 11],
+    // to, Pin, Dock, the route's plane and the route note.
+    [card, 10],
     // Show here, the preview switch's four glyphs, Play/Pause, a
     // satellite's Play/Pause and Dock.
     [preview, 8],

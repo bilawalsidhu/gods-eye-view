@@ -4,28 +4,28 @@ import { reactive } from 'vue';
 // The card's per-card memory for the session and the split of its items
 // into groups for the bar under its heading.
 
-/** The sizes offered in a card's page-size menu; the first is the default. */
-export const LIST_PAGE_SIZES = Object.freeze([5, 10, 15]);
+/** Rows on a page of every Context list. */
+export const LIST_PAGE_SIZE = 5;
 
 /** How many groups the bar names before "Other". */
 export const GROUPS_NAMED = 3;
 
-// Each card's page and page size, by its id, for the session (never saved):
+// Each card's page, by its id, for the session (never saved):
 // a card that leaves the page and comes back is where it was.
 const memory = reactive({});
 
 /**
  * A card's memory, made on first use.
  * @param {string} id
- * @param {number} size The default page size.
+ * @param {number} size The page size.
  * @returns {{page: number, size: number}}
  */
-export function listCardMemory(id, size = LIST_PAGE_SIZES[0]) {
+export function listCardMemory(id, size = LIST_PAGE_SIZE) {
   if (!memory[id]) memory[id] = { page: 0, size };
   return memory[id];
 }
 
-/** For tests: forget every card's page and size. */
+/** For tests: forget every card's page. */
 export function resetListCardMemory() {
   for (const id of Object.keys(memory)) delete memory[id];
 }
@@ -78,16 +78,15 @@ import { formatNumber, t } from '../../i18n/index.js';
 import UiButton from './UiButton.vue';
 import UiCloseButton from './UiCloseButton.vue';
 import UiIcon from './UiIcon.vue';
-import UiSelect from './UiSelect.js';
 
 // A list card in Context: a layer block's head (feed dot, icon, title and
 // how many), an optional bar of what those are made of (the largest groups
-// named, the rest as Other), then the items a page at a time, Previous and
-// Next beside the current range and page-size menu. A row emits `select`;
+// named, the rest as Other), then the items five at a time, with caret
+// arrows either side of the current range. A row emits `select`;
 // with `selected` set, the item's detail (the `detail` slot) shows in the
 // list's place with a return control that emits `back`; Escape does the same.
 // Focus follows: onto Back, then back onto the item's row. The card keeps
-// its page and page size for the session by `id`, and reports the order it
+// its page for the session by `id`, and reports the order it
 // lists in (`order`), for a caller that walks it. It knows nothing of what
 // it lists: the caller's `sort`, `filter`, `groupBy`, `filter` slot (its
 // controls, above the list), `row` and `footer` slots do.
@@ -102,7 +101,7 @@ const props = defineProps({
   toneText: { type: String, default: '' },
   items: { type: Array, default: () => [] },
   pageWindow: { type: Object, default: null },
-  pageSize: { type: Number, default: LIST_PAGE_SIZES[0] },
+  pageSize: { type: Number, default: LIST_PAGE_SIZE },
   /** An item's key, unique in `items`. */
   itemKey: { type: Function, default: (item) => item.id },
   /** The items in list order; their own order when not given. */
@@ -222,7 +221,7 @@ const presentationState = computed(() => pageView.value.state);
 const atStart = computed(() => pageView.value.page === 0);
 const atEnd = computed(() => pageView.value.page === pageView.value.pages - 1);
 // Paged: more than the smallest page holds, so the range is a control.
-const paged = computed(() => total.value > LIST_PAGE_SIZES[0]);
+const paged = computed(() => total.value > pageView.value.size);
 const rangeText = computed(() =>
   t('{from}–{to} of {total}', {
     from: formatNumber(first.value + 1),
@@ -230,20 +229,6 @@ const rangeText = computed(() =>
     total: formatNumber(total.value),
   }),
 );
-const sizeOptions = computed(() =>
-  LIST_PAGE_SIZES.map((size) => ({
-    value: String(size),
-    label: formatNumber(size),
-  })),
-);
-function resize(value) {
-  const size = Number(value);
-  if (!LIST_PAGE_SIZES.includes(size) || size === memory.size) return;
-  const firstShown = first.value;
-  releaseOrder();
-  memory.size = size;
-  memory.page = Math.floor(firstShown / size);
-}
 // At either end its button stays focusable (aria-disabled), so a key held
 // on Next never drops focus to the page.
 function turn(step) {
@@ -573,8 +558,7 @@ onBeforeUnmount(() => {
               </UiButton>
             </li>
           </ul>
-          <!-- Previous, where the page is, Next. Each option shows its
-               size and the range it would display. -->
+          <!-- Previous, where the page is, Next: carets only. -->
           <nav
             class="context-list-card__pager"
             :class="{ 'context-list-card__pager--paged': paged }"
@@ -584,35 +568,23 @@ onBeforeUnmount(() => {
               v-if="paged"
               class="context-list-card__page-button"
               data-list-previous
+              :label="t('Previous')"
               :aria-disabled="String(atStart)"
               @click="turn(-1)"
-              ><span aria-hidden="true">‹</span> {{ t('Previous') }}</UiButton
-            >
+              ><UiIcon name="chevron_left" :size="null"
+            /></UiButton>
             <span class="context-list-card__range" data-list-range>{{
               rangeText
             }}</span>
-            <UiSelect
-              v-if="paged"
-              class="context-list-card__range"
-              data-list-size
-              :model-value="String(pageView.size)"
-              :options="sizeOptions"
-              :aria-label="
-                t('{name} per page, showing {range}', {
-                  name: title,
-                  range: rangeText,
-                })
-              "
-              @update:model-value="resize"
-            />
             <UiButton
               v-if="paged"
               class="context-list-card__page-button"
               data-list-next
+              :label="t('Next')"
               :aria-disabled="String(atEnd)"
               @click="turn(1)"
-              >{{ t('Next') }} <span aria-hidden="true">›</span></UiButton
-            >
+              ><UiIcon name="chevron_right" :size="null"
+            /></UiButton>
           </nav>
         </div>
       </template>

@@ -29,6 +29,7 @@ const context = template('ContextView.vue');
 const inView = template('panels/ViewContext.vue');
 const suggested = template('panels/SuggestedLayers.vue');
 const nearby = template('panels/NearbyLists.vue');
+const layerCard = template('panels/LayerCard.vue');
 const views = {
   'CommandDockView.vue': { markup: dock, buttons: 0, icons: 0, closes: 0 },
   // The collapsed title's Expand, Search and Expand in the header, the
@@ -38,7 +39,7 @@ const views = {
   // Pin this view, the Flights and Data Layers pointers and a nearest row.
   // The glyphs: the pin, the layer tiles' four and the pointer's layers.
   // A globe-view section uses EntityMark for its layer.
-  'panels/ViewContext.vue': { markup: inView, buttons: 4, icons: 6, closes: 0 },
+  'panels/ViewContext.vue': { markup: inView, buttons: 2, icons: 6, closes: 0 },
   // Open in Data Layers; a layer's glyph and the pointer's layers.
   'panels/SuggestedLayers.vue': {
     markup: suggested,
@@ -48,6 +49,12 @@ const views = {
   },
   // An item's row, a list's glyph and an item's motion.
   'panels/NearbyLists.vue': { markup: nearby, buttons: 1, icons: 2, closes: 0 },
+  'panels/LayerCard.vue': {
+    markup: layerCard,
+    buttons: 3,
+    icons: 3,
+    closes: 0,
+  },
 };
 
 test('the dock and Context hand-write no button; each is a UiButton', () => {
@@ -100,11 +107,13 @@ test('they hand-write no Material glyph; each is a UiIcon', () => {
     for (const icon of found) assert.match(icon, /\s:size="null"/, file);
   }
   // An item's motion glyph is an image with its own name, not decoration.
-  // Each globe-view block's head and each nearby row lead with a mark.
+  // Each layer card's head, a field's summary and each nearby row lead
+  // with a mark.
   assert.deepEqual(
     tags(inView, 'EntityMark').map((mark) => mark.match(/:layer="([^"]+)"/)[1]),
-    ['tile.id', 'layer.id'],
+    ['layer.id'],
   );
+  assert.equal(tags(layerCard, 'EntityMark').length, 1);
   assert.equal(tags(nearby, 'EntityMark').length, 1);
   const [motion] = tags(nearby, 'UiIcon').filter((i) =>
     /nearby-lists__motion/.test(i),

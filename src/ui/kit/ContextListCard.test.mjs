@@ -169,39 +169,31 @@ test('a page at a time: Next and Previous stop at either end', async (t) => {
   assert.equal($('nav').getAttribute('aria-label'), 'Pages');
 });
 
-test('the range label sets the page size, keeping the first item shown, and the card remembers it by id', async (t) => {
+test('the pager is small carets with names, five rows, no page-size menu; the card remembers its page by id', async (t) => {
   const { $, names, range, state } = mount(t, { items: fruit(24) });
   await settle();
-  const label = () => $('[data-list-size]');
-  assert.equal(label().tagName, 'SELECT');
-  assert.equal(
-    label().getAttribute('aria-label'),
-    'Fruit per page, showing 1–5 of 24',
-  );
-  $('[data-list-next]').click();
+  assert.equal(Boolean($('[data-list-size]')), false, 'no page-size menu');
+  assert.equal(Boolean($('select')), false);
+  const next = $('[data-list-next]');
+  const previous = $('[data-list-previous]');
+  assert.equal(next.getAttribute('aria-label'), 'Next');
+  assert.equal(previous.getAttribute('aria-label'), 'Previous');
+  // Carets only: no words on the buttons.
+  for (const button of [next, previous])
+    assert.match(button.textContent.trim(), /^chevron_(left|right)$/);
+  assert.equal(names().length, 5);
+  next.click();
   await settle();
-  $('[data-list-next]').click();
+  next.click();
   await settle();
-  assert.deepEqual(
-    [...label().options].map((option) => [option.value, option.textContent]),
-    [
-      ['5', '5'],
-      ['10', '10'],
-      ['15', '15'],
-    ],
-  );
-  label().value = '10';
-  label().dispatchEvent(new Event('change'));
-  await settle();
-  assert.equal(range(), '11–20 of 24');
+  assert.equal(range(), '11–15 of 24');
   assert.equal(names()[0], 'Fruit 11');
-  assert.equal(names().length, 10);
-  // Gone and back: the same page and size.
+  // Gone and back: the same page.
   state.shown = false;
   await settle();
   state.shown = true;
   await settle();
-  assert.equal(range(), '11–20 of 24');
+  assert.equal(range(), '11–15 of 24');
 });
 
 test('five or fewer: the range is plain text, with no Previous or Next', async (t) => {
@@ -210,17 +202,6 @@ test('five or fewer: the range is plain text, with no Previous or Next', async (
   assert.equal($('[data-list-range]').tagName, 'SPAN');
   assert.equal(range(), '1–4 of 4');
   assert.equal($('[data-list-next]'), null);
-});
-
-test('page-size choices remain distinct when sizes cover the same rows', async (t) => {
-  const { $ } = mount(t, { items: fruit(8) });
-  await settle();
-  const options = [...$('[data-list-size]').options];
-  assert.deepEqual(
-    options.map((option) => option.value),
-    ['5', '10', '15'],
-  );
-  assert.notEqual(options[1].textContent, options[2].textContent);
 });
 
 test('sort and filter shape the list; a new query starts at page one; the order is reported', async (t) => {

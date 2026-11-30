@@ -222,10 +222,12 @@ body.mobile-shell .context-dock-btn {
   }
 }
 
-/* During a search, keep the radius and matching rows in view. A matching
-   globe group keeps its layer name and loaded total. The Data Layers pointer stays. */
+/* During a search, keep the radius and matching rows in view. A layer card
+   with matches keeps its name and count; one without steps aside. The Data
+   Layers pointer stays. */
 .context-searching
   :is(
+    .layer-card--empty,
     .spot-conditions__weather,
     .spot-conditions__loading,
     .spot-conditions__source,

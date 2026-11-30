@@ -960,11 +960,9 @@ the More sheet.
 ## Context panel — November 19, 2026
 
 Data Layers on the left holds the layer switches. Context shows a card for
-the selected item. A saved item can offer **Turn on** when its source is
-available and its layer is off. With nothing selected and the search empty,
-Inspect also offers **Turn on Flights** over a local ground view when Live
-Flights is available and off. Both shortcuts require a host that supports
-switching layers.
+the selected item. A saved item with its layer off can offer **See them in
+Data Layers** when its source is available. This opens Data Layers and
+highlights the layer for the reader to switch on.
 A click on anything a layer can identify (`src/ui/entityContextBridge.js`,
 through `src/data/pickedContext.js`) opens its card
 (`src/ui/stores/entityCard.js`, `src/ui/views/panels/EntityCard.vue`). Every
@@ -1112,7 +1110,9 @@ A successful reading renews after 11 minutes of visible Inspector time.
 With nothing selected, the Inspector names what each item layer counts.
 At globe height it shows a worldwide server total when one is available
 for Flights, Satellites, Cameras, Vessels and FIRMS, and a loaded count
-otherwise. Globe rows are a sample of loaded items. The existing count
+otherwise. A layer's card shows its count and scope, then a breakdown and
+rows where available. Globe rows are a sample of loaded items. With three
+or more layer cards, their rows start folded. The existing count
 request also runs when the open Inspector enters globe view with a
 covered layer on, subject to its cooldown. Globe and city-scale changes
 settle with hysteresis.
@@ -1194,10 +1194,9 @@ provider under it (the three largest named, the rest as Other; the legend
 says it in words). The Launch Library feed covers the past 30 days. The roster
 lists scheduled launches first, including delays, then past launches newest
 first. Scheduled launches with a precise time sort before approximate dates.
-The roster and mission card keep the precision reported by the feed. Five show a page,
-with Previous and Next beside a range label ("1–5 of 24") whose options set
-the page size to 5, 10 or 15, keeping the first mission shown in view; the
-card keeps its page and size for the session. The Context search narrows
+The roster and mission card keep the precision reported by the feed. Five
+show on a page, with Previous and Next carets beside a range label
+("1–5 of 24"). The card keeps its page for the session. The Context search narrows
 the list by launch name, mission name or provider, and the count, bar and pages count the
 matches. Meanwhile the launches layer and Satellites
 have no tile, block or Nearby group of their own. A row (or a mission picked
@@ -1372,8 +1371,8 @@ layer switch can bring its tab forward within 15 seconds. A share-link restore
 adds the tab quietly. Arrow keys, Home and End navigate the tabs.
 The Cameras, News, Weather and Recent Imagery readouts use
 `ContextListCard.vue`: a feed dot, icon, title and count, optional breakdown
-bar, filters, and a 5, 10 or 15 row pager remembered for the session. A
-selected item's details can take the list's place; Back returns focus to
+bar, filters, and a five-row caret pager that remembers the page for the
+session. A selected item's details can take the list's place; Back returns focus to
 its row. Camera and news controls use the visible order. Recentering preserves
 the camera list’s walking order. With Context
 closed, the camera walk falls back to cameras nearest the view. Weather
@@ -1432,11 +1431,8 @@ the fleet set loaded at startup, so opening a card fetches no model.
 ### Nothing-on count tiles
 
 With no layer on, Context's "Worldwide, last known" tiles count eligible
-records in this server's provider caches. The separate "Last loaded counts"
-section keeps the last observed loaded count and its timestamp for other item
-layers after they turn off, without contacting their feeds. A worldwide
-count replaces a loaded count for the same layer when it becomes available.
-The client can load fewer records when a layer is enabled. The tiles count positioned aircraft in the OpenSky
+records in this server's provider caches. The client can load fewer records
+when a layer is enabled. The tiles count positioned aircraft in the OpenSky
 response cache (Live Flights), records in the CelesTrak core-group TLE caches
 (unique satellite IDs, dated by the oldest contributing group), the CCTV
 catalog once it has been built, the live AIS store (ships seen recently, not

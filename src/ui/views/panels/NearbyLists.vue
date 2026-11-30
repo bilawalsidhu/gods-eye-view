@@ -104,11 +104,11 @@ onUpdated(() => {
           <span class="nearby-lists__count"><template v-if="list.layerId === 'traffic'">{{ t('Road segments') }} · </template>{{ list.countLabel ?? formatNumber(list.count) }}</span>
         </h5>
         <ul>
-          <li v-for="(item, index) in list.items" :key="item.key" :class="{ 'nearby-lists__row--nearest': index === 0, 'nearby-lists__row--via': item.via }">
+          <li v-for="(item, index) in list.items" :key="item.key" :class="{ 'nearby-lists__row--nearest': (list.firstIndex ?? 0) + index === 0, 'nearby-lists__row--via': item.via }">
             <UiButton
               :data-row-key="item.key"
               :data-row-layer="list.layerId"
-              :data-row-index="index"
+              :data-row-index="(list.firstIndex ?? 0) + index"
               @click="pick(item, $event)"
             >
               <UiIcon
@@ -125,10 +125,10 @@ onUpdated(() => {
               <EntityMark class="nearby-lists__mark" :layer="list.layerId" :kind="markKind(list.layerId, item.identity?.record)" :icon="list.icon" :size="16" />
               <span class="nearby-lists__name" :title="sayWords(item.titleWords, item.title)">{{ sayWords(item.titleWords, item.title) }}</span>
               <span v-if="item.estimateReason" class="nearby-lists__badge" :title="item.estimateReason">{{ t('approximate') }}</span>
-              <span v-if="index === 0" class="nearby-lists__badge">{{ t('Nearest') }}</span>
+              <span v-if="!list.noBadge && (list.firstIndex ?? 0) + index === 0" class="nearby-lists__badge">{{ t('Nearest') }}</span>
               <span class="nearby-lists__meta">{{ distance(item.distanceKm, approximate || approximatePosition(item.identity?.record)) }}</span>
             </UiButton>
-            <span v-if="item.via" class="nearby-lists__via">{{ viaWords(item.via).before }}<AirportLink :code="item.via.code" :data-via-key="item.key" :data-row-layer="list.layerId" :data-row-index="index" />{{ viaWords(item.via).after }}</span>
+            <span v-if="item.via" class="nearby-lists__via">{{ viaWords(item.via).before }}<AirportLink :code="item.via.code" :data-via-key="item.key" :data-row-layer="list.layerId" :data-row-index="(list.firstIndex ?? 0) + index" />{{ viaWords(item.via).after }}</span>
           </li>
         </ul>
       </div>
