@@ -316,6 +316,7 @@
       "src/ui/viewWeather.js",
       "src/ui/satelliteSwath.js",
       "src/ui/contextEvents.js",
+      "src/ui/hazardSources.js",
       "src/ui/layerSuggestions.js",
       "src/ui/suggestionCoverage.js",
       "src/ui/suggestionCoverage.json",
@@ -6122,6 +6123,7 @@
       "src/data/wikidataCities.js",
       "src/data/local_data/wikidata_places/files.js",
       "src/ui/contextEvents.js",
+      "src/ui/hazardSources.js",
       "src/ui/cctvEvents.js",
       "src/data/missionsByTime.js",
       "src/ui/layerPanel/RowPanel.vue",
@@ -7066,7 +7068,8 @@
       "src/data/cctvCalibrationWords.js",
       "src/data/missionsByTime.js",
       "src/layers/streetLevel/photos.js",
-      "src/ui/contextEvents.js"
+      "src/ui/contextEvents.js",
+      "src/ui/hazardSources.js"
     ],
     "external": [
       "hls.js",
@@ -9032,6 +9035,7 @@
       "src/geoDistance.js",
       "src/geo/ellipsoid.js",
       "src/render/rendererOf.js",
+      "src/queries/heights.js",
       "src/geo/vector.js",
       "src/render/color.js",
       "src/layers/airQuality/model.js",
