@@ -23,6 +23,7 @@ import militaryFlightsLayer, {
   _modelSetIdsForTest as militaryModelSetIds,
   _iconForTest as militaryIcon,
   _setIconForTest as militarySetIcon,
+  _setCockpitDetectionSubjectForTest as militarySetCockpit,
 } from './militaryFlights.js';
 import { clearTr3bRegistry, setTr3b } from './tr3bRegistry.js';
 import {
@@ -46,6 +47,7 @@ const {
   _modelSetIdsForTest: flightsModelSetIds,
   _iconForTest: flightsIcon,
   _setIconForTest: flightsSetIcon,
+  _setCockpitDetectionSubjectForTest: flightsSetCockpit,
 } = flightsLayer.testing;
 
 // The layers draw only once the fleet model set has loaded; load it from disk.
@@ -81,7 +83,13 @@ if (typeof globalThis.window === 'undefined') {
  *  a query port whose height samples are `sampleHeight`'s. */
 function viewerAtHeight(
   height,
-  { tilesLoaded = true, sampleHeight = () => undefined, eye, capabilities } = {},
+  {
+    tilesLoaded = true,
+    sampleHeight = () => undefined,
+    eye,
+    capabilities,
+    frame,
+  } = {},
 ) {
   const tileset = { show: true, tilesLoaded };
   const draw = fakeDrawPort();
@@ -107,7 +115,23 @@ function viewerAtHeight(
     globe: { isSettled: (kind) => kind !== 'tiles' || tileset.tilesLoaded },
     query: { sampleHeightNow: () => sampleHeight() },
     canvas: viewer.scene.canvas,
+    ...(frame ? { frame } : {}),
   });
+}
+
+/** A frame port whose `preRender` listeners run on `tick()`. */
+function manualFrame() {
+  const listeners = new Set();
+  return {
+    requestRender() {},
+    on(_phase, cb) {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    tick() {
+      for (const cb of [...listeners]) cb({});
+    },
+  };
 }
 
 /** The layer's fleet or tracked models set in the viewer's fake draw port. */
@@ -167,6 +191,7 @@ const LAYERS = [
     modelSetIds: flightsModelSetIds,
     trackedBillboardColor: flightsTrackedBillboardColor,
     trackedIconLook: flightsTrackedIconLook,
+    setCockpit: flightsSetCockpit,
     /** How far a grounded A320 stands its origin above the ground (scaled wheel clearance). */
     bellyM: aircraftLayerModelSpec(FLIGHTS_META).bellyM,
     seed({
@@ -176,6 +201,7 @@ const LAYERS = [
       onGround = false,
       models = [],
       trackedModelEligible = true,
+      meta = {},
     }) {
       const billboard = contactBillboard();
       _setTrackedFlightRefreshStateForTest({
@@ -193,6 +219,7 @@ const LAYERS = [
           altitude: 10_668,
           ...FLIGHTS_META,
           onGround,
+          ...meta,
         },
       });
       return iconView(icao24, flightsIcon, flightsSetIcon);
@@ -209,6 +236,7 @@ const LAYERS = [
     modelSetIds: militaryModelSetIds,
     trackedBillboardColor: militaryTrackedBillboardColor,
     trackedIconLook: militaryTrackedIconLook,
+    setCockpit: militarySetCockpit,
     bellyM: aircraftLayerModelSpec(MILITARY_META).bellyM,
     seed({
       viewer,
@@ -217,6 +245,7 @@ const LAYERS = [
       onGround = false,
       models = [],
       trackedModelEligible = true,
+      meta = {},
     }) {
       const billboard = contactBillboard();
       _setTrackedMilitaryRefreshStateForTest({
@@ -234,6 +263,7 @@ const LAYERS = [
           altitudeFt: 35_000,
           ...MILITARY_META,
           onGround,
+          ...meta,
         },
       });
       return iconView(icao24, militaryIcon, militarySetIcon);
@@ -1413,6 +1443,62 @@ for (const fixture of LAYERS) {
     } finally {
       clearTr3bRegistry();
       fixture.layer.setParams({ models3d: false });
+      fixture.layer.stopTracking();
+    }
+  });
+
+  test(`${fixture.name}: in Cockpit the pilot's own airframe takes no tracked model`, () => {
+    clearTr3bRegistry();
+    try {
+      fixture.layer.setParams({ models3d: true });
+      const viewer = viewerAtHeight(1);
+      fixture.seed({ viewer });
+      assert.equal(
+        fixture.regimeActive(),
+        true,
+        'control: outside Cockpit the contact does model',
+      );
+
+      fixture.setCockpit(true, ICAO);
+      assert.equal(
+        fixture.regimeActive(),
+        false,
+        'in Cockpit you sit in your own airframe',
+      );
+
+      fixture.setCockpit(false, null);
+      assert.equal(
+        fixture.regimeActive(),
+        true,
+        'leaving Cockpit restores the handoff',
+      );
+    } finally {
+      fixture.setCockpit(false, null);
+      fixture.layer.setParams({ models3d: false });
+      fixture.layer.stopTracking();
+    }
+  });
+
+  test(`${fixture.name}: a tracked ground station's mast stands upright`, () => {
+    clearTr3bRegistry();
+    fixture.layer.stopTracking();
+    fixture.layer.setParams({ models3d: false });
+    const frame = manualFrame();
+    const viewer = viewerAtHeight(30_000, { frame });
+    try {
+      fixture.seed({
+        viewer,
+        tracked: false,
+        meta: { klass: 'station', typeCode: null, track: 90 },
+      });
+      assert.equal(fixture.layer.pickById(ICAO, { center: false }), true);
+      frame.tick();
+      const prefix = fixture.name === 'flights' ? 'flights' : 'military';
+      const item = viewer.draw.find(`${prefix}-tracked-icon:`)?.items.get(ICAO);
+      assert.ok(item, 'the tracked icon draws the station');
+      assert.equal(item.rotationMode, 'screen');
+      assert.equal(item.rotation, 0, 'a mast is drawn upright');
+    } finally {
       fixture.layer.stopTracking();
     }
   });
