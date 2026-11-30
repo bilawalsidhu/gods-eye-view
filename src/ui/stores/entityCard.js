@@ -1802,6 +1802,10 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   };
   const isFollowing = () =>
     Boolean(card.value && following.value === card.value.key);
+  function toggleFollow() {
+    if (isFollowing()) shell.value?.unfollow?.(card.value);
+    else follow();
+  }
   const ask = (title) =>
     currentActionCard() &&
     shell.value?.ask?.(card.value, title || card.value.title);
@@ -1867,6 +1871,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     refresh,
     flyTo,
     follow,
+    toggleFollow,
     ask,
     readBrief,
     readWeather,

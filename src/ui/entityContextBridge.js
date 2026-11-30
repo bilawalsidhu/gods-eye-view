@@ -499,6 +499,11 @@ export function installEntityContext({
     pick,
     flyToPose,
     follow,
+    unfollow(card) {
+      if (!followsCard(card)) return;
+      stopFollowing(viewer);
+      store.following = null;
+    },
     letGo,
     reselect,
     // Whether the camera shows the card's item; null when it cannot tell.

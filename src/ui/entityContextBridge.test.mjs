@@ -1816,7 +1816,7 @@ test('an explicit moving row takes over a pending place flight, is selected in i
   assert.deepEqual(flights, ['aircraft', 'aircraft']);
 });
 
-test('a vessel card offers Follow, which tracks it as for an aircraft, and says Following while the camera follows it', async (t) => {
+test('the card Follow toggle releases its own camera follow without closing the card', async (t) => {
   const viewer = { scene: {} };
   const input = fakeInput(viewer);
   let followed = null;
@@ -1884,7 +1884,7 @@ test('a vessel card offers Follow, which tracks it as for an aircraft, and says 
     }),
   );
   assert.equal(store.canFollow(), true, 'Follow is offered for a ship');
-  store.follow();
+  store.toggleFollow();
   await setImmediate();
   assert.deepEqual(tracked, [['track_entity', 'v1', 'ais-live-vessels']]);
   assert.equal(Boolean(store.isFollowing()), false);
@@ -1895,6 +1895,29 @@ test('a vessel card offers Follow, which tracks it as for an aircraft, and says 
   });
   await setImmediate();
   assert.equal(Boolean(store.isFollowing()), true, 'Following');
+  store.toggleFollow();
+  assert.equal(findCamera(viewer).followed, null);
+  assert.equal(store.isFollowing(), false);
+  assert.equal(store.card.identity.id, 'v1');
+  assert.equal(tracked.length, 1, 'releasing did not start a second follow');
+
+  findCamera(viewer).follow({
+    key: 'ais-live-vessels:v1',
+    position: () => null,
+  });
+  const other = { key: 'flights:someone-else', position: () => null };
+  findCamera(viewer).follow(other);
+  assert.equal(
+    store.isFollowing(),
+    true,
+    'the button still shows the former follow',
+  );
+  store.toggleFollow();
+  assert.equal(
+    findCamera(viewer).followed,
+    other,
+    'a stale button never stops another follow',
+  );
 });
 
 test('a row its layer cannot select now is still framed', (t) => {
