@@ -366,7 +366,9 @@ export function createQueries({
      * a contact never turns its icon into a model or its model into an icon.
      * `models3dMode` is 'proximity' (cap MODEL_MAX) or 'all' (cap MODEL_MAX_ALL); both use the 3 km radius.
      * `airliners`, `regional`, `bizjets`, `light`, `helicopters`, `ground` and `other`
-     * show or hide a category (categories.js).
+     * show or hide a category; `airlines` (ICAO airline designators, such as DAL) and
+     * `types` (ICAO type designators, such as A320) draw only the contacts they name,
+     * and an empty list draws every one (categories.js).
      * @param {{models3d?: boolean, models3dMode?: 'proximity'|'all', selectedFlightsTrackingId?: string|null}} params
      */
     setParams(params = {}, { origin = 'programmatic' } = {}) {
@@ -452,7 +454,18 @@ export function createQueries({
         irBoost: flightState._irBoost,
         selectedFlightsTrackingId: flightState._trackedIcao,
         ...flightState._categories,
+        airlines: [...flightState._flightFilter.airlines],
+        types: [...flightState._flightFilter.types],
       };
+    },
+
+    /**
+     * Settles once a widened category or airline/type filter has drawn what
+     * it let back in: the poll it brought forward has finished.
+     * @returns {Promise<void>}
+     */
+    flightFilterRefilled() {
+      return parts.categories.refilled();
     },
 
     /** The row's category chips (categories.js). */
