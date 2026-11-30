@@ -60,7 +60,7 @@ function harness(source = { getSnapshot: async () => [] }) {
     lastUpdate: null,
     retryAt: 0,
     failures: 0,
-    controlsListener: () => notifications++,
+    panel: { invalidate: () => notifications++ },
   };
   bindWildlifeViewer(state.viewer);
   const services = {
@@ -88,6 +88,9 @@ function harness(source = { getSnapshot: async () => [] }) {
       clear: noop,
       destroy: noop,
       requestRender: noop,
+      beginBatch: noop,
+      endBatch: noop,
+      deactivate: noop,
     },
     photos: { clear: noop, destroy: noop },
     selection: {
@@ -100,6 +103,7 @@ function harness(source = { getSnapshot: async () => [] }) {
       refreshContexts: noop,
       syncCredits: noop,
       remove: noop,
+      retainedAmbientRows: () => [],
       clear() {
         state.selectedId = null;
         state.selectedRow = null;

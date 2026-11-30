@@ -13,6 +13,8 @@ export {
   normalizeFirePerimeterSnapshot,
   perimeterAnchorDegrees,
 } from './records.js';
+import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { SELECTED_CARD_SOURCE_OPTIONS } from '../../overlays/worldOverlayTokens.js';
 export { createWfigsPerimeterSource } from './source.js';
 export * from './cards.js';
 export * from './inciweb.js';
@@ -65,7 +67,7 @@ const validAnchor = (anchor) =>
  * its own (`fire-perimeters:1:…`), so several can share a renderer. Picks
  * name them as `Hit.set`.
  */
-export const PERIMETER_SET_PREFIX = 'fire-perimeters';
+const PERIMETER_SET_PREFIX = 'fire-perimeters';
 let instances = 0;
 
 /**
@@ -81,11 +83,6 @@ const KINDS = ['fills', 'lines'];
 const LONE_SURROGATE = /\p{Surrogate}/u;
 
 const PICK_PREFIX = 'fire-perimeter:';
-const CARD_HOST_OPTIONS = Object.freeze({
-  cohortLimit: 1,
-  collisionCapacity: 1,
-  moving: false,
-});
 // The InciWeb catalog changes on the order of days; refreshing it on the
 // 5-minute perimeter cadence would hammer a public .gov endpoint for ~200 KB
 // of near-identical bytes.
@@ -291,7 +288,7 @@ export function createFirePerimetersLayer({
       overlayHost.setEntries(
         PERIMETER_OVERLAY_SOURCE_ID,
         [],
-        CARD_HOST_OPTIONS,
+        SELECTED_CARD_SOURCE_OPTIONS,
       );
       return;
     }
@@ -340,7 +337,7 @@ export function createFirePerimetersLayer({
     overlayHost.setEntries(
       PERIMETER_OVERLAY_SOURCE_ID,
       [card],
-      CARD_HOST_OPTIONS,
+      SELECTED_CARD_SOURCE_OPTIONS,
     );
   }
 
@@ -838,9 +835,7 @@ export function createFirePerimetersLayer({
     /** Snapshot incident facts (with card-anchor coordinates) for the analyst query engine. */
     getAnalystRecords(maxCount = 2000) {
       if (!_draw || !_enabled) return [];
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 2000;
+      const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
       const result = [];
       for (const fire of _fireById.values()) {
         if (result.length >= limit) break;

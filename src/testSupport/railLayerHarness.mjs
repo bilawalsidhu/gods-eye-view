@@ -10,8 +10,8 @@ import { scale } from '../geo/vector.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeDrawPort } from './fakeDrawPort.mjs';
 import { layerPlacement } from '../data/placementProvider.js';
-import { CAMERA_DEBOUNCE_MS } from '../layers/rail/policy.js';
 import { publicRailCatalog } from '../data/railFeeds.js';
+import { CAMERA_DEBOUNCE_MS } from '../data/transitPolicy.js';
 
 /** The tests' wall clock at the start: 2026-09-10T00:26:40Z. */
 export const RAIL_HARNESS_T0 = 1_789_000_000_000;
@@ -80,7 +80,7 @@ const headersOf = (values = {}) => ({
  *   ground?: object,
  *   stops?: object|null, scheduleStops?: boolean,
  *   paths?: Record<string, object>|null, fleet?: object|null,
- *   placement?: object|null}} [options]
+ *   placement?: object|null, capabilities?: Set<string>|null}} [options]
  *   `ground`: a floor service in place of the always-cold stub; `catalog`:
  *   the server's feed catalog (it may list fewer feeds than are bundled; a
  *   promise answers when it settles, a function is called per request and
@@ -93,7 +93,8 @@ const headersOf = (values = {}) => ({
  *   source has no path route at all); `fleet`: the fleet-model services
  *   (testSupport/fleetModelFakes.mjs), with a camera that looks straight
  *   down for them (none by default: trains stay icons); `placement`: a
- *   host-supplied placement provider (../data/placementProvider.js).
+ *   host-supplied placement provider (../data/placementProvider.js);
+ *   `capabilities`: the renderer's (none by default).
  */
 /** The frame of an eye over `view`'s place looking straight down. */
 function lookingDown(view) {
@@ -113,6 +114,7 @@ export function railLayerHarness(
     paths = null,
     fleet = null,
     placement = null,
+    capabilities = null,
   } = {},
 ) {
   const T0 = RAIL_HARNESS_T0;
@@ -284,6 +286,7 @@ export function railLayerHarness(
     globe,
     query,
     input,
+    ...(capabilities ? { capabilities } : {}),
   });
 
   const feeds = new Map();
@@ -424,8 +427,8 @@ export function railLayerHarness(
     else globalThis.window = originalWindow;
   });
 
-  const state = () => layer._railStateForTest();
-  const parts = () => layer._railPartsForTest();
+  const state = () => layer.testing._railStateForTest();
+  const parts = () => layer.testing._railPartsForTest();
   /** Let pending promises (a poll's fetch, JSON and packs) settle. */
   const settle = async () => {
     for (let i = 0; i < 24; i += 1) await Promise.resolve();

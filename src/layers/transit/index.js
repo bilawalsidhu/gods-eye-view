@@ -7,7 +7,6 @@ import { createSelection } from './selection.js';
 import { createIngestion } from './ingestion.js';
 import { createViewport } from './viewport.js';
 import { createQueries } from './queries.js';
-import { createControls } from './controls.js';
 import { createLifecycle } from './lifecycle.js';
 import { createTesting } from './testing.js';
 import { createTransitCockpitSubject } from './cockpitSubject.js';
@@ -52,16 +51,14 @@ export function createTransitLayer({
   parts.ingestion = createIngestion(context);
   parts.viewport = createViewport(context);
   parts.queries = createQueries(context);
-  parts.controls = createControls(context);
   parts.lifecycle = createLifecycle(context);
   parts.testing = createTesting(context);
   parts.cockpit = createTransitCockpitSubject(context);
 
-  return Object.assign(
+  const layer = Object.assign(
     { updateInterval: TRANSIT_POLL_MS },
     parts.lifecycle.methods,
     parts.queries.methods,
-    parts.controls.methods,
     parts.cockpit.methods,
     {
       /**
@@ -80,27 +77,11 @@ export function createTransitLayer({
       /** Deselect the selected vehicle, as a click on the map does. */
       clearSelection() {
         parts.selection.clearSelection();
-        services.render.governorRequestRender?.('transit-selection');
+        services.render.governorRequestRender('transit-selection');
         return true;
       },
     },
-    parts.testing,
   );
+  Object.defineProperty(layer, 'testing', { value: parts.testing });
+  return layer;
 }
-
-export {
-  TRANSIT_MODE_COLORS,
-  TRANSIT_POLL_MS,
-  TRANSIT_SELECTED_OVERLAY_SOURCE_ID,
-  TRANSIT_SELECTED_OVERLAY_SOURCE_OPTIONS,
-  aggregateTransitFeedHealth,
-  buildTransitSelectionCopy,
-  createTransitSelectedOverlayEntry,
-  interpolatedVehiclePosition,
-  isStaleVehicleFix,
-  transitDetectionClass,
-  transitDetectionId,
-  transitDetectionMetric,
-  transitVehicleKey,
-  vehicleFixAgeMs,
-} from './policy.js';

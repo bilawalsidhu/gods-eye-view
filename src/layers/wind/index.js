@@ -32,6 +32,16 @@ const SERVER_REASONS = new Set([msg('Wind upstream unavailable')]);
 const reasonText = (reason) =>
   SERVER_REASONS.has(reason) ? t(reason) : translateKnown(reason) || null;
 
+/** Whether the GPU trails are still being built. */
+function streamlinesPreparing(enabled, diagnostic) {
+  return (
+    enabled &&
+    diagnostic?.renderMode === 'gpu-streamlines' &&
+    diagnostic.gpu?.pathCount > 0 &&
+    !diagnostic.gpu?.ready
+  );
+}
+
 /**
  * A wind problem in the UI language. Source errors are English data; the
  * HTTP status line carries a number, so it goes back onto a placeholder.
@@ -59,7 +69,6 @@ export function windStats(manifest) {
 export function createWindLayer({
   feed,
   clock,
-  container,
   createRendering = createWindRendering,
 } = {}) {
   if (typeof feed?.getSnapshot !== 'function')
@@ -113,19 +122,23 @@ export function createWindLayer({
   const requestedScalar = () =>
     ['temperature', 'pressure'].includes(overlay) ? overlay : 'none';
   let generation = 0;
-  let rowControlsListener = null;
-  const notify = () => rowControlsListener?.();
-  const unsubscribeClock = clock?.subscribe(notify);
+  /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
+  let _panel = null;
+  const notify = () => _panel?.invalidate();
   const layer = {
     id: 'wind',
     name: 'Wind',
     icon: '🌬',
     source: 'GFS / ECMWF IFS · FORECAST',
     updateInterval: 3600_000,
-    init(nextViewer) {
+    // The row and the Weather readout read the scene time; the panel reads
+    // them again when it moves.
+    panelFollowsTime: true,
+    init(nextViewer, { panel = null } = {}) {
+      _panel = panel;
       viewer = nextViewer;
       rendering = createRendering({
-        container: container ?? nextViewer.container,
+        container: nextViewer.container,
         getViewer: () => viewer,
         // Without a host from the shell, the rendering drapes on the globe.
         getHost: () => imageryHost?.(),
@@ -133,9 +146,8 @@ export function createWindLayer({
       });
       rendering.attach();
       rendering.setOptions?.({ overlay, paused });
-      const target = container ?? nextViewer.container;
       inspectionMarker = createWindInspectionMarker({
-        container: target,
+        container: nextViewer.container,
         viewer,
       });
     },
@@ -294,11 +306,7 @@ export function createWindLayer({
       const run = formatWindValidTime(manifest?.cycle?.runIso);
       const diagnostic = rendering?.getDiagnostics?.();
       const motionPaused = paused || diagnostic?.reducedMotion;
-      const preparing =
-        enabled &&
-        diagnostic?.renderMode === 'gpu-streamlines' &&
-        diagnostic.gpu?.pathCount > 0 &&
-        !diagnostic.gpu?.ready;
+      const preparing = streamlinesPreparing(enabled, diagnostic);
       const scalarMissing =
         !loading &&
         requestedScalar() !== 'none' &&
@@ -399,15 +407,8 @@ export function createWindLayer({
           ...(speedLegendVisible ||
           diagnostic?.renderMode === 'canvas-fallback' ||
           Number.isFinite(reading?.speed)
-            ? Object.keys(WIND_UNITS)
-            : []
-          ).map((value) => ({
-            id: `units-${value}`,
-            label: unitLabel(value),
-            active: units === value,
-            params: { units: value },
-            title: t('Wind speed units'),
-          })),
+            ? windUnitChips(units)
+            : []),
           {
             id: 'read-wind',
             label: t('Read wind at map center'),
@@ -454,31 +455,21 @@ export function createWindLayer({
       return controls;
     },
 
-    setRowControlsListener(listener) {
-      rowControlsListener = typeof listener === 'function' ? listener : null;
-    },
     destroy() {
       layer.disable();
-      unsubscribeClock?.();
       rendering?.destroy();
       rendering = null;
       imageryHost = null;
       viewer = null;
-      rowControlsListener = null;
+      _panel = null;
       inspectionMarker?.destroy();
       inspectionMarker = null;
     },
     getStats() {
       const diagnostic = rendering?.getDiagnostics?.();
-      const preparing =
-        enabled &&
-        diagnostic?.renderMode === 'gpu-streamlines' &&
-        diagnostic.gpu?.pathCount > 0 &&
-        !diagnostic.gpu?.ready;
+      const preparing = streamlinesPreparing(enabled, diagnostic);
       const imageryError =
-        enabled && !loading
-          ? rendering?.getDiagnostics?.()?.imageryError
-          : null;
+        enabled && !loading ? diagnostic?.imageryError : null;
       return {
         ...windStats(manifest),
         countLabel: t('Forecast'),
@@ -499,9 +490,6 @@ export function createWindLayer({
     },
     getDiagnostics() {
       return rendering?.getDiagnostics?.() || {};
-    },
-    getParticleCount() {
-      return rendering?.getParticleCount() || 0;
     },
   };
   return layer;

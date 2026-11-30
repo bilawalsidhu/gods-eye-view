@@ -1,3 +1,4 @@
+import { insertRanked } from '../../data/insertRanked.js';
 import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
 import { greatCircleKm } from '../../geoDistance.js';
 import {
@@ -7,6 +8,7 @@ import {
   findFrame,
   findQuery,
 } from '../../render/rendererOf.js';
+import { groundAtViewCentre } from '../../render/viewCentre.js';
 import { replaceDynamicCredit } from '../../data/dataCredits.js';
 import { worldClock, isWorldTime } from '../../time/worldClock.js';
 import { globeImageryHost } from '../weather/shellPlacement.js';
@@ -57,6 +59,7 @@ import {
   usAqiBand,
 } from './usAqi.js';
 import { concentrationIn, layerUnits } from './units.js';
+import { HOUR_MS } from './nowcast.js';
 import {
   onLocaleChange,
   formatNumber,
@@ -80,15 +83,21 @@ import {
   selectAirQualityOverlayCohort,
   STALE_AFTER_MS,
 } from './model.js';
-export * from './model.js';
-export { createAirQualitySource } from './providers.js';
+import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 
 /** Picking source ID for station and group clicks. */
 const STATION_CLICK_SOURCE = 'air-quality-stations';
 /** A label's claim for the selected station: above any reading's. */
 const SELECTED_LABEL_VALUE = 1e7;
 /** Time on either side of now for which stations can accompany the current step. */
-const STATIONS_NOW_MS = 3600_000;
+const STATIONS_NOW_MS = HOUR_MS;
+/** A network still discovering the stations in view: its counts are a floor. */
+const discovering = (coverage) =>
+  coverage?.partial === true &&
+  Number.isFinite(coverage.checked) &&
+  Number.isFinite(coverage.eligible) &&
+  coverage.eligible > 0 &&
+  coverage.checked < coverage.eligible;
 /** Bidi controls a source's text may carry: marks, embeddings, overrides, isolates. */
 const BIDI_CONTROLS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 /** A station name on its map label: without bidi controls, isolated so it cannot reorder the value after it. */
@@ -102,6 +111,7 @@ const failureReason = (error) =>
     : error?.name || 'error');
 /** Readings listed in the readout card. */
 const READOUT_LIMIT = 5;
+const EMPTY_POPULATION = Object.freeze([]);
 /** Station dots, CSS pixels: plain and selected. */
 const STATION_PX = 7;
 const SELECTED_STATION_PX = 13;
@@ -123,7 +133,7 @@ const NO_KEY_RETRY_MS = 10 * 60_000;
 /** An update resolves on the first provider's answer, or after this long. */
 const FIRST_ANSWER_CAP_MS = 5_000;
 /** Remembered AQI-view values fill other views' tiles for this long. */
-const REMEMBERED_MS = 3600_000;
+const REMEMBERED_MS = HOUR_MS;
 /** The layer's id on the world clock. */
 const CLOCK_ID = 'air-quality';
 /** At now a model field's manifest is asked again this often, for a newer run. */
@@ -131,17 +141,17 @@ const FIELD_MANIFEST_MS = 10 * 60_000;
 /** A model field request that failed is tried again after this long. */
 const FIELD_RETRY_MS = 60_000;
 /** Away from now, the run covering a time is asked once per this much of it. */
-const FIELD_ASK_BUCKET_MS = 3 * 3600_000;
+const FIELD_ASK_BUCKET_MS = 3 * HOUR_MS;
 /** Playing, the clock waits at most this long for the next step. */
 const FIELD_WAIT_MS = 20_000;
 /** Farthest a station's reading stands for a point, in kilometres. */
 export const AIR_QUALITY_VALUE_RADIUS_KM = 50;
 
-export const AIR_QUALITY_MARKER_SET_ID = 'air-quality';
+const AIR_QUALITY_MARKER_SET_ID = 'air-quality';
 let instances = 0;
 
 /** Pollutant views, as the providers' parameter ids; each on its own scale. */
-export const AIR_QUALITY_POLLUTANT_VIEWS = Object.freeze([
+const AIR_QUALITY_POLLUTANT_VIEWS = Object.freeze([
   'PM2.5',
   'PM10',
   'O3',
@@ -227,9 +237,12 @@ function valueText(key, value) {
   return `${parameter} ${concentrationText(parameter, value)} ${layerUnits(parameter)}`;
 }
 
-/** How fresh `ms` is, in the card's short form ("5m ago", "3h ago"). */
-function shortAgo(ms) {
-  const minutes = Math.max(0, Math.floor((Date.now() - ms) / 60_000));
+/**
+ * How fresh `ms` is at `from` (now unless given), in the card's short form
+ * ("5m ago", "3h ago").
+ */
+function shortAgo(ms, from = Date.now()) {
+  const minutes = Math.max(0, Math.floor((from - ms) / 60_000));
   if (minutes < 1) return t('just now');
   if (minutes < 60) return t('{minutes}m ago', { minutes });
   return t('{count}h ago', { count: Math.floor(minutes / 60) });
@@ -325,9 +338,12 @@ export function createAirQualityLayer({
   let _labelled = new Set();
   let _offClick = null;
   let _readings = [];
+  let _recordsRevision = 0;
+  let _stationsShown = null;
   let _lastUpdate = null;
   let _enabled = false;
-  let rowControlsListener = null;
+  /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
+  let _panel = null;
   /** Views this source can answer, the default first. */
   const views = Object.freeze([
     'aqi',
@@ -363,9 +379,17 @@ export function createAirQualityLayer({
     view === 'aqi'
       ? definitions
       : definitions.filter((entry) => entry.parameters.includes(view));
-  /** The request for the current view: one pollutant, or every one. */
-  const requestFor = () =>
-    view === 'aqi' ? { mode: 'aqi' } : { parameter: view };
+  /**
+   * The request for the current view: one pollutant, or every one, and away
+   * from now the hour the stations are asked for (`atMs`, see `stationsAt`).
+   */
+  const requestFor = () => {
+    const atMs = stationsAt();
+    return {
+      ...(view === 'aqi' ? { mode: 'aqi' } : { parameter: view }),
+      ...(atMs === null ? {} : { atMs }),
+    };
+  };
   const freshState = () => ({
     status: 'idle',
     readings: [],
@@ -374,6 +398,13 @@ export function createAirQualityLayer({
     retryAt: null,
     request: null,
     requestedView: null,
+    /** The hour last asked for, null for now (`stationsAt`). */
+    requestedAt: null,
+    /**
+     * The hour its readings are for, null for now: the time asked, once the
+     * source said it answered for it (`getCoverage().atMs`).
+     */
+    answeredAt: null,
     /** Whether it answered in this view: data, a failure, or no key. */
     settled: false,
     /** Whether its last failure was the network refusing the key. */
@@ -396,6 +427,8 @@ export function createAirQualityLayer({
   let removeMoveEnd = null;
   let moveTimer = null;
   let retryTimer = null;
+  /** The stations' time last asked for (`timeKey`). */
+  let stationsKey = null;
   /** Merges the drawn set again when its next reading turns too old. */
   let ageTimer = null;
   /**
@@ -541,7 +574,7 @@ export function createAirQualityLayer({
     return list.length > 0 && list.every((item) => item.stale === true);
   };
 
-  const notify = () => rowControlsListener?.();
+  const notify = () => _panel?.invalidate();
   /**
    * Whether the page is hidden (a background tab): the retry loop, OpenAQ's
    * discovery every few seconds among it, waits until it is shown again.
@@ -570,7 +603,7 @@ export function createAirQualityLayer({
   const setRetry = (entry, at) => {
     stateOf(entry).retryAt =
       entry.viewDriven && _enabled && Number.isFinite(at)
-        ? Math.min(Date.now() + 24 * 3600_000, Math.max(Date.now() + 1000, at))
+        ? Math.min(Date.now() + 24 * HOUR_MS, Math.max(Date.now() + 1000, at))
         : null;
   };
   /** Abort every request and timer; loading states return to idle. */
@@ -598,14 +631,7 @@ export function createAirQualityLayer({
     if (!rect) return null;
     const width = (rect.east - rect.west + 360) % 360 || 360;
     const lon = ((rect.west + width / 2 + 540) % 360) - 180;
-    const canvas = canvasOf(_viewer);
-    const focus =
-      canvas &&
-      findQuery(_viewer)?.pickEllipsoid(
-        canvas.clientWidth / 2,
-        canvas.clientHeight / 2,
-      );
-    const center = focus ? toLonLatH(focus) : null;
+    const center = groundAtViewCentre(_viewer);
     const values = [
       rect.west,
       rect.south,
@@ -622,11 +648,19 @@ export function createAirQualityLayer({
 
   /**
    * Whether an observation time is recent enough to draw: no older than
-   * `OBSERVATION_MAX_AGE_MS`, judged now, whether or not a fetch succeeded
-   * since. A reading without a time is not aged.
+   * `OBSERVATION_MAX_AGE_MS`, judged at the stations' time (now, or the past
+   * hour asked, after which no reading is drawn), whether or not a fetch
+   * succeeded since. A reading without a time is not aged.
    */
-  const isCurrent = (ms) =>
-    !Number.isFinite(ms) || Date.now() - ms <= OBSERVATION_MAX_AGE_MS;
+  const isCurrent = (ms) => {
+    if (!Number.isFinite(ms)) return true;
+    const at = stationsAt();
+    return at === null
+      ? Date.now() - ms <= OBSERVATION_MAX_AGE_MS
+      : ms <= at && at - ms <= OBSERVATION_MAX_AGE_MS;
+  };
+  /** The time the stations' readings are aged at: now, or the past hour asked. */
+  const readingsNow = () => stationsAt() ?? Date.now();
   /** An AQI-view station with its values too old to draw left out. */
   const currentValuesOf = (station) => {
     const times = station.valueTimes ?? {};
@@ -778,6 +812,46 @@ export function createAirQualityLayer({
             reading.assessment.concentration ?? 0,
           ];
 
+  function readingsOnScreen(list) {
+    const rectangle = viewRectangle();
+    const query = findQuery(_viewer);
+    const canvas = _viewer ? canvasOf(_viewer) : null;
+    const width = canvas?.clientWidth;
+    const height = canvas?.clientHeight;
+    // A tilted or turned view's lon/lat box takes in ground off screen: where
+    // the renderer projects, a station must land on the canvas.
+    const onScreen =
+      typeof query?.project === 'function' && width > 0 && height > 0
+        ? (position) => {
+            const xy = query.project(position);
+            return (
+              Boolean(xy) &&
+              xy.x >= 0 &&
+              xy.x <= width &&
+              xy.y >= 0 &&
+              xy.y <= height
+            );
+          }
+        : () => true;
+    /** Of `list`, the readings on screen: inside the view, this side of the globe. */
+    return list.filter((reading) => {
+      if (!isInRectangle(reading, rectangle)) return false;
+      const position = fromDegrees(reading.lon, reading.lat);
+      return !query?.isOccluded?.(position) && onScreen(position);
+    });
+  }
+  const compareRanks = (a, b) =>
+    b.rank[0] - a.rank[0] ||
+    b.rank[1] - a.rank[1] ||
+    a.reading.name.localeCompare(b.reading.name);
+  function addRanked(top, reading) {
+    insertRanked(
+      top,
+      { reading, rank: rankOf(reading) },
+      READOUT_LIMIT,
+      compareRanks,
+    );
+  }
   /**
    * A reading's number on the view's scale, for its group's mean: the index
    * in the AQI view, the concentration in a pollutant view; null unrated.
@@ -1211,7 +1285,7 @@ export function createAirQualityLayer({
    */
   const claimNear = (click) => {
     if (!_enabled || !showStations || !_points || !_viewer) return null;
-    if (!click?.surface || !atNow()) return null;
+    if (!click?.surface || !stationsShown()) return null;
     if (pointer && !pointer.isPointerFree()) return null;
     if (!isTrackingSelectionGesture(click.gesture)) return null;
     const item = drawnNear(click);
@@ -1224,8 +1298,8 @@ export function createAirQualityLayer({
    */
   const onClick = (event) => {
     if (!_enabled || !showStations || !_points || !_viewer) return;
-    // Away from now no station is drawn, so none takes a click.
-    if (!atNow()) return;
+    // With no station drawn at the layer's time, none takes a click.
+    if (!stationsShown()) return;
     if (pointer && !pointer.isPointerFree()) return;
     if (!isTrackingSelectionGesture(event?.gesture)) return;
     const card = picking?.clickCard?.(event);
@@ -1301,10 +1375,15 @@ export function createAirQualityLayer({
    */
   const apply = () => {
     owners = new WeakMap();
+    const at = stationsAt();
     const lists = asked().map((entry) => ({
       provider: entry.id,
       direct: entry.direct === true,
-      readings: stateOf(entry).readings.flatMap((raw) => {
+      // Only readings answered for the stations' time are drawn.
+      readings: (stateOf(entry).answeredAt === at
+        ? stateOf(entry).readings
+        : []
+      ).flatMap((raw) => {
         const reading = present(raw);
         if (!isCurrent(reading.observedMs)) return [];
         owners.set(reading, entry);
@@ -1327,15 +1406,19 @@ export function createAirQualityLayer({
           : undefined,
     });
     followSelection();
+    syncVisibility();
     layer._render();
     armAgeOut();
+    _recordsRevision++;
   };
 
   /** Merge again when the next drawn reading or value turns too old. */
   const armAgeOut = () => {
     clearTimeout(ageTimer);
     ageTimer = null;
-    if (!_enabled) return;
+    // At a past hour readings are aged against the hour, not the wall
+    // clock: nothing ages out while it is shown.
+    if (!_enabled || stationsAt() !== null) return;
     let next = Infinity;
     for (const entry of asked())
       for (const raw of stateOf(entry).readings) {
@@ -1405,7 +1488,15 @@ export function createAirQualityLayer({
       state.error = null;
       parked.delete(entry.id);
       state.readings = usable;
-      if (asking.mode === 'aqi')
+      // Answered for the hour asked only when the source says so: one that
+      // answers only now draws nothing away from it.
+      state.answeredAt =
+        asking.atMs === undefined
+          ? null
+          : coverage?.atMs === asking.atMs
+            ? asking.atMs
+            : undefined;
+      if (asking.mode === 'aqi' && asking.atMs === undefined)
         aqiMemory.set(entry.id, { at: Date.now(), readings: usable });
       state.coverage = coverage;
       setRetry(entry, coverage?.retryAt);
@@ -1507,6 +1598,7 @@ export function createAirQualityLayer({
     }
     const rect = currentView();
     const requestedView = JSON.stringify(rect);
+    stationsKey = timeKey();
     let waiting = false;
     const jobs = [];
     for (const entry of entries) {
@@ -1516,6 +1608,7 @@ export function createAirQualityLayer({
       state.retryAt = null;
       state.status = 'loading';
       state.error = null;
+      state.requestedAt = stationsAt();
       if (entry.viewDriven) {
         state.requestedView = requestedView;
         // A camera that is still restoring its share-link position has no
@@ -1572,6 +1665,51 @@ export function createAirQualityLayer({
       step === fieldStepAt(field.manifest, clock.wallNow()) &&
       Math.abs(layerTime() - clock.wallNow()) <= STATIONS_NOW_MS
     );
+  };
+  /**
+   * The hour the stations are asked for: null for now (the clock live, the
+   * layer not following it, or its time within the current hour or ahead of
+   * it); otherwise the start of the layer time's hour, whose readings are the
+   * hourly means ending by then.
+   */
+  const stationsAt = () => {
+    if (liveTime()) return null;
+    const hour = Math.floor(layerTime() / HOUR_MS) * HOUR_MS;
+    return hour < Math.floor(clock.wallNow() / HOUR_MS) * HOUR_MS ? hour : null;
+  };
+  /**
+   * Whether stations belong at the layer's time: a past hour, or now (with a
+   * field, the step nearest now; without one, any time of this hour up to
+   * now). Ahead of now nothing is measured yet.
+   */
+  const stationsTimely = () =>
+    stationsAt() !== null ||
+    atNow() ||
+    (!fieldOn() && layerTime() <= clock.wallNow());
+  /**
+   * Whether the stations show: at a time they belong to, and away from now
+   * once a provider answered for that hour.
+   */
+  const stationsShown = () => {
+    if (!stationsTimely()) return false;
+    const at = stationsAt();
+    return at === null || asked().some((e) => stateOf(e).answeredAt === at);
+  };
+  /** The stations' time as the clock moves: the hour asked, or none. */
+  const timeKey = () => (stationsTimely() ? String(stationsAt()) : 'none');
+  /**
+   * The clock moved the stations to another hour (or to now, or to a time
+   * with none): drop what no longer belongs and ask for the new hour.
+   */
+  const followTime = () => {
+    const key = timeKey();
+    if (key === stationsKey) return;
+    stationsKey = key;
+    apply();
+    // Ahead of now nothing is asked; what is in flight lands unshown.
+    if (key !== 'none')
+      void refresh(asked().filter((entry) => !isParked(stateOf(entry))));
+    notify();
   };
   /** Whether the model field is on the map: a run held. */
   const fieldOn = () => _enabled && field.manifest !== null;
@@ -2085,7 +2223,9 @@ export function createAirQualityLayer({
    * reaching now.
    */
   const onClock = () => {
-    if (!_enabled || field.absent || syncing) return;
+    if (!_enabled || syncing) return;
+    followTime();
+    if (field.absent) return;
     // Play began while the step was loading: hold the clock for it too, once.
     if (field.stepRequest && !field.stepRequest.held)
       field.stepRequest.held = waitForStep();
@@ -2133,7 +2273,7 @@ export function createAirQualityLayer({
     const step = shownStep();
     const ms = fieldStepTime(manifest, step);
     const text = atNow()
-      ? t('updated {age}', { age: shortAgo(manifest.runMs) })
+      ? t('Updated {age}', { age: shortAgo(manifest.runMs) })
       : ms > clock.wallNow()
         ? t('forecast for {time}', { time: utcText(ms) })
         : utcText(ms);
@@ -2142,9 +2282,9 @@ export function createAirQualityLayer({
       .join(' · ');
   };
 
-  /** Ask view-driven providers again after the camera stops, while stations follow now. */
+  /** Ask view-driven providers again after the camera stops, while stations show. */
   const followView = () => {
-    if (!atNow()) return;
+    if (!stationsTimely()) return;
     const key = JSON.stringify(currentView());
     // Only providers that fetch per view follow the camera; one still
     // waiting for a key is asked again by a scheduled refresh, once
@@ -2153,7 +2293,8 @@ export function createAirQualityLayer({
       (entry) =>
         entry.viewDriven &&
         !isParked(stateOf(entry)) &&
-        stateOf(entry).requestedView !== key,
+        (stateOf(entry).requestedView !== key ||
+          stateOf(entry).requestedAt !== stationsAt()),
     );
     if (moved.length) {
       for (const entry of moved) {
@@ -2188,7 +2329,11 @@ export function createAirQualityLayer({
           Math.min(999, Math.max(0, Math.round(amount)));
   };
   const syncVisibility = () => {
-    const shown = _enabled && showStations && atNow();
+    const shown = _enabled && showStations && stationsShown();
+    if (shown !== _stationsShown) {
+      _stationsShown = shown;
+      _recordsRevision++;
+    }
     if (_points) _points.show = shown;
     overlayHost.setVisible(AIR_QUALITY_OVERLAY_SOURCE_ID, shown);
   };
@@ -2202,8 +2347,9 @@ export function createAirQualityLayer({
     },
     updateInterval: 60_000,
 
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
       if (_viewer) throw new Error('Air quality layer is already initialized');
+      _panel = panel;
       _points = drawOf(viewer).points({
         id: `${AIR_QUALITY_MARKER_SET_ID}:points:${++instances}`,
         show: false,
@@ -2226,13 +2372,14 @@ export function createAirQualityLayer({
         offVisibility = () =>
           page.removeEventListener('visibilitychange', onVisibility);
       }
+      // The stations and the forecast move with the timeline: another hour,
+      // a new step, or leaving now.
+      offClock = clock.subscribe(onClock);
       if (fieldSource) {
         fieldDrawing = createFieldDrawing({
           getViewer: () => _viewer,
           getHost: () => imageryHost?.() ?? globeImageryHost(_viewer),
         });
-        // The forecast moves with the timeline: a new step, or leaving now.
-        offClock = clock.subscribe(onClock);
         // The field fades in and out with the camera's height.
         const offChange = findCamera(viewer)?.on('changed', () => {
           if (_enabled) {
@@ -2263,6 +2410,7 @@ export function createAirQualityLayer({
         notify();
       });
       _readings = [];
+      _recordsRevision++;
       _lastUpdate = null;
       _enabled = false;
       overlayHost.setVisible(AIR_QUALITY_OVERLAY_SOURCE_ID, false);
@@ -2435,8 +2583,8 @@ export function createAirQualityLayer({
 
     _publishOverlays() {
       if (!_enabled) return;
-      // Hidden with the stations, and away from now.
-      if (!showStations || !atNow()) {
+      // Hidden with the stations, and at a time they have no answer for.
+      if (!showStations || !stationsShown()) {
         overlayHost.clearSource(AIR_QUALITY_OVERLAY_SOURCE_ID);
         return;
       }
@@ -2501,9 +2649,10 @@ export function createAirQualityLayer({
       lastNearest = null;
       owners = new WeakMap();
       _readings = [];
+      _recordsRevision++;
       replacedBy = new Map();
       _lastUpdate = null;
-      rowControlsListener = null;
+      _panel = null;
     },
 
     /**
@@ -2530,50 +2679,17 @@ export function createAirQualityLayer({
       );
       const loading =
         !covering.length && (isLoading() || (waitingForView && !error));
-      const rectangle = viewRectangle();
-      const query = findQuery(_viewer);
-      const canvas = _viewer ? canvasOf(_viewer) : null;
-      const width = canvas?.clientWidth;
-      const height = canvas?.clientHeight;
-      // A tilted or turned view's lon/lat box takes in ground off screen: where
-      // the renderer projects, a station must land on the canvas.
-      const onScreen =
-        typeof query?.project === 'function' && width > 0 && height > 0
-          ? (position) => {
-              const xy = query.project(position);
-              return (
-                Boolean(xy) &&
-                xy.x >= 0 &&
-                xy.x <= width &&
-                xy.y >= 0 &&
-                xy.y <= height
-              );
-            }
-          : () => true;
-      /** Of `list`, the readings on screen: inside the view, this side of the globe. */
-      const inViewNow = (list) =>
-        list.filter((reading) => {
-          if (!isInRectangle(reading, rectangle)) return false;
-          const position = fromDegrees(reading.lon, reading.lat);
-          return !query?.isOccluded?.(position) && onScreen(position);
-        });
-      const visible = inViewNow(_readings);
-      // Stations are readings of now: away from now (a forecast or a past
-      // step of the model field) they are hidden, and the card leaves them
-      // out too.
-      const now = atNow();
+      const visible = readingsOnScreen(_readings);
+      // Stations are readings of their hour: ahead of now (a forecast), or
+      // at a past hour no provider answered for, they are hidden, and the
+      // card leaves them out too.
+      const now = stationsShown();
+      const past = stationsAt() !== null;
       // The stations the tiles may read: the stations in view.
       const candidates = now ? visible : [];
-      const inView = visible
-        .map((reading) => ({ reading, rank: rankOf(reading) }))
-        .sort(
-          (a, b) =>
-            b.rank[0] - a.rank[0] ||
-            b.rank[1] - a.rank[1] ||
-            a.reading.name.localeCompare(b.reading.name),
-        )
-        .map(({ reading }) => reading)
-        .slice(0, READOUT_LIMIT);
+      const ranked = [];
+      for (const row of visible) addRanked(ranked, row);
+      const inView = ranked.map(({ reading }) => reading);
       // How fresh the newest drawn reading is; with all aged out, the newest
       // kept, so the time line still says how old the network's data is.
       const newestOf = (list) =>
@@ -2591,12 +2707,6 @@ export function createAirQualityLayer({
       const providerLines = worldwideFirst(entries).flatMap((entry) => {
         const state = stateOf(entry);
         const { coverage: covered } = state;
-        const discovering =
-          covered?.partial === true &&
-          Number.isFinite(covered.checked) &&
-          Number.isFinite(covered.eligible) &&
-          covered.eligible > 0 &&
-          covered.checked < covered.eligible;
         const text =
           state.status === 'no-key'
             ? t('{network}: add a key in Provider Settings', {
@@ -2617,7 +2727,7 @@ export function createAirQualityLayer({
                     ? t('{network}: showing cached data', {
                         network: entry.network,
                       })
-                    : discovering
+                    : discovering(covered)
                       ? t('{network}: loading stations, {n} of {m}', {
                           network: entry.network,
                           n: covered.checked,
@@ -2671,8 +2781,8 @@ export function createAirQualityLayer({
               : `${limits[position - 1]}${position === limits.length ? '+' : ''}`,
           }))
         : [];
-      // The selected station as last seen: it stays while views change. Away
-      // from now it is not shown, and comes back at now.
+      // The selected station as last seen: it stays while views change. At a
+      // time with no stations it is not shown, and comes back with them.
       const selected =
         selectedStation === null || !now
           ? null
@@ -2730,10 +2840,11 @@ export function createAirQualityLayer({
             : !now
               ? ''
               : drawing.length && newest
-                ? `${drawing.map((entry) => entry.network).join(', ')} · ${t(
-                    'updated {age}',
-                    { age: shortAgo(newest) },
-                  )}`
+                ? `${drawing.map((entry) => entry.network).join(', ')} · ${
+                    past
+                      ? utcText(newest)
+                      : t('Updated {age}', { age: shortAgo(newest) })
+                  }`
                 : '',
           status:
             loading || fieldLoading
@@ -2779,7 +2890,7 @@ export function createAirQualityLayer({
                       {
                         provider: selectedNetwork,
                         age: Number.isFinite(selected.observedMs)
-                          ? shortAgo(selected.observedMs)
+                          ? shortAgo(selected.observedMs, readingsNow())
                           : t('Unavailable'),
                       },
                     ),
@@ -2815,7 +2926,7 @@ export function createAirQualityLayer({
               ? new Date(reading.observedMs).toISOString()
               : t('Unavailable');
             const older =
-              timed && Date.now() - reading.observedMs > 2 * 3600_000;
+              timed && readingsNow() - reading.observedMs > STALE_AFTER_MS;
             const rated = isRatedReading(reading, view);
             const category = categoryText(reading);
             return {
@@ -2840,8 +2951,109 @@ export function createAirQualityLayer({
       };
     },
 
-    setRowControlsListener(listener) {
-      rowControlsListener = typeof listener === 'function' ? listener : null;
+    // The resolver indexes this array by identity. Never mutate it from a consumer.
+    getContextPopulation() {
+      return _enabled && showStations && stationsShown()
+        ? _readings
+        : EMPTY_POPULATION;
+    },
+
+    getInspectorContextPoints() {
+      return {
+        points: layer.getContextPopulation(),
+        recordForPoint(point, full = true) {
+          return full ? mapAnalystRecord(point) : point;
+        },
+      };
+    },
+
+    getContextSummary({ population }) {
+      if (!_enabled) return null;
+      const shown = showStations && stationsShown() ? population : [];
+      const { bands } = scaleOf(view);
+      const counts = new Map();
+      let count = 0;
+      let rated = 0;
+      const top = [];
+      for (const row of shown) {
+        count++;
+        if (!isRatedReading(row, view)) continue;
+        rated++;
+        addRanked(top, row);
+        const label =
+          view === 'aqi'
+            ? usAqiBand(row.aqi.index).label
+            : row.assessment.label;
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+      return {
+        caption: count
+          ? t('Stations rated: {rated} of {total}', {
+              rated: formatNumber(rated),
+              total: formatNumber(count),
+            })
+          : '',
+        bands: bands.map((band) => ({
+          id: band.id ?? band.label,
+          label: bandLabel(
+            band.label,
+            view === 'aqi' ? 'US AQI category' : 'EEA hourly quality',
+          ),
+          color: band.color,
+          count: counts.get(band.label) ?? 0,
+        })),
+        itemsLabel: t('Highest air-quality readings in view'),
+        items: top.map(({ reading: row }) => ({
+          key: row.id,
+          lat: row.lat,
+          lon: row.lon,
+          text: row.name,
+          color: row.color,
+          lead:
+            view === 'aqi'
+              ? `${AQI_NAME} ${scaleText(row)}`
+              : mapLabelValue(row),
+          title: [row.name, categoryText(row)].filter(Boolean).join(' · '),
+          record: mapAnalystRecord(row),
+        })),
+      };
+    },
+
+    describeReading(record) {
+      const parameter = record?.parameter;
+      const aqi = parameter === 'aqi';
+      if (
+        !Number.isFinite(record?.value) ||
+        (!aqi && !Object.hasOwn(EEA_HOURLY_LIMITS, parameter))
+      )
+        return null;
+      const { bands, limits } = scaleOf(parameter);
+      const current = aqi
+        ? record.aqi && usAqiBand(record.aqi.index)
+        : bands[record.assessment?.severity];
+      if (!current) return null;
+      const context = aqi ? 'US AQI category' : 'EEA hourly quality';
+      const end = aqi
+        ? AQI_SHOWN_MAX
+        : limits.at(-1) + (limits.at(-1) - limits.at(-2));
+      return {
+        scale: record.scale,
+        value: aqi
+          ? aqiText(record.value)
+          : `${concentrationText(parameter, record.value)} ${layerUnits(parameter)}`,
+        band: {
+          id: current.id ?? current.label,
+          label: bandLabel(current.label, context),
+          color: current.color,
+        },
+        at: Math.min(1, Math.max(0, record.value / end)),
+        segments: bands.map((band, i) => ({
+          id: band.id ?? band.label,
+          label: bandLabel(band.label, context),
+          color: band.color,
+          share: ((limits[i] ?? end) - (limits[i - 1] ?? 0)) / end,
+        })),
+      };
     },
 
     /**
@@ -2851,9 +3063,7 @@ export function createAirQualityLayer({
      */
     getAnalystRecords(maxCount = 500) {
       if (!_enabled || !_readings.length) return [];
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 500;
+      const limit = analystRecordLimit(maxCount, { fallback: 500, min: 1 });
       return _readings
         .slice(0, limit)
         .map((reading, index) => mapAnalystRecord(reading, index));
@@ -2873,8 +3083,6 @@ export function createAirQualityLayer({
       let nearest = null;
       let nearestKm = Infinity;
       for (const reading of _readings) {
-        if (!Number.isFinite(reading?.lat) || !Number.isFinite(reading?.lon))
-          continue;
         const km = greatCircleKm({ lat, lon }, reading);
         if (km < nearestKm) {
           nearest = reading;
@@ -2897,12 +3105,16 @@ export function createAirQualityLayer({
             : `${view} ${number} ${layerUnits(view)}`;
       const category = categoryText(nearest);
       return {
+        ...(category && {
+          level: nearest.band ?? nearest.assessment?.label,
+          color: nearest.color,
+        }),
         value: category ? `${shown} · ${category}` : shown,
         detail: `${nearest.name} · ${formatQuantity(Math.round(nearestKm), 'km')}`,
         ...(Number.isFinite(nearest.observedMs)
           ? {
               at: nearest.observedMs,
-              ...(Date.now() - nearest.observedMs > STALE_AFTER_MS && {
+              ...(readingsNow() - nearest.observedMs > STALE_AFTER_MS && {
                 stale: true,
               }),
             }
@@ -2930,6 +3142,7 @@ export function createAirQualityLayer({
           );
         });
       return {
+        recordsRevision: _recordsRevision,
         count: _readings.length,
         source: sourceLabel(),
         lastUpdate: _lastUpdate,
@@ -2951,11 +3164,7 @@ export function createAirQualityLayer({
         // the card's line shows: until done, counts are a floor.
         discovery: asked().flatMap((entry) => {
           const covered = stateOf(entry).coverage;
-          return covered?.partial === true &&
-            Number.isFinite(covered.checked) &&
-            Number.isFinite(covered.eligible) &&
-            covered.eligible > 0 &&
-            covered.checked < covered.eligible
+          return discovering(covered)
             ? [
                 {
                   network: entry.network,

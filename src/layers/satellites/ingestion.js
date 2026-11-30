@@ -2,7 +2,7 @@ import { twoline2satrec } from 'satellite.js';
 import { msg } from '../../i18n/index.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { noradIdFromSatnum, tleLineLaunchYear } from '../../sources/tle.js';
-import { CATALOG_GROUPS, ISS_NORAD, POINT_STYLES } from './policy.js';
+import { CATALOG_GROUPS, ISS_NORAD } from './policy.js';
 import { classifySatellite, parseSatcatCsv } from './classes.js';
 import { matchImagingSensor } from './sensors.js';
 
@@ -249,10 +249,11 @@ export function createIngestion({
           `[Data:Satellites] Loaded ${results.map((r) => `${r.tag}:${r.entries.length}`).join(' ')}`,
         );
 
-        // CelesTrak outage guard (H3): if EVERY group failed, bail BEFORE clearing.
-        // Wiping the collection + catalog here would blank every satellite while
-        // the chip still read "just now". Keep the existing (stale) catalog on
-        // screen and surface the outage instead — do NOT stamp _lastUpdate.
+        // CelesTrak outage guard: if EVERY group failed, bail BEFORE clearing.
+        // Wiping the collection + catalog here would blank every satellite
+        // while the chip still read "just now". Keep the existing (stale)
+        // catalog on screen and surface the outage instead — do NOT stamp
+        // _lastUpdate.
         if (results.every((r) => !r.ok)) {
           // English data (stats reach the voice tools); the panel translates it.
           layerState._lastError = msg('CelesTrak unreachable');
@@ -372,13 +373,7 @@ export function createIngestion({
           );
         }
 
-        // Show ISS orbital path by default
-        if (layerState._catalog.has(ISS_NORAD)) {
-          parts.rendering._showOrbitPath(ISS_NORAD, POINT_STYLES.iss.color);
-          parts.controls._syncIssOrbit();
-
-          parts.labels._syncIssOverlay();
-        }
+        if (layerState._catalog.has(ISS_NORAD)) parts.labels._syncIssOverlay();
 
         layerState._coreStale = coreStale;
         layerState._count = layerState._points.size;

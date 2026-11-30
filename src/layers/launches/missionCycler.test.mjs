@@ -16,6 +16,7 @@ function rig({ ids = ['A', 'B', 'C'], selected = null, enabled = true } = {}) {
     _enabled: enabled,
     _selectedLaunchId: selected,
     _missionRosterView: ids ? roster(...ids) : null,
+    _globePickListeners: new Set(),
   };
   const parts = {
     panel: {
@@ -28,8 +29,13 @@ function rig({ ids = ['A', 'B', 'C'], selected = null, enabled = true } = {}) {
       },
     },
   };
-  const { methods } = createControls({ state, services: {}, parts });
+  const { methods, watchRowControls } = createControls({
+    state,
+    services: {},
+    parts,
+  });
   return {
+    watchRowControls,
     state,
     methods,
     chip: (id) => methods.getRowControls().chips.find((c) => c.id === id),
@@ -92,10 +98,10 @@ test('there are no controls while the layer is off or the roster is empty', () =
   assert.equal(r.state._selectedLaunchId, 'A');
 });
 
-test('the row listener fires only when the roster or the selection changes', () => {
+test('the row is invalidated only when the roster or the selection changes', () => {
   const r = rig();
   let calls = 0;
-  r.methods.setRowControlsListener(() => calls++);
+  r.watchRowControls({ invalidate: () => calls++ });
   const view = r.state._missionRosterView;
   r.publish({ roster: view });
   assert.equal(calls, 1, 'the first view is a change');
@@ -107,11 +113,11 @@ test('the row listener fires only when the roster or the selection changes', () 
   r.publish({ roster: roster('A', 'B') });
   assert.equal(calls, 3, 'a new roster is');
 
-  // A new listener replaces the old one; null removes it.
+  // A new handle replaces the old one; null (destroy) removes it.
   let replaced = 0;
-  r.methods.setRowControlsListener(() => replaced++);
+  r.watchRowControls({ invalidate: () => replaced++ });
   assert.equal(r.listenerCount(), 1);
-  r.methods.setRowControlsListener(null);
+  r.watchRowControls(null);
   assert.equal(r.listenerCount(), 0);
   r.publish({ roster: roster('C') });
   assert.equal(calls, 3);
@@ -138,13 +144,11 @@ function satelliteRig({ enabledBefore }) {
     _dataManager: manager,
     _satelliteStateBeforeMission: {
       enabled: enabledBefore,
-      params: { mode: 'before' },
+      display: { showPoints: true, showOrbits: false },
     },
     _satelliteActivationPromise: null,
   };
-  const parts = {
-    policyHelpers: { satelliteParamsAfterSpaceMissions: (params) => params },
-  };
+  const parts = {};
   const ingestion = createIngestion({ state, services: {}, parts, source: {} });
   parts.satelliteIntents = createSatelliteIntents({ state });
   const { methods } = createControls({ state, services: {}, parts });
@@ -160,11 +164,14 @@ test('an accepted Satellites action keeps its visibility through mission exit', 
     enabled: true,
     origin: 'user',
   });
+  assert.deepEqual(r.calls, [
+    ['params', 'satellites', { showPoints: true, showOrbits: false }],
+  ]);
   await r.ingestion.restoreSatelliteDependency();
   assert.deepEqual(
     r.calls,
-    [['params', 'satellites', { mode: 'before' }]],
-    'the parameters come back, the visibility is left alone',
+    [['params', 'satellites', { showPoints: true, showOrbits: false }]],
+    'the display was handed back at ON, so teardown does not touch it',
   );
   assert.equal(r.state._satelliteStateBeforeMission, null);
 });
@@ -173,7 +180,7 @@ test('without a Satellites action the exit restores the pre-mission visibility',
   const r = satelliteRig({ enabledBefore: false });
   await r.ingestion.restoreSatelliteDependency();
   assert.deepEqual(r.calls, [
-    ['params', 'satellites', { mode: 'before' }],
+    ['params', 'satellites', { showPoints: true, showOrbits: false }],
     ['enabled', 'satellites', false],
   ]);
 });
@@ -189,14 +196,14 @@ test('a Satellites layer that does not settle keeps the saved state for the next
   assert.deepEqual(r.calls, [], 'nothing changes while Satellites is busy');
   assert.deepEqual(r.state._satelliteStateBeforeMission, {
     enabled: false,
-    params: { mode: 'before' },
+    display: { showPoints: true, showOrbits: false },
   });
 
   // Turning Space Missions off again once Satellites settles finishes it.
   idle = true;
   await r.ingestion.restoreSatelliteDependency();
   assert.deepEqual(r.calls, [
-    ['params', 'satellites', { mode: 'before' }],
+    ['params', 'satellites', { showPoints: true, showOrbits: false }],
     ['enabled', 'satellites', false],
   ]);
   assert.equal(r.state._satelliteStateBeforeMission, null);
@@ -207,6 +214,8 @@ test('a Satellites action the person took still gets its parameters back when Sa
   r.state._dataManager.waitForLayerIdle = async () => false;
   r.state._satelliteStateBeforeMission.restoreVisibility = false;
   await r.ingestion.restoreSatelliteDependency();
-  assert.deepEqual(r.calls, [['params', 'satellites', { mode: 'before' }]]);
+  assert.deepEqual(r.calls, [
+    ['params', 'satellites', { showPoints: true, showOrbits: false }],
+  ]);
   assert.equal(r.state._satelliteStateBeforeMission, null);
 });

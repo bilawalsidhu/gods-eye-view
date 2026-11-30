@@ -3,24 +3,26 @@ import {
   RAIL_CATEGORIES,
   getRegisteredRailFeed,
 } from '../../data/railFeeds.js';
-import { aggregateTransitFeedHealth } from '../transit/policy.js';
 import {
-  ACTIVATION_ALTITUDE_M,
-  FEED_STALE_AFTER_MS,
   RAIL_CATEGORY_COLORS,
   RAIL_CATEGORY_LABELS,
   normalizeRailCategories,
-  trainReportTimeMs,
 } from './policy.js';
+import {
+  ACTIVATION_ENTER_ALTITUDE_M,
+  FEED_STALE_AFTER_MS,
+  aggregateTransitFeedHealth,
+  vehicleReportTimeMs,
+} from '../../data/transitPolicy.js';
 
 /**
  * Category toggles, the layer row and the stats the panel reads.
  * @param {object} context
  * @returns {object}
  */
-export function createControls({ state, parts, timetable }) {
+export function createControls({ state, parts }) {
   function notify() {
-    state._controlsListener?.();
+    state._panel?.invalidate();
   }
 
   /** Regions with at least one pollable feed, for the empty-coverage note. */
@@ -76,14 +78,6 @@ export function createControls({ state, parts, timetable }) {
   }
 
   const methods = {
-    /** Wired by the application so polls can repaint the panel row. */
-    attachDataManager(manager) {
-      state._dataManager = manager;
-    },
-    setRowControlsListener(listener) {
-      state._controlsListener =
-        typeof listener === 'function' ? listener : null;
-    },
     /** The category toggles, for share links and restoration. */
     getParams() {
       return { ...state._categories };
@@ -106,7 +100,6 @@ export function createControls({ state, parts, timetable }) {
       parts.rendering.applyCategoryVisibility();
       state._revision += 1;
       notify();
-      state._dataManager?.refreshLayerStats?.();
       return true;
     },
     /** One chip per category, with the colour and live count as the legend. */
@@ -136,14 +129,6 @@ export function createControls({ state, parts, timetable }) {
         count: counts.get(category),
       }));
       return { chips, legend };
-    },
-    /** Route-line, stop and schedule state, for QA probes. */
-    getRouteDisplayStats() {
-      return {
-        ...parts.routes.stats(),
-        timetable: timetable.stats(),
-        heldFeed: state._heldFeedId,
-      };
     },
     /**
      * The trains the layer holds, as plain records for the analyst and the
@@ -184,7 +169,7 @@ export function createControls({ state, parts, timetable }) {
           operator: feed?.name || null,
           region: feed?.region || null,
           positionSource: word(record.positionSource),
-          observedMs: trainReportTimeMs(record, entry.fetchedAt),
+          observedMs: vehicleReportTimeMs(record, entry.fetchedAt),
         });
       }
       return result;
@@ -210,7 +195,7 @@ export function createControls({ state, parts, timetable }) {
         // through translateStatusMessage (ui/statusText.js), as Transit's.
         const note = state._altitudeGateOpen
           ? `No feed here yet · ${regionCount()} regions available`
-          : `Fly below ${Math.round(ACTIVATION_ALTITUDE_M / 1000).toLocaleString('en-US')} km to a covered region`;
+          : `Fly below ${Math.round(ACTIVATION_ENTER_ALTITUDE_M / 1000).toLocaleString('en-US')} km to a covered region`;
         return {
           count: 0,
           lastUpdate: state._lastUpdate,

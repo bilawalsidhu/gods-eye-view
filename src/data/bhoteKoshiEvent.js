@@ -1,4 +1,5 @@
 import { analystRecordLimit } from './analystRecordLimit.js';
+import { isFollowing } from './followed.js';
 import { isPointerFree } from './inputOwnership.js';
 import {
   clearOverlaySource,
@@ -6,6 +7,7 @@ import {
   setOverlayEntries,
   setOverlaySourceVisible,
 } from '../overlays/worldOverlay.js';
+import { drawCover } from '../overlays/worldOverlayDraw.js';
 import { WORLD_OVERLAY_STYLE } from '../overlays/worldOverlayTokens.js';
 import {
   governorRequestRender,
@@ -38,7 +40,14 @@ import {
 } from '../render/rendererOf.js';
 import { hexColor } from '../render/color.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
-import { clone, lerp, lerpInto, toRadians, vec } from '../geo/vector.js';
+import {
+  clone,
+  lerp,
+  lerpInto,
+  smoothstep,
+  toRadians,
+  vec,
+} from '../geo/vector.js';
 
 export const BHOTE_KOSHI_LAYER_ID = 'bhote-koshi-2026';
 export const BHOTE_KOSHI_OVERLAY_SOURCE_ID = 'bhote-koshi-witnesses';
@@ -348,12 +357,6 @@ export function evidenceSequenceWindow(beatId, timeline) {
   };
 }
 
-function smoothstep(from, to, value) {
-  if (to <= from) return value >= to ? 1 : 0;
-  const amount = clampUnit((value - from) / (to - from));
-  return amount * amount * (3 - 2 * amount);
-}
-
 /**
  * Resolve a card's reveal and recession from the one normalized story clock.
  * The stable hold matches the camera hold; no wall-clock TTL can drift from it.
@@ -480,21 +483,6 @@ function imageryEndpointText(entry) {
   return [name, date].filter(Boolean).join(' · ');
 }
 
-/** Compact, source-bounded disclosure for multi-source geolocation beats. */
-export function evidenceCorroborationLabel(observation) {
-  const count = Math.max(
-    0,
-    Math.floor(Number(observation?.corroboration?.sourceCount) || 0),
-  );
-  return count > 1
-    ? tn(
-        count,
-        '{count} GEOLOCATED SOURCE-MAP PLACEMENT',
-        '{count} GEOLOCATED SOURCE-MAP PLACEMENTS',
-      )
-    : '';
-}
-
 /** Interpolate headings across north using the shortest angular path. */
 export function interpolateHeadingDegrees(start, end, amount) {
   const from = Number(start) || 0;
@@ -572,42 +560,6 @@ export function sampleCinematicPose(progress, keyframes, result = {}) {
   return result;
 }
 
-/** Wrap a compact card summary without clipping a word at the canvas edge. */
-export function evidenceSummaryLines(value, maxChars = 52, maxLines = 2) {
-  const words = String(value || '')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  const limit = Math.max(8, Math.floor(Number(maxChars) || 52));
-  const lineLimit = Math.max(1, Math.floor(Number(maxLines) || 2));
-  const lines = [];
-  let current = '';
-  let consumed = 0;
-
-  for (let index = 0; index < words.length; index += 1) {
-    const word = words[index];
-    const candidate = current ? `${current} ${word}` : word;
-    if (candidate.length <= limit) {
-      current = candidate;
-      consumed = index + 1;
-      continue;
-    }
-    if (current) {
-      lines.push(current);
-      if (lines.length >= lineLimit) break;
-    }
-    current = word;
-    consumed = index + 1;
-  }
-  if (current && lines.length < lineLimit) lines.push(current);
-  if (consumed < words.length && lines.length > 0) {
-    let tail = lines.at(-1);
-    while (tail.length > limit - 1) tail = tail.slice(0, -1);
-    lines[lines.length - 1] = `${tail}…`;
-  }
-  return lines;
-}
-
 function closeFrame(frame) {
   try {
     frame?.close?.();
@@ -679,30 +631,6 @@ function evidenceFrameCanvas(observation) {
   canvas.height = layout.canvasHeight;
   canvas._bhoteEvidenceLayout = layout;
   return canvas;
-}
-
-function drawCover(ctx, image, x, y, width, height) {
-  const sourceWidth =
-    Number(image?.videoWidth || image?.width || image?.naturalWidth) || width;
-  const sourceHeight =
-    Number(image?.videoHeight || image?.height || image?.naturalHeight) ||
-    height;
-  const scale = Math.max(width / sourceWidth, height / sourceHeight);
-  const cropWidth = width / scale;
-  const cropHeight = height / scale;
-  const sourceX = Math.max(0, (sourceWidth - cropWidth) / 2);
-  const sourceY = Math.max(0, (sourceHeight - cropHeight) / 2);
-  ctx.drawImage(
-    image,
-    sourceX,
-    sourceY,
-    cropWidth,
-    cropHeight,
-    x,
-    y,
-    width,
-    height,
-  );
 }
 
 function drawContain(ctx, image, x, y, width, height) {
@@ -1134,6 +1062,7 @@ export function createBhoteKoshiEventLayer({
   let _sceneMediaPlaybackCompletedBeatId = null;
   let _sceneMediaPlaybackTimer = null;
   let _sceneMediaOwner = null;
+  let _lastPanelRunToken = null;
   let _removeSceneMediaAbort = null;
   let _witnessEmbedActive = false;
   let _sceneRevealAnimationFrame = null;
@@ -1421,6 +1350,17 @@ export function createBhoteKoshiEventLayer({
     _removeSceneMediaAbort?.();
     _removeSceneMediaAbort = null;
     _sceneMediaOwner = owner;
+    const token = owner?.token;
+    // The Director uses one token across the run, including later shots.
+    if (
+      token &&
+      token !== _lastPanelRunToken &&
+      !token.cancelled &&
+      !token.signal?.aborted
+    ) {
+      _lastPanelRunToken = token;
+      panelStore.showView(_panelOwner);
+    }
     stopSceneMediaPlayback();
     releaseEvidenceVideo({ restorePoster: false });
     _embeddedMedia?.hide?.({ immediate: true });
@@ -3716,6 +3656,16 @@ export function createBhoteKoshiEventLayer({
           _dataManager?.setEnabled(BHOTE_KOSHI_LAYER_ID, false, {
             origin: 'user',
           }),
+        leaveView: () => {
+          if (!panelStore.leaveView(owner)) return false;
+          invalidateIntroAutostart();
+          stopPlayback();
+          const camera = findCamera(_viewer);
+          stopCinematic({
+            releaseCamera: !isFollowing(_viewer) && camera?.flying !== true,
+          });
+          return true;
+        },
         play: handlePlay,
         playScene: playWholeScene,
         toggleCinematic,
@@ -4129,6 +4079,3 @@ export function createBhoteKoshiEventLayer({
     },
   };
 }
-
-const bhoteKoshiEventLayer = createBhoteKoshiEventLayer();
-export default bhoteKoshiEventLayer;
