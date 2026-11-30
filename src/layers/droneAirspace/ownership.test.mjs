@@ -329,7 +329,7 @@ const fillAlpha = (item) => item.fill[3];
 const lineAlpha = (item) => item.style.color[3];
 
 test('setOpacity dims the fill and the outline and 100 % restores them', async () => {
-  const h = harness({ getSnapshot: async () => [row] });
+  const h = harness({ getSnapshot: async () => ({ rows: [row] }) });
   await h.layer.update(h.viewer);
   assert.equal(fillAlpha([...h.fills().items.values()][0]), 0.25);
   assert.equal(lineAlpha([...h.lines().items.values()][0]), 0.9);
@@ -347,7 +347,7 @@ test('setOpacity dims the fill and the outline and 100 % restores them', async (
 
 test('a refresh that redraws the zones keeps the opacity', async () => {
   let rows = [row];
-  const h = harness({ getSnapshot: async () => rows });
+  const h = harness({ getSnapshot: async () => ({ rows }) });
   await h.layer.update(h.viewer);
   h.layer.setOpacity(0.4);
   rows = [row, { ...row, stableId: 'second', polygons: [[ring]] }];
@@ -360,7 +360,7 @@ test('a refresh that redraws the zones keeps the opacity', async () => {
 });
 
 test('an opacity set before the layer starts is honoured by its first draw', async () => {
-  const h = harness({ getSnapshot: async () => [row] });
+  const h = harness({ getSnapshot: async () => ({ rows: [row] }) });
   h.layer.destroy(h.viewer);
   h.layer.setOpacity(0.5); // no draw sets yet: must not throw
   h.layer.init(h.viewer);
