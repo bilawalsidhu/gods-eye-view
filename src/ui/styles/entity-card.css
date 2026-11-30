@@ -666,6 +666,14 @@
   gap: 0.35rem;
 }
 
+.entity-card__action-notice {
+  margin: 0;
+  color: #ff9f43;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  line-height: 1.35;
+}
+
 #entity-card .entity-card__action--ask {
   width: 100%;
   height: 2.1rem;

@@ -501,6 +501,8 @@ watch(
             <UiIcon name="streetview" :size="null" />{{ t('Street photo') }}
           </UiButton>
         </div>
+        <!-- A Street photo that opened nothing says why (no key, no imagery near). -->
+        <p v-if="store.streetLevelNotice()" class="entity-card__action-notice" role="status">{{ store.streetLevelNotice() }}</p>
         <!-- The chat bubble is no Material symbol the page loads, so it stays drawn. -->
         <UiButton class="entity-card__action entity-card__action--ask" @click="store.ask()">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" /></svg>{{ t('Ask GEV about {name}', { name: shownTitle }) }}

@@ -133,6 +133,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    * behind the globe. The card then offers to find it.
    */
   const away = ref(false);
+  /** Why the last Street photo opened nothing, for the card it came from. */
+  const streetLevelFailure = shallowRef(null);
   /**
    * Finding the item again (see locate): `'idle'`, `'finding'` while its
    * layer looks it up, or `'none'` when it has no reading at the time.
@@ -807,6 +809,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     card.value = null;
     lost.value = false;
     away.value = false;
+    streetLevelFailure.value = null;
     reference = null;
     stopLocating();
   }
@@ -841,8 +844,20 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   const canStreetLevel = () =>
     Boolean(shell.value?.canStreetLevel?.(card.value));
   /** The nearest street-level photo of the card's place. */
-  const streetLevel = () =>
-    currentActionCard() && shell.value?.streetLevel?.(card.value);
+  async function streetLevel() {
+    const asked = currentActionCard();
+    if (!asked) return;
+    streetLevelFailure.value = null;
+    const failure = await shell.value?.streetLevel?.(asked);
+    // Another card since then keeps its own state.
+    if (failure && card.value?.key === asked.key)
+      streetLevelFailure.value = { key: asked.key, text: failure };
+  }
+  /** The failure line to show under the card's actions, or null. */
+  const streetLevelNotice = () =>
+    streetLevelFailure.value && streetLevelFailure.value.key === card.value?.key
+      ? streetLevelFailure.value.text
+      : null;
   /** The renderer's card previews (`CardPreviews`), or null without them. */
   const previews = () => shell.value?.previews?.() ?? null;
   /** Loaded items whose name or id matches typed text, for the omnibar. */
@@ -879,6 +894,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     following,
     canStreetLevel,
     streetLevel,
+    streetLevelNotice,
     search,
     nearbyGroups,
     nearbySelected,

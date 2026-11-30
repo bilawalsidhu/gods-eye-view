@@ -27,6 +27,7 @@ import { useSpaceMissionsStore } from './stores/spaceMissions.js';
 import { useVoiceStore } from './stores/voice.js';
 import { inspectorHasLayers } from './layerRowState.js';
 import { createViewWeather } from './viewWeather.js';
+import { t } from '../i18n/index.js';
 
 /** Camera distance (m) that frames an item of each kind. */
 const FRAME_RANGE = Object.freeze({
@@ -175,12 +176,24 @@ export function installEntityContext({
     Number.isFinite(card?.lat) &&
     Number.isFinite(card?.lon);
 
-  function streetLevel(card) {
-    if (!canStreetLevel(card)) return;
-    runQuietly('show_street_level', {
-      latitude: card.lat,
-      longitude: card.lon,
-    });
+  /**
+   * Opens the photo; resolves to why it did not open (the action's own
+   * line, in the interface language), or null when it opened or was called
+   * off. A click that opens nothing says so on the card.
+   */
+  async function streetLevel(card) {
+    if (!canStreetLevel(card)) return null;
+    let result = null;
+    try {
+      result = await omnibar.runner('show_street_level', {
+        latitude: card.lat,
+        longitude: card.lon,
+      });
+    } catch {
+      // A runner that throws opened nothing, as a failed result.
+    }
+    if (result?.ok || result?.cancelled) return null;
+    return result?.display?.lines?.[0] || t('Street Level is unavailable');
   }
 
   /** Whether `card`'s item is the one selection (src/data/clickSelect.js). */

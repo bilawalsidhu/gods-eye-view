@@ -773,20 +773,55 @@ test('a Data Library feature card offers Street photo, which opens the nearest s
     'no button until the app can run actions',
   );
   const asked = [];
-  useOmnibarStore(pinia).connectRunner((name, args) =>
-    asked.push([name, args]),
-  );
+  let answer = { ok: true };
+  useOmnibarStore(pinia).connectRunner(async (name, args) => {
+    asked.push([name, args]);
+    if (answer instanceof Error) throw answer;
+    return answer;
+  });
   assert.equal(store.canStreetLevel(), true);
-  store.streetLevel();
-  await setImmediate();
+  await store.streetLevel();
   assert.deepEqual(asked, [
     ['show_street_level', { latitude: -34.6179844, longitude: -58.4361597 }],
   ]);
+  assert.equal(store.streetLevelNotice(), null, 'an opened photo says nothing');
+
+  // A photo that does not open says why on the card, in the action's words.
+  answer = {
+    ok: false,
+    stage: 'key',
+    display: { lines: ['Google Street View needs its key'] },
+  };
+  await store.streetLevel();
+  assert.equal(store.streetLevelNotice(), 'Google Street View needs its key');
+  // A request called off is no failure.
+  answer = { ok: false, cancelled: true, display: { lines: ['cancelled'] } };
+  await store.streetLevel();
+  assert.equal(store.streetLevelNotice(), null);
+  // A runner that throws, or a failure with no line, still says something.
+  answer = new Error('runner gone');
+  await store.streetLevel();
+  assert.equal(store.streetLevelNotice(), 'Street Level is unavailable');
+  answer = { ok: false, stage: 'imagery' };
+  await store.streetLevel();
+  assert.equal(store.streetLevelNotice(), 'Street Level is unavailable');
+
+  // Another card does not inherit it, and a slow failure for a card the
+  // user left stays off the new one.
+  let release;
+  answer = new Promise((resolve) => {
+    release = resolve;
+  });
+  const slow = store.streetLevel();
   assert.ok(select(records['ais-live-vessels']));
+  assert.equal(store.streetLevelNotice(), null);
+  release({ ok: false, display: { lines: ['late'] } });
+  await slow;
+  assert.equal(store.streetLevelNotice(), null);
   assert.equal(store.canStreetLevel(), false, 'core layers keep their card');
-  store.streetLevel();
-  await setImmediate();
-  assert.equal(asked.length, 1);
+  const before = asked.length;
+  await store.streetLevel();
+  assert.equal(asked.length, before);
 });
 
 test('a row its layer cannot select now is still framed', (t) => {
