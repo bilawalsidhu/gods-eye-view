@@ -9023,6 +9023,7 @@
       "src/geoDistance.js",
       "src/geo/ellipsoid.js",
       "src/render/rendererOf.js",
+      "src/queries/heights.js",
       "src/geo/vector.js",
       "src/render/color.js",
       "src/layers/airQuality/model.js",
