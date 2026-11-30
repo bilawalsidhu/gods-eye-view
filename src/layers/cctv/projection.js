@@ -26,6 +26,35 @@ function copyPosition(from, out) {
   return out;
 }
 
+/**
+ * Build the protected label associated with one active monitor plane.
+ * @param {{cameraId: string, name: string, position: object|Function}} input
+ * @returns {Object} Shared-host presentation entry.
+ */
+
+function createCctvProjectionOverlayEntry({ cameraId, name, position }) {
+  return {
+    id: String(cameraId),
+    position,
+    variant: 'selected',
+    selected: true,
+    protected: true,
+    paintLane: 'selected',
+    collisionGroup: 'ambient-card',
+    priority: Number.MAX_SAFE_INTEGER - 1,
+    title: String(name || cameraId || 'CAMERA'),
+    details: [],
+    accent: '#6be8ff',
+    interactive: false,
+    gapPx: 6,
+    verticalOnly: true,
+    placement: 'above',
+    edgeFade: 'keyhole',
+    horizonCull: true,
+    terrainOcclusion: false,
+  };
+}
+
 export function createProjection({
   state: layerState,
   services,
@@ -33,35 +62,6 @@ export function createProjection({
   source,
 }) {
   const { holdContinuousRender, releaseContinuousRender } = services.render;
-
-  /**
-   * Build the protected label associated with one active monitor plane.
-   * @param {{cameraId: string, name: string, position: object|Function}} input
-   * @returns {Object} Shared-host presentation entry.
-   */
-
-  function createCctvProjectionOverlayEntry({ cameraId, name, position }) {
-    return {
-      id: String(cameraId),
-      position,
-      variant: 'selected',
-      selected: true,
-      protected: true,
-      paintLane: 'selected',
-      collisionGroup: 'ambient-card',
-      priority: Number.MAX_SAFE_INTEGER - 1,
-      title: String(name || cameraId || 'CAMERA'),
-      details: [],
-      accent: '#6be8ff',
-      interactive: false,
-      gapPx: 6,
-      verticalOnly: true,
-      placement: 'above',
-      edgeFade: 'keyhole',
-      horizonCull: true,
-      terrainOcclusion: false,
-    };
-  }
 
   /**
    * Re-derives the monitor plane's placement (position, orientation,
@@ -190,10 +190,10 @@ export function createProjection({
    * the monitor plane plus associated host label, and either an
    * <img> or <video> element depending on the feed type.
    *
-   * The plane is the only projection representation (v2): the frustum's far cap,
-   * perpendicular to the view axis (§2b — never billboarded; a wall primitive
-   * can't pitch, the plane can). It is textured with the live frame: video
-   * element direct, canvas double-buffer otherwise.
+   * The plane is the only projection representation: the frustum's far cap,
+   * perpendicular to the view axis (never billboarded; a wall primitive can't
+   * pitch, the plane can). It is textured with the live frame: video element
+   * direct, canvas double-buffer otherwise.
    *
    * @param {Object} record - Camera record.
    * @returns {Object|null} Projection runtime, or null if no viewer.
@@ -381,7 +381,7 @@ export function createProjection({
     if (!parts.model.projectionLoopIsNeeded()) return;
     // The armed projection loop uploads video textures / runs focus fades per
     // frame — the scene must render continuously while it runs. Released when
-    // the tick self-stops. (perf wave 2)
+    // the tick self-stops.
     holdContinuousRender('cctv-projection');
 
     const tick = () => {
@@ -458,7 +458,6 @@ export function createProjection({
     setPlaneSource,
     plainPlaneSource,
     createProjectionPlane,
-    createProjectionRuntime,
     ensureProjectionRuntime,
     destroyProjectionRuntime,
     startProjectionLoop,

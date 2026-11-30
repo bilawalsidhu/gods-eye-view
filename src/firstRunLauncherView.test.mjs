@@ -120,6 +120,21 @@ test('the card is hidden until initialized, then revealed with its copy', async 
   assert.equal(list.dataset.scrollable, 'true');
   assert.equal(root.querySelector('[data-first-run-status]').textContent, '');
   assert.equal(root.querySelector('[data-first-run-choice]'), null);
+  const keyholeMode = root.querySelector('[data-first-run-mode="god"]');
+  assert.equal(
+    keyholeMode.querySelector('.first-run-mode-title strong').textContent,
+    'Keyhole',
+  );
+  assert.equal(
+    keyholeMode.querySelector('.first-run-tag').textContent,
+    'CINEMATIC',
+  );
+  assert.deepEqual(
+    [...keyholeMode.querySelectorAll('.first-run-mode-points li')].map(
+      (node) => node.textContent,
+    ),
+    ['Tactical HUD', 'FLIR, NVG & CRT'],
+  );
   assert.ok(
     document.activeElement === root.querySelector('[data-first-run-primary]'),
   );
@@ -174,6 +189,7 @@ test('a quick second click on NEXT moves on, and never launches', async (t) => {
   press(2);
   await settle(frames);
   assert.equal(primary.dataset.firstRunChoice, 'explore', 'on the last step');
+  assert.match(primary.textContent, /ENTER KEYHOLE/);
   press(2);
   await settle(frames);
   assert.equal(calls, 0);
