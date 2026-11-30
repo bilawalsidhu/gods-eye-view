@@ -32,8 +32,38 @@
   margin-left: auto;
   font-variant-numeric: tabular-nums;
 }
+/* The month transport: ‹ slider › on one line, the record's first and last
+   years under the slider, then Latest, Play and the status. */
 .gravity-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   padding: 0 0 8px;
+}
+.gravity-timeline .rail-timeline-track {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+}
+.gravity-timeline .gev-quantitative-slider {
+  width: 100%;
+  min-width: 0;
+}
+.gravity-timeline .rail-timeline-endpoints {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gravity-timeline .rail-timeline-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.gravity-timeline .rail-timeline-readout {
+  margin-inline-start: auto;
 }
 .gravity-point-header {
   display: flex;

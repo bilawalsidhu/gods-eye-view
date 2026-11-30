@@ -450,6 +450,7 @@ export function metaWithStatus(meta, status) {
 }
 
 const RECENT_IMAGERY_ID = 'recent-imagery';
+const GRAVITY_ID = 'gravity';
 
 /**
  * Layer rows over supplied state and actions. The standard row container's Finder
@@ -719,6 +720,7 @@ export class LayerPanel {
     this._dirty.clear();
     this._paint({ whileShown: true, only });
     if (!only || only.has('news')) this._refreshNewsPanel();
+    if (!only || only.has(GRAVITY_ID)) this._refreshGravityPanel();
     if (!only || only.has(RECENT_IMAGERY_ID))
       this._recentImageryPanel?.update?.();
   }
@@ -828,11 +830,13 @@ export class LayerPanel {
       onLocaleChange(() => {
         this._paint();
         this._refreshNewsPanel();
+        this._refreshGravityPanel();
       }),
     );
     this._paint();
     this._removers.push(this.finder.onInputs(() => this._onFinderInputs()));
     this._refreshNewsPanel();
+    this._refreshGravityPanel();
   }
 
   /**
@@ -1217,6 +1221,13 @@ export class LayerPanel {
     const layer = this.getAll().find(({ id }) => id === 'news');
     this._newsPanel?.update(
       layer?.enabled ? this._rowControlsFor(layer.id)?.feed || null : null,
+    );
+  }
+
+  _refreshGravityPanel() {
+    const layer = this.getAll().find(({ id }) => id === GRAVITY_ID);
+    this._gravityPanel?.update(
+      layer?.enabled ? this._rowControlsFor(layer.id)?.card || null : null,
     );
   }
 
