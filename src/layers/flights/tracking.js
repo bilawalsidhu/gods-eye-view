@@ -50,7 +50,6 @@ import {
 import {
   drawTrailSegments,
   historyFixEpochMs,
-  insertTrailFix,
   joinTrailBackfill,
   trailBackfillFixes,
   trailBodyCount,
@@ -60,7 +59,13 @@ import {
   trailTimeAt,
 } from '../../data/trailContinuity.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
-import { floorTrailHistory, trailFloorBatch } from '../../data/trailFloor.js';
+import {
+  floorTrailHistory,
+  insertTrailReport,
+  liveTrailFloorBatch,
+  refloorLiveTrail,
+  trailHeadEnd,
+} from '../../data/trailFloor.js';
 import { entityRecord } from '../../data/entityRecords.js';
 import { isStationClass } from '../../data/aircraftClass.js';
 
@@ -361,6 +366,7 @@ export function createTracking({
     epochMs,
     {
       nullAltitude = false,
+      onGround = undefined,
       track = undefined,
       estimated = false,
       breakBefore = false,
@@ -370,12 +376,15 @@ export function createTracking({
     const timeMs = Number.isFinite(epochMs)
       ? epochMs
       : historyFixEpochMs(history?.[history.length - 1]);
-    insertTrailFix(
+    // A report on the ground stands on its own cell's floor, left out until
+    // that is known (data/trailFloor); one in the air goes in as reported.
+    insertTrailReport(
       flightState._trailFixes,
       position,
       timeMs,
       TRAIL_MAX_POINTS,
-      { nullAltitude, track, estimated, breakBefore },
+      services.groundFloor,
+      { nullAltitude, onGround, track, estimated, breakBefore },
     );
     _refreshTrailDisplay();
   }
@@ -487,6 +496,14 @@ export function createTracking({
       flightState._trailBodyCount,
     );
     if (!last) return [];
+    // On the ground the head ends on the floor under the aircraft, and is
+    // not drawn while that floor is unknown.
+    const end = trailHeadEnd(
+      services.groundFloor,
+      head,
+      flightState.records.data.get(flightState._trackedIcao)?.onGround === true,
+    );
+    if (!end) return [];
     return trailHeadLine(
       last.position,
       // Along the curve the icon is drawn along, to where it is now.
@@ -495,7 +512,7 @@ export function createTracking({
         flightState._trailBodyCount,
         _trailDisplayMs(),
       ),
-      head,
+      end,
       parts.motion._trackedModelCenterWorld(),
       parts.motion._trackedModelEnvelopeM(),
       flightState._scratchTrailHead,
@@ -528,11 +545,14 @@ export function createTracking({
     // no position and breaks the line.
     for (const fix of history) {
       if (Number.isFinite(fix.reportEpochMs)) continue;
-      insertTrailFix(
+      // A report on the ground stands on its own cell's floor, never at the
+      // height its contact was drawn at; left out until that is known.
+      insertTrailReport(
         flightState._trailFixes,
         clone(fix.position),
         historyFixEpochMs(fix),
         TRAIL_MAX_POINTS,
+        services.groundFloor,
         {
           nullAltitude: fix.inventedHeight === true,
           onGround: fix.onGround,
@@ -662,8 +682,9 @@ export function createTracking({
   }
 
   /**
-   * This poll's floor batch with the tracked history in it (see
-   * `trailFloorBatch`).
+   * This poll's floor batch with the tracked trail in it (see
+   * `liveTrailFloorBatch`): the history's cells, and the cold cells under
+   * its live reports on the ground.
    * @param {Array<{lat: number, lon: number}>} points - The contacts' cells.
    * @param {number|null} viewerLat @param {number|null} viewerLon - Viewer subpoint.
    * @returns {{warm: Array<{lat: number, lon: number}>, mesh: Array<{lat: number, lon: number}>,
@@ -671,8 +692,10 @@ export function createTracking({
    *   onRefused?: (point: {lat: number, lon: number}) => void}}
    */
   function _floorBatch(points, viewerLat, viewerLon) {
-    return trailFloorBatch(
+    return liveTrailFloorBatch(
       flightState._trailFloor,
+      flightState._trailFixes,
+      services.groundFloor,
       points,
       viewerLat,
       viewerLon,
@@ -680,13 +703,19 @@ export function createTracking({
   }
 
   /**
-   * After a poll has asked for the floor: floor the tracked history again if
-   * the floor under it changed (mesh readings taken in the frames after a
-   * poll are drawn on the next one).
-   * @returns {boolean} Whether the history was redrawn.
+   * After a poll has asked for the floor: place the trail's live reports on
+   * the ground on the floor as it reads now, and floor the tracked history
+   * again if the floor under it changed (mesh readings taken in the frames
+   * after a poll are drawn on the next one).
+   * @returns {boolean} Whether the trail was redrawn.
    */
   function _refloorTrail() {
-    return flightState._trailFloor?.refloor() ?? false;
+    return refloorLiveTrail(
+      flightState._trailFloor,
+      flightState._trailFixes,
+      services.groundFloor,
+      _refreshTrailDisplay,
+    );
   }
 
   /**

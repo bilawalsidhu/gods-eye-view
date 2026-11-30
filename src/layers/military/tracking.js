@@ -49,7 +49,6 @@ import {
 import {
   drawTrailSegments,
   historyFixEpochMs,
-  insertTrailFix,
   trailBodyCount,
   trailBodySegments,
   trailHeadCurvePoints,
@@ -57,11 +56,11 @@ import {
   trailTimeAt,
 } from '../../data/trailContinuity.js';
 import {
-  coldGroundTrailCells,
-  floorGroundTrailFixes,
   floorTrailHistory,
-  groundTrailPosition,
-  trailFloorBatch,
+  insertTrailReport,
+  liveTrailFloorBatch,
+  refloorLiveTrail,
+  trailHeadEnd,
 } from '../../data/trailFloor.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
 import { entityRecord } from '../../data/entityRecords.js';
@@ -561,8 +560,8 @@ export function createTracking({
    * Field-test round 2 (2026-07-06): floors a trail-bound position IN THE AIR
    * at the warm coarse ground cell — a pure LIFT (above-floor positions pass
    * through untouched, unknown floors change nothing), so a low baro-only
-   * report never dives under the ground. A report on the ground goes through
-   * `_trailPlacement` instead.
+   * report never dives under the ground. A report on the ground stands on
+   * the floor instead (`insertTrailReport`).
    * @param {{x: number, y: number, z: number}} position - Owned ECEF position (mutated/replaced freely).
    * @returns {{x: number, y: number, z: number}} The same or a lifted position.
    */
@@ -580,57 +579,22 @@ export function createTracking({
   }
 
   /**
-   * Where a report goes into the trail. One in the air keeps its position,
-   * lifted off the ground (`_trailFloorPosition`). One on the ground stands
-   * on its own cell's floor, the floor the trail's history and the live
-   * aircraft stand on, never at the height the grounded contact is drawn at
-   * (the pre-datum default, 0 m or a barometric height): while that floor is
-   * unknown the report is left out and the line breaks there, and it is
-   * placed once the floor lands (`_refloorTrail`).
-   * @param {{x: number, y: number, z: number}} position - Owned ECEF position.
-   * @param {boolean} onGround - Whether the report was on the ground.
-   * @returns {{position: {x: number, y: number, z: number}|null,
-   *   ground?: {lat: number, lon: number, heightM: number|null}}}
-   */
-  function _trailPlacement(position, onGround) {
-    if (!onGround) return { position: _trailFloorPosition(position) };
-    const carto = toLonLatH(position);
-    if (!carto) return { position: null };
-    const placed = groundTrailPosition(
-      services.groundFloor,
-      carto.lat,
-      carto.lon,
-    );
-    return {
-      position: placed?.position ?? null,
-      ground: {
-        lat: carto.lat,
-        lon: carto.lon,
-        heightM: placed?.heightM ?? null,
-      },
-    };
-  }
-
-  /**
-   * Put one report into the trail where `_trailPlacement` puts it.
+   * Put one report into the trail (`insertTrailReport`): one on the ground
+   * on its own cell's floor, left out until that is known; one in the air
+   * lifted off the ground (`_trailFloorPosition`).
    * @param {{x: number, y: number, z: number}} position - Owned ECEF position.
    * @param {number} timeMs - The report's time.
    * @param {{nullAltitude?: boolean, onGround?: boolean, track?: number, breakBefore?: boolean}} options
    */
   function _insertTrailReport(position, timeMs, options) {
-    const placed = options.nullAltitude
-      ? { position }
-      : _trailPlacement(position, options.onGround === true);
-    insertTrailFix(
+    insertTrailReport(
       flightState._trailFixes,
-      placed.position,
+      position,
       timeMs,
       TRAIL_MAX_POINTS,
-      {
-        ...options,
-        nullAltitude: options.nullAltitude === true || !placed.position,
-        ground: placed.ground,
-      },
+      services.groundFloor,
+      options,
+      _trailFloorPosition,
     );
   }
 
@@ -784,7 +748,12 @@ export function createTracking({
     // actually drawn.
     const onGround =
       flightState.records.data.get(flightState._trackedIcao)?.onGround === true;
-    const end = _trailPlacement(clone(head), onGround).position;
+    const end = trailHeadEnd(
+      services.groundFloor,
+      clone(head),
+      onGround,
+      _trailFloorPosition,
+    );
     if (!end) return [];
     return trailHeadLine(
       last.position,
@@ -968,18 +937,14 @@ export function createTracking({
    *   onRefused?: (point: {lat: number, lon: number}) => void}}
    */
   function _floorBatch(points, viewerLat, viewerLon) {
-    const batch = trailFloorBatch(
+    return liveTrailFloorBatch(
       flightState._trailFloor,
+      flightState._trailFixes,
+      services.groundFloor,
       points,
       viewerLat,
       viewerLon,
     );
-    if (!flightState._trackedIcao) return batch;
-    const cold = coldGroundTrailCells(
-      flightState._trailFixes,
-      services.groundFloor,
-    );
-    return cold.length ? { ...batch, warm: batch.warm.concat(cold) } : batch;
   }
 
   /**
@@ -990,15 +955,12 @@ export function createTracking({
    * @returns {boolean} Whether the trail was redrawn.
    */
   function _refloorTrail() {
-    if (!flightState._trackedIcao) return false;
-    const placed = floorGroundTrailFixes(
+    return refloorLiveTrail(
+      flightState._trailFloor,
       flightState._trailFixes,
       services.groundFloor,
+      _refreshTrailDisplay,
     );
-    const redrawn =
-      flightState._trailFloor?.refloor({ rejoin: placed }) ?? false;
-    if (placed && !redrawn) _refreshTrailDisplay();
-    return placed || redrawn;
   }
 
   /**

@@ -8,7 +8,9 @@
   minutes and 3 km of it; a longer dropout breaks the line instead. The
   rendered 3D surface is read only under points marked as on the ground,
   never where a live aircraft reads it, and a spot the surface check keeps
-  refusing is given up after three tries. Live reports on the ground stand
-  on the floor the same way instead of at the height the aircraft is drawn
-  at, as does the line to the aircraft, and a floor that arrives later, or
-  new surface readings, redraw the trail on it (samehkhamis).
+  refusing is given up after three tries. For military and civil flights
+  alike, live reports on the ground stand on the floor the same way instead
+  of at the height the aircraft is drawn at (a stand-in at sea level or a
+  neighbouring spot's ground), and are left out while that floor is unknown,
+  as is the line to an aircraft on the ground; a floor that arrives later,
+  or new surface readings, redraw the trail on it (samehkhamis).

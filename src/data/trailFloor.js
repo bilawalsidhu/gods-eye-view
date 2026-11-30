@@ -20,10 +20,11 @@
  *
  * Civil and military flight tracking share these rules.
  */
-import { fromDegrees } from '../geo/ellipsoid.js';
+import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import { approxDistanceKm } from './approxDistance.js';
 import { STALE_HOLD_MAX_HEIGHT_M } from './motionModel.js';
 import {
+  insertTrailFix,
   joinTrailBackfill,
   trailBackfillFixes,
   trailFixBreaks,
@@ -550,4 +551,114 @@ export function coldGroundTrailCells(fixes, groundFloor) {
     cells.push({ lat: ground.lat, lon: ground.lon });
   }
   return cells;
+}
+
+/** Where a position stands as lat/lon, or null when it has none. */
+function lonLatOf(position) {
+  const carto = toLonLatH(position);
+  return carto ? { lat: carto.lat, lon: carto.lon } : null;
+}
+
+/**
+ * Put a live report into the trail, in time order (`insertTrailFix`). One in
+ * the air goes in at `air(position)`. One on the ground stands on its own
+ * cell's floor, never at the height the contact is drawn at (a geoid or 0 m
+ * stand-in, a barometric height, a neighbouring cell's floor): while that
+ * floor is unknown the report is left out and the line breaks there, and
+ * `refloorLiveTrail` places it once the floor lands.
+ * @param {object[]} fixes - The trail, mutated.
+ * @param {{x: number, y: number, z: number}} position - Owned position.
+ * @param {number} timeMs - The report's epoch ms.
+ * @param {number} maxPoints - Point limit across all segments.
+ * @param {object} groundFloor - The floor service.
+ * @param {{nullAltitude?: boolean, onGround?: boolean, track?: number,
+ *   estimated?: boolean, breakBefore?: boolean}} [options] - As
+ *   `insertTrailFix`; `onGround` places the report on the floor.
+ * @param {(position: object) => object} [air] - Where a report in the air
+ *   goes; as reported by default.
+ * @returns {object[]} `fixes`.
+ */
+export function insertTrailReport(
+  fixes,
+  position,
+  timeMs,
+  maxPoints,
+  groundFloor,
+  options = {},
+  air = (p) => p,
+) {
+  let placed = position;
+  let ground;
+  if (options.nullAltitude) placed = position;
+  else if (options.onGround === true) {
+    const at = lonLatOf(position);
+    const onFloor = at && groundTrailPosition(groundFloor, at.lat, at.lon);
+    placed = onFloor?.position ?? null;
+    if (at) ground = { ...at, heightM: onFloor?.heightM ?? null };
+  } else placed = air(position);
+  return insertTrailFix(fixes, placed, timeMs, maxPoints, {
+    ...options,
+    nullAltitude: options.nullAltitude === true || !placed,
+    ground,
+  });
+}
+
+/**
+ * Where the trail's head ends at the aircraft: in the air at `air(head)`; on
+ * the ground on the floor under it, or nowhere (no head is drawn) while that
+ * floor is unknown.
+ * @param {object} groundFloor - The floor service.
+ * @param {{x: number, y: number, z: number}} head - Where the aircraft is drawn (owned).
+ * @param {boolean} onGround - Whether the aircraft is on the ground.
+ * @param {(position: object) => object} [air] - Where it ends in the air.
+ * @returns {{x: number, y: number, z: number}|null}
+ */
+export function trailHeadEnd(groundFloor, head, onGround, air = (p) => p) {
+  if (!onGround) return air(head);
+  const at = lonLatOf(head);
+  return (
+    (at && groundTrailPosition(groundFloor, at.lat, at.lon)?.position) ?? null
+  );
+}
+
+/**
+ * This poll's floor batch for a tracked trail: the history's
+ * (`trailFloorBatch`), plus the cells under the live reports on the ground
+ * whose floor is still unknown, asked of the DEM again.
+ * @param {object|null} floor - The history's floor, from `floorTrailHistory`.
+ * @param {object[]} fixes - The trail.
+ * @param {object} groundFloor - The floor service.
+ * @param {Array<{lat: number, lon: number}>} points - The contacts' cells.
+ * @param {number|null} viewerLat @param {number|null} viewerLon - Viewer subpoint.
+ * @returns {ReturnType<typeof trailFloorBatch>}
+ */
+export function liveTrailFloorBatch(
+  floor,
+  fixes,
+  groundFloor,
+  points,
+  viewerLat,
+  viewerLon,
+) {
+  const batch = trailFloorBatch(floor, points, viewerLat, viewerLon);
+  const cold = coldGroundTrailCells(fixes, groundFloor);
+  return cold.length ? { ...batch, warm: batch.warm.concat(cold) } : batch;
+}
+
+/**
+ * After a poll has asked for the floor: place the live reports on the ground
+ * on the floor as it reads now (`floorGroundTrailFixes`), and floor the
+ * history again if the floor under it changed, judging its join to the live
+ * reports again when one was placed.
+ * @param {object|null} floor - The history's floor, from `floorTrailHistory`.
+ * @param {object[]} fixes - The trail, mutated.
+ * @param {object} groundFloor - The floor service.
+ * @param {() => void} redraw - Draw the trail again.
+ * @returns {boolean} Whether the trail was drawn again.
+ */
+export function refloorLiveTrail(floor, fixes, groundFloor, redraw) {
+  const placed = floorGroundTrailFixes(fixes, groundFloor);
+  const redrawn = floor?.refloor({ rejoin: placed }) ?? false;
+  if (placed && !redrawn) redraw();
+  return placed || redrawn;
 }

@@ -2747,13 +2747,14 @@ readings (taken in the frames after a poll, they are drawn on the next poll). Ve
 drawn again; nothing is redone while nothing new lands, on a globe stack with every
 floor known the poll skips the history, and it never touches a trail once another
 aircraft has been selected or the trail cleared. Only the newest 2,000 waypoints are
-looked up and kept. A military aircraft's live reports on the ground (its icon and
-model keep their own ground heights) go into the trail on their own cell's floor too,
-never at the height the contact is drawn at: while that floor is unknown the report is
-left out and the line breaks there, the military poll asks the DEM for its cell again,
-and the report appears once the floor lands; a later mesh reading under it moves it
-there. The head of a military aircraft on the ground ends on the floor under it and is
-not drawn while that floor is unknown. The head joins the
+looked up and kept. A civil or military aircraft's live reports on the ground go into
+the trail on their own cell's floor too, through the same module, never at the height
+the contact is drawn at (a geoid stand-in, 0 m, a barometric height or a neighbouring
+cell's floor): while that floor is unknown the report is left out and the line breaks
+there, the poll asks the DEM for its cell again, and the report appears once the floor
+lands; a later mesh reading under it moves it there. The head of an aircraft on the
+ground ends on the floor under it and is not drawn while that floor is unknown. Live
+reports in the air are unchanged. The head joins the
 aircraft only within 150 km. Each trail keeps up to 2,000 reports, a full day of history
 at one fix per minute plus the live session; past that the oldest go first. The renderer
 (`src/data/trailRenderer.js`) freezes every chunk of 128 points except the newest into

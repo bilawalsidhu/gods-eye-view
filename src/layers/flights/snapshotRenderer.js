@@ -178,7 +178,11 @@ export function createFlightSnapshotRenderer({
             tracking._appendTrailFix(
               motion._copyPosition(entry.position),
               entry.epochMs,
-              { nullAltitude: entry.inventedHeight, track: entry.track },
+              {
+                nullAltitude: entry.inventedHeight,
+                onGround: meta.onGround === true,
+                track: entry.track,
+              },
             );
         flightState._positionHistory.set(icao24, timelineHistory);
         meta.turnRateDps = 0;
@@ -228,14 +232,17 @@ export function createFlightSnapshotRenderer({
           // so the visible trail keeps growing while tracked. Ground traffic
           // appends nothing — a touchdown freezes the existing trail.
           // Round 2 (owner): ground traffic appends too — taxi history stays
-          // live after touchdown (grounded flights positions are already
-          // surface-clamped via the surfaceM chain, so the ground leg drapes).
+          // live after touchdown. A report on the ground stands on its own
+          // cell's floor in the trail, never at the record's height (a geoid
+          // stand-in or a neighbouring cell's floor), and is left out until
+          // that floor is known.
           if (isTracked)
             tracking._appendTrailFix(
               motion._copyPosition(position),
               fixEpochMs,
               {
                 nullAltitude: meta.renderAltitudeInvented === true,
+                onGround: meta.onGround === true,
                 track: meta.true_track,
                 estimated: meta.estimated === true,
                 // A confirmed position jump: the pen lifts, however near.
