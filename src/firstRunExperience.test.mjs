@@ -1008,14 +1008,16 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // Canonical serialization pins every tool name, description, property and
   // ordering while allowing source formatting. Derived from the unchanged
   // release schema before formatting (the previous source-byte pin passed).
-  // show_street_level (street-level photos) is a later, separate tool.
+  // show_street_level (street-level photos) is a later, separate tool, and
+  // so are control_time (the world timeline) and filter_flights (the Flights
+  // layer's categories, airlines and types).
   // Pin the complete production schema before projecting the first-run contract.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'd93c79e39e265395d0c4cb78a120c90850db208360df1e3af90ccbef781486c4',
+    'a689613dd08cfa0f4ecd5af560229b25726adf4d1da50050cebb7737edaf8c15',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1027,6 +1029,8 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
         'osm_query',
         'show_street_level',
         'open_stories',
+        'control_time',
+        'filter_flights',
       ].includes(tool.name),
   );
   const hudLayout = legacyTools.find((tool) => tool.name === 'set_hud')

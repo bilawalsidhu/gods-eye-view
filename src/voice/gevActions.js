@@ -124,6 +124,9 @@ import {
 } from '../agent/worldPacket.js';
 import { createVoiceAreas } from './areaActions.js';
 import { findImagery } from './imageryActions.js';
+import { controlTime } from './timeActions.js';
+import { filterFlights } from './flightFilterActions.js';
+import { useWorldTimeStore } from '../ui/stores/worldTime.js';
 import { osmQuery } from './osmActions.js';
 import { createOsmFeatureSource } from '../sources/osmFeatures.js';
 import {
@@ -2101,6 +2104,35 @@ export function createGevActionRunner({
         );
       }
       return out;
+    }
+
+    if (name === 'control_time') {
+      return controlTime(args, {
+        store: useWorldTimeStore(applicationPinia()),
+        // A playing story or scene sets the clock itself and puts it back
+        // when it ends.
+        storyPlaying: () => Boolean(sceneDirector?.running),
+      });
+    }
+
+    if (name === 'filter_flights') {
+      const action = String(args.action || '').toLowerCase();
+      if (action !== 'status' && !dataManager.isEnabled?.('flights')) {
+        const enabled = await runGevAction(
+          'set_layer_visibility',
+          { layerId: 'flights', enabled: true },
+          runOptions,
+        );
+        if (!enabled?.ok)
+          return {
+            ...enabled,
+            ok: false,
+            action: 'filter_flights',
+            filterAction: action,
+            say: 'The Flights layer could not be turned on, so nothing was filtered.',
+          };
+      }
+      return filterFlights(dataManager, args, { signal: runOptions.signal });
     }
 
     if (name === 'control_scene') {

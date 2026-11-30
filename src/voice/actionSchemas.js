@@ -457,6 +457,94 @@ const schemas = [
     },
   },
   {
+    name: 'control_time',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['status', 'seek', 'play', 'pause', 'speed', 'live'],
+        },
+        at: {
+          type: 'string',
+          minLength: 4,
+          maxLength: 40,
+        },
+        dayOffset: {
+          type: 'integer',
+          minimum: -3660,
+          maximum: 3660,
+        },
+        offsetMinutes: {
+          type: 'number',
+          // Ten years either way (timeActions.js MAX_OFFSET_MINUTES).
+          minimum: -5_270_400,
+          maximum: 5_270_400,
+        },
+        relativeTo: {
+          type: 'string',
+          enum: ['timeline', 'now'],
+        },
+        speed: {
+          type: 'string',
+          // The timeline's speeds (src/ui/stores/worldTime.js).
+          enum: ['real', 'minute', 'hour', 'day', 'week'],
+        },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'filter_flights',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['set', 'clear', 'status'],
+        },
+        categories: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 7,
+          items: {
+            type: 'string',
+            // The Flights row's chips (AIRCRAFT_CATEGORIES,
+            // src/data/aircraftClass.js).
+            enum: [
+              'airliners',
+              'regional',
+              'bizjets',
+              'light',
+              'helicopters',
+              'ground',
+              'other',
+            ],
+          },
+        },
+        airlines: {
+          type: 'array',
+          maxItems: 20,
+          items: {
+            type: 'string',
+            pattern: '^[A-Za-z]{3}$',
+          },
+        },
+        types: {
+          type: 'array',
+          maxItems: 20,
+          items: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9]{2,4}$',
+          },
+        },
+      },
+      required: ['action'],
+    },
+  },
+  {
     name: 'control_cctv',
     parameters: {
       type: 'object',

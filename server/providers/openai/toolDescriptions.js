@@ -319,6 +319,63 @@ export const ACTION_DESCRIPTIONS = {
       },
     },
   },
+  control_time: {
+    description:
+      'The world timeline: status, seek, play, pause, speed or live. status gives the time shown, live/playing, speed, the reachable earliest/latest, and the local date, weekday and time zone (read it when a calendar word needs today). A seek outside the timeline goes to its nearest end (clamped:true) and pauses play, like the slider. play runs from the time shown, never while live. Report the returned time and live/playing state, not the request. NO_TIMELINE: no layer that is on has time to show. STORY_PLAYING: a story sets the time.',
+    $position: 1,
+    parameters: {
+      properties: {
+        at: {
+          description:
+            'seek to: ISO date-time ("2026-11-29T18:00"), local unless it ends in Z/offset; or a time of day ("18:00") with dayOffset.',
+          $position: 1,
+        },
+        dayOffset: {
+          description:
+            'Days from today for a time-of-day at: "yesterday at 6 pm" = at "18:00", dayOffset -1.',
+          $position: 1,
+        },
+        offsetMinutes: {
+          description:
+            'seek by a signed move: "rewind an hour" = -60, "back a day" = -1440. Units only; never compute a timestamp.',
+          $position: 1,
+        },
+        relativeTo: {
+          description:
+            'timeline (default, the time shown) or now ("two hours ago").',
+          $position: 1,
+        },
+        speed: {
+          description:
+            'World time per second; for speed, or with play to set it first.',
+          $position: 1,
+        },
+      },
+    },
+  },
+  filter_flights: {
+    description:
+      "Choose which flights the Flights layer draws (turning it on if off): categories (the row's chips), airlines, aircraft types. Hidden flights leave the map, counts and Context. set changes only the parts it names; clear shows all; status reads. Say the returned shown count. Military is another layer.",
+    $position: 1,
+    parameters: {
+      properties: {
+        categories: {
+          description: 'Categories to show; the rest are hidden.',
+          $position: 1,
+        },
+        airlines: {
+          description:
+            'ICAO airline designators (callsign prefix): Delta DAL, United UAL. [] drops it.',
+          $position: 1,
+        },
+        types: {
+          description:
+            'ICAO type designators (A320, B738); a family is each of its types. [] drops it.',
+          $position: 1,
+        },
+      },
+    },
+  },
   control_cctv: {
     description:
       'CCTV camera operations: select by name; next/prev walk Context\'s Cameras list by view centre; nearest; focus flies to the open camera; toggle coverage wedges / projection overlay / auto-hop, "viewshed" for color-coded per-camera coverage volumes, and "adjust" for the on-camera calibration gizmo.',

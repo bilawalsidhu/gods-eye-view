@@ -22,11 +22,13 @@ const css = readStylesheet(new URL('../style.css', import.meta.url));
 
 function realtimeTools() { return GEV_REALTIME_TOOLS; }
 
-test('Realtime schema exposes the authoritative 36-tool inventory', () => {
+test('Realtime schema exposes the authoritative 38-tool inventory', () => {
   const tools = realtimeTools();
-  assert.equal(tools.length, 36);
+  assert.equal(tools.length, 38);
   const names = tools.map((tool) => tool.name);
-  assert.equal(new Set(names).size, 36, 'tool names are unique');
+  assert.equal(new Set(names).size, 38, 'tool names are unique');
+  assert.ok(names.includes('control_time'));
+  assert.ok(names.includes('filter_flights'));
   assert.ok(names.includes('resolve_area'));
   assert.ok(names.includes('find_imagery'));
   assert.ok(names.includes('osm_query'));
@@ -228,6 +230,9 @@ test('no unchanged Realtime tool definition drifts silently', () => {
     // The CCTV panel is retired: next/prev walk Context's Nearby cameras
     // and focus is the card's Fly to.
     'control_cctv',
+    // The world timeline and the Flights filter: new tools.
+    'control_time',
+    'filter_flights',
   ]);
   const unchanged = realtimeTools()
     .filter((tool) => !TOUCHED.has(tool.name))

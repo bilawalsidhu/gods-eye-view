@@ -1082,6 +1082,8 @@ const STEP_TITLES = Object.freeze({
   set_post_processing: msg('Adjust post-processing'),
   open_stories: msg('Stories'),
   control_scene: msg('Control scene'),
+  control_time: msg('World time'),
+  filter_flights: msg('Flights'),
   control_cctv: msg('Control CCTV'),
   control_radio: msg('Control radio'),
   track_entity: msg('Track contact'),
