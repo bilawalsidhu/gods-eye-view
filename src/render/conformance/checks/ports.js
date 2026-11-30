@@ -5925,8 +5925,7 @@ export function portChecks() {
           g.fillStyle = colour;
           g.fillRect(0, 0, 32, 32);
         };
-        // Red from the first recorded frame: a blank canvas until the first
-        // tick read dark early in the segment on a loaded runner.
+        // Red from the first recorded frame.
         fill();
         const paint = setInterval(fill, 20);
         const wait = (ms) => new Promise((done) => setTimeout(done, ms));
