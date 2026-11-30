@@ -19,7 +19,7 @@ export function createEsriImagery() {
   return Cesium.ArcGisMapServerImageryProvider.fromUrl(
     'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer',
     {
-      credit: ESRI_IMAGERY_CREDIT,
+      credit: new Cesium.Credit(ESRI_IMAGERY_CREDIT, true),
       enablePickFeatures: false,
     },
   );

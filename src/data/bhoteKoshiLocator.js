@@ -10,13 +10,11 @@ import { governorRequestRender } from '../renderGovernor.js';
 import { drawOf, findCamera } from '../render/rendererOf.js';
 import { hexColor } from '../render/color.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
-import { toRadians } from '../geo/vector.js';
+import { smoothstep, toRadians } from '../geo/vector.js';
 import { lengthFraction } from '../geo/polyline.js';
 import {
   BHOTE_KOSHI_LOCATOR_CREDIT,
   registerDynamicCredit,
-  showOsmCredit,
-  hideOsmCredit,
 } from './dataCredits.js';
 import { BHOTE_KOSHI_FLOOD_PATH } from './bhoteKoshiFloodPath.js';
 import { INCIDENT_OVERVIEW_PLACES } from './bhoteKoshiIncidentPlaces.js';
@@ -204,12 +202,6 @@ function presentationUsesBoundary(value) {
   );
 }
 
-function smoothstep(from, to, value) {
-  if (to <= from) return value >= to ? 1 : 0;
-  const amount = Math.max(0, Math.min(1, (value - from) / (to - from)));
-  return amount * amount * (3 - 2 * amount);
-}
-
 /** Resolve the persistent text callout's dot, leader, and card entrance. */
 export function anchoredCalloutPresentation(elapsedMs) {
   const progress = Math.max(
@@ -254,20 +246,6 @@ export function closeRegionRing(ring) {
   if (firstLon !== lastLon || firstLat !== lastLat)
     normalized.push([firstLon, firstLat]);
   return normalized;
-}
-
-/** Return the largest exterior ring from a Polygon or MultiPolygon GeoJSON. */
-export function largestGeoJsonRing(geojson) {
-  const polygons =
-    geojson?.type === 'Polygon'
-      ? [geojson.coordinates]
-      : geojson?.type === 'MultiPolygon'
-        ? geojson.coordinates
-        : [];
-  const rings = polygons
-    .map((polygon) => polygon?.[0])
-    .filter((ring) => Array.isArray(ring) && ring.length >= 3);
-  return rings.sort((a, b) => b.length - a.length)[0] || [];
 }
 
 /** The presentations that pin the incident's key places. */
@@ -1156,7 +1134,6 @@ export function createBhoteKoshiLocatorLayer({
     _drawing = true;
     renderPresentation();
     registerDynamicCredit(viewer, BHOTE_KOSHI_LOCATOR_CREDIT);
-    showOsmCredit(viewer, BHOTE_KOSHI_LOCATOR_LAYER_ID);
     installCalloutClick(viewer);
     requestRender('bhote-koshi-locator-callout');
 
@@ -1217,7 +1194,6 @@ export function createBhoteKoshiLocatorLayer({
   }
 
   async function disable() {
-    hideOsmCredit(_viewer, BHOTE_KOSHI_LOCATOR_LAYER_ID);
     _removeClick?.();
     _removeClick = null;
     _enabled = false;

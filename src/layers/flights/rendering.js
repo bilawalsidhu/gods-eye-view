@@ -1,4 +1,5 @@
 import {
+  GROUND_STATION_MODEL,
   aircraftLayerModelSpec,
   aircraftModelSpecCacheKey,
 } from './modelSpec.js';
@@ -60,8 +61,12 @@ export function createRendering({
     return flightState.records.data.get(icao24)?.onGround ? GROUND_SCALE : 1;
   }
 
-  /** The fleet model an aircraft draws with, by its type and emitter category. */
+  /** The fleet model an aircraft draws with, by its type and emitter category;
+   *  a ground transmitter or a feed's station (GRND, TWR, GND) draws a ground
+   *  station's mast whatever its type. */
   function _modelSpec(meta) {
+    if (meta?.transmitter === true || meta?.stationType)
+      meta = GROUND_STATION_MODEL;
     const key = aircraftModelSpecCacheKey(meta);
     const cached = flightState._specCache.get(key);
     if (cached) return cached;
@@ -108,12 +113,19 @@ export function createRendering({
    * Sample the rendered mesh under the collected floor cells (see
    * meshFloorSampler.js), leaving this layer's own icon and model sets out
    * of the probe so it cannot land on an aircraft instead of the pavement.
+   * @param {Array<{lat: number, lon: number}>} points
+   * @param {number|null} viewerLat @param {number|null} viewerLon
+   * @param {{onMissed?: Function, onRefused?: Function}} [reports] - The
+   *   sampler's reports of probes that kept no reading and of readings its
+   *   gate refused against a known DEM floor; they can come frames later.
    */
-  function _sampleMeshFloor(points, viewerLat, viewerLon) {
+  function _sampleMeshFloor(points, viewerLat, viewerLon, reports = {}) {
     services.meshFloor.sampleMeshFloorCells(flightState._viewer, points, {
       sets: models._groundSampleExclusions().sets,
       viewerLat,
       viewerLon,
+      onMissed: reports.onMissed,
+      onRefused: reports.onRefused,
     });
   }
 

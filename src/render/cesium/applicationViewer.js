@@ -79,6 +79,7 @@ export function applicationViewerOptions(
     // which would also stop CesiumWidget from creating the Sun and Moon.
     skyBox: new StarrySky(),
     creditContainer,
+    creditViewport: creditContainer,
     // Cesium's 1 is no multisampling.
     msaaSamples: msaa || 1,
     contextOptions: { webgl: { preserveDrawingBuffer: true } },

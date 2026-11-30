@@ -27,7 +27,7 @@ import {
   writtenAsName,
 } from './omnibarIntent.js';
 
-export const GUIDE_LABELS = {
+const GUIDE_LABELS = {
   styles: msg('Visual styles'),
   hud: msg('HUD'),
   north: msg('North up'),
@@ -168,7 +168,7 @@ const SHOWN_THROUGH = new Map([['rocket-launches', ['satellites']]]);
 const EXCEPT =
   /^(?:turn off|switch off|disable|hide|remove|clear)\s+(?:everything|all(?: the)?(?: other)?(?: layers?)?|every layer)\s+(?:except(?: for)?|but(?: for)?|other than|apart from|besides|save for)\s+(.+)$/;
 // Layers people reach for first, so "turn on" offers these before the rest.
-export const POPULAR_LAYERS = [
+const POPULAR_LAYERS = [
   'flights',
   'ais-live-vessels',
   'satellites',
@@ -269,7 +269,7 @@ function editDistance(a, b) {
  * name, a score and whether it names the whole layer (`exact`).
  * @param {Array<{id: string, name: string, enabled?: boolean, showInTogglePanel?: boolean}>} layers
  */
-export function createLayerIndex(layers = []) {
+function createLayerIndex(layers = []) {
   const index = layers
     .filter((layer) => layer.showInTogglePanel !== false)
     .map((layer) => {
@@ -450,7 +450,7 @@ const CAMERA_LABELS = {
 // type a command's name or one of its words to find it among the results.
 const cmd = (id, label, words, icon, step) =>
   Object.freeze({ id, label, words, icon, step });
-export const COMMANDS = Object.freeze([
+const COMMANDS = Object.freeze([
   cmd(
     'clear',
     msg('Clear all layers'),
@@ -667,7 +667,7 @@ const withoutPrefix = (label) => label.replace(/^[^:]+:\s*/, '');
  * north up"). One of its search words alone ("music", "link", "heat") only
  * finds it.
  */
-export function exactCommand(text) {
+function exactCommand(text) {
   return labelledCommand(readLine(text));
 }
 
@@ -706,7 +706,7 @@ export function readLine(text) {
 }
 
 /** Commands matching words typed in order from their starts, best first. */
-export function matchCommands(text) {
+function matchCommands(text) {
   const words = String(text || '')
     .toLowerCase()
     .split(/\s+/)
@@ -801,7 +801,7 @@ export function drawAsked(text) {
  * Decimal degrees ("30.27, -97.74"), degrees-minutes-seconds ("30°16'N
  * 97°44'W") or an MGRS grid ("14R PU 2090 4906"), or null.
  */
-export function coordinateTarget(text) {
+function coordinateTarget(text) {
   const point = parseCoordinateQuery(text);
   if (!point) return null;
   const grid = /^\d{1,2}[C-HJ-NP-X][A-HJ-NP-Z]{2}(\d{2}){1,5}$/i.test(
@@ -1073,25 +1073,28 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
 
   /**
    * Things loaded on the map whose name or id matches, added to a list. A
-   * callsign, tail number or transponder code leads it; otherwise a place
-   * row keeps the top ("Hamburg" goes to Hamburg, not to the ship HAMBURG),
-   * with exact names right after it, and they lead only when there is no
-   * place row.
+   * callsign, tail number or transponder code leads it; one that only starts
+   * with the line (BAW42DB for "BAW42") is listed there too but marked
+   * `loose`, so Enter never picks it. Otherwise a place row keeps the top
+   * ("Hamburg" goes to Hamburg, not to the ship HAMBURG), with exact names
+   * right after it, and they lead only when there is no place row.
    */
   function withEntities(list, line, entities) {
     if (!entities || line.length < 2 || line.startsWith('>')) return list;
     const callsign = CALLSIGN.test(line.replace(/\s+/g, ''));
     const rows = entities(line.replace(/\s+/g, callsign ? '' : ' '), {
       limit: callsign ? 5 : 3,
-    }).map((found) => ({
-      key: `entity:${found.key}`,
-      kind: 'entity',
-      icon: found.icon,
-      identity: found.identity,
-      exact: found.title.toLowerCase() === line.toLowerCase(),
-      label: found.title,
-      hint: found.layerName,
-    }));
+    })
+      .map((found) => ({
+        key: `entity:${found.key}`,
+        kind: 'entity',
+        icon: found.icon,
+        identity: found.identity,
+        exact: found.title.toLowerCase() === line.toLowerCase(),
+        label: found.title,
+        hint: found.layerName,
+      }))
+      .map((row) => (callsign && !row.exact ? { ...row, loose: true } : row));
     if (!rows.length) return list;
     const place = list.findIndex((item) => item.kind === 'place');
     const exact = rows.filter((row) => row.exact);
@@ -1117,15 +1120,26 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
       icon: 'location_on',
       place: found.name,
       coords: { latitude: found.latitude, longitude: found.longitude },
+      // What frames it at its own scale when picked (see fly_to_location).
+      types: Array.isArray(found.types) ? found.types : [],
+      extent: Array.isArray(found.extent) ? found.extent : null,
       source: 'photon',
       label: t('Go to {place}', { place: found.name }),
       hint: found.detail || t('Place'),
     }));
+    // A line shaped like a callsign or flight number ("BA117") is searched
+    // as a place only when picked: the place service reads "BA11 7" as a
+    // postcode, and Enter would fly to it.
+    const coded = CALLSIGN.test(line.replace(/\s+/g, ''));
     const placeRows = (place) =>
       realPlaces.length
         ? realPlaces
         : place.trim().length >= minPlaceChars(place)
-          ? [placeRow(place, asTypedIn(text, place))]
+          ? [
+              coded
+                ? explicitPlaceRow(place)
+                : placeRow(place, asTypedIn(text, place)),
+            ]
           : [];
 
     const titled = writtenAsName(text.split(/\s+/));
@@ -1608,9 +1622,12 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
    * lookupMatches in src/ui/entityLookup.js), added to a list. One the line
    * names exactly (its name, id or MMSI, case, spaces and punctuation aside)
    * leads the list; the others come after the loaded items listed before
-   * any place row, ahead of the places. One already listed as loaded (same
-   * layer, by id or MMSI) is not repeated: the loaded row leads in its place
-   * when the line names it exactly.
+   * any place row, ahead of the places. For a line shaped like a callsign
+   * or flight number, every aircraft found leads too: the host answers only
+   * codes it matched (JL58 is flown as JAL58), and a loaded aircraft that
+   * merely starts with the line must not be picked over it. One already
+   * listed as loaded (same layer, by id or MMSI) is not repeated: the loaded
+   * row leads in its place when the line names it exactly.
    */
   function withLookup(list, line, found) {
     if (!found?.length || !lookupQuery(line)) return list;
@@ -1620,6 +1637,7 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
         .toLowerCase()
         .replace(/[^\p{L}\p{N}]/gu, '');
     const wanted = key(line);
+    const coded = CALLSIGN.test(line.replace(/\s+/g, ''));
     const lead = [];
     const others = [];
     let rest = list;
@@ -1659,7 +1677,7 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
           layers.find((layer) => layer.id === match.layerId)?.name ||
           match.layerId,
       };
-      (exact ? lead : others).push(row);
+      (exact || (coded && match.kind === 'aircraft') ? lead : others).push(row);
     }
     const place = rest.findIndex((item) => item.kind === 'place');
     const lastEntity = rest.findLastIndex((item) => item.kind === 'entity');

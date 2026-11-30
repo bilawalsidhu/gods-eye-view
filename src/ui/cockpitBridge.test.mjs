@@ -523,6 +523,59 @@ test("turning off the ridden aircraft's layer ends the cockpit", async (t) => {
   assert.equal(cockpit.active, false);
 });
 
+test('an aircraft Cockpit publishes its subject on entry and on a handoff, and clears it on exit', async (t) => {
+  const details = [];
+  const onMode = (e) => details.push(e.detail);
+  window.addEventListener('gev:cockpit-mode-changed', onMode);
+  t.after(() => window.removeEventListener('gev:cockpit-mode-changed', onMode));
+  const aircraftInfo = {
+    icao24: 'ABC123',
+    callsign: 'TEST1',
+    latitude: 54.5,
+    longitude: 10.2,
+    altitudeM: 3000,
+    velocityMps: 200,
+    track: 45,
+    onGround: false,
+    layerId: 'flights',
+  };
+  const { cockpit, viewer, aircraft } = fixture(t, { aircraftInfo });
+  followEntity(viewer, aircraft);
+  assert.equal(cockpit.enter({ kind: 'aircraft' }), true);
+  await settle();
+  assert.deepEqual(details.at(-1), {
+    active: true,
+    subjectId: 'abc123',
+    layerId: 'flights',
+  });
+
+  const otherPosition = Cesium.Cartesian3.fromDegrees(10.3, 54.6, 3000);
+  const other = {
+    position: {
+      getValue: (time, result) =>
+        Cesium.Cartesian3.clone(otherPosition, result),
+    },
+    show: true,
+    gevTrackedId: 'flights:def456',
+  };
+  // Following another aircraft from the cockpit hands the cockpit over to it.
+  aircraftInfo.icao24 = 'def456';
+  followEntity(viewer, other);
+  assert.equal(cockpit.trackedEntity, other);
+  assert.deepEqual(details.at(-1), {
+    active: true,
+    subjectId: 'def456',
+    layerId: 'flights',
+  });
+
+  cockpit.exit({ restoreTracking: false });
+  assert.deepEqual(details.at(-1), {
+    active: false,
+    subjectId: null,
+    layerId: null,
+  });
+});
+
 test('BRIDGE enters the selected vessel bridge and aircraft-only entry refuses it', async (t) => {
   const { $, cockpit } = fixture(t);
   assert.equal(cockpit.enter({ kind: 'aircraft' }), false);

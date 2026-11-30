@@ -18,7 +18,7 @@ function applySharedWorldTime(state) {
 }
 
 /** How long a shared vessel may take to appear in the vessel feed. */
-export const SHARED_VESSEL_WAIT_MS = 120_000;
+const SHARED_VESSEL_WAIT_MS = 120_000;
 const SHARED_VESSEL_POLL_MS = 2_000;
 const DAY_MS = 86_400_000;
 const ENTITY_BY_KIND = new Map(
@@ -479,7 +479,7 @@ export class ShareRestoration {
             this._followSharedVessel(vessels, view, layerId)
           )
             return true;
-          if (vessels.selectById(id)) return true;
+          if (vessels.selectById(id, { origin: 'share-restore' })) return true;
         }
         if (Date.now() >= deadline) break;
         await new Promise((resolve) =>
@@ -503,7 +503,7 @@ export class ShareRestoration {
   /** Follow a shared vessel and put the camera at the link's offset. */
   _followSharedVessel(vessels, view, layerId) {
     const { id } = view.entity;
-    if (!vessels.trackById(id)) return false;
+    if (!vessels.trackById(id, { origin: 'share-restore' })) return false;
     const followed = followedOf(this.viewer);
     if (
       String(followed?.key || '').startsWith(`${layerId}:`) &&
