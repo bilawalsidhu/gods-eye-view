@@ -17,7 +17,8 @@
  *    cleared by `reset()` (layer toggles should reset via the caller).
  *
  * Providers (injected — keeps the engine pure and node-testable):
- *   getRecords(layerKey) → Array<record>            (layer accessor snapshot)
+ *   getRecords(layerKey) → Array<record>            (layer accessor snapshot;
+ *     a record may carry `areaLat`/`areaLon`, where an area scope places it)
  *   getRecordFields?(layerKey) → string[]|null      (fields the layer's source
  *     carries; null: every manifest field. Others answer FIELD_UNAVAILABLE)
  *   resolveRegionRing(name, {signal}?) → Promise<{name, geometry|ring, prepared?, source?}
@@ -103,31 +104,40 @@ function analystFieldsFor(layerKeys) {
 }
 
 /**
- * Queried layers whose source lacks `field`, though the manifest lists it
- * for them: a filter there would drop every record and read as a zero.
+ * The refusal for a field the manifest lists for a queried layer but the
+ * layer's source does not carry, else null: a filter there would drop
+ * every record and read as a zero.
  * @param {string[]} layerKeys Queried layer ids.
  * @param {string} field Bare field name.
- * @param {(key: string) => string[]|null|undefined} fieldsOf A layer's
- *   declared record fields, or null when it has every manifest field.
- * @returns {Array<{layerKey: string, available: string[]}>} Layers without it.
+ * @param {((key: string) => string[]|null|undefined)|null} fieldsOf A
+ *   layer's declared record fields, or null when it has every manifest field.
+ * @returns {object|null} A FIELD_UNAVAILABLE refusal.
  */
-function layersLackingField(layerKeys, field, fieldsOf) {
-  if (COMMON_FIELDS.includes(field)) return [];
-  const lacking = [];
+function fieldUnavailable(layerKeys, field, fieldsOf) {
   for (const key of layerKeys) {
     const declared = fieldsOf?.(key);
     if (!Array.isArray(declared)) continue;
-    if (!analystFieldsFor([key]).includes(field)) continue;
-    const layer = ANALYST_LAYERS[key];
-    const available = analystFieldsFor([key]).filter(
-      (name) =>
-        COMMON_FIELDS.includes(name) ||
-        declared.includes(name) ||
-        (name === AGE_FIELD && declared.includes(layer.timeField)),
+    const fields = analystFieldsFor([key]);
+    if (!fields.includes(field)) continue;
+    const timeField = ANALYST_LAYERS[key]?.timeField;
+    // ageHours is counted from the time field, never read from the row.
+    const carried = (name) =>
+      COMMON_FIELDS.includes(name) ||
+      declared.includes(name === AGE_FIELD ? timeField : name);
+    if (carried(field)) continue;
+    const available = fields.filter(carried);
+    return refusal(
+      'FIELD_UNAVAILABLE',
+      `${field} is not available for ${key}: its source does not carry ${field === AGE_FIELD ? timeField : 'it'}. Available: ${available.join(', ')}.`,
+      {
+        field,
+        layers: [key],
+        allowed: available,
+        coverage: { layersQueried: [], scope: 'none' },
+      },
     );
-    if (!available.includes(field)) lacking.push({ layerKey: key, available });
   }
-  return lacking;
+  return null;
 }
 
 /** Epoch ms from a number or an ISO/date string; NaN when neither. */
@@ -345,10 +355,11 @@ const validLon = (v) => typeof v === 'number' && v >= -180 && v <= 180;
  * Validate a query against the manifest before touching any records, so a
  * typo can never read as a confident zero or a silently widened answer.
  * Returns the normalized spec (bare field names, typed values in each
- * field's own unit) or a refusal.
+ * field's own unit) or a refusal. With `fieldsOf` (a layer's declared record
+ * fields), a field its source does not carry is refused too.
  * @returns {{spec?: object, refusal?: object}} One of the two.
  */
-function normalizeSpec(spec, layerKeys) {
+function normalizeSpec(spec, layerKeys, fieldsOf = null) {
   const scope = spec.scope;
   if (scope !== undefined && scope !== null) {
     const kind = String(scope.kind ?? '');
@@ -433,6 +444,8 @@ function normalizeSpec(spec, layerKeys) {
           { field, allowed },
         ),
       };
+    const unavailable = fieldUnavailable(layerKeys, field, fieldsOf);
+    if (unavailable) return { refusal: unavailable };
     const ops = OPS_BY_TYPE[type];
     if (!ops.includes(filter.op))
       return {
@@ -474,6 +487,8 @@ function normalizeSpec(spec, layerKeys) {
           { field: sortBy, allowed: ['distance', ...allowed] },
         ),
       };
+    const unavailable = fieldUnavailable(layerKeys, sortBy, fieldsOf);
+    if (unavailable) return { refusal: unavailable };
     if (unit) {
       const fieldUnit =
         sortBy === 'distance' ? 'km' : analystFieldUnit(layerKeys, sortBy);
@@ -802,33 +817,9 @@ export function createAnalystEngine(providers) {
         );
       }
     }
-    const normalized = normalizeSpec(spec, layers);
+    const normalized = normalizeSpec(spec, layers, providers.getRecordFields);
     if (normalized.refusal) return normalized.refusal;
     spec = normalized.spec;
-    // A field the layer's source does not carry is refused, not counted:
-    // every record would fail the filter and the answer would be zero.
-    for (const field of [
-      ...spec.filters.map((filter) => filter.field),
-      ...(spec.sortBy && spec.sortBy !== 'distance' ? [spec.sortBy] : []),
-    ]) {
-      const lacking = layersLackingField(
-        layers,
-        field,
-        providers.getRecordFields,
-      );
-      if (!lacking.length) continue;
-      const names = lacking.map(({ layerKey }) => layerKey).join(', ');
-      return refusal(
-        'FIELD_UNAVAILABLE',
-        `${field} is not available for ${names}: its source does not carry it. Available: ${lacking[0].available.join(', ')}.`,
-        {
-          field,
-          layers: lacking.map(({ layerKey }) => layerKey),
-          allowed: lacking[0].available,
-          coverage: { layersQueried: [], scope: 'none' },
-        },
-      );
-    }
 
     // 1) Source records, grouped by layer and never copied.
     const recordsAt = followUp ? lastResult.recordsAt : new Map();
@@ -1080,8 +1071,17 @@ export function createAnalystEngine(providers) {
       scopeLabel = 'in view';
       scopeDetail = `within ${Math.round(view.viewRadiusKm)} km of the view centre`;
     }
+    // An area places a record at its own area point when it has one; a
+    // distance scope measures from where the record is drawn.
     const inScope = resolvedScope?.prepared
-      ? (row) => pointInPreparedArea(resolvedScope.prepared, row.lat, row.lon)
+      ? (row) =>
+          Number.isFinite(row.areaLat) && Number.isFinite(row.areaLon)
+            ? pointInPreparedArea(
+                resolvedScope.prepared,
+                row.areaLat,
+                row.areaLon,
+              )
+            : pointInPreparedArea(resolvedScope.prepared, row.lat, row.lon)
       : (scope.kind === 'radius' || scope.kind === 'view') &&
           resolvedScope?.center &&
           Number.isFinite(resolvedScope.km)

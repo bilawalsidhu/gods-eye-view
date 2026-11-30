@@ -5964,7 +5964,12 @@ function analystProviders(
         ? requestedLimit
         : ANALYST_RECORD_CAP;
       // One past the cap proves whether anything was left out.
-      const rows = mod.getAnalystRecords(Math.min(cap + 1, 2 ** 31)) || [];
+      // A layer with its own area positions gives its query records.
+      const read =
+        typeof mod.getAnalystQueryRecords === 'function'
+          ? mod.getAnalystQueryRecords
+          : mod.getAnalystRecords;
+      const rows = read.call(mod, Math.min(cap + 1, 2 ** 31)) || [];
       if (rows.length > cap) {
         truncatedBy.set(layerKey, true);
         return rows.slice(0, cap);
@@ -5993,10 +5998,9 @@ function analystProviders(
     },
     /** The record fields a layer's source declares, or null for every manifest field. */
     getRecordFields(layerKey) {
-      const fields = dataManager.layers
-        .get(layerKey)
-        ?.module?.getAnalystFields?.();
-      return Array.isArray(fields) ? fields : null;
+      return (
+        dataManager.layers.get(layerKey)?.module?.getAnalystFields?.() ?? null
+      );
     },
     /** The moment a layer's records show when it is not now (a past snapshot), else null. */
     getRecordsAt(layerKey) {

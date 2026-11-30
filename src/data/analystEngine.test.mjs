@@ -989,20 +989,31 @@ test('ageHours needs the time field it counts from', async () => {
   assert.equal(refused.field, 'ageHours');
 });
 
-test('a source that declares no fields keeps every manifest field', async () => {
-  const engine = perimeterEngine(null, [{ ...ARCHIVE_ROWS[0], state: 'US-CA' }, ARCHIVE_ROWS[1]]);
-  const result = await engine.query({
+test('no field list keeps every manifest field; an empty one keeps only id, lat and lon', async () => {
+  const rows = [{ ...ARCHIVE_ROWS[0], state: 'US-CA' }, ARCHIVE_ROWS[1]];
+  const byState = () => ({
     layers: ['fire-perimeters'],
     scope: { kind: 'anywhere' },
     filters: [{ field: 'state', op: 'eq', value: 'US-CA' }],
   });
-  assert.equal(result.ok, true);
-  assert.deepEqual(result.items.map((item) => item.id), ['Pine']);
+  const undeclared = await perimeterEngine(null, rows).query(byState());
+  assert.equal(undeclared.ok, true);
+  assert.deepEqual(undeclared.items.map((item) => item.id), ['Pine']);
+  const empty = perimeterEngine([], rows);
+  assert.equal((await empty.query(byState())).code, 'FIELD_UNAVAILABLE');
+  const byId = await empty.query({
+    layers: ['fire-perimeters'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'id', op: 'eq', value: 'Oak' }],
+    sortBy: 'distance',
+  });
+  assert.equal(byId.ok, true, JSON.stringify(byId));
+  assert.deepEqual(byId.items.map((item) => item.id), ['Oak']);
 });
 
 test("a field of another queried layer is not checked against this layer's source", async () => {
-  // frp belongs to FIRMS only: perimeter rows fail it as before, and the
-  // perimeter source's list does not refuse it.
+  // frp is FIRMS-only: perimeter rows fail it, and the perimeter field list
+  // does not refuse it.
   const engine = createAnalystEngine({
     getRecords: (key) =>
       key === 'local-firms' ? [{ id: 'hot', lat: 0, lon: 0, frp: 50 }] : ARCHIVE_ROWS,
@@ -1016,6 +1027,24 @@ test("a field of another queried layer is not checked against this layer's sourc
   });
   assert.equal(result.ok, true);
   assert.deepEqual(result.items.map((item) => item.id), ['hot']);
+});
+
+test('an area scope places a record at its area point, a distance scope where it is drawn', async () => {
+  // Drawn at (0, 1); its area point is (0, 0), 111 km west.
+  const engine = createAnalystEngine({
+    getRecords: () => [{ id: 'a', lat: 0, lon: 1, areaLat: 0, areaLon: 0 }],
+    resolveRegionRing: async () => ({ name: 'Box', ring: [[-0.1, -0.1], [0.1, -0.1], [0.1, 0.1], [-0.1, 0.1]] }),
+    getViewContext: () => ({ lat: 0, lon: 1, viewRadiusKm: 25 }),
+  });
+  const count = async (spec) => (await engine.query({ layers: ['fire-perimeters'], ...spec })).count;
+  assert.equal(await count({ scope: { kind: 'region', name: 'Box' } }), 1);
+  assert.equal(await count({}), 1, 'in view: where it is drawn');
+  assert.equal(await count({ scope: { kind: 'radius', km: 5, center: { lat: 0, lon: 0 } } }), 0);
+  // A follow-up applies its own scope's rule to the remembered rows.
+  await engine.query({ layers: ['fire-perimeters'], scope: { kind: 'anywhere' } });
+  assert.equal(await count({ followUp: true, scope: { kind: 'view' } }), 1);
+  await engine.query({ layers: ['fire-perimeters'] });
+  assert.equal(await count({ followUp: true, scope: { kind: 'region', name: 'Box' } }), 1);
 });
 
 test('follow-up provenance stays attached to old rows after a feed recovers', async () => {

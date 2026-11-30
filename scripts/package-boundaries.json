@@ -8007,6 +8007,7 @@
     "exports": ["./layers/perimeters"],
     "modules": [
       "src/layers/perimeters/index.js",
+      "src/geoDistance.js",
       "src/render/color.js",
       "src/geo/ellipsoid.js",
       "src/render/rendererOf.js",
