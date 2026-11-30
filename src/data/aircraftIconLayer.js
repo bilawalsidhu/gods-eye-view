@@ -1157,7 +1157,9 @@ export function createAircraftIcons({
     const size = [FLEET_ICON_SIZE_PX, FLEET_ICON_SIZE_PX];
     const view = views ? aircraftViewRef(kind, frame) : null;
     const trueSizeM = trueSize
-      ? aircraftViewQuadDiameterM(kind, rendering._modelSpec?.(info))
+      ? aircraftViewQuadDiameterM(kind, rendering._modelSpec?.(info), {
+          view: view != null,
+        })
       : 0;
     return {
       image: view ?? aircraftIcon(kind, FLEET_ICON_PX, frame),
