@@ -945,12 +945,26 @@ export function createRendering({
   let spareItems = new Map();
   let modelCandidatesAtMs = -Infinity;
 
+  /**
+   * Once the fleet set has loaded, draw each vessel's icon again: one with no
+   * reported length takes its true size from its model's typical length,
+   * which it lacked until then (3D models on or off). One pass.
+   */
+  function resizeForFleet() {
+    if (!iconTrueSize || !state.icons) return;
+    for (const record of state.records.all) syncRecordIcon(record);
+    governorRequestRender('ais-vessels-fleet');
+  }
+
   function ensureModels(viewer) {
     const fleet = services.fleet;
     if (!viewer || fleetModels || !fleet?.policy) return;
-    loadFleetModelSet({ resolveAsset: fleet.resolveAsset }).catch(() => {
-      /* models stay off; vessels keep their icons */
-    });
+    loadFleetModelSet({ resolveAsset: fleet.resolveAsset }).then(
+      resizeForFleet,
+      () => {
+        /* models stay off; vessels keep their icons */
+      },
+    );
     fleetModels = createFleetModelLayer({
       viewer,
       display: fleet.display,
