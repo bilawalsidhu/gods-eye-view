@@ -147,13 +147,17 @@ Each subject owns 208 consecutive cells across 13 rings, 7.5° apart from
 straight above down to the horizon (a vehicle on the ground is never seen
 from below). A subject is named after the fleet model it was drawn from
 (`public/models/fleet/types.json`'s transit table): the 16 transit models
-(`city_bus` to `high_speed`, a long train as one view of its whole set), then
-`fast_ferry`, cut at its waterline, `van` and `car`, so every mode, GTFS route
-type and rail category has a view. At the icon's 20 px only road vehicles,
-ferries and gondolas draw their view (`ICON_VIEW_MODELS`,
-`src/data/transitViews.js`): anything on rails is many times longer than wide
-and would be under a pixel wide, so trams, metros and trains keep their flat
-icon until their 3D model takes over.
+(`city_bus` to `high_speed`), then `fast_ferry`, cut at its waterline, `van`
+and `car`, so every mode, GTFS route type and rail category has a view. Every
+transit vehicle and Rail train with a course draws its view at icon size. A
+train set of several cars is drawn as one of its cars (`CAR_VIEW_MODELS`,
+`src/data/transitViews.js`): `metro`, `monorail`, `commuter_emu` and
+`regional_dmu` as one car with a cab at each end, `intercity` as its
+locomotive and `high_speed` as its leading end car, so the block's
+`radiusM` and `lengthM` are that car's. A whole set would be under a pixel
+wide at icon size; one car reads. Up close a view grows to its vehicle's true
+size (`transitViewQuadDiameterM`), a train's to one car's length; only the 3D
+model shows the whole train.
 
 ## Changing the sheet
 
