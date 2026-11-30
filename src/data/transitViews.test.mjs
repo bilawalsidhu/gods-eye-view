@@ -3,11 +3,14 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { resolveTransit } from './fleetModels.js';
 import {
-  ICON_VIEW_MODELS,
+  CAR_VIEW_MODELS,
   registerTransitViews,
+  setTransitModelHandoff,
   TRANSIT_VIEWS,
+  transitViewQuadDiameterM,
   transitViewRef,
 } from './transitViews.js';
+import manifest from './transitViews.json' with { type: 'json' };
 
 const types = JSON.parse(
   readFileSync(
@@ -15,8 +18,14 @@ const types = JSON.parse(
     'utf8',
   ),
 );
+const catalog = JSON.parse(
+  readFileSync(
+    new URL('../../public/models/fleet/catalog.json', import.meta.url),
+    'utf8',
+  ),
+);
 
-test('every model a transit mode, GTFS route type or rail category draws is on the sheet; only short ones draw views at icon size', () => {
+test('every model a transit mode, GTFS route type or rail category draws is on the sheet and draws its view at icon size', () => {
   const { transit } = types;
   const vehicles = [
     ...Object.keys(transit.modes).map((mode) => ({ mode })),
@@ -33,20 +42,73 @@ test('every model a transit mode, GTFS route type or rail category draws is on t
     const where = `${JSON.stringify(vehicle)} → ${model}`;
     assert.ok(Number.isInteger(TRANSIT_VIEWS.subjects[model]), where);
     const ref = transitViewRef(model, 'glyph');
-    if (!ICON_VIEW_MODELS.has(model)) {
-      assert.equal(ref, null, `${where}: its flat icon`);
-      continue;
-    }
-    assert.equal(ref.views, TRANSIT_VIEWS.id);
+    assert.equal(ref.views, TRANSIT_VIEWS.id, where);
     assert.equal(ref.first, TRANSIT_VIEWS.subjects[model]);
     assert.equal(ref.fallback, 'glyph');
   }
-  // Buses draw views; anything on rails keeps its icon.
-  for (const model of ['city_bus', 'coach', 'fast_ferry', 'van'])
-    assert.ok(ICON_VIEW_MODELS.has(model), model);
-  for (const model of ['tram', 'metro', 'commuter_emu', 'high_speed'])
-    assert.equal(transitViewRef(model, 'glyph'), null, model);
-  for (const model of ICON_VIEW_MODELS) assert.ok(seen.has(model), model);
+  // Buses and anything on rails draw views alike.
+  for (const model of [
+    'city_bus',
+    'fast_ferry',
+    'tram',
+    'light_rail',
+    'metro',
+    'commuter_emu',
+    'regional_dmu',
+    'intercity',
+    'high_speed',
+  ])
+    assert.ok(seen.has(model) && transitViewRef(model, 'glyph'), model);
+});
+
+test('a train set’s view is one of its cars: its true size is that car’s, whatever the set’s length', () => {
+  for (const model of CAR_VIEW_MODELS) {
+    const car = manifest.subjects[model];
+    // One car (about 13 to 26 m), well short of the set its model draws.
+    assert.ok(
+      car.lengthM >= 13 && car.lengthM <= 26,
+      `${model} ${car.lengthM}`,
+    );
+    assert.ok(catalog[model].length > 1.9 * car.lengthM, model);
+    const quad = transitViewQuadDiameterM(model, catalog[model].length);
+    assert.ok(
+      quad > car.lengthM && quad < 1.4 * car.lengthM,
+      `${model} ${quad}`,
+    );
+    assert.equal(quad, transitViewQuadDiameterM(model, 10));
+  }
+  // A tram and a bus are drawn whole: their view scales with their length.
+  for (const model of ['tram', 'light_rail', 'city_bus']) {
+    assert.ok(!CAR_VIEW_MODELS.has(model), model);
+    const { lengthM } = manifest.subjects[model];
+    const quad = transitViewQuadDiameterM(model, lengthM);
+    assert.ok(quad > lengthM && quad < 1.4 * lengthM, `${model} ${quad}`);
+    assert.ok(
+      Math.abs(transitViewQuadDiameterM(model, 2 * lengthM) - 2 * quad) < 1e-9,
+    );
+  }
+  assert.equal(transitViewQuadDiameterM('no_such_model', 12), 0);
+  assert.equal(transitViewQuadDiameterM(null, 12), 0);
+});
+
+test('a model whose view grew to its true size hands over as an aircraft’s does; a train’s, from one car, changes shape', () => {
+  const bus = { spec: { model: 'city_bus', length: 12, beam: 2.6 } };
+  setTransitModelHandoff(bus, 15, 20);
+  assert.equal(bus.trueSizeM, 15);
+  assert.equal(bus.symPx, 20);
+  assert.equal(bus.matchSpriteScale, true);
+  assert.equal(bus.addPx, undefined, 'the shared thresholds');
+  assert.equal(bus.dissolveMs, 180);
+  const train = { spec: { model: 'metro', length: 115, beam: 3.06 } };
+  setTransitModelHandoff(train, 26, 18);
+  assert.equal(train.trueSizeM, Math.min(115, 6 * 3.06));
+  assert.equal(train.matchSpriteScale, false);
+  assert.equal(train.addPx, 24);
+  assert.equal(train.dissolveMs, 260);
+  // An icon at a fixed size (no course) changes shape too.
+  setTransitModelHandoff(bus, 0, 20);
+  assert.equal(bus.matchSpriteScale, false);
+  assert.equal(bus.trueSizeM, 12);
 });
 
 test('a model the sheet lacks keeps its flat icon; equal refs are one object', () => {

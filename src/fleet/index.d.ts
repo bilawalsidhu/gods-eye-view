@@ -364,9 +364,14 @@ export function registerAircraftViews(
 
 /** The transit view sheet (`/sprites/transit-views.webp`). */
 export const TRANSIT_VIEWS: FleetViewSheet;
-/** The fleet models whose view draws at icon size (road vehicles, ferries, gondolas). */
-export const ICON_VIEW_MODELS: ReadonlySet<string>;
-/** The view of a transit fleet model, or null for one that keeps its flat icon. */
+/** The models whose view is one car of the set its 3D model draws whole (metro to high-speed). */
+export const CAR_VIEW_MODELS: ReadonlySet<string>;
+/** World quad diameter (m) a model's view is drawn at to be its true size (one car for a set), or 0. */
+export function transitViewQuadDiameterM(
+  model: string | null | undefined,
+  lengthM?: number,
+): number;
+/** The view of a transit fleet model, or null for a model the sheet has no view of. */
 export function transitViewRef(
   model: string | null | undefined,
   fallback: string,

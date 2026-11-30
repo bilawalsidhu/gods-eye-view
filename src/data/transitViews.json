@@ -49,13 +49,13 @@
     },
     "metro": {
       "first": 1664,
-      "radiusM": 57.636,
-      "lengthM": 115.1
+      "radiusM": 9.825,
+      "lengthM": 18.6
     },
     "monorail": {
       "first": 1872,
-      "radiusM": 27.893,
-      "lengthM": 55.5
+      "radiusM": 7.314,
+      "lengthM": 13.5
     },
     "funicular": {
       "first": 2080,
@@ -69,23 +69,23 @@
     },
     "commuter_emu": {
       "first": 2496,
-      "radiusM": 49.151,
-      "lengthM": 98.1
+      "radiusM": 12.408,
+      "lengthM": 24.0
     },
     "regional_dmu": {
       "first": 2704,
-      "radiusM": 24.946,
-      "lengthM": 49.5
+      "radiusM": 12.642,
+      "lengthM": 24.5
     },
     "intercity": {
       "first": 2912,
-      "radiusM": 91.507,
-      "lengthM": 182.85
+      "radiusM": 10.221,
+      "lengthM": 19.0
     },
     "high_speed": {
       "first": 3120,
-      "radiusM": 103.108,
-      "lengthM": 206.2
+      "radiusM": 13.598,
+      "lengthM": 26.0
     },
     "fast_ferry": {
       "first": 3328,

@@ -8769,6 +8769,7 @@
       "src/data/aircraftViews.json",
       "src/data/transitViews.js",
       "src/data/transitViews.json",
+      "src/data/iconTrueSize.js",
       "src/data/satelliteViews.js",
       "src/data/satelliteViews.json",
       "src/data/satelliteDotArt.js",
