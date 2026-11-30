@@ -267,7 +267,7 @@ const MUTATIONS = [
   },
   {
     defect: 'the tile stops promising the fires it actually turns on',
-    file: 'module',
+    file: 'html',
     from: "  'Live earthquakes and active fires, from USGS and NASA',",
     to: "  'Live earthquakes worldwide, straight from USGS',",
   },
