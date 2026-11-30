@@ -2064,6 +2064,9 @@ export function searchEntities(
         layerName: layerName(dataManager, layer.id),
         icon: entityKind(layer.id).icon,
         title: recordTitle(record) || layer.id,
+        // A field holds the line exactly (a callsign typed with a space, or
+        // the transponder's hex code), for the search box's Enter.
+        exact: score === 3,
         identity: {
           layerId: layer.id,
           id: recordKey(layer.id, record).slice(layer.id.length + 1),

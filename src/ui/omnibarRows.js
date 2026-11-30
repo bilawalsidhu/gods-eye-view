@@ -1090,7 +1090,11 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
         kind: 'entity',
         icon: found.icon,
         identity: found.identity,
-        exact: found.title.toLowerCase() === line.toLowerCase(),
+        // A code named exactly by any of its fields ("SAS 1415", or the hex
+        // code 4ac9e1 for SAS1415) is exact too, so Enter picks it.
+        exact:
+          found.title.toLowerCase() === line.toLowerCase() ||
+          (callsign && found.exact === true),
         label: found.title,
         hint: found.layerName,
       }))
