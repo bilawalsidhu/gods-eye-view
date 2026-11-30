@@ -360,10 +360,17 @@ async function main() {
     );
     await page.screenshot({ path: path.join(SHOTS_DIR, 'gravity-probe.png') });
     await clickCardButton(page, 'Clear');
+    // The list repaints on the layer panel's next frame.
     record(
       'PROBE: Clear removes the point',
-      (await diagnostics(page)).probe === null &&
-        !(await card(page)).chartShown,
+      Boolean(
+        await waitFor(
+          page,
+          async () =>
+            (await diagnostics(page)).probe === null &&
+            !(await card(page)).chartShown,
+        ),
+      ),
     );
 
     // ── (iv) AREA ─────────────────────────────────────────────────────────
