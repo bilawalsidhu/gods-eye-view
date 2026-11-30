@@ -87,4 +87,4 @@ const application = startPageLocale(document)
     throw startupError();
   });
 
-export { application }
+export { application };

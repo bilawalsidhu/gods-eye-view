@@ -72,6 +72,8 @@ function loadEntry(
   const context = {
     result: undefined,
     photonSetting: undefined,
+    // The page's locale loads before the application; it is not under test.
+    startPageLocale: () => Promise.resolve(),
     env: { GOOGLE_MAPS_API_KEY: 'browser-key', DEV: false },
     console: { error: (...args) => logged.push(args) },
     document: hasDocument
