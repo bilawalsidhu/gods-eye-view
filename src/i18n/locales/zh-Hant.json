@@ -4753,14 +4753,13 @@
   "Show the most recent solution": "顯示最新一期解算",
   "Replay every solution in order": "按順序回放所有解算",
   "Clear the chosen point": "清除所選點位",
-  "Loss, cm": "減少，釐米",
-  "Gain, cm": "增加，釐米",
   "Centimetres of equivalent water against the 2004–2009 mean. About 300 km resolution: regional trends, not single wells or glaciers.": "相對 2004–2009 年均值的等效水厚度（釐米）。分辨率約 300 公里：反映區域趨勢，而非單口井或單條冰川。",
   "Click the map to chart a point": "點擊地圖以繪製點位曲線",
   "No data": "無數據",
   "ocean": "海洋",
   "Monthly values at {place}": "{place} 的月度數值",
   "Mass Change (GRACE)": "質量變化（GRACE）",
-  "MASS CHANGE": "質量變化",
+  "Loss, cm": "減少，釐米",
+  "Gain, cm": "增加，釐米",
   "Latest": "最新"
 }

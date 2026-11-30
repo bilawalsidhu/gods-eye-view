@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * qa-gravity.mjs — headless proof for the Mass Change (GRACE) layer
- * (id `gravity`) and its MASS CHANGE rail card.
+ * (id `gravity`) and its Mass change list in Context.
  *
  * Drives the REAL app in headless Chromium against a dev server (keyless).
  * The live sections read CSR's GRACE/GRACE-FO mascons through
@@ -9,7 +9,7 @@
  * 115 MB) and CSR's land mask on first use, so the gate waits for
  * `/api/gravity/index` to answer 200 before it starts.
  *
- *   (i)   LIVE — the layer draws the latest solution, the MASS CHANGE card
+ *   (i)   LIVE — the layer draws the latest solution, the Mass change list
  *         appears naming that month, land only is the default and draws
  *         through the served 0.25° land mask.
  *   (ii)  MONTHS — ‹ steps to the previous solution and Latest returns;
@@ -132,7 +132,7 @@ const rowInfo = (page) =>
   }, LAYER_ID);
 const card = (page) =>
   page.evaluate(() => {
-    const panel = document.getElementById('gravity-panel');
+    const panel = document.getElementById('gravity-panel-body');
     const box = panel?.getBoundingClientRect();
     const text = (selector) =>
       panel?.querySelector(selector)?.textContent?.trim() ?? null;
@@ -153,12 +153,38 @@ const card = (page) =>
   });
 const clickCardButton = (page, label) =>
   page.evaluate((text) => {
-    const button = [...document.querySelectorAll('#gravity-panel button')].find(
-      (node) => node.textContent.trim() === text,
-    );
+    const button = [
+      ...document.querySelectorAll('#gravity-panel-body button'),
+    ].find((node) => node.textContent.trim() === text);
     button?.click();
     return Boolean(button);
   }, label);
+// The list is a tab in Context; the person opens Context to see it (on a
+// phone, its sheet). With other lists on, Mass change has a sub-tab.
+async function openList(page, { phone = false } = {}) {
+  if (phone)
+    await page.evaluate(() =>
+      document
+        .querySelector('.mobile-tab[data-mobile-sheet="context"]')
+        ?.click(),
+    );
+  else
+    await page.evaluate(() =>
+      window.__godsEyeView.styleManager.setPanelCollapsed(
+        'global-context-panel',
+        false,
+        { persist: false, syncShare: false },
+      ),
+    );
+  const tab = await waitFor(page, () =>
+    page.evaluate(() => Boolean(document.getElementById('context-tab-lists'))),
+  );
+  await page.evaluate(() => {
+    document.getElementById('context-tab-lists')?.click();
+    document.getElementById('context-list-tab-gravity')?.click();
+  });
+  return Boolean(tab);
+}
 const monthLabel = (day) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString('en', {
     month: 'short',
@@ -241,9 +267,14 @@ async function main() {
       live?.month === latest.id && live.area === 'land' && live.landMask,
       live ? `month ${live.month}, area ${live.area}` : 'never settled',
     );
-    const shown = await card(page);
+    record('LIVE: Context offers the Mass change list', await openList(page));
+    const shown =
+      (await waitFor(page, async () => {
+        const c = await card(page);
+        return c.shown && c.month ? c : null;
+      })) || (await card(page));
     record(
-      'LIVE: the MASS CHANGE card names the month',
+      'LIVE: the Mass change list names the month',
       shown.shown && shown.month === monthLabel(latest.id),
       `card "${shown.month}"`,
     );
@@ -413,6 +444,7 @@ async function main() {
         }),
       LAYER_ID,
     );
+    await openList(phone, { phone: true });
     const fits = await waitFor(phone, async () => {
       const c = await card(phone);
       return c.shown && c.month ? c : null;
