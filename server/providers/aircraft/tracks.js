@@ -1,5 +1,5 @@
 import { getOpenSkyToken, openSkyRateLimitCooldownMs } from './opensky.js';
-import { readCappedResponseText } from '../common/http.js';
+import { discardBody, readCappedResponseText } from '../common/http.js';
 import { makeRateLimiter, clientKey } from '../common/rate-limit.js';
 /**
  * Vite plugin: aircraft track-history backfill proxies (PRD WS-F F1/F2).
@@ -125,11 +125,7 @@ export function trackBackfillProxies() {
       // The cooldown now answers for every key, with the time left; caching
       // this 429 would replay it for the key without one.
       governor.arm(upstream);
-      try {
-        await upstream.body?.cancel();
-      } catch {
-        /* nothing left to release */
-      }
+      await discardBody(upstream);
       refuse(res, governor.remainingMs() / 1000);
       return;
     }
