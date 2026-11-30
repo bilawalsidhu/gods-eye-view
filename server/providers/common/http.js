@@ -8,6 +8,15 @@ export {
   coalesceProxyRequest,
 } from '../../../src/sources/httpBody.js';
 
+/** Release a response body we are not going to read; never throws. */
+export async function discardBody(response) {
+  try {
+    await response?.body?.cancel?.();
+  } catch {
+    /* already closed, or not a web stream */
+  }
+}
+
 /**
  * Read a fetch Response body as text while enforcing a hard byte cap during
  * the read — so a malicious or buggy upstream that streams an unbounded body
@@ -20,7 +29,7 @@ export {
 export async function readCappedResponseText(upstream, maxBytes) {
   const declared = Number(upstream.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) {
-    await upstream.body?.cancel?.().catch(() => {});
+    await discardBody(upstream);
     return { tooLarge: true, text: '' };
   }
   if (
@@ -38,7 +47,7 @@ export async function readCappedResponseText(upstream, maxBytes) {
   for await (const chunk of upstream.body) {
     total += chunk.length;
     if (total > maxBytes) {
-      await upstream.body.cancel?.().catch(() => {});
+      await discardBody(upstream);
       return { tooLarge: true, text: '' };
     }
     text += decoder.decode(chunk, { stream: true });
