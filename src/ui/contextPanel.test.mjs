@@ -1512,7 +1512,7 @@ test('a worldwide count is visible before the local sample index settles', async
   assert.match(block.getAttribute('aria-label'), /Total.*1,700/);
 });
 
-test('the globe satellite class bar counts classes in the loaded catalog', async (t) => {
+test('the globe satellite headline and breakdown use loaded records even with a cached core count', async (t) => {
   const satellites = {
     id: 'satellites',
     name: 'Satellites',
@@ -1551,14 +1551,19 @@ test('the globe satellite class bar counts classes in the loaded catalog', async
     /Weather 2/,
   );
   const counts = useLayerCountsStore(pinia);
-  counts.publish({ ...counts.state, counts: { satellites: { count: 1000 } } });
-  await nextTick();
-  assert.equal(block.querySelector('strong').textContent, '1,000');
-  assert.match(
-    block.querySelector('.view-context__bar').getAttribute('aria-label'),
-    /Weather 2/,
-  );
-  assert.doesNotMatch(block.textContent, /of 1,000 loaded/);
+  for (const count of [2, 1000]) {
+    counts.publish({ ...counts.state, counts: { satellites: { count } } });
+    await nextTick();
+    assert.equal(block.querySelector('strong').textContent, '4');
+    assert.equal(
+      block.querySelector('.layer-card__scope').textContent,
+      'Loaded',
+    );
+    assert.match(
+      block.querySelector('.view-context__bar').getAttribute('aria-label'),
+      /Weather 2/,
+    );
+  }
 });
 
 test('the incident locator shows its state alongside its place rows at globe height', async (t) => {
@@ -7000,8 +7005,8 @@ test('with nothing on, display-only tiles show what free layers would show, worl
   await settleInspectorIndex();
   assert.equal(
     $('.view-context__block[data-layer="satellites"] strong').textContent,
-    '1,272',
-    'the enabled satellite layer shows its worldwide total at globe height',
+    '0',
+    'the enabled satellite layer has no loaded records in this fixture',
   );
   satellites.enabled = false;
   notifyLayers();
@@ -7709,6 +7714,47 @@ test('globe sampling fills its first page from more than the innermost window', 
     ),
     records.slice(0, 5).map(({ id }) => `earthquakes:${id}`),
   );
+});
+
+test('the globe Satellites card pages through its visible sample', async (t) => {
+  const satellites = [0.01, 0.02, 0.03, 0.04, 0.05, 0.15, 0.16, 180].map(
+    (lon, index) => ({
+      noradId: String(index + 1),
+      name: `Orbit ${index + 1}`,
+      lat: 0,
+      lon,
+      altitudeKm: 500,
+    }),
+  );
+  const { $, cards } = fixture(t, [
+    {
+      id: 'satellites',
+      name: 'Satellites',
+      enabled: true,
+      records: satellites,
+      stats: { count: satellites.length, lastUpdate: Date.now() },
+    },
+  ]);
+  cards.setView({ center: { lat: 0, lon: 0 }, heightM: 20_000_000 });
+  await settleInspectorIndex();
+  const block = () => $('.layer-card[data-layer="satellites"]');
+  const rows = () =>
+    [...block().querySelectorAll('.nearby-lists__name')].map(
+      (row) => row.textContent,
+    );
+  const range = () => block().querySelector('[data-list-range]')?.textContent;
+  assert.deepEqual(rows(), [
+    'Orbit 1',
+    'Orbit 2',
+    'Orbit 3',
+    'Orbit 4',
+    'Orbit 5',
+  ]);
+  assert.equal(range(), '1–5 of 7');
+  block().querySelector('[data-list-next]').click();
+  await nextTick();
+  assert.equal(range(), '6–7 of 7');
+  assert.deepEqual(rows(), ['Orbit 6', 'Orbit 7']);
 });
 
 test('globe view: each block lists a page of its items nearest the centre, on the visible side, and a row opens the card', async (t) => {

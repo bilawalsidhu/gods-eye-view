@@ -219,7 +219,7 @@ test('at globe height the Cameras list pages the loaded catalog in source order'
   assert.equal(reads.mock.callCount(), 1);
 });
 
-test('below globe height the list is the cameras in view, nearest first, with their distance', async (t) => {
+test('below globe height in-view cameras lead the paged catalog', async (t) => {
   const { store, names } = fixture(t);
   await indexReady();
   const card = () => document.querySelector('[data-list-card="cctv"]');
@@ -243,17 +243,34 @@ test('below globe height the list is the cameras in view, nearest first, with th
     card().querySelector('.view-context__bar-key').textContent.trim(),
     'TxDOT 5',
   );
+  card().querySelector('[data-list-next]').click();
+  await nextTick();
+  assert.deepEqual(names(), ['Dallas cam']);
+  assert.equal(
+    card().querySelector('[data-list-range]').textContent.trim(),
+    '6–6 of 6',
+  );
+  assert.equal(card().querySelector('h4 strong').textContent.trim(), '5');
+  card().querySelector('[data-list-previous]').click();
+  await nextTick();
   // A moving camera keeps the list until the view settles.
   const empty = { lat: 29, lon: HERE.lon };
   store.setView(cameraView(empty), { settled: false });
   await nextTick();
   assert.equal(names()[0], 'Camera 1');
   assert.equal(scope(), 'In view · 6 loaded');
-  // Settled with nothing in view: the three closest.
+  // With an empty view the catalog starts with the closest cameras.
   store.setView(cameraView(empty));
   await nextTick();
-  assert.deepEqual(names(), ['Camera 1', 'Camera 2', 'Camera 3']);
-  assert.equal(scope(), 'Closest to view · 6 loaded');
+  assert.deepEqual(names(), [
+    'Camera 1',
+    'Camera 2',
+    'Camera 3',
+    'Camera 4',
+    'Camera 5',
+  ]);
+  assert.equal(card().querySelector('h4 strong').textContent.trim(), '0');
+  assert.equal(scope(), 'In view · 6 loaded');
   // At globe height, the whole catalog in source order, with no distance.
   store.setView({ ...cameraView(HERE), heightM: 25_000_000 });
   await nextTick();
@@ -264,6 +281,67 @@ test('below globe height the list is the cameras in view, nearest first, with th
   assert.equal(card().querySelector('h4 strong').textContent.trim(), '6');
   assert.equal(card().querySelector('[data-list-scope]'), null);
   assert.equal(card().querySelector('li .nearby-lists__meta'), null);
+});
+
+test('outside cameras rank from the view edge and share the in-view pager', async (t) => {
+  const outsideNorth = { ...step(7), lat: HERE.lat + 0.56 };
+  const outsideCorner = {
+    ...step(6),
+    lat: HERE.lat + 0.51,
+    lon: HERE.lon + 0.49,
+  };
+  const { names } = fixture(t, [
+    outsideNorth,
+    step(4),
+    step(2),
+    outsideCorner,
+    step(3),
+    step(1),
+  ]);
+  await indexReady();
+  const card = document.querySelector('[data-list-card="cctv"]');
+  assert.deepEqual(names(), [
+    'Camera 1',
+    'Camera 2',
+    'Camera 3',
+    'Camera 4',
+    'Camera 6',
+  ]);
+  assert.equal(card.querySelector('h4 strong').textContent.trim(), '4');
+  card.querySelector('[data-list-next]').click();
+  await nextTick();
+  assert.deepEqual(names(), ['Camera 7']);
+});
+
+test('Cameras can fold its rows and reopen the same page, including after search', async (t) => {
+  const { names } = fixture(t);
+  await indexReady();
+  const card = document.querySelector('[data-list-card="cctv"]');
+  const toggle = () => card.querySelector('.layer-card__toggle');
+  card.querySelector('[data-list-next]').click();
+  await nextTick();
+
+  toggle().click();
+  await nextTick();
+  assert.equal(toggle().getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(names(), []);
+  assert.equal(card.querySelector('[data-list-range]'), null);
+  assert.equal(card.querySelector('h4 strong').textContent.trim(), '5');
+  assert.ok(card.querySelector('.view-context__bar'));
+  toggle().click();
+  await nextTick();
+  assert.deepEqual(names(), ['Dallas cam']);
+
+  toggle().click();
+  await nextTick();
+  contextSearchOpen.value = true;
+  contextSearchText.value = 'dallas';
+  await nextTick();
+  assert.deepEqual(names(), ['Dallas cam']);
+  contextSearchText.value = '';
+  await nextTick();
+  assert.deepEqual(names(), []);
+  assert.equal(toggle().getAttribute('aria-expanded'), 'false');
 });
 
 test('the list searches the complete catalog and reports no matches', async (t) => {
@@ -293,7 +371,7 @@ test('the list searches the complete catalog and reports no matches', async (t) 
   );
 });
 
-test('a camera city filters the cameras in view and resets paging and the walk', async (t) => {
+test('a camera city filters the catalog and resets paging and the walk', async (t) => {
   const { cctv, list, names } = fixture(t, [
     ...CAMERAS,
     { ...step(6), city: 'Global' },
@@ -310,7 +388,7 @@ test('a camera city filters the cameras in view and resets paging and the walk',
   );
   card().querySelector('[data-list-next]').click();
   await nextTick();
-  assert.deepEqual(names(), ['Camera 6', 'Camera 7']);
+  assert.deepEqual(names(), ['Camera 6', 'Camera 7', 'Dallas cam']);
   chip('Austin').click();
   await nextTick();
   assert.deepEqual(names(), [
@@ -480,7 +558,7 @@ test('a row opened from the keyboard hands focus to the card that replaces the l
   await nextTick();
   assert.equal(store.card?.key, 'cctv:cam2');
   const close = document.querySelector(
-    '[data-list-card="cctv"] h4 [data-list-back]',
+    '[data-list-card="cctv"] #entity-card .entity-card__head [data-list-back]',
   );
   assert.equal(document.activeElement, close);
   assert.ok(close.closest('.camera-list--detail'));
@@ -767,7 +845,7 @@ for (const direction of [1, -1]) {
   });
 }
 
-test('city closest fallback: the selected city camera shows under Closest to view', async (t) => {
+test('a selected city remains browsable when its cameras are outside the view', async (t) => {
   const { store, names, cctv } = fixture(t, [aus(1), dal(1), dal(2), dal(3)]);
   await indexReady();
   cityChip('Austin').click();

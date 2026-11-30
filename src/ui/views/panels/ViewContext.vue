@@ -371,7 +371,9 @@ const tiles = computed(() => {
         const group = displayedByLayer.value.get(layer.id);
         if (!group && (INCIDENT_SCENES.has(layer.id) || layerKind(layer.id) !== 'items'))
           return { ...layer, count: null, state: stateText(layer) };
-        const known = counts.state.counts[layer.id];
+        // The server's satellite count only covers cached core TLE groups.
+        // The active catalog can include records from other feeds.
+        const known = layer.id === 'satellites' ? null : counts.state.counts[layer.id];
         const total = known?.count;
         const count = total ?? group?.count ?? null;
         return {

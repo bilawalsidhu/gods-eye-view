@@ -56,8 +56,16 @@ import { rideFaceFor } from '../../rideFace.js';
 // numbers, how it is changing, what is nearby, and the facts folded under
 // More details. It reads from the entity card store, which the globe click,
 // the omnibar and the nearby lists all fill.
-defineProps({ embedded: Boolean });
+const props = defineProps({
+  embedded: Boolean,
+  embeddedClose: { type: Function, default: null },
+});
 const store = useEntityCardStore();
+function closeCard() {
+  if (props.embeddedClose) props.embeddedClose();
+  else store.clear({ dismiss: true });
+}
+
 const { card, lost, locationWithheld, tick, fromPin, away, finding, located, lastSeen, restoreView } = storeToRefs(store);
 // A place or an airport: its own card parts.
 const isPlace = computed(() => card.value?.layerId === PLACE_LAYER);
@@ -659,7 +667,7 @@ watch(
               <span v-if="card.obscured && position" class="entity-card__source-line entity-card__where">{{ position }}</span>
             </div>
             <UiButton v-if="away && card.moving" class="entity-card__find" data-entity-find :label="t('Find it')" :title="t('Find it')" :disabled="finding === 'finding'" @click="store.locate()"><UiIcon name="my_location" :size="null" /></UiButton>
-            <UiCloseButton v-if="!embedded" class="entity-card__close" glyph="icon" :label="t('Close card')" :title="t('Close card')" @click="store.clear({ dismiss: true })" />
+            <UiCloseButton v-if="!embedded || embeddedClose" class="entity-card__close" glyph="icon" :data-list-back="embeddedClose ? '' : undefined" :label="t('Close card')" :title="t('Close card')" @click="closeCard" />
           </header>
 
           <div v-if="card.warnings?.length" class="entity-card__warning" role="alert">

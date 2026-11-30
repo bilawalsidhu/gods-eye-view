@@ -112,6 +112,12 @@ const props = defineProps({
   query: { type: String, default: '' },
   /** An item's group for the bar; no bar when not given. */
   groupBy: { type: Function, default: null },
+  /** Which listed items belong to the headline count and breakdown. */
+  summaryFilter: { type: Function, default: null },
+  /** Let this roster fold away its filters, rows and pager. */
+  collapsible: Boolean,
+  /** Keep matching rows open during search. */
+  forceOpen: Boolean,
   /** The key of the item whose detail shows, or null for the list. */
   selected: { type: [String, Number], default: null },
   /** `ready`, or `loading`, `empty` or `failed` with nothing to list. */
@@ -121,6 +127,8 @@ const props = defineProps({
   rowButton: { type: Boolean, default: true },
   /** Close the detail from the header in place of its total. */
   headerClose: Boolean,
+  /** The detail supplies its own Close control using the slot callback. */
+  detailClose: Boolean,
   /** A selected camera can move outside the current radius. */
   allowUnlisted: Boolean,
   /** Accessible return-to-list label. */
@@ -141,6 +149,12 @@ const emit = defineEmits([
 
 const headId = computed(() => `context-list-card-${props.id}`);
 const memory = listCardMemory(props.id, props.pageSize);
+const rowsOpen = computed(
+  () => !props.collapsible || props.forceOpen || (memory.open ?? true),
+);
+function toggleRows() {
+  memory.open = !rowsOpen.value;
+}
 
 const shown = computed(() =>
   props.filter ? props.items.filter((item) => props.filter(item)) : props.items,
@@ -167,10 +181,15 @@ watch(
   },
 );
 
+const summaryItems = computed(() =>
+  props.summaryFilter
+    ? orderedItems.value.filter(props.summaryFilter)
+    : orderedItems.value,
+);
 const providerGroups = computed(() => {
   if (!props.groupBy && !props.pageWindow?.groups) return [];
   const parts =
-    props.pageWindow?.groups ?? groupSplit(orderedItems.value, props.groupBy);
+    props.pageWindow?.groups ?? groupSplit(summaryItems.value, props.groupBy);
   const other = t('Other');
   const aggregate = parts.some((part) => !part.other && part.label === other)
     ? t('Remaining groups')
@@ -214,6 +233,9 @@ watch(
   { immediate: true },
 );
 const total = computed(() => pageView.value.total);
+const headlineTotal = computed(() =>
+  props.summaryFilter ? summaryItems.value.length : total.value,
+);
 const first = computed(() => pageView.value.first);
 const rows = computed(() => pageView.value.rows);
 const groups = computed(() => pageView.value.groups);
@@ -455,9 +477,30 @@ onBeforeUnmount(() => {
         @keydown="onDetailKey"
         @click="back"
       />
-      <strong v-else-if="presentationState === 'ready'">{{
-        formatNumber(total)
-      }}</strong>
+      <strong
+        v-else-if="
+          presentationState === 'ready' && !(detailClose && detailShown)
+        "
+        >{{ formatNumber(headlineTotal) }}</strong
+      >
+      <UiButton
+        v-if="
+          collapsible &&
+          !forceOpen &&
+          !detailShown &&
+          presentationState === 'ready' &&
+          order.length
+        "
+        class="layer-card__toggle"
+        :aria-expanded="String(rowsOpen)"
+        :label="
+          rowsOpen
+            ? t('Hide {layer} rows', { layer: title })
+            : t('Show {layer} rows', { layer: title })
+        "
+        @click="toggleRows"
+        ><UiIcon name="chevron_right" :size="null"
+      /></UiButton>
     </h4>
     <p
       v-if="scopeText && !detailShown && presentationState === 'ready'"
@@ -474,17 +517,18 @@ onBeforeUnmount(() => {
       @keydown="onDetailKey"
     >
       <UiButton
-        v-if="!headerClose"
+        v-if="!headerClose && !detailClose"
         class="context-list-card__back"
         data-list-back
         :title="backTitle || undefined"
         @click="back"
         ><span aria-hidden="true">‹</span> {{ t('Back') }}</UiButton
       >
-      <slot name="detail" :item="selectedItem" />
+      <slot name="detail" :item="selectedItem" :close="back" />
     </div>
     <template v-else>
       <slot
+        v-if="rowsOpen"
         name="filter"
         :page-items="presentationState === 'ready' ? rows : []"
       />
@@ -526,7 +570,7 @@ onBeforeUnmount(() => {
             >
           </p>
         </template>
-        <div class="nearby-lists__layer">
+        <div v-if="rowsOpen" class="nearby-lists__layer">
           <ul>
             <li v-for="(item, index) in rows" :key="itemKey(item)">
               <div

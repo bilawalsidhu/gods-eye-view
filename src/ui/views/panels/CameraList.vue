@@ -77,14 +77,9 @@ const catalogState = computed(() => {
   return stats?.loading ? 'loading' : 'ready';
 });
 const catalogTone = computed(() => ({ ready: 'nominal', failed: 'unavailable', loading: 'loading' })[catalogState.value]);
-// Below globe height the list is the cameras in view (the Inspector's own
-// test, inViewTest), nearest the centre of the view first, each with its
-// distance; with none in view, the three closest of the chosen city, measured
-// to the view as the Inspector measures its Closest to view. A search reads
-// the whole loaded catalog, nearest the centre first. At globe height, the
-// catalog in source order. Only a settled view ranks it again, as the tiles
-// wait for one.
-const CLOSEST_SHOWN = 3;
+// In-view cameras lead the list, nearest the centre first. The rest of the
+// catalog follows, ranked from the view edge. Globe keeps the source order.
+const CLOSEST_CITY_SAMPLE = 3;
 const settledView = computed((previous) =>
   store.viewMoving && previous ? previous : store.view,
 );
@@ -130,24 +125,28 @@ const scoped = computed(() => {
         eye: where.eye,
         corners: where.corners,
       });
-  const inView = items.filter((camera) => member(camera));
-  if (inView.length) return { scope: 'view', items: ranked(inView, fromCentre(where)) };
-  const closest = ranked(
-    items,
-    scope.noGround || !where.rect
-      ? fromCentre(where)
-      : inspectorGroundDistance(where, where.rect, scope.hemisphere),
-  );
-  const city = matchesCity.value;
+  const centreDistance = fromCentre(where);
+  const outsideDistance = scope.noGround || !where.rect
+    ? centreDistance
+    : inspectorGroundDistance(where, where.rect, scope.hemisphere);
+  const inView = [];
+  const outside = [];
+  for (const camera of items) (member(camera) ? inView : outside).push(camera);
+  const first = ranked(inView, centreDistance);
+  const rest = ranked(outside, outsideDistance);
   return {
-    scope: 'closest',
-    items: (city ? closest.filter(city) : closest).slice(0, CLOSEST_SHOWN),
-    // The chips offer the cities of the three closest of any city.
-    cityItems: closest.slice(0, CLOSEST_SHOWN),
+    scope: 'view',
+    items: [...first, ...rest],
+    cityItems: first.length ? first : rest.slice(0, CLOSEST_CITY_SAMPLE),
+    inViewIds: new Set(first.map((camera) => String(camera.id))),
   };
 });
-// The head counts what the list holds; this line says what that is of, and
-// how many are loaded.
+const summaryFilter = computed(() => {
+  const inView = scoped.value.inViewIds;
+  return inView ? (camera) => inView.has(String(camera.id)) : null;
+});
+// The local count and its breakdown describe the in-view cameras. The
+// pager includes the rest of the loaded catalog.
 const scopeText = computed(() => {
   const { scope } = scoped.value;
   if (scope === 'loaded' || catalogState.value !== 'ready') return '';
@@ -175,17 +174,24 @@ const cities = computed(() => {
   if (selectedCity.value) choices.add(selectedCity.value);
   return [...choices].sort(new Intl.Collator(getLocale()).compare);
 });
-const listQuery = computed(() => JSON.stringify([contextNeedle.value, selectedCity.value]));
+const listQuery = computed(() => JSON.stringify([contextNeedle.value, selectedCity.value, Boolean(localView.value)]));
 const noMatches = () => t('Nothing matches “{text}”.', { text: contextSearchText.value.trim() });
 const providerOf = (camera) => camera.provider || t('Other');
 const order = shallowRef([]);
+// Expanding the paged catalog does not widen the layer's camera walk.
+const walkOrder = computed(() => {
+  const ids = order.value;
+  const inView = scoped.value.inViewIds;
+  if (!inView) return ids;
+  return inView.size ? ids.filter((id) => inView.has(id)) : ids.slice(0, CLOSEST_CITY_SAMPLE);
+});
 watch(
   () => Boolean(layer.value && props.shown && contextNeedle.value && order.value.length),
   (matches) => emit('has-matches', matches),
   { immediate: true },
 );
 
-// Prev/Next walk this list while Context is open; with Context closed its
+// The layer walks the local scope while Context is open; with Context closed its
 // centre is not kept up to date, so they walk the cameras nearest the view.
 // The list's own order counts only while it shows. A new search, the list
 // showing or hiding, Context opening or closing, or a manual camera move
@@ -199,7 +205,7 @@ watch(
     walkCenter,
     contextRadiusKm,
     contextOpen,
-    order,
+    walkOrder,
     () => props.shown,
     listQuery,
     () => store.view?.manualInputCount ?? 0,
@@ -243,10 +249,11 @@ function openCamera(camera) {
     v-if="layer"
     id="cctv"
     :class="{ 'camera-list--detail': selected !== null }"
-    header-close
+    detail-close
+    collapsible
+    :force-open="searching"
     allow-unlisted
     :selected="selected"
-    :back-title="t('Close card')"
     @back="store.clear({ dismiss: true })"
     :title="t('Cameras')"
     icon="videocam"
@@ -256,6 +263,7 @@ function openCamera(camera) {
     :page-size="5"
     :filter="matchesCity"
     :group-by="providerOf"
+    :summary-filter="summaryFilter"
     :return-revision="store.view?.manualInputCount ?? 0"
     :scope-text="scopeText"
     :state="catalogState"
@@ -266,7 +274,7 @@ function openCamera(camera) {
   >
     <template #filter><CityFilterChips v-model="selectedCity" :cities="cities" /></template>
     <!-- The enlarged frame lives over the map, including while another phone sheet is open. -->
-    <template #detail><EntityCard v-if="shown || (contextOpen && cctvView.previewPopups.includes(selected))" embedded /></template>
+    <template #detail="{ close }"><EntityCard v-if="shown || (contextOpen && cctvView.previewPopups.includes(selected))" embedded :embedded-close="close" /></template>
     <template #row="{ item: camera }">
       <i v-if="String(camera.id) === openId" class="view-context__dot" :class="playing ? 'view-context__dot--nominal' : 'view-context__dot--stale'" role="img" :aria-label="liveText" :title="liveText"></i>
       <span class="camera-list__text">
@@ -286,11 +294,6 @@ function openCamera(camera) {
   border: 0;
   padding: 0;
   background: transparent;
-}
-
-.camera-list--detail :deep(.context-list-card__head) {
-  margin-bottom: 0.25rem;
-  justify-content: flex-end;
 }
 
 .camera-list--detail :deep(.context-list-card__head > :is(.view-context__dot, .entity-mark)) {

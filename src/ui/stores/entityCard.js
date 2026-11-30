@@ -178,8 +178,6 @@ export const isCoverageLineCard = (card) =>
 
 /** How often an open card re-reads its item, so moving things stay current. */
 const REFRESH_MS = 2000;
-/** Rows on one page of a layer card. */
-const LIST_PAGE = 5;
 /**
  * A layer card's list: up to this many rows in range, then up to
  * LIST_BEYOND_ROWS past it, nearest first.
@@ -886,11 +884,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
           sky &&
           !selected && { snapshot: { source: null, points: [] } }),
       };
-      const perLayer = globe
-        ? options.beyond
-          ? LIST_PAGE
-          : 3
-        : (options.limit ?? 3);
+      const perLayer = options.limit ?? 3;
       const summarize = (optionsForScope) =>
         viewSummaryForLayer(dataManager(), row, rect, center, {
           perLayer,

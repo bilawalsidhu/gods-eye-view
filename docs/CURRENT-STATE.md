@@ -1109,9 +1109,10 @@ A successful reading renews after 11 minutes of visible Inspector time.
 
 With nothing selected, the Inspector names what each item layer counts.
 At globe height it shows a worldwide server total when one is available
-for Flights, Satellites, Cameras, Vessels and FIRMS, and a loaded count
-otherwise. A layer's card shows its count and scope, then a breakdown and
-rows where available. Globe rows are a sample of loaded items. With three
+for Flights, Cameras, Vessels and FIRMS, and a loaded count otherwise.
+The active Satellites card shows its loaded records. The server's cached
+core groups can cover a different population. A layer's card shows its
+count and scope, then a breakdown and rows where available. Globe rows are a sample of loaded items. With three
 or more layer cards, their rows start folded. The existing count
 request also runs when the open Inspector enters globe view with a
 covered layer on, subject to its cooldown. Globe and city-scale changes
@@ -1273,15 +1274,18 @@ the tab bar (`--phone-dock-bottom`, measured from `#command-dock`). Space
 Missions, Radio, News and Cameras have ‹ Prev · Next › on their Data Layers
 rows while they are on (`getRowControls`): Missions and News open each item's
 card, Radio selects stations silently unless one is already playing,
-and Cameras flies to each camera in Context's Cameras list and opens its
-card. Visible camera walks follow the Cameras list in its order. Below globe
-height the list holds the cameras in view, nearest the view's centre first,
-each with its distance ("In view · N loaded"), else the three closest of the
-chosen city, measured to the view's edge as the Inspector measures **Closest
-to view**; a search reads the whole loaded catalog, nearest the centre first;
-at globe height it pages the loaded catalog in source order
-(`CameraList.vue`). A new search, the list showing or hiding, Context opening
-or closing, or a manual camera move starts a new walk; a fly-to does not.
+and Cameras opens each camera in its current walk. Below globe height,
+the Cameras list shows in-view cameras first, nearest the view centre.
+The remaining loaded cameras follow in order of distance from the view's
+edge. The count and breakdown cover the in-view cameras, and the pager
+covers the filtered catalog. Search ranks matching cameras from the view
+centre. At globe height the catalog keeps its source order. The Cameras
+caret folds its filters, rows and pager while keeping the count and
+breakdown visible (`CameraList.vue`).
+The layer's local walk uses in-view cameras in list order or the three
+closest when the view is empty. A new search, the list showing or hiding,
+Context opening or closing, or a manual camera move starts a new walk.
+A fly-to keeps the current walk.
 With Context closed, the camera walk uses the cameras nearest the view.
 Voice next and previous take the same camera walk
 (`stepNearbyCamera`, `src/layers/cctv/navigation.js`).
