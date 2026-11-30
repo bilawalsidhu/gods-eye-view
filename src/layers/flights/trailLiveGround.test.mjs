@@ -65,7 +65,10 @@ function recordingTrail() {
  * its live history, drawn where its record put it: at the geoid. No track
  * history is offered.
  */
-function liveHarness(groundFloor, { liveFixes = [], nowMs, head = null }) {
+function liveHarness(
+  groundFloor,
+  { liveFixes = [], nowMs, head = null, track = null },
+) {
   const trail = recordingTrail();
   const names = [
     'picking',
@@ -93,7 +96,8 @@ function liveHarness(groundFloor, { liveFixes = [], nowMs, head = null }) {
     source: {
       label: 'Fixture aircraft',
       async getTrack() {
-        throw new Error('404');
+        if (!track) throw new Error('404');
+        return { records: track };
       },
     },
   });
@@ -102,7 +106,8 @@ function liveHarness(groundFloor, { liveFixes = [], nowMs, head = null }) {
     entities: { add: (definition) => definition, remove() {} },
   };
   flightState._trackedIcao = ICAO;
-  flightState.now = () => nowMs;
+  const clock = { nowMs };
+  flightState.now = () => clock.nowMs;
   flightState.records.data.set(ICAO, { onGround: true });
   flightState._positionHistory.set(
     ICAO,
@@ -129,7 +134,7 @@ function liveHarness(groundFloor, { liveFixes = [], nowMs, head = null }) {
     },
     layer: {},
   });
-  return { trail, tracking, flightState };
+  return { trail, tracking, flightState, clock };
 }
 
 const taxi = (count) =>
@@ -280,4 +285,44 @@ test('the head of a flight on the ground ends on the floor, and is not drawn whi
   });
   cold.tracking._startTrail(ICAO);
   assert.deepEqual(cold.tracking._trailHeadPositions(), []);
+});
+
+test('drawn on the approach in its track history after a touchdown, the head ends in the air where the aircraft is drawn', async () => {
+  const { groundFloor } = floorFixture({ floorM: FIELD_M });
+  // The track history: two reports on the approach, then the touchdown.
+  const at = (i) => T0_MS + i * 20_000;
+  const track = [
+    [0, 1_890, false],
+    [1, 1_790, false],
+    [2, null, true],
+  ].map(([i, baroAltitudeM, onGround]) => ({
+    observedAtMs: at(i),
+    latitude: FIELD.lat,
+    longitude: FIELD.lon - (2 - i) * 0.01,
+    baroAltitudeM,
+    onGround,
+  }));
+  // Drawn between the two approach reports, at 1,840 m.
+  const head = Cesium.Cartesian3.fromDegrees(
+    FIELD.lon - 0.015,
+    FIELD.lat,
+    1_840 + GEOID_M,
+  );
+  const harness = liveHarness(groundFloor, {
+    nowMs: at(3),
+    head,
+    track,
+  });
+  harness.flightState._displayDelay = { currentMs: 0 };
+  harness.tracking._startTrail(ICAO);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(harness.flightState._trailFixes.length, 3);
+  harness.clock.nowMs = at(1) - 10_000;
+  harness.tracking._trailTick();
+  const positions = harness.tracking._trailHeadPositions();
+  assert.ok(positions.length >= 2, `${positions.length}`);
+  const endM = Cesium.Cartographic.fromCartesian(
+    positions[positions.length - 1],
+  ).height;
+  assert.ok(Math.abs(endM - (1_840 + GEOID_M)) < 1, `endpoint: ${endM}`);
 });

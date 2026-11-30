@@ -174,7 +174,8 @@ function historyHarness(
     entities: { add: (definition) => definition, remove() {} },
   };
   flightState._trackedIcao = ICAO;
-  flightState.now = () => nowMs;
+  const clock = { nowMs };
+  flightState.now = () => clock.nowMs;
   if (typeof onGroundNow === 'boolean')
     flightState.records.data.set(ICAO, { onGround: onGroundNow });
   flightState._positionHistory.set(
@@ -206,7 +207,7 @@ function historyHarness(
     },
     layer: {},
   });
-  return { trail, tracking, flightState };
+  return { trail, tracking, flightState, clock };
 }
 
 /** One poll's floor work, the way the layer's poll does it. */
@@ -612,4 +613,38 @@ test('the head of an aircraft on the ground ends on the floor, and is not drawn 
   });
   cold.tracking._startTrail(ICAO);
   assert.deepEqual(cold.tracking._trailHeadPositions(), []);
+});
+
+test('drawn on the approach in its trace after a touchdown, the head ends in the air where the aircraft is drawn', async () => {
+  const { groundFloor } = floorFixture({ floorM: FIELD_M });
+  // The trace: two points on the approach, then the touchdown.
+  const rows = [
+    [0, BASE.lat, BASE.lon - 0.02, 6_200],
+    [20, BASE.lat, BASE.lon - 0.01, 5_870],
+    [40, BASE.lat, BASE.lon, 'ground'],
+  ];
+  // Drawn between the two approach points.
+  const drawnM = 1_840;
+  const head = Cesium.Cartesian3.fromDegrees(
+    BASE.lon - 0.015,
+    BASE.lat,
+    drawnM,
+  );
+  const harness = historyHarness(rows, groundFloor, {
+    nowMs: T0_MS + 60_000,
+    head,
+    onGroundNow: true,
+  });
+  harness.flightState._displayDelay = { currentMs: 0 };
+  harness.tracking._startTrail(ICAO);
+  await settle();
+  assert.equal(harness.flightState._trailFixes.length, 3);
+  harness.clock.nowMs = T0_MS + 10_000;
+  harness.tracking._trailTick();
+  const positions = harness.tracking._trailHeadPositions();
+  assert.ok(positions.length >= 2, `${positions.length}`);
+  const endM = Cesium.Cartographic.fromCartesian(
+    positions[positions.length - 1],
+  ).height;
+  assert.ok(Math.abs(endM - drawnM) < 1, `endpoint: ${endM}`);
 });

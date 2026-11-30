@@ -2756,8 +2756,8 @@ lands; a later mesh reading under it moves it there. The head of an aircraft on 
 ground ends on the floor under it and is not drawn while that floor is unknown; whether
 it is on the ground is read off its reports at the time it is drawn (on the ground when
 the last report before then was, unless the next is in the air), not off its newest
-report, so an aircraft still drawn on the approach after a touchdown report keeps its
-head in the air. Live
+report (history waypoints keep whether they were on the ground too), so an aircraft
+still drawn on the approach after a touchdown report keeps its head in the air. Live
 reports in the air are unchanged. The head joins the
 aircraft only within 150 km. Each trail keeps up to 2,000 reports, a full day of history
 at one fix per minute plus the live session; past that the oldest go first. The renderer

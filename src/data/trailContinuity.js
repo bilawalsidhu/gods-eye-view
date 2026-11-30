@@ -122,20 +122,23 @@ export function trailFixBreaks(prev, next) {
  * Build backfill fixes from chronological waypoints. Every waypoint with a
  * position is kept. A waypoint without one (no altitude and no known ground)
  * is skipped, and the line still breaks there.
- * @param {{position: {x: number, y: number, z: number}|null, timeMs: number, nullAltitude: boolean, track?: number}[]} waypoints
+ * @param {{position: {x: number, y: number, z: number}|null, timeMs: number, nullAltitude: boolean, track?: number, onGround?: boolean}[]} waypoints
  * @returns {{fixes: object[], breakAfter: boolean}} The fixes, and whether the
  *   line breaks after the last one because trailing waypoints were skipped.
  */
 export function trailBackfillFixes(waypoints) {
   const fixes = [];
   let skipped = false;
-  for (const { position, timeMs, nullAltitude, track } of waypoints) {
+  for (const { position, timeMs, nullAltitude, track, onGround } of waypoints) {
     if (!position) {
       skipped = true;
       continue;
     }
     const fix = { position, timeMs, nullAltitude: !!nullAltitude };
     if (Number.isFinite(track)) fix.track = track;
+    // Whether the waypoint was on the ground, when known: read where the
+    // aircraft is drawn between waypoints (`trailFloor.trailOnGroundAt`).
+    if (typeof onGround === 'boolean') fix.onGround = onGround;
     fix.breakBefore = skipped || trailFixBreaks(fixes[fixes.length - 1], fix);
     skipped = false;
     fixes.push(fix);

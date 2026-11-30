@@ -227,10 +227,11 @@ export async function floorTrailHistory({
   };
   const backfillFixes = ({ alone }, positions) =>
     trailBackfillFixes(
-      waypoints.map(({ timeMs }, i) => ({
+      waypoints.map(({ timeMs, onGround }, i) => ({
         position: positions[i],
         timeMs,
         nullAltitude: alone[i],
+        onGround,
       })),
     );
   // A history that ends in the air does not join an aircraft now on the
