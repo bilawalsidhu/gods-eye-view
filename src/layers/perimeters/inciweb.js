@@ -116,13 +116,11 @@ export function createInciwebPublicationSource({
 }
 
 /**
- * Every InciWeb page that could be this WFIGS incident's, newest first.
- * Only rows whose normalized title equals the incident's normalized name
- * count, filtered by the tau dispatch unit's state prefix. The incident's own
- * name is tried first; a member of a complex whose own name has no page falls
- * back to the complex's pages (InciWeb tracks the managing complex, not each
- * member fire). Anything ambiguous yields `[]` rather than a wrong page. The
- * `/node/{id}` links 301 to the canonical page, so no slug is built.
+ * InciWeb pages that may be this WFIGS incident's, newest first: its own
+ * name's, else its complex's (InciWeb tracks the managing complex, not each
+ * member fire). With a state, every same-name page in that state counts;
+ * without one, several same-name pages give `[]`. The `/node/{id}` links 301
+ * to the canonical page, so no slug is built.
  * @param {?Array} publications - Publication catalog rows.
  * @param {{name: ?string, state: ?string, complexName: ?string}} incident
  *   - WFIGS row facts.

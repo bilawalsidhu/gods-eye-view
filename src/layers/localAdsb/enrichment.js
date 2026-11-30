@@ -27,8 +27,7 @@ export function localAdsbClass(record, meta = null) {
 }
 
 /**
- * Local ADS-B uses the Flights enrichment queue and cached proxy. A temporary
- * failure can be retried after the cool-down.
+ * Local ADS-B uses the Flights enrichment queue and cached proxy.
  * Only the selected aircraft (type + route) and aircraft that
  * are about to render as 3D models (type) are ever looked up — never one
  * request per contact per tick.

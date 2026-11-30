@@ -66,7 +66,7 @@ let instances = 0;
  * @param {(viewer: object) => {onClick: Function}} [options.input] The
  *   viewer's click dispatcher.
  * @param {{resolvePickId: Function, isOwnedByOtherLayer: Function,
- *   clickCard?: Function}} [options.picking] The pick
+ *   clickCard: Function}} [options.picking] The pick
  *   registry; `clickCard` names the card or label painted on top of a
  *   click, which takes it (the quake card and labels need it to act).
  * @param {{registerEntityContext: Function, selectEntityContext: Function,

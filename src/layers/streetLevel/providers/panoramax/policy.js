@@ -294,7 +294,9 @@ export function normalizeItem(item) {
     width: Number.isFinite(width) && width > 0 ? width : null,
     prevId: linkedId(item, 'prev'),
     nextId: linkedId(item, 'next'),
-    // Federated instances name these hosts: only public https ones load (the radio rule).
+    // Federated instances name these hosts. publicRadioHttpsUrl keeps https URLs
+    // without credentials whose host is not written as a local or private
+    // address; it does not resolve DNS or follow redirects.
     urls: {
       thumb: publicRadioHttpsUrl(assets.thumb?.href),
       sd: publicRadioHttpsUrl(assets.sd?.href),

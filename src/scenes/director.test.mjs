@@ -1615,10 +1615,8 @@ test('a newer LOAD aborts the previous LOAD transition rather than disowning it'
 });
 
 test('applyVisualState gates the map-stack switch on both sides of its await', () => {
-  // The other half of the contract, and the half these doubles cannot see.
-  // ui.js cannot be imported here (its mgrs dependency is CJS), so this pins
-  // the structure, while qa-shots/scenes-audit.mjs proves the
-  // BEHAVIOUR against the real StyleManager in a browser.
+  // The other half of the contract, which these doubles cannot see:
+  // applyVisualState in src/ui/visualSettings.js. This pins its source shape.
   //
   // Gating only the post-await uniform commit is not enough: the stack switch
   // is ITSELF a mutation. The controller invalidates a switch only when

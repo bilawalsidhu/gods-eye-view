@@ -93,7 +93,7 @@ export function createWindSource({
             : {}),
         };
       } catch (error) {
-        // The timeout's own reason is a DOMException; the layer shows this text.
+        // Swap the timeout's abort reason for the message the layer translates.
         if (timeout.aborted && !signal?.aborted)
           throw new Error(msg('Wind request timed out'));
         throw error;

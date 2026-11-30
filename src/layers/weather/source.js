@@ -202,7 +202,7 @@ export function createWeatherSource({
           { signal, timeoutMs },
         );
       } catch (error) {
-        // The deadline's own TimeoutError keeps the layer's English text.
+        // Swap the deadline's TimeoutError for the message the layer translates.
         if (error?.name === 'TimeoutError' && !signal?.aborted)
           throw new Error(msg('Weather request timed out'));
         throw error;

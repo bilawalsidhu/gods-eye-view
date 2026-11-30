@@ -508,14 +508,6 @@ export function createGroundFloor({ terrain, signal }) {
     return cachedRealEllipsoidalGround(c.lat, c.lon);
   }
 
-  /**
-   * Awaitable variant for one-shot consumers (trail backfills): dedupes the
-   * points to unique coarse cells and resolves them, so `cachedGroundFloor`
-   * reads immediately after are warm. The underlying resolver chunks (≤200/req)
-   * and falls back per-point, so any trace length is safe. Never throws.
-   * @param {Array<{lat: number, lon: number}>} points
-   * @returns {Promise<void>}
-   */
   /** @constant {number} Max ms a one-shot consumer (trail backfill) waits for
    *  the floor resolve before painting. An unbounded wait would hold trail
    *  paints on cold lookups.
@@ -538,6 +530,14 @@ export function createGroundFloor({ terrain, signal }) {
     ]);
   }
 
+  /**
+   * Awaitable variant for one-shot consumers (trail backfills): dedupes the
+   * points to unique coarse cells and resolves them, so `cachedGroundFloor`
+   * reads immediately after are warm. The underlying resolver sends CHUNK_SIZE
+   * chunks and falls back per chunk, so any trace length is safe. Never throws.
+   * @param {Array<{lat: number, lon: number}>} points
+   * @returns {Promise<void>}
+   */
   async function resolveGroundFloorCells(
     points,
     { signal: consumerSignal } = {},

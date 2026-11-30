@@ -400,7 +400,7 @@ test('the nextbike allowance is that one host, not its domain', () => {
 });
 
 test('HIBike stays inactive away from Hawaii Island', () => {
-  // Honolulu is about 270 km from the HIBike centre.
+  // Honolulu is about 300 km from the HIBike centre.
   assert.equal(
     computeInRangeCities({ lat: 21.3069, lon: -157.8583 }).has(
       'hawaii-island-hibike',

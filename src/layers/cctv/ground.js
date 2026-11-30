@@ -37,10 +37,11 @@ export function createGround({ state: layerState, services, parts, source }) {
 
   /**
    * The surface regime the scene is CURRENTLY rendering, derived live
-   * from whether the renderer shows the globe (mapStackController's
-   * `_activatePhotoreal` / `_activateGlobeStack` flip exactly this). Reading it live
-   * — rather than caching the map-stack id — means the regime is correct even
-   * for stack changes this module never got an event for.
+   * from whether the renderer shows the globe (MapSourceController
+   * `_activateTileset` / `_activateGlobeStack` in src/maps/controller.js flip
+   * exactly this). Reading it live — rather than caching the map-stack id —
+   * means the regime is correct even for stack changes this module never got
+   * an event for.
    * @returns {'google-3d'|'terrain-globe'}
    */
 

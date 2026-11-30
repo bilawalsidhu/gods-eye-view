@@ -1,7 +1,8 @@
 // The AIS degradation chip reads in the UI language.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setLocale, translateKnown } from '../i18n/index.js';
+import { setLocale } from '../i18n/index.js';
+import { translateFeedError } from '../ui/statusText.js';
 import aisLiveVesselsLayer from './aisLiveVessels.js';
 
 const { deriveAisFeedError } = aisLiveVesselsLayer.testing.parts.queries;
@@ -27,8 +28,8 @@ test('AIS degraded-feed reasons are localized in es', () => {
       [{ status: 'closed' }, 'fuente desconectada'],
     ];
     for (const [payload, spanish] of cases) {
-      // The layer panel runs stats.error through translateKnown(); emulate it.
-      const shown = translateKnown(deriveAisFeedError(payload, 0));
+      // The layer panel runs stats.error through translateFeedError(); do the same.
+      const shown = translateFeedError(deriveAisFeedError(payload, 0));
       assert.equal(shown, spanish, `status ${payload.status}`);
     }
   } finally {

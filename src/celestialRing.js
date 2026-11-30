@@ -42,11 +42,12 @@ const KEYHOLE_LABEL_FEATHER_MAX_RATIO = 0.4;
 /**
  * First-run OUTSIDE opacity for keyhole-aligned world overlays.
  *
- * The slider and readout in DisplayPanel.vue, sharelink.js and
- * GLOBAL_POST_DEFAULTS.detectionOutsideOpacityPct in src/ui/visualPresets.js share this
- * first-run default. AIRCRAFT_BRACKET_FLOOR_ANCHOR in detectionPolicy.js follows the
- * default to preserve bracket brightness. Links predating `ko` keep their original 5%
- * opacity.
+ * The slider and readout in DisplayPanel.vue and
+ * GLOBAL_POST_DEFAULTS.detectionOutsideOpacityPct (src/ui/visualPresets.js)
+ * repeat it as literals: change them together (reasonableDefaults.test.mjs).
+ * AIRCRAFT_BRACKET_FLOOR_ANCHOR in detectionPolicy.js is calibrated at it.
+ * sharelink.js reads the constant; its `ko` parse fallback stays 5 for older
+ * links.
  */
 export const KEYHOLE_OUTSIDE_OPACITY_DEFAULT = 0.01;
 

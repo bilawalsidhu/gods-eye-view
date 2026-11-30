@@ -1,6 +1,3 @@
-// Pure-logic unit tests for the voice-lifecycle size guards.
-// These helpers are DOM/WebRTC-free so they pin the screenshot down-scaling and
-// payload-byte estimation that keep an oversized dc.send from stranding a turn.
 import { test } from 'node:test';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeSceneFrame } from '../testSupport/fakeCesiumScene.mjs';

@@ -632,10 +632,10 @@ export class ShellFacade {
   }
 
   /**
-   * 500 ms DOM ticker for the traffic sync chip. It also
-   * polls the loading chip as a safety net: a camera-driven layer can flip
-   * its own `stats.loading` without emitting a manager event, and that is
-   * the one loading start the event path cannot see.
+   * DOM ticker, every 100 ms: the traffic sync chip on each tick while busy,
+   * otherwise every 500 ms; the loading chip every 500 ms as a safety net,
+   * since a camera-driven layer can flip its own `stats.loading` without a
+   * manager event.
    */
   _startTrafficChipTicker() {
     return this._feedback._startTrafficChipTicker();

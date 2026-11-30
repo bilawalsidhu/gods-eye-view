@@ -1654,13 +1654,6 @@ export class StyleManager extends ShellFacade {
 
   // ── Shader transitions ────────────────────────
 
-  /**
-   * Style animation loop — self-stopping. Runs only while a
-   * crossfade is in flight or an animated (time-uniform) stage is visible,
-   * holding continuous scene render for exactly that long. Re-armed by
-   * _startTransition and by _setStageIntensity enabling an animated stage.
-   * The traffic sync chip has its own 500 ms interval (_startTrafficChipTicker).
-   */
   _startAnimationLoop() {
     this._visualEffects.startAnimationLoop();
   }

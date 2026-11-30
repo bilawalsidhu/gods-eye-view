@@ -10,8 +10,8 @@
 /**
  * Maximum distance to a curated POI that still reads as "NEAR" it.
  *
- * The curated catalogue covers eight cities. Without a bound, the nearest POI can be a
- * continent away and the HUD would report it as a locality.
+ * The curated catalogue covers a few cities. Without a bound, the nearest POI
+ * can be a continent away and the HUD would report it as a locality.
  *
  * 150 km is metro scale: a camera over San Francisco still reads NEAR ALCATRAZ, a
  * camera over DC still reads NEAR its monuments, and Chicago (962 km from the

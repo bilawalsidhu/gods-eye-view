@@ -834,7 +834,8 @@ check({
     if (!r.ok) return fail(`HTTP ${r.status} status=${status}`);
     // Rows alone are NOT liveness. The watchdog keeps serving cached vessels
     // through stale/reconnecting/down — "the cached vessels on screen are
-    // exactly what makes an outage invisible" (src/data/aisLiveVessels.js:183).
+    // exactly what makes an outage invisible" (deriveAisFeedError in
+    // src/layers/vessels/queries.js).
     // A live claim therefore needs status === 'live' AND rows.
     const healthy = status === 'live';
     if (healthy && rows > 0) {
@@ -1547,13 +1548,14 @@ async function runBrowserGroup(record) {
       return pass(`keyless and honest: chip="${chip.text}" feedState=unavailable, stats.status=${s.status}, error="${String(s.error || '').slice(0, 40)}", count=0`);
     }
     // getStats().status is ONLY ever 'unavailable' or undefined; the feed state
-    // rides on transportStatus (src/data/aisLiveVessels.js:646-668). And cached
-    // rows survive a degraded feed on purpose, so count > 0 is not liveness.
+    // rides on transportStatus (getStats in src/layers/vessels/queries.js). And
+    // cached rows survive a degraded feed on purpose, so count > 0 is not
+    // liveness.
     const transport = s.transportStatus;
     const live = transport === 'live';
     if (live && s.count > 0) {
-      // Chip vocabulary: ON / LOADING / DEGRADED / STALE / FALLBACK /
-      // UNAVAILABLE (src/data/feedState.js). A live feed with rows reads ON.
+      // Chip vocabulary: ON / LOADING / DEGRADED / STALE / PARTIAL / FALLBACK /
+      // UNAVAILABLE (src/ui/layerRowState.js). A live feed with rows reads ON.
       return /^ON$/i.test(chip.text)
         ? pass(`${s.count} vessels live: chip="ON", transport=${transport}, lastMessage=${s.lastMessageAt || 'n/a'}`)
         : fail(`transport=${transport} with ${s.count} vessels, but the chip reads "${chip.text}" — a live feed must present as ON`);

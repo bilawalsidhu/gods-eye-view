@@ -150,15 +150,15 @@ test('first run opens at 7% detection fade, at every surface that decides it', (
 // ---------------------------------------------------------------------------
 
 test('first run opens at 1% OUTSIDE opacity, at every surface that decides it', () => {
-  // Beside the engine constant, the markup and its readout and ui.js's global
-  // post defaults decide this on a fresh boot. Changing one alone ships a UI
-  // that disagrees with its own engine.
+  // The engine constant, the DisplayPanel.vue slider and readout, and
+  // GLOBAL_POST_DEFAULTS (src/ui/visualPresets.js) all set this on a fresh boot;
+  // change them together.
   assert.match(indexHtml, /id="detection-opacity-slider"[^>]*\svalue="1"/,
     'index.html: the OUTSIDE slider ships at 1');
   assert.match(indexHtml, /id="detection-opacity-value"[^>]*>1%</,
     'index.html: and its readout agrees with the handle');
   assert.match(uiSource, /detectionOutsideOpacityPct: 1,/,
-    'ui.js: the global post defaults apply the same value on first load');
+    'visualPresets.js: the global post defaults apply the same value on first load');
 
   // The bracket floor is calibrated AT the default, so it moves with it — the
   // approval attaches to the bracket brightness, not to the slider position.

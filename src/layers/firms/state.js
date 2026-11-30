@@ -2,7 +2,6 @@ import { DEFAULT_FIRE_FILTER } from '../../data/firmsIntensity.js';
 
 export function createFirmsState({ services, config }) {
   return {
-    /** Pre-baked radial-glow sprites keyed by color stop name. */
     glowSpriteCache: new Map(),
     _viewer: null,
     /** Set by `init`; `destroy` clears it. */
@@ -22,7 +21,6 @@ export function createFirmsState({ services, config }) {
     _error: null,
     /** Every adapted detection in the current payload, before the filter. */
     _allFires: [],
-    /** `_allFires` sorted by FRP descending, once per payload. */
     _allFiresByFrp: [],
     /**
      * The detections that pass the intensity filter — the ONLY set rendering,
@@ -30,7 +28,6 @@ export function createFirmsState({ services, config }) {
      */
     _fires: [],
     _firesByFrp: [],
-    /** Shown (filtered) detection count. */
     _count: 0,
     /** Loaded detection count before the filter ("N of M shown"). */
     _totalCount: 0,
@@ -67,8 +64,7 @@ export function createFirmsState({ services, config }) {
     /**
      * gridDegrees -> heat-sorted full cell list. The full-grid aggregation is
      * viewport-independent but walks every detection (~200k live), so it is
-     * computed once per grid size per data refresh; renders only clip + cap
-     * (field-test round 1: intermediate-zoom chug during LOD rebuilds).
+     * computed once per grid size per data refresh; renders only clip + cap.
      * @type {Map<number, Array<Object>>}
      */
     _cellCacheByGrid: new Map(),

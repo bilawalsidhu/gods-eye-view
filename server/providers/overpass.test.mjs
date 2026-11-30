@@ -168,11 +168,8 @@ test('simplify: geometry stays within tolerance of the original shape', () => {
   const body = JSON.stringify({ elements: [{ type: 'way', id: 4, geometry: ring }] });
   const out = JSON.parse(simplifyOverpassPayloadBody(body, TEST_OPTS));
   const g = out.elements[0].geometry;
-  // Every original vertex must lie near SOME kept vertex — a circle of kept
-  // points at spacing s has every dropped point within ~s/2 along the arc, and
-  // DP guarantees perpendicular deviation ≤ tolerance. Loose sanity bound: no
-  // original point farther than 8× tolerance from the nearest kept point pair
-  // is possible for a smooth ring; check a sampled subset for speed.
+  // Douglas-Peucker keeps every dropped vertex within tolerance of the kept
+  // polyline; check a sample.
   for (let i = 0; i < ring.length; i += 97) {
     const p = ring[i];
     let best = Infinity;

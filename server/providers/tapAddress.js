@@ -42,13 +42,11 @@ export function isLocalIpv4(host) {
 }
 
 /**
- * Parse and validate a user-supplied `host:port` tap address.
+ * Parse a `host:port` tap address. Never falls back to a default host.
  *
  * @param {unknown} raw e.g. `"192.168.1.1:8080"`, `"localhost:8080"`.
  * @returns {{host: string, port: number, origin: string}|null} null when the
- *   address is malformed or not local. Callers must treat null as a 400 and
- *   must not fall back to a default host — a tap with no valid address has
- *   nothing to read.
+ *   address is malformed or not local.
  */
 export function parseTapAddress(raw) {
   const value = String(raw ?? '')

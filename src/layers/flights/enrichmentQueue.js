@@ -27,10 +27,10 @@ function enrichFailureIsFinal(error) {
 }
 
 /**
- * Each key is asked at most once per session, except that a temporary failure
- * can be retried after the cool-down. Answers (found or not) and permanent
- * refusals are final. Dispatch up to four requests in flight, 200 ms apart,
- * with priority jobs at the front.
+ * Each key is asked once per session; a temporary failure may be retried
+ * after ENRICH_RETRY_COOLDOWN_MS. Answers (found or not) and permanent
+ * refusals are final. Fan-out is bounded by ENRICH_MAX_INFLIGHT and
+ * ENRICH_DISPATCH_GAP_MS (policy.js); priority jobs go to the front.
  */
 export function createEnrichmentQueue({
   source,

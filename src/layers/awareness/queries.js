@@ -126,11 +126,8 @@ export function createQueries({ state: layerState, services, parts }) {
   }
 
   /**
-   * THE aircraft-proximity engine. One computation, two consumers: the Contacts
-   * panel window and the voice analyst's entity-centred "how many nearby".
-   *
-   * One computation serves the Contacts panel window and the analyst's entity-centred
-   * nearby count, so the two numbers agree.
+   * The aircraft-proximity engine: one computation for the Contacts panel window
+   * and the analyst's entity-centred nearby count, so the two numbers agree.
    *
    * The subject is excluded from its own window, which is why the panel reads
    * "contacts around X" rather than "including X".

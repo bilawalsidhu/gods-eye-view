@@ -80,10 +80,6 @@ function createViewer({ cameraPosition, target, pickPosition = null } = {}) {
   return { viewer: withPorts(viewer), calls, target: surface };
 }
 
-/**
- * Record what the controls publish as the globe actions store keeps it:
- * `state` is the latest, and `publishes` counts the changes.
- */
 /** Turn the camera about its view target at once (no easing). */
 function orient(viewer, destination) {
   const frame = readCameraTargetFrame(viewer);
@@ -97,6 +93,10 @@ function orient(viewer, destination) {
   );
 }
 
+/**
+ * Record what the controls publish as the globe actions store keeps it:
+ * `state` is the latest, and `publishes` counts the changes.
+ */
 function recorder() {
   const bar = {
     state: null,

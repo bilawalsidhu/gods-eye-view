@@ -1,7 +1,7 @@
 /**
  * Adapter from /api/firms proxy records (src/data/firmsCsv.js shape) to the
- * internal fire-record shape rendered by firmsHeatmap.js. Pure — no Cesium,
- * so the mapping is unit-testable.
+ * internal fire-record shape the Active Fires layer (src/layers/firms/)
+ * renders. Pure — no Cesium.
  */
 import { acquisitionMsUtc } from './firmsCsv.js';
 

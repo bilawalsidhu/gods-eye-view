@@ -71,10 +71,10 @@ export const DEFAULT_AIS_RUNTIME = Object.freeze({
 });
 
 /**
- * Human-readable reasons for a non-'live' AISStream feed status, keyed to the
- * server's `_aisStreamStatus` values (see vite.config.js). Surfaced verbatim in
- * the layer chip so a dead feed reads "feed down" instead of a healthy-looking
- * "just now · 0 vessels".
+ * Reasons for a non-'live' AISStream feed status, keyed to the status the
+ * server reports (server/providers/vessels/ais-watchdog.js). Surfaced verbatim
+ * in the layer chip so a dead feed reads "feed down" instead of a
+ * healthy-looking "just now · 0 vessels".
  */
 
 export const AIS_STATUS_REASON = {

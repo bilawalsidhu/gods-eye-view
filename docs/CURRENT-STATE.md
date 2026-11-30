@@ -1851,7 +1851,7 @@ Layer lifecycle transactions are owned by `data/lifecycle`, which has no panel,
 render-governor or detection imports. Application composition mounts a separate
 layer presentation owner that reacts to status, accepted visibility/parameter
 changes and non-throwing updates. Rejected partial updates still invalidate the
-rendered detection set. The legacy manager keeps panel helper compatibility.
+rendered detection set.
 
 ## Polled refresh pausing
 
@@ -2057,10 +2057,10 @@ and viewer pose. With no active camera the panel exposes no stale
 dropdown/FOCUS/calibration target; NEXT starts at the first catalog entry and
 PREVIOUS starts at the last.
 
-CCTV has replay, color-coded viewsheds, save-gated direct-manipulation
-calibration, `viewshed`/`adjust` voice actions, shared-floor E/N drag grounding,
-and bounded snapshot requests. Citywide static-plane LOD/pacing is not in
-runtime.
+CCTV loops finite video clips (live HLS does not loop) and has color-coded
+viewsheds, save-gated direct-manipulation calibration, `viewshed`/`adjust` voice
+actions, shared-floor E/N drag grounding, and bounded snapshot requests.
+Citywide static-plane LOD/pacing is not in runtime.
 
 ## Traffic and bike share
 
@@ -2462,14 +2462,14 @@ military layers keep on its entity record (`groundSets`).
   (`src/data/renderAltitude.js`) withholds the geoid guess from any contact
   that already has a `renderAltitudeM`, so the sentinel path holds that height;
   the guess is reserved for a genuine first sighting. At DISPLAY time
-  `_heldDisplayFloorM()` (`src/data/flights.js`) answers with the contact's own
-  last resolved floor — valid within `HELD_FLOOR_MAX_DRIFT_KM` (1 km, one
-  rollout's worth of travel) of the cell that supplied it — and otherwise with
-  a resolved ADJACENT cell via `neighborFloorM()`, which takes the LOWEST of
-  at least `NEIGHBOR_FLOOR_MIN_SAMPLES` (2) resolved neighbours and otherwise
-  refuses. "Never below the visible surface" is about a contact's OWN measured
-  ground and it inverts for a BORROWED cell: leaning HIGH floats planes at
-  terminal gates. The errors are not symmetric: too LOW is inert
+  `_heldDisplayFloorM()` (`src/layers/flights/motion.js`) answers with the
+  contact's own last resolved floor — valid within `HELD_FLOOR_MAX_DRIFT_KM`
+  (1 km, one rollout's worth of travel) of the cell that supplied it — and
+  otherwise with a resolved ADJACENT cell via `neighborFloorM()`, which takes
+  the LOWEST of at least `NEIGHBOR_FLOOR_MIN_SAMPLES` (2) resolved neighbours
+  and otherwise refuses. "Never below the visible surface" is about a contact's
+  OWN measured ground and it inverts for a BORROWED cell: leaning HIGH floats
+  planes at terminal gates. The errors are not symmetric: too LOW is inert
   (`displayFloorHeightM` only ever raises, so an under-reading floor simply
   does not lift, bounded by one cell of grade), while too HIGH invents a
   position bounded by BUILDING height and a parked contact holds it — 29.5 m
@@ -3136,17 +3136,18 @@ contacts use rotation-free dots, and exit restores map treatment.
 With no aircraft tracked, Cockpit can ride the selected AIS vessel instead.
 Entry needs only the layer of the vessel it rides, Live AIS Vessels, and a
 selected vessel; Contacts and every other layer may be off, before or during
-the bridge (`bridgeEntryAllowed` in `src/contextModePolicy.js`). A Context mode
-change still in flight blocks entry until it settles. Double-clicking the
-selected vessel enters it, and the entry button reads BRIDGE with a ship icon
-both in Contacts (`#cockpit-entry`) and under the selected vessel's Intel HUD
-readout in the bottom-right corner (`#cockpit-entry-readout`, shown with the
-HUD on, in its Tactical layout). Turning Live AIS Vessels off ends
-the bridge: the layer then has no subject (`getCockpitSubject` returns null).
-The bridge picture uses AIS alone, so no other feed being off makes it partial.
-Voice (`control_cockpit`) and the selection entry transaction stay aircraft-only;
-voice `enter` on a bridge or in an orbital view is refused before it touches
-tracking, with the reason to exit it first.
+the bridge (`isBridgeEntryAllowed` in `src/ui/cockpitCoordinator.js`, through
+`entryAllowed` in `src/contextModePolicy.js`). A Context mode change still in
+flight blocks entry until it settles. Double-clicking the selected vessel enters
+it, and the entry button reads BRIDGE with a ship icon both in Contacts
+(`#cockpit-entry`) and under the selected vessel's Intel HUD readout in the
+bottom-right corner (`#cockpit-entry-readout`, shown with the HUD on, in its
+Tactical layout). Turning Live AIS Vessels off ends the bridge: the layer then
+has no subject (`getCockpitSubject` returns null). The bridge picture uses AIS
+alone, so no other feed being off makes it partial. Voice (`control_cockpit`)
+and the selection entry transaction stay aircraft-only; voice `enter` on a
+bridge or in an orbital view is refused before it touches tracking, with the
+reason to exit it first.
 The vessel layer supplies the subject (`getCockpitSubject`), hides that ship's
 sprite, card, detection bracket and trail while it is held
 (`setCockpitSubject`), and
@@ -3213,21 +3214,20 @@ covers entry, readouts, refusal and exit.
 
 ### Orbital view
 
-With a satellite tracked and no aircraft tracked, Cockpit can ride the
-satellite instead. Entry needs only the Satellites layer
-(`orbitEntryAllowed` in `src/contextModePolicy.js`); Contacts and every other
-layer may be off. A Context mode change in flight blocks entry until it
-settles. Debris (rocket bodies, fragments and dead satellites; see the
-satellite class toggles) can be tracked but never entered: no ORBIT entry is
-offered and double-click refuses it. A tracked aircraft still takes
-entry first, and a tracked satellite
-takes it before a selected vessel. Double-clicking the tracked satellite
-enters it, and the entry button reads
-ORBIT with a satellite icon in Contacts (`#cockpit-entry`) and under the Intel
-HUD readout (`#cockpit-entry-readout`). Voice (`control_cockpit`) stays
-aircraft-only; its state reports an orbital view in use as a `satellite`
-subject. `gev:cockpit-mode-changed` carries layer `satellites` and the NORAD
-id.
+With a satellite tracked and no aircraft tracked, Cockpit can ride the satellite
+instead. Entry needs only the Satellites layer (`isOrbitEntryAllowed` in
+`src/ui/cockpitCoordinator.js`, through `entryAllowed` in
+`src/contextModePolicy.js`); Contacts and every other layer may be off. A
+Context mode change in flight blocks entry until it settles. Debris (rocket
+bodies, fragments and dead satellites; see the satellite class toggles) can be
+tracked but never entered: no ORBIT entry is offered and double-click refuses
+it. A tracked aircraft still takes entry first, and a tracked satellite takes it
+before a selected vessel. Double-clicking the tracked satellite enters it, and
+the entry button reads ORBIT with a satellite icon in Contacts
+(`#cockpit-entry`) and under the Intel HUD readout (`#cockpit-entry-readout`).
+Voice (`control_cockpit`) stays aircraft-only; its state reports an orbital view
+in use as a `satellite` subject. `gev:cockpit-mode-changed` carries layer
+`satellites` and the NORAD id.
 
 The camera sits on the satellite's own per-frame SGP4 position
 (`getCockpitPosition`, the sample the dot uses) and looks at the Earth's
@@ -4830,9 +4830,10 @@ requested with `days=2` and clamped to the trailing 24 hours, behind the
 server-side `FIRMS_MAP_KEY`; without the key it answers 503 and the row shows a
 KEY REQUIRED chip. It keeps a 30-minute memory and disk cache, single-flight,
 and serves stale data when a refresh fails. The client polls every 10 minutes
-(`src/data/firmsHeatmap.js`; adapter `src/data/firmsAdapt.js`, CSV parser
-`src/data/firmsCsv.js`). `/api/firms/status` reports the cache age and the
-MAP_KEY transaction usage.
+(`REFRESH_INTERVAL_MS` in `src/layers/firms/policy.js`, passed as
+`updateInterval` by `src/layers/firms/queries.js`; adapter
+`src/data/firmsAdapt.js`, CSV parser `src/data/firmsCsv.js`).
+`/api/firms/status` reports the cache age and the MAP_KEY transaction usage.
 
 `/api/firms` answers the trailing 24 hours to now, and the Active Fires row
 reads `NASA FIRMS · LIVE · updated …`. A source may instead answer the 24 hours
@@ -5430,11 +5431,12 @@ screen-grid cadence. Each source keeps two deterministic contenders per grid
 cell and publishes at most 160 entries. Cards use the infrastructure name plus
 available operator/capacity for datacenters or river for dams. Their native
 Cesium points, stems, polygons, selection/picking, terrain sampling, and
-enable/disable lifecycle stay in `localGeojson.js`; it creates no native label
-graphics. The bundled public-release snapshots omit contact-oriented fields
-and note values containing email or phone identifiers. Runtime cards and
-entity context do not depend on those fields; geometry, identity, name,
-operator/capacity/river metadata, and ODbL attribution remain intact.
+enable/disable lifecycle stay in `src/data/localGeojsonCore.js`; it creates no
+native label graphics. The bundled public-release snapshots omit
+contact-oriented fields and note values containing email or phone identifiers.
+Runtime cards and entity context do not depend on those fields; geometry,
+identity, name, operator/capacity/river metadata, and ODbL attribution remain
+intact.
 
 Stem position and polyline properties change only at initialization, camera
 `moveEnd`, and successful near-surface ground samples, never through
@@ -5499,11 +5501,12 @@ instead of compositing against the WebGL scene. z-index (5 under the root's
 
 The >22 ms odd-frame relief valve applies: the host does not clear the
 detection surface on a held frame, while unrelated shared lanes repaint, and
-`throttleSkipCount` is a live diagnostic. Detection `data-*` fields live on
-`#world-overlay-canvas`. Disable and suspension deactivate only the detection
-lane, leaving unrelated host entries intact; teardown unregisters the lane
-before the host is destroyed. The production-shaped allocation gate covers
-5,000 visible Dense observations at 2,500 km under the 154
+`throttleSkipCount` is a live diagnostic. QA reads the detection diagnostics
+through `styleManager.getDetectionDiagnostics()` (`src/ui/shellFacade.js`); the
+canvas carries no `data-*` diagnostics. Disable and suspension deactivate only
+the detection lane, leaving unrelated host entries intact; teardown unregisters
+the lane before the host is destroyed. The production-shaped allocation gate
+covers 5,000 visible Dense observations at 2,500 km under the 154
 B/observation/frame ceiling. The host owns one world-overlay `postRender`
 listener; the repository has five `postRender` listeners total (host,
 celestial ring, annotations SVG, missions frame tick, and traffic).
@@ -7204,12 +7207,12 @@ destroy fails semantically, preventing an active orphan and allowing retry.
 Bundled datasets live in `src/data/local_data/` with per-folder provenance READMEs; they are lazily loaded via `src/data/localGeojsonCore.js` (Vite `?url` assets) when toggled on.
 
 A bundled dataset that fails to load is a broken install, not a blip, so it is
-never swallowed: `localGeojson.js` guards `response.ok`, reports `error` +
-`lastUpdate` through `getStats()` (UNAVAILABLE chip, not a green ON over an
-empty globe), and commits its Cesium data source only after setup completes so
-a partial failure retries on the next enable. The two non-layer packs
-(`naturalEarthRegions.js`, `neighborhoodPolygons.js`) have no stats contract to
-report into, so they instead refuse to memoize a failure —
+never swallowed: `src/data/localGeojsonCore.js` guards `response.ok`, reports
+`error` + `lastUpdate` through `getStats()` (UNAVAILABLE chip, not a green ON
+over an empty globe), and commits its Cesium data source only after setup
+completes so a partial failure retries on the next enable. The two non-layer
+packs (`naturalEarthRegions.js`, `neighborhoodPolygons.js`) have no stats
+contract to report into, so they instead refuse to memoize a failure —
 `src/data/retryableLoad.js` caches success permanently and retries a failed
 load after a doubling cooldown (5 s → 5 min), which keeps one bad load from
 silently demoting every later lookup for the session.
@@ -7262,7 +7265,7 @@ silently demoting every later lookup for the session.
 - **Satellite classes** (`src/layers/satellites/classes.js`): every satellite is filed under one of six classes, each with its own point colour and toggle chip (the chip shows the colour while the class is on): STATIONS (warm white), IMAGING (cyan), TELECOM (violet; communications and navigation, so GPS, GLONASS, Galileo and BeiDou read as one family), STARLINK (dim slate), PROBES (muted blue-gray) and DEBRIS (receding brown-gray). That module is the single source of truth for class, label and colour, so the dot, the card and the chip's swatch cannot disagree. Two deliberate palette rules: no class may sit in the 40–48° amber band, which is the app-wide known-military convention; and STARLINK stays far below PROBES in Rec.601 luminance so the dense shell stays separable when NVG/FLIR collapse the scene to one channel. The ISS has a red hero dot rather than the STATIONS colour — it carries a permanent name label and its card still reads `STATIONS · ISS`; it is a station whichever group ingested it, so a stations-feed outage cannot refile it. `src/data/satelliteClass.js` keeps the group-based labels beneath the classes: the constellation subtype and a group's own label for a satellite with no class. The tracked satellite's dot keeps that colour too: tracking draws it larger (14 px), white-outlined and over everything, never in another colour (`_addTrackedEntity`, `src/layers/satellites/rendering.js`).
 - Class is also a **text field**, not just a color: `TELECOM · GPS` / `STARLINK` / `STATIONS · ISS` leads the tracked card's detail block and replaces the raw CelesTrak tag on the detection-overlay label. Because that canvas composites above the post-FX chain, the class stays readable in NVG/FLIR after the in-scene dot colors are flattened.
 - The satellites row in DATA LAYERS carries per-layer sub-controls (through the optional `getRowControls()` layer hook, which the layer panel reads in `src/ui/layerPanel.js`): one chip per class (the STARLINK chip exposes the `catalog` param); a class that is on shows its point colour, its name and its live count in its chip (`swatch` and `count`, drawn by `src/ui/rail/RailChips.vue`), and a class that is off shows only its name; and an info line while SATCAT is stale or unavailable (`Classes may lag: SATCAT is a cached copy` / `Classes may lag: SATCAT unavailable`). Default is the sparse core catalog. The chips are stateless — each declares the params to apply and the manager owns the write — so the Space Missions capture/restore path over the same param stays authoritative. Controls stay hidden while the layer is off. An explicit CORE or DENSE choice participates in versioned local and share-link state; temporary Space Missions overrides do not.
-- **Class toggles** (`src/layers/satellites/classes.js`): the layer row carries one chip per class — STATIONS, IMAGING, TELECOM (communications and navigation), PROBES (science, technology development and demonstration, unknown purpose) and DEBRIS (rocket bodies, fragments, unknown objects launched before last year and dead payloads) on by default; STARLINK off. Points of a hidden class stay built and are only hidden, so a toggle needs no reload; hidden classes are left out of the detection overlay, the voice/framing position lists and analyst answers (the tracked satellite still answers), and only the chips of classes on screen carry a colour and a count; an on class with nothing loaded shows its colour without a count. The class comes, strongest evidence first, from CelesTrak SATCAT (object type and operational status, fetched per group through `/api/celestrak-satcat/<group>`, cached a day by the proxy; the layer keeps a current read six hours rather than asking on every five-minute update), the bundled UCS Satellite Database pack (UCS-Satellite-Database 5-1-2023: operator, owner country and purpose; `src/data/local_data/ucs_satellites/`), name patterns for satellites launched after May 2023, and finally the CelesTrak groups the TLE came in (a mission group such as `weather` before the orbit group `geo`; a UCS purpose of "Unknown" counts as none). Only crewed stations and the craft that visit them, by name, are STATIONS: the CubeSats CelesTrak's stations group also carries after their deployment from the ISS are classed like any other satellite. A payload whose SATCAT record gives no status, with no UCS record and no recognisable name, that launched 20 or more years ago (SATCAT's launch date, else the TLE designator's year) is presumed dead and filed as debris; without a SATCAT record (a failed read) nothing is presumed. To cover imaging launched after the UCS snapshot the core catalog also reads CelesTrak's `resource`, `weather`, `planet`, `sar` and `science` groups. Debris can be tracked but is never ridden: the orbital entry gate (`orbitEntryAllowed`) refuses it, so no ORBIT entry is offered and double-click does nothing for it. Retired stations and the shuttles have re-entered and have no orbit to show. An explicit class choice is kept in local and share-link state as the `classes` option, one letter per class shown (`sitpd`: stations, imaging, telecom, probes, debris; `0`: none; `src/data/satelliteClassMask.js`), and the layer takes those letters back through `setParams({classes})`; STARLINK maps to the `catalog: 'dense'` param instead.
+- **Class toggles** (`src/layers/satellites/classes.js`): the layer row carries one chip per class — STATIONS, IMAGING, TELECOM (communications and navigation), PROBES (science, technology development and demonstration, unknown purpose) and DEBRIS (rocket bodies, fragments, unknown objects launched before last year and dead payloads) on by default; STARLINK off. Points of a hidden class stay built and are only hidden, so a toggle needs no reload; hidden classes are left out of the detection overlay, the voice/framing position lists and analyst answers (the tracked satellite still answers), and only the chips of classes on screen carry a colour and a count; an on class with nothing loaded shows its colour without a count. The class comes, strongest evidence first, from CelesTrak SATCAT (object type and operational status, fetched per group through `/api/celestrak-satcat/<group>`, cached a day by the proxy; the layer keeps a current read six hours rather than asking on every five-minute update), the bundled UCS Satellite Database pack (UCS-Satellite-Database 5-1-2023: operator, owner country and purpose; `src/data/local_data/ucs_satellites/`), name patterns for satellites launched after May 2023, and finally the CelesTrak groups the TLE came in (a mission group such as `weather` before the orbit group `geo`; a UCS purpose of "Unknown" counts as none). Only crewed stations and the craft that visit them, by name, are STATIONS: the CubeSats CelesTrak's stations group also carries after their deployment from the ISS are classed like any other satellite. A payload whose SATCAT record gives no status, with no UCS record and no recognisable name, that launched 20 or more years ago (SATCAT's launch date, else the TLE designator's year) is presumed dead and filed as debris; without a SATCAT record (a failed read) nothing is presumed. To cover imaging launched after the UCS snapshot the core catalog also reads CelesTrak's `resource`, `weather`, `planet`, `sar` and `science` groups. Debris can be tracked but is never ridden: the orbital entry gate (`isOrbitEntryAllowed` in `src/ui/cockpitCoordinator.js`) refuses it, so no ORBIT entry is offered and double-click does nothing for it. Retired stations and the shuttles have re-entered and have no orbit to show. An explicit class choice is kept in local and share-link state as the `classes` option, one letter per class shown (`sitpd`: stations, imaging, telecom, probes, debris; `0`: none; `src/data/satelliteClassMask.js`), and the layer takes those letters back through `setParams({classes})`; STARLINK maps to the `catalog: 'dense'` param instead.
 - The satellite Cockpit subject (`getCockpitSubject()`) also carries `satelliteClass`, `cosparId` (from SATCAT, else TLE line 1), `tle` (`{line1, line2, epochMs}`), `owner` (`{countryCode, label}`: ISO 3166-1 alpha-2 for a single country, `null` code for organisations such as ESA, EUMETSAT or Intelsat and for joint owners) and `operator` (UCS; SpaceX for Starlink). UCS names the operator's country and wins over the SATCAT owner code; CelesTrak's CIS (former USSR) is filed under Russia.
 - **The STARLINK chip reports the dense LOAD, not the catalog param.** The param flips synchronously while the Starlink shell takes seconds to arrive over a chunked load, and CelesTrak 502s that feed regularly. So the chip reads `STARLINK ···` (busy, disabled) while loading, ACTIVE only once dense points are actually on screen, and `STARLINK ✕` with the reason on hover when the load fails — a failure also reverts `catalog` to `core`, drops any partial chunk, and leaves the chip clickable to retry. A load is judged by points added, not by HTTP status: a 200 carrying an empty body, a passed-through HTML error page, or only TLEs the core catalog already owns fails with the same revert semantics as a 502. Any explicit request for `core` clears a latched error even when the mode does not change, so a Space Missions restore of an already-core snapshot never leaves the user with a failure they did not cause. Because the load settles asynchronously, the layer calls `panel.invalidate()` (the handle `init` receives); nothing else would repaint that row before the 5-minute catalog refresh, so the counts would otherwise sit stale.
 - **A dependency owner takes the row with it.** Space Missions borrows this layer for TLE lookup with `showPoints:false`; while points are hidden the layer returns empty row controls, so no count describes an empty sky and the chip cannot accept a write that the owner's restore would silently revert.
@@ -7392,7 +7395,7 @@ silently demoting every later lookup for the session.
   The cards do not change coverage or viewshed.
 - **Satellites**: every point moves every frame. Each satellite's SGP4 sample (position, velocity, gravity and its rate of change; `src/layers/satellites/motion.js`) is reckoned forward or back to the world time and turned into the Earth-fixed frame, so points glide at any play speed instead of stepping once a second. Core satellites take a fresh sample every second, or as soon as the world time is 30 s from their sample (fast play, a seek), which keeps every point within about 10 m of SGP4; Starlink extras are sampled round-robin, more per frame the faster time plays, and a point more than two minutes from its sample waits for the next one. Hidden points are not moved until shown. Orbit rings rotate about Earth's Z by ΔGMST every ~1s (exact inertial→ECEF compensation; no SGP4 re-runs); the tracked satellite propagates per frame with one shared epoch for dot/label/camera. The tracked ISS holds <1km perpendicular to its ring. Pass prediction (`src/data/satellitePass.js`; `getNextSatellitePass`, `getNextIssPass`) scans at 20s, bisects rise/set to ~0.2s, fits the peak with a parabola, and marks a pass visible when the satellite is outside a cylindrical Earth shadow while the observer's Sun is at or below −6°. `next_iss_pass` preserves its geometric-pass ordering and appends visibility metadata. General `next_satellite_pass` accepts a loaded NORAD ID or unambiguous name, searches 24 hours and optionally requires estimated visibility. These estimates do not account for weather or satellite brightness.
 - **Space Missions (30d)**: recent launches render as bounded shared-host, horizon-occluded mission markers using Launch Library 2 v2.3 detailed records. Enabling the layer reveals its own right-rail button and roster and enables the required satellite layer; it does not touch Context. Before applying its temporary dense/hidden Satellite mode, Space Missions snapshots the complete standalone Satellite parameter set and exact enabled-layer set. Disabling Space Missions from Data Layers hides its rail button and panel and restores those parameters and the exact prior enabled state, so a Satellite layer that was already on stays on while a mode-owned dependency returns off; enabling Satellites by itself remains independent. The controls under the Space Missions row cycle through available launches. Selecting a mission isolates its launch-to-orbit transfer and dashed satellite orbit, fills the Space Missions panel with details, navigation, and replay controls, and animates a small phase-colored marker along the exact displayed Cartesian samples. Marker hit testing drill-picks through photorealistic tiles so the depth-test-free tactical dot remains reliably selectable. Clicking the launch name on the globe selects and focuses the same mission as its dot (in the cockpit, which holds the camera, a mission chosen by its name, its dot or the layer row's arrows is selected without flying to it, also once its orbit arrives); what is drawn beneath the name is not picked, and the other layers still hear the click as one on the name. The name is an interactive world-overlay label, so it is the card on top for every click handler (`clickCard`, `isUnderOtherCard` in `src/data/pickRegistry.js`): no other layer selects, turns on, focuses or opens the link of a contact, card or camera that lies under the name, and their selections stay. The selected pad is the camera's zoom pivot: the overview remains centered on its launch site, wheel zoom approaches that site instead of drifting elsewhere, and camera pitch progressively changes from global nadir to an oblique close 3D view. Its protected shared-host callout remains visible and expands to include both mission and launch-site names. `FOCUS` flies directly to a 12 km oblique frame around the selected launch site and retains the same anchored zoom/orbit behavior. `REPLAY ASCENT` resets the selected marker at the pad, frames it from an oblique third-person angle, and follows it through the mission-specific compressed ascent directly into one orbital lap at the default `1×` rate. A live `0.25×`–`4×` slider changes ascent and orbit playback speed; adjusting it mid-replay preserves the current path position and historical mission timestamp. Re-entry/recovery cannot be inserted into replay. At orbit insertion the camera smoothly pulls back over the first fifth of the orbital replay and pitches to a globe-scale nadir view while continuing to target the moving replay point. Replay Cancel, mission navigation, deselection, layer disable, and data refresh all release camera ownership. Reconstructed paths are one continuous 128-sample geodetic curve: horizontal departure begins near zero while altitude rises quickly, then the climb progressively bends toward insertion with no hard corner. Unmatched orbit fallbacks are smooth planar inclined rings rather than longitude/latitude ground-track curves. The panel lists disclosed payload names, types, operators/manufacturers, mass, multiplicity, and destination when supplied; an empty LL2 payload collection is shown as `CLASSIFIED / MULTI-PAYLOAD`. Launcher, spacecraft, and recoverable payload stages appear in a compact stage table with serial/flight/reuse details, recovery outcome/type, destination, and final coordinates when those records exist; an empty recovery collection omits the section. Stage recoveries with confirmed coordinates use those coordinates; return-to-launch-site records use the pad; downrange-only records receive an explicitly labeled estimated endpoint along the ascent azimuth. Available endpoints render as static 2 px dashed descent/recovery paths with a fixed final-position dot and an estimated atmospheric-interface segment when applicable. The ascent is geodetically densified above the ellipsoid toward the orbit's nearest insertion point, then rendered with `ArcType.NONE`, so it neither cuts through Earth nor separates from the marker. Because LL2 does not normally supply continuous ascent telemetry, pad-to-insertion paths without upstream trajectory samples are labeled `RECONSTRUCTED ESTIMATE` / `ASCENT ESTIMATE`; only supplied trajectory samples receive the replay wording. Selected-orbit framing fits the complete ring, rear-side linework uses normal scene depth occlusion, and current distance, speed, and callout data come only from a launch-year-validated satellite match. Both the loaded-catalog and active-TLE lookups read the launch year from the TLE international designator through one parser (`src/sources/tle.js`); a blank or malformed designator is an unknown year, which skips the year check rather than rejecting the match. Speed is the magnitude of the SGP4 inertial velocity vector at the same propagation epoch as position, displayed in km/s with km/h available as hover detail. Unavailable operator, site, launch-time, orbit, current-altitude, and speed values omit their detail rows instead of reserving panel space with placeholders. Newly launched payloads absent from the core operational groups use CelesTrak's cached active TLE feed as a lookup-only fallback; weak constellation-name matches are rejected. The replay callout maps compressed animation progress onto Launch Library's mission-relative timeline, showing the historical UTC date/time at the marker's current path position; unavailable timelines remain explicit. Matched live satellite positions propagate at one-second cadence and use a distinct green dot/callout with the current UTC date/time.
-  When no mission is selected, the Space Missions panel presents a scrollable newest-first roster of every launch in the rolling window, including the smaller 5 px operator-colored marker, provider, and launch date. Hovering or keyboard-focusing a row shows four compact cyan corner brackets on both that roster row and its corresponding globe dot, rotates the globe at the current zoom to center it, and gives its label declutter priority without selecting it; the globe label remains unbracketed. Selecting a roster row invokes the same mission isolation and full-orbit framing as clicking its globe marker. The replay vehicle is one screen-space SVG/CSS HUD overlay rather than separate Cesium billboard, label, and reticle graphics. It is hidden during ordinary Focus and manual close views, where the standard selected launch-site label remains visible, and exists only while ascent replay is active. Its fixed pixel scale is shared by ascent and insertion, so camera range never resizes the rocket on screen before the phase boundary. Generic Launch Library pad names are reduced to their identifying suffix, and replay timestamps use a cyan state title over unprefixed white UTC date/time values. `REPLAY ASCENT` holds the unframed cyan/white rocket at the pad for a real-time `T−10` countdown, transitions through `LIFTOFF`, and attaches six tapered cyan/white ellipse waves directly below it from liftoff through insertion to convey thrust without adding scene geometry. While replay is active, the single start button is replaced by compact Play, Pause, and Cancel icon controls. Pause freezes countdown or mission time, vehicle/stage positions, camera target, labels, and thrust-wave animation; Play resumes from that exact frame, and Cancel releases replay camera ownership. The rocket and thrust group rotates from the path's live screen-space tangent, so its nose follows the visible ascent curve while the adjacent text remains upright. The camera begins as a close oblique launch chase, then smoothly widens between roughly 120 and 420 km vehicle altitude into a higher oblique context view that keeps the moving rocket targeted while exposing the ascent bend and orbit connection. At insertion the rocket/thrust glyph is replaced by the fixed-size cyan orbit dot, which follows the same orbit path and callout and which the camera follows through the globe-scale orbit pullback. The chase camera limits per-frame yaw changes across heading wraps so it cannot abruptly cross in front of the vehicle and make ascent read in reverse; the replay-speed slider affects mission playback but not countdown duration.
+  When no mission is selected, the Space Missions panel presents a scrollable roster of every launch in the rolling window, the launches with the most mission data (payloads, stages, trajectory, timeline) first and newer ones first among equals, including the smaller 5 px operator-colored marker, provider, and launch date. Hovering or keyboard-focusing a row shows four compact cyan corner brackets on both that roster row and its corresponding globe dot, rotates the globe at the current zoom to center it, and gives its label declutter priority without selecting it; the globe label remains unbracketed. Selecting a roster row invokes the same mission isolation and full-orbit framing as clicking its globe marker. The replay vehicle is one screen-space SVG/CSS HUD overlay rather than separate Cesium billboard, label, and reticle graphics. It is hidden during ordinary Focus and manual close views, where the standard selected launch-site label remains visible, and exists only while ascent replay is active. Its fixed pixel scale is shared by ascent and insertion, so camera range never resizes the rocket on screen before the phase boundary. Generic Launch Library pad names are reduced to their identifying suffix, and replay timestamps use a cyan state title over unprefixed white UTC date/time values. `REPLAY ASCENT` holds the unframed cyan/white rocket at the pad for a real-time `T−10` countdown, transitions through `LIFTOFF`, and attaches six tapered cyan/white ellipse waves directly below it from liftoff through insertion to convey thrust without adding scene geometry. While replay is active, the single start button is replaced by compact Play, Pause, and Cancel icon controls. Pause freezes countdown or mission time, vehicle/stage positions, camera target, labels, and thrust-wave animation; Play resumes from that exact frame, and Cancel releases replay camera ownership. The rocket and thrust group rotates from the path's live screen-space tangent, so its nose follows the visible ascent curve while the adjacent text remains upright. The camera begins as a close oblique launch chase, then smoothly widens between roughly 120 and 420 km vehicle altitude into a higher oblique context view that keeps the moving rocket targeted while exposing the ascent bend and orbit connection. At insertion the rocket/thrust glyph is replaced by the fixed-size cyan orbit dot, which follows the same orbit path and callout and which the camera follows through the globe-scale orbit pullback. The chase camera limits per-frame yaw changes across heading wraps so it cannot abruptly cross in front of the vehicle and make ascent read in reverse; the replay-speed slider affects mission playback but not countdown duration.
   Mission world text has no native `LabelGraphics`: overview launch markers publish at most 48 ambient candidates for a 24-winner budget, while selecting a mission clears that overview source and publishes its launch-site callout, stage re-entry annotations, live/estimated payload-position readout, and orbit annotation as protected selected-lane entries. Each entry keeps its mission label's text and color. Static anchors reuse the Cartesian values used to build their mission geometry; the moving payload entry reads the layer's per-frame live-position cache; catalog-backed orbit annotation positions are cached in the same one-second matrix update that realigns the orbit primitive. Keyhole edge fade, horizon culling, final collision placement, and UI exclusion are owned by the shared host. Deselect restores the bounded overview, and refresh, disable, and destroy replace or clear both mission sources.
   A selected mission renders its orbit as four repeating tactical sectors, each containing one prominent cyan dot followed by one hundred thin translucent dashes. The bright dots act as orbit anchors while the subdued dash field remains depth-tested against the globe and is shown only for the selected mission.
   Close selected-pad views add one static 500 m-radius cyan launch-zone ring with a low-opacity translucent fill over the sampled photoreal launch-site surface. The single scene primitive is created only for the visible selected site and is otherwise dormant. It appears during Focus, sufficiently close manual zoom, and the replay countdown, but is suppressed above 120 km camera altitude, beyond 180 km direct camera-to-pad range, for unselected missions, and whenever Space Missions is inactive. Focus establishes a launch-site-centered camera transform once; subsequent manual heading and pitch changes remain centered on that site without an automated per-frame correction. Surface mission markers and labels use an additional conservative globe-limb margin before the exact ellipsoid occluder boundary, preventing near-horizon visibility from alternating between frames.
@@ -8905,30 +8908,31 @@ apply to `public/` assets or built-preview serving.
 - The host-painted tracked-target readout sits above the post-FX layer and follows tracked aircraft/satellites or selected mapped installations using each layer's display-position contract.
 - Cockpit entry needs only the layer of the aircraft it rides and that aircraft
   tracked: Live Flights for a civilian, Military Flights for a military aircraft
-  (the tracked info's `layerId`; `cockpitEntryAllowed` in
-  `src/contextModePolicy.js`). Contacts is not required, and the other aircraft
-  layer, Live AIS Vessels and every other layer may be turned on or off before
-  or during a session. A Context mode change still in flight blocks entry until
-  it settles. Turning off the layer the view rides ends it. Riding an aircraft,
-  or a vessel from its bridge, while Contacts is on adopts its layer as the
-  user's own, as a direct selection does (`adoptLayerVisibility`), so Contacts
-  ending, by its own switch or one of its layers going off, restores the
-  pre-Contacts layers but keeps the ridden one and the view; Live Signals then
-  drops the rows Contacts built and shows `CONTEXT STANDBY`. The visible
-  Cockpit actions, double-click and voice use the same gate. Voice entry, like
-  the COCKPIT button, never turns Contacts or detection on. A
-  voice entry that names a layer or class ("a military helicopter") searches
-  the aircraft that layer shows under the person's filters, nearest first,
-  from the followed aircraft or the ground under the camera, and follows the
-  nearest match (the followed aircraft counts when it matches) before it
-  enters (`_retargetCockpitEntryLayer` in `src/ui/cockpitCoordinator.js`). A
-  military request while Military Flights is off switches that layer on as a
-  plain layer the person can switch off, waits for its first data before
-  searching, and switches it off again if entry then fails; a layer that was
-  already on stays on. Contacts stays as it is.
-  The ship bridge and the orbital view have their own own-layer gates
-  (`bridgeEntryAllowed`, `orbitEntryAllowed`; see
-  [Ship bridge view](#ship-bridge-view) and [Orbital view](#orbital-view)).
+  (the tracked info's `layerId`; `entryAllowed` in `src/contextModePolicy.js`,
+  applied by `isEntryAllowed` in `src/ui/cockpitCoordinator.js`). Contacts is
+  not required, and the other aircraft layer, Live AIS Vessels and every other
+  layer may be turned on or off before or during a session. A Context mode
+  change still in flight blocks entry until it settles. Turning off the layer
+  the view rides ends it. Riding an aircraft, or a vessel from its bridge, while
+  Contacts is on adopts its layer as the user's own, as a direct selection does
+  (`adoptLayerVisibility`), so Contacts ending, by its own switch or one of its
+  layers going off, restores the pre-Contacts layers but keeps the ridden one
+  and the view; Live Signals then drops the rows Contacts built and shows
+  `CONTEXT STANDBY`. The visible Cockpit actions, double-click and voice use the
+  same gate. Voice entry, like the COCKPIT button, never turns Contacts or
+  detection on. A voice entry that names a layer or class ("a military
+  helicopter") searches the aircraft that layer shows under the person's
+  filters, nearest first, from the followed aircraft or the ground under the
+  camera, and follows the nearest match (the followed aircraft counts when it
+  matches) before it enters (`_retargetCockpitEntryLayer` in
+  `src/ui/cockpitCoordinator.js`). A military request while Military Flights is
+  off switches that layer on as a plain layer the person can switch off, waits
+  for its first data before searching, and switches it off again if entry then
+  fails; a layer that was already on stays on. Contacts stays as it is.
+  The ship bridge and the orbital view use the same gate with their own layer
+  (`isBridgeEntryAllowed`, `isOrbitEntryAllowed` in
+  `src/ui/cockpitCoordinator.js`; see [Ship bridge view](#ship-bridge-view) and
+  [Orbital view](#orbital-view)).
 - **Aircraft cockpit view:** selecting a commercial or military aircraft reveals a `COCKPIT` action once that aircraft's own layer is on; Contacts is not required. The action shows in Contacts (`#cockpit-entry`) and under the Intel HUD's bottom-right readout (`#cockpit-entry-readout`, with the HUD on, in its Tactical layout), so entry needs no Contacts panel. Turning off the ridden aircraft's layer ends the view (the layer clears its tracking). When an air feed the surrounding picture uses is off, the Cockpit says so instead of blocking: Live Signals leads with `MILITARY FEED OFF · PARTIAL PICTURE` or `FLIGHTS FEED OFF · PARTIAL PICTURE`, and the Contact card shows that line in place of its inputs status, so a partial picture is never presented as complete. `control_cockpit` refuses entry with `entryBlockedReason` `contacts-starting` (a Context change in flight), `subject-layer-off` (the aircraft's layer, or with none tracked any aircraft layer, is off) or `no-tracked-aircraft`. Cockpit mode temporarily releases Cesium's orbit-follow transform and drives a first-person camera from the tracked aircraft's existing smoothed display position and course. Its concave helmet-visor HUD shows callsign, UTC time, coordinates, curved roll/pitch guides, and a seven-division heading tape. Ambient commercial and military AIR contacts use a Cockpit near/far band selected by the shared Display 3D mode: Proximity admits at 150 km and retains to 185 km; All admits at 400 km and retains to 450 km. The shared 3D toggle applies in Cockpit: Off keeps in-range contacts as rotating 2D aircraft silhouettes, while On lets a ready admitted glTF take over without a drawing gap. The Cockpit model cap is 60 and can only lower the map budget; in-range contacts that are capped or still loading remain 2D silhouettes instead of degrading to out-of-range dots. Contacts outside the selected band use small rotation-free cyan-white pips for civilian aircraft and amber pips for military. The pilot's own airframe is not drawn in first person, and exiting clears the Cockpit band and restores normal map silhouettes/models. The normal left accordion remains available for Layers and Authoring and keeps the same 26vh HUD-aligned anchor used in map mode, independent of whether the bottom-left Contact card is expanded or collapsed; the right-rail CCTV and Context chooser are hidden to avoid duplicating or overlapping the cockpit presentation. When the intelligence HUD is enabled, its classification, scene summary, collection/orbit metadata, coordinates, and imaging-status text remain visible as reduced peripheral cockpit telemetry; the optical center and flight instruments stay clear, and turning the HUD off still hides it. Ground speed, exact heading, and rendered altitude form one compact lower-center instrument cluster, keeping the horizon and peripheral view open. A second live altitude tape hugs the inside-right visor rim: its rail and nine moving ticks are derived from the same responsive keyhole radius, remain 20 px inside the circular edge even on wide displays, fade deeply at both vertical ends, and move continuously behind a fixed current-altitude pointer; its interval tightens automatically near the surface and it is suppressed on narrow screens. Cockpit mode also has a weather-backed transparent volumetric-cloud pass derived from the supplied FBM/domain-warped R&D shader (its limits and opt-in are under Cockpit weather status). It is clipped to the visor, fails clear when Open-Meteo is unavailable, and stops its animation completely on cockpit exit. It draws no CPU weather canvases, precipitation, scene fog, or any map-mode effect. When Contacts is active for the tracked aircraft, the compact `CONTACT` rail adds the 250 km subject window, four cohort counts, nearest observed/mapped example with relative bearing and distance, freshness, explicit uncertainty, and Previous and Next controls plus its own collapse control. The mirrored right rail is a **cockpit briefing carousel** of three pages: source-backed live signals, location-matched regional headlines, and physical-region/current-weather context from bundled Natural Earth polygons and Open-Meteo; a fourth page, LIVE, is offered while the ridden subject has a live stream (the ISS; see the LIVE section) and shows the same muted player. It is manual-first and does not advance on page load: Previous, Next, and direct page controls are always available, and the visible `CYCLE OFF` / `CYCLE ON` control starts or stops the nine-second page cycle. The cycle pauses on hover or keyboard focus, never turns to the LIVE page and waits while it is shown, and stops while collapsed, hidden, or outside cockpit mode; live signal data continues refreshing either way. Regional News holds its list to the last 24 hours (`newsWindowHours` in the brief; the client drops anything older or undated even if a server sends it) and shows four distinct states: fresh results with no banner and a `{SOURCE} · LAST 24 H` footer; earlier results kept after a failed refresh under `CACHED · REFRESH FAILED` with the cached age in the footer; `NO NEWS IN THE LAST 24 H` when a source answered with nothing recent; and `REGIONAL NEWS UNAVAILABLE` when there is no place or no source answered, which clears the list only when there was nothing to keep. The footer follows that state across page changes. These are compact text states rather than an empty media frame; partial local data remains explicit. Article links open their original publisher, and no headline is treated as verified risk intelligence. On desktop both cockpit rails use the same width and share a bottom-aligned safe baseline in opposite corners above the peripheral MGRS/GSD/time telemetry, leaving both that text and the lower-center instrument cluster readable. They collapse independently to slim tabs without stopping live data updates. Narrow screens use separated top/bottom fallbacks. Empty-space globe clicks are inert while cockpit owns the camera; `Escape` or `EXIT COCKPIT` explicitly exits and restores the same tracked entity and standard follow camera. Unknown feeds remain unknown, selection loss still exits safely without inventing a replacement track, and the cockpit never presents the summary as threat scoring or an all-clear. This is a desktop first-person presentation, not a WebXR session.
 - **Cockpit left-panel clearance:** the Cockpit Contact card and peripheral HUD participate in the adaptive left accordion's live obstacle measurements, including live viewport-height changes. Expanding Layers or Authoring keeps the active panel in the available upper-left corridor with internal scrolling; it does not cover the Contact card, lower Cockpit controls, or Cesium credit line. Outside Cockpit the hidden card does not alter the normal corridor.
 - **Cockpit Context scope:** the 250 km radius applies to the air/sea proximity cohorts. Installation counts come only from the currently loaded viewport and are labeled `CURRENT VIEWPORT ONLY` in the cockpit as well as the normal Context panel; neither surface presents them as a complete 250 km installation survey.
@@ -9420,7 +9424,7 @@ After the initial broadside launch profile, the ascent chase camera stays in a r
 During orbit replay, the camera continues following the selected vehicle but eases its look-at target down toward the vehicle's sub-satellite globe anchor. The range expands when necessary for high-altitude missions, keeping both Earth and the tracked label visible through the full revolution. The active replay clock clamps at the final orbital sample rather than wrapping to ascent progress zero; replay completion therefore leaves the final globe/orbit framing in place and does not return to the launch site.
 
 Reconstructed mission orbits use a small downrange launch-to-insertion arc, so their estimated ground track is not artificially drawn directly over the launch pad in top-down views. The ascent remains connected to the ring at its selected insertion point.
-Replay transport uses one Play/Pause toggle plus Cancel. During ascent only the active thrust ring is visible; stage-recovery handoff uses a pulsing dot.
+Replay transport uses one Play/Pause toggle plus Cancel. During ascent only the active thrust ring is visible.
 
 ## Tooling Snapshot
 

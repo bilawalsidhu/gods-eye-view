@@ -243,7 +243,7 @@ export function renderMarkdown(summary, { title = 'GEV voice-routing benchmark',
  * both graded against the current tool surface.
  */
 export function renderComparison(before, after, { beforeLabel = 'before', afterLabel = 'after' } = {}) {
-  const out = ['## Before → after', '', `Before = ${beforeLabel}; after = ${afterLabel}. Core accuracy = tool + all argument checks (full call). Coverage OK % = correct, or an honest refusal where the tools of that build cannot do it. HC = hallucinated-capability count. p50 = send → tool call (text). Prompt tokens = mean input tokens per model request (cloud: as billed, before cache discounts; local: the cold full-prompt count).`, ''];
+  const out = ['## Before → after', '', `Before = ${beforeLabel}; after = ${afterLabel}. Core accuracy = tool + all argument checks (full call). Coverage OK % = correct, or an honest refusal where the current tools cannot do it (both runs regraded with the current rubric). HC = hallucinated-capability count. p50 = send → tool call (text). Prompt tokens = mean input tokens per model request (cloud: as billed, before cache discounts; local: the cold full-prompt count).`, ''];
   out.push('| model | core full-call | coverage OK % | HC | dialogue turn-2 | capability full-call (after) | p50 → tool call | prompt tokens |');
   out.push('|---|---|---|---|---|---|---|---|');
   const hc = (block) => (block?.n ? block.counts['hallucinated-capability'] : null);

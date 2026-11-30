@@ -94,9 +94,9 @@ only the main file. Exports, runtimes and new groups belong in the main file.
 
 The one exact standalone-import exception is `server/providers/local.js` to
 `server/standalone/key-setup.js`. It does not authorize new compatibility
-back-edges. Voice actions use plain `src/data/feedState.js`, not the manager
-facade. Settings filesystem hardening belongs in
-`server/standalone/key-setup-hardening.mjs`; its settings policy is unchanged.
+back-edges. Voice actions use plain `src/data/feedState.js`. Settings
+filesystem hardening belongs in `server/standalone/key-setup-hardening.mjs`; its
+settings policy is unchanged.
 Test modules and the Node-only allocation benchmark are outside browser runtime.
 
 ## Build and standalone server configuration
@@ -621,11 +621,12 @@ remains the manager's responsibility; classification also observes application
 abort when startup has not reached registration. Scene engines remain page-owned,
 so this change does not introduce multiple simultaneous viewers.
 
-Direct `src/data` compatibility entries retain their old defaults and testing
-exports. Browser regression probes use the registered instance's testing surface
-to avoid accidentally inspecting an unused compatibility instance. Existing source
-setters apply only to compatibility instances; the normal application supplies
-its sources at construction.
+Direct `src/data` compatibility entries retain their old defaults. Some, such as
+`src/data/aisLiveVessels.js`, no longer re-export testing helpers; their tests
+read the instance's `testing` surface. Browser regression probes use the
+registered instance's testing surface to avoid accidentally inspecting an unused
+compatibility instance. Existing source setters apply only to compatibility
+instances; the normal application supplies its sources at construction.
 
 ### Application operations
 
@@ -661,9 +662,11 @@ build, including unused imports.
 
 `app/layerPresentation` mounts the toggle panel and turns lifecycle activity into
 render requests and detection invalidation. It owns hidden-panel refresh and
-listener cleanup. Application data assembly constructs both owners explicitly;
-`data/manager` is the compatibility facade for direct callers. The ordinary
-state subscriptions retain their existing event contract.
+listener cleanup. Application data assembly constructs both owners explicitly
+(`src/app/data.js`): a `LayerLifecycle` from `data/lifecycle`, and a
+`LayerPresentation` attached to it for the panel. Tests build the same pair
+through `src/testSupport/dataLayerManager.mjs`. The ordinary state
+subscriptions retain their existing event contract.
 
 ## UI state owners
 

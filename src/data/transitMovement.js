@@ -199,7 +199,7 @@ export const PLACED_WAKE_MS = 1000;
 
 /**
  * Advance a vehicle's playback to now. With a host-supplied placement
- * (`entry.placement`, ../../data/placementProvider.js) that places it, it is
+ * (`entry.placement`, ./placementProvider.js) that places it, it is
  * drawn there, its course and speed the placement's (`entry.placed`); the
  * playback's own phase, motion and segment stand. `entry.placedMoving` says
  * whether the placed position changed since the placement was last asked at

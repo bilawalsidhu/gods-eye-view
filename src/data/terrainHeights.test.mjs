@@ -1,7 +1,6 @@
-// src/data/terrainHeights.test.mjs — batched, cached client terrain-height
-// resolver.
+// Batched, cached client terrain-height resolver.
 //
-// Locks the module's public interface (Task 5/6 call it verbatim):
+// Locks the module's public interface:
 //   resolveEllipsoidalGround(coords: [{lat, lon, sourceOrthometricM?}])
 //     : Promise<Array<{ellipsoid:number, source:'reearth'|'geoid-fallback'}>>
 //   cachedEllipsoidalGround(lat, lon): number|null

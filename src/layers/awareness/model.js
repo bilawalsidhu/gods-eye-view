@@ -25,14 +25,10 @@ export function contextTargetFlyToAllowed(
 }
 
 /**
- * Refresh cadence for the Contacts direction arrows and card readouts.
- *
- * A MOVING camera earns the snappy cadence; a parked one keeps the cheap 750 ms
- * one. This is safe for requestRenderMode because the cadence is applied inside
- * `scene.preRender`: a faster interval can only ever consume frames the camera
- * movement is ALREADY forcing. A parked scene renders no frames at all, so no
- * extra refresh happens and no timer is introduced — the render governor and
- * the idle-leak fix both depend on parked staying quiet.
+ * Refresh cadence for the Contacts direction arrows and card readouts: the
+ * motion cadence while the camera moves, the parked one otherwise. The cadence
+ * is applied in `scene.preRender`, so a faster interval only uses frames camera
+ * motion already forces; a parked scene renders nothing and must stay quiet.
  * @param {boolean} cameraMoving Whether the camera pose changed since the last frame.
  * @returns {number} Minimum ms between refreshes.
  */
@@ -45,13 +41,9 @@ export function awarenessRefreshIntervalMs(cameraMoving) {
  * Decide, for one rendered frame, whether the view counts as MOVING and whether
  * the Contacts readout may refresh.
  *
- * Motion is HYSTERETIC. The pose signature is quantized (~10 m / ~0.06°), so a
- * slow drag crosses a bin only every few frames: treating a single unchanged
- * frame as "parked" made every crossing look like a motion-end and refreshed at
- * nearly display rate. Motion therefore ends only after the pose has been
- * unchanged for AWARENESS_MOTION_SETTLE_MS, and the motion cadence is a HARD
- * floor in every state — no bin-crossing pattern, and no motion-end settle, can
- * refresh faster than AWARENESS_MOTION_REFRESH_MS.
+ * The pose signature is quantized (~10 m / ~0.06°), so motion ends only after
+ * the pose has been unchanged for AWARENESS_MOTION_SETTLE_MS, and
+ * AWARENESS_MOTION_REFRESH_MS is a hard floor in every state.
  *
  * @param {object} input
  * @param {number} input.nowMs This frame's clock.
@@ -120,17 +112,14 @@ export function awarenessRefreshRequired({
 }
 
 /**
- * The per-layer counts the Contacts panel is showing, as one flat block.
- *
- * The analyst quotes these counts so the spoken and shown numbers agree.
- *
- * Derived from the same snapshot the panel renders (`cohort.summary.count` via
- * `buildAwarenessContextSnapshot`), so the two cannot drift apart. A cohort
- * whose feed cannot answer reports 'unknown' rather than a misleading zero.
+ * The counts the Contacts panel shows, read from the same snapshot
+ * (`buildAwarenessContextSnapshot`), so what the analyst says matches the
+ * panel. A cohort whose feed cannot answer is 'unknown', not 0.
  * @param {object|null} snapshot `getContextSnapshot()` result.
  * @returns {{centeredOn: string|null, radiusKm: number|null, aircraft: number|string,
- *   flights: number|string, military: number|string, vessels: number|string}|null}
- *   Panel-equivalent counts.
+ *   flights: number|string, military: number|string, vessels: number|string,
+ *   complete: boolean}|null} Panel-equivalent counts; `complete` is false when an
+ *   aircraft cohort is unknown or capped.
  */
 
 export function contactsWindowFromSnapshot(snapshot) {

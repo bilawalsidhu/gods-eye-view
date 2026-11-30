@@ -136,7 +136,8 @@ export function createMilitaryRegistry({ source, now = Date.now } = {}) {
         throw new TypeError('Expected aircraft identities');
       registerMilitaryIcaos(ids);
     } catch {
-      // Keep the existing classification through source outages.
+      // Keep the existing classification through source outages and for a source
+      // without getIdentities.
     } finally {
       if (lifetime === owner) _polling = false;
     }

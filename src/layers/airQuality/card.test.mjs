@@ -1733,7 +1733,6 @@ test('a successful empty OpenAQ viewport is not reported stale', async () => {
   const stats = layer.getStats();
   assert.equal(stats.count, 0);
   assert.notEqual(stats.lastUpdate, null);
-  // Now: stale true and layerFeedState 'stale' (Layers row, HUD, voice provenance).
   assert.equal(stats.stale, false);
   assert.notEqual(layerFeedState(stats), 'stale');
 });

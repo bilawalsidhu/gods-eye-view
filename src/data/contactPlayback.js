@@ -10,9 +10,9 @@ export const FIX_FLAGS = Object.freeze({
 });
 
 /**
- * Consecutive out-of-order refusals after which the history is reset to the
- * incoming fix. A feed whose clock was corrected backwards would otherwise be
- * refused until real time caught up with its old mistake.
+ * Consecutive out-of-order fixes that reset the history: the earlier ones are
+ * refused, the last is accepted and starts it afresh. Without this, a feed
+ * whose clock stepped back would be refused until real time caught up.
  */
 export const ORDER_REJECTS_BEFORE_RESET = 3;
 

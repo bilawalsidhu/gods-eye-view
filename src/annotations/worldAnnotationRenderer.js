@@ -13,11 +13,8 @@ import { heightsOf } from '../queries/heights.js';
  * depth, and are occluded by the photoreal buildings the way a real marker
  * would be.
  *
- * IMPORTANT — drawing on Google Photorealistic 3D Tiles:
- *   The globe is hidden, so there is no terrain to clamp to. Ground geometry
- *   (areas, routes) is draped onto the photoreal tiles and the terrain alike
- *   (`clampTo: 'both'`). This keeps marks sitting ON the world instead of
- *   buried at sea level.
+ * Ground geometry (areas, routes) drapes onto 3D tiles and terrain alike
+ * (`clampTo: 'both'`), so marks sit on the surface, not at sea level.
  *
  * Fades follow the mark's alpha: the engine calls `sync` as it changes, and
  * each mark's items take their new colours where they are. Pulsing fills

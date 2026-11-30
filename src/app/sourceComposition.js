@@ -12,6 +12,9 @@ export const CATALOG_SOURCE_CONTRACTS = Object.freeze({
     ['searchHls', 'getThumbnail', 'getTileTemplate'],
   ),
   flights: contract(['flights'], ['getSnapshot']),
+  // Optional `getIdentities`: the military registry's background refresh
+  // (src/layers/aircraft/classification.js) needs it; without it the registry
+  // keeps its current classification.
   military: contract(['military'], ['getSnapshot']),
   vessels: contract(['ais-live-vessels'], ['getSnapshot']),
   cctv: contract(
