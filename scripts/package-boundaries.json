@@ -8487,6 +8487,7 @@
       "src/data/analystRecordLimit.js",
       "src/data/ageFormat.js",
       "src/layers/perimeters/index.js",
+      "src/geoDistance.js",
       "src/render/color.js",
       "src/geo/ellipsoid.js",
       "src/render/rendererOf.js",
