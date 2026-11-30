@@ -62,6 +62,25 @@ function heldThrough(history, fixes) {
 }
 
 /**
+ * Whether a timeline fix's height is invented, so a trail keeps no position
+ * for it. A fix on the ground has none of its own to invent: the trail
+ * stands it on the floor. While the record is on the ground its render
+ * height is the ground's, so a fix in the air is placed only by its own
+ * barometric change from the record's, and a fix whose ground state is not
+ * said is not placed at all. Otherwise as the record's height.
+ * @param {{onGround?: boolean, altitudeM: number|null}} fix
+ * @param {number|null} baroM The record's barometric altitude.
+ * @param {{renderAltitudeInvented?: boolean, onGround?: boolean}} meta
+ * @returns {boolean}
+ */
+function timelineHeightInvented(fix, baroM, meta) {
+  if (fix.onGround === true) return false;
+  if (meta.onGround === true)
+    return fix.onGround !== false || baroM === null || fix.altitudeM === null;
+  return meta.renderAltitudeInvented === true;
+}
+
+/**
  * An aircraft's motion history with the fixes its record carries at a time
  * (`observation.fixes`, see src/time/timelineFixes.js) merged in, so the
  * layer places it on its own track at any time they span; null when the
@@ -71,7 +90,8 @@ function heldThrough(history, fixes) {
  * marked `timeline`.
  * @param {object[]|undefined} history The contact's history entries.
  * @param {object} observation The record, with `fixes` and `baroAltitudeM`.
- * @param {{renderAltitudeM: number, renderAltitudeInvented?: boolean}} meta
+ * @param {{renderAltitudeM: number, renderAltitudeInvented?: boolean,
+ *   onGround?: boolean}} meta
  * @param {number|null} velocity The record's ground speed (m/s).
  * @param {number} centreMs The snapshot's time: the fixes kept are nearest it.
  * @returns {object[]|null}
@@ -98,7 +118,7 @@ export function mergeAircraftTimelineFixes(
       index + 1 < fixes.length
         ? courseBetween(fix, fixes[index + 1])
         : courseBetween(fixes[index - 1], fix);
-    return {
+    const entry = {
       time: julianFromEpochMs(fix.atMs),
       epochMs: fix.atMs,
       position: fromDegrees(
@@ -111,9 +131,13 @@ export function mergeAircraftTimelineFixes(
       velocity,
       // No reported track per fix: the course is read from the fixes.
       track: course ?? undefined,
-      inventedHeight: meta.renderAltitudeInvented === true,
+      inventedHeight: timelineHeightInvented(fix, baroM, meta),
       timeline: true,
     };
+    // The fix's own ground state, where it says: a trail stands a fix on the
+    // ground on the floor, whatever the record is doing now.
+    if (typeof fix.onGround === 'boolean') entry.onGround = fix.onGround;
+    return entry;
   });
   return mergeTimelineRuns(
     history ?? [],

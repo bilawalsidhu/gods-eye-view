@@ -13,4 +13,8 @@
   of at the height the aircraft is drawn at (a stand-in at sea level or a
   neighbouring spot's ground), and are left out while that floor is unknown,
   as is the line to an aircraft on the ground; a floor that arrives later,
-  or new surface readings, redraw the trail on it (samehkhamis).
+  or new surface readings, redraw the trail on it. Following the world
+  clock, each fix a snapshot carries says whether it was on the ground
+  (`onGround`), and the trail stands it on the ground by that, not by what
+  the aircraft is doing now, so a trail across a landing or a take-off keeps
+  the approach and the climb in the air (samehkhamis).

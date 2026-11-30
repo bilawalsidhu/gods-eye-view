@@ -180,7 +180,8 @@ export function createFlightSnapshotRenderer({
               entry.epochMs,
               {
                 nullAltitude: entry.inventedHeight,
-                onGround: meta.onGround === true,
+                // The fix's own ground state, never the record's now.
+                onGround: entry.onGround,
                 track: entry.track,
               },
             );
