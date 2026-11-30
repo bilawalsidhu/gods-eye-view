@@ -536,7 +536,10 @@ test('GERMAN: an existing untracked military icon repaints each poll without los
     rendering: parts.rendering,
     motion: parts.motion,
     icons,
-    tracking: {},
+    tracking: {
+      _floorBatch: (points) => ({ warm: points, mesh: points }),
+      _refloorTrail: () => false,
+    },
     queries: {},
   });
   for (const [emergency, red] of [
