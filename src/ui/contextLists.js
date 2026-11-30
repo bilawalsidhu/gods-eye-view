@@ -19,6 +19,7 @@ export const WEATHER_PANEL_LAYER_IDS = Object.freeze([
   'weather-radar',
   'weather-satellite',
   'weather-lightning',
+  'weather-aurora',
   'weather-cyclones',
 ]);
 
