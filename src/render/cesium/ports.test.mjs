@@ -15,9 +15,12 @@ test('capabilities follow what the scene supports', () => {
     'pointVisibility',
     'followAutodetect',
     'cameraChangeThreshold',
+    'holdChanges',
     'columns',
     'motionSegments',
     'courseGlide',
+    'viewSheets',
+    'iconTrueSize',
     'cluster',
     'styles',
     'bloom',
@@ -32,7 +35,6 @@ test('capabilities follow what the scene supports', () => {
     'imageryDecoded',
     'surfaceIdentity',
     'surfaceShading',
-    'vectorBase',
   ];
   const globe = { show: true };
   const draw = [
@@ -43,6 +45,7 @@ test('capabilities follow what the scene supports', () => {
     'quads',
     'meshes',
     'fields',
+    'lineBreaks',
   ];
   assert.deepEqual(cesiumCapabilities({}), [...draw, ...effects]);
   // A scene with a globe reads its visibility back.

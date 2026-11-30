@@ -42,7 +42,7 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // omit top-level anyOf (OpenAI rejects it). Contacts list routing preserves
     // requested radius and center authority in descriptions only.
     // Street Level and GNSS extend the manifest; tracked and analyst aircraft describe broadcasts.
-    // Air quality (ECCC AQHI) extends the manifest.
+    // Air quality includes each station's value, pollutant, averaging period, kind and method note.
     // Globe rotation adds one motion; visual keyhole fit and explicit
     // reset guidance/defaults update only move_camera and mode descriptions.
     // S2 GhostMaps extends the generated layer enums.
@@ -56,6 +56,11 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // area scopes and the osm-places layer; natural-region candidates and the
     // tightened area tool wording follow review.
     // control_cockpit states the own-layer entry rule (Contacts not required).
+    // Contacts leaves the set_context_mode enum and description: Context's
+    // Nearby view replaced it.
+    // Retired Radio/CCTV panel ids say they open Context; control_cctv's
+    // next/prev walk Context's Cameras list by view centre, and focus is
+    // the card's Fly to.
     // move_camera tilt takes an optional pitchDeg angle, described as
     // absolute with its -45 default, with steps sent as a direction.
     // show_street_level (map, source, photo) adds one tool.
@@ -63,7 +68,18 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // The Cyber HUD layout leaves set_hud's layout enum (its sonar is a
     // visual style; set_cyber_sonar is excluded above).
     // The Space Missions panel adds one panel target.
-    '09abe70ef3a1fc4320e25cff997dd3b04db7e78ff31b8530e17bbbbb8156b4c6',
+    // Fire Perimeters queries add lastGrowthTime.
+    // Re-derived: the retired Weather, Recent Imagery and Space Missions
+    // panel ids stay in set_panel_open's enum as aliases, described as
+    // opening Context on their list.
+    // set_panel_open says space-missions turns the layer on.
+    // Street Level keeps its voice target for the photo card and layer row.
+    // Nearby clears the selected card; ordinary Open Context preserves it.
+    // set_context_mode says Space Missions turns its layer on and shows its
+    // list, and off turns it off.
+    // Camera settings has its own panel target for the selected camera.
+    // Name the Space Missions layer and its list in the panel instructions.
+    '9fc06f16336ddcbc04f43f11d569e235a0ed49baac8210c1b12ae0c5fca87c4f',
   );
 });
 
@@ -172,6 +188,14 @@ test('all legacy action arguments are byte-identical after removing the delibera
   delete property('set_layer_visibility').layerId.enum;
   delete property('show_data_layers_menu').layerId.enum;
   delete property('get_entity_context').layerId.enum;
+  // The dock's Location and Visual Presets trays are gone, and their panel
+  // ids with them.
+  property('set_panel_open').panelId.enum.splice(
+    1,
+    0,
+    'location-bar',
+    'control-panel',
+  );
   delete property('analyst_query').layers.items.enum;
   // Earth-centered rotation is additive; local camera yaw keeps its contract.
   const motion = property('move_camera').motion;
@@ -187,9 +211,11 @@ test('all legacy action arguments are byte-identical after removing the delibera
   // Tilt to an angle is additive.
   delete property('move_camera').pitchDeg;
   const panels = property('set_panel_open').panelId;
+  assert.ok(panels.enum.includes('camera-settings'));
   panels.enum = panels.enum.filter(
     (id) =>
       ![
+        'camera-settings',
         'weather-panel',
         'recent-imagery-panel',
         'voice-settings',
@@ -197,6 +223,7 @@ test('all legacy action arguments are byte-identical after removing the delibera
         'provider-settings',
         'utilities-panel',
         'space-missions-panel',
+        'street-level-panel',
       ].includes(id),
   );
   for (const tool of legacy) {
@@ -247,6 +274,22 @@ test('all legacy action arguments are byte-identical after removing the delibera
     'noir',
   ]);
   visualStyle.enum = [...visualStyle.enum, 'snow'];
+  // Contacts is retired from set_context_mode; restore it for the legacy pin.
+  const contextMode = legacy.find((tool) => tool.name === 'set_context_mode')
+    .parameters.properties.mode;
+  assert.deepEqual(contextMode.enum, [
+    'off',
+    'nearby',
+    'space-missions',
+    'missions',
+  ]);
+  contextMode.enum = [
+    'off',
+    'contacts',
+    'flights',
+    'space-missions',
+    'missions',
+  ];
   // Derived by applying the same removals to the 4b56d0e9 actionSchemas.
   assert.equal(
     createHash('sha256').update(JSON.stringify(legacy)).digest('hex'),

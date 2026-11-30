@@ -1,9 +1,12 @@
-import { cameraOf, findFrame } from '../../render/rendererOf.js';
-import { followedOf } from '../../data/followed.js';
-import { approxDistanceKm as _approxDistanceKm } from './recordPolicy.js';
+import { findCamera, findFrame } from '../../render/rendererOf.js';
 import { displayedKinematics } from '../../data/motionModel.js';
 import { toLonLatH } from '../../geo/ellipsoid.js';
-import { clone, distance as distanceBetween, vec } from '../../geo/vector.js';
+import {
+  clone,
+  distance as distanceBetween,
+  vec,
+  Vec3,
+} from '../../geo/vector.js';
 import { isExplicitLayerStateOrigin } from '../../data/layerState.js';
 import { modelVisualAnchor } from '../../data/modelVisualAnchor.js';
 import {
@@ -22,6 +25,16 @@ import {
 } from './policy.js';
 import { emergencyBroadcastPhrase } from '../../data/aircraftEmergency.js';
 import { locateOnTrack } from '../../data/locate.js';
+import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+
+/** The feed query around the camera's ground point, or {} with none. */
+export function flightQuery(viewer) {
+  const pose = viewer ? findCamera(viewer)?.pose() : null;
+  // An eye at the earth's centre has no ground point: the pose gives NaN.
+  return pose && Number.isFinite(pose.lat) && Number.isFinite(pose.lon)
+    ? { latitude: pose.lat, longitude: pose.lon }
+    : {};
+}
 
 export function createQueries({
   flightState,
@@ -62,15 +75,9 @@ export function createQueries({
   function _likelyLanded(icao24) {
     const info = flightState.records.data.get(icao24);
     if (!info) return false;
-    // Round 7 (owner: "fewer planes than OpenSky's own map" + "parked planes
-    // never heal"): the fast cull only applies to contacts that were AIRBORNE
-    // this session — its original target, the post-LANDING ghost. OpenSky's
-    // ground coverage flaps constantly, so fast-culling every grounded contact
-    // put parked planes in an evict/re-enter churn: each re-entry was a
-    // brand-new contact with cold floor state (geoid-height first poll), so
-    // the apron looked half-empty AND perpetually sunken. First-seen-grounded
-    // contacts now ride the normal MISSING_POLL_LIMIT grace and keep their
-    // identity (and warmed floors) across feed flaps.
+    // Fast-cull only contacts seen airborne this session. A contact first seen grounded
+    // rides the normal MISSING_POLL_LIMIT grace and keeps its identity and warmed floors
+    // across ground-coverage flaps.
     if (info.wasAirborne !== true) return false;
     // Was airborne, then grounded, then VANISHED from the poll — landed ghost.
     if (info.onGround) return true;
@@ -243,7 +250,8 @@ export function createQueries({
    * @returns {{id: string, icao24: string, callsign: string|null, lat: number|null,
    *   lon: number|null, altitudeM: number|null, speedMps: number|null,
    *   heading: number|null, verticalRateMps: number|null, onGround: boolean,
-   *   military: boolean, aircraftClass: string|null, originCountry: string|null,
+   *   military: boolean, aircraftClass: string|null, transmitter: boolean,
+   *   stationType: string|null, originCountry: string|null,
    *   operator: string|null, squawk: string|null, emergency: boolean,
    *   emergencyKind: string|null, emergencySource: 'squawk'|'ads-b'|null,
    *   emergencyBroadcast: string|null, lastContactAtMs: number|null, routeOrigin: string|null,
@@ -295,6 +303,9 @@ export function createQueries({
       // What picks its fleet model, for the context card's turning model.
       typeCode: text(info?.typeCode),
       category: info?.category ?? null,
+      // What draws it as a fixed station whatever its type, for the card's model.
+      transmitter: info?.transmitter === true,
+      stationType: text(info?.stationType),
       originCountry: text(info?.originCountry),
       operator: text(info?.airline),
       squawk: text(info?.squawk),
@@ -308,6 +319,8 @@ export function createQueries({
       // when the Mode A code names the status, 'ads-b' for the readsb field.
       emergencySource: text(info?.emergency?.source),
       emergencyBroadcast: emergencyBroadcastPhrase(info?.emergency),
+      // Its position is in doubt (records.js): the card says so and withholds it.
+      ...(info?.positionUnconfirmed === true && { positionUnconfirmed: true }),
       // Latest known general aircraft-message contact, retained if a poll
       // has no time. This is not the receipt time of the current status.
       lastContactAtMs: num(info?.lastContactEpochMs),
@@ -354,6 +367,8 @@ export function createQueries({
      * The TRACKED contact follows the same rule (`_trackedModelRegimeActive`), so selecting
      * a contact never turns its icon into a model or its model into an icon.
      * `models3dMode` is 'proximity' (cap MODEL_MAX) or 'all' (cap MODEL_MAX_ALL); both use the 3 km radius.
+     * `airliners`, `regional`, `bizjets`, `light`, `helicopters`, `ground` and `other`
+     * show or hide a category (categories.js).
      * @param {{models3d?: boolean, models3dMode?: 'proximity'|'all', selectedFlightsTrackingId?: string|null}} params
      */
     setParams(params = {}, { origin = 'programmatic' } = {}) {
@@ -398,10 +413,12 @@ export function createQueries({
         // own conversions, so this never touches the ordinary fleet.
         parts.tracking._refreshTr3bForStyle();
       }
+      parts.categories.setCategories(params);
       if (Object.hasOwn(params, 'selectedFlightsTrackingId')) {
         const requested = _normalizeTrackedIcao(
           params.selectedFlightsTrackingId,
         );
+        const previousPending = flightState._pendingTrackingRestore?.id ?? null;
         if (requested === flightState._trackedIcao) {
           flightState._pendingTrackingRestore = null;
         } else if (requested === null) {
@@ -419,6 +436,13 @@ export function createQueries({
             parts.tracking._clearTracking(false, { origin });
           parts.tracking._applyPendingTrackingRestore();
         }
+        // A target it no longer waits for may be in a hidden category.
+        if (
+          previousPending &&
+          previousPending !== flightState._pendingTrackingRestore?.id &&
+          previousPending !== flightState._trackedIcao
+        )
+          parts.categories.refilter(previousPending);
       }
       return true;
     },
@@ -429,7 +453,13 @@ export function createQueries({
         models3dMode: flightState._models3dMode,
         irBoost: flightState._irBoost,
         selectedFlightsTrackingId: flightState._trackedIcao,
+        ...flightState._categories,
       };
+    },
+
+    /** The row's category chips (categories.js). */
+    getRowControls() {
+      return parts.categories.rowControls();
     },
 
     /**
@@ -456,7 +486,12 @@ export function createQueries({
      */
     getDetectableObjects(options = {}) {
       const icons = flightState._icons;
-      if (!icons || !icons.show) return [];
+      // Read on every detection paint: one result array, the icons' kept id
+      // list, and each contact's own object and position vectors, so a paint
+      // allocates nothing here. The result is valid until the next call.
+      const result = (flightState._detectionResult ??= []);
+      result.length = 0;
+      if (!icons || !icons.show) return result;
       // Compute a stride that evenly samples the icon rows.
       // seed shifts the starting offset so successive calls can sample
       // different aircraft without reordering the rows.
@@ -469,8 +504,7 @@ export function createQueries({
       const occluder = parts.icons._occluder();
       const t = parts.icons._displayMs();
 
-      const result = [];
-      const ids = icons.ids();
+      const ids = icons.idList ? icons.idList() : icons.ids();
       /** One camera and viewport for every model's drawn scale. */
       let view = null;
       for (let i = start; i < ids.length; i += stride) {
@@ -495,8 +529,8 @@ export function createQueries({
           object = {
             sourceId: icao24,
             type: 'AIR',
-            _weldPos: vec(),
-            _iconPos: vec(),
+            _weldPos: new Vec3(),
+            _iconPos: new Vec3(),
           };
           flightState._detectionObjects.set(icao24, object);
         }
@@ -521,7 +555,7 @@ export function createQueries({
                   spec,
                   (view ??= parts.rendering._drawnScaleView()),
                 ),
-                object._weldPos || (object._weldPos = vec()),
+                object._weldPos || (object._weldPos = new Vec3()),
               )
             : icons.position(icao24, t, object._iconPos);
         // An icon past the horizon is not drawn, so it is not detectable.
@@ -626,9 +660,7 @@ export function createQueries({
       const t = parts.icons._displayMs();
       const scratch = flightState._scratchNearbyPos;
 
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 50;
+      const limit = analystRecordLimit(maxCount, { fallback: 50, min: 1 });
       const maxRange =
         Number.isFinite(range) && range > 0 ? range : Number.POSITIVE_INFINITY;
 
@@ -667,8 +699,8 @@ export function createQueries({
           position: pos,
           distance,
           // Filter surface: the cockpit next/previous path matches on THIS field
-          // (militaryAwareness.aircraftClassMatchesFilter), so a converted contact
-          // has to report the class it renders as or a `tr3b` filter skips it.
+          // (aircraftClassMatches), so a converted contact has to report the
+          // class it renders as or a `tr3b` filter skips it.
           aircraftClass: tr3bAircraftClass(
             icao24,
             String(info?.klass || '')
@@ -717,9 +749,7 @@ export function createQueries({
     getAllPositions(maxCount = 500) {
       const icons = flightState._icons;
       if (!icons || icons.count === 0) return [];
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 500;
+      const limit = analystRecordLimit(maxCount, { fallback: 500, min: 1 });
       const t = parts.icons._displayMs();
 
       const result = [];
@@ -765,9 +795,7 @@ export function createQueries({
     getAnalystRecords(maxCount = 2000) {
       if (!flightState._icons?.show || flightState.records.data.size === 0)
         return [];
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 2000;
+      const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
       const result = [];
       for (const [icao24, info] of flightState.records.data) {
         const routeOk =
@@ -836,6 +864,32 @@ export function createQueries({
     },
 
     /**
+     * Select an aircraft by ICAO24 address as a click on it does: selected
+     * with its trail and card, centred once, not followed
+     * (src/data/clickSelect.js). A click on the selected one centres it
+     * again, unless the camera follows it.
+     * @param {string} icao24
+     * @param {{origin?: string, center?: boolean}} [options] `center: false`
+     *   selects it and leaves the camera to the caller (a pick from a list
+     *   frames it).
+     * @returns {boolean} True if the aircraft exists and was selected.
+     */
+    pickById(icao24, { origin = 'user', center = true } = {}) {
+      if (!icao24) return false;
+      let id = String(icao24).trim();
+      if (!flightState._icons?.has(id)) id = id.toLowerCase();
+      if (!flightState._icons?.has(id)) return false;
+      parts.tracking._cancelPendingTrackingRestore();
+      if (flightState._trackedIcao === id) {
+        if (center && !parts.tracking._trackedIsFollowed())
+          parts.tracking._centerTracked();
+        return true;
+      }
+      parts.tracking._trackFlight(id, { origin, follow: false, center });
+      return flightState._trackedIcao === id;
+    },
+
+    /**
      * Start camera-tracking an aircraft by ICAO24 address.
      * @param {string} icao24 - ICAO 24-bit transponder address.
      * @returns {boolean} True if the aircraft exists and tracking started.
@@ -847,10 +901,32 @@ export function createQueries({
       if (!flightState._icons?.has(id)) return false;
       if (parts.tracking._isExplicitTrackingOrigin(origin))
         parts.tracking._cancelPendingTrackingRestore();
-      if (flightState._trackedIcao === id)
+      if (flightState._trackedIcao === id) {
+        // Selected by a click, which does not follow: following is asked
+        // for now.
+        if (!parts.tracking._trackedIsFollowed())
+          parts.tracking._followTracked();
         return parts.tracking._publishTrackedSelection(id, origin);
+      }
       parts.tracking._trackFlight(id, { origin });
       return true;
+    },
+
+    /** Hold a share link's target drawable through the refresh that looks for it. */
+    prepareTrackingRestoreTarget(icao24) {
+      const id = _normalizeTrackedIcao(icao24);
+      const previous = flightState._restoreCandidate;
+      flightState._restoreCandidate = id;
+      // The target it replaces goes now when its category is hidden.
+      if (previous && previous !== id) parts.categories.refilter(previous);
+    },
+
+    /** Let go of a held share target; it goes when its category is hidden. */
+    releaseTrackingRestoreTarget(icao24) {
+      const id = _normalizeTrackedIcao(icao24);
+      if (!id || flightState._restoreCandidate !== id) return;
+      flightState._restoreCandidate = null;
+      parts.categories.refilter(id);
     },
 
     /** Resolve a shared Follow target only against the latest accepted refresh. */
@@ -915,15 +991,11 @@ export function createQueries({
         return false;
       let id = String(icao24).trim();
       if (!flightState._icons?.has(id)) id = id.toLowerCase();
-      if (
-        id !== flightState._trackedIcao ||
-        followedOf(flightState._viewer) !== flightState._followTarget
-      )
+      if (id !== flightState._trackedIcao || !flightState._followTarget)
         return false;
-      // Following the same target again frames it afresh.
-      const camera = cameraOf(flightState._viewer);
-      camera.cancelFlight();
-      camera.follow(flightState._followTarget);
+      // Following the same target again frames it afresh; one a click
+      // selected (not followed) is followed from here.
+      parts.tracking._followTracked();
       parts.tracking._publishTrackedSelection(id, origin);
       return true;
     },
@@ -1051,7 +1123,6 @@ export function createQueries({
   };
 
   return {
-    _approxDistanceKm,
     _likelyLanded,
     _toCleanText,
     _contactLabel,

@@ -2,9 +2,15 @@
  * Fleet contacts as the Flights and Vessels layers draw them (`index.js`):
  * the fleet model set and its loader, model and size resolution, the
  * icon-to-model handover distances, model lighting and tint, part-state
- * drivers and vessel hull sprites.
+ * drivers, vessel hull sprites, and the view sheets aircraft, transit
+ * vehicles and satellites draw from on a renderer with `viewSheets`.
  */
-import type { Color, ModelPartState } from '../render/contract/index';
+import type {
+  Color,
+  ModelPartState,
+  ViewRef,
+  ViewSheet,
+} from '../render/contract/index';
 import type { PartTable } from '../render/modelParts';
 
 /** A colour as `[r, g, b, a]`, 0..1. */
@@ -96,7 +102,10 @@ export interface FleetAircraft {
 /** What picks a vessel's model. */
 export interface FleetVessel {
   type?: string | number | null;
+  /** The broad type beside a detailed `type`. */
+  typeBroad?: string | null;
   mmsi?: string | number | null;
+  destination?: string | null;
   virtual?: boolean;
   length?: number | null;
   beam?: number | null;
@@ -273,17 +282,167 @@ export const VESSEL_SPRITE_PX: number;
 export function vesselSprite(kind: string): string;
 /** The buoy sprite of an aid to navigation, as an SVG data URI. */
 export function aidSprite(): string;
+/** The sprite of what is not a vessel, by its {@link NonVesselKind}. */
+export function nonVesselSprite(kind: NonVesselKind | string): string;
 
 export const VESSEL_KINDS: readonly string[];
 export const VESSEL_KIND_STYLES: Readonly<
   Record<string, { readonly css: string; readonly accent: string }>
 >;
-export function isAidToNavigation(vessel?: {
+/** What a vessel record names to be classed by. */
+export interface VesselIdentity {
   type?: string | number | null;
+  typeBroad?: string | null;
   mmsi?: string | number | null;
+  destination?: string | null;
   virtual?: boolean;
-}): boolean;
+}
+/** What a vessel record is when it is not a vessel. */
+export type NonVesselKind =
+  'aid' | 'station' | 'platform' | 'aircraft' | 'beacon';
+/** The functional categories a vessel layer shows or hides, in panel order. */
+export const VESSEL_CATEGORIES: readonly string[];
+/** Each category shown or not by default: every one shown. */
+export const DEFAULT_VESSEL_CATEGORY_VISIBILITY: Readonly<
+  Record<string, boolean>
+>;
+export function isAidToNavigation(vessel?: VesselIdentity): boolean;
+/** Whether a record is a vessel: not an aid, station, platform, aircraft or beacon. */
+export function isVessel(vessel?: VesselIdentity): boolean;
+export function nonVesselKind(vessel?: VesselIdentity): NonVesselKind | null;
+/** An MMSI as its nine digits, with the leading zeros a number lost. */
+export function normalizeMmsi(mmsi: string | number | null | undefined): string;
+/** The functional category of a vessel record, one of VESSEL_CATEGORIES. */
+export function vesselCategory(vessel?: VesselIdentity): string;
 export function normalizeVesselType(
   type: string | number | null | undefined,
 ): string;
 export function vesselKind(type: string | number | null | undefined): string;
+/** The hull shapes a vessel draws as (`vesselShape`). */
+export const VESSEL_SHAPES: readonly string[];
+/** The hull shape of a raw AIS type, one of `VESSEL_SHAPES`. */
+export function vesselShape(type: string | number | null | undefined): string;
+
+/** A draw port that can register a view sheet (`DrawPort.views`). */
+export interface ViewSheetPort {
+  views?(id: string, sheet: ViewSheet): void;
+}
+/** A view sheet as the layers register it: its id, layout and frame count. */
+export interface FleetViewSheet {
+  readonly id: string;
+  readonly sheet: Readonly<ViewSheet>;
+  readonly frames: number;
+  /** Each subject's first cell. */
+  readonly subjects: Readonly<Record<string, number>>;
+}
+/** A subject's view, with the flat glyph drawn until the sheet loads. */
+export type FleetViewRef = ViewRef & { fallback: string };
+
+/** The aircraft view sheet (`/sprites/aircraft-views.webp`). */
+export const AIRCRAFT_VIEWS: FleetViewSheet;
+/** The view of an aircraft icon kind (and a helicopter's rotor frame), or null for a kind the sheet has none of. */
+export function aircraftViewRef(
+  kind: string,
+  frame?: number,
+): FleetViewRef | null;
+/** World quad diameter (m) a kind's view is drawn at to match its 3D model, or 0. */
+export function aircraftViewQuadDiameterM(
+  kind: string | null | undefined,
+  modelSpec?: {
+    url?: string | null;
+    length?: number;
+    nativeRadiusM?: number;
+    scale?: number;
+  } | null,
+): number;
+/** Registers the aircraft sheet on a draw port once; whether icons there can draw views. */
+export function registerAircraftViews(
+  drawPort: ViewSheetPort | null,
+  capabilities?: ReadonlySet<string> | null,
+  resolveAsset?: (url: string) => string,
+): boolean;
+
+/** The transit view sheet (`/sprites/transit-views.webp`). */
+export const TRANSIT_VIEWS: FleetViewSheet;
+/** The models whose view is one car of the set its 3D model draws whole (metro to high-speed). */
+export const CAR_VIEW_MODELS: ReadonlySet<string>;
+/** World quad diameter (m) a model's view is drawn at to be its true size (one car for a set), or 0. */
+export function transitViewQuadDiameterM(
+  model: string | null | undefined,
+  lengthM?: number,
+): number;
+/** The view of a transit fleet model, or null for a model the sheet has no view of. */
+export function transitViewRef(
+  model: string | null | undefined,
+  fallback: string,
+): FleetViewRef | null;
+/** Registers the transit sheet on a draw port once; whether icons there can draw views. */
+export function registerTransitViews(
+  drawPort: ViewSheetPort | null,
+  capabilities?: ReadonlySet<string> | null,
+  resolveAsset?: (url: string) => string,
+): boolean;
+
+/** A satellite class's subject on the satellite view sheet. */
+export type SatelliteViewSubject =
+  | 'iss'
+  | 'tiangong'
+  | 'imaging'
+  | 'telecom'
+  | 'starlink'
+  | 'probes'
+  | 'debrisRB'
+  | 'debrisFrag';
+/** The satellite view sheet (`/sprites/satellite-views.webp`). */
+export const SATELLITE_VIEWS: FleetViewSheet & {
+  readonly fill: number;
+  readonly meta: Readonly<
+    Record<
+      SatelliteViewSubject,
+      Readonly<{
+        first: number;
+        spanM?: number;
+        radiusM?: number;
+        renderRadiusM?: number;
+      }>
+    >
+  >;
+};
+/** The subject a satellite draws, from what the layer knows of it. */
+export function satelliteViewSubject(satellite?: {
+  noradId?: number | null;
+  satelliteClass?: string | null;
+  name?: string | null;
+  satcat?: { objectType?: string | null } | null;
+}): SatelliteViewSubject;
+/** The view of a satellite subject, or null. */
+export function satelliteViewRef(subject: string): FleetViewRef | null;
+/** A subject's manifest entry (`first`, `spanM`, `radiusM`, `renderRadiusM`), or null. */
+export function satelliteViewMeta(
+  subject: string,
+): (typeof SATELLITE_VIEWS.meta)[SatelliteViewSubject] | null;
+/** Registers the satellite sheet on a draw port once; whether icons there can draw views. */
+export function registerSatelliteViews(
+  drawPort: ViewSheetPort | null,
+  capabilities?: ReadonlySet<string> | null,
+  resolveAsset?: (url: string) => string,
+): boolean;
+
+/** The vessel hull view sheet (`/sprites/vessel-views.webp`). */
+export const VESSEL_VIEWS: FleetViewSheet;
+/** Fraction of each view cell spanned by a subject's bounding sphere. */
+export const VESSEL_VIEW_FILL: number;
+/** The view of a hull shape (and kind), with the kind's flat hull sprite as its fallback. */
+export function vesselViewRef(shape: string, kind?: string): FleetViewRef;
+/** World quad diameter (m) a hull's view is drawn at to be `lengthM` long, or 0. */
+export function vesselViewQuadDiameterM(
+  shape: string,
+  kind: string,
+  lengthM: number,
+): number;
+/** Registers the vessel sheet on a draw port once; whether icons there can draw views. */
+export function registerVesselViews(
+  drawPort: ViewSheetPort | null,
+  capabilities?: ReadonlySet<string> | null,
+  resolveAsset?: (url: string) => string,
+): boolean;

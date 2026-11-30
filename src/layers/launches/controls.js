@@ -1,11 +1,20 @@
+import { missionsByTime } from '../../data/missionsByTime.js';
 import { formatNumber, t } from '../../i18n/index.js';
 
-export function createControls({ state: layerState, services, parts, source }) {
+export function createControls({ state: layerState, parts, source }) {
   let unsubscribeRowControls = null;
 
+  function orderedMissions() {
+    if (!layerState._enabled) return [];
+    return missionsByTime(
+      layerState._missionRosterView?.entries,
+      Date.now(),
+    ).map(({ entry }) => entry);
+  }
+
   function cycleMission(step) {
-    const entries = layerState._missionRosterView?.entries;
-    if (!layerState._enabled || !entries?.length) return;
+    const entries = orderedMissions();
+    if (!entries.length) return;
     const index = entries.findIndex(
       ({ id }) => id === layerState._selectedLaunchId,
     );
@@ -17,15 +26,16 @@ export function createControls({ state: layerState, services, parts, source }) {
         : (index + step + entries.length) % entries.length;
     parts.panel.selectMissionAt(entries[next].index);
     // Stepped from the Data Layers row: the panel opens, as for a globe pick.
-    const id = layerState._selectedLaunchId;
-    for (const listener of [...(layerState._globePickListeners || [])]) {
+    notifyGlobePick(layerState._selectedLaunchId);
+  }
+
+  /** Tell the globe-pick listeners that mission `id` was picked. */
+  function notifyGlobePick(id) {
+    for (const listener of [...layerState._globePickListeners]) {
       try {
         listener(id);
       } catch (error) {
-        console.warn(
-          '[Data:RocketLaunches] mission step listener failed',
-          error,
-        );
+        console.warn('[Data:RocketLaunches] globe pick listener failed', error);
       }
     }
   }
@@ -42,8 +52,8 @@ export function createControls({ state: layerState, services, parts, source }) {
     updateInterval: 300000,
 
     getRowControls() {
-      const entries = layerState._missionRosterView?.entries;
-      if (!layerState._enabled || !entries?.length) return null;
+      const entries = orderedMissions();
+      if (!entries.length) return null;
       const index = entries.findIndex(
         ({ id }) => id === layerState._selectedLaunchId,
       );
@@ -74,23 +84,6 @@ export function createControls({ state: layerState, services, parts, source }) {
       };
     },
 
-    setRowControlsListener(listener) {
-      unsubscribeRowControls?.();
-      unsubscribeRowControls = null;
-      if (!listener) return;
-      let previousRoster;
-      let previousSelection;
-      unsubscribeRowControls = parts.panel.subscribePanel(({ roster }) => {
-        // Replay and telemetry can update without changing the roster or pick.
-        const selection = layerState._selectedLaunchId;
-        if (roster === previousRoster && selection === previousSelection)
-          return;
-        previousRoster = roster;
-        previousSelection = selection;
-        listener();
-      });
-    },
-
     /**
      * Hear each mission picked on the globe (a marker or its label), after
      * it is selected. The app reveals the Space Missions panel for it.
@@ -106,6 +99,7 @@ export function createControls({ state: layerState, services, parts, source }) {
     releaseCameraOwnership() {
       // Navigation takes the camera; a failed entry must not restore the old view.
       layerState._entryCameraView = null;
+      layerState._focusAfterActiveLookup = false;
       layerState._cameraReleased = true;
       parts.panel.clearMissionRosterHover();
       parts.replay.stopMissionReplay();
@@ -175,5 +169,25 @@ export function createControls({ state: layerState, services, parts, source }) {
     },
   };
 
-  return { methods };
+  /**
+   * Invalidate the panels' row while `panel` is given: a new roster or
+   * mission pick changes the row, while replay and telemetry updates do not.
+   * @param {{ invalidate: () => void } | null} panel
+   */
+  function watchRowControls(panel) {
+    unsubscribeRowControls?.();
+    unsubscribeRowControls = null;
+    if (!panel) return;
+    let previousRoster;
+    let previousSelection;
+    unsubscribeRowControls = parts.panel.subscribePanel(({ roster }) => {
+      const selection = layerState._selectedLaunchId;
+      if (roster === previousRoster && selection === previousSelection) return;
+      previousRoster = roster;
+      previousSelection = selection;
+      panel.invalidate();
+    });
+  }
+
+  return { methods, watchRowControls, notifyGlobePick };
 }
