@@ -9,13 +9,88 @@ import {
 } from '../../data/trafficFlowStyle.js';
 import { DOT_HEIGHT_OFFSET, DENSITY_MULT } from './policy.js';
 
+/**
+ * The height each coordinate stands on: the floor `floorAt` reads, or the
+ * view estimate where no floor is warm. `coldFloor` is true when a point
+ * took the estimate.
+ */
+function chunkHeights(coords, floorAt, fallbackHeight) {
+  let coldFloor = false;
+  const heights = coords.map(([lng, lat]) => {
+    const floor = floorAt(lat, lng);
+    if (Number.isFinite(floor) && Math.abs(floor) <= 9000) return floor;
+    coldFloor = true;
+    return fallbackHeight;
+  });
+  return { heights, coldFloor };
+}
+
+/** ECEF waypoints at `heights`, and their segment distances in metres. */
+function geometryAt(coords, heights) {
+  const waypoints = coords.map(([lng, lat], i) =>
+    fromDegrees(lng, lat, heights[i] + DOT_HEIGHT_OFFSET),
+  );
+  const segmentDist = [];
+  for (let i = 0; i < waypoints.length - 1; i++)
+    segmentDist.push(distance(waypoints[i], waypoints[i + 1]));
+  return { waypoints, segmentDist };
+}
+
+/**
+ * ECEF waypoints for one chunk at its `chunkHeights`, their segment
+ * distances in metres, and those heights.
+ */
+export function chunkGeometry(coords, floorAt, fallbackHeight) {
+  const { heights, coldFloor } = chunkHeights(coords, floorAt, fallbackHeight);
+  return { ...geometryAt(coords, heights), heights, coldFloor };
+}
+
+/**
+ * New objects for the roads parsed from one record, with their own
+ * waypoints and segmentDist: paints write heights into these in place.
+ * A chunk's two directions share one pair, as a parse leaves them; coords
+ * stay shared. With `reread`, a chunk that may stand on other heights now
+ * (it took the view estimate, or mesh floors apply) reads them again and,
+ * where they differ from its parse, is built at them as a fresh parse would.
+ */
+export function copyParsedRoads(parsed, flow, reread = null) {
+  const copies = new Map();
+  return parsed.map((road) => {
+    let geometry = copies.get(road.waypoints);
+    if (!geometry) {
+      const chunk = reread?.chunks.get(road.coords);
+      const heights =
+        chunk && (chunk.coldFloor || reread.meshFloor)
+          ? chunkHeights(road.coords, reread.floorAt, reread.fallbackHeight)
+              .heights
+          : null;
+      geometry = heights?.some((height, i) => height !== chunk.heights[i])
+        ? geometryAt(road.coords, heights)
+        : {
+            waypoints: road.waypoints.map(({ x, y, z }) => ({ x, y, z })),
+            segmentDist: road.segmentDist.slice(),
+          };
+      copies.set(road.waypoints, geometry);
+    }
+    return {
+      ...road,
+      waypoints: geometry.waypoints,
+      segmentDist: geometry.segmentDist,
+      flow,
+    };
+  });
+}
+
 export function createModel({ state: layerState, services, parts, source }) {
   /**
    * Build scene waypoints from source records; thinning and terrain remain rendering policy.
    *
-   * `parsedBySource` (source record → its parsed roads) is filled here; a
-   * record already in it returns those same road objects, so state on them
-   * carries over, except flow, which takes the record's as a fresh parse does.
+   * `parsedBySource` (source record → its roads as parsed) is filled here. A
+   * record already in it is not parsed again: its roads come back as new
+   * copies of that parse, with their own waypoints and segmentDist and the
+   * record's flow. A chunk that took the view estimate, and every chunk while
+   * mesh floors apply, reads the floor again and is built again where its
+   * heights changed. What paints wrote to earlier roads does not carry over.
    */
   function parseRoads(roadData, _trace, parsedBySource) {
     if (!roadData || !roadData.roads) {
@@ -24,38 +99,38 @@ export function createModel({ state: layerState, services, parts, source }) {
 
     const roads = [];
     const floorAt = floorReaderOf(services.ground);
+    const meshFloor = Boolean(services.ground?.meshFloorPreferred?.());
     for (const road of roadData.roads) {
       if (!road.coordinates || road.coordinates.length < 2) continue;
       // A replacing snapshot repeats records this pass already parsed.
       const known = parsedBySource?.get(road);
       if (known) {
-        // Flow is matched per paint; a fresh parse takes the record's.
-        for (const parsed of known) {
-          parsed.flow = road.flow || null;
-          roads.push(parsed);
-        }
+        roads.push(
+          ...copyParsedRoads(known.roads, road.flow || null, {
+            chunks: known.chunks,
+            floorAt,
+            fallbackHeight: layerState._viewHeightEstimate || 0,
+            meshFloor,
+          }),
+        );
         continue;
       }
       const first = roads.length;
+      const chunks = parsedBySource && new Map();
 
       for (const coords of roadSurfaceChunks(road.coordinates)) {
         const type = road.type;
         const oneway = road.oneway;
-        // Pre-compute ECEF waypoints (lon, lat, height) for fast lerp animation
-        const waypoints = coords.map(([lng, lat]) => {
-          const floor = floorAt(lat, lng);
-          const h =
-            (Number.isFinite(floor) && Math.abs(floor) <= 9000
-              ? floor
-              : layerState._viewHeightEstimate || 0) + DOT_HEIGHT_OFFSET;
-          return fromDegrees(lng, lat, h);
+        const geometry = chunkGeometry(
+          coords,
+          floorAt,
+          layerState._viewHeightEstimate || 0,
+        );
+        chunks?.set(coords, {
+          heights: geometry.heights,
+          coldFloor: geometry.coldFloor,
         });
-
-        // Pre-compute segment distances in meters for speed-to-t conversion
-        const segmentDist = [];
-        for (let i = 0; i < waypoints.length - 1; i++) {
-          segmentDist.push(distance(waypoints[i], waypoints[i + 1]));
-        }
+        const { waypoints, segmentDist } = geometry;
 
         for (const direction of oneway ? [oneway] : [1, -1])
           roads.push({
@@ -73,7 +148,10 @@ export function createModel({ state: layerState, services, parts, source }) {
             flow: road.flow || null,
           });
       }
-      parsedBySource?.set(road, roads.slice(first));
+      parsedBySource?.set(road, {
+        roads: copyParsedRoads(roads.slice(first), null),
+        chunks,
+      });
     }
 
     return roads;

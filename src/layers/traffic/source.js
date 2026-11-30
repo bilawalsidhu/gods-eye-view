@@ -48,7 +48,11 @@ function lineExtent(coordinates) {
   return { coordinates, west, east, south, north };
 }
 
-/** Bounds used by the extent shortcut. */
+/**
+ * The world envelope of the regions, ±85°; a pole-row tile reaches past it
+ * (85.05° at z14), and lines there are clipped, not kept by extent. Clipping
+ * a line kept by extent to it applies only the clip's 12 m minimum.
+ */
 const CLIP_BOUNDS = { west: -180, east: 180, south: -85, north: 85 };
 
 /**
@@ -75,8 +79,8 @@ export function outsideDetailTiles(roads, tiles, clip = clipTileLine) {
     for (const { box, regions } of around) {
       const next = [];
       for (const line of lines) {
-        // Strictly inside one region, and inside the bounds every region
-        // shares: the other three regions return nothing.
+        // Strictly inside one region and inside the world envelope: the other
+        // three regions return nothing.
         const clear =
           line.west > -180 &&
           line.east < 180 &&
@@ -88,11 +92,11 @@ export function outsideDetailTiles(roads, tiles, clip = clipTileLine) {
               line.east < box.east &&
               (line.north < box.south || line.south > box.north)));
         if (clear) {
-          // On the first tile, enforce the clip's minimum length even when
-          // the extent skips all four regions. Later pieces already passed.
+          // A kept line skips the clip and its 12 m minimum. Later tiles see only
+          // lines that passed that minimum, so check it on the first tile only.
           if (
             box !== around[0].box ||
-            clipTileLine(line.coordinates, CLIP_BOUNDS).length
+            clip(line.coordinates, CLIP_BOUNDS).length
           )
             next.push(line);
         } else {
@@ -327,8 +331,8 @@ export function createTrafficSource({
    * @param {() => boolean} [options.liveModeHint] - Key state if the snapshot misses the pass deadline.
    * @param {number} [options.timeoutSec=20] - Pass deadline, also bounding the snapshot wait.
    * @param {(data:Object) => void} [options.onTile] - Incremental snapshots; `replace` resets.
-   *   Published records stay immutable. Within a pass, changes use a new record
-   *   object because the parser reuses results by record identity.
+   *   Never mutate a published record: publish a change as a new object, since
+   *   the parser reuses parsed roads by record identity.
    */
   api.requestRoads = async (
     box,

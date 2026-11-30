@@ -344,8 +344,9 @@ export function createIngestion({
     layerState._retainedPreview = false;
     layerState._detailRoadsReady = false;
     let paintRevision = 0;
-    // The replacing snapshot reuses records parsed from tiles in this pass.
-    // Coarse roads added by the final detail snapshot are new records.
+    // A replacing snapshot reuses roads parsed earlier in this pass; only
+    // records new to it are parsed: clipped coarse roads, TomTom lines, and in
+    // Hybrid the fill copies published when flow lands after tiles.
     let parsedBySource = new WeakMap();
     const onTile = (data, passSignal, preview) => {
       if (generation !== layerState._loadGeneration || passSignal.aborted)

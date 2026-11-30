@@ -47,6 +47,11 @@ for (const hasKey of [false, true])
       const source = createTrafficSource({
         mapTiles: {
           async fetchBounds(box, { zoom, onTile }) {
+            // Flow first: the snapshot is consumed before any tile streams.
+            if (flowFirst) {
+              await state._roadFlowSnapshot;
+              await new Promise((resolve) => setImmediate(resolve));
+            }
             const tile = { roads: zoom === 14 ? [local] : [distant] };
             onTile?.(tile);
             return {
@@ -77,6 +82,7 @@ for (const hasKey of [false, true])
       };
       const painted = [];
       const misses = [];
+      let parses = 0;
       const state = {
         _enabled: true,
         _loadGeneration: 0,
@@ -85,9 +91,14 @@ for (const hasKey of [false, true])
         _liveMode: hasKey,
         // The model's contract: fill the map, answer known records from it.
         _parseRoads: (data, trace, parsedBySource) => {
+          parses++;
           for (const record of data.roads)
             if (!parsedBySource?.has(record)) {
-              misses.push({ record, replace: data.replace === true });
+              misses.push({
+                record,
+                replace: data.replace === true,
+                parse: parses,
+              });
               parsedBySource?.set(record, [record]);
             }
           return data.roads;
@@ -141,11 +152,19 @@ for (const hasKey of [false, true])
         );
       assert.equal(ids.length, hasKey ? 3 : 2);
       assert.equal(new Set(ids).size, ids.length);
-      assert.deepEqual(
-        misses.filter((miss) => miss.record === local).map((miss) => miss.replace),
-        [false],
-        'the detail record is parsed as its tile streams, not again in the snapshot that ends the pass',
+      // The detail record in the final snapshot: in Hybrid, fill's simulatedOnly copy of `local`.
+      const detailRecord = returned
+        .at(-1)
+        .find((road) => road.type === 'residential');
+      assert.equal(Boolean(detailRecord.simulatedOnly), hasKey);
+      const parsedAt = misses.filter((miss) => miss.record === detailRecord);
+      assert.equal(parsedAt.length, 1, 'the detail record is parsed once in the pass');
+      assert.ok(
+        parsedAt[0].parse < parses,
+        'not again in the snapshot that ends the pass',
       );
+      // Hybrid with flow after tiles meets the copy first in the flow's replacing snapshot.
+      assert.equal(parsedAt[0].replace, hasKey && !flowFirst);
       ingestion.cancelActiveFetch();
       clearTimeout(state._retryTimer);
     });

@@ -1,8 +1,7 @@
-import { fromDegrees } from '../../geo/ellipsoid.js';
-import { distance } from '../../geo/vector.js';
 import { findFrame } from '../../render/rendererOf.js';
 import { floorReaderOf, roadSurfaceChunks } from './surface.js';
-import { TRAFFIC_TIMING_ENABLED, DOT_HEIGHT_OFFSET } from './policy.js';
+import { chunkGeometry, copyParsedRoads } from './model.js';
+import { TRAFFIC_TIMING_ENABLED } from './policy.js';
 
 export function createTiming({ state: layerState, services, parts, source }) {
   /**
@@ -234,6 +233,7 @@ export function createTiming({ state: layerState, services, parts, source }) {
 
     const roads = [];
     const floorAt = floorReaderOf(services.ground);
+    const meshFloor = Boolean(services.ground?.meshFloorPreferred?.());
     /* TRACE_ONLY_BEGIN */
     let _trafficTimingWaypointMaterializationMs = 0;
     /* TRACE_ONLY_END */
@@ -242,14 +242,25 @@ export function createTiming({ state: layerState, services, parts, source }) {
       // A replacing snapshot repeats records this pass already parsed.
       const known = parsedBySource?.get(road);
       if (known) {
-        // Flow is matched per paint; a fresh parse takes the record's.
-        for (const parsed of known) {
-          parsed.flow = road.flow || null;
-          roads.push(parsed);
-        }
+        /* TRACE_ONLY_BEGIN */
+        const _trafficTimingMaterializeStart = performance.now();
+        /* TRACE_ONLY_END */
+        roads.push(
+          ...copyParsedRoads(known.roads, road.flow || null, {
+            chunks: known.chunks,
+            floorAt,
+            fallbackHeight: layerState._viewHeightEstimate || 0,
+            meshFloor,
+          }),
+        );
+        /* TRACE_ONLY_BEGIN */
+        _trafficTimingWaypointMaterializationMs +=
+          performance.now() - _trafficTimingMaterializeStart;
+        /* TRACE_ONLY_END */
         continue;
       }
       const first = roads.length;
+      const chunks = parsedBySource && new Map();
 
       for (const coords of roadSurfaceChunks(road.coordinates)) {
         const type = road.type;
@@ -258,18 +269,16 @@ export function createTiming({ state: layerState, services, parts, source }) {
         /* TRACE_ONLY_BEGIN */
         const _trafficTimingMaterializeStart = performance.now();
         /* TRACE_ONLY_END */
-        const waypoints = coords.map(([lng, lat]) => {
-          const floor = floorAt(lat, lng);
-          const h =
-            (Number.isFinite(floor) && Math.abs(floor) <= 9000
-              ? floor
-              : layerState._viewHeightEstimate || 0) + DOT_HEIGHT_OFFSET;
-          return fromDegrees(lng, lat, h);
+        const geometry = chunkGeometry(
+          coords,
+          floorAt,
+          layerState._viewHeightEstimate || 0,
+        );
+        chunks?.set(coords, {
+          heights: geometry.heights,
+          coldFloor: geometry.coldFloor,
         });
-        const segmentDist = [];
-        for (let i = 0; i < waypoints.length - 1; i++) {
-          segmentDist.push(distance(waypoints[i], waypoints[i + 1]));
-        }
+        const { waypoints, segmentDist } = geometry;
         /* TRACE_ONLY_BEGIN */
         _trafficTimingWaypointMaterializationMs +=
           performance.now() - _trafficTimingMaterializeStart;
@@ -291,7 +300,10 @@ export function createTiming({ state: layerState, services, parts, source }) {
             flow: road.flow || null,
           });
       }
-      parsedBySource?.set(road, roads.slice(first));
+      parsedBySource?.set(road, {
+        roads: copyParsedRoads(roads.slice(first), null),
+        chunks,
+      });
     }
     /* TRACE_ONLY_BEGIN */
     const _trafficTimingMetrics = {

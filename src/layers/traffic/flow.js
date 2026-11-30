@@ -330,7 +330,8 @@ export function createFlow({ state: layerState, services, parts, source }) {
         (!road.surfaceReady || refining) &&
         (localHeights.length ||
           depthHeight !== undefined ||
-          // A failed surface preparation left 0 m where no floor was warm.
+          // false: a surface preparation failed (0 m where no floor was
+          // warm), or an earlier provisional selection set it.
           road.surfaceReady === false)
       ) {
         road.surfaceReady = false;

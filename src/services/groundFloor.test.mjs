@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGroundFloor } from './groundFloor.js';
+import { demGround } from '../testSupport/demGround.mjs';
 
 function seeded(seed) {
   let state = seed >>> 0;
@@ -10,26 +11,7 @@ function seeded(seed) {
   };
 }
 
-function demGround(warm = () => true) {
-  const terrain = {
-    reads: 0,
-    cachedRealEllipsoidalGround(lat, lon) {
-      terrain.reads++;
-      const cell = `${lat},${lon}`;
-      if (!warm(cell)) return null;
-      let hash = 0;
-      for (const character of cell)
-        hash = (Math.imul(hash, 31) + character.charCodeAt(0)) | 0;
-      return (hash % 4000) / 10;
-    },
-    resolveEllipsoidalGround: async () => {},
-  };
-  const ground = createGroundFloor({ terrain });
-  ground.setMeshFloorPreferred(false);
-  return { ground, terrain };
-}
-
-test('a pass reader shares DEM floors per cell and equals the per-coordinate reads', () => {
+test('a floor reader shares DEM floors per cell and equals the per-coordinate reads', () => {
   const random = seeded(7);
   const points = [];
   for (let i = 0; i < 4000; i++)
@@ -53,12 +35,18 @@ test('a pass reader shares DEM floors per cell and equals the per-coordinate rea
   // 4000 points in a 0.01 degree square share about 121 cells.
   assert.ok(terrain.reads < 600, `read the shared cache ${terrain.reads} times`);
 
-  // A cold cell is remembered as cold for the pass, not asked again.
-  const cold = demGround(() => false);
+  // A reader remembers a cold cell, even once it warms; a new reader reads it.
+  let warm = false;
+  const cold = demGround(() => warm);
   const coldAt = cold.ground.floorReader();
   assert.equal(coldAt(40.7512, -73.9812), null);
+  warm = true;
   assert.equal(coldAt(40.7513, -73.9813), null);
   assert.equal(cold.terrain.reads, 1);
+  assert.equal(
+    cold.ground.floorReader()(40.7512, -73.9812),
+    direct.cachedGroundFloor(40.7512, -73.9812),
+  );
 });
 
 test('the mesh regime reads floors per point', () => {

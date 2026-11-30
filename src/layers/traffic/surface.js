@@ -123,8 +123,8 @@ export function viewerRoadSurface(viewer) {
 }
 
 /**
- * Ground-floor reads for one synchronous pass: the ground service's pass
- * reader when it has one, else each read asks the service.
+ * Ground-floor reads for one synchronous loop: the ground service's
+ * `floorReader()` when it has one, else each read asks the service.
  */
 export function floorReaderOf(ground) {
   return (

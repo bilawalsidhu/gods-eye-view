@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGroundFloor } from '../../services/groundFloor.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { outsideDetailTiles } from './source.js';
 import { createModel } from './model.js';
-import { floorReaderOf, roadSurfaceChunks } from './surface.js';
+import { roadSurfaceChunks } from './surface.js';
 import { DOT_HEIGHT_OFFSET } from './policy.js';
 import { clipTileLine } from '../../sources/openFreeMap.js';
 import { tileToBBox } from '../../data/tomtomTiles.js';
+import { demGround } from '../../testSupport/demGround.mjs';
 
 // Reference clip: every road against the four regions of every tile.
 // outsideDetailTiles must return this, up to floating-point rounding.
@@ -203,9 +203,12 @@ test("only a line not wholly inside one of a tile's four regions is clipped agai
       [first.west + 0.004, (first.south + first.north) / 2],
     ],
   };
-  let clips = 0;
+  let clips = 0,
+    lengthChecks = 0;
   const counted = (line, region) => {
-    clips++;
+    // Only the shared bounds span -180..180: that call is the 12 m check.
+    if (region.west === -180 && region.east === 180) lengthChecks++;
+    else clips++;
     return clipTileLine(line, region);
   };
   const roads = outsideDetailTiles([...clear, crossing], tiles, counted);
@@ -218,40 +221,11 @@ test("only a line not wholly inside one of a tile's four regions is clipped agai
   // clips of every road against every tile.
   assert.ok(clips >= 4, `expected the crossing road to be clipped: ${clips}`);
   assert.ok(clips <= 4 * tiles.length, `clipped ${clips} times`);
-});
-
-function demGround(warm = () => true) {
-  const terrain = {
-    reads: 0,
-    cachedRealEllipsoidalGround(lat, lon) {
-      terrain.reads++;
-      const cell = `${lat},${lon}`;
-      if (!warm(cell)) return null;
-      let hash = 0;
-      for (const character of cell)
-        hash = (Math.imul(hash, 31) + character.charCodeAt(0)) | 0;
-      return (hash % 4000) / 10;
-    },
-    resolveEllipsoidalGround: async () => {},
-  };
-  const ground = createGroundFloor({ terrain });
-  ground.setMeshFloorPreferred(false);
-  return { ground, terrain };
-}
-
-test('a ground service without a pass reader is read per coordinate', () => {
-  const service = {
-    reads: 0,
-    cachedGroundFloor() {
-      return ++this.reads;
-    },
-  };
-  const at = floorReaderOf(service);
-  at(40.7512, -73.9812);
-  at(40.7512, -73.9812);
-  assert.equal(service.reads, 2);
-  assert.equal(floorReaderOf(undefined)(1, 2), undefined);
-  assert.equal(floorReaderOf({})(1, 2), undefined);
+  assert.equal(
+    lengthChecks,
+    clear.length,
+    'one length check per road kept from its extent on the first tile',
+  );
 });
 
 function road(lon, lat, points = 40) {
@@ -342,9 +316,22 @@ test('a record parsed earlier in the pass is not parsed again', () => {
     parsedBySource,
   );
   assert.equal(replaced.length, 1 + tile.length);
-  // The same parsed roads, in the snapshot's order: dots stay attached.
-  for (const [i, parsed] of tile.entries()) assert.equal(replaced[i + 1], parsed);
-  assert.equal(replaced[1].flow, null);
+  // Copies in the snapshot's order: equal geometry in their own arrays,
+  // the record's flow, and the tile's roads keep the flow their paint matched.
+  for (const [i, parsed] of tile.entries()) {
+    const copy = replaced[i + 1];
+    assert.notEqual(copy, parsed);
+    assert.equal(copy.coords, parsed.coords);
+    assert.notEqual(copy.waypoints, parsed.waypoints);
+    assert.notEqual(copy.waypoints[0], parsed.waypoints[0]);
+    assert.notEqual(copy.segmentDist, parsed.segmentDist);
+    assert.deepStrictEqual(copy.waypoints, parsed.waypoints);
+    assert.deepStrictEqual(copy.segmentDist, parsed.segmentDist);
+    assert.equal(copy.flow, null);
+  }
+  // A chunk's two directions still share one pair of arrays.
+  assert.equal(replaced[1].waypoints, replaced[2].waypoints);
+  assert.deepEqual(tile[0].flow, { level: 0, closure: true });
   const fresh = demGround();
   createModel({
     state: {},
@@ -357,5 +344,45 @@ test('a record parsed earlier in the pass is not parsed again', () => {
   // Without the map, every call parses.
   const again = model.parseRoads({ roads: [first] });
   assert.notEqual(again[0], tile[0]);
-  assert.deepStrictEqual(again, tile);
+  assert.deepStrictEqual(again, replaced.slice(1));
+});
+
+test('a reused TomTom line keeps its record flow', () => {
+  const { ground } = demGround();
+  const model = createModel({ state: {}, services: { ground }, parts: {}, source: {} });
+  const line = { ...road(-73.98, 40.76), directFlow: true, flow: { level: 0, closure: true } };
+  const parsedBySource = new WeakMap();
+  const tile = model.parseRoads({ roads: [line] }, null, parsedBySource);
+  const replaced = model.parseRoads({ roads: [line], replace: true }, null, parsedBySource);
+  assert.ok(tile.length > 0);
+  assert.equal(replaced.length, tile.length);
+  for (const [i, parsed] of replaced.entries()) {
+    assert.equal(parsed.coords, tile[i].coords, 'reused, not parsed again');
+    assert.equal(parsed.directFlow, true);
+    assert.equal(parsed.flow, line.flow);
+  }
+});
+
+test('a record parsed on a cold floor reads it again when reused', () => {
+  let warm = false;
+  const { ground, terrain } = demGround(() => warm);
+  const state = { _viewHeightEstimate: 0 };
+  const model = createModel({ state, services: { ground }, parts: {}, source: {} });
+  const line = road(-73.98, 40.76);
+  const parsedBySource = new WeakMap();
+  const tile = model.parseRoads({ roads: [line] }, null, parsedBySource);
+  warm = true;
+  state._viewHeightEstimate = 250;
+  const reads = terrain.reads;
+  const replaced = model.parseRoads({ roads: [line], replace: true }, null, parsedBySource);
+  assert.ok(terrain.reads > reads, 'the floor is read again');
+  const fresh = model.parseRoads({ roads: [line] });
+  assert.equal(replaced.length, tile.length);
+  for (const [i, parsed] of replaced.entries()) {
+    assert.equal(parsed.coords, tile[i].coords, 'reused, not chunked again');
+    assert.notEqual(parsed.waypoints, tile[i].waypoints);
+    assert.deepStrictEqual(parsed.waypoints, fresh[i].waypoints);
+    assert.deepStrictEqual(parsed.segmentDist, fresh[i].segmentDist);
+  }
+  assert.notDeepStrictEqual(replaced[0].waypoints, tile[0].waypoints);
 });
