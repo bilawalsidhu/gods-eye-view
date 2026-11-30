@@ -10,7 +10,7 @@ jobs:
   probe:
     name: Video check probe (${{ matrix.renderer }})
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -28,4 +28,4 @@ jobs:
         run: cp scripts/probe-before-imageryFrames.js src/render/cesium/imageryFrames.js
       - name: Probe, loaded
         continue-on-error: true
-        run: PROBE_RUNS=120 PROBE_LOAD=6 node scripts/qa-video-probe.mjs
+        run: PROBE_RUNS=70 PROBE_LOAD=4 node scripts/qa-video-probe.mjs

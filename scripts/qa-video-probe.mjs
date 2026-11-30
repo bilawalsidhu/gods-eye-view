@@ -35,6 +35,9 @@ try {
   for (let k = 0; k < LOAD; k++)
     hogs.push(spawn('node', ['-e', 'for(;;){}'], { stdio: 'ignore' }));
   for (let run = 0; run < N; run++) {
+    // Each run on a fresh page: the check's video is the page's first, as in CI.
+    await page.goto('http://127.0.0.1:5289/dev/conformance/', { waitUntil: 'load' });
+    await page.waitForFunction(() => window.conformance?.runLogic, { timeout: 120_000 });
     const out = await page.evaluate(async (only) => {
       const report = await window.conformance.runLogic('cesium', { only });
       return { report, diag: globalThis.__vcheck };
