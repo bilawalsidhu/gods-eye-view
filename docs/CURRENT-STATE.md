@@ -2704,9 +2704,12 @@ camera, terrain floor, trail, selection and measured model-size policies remain.
 A tracked civil or military aircraft's trail (`src/data/trailContinuity.js`) lifts
 the pen, drawing nothing, between two points more than 48 minutes or over 1,500 kt
 apart (a parked aircraft within 0.1 nm keeps one line for up to three hours) and at a
-waypoint with no altitude; a ground waypoint is drawn on the ground. In a civil
-aircraft's history backfill only a positive barometric altitude is a height (the feed
-sends 0 for a waypoint with none, the take-off roll included). A ground waypoint stands
+waypoint with no altitude; a ground waypoint is drawn on the ground. Both layers floor
+their history with one module (`src/data/trailFloor.js`). In a civil aircraft's history
+backfill only a positive barometric altitude is a height (the feed sends 0 for a
+waypoint with none, the take-off roll included); in a military aircraft's trace a point
+marked `ground` is a ground waypoint with no altitude, and any altitude it reports is
+one, so an inland base is never drawn at sea level. A ground waypoint stands
 on the ground floor; while the floor is unknown it is left out and the line breaks
 there, never drawn at its barometric height, and its cell is asked for again like the
 others. A run of waypoints in the air with no altitude rests on the floor too. The part
@@ -2719,7 +2722,7 @@ only, never on another cell's; while that is unknown it is left out and the line
 breaks there, never drawn at sea level under the field, and its cell is asked of the
 DEM again until the floor lands. The floor is the one the live aircraft stand
 on: the rendered mesh where it has been sampled, else the bare-earth DEM. Each flights
-poll adds the history's cells to its floor batch, newest first, at most 40 of each
+or military flights poll adds the history's cells to its floor batch, newest first, at most 40 of each
 kind: cold cells under ground waypoints and waypoints with no altitude go to the DEM
 lookup again, so a failed lookup recovers, and warm cells under a ground report
 (whatever barometric altitude it reports) go to the mesh sampler, the first 8 ahead of
@@ -2744,7 +2747,13 @@ readings (taken in the frames after a poll, they are drawn on the next poll). Ve
 drawn again; nothing is redone while nothing new lands, on a globe stack with every
 floor known the poll skips the history, and it never touches a trail once another
 aircraft has been selected or the trail cleared. Only the newest 2,000 waypoints are
-looked up and kept. The head joins the
+looked up and kept. A military aircraft's live reports on the ground (its icon and
+model keep their own ground heights) go into the trail on their own cell's floor too,
+never at the height the contact is drawn at: while that floor is unknown the report is
+left out and the line breaks there, the military poll asks the DEM for its cell again,
+and the report appears once the floor lands; a later mesh reading under it moves it
+there. The head of a military aircraft on the ground ends on the floor under it and is
+not drawn while that floor is unknown. The head joins the
 aircraft only within 150 km. Each trail keeps up to 2,000 reports, a full day of history
 at one fix per minute plus the live session; past that the oldest go first. The renderer
 (`src/data/trailRenderer.js`) freezes every chunk of 128 points except the newest into
