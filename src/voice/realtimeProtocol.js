@@ -174,8 +174,8 @@ export function responseInstructionForToolResult(result) {
     if (result.reason === 'globe-reset-failed')
       return 'The globe did not rotate after the Globe View reset attempt. Say so briefly. Do not retry, offer or perform another reset for this request.';
     if (result.reason === 'globe-reset-unavailable')
-      return 'The globe did not rotate. Ask the user to zoom out further; the Globe View preset does not fit this viewport. Do not offer or perform a reset.';
-    return 'The globe did not rotate. Say "Globe rotation isn’t available from this view. You can say ‘Reset to Globe View and rotate the globe.’" The suggested command is not a user request. Do not ask a question, perform a reset, or call tools in this reply.';
+      return 'The globe did not rotate: the whole globe does not fit this window. Say so briefly. Do not offer or perform a reset.';
+    return 'The globe did not rotate. Say "Globe rotation isn’t available from this view." Do not ask a question, perform a reset, or call tools in this reply.';
   }
   if (result?.action === 'adjust_camera_zoom') {
     return result.ok

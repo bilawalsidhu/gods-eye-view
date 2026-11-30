@@ -102,6 +102,7 @@ import { layerFeedState } from '../data/feedState.js';
 import {
   initCameraVerbs,
   moveCamera,
+  rotateGlobe,
   flyRoute,
   interruptCameraMotion,
   adjustOrbitRange,
@@ -2217,15 +2218,22 @@ export function createGevActionRunner({
             error: `Not run: another navigation took the camera during the flight, so the ${motion} was dropped.`,
           };
       }
-      const result = await moveCamera(args, (navigate, releaseOptions) =>
+      const navigate = (move, releaseOptions) =>
         runManagedVoiceNavigation(
           styleManager,
           'camera',
           'move_camera',
-          navigate,
+          move,
           releaseOptions,
-        ),
-      );
+        );
+      // A globe rotation asked for from close in zooms out to the whole
+      // globe itself first, as the Globe View reset does.
+      const result = await (motion === 'rotate_globe'
+        ? rotateGlobe(args, navigate, {
+            zoomOut: (view) => zoomOutToGlobe(viewer, styleManager, view),
+            isCurrent: current,
+          })
+        : moveCamera(args, navigate));
       if (result?.ok && !result.cancelled && motion !== 'stop')
         useEntityCardStore(applicationPinia()).noteViewCommand();
       return result;
@@ -4218,6 +4226,33 @@ function waitForVoiceFlight(flight, signal, deadline, newerWatchers) {
     signal?.addEventListener?.('abort', onAbort, { once: true });
     flight.watchers.add(finish);
     newerWatchers?.add(onNewer);
+  });
+}
+
+/**
+ * Fly out to a whole-globe view (`{lon, lat, height}`, degrees and meters)
+ * the way zoom_to_globe does: the shell's Globe View reset, which releases
+ * whatever holds the camera, or a plain globe flight without one. Resolves
+ * the reset's result, `ok` once the camera arrived.
+ */
+function zoomOutToGlobe(viewer, styleManager, view) {
+  if (typeof styleManager?.resetToGlobeView === 'function')
+    return Promise.resolve(styleManager.resetToGlobeView({ view }));
+  return new Promise((resolve) => {
+    const settle = (ok) => {
+      clearTimeout(timer);
+      resolve({ ok, action: 'zoom_to_globe', cancelled: !ok });
+    };
+    // A flight that never reports back does not hold the rotation forever.
+    const timer = setTimeout(
+      () => settle(false),
+      GLOBE_VIEW.durationS * 1000 + 1500,
+    );
+    flyToGlobeView(viewer, {
+      view,
+      onComplete: () => settle(true),
+      onCancel: () => settle(false),
+    });
   });
 }
 

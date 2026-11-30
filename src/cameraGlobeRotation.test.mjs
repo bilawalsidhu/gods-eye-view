@@ -21,6 +21,7 @@ import {
   interruptGlobeRotation,
   interruptCameraMotionIfActive,
   moveCamera,
+  rotateGlobe,
 } from './cameraVerbs.js';
 import { getRenderGovernorDiagnostics } from './renderGovernor.js';
 import { MIN_GLOBE_FRAME_SHARE } from './globeInView.js';
@@ -666,10 +667,7 @@ test('close-up refusal preserves an inherited target frame', (t) => {
   const result = moveCamera({ motion: 'rotate_globe' }, () => {
     calls++;
   });
-  assert.equal(
-    result.error,
-    'Globe rotation isn’t available from this view. You can say ‘Reset to Globe View and rotate the globe.’',
-  );
+  assert.equal(result.error, 'Globe rotation needs the whole globe in view.');
   assert.equal(calls, 0);
   assert.ok(Cesium.Matrix4.equals(camera.transform, transform));
   samePose(camera, before);
@@ -870,7 +868,7 @@ test('the voice orbit switch lights and clears the ORBIT indicator', async () =>
   assert.deepEqual(nav.setOrbit(false), { ok: true, orbiting: false });
   assert.deepEqual(shown, [true, false]);
 });
-for (const owner of ['tracking', 'cockpit', 'close-up'])
+for (const owner of ['tracking', 'cockpit'])
   test(`actual voice runner refuses ${owner} without releasing or repositioning`, async (t) => {
     const { createGevActionRunner } = await import('./voice/gevActions.js');
     const { runExplicitNavigation } = await import('./navigationPolicy.js');
@@ -917,14 +915,42 @@ for (const owner of ['tracking', 'cockpit', 'close-up'])
     assert.equal(stamps, 0);
     assert.equal(followedEntity(viewer), tracked);
     samePose(camera, before);
-    if (owner === 'close-up') {
-      assert.equal(result.reason, 'globe-view-required');
-      assert.equal(
-        result.error,
-        'Globe rotation isn’t available from this view. You can say ‘Reset to Globe View and rotate the globe.’',
-      );
-    }
   });
+
+test('actual voice runner zooms out from close-up through the Globe View reset, then rotates', async (t) => {
+  const { createGevActionRunner } = await import('./voice/gevActions.js');
+  const { runExplicitNavigation } = await import('./navigationPolicy.js');
+  const h = harness(t, { height: 5000 });
+  const resets = [];
+  const styleManager = {
+    getCockpitState: () => ({ active: false }),
+    runImmediateNavigation(noun, navigate) {
+      return runExplicitNavigation({ noun, navigate });
+    },
+    async resetToGlobeView(options) {
+      resets.push(options);
+      return zoomOutDouble(h).zoomOut(options.view);
+    },
+  };
+  const runner = createGevActionRunner({
+    viewer: h.viewer,
+    styleManager,
+    dataManager: {
+      layers: new Map(),
+      isEnabled: () => false,
+      getAll: () => [],
+    },
+  });
+  const result = await runner('move_camera', {
+    motion: 'rotate_globe',
+    direction: 'left',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.zoomedOutToGlobe, true);
+  assert.equal(resets.length, 1);
+  assert.equal(resets[0].view.height, GLOBE_VIEW.heightM);
+  assert.equal(getActiveCameraMotion()?.kind, 'rotate_globe');
+});
 
 test('an external radius change retires globe rotation without another write', (t) => {
   const { camera, tick } = harness(t);
@@ -1005,10 +1031,7 @@ test('keyhole overlap refuses without a camera handoff or pose change', (t) => {
     handoffs++;
   });
   assert.equal(result.reason, 'globe-view-required');
-  assert.equal(
-    result.error,
-    'Globe rotation isn’t available from this view. You can say ‘Reset to Globe View and rotate the globe.’',
-  );
+  assert.equal(result.error, 'Globe rotation needs the whole globe in view.');
   assert.equal(handoffs, 0);
   samePose(h.camera, before);
 });
@@ -1129,7 +1152,7 @@ for (const latitude of [0, 90])
       assert.equal(result.reason, 'globe-view-required');
       assert.equal(
         result.error,
-        'Globe rotation isn’t available from this view. You can say ‘Reset to Globe View and rotate the globe.’',
+        'Globe rotation needs the whole globe in view.',
       );
       samePose(h.camera, before);
     });
@@ -1961,4 +1984,97 @@ test('voice tilt below the free-look height is not limited by the frame', (t) =>
   assert.equal(result.ok, true);
   finishOnce();
   near(camera.pitch, radians(-45), 1e-6, 'full 15° tilt');
+});
+
+// Flies the test camera straight down onto a view, as the Globe View reset
+// does, and reports where it was asked to go.
+function zoomOutDouble(h, { ok = true } = {}) {
+  const views = [];
+  const zoomOut = async (view) => {
+    views.push(view);
+    if (!ok) return { ok: false, action: 'zoom_to_globe', cancelled: true };
+    h.camera.setView({
+      destination: Cesium.Cartesian3.fromDegrees(
+        view.lon,
+        view.lat,
+        view.height,
+      ),
+      orientation: { heading: 0, pitch: radians(-90), roll: 0 },
+    });
+    return { ok: true, action: 'zoom_to_globe' };
+  };
+  return { views, zoomOut };
+}
+
+test('rotating the globe from close in zooms out to the whole globe, then rotates', async (t) => {
+  const h = harness(t, { height: 5000, latitude: 30, longitudeDeg: -97 });
+  assert.equal(
+    moveCamera({ motion: 'rotate_globe' }).reason,
+    'globe-view-required',
+    'the bare verb still needs a whole-globe view',
+  );
+  const { views, zoomOut } = zoomOutDouble(h);
+  const result = await rotateGlobe({ motion: 'rotate_globe' }, null, {
+    zoomOut,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.zoomedOutToGlobe, true);
+  assert.equal(views.length, 1);
+  assert.equal(views[0].height, GLOBE_VIEW.heightM);
+  near(views[0].lat, 30, 1e-6, 'over the same point');
+  near(views[0].lon, -97, 1e-6, 'over the same point');
+  assert.equal(getActiveCameraMotion()?.kind, 'rotate_globe');
+});
+
+test('rotating the globe in a window the preset does not fit zooms out further', async (t) => {
+  const h = harness(t, {
+    viewportWidth: 2000,
+    viewportHeight: 500,
+    latitude: 0,
+  });
+  assert.equal(
+    moveCamera({ motion: 'rotate_globe' }).reason,
+    'globe-reset-unavailable',
+  );
+  const { views, zoomOut } = zoomOutDouble(h);
+  const result = await rotateGlobe({ motion: 'rotate_globe' }, null, {
+    zoomOut,
+  });
+  assert.equal(result.ok, true);
+  assert.ok(views[0].height > GLOBE_VIEW.heightM);
+  assert.equal(getActiveCameraMotion()?.kind, 'rotate_globe');
+});
+
+test('a globe that already fits rotates without a zoom out', async (t) => {
+  const h = harness(t);
+  const { views, zoomOut } = zoomOutDouble(h);
+  const result = await rotateGlobe({ motion: 'rotate_globe' }, null, {
+    zoomOut,
+  });
+  assert.equal(result.ok, true);
+  assert.equal('zoomedOutToGlobe' in result, false);
+  assert.equal(views.length, 0);
+});
+
+test('an interrupted zoom out leaves the globe still and says why', async (t) => {
+  const h = harness(t, { height: 5000 });
+  const { zoomOut } = zoomOutDouble(h, { ok: false });
+  const result = await rotateGlobe({ motion: 'rotate_globe' }, null, {
+    zoomOut,
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'globe-reset-failed');
+  assert.doesNotMatch(result.error, /try|zoom out further|say/i);
+  assert.equal(getActiveCameraMotion(), null);
+});
+
+test('a request replaced during the zoom out does not rotate', async (t) => {
+  const h = harness(t, { height: 5000 });
+  const { zoomOut } = zoomOutDouble(h);
+  const result = await rotateGlobe({ motion: 'rotate_globe' }, null, {
+    zoomOut,
+    isCurrent: () => false,
+  });
+  assert.equal(result.cancelled, true);
+  assert.equal(getActiveCameraMotion(), null);
 });
