@@ -29,10 +29,9 @@
  */
 
 import { feedProvenanceEnvelope } from './layerSnapshot.js';
-import { pointInRing } from './naturalEarthRegions.js';
+import { greatCircleKm } from '../geoDistance.js';
 import { pointInPreparedArea, prepareArea } from './areaGeometry.js';
 import { VOICE_LAYER_MANIFEST, voiceLayer } from '../voice/layerManifest.js';
-import { greatCircleKm } from '../geoDistance.js';
 
 /**
  * Layers the engine understands, with the fields queries may reference,
@@ -64,7 +63,8 @@ export const ANALYST_LAYERS = Object.freeze(
 
 /** Fields every record carries regardless of layer. */
 const COMMON_FIELDS = Object.freeze(['id', 'lat', 'lon']);
-/** Derived per-record field for layers with a time field (hours before now). */
+/** Derived per-record field for layers with a time field (hours before the
+ * moment the layer's records show: now, or its past snapshot's time). */
 const AGE_FIELD = 'ageHours';
 /** Spatial scope kinds `query()` accepts. */
 const ANALYST_SCOPE_KINDS = Object.freeze([
@@ -105,41 +105,6 @@ function toEpochMs(value) {
   const text = String(value ?? '').trim();
   if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text);
   return Date.parse(text);
-}
-
-/** @deprecated Use geoDistance.greatCircleKm with `{ lat, lon }` points. */
-export function haversineKm(lat1, lon1, lat2, lon2) {
-  return greatCircleKm({ lat: lat1, lon: lon1 }, { lat: lat2, lon: lon2 });
-}
-
-/** Scope records spatially. scope: {kind:'view'|'region'|'radius'|'anywhere'|'area', …}. */
-export function applyScope(records, scope, resolved) {
-  if (!scope || scope.kind === 'anywhere') return records;
-  if (resolved?.prepared) {
-    return records.filter((r) =>
-      pointInPreparedArea(resolved.prepared, r.lat, r.lon),
-    );
-  }
-  if (scope.kind === 'region' && resolved?.ring) {
-    return records.filter(
-      (r) =>
-        Number.isFinite(r.lat) &&
-        Number.isFinite(r.lon) &&
-        pointInRing(resolved.ring, r.lat, r.lon),
-    );
-  }
-  if (scope.kind === 'radius' || scope.kind === 'view') {
-    const c = resolved?.center;
-    const km = resolved?.km;
-    if (!c || !Number.isFinite(km)) return records;
-    return records.filter(
-      (r) =>
-        Number.isFinite(r.lat) &&
-        Number.isFinite(r.lon) &&
-        haversineKm(c.lat, c.lon, r.lat, r.lon) <= km,
-    );
-  }
-  return records;
 }
 
 const OPS_BY_TYPE = Object.freeze({
@@ -582,6 +547,8 @@ function offerTop(top, candidate, limit, dir) {
  * engine and the Contacts-window path so both format and rank alike.
  * @param {Array<{key: string, rows: object[]}>} groups Candidate rows.
  * @param {object} options
+ * @param {Map<string, number|null>} [options.recordsAt] Per-layer snapshot times in epoch ms.
+ *   Ages count from the layer’s snapshot time when given, otherwise from now.
  * @returns {Promise<object|null>} Selection, or null when cancelled.
  */
 export async function selectAnalystRows(
@@ -595,6 +562,7 @@ export async function selectAnalystRows(
     ref = null,
     inScope = null,
     now = Date.now(),
+    recordsAt = null,
     isCurrent = () => true,
     distanceOf = null,
   } = {},
@@ -603,15 +571,17 @@ export async function selectAnalystRows(
   const ageOf = (key, row) => {
     const field = timeFieldOf(key);
     const t = field ? row[field] : null;
+    const from = recordsAt?.get(key);
+    const ref = Number.isFinite(from) ? from : now;
     return Number.isFinite(t)
-      ? Math.round(((now - t) / 3_600_000) * 10) / 10
+      ? Math.round(((ref - t) / 3_600_000) * 10) / 10
       : null;
   };
   const distance = (row) => {
     const own = distanceOf?.(row);
     if (Number.isFinite(own)) return own;
     return ref && Number.isFinite(row.lat) && Number.isFinite(row.lon)
-      ? Math.round(haversineKm(ref.lat, ref.lon, row.lat, row.lon) * 10) / 10
+      ? Math.round(greatCircleKm(ref, row) * 10) / 10
       : null;
   };
   const read = (key, row, field) =>
@@ -771,6 +741,7 @@ export function createAnalystEngine(providers) {
     spec = normalized.spec;
 
     // 1) Source records, grouped by layer and never copied.
+    const recordsAt = followUp ? lastResult.recordsAt : new Map();
     let groups;
     let layersQueried;
     let queriedSnapshots;
@@ -786,6 +757,7 @@ export function createAnalystEngine(providers) {
       queriedSnapshots = [];
       for (const key of layers) {
         const rows = providers.getRecords(key) || [];
+        recordsAt.set(key, providers.getRecordsAt?.(key) ?? null);
         const snapshot = providers.getLayerSnapshot?.(key);
         if (snapshot) queriedSnapshots.push(snapshot);
         const coverage = providers.getRecordCoverage?.(key, rows) || {};
@@ -1026,12 +998,7 @@ export function createAnalystEngine(providers) {
         ? (row) =>
             Number.isFinite(row.lat) &&
             Number.isFinite(row.lon) &&
-            haversineKm(
-              resolvedScope.center.lat,
-              resolvedScope.center.lon,
-              row.lat,
-              row.lon,
-            ) <= resolvedScope.km
+            greatCircleKm(resolvedScope.center, row) <= resolvedScope.km
         : null;
 
     // 3) Filter, count and rank in one pass, yielding between slices.
@@ -1048,6 +1015,7 @@ export function createAnalystEngine(providers) {
           : null,
       inScope,
       now: providers.now?.() ?? Date.now(),
+      recordsAt,
       isCurrent,
     });
     if (!selection || !isCurrent()) return cancelled();
@@ -1147,6 +1115,7 @@ export function createAnalystEngine(providers) {
     if (!isCurrent()) return cancelled();
     lastResult = {
       matched: memoryOverride?.matched || selection.matched,
+      recordsAt,
       distanceOf: memoryOverride?.distanceOf || rememberedDistanceOf,
       layerKeys: [...(memoryOverride?.layerKeys || layers)],
       coverage: memoryOverride?.coverage || result.coverage,

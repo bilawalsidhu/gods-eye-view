@@ -183,6 +183,8 @@ export type Capability =
   | 'pickPosition'
   /** Points tested against the frame's depth (`query.occlusionTest`). */
   | 'occlusionTest'
+  /** Conservative camera visibility of a point set (`camera.visiblePoints`). */
+  | 'pointVisibility'
   /** Outward user zooms that keep the Earth framed (`controls.keepEarthFramed`). */
   | 'keepEarthFramed'
   /** Height sampling against tiles and terrain. */
@@ -205,6 +207,16 @@ export type Capability =
   | 'fields'
   /** Rate-limited course easing (`IconItem.courseGlide`). */
   | 'courseGlide'
+  /** Icons drawn from a sheet of views, by where the eye is (`ViewSheet`). */
+  | 'viewSheets'
+  /** Smooth true-size scaling, wall-clock dissolve, tint match and plane alignment on icons. */
+  | 'iconTrueSize'
+  /** Lines that fade with the age of their points (`LineItem.ageFade`). */
+  | 'lineAgeFade'
+  /** Lines drawn only within a span of the scene clock (`LineAgeFade.showMs`). */
+  | 'lineTimeWindow'
+  /** Lines drawn as several runs, not joined across their breaks (`LineItem.breaks`). */
+  | 'lineBreaks'
   /** Screen-space clustering of icons. */
   | 'cluster'
   /** Post-processing styles. */
@@ -220,4 +232,6 @@ export type Capability =
   /** Reading the frame the eye is placed in (`camera.followFrame`). */
   | 'followFrame'
   /** A `threshold` per `changed` listener (`camera.on`). */
-  | 'cameraChangeThreshold';
+  | 'cameraChangeThreshold'
+  /** Hearing every hold taken or released (`frame.onHoldsChange`). */
+  | 'holdChanges';

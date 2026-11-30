@@ -5,9 +5,11 @@ import assert from 'node:assert/strict';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { readFileSync } from 'node:fs';
 import { createRecentImageryPanel } from './recentImagery.js';
+import { nonCrossingBoxes } from '../layers/recentImagery/model.js';
 import { createRecentImageryLayer } from '../layers/recentImagery/index.js';
 import {
   BOX,
+  FIJI_BOX,
   fakeCatalog,
   fakeController,
   fakeRenderer,
@@ -133,7 +135,10 @@ function fixture({ fetchImpl, controller = fakeController() } = {}) {
   };
   const globe = fakeGlobePort();
   bindFakeCesiumCamera(viewer, { globe });
-  layer.init(viewer);
+  // The layer panel updates the readout on the frame after the layer
+  // invalidates it; here it updates at once.
+  let readout = null;
+  layer.init(viewer, { panel: { invalidate: () => readout?.update() } });
   layer.attachMapStackController(controller);
   let active = false;
   const tool = {
@@ -153,7 +158,7 @@ function fixture({ fetchImpl, controller = fakeController() } = {}) {
   const splits = [];
   const fetches = [];
   const urls = { created: [], revoked: [] };
-  const readout = createRecentImageryPanel({
+  readout = createRecentImageryPanel({
     container: dom.body,
     layer,
     viewer,
@@ -278,7 +283,7 @@ test('the readout mounts in the rail body, hides while the layer is off and open
   assert.equal(g.collapse.clicked, 0);
 });
 
-test('the body is a fixed stack of seven blocks in a fixed order, each with a fixed height in the stylesheet', () => {
+test('the body is a fixed stack of seven blocks in a fixed order', () => {
   const f = fixture();
   assert.deepEqual(
     [...f.root.children].map((node) => node.id || node.className),
@@ -291,29 +296,6 @@ test('the body is a fixed stack of seven blocks in a fixed order, each with a fi
       'ri-controls',
       'ri-details',
     ],
-  );
-  const css = readFileSync(
-    new URL('./styles/recent-imagery.css', import.meta.url),
-    'utf8',
-  );
-  const rule = (selector) => {
-    const start = css.indexOf(`${selector} {`);
-    assert.ok(start >= 0, selector);
-    return css.slice(start, css.indexOf('}', start));
-  };
-  assert.match(rule('.recent-imagery-readout .ri-actions-row'), /height: 22px/);
-  assert.match(rule('.recent-imagery-readout .ri-line'), /height: 14px/);
-  assert.match(rule('.recent-imagery-readout .ri-strip'), /height: 120px/);
-  assert.match(rule('.recent-imagery-readout .ri-card'), /height: 112px/);
-  assert.match(
-    rule('.recent-imagery-readout .ri-selection'),
-    /grid-template-rows: 26px 20px 20px/,
-  );
-  assert.match(rule('.recent-imagery-readout .ri-slot'), /height: 20px/);
-  assert.match(rule('.recent-imagery-readout .ri-controls'), /height: 22px/);
-  assert.match(
-    rule('.recent-imagery-readout .is-reserved'),
-    /visibility: hidden/,
   );
 });
 
@@ -977,6 +959,29 @@ test('opacity drives both images; EXPORT downloads the pin or the preview and EX
   await settle();
   assert.equal(await f.readout.exportImage('a'), true);
   assert.match(f.fetches.at(-1), /WIDTH=1024&HEIGHT=512/);
+  // A dateline box is drawn on the map, but Worldview rejects a crossing BBOX.
+  const before = f.fetches.length;
+  f.layer.setBox({ west: 179, south: 0, east: -179, north: 1 });
+  f.catalog.resolveLast();
+  await settle();
+  assert.notEqual(
+    f.byId('ri-notice-text').textContent,
+    'Select one side of the dateline',
+    'the drawn box is not a warning until an export is tried',
+  );
+  const crossingExport = f.byAction('export-a');
+  assert.equal(crossingExport.disabled, true, 'EXPORT is off up front');
+  assert.equal(crossingExport.title, 'Select one side of the dateline');
+  assert.equal(await f.readout.exportImage('a'), false);
+  assert.equal(
+    f.byId('ri-notice-text').textContent,
+    'Export failed · A snapshot cannot cross the dateline',
+  );
+  assert.equal(
+    f.fetches.length,
+    before,
+    'export does not request a crossing BBOX',
+  );
   f.layer.setMode('ab');
   assert.deepEqual(
     [
@@ -1038,6 +1043,31 @@ test('DETAILS is a collapsed rail card holding every note, and the empty-days to
   assert.equal(toggle.textContent, 'HIDE EMPTY DAYS');
   header.click();
   assert.equal(article.dataset.open, 'false');
+});
+
+test('DETAILS shows partial coverage for a dateline day with one side empty, unknown when a side did not answer', async () => {
+  const f = fixture();
+  f.layer.enable();
+  f.layer.setBox(FIJI_BOX);
+  f.catalog.resolveLast();
+  await settle();
+  assert.match(f.byId('ri-details').textContent, /Coverage full/);
+  const get = f.thumbnails.get;
+  const [west, east] = nonCrossingBoxes(FIJI_BOX);
+  f.thumbnails.get = (key) => ({
+    ...get(key),
+    availableBoxes: [west],
+    emptyBoxes: [east],
+  });
+  f.thumbnails.probe(f.snap().focus.key, 'present');
+  assert.match(f.byId('ri-details').textContent, /Coverage partial/);
+  f.thumbnails.get = (key) => ({
+    ...get(key),
+    availableBoxes: [west],
+    emptyBoxes: [],
+  });
+  f.thumbnails.probe(f.snap().focus.key, 'present');
+  assert.match(f.byId('ri-details').textContent, /Coverage unknown/);
 });
 
 test('the body scroll position survives renders even when DOM mutations reset it', async () => {

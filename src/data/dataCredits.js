@@ -2,30 +2,19 @@ import { creditFromMarkup } from '../render/creditMarkup.js';
 import { findCredits } from '../render/rendererOf.js';
 
 /**
- * Per-layer data attribution registered into Cesium's credit display.
+ * Per-layer data attribution registered through the renderer's credits port.
  *
- * Legal requirement (see DATA_SOURCES.md, findings H10/H11 in
- * docs/pre-ship-audit-2026-07-01.md): every third-party data layer this app can
+ * Legal requirement (see DATA_SOURCES.md): every third-party data layer this app can
  * display carries its own license and required attribution — ODbL (OSM
  * datacenters/dams, adsb.lol, Overpass roads), CC BY-NC-SA (TeleGeography
  * cables), NASA FIRMS, CelesTrak, USGS, City of Austin, Fintraffic (CC BY 4.0),
  * The MIT code license does NOT cover this data.
  *
- * These credits are registered ONCE at init as STATIC credits with
- * showOnScreen=false, so they live in the expandable bottom-left "Data
- * attribution" lightbox (Cesium's credit popover) rather than cluttering the
- * on-globe line. Always-present is intentional and reversible: the lightbox is
- * the app's canonical attribution surface and DATA_SOURCES.md is the
- * machine-readable index. Strings are copied verbatim from DATA_SOURCES.md — if
- * you add a data source, add it there AND here.
+ * Registered once at init in the "Data attribution" list, not on the map line.
+ * That list is the app's attribution surface and DATA_SOURCES.md its index:
+ * copy strings verbatim, and add a new source to both.
  */
 
-/**
- * Attribution entries. `html` is the credit markup; keep it minimal and
- * link out where DATA_SOURCES.md provides a canonical URL. Order roughly
- * follows DATA_SOURCES.md (live sources, then bundled snapshots).
- * @type {{ key: string, html: string }[]}
- */
 export const OSM_CREDIT = {
   key: 'openstreetmap',
   html: 'Map and place data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>)',
@@ -43,67 +32,6 @@ export const ACARTIA_CREDIT = Object.freeze({
     '<a href="https://www.bewhalewise.org" target="_blank" rel="noopener">Be Whale Wise</a>',
 });
 
-const osmDisplays = new WeakMap();
-
-/** The short inline OSM credits, as the renderer's credits port takes them. */
-const OSM_INLINE_CREDITS = Object.freeze({
-  osm: Object.freeze({
-    text: '© OpenStreetMap',
-    href: 'https://www.openstreetmap.org/copyright',
-    inline: true,
-  }),
-  tiles: Object.freeze({
-    text: '© OpenMapTiles',
-    href: 'https://openmaptiles.org',
-    inline: true,
-  }),
-});
-
-function updateOsmDisplay(viewer, state) {
-  const osm = state.owners.size > 0;
-  let tiles = false;
-  for (const usesTiles of state.owners.values()) tiles ||= usesTiles;
-  for (const [key, visible] of [
-    ['osm', osm],
-    ['tiles', tiles],
-  ]) {
-    if (Boolean(state.offs[key]) === visible) continue;
-    if (visible) {
-      // Looked up each time: a renderer bound later takes over.
-      const credits = findCredits(viewer);
-      if (credits) state.offs[key] = credits.addStatic(OSM_INLINE_CREDITS[key]);
-    } else {
-      state.offs[key]();
-      state.offs[key] = null;
-    }
-  }
-}
-
-/**
- * Keep one short inline credit, through the renderer's credits port, while
- * an OSM display owner has visible data.
- */
-export function showOsmCredit(viewer, owner, { openMapTiles = false } = {}) {
-  if (!owner || !findCredits(viewer)) return false;
-  let state = osmDisplays.get(viewer);
-  if (!state) {
-    state = { owners: new Map(), offs: { osm: null, tiles: null } };
-    osmDisplays.set(viewer, state);
-  }
-  if (state.owners.get(owner) === openMapTiles) return false;
-  state.owners.set(owner, openMapTiles);
-  updateOsmDisplay(viewer, state);
-  return true;
-}
-
-/** Release only this owner's credit; other displayed OSM sources retain theirs. */
-export function hideOsmCredit(viewer, owner) {
-  const state = osmDisplays.get(viewer);
-  if (!state?.owners.delete(owner)) return false;
-  updateOsmDisplay(viewer, state);
-  return true;
-}
-
 /** NYC DOT asks every application that uses its data to carry this
  * disclaimer verbatim (nyc.gov/html/dot/html/about/datafeeds.shtml). */
 export const NYC_DOT_DISCLAIMER =
@@ -111,6 +39,12 @@ export const NYC_DOT_DISCLAIMER =
   'NYC DOT and the City of New York make no representation as to the accuracy or usefulness of the information provided by this application or the information&#39;s suitability for any purpose and disclaim any liability for omissions or errors that may be contained therein. ' +
   'The public is advised to observe posted signage for compliance with applicable laws and regulations.';
 
+/**
+ * Attribution entries. `html` is the credit markup; keep it minimal and
+ * link out where DATA_SOURCES.md provides a canonical URL. Order roughly
+ * follows DATA_SOURCES.md (live sources, then bundled snapshots).
+ * @type {{ key: string, html: string }[]}
+ */
 export const DATA_CREDITS = [
   // ── Live sources ────────────────────────────────────────────────
   {
@@ -259,11 +193,19 @@ export const DATA_CREDITS = [
   OSM_CREDIT,
   OPENMAPTILES_CREDIT,
   {
-    key: 'eccc-aqhi',
+    key: 'openaq',
+    html: 'Air-quality observations: <a href="https://openaq.org/" target="_blank" rel="noopener">OpenAQ</a> and originating networks. The originating network and its licence are named in each station’s details.',
+  },
+  {
+    key: 'eea-aqi-bands',
     html:
-      'Air quality (AQHI): Environment and Climate Change Canada — MSC GeoMet ' +
-      '(<a href="https://eccc-msc.github.io/open-data/" target="_blank" rel="noopener">eccc-msc.github.io/open-data</a>) ' +
-      '· <a href="https://eccc-msc.github.io/open-data/licence/readme_en/" target="_blank" rel="noopener">ECCC Data Servers End-use Licence</a>',
+      'Air quality. Pollutant bands: ' +
+      '<a href="https://airindex.eea.europa.eu/AQI/" target="_blank" rel="noopener">European Air Quality Index (EEA)</a> · CC BY 4.0 · colours adapted by GEV · ' +
+      'Carbon monoxide: WHO air quality guidelines',
+  },
+  {
+    key: 'us-aqi',
+    html: "US AQI: computed by GEV from station readings with the US EPA's breakpoints and colours; not an official reading.",
   },
   {
     key: 'overture-military-names',
@@ -563,7 +505,7 @@ export const DATA_CREDITS = [
   },
   {
     key: 'weather-cyclones',
-    html: 'Cyclone advisories: <a href="https://www.nhc.noaa.gov/" target="_blank" rel="noopener">NOAA/NWS NHC / CPHC</a> · Atlantic and eastern/central North Pacific. Forecast center uncertainty, not storm size.',
+    html: 'Cyclone advisories: <a href="https://www.nhc.noaa.gov/" target="_blank" rel="noopener">NOAA/NWS NHC / CPHC</a> · Atlantic and eastern/central North Pacific; <a href="https://www.metoc.navy.mil/jtwc/jtwc.html" target="_blank" rel="noopener">Joint Typhoon Warning Center</a> · western North Pacific, North Indian Ocean, Southern Hemisphere. The NHC cone is forecast center uncertainty, not storm size.',
   },
   {
     key: 'weather-lightning',
@@ -886,10 +828,11 @@ export function creditsFromMarkup(html) {
 }
 
 /** Add a data credit to the attribution list through the renderer. */
-function addDataCredit(viewer, credit) {
+function addDataCredit(viewer, credit, { catalog = false } = {}) {
   const credits = findCredits(viewer);
   if (!credits) return false;
-  for (const one of creditsFromMarkup(credit.html)) credits.addStatic(one);
+  for (const one of creditsFromMarkup(credit.html))
+    credits.addStatic(catalog ? { ...one, catalog: true } : one);
   return true;
 }
 
@@ -898,8 +841,8 @@ const _dynamicCreditKeys = new Set();
 
 /**
  * Register a conditional credit at the moment its data source activates.
- * Idempotent per `credit.key`; lands in the same "Data attribution" list
- * as the static credits, through the renderer's credits port.
+ * Idempotent per `credit.key`; lands in the active section of the Sources
+ * list through the renderer's credits port.
  * @param {object} viewer — the scene object the renderer is bound to
  * @param {{ key: string, html: string }} credit — e.g. `TOMTOM_CREDIT`
  * @returns {boolean} True when the credit is (now) registered.
@@ -914,11 +857,38 @@ export function registerDynamicCredit(viewer, credit) {
 
 /**
  * Register every per-layer data credit through the renderer's credits
- * port. Safe to call once at init. Credits are static and always present
- * in the "Data attribution" list, not on the map's credit line.
+ * port. Safe to call once at init. Credits are static catalog entries
+ * listed under "All sources", not on the map's credit line.
  * @param {object} viewer — the scene object the renderer is bound to
  */
 export function registerDataCredits(viewer, credits = DATA_CREDITS) {
   if (!viewer) return;
-  for (const credit of credits) addDataCredit(viewer, credit);
+  for (const credit of credits)
+    addDataCredit(viewer, credit, { catalog: true });
+}
+
+/** The credits registered under each replaceable key: viewer, markup, and their removers. */
+const _replaceableCredits = new WeakMap();
+/**
+ * Register `credit`, replacing what an earlier call registered under its
+ * key (a source whose wording changes, such as a model run's year).
+ * @returns {boolean} True when the credit is (now) registered.
+ */
+export function replaceDynamicCredit(viewer, credit) {
+  if (!viewer || !credit?.key || !credit?.html) return false;
+  const credits = findCredits(viewer);
+  if (!credits) return false;
+  let byKey = _replaceableCredits.get(viewer);
+  if (!byKey) {
+    byKey = new Map();
+    _replaceableCredits.set(viewer, byKey);
+  }
+  const held = byKey.get(credit.key);
+  if (held?.html === credit.html) return true;
+  if (held) for (const off of held.offs) off?.();
+  const offs = creditsFromMarkup(credit.html).map((one) =>
+    credits.addStatic(one),
+  );
+  byKey.set(credit.key, { html: credit.html, offs });
+  return true;
 }

@@ -40,11 +40,9 @@ import {
   normalizeOverlayEntry,
   paintLaneForOverlayEntry,
   registerWorldOverlayPaintLane,
-  removeOverlayEntry,
   selectBoundedOverlayCohort,
   setOverlayEntries,
   setOverlaySourceVisible,
-  upsertOverlayEntry,
 } from './worldOverlay.js';
 
 class MockEvent {
@@ -133,8 +131,9 @@ function installMockEnvironment({
       this._listeners = new Map();
       this._classes = new Set();
       this.hidden = false;
-      this.width = 0;
-      this.height = 0;
+      // A browser's new canvas is 300x150 until something sizes it.
+      this.width = this.tagName === 'CANVAS' ? 300 : 0;
+      this.height = this.tagName === 'CANVAS' ? 150 : 0;
       this.clientWidth = width;
       this.clientHeight = height;
       this._rect = { left: 0, top: 0, width, height };
@@ -621,10 +620,67 @@ test('canvas backing store tracks CSS size and live DPR', () => {
   detectionSurface = env.document.getElementById('world-overlay-detection-surface');
   assert.equal(canvas.width, 750);
   assert.equal(canvas.height, 300);
+  // Cards alone never paint the detection surface, so it holds no pixels.
+  assert.equal(detectionSurface.width, 0);
+  assert.equal(detectionSurface.height, 0);
+  assert.ok(env.ctx.calls.some((call) => call[0] === 'setTransform' && call[1] === 1.5));
+  const lane = registerWorldOverlayPaintLane('detection', () => {}, {
+    id: 'dpr-detection',
+    active: true,
+    target: 'detection',
+  });
+  env.postRender.raise();
   assert.equal(detectionSurface.width, 750);
   assert.equal(detectionSurface.height, 300);
-  assert.ok(env.ctx.calls.some((call) => call[0] === 'setTransform' && call[1] === 1.5));
   assert.ok(env.detectionCtx.calls.some((call) => call[0] === 'setTransform' && call[1] === 1.5));
+  lane.unregister?.();
+  env.cleanup();
+});
+
+test('a touch-only device holds the overlay canvases at CSS pixels', () => {
+  const env = installMockEnvironment({ width: 390, height: 844, dpr: 3 });
+  env.window.matchMedia = (query) => ({
+    matches: query === '(pointer: coarse)',
+  });
+  initWorldOverlay(env.viewer);
+  setOverlayEntries('phone', [selectedEntry('probe')]);
+  env.postRender.raise();
+  const canvas = env.document.getElementById('world-overlay-canvas');
+  assert.equal(canvas.width, 390);
+  assert.equal(canvas.height, 844);
+  assert.equal(canvas.style.width, '390px');
+  assert.ok(env.ctx.calls.some((call) => call[0] === 'setTransform' && call[1] === 1));
+  // The same tablet with a trackpad, mouse or pencil keeps the display's ratio:
+  // its primary pointer is still coarse.
+  env.window.matchMedia = (query) => ({
+    matches: query === '(pointer: coarse)' || query === '(any-pointer: fine)',
+  });
+  env.window.dispatch('resize');
+  env.postRender.raise();
+  assert.equal(canvas.width, 1170);
+  assert.equal(canvas.height, 2532);
+  env.cleanup();
+});
+
+test('the detection surface gives its backing store back when its lanes go inactive', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 2 });
+  initWorldOverlay(env.viewer);
+  const surface = env.document.getElementById('world-overlay-detection-surface');
+  const lane = registerWorldOverlayPaintLane('detection', () => {}, {
+    id: 'release-detection',
+    active: true,
+    target: 'detection',
+  });
+  env.postRender.raise();
+  assert.equal(surface.width, 800);
+  assert.equal(surface.height, 600);
+  lane.setActive(false);
+  env.postRender.raise();
+  assert.equal(surface.width, 0);
+  assert.equal(surface.height, 0);
+  lane.setActive(true);
+  env.postRender.raise();
+  assert.equal(surface.width, 800);
   env.cleanup();
 });
 
@@ -737,8 +793,9 @@ test('a host dormant since init holds no canvas backing store', () => {
   env.postRender.raise();
   assert.equal(canvas.width, 3200);
   assert.equal(canvas.height, 1800);
-  assert.equal(detectionSurface.width, 3200);
-  assert.equal(detectionSurface.height, 1800);
+  // No detection lane: the detection surface stays 0x0.
+  assert.equal(detectionSurface.width, 0);
+  assert.equal(detectionSurface.height, 0);
   assert.equal(getWorldOverlayDiagnostics().paintedCount, 1);
 
   // Emptying a source that already painted may keep the sized backing store;
@@ -748,6 +805,76 @@ test('a host dormant since init holds no canvas backing store', () => {
   env.postRender.raise();
   assert.equal(getWorldOverlayDiagnostics().paintedCount, 0);
   env.cleanup();
+});
+
+test('a dormant host empties 300x150 surfaces without sizing them to the scene', () => {
+  const env = installMockEnvironment({ width: 1600, height: 900, dpr: 2 });
+  // Surfaces already in the page, as a browser makes them: 300x150.
+  const canvas = env.document.getElementById('world-overlay-canvas');
+  assert.equal(canvas.width, 300);
+  const detectionSurface = env.document.createElement('canvas');
+  detectionSurface.id = 'world-overlay-detection-surface';
+  env.viewer.container.appendChild(detectionSurface);
+  initWorldOverlay(env.viewer);
+  for (let frame = 0; frame < 3; frame++) {
+    env.advanceTime(120);
+    env.postRender.raise();
+  }
+  assert.equal(env.document.getElementById('world-overlay-detection-surface'), detectionSurface);
+  assert.equal(detectionSurface.width, 0);
+  assert.equal(detectionSurface.height, 0);
+  // Never sized to the scene (3200x1800) while nothing paints.
+  assert.equal(canvas.width, 0);
+  assert.equal(canvas.height, 0);
+  // A detection lane that paints and goes inactive gives back only its surface.
+  const lane = registerWorldOverlayPaintLane('detection', () => {}, {
+    id: 'dormant-detection',
+    active: true,
+    target: 'detection',
+  });
+  env.postRender.raise();
+  assert.equal(detectionSurface.width, 3200);
+  const sharedWidth = canvas.width;
+  lane.setActive(false);
+  env.postRender.raise();
+  assert.equal(detectionSurface.width, 0);
+  assert.equal(canvas.width, sharedWidth);
+  env.cleanup();
+});
+
+test('a fine pointer attached or taken away resizes the overlay at the new ratio', () => {
+  const env = installMockEnvironment({ width: 390, height: 844, dpr: 3 });
+  let anyFine = false;
+  const queries = new Map();
+  env.window.matchMedia = (query) => {
+    if (!queries.has(query)) {
+      const listeners = new Set();
+      queries.set(query, {
+        get matches() {
+          if (query === '(pointer: coarse)') return true;
+          if (query === '(any-pointer: fine)') return anyFine;
+          return false;
+        },
+        addEventListener: (_type, listener) => listeners.add(listener),
+        removeEventListener: (_type, listener) => listeners.delete(listener),
+        listeners,
+      });
+    }
+    return queries.get(query);
+  };
+  initWorldOverlay(env.viewer);
+  setOverlayEntries('pointer', [selectedEntry('probe')]);
+  env.postRender.raise();
+  const canvas = env.document.getElementById('world-overlay-canvas');
+  assert.equal(canvas.width, 390);
+  // A trackpad attached to the tablet: no resize event, the ratio changes.
+  anyFine = true;
+  for (const listener of queries.get('(any-pointer: fine)').listeners) listener();
+  env.postRender.raise();
+  assert.equal(canvas.width, 1170);
+  assert.equal(canvas.height, 2532);
+  env.cleanup();
+  assert.equal(queries.get('(any-pointer: fine)').listeners.size, 0, 'teardown stops watching');
 });
 
 test('empty postRender stays inert through production mutation, resize, and clock noise', () => {
@@ -948,7 +1075,7 @@ test('projection records never retain keys for entries that are no longer live',
       assert.ok(recordMap);
       assert.ok(recordMap.size < getWorldOverlayDiagnostics().entryCount);
       assertNoStaleKeys();
-      assert.equal(removeOverlayEntry('churn', entries[0].id), true);
+      setOverlayEntries('churn', entries.slice(1), { cohortLimit: 8, collisionCapacity: 4 });
       liveKeys.delete(`churn\u0000${entries[0].id}`);
       assertNoStaleKeys();
       assert.equal(clearOverlaySource('churn'), true);
@@ -1023,11 +1150,10 @@ test('entry normalization validates required fields and source lifecycle is stab
 
   const env = installMockEnvironment();
   initWorldOverlay(env.viewer);
-  setOverlayEntries('fires', [normalized]);
-  upsertOverlayEntry('fires', { id: 'b', position: position(), variant: 'card' });
+  setOverlayEntries('fires', [normalized, { id: 'b', position: position(), variant: 'card' }]);
   assert.deepEqual(getWorldOverlayDiagnostics().entriesBySource, { fires: 2 });
-  assert.equal(removeOverlayEntry('fires', 'a'), true);
-  assert.equal(removeOverlayEntry('fires', 'missing'), false);
+  setOverlayEntries('fires', [{ id: 'b', position: position(), variant: 'card' }]);
+  assert.deepEqual(getWorldOverlayDiagnostics().entriesBySource, { fires: 1 });
   setOverlaySourceVisible('fires', false);
   assert.equal(clearOverlaySource('fires'), true);
   assert.deepEqual(getWorldOverlayDiagnostics().entriesBySource, { fires: 0 });
@@ -1908,7 +2034,6 @@ test('FIRMS and vessels enlarge the ambient-card lane under an explicit aggregat
   const diagnostics = getWorldOverlayDiagnostics();
   assert.equal(diagnostics.candidateCount, 1278, 'the complete configured cohorts join one bounded domain');
   assert.ok(diagnostics.selectedCount > 96, 'the second source must enlarge the shared lane budget');
-  assert.equal(AMBIENT_CARD_COLLISION_CAPACITY, 1150);
   assert.ok(
     diagnostics.selectedCount <= AMBIENT_CARD_COLLISION_CAPACITY,
     'the ambient-card lane must remain globally bounded',
@@ -2481,8 +2606,6 @@ test('every exported entry point is inert after destroy', () => {
 
   assert.doesNotThrow(() => setOverlayEntries('post-destroy', [selectedEntry('zombie')]));
   assert.doesNotThrow(() => setOverlayEntries('post-destroy', 'not-an-array'));
-  assert.doesNotThrow(() => upsertOverlayEntry('post-destroy', { id: 'zombie-2', position: position() }));
-  assert.equal(removeOverlayEntry('post-destroy', 'live'), false);
   assert.equal(clearOverlaySource('post-destroy'), false);
   assert.doesNotThrow(() => setOverlaySourceVisible('post-destroy', false));
   assert.equal(hitTestWorldOverlay(200, 120), null);
@@ -2544,7 +2667,7 @@ test('installation titles share persistent card arbitration and retain a bounded
   bindFakeCesiumScene(env.viewer);
   const markers = createNamedMarkers({ state,
     services: { render: { governorRequestRender() {} } },
-    parts: { model: { colorFor: () => [1, 165 / 255, 0, 1] }, rendering: { installationSurfaceHeightM: () => 0 } },
+    parts: { rendering: { installationSurfaceHeightM: () => 0 } },
     // The markers place titles in ECEF; this camera looks at degrees, as the
     // mocked fromDegrees above makes them.
     overlayHost: { setEntries: (id, entries, policy) => setOverlayEntries(id, entries.map((entry) => {

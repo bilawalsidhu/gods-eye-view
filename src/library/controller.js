@@ -24,18 +24,11 @@ import {
   createLibraryViewLayer,
 } from './layers.js';
 import { isExplicitLayerStateOrigin } from '../data/layerState.js';
+import { browserStorage } from '../browserStorage.js';
 
 /** A required catalog that did not answer is asked again after this, doubling. */
 const CATALOG_RETRY_MS = 30_000;
 const CATALOG_RETRY_MAX_MS = 10 * 60_000;
-
-function safeLocalStorage() {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * @param {object} options
@@ -68,7 +61,7 @@ export function createDataLibrary({
   initialHash = globalThis.location?.hash ?? '',
   requestRender = () => {},
   zoomTo = null,
-  storage = safeLocalStorage(),
+  storage = browserStorage(),
   fetchTile = null,
   fetchData = null,
   requireCatalog = false,

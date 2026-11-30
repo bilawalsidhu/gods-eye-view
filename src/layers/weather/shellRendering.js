@@ -4,34 +4,15 @@ import {
   findCamera,
   findDraw,
   findFrame,
-  findGlobe,
   rendererOf,
 } from '../../render/rendererOf.js';
 import { acquireWeatherImage } from './infraredImage.js';
-import { imageryHostStatus } from './imageryHost.js';
+import { imageryHostStatus } from '../../maps/imageryHost.js';
 import { WEATHER_IMAGERY_SHOWS } from './imageryOrder.js';
 import { WEATHER_DETAIL_SIZE, WEATHER_IMAGE_SIZES } from './source.js';
 import { msg } from '../../i18n/index.js';
+import { followShellLift, WEATHER_SHELL_HEIGHTS } from './shellPlacement.js';
 
-/**
- * The viewer's own globe imagery, as a weather imagery host: where a layer
- * drapes when the application shell names no host of its own. Its globe
- * port's imagery stands for it, one object per port.
- * @param {object|null|undefined} viewer The scene object the layer holds.
- * @returns {{collection: object|null, kind: 'globe'}}
- */
-export function globeImageryHost(viewer) {
-  return { collection: findGlobe(viewer)?.imagery ?? null, kind: 'globe' };
-}
-
-/** Metres above the ellipsoid. Lower shells draw first, so lightning draws last. */
-export const WEATHER_SHELL_HEIGHTS = Object.freeze({
-  wind: 5_000,
-  clouds: 5_500,
-  'clouds-regional': 5_800,
-  radar: 6_200,
-  lightning: 6_600,
-});
 // Decoded canvases per renderer, full-extent and detail images alike: the shown
 // frame and the warmed next frame, each full-extent and detail (four 4096×2048
 // canvases); nothing older survives them. The renderer holds the shown
@@ -41,49 +22,12 @@ const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 // Detail windows, in degrees.
 const DETAIL_MIN_WIDTH = 6;
 const DETAIL_GRID = 0.5;
-// From far away Google's coarse 3D tiles rise tens of kilometres above the
-// ground and hide the shells, so the shells rise with the camera: 4 m per
-// kilometre of camera height, at most 60 km, in 500 m steps.
-const LIFT_PER_METRE = 0.004;
-const MAX_LIFT = 60_000;
-const LIFT_STEP = 500;
 
 const sameEdges = (a, b) =>
   a.west === b.west &&
   a.south === b.south &&
   a.east === b.east &&
   a.north === b.north;
-
-/** Metres every shell rises for a camera this high above the ellipsoid. */
-export function shellLift(cameraHeight) {
-  if (!(cameraHeight > 0)) return 0;
-  const lift = Math.min(MAX_LIFT, cameraHeight * LIFT_PER_METRE);
-  return Math.round(lift / LIFT_STEP) * LIFT_STEP;
-}
-
-/**
- * Tell `apply` the shell lift for the camera's height now and, each frame
- * before it draws, whenever it changes.
- * @param {object} viewer
- * @param {(liftM: number) => void} apply
- * @param {{cameraOf?: Function, frameOf?: Function}} [ports]
- * @returns {() => void} Stops.
- */
-export function followShellLift(
-  viewer,
-  apply,
-  { cameraOf = findCamera, frameOf = findFrame } = {},
-) {
-  let lift = null;
-  const read = () => {
-    const next = shellLift(cameraOf(viewer)?.pose?.().height);
-    if (next === lift) return;
-    lift = next;
-    apply(next);
-  };
-  read();
-  return frameOf(viewer)?.on('preRender', read) ?? (() => {});
-}
 
 function fitTexture({ width, height }, limit) {
   // Halve, down to 1024 px wide, on devices with a smaller texture limit.
@@ -158,6 +102,45 @@ export function detailWindow(footprint, bounds, previous = null) {
 
 let weatherShells = 0;
 
+/** One prefetch at a time: a newer key cancels the older job; a finished key is not fetched again until cancel(). */
+export function createPrefetchSlot(timeoutMs) {
+  let job = null;
+  let doneKey = null;
+  const cancel = () => {
+    clearTimeout(job?.timeout);
+    job?.controller.abort();
+    job = null;
+    doneKey = null;
+  };
+  return {
+    cancel,
+    get busy() {
+      return job !== null;
+    },
+    /** Run `work(signal)` for `key`; resolves true once it finished and is still the newest. */
+    async run(key, work) {
+      if (job?.key === key || doneKey === key) return false;
+      cancel();
+      const mine = { key, controller: new AbortController() };
+      job = mine;
+      const { signal } = mine.controller;
+      mine.timeout = setTimeout(() => mine.controller.abort(), timeoutMs);
+      try {
+        await work(signal);
+        signal.throwIfAborted();
+        if (job === mine) doneKey = key;
+        return true;
+      } catch {
+        mine.controller.abort();
+        return false;
+      } finally {
+        clearTimeout(mine.timeout);
+        if (job === mine) job = null;
+      }
+    },
+  };
+}
+
 /** Observed weather on 3D Tiles: one raised shell per product and one
  * full-extent image per frame. The previous image stays until the next is ready.
  * Inside a window around the view the same surface samples a sharper image of
@@ -219,8 +202,8 @@ export function createWeatherShell({
   let lastError = null;
   const images = new Map();
   let imageBytes = 0;
-  let prefetchJob = null;
-  let prefetchedKey = null;
+  const prefetches = createPrefetchSlot(timeoutMs);
+  const cancelPrefetch = prefetches.cancel;
   // The detail window for the shown bounds, the image drawn in it and its fetch.
   let view = null;
   let viewBounds = null;
@@ -461,12 +444,6 @@ export function createWeatherShell({
         if (current && computeView()) refreshDetail();
       }) ?? null;
   }
-  function cancelPrefetch() {
-    clearTimeout(prefetchJob?.timeout);
-    prefetchJob?.controller.abort();
-    prefetchJob = null;
-    prefetchedKey = null;
-  }
   function watch(frame, signal) {
     if (!signal) return;
     frame.owned = true;
@@ -597,8 +574,7 @@ export function createWeatherShell({
       return changed;
     },
     cancelPrefetch,
-    async prefetch(snapshot, time, { infrared: mode = 'filtered' } = {}) {
-      let job;
+    async prefetch(snapshot, time, { infrared: mode = 100 } = {}) {
       try {
         if (
           hidden ||
@@ -613,33 +589,18 @@ export function createWeatherShell({
           view && viewBounds === boundsKey(snapshot.bounds) ? view : null;
         const coarse = cacheKey(time, mode);
         const key = box ? cacheKey(time, mode, box) : coarse;
-        if (prefetchJob?.key === key || prefetchedKey === key) return false;
-        cancelPrefetch();
-        job = { key, controller: new AbortController() };
-        prefetchJob = job;
-        const { signal } = job.controller;
-        job.timeout = setTimeout(() => job.controller.abort(), timeoutMs);
-        // Both images at once: one after the other would outlast playback's step.
-        await Promise.all([
-          acquire(time, mode, signal, { keep: box ? [key] : [] }),
-          box ? acquire(time, mode, signal, { box, keep: [coarse] }) : null,
-        ]);
-        signal.throwIfAborted();
-        if (prefetchJob === job) prefetchedKey = key;
-        return true;
+        return await prefetches.run(key, (signal) =>
+          // Both images at once: one after the other would outlast playback's step.
+          Promise.all([
+            acquire(time, mode, signal, { keep: box ? [key] : [] }),
+            box ? acquire(time, mode, signal, { box, keep: [coarse] }) : null,
+          ]),
+        );
       } catch {
-        job?.controller.abort();
         return false;
-      } finally {
-        clearTimeout(job?.timeout);
-        if (job && prefetchJob === job) prefetchJob = null;
       }
     },
-    async setFrame(
-      snapshot,
-      time,
-      { signal, infrared: mode = 'filtered' } = {},
-    ) {
+    async setFrame(snapshot, time, { signal, infrared: mode = 100 } = {}) {
       signal?.throwIfAborted();
       cancelPrefetch();
       const bounds = boundsKey(snapshot.bounds);
@@ -743,7 +704,6 @@ export function createWeatherShell({
         show: field.show,
         alpha: fieldAlpha,
         rendering: owed && field.show,
-        detail: { uploaded: detailDrawn, window },
       };
       return {
         host: 'shell',
@@ -764,7 +724,7 @@ export function createWeatherShell({
                   detail.key === wantedDetail() &&
                   drawn.ready &&
                   drawn.show &&
-                  drawn.detail.uploaded &&
+                  detailDrawn &&
                   window &&
                   !owed,
                 ),
@@ -775,11 +735,11 @@ export function createWeatherShell({
         cache: {
           mosaics: images.size,
           bytes: imageBytes,
-          prefetching: !!prefetchJob,
+          prefetching: prefetches.busy,
         },
         imageryCount: Number(fieldBounds !== null) + Number(!!incoming?.staged),
         mosaic: (incoming || current)?.mosaic,
-        infrared: (incoming || current)?.infrared ?? 'filtered',
+        infrared: (incoming || current)?.infrared ?? 100,
         loading: !!incoming,
         time: hidden ? null : (current?.time ?? null),
         hidden,

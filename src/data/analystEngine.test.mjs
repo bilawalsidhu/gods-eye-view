@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createAnalystEngine, applyScope, haversineKm } from './analystEngine.js';
+import { createAnalystEngine } from './analystEngine.js';
 import { createAnnotationResolver } from '../annotations/resolver.js';
 import { FEATURE_SOURCE_METHODS } from '../sources/featureSource.js';
 
@@ -760,13 +760,6 @@ test('analyst: satellites and local infrastructure are queryable layers', async 
   assert.equal(dcs.items[0].id, 'AUS-1');
 });
 
-test('helpers: haversine sanity + scope radius', () => {
-  const km = haversineKm(30.2672, -97.7431, 29.7604, -95.3698); // Austin→Houston
-  assert.ok(km > 200 && km < 280, `Austin-Houston ~235km, got ${km}`);
-  const scoped = applyScope(FLIGHTS, { kind: 'radius' }, { center: { lat: 30.27, lon: -97.74 }, km: 50 });
-  assert.deepEqual(scoped.map((f) => f.id).sort(), ['GND1', 'SWA1']);
-});
-
 test('capped cohorts report returned/total/truncated and keep it on follow-up', async () => {
   const engine = createAnalystEngine({
     getRecords: () => [{ id: 'sample dam', lat: 0, lon: 0, name: 'sample' }],
@@ -896,6 +889,24 @@ test('time fields filter by ISO and derive ageHours; the feed window is exposed'
   assert.equal(age.coverage.layersQueried[0].window, 'last 24 h');
 });
 
+test('perimeter age follows the snapshot time of the remembered rows', async () => {
+  const discoveredTime = Date.UTC(2024, 6, 1);
+  let at = Date.UTC(2024, 6, 2);
+  const engine = createAnalystEngine({
+    now: () => Date.UTC(2026, 6, 2),
+    getRecords: () => [{ id: 'Pine', discoveredTime }],
+    getRecordsAt: () => at,
+  });
+  const first = await engine.query({
+    layers: ['fire-perimeters'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(first.items[0].ageHours, 24);
+  at = null;
+  const followUp = await engine.query({ followUp: true });
+  assert.equal(followUp.items[0].ageHours, 24);
+});
+
 test('follow-up provenance stays attached to old rows after a feed recovers', async () => {
   let state = 'stale';
   const engine = createAnalystEngine({
@@ -1019,18 +1030,16 @@ test('returned items are copies: mutating them cannot change the remembered answ
   assert.equal(FLIGHTS[1].altitudeM, 13500, 'the provider rows are untouched');
 });
 
-test('ranking 250k rows stays within a budget and yields to the page', async () => {
+// The wall-clock budget for this scan is in analystEngine.perf.test.mjs.
+test('ranking 250k rows yields to the page and stops when superseded', async () => {
   const rows = Array.from({ length: 250_000 }, (_, i) => ({ id: `F${i}`, lat: (i % 170) - 85, lon: (i % 350) - 175, frp: (i * 7919) % 100_003 }));
   const engine = createAnalystEngine({ getRecords: () => rows, getViewContext: () => ({ lat: 0, lon: 0, viewRadiusKm: 25 }) });
   let ticks = 0;
   const timer = setInterval(() => ticks++, 0);
-  const started = performance.now();
   const result = await engine.query({ layers: ['local-firms'], scope: { kind: 'anywhere' }, sortBy: 'frp', limit: 1 });
-  const elapsed = performance.now() - started;
   clearInterval(timer);
   assert.equal(result.count, 250_000);
   assert.equal(result.items[0].frp, 100_002);
-  assert.ok(elapsed < 400, `took ${Math.round(elapsed)} ms`);
   assert.ok(ticks > 0, 'the scan yielded between slices');
   let current = true;
   const pending = engine.query({ layers: ['local-firms'], scope: { kind: 'anywhere' }, sortBy: 'distance' }, { isCurrent: () => current });

@@ -13,7 +13,11 @@ function safeNumber(value, fallback = NaN) {
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
 }
-function frameUrlFor(camera, refreshMs = ACTIVE_FRAME_REFRESH_MS) {
+function frameUrlFor(
+  camera,
+  refreshMs = ACTIVE_FRAME_REFRESH_MS,
+  { snapshotOnly = false } = {},
+) {
   const cadenceMs = Math.max(
     1000,
     safeNumber(refreshMs, ACTIVE_FRAME_REFRESH_MS),
@@ -24,9 +28,12 @@ function frameUrlFor(camera, refreshMs = ACTIVE_FRAME_REFRESH_MS) {
     city: camera.city,
     heading: String(Math.round(camera.headingDeg)),
     fov: String(Math.round(camera.fovDeg)),
-    pitch: String(Math.round(camera.pitchDeg || -10)),
+    pitch: String(
+      Math.round(Number.isFinite(camera.pitchDeg) ? camera.pitchDeg : -10),
+    ),
     ts: String(tick),
   });
+  if (snapshotOnly) params.set('snapshotOnly', '1');
   return `${FRAME_ENDPOINT}/${encodeURIComponent(camera.id)}?${params.toString()}`;
 }
 function mediaUrlFor(camera) {

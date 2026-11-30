@@ -76,20 +76,26 @@ portable contract applies to the explicitly reviewed graphs above. Their layer
 controller remains the owner of rendering/cleanup until a focused extraction
 moves it. Do not label all ingestion modules platform-independent by filename.
 
+### Local package boundaries for forks
+
+Upstream ownership changes go only in `scripts/package-boundaries.json`. A fork
+can list extra `modules` and `external` entries for existing groups in the
+git-ignored `scripts/package-boundaries.local.json` and check them with
+`npm run check:boundaries -- --local`. Without `--local`, the check and CI read
+only the main file. Exports, runtimes and new groups belong in the main file.
+
 ## Compatibility entries and owners
 
-| Retained entry                                      | Owner and current reason                                                                                           |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `src/data/manager.js`                               | Lifecycle/panel compatibility and existing tests; normal assembly constructs lifecycle and presentation separately |
-| `src/data/<layer>.js`                               | Legacy default instances; new assembly calls layer factories with supplied sources                                 |
-| `src/app/sources.js`, `src/services/application.js` | Existing default/override API; current application construction supplies its own instances                         |
-| `server/providers/local.js`                         | Existing Node composition barrel and provider helper re-exports                                                    |
+| Retained entry                                      | Owner and current reason                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `src/data/<layer>.js`                               | Legacy default instances; new assembly calls layer factories with supplied sources         |
+| `src/app/sources.js`, `src/services/application.js` | Existing default/override API; current application construction supplies its own instances |
 
 The one exact standalone-import exception is `server/providers/local.js` to
 `server/standalone/key-setup.js`. It does not authorize new compatibility
-back-edges. Voice actions use plain `src/data/feedState.js`, not the manager
-facade. Settings filesystem hardening belongs in
-`server/standalone/key-setup-hardening.mjs`; its settings policy is unchanged.
+back-edges. Voice actions use plain `src/data/feedState.js`. Settings
+filesystem hardening belongs in `server/standalone/key-setup-hardening.mjs`; its
+settings policy is unchanged.
 Test modules and the Node-only allocation benchmark are outside browser runtime.
 
 ## Build and standalone server configuration
@@ -117,10 +123,9 @@ use build-only dependency exceptions.
 
 `server/standalone/vite.config.js` loads the root environment and passes selected
 browser keys, host/port and the ordered local provider plugins to this helper.
-`server/providers/local.js` composes provider factories and re-exports existing
-helpers for compatibility. Provider Settings lives in `server/standalone/key-setup.js`
-and writes to the same root `.env` or Pinokio store as before. `vite.config.js`
-preserves the default configuration and named provider exports for tools/tests.
+`server/providers/local.js` composes provider factories. Provider Settings lives
+in `server/standalone/key-setup.js` and writes to the same root `.env` or
+Pinokio store as before. `vite.config.js` re-exports the default configuration.
 
 ## Aircraft and vessel providers
 
@@ -191,7 +196,9 @@ Callers retain their request admission and transport policy.
 
 `gods-eye-view/sources/firms-csv` exports the existing CSV parser, header
 recognition, acquisition-time conversion and trailing-day filter independently
-of the Node middleware. It imports no Node, DOM, rendering or network code.
+of the Node middleware, and `trailing24hWindow`, which returns that filter's
+records with the span of clock values over which they stay the same. It imports
+no Node, DOM, rendering or network code.
 The Node provider continues using the same implementation; contract fixtures
 cover malformed rows, acquisition times, empty feeds and the inclusive time
 window. The boundary gate checks each entry independently.
@@ -230,6 +237,44 @@ keyless Photon fallback. The application passes this service to location
 controls, annotation resolution and voice/radio actions. Those consumers retain
 framing, landmark recovery, footprint matching and playback decisions. Existing
 reverse geocoding and nearby/text-search routes remain separate.
+
+## Entity lookup provider
+
+A host may find aircraft, ships, cameras and satellites anywhere for the
+search box, beside those already loaded, by passing `entityLookup` to
+`createApplicationControls` (`src/app/controls.js`), next to `placeSearch`:
+
+```js
+entityLookup({ text, at, signal }) => Promise<Array<{
+  kind: 'aircraft' | 'vessel' | 'camera' | 'satellite',
+  id: string, // the id the item's layer holds it under
+  name: string | null,
+  detail?: string | null, // shown beside the name
+  lat: number,
+  lon: number,
+  layerId?: string, // default: flights, ais-live-vessels, cctv, satellites
+  mmsi?: string | null, // a ship's MMSI, when its id is not
+  placed?: boolean, // false: its layer will not draw it at that time
+}>>
+```
+
+`text` is the typed line and `signal` aborts when it changes or the field
+closes. `at` is the world time (epoch ms) while the timeline is held away
+from live, and absent while live: positions are then wanted as of that time.
+An answer marked `placed: false` (no position at that time) is listed with
+its `detail`, and its position, if given, is where it was last seen; picking
+it centres there, if anywhere, and shows its name and `detail` under the
+field instead of waiting for its layer. The search box asks once typing pauses (250 ms), only for a bare
+name, code or number (`lookupQuery` in `src/ui/omnibarRows.js`). Answers
+without an id, without a valid position (unless `placed: false`), and other
+kinds, are left out; eight are
+listed at most (`lookupMatches` in `src/ui/entityLookup.js`). Picking one
+switches its layer on as a click would; one the layer holds (by `id`, else
+by `mmsi`, never by a name) is picked as a Context row picks it, and one it
+does not hold yet is centred on once and picked with the layer's `pickById`
+(`center: false`) when its next load has it, within 20 seconds. It is never
+followed. Rejections are ignored. Without the option the search box finds
+only what is already loaded.
 
 ## Panel controls
 
@@ -277,8 +322,6 @@ within the resulting scroll range. The left pass notifies its caller after
 alignment so the right pass can follow. Neither pass installs listeners, timers
 or observers; construction/import does no work. Scheduling, preference writes,
 share restoration and movement of controls between containers remain caller-owned.
-Existing helper imports from `cockpitMath.js` and `rightRailPolicy.js` remain
-compatible through re-exports.
 
 ### Adding a right-rail readout panel
 
@@ -295,9 +338,9 @@ the user's later collapse choice, including body remounts. Mark the body
 `max-height` and puts the scroll offset back afterwards. Panel bodies only
 scroll on an open-card change, with one write, never on a refresh.
 
-Compose `createRailCards({ container, document, onParams, onOpen })`. Rails
-have no time controls of their own; the world timeline moves time. Cards
-reconcile `{ id, title, badge, open, compact,
+Mount `RailCards` (`src/ui/rail/RailCards.vue`) with `cards`, `onParams` and
+`onOpen`. Rails have no time controls of their own; the world timeline moves
+time. Cards reconcile `{ id, title, badge, open, compact,
 compactStatus, blocks }` in place. Their full-width native button headers expose
 `aria-expanded` and `aria-controls`; articles expose `data-open`. The feature
 adapter owns accordion state. Generic cards do not select data or enable layers.
@@ -350,10 +393,7 @@ reads the map center into a result after the action. The captured location stays
 fixed until another read; model changes resample that location, units reformat
 it, and × clears both reading and map marker.
 
-The timeline shows endpoint times and receives ticks, index, mode, playing,
-readout and disabled state. Its preview callback receives the tick and index and
-may return readout text; commits receive the same values after a 150 ms coalesced
-drag or final change. Feature adapters own data mapping and service subscriptions;
+Feature adapters own data mapping and service subscriptions;
 generic modules own DOM/listeners/timers and release them in `destroy()`.
 
 Keep persistence with panel chrome: collapse uses
@@ -361,7 +401,7 @@ Keep persistence with panel chrome: collapse uses
 not stored (`godsEyeView.v8.panelPos.<panelId>` stays reserved), and share state uses the registered panel id.
 Do not rename existing
 ids or reset persistence versions when adding a body. The WEATHER adapter is
-`src/ui/weatherPanel.js`; its observed-history selection remains transient.
+`src/ui/weatherPanel.js`; it keeps no time of its own and shows the world clock's.
 
 ## Visual input
 
@@ -448,6 +488,12 @@ subscriptions. Composition supplies the manager, installations search and
 explicit visual/panel actions. `ui/context/policy` exposes the existing pure
 mode and restoration rules. No source transport or renderer is imported by
 these components; initial state and action results retain their existing shape.
+
+`ui/context/card` lets a custom layer open and close the Context panel's item
+card, and hear when the map selection changes
+(`openContextCard`, `closeContextCard`, `onMapSelectionChanged`). It imports
+nothing: the app's Context connects the card and the selection to it when it
+starts, and until then nothing opens and nothing is heard.
 
 ## Cockpit controls
 
@@ -574,11 +620,12 @@ remains the manager's responsibility; classification also observes application
 abort when startup has not reached registration. Scene engines remain page-owned,
 so this change does not introduce multiple simultaneous viewers.
 
-Direct `src/data` compatibility entries retain their old defaults and testing
-exports. Browser regression probes use the registered instance's testing surface
-to avoid accidentally inspecting an unused compatibility instance. Existing source
-setters apply only to compatibility instances; the normal application supplies
-its sources at construction.
+Direct `src/data` compatibility entries retain their old defaults. Some, such as
+`src/data/aisLiveVessels.js`, no longer re-export testing helpers; their tests
+read the instance's `testing` surface. Browser regression probes use the
+registered instance's testing surface to avoid accidentally inspecting an unused
+compatibility instance. Existing source setters apply only to compatibility
+instances; the normal application supplies its sources at construction.
 
 ### Application operations
 
@@ -614,9 +661,11 @@ build, including unused imports.
 
 `app/layerPresentation` mounts the toggle panel and turns lifecycle activity into
 render requests and detection invalidation. It owns hidden-panel refresh and
-listener cleanup. Application data assembly constructs both owners explicitly;
-`data/manager` is the compatibility facade for direct callers. The ordinary
-state subscriptions retain their existing event contract.
+listener cleanup. Application data assembly constructs both owners explicitly
+(`src/app/data.js`): a `LayerLifecycle` from `data/lifecycle`, and a
+`LayerPresentation` attached to it for the panel. Tests build the same pair
+through `src/testSupport/dataLayerManager.mjs`. The ordinary state
+subscriptions retain their existing event contract.
 
 ## UI state owners
 

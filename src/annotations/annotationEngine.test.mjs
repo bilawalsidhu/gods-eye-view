@@ -2,7 +2,7 @@ import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { createStandalonePlaceSearch } from '../standalone/placeSearch.js';
 // Voice-annotation resilience contract tests — pure logic, no network, no browser.
 //
-// Locks the 2026-07-21 field-test fixes:
+// Locks two resilience rules:
 //   1. A TRANSIENT (undefined) deferred-outline resolution is retried with backoff
 //      (the /api/overpass proxy caches the late completion, so a retry is nearly
 //      free) instead of silently leaving the mark a point forever. A DEFINITIVE
@@ -629,9 +629,8 @@ test('outline upgrade updates the rendered element in place without remove/add',
 // The engine holds continuous render for exactly as long as a mark is live
 // (annotations.size > 0). A renderer/WebGL throw that leaves an entry in the
 // map therefore leaks a hold that NOTHING releases short of an explicit clear —
-// the idle governor is defeated for the rest of the session. The fresh path has
-// always guarded this; the duplicate-REPLACEMENT path did the renderer swap
-// outside the guard. (perf rebase 2026-08-17)
+// the idle governor is defeated for the rest of the session. Both the fresh and
+// the duplicate-replacement paths must roll back.
 
 function throwingRendererHarness() {
   const calls = { add: 0, remove: 0 };
@@ -1445,21 +1444,20 @@ test('only an explicit navigation request permits resolving distant annotation t
 });
 
 
-test('recaption inherits outline credit from borrowed geometry rather than its new anchor', async (t) => {
+test('recaption keeps borrowed geometry rather than its new anchor', async (t) => {
   installAnimationFrameStubs(t);
   const { renderer } = fakeRenderer();
   let first = true;
   const ring = [[-99,31],[-98.99,31],[-98.99,31.01],[-99,31]];
   const engine = createAnnotationEngine({ viewer: {}, renderer,
     resolveTarget: async () => {
-      if (first) { first = false; return { ...FIXED_POINT, ring, footprintKind: 'area', outlineCredit: 'tiles' }; }
+      if (first) { first = false; return { ...FIXED_POINT, ring, footprintKind: 'area' }; }
       return { ...FIXED_POINT, source: 'osm-local', resolveOutline: async () => null };
     },
   });
   await engine.annotate([{ type: 'area', target: 'Library', label: 'Old' }]);
   await engine.annotate([{ type: 'area', target: 'Library', label: 'New' }]);
   await flushMicrotasks();
-  assert.equal(engine.list()[0].outlineCredit, 'tiles');
   assert.equal(engine.list()[0].ring, ring);
   engine.clear();
 });

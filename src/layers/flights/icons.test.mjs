@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { createFlightState } from './state.js';
 import { createIcons } from './icons.js';
-import { createContactIcons } from '../../data/aircraftIconLayer.js';
+import {
+  createContactIcons,
+  placedPlanSpread,
+} from '../../data/aircraftIconLayer.js';
 import { layerPlacement } from '../../data/placementProvider.js';
 import {
   aircraftMotionRegime,
@@ -269,8 +272,10 @@ test('a live contact a placement places is drawn along where it places it', (t) 
   const now = icons._displayMs();
   const leadMs = Date.now() - now;
   icons._planIcon('p');
+  // A plan's length, as this contact's are spread (a second on average).
+  const planMs = 1000 * placedPlanSpread('p');
   // Asked for the wall times the segment's ends stand for.
-  assert.deepEqual(asked, [now + leadMs, now + 1000 + leadMs]);
+  assert.deepEqual(asked, [now + leadMs, now + planMs + leadMs]);
   assert.equal(regimes.length, 0, 'its own motion is not planned');
   const item = set.item('p');
   assert.equal(item.motion.kind, 'lerp');
@@ -284,16 +289,16 @@ test('a live contact a placement places is drawn along where it places it', (t) 
     Cesium.Cartesian3.distance(
       item.motion.to,
       Cesium.Cartesian3.fromDegrees(
-        (now + 1000 + leadMs - t0) / 10_000,
+        (now + planMs + leadMs - t0) / 10_000,
         30,
         2000,
       ),
     ) < 1e-6,
   );
   assert.equal(item.motion.t0, now);
-  assert.equal(item.motion.t1, now + 1000);
-  assert.ok(Math.abs(item.motion.courseSlopeDeg - 1) < 1e-9);
-  assert.equal(set.expires('p'), now + 1000);
+  assert.equal(item.motion.t1, now + planMs);
+  assert.ok(Math.abs(item.motion.courseSlopeDeg - planMs / 1000) < 1e-9);
+  assert.equal(set.expires('p'), now + planMs);
 
   // No answer: the layer's own motion plans it.
   places = false;
@@ -413,5 +418,64 @@ test('following the clock, a move back within the fixes draws a contact where it
       Math.abs(Cesium.Cartesian3.distance(drawn, fix.position) - half / 2) <
         half * 0.05,
       'half way between its first two fixes',
+    );
+});
+
+test('a held contact is planned as a contact whose feed missed a poll: on along its accepted course from its newest fix', (t) => {
+  const t0 = Date.UTC(2026, 10, 9, 12);
+  t.mock.timers.enable({ apis: ['Date'], now: t0 });
+  const fix = (position, ms) => ({
+    position,
+    time: Cesium.JulianDate.fromDate(new Date(ms)),
+    epochMs: ms,
+    velocity: 250,
+    track: 90,
+  });
+  const plan = (info) => {
+    const regime = createMotionRegime();
+    const { flightState, icons, set } = setup({
+      motion: {
+        _motionRegime: (history, record, renderTime) =>
+          aircraftMotionRegime(
+            history,
+            record,
+            renderTime,
+            { speed: 'velocity', track: 'true_track' },
+            regime,
+          ),
+        _deadReckon: () => null,
+      },
+    });
+    const delay = Date.now() - icons._displayMs();
+    flightState._positionHistory.set('c', [
+      fix(at(0), t0),
+      fix(at(0.1), t0 + 40_000),
+    ]);
+    flightState.records.data.set('c', info);
+    hold(set, 'c', at(0), 90, true);
+    t.mock.timers.setTime(t0 + delay + 45_000);
+    icons._planIcon('c');
+    const item = set.item('c');
+    return {
+      motion: item.motion,
+      expires: set.expires('c'),
+      at: (ms) => set.position('c', ms),
+    };
+  };
+  const record = { velocity: 250, true_track: 90 };
+  const missed = plan(record);
+  const held = plan({
+    ...record,
+    positionUnconfirmed: true,
+    positionCandidate: { lat: 30, lon: 90, ms: t0 + 60_000 },
+  });
+  assert.equal(held.motion.kind, 'arc');
+  assert.equal(held.motion.trackDeg, 90, 'its accepted course');
+  assert.equal(held.motion.maxDtS, missed.motion.maxDtS, 'the usual coast');
+  assert.equal(held.expires, missed.expires);
+  for (const ms of [45_000, 120_000, 300_000])
+    assert.ok(
+      Cesium.Cartesian3.distance(held.at(t0 + ms), missed.at(t0 + ms)) < 1,
+      `${ms} ms`,
     );
 });
