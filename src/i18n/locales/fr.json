@@ -4684,5 +4684,8 @@
   "aircraft category|Helicopters": "Hélicoptères",
   "aircraft category|Ground": "Au sol",
   "aircraft category|Other": "Autres",
-  "aircraft class|Aircraft": "Aéronef"
+  "aircraft class|Aircraft": "Aéronef",
+  "Clean view: hide the controls": "Vue épurée : masquer les commandes",
+  "Exit clean view: show the controls": "Quitter la vue épurée : afficher les commandes",
+  "{label} (V)": "{label} (V)"
 }
