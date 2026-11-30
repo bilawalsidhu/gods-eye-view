@@ -2,13 +2,13 @@
  * A user layer's enabled state has to reach the layer, not just the codec.
  *
  * userLayerState.test.mjs proves `ul` round-trips through the state object.
- * These drive the real DataLayerManager through LayerStateCoordinator, from a
+ * These drive the real LayerLifecycle through LayerStateCoordinator, from a
  * share link and from local storage, and check what actually got switched on.
  */
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { DataLayerManager } from './manager.js';
+import { LayerLifecycle } from './lifecycle.js';
 import {
   LAYER_STATE_REGISTRY,
   LAYER_STATE_STORAGE_KEY,
@@ -48,7 +48,10 @@ function managerWithUserLayer(userLayerId, calls) {
   registerUserLayers([
     { id: userLayerId, createLayer: () => stubLayer(userLayerId, calls) },
   ]);
-  const manager = new DataLayerManager({});
+  const manager = new LayerLifecycle(
+    {},
+    { visibilityTarget: globalThis.document },
+  );
   for (const id of REGISTERED_LAYER_IDS) manager.register(stubLayer(id, calls));
   manager.register(stubLayer(userLayerId, calls));
   manager.finalizeRegistrations([
