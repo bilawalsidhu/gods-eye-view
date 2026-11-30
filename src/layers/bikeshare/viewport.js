@@ -38,7 +38,6 @@ export function createViewport({ state: layerState, services, parts, source }) {
       return { lat: toDegrees(center.lat), lon: toDegrees(center.lon) };
     }
 
-    // Fallback: use the camera's own position
     const pose = camera?.pose();
     if (pose && Number.isFinite(pose.lat) && Number.isFinite(pose.lon))
       return { lat: pose.lat, lon: pose.lon };

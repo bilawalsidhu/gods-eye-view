@@ -534,13 +534,11 @@ export function createTracking({
   }
 
   /**
-   * Floors a trail-bound position at the warm
-   * coarse ground cell — a pure LIFT (above-floor positions pass through
-   * untouched, unknown floors change nothing). Grounded military billboards
-   * deliberately render at the pre-datum default height (T7 groundSnap
-   * invariant), so every position entering the TRAIL subsystem (seed, append,
-   * per-frame head) goes through this instead — the visible taxi history sits
-   * on the surface without touching the billboard/model machinery.
+   * Lift a trail-bound position to the warm coarse floor (never lowers;
+   * unknown floor: unchanged). Grounded billboards stay at the pre-datum
+   * height, so only trail positions (seed, append, head) are floored: the
+   * taxi history sits on the surface without touching the billboard/model
+   * machinery.
    * @param {{x: number, y: number, z: number}} position - Owned ECEF position (mutated/replaced freely).
    * @returns {{x: number, y: number, z: number}} The same or a lifted position.
    */
@@ -915,9 +913,9 @@ export function createTracking({
 
   /**
    * Stop tracking the current aircraft and clean up all tracking state.
-   * Hands the contact back to its icon, removes the tracked Entity, invalidates
-   * the per-frame DR cache, and RELEASES the camera IN PLACE — no flyTo. The camera is
-   * immediately free to orbit or zoom. Applies to every
+   * Hands the contact back to its icon, removes the tracked Entity,
+   * invalidates the per-frame DR cache, and RELEASES the camera IN PLACE — no
+   * flyTo. The camera is immediately free to orbit or zoom. Applies to every
    * deselect path: click-empty-space, Escape, aged-out plane, layer disable,
    * and voice stopTracking.
    *

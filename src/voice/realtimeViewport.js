@@ -9,13 +9,10 @@ import { canvasOf, findFrame, rendererOf } from '../render/rendererOf.js';
 function readViewerCameraKey() {
   return cameraPoseKey(globalThis.window?.__godsEyeView?.viewer);
 }
-// A viewport capture clamped by width alone can still be oversized in a tall portrait
-// window, and dc.send can throw.
-// Cap total pixels (clamps both dimensions) and drop the image entirely if the
-// encoded data URL is still too big for the data channel.
-const VIEWPORT_MAX_PIXELS = 1200 * 900;
 
-// ~1.08 MP, matches the old 1200px-wide landscape budget
+// Viewport image caps: total pixels (so portrait windows shrink too), and the
+// encoded size the data channel can carry.
+const VIEWPORT_MAX_PIXELS = 1200 * 900; // ~1.08 MP
 const VIEWPORT_MAX_ENCODED_BYTES = 200 * 1024;
 
 export async function captureViewportImage() {
@@ -23,7 +20,7 @@ export async function captureViewportImage() {
   const source = canvasOf(viewer);
   if (!source || !source.width || !source.height) return null;
   // Clamp BOTH dimensions by a total-pixel budget so tall portrait windows are
-  // downscaled too (a width-only clamp would let them through).
+  // downscaled too.
   const { width } = computeDownscale(
     source.width,
     source.height,
@@ -284,7 +281,7 @@ export async function renderFreshPointerFrame(viewer, onFrame) {
 
 // Scale (w, h) down so w*h <= maxPixels while preserving aspect ratio. Never
 // upscales. Both dimensions shrink together, so portrait and landscape are
-// treated equally. Pure + deterministic → unit-tested (exported below).
+// treated equally.
 export function computeDownscale(width, height, maxPixels) {
   const w = Math.max(1, Math.floor(width) || 0);
   const h = Math.max(1, Math.floor(height) || 0);

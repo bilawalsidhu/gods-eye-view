@@ -34,8 +34,8 @@ function outlineUnavailableLabel(label) {
  *   - World-anchored, so marks PERSIST and track as the camera moves/orbits
  *     (unlike a frame-bound pixel overlay that has to clear on camera motion).
  *   - SVG-rendered, so we get the hand-drawn explainer look — sketchy strokes,
- *     pulsing rings, draw-on outlines, arrows, and glassy callout cards with
- *     leader lines — that native Cesium primitives can't express as nicely.
+ *     pulsing rings, draw-on arrows, and glassy callout cards with leader
+ *     lines — that native Cesium primitives can't express as nicely.
  *
  * Marks behind the globe horizon are culled with an EllipsoidalOccluder, and
  * anything that projects off-screen / behind the camera is hidden.

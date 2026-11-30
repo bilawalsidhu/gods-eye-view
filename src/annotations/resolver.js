@@ -768,9 +768,8 @@ export function createAnnotationResolver({
         // primary footprint above returns the BUILDING (the dome) or null — neither is the grounds. The
         // real enclosing polygon (e.g. "Capitol Square", leisure=park) IS in OSM but only surfaces via a
         // radius sweep for NAMED non-building polygons, taking the SMALLEST that geometrically contains
-        // the point. So when a grounds-like
-        // query produced a building or no polygon, prefer that REAL enclosing outline; fall to a
-        // synthesized disc only when OSM DEFINITIVELY has none.
+        // the point. So when a grounds-like query produced a building or no polygon, prefer that REAL
+        // enclosing outline; fall to a synthesized disc only when OSM DEFINITIVELY has none.
         if (groundsLike && (fp === null || fp?.kind === 'building')) {
           const area = await fetchEnclosingArea(lat, lon, signal, matchName);
           if (isUnavailableCapability(area)) return area;
@@ -1552,10 +1551,9 @@ export function createAnnotationResolver({
     // of pivots.
     let transient = false;
     for (const cand of scored.slice(0, 4)) {
-      // Client budget must OUTLAST the QL timeout (25 s) + proxy transit: aborting at
-      // 16 s turned finishable region pivots (Sicilia's dense coastline) into permanent
-      // "transients" — every retry died the same death. The
-      // outline is progressive, so a long budget blocks nothing; repeats are disk-cached.
+      // Client budget must outlast the QL timeout (25 s) plus proxy transit, or
+      // dense regions abort on every retry. Outlines are progressive and
+      // disk-cached, so a long budget blocks nothing.
       const relEls = await featureSource.getAreaGeometry(cand.el.id, {
         signal: signal,
       });

@@ -104,7 +104,8 @@ export function replayState(
     0,
     Number(preCountdownDurationSec) || 0,
   );
-  // The hold precedes the whole countdown; ending it at -hold cut T-10 to T-5.
+  // The hold ends where the 10 s countdown starts
+  // (-REPLAY_COUNTDOWN_DURATION_SEC), not at -preCountdownDuration.
   const preCountdownActive =
     preCountdownDuration > 0 &&
     realSecondsSinceStart < -REPLAY_COUNTDOWN_DURATION_SEC;

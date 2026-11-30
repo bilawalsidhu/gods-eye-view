@@ -225,7 +225,7 @@ export function createLifecycle({ vesselState, services, parts: components }) {
       removeViewListener();
       const activeViewer = viewer || state.viewer;
       invalidateAisSession();
-      releaseContinuousRender('ais-vessels'); // direct-destroy path
+      releaseContinuousRender('ais-vessels');
       components.rendering.cancelTrailingVisibilityPass();
       components.rendering.cancelPlacementFrame();
       if (state.feed.abort) state.feed.abort.abort();

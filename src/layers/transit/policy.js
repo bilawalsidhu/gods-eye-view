@@ -44,10 +44,8 @@ export {
   vehicleReportTimeMs,
 } from '../../data/transitPolicy.js';
 
-// --- Polling / activation ---
 /** Poll interval (ms). */
 export const TRANSIT_POLL_MS = 15_000;
-// Between fixes, `src/data/transitMovement.js` plays a vehicle back a feed-derived lag behind real time.
 /** Hard cap on rendered vehicles across all active feeds. */
 export const MAX_VEHICLES_TOTAL = 15_000;
 
@@ -117,8 +115,8 @@ export function withinViewBounds(bounds, at) {
  * Whether a gliding vehicle is near enough the view to be worth animating and
  * showing — judged on where it is NOW as well as where it is going.
  *
- * A vehicle counts as near while either end of its current glide is inside the bounds, so
- * it leaves the view by driving out of it.
+ * A vehicle counts as near while either end of its current glide is inside
+ * the bounds, so it leaves the view by driving out of it.
  *
  * @param {{south:number,north:number,west:number,east:number}|null} bounds
  * @param {{to:{lat:number,lon:number}, from:{lat:number,lon:number}|null}} entry
@@ -133,11 +131,9 @@ export function vehicleNearView(bounds, entry) {
 /**
  * Inflate a camera view rectangle (degrees) into the bounds above.
  *
- * Longitude is a circle, so padding it has a ceiling: once the padded span
- * reaches 360° the rectangle is every longitude there is, and wrapping each
- * endpoint on its own would turn that into a narrow band pointing the wrong
- * way. A padded span that closes the circle covers every longitude. Only smaller spans
- * are wrapped.
+ * Longitude is a circle, so padding it has a ceiling: a padded span of 360°
+ * or more is every longitude, and wrapping each end on its own would turn it
+ * into a narrow band. Only smaller spans are wrapped.
  *
  * @param {{south:number,north:number,west:number,east:number}|null} rect
  * @param {number} [ratio=VIEW_MARGIN_RATIO]
@@ -389,8 +385,8 @@ const DETECTION_ID_MAX_CHARS = 14;
 /**
  * Cut long route text with an ellipsis, so a reader can see it was cut.
  *
- * A trailing ellipsis costs one character. Bare truncation reads as a typo or a different
- * route.
+ * A trailing ellipsis costs one character. Bare truncation reads as a typo or
+ * a different route.
  *
  * @param {string} text
  * @returns {string} Uppercase, at most DETECTION_ID_MAX_CHARS characters.

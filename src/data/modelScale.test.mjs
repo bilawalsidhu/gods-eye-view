@@ -1,7 +1,7 @@
-// Aircraft models draw LIFE SIZE: every aircraft layer takes its model and
-// scale from the procedural fleet set (fleetModels.js), a type's published
-// length over the model's built length. These pins keep that true and keep the
-// trail and bracket anchors riding the transform chain Cesium draws the models with.
+// Aircraft models draw LIFE SIZE: the procedural fleet set (fleetModels.js)
+// scales each type to its published length over the model's built length.
+// These pins check that scale and keep the trail and bracket anchors on the
+// transform chain Cesium draws the models with.
 import { test } from 'node:test';
 import * as Cesium from 'cesium';
 import assert from 'node:assert/strict';

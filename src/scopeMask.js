@@ -4,7 +4,7 @@ import { findCamera, findFrame } from './render/rendererOf.js';
 import { isTouchOnly, watchTouchOnly } from './overlays/canvasPixelRatio.js';
 
 /**
- * Scope mask — the app's signature circular viewport treatment, made real.
+ * Scope mask — the app's circular viewport treatment.
  *
  * Implementation: one fixed canvas parented into the viewer container
  * BELOW the detection surface (z-index 2 < 5) so detection's

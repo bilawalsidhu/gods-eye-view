@@ -1,14 +1,8 @@
 /**
- * The world-overlay entry an ambient label layer publishes for one point,
- * and the cap that keeps the most important of them. Pure, no imports.
- */
-
-/**
  * One ambient label: a non-interactive title above its anchor, keyhole-faded
  * and horizon-culled, competing for the shared ambient-label budget.
  * @param {{id: *, position: object, title: string, accent: string,
  *   priority: number, gapPx: number}} input
- * @returns {object}
  */
 export function ambientLabelEntry({
   id,
@@ -43,7 +37,6 @@ export function ambientLabelEntry({
  * @param {Array<{id: *, priority: number}>} entries
  * @param {number} limit
  * @param {number} maxLimit
- * @returns {Array<object>}
  */
 export function topByPriority(entries, limit, maxLimit) {
   const cap = Math.max(0, Math.min(maxLimit, Math.floor(Number(limit) || 0)));

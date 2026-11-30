@@ -145,12 +145,6 @@ export function roundedRectPath(
 /**
  * Cover-fit an image, video or canvas into a box, cropping the overflow
  * evenly; a source without dimensions draws nothing.
- * @param {CanvasRenderingContext2D} ctx
- * @param {CanvasImageSource} image
- * @param {number} x
- * @param {number} y
- * @param {number} w
- * @param {number} h
  */
 export function drawCover(ctx, image, x, y, w, h) {
   const iw = image?.naturalWidth || image?.videoWidth || image?.width;

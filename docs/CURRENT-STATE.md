@@ -220,10 +220,10 @@ injection.
 height under an anchor whose whole accepted height range (-430 to 9000 m) is
 behind the camera or below the globe horizon; such an anchor is hidden. A lone
 point whose range lies outside one plane of the view frustum is not sampled
-either. Points of arrows, routes and areas are sampled even outside the view,
-so the visible part of a mark runs to their real height. Until sampled, a point
-is projected at 0 m. At most 32 samples run per `projectAll()` pass,
-oldest-refused first, and each anchor retries a miss at most once a second.
+either. Both ends of an arrow are sampled even outside the view, so its visible
+part runs to their real height. Until sampled, a point is projected at 0 m. At
+most 32 samples run per `projectAll()` pass, oldest-refused first, and each
+anchor retries a miss at most once a second.
 
 ## Shared distance checks
 

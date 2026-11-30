@@ -75,12 +75,9 @@ export function createSelection({
         hit.set === state.icons?.setId &&
         state.icons.has(hit.id) === true;
 
-      // An own-layer row without a live map key is a strict no-op. Trails carry no layer
-      // identity and hug their contacts, so any
-      // `gev-trail:*` pick is also a no-op. A pick a sibling layer owns (an
-      // aircraft, a route, a cyclone) is that layer's: preserve the current
-      // vessel selection and do not compete with its camera command. Every
-      // other non-vessel pick dismisses the current vessel inspection.
+      // A row of ours with no live record, and any `gev-trail:*` pick (trails
+      // carry no layer), is a no-op. A pick a sibling layer owns keeps the
+      // vessel selection; any other pick dismisses it.
       if (ownRecordPick && (!pickedId || !record)) return;
       if (
         !record &&

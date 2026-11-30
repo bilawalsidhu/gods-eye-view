@@ -1,9 +1,7 @@
 /**
- * The raw form of the shared pick-id rule, over Cesium's own picks
- * (`nativePickId`), and a click's own Cesium picks.
- *
- *  - nativePickId reduces every Cesium pick shape (string ids, numeric NORAD
- *    ids, Cesium Entity objects, draw-set pick ids) to ONE canonical String id.
+ * nativePickId reduces every Cesium pick shape (string ids, numeric NORAD ids,
+ * Cesium Entity objects, draw-set pick ids) to one String id; createNativeClick
+ * picks a click once.
  */
 
 import { test } from 'node:test';

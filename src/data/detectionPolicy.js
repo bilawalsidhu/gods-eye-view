@@ -12,9 +12,9 @@ export const ALLOCATION_STRATEGIES = Object.freeze([
   ALLOCATION_WEIGHTED,
 ]);
 
-// AIR brackets get a readable alpha floor outside the keyhole so side aircraft stay
-// visible at the default 1% outside opacity. The floor scales with the OUTSIDE slider.
-// Label budgets are unchanged.
+// AIR brackets get an alpha floor outside the keyhole so side aircraft stay
+// visible at the default 1% outside opacity. The floor scales with the OUTSIDE
+// slider; a flat floor would make that slider a no-op for aircraft.
 export const AIRCRAFT_BRACKET_ALPHA_FLOOR = 0.35;
 
 /**

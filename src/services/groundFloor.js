@@ -350,7 +350,6 @@ export function createGroundFloor({ terrain, signal }) {
     return out;
   }
 
-  // --- Mesh-floor cells ---
   // The visible photogrammetric mesh can sit above the bare-earth DEM. Use the nearest
   // validated mesh reading in the cell to keep contacts above the visible surface.
   // Slightly above is fine. The DEM provides the instant prior, fallback and sanity gate.

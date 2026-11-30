@@ -48,7 +48,11 @@ export const SELECTED_CARD_SOURCE_OPTIONS = Object.freeze({
   moving: false,
 });
 
-/** A clicked item's card, drawn above its marker and over every other card. */
+/**
+ * A clicked item's card, drawn above its marker and over every other card.
+ * Stateless: it comes and goes with the click, without the label arbiter's
+ * 2.5 s minimum life (MIN_LIFETIME_MS); hidden behind the planet.
+ */
 export function selectedCard({
   id,
   title,

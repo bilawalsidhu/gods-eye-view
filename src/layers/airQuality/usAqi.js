@@ -440,7 +440,10 @@ function newer(a, b) {
   return a.reason === 'flagged' && b.reason !== 'flagged';
 }
 
-/** Minimum hourly data coverage (45 minutes): a mean below it counts as missing. */
+/**
+ * Minimum hourly data coverage, percent (75 % = 45 min); a mean below it counts
+ * as missing.
+ */
 export const HOURLY_MIN_COVERAGE = 75;
 
 /**

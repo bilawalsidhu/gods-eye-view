@@ -7,7 +7,8 @@ import { greatCircleKm } from '../../geoDistance.js';
 import { isAllowedGbfsHost } from '../../data/gbfsSource.js';
 
 // Each system's stations farthest from its registered centre in the live
-// feed; a centre between two towns or ends lists the outermost of each.
+// feed; where the centre sits between two towns, or between the two ends of
+// a long system, the farthest station on each side.
 // JCDecaux names keep their feed spelling here.
 const OUTERMOST = [
   // Spain (checked 2026-10-17).

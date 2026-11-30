@@ -18,20 +18,20 @@ export function createMeshFloorSampler({
     cachedGroundFloor,
   } = groundFloor;
   signal?.throwIfAborted();
-  // The visible photogrammetric mesh can sit above the Re:Earth bare-earth DEM in the
-  // google-3d regime.
-  // This module samples the mesh height at the callers' points, a few probes
-  // per coarse cell, and reports them to groundFloor.js, which keeps each
-  // reading that passes its gate at its own point; cachedGroundFloor() then
-  // answers mesh-first, from the reading nearest the asked point.
+  // The visible photogrammetric mesh can sit above the Re:Earth bare-earth DEM
+  // in the google-3d regime. This module samples the mesh height at the
+  // callers' points, a few probes per coarse cell, and reports them to
+  // groundFloor.js, which keeps each reading that passes its gate at its own
+  // point; cachedGroundFloor() then answers mesh-first, from the reading
+  // nearest the asked point.
   //
-  // Rationing: scene.sampleHeight forces
-  // tile-load prioritization at the probe point, so sampling is (a) gated to
-  // cells NEAR the viewer — where tiles are streamed and where an error is
-  // visible at all, (b) capped per call, (c) at most MAX_PROBES_PER_CELL
-  // readings per cell for the session, each at a point apart from the others,
-  // (d) skipped entirely outside the google-3d regime. A returned-undefined
-  // probe (tiles not streamed yet) is NOT latched — it retries on a later call.
+  // Rationing: scene.sampleHeight forces tile-load prioritization at the probe
+  // point, so sampling is (a) gated to cells NEAR the viewer — where tiles are
+  // streamed and where an error is visible at all, (b) capped per call, (c) at
+  // most MAX_PROBES_PER_CELL readings per cell for the session, each at a
+  // point apart from the others, (d) skipped entirely outside the google-3d
+  // regime. A returned-undefined probe (tiles not streamed yet) is NOT
+  // latched — it retries on a later call.
   //
   // Sample acceptance is sanity-gated against the DEM prior when warm (a
   // vertical probe can hit a rooftop or another aircraft instead of pavement):

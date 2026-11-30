@@ -111,10 +111,10 @@ export const TRACKED_BILLBOARD_SCALE_BY_DISTANCE = Object.freeze({
 });
 
 // ---------------------------------------------------------------------------
-// Track-history trail state: a fading polyline behind the
-// tracked aircraft. The accumulation array is intentionally SEPARATE from
-// _positionHistory (capped at POSITION_HISTORY_LIMIT for drawing)
-// so the visible trail can grow to TRAIL_MAX_POINTS fixes.
+// Track-history trail state: a fading polyline behind the tracked aircraft. The
+// accumulation array is intentionally SEPARATE from _positionHistory (capped at
+// POSITION_HISTORY_LIMIT for drawing) so the visible trail can grow to
+// TRAIL_MAX_POINTS fixes.
 // ---------------------------------------------------------------------------
 
 /** @constant {string} Civilian trail hue. */
@@ -126,15 +126,15 @@ export const TRAIL_COLOR = '#00d4ff';
 export const TRAIL_MAX_POINTS = 2000;
 
 // ---------------------------------------------------------------------------
-// Render-behind smoothing: the fleet
-// renders at now − the display delay so positions run BETWEEN two known
-// fixes instead of extrapolating ahead and snapping back when the next poll
-// lands. The delay follows how late the feed really is (data/displayDelay.js:
-// the 90th percentile of how long the display waits for each next report,
-// plus 5 s, changed slowly), never under RENDER_DELAY_SEC. All consumers
-// (labels, HUD, detection, frame_overhead, the tracked camera, trails and the
-// renderer's motion clock) share this one delayed clock; removing the delay
-// reintroduces the back/forward oscillation and is a regression.
+// Render-behind smoothing: the fleet renders at now − the display delay so
+// positions run BETWEEN two known fixes instead of extrapolating ahead and
+// snapping back when the next poll lands. The delay follows how late the feed
+// really is (data/displayDelay.js: the 90th percentile of how long the display
+// waits for each next report, plus 5 s, changed slowly), never under
+// RENDER_DELAY_SEC. All consumers (labels, HUD, detection, frame_overhead, the
+// tracked camera, trails and the renderer's motion clock) share this one
+// delayed clock; removing the delay reintroduces the back/forward oscillation
+// and is a regression.
 // ---------------------------------------------------------------------------
 
 /** @constant {number} The shortest display delay in seconds (one poll interval). */

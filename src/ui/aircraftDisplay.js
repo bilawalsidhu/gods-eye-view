@@ -49,11 +49,8 @@ export class AircraftDisplay {
   }
 
   /**
-   * Wires the Display panel's 3D toggle to the flights layer's models3d param.
-   * Proximity mode is on by default. Below the altitude ceiling it admits the
-   * nearest MODEL_MAX contacts in view, so models cost nothing at globe scale.
-   * All is opt-in. Off returns the fleet to flat billboards. Selecting a contact
-   * never changes its form.
+   * Proximity admits the nearest MODEL_MAX contacts in view below the altitude
+   * ceiling; All is opt-in; selecting a contact never changes its form.
    * @returns {void}
    */
   _initModels3dToggle() {

@@ -135,9 +135,9 @@ export function createCalibration({
       for (const [cameraId, entry] of Object.entries(parsed)) {
         if (!cameraId || !entry || typeof entry !== 'object') continue;
         if (!entry.values || typeof entry.values !== 'object') continue;
-        // 'manual' is the only provenance v2 knows; a
-        // malformed/foreign source string still normalizes to 'manual' rather
-        // than surfacing an unrecognized value into the badge logic.
+        // 'manual' is the only provenance v2 knows; a malformed/foreign source
+        // string still normalizes to 'manual' rather than surfacing an
+        // unrecognized value into the badge logic.
         map.set(cameraId, {
           values: normalizeCalibration(entry.values),
           source: 'manual',
@@ -201,7 +201,8 @@ export function createCalibration({
   }
 
   /**
-   * Derives the panel CAL badge state for a camera (panel-only, no in-world tint).
+   * Derives the panel CAL badge state for a camera (panel-only, no in-world
+   * tint).
    *
    * Three states:
    *  - 'calibrated' — a human explicitly saved a v2 calibration (`source:'manual'`).

@@ -59,7 +59,7 @@ export function localAdsbReceiverLine(record) {
     .join(' · ');
 }
 
-/** A receiver band in the UI language: "1090 МГц". */
+/** A receiver band in the UI language, or null for an unknown band. */
 function bandLabel(band) {
   switch (String(band)) {
     case '1090':

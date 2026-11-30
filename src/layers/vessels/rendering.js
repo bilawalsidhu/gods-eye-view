@@ -843,8 +843,9 @@ export function createRendering({
   let hiddenCursor = 0;
 
   /**
-   * Move the share of all vessels that the wall time since the last pass is
-   * of HIDDEN_FOLLOW_MS, going round the list.
+   * Move vessels round-robin: a share of the list in proportion to the wall
+   * time since the last pass, so each one moves at least once per
+   * HIDDEN_FOLLOW_MS.
    */
   function followHiddenShare(atMs, wallMs, visit) {
     const all = state.records.all;

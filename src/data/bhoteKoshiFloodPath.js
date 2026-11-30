@@ -5,7 +5,6 @@
  *
  * Source: https://github.com/geo-pera/bhotekoshi-2026-reconstruction/blob/main/vectors/river_centerline.geojson
  * License: CC BY-NC 4.0 (derived data; Planet Labs PBC / Vantor open data)
- * Coordinates: bhoteKoshiFloodPath.json
  */
 import path from './bhoteKoshiFloodPath.json' with { type: 'json' };
 

@@ -1,4 +1,4 @@
-// USNO low-precision solar coordinates: about 1′ within centuries of J2000.
+// USNO low-precision solar coordinates: about 1′ within two centuries of 2000.
 import { norm360 } from './vector.js';
 
 const D2R = Math.PI / 180;

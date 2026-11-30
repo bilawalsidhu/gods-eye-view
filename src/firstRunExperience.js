@@ -6,9 +6,9 @@ import { createSurfaceKeyboard } from './ui/surfaceKeyboard.js';
 // would spend optional API quotas, surprise returning operators, and fight share
 // links. A new visitor instead gets one compact, explicit choice after startup.
 //
-// SHOW POLICY. The launcher is NOT one-shot. A new
-// operator needs the map explained more than once, so it returns every fresh
-// browser session until they say otherwise:
+// SHOW POLICY. The launcher is NOT one-shot. A new operator needs the map
+// explained more than once, so it returns every fresh browser session until
+// they say otherwise:
 //
 //   - a share link never sees it — its author already chose the experience;
 //   - `?welcome=0` suppresses, `?welcome=1` replays (it outranks BOTH the
@@ -85,8 +85,8 @@ export const FIRST_RUN_MISSIONS = Object.freeze({
   environmental: Object.freeze({
     kind: 'globe',
     // Live USGS earthquakes AND NASA FIRMS active fires. The launcher optimizes
-    // for the FULLY CONFIGURED experience: the tile
-    // promises both, so it turns on both, and the subcopy in index.html says so.
+    // for the FULLY CONFIGURED experience: the tile promises both, so it turns
+    // on both, and the subcopy in index.html says so.
     //
     // Keyless, FIRMS says so: its layer row reads
     // "UNAVAILABLE · NASA FIRMS · LIVE · KEY REQUIRED", the global status chip

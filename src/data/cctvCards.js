@@ -13,19 +13,18 @@
  * Zero-flicker contract:
  * - An AMBIENT entry whose frame slot has no drawn frame yet (`stamp === 0`)
  *   renders NOTHING — no placeholder, no chip. The camera icon alone carries
- *   it. Sole exception: a PINNED entry
- *   (hover-summoned, `entry.pinned === true`) paints its chrome immediately —
- *   explicit user gesture wants instant feedback — with an empty thumb area
- *   until its fast-tracked frame lands.
+ *   it. Sole exception: a PINNED (hover-summoned, `entry.pinned === true`)
+ *   entry paints its chrome at once, with an empty thumb until its fast-tracked
+ *   frame lands.
  * - Entries hold a LIVE reference to their per-camera frame slot; when a
  *   fetched frame lands (applyFrameResult assigned onto the stable slot) the
  *   card appears/updates on the next postRender without any entry rebuild.
  * - A failed fetch never clears a drawn frame (applyFrameResult persistence).
  *
- * Edge fade consistency: cards fade toward the screen edges via
- * the SAME radial keyhole ramp the detection overlay uses
- * (keyholeLabelAlphaFromGeometry — opaque inside the central keyhole, linear
- * feather outward), multiplied with the shared distance ramp (cardAlpha).
+ * Edge fade consistency: cards fade toward the screen edges via the SAME radial
+ * keyhole ramp the detection overlay uses (keyholeLabelAlphaFromGeometry — opaque
+ * inside the central keyhole, linear feather outward), multiplied with the shared
+ * distance ramp (cardAlpha).
  */
 
 import { CCTV_THUMBNAIL_STYLE } from '../overlays/worldOverlayTokens.js';
@@ -50,9 +49,8 @@ const CCTV_CARD_SAFE_TOP_MAX_PX = 150;
 /** Bounded thumbnail cache (frame slots kept beyond the live card set). */
 export const CCTV_FRAME_CACHE_MAX = 96;
 
-// ─── Altitude scaling ──────────────
-// Full size at street level, cards shrink from ~1,800 m to ~0.45 at 6,000 m, keep
-// shrinking slightly and fade across 7,500–9,500 m. Above that they are hidden.
+// Altitude scaling: full size up to 1,800 m, 0.45 at 6,000 m and 0.35 at
+// 9,500 m; cards fade out across 7,500–9,500 m and are hidden above.
 const CCTV_CARD_SCALE_FULL_M = 1_800;
 const CCTV_CARD_SCALE_MID_M = 6_000;
 const CCTV_CARD_FADE_START_M = 7_500;
@@ -60,7 +58,7 @@ const CCTV_CARD_FADE_END_M = 9_500;
 const CCTV_CARD_SCALE_AT_MID = 0.45;
 const CCTV_CARD_SCALE_MIN = 0.35;
 
-// ─── Frame-fetch pacing ────────────
+// Frame-fetch pacing.
 /** Steady-state global gate: one card-frame fetch per second. */
 export const CCTV_CARD_FETCH_STEADY_SPACING_MS = 1_000;
 /** Cold-fill burst spacing between fetch launches. */
@@ -139,14 +137,13 @@ export function declutterCctvCards(
 }
 
 /**
- * Cold-fill burst pacing policy, as
- * a pure decision so the pacer tick stays trivially testable. While any
- * selected card still lacks its FIRST frame (`coldFill`), up to
- * `CCTV_CARD_FETCH_BURST_LIMIT` fetches may be in flight with
- * `CCTV_CARD_FETCH_BURST_SPACING_MS` between launches; once every selected
- * card has a first frame the layer drops back to the steady-state global
- * gate (single in-flight fetch, one launch per second — an in-flight fetch
- * still blocks the tick, so slow responses only lower the rate).
+ * Cold-fill burst pacing as a pure decision, so the pacer tick stays trivially
+ * testable. While any selected card still lacks its FIRST frame (`coldFill`), up
+ * to `CCTV_CARD_FETCH_BURST_LIMIT` fetches may be in flight with
+ * `CCTV_CARD_FETCH_BURST_SPACING_MS` between launches; once every selected card
+ * has a first frame the layer drops back to the steady-state global gate (single
+ * in-flight fetch, one launch per second — an in-flight fetch still blocks the
+ * tick, so slow responses only lower the rate).
  * @param {Object} [input]
  * @param {boolean} [input.coldFill] - A selected card lacks its first frame.
  * @param {number} [input.inFlight] - Current in-flight fetch count.

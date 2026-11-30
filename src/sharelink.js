@@ -101,8 +101,7 @@ export class ShareLinkManager {
     this._detectionMode = 'OFF';
     this._detectionDensity = 50;
     this._detectionAllocation = 'ELASTIC';
-    // The link this session makes starts from what it draws; the `ko` parse
-    // fallback below stays 5.
+    // The link this session makes starts from what it draws.
     this._detectionFadePct = Math.round(KEYHOLE_LABEL_FEATHER_RATIO * 100);
     this._detectionOutsideOpacityPct = Math.round(
       KEYHOLE_OUTSIDE_OPACITY_DEFAULT * 100,
@@ -287,9 +286,6 @@ export class ShareLinkManager {
       scopeEnabled: params.has('sc') ? params.get('sc') === '1' : true,
       // Links predating `scf` were authored when 35 was the default. Restore that view.
       // Later links write `scf` explicitly. The first-run default lives in scopeMask.js.
-      // (`_scopeFeatherPct` in the constructor tracks the default: that one
-      // mirrors live state for the link this session generates, so it must match
-      // the mask, not the archive.)
       scopeFeatherPct: clampScopeFeatherPct(parseOr(params.get('scf'), 35)),
       scopeOpacityPct: Math.max(
         0,

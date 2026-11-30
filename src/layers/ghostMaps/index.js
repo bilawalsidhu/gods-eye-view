@@ -647,9 +647,6 @@ export function createGhostMapsLayer({
     const title = t('S2 · {name}', {
       name: fieldLabel(feature.name || feature.folder) || t('Report'),
     });
-    // A click card comes and goes with the click, as CCTV cards do, rather
-    // than holding the label arbiter's 2.5 s minimum lifetime; and it hides
-    // when its marker turns behind the planet.
     const card = selectedCard({
       id: `ghostmaps-card:${_selectedKey}`,
       interactive: Boolean(_selectedLink && openExternal),

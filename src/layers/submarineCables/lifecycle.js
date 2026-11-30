@@ -99,8 +99,7 @@ export function createLifecycle({ state, parts, source, subscribeMapStack }) {
       parts.rendering.detach();
       state._cachedCableJson = null;
       state._cachedLandingJson = null;
-      // hide() clears every published host entry and goes invisible while keeping the
-      // publisher reusable. Hidden publishers drop late publishes.
+      // hide(), not destroy: a re-init reuses the publisher.
       // Pinned by the direct-destroy host test: removing this line leaves a
       // visible overlay source with orphan labels.
       state._overlayPublisher.hide();

@@ -9,10 +9,9 @@ import { DEFAULT_CAMERA_CALIBRATION } from './policy.js';
 /**
  * Coerces a value to a finite number or returns the fallback.
  *
- * Absent, blank and boolean values return the fallback as well. The source
- * list serializes an unknown number (NaN) as JSON null, and `Number(null)`
- * is 0, so without this an unknown pose field arrived as zero and was
- * clamped to the field's floor instead of taking its default.
+ * Absent, blank and boolean values return the fallback as well. The source list
+ * serializes NaN as JSON null and Number(null) is 0, so a plain Number() would
+ * clamp an unknown pose field to its floor instead of its default.
  * @param {*} value
  * @param {number} [fallback=NaN]
  * @returns {number}
@@ -57,9 +56,9 @@ export function quantize(value, step = 0.1) {
 }
 
 /**
- * Normalizes a coverage-mode request. Accepts the three
- * mode strings plus booleans for `setParams({showCoverage})` back-compat
- * (true → 'on', false → 'off'); anything else keeps the current mode.
+ * Normalizes a coverage-mode request. Accepts the three mode strings plus
+ * booleans for `setParams({showCoverage})` back-compat (true → 'on', false →
+ * 'off'); anything else keeps the current mode.
  * @param {*} value - Requested mode ('off'|'on'|'viewshed') or boolean.
  * @param {'off'|'on'|'viewshed'} current - Mode to keep when the request is invalid.
  * @returns {'off'|'on'|'viewshed'}
@@ -73,8 +72,8 @@ export function normalizeCoverageMode(value, current) {
 }
 
 /**
- * Converts north/east metre offsets to lat/lon degree deltas at a given latitude.
- * Uses the equirectangular approximation (111320 m/deg).
+ * Converts north/east metre offsets to lat/lon degree deltas at a given
+ * latitude. Uses the equirectangular approximation (111320 m/deg).
  * @param {number} latDeg - Reference latitude (degrees).
  * @param {number} northMeters - Offset northward (metres).
  * @param {number} eastMeters - Offset eastward (metres).
@@ -303,16 +302,9 @@ export function createModel({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Starts the requestAnimationFrame loop that drives projection canvas updates
-   * (frame draw + texture swap) for the active camera.
-   */
-  /**
-   * The projection rAF has real work only while a camera is actively projected
-   * or a focus fade is in flight — otherwise it burned a wakeup + style poll
-   * every rendered frame for the whole enabled lifetime of the layer. The tick
-   * self-stops when idle; every state edge that creates work re-arms it
-   * (enable, setActiveCamera, showProjection, focus-target appearance).
-   * (perf wave 1)
+   * Whether the projection rAF has work: an actively projected camera or a
+   * focus fade. The tick stops itself when idle; enable, setActiveCamera,
+   * showProjection and a focus target re-arm it.
    * @returns {boolean} Whether the loop currently has work.
    */
 
@@ -332,17 +324,17 @@ export function createModel({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Card-frame pacer tick: launches AT MOST one fetch per
-   * tick, with cardFetchPolicy deciding whether a launch is allowed. Cold fill
-   * — any selected card still missing its FIRST frame — bursts up to 4
-   * in-flight fetches at 250 ms spacing so arriving in a new area populates
-   * in a few seconds instead of 16-32 s; once every selected card has a first
-   * frame the layer drops back to the salvaged steady-state gate (single
-   * flight, one request per second). Priority: frameless cards first in ring
-   * order (nearest-first — they're what makes a card appear at all), then the
-   * stalest refresh-overdue card by its source cadence (staticFrameRefreshMs).
-   * Failures back off per camera (frameFetchDue) instead of hammering a dead
-   * source, so a dead upstream never eats the burst slots.
+   * Card-frame pacer tick: launches AT MOST one fetch per tick, with
+   * cardFetchPolicy deciding whether a launch is allowed. Cold fill — any
+   * selected card still missing its FIRST frame — bursts up to 4 in-flight
+   * fetches at 250 ms spacing so arriving in a new area populates in a few
+   * seconds instead of 16-32 s; once every selected card has a first frame the
+   * layer drops back to the steady-state gate (single flight, one request per
+   * second). Priority: frameless cards first in ring order (nearest-first —
+   * they're what makes a card appear at all), then the stalest refresh-overdue
+   * card by its source cadence (staticFrameRefreshMs). Failures back off per
+   * camera (frameFetchDue) instead of hammering a dead source, so a dead
+   * upstream never eats the burst slots.
    */
 
   function cardFrameTick() {
@@ -402,10 +394,11 @@ export function createModel({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Hidden-state gate (perf wave 2): detach in-flight card frame decodes when
-   * the document hides — a hidden canvas has no reader, and image decode is
-   * the expensive half. New fetches are gated at fetchCardFrame; the steady
-   * pacer refills naturally on return. Owned by the initialized layer and detached on destruction.
+   * Hidden-state gate: detach in-flight card frame decodes when the document
+   * hides — a hidden canvas has no reader, and image decode is the expensive
+   * half. New fetches are gated at fetchCardFrame; the steady pacer refills
+   * naturally on return. Owned by the initialized layer and detached on
+   * destruction.
    */
 
   return {

@@ -37,7 +37,6 @@ export const RAIL_SELECTED_OVERLAY_SOURCE_ID = 'rail-selected';
 export const RAIL_POLL_MS = 15_000;
 export const MAX_TRAINS_TOTAL = 5_000;
 
-// Activation, feed aging and the ground gate are Transit's.
 export {
   ACTIVATION_ENTER_ALTITUDE_M,
   ACTIVATION_EXIT_ALTITUDE_M,

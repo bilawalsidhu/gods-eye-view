@@ -120,9 +120,8 @@ test('the tracked card alpha constant stays bound to the card it describes', () 
   assert.equal(alphaOf(WORLD_OVERLAY_STYLE.background), CARD_PLATE_ALPHA);
 });
 
-// Ambient callouts carry a lighter member of the card's backing family: about
-// 58% of the card's plate, so small mono text holds over sunlit imagery
-// without a field of boxes.
+// Ambient callout plates sit at 50-62% of the card's plate: enough to hold
+// small mono text over sunlit imagery without a field of boxes.
 const DETECTION_PLATE_BAND = { min: 0.5, max: 0.62 };
 
 test('every detection theme carries a callout plate inside the ambient band', () => {

@@ -44,7 +44,11 @@ function outsideNoteText(count) {
   );
 }
 
-/** The cameras, catalog size and active camera a CCTV layer state holds. */
+/**
+ * The cameras, catalog size and active camera a CCTV layer state holds. Reads
+ * `cameraIndex` first: `state.cameras` builds every camera's full state, which
+ * a large catalog cannot afford on each notification.
+ */
 function readCctvState(state) {
   const cameras = state?.cameraIndex || state?.cameras || [];
   return {
@@ -169,8 +173,6 @@ export function _renderCctvState(state) {
     this._calibrationEdit?.(false);
   }
   this._cctvState = state || null;
-  // The light index, not `state.cameras`: reading that builds every camera's
-  // full state, which a large catalog cannot afford on each notification.
   // The picker lists what is in view; the catalog is every camera.
   const { cameras, catalogCount, activeId, activeCamera } =
     readCctvState(state);

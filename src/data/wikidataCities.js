@@ -191,7 +191,10 @@ export async function citiesAround({
     .slice(0, limit);
 }
 
-/** A country's name in the page language, from its ISO code. */
+/**
+ * A country's name in the page language, from its ISO code; `fallback` when
+ * Intl has no name for it.
+ */
 export function countryName(
   code,
   language = globalThis.document?.documentElement?.lang || 'en',

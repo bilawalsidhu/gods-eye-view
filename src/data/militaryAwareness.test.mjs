@@ -1649,8 +1649,6 @@ test('awareness clears are scoped to the selected source layer', () => {
   assert.equal(awarenessClearMatchesSubject(subject, null), false);
 });
 
-// Contact-readout presence.
-
 /** Live/absent/unknown presence stub matching the layer `hasContact` contract. */
 function stubPresence(layer, verdict, restores) {
   replaceMethod(layer, 'hasContact', () => verdict, restores);

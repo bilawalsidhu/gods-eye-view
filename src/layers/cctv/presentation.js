@@ -221,8 +221,8 @@ export function createPresentation({
       calibration: {
         ...parts.calibration.normalizeCalibration(camera.calibration),
       },
-      // Save-gated persistence: true while the live pose carries
-      // edits that have not been SAVEd (or RESET). Drives the CAL · EDITED chip.
+      // Save-gated persistence: true while the live pose carries edits that
+      // have not been SAVEd (or RESET). Drives the CAL · EDITED chip.
       calDirty: !!record.calDirty,
       // Deterministic QA seam: counts commit-grade anchor resolutions (E/N drag
       // release, numeric E/N edit, or reset), never transient gizmo moves.
@@ -243,8 +243,7 @@ export function createPresentation({
       intrinsics: camera.intrinsics ? { ...camera.intrinsics } : null,
       extrinsics: camera.extrinsics ? { ...camera.extrinsics } : null,
       anchor: camera.anchor ? { ...camera.anchor } : null,
-      // Panel-only trust signal: no
-      // in-world rendering reads this, no score-based quality math backs it.
+      // Panel-only trust signal; no in-world rendering reads it.
       calBadge: parts.calibration.deriveCalBadge(camera),
       poseSource: camera.poseSource || null,
       basePose: camera.basePose ? { ...camera.basePose } : null,

@@ -512,21 +512,20 @@ item of that id with the columns' fields over it, replacing every item as
 `set` does (`columnRows` in `src/render/cesium/draw.js`, as the stub does).
 `renderer.shape` holds on Cesium.
 
-The Cesium port also draws `pattern` line styles (the image repeated
-`repeat` times along the line, in the translucent pass; draped too), lines in the
+The Cesium port also draws `pattern` line styles (the image repeated `repeat`
+times along the line, in the translucent pass; draped too), lines in the
 `inertial` frame (turned each frame by the set's motion clock, a depth-fail
-style included; never batched; a draped one is draped where the sky is,
-turned into the fixed frame, and draped again each second of its clock),
-segment colours and shows
-on lines of every mode and style (a draped solid line as ground instances,
-any other as a primitive a segment with a material of its own, recoloured
-and shown in place; an arrow's head on its last segment, a pattern keeping
-its image; the check `draw.lines.segmentStyles`), and image fills on clamped ellipses, cut finely so a
-round image (the launch pad zone's rim) runs round. A clamped colour fill
-whose geometry alone changes is drawn alone where it now is, in the same
-frame. A hidden
-line that cannot settle into a static batch leaves its polyline collection
-until it shows again, since the collection draws every line it holds.
+style included; never batched; a draped one is draped where the sky is, turned
+into the fixed frame, and draped again each second of its clock), segment
+colours and shows on lines of every mode and style (a draped solid line as
+ground instances, any other as a primitive a segment with a material of its
+own, recoloured and shown in place; an arrow's head on its last segment, a
+pattern keeping its image; the check `draw.lines.segmentStyles`), and image
+fills on clamped ellipses, cut finely so a round image (the launch pad zone's
+rim) runs round. A clamped colour fill whose geometry alone changes is drawn
+alone where it now is, in the same frame. A hidden line that cannot settle
+into a static batch leaves its polyline collection until it shows again, since
+the collection draws every line it holds.
 
 The renderer itself (`renderer.d.ts`) adds capture, pixel reads, settling,
 resize, context loss and `destroy`. `common.d.ts` holds the shared shapes
@@ -636,8 +635,8 @@ what the engine behind them does; they change no member.
 | `look`    | Sky and atmosphere, surface shading, per-layer lighting, styles and screen effects                          | `effects`, `globe.sky`, `globe.weather`, `globe.setSurfaceShading`, `imageryLayer.lit` |
 | `host`    | Canvas and life cycle, the frame loop and scene time, quality, capture, settling                            | `renderer`, `frame`, `quality`                                                         |
 
-An entry is a port or a `port.member` prefix; the most specific one wins, so
-`globe.sky.set` is `look` while `globe.setBase` is `surface`.
+A `port.member` entry overrides its port's role (`globe.sky` is `look`, while
+`globe.setBase` is `surface`); the table is not checked by tests.
 
 ## Moving code onto the contract
 

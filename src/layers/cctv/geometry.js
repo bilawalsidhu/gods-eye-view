@@ -93,11 +93,11 @@ export function createGeometry({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Computes the pitched frustum pyramid — mount
-   * point, far-cap (monitor plane) center, and the 4 far-plane corners — purely
-   * from the calibrated pose + a caller-supplied ground altitude. ZERO scene
-   * queries: ground sampling happens in the caller (one-shot snap), and the
-   * obstruction probe passes its clamp in as `rangeOverrideM`.
+   * Computes the pitched frustum pyramid — mount point, far-cap (monitor plane)
+   * center, and the 4 far-plane corners — purely from the calibrated pose + a
+   * caller-supplied ground altitude. ZERO scene queries: ground sampling
+   * happens in the caller (one-shot snap), and the obstruction probe passes its
+   * clamp in as `rangeOverrideM`.
    *
    * Math (spherical small-angle offsets; sub-centimetre at ≤2.2 km ranges):
    *   mountAlt  = groundAltM + mountHeightM
@@ -155,10 +155,10 @@ export function createGeometry({ state: layerState, services, parts, source }) {
     const capL = projectPoint(capLL.lat, capLL.lon, heading - 90, dims.halfW);
     const capR = projectPoint(capLL.lat, capLL.lon, heading + 90, dims.halfW);
     // Ground clearance: ONE rigid lift for the whole rectangle, sized by the
-    // support point with the largest deficit against the ground measured
-    // under it (a 3×3 grid over the plane; see footprint.js). Points without
-    // a measurement fall back to the ground at the mount, so with no
-    // footprint data the bottom edge still clears the mount's ground. The rectangle stays
+    // support point with the largest deficit against the ground measured under
+    // it (a 3×3 grid over the plane; see footprint.js). Points without a
+    // measurement fall back to the ground at the mount, so with no footprint
+    // data the bottom edge still clears the mount's ground. The rectangle stays
     // rigid and the wireframe rays still terminate on its corners.
     // Two lifts: what the mount's own ground demands (always honoured), plus
     // whatever the measured footprint adds, capped so a building under the
@@ -490,11 +490,11 @@ export function createGeometry({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Activation obstruction probe: on camera
-   * ACTIVATION only, cast ONE ray against the scene along the frustum axis
-   * (mount → cap-center direction). If it hits the tiles closer than the pose
-   * range, clamp the plane's effective range just short of the first hit so the
-   * "big and dramatic" true end cap never clips into downtown buildings.
+   * Activation obstruction probe: on camera ACTIVATION only, cast ONE ray
+   * against the scene along the frustum axis (mount → cap-center direction). If
+   * it hits the tiles closer than the pose range, clamp the plane's effective
+   * range just short of the first hit so the "big and dramatic" true end cap
+   * never clips into downtown buildings.
    *
    * On a globe map it also casts along the same axis against the globe's
    * terrain (flat ground at the mount's ground when terrain is missed or met

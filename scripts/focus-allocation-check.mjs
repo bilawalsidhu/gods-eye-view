@@ -12,15 +12,9 @@ const CALLS = 100_000;
 const TRIALS = 9;
 const WARMUP_CALLS = 200_000;
 
-/**
- * Allocation budgets cover two intentionally different call shapes:
- * - Prebuilt-option pure paths: <=16 B/call for each treatment helper.
- * - Production sprite tick: <=212 B/tick when its caller builds both fresh
- *   options literals. The latter preserves roughly 25% headroom over the
- *   locally measured steady-state median instead of pretending those caller
- *   allocations belong to the pure helper bound.
- */
 const PURE_CALL_BUDGET = 16;
+// The sprite-tick budget includes the two options literals its caller builds
+// each tick; about 25% over the measured median.
 const PRODUCTION_SPRITE_TICK_BUDGET = 212;
 
 function median(values) {

@@ -153,9 +153,10 @@ export function createMotion({
   const regime = createMotionRegime();
 
   /**
-   * Lifts stale grounded contacts onto floors that warmed after their last feed fix. Once
-   * per poll, patch the stored fix and icon of feed-absent grounded contacts below the
-   * floor. Zero-velocity dead reckoning renders the patched fix in place.
+   * Lifts stale grounded contacts onto floors that warmed after their last feed
+   * fix. Once per poll, patch the stored fix and icon of feed-absent grounded
+   * contacts below the floor. Zero-velocity dead reckoning renders the patched
+   * fix in place.
    * @param {Set<string>} currentIcaos - Contacts present in THIS poll (already
    *   floored by the live path — skipped here).
    */

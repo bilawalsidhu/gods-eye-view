@@ -27,11 +27,11 @@ export function createTerrainHeights({
   //   else geoidHeight(lat, lon) alone (H≈0 "at the geoid/coast" prior) → source:'geoid-fallback'
   //
   // Two constraints of the proxy shape these requests:
-  // 1. A long GET can exceed Node's header-size ceiling before the request handler runs.
-  // Send chunks of CHUNK_SIZE (64 points) sequentially.
-  // 2. The disk cache keys on the raw points query string and has no eviction. Round
-  // coordinates to five decimal places (~1.1 m) for both the in-memory key and the query
-  // so repeat requests share entries.
+  // 1. A long GET can exceed Node's header-size ceiling before the request
+  //    handler runs. Send chunks of CHUNK_SIZE (64 points) sequentially.
+  // 2. The disk cache keys on the raw points query string and has no
+  //    eviction. Round coordinates to five decimal places (~1.1 m) for both
+  //    the in-memory key and the query so repeat requests share entries.
 
   /** Max points per outgoing request to `/api/terrain/heights` (see file header, point 1). */
   // Match the server's upstream batch so sequential upstream work also fits
@@ -239,8 +239,9 @@ export function createTerrainHeights({
 
     // Points not yet warm in the cache, deduplicated by key (multiple inputs —
     // even within the same call — naming the same rounded coordinate should
-    // only ever hit the network once). A geoid fallback gets a short cooldown before
-    // retrying so consumers share the backoff. A successful response replaces it.
+    // only ever hit the network once). A geoid fallback waits
+    // GEOID_FALLBACK_COOLDOWN_MS before retrying, so warm reads do not hammer a
+    // failing proxy. A successful response replaces it.
     const uncached = [];
     const seenKeys = new Set();
     const now = Date.now();

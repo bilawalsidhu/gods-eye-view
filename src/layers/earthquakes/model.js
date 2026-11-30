@@ -1,5 +1,4 @@
-// The package carries no i18n: with no translator given, the card stays
-// English, its `{name}` slots filled in.
+// No i18n in the package: without a `t`, cards stay English.
 import { englishText } from '../../i18n/marker.js';
 import { fnv1a } from '../../data/fnv1a.js';
 import {
@@ -448,15 +447,11 @@ export function selectEarthquakeOverlayCohort(
 }
 
 /**
- * Map one earthquake event to a JSON-safe analyst record (analyst query
- * engine seam). Pure — no Cesium types. Missing/unknown fields are null,
- * never NaN/undefined. Falls back to an index-based id when the USGS event
- * id is absent.
+ * A normalized event as a JSON-safe analyst record; missing fields are null,
+ * a missing usgsId becomes `QUAKE-NNNN`.
  * @param {Object|null|undefined} event - A normalized event:
  *   {usgsId, mag, place, time, depthKm, lat, lon}.
  * @param {number} [index=0] - Position in the snapshot (fallback id only).
- * @returns {{id: string, magnitude: number|null, depthKm: number|null,
- *   lat: number|null, lon: number|null, timeMs: number|null, place: string|null}}
  */
 export function mapAnalystRecord(event, index = 0) {
   const num = (v) => (Number.isFinite(v) ? v : null);

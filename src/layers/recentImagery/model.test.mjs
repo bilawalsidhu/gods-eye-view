@@ -562,7 +562,7 @@ test('every edge and every box entry point refuses a missing edge', async () => 
     for (const value of blanks) {
       const box = { west: 1, south: 1, east: 2, north: 2, [edge]: value };
       assert.equal(validateBox(box).ok, false, `${edge}=${String(value)}`);
-      // Share-link integers are converted per edge.
+      // A share link with any blank edge decodes to no box.
       assert.equal(dequantizeBox(box), null, `share ${edge}`);
     }
   }

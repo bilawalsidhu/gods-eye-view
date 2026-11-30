@@ -1,7 +1,6 @@
 /**
- * Directions over the application's shared scene owners: credits, the render
- * governor, sprite order, the pick registry, the camera verbs, the shared
- * ground floor and the pointer arbiter; its cards go to the world overlay.
+ * Directions over the application's shared scene owners; its cards go to the
+ * world overlay.
  */
 import * as credits from '../../data/dataCredits.js';
 import * as render from '../../renderGovernor.js';
@@ -23,7 +22,6 @@ const directionsServices = Object.freeze({
   input,
 });
 
-/** One Directions layer over the given route source. */
 export function createApplicationDirections({ source }) {
   return createDirectionsLayer({
     services: directionsServices,

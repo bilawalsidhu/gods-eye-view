@@ -462,9 +462,8 @@ export function placedPlanSpread(id) {
  *
  * @param {object} options
  * @param {object} options.state The layer's mutable state.
- * @param {object} options.services The layer's services (`focus`, and
- *   `placement` when a host-supplied placement draws live contacts where it
- *   places them, `placeAircraftAt`).
+ * @param {object} options.services The layer's services: `focus`, and an
+ *   optional `placement` (a host placement read through `placeAircraftAt`).
  * @param {object} options.parts The layer's parts (`motion`, `rendering`).
  * @param {string} options.layerId Pick and focus owner id.
  * @param {{currentMs: number, step: (nowMs: number) => number}} options.displayDelay
@@ -504,8 +503,7 @@ export function createAircraftIcons({
 }) {
   const { focusPassIsNeeded } = services.focus;
   const placement = services.placement ?? null;
-  // Where the placement draws a live contact at a wall time, written into
-  // `out`, or null when it does not place it; none without a placement.
+  // A live contact's placed position at a wall time, or null.
   const placeAt = placement
     ? (icao24, wallMs, info, history, out) =>
         placeAircraftAt(placement, icao24, wallMs, info, history, out)

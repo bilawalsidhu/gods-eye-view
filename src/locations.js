@@ -704,10 +704,10 @@ export function placeFramingViewport(
 }
 
 /**
- * Natural-region framing heuristic. Pure — exported
- * for unit tests. Given geocode {southwest,northeast} bounds, decide whether to
- * frame the full viewport or a capped oblique swath over the feature's center,
- * looking along the feature's long axis.
+ * Natural-region framing heuristic. Pure — exported for unit tests. Given
+ * geocode {southwest,northeast} bounds, decide whether to frame the full
+ * viewport or a capped oblique swath over the feature's center, looking along
+ * the feature's long axis.
  *
  * @param {{southwest:{lat:number,lng:number}, northeast:{lat:number,lng:number}}|null} viewport
  * @returns {null

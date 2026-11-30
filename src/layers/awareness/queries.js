@@ -74,11 +74,11 @@ export function createQueries({ state: layerState, services, parts }) {
     // false all-clear, even if a lifecycle adapter briefly reports the requested
     // visibility intent as enabled.
     //
-    // `enabling` covers the first fetch inside enable/update (military-installations).
-    // `neverAnswered` covers a lifecycle that settles before data arrives
-    // (ais-live-vessels reports loading with no lastUpdate). Checking `loading === true`
-    // lets layers without a busy flag answer for themselves. A source that answered once
-    // keeps its last count.
+    // `enabling` covers the first fetch inside enable/update
+    // (military-installations). `neverAnswered` covers a lifecycle that settles
+    // before data arrives (ais-live-vessels reports loading with no
+    // lastUpdate). Checking `loading === true` lets layers without a busy flag
+    // answer for themselves. A source that answered once keeps its last count.
     const neverAnswered = stats.loading === true && !stats.lastUpdate;
     const unavailable =
       enabling ||

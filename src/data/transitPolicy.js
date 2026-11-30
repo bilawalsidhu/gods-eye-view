@@ -9,21 +9,19 @@ import { FIX_FLAGS } from './contactPlayback.js';
 import { displayMotion } from './transitMovement.js';
 import { roundHeadingDegrees } from './headingDegrees.js';
 
-// --- Activation ---
 /** Camera altitude (m) above which the layer idles: a national fleet still reads at 3,000 km. */
 export const ACTIVATION_ALTITUDE_M = 3_000_000;
 export const ACTIVATION_ENTER_ALTITUDE_M = ACTIVATION_ALTITUDE_M - 150_000;
 export const ACTIVATION_EXIT_ALTITUDE_M = ACTIVATION_ALTITUDE_M + 150_000;
 /** Debounce (ms) for camera-change proximity checks. */
 export const CAMERA_DEBOUNCE_MS = 340;
-/** The `changed` threshold this layer's camera listener asks for. */
+/** The `changed` threshold the Transit and Rail camera listeners ask for. */
 export const CAMERA_PERCENTAGE_CHANGED = 0.05;
 /** Extra coverage radius (km) granted to a feed that is already active, so it does not flap at the edge. */
 export const RANGE_SLACK_KM = 40;
 /** A vehicle absent from this many consecutive polls is removed. */
 export const MISSED_POLLS_TO_DROP = 2;
 
-// --- Age policy ---
 /**
  * Oldest fix still drawn, in ms. Past this a vehicle is REMOVED, not merely
  * skipped on arrival: a feed that stops answering must not leave the last
@@ -39,7 +37,6 @@ export const FEED_STALE_AFTER_MS = 90_000;
  */
 export const FEED_EVICT_AFTER_MS = 5 * 60_000;
 
-// --- Ground anchoring ---
 /**
  * Above this camera altitude (m) a few metres of terrain are invisible, so the
  * fleet renders on the ellipsoid and no floor cells are warmed. A national view
@@ -47,7 +44,6 @@ export const FEED_EVICT_AFTER_MS = 5 * 60_000;
  */
 export const HEIGHT_SAMPLE_MAX_ALTITUDE_M = 60_000;
 
-// --- Report and feed aging ---
 /**
  * When a fix was REPORTED, in ms, from the best timestamp available.
  *
@@ -68,8 +64,8 @@ export function vehicleReportTimeMs(record, fetchedAtMs = null) {
 
 /**
  * How far ahead of the snapshot's own fetch time a vehicle stamp may sit
- * before it counts as a clock fault. Beyond this the fetch time bounds it so one bad
- * stamp cannot freeze the marker.
+ * before it counts as a clock fault. Beyond this the fetch time bounds it, so
+ * one bad stamp cannot freeze the marker.
  */
 export const FUTURE_STAMP_TOLERANCE_MS = 10_000;
 
@@ -129,7 +125,7 @@ export function isStaleVehicleFix(record, nowMs, fetchedAtMs = null) {
 }
 
 /**
- * Roll per-feed poll health into the one honest row state the layer panel reads.
+ * Roll per-feed poll health into the layer panel's row state.
  *
  * One stale feed beside a fresh one is DEGRADED because only part of the view is live.
  *
@@ -214,7 +210,7 @@ export function createSelectedVehicleOverlayEntry(key, position, copy, accent) {
   };
 }
 
-// --- Card lines: each returns '' when it has nothing to say ---
+// Card lines return '' when they have nothing to say.
 
 /** What the SCREEN shows the vehicle doing, because that is what the reader can check. */
 export function motionText(entry, nowMs, t) {

@@ -5,11 +5,7 @@ export function createDroneAirspaceSource({
   fetchImpl = (...args) => globalThis.fetch(...args),
 } = {}) {
   return {
-    /**
-     * The zone rows with how fresh they are: the proxy answers from its last
-     * snapshot, marked stale, while the FAA service is unreachable.
-     * @returns {Promise<{rows: object[], stale: boolean, fetchedAt: number|null}>}
-     */
+    /** The zone rows with staleness (fetchProxyRows). */
     getSnapshot: ({ signal } = {}) =>
       fetchProxyRows(fetchImpl, '/api/drone-airspace', {
         upstream: 'FAA SUA',

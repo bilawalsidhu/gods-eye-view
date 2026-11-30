@@ -1,4 +1,3 @@
-// server/providers/tapAddress.test.mjs
 // Contract tests for the shared receiver-tap address check. Pure — no server.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

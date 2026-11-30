@@ -16,7 +16,7 @@ import { msg, t } from '../../i18n/index.js';
  * @property {string|null} error
  * @property {string} color   The source's one colour.
  * @property {boolean} [groundClick]
- * @property {Array<'pano'|'since'>} [filters]
+ * @property {Array<'pano'|'since'>} filters
  * @property {{noun: string, action: string}|null} [coverageLabel]
  * @property {'capture'|'upload'} [sinceBasis]   What its SINCE compares.
  */

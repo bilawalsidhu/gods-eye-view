@@ -139,8 +139,6 @@ test('stripping leaves a tracking-free params object untouched', () => {
 // Selection params deliberately kept: CCTV's `selectedCameraId` raises a
 // monitor plane and never writes viewer.trackedEntity or moves the camera.
 const KEPT_SELECTION_PARAM_KEYS = ['selectedCameraId'];
-// The selection/tracking naming family, deliberately wider than today's names,
-// so a new spelling must be classified as stripped or kept.
 const SELECTION_PARAM_PATTERN =
   /^(?:selected|tracked)[A-Z0-9]|TrackingId$|(?:Mmsi|Norad|Icao|Callsign)$/;
 

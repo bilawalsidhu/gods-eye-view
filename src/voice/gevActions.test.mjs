@@ -5293,7 +5293,6 @@ const testPlaceSearch = () =>
 /** Fake viewers with a fake Cesium camera reach the renderer's camera port too. */
 const withCameraPort = (viewer) =>
   viewer?.camera ? bindFakeCesiumCamera(viewer) : viewer;
-/** Fake managers that only have `setEnabled` get the visibility-intent API the runner calls. */
 const withIntent = (manager) => manager && withVisibilityIntent(manager);
 function createGevActionRunner(options) {
   return createActionRunner({

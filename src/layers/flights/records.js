@@ -179,11 +179,11 @@ export class FlightRecords {
       this.geoidNCache.set(icao24, geoidN);
     }
 
-    // on_ground surface prior: ONLY synchronous warm-cache reads here —
-    // never a per-aircraft network fetch inside the poll loop (see the
-    // batch resolve call below, which fills this cache for the next poll). The shared
-    // floor uses the rendered-mesh cell first, then a real DEM cell. Per-position keys
-    // would mint a key on each parked-jitter poll.
+    // on_ground surface prior: ONLY synchronous warm-cache reads here — never a
+    // per-aircraft network fetch inside the poll loop (see the batch resolve
+    // call below, which fills this cache for the next poll). The shared floor
+    // uses the rendered-mesh cell first, then a real DEM cell. Per-position
+    // keys would mint a key on each parked-jitter poll.
     let surfaceM = null;
     if (onGround) {
       surfaceM = cachedGroundFloor(lat, lon); // mesh ?? real DEM (coarse cell)

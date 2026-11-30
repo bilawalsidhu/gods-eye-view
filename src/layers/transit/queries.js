@@ -55,8 +55,8 @@ export function createQueries({ state, parts }) {
   /**
    * A stable 32-bit hash of a vehicle key, mixed with the caller's seed.
    *
-   * Ranking by a hash of the key preserves every other vehicle's standing when one is
-   * removed.
+   * Ranking by a hash of the key preserves every other vehicle's standing
+   * when one is removed.
    *
    * @param {string} key
    * @param {number} seed
@@ -84,10 +84,10 @@ export function createQueries({ state, parts }) {
    * pass writes in place, so they are live without a copy; only the motion
    * word is re-read per paint, and only for the entries actually handed over.
    *
-   * Apply visibility before sampling so a visible vehicle is never lost to a sample of
-   * the whole fleet. Select among visible vehicles by hash so the labelled set stays
-   * stable as vehicles come and go. The selected vehicle is handed over with
-   * `skipLabel` — it has its own fuller card.
+   * Apply visibility before sampling so a visible vehicle is never lost to a
+   * sample of the whole fleet. Select among visible vehicles by hash so the
+   * labelled set stays stable as vehicles come and go. The selected vehicle
+   * is handed over with `skipLabel` — it has its own fuller card.
    *
    * @param {{maxCount?: number, seed?: number}} [options]
    * @returns {Array<object>}

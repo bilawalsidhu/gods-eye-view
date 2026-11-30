@@ -81,17 +81,13 @@ import { isCalibratedAllocationRuntime } from '../../scripts/run-unit-tests.mjs'
  * row adds the 48 mission candidates. Its 225 ceiling is not a mission-label
  * exception: the aggregate still performs the same 41 CCTV image-slot reads
  * and `drawImage` calls that require the documented image-inclusive ceiling;
- * the isolated mission row remains under 154 B/candidate. Cable references publish a
- * bounded 160-label host cohort, tested in isolation and in the all-live aggregate. The
- * phase3/phase4/phase5 rows keep their pre-cable composition.
+ * the isolated mission row remains under 154 B/candidate. The cable rows
+ * carry their own numbers; the phase3/phase4/phase5 rows keep their
+ * pre-cable composition.
  * The all-live row adds the bounded 64 ambient Radio cluster-label
  * cohort plus one protected selected-station label; Radio supplies painted
  * winners in the saturated ambient-label domain while the selected lane
- * remains protected. The row also carries
- * the 160-winner submarine-cable cohort (864 candidates total, cables winning
- * painted ambient-label slots); its 182,000 frame budget and the existing 225
- * B/candidate image-inclusive ceiling retain more than 10% headroom over the
- * measured Node 24 median/max (164,711 / 167,313 B/frame).
+ * remains protected. It also carries the submarine-cable cohort.
  *
  * The Phase-6 row activates the production detection lane at Dense/100 over a
  * deterministic 5,000-observation, 2,500 km scene. All observations exercise

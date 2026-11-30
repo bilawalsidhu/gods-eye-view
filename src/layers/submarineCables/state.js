@@ -27,12 +27,7 @@ export function createState({ sweepClock, overlayHost }) {
     _picks: new Map(),
     /** Drawn surface items, culled by their feature's reference each sweep. */
     _surfaceItems: [],
-    /**
-     * Fetched cable/landing JSON kept across disable/enable. A disable CLEARS
-     * the draw sets (see releaseDrawing) instead of hiding them, so a
-     * re-enable has to rebuild the items; the network/parse half of that
-     * rebuild is the expensive part users would notice, so it is cached.
-     */
+    /** Fetched JSON kept across disable/enable (see releaseDrawing). */
     _cachedCableJson: null,
     _cachedLandingJson: null,
     _referenceRecords: [],
@@ -55,9 +50,8 @@ export function createState({ sweepClock, overlayHost }) {
     /**
      * Last published cohort signature (ids + quantized priorities). A parked
      * camera reproduces the same winners every sweep; skipping the identical
-     * republish keeps the host from requesting a render per publish, so the
-     * layer stays render-governor idle exactly like its native predecessor.
-     * Tip positions need no republish either: the host reprojects the same
+     * republish keeps the host from requesting a render per publish. Tip
+     * positions need no republish either: the host reprojects the same
      * mutable Cartesians on every painted frame.
      */
     _lastPublishedIds: [],

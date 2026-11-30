@@ -75,9 +75,9 @@ export function createMilitarySnapshotRenderer({
     // Live, the display delay follows how late this delivery's reports are.
     if (!replace && !followsClock(flightState))
       noteDelivery(flightState, snapshot);
-    // Coarse floor cells to warm for the below-ground
-    // clamp — collected during the loop (low airborne contacts only),
-    // batch-resolved once after it. Never a fetch inside the loop.
+    // Coarse floor cells to warm for the below-ground clamp — collected during
+    // the loop (low airborne contacts only), batch-resolved once after it.
+    // Never a fetch inside the loop.
     const _floorWarmPoints = [];
 
     for (const aircraft of snapshot.records) {
@@ -325,12 +325,11 @@ export function createMilitarySnapshotRenderer({
         continue;
       }
 
-      // If the tracked flight is truly gone, clear tracking BEFORE deleting
-      // its state: teardown reads the maps this loop
-      // is about to delete (icon restore, DR cache reset), and we must
-      // never leave the camera mid-follow with stale tracking state. The
-      // camera is then RELEASED IN PLACE — it stays where the follow left
-      // it, fully free, with no overview flyTo.
+      // If the tracked flight is truly gone, clear tracking BEFORE deleting its
+      // state: teardown reads the maps this loop is about to delete (icon
+      // restore, DR cache reset), and we must never leave the camera mid-follow
+      // with stale tracking state. The camera is then RELEASED IN PLACE — it
+      // stays where the follow left it, fully free, with no overview flyTo.
       if (icao24 === flightState._trackedIcao) {
         tracking._clearTracking(false, { evicted: true });
       }
@@ -347,7 +346,8 @@ export function createMilitarySnapshotRenderer({
     )
       tracking._startTrail(flightState._trackedIcao);
 
-    // Feed the shared registry so the flights layer can classify/suppress
+    // Feed the shared registry so the flights layer can classify these contacts
+    // as military.
     registerMilitaryIcaos(currentIcaos);
 
     return { count: flightState._icons.count, ids: currentIcaos };

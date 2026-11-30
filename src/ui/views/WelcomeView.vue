@@ -231,8 +231,8 @@ function onSuppress(event) {
           <UiButton data-first-run-start="environmental" :pressed="start === 'environmental'" :aria-disabled="String(settling || launcher?.busy === 'true')" @click="selectStart('environmental')">
             <UiIcon name="local_fire_department" :size="null" />
             <!-- Subcopy names BOTH feeds this tile turns on, because the launcher
-                 optimizes for the fully configured experience (owner ruling,
-                 2026-08-23) — see the mission table in src/firstRunExperience.js. -->
+                 optimizes for the fully configured experience — see the mission
+                 table in src/firstRunExperience.js. -->
             <span><strong data-first-run-environmental-title>{{ t(ENVIRONMENTAL_TITLE) }}</strong><small>{{ t(ENVIRONMENTAL_SUB) }}</small></span>
           </UiButton>
           <UiButton data-first-run-start="explore" :pressed="start === 'explore'" :aria-disabled="String(settling || launcher?.busy === 'true')" @click="selectStart('explore')">

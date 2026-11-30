@@ -293,17 +293,7 @@ function pickFrame(view) {
   return Object.fromEntries(HUD_FRAME_KEYS.map((key) => [key, view[key]]));
 }
 
-/**
- * Full-screen intelligence HUD overlay rendered on top of the map canvas.
- *
- * Displays MGRS/lat-lon, altitude and off-nadir readouts from the live
- * camera, UTC clocks, an approximate sun elevation, the selected vessel and a
- * semantic summary line built from the view and its data feeds, alongside
- * styling that is not sensor metadata: the classification banner, generated
- * mission, sensor and orbit identifiers, the fixed sensor strip, the REC blink
- * and the altitude-scaled GSD/NIIRS figures. Readouts update on independent
- * fixed cadences.
- */
+/** Full-screen HUD overlay over the map canvas; see the module header. */
 export class IntelHUD {
   /**
    * @param {object} viewer - The scene the HUD sits over.

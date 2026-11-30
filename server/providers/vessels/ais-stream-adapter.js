@@ -1,9 +1,8 @@
 // Transport adapter for the AISStream watchdog.
 //
-// Kept apart from `ais-live.js` so the socket lifecycle — the part that has
-// historically carried the defects — can be exercised offline with mock
-// sockets. The adapter owns sockets and translates watchdog ACTIONS into
-// transport calls; the watchdog owns policy and owns no I/O.
+// Kept apart from `ais-live.js` so the socket lifecycle can be tested offline
+// with mock sockets. The adapter owns sockets and translates watchdog ACTIONS
+// into transport calls; the watchdog owns policy and owns no I/O.
 //
 // Two ownership rules make the single-socket invariant hold even when events
 // arrive late, out of order, or across a dev-server restart:

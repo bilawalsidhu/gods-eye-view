@@ -251,9 +251,9 @@ export function createLifecycle({
         ? catalogFromSources
         : parts.catalog.seedCatalog();
 
-      // Viewshed color identity: golden-angle hue over the
-      // id-SORTED catalog index — deterministic across sessions for a stable
-      // catalog, maximally separated for neighboring cameras.
+      // Viewshed color identity: golden-angle hue over the id-SORTED catalog
+      // index — deterministic across sessions for a stable catalog, maximally
+      // separated for neighboring cameras.
       const hueIndexById = new Map(
         catalog
           .map((camera) => camera.id)
@@ -281,13 +281,13 @@ export function createLifecycle({
         parts.model.ensureCameraPose(camera);
       }
 
-      // Batch ALL camera coords through the Re:Earth
-      // ellipsoidal ground-prior resolver (network-cached — NOT a scene query;
-      // the catalog's orthometric groundElevationM feeds the geoid fallback
-      // chain). Bounded wait: a warm proxy cache resolves in milliseconds, so
-      // records are normally built WITH their prior (correct first paint in
-      // every regime); a cold/slow upstream loses the race and the batch
-      // applies post-hoc via applyLateGroundPriors instead of hanging init.
+      // Batch ALL camera coords through the Re:Earth ellipsoidal ground-prior
+      // resolver (network-cached — NOT a scene query; the catalog's orthometric
+      // groundElevationM feeds the geoid fallback chain). Bounded wait: a warm
+      // proxy cache resolves in milliseconds, so records are normally built
+      // WITH their prior (correct first paint in every regime); a cold/slow
+      // upstream loses the race and the batch applies post-hoc via
+      // applyLateGroundPriors instead of hanging init.
       const priorsPromise = parts.ground.resolveGroundPriors(catalog);
       const priors = await Promise.race([
         priorsPromise,
@@ -346,8 +346,8 @@ export function createLifecycle({
           // Reset + re-probed on every activation; cleared when the user takes
           // the range slider (slider overrides the clamp).
           probeClampRangeM: null,
-          // Viewshed: per-camera color identity + the volume
-          // primitive handle (exists only in viewshed mode for the visible set).
+          // Viewshed: per-camera color identity + the volume primitive handle
+          // (exists only in viewshed mode for the visible set).
           viewshedColors: viewshedColors(
             cameraHue(hueIndexById.get(camera.id) ?? 0),
           ),
@@ -375,9 +375,9 @@ export function createLifecycle({
           .catch(() => {});
       }
 
-      // Track the surface regime used for initial geometry. src/app/scene.js dispatches
-      // this CustomEvent when the map stack changes. The handler ignores switching, error
-      // and same-regime emissions.
+      // Track the surface regime used for initial geometry. src/app/scene.js
+      // dispatches this CustomEvent when the map stack changes. The handler
+      // ignores switching, error and same-regime emissions.
       layerState._lastAppliedRegime = parts.ground.currentSurfaceRegime();
       if (!layerState._mapStackListener && typeof window !== 'undefined') {
         layerState._mapStackListener = () =>
@@ -388,9 +388,8 @@ export function createLifecycle({
         );
       }
 
-      // Field-test fix (2026-07-06): horizon-cull on camera settle (pairs with
-      // the icons' always-on-top drawing) + one initial pass so the
-      // first paint is already culled.
+      // Horizon-cull on camera settle (pairs with the icons' always-on-top
+      // drawing) + one initial pass so the first paint is already culled.
       attachViewListeners();
       // A resize or rotation changes what is on screen without moving the
       // camera.

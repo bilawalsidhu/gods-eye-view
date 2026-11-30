@@ -230,11 +230,11 @@ export async function createApplicationScene({
     googleTileset: tileset,
     cesiumToken,
     initialStack: tileset ? 'photoreal' : 'esri-imagery',
-    // Rebroadcast stack changes as a window
-    // CustomEvent so data layers (CCTV per-regime ground resolution) can
-    // react without coupling MapStackController to layer modules. Fires on
-    // 'switching'/'ready'/'error'; listeners derive the surface regime from
-    // live scene state, so intermediate emissions are harmless.
+    // Rebroadcast stack changes as MAP_STACK_CHANGED_EVENT (subscribeMapStack
+    // in mapStackEvents.js) so layers react without coupling MapStackController
+    // to them. Fires on 'switching'/'ready'/'error'; listeners derive the
+    // surface regime from live scene state, so intermediate emissions are
+    // harmless.
     onChange: (state) => {
       window.dispatchEvent(
         new CustomEvent(MAP_STACK_CHANGED_EVENT, { detail: state }),

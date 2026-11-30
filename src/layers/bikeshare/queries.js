@@ -11,7 +11,6 @@ export function createQueries({ state: layerState, services, parts, source }) {
       ? record.bikesAvailable
       : '?';
     const capacity = Number.isFinite(record.capacity) ? record.capacity : '?';
-    // The render record keeps the station name under `stationName`.
     const label = record.stationName || `Dock ${record.stationId}`;
     // Truncate long station names to keep HUD readable
     const short = label.length > 24 ? label.slice(0, 22) + '…' : label;

@@ -65,7 +65,8 @@ export function createLifecycle({ state, services, parts, timetable }) {
       setOverlaySourceVisible(RAIL_STOP_OVERLAY_SOURCE_ID, true);
       parts.selection.installClickHandler(viewer);
       registerPickOwner('rail', (pickedId) => state._trains.has(pickedId));
-      // Listening only with a camera to listen to, so a later enable retries.
+      // Skip when already listening; watchCamera attaches only when the viewer
+      // has a camera, so a later enable retries.
       if (!state._cameraChangedOff) parts.viewport.watchCamera(viewer);
       parts.rendering.startFrames(viewer);
       state._networkFade = -1;

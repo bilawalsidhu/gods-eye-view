@@ -1,14 +1,13 @@
 /**
  * @file Address rule for a receiver tap on the user's network. Accept loopback, RFC1918
  * private IPv4, localhost and *.local (mDNS). Reject other names without resolving them
- * (see radio/transport.js for DNS pinning). IPv6 is unsupported because link-local
- * zone indexes are platform-specific. The isNonGlobalIpv4 predicate in radio/stations.js
- * treats malformed IPv4 as non-global, so it cannot serve as a local address allowlist.
+ * (local-receivers.js resolves and pins the addresses). IPv6 is unsupported because
+ * link-local zone indexes are platform-specific. The isNonGlobalIpv4 predicate in
+ * src/sources/radioBrowser.js treats malformed IPv4 as non-global, so it cannot serve
+ * as a local address allowlist.
  * @module server/providers/tapAddress
  */
 
-/** Link-local (169.254/16) is excluded wholesale, which also covers the cloud
- * metadata address at 169.254.169.254 by construction rather than by blocklist. */
 const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 /** Single mDNS label or dotted name ending in `.local`, e.g. `rayhunter.local`. */
 const MDNS_RE = /^(?!-)[a-z0-9-]{1,63}(?:\.(?!-)[a-z0-9-]{1,63})*\.local$/;
@@ -16,6 +15,8 @@ const MAX_PORT = 65535;
 
 /**
  * Whether a dotted-quad string is a loopback or RFC1918 private address.
+ * Link-local 169.254/16, which holds the cloud metadata address
+ * 169.254.169.254, is not on the list.
  *
  * Written as a positive allowlist: every octet must parse and be in range
  * before any range test runs, so malformed input can never fall through to

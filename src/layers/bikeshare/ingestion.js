@@ -10,9 +10,6 @@ import { greatCircleKm } from '../../geoDistance.js';
  * other continents as in-service stations in a city's feed (Bogotá's and
  * Santiago's PBSC feeds carry warehouses in São Paulo and Madrid), which
  * would otherwise draw as live docks thousands of kilometres away.
- * @param {{ centerLat: number, centerLon: number, loadRadiusKm: number }} city
- * @param {Map<string, Object>} stationMap - Parsed station info map.
- * @returns {Map<string, Object>} Stations within the city's load radius.
  */
 function stationsWithinCity(city, stationMap) {
   const kept = new Map();

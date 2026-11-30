@@ -52,7 +52,8 @@ export const MATCH_NEAREST_MAX_M = 3_000;
 const MATCH_KEEP_MS = 60_000;
 
 /**
- * How long a schedule pack waits after its nth failure in a row (ms).
+ * How long a schedule pack, a path pack or the feed catalog waits after its
+ * nth failure in a row (ms).
  * @param {number} failures 1 after the first.
  * @returns {number}
  */

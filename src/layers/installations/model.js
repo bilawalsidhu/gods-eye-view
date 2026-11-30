@@ -72,25 +72,10 @@ export function installationSourceLabel(record) {
 }
 
 /**
- * Whether a mapped record belongs to the REQUESTED viewport.
- *
- * The proxy snaps the request bbox outward onto a shared cache grid, so a
- * response is a SUPERSET of what was asked for, and rendering that superset
- * would put off-screen sites into the map and into the "CURRENT VIEWPORT ONLY"
- * context claim. What may be tested depends on how much of a feature's geometry
- * we actually hold:
- *
- *  - A NODE is a point: its centre IS its whole geometry, so an exact
- *    containment test is correct and loses nothing.
- *  - A record WITH a footprint is tested by bounding-box overlap. Overpass bbox
- *    queries return features that merely INTERSECT the box, so centre-testing
- *    these would drop large bases whose centre sits just outside.
- *  - A way or relation WITHOUT a footprint is KEPT. Relations carry geometry on
- *    their members and ways beyond MAX_FOOTPRINT_POINTS are normalized without
- *    one, so their true extent is unknown here — and Overpass already proved
- *    they intersect the queried bbox. Centre-testing them would erase exactly
- *    the biggest installations. The honest cost is slight over-inclusion,
- *    bounded by one snap cell (~5.5 km) around the viewport.
+ * Whether a record belongs to the REQUESTED box (the proxy snaps it outward,
+ * ~5.5 km cells). Nodes: centre inside. Footprints: bbox overlap (Overpass
+ * returns intersecting features). Ways/relations without a footprint: kept,
+ * extent unknown.
  *
  * @param {{latitude:number, longitude:number, footprint:?Array, osmType:?string}} record
  * @param {{south:number, west:number, north:number, east:number}} box Requested viewport.

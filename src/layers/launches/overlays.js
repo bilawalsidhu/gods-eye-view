@@ -89,7 +89,7 @@ export function compactLaunchSiteName(launchSite) {
 /**
  * Build the source-owned launch-site marker presentation. Overview markers
  * compete in the bounded ambient-label domain; the selected mission moves to
- * the protected selected lane and gains the former launch-site detail line.
+ * the protected selected lane and gains the launch-site detail line.
  * @param {object} launch Normalized Launch Library mission.
  * @param {object|function():object} position Existing display position.
  * @param {boolean} [selected=false] Whether the mission owns the selected view.
@@ -151,7 +151,8 @@ export function createRocketMissionMarkerOverlayEntry(
  * @param {object} input
  * @param {string} input.id Stable mission-element identity.
  * @param {object|function():object} input.position Existing cached position.
- * @param {string} input.text Former native-label text, including newlines.
+ * @param {string} input.text Label text; each newline becomes a host detail
+ *   row.
  * @param {string} input.accent Source-owned label color.
  * @param {number} [input.priority=0] Protected placement order.
  * @param {number} [input.gapPx=8] Anchor-to-label gap.
@@ -451,9 +452,9 @@ export function createOverlays({ state: layerState, services, parts }) {
       return;
     }
     const path = state.ascending ? track.ascentPath : track.animatedOrbitPath;
-    // No scene.sampleHeight() on this post-render path. Periodic height probes make
-    // photorealistic tiles re-refine while the camera is still. Replay follows its
-    // prebuilt surface-safe path.
+    // No scene.sampleHeight() on this post-render path. Periodic height probes
+    // make photorealistic tiles re-refine while the camera is still. Replay
+    // follows its prebuilt surface-safe path.
     const position = samplePath(path, state.phaseProgress);
     if (!position || !occluder.isPointVisible(position)) {
       hideReplayVehicleOverlay();

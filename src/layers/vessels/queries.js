@@ -323,8 +323,8 @@ export function createQueries({
     updateInterval: REFRESH_MS,
 
     /**
-     * Find a vessel by its exact id, exact MMSI or case-insensitive name
-     * substring. Vessels can share an MMSI; the first that has it is found.
+     * Find a vessel by id (UUIDs case-insensitively), MMSI (1–10 digits; the
+     * first vessel with it) or else a case-insensitive name substring.
      * @param {string|number} query Vessel id, MMSI or partial vessel name.
      * @returns {{ id: string, mmsi: string, name: string, position: {x: number, y: number, z: number}, latitude: number, longitude: number, speedKt: number|null, course: number|null, type: string }|null}
      */
@@ -468,7 +468,8 @@ export function createQueries({
     },
 
     /**
-     * Get positions of all currently loaded vessels.
+     * Drawn positions of up to `maxCount` loaded vessels; vessels not drawn
+     * now are skipped.
      * @param {number} [maxCount=800] Maximum entries to return.
      * @returns {Array<{ id: string, label: string, position: {x: number, y: number, z: number}, latitude: number, longitude: number }>}
      */

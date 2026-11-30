@@ -106,9 +106,10 @@ export function rankContactMatch({
 /**
  * Should `candidate` replace the best match found so far?
  *
- * Break ties on transponder hex, ascending. `track_entity` commits to one contact. Hex is
- * unique and always present, so the same query resolves to the same contact while both
- * are loaded, regardless of feed order.
+ * Break ties on transponder hex, ascending. `track_entity` must commit (the
+ * model retries on ambiguity rather than asking), so the same query must keep
+ * resolving to the same contact regardless of feed order; hex is unique and
+ * always present.
  * @param {{tier: number, id: string}} candidate Contact just ranked.
  * @param {{tier: number, id: string}|null} incumbent Best match so far.
  * @returns {boolean} True when the candidate should take over.

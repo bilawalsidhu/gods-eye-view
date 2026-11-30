@@ -77,7 +77,7 @@ export function createFrames({ state: layerState, services, parts, source }) {
    *
    * @param {Object} runtime - Projection runtime holding the decoded `.image`.
    * @returns {number|null} Signature, or null when it cannot be computed (the
-   *   caller then treats the frame as changed — the pre-2026-07-30 behavior).
+   *   caller then treats the frame as changed).
    */
 
   function projectionFrameSignature(runtime) {
@@ -267,8 +267,8 @@ export function createFrames({ state: layerState, services, parts, source }) {
   function refreshProjectionImage(record, force = false) {
     const runtime = record?.projection;
     if (!runtime || runtime.mode !== 'image' || !runtime.image) return;
-    // Hidden-state gate (perf wave 2): no new frame fetch/decode for a canvas
-    // nobody can see. The refresh interval re-fills naturally on return.
+    // Hidden-state gate: no new frame fetch/decode for a canvas nobody can see.
+    // The refresh interval re-fills naturally on return.
     if (typeof document !== 'undefined' && document.hidden && !force) return;
     // Do not replace an in-flight URL on the 10-second refresh boundary. Slow
     // providers otherwise leave cancelled server requests behind and the plane

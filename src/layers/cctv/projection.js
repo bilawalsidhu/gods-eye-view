@@ -190,10 +190,10 @@ export function createProjection({
    * the monitor plane plus associated host label, and either an
    * <img> or <video> element depending on the feed type.
    *
-   * The plane is the only projection representation (v2): the frustum's far cap,
-   * perpendicular to the view axis (never billboarded; a wall primitive
-   * can't pitch, the plane can). It is textured with the live frame: video
-   * element direct, canvas double-buffer otherwise.
+   * The plane is the only projection representation: the frustum's far cap,
+   * perpendicular to the view axis (never billboarded; a wall primitive can't
+   * pitch, the plane can). It is textured with the live frame: video element
+   * direct, canvas double-buffer otherwise.
    *
    * @param {Object} record - Camera record.
    * @returns {Object|null} Projection runtime, or null if no viewer.
@@ -381,7 +381,7 @@ export function createProjection({
     if (!parts.model.projectionLoopIsNeeded()) return;
     // The armed projection loop uploads video textures / runs focus fades per
     // frame — the scene must render continuously while it runs. Released when
-    // the tick self-stops. (perf wave 2)
+    // the tick self-stops.
     holdContinuousRender('cctv-projection');
 
     const tick = () => {

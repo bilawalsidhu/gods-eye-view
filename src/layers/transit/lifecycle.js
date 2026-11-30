@@ -115,7 +115,8 @@ export function createLifecycle({ state, services, parts }) {
       state._overlayHost.setVisible(TRANSIT_SELECTED_OVERLAY_SOURCE_ID, true);
       parts.selection.installClickHandler(viewer);
       registerPickOwner('transit', (pickedId) => state._vehicles.has(pickedId));
-      // Listening only with a camera to listen to, so a later enable retries.
+      // Skip when already listening; watchCamera attaches only when the viewer
+      // has a camera, so a later enable retries.
       if (!state._cameraChangedOff)
         parts.rendering.watchCamera(viewer, parts.viewport.onCameraChanged);
       parts.rendering.startFrames(viewer);

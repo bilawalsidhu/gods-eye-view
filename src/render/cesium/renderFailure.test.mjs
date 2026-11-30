@@ -195,8 +195,8 @@ function runLoop(render) {
 }
 
 test('an error thrown outside tryAndCatchError still shows the notice', () => {
-  // Scene.render raises preRender outside tryAndCatchError (Scene.js:4439),
-  // so a listener's exception propagates.
+  // Scene.render raises preRender outside tryAndCatchError, so a listener's
+  // exception propagates.
   const { widget, store, logged, uninstall } = runLoop(function () {
     this.preUpdate.raiseEvent(this);
     throw new TypeError("Cannot read properties of undefined (reading 'x')");
@@ -232,8 +232,8 @@ function secondLoopSetup({ targetFrameRate } = {}) {
     drawn: 0,
     requestRender() {},
     initializeFrame() {},
-    // Scene.render (Scene.js:4369): an update error is caught by
-    // tryAndCatchError, which raises renderError and returns normally.
+    // In Scene.render, tryAndCatchError catches an update error, raises
+    // renderError and returns normally.
     render(time) {
       this.drawn += 1;
       this.preUpdate.raiseEvent(this, time);
@@ -316,7 +316,7 @@ test('a tab hidden and shown again before the next frame after an error Scene ca
 // try/finally, so the event stays mid-raise and only queues listener changes.
 // Drives Cesium's real Event and startRenderLoop.
 function eventRetrySetup() {
-  // Scene.render as in Scene.js:4369: preUpdate always, preRender/postRender
+  // As in Scene.render: preUpdate always, preRender/postRender
   // only when a frame is rendered (requestRenderMode idle skips them).
   const scene = {
     renderError: new Cesium.Event(),

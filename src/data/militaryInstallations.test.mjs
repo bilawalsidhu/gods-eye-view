@@ -845,13 +845,7 @@ test('zoom-out aborts an active installation request and returns non-loading gui
   }
 });
 
-// The unavailable-state retry: 'temporarily unavailable' must mean temporarily.
-// Fetches otherwise fire only on enable and on camera moveEnd, so a parked
-// camera whose first request failed stayed unavailable forever while the proxy
-// sat healthy — observed in the field as a layer stuck reporting unavailable
-// while its own endpoint served hundreds of features. The backoff progression
-// is a pure exported helper so it pins without booting the layer (the full
-// layer needs a Cesium viewer and interaction handlers).
+// The shared unavailable-state retry backoff (unavailableRetry.js).
 import { unavailableRetryDelayMs } from './unavailableRetry.js';
 import { framePortFor } from '../testSupport/fakeFramePort.mjs';
 

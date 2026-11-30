@@ -636,8 +636,6 @@ test(
   },
 );
 
-// Director timing and legacy documents
-
 const packs = createDefaultScenePacks();
 const dur = (s, sh) => shotRuntimeDurationSec(s, sh, packs);
 const hold = (s, sh) => effectiveShotHoldSec(s, sh, packs);
@@ -745,7 +743,8 @@ test('Director import timing', () => {
   try {
     samples = adapter.sampleSceneCameras(parseSceneDocument(text), options());
   } catch (error) {
-    // Rejecting a timing-changing document is an acceptable fix.
+    // Rejecting a document whose timing the Director would change is also
+    // correct.
     assert.match(error.message, /duration/i);
     return;
   }

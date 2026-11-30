@@ -1,9 +1,6 @@
-// OVERPASS PROXY. Giant `out geom` payloads (region/state boundary pivots,
-// multi-MB coastline geometry) are simplified server-side before caching and
-// serving, and boundary-class queries (is_in / pivot) get a longer disk TTL.
-// One predicate governs which upstream answers count as an answer, for cache
-// reads, writes and stale fallback: a configured upstream's refusal is never
-// data, and only operator-supplied alternatives may be tried. No network.
+// Overpass proxy: server-side geometry simplification, the boundary TTL, and
+// the one answer-or-refusal predicate for cache reads, writes and stale
+// fallback. No network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises';

@@ -164,7 +164,8 @@ export function samplePath(path, progress, result) {
     segmentDistance > 0
       ? (targetDistance - distances[index]) / segmentDistance
       : 0;
-  // As the default renderer lerps: the end's share, plus the start's.
+  // Cartesian3.lerp's operand order (end·t + start·(1−t)), so points match the
+  // renderer's bit for bit.
   const start = path[index];
   const end = path[index + 1];
   const point = result || vec();

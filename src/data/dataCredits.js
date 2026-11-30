@@ -10,14 +10,11 @@ import { findCredits } from '../render/rendererOf.js';
  * cables), NASA FIRMS, CelesTrak, USGS, City of Austin, Fintraffic (CC BY 4.0),
  * The MIT code license does NOT cover this data.
  *
- * Register static credits once at init in the "Data attribution" list. Always-present is
- * intentional and reversible: the list is
- * the app's canonical attribution surface and DATA_SOURCES.md is the
- * machine-readable index. Strings are copied verbatim from DATA_SOURCES.md — if
- * you add a data source, add it there AND here.
+ * Registered once at init in the "Data attribution" list, not on the map line.
+ * That list is the app's attribution surface and DATA_SOURCES.md its index:
+ * copy strings verbatim, and add a new source to both.
  */
 
-/** OpenStreetMap map and place data credit. */
 export const OSM_CREDIT = {
   key: 'openstreetmap',
   html: 'Map and place data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>)',

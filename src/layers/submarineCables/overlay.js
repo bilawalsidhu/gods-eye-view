@@ -140,10 +140,9 @@ export function createCableNameCard({ id, kind, label, position }) {
 
 /**
  * Bind the cable layer's host visibility and entry lifecycle to the shared
- * world overlay (same contract as the infrastructure publisher). The publisher is
- * reusable after destroy. Its teardown calls hide() to clear the published source and go
- * invisible. There is deliberately no permanent-destroy method: a hidden
- * publisher already drops late publishes until the next show().
+ * world overlay (same contract as the infrastructure publisher). The layer's
+ * destroy calls hide(); there is no destroy here, so a re-init reuses the
+ * publisher, and a hidden one drops late publishes until show().
  * @param {object} [options]
  * @param {string} [options.sourceId]
  * @param {object} [options.host] Test seam for the three host lifecycle calls.
@@ -185,10 +184,11 @@ export function createCableOverlayPublisher({
 /**
  * Dirty gate for the reference sweep. TWO dirty conditions, no timer:
  *
- * 1. EVENT (primary): sweep on the first frame after moveEnd, layer enable or load
- *    completion. Each stem resize rebuilds the 2,629-instance stem primitive. Stem
- *    lengths, reference visibility and label winners stay stale mid-motion and settle on
- *    release. The shared host reprojects the published positions every frame.
+ * 1. EVENT (primary): sweep on the first frame after moveEnd, layer enable or
+ *    load completion. A sweep mid-motion would rebuild the 2,629-instance stem
+ *    primitive on every stem resize, so stem lengths, reference visibility and
+ *    label winners stay stale while the camera moves and settle on release.
+ *    The shared host reprojects the published positions every frame.
  * 2. MOTION FALLBACK: `moveEnd` covers drags, one-shot `setView`, and voice
  *    `flyTo`, but a TRACKED-entity follow camera or an orbit never emits it,
  *    so condition 1 alone starves those sessions forever (frozen horizon

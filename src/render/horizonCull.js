@@ -4,7 +4,7 @@ import { findCamera, findFrame } from './rendererOf.js';
 
 /**
  * Horizon occluder depth below WGS84 (m): ground can lie below the ellipsoid
- * (NYC −22 m), and an occluder at 0 m would hide the cones around it.
+ * (NYC −22 m), and an occluder at 0 m would hide markers standing on it.
  */
 const HORIZON_CULL_DEPTH_M = 1000;
 const HORIZON_CULL_ELLIPSOID = offsetEllipsoid(-HORIZON_CULL_DEPTH_M);

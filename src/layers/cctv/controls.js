@@ -113,9 +113,9 @@ export function createControls({ state: layerState, services, parts, source }) {
             calibrationCfg.patch &&
             typeof calibrationCfg.patch === 'object'
           ) {
-            // Save-gated persistence: a patch edits the LIVE pose
-            // only. The store — and the CALIBRATED badge's `calSource` — move
-            // exclusively on the explicit save action below. applyCalibrationPatch also
+            // Save-gated persistence: a patch edits the LIVE pose only. The
+            // store — and the CALIBRATED badge's `calSource` — move exclusively
+            // on the explicit save action below. applyCalibrationPatch also
             // handles the range-slider clamp override and re-ground.
             parts.calibration.applyCalibrationPatch(
               targetRecord,
@@ -153,8 +153,8 @@ export function createControls({ state: layerState, services, parts, source }) {
         if (layerState._calibrationMode) {
           parts.calibration.ensureGizmo();
           layerState._gizmo?.setEnabled(true);
-          // ADJUST mode: gizmo drags mutate entity geometry from pointer events,
-          // which don't trigger renders in requestRenderMode. (perf wave 2)
+          // ADJUST mode: gizmo drags mutate entity geometry from pointer
+          // events, which don't trigger renders in requestRenderMode.
           holdContinuousRender('cctv-adjust');
         } else {
           releaseContinuousRender('cctv-adjust');

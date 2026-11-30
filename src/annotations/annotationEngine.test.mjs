@@ -629,9 +629,8 @@ test('outline upgrade updates the rendered element in place without remove/add',
 // The engine holds continuous render for exactly as long as a mark is live
 // (annotations.size > 0). A renderer/WebGL throw that leaves an entry in the
 // map therefore leaks a hold that NOTHING releases short of an explicit clear —
-// the idle governor is defeated for the rest of the session. The fresh path has
-// always guarded this; the duplicate-REPLACEMENT path did the renderer swap
-// outside the guard.
+// the idle governor is defeated for the rest of the session. Both the fresh and
+// the duplicate-replacement paths must roll back.
 
 function throwingRendererHarness() {
   const calls = { add: 0, remove: 0 };

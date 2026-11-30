@@ -120,8 +120,9 @@ export function createLifecycle({
       parts.labels._syncIssOverlay();
       // Re-attach input handlers and preRender propagation
       parts.interaction._installClickHandler(viewer);
-      // Pick-ownership (H2): satellite dot ids are numeric NORAD catalog numbers;
-      // the registry hands predicates String()-coerced ids, so match via Number().
+      // Pick-ownership: satellite dot ids are numeric NORAD catalog numbers;
+      // the registry hands predicates String()-coerced ids, so match via
+      // Number().
       registerPickOwner('satellites', (pickedId) => {
         const norad = Number(pickedId);
         return Number.isFinite(norad) && layerState._points.has(norad);
@@ -165,7 +166,7 @@ export function createLifecycle({
       parts.catalog._abortActiveUpdates();
       uncover?.();
       uncover = null;
-      parts.rendering._stopPace(); // direct-destroy path (perf wave 2 fix)
+      parts.rendering._stopPace();
       layerState._enabled = false;
       parts.tracking._clearTracking();
       parts.tracking._cancelPendingTrackingRestore();

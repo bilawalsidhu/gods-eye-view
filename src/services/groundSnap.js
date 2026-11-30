@@ -63,13 +63,11 @@ const MOVE_INVALIDATE_M = 50;
  *  error. The bound is a quarter of HELD_FLOOR_MAX_DRIFT_KM because the held
  *  value sets placement directly and its error shows in both directions. */
 const HELD_SNAP_MAX_DRIFT_M = 250;
-/** @constant {number} How far a held measurement may disagree with FRESH
- *  measured mesh evidence at the current position. Drop the hold when the mesh
- *  is more than 5 m above it. This exceeds the grade disagreement between
- *  readings of the same surface (≲3 m) while detecting visible placement errors
- *  (belly offsets are ~2–5 m). Only higher readings contradict the hold because
- *  neighborFloorM and displayFloorHeightM deliberately under-read. A contact
- *  taxiing downhill can float until a resample succeeds, but stays visible. */
+/** @constant {number} Fresh mesh evidence more than this far above a hold
+ *  drops it (m; see the file header). Above same-surface grade disagreement
+ *  (≲3 m), below a visibly wrong placement (belly offsets ~2–5 m); one-sided
+ *  because the floor chain under-reads, so a contact taxiing downhill can
+ *  float until a resample succeeds. */
 const HELD_SNAP_CONTRADICTION_M = 5;
 /** First retry delay after a sample finds no ground (ms); doubles per consecutive miss. */
 const RETRY_BASE_MS = 2000;

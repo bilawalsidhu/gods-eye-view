@@ -37,12 +37,7 @@ const PALETTE = {
   red: hexColor('#ff6b6b'),
 };
 
-/**
- * What a draped mark is allowed to paint onto: terrain AND 3D tiles, so one
- * value covers a keyless boot (imagery on the globe, no tiles) and the
- * photoreal world alike. Tiles alone rendered every area, route and arrow to
- * nothing on a keyless boot.
- */
+/** Terrain and 3D tiles both, so a keyless boot (globe imagery, no tiles) drapes too. */
 const CLAMP_TO = 'both';
 
 /**

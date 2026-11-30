@@ -191,7 +191,7 @@ export function createLifecycle({
       flightState.timeline?.stop();
       flightState.lifetime.abort();
       parts.ingestion.abortAll();
-      parts.rendering._stopPace(); // direct-destroy path
+      parts.rendering._stopPace();
       parts.tracking._clearTracking();
       parts.tracking._destroyTrail();
       parts.tracking._cancelPendingTrackingRestore();

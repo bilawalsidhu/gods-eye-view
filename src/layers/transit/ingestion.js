@@ -89,8 +89,8 @@ export function createIngestion({ state, services, parts, source }) {
   /**
    * Drop what has aged out, whatever the reason.
    *
-   * A vehicle can go quiet inside a healthy feed, and a whole feed can stop answering
-   * while its last snapshot is on the globe. Both end in removal.
+   * A vehicle can go quiet inside a healthy feed, and a whole feed can stop
+   * answering while its last snapshot is on the globe. Both end in removal.
    *
    * @param {number} nowMs
    * @returns {number} Vehicles removed.
@@ -99,8 +99,8 @@ export function createIngestion({ state, services, parts, source }) {
     let removed = 0;
     const deadFeeds = new Set();
     for (const [feedId, status] of state._feedStatus) {
-      // `upstreamAt` records when the operator last answered. The proxy can re-serve its
-      // cached copy during an outage.
+      // `upstreamAt` records when the operator last answered. The proxy can
+      // re-serve its cached copy during an outage.
       if (
         Number.isFinite(status.upstreamAt) &&
         nowMs - status.upstreamAt > FEED_EVICT_AFTER_MS
@@ -145,8 +145,9 @@ export function createIngestion({ state, services, parts, source }) {
       Number.isFinite(snapshot?.fetchedAt) ? snapshot.fetchedAt : now,
       now,
     );
-    // Use the proxy's contact header when available. A 304 keeps the same body and fetch
-    // time even though the operator answered. Without the header, use the fetch time.
+    // Use the proxy's contact header when available. A 304 keeps the same
+    // body and fetch time even though the operator answered. Without the
+    // header, use the fetch time.
     const contacted = Math.min(
       Number.isFinite(contactedAt) ? contactedAt : fetchedAt,
       now,

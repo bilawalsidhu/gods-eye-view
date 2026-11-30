@@ -44,8 +44,8 @@ import { layerCountsEndpoint } from './common/layerCounts.js';
 /**
  * Construct the local provider plugins in their established order.
  * `realtime` configures OpenAI; `gemini` explicitly opts into Gemini Live.
- * `nominatimStorageDir` is the absolute directory the geocode cache binds;
- * omission retains the durable per-source cache and policy state.
+ * `nominatimStorageDir` is the absolute geocode cache directory; it defaults
+ * to NOMINATIM_CACHE_DIR.
  */
 function localProviderPlugins({
   realtime,

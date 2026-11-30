@@ -332,14 +332,9 @@ export const COCKPIT_AIRCRAFT_LAYER_IDS = Object.freeze([
 ]);
 
 /**
- * Whether a Cockpit subject can be ridden. A ride needs only its subject's
- * own layer on (Live Flights or Military Flights for an aircraft, Live AIS
- * Vessels for the bridge, Satellites for the orbit, the provider's layer for
- * an application subject); when another feed is off, the Cockpit says the
- * picture is partial instead of blocking entry. A Context mode change in
- * flight still owns the camera, so entry waits it out. `allowed` carries the
- * subject's own say: the aircraft is from Flights or Military, the satellite
- * class is enterable, the provider allows it.
+ * Whether a Cockpit subject can be ridden: its own layer is on, no Context
+ * change is in flight (that change owns the camera), and `allowed` (the
+ * subject's own say). Other feeds being off only marks the picture partial.
  * @param {{layerEnabled: boolean, contextModeChanging: boolean,
  *   allowed?: boolean}} state
  * @returns {boolean}

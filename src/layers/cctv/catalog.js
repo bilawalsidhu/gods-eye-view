@@ -204,9 +204,9 @@ export function createCatalog({ state: layerState, services, parts, source }) {
       const headingConfidence = String(
         source.headingConfidence || (seed ? 'high' : 'low'),
       ).toLowerCase();
-      // CAL badge input: hand-authored file/env source
-      // entries may carry poseSource:'curated'. Austin Open Data rows never set
-      // this — they stay RAW PRIOR until a human manually calibrates them.
+      // CAL badge input: hand-authored file/env source entries may carry
+      // poseSource:'curated'. Austin Open Data rows never set this — they stay
+      // RAW PRIOR until a human manually calibrates them.
       const poseSource =
         source.poseSource === 'curated' ? 'curated' : seed?.poseSource || null;
 

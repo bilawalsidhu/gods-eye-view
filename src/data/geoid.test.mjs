@@ -1,10 +1,5 @@
 // EGM96 geoid-undulation lookup.
 //
-// Public interface:
-//   ensureGeoidReady(): Promise<void>   lazy-loads the grid on first call
-//   geoidHeight(latDeg, lonDeg): number N in metres; throws if not ready
-//   orthometricToEllipsoidal(hMslM, latDeg, lonDeg): number  hMslM + N
-//
 // The ±2.5 m tolerance allows for the difference between the bundled EGM96 grid and
 // Re:Earth's EGM2008 reference values (up to ~1 m).
 import { test } from 'node:test';

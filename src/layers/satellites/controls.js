@@ -199,8 +199,8 @@ export function createControls({ state: layerState, services, parts, source }) {
 
     source: 'CelesTrak',
 
-    // Positions move every frame in preRender; the manager refetches the
-    // catalog every 5 minutes.
+    // Positions move every frame in preRender; this interval only refetches
+    // the catalog.
     updateInterval: 5 * 60 * 1000,
 
     getDetectableObjects(options = {}) {

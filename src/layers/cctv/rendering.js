@@ -113,12 +113,12 @@ export function createRendering({
   source,
 }) {
   /**
-   * The catalog's camera icons: an icon draw set, and the book the layer
-   * reads them back from (`render/motion/iconBook.js`), each item a camera
-   * by its id. Cameras hold still, so each item's motion is a hold at its
-   * mount. Items draw depth-test-free because a finite depth-test distance hides
-   * ground-anchored icons under the coarse far-LOD photoreal mesh. The set culls the far
-   * side of the globe and refreshHorizonCulling thins the rest.
+   * The catalog's camera icons: an icon draw set, and the book the layer reads
+   * them back from (`render/motion/iconBook.js`), each item a camera by its id.
+   * Cameras hold still, so each item's motion is a hold at its mount. Items
+   * draw depth-test-free because a finite depth-test distance hides
+   * ground-anchored icons under the coarse far-LOD photoreal mesh. The set
+   * culls the far side of the globe and refreshHorizonCulling thins the rest.
    * The set stacks under the other sprite layers (`spriteDrawOrder`).
    * @param {object} viewer The layer's viewer.
    * @returns {string} The icon set's id.
@@ -898,8 +898,7 @@ export function createRendering({
       const inVisibleSet = coverageVisible.has(record.camera.id);
       // A synthetic bearing (headingConfidence 'low', no human calibration)
       // draws its wireframe dashed so a guessed facing is visibly provisional
-      // rather than rendering identically to a surveyed one. Colors,
-      // widths, and the active/idle emphasis are unchanged.
+      // rather than rendering identically to a surveyed one.
       const bearingEstimated = isHeadingEstimated(record.camera);
       for (const entity of record.coverageEntities || []) {
         // The frustum wireframe is part of the projection representation —

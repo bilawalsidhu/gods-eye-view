@@ -670,10 +670,10 @@ test('a fresh boot starts 3D aircraft ON in proximity — the codec and both lay
   // below the fleet altitude ceiling and only for the nearest MODEL_MAX in view,
   // so "on" costs nothing at globe scale and `all` stays a deliberate opt-in.
   //
-  // Restoration never runs on a fresh boot (the early return in start() below),
-  // so the layers' own initializers decide what a first-run operator sees.
-  // They must match the codec. The Display panel's first paint is checked in
-  // displayPanel.test.mjs.
+  // Restoration never runs on a fresh boot (the early return in
+  // LayerStateCoordinator.start()), so the layers' own initializers decide what
+  // a first-run operator sees. They must match the codec. The Display panel's
+  // first paint is checked in displayPanel.test.mjs.
   const defaults = createDefaultLayerState().options.flights;
   assert.equal(defaults.models3d, true, 'the durable default is 3D ON');
   assert.equal(defaults.models3dMode, 'proximity', 'and proximity, never all');

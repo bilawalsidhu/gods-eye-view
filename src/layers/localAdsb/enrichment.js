@@ -27,10 +27,11 @@ export function localAdsbClass(record, meta = null) {
 }
 
 /**
- * Local ADS-B uses the Flights enrichment queue and cached proxy.
- * Only the selected aircraft (type + route) and aircraft that
- * are about to render as 3D models (type) are ever looked up — never one
- * request per contact per tick.
+ * Local ADS-B runs its own instance of the Flights enrichment queue
+ * (enrichmentQueue.js), with its own in-flight budget, over the same cached
+ * proxy. Only the selected aircraft (type + route) and aircraft that are about
+ * to render as 3D models (type) are ever looked up — never one request per
+ * contact per tick.
  * @param {object} options
  * @param {{getEnrichment?: Function}|null} options.source Flights source.
  * @param {() => void} options.onChange Called when metadata arrives.

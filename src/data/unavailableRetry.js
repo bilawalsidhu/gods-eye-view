@@ -1,6 +1,6 @@
 /**
- * Backoff progression for the unavailable-state retry: 30 s, doubling to a
- * 240 s ceiling. Pure so the progression is pinnable without booting a layer.
+ * Backoff for the unavailable-state retry: doubles from RETRY_MIN_MS to
+ * RETRY_CEIL_MS.
  */
 export function unavailableRetryDelayMs(prevDelayMs) {
   const RETRY_MIN_MS = 30000;
@@ -11,8 +11,8 @@ export function unavailableRetryDelayMs(prevDelayMs) {
 
 /**
  * Fetches normally run on enable and moveEnd. While the layer is enabled and
- * unavailable, retry on a 30 s → 240 s backoff. Success, a user-driven load,
- * zoom-out or disable cancels it.
+ * unavailable, retry with that backoff. Success, a user-driven load, zoom-out
+ * or disable cancels it.
  *
  * Reads and writes `state.enabled`, `state.loading`, `state.retryTimer`,
  * `state.retryDelayMs` and `state.retryAt`.

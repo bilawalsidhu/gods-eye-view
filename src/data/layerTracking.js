@@ -19,6 +19,9 @@ export function emitWindowEvent(type, detail) {
  * pending subject once `canApply(pending)` holds and no newer tracking intent
  * came in, returning what `track(pending)` returns (false when not applied);
  * `cancel()` drops it and invalidates any restore already under way.
+ *
+ * Reads and writes `state._pendingTrackingRestore` and
+ * `state._trackingIntentGeneration`.
  * @param {{
  *   state: object,
  *   canApply: (pending: object) => boolean,

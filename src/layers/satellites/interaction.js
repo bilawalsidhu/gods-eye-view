@@ -132,7 +132,7 @@ export function createInteraction({
 
       // A pick that belongs to a sibling layer (plane, vessel, station, CCTV
       // camera…) is not "empty space" — leave OUR tracking (and crucially
-      // viewer.trackedEntity, which that sibling may have JUST set) alone (H2).
+      // viewer.trackedEntity, which that sibling may have JUST set) alone.
       if (picked) {
         const pickedId = resolvePickId(picked);
         if (pickedId && isOwnedByOtherLayer('satellites', pickedId)) return;

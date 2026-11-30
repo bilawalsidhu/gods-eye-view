@@ -4,18 +4,9 @@ import { readLayerSource } from '../testSupport/readLayerSource.mjs';
 // Detection must not hold the render loop open — and must not drop work on the
 // floor once it stops holding.
 //
-// It used to take an unconditional continuous-render hold for as long as it was
-// on. That was invisible while detection defaulted OFF; turning it ON by default
-// (2026-08-22) would have shipped a permanent 60 fps loop to every idle
-// first-run tab, defeating the render governor whose entire purpose is that a
-// parked scene costs nothing.
-//
-// Removing a hold moves the burden of proof. Under the hold a frame was always
-// coming, so anything could be deferred for free; without it, the frame a piece
-// of work was given may be the ONLY one, and whatever consumes that frame
-// without finishing the work strands it indefinitely. The first cut of this
-// module stranded four different things — a review reproduced all four live on a
-// parked scene — so these pins are organized around that failure mode:
+// Without a hold, the frame a piece of work is given may be the only one, so
+// whatever consumes that frame without finishing the work strands it. The
+// pins:
 //
 //   1. POLICY — what counts as outstanding work, and that every kind of it can
 //      reach a state where it stops asking. A predicate that can stay true

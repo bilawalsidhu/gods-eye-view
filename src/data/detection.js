@@ -780,7 +780,8 @@ function _paintDetectionLane(frame) {
   if (
     detectionNeedsFollowUpFrame({
       active: _mode !== MODE_OFF && !_suspended,
-      // The frame's timestamp ends demand on the frame that paints the end of the fade.
+      // frame.timestamp, not a fresh clock read: a later sample ends demand
+      // before the final alpha paints.
       nowMs,
       enabledAtMs: _enableTime,
       fadeMs: FADE_MS,
@@ -850,11 +851,6 @@ function _drawScanlines(width, height, nowMs) {
   }
   _ctx.restore();
 }
-
-// Corner-bracket geometry (appendCornerBracket) lives in detectionDraw.js.
-// _drawOverlay batches brackets by tier color + radial-opacity band and draws
-// labels as one background fill plus two text passes, avoiding per-object
-// strokes while preserving keyhole fading.
 
 /**
  * Draws the top-left status banner showing the current mode, visible/source counts,

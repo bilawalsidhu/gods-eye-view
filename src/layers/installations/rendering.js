@@ -248,11 +248,9 @@ export function createRendering({
   }
 
   /**
-   * The records that get drawn this paint: the nearest `MAX_RENDERED`, plus
-   * the selected one when it falls outside that window.
-   *
-   * Context navigation walks the full nearby cohort, even beyond the render cap. Always
-   * draw the selected record to keep every cohort item selectable and the count honest.
+   * The records that get drawn this paint: the nearest `MAX_RENDERED`, plus the
+   * selected one beyond the cap: Context navigation walks the whole cohort, and
+   * every item must stay selectable.
    * @returns {Array<object>} Records to render this paint.
    */
 

@@ -136,9 +136,9 @@ export const CCTV_CALIBRATION_STORAGE_KEY_V2 =
 
 export const PROJECTION_TEXTURE_SWAP_MS = 1000;
 
-// The far-cap center + corners never sink
-// below groundAlt + this clearance, so a fabricated pitch (-24°) cannot bury
-// the monitor plane in the 3D tiles. Exported for the unit suite.
+// The far-cap center + corners never sink below groundAlt + this clearance, so
+// a fabricated pitch (-24°) cannot bury the monitor plane in the 3D tiles.
+// Exported for the unit suite.
 
 export const FRUSTUM_GROUND_CLEARANCE_M = 2;
 /**
@@ -162,12 +162,12 @@ export const CCTV_FOCUS_RESULT = Object.freeze({
   COCKPIT_ACTIVE: 'cockpit-active',
 });
 
-// Activation obstruction probe: clamp the plane's effective range to just
-// short of the first pickFromRay hit along the frustum axis, with a floor so a
+// Activation obstruction probe: clamp the plane's effective range to just short
+// of the first pickFromRay hit along the frustum axis, with a floor so a
 // point-blank obstruction never collapses the frustum to zero. The floor is
-// small enough that a pitched-down camera whose axis meets the street ~25 m
-// out still clamps SHORT of the hit
-// (a larger floor would push the plane back through the obstruction).
+// small enough that a pitched-down camera whose axis meets the street ~25 m out
+// still clamps SHORT of the hit (a larger floor would push the plane back
+// through the obstruction).
 
 export const PROBE_CLEARANCE_M = 4;
 
@@ -513,12 +513,11 @@ export const PLANE_OUTLINE_COLOR = hexColor('#6be8ff', 0.55);
 
 export const CCTV_AMBIENT_CARD_DRAIN_CAP = 16;
 
-// Global static-frame pacing: the pacer ticks at the burst
-// spacing (250 ms) but cardFetchPolicy gates launches — cold fill (selected
-// cards still missing their FIRST frame) allows up to 4 in-flight fetches at
-// 250 ms spacing; steady state keeps a gate of at most one
-// request per second with an in-flight fetch blocking the tick, so slow
-// responses only lower the rate.
+// Global static-frame pacing: the pacer ticks at the burst spacing (250 ms) but
+// cardFetchPolicy gates launches — cold fill (selected cards still missing
+// their FIRST frame) allows up to 4 in-flight fetches at 250 ms spacing; steady
+// state keeps a gate of at most one request per second with an in-flight fetch
+// blocking the tick, so slow responses only lower the rate.
 
 export const CARD_FETCH_TICK_MS = CCTV_CARD_FETCH_BURST_SPACING_MS;
 
@@ -546,9 +545,9 @@ export const CCTV_PROJECTION_OVERLAY_SOURCE_OPTIONS = Object.freeze({
   moving: false,
 });
 
-// Hover-summoned card: pointing at a cardless camera
-// icon shows its card immediately as a PINNED entry (budget-exempt, top
-// draw-pass declutter priority).
+// Hover-summoned card: pointing at a cardless camera icon shows its card
+// immediately as a PINNED entry (budget-exempt, top draw-pass declutter
+// priority).
 /** Min spacing between hover scene.pick calls (event-driven, user gesture). */
 
 export const HOVER_PICK_THROTTLE_MS = 120;
