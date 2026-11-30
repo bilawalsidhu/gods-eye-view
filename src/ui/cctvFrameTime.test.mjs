@@ -149,7 +149,10 @@ test('the camera source flag reaches the camera state', () => {
   const record = { camera: { id: 'a', name: 'A' } };
   const parts = {
     selection: { getActiveRecord: () => record },
-    model: { isVideoFeedCamera: () => false },
+    model: {
+      isVideoFeedCamera: () => false,
+      isNoFeedType: (type) => type === 'none',
+    },
     frames: { frameUrlFor: () => '/frame/a', mediaUrlFor: () => '' },
     calibration: { normalizeCalibration: () => ({}), deriveCalBadge: () => '' },
   };
@@ -164,6 +167,12 @@ test('the camera source flag reaches the camera state', () => {
   assert.equal(cameraState({ framesCarryTime: true }).framesCarryTime, true);
   assert.equal(cameraState({}).framesCarryTime, false);
   assert.equal(cameraState({ framesCarryTime: 'yes' }).framesCarryTime, false);
+  assert.equal(cameraState({ framesCarryTime: true }).frameUrl, '/frame/a');
+  // A location-only camera keeps the source flag but asks for no frame.
+  record.camera.feedType = 'none';
+  const locationOnly = cameraState({ framesCarryTime: true });
+  assert.equal(locationOnly.framesCarryTime, true);
+  assert.equal(locationOnly.frameUrl, null);
 });
 
 test("the camera's card and its bigger view show the time the source gives the frame", async (t) => {
