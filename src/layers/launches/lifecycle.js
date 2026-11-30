@@ -1,3 +1,4 @@
+import { isFollowing } from '../../data/followed.js';
 import { isPointerFree } from '../../data/inputOwnership.js';
 import { inputFor } from '../../input/dispatcher.js';
 import { canvasOf, findCamera, findFrame } from '../../render/rendererOf.js';
@@ -164,12 +165,7 @@ function markerLaunchId(hit) {
   return hit.entryId.startsWith('launch:') ? hit.entryId.slice(7) : null;
 }
 
-export function createLifecycle({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+export function createLifecycle({ state: layerState, services, parts }) {
   const { holdContinuousRender, releaseContinuousRender } = services.render;
   const overlayAt = (position) =>
     services.overlays?.hitTestWorldOverlay?.(position?.x, position?.y);
@@ -181,13 +177,7 @@ export function createLifecycle({
     if (!launch) return false;
     parts.selection.setSelectedMission(launch.id);
     if (move) parts.selection.focusMission(launch);
-    for (const listener of [...layerState._globePickListeners]) {
-      try {
-        listener(launch.id);
-      } catch (error) {
-        console.warn('[Data:RocketLaunches] globe pick listener failed', error);
-      }
-    }
+    parts.controls.notifyGlobePick(launch.id);
     return true;
   };
   let hover = null;
@@ -262,7 +252,7 @@ export function createLifecycle({
           return;
         focusLaunch(
           parts.rendering.launchIdFromPicks(
-            parts.rendering.missionHitsAt(event.position, 12),
+            parts.rendering.missionHitsAt(event.position),
           ),
           { move: !cockpitActive() },
         );
@@ -297,7 +287,7 @@ export function createLifecycle({
       layerState._sourceController.abort();
       layerState._sourceController = new AbortController();
       layerState._enabled = true;
-      holdContinuousRender('rocket-launches'); // per-frame animator (perf wave 2)
+      holdContinuousRender('rocket-launches'); // per-frame animator
       layerState._lifecycleToken++;
       layerState._postTleRetryCount = 0;
       try {
@@ -330,16 +320,22 @@ export function createLifecycle({
         layerState._entryLandedView = null;
       }
       const token = layerState._lifecycleToken;
-      const flying = parts.selection.focusFullGlobe(layerState._viewer, {
-        complete: () => {
-          if (token === layerState._lifecycleToken)
-            layerState._entryLandedView = captureCameraView(layerState._viewer);
-        },
-        cancel: () => {
-          if (token === layerState._lifecycleToken)
-            layerState._entryCameraView = null;
-        },
-      });
+      const followed = isFollowing(layerState._viewer);
+      if (followed) layerState._cameraReleased = true;
+      const flying =
+        !followed &&
+        parts.selection.focusFullGlobe(layerState._viewer, {
+          complete: () => {
+            if (token === layerState._lifecycleToken)
+              layerState._entryLandedView = captureCameraView(
+                layerState._viewer,
+              );
+          },
+          cancel: () => {
+            if (token === layerState._lifecycleToken)
+              layerState._entryCameraView = null;
+          },
+        });
       if (!flying) layerState._entryCameraView = null;
       if (layerState._selectedLaunchId)
         parts.selection.setSelectedMission(
@@ -390,7 +386,7 @@ export function createLifecycle({
       uncover = null;
       hover = null;
       layerState._sourceController.abort();
-      releaseContinuousRender('rocket-launches'); // direct-destroy path (perf wave 2 fix)
+      releaseContinuousRender('rocket-launches'); // direct-destroy path
       layerState._enabled = false;
       layerState._lifecycleToken++;
       layerState._updateDirty = false;

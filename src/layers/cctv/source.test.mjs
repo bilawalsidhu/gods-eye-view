@@ -169,6 +169,14 @@ test('frames are read through the registered frame endpoint', async () => {
     '/api/cctv/frame/pack%2Fcamera%20%3Fx',
   );
   assert.equal(requested[0].cache, 'no-store');
+  assert.doesNotMatch(requested[0].url, /liveOnly=/);
+  await source.getFrame(camera, { liveOnly: true });
+  assert.equal(
+    new URL(requested[1].url, 'https://test.invalid').searchParams.get(
+      'liveOnly',
+    ),
+    '1',
+  );
   const failing = createCctvSource({
     fetchImpl: async () => new Response(null, { status: 502 }),
   });
@@ -196,4 +204,15 @@ test('frame provenance admits the proxy kinds and leaves missing or unknown head
     const frame = await source.getFrame(camera);
     assert.equal(frame.sourceKind, kind === 'other' ? null : kind);
   }
+});
+
+test('a level camera asks for pitch 0, and one without a pitch for the -10° default', () => {
+  const source = createCctvSource();
+  const pitch = (pitchDeg) =>
+    new URL(
+      source.getFrameUrl({ ...camera, pitchDeg }),
+      'https://example.test',
+    ).searchParams.get('pitch');
+  assert.equal(pitch(0), '0');
+  assert.equal(pitch(undefined), '-10');
 });

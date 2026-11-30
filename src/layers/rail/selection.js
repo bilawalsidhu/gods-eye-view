@@ -1,6 +1,5 @@
 import {
   RAIL_SELECTED_OVERLAY_SOURCE_ID,
-  RAIL_SELECTED_OVERLAY_SOURCE_OPTIONS,
   SELECTED_CARD_REFRESH_MS,
   buildRailSelectionCopy,
   createRailSelectedOverlayEntry,
@@ -15,6 +14,7 @@ import {
   yieldSelectionToOthers,
 } from '../../data/clickSelect.js';
 import { t } from '../../i18n/index.js';
+import { SELECTED_VEHICLE_OVERLAY_SOURCE_OPTIONS } from '../../data/transitPolicy.js';
 
 /**
  * Click-to-select one train, a card that stays on it, and one camera
@@ -25,6 +25,7 @@ import { t } from '../../i18n/index.js';
  */
 export function createSelection({ state, services, parts }) {
   const { governorRequestRender } = services.render;
+  const { setOverlayEntries } = services.overlays;
   /** Offs for the listeners that let the selection go to another layer. */
   let yieldOffs = [];
 
@@ -47,10 +48,10 @@ export function createSelection({ state, services, parts }) {
     // A train a first-person view rides shows no card.
     if (entry.key === state._cockpitSubjectKey) {
       state._selectedCardText = null;
-      state._overlayHost.setEntries(
+      setOverlayEntries(
         RAIL_SELECTED_OVERLAY_SOURCE_ID,
         [],
-        RAIL_SELECTED_OVERLAY_SOURCE_OPTIONS,
+        SELECTED_VEHICLE_OVERLAY_SOURCE_OPTIONS,
       );
       return;
     }
@@ -78,10 +79,10 @@ export function createSelection({ state, services, parts }) {
       copy,
       entry.category,
     );
-    state._overlayHost.setEntries(
+    setOverlayEntries(
       RAIL_SELECTED_OVERLAY_SOURCE_ID,
       card ? [card] : [],
-      RAIL_SELECTED_OVERLAY_SOURCE_OPTIONS,
+      SELECTED_VEHICLE_OVERLAY_SOURCE_OPTIONS,
     );
   }
 
@@ -142,10 +143,10 @@ export function createSelection({ state, services, parts }) {
       // A feed held for the train goes back to the viewport's rules.
       parts.viewport.requestProximityCheck();
     }
-    state._overlayHost.setEntries(
+    setOverlayEntries(
       RAIL_SELECTED_OVERLAY_SOURCE_ID,
       [],
-      RAIL_SELECTED_OVERLAY_SOURCE_OPTIONS,
+      SELECTED_VEHICLE_OVERLAY_SOURCE_OPTIONS,
     );
     governorRequestRender('rail-deselect');
   }

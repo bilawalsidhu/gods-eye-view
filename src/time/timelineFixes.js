@@ -29,7 +29,8 @@ export const TIMELINE_UNSEEN_MS = 60_000;
  * or null when it carries fewer than two.
  * @param {unknown} value
  * @returns {Array<{atMs: number, lat: number, lon: number,
- *   altitudeM: number|null}>|null}
+ *   altitudeM: number|null, onGround?: boolean}>|null} `onGround` only where
+ *   the fix says.
  */
 export function readTimelineFixes(value) {
   if (!Array.isArray(value)) return null;
@@ -46,13 +47,15 @@ export function readTimelineFixes(value) {
     )
       continue;
     const altitudeM = Number(fix?.altitudeM);
-    fixes.push({
+    const read = {
       atMs,
       lat,
       lon,
       altitudeM:
         fix?.altitudeM != null && Number.isFinite(altitudeM) ? altitudeM : null,
-    });
+    };
+    if (typeof fix?.onGround === 'boolean') read.onGround = fix.onGround;
+    fixes.push(read);
   }
   if (fixes.length < 2) return null;
   fixes.sort((a, b) => a.atMs - b.atMs);
