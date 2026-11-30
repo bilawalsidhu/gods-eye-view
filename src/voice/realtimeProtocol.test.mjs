@@ -120,3 +120,13 @@ test('a camera stop is confirmed as stopped, also when nothing was moving', () =
     assert.match(instruction, /Never say it is still moving/);
   }
 });
+
+test('a completed step never ends a request that still has parts to do', () => {
+  const instruction = responseInstructionForToolResult({
+    ok: true,
+    action: 'zoom_to_globe',
+    heightKm: 20000,
+  });
+  assert.match(instruction, /call its tool now/);
+  assert.match(instruction, /Never say something was done that no tool result/);
+});
