@@ -1099,7 +1099,8 @@ export function createRendering({ state, services, parts }) {
     }
     item.position = entry.marker.position;
     item.headingDeg = Number.isFinite(entry.courseDeg) ? entry.courseDeg : 0;
-    setTransitModelHandoff(item, entry.marker.trueSizeM, MARKER_PIXEL_SIZE);
+    // The icon's drawn size, so the model matches the sprite it dissolves from.
+    setTransitModelHandoff(item, entry.marker.trueSizeM, entry.marker.width);
     // A train a first-person view rides draws no model: the camera is inside
     // it (cockpitSubject.js).
     item.show = categoryShown(entry) && entry.key !== state._cockpitSubjectKey;

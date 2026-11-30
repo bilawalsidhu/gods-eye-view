@@ -1112,7 +1112,9 @@ export function createRendering({ state, services, parts }) {
       }
       item.position = entry.marker.position;
       item.headingDeg = Number.isFinite(entry.courseDeg) ? entry.courseDeg : 0;
-      setTransitModelHandoff(item, entry.marker.trueSizeM, MARKER_PIXEL_SIZE);
+      // The icon's drawn size: the preset's scale and halo frame included,
+      // so the model matches the sprite it dissolves from.
+      setTransitModelHandoff(item, entry.marker.trueSizeM, entry.marker.width);
       // A vehicle a first-person view rides draws no model: the camera is
       // inside it (cockpitSubject.js).
       item.show =
@@ -1355,6 +1357,8 @@ export function createRendering({ state, services, parts }) {
     onPreRender,
     syncRenderHold,
     startModels,
+    /** The model item a vehicle is drawn with this frame, if any (tests). */
+    _modelItemForTest: (key) => modelItems.get(key) ?? null,
     stopModels,
   };
 }
