@@ -37,7 +37,7 @@ import { createApplicationShipwrecks } from './layers/shipwrecks.js';
 import { createApplicationDroneAirspace } from './layers/droneAirspace.js';
 import { createNewsLayer } from '../layers/news/index.js';
 import { CONTEXT_SHOW_VIEW_EVENT } from '../ui/contextEvents.js';
-import { useHazardSources } from '../ui/spotConditions.js';
+import { useHazardSources } from '../ui/hazardSources.js';
 import * as context from '../data/contextStore.js';
 import { overlayHost } from './layers/overlayHost.js';
 import { createApplicationWildlifeSightings } from './layers/wildlifeSightings.js';

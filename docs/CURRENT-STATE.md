@@ -1053,7 +1053,7 @@ while the FIRMS layer is on (no `/api/firms` request otherwise). The feeds
 are global snapshots kept 5 minutes whichever spot asks, so a pick fetches
 each at most once every 5 minutes. They are read through the sources the
 application gave its Earthquakes, Cyclones, Fire Perimeters and FIRMS layers
-(`useHazardSources`, set by `createApplicationCatalog` for its lifetime; the
+(`useHazardSources`, `src/ui/hazardSources.js`, set by `createApplicationCatalog` for its lifetime; the
 newest application still running is read), so
 a feed the application was not given reads as unavailable; read before any
 application sets them, the feeds' defaults are used. By default earthquakes go
