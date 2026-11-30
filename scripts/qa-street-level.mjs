@@ -938,15 +938,25 @@ async function main() {
           if (addedPin) await press(page, pin);
           const viewer = await page.$('#sl-viewer .mapillary-dom');
           assert.ok(viewer, 'the settled provider viewer remains mounted');
+          const requestCount = (await getUI(page)).photoRequests;
           const photoRequests = [];
           const watchPhoto = (request) => {
             const url = new URL(request.url());
-            if (
-              url.hostname === 'graph.mapillary.com' ||
-              (url.hostname === THUMB_HOST &&
-                url.pathname.startsWith('/thumb/'))
-            )
-              photoRequests.push(url.pathname);
+            const method = request.method();
+            if (url.hostname === 'graph.mapillary.com') {
+              // Reattaching the same viewer can resize it. MapillaryJS may
+              // request a tile manifest for the displayed photo as it refits.
+              const currentPhotoTiles =
+                url.pathname === `/${encodeURIComponent(imageId)}/tiles` &&
+                (method === 'GET' || method === 'OPTIONS');
+              if (!currentPhotoTiles)
+                photoRequests.push(`${method} ${url.pathname}`);
+            } else if (
+              url.hostname === THUMB_HOST &&
+              url.pathname.startsWith('/thumb/')
+            ) {
+              photoRequests.push(`${method} ${url.pathname}`);
+            }
           };
           page.on('request', watchPhoto);
           try {
@@ -1009,7 +1019,13 @@ async function main() {
             assert.equal(view.hidden, false);
             assert.ok(view.width > 200, `viewer width ${view.width}`);
             assert.match(view.link, /mapillary\.com\/app\/\?pKey=/);
-            assert.equal((await getUI(page)).street.imageId, imageId);
+            const reopened = await getUI(page);
+            assert.equal(reopened.street.imageId, imageId);
+            assert.equal(
+              reopened.photoRequests,
+              requestCount,
+              'reopening does not start a new Street Level photo request',
+            );
             assert.ok(
               await viewer.evaluate(
                 (node) =>
