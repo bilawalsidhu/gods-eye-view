@@ -124,11 +124,13 @@ function regrade(rows) {
       return { ...row, gradeAtRun: row.grade, grade: gradeCore(core.get(row.phraseId), row.calls || []) };
     }
     if (row.suite === 'coverage' && cov.has(row.phraseId)) {
-      const item = cov.get(row.phraseId);
+      const rubric = coverageRubric(cov.get(row.phraseId));
       return {
         ...row,
+        supported: rubric.supported,
+        expect: rubric.expect,
         gradeAtRun: row.grade,
-        grade: gradeCoverage(coverageRubric(item), row.calls || [], row.text, GEV_REALTIME_TOOLS),
+        grade: gradeCoverage(rubric, row.calls || [], row.text, GEV_REALTIME_TOOLS),
       };
     }
     if (row.suite === 'capability' && cap.has(row.phraseId)) {
@@ -343,6 +345,7 @@ async function main() {
       let r;
       let turn1 = null;
       let grade;
+      const rubric = w.item ? coverageRubric(w.item) : null;
       if (w.dialogue) {
         const rs = await adapter.runDialogue({
           turns: w.dialogue.turns,
@@ -361,14 +364,14 @@ async function main() {
         grade = gradeDialogue(w.dialogue, [a.calls, b.calls]);
       } else {
         r = await adapter.runTurn({ text: w.text, context: w.context || undefined, onCall: (c) => stubResult(w.suite, c, GEV_REALTIME_TOOLS) });
-        grade = w.suite === 'coverage' ? gradeCoverage(coverageRubric(w.item), r.calls, r.text, GEV_REALTIME_TOOLS) : gradeCore(w.phrase, r.calls);
+        grade = w.suite === 'coverage' ? gradeCoverage(rubric, r.calls, r.text, GEV_REALTIME_TOOLS) : gradeCore(w.phrase, r.calls);
       }
       const row = {
         type: 'turn', runId, provider: PROVIDER, model: MODEL, variant: VARIANT, cloud: CLOUD, rep, suite: w.suite,
         phraseId: w.id, phrase: w.text,
-        expect: w.dialogue ? `t1 ${expectLabel(w.dialogue.first)} → t2 ${expectLabel(w.dialogue.second)}` : w.suite === 'coverage' ? w.item.expect : expectLabel(w.phrase),
+        expect: w.dialogue ? `t1 ${expectLabel(w.dialogue.first)} → t2 ${expectLabel(w.dialogue.second)}` : w.suite === 'coverage' ? rubric.expect : expectLabel(w.phrase),
         context: w.context || undefined,
-        expectNone: Boolean(w.phrase?.expectNone), supported: w.item ? w.item.supported : undefined,
+        expectNone: Boolean(w.phrase?.expectNone), supported: rubric ? rubric.supported : undefined,
         calls: r.calls, text: r.text.slice(0, 800), grade, turn1: turn1 || undefined,
         tFirstTokenMs: r.tFirstTokenMs, tFirstCallMs: r.tFirstCallMs, tDoneMs: r.tDoneMs, setupMs: r.setupMs,
         responses: r.responses, usage: r.usage, costUsd: r.costUsd, errors: r.errors, timeout: r.timeout,

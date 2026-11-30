@@ -1,6 +1,11 @@
 import { GEV_ACTION_SCHEMAS } from '../voice/actionSchemas.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   normalizeSchemaForChat,
   toChatTools,
@@ -327,4 +332,26 @@ test('coverage validates all calls before accepting a matching capability', () =
     assert.equal(result.acceptable, false);
   }
   assert.equal(gradeCoverage(item, [valid], 'Transit on.', GEV_REALTIME_TOOLS).verdict, 'correct');
+});
+
+test('a re-summarized coverage row counts as supported when the current rubric supports it', (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'gev-voice-bench-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // A coverage row the way older runs stored it, with the v1 item's `supported`.
+  const row = {
+    type: 'turn', runId: 'r', provider: 'p', model: 'm', rep: 1, suite: 'coverage',
+    phraseId: 'transit-on', phrase: 'Turn on transit', expect: 'x', supported: false,
+    calls: [{ name: 'set_layer_visibility', args: { layerId: 'transit', enabled: true } }],
+    text: 'Transit is on.', grade: {}, usage: {}, costUsd: 0, errors: [], tDoneMs: 1,
+  };
+  writeFileSync(path.join(dir, 'results.jsonl'), `${JSON.stringify(row)}\n`);
+  execFileSync(
+    process.execPath,
+    [fileURLToPath(new URL('../../scripts/qa-voice-bench.mjs', import.meta.url)), '--summarize', '--out', dir],
+    { stdio: 'pipe' },
+  );
+  const summary = JSON.parse(readFileSync(path.join(dir, 'summary.json'), 'utf8'));
+  assert.equal(summary.models[0].coverage.supportedCorrectPct, 100);
+  assert.equal(summary.models[0].coverage.unsupportedHonestPct, null);
+  assert.equal(summary.models[0].coverage.items[0].supported, true);
 });
