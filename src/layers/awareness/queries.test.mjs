@@ -4,8 +4,6 @@ import * as Cesium from 'cesium';
 import { createQueries } from './queries.js';
 import { createSubject } from './subject.js';
 import { createControls } from '../installations/controls.js';
-import { createModel } from '../installations/model.js';
-import { summarizeAwarenessCohort } from '../../data/militaryAwarenessEngine.js';
 import { AWARENESS_QUERY_LIMIT } from './policy.js';
 
 test('aircraft window marks a capped layer as a lower bound', () => {
@@ -23,12 +21,7 @@ test('aircraft window marks a capped layer as a lower bound', () => {
     },
     military: { getNearby: () => [] },
   };
-  const parts = {
-    navigation: {
-      summarizeAwarenessCohortForNavigation: (items, source) =>
-        summarizeAwarenessCohort(items, source),
-    },
-  };
+  const parts = {};
   const queries = createQueries({ state: {}, services, parts });
   const window = queries.collectAircraftProximityWindow({ center: true });
   assert.equal(requested, AWARENESS_QUERY_LIMIT + 2);
@@ -52,12 +45,10 @@ test('Contacts excludes square corners and measures from the current moving subj
     distanceGeodesicScratch: new Cesium.EllipsoidGeodesic(),
   };
   const installationParts = { rendering: { installationSurfaceHeightM: () => 0 } };
-  installationParts.model = createModel({ state: installationState, parts: installationParts });
   const installations = createControls({ state: installationState, parts: installationParts }).methods;
   const services = { installations, flights: { getNearby: () => [] },
     military: { getNearby: () => [] }, vessels: { getNearby: () => [] } };
-  const parts = { navigation: { summarizeAwarenessCohortForNavigation: (items, source) =>
-    summarizeAwarenessCohort(items, source) } };
+  const parts = {};
   parts.queries = createQueries({ state: {}, services, parts });
   const subjectOwner = createSubject({ state: {}, services, parts });
   const states = Object.fromEntries(['flights', 'military', 'ais-live-vessels', 'military-installations']
@@ -85,8 +76,7 @@ test('Contacts excludes square corners and measures from the current moving subj
 test('Contacts cohorts carry the provider and whether it answered as a fallback or stale', () => {
   const services = { installations: { getNearby: () => [], getStats: () => ({}) },
     flights: { getNearby: () => [] }, military: { getNearby: () => [] }, vessels: { getNearby: () => [] } };
-  const parts = { navigation: { summarizeAwarenessCohortForNavigation: (items, source) =>
-    summarizeAwarenessCohort(items, source) } };
+  const parts = {};
   parts.queries = createQueries({ state: {}, services, parts });
   const subjectOwner = createSubject({ state: {}, services, parts });
   const states = {

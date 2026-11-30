@@ -1,5 +1,4 @@
 import {
-  FIX_FLAGS,
   createLagReservoir,
   destroyTrack,
   readFix,
@@ -10,19 +9,20 @@ import {
   recordFix,
   syncPlayback,
   updatePlayback,
-} from '../transit/movement.js';
+} from '../../data/transitMovement.js';
 import {
-  FEED_EVICT_AFTER_MS,
-  FEED_STALE_AFTER_MS,
-  FUTURE_STAMP_TOLERANCE_MS,
   MAX_TRAINS_TOTAL,
-  MISSED_POLLS_TO_DROP,
   isLiveRailPositionSource,
-  isStaleTrainFix,
   playbackModeFor,
   railTrainKey,
-  trainReportTimeMs,
 } from './policy.js';
+import {
+  vehicleFix,
+  FEED_EVICT_AFTER_MS,
+  FEED_STALE_AFTER_MS,
+  MISSED_POLLS_TO_DROP,
+  isStaleVehicleFix,
+} from '../../data/transitPolicy.js';
 import { bindTrainPath, followFix, rebindTrainPath } from './pathBinding.js';
 import { scheduleRetryDelayMs } from './schedules.js';
 import { createDuplicateFilter } from './dedupe.js';
@@ -119,7 +119,7 @@ export function createIngestion({ state, services, parts, source }) {
     for (const [key, entry] of state._trains) {
       if (
         deadFeeds.has(entry.feedId) ||
-        isStaleTrainFix(entry.record, nowMs, entry.fetchedAt)
+        isStaleVehicleFix(entry.record, nowMs, entry.fetchedAt)
       ) {
         removeTrain(key);
         removed += 1;
@@ -233,27 +233,6 @@ export function createIngestion({ state, services, parts, source }) {
     governorRequestRender('rail-paths');
   }
 
-  /** A playback fix for one record, with the time it was really reported. */
-  function fixFor(record, fetchedAt) {
-    const stamped = trainReportTimeMs(record, fetchedAt);
-    const reportAt =
-      stamped > fetchedAt + FUTURE_STAMP_TOLERANCE_MS ? fetchedAt : stamped;
-    return {
-      t: reportAt,
-      lat: record.lat,
-      lon: record.lon,
-      bearingDeg: Number.isFinite(record.bearing) ? record.bearing : NaN,
-      flags:
-        stamped !== reportAt
-          ? FIX_FLAGS.RECEIPT_TIME
-          : record.timestampSource === 'vehicle'
-            ? FIX_FLAGS.VEHICLE_TIME
-            : record.timestampSource === 'header'
-              ? FIX_FLAGS.FEED_TIME
-              : FIX_FLAGS.RECEIPT_TIME,
-    };
-  }
-
   /** Record a new report for a train already drawn. */
   function advanceTrain(entry, record, fix, observation) {
     const heard = recordFix(entry, fix, observation);
@@ -354,7 +333,7 @@ export function createIngestion({ state, services, parts, source }) {
     for (const record of snapshot.trains || []) {
       // Only a reported position is drawn, never one from a timetable.
       if (!isLiveRailPositionSource(record?.positionSource)) continue;
-      if (isStaleTrainFix(record, now, fetchedAt)) continue;
+      if (isStaleVehicleFix(record, now, fetchedAt)) continue;
       const key = railTrainKey(feed.id, record.id);
       if (
         only &&
@@ -362,7 +341,7 @@ export function createIngestion({ state, services, parts, source }) {
         !(only.record?.tripId && record.tripId === only.record.tripId)
       )
         continue;
-      const fix = fixFor(record, fetchedAt);
+      const fix = vehicleFix(record, fetchedAt);
       const observation = {
         receivedAt: now,
         monoNowMs: monoNow,

@@ -288,6 +288,52 @@ test('a map item named like a place follows the place; a callsign leads', () => 
   assert.equal(callsign.rows[callsign.defaultIndex].kind, 'entity');
 });
 
+test('a callsign or flight number is never flown to as a place, nor a loaded one it only starts', () => {
+  const omnibar = createOmnibar({ layers: layers() });
+  // "BA117" reads as a postcode ("BA11 7"): offered as a place only to pick.
+  for (const text of ['BA117', 'BAW117', 'N26909']) {
+    const { rows, defaultIndex } = omnibar.rows(text, { entities: () => [] });
+    assert.equal(defaultIndex, -1, text);
+    assert.ok(
+      rows.some((row) => row.kind === 'place' && row.explicit),
+      text,
+    );
+  }
+  // BAW42DB is loaded; "BAW42" is listed with it, but Enter does not pick it.
+  const loaded = () => [
+    {
+      key: 'f1',
+      icon: 'flight',
+      identity: { layerId: 'flights', id: 'abc123' },
+      title: 'BAW42DB',
+      layerName: 'Flights',
+    },
+  ];
+  const prefix = omnibar.rows('BAW42', { entities: loaded });
+  assert.equal(prefix.rows[0].kind, 'entity');
+  assert.equal(prefix.rows[0].loose, true);
+  assert.equal(prefix.defaultIndex, -1);
+  // The lookup's answer for the code leads, and Enter runs it.
+  const answered = omnibar.rows('BAW42', {
+    entities: loaded,
+    found: [
+      {
+        kind: 'aircraft',
+        id: '400f01',
+        name: 'BAW42',
+        detail: 'Not in the air',
+        lat: null,
+        lon: null,
+        layerId: 'flights',
+        mmsi: null,
+        placed: false,
+      },
+    ],
+  });
+  assert.equal(answered.rows[0].key, 'found:flights:400f01');
+  assert.equal(answered.defaultIndex, 0);
+});
+
 test('a long name can be searched on purpose', () => {
   const omnibar = createOmnibar({ layers: layers() });
   for (const text of ['San Miguel de las Piedras Primera Sección']) {
@@ -825,17 +871,32 @@ test("what the host's entity lookup found is listed, one named exactly first", (
       layerName: 'Flights',
     },
   ];
-  const loose = omnibar.rows('JL58', { found: [jal], entities: loaded });
-  const kinds = loose.rows.map((row) => row.kind);
+  // A flight number: the aircraft the host found for it leads a loaded one
+  // that only starts with it, and Enter runs it.
+  const flightNumber = omnibar.rows('JL58', { found: [jal], entities: loaded });
+  assert.equal(flightNumber.rows[0].key, 'found:flights:86d3f0');
+  assert.equal(flightNumber.defaultIndex, 0);
   assert.ok(
-    kinds.indexOf('found') > kinds.indexOf('entity') ||
-      !kinds.includes('entity'),
+    flightNumber.rows.some((row) => row.kind === 'entity' && row.loose),
   );
-  assert.ok(
-    kinds.includes('place')
-      ? kinds.indexOf('found') < kinds.indexOf('place')
-      : true,
-  );
+  // Not named exactly, and not a code: ahead of the places, and nothing
+  // loaded is marked loose.
+  const name = omnibar.rows('Hamburg', {
+    found: [{ ...ship, id: 'uuid-3', name: 'HAMBURG EXPRESS', mmsi: null }],
+    entities: () => [
+      {
+        key: 'l2',
+        icon: 'directions_boat',
+        identity: { layerId: 'ais-live-vessels', id: 'v2' },
+        title: 'HAMBURG BAY',
+        layerName: 'Vessels',
+      },
+    ],
+  });
+  const kinds = name.rows.map((row) => row.kind);
+  assert.ok(kinds.includes('place'));
+  assert.ok(kinds.indexOf('found') < kinds.indexOf('place'));
+  assert.ok(!name.rows.some((row) => row.loose));
   const city = omnibar.rows('Hamburg', {
     found: [{ ...ship, id: 'uuid-2', name: 'HAMBURG EXPRESS', mmsi: null }],
     places: [
@@ -893,4 +954,26 @@ test("what the host's entity lookup found is listed, one named exactly first", (
     '25544',
   ])
     assert.equal(omnibar.lookupQuery(text), text, text);
+});
+
+test('a suggested place row keeps its kind and extent for framing', () => {
+  const omnibar = createOmnibar({ layers: layers() });
+  const extent = [-2.3199185, 53.5445923, -2.1468288, 53.3401044];
+  const { rows } = omnibar.rows('Manchester', {
+    places: [
+      {
+        name: 'Manchester',
+        detail: 'England, United Kingdom',
+        latitude: 53.4794892,
+        longitude: -2.2451148,
+        type: 'city',
+        types: ['locality'],
+        extent,
+      },
+    ],
+  });
+  const row = rows.find((item) => item.kind === 'place');
+  assert.deepEqual(row.coords, { latitude: 53.4794892, longitude: -2.2451148 });
+  assert.deepEqual(row.types, ['locality']);
+  assert.deepEqual(row.extent, extent);
 });

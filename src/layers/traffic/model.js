@@ -81,7 +81,7 @@ export function copyParsedRoads(parsed, flow, reread = null) {
   });
 }
 
-export function createModel({ state: layerState, services, parts, source }) {
+export function createModel({ state: layerState, services, parts }) {
   /**
    * Build scene waypoints from source records; thinning and terrain remain rendering policy.
    *
@@ -499,7 +499,6 @@ export function createModel({ state: layerState, services, parts, source }) {
   }
   return {
     parseRoads,
-    estimateRoadLengthDeg,
     computeDotCount,
     allocateRoadDotBudgets,
     trafficFeedPresentation,

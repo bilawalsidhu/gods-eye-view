@@ -7,15 +7,7 @@ import { createPaths } from './paths.js';
 const noop = () => {};
 
 function replayRig() {
-  const state = createState({
-    services: {
-      overlays: {
-        setOverlayEntries: noop,
-        setOverlaySourceVisible: noop,
-        clearOverlaySource: noop,
-      },
-    },
-  });
+  const state = createState();
   const parts = { panel: { publishPanel: noop } };
   parts.paths = createPaths({ state, parts });
   return { state, replay: createReplay({ state, parts }) };

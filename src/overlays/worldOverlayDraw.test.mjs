@@ -8,7 +8,6 @@ import {
   distanceFade,
   distanceScale,
   destroyWorldOverlayDraw,
-  getWorldOverlayTextMeasureCacheSize,
   installWorldOverlayFontInvalidation,
   measureOverlayEntry,
   measureWorldOverlayText,
@@ -32,7 +31,6 @@ import {
 import { normalizeOverlayEntry } from './worldOverlay.js';
 import {
   CARD_PLATE_ALPHA,
-  DETECTION_PLATE_BAND,
   DETECTION_THEME_MAP,
   SKY_PLATE_SCALE,
   WORLD_OVERLAY_STYLE,
@@ -121,6 +119,10 @@ test('the tracked card alpha constant stays bound to the card it describes', () 
   // ambient family to be re-derived rather than silently drifting apart.
   assert.equal(alphaOf(WORLD_OVERLAY_STYLE.background), CARD_PLATE_ALPHA);
 });
+
+// Ambient callout plates sit at 50-62% of the card's plate: enough to hold
+// small mono text over sunlit imagery without a field of boxes.
+const DETECTION_PLATE_BAND = { min: 0.5, max: 0.62 };
 
 test('every detection theme carries a callout plate inside the ambient band', () => {
   for (const [name, theme] of Object.entries(DETECTION_THEME_MAP)) {
@@ -367,13 +369,8 @@ test('edge-clamped CCTV placements keep leaders vertical unless the anchor is ou
     leaderOffset: 16,
     verticalOnly: true,
   })[0];
-  // RE-SCOPED 2026-08-03. The old contract was `leadToX === 4` here: an anchor
-  // outside the (edge-clamped) card rect pulled the leader endpoint to the card,
-  // making the stub diagonal. That is branch-new — the shipped leader ran from
-  // the anchor's sx to the card edge at the SAME sx, unconditionally — and a
-  // slanted stub is exactly what reads as "this card is not attached to that
-  // camera". Vertical always, even when the card has been clamped sideways off
-  // its anchor.
+  // The leader stays vertical even when the card is clamped sideways off its anchor. A
+  // slanted stub makes the card look detached from its camera.
   assert.equal(offRectAnchor.leadFromX, 2);
   assert.equal(
     offRectAnchor.leadToX,
@@ -421,9 +418,10 @@ test('text measurement cache is font-aware and font hooks follow host lifetime',
   measureWorldOverlayText(ctx, 'A12', '12px mono');
   assert.equal(ctx.measureCount, 2);
   assert.equal(addCount, 1);
-  assert.equal(getWorldOverlayTextMeasureCacheSize(), 2);
   loadingDone();
-  assert.equal(getWorldOverlayTextMeasureCacheSize(), 0);
+  // The font change dropped the cache, so the same text is measured again.
+  measureWorldOverlayText(ctx, 'A12', '10px mono');
+  assert.equal(ctx.measureCount, 3);
   destroyWorldOverlayDraw();
   assert.equal(removeCount, 1);
   installWorldOverlayFontInvalidation();
@@ -435,15 +433,21 @@ test('text measurement cache is font-aware and font hooks follow host lifetime',
 test('text measurement cache caps LRU retention at 1024 entries', () => {
   clearWorldOverlayTextMeasureCache();
   const ctx = mockContext();
-  for (let i = 0; i < 1100; i++)
+  for (let i = 0; i < 1024; i++)
     measureWorldOverlayText(ctx, `label-${i}`, '10px mono');
-  assert.equal(getWorldOverlayTextMeasureCacheSize(), 1024);
   const measured = ctx.measureCount;
   measureWorldOverlayText(ctx, 'label-0', '10px mono');
+  assert.equal(ctx.measureCount, measured, 'all 1024 are kept');
+  measureWorldOverlayText(ctx, 'label-1024', '10px mono');
   assert.equal(ctx.measureCount, measured + 1);
-  measureWorldOverlayText(ctx, 'label-1099', '10px mono');
-  assert.equal(ctx.measureCount, measured + 1);
-  assert.equal(getWorldOverlayTextMeasureCacheSize(), 1024);
+  measureWorldOverlayText(ctx, 'label-0', '10px mono');
+  assert.equal(ctx.measureCount, measured + 1, 'the recently used entry stays');
+  measureWorldOverlayText(ctx, 'label-1', '10px mono');
+  assert.equal(
+    ctx.measureCount,
+    measured + 2,
+    'the 1025th entry evicted the least recently used',
+  );
   clearWorldOverlayTextMeasureCache();
 });
 

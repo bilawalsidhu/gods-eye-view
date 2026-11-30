@@ -69,12 +69,7 @@ function harness(t) {
     ground: { floorAltitudeM: () => 0, cachedGroundFloor: () => 0 },
     render: { governorRequestRender() {} },
   };
-  const parts = {
-    model: {
-      colorFor: () => [1, 165 / 255, 0, 1],
-      installationSourceLabel: () => 'OpenStreetMap',
-    },
-  };
+  const parts = {};
   const ctx = {
     state,
     services,
