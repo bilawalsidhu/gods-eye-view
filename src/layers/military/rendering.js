@@ -1,6 +1,7 @@
 import {
   aircraftLayerModelSpec,
   aircraftModelSpecCacheKey,
+  modelAircraftOfClass,
 } from '../flights/modelSpec.js';
 import { isEmergency } from '../../data/aircraftEmergency.js';
 import {
@@ -24,8 +25,10 @@ export function createRendering({
   const { tr3bIconKind } = services.aircraftPresentation;
 
   /** The fleet model an aircraft draws with, by its type and emitter category
-   *  (shared with the flights layer), in this layer's own tint. */
+   *  (shared with the flights layer), in this layer's own tint; a ground
+   *  transmitter, classed a station, draws the ground station's mast. */
   function _modelSpec(meta) {
+    meta = modelAircraftOfClass(meta, meta?.klass);
     const key = aircraftModelSpecCacheKey(meta);
     let spec = flightState._specCache.get(key);
     if (spec) return spec;

@@ -283,6 +283,10 @@ function normalizeHudIdentity(identity) {
   };
 }
 
+/** The summary caret's blink: shown, then hidden, in a 1.1 s cycle. */
+const CARET_SHOWN_MS = 605;
+const CARET_HIDDEN_MS = 495;
+
 /**
  * The view's attributes on #intel-hud itself: shown or not, layout variant,
  * visual style, live/replay/recording state, identity accent, and style colors.
@@ -361,6 +365,7 @@ export class IntelHUD {
     this._recBlinkState = true;
     this._updateInterval = null;
     this._recBlinkInterval = null;
+    this._caretTimeout = null;
     this._timestampInterval = null;
     this._summaryInterval = null;
     this._summaryTypingInterval = null;
@@ -618,6 +623,18 @@ export class IntelHUD {
       this._present({ recShown: this._recBlinkState });
     }, 800);
 
+    // Summary caret blink — a 1.1 s cycle, shown for its first 55%. A timer,
+    // not a CSS animation: an infinite animation keeps the page drawing every
+    // frame, which slows the scene on a software renderer.
+    const blinkCaret = (shown) => {
+      this._present({ caret: shown ? 'on' : 'off' });
+      this._caretTimeout = setTimeout(
+        () => blinkCaret(!shown),
+        shown ? CARET_SHOWN_MS : CARET_HIDDEN_MS,
+      );
+    };
+    blinkCaret(true);
+
     // Camera-derived data — 4 updates/second (250ms). Skipped in a hidden
     // page, except an inline panel, whose host may report it hidden while it
     // is on screen (see keepPanelRendering in app/panelRendering.js).
@@ -637,10 +654,12 @@ export class IntelHUD {
   _stopTimers() {
     clearInterval(this._timestampInterval);
     clearInterval(this._recBlinkInterval);
+    clearTimeout(this._caretTimeout);
     clearInterval(this._updateInterval);
     clearInterval(this._summaryInterval);
     this._timestampInterval = null;
     this._recBlinkInterval = null;
+    this._caretTimeout = null;
     this._updateInterval = null;
     this._summaryInterval = null;
   }

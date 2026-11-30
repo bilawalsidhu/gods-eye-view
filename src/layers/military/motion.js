@@ -721,12 +721,19 @@ export function createMotion({
    * Sample the rendered mesh under the collected floor cells (see
    * meshFloorSampler.js), leaving this layer's own icon and model sets out
    * of the probe so it cannot land on an aircraft instead of the pavement.
+   * @param {Array<{lat: number, lon: number}>} points
+   * @param {number|undefined} viewerLat @param {number|undefined} viewerLon
+   * @param {{onMissed?: Function, onRefused?: Function}} [reports] - The
+   *   sampler's reports of probes that kept no reading and of readings its
+   *   gate refused against a known DEM floor; they can come frames later.
    */
-  function _sampleMeshFloor(points, viewerLat, viewerLon) {
+  function _sampleMeshFloor(points, viewerLat, viewerLon, reports = {}) {
     services.meshFloor.sampleMeshFloorCells(flightState._viewer, points, {
       sets: parts.rendering._groundSampleExclusions().sets,
       viewerLat,
       viewerLon,
+      onMissed: reports.onMissed,
+      onRefused: reports.onRefused,
     });
   }
 

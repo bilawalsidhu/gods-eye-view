@@ -43,6 +43,7 @@ import {
   UNSELECTED_TRAIN_ALPHA,
 } from './policy.js';
 import { placeOnPath } from './pathBinding.js';
+import { RAIL_METRO_M_PATH } from './railBadgeArt.js';
 import {
   fleetModelSet,
   loadFleetModelSet,
@@ -65,6 +66,15 @@ const SPRITE_PX = 64;
 /** Icon tints (0..1 channels); frozen, so sharing one is safe. */
 const FULL_TINT = Object.freeze([1, 1, 1, 1]);
 const DIM_TINT = Object.freeze([1, 1, 1, UNSELECTED_TRAIN_ALPHA]);
+
+/** @type {Path2D|null} */
+let metroPath = null;
+
+/** The metro "M" as a Path2D, built on first use. */
+function metroGlyph() {
+  metroPath ??= new Path2D(RAIL_METRO_M_PATH);
+  return metroPath;
+}
 
 /** Layers built so far, so each one's draw set has an id of its own. */
 let instances = 0;
@@ -93,10 +103,7 @@ function drawSprite(category, mode) {
   g.fillStyle = '#ffffff';
   g.strokeStyle = '#ffffff';
   if (mode === 'metro') {
-    g.font = 'bold 34px sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText('M', c, c + 2);
+    g.fill(metroGlyph());
     return canvas;
   }
   // Train front: body, windscreen cut out, two lamps.

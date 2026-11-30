@@ -247,3 +247,12 @@ test('aircraftViewQuadDiameterM matches real aircraft length without nativeRadiu
   assert.equal(aircraftViewQuadDiameterM('tr3b'), 0);
   assert.equal(aircraftViewQuadDiameterM('tr3bHot'), 0);
 });
+
+test('a class drawn as the default jet is sized by the airliner sprite it shows', () => {
+  const spec = { url: 'model.glb', length: 36 };
+  const airliner = aircraftViewQuadDiameterM('airliner', spec);
+  assert.ok(airliner > 0);
+  for (const kind of ['regionaljet', 'balloon', 'unknown']) {
+    assert.equal(aircraftViewQuadDiameterM(kind, spec), airliner, kind);
+  }
+});

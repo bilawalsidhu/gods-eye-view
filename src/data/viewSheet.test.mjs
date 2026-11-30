@@ -8,6 +8,7 @@ import {
   VIEW_RINGS_MAX,
 } from './viewSheet.js';
 import { AIRCRAFT_VIEWS } from './aircraftViews.js';
+import { TRANSIT_VIEWS } from './transitViews.js';
 
 const layout = viewLayout(AIRCRAFT_VIEWS.sheet);
 const RAD = Math.PI / 180;
@@ -95,16 +96,11 @@ test('AIRCRAFT_VIEWS is consistent: a block a subject, every block on the sheet'
   assert.ok(Object.isFrozen(subjects));
 });
 
-const SHEET = new URL(
-  '../../public/sprites/aircraft-views.webp',
-  import.meta.url,
-);
-
-test(
-  'the shipped sheet is the size the layout says, grey, lit in every used cell and clear at its edge',
-  async () => {
+for (const VIEWS of [AIRCRAFT_VIEWS, TRANSIT_VIEWS])
+  test(`the shipped ${VIEWS.id} sheet is the size the layout says, grey, lit in every used cell and clear at its edge`, async () => {
     const { default: sharp } = await import('sharp');
-    const { sheet, frames, subjects } = AIRCRAFT_VIEWS;
+    const { sheet, frames, subjects } = VIEWS;
+    const SHEET = new URL(`../../public${sheet.image}`, import.meta.url);
     const { data, info } = await sharp(fileURLToPath(SHEET))
       .ensureAlpha()
       .raw()
@@ -132,8 +128,7 @@ test(
         }
       if (!lit) assert.fail(`cell ${n}: empty`);
     }
-  },
-);
+  });
 
 test('a view ref is told apart from flat images', () => {
   assert.equal(isViewRef({ views: 'test', first: 0 }), true);

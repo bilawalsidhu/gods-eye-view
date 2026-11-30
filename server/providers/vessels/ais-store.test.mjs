@@ -148,6 +148,7 @@ test('the timed prune drops expired vessels and their static entries', (t) => {
     statics: 0,
     tracks: 0,
     pendingTracks: 0,
+    stations: 0,
   });
 
   const mmsi = '211000003';
@@ -219,4 +220,225 @@ test('static entries that never get a position are capped in order of first arri
   assert.equal(rowFor(mmsiAt(0)).type, '70');
   assert.equal(rowFor(mmsiAt(3)).type, '');
   assert.equal(rowFor(mmsiAt(AISSTREAM_CACHE_MAX)).type, '70');
+});
+
+test('an MMSI AISStream sends as a number keeps its leading zeros', (t) => {
+  useClock(t);
+  store.pruneAisStreamCache();
+  // A coast station, 00MIDxxxx: as a number it has seven digits.
+  position(2442234);
+  position('211000009');
+  const station = rowFor('002442234');
+  assert.ok(station, 'stored under its nine digits');
+  assert.equal(rowFor('2442234'), undefined);
+  // The station is not a vessel: it is listed after every ship and not
+  // counted as one.
+  assert.deepEqual(
+    rows().map((row) => row.mmsi),
+    ['211000009', '002442234'],
+  );
+  // Heard on the worldwide subscription, it is still no vessel to count.
+  store.ingestAisStreamEnvelope(
+    {
+      MessageType: 'PositionReport',
+      Message: { PositionReport: { UserID: 2442234, Sog: 0, Cog: 0 } },
+      MetaData: {
+        MMSI: 2442234,
+        latitude: 53.4,
+        longitude: 6.2,
+        time_utc: new Date(now).toISOString(),
+      },
+    },
+    true,
+  );
+  assert.equal(store.aisStreamVesselCount(), null);
+  // Its track is found by either spelling.
+  assert.deepEqual(
+    store.readAisTrack(2442234),
+    store.readAisTrack('002442234'),
+  );
+});
+
+test('the newest position time is the newest row, not an old beacon at the head', (t) => {
+  useClock(t);
+  position('974123456');
+  now += 20 * 60_000;
+  position(mmsiAt(1));
+  position(mmsiAt(2));
+  const current = rows();
+  // The distress beacon leads the rows although it is the oldest fix.
+  assert.equal(current[0].mmsi, '974123456');
+  assert.equal(store.newestAisPositionAt(current), new Date(now).toISOString());
+  assert.equal(store.newestAisPositionAt([]), null);
+  // A later millisecond wins, in the same second as an earlier row or not.
+  now += 400;
+  position(mmsiAt(3));
+  assert.equal(store.newestAisPositionAt(rows()), new Date(now).toISOString());
+});
+
+test('a one-row request gives its row to a ship, not a beacon', (t) => {
+  useClock(t);
+  position(mmsiAt(1));
+  now += 1000;
+  position('974123457');
+  assert.deepEqual(
+    store.aisStreamRows(1).map((row) => row.mmsi),
+    [mmsiAt(1)],
+  );
+});
+
+test('a static report that changes what a row is moves it to its run, and the run never reaches the output', (t) => {
+  useClock(t);
+  const worldwide = (mmsi) =>
+    store.ingestAisStreamEnvelope(
+      {
+        MessageType: 'PositionReport',
+        Message: { PositionReport: { UserID: Number(mmsi), Sog: 10, Cog: 90 } },
+        MetaData: {
+          MMSI: mmsi,
+          latitude: 53.4,
+          longitude: 6.2,
+          time_utc: new Date(now).toISOString(),
+        },
+      },
+      true,
+    );
+  const order = () => rows().map((row) => row.mmsi);
+  const noInternalFields = () =>
+    rows().every(
+      (row) =>
+        !('_kind' in row) && !('_updatedAt' in row) && !('_worldwide' in row),
+    );
+
+  worldwide(mmsiAt(10));
+  now += 1000;
+  worldwide(mmsiAt(11));
+  assert.deepEqual(
+    store.aisStreamRows(2).map((row) => row.mmsi),
+    [mmsiAt(11), mmsiAt(10)],
+  );
+  assert.equal(store.aisStreamVesselCount().count, 2);
+  assert.ok(noInternalFields());
+
+  // No type, so this destination makes the row a platform.
+  staticData(mmsiAt(11), { Destination: 'STEADY OBJECT' });
+  assert.deepEqual(order(), [mmsiAt(10), mmsiAt(11)]);
+  assert.deepEqual(
+    store.aisStreamRows(1).map((row) => row.mmsi),
+    [mmsiAt(10)],
+  );
+  assert.equal(store.aisStreamVesselCount().count, 1);
+  assert.ok(noInternalFields());
+
+  // A ship-type code makes it a vessel again.
+  staticData(mmsiAt(11), { Type: 70 });
+  assert.deepEqual(order(), [mmsiAt(11), mmsiAt(10)]);
+  assert.equal(store.aisStreamVesselCount().count, 2);
+  assert.ok(noInternalFields());
+});
+
+/** One AISStream report of `messageType` from `mmsi` at the clock's time. */
+const report = (target, messageType, mmsi, body = {}, lat = 53.4) =>
+  target.ingestAisStreamEnvelope({
+    MessageType: messageType,
+    Message: { [messageType]: { UserID: Number(mmsi), ...body } },
+    MetaData: {
+      MMSI: Number(mmsi),
+      latitude: lat,
+      longitude: 6.2,
+      time_utc: new Date(now).toISOString(),
+    },
+  });
+
+test('at most AISSTREAM_STATION_MAX base stations are kept, the oldest dropped first', async (t) => {
+  useClock(t);
+  const own = await import('./ais-store.js?station-cap');
+  const { AISSTREAM_STATION_MAX } = own;
+  const stationAt = (index) => `002${String(index).padStart(6, '0')}`;
+  for (let index = 0; index < 3; index++) {
+    now += 1;
+    report(own, 'PositionReport', mmsiAt(index), { Sog: 10, Cog: 90 });
+  }
+  for (let index = 0; index < AISSTREAM_STATION_MAX + 5; index++) {
+    now += 1;
+    report(own, 'BaseStationReport', stationAt(index));
+  }
+  const stats = own.aisStreamCacheStats();
+  assert.equal(stats.stations, AISSTREAM_STATION_MAX);
+  assert.equal(stats.vessels, AISSTREAM_STATION_MAX + 3);
+  const kept = new Set(
+    own.aisStreamRows(AISSTREAM_CACHE_MAX).map((row) => row.mmsi),
+  );
+  // The ships stay, however long since they were heard; the stations heard
+  // longest ago go.
+  for (let index = 0; index < 3; index++) assert.ok(kept.has(mmsiAt(index)));
+  for (let index = 0; index < 5; index++)
+    assert.equal(kept.has(stationAt(index)), false, stationAt(index));
+  assert.ok(kept.has(stationAt(AISSTREAM_STATION_MAX + 4)));
+  // A station heard again moves to the back of the queue.
+  now += 1;
+  report(own, 'BaseStationReport', stationAt(5));
+  now += 1;
+  report(own, 'BaseStationReport', stationAt(0));
+  const after = new Set(
+    own.aisStreamRows(AISSTREAM_CACHE_MAX).map((row) => row.mmsi),
+  );
+  assert.ok(after.has(stationAt(5)));
+  assert.equal(after.has(stationAt(6)), false);
+});
+
+test('a SAR aircraft report keeps its altitude and what gave it', (t) => {
+  useClock(t);
+  const sar = (mmsi, body) =>
+    report(store, 'StandardSearchAndRescueAircraftReport', mmsi, {
+      Sog: 140,
+      Cog: 90,
+      ...body,
+    });
+  sar('111232501', { Altitude: 450, AltFromBaro: false });
+  sar('111232502', { Altitude: 300, AltFromBaro: true });
+  sar('111232503', { Altitude: 4095 });
+  assert.deepEqual(
+    [rowFor('111232501').altitude, rowFor('111232501').altitude_source],
+    [450, 'gnss'],
+  );
+  assert.deepEqual(
+    [rowFor('111232502').altitude, rowFor('111232502').altitude_source],
+    [300, 'barometric'],
+  );
+  // 4095 is "not available": no altitude, as a ship's row has none.
+  assert.equal('altitude' in rowFor('111232503'), false);
+  position('211000099');
+  assert.equal('altitude' in rowFor('211000099'), false);
+});
+
+test('a full cache gives up the row heard longest ago, station or ship', async (t) => {
+  useClock(t);
+  const own = await import('./ais-store.js?station-full');
+  const ship = (index) => {
+    now += 1;
+    report(own, 'PositionReport', mmsiAt(index), { Sog: 10, Cog: 90 });
+  };
+  const station = (mmsi) => {
+    now += 1;
+    report(own, 'BaseStationReport', mmsi);
+  };
+  const kept = () =>
+    new Set(own.aisStreamRows(AISSTREAM_CACHE_MAX).map((row) => row.mmsi));
+  station('002320001');
+  for (let index = 0; index < AISSTREAM_CACHE_MAX - 2; index++) ship(index);
+  station('002320002');
+  assert.equal(own.aisStreamCacheStats().vessels, AISSTREAM_CACHE_MAX);
+  // The station heard first is the row heard longest ago: it goes.
+  ship(AISSTREAM_CACHE_MAX - 2);
+  let rows = kept();
+  assert.equal(rows.has('002320001'), false);
+  assert.ok(rows.has(mmsiAt(0)));
+  // Next the oldest ship goes; the station heard just now stays.
+  ship(AISSTREAM_CACHE_MAX - 1);
+  rows = kept();
+  assert.equal(rows.has(mmsiAt(0)), false);
+  assert.ok(rows.has('002320002'), 'a recently heard station stays');
+  assert.equal(own.aisStreamCacheStats().stations, 1);
+  assert.equal(own.aisStreamCacheStats().vessels, AISSTREAM_CACHE_MAX);
 });
