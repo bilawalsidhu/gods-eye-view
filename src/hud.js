@@ -757,8 +757,10 @@ export class IntelHUD {
     const geoidN = this._geoidUndulationM(latDeg, lonDeg);
     const altMslM = ellipsoidalToMslDisplayM(altM, geoidN);
     const sunEl = this._estimateSunElevation(latDeg, lonDeg);
+    const sunTag =
+      sunEl === null ? '--' : (Number(sunEl.toFixed(1)) + 0).toFixed(1);
     // i18n-ignore: sensor codes
-    readouts.alt = `ALT: ${Math.round(altMslM)}m   SUN: ${(Number(sunEl.toFixed(1)) + 0).toFixed(1)}° EL`;
+    readouts.alt = `ALT: ${Math.round(altMslM)}m   SUN: ${sunTag}° EL`;
 
     // Collection timestamp
     const now = new Date(hudTime());
@@ -861,11 +863,19 @@ export class IntelHUD {
    * from the Sun's Earth-fixed position at sky time (sunPositionFixed).
    * @param {number} lat - Observer latitude in decimal degrees.
    * @param {number} lon - Observer longitude in decimal degrees.
-   * @returns {number} Estimated sun elevation in degrees (negative = below horizon).
+   * @returns {number|null} Estimated sun elevation in degrees (negative = below
+   *   horizon), or null when the time is outside the solar model's range.
    */
   _estimateSunElevation(lat, lon) {
     const observer = fromDegrees(lon, lat, 0);
-    const toSun = normalize(sub(sunPositionFixed(skyTime()), observer));
+    let sun;
+    try {
+      sun = sunPositionFixed(skyTime());
+    } catch (error) {
+      if (error instanceof RangeError) return null;
+      throw error;
+    }
+    const toSun = normalize(sub(sun, observer));
     const sinElevation = dot(toSun, geodeticSurfaceNormal(observer));
     return toDegrees(Math.asin(Math.max(-1, Math.min(1, sinElevation))));
   }
@@ -993,7 +1003,7 @@ export class IntelHUD {
         region: REGION_LABELS[region] ? t(REGION_LABELS[region]) : region,
         alt: altTag,
         window: winTag,
-        sun: formatNumber(Math.round(m.sunEl) + 0), // + 0: never "-0"
+        sun: m.sunEl === null ? '--' : formatNumber(Math.round(m.sunEl) + 0), // + 0: never "-0"
         ona: formatNumber(Math.round(m.ona)),
         zone: localTag,
       },
