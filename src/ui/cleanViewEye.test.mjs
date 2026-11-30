@@ -103,9 +103,13 @@ function loadToggleCleanView(documentRef) {
   assert.ok(start > 0, 'toggleCleanView(forceEnabled) is still in the shell');
   const end = src.indexOf('\n  }\n', start) + 4;
   const method = src.slice(start, end).trim();
-  return new Function('document', `return { ${method} }.toggleCleanView;`)(
-    documentRef,
-  );
+  // Upstream's toggleCleanView repaints the panel content it owes on exit; the
+  // real shell imports that helper, so the lifted method takes it as a stub.
+  return new Function(
+    'document',
+    'flushAllPanelContent',
+    `return { ${method} }.toggleCleanView;`,
+  )(documentRef, () => {});
 }
 
 /** A shell-shaped `this`: viewer/layer access throws, reads are recorded. */
@@ -166,7 +170,6 @@ function wiredApp() {
   const f = fakeShell(documentRef, timers);
   const actions = {
     setStyle() {},
-    dismissSearch() {},
     toggleHud: () => f.hudToggles.push('hud'),
     toggleOrbit() {},
     toggleCleanView: () => f.shell.toggleCleanView(),
@@ -181,7 +184,6 @@ function wiredApp() {
   f.hudToggles = [];
   bindApplicationShortcuts({
     documentRef,
-    searchInput: new FakeElement('search'),
     actions,
   });
   // The Display view answers these clicks through the display store (see
@@ -360,11 +362,11 @@ test('a held V (autorepeat keydowns) toggles clean view once', () => {
 test('Escape typed in a form control does not leave clean view', () => {
   const documentRef = new FakeDocument();
   const calls = [];
+  // Upstream's listener returns before any action for a form-control target;
+  // the shell no longer offers search dismissal through the shortcuts.
   bindApplicationShortcuts({
     documentRef,
-    searchInput: new FakeElement('search'),
     actions: {
-      dismissSearch: () => calls.push('dismiss'),
       exitCleanView: () => calls.push('exit'),
     },
   });
@@ -374,7 +376,7 @@ test('Escape typed in a form control does not leave clean view', () => {
   });
   event.key = 'Escape';
   documentRef.dispatchEvent(event);
-  assert.deepEqual(calls, ['dismiss']);
+  assert.deepEqual(calls, []);
 });
 
 test('toggling touches only the body class, the buttons and the rail layout hold', () => {

@@ -100,8 +100,9 @@ function harness() {
   const end = src.indexOf('\n  }\n', start) + 4;
   const toggleCleanView = new Function(
     'document',
+    'flushAllPanelContent',
     `return { ${src.slice(start, end).trim()} }.toggleCleanView;`,
-  )(globalThis.document);
+  )(globalThis.document, () => {});
   const chrome = Object.create(PanelChrome.prototype);
   chrome._panelLayout = owner;
   const shell = {
