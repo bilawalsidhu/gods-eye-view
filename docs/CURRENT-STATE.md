@@ -2704,9 +2704,12 @@ camera, terrain floor, trail, selection and measured model-size policies remain.
 A tracked civil or military aircraft's trail (`src/data/trailContinuity.js`) lifts
 the pen, drawing nothing, between two points more than 48 minutes or over 1,500 kt
 apart (a parked aircraft within 0.1 nm keeps one line for up to three hours) and at a
-waypoint with no altitude; a ground waypoint is drawn on the ground. In a civil
-aircraft's history backfill only a positive barometric altitude is a height (the feed
-sends 0 for a waypoint with none, the take-off roll included). A ground waypoint stands
+waypoint with no altitude; a ground waypoint is drawn on the ground. Both layers floor
+their history with one module (`src/data/trailFloor.js`). In a civil aircraft's history
+backfill only a positive barometric altitude is a height (the feed sends 0 for a
+waypoint with none, the take-off roll included); in a military aircraft's trace a point
+marked `ground` is a ground waypoint with no altitude, and any altitude it reports is
+one, so an inland base is never drawn at sea level. A ground waypoint stands
 on the ground floor; while the floor is unknown it is left out and the line breaks
 there, never drawn at its barometric height, and its cell is asked for again like the
 others. A run of waypoints in the air with no altitude rests on the floor too. The part
@@ -2719,7 +2722,7 @@ only, never on another cell's; while that is unknown it is left out and the line
 breaks there, never drawn at sea level under the field, and its cell is asked of the
 DEM again until the floor lands. The floor is the one the live aircraft stand
 on: the rendered mesh where it has been sampled, else the bare-earth DEM. Each flights
-poll adds the history's cells to its floor batch, newest first, at most 40 of each
+or military flights poll adds the history's cells to its floor batch, newest first, at most 40 of each
 kind: cold cells under ground waypoints and waypoints with no altitude go to the DEM
 lookup again, so a failed lookup recovers, and warm cells under a ground report
 (whatever barometric altitude it reports) go to the mesh sampler, the first 8 ahead of
@@ -2744,7 +2747,18 @@ readings (taken in the frames after a poll, they are drawn on the next poll). Ve
 drawn again; nothing is redone while nothing new lands, on a globe stack with every
 floor known the poll skips the history, and it never touches a trail once another
 aircraft has been selected or the trail cleared. Only the newest 2,000 waypoints are
-looked up and kept. The head joins the
+looked up and kept. A civil or military aircraft's live reports on the ground go into
+the trail on their own cell's floor too, through the same module, never at the height
+the contact is drawn at (a geoid stand-in, 0 m, a barometric height or a neighbouring
+cell's floor): while that floor is unknown the report is left out and the line breaks
+there, the poll asks the DEM for its cell again, and the report appears once the floor
+lands; a later mesh reading under it moves it there. The head of an aircraft on the
+ground ends on the floor under it and is not drawn while that floor is unknown; whether
+it is on the ground is read off its reports at the time it is drawn (on the ground when
+the last report before then was, unless the next is in the air), not off its newest
+report (history waypoints keep whether they were on the ground too), so an aircraft
+still drawn on the approach after a touchdown report keeps its head in the air. Live
+reports in the air are unchanged. The head joins the
 aircraft only within 150 km. Each trail keeps up to 2,000 reports, a full day of history
 at one fix per minute plus the live session; past that the oldest go first. The renderer
 (`src/data/trailRenderer.js`) freezes every chunk of 128 points except the newest into
@@ -2895,9 +2909,18 @@ the clock comes back to live is the one that takes over. A live snapshot that fa
 vessels, clears the layer; one dropped for a newer poll clears nothing.
 
 A timeline may also declare `spanMs`: each record of a snapshot at a time then
-carries `fixes`, `{ atMs, lat, lon, altitudeM? }` in time order, its own track
-from `spanMs` before the time to `spanMs` after it
-(`src/time/timelineFixes.js`). The layer places each contact on its fixes at
+carries `fixes`, `{ atMs, lat, lon, altitudeM?, onGround? }` in time order, its
+own track from `spanMs` before the time to `spanMs` after it
+(`src/time/timelineFixes.js`). A selected aircraft's trail takes each fix's ground
+state from the fix itself, never from the record's state now: a fix on the ground
+stands on its own cell's floor (left out until that is known), one in the air keeps
+its height, so a batch across a touchdown or take-off keeps the approach and the climb
+in the air. While the record is on the ground its height is the ground's, so a fix in
+the air stands at its own barometric altitude plus the geoid, as an airborne report
+does, and a fix that does not say whether it was on the ground, or has no altitude,
+keeps no trail position (`src/data/timelineHistory.js`). A fix placed at its own height
+stays there when a quiet grounded aircraft is lifted onto a floor that lands later;
+only the fixes whose height comes from the record's move with it. The layer places each contact on its fixes at
 the clock's time, so a seek or a move back that stays within the fixes the
 loaded snapshots carry is no jump: nothing is cleared, play does not wait,
 and contacts move to the time smoothly. The snapshot at a step before the
