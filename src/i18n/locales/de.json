@@ -4729,5 +4729,12 @@
   "{n} more in range, farther out": "{n} weitere im Bereich, weiter entfernt",
   "Show {layer} rows": "Zeilen von {layer} zeigen",
   "Hide {layer} rows": "Zeilen von {layer} ausblenden",
-  "Near {item}": "In der Nähe von {item}"
+  "Near {item}": "In der Nähe von {item}",
+  "transit category|Bus": "Busse",
+  "transit category|Tram": "Straßenbahnen",
+  "transit category|Metro": "U-Bahn",
+  "transit category|Rail": "Bahn",
+  "transit category|Ferry": "Fähren",
+  "transit category|Cable": "Seilbahnen",
+  "transit category|Other": "Sonstige"
 }

@@ -4620,5 +4620,12 @@
   "{n} more in range, farther out": "范围内另有 {n} 个，更远",
   "Show {layer} rows": "显示 {layer} 的行",
   "Hide {layer} rows": "隐藏 {layer} 的行",
-  "Near {item}": "{item} 附近"
+  "Near {item}": "{item} 附近",
+  "transit category|Bus": "公交",
+  "transit category|Tram": "有轨电车",
+  "transit category|Metro": "地铁",
+  "transit category|Rail": "铁路",
+  "transit category|Ferry": "渡轮",
+  "transit category|Cable": "索道",
+  "transit category|Other": "其他"
 }

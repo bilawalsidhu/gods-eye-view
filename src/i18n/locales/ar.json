@@ -5165,5 +5165,12 @@
   "{n} more in range, farther out": "{n} أخرى ضمن النطاق، أبعد",
   "Show {layer} rows": "إظهار صفوف {layer}",
   "Hide {layer} rows": "إخفاء صفوف {layer}",
-  "Near {item}": "قرب {item}"
+  "Near {item}": "قرب {item}",
+  "transit category|Bus": "حافلات",
+  "transit category|Tram": "ترام",
+  "transit category|Metro": "مترو",
+  "transit category|Rail": "قطارات",
+  "transit category|Ferry": "عبّارات",
+  "transit category|Cable": "تلفريك",
+  "transit category|Other": "أخرى"
 }

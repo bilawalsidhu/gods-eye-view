@@ -7086,6 +7086,30 @@ its trolleybuses read as buses. TransLink labels drop the GTFS version and
 Cairns's `C` prefix (`C123-33` reads as route 123). Retained history classifies
 its epochs the same way, so a trail joins the live vehicle.
 
+**Categories.** The Transit row has a Show/Hide chip per category, as Flights,
+Vessels and Rail have: Bus (bus, trolleybus), Tram (tram, cable tram), Metro
+(subway, monorail), Rail (rail, commuter rail among it), Ferry, Cable (aerial
+lift, funicular) and Other (a vehicle of no known mode), all shown by default
+(`TRANSIT_CATEGORIES`, `transitCategoryOfMode`,
+`src/layers/transit/categories.js`; chips in `src/layers/transit/controls.js`,
+worded with the `transit category` context). A vehicle's category follows its
+mode, so an extended route type places it as it places the mode: 200 and
+700–716 (a school bus, a rail replacement bus, an on-demand service) are Bus,
+900 Tram, 400–405 Metro, 100–117 Rail, 1000 and 1200 Ferry, 1300 and 1400
+Cable, and air, taxi and miscellaneous services Other. A shown chip carries the
+map colour of its main mode and its count of held vehicles. A hidden category's
+vehicles leave the visible set at once: no icon, model, rotation, detection
+label or analyst record, and they leave the row count and each feed's number in
+the coverage line. They stay held and keep playing, so showing the category
+again draws them where their playback has reached, without a fetch. The
+selected vehicle and the one a first-person view holds stay drawn, selected and
+counted while their category is hidden; let go, they hide with it. `pickById`
+does not pick a vehicle of a hidden category. The toggles are the layer's
+params (`getParams`/`setParams`) and travel in both share-link forms as the
+`transit` options `bus`, `tram`, `metro`, `rail`, `ferry`, `cable` and `other`
+(long-form tokens `j.b`, `j.t`, `j.m`, `j.r`, `j.f`, `j.c`, `j.o`), written
+only when hidden, so a link from before them shows every category.
+
 Retained transit history uses the same outlier quarantine as live observations and
 preserves the active live bracket. Rejected reports do not publish route or mode
 changes to sprites, cards or detection text.

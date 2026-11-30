@@ -1808,5 +1808,6 @@
   "src/ui/radioSource.test.mjs",
   "src/ui/contextRadioSheet.test.mjs",
   "src/ui/nearbyMissions.test.mjs",
-  "src/ui/missionsByTime.test.mjs"
+  "src/ui/missionsByTime.test.mjs",
+  "src/layers/transit/categories.test.mjs"
 ]

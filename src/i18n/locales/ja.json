@@ -4620,5 +4620,12 @@
   "{n} more in range, farther out": "範囲内にさらに {n} 件（より遠く）",
   "Show {layer} rows": "{layer} の行を表示",
   "Hide {layer} rows": "{layer} の行を隠す",
-  "Near {item}": "{item} の近く"
+  "Near {item}": "{item} の近く",
+  "transit category|Bus": "バス",
+  "transit category|Tram": "路面電車",
+  "transit category|Metro": "地下鉄",
+  "transit category|Rail": "鉄道",
+  "transit category|Ferry": "フェリー",
+  "transit category|Cable": "ケーブル",
+  "transit category|Other": "その他"
 }

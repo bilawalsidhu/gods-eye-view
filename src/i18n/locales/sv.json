@@ -4729,5 +4729,12 @@
   "{n} more in range, farther out": "{n} till inom räckvidd, längre bort",
   "Show {layer} rows": "Visa rader för {layer}",
   "Hide {layer} rows": "Dölj rader för {layer}",
-  "Near {item}": "Nära {item}"
+  "Near {item}": "Nära {item}",
+  "transit category|Bus": "Bussar",
+  "transit category|Tram": "Spårvagnar",
+  "transit category|Metro": "Tunnelbana",
+  "transit category|Rail": "Tåg",
+  "transit category|Ferry": "Färjor",
+  "transit category|Cable": "Linbanor",
+  "transit category|Other": "Övriga"
 }

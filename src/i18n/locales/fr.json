@@ -4838,5 +4838,12 @@
   "{n} more in range, farther out": "{n} de plus dans la zone, plus loin",
   "Show {layer} rows": "Afficher les lignes de {layer}",
   "Hide {layer} rows": "Masquer les lignes de {layer}",
-  "Near {item}": "Près de {item}"
+  "Near {item}": "Près de {item}",
+  "transit category|Bus": "Bus",
+  "transit category|Tram": "Tramways",
+  "transit category|Metro": "Métro",
+  "transit category|Rail": "Trains",
+  "transit category|Ferry": "Ferries",
+  "transit category|Cable": "Câble",
+  "transit category|Other": "Autres"
 }

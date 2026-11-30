@@ -4838,5 +4838,12 @@
   "{n} more in range, farther out": "עוד {n} בטווח, רחוקים יותר",
   "Show {layer} rows": "הצגת השורות של {layer}",
   "Hide {layer} rows": "הסתרת השורות של {layer}",
-  "Near {item}": "ליד {item}"
+  "Near {item}": "ליד {item}",
+  "transit category|Bus": "אוטובוסים",
+  "transit category|Tram": "חשמליות",
+  "transit category|Metro": "רכבת תחתית",
+  "transit category|Rail": "רכבות",
+  "transit category|Ferry": "מעבורות",
+  "transit category|Cable": "רכבלים",
+  "transit category|Other": "אחרים"
 }

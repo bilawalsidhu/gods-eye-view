@@ -221,6 +221,7 @@ export function createQueries({ state, parts }) {
      *   plus `key` (the layer's own vehicle key, which a map click carries),
      *   `route`, `operator`, `place`, `observedMs` and `motion` (what the
      *   display shows: moving, stopped, waiting or no-fix) for the Context card.
+     *   A vehicle of a hidden category is left out (controls.js).
      */
     getAnalystRecords(maxCount = Infinity) {
       if (!state._enabled) return [];
@@ -229,6 +230,7 @@ export function createQueries({ state, parts }) {
       const result = [];
       for (const entry of state._vehicles.values()) {
         if (result.length >= maxCount) break;
+        if (parts.rendering?.categoryShown(entry) === false) continue;
         const record = entry.record || {};
         if (!Number.isFinite(record.lat) || !Number.isFinite(record.lon))
           continue;
@@ -267,7 +269,10 @@ export function createQueries({ state, parts }) {
       );
       const now = Date.now();
       const health = aggregateTransitFeedHealth(statuses, now);
-      const count = state._vehicles.size;
+      // The vehicles the row's toggles hide leave the count and each feed's
+      // number (controls.js).
+      const hidden = parts.controls?.hiddenCounts() ?? null;
+      const count = state._vehicles.size - (hidden?.total ?? 0);
       if (state._enabled && active.length === 0) {
         // English: the analyst's empty note and the row's prompt, both shown
         // through translateStatusMessage (ui/statusText.js).
@@ -297,7 +302,11 @@ export function createQueries({ state, parts }) {
             quiet && Number.isFinite(status.upstreamAt)
               ? ` (${Math.round((now - status.upstreamAt) / 1000)}s old)`
               : '';
-          return `${feed.name} ${status.count}${aged}`;
+          const shown = Math.max(
+            0,
+            status.count - (hidden?.byFeed.get(feed.id) ?? 0),
+          );
+          return `${feed.name} ${shown}${aged}`;
         })
         .join(' · ');
       return {

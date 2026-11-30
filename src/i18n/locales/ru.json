@@ -4947,5 +4947,12 @@
   "{n} more in range, farther out": "Ещё {n} в радиусе, дальше",
   "Show {layer} rows": "Показать строки слоя {layer}",
   "Hide {layer} rows": "Скрыть строки слоя {layer}",
-  "Near {item}": "Рядом с {item}"
+  "Near {item}": "Рядом с {item}",
+  "transit category|Bus": "Автобусы",
+  "transit category|Tram": "Трамваи",
+  "transit category|Metro": "Метро",
+  "transit category|Rail": "Поезда",
+  "transit category|Ferry": "Паромы",
+  "transit category|Cable": "Канатные",
+  "transit category|Other": "Прочие"
 }

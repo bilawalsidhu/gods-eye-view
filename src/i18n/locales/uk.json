@@ -4947,5 +4947,12 @@
   "{n} more in range, farther out": "Ще {n} у радіусі, далі",
   "Show {layer} rows": "Показати рядки шару {layer}",
   "Hide {layer} rows": "Сховати рядки шару {layer}",
-  "Near {item}": "Поблизу {item}"
+  "Near {item}": "Поблизу {item}",
+  "transit category|Bus": "Автобуси",
+  "transit category|Tram": "Трамваї",
+  "transit category|Metro": "Метро",
+  "transit category|Rail": "Поїзди",
+  "transit category|Ferry": "Пороми",
+  "transit category|Cable": "Канатні",
+  "transit category|Other": "Інші"
 }

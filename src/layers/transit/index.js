@@ -10,6 +10,7 @@ import { createQueries } from './queries.js';
 import { createLifecycle } from './lifecycle.js';
 import { createTesting } from './testing.js';
 import { createTransitCockpitSubject } from './cockpitSubject.js';
+import { createControls } from './controls.js';
 import { TRANSIT_POLL_MS } from './policy.js';
 
 /**
@@ -54,19 +55,24 @@ export function createTransitLayer({
   parts.lifecycle = createLifecycle(context);
   parts.testing = createTesting(context);
   parts.cockpit = createTransitCockpitSubject(context);
+  parts.controls = createControls(context);
 
   const layer = Object.assign(
     { updateInterval: TRANSIT_POLL_MS },
     parts.lifecycle.methods,
     parts.queries.methods,
     parts.cockpit.methods,
+    parts.controls.methods,
     {
       /**
        * Select a vehicle by the id its card has, as a click on it does.
        * @param {string} id
        * @param {{center?: boolean}} [options]
+       * @returns {boolean} False for a vehicle of a hidden category.
        */
       pickById(id, options) {
+        const entry = state._vehicles.get(parts.selection.vehicleKeyFor(id));
+        if (entry && !parts.rendering.categoryShown(entry)) return false;
         return parts.selection.pickVehicle(id, options);
       },
       /**
