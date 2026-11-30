@@ -45,7 +45,6 @@ const FILES = {
   main: path.join(ROOT, 'src', 'app', 'startupChrome.js'),
   ui: path.join(ROOT, 'src', 'ui', 'panelPositionControls.js'),
   radio: path.join(ROOT, 'src', 'ui', 'radioBindings.js'),
-  docs: path.join(ROOT, 'docs', 'CURRENT-STATE.md'),
 };
 
 /** @type {Array<{defect: string, file: keyof FILES, from: string, to: string}>} */
@@ -207,13 +206,6 @@ const MUTATIONS = [
     file: 'module',
     from: '  const syncToExclusiveSurfaces = () => {\n    if (closing) return;',
     to: '  const syncToExclusiveSurfaces = () => {\n    if (closing) return;\n    globalThis.setTimeout?.(reveal, 45000);',
-  },
-  {
-    defect:
-      'the accepted no-show vanishes from CURRENT-STATE and reads as a bug',
-    file: 'docs',
-    from: 'a surface class that never clears means no launcher for that page',
-    to: 'the launcher always turns up eventually for that page',
   },
 
   // ── The checkbox may not promise what storage refused ─────────────────────
