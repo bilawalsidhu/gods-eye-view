@@ -118,17 +118,19 @@ export function createSelection({ state, services, parts }) {
    * selection to another feed's copy of the same train.
    * @param {string} key
    * @param {{sameTrain?: boolean}} [options] `sameTrain`: the selection only
-   *   moves to another copy of its train, so a follow of it moves too.
+   *   moves to another copy of its train, so a follow of it moves to that
+   *   copy, keeping its framing.
    */
   function selectTrain(key, { sameTrain = false } = {}) {
     if (!state._trains.has(key)) return;
     const hadSelection = state._selectedKey !== null;
     const previous = state._trains.get(state._selectedKey);
-    const followed = tracking.isFollowed();
+    const keepFollow = sameTrain && tracking.isFollowed();
     if (state._selectedKey !== null && state._selectedKey !== key) {
       releaseSelection('rail', state._selectedKey);
-      // The train let go is no longer followed.
-      tracking.release();
+      // The train let go is no longer followed, unless the selection only
+      // moves to another copy of it.
+      if (!keepFollow) tracking.release();
     }
     state._selectedKey = key;
     // The one selection: any other layer's selected thing lets go.
@@ -146,8 +148,9 @@ export function createSelection({ state, services, parts }) {
     refreshSelectedCard(true);
     // Its feed is polled for it at any distance from now on.
     parts.viewport.requestProximityCheck();
-    // Followed, the train goes on being followed on its copy drawn now.
-    if (sameTrain && followed) tracking.follow(key);
+    // Followed, the train goes on being followed on the copy drawn now,
+    // without a new framing (the follow keeps the key the open card names).
+    if (keepFollow) tracking.retarget(key);
     governorRequestRender('rail-select');
   }
 

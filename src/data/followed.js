@@ -147,10 +147,11 @@ export function entityFollowTarget(entity, camera) {
 
 /**
  * The follow camera for a layer's selected vehicle, where the layer draws it,
- * as a vessel's Follow has (src/layers/vessels/selection.js): framed behind
- * and above (east-north-up), never closer than `minRange`. The target reads
- * `positionOf(id)` every frame, so the eye stays on the icon as the layer
- * moves it between reports; while that answers null the camera holds.
+ * as a vessel's Follow has (src/layers/vessels/selection.js): framed `rangeM`
+ * out, south of and above it (east-north-up), never closer than `minRange`.
+ * The target reads `positionOf(id)` every frame, so the eye stays on the icon
+ * as the layer moves it between reports; while that answers null the camera
+ * holds.
  * @param {object} options
  * @param {string} options.layerId The layer; a target's key is `layer:id`.
  * @param {() => object|null} options.viewerOf The viewer the layer draws on.
@@ -160,8 +161,10 @@ export function entityFollowTarget(entity, camera) {
  * @param {number} options.rangeM How far out the follow starts, metres.
  * @param {number} options.minRange
  * @returns {{follow: (id: string) => boolean, isFollowed: () => boolean,
+ *   retarget: (id: string) => boolean,
  *   owns: (followed: object|null) => boolean, release: () => void}}
- *   `follow` has the camera follow `id`; `owns` says whether a follow is
+ *   `follow` has the camera follow `id`; `retarget` moves a follow going on
+ *   to another id without a new framing; `owns` says whether a follow is
  *   this one; `release` stops the camera following it, leaving a follow of
  *   anything else alone.
  */
@@ -175,10 +178,13 @@ export function createVehicleFollow({
 }) {
   let target = null;
   let targetId = null;
+  /** Points the current target's position at another id. */
+  let pointAt = null;
 
   function targetFor(id) {
+    let readId = id;
     const at = () => {
-      const p = positionOf(id);
+      const p = positionOf(readId);
       return p &&
         Number.isFinite(p.x) &&
         Number.isFinite(p.y) &&
@@ -188,13 +194,18 @@ export function createVehicleFollow({
         : null;
     };
     return {
-      key: `${layerId}:${id}`,
-      name: nameOf(id),
-      position: at,
-      displayPosition: at,
-      frame: 'enu',
-      viewFrom: { x: 0, y: -rangeM * 0.8, z: rangeM * 0.55 },
-      minRange,
+      target: {
+        key: `${layerId}:${id}`,
+        name: nameOf(id),
+        position: at,
+        displayPosition: at,
+        frame: 'enu',
+        viewFrom: { x: 0, y: -rangeM * 0.8, z: rangeM * 0.55 },
+        minRange,
+      },
+      pointAt: (next) => {
+        readId = next;
+      },
     };
   }
 
@@ -204,8 +215,13 @@ export function createVehicleFollow({
     follow(id) {
       const camera = findCamera(viewerOf());
       if (id === null || id === undefined || !camera) return false;
-      if (targetId !== id) {
-        target = targetFor(id);
+      // A follow moved to another copy keeps its first key while it goes on;
+      // started again, it takes the key of the id it follows now.
+      if (
+        targetId !== id ||
+        (!isFollowed() && target?.key !== `${layerId}:${id}`)
+      ) {
+        ({ target, pointAt } = targetFor(id));
         targetId = id;
       }
       if (isFollowed()) return true;
@@ -214,11 +230,26 @@ export function createVehicleFollow({
       return isFollowed();
     },
     isFollowed,
+    /**
+     * Move a follow going on to `id` without framing it again: the camera
+     * keeps its target, its key and its name, and reads where `id` is
+     * drawn from now on. False, changing nothing, when this follow is not
+     * the camera's.
+     */
+    retarget(id) {
+      if (id === null || id === undefined || !isFollowed()) return false;
+      if (targetId !== id) {
+        pointAt(id);
+        targetId = id;
+      }
+      return true;
+    },
     owns: (followed) => Boolean(followed) && followed === target,
     release() {
       if (isFollowed()) stopFollowing(viewerOf());
       target = null;
       targetId = null;
+      pointAt = null;
     },
   };
 }

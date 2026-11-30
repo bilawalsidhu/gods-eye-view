@@ -269,10 +269,10 @@ export function createQueries({ state, parts }) {
       );
       const now = Date.now();
       const health = aggregateTransitFeedHealth(statuses, now);
-      // The vehicles the row's toggles hide leave the count and each feed's
-      // number (controls.js).
-      const hidden = parts.controls?.hiddenCounts() ?? null;
-      const count = state._vehicles.size - (hidden?.total ?? 0);
+      // While a category is hidden, the count and each feed's number are the
+      // vehicles the map shows (controls.js); otherwise the feeds' own counts.
+      const shown = parts.controls?.shownCounts() ?? null;
+      const count = shown ? shown.total : state._vehicles.size;
       if (state._enabled && active.length === 0) {
         // English: the analyst's empty note and the row's prompt, both shown
         // through translateStatusMessage (ui/statusText.js).
@@ -302,11 +302,8 @@ export function createQueries({ state, parts }) {
             quiet && Number.isFinite(status.upstreamAt)
               ? ` (${Math.round((now - status.upstreamAt) / 1000)}s old)`
               : '';
-          const shown = Math.max(
-            0,
-            status.count - (hidden?.byFeed.get(feed.id) ?? 0),
-          );
-          return `${feed.name} ${shown}${aged}`;
+          const number = shown ? shown.byFeed.get(feed.id) || 0 : status.count;
+          return `${feed.name} ${number}${aged}`;
         })
         .join(' · ');
       return {

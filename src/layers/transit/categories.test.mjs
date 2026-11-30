@@ -594,3 +594,33 @@ test('the category toggles travel in both share-link forms, and an older link sh
     DEFAULT_TRANSIT_CATEGORIES,
   );
 });
+
+test('focusVehicle refuses a vehicle of a hidden category', async (t) => {
+  const app = await enabled(t);
+  app.toggle({ ferry: false });
+  app.settle();
+  assert.equal(app.layer.pickById('mbta:ferry8', { center: false }), false);
+  const focused = app.layer.focusVehicle('mbta:ferry8');
+  app.settle();
+  assert.equal(focused, false);
+  assert.equal(app.state()._selectedKey, null);
+  assert.equal(app.drawn('ferry8'), false);
+});
+
+test('a hidden vehicle held through one missed poll is not taken off the feed number', async (t) => {
+  const app = await enabled(t);
+  app.toggle({ bus: false });
+  // The next poll omits bus1; it stays held (MISSED_POLLS_TO_DROP = 2).
+  app.fleet.vehicles = FLEET().filter((v) => v.id !== 'bus1');
+  await app.poll();
+  assert.ok(app.entry('bus1'), 'bus1 still held');
+  const stats = app.layer.getStats();
+  const drawn = app.drawnIds().length;
+  assert.equal(stats.count, 6);
+  assert.equal(drawn, 6, 'six icons drawn');
+  assert.match(
+    stats.coverage,
+    /\b6\b/,
+    'the feed number matches what is shown',
+  );
+});

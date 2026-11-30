@@ -167,7 +167,7 @@ export function aggregateTransitFeedHealth(statuses, nowMs) {
 
 /**
  * How far a follow camera starts from a train or transit vehicle, metres:
- * behind and above it, as a vessel's (createVehicleFollow,
+ * south of and above it (east-north-up), as a vessel's (createVehicleFollow,
  * src/data/followed.js), closer since it is smaller.
  */
 export const VEHICLE_FOLLOW_RANGE_M = 1500;

@@ -996,7 +996,7 @@ can be entered (Enter Cockpit for an aircraft, Orbital view for a satellite
 that can be ridden, Bridge view for a vessel, Cab view for a train or a bus).
 For a vessel, train or bus the Cockpit candidate must match the card's
 layer and item (`presence.entryLayerId` and `presence.entryId`); an
-aircraft or satellite is tracked first and then entered. Follow or Fly to comes next, then Pin. Fly to selects the displayed vessel or transit vehicle and focuses
+aircraft or satellite is tracked first and then entered. Follow or Fly to comes next, then Pin. Trains and transit vehicles offer Follow as vessels do, and Fly to only with their layer off. Fly to selects the displayed vessel or transit vehicle and focuses
 a train through its layer when available. A saved camera or train location
 still works if its layer has no matching record. Static items have no
 first-person view. A small chat icon opens Chat with the item attached to
@@ -7103,12 +7103,13 @@ label or analyst record, and they leave the row count and each feed's number in
 the coverage line. They stay held and keep playing, so showing the category
 again draws them where their playback has reached, without a fetch. The
 selected vehicle and the one a first-person view holds stay drawn, selected and
-counted while their category is hidden; let go, they hide with it. `pickById`
-does not pick a vehicle of a hidden category. The toggles are the layer's
-params (`getParams`/`setParams`) and travel in both share-link forms as the
-`transit` options `bus`, `tram`, `metro`, `rail`, `ferry`, `cable` and `other`
-(long-form tokens `j.b`, `j.t`, `j.m`, `j.r`, `j.f`, `j.c`, `j.o`), written
-only when hidden, so a link from before them shows every category.
+counted while their category is hidden; let go, they hide with it. `pickById`,
+`trackById` and `focusVehicle` refuse a vehicle of a hidden category. The
+toggles are the layer's params (`getParams`/`setParams`) and travel in both
+share-link forms as the `transit` options `bus`, `tram`, `metro`, `rail`,
+`ferry`, `cable` and `other` (long-form tokens `j.b`, `j.t`, `j.m`, `j.r`,
+`j.f`, `j.c`, `j.o`), written only when hidden, so a link from before them
+shows every category.
 
 Retained transit history uses the same outlier quarantine as live observations and
 preserves the active live bracket. Rejected reports do not publish route or mode
@@ -7161,11 +7162,12 @@ when history is recreated.
 **Tracking.** A click on a vehicle selects it and centres it once; a second
 click on the selected vehicle, or its card's Follow (`trackById`), tracks it
 as a vessel is tracked: the camera follows its marker where the layer draws
-it, gliding between reports, framed 1.5 km behind and above it
-(`createVehicleFollow`, `src/data/followed.js`), and its trail stays drawn.
-Transit has no stops to show. The follow ends, leaving the camera where it
-is, when the vehicle is deselected (Escape, a click on anything else, another
-layer's selection, the vehicle leaving its feed, the layer turned off).
+it, gliding between reports, framed about 1.5 km south of and above it
+(east-north-up, as a vessel's; `createVehicleFollow`, `src/data/followed.js`),
+and its trail stays drawn. Transit has no stops to show. The follow ends,
+leaving the camera where it is, when the vehicle is deselected (Escape, a click
+on anything else, another layer's selection, the vehicle leaving its feed, the
+layer turned off).
 
 **Surface and route limitations.** Heights are aligned to work with Google 3D
 tiles. Draped history is prepared on selection even while marker floors are unresolved;
@@ -7577,17 +7579,18 @@ once, keeping the camera's distance and angle (`src/data/clickSelect.js`);
 in the Cockpit that flight is refused with "Exit cockpit to fly to a train".
 A second click on the selected train, or its card's Follow (`trackById`),
 tracks it as a vessel is tracked: the camera follows the train's marker where
-the layer draws it, gliding between reports, framed 1.5 km behind and above
-it (`VEHICLE_FOLLOW_RANGE_M`, `createVehicleFollow` in
-`src/data/followed.js`), and its line and stops stay drawn. The follow lets
-go, leaving the camera where it is, when the train is deselected (a click on
-anything else, Escape, its category hidden, the train leaving its feed, the
-layer turned off) or another train is selected. Another layer's selection,
-or anything else the camera starts following, clears the selection too; a
-navigation that only releases the follow camera (a search, a fly-to, the
-card's Following pressed again) keeps the train selected. When the duplicate
-filter moves the selection to another feed's copy of the train, the follow
-moves to that copy.
+the layer draws it, gliding between reports, framed about 1.5 km south of and
+above it (east-north-up, as a vessel's; `VEHICLE_FOLLOW_RANGE_M`,
+`createVehicleFollow` in `src/data/followed.js`), and its line and stops stay
+drawn. The follow lets go, leaving the camera where it is, when the train is
+deselected (a click on anything else, Escape, its category hidden, the train
+leaving its feed, the layer turned off) or another train is selected. Another
+layer's selection, or anything else the camera starts following, clears the
+selection too; a navigation that only releases the follow camera (a search, a
+fly-to, the card's Following pressed again) keeps the train selected. When the
+duplicate filter moves the selection to another feed's copy of the train, the
+follow moves to that copy without framing it again; it keeps the key and name
+of the copy it started on, which the open card names.
 
 **The selected train from far out.** While a train is selected its feed stays
 polled at any altitude and wherever the camera looks, so the train, its line

@@ -492,13 +492,19 @@ test('the follow moves with the selection to the copy another feed now draws', a
     await app.poll();
   }
   assert.equal(app.layer.trackById(a), true);
+  const followed = app.camera.followed;
 
   gpsCopy = true;
   step += 1;
   app.run(RAIL_POLL_MS);
   await app.poll();
   assert.equal(app.state()._selectedKey, b, 'the selection moved');
-  assert.equal(app.camera.followed?.key, `rail:${b}`, 'and the follow');
+  assert.equal(app.camera.followed, followed, 'and the follow, unbroken');
+  assert.equal(
+    app.camera.followed.key,
+    `rail:${a}`,
+    'named as the open card names it',
+  );
   assert.ok(
     distance(app.trackedPosition(), app.entry(b).marker.position) < 1e-6,
   );
@@ -585,4 +591,57 @@ test('a followed train keeps its line and its passed, next and upcoming stops', 
   );
   assert.equal(app.camera.followed, null);
   assert.deepEqual(roles(), []);
+});
+
+test('the follow moves to the other copy without a new framing', async (t) => {
+  const app = harness(t, { at: MADRID });
+  let step = 0;
+  let gpsCopy = false;
+  const near = (offset) => ({
+    lat: MADRID.lat + offset + step * 0.003,
+    lon: MADRID.lon,
+  });
+  app.feeds.set('renfe-cercanias', () => [
+    train('A1', near(0).lat, near(0).lon, {
+      label: 'ALVIA 4073',
+      positionSource: 'event',
+    }),
+  ]);
+  app.feeds.set('renfe-larga-distancia', () =>
+    gpsCopy
+      ? [
+          train('B1', near(0.01).lat, near(0.01).lon, {
+            label: '4073',
+            positionSource: 'gps',
+          }),
+        ]
+      : [],
+  );
+  await app.enable();
+  const a = railTrainKey('renfe-cercanias', 'A1');
+  const b = railTrainKey('renfe-larga-distancia', 'B1');
+  for (let i = 0; i < 12 && !railTrainMoving(app.entry(a)); i += 1) {
+    step += 1;
+    app.run(RAIL_POLL_MS);
+    await app.poll();
+  }
+  assert.equal(app.layer.trackById(a), true);
+  const first = app.camera.followed;
+  const before = app.follows.length;
+  gpsCopy = true;
+  step += 1;
+  app.run(RAIL_POLL_MS);
+  await app.poll();
+  assert.equal(app.state()._selectedKey, b);
+  assert.equal(app.camera.followed, first, 'the same follow goes on');
+  assert.equal(
+    app.follows.length,
+    before,
+    'no new follow: the camera keeps its framing',
+  );
+  // Stopped and started again on the copy now selected, the follow takes
+  // that copy's key, so its card reads Following.
+  app.camera.follow(null);
+  assert.equal(app.layer.trackById(b), true);
+  assert.equal(app.camera.followed.key, `rail:${b}`);
 });
