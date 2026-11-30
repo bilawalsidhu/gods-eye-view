@@ -17,8 +17,6 @@ import {
 import { heightsOf } from '../../queries/heights.js';
 import { readFix } from '../../data/contactPlayback.js';
 
-const POSE_KEYS = ['lon', 'lat', 'height', 'heading', 'pitch', 'roll'];
-
 /** Surface preparation off the render path, shared by markers and history. */
 export function createHeight({ state, services, parts }) {
   const { governorRequestRender } = services.render;
@@ -47,22 +45,21 @@ export function createHeight({ state, services, parts }) {
   /** Floor cell → the last height read anywhere in that cell. */
   const terrainCells = new Map();
   let terrainWindowAt = -Infinity;
-  let terrainReadMs = 0;
+  let terrainTrailMs = 0;
   let terrainMarkerMs = 0;
   let terrainRefreshMs = 0;
-  // Per need (history, path): the oldest read among the points this window
-  // left for later; the next window re-reads only points read within the
-  // reuse time of it.
-  const terrainDeferredAt = [Infinity, Infinity];
-  const terrainRefreshUpTo = [Infinity, Infinity];
+  // Per need: when the round of re-reads under way began (Infinity outside
+  // one), whether a pass in this window met a kept point due a re-read, and
+  // whether the window left one of the round unread; see terrainHeight.
+  const terrainRoundAt = [Infinity, Infinity, Infinity];
+  const terrainRoundMet = [false, false, false];
+  const terrainRoundLeft = [false, false, false];
   /** Drawn points a pass left unread or due a re-read; see rereadFloors. */
   let terrainWaiting = 0;
   let passing = false;
-  /** Whether the last terrainHeight call left its point for a later window. */
-  let terrainDeferred = false;
-  /** When the camera last moved or the globe was last loading tiles. */
+  /** When the globe last had terrain tiles loading or reported a load. */
   let terrainChangedAt = -Infinity;
-  const cameraSeen = {};
+  let terrainLoadsSeen = NaN;
   /** The globe's `surfaceVersion` the kept heights were read from. */
   let terrainSurfaceRead = null;
 
@@ -85,46 +82,54 @@ export function createHeight({ state, services, parts }) {
     terrainHeights.clear();
     terrainCells.clear();
     terrainWindowAt = -Infinity;
-    terrainDeferredAt.fill(Infinity);
-    for (const key of POSE_KEYS) cameraSeen[key] = NaN;
+    terrainRoundAt.fill(Infinity);
+    terrainRoundLeft.fill(false);
+    terrainLoadsSeen = NaN;
   }
 
   /** A drawn point waits for a read: a pass comes back for it. */
   function wait(need) {
     if (need === TERRAIN_NEED.HISTORY) return;
     terrainWaiting++;
+    // Past the cycle's cap, a point left waiting outside a pass brings one more.
     if (
       !passing &&
       !state._floorTimer &&
-      state._floorAttempts <= FLOOR_REREAD_MAX_ATTEMPTS
+      state._floorAttempts <= FLOOR_REREAD_MAX_ATTEMPTS + 1
     )
       state._floorTimer = setTimeout(rereadFloors, FLOOR_REREAD_MS);
   }
 
   /**
-   * The loaded terrain's height at a point, or undefined when it is not
-   * known yet; reuse and budgets are in policy.js. Requests come in the same
-   * order every pass, so a window re-reads only points read within the reuse
-   * time of the longest-waiting one: otherwise the first few would be re-read
-   * forever and the rest never.
+   * The loaded terrain's height at a point: a height (kept or borrowed when
+   * the read is put off); null when none is loaded and none kept; undefined
+   * when put off with nothing kept or borrowed. Reuse and budgets are in
+   * policy.js.
+   *
+   * Requests come in the same order every pass. Once a window leaves kept
+   * points unread, later windows re-read only points not read since it
+   * began, until a window with a pass leaves none of them unread: only a
+   * pass asks for every vehicle. The selected vehicle's
+   * own position is outside the rounds: it is re-read whenever it falls due.
+   * Without that, the first points would be re-read forever and the rest
+   * never.
    */
-  function terrainHeight(lat, lon, cell, need) {
-    terrainDeferred = false;
+  function terrainHeight(lat, lon, cell, need, selected) {
     const now = performance.now();
     if (now - terrainWindowAt >= TERRAIN_READ_WINDOW_MS) {
-      for (let i = 0; i < terrainDeferredAt.length; i++) {
-        terrainRefreshUpTo[i] = terrainDeferredAt[i] + TERRAIN_HEIGHT_FRESH_MS;
-        terrainDeferredAt[i] = Infinity;
+      for (let i = 0; i < terrainRoundAt.length; i++) {
+        if (terrainRoundLeft[i]) {
+          if (terrainRoundAt[i] === Infinity)
+            terrainRoundAt[i] = terrainWindowAt;
+        } else if (terrainRoundMet[i]) terrainRoundAt[i] = Infinity;
+        terrainRoundMet[i] = terrainRoundLeft[i] = false;
       }
       terrainWindowAt = now;
-      terrainReadMs = terrainMarkerMs = terrainRefreshMs = 0;
-      const camera = parts.rendering.cameraPose();
-      if (
-        !parts.rendering.terrainSettled() ||
-        POSE_KEYS.some((key) => camera?.[key] !== cameraSeen[key])
-      ) {
+      terrainTrailMs = terrainMarkerMs = terrainRefreshMs = 0;
+      const loads = parts.rendering.terrainLoads();
+      if (!parts.rendering.terrainSettled() || loads !== terrainLoadsSeen) {
         terrainChangedAt = now;
-        for (const key of POSE_KEYS) cameraSeen[key] = camera?.[key];
+        terrainLoadsSeen = loads;
       }
     }
     const key = gridKey(lat, lon);
@@ -136,25 +141,29 @@ export function createHeight({ state, services, parts }) {
     )
       return held.h;
     const marker = need === TERRAIN_NEED.MARKER;
+    if (held && passing) terrainRoundMet[need] = true;
     const share = need === TERRAIN_NEED.HISTORY ? 0.25 : 1;
-    const trailSpent =
-      terrainReadMs - Math.max(0, terrainMarkerMs - TERRAIN_READ_BUDGET_MS / 2);
+    const half = TERRAIN_READ_BUDGET_MS / 2;
     const affordable = marker
-      ? !held || terrainReadMs < TERRAIN_READ_BUDGET_MS
-      : trailSpent < TERRAIN_READ_BUDGET_MS * share &&
+      ? !held ||
+        (terrainMarkerMs < half &&
+          terrainTrailMs + terrainMarkerMs < TERRAIN_READ_BUDGET_MS &&
+          terrainRefreshMs + terrainMarkerMs < TERRAIN_REFRESH_BUDGET_MS &&
+          (selected || held.at < terrainRoundAt[need]))
+      : terrainTrailMs + Math.min(terrainMarkerMs, half) <
+          TERRAIN_READ_BUDGET_MS * share &&
         (!held ||
-          (terrainRefreshMs < TERRAIN_REFRESH_BUDGET_MS * share &&
-            held.at <= terrainRefreshUpTo[need]));
+          (terrainRefreshMs + Math.min(terrainMarkerMs, half) <
+            TERRAIN_REFRESH_BUDGET_MS * share &&
+            held.at < terrainRoundAt[need]));
     if (!affordable) {
       wait(need);
       if (held) {
-        if (!marker && held.at < terrainDeferredAt[need])
-          terrainDeferredAt[need] = held.at;
+        if (held.at < terrainRoundAt[need]) terrainRoundLeft[need] = true;
         return held.h;
       }
       const borrowed = terrainCells.get(cell);
       if (borrowed !== undefined) return borrowed;
-      terrainDeferred = true;
       return undefined;
     }
     terrainPoint.lon = lon;
@@ -164,11 +173,13 @@ export function createHeight({ state, services, parts }) {
       AGAINST_TERRAIN,
     );
     const spent = performance.now() - now;
-    terrainReadMs += spent;
     if (marker) terrainMarkerMs += spent;
-    if (held) terrainRefreshMs += spent;
+    else {
+      terrainTrailMs += spent;
+      if (held) terrainRefreshMs += spent;
+    }
     // A tile that left the globe keeps the height it gave.
-    if (rendered === null) return held?.h;
+    if (rendered === null) return held?.h ?? null;
     if (held) {
       held.h = rendered;
       held.at = now;
@@ -214,22 +225,30 @@ export function createHeight({ state, services, parts }) {
     if (globe !== 'none') {
       if (globe === 'flat')
         return { cell, height: GROUND_FLOOR_LIFT_M, prior: null };
-      const rendered = terrainHeight(lat, lon, cell, need);
+      const rendered = terrainHeight(
+        lat,
+        lon,
+        cell,
+        need,
+        entry !== null && entry.key === state._selectedKey,
+      );
       if (Number.isFinite(rendered))
         return { cell, height: rendered + GROUND_FLOOR_LIFT_M, prior: null };
-      deferred = terrainDeferred;
+      deferred = rendered === undefined;
     }
     const floor = cachedGroundFloor(lat, lon);
     if (Number.isFinite(floor)) {
       return { cell, height: floor + GROUND_FLOOR_LIFT_M, prior: null };
     }
+    // Left for a later window, not missed: nothing to warm or borrow.
+    if (deferred) return { cell, height: null, prior: null, deferred: true };
     if (!nearGround()) {
       // Far enough away that the ellipsoid is indistinguishable from the
       // street: draw, do not wait, do not warm.
       return { cell, height: null, prior: 0 };
     }
     const neighbour = neighborFloorM(coarse);
-    const answer = {
+    return {
       cell,
       height: null,
       // A neighbouring floor is a coarse prior, never a clearance guarantee.
@@ -237,9 +256,6 @@ export function createHeight({ state, services, parts }) {
         ? neighbour + GROUND_FLOOR_LIFT_M
         : null,
     };
-    // Left for a later window, not missed: nothing to warm.
-    if (deferred) answer.deferred = true;
-    return answer;
   }
 
   /** A vehicle no longer rendered needs nothing released: cells are shared. */
@@ -263,28 +279,22 @@ export function createHeight({ state, services, parts }) {
         state._visible.has(entry) ||
         withinViewBounds(state._viewBounds, entry.segment?.from || entry.to),
     );
-    entries.sort(
-      (a, b) =>
-        Number(b.key === state._selectedKey) -
-        Number(a.key === state._selectedKey),
-    );
+    // The budget goes in request order: paths on screen before those off it.
+    const rank = (entry) =>
+      entry.key === state._selectedKey ? 0 : state._visible.has(entry) ? 1 : 2;
+    entries.sort((a, b) => rank(a) - rank(b));
     // Every vehicle's own position before any trail: the first trails of a
     // pass must not spend the budget the last markers are waiting on.
     const markers = entries.map((entry) => {
-      const fix = entry.track?.count
-        ? readFix(entry.track, entry.track.count - 1, newestFix)
-        : null;
-      return (
-        fix && {
-          lat: fix.lat,
-          lon: fix.lon,
-          answer: requestHeight(fix.lat, fix.lon, entry, TERRAIN_NEED.MARKER),
-        }
-      );
+      const fix = readFix(entry.track, entry.track.count - 1, newestFix);
+      return {
+        lat: fix.lat,
+        lon: fix.lon,
+        answer: requestHeight(fix.lat, fix.lon, entry, TERRAIN_NEED.MARKER),
+      };
     });
     for (const [i, entry] of entries.entries()) {
       const newest = markers[i];
-      if (!newest) continue;
       const cells = new Map();
       const collect = (point, answer) => {
         if (!onGround) return;
@@ -307,12 +317,10 @@ export function createHeight({ state, services, parts }) {
       const { answer } = newest;
       entry.heightCell = answer.cell;
       // The selected vehicle's path also offers its history, newest segment
-      // first; the vehicle's own cell is read where its newest fix is.
-      const own = cells.get(answer.cell);
-      if (own) {
-        own.lat = newest.lat;
-        own.lon = newest.lon;
-      }
+      // first; the vehicle's own cell is read where its newest fix is, and is
+      // offered from the marker's answer when the path's read of that fix was
+      // put off.
+      collect(newest, answer);
       if (answer.height !== null) {
         entry.heightM = answer.height;
         entry.heightResolved = true;
@@ -387,7 +395,7 @@ export function createHeight({ state, services, parts }) {
     governorRequestRender('transit-floor');
     passing = false;
     // A pass that left a drawn point waiting for a terrain read comes back
-    // for it, up to FLOOR_REREAD_MAX_ATTEMPTS: a camera that never stops
+    // for it, up to FLOOR_REREAD_MAX_ATTEMPTS: terrain that keeps loading
     // keeps points falling due.
     const attempt = state._floorAttempts++;
     if (

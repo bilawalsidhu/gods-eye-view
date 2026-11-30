@@ -306,8 +306,11 @@ export function createRendering({ state, services, parts }) {
     });
   }
 
+  let terrainLoadCount = 0;
+  let terrainProgressOff = null;
   /**
-   * Listen for the camera moving, at this layer's own threshold.
+   * Listen for the camera moving, at this layer's own threshold, and for
+   * the globe loading terrain tiles.
    *
    * The camera port measures `changed` per listener, so this layer's finer
    * trigger (it needs to notice it has entered a feed's coverage) is its own
@@ -317,6 +320,10 @@ export function createRendering({ state, services, parts }) {
    */
   function watchCamera(viewer, onChanged) {
     unwatchCamera();
+    terrainProgressOff =
+      findGlobe(viewer)?.on?.('progress', (progress) => {
+        if (progress.terrainPending > 0) terrainLoadCount++;
+      }) ?? null;
     state._cameraChangedOff =
       findCamera(viewer)?.on('changed', onChanged, {
         threshold: CAMERA_PERCENTAGE_CHANGED,
@@ -334,8 +341,10 @@ export function createRendering({ state, services, parts }) {
       }) ?? null;
   }
 
-  /** Stop listening for the camera moving. */
+  /** Stop listening for camera movement and terrain loads. */
   function unwatchCamera() {
+    terrainProgressOff?.();
+    terrainProgressOff = null;
     state._cameraChangedOff?.();
     state._cameraChangedOff = null;
     state._cameraFirstTickOff?.();
@@ -455,6 +464,16 @@ export function createRendering({ state, services, parts }) {
   /** Whether the globe has loaded the terrain tiles in view. */
   function terrainSettled() {
     return findGlobe(state._viewer)?.isSettled?.('terrain') !== false;
+  }
+
+  /**
+   * How many of the globe's progress reports had terrain tiles loading. A
+   * height window that sees it move knows tiles loaded, even ones that
+   * finished between two windows.
+   * @returns {number}
+   */
+  function terrainLoads() {
+    return terrainLoadCount;
   }
 
   /**
@@ -1252,11 +1271,11 @@ export function createRendering({ state, services, parts }) {
     unwatchCamera,
     startFrames,
     stopFrames,
-    cameraPose,
     cameraHeightM,
     globeSurface,
     surfaceVersion,
     terrainSettled,
+    terrainLoads,
     sampleMeshFloors,
     resumePlayback,
     maintainPresentation,

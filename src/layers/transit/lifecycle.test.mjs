@@ -5171,12 +5171,13 @@ test('holding a vehicle out of view tells its view at once the floor it stands o
 
 test('a reported vehicle asks for the terrain under it as a marker', async (t) => {
   const app = harness(t);
+  const place = { lat: 42.36, lon: -71.06 };
   app.serve('mbta', () => ({
     status: 200,
     body: snapshot(
       'mbta',
       'MBTA',
-      [vehicle('bus', 42.36, -71.06, reported())],
+      [vehicle('bus', place.lat, place.lon, reported())],
       {
         fetchedAt: Date.now(),
       },
@@ -5198,14 +5199,36 @@ test('a reported vehicle asks for the terrain under it as a marker', async (t) =
     ),
     JSON.stringify(asked),
   );
+  asked.length = 0;
+  place.lat = 42.361;
+  place.lon = -71.061;
+  app.run(TRANSIT_POLL_MS);
+  await app.layer.update();
+  assert.ok(
+    asked.some(
+      (a) =>
+        a.lat === 42.361 && a.lon === -71.061 && a.need === TERRAIN_NEED.MARKER,
+    ),
+    JSON.stringify(asked),
+  );
 });
 
 test('the rendering part reads the surface version and terrain loading from the globe port', async (t) => {
   const app = harness(t);
   app.viewer.scene.globe.show = true;
+  const globe = findGlobe(app.viewer);
+  let progress = null,
+    offs = 0;
+  globe.on = (event, cb) => {
+    if (event !== 'progress') return () => {};
+    progress = cb;
+    return () => {
+      offs++;
+      progress = null;
+    };
+  };
   app.layer.enable(app.viewer);
   const parts = app.layer._transitPartsForTest();
-  const globe = findGlobe(app.viewer);
   const first = parts.rendering.surfaceVersion();
   app.viewer.terrainProvider = new Cesium.EllipsoidTerrainProvider();
   await new Promise((resolve) => setImmediate(resolve));
@@ -5219,9 +5242,11 @@ test('the rendering part reads the surface version and terrain loading from the 
     true,
     'a port that cannot tell counts as settled',
   );
-  let loaded = false;
-  globe.isSettled = (kind) => (kind === 'terrain' ? loaded : true);
-  assert.equal(parts.rendering.terrainSettled(), false);
-  loaded = true;
-  assert.equal(parts.rendering.terrainSettled(), true);
+  const loads = parts.rendering.terrainLoads();
+  progress({ tilesPending: 0, imageryPending: 0, terrainPending: 0 });
+  assert.equal(parts.rendering.terrainLoads(), loads);
+  progress({ tilesPending: 0, imageryPending: 0, terrainPending: 2 });
+  assert.equal(parts.rendering.terrainLoads(), loads + 1);
+  app.layer.disable(app.viewer);
+  assert.equal(offs, 1);
 });

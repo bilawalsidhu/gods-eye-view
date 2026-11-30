@@ -75,6 +75,7 @@ export function createTrails({ state, services, parts, source }) {
       if (collect) collect(point, answer);
       return answer.height;
     };
+    const onGround = parts.height.nearGround();
     // Selected active corridor gets first access to both surface budgets.
     if (collect && entry.key === state._selectedKey) {
       readFix(
@@ -97,22 +98,24 @@ export function createTrails({ state, services, parts, source }) {
           lon: a.lon + ((b.lon - a.lon) * i) / n,
         });
     }
-    const activeIndex = Math.max(
+    // A vehicle standing on its last fix draws no segment behind it.
+    const drawnFrom = Math.max(
       0,
       Math.min(
-        entry.track.count - 2,
+        entry.track.count - 1,
         entry.sample.fromSeq - entry.track.baseSeq,
       ),
     );
+    const activeIndex = Math.min(drawnFrom, Math.max(0, entry.track.count - 2));
+    // Fixes behind an unselected vehicle are kept but not drawn; above the
+    // ground gate its marker is placed from the fixes alone.
+    const needAt = (i, vertex) =>
+      entry === selected || (i >= drawnFrom && (!vertex || onGround))
+        ? TERRAIN_NEED.PATH
+        : TERRAIN_NEED.HISTORY;
     for (let i = 0; i < entry.track.count; i++) {
       readFix(entry.track, i, a);
-      // Fixes behind an unselected vehicle are kept but not drawn.
-      const h = floor(
-        a,
-        entry === selected || i >= activeIndex
-          ? TERRAIN_NEED.PATH
-          : TERRAIN_NEED.HISTORY,
-      );
+      const h = floor(a, needAt(i, false));
       if (h !== null) correctHeight(entry.track, a.seq, h);
     }
     const order = [];
@@ -151,7 +154,7 @@ export function createTrails({ state, services, parts, source }) {
           lat: a.lat + (b.lat - a.lat) * fraction,
           lon: a.lon + (((b.lon - a.lon + 540) % 360) - 180) * fraction,
         };
-        const h = floor(point);
+        const h = floor(point, needAt(i, true));
         heights.push(h);
         if (h === null) {
           valid = false;

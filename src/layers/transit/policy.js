@@ -75,27 +75,29 @@ export const HEIGHT_SAMPLE_MAX_ALTITUDE_M = 60_000;
 export const FLOOR_WARM_PER_POLL = 300;
 /** How soon after a warm the layer looks again to see which cells landed. */
 export const FLOOR_REREAD_MS = 900;
-/** Re-reads every poll's cycle makes. */
+/** Reread passes every poll's cycle makes, after its first. */
 export const FLOOR_REREAD_ATTEMPTS = 6;
 /**
- * Re-reads a cycle may go on to while a drawn point (a marker, or the path
- * it is drawn along) still waits for a terrain read; undrawn history never
- * extends it. Under a poll's worth, so a camera that never stops leaves the
- * cycle idle before the next poll.
+ * Reread passes, after its first, a cycle may go on to while a drawn point
+ * (a marker, or the path it is drawn along) still waits for a terrain
+ * read; undrawn history never extends it. Past it, a point left waiting
+ * outside a pass brings one more. Under a poll's worth, so a camera that
+ * never stops leaves the cycle idle before the next poll.
  */
 export const FLOOR_REREAD_MAX_ATTEMPTS = 12;
 /**
  * Terrain heights read from the globe's loaded surface are kept per point
  * (1e-5°, about a metre): one read is a ray cast against the finest terrain mesh
  * loaded there, not a table lookup, and a fleet asks for every trail fix on
- * every reread. While the camera moves or tiles load, a kept height is reused
- * this long before the point is read again.
+ * every reread. While terrain tiles load, a kept height is reused this long
+ * before the point is read again.
  */
 export const TERRAIN_HEIGHT_FRESH_MS = 2_000;
 /**
- * A height read once the camera has been still and the globe's tiles loaded
- * for this long is kept until either changes: the globe draws a point from
- * another tile only after one of them does.
+ * A height read once the globe has loaded no terrain tile for this long is
+ * kept until it loads one: a read takes the finest tile loaded at the point,
+ * whatever the camera's pose, and tiles are loaded and freed only while some
+ * are loading.
  */
 export const TERRAIN_SETTLE_MS = 5_000;
 /** Terrain read budgets are counted over windows of this length. */
@@ -103,13 +105,14 @@ export const TERRAIN_READ_WINDOW_MS = 200;
 /**
  * Milliseconds of terrain reads in one window. Past it a point never read
  * takes the last height read in its ~111 m floor cell, or waits for a later
- * pass. A vehicle's position with no kept height is read regardless, and
- * marker reads take at most half of the budget from trail points.
+ * pass. A vehicle's position with no kept height is read regardless; marker
+ * reads take at most half of the budget from trail points, and re-reads of
+ * kept positions stop at that half.
  */
 export const TERRAIN_READ_BUDGET_MS = 16;
 /**
- * The share of that budget re-reads of kept points may use, the longest-kept
- * first, leaving the rest for points never read.
+ * The share of that budget re-reads of kept points may use, marker
+ * re-reads included, leaving the rest for trail points never read.
  */
 export const TERRAIN_REFRESH_BUDGET_MS = 12;
 /**
