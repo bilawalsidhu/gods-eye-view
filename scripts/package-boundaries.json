@@ -8771,7 +8771,9 @@
       "src/data/transitViews.json",
       "src/data/satelliteViews.js",
       "src/data/satelliteViews.json",
-      "src/data/satelliteDotArt.js"
+      "src/data/satelliteDotArt.js",
+      "src/data/vesselViews.js",
+      "src/data/vesselViews.json"
     ],
     "external": []
   },

@@ -73,8 +73,10 @@ export {
   nonVesselKind,
   normalizeMmsi,
   normalizeVesselType,
+  VESSEL_SHAPES,
   vesselCategory,
   vesselKind,
+  vesselShape,
 } from '../data/vesselTypes.js';
 export {
   AIRCRAFT_VIEWS,
@@ -95,3 +97,10 @@ export {
   satelliteViewRef,
   satelliteViewSubject,
 } from '../data/satelliteViews.js';
+export {
+  VESSEL_VIEWS,
+  VESSEL_VIEW_FILL,
+  registerVesselViews,
+  vesselViewQuadDiameterM,
+  vesselViewRef,
+} from '../data/vesselViews.js';

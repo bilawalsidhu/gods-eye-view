@@ -318,6 +318,10 @@ export function normalizeVesselType(
   type: string | number | null | undefined,
 ): string;
 export function vesselKind(type: string | number | null | undefined): string;
+/** The hull shapes a vessel draws as (`vesselShape`). */
+export const VESSEL_SHAPES: readonly string[];
+/** The hull shape of a raw AIS type, one of `VESSEL_SHAPES`. */
+export function vesselShape(type: string | number | null | undefined): string;
 
 /** A draw port that can register a view sheet (`DrawPort.views`). */
 export interface ViewSheetPort {
@@ -414,6 +418,25 @@ export function satelliteViewMeta(
 ): (typeof SATELLITE_VIEWS.meta)[SatelliteViewSubject] | null;
 /** Registers the satellite sheet on a draw port once; whether icons there can draw views. */
 export function registerSatelliteViews(
+  drawPort: ViewSheetPort | null,
+  capabilities?: ReadonlySet<string> | null,
+  resolveAsset?: (url: string) => string,
+): boolean;
+
+/** The vessel hull view sheet (`/sprites/vessel-views.webp`). */
+export const VESSEL_VIEWS: FleetViewSheet;
+/** Fraction of each view cell spanned by a subject's bounding sphere. */
+export const VESSEL_VIEW_FILL: number;
+/** The view of a hull shape (and kind), with the kind's flat hull sprite as its fallback. */
+export function vesselViewRef(shape: string, kind?: string): FleetViewRef;
+/** World quad diameter (m) a hull's view is drawn at to be `lengthM` long, or 0. */
+export function vesselViewQuadDiameterM(
+  shape: string,
+  kind: string,
+  lengthM: number,
+): number;
+/** Registers the vessel sheet on a draw port once; whether icons there can draw views. */
+export function registerVesselViews(
   drawPort: ViewSheetPort | null,
   capabilities?: ReadonlySet<string> | null,
   resolveAsset?: (url: string) => string,

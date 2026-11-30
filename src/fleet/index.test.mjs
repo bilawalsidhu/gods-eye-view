@@ -46,6 +46,16 @@ test('hands out the layers’ own view sheets, not copies', async () => {
   assert.equal(fleet.transitViewRef, transit.transitViewRef);
   assert.equal(fleet.SATELLITE_VIEWS, satellites.SATELLITE_VIEWS);
   assert.equal(fleet.satelliteViewRef, satellites.satelliteViewRef);
+  const vessels = await import('../data/vesselViews.js');
+  assert.equal(fleet.VESSEL_VIEWS, vessels.VESSEL_VIEWS);
+  assert.equal(fleet.vesselViewRef, vessels.vesselViewRef);
+  assert.equal(fleet.registerVesselViews, vessels.registerVesselViews);
+  const tanker = fleet.vesselViewRef(
+    fleet.vesselShape('80'),
+    fleet.vesselKind('80'),
+  );
+  assert.equal(tanker.views, fleet.VESSEL_VIEWS.id);
+  assert.ok(Number.isInteger(tanker.first));
   // A port without `viewSheets` takes no sheet; one with it takes each once.
   const sheets = [];
   const port = { views: (id, sheet) => sheets.push([id, sheet.image]) };
