@@ -2,8 +2,10 @@
  * Fleet contacts as the Flights and Vessels layers draw them: the procedural
  * fleet model set and its loader, which model and size an aircraft or a
  * vessel draws with, the icon-to-model handover distances, how a model is
- * lit, tinted and turned, the moving parts it is posed with, and the vessel
- * hull sprites. Every name here is the layers' own; nothing is redefined.
+ * lit, tinted and turned, the moving parts it is posed with, the vessel
+ * hull sprites, and the view sheets aircraft, transit vehicles and
+ * satellites draw from on a renderer with `viewSheets`. Every name here is
+ * the layers' own; nothing is redefined.
  *
  * Portable: no engine, DOM or layer state.
  */
@@ -71,6 +73,35 @@ export {
   nonVesselKind,
   normalizeMmsi,
   normalizeVesselType,
+  VESSEL_SHAPES,
   vesselCategory,
   vesselKind,
+  vesselShape,
 } from '../data/vesselTypes.js';
+export {
+  AIRCRAFT_VIEWS,
+  aircraftViewQuadDiameterM,
+  aircraftViewRef,
+  registerAircraftViews,
+} from '../data/aircraftViews.js';
+export {
+  CAR_VIEW_MODELS,
+  TRANSIT_VIEWS,
+  registerTransitViews,
+  transitViewQuadDiameterM,
+  transitViewRef,
+} from '../data/transitViews.js';
+export {
+  SATELLITE_VIEWS,
+  registerSatelliteViews,
+  satelliteViewMeta,
+  satelliteViewRef,
+  satelliteViewSubject,
+} from '../data/satelliteViews.js';
+export {
+  VESSEL_VIEWS,
+  VESSEL_VIEW_FILL,
+  registerVesselViews,
+  vesselViewQuadDiameterM,
+  vesselViewRef,
+} from '../data/vesselViews.js';

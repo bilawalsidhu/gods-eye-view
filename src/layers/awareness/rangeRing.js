@@ -785,15 +785,9 @@ export function createRangeRing({
     const onMotionChange = () => {
       if (layerState.subject) redraw(layerState.subject);
     };
-    // Safari before 14 has only the older addListener / removeListener.
-    if (motionQuery?.addEventListener)
-      motionQuery.addEventListener('change', onMotionChange);
-    else motionQuery?.addListener?.(onMotionChange);
-    next.removeMotionListener = () => {
-      if (motionQuery?.removeEventListener)
-        motionQuery.removeEventListener('change', onMotionChange);
-      else motionQuery?.removeListener?.(onMotionChange);
-    };
+    motionQuery?.addEventListener('change', onMotionChange);
+    next.removeMotionListener = () =>
+      motionQuery?.removeEventListener('change', onMotionChange);
 
     layerState.visual = next;
     governorRequestRender('awareness-visual');

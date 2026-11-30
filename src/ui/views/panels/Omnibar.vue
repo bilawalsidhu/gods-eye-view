@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { getLocale, t, tn } from '../../../i18n/index.js';
-import { EXCLUSIVE_SURFACE_CLASSES } from '../../../exclusiveSurfaces.js';
+import { exclusiveSurfaceActive } from '../../../exclusiveSurfaces.js';
 import { CALLSIGN, createOmnibar, drawAsked, escapeRegExp, readLine, VILLAGES } from '../../omnibarRows.js';
 import { lookupMatches } from '../../entityLookup.js';
 import { FEATURE_GUIDES, layerGuide, layerSettingsGuide, startGuide } from '../../omnibarGuide.js';
@@ -87,9 +87,6 @@ const assistantOpen = computed(() => voice.view?.root?.chatOpen || voice.view?.v
 watch(feedback, (message) => {
   if (message && results.value) results.value.scrollTop = 0;
 }, { flush: 'post' });
-function screenIsOwned() {
-  return EXCLUSIVE_SURFACE_CLASSES.some((name) => document.body.classList.contains(name));
-}
 const query = ref('');
 const focused = ref(false);
 // The row Enter picks. Until the arrow keys choose one it is the default
@@ -504,7 +501,7 @@ async function goTo({ latitude, longitude, placeTypes, extent }) {
 }
 
 function chooseChip(chip, { viaKey = false } = {}) {
-  if (screenIsOwned()) return;
+  if (exclusiveSurfaceActive()) return;
   supersede();
   busy.value = false;
   // A chip is a new request: the last one's error goes.
@@ -928,7 +925,7 @@ const keepsFocus = (viaKey) =>
   !globalThis.document?.body.classList.contains('mobile-shell');
 
 async function choose(item, { viaKey = false } = {}) {
-  if (!item || item.kind === 'none' || screenIsOwned()) return;
+  if (!item || item.kind === 'none' || exclusiveSurfaceActive()) return;
   supersede();
   const current = generation;
   const controller = new AbortController();
@@ -1040,7 +1037,7 @@ function showChip() {
 }
 
 function onKeydown(event) {
-  if (event.isComposing || event.keyCode === 229 || screenIsOwned()) return;
+  if (event.isComposing || event.keyCode === 229 || exclusiveSurfaceActive()) return;
   const chips = strip.value?.chips || [];
   if (inStrip.value && !chips.length) inStrip.value = false;
   if (inStrip.value && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
@@ -1101,7 +1098,7 @@ function isShown(element) {
 
 function onGlobalKeydown(event) {
   // With voice on the field is hidden: the shortcut does not focus it.
-  if (event.defaultPrevented || event.isComposing || voiceOn.value || screenIsOwned() || !input.value?.getClientRects().length) return;
+  if (event.defaultPrevented || event.isComposing || voiceOn.value || exclusiveSurfaceActive() || !input.value?.getClientRects().length) return;
   // An open modal dialog, or focus inside any dialog (the guide), keeps its
   // keys: the shortcut does not pull focus out of it. A modal counts only
   // while it is shown: one kept in a hidden container is closed.
@@ -1128,7 +1125,7 @@ onBeforeUnmount(() => {
 
 /** The mic button; pressing it supersedes a plan still running. */
 function onMic(stopRunning = false) {
-  if (screenIsOwned()) return;
+  if (exclusiveSurfaceActive()) return;
   if (stopRunning) {
     supersede();
     busy.value = false;

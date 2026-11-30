@@ -34,6 +34,8 @@ export function createState({ services }) {
   state._markersShown = false;
   /** Whether the icon sets can draw views of the vehicles' models. */
   state._views = false;
+  /** Whether the icons grow to their vehicles' true size zoomed in. */
+  state._trueSize = false;
   state._visible = new Set();
   state._visibilityTimer = null;
   state._maintenanceTimer = null;
@@ -43,7 +45,6 @@ export function createState({ services }) {
   state._enabled = false;
   state._generation = 0;
 
-  state._cameraChangedAttached = false;
   /** Removes the camera port listener; null when not listening. */
   state._cameraChangedOff = null;
   /** Removes the one-shot look after the camera listener's first tick. */

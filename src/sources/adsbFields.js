@@ -1,3 +1,25 @@
+/** OpenSky's integer aircraft category (state vector index 17) → ADS-B emitter category. */
+export const OPENSKY_EMITTER_CATEGORY = Object.freeze({
+  2: 'A1',
+  3: 'A2',
+  4: 'A3',
+  5: 'A4',
+  6: 'A5',
+  7: 'A6',
+  8: 'A7',
+  9: 'B1',
+  10: 'B2',
+  11: 'B3',
+  12: 'B4',
+  14: 'B6',
+  15: 'B7',
+  16: 'C1',
+  17: 'C2',
+  18: 'C3',
+  19: 'C4',
+  20: 'C5',
+});
+
 /** A readsb rate field: a finite JSON number, else null. */
 function rateField(value) {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;

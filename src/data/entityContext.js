@@ -22,6 +22,7 @@ import { vesselCategory } from './vesselTypes.js';
 import { fireDetectionKey } from './firmsLabels.js';
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
 import { horizonFrom } from '../geo/horizon.js';
+import { KNOT_MPS } from './units.js';
 
 /**
  * One way to read any thing on the map, whichever layer holds it.
@@ -419,7 +420,7 @@ export function entityKind(layerId, record) {
 }
 
 /** Latitude and longitude of a record, whichever names it uses. */
-export function recordPosition(record) {
+function recordPosition(record) {
   const lat = finite(record?.lat ?? record?.latitude);
   const lon = finite(record?.lon ?? record?.longitude);
   return lat === null || lon === null ? null : { lat, lon };
@@ -1095,14 +1096,6 @@ function storeRecord(identity, { exact = false } = {}) {
   return null;
 }
 
-/**
- * The card for one item.
- * @param {object} dataManager
- * @param {{layerId: string, id?: string, label?: string, lat?: number|null, lon?: number|null, record?: object}} identity
- * @param {object} [options]
- * @param {number} [options.nowMs]
- * @returns {object|null} `{key, layerId, layerName, kind, icon, moving, title, lat, lon, facts, observedAgeMs, links, source}`
- */
 /** What a transponder code means when it is one of the emergency codes. */
 const EMERGENCY_SQUAWKS = Object.freeze({
   7500: msg('Hijack (squawk 7500)'),
@@ -1144,17 +1137,6 @@ function warningEntries(record) {
   return found;
 }
 
-/**
- * Warnings a record carries, most serious first: an aircraft emergency or
- * emergency squawk, a tsunami flag, or a layer's own alert text. These lead
- * the card, ahead of any facts.
- * @param {?object} record
- * @returns {string[]} In English; cards and alerts also carry their words.
- */
-export function recordWarnings(record) {
-  return warningEntries(record).map((entry) => entry.value);
-}
-
 /** What a routine transponder code says, for the codes with a meaning. */
 const SQUAWK_MEANINGS = Object.freeze({
   1200: msg('VFR, no flight plan'),
@@ -1189,7 +1171,7 @@ export function aircraftInsights(record, { nowMs = Date.now() } = {}) {
   const climbMps = finite(record.verticalRateMps);
   const speedMps = finite(
     record.speedMps ??
-      (finite(record.speedKts) !== null ? record.speedKts * 0.514444 : null),
+      (finite(record.speedKts) !== null ? record.speedKts * KNOT_MPS : null),
   );
   if (record.onGround === true)
     out.push({
@@ -1279,6 +1261,14 @@ function cardPhoto(dataManager, layerId, record) {
   };
 }
 
+/**
+ * The card for one item.
+ * @param {object} dataManager
+ * @param {{layerId: string, id?: string, label?: string, lat?: number|null, lon?: number|null, record?: object}} identity
+ * @param {object} [options]
+ * @param {number} [options.nowMs]
+ * @returns {object|null} The card, or null without a layerId.
+ */
 export function describeEntity(
   dataManager,
   identity,
@@ -1424,7 +1414,7 @@ export function describeEntity(
     heading: finite(record?.heading ?? record?.course),
     speedMps: finite(
       record?.speedMps ??
-        (finite(record?.speedKts) !== null ? record.speedKts * 0.514444 : null),
+        (finite(record?.speedKts) !== null ? record.speedKts * KNOT_MPS : null),
     ),
     route:
       text(record?.routeOrigin) || text(record?.routeDestination)
@@ -2007,7 +1997,7 @@ export function layerBreakdown(dataManager, layerId, { rect = null } = {}) {
  * @param {string} [layerLabel]
  * @returns {boolean}
  */
-export function recordMatches(record, needle, layerLabel = '') {
+function recordMatches(record, needle, layerLabel = '') {
   if (!needle) return true;
   if (text(layerLabel).toLowerCase().includes(needle)) return true;
   for (const value of Object.values(record || {})) {

@@ -156,7 +156,7 @@ test('style, allocation and model choices keep their ids and data attributes', a
     $('models3d-mode-proximity').getAttribute('aria-checked'),
     'true',
   );
-  store.publishModels3d({ pressed: true, mode: 'all', rowVisible: true });
+  store.publishModels3d({ pressed: true, mode: 'all' });
   await nextTick();
   assert.equal($('models3d-mode-all').getAttribute('aria-checked'), 'true');
   assert.ok($('models3d-mode-all').classList.contains('active'));

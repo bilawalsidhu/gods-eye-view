@@ -19,7 +19,7 @@ import {
   applyDisplayCourse,
   playbackMoving,
   syncPlayback,
-} from './movement.js';
+} from '../../data/transitMovement.js';
 import {
   SELECTED_ICON_PX,
   haloFrame,
@@ -32,7 +32,6 @@ import {
   transitStyleProfile,
 } from '../../data/transitPresetStyle.js';
 import {
-  CAMERA_PERCENTAGE_CHANGED,
   MARKER_PIXEL_SIZE,
   ROTATION_REFRESH_MS,
   VISIBILITY_REFRESH_MS,
@@ -46,10 +45,12 @@ import {
   transitModelSpec,
 } from '../../data/fleetModels.js';
 import { createFleetModelLayer } from '../../data/fleetModelInstances.js';
-import { MODEL_DISSOLVE_SHAPE_CHANGE_MS } from '../../data/iconTrueSize.js';
 import { groundVehiclePartState } from '../../data/modelPartDrivers.js';
+import { CAMERA_PERCENTAGE_CHANGED } from '../../data/transitPolicy.js';
 import {
   registerTransitViews,
+  setTransitModelHandoff,
+  transitViewQuadDiameterM,
   transitViewRef,
 } from '../../data/transitViews.js';
 
@@ -123,27 +124,29 @@ export function createRendering({ state, services, parts }) {
   function createMarkers(viewer) {
     destroyMarkers(viewer);
     const draw = drawOf(viewer);
-    const drawOrder = (layerId) =>
-      services.sprites?.spriteDrawOrder?.(layerId) ?? 0;
     state._stillIcons = draw.icons({
       id: `transit:${instance}:still`,
       blend: 'translucent',
       show: false,
-      drawOrder: drawOrder('transit'),
+      drawOrder: services.sprites.spriteDrawOrder('transit'),
     });
     state._movingIcons = draw.icons({
       id: `transit:${instance}:moving`,
       blend: 'translucent',
       show: false,
-      drawOrder: drawOrder('transit-motion'),
+      drawOrder: services.sprites.spriteDrawOrder('transit-motion'),
     });
     // On a renderer that draws view sheets a vehicle with a course is the
     // view of its model from where the eye is, not the flat glyph.
+    const capabilities = rendererOf(viewer)?.capabilities ?? null;
     state._views = registerTransitViews(
       draw,
-      rendererOf(viewer)?.capabilities ?? null,
+      capabilities,
       services.fleet?.resolveAsset,
     );
+    // Zoomed in, a vehicle's icon grows to its true size, as an aircraft's
+    // does, 3D models on or off.
+    state._trueSize = capabilities?.has?.('iconTrueSize') === true;
     // Emptied, they are drawn now: in the scene at once.
     state._stillIcons.set([]);
     state._movingIcons.set([]);
@@ -193,16 +196,6 @@ export function createRendering({ state, services, parts }) {
   function setIds() {
     return [state._stillIcons?.id, state._movingIcons?.id, modelSetId()].filter(
       Boolean,
-    );
-  }
-
-  /** Whether `setId` is one of this layer's sets. */
-  function ownsSet(setId) {
-    return (
-      typeof setId === 'string' &&
-      (setId === state._stillIcons?.id ||
-        setId === state._movingIcons?.id ||
-        setId === modelSetId())
     );
   }
 
@@ -266,6 +259,8 @@ export function createRendering({ state, services, parts }) {
       item.rotation = marker.rotation;
     }
     item.show = marker.show;
+    if (marker.trueSizeM > 0) item.trueSizeM = marker.trueSizeM;
+    else delete item.trueSizeM;
     if (entry.dissolve) item.dissolve = entry.dissolve;
     else delete item.dissolve;
     return item;
@@ -459,7 +454,7 @@ export function createRendering({ state, services, parts }) {
         flatTerrain = flat;
         // Floors read under the last answer are read again under this one,
         // in a fresh cycle (which replaces the one pending).
-        if (state._enabled) parts.height.anchorFloors?.();
+        if (state._enabled) parts.height.anchorFloors();
       },
       () => {
         // Asked again at the next read.
@@ -692,9 +687,15 @@ export function createRendering({ state, services, parts }) {
         heading,
       },
     );
-    const view = viewOfVehicle(entry, heading, glyph);
+    const model = modelOfVehicle(entry, heading);
+    const view =
+      state._views && model ? transitViewRef(model.model, glyph) : null;
     marker.view = view !== null;
     marker.image = view ?? glyph;
+    marker.trueSizeM =
+      state._trueSize && model
+        ? transitViewQuadDiameterM(model.model, model.length)
+        : 0;
     marker.width = px;
     marker.height = px;
     if (entry.detectContact) {
@@ -709,24 +710,22 @@ export function createRendering({ state, services, parts }) {
   }
 
   /**
-   * The view a vehicle draws on a renderer that draws view sheets: its fleet
-   * model's (the one it is drawn as up close), pointed along its course with
-   * its glyph to fall back on. Null without a course (a view has a front),
-   * for a vehicle of no known mode, before the fleet set has loaded, and for
-   * a model the sheet lacks: the vehicle keeps its glyph.
+   * The fleet model a vehicle's icon draws the view of and grows to the true
+   * size of (the one it is drawn as up close), `{model, length}`. Null
+   * without a course (a view has a front, and a glyph without one is a round
+   * badge), for a vehicle of no known mode and before the fleet set has
+   * loaded: the vehicle keeps its glyph at its icon size.
    * @param {object} entry
    * @param {boolean} heading Whether the vehicle has a course.
-   * @param {string} glyph Its glyph, pointed.
-   * @returns {object|null}
+   * @returns {{model: string, length: number}|null}
    */
-  function viewOfVehicle(entry, heading, glyph) {
-    const set = state._views ? fleetModelSet() : null;
+  function modelOfVehicle(entry, heading) {
+    const set = state._views || state._trueSize ? fleetModelSet() : null;
     if (!set || !heading || entry.mode === 'unknown') return null;
-    const { model } = resolveTransit(set.types, {
+    return resolveTransit(set.types, {
       routeType: entry.routeType,
       mode: entry.mode,
     });
-    return transitViewRef(model, glyph);
   }
 
   /** Swap between the pointed and the neutral glyph when a course appears or is lost. */
@@ -740,7 +739,7 @@ export function createRendering({ state, services, parts }) {
    * view (until then it drew its glyph): one pass over the fleet.
    */
   function restyleForViews() {
-    if (!state._views || !state._stillIcons) return;
+    if (!(state._views || state._trueSize) || !state._stillIcons) return;
     for (const entry of state._vehicles.values()) applySpriteStyle(entry);
     flushMarkers();
     governorRequestRender('transit-views');
@@ -788,20 +787,6 @@ export function createRendering({ state, services, parts }) {
     flushMarkers();
     parts.trails.style();
     governorRequestRender('transit-style');
-  }
-
-  /**
-   * The screen rotation that points a marker along `course`, projected
-   * exactly through the query port (see `perspectiveCourseRotation`).
-   */
-  function courseRotation(query, pose, position, course, previous) {
-    return perspectiveCourseRotation(
-      query.project,
-      pose,
-      position,
-      course,
-      previous,
-    );
   }
 
   /**
@@ -870,8 +855,8 @@ export function createRendering({ state, services, parts }) {
       // camera-basis helper aircraft use is orthographic — fine at altitude,
       // and wrong by twenty-odd degrees for a street-level contact away from
       // the centre of an obliquely pitched view, which is most of them.
-      const rotation = courseRotation(
-        query,
+      const rotation = perspectiveCourseRotation(
+        query.project,
         pose,
         position,
         course,
@@ -968,8 +953,8 @@ export function createRendering({ state, services, parts }) {
           : null;
       const query = pose?.position ? findQuery(state._viewer) : null;
       const rotation = query
-        ? courseRotation(
-            query,
+        ? perspectiveCourseRotation(
+            query.project,
             pose,
             marker.position,
             selected.courseDeg,
@@ -999,7 +984,7 @@ export function createRendering({ state, services, parts }) {
   let modelItems = new Map();
   let spareItems = new Map();
   /** The lift icons are drawn with above the floor; a model stands on the floor. */
-  const groundLiftM = services.ground?.GROUND_FLOOR_LIFT_M || 0;
+  const groundLiftM = services.ground.GROUND_FLOOR_LIFT_M;
 
   /** Load the fleet set and create the layer's models (on enable). */
   function startModels() {
@@ -1101,20 +1086,9 @@ export function createRendering({ state, services, parts }) {
       }
       item.position = entry.marker.position;
       item.headingDeg = Number.isFinite(entry.courseDeg) ? entry.courseDeg : 0;
-      // Angular handoff from the round badge: base eligibility on width-clamped
-      // size (`min(length, 6 * beam)`) so long subway trains wait until their
-      // hull is ~4 px wide (~660 m) instead of swapping to a 0.5 px hairline at
-      // 5 km, while keeping the badge fixed-size and models strictly 1.0x.
-      const lengthM = item.spec?.length > 0 ? item.spec.length : 0;
-      const beamM = item.spec?.beam > 0 ? item.spec.beam : 0;
-      item.trueSizeM =
-        lengthM > 0 ? (beamM > 0 ? Math.min(lengthM, 6 * beamM) : lengthM) : 0;
-      item.symPx = MARKER_PIXEL_SIZE;
-      item.addPx = 24;
-      item.keepPx = 19;
-      item.prewarmPx = 14;
-      item.matchSpriteScale = false;
-      item.dissolveMs = MODEL_DISSOLVE_SHAPE_CHANGE_MS;
+      // The icon's drawn size: the preset's scale and halo frame included,
+      // so the model matches the sprite it dissolves from.
+      setTransitModelHandoff(item, entry.marker.trueSizeM, entry.marker.width);
       // A vehicle a first-person view rides draws no model: the camera is
       // inside it (cockpitSubject.js).
       item.show =
@@ -1313,8 +1287,7 @@ export function createRendering({ state, services, parts }) {
   }
 
   /** Grow the selected glyph (or shrink it back) through the one styling path. */
-  function paintSelected(entry, selected) {
-    void selected; // decided from state._selectedKey, which the caller has set
+  function paintSelected(entry) {
     applySpriteStyle(entry);
     flushMarkers();
   }
@@ -1325,7 +1298,6 @@ export function createRendering({ state, services, parts }) {
     clearMarkers,
     destroyMarkers,
     setIds,
-    ownsSet,
     setNameOf,
     markerShown,
     markDirty,
@@ -1345,7 +1317,6 @@ export function createRendering({ state, services, parts }) {
     cancelWake,
     schedulePlayback,
     placeSample,
-    cartesianFor,
     refreshEndpoints,
     refreshVisibility,
     vehicleInView,
@@ -1357,6 +1328,8 @@ export function createRendering({ state, services, parts }) {
     onPreRender,
     syncRenderHold,
     startModels,
+    /** The model item a vehicle is drawn with this frame, if any (tests). */
+    _modelItemForTest: (key) => modelItems.get(key) ?? null,
     stopModels,
   };
 }

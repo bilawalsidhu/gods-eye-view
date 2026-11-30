@@ -11,7 +11,8 @@ test('ambient cards of prefix-only contacts name their kind', async () => {
     observation('111244100', { type: '' }),
     observation('002442234', { type: '' }),
   ]);
-  const ambient = (id) => layer.buildVesselCard(record(id)).details;
+  const ambient = (id) =>
+    layer.testing.parts.cards.buildVesselCard(record(id)).details;
   assert.deepEqual(ambient('974123456'), ['DISTRESS BEACON · EPIRB']);
   assert.deepEqual(ambient('002442234'), ['COAST STATION']);
   assert.match(ambient('111244100')[0] ?? '', /^SAR AIRCRAFT · .*KT · 180°$/);
@@ -21,9 +22,10 @@ test('an explicit station type keeps its own text on its ambient card', async ()
   const { layer, record } = await setupVesselLayer([
     observation('366999004', { type: 'Manned VTS', speedMps: 0 }),
   ]);
-  assert.deepEqual(layer.buildVesselCard(record('366999004')).details, [
-    'MANNED VTS',
-  ]);
+  assert.deepEqual(
+    layer.testing.parts.cards.buildVesselCard(record('366999004')).details,
+    ['MANNED VTS'],
+  );
 });
 
 // A distress beacon whose type text says "Unknown" or names a ship still reads
@@ -34,7 +36,8 @@ for (const type of ['Unknown', 'Cargo'])
       observation('974123457', { type }),
     ]);
     assert.equal(
-      layer.buildSelectedVesselCard(record('974123457')).details[0],
+      layer.testing.parts.cards.buildSelectedVesselCard(record('974123457'))
+        .details[0],
       'DISTRESS BEACON · EPIRB',
     );
     assert.equal(layer.selectById('974123457'), true);
@@ -49,7 +52,8 @@ test('a beacon whose type text is EPIRB keeps it', async () => {
     observation('974123459', { type: 'EPIRB' }),
   ]);
   assert.equal(
-    layer.buildSelectedVesselCard(record('974123459')).details[0],
+    layer.testing.parts.cards.buildSelectedVesselCard(record('974123459'))
+      .details[0],
     'EPIRB',
   );
 });
@@ -61,7 +65,8 @@ test('the HUD names an AIS-SART in full', async () => {
   ]);
   assert.equal(layer.selectById('970123456'), true);
   assert.match(
-    layer.buildSelectedVesselCard(record('970123456')).details[0],
+    layer.testing.parts.cards.buildSelectedVesselCard(record('970123456'))
+      .details[0],
     /AIS-SART/,
   );
   assert.match(

@@ -44,14 +44,17 @@ import {
 import { cssMetersPerPixel, iconDrawnPx } from './iconTrueSize.js';
 import { aircraftRecedeSpec } from './aircraftRecession.js';
 import { TIMELINE_UNSEEN_MS } from '../time/timelineFixes.js';
+import { fleetColor } from './fleetModelDraw.js';
+import { placeAircraftAt } from '../layers/flights/placed.js';
+import { fnv1a } from './fnv1a.js';
 
 /** Raster size of the cockpit contact pip (cockpitContactDot.js draws 16 px). */
 const COCKPIT_DOT_PX = 16;
 /** The lifted point a horizon test judges, rewritten per contact per frame. */
 const _horizonScratch = new Vec3();
-/** Fleet glyphs keep the established close-range 3× scale. */
 /** A contact icon's size before its scale, CSS px. */
 const FLEET_ICON_SIZE_PX = 20;
+/** Fleet glyphs' scale by camera distance: 3× close in, 0.5× at globe range. */
 const NORMAL_SCALE_BY_DISTANCE = Object.freeze({
   near: 1000,
   nearValue: 3.0,
@@ -111,12 +114,6 @@ function cockpitDotImage() {
     `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 ${px} ${px}"><image width="${px}" height="${px}" href="${png}"/></svg>`,
   )}`;
   return cockpitDot;
-}
-
-/** A colour as the draw contract's `[r, g, b, a]`, from `{red, green, blue, alpha}`. */
-function rgba(color) {
-  if (!color || typeof color === 'string' || Array.isArray(color)) return color;
-  return [color.red, color.green, color.blue, color.alpha ?? 1];
 }
 
 /** Whether two plain values are the same, nested ones included. */
@@ -446,17 +443,7 @@ const PLACED_NEAR_M = 300_000;
  * (contacts first planned in the same pass would otherwise stay in step).
  */
 export function placedPlanSpread(id) {
-  let hash = 2166136261;
-  for (let i = 0; i < id.length; i++) {
-    hash ^= id.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return 0.5 + ((hash >>> 0) % 1024) / 1024;
-}
-
-/** A display delay that never changes (ms). */
-function fixedDelay(ms) {
-  return { currentMs: ms, step: () => ms };
+  return 0.5 + (fnv1a(id) % 1024) / 1024;
 }
 
 /**
@@ -476,13 +463,13 @@ function fixedDelay(ms) {
  *
  * @param {object} options
  * @param {object} options.state The layer's mutable state.
- * @param {object} options.services The layer's services (`focus`).
+ * @param {object} options.services The layer's services: `focus`, and an
+ *   optional `placement` (a host placement read through `placeAircraftAt`).
  * @param {object} options.parts The layer's parts (`motion`, `rendering`).
  * @param {string} options.layerId Pick and focus owner id.
- * @param {{currentMs: number, step: (nowMs: number) => number}} [options.displayDelay]
+ * @param {{currentMs: number, step: (nowMs: number) => number}} options.displayDelay
  *   How far behind real time contacts draw (`data/displayDelay`), stepped
  *   once a frame; the renderer's motion clock follows it.
- * @param {number} [options.renderDelaySec] A fixed delay instead.
  * @param {() => boolean} [options.followsClock] True while the layer follows
  *   the world clock: contacts draw at the world's time (`state.now()`, the
  *   scene's time) with no delay.
@@ -497,12 +484,6 @@ function fixedDelay(ms) {
  * @param {(icao24: string) => void} [options.afterSettle] Runs after it.
  * @param {(icao24: string) => void} [options.onForget] Drops the layer's own
  *   per-contact state when a contact goes.
- * @param {((icao24: string, wallMs: number, info: object|undefined,
- *   history: object[], out: {x: number, y: number, z: number}) =>
- *   {courseDeg: number, speedMps: number}|null)|null} [options.placeAt]
- *   Where a host-supplied placement draws a live contact at a wall time,
- *   written into `out` (`placeAircraftAt`), or null when it does not place
- *   it; none without a placement.
  * @param {(url: string) => string} [options.resolveAsset] The layer's asset
  *   URL resolver, for the aircraft view sheet's image.
  */
@@ -511,8 +492,7 @@ export function createAircraftIcons({
   services,
   parts,
   layerId,
-  renderDelaySec = 0,
-  displayDelay = fixedDelay(renderDelaySec * 1000),
+  displayDelay,
   followsClock = () => false,
   staleAlpha = 0.45,
   courseMaxDps,
@@ -521,10 +501,15 @@ export function createAircraftIcons({
   beforeSettle = () => {},
   afterSettle = () => {},
   onForget = () => {},
-  placeAt = null,
   resolveAsset = (url) => url,
 }) {
   const { focusPassIsNeeded } = services.focus;
+  const placement = services.placement ?? null;
+  // A live contact's placed position at a wall time, or null.
+  const placeAt = placement
+    ? (icao24, wallMs, info, history, out) =>
+        placeAircraftAt(placement, icao24, wallMs, info, history, out)
+    : null;
   // The near-image switch the rows were last written with (CSS px).
   let switchPx = nearImageSwitchPx(1);
   /** Whether the renderer draws icons along their course from the aircraft
@@ -1157,7 +1142,9 @@ export function createAircraftIcons({
     const size = [FLEET_ICON_SIZE_PX, FLEET_ICON_SIZE_PX];
     const view = views ? aircraftViewRef(kind, frame) : null;
     const trueSizeM = trueSize
-      ? aircraftViewQuadDiameterM(kind, rendering._modelSpec?.(info))
+      ? aircraftViewQuadDiameterM(kind, rendering._modelSpec?.(info), {
+          view: view != null,
+        })
       : 0;
     return {
       image: view ?? aircraftIcon(kind, FLEET_ICON_PX, frame),
@@ -1183,12 +1170,14 @@ export function createAircraftIcons({
   function _fleetTintToModel(
     icao24,
     info = state.records.data.get(icao24),
-    spriteColor = rgba(parts.rendering._fleetBillboardColor(icao24, info)),
+    spriteColor = fleetColor(
+      parts.rendering._fleetBillboardColor(icao24, info),
+    ),
     trueSizeM = _fleetLook(icao24, info).trueSizeM ?? 0,
   ) {
     if (!trueSize || !(trueSizeM > 0) || state._irBoost) return false;
     if (!Array.isArray(spriteColor) || isWhiteRgb(spriteColor)) return false;
-    const modelColor = rgba(parts.rendering._modelColor?.(icao24));
+    const modelColor = fleetColor(parts.rendering._modelColor?.(icao24));
     return isWhiteRgb(modelColor);
   }
 
@@ -1280,13 +1269,13 @@ export function createAircraftIcons({
           size: [cockpitContactSizePx, cockpitContactSizePx],
           scale: 1,
           scaleByDistance: COCKPIT_SCALE_BY_DISTANCE,
-          color: rgba(rendering._cockpitContactColor(icao24, info)),
+          color: fleetColor(rendering._cockpitContactColor(icao24, info)),
           rotationMode: 'screen',
           ...(trueSize ? { trueSizeM: 0, tintToModel: false } : {}),
         }
       : {
           ..._fleetLook(icao24, info, heliFrame),
-          color: rgba(rendering._fleetBillboardColor(icao24, info)),
+          color: fleetColor(rendering._fleetBillboardColor(icao24, info)),
           rotationMode: 'course',
         };
     if (!cockpitDot && trueSize) {

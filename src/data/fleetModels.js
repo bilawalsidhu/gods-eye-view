@@ -25,6 +25,7 @@ import { classifyAircraft } from './aircraftClass.js';
 import { readPartTable } from '../render/modelParts.js';
 import { FLEET_TRAIL_ANCHORS } from './fleetTrailAnchors.js';
 import { isPlatformAid, nonVesselKind } from './vesselTypes.js';
+import { OPENSKY_EMITTER_CATEGORY } from '../sources/adsbFields.js';
 
 /** Where the model set is served, relative to the application base. */
 export const FLEET_MODEL_BASE = '/models/fleet/';
@@ -51,28 +52,6 @@ export const CLASS_MODELS = Object.freeze({
   bizjet: 'c56x',
   uav: 'mq9',
   station: 'radio_mast',
-});
-
-/** OpenSky's integer aircraft category (state vector index 17) → ADS-B emitter category. */
-const OPENSKY_EMITTER_CATEGORY = Object.freeze({
-  2: 'A1',
-  3: 'A2',
-  4: 'A3',
-  5: 'A4',
-  6: 'A5',
-  7: 'A6',
-  8: 'A7',
-  9: 'B1',
-  10: 'B2',
-  11: 'B3',
-  12: 'B4',
-  14: 'B6',
-  15: 'B7',
-  16: 'C1',
-  17: 'C2',
-  18: 'C3',
-  19: 'C4',
-  20: 'C5',
 });
 
 /** A text vessel type (as some AIS sources name it) → a representative AIS ship-type code. */
@@ -527,35 +506,6 @@ export function transitModelSpec(set, vehicle) {
     model: set.types.transit.default[0],
     length: set.types.transit.default[1],
   }));
-}
-
-/**
- * Every model the type map names, defaults and fallbacks included.
- * @param {object} types Parsed `types.json`.
- * @returns {Set<string>}
- */
-export function namedFleetModels(types) {
-  const pairs = (map) => Object.values(map).map(([model]) => model);
-  const transit = types.transit;
-  return new Set([
-    ...pairs(types.aircraft),
-    ...pairs(types.helicopters),
-    ...pairs(types.categories),
-    ...Object.values(types.aircraft_callsign ?? {}).flatMap((rules) =>
-      rules.map((rule) => rule.model),
-    ),
-    ...types.vessels.flatMap((group) => group.rules.map((rule) => rule.model)),
-    types.default_aircraft[0],
-    types.default_vessel,
-    ...pairs(transit.modes),
-    ...pairs(transit.route_types),
-    ...Object.values(transit.rail).flatMap(pairs),
-    transit.default[0],
-    ...Object.keys(transit.elevation),
-    ...Object.values(CLASS_MODELS),
-    ...AID_MODELS.map(([, model]) => model),
-    DEFAULT_AID_MODEL,
-  ]);
 }
 
 /** Each loaded set's part tables by model name (null for a model without one). */

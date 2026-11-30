@@ -43,38 +43,38 @@
   "imaging": {
    "first": 452,
    "spanM": 12.0,
-   "radiusM": 1.762,
-   "renderRadiusM": 2.03
+   "radiusM": 4.981,
+   "renderRadiusM": 4.981
   },
   "telecom": {
    "first": 678,
    "spanM": 40.0,
-   "radiusM": 4.788,
-   "renderRadiusM": 4.975
+   "radiusM": 15.8,
+   "renderRadiusM": 16.343
   },
   "starlink": {
    "first": 904,
    "spanM": 30.0,
-   "radiusM": 6.249,
-   "renderRadiusM": 6.321
+   "radiusM": 14.298,
+   "renderRadiusM": 14.299
   },
   "probes": {
    "first": 1130,
    "spanM": 3.0,
-   "radiusM": 2.446,
-   "renderRadiusM": 2.758
+   "radiusM": 6.15,
+   "renderRadiusM": 6.526
   },
   "debrisRB": {
    "first": 1356,
    "spanM": 12.0,
-   "radiusM": 2.038,
-   "renderRadiusM": 2.059
+   "radiusM": 4.664,
+   "renderRadiusM": 5.025
   },
   "debrisFrag": {
    "first": 1582,
    "spanM": 1.0,
-   "radiusM": 1.109,
-   "renderRadiusM": 1.234
+   "radiusM": 0.293,
+   "renderRadiusM": 0.334
   }
  }
 }

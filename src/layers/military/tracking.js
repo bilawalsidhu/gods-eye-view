@@ -65,6 +65,11 @@ import {
 } from '../../data/trailFloor.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
 import { entityRecord } from '../../data/entityRecords.js';
+import {
+  createTrackingRestore,
+  emitWindowEvent,
+} from '../../data/layerTracking.js';
+import { FOOT_M } from '../../data/units.js';
 import { isStationClass } from '../../data/aircraftClass.js';
 
 /**
@@ -118,23 +123,13 @@ export function createTracking({
     }
   }
 
-  function _emitAwarenessEvent(type, detail) {
-    if (
-      typeof window === 'undefined' ||
-      !window.dispatchEvent ||
-      typeof CustomEvent === 'undefined'
-    )
-      return;
-    window.dispatchEvent(new CustomEvent(type, { detail }));
-  }
-
   function _publishTrackedSelection(icao24, origin = 'programmatic') {
     const position = parts.icons._iconPosition(icao24, vec());
     const info = flightState.records.data.get(icao24);
     if (!position || !info) return false;
     if (flightState._trackedEntity)
       entityRecord(flightState._trackedEntity).selectionOrigin = origin;
-    _emitAwarenessEvent('gev:awareness-subject-selected', {
+    emitWindowEvent('gev:awareness-subject-selected', {
       layerId: 'military',
       id: icao24,
       label:
@@ -558,11 +553,10 @@ export function createTracking({
   }
 
   /**
-   * Field-test round 2 (2026-07-06): floors a trail-bound position IN THE AIR
-   * at the warm coarse ground cell — a pure LIFT (above-floor positions pass
-   * through untouched, unknown floors change nothing), so a low baro-only
-   * report never dives under the ground. A report on the ground stands on
-   * the floor instead (`insertTrailReport`).
+   * Lift a trail-bound position IN THE AIR to the warm coarse floor (never
+   * lowers; unknown floor: unchanged), so a low baro-only report never dives
+   * under the ground. A report on the ground stands on the floor instead
+   * (`insertTrailReport`).
    * @param {{x: number, y: number, z: number}} position - Owned ECEF position (mutated/replaced freely).
    * @returns {{x: number, y: number, z: number}} The same or a lifted position.
    */
@@ -742,11 +736,10 @@ export function createTracking({
       flightState._trailBodyCount,
     );
     if (!last) return [];
-    // Floor the head too (round 2): a grounded tracked contact's DR
-    // display height is the pre-datum default — the head ends on the floor
-    // under it, and is not drawn while that floor is unknown. The model
-    // envelope is measured against the FLOORED endpoint, which is the one
-    // actually drawn.
+    // Floor the head too: a grounded tracked contact's DR display height is the
+    // pre-datum default — the head ends on the floor under it, and is not drawn
+    // while that floor is unknown. The model envelope is measured against the
+    // FLOORED endpoint, which is the one actually drawn.
     // On the ground as at the time it is drawn, not as its newest report.
     const onGround = trailOnGroundAt(
       flightState._trailFixes,
@@ -819,7 +812,7 @@ export function createTracking({
     // Live head segment: last displayed body point → current dead-reckoned icon, drawn
     // again each frame before it draws, so it stays glued to the 12 Hz icon instead of
     // lagging ~1 s behind it. Only the head line is rebuilt; the body rebuilds on a real
-    // fix (poll cadence). Dimmed where occluded (round 4), geodesic as the body (round 8).
+    // fix (poll cadence). Dimmed where occluded, geodesic as the body.
     if (!flightState._trailHeadOff && flightState._viewer) {
       flightState._trailHeadOff =
         findFrame(flightState._viewer)?.on('preRender', _drawTrailHead) ?? null;
@@ -833,7 +826,7 @@ export function createTracking({
   }
 
   /**
-   * Fire-and-forget optional source history backfill (PRD F2). Every trace
+   * Fire-and-forget optional source history backfill. Every trace
    * point strictly older than the oldest seeded fix is spliced AHEAD of the
    * locally accumulated fine segment, each leg its own segment, capped at
    * TRAIL_MAX_POINTS (newest kept). Any failure (404/timeout/
@@ -894,11 +887,9 @@ export function createTracking({
     }
     if (!parsed.length) return;
 
-    // Field-test fix (WAKE01 trail-underground, 2026-07-06): a 'ground'
-    // point stands on the local floor (see data/trailFloor) — the old fixed
-    // 50 m sentinel rendered ~1.5 km underground at Kirtland AFB (field
-    // ~1590 m ellipsoidal), and sea level puts it under any inland field.
-    // A point with an altitude stands at it, never under the floor.
+    // A 'ground' point stands on the local floor (see data/trailFloor): a
+    // fixed height or sea level puts it under any inland field. A point with
+    // an altitude stands at it, never under the floor.
     const current = () =>
       token === flightState._trailBackfillToken &&
       icao24 === flightState._trackedIcao;
@@ -995,12 +986,9 @@ export function createTracking({
 
   /**
    * Stop tracking the current aircraft and clean up all tracking state.
-   * Hands the contact back to its icon, removes the tracked Entity, invalidates
-   * the per-frame DR cache, and RELEASES the camera IN PLACE — no flyTo
-   * (mirror of flights.js). Deselect used to fly an ~80 km pulled-back
-   * overview; the owner field-ruled that wrong (2026-07-02: "it randomly zooms
-   * way up and loses my context"). The camera stays at its current
-   * position/orientation, immediately free to orbit/zoom. Applies to every
+   * Hands the contact back to its icon, removes the tracked Entity,
+   * invalidates the per-frame DR cache, and RELEASES the camera IN PLACE — no
+   * flyTo. The camera is immediately free to orbit or zoom. Applies to every
    * deselect path: click-empty-space, Escape, aged-out plane, layer disable,
    * and voice stopTracking.
    *
@@ -1051,7 +1039,7 @@ export function createTracking({
       parts.icons._settleIcon(clearedIcao, { fromCourseDeg: trackedCourseDeg });
     parts.icons._applyIconPresentation(clearedIcao);
     clearTrackedSubjectContext('military');
-    _emitAwarenessEvent('gev:awareness-subject-cleared', {
+    emitWindowEvent('gev:awareness-subject-cleared', {
       layerId: 'military',
       id: clearedIcao,
       origin,
@@ -1064,24 +1052,18 @@ export function createTracking({
     releaseSelection('military', clearedIcao);
   }
 
-  function _applyPendingTrackingRestore() {
-    const pending = flightState._pendingTrackingRestore;
-    if (
-      !pending ||
-      pending.generation !== flightState._trackingIntentGeneration
-    )
-      return false;
-    if (!flightState._icons?.show || !flightState._icons.has(pending.id))
-      return false;
-    flightState._pendingTrackingRestore = null;
-    _trackFlight(pending.id, { origin: pending.origin });
-    return true;
-  }
-
-  function _cancelPendingTrackingRestore() {
-    flightState._trackingIntentGeneration += 1;
-    flightState._pendingTrackingRestore = null;
-  }
+  const {
+    apply: _applyPendingTrackingRestore,
+    cancel: _cancelPendingTrackingRestore,
+  } = createTrackingRestore({
+    state: flightState,
+    canApply: (pending) =>
+      flightState._icons?.show && flightState._icons.has(pending.id),
+    track: (pending) => {
+      _trackFlight(pending.id, { origin: pending.origin });
+      return true;
+    },
+  });
 
   /** Have the camera follow the tracked aircraft (an explicit follow). */
   function _followTracked() {
@@ -1254,7 +1236,7 @@ export function createTracking({
     const altM = info?.onGround
       ? 0
       : info?.altitudeFt
-        ? info.altitudeFt * 0.3048
+        ? info.altitudeFt * FOOT_M
         : 1500;
     const followRange = Math.min(Math.max(altM * 1.1 + 2500, 3000), 30000);
     const viewFrom = vec(0, -followRange * 0.8, followRange * 0.55);
@@ -1287,12 +1269,8 @@ export function createTracking({
     if (follow) _followTracked();
     else if (center) _centerTracked();
 
-    // Track-history trail (PRD F2): seed from local history + async backfill.
-    // Ground traffic draws NO trail — if the plane takes off while tracked, the
-    // ground→air transition in update() starts one.
-    // Round 2 (owner): grounded contacts get trails too — a landed-but-taxiing
-    // aircraft's history is retrievable on select. Trail positions are floored
-    // at the surface (_trailFloorPosition), so ground legs drape, never dive.
+    // Seed the trail from local history and an async backfill. Grounded contacts get
+    // trails too. `_trailFloorPosition` floors their positions so the ground leg drapes.
     _startTrail(icao24);
 
     const callsign =
@@ -1377,8 +1355,6 @@ export function createTracking({
       if (picked) {
         // Clicking the plane we're ALREADY tracking (its tracked billboard, its
         // 3D model, or any pick carrying its icao) — ignore, don't deselect.
-        // H1: the model used to have no pick id, so this fell through to
-        // "empty space" and deselected the very plane being tracked.
         // Its billboard and models are draw-set items keyed by icao, like its icons.
         // A second click on the selected plane follows it, as the card's
         // Follow does; a click on the followed plane keeps the follow
@@ -1413,7 +1389,7 @@ export function createTracking({
       // vessel, station, CCTV camera…) is not "empty space" — leave tracking
       // alone and let that layer handle it. resolvePickId String()-coerces the
       // heterogeneous pick ids (numeric NORAD ids, AIS record objects) so the
-      // registry predicates can recognize them (H2).
+      // registry predicates can recognize them.
       if (picked) {
         const pickedId = resolvePickId(picked);
         if (pickedId && isOwnedByOtherLayer('military', pickedId)) return;
@@ -1431,7 +1407,6 @@ export function createTracking({
     document.addEventListener('keydown', _onKeyDown);
   }
   return {
-    _emitAwarenessEvent,
     _publishTrackedSelection,
     _contextSubjectMetadata,
     _isExplicitTrackingOrigin,

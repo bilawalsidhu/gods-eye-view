@@ -1,7 +1,7 @@
 // Shared fixture for the vessel-layer tests: a real vessel layer over a
 // snapshot the test can replace, with spies on the HUD and the overlay host.
 import { createVesselLayer } from './index.js';
-import { createVesselIconBook } from './iconBook.js';
+import { createIconBook } from '../../render/motion/iconBook.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 
 const noop = () => {};
@@ -129,11 +129,10 @@ export async function setupVesselLayer(
       ...(meshFloor && { meshFloor }),
     },
   });
-  const icons = createVesselIconBook(drawSet);
+  const icons = createIconBook(drawSet);
   layer.testing._setVesselStateForTest({
     viewer,
     icons,
-    interactionKeyTarget: new EventTarget(),
     panel,
   });
   layer.testing._setAisRuntimeForTest({
@@ -141,12 +140,12 @@ export async function setupVesselLayer(
     setTimeout,
     clearTimeout,
   });
-  layer.testing._setVesselOverlayHostForTest({
+  layer.testing.vesselState._vesselOverlayHost = {
     setEntries: (id, entries) => log.entries.push(entries),
     setVisible: noop,
     clear: noop,
     clearSource: noop,
-  });
+  };
   await layer.update();
   /** Replace the snapshot with `next`, observed at `time`, and update. */
   const refresh = async (next, time) => {
@@ -158,7 +157,7 @@ export async function setupVesselLayer(
   // selected card only.
   const publishedCards = () => {
     log.entries.length = 0;
-    layer.testing._updateVesselCardsForTest([]);
+    layer.testing.parts.rendering.updateClusteredLabels([]);
     return (log.entries.at(-1) ?? []).map((entry) => entry.id);
   };
   const drawFrame = () => {
@@ -172,6 +171,7 @@ export async function setupVesselLayer(
     drawFrame,
     refresh,
     publishedCards,
-    record: (id) => layer.testing._vesselRecordForTest(id),
+    record: (id) =>
+      layer.testing.vesselState.state.records.byId.get(id) ?? null,
   };
 }

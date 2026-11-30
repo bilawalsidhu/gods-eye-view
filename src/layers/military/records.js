@@ -13,7 +13,8 @@ import {
   LANDED_MISSING_POLL_LIMIT,
   MISSING_POLL_LIMIT,
   TRACKED_RETENTION_MS,
-} from './recordPolicy.js';
+} from '../flights/recordPolicy.js';
+import { FOOT_M } from '../../data/units.js';
 
 /** Portable military aircraft metadata and bounded missing-poll retention. */
 export class MilitaryFlightRecords {
@@ -148,7 +149,7 @@ export class MilitaryFlightRecords {
     // takeoff.
     const onGround = aircraft.onGround;
     const altitudeFt =
-      aircraft.baroAltitudeM == null ? null : aircraft.baroAltitudeM / 0.3048;
+      aircraft.baroAltitudeM == null ? null : aircraft.baroAltitudeM / FOOT_M;
     const groundAltitudeM = onGround
       ? (aircraft.baroAltitudeM ??
         (prevMeta?.onGround === true ? prevMeta.groundAltitudeM : null) ??
