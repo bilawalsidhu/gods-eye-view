@@ -309,6 +309,8 @@
       "src/ui/satelliteSwath.js",
       "src/ui/contextEvents.js",
       "src/ui/layerSuggestions.js",
+      "src/ui/suggestionCoverage.js",
+      "src/ui/suggestionCoverage.json",
       "src/ui/useNow.js",
       "src/ui/views/panels/LocalConditions.vue",
       "src/ui/cctvEvents.js",

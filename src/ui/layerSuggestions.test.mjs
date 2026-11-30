@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { suggestLayers } from './layerSuggestions.js';
 
@@ -119,4 +120,33 @@ test('never more than three, never a layer whose key is missing or that has no r
     { globe: true },
   );
   assert.deepEqual(many, ['wind', 'satellites', 'flights']);
+});
+
+test('street suggestions use verified photo cells while city suggestions use camera coverage', () => {
+  const paris = { lat: 48.86, lon: 2.35 };
+  const camera = { lat: 33.321083, lon: 130.449028 };
+  const options = { grounded: true, city: true };
+  assert.deepEqual(
+    suggestLayers(ALL, { ...options, scaleKm: 2, center: paris }),
+    ['street-level', 'flights'],
+  );
+  assert.deepEqual(
+    suggestLayers(ALL, { ...options, scaleKm: 25, center: camera }),
+    ['flights', 'cctv', 'recent-imagery'],
+  );
+  assert.deepEqual(
+    suggestLayers(ALL, {
+      ...options,
+      scaleKm: 2,
+      center: { lat: 0, lon: -45 },
+    }),
+    ['flights'],
+  );
+});
+
+test('the bundled coverage matches its sources and stays under the gzip budget', () => {
+  execFileSync(process.execPath, [
+    'scripts/generate-suggestion-coverage.mjs',
+    '--check',
+  ]);
 });

@@ -1,12 +1,21 @@
+import coverage from './suggestionCoverage.json' with { type: 'json' };
+import { coverageCell } from './suggestionCoverage.js';
+
 /**
  * What to suggest on the globe, in a zoomed-in view, or on a place card.
  */
 const BY_VIEW = Object.freeze({
   globe: ['satellites', 'flights', 'ais-live-vessels'],
-  // These sources cover a grounded view without relying on a regional feed.
-  local: ['flights', 'satellites', 'recent-imagery'],
+  region: ['flights', 'satellites', 'recent-imagery'],
+  city: ['flights', 'cctv', 'recent-imagery'],
+  street: ['street-level', 'cctv', 'flights'],
   place: ['flights', 'ais-live-vessels', 'satellites'],
 });
+
+const STREET_SCALE_KM = 5;
+const worldwide = new Set(coverage.global);
+const cameras = new Set(coverage.cctv);
+const photos = new Set(coverage['street-level']);
 
 /** With a layer on, what goes with it. */
 const COMPANIONS = Object.freeze({
@@ -22,16 +31,29 @@ export const MAX_SUGGESTIONS = 3;
 /**
  * Up to `MAX_SUGGESTIONS` layer ids to suggest.
  * @param {object[]} rows The data manager's layer rows.
- * @param {{globe?: boolean, grounded?: boolean, place?: boolean}} [view]
+ * @param {{globe?: boolean, grounded?: boolean, place?: boolean, city?: boolean, scaleKm?: number, center?: {lat: number, lon: number}}} [view]
  *   A globe view, a grounded local view, or a place card.
  * @returns {string[]}
  */
 export function suggestLayers(
   rows,
-  { globe = false, grounded = false, place = false } = {},
+  {
+    globe = false,
+    grounded = false,
+    place = false,
+    city = false,
+    scaleKm,
+    center,
+  } = {},
 ) {
   const byId = new Map((rows || []).map((row) => [row.id, row]));
   const on = (rows || []).filter((row) => row.enabled).map((row) => row.id);
+  const localTier = city
+    ? scaleKm <= STREET_SCALE_KM
+      ? 'street'
+      : 'city'
+    : 'region';
+  const cell = coverageCell(center);
   const candidates = [
     ...on.flatMap((id) => COMPANIONS[id] || []),
     ...(place
@@ -39,7 +61,7 @@ export function suggestLayers(
       : globe
         ? BY_VIEW.globe
         : grounded && !on.length
-          ? BY_VIEW.local
+          ? BY_VIEW[localTier]
           : []),
   ];
   const picked = [];
@@ -50,6 +72,11 @@ export function suggestLayers(
       !row ||
       row.enabled ||
       picked.includes(id) ||
+      !(
+        worldwide.has(id) ||
+        (id === 'cctv' && cameras.has(cell)) ||
+        (id === 'street-level' && photos.has(cell))
+      ) ||
       row.showInTogglePanel === false ||
       row.stats?.keyRequired === true ||
       row.stats?.sourceUnavailable === true ||
