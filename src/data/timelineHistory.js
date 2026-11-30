@@ -75,7 +75,8 @@ function heldThrough(history, fixes) {
  * @param {number|null} baroM The record's barometric altitude.
  * @param {{renderAltitudeM: number, renderAltitudeInvented?: boolean, onGround?: boolean}} meta
  * @param {((lat: number, lon: number) => number)|null} geoidHeight
- * @returns {{heightM: number, invented: boolean}}
+ * @returns {{heightM: number, invented: boolean, ownHeight?: boolean}}
+ *   `ownHeight`: the height is the fix's own, not derived from the record's.
  */
 function timelineFixHeight(fix, baroM, meta, geoidHeight) {
   if (meta.onGround === true) {
@@ -85,6 +86,7 @@ function timelineFixHeight(fix, baroM, meta, geoidHeight) {
       return {
         heightM: fix.altitudeM + geoidHeight(fix.lat, fix.lon),
         invented: false,
+        ownHeight: true,
       };
     return { heightM: meta.renderAltitudeM, invented: true };
   }
@@ -152,7 +154,7 @@ export function mergeAircraftTimelineFixes(
       index + 1 < fixes.length
         ? courseBetween(fix, fixes[index + 1])
         : courseBetween(fixes[index - 1], fix);
-    const { heightM, invented } = timelineFixHeight(
+    const { heightM, invented, ownHeight } = timelineFixHeight(
       fix,
       baroM,
       meta,
@@ -171,6 +173,9 @@ export function mergeAircraftTimelineFixes(
     // The fix's own ground state, where it says: a trail stands a fix on the
     // ground on the floor, whatever the record is doing now.
     if (typeof fix.onGround === 'boolean') entry.onGround = fix.onGround;
+    // Placed at its own height, not from the record's: a lift of the
+    // record onto the floor leaves it where it is.
+    if (ownHeight) entry.ownHeight = true;
     return entry;
   });
   return mergeTimelineRuns(
@@ -224,7 +229,8 @@ export function historyUnseenAt(history, renderTime) {
  * Lift a grounded contact's history onto the floor: its newest fix to
  * `position`, or, when the history is its own fixes around the time
  * (`timeline` entries, the newest of them later than the time drawn), every
- * fix by the lift from `fromM` to `toM`, so it is not drawn rising to it.
+ * fix by the lift from `fromM` to `toM`, so it is not drawn rising to it;
+ * a fix in the air placed at its own height (`ownHeight`) stays where it is.
  * @param {object[]|undefined} history
  * @param {{x: number, y: number, z: number}} position The newest fix lifted (ECEF).
  * @param {number|null} fromM The height it was drawn at.
@@ -240,6 +246,8 @@ export function liftGroundedHistory(history, position, fromM, toM) {
     return;
   }
   for (const entry of history) {
+    // A fix in the air placed at its own height is not the record's to lift.
+    if (entry.ownHeight === true) continue;
     const carto = toCartographicRadians(entry.position);
     if (!carto) continue;
     copyInto(

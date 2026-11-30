@@ -109,7 +109,8 @@ function harness(kind) {
     services: svc,
     source: { label: 'Fixture aircraft' },
   });
-  flightState.now = () => T;
+  const clock = { nowMs: T };
+  flightState.now = () => clock.nowMs;
   flightState.timeline = { active: () => true };
   const viewer = {};
   bindRenderer(viewer, createStubRenderer());
@@ -165,7 +166,18 @@ function harness(kind) {
   });
   return {
     flightState,
+    clock,
+    /** A poll at T + `afterMs` that no longer has the aircraft. */
+    emptyPoll(afterMs) {
+      apply({
+        observedAtMs: T + afterMs,
+        atMs: T + afterMs,
+        complete: true,
+        records: [],
+      });
+    },
     tracking: parts.tracking,
+    parts,
     floorM: () => FIELD_M + groundFloor.GROUND_FLOOR_LIFT_M,
     warm: () => {
       terrain.floorM = FIELD_M;
@@ -285,6 +297,61 @@ for (const kind of Object.keys(LAYERS)) {
     assert.equal(ground.length, 2);
     for (const fix of ground)
       assert.ok(Math.abs(heightOf(fix) - h.floorM()) < 0.01);
+  });
+
+  test(`${kind}: the floor landing under a landed aircraft it no longer hears leaves its approach fixes at their own heights`, () => {
+    const h = harness(kind);
+    // The geoid has not loaded: the approach fixes stand at their
+    // barometric altitudes.
+    const approachM = [1_890, 1_790];
+    h.snapshot(
+      { onGround: true, baroAltitudeM: null },
+      fixesAlong(4, T, (i) =>
+        i < 2
+          ? { altitudeM: approachM[i], onGround: false }
+          : { altitudeM: null, onGround: true },
+      ),
+    );
+    const history = h.flightState._positionHistory.get(ID);
+    const approach = () =>
+      history
+        .filter((entry) => entry.onGround === false)
+        .map((entry) => Math.round(heightOf(entry)));
+    assert.deepEqual(approach(), approachM);
+    // The field's floor lands, and the next poll no longer has the
+    // aircraft: its grounded fixes are lifted onto the floor, the approach
+    // is not.
+    h.warm();
+    h.emptyPoll(30_000);
+    const ground = history.filter((entry) => entry.onGround === true);
+    assert.ok(ground.length >= 2);
+    for (const entry of ground)
+      assert.ok(heightOf(entry) >= FIELD_M, `${heightOf(entry)}`);
+    assert.deepEqual(approach(), approachM);
+  });
+
+  test(`${kind}: drawn on the approach after its touchdown report, the head ends where the aircraft is drawn, in the air`, () => {
+    const h = harness(kind);
+    h.warm();
+    h.flightState.records.geoidReady = true;
+    const approachM = [1_890, 1_790, 1_690];
+    h.snapshot(
+      { onGround: true, baroAltitudeM: null },
+      fixesAlong(4, T, (i) =>
+        i < 3
+          ? { altitudeM: approachM[i], onGround: false }
+          : { altitudeM: null, onGround: true },
+      ),
+    );
+    h.flightState._trackedIcao = ID;
+    h.tracking._startTrail(ID);
+    // The clock is back between the second and third approach fixes.
+    h.clock.nowMs = T - 30_000;
+    h.tracking._trailTick();
+    const head = h.tracking._trailHeadPositions();
+    assert.ok(head.length >= 2, `${head.length}`);
+    const endM = heightOf({ position: head[head.length - 1] });
+    assert.ok(endM > h.floorM() + 50, `endpoint on the ground: ${endM}`);
   });
 
   test(`${kind}: a fix batch across a take-off keeps the take-off roll on the ground`, () => {

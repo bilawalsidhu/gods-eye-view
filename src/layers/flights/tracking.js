@@ -65,6 +65,7 @@ import {
   liveTrailFloorBatch,
   refloorLiveTrail,
   trailHeadEnd,
+  trailOnGroundAt,
 } from '../../data/trailFloor.js';
 import { entityRecord } from '../../data/entityRecords.js';
 import { isStationClass } from '../../data/aircraftClass.js';
@@ -498,10 +499,16 @@ export function createTracking({
     if (!last) return [];
     // On the ground the head ends on the floor under the aircraft, and is
     // not drawn while that floor is unknown.
+    // On the ground as at the time it is drawn, not as its newest report.
     const end = trailHeadEnd(
       services.groundFloor,
       head,
-      flightState.records.data.get(flightState._trackedIcao)?.onGround === true,
+      trailOnGroundAt(
+        flightState._trailFixes,
+        flightState._trailBodyCount,
+        flightState.records.data.get(flightState._trackedIcao)?.onGround ===
+          true,
+      ),
     );
     if (!end) return [];
     return trailHeadLine(

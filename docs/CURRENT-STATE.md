@@ -2753,7 +2753,11 @@ the contact is drawn at (a geoid stand-in, 0 m, a barometric height or a neighbo
 cell's floor): while that floor is unknown the report is left out and the line breaks
 there, the poll asks the DEM for its cell again, and the report appears once the floor
 lands; a later mesh reading under it moves it there. The head of an aircraft on the
-ground ends on the floor under it and is not drawn while that floor is unknown. Live
+ground ends on the floor under it and is not drawn while that floor is unknown; whether
+it is on the ground is read off its reports at the time it is drawn (on the ground when
+the last report before then was, unless the next is in the air), not off its newest
+report, so an aircraft still drawn on the approach after a touchdown report keeps its
+head in the air. Live
 reports in the air are unchanged. The head joins the
 aircraft only within 150 km. Each trail keeps up to 2,000 reports, a full day of history
 at one fix per minute plus the live session; past that the oldest go first. The renderer
@@ -2914,7 +2918,9 @@ its height, so a batch across a touchdown or take-off keeps the approach and the
 in the air. While the record is on the ground its height is the ground's, so a fix in
 the air stands at its own barometric altitude plus the geoid, as an airborne report
 does, and a fix that does not say whether it was on the ground, or has no altitude,
-keeps no trail position (`src/data/timelineHistory.js`). The layer places each contact on its fixes at
+keeps no trail position (`src/data/timelineHistory.js`). A fix placed at its own height
+stays there when a quiet grounded aircraft is lifted onto a floor that lands later;
+only the fixes whose height comes from the record's move with it. The layer places each contact on its fixes at
 the clock's time, so a seek or a move back that stays within the fixes the
 loaded snapshots carry is no jump: nothing is cleared, play does not wait,
 and contacts move to the time smoothly. The snapshot at a step before the

@@ -61,6 +61,7 @@ import {
   liveTrailFloorBatch,
   refloorLiveTrail,
   trailHeadEnd,
+  trailOnGroundAt,
 } from '../../data/trailFloor.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
 import { entityRecord } from '../../data/entityRecords.js';
@@ -746,8 +747,12 @@ export function createTracking({
     // under it, and is not drawn while that floor is unknown. The model
     // envelope is measured against the FLOORED endpoint, which is the one
     // actually drawn.
-    const onGround =
-      flightState.records.data.get(flightState._trackedIcao)?.onGround === true;
+    // On the ground as at the time it is drawn, not as its newest report.
+    const onGround = trailOnGroundAt(
+      flightState._trailFixes,
+      flightState._trailBodyCount,
+      flightState.records.data.get(flightState._trackedIcao)?.onGround === true,
+    );
     const end = trailHeadEnd(
       services.groundFloor,
       clone(head),

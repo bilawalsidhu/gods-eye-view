@@ -662,3 +662,28 @@ export function refloorLiveTrail(floor, fixes, groundFloor, redraw) {
   if (placed && !redrawn) redraw();
   return placed || redrawn;
 }
+
+/** A trail fix's ground state: true, false, or undefined when it does not say. */
+function fixOnGround(fix) {
+  if (!fix) return undefined;
+  if (fix.ground) return true;
+  return typeof fix.onGround === 'boolean' ? fix.onGround : undefined;
+}
+
+/**
+ * Whether the aircraft is on the ground at the time it is drawn, read off
+ * the trail's reports around that time rather than its newest report: with a
+ * display delay, or a clock in the past, it can still be drawn on the
+ * approach after a report on the ground has come in. On the ground when the
+ * last report at or before that time was, unless the next one is in the air
+ * (it is taking off between them); when the reports do not say, as `now`.
+ * @param {object[]} fixes - The trail.
+ * @param {number} count - Its reports at or before the time drawn (`trailBodyCount`).
+ * @param {boolean} now - Whether the aircraft's newest report is on the ground.
+ * @returns {boolean}
+ */
+export function trailOnGroundAt(fixes, count, now) {
+  const last = fixOnGround(fixes[count - 1]);
+  if (last === undefined) return now;
+  return last && fixOnGround(fixes[count]) !== false;
+}
