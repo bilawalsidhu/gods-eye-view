@@ -1,5 +1,5 @@
 import { findDraw, findFrame } from '../../render/rendererOf.js';
-import { NO_IMAGERY_HOST } from '../weather/imageryHost.js';
+import { NO_IMAGERY_HOST } from '../../maps/imageryHost.js';
 import { msg } from '../../i18n/index.js';
 import { GRAVITY_COLORS } from './display.js';
 
