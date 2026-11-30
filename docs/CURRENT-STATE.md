@@ -2911,9 +2911,10 @@ own track from `spanMs` before the time to `spanMs` after it
 state from the fix itself, never from the record's state now: a fix on the ground
 stands on its own cell's floor (left out until that is known), one in the air keeps
 its height, so a batch across a touchdown or take-off keeps the approach and the climb
-in the air. While the record is on the ground, a fix that does not say, or one in the
-air whose height cannot be told from the record's barometric altitude, keeps no trail
-position. The layer places each contact on its fixes at
+in the air. While the record is on the ground its height is the ground's, so a fix in
+the air stands at its own barometric altitude plus the geoid, as an airborne report
+does, and a fix that does not say whether it was on the ground, or has no altitude,
+keeps no trail position (`src/data/timelineHistory.js`). The layer places each contact on its fixes at
 the clock's time, so a seek or a move back that stays within the fixes the
 loaded snapshots carry is no jump: nothing is cleared, play does not wait,
 and contacts move to the time smoothly. The snapshot at a step before the

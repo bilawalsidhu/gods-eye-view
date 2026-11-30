@@ -46,6 +46,8 @@ const T = Date.UTC(2026, 10, 8, 12, 0);
 /** An inland field, well above the geoid. */
 const FIELD = { lat: 35.04, lon: -106.61 };
 const FIELD_M = 1_590;
+/** The geoid height here. */
+const GEOID_M = -22;
 const heightOf = (fix) =>
   Cesium.Cartographic.fromCartesian(fix.position).height;
 
@@ -97,7 +99,10 @@ function harness(kind) {
     trails: {
       createTrail: () => stub({ setSegments() {}, setHead() {} }),
     },
-    geoid: { ensureGeoidReady: async () => {}, geoidHeight: () => 0 },
+    geoid: {
+      ensureGeoidReady: async () => {},
+      geoidHeight: () => GEOID_M,
+    },
     groundFloor,
   };
   const flightState = mod.createFlightState({
@@ -237,7 +242,7 @@ for (const kind of Object.keys(LAYERS)) {
       { onGround: true, baroAltitudeM: 0 },
       fixesAlong(6, T, (i) =>
         i < 3
-          ? { altitudeM: 300 - i * 100, onGround: false }
+          ? { altitudeM: FIELD_M + 300 - i * 100, onGround: false }
           : { altitudeM: 0, onGround: true },
       ),
     );
@@ -251,6 +256,35 @@ for (const kind of Object.keys(LAYERS)) {
         heightOf(fix) > h.floorM() + 50,
         `approach flattened: ${heightOf(fix)}`,
       );
+  });
+
+  test(`${kind}: on the ground with no barometric altitude, the approach fixes keep their own heights`, () => {
+    const h = harness(kind);
+    h.warm();
+    h.flightState.records.geoidReady = true;
+    h.flightState._trackedIcao = ID;
+    h.tracking._startTrail(ID);
+    // Landed: the record says only that it is on the ground. The approach
+    // fixes say they were in the air, at their own altitudes.
+    const approachM = [1_890, 1_790, 1_690];
+    h.snapshot(
+      { onGround: true, baroAltitudeM: null },
+      fixesAlong(5, T, (i) =>
+        i < 3
+          ? { altitudeM: approachM[i], onGround: false }
+          : { altitudeM: null, onGround: true },
+      ),
+    );
+    const fixes = h.flightState._trailFixes;
+    const approach = fixes.filter((fix) => !fix.ground);
+    assert.deepEqual(
+      approach.map((fix) => Math.round(heightOf(fix))),
+      approachM.map((m) => m + GEOID_M),
+    );
+    const ground = fixes.filter((fix) => fix.ground);
+    assert.equal(ground.length, 2);
+    for (const fix of ground)
+      assert.ok(Math.abs(heightOf(fix) - h.floorM()) < 0.01);
   });
 
   test(`${kind}: a fix batch across a take-off keeps the take-off roll on the ground`, () => {

@@ -13,6 +13,7 @@ import { aircraftCategory } from '../../data/aircraftClass.js';
 import {
   historyAfterTrail,
   mergeAircraftTimelineFixes,
+  recordsGeoid,
 } from '../../data/timelineHistory.js';
 
 /**
@@ -156,6 +157,7 @@ export function createFlightSnapshotRenderer({
             meta,
             meta.velocity,
             snapshot.observedAtMs ?? fixEpochMs,
+            { geoidHeight: recordsGeoid(records) },
           )
         : null;
       // A host-supplied placement, if any, is told every fix as taken.

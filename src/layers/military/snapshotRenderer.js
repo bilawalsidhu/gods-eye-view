@@ -8,6 +8,7 @@ import {
 import {
   historyAfterTrail,
   mergeAircraftTimelineFixes,
+  recordsGeoid,
 } from '../../data/timelineHistory.js';
 import { POSITION_HISTORY_LIMIT } from './recordPolicy.js';
 import { followsClock } from './policy.js';
@@ -115,6 +116,7 @@ export function createMilitarySnapshotRenderer({
             meta,
             meta.speedMps,
             snapshot.observedAtMs ?? fixEpochMs,
+            { geoidHeight: recordsGeoid(records) },
           )
         : null;
       // A host-supplied placement, if any, is told every fix as taken.

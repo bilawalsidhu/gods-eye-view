@@ -62,22 +62,52 @@ function heldThrough(history, fixes) {
 }
 
 /**
- * Whether a timeline fix's height is invented, so a trail keeps no position
- * for it. A fix on the ground has none of its own to invent: the trail
- * stands it on the floor. While the record is on the ground its render
- * height is the ground's, so a fix in the air is placed only by its own
- * barometric change from the record's, and a fix whose ground state is not
- * said is not placed at all. Otherwise as the record's height.
- * @param {{onGround?: boolean, altitudeM: number|null}} fix
+ * The height a timeline fix is drawn at, and whether it is invented (a trail
+ * keeps no position for it). A fix on the ground has none of its own to
+ * invent: the trail stands it on the floor. In the air:
+ *  - while the record is in the air, at the record's render height moved by
+ *    the fix's own barometric change from the record's;
+ *  - while the record is on the ground its render height is the ground's, so
+ *    a fix that says it was in the air stands at its own barometric altitude
+ *    plus the geoid, as an airborne record's report does; a fix that does
+ *    not say, or has no altitude, is invented.
+ * @param {{lat: number, lon: number, onGround?: boolean, altitudeM: number|null}} fix
  * @param {number|null} baroM The record's barometric altitude.
- * @param {{renderAltitudeInvented?: boolean, onGround?: boolean}} meta
- * @returns {boolean}
+ * @param {{renderAltitudeM: number, renderAltitudeInvented?: boolean, onGround?: boolean}} meta
+ * @param {((lat: number, lon: number) => number)|null} geoidHeight
+ * @returns {{heightM: number, invented: boolean}}
  */
-function timelineHeightInvented(fix, baroM, meta) {
-  if (fix.onGround === true) return false;
-  if (meta.onGround === true)
-    return fix.onGround !== false || baroM === null || fix.altitudeM === null;
-  return meta.renderAltitudeInvented === true;
+function timelineFixHeight(fix, baroM, meta, geoidHeight) {
+  if (meta.onGround === true) {
+    if (fix.onGround === true)
+      return { heightM: meta.renderAltitudeM, invented: false };
+    if (fix.onGround === false && fix.altitudeM !== null && geoidHeight)
+      return {
+        heightM: fix.altitudeM + geoidHeight(fix.lat, fix.lon),
+        invented: false,
+      };
+    return { heightM: meta.renderAltitudeM, invented: true };
+  }
+  return {
+    heightM:
+      baroM !== null && fix.altitudeM !== null
+        ? meta.renderAltitudeM + (fix.altitudeM - baroM)
+        : meta.renderAltitudeM,
+    invented: fix.onGround !== true && meta.renderAltitudeInvented === true,
+  };
+}
+
+/**
+ * The geoid an aircraft layer's records place a barometric report with: the
+ * geoid height once it has loaded, 0 until then (as a record's own airborne
+ * height is), or null when the records hold no geoid.
+ * @param {{geoidReady?: boolean, services?: {geoidHeight?: Function}}|undefined} records
+ * @returns {((lat: number, lon: number) => number)|null}
+ */
+export function recordsGeoid(records) {
+  const geoidHeight = records?.services?.geoidHeight;
+  if (typeof geoidHeight !== 'function') return null;
+  return (lat, lon) => (records.geoidReady ? geoidHeight(lat, lon) : 0);
 }
 
 /**
@@ -94,6 +124,9 @@ function timelineHeightInvented(fix, baroM, meta) {
  *   onGround?: boolean}} meta
  * @param {number|null} velocity The record's ground speed (m/s).
  * @param {number} centreMs The snapshot's time: the fixes kept are nearest it.
+ * @param {{geoidHeight?: (lat: number, lon: number) => number}} [options] -
+ *   The geoid, for a fix in the air while the record is on the ground; with
+ *   none, such a fix is invented.
  * @returns {object[]|null}
  */
 export function mergeAircraftTimelineFixes(
@@ -102,6 +135,7 @@ export function mergeAircraftTimelineFixes(
   meta,
   velocity,
   centreMs,
+  { geoidHeight = null } = {},
 ) {
   const fixes = readTimelineFixes(observation?.fixes);
   if (!fixes) return null;
@@ -118,20 +152,20 @@ export function mergeAircraftTimelineFixes(
       index + 1 < fixes.length
         ? courseBetween(fix, fixes[index + 1])
         : courseBetween(fixes[index - 1], fix);
+    const { heightM, invented } = timelineFixHeight(
+      fix,
+      baroM,
+      meta,
+      geoidHeight,
+    );
     const entry = {
       time: julianFromEpochMs(fix.atMs),
       epochMs: fix.atMs,
-      position: fromDegrees(
-        fix.lon,
-        fix.lat,
-        baroM !== null && fix.altitudeM !== null
-          ? meta.renderAltitudeM + (fix.altitudeM - baroM)
-          : meta.renderAltitudeM,
-      ),
+      position: fromDegrees(fix.lon, fix.lat, heightM),
       velocity,
       // No reported track per fix: the course is read from the fixes.
       track: course ?? undefined,
-      inventedHeight: timelineHeightInvented(fix, baroM, meta),
+      inventedHeight: invented,
       timeline: true,
     };
     // The fix's own ground state, where it says: a trail stands a fix on the
