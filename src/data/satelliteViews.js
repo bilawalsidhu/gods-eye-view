@@ -2,8 +2,8 @@
  * @module data/satelliteViews
  * @description Maps satellite classes and stations to their block of
  * `SATELLITE_VIEWS` and registers the sheet on a draw port.
- * Built from `satelliteViews.json`, the manifest `scripts/build-satellite-views.mjs`
- * writes with `public/sprites/satellite-views.webp` (18 rings 0°–170° covering
+ * Built from `satelliteViews.json`, the manifest that ships with
+ * `public/sprites/satellite-views.webp` (18 rings 0°–170° covering
  * both orbital views from above and ground/Cockpit views looking up).
  */
 import manifest from './satelliteViews.json' with { type: 'json' };
