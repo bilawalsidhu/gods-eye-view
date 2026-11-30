@@ -7,4 +7,4 @@
   Library feature's card offers Street photo, the nearest street-level photo
   of its place. A layer switched off shows no count in its row, and a Data
   Library row off keeps only Remove, without Zoom or its legend
-  (sixshootercat, #0000).
+  (sixshootercat, #2036).
