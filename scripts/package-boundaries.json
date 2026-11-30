@@ -371,7 +371,11 @@
       "src/data/aircraftIconArt.js",
       "src/data/vesselSprites.js",
       "src/data/vesselSpriteArt.js",
-      "src/ui/views/panels/NearbyLists.vue"
+      "src/ui/views/panels/NearbyLists.vue",
+      "src/ui/stores/navControl.js",
+      "src/ui/views/panels/NavControl.vue",
+      "src/ui/views/panels/NavControlButton.vue",
+      "src/ui/navControl/navMath.js"
     ],
     "external": ["vue", "pinia", "vue-i18n"]
   },
@@ -1517,6 +1521,9 @@
       "src/render/cesium/internals.js",
       "src/render/cesium/common.js",
       "src/ui/railEdgeScroll.js",
+      "src/ui/navControl/navMath.js",
+      "src/ui/navControl/navControl.js",
+      "src/geo/eyeMoves.js",
       "src/ui/localePicker.js",
       "src/ui/cyberSonarControls.js",
       "src/ui/locationNavigation.js",
@@ -1811,7 +1818,8 @@
       "src/ui/liveControls.js",
       "src/data/viewSheet.js",
       "src/ui/contextCard.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/ui/stores/navControl.js"
     ],
     "external": [
       "cesium",
@@ -5028,6 +5036,8 @@
       "src/ui/applicationShell.js",
       "src/ui/entityLookup.js",
       "src/ui/railEdgeScroll.js",
+      "src/ui/navControl/navMath.js",
+      "src/ui/navControl/navControl.js",
       "src/ui/mobileShell.js",
       "src/ui/mobileSheets.js",
       "src/ui/localePicker.js",
@@ -5865,7 +5875,8 @@
       "src/data/satelliteViews.json",
       "src/layers/satellites/viewSprites.js",
       "src/data/vesselViews.js",
-      "src/data/vesselViews.json"
+      "src/data/vesselViews.json",
+      "src/ui/stores/navControl.js"
     ],
     "external": [
       "hls.js",
