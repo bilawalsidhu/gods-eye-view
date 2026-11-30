@@ -460,9 +460,10 @@ export function createQueries({
     },
 
     /**
-     * Settles once a widened category or airline/type filter has drawn what
-     * it let back in: the poll it brought forward has finished.
-     * @returns {Promise<void>}
+     * Whether a widened category or airline/type filter has drawn what it
+     * let back in: resolves true once the poll or load it brought forward is
+     * applied, false when that failed or never ran.
+     * @returns {Promise<boolean>}
      */
     flightFilterRefilled() {
       return parts.categories.refilled();

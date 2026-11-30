@@ -76,31 +76,41 @@ const TYPE_CODE = /^[A-Z0-9]{2,4}$/;
 
 /**
  * Normalise a list of codes: trimmed, upper case, each once, in the order
- * given. Null when the value is not a list of valid codes, so a malformed
- * request changes nothing.
+ * given. Takes the list or the `-`-joined string saved layer state and share
+ * links keep (`DAL-UAL`, '' for none). Null when the value is not a list of
+ * valid codes, or names more than MAX_FLIGHT_FILTER_CODES different codes,
+ * so a malformed request changes nothing.
  * @param {unknown} value
  * @param {RegExp} pattern
  * @returns {string[] | null}
  */
 function normalizeCodes(value, pattern) {
-  if (!Array.isArray(value) || value.length > MAX_FLIGHT_FILTER_CODES)
-    return null;
+  const list =
+    typeof value === 'string'
+      ? value === ''
+        ? []
+        : value.split('-')
+      : Array.isArray(value)
+        ? value
+        : null;
+  if (!list) return null;
   const codes = [];
-  for (const item of value) {
+  for (const item of list) {
     if (typeof item !== 'string') return null;
     const code = item.trim().toUpperCase();
     if (!pattern.test(code)) return null;
     if (!codes.includes(code)) codes.push(code);
   }
-  return codes;
+  return codes.length > MAX_FLIGHT_FILTER_CODES ? null : codes;
 }
 
 /**
  * Normalise a requested airline and type filter against the current one.
  * `airlines` are ICAO airline designators, the three letters an airline's
  * callsigns start with (DAL for Delta); `types` are ICAO aircraft type
- * designators (A320, B738). An empty list drops that part of the filter; a
- * key left out, or a value that is not a list of valid codes, keeps it.
+ * designators (A320, B738), as lists or their saved `-`-joined strings. An
+ * empty list (or '') drops that part of the filter; a key left out, or a
+ * value that is not a list of valid codes, keeps it.
  * @param {Record<string, unknown>} params
  * @param {{airlines: readonly string[], types: readonly string[]}} [current]
  * @returns {{airlines: string[], types: string[]}}
@@ -158,8 +168,8 @@ export function createCategories({ flightState, services, parts, layer }) {
   flightState._categories = { ...DEFAULT_FLIGHT_CATEGORIES };
   /** The airline and type filter; empty lists filter nothing. */
   flightState._flightFilter = normalizeFlightFilter({});
-  // The poll a widened filter brought forward, until it settles.
-  let refilling = Promise.resolve();
+  // Whether the poll a widened filter brought forward drew the layer.
+  let refilling = Promise.resolve(true);
   /** Contacts per category in the last snapshot, drawn or not. */
   flightState._categoryCounts = new Map();
   /**
@@ -332,29 +342,29 @@ export function createCategories({ flightState, services, parts, layer }) {
       widens(filter.types, nextFilter.types);
     if (shownAgain && icons?.show && flightState._viewer) {
       // At another time the snapshot shown is loaded again; live, the next
-      // poll comes forward.
-      if (flightState.timeline?.active())
-        refilling = Promise.resolve(flightState.timeline.reload()).catch(
-          () => {},
-        );
-      else
-        refilling = layer
-          .update(flightState._viewer)
-          .catch(() => {
-            /* the next poll brings them */
-          })
-          .finally(() => flightState._panel?.invalidate());
+      // poll comes forward. Either says whether it drew the layer.
+      const poll = flightState.timeline?.active()
+        ? flightState.timeline.reload()
+        : typeof layer.refill === 'function'
+          ? layer.refill(flightState._viewer)
+          : layer.update(flightState._viewer).then(() => true);
+      refilling = Promise.resolve(poll)
+        .then((drew) => drew === true)
+        .catch(() => false)
+        .finally(() => flightState._panel?.invalidate());
     }
     flightState._panel?.invalidate();
   }
 
   /**
-   * Settles once the poll the last widening brought forward has drawn what
-   * it let back in (at once when nothing was brought forward).
-   * @returns {Promise<void>}
+   * Whether the poll or load the last widening brought forward drew what it
+   * let back in: true once it is applied (at once when nothing was brought
+   * forward), false when it failed, was dropped or never ran (the feed was
+   * backing off).
+   * @returns {Promise<boolean>}
    */
   function refilled() {
-    return refilling.then(() => undefined);
+    return refilling;
   }
 
   /**

@@ -35,12 +35,14 @@ const FLEET = [
  * A Flights layer with the real layer's parameters (categories, airlines,
  * types) over a fixed fleet; it counts what it would draw.
  */
-function flightsLayer({ refill = () => Promise.resolve() } = {}) {
+function flightsLayer({ refill = () => Promise.resolve(true) } = {}) {
   let categories = { ...DEFAULT_FLIGHT_CATEGORIES };
   let filter = normalizeFlightFilter({});
   const applied = [];
+  const origins = [];
   return {
     applied,
+    origins,
     id: 'flights',
     name: 'Live Flights',
     source: 'test',
@@ -49,8 +51,9 @@ function flightsLayer({ refill = () => Promise.resolve() } = {}) {
     async enable() {},
     async disable() {},
     async update() {},
-    setParams(params) {
+    setParams(params, { origin } = {}) {
       applied.push(params);
+      origins.push(origin);
       filter = normalizeFlightFilter(params, filter);
       categories = normalizeFlightCategories(params, categories);
       return true;
@@ -180,7 +183,7 @@ test('clear shows every flight again and counts once the refill has drawn them',
       new Promise((resolve) =>
         setTimeout(() => {
           refilled = true;
-          resolve();
+          resolve(true);
         }, 5),
       ),
   });
@@ -214,6 +217,44 @@ test('a refill that takes too long is answered with the count so far, said as su
   );
   assert.equal(cleared.ok, true);
   assert.match(cleared.say, /^More flights are still arriving/);
+});
+
+test('a refill that failed or never ran says the count may still rise', async () => {
+  const layer = flightsLayer({ refill: () => Promise.resolve(false) });
+  const dataManager = await managerWith(layer);
+  await filterFlights(dataManager, { action: 'set', airlines: ['DAL'] });
+  const cleared = await filterFlights(dataManager, { action: 'clear' });
+  assert.equal(cleared.ok, true);
+  assert.match(
+    cleared.say,
+    /^The flights this lets back in have not loaded yet/,
+  );
+});
+
+test('repeated codes count once; more than twenty different ones are refused', async () => {
+  const dataManager = await managerWith(flightsLayer());
+  const repeated = await filterFlights(dataManager, {
+    action: 'set',
+    airlines: Array(25).fill('dal'),
+  });
+  assert.equal(repeated.ok, true);
+  assert.equal(repeated.applied, true);
+  assert.deepEqual(repeated.filter.airlines, ['DAL']);
+  const many = Array.from(
+    { length: 21 },
+    (_, index) => `A${String.fromCharCode(65 + index)}A`,
+  );
+  const refused = await filterFlights(dataManager, {
+    action: 'set',
+    airlines: many,
+  });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.code, 'BAD_VALUE');
+  assert.deepEqual(
+    dataManager.getLayerParams('flights').airlines,
+    ['DAL'],
+    'the filter is unchanged',
+  );
 });
 
 test('a layer that is off, or a malformed request, is refused and changes nothing', async () => {
@@ -262,11 +303,22 @@ test('the voice runner turns Flights on first, then filters, and returns the voi
   assert.equal(result.ok, true);
   assert.equal(result.action, 'filter_flights');
   assert.equal(result.shown, 2);
-  // Status never turns the layer on.
+  assert.equal(layer.origins.at(-1), 'voice');
+  // Status and clear never turn the layer on.
   await dataManager.setEnabled('flights', false);
-  const status = await runner('filter_flights', { action: 'status' });
-  assert.equal(status.ok, false);
-  assert.equal(status.code, 'LAYER_OFF');
-  assert.equal(dataManager.isEnabled('flights'), false);
+  for (const action of ['status', 'clear']) {
+    const result = await runner('filter_flights', { action });
+    assert.equal(result.ok, false, action);
+    assert.equal(result.code, 'LAYER_OFF', action);
+    assert.equal(dataManager.isEnabled('flights'), false, action);
+  }
+  // A programmatic caller changes the layer as itself.
+  await dataManager.setEnabled('flights', true);
+  await runner(
+    'filter_flights',
+    { action: 'set', airlines: ['UAL'] },
+    { origin: 'programmatic' },
+  );
+  assert.equal(layer.origins.at(-1), 'programmatic');
   runner.dispose();
 });

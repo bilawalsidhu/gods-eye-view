@@ -81,7 +81,7 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // Name the Space Missions layer and its list in the panel instructions.
     // control_time (the world timeline) and filter_flights (the Flights
     // layer's categories, airlines and types) add two tools.
-    'a3241f6e5283735245fd78a96b4aaea1865441c28608fbb06da1a32feb9dafc8',
+    'f6622a83bdd7da35a63ac4515bf45b251528333d733b7dcc48f4a151f0aaa9f4',
   );
 });
 

@@ -321,13 +321,13 @@ export const ACTION_DESCRIPTIONS = {
   },
   control_time: {
     description:
-      'The world timeline: status, seek, play, pause, speed or live. status gives the time shown, live/playing, speed, the reachable earliest/latest, and the local date, weekday and time zone (read it when a calendar word needs today). A seek outside the timeline goes to its nearest end (clamped:true) and pauses play, like the slider. play runs from the time shown, never while live. Report the returned time and live/playing state, not the request. NO_TIMELINE: no layer that is on has time to show. STORY_PLAYING: a story sets the time.',
+      'The world timeline: status, seek, play, pause, speed or live. status gives the time shown, live/playing, speed, the reachable earliest/latest, and the local date, weekday and time zone (read it when a calendar word needs today). A seek outside the timeline goes to its nearest end (clamped:true) and pauses play, like the slider. play runs from the time shown, never while live. Report the returned time and live/playing state, not the request. NO_TIMELINE: no layer that is on has time to show. SCENE_PLAYING: a scene sets the time.',
     $position: 1,
     parameters: {
       properties: {
         at: {
           description:
-            'seek to: ISO date-time ("2026-11-29T18:00"), local unless it ends in Z/offset; or a time of day ("18:00") with dayOffset.',
+            'seek to: ISO date-time ("2026-11-29T18:00"), local unless it ends in Z/offset; or a time of day ("18:00") on today\'s date plus dayOffset, never relative to the time shown.',
           $position: 1,
         },
         dayOffset: {
@@ -668,7 +668,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   analyst_query: {
     description:
-      'Counts, lists, superlatives and attribute filters over records loaded by ENABLED layers — "how many flights over Texas", "biggest fire near LA", "ships headed to Oakland", "next rocket launch". A requested list or ranking requires this tool even after set_context_mode returned a Contacts count; that count alone has no requested items. complete:false means the count is a floor ("at least") and rankings cover the records examined; partial names unanswered layers. Items carry lat/lon for a follow-up fly_to_location. ok:false codes: LAYER_OFF (offer to enable), NOT_READY (loading), NEEDS_CLARIFICATION (ask which), FOLLOW_UP_MISMATCH (ask again without followUp), UNKNOWN_FIELD/UNKNOWN_SCOPE/BAD_VALUE (retry with the allowed values). Aircraft emergency fields describe broadcasts, not confirmed incidents: narrate emergencyBroadcast with emergencySource. emergencyKind values are general, unlawful, nordo, downed, minfuel and lifeguard; GEV treats the last two as priorities (emergency:false). lastContactAtMs says when the transponder was last heard, not when the status arrived.',
+      'Counts, lists, superlatives and attribute filters over records loaded by ENABLED layers — "how many flights over Texas", "biggest fire near LA", "ships headed to Oakland", "next rocket launch". A requested list or ranking requires this tool even after set_context_mode returned a Contacts count; that count alone has no requested items. complete:false means the count is a floor ("at least") and rankings cover the records examined; partial names unanswered layers. Items carry lat/lon for a follow-up fly_to_location. Off layers are turned on first (layersTurnedOn). ok:false codes: LAYER_OFF (could not be), NOT_READY (loading), NEEDS_CLARIFICATION (ask which), FOLLOW_UP_MISMATCH (ask again without followUp), UNKNOWN_FIELD/UNKNOWN_SCOPE/BAD_VALUE (retry with the allowed values). Aircraft emergency fields describe broadcasts, not confirmed incidents: narrate emergencyBroadcast with emergencySource. emergencyKind values are general, unlawful, nordo, downed, minfuel and lifeguard; GEV treats the last two as priorities (emergency:false). lastContactAtMs says when the transponder was last heard, not when the status arrived.',
     $position: 1,
     parameters: {
       properties: {

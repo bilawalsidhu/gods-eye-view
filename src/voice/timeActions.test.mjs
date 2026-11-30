@@ -73,7 +73,24 @@ test('times are read on the local clock unless they name a zone', () => {
     parseVoiceTime('2026-11-29T18:00:00-08:00', 0, now),
     Date.UTC(2026, 10, 30, 2),
   );
-  for (const bad of ['tomorrow', '25:00', '2026-02-30', '2026-13-01', ''])
+  assert.equal(
+    parseVoiceTime('2026-11-29T18:00:00.5+05:30', 0, now),
+    Date.UTC(2026, 10, 29, 12, 30, 0, 500),
+  );
+  for (const bad of [
+    'tomorrow',
+    '25:00',
+    '2026-02-30',
+    '2026-13-01',
+    '',
+    // Impossible dates are refused with a zone too.
+    '2026-02-30T10:00:00Z',
+    '2026-04-31T10:00:00+02:00',
+    '2026-11-29T24:00:00Z',
+    // Two-digit years would read as the 1900s.
+    '0099-01-01',
+    '0050-06-01T12:00:00Z',
+  ])
     assert.equal(parseVoiceTime(bad, 0, now), null, bad);
   // The local form carries the offset the person's clock has.
   const iso = localIso(Date.UTC(2026, 10, 29, 18));
@@ -309,28 +326,28 @@ test('play at the end of the track starts again from the start, as the Play butt
   assert.match(play.say, /plays again from the start/);
 });
 
-test('while a story plays it owns the clock: moves are refused, status still answers', (t) => {
+test('while a scene plays it owns the clock: moves are refused, status still answers', (t) => {
   const store = timeStore(t);
   timedLayer(t);
-  const storyPlaying = () => true;
+  const scenePlaying = () => true;
   for (const action of ['seek', 'play', 'pause', 'speed', 'live']) {
     const result = controlTime(
       { action, offsetMinutes: -60, speed: 'hour' },
-      { store, storyPlaying },
+      { store, scenePlaying },
     );
     assert.equal(result.ok, false, action);
-    assert.equal(result.code, 'STORY_PLAYING', action);
-    assert.match(result.say, /story is playing/i);
+    assert.equal(result.code, 'SCENE_PLAYING', action);
+    assert.match(result.say, /scene is playing/i);
   }
   assert.equal(worldClock.isLive(), true, 'nothing moved');
   assert.equal(store.speed, 'real');
   assert.equal(
-    controlTime({ action: 'status' }, { store, storyPlaying }).ok,
+    controlTime({ action: 'status' }, { store, scenePlaying }).ok,
     true,
   );
 });
 
-test('the voice runner moves the page timeline, and refuses while a story plays or Stories is open', async (t) => {
+test('the voice runner moves the page timeline, and refuses while a scene plays', async (t) => {
   const { createGevActionRunner } = await import('./gevActions.js');
   const { applicationPinia } = await import('../ui/vueRuntime.js');
   const { fakeVoiceManager, fakeVoiceViewer, installVoiceWindow } =
@@ -364,21 +381,10 @@ test('the voice runner moves the page timeline, and refuses while a story plays 
   sceneDirector.running = true;
   const refused = await runner('control_time', { action: 'live' });
   assert.equal(refused.ok, false);
-  assert.equal(refused.code, 'STORY_PLAYING');
+  assert.equal(refused.code, 'SCENE_PLAYING');
   assert.equal(worldClock.isLive(), false);
   sceneDirector.running = false;
 
-  const previous = globalThis.document;
-  globalThis.document = {
-    body: { classList: { contains: (name) => name === 'stories-mode' } },
-  };
-  try {
-    const open = await runner('control_time', { action: 'live' });
-    assert.equal(open.ok, false);
-    assert.equal(open.refused, 'stories-open');
-  } finally {
-    globalThis.document = previous;
-  }
   assert.equal(worldClock.isLive(), false);
   const live = await runner('control_time', { action: 'live' });
   assert.equal(live.live, true);

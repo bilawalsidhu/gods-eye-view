@@ -8518,7 +8518,7 @@ test('set_panel_open for the Weather and Recent Imagery panels opens their list 
         open: true,
       });
       assert.equal(refused.ok, false, panel);
-      assert.match(refused.say, /Turn (one|it) on first/);
+      assert.match(refused.say, /^(No weather layer is on|Recent Imagery is off)/);
       assert.deepEqual(calls, [], 'no layer is switched on for it');
       setContextListPresence(list, { count: 3 });
       const opened = await runner('set_panel_open', {

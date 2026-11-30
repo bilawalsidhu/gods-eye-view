@@ -858,7 +858,7 @@ export function createAnalystEngine(providers) {
         if (statuses.every((status) => status === 'off'))
           return refusal(
             'LAYER_OFF',
-            `${names} off. Offer to turn it on.`,
+            `${names} off, so there are no records to read.`,
             detail,
           );
         if (statuses.includes('loading'))

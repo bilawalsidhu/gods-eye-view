@@ -39,6 +39,26 @@ const TIME_OF_DAY = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/;
 const LOCAL_DATE_TIME =
   /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?$/;
 const ZONED = /(?:Z|[+-]\d{2}:?\d{2})$/i;
+const ZONED_DATE_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?(Z|([+-])(\d{2}):?(\d{2}))$/i;
+/** Years before this are refused: two-digit years read as 19xx in Date. */
+const MIN_YEAR = 100;
+
+/** Numeric date-time fields, with fractional seconds as milliseconds. */
+const fields = (parts) =>
+  parts.map((part, index) =>
+    part === undefined
+      ? undefined
+      : Number(index === 6 ? part.padEnd(3, '0') : part),
+  );
+
+/** Whether the fields name a real calendar date and clock time. */
+function validFields(year, month, day, hours, minutes, seconds) {
+  if (year < MIN_YEAR || month < 1 || month > 12 || day < 1) return false;
+  if (hours > 23 || minutes > 59 || seconds > 59) return false;
+  // A day the month does not have (Feb 30) is not quietly the next month.
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDate() === day;
+}
 
 const pad = (value, width = 2) =>
   String(Math.trunc(value)).padStart(width, '0');
@@ -119,26 +139,37 @@ export function parseVoiceTime(at, dayOffset = 0, nowMs = Date.now()) {
     return Number.isFinite(ms) ? ms : null;
   }
   if (ZONED.test(text)) {
-    if (!/^\d{4}-\d{2}-\d{2}T/i.test(text)) return null;
-    const ms = Date.parse(text);
-    return Number.isFinite(ms) ? ms : null;
+    const zoned = ZONED_DATE_TIME.exec(text);
+    if (!zoned) return null;
+    const [year, month, day, hours, minutes, seconds = 0, millis = 0] = fields(
+      zoned.slice(1, 8),
+    );
+    if (!validFields(year, month, day, hours, minutes, seconds)) return null;
+    const [sign, offsetHours, offsetMinutes] = zoned.slice(9, 12);
+    const offset = sign
+      ? (sign === '-' ? -1 : 1) *
+        (Number(offsetHours) * 60 + Number(offsetMinutes))
+      : 0;
+    if (Math.abs(offset) > 18 * 60) return null;
+    return (
+      Date.UTC(year, month - 1, day, hours, minutes, seconds, millis) -
+      offset * MINUTE_MS
+    );
   }
   const local = LOCAL_DATE_TIME.exec(text);
   if (!local) return null;
   const [year, month, day, hours = 0, minutes = 0, seconds = 0, millis = 0] =
-    local
-      .slice(1)
-      .map((part, index) =>
-        part === undefined
-          ? undefined
-          : Number(index === 6 ? part.padEnd(3, '0') : part),
-      );
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  if (hours > 23 || minutes > 59 || seconds > 59) return null;
-  const date = new Date(year, month - 1, day, hours, minutes, seconds, millis);
-  // A day the month does not have (Feb 30) is not quietly the next month.
-  if (date.getMonth() !== month - 1 || date.getDate() !== day) return null;
-  return date.getTime();
+    fields(local.slice(1));
+  if (!validFields(year, month, day, hours, minutes, seconds)) return null;
+  return new Date(
+    year,
+    month - 1,
+    day,
+    hours,
+    minutes,
+    seconds,
+    millis,
+  ).getTime();
 }
 
 /**
@@ -208,11 +239,11 @@ function refuse(action, code, say, extra = {}) {
 /**
  * Run one `control_time` request against the timeline's store.
  * @param {object} args `{action, at?, dayOffset?, offsetMinutes?, relativeTo?, speed?}`
- * @param {{store: object, storyPlaying?: () => boolean, now?: () => number}} context
- *   `store` is the world time store; `storyPlaying` says a story or scene
- *   is playing (it owns the clock until it ends and puts it back after).
+ * @param {{store: object, scenePlaying?: () => boolean, now?: () => number}} context
+ *   `store` is the world time store; `scenePlaying` says a scene is
+ *   playing (it sets the clock itself until it ends).
  */
-export function controlTime(args = {}, { store, storyPlaying, now } = {}) {
+export function controlTime(args = {}, { store, scenePlaying, now } = {}) {
   const nowOf = typeof now === 'function' ? now : () => Date.now();
   const action = String(args?.action || '').toLowerCase();
   if (!ACTIONS.has(action))
@@ -236,11 +267,11 @@ export function controlTime(args = {}, { store, storyPlaying, now } = {}) {
     );
   }
 
-  if (storyPlaying?.())
+  if (scenePlaying?.())
     return refuse(
       action,
-      'STORY_PLAYING',
-      'A story is playing and sets the time itself. Stop it first to move the timeline.',
+      'SCENE_PLAYING',
+      'A scene is playing and sets the time itself. Stop it first to move the timeline.',
     );
 
   if (action === 'live') {
@@ -258,7 +289,7 @@ export function controlTime(args = {}, { store, storyPlaying, now } = {}) {
     return refuse(
       action,
       'NO_TIMELINE',
-      'No layer that is on has time to show, so there is no timeline to move. Turn on a layer that has a timeline first.',
+      'No layer that is on has time to show, so there is no timeline to move.',
       { supported: false },
     );
 

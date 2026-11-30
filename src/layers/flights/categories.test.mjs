@@ -339,8 +339,24 @@ test('the airline and type filter normalises codes and keeps what a request leav
     types: [],
   });
   assert.deepEqual(
-    normalizeFlightFilter({ airlines: ['DELTA'], types: 'A320' }, current),
+    normalizeFlightFilter({ airlines: ['DELTA'], types: 42 }, current),
     current,
+  );
+  // The saved form: codes joined by '-', '' for none.
+  assert.deepEqual(
+    normalizeFlightFilter({ airlines: 'dal-UAL', types: '' }, current),
+    { airlines: ['DAL', 'UAL'], types: [] },
+  );
+  // More than twenty different codes change nothing; repeats count once.
+  const many = Array.from(
+    { length: 21 },
+    (_, index) => `A${String.fromCharCode(65 + index)}A`,
+  );
+  assert.deepEqual(normalizeFlightFilter({ airlines: many }, current), current);
+  assert.deepEqual(
+    normalizeFlightFilter({ airlines: Array(30).fill('ual') }, current)
+      .airlines,
+    ['UAL'],
   );
   assert.deepEqual(
     normalizeFlightFilter({ airlines: [42] }, current).airlines,

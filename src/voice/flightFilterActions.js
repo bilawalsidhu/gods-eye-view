@@ -9,6 +9,7 @@
  */
 
 import { AIRCRAFT_CATEGORIES } from '../data/aircraftClass.js';
+import { MAX_FLIGHT_FILTER_CODES } from '../layers/flights/categories.js';
 
 const LAYER_ID = 'flights';
 const ACTIONS = new Set(['set', 'clear', 'status']);
@@ -58,16 +59,29 @@ const isFiltered = (filter) =>
   filter.airlines.length > 0 ||
   filter.types.length > 0;
 
+// Upper case and each code once, before any count.
 const codeList = (value) =>
   Array.isArray(value)
-    ? value.map((code) =>
-        String(code ?? '')
-          .trim()
-          .toUpperCase(),
-      )
+    ? [
+        ...new Set(
+          value.map((code) =>
+            String(code ?? '')
+              .trim()
+              .toUpperCase(),
+          ),
+        ),
+      ]
     : null;
 
-function waitAtMost(promise, ms, signal) {
+/**
+ * Resolves once `promise` settles, `ms` pass or `signal` aborts, whichever
+ * is first; never rejects.
+ * @param {unknown} promise
+ * @param {number} ms
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<void>}
+ */
+export function waitAtMost(promise, ms, signal) {
   return new Promise((resolve) => {
     let timer = null;
     const done = () => {
@@ -86,7 +100,9 @@ function waitAtMost(promise, ms, signal) {
  * caller turns it on first for `set`.
  * @param {object} dataManager The layer manager.
  * @param {{action: string, categories?: string[], airlines?: string[], types?: string[]}} args
- * @param {{signal?: AbortSignal, refillWaitMs?: number}} [options]
+ * @param {{signal?: AbortSignal, refillWaitMs?: number, origin?: string}} [options]
+ *   `origin` is the layer-intent origin the change is made with (voice by
+ *   default).
  */
 export async function filterFlights(dataManager, args = {}, options = {}) {
   const action = String(args?.action || '').toLowerCase();
@@ -153,12 +169,16 @@ export async function filterFlights(dataManager, args = {}, options = {}) {
     ]) {
       if (args[key] === undefined) continue;
       const codes = codeList(args[key]);
-      if (!codes || codes.some((code) => !pattern.test(code)))
+      if (
+        !codes ||
+        codes.some((code) => !pattern.test(code)) ||
+        codes.length > MAX_FLIGHT_FILTER_CODES
+      )
         return {
           ...base,
           ok: false,
           code: 'BAD_VALUE',
-          error: `${key} must be ${words}.`,
+          error: `${key} must be at most ${MAX_FLIGHT_FILTER_CODES} ${words}.`,
         };
       params[key] = codes;
     }
@@ -173,7 +193,7 @@ export async function filterFlights(dataManager, args = {}, options = {}) {
 
   const before = read();
   const accepted = dataManager.setLayerParams(LAYER_ID, params, {
-    origin: 'voice',
+    origin: options.origin ?? 'voice',
   });
   if (!accepted) {
     const say = 'The Flights filter could not be changed.';
@@ -185,16 +205,25 @@ export async function filterFlights(dataManager, args = {}, options = {}) {
   // forward; count after it, or say the count is still filling.
   let prefix = '';
   if (applied && typeof module.flightFilterRefilled === 'function') {
-    let settled = false;
+    // undefined: still waiting when the wait ran out.
+    let drew;
     await waitAtMost(
-      module.flightFilterRefilled().then(() => {
-        settled = true;
-      }),
+      module.flightFilterRefilled().then(
+        (result) => {
+          drew = result === true;
+        },
+        () => {
+          drew = false;
+        },
+      ),
       options.refillWaitMs ?? REFILL_WAIT_MS,
       options.signal,
     );
-    if (!settled)
+    if (drew === undefined)
       prefix = 'More flights are still arriving, so the count may rise. ';
+    else if (!drew)
+      prefix =
+        'The flights this lets back in have not loaded yet, so the count may rise. ';
   }
   if (!applied) prefix = 'That filter was already set. ';
   return report(after, applied, prefix);

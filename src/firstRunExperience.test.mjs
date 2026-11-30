@@ -1017,7 +1017,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'a689613dd08cfa0f4ecd5af560229b25726adf4d1da50050cebb7737edaf8c15',
+    'a3615869b3048d5e33d779a743e306e91676ee187b4fae2d134c169d9dbc8ce8',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1120,10 +1120,10 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // adds the analyst area scopes and the osm-places layer.
   // control_cockpit states the own-layer entry rule (Contacts not required).
   // Fire Perimeters queries add lastGrowthTime.
-  assert.equal(block.length, 31475, 'serialized tool schema length drifted');
+  assert.equal(block.length, 31521, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    'e99762c8c757a2afcb9cf561438949152ca16b3fd5f9fe72cfc09032daacf3a5',
+    'a59d033035fc56b2cb89c4d02642ca5fc00bb3ad9782f5a5463963f99c054a8d',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(
