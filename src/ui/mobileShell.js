@@ -106,6 +106,10 @@ function currentSheetOf(body) {
  *   once the sheet and tab bar have rendered, before choosing a focus target.
  * @param {VisualViewport} [input.visualViewport] What the page shows of the
  *   layout viewport; the part a keyboard covers is the rest.
+ * @param {() => boolean} [input.canStepBack] Whether the Context sheet's card
+ *   has a card to step back to.
+ * @param {() => void} [input.stepBack] Steps back to it (a rightward swipe
+ *   across the Context sheet, the phone's back gesture).
  * @returns {{ destroy: () => void, setSheet: (sheet: string|null) => void, getSheet: () => string|null, sharedCollapsed: (panelId: string) => boolean|undefined }}
  */
 export function initMobileShell({
@@ -120,6 +124,8 @@ export function initMobileShell({
   publish = () => {},
   afterPublish = (callback) => callback(),
   visualViewport = globalThis.visualViewport,
+  canStepBack = () => false,
+  stepBack = () => {},
 } = {}) {
   const body = documentRef.body;
   const viewport = documentRef.querySelector('meta[name="viewport"]');
@@ -130,6 +136,7 @@ export function initMobileShell({
     removers.push(() => target.removeEventListener(type, handler, options));
   };
   const element = (id) => documentRef.getElementById(id);
+  const isRtl = () => documentRef.documentElement?.dir === 'rtl';
   const rails = ['left-panel-stack', 'right-context-rail']
     .map(element)
     .filter(Boolean);
@@ -441,7 +448,11 @@ export function initMobileShell({
       )
         return;
       const root = sheetRoot(target, sheet);
-      if (!root || scrolled(target, root)) return;
+      if (!root) return;
+      // A card that can step back takes a rightward swipe even scrolled down.
+      const back = sheet === 'context' && canStepBack();
+      const atTop = !scrolled(target, root);
+      if (!atTop && !back) return;
       const touch = event.touches[0];
       swipe = {
         sheet,
@@ -451,6 +462,8 @@ export function initMobileShell({
         x: touch.clientX,
         y: touch.clientY,
         claimed: false,
+        atTop,
+        back,
       };
     },
     { passive: true },
@@ -466,7 +479,8 @@ export function initMobileShell({
         event.touches.length !== 1 ||
         touch.identifier !== swipe.id ||
         currentSheetOf(body) !== swipe.sheet ||
-        scrolled(swipe.target, swipe.root)
+        ((swipe.claimed === 'close' || !swipe.back) &&
+          scrolled(swipe.target, swipe.root))
       ) {
         swipe = null;
         return;
@@ -477,11 +491,18 @@ export function initMobileShell({
         // Claim direction before the browser crosses its native scroll slop.
         // Android can make the next move non-cancelable after a ~9px first move.
         if (Math.max(Math.abs(dx), Math.abs(dy)) < 4) return;
-        if (dy <= Math.abs(dx) * 1.25 || !event.cancelable) {
+        // Back runs with the reading direction: rightward, leftward in RTL.
+        const ahead = isRtl() ? -dx : dx;
+        const rightward = swipe.back && ahead > Math.abs(dy) * 1.25;
+        const pull =
+          swipe.atTop &&
+          dy > Math.abs(dx) * 1.25 &&
+          !scrolled(swipe.target, swipe.root);
+        if ((!rightward && !pull) || !event.cancelable) {
           swipe = null;
           return;
         }
-        swipe.claimed = true;
+        swipe.claimed = rightward ? 'back' : 'close';
       }
       // Cancelling only the claimed pull leaves taps, sliders and normal scroll
       // native, and suppresses the synthetic click at the end of a dismissal.
@@ -500,6 +521,12 @@ export function initMobileShell({
         (item) => item.identifier === pull.id,
       );
       if (!touch || currentSheetOf(body) !== pull.sheet) return;
+      if (pull.claimed === 'back') {
+        const across = (touch.clientX - pull.x) * (isRtl() ? -1 : 1);
+        if (across >= 64 && across > Math.abs(touch.clientY - pull.y) * 1.25)
+          stepBack();
+        return;
+      }
       const dx = Math.abs(touch.clientX - pull.x);
       const dy = touch.clientY - pull.y;
       if (dy < 64 || dy <= dx * 1.25) return;

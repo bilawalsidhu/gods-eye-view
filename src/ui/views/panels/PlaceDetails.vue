@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, t } from '../../../i18n/index.js';
-import { sayWords, useEntityCardStore } from '../../stores/entityCard.js';
+import { useEntityCardStore } from '../../stores/entityCard.js';
 import { revealDataLayers, usePanelChromeStore } from '../../stores/panelChrome.js';
 import { useCardWeather } from '../../useCardWeather.js';
 import { weatherLook } from '../../spotConditions.js';
@@ -18,7 +18,7 @@ import UiButton from '../../kit/UiButton.vue';
 import UiChip from '../../kit/UiChip.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import NearbyLists from './NearbyLists.vue';
-import { focusCardTitle, focusInCard } from '../../cardFocus.js';
+import { focusCardTitle } from '../../cardFocus.js';
 
 // What a place's card shows under its buttons: its place line
 // (coordinates, local time, a near link), its figures (weather and
@@ -33,24 +33,8 @@ const props = defineProps({
 });
 
 const store = useEntityCardStore();
-const { tick, managerVersion, layerRevision, backTo } = storeToRefs(store);
+const { tick, managerVersion, layerRevision } = storeToRefs(store);
 
-// An airport opened from another card (an aircraft's route, an arrival)
-// offers the way back to that card.
-// Back reopens the card the airport was opened from; focus returns to the
-// link to this airport there, else that card's title.
-function goBack() {
-  const ident = props.card.place?.airport?.ident || '';
-  const origin = backTo.value?.fromNear ? '.place-line__near' : '.airport-link';
-  const viaKey = backTo.value?.viaKey;
-  const row = viaKey ? `[data-via-key="${CSS.escape(viaKey)}"]` : '';
-  if (store.back()) void focusInCard(ident ? [`${origin}[data-airport="${CSS.escape(ident)}"]${row}`] : [], store);
-}
-const backName = computed(() => {
-  const to = backTo.value;
-  if (!to || to.key !== props.card.key) return '';
-  return sayWords(to.titleWords, to.title) || t('Picked spot');
-});
 const chrome = usePanelChromeStore();
 const finder = useLayerFinderStore();
 
@@ -193,9 +177,6 @@ function openSuggestions() {
 
 <template>
   <div class="place-details">
-    <UiButton v-if="backName" class="place-details__back" :title="t('Back to {name}', { name: backName })" @click="goBack">
-      <UiIcon name="chevron_left" :size="null" /><span class="place-details__back-name">{{ t('Back to {name}', { name: backName }) }}</span>
-    </UiButton>
     <PlaceLine :lat="card.lat" :lon="card.lon" :name="card.title" :from="card.place?.from || 'search'" :airport="airport" :headed="false" :time="time" />
     <div class="entity-card__tiles place-details__tiles" :style="{ gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))` }">
       <div v-for="tile in tiles" :key="tile.field" class="entity-card__tile" :data-field="tile.field" :title="tile.title || undefined">

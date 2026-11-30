@@ -4577,5 +4577,7 @@
   "Inspector scope|In view": "表示範囲内",
   "Turn on {layer} for more context.": "詳細を表示するには、{layer} をオンにしてください。",
   "{layer} is unavailable. Showing the saved item.": "{layer} は利用できません。保存した項目を表示しています。",
-  "Cameras list|{n} loaded": "読み込み済み {n} 台"
+  "Cameras list|{n} loaded": "読み込み済み {n} 台",
+  "Last seen {minutes} min ago near {place}": "{minutes} 分前に {place} 付近で最終確認",
+  "Last seen {minutes} min ago": "{minutes} 分前に最終確認"
 }

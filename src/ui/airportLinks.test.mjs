@@ -268,16 +268,16 @@ test('an aircraft card’s route ends open the airport’s card, and Back return
     ends[1].getAttribute('aria-label'),
     'Open Kansas City airport (MCI)',
   );
-  assert.equal($('.place-details__back'), null);
+  assert.equal($('.entity-card__back'), null);
 
   ends[0].click();
   await settle();
   assert.equal(cards.card?.key, 'place:airport:KSDF');
   assert.equal(flown.at(-1), 'place:airport:KSDF', 'flies there');
-  const back = $('.place-details__back');
+  const back = $('.entity-card__back');
   assert.ok(back, 'Back shows on the airport card');
   assert.equal(back.type, 'button');
-  assert.match(back.textContent, /Back to UPS2914/);
+  assert.match(back.getAttribute('aria-label'), /Back to UPS2914/);
 
   back.click();
   await settle();
@@ -302,7 +302,7 @@ test('airport links, Back and list rows fly as explicit navigation', async (t) =
     explicit: true,
   });
 
-  $('.place-details__back').click();
+  $('.entity-card__back').click();
   await settle();
   assert.deepEqual(flownWith.at(-1), { key: 'flights:u1', explicit: true });
 
@@ -323,8 +323,8 @@ test('an airport link and Back keep keyboard focus on the card', async (t) => {
   end.click();
   await settle();
   assert.equal(cards.card?.key, 'place:airport:KSDF');
-  assert.equal(document.activeElement, $('.place-details__back'));
-  $('.place-details__back').click();
+  assert.equal(document.activeElement, $('.entity-card__back'));
+  $('.entity-card__back').click();
   await settle();
   assert.equal(cards.card?.key, 'flights:u1');
   assert.notEqual(document.activeElement, document.body);
@@ -414,15 +414,15 @@ test('an airport link on a followed aircraft lets go of the follow and opens the
       'Fly to flies to the airport',
     );
     assert.equal(cards.following, null, 'nothing followed meanwhile');
-    // Back shows the aircraft and flies to it, without following it: that
-    // is the reader's Follow.
+    // With its layer off, Back shows the aircraft and flies to it: nothing
+    // moves to follow.
     followed.length = 0;
     flights.enabled = false;
     cards.back();
     cards.refresh();
     await settle();
     assert.equal(cards.card?.key, key, 'Back returns to the aircraft');
-    assert.deepEqual(followed, [], 'Back does not follow it again');
+    assert.deepEqual(followed, [], 'nothing is followed with the layer off');
     assert.equal(flown.at(-1), key, 'it flies to it instead');
     flights.enabled = true;
     cards.refresh();
@@ -463,7 +463,10 @@ test('the origin → destination line links the airports the pack knows only', a
   ends[0].click();
   await settle();
   assert.equal(cards.card?.key, 'place:airport:KSDF');
-  assert.match($('.place-details__back').textContent, /Back to UPS77/);
+  assert.match(
+    $('.entity-card__back').getAttribute('aria-label'),
+    /Back to UPS77/,
+  );
 });
 
 test('an airport card’s arrivals and departures name the other airport, which opens its card', async (t) => {
@@ -513,7 +516,7 @@ test('an airport card’s arrivals and departures name the other airport, which 
   cards.openAirport(aus);
   await settle();
   assert.equal(cards.card?.key, 'place:airport:KAUS');
-  assert.equal($('.place-details__back'), null, 'opened from nothing');
+  assert.equal($('.entity-card__back'), null, 'opened from nothing');
 
   const rowOf = (callsign) =>
     [...document.querySelectorAll('.place-details .nearby-lists li')].find(
@@ -548,9 +551,9 @@ test('an airport card’s arrivals and departures name the other airport, which 
   rowOf('SECOND').querySelector('button.airport-link').click();
   await settle();
   assert.equal(cards.card?.key, 'place:airport:KMCI');
-  const back = $('.place-details__back');
+  const back = $('.entity-card__back');
   assert.match(
-    back.textContent,
+    back.getAttribute('aria-label'),
     /Back to Austin–Bergstrom International Airport/,
   );
   back.click();
@@ -569,7 +572,7 @@ test('Back belongs to the airport card it was made for', async (t) => {
   await settle();
   document.querySelector('.route-profile__end').click();
   await settle();
-  assert.ok($('.place-details__back'));
+  assert.ok($('.entity-card__back'));
   // Another pick drops it; the same airport again later has none.
   cards.select(flight(UPS), { fly: true });
   await settle();
@@ -590,7 +593,7 @@ test('Back belongs to the airport card it was made for', async (t) => {
   );
   await settle();
   assert.equal(cards.card?.key, 'place:airport:KSDF');
-  assert.equal($('.place-details__back'), null);
+  assert.equal($('.entity-card__back'), null);
 });
 
 test('a place’s near link opens the airport’s card with Back to the place', async (t) => {
@@ -612,8 +615,8 @@ test('a place’s near link opens the airport’s card with Back to the place', 
   near.click();
   await settle();
   assert.equal(cards.card?.key, 'place:airport:KAUS');
-  const back = $('.place-details__back');
-  assert.match(back.textContent, /Back to Terminal Rd/);
+  const back = $('.entity-card__back');
+  assert.match(back.getAttribute('aria-label'), /Back to Terminal Rd/);
   assert.equal(
     document.activeElement,
     back,
@@ -623,7 +626,7 @@ test('a place’s near link opens the airport’s card with Back to the place', 
   await settle();
   assert.equal(cards.card?.title, 'Terminal Rd');
   assert.equal(document.activeElement, $('.place-line__near'));
-  assert.equal($('.place-details__back'), null);
+  assert.equal($('.entity-card__back'), null);
 });
 
 // The airport card's flight lists refresh with the flights layer. A focused

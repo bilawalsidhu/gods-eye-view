@@ -4797,5 +4797,7 @@
   "Inspector scope|In view": "À vista",
   "Turn on {layer} for more context.": "Ative {layer} para ver mais contexto.",
   "{layer} is unavailable. Showing the saved item.": "{layer} não está disponível. O item salvo é exibido.",
-  "Cameras list|{n} loaded": "{n} carregadas"
+  "Cameras list|{n} loaded": "{n} carregadas",
+  "Last seen {minutes} min ago near {place}": "Visto pela última vez há {minutes} min perto de {place}",
+  "Last seen {minutes} min ago": "Visto pela última vez há {minutes} min"
 }

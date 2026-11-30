@@ -4687,5 +4687,7 @@
   "Inspector scope|In view": "I vyn",
   "Turn on {layer} for more context.": "Slå på {layer} för mer sammanhang.",
   "{layer} is unavailable. Showing the saved item.": "{layer} är inte tillgängligt. Det sparade objektet visas.",
-  "Cameras list|{n} loaded": "{n} inlästa"
+  "Cameras list|{n} loaded": "{n} inlästa",
+  "Last seen {minutes} min ago near {place}": "Senast sedd för {minutes} min sedan nära {place}",
+  "Last seen {minutes} min ago": "Senast sedd för {minutes} min sedan"
 }

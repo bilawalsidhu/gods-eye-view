@@ -4919,46 +4919,48 @@ button.airport-link:focus-visible {
   color: #36dcff;
 }
 
-/* Back to the card an airport was opened from. */
-.place-details__back {
+/* Back to the card this one was opened from. */
+.entity-card__back {
   display: flex;
   align-items: center;
   gap: 0.15rem;
+  justify-self: start;
   max-width: 100%;
   margin: 0 0 0.4rem;
   padding-block: 0.15rem;
   padding-inline: 0.1rem 0.4rem;
-  color: rgba(199, 214, 222, 0.85);
-  font: inherit;
-  font-size: 0.64rem;
+  color: var(--gev-tool-text);
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  line-height: 1.1;
   background: none;
   border: 0;
   border-radius: 4px;
   cursor: pointer;
 }
 
-.place-details__back .material-symbols-outlined {
+.entity-card__back .material-symbols-outlined {
   flex: none;
   font-size: 1rem;
 }
 
-:root[dir='rtl'] .place-details__back .material-symbols-outlined {
+:root[dir='rtl'] .entity-card__back .material-symbols-outlined {
   transform: scaleX(-1);
 }
 
-.place-details__back-name {
+.entity-card__back-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.place-details__back:hover,
-.place-details__back:focus-visible {
+.entity-card__back:hover,
+.entity-card__back:focus-visible {
   color: #e8fbff;
   background: rgba(255, 255, 255, 0.06);
 }
 
-.place-details__back:focus-visible {
+.entity-card__back:focus-visible {
   outline: 2px solid #36dcff;
   outline-offset: 1px;
 }

@@ -40,7 +40,7 @@ const label = computed(() => {
 // The link goes with the card it was on: focus moves to the airport card's
 // Back, else its title.
 function open(event) {
-  if (store.openAirport(airport.value, { viaKey: event.currentTarget?.dataset.viaKey })) void focusInCard(['.place-details__back'], store);
+  if (store.openAirport(airport.value, { viaKey: event.currentTarget?.dataset.viaKey })) void focusInCard(['.entity-card__back'], store);
 }
 </script>
 

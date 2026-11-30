@@ -399,7 +399,7 @@ const distance = (n) => {
       </h4>
       <ul>
         <li v-for="alert in alerts" :key="alert.key" class="spot-conditions__hazard--alert">
-          <UiButton @click="store.open(alert.identity)">
+          <UiButton @click="store.open(alert.identity, { fromCard: true })">
             <UiIcon :name="alert.icon" :size="null" />
             <span class="spot-conditions__row-main">
               <span class="spot-conditions__row-title">{{ sayWords(alert.titleWords, alert.title) }}</span>

@@ -117,6 +117,8 @@ function fixture({
   expanded = [],
   afterPublish,
   visualViewport = null,
+  canStepBack,
+  stepBack,
 } = {}) {
   const document = new EventTarget();
   document.ids = new Map();
@@ -210,6 +212,8 @@ function fixture({
     publish,
     afterPublish,
     visualViewport,
+    canStepBack,
+    stepBack,
     matchMedia: () => media,
     MutationObserverImpl: FakeMutationObserver,
     ResizeObserverImpl: null,
@@ -938,5 +942,34 @@ test('a phone keyboard lifts the dock by the height it covers', () => {
     assert.equal(inset(), undefined);
   } finally {
     globalThis.innerHeight = innerHeight;
+  }
+});
+
+// The phone's back gesture on the Context sheet: a swipe across it steps back
+// through the cards opened from a card, even scrolled down; without a card
+// to return to, the swipe stays the page's.
+test('a rightward swipe on the Context sheet steps back to the previous card', () => {
+  for (const [history, scrolledTop, expected] of [
+    [true, 0, 1],
+    [true, 60, 1],
+    [false, 0, 0],
+  ]) {
+    let steps = 0;
+    const { document, shell, press } = fixture({
+      canStepBack: () => history,
+      stepBack: () => {
+        steps += 1;
+      },
+    });
+    press('context');
+    const panel = document.getElementById('global-context-panel');
+    document.getElementById('right-context-rail').scrollTop = scrolledTop;
+    touchEvent(document, 'touchstart', panel);
+    const move = touchEvent(document, 'touchmove', panel, { x: 90, y: 14 });
+    assert.equal(move.defaultPrevented, history);
+    touchEvent(document, 'touchend', panel, { x: 90, y: 14 });
+    assert.equal(steps, expected);
+    assert.equal(shell.getSheet(), 'context', 'the sheet stays open');
+    shell.destroy();
   }
 });

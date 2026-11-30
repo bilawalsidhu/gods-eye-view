@@ -137,7 +137,7 @@ const placePhoto = computed(() => {
 const placePhotoCredit = computed(() => (placePhoto.value ? streetPhotoCredit(cards.layerModule(STREET_LEVEL_LAYER), placePhoto.value.id) : ''));
 function openPlacePhoto() {
   const photo = placePhoto.value;
-  if (photo) cards.open({ layerId: STREET_LEVEL_LAYER, id: photo.id, lat: photo.lat, lon: photo.lon });
+  if (photo) cards.open({ layerId: STREET_LEVEL_LAYER, id: photo.id, lat: photo.lat, lon: photo.lon }, { fromCard: true });
 }
 
 const heroKind = computed(() =>

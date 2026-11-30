@@ -36,6 +36,8 @@ import SuggestedLayers from './SuggestedLayers.vue';
 import { PLACE_LAYER, groundSpeedTrend, placePin, spotCoordinates } from '../../placeCard.js';
 import { pinMap } from '../../mapTiles.js';
 import PlaceDetails from './PlaceDetails.vue';
+import CardBack from './CardBack.vue';
+import { applyCardView, readCardView } from '../../cardView.js';
 import { captureCameraPin } from '../../frameStill.js';
 import { savedPhotoCredit } from '../../streetPhotoCredit.js';
 import { cameraSource } from '../../cameraCredit.js';
@@ -54,13 +56,27 @@ import { rideFaceFor } from '../../rideFace.js';
 // the omnibar and the nearby lists all fill.
 defineProps({ embedded: Boolean });
 const store = useEntityCardStore();
-const { card, lost, locationWithheld, tick, fromPin, away, finding, located } = storeToRefs(store);
+const { card, lost, locationWithheld, tick, fromPin, away, finding, located, lastSeen, restoreView } = storeToRefs(store);
 // A place or an airport: its own card parts.
 const isPlace = computed(() => card.value?.layerId === PLACE_LAYER);
 const airportSpeeds = groundSpeedTrend();
 watch(() => card.value?.key, () => airportSpeeds.clear(), { flush: 'sync' });
 const omnibar = useOmnibarStore();
 const cardRoot = ref(null);
+// Back restores More details and scroll for a card in Context, including
+// a camera embedded in the Cameras list.
+const saveView = () => readCardView(cardRoot.value);
+store.setViewSaver(saveView);
+onBeforeUnmount(() => store.dropViewSaver(saveView));
+watch(
+  [restoreView, cardRoot],
+  ([view, root]) => {
+    if (!view || view.key !== card.value?.key || !root) return;
+    store.restoreView = null;
+    void applyCardView(() => cardRoot.value, view);
+  },
+  { flush: 'post' },
+);
 const pendingEnable = ref(null);
 const enableFailed = ref(null);
 function readPinnedLayer() {
@@ -185,6 +201,13 @@ const sourceLine = computed(() => {
     return { tone: 'aged', text: [source.value, found].filter(Boolean).join(' · ') };
   }
   const age = Number.isFinite(current.observedAgeMs) ? contextAgeText(current.observedAgeMs) : '';
+  const seen = lastSeen.value;
+  if (lost.value && seen?.key === current.key) {
+    const minutes = formatNumber(Math.max(0, Math.round((Date.now() - seen.atMs) / 60_000)));
+    const place = spotCoordinates(current.lat, current.lon);
+    const text = place ? t('Last seen {minutes} min ago near {place}', { minutes, place }) : t('Last seen {minutes} min ago', { minutes });
+    return { tone: 'lost', text: [source.value, text].filter(Boolean).join(' · ') };
+  }
   if (lost.value) return { tone: 'lost', text: [source.value, t('out of feed · last reading')].filter(Boolean).join(' · ') };
   const fresh = current.moving && Number.isFinite(current.observedAgeMs) && current.observedAgeMs < 120_000;
   const text = [source.value, age].filter(Boolean).join(' · ');
@@ -641,6 +664,7 @@ watch(
         <template #default>
           <header class="entity-card__head">
             <div class="entity-card__name">
+              <CardBack :card="card" />
               <span class="entity-card__kind"><EntityMark :layer="card.layerId" :kind="cardMark" :icon="card.icon" :size="14" /> {{ kindLine }}</span>
               <h3 class="entity-card__title">{{ shownTitle }}</h3>
               <span v-if="subtitle || card.countryCode" class="entity-card__subtitle" :title="subtitle || undefined">

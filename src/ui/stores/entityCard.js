@@ -178,6 +178,8 @@ export const isCoverageLineCard = (card) =>
 
 /** How often an open card re-reads its item, so moving things stay current. */
 const REFRESH_MS = 2000;
+/** How many cards Back can step through. */
+const HISTORY_MAX = 5;
 
 /**
  * The thing the Context panel is about: whatever was last clicked on the
@@ -278,11 +280,19 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   const inspectorPulse = ref(0);
   const viewWeather = shallowRef(null);
   /**
-   * The card an airport was opened from, for the airport card's Back: `{key,
-   * identity, title, titleWords, fromNear, viaKey, fromPin}`, where `key` is the airport card's
-   * own. One card only; it holds while that airport's card is the one shown.
+   * The cards opened one from another, oldest first, for Back: each entry is
+   * the card that was left, `{key, identity, title, titleWords, fromNear,
+   * viaKey, fromPin, following, view, card, leftAtMs}`, where `key` is the
+   * card opened from it. A fresh pick (map, search, voice) starts again.
    */
-  const backTo = shallowRef(null);
+  const history = shallowRef([]);
+  /** The card Back returns to, or null. */
+  const backTo = computed(() => history.value.at(-1) ?? null);
+  /** A moving item Back found gone from its feed: `{key, atMs}`. */
+  const lastSeen = shallowRef(null);
+  /** How a card was left (More details, scroll), handed back by Back. */
+  const restoreView = shallowRef(null);
+  let saveView = null;
   let timer = null;
 
   function setViewContextShown(shown, mountId, readVisibility) {
@@ -1339,6 +1349,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     const wasLost = lost.value;
     card.value = markRaw(next);
     lost.value = false;
+    lastSeen.value = null;
     // The camera follows it where it is drawn, which can be ahead of its last
     // reading; one being followed is always in view.
     away.value = !isFollowing() && !shown(next);
@@ -1485,6 +1496,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       explicit = false,
       reveal = true,
       fromPin: pinned = false,
+      keepHistory = false,
     } = {},
   ) {
     const previous = card.value;
@@ -1492,9 +1504,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     openedWhileOff = layerOff(identity.layerId);
     dismissedKey = null;
     generation.value++;
-    // Back belongs to the airport card it was made for.
-    if (backTo.value && backTo.value.key !== card.value?.key)
-      backTo.value = null;
+    // A fresh pick starts a new history; a card opened from a card keeps it.
+    if (!keepHistory) history.value = [];
+    lastSeen.value = null;
     fromPin.value = Boolean(pinned);
     stopLocating();
     away.value = false;
@@ -1554,8 +1566,15 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    * @returns {boolean} Whether the card moved.
    */
   function advance(identity) {
-    if (!card.value || card.value.layerId !== identity?.layerId) return false;
+    const previous = card.value;
+    if (!previous || previous.layerId !== identity?.layerId) return false;
     if (!read(identity)) return false;
+    const entry = backTo.value;
+    if (entry?.key === previous.key && card.value?.key !== previous.key)
+      history.value = [
+        ...history.value.slice(0, -1),
+        markRaw({ ...entry, key: card.value.key }),
+      ];
     away.value = false;
     reference =
       layerOf(identity.layerId)?.referenceOf?.(card.value?.identity?.id) ??
@@ -1572,7 +1591,64 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    *   opened from the Pinned tab, so the card stays even while its layer is
    *   off. `follow: false` keeps the camera where it is even for an aircraft.
    */
-  function open(identity, { fromPin: pinned = false, follow = true } = {}) {
+  function open(
+    identity,
+    {
+      fromPin: pinned = false,
+      follow = true,
+      fromCard = false,
+      fromNear = false,
+      viaKey = null,
+    } = {},
+  ) {
+    const left = fromCard ? leaving({ fromNear, viaKey }) : null;
+    const opened = openCard(identity, {
+      fromPin: pinned,
+      follow,
+      keepHistory: fromCard,
+    });
+    if (opened && left) remember(left);
+    return opened;
+  }
+
+  /** The card shown now, as Back will need it once another opens from it. */
+  function leaving({ fromNear = false, viaKey = null } = {}) {
+    const from = card.value;
+    if (!from) return null;
+    let view = null;
+    try {
+      view = saveView?.() ?? null;
+    } catch {
+      view = null;
+    }
+    return {
+      identity: from.identity,
+      title: from.title || '',
+      titleWords: from.titleWords || null,
+      fromKey: from.key,
+      fromNear,
+      viaKey,
+      fromPin: fromPin.value,
+      following: following.value === from.key,
+      view,
+      card: from,
+      leftAtMs: Date.now(),
+    };
+  }
+
+  /** Keep the card left for Back, unless the same card was opened again. */
+  function remember(left) {
+    const key = card.value?.key;
+    if (!key || key === left.fromKey) return;
+    history.value = [...history.value, markRaw({ ...left, key })].slice(
+      -HISTORY_MAX,
+    );
+  }
+
+  function openCard(
+    identity,
+    { fromPin: pinned = false, follow = true, keepHistory = false } = {},
+  ) {
     if (identity?.layerId === STREET_LEVEL_LAYER) {
       const replacement = shell.value?.replaceDockedPhoto?.(identity, {
         fromPin: pinned,
@@ -1587,7 +1663,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       // camera whose layer is off is not made active: that would wake the
       // layer's projection while it is off.
       const previous = card.value;
-      if (!select(identity, { fromPin: pinned })) return false;
+      if (!select(identity, { fromPin: pinned, keepHistory })) return false;
       const live = !layerOff('cctv');
       if (live && previous?.key && following.value === previous.key) {
         shell.value?.letGo?.(previous);
@@ -1610,6 +1686,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       follow,
       explicit: true,
       fromPin: pinned,
+      keepHistory,
     });
   }
 
@@ -1622,36 +1699,89 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   function openAirport(airport, { fromNear = false, viaKey = null } = {}) {
     if (!airport) return false;
     const identity = placeIdentity({ airport });
-    const key = placeKey(identity);
-    const from = card.value;
-    const wasFromPin = fromPin.value;
-    if (!open(identity)) return false;
+    if (!open(identity, { fromCard: true, fromNear, viaKey })) return false;
     // Its data is OurAirports': credited wherever its card opens from.
     shell.value?.creditAirports?.();
-    // The same airport again keeps its Back.
-    if (from?.key === key) return true;
-    backTo.value = from
-      ? markRaw({
-          key,
-          identity: from.identity,
-          fromNear,
-          viaKey,
-          title: from.title || '',
-          titleWords: from.titleWords || null,
-          fromPin: wasFromPin,
-        })
+    return true;
+  }
+
+  /**
+   * Step back to the card the shown one was opened from, as it was left:
+   * followed if it was, More details and scroll as they were. A moving item
+   * no longer in its feed shows where it was last seen.
+   * @returns {boolean} Whether a card was shown.
+   */
+  function back() {
+    const to = history.value.at(-1);
+    if (!to) return false;
+    if (card.value?.key !== to.key) {
+      history.value = [];
+      return false;
+    }
+    history.value = history.value.slice(0, -1);
+    // A craft, vessel or satellite reopens where it is now; one its feed no
+    // longer has keeps its last reading instead. A layer switched off says
+    // nothing about its feed: its card reopens as any pick's does.
+    const moves =
+      to.card?.basis === 'record' &&
+      (to.card.moving || AUTO_FOLLOW.has(to.card.layerId)) &&
+      !layerOff(to.card.layerId);
+    const now = moves ? describe(to.identity) : null;
+    const gone = moves && (!now || now.basis !== 'record');
+    const shownAgain = gone
+      ? showLastKnown(to)
+      : openCard(to.identity, {
+          fromPin: to.fromPin,
+          follow: to.following,
+          keepHistory: true,
+        });
+    if (!shownAgain) return showLastKnown(to);
+    // The layer's own pick flies to it without following; Back follows it
+    // again when it was left followed, as a pick does only with its layer on.
+    if (
+      !gone &&
+      to.following &&
+      !layerOff(card.value.layerId) &&
+      canFollow() &&
+      !isFollowing()
+    )
+      follow();
+    restoreView.value = to.view
+      ? markRaw({ key: to.fromKey, ...to.view })
       : null;
     return true;
   }
 
-  /** Reopen the card an airport was opened from (see openAirport). */
-  function back() {
-    const to = backTo.value;
-    backTo.value = null;
-    if (!to || card.value?.key !== to.key) return false;
-    // Back shows the card again and flies to it; following an aircraft
-    // again is the reader's Follow, not Back's.
-    return open(to.identity, { fromPin: to.fromPin, follow: false });
+  /** Show a card left earlier as it was last read, its item out of the feed. */
+  function showLastKnown(to) {
+    if (!to.card) return false;
+    const previous = card.value;
+    generation.value++;
+    stopLocating();
+    dismissedKey = null;
+    // The card left keeps no hold on the feed's record it no longer shows.
+    replaceContextRecordRelease();
+    card.value = markRaw({ ...to.card });
+    fromPin.value = Boolean(to.fromPin);
+    lost.value = true;
+    away.value = true;
+    // Its reading was already this old when its card was left.
+    const age = Number.isFinite(to.card.observedAgeMs)
+      ? to.card.observedAgeMs
+      : 0;
+    lastSeen.value = markRaw({ key: to.card.key, atMs: to.leftAtMs - age });
+    followWhenBack = Boolean(to.following);
+    reference = null;
+    tick.value++;
+    clearInterval(timer);
+    timer = setInterval(refresh, REFRESH_MS);
+    shell.value?.openPanel?.({ reveal: true });
+    if (following.value) {
+      shell.value?.letGo?.(previous);
+      following.value = null;
+    }
+    shell.value?.flyTo?.(card.value, { explicit: true, fromSelection: true });
+    return true;
   }
 
   /** The key of the card last closed with its × button, until a pick. */
@@ -1667,7 +1797,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     dismissedKey = dismiss ? (card.value?.key ?? null) : null;
     replaceContextRecordRelease();
     generation.value++;
-    backTo.value = null;
+    history.value = [];
+    lastSeen.value = null;
     fromPin.value = false;
     if (card.value) shell.value?.letGo?.(card.value);
     following.value = null;
@@ -1756,6 +1887,15 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     openAirport,
     backTo,
     back,
+    lastSeen,
+    restoreView,
+    /** The card's view registers how to read how it was left. */
+    setViewSaver(save) {
+      saveView = typeof save === 'function' ? save : null;
+    },
+    dropViewSaver(save) {
+      if (saveView === save) saveView = null;
+    },
     clear,
     refresh,
     flyTo,

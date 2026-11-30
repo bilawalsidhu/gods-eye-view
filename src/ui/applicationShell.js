@@ -90,6 +90,7 @@ import { useLocaleStore } from './stores/locale.js';
 import { useLocationStore } from './stores/location.js';
 import { useOmnibarStore } from './stores/omnibar.js';
 import { useEntityCardStore } from './stores/entityCard.js';
+import { focusInCard } from './cardFocus.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 import { installEntityContext } from './entityContextBridge.js';
 import { createLayerCounts } from './layerCounts.js';
@@ -980,6 +981,14 @@ export class StyleManager extends ShellFacade {
         useDisplayStore(applicationPinia()).publishPhoneShell(view),
       afterPublish: (callback) => {
         void nextTick(callback);
+      },
+      canStepBack: () => {
+        const cards = useEntityCardStore(applicationPinia());
+        return Boolean(cards.card && cards.backTo?.key === cards.card.key);
+      },
+      stepBack: () => {
+        const cards = useEntityCardStore(applicationPinia());
+        if (cards.back()) void focusInCard([], cards);
       },
     });
   }

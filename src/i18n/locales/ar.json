@@ -5127,5 +5127,7 @@
   "Inspector scope|In view": "في مجال الرؤية",
   "Turn on {layer} for more context.": "فعّل {layer} لمزيد من السياق.",
   "{layer} is unavailable. Showing the saved item.": "طبقة {layer} غير متاحة. يتم عرض العنصر المحفوظ.",
-  "Cameras list|{n} loaded": "{n} محمّلة"
+  "Cameras list|{n} loaded": "{n} محمّلة",
+  "Last seen {minutes} min ago near {place}": "آخر ظهور قبل {minutes} دقيقة قرب {place}",
+  "Last seen {minutes} min ago": "آخر ظهور قبل {minutes} دقيقة"
 }

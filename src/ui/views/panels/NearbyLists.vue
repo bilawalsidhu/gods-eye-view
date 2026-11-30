@@ -26,7 +26,7 @@ const props = defineProps({
 const store = useEntityCardStore();
 const pick = (item, event) => {
   if (props.selectItem) return props.selectItem(item, event);
-  if (store.open(item.identity)) void focusInCard([], store);
+  if (store.open(item.identity, { fromCard: true })) void focusInCard([], store);
 };
 
 // What a moving item is doing, as the layer's own display shows it (transit

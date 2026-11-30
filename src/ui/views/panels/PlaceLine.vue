@@ -96,11 +96,11 @@ function openNear() {
   const site = near.value;
   if (!site || (site.kind === 'base' && store.layerOff(BASES_LAYER))) return;
   if (site.kind === 'airport') {
-    if (store.openAirport(site.airport, { fromNear: true })) void focusInCard(['.place-details__back'], store);
+    if (store.openAirport(site.airport, { fromNear: true })) void focusInCard(['.entity-card__back'], store);
   } else {
     // A parked viewport can replace its base records between visible-card refreshes.
     const [nearest] = store.recordsNear(BASES_LAYER, props.lat, props.lon, NEAR_AIRPORT_KM);
-    if (nearest?.record.id === site.identity.id && store.open(site.identity)) void focusInCard([], store);
+    if (nearest?.record.id === site.identity.id && store.open(site.identity, { fromCard: true })) void focusInCard([], store);
   }
 }
 

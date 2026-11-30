@@ -1014,9 +1014,10 @@ and the airport is listed immediately below the place row. A pending Enter
 while the airport index loads gives way to a newer explicit pick.
 Every airport card credits OurAirports. A
 code is a button only once the bundled airports pack knows it, plain text
-otherwise; nothing is asked of any service. An airport opened from another
-card shows "Back to …" at the top of its details, which reopens that card;
-one card only, dropped when anything else is picked.
+otherwise; nothing is asked of any service. A card opened from another card
+shows Back above its title. Back names the previous item and restores its
+follow state, details and scroll when available. It can step back through the
+last five cards. A fresh map, search or voice pick starts a new history.
 An airport card's figures and its "Flights at …" lists read only what Live
 Flights has loaded within 50 km (`airportTraffic`, `src/ui/placeCard.js`;
 nothing is looked up). Verified routes identify arrivals and departures.

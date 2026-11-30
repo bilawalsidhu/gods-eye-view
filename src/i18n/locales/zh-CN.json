@@ -4577,5 +4577,7 @@
   "Inspector scope|In view": "视野内",
   "Turn on {layer} for more context.": "开启{layer}以查看更多背景信息。",
   "{layer} is unavailable. Showing the saved item.": "{layer}不可用，当前显示已保存的项目。",
-  "Cameras list|{n} loaded": "已加载 {n} 个"
+  "Cameras list|{n} loaded": "已加载 {n} 个",
+  "Last seen {minutes} min ago near {place}": "{minutes} 分钟前最后出现在 {place} 附近",
+  "Last seen {minutes} min ago": "{minutes} 分钟前最后出现"
 }

@@ -4907,5 +4907,7 @@
   "Inspector scope|In view": "В области обзора",
   "Turn on {layer} for more context.": "Включите слой {layer}, чтобы увидеть больше сведений.",
   "{layer} is unavailable. Showing the saved item.": "Слой {layer} недоступен. Показан сохранённый объект.",
-  "Cameras list|{n} loaded": "загружено: {n}"
+  "Cameras list|{n} loaded": "загружено: {n}",
+  "Last seen {minutes} min ago near {place}": "Последний раз замечен {minutes} мин назад около {place}",
+  "Last seen {minutes} min ago": "Последний раз замечен {minutes} мин назад"
 }

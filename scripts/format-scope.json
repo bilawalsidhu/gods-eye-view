@@ -1791,6 +1791,7 @@
   "src/ui/closeUpMap.test.mjs",
   "src/ui/satelliteGroundView.test.mjs",
   "src/ui/streetLevelCard.test.mjs",
+  "src/ui/cardHistory.test.mjs",
   "src/ui/cardMap.test.mjs",
   "src/ui/entityHeroSize.test.mjs",
   "src/ui/entityHeroViews.test.mjs",

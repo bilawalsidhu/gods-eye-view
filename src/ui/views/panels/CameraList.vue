@@ -233,7 +233,8 @@ const playing = computed(() => cctvView.liveState === 'playing');
 const liveText = computed(() => (playing.value ? t('Live') : t('Paused')));
 
 function openCamera(camera) {
-  store.open({ layerId: 'cctv', id: String(camera.id), label: camera.name, lat: camera.lat, lon: camera.lon });
+  // Another camera picked while one's card is open steps on from that card.
+  store.open({ layerId: 'cctv', id: String(camera.id), label: camera.name, lat: camera.lat, lon: camera.lon }, { fromCard: props.selected !== null });
 }
 </script>
 

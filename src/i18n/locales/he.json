@@ -4797,5 +4797,7 @@
   "Inspector scope|In view": "בתצוגה",
   "Turn on {layer} for more context.": "הפעל את {layer} כדי לראות מידע נוסף.",
   "{layer} is unavailable. Showing the saved item.": "{layer} אינה זמינה. הפריט השמור מוצג.",
-  "Cameras list|{n} loaded": "{n} נטענו"
+  "Cameras list|{n} loaded": "{n} נטענו",
+  "Last seen {minutes} min ago near {place}": "נראה לאחרונה לפני {minutes} דק׳ ליד {place}",
+  "Last seen {minutes} min ago": "נראה לאחרונה לפני {minutes} דק׳"
 }
