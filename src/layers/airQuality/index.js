@@ -9,6 +9,7 @@ import {
   findQuery,
 } from '../../render/rendererOf.js';
 import { groundAtViewCentre } from '../../render/viewCentre.js';
+import { heightsOf } from '../../queries/heights.js';
 import { replaceDynamicCredit } from '../../data/dataCredits.js';
 import { worldClock, isWorldTime } from '../../time/worldClock.js';
 import { globeImageryHost } from '../weather/shellPlacement.js';
@@ -2610,15 +2611,11 @@ export function createAirQualityLayer({
       // has loaded: anchored at the ellipsoid, a label in a tilted view
       // pointed below its dot and covered it.
       const byId = new Map(_readings.map((r) => [String(r.id), r]));
-      const query = findQuery(_viewer);
+      const heights = heightsOf(_viewer);
       const onGround = (entry) => {
         const reading = byId.get(entry.id);
-        if (!reading || typeof query?.sampleHeightNow !== 'function')
-          return entry;
-        const height = query.sampleHeightNow({
-          lon: reading.lon,
-          lat: reading.lat,
-        });
+        if (!reading) return entry;
+        const height = heights.now({ lon: reading.lon, lat: reading.lat });
         // Not loaded yet, or read kilometres underground before tiles load.
         return Number.isFinite(height) && height >= -500 && height <= 9000
           ? {
