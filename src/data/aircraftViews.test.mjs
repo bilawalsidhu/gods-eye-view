@@ -75,16 +75,8 @@ test('a helicopter draws the block of its rotor frame, the still frame by defaul
     assert.equal(aircraftViewRef('helicopter', frame).first, still, `${frame}`);
 });
 
-test('the TR-3B, airport vehicles, ground stations and unknown kinds have no views', () => {
-  for (const kind of [
-    'tr3b',
-    'tr3bHot',
-    'vehicle',
-    'station',
-    'jet',
-    '',
-    undefined,
-  ])
+test('the TR-3B, ground stations and unknown kinds have no views', () => {
+  for (const kind of ['tr3b', 'tr3bHot', 'station', 'jet', '', undefined])
     assert.equal(aircraftViewRef(kind), null, String(kind));
   assert.equal(
     aircraftViewRef('airliner', 1).first,
@@ -148,8 +140,10 @@ test('each class is baked from the model it is drawn with up close', () => {
     );
   }
   // Airliner has no class model: each airliner type draws its own, so the
-  // sheet stands them all in with the A320, the most common.
-  assert.deepEqual(unmatched, ['airliner']);
+  // sheet stands them all in with the A320, the most common. An airport
+  // vehicle is a fire truck, tug, van or car by its callsign; the sheet
+  // draws them all as the car, the model a vehicle takes by default.
+  assert.deepEqual(unmatched, ['airliner', 'vehicle']);
 });
 
 test('aircraftViewQuadDiameterM matches real aircraft length without nativeRadiusM box oversize', () => {
@@ -170,12 +164,16 @@ test('aircraftViewQuadDiameterM matches real aircraft length without nativeRadiu
     const modelName = subj.model.split('/').pop().replace('.glb', '');
     const cat = catalog[modelName];
     assert.ok(cat, `${kind} catalog entry exists`);
-    const trueSizeM = aircraftViewQuadDiameterM(kind, {
-      url: `/models/fleet/${subj.model}`,
-      length: cat.length,
-      nativeRadiusM: 999, // must be ignored in favor of baked radiusM + length ratio
-      scale: 1,
-    });
+    const trueSizeM = aircraftViewQuadDiameterM(
+      kind,
+      {
+        url: `/models/fleet/${subj.model}`,
+        length: cat.length,
+        nativeRadiusM: 999, // must be ignored in favor of baked radiusM + length ratio
+        scale: 1,
+      },
+      { view: true },
+    );
     const subjectLengthGeom =
       (trueSizeM / AIRCRAFT_VIEW_EDGE_SHRINK) *
       AIRCRAFT_VIEW_FILL *
@@ -246,4 +244,13 @@ test('aircraftViewQuadDiameterM matches real aircraft length without nativeRadiu
   assert.equal(aircraftViewQuadDiameterM('station'), 0);
   assert.equal(aircraftViewQuadDiameterM('tr3b'), 0);
   assert.equal(aircraftViewQuadDiameterM('tr3bHot'), 0);
+});
+
+test('a class drawn as the default jet is sized by the airliner sprite it shows', () => {
+  const spec = { url: 'model.glb', length: 36 };
+  const airliner = aircraftViewQuadDiameterM('airliner', spec);
+  assert.ok(airliner > 0);
+  for (const kind of ['regionaljet', 'balloon', 'unknown']) {
+    assert.equal(aircraftViewQuadDiameterM(kind, spec), airliner, kind);
+  }
 });

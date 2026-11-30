@@ -7,7 +7,10 @@ import {
   RADIANS_PER_DEGREE,
   sub,
 } from '../../geo/vector.js';
-import { aircraftLayerModelSpec } from '../flights/modelSpec.js';
+import {
+  aircraftLayerModelSpec,
+  modelAircraftOfClass,
+} from '../flights/modelSpec.js';
 import {
   fleetModelSet,
   fleetPartTable,
@@ -44,13 +47,19 @@ function inView(pose, point) {
   );
 }
 
-/** The fleet model an aircraft draws with: its adsbdb type, else its emitter category. */
-const specOf = (marker) =>
-  aircraftLayerModelSpec({
-    typeCode: marker?.typeCode,
-    category: marker?.category,
-    callsign: marker?.record?.callsign,
-  });
+/** The fleet model an aircraft draws with: its adsbdb type, else its emitter
+ *  category; a ground transmitter, classed a station, the ground station's mast. */
+export const specOf = (marker) =>
+  aircraftLayerModelSpec(
+    modelAircraftOfClass(
+      {
+        typeCode: marker?.typeCode,
+        category: marker?.category,
+        callsign: marker?.record?.callsign,
+      },
+      marker?.klass,
+    ),
+  );
 
 /**
  * 3D models for Local ADS-B aircraft under the DISPLAY rail's 3D toggle,

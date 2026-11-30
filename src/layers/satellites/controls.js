@@ -149,7 +149,11 @@ export function createControls({ state: layerState, services, parts, source }) {
       requestedCatalog !== currentCatalog
     );
   }
-  /** The STARLINK chip: the dense catalog, with its load state. */
+  /**
+   * The STARLINK chip: the dense catalog, with its load state. A failed load
+   * has already turned Starlink off, so the chip keeps the off look and only
+   * marks the failure, with the reason on hover; a click tries again.
+   */
   function _starlinkChip() {
     const loading = layerState._denseStatus === 'loading';
     const failed = layerState._denseStatus === 'failed';
@@ -161,7 +165,7 @@ export function createControls({ state: layerState, services, parts, source }) {
     );
     if (loading) title = t('Loading the Starlink shell…');
     else if (failed)
-      title = t('Starlink {detail} — click to retry', {
+      title = t("Starlink didn't load: {detail}. Click to try again", {
         detail: layerState._denseError || t('load failed'),
       });
     else if (active)
@@ -173,18 +177,12 @@ export function createControls({ state: layerState, services, parts, source }) {
       label: loading
         ? t('STARLINK ···')
         : failed
-          ? t('STARLINK ✕')
+          ? t('STARLINK ⚠')
           : t('STARLINK'),
       active,
       busy: loading,
       disabled: loading,
-      state: loading
-        ? 'loading'
-        : failed
-          ? 'error'
-          : active
-            ? 'active'
-            : 'idle',
+      state: loading ? 'loading' : active ? 'active' : 'idle',
       title,
       params: { catalog: active ? 'core' : 'dense' },
     };
@@ -678,7 +676,7 @@ export function createControls({ state: layerState, services, parts, source }) {
         // Any explicit request for core clears the error, even when the mode did
         // NOT change: a failed dense load already reverted the param to core, so
         // a Space Missions restore of an already-core snapshot would otherwise
-        // leave the user staring at a DENSE ✕ they never caused.
+        // leave the user with a failure warning they never caused.
         layerState._denseStatus = 'idle';
         layerState._denseError = null;
       }

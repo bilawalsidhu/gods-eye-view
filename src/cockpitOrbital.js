@@ -9,7 +9,7 @@
  * `{x, y, z}` objects in Earth-fixed (ECEF) metres, so the policy is
  * unit-testable and the Cockpit camera copies them into its own scratch.
  */
-import { destinationPoint } from './geoDistance.js';
+import { destinationPoint as greatCircleDestination } from './geoDistance.js';
 import {
   cross,
   dot,
@@ -21,6 +21,22 @@ import {
 
 /** Mean Earth radius used for footprint and framing geometry, metres. */
 export const ORBITAL_EARTH_RADIUS_M = 6371008.8;
+
+/**
+ * The point `distanceM` along `bearingDeg` from a point on the mean sphere,
+ * its longitude wrapped to [-180, 180).
+ * @returns {{lat: number, lon: number}} Degrees.
+ */
+export function destinationPoint(latDeg, lonDeg, bearingDeg, distanceM) {
+  const point = greatCircleDestination(
+    latDeg,
+    lonDeg,
+    bearingDeg,
+    distanceM,
+    ORBITAL_EARTH_RADIUS_M,
+  );
+  return { lat: point.lat, lon: wrapLongitude(point.lon) };
+}
 
 /**
  * The whole zoom ladder. Steps past ORBITAL_BASE_MAX_ZOOM belong only to
@@ -166,19 +182,6 @@ export function sensorSwathZoom(altitudeM, sensorSwathKm, aspect, maxZoom) {
     else high = mid;
   }
   return Math.round(2 ** ((low + high) / 2) * 100) / 100;
-}
-
-/**
- * How much of the view's width a sensor swath covers, for the strip drawn
- * to scale in the reticle: 0..1, 1 when the swath fills the view or more.
- * @param {number|null|undefined} sensorSwathKm
- * @param {number|null|undefined} viewKm The view's current ground width.
- * @returns {number|null} Null without both widths.
- */
-export function sensorStripFraction(sensorSwathKm, viewKm) {
-  if (!Number.isFinite(sensorSwathKm) || sensorSwathKm <= 0) return null;
-  if (!Number.isFinite(viewKm) || viewKm <= 0) return null;
-  return Math.min(1, sensorSwathKm / viewKm);
 }
 
 /**
@@ -623,28 +626,23 @@ export function groundTrackAhead(
     return [];
   const R = ORBITAL_EARTH_RADIUS_M;
   const groundMps = (velocityMps * R) / (R + altitudeM);
-  const wrapped = (p) => ({ lat: p.lat, lon: wrapLongitude(p.lon) });
   const points = [];
   for (const seconds of leadS) {
-    const centre = wrapped(
-      destinationPoint(
-        latitude,
-        longitude,
-        groundTrackDeg,
-        groundMps * seconds,
-      ),
+    const centre = destinationPoint(
+      latitude,
+      longitude,
+      groundTrackDeg,
+      groundMps * seconds,
     );
     for (const fraction of across) {
       points.push(
         fraction === 0
           ? centre
-          : wrapped(
-              destinationPoint(
-                centre.lat,
-                centre.lon,
-                groundTrackDeg + (fraction > 0 ? 90 : -90),
-                Math.abs(fraction) * viewKm * 1000,
-              ),
+          : destinationPoint(
+              centre.lat,
+              centre.lon,
+              groundTrackDeg + (fraction > 0 ? 90 : -90),
+              Math.abs(fraction) * viewKm * 1000,
             ),
       );
     }

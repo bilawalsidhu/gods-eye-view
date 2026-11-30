@@ -34,6 +34,9 @@ export function createMilitaryFeed(source) {
   feed._lastStatus = null;
   feed._lastSource = source?.label || 'Aircraft';
   feed._trackingRefreshEpoch = 0;
+  // Live polls in the order they started, and the latest one applied.
+  feed._acquireSeq = 0;
+  feed._appliedSeq = 0;
   feed._lastTrackingRefreshOutcome = {
     epoch: 0,
     status: 'unavailable',

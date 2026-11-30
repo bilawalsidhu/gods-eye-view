@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { createVesselLayer } from './index.js';
 import { bindFakeCesiumScene } from '../../testSupport/fakeCesiumScene.mjs';
+import { aidSprite, vesselSprite } from '../../data/vesselSprites.js';
+import { VESSEL_VIEWS } from '../../data/vesselViews.js';
+import { loadFleetModelSet } from '../../data/fleetModels.js';
+import { fetchPublicFile } from '../../testSupport/fleetGlb.mjs';
+import { FLEET_TEST_POLICY } from '../../testSupport/fleetModelFakes.mjs';
 
 // Following the world clock on a renderer that moves icons along motion
 // segments on its own clock, each vessel's icon is drawn along its track
@@ -10,7 +15,7 @@ import { bindFakeCesiumScene } from '../../testSupport/fakeCesiumScene.mjs';
 
 const noop = () => {};
 
-function setup(t, { capabilities = new Set(['motionSegments']) } = {}) {
+function setup(t, { capabilities = new Set(['motionSegments']), fleet } = {}) {
   const originalDocument = globalThis.document;
   globalThis.document = { getElementById: () => null };
   t.after(() => {
@@ -35,6 +40,7 @@ function setup(t, { capabilities = new Set(['motionSegments']) } = {}) {
         clearOverlaySource: noop,
       },
       geoid: {},
+      ...(fleet ? { fleet } : null),
       sprites: {},
       focus: {
         focusNowMs: () => 0,
@@ -68,7 +74,7 @@ function setup(t, { capabilities = new Set(['motionSegments']) } = {}) {
     [...draw.sets.values()].find(
       (record) => record.kind === 'icons' && !record.disposed,
     );
-  return { layer, viewer, icons };
+  return { layer, viewer, icons, draw };
 }
 
 const T = 1_000_000;
@@ -284,4 +290,118 @@ test('going live, a vessel a live update has drawn since stays where that drew i
     assert.equal(visual.drawnLat, 52.1, id);
     assert.deepEqual(icons().items.get(id).pos, visual.position);
   }
+});
+
+test('on a renderer that draws view sheets a vessel is a view of its hull, an aid still its buoy', (t) => {
+  const { layer, viewer, icons, draw } = setup(t, {
+    capabilities: new Set(['motionSegments', 'viewSheets']),
+    fleet: { resolveAsset: (url) => `/gev${url}` },
+  });
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [
+    { ...row(minuteFixes), type: 'Cargo' },
+    { ...row(minuteFixes), mmsi: '222', type: '36' },
+    { ...row(minuteFixes), mmsi: '333', type: '50' },
+    { ...row(minuteFixes), mmsi: '993672001', type: 'Port Hand Mark' },
+  ]);
+  // The sheet, once, at the layer's asset URL.
+  assert.deepEqual(draw.viewSheets, [
+    [
+      VESSEL_VIEWS.id,
+      { ...VESSEL_VIEWS.sheet, image: '/gev/sprites/vessel-views.webp' },
+    ],
+  ]);
+  const set = icons();
+  const cargo = set.items.get('111');
+  assert.deepEqual(cargo.image, {
+    views: VESSEL_VIEWS.id,
+    first: VESSEL_VIEWS.subjects.cargo,
+    fallback: vesselSprite('cargo'),
+  });
+  assert.equal(cargo.rotationMode, 'course', 'a view lies along its course');
+  assert.equal(cargo.imageLod, undefined);
+  // Lying flat on the water, it is picked by its upright square.
+  assert.deepEqual(cargo.pickProxy, { size: cargo.size });
+  assert.equal(set.items.get('222').image.first, VESSEL_VIEWS.subjects.sailing);
+  // A pilot boat: its own hull from the sheet, a service boat's flat hull.
+  assert.deepEqual(set.items.get('333').image, {
+    views: VESSEL_VIEWS.id,
+    first: VESSEL_VIEWS.subjects.pilot,
+    fallback: vesselSprite('tug'),
+  });
+  const buoy = set.items.get('993672001');
+  assert.equal(buoy.image, aidSprite());
+  assert.equal(buoy.rotationMode, 'screen');
+  assert.equal(buoy.pickProxy, undefined, 'a buoy stands upright');
+});
+
+test('without view sheets a vessel keeps its flat hull', (t) => {
+  const { layer, viewer, icons, draw } = setup(t);
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [
+    { ...row(minuteFixes), type: 'Cargo' },
+  ]);
+  assert.deepEqual(draw.viewSheets, []);
+  assert.equal(icons().items.get('111').image, vesselSprite('cargo'));
+  assert.equal(icons().items.get('111').pickProxy, undefined);
+});
+
+test("a vessel's size follows its range on the aircraft icons' range and recedes toward the horizon", (t) => {
+  const { layer, viewer, icons } = setup(t);
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [
+    { ...row(minuteFixes), type: 'Cargo', speed: 20 },
+  ]);
+  const set = icons();
+  assert.deepEqual(set.spec.recede, {}, "the renderer's own recession");
+  const curve = set.items.get('111').scaleByDistance;
+  // The range aircraft icons scale over (aircraftIconLayer.js).
+  assert.deepEqual([curve.near, curve.far], [1000, 8000000]);
+  assert.ok(curve.farValue < curve.nearValue, 'smaller far than near');
+});
+
+test('with 3D models off a vessel still grows to its true length, as an aircraft does; an aid keeps its symbol', (t) => {
+  const { layer, viewer, icons } = setup(t, {
+    capabilities: new Set(['motionSegments', 'viewSheets', 'iconTrueSize']),
+    fleet: { resolveAsset: (url) => url },
+  });
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [
+    { ...row(minuteFixes), type: 'Cargo', length: 200 },
+    { ...row(minuteFixes), mmsi: '993672001', type: 'Port Hand Mark' },
+  ]);
+  const cargo = icons().items.get('111');
+  // The quad holds the hull's 200 m plus the view's margin.
+  assert.ok(cargo.trueSizeM > 200, `trueSizeM ${cargo.trueSizeM}`);
+  assert.ok(cargo.trueSizeM < 300, `trueSizeM ${cargo.trueSizeM}`);
+  assert.equal(icons().items.get('993672001').trueSizeM ?? 0, 0);
+});
+
+test('a vessel with no reported length drawn before the fleet loads takes its true size once it does, 3D models off', async (t) => {
+  // The fleet set's load, held until the test lets it go; the layer's own
+  // load joins it.
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const info = console.info;
+  console.info = () => {};
+  t.after(() => (console.info = info));
+  const loaded = loadFleetModelSet({
+    fetchImpl: async (url) => {
+      await gate;
+      return fetchPublicFile(url);
+    },
+  });
+  const { layer, viewer, icons } = setup(t, {
+    capabilities: new Set(['motionSegments', 'viewSheets', 'iconTrueSize']),
+    fleet: {
+      policy: FLEET_TEST_POLICY,
+      display: () => ({ models3d: false }),
+      resolveAsset: (url) => url,
+    },
+  });
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [
+    { ...row(minuteFixes), type: 'Cargo' },
+  ]);
+  assert.equal(icons().items.get('111').trueSizeM ?? 0, 0, 'no length yet');
+  release();
+  await loaded;
+  await new Promise((resolve) => setImmediate(resolve));
+  // The cargo model's typical length, drawn with no frame or new fix since.
+  assert.ok(icons().items.get('111').trueSizeM > 50);
 });

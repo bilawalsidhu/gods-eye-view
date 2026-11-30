@@ -483,12 +483,16 @@ at its share of the way, as a layer's `alpha` blends), with the next
 `prefetch` frames (1 by default) loading unseen at alpha 0. A video source is
 seen every 250 ms of each segment (at most 1,200 times a segment), each tile
 the video its URL names for it (or one video over the layer's rectangle for a
-`single-image` layer), seeked to the time's share of its length. A layer
+`single-image` layer), seeked to the time's share of its length. A tile is
+drawn once its video has presented the frame there
+(`requestVideoFrameCallback`, where the browser has it), not when its seek
+ends: a video drawn before it presents its first frame draws nothing. A layer
 keeps its 48 most recently seen tile videos; a tile waiting on one it lets
-go, or on a seek that takes over 10 s (60 s for the seek past its end that
-learns the length of a video that does not state it), fails rather than
-waiting. A video whose seek did not end is let go, so the next tile loads a
-fresh one; one that failed to load (or to say how long it is) fails its tiles
+go, on a seek that takes over 10 s (60 s for the seek past its end that
+learns the length of a video that does not state it), or on a frame not
+presented within 10 s of the page being shown, fails rather than waiting. A
+video whose seek did not end, or that presented no frame, is let go, so the
+next tile loads a fresh one; one that failed to load (or to say how long it is) fails its tiles
 at once for 3 minutes, then loads again. `frameReady`
 names the nearest frame's time once every globe tile drawn shows that
 frame's own imagery (`src/render/cesium/imageryFrames.js`). The checks

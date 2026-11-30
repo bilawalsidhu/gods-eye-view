@@ -21,6 +21,10 @@ function createState() {
     _viewer: null,
     /** The train icons' draw set, or null. */
     _icons: null,
+    /** Whether the icon set draws views of the trains' cars. */
+    _views: false,
+    /** Whether the icons grow to their trains' true size zoomed in. */
+    _trueSize: false,
     _enabled: false,
     _generation: 0,
     /** Removes the camera port listener; null when not listening. */

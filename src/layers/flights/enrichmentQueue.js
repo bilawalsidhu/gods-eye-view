@@ -116,5 +116,10 @@ export function createEnrichmentQueue({
     dripTimer = null;
   }
 
-  return { enqueue, held, reset };
+  /** Let `key` be asked again, as if it never had been. */
+  function forget(key) {
+    seen.delete(key);
+  }
+
+  return { enqueue, held, forget, reset };
 }

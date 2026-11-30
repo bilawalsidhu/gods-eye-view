@@ -80,7 +80,7 @@ const headersOf = (values = {}) => ({
  *   ground?: object,
  *   stops?: object|null, scheduleStops?: boolean,
  *   paths?: Record<string, object>|null, fleet?: object|null,
- *   placement?: object|null}} [options]
+ *   placement?: object|null, capabilities?: Set<string>|null}} [options]
  *   `ground`: a floor service in place of the always-cold stub; `catalog`:
  *   the server's feed catalog (it may list fewer feeds than are bundled; a
  *   promise answers when it settles, a function is called per request and
@@ -93,7 +93,8 @@ const headersOf = (values = {}) => ({
  *   source has no path route at all); `fleet`: the fleet-model services
  *   (testSupport/fleetModelFakes.mjs), with a camera that looks straight
  *   down for them (none by default: trains stay icons); `placement`: a
- *   host-supplied placement provider (../data/placementProvider.js).
+ *   host-supplied placement provider (../data/placementProvider.js);
+ *   `capabilities`: the renderer's (none by default).
  */
 /** The frame of an eye over `view`'s place looking straight down. */
 function lookingDown(view) {
@@ -113,6 +114,7 @@ export function railLayerHarness(
     paths = null,
     fleet = null,
     placement = null,
+    capabilities = null,
   } = {},
 ) {
   const T0 = RAIL_HARNESS_T0;
@@ -284,6 +286,7 @@ export function railLayerHarness(
     globe,
     query,
     input,
+    ...(capabilities ? { capabilities } : {}),
   });
 
   const feeds = new Map();

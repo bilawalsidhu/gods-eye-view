@@ -213,7 +213,7 @@ test('STARLINK reports loading, then ACTIVE only once the points exist', async (
   }
 });
 
-test('a failed STARLINK load reverts the mode rather than leaving an active chip', async () => {
+test('a failed STARLINK load leaves the chip off, with a warning and a retry', async () => {
   const originalFetch = globalThis.fetch;
   const warn = console.warn;
   console.warn = () => {};
@@ -226,9 +226,15 @@ test('a failed STARLINK load reverts the mode rather than leaving an active chip
     const settled = await settleChip();
 
     assert.equal(settled.active, false, 'a 502 must never present as a live dense catalog');
-    assert.equal(settled.state, 'error');
-    assert.equal(settled.label, 'STARLINK ✕');
-    assert.match(settled.title, /502/, 'the chip explains why');
+    // The layer is off again, so the chip reads off, not on-and-broken; a
+    // small mark and its tooltip say the last try failed and why.
+    assert.equal(settled.state, 'idle', 'the normal off look, not the error state');
+    assert.equal(settled.label, 'STARLINK ⚠', 'a warning mark on the off chip');
+    assert.match(
+      settled.title,
+      /^Starlink didn't load: .*502.*\. Click to try again$/,
+      'the chip explains why and what a click does',
+    );
     assert.equal(satellitesLayer.getParams().catalog, 'core', 'the mode reverts to reality');
     assert.deepEqual(settled.params, { catalog: 'dense' }, 'clicking retries');
     assert.equal(settled.swatch, undefined, 'no STARLINK swatch when nothing loaded');
@@ -241,6 +247,7 @@ test('a failed STARLINK load reverts the mode rather than leaving an active chip
     const recovered = await settleChip();
     assert.equal(recovered.state, 'active');
     assert.equal(recovered.active, true);
+    assert.equal(recovered.label, 'STARLINK', 'the warning mark is gone');
     assert.doesNotMatch(recovered.title, /502/, 'the stale failure reason is gone');
   } finally {
     console.warn = warn;
@@ -268,7 +275,8 @@ test('a 200 that yields no usable satellites is a failure, not a live catalog', 
       satellitesLayer.setParams({ catalog: 'dense' });
       const chip = await settleChip();
       assert.equal(chip.active, false, `${name}: never active with zero dense points`);
-      assert.equal(chip.state, 'error', `${name}: reported as a failure`);
+      assert.equal(chip.state, 'idle', `${name}: off, not on-and-broken`);
+      assert.equal(chip.label, 'STARLINK ⚠', `${name}: reported as a failure`);
       assert.equal(satellitesLayer.getParams().catalog, 'core', `${name}: mode reverted`);
       assert.match(chip.title, /no satellites/, `${name}: says why`);
       _clearDenseCatalogStateForTest();
@@ -291,7 +299,7 @@ test('a 200 that yields no usable satellites is a failure, not a live catalog', 
 test('an explicit return to core clears a failure the user never caused', async () => {
   // Space Missions forces dense; if that load fails it reverts the param to
   // core itself. The mission's restore of an already-core snapshot then changes
-  // nothing — and used to leave DENSE ✕ latched on the user's row.
+  // nothing — and used to leave a failure latched on the user's row.
   const originalFetch = globalThis.fetch;
   const warn = console.warn;
   console.warn = () => {};
@@ -299,14 +307,14 @@ test('an explicit return to core clears a failure the user never caused', async 
     globalThis.fetch = async () => ({ ok: false, status: 502 });
     _setDenseCatalogStateForTest({});
     satellitesLayer.setParams({ catalog: 'dense' });
-    assert.equal((await settleChip()).state, 'error');
+    assert.equal((await settleChip()).label, 'STARLINK ⚠');
     assert.equal(satellitesLayer.getParams().catalog, 'core', 'the failure already reverted it');
 
     // A no-op restore of the pre-mission snapshot.
     satellitesLayer.setParams({ catalog: 'core', showPoints: true, showOrbits: true });
     const restored = starlinkChip();
-    assert.equal(restored.state, 'idle', 'the error does not survive the restore');
-    assert.equal(restored.label, 'STARLINK');
+    assert.equal(restored.state, 'idle');
+    assert.equal(restored.label, 'STARLINK', 'the warning does not survive the restore');
     assert.doesNotMatch(restored.title, /502/);
   } finally {
     console.warn = warn;

@@ -55,6 +55,7 @@ export function createTesting({ vesselState, parts: components, layer }) {
     state.feed.firstConnectPhase = options.firstConnectPhase || 'idle';
     state.feed.firstConnectStartedAt = options.firstConnectStartedAt ?? null;
     state.feed.firstConnectDeadline = options.firstConnectDeadline ?? null;
+    if (options.panel) vesselState._panel = options.panel;
   }
 
   /** Inject a deterministic clock/scheduler; null restores production runtime. */

@@ -479,7 +479,7 @@ export class ShareRestoration {
             this._followSharedVessel(vessels, view, layerId)
           )
             return true;
-          if (vessels.selectById(id)) return true;
+          if (vessels.selectById(id, { origin: 'share-restore' })) return true;
         }
         if (Date.now() >= deadline) break;
         await new Promise((resolve) =>
@@ -503,7 +503,7 @@ export class ShareRestoration {
   /** Follow a shared vessel and put the camera at the link's offset. */
   _followSharedVessel(vessels, view, layerId) {
     const { id } = view.entity;
-    if (!vessels.trackById(id)) return false;
+    if (!vessels.trackById(id, { origin: 'share-restore' })) return false;
     const followed = followedOf(this.viewer);
     if (
       String(followed?.key || '').startsWith(`${layerId}:`) &&

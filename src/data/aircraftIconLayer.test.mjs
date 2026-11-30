@@ -922,7 +922,7 @@ test('without view sheets the icons are the flat glyphs with their near image, a
   assert.equal(p1.rotationMode, 'course');
 });
 
-test('with view sheets, the TR-3B, airport vehicles and ground stations stay flat', (t) => {
+test('with view sheets, the TR-3B and ground stations stay flat and an airport vehicle draws its view', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
   const records = new Map([
     ['x1', { klass: 'airliner' }],
@@ -938,10 +938,10 @@ test('with view sheets, the TR-3B, airport vehicles and ground stations stay fla
     aircraftIcon('tr3b', FLEET_ICON_PX),
   );
   assert.ok(state._icons.item('x1').imageLod);
-  assert.equal(
-    state._icons.item('v1').image,
-    aircraftIcon('vehicle', FLEET_ICON_PX),
-  );
+  const { aircraftViewRef } = await import('./aircraftViews.js');
+  const vehicle = state._icons.item('v1');
+  assert.equal(vehicle.image, aircraftViewRef('vehicle'));
+  assert.equal(vehicle.rotationMode, 'course');
   const mast = state._icons.item('s1');
   assert.equal(mast.image, aircraftIcon('station', FLEET_ICON_PX));
   assert.equal(mast.rotationMode, 'screen');
@@ -1075,4 +1075,50 @@ test('with iconTrueSize, icons carry class-proportional curves, exact trueSizeM,
   assert.equal(veh.tintToModel, true, 'vehicle orange blends to PBR white');
   assert.equal(emg.tintToModel, false, 'emergency stays red');
   icons._disposeIcons();
+});
+
+test('a contact whose position is in doubt is drawn with the stale fade', () => {
+  const records = new Map([
+    ['ok', { klass: 'airliner', onGround: true }],
+    ['doubt', { klass: 'airliner', onGround: true, positionUnconfirmed: true }],
+  ]);
+  const state = {
+    now: () => Date.now(),
+    _icons: createContactIcons(),
+    _positionHistory: new Map(),
+    _cockpitNearContacts: new Set(),
+    records: { data: records, missingPolls: new Map() },
+  };
+  const icons = createAircraftIcons({
+    state,
+    services: { focus: { focusPassIsNeeded: () => false } },
+    parts: {
+      rendering: {
+        _iconKind: (_id, klass) => klass,
+        _fleetBillboardColor: () => [1, 1, 1, 1],
+        _fleetBillboardScale: () => 1,
+      },
+    },
+    layerId: 'flights',
+    staleAlpha: 0.45,
+    courseMaxDps: 3,
+    cockpitContactSizePx: 8,
+  });
+  for (const id of records.keys()) {
+    state._icons.put(
+      {
+        id,
+        pos: fromDegrees(0, 30, 300),
+        motion: { kind: 'hold', courseDeg: 0 },
+        size: [20, 20],
+      },
+      { expiresAt: Infinity },
+    );
+    icons._applyIconPresentation(id);
+  }
+  assert.equal(state._icons.item('ok').alpha, 1);
+  assert.equal(state._icons.item('doubt').alpha, 0.45);
+  records.get('doubt').positionUnconfirmed = false;
+  icons._applyIconPresentation('doubt');
+  assert.equal(state._icons.item('doubt').alpha, 1);
 });

@@ -273,6 +273,15 @@ export const SHARE_VIEW_FLAGS = freezeAll([
  */
 export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
   'air-quality': Object.freeze({ view: 'aqi' }),
+  'ais-live-vessels': Object.freeze({
+    tankers: true,
+    cargo: true,
+    passenger: true,
+    fishing: true,
+    service: true,
+    leisure: true,
+    other: true,
+  }),
   'local-firms': Object.freeze({ minFrp: 0, confidence: 'all' }),
   traffic: Object.freeze({ roadMode: null, lines: false, dots: true }),
   'weather-lightning': Object.freeze({ opacity: 'strong' }),
@@ -293,6 +302,13 @@ export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
     models3dMode: 'proximity',
     selectedFlightsTrackingId: null,
     selectedMilitaryTrackingId: null,
+    airliners: true,
+    regional: true,
+    bizjets: true,
+    light: true,
+    helicopters: true,
+    ground: true,
+    other: true,
   }),
   satellites: Object.freeze({
     catalog: 'core',

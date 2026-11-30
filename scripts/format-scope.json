@@ -1741,10 +1741,14 @@
   "src/layers/flights/clickSelect.test.mjs",
   "src/layers/satellites/clickSelect.test.mjs",
   "src/layers/vessels/clickSelect.test.mjs",
+  "src/layers/vessels/categories.test.mjs",
+  "src/layers/vessels/categoryCounts.test.mjs",
+  "src/data/vesselCategoryLabels.js",
   "src/layers/transit/clickSelect.test.mjs",
   "src/data/unavailableRetry.js",
   "src/sources/retryAfter.js",
   "src/sources/httpUrl.js",
   "src/data/fnv1a.js",
-  "src/ui/styles/hud-styles.css"
+  "src/ui/styles/hud-styles.css",
+  "src/data/analystEngine.perf.test.mjs"
 ]
