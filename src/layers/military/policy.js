@@ -112,20 +112,21 @@ export const TRACKED_BILLBOARD_SCALE_BY_DISTANCE = Object.freeze({
   farValue: 0.5,
 });
 
-// ---------------------------------------------------------------------------
-// Track-history trail state (PRD WS-F F2/F4): a fading polyline behind the
-// tracked aircraft. The accumulation array is intentionally SEPARATE from
-// _positionHistory (capped at POSITION_HISTORY_LIMIT for drawing)
-// so the visible trail can grow to TRAIL_MAX_POINTS fixes.
-// ---------------------------------------------------------------------------
-
-/** @constant {string} Military trail hue (PRD F4, pinned). */
-
+// The trail's fixes are kept apart from _positionHistory
+// (POSITION_HISTORY_LIMIT) so it can grow to TRAIL_MAX_POINTS.
 export const TRAIL_COLOR = '#FFB800';
 
 /** @constant {number} Combined cap on trail vertices (backfill + live accumulation). */
 
 export const TRAIL_MAX_POINTS = 2000;
+
+// The tracked history's floor work per poll (see data/trailFloor).
+export {
+  TRAIL_FLOOR_MAX_CELLS,
+  TRAIL_FLOOR_PROBE_SHARE,
+  TRAIL_FLOOR_RETRY_POLLS,
+  TRAIL_FLOOR_MAX_REFUSALS,
+} from '../../data/trailFloorPolicy.js';
 
 // ---------------------------------------------------------------------------
 // Render-behind smoothing (mirrors flights): the fleet renders at now − the

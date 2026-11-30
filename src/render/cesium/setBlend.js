@@ -17,11 +17,23 @@
  *   every opaque command and before the translucent pass (in the pass
  *   Cesium keeps for Gaussian splats, back to front): the translucent pass
  *   blends order-independently, which would undo the addition.
+ * - `under` (internal, for line sets at or below `TRAIL_DRAW_ORDER`):
+ *   alpha-blended without depth writes and still depth-tested, in the
+ *   post-globe/3D-tile, pre-opaque pass (`Pass.VOXELS`, back to front).
+ *   Within each camera frustum, only the globe and 3D tiles are in the depth
+ *   buffer when it runs, so both visible and terrain-dimmed (`depthFail`)
+ *   trail segments draw under every opaque sprite, single-pass translucent
+ *   sprite, 3D model and translucent edge without cutting holes or painting
+ *   across contacts. `under` also keeps `Pass.VOXELS` on colour-ID pick
+ *   passes (`passes.pick && !passes.depth`) so sprites and 3D models win
+ *   clicks at crossings while exposed trail segments stay pickable.
  *
  * Ground (classification) commands keep their pass, stencil and depth: only
- * their blending is turned. Picks are untouched: only render passes are.
- * A command keeps what it was given, so a set whose blend changes is turned
- * again from it on the next frame, without being rebuilt.
+ * their blending is turned. Non-`under` blends leave picks untouched and
+ * restore any previously turned command before returning.
+ * A command keeps what it was given (tracked by both pass and render state),
+ * so if Cesium replaces either, or if the blend changes, the command is
+ * derived fresh without restoring stale state.
  */
 
 import * as Cesium from 'cesium';
@@ -38,6 +50,8 @@ const GROUND_PASSES = new Set([
 ]);
 /** Where additive commands draw: after opaque ones, before translucent. */
 export const ADDITIVE_PASS = Pass.GAUSSIAN_SPLATS;
+/** Where under-sprite trail commands draw: after globe/3D tiles, before opaque. */
+export const UNDER_PASS = Pass.VOXELS;
 
 const WRAPPED = Symbol('setBlend.wrapped');
 const GIVEN = Symbol('setBlend.given');
@@ -55,7 +69,7 @@ function turnedState(given, blend, colour) {
   if (blend === 'opaque') {
     description.blending = BlendingState.DISABLED;
     if (colour) description.depthMask = true;
-  } else if (blend === 'translucent') {
+  } else if (blend === 'translucent' || blend === 'under') {
     if (!description.blending?.enabled)
       description.blending = BlendingState.ALPHA_BLEND;
     if (colour) description.depthMask = false;
@@ -72,23 +86,36 @@ function turnedState(given, blend, colour) {
  * Turn the commands `list` holds from `start` on to `blend`.
  * @param {object[]} list A frame's command list.
  * @param {number} start
- * @param {'opaque'|'translucent'|'additive'|undefined} blend
+ * @param {'opaque'|'translucent'|'additive'|'under'|undefined} blend
  */
 export function blendCommands(list, start, blend) {
   for (let i = start; i < list.length; i++) {
     const command = list[i];
     const given = command[GIVEN];
-    // What the command was given: kept while it still holds what this made.
+    // What the command was given: kept only while it still holds BOTH the
+    // render state and pass this wrapper assigned. If Cesium mutated either
+    // (e.g. a polyline material switching between opaque and translucent),
+    // treat the command's current state as the new original.
     let renderState = command.renderState;
     let pass = command.pass;
-    if (given && renderState === given.made) {
+    const ownsCommand =
+      Boolean(given) && renderState === given.made && pass === given.to;
+    if (ownsCommand) {
       renderState = given.renderState;
       pass = given.pass;
+    } else if (given) {
+      command[GIVEN] = undefined;
     }
     if (blend === undefined || !renderState) {
-      if (given) {
-        command.renderState = renderState;
-        command.pass = pass;
+      if (ownsCommand) {
+        if (command.renderState !== renderState) {
+          command.renderState = renderState;
+          command.dirty = true;
+        }
+        if (command.pass !== pass) {
+          command.pass = pass;
+          command.dirty = true;
+        }
         command[GIVEN] = undefined;
       }
       continue;
@@ -102,38 +129,56 @@ export function blendCommands(list, start, blend) {
         ? Pass.OPAQUE
         : blend === 'translucent'
           ? Pass.TRANSLUCENT
-          : command.boundingVolume?.center
-            ? ADDITIVE_PASS
-            : Pass.TRANSLUCENT;
-    command[GIVEN] = { renderState, pass, made };
+          : blend === 'under'
+            ? typeof command.boundingVolume?.distanceSquaredTo === 'function'
+              ? UNDER_PASS
+              : Pass.TRANSLUCENT
+            : command.boundingVolume?.center
+              ? ADDITIVE_PASS
+              : Pass.TRANSLUCENT;
+    command[GIVEN] = { renderState, pass, made, to };
     // Assigned only when changed: a command that changes is derived again.
-    if (command.renderState !== made) command.renderState = made;
-    if (command.pass !== to) command.pass = to;
+    if (command.renderState !== made) {
+      command.renderState = made;
+      command.dirty = true;
+    }
+    if (command.pass !== to) {
+      command.pass = to;
+      command.dirty = true;
+    }
   }
 }
 
 /**
  * Make `host` draw its commands in the blend `blendOf()` answers each frame.
  * @param {{update: (frameState: object) => void}} host
- * @param {() => ('opaque'|'translucent'|'additive'|undefined)} blendOf
+ * @param {() => ('opaque'|'translucent'|'additive'|'under'|undefined)} blendOf
  * @returns {object} `host`.
  */
 export function blendHost(host, blendOf) {
   if (!host || host[WRAPPED] || typeof host.update !== 'function') return host;
   host[WRAPPED] = true;
   const update = host.update;
-  // Once turned, commands are turned back when the blend is gone.
+  // Once turned, commands are turned back when the blend is gone or on picks.
   let turnedAny = false;
   host.update = function (frameState) {
     const list = frameState.commandList;
     const start = list.length;
     const result = update.call(this, frameState);
-    if (!frameState.passes?.render) return result;
+    const asked = blendOf();
+    const applyOnPass =
+      Boolean(frameState.passes?.render) ||
+      (asked === 'under' &&
+        Boolean(frameState.passes?.pick) &&
+        !frameState.passes?.depth);
+    if (!applyOnPass) {
+      if (turnedAny) blendCommands(list, start, undefined);
+      return result;
+    }
     // A host that draws this blend itself keeps its commands as made: a
     // collection built translucent draws in the opaque pass, blended in its
     // order, which the translucent pass's order-independent blend would
     // average away.
-    const asked = blendOf();
     const ownBlend =
       this.drawsBlend?.(asked) ||
       (asked === 'translucent' &&

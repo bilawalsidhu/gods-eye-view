@@ -18,6 +18,7 @@ import {
   COLOR_BY_CLASS,
 } from './policy.js';
 import { createInfrastructureOverlayEntry } from '../../data/infrastructureOverlayEntry.js';
+import { colorFor } from './model.js';
 
 let instances = 0;
 
@@ -52,12 +53,11 @@ export function createNamedMarkers({ state, services, parts, overlayHost }) {
 
   /** Whether the eye moved or the canvas resized since the last refresh. */
   function viewChanged(viewer, pose) {
-    const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z;
     return (
       !lastPose ||
-      !same(pose.position, lastPose.position) ||
-      !same(pose.direction, lastPose.direction) ||
-      !same(pose.up, lastPose.up) ||
+      !samePlace(pose.position, lastPose.position) ||
+      !samePlace(pose.direction, lastPose.direction) ||
+      !samePlace(pose.up, lastPose.up) ||
       width !== canvasOf(viewer).clientWidth ||
       height !== canvasOf(viewer).clientHeight
     );
@@ -166,7 +166,7 @@ export function createNamedMarkers({ state, services, parts, overlayHost }) {
       id: namedPointId(marker.recordId),
       pos: marker.point.position,
       pixelSize: 7,
-      color: parts.model.colorFor(record),
+      color: colorFor(record),
       outlineColor: [0, 0, 0, 1],
       outlineWidth: 1,
       disableDepthTest: Infinity,

@@ -40,11 +40,9 @@ import {
   normalizeOverlayEntry,
   paintLaneForOverlayEntry,
   registerWorldOverlayPaintLane,
-  removeOverlayEntry,
   selectBoundedOverlayCohort,
   setOverlayEntries,
   setOverlaySourceVisible,
-  upsertOverlayEntry,
 } from './worldOverlay.js';
 
 class MockEvent {
@@ -983,9 +981,9 @@ test('genuine chrome changes still invalidate: add, remove, and own-attribute fl
 
   // Chrome appearing later, nested: an added subtree CONTAINING inventory chrome.
   const wrapper = env.document.createElement('div');
-  const awareness = env.document.createElement('div');
-  awareness.id = 'military-awareness-panel';
-  wrapper.appendChild(awareness);
+  const eventPanel = env.document.createElement('div');
+  eventPanel.id = 'bhote-koshi-event-panel';
+  wrapper.appendChild(eventPanel);
   renders = env.viewer.scene.requestRenderCount;
   observer.callback([{
     type: 'childList', target: env.document.body, addedNodes: [wrapper], removedNodes: [],
@@ -995,7 +993,7 @@ test('genuine chrome changes still invalidate: add, remove, and own-attribute fl
   // Chrome disappearing: a removed node that IS inventory chrome.
   renders = env.viewer.scene.requestRenderCount;
   observer.callback([{
-    type: 'childList', target: env.document.body, addedNodes: [], removedNodes: [awareness],
+    type: 'childList', target: env.document.body, addedNodes: [], removedNodes: [eventPanel],
   }]);
   assert.equal(env.viewer.scene.requestRenderCount, renders + 1, 'removed chrome invalidates');
   env.cleanup();
@@ -1013,9 +1011,9 @@ test('chrome observers scope: body is childList discovery; occluder attributes a
 
   // Chrome discovered LATE goes through the refresh-time observe site too.
   const late = env.document.createElement('div');
-  late.id = 'military-awareness-panel';
+  late.id = 'bhote-koshi-event-panel';
   late._rect = { left: 10, top: 10, width: 100, height: 80 };
-  Object.assign(late.style, shippedStacking('#military-awareness-panel'));
+  Object.assign(late.style, shippedStacking('#bhote-koshi-event-panel'));
   env.document.body.appendChild(late);
   env.mutationObservers[0].callback([{
     type: 'childList', target: env.document.body, addedNodes: [late], removedNodes: [],
@@ -1077,7 +1075,7 @@ test('projection records never retain keys for entries that are no longer live',
       assert.ok(recordMap);
       assert.ok(recordMap.size < getWorldOverlayDiagnostics().entryCount);
       assertNoStaleKeys();
-      assert.equal(removeOverlayEntry('churn', entries[0].id), true);
+      setOverlayEntries('churn', entries.slice(1), { cohortLimit: 8, collisionCapacity: 4 });
       liveKeys.delete(`churn\u0000${entries[0].id}`);
       assertNoStaleKeys();
       assert.equal(clearOverlaySource('churn'), true);
@@ -1152,11 +1150,10 @@ test('entry normalization validates required fields and source lifecycle is stab
 
   const env = installMockEnvironment();
   initWorldOverlay(env.viewer);
-  setOverlayEntries('fires', [normalized]);
-  upsertOverlayEntry('fires', { id: 'b', position: position(), variant: 'card' });
+  setOverlayEntries('fires', [normalized, { id: 'b', position: position(), variant: 'card' }]);
   assert.deepEqual(getWorldOverlayDiagnostics().entriesBySource, { fires: 2 });
-  assert.equal(removeOverlayEntry('fires', 'a'), true);
-  assert.equal(removeOverlayEntry('fires', 'missing'), false);
+  setOverlayEntries('fires', [{ id: 'b', position: position(), variant: 'card' }]);
+  assert.deepEqual(getWorldOverlayDiagnostics().entriesBySource, { fires: 1 });
   setOverlaySourceVisible('fires', false);
   assert.equal(clearOverlaySource('fires'), true);
   assert.deepEqual(getWorldOverlayDiagnostics().entriesBySource, { fires: 0 });
@@ -1554,6 +1551,45 @@ test('UI exclusions stay per-rect: overlapping chrome never merges into a boundi
   assert.equal(rectsIntersect(painted, { x: -6, y: -6, w: 252, h: 272 }), true,
     'the card sits inside the union the old coalescer would have produced');
   env.cleanup();
+});
+
+test('floating Context chrome moves a card to a clear placement on either edge', () => {
+  // The corner stretches to its visible dock or mini-player. When both leave
+  // the corner its width remains but its height collapses to zero.
+  for (const x of [100, 300]) {
+    const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+    try {
+      const corner = env.document.createElement('div');
+      corner._classes.add('context-corner');
+      Object.assign(corner.style, shippedStacking('.context-corner'));
+      corner._rect = { left: x, top: 200, width: 100, height: 0 };
+      env.document.body.appendChild(corner);
+      initWorldOverlay(env.viewer);
+      setOverlayEntries('fixture', [selectedEntry('A', { position: positionAtScreen(x, 200) })]);
+      env.postRender.raise();
+      const rect = () => getOverlayPaintRect('fixture', 'A');
+      const first = { ...rect() };
+      assert.ok(first.w > 0);
+      corner._rect = { left: first.x, top: first.y, width: first.w, height: first.h };
+      const refresh = () => {
+        for (const observer of env.mutationObservers) {
+          if (observer.observations.some(({ target, options }) => target === corner && options.attributes))
+            observer.callback([{ type: 'attributes', target: corner }]);
+        }
+        env.advanceTime(150);
+        env.postRender.raise();
+      };
+      refresh();
+      assert.ok(rect(), 'the card still has a placement');
+      assert.equal(rectsIntersect(rect(), inflatedRect(corner._rect)), false);
+      corner.hidden = true;
+      refresh();
+      assert.equal(rect().x, first.x);
+      assert.equal(rect().y, first.y);
+    } finally {
+      env.cleanup();
+    }
+  }
 });
 
 test('UI exclusions ignore chrome the user cannot see', () => {
@@ -2037,7 +2073,6 @@ test('FIRMS and vessels enlarge the ambient-card lane under an explicit aggregat
   const diagnostics = getWorldOverlayDiagnostics();
   assert.equal(diagnostics.candidateCount, 1278, 'the complete configured cohorts join one bounded domain');
   assert.ok(diagnostics.selectedCount > 96, 'the second source must enlarge the shared lane budget');
-  assert.equal(AMBIENT_CARD_COLLISION_CAPACITY, 1150);
   assert.ok(
     diagnostics.selectedCount <= AMBIENT_CARD_COLLISION_CAPACITY,
     'the ambient-card lane must remain globally bounded',
@@ -2610,8 +2645,6 @@ test('every exported entry point is inert after destroy', () => {
 
   assert.doesNotThrow(() => setOverlayEntries('post-destroy', [selectedEntry('zombie')]));
   assert.doesNotThrow(() => setOverlayEntries('post-destroy', 'not-an-array'));
-  assert.doesNotThrow(() => upsertOverlayEntry('post-destroy', { id: 'zombie-2', position: position() }));
-  assert.equal(removeOverlayEntry('post-destroy', 'live'), false);
   assert.equal(clearOverlaySource('post-destroy'), false);
   assert.doesNotThrow(() => setOverlaySourceVisible('post-destroy', false));
   assert.equal(hitTestWorldOverlay(200, 120), null);
@@ -2673,7 +2706,7 @@ test('installation titles share persistent card arbitration and retain a bounded
   bindFakeCesiumScene(env.viewer);
   const markers = createNamedMarkers({ state,
     services: { render: { governorRequestRender() {} } },
-    parts: { model: { colorFor: () => [1, 165 / 255, 0, 1] }, rendering: { installationSurfaceHeightM: () => 0 } },
+    parts: { rendering: { installationSurfaceHeightM: () => 0 } },
     // The markers place titles in ECEF; this camera looks at degrees, as the
     // mocked fromDegrees above makes them.
     overlayHost: { setEntries: (id, entries, policy) => setOverlayEntries(id, entries.map((entry) => {

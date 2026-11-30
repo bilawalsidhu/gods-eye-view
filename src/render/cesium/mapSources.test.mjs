@@ -334,12 +334,14 @@ test('both Google 3D routes keep tiles drawing while draped imagery loads', asyn
       maximumCacheOverflowBytes: 1024 * 1024 * 1024,
       asynchronouslyLoadImagery: true,
       enableCollision: true,
+      showCreditsOnScreen: true,
     },
   ]);
   assert.equal(calls[1][0].id, 2275207);
   assert.equal(calls[1][0].accessToken, 'token');
   assert.equal(calls[1][1].asynchronouslyLoadImagery, true);
   assert.equal(calls[1][1].enableCollision, true);
+  assert.equal(calls[1][1].showCreditsOnScreen, true);
 });
 
 test('unreachable keyless terrain falls back to flat terrain marked as a fallback', async (t) => {

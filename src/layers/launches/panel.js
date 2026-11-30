@@ -1,5 +1,15 @@
-import { toCartographicRadians } from '../../geo/ellipsoid.js';
-import { formatNumber, isolate, onLocaleChange, t } from '../../i18n/index.js';
+import { isFollowing } from '../../data/followed.js';
+import { fromDegrees, toCartographicRadians } from '../../geo/ellipsoid.js';
+import { PI_OVER_TWO } from '../../geo/vector.js';
+import {
+  formatDate,
+  formatNumber,
+  getLocale,
+  isolate,
+  onLocaleChange,
+  t,
+} from '../../i18n/index.js';
+import { cameraOf } from '../../render/rendererOf.js';
 import {
   MISSION_CLOSE_VIEW_RANGE_M,
   MISSION_GLOBE_VIEW_RANGE_M,
@@ -8,103 +18,100 @@ import { UNKNOWN_LAUNCH_STATUS } from './model.js';
 
 // Landing endpoints carry an English accuracy code (the panel and the map
 // entity compare it); only the text shown in the stage table is translated.
-// The downrange estimate arrives already translated.
 function accuracyLabel(accuracy) {
   if (accuracy === 'CONFIRMED') return t('CONFIRMED');
   if (accuracy === 'PAD / RTLS') return t('PAD / RTLS');
+  if (accuracy === 'EST. DOWNRANGE') return t('EST. DOWNRANGE');
   return accuracy;
 }
 
-export function createPanel({ state: layerState, services, parts, source }) {
-  /**
-   * Preserve the user's globe scale for roster previews while avoiding an
-   * accidental surface-level fly-to when the list is opened from a close view.
-   * @param {number} cameraHeight Current camera height above the ellipsoid.
-   * @returns {number} Preview range in metres.
-   */
+/**
+ * Preserve the user's globe scale for roster previews while avoiding an
+ * accidental surface-level fly-to when the list is opened from a close view.
+ * @param {number} cameraHeight Current camera height above the ellipsoid.
+ * @returns {number} Preview range in metres.
+ */
+export function missionHoverPreviewRange(cameraHeight) {
+  const height = Number(cameraHeight);
+  return Math.max(
+    MISSION_CLOSE_VIEW_RANGE_M,
+    Number.isFinite(height) ? height : MISSION_GLOBE_VIEW_RANGE_M,
+  );
+}
 
-  function missionHoverPreviewRange(cameraHeight) {
-    const height = Number(cameraHeight);
-    return Math.max(
-      MISSION_CLOSE_VIEW_RANGE_M,
-      Number.isFinite(height) ? height : MISSION_GLOBE_VIEW_RANGE_M,
-    );
-  }
+/**
+ * Coordinate pointer and keyboard ownership of the temporary roster preview.
+ * The most recent input owns the preview until it leaves, then any remaining
+ * input resumes ownership. This lets keyboard focus take over from a pointer
+ * resting on another row without losing that pointer preview on blur.
+ * @param {{preview: (index: number) => void, clear: () => void}} handlers
+ * @returns {{pointerEnter: (index: number) => void, pointerLeave: () => void,
+ *   focus: (index: number) => void, blur: (nextIndex?: number|null) => void,
+ *   reset: () => void}}
+ */
+export function createMissionRosterPreviewOwnership({ preview, clear }) {
+  let pointerIndex = null;
+  let focusIndex = null;
+  let latestOwner = null;
+  let activeIndex = null;
 
-  /**
-   * Coordinate pointer and keyboard ownership of the temporary roster preview.
-   * The most recent input owns the preview until it leaves, then any remaining
-   * input resumes ownership. This lets keyboard focus take over from a pointer
-   * resting on another row without losing that pointer preview on blur.
-   * @param {{preview: (index: number) => void, clear: () => void}} handlers
-   * @returns {{pointerEnter: (index: number) => void, pointerLeave: () => void,
-   *   focus: (index: number) => void, blur: (nextIndex?: number|null) => void,
-   *   reset: () => void}}
-   */
+  const sync = () => {
+    const nextIndex =
+      latestOwner === 'pointer'
+        ? (pointerIndex ?? focusIndex)
+        : (focusIndex ?? pointerIndex);
+    if (nextIndex === activeIndex) return;
+    activeIndex = nextIndex;
+    if (Number.isInteger(nextIndex)) preview(nextIndex);
+    else clear();
+  };
 
-  function createMissionRosterPreviewOwnership({ preview, clear }) {
-    let pointerIndex = null;
-    let focusIndex = null;
-    let latestOwner = null;
-    let activeIndex = null;
+  return {
+    pointerEnter(index) {
+      pointerIndex = index;
+      latestOwner = 'pointer';
+      sync();
+    },
+    pointerLeave() {
+      pointerIndex = null;
+      if (latestOwner === 'pointer')
+        latestOwner = focusIndex === null ? null : 'focus';
+      sync();
+    },
+    focus(index) {
+      focusIndex = index;
+      latestOwner = 'focus';
+      sync();
+    },
+    blur(nextIndex = null) {
+      focusIndex = Number.isInteger(nextIndex) ? nextIndex : null;
+      if (latestOwner === 'focus')
+        latestOwner =
+          focusIndex === null
+            ? pointerIndex === null
+              ? null
+              : 'pointer'
+            : 'focus';
+      sync();
+    },
+    reset() {
+      pointerIndex = null;
+      focusIndex = null;
+      latestOwner = null;
+      activeIndex = null;
+      clear();
+    },
+  };
+}
 
-    const sync = () => {
-      const nextIndex =
-        latestOwner === 'pointer'
-          ? (pointerIndex ?? focusIndex)
-          : (focusIndex ?? pointerIndex);
-      if (nextIndex === activeIndex) return;
-      activeIndex = nextIndex;
-      if (Number.isInteger(nextIndex)) preview(nextIndex);
-      else clear();
-    };
+/** Resolve a pending preview against the current refresh, never a stale object. */
+export function resolveMissionRosterPreviewLaunch(launches, launchId) {
+  return (
+    (launches || []).find((candidate) => candidate.id === launchId) || null
+  );
+}
 
-    return {
-      pointerEnter(index) {
-        pointerIndex = index;
-        latestOwner = 'pointer';
-        sync();
-      },
-      pointerLeave() {
-        pointerIndex = null;
-        if (latestOwner === 'pointer')
-          latestOwner = focusIndex === null ? null : 'focus';
-        sync();
-      },
-      focus(index) {
-        focusIndex = index;
-        latestOwner = 'focus';
-        sync();
-      },
-      blur(nextIndex = null) {
-        focusIndex = Number.isInteger(nextIndex) ? nextIndex : null;
-        if (latestOwner === 'focus')
-          latestOwner =
-            focusIndex === null
-              ? pointerIndex === null
-                ? null
-                : 'pointer'
-              : 'focus';
-        sync();
-      },
-      reset() {
-        pointerIndex = null;
-        focusIndex = null;
-        latestOwner = null;
-        activeIndex = null;
-        clear();
-      },
-    };
-  }
-
-  /** Resolve a pending preview against the current refresh, never a stale object. */
-
-  function resolveMissionRosterPreviewLaunch(launches, launchId) {
-    return (
-      (launches || []).find((candidate) => candidate.id === launchId) || null
-    );
-  }
-
+export function createPanel({ state: layerState, parts }) {
   /**
    * Publish a fresh view unless it is the one already shown. The roster
    * carries its own signature, so a telemetry update compares the mission.
@@ -200,6 +207,50 @@ export function createPanel({ state: layerState, services, parts, source }) {
     };
   }
 
+  // The launch time as the card's figure gives it, in UTC.
+  const LAUNCH_TIME_FORMAT = Object.freeze({
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'UTC',
+    timeZoneName: 'short',
+  });
+  function presentLaunchTime({ launchTime, launchPrecision }) {
+    const at = Date.parse(launchTime ?? '');
+    if (!Number.isFinite(at)) return null;
+    if (!launchPrecision) return formatDate(at, LAUNCH_TIME_FORMAT);
+    const timeZone = 'UTC';
+    const year = 'numeric';
+    const month = 'short';
+    if (launchPrecision === 'year') return formatDate(at, { year, timeZone });
+    if (launchPrecision === 'month')
+      return formatDate(at, { year, month, timeZone });
+    if (launchPrecision === 'quarter') {
+      const date = new Date(at);
+      const startMonth = Math.floor(date.getUTCMonth() / 3) * 3;
+      const start = Date.UTC(date.getUTCFullYear(), startMonth);
+      const end = Date.UTC(date.getUTCFullYear(), startMonth + 2);
+      return new Intl.DateTimeFormat(getLocale(), {
+        year,
+        month,
+        timeZone,
+      }).formatRange(start, end);
+    }
+    const day = 'numeric';
+    if (launchPrecision === 'hour')
+      return formatDate(at, {
+        year,
+        month,
+        day,
+        hour: 'numeric',
+        timeZone,
+        timeZoneName: 'short',
+      });
+    return formatDate(at, { year, month, day, timeZone });
+  }
+
   /**
    * The selected mission as the panel shows it, or null when none is
    * selected and the panel hides. Text arrives in the UI language.
@@ -209,14 +260,17 @@ export function createPanel({ state: layerState, services, parts, source }) {
       (item) => item.id === layerState._selectedLaunchId,
     );
     if (!launch) return null;
-    const index = layerState._launches.indexOf(launch);
     const pathPresentation = parts.policyHelpers.missionPathPresentation(
       launch,
       layerState._replayTracks.has(launch.id),
     );
     const telemetry = layerState._missionTelemetry;
     return {
+      id: String(launch.id ?? ''),
       scrollRequest: layerState._missionPanelScrollRequest,
+      // The launch site, which the card's map shows and its pin keeps.
+      lat: Number.isFinite(launch.lat) ? launch.lat : null,
+      lon: Number.isFinite(launch.lon) ? launch.lon : null,
       title: parts.overlays.shortMissionLabel(launch.name, 32).toUpperCase(),
       provider: presentField(launch.provider),
       // Launch Library status names are provider data, shown as sent; only
@@ -232,6 +286,7 @@ export function createPanel({ state: layerState, services, parts, source }) {
           : null,
       ),
       time: presentField(launch.launchTime),
+      when: presentLaunchTime(launch),
       orbit: presentField(pathPresentation.orbit),
       ascent: pathPresentation.ascent ?? '',
       distance: telemetry?.distance ?? null,
@@ -247,9 +302,6 @@ export function createPanel({ state: layerState, services, parts, source }) {
             })
           : null,
       stages: launch.recoveryStages.map((stage) => presentStage(stage, launch)),
-      index: `${index + 1} / ${layerState._launches.length}`,
-      previousDisabled: index <= 0,
-      nextDisabled: index < 0 || index >= layerState._launches.length - 1,
       replay: parts.replay.presentReplay(),
     };
   }
@@ -279,14 +331,26 @@ export function createPanel({ state: layerState, services, parts, source }) {
         const label = parts.overlays
           .shortMissionLabel(launch.name, 27)
           .toUpperCase();
+        const launchAt = Date.parse(launch.launchTime ?? '');
         return {
           index,
           id: String(launch.id ?? ''),
           color: parts.model.missionMarkerCss(launch),
           label,
+          name: launch.name,
+          missionName: launch.missionName ?? null,
           ariaLabel: t('Select {mission}', { mission: label }),
           provider: launch.provider || t('UNSPECIFIED OPERATOR'),
-          date: launch.launchTime?.slice(0, 10) || t('DATE UNAVAILABLE'),
+          date:
+            (launch.launchPrecision
+              ? presentLaunchTime(launch)
+              : launch.launchTime?.slice(0, 10)) || t('DATE UNAVAILABLE'),
+          status: launch.status,
+          ...(launch.launchPrecision && {
+            launchPrecision: launch.launchPrecision,
+          }),
+          // In ms, or null: Inspect lists missions by launch time.
+          launchAt: Number.isFinite(launchAt) ? launchAt : null,
         };
       });
     return {
@@ -356,11 +420,12 @@ export function createPanel({ state: layerState, services, parts, source }) {
     if (republish) publishPanel();
   }
 
-  function selectMissionAt(index) {
+  function selectMissionAt(index, { keepFollow = false } = {}) {
     const launch = layerState._launches[index];
     if (!launch) return;
     parts.selection.setSelectedMission(launch.id, true);
-    parts.selection.focusMission(launch);
+    if (!keepFollow || !isFollowing(layerState._viewer))
+      parts.selection.focusMission(launch);
   }
 
   function clearMissionRosterPreviewState() {
@@ -398,25 +463,29 @@ export function createPanel({ state: layerState, services, parts, source }) {
         layerState._launches,
         launch.id,
       );
-      if (currentLaunch)
-        parts.policyHelpers.previewMissionFromRoster(currentLaunch);
+      if (currentLaunch && !isFollowing(layerState._viewer))
+        previewMissionFromRoster(currentLaunch);
     }, 140);
   }
 
-  /** Select the mission before or after the selected one. */
-  function selectAdjacentMission(step) {
-    selectMissionAt(
-      layerState._launches.findIndex(
-        (item) => item.id === layerState._selectedLaunchId,
-      ) + step,
+  function previewMissionFromRoster(launch) {
+    if (!layerState._viewer || !launch || layerState._selectedLaunchId) return;
+    const camera = cameraOf(layerState._viewer);
+    const range = missionHoverPreviewRange(camera.pose().height);
+    layerState._cameraReleased = false;
+    camera.flyToBounds(
+      { center: fromDegrees(launch.lon, launch.lat), radius: 0 },
+      {
+        offset: { heading: 0, pitch: -PI_OVER_TWO, range },
+        durationS: 0.8,
+        easing: 'cubicInOut',
+      },
     );
   }
 
   /** The panel's commands, called by Core's mission components. */
   const commands = {
     selectMissionAt,
-    selectPreviousMission: () => selectAdjacentMission(-1),
-    selectNextMission: () => selectAdjacentMission(1),
     deselectMission: () => parts.selection.setSelectedMission(null),
     focusSelectedLaunchSite() {
       const launch = layerState._launches.find(
@@ -434,6 +503,7 @@ export function createPanel({ state: layerState, services, parts, source }) {
     },
     cancelReplay: () => parts.replay.stopMissionReplay(),
     setReplaySpeed: (value) => parts.replay.setReplaySpeed(value),
+    rosterReset: clearMissionRosterHover,
     rosterPointerEnter: (index) =>
       layerState._missionRosterPreviewOwnership?.pointerEnter(index),
     rosterPointerLeave: () =>
@@ -476,9 +546,6 @@ export function createPanel({ state: layerState, services, parts, source }) {
   }
 
   return {
-    missionHoverPreviewRange,
-    createMissionRosterPreviewOwnership,
-    resolveMissionRosterPreviewLaunch,
     subscribePanel,
     publishPanel,
     presentMission,
@@ -486,9 +553,7 @@ export function createPanel({ state: layerState, services, parts, source }) {
     renderMissionRoster,
     updateMissionTelemetry,
     selectMissionAt,
-    clearMissionRosterPreviewState,
     clearMissionRosterHover,
-    scheduleMissionRosterPreview,
     createMissionPanel,
     clearMissionPanel,
     commands,
