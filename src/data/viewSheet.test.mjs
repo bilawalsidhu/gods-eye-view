@@ -8,6 +8,8 @@ import {
   VIEW_RINGS_MAX,
 } from './viewSheet.js';
 import { AIRCRAFT_VIEWS } from './aircraftViews.js';
+import { TRANSIT_VIEWS } from './transitViews.js';
+import { VESSEL_VIEWS } from './vesselViews.js';
 
 const layout = viewLayout(AIRCRAFT_VIEWS.sheet);
 const RAD = Math.PI / 180;
@@ -23,7 +25,7 @@ test('viewLayout gives the aircraft sheet each ring’s first frame', () => {
   assert.equal(layout.frames, 302);
   assert.equal(layout.cellPx, 64);
   assert.equal(layout.columns, 64);
-  assert.equal(layout.rows, 57);
+  assert.equal(layout.rows, 62);
   assert.equal(layout.ringStepRad, 7.5 * RAD);
   assert.notEqual(layout.rings, AIRCRAFT_VIEWS.sheet.rings, 'a copy');
 });
@@ -71,7 +73,7 @@ test('viewLayout refuses a sheet it cannot draw', () => {
 
 test('viewUniforms packs the layout as the shader reads it', () => {
   const { grid, rings } = viewUniforms(layout);
-  assert.deepEqual(grid, [64, 57, 7.5 * RAD, 17]);
+  assert.deepEqual(grid, [64, 62, 7.5 * RAD, 17]);
   // Two rings a vector: each ring's frames and its first frame.
   assert.equal(rings.length, VIEW_RINGS_MAX / 2);
   const pairs = [];
@@ -86,7 +88,7 @@ test('AIRCRAFT_VIEWS is consistent: a block a subject, every block on the sheet'
   const { sheet, frames, subjects } = AIRCRAFT_VIEWS;
   assert.equal(frames, 302);
   assert.equal(sheet.cellPx * sheet.columns, 4096);
-  assert.equal(sheet.cellPx * sheet.rows, 3648);
+  assert.equal(sheet.cellPx * sheet.rows, 3968);
   for (const first of Object.values(subjects))
     assert.ok(first + frames <= sheet.columns * sheet.rows, 'on the sheet');
   assert.ok(Object.isFrozen(AIRCRAFT_VIEWS));
@@ -95,16 +97,11 @@ test('AIRCRAFT_VIEWS is consistent: a block a subject, every block on the sheet'
   assert.ok(Object.isFrozen(subjects));
 });
 
-const SHEET = new URL(
-  '../../public/sprites/aircraft-views.webp',
-  import.meta.url,
-);
-
-test(
-  'the shipped sheet is the size the layout says, grey, lit in every used cell and clear at its edge',
-  async () => {
+for (const VIEWS of [AIRCRAFT_VIEWS, TRANSIT_VIEWS, VESSEL_VIEWS])
+  test(`the shipped ${VIEWS.id} sheet is the size the layout says, grey, lit in every used cell and clear at its edge`, async () => {
     const { default: sharp } = await import('sharp');
-    const { sheet, frames, subjects } = AIRCRAFT_VIEWS;
+    const { sheet, frames, subjects } = VIEWS;
+    const SHEET = new URL(`../../public${sheet.image}`, import.meta.url);
     const { data, info } = await sharp(fileURLToPath(SHEET))
       .ensureAlpha()
       .raw()
@@ -132,8 +129,7 @@ test(
         }
       if (!lit) assert.fail(`cell ${n}: empty`);
     }
-  },
-);
+  });
 
 test('a view ref is told apart from flat images', () => {
   assert.equal(isViewRef({ views: 'test', first: 0 }), true);

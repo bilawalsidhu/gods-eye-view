@@ -3,7 +3,7 @@ import { t, tn, formatNumber, translateKnown } from '../../i18n/index.js';
 import { msg } from '../../i18n/marker.js';
 import { translateFeedError } from '../../ui/statusText.js';
 import { wildlifeIconicGroup } from './model.js';
-import { formatAge } from './photoText.js';
+import { formatAge } from '../../data/ageFormat.js';
 import { isRecentWildlifeSighting } from './records.js';
 import { wildlifeEyeHeight } from './view.js';
 import {
@@ -52,11 +52,7 @@ function isInspectableSighting(row, nowMs, taxa, selectedId) {
 /** Own layer-row descriptors and serializable filter options. */
 export function createControls({ state, services, parts }) {
   function notify() {
-    try {
-      state.controlsListener?.();
-    } catch {
-      /* repaint listeners are optional */
-    }
+    state.panel?.invalidate();
   }
 
   function chip({ id, label, title, params, key, value }) {
@@ -114,10 +110,6 @@ export function createControls({ state, services, parts }) {
     /** Route camera refreshes through the application's lifecycle manager. */
     attachDataManager(manager) {
       state.manager = manager;
-    },
-    /** Connect the layer row's repaint listener. */
-    setRowControlsListener(listener) {
-      state.controlsListener = typeof listener === 'function' ? listener : null;
     },
     /** Snapshot the requested filters for share links and restoration. */
     getParams() {

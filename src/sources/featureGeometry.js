@@ -1,4 +1,6 @@
 /** Portable polygon and corridor operations; coordinates remain longitude/latitude. */
+import { approxDistanceKm } from '../data/approxDistance.js';
+
 export function ringAreaM2(ring) {
   if (!Array.isArray(ring) || ring.length < 3) return 0;
   const mLat = 111_320;
@@ -304,11 +306,7 @@ export function approximateAreaM2(coords) {
 
 /** Local equirectangular distance in metres, the short way round 180°. */
 export function approximateDistanceM(latA, lonA, latB, lonB) {
-  const latScale = 111_320;
-  const lonScale = latScale * Math.cos(((latA + latB) / 2) * (Math.PI / 180));
-  let dLon = lonB - lonA;
-  dLon -= 360 * Math.round(dLon / 360);
-  return Math.hypot((latB - latA) * latScale, dLon * lonScale);
+  return approxDistanceKm(latA, lonA, latB, lonB) * 1000;
 }
 
 export function pointInPolygon(lon, lat, coords) {

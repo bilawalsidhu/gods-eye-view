@@ -149,9 +149,9 @@ function tileUrlOf(template, tilingScheme, x, y, level) {
 
 /**
  * Seek a video, resolving once it has: on a `seeked` that leaves it no
- * longer seeking (one a seek before it sends late does not count), and its
- * frame there presented where the browser says so. Rejects on an error, or
- * after `timeoutMs` with no seek.
+ * longer seeking (one a seek before it sends late does not count). Rejects
+ * on an error, or after `timeoutMs` with no seek. Its frame there may not be
+ * presented yet: `frame` waits for that.
  */
 function seekTo(video, time, url, timeoutMs = VIDEO_SEEK_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
@@ -168,15 +168,7 @@ function seekTo(video, time, url, timeoutMs = VIDEO_SEEK_TIMEOUT_MS) {
     const seeked = () => {
       if (video.seeking) return;
       stop();
-      if (typeof video.requestVideoFrameCallback !== 'function') resolve();
-      else {
-        // Its frame is drawable once presented; never wait on it for long.
-        const timer = setTimeout(resolve, 100);
-        video.requestVideoFrameCallback(() => {
-          clearTimeout(timer);
-          resolve();
-        });
-      }
+      resolve();
     };
     video.addEventListener('seeked', seeked);
     video.addEventListener('error', failed);
@@ -185,10 +177,61 @@ function seekTo(video, time, url, timeoutMs = VIDEO_SEEK_TIMEOUT_MS) {
 }
 
 /**
+ * Count the frames a video presents (`requestVideoFrameCallback`), into
+ * `entry.presented`, settling `entry.waiters` as each comes, until the entry
+ * is let go. False where the browser cannot say.
+ */
+function countPresented(entry) {
+  const { video } = entry;
+  if (typeof video.requestVideoFrameCallback !== 'function') return false;
+  const presented = () => {
+    if (entry.released) return;
+    entry.presented += 1;
+    for (const waiter of [...entry.waiters]) waiter();
+    video.requestVideoFrameCallback(presented);
+  };
+  video.requestVideoFrameCallback(presented);
+  return true;
+}
+
+/**
+ * Wait until an entry's video has presented more than `count` frames.
+ * Rejects after `VIDEO_SEEK_TIMEOUT_MS` the page is shown with none (a
+ * hidden page presents nothing, so its time does not count).
+ */
+function presentedPast(entry, count, url) {
+  if (entry.presented > count) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    let timer;
+    const done = () => {
+      if (entry.presented <= count) return;
+      clearTimeout(timer);
+      entry.waiters.delete(done);
+      resolve();
+    };
+    const expire = () => {
+      if (
+        !entry.released &&
+        globalThis.document?.visibilityState === 'hidden'
+      ) {
+        timer = setTimeout(expire, VIDEO_SEEK_TIMEOUT_MS);
+        return;
+      }
+      entry.waiters.delete(done);
+      reject(new Error(`The video tile showed no frame: ${url}`));
+    };
+    timer = setTimeout(expire, VIDEO_SEEK_TIMEOUT_MS);
+    entry.waiters.add(done);
+  });
+}
+
+/**
  * A layer's tile videos, loaded once each and seeked for each frame drawn
- * from them, one seek at a time a video. A video let go (the least recently
- * seen past `limit`, or all of them on `clear`) fails every frame still
- * waiting on it: emptied, it would never load or seek again.
+ * from them, one seek at a time a video. A frame is drawn once the video
+ * has presented it: a seek that has ended may not have, and a video drawn
+ * before its first frame is presented draws nothing. A video let go (the
+ * least recently seen past `limit`, or all of them on `clear`) fails every
+ * frame still waiting on it: emptied, it would never load or seek again.
  */
 export function createTileVideos(limit = VIDEO_CACHE) {
   /** url → {video, ready: Promise, queue: Promise, gone: Promise, release} */
@@ -265,7 +308,11 @@ export function createTileVideos(limit = VIDEO_CACHE) {
       gone,
       release: releaseWith,
       released: false,
+      presented: 0,
+      waiters: new Set(),
+      counts: false,
     };
+    entry.counts = countPresented(entry);
     videos.set(url, entry);
     // A video that failed to load (or to say how long it is) is not kept,
     // and is loaded again only after `VIDEO_RETRY_MS`.
@@ -300,20 +347,31 @@ export function createTileVideos(limit = VIDEO_CACHE) {
       const video = await until(entry.ready);
       const duration = Number.isFinite(video.duration) ? video.duration : 0;
       const at = Math.max(0, Math.min(duration - 1e-3, fraction * duration));
-      // Still seeking (a seek that timed out may have set the time without
-      // ever ending): seeked again, never drawn as it stands.
-      if (video.seeking || Math.abs(video.currentTime - at) > 1e-4)
-        try {
+      try {
+        // Still seeking (a seek that timed out may have set the time without
+        // ever ending): seeked again, never drawn as it stands. One that has
+        // presented no frame yet is seeked even where it stands.
+        if (
+          video.seeking ||
+          Math.abs(video.currentTime - at) > 1e-4 ||
+          (entry.counts && entry.presented === 0)
+        ) {
+          const seen = entry.presented;
           await until(seekTo(video, at, url));
-        } catch (error) {
-          // A video whose seek did not end (or failed) is let go and, like
-          // one that failed to load, loaded again only after
-          // `VIDEO_RETRY_MS`: a url that always hangs is not waited on by
-          // every tile that asks. One let go meanwhile has not failed.
-          if (!entry.released) fail(url);
-          drop(url, entry);
-          throw error;
+          // A seek that has ended may not have presented its frame yet:
+          // drawn before that, the video draws nothing at all.
+          if (entry.counts) await until(presentedPast(entry, seen, url));
         }
+      } catch (error) {
+        // A video whose seek did not end (or failed), or that showed no
+        // frame, is let go and, like one that failed to load, loaded again
+        // only after `VIDEO_RETRY_MS`: a url that always hangs is not
+        // waited on by every tile that asks. One let go meanwhile has not
+        // failed.
+        if (!entry.released) fail(url);
+        drop(url, entry);
+        throw error;
+      }
       const canvas = document.createElement('canvas');
       canvas.width = video.videoWidth || 1;
       canvas.height = video.videoHeight || 1;

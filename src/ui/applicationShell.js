@@ -1,7 +1,9 @@
+import { findMatch } from './entityLookup.js';
+import { worldClock } from '../time/worldClock.js';
 import { readEntityRecord } from '../data/entityRecords.js';
 import { nextTick, watch } from 'vue';
 import { getConfiguredLayerCounts } from '../services/application.js';
-import { resolveImageryHost } from '../layers/weather/imageryHost.js';
+import { resolveImageryHost } from '../maps/imageryHost.js';
 import { ShellFacade } from './shellFacade.js';
 import { AircraftDisplay } from './aircraftDisplay.js';
 import { LayerBindings } from './layerBindings.js';
@@ -31,7 +33,11 @@ import { LocationNavigation } from './locationNavigation.js';
 import { bindCameraOrientationControls } from './cameraOrientationControls.js';
 import { createMapSourceControls } from './mapSource.js';
 import { STYLES } from './effects.js';
-import { isHudLayout, isLegacySonarHudLayout } from '../hudLayouts.js';
+import {
+  isHudLayout,
+  isHudStyle,
+  isLegacySonarHudLayout,
+} from '../hudLayouts.js';
 import {
   getCyberSonarControlState,
   setCyberSonarControls,
@@ -50,14 +56,8 @@ import {
   readShareFollowSubject,
 } from './shareFollow.js';
 
-import {
-  getLocale,
-  onLocaleChange,
-  persistLocale,
-  setLocale,
-  t,
-} from '../i18n/index.js';
-import { applyLocaleChoice } from './localePicker.js';
+import { getLocale, onLocaleChange, t } from '../i18n/index.js';
+import { switchLocale } from '../i18n/page.js';
 import { PanelNavigation } from './panelNavigation.js';
 import { applicationPinia, createUiRuntime } from './vueRuntime.js';
 import { useContextStore } from './stores/context.js';
@@ -86,33 +86,14 @@ import { useGlobeActionsStore } from './stores/globeActions.js';
 import { useRecordingStore } from './stores/recording.js';
 import { onPlacePacksLoadingChange } from '../data/placeBelow.js';
 import {
-  hideOsmCredit,
   registerDynamicCredit,
-  showOsmCredit,
   WIKIDATA_PLACES_CREDIT,
 } from '../data/dataCredits.js';
 import { withPlacePacks } from './placePacksLoading.js';
 import { preloadOwnerFlags } from './ownerFlag.js';
+import { flushAllPanelContent } from './rail/panelContent.js';
 
-/**
- * Central UI orchestrator for the God's Eye View application.
- *
- * Responsibilities:
- * - Visual controls and presets backed by the VisualEffects controller.
- * - Bloom and sharpen post-processing toggle/intensity control.
- * - Collapsible rail panels with their collapsed state kept in localStorage.
- * - CCTV panel: camera selection, coverage toggle, projection, calibration
- *   sliders, auto-hop, and summary typewriter effect.
- * - Preset cities and landmarks (the Omnibar's chips), QWERTY landmark keys,
- *   geocoding search, and inter-city world-jump transitions.
- * - Orbit controller integration for POI fly-around.
- * - Recording mode with safe-frame overlay and HUD mode switching.
- * - Share link encoding/decoding (delegates to ShareLinkManager).
- * - Detection overlay mode cycling and density tuning.
- * - Toast notification system.
- * - Intel HUD lifecycle and variant switching.
- */
-
+/** Builds the page's UI controllers and connects them to the scene, layers and share link. */
 export class StyleManager extends ShellFacade {
   /**
    * @param {object} viewer - The scene object the renderer draws.
@@ -124,12 +105,16 @@ export class StyleManager extends ShellFacade {
    *   back to (degrees): the view the app started from.
    * @param {string[]} [options.startLayers] - the layers a bare address (one
    *   that carries no link) starts with; none by default.
+   * @param {?Function} [options.entityLookup] - the host's lookup of things
+   *   anywhere for the search box (createApplicationControls in
+   *   src/app/controls.js).
    */
   constructor(
     viewer,
     {
       mapStackController = null,
       placeSearch,
+      entityLookup = null,
       services,
       requestServices,
       initialShareCode = null,
@@ -201,11 +186,32 @@ export class StyleManager extends ShellFacade {
       // The Omnibar shows names from the bundled Wikidata packs.
       creditPlaces: () =>
         registerDynamicCredit(this.viewer, WIKIDATA_PLACES_CREDIT),
-      // Photon's suggestions are OpenStreetMap data: credited while shown.
-      creditSuggestions: (shown) =>
-        shown
-          ? showOsmCredit(this.viewer, 'omnibar')
-          : hideOsmCredit(this.viewer, 'omnibar'),
+      // Things anywhere, from the host's lookup when it gives one.
+      lookupEntities:
+        typeof entityLookup === 'function'
+          ? (request) => entityLookup(request)
+          : null,
+      // A looked-up thing found in its layer, its layer switched on if need
+      // be (src/ui/entityLookup.js); the search box picks it.
+      findLookedUp: (match, { signal } = {}) =>
+        findMatch({
+          match,
+          dataManager: this._dataManager,
+          setLayer: (id, enabled) =>
+            this._dataManager?.setEnabled(id, enabled, { origin: 'user' }),
+          centre: (lat, lon) =>
+            this.runImmediateNavigation('target', () =>
+              this.services.flyToLandmark?.(this.viewer, lat, lon, {
+                range: 6000,
+                pitch: -45,
+                heading: 0,
+                buildingHeight: 0,
+                duration: 2.0,
+              }),
+            ),
+          seek: (ms) => worldClock.seek(ms),
+          signal,
+        }),
     });
     // Scrolling at a screen edge steps through that side's rail panels.
     this._removeRailEdgeScroll = installRailEdgeScroll();
@@ -374,10 +380,6 @@ export class StyleManager extends ShellFacade {
 
     this._windowResizeHandler = null;
     this._disposed = false;
-
-    this._mapStackChangeHandler = null;
-
-    this._cockpitDisplayModeHandler = null;
 
     this._locationNavigation = new LocationNavigation({
       viewer,
@@ -659,6 +661,7 @@ export class StyleManager extends ShellFacade {
         _setSharpenEnabled: (...args) => this._setSharpenEnabled(...args),
         _setSharpenIntensity: (...args) => this._setSharpenIntensity(...args),
         _setHudVariant: (...args) => this._setHudVariant(...args),
+        _setHudStyle: (...args) => this._setHudStyle(...args),
         _setCyberSonarEnabled: (...args) => this._setCyberSonarEnabled(...args),
         _setCyberSonarSetting: (...args) => this._setCyberSonarSetting(...args),
         _setDetectionDensity: (...args) => this._setDetectionDensity(...args),
@@ -745,25 +748,18 @@ export class StyleManager extends ShellFacade {
   // Compatibility reads for existing controls, scene snapshots and Cockpit.
 
   /** Advance camera authority and settle any older search UI immediately. */
-  _stampNavigation({ cancelPendingSelection = true } = {}) {
-    return this._navigation._stampNavigation(...arguments);
+  _stampNavigation(...args) {
+    return this._navigation._stampNavigation(...args);
   }
 
   /** Release every follow owner while preserving Contact and vessel selection. */
-  _releaseFollowCamera({
-    preserveVesselSelection = true,
-    preserveCameraFlight = false,
-    trackingOrigin = 'tool',
-  } = {}) {
-    return this._navigation._releaseFollowCamera(...arguments);
+  _releaseFollowCamera(...args) {
+    return this._navigation._releaseFollowCamera(...args);
   }
 
   /** Accept a delayed lookup without releasing its current camera owner. */
-  _beginDeferredNavigation(
-    noun = 'location',
-    { cancelPendingSelection = true } = {},
-  ) {
-    return this._navigation._beginDeferredNavigation(...arguments);
+  _beginDeferredNavigation(...args) {
+    return this._navigation._beginDeferredNavigation(...args);
   }
 
   /** Public lifecycle seam used by voice location navigation. */
@@ -802,13 +798,13 @@ export class StyleManager extends ShellFacade {
   }
 
   /** Apply a temporary cockpit-only CRT/NVG/FLIR/NOIR post-process override. */
-  _setCockpitVision(mode, active, { revealParameters = false } = {}) {
-    return this._visualSettings._setCockpitVision(...arguments);
+  _setCockpitVision(...args) {
+    return this._visualSettings._setCockpitVision(...args);
   }
 
   /** Reveal shared style parameters, optionally opening Cockpit Display first. */
-  _revealCockpitStyleParameters({ openDisplay = false } = {}) {
-    return this._visualSettings._revealCockpitStyleParameters(...arguments);
+  _revealCockpitStyleParameters(...args) {
+    return this._visualSettings._revealCockpitStyleParameters(...args);
   }
 
   /**
@@ -818,15 +814,13 @@ export class StyleManager extends ShellFacade {
    * @param {boolean} [options.syncShare=true] - Whether to push state to the share link.
    * @returns {void}
    */
-  _setBloomIntensity(intensity, { syncShare = true } = {}) {
-    return this._visualSettings._setBloomIntensity(...arguments);
+  _setBloomIntensity(...args) {
+    return this._visualSettings._setBloomIntensity(...args);
   }
 
   /**
-   * Wires up all primary UI event listeners: style buttons, keyboard shortcuts
-   * (1-8 style keys, H/O/V/F/D/C hotkeys, Escape), AI prompt input with
-   * debounce, bloom/sharpen/HUD toggles, detection density slider, and
-   * clean-view toggle.
+   * Binds keyboard shortcuts (1–6 style keys and H/O/V/F/D/C hotkeys) and the Display
+   * panel's controls through DisplayBindings.
    * @returns {void}
    */
   _initUI() {
@@ -861,22 +855,28 @@ export class StyleManager extends ShellFacade {
   }
 
   /**
-   * Switch to `locale`: nothing for the active language, otherwise store it
-   * and apply it to the page.
+   * Switch to `locale` once its catalog is loaded: nothing for the active
+   * language, otherwise store it and apply it to the page. Choices made
+   * while a catalog loads replace it: the last one wins. A catalog that
+   * fails to load keeps the current language.
    * @param {string} locale
-   * @returns {'unchanged'|'switched'}
+   * @returns {Promise<'unchanged'|'switched'|'superseded'|'failed'>}
    */
-  _chooseLocale(locale) {
-    return applyLocaleChoice(locale, {
-      current: getLocale(),
-      switchLocale: (next) => {
-        setLocale(persistLocale(next));
-        // Focus once, as the redrawn picker mounts; a later remount leaves
-        // focus where it is.
-        this._publishLocalePicker({ focus: true });
-        void nextTick(() => this._publishLocalePicker());
-      },
-    });
+  async _chooseLocale(locale) {
+    let result;
+    try {
+      result = await switchLocale(locale);
+    } catch (error) {
+      console.error(`[i18n] the ${locale} catalog failed to load`, error);
+      return 'failed';
+    }
+    if (result === 'switched') {
+      // Focus once, as the redrawn picker mounts; a later remount leaves
+      // focus where it is.
+      this._publishLocalePicker({ focus: true });
+      void nextTick(() => this._publishLocalePicker());
+    }
+    return result;
   }
 
   /**
@@ -959,38 +959,17 @@ export class StyleManager extends ShellFacade {
     return this._mapSourceControls.select(stackId, { syncShare });
   }
 
-  /**
-   * Syncs the map stack chip row and status chip with controller state. The
-   * lit chip always follows `state.activeId`, never the click — a rejected or
-   * superseded switch therefore leaves the genuinely active stack lit.
-   * @param {object} state - Map stack controller state.
-   * @returns {void}
-   */
-  _renderMapStackState(state) {
-    this._mapSourceControls?.render(state);
-  }
-
-  _setDetectionAllocation(strategy, { syncShare = true, persist = true } = {}) {
-    return this._visualSettings._setDetectionAllocation(...arguments);
+  _setDetectionAllocation(...args) {
+    return this._visualSettings._setDetectionAllocation(...args);
   }
 
   /**
-   * Pushes the current visual state (bloom, sharpen, HUD, detection) to
-   * the ShareLinkManager so the URL hash stays in sync.
+   * Tells the share state that the visual settings changed, so the link follows them.
    * @returns {void}
    */
-
   _syncShareState() {
     if (this._disposed) return;
     this._shareState.publish({ type: 'settings-changed' });
-  }
-
-  _setCommandDockPanelPinState(
-    panelId,
-    pin,
-    { restore = false, persist = true, syncShare = true } = {},
-  ) {
-    return this._panelChrome._setCommandDockPanelPinState(...arguments);
   }
 
   _initGlobalContextPanel() {
@@ -1111,16 +1090,9 @@ export class StyleManager extends ShellFacade {
         _cockpitRadioToggleBtn: this._cockpitRadioToggleBtn,
         _cockpitUtilityControls: this._cockpitUtilityControls,
         _radioEnableBtn: this._radioEnableBtn,
-        _radioLayerState: this._radioLayerState,
         _radioPanel: this._radioPanel,
-        _radioPlaybackState: this._radioPlaybackState,
-        _radioStationHomepage: this._radioStationHomepage,
-        _radioStationMeta: this._radioStationMeta,
-        _radioStationName: this._radioStationName,
-        _radioStationTags: this._radioStationTags,
         _radioTunerSlider: this._radioTunerSlider,
         _radioVolume: this._radioVolume,
-        _radioVolumeValue: this._radioVolumeValue,
       },
       radio: radioLayer,
       canvas: canvasOf(this.viewer) ?? undefined,
@@ -1263,15 +1235,12 @@ export class StyleManager extends ShellFacade {
         _cctvFrame: this._cctvFrame,
         _cctvFrameWrap: this._cctvFrameWrap,
         _cctvVideo: this._cctvVideo,
-        _cctvMeta: this._cctvMeta,
         _cctvNearestBtn: this._cctvNearestBtn,
         _cctvNextBtn: this._cctvNextBtn,
         _cctvPanel: this._cctvPanel,
         _cctvPrevBtn: this._cctvPrevBtn,
         _cctvProjectionBtn: this._cctvProjectionBtn,
-        _cctvQualityChip: this._cctvQualityChip,
         _cctvSelect: this._cctvSelect,
-        _cctvSourceBadge: this._cctvSourceBadge,
         _cctvSummary: this._cctvSummary,
       },
       cctv: cctvLayer,
@@ -1321,17 +1290,8 @@ export class StyleManager extends ShellFacade {
    * @param {boolean} [options.explicit=false] Whether a direct user action owns the panel lane.
    * @returns {void}
    */
-  setPanelCollapsed(
-    panelId,
-    collapsed,
-    {
-      explicit = false,
-      restore = false,
-      persist = true,
-      syncShare = true,
-    } = {},
-  ) {
-    return this._panelChrome.setPanelCollapsed(...arguments);
+  setPanelCollapsed(...args) {
+    return this._panelChrome.setPanelCollapsed(...args);
   }
 
   /**
@@ -1359,6 +1319,8 @@ export class StyleManager extends ShellFacade {
         ? forceEnabled
         : !document.body.classList.contains('ui-clean-view');
     document.body.classList.toggle('ui-clean-view', shouldEnable);
+    // Leaving clean view shows the panels again: repaint what they owe first.
+    if (!shouldEnable) flushAllPanelContent();
     if (this._cleanViewBtn) {
       this._cleanViewBtn.classList.toggle('active', shouldEnable);
     }
@@ -1425,15 +1387,8 @@ export class StyleManager extends ShellFacade {
    * @param {number} [options.outsideOpacityPct] - Opacity beyond the fade distance, 0-100%.
    * @returns {{ok: boolean, detectionMode?: string, densityPct?: number|null, error?: string}}
    */
-  setDetection({
-    enabled,
-    mode,
-    densityPct,
-    allocationStrategy,
-    fadePct,
-    outsideOpacityPct,
-  } = {}) {
-    return this._visualSettings.setDetection(...arguments);
+  setDetection(...args) {
+    return this._visualSettings.setDetection(...args);
   }
 
   /**
@@ -1481,8 +1436,8 @@ export class StyleManager extends ShellFacade {
    * @param {number} [options.intensityPct] - 0-200.
    * @returns {{ok: boolean, bloom: {enabled: boolean, intensityPct: number|null}}}
    */
-  setBloom({ enabled, intensityPct } = {}) {
-    return this._visualSettings.setBloom(...arguments);
+  setBloom(...args) {
+    return this._visualSettings.setBloom(...args);
   }
 
   /**
@@ -1492,8 +1447,8 @@ export class StyleManager extends ShellFacade {
    * @param {number} [options.intensityPct] - 0-100.
    * @returns {{ok: boolean, sharpen: {enabled: boolean, intensityPct: number|null}}}
    */
-  setSharpen({ enabled, intensityPct } = {}) {
-    return this._visualSettings.setSharpen(...arguments);
+  setSharpen(...args) {
+    return this._visualSettings.setSharpen(...args);
   }
 
   /**
@@ -1506,8 +1461,8 @@ export class StyleManager extends ShellFacade {
    * @param {boolean} [options.focus=false]
    * @returns {{ok:boolean, celestialRing:{enabled:boolean,visible:boolean}, cameraFocused:boolean, error?:string}}
    */
-  setCelestialRingEnabled(enabled, { syncShare = true, focus = false } = {}) {
-    return this._visualSettings.setCelestialRingEnabled(...arguments);
+  setCelestialRingEnabled(...args) {
+    return this._visualSettings.setCelestialRingEnabled(...args);
   }
 
   /**
@@ -1529,6 +1484,33 @@ export class StyleManager extends ShellFacade {
   }
 
   /**
+   * Switch the HUD visual style theme (`'dual-reg'`, `'vault'`, `'dual-bezel'`, `'classic'`).
+   * @param {string} styleName
+   * @returns {{ok: boolean, style?: string, visible?: boolean, error?: string}}
+   */
+  setHudStyle(styleName) {
+    const style = String(styleName ?? '').toLowerCase();
+    if (!isHudStyle(style)) {
+      return { ok: false, error: `Unknown HUD style: ${styleName}` };
+    }
+    this._setHudStyle(style);
+    return {
+      ok: true,
+      style: this.hud?.getHudStyle?.() ?? style,
+      visible: !!this.hud?.visible,
+    };
+  }
+
+  /**
+   * Set or clear optional host-supplied HUD identity banner lines.
+   * @param {{classification?: string|null, system?: string|null, accent?: boolean}|null} [identity]
+   */
+  setHudIdentity(identity = null) {
+    this.hud?.setIdentity?.(identity);
+    return this.hud?.getIdentity?.() ?? null;
+  }
+
+  /**
    * Full control-state snapshot — single source for voice read-back so the
    * agent confirms from the same state it acted on.
    * @returns {object} Current style/stack/HUD/detection/post-processing state.
@@ -1540,6 +1522,7 @@ export class StyleManager extends ShellFacade {
       hud: {
         visible: !!this.hud?.visible,
         layout: this.hud?.getVariant?.() || null,
+        style: this.hud?.getHudStyle?.() || null,
         sonar: getCyberSonarControlState(globalThis.document, {
           hudActive: this.hud ? !!this.hud.visible : undefined,
         }),
@@ -1623,16 +1606,8 @@ export class StyleManager extends ShellFacade {
    *   Omit it and the method behaves as it always has.
    * @returns {Promise<boolean>} Whether the state was committed.
    */
-  async applyVisualState(state = {}, { isCurrent = null } = {}) {
-    return this._visualSettings.applyVisualState(...arguments);
-  }
-
-  /**
-   * Applies recording-friendly post-processing and shader uniform overrides.
-   * @param {object} preset
-   */
-  applyCinematicPreset(preset = {}) {
-    return this._visualSettings.applyCinematicPreset(...arguments);
+  async applyVisualState(...args) {
+    return this._visualSettings.applyVisualState(...args);
   }
 
   // ── Parameter Sliders ─────────────────────────
@@ -1644,8 +1619,8 @@ export class StyleManager extends ShellFacade {
    * @param {string} styleName - Style name whose uniforms to display.
    * @returns {void}
    */
-  _updateSliderPanel(styleName, { reveal = false } = {}) {
-    return this._visualSettings._updateSliderPanel(...arguments);
+  _updateSliderPanel(...args) {
+    return this._visualSettings._updateSliderPanel(...args);
   }
 
   // ── Style switching ───────────────────────────
@@ -1661,27 +1636,12 @@ export class StyleManager extends ShellFacade {
    * @param {boolean} [options.applyPreset=true] - Whether to apply STYLE_PRESET_DEFAULTS for the new style.
    * @returns {void}
    */
-  setStyle(
-    styleName,
-    {
-      applyPreset = true,
-      revealParameters = applyPreset,
-      restore = false,
-    } = {},
-  ) {
-    return this._visualSettings.setStyle(...arguments);
+  setStyle(...args) {
+    return this._visualSettings.setStyle(...args);
   }
 
   // ── Shader transitions ────────────────────────
 
-  /**
-   * Style animation loop — self-stopping (perf wave 2). Runs only while a
-   * crossfade is in flight or an animated (time-uniform) stage is visible,
-   * holding continuous scene render for exactly that long. Re-armed by
-   * _startTransition and by _setStageIntensity enabling an animated stage.
-   * The traffic sync chip no longer rides this loop — it has its own 500 ms
-   * interval (see _startTrafficChipTicker).
-   */
   _startAnimationLoop() {
     this._visualEffects.startAnimationLoop();
   }
@@ -1848,28 +1808,16 @@ export class StyleManager extends ShellFacade {
   // ── HUD Toggle ───────────────────────────────
 
   /**
-   * Wires the HUD toggle button, initializes the default HUD variant to 'tactical',
-   * and sets up the detection mode cycle button.
+   * Shows the tactical HUD and wires the Cockpit Display toggle and portal.
    * @returns {void}
    */
-  /**
-   * Wires the DISPLAY-rail "3D" toggle to the flights layer's `models3d` param.
-   * ON by default in `proximity` mode (owner directive 2026-08-22): the fleet
-   * renders as 3D glTF models once the camera is zoomed in past the layer's
-   * altitude ceiling, and only the nearest MODEL_MAX in view are admitted, so
-   * the default costs nothing at globe scale. `all` is the deliberate opt-in;
-   * turning the toggle off returns the fleet to flat billboards. The TRACKED
-   * contact follows the same rule: selecting a contact never changes its form.
-   * @returns {void}
-   */
-
   _initHUDToggle() {
     this._setHudVariant('tactical');
     this.hud.setMode('on');
     this._updateHudButtonState();
 
     this._lifetime.listen(this._cockpitDisplayToggleBtn, 'click', () => {
-      this._setCockpitDisclosure?.(
+      this._setCockpitDisclosure(
         'display',
         !this._cockpitDisclosureOpen('display'),
       );
@@ -1994,7 +1942,7 @@ export class StyleManager extends ShellFacade {
     await this._contextControls.restoreForDisposal();
     // IR boost teardown BEFORE detaching the data manager: restore fog and
     // un-boost both aircraft layers so a surviving viewer or replacement
-    // manager doesn't inherit sensor state (review P2, 2026-08-16).
+    // manager doesn't inherit sensor state.
     this._visualSettings.releaseIrBoost();
     this._cockpitCoordinator.destroy();
     this._contextControls.disconnect();

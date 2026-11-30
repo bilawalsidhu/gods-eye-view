@@ -77,6 +77,8 @@ const position = computed(() => {
   if (!Number.isFinite(current?.lat) || !Number.isFinite(current?.lon)) return '';
   if (current.obscured) return t('Location obscured to a 0.2° cell');
   const text = formatCockpitCoordinatePair(current.lat, current.lon);
+  // An aircraft whose reported position may be a misdecoded one.
+  if (current.kind === 'aircraft' && current.positionUnconfirmed) return `${text} (${t('position unconfirmed')})`;
   return approximatePosition(current) ? `${text} (${t('approximate')})` : text;
 });
 
@@ -128,12 +130,22 @@ const subtitle = computed(() => {
   const current = card.value;
   if (!current) return '';
   const cls = current.aircraftClass;
-  const clsName = current.aircraftClassName ? t(current.aircraftClassName) : cls && cls[0].toUpperCase() + cls.slice(1);
+  const clsName =
+    cls === 'unknown'
+      ? t('Aircraft', { context: 'aircraft class' })
+      : current.aircraftClassName
+        ? t(current.aircraftClassName)
+        : cls && cls[0].toUpperCase() + cls.slice(1);
   return [current.operator, clsName].filter(Boolean).join(' · ');
 });
 // The details grid leaves out what the header already says.
 // The Context search narrows them to the ones whose name or value holds its
 // text, and looks through every fact, the headline ones included.
+// A value longer than half the card fits takes the card's full width, on
+// as many lines as it needs, so none is cut short.
+const HALF_WIDTH_CHARS = 18;
+const wideFact = (fact) => String(factValue(fact) ?? '').length > HALF_WIDTH_CHARS;
+
 const gridFacts = computed(() =>
   contextNeedle.value
     ? (card.value?.facts || []).filter((fact) => matchesContextSearch(factLabel(fact), factValue(fact), fact.value))
@@ -408,6 +420,8 @@ watch(
         <span v-if="position" class="entity-card__where">{{ position }}</span>
       </div>
 
+      <p v-if="card.description" class="entity-card__description">{{ card.description }}</p>
+
       <div v-if="card.warnings?.length" class="entity-card__warning" role="alert">
         <UiIcon name="warning" :size="null" />
         <span>{{ card.warnings.map((warning, index) => sayWords(card.warningWords?.[index], warning)).join(' · ') }}</span>
@@ -452,7 +466,7 @@ watch(
       <section v-if="gridFacts.length" class="entity-card__section">
         <h4>{{ contextNeedle ? t('Matching details') : t('Details') }}</h4>
         <dl class="entity-card__facts">
-          <div v-for="fact in gridFacts" :key="fact.field" class="entity-card__fact">
+          <div v-for="fact in gridFacts" :key="fact.field" class="entity-card__fact" :class="{ 'entity-card__fact--wide': wideFact(fact) }">
             <dt>{{ factLabel(fact) }}</dt>
             <dd>{{ factValue(fact) }}</dd>
           </div>

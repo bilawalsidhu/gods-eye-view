@@ -802,6 +802,29 @@ test('key setup writes only the supplied application root, retains request guard
   assert.equal(existsSync(path.join(untouched, '.env')), false);
 });
 
+test('an oversized key-setup POST gets 413 before the connection closes and changes nothing', async (t) => {
+  env(t, 'OPENAI_API_KEY', undefined);
+  const sourceRoot = root(t);
+  const server = createServer(
+    install(keySetupEndpoint({ sourceRoot })).get('/api/setup/keys'),
+  );
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const response = await fetch(`${base}/api/setup/keys`, {
+    method: 'POST',
+    headers: { origin: base, 'content-type': 'application/json' },
+    body: JSON.stringify({ OPENAI_API_KEY: `sk-${'x'.repeat(9000)}` }),
+  });
+  assert.equal(response.status, 413);
+  assert.deepEqual(await response.json(), {
+    error: 'Request too large',
+    code: 'too-large',
+  });
+  assert.equal(existsSync(path.join(sourceRoot, '.env')), false);
+});
+
 test('Realtime sessions leave out the Unicode property patterns OpenAI refuses (#1618)', async (t) => {
   // OpenAI answers 400 invalid_function_parameters for a whole Realtime session
   // whose tool schema uses `\p{…}`, as resolve_area's area ids do, so voice

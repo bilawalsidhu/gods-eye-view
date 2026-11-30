@@ -9,6 +9,7 @@ import {
   sameSdrDevice,
   selectAuthorizedSdrDevice,
 } from './usbDevices.js';
+import { memoryStorage } from '../testSupport/memoryStorage.mjs';
 
 const RTL_FILTERS = [
   { vendorId: 0x0bda, productId: 0x2832 },
@@ -63,15 +64,6 @@ test('HackRF One selection filters the picker and reuses the authorized receiver
     null,
   );
 });
-
-function memoryStorage() {
-  const values = new Map();
-  return {
-    values,
-    getItem: (key) => (values.has(key) ? values.get(key) : null),
-    setItem: (key, value) => values.set(key, String(value)),
-  };
-}
 
 test('ADS-B mode prefers the 1090 MHz channel of a dual-channel board', () => {
   const devices = [unrelated, flyCatcherUat, flyCatcherAdsb];
