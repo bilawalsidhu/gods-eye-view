@@ -62,7 +62,8 @@ const isFiltered = (filter) =>
 /**
  * The Flights layer's active filter while it is on and filtered, as a result
  * reports it beside a count of aircraft: `{filter, note}`, the note a short
- * sentence ("Flights shows only helicopters, airline DAL."). Null when the
+ * sentence ("Flights shows only helicopters, so other flights are not
+ * counted."). Null when the
  * layer is off or shows every flight.
  * @param {object} dataManager
  * @returns {{filter: object, note: string} | null}
@@ -73,7 +74,7 @@ export function activeFlightFilter(dataManager) {
   if (!isFiltered(filter)) return null;
   return {
     filter,
-    note: `Flights shows ${describe(filter)}; other flights are hidden and not counted.`,
+    note: `Flights shows ${describe(filter)}, so other flights are not counted.`,
   };
 }
 

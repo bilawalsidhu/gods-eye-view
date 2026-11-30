@@ -368,7 +368,21 @@ test('an aircraft count or what is in view, with a filter set, says the filter',
   assert.deepEqual(counted.flightsFilter.categories, ['helicopters']);
   assert.match(counted.flightsFilterNote, /^Flights shows only helicopters/);
   assert.match(counted.display.caveat, /only helicopters/);
+  // Read first, and in the summary and the spoken line.
+  assert.equal(Object.keys(counted)[0], 'flightsFilterNote');
+  assert.match(
+    counted.flightsFilterNote,
+    /so other flights are not counted\.$/,
+  );
+  if (typeof counted.summary === 'string')
+    assert.match(counted.summary, /only helicopters/);
+  const { attachVoiceResult } = await import('./speech.js');
+  assert.match(
+    attachVoiceResult('analyst_query', counted).say,
+    /Flights shows only helicopters, so other flights are not counted\.$/,
+  );
   const context = await runner('get_entity_context', {});
   assert.match(context.flightsFilterNote ?? '', /only helicopters/);
+  assert.equal(Object.keys(context)[0], 'flightsFilterNote');
   runner.dispose();
 });

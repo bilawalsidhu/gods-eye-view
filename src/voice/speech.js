@@ -973,8 +973,12 @@ function analystQuery(result) {
   const missing = unanswered.length
     ? `Partial; ${listPhrase(unanswered.slice(0, 2))}${unanswered.length > 2 ? ` and ${unanswered.length - 2} more` : ''} not answered.`
     : 'Partial answer.';
+  // A Flights filter hides flights from the count: say so with it.
+  const filtered = result.flightsFilterNote
+    ? ` ${sentence(spokenLabel(result.flightsFilterNote, 160))}`
+    : '';
   return {
-    say: `${answer}${result.partial ? ` ${missing}` : ''}`,
+    say: `${answer}${result.partial ? ` ${missing}` : ''}${filtered}`,
   };
 }
 

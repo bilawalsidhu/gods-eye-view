@@ -630,19 +630,26 @@ export function createGevActionRunner({
    * first in the card's caveat, since hidden flights are not counted.
    * @param {object} result
    */
-  function withFlightFilter(result) {
+  function withFlightFilter(result, requestedLayers) {
     const flights = activeFlightFilter(dataManager);
     if (!flights || !result || typeof result !== 'object') return result;
     const queried = [
       ...(result.coverage?.layersQueried || []).map(({ layerKey }) => layerKey),
       ...(Array.isArray(result.layers) ? result.layers : []),
+      ...(Array.isArray(requestedLayers) ? requestedLayers : []),
     ];
-    if (!queried.includes('flights')) return result;
+    // An answer about aircraft in view (the Contacts window) counts Flights
+    // too, whatever layers it names.
+    if (!queried.includes('flights') && !result.contactsWindow) return result;
+    // The note goes first, and into the summary and spoken line, where the
+    // answer is read from.
     const answer = {
+      flightsFilterNote: flights.note,
       ...result,
       flightsFilter: flights.filter,
-      flightsFilterNote: flights.note,
     };
+    if (typeof answer.summary === 'string' && answer.summary)
+      answer.summary = `${answer.summary} (${flights.note})`;
     if (answer.display && typeof answer.display === 'object')
       answer.display = {
         ...answer.display,
@@ -2091,7 +2098,7 @@ export function createGevActionRunner({
           current,
           runOptions.signal,
         );
-      const first = withFlightFilter(await query());
+      const first = withFlightFilter(await query(), args.layers);
       // A voice question about a layer that is off turns that layer on and
       // is asked again; other callers get LAYER_OFF and the map is unchanged.
       if (
@@ -2126,7 +2133,7 @@ export function createGevActionRunner({
           ...turned,
           error: 'This request was superseded.',
         };
-      const answer = withFlightFilter(await query());
+      const answer = withFlightFilter(await query(), args.layers);
       return { ...answer, ...turned };
     }
 
@@ -2250,11 +2257,12 @@ export function createGevActionRunner({
       );
       // What is in view counts only the flights the filter lets through.
       const flights = activeFlightFilter(dataManager);
+      // The note goes first, where the answer is read from.
       return flights && context && typeof context === 'object'
         ? {
+            flightsFilterNote: flights.note,
             ...context,
             flightsFilter: flights.filter,
-            flightsFilterNote: flights.note,
           }
         : context;
     }
