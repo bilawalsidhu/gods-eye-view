@@ -59,6 +59,24 @@ const isFiltered = (filter) =>
   filter.airlines.length > 0 ||
   filter.types.length > 0;
 
+/**
+ * The Flights layer's active filter while it is on and filtered, as a result
+ * reports it beside a count of aircraft: `{filter, note}`, the note a short
+ * sentence ("Flights shows only helicopters, airline DAL."). Null when the
+ * layer is off or shows every flight.
+ * @param {object} dataManager
+ * @returns {{filter: object, note: string} | null}
+ */
+export function activeFlightFilter(dataManager) {
+  if (!dataManager?.isEnabled?.(LAYER_ID)) return null;
+  const filter = filterOf(dataManager.getLayerParams?.(LAYER_ID));
+  if (!isFiltered(filter)) return null;
+  return {
+    filter,
+    note: `Flights shows ${describe(filter)}; other flights are hidden and not counted.`,
+  };
+}
+
 // Upper case and each code once, before any count.
 const codeList = (value) =>
   Array.isArray(value)
@@ -149,6 +167,11 @@ export async function filterFlights(dataManager, args = {}, options = {}) {
     params.airlines = [];
     params.types = [];
   } else {
+    // set names the whole filter: a part it leaves out is cleared (every
+    // category shown, no airline, no type).
+    for (const key of AIRCRAFT_CATEGORIES) params[key] = true;
+    params.airlines = [];
+    params.types = [];
     if (args.categories !== undefined) {
       const wanted = Array.isArray(args.categories) ? args.categories : null;
       if (
@@ -182,7 +205,11 @@ export async function filterFlights(dataManager, args = {}, options = {}) {
         };
       params[key] = codes;
     }
-    if (!Object.keys(params).length)
+    if (
+      args.categories === undefined &&
+      args.airlines === undefined &&
+      args.types === undefined
+    )
       return {
         ...base,
         ok: false,

@@ -76,6 +76,17 @@ function flightsLayer({ refill = () => Promise.resolve(true) } = {}) {
       };
     },
     flightFilterRefilled: () => refill(),
+    getAnalystRecords: () =>
+      FLEET.filter(
+        (contact) =>
+          categories[contact.category] && matchesFlightFilter(contact, filter),
+      ).map((contact, index) => ({
+        id: `f${index}`,
+        lat: 37.6,
+        lon: -122.4,
+        callsign: contact.callsign,
+        typeCode: contact.typeCode,
+      })),
   };
 }
 
@@ -135,7 +146,7 @@ test('categories show only the ones named, through the same params the chips set
     assert.equal(params[key], key === 'helicopters', key);
 });
 
-test('an airline and a type narrow what is drawn; set keeps the parts it does not name', async () => {
+test('set replaces the whole filter: a part it does not name is cleared', async () => {
   const layer = flightsLayer();
   const dataManager = await managerWith(layer);
   const delta = await filterFlights(dataManager, {
@@ -145,35 +156,46 @@ test('an airline and a type narrow what is drawn; set keeps the parts it does no
   assert.equal(delta.shown, 2);
   assert.deepEqual(delta.filter.airlines, ['DAL']);
   assert.match(delta.say, /airline DAL\. 2 flights are shown\./);
-  const a320 = await filterFlights(dataManager, {
+  // "Only Delta A320s" names both.
+  const deltaA320 = await filterFlights(dataManager, {
     action: 'set',
+    airlines: ['DAL'],
     types: ['A320'],
   });
-  assert.deepEqual(a320.filter.airlines, ['DAL'], 'the airline is kept');
-  assert.deepEqual(a320.filter.types, ['A320']);
-  assert.equal(a320.shown, 1);
-  // An empty list drops that part only.
-  const anyType = await filterFlights(dataManager, {
+  assert.deepEqual(deltaA320.filter.airlines, ['DAL']);
+  assert.deepEqual(deltaA320.filter.types, ['A320']);
+  assert.equal(deltaA320.shown, 1);
+  // "Just the helicopters" after "only Delta": only helicopters, any airline.
+  const helicopters = await filterFlights(dataManager, {
     action: 'set',
+    categories: ['helicopters'],
+  });
+  assert.deepEqual(helicopters.filter, {
+    categories: ['helicopters'],
+    hiddenCategories: AIRCRAFT_CATEGORIES.filter(
+      (key) => key !== 'helicopters',
+    ),
+    airlines: [],
     types: [],
   });
-  assert.deepEqual(anyType.filter, {
-    categories: [...AIRCRAFT_CATEGORIES],
-    hiddenCategories: [],
-    airlines: ['DAL'],
-    types: [],
+  assert.equal(helicopters.shown, 1);
+  // An airline alone shows every category again.
+  const united = await filterFlights(dataManager, {
+    action: 'set',
+    airlines: ['UAL'],
   });
-  assert.equal(anyType.shown, 2);
+  assert.deepEqual(united.filter.categories, [...AIRCRAFT_CATEGORIES]);
+  assert.equal(united.shown, 1);
   // Asking for what is already set changes nothing, and says so.
   const same = await filterFlights(dataManager, {
     action: 'set',
-    airlines: ['DAL'],
+    airlines: ['UAL'],
   });
   assert.equal(same.applied, false);
   assert.match(same.say, /^That filter was already set\./);
   const status = await filterFlights(dataManager, { action: 'status' });
   assert.equal(status.applied, false);
-  assert.equal(status.shown, 2);
+  assert.equal(status.shown, 1);
 });
 
 test('clear shows every flight again and counts once the refill has drawn them', async () => {
@@ -320,5 +342,33 @@ test('the voice runner turns Flights on first, then filters, and returns the voi
     { origin: 'programmatic' },
   );
   assert.equal(layer.origins.at(-1), 'programmatic');
+  runner.dispose();
+});
+
+test('an aircraft count or what is in view, with a filter set, says the filter', async () => {
+  const { createGevActionRunner } = await import('./gevActions.js');
+  const dataManager = await managerWith(flightsLayer());
+  const viewer = fakeVoiceViewer();
+  bindFakeCesiumCamera(viewer);
+  const runner = createGevActionRunner({
+    viewer,
+    dataManager,
+    styleManager: { activeStyle: 'normal' },
+  });
+  const query = { layers: ['flights'], scope: { kind: 'anywhere' } };
+  const unfiltered = await runner('analyst_query', query);
+  assert.equal(unfiltered.ok, true, unfiltered.error);
+  assert.equal(unfiltered.flightsFilter, undefined);
+  await runner('filter_flights', {
+    action: 'set',
+    categories: ['helicopters'],
+  });
+  const counted = await runner('analyst_query', query);
+  assert.equal(counted.ok, true, counted.error);
+  assert.deepEqual(counted.flightsFilter.categories, ['helicopters']);
+  assert.match(counted.flightsFilterNote, /^Flights shows only helicopters/);
+  assert.match(counted.display.caveat, /only helicopters/);
+  const context = await runner('get_entity_context', {});
+  assert.match(context.flightsFilterNote ?? '', /only helicopters/);
   runner.dispose();
 });

@@ -355,7 +355,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   filter_flights: {
     description:
-      "Choose which flights the Flights layer draws (turning it on if off): categories (the row's chips), airlines, aircraft types. Hidden flights leave the map, counts and Context. set changes only the parts it names; clear shows all; status reads. Say the returned shown count. Military is another layer.",
+      "Choose what the Flights layer draws (turning it on if off): categories (the row's chips), airlines, aircraft types. Hidden flights leave the map and counts. set replaces the whole filter (name every part wanted); clear shows all; status reads. Say the returned shown count. Military is another layer.",
     $position: 1,
     parameters: {
       properties: {
@@ -365,12 +365,12 @@ export const ACTION_DESCRIPTIONS = {
         },
         airlines: {
           description:
-            'ICAO airline designators (callsign prefix): Delta DAL, United UAL. [] drops it.',
+            'ICAO airline designators (callsign prefix): Delta DAL, United UAL.',
           $position: 1,
         },
         types: {
           description:
-            'ICAO type designators (A320, B738); a family is each of its types. [] drops it.',
+            'ICAO type designators (A320, B738); a family is each of its types.',
           $position: 1,
         },
       },

@@ -371,7 +371,7 @@ function normalizeSpec(spec, layerKeys, fieldsOf = null) {
       return {
         refusal: refusal(
           'BAD_SCOPE',
-          `A radius around "${scope.name}" needs center {lat, lon}; or use kind=region for a named area.`,
+          `A radius around "${scope.name}" needs center {lat, lon}: the place could not be found by name, so take its centre from resolve_area or search_places, or use kind=region for a named area.`,
         ),
       };
     }

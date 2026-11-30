@@ -45,13 +45,18 @@ const quakes = () =>
     ],
   });
 
-async function runnerWith(layers, { styleManager } = {}) {
+async function runnerWith(layers, { styleManager, placeSearch } = {}) {
   const { createGevActionRunner } = await import('./gevActions.js');
   const dataManager = new DataLayerManager(fakeVoiceViewer());
   for (const layer of layers) dataManager.register(layer);
   const viewer = fakeVoiceViewer();
   bindFakeCesiumCamera(viewer);
-  const runner = createGevActionRunner({ viewer, dataManager, styleManager });
+  const runner = createGevActionRunner({
+    viewer,
+    dataManager,
+    styleManager,
+    ...(placeSearch ? { placeSearch } : {}),
+  });
   return { runner, dataManager };
 }
 
@@ -119,5 +124,23 @@ test('opening Radio with Radio off turns it on and opens Context', async () => {
   assert.equal(result.ok, true, result.error);
   assert.equal(result.layerTurnedOn, true);
   assert.deepEqual(opened, ['global-context-panel:open']);
+  runner.dispose();
+});
+
+test('a radius around a named place with no centre is placed by the place search', async () => {
+  const asked = [];
+  const placeSearch = {
+    async geocode(query) {
+      asked.push(query);
+      return { place: { lat: 37.77, lng: -122.42, label: query } };
+    },
+  };
+  const { runner } = await runnerWith([quakes()], { placeSearch });
+  const result = await runner('analyst_query', {
+    layers: ['earthquakes'],
+    scope: { kind: 'radius', name: 'San Francisco', km: 50 },
+  });
+  assert.deepEqual(asked, ['San Francisco']);
+  assert.equal(result.ok, true, result.error);
   runner.dispose();
 });

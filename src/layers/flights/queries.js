@@ -413,7 +413,11 @@ export function createQueries({
         // own conversions, so this never touches the ordinary fleet.
         parts.tracking._refreshTr3bForStyle();
       }
-      parts.categories.setCategories(params);
+      // A scene holds the layer's whole state: one saved before the airline
+      // and type filter had any carries no filter.
+      parts.categories.setCategories(
+        origin === 'scene' ? { airlines: [], types: [], ...params } : params,
+      );
       if (Object.hasOwn(params, 'selectedFlightsTrackingId')) {
         const requested = _normalizeTrackedIcao(
           params.selectedFlightsTrackingId,

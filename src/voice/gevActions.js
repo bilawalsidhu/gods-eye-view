@@ -125,7 +125,11 @@ import {
 import { createVoiceAreas } from './areaActions.js';
 import { findImagery } from './imageryActions.js';
 import { controlTime } from './timeActions.js';
-import { filterFlights, waitAtMost } from './flightFilterActions.js';
+import {
+  activeFlightFilter,
+  filterFlights,
+  waitAtMost,
+} from './flightFilterActions.js';
 import { useWorldTimeStore } from '../ui/stores/worldTime.js';
 import { osmQuery } from './osmActions.js';
 import { createOsmFeatureSource } from '../sources/osmFeatures.js';
@@ -618,6 +622,35 @@ export function createGevActionRunner({
       };
     const result = await run();
     return turnedOn.length ? { ...result, layersTurnedOn: turnedOn } : result;
+  }
+
+  /**
+   * An analyst answer over Flights while its filter is set says so: the
+   * filter (`flightsFilter`) and a short note (`flightsFilterNote`), also put
+   * first in the card's caveat, since hidden flights are not counted.
+   * @param {object} result
+   */
+  function withFlightFilter(result) {
+    const flights = activeFlightFilter(dataManager);
+    if (!flights || !result || typeof result !== 'object') return result;
+    const queried = [
+      ...(result.coverage?.layersQueried || []).map(({ layerKey }) => layerKey),
+      ...(Array.isArray(result.layers) ? result.layers : []),
+    ];
+    if (!queried.includes('flights')) return result;
+    const answer = {
+      ...result,
+      flightsFilter: flights.filter,
+      flightsFilterNote: flights.note,
+    };
+    if (answer.display && typeof answer.display === 'object')
+      answer.display = {
+        ...answer.display,
+        caveat: answer.display.caveat
+          ? `${flights.note} ${answer.display.caveat}`
+          : flights.note,
+      };
+    return answer;
   }
 
   /** A layer's display name, else its id. */
@@ -2025,16 +2058,40 @@ export function createGevActionRunner({
     }
 
     if (name === 'analyst_query') {
+      // A radius around a named place with no centre is placed by the place
+      // search, as fly_to_location places a name; a name it cannot place
+      // is left for the engine to refuse.
+      let queryArgs = args;
+      const scope = args.scope;
+      if (
+        scope?.kind === 'radius' &&
+        (scope.center === undefined || scope.center === null) &&
+        String(scope.name ?? '').trim()
+      ) {
+        let place = null;
+        try {
+          ({ place } = await placeSearch.geocode(String(scope.name).trim(), {
+            signal: runOptions.signal,
+          }));
+        } catch (error) {
+          if (error?.name === 'AbortError') throw error;
+        }
+        if (place && Number.isFinite(place.lat) && Number.isFinite(place.lng))
+          queryArgs = {
+            ...args,
+            scope: { ...scope, center: { lat: place.lat, lon: place.lng } },
+          };
+      }
       const query = () =>
         runAnalystQuery(
           ensureAnalystEngine(),
           dataManager,
-          args,
+          queryArgs,
           _layerEnabledAt,
           current,
           runOptions.signal,
         );
-      const first = await query();
+      const first = withFlightFilter(await query());
       // A voice question about a layer that is off turns that layer on and
       // is asked again; other callers get LAYER_OFF and the map is unchanged.
       if (
@@ -2069,7 +2126,7 @@ export function createGevActionRunner({
           ...turned,
           error: 'This request was superseded.',
         };
-      const answer = await query();
+      const answer = withFlightFilter(await query());
       return { ...answer, ...turned };
     }
 
@@ -2184,13 +2241,22 @@ export function createGevActionRunner({
     }
 
     if (name === 'get_entity_context') {
-      return getEntityContext(
+      const context = await getEntityContext(
         viewer,
         dataManager,
         styleManager,
         args,
         placeSearch,
       );
+      // What is in view counts only the flights the filter lets through.
+      const flights = activeFlightFilter(dataManager);
+      return flights && context && typeof context === 'object'
+        ? {
+            ...context,
+            flightsFilter: flights.filter,
+            flightsFilterNote: flights.note,
+          }
+        : context;
     }
 
     if (name === 'get_current_view_state') {
