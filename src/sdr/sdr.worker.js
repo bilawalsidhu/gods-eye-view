@@ -14,6 +14,7 @@ let sampleRate = 2_048_000;
 let receiverLocation = null;
 let demodulator = null;
 let blockCount = 0;
+let removeDc = false;
 let tune = 0;
 const aircraft = new Map();
 // Positions refused by the decoder's speed check since the last clear.
@@ -107,6 +108,7 @@ self.onmessage = (event) => {
 
 function handleMessage(message) {
   if (message.type === 'configure') {
+    removeDc = message.removeDc === true;
     if (Number.isSafeInteger(message.tune)) tune = message.tune;
     configure(message.mode, message.sampleRate, message.location);
     return;
@@ -134,7 +136,7 @@ function handleMessage(message) {
     // Only seek reads spectra: skip the FFT and its transfer otherwise.
     const bins =
       message.spectrum === true && blockCount % 3 === 0
-        ? analyzeSpectrum(message.buffer)
+        ? analyzeSpectrum(message.buffer, { removeDc })
         : null;
     const { i, q, iqLevelDbfs } = normalizedIq(message.buffer);
     const decoded = demodulator.demodulate(i, q, 0);
@@ -167,7 +169,9 @@ function handleMessage(message) {
 
   const now = Date.now();
   let decodedCount = 0;
-  for (const bytes of adsbStream.extract(message.buffer, sampleRate)) {
+  for (const bytes of adsbStream.extract(message.buffer, sampleRate, {
+    removeDc,
+  })) {
     const decoded = decodeAdsbMessage(bytes, { receivedAt: now });
     if (!decoded) continue;
     updateAircraftTrack(aircraft, decoded, receiverLocation, decoderStats);
