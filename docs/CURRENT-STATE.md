@@ -1982,6 +1982,20 @@ once a candidate has been held two minutes of snapshots
 (`POSITION_HOLD_MAX_MS`), a re-send confirms it, since a parked aircraft's frozen fix may be a real relocation that no
 newer fix will follow. The same snapshot read again decides nothing. A long
 gap passes at once, and so does a fix after a feed-estimated position.
+A feed that judges positions itself by this rule may say so: beside state
+vectors, `heldByIcao` (`{icao: {lat, lon, atMs, sinceMs}}`, the fix it holds
+back, reported at `atMs` and held since `sinceMs`, neither after the
+snapshot, the vector being its accepted position) and `jumpedByIcao` (the
+aircraft whose fix is one it confirmed as a real jump, said of every snapshot
+of that fix); on a readsb-style row, `held` in the same form and `jumped: true`
+(`src/sources/live/aircraft.js`). Its word is taken (`feedJudgement`): a held
+fix is the layer's candidate, with the same look, card and stale handling as
+the layer's own hold, so a layer opened mid-hold or one that missed the
+snapshot a hold began in holds and releases on the feed's snapshots. While the
+feed holds a fix the contact moves on the feed's accepted report, its speed and
+track included. A confirmed jump is accepted at once and the tracked trail
+lifts the pen there, once.
+A fix the feed says nothing of is judged as any other.
 Following the clock, fixes are taken as reported and the quadrant check below
 does not run. Once per live snapshot, a low contact (on the ground, or under 1,500 m and
 110 m/s) with at most two other low contacts within 8 km is in doubt when at
