@@ -1,4 +1,5 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
+import { isGeoPoint } from '../../geoDistance.js';
 import { hexColor } from '../../render/color.js';
 import { drawOf } from '../../render/rendererOf.js';
 import { PERIMETER_OVERLAY_SOURCE_ID, buildIncidentCard } from './cards.js';
@@ -106,6 +107,12 @@ const INCIWEB_INDEX_TTL_MS = 6 * 3600000;
  *   the card facts (`name`, `acres`, `containedPct`, `state`,
  *   `discoveredTime`, `updatedTime`, …). A fire without an id or anchor is
  *   dropped. A fire may have no pieces: it keeps its card and legend count.
+ *   Optional `analystPoint` (`{lon, lat}` degrees): where an analyst query
+ *   over a fixed scope (a region, a resolved or drawn area, an annotation, a
+ *   radius around a given place) places the fire, for a source whose
+ *   `anchor` follows the camera. In view and around the pointer, the card,
+ *   Context and Nearby use the anchor, where the fire is drawn; so does a
+ *   fixed scope without a valid point.
  * - `pieces`: `fireId` (a listed fire's id; any other piece is dropped),
  *   `born` (epoch ms or null; the piece's colour), `polygons` (each
  *   `[outer, ...holes]`, rings of `[lon, lat]`) and `outline` (lines of
@@ -117,6 +124,10 @@ const INCIWEB_INDEX_TTL_MS = 6 * 3600000;
  *   only pieces added, removed or recoloured since the last, in snapshot
  *   order. A piece without an id, or with an id repeated within its fire or
  *   holding a lone UTF-16 surrogate, has the snapshot drawn whole.
+ *
+ * Optional `source.analystFields`, read once when the layer is created, lists
+ * the analyst fields (voice/layerManifest.js) its fires carry. Queries refuse
+ * other manifest fields. Without the list, every field counts as carried.
  *
  * When to read again (a timeline, the camera) is the host's call, through
  * the manager's `refreshLayer`. Given a Cesium viewer with no renderer bound,
@@ -133,6 +144,9 @@ export function createFirePerimetersLayer({
 } = {}) {
   if (typeof source?.getSnapshot !== 'function')
     throw new TypeError('Fire perimeters require a snapshot source');
+  const analystFields = Array.isArray(source.analystFields)
+    ? source.analystFields
+    : null;
   let _viewer = null;
   let _request = null;
   let _linkRequest = null;
@@ -832,14 +846,14 @@ export function createFirePerimetersLayer({
       _stale = false;
     },
 
-    /** Snapshot incident facts (with card-anchor coordinates) for the analyst query engine. */
+    /** Snapshot incident facts at each fire's card anchor for Context, Nearby and search. */
     getAnalystRecords(maxCount = 2000) {
       if (!_draw || !_enabled) return [];
       const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
       const result = [];
       for (const fire of _fireById.values()) {
         if (result.length >= limit) break;
-        const { anchor, id, ...facts } = fire;
+        const { anchor, analystPoint, id, ...facts } = fire;
         // A time after the moment shown is unknown in this snapshot.
         if (_at !== null)
           for (const key of ['discoveredTime', 'updatedTime', 'lastGrowthTime'])
@@ -852,6 +866,24 @@ export function createFirePerimetersLayer({
         });
       }
       return result;
+    },
+
+    /**
+     * The records `analyst_query` counts: those of `getAnalystRecords`, with
+     * a valid `analystPoint` as `areaLat`/`areaLon` for area scopes.
+     */
+    getAnalystQueryRecords(maxCount = 2000) {
+      return layer.getAnalystRecords(maxCount).map((record) => {
+        const point = _fireById.get(record.id)?.analystPoint;
+        return isGeoPoint(point)
+          ? { ...record, areaLat: point.lat, areaLon: point.lon }
+          : record;
+      });
+    },
+
+    /** The analyst fields the source declares, or null for all of them. */
+    getAnalystFields() {
+      return analystFields;
     },
 
     /** The moment the analyst records show: the snapshot's `at`, or null for now. */
