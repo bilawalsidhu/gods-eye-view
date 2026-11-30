@@ -6000,6 +6000,59 @@ test("analyst_query keeps a fire's discovery time apart from its last growth", a
   assert.equal('lastGrowthTime' in b, false);
 });
 
+test('analyst_query refuses a field the layer source does not carry', async () => {
+  globalThis.window = globalThis.window || {
+    clearTimeout,
+    setTimeout,
+    requestIdleCallback: null,
+  };
+  const module = {
+    getStats: () => ({ count: 1, lastUpdate: Date.now() }),
+    getAnalystRecords: () => [
+      { id: 'fire-a', name: 'Alpha Fire', lat: 35.2, lon: -108.1, acres: 40 },
+    ],
+    getAnalystFields: () => ['name', 'acres'],
+  };
+  const { runner } = manifestRunner(
+    { 'fire-perimeters': module },
+    { enabled: ['fire-perimeters'] },
+  );
+  const refused = await runner('analyst_query', {
+    layers: ['fire-perimeters'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'state', op: 'eq', value: 'CA' }],
+  });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.code, 'FIELD_UNAVAILABLE', JSON.stringify(refused));
+});
+
+test("analyst_query counts a layer's records where its query records place them", async () => {
+  globalThis.window = globalThis.window || {
+    clearTimeout,
+    setTimeout,
+    requestIdleCallback: null,
+  };
+  const card = { id: 'fire-a', name: 'Alpha Fire', lat: 35.2, lon: -108.1 };
+  const module = {
+    getStats: () => ({ count: 1, lastUpdate: Date.now() }),
+    getAnalystRecords: () => [card],
+    getAnalystQueryRecords: () => [{ ...card, lat: 36.2 }],
+  };
+  const { runner } = manifestRunner(
+    { 'fire-perimeters': module },
+    { enabled: ['fire-perimeters'] },
+  );
+  const countNear = async (lat) =>
+    (
+      await runner('analyst_query', {
+        layers: ['fire-perimeters'],
+        scope: { kind: 'radius', km: 5, center: { lat, lon: -108.1 } },
+      })
+    ).count;
+  assert.equal(await countNear(36.2), 1);
+  assert.equal(await countNear(35.2), 0);
+});
+
 test('spoken layer names from the manifest reach the newer layers', async () => {
   const stub = () => ({ getStats: () => ({ count: 0 }) });
   const { runner, toggles } = manifestRunner(
@@ -10601,4 +10654,81 @@ test('fly_to_location flies a picked airport at its kind range; typed coordinate
   assert.equal(spot.rangeM, 250);
   assert.equal(spot.navigationMode, 'close-coordinate');
   assert.equal(typed.flights[0].offset.range, 250);
+});
+
+
+test('numbered fire context uses the card anchor', async () => {
+  globalThis.window = globalThis.window || {
+    clearTimeout,
+    setTimeout,
+    requestIdleCallback: null,
+  };
+  const { viewer, styleManager } = createVoiceNavigationHarness();
+  const referents = createReferentRegistry();
+  const EAST = { lat: 36.05, lon: -119.85 };
+  const WEST = { lat: 36.05, lon: -119.95 };
+  const card = { id: 'ridge', name: 'Ridge Fire', ...EAST };
+  const module = {
+    getStats: () => ({ count: 1, lastUpdate: Date.now() }),
+    getAnalystRecords: () => [card],
+    getAnalystQueryRecords: () => [
+      { ...card, areaLat: WEST.lat, areaLon: WEST.lon },
+    ],
+  };
+  const runner = createActionRunner({
+    viewer,
+    styleManager,
+    dataManager: {
+      layers: new Map([['fire-perimeters', { module }]]),
+      isEnabled: () => true,
+      getAll: () => [
+        {
+          id: 'fire-perimeters',
+          name: 'Fire Perimeters',
+          enabled: true,
+          stats: module.getStats(),
+        },
+      ],
+    },
+    deixis: { referents },
+  });
+  const listed = await runner('analyst_query', {
+    layers: ['fire-perimeters'],
+    scope: { kind: 'anywhere' },
+    limit: 1,
+  });
+  assert.equal(listed.items[0].lon, EAST.lon, 'analyst item where it is drawn');
+  const ctx = await runner('get_entity_context', { referent: 1 });
+  assert.equal(ctx.ok, true);
+  assert.equal(ctx.selected.longitude, EAST.lon, 'selected at the card anchor');
+  assert.equal(
+    ctx.scene.basemap.target.longitude,
+    EAST.lon,
+    'the place lookup describes the same point as selected',
+  );
+});
+
+test('numbered FIRMS detection after re-index', async () => {
+  globalThis.window = globalThis.window || { clearTimeout, setTimeout, requestIdleCallback: null };
+  const { viewer, styleManager } = createVoiceNavigationHarness();
+  const referents = createReferentRegistry();
+  let rows = [{ id: 'FIRE-00000', lat: 36, lon: -118, frp: 5 }];
+  const module = {
+    getStats: () => ({ count: 1, lastUpdate: Date.now() }),
+    getAnalystRecords: () => rows,
+  };
+  const runner = createActionRunner({
+    viewer, styleManager,
+    dataManager: {
+      layers: new Map([['local-firms', { module }]]),
+      isEnabled: () => true,
+      getAll: () => [{ id: 'local-firms', name: 'Fires', enabled: true, stats: module.getStats() }],
+    },
+    deixis: { referents },
+  });
+  const listed = await runner('analyst_query', { layers: ['local-firms'], scope: { kind: 'anywhere' }, limit: 1 });
+  assert.equal(listed.items[0].lon, -118);
+  rows = [{ id: 'FIRE-00000', lat: 30, lon: -99, frp: 50 }];
+  const ctx = await runner('get_entity_context', { referent: 1 });
+  assert.equal(ctx.scene.basemap.target.longitude, -118, 'the place lookup describes the listed detection');
 });
