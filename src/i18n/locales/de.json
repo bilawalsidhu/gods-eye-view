@@ -4579,5 +4579,6 @@
   "aircraft category|Helicopters": "Hubschrauber",
   "aircraft category|Ground": "Am Boden",
   "aircraft category|Other": "Sonstige",
-  "aircraft class|Aircraft": "Luftfahrzeug"
+  "aircraft class|Aircraft": "Luftfahrzeug",
+  "The application could not start.": "Die Anwendung konnte nicht gestartet werden."
 }

@@ -4474,5 +4474,6 @@
   "aircraft category|Helicopters": "直升机",
   "aircraft category|Ground": "地面",
   "aircraft category|Other": "其他",
-  "aircraft class|Aircraft": "航空器"
+  "aircraft class|Aircraft": "航空器",
+  "The application could not start.": "应用程序无法启动。"
 }

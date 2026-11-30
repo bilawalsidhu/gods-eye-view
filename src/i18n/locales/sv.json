@@ -4579,5 +4579,6 @@
   "aircraft category|Helicopters": "Helikoptrar",
   "aircraft category|Ground": "På marken",
   "aircraft category|Other": "Övriga",
-  "aircraft class|Aircraft": "Luftfartyg"
+  "aircraft class|Aircraft": "Luftfartyg",
+  "The application could not start.": "Programmet kunde inte startas."
 }
