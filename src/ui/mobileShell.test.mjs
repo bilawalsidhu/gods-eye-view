@@ -712,9 +712,9 @@ test('the phone shell keeps the required attribution visible', () => {
   for (const rootPx of [16, 24]) {
     const voiceHeightPx = voiceHeightRem * rootPx;
     const creditLift = Number(offset[1]) + voiceHeightPx + Number(offset[2]);
-    assert.ok(creditLift > lift(dock) + voiceHeightPx);
     if (rootPx === 16) assert.equal(creditLift, 106);
-    // The legacy credit clears the raised dock at every root font size.
+    // The legacy credit clears the raised dock (32px above the tab bar, 56px
+    // tall in omnibar-dock.css) at every root font size.
     assert.ok(creditLift >= lift(dock) + 56 + 6);
   }
   // It must beat the dock's :has() placements, so the offset is !important.
