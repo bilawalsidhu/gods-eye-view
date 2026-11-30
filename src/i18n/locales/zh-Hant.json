@@ -4467,5 +4467,6 @@
   "aircraft category|Helicopters": "直升機",
   "aircraft category|Ground": "地面",
   "aircraft category|Other": "其他",
-  "aircraft class|Aircraft": "航空器"
+  "aircraft class|Aircraft": "航空器",
+  "{name} opacity": "{name}的不透明度"
 }

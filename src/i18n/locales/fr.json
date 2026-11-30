@@ -4675,5 +4675,6 @@
   "aircraft category|Helicopters": "Hélicoptères",
   "aircraft category|Ground": "Au sol",
   "aircraft category|Other": "Autres",
-  "aircraft class|Aircraft": "Aéronef"
+  "aircraft class|Aircraft": "Aéronef",
+  "{name} opacity": "Opacité de {name}"
 }

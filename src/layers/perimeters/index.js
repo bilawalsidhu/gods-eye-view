@@ -1,6 +1,7 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { hexColor } from '../../render/color.js';
 import { drawOf } from '../../render/rendererOf.js';
+import { clampOpacity, dimColor } from '../sceneOpacity.js';
 import { PERIMETER_OVERLAY_SOURCE_ID, buildIncidentCard } from './cards.js';
 import {
   findInciwebLinks,
@@ -167,6 +168,8 @@ export function createFirePerimetersLayer({
   let _lastError = null;
   let _enabled = false;
   let _clickSubscription = null;
+  // The layer-panel opacity slider; kept across disable and re-init.
+  let _opacity = 1;
   let _selectedId = null;
   let _selectedLink = null;
   let _selectedCardId = null;
@@ -436,12 +439,45 @@ export function createFirePerimetersLayer({
   }
 
   /**
+   * The colours a piece of `band` is drawn in: the band's colour, its alpha
+   * scaled by the layer-panel opacity slider.
+   */
+  function bandColors(band) {
+    const { color } = PERIMETER_AGE_BANDS[band];
+    return {
+      fill: dimColor(hexColor(color, FILL_ALPHA), _opacity),
+      line: dimColor(hexColor(color, LINE_ALPHA), _opacity),
+    };
+  }
+
+  /**
+   * Draw what is already drawn in the slider's colours. The items are made
+   * again from each piece's age band, so the layer keeps the colours it drew
+   * and a repeated slider move is exact. A slider move before the first draw
+   * has nothing to repaint: `bandColors` dims the next one.
+   */
+  function paintOpacity() {
+    const touched = new Set();
+    for (const drawn of _drawn.values()) {
+      const { fill, line } = bandColors(drawn.band);
+      drawn.fills = drawn.fills.map((item) => ({ ...item, fill }));
+      drawn.lines = drawn.lines.map((item) => ({
+        ...item,
+        style: { ...item.style, color: line },
+      }));
+      for (const kind of KINDS)
+        if (drawn.chunks[kind]) touched.add(drawn.chunks[kind]);
+    }
+    for (const chunk of touched) chunk.set?.set(chunkItems(chunk));
+  }
+
+  /**
    * A piece's fills (each exterior with its own holes) and fire line, in
    * `band`'s colours; `nextId(kind)` names each, `''` for a fill and
    * `'line:'` for a line. Each carries its fire as `meta.fireId`.
    */
   function pieceItems(piece, band, nextId) {
-    const { color } = PERIMETER_AGE_BANDS[band];
+    const { fill, line: lineColor } = bandColors(band);
     const meta = { fireId: piece.fireId };
     const fills = [];
     const lines = [];
@@ -452,7 +488,7 @@ export function createFirePerimetersLayer({
         id: nextId(''),
         meta,
         geometry: { kind: 'polygon', rings: rings.map(ringDegrees) },
-        fill: hexColor(color, FILL_ALPHA),
+        fill,
         height: 'clampGround',
       });
     }
@@ -467,7 +503,7 @@ export function createFirePerimetersLayer({
         positions: line.map(([lon, lat]) => fromDegrees(lon, lat)),
         widthPx: LINE_WIDTH_PX,
         mode: 'draped',
-        style: { kind: 'solid', color: hexColor(color, LINE_ALPHA) },
+        style: { kind: 'solid', color: lineColor },
       });
     }
     return { fills, lines };
@@ -487,6 +523,13 @@ export function createFirePerimetersLayer({
       lines: _chunks.lines[0] ?? addChunk('lines'),
     };
     for (const kind of KINDS) chunks[kind].set ??= makeSet(kind);
+    // Written whole: what the last draw put on the map goes with it, so a
+    // slider move can draw the new colours over it.
+    for (const kind of KINDS) {
+      chunks[kind].pieces.clear();
+      chunks[kind].size = 0;
+    }
+    _drawn.clear();
     const counts = new Map();
     const items = { fills: [], lines: [] };
     for (const [index, piece] of pieces.entries()) {
@@ -497,7 +540,15 @@ export function createFirePerimetersLayer({
         counts.set(key, n + 1);
         return `${PICK_PREFIX}${fireId}:${kind}${n}`;
       });
-      for (const kind of KINDS) items[kind].push(...drawn[kind]);
+      drawn.band = bands[index];
+      drawn.chunks = { fills: chunks.fills, lines: chunks.lines };
+      // A piece of this mode has no id: it is keyed by its place.
+      _drawn.set(`#${index}`, drawn);
+      for (const kind of KINDS) {
+        items[kind].push(...drawn[kind]);
+        chunks[kind].pieces.set(`#${index}`, drawn);
+        chunks[kind].size += drawn[kind].length;
+      }
     }
     for (const kind of KINDS) chunks[kind].set.set(items[kind]);
     console.log(
@@ -569,9 +620,7 @@ export function createFirePerimetersLayer({
       let drawn = _drawn.get(key);
       if (drawn) {
         if (drawn.band === band) continue;
-        const { color } = PERIMETER_AGE_BANDS[band];
-        const fill = hexColor(color, FILL_ALPHA);
-        const lineColor = hexColor(color, LINE_ALPHA);
+        const { fill, line: lineColor } = bandColors(band);
         drawn.band = band;
         drawn.fills = drawn.fills.map((item) => ({ ...item, fill }));
         drawn.lines = drawn.lines.map((item) => ({
@@ -807,6 +856,12 @@ export function createFirePerimetersLayer({
         signal?.removeEventListener('abort', abort);
         if (_request === request) _request = null;
       }
+    },
+
+    /** Dim the fills and outlines: the colours this layer draws them in. */
+    setOpacity(fraction) {
+      _opacity = clampOpacity(fraction);
+      paintOpacity();
     },
 
     destroy() {
