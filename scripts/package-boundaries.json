@@ -8758,7 +8758,14 @@
       "src/data/vesselSprites.js",
       "src/data/vesselSpriteArt.js",
       "src/data/aircraftIcons.js",
-      "src/data/aircraftIconArt.js"
+      "src/data/aircraftIconArt.js",
+      "src/data/aircraftViews.js",
+      "src/data/aircraftViews.json",
+      "src/data/transitViews.js",
+      "src/data/transitViews.json",
+      "src/data/satelliteViews.js",
+      "src/data/satelliteViews.json",
+      "src/data/satelliteDotArt.js"
     ],
     "external": []
   },

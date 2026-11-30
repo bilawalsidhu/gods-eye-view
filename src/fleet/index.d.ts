@@ -2,9 +2,15 @@
  * Fleet contacts as the Flights and Vessels layers draw them (`index.js`):
  * the fleet model set and its loader, model and size resolution, the
  * icon-to-model handover distances, model lighting and tint, part-state
- * drivers and vessel hull sprites.
+ * drivers, vessel hull sprites, and the view sheets aircraft, transit
+ * vehicles and satellites draw from on a renderer with `viewSheets`.
  */
-import type { Color, ModelPartState } from '../render/contract/index';
+import type {
+  Color,
+  ModelPartState,
+  ViewRef,
+  ViewSheet,
+} from '../render/contract/index';
 import type { PartTable } from '../render/modelParts';
 
 /** A colour as `[r, g, b, a]`, 0..1. */
@@ -293,11 +299,7 @@ export interface VesselIdentity {
 }
 /** What a vessel record is when it is not a vessel. */
 export type NonVesselKind =
-  | 'aid'
-  | 'station'
-  | 'platform'
-  | 'aircraft'
-  | 'beacon';
+  'aid' | 'station' | 'platform' | 'aircraft' | 'beacon';
 /** The functional categories a vessel layer shows or hides, in panel order. */
 export const VESSEL_CATEGORIES: readonly string[];
 /** Each category shown or not by default: every one shown. */
@@ -316,3 +318,103 @@ export function normalizeVesselType(
   type: string | number | null | undefined,
 ): string;
 export function vesselKind(type: string | number | null | undefined): string;
+
+/** A draw port that can register a view sheet (`DrawPort.views`). */
+export interface ViewSheetPort {
+  views?(id: string, sheet: ViewSheet): void;
+}
+/** A view sheet as the layers register it: its id, layout and frame count. */
+export interface FleetViewSheet {
+  readonly id: string;
+  readonly sheet: Readonly<ViewSheet>;
+  readonly frames: number;
+  /** Each subject's first cell. */
+  readonly subjects: Readonly<Record<string, number>>;
+}
+/** A subject's view, with the flat glyph drawn until the sheet loads. */
+export type FleetViewRef = ViewRef & { fallback: string };
+
+/** The aircraft view sheet (`/sprites/aircraft-views.webp`). */
+export const AIRCRAFT_VIEWS: FleetViewSheet;
+/** The view of an aircraft icon kind (and a helicopter's rotor frame), or null for a kind the sheet has none of. */
+export function aircraftViewRef(
+  kind: string,
+  frame?: number,
+): FleetViewRef | null;
+/** World quad diameter (m) a kind's view is drawn at to match its 3D model, or 0. */
+export function aircraftViewQuadDiameterM(
+  kind: string | null | undefined,
+  modelSpec?: {
+    url?: string | null;
+    length?: number;
+    nativeRadiusM?: number;
+    scale?: number;
+  } | null,
+): number;
+/** Registers the aircraft sheet on a draw port once; whether icons there can draw views. */
+export function registerAircraftViews(
+  drawPort: ViewSheetPort | null,
+  capabilities?: ReadonlySet<string> | null,
+  resolveAsset?: (url: string) => string,
+): boolean;
+
+/** The transit view sheet (`/sprites/transit-views.webp`). */
+export const TRANSIT_VIEWS: FleetViewSheet;
+/** The fleet models whose view draws at icon size (road vehicles, ferries, gondolas). */
+export const ICON_VIEW_MODELS: ReadonlySet<string>;
+/** The view of a transit fleet model, or null for one that keeps its flat icon. */
+export function transitViewRef(
+  model: string | null | undefined,
+  fallback: string,
+): FleetViewRef | null;
+/** Registers the transit sheet on a draw port once; whether icons there can draw views. */
+export function registerTransitViews(
+  drawPort: ViewSheetPort | null,
+  capabilities?: ReadonlySet<string> | null,
+  resolveAsset?: (url: string) => string,
+): boolean;
+
+/** A satellite class's subject on the satellite view sheet. */
+export type SatelliteViewSubject =
+  | 'iss'
+  | 'tiangong'
+  | 'imaging'
+  | 'telecom'
+  | 'starlink'
+  | 'probes'
+  | 'debrisRB'
+  | 'debrisFrag';
+/** The satellite view sheet (`/sprites/satellite-views.webp`). */
+export const SATELLITE_VIEWS: FleetViewSheet & {
+  readonly fill: number;
+  readonly meta: Readonly<
+    Record<
+      SatelliteViewSubject,
+      Readonly<{
+        first: number;
+        spanM?: number;
+        radiusM?: number;
+        renderRadiusM?: number;
+      }>
+    >
+  >;
+};
+/** The subject a satellite draws, from what the layer knows of it. */
+export function satelliteViewSubject(satellite?: {
+  noradId?: number | null;
+  satelliteClass?: string | null;
+  name?: string | null;
+  satcat?: { objectType?: string | null } | null;
+}): SatelliteViewSubject;
+/** The view of a satellite subject, or null. */
+export function satelliteViewRef(subject: string): FleetViewRef | null;
+/** A subject's manifest entry (`first`, `spanM`, `radiusM`, `renderRadiusM`), or null. */
+export function satelliteViewMeta(
+  subject: string,
+): (typeof SATELLITE_VIEWS.meta)[SatelliteViewSubject] | null;
+/** Registers the satellite sheet on a draw port once; whether icons there can draw views. */
+export function registerSatelliteViews(
+  drawPort: ViewSheetPort | null,
+  capabilities?: ReadonlySet<string> | null,
+  resolveAsset?: (url: string) => string,
+): boolean;
