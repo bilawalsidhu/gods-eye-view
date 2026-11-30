@@ -124,6 +124,13 @@ const GROUP_OUTLINE_WIDTH = 1.5;
 /** A click on a group flies to its stations in this many seconds. */
 const GROUP_FLIGHT_S = 1.4;
 /**
+ * Dots and bubbles draw whole over the ground at any distance: depth-tested,
+ * a dot clamped to a slope or behind a rise was cut to a crescent that
+ * changed as finer terrain loaded. Those past the horizon are hidden by the
+ * set's `horizonCull`.
+ */
+const OVER_TERRAIN = Number.POSITIVE_INFINITY;
+/**
  * A provider that answered "no key" is asked again after this long. Saving a
  * key in Provider Settings restarts the server and reloads the page, which
  * starts the layer afresh; a host that adds a key without a reload is caught
@@ -1207,6 +1214,7 @@ export function createAirQualityLayer({
           outlineColor: selected ? SELECTED_OUTLINE : '#000000',
           outlineWidth: selected ? SELECTED_OUTLINE_WIDTH : 1,
           height: 'clampGround',
+          disableDepthTest: OVER_TERRAIN,
           meta: {
             value: reading.value,
             label: reading.label,
@@ -1236,6 +1244,7 @@ export function createAirQualityLayer({
         outlineColor: GROUP_OUTLINE,
         outlineWidth: GROUP_OUTLINE_WIDTH,
         height: 'clampGround',
+        disableDepthTest: OVER_TERRAIN,
       });
     }
     _points.set(items);
@@ -2353,6 +2362,7 @@ export function createAirQualityLayer({
       _points = drawOf(viewer).points({
         id: `${AIR_QUALITY_MARKER_SET_ID}:points:${++instances}`,
         show: false,
+        horizonCull: true,
       });
       _viewer = viewer;
       offLocale = onLocaleChange(() => layer._render());
@@ -2596,11 +2606,40 @@ export function createAirQualityLayer({
           .filter((r) => _labelled.has(r.id) && isInRectangle(r, rect))
           .map((r) => r.id),
       );
+      // Each label stands on the ground its dot is clamped to, once that
+      // has loaded: anchored at the ellipsoid, a label in a tilted view
+      // pointed below its dot and covered it.
+      const byId = new Map(_readings.map((r) => [String(r.id), r]));
+      const query = findQuery(_viewer);
+      const onGround = (entry) => {
+        const reading = byId.get(entry.id);
+        if (!reading || typeof query?.sampleHeightNow !== 'function')
+          return entry;
+        const height = query.sampleHeightNow({
+          lon: reading.lon,
+          lat: reading.lat,
+        });
+        // Not loaded yet, or read kilometres underground before tiles load.
+        return Number.isFinite(height) && height >= -500 && height <= 9000
+          ? {
+              ...entry,
+              position: fromDegrees(reading.lon, reading.lat, height),
+              // Below the ellipsoid (the Dead Sea's shore) the horizon is
+              // judged at the ellipsoid, not under it, so the label is not
+              // hidden while its dot shows.
+              cullPosition: fromDegrees(
+                reading.lon,
+                reading.lat,
+                Math.max(0, height),
+              ),
+            }
+          : entry;
+      };
       overlayHost.setEntries(
         AIR_QUALITY_OVERLAY_SOURCE_ID,
         selectAirQualityOverlayCohort(
           overlayEntries.filter((entry) => visibleIds.has(entry.id)),
-        ),
+        ).map(onGround),
         {
           cohortLimit: AIR_QUALITY_OVERLAY_COHORT_LIMIT,
           collisionCapacity: AIR_QUALITY_OVERLAY_COLLISION_CAPACITY,
