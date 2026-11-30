@@ -165,13 +165,24 @@ test('a layer is drawn once every tile drawn shows its own imagery', () => {
   );
 });
 
-/** A page whose videos load (or never do) as the test says. */
-function fakeVideoPage() {
+/**
+ * A page whose videos load (or never do) as the test says; with `presents`,
+ * they say when a frame is presented (`present`), and canvases record what
+ * they draw (`drawn`).
+ */
+function fakeVideoPage({ presents = false } = {}) {
   const made = [];
+  const drawn = [];
   const original = globalThis.document;
   globalThis.document = {
+    visibilityState: 'visible',
     createElement(tag) {
-      if (tag === 'canvas') return { getContext: () => ({ drawImage() {} }) };
+      if (tag === 'canvas')
+        return {
+          getContext: () => ({
+            drawImage: (video) => drawn.push(video.currentTime),
+          }),
+        };
       const target = new EventTarget();
       let time = 0;
       // Setting the time starts a seek, which the test ends (`seeked`).
@@ -193,11 +204,26 @@ function fakeVideoPage() {
         },
         load() {},
       });
+      if (presents) {
+        let callbacks = [];
+        video.requestVideoFrameCallback = (callback) =>
+          callbacks.push(callback);
+        video.present = () => {
+          const due = callbacks;
+          callbacks = [];
+          for (const callback of due) callback(0, { mediaTime: time });
+        };
+      }
       made.push(video);
       return video;
     },
   };
-  return { made, restore: () => (globalThis.document = original) };
+  return {
+    made,
+    drawn,
+    page: globalThis.document,
+    restore: () => (globalThis.document = original),
+  };
 }
 
 test('frames waiting on a tile video that is let go fail, never wait forever', async () => {
@@ -335,6 +361,92 @@ test('a video’s length is learnt with a longer wait, and a failed one is not l
     await flush();
     endSeek(made[1]);
     assert.ok(await again);
+  } finally {
+    mock.timers.reset();
+    restore();
+  }
+});
+
+test('a tile video is drawn once its frame is presented, not when its seek ends', async () => {
+  const { made, drawn, restore } = fakeVideoPage({ presents: true });
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  try {
+    const videos = createTileVideos(4);
+    let done = false;
+    const frame = videos.frame('a.webm', 0.5).then(() => (done = true));
+    const video = made[0];
+    video.duration = 10;
+    video.dispatchEvent(new Event('loadeddata'));
+    await flush();
+    endSeek(video);
+    // However long a loaded page takes to present it.
+    mock.timers.tick(1000);
+    await flush();
+    assert.equal(done, false, 'the seek has ended, its frame not presented');
+    video.present();
+    await frame;
+    assert.deepEqual(drawn, [5]);
+    // Asked again where it stands: drawn at once, the frame it shows.
+    await videos.frame('a.webm', 0.5);
+    assert.deepEqual(drawn, [5, 5]);
+    // Seeked elsewhere: a frame presented before the seek is not its own.
+    let next = false;
+    const later = videos.frame('a.webm', 0.8).then(() => (next = true));
+    await flush();
+    endSeek(video);
+    await flush();
+    assert.equal(next, false);
+    video.present();
+    await later;
+    assert.deepEqual(drawn, [5, 5, 8]);
+  } finally {
+    mock.timers.reset();
+    restore();
+  }
+});
+
+test('a fresh tile video at its start is seeked there, and drawn once a frame is presented', async () => {
+  const { made, drawn, restore } = fakeVideoPage({ presents: true });
+  try {
+    const videos = createTileVideos(4);
+    const frame = videos.frame('a.webm', 0);
+    const video = made[0];
+    video.duration = 10;
+    video.dispatchEvent(new Event('loadeddata'));
+    await flush();
+    assert.equal(video.seeking, true, 'seeked although it stands there');
+    endSeek(video);
+    video.present();
+    await frame;
+    assert.deepEqual(drawn, [0]);
+  } finally {
+    restore();
+  }
+});
+
+test('a tile video that presents no frame fails after the seek timeout, counted while the page is shown', async () => {
+  const { made, drawn, page, restore } = fakeVideoPage({ presents: true });
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  try {
+    const videos = createTileVideos(4);
+    let failed = null;
+    videos.frame('a.webm', 0.5).catch((error) => (failed = error));
+    made[0].duration = 10;
+    made[0].dispatchEvent(new Event('loadeddata'));
+    await flush();
+    endSeek(made[0]);
+    await flush();
+    page.visibilityState = 'hidden';
+    mock.timers.tick(VIDEO_SEEK_TIMEOUT_MS);
+    await flush();
+    assert.equal(failed, null, 'a hidden page presents nothing: not failed');
+    page.visibilityState = 'visible';
+    mock.timers.tick(VIDEO_SEEK_TIMEOUT_MS);
+    await flush();
+    assert.match(String(failed), /showed no frame/);
+    assert.deepEqual(drawn, [], 'never drawn as it stands');
+    assert.equal(made[0].src, '', 'let go');
+    await assert.rejects(videos.frame('a.webm', 0.5), /failed to load lately/);
   } finally {
     mock.timers.reset();
     restore();

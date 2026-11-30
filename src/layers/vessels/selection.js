@@ -14,19 +14,19 @@ import { findCamera } from '../../render/rendererOf.js';
 import { vec } from '../../geo/index.js';
 import { inputFor } from '../../input/dispatcher.js';
 import { VESSEL_OVERLAY_SOURCE_ID } from '../../data/vesselLabels.js';
+import { vesselIdFromEntry } from './cards.js';
 
 /**
  * How far a follow camera starts from a ship, metres: a ship sits on the
  * sea, so it is framed as an aircraft on the ground is (behind and above).
  */
-export const VESSEL_FOLLOW_RANGE_M = 3000;
+const VESSEL_FOLLOW_RANGE_M = 3000;
 
 export function createSelection({
   vesselState,
   services,
   parts: components,
   layer,
-  options,
 }) {
   const { state } = vesselState;
   const { isOwnedByOtherLayer } = services.picking;
@@ -40,7 +40,7 @@ export function createSelection({
 
   function installInteraction(viewer) {
     if (state.clickSubscription || !viewer) return;
-    bindVesselInteraction(viewer, state.interactionKeyTarget || document);
+    bindVesselInteraction(viewer, document);
   }
 
   function bindVesselInteraction(viewer, keyTarget) {
@@ -56,17 +56,21 @@ export function createSelection({
       const top = services.picking.clickCard?.(event) ?? null;
       if (top) {
         if (top.sourceId !== VESSEL_OVERLAY_SOURCE_ID) return;
-        const id = String(top.entryId || '').startsWith('vessel:')
-          ? top.entryId.slice('vessel:'.length)
-          : null;
+        const id = vesselIdFromEntry(top.entryId);
         const carded = id ? state.records.byId.get(id) || null : null;
         // A stale card id is not empty terrain and must not clear a newer
-        // selection. The next paint will evict its hit rectangle.
-        if (carded) clickVessel(carded);
+        // selection. The next paint will evict its hit rectangle. A card of a
+        // hidden category's vessel does nothing either.
+        if (carded && components.rendering.categoryShown(carded))
+          clickVessel(carded);
         return;
       }
       const pickedId = event.id;
-      const record = pickedId ? state.records.byId.get(pickedId) : null;
+      const picked = pickedId ? state.records.byId.get(pickedId) : null;
+      // A hidden category's vessel draws nothing to click: its pick is a
+      // no-op, as a row without a record is.
+      const record =
+        picked && components.rendering.categoryShown(picked) ? picked : null;
       // A vessel icon's pick is an item of the layer's icon set, whose id is
       // its row id: the record's id, or an unkeyed row's. Removing a row
       // removes its item, so an evicted vessel cannot be picked at all; a
@@ -77,12 +81,9 @@ export function createSelection({
         hit.set === state.icons?.setId &&
         state.icons.has(hit.id) === true;
 
-      // An own-layer row without a live map key is a strict no-op (FB-1
-      // residual). Trails carry no layer identity and hug their contacts, so any
-      // `gev-trail:*` pick is also a no-op. A pick a sibling layer owns (an
-      // aircraft, a route, a cyclone) is that layer's: preserve the current
-      // vessel selection and do not compete with its camera command. Every
-      // other non-vessel pick dismisses the current vessel inspection.
+      // A row of ours with no live record, and any `gev-trail:*` pick (trails
+      // carry no layer), is a no-op. A pick a sibling layer owns keeps the
+      // vessel selection; any other pick dismisses it.
       if (ownRecordPick && (!pickedId || !record)) return;
       if (
         !record &&
@@ -94,14 +95,7 @@ export function createSelection({
 
       if (record) {
         clickVessel(record);
-      } else {
-        const transition = components.queries.reduceVesselSelection({
-          selectedId: state.selectedRecord?.id,
-          pickedId: null,
-          gesture: 'click',
-        });
-        if (transition.action === 'deselect') clearVesselInspection();
-      }
+      } else if (state.selectedRecord?.id) clearVesselInspection();
     });
     state.keyTarget = keyTarget;
     state.keydownHandler = onVesselKeyDown;
@@ -164,14 +158,11 @@ export function createSelection({
     };
     const visual = components.rendering.getVisual?.(record);
     const setId = state.icons?.setId;
-    return {
+    const target = {
       key: `ais-live-vessels:${id}`,
       name: components.cards.displayVesselName(record),
       position: drawn,
       displayPosition: drawn,
-      ...(setId && visual?.iconId
-        ? { item: { set: setId, id: String(visual.iconId) } }
-        : {}),
       frame: 'enu',
       viewFrom: vec(
         0,
@@ -180,6 +171,23 @@ export function createSelection({
       ),
       minRange: FOLLOW_MIN_RANGE_M,
     };
+    if (setId && visual?.iconId) {
+      const item = { set: setId, id: String(visual.iconId) };
+      // Its drawn item, read each time: none while it is a station whose
+      // ground is not known, so the camera does not follow its hidden icon
+      // (where the renderer still holds a provisional position) but holds.
+      Object.defineProperty(target, 'item', {
+        enumerable: true,
+        get() {
+          const now = current();
+          return now &&
+            components.rendering.getVisual?.(now)?.groundUnknown === true
+            ? undefined
+            : item;
+        },
+      });
+    }
+    return target;
   }
 
   /** Whether the camera follows the selected ship now. */
@@ -214,12 +222,7 @@ export function createSelection({
    */
   function selectAndFocusVessel(record) {
     if (!record?.id) return false;
-    const transition = components.queries.reduceVesselSelection({
-      selectedId: state.selectedRecord?.id,
-      pickedId: record.id,
-      gesture: 'click',
-    });
-    if (transition.action === 'select') selectVessel(record);
+    if (state.selectedRecord?.id !== record.id) selectVessel(record);
     requestWorldFocus({
       kind: 'vessel',
       id: record.id,
@@ -247,13 +250,7 @@ export function createSelection({
 
   function onVesselKeyDown(event) {
     if (!state.feed.enabled || event.key !== 'Escape') return;
-    const transition = components.queries.reduceVesselSelection({
-      selectedId: state.selectedRecord?.id,
-      gesture: 'escape',
-    });
-    if (transition.action === 'deselect') {
-      clearVesselInspection();
-    }
+    if (state.selectedRecord?.id) clearVesselInspection();
   }
 
   function selectVessel(record) {
@@ -278,7 +275,7 @@ export function createSelection({
     if (registerSelectedContext(record)) {
       selectEntityContext(record);
     }
-    // Track-history trail (PRD F3/F4): seed with the current position + async
+    // Track-history trail: seed with the current position + async
     // backfill from the source's recent track for this vessel.
     if (reuseTrail) {
       components.tracking.appendSelectedVesselTrailFix(record);
@@ -359,11 +356,9 @@ export function createSelection({
     installInteraction,
     bindVesselInteraction,
     selectAndFocusVessel,
-    clickVessel,
     followSelected,
     isSelectedFollowed,
     removeVesselInteraction,
-    onVesselKeyDown,
     selectVessel,
     registerSelectedContext,
     clearSelection,

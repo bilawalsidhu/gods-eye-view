@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { setLocale, t } from '../i18n/index.js';
 import { twoline2satrec } from 'satellite.js';
 import { EARTH_RADIUS_KM } from '../geoDistance.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
@@ -25,7 +26,6 @@ import {
   nearbyEntities,
   recordKey,
   recordTitle,
-  recordWarnings,
   searchEntities,
   viewSummaryForLayer,
 } from './entityContext.js';
@@ -44,6 +44,18 @@ function manager(layers) {
     getAll: () => [...map.values()],
   };
 }
+
+/** The warnings a flight record's card leads with. */
+const warningsOf = (record) =>
+  describeEntity(
+    manager({
+      flights: {
+        name: 'Live Flights',
+        records: [{ id: 'W', icao24: 'w00001', lat: 1, lon: 1, ...record }],
+      },
+    }),
+    { layerId: 'flights', id: 'w00001' },
+  ).warnings;
 
 const flights = Array.from({ length: 2500 }, (_, i) => ({
   id: `FLT${i}`,
@@ -397,6 +409,27 @@ test('selected-card nearby rows open a cable at the point used for its distance'
   }
 });
 
+test('a cable card names its kind once, not again as a fact', () => {
+  const layerId = 'telegeography-submarine-cables';
+  const landing = {
+    id: 'landing:example',
+    name: 'Example Beach',
+    feature: 'landing point',
+    country: 'Example',
+    lat: 21,
+    lon: -150,
+  };
+  const card = describeEntity(
+    manager({ [layerId]: { name: 'Cables', records: [landing] } }),
+    { layerId, id: landing.id },
+  );
+  assert.equal(card.kind, 'cable landing point');
+  assert.deepEqual(
+    card.facts.map((fact) => fact.field),
+    ['country'],
+  );
+});
+
 test('a rounded GeoJSON pick stays on its selected part when the card refreshes', () => {
   const layerId = 'local-datacenters';
   const part = { lat: 37.12345648, lon: 179.99999972 };
@@ -466,17 +499,17 @@ test('fact formatting follows the field suffix', () => {
 
 test('warnings lead with an emergency, then the squawk code, and stay out of the facts', () => {
   assert.deepEqual(
-    recordWarnings({ emergency: true, emergencyKind: 'medical' }),
+    warningsOf({ emergency: true, emergencyKind: 'medical' }),
     ['Emergency: medical'],
   );
-  assert.deepEqual(recordWarnings({ squawk: '7600' }), [
+  assert.deepEqual(warningsOf({ squawk: '7600' }), [
     'Radio failure (squawk 7600)',
   ]);
   assert.deepEqual(
-    recordWarnings({ squawk: '1200', emergencyKind: 'none' }),
+    warningsOf({ squawk: '1200', emergencyKind: 'none' }),
     [],
   );
-  assert.deepEqual(recordWarnings({ tsunami: 1 }), ['Tsunami warning issued']);
+  assert.deepEqual(warningsOf({ tsunami: 1 }), ['Tsunami warning issued']);
   const urgent = manager({
     flights: {
       name: 'Live Flights',
@@ -854,6 +887,7 @@ test('in-view satellites stand at their SGP4 catalogue positions (the layer reco
     },
     parts: {
       orbits,
+      controls: { _classVisible: () => true },
       rendering: {
         _pointPosition: () => {
           rendererAsked++;
@@ -1027,14 +1061,17 @@ test('a link is built only from a language code, and a level is not a warning', 
     lat: 1,
     lon: 1,
     wikipedia: 'evil.example/a#:Y',
+    alert: 'green',
   };
   const data = manager({ 'local-dams': { name: 'Dams', records: [site] } });
-  assert.deepEqual(
-    describeEntity(data, { layerId: 'local-dams', id: 'X', lat: 1, lon: 1 })
-      .links,
-    [],
-  );
-  assert.deepEqual(recordWarnings({ alert: 'green' }), []);
+  const card = describeEntity(data, {
+    layerId: 'local-dams',
+    id: 'X',
+    lat: 1,
+    lon: 1,
+  });
+  assert.deepEqual(card.links, []);
+  assert.deepEqual(card.warnings, []);
 });
 
 test('a breakdown names "Other" once', () => {
@@ -1050,11 +1087,77 @@ test('a breakdown names "Other" once', () => {
   const data = manager({
     'ais-live-vessels': { name: 'Vessels', records: ships },
   });
-  const labels = layerBreakdown(data, 'ais-live-vessels').splits[0].parts.map(
-    (part) => part.label,
+  for (const split of layerBreakdown(data, 'ais-live-vessels').splits) {
+    const labels = split.parts.map((part) => part.label);
+    assert.equal(labels.filter((label) => label === 'Other').length <= 1, true);
+    assert.equal(new Set(labels).size, labels.length);
+  }
+});
+
+test('vessels split by category as the chips name them, then by type', () => {
+  const ship = (i, extra) => ({
+    id: `V${i}`,
+    mmsi: String(366000000 + i),
+    lat: 1,
+    lon: 1 + i * 0.01,
+    shipType: null,
+    typeBroad: null,
+    destination: null,
+    virtual: false,
+    ...extra,
+  });
+  const ships = [
+    ship(1, { shipType: '80' }),
+    ship(2, { shipType: '84' }),
+    ship(3, { shipType: 'Oil Products Tanker' }),
+    ship(4, { shipType: '70' }),
+    // Typed by its broad type only.
+    ship(5, { typeBroad: 'Cargo' }),
+    // A SAR aircraft and a coast station, by their MMSIs.
+    ship(6, { mmsi: '111244100' }),
+    ship(7, { mmsi: '002442234' }),
+    // A virtual aid to navigation.
+    ship(8, { virtual: true }),
+  ];
+  const data = manager({
+    'ais-live-vessels': { name: 'Vessels', records: ships },
+  });
+  const breakdown = layerBreakdown(data, 'ais-live-vessels');
+  assert.equal(breakdown.total, 8);
+  assert.deepEqual(
+    breakdown.splits.map((split) => split.title),
+    ['Category', 'Type'],
   );
-  assert.equal(labels.filter((label) => label === 'Other').length <= 1, true);
-  assert.equal(new Set(labels).size, labels.length);
+  const category = { context: 'vessel category' };
+  assert.deepEqual(breakdown.splits[0].parts, [
+    { label: 'Tankers', count: 3, ...category },
+    { label: 'Cargo', count: 2, ...category },
+    { label: 'Other', count: 2, ...category },
+    { label: 'Service', count: 1, ...category },
+  ]);
+  // The rows read as the chips do: plural category names.
+  try {
+    setLocale('ru');
+    assert.deepEqual(
+      breakdown.splits[0].parts.map((part) =>
+        t(part.label, { context: part.context }),
+      ),
+      ['Танкеры', 'Грузовые', 'Прочие', 'Служебные'],
+    );
+  } finally {
+    setLocale('en');
+  }
+  // What the category is read from is not a fact on the card.
+  const card = describeEntity(data, {
+    layerId: 'ais-live-vessels',
+    id: 'V8',
+    lat: 1,
+    lon: 1 + 8 * 0.01,
+  });
+  assert.deepEqual(
+    card.facts.filter((fact) => ['typeBroad', 'virtual'].includes(fact.field)),
+    [],
+  );
 });
 
 test('a card shows the photo its layer looked up: the tracked airliner, the selected vessel', () => {
@@ -1112,6 +1215,7 @@ test('a card shows the photo its layer looked up: the tracked airliner, the sele
     typeCode: 'B739',
     category: 'A3',
     callsign: 'DAL1',
+    transmitter: false,
   });
   // Photos are looked up for the tracked plane only.
   assert.equal(
@@ -1291,5 +1395,15 @@ test("a feature's description is the card's paragraph, not one of its facts", ()
       record: { id: 'quiet', name: 'Quiet' },
     }).description,
     null,
+  );
+});
+
+test('an unlisted type is named with the card word of its own context', () => {
+  const fact = formatFact('aircraftClass', 'unknown');
+  assert.equal(fact.value, 'Aircraft');
+  assert.equal(fact.words.context, 'aircraft class');
+  assert.equal(
+    formatFact('aircraftClass', 'airliner').words.context,
+    undefined,
   );
 });

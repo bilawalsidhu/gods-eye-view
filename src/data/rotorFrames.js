@@ -10,6 +10,7 @@
 
 import { ROTOR_FRAMES, ROTOR_STILL_FRAME } from './aircraftIcons.js';
 import { enginesTurn } from './modelPartDrivers.js';
+import { fnv1a } from './fnv1a.js';
 
 export { ROTOR_FRAMES, ROTOR_STILL_FRAME };
 
@@ -30,11 +31,7 @@ export function rotorPhase(id) {
   const key = String(id ?? '');
   let phase = phases.get(key);
   if (phase !== undefined) return phase;
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < key.length; i++) {
-    hash ^= key.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
+  let hash = fnv1a(key);
   // Mixed (MurmurHash3's finaliser), so ids differing in their last
   // characters, as ICAO addresses do, spread over the whole range.
   hash ^= hash >>> 16;

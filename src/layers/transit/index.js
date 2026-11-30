@@ -55,7 +55,7 @@ export function createTransitLayer({
   parts.testing = createTesting(context);
   parts.cockpit = createTransitCockpitSubject(context);
 
-  return Object.assign(
+  const layer = Object.assign(
     { updateInterval: TRANSIT_POLL_MS },
     parts.lifecycle.methods,
     parts.queries.methods,
@@ -77,27 +77,11 @@ export function createTransitLayer({
       /** Deselect the selected vehicle, as a click on the map does. */
       clearSelection() {
         parts.selection.clearSelection();
-        services.render.governorRequestRender?.('transit-selection');
+        services.render.governorRequestRender('transit-selection');
         return true;
       },
     },
-    parts.testing,
   );
+  Object.defineProperty(layer, 'testing', { value: parts.testing });
+  return layer;
 }
-
-export {
-  TRANSIT_MODE_COLORS,
-  TRANSIT_POLL_MS,
-  TRANSIT_SELECTED_OVERLAY_SOURCE_ID,
-  TRANSIT_SELECTED_OVERLAY_SOURCE_OPTIONS,
-  aggregateTransitFeedHealth,
-  buildTransitSelectionCopy,
-  createTransitSelectedOverlayEntry,
-  interpolatedVehiclePosition,
-  isStaleVehicleFix,
-  transitDetectionClass,
-  transitDetectionId,
-  transitDetectionMetric,
-  transitVehicleKey,
-  vehicleFixAgeMs,
-} from './policy.js';

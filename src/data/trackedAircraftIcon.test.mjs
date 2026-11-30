@@ -248,3 +248,40 @@ test('given a view-sheet image and a course, the tracked icon is drawn along its
   assert.equal('course' in flat, false);
   icon.dispose();
 });
+
+test('the tracked icon forwards trueSizeM, tintToModel and dissolve and skips unchanged frames', () => {
+  const { viewer, draw, tick } = harness();
+  const icon = createTrackedAircraftIcon({
+    viewer: () => viewer,
+    setPrefix: 'military',
+  });
+  let dissolve = { startedAtMs: 1000, durationMs: 180, direction: 'out' };
+  icon.show({
+    id: 'mil1',
+    image: 'img',
+    sprite: SPRITE,
+    trueSizeM: () => 69.8,
+    tintToModel: () => true,
+    dissolve: () => dissolve,
+    position: () => ({ x: 1, y: 2, z: 3 }),
+    rotation: () => 0,
+    color: () => [1, 0.72, 0, 1],
+  });
+  const set = draw.find('military-tracked-icon:');
+  tick();
+  const item = set.items.get('mil1');
+  assert.equal(item.trueSizeM, 69.8);
+  assert.equal(item.tintToModel, true);
+  assert.deepEqual(item.dissolve, dissolve);
+  const writes = set.writes;
+  // Equal dissolve object values do not trigger an extra write.
+  dissolve = { startedAtMs: 1000, durationMs: 180, direction: 'out' };
+  tick();
+  assert.equal(set.writes, writes);
+  // Clearing dissolve writes once.
+  dissolve = undefined;
+  tick();
+  assert.equal(set.writes, writes + 1);
+  assert.equal('dissolve' in set.items.get('mil1'), false);
+  icon.dispose();
+});

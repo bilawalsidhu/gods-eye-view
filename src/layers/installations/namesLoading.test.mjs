@@ -82,7 +82,6 @@ for (const stale of [false, true])
           clearUnavailableRetry() {},
           scheduleUnavailableRetry() {},
         },
-        model: { installationWithinViewport: () => true },
         rendering: {
           renderRecords: () => publications.push(state.records),
           warmInstallationFloors() {},
