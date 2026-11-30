@@ -2,7 +2,7 @@
  "image": "aircraft-views.webp",
  "cellPx": 64,
  "columns": 64,
- "rows": 57,
+ "rows": 62,
  "ringStepDeg": 7.5,
  "rings": [
   1,
@@ -34,7 +34,7 @@
   "widebody": {
    "first": 302,
    "model": "aircraft/b789.glb",
-   "radiusM": 32.121,
+   "radiusM": 32.12,
    "lengthM": 62.8
   },
   "quadjet": {
@@ -46,7 +46,7 @@
   "turboprop": {
    "first": 906,
    "model": "aircraft/at72.glb",
-   "radiusM": 14.14,
+   "radiusM": 14.139,
    "lengthM": 27.17
   },
   "light": {
@@ -96,6 +96,12 @@
    "model": "helicopters/generic_heli.glb",
    "radiusM": 7.556,
    "lengthM": 13.297
+  },
+  "vehicle": {
+   "first": 3624,
+   "model": "other/car.glb",
+   "radiusM": 2.701,
+   "lengthM": 4.62
   }
  }
 }
