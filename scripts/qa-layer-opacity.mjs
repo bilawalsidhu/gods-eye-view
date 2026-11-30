@@ -18,6 +18,8 @@ import puppeteer from 'puppeteer';
 const BASE = process.env.QA_BASE_URL || 'http://localhost:4173';
 const LAYER = 'sea-marks';
 const SLIDER = `[data-layer-id="${LAYER}"] input[type="range"]`;
+// The left-rail entry that opens the Data Layers panel.
+const DATA_LAYERS = 'button[data-rail-item="data-panel"]';
 
 // Keep unexpected browser and launch errors from echoing credentials.
 try {
@@ -62,17 +64,26 @@ try {
     });
   const sliderValue = (page) =>
     page.$eval(SLIDER, (input) => Number(input.value)).catch(() => null);
-  /** Open the Data Layers panel as a person would, and bring the row into view. */
-  async function showRow(page) {
+  /**
+   * Open the Data Layers panel as a person would. The panel does not repaint
+   * its rows while it is collapsed, so a row's slider appears only once it is
+   * open.
+   */
+  async function openPanel(page) {
     const collapsed = await page.$eval('#data-panel', (el) =>
       el.classList.contains('collapsed'),
     );
     // The panel starts collapsed behind the DATA LAYERS entry in the left rail.
     if (collapsed) {
+      // Right after startup the rail entry may not be laid out yet.
+      await page.waitForSelector(DATA_LAYERS, {
+        visible: true,
+        timeout: 30000,
+      });
       // The rail can move during startup; a click may land off the button.
       // Check whether it opened before attempting the gesture again.
       for (let attempt = 0; attempt < 5; attempt++) {
-        await page.click('button ::-p-text(DATA LAYERS)');
+        await page.click(DATA_LAYERS);
         try {
           await page.waitForFunction(
             () => {
@@ -92,6 +103,9 @@ try {
           throw new Error('DATA LAYERS click did not open the panel');
       });
     }
+  }
+  /** Bring the open panel's row into view. */
+  async function showRow(page) {
     await page.$eval(SLIDER, (input) =>
       input.scrollIntoView({ block: 'center' }),
     );
@@ -113,6 +127,7 @@ try {
         (id) => window.__godsEyeView.dataManager.setEnabled(id, true),
         LAYER,
       );
+      await openPanel(page);
       await page.waitForSelector(SLIDER, { timeout: 30000 });
       check('an enabled, dimmable layer shows its slider', true);
       await showRow(page);
@@ -194,6 +209,7 @@ try {
         (id) => window.__godsEyeView.dataManager.setEnabled(id, true),
         LAYER,
       );
+      await openPanel(restored.page);
       await restored.page.waitForSelector(SLIDER, { timeout: 30000 });
       check(
         'a loaded address restores the handle',
@@ -226,6 +242,7 @@ try {
           (id) => window.__godsEyeView.dataManager.setEnabled(id, true),
           LAYER,
         );
+        await openPanel(page);
         await page.waitForSelector(SLIDER, { timeout: 30000 });
         check(
           `hostile lop leaves the layer at 100 % (${query.slice(0, 30)})`,
