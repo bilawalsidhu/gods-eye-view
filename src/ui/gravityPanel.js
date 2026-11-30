@@ -1,10 +1,14 @@
 /**
- * Mass change readout for the right rail (`#gravity-panel`): the shown
- * solution, a month transport with playback, and the clicked point's whole
- * record as a chart. Display choices (land only, opacity) stay on the layer
- * row and are repeated here so a replay can be watched without the picker.
+ * Mass change's list in Context (`#gravity-panel-body`): the shown solution,
+ * a month transport with playback, and the clicked point's whole record as a
+ * chart. Display choices (land only, opacity) stay on the layer row and are
+ * repeated here so a replay can be watched without the picker. It reports
+ * through `onPresence` while the layer is on, so Context shows the list's tab
+ * only then, and acts only through setLayerParams.
  */
 import { t } from '../i18n/index.js';
+import { setContextListPresence } from './contextLists.js';
+import { watchContextListBody } from './contextListBody.js';
 import {
   GRAVITY_COLORS,
   GRAVITY_CORE_CM,
@@ -24,7 +28,6 @@ const CHART = Object.freeze({ width: 300, height: 96, pad: 4 });
 // 2017-2018 gap between the missions, and the occasional skipped month.
 const JOIN_DAYS = 75;
 const DAY_MS = 86_400_000;
-const appearedDocuments = new WeakSet();
 
 const set = (node, key, value) => {
   if (node[key] !== value) node[key] = value;
@@ -104,10 +107,10 @@ export function gravityChartGeometry(solutions, values, shownIndex) {
 export function createGravityPanel({
   container,
   setLayerParams = () => {},
+  onPresence = (state) => setContextListPresence(LAYER_ID, state),
 } = {}) {
   const document = container?.ownerDocument;
   if (!document?.createElement) return null;
-  const panel = container.closest?.('#gravity-panel');
   const removers = [];
   const make = (tag, className, parent, text) => {
     const node = document.createElement(tag);
@@ -329,23 +332,26 @@ export function createGravityPanel({
     set(scaleHigh, 'textContent', formatGravityCm(geometry.high));
   }
 
+  // Painted only while displayed (contextListBody.js): a replay updates the
+  // card every step, which a folded Context or another list need not lay out.
+  const body = watchContextListBody(container, LAYER_ID, (options) =>
+    paint(options),
+  );
+  let destroyed = false;
+
   function update(nextState) {
+    if (destroyed) return;
     state = nextState;
     const visible = Boolean(state?.enabled);
+    onPresence(visible ? { count: null } : null);
+    paint();
+  }
+
+  function paint({ force = false } = {}) {
+    if (destroyed) return;
+    const visible = Boolean(state?.enabled);
     set(root, 'hidden', !visible);
-    if (panel) set(panel, 'hidden', !visible);
-    if (!visible) return;
-    if (panel && !appearedDocuments.has(document)) {
-      appearedDocuments.add(document);
-      // First appearance opens the panel unless a stored or shared collapse
-      // choice exists (marked by the panel chrome when it restored the state).
-      const preference = panel.dataset?.collapsedPreference;
-      if (
-        panel.classList.contains('collapsed') &&
-        (preference === undefined || preference === 'default')
-      )
-        panel.querySelector('[data-collapse-target="gravity-panel"]')?.click();
-    }
+    if (!visible || body.defer(force)) return;
     const list = state.solutions;
     const shown = list[state.shownIndex];
     if (!dragging) {
@@ -381,9 +387,12 @@ export function createGravityPanel({
   return {
     update,
     destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      body.disconnect();
       for (const remove of removers.splice(0)) remove();
       root.remove();
-      if (panel) set(panel, 'hidden', true);
+      onPresence(null);
     },
   };
 }
