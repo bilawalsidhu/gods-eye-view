@@ -74,7 +74,10 @@
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
       "src/data/viewSheet.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/layers/usgsWater/index.js",
+      "src/layers/usgsWater/copy.js",
+      "src/i18n/marker.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -5865,7 +5868,9 @@
       "src/data/satelliteViews.json",
       "src/layers/satellites/viewSprites.js",
       "src/data/vesselViews.js",
-      "src/data/vesselViews.json"
+      "src/data/vesselViews.json",
+      "src/layers/usgsWater/index.js",
+      "src/layers/usgsWater/copy.js"
     ],
     "external": [
       "hls.js",
@@ -6761,7 +6766,9 @@
       "src/data/satelliteViews.json",
       "src/layers/satellites/viewSprites.js",
       "src/data/vesselViews.js",
-      "src/data/vesselViews.json"
+      "src/data/vesselViews.json",
+      "src/layers/usgsWater/index.js",
+      "src/layers/usgsWater/copy.js"
     ],
     "external": [
       "hls.js",

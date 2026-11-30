@@ -4474,5 +4474,19 @@
   "aircraft category|Helicopters": "直升機",
   "aircraft category|Ground": "地面",
   "aircraft category|Other": "其他",
-  "aircraft class|Aircraft": "航空器"
+  "aircraft class|Aircraft": "航空器",
+  "USGS Lakes & Reservoirs": "USGS：湖泊與水庫",
+  "USGS Rivers & Streams": "USGS：河流與溪流",
+  "Zoom in to a region to load river gauges": "放大到某個區域以加載河流水位站",
+  "Water": "水",
+  "USGS Springs": "USGS：泉水",
+  "Discharge": "流量",
+  "USGS Water Data · refreshed hourly": "USGS 水文數據 · 每小時刷新",
+  "as of {time}": "截至 {time}",
+  "Gage height": "水位",
+  "Lake elevation above NGVD29": "高於 NGVD29 的湖面高程",
+  "Reading": "讀數",
+  "Lake elevation above NAVD88": "高於 NAVD88 的湖面高程",
+  "Lake/reservoir stage": "湖泊/水庫水位",
+  "No current reading": "暫無當前讀數"
 }
