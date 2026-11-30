@@ -1044,17 +1044,20 @@ layer first. A satellite lists what is
 inside its swath instead (`src/ui/satelliteSwath.js`: its imaging sensor's
 widest swath from the bundled sensor pack, else the ground it sees above
 45° elevation), drawn to scale on its ground view. Under it, the natural hazards
-near the item (`hazardsNear` in `src/ui/spotConditions.js`): earthquakes,
+near the item (`hazardReadNear` in `src/ui/spotConditions.js`): earthquakes,
 tropical storms and wildfire perimeters within the Context radius (also on a
-satellite's card, whose Nearby keeps to its swath), from their
-public feeds also while those layers are off, and satellite fire hits only
+satellite's card, whose Nearby keeps to its swath), read through the sources
+the application gave its catalog (`earthquakes`, `cyclones`,
+`fire-perimeters`, `firms`; the standard app's are the public feeds below)
+also while those layers are off, and satellite fire hits only
 while the FIRMS layer is on (no `/api/firms` request otherwise). The feeds
 are global snapshots kept 5 minutes whichever spot asks, so a pick fetches
 each at most once every 5 minutes. Earthquakes go from the browser to USGS
 (USGS sees the reader's IP address); storms and perimeters go through the
 app server's cached `/api/cyclones` and `/api/fire-perimeters`. USGS, cyclone and perimeter reads require no key. While FIRMS is on,
 a server cache miss uses the deployment’s NASA map key and consumes its
-transaction allowance. Turning FIRMS off removes its rows and stops its reads. The hazards are read again once the item
+transaction allowance. A kind whose source the application left out shows
+as unavailable. Turning FIRMS off removes its rows and stops its reads. The hazards are read again once the item
 has moved more than 1 km (25 km for a moving item), after a short settle.
 The feeds behind the rows are credited under them (USGS, NOAA NHC, NIFC
 WFIGS, NASA FIRMS). Picking a hazard turns its layer on and flies there. More details holds facts
@@ -1437,7 +1440,8 @@ after enough movement to change the footprint, with a minimum interval between
 captures (`SatelliteGroundView.vue`). A
 vessel shows its Open Vessel Photos photo, a satellite the ground beneath it
 from Esri World Imagery with World Boundaries and Places labels over it
-(`SatelliteGroundView.vue`). The ground view stands back so the swath, drawn
+(`SatelliteGroundView.vue`; an app's map sources can name other imagery, or
+none, as `cardImagery`). The ground view stands back so the swath, drawn
 to scale as a faint 1 px circle, takes about 45% of the image's width
 (`groundFrame` in `src/ui/satelliteSwath.js` picks the tile zoom from the
 swath and the view's width, and scales tiles and circle together); a swath

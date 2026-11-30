@@ -21,6 +21,7 @@ import {
   ESRI_PLACES_TILES,
 } from '../maps/attribution.js';
 import SatelliteGroundView from './views/panels/SatelliteGroundView.vue';
+import { setCardImagery } from './mapTiles.js';
 import EntityPreview from './views/panels/EntityPreview.vue';
 import ContextView from './views/ContextView.vue';
 import { useEntityCardStore } from './stores/entityCard.js';
@@ -593,4 +594,41 @@ test('over the poles the ground view draws no imagery and no swath on clamped ti
     0,
   );
   assert.match($$('.satellite-ground__label')[0].textContent, /89\.00°N/);
+});
+
+test('the ground view draws the imagery the map sources name, with no Esri names unless named', async (t) => {
+  t.after(
+    setCardImagery({
+      tiles: 'https://imagery.example/{z}/{y}/{x}',
+      credit: 'Example imagery',
+      creditFull: 'Example imagery, in full',
+    }),
+  );
+  let view = mount(t, { lat: 48.85, lon: 2.35, active: true, swathKm: 290 });
+  await turn();
+  await nextTick();
+  const frame = groundFrame(48.85, 290);
+  const tiles = view('.satellite-ground__tile');
+  assert.equal(tiles.length, 9);
+  for (const img of tiles)
+    assert.ok(
+      img
+        .getAttribute('src')
+        .startsWith(`https://imagery.example/${frame.zoom}/`),
+    );
+  assert.equal(view('.satellite-ground__tile--labels').length, 0);
+  const [credit] = view('.satellite-ground__credit');
+  assert.equal(credit.querySelector('summary').textContent, 'Example imagery');
+  assert.equal(
+    credit.querySelector('small').textContent,
+    'Example imagery, in full',
+  );
+
+  t.after(setCardImagery(null));
+  view = mount(t, { lat: 48.85, lon: 2.35, active: true, swathKm: 290 });
+  await turn();
+  await nextTick();
+  assert.equal(view('.satellite-ground__tile').length, 0);
+  assert.equal(view('.satellite-ground__credit').length, 0);
+  assert.equal(view('.satellite-ground__label').length, 1);
 });

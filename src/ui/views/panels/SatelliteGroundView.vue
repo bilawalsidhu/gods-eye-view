@@ -3,21 +3,20 @@ import { computed, ref, watch } from 'vue';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { nearestCity } from '../../../data/wikidataCities.js';
 import { placeBelow } from '../../../data/placeBelow.js';
-import { ESRI_IMAGERY_PLACES_CARD_CREDIT, ESRI_IMAGERY_PLACES_CREDIT, ESRI_PLACES_TILES } from '../../../maps/attribution.js';
-import { onTileMap, tileBlock } from '../../mapTiles.js';
+import { cardImagery, onTileMap, tileBlock } from '../../mapTiles.js';
 import { GROUND_VIEW_WIDTH_PX, groundFrame, swathPaths } from '../../satelliteSwath.js';
 
-// Esri imagery with place names shows the ground beneath the
-// satellite. The still is retaken as the satellite moves, and its tiles
+// The card imagery shows the ground beneath the satellite. The still is retaken as the satellite moves, and its tiles
 // load only while the view shows.
 // With a swath, the view stands back so the swath, drawn to scale as a
 // faint outline, takes about half its width, with the coast and
 // places round it. Without one, near a town it looks close in, at
 // street-block scale; over open water or empty land, where a close view
 // would be a blank, it stands well back so coasts and terrain show. The
-// image is Esri World Imagery, the app's keyless basemap, from its classic
-// tile endpoint; its credit, naming every source, sits at the foot, the
-// long form expands on demand.
+// image is the card imagery: Esri World Imagery with place names, the app's
+// keyless basemap, from its classic tile endpoint, unless the map sources
+// name other imagery or none. Its credit, naming every source, sits at the
+// foot, the long form expands on demand.
 const props = defineProps({
   lat: { type: Number, default: null },
   lon: { type: Number, default: null },
@@ -114,8 +113,19 @@ watch(
 // A 3 by 3 block of tiles round the spot, placed so the spot is at the
 // centre, and the same block of place names over it.
 const onMap = computed(() => Boolean(spot.value) && onTileMap(spot.value.lat));
-const tiles = computed(() => (onMap.value ? tileBlock(spot.value.lat, spot.value.lon, spot.value.zoom) : []));
-const labels = computed(() => (onMap.value ? tileBlock(spot.value.lat, spot.value.lon, spot.value.zoom, ESRI_PLACES_TILES) : []));
+const tiles = computed(() =>
+  onMap.value && cardImagery() ? tileBlock(spot.value.lat, spot.value.lon, spot.value.zoom, cardImagery().tiles) : [],
+);
+const labels = computed(() =>
+  onMap.value && cardImagery()?.labels ? tileBlock(spot.value.lat, spot.value.lon, spot.value.zoom, cardImagery().labels) : [],
+);
+const credit = computed(() => {
+  const look = cardImagery();
+  if (!look) return null;
+  return labels.value.length
+    ? { short: look.labelsCredit, full: look.labelsCreditFull }
+    : { short: look.credit, full: look.creditFull };
+});
 
 // The geographic boundary uses the same origin, zoom and scale as the tiles.
 const swath = computed(() => {
@@ -147,9 +157,9 @@ const where = computed(() => {
     </div>
     <span v-if="onMap" class="satellite-ground__point" aria-hidden="true"></span>
     <span v-if="spot" class="satellite-ground__label"><strong>{{ spot.near ? `${spot.near} · ${where}` : where }}</strong></span>
-    <details v-if="onMap" class="satellite-ground__credit">
-      <summary class="map-credit">{{ ESRI_IMAGERY_PLACES_CARD_CREDIT }}</summary>
-      <small class="map-credit">{{ ESRI_IMAGERY_PLACES_CREDIT }}</small>
+    <details v-if="onMap && credit" class="satellite-ground__credit">
+      <summary class="map-credit">{{ credit.short }}</summary>
+      <small class="map-credit">{{ credit.full }}</small>
     </details>
   </div>
 </template>

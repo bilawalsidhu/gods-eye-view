@@ -112,6 +112,10 @@ export class MapSourceController {
       `${stack?.label || 'This map stack'} is unavailable`
     );
   }
+  /** The imagery card maps draw (the registry's `cardImagery`): undefined for Core's default, null for none. */
+  getCardImagery() {
+    return this._registry.cardImagery;
+  }
   /** Return the shown supplied or controller-owned tileset, if any. */
   getImageryHostTileset() {
     if (this._destroyed) return null;

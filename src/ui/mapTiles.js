@@ -1,5 +1,12 @@
 import { countryName } from '../data/wikidataCities.js';
-import { ESRI_TILES } from '../maps/attribution.js';
+import {
+  ESRI_IMAGERY_CARD_CREDIT,
+  ESRI_IMAGERY_CREDIT,
+  ESRI_IMAGERY_PLACES_CARD_CREDIT,
+  ESRI_IMAGERY_PLACES_CREDIT,
+  ESRI_PLACES_TILES,
+  ESRI_TILES,
+} from '../maps/attribution.js';
 import { getLocale } from '../i18n/index.js';
 import { tilePosition } from '../stories/thumbs.js';
 
@@ -68,6 +75,47 @@ export const cityCaption = (city) =>
         .filter(Boolean)
         .join(', ')
     : '';
+
+/** Esri World Imagery with World Boundaries and Places names: the card maps' imagery by default. */
+export const DEFAULT_CARD_IMAGERY = Object.freeze({
+  tiles: ESRI_TILES,
+  credit: ESRI_IMAGERY_CARD_CREDIT,
+  creditFull: ESRI_IMAGERY_CREDIT,
+  labels: ESRI_PLACES_TILES,
+  labelsCredit: ESRI_IMAGERY_PLACES_CARD_CREDIT,
+  labelsCreditFull: ESRI_IMAGERY_PLACES_CREDIT,
+});
+let imagery = DEFAULT_CARD_IMAGERY;
+/** What a hazard's close-up and a satellite's ground view draw, or null for no imagery. */
+export const cardImagery = () => imagery;
+/**
+ * Draw `next` on the card maps: `{tiles, credit, creditFull, labels,
+ * labelsCredit, labelsCreditFull}` with tile addresses holding `{z}`, `{y}`
+ * and `{x}`; null for no imagery, undefined to keep the current one. Returns
+ * a function that puts the previous one back.
+ */
+export function setCardImagery(next) {
+  const previous = imagery;
+  if (next !== undefined && next !== null) {
+    if (typeof next?.tiles !== 'string')
+      throw new TypeError('Card imagery needs a tile address');
+    const credit = next.credit ?? '';
+    const labelsCredit = next.labelsCredit ?? credit;
+    next = Object.freeze({
+      tiles: next.tiles,
+      credit,
+      creditFull: next.creditFull ?? credit,
+      labels: next.labels ?? null,
+      labelsCredit,
+      labelsCreditFull: next.labelsCreditFull ?? labelsCredit,
+    });
+  }
+  const stored = next === undefined ? imagery : next;
+  imagery = stored;
+  return () => {
+    if (imagery === stored) imagery = previous;
+  };
+}
 
 /**
  * A 3 by 3 block of tiles round a spot, each placed (in whole pixels, from

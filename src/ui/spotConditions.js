@@ -8,9 +8,11 @@ import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
 import { createCycloneSource } from '../layers/cyclones/source.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
 import { createFirmsSource } from '../layers/firms/source.js';
+import { hazardSources } from './hazardSources.js';
 
 // Weather is kept per spot. Hazard feeds are global snapshots shared by
-// all spots for a few minutes.
+// all spots for a few minutes, read from the sources the application gave
+// its catalog, else Core's own.
 
 const BRIEF_TTL_MS = 10 * 60_000;
 const FEED_TTL_MS = 5 * 60_000;
@@ -42,25 +44,35 @@ export function regionalBrief(lat, lon, load, { force = false } = {}) {
 }
 
 const feeds = new Map();
+let feedsFrom = null;
 function snapshot(name, load, force) {
+  const from = hazardSources();
+  if (from !== feedsFrom) {
+    feeds.clear();
+    feedsFrom = from;
+  }
   const kept = feeds.get(name);
   if (!force && kept && Date.now() - kept.at < FEED_TTL_MS) return kept.promise;
-  const promise = load().catch(() => null);
+  const promise = Promise.resolve()
+    .then(load)
+    .catch(() => null);
   feeds.set(name, { at: Date.now(), promise });
   return promise;
 }
+const read = (name, create) => () =>
+  (hazardSources()?.[name] ?? create()).getSnapshot();
 const quakes = (force) =>
-  snapshot('quakes', () => createUsgsEarthquakeSource().getSnapshot(), force);
+  snapshot('quakes', read('earthquakes', createUsgsEarthquakeSource), force);
 const storms = (force) =>
-  snapshot('storms', () => createCycloneSource().getSnapshot(), force);
+  snapshot('storms', read('cyclones', createCycloneSource), force);
 const perimeters = (force) =>
   snapshot(
     'perimeters',
-    () => createWfigsPerimeterSource().getSnapshot(),
+    read('fire-perimeters', createWfigsPerimeterSource),
     force,
   );
 const fires = (force) =>
-  snapshot('fires', () => createFirmsSource().getSnapshot(), force);
+  snapshot('fires', read('firms', createFirmsSource), force);
 
 // English compass points, which the UI shows through t().
 const COMPASS = [

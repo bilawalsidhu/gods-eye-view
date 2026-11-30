@@ -2,6 +2,8 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { compileStyle, parse } from 'vue/compiler-sfc';
 import { createPinia } from 'pinia';
 import { createApp, h, nextTick, reactive } from 'vue';
 import CameraList from './views/panels/CameraList.vue';
@@ -893,5 +895,42 @@ test('camera search ranking: typing does not re-rank the whole catalog per chara
   assert.ok(
     fullSorts <= 1,
     `at most one full ranking for five prefixes, got ${fullSorts}`,
+  );
+});
+
+test('a camera card hides only the Cameras heading, not the names of the blocks under it', (t) => {
+  const source = fs.readFileSync(
+    new URL('./views/panels/CameraList.vue', import.meta.url),
+    'utf8',
+  );
+  const rules = parse(source).descriptor.styles.flatMap((style) =>
+    [
+      ...compileStyle({
+        source: style.content,
+        id: 'data-v-cam',
+        scoped: style.scoped,
+        filename: 'CameraList.vue',
+      })
+        .code.replace(/\/\*[\s\S]*?\*\//g, '')
+        .matchAll(/([^{}]+)\{([^{}]*)\}/g),
+    ]
+      .filter(([, , body]) => /clip-path:\s*inset\(50%\)/.test(body))
+      .map(([, selector]) => selector.trim()),
+  );
+  assert.equal(rules.length, 1, 'one visually-hidden rule');
+  const [selector] = rules;
+  t.after(() => document.body.replaceChildren());
+  document.body.innerHTML = `
+    <section class="view-context__block nearby-lists context-list-card camera-list--detail" data-v-cam>
+      <h4 class="view-context__block-head context-list-card__head"><span class="view-context__block-name">Cameras</span></h4>
+      <div class="view-context__block layer-card"><div class="view-context__block-head"><span class="view-context__block-name">CCTV</span></div></div>
+    </section>`;
+  const [cameras, cctv] = document.body.querySelectorAll(
+    '.view-context__block-name',
+  );
+  assert.ok(cameras.matches(selector), 'the Cameras heading is hidden');
+  assert.ok(
+    !cctv.matches(selector),
+    'a block name under the card stays visible',
   );
 });

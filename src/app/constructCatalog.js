@@ -266,6 +266,13 @@ export function createApplicationCatalog({
       getSourceAvailability: sourceComposition.createAvailabilityLookup(
         catalog.layers,
       ),
+      // Context's nearby hazards read the same feeds as these layers.
+      hazardSources: Object.freeze({
+        earthquakes: sources.earthquakes,
+        cyclones: sources.cyclones,
+        'fire-perimeters': sources['fire-perimeters'],
+        firms: sources.firms,
+      }),
       militaryRegistry,
       surface,
       weatherClock,

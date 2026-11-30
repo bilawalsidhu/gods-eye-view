@@ -576,6 +576,12 @@ engine as the controller's and `createDefaultMapSources`' `engine` option.
 Without one, constructing a controller throws, naming that export.
 
 A registry supplies `sources`, `defaultId`, `unknownId` and optional `recoveryId`.
+It may also supply `cardImagery`: `{ tiles, credit, creditFull, labels,
+labelsCredit, labelsCreditFull }` (tile addresses with `{z}/{y}/{x}`) that a
+hazard card's close-up and a satellite's ground view draw, or `null` for none
+(hazard cards then use the vector card map, the ground view shows its label
+only); without it they draw Esri World Imagery, and the ground view adds
+Esri's place names.
 Each source has a user-facing `descriptor`, availability/reason, and either an
 `imagery({ signal })` factory or a supplied `tileset`/`createTileset({ signal })`.
 Imagery sources can share a terrain definition with a stable `id` and
@@ -619,7 +625,10 @@ dependency graph, excluding standalone setup and compatibility layer instances.
 
 Both aircraft layers share the catalog's classification registry; launches use
 its satellites and Contacts uses its aircraft, vessels and installations. Data
-registration, controls and voice actions read those same instances. Destruction
+registration, controls and voice actions read those same instances. The
+catalog's `hazardSources` are the same `earthquakes`, `cyclones`,
+`fire-perimeters` and `firms` source objects; `application/data` hands them to
+Context's nearby hazards. Destruction
 remains the manager's responsibility; classification also observes application
 abort when startup has not reached registration. Scene engines remain page-owned,
 so this change does not introduce multiple simultaneous viewers.

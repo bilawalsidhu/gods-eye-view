@@ -89,6 +89,7 @@ import { useLocationStore } from './stores/location.js';
 import { useOmnibarStore } from './stores/omnibar.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { focusInCard } from './cardFocus.js';
+import { setCardImagery } from './mapTiles.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 import { installEntityContext } from './entityContextBridge.js';
 import { createLayerCounts } from './layerCounts.js';
@@ -268,6 +269,9 @@ export class StyleManager extends ShellFacade {
       creditAirports,
     });
     this.mapStackController = mapStackController;
+    this._restoreCardImagery = setCardImagery(
+      mapStackController?.getCardImagery?.(),
+    );
     this.placeSearch = placeSearch;
 
     this._navigation = new NavigationController({
@@ -1971,6 +1975,8 @@ export class StyleManager extends ShellFacade {
     this._mapSourceControls?.destroy();
     useDisplayStore(applicationPinia()).connectMapSource(null);
     useDisplayStore(applicationPinia()).publishMapSource(null);
+    this._restoreCardImagery?.();
+    this._restoreCardImagery = null;
     this._cameraOrientationControls?.destroy();
     this._releaseGlobeActions();
     this._cctvControls?.destroy();
