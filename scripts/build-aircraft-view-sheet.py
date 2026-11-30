@@ -32,7 +32,7 @@ SAMPLES = 48
 # How much of a cell the model's bounding sphere spans.
 FILL = 0.92
 
-# Copy of ROTOR_ANGLES_DEG in src/data/aircraftIcons.js. Keep them equal.
+# Copy of ROTOR_ANGLES_DEG in src/data/aircraftIconArt.js. Keep them equal.
 ROTOR_ANGLES_DEG = [15, 45, 75]
 # Each class's model in sheet order. Helicopters use one block per rotor frame.
 SUBJECTS = [

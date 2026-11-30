@@ -4781,7 +4781,6 @@
   "vessel category|Leisure": "Прогулянкові",
   "vessel category|Other": "Інші",
   "Balloon": "Повітряна куля",
-  "Aircraft": "Повітряне судно",
   "Test transmitter": "Тестовий передавач",
   "aircraft category|Airliners": "Авіалайнери",
   "aircraft category|Regional": "Регіональні",
@@ -4790,5 +4789,6 @@
   "aircraft category|Helicopters": "Гелікоптери",
   "aircraft category|Ground": "Наземні",
   "aircraft category|Other": "Інші",
+  "aircraft class|Aircraft": "Повітряне судно",
   "Street photo": "Фото вулиці"
 }

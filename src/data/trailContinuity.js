@@ -122,20 +122,23 @@ export function trailFixBreaks(prev, next) {
  * Build backfill fixes from chronological waypoints. Every waypoint with a
  * position is kept. A waypoint without one (no altitude and no known ground)
  * is skipped, and the line still breaks there.
- * @param {{position: {x: number, y: number, z: number}|null, timeMs: number, nullAltitude: boolean, track?: number}[]} waypoints
+ * @param {{position: {x: number, y: number, z: number}|null, timeMs: number, nullAltitude: boolean, track?: number, onGround?: boolean}[]} waypoints
  * @returns {{fixes: object[], breakAfter: boolean}} The fixes, and whether the
  *   line breaks after the last one because trailing waypoints were skipped.
  */
 export function trailBackfillFixes(waypoints) {
   const fixes = [];
   let skipped = false;
-  for (const { position, timeMs, nullAltitude, track } of waypoints) {
+  for (const { position, timeMs, nullAltitude, track, onGround } of waypoints) {
     if (!position) {
       skipped = true;
       continue;
     }
     const fix = { position, timeMs, nullAltitude: !!nullAltitude };
     if (Number.isFinite(track)) fix.track = track;
+    // Whether the waypoint was on the ground, when known: read where the
+    // aircraft is drawn between waypoints (`trailFloor.trailOnGroundAt`).
+    if (typeof onGround === 'boolean') fix.onGround = onGround;
     fix.breakBefore = skipped || trailFixBreaks(fixes[fixes.length - 1], fix);
     skipped = false;
     fixes.push(fix);
@@ -446,8 +449,12 @@ function insertionIndex(fixes, timeMs) {
  * @param {{x: number, y: number, z: number}} position - Owned position.
  * @param {number} timeMs - The report's epoch ms.
  * @param {number} maxPoints - Point limit across all segments.
- * @param {{nullAltitude?: boolean, onGround?: boolean, track?: number, estimated?: boolean, breakBefore?: boolean}} [options]
+ * @param {{nullAltitude?: boolean, onGround?: boolean, track?: number, estimated?: boolean, breakBefore?: boolean, ground?: {lat: number, lon: number, heightM: number|null}}} [options]
  *   `onGround`: whether the report was on the ground, when known;
+ *   `ground`: where a report on the ground stands, and the floor height its
+ *   position is at (null while unknown, the report then left out with
+ *   `nullAltitude`): kept so the report can be placed on the floor again
+ *   when it lands or moves (see `trailFloor.floorGroundTrailFixes`);
  *   `track`: its reported track, which the curve leaves it along;
  *   `estimated`: the feed estimated the position rather than received it. An
  *   estimated report stands in only until the next received one, which takes
@@ -468,6 +475,7 @@ export function insertTrailFix(
     track = undefined,
     estimated = false,
     breakBefore = false,
+    ground = undefined,
   } = {},
 ) {
   if (!estimated) dropEstimatedFixes(fixes);
@@ -483,6 +491,12 @@ export function insertTrailFix(
   // Whether the report was on the ground, when known: a history backfill
   // joins it only across a landing or take-off it saw.
   if (typeof onGround === 'boolean') entry.onGround = onGround;
+  if (ground)
+    entry.ground = {
+      lat: ground.lat,
+      lon: ground.lon,
+      heightM: ground.heightM ?? null,
+    };
   const i = insertionIndex(fixes, timeMs);
   fixes.splice(i, 0, entry);
   entry.breakBefore = trailFixBreaks(fixes[i - 1], entry);

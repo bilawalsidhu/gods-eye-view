@@ -4676,7 +4676,6 @@
   "vessel category|Leisure": "ספינות פנאי",
   "vessel category|Other": "אחרות",
   "Balloon": "כדור פורח",
-  "Aircraft": "כלי טיס",
   "Test transmitter": "משדר בדיקה",
   "aircraft category|Airliners": "מטוסי נוסעים",
   "aircraft category|Regional": "אזוריים",
@@ -4685,5 +4684,6 @@
   "aircraft category|Helicopters": "מסוקים",
   "aircraft category|Ground": "קרקע",
   "aircraft category|Other": "אחרים",
+  "aircraft class|Aircraft": "כלי טיס",
   "Street photo": "תמונת רחוב"
 }

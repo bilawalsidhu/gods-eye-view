@@ -598,7 +598,11 @@ const BAND_CONTEXTS = Object.freeze({
   CO: 'EEA hourly quality',
 });
 /** Code words whose English means something else elsewhere in the catalog. */
-const CODE_CONTEXTS = Object.freeze({ 'motion:stopped': 'vehicle motion' });
+const CODE_CONTEXTS = Object.freeze({
+  'motion:stopped': 'vehicle motion',
+  // The card word of an unlisted type, never another screen's plural label.
+  'aircraftClass:unknown': 'aircraft class',
+});
 
 /**
  * Words for the UI to show through t(): `{text, values?, context?, fixed?}`

@@ -17,6 +17,10 @@
  *   parked aircraft's frozen fix) is believed then.
  *   After a long gap (oceanic re-acquisition) the implied speed is low, so the
  *   new position passes at once.
+ *   A feed that judges positions itself by this rule may say so per fix
+ *   (`feedJudgement`): a fix it holds back (the record stands at its accepted
+ *   position and names the held one) or a jump it confirmed. Its word is
+ *   taken and the fix is not judged again.
  * - `quadrantSuspects`: once per snapshot, a low contact with at most two other
  *   low contacts within 8 km is in doubt when at least three, and more than
  *   are here, lie within 8 km of the same latitude 90° or 180° of longitude
@@ -127,6 +131,56 @@ export function judgeFix(
   return fixJumped(accepted, fix)
     ? newCandidate()
     : { accepted: fix, candidate: null, jumped: false };
+}
+
+/**
+ * What a feed that judges positions itself says of a fix, as `judgeFix`
+ * answers with `feed: true`, or null when it says nothing (the fix is judged
+ * as any other). `held`: the feed holds back a fix `{lat, lon, atMs,
+ * sinceMs}` (reported at `atMs`, held since `sinceMs`, neither after `nowMs`)
+ * and `fix` is its accepted position; `jumped`: `fix` is a jump the feed
+ * confirmed, which breaks the trail only where it is new (not `previous`, the
+ * fix last accepted: the feed says so of every snapshot of that fix).
+ * @param {{lat: number, lon: number, ms: number}} fix
+ * @param {{held?: {lat: number, lon: number, atMs: number, sinceMs?: number}|null, jumped?: boolean, previous?: {lat: number, lon: number, ms: number}|null, nowMs?: number}} [said]
+ * @returns {{accepted: {lat: number, lon: number, ms: number}, candidate: {lat: number, lon: number, ms: number, heldSinceMs: number}|null, jumped: boolean, feed: true}|null}
+ */
+export function feedJudgement(
+  fix,
+  { held = null, jumped = false, previous = null, nowMs = Infinity } = {},
+) {
+  if (
+    held &&
+    Number.isFinite(held.lat) &&
+    Number.isFinite(held.lon) &&
+    Math.abs(held.lat) <= 90 &&
+    Math.abs(held.lon) <= 180 &&
+    Number.isFinite(held.atMs) &&
+    held.atMs <= nowMs &&
+    !(held.sinceMs > nowMs)
+  )
+    return {
+      accepted: fix,
+      candidate: {
+        lat: held.lat,
+        lon: held.lon,
+        ms: held.atMs,
+        heldSinceMs: Number.isFinite(held.sinceMs) ? held.sinceMs : NaN,
+      },
+      jumped: false,
+      feed: true,
+    };
+  if (jumped === true) {
+    const known =
+      previous != null &&
+      // The same fix as the layer counts one (FlightRecords._noteFix): a
+      // re-send whose derived time jitters under a second.
+      Math.abs(fix.ms - previous.ms) < SAME_FIX_MS &&
+      previous.lat === fix.lat &&
+      previous.lon === fix.lon;
+    return { accepted: fix, candidate: null, jumped: !known, feed: true };
+  }
+  return null;
 }
 
 /** Whether an observation is on the ground, or low and slow. */

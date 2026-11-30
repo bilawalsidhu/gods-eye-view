@@ -4466,7 +4466,6 @@
   "vessel category|Leisure": "遊艇",
   "vessel category|Other": "其他",
   "Balloon": "氣球",
-  "Aircraft": "航空器",
   "Test transmitter": "測試發射機",
   "aircraft category|Airliners": "客機",
   "aircraft category|Regional": "支線飛機",
@@ -4475,5 +4474,6 @@
   "aircraft category|Helicopters": "直升機",
   "aircraft category|Ground": "地面",
   "aircraft category|Other": "其他",
+  "aircraft class|Aircraft": "航空器",
   "Street photo": "街景照片"
 }

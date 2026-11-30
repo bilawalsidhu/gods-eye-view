@@ -746,7 +746,9 @@ export const AIRCRAFT_CLASS_LABELS = Object.freeze({
   vehicle: msg('Airport vehicle'),
   station: msg('Ground station / obstacle'),
   testtransmitter: msg('Test transmitter'),
-  unknown: msg('Aircraft'),
+  // Translated by the cards with its own context, `aircraft class|Aircraft`
+  // (EntityCard, the Local ADS-B card): the bare word is other screens' plural.
+  unknown: 'Aircraft',
 });
 
 /** The categories the Flights layer shows or hides, in row order. */

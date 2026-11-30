@@ -4676,7 +4676,6 @@
   "vessel category|Leisure": "Diportisti",
   "vessel category|Other": "Altre",
   "Balloon": "Pallone aerostatico",
-  "Aircraft": "Aeromobile",
   "Test transmitter": "Trasmettitore di prova",
   "aircraft category|Airliners": "Aerei di linea",
   "aircraft category|Regional": "Regionali",
@@ -4685,5 +4684,6 @@
   "aircraft category|Helicopters": "Elicotteri",
   "aircraft category|Ground": "A terra",
   "aircraft category|Other": "Altri",
+  "aircraft class|Aircraft": "Aeromobile",
   "Street photo": "Foto stradale"
 }

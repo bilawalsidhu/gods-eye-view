@@ -4676,7 +4676,6 @@
   "vessel category|Leisure": "Recreativos",
   "vessel category|Other": "Outros",
   "Balloon": "Balão",
-  "Aircraft": "Aeronave",
   "Test transmitter": "Transmissor de teste",
   "aircraft category|Airliners": "Aviões comerciais",
   "aircraft category|Regional": "Regionais",
@@ -4685,5 +4684,6 @@
   "aircraft category|Helicopters": "Helicópteros",
   "aircraft category|Ground": "Em solo",
   "aircraft category|Other": "Outros",
+  "aircraft class|Aircraft": "Aeronave",
   "Street photo": "Foto da rua"
 }

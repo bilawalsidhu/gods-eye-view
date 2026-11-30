@@ -4676,7 +4676,6 @@
   "vessel category|Leisure": "Plaisanciers",
   "vessel category|Other": "Autres",
   "Balloon": "Ballon",
-  "Aircraft": "Aéronef",
   "Test transmitter": "Émetteur de test",
   "aircraft category|Airliners": "Avions de ligne",
   "aircraft category|Regional": "Régionaux",
@@ -4685,5 +4684,6 @@
   "aircraft category|Helicopters": "Hélicoptères",
   "aircraft category|Ground": "Au sol",
   "aircraft category|Other": "Autres",
+  "aircraft class|Aircraft": "Aéronef",
   "Street photo": "Photo de rue"
 }

@@ -4571,7 +4571,6 @@
   "vessel category|Leisure": "Fritidsbåtar",
   "vessel category|Other": "Övriga",
   "Balloon": "Ballong",
-  "Aircraft": "Luftfartyg",
   "Test transmitter": "Testsändare",
   "aircraft category|Airliners": "Trafikflygplan",
   "aircraft category|Regional": "Regionala",
@@ -4580,5 +4579,6 @@
   "aircraft category|Helicopters": "Helikoptrar",
   "aircraft category|Ground": "På marken",
   "aircraft category|Other": "Övriga",
+  "aircraft class|Aircraft": "Luftfartyg",
   "Street photo": "Gatufoto"
 }

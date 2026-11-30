@@ -130,7 +130,12 @@ const subtitle = computed(() => {
   const current = card.value;
   if (!current) return '';
   const cls = current.aircraftClass;
-  const clsName = current.aircraftClassName ? t(current.aircraftClassName) : cls && cls[0].toUpperCase() + cls.slice(1);
+  const clsName =
+    cls === 'unknown'
+      ? t('Aircraft', { context: 'aircraft class' })
+      : current.aircraftClassName
+        ? t(current.aircraftClassName)
+        : cls && cls[0].toUpperCase() + cls.slice(1);
   return [current.operator, clsName].filter(Boolean).join(' · ');
 });
 // The details grid leaves out what the header already says.
