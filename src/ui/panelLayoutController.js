@@ -197,6 +197,7 @@ export class PanelLayoutController {
           'hidden',
           'data-variant',
           'data-corner-reserve',
+          'data-context-moving',
         ],
       });
       // The Stories card comes and goes inside the Stories view; only its
