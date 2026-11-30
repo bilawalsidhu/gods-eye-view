@@ -4,6 +4,7 @@ import {
   findFrame,
   findGlobe,
   findQuery,
+  rendererOf,
 } from '../../render/rendererOf.js';
 import { poseSignature } from '../../render/camera/poseSignature.js';
 import { heightsOf } from '../../queries/heights.js';
@@ -41,11 +42,16 @@ import {
 import {
   fleetModelSet,
   loadFleetModelSet,
+  resolveTransit,
   transitModelSpec,
 } from '../../data/fleetModels.js';
 import { createFleetModelLayer } from '../../data/fleetModelInstances.js';
 import { MODEL_DISSOLVE_SHAPE_CHANGE_MS } from '../../data/iconTrueSize.js';
 import { groundVehiclePartState } from '../../data/modelPartDrivers.js';
+import {
+  registerTransitViews,
+  transitViewRef,
+} from '../../data/transitViews.js';
 
 /** Layers built so far, so each one's draw sets have ids of their own. */
 let instances = 0;
@@ -131,6 +137,13 @@ export function createRendering({ state, services, parts }) {
       show: false,
       drawOrder: drawOrder('transit-motion'),
     });
+    // On a renderer that draws view sheets a vehicle with a course is the
+    // view of its model from where the eye is, not the flat glyph.
+    state._views = registerTransitViews(
+      draw,
+      rendererOf(viewer)?.capabilities ?? null,
+      services.fleet?.resolveAsset,
+    );
     // Emptied, they are drawn now: in the scene at once.
     state._stillIcons.set([]);
     state._movingIcons.set([]);
@@ -244,7 +257,14 @@ export function createRendering({ state, services, parts }) {
     item.size[0] = marker.width;
     item.size[1] = marker.height;
     item.color = marker.color;
-    item.rotation = marker.rotation;
+    // A view turns on the ground along the course; a glyph turns on screen.
+    if (marker.view) {
+      item.rotationMode = 'course';
+      item.course = entry.courseDeg;
+    } else {
+      item.rotationMode = 'screen';
+      item.rotation = marker.rotation;
+    }
     item.show = marker.show;
     if (entry.dissolve) item.dissolve = entry.dissolve;
     else delete item.dissolve;
@@ -466,13 +486,13 @@ export function createRendering({ state, services, parts }) {
    * @param {object[]} cells
    */
   function sampleMeshFloors(cells) {
-    if (!sampleMeshFloorCells) return;
-    const sets = setIds();
-    for (let i = 0; i < cells.length; i += 8)
-      sampleMeshFloorCells(state._viewer, cells.slice(i, i + 8), {
-        sets,
-        ...viewerSubpoint(),
-      });
+    if (!sampleMeshFloorCells || !cells.length) return;
+    // One call: the sampler spreads its reads over frames, and a later call
+    // with the same sets takes the place of what an earlier one has left.
+    sampleMeshFloorCells(state._viewer, cells, {
+      sets: setIds(),
+      ...viewerSubpoint(),
+    });
   }
 
   /**
@@ -664,7 +684,7 @@ export function createRendering({ state, services, parts }) {
     // without one the billboard sits at rotation 0 and a nose would say north.
     const heading = Number.isFinite(entry.courseDeg);
     entry.iconHeading = heading;
-    marker.image = transitIcon(
+    const glyph = transitIcon(
       entry.mode,
       selected ? SELECTED_ICON_PX : undefined,
       {
@@ -672,6 +692,9 @@ export function createRendering({ state, services, parts }) {
         heading,
       },
     );
+    const view = viewOfVehicle(entry, heading, glyph);
+    marker.view = view !== null;
+    marker.image = view ?? glyph;
     marker.width = px;
     marker.height = px;
     if (entry.detectContact) {
@@ -685,10 +708,42 @@ export function createRendering({ state, services, parts }) {
     dirty.add(entry);
   }
 
+  /**
+   * The view a vehicle draws on a renderer that draws view sheets: its fleet
+   * model's (the one it is drawn as up close), pointed along its course with
+   * its glyph to fall back on. Null without a course (a view has a front),
+   * for a vehicle of no known mode, before the fleet set has loaded, and for
+   * a model the sheet lacks: the vehicle keeps its glyph.
+   * @param {object} entry
+   * @param {boolean} heading Whether the vehicle has a course.
+   * @param {string} glyph Its glyph, pointed.
+   * @returns {object|null}
+   */
+  function viewOfVehicle(entry, heading, glyph) {
+    const set = state._views ? fleetModelSet() : null;
+    if (!set || !heading || entry.mode === 'unknown') return null;
+    const { model } = resolveTransit(set.types, {
+      routeType: entry.routeType,
+      mode: entry.mode,
+    });
+    return transitViewRef(model, glyph);
+  }
+
   /** Swap between the pointed and the neutral glyph when a course appears or is lost. */
   function syncHeadingIcon(entry) {
     if (entry.marker && entry.iconHeading !== Number.isFinite(entry.courseDeg))
       applySpriteStyle(entry);
+  }
+
+  /**
+   * Once the fleet set has loaded, draw each vehicle that has a view as its
+   * view (until then it drew its glyph): one pass over the fleet.
+   */
+  function restyleForViews() {
+    if (!state._views || !state._stillIcons) return;
+    for (const entry of state._vehicles.values()) applySpriteStyle(entry);
+    flushMarkers();
+    governorRequestRender('transit-views');
   }
 
   function addMarker(key, entry) {
@@ -783,6 +838,14 @@ export function createRendering({ state, services, parts }) {
       if (entry.key === state._selectedKey) continue;
       const marker = entry.marker;
       const course = entry.courseDeg;
+      if (marker.view) {
+        // The renderer turns a view along its course: pushed when it changes.
+        if (entry.rotationCourse !== course) {
+          entry.rotationCourse = course;
+          dirty.add(entry);
+        }
+        continue;
+      }
       if (!Number.isFinite(course)) {
         if (marker.rotation !== 0) dirty.add(entry);
         marker.rotation = 0;
@@ -895,7 +958,14 @@ export function createRendering({ state, services, parts }) {
     if (selected && state._visible.has(selected)) {
       syncHeadingIcon(selected);
       const marker = selected.marker;
-      const pose = Number.isFinite(selected.courseDeg) ? cameraPose() : null;
+      if (marker.view && selected.rotationCourse !== selected.courseDeg) {
+        selected.rotationCourse = selected.courseDeg;
+        dirty.add(selected);
+      }
+      const pose =
+        Number.isFinite(selected.courseDeg) && !marker.view
+          ? cameraPose()
+          : null;
       const query = pose?.position ? findQuery(state._viewer) : null;
       const rotation = query
         ? courseRotation(
@@ -935,9 +1005,12 @@ export function createRendering({ state, services, parts }) {
   function startModels() {
     const fleet = services.fleet;
     if (!fleet?.policy || !state._viewer) return;
-    loadFleetModelSet({ resolveAsset: fleet.resolveAsset }).catch(() => {
-      /* models stay off; vehicles keep their icons */
-    });
+    loadFleetModelSet({ resolveAsset: fleet.resolveAsset }).then(
+      restyleForViews,
+      () => {
+        /* models stay off; vehicles keep their icons */
+      },
+    );
     fleetModels ||= createFleetModelLayer({
       viewer: state._viewer,
       display: fleet.display,

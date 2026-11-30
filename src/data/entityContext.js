@@ -14,6 +14,11 @@ import {
 import { msg } from '../i18n/marker.js';
 import { AIRCRAFT_CLASS_LABELS } from './aircraftClass.js';
 import { aircraftEmergency } from './aircraftEmergency.js';
+import {
+  VESSEL_CATEGORY_CONTEXT,
+  VESSEL_CATEGORY_LABELS,
+} from './vesselCategoryLabels.js';
+import { vesselCategory } from './vesselTypes.js';
 import { fireDetectionKey } from './firmsLabels.js';
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
 import { horizonFrom } from '../geo/horizon.js';
@@ -177,6 +182,9 @@ const HIDDEN_FACTS = new Set([
   'cetacean',
   // Locator pin placement guides the camera.
   'pinHeightM',
+  // What a vessel's category is read from; the card shows its type.
+  'typeBroad',
+  'virtual',
   // Shown as the card's route line instead.
   'routeOrigin',
   'routeDestination',
@@ -210,7 +218,7 @@ const HIDDEN_FACTS = new Set([
   'description',
   // Repeats of what another fact already says, and feed bookkeeping.
   'parts',
-  // Controls whether a sighting's position can be shared.
+  // Controls whether a sighting's or an aircraft's position can be shared.
   'positionUnconfirmed',
   'roads',
   'link',
@@ -590,7 +598,11 @@ const BAND_CONTEXTS = Object.freeze({
   CO: 'EEA hourly quality',
 });
 /** Code words whose English means something else elsewhere in the catalog. */
-const CODE_CONTEXTS = Object.freeze({ 'motion:stopped': 'vehicle motion' });
+const CODE_CONTEXTS = Object.freeze({
+  'motion:stopped': 'vehicle motion',
+  // The card word of an unlisted type, never another screen's plural label.
+  'aircraftClass:unknown': 'aircraft class',
+});
 
 /**
  * Words for the UI to show through t(): `{text, values?, context?, fixed?}`
@@ -1394,9 +1406,13 @@ export function describeEntity(
     aircraftModel:
       kind.kind === 'aircraft' && record
         ? {
-            typeCode: text(record.typeCode ?? record.type) || null,
+            typeCode:
+              text(record.stationType) ||
+              text(record.typeCode ?? record.type) ||
+              null,
             category: record.category ?? null,
             callsign: text(record.callsign) || null,
+            transmitter: record.transmitter === true,
           }
         : null,
     photo: cardPhoto(dataManager, layerId, record),
@@ -1827,6 +1843,7 @@ function tallyBy(records, labelOf, { keep = 4 } = {}) {
 
 const AIRCRAFT_CLASS_NAMES = {
   airliner: msg('Airliners'),
+  regionaljet: msg('Airliners'),
   widebody: msg('Widebodies'),
   bizjet: msg('Business jets'),
   light: msg('Light aircraft'),
@@ -1836,13 +1853,17 @@ const AIRCRAFT_CLASS_NAMES = {
   quadjet: msg('Four-engine jets'),
   vehicle: msg('Airport vehicles'),
   station: msg('Ground stations / obstacles'),
+  testtransmitter: msg('Ground stations / obstacles'),
+  // A type the classifier does not know joins the tail.
+  unknown: msg('Other'),
 };
 
 /**
  * What a layer's items are made of, for Context: one or two ways of splitting
  * them, each a list of labelled counts that add up to `total`. Aircraft split
  * into civilian in the air, military in the air and on the ground, then by
- * type of aircraft; vessels by type of ship; satellites by class; earthquakes
+ * type of aircraft; vessels by category (the vessels row's chips), then by
+ * type of ship; satellites by class; earthquakes
  * by magnitude. Counts cover the records the layer hands out (it may cap
  * them), inside `rect` when one is given.
  * @param {object} dataManager
@@ -1890,6 +1911,25 @@ export function layerBreakdown(dataManager, layerId, { rect = null } = {}) {
       ),
     });
   } else if (kind === 'vessel') {
+    splits.push({
+      title: msg('Category'),
+      parts: tallyBy(
+        records,
+        (record) =>
+          VESSEL_CATEGORY_LABELS[
+            vesselCategory({
+              type: record.shipType,
+              typeBroad: record.typeBroad,
+              mmsi: record.mmsi,
+              destination: record.destination,
+              virtual: record.virtual,
+            })
+          ],
+        // Every category its own row, as its chip: a folded tail would join
+        // the Other category's row and differ from the Other chip.
+        { keep: Infinity },
+      ).map((part) => ({ ...part, context: VESSEL_CATEGORY_CONTEXT })),
+    });
     splits.push({
       title: msg('Type'),
       parts: tallyBy(records, (record) => shipTypeName(record.shipType)),

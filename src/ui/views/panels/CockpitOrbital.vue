@@ -67,10 +67,11 @@ const maxZoom = computed(
 const atWidest = computed(() => zoom.value <= Math.min(...zoomSteps.value));
 const atTightest = computed(() => zoom.value >= maxZoom.value);
 
-// The imaging sensor's swath: a strip drawn to scale across the view, its
-// width as a readout, and the SENSOR step that zooms the view to it. Off
-// nadir the strip stays, the readout scales as the view's swath does (≈),
-// and the SENSOR step, a nadir framing, is hidden.
+// The imaging sensor's Swath and Reach, drawn on the ground by the Cockpit:
+// their widths as readouts (~ where no source confirmed them), and the SENSOR
+// step that zooms the view to its narrowest swath. Off nadir the readouts
+// stay as they are, since the bands on the ground do not move with the
+// view, and the SENSOR step, a nadir framing, is hidden.
 const sensor = computed(() => orbital.value?.sensor || null);
 // Track-up turns the frame to the ground track; north's pointer turns back.
 const trackUp = computed(() => orbital.value?.trackUp === true);
@@ -88,28 +89,43 @@ const northLetterStyle = computed(() => {
     : null;
 });
 
-const sensorStripStyle = computed(() => {
-  const fraction = sensor.value?.stripFraction;
-  return finite(fraction) && fraction > 0
-    ? { width: `${(fraction * 100).toFixed(3)}%` }
-    : null;
-});
 const sensorText = computed(() => {
   const km = sensor.value?.swathKm;
   if (!finite(km)) return '';
-  const look = orbital.value?.look;
-  if (look?.offset === true) {
-    const scale = look.swathScale;
-    if (!finite(scale)) return '';
-    return t('SENSOR SWATH ≈ {value} KM', {
-      value: formatNumber(km * scale, { maximumFractionDigits: 1 }),
-    });
-  }
-  // As published: 13.1 km, 185 km.
+  // As published, the width of the Swath drawn on the ground: 13.1 km,
+  // 185 km. Tilting the view does not change where the sensor images.
   return t('SENSOR SWATH {value} KM', {
-    value: formatNumber(km, { maximumFractionDigits: 1 }),
+    value: `${sensor.value.swathApprox ? '~' : ''}${formatNumber(km, { maximumFractionDigits: 1 })}`,
   });
 });
+// Where it can point: either side of the track, or to one side for a radar.
+const REACH_SIDES = { right: 'RIGHT', left: 'LEFT' };
+const reachText = computed(() => {
+  const km = sensor.value?.reachKm;
+  if (!finite(km)) return '';
+  const value = `${sensor.value.reachApprox ? '~' : ''}${formatNumber(Math.round(km))}`;
+  const side = REACH_SIDES[sensor.value.reachSide];
+  return side
+    ? t('REACH {side} {value} KM', { side: t(side), value })
+    : t('REACH ±{value} KM', { value });
+});
+// The Swath of a satellite that images only where it is tasked is where its
+// sensor would look straight down, not where it is imaging.
+const swathTitle = computed(() =>
+  [
+    t('Swath: what the sensor sees in its standard mode (straight down for optical)'),
+    sensor.value?.tasked ? t('Not where it is imaging now') : '',
+  ]
+    .filter(Boolean)
+    .join('\n'),
+);
+const sensorStepLabel = computed(() =>
+  sensor.value?.zoomMode
+    ? t('Zoom to the imaging sensor swath ({mode})', {
+        mode: sensor.value.zoomMode,
+      })
+    : t('Zoom to the imaging sensor swath'),
+);
 const sensorStepShown = computed(
   () =>
     finite(sensor.value?.zoom) &&
@@ -293,8 +309,6 @@ const lensStyle = computed(() => {
           <span v-if="trackUp" class="cockpit-orbital-north-letter" :style="northLetterStyle">{{ t('N') }}</span>
         </span>
       </div>
-      <!-- The imaging sensor's swath, to scale across the view. -->
-      <div v-if="sensorStripStyle" class="cockpit-orbital-sensor-strip" :style="sensorStripStyle" aria-hidden="true"></div>
       <!-- Under the vision selector: where the ground track is. -->
       <p v-if="placeText" id="cockpit-orbital-over" class="cockpit-orbital-over"><span>{{ t('CURRENTLY OVER') }}</span> <strong>{{ placeText }}</strong></p>
       <div class="cockpit-orbital-readout">
@@ -345,8 +359,9 @@ const lensStyle = computed(() => {
         <span class="cockpit-orbital-zoom" aria-live="polite">{{ zoomText }}</span>
         <UiButton id="cockpit-orbital-zoom-in" ref="zoomInButton" class="cockpit-orbital-zoom-button" :disabled="atTightest" :aria-label="t('Zoom in')" :title="t('Zoom in (+)')" aria-keyshortcuts="+ =">+</UiButton>
         <span v-if="swathText" class="cockpit-orbital-swath">{{ swathText }}</span>
-        <span v-if="sensorText" class="cockpit-orbital-swath cockpit-orbital-sensor-swath">{{ sensorText }}</span>
-        <UiButton v-if="sensorStepShown" id="cockpit-orbital-sensor" ref="sensorButton" class="cockpit-orbital-sensor-step" :aria-label="t('Zoom to the imaging sensor swath')" :title="t('Zoom to the imaging sensor swath')">{{ t('SENSOR') }}</UiButton>
+        <span v-if="sensorText" class="cockpit-orbital-swath cockpit-orbital-sensor-swath" :title="swathTitle">{{ sensorText }}</span>
+        <span v-if="reachText" class="cockpit-orbital-swath cockpit-orbital-sensor-reach" :title="t('Reach: where it can point')">{{ reachText }}</span>
+        <UiButton v-if="sensorStepShown" id="cockpit-orbital-sensor" ref="sensorButton" class="cockpit-orbital-sensor-step" :aria-label="sensorStepLabel" :title="sensorStepLabel">{{ t('SENSOR') }}</UiButton>
       </div>
     </template>
   </section>
