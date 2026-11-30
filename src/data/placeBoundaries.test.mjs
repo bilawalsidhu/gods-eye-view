@@ -161,25 +161,31 @@ test('pack caches keep the recently used files and reload evicted ones', async (
   const loads = packReads(t);
   const index = readJson(new URL('index.json', WOF));
   const limit = CACHE_LIMITS.tiles;
-  const visited = [];
-  for (const tile of index.tiles.slice(0, limit + 6)) {
+  const tiles = index.tiles.slice(0, limit + 1);
+  const visit = (tile) => {
     const [w, s, e, n] = tile.bbox;
-    const centre = { lat: (s + n) / 2, lon: (w + e) / 2 };
-    await findNeighborhoodArea('no such neighborhood', {
-      near: centre,
+    return findNeighborhoodArea('no such neighborhood', {
+      near: { lat: (s + n) / 2, lon: (w + e) / 2 },
       nearKm: 0.001,
     });
-    visited.push(tile.key);
-  }
-  const first = visited[0];
-  const before = loads().neighborhoodTiles.filter((k) => k === first).length;
-  const [w, s, e, n] = index.tiles[0].bbox;
-  await findNeighborhoodArea('no such neighborhood', {
-    near: { lat: (s + n) / 2, lon: (w + e) / 2 },
-    nearKm: 0.001,
-  });
-  const after = loads().neighborhoodTiles.filter((k) => k === first).length;
-  assert.equal(after, before + 1, 'reloaded after eviction');
+  };
+  for (const tile of tiles) await visit(tile);
+  const reads = (key) =>
+    loads().neighborhoodTiles.filter((k) => k === key).length;
+
+  const last = tiles.at(-1).key;
+  const lastReads = reads(last);
+  await visit(tiles.at(-1));
+  assert.equal(reads(last), lastReads, 'a recently used tile is kept');
+
+  const first = tiles[0].key;
+  const firstReads = reads(first);
+  await visit(tiles[0]);
+  assert.equal(
+    reads(first),
+    firstReads + 1,
+    'one tile past the limit evicts the oldest',
+  );
 });
 
 test('a named place resolves by name and state, or near the view', async () => {

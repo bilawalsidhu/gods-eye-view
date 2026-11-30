@@ -151,15 +151,13 @@ test('a label fading IN is animating, not just one fading out', () => {
 // 2b. The relief valve defers, it never cancels
 // ---------------------------------------------------------------------------
 
-test('a skipped paint always hands its frame forward — skip and re-request are one decision', () => {
+test('the relief valve skips only an expensive odd frame on a stable layout, never two in a row', () => {
   // The regression this pins: under the old continuous hold a skipped paint cost
   // nothing, because the next frame was guaranteed. With no hold, the frame the
   // valve declines may be the ONLY one anybody requested — a reactivation, a new
   // label, a fresh solve — and swallowing it strands that work indefinitely.
   //
-  // These drive the REAL decision the production valve calls, not a description
-  // of it: the earlier version of this check hand-fed frames to a stub, which is
-  // exactly how the defect survived review.
+  // The re-request a skip makes is checked in detectionHost.test.mjs.
   const heavy = DETECTION_PAINT_SKIP_THRESHOLD_MS + 13; // a 35 ms paint
 
   // The one case that skips: expensive previous paint, odd frame, stable layout.

@@ -452,6 +452,30 @@ test('the points ahead run along the ground track at ground speed', () => {
   assert.deepEqual(groundTrackAhead(PASS, null), []);
 });
 
+test('the points ahead wrap across the antimeridian', () => {
+  const points = groundTrackAhead(
+    {
+      latitude: 0,
+      longitude: 179.9,
+      groundTrackDeg: 90,
+      velocityMps: 7_600,
+      altitudeM: 500_000,
+    },
+    20,
+  );
+  const across = ORBITAL_PREFETCH_ACROSS.length;
+  assert.equal(points.length, ORBITAL_PREFETCH_LEAD_S.length * across);
+  for (const p of points) assert.ok(p.lon >= -180 && p.lon <= 180, `${p.lon}`);
+  const groundKmPerS = (7.6 * 6371) / (6371 + 500);
+  const start = { lat: 0, lon: 179.9 };
+  ORBITAL_PREFETCH_LEAD_S.forEach((seconds, i) => {
+    const centre = points[i * across];
+    assert.ok(centre.lon < 0, `${seconds} s crosses to the west side`);
+    const km = greatCircleKm(start, centre);
+    assert.ok(Math.abs(km - groundKmPerS * seconds) < 0.5, `${seconds} s`);
+  });
+});
+
 test('the tile level is the one Cesium draws for the view', () => {
   const mercator = new Cesium.WebMercatorTilingScheme();
   // Worked case: 10 m per CSS pixel at the equator. Cesium refines the

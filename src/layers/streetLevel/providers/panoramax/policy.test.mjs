@@ -133,6 +133,28 @@ test('asset links that are not https are dropped', () => {
   assert.ok(photo.urls.thumb.startsWith('https://'));
 });
 
+test('asset links to local, private or credentialed hosts are dropped', () => {
+  const sd = (href) => {
+    const item = stacItem({ id: 'a', lon: 1, lat: 2 });
+    item.assets.sd.href = href;
+    return normalizeItem(item).urls.sd;
+  };
+  for (const href of [
+    'https://127.0.0.1/sd.jpg',
+    'https://10.0.0.5/sd.jpg',
+    'https://192.168.1.20/sd.jpg',
+    'https://[::1]/sd.jpg',
+    'https://localhost/sd.jpg',
+    'https://camera.local/sd.jpg',
+    'https://user:pass@panoramax.example.org/sd.jpg',
+  ])
+    assert.equal(sd(href), null, href);
+  assert.equal(
+    sd('https://panoramax.example.org/sd.jpg'),
+    'https://panoramax.example.org/sd.jpg',
+  );
+});
+
 test('an account named by an email address is not shown as the creator', () => {
   const named = (producer) =>
     normalizeItem(stacItem({ id: 'a', lon: 1, lat: 2, producer })).creator;

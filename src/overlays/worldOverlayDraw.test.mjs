@@ -434,13 +434,21 @@ test('text measurement cache is font-aware and font hooks follow host lifetime',
 test('text measurement cache caps LRU retention at 1024 entries', () => {
   clearWorldOverlayTextMeasureCache();
   const ctx = mockContext();
-  for (let i = 0; i < 1100; i++)
+  for (let i = 0; i < 1024; i++)
     measureWorldOverlayText(ctx, `label-${i}`, '10px mono');
   const measured = ctx.measureCount;
   measureWorldOverlayText(ctx, 'label-0', '10px mono');
+  assert.equal(ctx.measureCount, measured, 'all 1024 are kept');
+  measureWorldOverlayText(ctx, 'label-1024', '10px mono');
   assert.equal(ctx.measureCount, measured + 1);
-  measureWorldOverlayText(ctx, 'label-1099', '10px mono');
-  assert.equal(ctx.measureCount, measured + 1);
+  measureWorldOverlayText(ctx, 'label-0', '10px mono');
+  assert.equal(ctx.measureCount, measured + 1, 'the recently used entry stays');
+  measureWorldOverlayText(ctx, 'label-1', '10px mono');
+  assert.equal(
+    ctx.measureCount,
+    measured + 2,
+    'the 1025th entry evicted the least recently used',
+  );
   clearWorldOverlayTextMeasureCache();
 });
 

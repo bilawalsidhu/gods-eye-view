@@ -10,6 +10,11 @@ test('Tiangong is CSS (TIANHE) by NORAD number, with Cockpit views and joints', 
   const spec = tiangongModelSpec();
   assert.equal(spec.norad, TIANGONG_NORAD);
   assert.equal(typeof spec.cockpitMount, 'function');
+  assert.equal(
+    spec.hideInCockpit,
+    false,
+    'Cockpit views from its model, so the model stays while it rides',
+  );
   assert.equal(typeof spec.createArticulation().update, 'function');
 });
 

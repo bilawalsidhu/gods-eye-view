@@ -6,6 +6,8 @@ import { setLocale } from '../../i18n/index.js';
 import { normalizeRocketLaunches, UNKNOWN_LAUNCH_STATUS } from './model.js';
 import { launchStatusAllowsOrbit } from './policyHelpers.js';
 import { createPanel } from './panel.js';
+import { createPaths } from './paths.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
 
 const NOW = new Date('2026-07-27T00:00:00Z');
 
@@ -67,7 +69,7 @@ test('the mission panel translates only the fallback status', (t) => {
   assert.equal(shownStatus('Launch Successful'), 'Launch Successful');
 });
 
-function landingPanel(accuracy) {
+function landingPanel(endpoint) {
   return createPanel({
     state: {
       _selectedLaunchId: 'mission-1',
@@ -77,12 +79,7 @@ function landingPanel(accuracy) {
           name: 'Example',
           status: 'Launch Successful',
           payloads: [],
-          recoveryStages: [
-            {
-              name: 'B1080',
-              endpoint: { lat: 28.41, lon: -80.6, accuracy },
-            },
-          ],
+          recoveryStages: [{ name: 'B1080', endpoint }],
         },
       ],
       _replayTracks: new Map(),
@@ -97,7 +94,11 @@ function landingPanel(accuracy) {
 
 test('a confirmed landing position is worded apart from the CONFIRMED sightings chip', (t) => {
   t.after(() => setLocale('en'));
-  const panel = landingPanel('CONFIRMED');
+  const panel = landingPanel({
+    lat: 28.41,
+    lon: -80.6,
+    accuracy: 'CONFIRMED',
+  });
   const position = () => panel.presentMission().stages[0].position;
   assert.match(position(), / · CONFIRMED$/);
   // One landing, singular: sv BEKRÄFTAD, where the sightings chip says
@@ -108,10 +109,17 @@ test('a confirmed landing position is worded apart from the CONFIRMED sightings 
 
 test('a downrange estimate follows a locale change', (t) => {
   t.after(() => setLocale('en'));
-  setLocale('en');
-  const panel = landingPanel('EST. DOWNRANGE');
-  const position = () => panel.presentMission().stages[0].position;
-  assert.match(position(), / · EST\. DOWNRANGE$/);
   setLocale('ru');
+  const endpoint = createPaths().landingEndpoint(
+    { downrangeKm: 600 },
+    { lat: 28.5, lon: -80.6 },
+    fromDegrees(-75, 30, 200_000),
+  );
+  // The code stays English when computed under another locale.
+  assert.equal(endpoint.accuracy, 'EST. DOWNRANGE');
+  const panel = landingPanel(endpoint);
+  const position = () => panel.presentMission().stages[0].position;
   assert.match(position(), / · РАСЧЁТ ПО ТРАССЕ$/);
+  setLocale('en');
+  assert.match(position(), / · EST\. DOWNRANGE$/);
 });

@@ -17,8 +17,21 @@ const base = {
   units: 'µg/m³',
   averagingMinutes: 60,
 };
+// The published EEA bands (and CO's WHO-based steps), written out independently of the classifier's table.
+const PUBLISHED_HOURLY_LIMITS = {
+  'PM2.5': [5, 15, 50, 90, 140],
+  PM10: [15, 45, 120, 195, 270],
+  NO2: [10, 25, 60, 100, 150],
+  O3: [60, 100, 120, 160, 180],
+  SO2: [20, 40, 125, 190, 275],
+  CO: [4, 7, 10, 35, 100],
+};
 test('all published pollutant boundaries classify inclusively without rounding down', () => {
-  for (const [parameter, limits] of Object.entries(EEA_HOURLY_LIMITS)) {
+  assert.deepEqual(
+    Object.keys(EEA_HOURLY_LIMITS).sort(),
+    Object.keys(PUBLISHED_HOURLY_LIMITS).sort(),
+  );
+  for (const [parameter, limits] of Object.entries(PUBLISHED_HOURLY_LIMITS)) {
     // Each pollutant in the layer's unit: µg/m³, CO mg/m³.
     const units = parameter === 'CO' ? 'mg/m³' : 'µg/m³';
     for (const [i, value] of limits.entries()) {

@@ -42,6 +42,8 @@ import {
 } from '../render/cesium/fixtures/fakeDepthScene.mjs';
 import { createSceneOcclusionTest } from '../render/cesium/sceneOcclusionProbe.js';
 import { rendererOf } from '../render/rendererOf.js';
+import { installRenderGovernor, _resetRenderGovernorForTest } from '../renderGovernor.js';
+import { framePortFor } from '../testSupport/fakeFramePort.mjs';
 
 class MockEvent {
   constructor() { this.listeners = new Set(); }
@@ -1095,7 +1097,17 @@ test('pathological detection paint holds alternate frames without freezing share
     const sharedCards = env.ctx.calls.filter(([name, text]) => name === 'fillText'
       && text === 'AMBIENT-CONTINUES').length;
 
+    const reasons = [];
+    const port = framePortFor(env.viewer.scene);
+    installRenderGovernor({
+      ...port,
+      requestRender(reason) {
+        reasons.push(reason);
+        port.requestRender(reason);
+      },
+    });
     env.postRender.raise();
+    assert.ok(reasons.includes('detection-paint-skipped'), 'the skipped frame asks for the next one');
     assert.equal(env.detectionCtx.calls.filter(([name]) => name === 'clearRect').length, detectionClears,
       'the host preserves detection pixels on the held odd frame');
     assert.equal(env.detectionCtx.calls.filter(([name, text]) => name === 'fillText'
@@ -1112,6 +1124,7 @@ test('pathological detection paint holds alternate frames without freezing share
       detectionClears + 1, 'the next even frame repaints detection');
     assert.equal(getDetectionDiagnostics().throttleSkipCount, 1);
   } finally {
+    _resetRenderGovernorForTest();
     env.cleanup();
   }
 });

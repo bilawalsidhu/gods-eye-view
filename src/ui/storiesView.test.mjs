@@ -114,12 +114,18 @@ test('closing Stories hands the credit line back to GEV', async (t) => {
   await nextTick();
   assert.equal(root.getPropertyValue('--gs-credit-bottom'), '');
   assert.equal(root.getPropertyValue('--gs-credit-left'), '');
-  root.setProperty('--gs-credit-bottom', '40px');
   store.mode = 'explore';
   await nextTick();
   await nextTick();
+  // No await between these and the close: a pending explore retry cannot
+  // clear them first, so only the close can.
+  root.setProperty('--gs-credit-bottom', '40px');
+  root.setProperty('--gs-credit-left', '12px');
+  assert.equal(root.getPropertyValue('--gs-credit-bottom'), '40px');
+  assert.equal(root.getPropertyValue('--gs-credit-left'), '12px');
   store.mode = 'closed';
   await nextTick();
   await nextTick();
   assert.equal(root.getPropertyValue('--gs-credit-bottom'), '');
+  assert.equal(root.getPropertyValue('--gs-credit-left'), '');
 });

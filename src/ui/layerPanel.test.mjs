@@ -310,6 +310,7 @@ async function utilitiesFixture({
   withUtilities = true,
   prepare = (list) => document.body.append(list),
   prepareUtilities = (list) => document.body.append(list),
+  ids = ['radio', 'directions', 'flights'],
 } = {}) {
   const { LayerPanel } = await import('./layerPanel.js');
   document.body.replaceChildren();
@@ -319,7 +320,7 @@ async function utilitiesFixture({
   const utilities = document.createElement('div');
   utilities.id = 'utilities-toggles';
   if (withUtilities) prepareUtilities(utilities);
-  const layers = ['radio', 'directions', 'flights'].map((id) => ({
+  const layers = ids.map((id) => ({
     id,
     name: id,
     icon: '*',
@@ -383,6 +384,44 @@ test('a refresh updates the Directions row in the Utilities list', async () => {
     panel._refreshTogglePanel();
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.ok(toggle().classList.contains('active'));
+  } finally {
+    restore();
+  }
+});
+
+test('the panel lists Transit and Rail between Street Traffic and Bike Share, and Wildlife between Events and Weather, once each', async () => {
+  // Deliberately shuffled.
+  const { container, headings, rowIds, restore } = await utilitiesFixture({
+    ids: [
+      'air-quality',
+      'bikeshare',
+      'news',
+      'rail',
+      'wildlife-sightings',
+      'traffic',
+      'transit',
+      'earthquakes',
+      'wind',
+    ],
+  });
+  try {
+    assert.deepEqual(rowIds(container), [
+      'traffic',
+      'transit',
+      'rail',
+      'bikeshare',
+      'earthquakes',
+      'news',
+      'wildlife-sightings',
+      'air-quality',
+      'wind',
+    ]);
+    assert.deepEqual(headings(container), [
+      'Movement',
+      'Events',
+      'Wildlife',
+      'Weather',
+    ]);
   } finally {
     restore();
   }

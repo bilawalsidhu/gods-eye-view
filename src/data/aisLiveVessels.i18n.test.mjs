@@ -12,21 +12,24 @@ test('AIS degraded-feed reasons are localized in es', () => {
     const cases = [
       [
         { status: 'down', reconnectAttempt: 3 },
-        'feed down — retrying slowly (attempt 3)',
+        'fuente caída — reintentando despacio (intento 3)',
       ],
-      [{ status: 'missing-key' }, 'AISSTREAM_API_KEY not set'],
+      [{ status: 'missing-key' }, 'AISSTREAM_API_KEY no está configurada'],
       [
         { status: 'stale', silentForMs: 90000 },
-        'feed silent 90s — no AIS data',
+        'fuente en silencio 90 s — sin datos AIS',
       ],
-      [{ status: 'auth-failed' }, 'API key rejected — check AISSTREAM_API_KEY'],
-      [{ status: 'connecting' }, 'connecting to feed…'],
-      [{ status: 'closed' }, 'feed disconnected'],
+      [
+        { status: 'auth-failed' },
+        'Clave de API rechazada — revisa AISSTREAM_API_KEY',
+      ],
+      [{ status: 'connecting' }, 'conectando con la fuente…'],
+      [{ status: 'closed' }, 'fuente desconectada'],
     ];
-    for (const [payload, english] of cases) {
+    for (const [payload, spanish] of cases) {
       // The layer panel runs stats.error through translateKnown(); emulate it.
       const shown = translateKnown(deriveAisFeedError(payload, 0));
-      assert.notEqual(shown, english, `status ${payload.status} still English`);
+      assert.equal(shown, spanish, `status ${payload.status}`);
     }
   } finally {
     setLocale('en');

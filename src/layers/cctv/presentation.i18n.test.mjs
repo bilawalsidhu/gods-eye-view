@@ -44,16 +44,12 @@ test('en: CAL, SRC and CONTEXT keep their English codes', () => {
   assert.match(summary('upstream-image'), /SRC UPSTREAM-IMAGE/);
 });
 
-test('fr: CAL, SRC and CONTEXT values are not left in English', () => {
-  setLocale('en');
-  const english = summary('upstream');
+test('fr: CAL, SRC and CONTEXT values are translated', () => {
   setLocale('fr');
   try {
-    assert.notEqual(summary('upstream'), english);
-    assert.doesNotMatch(
-      summary('upstream'),
-      /RAW PRIOR|SRC UPSTREAM|STREET CONTEXT/,
-    );
+    const fields = summary('upstream').split(' · ');
+    for (const field of ['CAL ESTIM. INITIALE', 'SRC AMONT', 'CONTEXTE RUE'])
+      assert.ok(fields.includes(field), field);
     assert.match(summary('upstream-image'), /SRC UPSTREAM-IMAGE/);
   } finally {
     setLocale('en');

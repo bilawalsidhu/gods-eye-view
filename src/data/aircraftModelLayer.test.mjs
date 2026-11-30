@@ -29,7 +29,15 @@ const SPEC = {
  * models layer over a fake draw port whose fleet set can be told to fail a
  * write. The eye sits at `eyeM`, by default 1 km above them (`EYE_M`).
  */
-function fleetFixture(positions, { eyeM = EYE_M, trackedRegime = false } = {}) {
+function fleetFixture(
+  positions,
+  {
+    eyeM = EYE_M,
+    trackedRegime = false,
+    isTr3b = () => false,
+    policy = POLICY,
+  } = {},
+) {
   const base = fakeDrawPort();
   const removes = [];
   let failNextUpsert = false;
@@ -148,7 +156,7 @@ function fleetFixture(positions, { eyeM = EYE_M, trackedRegime = false } = {}) {
   const models = createAircraftModels({
     state,
     services: {
-      aircraftPresentation: { isTr3b: () => false },
+      aircraftPresentation: { isTr3b },
       camera: { trackedModelScaleForPixelCap: ({ baseScale }) => baseScale },
       focus: { focusNowMs: () => now, getFocusTarget: () => null },
     },
@@ -156,7 +164,7 @@ function fleetFixture(positions, { eyeM = EYE_M, trackedRegime = false } = {}) {
     resolveAsset: (url) => url,
     logLabel: 'Test',
     setPrefix: 'flights',
-    policy: POLICY,
+    policy,
     modelSpec: () => SPEC,
     modelColor: () => ({ red: 1, green: 1, blue: 1, alpha: 1 }),
   });
@@ -475,16 +483,37 @@ test('a camera high above the ground still models an aircraft within 3 km of it'
 });
 
 test('with 3D off every contact stays an icon; on again, it is modelled', () => {
-  const f = fleetFixture(new Map([['a1', north(1_000)]]));
-  // With no model drawn, the layer paces the loop by its icons' speed.
-  Object.assign(f.state._icons, { shown: () => true, expires: () => null });
-  f.state._models3dEnabled = false;
+  for (const cockpit of [false, true]) {
+    const f = fleetFixture(new Map([['a1', north(1_000)]]));
+    // With no model drawn, the layer paces the loop by its icons' speed.
+    Object.assign(f.state._icons, { shown: () => true, expires: () => null });
+    f.state._cockpitContactMode = cockpit;
+    f.state._models3dEnabled = false;
+    f.tick();
+    f.tick();
+    assert.equal(f.fleet().items.has('a1'), false, `cockpit ${cockpit}`);
+    assert.equal(f.shown.get('a1'), true, `cockpit ${cockpit}: icon shown`);
+    f.state._models3dEnabled = true;
+    f.tick();
+    assert.equal(f.fleet().items.has('a1'), true, `cockpit ${cockpit}`);
+  }
+});
+
+test('a converted TR-3B stays an icon and leaves the model slot to an ordinary contact', () => {
+  const f = fleetFixture(
+    new Map([
+      ['conv', north(500)],
+      ['plain', north(1_000)],
+    ]),
+    { isTr3b: (id) => id === 'conv', policy: { ...POLICY, MODEL_MAX: 1 } },
+  );
   f.tick();
+  f.draw.ready(f.fleetId, 'plain');
   f.tick();
-  assert.equal(f.fleet().items.has('a1'), false);
-  f.state._models3dEnabled = true;
-  f.tick();
-  assert.equal(f.fleet().items.has('a1'), true);
+  assert.equal(f.fleet().items.has('conv'), false);
+  assert.equal(f.shown.get('conv'), true);
+  assert.equal(f.fleet().items.get('plain')?.show, true);
+  assert.equal(f.shown.get('plain'), false);
 });
 
 test('Cockpit only ever lowers the model cap', () => {

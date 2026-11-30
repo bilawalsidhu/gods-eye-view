@@ -865,6 +865,25 @@ test('the unavailable retry backs off 30s to a 240s ceiling and restarts clean',
   assert.equal(unavailableRetryDelayMs(-5), 30000, 'garbage restarts at the minimum');
 });
 
+test('a failed load retries on its own after 30 s, and disabling the layer cancels the retry', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const harness = await runInstallationLoad({ failWith: 'Installation feed HTTP 503' });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  try {
+    assert.equal(harness.stats().status, 'unavailable');
+    assert.equal(harness.requests.length, 1);
+    t.mock.timers.tick(29_999); await settle();
+    assert.equal(harness.requests.length, 1, 'not before the 30 s backoff');
+    t.mock.timers.tick(1); await settle();
+    assert.equal(harness.requests.length, 2, 'a parked camera retries after 30 s');
+    militaryInstallationsLayer.disable();
+    t.mock.timers.tick(240_000); await settle();
+    assert.equal(harness.requests.length, 2, 'disabling cancels the pending retry');
+  } finally {
+    harness.restore();
+  }
+});
+
 test('a merged installation stays visible when only its second fragment intersects', () => {
   const far = [[-96.6,30.4],[-96.4,30.4],[-96.4,30.6],[-96.6,30.6]];
   const near = [[-97.5,30.4],[-97.4,30.4],[-97.4,30.6],[-97.5,30.6]];
