@@ -146,6 +146,84 @@ export function entityFollowTarget(entity, camera) {
 }
 
 /**
+ * The follow camera for a layer's selected vehicle, where the layer draws it,
+ * as a vessel's Follow has (src/layers/vessels/selection.js): framed behind
+ * and above (east-north-up), never closer than `minRange`. The target reads
+ * `positionOf(id)` every frame, so the eye stays on the icon as the layer
+ * moves it between reports; while that answers null the camera holds.
+ * @param {object} options
+ * @param {string} options.layerId The layer; a target's key is `layer:id`.
+ * @param {() => object|null} options.viewerOf The viewer the layer draws on.
+ * @param {(id: string) => ({x: number, y: number, z: number}|null)} options.positionOf
+ *   Where the layer draws `id` now (ECEF), or null.
+ * @param {(id: string) => string} [options.nameOf]
+ * @param {number} options.rangeM How far out the follow starts, metres.
+ * @param {number} options.minRange
+ * @returns {{follow: (id: string) => boolean, isFollowed: () => boolean,
+ *   owns: (followed: object|null) => boolean, release: () => void}}
+ *   `follow` has the camera follow `id`; `owns` says whether a follow is
+ *   this one; `release` stops the camera following it, leaving a follow of
+ *   anything else alone.
+ */
+export function createVehicleFollow({
+  layerId,
+  viewerOf,
+  positionOf,
+  nameOf = (id) => id,
+  rangeM,
+  minRange,
+}) {
+  let target = null;
+  let targetId = null;
+
+  function targetFor(id) {
+    const at = () => {
+      const p = positionOf(id);
+      return p &&
+        Number.isFinite(p.x) &&
+        Number.isFinite(p.y) &&
+        Number.isFinite(p.z) &&
+        p.x * p.x + p.y * p.y + p.z * p.z > 0
+        ? { x: p.x, y: p.y, z: p.z }
+        : null;
+    };
+    return {
+      key: `${layerId}:${id}`,
+      name: nameOf(id),
+      position: at,
+      displayPosition: at,
+      frame: 'enu',
+      viewFrom: { x: 0, y: -rangeM * 0.8, z: rangeM * 0.55 },
+      minRange,
+    };
+  }
+
+  const isFollowed = () => Boolean(target) && followedOf(viewerOf()) === target;
+
+  return {
+    follow(id) {
+      const camera = findCamera(viewerOf());
+      if (id === null || id === undefined || !camera) return false;
+      if (targetId !== id) {
+        target = targetFor(id);
+        targetId = id;
+      }
+      if (isFollowed()) return true;
+      camera.cancelFlight?.();
+      camera.follow(target);
+      return isFollowed();
+    },
+    isFollowed,
+    owns: (followed) => Boolean(followed) && followed === target,
+    release() {
+      if (isFollowed()) stopFollowing(viewerOf());
+      target = null;
+      targetId = null;
+    },
+  };
+}
+
+/**
  * Follow `followed` again after `stopFollowing`, through the camera port.
  * @param {object} viewer
  * @param {Followed|null} followed What `followedOf` gave.

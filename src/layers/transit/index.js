@@ -69,6 +69,20 @@ export function createTransitLayer({
       pickById(id, options) {
         return parts.selection.pickVehicle(id, options);
       },
+      /**
+       * Follow the vehicle a card names with the camera (its card's
+       * Follow): selected as a click selects it, then followed where it is
+       * drawn. The one already followed stays followed.
+       * @param {string} id
+       * @returns {boolean} Whether the camera follows it.
+       */
+      trackById(id) {
+        return parts.selection.trackVehicle(id);
+      },
+      /** Whether the camera follows the selected vehicle now. */
+      isFollowed() {
+        return parts.selection.isSelectedFollowed();
+      },
       /** Whether the vehicle a card names is the one selected. */
       isSelected(id) {
         const key = parts.selection.vehicleKeyFor(id);

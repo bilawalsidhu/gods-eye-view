@@ -232,7 +232,25 @@ export function installEntityContext({
     return fly();
   }
 
+  /**
+   * The layer of `card` when it follows its items itself (`trackById`), as
+   * Rail and Transit do; the tracking action follows the FOLLOWABLE ones.
+   */
+  function selfFollowing(card) {
+    if (!card || FOLLOWABLE.has(card.layerId)) return null;
+    const module = getDataManager()?.layers?.get?.(card.layerId)?.module;
+    return typeof module?.trackById === 'function' ? module : null;
+  }
+
   function follow(card) {
+    const own = selfFollowing(card);
+    if (own) {
+      // Under the navigation owner, as a row's flight is.
+      const track = () => own.trackById(card.identity?.id) === true;
+      if (navigateToSelection) navigateToSelection(track);
+      else track();
+      return;
+    }
     const run = omnibar.runner;
     if (!run || !FOLLOWABLE.has(card.layerId)) return flyTo(card);
     Promise.resolve(
@@ -320,7 +338,8 @@ export function installEntityContext({
     const id = card?.identity?.id;
     if (!layer || !id) return;
     try {
-      if (andFollow && FOLLOWABLE.has(card.layerId)) follow(card);
+      if (andFollow && (FOLLOWABLE.has(card.layerId) || selfFollowing(card)))
+        follow(card);
       else if (card.layerId === 'ais-live-vessels') layer.selectById?.(id);
     } catch {
       // A layer going away meanwhile has nothing to select.
@@ -595,9 +614,9 @@ export function installEntityContext({
           (card.layerId !== 'satellites' || satelliteRideable(card))
         : rideOffered(card)),
     canFollow: (card, { auto = false } = {}) =>
-      FOLLOWABLE.has(card?.layerId) &&
-      !store.layerOff(card.layerId) &&
-      (!auto || Boolean(omnibar.runner)),
+      (FOLLOWABLE.has(card?.layerId)
+        ? !auto || Boolean(omnibar.runner)
+        : Boolean(selfFollowing(card))) && !store.layerOff(card.layerId),
     // Where the camera is, so a search prefers what is close by.
     here: () => {
       const pose = camera()?.pose();

@@ -7134,6 +7134,15 @@ Epoch metadata grows as contexts arrive. Snapshot members are protected during
 ingestion, eviction uses receipt-ordered queues, and capacity loss is disclosed
 when history is recreated.
 
+**Tracking.** A click on a vehicle selects it and centres it once; a second
+click on the selected vehicle, or its card's Follow (`trackById`), tracks it
+as a vessel is tracked: the camera follows its marker where the layer draws
+it, gliding between reports, framed 1.5 km behind and above it
+(`createVehicleFollow`, `src/data/followed.js`), and its trail stays drawn.
+Transit has no stops to show. The follow ends, leaving the camera where it
+is, when the vehicle is deselected (Escape, a click on anything else, another
+layer's selection, the vehicle leaving its feed, the layer turned off).
+
 **Surface and route limitations.** Heights are aligned to work with Google 3D
 tiles. Draped history is prepared on selection even while marker floors are unresolved;
 Cesium resolves its surface. Without ground-polyline support, unknown historical
@@ -7539,23 +7548,22 @@ header rather than the train) and display delay; reported speed and heading;
 the last reported stop status where no stops are known; and the vehicle id.
 Metro trains are shown at street level, as in Transit, and the card says so.
 
-**Camera.** Selecting a moving train gives it the camera as selecting an
-aircraft does: Cesium's tracked entity rides on the train's marker, framed
-2.5 km out and 35° down along the camera's heading (`WORLD_FOCUS_FRAMING.train`),
-and a drag or a zoom orbits or zooms around the train. A train counts as
-moving while it glides between reports, waits at a stop with its departure
-already reported, or waits for its next report after its last two moved it
-at least 15 m. Any other train (parked, known from one report, or not heard
-from for 90 seconds) gets one fly-to with the same framing, as a vessel does;
-in the Cockpit that fly-to is refused with "Exit cockpit to fly to a train".
-The follow lets go, leaving the camera where it is, when the train is
-deselected (a click on anything else, Escape, its category hidden, the train
-leaving its feed, the layer turned off) or another train is selected, which
-takes the camera in turn. An aircraft or satellite tracked by another layer
-clears the selection too; a navigation that only releases the follow camera
-(a search, a fly-to) keeps the train selected. When the duplicate filter moves
-the selection to another feed's copy of the train, the follow stays and
-glides to the new copy over 1.2 seconds.
+**Camera.** A click on a train, moving or not, selects it and centres it
+once, keeping the camera's distance and angle (`src/data/clickSelect.js`);
+in the Cockpit that flight is refused with "Exit cockpit to fly to a train".
+A second click on the selected train, or its card's Follow (`trackById`),
+tracks it as a vessel is tracked: the camera follows the train's marker where
+the layer draws it, gliding between reports, framed 1.5 km behind and above
+it (`VEHICLE_FOLLOW_RANGE_M`, `createVehicleFollow` in
+`src/data/followed.js`), and its line and stops stay drawn. The follow lets
+go, leaving the camera where it is, when the train is deselected (a click on
+anything else, Escape, its category hidden, the train leaving its feed, the
+layer turned off) or another train is selected. Another layer's selection,
+or anything else the camera starts following, clears the selection too; a
+navigation that only releases the follow camera (a search, a fly-to, the
+card's Following pressed again) keeps the train selected. When the duplicate
+filter moves the selection to another feed's copy of the train, the follow
+moves to that copy.
 
 **The selected train from far out.** While a train is selected its feed stays
 polled at any altitude and wherever the camera looks, so the train, its line

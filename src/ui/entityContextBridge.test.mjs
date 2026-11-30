@@ -1920,6 +1920,129 @@ test('the card Follow toggle releases its own camera follow without closing the 
   );
 });
 
+test('a train or transit card follows through its own layer, under the navigation owner', async (t) => {
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  let followed = null;
+  const listeners = new Set();
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ heading: 0 }),
+      on: (name, cb) => {
+        if (name !== 'followChanged') return () => {};
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+      get followed() {
+        return followed;
+      },
+      follow(target) {
+        followed = target;
+        for (const cb of [...listeners]) cb();
+      },
+      flyToBounds: () => {},
+    },
+  });
+  const trackedBy = [];
+  const layerOf = (id, record, { tracks = true } = {}) => ({
+    id,
+    enabled: true,
+    module: {
+      getAnalystRecords: () => [record],
+      ...(tracks && {
+        trackById(key) {
+          trackedBy.push([id, key]);
+          findCamera(viewer).follow({
+            key: `${id}:${key}`,
+            position: () => null,
+          });
+          return true;
+        },
+      }),
+    },
+  });
+  const train = { id: 'mbta-rail:T1', name: 'T1', lat: 42.36, lon: -71.06 };
+  const bus = { id: '7', key: 'mbta:bus-7', lat: 42.37, lon: -71.05 };
+  const bike = { id: 'dock-1', name: 'Dock', lat: 42.35, lon: -71.07 };
+  const layers = [
+    layerOf('rail', train),
+    layerOf('transit', bus),
+    layerOf('bikeshare', bike, { tracks: false }),
+  ];
+  const dm = {
+    layers: new Map(layers.map((layer) => [layer.id, layer])),
+    getAll: () => layers,
+    isEnabled: () => true,
+  };
+  const pinia = createPinia();
+  const navigations = [];
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => dm,
+    navigateToSelection: (navigate) => {
+      navigations.push('target');
+      return navigate();
+    },
+  });
+  const store = useEntityCardStore(pinia);
+  t.after(() => {
+    store.clear();
+    disconnect();
+    input.destroy();
+    unbind();
+  });
+  const commands = [];
+  useOmnibarStore(pinia).connectRunner((name) => commands.push(name));
+
+  assert.ok(
+    store.select({
+      layerId: 'rail',
+      id: train.id,
+      lat: train.lat,
+      lon: train.lon,
+    }),
+  );
+  assert.equal(store.canFollow(), true, 'Follow is offered for a train');
+  store.toggleFollow();
+  await setImmediate();
+  assert.deepEqual(trackedBy, [['rail', train.id]]);
+  assert.deepEqual(navigations, ['target'], 'under the navigation owner');
+  assert.deepEqual(commands, [], 'not through the tracking action');
+  assert.equal(Boolean(store.isFollowing()), true, 'Following');
+  store.toggleFollow();
+  assert.equal(findCamera(viewer).followed, null, 'Following again lets go');
+  assert.equal(store.card.identity.id, train.id, 'and keeps the card');
+
+  assert.ok(
+    store.select({
+      layerId: 'transit',
+      id: bus.key,
+      lat: bus.lat,
+      lon: bus.lon,
+    }),
+  );
+  assert.equal(store.canFollow(), true, 'Follow is offered for a bus');
+  store.toggleFollow();
+  await setImmediate();
+  assert.deepEqual(trackedBy.at(-1), ['transit', store.card.identity.id]);
+  assert.equal(Boolean(store.isFollowing()), true);
+
+  assert.ok(
+    store.select({
+      layerId: 'bikeshare',
+      id: bike.id,
+      lat: bike.lat,
+      lon: bike.lon,
+    }),
+  );
+  assert.equal(
+    store.canFollow(),
+    false,
+    'a layer that cannot follow is not offered it',
+  );
+});
+
 test('a row its layer cannot select now is still framed', (t) => {
   const viewer = { scene: {} };
   const input = fakeInput(viewer);
