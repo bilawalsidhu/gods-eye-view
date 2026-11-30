@@ -1,6 +1,6 @@
 // src/ui/entityPreviewAutoplay.test.mjs — the card's top image takes its
-// views in turn, each for six seconds once drawn; Pause, or picking a view,
-// stops the turns, and a new item starts paused on the first view.
+// views in turn, each for six seconds once drawn. Play/Pause controls
+// switching, and selecting a view starts its motion.
 import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installVueDom } from '../testSupport/vueDom.mjs';
@@ -200,7 +200,7 @@ test('Pause stops the turns and Play resumes them', async (context) => {
   wrapper.unmount();
 });
 
-test('picking a view shows it and pauses the turns there', async (context) => {
+test('picking a view preserves the current automatic switching setting', async (context) => {
   context.mock.timers.enable({ apis: ['setTimeout'] });
   const wrapper = mountPreview(flight());
   await settle(wrapper);
@@ -210,6 +210,12 @@ test('picking a view shows it and pauses the turns there', async (context) => {
   context.mock.timers.tick(HERO_READY_WAIT_MS * 2);
   await settle(wrapper);
   assert.deepEqual(shown(wrapper), ['Map'], 'the pick holds');
+  await playButton(wrapper).trigger('click');
+  await wrapper.get('button[aria-label="Route"]').trigger('click');
+  assert.equal(playButton(wrapper).attributes('aria-label'), 'Pause preview');
+  context.mock.timers.tick(HERO_READY_WAIT_MS);
+  await settle(wrapper);
+  assert.deepEqual(shown(wrapper), ['Cockpit view'], 'switching continues');
   wrapper.unmount();
 });
 
@@ -234,7 +240,7 @@ test('another aircraft starts again on its first view, paused', async (context) 
   context.mock.timers.enable({ apis: ['setTimeout'] });
   const wrapper = await mountPlaying(flight('flight-1'));
   await wrapper.get('button[aria-label="Route"]').trigger('click');
-  assert.equal(playButton(wrapper).attributes('aria-label'), 'Play preview');
+  assert.equal(playButton(wrapper).attributes('aria-label'), 'Pause preview');
 
   await wrapper.setProps({ card: flight('flight-2') });
   await settle(wrapper);
@@ -410,19 +416,19 @@ test('Play/Pause sets itself off by logical sides that mirror in right to left',
   assert.doesNotMatch(rule, /border-(left|right)\b|border-radius:/);
 });
 
-// The route globe renders only while the preview plays, as the model does:
-// shown but paused, it holds its last frame.
-test('the route view renders only while the preview plays', async () => {
+test('picking Route starts motion that continues when automatic switching is disabled', async () => {
   const wrapper = mountPreview(flight());
   await settle(wrapper);
   await wrapper.get('button[aria-label="Route"]').trigger('click');
   await settle(wrapper);
   const route = () => wrapper.findComponent({ name: 'RouteGlobe' });
   assert.deepEqual(shown(wrapper), ['Route']);
-  assert.equal(route().props('active'), false, 'shown but paused');
+  assert.equal(route().props('active'), true);
+  assert.equal(playButton(wrapper).attributes('aria-label'), 'Play preview');
   await playButton(wrapper).trigger('click');
-  await settle(wrapper);
-  assert.equal(route().props('active'), true, 'playing');
+  await playButton(wrapper).trigger('click');
+  assert.equal(route().props('active'), true);
+  assert.equal(playButton(wrapper).attributes('aria-label'), 'Play preview');
   wrapper.unmount();
 });
 
@@ -630,7 +636,7 @@ test('an entirely failed map block waits; a fresh Map turn waits for its own dra
 
   await mapButton.trigger('click');
   map.vm.$emit('entered', 'loading');
-  await playButton(wrapper).trigger('click');
+  await settle(wrapper);
   t.mock.timers.tick(HERO_AUTOPLAY_MS);
   await settle(wrapper);
   assert.deepEqual(shown(wrapper), ['Map'], 'the new Map turn has not drawn');
@@ -679,7 +685,7 @@ test('a hidden hero holds its map position until it is shown again', async (t) =
   assert.deepEqual(position(), [30, -97]);
 });
 
-test('the cockpit draws a paused still and follows new positions only while visible and playing', async (t) => {
+test('picking Cockpit immediately follows new positions and suspends motion when hidden', async (t) => {
   const { useEntityCardStore } = await import('./stores/entityCard.js');
   const visible = mockVisibility(t);
   const pinia = createPinia();
@@ -709,18 +715,14 @@ test('the cockpit draws a paused still and follows new positions only while visi
   });
   t.after(() => wrapper.unmount());
   await wrapper.get('button[aria-label="Cockpit view"]').trigger('click');
-  assert.equal(active, true, 'load the first still');
+  assert.equal(active, true, 'start immediately on selection');
   ready();
   await settle(wrapper);
-  assert.equal(active, false, 'stop once the paused still is ready');
+  assert.equal(active, true, 'keep playing after the first frame');
+  assert.equal(playButton(wrapper).attributes('aria-label'), 'Play preview');
   const move = (lat, heading) =>
     wrapper.setProps({ card: flight('flight-1', { lat, heading }) });
   await move(35, 184);
-  assert.equal(lat, 51.47);
-  assert.match(wrapper.get('.flight-cockpit__label').text(), /090°/);
-  assert.match(wrapper.get('.flight-cockpit__label').text(), /Paused/);
-  await playButton(wrapper).trigger('click');
-  assert.equal(active, true);
   assert.equal(lat, 35);
   assert.match(wrapper.get('.flight-cockpit__label').text(), /184°/);
   assert.doesNotMatch(wrapper.get('.flight-cockpit__label').text(), /Paused/);

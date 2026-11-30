@@ -1242,8 +1242,7 @@ test('a picked item leads with its hero, then its actions; its full details fold
   );
 });
 
-// The model view draws the corner icon. Other views and the button row leave it out.
-test('TR-3B is never a button, and stays off the views that are not the 3D model', async (t) => {
+test('TR-3B appears only in the 3D preview controls', async (t) => {
   await withFleet(t);
   const { $, cards, pinia } = fixture(
     t,
@@ -1335,12 +1334,19 @@ test('a model preview converts and restores the aircraft through its own Cockpit
   await nextTick();
   $('#entity-card button[title="3D model"]').click();
   await nextTick();
-  const button = () => $('#entity-card .entity-hero__ufo');
+  const button = () =>
+    $('#entity-card .entity-card__preview-switch .entity-hero__ufo');
+  assert.equal(button().getAttribute('aria-pressed'), 'false');
+  assert.equal(
+    $('#entity-card button[title="3D model"]').getAttribute('aria-pressed'),
+    'true',
+  );
   assert.equal(button().title, 'Reclassify as TR-3B');
   setActivePinia(otherPinia);
   button().click();
   await nextTick();
   assert.equal(button().title, 'Restore real aircraft');
+  assert.equal(button().getAttribute('aria-pressed'), 'true');
   setActivePinia(otherPinia);
   button().click();
   await nextTick();

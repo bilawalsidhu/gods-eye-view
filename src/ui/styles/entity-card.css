@@ -2273,6 +2273,10 @@
 .aircraft-hero__scene canvas {
   display: block;
 }
+/* Leave room for the buttons without shifting the HUD or credits. */
+.entity-hero:has(> .entity-card__preview-switch) .aircraft-hero__scene canvas {
+  translate: 0 -14px;
+}
 .aircraft-hero__callout {
   position: absolute;
   top: 8px;
@@ -2395,13 +2399,6 @@
 .aircraft-hero-legend-enter-from,
 .aircraft-hero-legend-leave-to {
   opacity: 0;
-}
-#entity-card .aircraft-hero {
-  height: 168px;
-  margin: 0.55rem 0 0.6rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-  border-radius: 0;
 }
 .aircraft-hero__label {
   display: flex;
@@ -2555,9 +2552,9 @@
   cursor: pointer;
 }
 
-.entity-card__preview-switch button.active {
-  color: #36dcff;
-  background: rgba(54, 220, 255, 0.12);
+.entity-card__preview-switch button:is(.active, .is-on) {
+  color: #06151b;
+  background: #36dcff;
 }
 .route-globe__compass {
   position: absolute;
@@ -4730,42 +4727,6 @@ body.recording-mode .context-corner {
 
 .entity-card__source-line--lost {
   color: #ffcf8a;
-}
-
-/* A small icon in the top corner of the image: the TR-3B Easter egg on the
-   3D model view. */
-.entity-hero__corner {
-  position: absolute;
-  z-index: 3;
-  top: 6px;
-  inset-inline-end: 6px;
-  display: flex;
-  gap: 4px;
-}
-
-.entity-hero__corner-button {
-  display: grid;
-  place-items: center;
-  width: 1.7rem;
-  height: 1.7rem;
-  padding: 0;
-  color: rgba(240, 247, 250, 0.92);
-  font-size: 0.9rem;
-  background: rgba(10, 14, 20, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 6px;
-  backdrop-filter: blur(6px);
-  cursor: pointer;
-}
-
-.entity-hero__corner-button:hover,
-.entity-hero__corner-button:focus-visible {
-  border-color: rgba(54, 220, 255, 0.6);
-}
-
-.entity-hero__corner-button.is-on {
-  color: #36dcff;
-  border-color: rgba(54, 220, 255, 0.7);
 }
 
 .entity-hero__ufo:not(.is-on) {

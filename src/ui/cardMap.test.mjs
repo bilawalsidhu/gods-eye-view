@@ -989,8 +989,10 @@ test('a moving flight keeps its Map deadline while a fresh Map turn waits for it
     initialRequests + 1,
     'same frame on return',
   );
-  play();
-  await nextTick();
+  assert.equal(
+    $$('.entity-card__preview-play')[0].getAttribute('aria-label'),
+    'Pause preview',
+  );
   t.mock.timers.tick(HERO_AUTOPLAY_MS);
   await nextTick();
   assert.equal(shown(), 'Photos', 'the held ready frame gets a fresh dwell');
@@ -1003,8 +1005,10 @@ test('a moving flight keeps its Map deadline while a fresh Map turn waits for it
   chooseMap();
   await flush();
   assert.equal(canvas.dataset.state, 'failed');
-  play();
-  await nextTick();
+  assert.equal(
+    $$('.entity-card__preview-play')[0].getAttribute('aria-label'),
+    'Pause preview',
+  );
   t.mock.timers.tick(HERO_AUTOPLAY_MS);
   await nextTick();
   assert.equal(shown(), 'Map');

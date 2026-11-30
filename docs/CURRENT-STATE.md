@@ -996,8 +996,7 @@ a train through its layer when available. A saved camera or train location
 still works if its layer has no matching record. Static items have no
 first-person view. A small chat icon opens Chat with the item attached to
 the draft (`chat-item`, `src/voice/chatAttachments.js`), nothing sent. The
-TR-3B swap is a small icon in the corner of a followed aircraft's 3D model
-view. An aircraft's figures are altitude, speed and heading (its vertical
+TR-3B swap appears in the preview toolbar when a followed aircraft’s 3D model is selected. An aircraft's figures are altitude, speed and heading (its vertical
 rate stays a fact under More details);
 with a verified route it gets one route and altitude view (`RouteProfile.vue`:
 share flown, flight level and time left), otherwise its altitude trace.
@@ -1399,20 +1398,19 @@ it tracks, its route on a small globe (origin to destination, flown part
 solid, the plane on it), its fleet model turning with callouts of what can
 be worked out about the flight, and the view ahead from its cockpit with
 speed and altitude tapes, then a close-up map. The icon row over the image
-picks a view. During autoplay, each view gets its turn once its content
-has loaded. A timeout advances past a preview that never becomes ready
-(`HERO_AUTOPLAY_MS` in `src/ui/entityHeroViews.js`). The last
-button says Play preview or Pause preview. Picking a view shows it and
-pauses. The turns wait while keyboard focus is in the displayed view or its
-corner control. Every item starts on its photo, else its model,
-else its first view, paused. Play starts model rotation and the timer for the
-next view; Pause stops both. A newly enabled reduced-motion preference also
-pauses the preview; removing that preference does not restart it.
-A single model view, and a satellite's ground view, still offer Play/Pause;
-other single views have none. With reduced motion on, Play is unavailable.
-On a phone the switch is hidden and the top image stays on its first view.
-View timers, model rotation and the route globe stop while the preview is
-paused, off screen or the page is hidden (`EntityPreview.vue`); a new pick
+picks a view and starts its motion where available. Play/Pause enables or
+disables automatic switching without pausing the view on display. During
+automatic switching, each view gets its turn once its content has loaded.
+A timeout advances past a preview that never becomes ready
+(`HERO_AUTOPLAY_MS` in `src/ui/entityHeroViews.js`). The turns wait while
+keyboard focus is in the displayed view or its corner control. Every item
+opens paused on its photo, its model, or its first available view, in that
+order. Reduced motion stops playback and switching until the user starts
+them again with reduced motion off. A satellite's ground view has its own
+Play/Pause control for motion. On a phone the switch is hidden and the top
+image stays on its first view. Off-screen or hidden previews suspend
+automatic switching and motion (`EntityPreview.vue`). On other model cards,
+Play/Pause also controls model motion. A new pick
 scrolls the panel back to the top. A satellite's ground view is taken again
 after enough movement to change the footprint, with a minimum interval between
 captures (`SatelliteGroundView.vue`). A
@@ -9495,7 +9493,7 @@ at the view center as unknown.
 
 ### TR-3B conversion Easter egg (August 2026)
 
-- With an aircraft followed, its Context card shows a small 🛸 icon in the corner of its 3D model view (`.entity-hero__ufo`, never in the button row; shown while Cockpit publishes `presence.tr3b` from `syncTr3bToggle()` for the tracked aircraft — not on the cockpit entry policy). The model control routes through the app’s Cockpit store to the coordinator. Pressing it converts that contact into a TR-3B and pressing it again restores the real aircraft. State lives in `src/data/tr3bRegistry.js`: a session-scoped module-level `Set` keyed by ICAO 24-bit address, shared across both flight layers the same way `militaryRegistry.js` is, so a conversion holds through a civil↔military handoff. It is deliberately NOT persisted (no localStorage, no share-link param, no schema change) and layer teardown deliberately leaves it intact — only a page reload clears conversions.
+- With an aircraft followed, its Context card shows a small 🛸 icon in the 3D preview toolbar (`.entity-hero__ufo`; shown while Cockpit publishes `presence.tr3b` from `syncTr3bToggle()` for the tracked aircraft — not on the cockpit entry policy). The model control routes through the app’s Cockpit store to the coordinator. Pressing it converts that contact into a TR-3B and pressing it again restores the real aircraft. State lives in `src/data/tr3bRegistry.js`: a session-scoped module-level `Set` keyed by ICAO 24-bit address, shared across both flight layers the same way `militaryRegistry.js` is, so a conversion holds through a civil↔military handoff. It is deliberately NOT persisted (no localStorage, no share-link param, no schema change) and layer teardown deliberately leaves it intact — only a page reload clears conversions.
 - The sprite is two hidden kinds (`tr3b`, `tr3bHot`) in `src/data/aircraftIcons.js`, authored in the same 96×96 nose-up pipeline as the eight class silhouettes, so the triangle points along the display course through the existing screen-projected rotation path with `alignedAxis` still `ZERO`. They are unreachable from `classifyAircraft()`. Variant selection rides the existing `irBoost` layer param, so under NVG/FLIR/surveillance the hull stays cold and the four emitters render hot; a style switch re-images only converted contacts, never the rest of the fleet.
 - Both layers resolve every `aircraftIcon()` call through a local `_iconKind()` shim (identity for unconverted contacts), so no refresh path — poll reconciler, two-tier raster swap, presentation pass, tracked entity — can revert a conversion.
 - The class label follows the conversion across every surface that reports one: tracked card, cockpit/`getTrackedInfo`, Contacts, and the analyst record's `aircraftClass` (`tr3b`, the style-independent id, so a query answers the same in FLIR as in Normal). Callsign, flight level, speed, and route stay live-feed truth.

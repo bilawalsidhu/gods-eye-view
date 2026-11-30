@@ -192,10 +192,10 @@ const layerClass = (name) => ({
 const layerInert = (name) => (activeFlightPreview.value !== name || waiting.value ? true : undefined);
 
 // Keyboard focus inside the view on show (its photo link, its map credits, the
-// corner icon) holds the turns. If a preview update removes a focused
+// 3D model option) holds the turns. If a preview update removes a focused
 // control or makes it inert, recovery goes to the selected switch or tile.
 const focusHeld = ref(false);
-const inView = (node) => Boolean(node?.closest?.('.entity-hero__layer, .entity-hero__corner'));
+const inView = (node) => Boolean(node?.closest?.('.entity-hero__layer, .entity-hero__ufo'));
 const onFocusIn = (event) => (focusHeld.value = inView(event.target));
 const onFocusOut = (event) => (focusHeld.value = inView(event.relatedTarget));
 let heldFocus = null;
@@ -227,7 +227,7 @@ function onDrawn(view, ready = true) {
   if (activeFlightPreview.value === view && waiting.value) reveal();
 }
 
-// The TR-3B Easter egg: a small icon in the corner of the 3D model view,
+// The TR-3B Easter egg is available with the 3D preview options,
 // for a followed aircraft only (it swaps the followed craft, cockpit.js).
 const cockpitStore = useCockpitStore();
 const { presence: cockpit } = storeToRefs(cockpitStore);
@@ -258,37 +258,45 @@ function onMapState(state) {
 function onMapEntered(state) {
   onDrawn('map', state === 'ready');
 }
-// Every card holds its first view until Play. The same control starts the
-// model's rotation and the timer that advances through the views; on a
-// satellite's card, it starts the ground view's rings and HUD.
+// Flight view picks start motion. Automatic switching is a separate opt-in.
 const playing = ref(false);
+const cycling = ref(false);
+const autoSwitching = computed(() => heroKind.value === 'flight' ? cycling.value : playing.value);
+function stopPreview() {
+  playing.value = false;
+  cycling.value = false;
+}
 const display = useDisplayStore();
 watch(() => display.phoneShell?.enabled, (phone) => {
   if (!phone) return;
-  playing.value = false;
+  stopPreview();
   chosen.value = null;
 });
 const motionQuery = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 const reducedMotion = ref(Boolean(motionQuery?.matches));
 const onMotionChange = (event) => {
   reducedMotion.value = Boolean(event.matches);
-  if (event.matches) playing.value = false;
+  if (event.matches) stopPreview();
 };
 const turns = computed(() => views.value.length > 1);
 const currentDrawn = computed(() => drawn.has(activeFlightPreview.value));
-// Picking a view shows it at once and stops the turns there.
 function choosePreview(which) {
-  holdNext = true;
+  holdNext = activeFlightPreview.value !== which;
   chosen.value = which;
-  playing.value = false;
+  playing.value = heroKind.value === 'flight' && !reducedMotion.value;
 }
-// With reduced motion on, nothing plays: an aircraft's views do not take
-// turns and a satellite's ground view stays still, so Play is unavailable
-// for both rather than showing Pause over a still picture.
-const togglePlaying = () => {
+function togglePreviewSwitching() {
   if (reducedMotion.value) return;
-  playing.value = !playing.value;
-};
+  if (heroKind.value !== 'flight') {
+    togglePlaying();
+    return;
+  }
+  cycling.value = !cycling.value;
+  if (cycling.value) playing.value = true;
+}
+function togglePlaying() {
+  if (!reducedMotion.value) playing.value = !playing.value;
+}
 
 // No turns while the tile is off screen or the page is hidden.
 const heroElement = ref(null);
@@ -334,7 +342,7 @@ watch(
     behind.value = null;
     waiting.value = false;
     chosen.value = null;
-    playing.value = false;
+    stopPreview();
     routeFailed.value = false;
     modelFailed.value = false;
     cockpitFailed.value = false;
@@ -357,11 +365,11 @@ function nextTurn() {
   chosen.value = next;
 }
 watch(
-  [playing, turns, activeFlightPreview, currentDrawn, previewVisible, focusHeld, () => card.value?.key],
+  [autoSwitching, turns, activeFlightPreview, currentDrawn, previewVisible, focusHeld, () => card.value?.key],
   () => {
     clearTimeout(turnTimer);
     turnTimer = 0;
-    if (!playing.value || !turns.value || !previewVisible.value || focusHeld.value) return;
+    if (!autoSwitching.value || !turns.value || !previewVisible.value || focusHeld.value) return;
     turnTimer = setTimeout(nextTurn, currentDrawn.value ? HERO_AUTOPLAY_MS : HERO_READY_WAIT_MS);
   },
   { immediate: true },
@@ -409,7 +417,8 @@ onBeforeUnmount(() => {
         <UiButton v-if="views.includes('model')" :pressed="activeFlightPreview === 'model'" pressed-class="active" :title="t('3D model')" @click="choosePreview('model')">{{ t('3D') }}</UiButton>
         <UiButton v-if="views.includes('cockpit')" :pressed="activeFlightPreview === 'cockpit'" pressed-class="active" :label="t('Cockpit view')" @click="choosePreview('cockpit')"><UiIcon name="visibility" :size="null" /></UiButton>
         <UiButton v-if="views.includes('map')" :pressed="activeFlightPreview === 'map'" pressed-class="active" :label="t('Map')" @click="choosePreview('map')"><UiIcon name="map" :size="null" /></UiButton>
-        <UiButton class="entity-card__preview-play" :disabled="reducedMotion" :label="playing ? t('Pause preview') : t('Play preview')" @click="togglePlaying"><UiIcon :name="playing ? 'pause' : 'play_arrow'" :size="null" /></UiButton>
+        <UiButton v-if="tr3b" class="entity-hero__ufo" :pressed="!!tr3b.converted" pressed-class="is-on" :label="t('Reclassify the followed aircraft as TR-3B')" :title="tr3b.converted ? t('Restore real aircraft') : t('Reclassify as TR-3B')" @click="toggleTr3b">🛸</UiButton>
+        <UiButton v-if="turns || heroKind === 'model'" class="entity-card__preview-play" :disabled="reducedMotion" :label="autoSwitching ? t('Pause preview') : t('Play preview')" @click="togglePreviewSwitching"><UiIcon :name="autoSwitching ? 'pause' : 'play_arrow'" :size="null" /></UiButton>
       </div>
     </template>
     <a v-else-if="heroKind === 'photo'" :key="photo.src" class="entity-hero__layer entity-hero__photo is-shown" :href="photo.link || undefined" target="_blank" rel="noopener">
@@ -430,10 +439,6 @@ onBeforeUnmount(() => {
     </UiButton>
     <CloseUpMap v-else-if="heroKind === 'map'" :key="`map-${card.key}`" class="entity-hero__layer is-shown" :active="previewVisible" :lat="card.lat" :lon="card.lon" :icon="card.icon" :card="card" />
     <slot v-else name="placeholder" />
-    <!-- Small icons in the top corner of the image, never in the button row. -->
-    <div v-if="tr3b" class="entity-hero__corner">
-      <UiButton v-if="tr3b" class="entity-hero__corner-button entity-hero__ufo" :pressed="!!tr3b.converted" pressed-class="is-on" :label="t('Reclassify the followed aircraft as TR-3B')" :title="tr3b.converted ? t('Restore real aircraft') : t('Reclassify as TR-3B')" @click="toggleTr3b">🛸</UiButton>
-    </div>
   </div>
   <slot />
 </template>
