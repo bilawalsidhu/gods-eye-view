@@ -3,7 +3,11 @@ import { stickyText, stickyNumber } from '../../data/aircraftMeta.js';
 import { courseFromFixes } from '../../data/courseFromFixes.js';
 import { classifyAircraft } from '../../data/aircraftClass.js';
 import { aircraftEmergency } from '../../data/aircraftEmergency.js';
-import { judgeFix, quadrantSuspects } from '../../data/positionPlausibility.js';
+import {
+  feedJudgement,
+  judgeFix,
+  quadrantSuspects,
+} from '../../data/positionPlausibility.js';
 import {
   GROUND_FLOOR_WARM_MAX_ALT_M,
   LANDED_MISSING_POLL_LIMIT,
@@ -84,7 +88,8 @@ export class MilitaryFlightRecords {
     // An impossible jump is held at the last accepted position, fix time,
     // speed and track until the next fix decides, as civil records do
     // (data/positionPlausibility); following the clock, the fix is taken as
-    // reported and no quadrant flag applies.
+    // reported and no quadrant flag applies. A feed that judges positions
+    // itself is taken at its word (`feedHeld`, `feedJumped`; feedJudgement).
     const fix = {
       lat: aircraft.latitude,
       lon: aircraft.longitude,
@@ -92,7 +97,21 @@ export class MilitaryFlightRecords {
     };
     const judged = followsClock
       ? { accepted: fix, candidate: null, jumped: false }
-      : judgeFix(
+      : (feedJudgement(fix, {
+          held: aircraft.feedHeld,
+          jumped: aircraft.feedJumped,
+          previous:
+            Number.isFinite(prevMeta?.rawLat) &&
+            Number.isFinite(prevMeta?.rawLon)
+              ? {
+                  lat: prevMeta.rawLat,
+                  lon: prevMeta.rawLon,
+                  ms: prevMeta.newestFixMs,
+                }
+              : null,
+          nowMs: this.lastSnapshotMs ?? this.now(),
+        }) ??
+        judgeFix(
           Number.isFinite(prevMeta?.rawLat) && Number.isFinite(prevMeta?.rawLon)
             ? {
                 lat: prevMeta.rawLat,
@@ -110,8 +129,12 @@ export class MilitaryFlightRecords {
             sameSnapshot: !this.snapshotAdvanced,
             nowMs: this.lastSnapshotMs ?? this.now(),
           },
-        );
+        ));
     const positionHeld = judged.candidate !== null;
+    // A fix this layer holds keeps the last record's speed, track and climb; a
+    // fix the feed holds takes the record's own, the feed's accepted report
+    // (which may be newer than this layer's last record).
+    const keepsPrev = positionHeld && !judged.feed && prevMeta != null;
     const { lat, lon } = judged.accepted;
     // adsb.lol/readsb reports GROUND traffic as alt_baro === "ground" (no
     // separate boolean). Grounded planes fall back to an altitude they
@@ -270,12 +293,12 @@ export class MilitaryFlightRecords {
       // records; 0 only until one is known. A grounded row without a speed
       // reads 0, so a parked plane never coasts at its landing speed.
       // A held fix's speed, track and climb are not the accepted fix's: kept.
-      speedMps: positionHeld
+      speedMps: keepsPrev
         ? prevMeta.speedMps
         : stickyNumber(aircraft.speedMps, onGround ? 0 : prevMeta?.speedMps, 0),
       // With no reported track or true heading, a moving contact faces the
       // way its fixes went (src/data/courseFromFixes.js); else the last one.
-      track: positionHeld
+      track: keepsPrev
         ? prevMeta.track
         : stickyNumber(
             aircraft.courseDeg,
@@ -284,7 +307,7 @@ export class MilitaryFlightRecords {
           ),
       courseAnchor: course.anchor,
       // Analyst seam (additive): sticky like the other kinematics.
-      verticalRateMps: positionHeld
+      verticalRateMps: keepsPrev
         ? prevMeta.verticalRateMps
         : stickyNumber(verticalRateMps, prevMeta?.verticalRateMps, null),
       lastContactEpochMs: stickyNumber(
