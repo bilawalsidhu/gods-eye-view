@@ -19,6 +19,7 @@
 
 import { followedOf, isFollowing, onFollowChanged } from './data/followed.js';
 import { GLOBE_VIEW } from './locations.js';
+import { globeJumpActive } from './globeJump.js';
 import {
   globeFrameShare,
   isFreeGlobeCamera,
@@ -1391,8 +1392,9 @@ function onTick() {
   }
 }
 
-/** Whether the camera is in a flight. */
-const cameraFlying = () => Boolean(findCamera(_viewer)?.flying);
+/** Whether the camera is in a flight, a renderer's or a jump over the globe. */
+const cameraFlying = () =>
+  Boolean(findCamera(_viewer)?.flying) || globeJumpActive();
 
 /**
  * An orbit offset that reproduces the current framing of `target` exactly:

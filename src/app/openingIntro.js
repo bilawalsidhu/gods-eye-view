@@ -3,6 +3,7 @@ import { wrapLongitude } from '../geo/vector.js';
 import { findCamera } from '../render/rendererOf.js';
 import { isEmbedded } from './embed.js';
 import { prefersReducedMotion } from '../reducedMotion.js';
+import { APPROACH, easeInOutCubic, globeFlight } from '../globeFlight.js';
 
 /**
  * The opening: once the world has loaded, the loading screen's logo turns
@@ -29,8 +30,8 @@ export const OPENING = Object.freeze({
   spinMs: 600,
   /** Then the camera closes in on a closer view (a shared one), per tenfold
    * change of height, within `approachMs`. */
-  approachPerDecadeMs: 770,
-  approachMs: Object.freeze([840, 2800]),
+  approachPerDecadeMs: APPROACH.perDecadeMs,
+  approachMs: APPROACH.ms,
   /** How far the globe turns, degrees. */
   spinDeg: 120,
 });
@@ -61,14 +62,7 @@ export function openingPlaying() {
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const easeInCubic = (x) => x ** 3;
-const easeOutCubic = (x) => 1 - (1 - x) ** 3;
-const easeInOutCubic = (x) =>
-  x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2;
-const smoothstep = (x) => x * x * (3 - 2 * x);
 const span = (t, [from, to]) => clamp01((t - from) / (to - from));
-/** An angle, radians, the short way round. */
-const shortWay = (angle) =>
-  angle - 2 * Math.PI * Math.round(angle / (2 * Math.PI));
 
 /** Where each part of the opening stands `t` ms after it starts. */
 export function openingStage(t) {
@@ -101,53 +95,20 @@ export function openingStage(t) {
  * Returns `{ ms, pose(at) }`: its length, and its pose `at` ms into it.
  */
 export function openingFlight({ target, farHeight }) {
-  const headingTo = shortWay(target.heading ?? 0);
-  const rollTo = shortWay(target.roll ?? 0);
-  const pitchTo = target.pitch ?? -Math.PI / 2;
-  const turns =
-    Math.abs(headingTo) > 1e-3 ||
-    Math.abs(rollTo) > 1e-3 ||
-    Math.abs(pitchTo + Math.PI / 2) > 1e-3;
-  const above = Math.max(PLANET_HEIGHT_M, target.height);
-  const decades = Math.log10(above / target.height);
-  const [shortest, longest] = OPENING.approachMs;
-  const approachMs =
-    decades > 0.05 || turns
-      ? Math.min(
-          longest,
-          Math.max(shortest, decades * OPENING.approachPerDecadeMs),
-        )
-      : 0;
-  const planet = approachMs ? above : target.height;
-  const ms = OPENING.zoomMs + OPENING.spinMs + approachMs;
-  const logLerp = (from, to, k) =>
-    Math.exp(Math.log(from) + (Math.log(to) - Math.log(from)) * k);
   // The turn starts halfway through the zoom, as the drawn planet fades out.
-  const spinFrom = OPENING.zoomMs / 2;
-  const spinLength = OPENING.zoomMs + OPENING.spinMs - spinFrom;
-  return {
-    ms,
-    pose(at) {
-      const t = Math.min(Math.max(at, 0), ms);
-      const zoom = smoothstep(clamp01(t / OPENING.zoomMs));
-      const spin = easeOutCubic(clamp01((t - spinFrom) / spinLength));
-      const approach = approachMs
-        ? clamp01((t - OPENING.zoomMs - OPENING.spinMs) / approachMs)
-        : 0;
-      const turning = easeInOutCubic(approach);
-      return {
-        lon: wrapLongitude(target.lon + OPENING.spinDeg * (1 - spin)),
-        lat: target.lat * spin,
-        height:
-          approach > 0
-            ? logLerp(planet, target.height, smoothstep(approach))
-            : logLerp(farHeight, planet, zoom),
-        heading: headingTo * turning,
-        pitch: -Math.PI / 2 + (pitchTo + Math.PI / 2) * turning,
-        roll: rollTo * turning,
-      };
+  const turnFromMs = OPENING.zoomMs / 2;
+  return globeFlight({
+    from: {
+      lon: wrapLongitude(target.lon + OPENING.spinDeg),
+      lat: 0,
+      height: farHeight,
     },
-  };
+    target,
+    cruise: Math.max(PLANET_HEIGHT_M, target.height),
+    riseMs: OPENING.zoomMs,
+    turnFromMs,
+    turnMs: OPENING.zoomMs + OPENING.spinMs - turnFromMs,
+  });
 }
 
 /**

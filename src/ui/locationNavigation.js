@@ -183,7 +183,14 @@ export class LocationNavigation {
         onStart: () => this._beginWorldJumpTransition(),
         onComplete: finalize,
       });
-      this._trafficTransitionTimer = window.setTimeout(finalize, 5200);
+      // Past the flight's end, in case it never reports one.
+      const flightMs = Number.isFinite(result?.durationMs)
+        ? result.durationMs
+        : 3000;
+      this._trafficTransitionTimer = window.setTimeout(
+        finalize,
+        flightMs + 2200,
+      );
       return result;
     });
   }

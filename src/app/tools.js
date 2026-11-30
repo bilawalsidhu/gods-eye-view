@@ -23,6 +23,7 @@ import { createRecentImageryPanel } from '../ui/recentImagery.js';
 import { createDataLibrary } from '../library/controller.js';
 import { flyToLibraryExtent } from '../library/camera.js';
 import { openingPlaying } from './openingIntro.js';
+import { globeJumpActive } from '../globeJump.js';
 import { createLibraryBrowser } from '../ui/libraryBrowser.js';
 import { useDataLibraryStore } from '../ui/stores/dataLibrary.js';
 import { localGeoJsonServices } from './localGeojsonServices.js';
@@ -90,9 +91,11 @@ export function createApplicationTools({
     installGlobeInViewRecovery(viewer, {
       // The scope mask hides everything outside its keyhole.
       keyholeRadius: () => (isScopeMaskEnabled() ? KEYHOLE_OUTER_RADIUS : 0),
-      // An authored scene frames its own shots, holds included, and the
-      // opening starts with the globe as a speck.
-      paused: () => sceneDirector.running || openingPlaying(),
+      // An authored scene frames its own shots, holds included, the
+      // opening starts with the globe as a speck, and a jump between places
+      // flies as a renderer's flight does.
+      paused: () =>
+        sceneDirector.running || openingPlaying() || globeJumpActive(),
     }),
   );
   onSceneDirector?.(sceneDirector);
