@@ -4,13 +4,14 @@ import {
   createFlightSource,
   createMilitarySource,
   createVesselSource,
+  normalizeOpenSkyAircraft,
+  normalizeReadsbAircraft,
+  normalizeVesselObservation,
   openSkySnapshot,
   readsbSnapshot,
   readSnapshotTimeline,
   vesselSnapshot,
 } from './index.js';
-import { normalizeReadsbAircraft } from './aircraft.js';
-import { normalizeVesselObservation } from './vessels.js';
 import { KNOT_MPS } from '../../data/units.js';
 
 const now = 1800000000000;
@@ -76,6 +77,8 @@ test('position-less OpenSky rows are seen, not missing; malformed rows stay inco
   const unpositioned = ['DEF456', ...aircraft.slice(1)];
   unpositioned[5] = null;
   unpositioned[6] = null;
+  assert.equal(normalizeOpenSkyAircraft(aircraft)?.id, 'abc123');
+  assert.equal(normalizeOpenSkyAircraft(unpositioned), null);
   const snapshot = openSkySnapshot({ states: [aircraft, unpositioned] });
   assert.equal(snapshot.records.length, 1);
   assert.equal(snapshot.complete, true);
