@@ -5928,8 +5928,17 @@ export function portChecks() {
         // Red from the first recorded frame: a blank canvas until the first
         // tick read dark early in the segment on a loaded runner.
         fill();
-        const paint = setInterval(fill, 20);
+        const diag = (globalThis.__vcheck = { ticks: [] });
+        globalThis.__vprobe = [];
+        let lastTick = performance.now();
+        const paint = setInterval(() => {
+          const now = performance.now();
+          diag.ticks.push(Math.round(now - lastTick));
+          lastTick = now;
+          fill();
+        }, 20);
         const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+        diag.startAt = performance.now();
         recorder.start();
         await wait(1000);
         colour = '#0000ff';
@@ -5939,9 +5948,10 @@ export function portChecks() {
           recorder.stop();
         });
         clearInterval(paint);
-        const url = URL.createObjectURL(
-          new Blob(chunks, { type: 'video/webm' }),
-        );
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        diag.blocks = webmBlocks(new Uint8Array(await blob.arrayBuffer()));
+        diag.mime = recorder.mimeType;
+        const url = URL.createObjectURL(blob);
         const t0 = r.frame.time();
         const layer = r.globe.imagery.add({
           kind: 'single-image',
@@ -5989,6 +5999,12 @@ export function portChecks() {
           await shows(t0 + 60000, blue, 'after it: its end');
         } finally {
           layer.remove();
+          diag.probe = globalThis.__vprobe;
+          try {
+            diag.samples = await sampleVideo(url);
+          } catch (error) {
+            diag.samples = String(error);
+          }
           URL.revokeObjectURL(url);
         }
       },
@@ -7011,4 +7027,94 @@ fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
       },
     ),
   ];
+}
+
+/** Probe: block timecodes of a WebM (ms), first and last few. */
+function webmBlocks(bytes) {
+  let i = 0;
+  const vint = (mask) => {
+    const first = bytes[i];
+    let len = 1;
+    while (len <= 8 && !(first & (0x80 >> (len - 1)))) len++;
+    let value = mask ? first & (0xff >> len) : first;
+    let unknown = mask && value === (0xff >> len);
+    for (let k = 1; k < len; k++) {
+      value = value * 256 + bytes[i + k];
+      if (bytes[i + k] !== 0xff) unknown = false;
+    }
+    i += len;
+    return { value, unknown };
+  };
+  const MASTERS = new Set([0x18538067, 0x1f43b675, 0xa0, 0x75a1]);
+  let cluster = 0;
+  const out = [];
+  let timecodeScale = 1000000;
+  while (i < bytes.length - 2) {
+    const id = vint(false).value;
+    const size = vint(true);
+    if (MASTERS.has(id)) continue;
+    const end = size.unknown ? bytes.length : i + size.value;
+    if (id === 0x2ad7b1) {
+      let v = 0;
+      for (let k = i; k < end; k++) v = v * 256 + bytes[k];
+      timecodeScale = v;
+    } else if (id === 0xe7) {
+      let v = 0;
+      for (let k = i; k < end; k++) v = v * 256 + bytes[k];
+      cluster = v;
+    } else if (id === 0xa3 || id === 0xa1) {
+      const save = i;
+      vint(true);
+      const rel = ((bytes[i] << 8) | bytes[i + 1]) << 16 >> 16;
+      const flags = bytes[i + 2];
+      out.push([
+        Math.round(((cluster + rel) * timecodeScale) / 1e6),
+        id === 0xa3 ? (flags & 0x80 ? 'K' : '') : 'G',
+      ]);
+      i = save;
+    }
+    i = end;
+  }
+  return { n: out.length, first: out.slice(0, 12), last: out.slice(-3) };
+}
+
+/** Probe: the recorded video's pixel at times, each after its frame shows. */
+async function sampleVideo(url) {
+  const video = document.createElement('video');
+  video.muted = true;
+  video.preload = 'auto';
+  const once = (name) =>
+    new Promise((done) => video.addEventListener(name, done, { once: true }));
+  const loaded = once('loadeddata');
+  video.src = url;
+  await loaded;
+  const seek = async (t) => {
+    let presented = null;
+    const shown = new Promise((done) =>
+      video.requestVideoFrameCallback((now, m) => {
+        presented = m.mediaTime;
+        done();
+      }),
+    );
+    const seeked = once('seeked');
+    video.currentTime = t;
+    await seeked;
+    await Promise.race([shown, new Promise((d) => setTimeout(d, 1000))]);
+    return presented;
+  };
+  await seek(1e9);
+  const out = { dur: video.duration };
+  for (const t of [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.6, 0.9, 1.1, 1.5, 1.9]) {
+    const mt = await seek(t);
+    const c = document.createElement('canvas');
+    c.width = video.videoWidth || 1;
+    c.height = video.videoHeight || 1;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(video, 0, 0);
+    const px = g.getImageData(c.width >> 1, c.height >> 1, 1, 1).data;
+    out[t] = [mt, ...px];
+  }
+  video.removeAttribute('src');
+  video.load();
+  return out;
 }

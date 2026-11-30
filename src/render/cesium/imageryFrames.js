@@ -165,14 +165,27 @@ function seekTo(video, time, url, timeoutMs = VIDEO_SEEK_TIMEOUT_MS) {
       reject(new Error(`The video tile did not seek: ${url}`));
     };
     const timeout = setTimeout(failed, timeoutMs);
+    const probe = { to: time, set: performance.now() };
+    (globalThis.__vprobe ??= []).push(probe);
+    if (typeof video.requestVideoFrameCallback === 'function')
+      video.requestVideoFrameCallback((now, m) => {
+        probe.early = { dt: Math.round(performance.now() - probe.set), mt: m.mediaTime, pf: m.presentedFrames };
+      });
     const seeked = () => {
       if (video.seeking) return;
       stop();
+      probe.seeked = Math.round(performance.now() - probe.set);
+      probe.rs = video.readyState;
+      probe.dur = video.duration;
       if (typeof video.requestVideoFrameCallback !== 'function') resolve();
       else {
         // Its frame is drawable once presented; never wait on it for long.
-        const timer = setTimeout(resolve, 100);
-        video.requestVideoFrameCallback(() => {
+        const timer = setTimeout(() => {
+          probe.timer = Math.round(performance.now() - probe.set);
+          resolve();
+        }, 100);
+        video.requestVideoFrameCallback((now, m) => {
+          probe.rvfc = { dt: Math.round(performance.now() - probe.set), mt: m.mediaTime, pf: m.presentedFrames };
           clearTimeout(timer);
           resolve();
         });
@@ -317,7 +330,18 @@ export function createTileVideos(limit = VIDEO_CACHE) {
       const canvas = document.createElement('canvas');
       canvas.width = video.videoWidth || 1;
       canvas.height = video.videoHeight || 1;
-      canvas.getContext('2d').drawImage(video, 0, 0);
+      const g2 = canvas.getContext('2d', { willReadFrequently: true });
+      g2.drawImage(video, 0, 0);
+      const px = g2.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data;
+      (globalThis.__vprobe ??= []).push({
+        draw: fraction,
+        at,
+        dur: duration,
+        ct: video.currentTime,
+        rs: video.readyState,
+        px: [...px],
+        w: canvas.width,
+      });
       return canvas;
     });
     entry.queue = run.catch(() => {});
