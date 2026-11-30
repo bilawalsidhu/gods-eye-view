@@ -1866,14 +1866,30 @@ export function moveCamera(args = {}, runNavigation = null) {
       ? 'continuous'
       : 'once';
   if (motion === 'stop') {
-    const wasActiveBeforeHandoff = Boolean(_active);
+    // Whatever moved the camera before the handoff: a motion, a flight, or a
+    // followed target. The handoff (navigation) releases all of them, so the
+    // motion may already be gone by the time stop() runs.
+    const wasMovingBeforeHandoff =
+      Boolean(_active) || cameraFlying() || isFollowing(_viewer);
     const stop = () => {
       const { wasActive } = interruptCameraMotion('voice-stop');
+      findCamera(_viewer)?.cancelFlight?.();
+      // `stopped` is the state the camera is left in, not whether there was
+      // anything to stop: a stop of a still camera is still a stopped camera,
+      // and a reply must never read it as a stop that failed.
+      if (_active || cameraFlying())
+        return {
+          ok: false,
+          action: 'move_camera',
+          motion: 'stop',
+          error: 'The camera is still moving.',
+        };
       return {
         ok: true,
         action: 'move_camera',
         motion: 'stop',
-        stopped: wasActiveBeforeHandoff || wasActive,
+        stopped: true,
+        wasMoving: wasMovingBeforeHandoff || wasActive,
       };
     };
     return typeof runNavigation === 'function' ? runNavigation(stop) : stop();

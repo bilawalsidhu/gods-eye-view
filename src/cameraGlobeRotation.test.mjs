@@ -474,11 +474,17 @@ for (const [speed, degreesPerSecond] of [
     assert.equal(getActiveCameraMotion()?.kind, 'rotate_globe');
     const stopped = moveCamera({ motion: 'stop' });
     assert.equal(stopped.stopped, true);
+    assert.equal(stopped.wasMoving, true);
     assert.equal(hasRenderHold(), false);
     const after = pose(camera);
     tick();
     samePose(camera, after);
-    assert.equal(moveCamera({ motion: 'stop' }).stopped, false);
+    // Stopping a camera that is already still is still a stop: it is ok and
+    // says the camera is stopped, never that it failed to stop.
+    const again = moveCamera({ motion: 'stop' });
+    assert.equal(again.ok, true);
+    assert.equal(again.stopped, true);
+    assert.equal(again.wasMoving, false);
   });
 }
 

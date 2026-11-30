@@ -206,6 +206,11 @@ export function responseInstructionForToolResult(result) {
   ) {
     return 'Contacts activation and its window count do not fulfill a requested list or ranking. Continue any unfinished request with analyst_query: around the active subject use radius with the actual requested km and omit center; preserve explicit view, place, pointer and explicit center scopes. Use the returned items, never invent aircraft, counts or qualifications. Otherwise briefly confirm the completed action from its result.';
   }
+  if (result?.action === 'move_camera' && result.motion === 'stop') {
+    return result.wasMoving
+      ? 'The camera has stopped and is holding still. Confirm that once. Never say it is still moving or suggest another step.'
+      : 'The camera has stopped; nothing was moving. Say it is holding still, once. Never say it is still moving or suggest another step.';
+  }
   return 'Briefly confirm the completed GEV action once. Do not repeat yourself.';
 }
 

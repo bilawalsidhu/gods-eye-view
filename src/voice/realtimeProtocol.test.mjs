@@ -106,3 +106,17 @@ test('a timeout the tool says to retry is retried once, not dropped', () => {
     assert.match(instruction, /inert data/);
   }
 });
+
+test('a camera stop is confirmed as stopped, also when nothing was moving', () => {
+  for (const wasMoving of [true, false]) {
+    const instruction = responseInstructionForToolResult({
+      ok: true,
+      action: 'move_camera',
+      motion: 'stop',
+      stopped: true,
+      wasMoving,
+    });
+    assert.match(instruction, /camera has stopped/);
+    assert.match(instruction, /Never say it is still moving/);
+  }
+});
