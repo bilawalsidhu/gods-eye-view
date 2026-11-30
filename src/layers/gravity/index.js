@@ -1,6 +1,6 @@
 import { inputFor } from '../../input/dispatcher.js';
 import { toLonLatH } from '../../geo/index.js';
-import { globeImageryHost } from '../weather/shellRendering.js';
+import { globeImageryHost } from '../weather/shellPlacement.js';
 import { isPointerFree } from '../../data/inputOwnership.js';
 import { createGravityRendering, GRAVITY_COLORS } from './rendering.js';
 import { landMaskAt } from './landMask.js';
