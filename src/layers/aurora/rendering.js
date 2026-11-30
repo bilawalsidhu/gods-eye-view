@@ -1,6 +1,6 @@
 import { findDraw, findFrame } from '../../render/rendererOf.js';
 import { msg } from '../../i18n/index.js';
-import { NO_IMAGERY_HOST } from '../weather/imageryHost.js';
+import { NO_IMAGERY_HOST } from '../../maps/imageryHost.js';
 import { dipoleAxis, mltRotationRadians } from './magneticLocalTime.js';
 
 /**
