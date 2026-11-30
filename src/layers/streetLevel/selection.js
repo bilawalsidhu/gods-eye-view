@@ -52,7 +52,8 @@ export function createSelection({ state, parts }) {
       contact && !contact.surface
         ? pickIdOf({ drawHit: contact.set ? contact : null, id: event.id })
         : null;
-    const route = resolve(windowId) ?? resolve(contactId);
+    const windowRoute = resolve(windowId);
+    const route = windowRoute ?? resolve(contactId);
     // Not ours: the ground handler decides whether it is the map itself.
     if (!route) {
       parts.openAtGround?.({ surface: hit.surface, ground: groundOf(event) });
@@ -62,6 +63,7 @@ export function createSelection({ state, parts }) {
     if (!route.instance) return;
     route.instance.handlePick(route.id, {
       groundPoint: () => groundPointOf(event),
+      linePart: (windowRoute ? hit.drawHit : contact)?.meta?.coordinates,
     });
   }
 

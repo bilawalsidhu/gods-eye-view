@@ -437,12 +437,12 @@ function realWorker(t) {
   return { thread, inbox };
 }
 
-function iqBlock(samples = 32_768) {
+function iqBlock(samples = 32_768, dcI = 0, dcQ = 0) {
   const bytes = new Uint8Array(samples * 2);
   for (let n = 0; n < samples; n += 1) {
     const phase = (2 * Math.PI * 100_000 * n) / 2_048_000;
-    bytes[2 * n] = Math.round(127.5 + 60 * Math.cos(phase));
-    bytes[2 * n + 1] = Math.round(127.5 + 60 * Math.sin(phase));
+    bytes[2 * n] = Math.round(127.5 + dcI + 60 * Math.cos(phase));
+    bytes[2 * n + 1] = Math.round(127.5 + dcQ + 60 * Math.sin(phase));
   }
   return bytes.buffer;
 }
@@ -493,17 +493,18 @@ test('the real decoder acknowledges every numbered block after its output, in ev
 test('the real decoder computes spectra only when requested, with audio unchanged', async (t) => {
   const { thread, inbox } = realWorker(t);
   await until(() => inbox.some((m) => m.type === 'ready'), 5_000);
-  const run = async (spectrum, firstId) => {
-    // A reset starts each run at block 0 with identical decoder state.
-    thread.postMessage({ type: 'reset', tune: 1 });
+  const run = async (spectrum, firstId, removeDc = false) => {
     thread.postMessage({
       type: 'configure',
       mode: 'fm',
       sampleRate: 2_048_000,
       tune: 1,
+      removeDc,
     });
+    // Retuning resets the decoder without dropping the HackRF correction.
+    thread.postMessage({ type: 'reset', tune: 2 });
     for (let index = 0; index < 6; index += 1) {
-      const buffer = iqBlock();
+      const buffer = iqBlock(32_768, 20, -16);
       thread.postMessage(
         { type: 'samples', buffer, id: firstId + index, spectrum },
         [buffer],
@@ -518,6 +519,13 @@ test('the real decoder computes spectra only when requested, with audio unchange
   };
   const listening = await run(false, 0);
   const seeking = await run(true, 100);
+  const corrected = await run(true, 200, true);
+  const uncorrectedBins = seeking[5].bins;
+  const correctedBins = corrected[5].bins;
+  const center = correctedBins.length / 2;
+  assert.ok(uncorrectedBins[center] - correctedBins[center] > 40);
+  assert.equal(corrected[5].tune, 2);
+  assert.deepEqual(corrected[5].samples, seeking[5].samples);
   assert.ok(
     listening.every((m) => m.bins === null),
     'no FFT while listening',

@@ -22,7 +22,6 @@ import {
   pointsInReach,
 } from '../cockpitOrbitalFocus.js';
 import { isPointerFree } from '../data/inputOwnership.js';
-// Under reduced motion: focus turns then cut.
 import { prefersReducedMotion } from '../reducedMotion.js';
 
 const NADIR_LOOK = Object.freeze({ yawDeg: 0, pitchDeg: 0 });

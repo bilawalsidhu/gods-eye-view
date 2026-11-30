@@ -186,9 +186,9 @@ test('the card preview of a ground transmitter is the mast', () => {
       lon: -3.56,
     },
   });
-  assert.ok(card?.aircraftModel, 'the card has a model descriptor');
+  assert.ok(card?.modelSubject, 'the card has a model descriptor');
   assert.equal(
-    aircraftModelSpec(fleetSet, card.aircraftModel).model,
+    aircraftModelSpec(fleetSet, card.modelSubject).model,
     'radio_mast',
   );
 });

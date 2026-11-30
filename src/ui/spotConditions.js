@@ -1,5 +1,7 @@
 import { bearingBetweenCoordinates } from '../cockpitMath.js';
 import { codeWord } from '../data/entityContext.js';
+import { adaptFirmsRecords } from '../data/firmsAdapt.js';
+import { fireDetectionKey } from '../data/firmsLabels.js';
 import { greatCircleKm } from '../geoDistance.js';
 import { formatNumber, msg, t, tn } from '../i18n/index.js';
 import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
@@ -94,17 +96,17 @@ function stormTitle(storm) {
 }
 
 /**
- * Hazards within a radius of a spot, nearest first within each kind:
- * `[{kind, icon, title, detail, distanceKm, at}]`. Every kind uses the same
+ * Hazard rows within a radius, nearest first within each kind, and the kinds
+ * whose requested feeds were unavailable. Every kind uses the same
  * radius, the one Context's radius control sets. Satellite fire hits need a
  * FIRMS key the browser cannot see, so they are read only with `fires`: while
  * the FIRMS layer is on, which has found the key works.
  */
-export async function hazardsNear(
+export async function hazardReadNear(
   lat,
   lon,
   radiusKm = 250,
-  { fires: withFires = false, force = false } = {},
+  { fires: withFires = false, force = false, excludeKey = '' } = {},
 ) {
   const here = { lat, lon };
   const [quakeRows, stormSnap, perimeterSnap, fireSnap] = await Promise.all([
@@ -121,6 +123,7 @@ export async function hazardsNear(
   };
 
   for (const quake of Array.isArray(quakeRows) ? quakeRows : []) {
+    if (excludeKey === `earthquakes:${quake.stableId}`) continue;
     const at = { lat: quake.lat, lon: quake.lon };
     if (!(greatCircleKm(here, at) <= radiusKm)) continue;
     add({
@@ -135,6 +138,7 @@ export async function hazardsNear(
     });
   }
   for (const storm of stormSnap?.storms || []) {
+    if (excludeKey === `weather-cyclones:cyclone:${storm.id}`) continue;
     const at = {
       lat: storm.position?.latitude,
       lon: storm.position?.longitude,
@@ -150,6 +154,7 @@ export async function hazardsNear(
     });
   }
   for (const fire of perimeterSnap?.fires || []) {
+    if (excludeKey === `fire-perimeters:${fire.stableId}`) continue;
     // The point the fire's card stands on, close enough for "how far".
     const at = fire.anchor;
     if (!at || !(greatCircleKm(here, at) <= radiusKm)) continue;
@@ -174,7 +179,14 @@ export async function hazardsNear(
     });
   }
   // Satellite fire hits are many small points: count the close ones.
-  const hits = (Array.isArray(fireSnap?.fires) ? fireSnap.fires : [])
+  const fireRows = Array.isArray(fireSnap?.fires) ? fireSnap.fires : [];
+  const selectedDetection = excludeKey.startsWith('local-firms:');
+  const hits = (selectedDetection ? adaptFirmsRecords(fireRows) : fireRows)
+    .filter(
+      (fire) =>
+        !selectedDetection ||
+        `local-firms:${fireDetectionKey(fire)}` !== excludeKey,
+    )
     .map((fire) => ({
       lat: Number(fire.lat ?? fire.latitude),
       lon: Number(fire.lon ?? fire.longitude),
@@ -198,9 +210,16 @@ export async function hazardsNear(
     });
   }
   const order = { storm: 0, wildfire: 1, hotspots: 2, quake: 3 };
-  return found.sort(
+  found.sort(
     (a, b) => order[a.kind] - order[b.kind] || a.distanceKm - b.distanceKm,
   );
+  const failed = [];
+  if (quakeRows === null) failed.push('quake');
+  if (stormSnap === null || stormSnap.unavailable) failed.push('storm');
+  if (perimeterSnap === null) failed.push('wildfire');
+  if (withFires && (fireSnap === null || fireSnap.keyRequired))
+    failed.push('hotspots');
+  return { rows: found, failed };
 }
 
 /** Title-case copy for a WMO weather code, and the icon that goes with it. */

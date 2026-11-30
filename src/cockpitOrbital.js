@@ -27,7 +27,7 @@ export const ORBITAL_EARTH_RADIUS_M = 6371008.8;
  * its longitude wrapped to [-180, 180).
  * @returns {{lat: number, lon: number}} Degrees.
  */
-export function destinationPoint(latDeg, lonDeg, bearingDeg, distanceM) {
+export function orbitalDestination(latDeg, lonDeg, bearingDeg, distanceM) {
   const point = greatCircleDestination(
     latDeg,
     lonDeg,
@@ -628,7 +628,7 @@ export function groundTrackAhead(
   const groundMps = (velocityMps * R) / (R + altitudeM);
   const points = [];
   for (const seconds of leadS) {
-    const centre = destinationPoint(
+    const centre = orbitalDestination(
       latitude,
       longitude,
       groundTrackDeg,
@@ -638,7 +638,7 @@ export function groundTrackAhead(
       points.push(
         fraction === 0
           ? centre
-          : destinationPoint(
+          : orbitalDestination(
               centre.lat,
               centre.lon,
               groundTrackDeg + (fraction > 0 ? 90 : -90),

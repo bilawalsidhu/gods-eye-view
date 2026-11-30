@@ -61,7 +61,6 @@ import {
   compassPointLabel,
   formatCockpitCoordinate,
 } from './cockpitPresentation.js';
-// Under reduced motion: zoom steps and tilts cut.
 import { prefersReducedMotion } from '../reducedMotion.js';
 
 /**
