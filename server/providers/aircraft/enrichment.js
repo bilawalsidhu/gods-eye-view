@@ -9,7 +9,8 @@ const ADSBDB_MAX_RESPONSE_BYTES = 1024 * 1024;
  * airports) and hex → aircraft type/registration. Free community API — cached
  * aggressively: successes and 404s are kept per key for 24 hours (TTL_MS) and
  * persisted to disk so restarts don't re-hammer it; other failures are not
- * cached. Adapted from skylight
+ * cached and answer 503, so a client asks again after its cool-down. Adapted
+ * from skylight
  * (MIT) server/src/enrich/routes.ts.
  */
 export function adsbdbProxy() {
@@ -102,11 +103,11 @@ export function adsbdbProxy() {
             if (res.status === 404) {
               store[key] = { at: Date.now(), data: null }; // known-missing — cache the miss
               dirty = true;
+              return null;
             }
-            // other statuses: leave uncached so we retry later
-            return fresh(store[key]) ? store[key].data : null;
-          } catch {
-            return fresh(store[key]) ? store[key].data : null; // network error → stale if any
+            // Any other status is temporary: it stays uncached and the request
+            // answers 503, so the client retries after its cool-down.
+            throw new Error(`adsbdb HTTP ${res.status}`);
           } finally {
             inflight.delete(ik);
           }
@@ -123,6 +124,15 @@ export function adsbdbProxy() {
         res.writeHead(status, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(obj));
       };
+      const answer = async (kind, key) => {
+        let data;
+        try {
+          data = await lookup(kind, key);
+        } catch {
+          return send(503, { error: 'adsbdb unavailable' });
+        }
+        return send(200, data ? { found: true, ...data } : { found: false });
+      };
       try {
         const [, kind, rawKey] = String(req.url || '')
           .split('?')[0]
@@ -131,15 +141,13 @@ export function adsbdbProxy() {
           const cs = String(rawKey || '').toUpperCase();
           if (!/^[A-Z0-9]{2,8}$/.test(cs))
             return send(400, { error: 'invalid callsign' });
-          const data = await lookup('route', cs);
-          return send(200, data ? { found: true, ...data } : { found: false });
+          return await answer('route', cs);
         }
         if (kind === 'type') {
           const hex = String(rawKey || '').toLowerCase();
           if (!/^[0-9a-f]{6}$/.test(hex))
             return send(400, { error: 'invalid hex' });
-          const data = await lookup('aircraft', hex);
-          return send(200, data ? { found: true, ...data } : { found: false });
+          return await answer('aircraft', hex);
         }
         return send(404, { error: 'unknown endpoint' });
       } catch (err) {

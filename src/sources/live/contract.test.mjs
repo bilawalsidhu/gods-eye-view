@@ -4,13 +4,14 @@ import {
   createFlightSource,
   createMilitarySource,
   createVesselSource,
-  normalizeReadsbAircraft,
-  normalizeVesselObservation,
   openSkySnapshot,
   readsbSnapshot,
   readSnapshotTimeline,
   vesselSnapshot,
 } from './index.js';
+import { normalizeReadsbAircraft } from './aircraft.js';
+import { normalizeVesselObservation } from './vessels.js';
+import { KNOT_MPS } from '../../data/units.js';
 
 const now = 1800000000000;
 const aircraft = [
@@ -217,7 +218,7 @@ test('vessel identity, opaque reference and heading/course remain distinct, unkn
   assert.equal(row.reference, 'opaque-reference');
   assert.equal(row.headingDeg, 45);
   assert.equal(row.courseDeg, 60);
-  assert.equal(row.speedMps, 10 * 0.514444);
+  assert.equal(row.speedMps, 10 * KNOT_MPS);
   assert.equal(row.altitudeDatum, 'sea-surface');
   assert.equal(row.observedAtMs, now);
   assert.equal('extra' in row, false);

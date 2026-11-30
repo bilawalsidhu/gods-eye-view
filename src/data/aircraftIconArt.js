@@ -13,7 +13,7 @@
 /** The glyph's box edge, SVG units. */
 export const AIRCRAFT_ICON_VIEW = 96;
 
-/** Hairline dark edge (scaled for the 96 box: ~1.5u ≈ the old 0.5u at 32). */
+/** Hairline dark edge. */
 const STROKE =
   'stroke="rgba(0,0,0,0.32)" stroke-width="1.4" stroke-linejoin="round"';
 /** Heavier edge for the chart-symbol ("bold") glyphs. */

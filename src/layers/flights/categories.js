@@ -3,7 +3,7 @@ import {
   AIRCRAFT_CATEGORIES,
   aircraftCategory,
 } from '../../data/aircraftClass.js';
-import { fixPosition } from '../../data/aircraftMotionRegime.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
 
 /** Default visibility: every category on. */
 export const DEFAULT_FLIGHT_CATEGORIES = Object.freeze(
@@ -129,7 +129,7 @@ export function createCategories({ flightState, services, parts, layer }) {
     )
       flightState._hiddenFixes.set(
         icao24,
-        fixPosition(meta.rawLon, meta.rawLat, meta.renderAltitudeM),
+        fromDegrees(meta.rawLon, meta.rawLat, meta.renderAltitudeM),
       );
   }
 

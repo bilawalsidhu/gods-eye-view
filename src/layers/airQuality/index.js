@@ -7,6 +7,7 @@ import {
   findFrame,
   findQuery,
 } from '../../render/rendererOf.js';
+import { groundAtViewCentre } from '../../render/viewCentre.js';
 import { replaceDynamicCredit } from '../../data/dataCredits.js';
 import { worldClock, isWorldTime } from '../../time/worldClock.js';
 import { globeImageryHost } from '../weather/shellPlacement.js';
@@ -57,6 +58,7 @@ import {
   usAqiBand,
 } from './usAqi.js';
 import { concentrationIn, layerUnits } from './units.js';
+import { HOUR_MS } from './nowcast.js';
 import {
   onLocaleChange,
   formatNumber,
@@ -80,16 +82,21 @@ import {
   selectAirQualityOverlayCohort,
   STALE_AFTER_MS,
 } from './model.js';
-export * from './model.js';
-export { createAirQualitySource } from './providers.js';
+import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 
 /** Picking source ID for station and group clicks. */
 const STATION_CLICK_SOURCE = 'air-quality-stations';
 /** A label's claim for the selected station: above any reading's. */
 const SELECTED_LABEL_VALUE = 1e7;
 /** Time on either side of now for which stations can accompany the current step. */
-const STATIONS_NOW_MS = 3600_000;
-const HOUR_MS = 3600_000;
+const STATIONS_NOW_MS = HOUR_MS;
+/** A network still discovering the stations in view: its counts are a floor. */
+const discovering = (coverage) =>
+  coverage?.partial === true &&
+  Number.isFinite(coverage.checked) &&
+  Number.isFinite(coverage.eligible) &&
+  coverage.eligible > 0 &&
+  coverage.checked < coverage.eligible;
 /** Bidi controls a source's text may carry: marks, embeddings, overrides, isolates. */
 const BIDI_CONTROLS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 /** A station name on its map label: without bidi controls, isolated so it cannot reorder the value after it. */
@@ -124,7 +131,7 @@ const NO_KEY_RETRY_MS = 10 * 60_000;
 /** An update resolves on the first provider's answer, or after this long. */
 const FIRST_ANSWER_CAP_MS = 5_000;
 /** Remembered AQI-view values fill other views' tiles for this long. */
-const REMEMBERED_MS = 3600_000;
+const REMEMBERED_MS = HOUR_MS;
 /** The layer's id on the world clock. */
 const CLOCK_ID = 'air-quality';
 /** At now a model field's manifest is asked again this often, for a newer run. */
@@ -132,17 +139,17 @@ const FIELD_MANIFEST_MS = 10 * 60_000;
 /** A model field request that failed is tried again after this long. */
 const FIELD_RETRY_MS = 60_000;
 /** Away from now, the run covering a time is asked once per this much of it. */
-const FIELD_ASK_BUCKET_MS = 3 * 3600_000;
+const FIELD_ASK_BUCKET_MS = 3 * HOUR_MS;
 /** Playing, the clock waits at most this long for the next step. */
 const FIELD_WAIT_MS = 20_000;
 /** Farthest a station's reading stands for a point, in kilometres. */
 export const AIR_QUALITY_VALUE_RADIUS_KM = 50;
 
-export const AIR_QUALITY_MARKER_SET_ID = 'air-quality';
+const AIR_QUALITY_MARKER_SET_ID = 'air-quality';
 let instances = 0;
 
 /** Pollutant views, as the providers' parameter ids; each on its own scale. */
-export const AIR_QUALITY_POLLUTANT_VIEWS = Object.freeze([
+const AIR_QUALITY_POLLUTANT_VIEWS = Object.freeze([
   'PM2.5',
   'PM10',
   'O3',
@@ -592,7 +599,7 @@ export function createAirQualityLayer({
   const setRetry = (entry, at) => {
     stateOf(entry).retryAt =
       entry.viewDriven && _enabled && Number.isFinite(at)
-        ? Math.min(Date.now() + 24 * 3600_000, Math.max(Date.now() + 1000, at))
+        ? Math.min(Date.now() + 24 * HOUR_MS, Math.max(Date.now() + 1000, at))
         : null;
   };
   /** Abort every request and timer; loading states return to idle. */
@@ -620,14 +627,7 @@ export function createAirQualityLayer({
     if (!rect) return null;
     const width = (rect.east - rect.west + 360) % 360 || 360;
     const lon = ((rect.west + width / 2 + 540) % 360) - 180;
-    const canvas = canvasOf(_viewer);
-    const focus =
-      canvas &&
-      findQuery(_viewer)?.pickEllipsoid(
-        canvas.clientWidth / 2,
-        canvas.clientHeight / 2,
-      );
-    const center = focus ? toLonLatH(focus) : null;
+    const center = groundAtViewCentre(_viewer);
     const values = [
       rect.west,
       rect.south,
@@ -2690,12 +2690,6 @@ export function createAirQualityLayer({
       const providerLines = worldwideFirst(entries).flatMap((entry) => {
         const state = stateOf(entry);
         const { coverage: covered } = state;
-        const discovering =
-          covered?.partial === true &&
-          Number.isFinite(covered.checked) &&
-          Number.isFinite(covered.eligible) &&
-          covered.eligible > 0 &&
-          covered.checked < covered.eligible;
         const text =
           state.status === 'no-key'
             ? t('{network}: add a key in Provider Settings', {
@@ -2716,7 +2710,7 @@ export function createAirQualityLayer({
                     ? t('{network}: showing cached data', {
                         network: entry.network,
                       })
-                    : discovering
+                    : discovering(covered)
                       ? t('{network}: loading stations, {n} of {m}', {
                           network: entry.network,
                           n: covered.checked,
@@ -2915,7 +2909,7 @@ export function createAirQualityLayer({
               ? new Date(reading.observedMs).toISOString()
               : t('Unavailable');
             const older =
-              timed && readingsNow() - reading.observedMs > 2 * 3600_000;
+              timed && readingsNow() - reading.observedMs > STALE_AFTER_MS;
             const rated = isRatedReading(reading, view);
             const category = categoryText(reading);
             return {
@@ -2947,9 +2941,7 @@ export function createAirQualityLayer({
      */
     getAnalystRecords(maxCount = 500) {
       if (!_enabled || !_readings.length) return [];
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 500;
+      const limit = analystRecordLimit(maxCount, { fallback: 500, min: 1 });
       return _readings
         .slice(0, limit)
         .map((reading, index) => mapAnalystRecord(reading, index));
@@ -2969,8 +2961,6 @@ export function createAirQualityLayer({
       let nearest = null;
       let nearestKm = Infinity;
       for (const reading of _readings) {
-        if (!Number.isFinite(reading?.lat) || !Number.isFinite(reading?.lon))
-          continue;
         const km = greatCircleKm({ lat, lon }, reading);
         if (km < nearestKm) {
           nearest = reading;
@@ -3047,11 +3037,7 @@ export function createAirQualityLayer({
         // the card's line shows: until done, counts are a floor.
         discovery: asked().flatMap((entry) => {
           const covered = stateOf(entry).coverage;
-          return covered?.partial === true &&
-            Number.isFinite(covered.checked) &&
-            Number.isFinite(covered.eligible) &&
-            covered.eligible > 0 &&
-            covered.checked < covered.eligible
+          return discovering(covered)
             ? [
                 {
                   network: entry.network,

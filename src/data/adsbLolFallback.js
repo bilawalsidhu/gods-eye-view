@@ -1,11 +1,21 @@
 import {
+  OPENSKY_EMITTER_CATEGORY,
   isReadsbGroundTransmitter,
   readAdsbVerticalRateFpm,
 } from '../sources/adsbFields.js';
+import { FOOT_M, KNOT_MPS } from './units.js';
 
-const KNOT_TO_MPS = 0.514444;
-const FOOT_TO_M = 0.3048;
 const FPM_TO_MPS = 0.00508;
+
+// ADS-B emitter category → OpenSky integer category
+const EMITTER_CATEGORY_TO_OPENSKY = Object.freeze(
+  Object.fromEntries(
+    Object.entries(OPENSKY_EMITTER_CATEGORY).map(([code, category]) => [
+      category,
+      Number(code),
+    ]),
+  ),
+);
 
 function finiteNumber(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -17,27 +27,7 @@ function emitterCategory(value) {
   const category = String(value || '')
     .trim()
     .toUpperCase();
-  const categories = {
-    A1: 2,
-    A2: 3,
-    A3: 4,
-    A4: 5,
-    A5: 6,
-    A6: 7,
-    A7: 8,
-    B1: 9,
-    B2: 10,
-    B3: 11,
-    B4: 12,
-    B6: 14,
-    B7: 15,
-    C1: 16,
-    C2: 17,
-    C3: 18,
-    C4: 19,
-    C5: 20,
-  };
-  return categories[category] || 0;
+  return EMITTER_CATEGORY_TO_OPENSKY[category] || 0;
 }
 
 /**
@@ -88,13 +78,13 @@ export function normalizeAdsbLolAircraftState(aircraft, nowSeconds) {
     Number.isFinite(seen) ? Math.max(0, nowSeconds - seen) : null,
     longitude,
     latitude,
-    barometricFeet === null ? null : barometricFeet * FOOT_TO_M,
+    barometricFeet === null ? null : barometricFeet * FOOT_M,
     onGround,
-    groundSpeedKnots === null ? null : groundSpeedKnots * KNOT_TO_MPS,
+    groundSpeedKnots === null ? null : groundSpeedKnots * KNOT_MPS,
     track,
     verticalRateFpm === null ? null : verticalRateFpm * FPM_TO_MPS,
     null,
-    geometricFeet === null ? null : geometricFeet * FOOT_TO_M,
+    geometricFeet === null ? null : geometricFeet * FOOT_M,
     aircraft?.squawk || null,
     aircraft?.spi === 1,
     0,

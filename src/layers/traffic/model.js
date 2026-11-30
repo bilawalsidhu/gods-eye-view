@@ -9,7 +9,7 @@ import {
 } from '../../data/trafficFlowStyle.js';
 import { DOT_HEIGHT_OFFSET, DENSITY_MULT } from './policy.js';
 
-export function createModel({ state: layerState, services, parts, source }) {
+export function createModel({ state: layerState, services, parts }) {
   /** Build scene waypoints from source records; thinning and terrain remain rendering policy. */
   function parseRoads(roadData) {
     if (!roadData || !roadData.roads) {
@@ -402,7 +402,6 @@ export function createModel({ state: layerState, services, parts, source }) {
   }
   return {
     parseRoads,
-    estimateRoadLengthDeg,
     computeDotCount,
     allocateRoadDotBudgets,
     trafficFeedPresentation,

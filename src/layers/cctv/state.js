@@ -172,8 +172,8 @@ export function createState({ services }) {
 
   layerState._tilesReadyReenqueued = false;
 
-  // Calibration ADJUST mode (viewshed/gizmo design §3c): while true, the active
-  // camera renders the direct-manipulation gizmo. Reset on layer disable.
+  // Calibration ADJUST mode: while true, the active camera renders the
+  // direct-manipulation gizmo. Reset on layer disable.
 
   layerState._calibrationMode = false;
 
@@ -181,26 +181,26 @@ export function createState({ services }) {
 
   layerState._lastTransientNotifyAt = 0;
 
-  // Task 5: last surface regime the record geometry was recomputed for. The
-  // map-stack change listener compares the CURRENT regime (derived live from
-  // whether the renderer shows the globe) against this so bing→osm switches (same 'terrain-globe'
-  // regime) don't trigger a pointless full-catalog rewrite.
+  // Last surface regime the record geometry was recomputed for. The map-stack
+  // change listener compares the CURRENT regime (derived live from whether the
+  // renderer shows the globe) against this so bing→osm switches (same
+  // 'terrain-globe' regime) don't trigger a pointless full-catalog rewrite.
 
   layerState._lastAppliedRegime = null;
 
-  // Task 5: window listener handle for the 'gev:map-stack-changed' CustomEvent
-  // main.js dispatches from MapStackController's onChange (removed in destroy).
+  // Window listener for the 'gev:map-stack-changed' CustomEvent the scene
+  // dispatches (removed in destroy).
 
   layerState._mapStackListener = null;
 
-  // Field-test fix (2026-07-06): the Off of the camera's moveEnd listener for
-  // the horizon-culling pass (called in destroy). Event-driven only — never a per-frame loop, so
-  // the zero-steady-state-work invariant holds.
+  // The Off of the camera's moveEnd listener for the horizon-culling pass
+  // (called in destroy). Event-driven only — never a per-frame loop, so the
+  // zero-steady-state-work invariant holds.
 
   layerState._horizonCullListener = null;
 
-  // Ambient card tier state (2026-07-29 design). The card set is rebuilt only
-  // on moveEnd/enable/activation (refreshAmbientCards); frame slots are STABLE
+  // Ambient card tier state. The card set is rebuilt only on
+  // moveEnd/enable/activation (refreshAmbientCards); frame slots are STABLE
   // objects shared with the overlay host so landed frames appear without an
   // entry rebuild.
 

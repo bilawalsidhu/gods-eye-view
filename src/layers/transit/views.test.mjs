@@ -14,6 +14,7 @@ import {
   transitViewQuadDiameterM,
 } from '../../data/transitViews.js';
 import { TRANSIT_MODE_COLORS } from './policy.js';
+import { spriteDrawOrder } from '../../data/spriteOrder.js';
 
 const noop = () => {};
 
@@ -41,6 +42,8 @@ function vehicles(t, capabilities) {
         holdContinuousRender: noop,
         releaseContinuousRender: noop,
       },
+      ground: { GROUND_FLOOR_LIFT_M: 0 },
+      sprites: { spriteDrawOrder },
     },
     parts: { height: { nearGround: () => false }, trails: { update: noop } },
   });
