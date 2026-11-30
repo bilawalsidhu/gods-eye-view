@@ -45,22 +45,71 @@ const feeds = new Map();
 function snapshot(name, load, force) {
   const kept = feeds.get(name);
   if (!force && kept && Date.now() - kept.at < FEED_TTL_MS) return kept.promise;
-  const promise = load().catch(() => null);
+  // A source that is not there throws at once: unavailable, as a failed read.
+  const promise = Promise.resolve()
+    .then(load)
+    .catch(() => null);
   feeds.set(name, { at: Date.now(), promise });
   return promise;
 }
+
+// Every application's sources still in use, newest last: the newest is read.
+const hazardSourceSets = [];
+/**
+ * Read hazards through the application's own sources, the ones its layers
+ * draw, instead of each feed's default: a source the application was not
+ * given reads as unavailable. While several applications have set theirs,
+ * the newest still set is read. The kept snapshots are dropped whenever the
+ * sources read change; with none set, the defaults are read.
+ * @param {{earthquakes?: object, cyclones?: object, perimeters?: object,
+ *   fires?: object}} sources Each with `getSnapshot({signal})`.
+ * @returns {() => void} Stops reading these.
+ */
+export function useHazardSources(sources) {
+  const these = Object.freeze({ ...sources });
+  hazardSourceSets.push(these);
+  feeds.clear();
+  return () => {
+    const at = hazardSourceSets.indexOf(these);
+    if (at < 0) return;
+    hazardSourceSets.splice(at, 1);
+    if (at === hazardSourceSets.length) feeds.clear();
+  };
+}
+
+/** The source of hazard `name`: the application's, else `byDefault()`. */
+function hazardSource(name, byDefault) {
+  const sources = hazardSourceSets.at(-1);
+  if (!sources) return byDefault();
+  const source = sources[name];
+  if (!source) throw new Error(`No ${name} source`);
+  return source;
+}
+
 const quakes = (force) =>
-  snapshot('quakes', () => createUsgsEarthquakeSource().getSnapshot(), force);
+  snapshot(
+    'quakes',
+    () => hazardSource('earthquakes', createUsgsEarthquakeSource).getSnapshot(),
+    force,
+  );
 const storms = (force) =>
-  snapshot('storms', () => createCycloneSource().getSnapshot(), force);
+  snapshot(
+    'storms',
+    () => hazardSource('cyclones', createCycloneSource).getSnapshot(),
+    force,
+  );
 const perimeters = (force) =>
   snapshot(
     'perimeters',
-    () => createWfigsPerimeterSource().getSnapshot(),
+    () => hazardSource('perimeters', createWfigsPerimeterSource).getSnapshot(),
     force,
   );
 const fires = (force) =>
-  snapshot('fires', () => createFirmsSource().getSnapshot(), force);
+  snapshot(
+    'fires',
+    () => hazardSource('fires', createFirmsSource).getSnapshot(),
+    force,
+  );
 
 // English compass points, which the UI shows through t().
 const COMPASS = [

@@ -1045,15 +1045,21 @@ layer first. A satellite lists what is
 inside its swath instead (`src/ui/satelliteSwath.js`: its imaging sensor's
 widest swath from the bundled sensor pack, else the ground it sees above
 45° elevation), drawn to scale on its ground view. Under it, the natural hazards
-near the item (`hazardsNear` in `src/ui/spotConditions.js`): earthquakes,
+near the item (`hazardReadNear` in `src/ui/spotConditions.js`): earthquakes,
 tropical storms and wildfire perimeters within the Context radius (also on a
 satellite's card, whose Nearby keeps to its swath), from their
 public feeds also while those layers are off, and satellite fire hits only
 while the FIRMS layer is on (no `/api/firms` request otherwise). The feeds
 are global snapshots kept 5 minutes whichever spot asks, so a pick fetches
-each at most once every 5 minutes. Earthquakes go from the browser to USGS
-(USGS sees the reader's IP address); storms and perimeters go through the
-app server's cached `/api/cyclones` and `/api/fire-perimeters`. USGS, cyclone and perimeter reads require no key. While FIRMS is on,
+each at most once every 5 minutes. They are read through the sources the
+application gave its Earthquakes, Cyclones, Fire Perimeters and FIRMS layers
+(`useHazardSources`, set by `createApplicationCatalog` for its lifetime; the
+newest application still running is read), so
+a feed the application was not given reads as unavailable; read before any
+application sets them, the feeds' defaults are used. By default earthquakes go
+from the browser to USGS (USGS sees the reader's IP address); storms and
+perimeters go through the app server's cached `/api/cyclones` and
+`/api/fire-perimeters`. USGS, cyclone and perimeter reads require no key. While FIRMS is on,
 a server cache miss uses the deployment’s NASA map key and consumes its
 transaction allowance. Turning FIRMS off removes its rows and stops its reads. The hazards are read again once the item
 has moved more than 1 km (25 km for a moving item), after a short settle.
