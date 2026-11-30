@@ -751,8 +751,7 @@ export class LayerPanel {
           this._pickRangeEnd(layerId, rangeId, end, value, generation),
         onOpacity: (layerId, percent) =>
           this._setOpacity(layerId, percent, generation),
-        onOpacityReset: (layerId) =>
-          this._setOpacity(layerId, 100, generation),
+        onOpacityReset: (layerId) => this._setOpacity(layerId, 100, generation),
       }),
       container,
     );
