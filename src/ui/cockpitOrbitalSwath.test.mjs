@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { destinationPoint } from '../cockpitOrbital.js';
+import { orbitalDestination } from '../cockpitOrbital.js';
 import { sunAboveHorizon } from '../cockpitSwath.js';
 import { sunPositionFixed } from '../geo/celestial.js';
 import { toLonLatH } from '../geo/ellipsoid.js';
@@ -94,7 +94,7 @@ function trackFor(info, { fromMs, toMs, stepMs }) {
   const points = [];
   for (let atMs = fromMs; atMs <= toMs; atMs += stepMs) {
     const km = ((atMs - info.atMs) / 1000) * 7;
-    const at = destinationPoint(
+    const at = orbitalDestination(
       info.latitude,
       info.longitude,
       info.groundTrackDeg,
@@ -340,7 +340,7 @@ test('a band the day/night line cuts across its width is lit on one side, dimmed
     const n = ring.length / 2;
     return ring.map((p, j) => {
       const step = start + (j < n ? j : 2 * n - 1 - j);
-      const out = destinationPoint(p.lat, p.lon, bearingDeg, 1000);
+      const out = orbitalDestination(p.lat, p.lon, bearingDeg, 1000);
       return sunAboveHorizon(
         { latitude: out.lat, longitude: out.lon },
         sunPositionFixed(track[step].atMs),

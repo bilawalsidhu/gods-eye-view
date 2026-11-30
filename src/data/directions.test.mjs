@@ -25,17 +25,9 @@ import {
   STEP_ANCHOR_RETRY_MS,
   STEP_ANCHOR_SLOW_RETRY_MS,
   STEP_ANCHOR_FAST_ATTEMPTS,
-  createDirectionsLayer,
 } from '../layers/directions/index.js';
 import { createDirectionsSource } from '../layers/directions/source.js';
 import { createApplicationDirections } from '../app/layers/directions.js';
-import * as credits from './dataCredits.js';
-import * as render from '../renderGovernor.js';
-import * as sprites from './spriteOrder.js';
-import * as picking from './pickRegistry.js';
-import * as camera from '../cameraVerbs.js';
-import * as ground from './groundFloor.js';
-import * as input from './inputOwnership.js';
 import { GROUND_FLOOR_LIFT_M } from './groundFloor.js';
 import { isOwnedByOtherLayer, setClickCardHitTest } from './pickRegistry.js';
 import { fakeInput } from '../input/testDoubles.mjs';
@@ -459,22 +451,11 @@ test('a step selection can be requested and cleared through params', () => {
   assert.deepEqual(normalizeDirectionsParams({ step: 'two' }), { step: null });
 });
 
-const DIRECTIONS_SERVICES = Object.freeze({
-  credits,
-  render,
-  sprites,
-  picking,
-  camera,
-  ground,
-  input,
-});
-
 /** A Directions layer over the app's scene owners and the given overlay host. */
-function directionsWithOverlay(overlayHost) {
-  return createDirectionsLayer({
-    services: DIRECTIONS_SERVICES,
+function directionsWithOverlay(host) {
+  return createApplicationDirections({
     source: createDirectionsSource(),
-    overlayHost,
+    overlayHost: host,
   });
 }
 

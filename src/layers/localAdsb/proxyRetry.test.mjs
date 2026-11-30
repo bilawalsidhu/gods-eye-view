@@ -8,9 +8,16 @@ import { createLocalAdsbEnrichment } from './enrichment.js';
 import { adsbdbProxy } from '../../../server/providers/aircraft/enrichment.js';
 import { createFlightSource } from '../../sources/live/standalone.js';
 
+const tick = () => new Promise((resolve) => setImmediate(resolve));
 const settle = async () => {
-  for (let i = 0; i < 6; i += 1)
-    await new Promise((resolve) => setImmediate(resolve));
+  for (let i = 0; i < 6; i += 1) await tick();
+};
+// The lookup crosses the proxy, a body read and the queue: wait for its
+// outcome, not for a fixed number of ticks, so a slow runner cannot leave a
+// call behind for the next case's fetch.
+const settleUntil = async (done) => {
+  for (let i = 0; i < 1000 && !done(); i += 1) await tick();
+  await settle();
 };
 
 for (const failure of ['503', '429', 'timeout']) {
@@ -49,6 +56,7 @@ for (const failure of ['503', '429', 'timeout']) {
     });
 
     let handler = null;
+    let proxyAnswers = 0;
     adsbdbProxy().configureServer({
       middlewares: { use: (_path, fn) => (handler = fn) },
     });
@@ -63,6 +71,7 @@ for (const failure of ['503', '429', 'timeout']) {
             status = s;
           },
           end(body) {
+            proxyAnswers += 1;
             resolve(
               new Response(body, {
                 status,
@@ -82,13 +91,13 @@ for (const failure of ['503', '429', 'timeout']) {
     t.after(() => enrichment.destroy());
 
     enrichment.request({ icao: 'abc9f1' });
-    await settle();
+    await settleUntil(() => proxyAnswers >= 1);
     assert.equal(upstreamCalls, 1);
 
     healthy = true;
     clock.now += ENRICH_RETRY_COOLDOWN_MS + 1;
     enrichment.request({ icao: 'abc9f1' });
-    await settle();
+    await settleUntil(() => enrichment.get('abc9f1')?.typeCode);
     assert.equal(
       upstreamCalls,
       2,

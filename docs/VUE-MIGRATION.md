@@ -160,16 +160,15 @@ panel glyphs, the contact and route arrows) are `UiIcon`s with
 `:size="null"`; the heading caret's rule reads
 `.cockpit-compass .cockpit-heading-caret`, so it still outranks the kit's
 `.ui-icon`, which loads after cockpit.css.
-The −, ◀ ▶ and + glyphs
-are text characters and stay text, and the Radio volume is a `UiSlider`.
+The −, ◀ ▶ and + glyphs are text characters and stay text, and the Radio
+volume is a `UiSlider`.
 The Omnibar's mic (a pressed toggle with `active`) and its suggestion
 strip's chips (options, so `aria-current` rather than `pressed`) are
 ghost `UiButton`s, and its search, row and chip glyphs are `UiIcon`s with
 `:size="null"`, so its own rules still size them.
-The mic's and the chat
-row's glyphs stay inline SVG, since no Material symbol the page loads
-draws them, and its field is its own combobox rather than a
-`UiSearchField`.
+The mic's and the chat row's glyphs stay inline SVG, since no Material
+symbol the page loads draws them, and its field is its own combobox rather
+than a `UiSearchField`.
 The Visual panel's buttons (its presets and map sources, HUD, Sonar,
 Detection, 3D, Clean UI, Celestial, Bloom, Sharpen and Reset to default) are
 ghost `UiButton`s. HUD, Sonar, 3D, Celestial, Bloom and Sharpen are
@@ -187,8 +186,8 @@ Ask GEV are plain buttons; so are the camera preview's bigger-view and More
 info buttons and the nearby lists' rows (`SpotConditions`, which the
 context view shows too). Their glyphs are `UiIcon`s with `:size="null"`,
 so entity-card.css and spot-conditions.css still size them.
-Ask GEV's chat bubble
-stays inline SVG, since no Material symbol the page loads draws it.
+Ask GEV's chat bubble stays inline SVG, since no Material symbol the page
+loads draws it.
 The command dock holds only the voice control, whose buttons are its own.
 The Context panel's buttons (its two tabs, Contacts, the
 cockpit entry and SEARCH NEARBY SITES, beside the header's search and
@@ -208,8 +207,7 @@ Search and the options are pressed toggles; the options' pressed class is
 while a query is typed. The Filter button opens a disclosure and carries
 `aria-expanded`, not `aria-pressed`. Every glyph its own template draws is
 a `UiIcon` with `:size="null"`, so `layer-finder.css` still sizes them;
-the search field's
-magnifier is `UiSearchField`'s own span.
+the search field's magnifier is `UiSearchField`'s own span.
 The Space Missions panel's buttons (a mission's roster row, FOCUS,
 REPLAY ASCENT, the replay's pause, PREV, NEXT and SHOW ALL / DESELECT),
 the Contacts panel's (PREV, FOCUS, NEXT and a contact's row), the Radio
@@ -221,10 +219,9 @@ FM and ADS-B are pressed toggles with `active`; PLAY and Locate keep
 their own `active` class without `aria-pressed`, since their words say
 what they will do or have done. The chip's bolt is a `UiIcon` with
 `:size="null"`, so provider-settings.css still sizes it.
-The card's FM
-frequency stays a native number field, which the kit has no control for,
-and the replay's pause, the roster's chevron and the compass arrows are
-text characters, not Material symbols.
+The card's FM frequency stays a native number field, which the kit has no
+control for, and the replay's pause, the roster's chevron and the compass
+arrows are text characters, not Material symbols.
 Utilities' Draw and Import are on the kit. Draw (a pressed toggle with
 `active`), Clear and Import are ghost `UiButton`s, their glyphs `UiIcon`s
 with `pp-icon` and `:size="null"`. Draw's five colour swatches, in the
@@ -249,11 +246,10 @@ while its owner has a state for it; the tabs keep `role="tab"` and
 `aria-selected`. DISMISS is a text button, not a cross, so it is not a
 `UiCloseButton`. The Settings and tab glyphs are `UiIcon`s with
 `:size="null"`, so voice-cost.css and voice-card.css still size them.
-The chat bubble,
-globe, attach, send and stop, expand and Back glyphs stay inline SVG,
-since no Material symbol the page loads draws them the same, and the
-message box, file picker and inactivity minutes stay native fields, which
-the kit has none of. The voice modules build no controls in script.
+The chat bubble, globe, attach, send and stop, expand and Back glyphs stay
+inline SVG, since no Material symbol the page loads draws them the same, and
+the message box, file picker and inactivity minutes stay native fields,
+which the kit has none of. The voice modules build no controls in script.
 The small surfaces' buttons are ghost `UiButton`s: the locale picker's
 button, the phone tab bar's tabs, the globe actions' Clear, Share, Reset
 and north-up compass, the imagery divider's handle, the scene sharing
@@ -271,11 +267,11 @@ building them in script; the Omnibar's one other `material-symbols-outlined`
 is a stylesheet selector, and the layer disclosure only names a button in a
 comment.
 The Street Level photo viewer of KartaView and Panoramax (the photo, the
-panorama canvas and the ‹ › buttons) is `StreetLevelPhotoViewer`, drawn
-from what the photo viewer presents rather than built in script. Its ‹ and
-› are ghost `UiButton`s, not pressed toggles, whose glyphs are text
-characters; the viewer builds no element, and the street-level layer it
-belongs to needs no Vue.
+panorama canvas and the ‹ › buttons) is `StreetLevelPhotoViewer`, drawn from
+what the photo viewer presents rather than built in script. Its ‹ and › are
+ghost `UiButton`s, not pressed toggles, whose glyphs are text characters;
+the viewer builds no element, and the street-level layer it belongs to needs
+no Vue.
 The notice the God's Eye View panel page shows when it loses its
 3D graphics (`#status`, in `src/app/globePanelRuntime.js`) stays built in
 script: that script is sent to the host as source text and runs in the
@@ -322,16 +318,15 @@ empty rows stay a paragraph and table cells.
 no tip unless the site passes a `title`; attributes and classes pass through,
 so each site keeps its id, feature class and look. Every close, dismiss and
 clear button in the views that draws a cross is one
-(`src/ui/kit/viewControls.test.mjs` pins it,
-for a bare × or one in a span) except Story Explore's two search clears,
-whose SVG cross is neither of its glyphs, and an imported file's
-Remove, one of the row's icon `UiButton`s (show or hide, fly to, remove)
-that draw the icon the file import names for each. The Story context
-sheet's Close is a text button, a plain `UiButton`. Street Level's and the
-space mission's (its deselect and the replay's Cancel) keep `bare`, since
-their skins set their own padding and border, and so does the credits
-list's. The Quebec CCTV overlay's close is one too, and so is the Omnibar
-guide's, which keeps its feature class and tip.
+(`src/ui/kit/viewControls.test.mjs` pins it, for a bare × or one in a span)
+except Story Explore's two search clears, whose SVG cross is neither of its
+glyphs, and an imported file's Remove, one of the row's icon `UiButton`s
+(show or hide, fly to, remove) that draw the icon the file import names for
+each. The Story context sheet's Close is a text button, a plain `UiButton`.
+Street Level's and the space mission's (its deselect and the replay's
+Cancel) keep `bare`, since their skins set their own padding and border, and
+so does the credits list's. The Quebec CCTV overlay's close is one too, and
+so is the Omnibar guide's, which keeps its feature class and tip.
 `UiSearchField` takes `v-model`, a required `label` (the input's
 accessible name), `placeholder` and `tag` (`div`, given `role="search"` by
 the site, or `label`); attributes and classes go to the frame, and
@@ -357,9 +352,8 @@ a refused change. Attributes and classes go to the label; `inputId` and
 Visual panel's Scope, sky and application toggles, the voice and chat
 preferences, the Data Library's filter and the welcome card's box are
 `UiCheckbox`es, and so are Story Explore's filter options, whose label
-keeps its `fopt` class. Its kit
-rule holds the centred row the checkbox-only labels drew, moved rather than
-copied.
+keeps its `fopt` class. Its kit rule holds the centred row the checkbox-only
+labels drew, moved rather than copied.
 `UiSwitch` is a `role="switch"` button whose `aria-checked` shows
 `modelValue` (`v-model`) or `checked`, and `label` is its accessible name.
 A click emits `update:modelValue` and `change` with the state asked for,
@@ -475,14 +469,15 @@ slot whenever its view is drawn.
    the owner publishes to, and user actions come back to the owner through
    the store, so the owner keeps every decision. Component text uses
    `t()`, which follows the locale as the view renders; the views carry no
-   `data-i18n*` markers, which `npm run i18n` rejects in a template. Shared builders become components first; the rail cards
-   and card blocks (`src/ui/rail/`) are components the panels mount
-   directly. Order: Scenes (done: `SceneOptions` and
-   `SceneShotList` over the `gev-scenes` store; the panel's buttons, status
-   line, progress bar and the runtime chip render the panel SceneControls
-   presents there, and the buttons and file chooser call its actions), Weather (done: the owner
-   renders `WeatherReadout` from the view it computes), Recent imagery
-   (done: `RecentImageryReadout` and its day cards, the same way),
+   `data-i18n*` markers, which `npm run i18n` rejects in a template. Shared
+   builders become components first; the rail cards and card blocks
+   (`src/ui/rail/`) are components the panels mount directly. Order: Scenes
+   (done: `SceneOptions` and `SceneShotList` over the `gev-scenes` store;
+   the panel's buttons, status line, progress bar and the runtime chip
+   render the panel SceneControls presents there, and the buttons and file
+   chooser call its actions), Weather (done: the owner renders
+   `WeatherReadout` from the view it computes), Recent imagery (done:
+   `RecentImageryReadout` and its day cards, the same way),
    Street level (done: `StreetLevelPanel` renders the `gev-street-level`
    store that `StreetLevelControls` publishes to; the controls keep their
    listeners, EXPAND, focus and resizing; `StreetLevelPhotoViewer`, beside
@@ -693,13 +688,13 @@ slot whenever its view is drawn.
    now requires the pattern for new UI. The page-level markup tests read
    `renderApplicationHtml()`, the real views rendered on the server, and new
    tests mount components. Many tests still read `.vue` sources: the kit's
-   control scans in `src/ui/kit/` (`viewControls` and `dialogs`) and markup checks such
-   as `contextTabKeyboard`, `geoFileImport` and `panelStorageDocs`. The
-   views translate with `t()` while rendering, and vue-i18n holds the
-   locale they read; the attribute translation pass is left for static page
-   markup (the loading screen and a host's own markup). An explicit API for
-   hosts to register panels and rail items is deferred until a host needs
-   one.
+   control scans in `src/ui/kit/` (`viewControls` and `dialogs`) and markup
+   checks such as `contextTabKeyboard`, `geoFileImport` and
+   `panelStorageDocs`. The views translate with `t()` while rendering, and
+   vue-i18n holds the locale they read; the attribute translation pass is
+   left for static page markup (the loading screen and a host's own markup).
+   An explicit API for hosts to register panels and rail items is deferred
+   until a host needs one.
 
 ## Page-root state classes
 

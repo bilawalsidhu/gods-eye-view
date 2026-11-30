@@ -736,11 +736,10 @@ export function createTracking({
       flightState._trailBodyCount,
     );
     if (!last) return [];
-    // Floor the head too: a grounded tracked contact's DR
-    // display height is the pre-datum default — the head ends on the floor
-    // under it, and is not drawn while that floor is unknown. The model
-    // envelope is measured against the FLOORED endpoint, which is the one
-    // actually drawn.
+    // Floor the head too: a grounded tracked contact's DR display height is the
+    // pre-datum default — the head ends on the floor under it, and is not drawn
+    // while that floor is unknown. The model envelope is measured against the
+    // FLOORED endpoint, which is the one actually drawn.
     // On the ground as at the time it is drawn, not as its newest report.
     const onGround = trailOnGroundAt(
       flightState._trailFixes,

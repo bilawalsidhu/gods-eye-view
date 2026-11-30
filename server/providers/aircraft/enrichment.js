@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { promises as fsp } from 'node:fs';
-import { readResponseJsonCapped } from '../common/http.js';
+import { discardBody, readResponseJsonCapped } from '../common/http.js';
 
 /** Route and aircraft lookups are a few hundred bytes; 1 MiB is a hard bound. */
 const ADSBDB_MAX_RESPONSE_BYTES = 1024 * 1024;
@@ -101,12 +101,14 @@ export function adsbdbProxy() {
               return data;
             }
             if (res.status === 404) {
+              await discardBody(res);
               store[key] = { at: Date.now(), data: null }; // known-missing — cache the miss
               dirty = true;
               return null;
             }
             // Any other status is temporary: it stays uncached and the request
             // answers 503, so the client retries after its cool-down.
+            await discardBody(res);
             throw new Error(`adsbdb HTTP ${res.status}`);
           } finally {
             inflight.delete(ik);

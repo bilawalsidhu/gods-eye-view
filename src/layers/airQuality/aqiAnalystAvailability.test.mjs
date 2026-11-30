@@ -3,9 +3,7 @@ import test from 'node:test';
 import { createAirQualityLayer } from './index.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
-import { recordFacts } from '../../data/entityContext.js';
 import { layerSnapshot } from '../../data/layerSnapshot.js';
-import { setLocale } from '../../i18n/index.js';
 
 const ALL = ['PM2.5', 'PM10', 'O3', 'NO2', 'SO2', 'CO'];
 const def = (id, extra = {}) => ({

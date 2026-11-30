@@ -32,7 +32,7 @@ belongs with its owner. There is one application per page.
 | `layerPanel.js` | Renderer-free layer rows, feed feedback, counts, focus-preserving chips and toggle listeners |
 | `mapSourceControls.js` | Map Source chips, source-state subscriptions and selection feedback; loading stays with the map controller |
 | `visualEffects.js` | Effect styles, crossfades, bloom and sharpen, defined on the renderer's effects port; no DOM |
-| `SpaceMissionsControls` | Connects the launches layer to the Space Missions panel and store (`src/ui/spaceMissionsControls.js`) |
+| `spaceMissionsControls.js` | Connects the launches layer to the Space Missions panel and store |
 
 **Shared control CSS.** Shared styles own ordinary control surfaces and
 interaction states; feature CSS owns surrounding layout and context-specific

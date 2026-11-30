@@ -22,10 +22,18 @@ const directionsServices = Object.freeze({
   input,
 });
 
-export function createApplicationDirections({ source }) {
+/**
+ * @param {object} options
+ * @param {object} [options.overlayHost] Where its cards go; the application's
+ *   world overlay by default.
+ */
+export function createApplicationDirections({
+  source,
+  overlayHost: host = overlayHost,
+}) {
   return createDirectionsLayer({
     services: directionsServices,
     source,
-    overlayHost,
+    overlayHost: host,
   });
 }

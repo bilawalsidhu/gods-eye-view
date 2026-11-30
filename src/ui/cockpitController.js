@@ -113,7 +113,6 @@ import { DEFAULT_RADAR_RANGE_NM, nextRadarRange } from '../cockpitRadar.js';
 import { VESSEL_BRIDGE_PITCH_DEG } from '../cockpitSubjects.js';
 import { stepLook } from '../cockpitLook.js';
 import { createCockpitSubjectCaller } from '../cockpitSubjectProviders.js';
-// Under reduced motion: look turns then jump.
 import { prefersReducedMotion } from '../reducedMotion.js';
 
 export class CockpitViewController {
