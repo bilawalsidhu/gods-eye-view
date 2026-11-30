@@ -1156,6 +1156,7 @@
   "src/layers/streetLevel/photoViewers.test.mjs",
   "src/layers/streetLevel/limiter.js",
   "src/data/lru.js",
+  "src/data/lru.test.mjs",
   "src/render/horizonCull.js",
   "src/render/horizonCull.test.mjs",
   "src/layers/streetLevel/imageSize.js",

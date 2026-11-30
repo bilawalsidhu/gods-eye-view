@@ -204,6 +204,8 @@ export function selectRocketMissionMarkerOverlayCohort(entries) {
  * @param {boolean} input.replayActive Whether replay owns the camera.
  * @param {boolean} input.ascending Whether the replay marker is on ascent.
  * @param {boolean} input.countdownActive Whether the T-minus hold is active.
+ * @param {boolean} [input.preCountdownActive=false] Whether the pre-countdown
+ *   hold is active.
  * @returns {'countdown'|'ascent'|'orbit'|null}
  */
 export function replayOverlayMode({

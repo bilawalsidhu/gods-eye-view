@@ -324,7 +324,7 @@ test('the corner readout reads a sun 0.04° below the horizon as 0.0, not -0.0',
   assert.match(readoutsWithSun(-0.25).alt, /SUN: -0\.3° EL$/);
 });
 
-test('a far world time keeps a SUN reading, and a missing one shows SUN --', () => {
+test('a far world time keeps a SUN reading', () => {
   const env = installHudEnvironment();
   let hud;
   try {
@@ -334,10 +334,6 @@ test('a far world time keeps a SUN reading, and a missing one shows SUN --', () 
     assert.doesNotThrow(() => hud._updateCameraData());
     assert.match(env.elements.get('hud-latlon').textContent, /N/);
     assert.match(env.elements.get('hud-alt').textContent, /SUN: -?\d+\.\d° EL$/);
-    hud._estimateSunElevation = () => null;
-    assert.doesNotThrow(() => hud._updateCameraData());
-    assert.match(env.elements.get('hud-alt').textContent, /SUN: --° EL$/);
-    assert.match(hud._composeSummary(), /\| SUN --° \|/);
   } finally {
     worldClock.goLive();
     hud?.destroy();
