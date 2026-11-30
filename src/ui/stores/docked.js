@@ -3,13 +3,13 @@ import { ref } from 'vue';
 
 // Docked: one live view kept on screen while other things are
 // inspected, bottom right, above the radio mini player. A camera's feed or a
-// street-level photo docks from its card's Dock button, a flight's cockpit
-// view from the small ⧉ on its card's top image.
+// street-level photo docks from its card's Dock button. Nothing else docks:
+// any other kind (a flight's cockpit view, which once could) is refused.
 // Docking another view replaces it; docking never pins (Pinned is its own
 // list, stores/pinned.js).
 
 /**
- * @typedef {{key: string, kind: 'camera'|'cockpit'|'street', title: string,
+ * @typedef {{key: string, kind: 'camera'|'street', title: string,
  *   identity: {layerId: string, id: string, label?: string, lat?: number, lon?: number}}} DockedItem
  */
 
@@ -19,8 +19,7 @@ export const useDockedStore = defineStore('docked', () => {
 
   /** Dock a view, replacing any docked one. */
   function dock(next) {
-    if (!next?.key || !['camera', 'cockpit', 'street'].includes(next.kind))
-      return;
+    if (!next?.key || !['camera', 'street'].includes(next.kind)) return;
     view.value = { ...next, identity: { ...next.identity } };
   }
   function close() {

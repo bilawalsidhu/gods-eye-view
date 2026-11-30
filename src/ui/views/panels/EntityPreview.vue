@@ -58,10 +58,9 @@ const cockpitFailed = ref(false);
 const hasPosition = computed(() => !props.positionWithheld && !card.value?.obscured && Number.isFinite(card.value?.lat) && Number.isFinite(card.value?.lon));
 const mapPosition = computed(() => mapsAllowed.value && hasPosition.value && onTileMap(card.value.lat));
 
-// A docked cockpit view is not shown on its card a second time.
 const docked = useDockedStore();
 const cockpitKnown = computed(
-  () => mapsAllowed.value && card.value?.kind === 'aircraft' && hasPosition.value && !cockpitFailed.value && !docked.isDocked(`cockpit:${card.value.key}`),
+  () => mapsAllowed.value && card.value?.kind === 'aircraft' && hasPosition.value && !cockpitFailed.value,
 );
 // A model shows for any item drawn with a fleet model (card.modelSubject)
 // whose bytes the set holds, or while the set is still loading; it is read
@@ -237,18 +236,6 @@ const tr3b = computed(() =>
 );
 const toggleTr3b = () => cockpitStore.act('toggleTr3b');
 
-// A flight's cockpit view docks from the button on its image. Docking
-// leaves the item's pin state unchanged.
-const dockable = computed(() => {
-  const current = card.value;
-  if (!current?.identity?.id) return null;
-  // A flight's cockpit view: while it shows, and while it is docked, so the
-  // button that undocks it does not go with the views' turns.
-  const key = `cockpit:${current.key}`;
-  if (heroKind.value === 'flight' && (activeFlightPreview.value === 'cockpit' || docked.isDocked(key))) return { key, kind: 'cockpit' };
-  return null;
-});
-const isDocked = computed(() => Boolean(dockable.value && docked.isDocked(dockable.value.key)));
 // A docked camera or photo shows in the dock only: its card has a slim
 // Docked bar instead of the same feed again, and Show here undocks it.
 const dockedHere = computed(() => ['camera', 'street'].includes(heroKind.value) && docked.isDocked(card.value?.key));
@@ -256,18 +243,6 @@ const dockedHere = computed(() => ['camera', 'street'].includes(heroKind.value) 
 // never live over a stalled or failed stream. Until the dock has shown its
 // feed, it is loading.
 const dockFeed = computed(() => docked.feedOf(card.value?.key) || { dot: 'loading', text: '' });
-function toggleDock() {
-  const current = card.value;
-  const target = dockable.value;
-  if (!current || !target) return;
-  docked.toggle({
-    ...target,
-    title: props.title || current.title,
-    // Its layer and id only: the dock reads the live record, so an item the
-    // feed has dropped reads as out of feed, not as where it was docked.
-    identity: { layerId: current.layerId, id: current.identity.id },
-  });
-}
 // Each turn starts with the current image or renderer frame. A view that
 // never draws hands over after HERO_READY_WAIT_MS.
 const drawn = reactive(new Set());
@@ -456,11 +431,8 @@ onBeforeUnmount(() => {
     <CloseUpMap v-else-if="heroKind === 'map'" :key="`map-${card.key}`" class="entity-hero__layer is-shown" :active="previewVisible" :lat="card.lat" :lon="card.lon" :icon="card.icon" :card="card" />
     <slot v-else name="placeholder" />
     <!-- Small icons in the top corner of the image, never in the button row. -->
-    <div v-if="tr3b || dockable" class="entity-hero__corner">
+    <div v-if="tr3b" class="entity-hero__corner">
       <UiButton v-if="tr3b" class="entity-hero__corner-button entity-hero__ufo" :pressed="!!tr3b.converted" pressed-class="is-on" :label="t('Reclassify the followed aircraft as TR-3B')" :title="tr3b.converted ? t('Restore real aircraft') : t('Reclassify as TR-3B')" @click="toggleTr3b">🛸</UiButton>
-      <UiButton v-if="dockable" class="entity-hero__corner-button entity-hero__dock" :pressed="isDocked" pressed-class="is-on" :label="t('Dock this view bottom right')" @click="toggleDock">
-        <UiIcon name="picture_in_picture_alt" :size="null" />
-      </UiButton>
     </div>
   </div>
   <slot />

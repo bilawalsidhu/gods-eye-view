@@ -10,20 +10,17 @@ import { useDockedCamera } from '../../dockedCamera.js';
 import { usePinnedStore } from '../../stores/pinned.js';
 import { savedPhotoCredit, streetPhotoCredit } from '../../streetPhotoCredit.js';
 import { cameraCredit } from '../../cameraCredit.js';
-import { ESRI_IMAGERY_CREDIT } from '../../../maps/attribution.js';
 import EntityMark from './EntityMark.vue';
-import { markKind } from '../../entityMark.js';
 import FeedDot from './FeedDot.vue';
 import PausedChip from './PausedChip.vue';
 import { placeStreetLevelViewer, returnStreetLevelViewerHome } from '../../streetLevelViewerPlacement.js';
-import FlightCockpitView from './FlightCockpitView.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 
 // One live view stays at the bottom right while Context inspects other items.
-// A camera's frame refreshes on its own interval; a flight's cockpit view
-// moves with the flight. ⤢ opens it again in Context; ✕ closes the dock.
+// A camera's frame refreshes on its own interval; a street-level photo is
+// the viewer itself. ⤢ opens it again in Context; ✕ closes the dock.
 const docked = useDockedStore();
 // Stowed while Context is the full-height column over the corner: hidden
 // and paused, live again once Context shrinks or folds.
@@ -76,8 +73,7 @@ onBeforeUnmount(() => clearInterval(timer));
 
 // Whether the docked view's layer is off. Docking is "keep this on screen":
 // a docked camera keeps its one feed, the only thing from that layer still
-// live (its pin shows the same, below). A cockpit view needs its layer's
-// live record, so it pauses on its last view.
+// live (its pin shows the same, below).
 const layerOff = computed(() => {
   void tick.value;
   return Boolean(view.value && cards.layerOff(view.value.identity.layerId));
@@ -107,40 +103,6 @@ const cameraTime = computed(() => {
   return stillTime.value?.src === still.value ? stillTime.value.label : '';
 });
 
-// A docked flight's live position, for its cockpit view. A read that misses
-// it (a feed refresh) keeps the last position, so the view is not torn down
-// and rebuilt; three misses in a row (about 6 s) and it is out of feed.
-const MISSES_OUT = 3;
-const craft = ref(null);
-const cockpitRendering = computed(() => !away.value && !layerOff.value);
-let misses = 0;
-watch(
-  [tick, () => view.value?.key, layerOff],
-  ([, key], [, wasKey]) => {
-    const current = view.value;
-    if (key !== wasKey) {
-      craft.value = null;
-      misses = 0;
-    }
-    if (current?.kind !== 'cockpit') {
-      craft.value = null;
-      return;
-    }
-    // Keep the renderer and its last picture while this layer is off.
-    if (layerOff.value || (away.value && key === wasKey)) return;
-    const found = cards.describe(current.identity);
-    if (Number.isFinite(found?.lat) && Number.isFinite(found?.lon)) {
-      misses = 0;
-      craft.value = found;
-    } else if (++misses >= MISSES_OUT) craft.value = null;
-  },
-  { immediate: true },
-);
-// The mark beside the docked view's name: a flight's sprite by its class,
-// read from its live card (the default airliner until that is read).
-const dockMark = computed(() => markKind(view.value?.identity?.layerId, craft.value));
-const cockpitFailed = ref(false);
-
 // Its buttons go with it, so focus moves to Context's body rather than
 // falling back to the page; while Context is folded its body is hidden, so
 // focus goes to Context's fold button.
@@ -166,7 +128,6 @@ const reopenFailed = ref(false);
 watch(
   () => view.value?.key,
   () => {
-    cockpitFailed.value = false;
     reopenFailed.value = false;
   },
 );
@@ -284,14 +245,14 @@ const streetCredit = computed(() => {
 });
 // Every docked picture is credited under it while it shows: a camera with
 // its provider and a partner feed's owner, as its card's source line has
-// them; a cockpit view with Esri's imagery credit.
+// them; a photo with its own.
 const credit = computed(() => {
   void tick.value;
   const current = view.value;
   if (current?.kind === 'street') return streetCredit.value;
   if (current?.kind === 'camera')
     return streamOn.value || still.value ? cameraCredit(cards.cameraDetails(current.identity.id), current.source) : '';
-  return current?.kind === 'cockpit' && craft.value && !cockpitFailed.value ? ESRI_IMAGERY_CREDIT : '';
+  return '';
 });
 // Before the slot goes, the photo leaves it; then it goes where it belongs.
 watch(
@@ -325,13 +286,12 @@ onBeforeUnmount(() => {
   void nextTick(placeStreetLevelViewer);
 });
 
-// A camera stays live with its layer off; a photo or a cockpit view pauses.
+// A camera stays live with its layer off; a photo pauses.
 const paused = computed(() => layerOff.value && view.value?.kind !== 'camera');
 const live = computed(() => {
   if (paused.value) return false;
   if (view.value?.kind === 'street') return streetOpen.value;
-  if (view.value?.kind === 'camera') return cameraFeed.value === 'live';
-  return Boolean(craft.value) && !cockpitFailed.value;
+  return view.value?.kind === 'camera' && cameraFeed.value === 'live';
 });
 // A camera says "live" only over a moving or freshly loaded picture: loading,
 // stalled, paused on its last frame, or a failed frame say so instead.
@@ -351,7 +311,6 @@ const dotState = computed(() => {
 const waitText = computed(() => {
   if (view.value?.kind === 'street') return paused.value ? pausedReason.value : t('Out of feed');
   if (paused.value) return t('Layer off');
-  if (view.value?.kind === 'cockpit') return cockpitFailed.value ? t('Cockpit view unavailable') : t('Out of feed');
   if (cameraFeed.value === 'loading') return t('Acquiring frame…');
   if (cameraFeed.value === 'failed') return t('Frame unavailable');
   return t('Out of feed');
@@ -376,7 +335,7 @@ watch(
   <section v-if="view" v-show="!stowed" class="docked-view" :data-kind="view.kind" :aria-label="t('Docked: {name}', { name: view.title })">
     <header class="docked-view__head">
       <FeedDot :state="dotState" />
-      <EntityMark :layer="view.identity.layerId" :kind="dockMark" :icon="view.kind === 'street' ? 'streetview' : view.kind === 'camera' ? 'videocam' : 'flight'" :size="15" />
+      <EntityMark :layer="view.identity.layerId" :icon="view.kind === 'street' ? 'streetview' : 'videocam'" :size="15" />
       <strong>{{ view.title }}</strong>
       <UiButton ref="openButton" :aria-label="t('Open {name} in Context', { name: view.title })" :title="t('Open in Context')" :disabled="streetLoading" @click="reopen">
         <UiIcon name="open_in_full" :size="null" />
@@ -396,18 +355,6 @@ watch(
         :src="streetStill"
         :alt="view.title"
         @error.self="onStreetStillError"
-      />
-      <FlightCockpitView
-        v-else-if="view.kind === 'cockpit' && craft && !cockpitFailed"
-        class="docked-view__cockpit"
-        :shown="cockpitRendering"
-        :active="cockpitRendering"
-        :lat="craft.lat"
-        :lon="craft.lon"
-        :altitude-m="craft.altitudeM"
-        :heading="craft.heading"
-        :speed-mps="craft.speedMps"
-        @failed="cockpitFailed = true"
       />
       <span v-else class="docked-view__wait">{{ waitText }}</span>
       <span v-if="view.kind === 'camera' && (streamOn || still) && !cameraPictured" class="docked-view__wait">{{ waitText }}</span>

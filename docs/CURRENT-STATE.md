@@ -1090,8 +1090,7 @@ opening camera, one it restores from last time (`openingCamera` in its UI
 state) and timed auto-hop steps open no card. Voice's `cctv-panel`, "cameras" and "cctv" open
 Context; old share links that carry the panel's state (code 3, `v`) still
 decode and are ignored. The Dock is a button on a camera's card (pressed
-while docked; pressing again undocks); a flight's cockpit view keeps its
-dock icon on the image, its row being full. Card, Camera tools, Pinned tab and mini player
+while docked; pressing again undocks). Card, Camera tools, Pinned tab and mini player
 buttons share one look, lifted from the retired panel: outlined rounded
 rectangles with uppercase mono labels, cyan when on, pressed or leading
 (`.gev-tool-button` and its `--gev-tool-*` tokens, `action-button.css`).
@@ -1213,9 +1212,10 @@ mission picked on the globe end the follow before moving the camera and
 release aircraft or satellite tracking.
 
 Docked (`src/ui/stores/docked.js`, `DockedView.vue`): a camera's feed or a
-flight's cockpit view stays on screen bottom right while other things are
-inspected, from a camera card's Dock button or the small dock icon on a
-flight's cockpit view. One view docks at a
+Street Level photo stays on screen bottom right while other things are
+inspected, from its card's Dock button. Flights do not dock for now: a
+flight's cockpit view stays in its card, and the store refuses any other
+kind. One view docks at a
 time; it sits directly above the radio mini player, ⤢ opens it again in
 Context and ✕ closes it. Docking never pins. The right rail stops above that
 corner and the corner buttons under it (`.context-corner` and
@@ -1231,12 +1231,11 @@ and gets its height back when the dock closes, and the whole column stays
 clear of the corner buttons and the HUD readouts, which never move. The docked item's own card
 shows a slim Docked bar with Show here, which moves the view from the dock
 back to its card. Use it to return to the same docked Street Level photo.
-A docked cockpit view leaves its card's views. A docked
+A docked
 camera keeps its one feed with Cameras off, the only thing from that layer
 still live; its pin shows the dock's latest frame with the live dot, while
 other pins and cards from that layer show Paused on their last frame and
-read nothing. A docked flight its feed has dropped for about 6 s says it is
-out of feed. ⤢ opens the card as a pin does while the layer is off, and
+read nothing. ⤢ opens the card as a pin does while the layer is off, and
 closes the dock only once the card is there; otherwise the dock stays and
 says so. Feed state reads the same everywhere (`FeedDot.vue`): green and
 pulsing while live (steady with reduced motion), amber while paused, red

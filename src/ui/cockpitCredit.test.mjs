@@ -85,10 +85,7 @@ test('in a hero with a preview switch the credit sits above the switch’s row, 
   assert.match(hero, /inset-inline:\s*\d+px/);
 });
 
-test('the dock credits the cockpit view under its picture and the phone keeps controls clear of its credit', () => {
-  const [, dock] =
-    rules(css, '.docked-view__cockpit .flight-cockpit__credit')[0] || [];
-  assert.match(dock || '', /display:\s*none/);
+test('the phone keeps the card controls clear of the cockpit credit', () => {
   const [, small] =
     rules(phone, '.entity-hero .flight-cockpit__credit')[0] || [];
   assert.ok(small, 'the phone rule');

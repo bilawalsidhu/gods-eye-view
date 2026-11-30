@@ -5603,10 +5603,10 @@ test('when its card cannot open, ⤢ keeps the dock and says so', async (t) => {
   const { $, cards, pinia } = fixture(t, [flightsOn([])]);
   const docked = useDockedStore(pinia);
   docked.dock({
-    key: 'cockpit:flights:gone1',
-    kind: 'cockpit',
+    key: 'cctv:gone1',
+    kind: 'camera',
     title: 'GONE1',
-    identity: { layerId: 'flights', id: 'gone1' },
+    identity: { layerId: 'cctv', id: 'gone1' },
   });
   cards.open = () => {};
   await nextTick();
@@ -5631,7 +5631,14 @@ test('a dock transfer on a phone keeps the dock until Context is shown', async (
   let revealAllowed = false;
   const { $, pinia } = fixture(
     t,
-    [flightsOn([flight('test01', 30.3, -97.7)])],
+    [
+      {
+        id: 'cctv',
+        name: 'Cameras',
+        enabled: true,
+        records: [{ id: 'cam1', name: 'Test camera', lat: 30.3, lon: -97.7 }],
+      },
+    ],
     {
       openPanel: () => {
         if (revealAllowed) body.dataset.mobileSheet = 'context';
@@ -5640,10 +5647,10 @@ test('a dock transfer on a phone keeps the dock until Context is shown', async (
   );
   const docked = useDockedStore(pinia);
   docked.dock({
-    key: 'flights:test01',
-    kind: 'cockpit',
-    title: 'TEST01',
-    identity: { layerId: 'flights', id: 'test01' },
+    key: 'cctv:cam1',
+    kind: 'camera',
+    title: 'Test camera',
+    identity: { layerId: 'cctv', id: 'cam1' },
   });
   await nextTick();
   $('.docked-view button[title="Open in Context"]').click();
@@ -5655,148 +5662,6 @@ test('a dock transfer on a phone keeps the dock until Context is shown', async (
   assert.equal(body.dataset.mobileSheet, 'context');
   assert.ok($('#entity-card'));
   assert.equal(docked.view, null);
-});
-
-test('a docked cockpit view holds through a short feed gap, then says it is out of feed', async (t) => {
-  const records = [flight('test01', 30.3, -97.7)];
-  const { $, pinia } = fixture(t, [flightsOn(records)], {
-    previews: STUB_PREVIEWS,
-  });
-  useDockedStore(pinia).dock({
-    key: 'cockpit:flights:test01',
-    kind: 'cockpit',
-    title: 'TEST01',
-    identity: { layerId: 'flights', id: 'test01' },
-  });
-  await nextTick();
-  assert.ok($('.docked-view .flight-cockpit'), 'the cockpit view shows');
-  assert.match($('.docked-view__tag').textContent, /live/);
-  // Esri's credit, under the picture while the view shows.
-  assert.match(
-    $('.docked-view__credit')?.textContent || '',
-    /^Powered by Esri — Source: Esri, Vantor/,
-  );
-  records.length = 0;
-  await new Promise((resolve) => setTimeout(resolve, 2100));
-  await nextTick();
-  assert.ok(
-    $('.docked-view .flight-cockpit'),
-    'one missed read keeps the view',
-  );
-  await new Promise((resolve) => setTimeout(resolve, 4200));
-  await nextTick();
-  assert.equal($('.docked-view .flight-cockpit'), null);
-  assert.match($('.docked-view__tag').textContent, /out of feed/);
-  assert.equal($('.docked-view__credit'), null, 'no picture, no credit');
-});
-
-test('turning Flights off keeps the existing docked cockpit picture and pauses its renderer', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval'] });
-  const records = [flight('test01', 30.3, -97.7)];
-  const layer = flightsOn(records);
-  const active = [];
-  const updated = [];
-  let destroyed = 0;
-  const cockpit = (host, pose, events) => {
-    const picture = host.appendChild(document.createElement('canvas'));
-    const draw = (at) => {
-      picture.dataset.latitude = String(at.lat);
-    };
-    draw(pose);
-    events.onReady();
-    return {
-      setActive: (value) => active.push(value),
-      update: (at) => {
-        updated.push(at);
-        draw(at);
-      },
-      destroy: () => {
-        destroyed++;
-        picture.remove();
-      },
-    };
-  };
-  const { $, pinia, notifyLayers } = fixture(t, [layer], {
-    previews: { ...STUB_PREVIEWS, cockpit },
-  });
-  const docked = useDockedStore(pinia);
-  docked.dock({
-    key: 'cockpit:flights:test01',
-    kind: 'cockpit',
-    title: 'TEST01',
-    identity: { layerId: 'flights', id: 'test01' },
-  });
-  await nextTick();
-  const picture = $('.docked-view .flight-cockpit canvas');
-  assert.ok(picture);
-  assert.equal(picture.dataset.latitude, '30.3');
-  assert.equal(active.at(-1), true);
-
-  layer.enabled = false;
-  records.length = 0;
-  notifyLayers({ type: 'visibility', layerId: 'flights', enabled: false });
-  await nextTick();
-  t.mock.timers.tick(8_000);
-  await nextTick();
-  assert.ok(
-    $('.docked-view .flight-cockpit canvas') === picture,
-    'the same picture remains mounted',
-  );
-  assert.equal(picture.dataset.latitude, '30.3');
-  assert.equal(active.at(-1), false);
-  assert.equal(updated.length, 0);
-  assert.equal(destroyed, 0);
-  assert.match($('.docked-view .paused-chip').textContent, /Paused/);
-  assert.match($('.docked-view__credit').textContent, /Esri/);
-
-  records.push(flight('test01', 30.4, -97.7));
-  layer.enabled = true;
-  notifyLayers({ type: 'visibility', layerId: 'flights', enabled: true });
-  await nextTick();
-  assert.ok($('.docked-view .flight-cockpit canvas') === picture);
-  assert.equal(active.at(-1), true);
-  assert.equal(picture.dataset.latitude, '30.4');
-  docked.close();
-  await nextTick();
-  assert.equal(destroyed, 1);
-});
-
-test('a docked cockpit view pauses while Cockpit, clean view or recording hides the corner, and runs again after', async (t) => {
-  const active = [];
-  const cockpitPreview = () => ({
-    setActive: (on) => active.push(on),
-    update() {},
-    destroy() {},
-  });
-  const records = [flight('test01', 30.3, -97.7)];
-  const { $, pinia } = fixture(t, [flightsOn(records)], {
-    previews: { ...STUB_PREVIEWS, cockpit: cockpitPreview },
-  });
-  const docked = useDockedStore(pinia);
-  docked.dock({
-    key: 'cockpit:flights:test01',
-    kind: 'cockpit',
-    title: 'TEST01',
-    identity: { layerId: 'flights', id: 'test01' },
-  });
-  await nextTick();
-  assert.ok($('.docked-view .flight-cockpit'));
-  assert.equal(active.at(-1), true, 'running while shown');
-  for (const mode of ['cockpit-mode', 'ui-clean-view', 'recording-mode']) {
-    t.after(() => document.body.classList.remove(mode));
-    document.body.classList.add(mode);
-    await turn();
-    await nextTick();
-    assert.equal(active.at(-1), false, `paused under ${mode}`);
-    assert.equal(
-      docked.feedOf('cockpit:flights:test01').text,
-      'Docked · paused',
-    );
-    document.body.classList.remove(mode);
-    await turn();
-    await nextTick();
-    assert.equal(active.at(-1), true, `running again after ${mode}`);
-  }
 });
 
 test("a camera's row of figures fills a missing city, field of view or range from facing, refresh, then provider, and More details never repeats it", async (t) => {
@@ -13061,7 +12926,7 @@ test('the overhead range slider belongs to Satellites alone and globe ignores it
   );
 });
 
-test('backgrounding pauses docked street playback and cockpit rendering', async (t) => {
+test('backgrounding pauses docked street playback', async (t) => {
   const priorHidden = Object.getOwnPropertyDescriptor(document, 'hidden');
   const setHidden = (hidden) => {
     Object.defineProperty(document, 'hidden', {
@@ -13076,31 +12941,17 @@ test('backgrounding pauses docked street playback and cockpit rendering', async 
     else delete document.hidden;
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  const active = [];
-  const { $, cards, pinia } = fixture(
-    t,
-    [
-      {
-        id: 'street-level',
-        name: 'Street Level',
-        enabled: true,
-        records: [
-          { id: 'mapillary:1', name: 'Congress Ave', lat: 30.27, lon: -97.74 },
-        ],
-        stats: { count: 1 },
-      },
-      flightsOn([flight('near01', 30.28, -97.74)]),
-    ],
+  const { $, cards, pinia } = fixture(t, [
     {
-      previews: {
-        cockpit: () => ({
-          setActive: (value) => active.push(value),
-          update() {},
-          destroy() {},
-        }),
-      },
+      id: 'street-level',
+      name: 'Street Level',
+      enabled: true,
+      records: [
+        { id: 'mapillary:1', name: 'Congress Ave', lat: 30.27, lon: -97.74 },
+      ],
+      stats: { count: 1 },
     },
-  );
+  ]);
   const streetLevel = useStreetLevelStore(pinia);
   const actions = [];
   streetLevel.act = (name) => actions.push(name);
@@ -13133,22 +12984,6 @@ test('backgrounding pauses docked street playback and cockpit rendering', async 
   setHidden(true);
   await nextTick();
   assert.ok(actions.includes('stopPlayback'), 'a hidden street sequence stops');
-  setHidden(false);
-  await nextTick();
-  docked.dock({
-    key: 'flights:near01',
-    kind: 'cockpit',
-    title: 'NEAR01',
-    identity: { layerId: 'flights', id: 'near01' },
-  });
-  await nextTick();
-  assert.equal(active.at(-1), true, 'the visible cockpit renders');
-  setHidden(true);
-  await nextTick();
-  assert.equal(active.at(-1), false, 'the background cockpit is inactive');
-  setHidden(false);
-  await nextTick();
-  assert.equal(active.at(-1), true, 'the cockpit resumes when visible');
 });
 
 test('the card store hears layer changes from a data manager that arrives after it connects, and Radio attaches', async (t) => {

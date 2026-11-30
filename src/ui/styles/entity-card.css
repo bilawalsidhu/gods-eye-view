@@ -3257,11 +3257,6 @@
   text-align: center;
 }
 
-/* The dock credits it under the picture instead (DockedView.vue), clear of
-   its feed tag. */
-.docked-view__cockpit .flight-cockpit__credit {
-  display: none;
-}
 .preview-hud--cockpit {
   opacity: 0.45;
 }
@@ -4359,8 +4354,7 @@
 }
 
 .docked-view__frame img,
-.docked-view__stream,
-.docked-view__cockpit {
+.docked-view__stream {
   position: absolute;
   inset: 0;
   width: 100%;

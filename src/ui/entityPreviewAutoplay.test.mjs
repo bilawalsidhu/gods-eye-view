@@ -734,3 +734,25 @@ test('the cockpit draws a paused still and follows new positions only while visi
   assert.equal(active, true);
   assert.equal(lat, 34);
 });
+
+// Flights do not dock for now: the cockpit view stays in the card, with no
+// dock control on its image.
+test('a flight card’s cockpit view has no Dock control', async () => {
+  const wrapper = mountPreview(flight());
+  try {
+    await wrapper.get('button[aria-label="Cockpit view"]').trigger('click');
+    await settle(wrapper);
+    assert.deepEqual(
+      shown(wrapper),
+      ['Cockpit view'],
+      'the view stays in the card',
+    );
+    assert.equal(wrapper.find('.entity-hero__dock').exists(), false);
+    assert.equal(
+      wrapper.find('[aria-label="Dock this view bottom right"]').exists(),
+      false,
+    );
+  } finally {
+    wrapper.unmount();
+  }
+});

@@ -62,3 +62,39 @@ test('a paused chip is announced with its reason', async (t) => {
   assert.match(chip.getAttribute('aria-label'), /Paused: .*Cameras off/);
   assert.match(chip.textContent, /Paused/);
 });
+
+// Only a camera's feed and a Street Level photo dock. A flight's cockpit
+// view no longer does, and a stale one handed to the dock is refused.
+test('a camera and a photo dock; a stale cockpit dock entry is ignored', () => {
+  const docked = useDockedStore(createPinia());
+  const stale = {
+    key: 'cockpit:flights:abc123',
+    kind: 'cockpit',
+    title: 'ABC123',
+    identity: { layerId: 'flights', id: 'abc123' },
+  };
+  docked.dock(stale);
+  assert.equal(docked.view, null, 'a cockpit view is not docked');
+  docked.toggle(stale);
+  assert.equal(docked.view, null, 'nor toggled in');
+  for (const view of [
+    {
+      key: 'cctv:cam1',
+      kind: 'camera',
+      title: 'Cam',
+      identity: { layerId: 'cctv', id: 'cam1' },
+    },
+    {
+      key: 'street-level:p1',
+      kind: 'street',
+      title: 'Main St',
+      identity: { layerId: 'street-level', id: 'p1' },
+    },
+  ]) {
+    docked.dock(view);
+    assert.equal(docked.view?.key, view.key, view.kind);
+  }
+  // A stale entry does not replace what is docked.
+  docked.dock(stale);
+  assert.equal(docked.view?.key, 'street-level:p1');
+});

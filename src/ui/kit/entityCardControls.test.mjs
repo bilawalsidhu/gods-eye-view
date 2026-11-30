@@ -38,9 +38,9 @@ test('the entity card hand-writes no button; each is a UiButton', () => {
   assert.equal(card.match(/<UiButton\b/g)?.length, 7);
   assert.equal(card.match(/<UiCloseButton\b/g)?.length, 1);
   // Show here (while docked), Photos, Route, 3D, Cockpit view, Map,
-  // Play/Pause, a satellite's Play/Pause, a place's Street View photo, TR-3B
-  // and Dock.
-  assert.equal(preview.match(/<UiButton\b/g)?.length, 11);
+  // Play/Pause, a satellite's Play/Pause, a place's Street View photo and
+  // TR-3B. A flight's view does not dock.
+  assert.equal(preview.match(/<UiButton\b/g)?.length, 10);
   // A camera's bigger view; its popup closes with a UiCloseButton. There is
   // no More info: a camera's details are on its card.
   assert.equal(camera.match(/<UiButton\b/g)?.length, 1);
@@ -79,9 +79,9 @@ test('the entity card hand-writes no Material glyph; each is a UiIcon', () => {
     // The hero glyph, Find it, the warning, the cockpit entry, Follow, Fly
     // to, Pin, Dock, the route's plane and the route note.
     [card, 10],
-    // Show here, the preview switch's four glyphs, Play/Pause, a
-    // satellite's Play/Pause and Dock.
-    [preview, 8],
+    // Show here, the preview switch's four glyphs, Play/Pause and a
+    // satellite's Play/Pause.
+    [preview, 7],
     // Bigger view and the popup's camera.
     [camera, 2],
     // The Conditions here, hazard and alert headings and their rows; there
