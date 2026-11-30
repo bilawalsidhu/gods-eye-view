@@ -176,13 +176,29 @@ test('ADSBDB unexpected failures hide details', async () => {
 });
 
 test('ADSBDB retains validation and missing-aircraft semantics', async () => {
-  const app = fixture('adsbdbProxy');
+  const app = fixture('adsbdbProxy', { fetch: async () => new Response('', { status: 404 }) });
   assert.equal((await app.request('/route/!')).status, 400);
   assert.equal((await app.request('/type/nope')).status, 400);
   assert.equal((await app.request('/unknown')).status, 404);
   const absent = await app.request('/type/abcdef');
   assert.equal(absent.status, 200);
   assert.deepEqual(JSON.parse(absent.body), { found: false });
+});
+
+test('ADSBDB answers 503 for a temporary upstream failure, so the client retries', async () => {
+  const failures = [
+    {}, // the fixture's default fetch throws: a network error
+    { fetch: async () => new Response('', { status: 503 }) },
+    { fetch: async () => new Response('', { status: 429 }) },
+  ];
+  for (const overrides of failures) {
+    const app = fixture('adsbdbProxy', overrides);
+    for (const url of ['/type/abcdef', '/route/BAW117']) {
+      const res = await app.request(url);
+      assert.equal(res.status, 503);
+      assert.deepEqual(JSON.parse(res.body), { error: 'adsbdb unavailable' });
+    }
+  }
 });
 
 for (const preview of [false, true]) {
