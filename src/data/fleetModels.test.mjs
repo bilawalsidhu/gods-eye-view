@@ -599,6 +599,42 @@ test('transit specs: rail category and mode, then route type, then mode, then th
   assert.equal(transitModelSpec(set, { mode: 'ferry' }).tinted, false);
 });
 
+test('a train without a listed category draws its mode’s train, never the road default', () => {
+  for (const railCategory of [null, undefined, '', 'suburban']) {
+    for (const [railMode, model] of [
+      ['rail', 'commuter_emu'],
+      ['metro', 'metro'],
+      ['tram', 'tram'],
+      // A mode the Rail layer does not name is still plain rail.
+      ['bus', 'commuter_emu'],
+    ])
+      assert.equal(
+        resolveTransit(types, { railCategory, railMode }).model,
+        model,
+        `${railCategory}/${railMode}`,
+      );
+  }
+  assert.deepEqual(
+    resolveTransit(types, { railCategory: null, railMode: 'rail' }),
+    {
+      model: 'commuter_emu',
+      length: types.transit.modes.rail[1],
+    },
+  );
+  assert.equal(
+    transitModelSpec(set, { railCategory: null, railMode: 'metro' }).model,
+    'metro',
+  );
+  // A listed category still picks its own model.
+  assert.equal(
+    resolveTransit(types, { railCategory: 'national', railMode: 'rail' }).model,
+    'intercity',
+  );
+  // A Transit vehicle (no rail mode) keeps the Transit fallbacks.
+  assert.equal(resolveTransit(types, {}).model, types.transit.default[0]);
+  assert.equal(resolveTransit(types, { mode: 'bus' }).model, 'city_bus');
+});
+
 test('a model missing from the catalog falls back to the default of its kind', () => {
   const thin = {
     catalog: { ...catalog },

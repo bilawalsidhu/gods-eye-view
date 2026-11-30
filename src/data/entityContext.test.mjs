@@ -1322,6 +1322,34 @@ test('a card shows the photo its layer looked up: the tracked airliner, the sele
   );
 });
 
+test('a train naming no category or mode picks its model as plain rail', () => {
+  const trains = manager({
+    rail: {
+      name: 'Rail',
+      records: [
+        { id: 'rail:feed:T1', lat: 59.9, lon: 10.7, category: null },
+        {
+          id: 'rail:feed:M1',
+          lat: 59.91,
+          lon: 10.71,
+          category: 'transit',
+          mode: 'metro',
+        },
+      ],
+    },
+  });
+  assert.deepEqual(
+    describeEntity(trains, { layerId: 'rail', id: 'rail:feed:T1' })
+      .modelSubject,
+    { fleet: 'transit', railCategory: null, railMode: 'rail' },
+  );
+  assert.deepEqual(
+    describeEntity(trains, { layerId: 'rail', id: 'rail:feed:M1' })
+      .modelSubject,
+    { fleet: 'transit', railCategory: 'transit', railMode: 'metro' },
+  );
+});
+
 test('Nearby reads one enabled layer, nearest first, with a count of what is in range', () => {
   const here = { lat: 30, lon: -97 };
   const layers = manager({

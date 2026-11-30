@@ -843,7 +843,8 @@ export function createRendering({ state, services, parts }) {
     const model = set
       ? resolveTransit(set.types, {
           railCategory: entry.category,
-          railMode: entry.railMode,
+          // A train naming no mode is still a train, never the Transit bus.
+          railMode: entry.railMode || 'rail',
         })
       : null;
     const view =
@@ -1090,7 +1091,7 @@ export function createRendering({ state, services, parts }) {
       item.specKey = specKey;
       item.spec = transitModelSpec(set, {
         railCategory: entry.category,
-        railMode: entry.railMode,
+        railMode: entry.railMode || 'rail',
       });
       item.tint =
         RAIL_CATEGORY_COLORS[entry.category] || RAIL_CATEGORY_COLORS.local;
