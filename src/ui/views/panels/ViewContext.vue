@@ -145,6 +145,7 @@ const cameraText = computed(() => {
 const INCIDENT_SCENES = new Set(['bhote-koshi-2026', 'bhote-koshi-locator']);
 const TILE_ICONS = {
   cctv: 'videocam',
+  radio: 'radio',
   traffic: 'traffic',
   ...FIELD_ICONS,
   'weather-radar': 'radar',
@@ -580,29 +581,39 @@ const weatherNow = computed(() => {
     weatherCredit: now.source === 'open-meteo',
   };
 });
-// Display-only counts from the server cache.
+const PRIORITY_COUNT_LAYERS = ['flights', 'satellites', 'cctv'];
+// Reuse existing counts without starting feeds for layers that are off.
 const countTiles = computed(() => {
+  if (anyOn.value) return [];
   const now = inspectorNow.value;
-  const available = new Set(store.inspectorRows.filter((row) => row.stats?.sourceUnavailable !== true).map((row) => row.id));
-  return COUNT_TILE_LAYERS.map((layer) => ({ layer, known: counts.state.counts[layer.id] }))
-    .filter(({ layer, known }) => available.has(layer.id) && known?.count > 0)
-    .map(({ layer, known }) => {
-      const age = Number.isFinite(known.at) ? Math.max(0, now - known.at) : null;
-      return {
-        id: layer.id,
-        icon: layer.icon,
-        name: t(layer.label),
-        hint: layer.hint ? t(layer.hint) : '',
-        count: formatNumber(known.count),
-        age: age === null ? '' : contextAgeText(age),
-      };
+  const tiles = new Map();
+  for (const row of store.inspectorRows) {
+    const { id, stats } = row;
+    if (row.showInTogglePanel === false || id === 'directions' || stats?.sourceUnavailable) continue;
+    const known = counts.state.counts[id];
+    const count = known?.count ?? stats?.count;
+    if (!Number.isFinite(count) || count <= 0) continue;
+    const metadata = COUNT_TILE_LAYERS.find((layer) => layer.id === id);
+    const stamp = known ? known.at : stats?.lastUpdate;
+    const at = Number.isFinite(stamp) ? stamp : null;
+    tiles.set(id, {
+      id,
+      icon: metadata?.icon ?? tileIcon(id),
+      name: metadata ? t(metadata.label) : shownLayerName(row.name, id),
+      hint: known && metadata?.hint ? t(metadata.hint) : '',
+      count: formatNumber(count),
+      at,
+      age: at === null ? '' : contextAgeText(Math.max(0, now - at)),
+      worldwide: Boolean(known),
     });
+  }
+  const priority = PRIORITY_COUNT_LAYERS.map((id) => tiles.get(id)).filter(Boolean);
+  const rest = [...tiles.values()]
+    .filter(({ id }) => !PRIORITY_COUNT_LAYERS.includes(id))
+    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  return [...priority, ...rest].slice(0, 6);
 });
-// At globe with every layer off: worldwide counts only, each with its age.
-// A count read from one view's window never stands in for the world's.
-const countSections = computed(() => [
-  { heading: t('Worldwide, last known'), tiles: countTiles.value },
-].filter(({ tiles }) => tiles.length));
+const hasLoadedCounts = computed(() => countTiles.value.some((tile) => !tile.worldwide));
 const cameraTick = ref(0);
 watch([view, tick], () => cameraTick.value++);
 // A day's length in the page's own units: "10h 32m" on the tile, "45m"
@@ -689,16 +700,16 @@ function openSuggested() {
 
     <template v-if="!anyOn">
       <p v-if="contextNeedle" class="view-context__empty" role="status">{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</p>
-      <template v-for="section in countSections" :key="section.heading">
-        <h4 class="view-context__label">{{ section.heading }}</h4>
+      <template v-if="countTiles.length">
+        <h4 class="view-context__label">{{ hasLoadedCounts ? t('Layers') : t('Worldwide, last known') }}</h4>
         <div class="view-context__tiles view-context__tiles--counts">
-          <div v-for="tile in section.tiles" :key="tile.id" class="view-context__tile" :data-layer="tile.id" :title="[tile.hint, tile.age && t('Last known {age}', { age: tile.age })].filter(Boolean).join(' · ') || undefined">
+          <div v-for="tile in countTiles" :key="tile.id" class="view-context__tile" :data-layer="tile.id" :title="[tile.hint, tile.age && t('Last known {age}', { age: tile.age })].filter(Boolean).join(' · ') || undefined">
             <span class="view-context__tile-name">
               <UiIcon :name="tile.icon" :size="null" />
               <span>{{ tile.name }}</span>
             </span>
             <strong>{{ tile.count }}</strong>
-            <small v-if="tile.age" class="view-context__tile-age">{{ tile.age }}</small>
+            <small v-if="hasLoadedCounts || tile.age" class="view-context__tile-age">{{ [hasLoadedCounts && (tile.worldwide ? t('Worldwide') : scopeLabel('loaded')), tile.age].filter(Boolean).join(' · ') }}</small>
           </div>
         </div>
       </template>

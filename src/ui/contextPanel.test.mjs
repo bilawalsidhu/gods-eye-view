@@ -7023,7 +7023,80 @@ test('with nothing on, display-only tiles show what free layers would show, worl
   );
 });
 
-test('turning layers off lists worldwide counts only, never a count read from one view', async (t) => {
+test('empty Context prioritizes core counts and fills six slots with positive cached counts', async (t) => {
+  const now = Date.now();
+  const cached = (id, name, count, age = 0) => ({
+    id,
+    name,
+    enabled: false,
+    stats: { count, lastUpdate: now - age },
+  });
+  const radio = cached('radio', 'Radio', 750);
+  const { $, cards, notifyLayers } = fixture(
+    t,
+    [
+      cached('lib-older', 'Older source', 12, 5_000),
+      radio,
+      cached('military', 'Military Flights', 265, 1_000),
+      cached('cctv', 'Cameras', 7350, 60_000),
+      cached('lib-newer', 'Newer source', 7, 3_000),
+      cached('flights', 'Live Flights', 900, 60_000),
+      cached('satellites', 'Satellites', 1200, 60_000),
+      cached('local-firms', 'Active Fires', 0),
+      {
+        ...cached('lib-hidden', 'Hidden source', 99),
+        showInTogglePanel: false,
+      },
+    ],
+    {
+      fetchImpl: async (url) =>
+        String(url).includes('/api/layer-counts')
+          ? Response.json({
+              now,
+              counts: [{ layerId: 'flights', count: 8000, at: now }],
+            })
+          : new Response('', { status: 503 }),
+    },
+  );
+  cards.setView({ center: { lat: 0, lon: 0 }, heightM: 20_000_000 });
+  await settleInspectorIndex();
+  await turn();
+  await nextTick();
+  const selector = '.view-context__tiles--counts [data-layer]';
+  const ids = () =>
+    [...document.querySelectorAll(selector)].map((tile) => tile.dataset.layer);
+  assert.deepEqual(ids(), [
+    'flights',
+    'satellites',
+    'cctv',
+    'radio',
+    'military',
+    'lib-newer',
+  ]);
+  assert.match(
+    $(selector + '[data-layer="flights"]').textContent,
+    /8,000.*Worldwide/,
+  );
+  assert.match($(selector + '[data-layer="radio"]').textContent, /750.*Loaded/);
+  assert.match(
+    $(selector + '[data-layer="military"]').textContent,
+    /265.*Loaded/,
+  );
+
+  radio.stats.count = 0;
+  notifyLayers();
+  await settleInspectorIndex();
+  assert.deepEqual(ids(), [
+    'flights',
+    'satellites',
+    'cctv',
+    'military',
+    'lib-newer',
+    'lib-older',
+  ]);
+});
+
+test('turning layers off with no retained counts never reuses prior view counts', async (t) => {
   const flights = flightsOn([flight('near01', 30.28, -97.74)], {
     coverage: '250nm regional fallback',
   });

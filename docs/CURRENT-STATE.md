@@ -1434,9 +1434,13 @@ the fleet set loaded at startup, so opening a card fetches no model.
 
 ### Nothing-on count tiles
 
-With no layer on, Context's "Worldwide, last known" tiles count eligible
-records in this server's provider caches. The client can load fewer records
-when a layer is enabled. The tiles count positioned aircraft in the OpenSky
+With no layer on, Context shows up to six positive cached layer counts. Flights,
+Satellites and Cameras take the first slots when available, then the most recent
+counts fill the remaining slots. Context uses a provider-wide count when available
+and marks a count retained by the layer as "Loaded". These tiles read existing
+counts and do not start feeds. A cleared layer contributes no loaded count.
+
+Provider caches count positioned aircraft in the OpenSky
 response cache (Live Flights), records in the CelesTrak core-group TLE caches
 (unique satellite IDs, dated by the oldest contributing group), the CCTV
 catalog once it has been built, the live AIS store (ships seen recently, not
