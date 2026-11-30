@@ -8,9 +8,13 @@ permissions:
 
 jobs:
   probe:
-    name: Video check probe
+    name: Video check probe (${{ matrix.renderer }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        renderer: [before, after]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -20,9 +24,8 @@ jobs:
           node-version: 24.22.2
           cache: npm
       - run: npm ci
-      - name: Probe, idle
-        continue-on-error: true
-        run: PROBE_RUNS=30 PROBE_LOAD=0 node scripts/qa-video-probe.mjs
+      - if: matrix.renderer == 'before'
+        run: cp scripts/probe-before-imageryFrames.js src/render/cesium/imageryFrames.js
       - name: Probe, loaded
         continue-on-error: true
-        run: PROBE_RUNS=30 PROBE_LOAD=4 node scripts/qa-video-probe.mjs
+        run: PROBE_RUNS=120 PROBE_LOAD=6 node scripts/qa-video-probe.mjs
