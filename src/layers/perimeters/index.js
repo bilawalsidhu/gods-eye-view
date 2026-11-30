@@ -108,10 +108,11 @@ const INCIWEB_INDEX_TTL_MS = 6 * 3600000;
  *   `discoveredTime`, `updatedTime`, …). A fire without an id or anchor is
  *   dropped. A fire may have no pieces: it keeps its card and legend count.
  *   Optional `analystPoint` (`{lon, lat}` degrees): where an analyst query
- *   over an area (a region, a resolved or drawn area, an annotation) places
- *   the fire, for a source whose `anchor` follows the camera. Distance
- *   scopes (in view, a radius), the card, Context and Nearby use the anchor,
- *   where the fire is drawn; so does an area query without a valid point.
+ *   over a fixed scope (a region, a resolved or drawn area, an annotation, a
+ *   radius around a given place) places the fire, for a source whose
+ *   `anchor` follows the camera. In view and around the pointer, the card,
+ *   Context and Nearby use the anchor, where the fire is drawn; so does a
+ *   fixed scope without a valid point.
  * - `pieces`: `fireId` (a listed fire's id; any other piece is dropped),
  *   `born` (epoch ms or null; the piece's colour), `polygons` (each
  *   `[outer, ...holes]`, rings of `[lon, lat]`) and `outline` (lines of

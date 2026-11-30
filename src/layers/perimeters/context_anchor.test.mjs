@@ -110,6 +110,30 @@ test('an analyst area count does not change with the camera', async () => {
   h.layer.destroy();
 });
 
+test('a radius around a given place does not change with the camera', async () => {
+  let part = 'west';
+  const h = harness(() => ridge(part));
+  const engine = engineOver(h.layer);
+  // A place 2 km from the fixed point, 11 km from the east anchor.
+  const nearWest = async () =>
+    (
+      await engine.query({
+        layers: ['fire-perimeters'],
+        scope: {
+          kind: 'radius',
+          km: 5,
+          center: { lon: WEST.lon - 0.02, lat: WEST.lat },
+        },
+      })
+    ).count;
+  await h.layer.update();
+  assert.equal(await nearWest(), 1);
+  part = 'east';
+  await h.layer.update();
+  assert.equal(await nearWest(), 1, 'same hour, other view');
+  h.layer.destroy();
+});
+
 test('without an analyst point a fire counts at its card anchor', async () => {
   let part = 'west';
   const h = harness(() => ridge(part, { analystPoint: null }));

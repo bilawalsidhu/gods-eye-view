@@ -63,7 +63,7 @@ test('analyst_query: "how many flights around here" becomes a radius at the poin
     { layers: ['flights'], scope: { kind: 'pointer' } },
     { pointer: ground },
   );
-  assert.deepEqual(out.args.scope, { kind: 'radius', center: { lat: 30.27, lon: -97.74 }, km: 8 });
+  assert.deepEqual(out.args.scope, { kind: 'radius', center: { lat: 30.27, lon: -97.74 }, km: 8, fromPointer: true });
   const explicit = resolveDeicticArgs('analyst_query', { scope: { kind: 'pointer', km: 100 } }, { pointer: ground });
   assert.equal(explicit.args.scope.km, 100, 'an explicit radius wins');
   assert.match(resolveDeicticArgs('analyst_query', { scope: { kind: 'pointer' } }, {}).error, /Nothing is under/);

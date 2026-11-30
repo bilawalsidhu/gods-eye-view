@@ -1022,7 +1022,7 @@ test("a field of another queried layer is not checked against this layer's sourc
   assert.deepEqual(result.items.map((item) => item.id), ['hot']);
 });
 
-test('an area scope places a record at its area point, a distance scope where it is drawn', async () => {
+test('a fixed scope places a record at its area point; in view and around the pointer, where it is drawn', async () => {
   // Drawn at (0, 1); its area point is (0, 0), 111 km west.
   const engine = createAnalystEngine({
     getRecords: () => [{ id: 'a', lat: 0, lon: 1, areaLat: 0, areaLon: 0 }],
@@ -1032,7 +1032,12 @@ test('an area scope places a record at its area point, a distance scope where it
   const count = async (spec) => (await engine.query({ layers: ['fire-perimeters'], ...spec })).count;
   assert.equal(await count({ scope: { kind: 'region', name: 'Box' } }), 1);
   assert.equal(await count({}), 1, 'in view: where it is drawn');
-  assert.equal(await count({ scope: { kind: 'radius', km: 5, center: { lat: 0, lon: 0 } } }), 0);
+  // Around a given place the area point counts; around the pointer, the drawn one.
+  assert.equal(await count({ scope: { kind: 'radius', km: 5, center: { lat: 0, lon: 0 } } }), 1);
+  assert.equal(await count({ scope: { kind: 'radius', km: 5, center: { lat: 0, lon: 0 }, fromPointer: true } }), 0);
+  assert.equal(await count({ scope: { kind: 'radius', km: 5, center: { lat: 0, lon: 1 }, fromPointer: true } }), 1);
+  const sorted = await engine.query({ layers: ['fire-perimeters'], scope: { kind: 'radius', km: 5, center: { lat: 0, lon: 0 } }, sortBy: 'distance' });
+  assert.equal(sorted.items[0].distanceKm, 0, 'distance to the point the radius measured');
   // A follow-up applies its own scope's rule to the remembered rows.
   await engine.query({ layers: ['fire-perimeters'], scope: { kind: 'anywhere' } });
   assert.equal(await count({ followUp: true, scope: { kind: 'view' } }), 1);

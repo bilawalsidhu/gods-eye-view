@@ -18,7 +18,7 @@
  *
  * Providers (injected — keeps the engine pure and node-testable):
  *   getRecords(layerKey) → Array<record>            (layer accessor snapshot;
- *     a record may carry `areaLat`/`areaLon`, where an area scope places it)
+ *     a record may carry `areaLat`/`areaLon`, where a fixed scope places it)
  *   getRecordFields?(layerKey) → string[]|null      (fields the layer's source
  *     carries; null: every manifest field. Others answer FIELD_UNAVAILABLE)
  *   resolveRegionRing(name, {signal}?) → Promise<{name, geometry|ring, prepared?, source?}
@@ -1035,24 +1035,34 @@ export function createAnalystEngine(providers) {
       scopeLabel = 'in view';
       scopeDetail = `within ${Math.round(view.viewRadiusKm)} km of the view centre`;
     }
-    // An area places a record at its own area point when it has one; a
-    // distance scope measures from where the record is drawn.
+    // A fixed scope (an area, or a radius around a given centre) places a
+    // record at its own area point when it has one; in view and around the
+    // pointer a record is measured where it is drawn.
+    const aroundPlace =
+      scope.kind === 'radius' && Boolean(scope.center) && !scope.fromPointer;
+    const placed =
+      resolvedScope?.prepared || aroundPlace
+        ? (row) =>
+            Number.isFinite(row.areaLat) && Number.isFinite(row.areaLon)
+              ? { lat: row.areaLat, lon: row.areaLon }
+              : row
+        : (row) => row;
     const inScope = resolvedScope?.prepared
-      ? (row) =>
-          Number.isFinite(row.areaLat) && Number.isFinite(row.areaLon)
-            ? pointInPreparedArea(
-                resolvedScope.prepared,
-                row.areaLat,
-                row.areaLon,
-              )
-            : pointInPreparedArea(resolvedScope.prepared, row.lat, row.lon)
+      ? (row) => {
+          const at = placed(row);
+          return pointInPreparedArea(resolvedScope.prepared, at.lat, at.lon);
+        }
       : (scope.kind === 'radius' || scope.kind === 'view') &&
           resolvedScope?.center &&
           Number.isFinite(resolvedScope.km)
-        ? (row) =>
-            Number.isFinite(row.lat) &&
-            Number.isFinite(row.lon) &&
-            greatCircleKm(resolvedScope.center, row) <= resolvedScope.km
+        ? (row) => {
+            const at = placed(row);
+            return (
+              Number.isFinite(at.lat) &&
+              Number.isFinite(at.lon) &&
+              greatCircleKm(resolvedScope.center, at) <= resolvedScope.km
+            );
+          }
         : null;
 
     // 3) Filter, count and rank in one pass, yielding between slices.
@@ -1062,7 +1072,15 @@ export function createAnalystEngine(providers) {
       sortDir: spec.sortDir,
       limit: spec.limit,
       layerKeys: layers,
-      distanceOf: rememberedDistanceOf,
+      // Around a given place, distance is to the point the radius measured.
+      distanceOf:
+        rememberedDistanceOf ||
+        (aroundPlace
+          ? (row) =>
+              Math.round(
+                greatCircleKm(resolvedScope.center, placed(row)) * 10,
+              ) / 10
+          : null),
       ref:
         spec.sortBy === 'distance'
           ? resolvedScope?.center || providers.getViewContext()
