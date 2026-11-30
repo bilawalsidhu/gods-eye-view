@@ -80,9 +80,12 @@ export function createTransitLayer({
        * Follow): selected as a click selects it, then followed where it is
        * drawn. The one already followed stays followed.
        * @param {string} id
-       * @returns {boolean} Whether the camera follows it.
+       * @returns {boolean} Whether the camera follows it; false for a
+       *   vehicle of a hidden category.
        */
       trackById(id) {
+        const entry = state._vehicles.get(parts.selection.vehicleKeyFor(id));
+        if (entry && !parts.rendering.categoryShown(entry)) return false;
         return parts.selection.trackVehicle(id);
       },
       /** Whether the camera follows the selected vehicle now. */

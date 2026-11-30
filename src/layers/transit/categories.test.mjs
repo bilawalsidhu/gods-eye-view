@@ -484,6 +484,9 @@ test('the selected vehicle stays drawn while its category is hidden, and hides o
   // A vehicle of a hidden category is not picked by its id.
   assert.equal(app.layer.pickById('ferry8', { center: false }), false);
   assert.equal(app.state()._selectedKey, null);
+  // Nor followed: the camera does not chase a vehicle that is not drawn.
+  assert.equal(app.layer.trackById('ferry8'), false);
+  assert.equal(app.state()._selectedKey, null);
 });
 
 test('toggles set while the layer is off apply when it comes on', async (t) => {
