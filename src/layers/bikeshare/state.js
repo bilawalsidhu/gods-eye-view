@@ -41,7 +41,6 @@ export function createState() {
     _count: 0,
     /** Timestamp (ms) of the last successful status update. */
     _lastUpdate: null,
-    _loading: false,
     /** Reference count of concurrent loading operations. */
     _loadingOps: 0,
     /**

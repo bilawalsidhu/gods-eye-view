@@ -17,12 +17,7 @@ function recordFixMs(record) {
   return Number.isFinite(record?.receivedAtMs) ? record.receivedAtMs : NaN;
 }
 
-export function createTracking({
-  vesselState,
-  services,
-  parts: components,
-  layer,
-}) {
+export function createTracking({ vesselState, services, parts: components }) {
   const { state } = vesselState;
   const { geoidHeight } = services.geoid;
   const { createTrail } = services.trails;
@@ -310,7 +305,6 @@ export function createTracking({
     startSelectedVesselTrail,
     retimeSelectedVesselTrail,
     drawSelectedVesselTrail,
-    backfillVesselTrail,
     appendSelectedVesselTrailFix,
     clearSelectedVesselTrail,
     destroySelectedVesselTrail,

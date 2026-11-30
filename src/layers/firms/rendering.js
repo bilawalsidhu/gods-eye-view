@@ -68,7 +68,6 @@ export function createRendering({
     )
       return false;
     layerState._currentLodIndex = lodIndex;
-    layerState._currentLodId = lod.id;
     layerState._lastViewRect = viewRect ? { ...viewRect } : null;
     const bounds = viewRect
       ? components.model.paddedDegreeBounds(viewRect)

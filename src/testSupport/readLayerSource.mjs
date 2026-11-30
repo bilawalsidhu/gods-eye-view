@@ -7,7 +7,6 @@ const LAYER_DIRS = {
   'flights.js': 'flights',
   'militaryFlights.js': 'military',
   'aisLiveVessels.js': 'vessels',
-  'firmsHeatmap.js': 'firms',
   'satellites.js': 'satellites',
   'rocketLaunches.js': 'launches',
   'militaryInstallations.js': 'installations',

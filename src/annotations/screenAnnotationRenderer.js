@@ -358,10 +358,10 @@ export function createScreenAnnotationRenderer(
   }
 
   // The window position of a point at its surface height (0 m until that is
-  // sampled), or null when it is not in view. A point of an arrow, route or
-  // area (`connector`) is sampled even outside the view, so the part of the
-  // mark that is in view runs to the real height of the part that is not.
-  function project(lon, lat, allowOffscreen = false, connector = false) {
+  // sampled), or null when it is not in view. A point of an arrow (`connector`)
+  // is sampled even outside the view, so the visible end runs to the real
+  // height of the hidden one.
+  function project(lon, lat, connector = false) {
     if (!pose) return null;
     // Anchor at the real surface height (cached + validated), so marks sit on
     // the ground/building instead of at sea level. The settle-once cache keeps
@@ -392,11 +392,7 @@ export function createScreenAnnotationRenderer(
     const canvas = passCanvas;
     const w = canvas.clientWidth || canvas.width;
     const h = canvas.clientHeight || canvas.height;
-    if (
-      !allowOffscreen &&
-      (win.x < -w || win.x > 2 * w || win.y < -h || win.y > 2 * h)
-    )
-      return null;
+    if (win.x < -w || win.x > 2 * w || win.y < -h || win.y > 2 * h) return null;
     return { x: win.x, y: win.y };
   }
 
@@ -548,8 +544,8 @@ export function createScreenAnnotationRenderer(
       );
 
       if (anno.type === 'arrow' && parts.path) {
-        const a = project(anno.anchor.lon, anno.anchor.lat, false, true);
-        const b = project(anno.to.lon, anno.to.lat, false, true);
+        const a = project(anno.anchor.lon, anno.anchor.lat, true);
+        const b = project(anno.to.lon, anno.to.lat, true);
         if (a && b) {
           // gentle arc so the connector reads as a drawn gesture, not a ruler line
           const mx = (a.x + b.x) / 2;

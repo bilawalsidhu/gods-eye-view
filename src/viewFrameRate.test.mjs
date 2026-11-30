@@ -5,15 +5,7 @@ import {
   frameRateOf,
   UNLIMITED_STOP,
 } from './viewFrameRate.js';
-
-function memoryStorage(initial = {}) {
-  const items = new Map(Object.entries(initial));
-  return {
-    items,
-    getItem: (key) => (items.has(key) ? items.get(key) : null),
-    setItem: (key, value) => items.set(key, String(value)),
-  };
-}
+import { memoryStorage } from './testSupport/memoryStorage.mjs';
 
 function fakeStore() {
   const shown = [];

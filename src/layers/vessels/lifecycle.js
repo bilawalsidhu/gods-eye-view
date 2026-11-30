@@ -3,12 +3,7 @@ import { msg, t } from '../../i18n/index.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { AIS_FIRST_CONNECT_GRACE_MS, AIS_HEALTHY_STATUSES } from './policy.js';
 
-export function createLifecycle({
-  vesselState,
-  services,
-  parts: components,
-  layer,
-}) {
+export function createLifecycle({ vesselState, services, parts: components }) {
   const { state } = vesselState;
   const { releaseContinuousRender } = services.render;
   const { ensureGeoidReady } = services.geoid;
@@ -260,9 +255,7 @@ export function createLifecycle({
 
   return {
     clearFirstConnectTimer,
-    invalidateAisSession,
     beginAisSession,
-    scheduleFirstConnectExpiry,
     settleFirstConnectPhase,
     isGraceEligibleTransport,
     isDefinitiveTransportFailure,

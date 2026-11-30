@@ -19,6 +19,7 @@ import { cameraFlightActive } from './internals.js';
 import { createCesiumFollow } from './follow.js';
 import { createCesiumControls } from './cameraControls.js';
 import { cameraOf, findCamera, provideUnboundCamera } from '../rendererOf.js';
+import { finiteVector } from '../../geo/vector.js';
 // Loads the factories an unbound viewer gets its credits, draw, frame,
 // input and query ports from, and a click's own Cesium picks.
 import './credits.js';
@@ -85,9 +86,6 @@ function sameMatrix(array, matrix) {
     if (!Object.is(array[i], matrix[i])) return false;
   return true;
 }
-
-const finiteVector = (v) =>
-  !!v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
 
 /** Conservative globe/frustum visibility; null means unknown. */
 export function createPointsVisibility(scene, camera) {

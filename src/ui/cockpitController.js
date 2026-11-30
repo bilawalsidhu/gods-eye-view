@@ -535,25 +535,6 @@ export class CockpitViewController {
     if (hadFocus) this.mapViewButton?.focus({ preventScroll: true });
     return true;
   }
-  pushCockpitSignal(key, tone, title, detail, target, options) {
-    return pushCockpitSignal.call(
-      this,
-      key,
-      tone,
-      title,
-      detail,
-      target,
-      options,
-    );
-  }
-  updateCockpitSignals(snapshot, unknownCount, partialPicture) {
-    return updateCockpitSignals.call(
-      this,
-      snapshot,
-      unknownCount,
-      partialPicture,
-    );
-  }
 
   /**
    * Word every Cockpit surface again in the current locale. In flight the
@@ -676,6 +657,8 @@ Object.assign(CockpitViewController.prototype, {
   renderRegionalBrief,
   publishCockpitSignals,
   dropCockpitSignal,
+  pushCockpitSignal,
+  updateCockpitSignals,
   dropContextSnapshotSignals,
   scheduleContextLayout,
   setContextCollapsed,

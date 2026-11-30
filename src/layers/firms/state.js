@@ -38,7 +38,6 @@ export function createFirmsState({ services, config }) {
     _cellCount: 0,
     _lastUpdate: null,
     _at: null,
-    _currentLodId: null,
     _currentLodIndex: -1,
     _lastViewRect: null,
     _preRenderRemover: null,

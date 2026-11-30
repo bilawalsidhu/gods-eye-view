@@ -27,9 +27,9 @@ let territories = [];
  * Country features without a code ("-99": Somaliland, Northern Cyprus,
  * sovereign base areas, no man's lands) are kept apart as territories.
  */
-function loadCountries(read = () => JSON.parse(readFileSync(PACK, 'utf8'))) {
+function loadCountries() {
   if (countries) return countries;
-  const pack = read();
+  const pack = JSON.parse(readFileSync(PACK, 'utf8'));
   const decimals = pack.meta?.decimals ?? 3;
   const byCode = new Map();
   const codeless = [];

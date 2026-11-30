@@ -44,7 +44,6 @@ export class AircraftDisplay {
   _publishModels3d() {
     this.store.publishModels3d({
       pressed: this._models3dEnabled,
-      rowVisible: this._models3dEnabled,
       mode: this._models3dMode,
     });
   }
@@ -59,27 +58,20 @@ export class AircraftDisplay {
    */
   _initModels3dToggle() {
     if (!this._models3dBtn) return;
-    this._syncModels3dButtonState();
+    this._publishModels3d();
     this._syncModels3dModeRow();
   }
 
   _setModels3dEnabled(enabled) {
     this._models3dEnabled = !!enabled;
     this._setModels3dParams({ models3d: this._models3dEnabled });
-    this._syncModels3dButtonState();
+    this._publishModels3d();
   }
 
   _setModels3dMode(mode) {
     const normalized = mode === 'all' ? 'all' : 'proximity';
     this._models3dMode = normalized;
     this._setModels3dParams({ models3dMode: normalized });
-    this._syncModels3dButtonState();
-  }
-
-  _syncModels3dButtonState() {
-    // The lit/dark state is a colour to a sighted operator and nothing at all to
-    // a screen reader without aria-pressed, which the view renders with it. The button
-    // starts pressed because 3D models are on by default.
     this._publishModels3d();
   }
 }

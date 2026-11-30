@@ -32,18 +32,16 @@ export function createIngestion({
   parts,
   source,
 }) {
-  /** Increment the loading reference count and mark loading state active. */
+  /** Increment the loading reference count. */
 
   function beginLoading() {
     layerState._loadingOps++;
-    layerState._loading = true;
   }
 
-  /** Decrement the loading reference count; clear loading flag when zero. */
+  /** Decrement the loading reference count, not below zero. */
 
   function endLoading() {
     layerState._loadingOps = Math.max(0, layerState._loadingOps - 1);
-    layerState._loading = layerState._loadingOps > 0;
   }
 
   /**
@@ -206,8 +204,6 @@ export function createIngestion({
   };
 
   return {
-    beginLoading,
-    endLoading,
     abortInFlight,
     abortAllInFlight,
     loadCityStationInfo,

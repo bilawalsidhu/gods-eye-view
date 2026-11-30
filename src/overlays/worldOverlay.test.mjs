@@ -2667,7 +2667,7 @@ test('installation titles share persistent card arbitration and retain a bounded
   bindFakeCesiumScene(env.viewer);
   const markers = createNamedMarkers({ state,
     services: { render: { governorRequestRender() {} } },
-    parts: { model: { colorFor: () => [1, 165 / 255, 0, 1] }, rendering: { installationSurfaceHeightM: () => 0 } },
+    parts: { rendering: { installationSurfaceHeightM: () => 0 } },
     // The markers place titles in ECEF; this camera looks at degrees, as the
     // mocked fromDegrees above makes them.
     overlayHost: { setEntries: (id, entries, policy) => setOverlayEntries(id, entries.map((entry) => {

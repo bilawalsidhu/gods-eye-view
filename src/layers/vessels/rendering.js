@@ -114,7 +114,6 @@ export function createRendering({
   vesselState,
   services,
   parts: components,
-  layer,
   options,
 }) {
   const { state } = vesselState;

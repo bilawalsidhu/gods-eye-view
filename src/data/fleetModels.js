@@ -74,7 +74,7 @@ const TEXT_SHIP_TYPES = [
  * that matches. Beacons, lights, RACONs and reference points with no mark of
  * their own are the special mark.
  */
-export const AID_MODELS = [
+const AID_MODELS = [
   [/cardinal\b.*\bn(orth)?$/i, 'buoy_cardinal_north'],
   [/cardinal\b.*\be(ast)?$/i, 'buoy_cardinal_east'],
   [/cardinal\b.*\bs(outh)?$/i, 'buoy_cardinal_south'],

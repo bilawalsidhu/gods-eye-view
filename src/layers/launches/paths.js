@@ -505,7 +505,6 @@ export function createPaths() {
     approximateOrbitPath,
     samplePath,
     orbitProgressAtTime,
-    reconstructedAscentPath,
     surfaceSafePath,
     buildMissionPaths,
     landingEndpoint,

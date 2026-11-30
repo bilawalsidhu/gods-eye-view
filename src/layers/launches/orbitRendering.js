@@ -185,7 +185,6 @@ export function createOrbitRendering({ state: layerState, parts }) {
 
   return {
     missionOrbitPatternStyle,
-    missionOrbitPrimitiveVisible,
     syncMissionOrbitPrimitiveVisibility,
     removeMissionOrbitPrimitives,
     updateMissionOrbitPrimitiveFrames,

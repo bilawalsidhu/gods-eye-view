@@ -9,6 +9,7 @@ import {
   buildAwarenessContextSnapshot,
   contactsWindowFromSnapshot,
   contextTargetFlyToAllowed,
+  createModel,
 } from '../layers/awareness/model.js';
 import { awarenessClearMatchesSubject } from '../layers/awareness/subject.js';
 import { canNavigateAwarenessNext } from '../layers/awareness/navigation.js';
@@ -58,7 +59,6 @@ const militaryAwarenessLayer = createApplicationAwareness({
 const {
   _getAwarenessNavigationStateForTest,
   _getAwarenessPanelRendersForTest,
-  awarenessNeedsContinuousRender,
 } = militaryAwarenessLayer.testing;
 
 const AWARENESS_DEPENDENCIES = [
@@ -3994,6 +3994,11 @@ test('parked Contacts takes no continuous-render hold and requests at most the p
 });
 
 test('Contacts needs continuous render only for a live cohort under a moving view', () => {
+  const { awarenessNeedsContinuousRender } = createModel({
+    state: {},
+    services: {},
+    parts: {},
+  });
   const need = (input) => awarenessNeedsContinuousRender(input);
   assert.equal(
     need({ cameraMoving: true, hasSubject: true, hasLiveResults: true }),

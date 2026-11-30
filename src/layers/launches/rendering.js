@@ -619,8 +619,6 @@ export function createRendering({
         lastCameraHeading: Math.PI,
         orbitCameraWorldFrame: false,
         lastVehicleRotation: 0,
-        lastOverlayWindowPosition: null,
-        lastOverlayMode: null,
       });
       let livePosition = fromDegrees(
         orbitCurrent.longitude,

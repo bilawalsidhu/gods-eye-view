@@ -718,12 +718,9 @@ export function createRouteDisplay({
 
   return {
     buildNetwork,
-    dropNetwork,
     applyNetwork,
     onCamera,
-    syncRoute,
     applyHold,
-    refreshStops,
     cullStops,
     onSelectionChanged,
     hideAll,

@@ -4944,7 +4944,16 @@ test('front5: a nearby ask centres on the Contacts SUBJECT, not the selected dat
 
 test('front5: the spoken count and the panel window are ONE number by construction', async () => {
   installVoiceWindow();
-  const { collectAircraftProximityWindow } = (await awarenessLayer()).testing;
+  const [{ createQueries }, flights, military] = await Promise.all([
+    import('../layers/awareness/queries.js'),
+    import('../data/flights.js'),
+    import('../data/militaryFlights.js'),
+  ]);
+  const { collectAircraftProximityWindow } = createQueries({
+    state: {},
+    services: { flights: flights.default, military: military.default },
+    parts: {},
+  });
   const harness = awarenessSubjectHarness({
     subject: { id: 'a1b2c3', label: 'N546PC' },
     flights: Array.from({ length: 111 }, (_, i) => ({

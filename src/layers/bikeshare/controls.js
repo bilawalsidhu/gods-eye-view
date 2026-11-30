@@ -64,7 +64,7 @@ export function createControls({ state: layerState, services, parts, source }) {
       // A city in range without points is loading even before its fetch
       // starts: the row repaints on entry, ahead of beginLoading().
       const loading =
-        layerState._loading ||
+        layerState._loadingOps > 0 ||
         [...layerState._activeCityIds].some(
           (cityId) =>
             !layerState._cityRuntime.has(cityId) &&

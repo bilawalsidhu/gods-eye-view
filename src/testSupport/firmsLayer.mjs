@@ -15,6 +15,7 @@ export const {
   buildSelectedFireCard,
   buildFireCard,
   buildCellCard,
+  applyFirmsOverlayPolicy,
 } = firmsHelpers;
 
 export function createFirmsHeatmapLayer(options) {

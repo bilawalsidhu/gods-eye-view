@@ -52,11 +52,6 @@ const AIS_FAILURE_KINDS = Object.freeze(['transport', 'auth', 'rate-limit']);
 /** Statuses that must not flip back to a hopeful 'connecting' on a retry. */
 const QUIET_TERMINAL = new Set(['down', 'auth-failed']);
 
-/** Statuses in which fresh data is genuinely flowing. */
-export function isLiveAisStatus(status) {
-  return status === 'live';
-}
-
 /**
  * Strictly interpret an AISSTREAM_SILENCE_TIMEOUT_MS-style override.
  *

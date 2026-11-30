@@ -80,9 +80,6 @@ export class ContextControls {
       signal: this.listeners.signal,
     });
   }
-  connect(manager) {
-    return connectContextManager.call(this, manager);
-  }
   disconnect() {
     for (const field of [
       '_contextManagerUnsubscribe',
@@ -108,6 +105,7 @@ export class ContextControls {
 }
 
 Object.assign(ContextControls.prototype, {
+  connect: connectContextManager,
   _initGlobalContextPanel,
   _syncContextModeButtons,
   _presentContext,

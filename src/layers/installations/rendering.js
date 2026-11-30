@@ -1,6 +1,7 @@
 import { installationClassLabel, installationTitle } from './classLabel.js';
 import { t } from '../../i18n/index.js';
 import { LAYER_ID, MAX_RENDERED, COLOR_BY_CLASS } from './policy.js';
+import { colorFor as classColor, installationSourceLabel } from './model.js';
 import { entityRecord } from '../../data/entityRecords.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { drawOf, findGlobe } from '../../render/rendererOf.js';
@@ -42,7 +43,7 @@ export function createRendering({
 
   /** A record's class colour with alpha `alpha`, as the draw port takes it. */
   function colorFor(record, alpha = null) {
-    const [r, g, b, a] = parts.model.colorFor(record);
+    const [r, g, b, a] = classColor(record);
     return [r, g, b, alpha ?? a];
   }
 
@@ -379,7 +380,7 @@ export function createRendering({
           record.kind === 'place_candidate'
             ? 'Military Site Search Candidates'
             : 'Mapped Military Installations',
-        source: parts.model.installationSourceLabel(record),
+        source: installationSourceLabel(record),
         label: record.name,
         latitude: record.latitude,
         longitude: record.longitude,

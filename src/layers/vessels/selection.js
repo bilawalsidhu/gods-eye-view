@@ -27,7 +27,6 @@ export function createSelection({
   services,
   parts: components,
   layer,
-  options,
 }) {
   const { state } = vesselState;
   const { isOwnedByOtherLayer } = services.picking;
@@ -340,11 +339,9 @@ export function createSelection({
     installInteraction,
     bindVesselInteraction,
     selectAndFocusVessel,
-    clickVessel,
     followSelected,
     isSelectedFollowed,
     removeVesselInteraction,
-    onVesselKeyDown,
     selectVessel,
     registerSelectedContext,
     clearSelection,

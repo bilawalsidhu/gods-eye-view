@@ -489,9 +489,6 @@ export function createPanel({ state: layerState, parts }) {
   }
 
   return {
-    missionHoverPreviewRange,
-    createMissionRosterPreviewOwnership,
-    resolveMissionRosterPreviewLaunch,
     subscribePanel,
     publishPanel,
     presentMission,

@@ -1,7 +1,7 @@
 import { eciToGeodetic, gstime, propagate } from 'satellite.js';
 import { fromRadians } from '../../geo/ellipsoid.js';
 import { headingPitchRollOfAxes } from '../../geo/frames.js';
-import { copyInto, distance, vec } from '../../geo/vector.js';
+import { copyInto, distance, smoothstep, vec } from '../../geo/vector.js';
 import {
   canvasOf,
   drawOf,
@@ -98,13 +98,6 @@ const ORBIT_FADE_FAR_RATIO = 1.4;
 const ORBIT_FADE_NEAR_RATIO = 0.45;
 /** Within this multiple of `spec.orbitHideM`, turn the station's ring every frame. */
 const ORBIT_SMOOTH_ROTATE_RATIO = 2.0;
-
-/** Hermite smoothstep clamped to `[0, 1]`. */
-function smoothstep(edge0, edge1, x) {
-  if (!(edge1 > edge0)) return x >= edge1 ? 1 : 0;
-  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
-}
 
 /**
  * Continuous logarithmic `minPixelSize` for a space station model: starts at

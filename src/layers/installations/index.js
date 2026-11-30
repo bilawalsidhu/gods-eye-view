@@ -1,5 +1,4 @@
 import { createNamedMarkers } from './namedMarkers.js';
-import { createModel } from './model.js';
 import { createRendering } from './rendering.js';
 import { createIngestion } from './ingestion.js';
 import { createViewport } from './viewport.js';
@@ -18,7 +17,6 @@ export function createInstallationsLayer({ services, source, overlayHost }) {
   const state = createState({ services });
   const parts = {};
   const context = { state, services, parts, source, overlayHost };
-  parts.model = createModel(context);
   parts.rendering = createRendering(context);
   parts.namedMarkers = createNamedMarkers(context);
   parts.ingestion = createIngestion(context);

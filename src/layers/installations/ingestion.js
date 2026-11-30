@@ -1,6 +1,10 @@
 import { militaryOsmKey } from '../../data/militaryNames.js';
 import { isUnavailableCapability } from '../../sources/capability.js';
 import { msg } from '../../i18n/index.js';
+import {
+  classifyGoogleMilitaryPlace,
+  installationWithinViewport,
+} from './model.js';
 /** Keep named point coverage until its matching polygon takes over. */
 export function retainNamedHandoff(previous, records, box) {
   const named = new Map(
@@ -114,8 +118,7 @@ export function createIngestion({
       // was actually asked for so nothing off-screen reaches the map or the
       // "current viewport only" context claim.
       const records = payload.records.filter(
-        (record) =>
-          payload.wide || parts.model.installationWithinViewport(record, box),
+        (record) => payload.wide || installationWithinViewport(record, box),
       );
       let placesError = null;
       if (layerState.googleSearchRequested) {
@@ -153,7 +156,7 @@ export function createIngestion({
               !Number.isFinite(place.longitude)
             )
               continue;
-            const placeClass = parts.model.classifyGoogleMilitaryPlace(place);
+            const placeClass = classifyGoogleMilitaryPlace(place);
             const signature = `${String(place.name).toLowerCase()}|${place.latitude.toFixed(3)}|${place.longitude.toFixed(3)}`;
             if (seen.has(signature)) continue;
             seen.add(signature);
@@ -261,7 +264,7 @@ export function createIngestion({
         )
           return;
         const named = enriched.records.filter((record) =>
-          parts.model.installationWithinViewport(record, box),
+          installationWithinViewport(record, box),
         );
         publish(enriched, [
           ...named,

@@ -1,4 +1,3 @@
-import { installationResponseSaturated } from './source.js';
 import { toRadians } from '../../geo/vector.js';
 import { EARTH_RADIUS_M } from '../../geoDistance.js';
 import { hexColor } from '../../render/color.js';
@@ -130,16 +129,4 @@ export function installationWithinViewport(record, box) {
     });
   // Unknown extent: inclusive. Only a point feature may be excluded on centre.
   return record.osmType !== 'node';
-}
-
-/** The layer's `parts.model`: the pure helpers above. */
-export function createModel() {
-  return {
-    approximateSurfaceDistanceM,
-    colorFor,
-    classifyGoogleMilitaryPlace,
-    installationSourceLabel,
-    installationWithinViewport,
-    installationResponseSaturated,
-  };
 }

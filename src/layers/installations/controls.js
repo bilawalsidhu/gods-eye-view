@@ -10,6 +10,7 @@ import { surfaceDistance } from '../../geo/geodesic.js';
 import { toDegrees, toRadians } from '../../geo/vector.js';
 import { cameraOf } from '../../render/rendererOf.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { approximateSurfaceDistanceM } from './model.js';
 
 export function createControls({
   state: layerState,
@@ -81,7 +82,7 @@ export function createControls({
       }
       if (
         previous &&
-        parts.model.approximateSurfaceDistanceM(
+        approximateSurfaceDistanceM(
           toRadians(previous.latitude),
           toRadians(previous.longitude),
           next.latitude,
@@ -106,7 +107,7 @@ export function createControls({
       for (const record of layerState.records) {
         if (record.kind !== 'installation') continue;
         if (
-          parts.model.approximateSurfaceDistanceM(
+          approximateSurfaceDistanceM(
             centerCartographic.lat,
             centerCartographic.lon,
             record.latitude,

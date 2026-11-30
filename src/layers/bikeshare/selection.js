@@ -212,7 +212,6 @@ export function createSelection({
     }
   }
   return {
-    buildSelectionLabel,
     createBikeshareSelectedOverlayEntry,
     _clearSelection,
     _selectStation,

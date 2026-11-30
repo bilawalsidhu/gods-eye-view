@@ -972,10 +972,6 @@ export class StyleManager extends ShellFacade {
     this._shareState.publish({ type: 'settings-changed' });
   }
 
-  _setCommandDockPanelPinState(...args) {
-    return this._panelChrome._setCommandDockPanelPinState(...args);
-  }
-
   _initGlobalContextPanel() {
     const {
       radioLayer,
@@ -1612,14 +1608,6 @@ export class StyleManager extends ShellFacade {
    */
   async applyVisualState(...args) {
     return this._visualSettings.applyVisualState(...args);
-  }
-
-  /**
-   * Applies recording-friendly post-processing and shader uniform overrides.
-   * @param {object} preset
-   */
-  applyCinematicPreset(...args) {
-    return this._visualSettings.applyCinematicPreset(...args);
   }
 
   // ── Parameter Sliders ─────────────────────────

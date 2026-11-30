@@ -447,8 +447,6 @@ export function createOverlays({ state: layerState, services, parts }) {
       preCountdownActive: state.preCountdownActive,
     });
     if (!mode) {
-      track.lastOverlayWindowPosition = null;
-      track.lastOverlayMode = null;
       hideReplayVehicleOverlay();
       return;
     }
@@ -477,28 +475,16 @@ export function createOverlays({ state: layerState, services, parts }) {
       hideReplayVehicleOverlay();
       return;
     }
-    // The replay camera already targets this position. Smooth only the untracked close-up
-    // pad marker because a second filter makes the replay vehicle lag the camera.
-    const renderedWindowPosition =
-      !replayActive && track.lastOverlayMode === mode
-        ? parts.replay.smoothReplayWindowPosition(
-            track.lastOverlayWindowPosition,
-            windowPosition,
-          )
-        : windowPosition;
-    track.lastOverlayWindowPosition = renderedWindowPosition;
-    track.lastOverlayMode = mode;
     const sonar = isCyberSonarActive()
       ? createCyberSonarSampler(canvas.clientWidth, canvas.clientHeight)
       : null;
-    const factor =
-      sonar?.at(renderedWindowPosition.x, renderedWindowPosition.y) ?? 1;
+    const factor = sonar?.at(windowPosition.x, windowPosition.y) ?? 1;
     const frame = {
       visible: true,
       mode,
       thrusting: replayActive && state.ascending && !state.countdownActive,
       paused: replayActive && layerState._replayPaused,
-      transform: `translate3d(${renderedWindowPosition.x}px, ${renderedWindowPosition.y}px, 0) translate(-50%, -50%)`,
+      transform: `translate3d(${windowPosition.x}px, ${windowPosition.y}px, 0) translate(-50%, -50%)`,
       iconOpacity: String(factor),
       labelOpacity: String(sonar ? sonar.label(factor) : 1),
     };
@@ -572,15 +558,11 @@ export function createOverlays({ state: layerState, services, parts }) {
     presentReplayVehicleOverlay({ ...frame, title, detail });
   }
   return {
-    missionAnchorHorizonVisible,
     missionAnchorVisible,
     shortMissionLabel,
-    compactLaunchSiteName,
     createRocketMissionMarkerOverlayEntry,
     createRocketMissionElementOverlayEntry,
-    selectRocketMissionMarkerOverlayCohort,
     missionHoverReticleImage,
-    replayOverlayMode,
     createReplayVehicleOverlay,
     subscribeReplayOverlay,
     hideReplayVehicleOverlay,

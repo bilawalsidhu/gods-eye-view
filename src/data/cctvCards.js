@@ -33,8 +33,8 @@ import { CCTV_THUMBNAIL_STYLE } from '../overlays/worldOverlayTokens.js';
 // ─── Card geometry / style constants ───────────────────────────────────────
 
 /** Thumbnail display size (CSS px, 16:9). */
-export const CCTV_CARD_THUMB_W = 96;
-export const CCTV_CARD_THUMB_H = 54;
+const CCTV_CARD_THUMB_W = 96;
+const CCTV_CARD_THUMB_H = 54;
 /** Offscreen frame-canvas size (2x thumb for DPI crispness). */
 export const CCTV_FRAME_CANVAS_W = 192;
 export const CCTV_FRAME_CANVAS_H = 108;
@@ -45,20 +45,20 @@ export const CCTV_FRAME_CANVAS_H = 108;
  */
 export const CCTV_CARD_MIN_SEP_PX = 112;
 /** Ambient cards yield the top HUD band to mission text and controls. */
-export const CCTV_CARD_SAFE_TOP_RATIO = 0.18;
-export const CCTV_CARD_SAFE_TOP_MAX_PX = 150;
+const CCTV_CARD_SAFE_TOP_RATIO = 0.18;
+const CCTV_CARD_SAFE_TOP_MAX_PX = 150;
 /** Bounded thumbnail cache (frame slots kept beyond the live card set). */
 export const CCTV_FRAME_CACHE_MAX = 96;
 
 // ─── Altitude scaling ──────────────
 // Full size at street level, cards shrink from ~1,800 m to ~0.45 at 6,000 m, keep
 // shrinking slightly and fade across 7,500–9,500 m. Above that they are hidden.
-export const CCTV_CARD_SCALE_FULL_M = 1_800;
-export const CCTV_CARD_SCALE_MID_M = 6_000;
-export const CCTV_CARD_FADE_START_M = 7_500;
-export const CCTV_CARD_FADE_END_M = 9_500;
-export const CCTV_CARD_SCALE_AT_MID = 0.45;
-export const CCTV_CARD_SCALE_MIN = 0.35;
+const CCTV_CARD_SCALE_FULL_M = 1_800;
+const CCTV_CARD_SCALE_MID_M = 6_000;
+const CCTV_CARD_FADE_START_M = 7_500;
+const CCTV_CARD_FADE_END_M = 9_500;
+const CCTV_CARD_SCALE_AT_MID = 0.45;
+const CCTV_CARD_SCALE_MIN = 0.35;
 
 // ─── Frame-fetch pacing ────────────
 /** Steady-state global gate: one card-frame fetch per second. */
@@ -77,7 +77,7 @@ const RETRY_MAX_MS = 5 * 60 * 1000;
 export const CCTV_OVERLAY_SOURCE_ID = 'cctv';
 /** The source a CCTV count marker takes clicks as. */
 export const CCTV_COUNT_CARD_SOURCE_ID = 'cctv-count';
-export const CCTV_THUMBNAIL_ALTITUDE_SCALE = Object.freeze({
+const CCTV_THUMBNAIL_ALTITUDE_SCALE = Object.freeze({
   fullEnd: CCTV_CARD_SCALE_FULL_M,
   midEnd: CCTV_CARD_SCALE_MID_M,
   end: CCTV_CARD_FADE_END_M,

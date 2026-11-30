@@ -8,9 +8,8 @@ import { presented } from './presented.js';
  */
 export const useFirstRunStore = defineStore('gev-first-run', () => {
   /**
-   * `{removed, shown, visible, closing, state, busy, status,
-   * environmentalTitle, environmentalSub, scrollable}`, or null until the
-   * launcher is initialized (the card stays hidden).
+   * `{removed, shown, visible, closing, state, busy, status, scrollable}`, or
+   * null until the launcher is initialized (the card stays hidden).
    */
   const [launcher, publish] = presented();
 

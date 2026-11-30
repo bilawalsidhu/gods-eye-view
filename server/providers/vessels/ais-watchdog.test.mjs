@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import {
   AIS_WATCHDOG_DEFAULTS,
   createAisWatchdog,
-  isLiveAisStatus,
   parseSilenceTimeoutEnv,
 } from './ais-watchdog.js';
 
@@ -127,7 +126,7 @@ test('an open socket is not live until data actually arrives', () => {
 
   assert.equal(h.snapshot().status, 'connecting');
   assert.equal(h.snapshot().lastMessageAt, null);
-  assert.equal(isLiveAisStatus(h.snapshot().status), false);
+  assert.notEqual(h.snapshot().status, 'live');
 
   h.message(1);
   assert.equal(h.snapshot().status, 'live');

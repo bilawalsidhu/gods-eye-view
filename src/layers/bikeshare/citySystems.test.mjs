@@ -263,7 +263,6 @@ function ingestionState() {
     _inFlightInfo: new Map(),
     _inFlightStatus: new Map(),
     _loadingOps: 0,
-    _loading: false,
   };
 }
 

@@ -4,7 +4,6 @@ import * as Cesium from 'cesium';
 import { createQueries } from './queries.js';
 import { createSubject } from './subject.js';
 import { createControls } from '../installations/controls.js';
-import { createModel } from '../installations/model.js';
 import { AWARENESS_QUERY_LIMIT } from './policy.js';
 
 test('aircraft window marks a capped layer as a lower bound', () => {
@@ -46,7 +45,6 @@ test('Contacts excludes square corners and measures from the current moving subj
     distanceGeodesicScratch: new Cesium.EllipsoidGeodesic(),
   };
   const installationParts = { rendering: { installationSurfaceHeightM: () => 0 } };
-  installationParts.model = createModel({ state: installationState, parts: installationParts });
   const installations = createControls({ state: installationState, parts: installationParts }).methods;
   const services = { installations, flights: { getNearby: () => [] },
     military: { getNearby: () => [] }, vessels: { getNearby: () => [] } };

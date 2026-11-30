@@ -39,7 +39,14 @@ import {
 } from '../render/rendererOf.js';
 import { hexColor } from '../render/color.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
-import { clone, lerp, lerpInto, toRadians, vec } from '../geo/vector.js';
+import {
+  clone,
+  lerp,
+  lerpInto,
+  smoothstep,
+  toRadians,
+  vec,
+} from '../geo/vector.js';
 
 export const BHOTE_KOSHI_LAYER_ID = 'bhote-koshi-2026';
 export const BHOTE_KOSHI_OVERLAY_SOURCE_ID = 'bhote-koshi-witnesses';
@@ -347,12 +354,6 @@ export function evidenceSequenceWindow(beatId, timeline) {
     startProgress: Math.min(startProgress, targetProgress),
     targetProgress,
   };
-}
-
-function smoothstep(from, to, value) {
-  if (to <= from) return value >= to ? 1 : 0;
-  const amount = clampUnit((value - from) / (to - from));
-  return amount * amount * (3 - 2 * amount);
 }
 
 /**

@@ -18,6 +18,7 @@ import {
   COLOR_BY_CLASS,
 } from './policy.js';
 import { createInfrastructureOverlayEntry } from '../../data/infrastructureOverlayEntry.js';
+import { colorFor } from './model.js';
 
 let instances = 0;
 
@@ -166,7 +167,7 @@ export function createNamedMarkers({ state, services, parts, overlayHost }) {
       id: namedPointId(marker.recordId),
       pos: marker.point.position,
       pixelSize: 7,
-      color: parts.model.colorFor(record),
+      color: colorFor(record),
       outlineColor: [0, 0, 0, 1],
       outlineWidth: 1,
       disableDepthTest: Infinity,

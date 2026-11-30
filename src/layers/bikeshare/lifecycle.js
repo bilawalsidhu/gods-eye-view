@@ -112,7 +112,6 @@ export function createLifecycle({
       if (layerState._stationSet) layerState._stationSet.show = false;
       parts.viewport.showCoverage(false);
       layerState._count = 0;
-      layerState._loading = false;
       layerState._loadingOps = 0;
     },
 

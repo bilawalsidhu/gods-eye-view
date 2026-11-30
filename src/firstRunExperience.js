@@ -23,7 +23,6 @@ import { createSurfaceKeyboard } from './ui/surfaceKeyboard.js';
 
 import { t, msg } from './i18n/index.js';
 import { exclusiveSurfaceActive } from './exclusiveSurfaces.js';
-import { ENVIRONMENTAL_TITLE } from './firstRunCopy.js';
 import { useFirstRunStore } from './ui/stores/firstRun.js';
 import { applicationPinia } from './ui/vueRuntime.js';
 
@@ -310,11 +309,6 @@ export function initFirstRunExperience({
     busy: null,
     // Empty until a mission reports progress or an error.
     status: '',
-    // Paint the tile name from the module rather than trusting the markup to match.
-    environmentalTitle: t(ENVIRONMENTAL_TITLE),
-    environmentalSub: t(
-      'Live earthquakes and active fires, from USGS and NASA',
-    ),
     scrollable: null,
   };
   let signature = '';

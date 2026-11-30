@@ -232,12 +232,12 @@ test('leaving a city mid-load does not leave the row on LOADING', async () => {
   await layer.enable();
   const entering = layer.moveTo(BOSTON);
   await settle();
-  assert.equal(layer.state._loading, true);
+  assert.ok(layer.state._loadingOps > 0);
 
   await layer.moveTo(LONDON);
   await entering;
   await settle();
-  assert.equal(layer.state._loading, false);
+  assert.equal(layer.state._loadingOps, 0);
   assert.match(layer.live(), /No bike share here yet/);
   assert.equal(layer.lastPainted(), layer.live());
 });

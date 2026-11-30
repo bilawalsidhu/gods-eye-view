@@ -2642,6 +2642,7 @@ test('the context layer draws its static range ring as a haloed line on a viewer
 test('the installations layer draws its named markers as outlined point primitives on a viewer of its own', async () => {
   const { createNamedMarkers, namedPointId } =
     await import('../../layers/installations/namedMarkers.js');
+  const { colorFor } = await import('../../layers/installations/model.js');
   const scene = fakeScene();
   scene.canvas = { clientWidth: 800, clientHeight: 600 };
   const viewer = { scene };
@@ -2650,7 +2651,6 @@ test('the installations layer draws its named markers as outlined point primitiv
     state,
     services: { render: { governorRequestRender() {} } },
     parts: {
-      model: { colorFor: () => [1, 165 / 255, 0, 1] },
       rendering: { installationSurfaceHeightM: () => 40 },
     },
     overlayHost: { setEntries() {}, clearSource() {}, setVisible() {} },
@@ -2686,7 +2686,9 @@ test('the installations layer draws its named markers as outlined point primitiv
   assert.equal(a.pixelSize, 7);
   assert.equal(a.outlineWidth, 1);
   assert.ok(Cesium.Color.equals(a.outlineColor, Cesium.Color.BLACK));
-  assert.ok(Cesium.Color.equals(a.color, new Cesium.Color(1, 165 / 255, 0, 1)));
+  assert.ok(
+    Cesium.Color.equals(a.color, new Cesium.Color(...colorFor(records[0]))),
+  );
   assert.equal(a.disableDepthTestDistance, Infinity);
   assert.ok(
     Cesium.Cartesian3.equalsEpsilon(

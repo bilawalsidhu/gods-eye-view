@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  AID_MODELS,
   CLASS_MODELS,
   DEFAULT_AID_MODEL,
   FLEET_MODEL_BASE,
@@ -245,7 +244,6 @@ function namedFleetModels(types) {
     transit.default[0],
     ...Object.keys(transit.elevation),
     ...Object.values(CLASS_MODELS),
-    ...AID_MODELS.map(([, model]) => model),
     DEFAULT_AID_MODEL,
   ]);
 }

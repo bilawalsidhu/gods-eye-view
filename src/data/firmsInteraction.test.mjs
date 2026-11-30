@@ -5,8 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
-import { applyFirmsOverlayPolicy } from './firmsHeatmap.js';
 import {
+  applyFirmsOverlayPolicy,
   createFirmsHeatmapLayer,
   buildCellCard,
 } from '../testSupport/firmsLayer.mjs';
@@ -22,8 +22,6 @@ import { setLocale } from '../i18n/index.js';
 import { shownEntityLabel } from '../voice/speech.js';
 import { WORLD_FOCUS_REQUEST_EVENT } from '../worldFocus.js';
 import { readLayerSource } from '../testSupport/readLayerSource.mjs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { fakeInput } from '../input/testDoubles.mjs';
 import { bindFakeCesiumScene } from '../testSupport/fakeCesiumScene.mjs';
 import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
@@ -34,8 +32,7 @@ import { registerStyleStages } from '../styles/styleStages.js';
 import { sensorPickPosition } from '../input/sensorPick.js';
 
 const LAYER_SOURCE = readLayerSource(
-  path.join(path.dirname(fileURLToPath(import.meta.url)), 'firmsHeatmap.js'),
-  'utf8',
+  new URL('../layers/firms/ingestion.js', import.meta.url),
 );
 
 function makeFire(overrides = {}) {

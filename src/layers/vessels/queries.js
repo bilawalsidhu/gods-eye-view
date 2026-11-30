@@ -39,7 +39,6 @@ export function createQueries({
   services,
   parts: components,
   layer,
-  options,
 }) {
   const { state } = vesselState;
   const { formatKnots } = services.labels;
@@ -798,10 +797,7 @@ export function createQueries({
   };
 
   return {
-    aisRetryInSec,
-    describeDegradedAisFeed,
     deriveAisFeedError,
-    hasUsableVesselCoordinates,
     classifyAisFeedSnapshot,
     mapAnalystRecord,
     vesselDatumHeightM,

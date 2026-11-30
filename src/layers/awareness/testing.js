@@ -18,9 +18,5 @@ export function createTesting({ state: layerState, services, parts }) {
   return {
     _getAwarenessNavigationStateForTest,
     _getAwarenessPanelRendersForTest,
-    collectAircraftProximityWindow: (...args) =>
-      parts.queries.collectAircraftProximityWindow(...args),
-    awarenessNeedsContinuousRender: (...args) =>
-      parts.model.awarenessNeedsContinuousRender(...args),
   };
 }

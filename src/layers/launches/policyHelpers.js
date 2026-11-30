@@ -211,9 +211,7 @@ export function createPolicyHelpers() {
     missionPathPresentation,
     releaseAircraftTracking,
     launchPadZoneVisible,
-    missionDataCompleteness,
     missionRosterEntries,
     formatMissionEventTime,
-    parseMissionDurationSeconds,
   };
 }

@@ -10,7 +10,7 @@ import { governorRequestRender } from '../renderGovernor.js';
 import { drawOf, findCamera } from '../render/rendererOf.js';
 import { hexColor } from '../render/color.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
-import { toRadians } from '../geo/vector.js';
+import { smoothstep, toRadians } from '../geo/vector.js';
 import { lengthFraction } from '../geo/polyline.js';
 import {
   BHOTE_KOSHI_LOCATOR_CREDIT,
@@ -200,12 +200,6 @@ function presentationUsesBoundary(value) {
     value === BHOTE_KOSHI_REGIONAL_PRESENTATION ||
     value === BHOTE_KOSHI_CITY_CONTEXT_PRESENTATION
   );
-}
-
-function smoothstep(from, to, value) {
-  if (to <= from) return value >= to ? 1 : 0;
-  const amount = Math.max(0, Math.min(1, (value - from) / (to - from)));
-  return amount * amount * (3 - 2 * amount);
 }
 
 /** Resolve the persistent text callout's dot, leader, and card entrance. */

@@ -1,6 +1,6 @@
 import { stopFollowing } from '../../data/followed.js';
 import { toCartographicRadians } from '../../geo/ellipsoid.js';
-import { clamp, distance, lerp, toRadians } from '../../geo/vector.js';
+import { clamp, distance, toRadians } from '../../geo/vector.js';
 import { t } from '../../i18n/index.js';
 import { cameraOf, findCamera, findFrame } from '../../render/rendererOf.js';
 import {
@@ -30,25 +30,6 @@ export function replayVehicleScreenRotation(from, to) {
   if (!Number.isFinite(dx) || !Number.isFinite(dy) || Math.hypot(dx, dy) < 0.01)
     return 0;
   return Math.atan2(dx, -dy);
-}
-
-/**
- * Reduce small screen-space reprojection jitter without allowing the marker
- * to lag behind a camera jump or a phase transition.
- * @param {{x:number,y:number}|null} previous Previous rendered position.
- * @param {{x:number,y:number}} next Current path projection.
- * @returns {{x:number,y:number}}
- */
-export function smoothReplayWindowPosition(previous, next) {
-  const amount = 0.55;
-  const snapDistance = 24;
-  if (!previous || !next) return next;
-  const distance = Math.hypot(next.x - previous.x, next.y - previous.y);
-  if (!Number.isFinite(distance) || distance > snapDistance) return next;
-  return {
-    x: lerp(previous.x, next.x, amount),
-    y: lerp(previous.y, next.y, amount),
-  };
 }
 
 /**
@@ -479,13 +460,9 @@ export function createReplay({ state: layerState, parts }) {
   }
   return {
     replayVehicleScreenRotation,
-    smoothReplayWindowPosition,
     replayAscentDurationSeconds,
-    normalizeReplaySpeed,
-    replayStartAfterPause,
     replayState,
     presentReplay,
-    syncReplayCountdownButton,
     setReplaySpeed,
     replayClockNow,
     pauseMissionReplay,

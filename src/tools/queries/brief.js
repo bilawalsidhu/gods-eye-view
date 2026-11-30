@@ -18,7 +18,6 @@ const AWARENESS_RADIUS_KM = 250;
 const SECTIONS = [
   {
     key: 'weather',
-    label: 'Weather',
     tool: 'get_weather',
     args: (area, center) => ({
       location: area.argument.place
@@ -29,35 +28,30 @@ const SECTIONS = [
   {
     key: 'earthquakes',
     layer: 'earthquakes',
-    label: 'Earthquakes',
     tool: 'get_earthquakes',
     args: (area) => ({ area: area.argument, limit: SECTION_LIMIT }),
   },
   {
     key: 'fires',
     layer: 'local-firms',
-    label: 'Active fires',
     tool: 'get_active_fires',
     args: (area) => ({ area: area.argument, limit: SECTION_LIMIT }),
   },
   {
     key: 'aircraft',
     layer: 'flights',
-    label: 'Aircraft',
     tool: 'aircraft_in_area',
     args: (area) => ({ area: area.argument, limit: SECTION_LIMIT }),
   },
   {
     key: 'vessels',
     layer: 'ais-live-vessels',
-    label: 'Ships',
     tool: 'vessels_in_area',
     args: (area) => ({ area: area.argument, limit: SECTION_LIMIT }),
   },
   {
     key: 'cyclones',
     layer: 'weather-cyclones',
-    label: 'Tropical cyclones',
     tool: 'get_cyclones',
     args: (area) => ({ area: area.argument }),
   },
@@ -147,7 +141,7 @@ async function runSections(all, area, { tools, signal }) {
       };
     }
   });
-  return { center, answers, lines };
+  return { answers, lines };
 }
 
 async function buildBrief(args, { services, signal, tools }) {
@@ -156,11 +150,11 @@ async function buildBrief(args, { services, signal, tools }) {
     await resolveArea(args.area, { services, signal }),
     args.area,
   );
-  const { center, answers, lines } = await runSections(SECTIONS, area, {
+  const { answers, lines } = await runSections(SECTIONS, area, {
     tools,
     signal,
   });
-  return { area, center, brief: answers, lines };
+  return { area, brief: answers, lines };
 }
 
 export const situationBrief = defineTool({

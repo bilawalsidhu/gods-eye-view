@@ -278,13 +278,9 @@ export function createViewport({ state: layerState, services, parts, source }) {
     scheduleProximityCheck();
   }
   return {
-    shouldActivateAtAltitude,
     computeInRangeCities,
-    deactivateCity,
     deactivateAllCities,
-    activateCity,
     runProximityCheck,
-    scheduleProximityCheck,
     showCoverage,
     onCameraChanged,
   };

@@ -6,7 +6,6 @@ import * as Cesium from 'cesium';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
 import { fakeSceneFrame } from '../testSupport/fakeCesiumScene.mjs';
-import { gstime } from 'satellite.js';
 import { worldClock } from '../time/worldClock.js';
 import {
   cameraHeadingForPath,
@@ -71,7 +70,6 @@ import {
   replayStartAfterPause,
   replayState,
   replayVehicleScreenRotation,
-  smoothReplayWindowPosition,
 } from '../layers/launches/replay.js';
 import * as geometry from '../celestialRing.js';
 import * as worldOverlay from '../overlays/worldOverlay.js';
@@ -86,23 +84,11 @@ import rocketLaunchesLayer, {
   ROCKET_MISSION_SELECTED_OVERLAY_SOURCE_OPTIONS,
 } from './rocketLaunches.js';
 import { findSatelliteOrbitTrackInTle } from './satellites.js';
-import { createControls } from '../layers/satellites/controls.js';
 import { createOrbits } from '../layers/satellites/orbits.js';
-import { createRendering } from '../layers/satellites/rendering.js';
 
-const { satelliteCatalogModeChanged } = createControls({
-  state: {},
-  services: { layerState: {} },
-  parts: {},
-});
 const { scoreSatelliteNameMatch } = createOrbits({
   state: {},
   services: {},
-  parts: {},
-});
-const { orbitFrameModelMatrix } = createRendering({
-  state: {},
-  services: { focus: {} },
   parts: {},
 });
 
@@ -276,15 +262,6 @@ test('holds the completed replay on its final orbit frame instead of wrapping to
   assert.ok(completed.phaseProgress > 0.999);
 });
 
-test('smooths small replay marker reprojection jitter but snaps camera jumps', () => {
-  const smoothed = smoothReplayWindowPosition({ x: 100, y: 100 }, { x: 104, y: 103 });
-  assert.ok(smoothed.x > 100 && smoothed.x < 104);
-  assert.deepEqual(
-    smoothReplayWindowPosition({ x: 100, y: 100 }, { x: 140, y: 100 }),
-    { x: 140, y: 100 },
-  );
-});
-
 test('shows the screen-space rocket only while replay is active', () => {
   assert.equal(replayOverlayMode({
     replayActive: false,
@@ -443,30 +420,6 @@ test('replay releases aircraft tracking through both owning layer APIs', () => {
   };
   assert.equal(releaseAircraftTracking(dataManager), 2);
   assert.deepEqual(calls, ['flights', 'military']);
-});
-
-test('uses the core GMST frame transform for mission orbit primitives', () => {
-  const bakeDate = new Date('2026-07-20T10:00:00Z');
-  const nowDate = new Date('2026-07-20T10:10:00Z');
-  const gmstAtBake = gstime(bakeDate);
-  const matrix = orbitFrameModelMatrix(gmstAtBake, nowDate);
-  const actual = Cesium.Matrix4.multiplyByPoint(
-    matrix,
-    Cesium.Cartesian3.UNIT_X,
-    new Cesium.Cartesian3(),
-  );
-  const expectedAngle = -(gstime(nowDate) - gmstAtBake);
-  assert.ok(Math.abs(actual.x - Math.cos(expectedAngle)) < 1e-12);
-  assert.ok(Math.abs(actual.y - Math.sin(expectedAngle)) < 1e-12);
-  assert.ok(Math.abs(actual.z) < 1e-12);
-});
-
-test('treats an already-active Satellite catalog mode as idempotent', () => {
-  assert.equal(satelliteCatalogModeChanged('dense', 'dense'), false);
-  assert.equal(satelliteCatalogModeChanged('core', 'core'), false);
-  assert.equal(satelliteCatalogModeChanged('core', 'dense'), true);
-  assert.equal(satelliteCatalogModeChanged('dense', 'core'), true);
-  assert.equal(satelliteCatalogModeChanged('core', undefined), false);
 });
 
 test('holds replay at the pad for a real-time countdown independent of replay speed', () => {

@@ -66,18 +66,6 @@ const COURSE_STEP_MAX_S = 0.25;
 const MOTION_UNKNOWN_AFTER_MS = 90_000;
 
 /**
- * Metres between two lat/lon points, flat-earth. Over the few hundred metres a
- * surface vehicle covers between fixes this is exact to well under a metre.
- * @param {{lat:number, lon:number}} a
- * @param {{lat:number, lon:number}} b
- * @returns {number}
- */
-export function fixDistanceM(a, b) {
-  if (!a || !b) return 0;
-  return approxDistanceM(a, b);
-}
-
-/**
  * Shortest signed difference between two courses, in degrees (-180, 180].
  * @param {number} from
  * @param {number} to
@@ -116,7 +104,7 @@ export function initializePlayback(entry, budget, feedLag) {
       accept: (a, b) =>
         displacementPlausible(
           b.admissionMode ?? entry.mode,
-          fixDistanceM(a, b),
+          approxDistanceM(a, b),
           (b.t - a.t) / 1000,
           b.admissionModeInferred ?? entry.modeInferred,
         ),

@@ -323,7 +323,6 @@ export function createIngestion({ state: layerState, parts, source }) {
   };
 
   return {
-    shouldRetryAfterActiveTle,
     clearPostTleRetry,
     captureSatelliteDependency,
     restoreSatelliteDependency,
