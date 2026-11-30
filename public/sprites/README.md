@@ -102,3 +102,38 @@ border so mipmaps down to 16 CSS px never bleed across neighbours, and uses a
 npm run build:satellite-views
 npm run build:satellite-views -- --only iss,imaging --out /tmp/sat-views
 ```
+
+# Transit View Sheet
+
+`transit-views.webp` is the sheet of shaded sprites transit vehicles draw on a
+renderer with the `viewSheets` capability. Its manifest is
+[`src/data/transitViews.json`](../../src/data/transitViews.json), which the app
+imports.
+
+| Path                         | What it holds                                                                                                                       |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `transit-views.webp`         | 4096 × 3968 px, lossless WebP: 64 px cells, 64 a row, 62 rows. Grey: every pixel's red, green and blue are equal.                   |
+| `src/data/transitViews.json` | The layout (`cellPx`, `columns`, `rows`, `ringStepDeg`, `rings`, `fill`) and each subject's first cell, bounding radius and length. |
+
+## Layout
+
+Each subject owns 208 consecutive cells across 13 rings, 7.5° apart from
+straight above down to the horizon (a vehicle on the ground is never seen
+from below). A subject is named after the fleet model it was drawn from
+(`public/models/fleet/types.json`'s transit table): the 16 transit models
+(`city_bus` to `high_speed`, a long train as one view of its whole set), then
+`fast_ferry`, cut at its waterline, `van` and `car`, so every mode, GTFS route
+type and rail category has a view. At the icon's 20 px only road vehicles,
+ferries and gondolas draw their view (`ICON_VIEW_MODELS`,
+`src/data/transitViews.js`): anything on rails is many times longer than wide
+and would be under a pixel wide, so trams, metros and trains keep their flat
+icon until their 3D model takes over.
+
+## Changing the sheet
+
+The image and its manifest change together, as one pair: the manifest's layout
+must describe the image, which `src/data/viewSheet.test.mjs` checks, and every
+model the transit table names must have a block, which
+`src/data/transitViews.test.mjs` checks. A rebake keeps the same frame
+directions (`src/data/viewSheet.js`), so only the pixels and the sizes change;
+new subjects go after the last one, so the others keep their cells.
