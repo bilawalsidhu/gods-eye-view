@@ -1800,6 +1800,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   }
   /** Fly back to a pinned view: the camera as it was (see setView's pose). */
   const flyToPose = (pose) => shell.value?.flyToPose?.(pose);
+  const setRadiusRing = (centre, radiusKm) =>
+    shell.value?.setRadiusRing?.(centre, radiusKm);
   const follow = () => {
     if (!card.value) return;
     shell.value?.follow?.(card.value);
@@ -1874,6 +1876,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     clear,
     refresh,
     flyTo,
+    setRadiusRing,
     follow,
     toggleFollow,
     ask,

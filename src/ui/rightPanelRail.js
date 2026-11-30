@@ -11,6 +11,7 @@ import {
 import { settleSideAccordion } from './panelAccordion.js';
 
 const pendingCollapseRetries = new WeakSet();
+const settledContextHeights = new WeakMap();
 
 /**
  * Where the left rail's top will settle, not where it is mid-transition:
@@ -192,14 +193,20 @@ export function layoutRightPanelRail({
   stack.setAttribute('data-rail-measuring', '');
   try {
     for (const panel of measuredPanels) {
-      naturalHeights.set(
-        panel,
+      const collapsed = panel.classList.contains('collapsed');
+      const context = panel.id === 'global-context-panel' && !collapsed;
+      const moving =
+        context && panel.getAttribute('data-context-moving') === 'true';
+      const settled = moving ? settledContextHeights.get(panel) : undefined;
+      const height =
+        settled ??
         Math.max(
           panel.getBoundingClientRect().height,
           panel.scrollHeight || 0,
-          panel.classList.contains('collapsed') ? 42 : 0,
-        ),
-      );
+          collapsed ? 42 : 0,
+        );
+      if (context && !moving) settledContextHeights.set(panel, height);
+      naturalHeights.set(panel, height);
     }
   } finally {
     stack.removeAttribute('data-rail-measuring');

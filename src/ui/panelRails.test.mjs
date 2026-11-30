@@ -989,3 +989,20 @@ test('the right rail is laid out again when the Stories card can appear or go', 
   );
   assert.equal(movesStoriesCard(bodyClass('a', ['b'])), false);
 });
+
+test('Context keeps its settled height through changing results while the map moves', () => {
+  const f = fixture('right', { hud: { visible: true, variant: 'minimal' } });
+  f.first.id = 'global-context-panel';
+  const height = () =>
+    f.first.style.getPropertyValue('--right-panel-allocated-height');
+  f.expand(f.first, 180);
+  f.run();
+  assert.equal(height(), '180.0px');
+  f.first.setAttribute('data-context-moving', 'true');
+  f.expand(f.first, 360);
+  f.run();
+  assert.equal(height(), '180.0px');
+  f.first.removeAttribute('data-context-moving');
+  f.run();
+  assert.equal(height(), '360.0px');
+});

@@ -59,6 +59,9 @@ import { installEntityContext } from './entityContextBridge.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeInput } from '../input/testDoubles.mjs';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
+import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
+import { toLonLatH } from '../geo/ellipsoid.js';
+import { greatCircleKm } from '../geoDistance.js';
 import { useOmnibarStore } from './stores/omnibar.js';
 import { useRadioStore } from './stores/radio.js';
 import { createRadioLayer } from '../layers/radio/index.js';
@@ -67,6 +70,7 @@ import { useRadioLayer } from './radioContext.js';
 import { presentCctvPanel } from './cctvPresentation.js';
 import {
   contextRadiusKm,
+  contextRadiusVisible,
   overheadRangeKm,
   setContextRadiusKm,
   setOverheadRangeKm,
@@ -198,6 +202,7 @@ function fixture(
     getCounts = getConfiguredLayerCounts,
     openPanel = null,
     useInspector = Boolean(fetchImpl || brief),
+    draw,
     weatherClock,
     startOpen = true,
     finderControls = true,
@@ -288,6 +293,7 @@ function fixture(
     const listeners = new Map();
     let pose = {};
     const unbind = bindRenderer(viewer, {
+      draw,
       camera: {
         pose: () => pose,
         viewRectangle: () => WHOLE_GLOBE,
@@ -12593,6 +12599,67 @@ test('with nothing selected every item layer reads In view at city scale, Flight
     null,
     'no slider without Satellites',
   );
+});
+
+test('the selected card draws one radius ring and updates it only for a changed centre or range', async (t) => {
+  const draw = fakeDrawPort();
+  const first = flight('ring01', 30, 179);
+  const beforeVisible = contextRadiusVisible.value;
+  const key = 'gev.contextRadiusVisible';
+  const saved = localStorage.getItem(key);
+  t.after(() => {
+    contextRadiusVisible.value = beforeVisible;
+    if (saved == null) localStorage.removeItem(key);
+    else localStorage.setItem(key, saved);
+  });
+  const { $, cards } = fixture(t, [flightsOn([first])], {
+    useInspector: true,
+    draw,
+  });
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(250);
+  cards.select(
+    { layerId: 'flights', id: first.id },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+
+  const set = () => draw.set('context-radius-ring');
+  const ring = set();
+  assert.equal(ring.spec.pickable, false);
+  assert.equal(ring.items.size, 1);
+  const radiusAt = (centre) =>
+    greatCircleKm(centre, toLonLatH(ring.items.get('radius').positions[24]));
+  assert.ok(Math.abs(radiusAt(first) - 250) < 0.01);
+  const positions = ring.items.get('radius').positions;
+  assert.deepEqual(
+    positions[0],
+    positions.at(-1),
+    'closed even across the dateline',
+  );
+  cards.refresh();
+  await nextTick();
+  assert.equal(ring.writes, 1, 'stationary refreshes do not request a redraw');
+
+  first.lon = 178;
+  setContextRadiusKm(500);
+  cards.refresh();
+  await nextTick();
+  assert.equal(set(), ring, 'moving and resizing reuse the one ring');
+  assert.equal(ring.writes, 2);
+  assert.ok(Math.abs(radiusAt(first) - 500) < 0.01);
+
+  const toggle = () => $('[aria-label="Show range on map"]');
+  toggle().click();
+  await nextTick();
+  assert.equal(set(), undefined);
+  assert.equal(localStorage.getItem(key), 'false');
+  toggle().click();
+  await nextTick();
+  assert.equal(set().items.size, 1);
+  cards.clear();
+  await nextTick();
+  assert.equal(set(), undefined);
 });
 
 test('unselected layers share In view scope and selecting a card keeps Nearby local', async (t) => {

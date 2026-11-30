@@ -30,7 +30,7 @@ import NearbyMissions from './NearbyMissions.vue';
 import AltitudeGraph from './AltitudeGraph.vue';
 import SuggestedLayers from './SuggestedLayers.vue';
 import { CONTEXT_EXEMPT, MISSIONS_LAYER, flightsFeedStatus, inspectorFeedLabel, inspectorHasLayers, inspectorLayerRows, presentLayerRow, splitBar, shownApart } from '../../layerRowState.js';
-import { inspectorScopeLabel } from '../../inspectorSpatialIndex.js';
+import { inspectorScopeLabel, inspectorViewScale } from '../../inspectorSpatialIndex.js';
 import { COUNT_TILE_LAYERS, LAYER_COUNTS_REFETCH_MS } from '../../layerCounts.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
 import { useLayerCountsStore } from '../../stores/layerCounts.js';
@@ -656,12 +656,22 @@ function openDataLayers() {
   revealDataLayers(chrome);
 }
 
+const suggestionView = computed((previous) =>
+  store.viewMoving && previous ? previous : view.value,
+);
 const suggestions = computed(() => {
   if (!finder.controlsMounted) return [];
   const rows = store.inspectorRows;
+  const current = suggestionView.value;
   const grounded = Boolean(!anyOn.value && !contextNeedle.value && store.scopeTier &&
-    view.value?.center && view.value.groundFootprint !== false);
-  const ids = suggestLayers(rows, { globe: globeView.value, grounded });
+    current?.center && current.groundFootprint !== false);
+  const ids = suggestLayers(rows, {
+    globe: globeView.value,
+    grounded,
+    city: store.scopeTier?.city,
+    center: current?.center,
+    scaleKm: grounded ? inspectorViewScale(current) : undefined,
+  });
   return ids.map((id) => {
     const row = rows.find((layer) => layer.id === id);
     const panelName = PANEL_LABEL_KEYS[id];

@@ -297,7 +297,10 @@ test('map credits wrap or allow scrolling across the single imagery credit line'
       /overflow:\s*(hidden|clip)/,
       `${selector}: no clip`,
     );
-    if (selector.includes('.close-up-map__credit--imagery')) {
+    if (
+      selector.includes('.close-up-map__credit--imagery') ||
+      selector === '.satellite-ground__credit > summary'
+    ) {
       assert.match(body, /white-space:\s*nowrap/);
       assert.match(
         body,

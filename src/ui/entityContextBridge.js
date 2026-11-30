@@ -4,6 +4,7 @@ import {
   OBSCURED_CELL_DEG,
 } from '../layers/wildlifeSightings/records.js';
 import { resolvePickedContext } from '../data/pickedContext.js';
+import { destinationPoint } from '../cockpitOrbital.js';
 import { isStreetViewerExpanded } from './streetLevelViewerPlacement.js';
 import { CCTV_SELECTED_EVENT } from './cctvEvents.js';
 import {
@@ -491,6 +492,40 @@ export function installEntityContext({
     });
   }
 
+  let radiusRing = null;
+  function setRadiusRing(centre, radiusKm) {
+    if (!centre) {
+      radiusRing?.dispose();
+      radiusRing = null;
+      return;
+    }
+    radiusRing ??= rendererOf(viewer)?.draw?.lines?.({
+      id: 'context-radius-ring',
+      pickable: false,
+    });
+    if (!radiusRing) return;
+    const segments = 96;
+    const positions = Array.from({ length: segments + 1 }, (_, index) => {
+      const bearing = ((index % segments) * 360) / segments;
+      const { lat, lon } = destinationPoint(
+        centre.lat,
+        centre.lon,
+        bearing,
+        radiusKm * 1000,
+      );
+      return fromDegreesInto(lon, lat, 0, {});
+    });
+    radiusRing.upsert([
+      {
+        id: 'radius',
+        mode: 'draped',
+        positions,
+        widthPx: 2,
+        style: { kind: 'solid', color: '#36dcff' },
+      },
+    ]);
+  }
+
   store.connect({
     dataManager: getDataManager,
     creditAirports,
@@ -498,6 +533,7 @@ export function installEntityContext({
     flyTo,
     pick,
     flyToPose,
+    setRadiusRing,
     follow,
     unfollow(card) {
       if (!followsCard(card)) return;
@@ -1224,6 +1260,7 @@ export function installEntityContext({
   return () => {
     if (disposed) return;
     disposed = true;
+    setRadiusRing(null);
     for (const stop of stopInspectorWatchers) stop();
     weather?.stop();
     inspector?.counts.stop();

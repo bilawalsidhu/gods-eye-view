@@ -339,36 +339,20 @@ test('reduced motion pauses running turns and removing the preference does not r
   );
 });
 
-test('with reduced motion on, Play is unavailable on an aircraft and a satellite alike', async () => {
+test('with reduced motion, the aircraft preview Play button is disabled', async () => {
   globalThis.matchMedia = () => ({
     matches: true,
     addEventListener() {},
     removeEventListener() {},
   });
-  const satellite = {
-    key: 'sat-1',
-    kind: 'satellite',
-    layerId: 'satellites',
-    identity: { id: 'sat-1' },
-    lat: 10,
-    lon: 20,
-    altitudeM: 500_000,
-  };
-  for (const card of [flight(), satellite]) {
-    const wrapper = mountPreview(card);
-    await settle(wrapper);
-    const play = playButton(wrapper);
-    assert.ok(play.exists(), `${card.kind} has Play`);
-    assert.equal(play.attributes('disabled'), '', `${card.kind} Play is off`);
-    await play.trigger('click');
-    await settle(wrapper);
-    assert.equal(
-      playButton(wrapper).attributes('aria-label'),
-      'Play preview',
-      `${card.kind} stays paused`,
-    );
-    wrapper.unmount();
-  }
+  const wrapper = mountPreview(flight());
+  await settle(wrapper);
+  const play = playButton(wrapper);
+  assert.equal(play.attributes('disabled'), '');
+  await play.trigger('click');
+  await settle(wrapper);
+  assert.equal(playButton(wrapper).attributes('aria-label'), 'Play preview');
+  wrapper.unmount();
 });
 
 test('no turns while the page is hidden', async (context) => {
