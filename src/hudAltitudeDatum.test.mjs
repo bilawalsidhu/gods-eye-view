@@ -324,15 +324,18 @@ test('the corner readout reads a sun 0.04° below the horizon as 0.0, not -0.0',
   assert.match(readoutsWithSun(-0.25).alt, /SUN: -0\.3° EL$/);
 });
 
-test('a world time the sun model rejects shows SUN -- and the other readouts still update', () => {
+test('a far world time keeps a SUN reading, and a missing one shows SUN --', () => {
   const env = installHudEnvironment();
   let hud;
   try {
     hud = new IntelHUD(env.viewer, { camera: env.camera.port, publish: env.publish });
-    // 48,000 years after J2000: outside the range of the solar model.
+    // 48,000 years after J2000.
     worldClock.seek(Date.UTC(2000, 0, 1) + 48_000 * 365.25 * 86_400_000);
     assert.doesNotThrow(() => hud._updateCameraData());
     assert.match(env.elements.get('hud-latlon').textContent, /N/);
+    assert.match(env.elements.get('hud-alt').textContent, /SUN: -?\d+\.\d° EL$/);
+    hud._estimateSunElevation = () => null;
+    assert.doesNotThrow(() => hud._updateCameraData());
     assert.match(env.elements.get('hud-alt').textContent, /SUN: --° EL$/);
     assert.match(hud._composeSummary(), /\| SUN --° \|/);
   } finally {

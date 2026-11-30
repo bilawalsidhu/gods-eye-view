@@ -24,14 +24,9 @@ export const useContextStore = defineStore('gev-context', () => {
 
   /**
    * The Contacts layer whose navigation the panel calls: `navigatePrevious`,
-   * `focusCurrent`, `navigateNext` and `focusTarget`.
+   * `focusCurrent`, `navigateNext` and `focusTarget`; null to disconnect.
    */
-  const awarenessLayer = shallowRef(null);
-
-  /** @param {?object} layer The Contacts layer, or null to disconnect. */
-  function connectAwareness(layer) {
-    awarenessLayer.value = layer && markRaw(layer);
-  }
+  const [awarenessLayer, connectAwareness] = presented();
 
   return {
     view,

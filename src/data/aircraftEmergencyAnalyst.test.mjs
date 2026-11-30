@@ -9,9 +9,7 @@ import {
   fixEpochMs,
   historyFix,
 } from './aircraftMotionRegime.js';
-import { fromDegrees } from '../geo/ellipsoid.js';
 import { julianFromEpochMs } from '../geo/julian.js';
-import { clone } from '../geo/vector.js';
 import { aircraftEmergency } from './aircraftEmergency.js';
 // Source-to-voice provenance, status retention/clearing, contact-time contracts,
 // and civil/military billboard, Cockpit and model tint regressions.
@@ -515,8 +513,6 @@ test('GERMAN: an existing untracked military icon repaints each poll without los
         ),
       _displayTimeAt: julianFromEpochMs,
       _fixEpochMs: fixEpochMs,
-      _fixPosition: fromDegrees,
-      _copyPosition: clone,
       _historyFix: historyFix,
       _refloorStaleGroundedContacts() {},
       _sampleMeshFloor() {},

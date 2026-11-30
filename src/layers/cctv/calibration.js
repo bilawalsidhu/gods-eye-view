@@ -1,5 +1,6 @@
 import { clamp } from '../../geo/vector.js';
 import { createCalibrationGizmo } from '../../data/cctvGizmo.js';
+import { browserStorage } from '../../browserStorage.js';
 import {
   DEFAULT_CAMERA_CALIBRATION,
   CCTV_CALIBRATION_STORAGE_KEY_V2,
@@ -123,9 +124,7 @@ export function createCalibration({
    * @returns {Map<string, {values:Object, source:string, savedAt:number}>}
    */
 
-  function readCalibrationStoreV2(
-    storage = parts.model.safeWindowLocalStorage(),
-  ) {
+  function readCalibrationStoreV2(storage = browserStorage()) {
     const map = new Map();
     if (!storage) return map;
     try {
@@ -161,10 +160,7 @@ export function createCalibration({
    *   to `window.localStorage`).
    */
 
-  function writeCalibrationStoreV2(
-    map,
-    storage = parts.model.safeWindowLocalStorage(),
-  ) {
+  function writeCalibrationStoreV2(map, storage = browserStorage()) {
     if (!storage) return;
     try {
       const payload = {};

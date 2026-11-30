@@ -1,7 +1,6 @@
 import {
   createLagReservoir,
   destroyTrack,
-  FIX_FLAGS,
   trimTrack,
 } from '../../data/contactPlayback.js';
 import {
@@ -11,8 +10,8 @@ import {
   MISSED_POLLS_TO_DROP,
   isStaleVehicleFix,
   transitVehicleKey,
-  vehicleReportTimeMs,
 } from './policy.js';
+import { vehicleFix } from '../../data/transitPolicy.js';
 import {
   transitModeFor,
   transitModeResolved,
@@ -25,13 +24,6 @@ import {
   updatePlayback,
   syncPlayback,
 } from '../../data/transitMovement.js';
-
-/**
- * How far ahead of the snapshot's own fetch time a vehicle stamp may sit
- * before it counts as a clock fault. Beyond this the fetch time bounds it so one bad
- * stamp cannot freeze the marker.
- */
-export const FUTURE_STAMP_TOLERANCE_MS = 10_000;
 
 /**
  * Fetching feeds through the proxy and turning snapshots into rendered points.
@@ -216,24 +208,7 @@ export function createIngestion({ state, services, parts, source }) {
         record.routeType,
       );
       const routeType = transitModelRouteType(mode, record.routeType);
-      // A stamp ahead of the fetch is a clock fault; the fetch time bounds it.
-      const stamped = vehicleReportTimeMs(record, fetchedAt);
-      const reportAt =
-        stamped > fetchedAt + FUTURE_STAMP_TOLERANCE_MS ? fetchedAt : stamped;
-      const fix = {
-        t: reportAt,
-        lat: record.lat,
-        lon: record.lon,
-        bearingDeg: Number.isFinite(record.bearing) ? record.bearing : NaN,
-        flags:
-          stamped !== reportAt
-            ? FIX_FLAGS.RECEIPT_TIME
-            : record.timestampSource === 'vehicle'
-              ? FIX_FLAGS.VEHICLE_TIME
-              : record.timestampSource === 'header'
-                ? FIX_FLAGS.FEED_TIME
-                : FIX_FLAGS.RECEIPT_TIME,
-      };
+      const fix = vehicleFix(record, fetchedAt);
       const observation = {
         receivedAt: now,
         monoNowMs: monoNow,

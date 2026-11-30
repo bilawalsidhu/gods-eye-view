@@ -45,6 +45,7 @@ import { aircraftRecedeSpec } from './aircraftRecession.js';
 import { TIMELINE_UNSEEN_MS } from '../time/timelineFixes.js';
 import { fleetColor } from './fleetModelDraw.js';
 import { placeAircraftAt } from '../layers/flights/placed.js';
+import { fnv1a } from './fnv1a.js';
 
 /** Raster size of the cockpit contact pip (cockpitContactDot.js draws 16 px). */
 const COCKPIT_DOT_PX = 16;
@@ -441,12 +442,7 @@ const PLACED_NEAR_M = 300_000;
  * (contacts first planned in the same pass would otherwise stay in step).
  */
 export function placedPlanSpread(id) {
-  let hash = 2166136261;
-  for (let i = 0; i < id.length; i++) {
-    hash ^= id.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return 0.5 + ((hash >>> 0) % 1024) / 1024;
+  return 0.5 + (fnv1a(id) % 1024) / 1024;
 }
 
 /**

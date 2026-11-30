@@ -147,7 +147,7 @@ export function createHistory({ state: layerState, services, parts }) {
     const subjectCohortUnknown = parts.subject.subjectCohortFeedUnknown();
     if (
       targetHistoryFullyVisited &&
-      parts.navigation.isFlightLayer(layerState.subject?.layerId) &&
+      isFlightLayer(layerState.subject?.layerId) &&
       !subjectCohortUnknown
     ) {
       const focused = focusExpanded();
@@ -163,10 +163,10 @@ export function createHistory({ state: layerState, services, parts }) {
       );
     }
     const hasNearbyFlight = targets.some((target) =>
-      parts.navigation.isFlightLayer(target.layerId),
+      isFlightLayer(target.layerId),
     );
     if (
-      parts.navigation.isFlightLayer(layerState.subject?.layerId) &&
+      isFlightLayer(layerState.subject?.layerId) &&
       !hasNearbyFlight &&
       !subjectCohortUnknown
     ) {
@@ -202,8 +202,7 @@ export function createHistory({ state: layerState, services, parts }) {
   }
 
   function historySourceItem(subject) {
-    if (!parts.navigation.isFlightLayer(subject?.layerId) || !subject?.position)
-      return null;
+    if (!isFlightLayer(subject?.layerId) || !subject?.position) return null;
     // The current sweep already holds this contact's record. Reusing it keeps
     // selection O(1) against the cohort instead of paying a fresh full-layer
     // proximity scan per selection — the burst cost when NEXT walks a cohort.
@@ -223,7 +222,6 @@ export function createHistory({ state: layerState, services, parts }) {
   return {
     navigateHistory,
     historySubjectItem,
-    historySubjectSnapshot,
     historySourceItem,
     findCompatibleHistoryIndex,
   };

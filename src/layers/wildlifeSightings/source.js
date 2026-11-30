@@ -6,7 +6,8 @@ import {
   TAXA_PRESETS,
   WILDLIFE_RETRY_AFTER_MAX_SEC,
 } from './policy.js';
-import { boxIntersects, retryDelayMs } from './viewport.js';
+import { boxIntersects } from './viewport.js';
+import { unavailableRetryDelayMs } from '../../data/unavailableRetry.js';
 import {
   WILDLIFE_GRID_MAX_ZOOM,
   WILDLIFE_GRID_TILE_CAP,
@@ -121,7 +122,10 @@ export function wildlifeRetryAfterMs(seconds) {
  * `previousMs`; other failures may retry on the next view. */
 export function wildlifeFailureDelayMs(error, previousMs = 0) {
   if (!error || !wildlifeFailureRetryable(error)) return null;
-  return wildlifeRetryAfterMs(error.retryAfterSec) ?? retryDelayMs(previousMs);
+  return (
+    wildlifeRetryAfterMs(error.retryAfterSec) ??
+    unavailableRetryDelayMs(previousMs)
+  );
 }
 
 /** Flatten failures, expanding a group into every request that failed. */

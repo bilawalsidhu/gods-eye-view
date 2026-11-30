@@ -7,6 +7,7 @@ import {
   findFrame,
   findQuery,
 } from '../../render/rendererOf.js';
+import { groundAtViewCentre } from '../../render/viewCentre.js';
 import { replaceDynamicCredit } from '../../data/dataCredits.js';
 import { worldClock, isWorldTime } from '../../time/worldClock.js';
 import { globeImageryHost } from '../weather/shellPlacement.js';
@@ -626,14 +627,7 @@ export function createAirQualityLayer({
     if (!rect) return null;
     const width = (rect.east - rect.west + 360) % 360 || 360;
     const lon = ((rect.west + width / 2 + 540) % 360) - 180;
-    const canvas = canvasOf(_viewer);
-    const focus =
-      canvas &&
-      findQuery(_viewer)?.pickEllipsoid(
-        canvas.clientWidth / 2,
-        canvas.clientHeight / 2,
-      );
-    const center = focus ? toLonLatH(focus) : null;
+    const center = groundAtViewCentre(_viewer);
     const values = [
       rect.west,
       rect.south,

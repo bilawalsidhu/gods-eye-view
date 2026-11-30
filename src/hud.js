@@ -19,18 +19,10 @@
  */
 import { applicationServices } from './services/application.js';
 
-import {
-  dot,
-  fromDegrees,
-  geodeticSurfaceNormal,
-  normalize,
-  sub,
-  sunPositionFixed,
-  toDegrees,
-  toRadians,
-} from './geo/index.js';
+import { toDegrees, toRadians } from './geo/index.js';
 import { findCamera } from './render/rendererOf.js';
 import { greatCircleKm } from './geoDistance.js';
+import { observerSolarElevation } from './data/satellitePass.js';
 import { forward as toMGRS } from 'mgrs';
 import { CITY_POIS } from './cityPois.js';
 import { worldClock, worldTimeFor } from './time/worldClock.js';
@@ -860,24 +852,19 @@ export class IntelHUD {
 
   /**
    * Sun elevation above the observer's horizon in degrees (negative below),
-   * from the Sun's Earth-fixed position at sky time (sunPositionFixed).
+   * at sky time.
    * @param {number} lat - Observer latitude in decimal degrees.
    * @param {number} lon - Observer longitude in decimal degrees.
    * @returns {number|null} Estimated sun elevation in degrees (negative = below
    *   horizon), or null when the time is outside the solar model's range.
    */
   _estimateSunElevation(lat, lon) {
-    const observer = fromDegrees(lon, lat, 0);
-    let sun;
     try {
-      sun = sunPositionFixed(skyTime());
+      return observerSolarElevation(lat, lon, skyTime());
     } catch (error) {
       if (error instanceof RangeError) return null;
       throw error;
     }
-    const toSun = normalize(sub(sun, observer));
-    const sinElevation = dot(toSun, geodeticSurfaceNormal(observer));
-    return toDegrees(Math.asin(Math.max(-1, Math.min(1, sinElevation))));
   }
 
   /**

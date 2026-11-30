@@ -4,7 +4,6 @@ import * as Cesium from 'cesium';
 import { createQueries } from './queries.js';
 import { createSubject } from './subject.js';
 import { createModel } from './model.js';
-import { summarizeAwarenessCohort } from '../../data/militaryAwarenessEngine.js';
 import { layerFeedState } from '../../data/feedState.js';
 import aisLiveVesselsLayer from '../../data/aisLiveVessels.js';
 
@@ -33,11 +32,6 @@ test('a poll that returns the same stale AIS snapshot restores STALE on Contacts
   };
   let states;
   const parts = {
-    navigation: {
-      summarizeAwarenessCohortForNavigation: (items, source) =>
-        summarizeAwarenessCohort(items, source),
-      isFlightLayer: (id) => id === 'flights' || id === 'military',
-    },
     rendering: { renderVisual() {}, scheduleDirectionOverlayUpdate() {} },
     panel: { renderResults() {} },
   };
@@ -133,10 +127,6 @@ test('first AIS connect (no snapshot yet) carries no STALE on the Contacts cohor
       },
     };
     const parts = {
-      navigation: {
-        summarizeAwarenessCohortForNavigation: (items, source) => summarizeAwarenessCohort(items, source),
-        isFlightLayer: (id) => id === 'flights' || id === 'military',
-      },
       rendering: { renderVisual() {}, scheduleDirectionOverlayUpdate() {} },
       panel: { renderResults() {} },
     };

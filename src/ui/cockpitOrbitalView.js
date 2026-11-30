@@ -56,6 +56,8 @@ import {
   compassPointLabel,
   formatCockpitCoordinate,
 } from './cockpitPresentation.js';
+// Under reduced motion: zoom steps and tilts cut.
+import { prefersReducedMotion } from '../reducedMotion.js';
 
 /**
  * How often the orbital view asks for a regional brief. A low orbit crosses
@@ -63,13 +65,6 @@ import {
  * point is briefed on a clock instead.
  */
 const ORBITAL_BRIEF_REFRESH_MS = 60_000;
-
-/** Whether the user asked for reduced motion: zoom steps and tilts cut. */
-function prefersReducedMotion() {
-  return Boolean(
-    globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches,
-  );
-}
 
 const IDLE_TRANSITION = Object.freeze({
   active: false,
@@ -365,7 +360,7 @@ export function updateOrbital(nowMs) {
     state.lookView = easeOrbitalLook(
       state,
       nowMs - (state.lookLastMs || nowMs),
-      { immediate: prefersReducedMotion() },
+      { immediate: prefersReducedMotion(globalThis) },
     );
   state.lookLastMs = nowMs;
   // The arrows tilt the view about its own frame: the nadir one, or the
@@ -809,7 +804,7 @@ function goToZoom(next) {
     ? currentMagnification(state, orbitalBaseFovRad(altitudeM), nowMs)
     : state.zoom;
   state.zoom = next;
-  state.transition = prefersReducedMotion()
+  state.transition = prefersReducedMotion(globalThis)
     ? null
     : { fromZoom, startMs: nowMs };
   presentNow.call(this);
@@ -830,7 +825,8 @@ export function turnOrbitalLook(step) {
   // An arrow takes the view over from a ground focus where it is.
   releaseOrbitalFocus.call(this, { handOver: true });
   state.lookTarget = stepOrbitalLook(state.lookTarget, step);
-  if (prefersReducedMotion()) state.lookView = { ...state.lookTarget };
+  if (prefersReducedMotion(globalThis))
+    state.lookView = { ...state.lookTarget };
   presentNow.call(this);
   return true;
 }
@@ -847,7 +843,8 @@ export function resetOrbitalLook({ immediate = false } = {}) {
   // Ends a ground focus too, easing back on its clock.
   releaseOrbitalFocus.call(this);
   state.lookTarget = { ...NADIR_LOOK };
-  if (immediate || prefersReducedMotion()) state.lookView = { ...NADIR_LOOK };
+  if (immediate || prefersReducedMotion(globalThis))
+    state.lookView = { ...NADIR_LOOK };
   presentNow.call(this);
   return true;
 }

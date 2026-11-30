@@ -618,11 +618,12 @@ test('a camera move seen by the lifecycle wakes resting pulses; a parked camera 
     parts: {
       rendering,
       model: {
-        awarenessRefreshDecision: () => ({ moving: false, refresh: false }),
         awarenessNeedsContinuousRender: () => false,
       },
     },
   });
+  // A refresh never comes due, so the real decision never asks for parts this test omits.
+  state.lastSubjectRefreshMs = Number.POSITIVE_INFINITY;
   lifecycle.attachRuntimeListeners();
   t.after(() => lifecycle.detachRuntimeListeners());
   rendering.renderVisual(flight(3));
@@ -720,11 +721,12 @@ function inputLifecycle(t, ring) {
     parts: {
       rendering,
       model: {
-        awarenessRefreshDecision: () => ({ moving: false, refresh: false }),
         awarenessNeedsContinuousRender: () => false,
       },
     },
   });
+  // A refresh never comes due, so the real decision never asks for parts this test omits.
+  state.lastSubjectRefreshMs = Number.POSITIVE_INFINITY;
   lifecycle.attachRuntimeListeners();
   t.after(() => lifecycle.detachRuntimeListeners());
   rendering.renderVisual(flight(3));
@@ -923,7 +925,6 @@ test('disabling the layer tears the pulses down completely', (t) => {
     parts: {
       rendering,
       model: {
-        awarenessRefreshDecision: () => ({ moving: false, refresh: false }),
         awarenessNeedsContinuousRender: () => false,
       },
       panel: {
@@ -939,6 +940,8 @@ test('disabling the layer tears the pulses down completely', (t) => {
     },
   });
   state.passive = true;
+  // A refresh never comes due, so the real decision never asks for parts this test omits.
+  state.lastSubjectRefreshMs = Number.POSITIVE_INFINITY;
   lifecycle.methods.enable();
   state.subject = flight(3);
   rendering.renderVisual(state.subject);

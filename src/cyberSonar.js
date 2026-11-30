@@ -4,6 +4,8 @@
  *
  * This is a separate HUD/contact treatment, not a port of that PR's shader.
  */
+import { prefersReducedMotion } from './reducedMotion.js';
+
 export const CYBER_SONAR_PERIOD_MS = 5_200;
 // Parked-scene wake-ups and shared overlays use the fleet cadence. Native
 // contacts still compose after layer updates on each actual draw so owner
@@ -355,9 +357,7 @@ export function isCyberSonarActive({
   if (hud === undefined)
     hud = globalThis.document?.getElementById?.('intel-hud');
   if (reducedMotion === undefined)
-    reducedMotion =
-      globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ??
-      false;
+    reducedMotion = prefersReducedMotion(globalThis);
   return !!(
     isCyberSonarEnabled(root) &&
     (hudActive ?? hud?.classList?.contains?.('active')) &&

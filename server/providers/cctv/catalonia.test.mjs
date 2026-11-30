@@ -9,6 +9,7 @@ import {
   CATALONIA_MAX_CATALOG_BYTES,
 } from './constants.js';
 import { decodeNumericEntities } from './normalize.js';
+import { streamingResponse } from '../../../src/testSupport/cctvPackFixture.mjs';
 import {
   parseCataloniaXml,
   normalizeCataloniaImageUrl,
@@ -34,24 +35,6 @@ function quiet(t) {
   t.mock.method(console, 'log', () => {});
   t.mock.method(console, 'warn', () => {});
 }
-
-/**
- * A response whose body is a live stream, plus a flag that flips when the
- * stream is cancelled. A rejection path that returns without cancelling holds
- * the transport open, so the flag is what the refusal tests actually assert.
- */
-const streamingResponse = (init = {}) => {
-  const state = { cancelled: false };
-  const body = new ReadableStream({
-    start(controller) {
-      controller.enqueue(new TextEncoder().encode('<?xml'));
-    },
-    cancel() {
-      state.cancelled = true;
-    },
-  });
-  return { response: new Response(body, init), state };
-};
 
 /** One `<gml:featureMember>` block matching the real feed's shape. */
 function cataloniaFeature({

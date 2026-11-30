@@ -1,3 +1,4 @@
+import { parseRetryAfterSeconds } from '../../../src/sources/retryAfter.js';
 import { readResponseBytesCapped } from '../common/http.js';
 import { stripTileLayers } from './trim.js';
 
@@ -41,19 +42,10 @@ export class TileUpstreamError extends Error {
   }
 }
 
-/** Seconds a Retry-After header asks for (an integer or an HTTP date), else null. */
-function retryAfterSeconds(header, now = Date.now()) {
-  const text = String(header ?? '').trim();
-  if (!text) return null;
-  const seconds = /^\d+$/.test(text)
-    ? Number(text)
-    : (Date.parse(text) - now) / 1000;
-  return Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : null;
-}
-
 /** The wait a 429 asks for, bounded; a missing or malformed header means a minute. */
 export function retryAfterWait(header, now = Date.now()) {
-  return Math.min(retryAfterSeconds(header, now) ?? 60, MAX_RETRY_AFTER_SEC);
+  const seconds = parseRetryAfterSeconds(header, now);
+  return Math.min(seconds > 0 ? seconds : 60, MAX_RETRY_AFTER_SEC);
 }
 
 /**

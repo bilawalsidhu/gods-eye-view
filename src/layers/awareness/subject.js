@@ -12,6 +12,13 @@ import {
   SUBJECT_PRESENCE,
   AWARENESS_PAGE_SIZE,
 } from './policy.js';
+import { awarenessRefreshRequired } from './model.js';
+import {
+  isFlightLayer,
+  summarizeAwarenessCohortForNavigation,
+} from './navigation.js';
+import { summarizeInstallationViewport } from './queries.js';
+import { historySubjectSnapshot } from './history.js';
 
 // coverageLabel is machine-composed English from installations/controls.js
 // (pinned by src/data/militaryInstallations.test.mjs); translate the known
@@ -119,45 +126,31 @@ export function createSubject({ state: layerState, services, parts }) {
           'flights',
           msg('Flights'),
           flightsState,
-          parts.navigation.summarizeAwarenessCohortForNavigation(
-            flights,
-            flightsState,
-            {
-              navigationLimit: AWARENESS_QUERY_LIMIT,
-              complete: completeByLayer.flights,
-            },
-          ),
+          summarizeAwarenessCohortForNavigation(flights, flightsState, {
+            navigationLimit: AWARENESS_QUERY_LIMIT,
+            complete: completeByLayer.flights,
+          }),
         ),
         cohort(
           'military',
           msg('Military flights'),
           militaryState,
-          parts.navigation.summarizeAwarenessCohortForNavigation(
-            military,
-            militaryState,
-            {
-              navigationLimit: AWARENESS_QUERY_LIMIT,
-              complete: completeByLayer.military,
-            },
-          ),
+          summarizeAwarenessCohortForNavigation(military, militaryState, {
+            navigationLimit: AWARENESS_QUERY_LIMIT,
+            complete: completeByLayer.military,
+          }),
         ),
         cohort(
           'ais-live-vessels',
           msg('AIS vessels'),
           vesselsState,
-          parts.navigation.summarizeAwarenessCohortForNavigation(
-            vessels,
-            vesselsState,
-          ),
+          summarizeAwarenessCohortForNavigation(vessels, vesselsState),
         ),
         cohort(
           'military-installations',
           msg('Mapped installations'),
           installationsState,
-          parts.queries.summarizeInstallationViewport(
-            installations,
-            installationsState,
-          ),
+          summarizeInstallationViewport(installations, installationsState),
           {
             coverage:
               localizeCoverageLabel(installationsState.stats.coverageLabel) ||
@@ -228,7 +221,7 @@ export function createSubject({ state: layerState, services, parts }) {
       if (subjectKey(current) !== key) {
         layerState.navigationHistory.splice(layerState.navigationIndex + 1);
         layerState.navigationHistory.push({
-          ...parts.history.historySubjectSnapshot(
+          ...historySubjectSnapshot(
             subject,
             parts.history.historySourceItem(subject),
           ),
@@ -377,7 +370,7 @@ export function createSubject({ state: layerState, services, parts }) {
    * @returns {?{id: string, label: string, photo?: ?object}}
    */
   function trackedSubjectOf(subject) {
-    if (!parts.navigation.isFlightLayer(subject?.layerId)) return null;
+    if (!isFlightLayer(subject?.layerId)) return null;
     const layer =
       subject.layerId === 'flights' ? flightsLayer : militaryFlightsLayer;
     const tracked = layer.getTrackedSubject();
@@ -450,7 +443,7 @@ export function createSubject({ state: layerState, services, parts }) {
       ? distance(layerState.lastEvaluatedPosition, position)
       : Infinity;
     if (
-      !parts.model.awarenessRefreshRequired({
+      !awarenessRefreshRequired({
         force,
         hasResults: Boolean(layerState.results),
         movementM,
@@ -566,7 +559,6 @@ export function createSubject({ state: layerState, services, parts }) {
     parts.panel.hidePanel();
   }
   return {
-    awarenessClearMatchesSubject,
     evaluateSubject,
     subjectKey,
     currentTrackedFlightSubject,

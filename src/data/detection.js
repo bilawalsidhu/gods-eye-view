@@ -201,6 +201,12 @@ let _frameCount = 0;
 let _lastRenderMs = 0;
 let _lastPaintMs = 0;
 let _lastSolveMs = 0;
+/** What `_drawOverlay` returns when it paints nothing. */
+const NO_PAINT_RESULT = Object.freeze({
+  solveMs: 0,
+  animatingCount: 0,
+  solvePending: false,
+});
 let _throttleSkipCount = 0;
 let _lastCyberSonarPaintAt = Number.NEGATIVE_INFINITY;
 let _cyberSonarRenderTimer = null;
@@ -753,7 +759,7 @@ function _paintDetectionLane(frame) {
   const start = performance.now();
   const result = _drawOverlay(frame);
   _lastRenderMs = performance.now() - start;
-  _lastSolveMs = result.solveMs || 0;
+  _lastSolveMs = result.solveMs;
   _lastPaintMs = Math.max(0, _lastRenderMs - _lastSolveMs);
   const nowMs = Number.isFinite(frame.timestamp) ? frame.timestamp : _nowMs();
   if (isCyberSonarActive() && _lastDiagnostics?.visibleCount > 0) {
@@ -778,8 +784,8 @@ function _paintDetectionLane(frame) {
       nowMs,
       enabledAtMs: _enableTime,
       fadeMs: FADE_MS,
-      animatingLabelCount: result.animatingCount || 0,
-      solvePending: result.solvePending === true,
+      animatingLabelCount: result.animatingCount,
+      solvePending: result.solvePending,
     })
   ) {
     governorRequestRender('detection-animation');
@@ -1227,13 +1233,7 @@ function _drawOverlay(frame) {
   _transitBracketPaths.clear();
   const { width, height } = frame;
   if (!_ctx || width <= 0 || height <= 0) {
-    return {
-      didSolve: false,
-      solveMs: 0,
-      fadingCount: 0,
-      animatingCount: 0,
-      solvePending: false,
-    };
+    return NO_PAINT_RESULT;
   }
 
   // ONE timestamp per frame, monotonic, shared with the demand policy below and
@@ -1304,13 +1304,7 @@ function _drawOverlay(frame) {
     // whole mechanism exists to remove.
     _lastLabelSolveAt = now;
     _labelSolveDirty = false;
-    return {
-      didSolve: false,
-      solveMs: 0,
-      fadingCount: 0,
-      animatingCount: 0,
-      solvePending: false,
-    };
+    return NO_PAINT_RESULT;
   }
 
   // Horizon culling, keyhole geometry, and camera transforms are shared with
@@ -1766,11 +1760,5 @@ function _drawOverlay(frame) {
   _drawModeBanner(visibleCount, sampledCount);
   // `_labelSolveDirty` surviving a paint means the solve was owed and did not
   // run — the frame that carried the request cannot be the last one.
-  return {
-    didSolve,
-    solveMs,
-    fadingCount,
-    animatingCount,
-    solvePending: _labelSolveDirty,
-  };
+  return { solveMs, animatingCount, solvePending: _labelSolveDirty };
 }

@@ -2,6 +2,7 @@ import { recordWorkSlice } from '../sources/phaseTiming.js';
 import { ringCentroid } from '../sources/featureGeometry.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { drawOf, frameOf } from '../render/rendererOf.js';
+import { hexColor, withAlpha } from '../render/color.js';
 import { heightsOf } from '../queries/heights.js';
 
 /**
@@ -27,13 +28,13 @@ import { heightsOf } from '../queries/heights.js';
  *   add(anno) / remove(anno) / sync(map) / destroy()
  */
 
-/** Each palette colour as `r, g, b`, 0..1. */
+/** Each palette colour as a renderer colour. */
 const PALETTE = {
-  primary: rgb('#8be9ff'),
-  amber: rgb('#ffb547'),
-  cyan: rgb('#39d0ff'),
-  green: rgb('#5dff9f'),
-  red: rgb('#ff6b6b'),
+  primary: hexColor('#8be9ff'),
+  amber: hexColor('#ffb547'),
+  cyan: hexColor('#39d0ff'),
+  green: hexColor('#5dff9f'),
+  red: hexColor('#ff6b6b'),
 };
 
 /**
@@ -409,9 +410,6 @@ export function createWorldAnnotationRenderer(viewer) {
 /** A mark's alpha as drawn, 0..1. */
 const alphaOf = (anno) => Math.max(0, Math.min(1, anno.alpha ?? 1));
 
-/** `[r, g, b, a]` for a palette colour at `alpha`. */
-const colour = (base, alpha) => [base[0], base[1], base[2], alpha];
-
 /** A fill or outline that pulses about `alpha`. */
 const pulse = (alpha) => ({
   property: 'alpha',
@@ -464,7 +462,7 @@ function itemsOf(anno, options) {
       shapes.push((alpha) => ({
         id: `volume:${p}`,
         geometry: volume,
-        fill: colour(base, 0.45 * alpha),
+        fill: withAlpha(base, 0.45 * alpha),
         animate: pulse(0.45 * alpha),
         extrudeHeight: topH,
         height: 'absolute',
@@ -480,7 +478,7 @@ function itemsOf(anno, options) {
       shapes.push((alpha) => ({
         id: `cage:${p}`,
         geometry: cage,
-        outline: colour(base, 0.32 * alpha),
+        outline: withAlpha(base, 0.32 * alpha),
         outlineOnly: true,
         animate: pulse(0.32 * alpha),
         extrudeHeight: topH,
@@ -491,7 +489,7 @@ function itemsOf(anno, options) {
         lines.push(
           draped(`base:${p}:${r}`, ecefOf(closedRing(ring)), 3, (alpha) => ({
             kind: 'glow',
-            color: colour(base, 0.7 * alpha),
+            color: withAlpha(base, 0.7 * alpha),
             power: 0.25,
           })),
         ),
@@ -515,10 +513,14 @@ function itemsOf(anno, options) {
     const style = anno.synthesized
       ? (alpha) => ({
           kind: 'dash',
-          color: colour(base, 0.95 * alpha),
+          color: withAlpha(base, 0.95 * alpha),
           length: 24,
         })
-      : (alpha) => ({ kind: 'glow', color: colour(base, alpha), power: 0.35 });
+      : (alpha) => ({
+          kind: 'glow',
+          color: withAlpha(base, alpha),
+          power: 0.35,
+        });
     parts.forEach(([outer, ...holes], p) => {
       if (!Array.isArray(outer) || outer.length < 3) return;
       const rings = [outer, ...holes.filter((h) => h?.length >= 3)];
@@ -529,7 +531,7 @@ function itemsOf(anno, options) {
       shapes.push((alpha) => ({
         id: `fill:${p}`,
         geometry: area,
-        fill: colour(base, fillAlpha * alpha),
+        fill: withAlpha(base, fillAlpha * alpha),
         animate: pulse(fillAlpha * alpha),
         height: 'clampGround',
         clampTo: CLAMP_TO,
@@ -555,7 +557,7 @@ function itemsOf(anno, options) {
         9,
         (alpha) => ({
           kind: 'flow',
-          color: colour(base, 0.95 * alpha),
+          color: withAlpha(base, 0.95 * alpha),
           repeat: 64,
           duty: 0.46,
           speed: 0.55,
@@ -568,11 +570,6 @@ function itemsOf(anno, options) {
 
 /** `[lon, lat]` pairs as ECEF positions on the ellipsoid. */
 const ecefOf = (ring) => ring.map(([lon, lat]) => fromDegrees(lon, lat, 0));
-
-function rgb(css) {
-  const n = parseInt(css.slice(1), 16);
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-}
 
 /** The ring with its first vertex repeated at the end, so an outline closes. */
 function closedRing(ring) {

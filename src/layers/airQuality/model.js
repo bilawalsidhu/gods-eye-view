@@ -14,8 +14,6 @@ import {
   topByPriority,
 } from '../../data/ambientLabelOverlay.js';
 import { concentrationIn, layerUnits } from './units.js';
-// usAqi.js imports this module too; both read the other's bindings only inside functions.
-import { AQI_PARAMETERS } from './usAqi.js';
 
 /** Colour used when a station reports no usable reading. */
 export const AIR_QUALITY_UNKNOWN_COLOR = '#6b7785';
@@ -170,7 +168,8 @@ export function mapAnalystRecord(raw, index = 0) {
                 ...Object.fromEntries(
                   Object.entries(raw.aqiValues ?? {}).filter(
                     ([id, v]) =>
-                      Object.hasOwn(AQI_PARAMETERS, id) && Number.isFinite(v),
+                      ['pm25', 'pm10', 'o3', 'no2', 'so2', 'co'].includes(id) &&
+                      Number.isFinite(v),
                   ),
                 ),
                 aqi: raw.aqi

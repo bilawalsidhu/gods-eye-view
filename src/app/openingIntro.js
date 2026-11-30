@@ -2,6 +2,7 @@ import { START_VIEW } from '../camera.js';
 import { wrapLongitude } from '../geo/vector.js';
 import { findCamera } from '../render/rendererOf.js';
 import { isEmbedded } from './embed.js';
+import { prefersReducedMotion } from '../reducedMotion.js';
 
 /**
  * The opening: once the world has loaded, the loading screen's logo turns
@@ -213,8 +214,7 @@ function eyeShutter(eye) {
  */
 export function openingWanted(win = globalThis.window) {
   if (!win) return false;
-  if (win.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
-    return false;
+  if (prefersReducedMotion(win)) return false;
   if (isEmbedded(win.location)) return false;
   const params = new URLSearchParams(win.location?.search ?? '');
   return !(

@@ -14,15 +14,8 @@ import { getRegisteredRailFeed } from '../../data/railFeeds.js';
 import { DEFAULT_RAIL_CATEGORY_VISIBILITY, RAIL_POLL_MS } from './policy.js';
 
 /** One Rail layer's mutable scene state; nothing is module-global. */
-function createState({ services }) {
-  const { setOverlayEntries, setOverlaySourceVisible, clearOverlaySource } =
-    services.overlays;
+function createState() {
   return {
-    _overlayHost: Object.freeze({
-      setEntries: setOverlayEntries,
-      setVisible: setOverlaySourceVisible,
-      clearSource: clearOverlaySource,
-    }),
     _historyBudget: createHistoryBudget(),
     /** The viewer the layer draws on, or null. */
     _viewer: null,
@@ -164,7 +157,7 @@ export function createRailLayer({
     typeof stops?.stopsFor !== 'function'
   )
     throw new TypeError('A rail stops provider needs a stopsFor operation');
-  const state = createState({ services });
+  const state = createState();
   const parts = {};
   const timetable = createRailSchedules({
     source,

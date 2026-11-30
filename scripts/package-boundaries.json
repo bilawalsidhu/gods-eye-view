@@ -328,6 +328,7 @@
       "src/ui/views/panels/SatelliteGroundView.vue",
       "src/data/vesselTypes.js",
       "src/data/fleetModels.js",
+      "src/sources/adsbFields.js",
       "src/render/modelParts.js",
       "src/ui/views/panels/AircraftModelHero.vue",
       "src/data/retryableLoad.js",
@@ -376,7 +377,8 @@
       "src/data/aircraftIcons.js",
       "src/data/vesselSprites.js",
       "src/ui/views/panels/NearbyLists.vue",
-      "src/sources/proxyRows.js"
+      "src/sources/proxyRows.js",
+      "src/data/approxDistance.js"
     ],
     "external": ["vue", "pinia", "vue-i18n"]
   },
@@ -510,7 +512,9 @@
       "src/data/routeSteps.js",
       "src/sources/httpBody.js",
       "src/i18n/marker.js",
-      "src/sources/rateLimit.js"
+      "src/sources/rateLimit.js",
+      "src/geoDistance.js",
+      "src/data/approxDistance.js"
     ],
     "external": []
   },
@@ -519,7 +523,8 @@
     "modules": [
       "src/data/placeProviderPayloads.js",
       "src/data/routeSteps.js",
-      "src/data/distanceFormat.js"
+      "src/data/distanceFormat.js",
+      "src/data/approxDistance.js"
     ],
     "external": []
   },
@@ -671,7 +676,8 @@
       "src/sources/rateLimit.js",
       "server/providers/common/http.js",
       "src/sources/httpBody.js",
-      "src/i18n/marker.js"
+      "src/i18n/marker.js",
+      "src/sources/retryAfter.js"
     ],
     "external": ["pbf"]
   },
@@ -719,7 +725,9 @@
       "server/providers/common/boundedCache.js",
       "src/data/osmPresets.js",
       "server/providers/overpass/osmFeatures.js",
-      "server/providers/overpass/osmFeaturesRoute.js"
+      "server/providers/overpass/osmFeaturesRoute.js",
+      "src/geoDistance.js",
+      "src/data/approxDistance.js"
     ],
     "external": []
   },
@@ -780,7 +788,8 @@
       "src/localRequestGate.mjs",
       "src/data/adminBoundaries.js",
       "src/data/placeNames.js",
-      "src/sources/featureGeometry.js"
+      "src/sources/featureGeometry.js",
+      "src/data/approxDistance.js"
     ],
     "external": []
   },
@@ -807,7 +816,8 @@
       "src/sources/httpBody.js",
       "src/sources/capability.js",
       "src/i18n/marker.js",
-      "src/sources/httpUrl.js"
+      "src/sources/httpUrl.js",
+      "src/geoDistance.js"
     ],
     "external": []
   },
@@ -903,7 +913,8 @@
       "src/data/local_data/natural_earth/marine.json",
       "src/sources/httpBody.js",
       "src/i18n/marker.js",
-      "src/sources/nominatim.js"
+      "src/sources/nominatim.js",
+      "src/geo/vector.js"
     ],
     "external": []
   },
@@ -1379,7 +1390,8 @@
       "src/layers/satellites/issMounts.js",
       "src/layers/satellites/tiangongMounts.js",
       "src/data/viewSheet.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/reducedMotion.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -1818,7 +1830,10 @@
       "src/ui/liveControls.js",
       "src/data/viewSheet.js",
       "src/ui/contextCard.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/browserStorage.js",
+      "src/data/approxDistance.js",
+      "src/reducedMotion.js"
     ],
     "external": [
       "cesium",
@@ -2064,6 +2079,7 @@
       "src/data/clickSelect.js",
       "src/data/rotorFrames.js",
       "src/data/fleetModels.js",
+      "src/sources/adsbFields.js",
       "src/render/modelParts.js",
       "src/data/vesselTypes.js",
       "src/data/fleetTrailAnchors.js",
@@ -2213,7 +2229,9 @@
       "src/data/aircraftViews.json",
       "src/data/viewSheet.js",
       "src/renderPace.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/reducedMotion.js",
+      "src/data/fnv1a.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2231,6 +2249,7 @@
       "src/layers/flights/modelSpec.js",
       "src/layers/flights/policy.js",
       "src/data/fleetModels.js",
+      "src/sources/adsbFields.js",
       "src/render/modelParts.js",
       "src/data/vesselTypes.js",
       "src/data/fleetTrailAnchors.js",
@@ -2372,7 +2391,10 @@
       "src/data/viewSheet.js",
       "src/renderPace.js",
       "src/layers/flights/recordPolicy.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/layers/flights/ingestion.js",
+      "src/reducedMotion.js",
+      "src/data/fnv1a.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2411,7 +2433,8 @@
       "src/layers/aircraft/index.js",
       "src/data/inputOwnership.js",
       "src/data/firmsIntensity.js",
-      "src/data/satelliteClassMask.js"
+      "src/data/satelliteClassMask.js",
+      "src/browserStorage.js"
     ],
     "external": ["cesium"]
   },
@@ -2428,6 +2451,7 @@
       "src/render/color.js",
       "src/data/vesselSprites.js",
       "src/data/fleetModels.js",
+      "src/sources/adsbFields.js",
       "src/render/modelParts.js",
       "src/data/aircraftClass.js",
       "src/i18n/marker.js",
@@ -2541,7 +2565,8 @@
       "src/data/viewSheet.js",
       "src/renderPace.js",
       "src/overlays/worldOverlayTokens.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/render/viewCentre.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3182,7 +3207,9 @@
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
       "src/data/viewSheet.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/data/ambientLabelOverlay.js",
+      "src/reducedMotion.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3384,7 +3411,8 @@
       "src/render/cesium/zoomOutGuard.js",
       "src/ui/statusText.js",
       "src/data/viewSheet.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/reducedMotion.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3573,7 +3601,12 @@
       "src/queries/heights.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/camera/followTransition.js",
-      "src/geo/rectangle.js"
+      "src/geo/rectangle.js",
+      "src/data/transitPolicy.js",
+      "src/data/transitMovement.js",
+      "src/data/contactPlayback.js",
+      "src/data/approxDistance.js",
+      "src/data/headingDegrees.js"
     ],
     "external": ["cesium"]
   },
@@ -3710,7 +3743,8 @@
       "src/data/detectionOcclusion.js",
       "src/data/viewSheet.js",
       "src/data/fnv1a.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/browserStorage.js"
     ],
     "external": ["hls.js", "cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
   },
@@ -7076,7 +7110,8 @@
       "src/render/rendererOf.js",
       "src/data/firmsIntensity.js",
       "src/time/worldClock.js",
-      "src/data/satelliteClassMask.js"
+      "src/data/satelliteClassMask.js",
+      "src/browserStorage.js"
     ],
     "external": []
   },
@@ -7145,7 +7180,8 @@
       "src/cockpitOrbitalFocus.js",
       "src/cockpitOrbitalSatellites.js",
       "src/geoDistance.js",
-      "src/data/motionModel.js"
+      "src/data/motionModel.js",
+      "src/reducedMotion.js"
     ],
     "external": ["cesium", "vue", "pinia", "vue-i18n"]
   },
@@ -7202,6 +7238,7 @@
       "src/data/aircraftClass.js",
       "src/data/aircraftEmergency.js",
       "src/data/fleetModels.js",
+      "src/sources/adsbFields.js",
       "src/render/modelParts.js",
       "src/data/vesselTypes.js",
       "src/data/fleetTrailAnchors.js",
@@ -7238,7 +7275,9 @@
     "exports": ["./layers/military/ingestion"],
     "modules": [
       "src/layers/military/ingestion.js",
-      "src/layers/flights/recordPolicy.js"
+      "src/layers/flights/recordPolicy.js",
+      "src/i18n/marker.js",
+      "src/layers/flights/ingestion.js"
     ],
     "external": []
   },
@@ -7263,7 +7302,7 @@
   },
   "directions-source": {
     "exports": ["./layers/directions/source"],
-    "modules": ["src/layers/directions/source.js"],
+    "modules": ["src/layers/directions/source.js", "src/i18n/marker.js"],
     "external": []
   },
   "recent-imagery-source": {
@@ -7556,7 +7595,8 @@
       "src/layers/airQuality/nowcast.js",
       "src/layers/airQuality/units.js",
       "src/sources/retryAfter.js",
-      "src/sources/proxyRows.js"
+      "src/sources/proxyRows.js",
+      "src/data/unavailableRetry.js"
     ],
     "external": []
   },
@@ -7757,6 +7797,7 @@
       "src/data/trackedCamera.js",
       "src/data/clickSelect.js",
       "src/data/fleetModels.js",
+      "src/sources/adsbFields.js",
       "src/render/modelParts.js",
       "src/data/vesselTypes.js",
       "src/data/aircraftClass.js",
@@ -7912,7 +7953,8 @@
       "src/render/cesium/sceneOcclusionProbe.js",
       "src/render/occlusion/depthProbe.js",
       "src/data/detectionOcclusion.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/reducedMotion.js"
     ],
     "external": ["cesium", "egm96-universal", "pbf", "kdbush"]
   },
@@ -7926,6 +7968,7 @@
       "src/data/clickSelect.js",
       "src/i18n/marker.js",
       "src/data/fleetModels.js",
+      "src/sources/adsbFields.js",
       "src/render/modelParts.js",
       "src/data/vesselTypes.js",
       "src/data/fleetModelInstances.js",
@@ -8146,7 +8189,8 @@
       "src/sources/overpassFeaturesRecords.js",
       "src/sources/overpassFeatures.js",
       "src/sources/featureSource.js",
-      "src/sources/capability.js"
+      "src/sources/capability.js",
+      "src/data/approxDistance.js"
     ],
     "external": []
   },
@@ -8200,7 +8244,8 @@
       "src/render/input/router.js",
       "src/render/cesium/zoomOutGuard.js",
       "src/render/camera/followTransition.js",
-      "src/sources/proxyRows.js"
+      "src/sources/proxyRows.js",
+      "src/overlays/worldOverlayTokens.js"
     ],
     "external": ["cesium"]
   },
@@ -8375,7 +8420,8 @@
       "src/data/detectionOcclusion.js",
       "src/data/viewSheet.js",
       "src/overlays/worldOverlayTokens.js",
-      "src/data/spriteOrder.js"
+      "src/data/spriteOrder.js",
+      "src/browserStorage.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -8637,7 +8683,9 @@
       "src/data/imagingSensors.js",
       "src/data/planespottersPhoto.js",
       "src/data/openVesselPhoto.js",
-      "src/sources/proxyRows.js"
+      "src/sources/proxyRows.js",
+      "src/data/approxDistance.js",
+      "src/geo/vector.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf"]
   },
@@ -8706,7 +8754,8 @@
       "src/ui/keyGuidance.js",
       "src/keySetupCore.mjs",
       "src/localRequestGate.mjs",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/render/viewCentre.js"
     ],
     "external": ["cesium"]
   },
@@ -8783,6 +8832,7 @@
     "modules": [
       "src/fleet/index.js",
       "src/data/fleetModels.js",
+      "src/sources/adsbFields.js",
       "src/data/aircraftClass.js",
       "src/i18n/marker.js",
       "src/render/modelParts.js",
@@ -8943,7 +8993,8 @@
       "src/geo/vector.js",
       "src/data/spriteOrder.js",
       "src/styles/styleStages.js",
-      "src/render/creditMarkup.js"
+      "src/render/creditMarkup.js",
+      "src/data/unavailableRetry.js"
     ],
     "external": ["cesium"]
   },
@@ -8960,7 +9011,8 @@
       "src/layers/wildlifeSightings/bounds.js",
       "src/layers/wildlifeSightings/acartiaTaxa.js",
       "src/layers/wildlifeSightings/gridViewport.js",
-      "src/layers/wildlifeSightings/performance.js"
+      "src/layers/wildlifeSightings/performance.js",
+      "src/data/unavailableRetry.js"
     ],
     "external": []
   },

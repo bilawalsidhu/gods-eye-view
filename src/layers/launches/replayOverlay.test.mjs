@@ -171,9 +171,6 @@ test('the replay overlay sits where the query port projects the vehicle, facing 
     state,
     services: {},
     parts: {
-      paths: {
-        samplePath: (points, t) => ({ x: points[1].x * t, y: 0, z: 0 }),
-      },
       replay: {
         replayVehicleScreenRotation: (from, to) =>
           Math.atan2(to.x - from.x, -(to.y - from.y)),

@@ -10,6 +10,7 @@ import {
 import { GBFS_CITY_REGISTRY } from './registry.js';
 import { COVERAGE_ID_PREFIX } from './rendering.js';
 import { cameraOf } from '../../render/rendererOf.js';
+import { createSelectedVehicleOverlayEntry } from '../../data/transitPolicy.js';
 
 export function createSelection({
   state: layerState,
@@ -70,30 +71,14 @@ export function createSelection({
    */
 
   function createBikeshareSelectedOverlayEntry(key, record) {
-    const position = record?.position;
-    if (!key || !position) return null;
+    if (!key || !record?.position) return null;
     const [title, ...details] = buildSelectionLabel(record).split('\n');
-    return {
-      id: String(key),
-      position,
-      variant: 'selected',
-      selected: true,
-      protected: true,
-      paintLane: 'selected',
-      collisionGroup: 'ambient-card',
-      priority: Number.MAX_SAFE_INTEGER,
-      title,
-      details,
-      accent: '#00ffff',
-      interactive: false,
-      anchorRadiusPx: 9,
-      minAnchorGapPx: 11,
-      verticalOnly: true,
-      placement: 'above',
-      edgeFade: 'keyhole',
-      horizonCull: true,
-      terrainOcclusion: false,
-    };
+    return createSelectedVehicleOverlayEntry(
+      key,
+      record.position,
+      { title, details },
+      '#00ffff',
+    );
   }
 
   /**

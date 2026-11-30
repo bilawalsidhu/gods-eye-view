@@ -1,6 +1,4 @@
-// A source module (no browser globals, see check:boundaries), so no i18n
-// import: failures stay English here and the layer translates them on show.
-const msg = (text) => text;
+import { msg } from '../../i18n/marker.js';
 
 /** Build the existing route-proxy query from geographic endpoints. */
 export function directionsRequestUrl(mode, a, b) {

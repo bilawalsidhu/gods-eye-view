@@ -1,6 +1,7 @@
 import { VESSEL_FOCUS_RADIUS_M } from './policy.js';
 import { cameraOf, findCamera } from '../../render/rendererOf.js';
 import { clone, distance } from '../../geo/index.js';
+import { contextTargetFlyToAllowed } from './model.js';
 
 export function createFocus({ state: layerState, services, parts }) {
   const flightsLayer = services.flights;
@@ -26,7 +27,7 @@ export function createFocus({ state: layerState, services, parts }) {
       );
     }
     if (layerId === 'military-installations') {
-      if (!parts.model.contextTargetFlyToAllowed(layerId))
+      if (!contextTargetFlyToAllowed(layerId))
         return selectKnownContextTarget(layerId, id);
       // focusById flies the camera; it never assigns a tracked entity, so the
       // stamp has to be announced here.
@@ -40,7 +41,7 @@ export function createFocus({ state: layerState, services, parts }) {
       .getAllPositions(12000)
       .find((item) => String(item.id) === String(id));
     if (
-      !parts.model.contextTargetFlyToAllowed(layerId) ||
+      !contextTargetFlyToAllowed(layerId) ||
       !vessel?.position ||
       !layerState.viewer
     )
@@ -68,7 +69,7 @@ export function createFocus({ state: layerState, services, parts }) {
         item && `${item.layerId || layerId}:${item.id || item.mmsi}` === key,
     );
     if (!known?.position) return false;
-    if (parts.model.contextTargetFlyToAllowed(layerId))
+    if (contextTargetFlyToAllowed(layerId))
       parts.model.releaseAircraftTracking();
     parts.subject.selectSubject({
       ...known,
@@ -173,7 +174,7 @@ export function createFocus({ state: layerState, services, parts }) {
     if (!vessel || !aisLiveVesselsLayer.selectById(vessel.id)) return false;
 
     layerState.autoFocusAttempted = true;
-    if (!parts.model.contextTargetFlyToAllowed('ais-live-vessels')) return true;
+    if (!contextTargetFlyToAllowed('ais-live-vessels')) return true;
 
     announceNavigationAuthority('context-vessel-autofocus', {
       cancelPendingSelection: false,

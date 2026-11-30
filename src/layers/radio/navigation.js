@@ -1,7 +1,7 @@
 import { isFollowing } from '../../data/followed.js';
 import { destinationPoint } from '../../geoDistance.js';
 import { fromDegrees, WGS84 } from '../../geo/ellipsoid.js';
-import { dot, magnitude } from '../../geo/vector.js';
+import { dot, magnitude, wrapLongitude } from '../../geo/vector.js';
 import {
   HORIZON_CAMERA_MOVE_EPSILON_M,
   GLOBAL_RADIO_ALTITUDE_M,
@@ -80,7 +80,7 @@ export function createNavigation({
     );
     return {
       lat: camera.lat,
-      lon: ((camera.lon + 540) % 360) - 180,
+      lon: wrapLongitude(camera.lon),
       height,
       heading,
       pitch,

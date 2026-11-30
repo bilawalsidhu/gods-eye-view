@@ -1,4 +1,6 @@
 import { findCamera } from '../../render/rendererOf.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import { clone } from '../../geo/vector.js';
 import {
   turnRateFromFixHistory,
   liftRepeatedGroundFix,
@@ -92,7 +94,7 @@ export function createMilitarySnapshotRenderer({
             : false,
         },
       );
-      const position = motion._fixPosition(
+      const position = fromDegrees(
         meta.rawLon,
         meta.rawLat,
         meta.renderAltitudeM,
@@ -129,11 +131,10 @@ export function createMilitarySnapshotRenderer({
             flightState._trailFixes,
             snapshot.observedAtMs ?? fixEpochMs,
           ))
-            tracking._appendTrailFix(
-              motion._copyPosition(entry.position),
-              entry.epochMs,
-              { nullAltitude: entry.inventedHeight, track: entry.track },
-            );
+            tracking._appendTrailFix(clone(entry.position), entry.epochMs, {
+              nullAltitude: entry.inventedHeight,
+              track: entry.track,
+            });
         flightState._positionHistory.set(icao24, timelineHistory);
         meta.turnRateDps = 0;
       } else {
@@ -182,14 +183,10 @@ export function createMilitarySnapshotRenderer({
           // keeps growing while tracked. Grounded contacts append too. _appendTrailFix
           // floors their positions so the ground leg drapes.
           if (isTracked)
-            tracking._appendTrailFix(
-              motion._copyPosition(position),
-              fixEpochMs,
-              {
-                nullAltitude: meta.renderAltitudeInvented === true,
-                track: meta.track,
-              },
-            );
+            tracking._appendTrailFix(clone(position), fixEpochMs, {
+              nullAltitude: meta.renderAltitudeInvented === true,
+              track: meta.track,
+            });
         } else {
           const modelOwnsGroundVisual = rendering._modelOwnsVisual(icao24);
           if (!modelOwnsGroundVisual) {

@@ -1,7 +1,4 @@
-/** Normalize a longitude into the half-open world interval. */
-export function normalizeLongitude(lon) {
-  return ((((lon + 180) % 360) + 360) % 360) - 180;
-}
+import { wrapLongitude } from '../../geo/vector.js';
 
 const cell = { a: 0, b: 0, c: 0, d: 0, tx: 0, ty: 0 };
 
@@ -11,7 +8,7 @@ const cell = { a: 0, b: 0, c: 0, d: 0, tx: 0, ty: 0 };
  * next call.
  */
 export function gridCell({ nx, ny, lo1, la1, dx, dy }, lon, lat) {
-  const x = ((normalizeLongitude(lon - lo1) + 360) % 360) / dx;
+  const x = ((wrapLongitude(lon - lo1) + 360) % 360) / dx;
   const y = (la1 - lat) / dy;
   const x0 = Math.floor(x);
   const tx = x - x0;
@@ -68,7 +65,7 @@ export function advectParticle(
   dtSeconds,
   { speedScale = 1 } = {},
 ) {
-  particle.lon = normalizeLongitude(
+  particle.lon = wrapLongitude(
     particle.lon +
       (wind.u * dtSeconds * speedScale) / metersPerDegreeLon(particle.lat),
   );

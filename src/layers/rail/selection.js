@@ -25,6 +25,7 @@ import { t } from '../../i18n/index.js';
  */
 export function createSelection({ state, services, parts }) {
   const { governorRequestRender } = services.render;
+  const { setOverlayEntries } = services.overlays;
   /** Offs for the listeners that let the selection go to another layer. */
   let yieldOffs = [];
 
@@ -47,7 +48,7 @@ export function createSelection({ state, services, parts }) {
     // A train a first-person view rides shows no card.
     if (entry.key === state._cockpitSubjectKey) {
       state._selectedCardText = null;
-      state._overlayHost.setEntries(
+      setOverlayEntries(
         RAIL_SELECTED_OVERLAY_SOURCE_ID,
         [],
         SELECTED_VEHICLE_OVERLAY_SOURCE_OPTIONS,
@@ -78,7 +79,7 @@ export function createSelection({ state, services, parts }) {
       copy,
       entry.category,
     );
-    state._overlayHost.setEntries(
+    setOverlayEntries(
       RAIL_SELECTED_OVERLAY_SOURCE_ID,
       card ? [card] : [],
       SELECTED_VEHICLE_OVERLAY_SOURCE_OPTIONS,
@@ -142,7 +143,7 @@ export function createSelection({ state, services, parts }) {
       // A feed held for the train goes back to the viewport's rules.
       parts.viewport.requestProximityCheck();
     }
-    state._overlayHost.setEntries(
+    setOverlayEntries(
       RAIL_SELECTED_OVERLAY_SOURCE_ID,
       [],
       SELECTED_VEHICLE_OVERLAY_SOURCE_OPTIONS,

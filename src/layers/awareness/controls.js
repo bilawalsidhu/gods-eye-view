@@ -1,5 +1,9 @@
 import { AWARENESS_RADIUS_M } from '../../data/militaryAwarenessEngine.js';
 import { toLonLatH } from '../../geo/ellipsoid.js';
+import {
+  buildAwarenessContextSnapshot,
+  contactsWindowFromSnapshot,
+} from './model.js';
 
 const COHORT_FIELDS = Object.freeze({
   flights: 'flightsCount',
@@ -127,7 +131,7 @@ export function createControls({ state: layerState, services, parts }) {
         radiusM: AWARENESS_RADIUS_M,
         cohorts: [],
       };
-      return parts.model.buildAwarenessContextSnapshot(
+      return buildAwarenessContextSnapshot(
         results,
         parts.model.navigationState(),
         { subjectPresent: !layerState.subjectMissing },
@@ -146,7 +150,7 @@ export function createControls({ state: layerState, services, parts }) {
       // returning. A refresh may replace `layerState.results` as soon as the
       // caller awaits, so consumers must not make a second read later and
       // accidentally combine two evaluation timestamps.
-      const panelSnapshot = parts.model.buildAwarenessContextSnapshot(
+      const panelSnapshot = buildAwarenessContextSnapshot(
         layerState.results,
         parts.model.navigationState(),
         {
@@ -180,7 +184,7 @@ export function createControls({ state: layerState, services, parts }) {
         evaluatedAt: layerState.results.evaluatedAt,
         radiusM: layerState.results.radiusM,
         cohorts,
-        contactsWindow: parts.model.contactsWindowFromSnapshot(panelSnapshot),
+        contactsWindow: contactsWindowFromSnapshot(panelSnapshot),
       };
     },
 

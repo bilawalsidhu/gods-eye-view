@@ -16,22 +16,9 @@ import {
   isLikelyFloridaCoordinate,
 } from './normalize.js';
 import { createCctvCatalog } from './catalog.js';
+import { streamingResponse } from '../../../src/testSupport/cctvPackFixture.mjs';
 
 const IMAGE_HOST = 'https://images-dis.divas.cloud/DGI/';
-
-/** A response with a live body, plus a flag that flips when it is cancelled. */
-const streamingResponse = (init = {}) => {
-  const state = { cancelled: false };
-  const body = new ReadableStream({
-    start(controller) {
-      controller.enqueue(new TextEncoder().encode('{'));
-    },
-    cancel() {
-      state.cancelled = true;
-    },
-  });
-  return { response: new Response(body, init), state };
-};
 
 /** One FL511 feature, shaped like the live FeatureServer payload. */
 const feature = (overrides = {}) => ({

@@ -113,13 +113,8 @@ import { DEFAULT_RADAR_RANGE_NM, nextRadarRange } from '../cockpitRadar.js';
 import { VESSEL_BRIDGE_PITCH_DEG } from '../cockpitSubjects.js';
 import { stepLook } from '../cockpitLook.js';
 import { createCockpitSubjectCaller } from '../cockpitSubjectProviders.js';
-
-/** Whether the user asked for reduced motion: look turns then jump. */
-function prefersReducedMotion() {
-  return Boolean(
-    globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches,
-  );
-}
+// Under reduced motion: look turns then jump.
+import { prefersReducedMotion } from '../reducedMotion.js';
 
 export class CockpitViewController {
   constructor(
@@ -508,7 +503,8 @@ export class CockpitViewController {
   turnLook(step) {
     if (!this.looksAround || !step) return false;
     this.lookTarget = stepLook(this.lookTarget, step);
-    if (prefersReducedMotion()) this.lookView = { ...this.lookTarget };
+    if (prefersReducedMotion(globalThis))
+      this.lookView = { ...this.lookTarget };
     this.presentLook();
     this.publishInstrumentsView();
     return true;
@@ -520,7 +516,7 @@ export class CockpitViewController {
    */
   resetLook({ immediate = false } = {}) {
     this.lookTarget = { yawDeg: 0, pitchDeg: this.lookRestPitch };
-    if (immediate || prefersReducedMotion())
+    if (immediate || prefersReducedMotion(globalThis))
       this.lookView = { ...this.lookTarget };
     this.lookLastMs = performance.now();
     this.presentLook();

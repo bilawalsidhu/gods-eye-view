@@ -1,4 +1,5 @@
 import { rangeForBoundingSphere } from './data/cameraFraming.js';
+import { wrapLongitude } from './geo/vector.js';
 import { isUnavailableCapability } from './sources/capability.js';
 import { createOverpassFeatureSource } from './sources/overpassFeatures.js';
 import { applicationServices } from './services/application.js';
@@ -606,11 +607,6 @@ function viewportMetrics(viewport) {
   };
 }
 
-/** Wrap a longitude in degrees into [-180, 180). */
-function wrapLongitude(lng) {
-  return ((((lng + 180) % 360) + 360) % 360) - 180;
-}
-
 /**
  * Diagonal span (km) above which a geocode viewport is bigger than any city, so
  * the off-centre test below is worth applying. Every locality Google returns is
@@ -695,15 +691,14 @@ export function placeFramingViewport(
   // Guard the cosine so a near-polar anchor cannot blow the longitude half-extent up.
   const cosLat = Math.max(0.05, Math.cos(toRadians(anchorLat)));
   const lngHalfDeg = PLACE_FALLBACK_HALF_SPAN_KM / (KM_PER_DEGREE * cosLat);
-  const wrapLng = (lng) => ((((lng + 180) % 360) + 360) % 360) - 180;
   return {
     southwest: {
       lat: Math.max(-89.9, anchorLat - latHalfDeg),
-      lng: wrapLng(anchorLng - lngHalfDeg),
+      lng: wrapLongitude(anchorLng - lngHalfDeg),
     },
     northeast: {
       lat: Math.min(89.9, anchorLat + latHalfDeg),
-      lng: wrapLng(anchorLng + lngHalfDeg),
+      lng: wrapLongitude(anchorLng + lngHalfDeg),
     },
   };
 }
@@ -797,7 +792,7 @@ function pickedExtentBounds(extent) {
       lat: high,
       lng:
         lonSpan >= FULL_TURN_LON_DEG
-          ? ((((west + FULL_TURN_LON_DEG + 180) % 360) + 360) % 360) - 180
+          ? wrapLongitude(west + FULL_TURN_LON_DEG)
           : east,
     },
   };

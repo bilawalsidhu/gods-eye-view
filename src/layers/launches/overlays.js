@@ -13,7 +13,8 @@ import {
   ROCKET_MISSION_SELECTED_OVERLAY_SOURCE_OPTIONS,
   ROCKET_MISSION_AMBIENT_OVERLAY_SOURCE_OPTIONS,
 } from './policy.js';
-import { tangentPoint } from './paths.js';
+import { samplePath, tangentPoint } from './paths.js';
+import { topByPriority } from '../../data/ambientLabelOverlay.js';
 
 /** The ellipsoid's largest radius, metres. */
 const MAX_RADIUS = Math.max(WGS84.radii.x, WGS84.radii.y, WGS84.radii.z);
@@ -189,14 +190,11 @@ export function createRocketMissionElementOverlayEntry({
 
 /** Keep the newest ambient mission markers with stable identity tie-breaking. */
 export function selectRocketMissionMarkerOverlayCohort(entries) {
-  if (!Array.isArray(entries)) return [];
-  return entries
-    .slice()
-    .sort(
-      (a, b) =>
-        b.priority - a.priority || String(a.id).localeCompare(String(b.id)),
-    )
-    .slice(0, ROCKET_MISSION_AMBIENT_OVERLAY_COHORT_LIMIT);
+  return topByPriority(
+    entries,
+    ROCKET_MISSION_AMBIENT_OVERLAY_COHORT_LIMIT,
+    ROCKET_MISSION_AMBIENT_OVERLAY_COHORT_LIMIT,
+  );
 }
 
 /**
@@ -458,7 +456,7 @@ export function createOverlays({ state: layerState, services, parts }) {
     // No scene.sampleHeight() on this post-render path. Periodic height probes make
     // photorealistic tiles re-refine while the camera is still. Replay follows its
     // prebuilt surface-safe path.
-    const position = parts.paths.samplePath(path, state.phaseProgress);
+    const position = samplePath(path, state.phaseProgress);
     if (!position || !occluder.isPointVisible(position)) {
       hideReplayVehicleOverlay();
       return;

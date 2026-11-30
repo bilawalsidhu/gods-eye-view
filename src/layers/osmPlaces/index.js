@@ -4,6 +4,7 @@ import { msg } from '../../i18n/marker.js';
 import { OSM_PLACES_LAYER_ID } from './model.js';
 import { createNominatimStatus } from '../../sources/nominatimStatus.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { ambientLabelEntry } from '../../data/ambientLabelOverlay.js';
 export * from './model.js';
 
 const OVERLAY_SOURCE_ID = OSM_PLACES_LAYER_ID;
@@ -59,23 +60,16 @@ export function createOsmPlacesLayer({
         disableDepthTest: 2500,
       });
       if (record.name && overlay.length < LABEL_LIMIT)
-        overlay.push({
-          id: record.id,
-          position: fromDegrees(record.lon, record.lat),
-          variant: 'label',
-          title: record.name.slice(0, 40),
-          accent: COLOR,
-          priority: LABEL_LIMIT - overlay.length,
-          collisionGroup: 'ambient-label',
-          paintLane: 'ambient-label',
-          interactive: false,
-          edgeFade: 'keyhole',
-          horizonCull: true,
-          terrainOcclusion: false,
-          gapPx: 12,
-          verticalOnly: true,
-          placement: 'above',
-        });
+        overlay.push(
+          ambientLabelEntry({
+            id: record.id,
+            position: fromDegrees(record.lon, record.lat),
+            title: record.name.slice(0, 40),
+            accent: COLOR,
+            priority: LABEL_LIMIT - overlay.length,
+            gapPx: 12,
+          }),
+        );
     }
     points.set(items);
     if (enabled)

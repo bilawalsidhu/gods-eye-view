@@ -210,12 +210,9 @@ export function createNavigation({ state: layerState, services, parts }) {
     });
   }
   return {
-    summarizeAwarenessCohortForNavigation,
     resetNavigationVisitedCycle,
-    isFlightLayer,
     selectNavigationTargets,
     findExpandedFlightTarget,
-    canNavigateAwarenessNext,
     canNavigateNext,
   };
 }

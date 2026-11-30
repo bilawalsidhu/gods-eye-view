@@ -26,12 +26,9 @@ import {
   describeEarthquake,
 } from './model.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { msg } from '../../i18n/marker.js';
 export * from './model.js';
 export { createUsgsEarthquakeSource } from './source.js';
-
-// A portable package (no i18n): the error stays English data and the layer
-// panel shows it translated.
-const msg = (text) => text;
 
 /**
  * The draw sets the discs are drawn in start with this; each layer has its

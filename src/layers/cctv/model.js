@@ -163,24 +163,6 @@ export function createModel({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Returns `window.localStorage` when it is safely accessible, else null.
-   * Split out so store IO can be exercised under plain node:test with an
-   * injected storage-like object (getItem/setItem/removeItem) instead.
-   * @returns {Storage|null}
-   */
-
-  function safeWindowLocalStorage() {
-    if (typeof window === 'undefined') return null;
-    try {
-      // NB: the window.localStorage property ACCESS itself throws SecurityError
-      // under "block all cookies", so it has to live inside the try.
-      return window.localStorage || null;
-    } catch {
-      return null;
-    }
-  }
-
-  /**
    * Initializes or recomputes a camera's derived pose fields from its base pose
    * and calibration offsets. Also sets intrinsics, extrinsics, and anchor.
    *
@@ -437,7 +419,6 @@ export function createModel({ state: layerState, services, parts, source }) {
     quantize,
     normalizeCoverageMode,
     offsetDegrees,
-    safeWindowLocalStorage,
     ensureCameraPose,
     sectorAreaKm2,
     currentViewContext,

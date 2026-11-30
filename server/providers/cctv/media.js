@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import { discardBody } from '../common/http.js';
-import { hashSeed, escapeXml, pinnedCameraUrl } from './normalize.js';
+import { fnv1a } from '../../../src/data/fnv1a.js';
+import { escapeXml, pinnedCameraUrl } from './normalize.js';
 import {
   A22_IMAGE_ORIGIN,
   CALGARY_IMAGE_ORIGIN,
@@ -40,7 +41,7 @@ import {
  * @returns {string} SVG markup string.
  */
 export function buildSyntheticCctvSvg({ cameraId, label, city, status }) {
-  const seed = hashSeed(`${cameraId}:${label}:${city}`);
+  const seed = fnv1a(`${cameraId}:${label}:${city}`);
   const hue = seed % 360;
   const hue2 = (hue + 46) % 360;
   const now = new Date();

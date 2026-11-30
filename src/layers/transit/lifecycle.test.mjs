@@ -16,7 +16,7 @@ import { FLOOR_WARM_PER_POLL } from './policy.js';
 import { fleetModelFakes } from '../../testSupport/fleetModelFakes.mjs';
 import { layerPlacement } from '../../data/placementProvider.js';
 import { PLACED_WAKE_MS } from '../../data/transitMovement.js';
-import { FUTURE_STAMP_TOLERANCE_MS } from './ingestion.js';
+import { FUTURE_STAMP_TOLERANCE_MS } from '../../data/transitPolicy.js';
 import { ORDER_REJECTS_BEFORE_RESET } from '../../data/contactPlayback.js';
 
 /**

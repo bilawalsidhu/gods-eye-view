@@ -8,10 +8,7 @@ import {
   iconTrueSizePx,
   MODEL_DISSOLVE_MS,
 } from './iconTrueSize.js';
-import {
-  aircraftTreatmentAlpha,
-  DEFAULT_AIRCRAFT_RECESSION_PARAMS,
-} from './aircraftRecession.js';
+import { aircraftTreatmentAlpha } from './aircraftRecession.js';
 import {
   AIRCRAFT_ENVIRONMENT_MAP_OPTIONS,
   aircraftModelBlend,
@@ -51,6 +48,8 @@ const FLEET_MODEL_RETRY_MS = 5000;
 const PREWARM_CAP = 8;
 /** Maximum distinct fleet model types warmed up in view at once. */
 const WARMUP_TYPE_CAP = 8;
+/** A model tint whose alpha moves less than this is not rewritten. */
+const TINT_WRITE_EPSILON = 0.005;
 /** Quantize handoff `minPixelSize` to 0.25 px (preserving exact 0 at deep zoom). */
 const quantizeMinPx = (px) => (px > 0 ? Math.round(px * 4) / 4 : 0);
 
@@ -148,7 +147,6 @@ export function createAircraftModels({
 }) {
   const { isTr3b } = services.aircraftPresentation;
   const { focusNowMs, getFocusTarget } = services.focus;
-  const writeEpsilon = DEFAULT_AIRCRAFT_RECESSION_PARAMS.writeEpsilon;
   let instances = 0;
   /** The fleet items this tick wrote, sent together when it ends. */
   let pendingItems = [];
@@ -470,7 +468,7 @@ export function createAircraftModels({
       tint[0] === base[0] &&
       tint[1] === base[1] &&
       tint[2] === base[2] &&
-      Math.abs(tint[3] - alpha) <= writeEpsilon
+      Math.abs(tint[3] - alpha) <= TINT_WRITE_EPSILON
     )
       return;
     record.tint = [base[0], base[1], base[2], alpha];

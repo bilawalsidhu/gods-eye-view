@@ -112,13 +112,8 @@ export const useDisplayStore = defineStore('gev-display', () => {
     mapLayers.value = next;
   }
 
-  /** The map source controls whose `select(id)` a chip calls. */
-  const mapSourceControls = shallowRef(null);
-
-  /** @param {?object} controls The map source controls, or null to disconnect. */
-  function connectMapSource(controls) {
-    mapSourceControls.value = controls && markRaw(controls);
-  }
+  /** The map source controls whose `select(id)` a chip calls; null to disconnect. */
+  const [mapSourceControls, connectMapSource] = presented();
 
   // DisplayBindings answers the Display controls and the dock's style
   // buttons, the draw tool and the file import their own.

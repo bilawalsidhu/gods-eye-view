@@ -12,6 +12,7 @@ import {
 } from './constants.js';
 import { fetchWithinHost } from './media.js';
 import { isLikelyIcelandCoordinate } from './normalize.js';
+import { streamingResponse } from '../../../src/testSupport/cctvPackFixture.mjs';
 import {
   icelandCameraToSource,
   icelandHeadingFromDescription,
@@ -45,20 +46,6 @@ const row = (over = {}) => ({
   Lengd: -21.4,
   ...over,
 });
-
-/** A live response body plus a flag that flips when the stream is cancelled. */
-const streamingResponse = (init = {}) => {
-  const state = { cancelled: false };
-  const body = new ReadableStream({
-    start(controller) {
-      controller.enqueue(new TextEncoder().encode('['));
-    },
-    cancel() {
-      state.cancelled = true;
-    },
-  });
-  return { response: new Response(body, init), state };
-};
 
 const json = (value) =>
   new Response(JSON.stringify(value), {

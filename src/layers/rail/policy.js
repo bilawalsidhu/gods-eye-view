@@ -54,9 +54,6 @@ export {
   vehicleReportTimeMs,
 } from '../../data/transitPolicy.js';
 
-/** A stamp this far ahead of the fetch is a clock fault, bounded by the fetch. */
-export const FUTURE_STAMP_TOLERANCE_MS = 10_000;
-
 /**
  * Where a drawn train's position may come from: the operator's GPS, or the
  * station or timing point its signalling last reported. No train is placed

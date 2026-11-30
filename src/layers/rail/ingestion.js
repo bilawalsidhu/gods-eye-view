@@ -1,5 +1,4 @@
 import {
-  FIX_FLAGS,
   createLagReservoir,
   destroyTrack,
   readFix,
@@ -14,15 +13,14 @@ import {
 import {
   FEED_EVICT_AFTER_MS,
   FEED_STALE_AFTER_MS,
-  FUTURE_STAMP_TOLERANCE_MS,
   MAX_TRAINS_TOTAL,
   MISSED_POLLS_TO_DROP,
   isLiveRailPositionSource,
   isStaleVehicleFix,
   playbackModeFor,
   railTrainKey,
-  vehicleReportTimeMs,
 } from './policy.js';
+import { vehicleFix } from '../../data/transitPolicy.js';
 import { bindTrainPath, followFix, rebindTrainPath } from './pathBinding.js';
 import { scheduleRetryDelayMs } from './schedules.js';
 import { createDuplicateFilter } from './dedupe.js';
@@ -233,27 +231,6 @@ export function createIngestion({ state, services, parts, source }) {
     governorRequestRender('rail-paths');
   }
 
-  /** A playback fix for one record, with the time it was really reported. */
-  function fixFor(record, fetchedAt) {
-    const stamped = vehicleReportTimeMs(record, fetchedAt);
-    const reportAt =
-      stamped > fetchedAt + FUTURE_STAMP_TOLERANCE_MS ? fetchedAt : stamped;
-    return {
-      t: reportAt,
-      lat: record.lat,
-      lon: record.lon,
-      bearingDeg: Number.isFinite(record.bearing) ? record.bearing : NaN,
-      flags:
-        stamped !== reportAt
-          ? FIX_FLAGS.RECEIPT_TIME
-          : record.timestampSource === 'vehicle'
-            ? FIX_FLAGS.VEHICLE_TIME
-            : record.timestampSource === 'header'
-              ? FIX_FLAGS.FEED_TIME
-              : FIX_FLAGS.RECEIPT_TIME,
-    };
-  }
-
   /** Record a new report for a train already drawn. */
   function advanceTrain(entry, record, fix, observation) {
     const heard = recordFix(entry, fix, observation);
@@ -362,7 +339,7 @@ export function createIngestion({ state, services, parts, source }) {
         !(only.record?.tripId && record.tripId === only.record.tripId)
       )
         continue;
-      const fix = fixFor(record, fetchedAt);
+      const fix = vehicleFix(record, fetchedAt);
       const observation = {
         receivedAt: now,
         monoNowMs: monoNow,

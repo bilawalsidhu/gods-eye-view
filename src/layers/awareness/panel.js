@@ -286,6 +286,5 @@ export function createPanel({ state: layerState, parts }) {
     renderResults,
     startAwarenessPageRotation,
     stopAwarenessPageRotation,
-    awarenessResultsAreLive,
   };
 }

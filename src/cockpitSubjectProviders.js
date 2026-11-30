@@ -12,7 +12,7 @@
  *
  * Pure: no Cesium, no DOM.
  */
-import { clamp } from './geo/vector.js';
+import { clamp, wrapLongitude } from './geo/vector.js';
 
 /** The kinds the Cockpit rides itself; no provider may take one. */
 export const COCKPIT_BUILT_IN_KINDS = Object.freeze([
@@ -407,7 +407,7 @@ function frameOf(raw, heldId) {
     id: heldId,
     name: cockpitSubjectText(name, 64) || cockpitSubjectText(heldId, 64),
     latitude,
-    longitude: ((((longitude + 180) % 360) + 360) % 360) - 180,
+    longitude: wrapLongitude(longitude),
     heightM:
       finite(heightM) &&
       heightM >= COCKPIT_SUBJECT_MIN_HEIGHT_M &&

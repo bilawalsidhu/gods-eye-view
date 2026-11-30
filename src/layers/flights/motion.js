@@ -22,7 +22,6 @@ import {
 import {
   add,
   clamp,
-  clone,
   copyInto,
   distance,
   lerpInto,
@@ -1228,17 +1227,11 @@ export function createMotion({
       out.push(cell);
     }
   }
-  /** The display instant `epochMs` as a Julian date, for `_motionRegime`. */
-  const _displayTimeAt = (epochMs, result) =>
-    julianFromEpochMs(epochMs, result);
-
   return {
     _refloorStaleGroundedContacts,
     _deadReckon,
-    _displayTimeAt,
+    _displayTimeAt: julianFromEpochMs,
     _fixEpochMs: fixEpochMs,
-    _fixPosition: fromDegrees,
-    _copyPosition: clone,
     _historyFix: historyFix,
     _motionRegime,
     _signalLost,

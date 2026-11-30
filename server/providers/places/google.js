@@ -60,6 +60,22 @@ const UPSTREAM_TIMEOUT_MS = 10_000;
 
 const MAX_RESPONSE_BYTES = 256 * 1024;
 
+/** Ask Google within the deadline and without redirects; the body read capped, null when unreadable. */
+async function fetchJsonBounded(fetchImpl, url, init = {}) {
+  const deadline = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
+  const response = await fetchImpl(url, {
+    ...init,
+    redirect: 'error',
+    signal: deadline,
+  });
+  const data = await readResponseJsonCapped(
+    response,
+    MAX_RESPONSE_BYTES,
+    deadline,
+  ).catch(() => null);
+  return { response, data };
+}
+
 const GEOCODE_ANSWER_STATUSES = new Set(['OK', 'ZERO_RESULTS']);
 
 /** Validate a free-text geocoder query before consuming request quota. */
@@ -156,14 +172,12 @@ export function googlePlacesContextProxy({
       );
 
       try {
-        const deadline = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
-        const response = await fetchImpl(
+        const { response, data } = await fetchJsonBounded(
+          fetchImpl,
           endpoints.nearby ||
             'https://places.googleapis.com/v1/places:searchNearby',
           {
             method: 'POST',
-            redirect: 'error',
-            signal: deadline,
             headers: {
               'Content-Type': 'application/json',
               'X-Goog-Api-Key': apiKey,
@@ -190,11 +204,6 @@ export function googlePlacesContextProxy({
             }),
           },
         );
-        const data = await readResponseJsonCapped(
-          response,
-          MAX_RESPONSE_BYTES,
-          deadline,
-        ).catch(() => null);
         // A 200 we could not read is an upstream failure, not an empty answer.
         if (response.ok && !data)
           throw new Error('Google Places request failed');
@@ -287,14 +296,12 @@ export function googlePlacesContextProxy({
       );
 
       try {
-        const deadline = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
-        const response = await fetchImpl(
+        const { response, data } = await fetchJsonBounded(
+          fetchImpl,
           endpoints.textSearch ||
             'https://places.googleapis.com/v1/places:searchText',
           {
             method: 'POST',
-            redirect: 'error',
-            signal: deadline,
             headers: {
               'Content-Type': 'application/json',
               'X-Goog-Api-Key': apiKey,
@@ -320,11 +327,6 @@ export function googlePlacesContextProxy({
             }),
           },
         );
-        const data = await readResponseJsonCapped(
-          response,
-          MAX_RESPONSE_BYTES,
-          deadline,
-        ).catch(() => null);
         if (response.ok && !data)
           throw new Error('Google Places request failed');
         const places = projectTextSearchPlaces(data || {}, latitude, longitude);
@@ -427,18 +429,12 @@ export function googlePlacesContextProxy({
           for (const [name, value] of Object.entries(query.params))
             upstream.searchParams.set(name, value);
           upstream.searchParams.set('key', apiKey);
-          const deadline = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
-          const response = await fetchImpl(upstream.toString(), {
-            redirect: 'error',
-            signal: deadline,
-          });
           // An unreadable, oversized or timed-out body is not an answer: it
           // falls through to the same shaped failure as a refusal below.
-          const data = await readResponseJsonCapped(
-            response,
-            MAX_RESPONSE_BYTES,
-            deadline,
-          ).catch(() => null);
+          const { response, data } = await fetchJsonBounded(
+            fetchImpl,
+            upstream.toString(),
+          );
 
           // A body we could not read is an upstream failure, not an answer with
           // a status of its own, so it does not borrow the upstream's code.

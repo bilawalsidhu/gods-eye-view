@@ -16,6 +16,7 @@ import {
 import { createHorizonCull } from '../../render/horizonCull.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { hexColor } from '../../render/color.js';
+import { browserStorage } from '../../browserStorage.js';
 import {
   SELECTED_CARD_SOURCE_OPTIONS,
   selectedCard,
@@ -66,14 +67,6 @@ const PRODUCT_COLORS = Object.freeze({
   'yemen-flot': '#5dff9f',
   'latest-drop': '#b48cff',
 });
-
-function defaultStorage() {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
 
 function readStoredSelection(storage) {
   try {
@@ -182,7 +175,7 @@ export function createGhostMapsLayer({
   inputFor = defaultInputFor,
   picking = null,
   openExternal = null,
-  storage = defaultStorage(),
+  storage = browserStorage(),
   now = () => Date.now(),
 } = {}) {
   if (typeof source?.getCatalog !== 'function')

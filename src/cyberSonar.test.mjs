@@ -17,9 +17,12 @@ import {
 } from './cyberSonar.js';
 
 test('production-transformed sonar defaults retain the document method receiver', async () => {
-  const source = await readFile(
-    new URL('./cyberSonar.js', import.meta.url),
-    'utf8',
+  // A data: module has no base to resolve the module's relative import from.
+  const source = (
+    await readFile(new URL('./cyberSonar.js', import.meta.url), 'utf8')
+  ).replace(
+    "'./reducedMotion.js'",
+    JSON.stringify(new URL('./reducedMotion.js', import.meta.url).href),
   );
   const { code } = await transformWithEsbuild(source, 'cyberSonar.js', {
     target: 'es2019',

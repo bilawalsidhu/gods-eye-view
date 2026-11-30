@@ -17,7 +17,6 @@ import {
 import {
   add,
   clamp,
-  clone,
   copyInto,
   distance,
   lerpInto,
@@ -674,10 +673,6 @@ export function createMotion({
     flightState._cachedDRHold = false;
     flightState._trackedCourseMs = 0;
   }
-  /** The display instant `epochMs` as a Julian date, for `_motionRegime`. */
-  const _displayTimeAt = (epochMs, result) =>
-    julianFromEpochMs(epochMs, result);
-
   /**
    * Re-floor STALE grounded contacts (mirror of the flights layer): a parked
    * contact whose feed went quiet froze at its pre-warm height. The
@@ -730,13 +725,11 @@ export function createMotion({
 
   return {
     _deadReckon,
-    _fixPosition: fromDegrees,
-    _copyPosition: clone,
     _historyFix: historyFix,
     _refloorStaleGroundedContacts,
     _sampleMeshFloor,
     _motionRegime,
-    _displayTimeAt,
+    _displayTimeAt: julianFromEpochMs,
     _fixEpochMs: fixEpochMs,
     _signalLost,
     _extrapolateFix,

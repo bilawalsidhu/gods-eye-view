@@ -21,6 +21,7 @@ import {
   toLonLatH,
   toRadians,
 } from '../../geo/index.js';
+import { awarenessRefreshIntervalMs } from './model.js';
 
 export function createRendering({ state: layerState, services, parts }) {
   const { getKeyholeGeometry, celestialScreenAngle } = services.geometry;
@@ -109,7 +110,7 @@ export function createRendering({ state: layerState, services, parts }) {
     if (
       !force &&
       now - layerState.lastDirectionUpdateMs <
-        parts.model.awarenessRefreshIntervalMs(layerState.cameraMoving)
+        awarenessRefreshIntervalMs(layerState.cameraMoving)
     )
       return;
     layerState.directionFrame = window.requestAnimationFrame(() => {

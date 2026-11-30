@@ -18,7 +18,6 @@ import {
 
 export const DEFAULT_AIRCRAFT_RECESSION_PARAMS = Object.freeze({
   ...RECEDE_DEFAULTS,
-  writeEpsilon: 0.005,
 });
 
 let _params = { ...DEFAULT_AIRCRAFT_RECESSION_PARAMS };
@@ -53,10 +52,7 @@ function aircraftRecessionFactorsResolved(
  * @returns {typeof DEFAULT_AIRCRAFT_RECESSION_PARAMS}
  */
 export function setAircraftRecessionParams(patch = {}) {
-  _params = {
-    ...recedeParams(patch, _params),
-    writeEpsilon: DEFAULT_AIRCRAFT_RECESSION_PARAMS.writeEpsilon,
-  };
+  _params = { ...recedeParams(patch, _params) };
   return { ..._params };
 }
 

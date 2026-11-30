@@ -28,7 +28,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { douglasPeucker } from './build-admin-packs.mjs';
+import { douglasPeucker } from '../src/sources/featureGeometry.js';
 
 const SOURCE_URL = 'https://data.sfgov.org/resource/j2bu-swwd.geojson?$limit=100';
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)),

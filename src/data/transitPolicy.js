@@ -1,9 +1,11 @@
 /**
  * What the Transit and Rail layers share: the activation gate, report and feed
- * aging, the ground gate, the selected card's host entry and the card lines.
+ * aging, the ground gate, the selected card's host entry (Bikeshare's too) and
+ * the card lines.
  * No i18n (AI tools import it): card lines take the caller's `t`.
  */
 
+import { FIX_FLAGS } from './contactPlayback.js';
 import { displayMotion } from './transitMovement.js';
 import { roundHeadingDegrees } from './headingDegrees.js';
 
@@ -62,6 +64,34 @@ export function vehicleReportTimeMs(record, fetchedAtMs = null) {
   if (Number.isFinite(seconds) && seconds > 0) return seconds * 1000;
   if (Number.isFinite(fetchedAtMs)) return fetchedAtMs;
   return Date.now();
+}
+
+/**
+ * How far ahead of the snapshot's own fetch time a vehicle stamp may sit
+ * before it counts as a clock fault. Beyond this the fetch time bounds it so one bad
+ * stamp cannot freeze the marker.
+ */
+export const FUTURE_STAMP_TOLERANCE_MS = 10_000;
+
+/** A playback fix for one record, with the time it was really reported. */
+export function vehicleFix(record, fetchedAt) {
+  const stamped = vehicleReportTimeMs(record, fetchedAt);
+  const reportAt =
+    stamped > fetchedAt + FUTURE_STAMP_TOLERANCE_MS ? fetchedAt : stamped;
+  return {
+    t: reportAt,
+    lat: record.lat,
+    lon: record.lon,
+    bearingDeg: Number.isFinite(record.bearing) ? record.bearing : NaN,
+    flags:
+      stamped !== reportAt
+        ? FIX_FLAGS.RECEIPT_TIME
+        : record.timestampSource === 'vehicle'
+          ? FIX_FLAGS.VEHICLE_TIME
+          : record.timestampSource === 'header'
+            ? FIX_FLAGS.FEED_TIME
+            : FIX_FLAGS.RECEIPT_TIME,
+  };
 }
 
 /**
@@ -151,7 +181,7 @@ export const SELECTED_VEHICLE_OVERLAY_SOURCE_OPTIONS = Object.freeze({
 });
 
 /**
- * Shared-host card for the selected vehicle or train.
+ * Shared-host card for the selected vehicle, train or station.
  * @param {string} key
  * @param {object|(() => object|null)} position Cartesian position, or a
  *   getter the host calls on every paint so the anchor follows the marker.

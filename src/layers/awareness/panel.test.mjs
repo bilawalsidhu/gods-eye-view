@@ -166,7 +166,7 @@ test('the selected vessel shows its own photo, by its id', () => {
       },
       installations: {},
     },
-    parts: { navigation: { isFlightLayer: () => false } },
+    parts: {},
   });
   assert.deepEqual(
     resolveSubjectPhoto({ layerId: 'ais-live-vessels', id: 'uuid-1' }),
@@ -222,11 +222,7 @@ test('only the tracked flight has a flight photo: not an installation, a militar
       vessels: { getVesselPhoto: () => null },
       installations: {},
     },
-    parts: {
-      navigation: {
-        isFlightLayer: (id) => id === 'flights' || id === 'military',
-      },
-    },
+    parts: {},
   });
   assert.deepEqual(
     resolveSubjectPhoto({ layerId: 'flights', id: 'abc123' }),

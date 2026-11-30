@@ -4,6 +4,7 @@ import {
   AWARENESS_MOTION_SETTLE_MS,
   AWARENESS_REEVALUATE_DISTANCE_M,
 } from './policy.js';
+import { awarenessResultsAreLive } from './panel.js';
 
 /**
  * Whether focusing a Context target may take ownership of the camera.
@@ -215,7 +216,7 @@ export function createModel({ state: layerState, services, parts }) {
   function awarenessNeedsContinuousRender({
     cameraMoving = layerState.cameraMoving,
     hasSubject = Boolean(layerState.subject),
-    hasLiveResults = parts.panel.awarenessResultsAreLive(layerState.results),
+    hasLiveResults = awarenessResultsAreLive(layerState.results),
   } = {}) {
     return Boolean(cameraMoving && hasSubject && hasLiveResults);
   }
@@ -232,13 +233,6 @@ export function createModel({ state: layerState, services, parts }) {
     militaryFlightsLayer.stopTracking?.();
   }
   return {
-    contextTargetFlyToAllowed,
-    awarenessRefreshIntervalMs,
-    awarenessRefreshDecision,
-    awarenessClearIsEviction,
-    awarenessRefreshRequired,
-    contactsWindowFromSnapshot,
-    buildAwarenessContextSnapshot,
     navigationState,
     awarenessNeedsContinuousRender,
     releaseAircraftTracking,

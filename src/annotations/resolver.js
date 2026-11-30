@@ -13,6 +13,7 @@ import {
   pointInPolygon,
   nearestPointOnLines,
 } from '../sources/featureGeometry.js';
+import { approxDistanceKm } from '../data/approxDistance.js';
 import { defaultGeospatial } from '../search/defaults.js';
 import { lookupNeighborhoodRing } from '../data/neighborhoodPolygons.js';
 import {
@@ -365,7 +366,7 @@ export function createAnnotationResolver({
             let geocodeFar = source !== 'geocode';
             if (
               source === 'geocode' &&
-              approximateDistanceM(center.lat, center.lon, lat, lon) / 1000 >
+              approxDistanceKm(center.lat, center.lon, lat, lon) >
                 MIN_DRIFT_FLOOR_KM
             ) {
               geocodeFar = true;
@@ -472,8 +473,7 @@ export function createAnnotationResolver({
     const vpGate = viewportProximity(viewer);
     const gateDrift = (gLat, gLon) => {
       if (!vpGate) return null; // no camera info → pass
-      const driftKm =
-        approximateDistanceM(vpGate.lat, vpGate.lon, gLat, gLon) / 1000;
+      const driftKm = approxDistanceKm(vpGate.lat, vpGate.lon, gLat, gLon);
       const limitKm = Math.max(
         VIEWPORT_DRIFT_FACTOR * vpGate.radiusKm,
         MIN_DRIFT_FLOOR_KM,
@@ -2255,8 +2255,7 @@ export function createAnnotationResolver({
     if (!center) return null;
     const geocodeFar =
       !geocoded ||
-      approximateDistanceM(center.lat, center.lon, geocoded.lat, geocoded.lon) /
-        1000 >
+      approxDistanceKm(center.lat, center.lon, geocoded.lat, geocoded.lon) >
         MIN_DRIFT_FLOOR_KM;
     if (!geocodeFar) return null;
     const hit = await placesTextSearch(

@@ -1,9 +1,6 @@
 import { readResponseJsonCapped } from '../../sources/httpBody.js';
 import { parseRetryAfterMs } from '../../sources/retryAfter.js';
-
-// A portable export (package.json): no i18n here. Failures stay English data;
-// the Layers panel shows them translated.
-const msg = (text) => text;
+import { msg } from '../../i18n/marker.js';
 
 /** Request integrity facts around a view anchor through the same-origin adsb.lol proxy. */
 export function createAdsbGnssSource({

@@ -180,7 +180,6 @@ export function createQueries({ state: layerState, services, parts }) {
     collectSourceStates,
     sourceRevision,
     isSame,
-    summarizeInstallationViewport,
     collectAircraftProximityWindow,
   };
 }
