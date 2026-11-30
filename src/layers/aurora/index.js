@@ -1,4 +1,4 @@
-import { globeImageryHost } from '../weather/shellRendering.js';
+import { globeImageryHost } from '../weather/shellPlacement.js';
 import {
   createAuroraRendering,
   AURORA_COLORS,
