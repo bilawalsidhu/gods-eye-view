@@ -303,6 +303,7 @@ export function createReplay({ state: layerState, parts }) {
 
     parts.selection.stopMissionZoomAnchor();
     stopMissionReplay();
+    layerState._focusAfterActiveLookup = false;
     layerState._replayCameraLaunchId = launchId;
     layerState._replayPaused = false;
     layerState._replayPausedAtMs = null;

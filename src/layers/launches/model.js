@@ -9,6 +9,9 @@ import { parseMissionDurationSeconds } from './policyHelpers.js';
  */
 export const UNKNOWN_LAUNCH_STATUS = msg('Unknown');
 
+// Launch Library net precisions coarser than a minute, which the card names.
+const COARSE_NET = new Set(['hour', 'day', 'month', 'quarter', 'year']);
+
 function finiteCoordinate(value) {
   // Number(null), Number('') and Number(false) are 0: absent is not zero.
   if (value == null || typeof value === 'boolean') return null;
@@ -173,6 +176,9 @@ export function normalizeRocketLaunches(payload, now = new Date()) {
     .map((launch) => {
       const launchTime = launch.net || launch.window_start;
       const date = Date.parse(launchTime);
+      const precision = String(launch.net_precision?.name ?? '')
+        .trim()
+        .toLowerCase();
       const pad = launch.pad || {};
       const location = pad.location || {};
       const coordinates = location.coordinates || '';
@@ -187,6 +193,7 @@ export function normalizeRocketLaunches(payload, now = new Date()) {
         name: launch.name || 'Unnamed launch',
         status: launch.status?.name || UNKNOWN_LAUNCH_STATUS,
         launchTime: Number.isFinite(date) ? new Date(date).toISOString() : null,
+        ...(COARSE_NET.has(precision) && { launchPrecision: precision }),
         launchSite: pad.name || location.name || 'Unknown launch site',
         lat,
         lon,
