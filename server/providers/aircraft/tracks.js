@@ -12,13 +12,17 @@ import { makeRateLimiter, clientNetworkKey } from '../common/rate-limit.js';
  *   4 credits per call from the `/tracks/*` bucket, which OpenSky keeps
  *   separate from the `/states/*` one `/api/flights` spends). OAuth via the
  *   shared coalesced token. 60s per-icao cache, and concurrent misses for one
- *   icao24 share one upstream call; 404/429 forwarded so the
- *   client can fall back to its accumulated trail silently. It has its own
- *   per-client limiter (an IPv6 /64 is one client), and a 429 from /tracks starts a cooldown for that
- *   bucket — the per-icao cache bounds memory, not spend, since a different
- *   `icao24` is simply a different key. The limiter counts upstream calls
- *   only: a malformed request or one answered from the cache costs OpenSky
- *   nothing and is not charged.
+ *   icao24 share one upstream call. A 404 is forwarded so the client can fall
+ *   back to its accumulated trail silently; a 429 is not forwarded but starts
+ *   a cooldown for the `/tracks/*` bucket, which answers every lookup until
+ *   it passes. The cache bounds memory (200 entries of at most 5 MiB each),
+ *   not spend, since a different `icao24` is simply a different key; spend is
+ *   bounded by a per-client limiter on upstream calls. A client is a socket
+ *   peer, with the addresses of one IPv6 /64 counted together, so users who
+ *   reach the server through one reverse proxy, or through Docker's default
+ *   bridge network, share one budget. A malformed request, one answered from
+ *   the cache, and one that joins a call already in flight cost OpenSky
+ *   nothing and are not charged.
  * /api/military/track?hex=<hex> — compatibility refusal for the retired,
  *   undocumented ADSB.lol trace route. The standalone military source uses
  *   locally accumulated trails; provider-supplied history remains optional.
@@ -34,9 +38,10 @@ export function trackBackfillProxies() {
   const TRACK_COOLDOWN_REPLAY_MS = 15 * 60_000;
   const RESPONSE_CAP_BYTES = 5 * 1024 * 1024;
   /**
-   * Requests/min per client (an IPv6 /64 counts as one). The per-icao cache below bounds MEMORY, not request
-   * volume: every distinct `icao24` is a fresh key, and `icao24` is 6 hex
-   * digits, so varying it walks straight past the cache into a live call.
+   * Upstream calls/min per client (a socket peer; an IPv6 /64 counts as
+   * one). The per-icao cache below bounds MEMORY, not request volume: every
+   * distinct `icao24` is a fresh key, and `icao24` is 6 hex digits, so
+   * varying it walks straight past the cache into a live call.
    *
    * Sized against demand, not guessed: a backfill is issued once per aircraft
    * the operator SELECTS (`_backfillTrail`, fired from the tracked-contact
@@ -77,7 +82,8 @@ export function trackBackfillProxies() {
   /**
    * Upstream calls on their way, by cache key: concurrent misses for one
    * `icao24` share a single call instead of each spending credits.
-   * @type {Map<string, Promise<{rateLimited:true}|{status:number,body:string}>>}
+   * @type {Map<string,
+   *   Promise<{rateLimited:true}|{status:number,body:string}>>}
    */
   const inFlight = new Map();
 
