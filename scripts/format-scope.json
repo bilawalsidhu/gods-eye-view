@@ -1278,6 +1278,7 @@
   "src/ui/shellFacade.test.mjs",
   "src/voice/globeResetConfirmation.test.mjs",
   "src/hudDms.test.mjs",
+  "src/hudRegionLabel.test.mjs",
   "server/providers/common/rateLimitKeys.test.mjs",
   "src/render/contract/contract.test.mjs",
   "src/render/contract/common.d.ts",
