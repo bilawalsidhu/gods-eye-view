@@ -40,6 +40,7 @@ import {
 } from './motion.js';
 import { TIMELINE_UNSEEN_MS } from '../../time/timelineFixes.js';
 import {
+  fleetModelDiameterM,
   fleetModelSet,
   loadFleetModelSet,
   vesselModelSpec,
@@ -720,6 +721,12 @@ export function createRendering({
     updateVisibility(true);
   }
 
+  /** A fixed mark's model across (m), as drawn: its bounding diameter, for a
+   *  buoy taller than it is wide; 0 where icons do not take a true size. */
+  function fixedMarkSizeM(spec) {
+    return iconTrueSize ? fleetModelDiameterM(spec) : 0;
+  }
+
   /** World quad diameter (m) matching a vessel hull sprite 1:1 to its 3D length
    *  (the view sheet's subject when it draws a view, else the flat hull),
    *  3D models on or off, as an aircraft's. A fixed mark (aid, station,
@@ -1010,7 +1017,12 @@ export function createRendering({
     item.position = getVisual(record).waterline;
     // A fixed mark (an aid, platform or beacon) does not turn to a heading.
     item.headingDeg = item.spec?.fixed ? 0 : vesselCourseDeg(record);
-    item.trueSizeM = vesselTrueSizeM(record, item.spec);
+    // A fixed mark's icon keeps its symbol's size, but its model still hands
+    // over by its drawn size, as every other vehicle's does: a buoy's own few
+    // metres, not the fixed range, which drew it a pixel or two wide.
+    item.trueSizeM = item.spec?.fixed
+      ? fixedMarkSizeM(item.spec)
+      : vesselTrueSizeM(record, item.spec);
     item.symPx = SHIP_ICON_PX * shipScale(record);
     item.symScaleCurve = VESSEL_SCALE_BY_DISTANCE;
     item.show = record.id !== state.cockpitSubjectId && seenYet(record);

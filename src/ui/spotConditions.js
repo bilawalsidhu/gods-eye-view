@@ -8,10 +8,12 @@ import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
 import { createCycloneSource } from '../layers/cyclones/source.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
 import { createFirmsSource } from '../layers/firms/source.js';
-import { hazardRefreshes, hazardSources } from './hazardSources.js';
+import { hazardSourcesNow } from './hazardSources.js';
 
-// Weather is kept per spot. All spots share each hazard snapshot for a few
-// minutes or until its layer reads its source again.
+export { useHazardSources } from './hazardSources.js';
+
+// Weather is kept per spot. Hazard feeds are global snapshots shared by
+// all spots for a few minutes.
 
 const BRIEF_TTL_MS = 10 * 60_000;
 const FEED_TTL_MS = 5 * 60_000;
@@ -43,49 +45,47 @@ export function regionalBrief(lat, lon, load, { force = false } = {}) {
 }
 
 const feeds = new Map();
-let feedsFrom = null;
-function snapshot(layerId, load, force) {
-  const from = hazardSources();
-  if (from !== feedsFrom) {
+let feedsVersion = 0;
+function snapshot(name, load, force) {
+  // Snapshots read through other sources are dropped.
+  const { version } = hazardSourcesNow();
+  if (version !== feedsVersion) {
     feeds.clear();
-    feedsFrom = from;
+    feedsVersion = version;
   }
-  const seen = hazardRefreshes(layerId);
-  const kept = feeds.get(layerId);
-  if (
-    !force &&
-    kept &&
-    kept.seen === seen &&
-    Date.now() - kept.at < FEED_TTL_MS
-  )
-    return kept.promise;
+  const kept = feeds.get(name);
+  if (!force && kept && Date.now() - kept.at < FEED_TTL_MS) return kept.promise;
+  // A source that is not there throws at once: unavailable, as a failed read.
   const promise = Promise.resolve()
     .then(load)
     .catch(() => null);
-  feeds.set(layerId, { at: Date.now(), seen, promise });
+  feeds.set(name, { at: Date.now(), promise });
   return promise;
 }
-// The kept snapshot is shared by every card, so no card aborts it.
-const read = (name, create) => () =>
-  (hazardSources()?.[name] ?? create()).getSnapshot({
+
+/** The source of hazard `name`: the application's, else `byDefault()`. */
+function hazardSource(name, byDefault) {
+  const { sources } = hazardSourcesNow();
+  if (!sources) return byDefault();
+  const source = sources[name];
+  if (!source) throw new Error(`No ${name} source`);
+  return source;
+}
+// Read as the layers read their sources. The kept snapshot is shared by
+// every card, so no card aborts it.
+const read = (name, byDefault) => () =>
+  hazardSource(name, byDefault).getSnapshot({
     signal: new AbortController().signal,
   });
+
 const quakes = (force) =>
-  snapshot(
-    'earthquakes',
-    read('earthquakes', createUsgsEarthquakeSource),
-    force,
-  );
+  snapshot('quakes', read('earthquakes', createUsgsEarthquakeSource), force);
 const storms = (force) =>
-  snapshot('weather-cyclones', read('cyclones', createCycloneSource), force);
+  snapshot('storms', read('cyclones', createCycloneSource), force);
 const perimeters = (force) =>
-  snapshot(
-    'fire-perimeters',
-    read('fire-perimeters', createWfigsPerimeterSource),
-    force,
-  );
+  snapshot('perimeters', read('perimeters', createWfigsPerimeterSource), force);
 const fires = (force) =>
-  snapshot('local-firms', read('firms', createFirmsSource), force);
+  snapshot('fires', read('fires', createFirmsSource), force);
 
 // English compass points, which the UI shows through t().
 const COMPASS = [
@@ -226,7 +226,8 @@ export async function hazardReadNear(
     const nearest = hits.reduce((a, b) =>
       greatCircleKm(here, a) <= greatCircleKm(here, b) ? a : b,
     );
-    const end = fireSnap?.at;
+    // An archived snapshot names its 24 h window, as the FIRMS layer does.
+    const end = new Date(Number.isFinite(fireSnap?.at) ? fireSnap.at : NaN);
     add({
       kind: 'hotspots',
       icon: 'local_fire_department',
@@ -235,13 +236,12 @@ export async function hazardReadNear(
         '{count} satellite fire hit',
         '{count} satellite fire hits',
       ),
-      detail:
-        Number.isFinite(end) && Math.abs(end) <= 8_640_000_000_000_000
-          ? t('24 h to {day} {time} UTC', {
-              day: formatUtcDayMonth(end),
-              time: new Date(end).toISOString().slice(11, 16),
-            })
-          : t('last day'),
+      detail: Number.isNaN(end.getTime())
+        ? t('last day')
+        : t('24 h to {day} {time} UTC', {
+            day: formatUtcDayMonth(end.getTime()),
+            time: end.toISOString().slice(11, 16),
+          }),
       time: null,
       at: nearest,
     });

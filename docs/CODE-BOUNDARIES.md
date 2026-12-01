@@ -161,6 +161,12 @@ credentials, requests, caches, environment loading, or rendering. Callers retain
 input validation and upstream-response acceptance. The boundary check builds
 this entry independently and rejects Node imports.
 
+`gods-eye-view/sources/nominatim-outlines` exports
+`createNominatimOutlineClient`, the client named-place outlines ask
+(`/api/geocode/outline`, with its `/api/geocode/status` probe). Its `fetchImpl`
+carries both requests, so an application whose routes need its own signed
+requests builds one with that fetch and passes it as `requests.outlines`.
+
 The browser's direct geocoding, annotation rendering and full Overpass query
 service remain in their existing modules.
 
@@ -627,13 +633,10 @@ dependency graph, excluding standalone setup and compatibility layer instances.
 
 Both aircraft layers share the catalog's classification registry; launches use
 its satellites and Contacts uses its aircraft, vessels and installations. Data
-registration, controls and voice actions read those same instances. The
-catalog's `hazardSources` are the same `earthquakes`, `cyclones`,
-`fire-perimeters` and `firms` source objects; `application/data` hands them to
-Context's nearby hazards.
-Destruction remains the manager's responsibility; classification also observes
-application abort when startup has not reached registration. Scene engines remain
-page-owned, so this change does not introduce multiple simultaneous viewers.
+registration, controls and voice actions read those same instances. Destruction
+remains the manager's responsibility; classification also observes application
+abort when startup has not reached registration. Scene engines remain page-owned,
+so this change does not introduce multiple simultaneous viewers.
 
 Direct `src/data` compatibility entries retain their old defaults. Some, such as
 `src/data/aisLiveVessels.js`, no longer re-export testing helpers; their tests

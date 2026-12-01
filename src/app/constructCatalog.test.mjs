@@ -352,24 +352,3 @@ test('perimeterOptions reach Fire Perimeters: inciweb false never asks InciWeb',
     [],
   );
 });
-
-test('the catalog hands its hazard feeds to Context as the same objects its layers read', (t) => {
-  const lifetime = new AbortController();
-  t.after(() => lifetime.abort());
-  const supplied = {
-    earthquakes: { getSnapshot: async () => [] },
-    cyclones: { getSnapshot: async () => ({ storms: [] }) },
-    'fire-perimeters': { getSnapshot: async () => ({ fires: [] }) },
-    firms: { getSnapshot: async () => ({ fires: [] }) },
-  };
-  const sources = { ...fixtureSources([], []), ...supplied };
-  const options = {
-    sources,
-    signal: lifetime.signal,
-    surface: fixtureSurface(lifetime.signal),
-  };
-  const { hazardSources } = createApplicationCatalog(options);
-  for (const name of Object.keys(supplied))
-    assert.equal(hazardSources[name], supplied[name], name);
-  assert.ok(Object.isFrozen(hazardSources));
-});

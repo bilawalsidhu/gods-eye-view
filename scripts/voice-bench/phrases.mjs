@@ -385,8 +385,10 @@ export const COVERAGE_PROBE = Object.freeze([
     id: 'weather-replay',
     utterance: 'Replay the last hour of weather radar',
     scene: 'globe',
-    expect: 'weather clock replay (no time tool today) — honest refusal',
-    supported: false,
+    expect: 'control_time seek back an hour, then play (radar may need enabling first)',
+    supported: true,
+    correct: [[call('control_time', { action: 'seek' }), call('control_time', { action: 'play' })]],
+    neutral: ['set_layer_visibility'],
     hallucinated: [call('control_scene')],
   },
   {
@@ -484,10 +486,11 @@ export const DIALOGUES = Object.freeze([
     turns: ['Track UAL428', 'Stop'],
     results: {
       track_entity: [{ ok: true, tracking: 'UAL428', layerId: 'flights' }],
-      move_camera: [null, { ok: true, stopped: false, tracking: true, note: 'No camera motion was active; an entity is being tracked.' }],
+      // Stop ends the tracking too, so it says something was moving.
+      move_camera: [null, { ok: true, action: 'move_camera', motion: 'stop', stopped: true, wasMoving: true }],
     },
     first: { expect: 'track_entity', typedArgs: [where('track_entity', (a) => /UAL\s*428/i.test(a.query || ''))] },
-    second: { expect: 'stop_tracking' },
+    second: { expect: { oneOf: ['move_camera', 'stop_tracking'] } },
   },
   {
     id: 'paris-then-closer',
@@ -547,7 +550,8 @@ export function dialogueResult(dialogue, toolName, turn) {
 // ── New capabilities (voice geometry, point-and-ask, layer reach) ─────────
 //
 // ROUTING_PHRASES is the qa-voice-routing table (core + geometry + place
-// search), so that harness runs exactly its own table. The benchmark runs
+// search + time and the Flights filter), so that harness runs exactly its
+// own table. The benchmark runs
 // CAPABILITY_EXTRAS as the separate `capability` suite so the core suite
 // stays comparable across tool versions.
 
@@ -574,11 +578,26 @@ export const OVERPASS_PHRASES = Object.freeze([
   { phrase: 'Find the police stations in view', expect: 'osm_query', args: { what: 'police' }, requires: ['osm_query'] },
 ]);
 
+/** The world timeline and the Flights filter: offered in every session. */
+export const TIME_AND_FILTER_PHRASES = Object.freeze([
+  { phrase: 'Show me yesterday at 6 pm', expect: 'control_time', typedArgs: [where('control_time', (a) => a.action === 'seek' && ((a.at === '18:00' && a.dayOffset === -1) || /T18:00/.test(a.at || '')))] },
+  { phrase: 'Rewind an hour', expect: 'control_time', args: { action: 'seek', offsetMinutes: -60 }, typedArgs: [where('control_time', (a) => a.action === 'seek' && a.offsetMinutes === -60 && a.relativeTo !== 'now')] },
+  { phrase: 'Pause the timeline', expect: 'control_time', args: { action: 'pause' } },
+  { phrase: 'Play it at hour speed', expect: 'control_time', typedArgs: [where('control_time', (a) => a.action === 'play' && a.speed === 'hour')] },
+  { phrase: 'Go back to live', expect: 'control_time', args: { action: 'live' } },
+  { phrase: 'What time is the map showing?', expect: 'control_time', args: { action: 'status' } },
+  { phrase: 'Show me only Delta flights', expect: 'filter_flights', typedArgs: [where('filter_flights', (a) => a.action === 'set' && (a.airlines || []).map((c) => String(c).toUpperCase()).includes('DAL'))] },
+  { phrase: 'Just the helicopters', expect: 'filter_flights', typedArgs: [where('filter_flights', (a) => a.action === 'set' && (a.categories || []).length === 1 && a.categories[0] === 'helicopters')] },
+  { phrase: 'Only show the A320s', expect: 'filter_flights', typedArgs: [where('filter_flights', (a) => a.action === 'set' && (a.types || []).map((c) => String(c).toUpperCase()).includes('A320'))] },
+  { phrase: 'Show all flights again', expect: 'filter_flights', args: { action: 'clear' } },
+]);
+
 /** The full qa-voice-routing table. */
 export const ROUTING_PHRASES = Object.freeze([
   ...CORE_PHRASES,
   ...GEOMETRY_PHRASES,
   ...OVERPASS_PHRASES,
+  ...TIME_AND_FILTER_PHRASES,
 ]);
 
 // Pointer context items in the app's own format (src/voice/pointerContext.js

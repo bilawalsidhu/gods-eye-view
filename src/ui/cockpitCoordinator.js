@@ -458,6 +458,7 @@ export class CockpitCoordinator {
       return {
         ok: false,
         action: 'control_cockpit',
+        refused: true,
         error: 'Cockpit controller unavailable',
         state: this.getCockpitState(),
       };
@@ -482,6 +483,7 @@ export class CockpitCoordinator {
         return {
           ok: false,
           action: 'control_cockpit',
+          refused: true,
           error: refusal,
           state: this.getCockpitState(),
         };

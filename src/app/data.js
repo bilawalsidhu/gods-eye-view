@@ -2,7 +2,6 @@ import { LayerLifecycle } from '../data/lifecycle.js';
 import { LayerPresentation } from './layerPresentation.js';
 import { createCyberSonarScene } from '../cyberSonarScene.js';
 import { panelAwareVisibility } from './embed.js';
-import { noteHazardRefresh, setHazardSources } from '../ui/hazardSources.js';
 /** Register the application layer catalog before allowing state restoration. */
 export function createApplicationData({
   scene: { viewer, mapStackController },
@@ -34,13 +33,6 @@ export function createApplicationData({
   onData?.(dataManager);
   if (!catalog?.layers || !catalog?.metadata)
     throw new TypeError('An application layer catalog is required');
-  defer(setHazardSources(catalog.hazardSources));
-  // A hazard layer that read its feed again makes Context's kept copy out of date.
-  defer(
-    dataManager.subscribe((change) => {
-      if (change?.type === 'refresh') noteHazardRefresh(change.layerId);
-    }),
-  );
   for (const layer of catalog.layers) dataManager.register(layer);
   for (const layer of catalog.layers) layer.attachDataManager?.(dataManager);
   for (const layer of catalog.layers)

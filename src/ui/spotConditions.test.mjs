@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hazardReadNear, weatherLook } from './spotConditions.js';
-import { setHazardSources } from './hazardSources.js';
-import { resolveCatalogSources } from '../app/sourceComposition.js';
+import {
+  hazardReadNear,
+  useHazardSources,
+  weatherLook,
+} from './spotConditions.js';
+import { formatUtcDayMonth, t as tr } from '../i18n/index.js';
 
 test('an omitted weather code stays unknown while WMO zero means clear', () => {
   assert.equal(weatherLook(null).label, 'Conditions unknown');
@@ -65,120 +68,174 @@ test('hazards omit the selected event but keep other events at the same location
   );
 });
 
-/** Count fetch calls and answer each as a failed service. */
-function countFetches(t) {
-  const fetches = [];
+test("hazards are read through the application's own sources, one it was not given unavailable, and the defaults again once let go", async (t) => {
+  const asked = [];
   t.mock.method(globalThis, 'fetch', async (url) => {
-    fetches.push(String(url));
+    asked.push(String(url));
     return new Response('down', { status: 503 });
   });
-  return fetches;
-}
-
-test('hazards are read from the feeds the application gave its catalog', async (t) => {
-  const fetches = countFetches(t);
-  t.after(
-    setHazardSources({
-      earthquakes: {
-        getSnapshot: async () => [
+  const missing = {
+    getSnapshot() {
+      throw new Error('not configured');
+    },
+  };
+  const stop = useHazardSources({
+    earthquakes: {
+      getSnapshot: async () => [
+        {
+          stableId: 'q',
+          lat: 35,
+          lon: -108,
+          mag: 4.2,
+          place: 'Fixture',
+          time: 1,
+        },
+      ],
+    },
+    cyclones: {
+      getSnapshot: async () => ({
+        storms: [
           {
-            stableId: 'q',
-            lat: 35,
-            lon: -108,
-            mag: '3.5',
-            place: 'Fixture quake',
-            time: 1,
+            id: 's',
+            name: 'Fixture',
+            classification: 'HU',
+            windKt: 90,
+            position: { latitude: 35.1, longitude: -108 },
+            positionAt: '2026-11-30T00:00:00Z',
           },
         ],
-      },
-      cyclones: {
-        getSnapshot: async () => ({
-          storms: [
-            {
-              id: 's',
-              name: 'Fixture',
-              classification: 'HU',
-              windKt: 80,
-              position: { latitude: 35.1, longitude: -108 },
-              positionAt: new Date().toISOString(),
-            },
-          ],
-        }),
-      },
-      'fire-perimeters': {
-        getSnapshot: async () => ({
-          fires: [
-            {
-              stableId: 'w',
-              name: 'Fixture Fire',
-              anchor: { lat: 35.05, lon: -108 },
-            },
-          ],
-        }),
-      },
-      firms: {
-        getSnapshot: async () => ({ fires: [{ lat: 35.02, lon: -108 }] }),
-      },
-    }),
-  );
-  const { rows, failed } = await hazardReadNear(35, -108, 50, {
-    fires: true,
-    force: true,
-  });
-  assert.deepEqual(
-    rows.map(({ kind }) => kind),
-    ['storm', 'wildfire', 'hotspots', 'quake'],
-  );
-  assert.deepEqual(failed, []);
-  assert.deepEqual(fetches, []);
-});
-
-test("a hazard feed the application left out reads as unavailable, not as Core's own feed", async (t) => {
-  const fetches = countFetches(t);
-  const { sources } = resolveCatalogSources({});
-  t.after(
-    setHazardSources({
-      earthquakes: sources.earthquakes,
-      cyclones: sources.cyclones,
-      'fire-perimeters': sources['fire-perimeters'],
-      firms: sources.firms,
-    }),
-  );
-  const { rows, failed } = await hazardReadNear(35, -108, 50, {
-    fires: true,
-    force: true,
-  });
-  assert.deepEqual(rows, []);
-  assert.deepEqual([...failed].sort(), [
-    'hotspots',
-    'quake',
-    'storm',
-    'wildfire',
-  ]);
-  assert.deepEqual(fetches, []);
-});
-
-test("a new set of hazard feeds is read at once, not from the previous set's kept snapshots", async (t) => {
-  countFetches(t);
-  const feeds = (place) => ({
-    earthquakes: {
-      getSnapshot: async () => [{ stableId: 'q', lat: 35, lon: -108, place }],
+      }),
     },
-    cyclones: { getSnapshot: async () => ({ storms: [] }) },
-    'fire-perimeters': { getSnapshot: async () => ({ fires: [] }) },
-    firms: { getSnapshot: async () => ({ fires: [] }) },
+    perimeters: missing,
+    fires: missing,
   });
-  const releaseA = setHazardSources(feeds('A quake'));
-  const first = await hazardReadNear(35, -108, 50);
-  releaseA();
-  assert.equal(
-    first.rows.find(({ kind }) => kind === 'quake').detail,
-    'A quake',
+  t.after(stop);
+  const { rows, failed } = await hazardReadNear(35, -108, 30, { fires: true });
+  assert.deepEqual(rows.map(({ kind }) => kind).sort(), ['quake', 'storm']);
+  assert.deepEqual(failed, ['wildfire', 'hotspots']);
+  assert.deepEqual(asked, [], 'no default feed is fetched');
+  stop();
+  // Let go: the snapshots it read are dropped and the defaults read again.
+  await hazardReadNear(35, -108, 30);
+  assert.ok(asked.some((url) => url.includes('earthquake.usgs.gov')));
+});
+
+test('stopping the newer of two sets of hazard sources reads the older again, not the defaults', async (t) => {
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    asked.push(String(url));
+    return new Response('down', { status: 503 });
+  });
+  const quakeAt = (place) => ({
+    earthquakes: {
+      getSnapshot: async () => [
+        { stableId: place, lat: 0, lon: 0, mag: 3, place, time: 1 },
+      ],
+    },
+  });
+  const places = async () =>
+    (await hazardReadNear(0, 0)).rows.map(({ detail }) => detail);
+  const stopOlder = useHazardSources(quakeAt('older'));
+  t.after(stopOlder);
+  assert.deepEqual(await places(), ['older']);
+  const stopNewer = useHazardSources(quakeAt('newer'));
+  assert.deepEqual(await places(), ['newer']);
+  stopNewer();
+  assert.deepEqual(await places(), ['older']);
+  stopOlder();
+  // Stopping the older one first leaves the newer one read.
+  const stopFirst = useHazardSources(quakeAt('first'));
+  const stopSecond = useHazardSources(quakeAt('second'));
+  t.after(stopSecond);
+  await places();
+  stopFirst();
+  assert.deepEqual(await places(), ['second']);
+  assert.deepEqual(asked, [], 'no default feed is fetched');
+});
+
+// Sources that each hold one snapshot, the others empty.
+function onlySources(t, given) {
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response('down', { status: 503 }),
   );
-  t.after(setHazardSources(feeds('B quake')));
-  const second = await hazardReadNear(35, -108, 50);
+  const empty = (snapshot) => ({ getSnapshot: async () => snapshot });
+  const stop = useHazardSources({
+    earthquakes: empty([]),
+    cyclones: empty({ storms: [] }),
+    perimeters: empty({ fires: [] }),
+    fires: empty({ fires: [] }),
+    ...given,
+  });
+  t.after(stop);
+  return stop;
+}
+
+test('hazard sources are read with a signal, as their layers read them', async (t) => {
+  const signals = [];
+  onlySources(t, {
+    cyclones: {
+      // Written to the layer contract: no default for the options.
+      async getSnapshot({ signal }) {
+        signals.push(signal);
+        return { storms: [] };
+      },
+    },
+  });
+  const { failed } = await hazardReadNear(35, -108, 50, { force: true });
+  assert.deepEqual(failed, []);
+  assert.ok(signals[0] instanceof AbortSignal);
+});
+
+test('an archived FIRMS snapshot names its 24 h window; a live one reads last day', async (t) => {
+  const at = Date.UTC(2026, 9, 21, 15, 0);
+  const hotspots = async (snapshotAt) => {
+    const stop = onlySources(t, {
+      fires: {
+        getSnapshot: async () => ({
+          at: snapshotAt,
+          fires: [{ lat: 35, lon: -108 }],
+        }),
+      },
+    });
+    const { rows } = await hazardReadNear(35, -108, 50, {
+      fires: true,
+      force: true,
+    });
+    stop();
+    return rows.find(({ kind }) => kind === 'hotspots').detail;
+  };
   assert.equal(
-    second.rows.find(({ kind }) => kind === 'quake').detail,
-    'B quake',
+    await hotspots(at),
+    tr('24 h to {day} {time} UTC', {
+      day: formatUtcDayMonth(at),
+      time: '15:00',
+    }),
+  );
+  assert.equal(await hotspots(null), tr('last day'));
+});
+
+test('an archived perimeter shows only the times known at its snapshot', async (t) => {
+  const at = Date.UTC(2026, 6, 3, 12);
+  const fire = (updatedTime) => ({
+    stableId: `fire-${updatedTime}`,
+    name: 'Fixture Fire',
+    anchor: { lat: 35, lon: -108 },
+    discoveredTime: at - 86_400_000,
+    updatedTime,
+  });
+  onlySources(t, {
+    perimeters: {
+      getSnapshot: async () => ({
+        at,
+        fires: [fire(at - 3_600_000), fire(at + 7_200_000)],
+      }),
+    },
+  });
+  const { rows } = await hazardReadNear(35, -108, 50, { force: true });
+  assert.deepEqual(
+    rows.filter(({ kind }) => kind === 'wildfire').map(({ time }) => time),
+    [at - 3_600_000, at - 86_400_000],
   );
 });

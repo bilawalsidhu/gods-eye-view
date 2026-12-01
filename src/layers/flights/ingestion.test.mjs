@@ -26,7 +26,14 @@ function setup(source) {
     setSourceLabel: (label) => labels.push(label),
     applyPendingTrackingRestore: () => restores.push(true),
   });
-  return { feed, accepted, labels, restores, update: methods.update };
+  return {
+    feed,
+    accepted,
+    labels,
+    restores,
+    update: methods.update,
+    refill: methods.refill,
+  };
 }
 
 test('civil acquisition rejects late completion after cancellation without publishing records', async () => {
@@ -155,4 +162,23 @@ test('an older live poll that fails after a newer one applied leaves the feed he
   assert.equal(feed._lastStatus, 200);
   assert.equal(warn.mock.callCount(), 0);
   assert.equal(feed._activeUpdateControllers.size, 0);
+});
+
+test('a refill says whether a poll drew the layer, not just that none was made', async () => {
+  let fail = false;
+  const probe = setup({
+    getSnapshot: async () => {
+      if (fail) throw new Error('down');
+      return { records: [], observedAtMs: Date.now() };
+    },
+  });
+  assert.equal(await probe.refill(null), true);
+  fail = true;
+  assert.equal(await probe.refill(null), false, 'the poll failed');
+  // Backing off after the failure: no poll is made, and none drew the layer.
+  fail = false;
+  assert.ok(probe.feed._retryAt > Date.now());
+  const accepted = probe.accepted.length;
+  assert.equal(await probe.refill(null), false);
+  assert.equal(probe.accepted.length, accepted, 'nothing was polled');
 });
