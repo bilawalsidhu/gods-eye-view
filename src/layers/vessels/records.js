@@ -26,7 +26,6 @@ export function normalizeVessel(row) {
     id,
     mmsi,
     reference: row.reference ?? id,
-    imo: String(row.imo || ''),
     type: String(row.type || ''),
     // The broad type beside a detailed `type`, '' when there is none.
     typeBroad: String(row.typeBroad || ''),
@@ -46,7 +45,6 @@ export function normalizeVessel(row) {
       finiteNumber(row.altitudeM) === null
         ? 'sea-surface'
         : String(row.altitudeDatum || 'gnss'),
-    lastPositionUtc: String(row.last_position_UTC || ''),
     lastPositionEpoch: finiteNumber(row.last_position_epoch),
     // Its own track around the time, from a snapshot at a time (see
     // src/time/timelineFixes.js); null when the row carries none.
@@ -72,7 +70,8 @@ function positiveNumber(value) {
   return number !== null && number > 0 ? number : null;
 }
 
-function finiteNumber(value) {
+/** A finite number, or null: null, undefined and '' are absent, not 0. */
+export function finiteNumber(value) {
   if (value === null || value === undefined || value === '') return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
@@ -189,7 +188,6 @@ export class VesselRecords {
         record.lat = next.lat;
         record.lon = next.lon;
         record.name = next.name;
-        record.imo = next.imo;
         record.type = next.type;
         record.typeBroad = next.typeBroad;
         record.destination = next.destination;
@@ -201,7 +199,6 @@ export class VesselRecords {
         record.virtual = next.virtual;
         record.altitudeM = next.altitudeM;
         record.altitudeDatum = next.altitudeDatum;
-        record.lastPositionUtc = next.lastPositionUtc;
         record.lastPositionEpoch = next.lastPositionEpoch;
         record.missedRefreshes = 0;
 

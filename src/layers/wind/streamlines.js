@@ -1,4 +1,5 @@
-import { metersPerDegreeLon, normalizeLongitude, sampleWind } from './model.js';
+import { wrapLongitude } from '../../geo/vector.js';
+import { metersPerDegreeLon, sampleWind } from './model.js';
 
 // Desktop density is bounded independently of viewport zoom; camera motion
 // never triggers a regional rebake. Narrow-screen cost stays at 1200 paths.
@@ -42,7 +43,7 @@ function advance(field, point, seconds, scratch, bounds = null) {
   if (Math.abs(midLat) > 88.5) return null;
   sampleWind(field, point[0] + lonRate * dt * 0.5, midLat, scratch);
   if (!Number.isFinite(scratch.u + scratch.v)) return null;
-  const lon = normalizeLongitude(
+  const lon = wrapLongitude(
     point[0] + (scratch.u * dt) / metersPerDegreeLon(midLat),
   );
   const lat = point[1] + (scratch.v * dt) / DEGREE_METERS;
@@ -99,8 +100,8 @@ export function bakeWindStreamlines(
   const lonSpan = bounds ? bounds.east - bounds.west : 360;
   for (let seed = 0; seed < budget; seed++) {
     const lon = bounds
-      ? normalizeLongitude(bounds.west + ((seed * GOLDEN_ANGLE) % lonSpan))
-      : normalizeLongitude(seed * GOLDEN_ANGLE);
+      ? wrapLongitude(bounds.west + ((seed * GOLDEN_ANGLE) % lonSpan))
+      : wrapLongitude(seed * GOLDEN_ANGLE);
     const share = (seed + 0.5) / budget;
     const lat =
       Math.asin(Math.sin(south) + share * (Math.sin(north) - Math.sin(south))) /
@@ -144,7 +145,7 @@ export function groupWindPaths(paths, cellDegrees = WIND_CELL_DEGREES) {
   for (const path of paths) {
     const [lon, lat] =
       path.coordinates[Math.floor(path.coordinates.length / 2)];
-    const column = Math.floor((normalizeLongitude(lon) + 180) / cellDegrees);
+    const column = Math.floor((wrapLongitude(lon) + 180) / cellDegrees);
     const row = Math.min(
       rows - 1,
       Math.max(0, Math.floor((lat + 90) / cellDegrees)),

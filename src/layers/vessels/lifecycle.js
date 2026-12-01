@@ -3,13 +3,7 @@ import { msg, t } from '../../i18n/index.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { AIS_FIRST_CONNECT_GRACE_MS, AIS_HEALTHY_STATUSES } from './policy.js';
 
-export function createLifecycle({
-  vesselState,
-  services,
-  parts: components,
-  layer,
-  options,
-}) {
+export function createLifecycle({ vesselState, services, parts: components }) {
   const { state } = vesselState;
   const { releaseContinuousRender } = services.render;
   const { ensureGeoidReady } = services.geoid;
@@ -126,7 +120,6 @@ export function createLifecycle({
     state.keyTarget = null;
     state.keydownHandler = null;
     state.trackedEntityRemover = null;
-    state.interactionKeyTarget = null;
     state.preRenderRemover = null;
     components.rendering.cancelTrailingVisibilityPass();
     state.lastVisibilityUpdate = 0;
@@ -141,7 +134,6 @@ export function createLifecycle({
     state.trailTimes = [];
     state.trailBodyCount = -1;
     state.trailId = null;
-    state.trailBackfillToken = 0;
   }
   const methods = {
     /** Configure the source before initialization; an active layer keeps its owner. */
@@ -194,7 +186,7 @@ export function createLifecycle({
             /* grid failed to load — anchors stay at ellipsoid 0 */
           });
       }
-      // Pick-ownership (H2): a vessel icon's pick id is its row id, the record's id.
+      // Pick ownership: a vessel icon's pick id is its row id, the record's id.
       registerPickOwner('ais-live-vessels', (pickedId) =>
         state.records.byId.has(pickedId),
       );
@@ -237,7 +229,7 @@ export function createLifecycle({
       removeViewListener();
       const activeViewer = viewer || state.viewer;
       invalidateAisSession();
-      releaseContinuousRender('ais-vessels'); // direct-destroy path (perf wave 2 fix)
+      releaseContinuousRender('ais-vessels');
       components.rendering.cancelTrailingVisibilityPass();
       components.rendering.cancelPlacementFrame();
       if (state.feed.abort) state.feed.abort.abort();
@@ -268,9 +260,7 @@ export function createLifecycle({
 
   return {
     clearFirstConnectTimer,
-    invalidateAisSession,
     beginAisSession,
-    scheduleFirstConnectExpiry,
     settleFirstConnectPhase,
     isGraceEligibleTransport,
     isDefinitiveTransportFailure,

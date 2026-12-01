@@ -1,3 +1,5 @@
+import { CCTV_SOURCE_METHODS } from '../layers/cctv/sourcePolicy.js';
+
 const contract = (layers, methods) =>
   Object.freeze({
     layers: Object.freeze(layers),
@@ -12,12 +14,12 @@ export const CATALOG_SOURCE_CONTRACTS = Object.freeze({
     ['searchHls', 'getThumbnail', 'getTileTemplate'],
   ),
   flights: contract(['flights'], ['getSnapshot']),
+  // Optional `getIdentities`: the military registry's background refresh
+  // (src/layers/aircraft/classification.js) needs it; without it the registry
+  // keeps its current classification.
   military: contract(['military'], ['getSnapshot']),
   vessels: contract(['ais-live-vessels'], ['getSnapshot']),
-  cctv: contract(
-    ['cctv'],
-    ['getCatalog', 'getHealth', 'getFrameUrl', 'getMediaUrl'],
-  ),
+  cctv: contract(['cctv'], CCTV_SOURCE_METHODS),
   radio: contract(['radio'], ['getDirectory', 'recordClick']),
   traffic: contract(
     ['traffic'],

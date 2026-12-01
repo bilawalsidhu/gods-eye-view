@@ -3,7 +3,7 @@
  *
  * Every local receiver path produces the same plain record, so the Local ADS-B
  * renderer does not care whether the frames were demodulated in this browser
- * from a WebUSB RTL-SDR or decoded by a dump1090/readsb/dump978 process whose
+ * from a WebUSB RTL-SDR or HackRF One or decoded by a dump1090/readsb/dump978 process whose
  * `aircraft.json` the server reads as a decoder feed:
  *
  * {
@@ -36,6 +36,7 @@ import {
   isReadsbGroundTransmitter,
   readAdsbVerticalRateFpm,
 } from './adsbFields.js';
+import { EARTH_RADIUS_M } from '../geoDistance.js';
 
 /** A marker is dropped once its newest position is this old. */
 export const LOCAL_ADSB_POSITION_STALE_MS = 60_000;
@@ -63,7 +64,6 @@ export const LOCAL_ADSB_POSITION_MARGIN_M = 500;
 export const LOCAL_ADSB_REANCHOR_AFTER = 3;
 const SLOW_CATEGORIES = new Set(['A1', 'A7', 'B1', 'B4']);
 const KT_TO_MPS = 1852 / 3600;
-const EARTH_RADIUS_M = 6_371_008.8;
 
 function finiteOrNull(value) {
   const number = typeof value === 'string' ? Number.NaN : Number(value);

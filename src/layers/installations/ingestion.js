@@ -1,6 +1,10 @@
 import { militaryOsmKey } from '../../data/militaryNames.js';
 import { isUnavailableCapability } from '../../sources/capability.js';
 import { msg } from '../../i18n/index.js';
+import {
+  classifyGoogleMilitaryPlace,
+  installationWithinViewport,
+} from './model.js';
 /** Keep named point coverage until its matching polygon takes over. */
 export function retainNamedHandoff(previous, records, box) {
   const named = new Map(
@@ -72,7 +76,7 @@ export function createIngestion({
     governorRequestRender('installations-status');
   }
 
-  async function loadInstallations() {
+  async function loadInstallations({ searchPlaces = false } = {}) {
     if (!layerState.enabled || !layerState.viewer) return;
     const { box, coverage } = parts.viewport.loadArea(layerState.viewer);
     // Guidance, not a fault: the layer chose not to query because the view is
@@ -102,20 +106,6 @@ export function createIngestion({
         source.getMappedSites(box, { exact, signal: requestAbort.signal });
 
       let payload = await fetchInstallations(false);
-      // Map tiles carry military areas only at z9 and finer: a view too wide
-      // for that is guidance, exactly like an unbounded view, never an empty
-      // all-clear. Previously loaded sites stay on the map.
-      if (payload.zoomIn) {
-        if (
-          requestAbort.signal.aborted ||
-          layerState.abort !== requestAbort ||
-          !layerState.enabled
-        )
-          return;
-        parts.viewport.clearUnavailableRetry();
-        setInstallationStatus('zoom-in');
-        return;
-      }
       // A SATURATED snapped tile was truncated upstream, so features from the
       // snap's extra ring may have crowded out sites actually on screen. Re-ask
       // for the exact viewport (separately keyed and cached) before rendering.
@@ -128,12 +118,18 @@ export function createIngestion({
       // was actually asked for so nothing off-screen reaches the map or the
       // "current viewport only" context claim.
       const records = payload.records.filter(
-        (record) =>
-          payload.wide || parts.model.installationWithinViewport(record, box),
+        (record) => payload.wide || installationWithinViewport(record, box),
       );
       let placesError = null;
-      if (layerState.googleSearchRequested) {
-        layerState.googleSearchRequested = false;
+      if (
+        searchPlaces === true &&
+        coverage.kind === 'viewport' &&
+        !layerState.contextAnchor &&
+        layerState.enabled &&
+        !requestAbort.signal.aborted &&
+        layerState.abort === requestAbort &&
+        layerState.cameraLoadOwner === keyOwner
+      ) {
         // A view across 180° has west > east; its width runs through 180°.
         const lonSpan = box.east - box.west + (box.east < box.west ? 360 : 0);
         const latitude = (box.south + box.north) / 2;
@@ -167,7 +163,7 @@ export function createIngestion({
               !Number.isFinite(place.longitude)
             )
               continue;
-            const placeClass = parts.model.classifyGoogleMilitaryPlace(place);
+            const placeClass = classifyGoogleMilitaryPlace(place);
             const signature = `${String(place.name).toLowerCase()}|${place.latitude.toFixed(3)}|${place.longitude.toFixed(3)}`;
             if (seen.has(signature)) continue;
             seen.add(signature);
@@ -275,7 +271,7 @@ export function createIngestion({
         )
           return;
         const named = enriched.records.filter((record) =>
-          parts.model.installationWithinViewport(record, box),
+          installationWithinViewport(record, box),
         );
         publish(enriched, [
           ...named,

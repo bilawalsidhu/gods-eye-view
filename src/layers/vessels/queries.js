@@ -1,13 +1,26 @@
 import { distance } from '../../geo/vector.js';
 import { t, msg } from '../../i18n/index.js';
 import { vesselCockpitInfo } from './cockpitSubject.js';
+import { finiteNumber } from './records.js';
 import {
   NON_VESSEL_STYLES,
+  VESSEL_OVERLAY_SOURCE_ID,
   displayVesselType,
   vesselTypeCss,
 } from '../../data/vesselLabels.js';
 import { nonVesselKind, normalizeMmsi } from '../../data/vesselTypes.js';
 import { greatCircleMeters } from '../../geoDistance.js';
+import {
+  AIS_DEGRADED_STATUSES,
+  AIS_HEALTHY_STATUSES,
+  AIS_STATUS_REASON,
+  REFRESH_MS,
+  FOCUS_EVIDENCE_DEV,
+  VESSEL_LIFT_M,
+  followsClock,
+} from './policy.js';
+import { locateOnTrack } from '../../data/locate.js';
+import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 
 // ingestion.js is a portable export (package.json) and writes English labels
 // into state; translate the known ones here, pass anything else through.
@@ -22,17 +35,6 @@ function localizeFeedLabel(raw) {
   const key = FEED_STATE_LABEL_KEYS[raw.trim()];
   return key ? t(key) : raw;
 }
-import {
-  AIS_DEGRADED_STATUSES,
-  AIS_HEALTHY_STATUSES,
-  AIS_STATUS_REASON,
-  REFRESH_MS,
-  FOCUS_EVIDENCE_DEV,
-  VESSEL_LIFT_M,
-  followsClock,
-} from './policy.js';
-import { VESSEL_OVERLAY_SOURCE_ID } from '../../data/vesselLabels.js';
-import { locateOnTrack } from '../../data/locate.js';
 
 const UUID_KEY =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -42,7 +44,6 @@ export function createQueries({
   services,
   parts: components,
   layer,
-  options,
 }) {
   const { state } = vesselState;
   const { formatKnots } = services.labels;
@@ -315,7 +316,8 @@ export function createQueries({
    *   name: string|null,
    *   lat: number|null, lon: number|null, speedKts: number|null,
    *   courseDeg: number|null, shipType: string|null, typeBroad: string|null,
-   *   destination: string|null, virtual: boolean, navStatus: null}}
+   *   length: number|null, beam: number|null, destination: string|null,
+   *   virtual: boolean, navStatus: null}}
    */
 
   function mapAnalystRecord(record) {
@@ -341,6 +343,8 @@ export function createQueries({
       shipType: text(record?.type),
       // With the MMSI and destination, what its category is read from.
       typeBroad: text(record?.typeBroad),
+      length: num(record?.length),
+      beam: num(record?.beam),
       destination: text(record?.destination),
       virtual: record?.virtual === true,
       navStatus: null,
@@ -362,49 +366,12 @@ export function createQueries({
     return (Number.isFinite(geoidN) ? geoidN : 0) + liftM;
   }
 
-  /**
-   * Reduce one vessel-selection gesture to the layer-owned action it should
-   * perform. The interaction handler reserves only vessel-record residuals and
-   * trail picks as no-ops. The interaction wire also reserves sibling-owned
-   * picks before this reducer so their camera action cannot mutate AIS state.
-   *
-   * @param {{selectedId?: string|number|null, pickedId?: string|number|null,
-   *   gesture?: 'click'|'escape'}} input - Current selection plus owned pick.
-   * @returns {{action: 'none'|'select'|'deselect'}}
-   */
-
-  function reduceVesselSelection(input = {}) {
-    const selectedId = normalizeSelectionId(input.selectedId);
-    const pickedId = normalizeSelectionId(input.pickedId);
-    const gesture = input.gesture || 'click';
-
-    if (gesture === 'escape') {
-      return selectedId ? { action: 'deselect' } : { action: 'none' };
-    }
-    if (gesture !== 'click') {
-      return { action: 'none' };
-    }
-    if (pickedId) {
-      if (pickedId === selectedId) {
-        return { action: 'none' };
-      }
-      return { action: 'select' };
-    }
-    return selectedId ? { action: 'deselect' } : { action: 'none' };
-  }
-
   function normalizeSelectionId(value) {
     if (value === null || value === undefined) return null;
     const text = String(value).trim();
     return text || null;
   }
   const methods = {
-    mapAnalystRecord,
-    deriveAisFeedError,
-    classifyAisFeedSnapshot,
-    vesselDatumHeightM,
-    reduceVesselSelection,
-
     id: 'ais-live-vessels',
 
     name: 'Live AIS Vessels',
@@ -417,12 +384,10 @@ export function createQueries({
 
     updateInterval: REFRESH_MS,
 
-    statsRefreshInterval: 1000,
-
     /**
-     * Find a vessel by its exact id, exact MMSI or case-insensitive name
-     * substring. Vessels can share an MMSI; the first that has it is found.
-     * A vessel of a hidden category is not found.
+     * Find a vessel by id (UUIDs case-insensitively), MMSI (1–10 digits; the
+     * first vessel with it) or else a case-insensitive name substring. A
+     * vessel of a hidden category is not found.
      * @param {string|number} query Vessel id, MMSI or partial vessel name.
      * @returns {{ id: string, mmsi: string, name: string, position: {x: number, y: number, z: number}, latitude: number, longitude: number, speedKt: number|null, course: number|null, type: string }|null}
      */
@@ -433,10 +398,13 @@ export function createQueries({
       const q = String(query).trim();
       if (!q) return null;
 
-      let record = state.records.byId.get(q) || null;
+      let record = recordFor(q);
       if (record && !shown(record)) record = null;
-      if (!record && /^\d+$/.test(q)) {
-        record = records.find((r) => r.mmsi === q && shown(r)) || null;
+      if (!record && /^\d{1,10}$/.test(q)) {
+        const wanted = normalizeMmsi(q);
+        record =
+          records.find((r) => normalizeMmsi(r.mmsi) === wanted && shown(r)) ||
+          null;
       }
       if (!record) {
         const lower = q.toLowerCase();
@@ -526,11 +494,6 @@ export function createQueries({
         Number.isFinite(maxCount) && maxCount > 0 ? Math.floor(maxCount) : 60;
       const center = { lat, lon };
       const subject = state.cockpitSubjectId;
-      const finite = (value) => {
-        if (value === null || value === undefined || value === '') return null;
-        const number = Number(value);
-        return Number.isFinite(number) ? number : null;
-      };
 
       const entries = [];
       records.forEach((record, index) => {
@@ -550,8 +513,8 @@ export function createQueries({
         name: String(record.name || record.mmsi || ''),
         latitude: record.lat,
         longitude: record.lon,
-        course: finite(record.course),
-        heading: finite(record.heading),
+        course: finiteNumber(record.course),
+        heading: finiteNumber(record.heading),
         type: String(record.type || ''),
         typeLabel: displayVesselType(record.type),
         color: radarColor(record),
@@ -559,11 +522,6 @@ export function createQueries({
       }));
     },
 
-    /**
-     * Get positions of all currently loaded vessels.
-     * @param {number} [maxCount=800] Maximum entries to return.
-     * @returns {Array<{ id: string, label: string, position: {x: number, y: number, z: number}, latitude: number, longitude: number }>}
-     */
     /**
      * Whether this layer still carries a vessel, in O(1).
      *
@@ -586,6 +544,12 @@ export function createQueries({
       return Boolean(recordFor(String(id).trim()));
     },
 
+    /**
+     * Drawn positions of up to `maxCount` loaded vessels; vessels not drawn
+     * now are skipped.
+     * @param {number} [maxCount=800] Maximum entries to return.
+     * @returns {Array<{ id: string, label: string, position: {x: number, y: number, z: number}, latitude: number, longitude: number }>}
+     */
     getAllPositions(maxCount = 800) {
       const result = [];
       const records = state.records.all;
@@ -621,9 +585,7 @@ export function createQueries({
       if (!state.feed.enabled) return [];
       const records = state.records.all;
       if (!Array.isArray(records) || !records.length) return [];
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 2000;
+      const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
       const result = [];
       for (const record of records) {
         if (result.length >= limit) break;
@@ -938,15 +900,10 @@ export function createQueries({
   };
 
   return {
-    aisRetryInSec,
-    describeDegradedAisFeed,
     deriveAisFeedError,
-    hasUsableVesselCoordinates,
     classifyAisFeedSnapshot,
     mapAnalystRecord,
     vesselDatumHeightM,
-    reduceVesselSelection,
-    normalizeSelectionId,
     methods,
   };
 }

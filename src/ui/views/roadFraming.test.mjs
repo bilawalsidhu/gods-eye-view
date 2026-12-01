@@ -12,8 +12,7 @@ import { fakeInput } from '../../input/testDoubles.mjs';
 import { fakeCameraPort } from '../../testSupport/fakeCameraPort.mjs';
 import { configureApplicationServices } from '../../services/application.js';
 import { createApplicationRequestServices } from '../../services/requests.js';
-import { ShareLinkManager } from '../../sharelink.js';
-import { LocationSearch } from '../location.js';
+import { shellServices } from '../../testSupport/shellServices.mjs';
 import { useEntityCardStore } from '../stores/entityCard.js';
 import { LAYER_COUNTS_REFETCH_MS } from '../layerCounts.js';
 import { applicationPinia } from '../vueRuntime.js';
@@ -49,54 +48,7 @@ async function countInspector(t, requestServices, constructControls) {
     frame: { on: () => noop, requestRender: noop },
     globe: { weather: {} },
   });
-  const services = {
-    ShareLinkManager,
-    LocationSearch,
-    interruptCameraMotion: noop,
-    CITY_POIS: {},
-    flightsLayer: {},
-    militaryFlightsLayer: {},
-    satellitesLayer: {},
-    cctvLayer: {},
-    radioLayer: { endTuning: noop },
-    IntelHUD: class {
-      getVariant() {
-        return 'tactical';
-      }
-      setVariant() {}
-      setMode() {}
-      attachDataManager() {}
-      destroy() {}
-    },
-    CelestialRing: class {
-      setEnabled() {}
-      destroy() {}
-    },
-    OrbitController: class {
-      stop() {}
-    },
-    initWorldOverlay: noop,
-    subscribeWorldOverlayActions: () => noop,
-    initDetection: noop,
-    initTrackedReadout: noop,
-    setDetectionStyle: noop,
-    setDetectionTuning: noop,
-    setDetectionModeByLabel: noop,
-    setKeyholeFadeTuning: noop,
-    getKeyholeFadeTuning: () => ({}),
-    getDetectionTuning: () => ({ allocationStrategy: 'ELASTIC' }),
-    getDetectionMode: () => 'OFF',
-    isScopeMaskEnabled: () => false,
-    isCelestialRingStyleSupported: () => false,
-    getScopeMaskFeather: () => 0,
-    getScopeTerminusOverride: () => null,
-    governorRequestRender: noop,
-    holdContinuousRender: noop,
-    releaseContinuousRender: noop,
-    destroyTrackedReadout: noop,
-    destroyDetection: noop,
-    destroyWorldOverlay: noop,
-  };
+  const services = shellServices();
   const app = createApplication({
     createScene: () => ({
       viewer,
@@ -170,21 +122,44 @@ async function countInspector(t, requestServices, constructControls) {
   };
 }
 
-
 test('a Local road picked from Nearby is framed below the all-roads height', async (t) => {
-  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response(null, { status: 503 }),
+  );
   const inspector = await countInspector(t, {});
   await inspector.show();
   await inspector.point(48.8566, 2.3522, 2_500);
   const cards = useEntityCardStore(applicationPinia());
-  const record = { id: 'road-1', name: 'Local road', roadType: 'residential', lat: 48.8567, lon: 2.3523 };
-  assert.ok(cards.select({ layerId: 'traffic', id: 'road-1', label: 'Local road', lat: record.lat, lon: record.lon, record }, { fly: true }));
+  const record = {
+    id: 'road-1',
+    name: 'Local road',
+    roadType: 'residential',
+    lat: 48.8567,
+    lon: 2.3523,
+  };
+  assert.ok(
+    cards.select(
+      {
+        layerId: 'traffic',
+        id: 'road-1',
+        label: 'Local road',
+        lat: record.lat,
+        lon: record.lon,
+        record,
+      },
+      { fly: true },
+    ),
+  );
   await nextTick();
   assert.equal(cards.card.kind, 'road segment');
   assert.equal(inspector.flyToBounds.mock.callCount(), 1);
   const { offset } = inspector.flyToBounds.mock.calls[0].arguments[1];
   const heightM = offset.range * Math.sin(Math.abs(offset.pitch));
-  console.log('range', offset.range, 'pitch', offset.pitch, 'camera height m', Math.round(heightM));
   // src/layers/traffic/rendering.js visibleRoadsForAltitude keeps residential roads only at or below 5,000 m.
-  assert.ok(heightM <= 5000, `camera height ${Math.round(heightM)} m drops residential roads`);
+  assert.ok(
+    heightM <= 5000,
+    `camera height ${Math.round(heightM)} m drops residential roads`,
+  );
 });

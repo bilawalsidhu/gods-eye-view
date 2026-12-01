@@ -1,6 +1,6 @@
 import { clampScopeFeatherPct } from '../scopeMaskPolicy.js';
 import { STYLE_STATUS_LABELS } from './visualPresets.js';
-import { RETIRED_STYLES } from '../visualStylePolicy.js';
+import { RETIRED_STYLES } from '../view/index.js';
 import { useDisplayStore } from './stores/display.js';
 import { applicationPinia } from './vueRuntime.js';
 import { onLocaleChange, t } from '../i18n/index.js';
@@ -21,6 +21,7 @@ import {
 import { styleParameterRows, withParameterValue } from './styleParameters.js';
 import {
   BLOOM_SCALE_VERSION,
+  BLOOM_INTENSITY_ON_DEFAULT,
   clampBloomIntensity,
   decodeBloomIntensity,
 } from '../bloom.js';
@@ -62,7 +63,7 @@ const DETECTION_ALLOCATION_STORAGE_KEY = 'gev:detection-allocation:v1';
  * Scope were off while labels still fade outside the keyhole and the HUD gets
  * no backplates, so the slider stops here.
  */
-export const SCOPE_OPACITY_MIN_PCT = 50;
+const SCOPE_OPACITY_MIN_PCT = 50;
 
 export class VisualSettings {
   async restoreShareState(state) {
@@ -346,7 +347,7 @@ export class VisualSettings {
         const state = this.getDetectionState();
         return { mode: state.detectionMode, densityPct: state.densityPct };
       },
-      // Owner playtest: the force-on lands on the tactical look the military
+      // The force-on lands on the tactical look the military
       // styles apply — the SAME preset object — not on whatever profile the
       // operator last happened to leave detection at.
       applyPreset: () => this._applyDetectionPreset(MILITARY_DETECTION_PRESET),
@@ -460,10 +461,10 @@ export class VisualSettings {
     );
     // Fog blends distant geometry toward an effectively-BLACK color in this
     // app (the Cesium globe is hidden), so beyond ~100 km every 3D aircraft
-    // fogs to a black silhouette — lighting and shaders can't reach past it
-    // (owner cockpit-FLIR field rounds, 2026-08-16). IR sensors see through
-    // haze, so the boost styles simply turn fog off; the prior state restores
-    // on exit. Transition-guarded so repeated syncs don't clobber the saved value.
+    // fogs to a black silhouette — lighting and shaders can't reach past it.
+    // IR sensors see through haze, so the boost styles simply turn fog off;
+    // the prior state restores on exit. Transition-guarded so repeated syncs
+    // don't clobber the saved value.
     // The globe's sky draws the fog; setting it asks for a frame.
     const sky = findGlobe(this.viewer)?.sky;
     if (sky && irBoost !== this._irBoostActive) {
@@ -1150,6 +1151,9 @@ export class VisualSettings {
       this._setBloomIntensity(
         Math.round(Math.max(0, Math.min(200, intensityPct))),
       );
+    } else if (enabled === true && this.bloomIntensityPct === 0) {
+      // Turned on with no strength while it has none: a strength that shows.
+      this._setBloomIntensity(BLOOM_INTENSITY_ON_DEFAULT);
     }
     if (enabled !== undefined) this._setBloomEnabled(enabled);
     return {
@@ -1413,71 +1417,6 @@ export class VisualSettings {
 
     this._syncShareState();
     return true;
-  }
-
-  applyCinematicPreset(preset = {}) {
-    const bloomInput =
-      typeof preset.bloom === 'object'
-        ? preset.bloom
-        : { intensity: preset.bloom };
-    let decodedBloomIntensity = null;
-    if (typeof bloomInput.intensity === 'number') {
-      decodedBloomIntensity = decodeBloomIntensity(
-        bloomInput.intensity,
-        bloomInput.version ?? preset.bloomVersion ?? BLOOM_SCALE_VERSION,
-      );
-      this._setBloomIntensity(decodedBloomIntensity, { syncShare: false });
-    }
-    if (typeof bloomInput.enabled === 'boolean') {
-      this._setBloomEnabled(bloomInput.enabled);
-    } else if (typeof bloomInput.intensity === 'number') {
-      this._setBloomEnabled(
-        (decodedBloomIntensity ?? this._getBloomIntensity()) > 0,
-      );
-    }
-
-    const sharpenInput =
-      typeof preset.sharpen === 'object'
-        ? preset.sharpen
-        : { enabled: preset.sharpen };
-    if (typeof sharpenInput.intensity === 'number')
-      this._setSharpenIntensity(sharpenInput.intensity, { syncShare: false });
-    if (typeof sharpenInput.enabled === 'boolean') {
-      this._setSharpenEnabled(sharpenInput.enabled);
-    } else if (typeof sharpenInput.intensity === 'number') {
-      this._setSharpenEnabled(sharpenInput.intensity > 0);
-    }
-
-    if (preset.hudVariant) {
-      this._setHudVariant(preset.hudVariant);
-    }
-
-    if (preset.detectionMode) {
-      this._setDetectionMode(preset.detectionMode);
-    }
-    if (typeof preset.detectionDensity === 'number')
-      this._setDetectionDensity(preset.detectionDensity);
-    if (preset.detectionAllocation) {
-      this._setDetectionAllocation(preset.detectionAllocation, {
-        syncShare: false,
-      });
-    }
-
-    if (preset.styleParams && typeof preset.styleParams === 'object') {
-      for (const [styleName, params] of Object.entries(preset.styleParams)) {
-        const stage = this.stages[styleName];
-        if (!stage || !params || typeof params !== 'object') continue;
-        for (const [uniformName, uniformValue] of Object.entries(params)) {
-          if (stage.uniforms[uniformName] === undefined) continue;
-          stage.uniforms[uniformName] = uniformValue;
-        }
-      }
-
-      // Keep slider panel values in sync when updating the active style.
-      this._updateSliderPanel(this.activeStyle);
-    }
-
-    this._syncShareState();
   }
 
   /** Publish the style's parameter rows, or none for a style without any. */

@@ -1,11 +1,8 @@
-// Pure-logic unit tests for the voice-lifecycle size guards (Batch 11, M13).
-// These helpers are DOM/WebRTC-free so they pin the screenshot down-scaling and
-// payload-byte estimation that keep an oversized dc.send from stranding a turn.
 import { test } from 'node:test';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeSceneFrame } from '../testSupport/fakeCesiumScene.mjs';
 import assert from 'node:assert/strict';
-import { DataLayerManager } from '../data/manager.js';
+import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
 import { controlRadio as runControlRadio, createGevActionRunner as createActionRunner } from './gevActions.js';
 import { createStandalonePlaceSearch } from '../standalone/placeSearch.js';
 import {
@@ -37,6 +34,7 @@ import {
 } from './gevRealtime.js';
 import { createVoiceCostTracker } from './voiceCost.js';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
+import { withVisibilityIntent } from '../testSupport/voiceRunnerFakes.mjs';
 import { setLocale, t } from '../i18n/index.js';
 
 
@@ -48,7 +46,6 @@ function framed(scene) {
 }
 
 test('push-to-talk recognizes Space by code or key', () => {
-  assert.equal(PUSH_TO_TALK_HOLD_DELAY_MS, 500);
   assert.equal(isPushToTalkKey({ code: 'Space', key: 'Unidentified' }), true);
   assert.equal(isPushToTalkKey({ code: '', key: ' ' }), true);
   assert.equal(isPushToTalkKey({ code: 'KeyM', key: 'm' }), false);
@@ -1249,7 +1246,7 @@ test('real Radio Select cannot enable or play after a same-response Disable comp
       return state.selected;
     },
   };
-  const dataManager = {
+  const dataManager = withVisibilityIntent({
     layers: new Map([['radio', { module: radioLayer }]]),
     isEnabled: () => enabled,
     async setEnabled(_layerId, nextEnabled) {
@@ -1258,7 +1255,7 @@ test('real Radio Select cannot enable or play after a same-response Disable comp
       if (!nextEnabled) state.audioState = 'stopped';
       return true;
     },
-  };
+  });
   const ui = createTestVoiceUi();
   globalThis.window = { __GOOGLE_MAPS_API_KEY__: 'test-key' };
   globalThis.fetch = async () => {
@@ -3748,6 +3745,23 @@ test('voice runs app actions itself and other tools through the catalog', async 
   assert.deepEqual(resets, [['stopped']]);
   assert.deepEqual(disposals, [['removed']]);
   assert.equal(withToolCatalog(runner, undefined), runner);
+});
+
+test('the tool catalog is loaded with the current view box for place names', async () => {
+  const loaded = [];
+  const run = withToolCatalog(
+    async () => ({ ok: true }),
+    async (options) => {
+      loaded.push(options.viewBounds());
+      return {
+        get: () => ({ name: 'plan_route' }),
+        call: async () => ({ summary: 'Walk.', data: {} }),
+      };
+    },
+    { viewBounds: () => '30.2,-97.85|30.32,-97.7' },
+  );
+  await run('plan_route', { from: { place: 'a' }, to: { place: 'b' } });
+  assert.deepEqual(loaded, ['30.2,-97.85|30.32,-97.7']);
 });
 
 test('the controller forwards viewport escalation diagnostics to its debug log', async () => {

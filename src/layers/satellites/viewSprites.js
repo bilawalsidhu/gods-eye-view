@@ -8,7 +8,7 @@ import {
   satelliteViewSubject,
 } from '../../data/satelliteViews.js';
 import { fromRadians } from '../../geo/ellipsoid.js';
-import { distance, vec } from '../../geo/vector.js';
+import { distance, smoothstep, vec } from '../../geo/vector.js';
 import {
   canvasOf,
   drawOf,
@@ -95,12 +95,6 @@ let instances = 0;
 
 function clamp01(x) {
   return x <= 0 ? 0 : x >= 1 ? 1 : x;
-}
-
-function smoothstep(edge0, edge1, x) {
-  if (edge1 === edge0) return x >= edge1 ? 1 : 0;
-  const t = clamp01((x - edge0) / (edge1 - edge0));
-  return t * t * (3 - 2 * t);
 }
 
 function smoothMax(a, b, k = SMOOTH_MAX_K_PX) {

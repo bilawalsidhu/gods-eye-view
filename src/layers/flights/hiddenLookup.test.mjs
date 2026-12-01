@@ -5,7 +5,7 @@ import { createFlightSnapshotRenderer } from './snapshotRenderer.js';
 import { createMotion } from './motion.js';
 import { createFlightState } from './state.js';
 import { createEnrichment } from './enrichment.js';
-import { fixPosition } from '../../data/aircraftMotionRegime.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { dot, normalize, scale, sub, vec } from '../../geo/vector.js';
 
@@ -116,7 +116,7 @@ function harness({ getEnrichment }) {
 
 /** A camera 20 km above lon −115, lat 36, looking straight down. */
 function downwardPose() {
-  const position = fixPosition(-115, 36, 20_000);
+  const position = fromDegrees(-115, 36, 20_000);
   const direction = normalize(scale(position, -1));
   const z = vec(0, 0, 1);
   const up = normalize(sub(z, scale(direction, dot(z, direction))));

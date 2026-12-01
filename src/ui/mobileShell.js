@@ -37,16 +37,12 @@ export {
 
 export const MOBILE_SHELL_MEDIA_QUERY = '(max-width: 720px)';
 /** On the page root while a phone keyboard covers part of the screen. */
-export const KEYBOARD_OPEN_CLASS = 'mobile-keyboard-open';
+const KEYBOARD_OPEN_CLASS = 'mobile-keyboard-open';
 export const MOBILE_TABS = Object.freeze([
   Object.freeze({ sheet: 'layers', label: msg('Layers'), icon: 'layers' }),
-  Object.freeze({ sheet: 'cameras', label: msg('Cameras'), icon: 'videocam' }),
+  // Cameras and street-level photos have no tab of their own: their cards
+  // open in Context, and their filters are on their Data Layers rows.
   Object.freeze({ sheet: 'context', label: msg('Context'), icon: 'radar' }),
-  Object.freeze({
-    sheet: 'missions',
-    label: msg('Space Missions'),
-    icon: 'rocket_launch',
-  }),
   Object.freeze({ sheet: 'more', label: msg('More'), icon: 'more_horiz' }),
 ]);
 
@@ -107,10 +103,13 @@ function currentSheetOf(body) {
  *   Receives the tab bar: whether the shell is on, the open sheet and the
  *   tabs; null once the shell is destroyed.
  * @param {(callback: () => void) => void} [input.afterPublish] Runs a callback
- *   once a publish has rendered, so focus returns to a tab whose state is
- *   already current.
+ *   once the sheet and tab bar have rendered, before choosing a focus target.
  * @param {VisualViewport} [input.visualViewport] What the page shows of the
  *   layout viewport; the part a keyboard covers is the rest.
+ * @param {() => boolean} [input.canStepBack] Whether the Context sheet's card
+ *   has a card to step back to.
+ * @param {() => void} [input.stepBack] Steps back to it (a rightward swipe
+ *   across the Context sheet, the phone's back gesture).
  * @returns {{ destroy: () => void, setSheet: (sheet: string|null) => void, getSheet: () => string|null, sharedCollapsed: (panelId: string) => boolean|undefined }}
  */
 export function initMobileShell({
@@ -125,6 +124,8 @@ export function initMobileShell({
   publish = () => {},
   afterPublish = (callback) => callback(),
   visualViewport = globalThis.visualViewport,
+  canStepBack = () => false,
+  stepBack = () => {},
 } = {}) {
   const body = documentRef.body;
   const viewport = documentRef.querySelector('meta[name="viewport"]');
@@ -135,10 +136,10 @@ export function initMobileShell({
     removers.push(() => target.removeEventListener(type, handler, options));
   };
   const element = (id) => documentRef.getElementById(id);
+  const isRtl = () => documentRef.documentElement?.dir === 'rtl';
   const rails = ['left-panel-stack', 'right-context-rail']
     .map(element)
     .filter(Boolean);
-  const missionsPanel = element('space-missions-panel');
   const shown = (node) =>
     node && globalThis.getComputedStyle?.(node).display !== 'none';
 
@@ -264,9 +265,8 @@ export function initMobileShell({
 
   /**
    * Repaint what every panel in the sheet's rail owes. The sheet shows more
-   * than the panels it expands (Utilities under Layers; Weather, News and
-   * Recent Imagery under Context), and repainting a panel it hides costs one
-   * paint of owed content.
+   * than the panels it expands (Utilities under Layers), and repainting a
+   * panel it hides costs one paint of owed content.
    */
   const revealSheetContent = (sheet) => {
     const rail = element(MOBILE_SHEET_PANELS[sheet][0])?.parentElement;
@@ -294,9 +294,7 @@ export function initMobileShell({
   const setSheet = (requested) => {
     swipe = null;
     if (!body.classList.contains(MOBILE_SHELL_CLASS)) return;
-    const unavailableMissions =
-      requested === 'missions' && missionsPanel?.hidden;
-    const sheet = sheetBlocked(body) || unavailableMissions ? null : requested;
+    const sheet = sheetBlocked(body) ? null : requested;
     const previous = currentSheetOf(body);
     if (previous === sheet) return;
     if (!previous) {
@@ -339,7 +337,18 @@ export function initMobileShell({
         opened.applied = panelStates();
     });
     measureSheet();
-    sheetFocusTarget(sheet)?.focus?.();
+    // Expanding Context replaces its folded title button. Choose a control
+    // after that render, unless focus or the sheet has already moved on.
+    const openedWith = documentRef.activeElement;
+    afterPublish(() => {
+      if (borrowed !== opened || opened.opening !== opening) return;
+      const active = documentRef.activeElement;
+      if (
+        active === openedWith ||
+        (active === body && !body.contains(openedWith))
+      )
+        sheetFocusTarget(sheet)?.focus?.();
+    });
   };
 
   const tabFor = (sheet) =>
@@ -383,10 +392,6 @@ export function initMobileShell({
   if (media?.addEventListener) {
     media.addEventListener('change', onChange);
     removers.push(() => media.removeEventListener('change', onChange));
-  } else if (media?.addListener) {
-    // Safari before 14 only offers the legacy listener API.
-    media.addListener(onChange);
-    removers.push(() => media.removeListener(onChange));
   }
 
   listen(documentRef, 'click', (event) => {
@@ -439,7 +444,11 @@ export function initMobileShell({
       )
         return;
       const root = sheetRoot(target, sheet);
-      if (!root || scrolled(target, root)) return;
+      if (!root) return;
+      // A card that can step back takes a rightward swipe even scrolled down.
+      const back = sheet === 'context' && canStepBack();
+      const atTop = !scrolled(target, root);
+      if (!atTop && !back) return;
       const touch = event.touches[0];
       swipe = {
         sheet,
@@ -449,6 +458,8 @@ export function initMobileShell({
         x: touch.clientX,
         y: touch.clientY,
         claimed: false,
+        atTop,
+        back,
       };
     },
     { passive: true },
@@ -464,7 +475,8 @@ export function initMobileShell({
         event.touches.length !== 1 ||
         touch.identifier !== swipe.id ||
         currentSheetOf(body) !== swipe.sheet ||
-        scrolled(swipe.target, swipe.root)
+        ((swipe.claimed === 'close' || !swipe.back) &&
+          scrolled(swipe.target, swipe.root))
       ) {
         swipe = null;
         return;
@@ -475,11 +487,18 @@ export function initMobileShell({
         // Claim direction before the browser crosses its native scroll slop.
         // Android can make the next move non-cancelable after a ~9px first move.
         if (Math.max(Math.abs(dx), Math.abs(dy)) < 4) return;
-        if (dy <= Math.abs(dx) * 1.25 || !event.cancelable) {
+        // Back runs with the reading direction: rightward, leftward in RTL.
+        const ahead = isRtl() ? -dx : dx;
+        const rightward = swipe.back && ahead > Math.abs(dy) * 1.25;
+        const pull =
+          swipe.atTop &&
+          dy > Math.abs(dx) * 1.25 &&
+          !scrolled(swipe.target, swipe.root);
+        if ((!rightward && !pull) || !event.cancelable) {
           swipe = null;
           return;
         }
-        swipe.claimed = true;
+        swipe.claimed = rightward ? 'back' : 'close';
       }
       // Cancelling only the claimed pull leaves taps, sliders and normal scroll
       // native, and suppresses the synthetic click at the end of a dismissal.
@@ -498,6 +517,12 @@ export function initMobileShell({
         (item) => item.identifier === pull.id,
       );
       if (!touch || currentSheetOf(body) !== pull.sheet) return;
+      if (pull.claimed === 'back') {
+        const across = (touch.clientX - pull.x) * (isRtl() ? -1 : 1);
+        if (across >= 64 && across > Math.abs(touch.clientY - pull.y) * 1.25)
+          stepBack();
+        return;
+      }
       const dx = Math.abs(touch.clientX - pull.x);
       const dy = touch.clientY - pull.y;
       if (dy < 64 || dy <= dx * 1.25) return;
@@ -529,20 +554,9 @@ export function initMobileShell({
   if (typeof MutationObserverImpl === 'function') {
     const observer = new MutationObserverImpl(() => {
       const sheet = currentSheetOf(body);
-      if (!sheet) return;
-      if (sheet === 'missions' && missionsPanel?.hidden) {
-        returnFocus = tabFor('layers') ?? returnFocus;
-        setSheet(null);
-      } else if (sheetBlocked(body)) {
-        setSheet(null);
-      }
+      if (sheet && sheetBlocked(body)) setSheet(null);
     });
     observer.observe(body, { attributes: true, attributeFilter: ['class'] });
-    if (missionsPanel)
-      observer.observe(missionsPanel, {
-        attributes: true,
-        attributeFilter: ['hidden'],
-      });
     removers.push(() => observer.disconnect());
   }
 

@@ -2,10 +2,7 @@ import { adaptFirmsRecords } from '../../data/firmsAdapt.js';
 import { fireDetectionKey } from '../../data/firmsLabels.js';
 import { filterFires } from '../../data/firmsIntensity.js';
 import { msg } from '../../i18n/index.js';
-
-/** A time a Date can print: epoch ms within JavaScript's date range. */
-const isSnapshotEnd = (value) =>
-  Number.isFinite(value) && Math.abs(value) <= 8_640_000_000_000_000;
+import { isSnapshotEnd } from './windowLabel.js';
 
 export function createIngestion({
   layerState,
@@ -20,7 +17,7 @@ export function createIngestion({
   /** Replace a validated snapshot while preserving source freshness and selection identity. */
 
   async function loadHeatmap() {
-    if (!layerState._cells || !layerState._enabled) return;
+    if (!layerState._initialized || !layerState._enabled) return;
     layerState.request?.abort();
     const request = new AbortController();
     layerState.request = request;

@@ -28,9 +28,12 @@
  * receives `{ signal, atMs }` and returns only points at or before `atMs`.
  *
  * A timeline that declares `spanMs` lets each record of a snapshot at a time
- * carry `fixes`: `{atMs, lat, lon, altitudeM?}` in time order, its own track
- * from `spanMs` before the time to `spanMs` after it (see
- * src/time/timelineFixes.js). The layer places the contact on them at any
+ * carry `fixes`: `{atMs, lat, lon, altitudeM?, onGround?}` in time order, its
+ * own track from `spanMs` before the time to `spanMs` after it (see
+ * src/time/timelineFixes.js). An aircraft fix's `onGround` says whether it
+ * was on the ground at that fix: a selected aircraft's trail stands such a
+ * fix on the ground, and leaves out a fix whose ground state it cannot know
+ * while the aircraft is on the ground. The layer places the contact on them at any
  * time they span, earlier ones too, so the clock can move within them,
  * forwards or back, without a new snapshot.
  */

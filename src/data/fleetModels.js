@@ -25,6 +25,7 @@ import { classifyAircraft } from './aircraftClass.js';
 import { readPartTable } from '../render/modelParts.js';
 import { FLEET_TRAIL_ANCHORS } from './fleetTrailAnchors.js';
 import { isPlatformAid, nonVesselKind } from './vesselTypes.js';
+import { OPENSKY_EMITTER_CATEGORY } from '../sources/adsbFields.js';
 
 /** Where the model set is served, relative to the application base. */
 export const FLEET_MODEL_BASE = '/models/fleet/';
@@ -51,28 +52,6 @@ export const CLASS_MODELS = Object.freeze({
   bizjet: 'c56x',
   uav: 'mq9',
   station: 'radio_mast',
-});
-
-/** OpenSky's integer aircraft category (state vector index 17) → ADS-B emitter category. */
-const OPENSKY_EMITTER_CATEGORY = Object.freeze({
-  2: 'A1',
-  3: 'A2',
-  4: 'A3',
-  5: 'A4',
-  6: 'A5',
-  7: 'A6',
-  8: 'A7',
-  9: 'B1',
-  10: 'B2',
-  11: 'B3',
-  12: 'B4',
-  14: 'B6',
-  15: 'B7',
-  16: 'C1',
-  17: 'C2',
-  18: 'C3',
-  19: 'C4',
-  20: 'C5',
 });
 
 /** A text vessel type (as some AIS sources name it) → a representative AIS ship-type code. */
@@ -407,6 +386,18 @@ export function fleetModelSpec(set, name, length, { beam } = {}) {
   });
 }
 
+/**
+ * How wide a model is drawn (m): the diameter of its bounding sphere at the
+ * spec's scale, as its on-screen size is reckoned at the icon handoff.
+ * @param {{nativeRadiusM?: number, scale?: number}|null|undefined} spec
+ *   {@link fleetModelSpec}
+ * @returns {number} 0 without a spec or radius
+ */
+export function fleetModelDiameterM(spec) {
+  const radiusM = spec?.nativeRadiusM;
+  return radiusM > 0 ? 2 * radiusM * (spec.scale || 1) : 0;
+}
+
 const CENTRED = Object.freeze([0, 0, 0]);
 
 /** `resolved` drawn from `set`, its model replaced by `fallback` when the catalog lacks it. */
@@ -530,32 +521,21 @@ export function transitModelSpec(set, vehicle) {
 }
 
 /**
- * Every model the type map names, defaults and fallbacks included.
- * @param {object} types Parsed `types.json`.
- * @returns {Set<string>}
+ * The model an item is drawn with, from what picks it: `{fleet: 'aircraft'}`
+ * with an aircraft's fields ({@link aircraftModelSpec}), `'vessel'` with a
+ * vessel's ({@link vesselModelSpec}), `'transit'` with a transit or rail
+ * vehicle's ({@link transitModelSpec}).
+ * @param {{catalog: object, types: object}|null} set
+ * @param {{fleet: string}|null} subject
+ * @returns {object|null} {@link fleetModelSpec}; null without a set, for an
+ *   unknown table, or for a vessel drawn without one
  */
-export function namedFleetModels(types) {
-  const pairs = (map) => Object.values(map).map(([model]) => model);
-  const transit = types.transit;
-  return new Set([
-    ...pairs(types.aircraft),
-    ...pairs(types.helicopters),
-    ...pairs(types.categories),
-    ...Object.values(types.aircraft_callsign ?? {}).flatMap((rules) =>
-      rules.map((rule) => rule.model),
-    ),
-    ...types.vessels.flatMap((group) => group.rules.map((rule) => rule.model)),
-    types.default_aircraft[0],
-    types.default_vessel,
-    ...pairs(transit.modes),
-    ...pairs(transit.route_types),
-    ...Object.values(transit.rail).flatMap(pairs),
-    transit.default[0],
-    ...Object.keys(transit.elevation),
-    ...Object.values(CLASS_MODELS),
-    ...AID_MODELS.map(([, model]) => model),
-    DEFAULT_AID_MODEL,
-  ]);
+export function subjectModelSpec(set, subject) {
+  if (!set || !subject) return null;
+  if (subject.fleet === 'aircraft') return aircraftModelSpec(set, subject);
+  if (subject.fleet === 'vessel') return vesselModelSpec(set, subject);
+  if (subject.fleet === 'transit') return transitModelSpec(set, subject);
+  return null;
 }
 
 /** Each loaded set's part tables by model name (null for a model without one). */

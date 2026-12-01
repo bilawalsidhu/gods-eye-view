@@ -1,4 +1,5 @@
 import { coordinates, epoch, finite, LiveSourceError } from './contract.js';
+import { KNOT_MPS } from '../../data/units.js';
 
 /** An MMSI is up to ten digits (AIS carries it in 30 bits); anything else a
  * row names it is not one. */
@@ -63,7 +64,7 @@ export function normalizeVesselObservation(row, reference = null, id = null) {
     // Hull length and beam (metres) when the source reports them.
     lengthM: positive(row.length),
     beamM: positive(row.beam),
-    speedMps: speedKts == null ? null : speedKts * 0.514444,
+    speedMps: speedKts == null ? null : speedKts * KNOT_MPS,
     courseDeg: finite(row.course),
     headingDeg: finite(row.heading),
     observedAtMs:

@@ -45,21 +45,6 @@ function isExplicitLayerIntentOrigin(origin) {
   return origin === 'user' || origin === 'voice' || origin === 'tool';
 }
 
-function cancelPendingLayerRestore(entry, origin, reason) {
-  if (!isExplicitLayerIntentOrigin(origin)) return;
-  try {
-    (
-      entry.module?.cancelPendingRestore ||
-      entry.module?.cancelPendingTrackingRestore
-    )?.({ origin, reason });
-  } catch (error) {
-    console.warn(
-      `[Data] ${entry.module?.id || 'layer'} pending restore cancellation error:`,
-      error,
-    );
-  }
-}
-
 function refreshFailureFromStats(stats, label) {
   const specific = stats?.error || stats?.lastError;
   if (specific)
@@ -623,15 +608,8 @@ export class LayerLifecycle {
   }
 
   _armUpdateLoop(layerId, entry) {
-    const configuredRefreshInterval = Number(entry.module.refreshInterval);
-    const updateInterval = Number(entry.module.updateInterval);
-    const refreshInterval =
-      configuredRefreshInterval > 0
-        ? configuredRefreshInterval
-        : updateInterval > 0
-          ? updateInterval
-          : 0;
-    if (refreshInterval > 0) {
+    const intervalMs = Number(entry.module.updateInterval);
+    if (intervalMs > 0) {
       const visibilityDocument = this._visibilityTarget;
       let intervalId = null;
       let dueAt = 0;
@@ -647,13 +625,13 @@ export class LayerLifecycle {
       // deadline; otherwise the old phase would skip its next tick.
       const schedule = () => {
         clearInterval(intervalId);
-        dueAt = Date.now() + refreshInterval;
-        intervalId = setInterval(onInterval, refreshInterval);
+        dueAt = Date.now() + intervalMs;
+        intervalId = setInterval(onInterval, intervalMs);
         entry.intervalId = intervalId;
       };
       const onInterval = () => {
         if (!canPoll()) return;
-        dueAt = Date.now() + refreshInterval;
+        dueAt = Date.now() + intervalMs;
         void this._runPeriodicUpdate(layerId, entry);
       };
       const onVisibilityChange = () => {
@@ -671,7 +649,7 @@ export class LayerLifecycle {
           'visibilitychange',
           onVisibilityChange,
         );
-    } else if (updateInterval === 0) {
+    } else if (intervalMs === 0) {
       entry.intervalId = setInterval(() => {
         if (!entry.enabled) return;
         this._publishActivity({ type: 'status' });
@@ -1161,8 +1139,8 @@ export class LayerLifecycle {
       }
 
       // Manager-owned periodic refresh work has one normalized loading/error
-      // contract. Camera-driven layers may keep updateInterval=0 and opt into
-      // a slower data fetch with refreshInterval.
+      // contract. Camera-driven layers keep updateInterval=0; a layer that
+      // also polls sets updateInterval.
       this._armUpdateLoop(layerId, entry);
       signal?.removeEventListener('abort', cancelEnable);
     }
@@ -1222,7 +1200,11 @@ export class LayerLifecycle {
         promise: Promise.resolve(desiredState === false),
       };
     }
-    cancelPendingLayerRestore(entry, origin, 'explicit-visibility');
+    if (isExplicitLayerIntentOrigin(origin))
+      this.cancelPendingLayerRestore(layerId, {
+        origin,
+        reason: 'explicit-visibility',
+      });
     const intentEpoch = ++entry.visibilityIntentEpoch;
     entry.visibilityIntentEnabled = desiredState;
     entry.visibilityIntentOrigin = origin;
@@ -1919,7 +1901,11 @@ export class LayerLifecycle {
       typeof entry.module?.setParams !== 'function'
     )
       return null;
-    cancelPendingLayerRestore(entry, origin, 'explicit-params');
+    if (isExplicitLayerIntentOrigin(origin))
+      this.cancelPendingLayerRestore(layerId, {
+        origin,
+        reason: 'explicit-params',
+      });
     const paramsIntentEpoch = ++entry.paramsIntentEpoch;
     entry.paramsIntentOrigin = origin;
     this._notifyListeners({
@@ -2039,12 +2025,11 @@ export class LayerLifecycle {
     { origin = 'programmatic', reason = 'cancelled' } = {},
   ) {
     const entry = this.layers.get(layerId);
-    const cancel =
-      entry?.module?.cancelPendingRestore ||
-      entry?.module?.cancelPendingTrackingRestore;
-    if (typeof cancel !== 'function') return false;
+    const module = entry?.module;
+    if (typeof module?.cancelPendingTrackingRestore !== 'function')
+      return false;
     try {
-      cancel.call(entry.module, { origin, reason });
+      module.cancelPendingTrackingRestore({ origin, reason });
       return true;
     } catch (error) {
       console.warn(
@@ -2109,11 +2094,11 @@ export class LayerLifecycle {
     const desiredState = Boolean(enabled);
     if (!entry || entry.enabled !== desiredState || entry.lifecycleUncertain)
       return false;
-    cancelPendingLayerRestore(
-      entry,
-      origin,
-      'superseded-by-explicit-visibility-adoption',
-    );
+    if (isExplicitLayerIntentOrigin(origin))
+      this.cancelPendingLayerRestore(layerId, {
+        origin,
+        reason: 'superseded-by-explicit-visibility-adoption',
+      });
     this._publishActivity({ type: 'status' });
     this._notifyListeners({
       type: 'visibility',
