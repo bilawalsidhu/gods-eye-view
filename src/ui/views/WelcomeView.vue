@@ -4,6 +4,7 @@ import { onBeforeUnmount, onMounted } from 'vue';
 import { t } from '../../i18n/index.js';
 import UiButton from '../kit/UiButton.vue';
 import UiCheckbox from '../kit/UiCheckbox.vue';
+import UiDialogHeader from '../kit/UiDialogHeader.vue';
 import UiIcon from '../kit/UiIcon.vue';
 import { followSelectorRootClass } from '../rail/rootClass.js';
 import { useFirstRunStore } from '../stores/firstRun.js';
@@ -25,9 +26,10 @@ onBeforeUnmount(() => stopLauncherClass?.());
 // The launcher initFirstRunExperience presents, and the controls it connects.
 const { launcher, controls } = storeToRefs(useFirstRunStore());
 
-// The suppress box's hook, as one object, so the box is not rendered again
-// with every render of the welcome.
+// The suppress box's hook and the close button's, each as one object, so
+// neither is rendered again with every render of the welcome.
 const suppressBoxAttrs = { 'data-first-run-suppress': '' };
+const closeAttrs = { 'data-first-run-dismiss': '' };
 
 function onPrimary(event) {
   if (launcher.value?.busy === 'true' || launcher.value?.closing) return;
@@ -56,6 +58,7 @@ function onSuppress(event) {
   <aside
     v-if="!launcher?.removed"
     id="first-run-launcher"
+    class="ui-dialog-frame"
     role="dialog"
     aria-labelledby="first-run-title"
     aria-describedby="first-run-description"
@@ -67,17 +70,15 @@ function onSuppress(event) {
     :data-state="launcher?.state ?? undefined"
   >
     <div class="first-run-scanline" aria-hidden="true"></div>
-    <header class="first-run-header">
-      <span class="first-run-kicker">{{ t('MISSION CONTROL · FIRST LAUNCH') }}</span>
-      <!-- A button, not just a hint: phones and tablets have no ESC key. It
-           closes exactly as ESC does, for this session only. Touch screens
-           see SKIP; a keyboard sees SKIP · ESC (first-run.css). -->
-      <UiButton class="first-run-dismiss" data-first-run-dismiss @click="controls?.dismiss()">
-        <span class="first-run-dismiss-key">{{ t('SKIP · ESC') }}</span>
-        <span class="first-run-dismiss-touch">{{ t('SKIP') }}</span>
-      </UiButton>
-    </header>
-    <h2 id="first-run-title">{{ t('Your window to the world') }}</h2>
+    <!-- The close button: phones and tablets have no ESC key. It closes
+         exactly as ESC does, for this session only. -->
+    <UiDialogHeader
+      title-id="first-run-title"
+      :close-label="t('Close')"
+      :close-attrs="closeAttrs"
+      @close="controls?.dismiss()"
+      >{{ t('Your window to the world') }}</UiDialogHeader
+    >
     <p id="first-run-description">{{ t('It feels like a forbidden cockpit—then you realize the sources are public and the data is real.') }}</p>
     <div class="first-run-choices ui-scroll" :data-scrollable="launcher?.scrollable ?? undefined">
       <div class="first-run-hero" data-first-run-mode="god">
@@ -153,7 +154,7 @@ function onSuppress(event) {
         </li>
       </ul>
     </div>
-    <div class="first-run-footer">
+    <div class="ui-dialog-footer first-run-footer">
       <UiCheckbox class="first-run-suppress" :input-attrs="suppressBoxAttrs" @change="onSuppress">
         <span>{{ t("Don't show this again") }}</span>
       </UiCheckbox>
@@ -162,7 +163,7 @@ function onSuppress(event) {
            height. -->
       <p class="first-run-note" data-first-run-status role="status" aria-live="polite">{{ launcher?.status ?? '' }}</p>
       <UiButton
-        class="first-run-enter"
+        class="ui-dialog-action first-run-enter"
         data-first-run-choice="explore"
         data-first-run-primary
         aria-describedby="first-run-title first-run-description"

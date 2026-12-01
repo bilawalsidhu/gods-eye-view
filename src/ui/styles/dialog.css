@@ -1,0 +1,114 @@
+/* Core's dialogs share one frame: Data Library, key setup, data attribution
+ * and the first-run welcome. Each wears the border as .ui-dialog-frame and
+ * draws its header with the kit's UiDialogHeader (title, close button and the
+ * divider under them); a dialog with a footer wears .ui-dialog-footer, its
+ * main action .ui-dialog-action. Geometry, surface and content stay in each
+ * dialog's own stylesheet; no feature rule restyles these classes. */
+
+/* The border. :where keeps it under every feature rule, so the full-screen
+ * attribution sheet on a phone drops it and a panel surface, which draws the
+ * same border on its ::before, keeps its own transparent. */
+:where(.ui-dialog-frame) {
+  border: 1px solid var(--glass-border);
+  border-radius: var(--panel-radius);
+}
+
+.ui-dialog-header {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--glass-border);
+}
+
+.ui-dialog-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-primary);
+  font: 600 13px/1.4 var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+/* A UiCloseButton (close-button.css), at the one size every dialog uses. */
+.ui-dialog-close {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--btn-radius);
+  background: var(--bg-dark);
+  color: var(--text-secondary);
+  transition:
+    color var(--transition-fast),
+    border-color var(--transition-fast),
+    background var(--transition-fast);
+}
+
+/* A 44px touch target drawn outside the layout, so the header keeps its
+ * height. */
+.ui-dialog-close::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.ui-dialog-close:hover,
+.ui-dialog-close:focus-visible {
+  border-color: var(--glass-border-hover);
+  background: var(--accent-dim);
+  color: var(--text-primary);
+}
+
+.ui-dialog-close .ui-icon {
+  font-size: 18px;
+}
+
+/* The footer: what the dialog offers beside its main action comes first, the
+ * main action last, so it sits at the end of the row. */
+.ui-dialog-footer {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--glass-border);
+}
+
+/* The dialog's one main action, filled with the accent. aria-disabled, not
+ * :disabled: a busy action keeps keyboard focus. */
+.ui-dialog-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--accent);
+  border-radius: var(--btn-radius);
+  background: var(--accent);
+  color: #031018;
+  font: 600 11px/1.2 var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter var(--transition-fast);
+}
+
+.ui-dialog-action:hover,
+.ui-dialog-action:focus-visible {
+  filter: brightness(1.15);
+}
+
+.ui-dialog-action[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: wait;
+  pointer-events: none;
+}

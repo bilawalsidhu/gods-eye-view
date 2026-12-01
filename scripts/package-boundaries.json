@@ -561,7 +561,8 @@
       "src/ui/views/panels/AreasPanel.vue",
       "src/ui/views/panels/AreaPage.vue",
       "src/ui/views/panels/AreaInside.vue",
-      "src/annotations/drawMode.js"
+      "src/annotations/drawMode.js",
+      "src/ui/kit/UiDialogHeader.vue"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
@@ -6752,7 +6753,8 @@
       "src/data/detectionFields.js",
       "src/data/imageryExtensions.js",
       "src/layers/recentImagery/displays.js",
-      "src/layers/recentImagery/channels.js"
+      "src/layers/recentImagery/channels.js",
+      "src/ui/kit/UiDialogHeader.vue"
     ],
     "external": [
       "@jtarrio/signals",
