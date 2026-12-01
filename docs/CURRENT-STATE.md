@@ -981,8 +981,11 @@ position: an item without a photo (an aircraft without photo, route or model
 included) gets a close-up map (`CloseUpMap.vue`), drawn on one canvas from
 OpenFreeMap's vector tiles in the app's dark or light toner style (`src/ui/cardMap.js`,
 `src/ui/cardMapStyle.js`), with the item's mark glowing in the accent colour
-and "© OpenStreetMap contributors · © OpenMapTiles" at its top. The
-top-corner Light map button switches the close-up and map-backed pins together.
+and "© OpenStreetMap contributors · © OpenMapTiles" at its top. Hazard cards
+(earthquakes, FIRMS, fire perimeters and cyclones) draw Esri World Imagery
+or the map sources' `cardImagery`. With `cardImagery: null` they use the
+vector map. The top-corner Light map button switches the vector close-up and
+map-backed pins together.
 Dark is the default and the browser keeps the selected style. Its tiles
 come through the OpenFreeMap owner the traffic layer and outlines share; each
 is painted once as it loads, and a map whose tiles cannot be read stays plain
@@ -1467,13 +1470,16 @@ after enough movement to change the footprint, with a minimum interval between
 captures (`SatelliteGroundView.vue`). A
 vessel shows its Open Vessel Photos photo, a satellite the ground beneath it
 from Esri World Imagery with World Boundaries and Places labels over it
-(`SatelliteGroundView.vue`). The ground view stands back so the swath, drawn
-to scale as a faint 1 px circle, takes about 45% of the image's width
+(`SatelliteGroundView.vue`; an app's map sources can name other imagery, or
+none, as `cardImagery`; with none, the view shows only its label (place name and coordinates),
+with no map, point, swath or credit). The ground view stands back so the swath,
+drawn to scale as a faint 1 px circle, takes about 45% of the image's width
 (`groundFrame` in `src/ui/satelliteSwath.js` picks the tile zoom from the
 swath and the view's width, and scales tiles and circle together); a swath
-too wide to frame even at the widest zoom takes more. Its credit names every
-source in full on a dark strip at its foot, and its top image has a height of
-its own. Like the other previews it starts paused: its rings and readouts move
+too wide to frame even at the widest zoom takes more. Its credit (Esri's names
+every source in full; other imagery shows the credit its map sources give)
+sits on a dark strip at its foot, and its top image has a height of its own.
+Like the other previews it starts paused: its rings and readouts move
 only after Play, and never with reduced motion on. Inclination appears in a figure tile when known.
 More details lists the orbit class under Orbit. The globe, model and cockpit view are drawn by the renderer through its `cardPreviews`
 application hook (`src/render/cesium/cardPreviews.js`), each in a small scene
@@ -2503,6 +2509,17 @@ viewsheds, save-gated direct-manipulation calibration, `viewshed`/`adjust` voice
 actions, shared-floor E/N drag grounding, and bounded snapshot requests.
 Citywide static-plane LOD/pacing is not in runtime.
 
+The CCTV projection loop asks for no frames. The monitor plane's draw set
+(`src/render/cesium/drawQuads.js`) asks for the frames that bind a new still,
+and a shown, playing video quad for each next frame, waking on the video's
+play, playing, canplay, loadeddata and seeked. While the active camera's
+video plays on a shown plane, the loop also holds continuous rendering
+(`cctv-projection`), so the scene draws at the Display frame rate even when
+another holder asks for less; the hold goes when the video pauses, stalls,
+hides or the loop stops. A camera showing a still draws nothing between new
+images; until its first still arrives, its placeholder reaches the plane
+about once a second.
+
 ## Traffic and bike share
 
 Traffic owns its rendered-surface observer only while enabled, removes it on disable/destroy, and rebuilds no cached heights on frames where the surface identity is unchanged. Its dots and heat-lines are two renderer draw sets, it animates on the frame port's preRender, and it follows the camera through the camera port at its own 5% threshold rather than the shared `percentageChanged` ledger. The surface identity is the globe port's `surfaceVersion()` and tile readiness its `isSettled('surface')`, so the layer does not reach Cesium. Heat-lines are always asked for draped: where the Cesium renderer cannot drape (no depth textures) its draw port draws them (and every other draped line) over the surface, in their colour where the surface hides them and hidden past the horizon, recolouring a line in place when only its colour changes, rather than the layer dropping them.
@@ -2755,7 +2772,9 @@ application supplies the overlay host and snapshot source. A caller handing
 it a Cesium viewer, with no renderer bound, loads the
 `./render/cesium/unbound` export once first. `depthColor` returns a renderer
 colour `[r, g, b, a]` and `depthAccent` its CSS. The standalone adapter uses the USGS daily feed,
-M2.5+ filtering, static discs, magnitude labels and analyst records. Disabling or
+M2.5+ events USGS classifies as `earthquake` (a missing or null type falls back to
+magnitude; a non-string type is a malformed row), static discs, magnitude labels
+and analyst records. Disabling or
 destroying the layer cancels pending work and ignores late results. While on,
 the layer registers its quakes of magnitude 6 and up
 (`EARTHQUAKE_MARK_MAGNITUDE`) with the world clock as timeline marks, spanning
@@ -5087,8 +5106,10 @@ visits to one place share a key but does not bound how many distinct places a
 session visits; without eviction a long session would retain every coordinate
 it resolved. Eviction is least-recently-used:
 a consumer read, including a warm hit in a batch lookup, promotes its entry, so
-the cell being watched is not dropped for having been resolved early. The bound sits far above a city-scale session, so
-normal use never evicts and issues no additional proxy requests. A batch's
+the cell being watched is not dropped for having been resolved early. The
+cache keys an ordinary coordinate by its packed 5-decimal indices; the proxy
+still gets the 5-decimal text. The bound sits far above a city-scale session,
+so normal use never evicts and issues no additional proxy requests. A batch's
 results are assembled from what that call resolved or found warm, so eviction
 during a large batch cannot report one of its points as unresolved. Eviction
 leaves Re:Earth and geoid-fallback entry semantics, the fallback cooldown and
@@ -5206,8 +5227,13 @@ the application's Vue views (see [VUE-MIGRATION.md](VUE-MIGRATION.md)). The
 standalone entry supplies settings, the default service clients, the default
 providers and the default catalog. Compatibility entrypoints, data entrypoints
 included, keep defaults for direct callers; normal startup does not change
-global service slots or configure global sources. Annotation proximity guards
-are on by default and allow distant targets only for explicit navigation.
+global service slots or configure global sources, except two page-wide
+registrations an application holds while it runs: its catalog's hazard sources
+for Context (`useHazardSources`) and its map sources' `cardImagery`
+(`setCardImagery`, checked first and set last in the `StyleManager` constructor,
+and released first in `dispose()`). The newest application still running is the
+one used. Annotation proximity guards are on by default and allow distant
+targets only for explicit navigation.
 
 Startup failure cleans up acquired resources. Explicit application destruction
 aborts construction, cancels pending playback/annotations and delayed welcome UI,
@@ -5531,7 +5557,8 @@ to a set time, naming its end as `at` (epoch ms): the row then reads
 `NASA FIRMS · 24 h to MM-DD HH:MM UTC`, `getStats()` reports `at`, and
 `get_active_fires` says "in the 24 hours to" that time and reports it as
 `window_end`, and card and detail ages count back from that time instead of
-now. The dev proxy never sets `at`.
+now. Context's nearby hazards name the same window on their satellite fire hits row
+(`24 h to MM-DD HH:MM UTC` instead of `last day`). The dev proxy never sets `at`.
 
 The FIRMS CSV parser rejects impossible acquisition calendar dates before the proxy filters records to the trailing 24 hours, while retaining valid UTC acquisition times.
 FIRMS ages round to whole hours before choosing a unit, so a 47.6-hour age reads "2d", not "48h"; with detections filtered to 24 hours, this shows mostly in the `STALE · cached {age}` stats line.
@@ -6546,7 +6573,7 @@ by `scripts/qa-emergency-squawk.mjs`. Both accept `--timeout-ms` for slow boot.
 
 Fire Perimeters uses capped, timed server reads with stale-on-error caching and a per-client limit. A stale snapshot is served for at most 24 hours; the layer row then reads STALE, dated by that snapshot's fetch, and `get_fire_perimeters` returns `stale` and `retrieved_at` with "(data may be stale)" in its summary. Link checks cancel on disable or selection change.
 
-Fire Perimeters draws the fires and burned-area pieces of its source's snapshot. The `getSnapshot` contract is documented in the JSDoc of `createFirePerimetersLayer` (`src/layers/perimeters/index.js`). Pieces are coloured by age at `at` (or now). Areas under 6 hours old are yellow, 6–24 hours orange, and 1–3 days red. Older areas, areas of unknown age and areas dated after `at` are dark red. When every piece has its own `id`, each read compares the pieces by id and changes only those added, removed or moved to another age band. A moved piece is recoloured in the draw sets it is in. A new piece goes where the snapshot's order puts it. After every drawn piece, it goes into the newest set, and a new set starts once the newest holds 8,000 fills or 2,000 lines. Ahead of a drawn piece, it goes into that piece's set, which is then written whole. A snapshot with a piece without an `id`, or with an id repeated within a fire or containing a lone UTF-16 surrogate, is drawn whole. It is redrawn when `revision` changes or a piece moves to another age band, and on every read without a string `revision`. `scripts/qa-perimeters-perf.mjs` times an hourly step of a synthetic peak day (1,000 pieces, 0.8 million vertices) on Cesium. The legend counts fires by `lastGrowthTime` at the moment of the last successful read, matching the map, and shows the source's `note`. A failed read keeps the last picture and the row shows the error. For a snapshot with a past `at`, a card can link only to an InciWeb incident that began by that time. Of several same-name incidents in the fire's state, it links the one that began nearest the fire's discovery. If none of them began by then, or the ones that did failed to load, it links the fire's complex page by the same rule. A page that fails to load is skipped until the fire is selected again or a read finds its card without a link. `analyst_query` counts `ageHours` from `at` too and treats times after `at` as unknown.
+Fire Perimeters draws the fires and burned-area pieces of its source's snapshot. The `getSnapshot` contract is documented in the JSDoc of `createFirePerimetersLayer` (`src/layers/perimeters/index.js`). Pieces are coloured by age at `at` (or now). Areas under 6 hours old are yellow, 6–24 hours orange, and 1–3 days red. Older areas, areas of unknown age and areas dated after `at` are dark red. When every piece has its own `id`, each read compares the pieces by id and changes only those added, removed or moved to another age band. A moved piece is recoloured in the draw sets it is in. A new piece goes where the snapshot's order puts it. After every drawn piece, it goes into the newest set, and a new set starts once the newest holds 8,000 fills or 2,000 lines. Ahead of a drawn piece, it goes into that piece's set, which is then written whole. A snapshot with a piece without an `id`, or with an id repeated within a fire or containing a lone UTF-16 surrogate, is drawn whole. It is redrawn when `revision` changes or a piece moves to another age band, and on every read without a string `revision`. `scripts/qa-perimeters-perf.mjs` times an hourly step of a synthetic peak day (1,000 pieces, 0.8 million vertices) on Cesium. The legend counts fires by `lastGrowthTime` at the moment of the last successful read, matching the map, and shows the source's `note`. A failed read keeps the last picture and the row shows the error. For a snapshot with a past `at`, a card can link only to an InciWeb incident that began by that time. Of several same-name incidents in the fire's state, it links the one that began nearest the fire's discovery. If none of them began by then, or the ones that did failed to load, it links the fire's complex page by the same rule. A page that fails to load is skipped until the fire is selected again or a read finds its card without a link. `analyst_query` counts `ageHours` from `at` too and treats times after `at` as unknown. Context's nearby hazards show a fire's update time, else its discovery time, only when it is not after `at`; with both after it, the row shows no time.
 
 Analyst queries over a fixed scope (a region, a resolved or drawn area, an annotation, a radius around a given place) place a fire at its `analystPoint` when the snapshot gives a valid one (`getAnalystQueryRecords` passes it as `areaLat`/`areaLon`), else at its card anchor; distance sorting around a given place measures to the same point, and a follow-up applies the same rule to the remembered fires. In view and around the pointer (a radius the pointer resolves, marked `fromPointer`), the listed position, the card, Context, Nearby, search and `get_entity_context` use the anchor, where the fire is drawn. With `source.analystFields`, `analyst_query` refuses any other manifest field (`FIELD_UNAVAILABLE`) instead of answering zero. The derived field `ageHours` needs `discoveredTime`. Without a field list, every manifest field counts as carried (WFIGS).
 
@@ -7260,6 +7287,15 @@ The sampler then verifies pick ownership at all nine points.
 Noir samples also exclude its deliberately vignetted outer field, using shader
 settings and screen position rather than observed brightness. Selected-trail
 diagnostics report every condition even when selection fails.
+
+On a terrain globe Transit reads vehicle and trail heights from the loaded
+surface (`heightsOf(viewer).now` against `'terrain'`: the finest terrain mesh
+loaded at the point, not necessarily the one drawn) and keeps them per point
+(`src/layers/transit/height.js`). Kept heights are read again within a time
+budget until no terrain tile has loaded for a while, vehicle positions first,
+then the paths markers are drawn along, then undrawn history; reuse times and
+budgets are in `src/layers/transit/policy.js`. Checked only against Boston's
+MBTA feed on a keyless terrain globe.
 
 Transit brackets use the normal-composite overlay surface: a 1.25 px mode-colour
 stroke over 3.25 px dark backing. Other contact themes keep their own
@@ -10034,6 +10070,18 @@ on it.
   successful TileJSON metadata prefetched at enable and cached for the source lifetime, z12 wide pass and
   z14 detail below 4.5 km. The nearest 16 intersecting detail tiles cover the
   near field; coarse roads remain outside successfully loaded detail cores.
+  A coarse road wholly inside one of the four regions around a loaded core
+  is kept from its extent and goes through the clipper once, on the first
+  core, only for its 12 m minimum; the others are clipped. The final detail
+  snapshot reuses the roads parsed from streamed tiles in that pass as fresh
+  copies of that parse, each with its record's flow. A chunk that took the
+  view estimate, and every chunk while mesh floors apply, reads the floor
+  again and is built again where its heights changed. It parses every coarse
+  road it adds, including those kept by extent; in Hybrid, flow that lands
+  after the tiles publishes new fill copies, which are parsed again. Each
+  parse, and each paint's provisional heights, read a DEM floor once per
+  ~111 m cell, with direct reads at rounding boundaries; mesh floors are read
+  per point.
   Partial coverage retains coarse roads under missing tiles and retries at most
   three times with bounded backoff, reusing successful tiles. A failed detail pass retains major roads and separately
   reports "Detailed roads unavailable". OpenMapTiles admits motorway, trunk,

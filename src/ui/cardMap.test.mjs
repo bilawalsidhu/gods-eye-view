@@ -1352,8 +1352,6 @@ test('the map is never mirrored, its foot follows the reading direction, and its
 test('the satellite ground view keeps its imagery and does not use the card map', () => {
   const view = read('./views/panels/SatelliteGroundView.vue');
   assert.doesNotMatch(view, /CardMapCanvas|cardMap/);
-  assert.match(view, /ESRI_IMAGERY_PLACES_CARD_CREDIT/);
-  assert.match(view, /ESRI_PLACES_TILES/);
 });
 
 test("a name is read in the app's language, then the local name, then its Latin form", () => {
