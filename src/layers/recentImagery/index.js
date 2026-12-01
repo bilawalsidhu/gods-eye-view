@@ -1100,7 +1100,8 @@ export function createRecentImageryLayer({
 
     /**
      * ZOOM IN: fly top-down to the refused box's or view's centre, at the
-     * height whose view is about 400 km wide for this canvas and FOV.
+     * height whose view is about 400 km wide for this canvas and FOV. Near a
+     * pole the target moves towards the equator so the view stays within ±85.05°.
      * @returns {number | null} The target height in metres, or null when
      * there is nothing to fit.
      */
