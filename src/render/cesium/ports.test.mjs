@@ -12,11 +12,15 @@ import { createNativeClick } from './nativeClick.js';
 test('capabilities follow what the scene supports', () => {
   const effects = [
     'followFrame',
+    'pointVisibility',
     'followAutodetect',
     'cameraChangeThreshold',
+    'holdChanges',
     'columns',
     'motionSegments',
     'courseGlide',
+    'viewSheets',
+    'iconTrueSize',
     'cluster',
     'styles',
     'bloom',
@@ -28,18 +32,20 @@ test('capabilities follow what the scene supports', () => {
     'splitSwipe',
     'imageHooks',
     'imageryFrames',
+    'imageryDecoded',
     'surfaceIdentity',
     'surfaceShading',
-    'vectorBase',
   ];
   const globe = { show: true };
   const draw = [
     'models',
     'modelParts',
     'modelAtmosphere',
+    'modelNodes',
     'quads',
     'meshes',
     'fields',
+    'lineBreaks',
   ];
   assert.deepEqual(cesiumCapabilities({}), [...draw, ...effects]);
   // A scene with a globe reads its visibility back.

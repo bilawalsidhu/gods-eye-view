@@ -1,35 +1,22 @@
 import { getKeyholeGeometry } from './celestialRing.js';
 import { SCOPE_FEATHER_RATIO_MAX } from './scopeMaskPolicy.js';
 import { findCamera, findFrame } from './render/rendererOf.js';
+import { isTouchOnly, watchTouchOnly } from './overlays/canvasPixelRatio.js';
 
 /**
- * Scope mask — the app's signature circular viewport treatment, made real.
- *
- * History (2026-08-08 owner field test): the scope was never implemented.
- * It emerged from six zero-intensity style PostProcessStages whose stacked
- * "identity" passes progressively smeared the starfield into a circular
- * falloff — every grep for a mask came up empty because none existed. The
- * owner ruled: draw it explicitly on a canvas, make the edge featherable
- * (like the NVG/FLIR tube masks), and free the six shader passes for real.
+ * Scope mask — the app's circular viewport treatment.
  *
  * Implementation: one fixed canvas parented into the viewer container
  * BELOW the detection surface (z-index 2 < 5) so detection's
- * mix-blend-mode still composites over the masked scene, exactly like the
- * old in-scene artifact. The mask is a radial gradient — fully transparent
- * inside the shared keyhole circle, feathering to near-opaque page black
- * outside — redrawn only on resize, tuning change, DPR change, or a
- * QUANTIZED terminus-alpha step (see below). No rAF, no per-frame paint, no
- * render-loop coupling.
+ * mix-blend-mode still composites over the masked scene. The mask is a radial
+ * gradient — fully transparent inside the shared keyhole circle, feathering to
+ * near-opaque page black outside — redrawn only on resize, tuning change,
+ * DPR change, or a QUANTIZED terminus-alpha step (see below). No rAF, no
+ * per-frame paint, no render-loop coupling.
  *
- * Altitude-adaptive edge terminus (owner-approved 2026-08-17, band retuned the
- * same day after a field test): the outside fill's terminus alpha is 0.94 only
- * at TRUE full-globe altitude — above 10 Mm, where the relaxed 6% keeps faint
- * stars alive in the corners — and fades QUICKLY to fully opaque black on the
- * way down, reaching solid black by 7 Mm. Every working altitude below that is
- * opaque, because there the same 6% bleed reads as smeared geometry rather
- * than atmosphere. FEATHER is untouched BY THIS RAMP — only the terminus opacity
- * moves here. (The feather's own default later moved 35 → 0 on 2026-08-22; see
- * SCOPE_FEATHER_RATIO_DEFAULT below. The two are independent.)
+ * The outside fill's terminus alpha is 0.94 above 10 Mm, keeping faint stars in the
+ * corners. It reaches opaque black by 7 Mm, where the bleed reads as smeared geometry.
+ * The feather (SCOPE_FEATHER_RATIO_DEFAULT) is independent.
  *
  * Perf contract for that ramp: the height sample is throttled AND the repaint
  * is gated on a QUANTIZED alpha step, so a full zoom gesture costs a handful
@@ -64,9 +51,7 @@ export const SCOPE_TERMINUS_MAX_PCT = 100;
 export const SCOPE_TERMINUS_ALPHA_NEAR = 1;
 /**
  * Camera height at/above which the terminus stays at SCOPE_OUTSIDE_ALPHA.
- * Owner retune (2026-08-17 field test): the relaxed 6% corners belong to TRUE
- * full-globe views only — "the moment we go past roughly 10 million m in
- * altitude, looking at the world, it should start quickly fading into black".
+ * The 6% corners belong only to full-globe views.
  */
 export const SCOPE_TERMINUS_FAR_M = 10_000_000;
 /**
@@ -99,6 +84,8 @@ let _maskOpacity = 1;
 let _resizeObserver = null;
 let _dprQuery = null;
 let _dprListener = null;
+/** Stops watching for a fine pointer attached or taken away (`watchTouchOnly`). */
+let _stopTouchOnlyWatch = null;
 /** Quantized terminus alpha currently PAINTED (drives the repaint gate). */
 let _terminusAlpha = SCOPE_OUTSIDE_ALPHA;
 /** null = adaptive; a number pins the terminus (share-link `sce`). */
@@ -268,8 +255,29 @@ export function getScopeTerminusRepaintCount() {
   return _terminusRepaints;
 }
 
-/** Backing-store scale actually used by the last draw(). */
+/**
+ * Backing-store scale for a feathered mask: the display's ratio up to 2 (a
+ * desktop zoomed out under 1 keeps its own), and
+ * CSS pixels on a touch-only device, where the soft gradient loses nothing at
+ * 1x (a phone's 3x screen would otherwise hold it at 2x). A hard edge (a
+ * feather under a pixel) is drawn at `scopeMaskHardEdgeRatio` instead, so
+ * its circle does not stair-step.
+ */
 export function scopeMaskDevicePixelRatio(
+  ratio = typeof window === 'undefined'
+    ? 1
+    : isTouchOnly(window)
+      ? 1
+      : window.devicePixelRatio,
+) {
+  return Math.min(2, Number(ratio) || 1);
+}
+
+/**
+ * Backing-store scale for a hard-edged mask: the display's ratio up to 2 on
+ * every device, a touch-only one included.
+ */
+export function scopeMaskHardEdgeRatio(
   ratio = typeof window !== 'undefined' ? window.devicePixelRatio : 1,
 ) {
   return Math.min(2, Number(ratio) || 1);
@@ -310,16 +318,12 @@ function watchDevicePixelRatio() {
   };
   if (typeof query.addEventListener === 'function')
     query.addEventListener('change', _dprListener, { once: true });
-  else if (typeof query.addListener === 'function')
-    query.addListener(_dprListener);
 }
 
 function teardownDevicePixelRatioWatch() {
   if (_dprQuery && _dprListener) {
     if (typeof _dprQuery.removeEventListener === 'function')
       _dprQuery.removeEventListener('change', _dprListener);
-    else if (typeof _dprQuery.removeListener === 'function')
-      _dprQuery.removeListener(_dprListener);
   }
   _dprQuery = null;
   _dprListener = null;
@@ -379,7 +383,11 @@ function draw() {
   const width = _container.clientWidth;
   const height = _container.clientHeight;
   if (!(width > 0) || !(height > 0)) return;
-  const dpr = scopeMaskDevicePixelRatio();
+  const geo = scopeMaskGeometry(width, height, _featherRatio);
+  const dpr =
+    geo && geo.outerR - geo.innerR < 1
+      ? scopeMaskHardEdgeRatio()
+      : scopeMaskDevicePixelRatio();
   _canvas.width = Math.round(width * dpr);
   _canvas.height = Math.round(height * dpr);
   const ctx = _canvas.getContext('2d');
@@ -387,7 +395,6 @@ function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
   _painted = false; // resize+clear wiped the surface; ink goes on below
-  const geo = scopeMaskGeometry(width, height, _featherRatio);
   if (!geo) return;
   const { r, g, b } = SCOPE_OUTSIDE_COLOR;
   if (geo.outerR - geo.innerR < 1) {
@@ -445,6 +452,9 @@ export function installScopeMask(viewer) {
   _resizeObserver = new ResizeObserver(() => draw());
   _resizeObserver.observe(_container);
   watchDevicePixelRatio();
+  // A trackpad attached to a tablet changes the backing ratio, not the size.
+  _stopTouchOnlyWatch?.();
+  _stopTouchOnlyWatch = watchTouchOnly(() => draw(), globalThis.window);
   watchCameraHeight(viewer);
   // Seed from the live camera so the first paint is already correct for the
   // restored/initial altitude instead of flashing the globe-scale terminus.
@@ -572,6 +582,8 @@ export function destroyScopeMask() {
   _resizeObserver = null;
   teardownDevicePixelRatioWatch();
   teardownCameraHeightWatch();
+  _stopTouchOnlyWatch?.();
+  _stopTouchOnlyWatch = null;
   _canvas?.remove();
   _canvas = null;
   _container = null;
@@ -586,6 +598,8 @@ export function _resetScopeMaskForTest() {
   _resizeObserver = null;
   teardownDevicePixelRatioWatch();
   teardownCameraHeightWatch();
+  _stopTouchOnlyWatch?.();
+  _stopTouchOnlyWatch = null;
   _canvas?.remove();
   _canvas = null;
   _container = null;

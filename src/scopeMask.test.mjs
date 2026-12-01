@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   scopeMaskGeometry,
   scopeMaskDevicePixelRatio,
+  scopeMaskHardEdgeRatio,
   scopeTerminusAlpha,
   quantizeScopeTerminusAlpha,
   updateScopeTerminusForHeight,
@@ -15,8 +16,6 @@ import {
   destroyScopeMask,
   setScopeMaskEnabled,
   setScopeMaskFeather,
-  SCOPE_TERMINUS_MIN_PCT,
-  SCOPE_TERMINUS_MAX_PCT,
   SCOPE_FEATHER_RATIO_DEFAULT,
   getScopeMaskFeather,
   setScopeMaskOpacity,
@@ -116,12 +115,40 @@ test('backing-store scale is clamped to 2x and survives junk input', () => {
   assert.equal(scopeMaskDevicePixelRatio(Number.NaN), 1);
 });
 
+test('backing-store scale is CSS pixels on a touch-only device', () => {
+  const had = Object.hasOwn(globalThis, 'window');
+  const previous = globalThis.window;
+  globalThis.window = {
+    devicePixelRatio: 3,
+    matchMedia: (query) => ({ matches: query === '(pointer: coarse)' }),
+  };
+  try {
+    assert.equal(scopeMaskDevicePixelRatio(), 1);
+    // A hard edge keeps the display's ratio (up to 2) on a phone too.
+    assert.equal(scopeMaskHardEdgeRatio(), 2);
+    // A tablet with a trackpad, mouse or pencil: its primary pointer is still coarse.
+    globalThis.window.matchMedia = (query) => ({
+      matches: query === '(pointer: coarse)' || query === '(any-pointer: fine)',
+    });
+    assert.equal(scopeMaskDevicePixelRatio(), 2);
+    // A desktop zoomed out (a ratio under 1) keeps its own ratio, as before.
+    globalThis.window.devicePixelRatio = 0.75;
+    globalThis.window.matchMedia = (query) => ({
+      matches: query === '(any-pointer: fine)',
+    });
+    assert.equal(scopeMaskDevicePixelRatio(), 0.75);
+  } finally {
+    if (had) globalThis.window = previous;
+    else delete globalThis.window;
+  }
+});
+
 /**
  * Minimal DOM/matchMedia surface for the install path. Returns the created
  * canvas plus a `setDpr` that fires a real `(resolution: Ndppx)` change the
  * way moving a window between a 1x and a 2x monitor does.
  */
-function stubScopeMaskDom({ width = 1000, height = 800, dpr = 1 } = {}) {
+function stubScopeMaskDom({ width = 1000, height = 800, dpr = 1, touchOnly = false } = {}) {
   const saved = { window: globalThis.window, document: globalThis.document, ResizeObserver: globalThis.ResizeObserver };
   // Records every fillStyle assignment and gradient stop so the paint's actual
   // colours (not just its call sequence) can be asserted.
@@ -150,14 +177,30 @@ function stubScopeMaskDom({ width = 1000, height = 800, dpr = 1 } = {}) {
     }),
   };
   const listeners = new Set();
+  // The pointer queries (`(pointer: coarse)`, `(any-pointer: fine)`) answer as
+  // the device's pointers do and hold their own listeners.
+  const pointer = { touchOnly };
+  const pointerListeners = new Set();
   globalThis.window = {
     devicePixelRatio: dpr,
-    matchMedia: (query) => ({
-      media: query,
-      matches: true,
-      addEventListener: (type, fn) => listeners.add(fn),
-      removeEventListener: (type, fn) => listeners.delete(fn),
-    }),
+    matchMedia: (query) => {
+      if (query === '(pointer: coarse)' || query === '(any-pointer: fine)') {
+        return {
+          media: query,
+          get matches() {
+            return query === '(pointer: coarse)' ? true : !pointer.touchOnly;
+          },
+          addEventListener: (type, fn) => pointerListeners.add(fn),
+          removeEventListener: (type, fn) => pointerListeners.delete(fn),
+        };
+      }
+      return {
+        media: query,
+        matches: true,
+        addEventListener: (type, fn) => listeners.add(fn),
+        removeEventListener: (type, fn) => listeners.delete(fn),
+      };
+    },
   };
   const documentElement = { dataset: {} };
   globalThis.document = { documentElement, createElement: () => canvas };
@@ -177,6 +220,12 @@ function stubScopeMaskDom({ width = 1000, height = 800, dpr = 1 } = {}) {
       globalThis.window.devicePixelRatio = next;
       for (const fn of [...listeners]) fn();
     },
+    /** Attach (false) or take away (true) the tablet's fine pointer. */
+    setTouchOnly(next) {
+      pointer.touchOnly = next;
+      for (const fn of [...pointerListeners]) fn();
+    },
+    pointerListenerCount: () => pointerListeners.size,
     restore() {
       globalThis.window = saved.window;
       globalThis.document = saved.document;
@@ -285,8 +334,6 @@ test('destroy tears the DPR watch down (no redraw after teardown)', () => {
 // FEATHER is untouched (owner locked 35).
 
 test('the terminus band is the owner-approved 10 Mm → 7 Mm fade', () => {
-  assert.equal(SCOPE_TERMINUS_FAR_M, 10_000_000, 'the relaxed corners start above 10 Mm');
-  assert.equal(SCOPE_TERMINUS_NEAR_M, 7_000_000, 'and are gone by 7 Mm');
   assert.equal(scopeTerminusAlpha(10_500_000), SCOPE_OUTSIDE_ALPHA, 'full-globe view keeps its stars');
   assert.equal(scopeTerminusAlpha(6_900_000), SCOPE_TERMINUS_ALPHA_NEAR, 'below the band: solid black');
   assert.equal(scopeTerminusAlpha(400_000), SCOPE_TERMINUS_ALPHA_NEAR, 'orbital view: solid black');
@@ -545,8 +592,6 @@ test('a DPR change that also crosses a terminus step paints once, not twice', ()
 // ── `sce` band clamp (shared by the share layer and the UI) ──────────────────
 
 test('terminus percents clamp into the supported band; junk is absent, not zero', () => {
-  assert.equal(SCOPE_TERMINUS_MIN_PCT, 94);
-  assert.equal(SCOPE_TERMINUS_MAX_PCT, 100);
   assert.equal(clampScopeTerminusPct(97), 97);
   assert.equal(clampScopeTerminusPct(96.6), 97);
   assert.equal(clampScopeTerminusPct(0), 94, 'a sub-band value is floored, never honoured');
@@ -575,6 +620,37 @@ test('a pinned override is floored to the band at every entry point', () => {
     assert.equal(getScopeTerminusOverride(), 1, 'and the ceiling still holds');
   } finally {
     destroyScopeMask();
+    dom.restore();
+  }
+});
+
+test('a phone draws a feathered mask at CSS pixels and a hard edge at 2x', () => {
+  const dom = stubScopeMaskDom({ width: 390, height: 844, dpr: 3, touchOnly: true });
+  try {
+    installScopeMask({ container: dom.container });
+    assert.equal(dom.canvas.width, 390, 'the soft gradient at CSS pixels');
+    setScopeMaskFeather(0); // hard crop: a 1x circle would stair-step
+    assert.equal(dom.canvas.width, 780);
+    assert.equal(dom.canvas.height, 1688);
+  } finally {
+    _resetScopeMaskForTest();
+    dom.restore();
+  }
+});
+
+test('a fine pointer attached or taken away redraws the mask at the new ratio', () => {
+  const dom = stubScopeMaskDom({ width: 390, height: 844, dpr: 3, touchOnly: true });
+  try {
+    installScopeMask({ container: dom.container });
+    assert.equal(dom.canvas.width, 390);
+    dom.setTouchOnly(false); // a trackpad attached: no resize, the ratio changes
+    assert.equal(dom.canvas.width, 780);
+    dom.setTouchOnly(true);
+    assert.equal(dom.canvas.width, 390);
+    destroyScopeMask();
+    assert.equal(dom.pointerListenerCount(), 0, 'destroy stops watching');
+  } finally {
+    _resetScopeMaskForTest();
     dom.restore();
   }
 });

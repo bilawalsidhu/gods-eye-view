@@ -59,13 +59,9 @@ html:lang(he) {
    own font stack. */
 html:is(:lang(ar), :lang(he))
   :is(
-    #military-awareness-panel,
-    .military-awareness-controls button,
-    .military-awareness-standby button,
     .military-awareness-compass-label,
     .military-awareness-compass-heading,
-    .military-awareness-direction-label,
-    .tr3b-toggle
+    .military-awareness-direction-label
   ) {
   font-family: var(--font-mono);
 }
@@ -92,54 +88,11 @@ html:lang(he) :is(#intel-hud, #cockpit-hud) {
     left: var(--right-rail-x);
   }
 }
-@media (min-width: 961px) and (min-height: 650px) {
-  html[dir='rtl'][data-ui-theme='cyber'] #right-context-rail {
-    right: auto;
-    left: calc(51px + var(--panel-rail-clearance));
-  }
-}
-
-/* The dock's wings swap sides (Location on the right, Visual presets on the
-   left), so each slide-up tray is anchored from the wing's outer edge and
-   centred on the whole dock from there, as it is in left-to-right. */
-html[dir='rtl'] #command-dock #location-bar .dock-popover-content {
-  right: calc((var(--dock-unified-width) - var(--dock-location-open)) / 2);
-  left: auto;
-  transform-origin: bottom right;
-}
-html[dir='rtl'] #command-dock #control-panel .dock-popover-content {
-  right: auto;
-  left: calc((var(--dock-unified-width) - var(--dock-presets-open)) / 2);
-  transform-origin: bottom left;
-}
-@media (max-width: 900px) {
-  html[dir='rtl'] #command-dock #location-bar .dock-popover-content {
-    right: calc(
-      (var(--dock-unified-width) - var(--dock-popover-mobile-width)) / 2
-    );
-  }
-  html[dir='rtl'] #command-dock #control-panel .dock-popover-content {
-    left: calc(
-      (var(--dock-unified-width) - var(--dock-popover-mobile-width)) / 2
-    );
-  }
-}
-/* The tray pin sits on the tray's top end corner: top-left here. */
-html[dir='rtl'] #command-dock :is(#location-bar, #control-panel) .dock-pin-btn {
-  right: auto;
-  left: -1rem;
-}
 
 /* The right rail sits on the left: its expand/collapse arrows point the
-   other way, and the start window's "go" arrows point along the reading
-   direction. */
-html[dir='rtl'] #right-context-rail .panel-collapse-btn,
-html[dir='rtl'] .first-run-arrow {
+   other way. (The first-run card flips its own arrow in first-run.css.) */
+html[dir='rtl'] #right-context-rail .panel-collapse-btn {
   transform: scaleX(-1);
-}
-html[dir='rtl'] .first-run-choices button:hover .first-run-arrow,
-html[dir='rtl'] .first-run-choices button:focus-visible .first-run-arrow {
-  transform: translateX(-2px) scaleX(-1);
 }
 
 /* The cockpit is an aircraft panel, not page chrome: its windows keep their
@@ -170,8 +123,8 @@ html[dir='rtl']
 html[dir='rtl']
   :is(
     .cockpit-news-list li *,
-    #radio-station-name,
-    #radio-station-tags,
+    .radio-stations__now-head strong,
+    .radio-stations__name,
     .cockpit-radio-station
   ) {
   unicode-bidi: plaintext;
@@ -183,11 +136,32 @@ html[dir='rtl'] #bhote-koshi-event-panel [data-role='time'] {
   unicode-bidi: isolate;
 }
 
-/* Physical controls keep their left-to-right sense: FM seek down/up and the
-   radio dial. The worded PREV / PLAY / NEXT row follows the reading
-   direction like any other button row. */
-html[dir='rtl'] :is(.sdr-seek-row, .radio-tuner) {
+/* Physical controls keep their left-to-right sense: FM seek down/up (on the
+   SDR card and in Context's local receiver) and the radio dial. The worded
+   PREV / PLAY / NEXT row follows the reading direction like any other button
+   row. */
+html[dir='rtl'] :is(.sdr-seek-row, .radio-stations__seek, .radio-tuner) {
   direction: ltr;
+}
+
+/* A layer row's Previous and Next chips follow the reading direction, so
+   their chevrons point the other way. */
+html[dir='rtl']
+  .data-toggle-chip:is(
+    [data-chip-icon='chevron_left'],
+    [data-chip-icon='chevron_right']
+  )
+  .ui-icon {
+  transform: scaleX(-1);
+}
+
+/* The radio player's Previous and Next follow the reading direction too, so
+   their skip glyphs point the other way. */
+html[dir='rtl']
+  .radio-mini__controls
+  :is([data-chip-icon='skip_previous'], [data-chip-icon='skip_next'])
+  .ui-icon {
+  transform: scaleX(-1);
 }
 
 /* Canvas labels (installations, map cards, detections) are measured and drawn
@@ -215,8 +189,7 @@ html[dir='rtl'] .gev-anno-text {
 html[dir='rtl']
   :is(
     #bhote-koshi-event-panel [data-role='beat-index'],
-    #cockpit-brief-position,
-    [data-mission-index]
+    #cockpit-brief-position
   ) {
   direction: ltr;
   unicode-bidi: isolate;

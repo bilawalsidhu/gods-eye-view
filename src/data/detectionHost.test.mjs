@@ -1,18 +1,15 @@
 import { bindOverlayPorts } from '../testSupport/fakeOverlayPorts.mjs';
-import { readShellSource } from '../testSupport/readShellSource.mjs';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import * as Cesium from 'cesium';
 import {
-  countFadingRenderEntries,
   destroyDetection,
   detectionDebugRequested,
   getDetectionDiagnostics,
-  getDetectionTheme,
   getMode,
   initDetection,
-  isDetectionSuspended,
   resumeDetection,
   setDetectionStyle,
   setDetectionTuning,
@@ -36,7 +33,7 @@ import {
   clearAwarenessEchoField,
   setAwarenessEchoField,
 } from '../awarenessEcho.js';
-import { composeLabel, resolveTier } from './detectionDraw.js';
+import { resolveTier } from './detectionDraw.js';
 import {
   createFakeDepthScene,
   createFakeGl,
@@ -45,16 +42,8 @@ import {
 } from '../render/cesium/fixtures/fakeDepthScene.mjs';
 import { createSceneOcclusionTest } from '../render/cesium/sceneOcclusionProbe.js';
 import { rendererOf } from '../render/rendererOf.js';
-
-test('detection diagnostics count rendered fading rows instead of absent selected identities', () => {
-  assert.equal(countFadingRenderEntries([
-    { selected: true },
-    { selected: false },
-    { selected: true },
-    { selected: false },
-  ]), 2);
-  assert.equal(countFadingRenderEntries([{ selected: true }, { selected: true }]), 0);
-});
+import { installRenderGovernor, _resetRenderGovernorForTest } from '../renderGovernor.js';
+import { framePortFor } from '../testSupport/fakeFramePort.mjs';
 
 class MockEvent {
   constructor() { this.listeners = new Set(); }
@@ -419,9 +408,6 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
     assert.equal(env.detectionCtx.globalCompositeOperation, 'source-over');
     assert.equal(env.detectionCtx.filter, 'none');
     assert.equal(surface.style.display, 'block');
-    const canvas = env.document.getElementById('world-overlay-canvas');
-    assert.equal(Number(canvas.dataset.solveRevision), first.solveRevision);
-    assert.equal(canvas.dataset.profile, 'DENSE');
 
     // The existing 125 ms arbiter cadence remains authoritative.
     env.advance(124);
@@ -456,14 +442,12 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
     )).length;
     const beforeSuspend = bannerCount();
     suspendDetection('intercity');
-    assert.equal(isDetectionSuspended(), true);
     assert.equal(surface.style.opacity, '0');
     env.postRender.raise();
     assert.equal(bannerCount(), beforeSuspend);
     assert.equal(env.postRender.listeners.size, 1);
     resumeDetection();
     env.postRender.raise();
-    assert.equal(isDetectionSuspended(), false);
     assert.equal(surface.style.opacity, '1');
     assert.ok(bannerCount() > beforeSuspend);
 
@@ -483,7 +467,6 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
       setMode('DENSE');
       env.postRender.raise();
       assert.equal(getDetectionDiagnostics().profile, 'DENSE');
-      assert.ok(getDetectionTheme().line);
       assert.equal(env.postRender.listeners.size, 1);
     }
 
@@ -527,6 +510,12 @@ test('callouts stop painting the moment the last detectable object goes away', (
     id: 'LASTONE',
     metric: 'FL120',
     type: 'AIR',
+  }, {
+    position: new Cesium.Cartesian3(0.3, 0, 6_356_752),
+    sourceId: 'leaving-1',
+    id: 'LEAVING',
+    metric: 'FL200',
+    type: 'AIR',
   }];
   try {
     initWorldOverlay(env.viewer);
@@ -542,6 +531,16 @@ test('callouts stop painting the moment the last detectable object goes away', (
       env.ctx.calls.some(([name, text]) => name === 'fillText' && text === 'LASTONE'),
       'the callout paints on the shared canvas while the contact exists',
     );
+
+    // One contact goes first. Its row fades out of the selection, and the
+    // diagnostics count that rendered row until its fade ends.
+    objects = objects.slice(0, 1);
+    for (const expected of [1, 1, 0]) {
+      env.advance(250);
+      env.postRender.raise();
+      assert.equal(getDetectionDiagnostics().selectedCount, 1);
+      assert.equal(getDetectionDiagnostics().fadingCount, expected);
+    }
 
     objects = [];
     env.ctx.calls.length = 0;
@@ -941,13 +940,13 @@ test('a Global Context echo bracket is drawn outside its contact bracket and dim
   }
 });
 
-test('under the Cyber sonar sweep an echo is never brighter than its own bracket', () => {
+test('under the sonar sweep an echo is never brighter than its own bracket', () => {
   const env = installEnvironment();
-  // The cyber theme with its HUD open turns the contact sonar on; its sweep
-  // dims brackets it is not passing over.
+  // Sonar on with its HUD open turns the contact sonar on; its sweep dims
+  // brackets it is not passing over.
   env.document.documentElement = {
     // The lowest sweep floor, so dimmed brackets drop a whole alpha band.
-    dataset: { uiTheme: 'cyber', cyberSonarOpacity: '35' },
+    dataset: { cyberSonar: 'on', cyberSonarOpacity: '35' },
     style: { setProperty() {}, removeProperty() {} },
   };
   const hud = env.document.createElement('div');
@@ -961,16 +960,17 @@ test('under the Cyber sonar sweep an echo is never brighter than its own bracket
     spreadPx: 8,
     lineWidth: 3.25,
   };
+  const pin = {
+    position: new Cesium.Cartesian3(0.5, 0.3, 6_356_752),
+    sourceId: 'sonar-pin',
+    id: 'SONAR',
+    metric: 'FL300',
+    type: 'AIR',
+    tier: 'military',
+  };
   const contact = {
     id: 'military',
-    getDetectableObjects: () => [{
-      position: new Cesium.Cartesian3(0.5, 0.3, 6_356_752),
-      sourceId: 'sonar-pin',
-      id: 'SONAR',
-      metric: 'FL300',
-      type: 'AIR',
-      tier: 'military',
-    }],
+    getDetectableObjects: () => [pin],
   };
   try {
     setAwarenessEchoField({
@@ -986,6 +986,7 @@ test('under the Cyber sonar sweep an echo is never brighter than its own bracket
     setDetectionStyle('normal');
     settleFrame(env);
     let dimmed = 0;
+    const bands = new Set();
     let compared = 0;
     for (let frame = 0; frame < 40; frame++) {
       env.detectionCtx.calls.length = 0;
@@ -996,6 +997,7 @@ test('under the Cyber sonar sweep an echo is never brighter than its own bracket
         path instanceof MockPath2D && path.points.length && width !== echo.lineWidth && style !== echo.color);
       if (!bracketStroke) continue;
       const bracketAlpha = bracketStroke[4];
+      bands.add(pin._cohortBand);
       if (bracketAlpha < 0.99) dimmed++;
       if (!echoStroke) continue;
       compared++;
@@ -1005,6 +1007,7 @@ test('under the Cyber sonar sweep an echo is never brighter than its own bracket
       );
     }
     assert.ok(dimmed > 0, 'the sweep dimmed the bracket on some frame');
+    assert.deepEqual([...bands], [8], 'the sweep dims paint, not cohort admission');
     assert.ok(compared > 0, 'an echo was painted');
   } finally {
     clearAwarenessEchoField();
@@ -1094,7 +1097,17 @@ test('pathological detection paint holds alternate frames without freezing share
     const sharedCards = env.ctx.calls.filter(([name, text]) => name === 'fillText'
       && text === 'AMBIENT-CONTINUES').length;
 
+    const reasons = [];
+    const port = framePortFor(env.viewer.scene);
+    installRenderGovernor({
+      ...port,
+      requestRender(reason) {
+        reasons.push(reason);
+        port.requestRender(reason);
+      },
+    });
     env.postRender.raise();
+    assert.ok(reasons.includes('detection-paint-skipped'), 'the skipped frame asks for the next one');
     assert.equal(env.detectionCtx.calls.filter(([name]) => name === 'clearRect').length, detectionClears,
       'the host preserves detection pixels on the held odd frame');
     assert.equal(env.detectionCtx.calls.filter(([name, text]) => name === 'fillText'
@@ -1111,45 +1124,9 @@ test('pathological detection paint holds alternate frames without freezing share
       detectionClears + 1, 'the next even frame repaints detection');
     assert.equal(getDetectionDiagnostics().throttleSkipCount, 1);
   } finally {
+    _resetRenderGovernorForTest();
     env.cleanup();
   }
-});
-
-test('detection cannot resurrect a private canvas, listener, matrix, resize, clear, or UI inventory', () => {
-  const source = readFileSync(new URL('./detection.js', import.meta.url), 'utf8');
-  const uiSource = readShellSource()
-  + '\n' + readFileSync(new URL('../ui/visualPresets.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /createElement\(\s*['"]canvas['"]\s*\)/);
-  assert.doesNotMatch(source, /postRender\.addEventListener/);
-  assert.doesNotMatch(source, /['"]detection-overlay['"]/);
-  assert.doesNotMatch(source, /devicePixelRatio/);
-  assert.doesNotMatch(source, /clearRect\(/);
-  assert.doesNotMatch(source, /Matrix4\.multiply/);
-  assert.doesNotMatch(source, /CALLOUT_OCCLUSION_SELECTORS/);
-  assert.doesNotMatch(source, /_ctx\.(?:filter|globalCompositeOperation)\s*=/);
-  assert.match(source, /_hostSurface\.style\.mixBlendMode = _theme\.blend;/);
-  assert.match(source, /_hostSurface\.style\.filter = `\$\{_theme\.filter\} drop-shadow\(0 0 \$\{GLOW_PX\}px \$\{_theme\.glow\}\)`;/);
-  assert.match(source, /const LABEL_SOLVE_INTERVAL_MS = 125;/);
-  assert.match(source, /const _labelArbiter = new LabelArbiter\(\);/);
-  assert.match(source, /const clipW = vp3 \* px \+ vp7 \* py \+ vp11 \* pz \+ vp15;/);
-  assert.match(source, /registerWorldOverlayPaintLane\('detection', _paintDetectionLane/);
-  assert.match(source, /target: 'detection'/);
-  assert.match(source, /shouldPaint: _shouldPaintDetectionLane/);
-  // The three military styles used to carry three copies of these numbers.
-  // They now share ONE frozen object, which Cockpit's force-on reuses too, so
-  // the pin moved from "three identical literals" to "one preset, referenced
-  // three times" — same guarantee, and the copies can no longer drift.
-  assert.match(
-    uiSource,
-    /const MILITARY_DETECTION_PRESET = Object\.freeze\(\{\s*mode: 'dense',\s*densityPct: 75,?\s*\}\);/,
-    'the tactical detection default is still Dense @ 75%',
-  );
-  assert.equal(
-    uiSource.match(/detection: MILITARY_DETECTION_PRESET,/g)?.length,
-    3,
-    'CRT, NVG, and FLIR retain their Dense auto-enable defaults',
-  );
-  assert.match(uiSource, /preset\.detection && !this\._detectionUserOverridden/);
 });
 
 // ── Developer telemetry gate (2026-08-20 QA hunt) ───────────────────────────
@@ -1252,6 +1229,40 @@ test('civilian and military AIR brackets cover front, left, and right at Sparse 
       destroyWorldOverlay();
       env.cleanup();
     }
+  }
+});
+
+test('vessels, like aircraft, are asked for every contact they draw', () => {
+  const env = installEnvironment({ width: 900, height: 600, dpr: 1 });
+  const asked = new Map();
+  const layer = (id) => ({
+    id,
+    getDetectableObjects(options) {
+      asked.set(id, options.maxCount);
+      return [];
+    },
+  });
+  try {
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      ['flights', 'military', 'ais-live-vessels', 'traffic'].map(layer),
+      () => {},
+    );
+    setMode('DENSE');
+    settleFrame(env);
+    assert.equal(asked.get('flights'), Number.POSITIVE_INFINITY);
+    assert.equal(asked.get('military'), Number.POSITIVE_INFINITY);
+    assert.equal(
+      asked.get('ais-live-vessels'),
+      Number.POSITIVE_INFINITY,
+      'a sample of a worldwide vessel list leaves most ships in view unbracketed',
+    );
+    assert.ok(Number.isFinite(asked.get('traffic')), 'other layers keep the cap');
+  } finally {
+    destroyDetection();
+    destroyWorldOverlay();
+    env.cleanup();
   }
 });
 
@@ -1378,9 +1389,6 @@ test('a transit vehicle is a contact: box, route, mode and operator on the share
     assert.ok(env.ctx.calls.some(([name, , color, width]) => name === 'stroke' && color === '#5EF08A' && width === 1.25));
     assert.ok(env.ctx.calls.some(([name, , color, width]) => name === 'stroke' && color === '#05080C' && width === 3.25));
     assert.ok(!env.detectionCtx.calls.some(([name, , color]) => name === 'stroke' && color === '#5EF08A'));
-    // The operator travels on the object for the two-tier card form, which is
-    // where `klass` is read; the host's track label does not paint it.
-    assert.equal(composeLabel(objects[0]).secondary, 'MBTA · BUS 34 KM/H');
     // The selected vehicle carries its own fuller card, so detection must not
     // label it a second time.
     assert.equal(
@@ -1689,3 +1697,149 @@ test('a WebGL 1 scene reads depth synchronously and reports it once', () => {
     env.cleanup();
   }
 });
+
+test('each paint asks each layer once, with one kept query, and brackets follow every paint', () => {
+  const env = installEnvironment();
+  const position = new Cesium.Cartesian3(0, 0, 6_356_752);
+  const objects = [
+    {
+      position,
+      sourceId: 'kept-1',
+      id: 'KEPT1',
+      metric: 'FL300',
+      type: 'AIR',
+    },
+  ];
+  const queries = [];
+  const layer = {
+    id: 'flights',
+    getDetectableObjects(options) {
+      queries.push(options);
+      return objects;
+    },
+  };
+  const bracketXs = () =>
+    env.detectionCtx.calls
+      .filter(([name, path]) => name === 'stroke' && path instanceof MockPath2D)
+      .flatMap(([, path]) => path.points.map(([x]) => x));
+  try {
+    initWorldOverlay(env.viewer);
+    initDetection(env.viewer, [layer], () => {});
+    setMode('DENSE');
+    env.advance(250);
+    env.postRender.raise();
+    const solved = getDetectionDiagnostics().solveRevision;
+    assert.equal(queries.length, 1);
+    // Paints between solves: the solve keeps its 125 ms cadence, the layer is
+    // asked once per paint, and the bracket moves with its contact each time.
+    for (let i = 1; i <= 4; i++) {
+      position.x = i * 0.05;
+      env.detectionCtx.calls.length = 0;
+      env.ctx.calls.length = 0;
+      env.advance(20);
+      env.postRender.raise();
+      assert.equal(queries.length, 1 + i, 'one collection per paint');
+      assert.equal(
+        getDetectionDiagnostics().solveRevision,
+        solved,
+        'no solve between ticks',
+      );
+      const expected = (position.x * 0.5 + 0.5) * 800;
+      assert.ok(
+        bracketXs().some((x) => Math.abs(x - expected) <= 12),
+        `the bracket follows the contact to x≈${expected}: ${bracketXs()}`,
+      );
+      assert.ok(
+        env.ctx.calls.some(
+          ([name, text]) => name === 'fillText' && text === 'KEPT1',
+        ),
+        'the held label repaints between solves',
+      );
+    }
+    // One query object, kept: nothing is made per layer per paint.
+    assert.ok(queries.every((query) => query === queries[0]));
+    // Flights is uncapped; every other layer is asked for at most 2600.
+    assert.deepEqual(
+      { ...queries[0] },
+      { mode: 'DENSE', maxCount: Number.POSITIVE_INFINITY, seed: 0 },
+    );
+    // The layer's own objects are what detection paints: no copies.
+    assert.equal(objects[0]._layerId, 'flights');
+  } finally {
+    env.cleanup();
+  }
+});
+
+/** A full collection, for proving what detection no longer keeps alive. */
+function collectGarbage() {
+  setFlagsFromString('--expose-gc');
+  runInNewContext('gc')();
+}
+
+/**
+ * Paint one contact through detection, keeping only a weak reference to it,
+ * then hand back that reference once the frame's job has ended (a WeakRef
+ * holds its target until then).
+ */
+async function paintOneContact(env, layer) {
+  let contact = {
+    position: new Cesium.Cartesian3(0, 0, 6_356_752),
+    sourceId: 'weak-1',
+    id: 'WEAK1',
+    metric: 'FL300',
+    type: 'AIR',
+  };
+  layer.objects = [contact];
+  const held = new WeakRef(contact);
+  contact = null;
+  env.advance(250);
+  env.postRender.raise();
+  env.advance(250);
+  env.postRender.raise();
+  assert.ok(
+    env.ctx.calls.some(([name, text]) => name === 'fillText' && text === 'WEAK1'),
+    'the contact was painted and labelled',
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  return held;
+}
+
+for (const [name, release] of [
+  ['detection is switched off', (layer) => setMode('OFF')],
+  [
+    'its layer is disabled and the next paint finds nothing',
+    (layer, env) => {
+      layer.objects = [];
+      env.advance(250);
+      env.postRender.raise();
+    },
+  ],
+]) {
+  test(`nothing from the last paint stays reachable once ${name}`, async () => {
+    const env = installEnvironment();
+    const layer = {
+      id: 'flights',
+      objects: [],
+      getDetectableObjects() {
+        return this.objects;
+      },
+    };
+    try {
+      initWorldOverlay(env.viewer);
+      initDetection(env.viewer, [layer], () => {});
+      setMode('DENSE');
+      const held = await paintOneContact(env, layer);
+      // The layer lets go of it; detection alone would keep it alive.
+      layer.objects = [];
+      release(layer, env);
+      env.ctx.calls.length = 0;
+      env.detectionCtx.calls.length = 0;
+      await new Promise((resolve) => setImmediate(resolve));
+      collectGarbage();
+      assert.equal(held.deref(), undefined, 'the contact was collected');
+    } finally {
+      env.cleanup();
+    }
+  });
+}
+

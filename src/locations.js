@@ -1,10 +1,13 @@
 import { rangeForBoundingSphere } from './data/cameraFraming.js';
+import { wrapLongitude } from './geo/vector.js';
 import { isUnavailableCapability } from './sources/capability.js';
 import { createOverpassFeatureSource } from './sources/overpassFeatures.js';
 import { applicationServices } from './services/application.js';
-import { greatCircleKm } from './geoDistance.js';
+import { greatCircleKm, greatCircleMeters } from './geoDistance.js';
+import { pointInPolygon } from './sources/featureGeometry.js';
 import {
   viewportBias,
+  recoveryCenter,
   placesNearViewRecovery,
 } from './annotations/annotationResolver.js';
 import { unavailablePlaceSearch } from './search/placeSearch.js';
@@ -67,16 +70,6 @@ export function flyToGlobeView(viewer, options = {}) {
   );
   return { latitude, longitude, heightM };
 }
-
-/**
- * Flat list of locations for backward compatibility.
- */
-export const LOCATIONS = Object.entries(CITY_POIS).map(([id, city]) => ({
-  id,
-  name: city.name,
-  lat: city.pois[0].lat,
-  lon: city.pois[0].lon,
-}));
 
 /**
  * Fly the camera to a landmark using lookAt-based targeting.
@@ -310,6 +303,7 @@ export const CANCELLED_SEARCH = Object.freeze({ cancelled: true });
  * Geocode a place name through the supplied service, then fly there at a scale
  * appropriate to the request. Countries and cities use their viewport by
  * default; precise landmarks/buildings use close landmark framing.
+ * With resolveOnly, return {label, latitude, longitude} without flying.
  */
 export async function searchAndFlyTo(viewer, query, options = {}) {
   const { placeSearch = unavailablePlaceSearch, signal } = options;
@@ -318,11 +312,13 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
     typeof options.beforeFly === 'function' ? options.beforeFly : null;
   const mayFly = () =>
     !signal?.aborted && (beforeFly === null || beforeFly() !== false);
+  const center = options.beforeRecover ? recoveryCenter(viewer) : undefined;
   const outcome = await placeSearch.geocode(query, {
     bias: viewportBias(viewer),
     signal,
   });
   signal?.throwIfAborted();
+  if (options.beforeRecover?.() === false) return CANCELLED_SEARCH;
   const result = outcome.place;
   let lat = result?.lat;
   let lng = result?.lng;
@@ -343,6 +339,7 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
         result && !outcome.fallbackUsed ? { lat, lon: lng } : null,
         signal,
         placeSearch,
+        center,
       );
   signal?.throwIfAborted();
   if (recovered) {
@@ -352,6 +349,7 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
     types = recovered.types || [];
     viewport = placesViewportToBounds(recovered.viewport) || viewport;
   } else if (!result) return null;
+  if (options.resolveOnly) return { label, latitude: lat, longitude: lng };
 
   const requestedRange = finitePositive(options.range);
   const duration = finitePositive(options.duration) || 3.0;
@@ -366,10 +364,9 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
     !options.forceClose &&
     (shouldFrameGeocodeViewport(navigationMode) || explicitOverview)
   ) {
-    // Natural regions (mountain ranges, deserts, seas) geocode as area-overview with
-    // enormous viewports — fitting the whole box flies the camera to space (owner field
-    // test 2026-07-23, "Rocky Mountains"). Frame a capped oblique swath over the center
-    // instead. Countries/states (region-overview) intentionally keep whole-place framing.
+    // Natural regions geocode as area-overview with enormous viewports. Fitting the whole
+    // box flies the camera to space, so frame a capped oblique swath over the center.
+    // Countries and states keep whole-place framing.
     const swath =
       navigationMode === 'area-overview' ? regionFramingPlan(viewport) : null;
     if (swath?.mode === 'swath') {
@@ -580,7 +577,7 @@ const KM_PER_DEGREE = 111.32;
  * @returns {null | {latSpanDeg:number, lonSpanDeg:number, latSpanKm:number,
  *   lonSpanKm:number, spanKm:number, centerLat:number, centerLng:number}}
  */
-export function viewportMetrics(viewport) {
+function viewportMetrics(viewport) {
   const southwest = viewport?.southwest;
   const northeast = viewport?.northeast;
   if (
@@ -613,11 +610,6 @@ export function viewportMetrics(viewport) {
   };
 }
 
-/** Wrap a longitude in degrees into [-180, 180). */
-function wrapLongitude(lng) {
-  return ((((lng + 180) % 360) + 360) % 360) - 180;
-}
-
 /**
  * Diagonal span (km) above which a geocode viewport is bigger than any city, so
  * the off-centre test below is worth applying. Every locality Google returns is
@@ -630,14 +622,12 @@ export const PLACE_VIEWPORT_MAX_SPAN_KM = 300;
  * Fraction of a viewport's diagonal that its own geocoded location may sit away
  * from the box centre before the box is judged NOT to be centred on the place.
  *
- * The 2026-08-20 QA hunt defect: "Tokyo" flew the camera ~977 km from Tokyo, out
- * over the open Pacific at 2,885 km altitude. Tokyo geocodes as
- * `administrative_area_level_1` (the prefecture), and Tokyo Metropolis owns the
- * Izu and Ogasawara chains ~1,000 km out to sea, so its bounding box is mostly
- * ocean and its centroid is nowhere near the city.
+ * A prefecture-level geocode can have a box that is mostly ocean. Tokyo Metropolis
+ * includes the Izu and Ogasawara chains ~1,000 km out, putting the centroid far from the
+ * city.
  *
  * Neither span nor offset alone separates that from a legitimately huge region;
- * the ratio does. Measured against the live Geocoding API (2026-08-20):
+ * the ratio does. Measured against the live Geocoding API:
  *
  *   gated    Tokyo      2,462 km box, anchor  977 km off  → ratio 0.397
  *            Hawaii     2,642 km box, anchor 1,204 km off → ratio 0.456
@@ -704,24 +694,23 @@ export function placeFramingViewport(
   // Guard the cosine so a near-polar anchor cannot blow the longitude half-extent up.
   const cosLat = Math.max(0.05, Math.cos(toRadians(anchorLat)));
   const lngHalfDeg = PLACE_FALLBACK_HALF_SPAN_KM / (KM_PER_DEGREE * cosLat);
-  const wrapLng = (lng) => ((((lng + 180) % 360) + 360) % 360) - 180;
   return {
     southwest: {
       lat: Math.max(-89.9, anchorLat - latHalfDeg),
-      lng: wrapLng(anchorLng - lngHalfDeg),
+      lng: wrapLongitude(anchorLng - lngHalfDeg),
     },
     northeast: {
       lat: Math.min(89.9, anchorLat + latHalfDeg),
-      lng: wrapLng(anchorLng + lngHalfDeg),
+      lng: wrapLongitude(anchorLng + lngHalfDeg),
     },
   };
 }
 
 /**
- * Natural-region framing heuristic (owner field test 2026-07-23). Pure — exported
- * for unit tests. Given geocode {southwest,northeast} bounds, decide whether to
- * frame the full viewport or a capped oblique swath over the feature's center,
- * looking along the feature's long axis.
+ * Natural-region framing heuristic. Pure — exported for unit tests. Given
+ * geocode {southwest,northeast} bounds, decide whether to frame the full
+ * viewport or a capped oblique swath over the feature's center, looking along
+ * the feature's long axis.
  *
  * @param {{southwest:{lat:number,lng:number}, northeast:{lat:number,lng:number}}|null} viewport
  * @returns {null
@@ -754,6 +743,151 @@ function defaultRangeForNavigationMode(mode) {
   if (mode === 'area-overview') return 1400;
   if (mode === 'street-corridor') return 900;
   return 250;
+}
+
+/**
+ * Ranges for a place picked from the search box's suggestions that has no
+ * extent to frame, or is better seen close than whole (an airport's extent,
+ * padded as a city's is, would be seen from over 10 km up). A picked house or
+ * shop keeps the 250 m a typed coordinate gets.
+ */
+const PICKED_PLACE_RANGE_M = Object.freeze({
+  'region-overview': 400000,
+  'city-overview': 12000,
+  'neighborhood-close': 1400,
+  'street-corridor': 900,
+  'area-overview': 1400,
+  'precise-place': 250,
+});
+/** An airport is seen whole, runways and terminals, from about 1.7 km up. */
+const PICKED_AIRPORT_RANGE_M = 3000;
+
+/** The most longitude an extent spans and still has two distinct edges. */
+const FULL_TURN_LON_DEG = 359.99;
+/** Latitude an extent's edges are held inside, so padding never inverts it. */
+const EXTENT_POLE_LAT_DEG = 89.85;
+
+/**
+ * A Photon extent (`[west, north, east, south]`) as the `{southwest,
+ * northeast}` bounds viewportMetrics reads, or null when there is no area
+ * to frame. West east of east runs across the date line, as viewportMetrics
+ * reads it; a span of a whole turn is held just under one, since a full
+ * 360° reads as none; the edges are held off the poles, so padding a polar
+ * box never turns it inside out; and a single point is no extent.
+ * @param {?number[]} extent
+ * @returns {?{southwest: {lat: number, lng: number}, northeast: {lat: number, lng: number}}}
+ */
+function pickedExtentBounds(extent) {
+  if (!Array.isArray(extent) || extent.length !== 4) return null;
+  const [west, north, east, south] = extent;
+  if (![west, north, east, south].every(Number.isFinite)) return null;
+  if ([north, south].some((lat) => Math.abs(lat) > 90)) return null;
+  if ([west, east].some((lon) => Math.abs(lon) > 180)) return null;
+  const hold = (lat) =>
+    Math.max(-EXTENT_POLE_LAT_DEG, Math.min(EXTENT_POLE_LAT_DEG, lat));
+  const low = hold(Math.min(north, south));
+  const high = hold(Math.max(north, south));
+  const lonSpan = west > east ? east + 360 - west : east - west;
+  if (high - low <= 0 && lonSpan <= 0) return null;
+  return {
+    southwest: { lat: low, lng: west },
+    northeast: {
+      lat: high,
+      lng:
+        lonSpan >= FULL_TURN_LON_DEG
+          ? wrapLongitude(west + FULL_TURN_LON_DEG)
+          : east,
+    },
+  };
+}
+
+/**
+ * How a place picked from the search box's suggestions is framed, at its own
+ * scale and never by what the basemap draws. Pure; exported for tests.
+ *
+ * A city or region frames its extent, gated as a searched one is
+ * (placeFramingViewport); a natural feature (a strait, a lake, a range)
+ * frames its extent, or a swath when it is region-sized (regionFramingPlan).
+ * Everything else, and a place with no extent, is flown to at its kind's
+ * range.
+ * @param {{lat: number, lon: number, types?: string[], extent?: ?number[]}} place
+ *   `types` as geocodeNavigationMode reads them; `extent` as Photon gives it,
+ *   `[west, north, east, south]`.
+ * @returns {{navigationMode: string} & (
+ *   {mode: 'viewport', viewport: object}
+ *   | {mode: 'swath', centerLat: number, centerLng: number, rangeM: number,
+ *      pitchDeg: number, headingDeg: number}
+ *   | {mode: 'range', rangeM: number})}
+ */
+export function pickedPlaceFraming({ lat, lon, types = [], extent = null }) {
+  const kinds = Array.isArray(types) ? types : [];
+  const navigationMode = geocodeNavigationMode(kinds);
+  const viewport = pickedExtentBounds(extent);
+  if (
+    viewport &&
+    (navigationMode === 'city-overview' || navigationMode === 'region-overview')
+  )
+    return {
+      mode: 'viewport',
+      navigationMode,
+      viewport: placeFramingViewport(viewport, lat, lon, kinds),
+    };
+  if (viewport && kinds.includes('natural_feature')) {
+    const plan = regionFramingPlan(viewport);
+    if (plan?.mode === 'swath')
+      return { ...plan, mode: 'swath', navigationMode };
+    return { mode: 'viewport', navigationMode, viewport };
+  }
+  return {
+    mode: 'range',
+    navigationMode,
+    rangeM: kinds.includes('airport')
+      ? PICKED_AIRPORT_RANGE_M
+      : PICKED_PLACE_RANGE_M[navigationMode],
+  };
+}
+
+/**
+ * Fly to a place picked from the search box's suggestions, framed as
+ * pickedPlaceFraming plans. Returns what flyToViewportBounds or
+ * flyToLandmark returned, with the plan's `navigationMode`.
+ * @param {object} viewer
+ * @param {{lat: number, lon: number, types?: string[], extent?: ?number[]}} place
+ * @param {{duration?: number, onStart?: Function, onComplete?: Function,
+ *   onCancel?: Function}} [options]
+ */
+export function flyToPickedPlace(viewer, place, options = {}) {
+  const plan = pickedPlaceFraming(place);
+  const hooks = {
+    duration: finitePositive(options.duration) || 3.0,
+    onStart: options.onStart ?? null,
+    onComplete: options.onComplete ?? null,
+    onCancel: options.onCancel ?? null,
+  };
+  if (plan.mode === 'viewport') {
+    const flight = flyToViewportBounds(viewer, plan.viewport, {
+      ...hooks,
+      navigationMode: plan.navigationMode,
+    });
+    return flight && { ...flight, navigationMode: plan.navigationMode };
+  }
+  const swath = plan.mode === 'swath';
+  const flight = flyToLandmark(
+    viewer,
+    swath ? plan.centerLat : place.lat,
+    swath ? plan.centerLng : place.lon,
+    {
+      range: plan.rangeM,
+      pitch: swath ? plan.pitchDeg : -35,
+      heading: swath ? plan.headingDeg : 0,
+      buildingHeight: 0,
+      ...hooks,
+    },
+  );
+  return {
+    ...flight,
+    navigationMode: swath ? 'natural-region-swath' : plan.navigationMode,
+  };
 }
 
 function shouldFrameGeocodeViewport(mode) {
@@ -913,11 +1047,9 @@ function selectBuildingBounds(elements, targetLat, targetLon, query) {
     if (!bounds || bounds.width < 2 || bounds.depth < 2) continue;
     const names = element.names;
     const center = element.center || averageCoordinate(coordinates);
-    const distanceM = approximateDistanceM(
-      targetLat,
-      targetLon,
-      center.lat,
-      center.lon,
+    const distanceM = greatCircleMeters(
+      { lat: targetLat, lon: targetLon },
+      center,
     );
     const nameWords = normalizedWords(
       [names.primary, names.english, names.official, names.alternate]
@@ -955,8 +1087,14 @@ function coordinateBounds(coordinates, latitude) {
   const west = Math.min(...longitudes);
   const east = Math.max(...longitudes);
   return {
-    width: approximateDistanceM(latitude, west, latitude, east),
-    depth: approximateDistanceM(south, west, north, west),
+    width: greatCircleMeters(
+      { lat: latitude, lon: west },
+      { lat: latitude, lon: east },
+    ),
+    depth: greatCircleMeters(
+      { lat: south, lon: west },
+      { lat: north, lon: west },
+    ),
   };
 }
 
@@ -992,34 +1130,6 @@ function wordOverlap(left, right) {
     if (right.has(word)) matches++;
   }
   return matches;
-}
-
-function pointInPolygon(lon, lat, coordinates) {
-  let inside = false;
-  for (
-    let index = 0, previous = coordinates.length - 1;
-    index < coordinates.length;
-    previous = index++
-  ) {
-    const a = coordinates[index];
-    const b = coordinates[previous];
-    const intersects =
-      a.lat > lat !== b.lat > lat &&
-      lon <
-        ((b.lon - a.lon) * (lat - a.lat)) / (b.lat - a.lat || Number.EPSILON) +
-          a.lon;
-    if (intersects) inside = !inside;
-  }
-  return inside;
-}
-
-function approximateDistanceM(latA, lonA, latB, lonB) {
-  const latitudeScale = 111320;
-  const longitudeScale = latitudeScale * Math.cos(toRadians((latA + latB) / 2));
-  return Math.hypot(
-    (latB - latA) * latitudeScale,
-    (lonB - lonA) * longitudeScale,
-  );
 }
 
 function finitePositive(value) {

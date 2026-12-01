@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
 import { CHUNK_POINTS, createTrail } from './trailRenderer.js';
+import { TRAIL_DRAW_ORDER } from './spriteOrder.js';
 import { findPickOwner } from './pickRegistry.js';
 
 function viewerWithDraw(t) {
@@ -21,6 +22,7 @@ test('a trail draws its history as one dimmed-when-hidden geodesic line', (t) =>
   ]);
   const set = draw.find('trail:');
   assert.equal(set.kind, 'lines');
+  assert.equal(set.spec.drawOrder, TRAIL_DRAW_ORDER);
   assert.equal(set.items.size, 1);
   const [line] = set.items.values();
   assert.match(line.id, /^gev-trail:/, 'claimed by the trail pick owner');

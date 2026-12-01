@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { promises as fsp } from 'node:fs';
 import { readResponseBytesCapped } from '../common/http.js';
-import { readRequestBodyCapped } from '../common/request.js';
+import { readRequestBody } from '../common/request.js';
 import { readZipEntry } from '../../../src/data/zipEntry.js';
 
 /**
@@ -274,9 +274,7 @@ export function aircraftTypesProxy({
         );
       let ids;
       try {
-        const body = JSON.parse(
-          (await readRequestBodyCapped(req, MAX_BODY_BYTES)).toString('utf8'),
-        );
+        const body = JSON.parse(await readRequestBody(req, MAX_BODY_BYTES));
         ids = body?.ids;
       } catch (error) {
         return error?.code === 'BODY_TOO_LARGE'

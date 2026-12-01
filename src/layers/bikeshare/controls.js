@@ -2,7 +2,7 @@ import { msg, t } from '../../i18n/index.js';
 import { ACTIVATION_ENTER_ALTITUDE_M, STATUS_POLL_MS } from './policy.js';
 import { GBFS_CITY_REGISTRY } from './registry.js';
 
-export function createControls({ state: layerState, services, parts, source }) {
+export function createControls({ state: layerState, parts }) {
   const methods = {
     id: 'bikeshare',
 
@@ -13,14 +13,6 @@ export function createControls({ state: layerState, services, parts, source }) {
     source: 'GBFS',
 
     updateInterval: STATUS_POLL_MS,
-
-    /**
-     * Kept so camera moves can repaint the row before the next status poll.
-     * @param {object} dataManager DataLayerManager instance.
-     */
-    attachDataManager(dataManager) {
-      layerState._dataManager = dataManager;
-    },
 
     /**
      * Return a sampled array of detectable station objects for HUD overlay rendering.
@@ -72,7 +64,7 @@ export function createControls({ state: layerState, services, parts, source }) {
       // A city in range without points is loading even before its fetch
       // starts: the row repaints on entry, ahead of beginLoading().
       const loading =
-        layerState._loading ||
+        layerState._loadingOps > 0 ||
         [...layerState._activeCityIds].some(
           (cityId) =>
             !layerState._cityRuntime.has(cityId) &&

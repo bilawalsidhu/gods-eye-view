@@ -1,5 +1,6 @@
 import { t } from '../../i18n/index.js';
 import { inputFor } from '../../input/dispatcher.js';
+import { isUnderOtherCard } from '../../data/pickRegistry.js';
 import {
   BIKESHARE_SELECTED_OVERLAY_SOURCE_ID,
   BIKESHARE_SELECTED_OVERLAY_SOURCE_OPTIONS,
@@ -9,13 +10,11 @@ import {
 import { GBFS_CITY_REGISTRY } from './registry.js';
 import { COVERAGE_ID_PREFIX } from './rendering.js';
 import { cameraOf } from '../../render/rendererOf.js';
+import { createSelectedVehicleOverlayEntry } from '../../data/transitPolicy.js';
 
-export function createSelection({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+export function createSelection({ state: layerState, services, parts }) {
+  const { setOverlayEntries, clearOverlaySource } = services.overlays;
+
   /**
    * Build a multi-line text label for the selected station popup.
    * Shows station name, availability counts, and any abnormal operational flags.
@@ -67,30 +66,14 @@ export function createSelection({
    */
 
   function createBikeshareSelectedOverlayEntry(key, record) {
-    const position = record?.position;
-    if (!key || !position) return null;
+    if (!key || !record?.position) return null;
     const [title, ...details] = buildSelectionLabel(record).split('\n');
-    return {
-      id: String(key),
-      position,
-      variant: 'selected',
-      selected: true,
-      protected: true,
-      paintLane: 'selected',
-      collisionGroup: 'ambient-card',
-      priority: Number.MAX_SAFE_INTEGER,
-      title,
-      details,
-      accent: '#00ffff',
-      interactive: false,
-      anchorRadiusPx: 9,
-      minAnchorGapPx: 11,
-      verticalOnly: true,
-      placement: 'above',
-      edgeFade: 'keyhole',
-      horizonCull: true,
-      terrainOcclusion: false,
-    };
+    return createSelectedVehicleOverlayEntry(
+      key,
+      record.position,
+      { title, details },
+      '#00ffff',
+    );
   }
 
   /**
@@ -105,7 +88,7 @@ export function createSelection({
     if (record?.position)
       layerState._stationSet?.upsert([parts.rendering.stationItem(record)]);
     if (layerState._selectedSet?.size()) layerState._selectedSet.clear();
-    layerState._overlayHost.clearSource(BIKESHARE_SELECTED_OVERLAY_SOURCE_ID);
+    clearOverlaySource(BIKESHARE_SELECTED_OVERLAY_SOURCE_ID);
   }
 
   /**
@@ -128,20 +111,13 @@ export function createSelection({
     ]);
     const entry = createBikeshareSelectedOverlayEntry(key, record);
     if (entry) {
-      layerState._overlayHost.setEntries(
+      setOverlayEntries(
         BIKESHARE_SELECTED_OVERLAY_SOURCE_ID,
         [entry],
         BIKESHARE_SELECTED_OVERLAY_SOURCE_OPTIONS,
       );
     }
   }
-
-  /**
-   * Install a screen-space click handler for station selection/deselection.
-   * Also registers a global keydown listener for Escape-to-deselect.
-   * Idempotent — does nothing if a handler is already installed.
-   * @param {object} viewer - The viewer the layer draws on.
-   */
 
   /**
    * The covered city a marker id names, or null.
@@ -175,10 +151,19 @@ export function createSelection({
     else fly();
   }
 
+  /**
+   * Install a screen-space click handler for station selection/deselection.
+   * Also registers a global keydown listener for Escape-to-deselect.
+   * Idempotent — does nothing if a handler is already installed.
+   * @param {object} viewer - The viewer the layer draws on.
+   */
   function _installClickHandler(viewer) {
     if (layerState._clickSubscription) return;
 
     layerState._clickSubscription = inputFor(viewer).onClick((event) => {
+      // Another layer's card or label painted on top takes the click: the item
+      // under it does not act, and the click is not empty space either.
+      if (isUnderOtherCard(event)) return;
       const hit = event.drawHit;
 
       if (hit) {
@@ -222,7 +207,6 @@ export function createSelection({
     }
   }
   return {
-    buildSelectionLabel,
     createBikeshareSelectedOverlayEntry,
     _clearSelection,
     _selectStation,
