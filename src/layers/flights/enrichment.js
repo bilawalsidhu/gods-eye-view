@@ -164,6 +164,9 @@ export function createEnrichment({
             parts.icons._applyIconPresentation(icao24);
             if (grounded) parts.icons._planIcon(icao24);
           }
+          // A type the airline/type filter leaves out goes too, though its
+          // category is shown.
+          if (parts.categories?.refilter?.(icao24)) return;
           // The type picks the fleet model and its length — resync the live
           // model, any in-flight load, and the tracked standalone model.
           parts.rendering._syncModelToClass(icao24);
