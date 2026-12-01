@@ -2,6 +2,10 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { compileStyle, parse } from 'vue/compiler-sfc';
+import LayerCard from './views/panels/LayerCard.vue';
 import { createPinia } from 'pinia';
 import { createApp, h, nextTick, reactive } from 'vue';
 import CameraList from './views/panels/CameraList.vue';
@@ -893,5 +897,63 @@ test('camera search ranking: typing does not re-rank the whole catalog per chara
   assert.ok(
     fullSorts <= 1,
     `at most one full ranking for five prefixes, got ${fullSorts}`,
+  );
+});
+
+/** Return the compiled selectors and declarations from a Vue component. */
+function sfcStyleRules(url, id) {
+  const filename = fileURLToPath(url);
+  const { descriptor } = parse(readFileSync(url, 'utf8'), { filename });
+  return descriptor.styles.flatMap((style) => {
+    const { code } = compileStyle({
+      source: style.content,
+      id,
+      scoped: style.scoped,
+      filename,
+    });
+    const css = code.replace(/\/\*[\s\S]*?\*\//g, '');
+    return Array.from(
+      css.matchAll(/([^{}]+)\{([^{}]*)\}/g),
+      ([, selector, body]) => ({
+        selector: selector.trim(),
+        body,
+      }),
+    );
+  });
+}
+
+test('a camera card hides only the Cameras heading, not the names of the blocks under it', async (t) => {
+  const { pinia } = fixture(t);
+  await indexReady();
+  document.querySelector('[data-list-key="cam2"]').click();
+  await nextTick();
+  await nextTick();
+  const card = document.querySelector('.camera-list--detail');
+  card.setAttribute('data-v-cam', '');
+  const rules = sfcStyleRules(
+    new URL('./views/panels/CameraList.vue', import.meta.url),
+    'data-v-cam',
+  ).filter(({ body }) => /clip-path:\s*inset\(50%\)/.test(body));
+  assert.equal(rules.length, 1, 'one visually-hidden rule');
+  const [{ selector }] = rules;
+  const cameras = card.querySelector(
+    '.context-list-card__head > .view-context__block-name',
+  );
+  assert.ok(cameras.matches(selector), 'the Cameras heading is hidden');
+  const host = card
+    .querySelector('#entity-card')
+    .appendChild(document.createElement('div'));
+  const app = createApp(LayerCard, {
+    memoryId: 'near-test',
+    layerId: 'cctv',
+    name: 'CCTV',
+  }).use(pinia);
+  app.mount(host);
+  t.after(() => app.unmount());
+  const cctv = host.querySelector('.view-context__block-name');
+  assert.equal(cctv.textContent, 'CCTV');
+  assert.ok(
+    !cctv.matches(selector),
+    'a block name under the card stays visible',
   );
 });

@@ -21,6 +21,7 @@ import {
   ESRI_PLACES_TILES,
 } from '../maps/attribution.js';
 import SatelliteGroundView from './views/panels/SatelliteGroundView.vue';
+import { setCardImagery, tileBlock } from './mapTiles.js';
 import EntityPreview from './views/panels/EntityPreview.vue';
 import ContextView from './views/ContextView.vue';
 import { useEntityCardStore } from './stores/entityCard.js';
@@ -593,4 +594,118 @@ test('over the poles the ground view draws no imagery and no swath on clamped ti
     0,
   );
   assert.match($$('.satellite-ground__label')[0].textContent, /89\.00°N/);
+});
+
+test('the ground view draws the imagery the map sources name, with no Esri names unless named', async (t) => {
+  t.after(
+    setCardImagery({
+      tiles: 'https://imagery.example/{z}/{y}/{x}',
+      credit: 'Example imagery',
+      creditFull: 'Example imagery, in full',
+    }),
+  );
+  const view = mount(t, { lat: 48.85, lon: 2.35, active: true, swathKm: 290 });
+  await turn();
+  await nextTick();
+  const frame = groundFrame(48.85, 290);
+  const tiles = view('.satellite-ground__tile');
+  assert.equal(tiles.length, 9);
+  for (const img of tiles)
+    assert.ok(
+      img
+        .getAttribute('src')
+        .startsWith(`https://imagery.example/${frame.zoom}/`),
+    );
+  assert.equal(view('.satellite-ground__tile--labels').length, 0);
+  const [credit] = view('.satellite-ground__credit');
+  assert.equal(credit.querySelector('summary').textContent, 'Example imagery');
+  assert.equal(
+    credit.querySelector('small').textContent,
+    'Example imagery, in full',
+  );
+});
+
+test('with no imagery named, the ground view shows only its label', async (t) => {
+  t.after(setCardImagery(null));
+  const view = mount(t, { lat: 48.85, lon: 2.35, active: true, swathKm: 290 });
+  await turn();
+  await nextTick();
+  assert.equal(view('.satellite-ground__tile').length, 0);
+  assert.equal(view('.satellite-ground__credit').length, 0);
+  assert.equal(view('.satellite-ground__point').length, 0);
+  assert.equal(view('.satellite-ground__swath').length, 0);
+  assert.equal(view('.satellite-ground__label').length, 1);
+});
+
+test('on a phone, a ground view with no imagery keeps its label visible', async (t) => {
+  const style = document.createElement('style');
+  // happy-dom only matches these selectors when they are on one line.
+  style.textContent = withoutComments(
+    fs.readFileSync(
+      new URL('./styles/mobile-shell.css', import.meta.url),
+      'utf8',
+    ),
+  ).replace(/\s+/g, ' ');
+  document.head.append(style);
+  document.body.classList.add('mobile-shell');
+  t.after(() => {
+    style.remove();
+    document.body.classList.remove('mobile-shell');
+  });
+
+  for (const [imagery, shown] of [
+    [undefined, false],
+    [null, true],
+  ]) {
+    await t.test(imagery === null ? 'no imagery' : 'Esri', async (t) => {
+      t.after(setCardImagery(imagery));
+      const view = mount(t, {
+        lat: 48.85,
+        lon: 2.35,
+        active: true,
+        swathKm: 290,
+      });
+      const card = document.createElement('div');
+      card.id = 'entity-card';
+      const hero = document.createElement('div');
+      hero.className = 'entity-hero';
+      document.body.append(card);
+      card.append(hero);
+      hero.append(view('.satellite-ground')[0].parentElement);
+      await turn();
+      await nextTick();
+      const [label] = view('.satellite-ground__label');
+      assert.equal(getComputedStyle(label).display !== 'none', shown);
+    });
+  }
+});
+
+test("the ground view draws the map sources' tiles and place names from their own addresses", async (t) => {
+  const tiles = 'https://imagery.example/{z}/{y}/{x}';
+  const labels = 'https://names.example/{z}/{y}/{x}.png';
+  t.after(
+    setCardImagery({
+      tiles,
+      labels,
+      credit: 'Example imagery',
+      labelsCredit: 'Example imagery · Example names',
+    }),
+  );
+  const view = mount(t, { lat: 48.85, lon: 2.35, active: true, swathKm: 290 });
+  await turn();
+  await nextTick();
+  const { zoom } = groundFrame(48.85, 290);
+  for (const [selector, template] of [
+    ['.satellite-ground__tile:not(.satellite-ground__tile--labels)', tiles],
+    ['.satellite-ground__tile--labels', labels],
+  ]) {
+    assert.deepEqual(
+      view(selector).map((img) => img.getAttribute('src')),
+      tileBlock(48.85, 2.35, zoom, template).map(({ src }) => src),
+    );
+  }
+  assert.equal(
+    view('.satellite-ground__credit summary')[0].textContent,
+    'Example imagery · Example names',
+  );
 });
