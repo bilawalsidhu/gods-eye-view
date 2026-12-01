@@ -265,7 +265,7 @@ function onBoxClick(event) {
  * (src/data/selectionSlide.js), and while Context cannot show its item.
  */
 function leavesClick(card, click) {
-  // A mode that hides Context began after the box was published.
+  // Context can no longer show its item (e.g. a mode that hides it began).
   if (_activeInteractive && !canShowOf(activeEntity())) return true;
   const sliding = slidingSelectionAt(click.position);
   return (
