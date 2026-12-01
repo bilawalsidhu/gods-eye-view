@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import test from 'node:test';
-import { geodesicAt, surfaceDistance } from './geodesic.js';
+import { geodesicAt, geodesicLine, surfaceDistance } from './geodesic.js';
 
 test('surface distance matches the default renderer’s geodesic', () => {
   let seed = 11;
@@ -44,6 +44,53 @@ test('the same point is no distance away, and nearly antipodal points still answ
     { lon: Math.PI - 1e-9, lat: 0 },
   );
   assert.ok(Number.isFinite(far) && far > 1.9e7);
+});
+
+test('antipodal distances and endpoints match geographiclib', () => {
+  const d = Math.PI / 180;
+  const cases = [
+    [0, 0, 0, 180, 20003931.459],
+    [0, 0, 0.5, 179.7, 19944127.421],
+    [10, 20, -10.1, -159.9, 19992082.268],
+    [30, 40, -30, -140, 20003931.459],
+  ];
+  const longitudeDelta = (a, b) => {
+    let delta = (a - b) % 360;
+    if (delta > 180) delta -= 360;
+    if (delta < -180) delta += 360;
+    return delta;
+  };
+  for (const [lat1, lon1, lat2, lon2, reference] of cases) {
+    const line = geodesicLine(lon1 * d, lat1 * d, lon2 * d, lat2 * d);
+    assert.ok(
+      Math.abs(line.distance - reference) <= 1,
+      `${lat1},${lon1} -> ${lat2},${lon2}: ${line.distance} vs ${reference}`,
+    );
+    const end = line.at(1);
+    assert.ok(
+      Math.abs(end.lat / d - lat2) <= 1e-6 &&
+        Math.abs(longitudeDelta(end.lon / d, lon2)) <= 1e-6,
+      `${lat1},${lon1} -> ${lat2},${lon2}: endpoint ${end.lon / d},${end.lat / d}`,
+    );
+  }
+});
+
+test('ordinary control distances remain unchanged', () => {
+  const d = Math.PI / 180;
+  assert.equal(
+    surfaceDistance(
+      { lon: -0.1278 * d, lat: 51.5074 * d },
+      { lon: 2.3522 * d, lat: 48.8566 * d },
+    ),
+    343923.1200906852,
+  );
+  assert.equal(
+    surfaceDistance(
+      { lon: 151.2093 * d, lat: -33.8688 * d },
+      { lon: -70.6693 * d, lat: -33.4489 * d },
+    ),
+    11368984.480294086,
+  );
 });
 
 test('a point along the geodesic is the default renderer’s', () => {

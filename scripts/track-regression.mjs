@@ -1215,7 +1215,7 @@ async function main() {
         JSON.stringify(nearbyOpened),
       );
       await page.waitForFunction(() => ['flights', 'military'].every((id) =>
-        document.querySelector(`.view-context .nearby-lists__layer[data-layer="${id}"] .nearby-lists__count`),
+        document.querySelector(`.view-context .layer-card[data-layer="${id}"] .view-context__block-head strong`),
       ), { timeout: 15000 });
       const panelVsSpoken = await evalPage(async () => {
         const { useEntityCardStore } = await import(`${window.__gevQaSourceBase}/ui/stores/entityCard.js`);
@@ -1224,7 +1224,7 @@ async function main() {
         const center = store.view?.center;
         const km = contextRadiusKm.value;
         const counts = ['flights', 'military'].map((id) => Number(
-          document.querySelector(`.view-context .nearby-lists__layer[data-layer="${id}"] .nearby-lists__count`)
+          document.querySelector(`.view-context .layer-card[data-layer="${id}"] .view-context__block-head strong`)
             ?.textContent.replace(/[^0-9]/g, ''),
         ));
         const spoken = await window.__gevVoiceCommands.runner('analyst_query', {
@@ -1485,14 +1485,14 @@ async function main() {
     });
 
     // Track a synthetic commercial plane, then zoom the follow camera to
-    // within 2 km of it: models draw only within 3 km, so the standalone 3D
-    // model renders there.
+    // within 1 km of it: model handoff is apparent-size based,
+    // so the standalone 3D model renders there.
     const trackedIcao = SYNTH.flights[0].icao;
     await evalPage((icao) => {
       window.__godsEyeView.dataManager.layers.get('flights').module.trackById(icao);
     }, trackedIcao);
     await sleep(1500); // let the follow camera settle
-    await evalPage(() => window.__qaFollowWithin(2000));
+    await evalPage(() => window.__qaFollowWithin(1000));
 
     // Wait until the tracked Cesium.Model primitive exists, is ready & shown.
     const modelUp = await page.waitForFunction((icao) => {
@@ -1845,7 +1845,7 @@ async function main() {
       window.__godsEyeView.dataManager.layers.get('flights').module.trackById(icao);
     }, h1Icao);
     await sleep(1500); // follow camera settles
-    await evalPage(() => window.__qaFollowWithin(2000)); // within the 3 km model range
+    await evalPage(() => window.__qaFollowWithin(1000)); // inside the apparent-size model handoff
 
     // (i) The tracked standalone model must expose its pick id (= the icao).
     const h1ModelUp = await page.waitForFunction((icao) => {
@@ -2495,11 +2495,11 @@ async function main() {
       const milBB = findBB('bbb177');
       if (!flBB || !milBB) return { error: `ground billboards missing (fl=${!!flBB} mil=${!!milBB})` };
       const radius = (pos) => Math.hypot(pos.x, pos.y, pos.z);
-      // Park the camera 2 km radially above the flights plane (both in view
-      // nadir-ish, both within the 3 km model range).
+      // Park the camera 800 m radially above the flights plane (both in view
+      // nadir-ish, inside the apparent-size model handoff).
       const p = flBB.position;
       const r = Math.hypot(p.x, p.y, p.z);
-      const k = (r + 2000) / r;
+      const k = (r + 800) / r;
       v.camera.cancelFlight();
       v.camera.setView({
         destination: { x: p.x * k, y: p.y * k, z: p.z * k },
@@ -2550,6 +2550,9 @@ async function main() {
       }
 
       if (g3dModelsUp) {
+        // Readiness can land between fleet ticks; give the handoff one tick
+        // to retire the billboards before reading them.
+        await sleep(1200);
         // (c) + handoff + (e): heights snapped, billboards handed off, snap one-shot.
         const g3dState = await evalPage(() => {
           const v = window.__godsEyeView.viewer;
@@ -3670,6 +3673,8 @@ async function main() {
         // before testing the cold-ground gate and the warm model handoff.
         fl.setParams({ models3d: true });
         await window.__dfSettle(1500);
+        await window.__qaFollowWithin(800);
+        await window.__dfSettle(500);
         // Read the tracked entity's rendered height plus the floor under it and
         // the sensor value the data APIs report, at whatever regime the camera
         // is currently in.
