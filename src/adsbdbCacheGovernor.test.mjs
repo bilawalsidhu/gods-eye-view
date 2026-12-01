@@ -93,16 +93,19 @@ function stubUpstream(t) {
   return asked;
 }
 
-/** A cache path inside the OS temp dir: these cases never load or write it. */
-const scratchCachePath = () =>
-  path.join(os.tmpdir(), `gev-adsbdb-fixture-${process.pid}-absent.json`);
+/** A fresh cache path in its own temp dir, removed when the test ends. */
+async function tempCachePath(t) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'gev-adsbdb-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return path.join(dir, 'adsbdb.json');
+}
 
 const hex = (i) => i.toString(16).padStart(6, '0');
 
 test('an enrichment lookup still answers, and is cached', async (t) => {
   const asked = stubUpstream(t);
   const routes = install(
-    adsbdbProxy({ cachePath: scratchCachePath(), cacheMaxEntries: 10 }),
+    adsbdbProxy({ cachePath: await tempCachePath(t), cacheMaxEntries: 10 }),
   );
   const handler = routes.get('/api/adsbdb');
 
@@ -121,7 +124,7 @@ test('the cache stops growing, and an evicted key is simply re-fetched', async (
   const asked = stubUpstream(t);
   // A ceiling of 3 exercises the same path 20,000 does, in four keys.
   const routes = install(
-    adsbdbProxy({ cachePath: scratchCachePath(), cacheMaxEntries: 3 }),
+    adsbdbProxy({ cachePath: await tempCachePath(t), cacheMaxEntries: 3 }),
   );
   const handler = routes.get('/api/adsbdb');
 
@@ -144,7 +147,7 @@ test('the cache stops growing, and an evicted key is simply re-fetched', async (
 test('route and aircraft keys are held to the ceiling independently', async (t) => {
   const asked = stubUpstream(t);
   const routes = install(
-    adsbdbProxy({ cachePath: scratchCachePath(), cacheMaxEntries: 2 }),
+    adsbdbProxy({ cachePath: await tempCachePath(t), cacheMaxEntries: 2 }),
   );
   const handler = routes.get('/api/adsbdb');
 
@@ -161,7 +164,7 @@ test('route and aircraft keys are held to the ceiling independently', async (t) 
 
 test('a caller enumerating the keyspace is refused, and refusal costs nothing', async (t) => {
   const asked = stubUpstream(t);
-  const routes = install(adsbdbProxy({ cachePath: scratchCachePath() }));
+  const routes = install(adsbdbProxy({ cachePath: await tempCachePath(t) }));
   const handler = routes.get('/api/adsbdb');
 
   let refused = null;
@@ -194,7 +197,7 @@ test('a caller enumerating the keyspace is refused, and refusal costs nothing', 
 
 test('a different client keeps its own budget', async (t) => {
   stubUpstream(t);
-  const routes = install(adsbdbProxy({ cachePath: scratchCachePath() }));
+  const routes = install(adsbdbProxy({ cachePath: await tempCachePath(t) }));
   const handler = routes.get('/api/adsbdb');
 
   let noisy = 0;
@@ -223,7 +226,7 @@ test('GEV_RATELIMIT_ADSBDB_PER_MIN sets the cap, and 0 turns it off', async (t) 
   });
 
   process.env.GEV_RATELIMIT_ADSBDB_PER_MIN = '5';
-  const tight = install(adsbdbProxy({ cachePath: scratchCachePath() })).get(
+  const tight = install(adsbdbProxy({ cachePath: await tempCachePath(t) })).get(
     '/api/adsbdb',
   );
   const statuses = [];
@@ -234,7 +237,7 @@ test('GEV_RATELIMIT_ADSBDB_PER_MIN sets the cap, and 0 turns it off', async (t) 
   assert.deepEqual(statuses, [200, 200, 200, 200, 200, 429]);
 
   process.env.GEV_RATELIMIT_ADSBDB_PER_MIN = '0';
-  const open = install(adsbdbProxy({ cachePath: scratchCachePath() })).get(
+  const open = install(adsbdbProxy({ cachePath: await tempCachePath(t) })).get(
     '/api/adsbdb',
   );
   for (let i = 0; i < 1500; i += 1) {
@@ -256,9 +259,9 @@ function withCap(t, value) {
 test('IPv6 addresses in one /64 share one budget', async (t) => {
   stubUpstream(t);
   withCap(t, 5);
-  const handler = install(adsbdbProxy({ cachePath: scratchCachePath() })).get(
-    '/api/adsbdb',
-  );
+  const handler = install(
+    adsbdbProxy({ cachePath: await tempCachePath(t) }),
+  ).get('/api/adsbdb');
 
   // Six requests, each from a different address inside 2001:db8:1:2::/64.
   const statuses = [];
@@ -287,9 +290,9 @@ test('IPv6 addresses in one /64 share one budget', async (t) => {
 test('all clients together get three times one client cap', async (t) => {
   const asked = stubUpstream(t);
   withCap(t, 5);
-  const handler = install(adsbdbProxy({ cachePath: scratchCachePath() })).get(
-    '/api/adsbdb',
-  );
+  const handler = install(
+    adsbdbProxy({ cachePath: await tempCachePath(t) }),
+  ).get('/api/adsbdb');
 
   // Five clients each ask for their whole budget of five: 25 requests, but
   // only 3 × 5 = 15 may pass between them.
@@ -312,13 +315,6 @@ test('all clients together get three times one client cap', async (t) => {
   });
   assert.equal(fresh.statusCode, 429, 'a new client waits for the window too');
 });
-
-/** A fresh cache path in its own temp dir, removed when the test ends. */
-async function tempCachePath(t) {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'gev-adsbdb-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  return path.join(dir, 'adsbdb.json');
-}
 
 /**
  * Run the proxy's 15-second save once (setInterval must be mocked) and wait
@@ -352,7 +348,13 @@ test('save and reload keeps eviction order, numeric-looking hex keys included', 
   await request(before, { url: '/type/abcdef' }); // older
   await request(before, { url: '/type/123456' }); // newer, but integer-like
   assert.equal(asked.length, 2);
-  await saveToDisk(t, cachePath);
+  const saved = await saveToDisk(t, cachePath);
+  assert.ok(Array.isArray(saved.aircraft), 'saved as ordered pairs');
+  assert.deepEqual(
+    saved.aircraft.map(([key]) => key),
+    ['abcdef', '123456'],
+    'oldest write first',
+  );
 
   const after = install(adsbdbProxy({ cachePath, cacheMaxEntries: 2 })).get(
     '/api/adsbdb',
@@ -424,7 +426,7 @@ test('a rewritten key moves to the newest position', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const asked = stubUpstream(t);
   const handler = install(
-    adsbdbProxy({ cachePath: scratchCachePath(), cacheMaxEntries: 2 }),
+    adsbdbProxy({ cachePath: await tempCachePath(t), cacheMaxEntries: 2 }),
   ).get('/api/adsbdb');
 
   await request(handler, { url: '/type/aaaaaa' });
@@ -470,22 +472,25 @@ test('reloading from disk drops entries past their 24-hour TTL', async (t) => {
   const asked = stubUpstream(t);
   const cachePath = await tempCachePath(t);
   const now = Date.now();
+  // Room for one entry. Kept, the expired entry would be the newest and push
+  // out the fresh one; dropped on load, it leaves the fresh one in place.
   await writeFile(
     cachePath,
     JSON.stringify({
       routes: [],
       aircraft: [
-        ['aaaaaa', cached(now - 25 * 3600_000)], // expired while down
-        ['bbbbbb', cached(now - 3600_000)],
+        ['aaaaaa', cached(now - 3600_000)],
+        ['bbbbbb', cached(now - 25 * 3600_000)], // expired while down
       ],
     }),
   );
 
-  const handler = install(adsbdbProxy({ cachePath })).get('/api/adsbdb');
-  await request(handler, { url: '/type/bbbbbb' });
-  assert.equal(asked.length, 0, 'a fresh entry is served from disk');
-  await request(handler, { url: '/type/aaaaaa' });
-  assert.equal(asked.length, 1, 'an expired entry is asked for again');
+  const handler = install(adsbdbProxy({ cachePath, cacheMaxEntries: 1 })).get(
+    '/api/adsbdb',
+  );
+  const res = await request(handler, { url: '/type/aaaaaa' });
+  assert.equal(res.body.typeCode, 'B738');
+  assert.equal(asked.length, 0, 'the fresh entry survived the load');
 });
 
 test('a cache file over 16 MiB is skipped, not parsed', async (t) => {
