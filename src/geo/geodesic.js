@@ -3,10 +3,13 @@
  * @description Surface distance along the WGS84 geodesic between two
  * points, by the default renderer's own method (`EllipsoidGeodesic`,
  * Vincenty's inverse formula): the same series in the same order, so the
- * distance agrees with the renderer's to floating-point noise. Angles in
+ * distance agrees with the renderer's to floating-point noise. When that
+ * iteration does not converge (the nearly antipodal cases Vincenty is known
+ * for), the inverse falls back to Karney's antipode-robust series. Angles in
  * radians, distances in metres.
  */
 import { WGS84 } from './ellipsoid.js';
+import { karneyInverse } from './karneyInverse.js';
 
 const MAJOR = WGS84.radii.x;
 const MINOR = WGS84.radii.z;
@@ -106,6 +109,10 @@ export function geodesicInverse(lon1, lat1, lon2, lat2) {
     Math.abs(lambda - lambdaDot) > EPSILON12 &&
     ++iterations < MAX_ITERATIONS
   );
+
+  if (iterations === MAX_ITERATIONS) {
+    return karneyInverse(lon1, lat1, lon2, lat2);
+  }
 
   const uSquared =
     (cosineSquaredAlpha * (MAJOR * MAJOR - MINOR * MINOR)) / (MINOR * MINOR);
