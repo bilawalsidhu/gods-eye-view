@@ -71,7 +71,7 @@ test('tool rounds in one user turn stop at the cap with an answer', async () => 
   }
   const last = await round(controller, sent, MAX_TOOL_ROUNDS);
   assert.equal(last.tool_choice, 'none');
-  assert.match(last.instructions, /what the tool results show was done/);
+  assert.match(last.instructions, /no tools are available in this reply/);
 });
 
 test('a new user turn starts the tool round count again', async () => {

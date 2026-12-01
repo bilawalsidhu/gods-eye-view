@@ -117,23 +117,26 @@ test('a camera stop is confirmed as stopped, also when nothing was moving', () =
       wasMoving,
     });
     assert.match(instruction, /camera has stopped/);
-    assert.match(instruction, /Never say it is still moving/);
-    // "Stop and turn on bloom": the stop finishing last still runs the rest.
+    assert.match(instruction, /holding still/);
+    // "Stop and turn on bloom": the stop finishing last says the rest is
+    // still to do and its tool can still be called.
     assert.match(
       instruction,
-      /named a part no tool has done yet, call its tool now/,
+      /is not done yet, and its tool can still be called/,
     );
+    assert.doesNotMatch(instruction, /\b(never|always|must)\b/i);
   }
 });
 
-test('a completed step never ends a request that still has parts to do', () => {
+test('a completed step says what was done and that the rest can still be called', () => {
   const instruction = responseInstructionForToolResult({
     ok: true,
     action: 'zoom_to_globe',
     heightKm: 20000,
   });
-  assert.match(instruction, /call its tool now/);
-  assert.match(instruction, /user's own request named/);
-  assert.match(instruction, /add nothing they did not ask for/);
-  assert.match(instruction, /Never say something was done that no tool result/);
+  // A description of what the results mean, no policy on what to call.
+  assert.match(instruction, /tool results so far are what has been done/);
+  assert.match(instruction, /no result shows is not done yet/);
+  assert.match(instruction, /its tool can still be called/);
+  assert.doesNotMatch(instruction, /\b(never|always|must|only)\b/i);
 });
