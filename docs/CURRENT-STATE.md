@@ -93,21 +93,23 @@ position fix and do not retain retired history.
 
 ## Flights thinning
 
-Zoomed out, the Flights layer draws only a few contacts per ground-fixed
-square of roughly equal screen width. Airborne contacts take priority, then
-those already drawn, then higher aircraft. The pass is in
-`src/layers/flights/thinning.js`, the selection in `src/data/aircraftThinning.js`
-and the squares in `src/geo/viewCells.js`, shared with CCTV. The pass compares
-each contact's calculated width for the current camera with the `THIN_*`
-thresholds in `src/layers/flights/policy.js` before rounding it up to a power
-of two metres. Each contact keeps the square size it had in the last pass
-while its width is within `THIN_LEVEL_MARGIN` (0.3 log2 steps) of it, and a
-new contact joins a square filled in the last pass, at its own size or one
-step off, within that margin. So a small zoom or pan does not regroup the
-squares. Squares under `THIN_MIN_CELL_M` (1 km) draw every contact. From
-`THIN_TYPE_HIDE_CELL_M` (16 km), ground vehicles and stations, light aircraft,
-helicopters and gliders (a class in Other) are left out while Airliners,
-Regional or Business is shown and no airline or type filter is set.
+The Flights layer has two zoom modes. Below `THIN_ALL_BELOW_M` (1,000 km) of
+camera height it draws every contact. From `THIN_FAR_FROM_M` (1,200 km) it
+draws two contacts per square of one ground grid that covers the whole
+planet, the same everywhere in view, so the fleet shows out to the horizon.
+The squares are about `THIN_SQUARE_PER_HEIGHT` of the camera's height (about
+131 km seen from 3,000 km) in power-of-two steps, each splitting exactly into
+four of the step below, and a square's contacts are ranked airborne first,
+then by a hash of the id. So zooming in only adds aircraft and zooming out
+only removes them, and a still camera keeps its set until an aircraft moves
+into another square. The gap between the two heights, and `THIN_LEVEL_MARGIN`
+on the steps, keep a camera at a boundary from switching back and forth. The
+pass is in `src/layers/flights/thinning.js`, the selection in
+`src/data/aircraftThinning.js`, and the constants in
+`src/layers/flights/policy.js`. While thinned, ground vehicles and stations,
+light aircraft, helicopters and gliders (a class in Other) are left out while
+Airliners, Regional or Business is shown and no airline or type filter is
+set.
 
 Thinning never hides the tracked contact, one about to be tracked, an
 emergency or a contact drawn as its 3D model; a category turned off still

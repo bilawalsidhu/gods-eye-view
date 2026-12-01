@@ -153,26 +153,34 @@ export const RENDER_DELAY_SEC = 30;
 
 export const POLL_INTERVAL_MS = 30_000;
 
-// --- Thinning (data/aircraftThinning.js, layers/flights/thinning.js)
+// --- Thinning (data/aircraftThinning.js, layers/flights/thinning.js): two
+// zoom modes. Below THIN_ALL_BELOW_M of camera height every aircraft draws.
+// From THIN_FAR_FROM_M the fleet is thinned on a ground grid covering the
+// whole planet, each square drawing THIN_PER_CELL aircraft. Its squares are
+// about THIN_SQUARE_PER_HEIGHT of the camera's height, in power-of-two steps
+// that nest, so zooming only adds or removes aircraft. The gap between the
+// two heights, and THIN_LEVEL_MARGIN on the steps, keep a camera at a
+// boundary from switching back and forth.
 
-/** @constant {number} A square's width on screen, CSS px (as the CCTV layer's). */
-export const THIN_CELL_PX = 40;
-/** @constant {number} Planes a square shows. */
+/** @constant {number} m: camera heights under this draw every aircraft. */
+export const THIN_ALL_BELOW_M = 1_000_000;
+/** @constant {number} m: from this camera height the fleet is thinned. */
+export const THIN_FAR_FROM_M = 1_200_000;
+/** @constant {number} A square's side per metre of camera height: squares of
+ *  2^17 m (about 131 km) seen from 3,000 km. */
+export const THIN_SQUARE_PER_HEIGHT = 2 ** 17 / 3_000_000;
+/** @constant {number} log2 steps the camera's height may pass a step's middle
+ *  before the squares change size. */
+export const THIN_LEVEL_MARGIN = 0.3;
+/** @constant {number} Aircraft a square draws. */
 export const THIN_PER_CELL = 2;
-/** @constant {number} m: smaller squares show every contact. */
-export const THIN_MIN_CELL_M = 1_000;
-/** @constant {number} m: from this square size the small types are left out. */
-export const THIN_TYPE_HIDE_CELL_M = 16_000;
-/** Categories (and, in THIN_HIDDEN_CLASSES, classes) left out in large squares
- * while a category outside this set and Other is shown and no airline or type
- * filter is set. */
+/** Categories (and, in THIN_HIDDEN_CLASSES, classes) left out of the
+ * thinned view while a category outside this set and Other is shown and no
+ * airline or type filter is set. */
 export const THIN_HIDDEN_CATEGORIES = Object.freeze(
   new Set(['ground', 'light', 'helicopters']),
 );
 export const THIN_HIDDEN_CLASSES = Object.freeze(new Set(['glider']));
-/** @constant {number} log2 steps a contact's width may be past its square's size
- * (its own from the last pass, or a filled one it joins) and still keep it. */
-export const THIN_LEVEL_MARGIN = 0.3;
 /** @constant {number} ms between passes while the camera moves, and while it is still. */
 export const THIN_MOVING_MS = 250;
 export const THIN_STILL_MS = 1_000;

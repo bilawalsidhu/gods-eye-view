@@ -2,25 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createContactIcons } from '../../data/aircraftIconLayer.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
-import { metresPerPixelPerMetre } from '../../geo/viewCells.js';
-import { distance } from '../../geo/vector.js';
 import { createCategories } from './categories.js';
 import {
   clearTr3bRegistry,
   setTr3b,
   tr3bAircraftClass,
 } from '../../data/tr3bRegistry.js';
-import { createThinning, groundCellM } from './thinning.js';
+import { createThinning } from './thinning.js';
 
-// An eye 10,000 km over central Europe: every square there is hundreds of km.
-const FAR_POSE = Object.freeze({
-  position: fromDegrees(10, 48, 10_000_000),
-  direction: { x: -1, y: 0, z: 0 },
-  fovy: Math.PI / 3,
-});
+/** Looking straight down over (lon, lat) from `height` metres. */
+const nadir = (lon, lat, height) => {
+  const position = fromDegrees(lon, lat, height);
+  const r = Math.hypot(position.x, position.y, position.z);
+  return {
+    position,
+    direction: { x: -position.x / r, y: -position.y / r, z: -position.z / r },
+    height,
+    fovy: Math.PI / 3,
+  };
+};
+
+// An eye 10,000 km over central Europe: squares there are hundreds of km.
+const FAR_POSE = Object.freeze(nadir(10, 48, 10_000_000));
 
 /** A flights layer's state with contacts drawn where `planes` say. */
-function fixture(planes, { pose = FAR_POSE, viewer } = {}) {
+function fixture(planes, { pose = FAR_POSE } = {}) {
   const icons = createContactIcons();
   const data = new Map();
   for (const plane of planes) {
@@ -55,7 +61,7 @@ function fixture(planes, { pose = FAR_POSE, viewer } = {}) {
   }
   const flightState = {
     _icons: icons,
-    _viewer: viewer ?? {},
+    _viewer: {},
     records: { data },
     _trackedIcao: null,
     _models: new Map(),
@@ -76,8 +82,6 @@ function fixture(planes, { pose = FAR_POSE, viewer } = {}) {
     flightState,
     parts,
     cameraPose: () => currentPose,
-    // Given a viewer, the view is sized by its canvas, as the layer sizes it.
-    ...(viewer ? {} : { viewHeightPx: () => 1000 }),
   });
   return {
     flightState,
@@ -87,7 +91,11 @@ function fixture(planes, { pose = FAR_POSE, viewer } = {}) {
     setPose(next) {
       currentPose = next;
     },
-    shownIds: () => icons.ids().filter((id) => icons.shown(id)).sort(),
+    shownIds: () =>
+      icons
+        .ids()
+        .filter((id) => icons.shown(id))
+        .sort(),
     thinned: () => icons.ids().filter((id) => icons.thinned(id)),
   };
 }
@@ -103,16 +111,14 @@ test('zoomed out, a crowded square shows two planes', () => {
   const f = fixture(crowd(5));
   f.thinning.refresh(0);
   assert.equal(f.thinned().length, 3);
-  // The highest two stay.
-  assert.ok(!f.icons.thinned('c4') && !f.icons.thinned('c3'));
 });
 
 test('the tracked plane, an emergency and a modelled plane always show', () => {
   const f = fixture([
-    ...crowd(3, { altitudeM: 11_000 }),
-    { id: 'tracked', altitudeM: 1000 },
-    { id: 'mayday', altitudeM: 1000, emergency: { severity: 'emergency' } },
-    { id: 'modelled', altitudeM: 1000 },
+    ...crowd(3),
+    { id: 'tracked' },
+    { id: 'mayday', emergency: { severity: 'emergency' } },
+    { id: 'modelled' },
   ]);
   f.flightState._trackedIcao = 'tracked';
   f.flightState._models.set('modelled', {});
@@ -133,12 +139,54 @@ test('zoomed out, helicopters, light aircraft and ground vehicles hide even alon
   assert.deepEqual(f.thinned().sort(), ['cessna', 'glider', 'heli', 'tug']);
 });
 
-test('close in, nothing is thinned', () => {
-  const f = fixture(crowd(5), {
-    pose: { ...FAR_POSE, position: fromDegrees(10, 48, 15_000) },
-  });
+test('under the thinning height every aircraft draws', () => {
+  const f = fixture(
+    [...crowd(5), { id: 'heli', lat: 10, klass: 'helicopter' }],
+    { pose: nadir(10, 48, 900_000) },
+  );
   f.thinning.refresh(0);
   assert.equal(f.thinned().length, 0);
+});
+
+test('between the two heights the camera keeps the mode it came with', () => {
+  const f = fixture(crowd(5));
+  f.thinning.refresh(0);
+  f.setPose(nadir(10, 48, 1_100_000));
+  f.thinning.refresh(0);
+  assert.equal(f.thinned().length, 3, 'still thinned coming down');
+  f.setPose(nadir(10, 48, 950_000));
+  f.thinning.refresh(1);
+  assert.equal(f.thinned().length, 0, 'all below the lower height');
+  f.setPose(nadir(10, 48, 1_100_000));
+  f.thinning.refresh(2);
+  assert.equal(f.thinned().length, 0, 'still all going up');
+  f.setPose(nadir(10, 48, 1_250_000));
+  f.thinning.refresh(3);
+  assert.equal(f.thinned().length, 3, 'thinned again above the upper one');
+});
+
+test('zooming in only adds aircraft, zooming out only removes them', () => {
+  const planes = [];
+  for (let i = 0; i < 400; i++)
+    planes.push({
+      id: `p${i}`,
+      lat: 44 + ((i * 37) % 100) / 12,
+      lon: 4 + ((i * 53) % 100) / 8,
+    });
+  const f = fixture(planes, { pose: nadir(9, 48, 8_000_000) });
+  let previous = null;
+  for (const [i, height] of [
+    8_000_000, 5_000_000, 3_000_000, 2_000_000, 1_300_000,
+  ].entries()) {
+    f.setPose(nadir(9, 48, height));
+    f.thinning.refresh(i);
+    const shown = new Set(f.shownIds());
+    if (previous) {
+      const lost = [...previous].filter((id) => !shown.has(id));
+      assert.deepEqual(lost, [], `zooming in to ${height} m`);
+    }
+    previous = shown;
+  }
 });
 
 test('in the cockpit nothing is thinned, and what was comes back', () => {
@@ -161,10 +209,10 @@ test('contacts beyond the horizon are left as they are', () => {
 test('a contact with no drawn position stays shown', () => {
   const f = fixture(crowd(4));
   f.thinning.refresh(0);
-  assert.equal(f.icons.thinned('c0'), true);
-  f.icons.update('c0', { pos: null });
+  const thinnedId = f.thinned()[0];
+  f.icons.update(thinnedId, { pos: null });
   f.thinning.refresh(1);
-  assert.equal(f.icons.thinned('c0'), false);
+  assert.equal(f.icons.thinned(thinnedId), false);
 });
 
 test('a helicopter converted to a TR-3B is thinned as Other, not left out', () => {
@@ -188,74 +236,40 @@ test('a helicopter converted to a TR-3B is thinned as Other, not left out', () =
 test('the tick waits a second while the camera is still', () => {
   const f = fixture(crowd(5));
   f.thinning.tick(0);
-  assert.equal(f.thinned().length, 3);
-  f.flightState._trackedIcao = 'c0';
+  const thinnedId = f.thinned()[0];
+  f.flightState._trackedIcao = thinnedId;
   f.thinning.tick(500);
-  assert.equal(f.icons.thinned('c0'), true, 'not yet');
+  assert.equal(f.icons.thinned(thinnedId), true, 'not yet');
   f.thinning.tick(1000);
-  assert.equal(f.icons.thinned('c0'), false);
+  assert.equal(f.icons.thinned(thinnedId), false);
 });
 
 test('the tick runs sooner while the camera moves', () => {
   const f = fixture(crowd(5));
   f.thinning.tick(0);
-  f.flightState._trackedIcao = 'c0';
-  f.setPose({ ...FAR_POSE, position: fromDegrees(10.5, 48, 10_000_000) });
+  const thinnedId = f.thinned()[0];
+  f.flightState._trackedIcao = thinnedId;
+  f.setPose(nadir(10.5, 48, 10_000_000));
   f.thinning.tick(300);
-  assert.equal(f.icons.thinned('c0'), false);
-});
-
-test('a square seen at a slant is larger, so the limb is not crowded', () => {
-  const eye = fromDegrees(10, 48, 2_000_000);
-  const below = fromDegrees(10, 48, 10_000);
-  const overhead = groundCellM(eye, below, 1);
-  // Far over toward the horizon, scaled to the distance of `below`.
-  const slant = fromDegrees(10, 70, 10_000);
-  const scale = distance(eye, below) / distance(eye, slant);
-  const slanted = groundCellM(eye, slant, scale);
-  // Straight below, only the ellipsoid's flattening tilts it, by under 0.2°.
-  assert.ok(Math.abs(overhead - distance(eye, below)) < 1e-4 * overhead);
-  assert.ok(slanted > overhead * 1.5, `${slanted} vs ${overhead}`);
+  assert.equal(f.icons.thinned(thinnedId), false);
 });
 
 test('a square is keyed where its contacts are drawn', () => {
-  // Eye 80 km over the equator: squares of 4 km at 10 km altitude.
-  const pose = {
-    position: fromDegrees(0, 0, 80_000),
-    direction: { x: -1, y: 0, z: 0 },
-    fovy: Math.PI / 3,
-  };
-  // All three reports fall in one square. H1 and H2 draw 7.5 km east.
+  // All three reports fall in one square; H1 and H2 draw some 220 km east.
   const f = fixture(
     [
-      { id: 'L', lat: 0.001, lon: 0.001, altitudeM: 9000 },
-      {
-        id: 'H1',
-        lat: 0.001,
-        lon: 0.0011,
-        drawLon: 0.0011 + 0.0674,
-        altitudeM: 11_000,
-      },
-      {
-        id: 'H2',
-        lat: 0.0011,
-        lon: 0.001,
-        drawLon: 0.001 + 0.0674,
-        altitudeM: 10_500,
-      },
+      { id: 'L', lat: 0.01, lon: 0.01 },
+      { id: 'H1', lat: 0.01, lon: 0.011, drawLon: 2.011 },
+      { id: 'H2', lat: 0.011, lon: 0.01, drawLon: 2.01 },
     ],
-    { pose },
+    { pose: nadir(1, 0, 3_000_000) },
   );
   f.thinning.refresh(0);
   assert.deepEqual(f.shownIds(), ['H1', 'H2', 'L']);
 });
 
 test('contacts not yet seen take no slot', () => {
-  const f = fixture([
-    { id: 'L', altitudeM: 5000 },
-    { id: 'H1', altitudeM: 11000 },
-    { id: 'H2', altitudeM: 10500 },
-  ]);
+  const f = fixture([{ id: 'L' }, { id: 'H1' }, { id: 'H2' }]);
   f.icons.setUnseen('H1', true);
   f.icons.setUnseen('H2', true);
   f.icons.setThinned('H2', true);
@@ -296,142 +310,11 @@ test('with an airline or type filter set, small types are not left out', () => {
   assert.deepEqual(f.shownIds(), []);
 });
 
-test('an aircraft above the eye gets the square of one below it', () => {
-  const perMetre = 40 * metresPerPixelPerMetre(Math.PI / 3, 1000);
-  const aircraft = fromDegrees(0, 0, 10_100);
-  // The same 10 km range, from 100 m (below it) and from 20,100 m (above it).
-  const fromBelow = groundCellM(fromDegrees(0, 0, 100), aircraft, perMetre);
-  const fromAbove = groundCellM(fromDegrees(0, 0, 20_100), aircraft, perMetre);
-  assert.ok(
-    Math.abs(fromBelow - fromAbove) < 1,
-    `${fromBelow} vs ${fromAbove}`,
-  );
-});
-
-test('a viewer with no renderer bound is sized by its own canvas', () => {
-  const viewer = { canvas: { clientHeight: 900 } };
-  const { icons, thinning } = fixture(
-    [{ id: 'heli', lat: 0, lon: 0, altitudeM: 300, klass: 'helicopter' }],
-    {
-      pose: {
-        position: fromDegrees(0, 0, 800),
-        direction: { x: -1, y: 0, z: 0 },
-        fovy: Math.PI / 3,
-      },
-      viewer,
-    },
-  );
-  thinning.refresh(0);
-  // 500 m below a 900 px view, 40 px is about 26 m: nothing is thinned.
-  assert.equal(icons.thinned('heli'), false);
-
-  viewer.canvas.clientHeight = 0;
-  icons.setThinned('heli', true);
-  thinning.refresh(1);
-  assert.equal(icons.thinned('heli'), true);
-  viewer.canvas.clientHeight = 900;
-  thinning.tick(2);
-  assert.equal(icons.thinned('heli'), false);
-});
-
-const above = (height) => ({
-  ...FAR_POSE,
-  position: fromDegrees(11, 48, height),
-  height,
-});
-
-/** Looking straight down over (lon, lat) from `height` metres. */
-const nadir = (lon, lat, height) => {
-  const position = fromDegrees(lon, lat, height);
-  const r = Math.hypot(position.x, position.y, position.z);
-  return {
-    position,
-    direction: { x: -position.x / r, y: -position.y / r, z: -position.z / r },
-    height,
-    fovy: Math.PI / 3,
-  };
-};
-
-test('a small zoom keeps the squares, a large one regroups them', () => {
-  const planes = [47.3, 47.35, 47.9, 48].map((lat, i) => ({
-    id: String(i),
-    lat,
-    lon: 11,
-  }));
-  const f = fixture(planes, { pose: above(1_395_000) });
-  f.thinning.refresh(0);
-  assert.equal(f.thinned().length, 0);
-  f.setPose(above(1_464_750));
-  f.thinning.refresh(1);
-  assert.equal(f.thinned().length, 0);
-  f.setPose(above(2_100_000));
-  f.thinning.refresh(2);
-  assert.equal(f.thinned().length, 2);
-
-  const fresh = fixture(planes, { pose: above(1_464_750) });
-  fresh.thinning.refresh(0);
-  assert.equal(fresh.thinned().length, 2);
-});
-
-test('new contacts share the occupied square after a small zoom', () => {
-  const f = fixture(crowd(5, { lon: 11, altitudeM: 10_000 }), {
-    pose: above(1_395_000),
-  });
-  const arrivals = ['c3', 'c4'].map((id) => f.icons.item(id));
-  for (const { id } of arrivals) f.icons.remove(id);
-  f.thinning.refresh(0);
-  const incumbents = f.shownIds();
-  assert.equal(incumbents.length, 2);
-
-  f.setPose(above(1_464_750));
-  for (const item of arrivals) f.icons.put(item);
-  f.thinning.refresh(1);
-  assert.deepEqual(f.shownIds(), incumbents);
-});
-
-test('a small pan keeps the squares', () => {
-  const planes = [];
-  for (const lon of [0.58, 0.596])
-    for (const lat of [0.01, 0.065])
-      planes.push({ id: `${lon}/${lat}`, lon, lat });
-  const f = fixture(planes, { pose: nadir(-2.562, 0, 1_300_000) });
-  f.thinning.refresh(0);
-  const before = f.shownIds().length;
-  f.setPose(nadir(-2.592, 0, 1_300_000));
-  f.thinning.refresh(1);
-  assert.equal(f.shownIds().length, before);
-});
-
-test('a helicopter off to the side stays shown as the eye comes down', () => {
+test('Light and Helicopters with an empty Other shown still draw zoomed out', () => {
   const planes = [
-    { id: 'heli', lat: 0, lon: 0.95, altitudeM: 1000, klass: 'helicopter' },
-  ];
-  const f = fixture(planes);
-  const seq = [];
-  for (const [i, height] of [300_000, 255_000, 240_000].entries()) {
-    f.setPose(nadir(0, 0, height));
-    f.thinning.refresh(i);
-    seq.push(f.shownIds().length);
-  }
-  assert.deepEqual(seq, [1, 1, 1]);
-});
-
-test('coming down past the thinning threshold shows what a fresh view shows', () => {
-  const planes = ['a', 'b', 'c'].map((id) => ({ id, lat: 0, lon: 0 }));
-  const f = fixture(planes, { pose: nadir(0, 0, 35_000) });
-  f.thinning.refresh(0);
-  f.setPose(nadir(0, 0, 31_000));
-  f.thinning.refresh(1);
-  const fresh = fixture(planes, { pose: nadir(0, 0, 31_000) });
-  fresh.thinning.refresh(0);
-  assert.equal(f.shownIds().length, fresh.shownIds().length);
-});
-
-test('Light and Helicopters with an empty Other shown still draw from mid-range', () => {
-  const planes = [
-    { id: 'l1', klass: 'light', lon: -2, lat: 0, altitudeM: 2000 },
-    { id: 'l2', klass: 'light', lon: 0, lat: 0, altitudeM: 2000 },
-    { id: 'h1', klass: 'helicopter', lon: 2, lat: 0, altitudeM: 1000 },
+    { id: 'l1', klass: 'light', lon: -5, lat: 0 },
+    { id: 'l2', klass: 'light', lon: 0, lat: 0 },
+    { id: 'h1', klass: 'helicopter', lon: 5, lat: 0 },
   ];
   const f = fixture(planes, { pose: nadir(0, 0, 3_000_000) });
   f.flightState._categories = {
@@ -451,11 +334,10 @@ test('with only Other shown, its gliders are thinned like other planes', () => {
   const planes = ['g1', 'g2', 'g3'].map((id) => ({
     id,
     klass: 'glider',
-    altitudeM: 2000,
     lat: 0,
     lon: 0,
   }));
-  const f = fixture(planes, { pose: nadir(0, 0, 1_000_000) });
+  const f = fixture(planes, { pose: nadir(0, 0, 3_000_000) });
   f.flightState._categories = {
     airliners: false,
     regional: false,
