@@ -22,7 +22,14 @@ import UiIcon from '../../kit/UiIcon.vue';
 // it, drives the zoom step's blur and lock tick, and keeps the zoom buttons'
 // listeners; this view only reflects the store.
 
-const { orbital } = storeToRefs(useCockpitStore());
+const cockpit = useCockpitStore();
+const { orbital } = storeToRefs(cockpit);
+const previousSatellite = computed(() => orbital.value?.navigation?.previous);
+const nextSatellite = computed(() => orbital.value?.navigation?.next);
+
+function rideSatellite(target) {
+  if (target) cockpit.act('rideOrbitalSatellite', target.id);
+}
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 
@@ -261,6 +268,7 @@ const tleText = computed(() => {
   return tle?.line1 && tle?.line2 ? `${tle.line1}\n${tle.line2}` : '';
 });
 const tleOpen = ref(false);
+const readoutCollapsed = ref(false);
 // Another satellite starts with its element set folded.
 watch(
   () => orbital.value?.noradId ?? null,
@@ -311,49 +319,75 @@ const lensStyle = computed(() => {
       </div>
       <!-- Under the vision selector: where the ground track is. -->
       <p v-if="placeText" id="cockpit-orbital-over" class="cockpit-orbital-over"><span>{{ t('CURRENTLY OVER') }}</span> <strong>{{ placeText }}</strong></p>
-      <div class="cockpit-orbital-readout">
-        <p class="cockpit-orbital-kicker">{{ mount !== null ? t('STATION VIEW · {name}', { name: mount }) : look.offset ? t('ORBITAL VIEW · OFF-NADIR') : t('ORBITAL VIEW · NADIR') }}</p>
-        <div class="cockpit-orbital-title">
-          <span v-if="shownMark?.kind === 'flag'" class="cockpit-orbital-flag" role="img" :aria-label="shownMark.label" :title="shownMark.label" :style="shownMark.style"></span>
-          <span v-else-if="shownMark?.kind === 'badge'" class="cockpit-orbital-owner-badge" :title="shownMark.title">{{ shownMark.label }}</span>
-          <p class="cockpit-orbital-name">{{ orbital.name }}</p>
-        </div>
-        <p v-if="orbital.operator" class="cockpit-orbital-operator">{{ orbital.operator }}</p>
-        <p v-if="orbital.classLabel" class="cockpit-orbital-class">{{ orbital.classLabel }}</p>
-        <div v-if="identText" class="cockpit-orbital-ident">
-          <!-- Wraps between parts, never inside a date. -->
-          <span class="cockpit-orbital-ident-text"><template v-for="(part, index) in identParts" :key="index"><template v-if="index"> · </template><span class="cockpit-orbital-ident-part">{{ part }}</span></template></span>
-          <UiButton v-if="tleText" id="cockpit-orbital-tle-toggle" class="cockpit-orbital-tle-toggle" :aria-expanded="String(tleOpen)" aria-controls="cockpit-orbital-tle" :aria-label="tleOpen ? t('Hide the two-line element set') : t('Show the two-line element set')" :title="tleOpen ? t('Hide the two-line element set') : t('Show the two-line element set')" @click="tleOpen = !tleOpen">{{ t('TLE') }}</UiButton>
-        </div>
-        <pre v-if="tleText" v-show="tleOpen" id="cockpit-orbital-tle" class="cockpit-orbital-tle" :aria-label="t('Two-line element set')">{{ tleText }}</pre>
-        <dl class="cockpit-orbital-data">
-          <div class="cockpit-orbital-datum">
-            <dt>{{ t('ALTITUDE') }}</dt>
-            <dd class="cockpit-orbital-altitude">{{ altitudeText }}</dd>
+      <aside id="cockpit-orbital-readout" class="cockpit-orbital-readout cockpit-context-window" :aria-label="t('Orbital view')" :data-collapsed="String(readoutCollapsed)">
+        <header class="cockpit-card-header cockpit-orbital-summary">
+          <p class="cockpit-orbital-kicker">{{ mount !== null ? t('STATION VIEW · {name}', { name: mount }) : look.offset ? t('ORBITAL VIEW · OFF-NADIR') : t('ORBITAL VIEW · NADIR') }}</p>
+          <nav class="cockpit-card-actions" :aria-label="t('Orbital view')">
+            <UiButton :label="t('Previous')" :title="previousSatellite?.label" :disabled="!previousSatellite" @click="rideSatellite(previousSatellite)">
+              <UiIcon name="skip_previous" :size="null" />
+            </UiButton>
+            <UiButton :label="t('Next')" :title="nextSatellite?.label" :disabled="!nextSatellite" @click="rideSatellite(nextSatellite)">
+              <UiIcon name="skip_next" :size="null" />
+            </UiButton>
+            <UiButton :label="readoutCollapsed ? t('Expand panel') : t('Collapse panel')" :aria-expanded="String(!readoutCollapsed)" aria-controls="cockpit-orbital-details" @click="readoutCollapsed = !readoutCollapsed">
+              <UiIcon :name="readoutCollapsed ? 'chevron_right' : 'chevron_left'" :size="null" />
+            </UiButton>
+          </nav>
+        </header>
+        <div v-show="!readoutCollapsed" id="cockpit-orbital-details">
+          <div class="cockpit-orbital-title">
+            <span v-if="shownMark?.kind === 'flag'" class="cockpit-orbital-flag" role="img" :aria-label="shownMark.label" :title="shownMark.label" :style="shownMark.style"></span>
+            <span v-else-if="shownMark?.kind === 'badge'" class="cockpit-orbital-owner-badge" :title="shownMark.title">{{ shownMark.label }}</span>
+            <p class="cockpit-orbital-name">{{ orbital.name }}</p>
           </div>
-          <div v-if="velocityText" class="cockpit-orbital-datum">
-            <dt>{{ t('ORBITAL VELOCITY') }}</dt>
-            <dd class="cockpit-orbital-velocity">{{ velocityText }}</dd>
+          <p v-if="orbital.operator" class="cockpit-orbital-operator">{{ orbital.operator }}</p>
+          <p v-if="orbital.classLabel" class="cockpit-orbital-class">{{ orbital.classLabel }}</p>
+          <div v-if="identText" class="cockpit-orbital-ident">
+            <!-- Wraps between parts, never inside a date. -->
+            <span class="cockpit-orbital-ident-text"><template v-for="(part, index) in identParts" :key="index"><template v-if="index"> · </template><span class="cockpit-orbital-ident-part">{{ part }}</span></template></span>
+            <UiButton v-if="tleText" id="cockpit-orbital-tle-toggle" class="cockpit-orbital-tle-toggle" :aria-expanded="String(tleOpen)" aria-controls="cockpit-orbital-tle" :aria-label="tleOpen ? t('Hide the two-line element set') : t('Show the two-line element set')" :title="tleOpen ? t('Hide the two-line element set') : t('Show the two-line element set')" @click="tleOpen = !tleOpen">{{ t('TLE') }}</UiButton>
           </div>
-          <div class="cockpit-orbital-datum">
-            <dt>{{ t('SUB-SATELLITE POINT') }}</dt>
-            <dd class="cockpit-orbital-subpoint">{{ subPointText }}</dd>
+          <pre v-if="tleText" v-show="tleOpen" id="cockpit-orbital-tle" class="cockpit-orbital-tle" :aria-label="t('Two-line element set')">{{ tleText }}</pre>
+          <dl class="cockpit-orbital-data">
+            <div class="cockpit-orbital-datum">
+              <dt>{{ t('ALTITUDE') }}</dt>
+              <dd class="cockpit-orbital-altitude">{{ altitudeText }}</dd>
+            </div>
+            <div v-if="velocityText" class="cockpit-orbital-datum">
+              <dt>{{ t('ORBITAL VELOCITY') }}</dt>
+              <dd class="cockpit-orbital-velocity">{{ velocityText }}</dd>
+            </div>
+            <div class="cockpit-orbital-datum">
+              <dt>{{ t('SUB-SATELLITE POINT') }}</dt>
+              <dd class="cockpit-orbital-subpoint">{{ subPointText }}</dd>
+            </div>
+          </dl>
+          <p v-if="mount === null" class="cockpit-orbital-north">{{ trackUp ? t('TRACK UP') : t('NORTH UP') }}</p>
+          <!-- A station view: which one it is, and the step to the next. -->
+          <div v-if="mount !== null && mountViews > 1" class="cockpit-orbital-look cockpit-orbital-views">
+            <UiButton id="cockpit-orbital-view-previous" class="cockpit-orbital-nadir cockpit-orbital-view-step" :aria-label="t('Previous station view')" :title="t('Previous station view')"><UiIcon name="chevron_left" :size="null" /></UiButton>
+            <span id="cockpit-orbital-view-name" class="cockpit-orbital-look-readout" aria-live="polite">{{ mount }}</span>
+            <UiButton id="cockpit-orbital-view-next" class="cockpit-orbital-nadir cockpit-orbital-view-step" :aria-label="t('Next station view')" :title="t('Next station view')"><UiIcon name="chevron_right" :size="null" /></UiButton>
           </div>
-        </dl>
-        <p v-if="mount === null" class="cockpit-orbital-north">{{ trackUp ? t('TRACK UP') : t('NORTH UP') }}</p>
-        <!-- A station view: which one it is, and the step to the next. -->
-        <div v-if="mount !== null && mountViews > 1" class="cockpit-orbital-look cockpit-orbital-views">
-          <UiButton id="cockpit-orbital-view-previous" class="cockpit-orbital-nadir cockpit-orbital-view-step" :aria-label="t('Previous station view')" :title="t('Previous station view')"><UiIcon name="chevron_left" :size="null" /></UiButton>
-          <span id="cockpit-orbital-view-name" class="cockpit-orbital-look-readout" aria-live="polite">{{ mount }}</span>
-          <UiButton id="cockpit-orbital-view-next" class="cockpit-orbital-nadir cockpit-orbital-view-step" :aria-label="t('Next station view')" :title="t('Next station view')"><UiIcon name="chevron_right" :size="null" /></UiButton>
+          <!-- Shown only while the view is tilted off nadir: where it looks and the way back. -->
+          <div v-if="look.offset" class="cockpit-orbital-look">
+            <span id="cockpit-orbital-look-readout" class="cockpit-orbital-look-readout" :aria-live="look.focus ? 'off' : 'polite'">{{ look.readout }}</span>
+            <UiButton id="cockpit-orbital-nadir" ref="nadirButton" class="cockpit-orbital-nadir" :aria-label="mount !== null ? t('Return to the default view') : t('Return the view to nadir')" :title="mount !== null ? t('Return to the default view') : t('Return to nadir (Home or 0)')" aria-keyshortcuts="Home 0">{{ mount !== null ? t('RESET') : t('NADIR') }}</UiButton>
+          </div>
+          <p id="cockpit-orbital-focus" class="cockpit-orbital-focus" aria-live="polite">{{ focusText }}</p>
+          <section v-if="orbital.navigation?.closest?.length" class="cockpit-orbital-contacts" :aria-label="t('Closest satellites')">
+            <h3>{{ t('Closest satellites') }}</h3>
+            <ol>
+              <li v-for="satellite in orbital.navigation.closest" :key="satellite.id">
+                <UiButton class="cockpit-orbital-contact" @click="rideSatellite(satellite)">
+                  <span :title="satellite.label">{{ satellite.label }}</span>
+                  <span>{{ satellite.distance }}</span>
+                </UiButton>
+              </li>
+            </ol>
+          </section>
         </div>
-        <!-- Shown only while the view is tilted off nadir: where it looks and the way back. -->
-        <div v-if="look.offset" class="cockpit-orbital-look">
-          <span id="cockpit-orbital-look-readout" class="cockpit-orbital-look-readout" :aria-live="look.focus ? 'off' : 'polite'">{{ look.readout }}</span>
-          <UiButton id="cockpit-orbital-nadir" ref="nadirButton" class="cockpit-orbital-nadir" :aria-label="mount !== null ? t('Return to the default view') : t('Return the view to nadir')" :title="mount !== null ? t('Return to the default view') : t('Return to nadir (Home or 0)')" aria-keyshortcuts="Home 0">{{ mount !== null ? t('RESET') : t('NADIR') }}</UiButton>
-        </div>
-        <p id="cockpit-orbital-focus" class="cockpit-orbital-focus" aria-live="polite">{{ focusText }}</p>
-      </div>
+      </aside>
       <div class="cockpit-orbital-optics">
         <UiButton id="cockpit-orbital-zoom-out" ref="zoomOutButton" class="cockpit-orbital-zoom-button" :disabled="atWidest" :aria-label="t('Zoom out')" :title="t('Zoom out (−)')" aria-keyshortcuts="- _">−</UiButton>
         <span class="cockpit-orbital-zoom" aria-live="polite">{{ zoomText }}</span>

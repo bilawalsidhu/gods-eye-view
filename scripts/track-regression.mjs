@@ -1223,8 +1223,9 @@ async function main() {
           && JSON.stringify(nearbyOpened.before) === JSON.stringify(nearbyOpened.after),
         JSON.stringify(nearbyOpened),
       );
+      // Each layer's count is its layer card's head figure (LayerCard.vue).
       await page.waitForFunction(() => ['flights', 'military'].every((id) =>
-        document.querySelector(`.view-context .nearby-lists__layer[data-layer="${id}"] .nearby-lists__count`),
+        /\d/.test(document.querySelector(`.view-context .layer-card[data-layer="${id}"] .view-context__block-head strong`)?.textContent ?? ''),
       ), { timeout: 15000 });
       const panelVsSpoken = await evalPage(async () => {
         const { useEntityCardStore } = await import(`${window.__gevQaSourceBase}/ui/stores/entityCard.js`);
@@ -1232,19 +1233,30 @@ async function main() {
         const store = useEntityCardStore();
         const center = store.view?.center;
         const km = contextRadiusKm.value;
-        const counts = ['flights', 'military'].map((id) => Number(
-          document.querySelector(`.view-context .nearby-lists__layer[data-layer="${id}"] .nearby-lists__count`)
-            ?.textContent.replace(/[^0-9]/g, ''),
-        ));
+        // A card's aircraft: its head count (in view), plus airborne ones it
+        // lists under its Overhead divider ("Overhead within 250 km · 3").
+        const counts = ['flights', 'military'].map((id) => {
+          const card = document.querySelector(`.view-context .layer-card[data-layer="${id}"]`);
+          const inView = Number(card?.querySelector('.view-context__block-head strong')?.textContent.replace(/[^0-9]/g, ''));
+          const overhead = [...(card?.querySelectorAll('.layer-card__divider') ?? [])]
+            .map((node) => node.textContent.match(/^Overhead\b.*·\s*([\d,]+)\s*$/)?.[1])
+            .find(Boolean);
+          return inView + (overhead ? Number(overhead.replace(/,/g, '')) : 0);
+        });
         const spoken = await window.__gevVoiceCommands.runner('analyst_query', {
           layers: ['flights', 'military'],
           scope: { kind: 'radius', center, km },
         });
         return {
           center, km, counts,
+          // What each card's head count covers, for a failure's evidence.
+          scopes: ['flights', 'military'].map((id) =>
+            document.querySelector(`.view-context .layer-card[data-layer="${id}"] .layer-card__scope`)?.textContent ?? null),
           panelAircraft: counts.reduce((total, count) => total + count, 0),
           spokenOk: spoken?.ok,
           spokenCount: spoken?.count ?? null,
+          spokenScope: spoken?.scopeLabel ?? null,
+          spokenItems: (spoken?.items ?? []).map((item) => item.id ?? item.label ?? null),
           selected: store.card?.key ?? null,
         };
       });

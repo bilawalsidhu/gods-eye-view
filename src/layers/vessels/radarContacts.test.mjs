@@ -113,6 +113,43 @@ test('the ship whose bridge the Cockpit rides is not its own contact', () => {
   assert.equal(layer.getRadarContacts(54.5, 10.2, 6 * 1852).length, 2);
 });
 
+test('the civilian bridge supplement lists only eligible vessels beyond the scope', () => {
+  const layer = layerWith([
+    record('own', 0),
+    record('near', 2),
+    record('far', 18),
+    record('naval', 7, { type: '35' }),
+    record('unknown', 9, { type: '' }),
+    record('closest', 10, { type: '60' }),
+    record('next', 12, { type: '30', missedRefreshes: 1 }),
+  ]);
+  const beyond = () =>
+    layer.getRadarContacts(54.5, 10.2, 6 * 1852, 2, {
+      civilianBeyondRange: true,
+    });
+  layer.setCockpitSubject('own');
+  const contacts = beyond();
+  assert.deepEqual(
+    contacts.map(({ id }) => id),
+    ['closest', 'next'],
+  );
+  assert.ok(contacts[0].distanceM < contacts[1].distanceM);
+  assert.equal(contacts[1].stale, true);
+  assert.deepEqual(
+    layer
+      .getRadarContacts(54.5, 10.2, Infinity, 1, {
+        civilianNavigation: true,
+        excludeIds: ['near', 'closest'],
+      })
+      .map(({ id }) => id),
+    ['far'],
+  );
+  assert.equal(layer.selectBridgeVessel('naval'), false);
+
+  layer.setCockpitSubject('naval');
+  assert.deepEqual(beyond(), []);
+});
+
 test('ships with no MMSI each keep a key of their own', () => {
   const layer = layerWith([
     record('', 1, { name: 'A' }),

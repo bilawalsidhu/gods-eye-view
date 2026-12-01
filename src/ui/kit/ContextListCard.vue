@@ -632,7 +632,7 @@ onBeforeUnmount(() => {
           </nav>
         </div>
       </template>
-      <slot name="footer" />
+      <slot v-if="rowsOpen" name="footer" />
     </template>
   </section>
 </template>

@@ -29,8 +29,10 @@ const props = defineProps({
   /** The Radio layer module and its UI state (see useRadioLayer). */
   module: { type: Object, default: null },
   ui: { type: Object, default: null },
+  cockpit: Boolean,
 });
 
+const search = computed(() => props.cockpit ? '' : contextNeedle.value);
 const cards = useEntityCardStore();
 const { view } = storeToRefs(cards);
 const omnibar = useOmnibarStore();
@@ -79,7 +81,8 @@ const catalog = computed(() => {
 });
 // The directory carries state and country, but no verified city. Only a
 // nearby city in its own country earns a chip. Other stations stay in All.
-const memory = listCardMemory('radio');
+const listId = props.cockpit ? 'cockpit-radio-directory' : 'radio';
+const memory = listCardMemory(listId);
 const selectedCity = computed({
   get: () => memory.cityId || '',
   set: (id) => { memory.cityId = id; },
@@ -168,7 +171,7 @@ function cityOf(station) {
 }
 const searchedStations = computed(() => {
   const rows = catalog.value;
-  if (!contextNeedle.value) return rows;
+  if (!search.value) return rows;
   return rows.filter((station) => matchesContextSearch(
     station.id, station.name, station.state, station.country, station.countryCode, cityOf(station)?.name,
     ...(Array.isArray(station.tags) ? station.tags : []),
@@ -177,7 +180,7 @@ const searchedStations = computed(() => {
 const cityNames = computed(() => {
   const index = cityIndex.value;
   if (!index) return [];
-  const cities = contextNeedle.value
+  const cities = search.value
     ? new Set(searchedStations.value.map((station) => cityOf(station)?.id))
     : new Set(index.labels.keys());
   if (selectedCity.value) cities.add(selectedCity.value);
@@ -210,7 +213,7 @@ const listState = computed(() => {
 });
 const emit = defineEmits(['has-matches']);
 watch(
-  () => Boolean(props.ui?.enabled && contextNeedle.value && stations.value.length),
+  () => Boolean(props.ui?.enabled && search.value && stations.value.length),
   (matches) => emit('has-matches', matches),
   { immediate: true },
 );
@@ -222,7 +225,7 @@ const tone = computed(() => {
   return 'nominal';
 });
 const toneText = computed(() => tone.value === 'nominal' ? '' : inspectorFeedLabel(tone.value));
-const listQuery = computed(() => [props.ui?.source, stationFilter.value, selectedCity.value, contextNeedle.value].join('\u0000'));
+const listQuery = computed(() => [props.ui?.source, stationFilter.value, selectedCity.value, search.value].join('\u0000'));
 const nothingFound = () => tn(0, '{n} results', '{n} results', { n: formatNumber(0) });
 
 // Use the layer's tag membership on text matches, before city or tag
@@ -230,7 +233,7 @@ const nothingFound = () => tn(0, '{n} results', '{n} results', { n: formatNumber
 const chips = computed(() => {
   const options = (props.ui?.categories || []).filter(({ id }) => id !== 'all');
   const module = props.module;
-  if (!contextNeedle.value || !module) return options;
+  if (!search.value || !module) return options;
   const rows = searchedStations.value;
   const canMatch = typeof module.stationMatchesRadioCategory === 'function';
   return options.filter(({ id }) => id === stationFilter.value || (canMatch
@@ -265,8 +268,10 @@ const metaDistance = computed(() => (selected.value ? distance(away(selected.val
 <template>
   <ContextListCard
     v-if="ui?.enabled"
-    id="radio"
+    :id="listId"
     class="radio-stations"
+    collapsible
+    :force-open="Boolean(search)"
     :title="playback === 'live' ? t('Radio · now playing') : t('Radio')"
     :page-size="5"
     icon="radio"
@@ -312,7 +317,7 @@ const metaDistance = computed(() => (selected.value ? distance(away(selected.val
             <UiButton class="entity-card__action" @click="togglePlayback">
               <UiIcon :name="playingHere ? 'pause' : 'play_arrow'" :size="null" />{{ playingHere ? t('Pause') : t('Play') }}
             </UiButton>
-            <UiButton class="entity-card__action" @click="flyTo">
+            <UiButton v-if="!cockpit" class="entity-card__action" @click="flyTo">
               <UiIcon name="my_location" :size="null" />{{ t('Fly to') }}
             </UiButton>
             <UiButton class="entity-card__action entity-card__action--pin" :pressed="isPinned" pressed-class="entity-card__action--on" :title="isPinned ? t('Unpin from the Pinned tab') : t('Pin to the Pinned tab')" @click="togglePin">
@@ -335,7 +340,7 @@ const metaDistance = computed(() => (selected.value ? distance(away(selected.val
       <!-- The privacy note applies to every entry point, including rows and voice. -->
       <p class="radio-stations__privacy">{{ t('Stations play straight from their broadcasters, who see your IP address.') }}</p>
       <!-- Radio's tuner, transport and volume (RadioFold) move in here. -->
-      <div id="radio-fold-slot" ref="foldSlot"></div>
+      <div :id="cockpit ? 'cockpit-radio-fold-slot' : 'radio-fold-slot'" ref="foldSlot"></div>
     </template>
   </ContextListCard>
 </template>

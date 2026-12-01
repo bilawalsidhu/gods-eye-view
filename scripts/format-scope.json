@@ -1669,6 +1669,8 @@
   "src/ui/contextTime.js",
   "src/ui/layerSuggestions.js",
   "src/ui/layerSuggestions.test.mjs",
+  "src/ui/flightRowState.test.mjs",
+  "src/ui/inspectorOverhead.test.mjs",
   "server/providers/space/issTelemetry.test.mjs",
   "src/data/liveStreams.test.mjs",
   "src/data/youtubeLivePlayer.test.mjs",

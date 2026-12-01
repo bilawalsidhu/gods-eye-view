@@ -6,12 +6,13 @@ import { contextNeedle, contextSearchText, matchesMissionSearch } from '../../co
 import { formatNumber, getLocale, t, tn } from '../../../i18n/index.js';
 import { nearestCity } from '../../../data/wikidataCities.js';
 import { weatherPoint } from '../../viewWeather.js';
-import { INSPECTOR_PULSE_MS, LIST_BEYOND_ROWS, LIST_ROWS, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
+import { INSPECTOR_PULSE_MS, LIST_ROWS, LIST_BEYOND_ROWS, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
 import { revealDataLayers, usePanelChromeStore } from '../../stores/panelChrome.js';
 import { PANEL_LABEL_KEYS, layerSourceText, shownLayerName } from '../../layerNames.js';
 import { translateFeedError, translateStatusMessage } from '../../statusText.js';
 import { entityKind, recordRow } from '../../../data/entityContext.js';
 import { missionSitePin, placeIdentity, viewPin, viewPlaceName } from '../../placeCard.js';
+import { isOverheadLayer } from '../../inspectorOverhead.js';
 import { overheadRangeKm } from '../../contextRadius.js';
 import { weatherFacts, weatherLook } from '../../spotConditions.js';
 import { clockLine, contextAgeText, dayLengthMinutes, utcClock } from '../../contextTime.js';
@@ -302,32 +303,30 @@ function stateText(layer) {
 
 // Refresh the enabled layers' nearest rows on the Inspector tick. The
 // store's readLayers owns the per-layer cache and expiry.
-const satellitesOn = computed(() => liveLayers.value.some(({ id }) => id === 'satellites'));
-// Satellites are the only layer read by a range here: the slider shows
-// only while they are on, and a selected card brings its own.
-const showRange = computed(() => !globeView.value && satellitesOn.value && !props.inlineSpatialCard);
+const showRange = computed(() => !globeView.value && !props.inlineSpatialCard &&
+  liveLayers.value.some(({ id }) => isOverheadLayer(id)));
 function readGroups(query) {
   if (!store.inspector.shown) return [];
   void store.layerRevision;
   void tick.value;
-  const excluded = new Set([...CONTEXT_EXEMPT, ...nonItemIds.value, 'satellites', 'cctv']);
+  const excluded = new Set([...CONTEXT_EXEMPT, ...nonItemIds.value, 'cctv']);
+  if (!query && !globeView.value) excluded.add('satellites');
   if (missions.enabled) excluded.add(MISSIONS_LAYER);
-  if ((query || globeView.value) && satellitesOn.value) excluded.delete('satellites');
   const ids = liveLayers.value.map(({ id }) => id).filter((id) => !excluded.has(id));
   // Search uses the viewport; browsing uses the enabled layers’ local scopes.
   const groups = query
     ? store.inView({ perLayer: 12, query, breakdown: true, includeEmpty: true, includeDrawnCoverage: true, viewport: true, excludeLayers: excluded })
-    : store.inspectorGroups(ids, { list: true });
-  const center = view.value?.center;
-  const satellites = !query && !globeView.value && satellitesOn.value && center
-    ? store.nearbyLayers(center.lat, center.lon, {
-      onlyLayers: ['satellites'],
-      overheadRange: true,
-      radiusKm: overheadRangeKm.value,
-      breakdown: true,
-      limit: LIST_ROWS,
-      beyond: LIST_BEYOND_ROWS,
-    })
+    : store.inspectorGroups(ids, {
+      list: true, overheadRadius: showRange.value ? overheadRangeKm.value : undefined,
+    });
+  const where = view.value;
+  const satellites = !query && !globeView.value && !props.inlineSpatialCard &&
+    where?.center && where.groundFootprint !== false &&
+    liveLayers.value.some(({ id }) => id === 'satellites')
+    ? store.nearbyLayers(where.center.lat, where.center.lon, {
+        onlyLayers: ['satellites'], overheadRange: true, footprint: where,
+        radiusKm: overheadRangeKm.value, breakdown: true, limit: LIST_ROWS, beyond: LIST_BEYOND_ROWS,
+      })
     : [];
   return [...groups, ...satellites].map(group => ({
     ...group,
@@ -343,7 +342,7 @@ const scopeLabel = (scope) => inspectorScopeLabel(scope, overheadRangeKm.value);
 function tileScopeLabel(tile) {
   if (tile.scope !== 'total' && (tile.readFailed || tile.loading || (!tile.count && ['unavailable', 'loading'].includes(tile.tone)))) return '';
   if (tile.id === 'flights' && !tile.count && countStatus(tile)) return '';
-  if (tile.id === 'flights' && !contextNeedle.value && tile.scope === 'none' && !tile.count && !flightsFeedStatus(tile)) return t('No nearby aircraft');
+  if (tile.id === 'flights' && !contextNeedle.value && tile.scope === 'none' && !tile.count && !tile.list?.overhead?.count && !flightsFeedStatus(tile)) return t('No nearby aircraft');
   const scope = scopeLabel(tile.scope);
   if (tile.scope === 'total' && Number.isFinite(tile.totalAt)) {
     const age = inspectorNow.value - tile.totalAt;
@@ -372,9 +371,11 @@ const tiles = computed(() => {
         const group = displayedByLayer.value.get(layer.id);
         if (!group && (INCIDENT_SCENES.has(layer.id) || layerKind(layer.id) !== 'items'))
           return { ...layer, count: null, state: stateText(layer) };
-        // The server's satellite count only covers cached core TLE groups.
-        // The active catalog can include records from other feeds.
-        const known = layer.id === 'satellites' ? null : counts.state.counts[layer.id];
+        // The cached satellite count covers only core TLE groups. In flight
+        // fallback, the active regional feed supplies the count and rows.
+        const usesLoadedCount = layer.id === 'satellites' ||
+          (layer.id === 'flights' && layer.tone === 'fallback');
+        const known = usesLoadedCount ? null : counts.state.counts[layer.id];
         const total = known?.count;
         const count = total ?? group?.count ?? null;
         return {
@@ -457,9 +458,10 @@ const layerCards = computed(() => {
       ...tile,
       headline: summaries.value[tile.id]?.headline || (tile.state ?? countText(card)),
       stateWord: !summaries.value[tile.id]?.headline && tile.state == null && Boolean(countStatus(card)),
-      scopeText: fallback || card.scope === 'none' ? (rows.length || beyond.length ? scopeLabel('view') : tileScopeLabel(card)) : tileScopeLabel(card),
+      scopeText: fallback || card.scope === 'none' ? (rows.length || beyond.length || list?.overhead?.count ? scopeLabel('view') : tileScopeLabel(card)) : tileScopeLabel(card),
       rows,
       beyond,
+      overhead: list?.overhead,
       more: listed,
       divider: overhead ? t('Beyond {n} km', { n: formatNumber(overheadRangeKm.value) }) : t('Beyond the view'),
       end: !globeView.value && store.isViewLoaded(tile.id) && rows.length + beyond.length ? t('Only what is loaded for this view is listed') : '',
@@ -780,6 +782,8 @@ function openSuggested() {
           :bar="summaries[card.id] ? null : card.bar"
           :rows="card.rows"
           :beyond="card.beyond"
+          :overhead-rows="card.overhead?.items"
+          :overhead-label="card.overhead?.count ? `${scopeLabel('overhead')} · ${formatNumber(card.overhead.count)}` : ''"
           :more="card.more"
           :divider="card.divider"
           :end="card.end"

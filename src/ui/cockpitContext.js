@@ -1,8 +1,9 @@
 /** Contact readouts and nearby-signal presentation for the Cockpit controller. */
-import { toLonLatH } from '../geo/index.js';
+import { fromDegrees, toLonLatH } from '../geo/index.js';
 import { formatNumber, t, tn } from '../i18n/index.js';
 import { sourceStatusLabel } from './layerNames.js';
 import { unitLabel } from './unitLabels.js';
+import { createContextState } from './cockpitContextState.js';
 import {
   bearingBetweenCoordinates,
   formatCockpitContextScope,
@@ -67,6 +68,38 @@ export function showContextCard(visible) {
   this.publishPresenceView();
 }
 
+const AIRLINE_RADIUS_KM = 250;
+const AIRLINE_RADIUS_M = AIRLINE_RADIUS_KM * 1000;
+const AIRLINE_MIN_ROWS = 3;
+const AIRLINE_ROWS = 5;
+
+export function readNearbyAirlines(info) {
+  if (
+    info?.layerId !== 'flights' ||
+    !this.services.isLayerEnabled?.('flights') ||
+    !Number.isFinite(info.latitude) ||
+    !Number.isFinite(info.longitude)
+  )
+    return null;
+  const position = fromDegrees(
+    info.longitude,
+    info.latitude,
+    info.altitudeM || 0,
+  );
+  const layer = this.services.flightsLayer;
+  const options = { passengerOnly: true, includeHidden: true };
+  const otherFlight = (row) => row.icao24 !== (info.icao24 || info.id);
+  const nearby = layer
+    ?.getNearby?.(position, AIRLINE_RADIUS_M, Infinity, options)
+    ?.filter(otherFlight);
+  if (!nearby || nearby.length >= AIRLINE_MIN_ROWS) return nearby ?? null;
+  return (
+    layer.getNearby(position, Infinity, AIRLINE_MIN_ROWS + 1, options) ?? []
+  )
+    .filter(otherFlight)
+    .slice(0, AIRLINE_MIN_ROWS);
+}
+
 export function updateContext(info, heading) {
   if (!this.context) return;
   const view = this.contextView;
@@ -76,17 +109,95 @@ export function updateContext(info, heading) {
   const readout = resolveCockpitContextReadout({ snapshot, info });
   const partial = readPartialPicture.call(this);
   if (!readout.visible) {
-    // Contacts just went off: the rows its snapshot built stop being
-    // measured, so they go before the standby rows replace them.
-    if (this.presence.context) this.dropContextSnapshotSignals?.();
-    this.showContextCard(false);
+    // Retire the previous snapshot's signals and readouts when the feed stops.
+    if (this.contextLayoutStamp !== null) this.dropContextSnapshotSignals?.();
+    const ordinaryFlight = info.layerId === 'flights';
+    const militaryFlight = info.layerId === 'military';
+    const showPanel = ordinaryFlight || militaryFlight;
+    const previousSample = this.civilianContext;
+    const now = performance.now();
+    const canRead =
+      ordinaryFlight &&
+      this.services.isLayerEnabled?.('flights') &&
+      typeof this.services.flightsLayer?.getNearby === 'function' &&
+      Number.isFinite(info.latitude) &&
+      Number.isFinite(info.longitude);
+    const state = canRead
+      ? 'civilian'
+      : militaryFlight
+        ? 'contact-standby'
+        : 'standby';
+    const refresh =
+      view.state !== state ||
+      this.rewordingSignals ||
+      (canRead &&
+        (previousSample?.id !== trackedId ||
+          now - (previousSample?.checkedAt ?? -Infinity) >= 2000));
+    if (showPanel && refresh) {
+      const available = canRead
+        ? (readNearbyAirlines.call(this, info) ?? [])
+        : [];
+      const rows = available.slice(0, AIRLINE_ROWS);
+      const history =
+        canRead && previousSample?.id === trackedId
+          ? previousSample.history
+          : [];
+      Object.assign(view, createContextState(), {
+        state,
+        subject: canRead
+          ? t('Within {n} km', { n: formatNumber(AIRLINE_RADIUS_KM) })
+          : militaryFlight
+            ? t('Contact data unavailable')
+            : t('CONTEXT STANDBY'),
+        canPrevious: available.some((row) => row.icao24 === history.at(-1)),
+        canNext: rows.some((row) => !history.includes(row.icao24)),
+        weather: view.weather,
+        airlineBeyondLabel: t('Beyond {n} km', {
+          n: formatNumber(AIRLINE_RADIUS_KM),
+        }),
+        airlines: rows.map((row) => ({
+          id: row.icao24,
+          name: row.callsign,
+          distance: formatCockpitDistance(row.distance),
+          beyond: row.distance > AIRLINE_RADIUS_M,
+        })),
+      });
+      this.civilianContext = canRead
+        ? { id: trackedId, rows, history, checkedAt: now }
+        : null;
+      if (canRead) {
+        const within = available.filter(
+          ({ distance }) => distance <= AIRLINE_RADIUS_M,
+        ).length;
+        this.pushCockpitSignal(
+          'civilian-nearby',
+          'info',
+          t('Airline flights'),
+          within
+            ? t('Within {n} km', { n: formatNumber(AIRLINE_RADIUS_KM) }) +
+                ' · ' +
+                formatNumber(within)
+            : t('No nearby aircraft'),
+          null,
+          { inPlace: true },
+        );
+      } else if (ordinaryFlight || previousSample) {
+        this.dropCockpitSignal?.('civilian-nearby');
+      }
+      this.publishContextView();
+    }
+    const wasVisible = this.presence.context;
+    this.showContextCard(showPanel);
+    if (showPanel && (!wasVisible || refresh)) this.scheduleContextLayout();
     this.contextLayoutStamp = null;
-    this.pushCockpitSignal(
-      'context-status',
-      'info',
-      t('CONTEXT STANDBY'),
-      t('ENABLE GLOBAL CONTEXT FOR PROXIMITY PINGS'),
-    );
+    if (canRead) this.dropCockpitSignal?.('context-status');
+    else
+      this.pushCockpitSignal(
+        'context-status',
+        'info',
+        t('CONTEXT STANDBY'),
+        t('ENABLE GLOBAL CONTEXT FOR PROXIMITY PINGS'),
+      );
     if (partial)
       this.pushCockpitSignal(
         'feed-status',
@@ -98,6 +209,8 @@ export function updateContext(info, heading) {
     return;
   }
 
+  this.civilianContext = null;
+  this.dropCockpitSignal?.('civilian-nearby');
   this.showContextCard(true);
   const installationCoverage = snapshot.cohorts.find(
     (cohort) => cohort.id === 'military-installations',

@@ -1,5 +1,7 @@
 /** Tracking identity, entry, exit and contact navigation for the Cockpit controller. */
 import { t } from '../i18n/index.js';
+import { readNearbyAirlines } from './cockpitContext.js';
+import { cockpitBriefPages } from './cockpitBriefPages.js';
 import { flushAllPanelContent } from './rail/panelContent.js';
 import { cameraOf } from '../render/rendererOf.js';
 import {
@@ -47,6 +49,38 @@ export function readAircraftInfo() {
 /** The selected vessel the bridge view would ride, or rides; null without one. */
 export function readVesselInfo() {
   return this.services.aisLiveVesselsLayer?.getCockpitSubject?.() || null;
+}
+
+/** Move within the civilian vessel catalogue while the bridge owns the camera. */
+export function navigateBridge(direction) {
+  if (!this.active || this.destroyed || this.subjectKind !== 'vessel')
+    return false;
+  const backwards = direction < 0;
+  const id = backwards ? this.bridgeVisits.at(-1) : this.bridgeNextId;
+  if (!id) return false;
+  if (!this.services.aisLiveVesselsLayer?.selectBridgeVessel?.(id)) {
+    if (backwards) this.bridgeVisits.pop();
+    this.updateRadar(this.lastSubjectInfo);
+    return false;
+  }
+  const info = this.readVesselInfo();
+  if (!info || info.id !== id) return false;
+  if (backwards) this.bridgeVisits.pop();
+  else this.bridgeVisits.push(this.subjectId);
+  this.subjectId = info.id;
+  this.services.aisLiveVesselsLayer.setCockpitSubject?.(info.id);
+  this.vesselFix = null;
+  this.vesselWaterline = null;
+  this.cockpitAnchorValid = false;
+  this.heading = normalizeHeading(info.track ?? this.heading);
+  this.lastCameraUpdateMs = 0;
+  this.lastGroundProbeMs = 0;
+  this.lastHudUpdateMs = 0;
+  this.lastContextUpdateMs = 0;
+  this.resetLook({ immediate: true });
+  this.updateHud(info, performance.now(), true);
+  this.dispatchCockpitModeChanged(true, info);
+  return true;
 }
 
 /** The tracked satellite the orbital view would ride, or rides; null without one. */
@@ -379,6 +413,39 @@ export function syncEntry() {
   this.publishPresenceView();
 }
 
+const LOCAL_BRIEF_INDEX = cockpitBriefPages(false).findIndex(
+  ({ id }) => id === 'local',
+);
+
+function navigateAirline(direction, flightId) {
+  const sample = this.civilianContext;
+  const info = this.readAircraftInfo();
+  if (!sample || sample.id !== (info?.icao24 || info?.id)) return false;
+  const id =
+    direction < 0
+      ? sample.history.at(-1)
+      : sample.rows.find(({ icao24 }) =>
+          flightId ? icao24 === flightId : !sample.history.includes(icao24),
+        )?.icao24;
+  if (
+    !id ||
+    !readNearbyAirlines.call(this, info)?.some((row) => row.icao24 === id)
+  )
+    return false;
+  this.contextNavigationDeadlineMs = performance.now() + 1500;
+  if (!this.services.flightsLayer.trackById?.(id, { origin: 'user' })) {
+    this.contextNavigationDeadlineMs = 0;
+    return false;
+  }
+  const history =
+    direction < 0
+      ? sample.history.slice(0, -1)
+      : [...sample.history, sample.id].slice(-20);
+  this.civilianContext = { id, rows: [], history, checkedAt: -Infinity };
+  this._adoptTrackedEntity(performance.now());
+  return true;
+}
+
 export function navigateContext(direction, options = {}) {
   if (this.destroyed) return false;
   // Contact navigation moves between aircraft; a bridge does not jump ship,
@@ -390,6 +457,12 @@ export function navigateContext(direction, options = {}) {
     this.subjectProvider
   )
     return false;
+  if (this.active && this.contextView?.state === 'civilian')
+    return (
+      options.origin === 'user' &&
+      navigateAirline.call(this, direction, options.flightId)
+    );
+  if (options.flightId) return false;
   const method = direction < 0 ? 'navigatePrevious' : 'navigateNext';
   const wasActive = this.active;
   if (wasActive) this.contextNavigationDeadlineMs = performance.now() + 1500;
@@ -567,7 +640,7 @@ function enterSubject(provider) {
   this.publishRadar(null);
   this.signalItems = [];
   this.signalSignatures.clear();
-  this.showBriefPage(0);
+  this.showBriefPage(LOCAL_BRIEF_INDEX);
   this.startBriefRotation();
   this.pushCockpitSignal('track', 'track', t('TRACK ACQUIRED'), frame.name);
   const info = this.subjectInfo(frame);
@@ -653,6 +726,8 @@ export function enter({ kind = null, subject = null } = {}) {
   this.vesselWaterline = null;
   this.vesselFix = null;
   this.subjectId = vessel ? info.id : satellite ? info.noradId : null;
+  this.bridgeVisits = [];
+  this.bridgeNextId = null;
   this.trackedEntity = entity;
   this.trackedFollow = followed;
   if (entity) {
@@ -715,7 +790,7 @@ export function enter({ kind = null, subject = null } = {}) {
   if (!vessel) this.publishRadar(null);
   this.signalItems = [];
   this.signalSignatures.clear();
-  this.showBriefPage(0);
+  this.showBriefPage(LOCAL_BRIEF_INDEX);
   this.startBriefRotation();
   const trackHeading = formatHeadingReadout(info.track ?? 0);
   if (satellite) {
@@ -801,6 +876,8 @@ export function exit({ restoreTracking = true } = {}) {
   this.vesselWaterline = null;
   this.vesselFix = null;
   this.subjectId = null;
+  this.bridgeVisits = [];
+  this.bridgeNextId = null;
   this.services.releaseContinuousRender('cockpit');
   this.trackedEntity = null;
   this.trackedFollow = null;
@@ -829,6 +906,8 @@ export function exit({ restoreTracking = true } = {}) {
   this.onExited?.();
   this.publishUtilityLayout(null);
   this.presence.active = false;
+  this.presence.context = false;
+  this.civilianContext = null;
   this.presence.subjectKind = null;
   this.presence.subjectGeneric = false;
   this.presence.subjectLabels = null;

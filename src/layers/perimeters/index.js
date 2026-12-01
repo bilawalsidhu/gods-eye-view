@@ -142,6 +142,7 @@ export function createFirePerimetersLayer({
   inciwebSource = null,
   inciwebPublications = null,
   openExternal = null,
+  openContextCard = null,
 } = {}) {
   if (typeof source?.getSnapshot !== 'function')
     throw new TypeError('Fire perimeters require a snapshot source');
@@ -402,6 +403,7 @@ export function createFirePerimetersLayer({
         _linkFailures.clear();
         _selectedId = incidentId;
         publishSelectedCard();
+        openContextCard?.({ layerId: layer.id, id: incidentId });
         return;
       }
       // A pick that belongs to a sibling layer (e.g. an aircraft) is not

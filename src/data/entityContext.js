@@ -1954,6 +1954,7 @@ export function nearbyForLayer(
     excludeKey = '',
     breakdown = false,
     overheadRange = false,
+    groundDistance = null,
     closestFallback = false,
     beyond = 0,
     shownLayerName,
@@ -1993,17 +1994,22 @@ export function nearbyForLayer(
         continue;
       if (!source && matchRecord && !recordMatches(point, needle, '', layerId))
         continue;
-      const { at, km } = source
-        ? { at: point, km: distanceKm(here, point) }
-        : pointFallback
-          ? {
-              at: recordPosition(point),
-              km: distanceKm(here, recordPosition(point)),
-            }
-          : nearestPart(here, point, {
-              radiusKm,
-              refineKm: cutoffKm(best, keep),
-            });
+      const { at, km } = groundDistance
+        ? {
+            at: recordPosition(point),
+            km: groundDistance(recordPosition(point)),
+          }
+        : source
+          ? { at: point, km: distanceKm(here, point) }
+          : pointFallback
+            ? {
+                at: recordPosition(point),
+                km: distanceKm(here, recordPosition(point)),
+              }
+            : nearestPart(here, point, {
+                radiusKm,
+                refineKm: cutoffKm(best, keep),
+              });
       const within = km <= radiusKm;
       if (!within && (!reach || !at || !Number.isFinite(km))) continue;
       if (excludeKey || matchRecord || classified) {
@@ -2615,6 +2621,8 @@ export function viewSummaryForLayer(
     const hasPointReader = typeof source?.recordForPoint === 'function';
     const best = [];
     const nearbyBest = [];
+    const overheadBest = [];
+    const overheadKeys = new Set();
     let nearbyCount = 0;
     const nearbyPopulation = dual && inspector.collectPopulation ? [] : null;
     const population = inspector?.collectPopulation ? [] : null;
@@ -2636,7 +2644,8 @@ export function viewSummaryForLayer(
       !classified &&
       !population &&
       !matchRecord &&
-      !aircraft;
+      !aircraft &&
+      !inspector.overhead;
     if (fastRadius) {
       const { x, y, z } = radiusVector;
       let cutoff = keep > 0 ? -Infinity : Infinity;
@@ -2665,6 +2674,24 @@ export function viewSummaryForLayer(
         )
       )
         continue;
+      const overhead = inspector?.overhead;
+      if (overhead && at && point.onGround === false) {
+        const km = overhead.distance(at);
+        if (km <= overhead.radius) {
+          const record = hasPointReader
+            ? source.recordForPoint(point, false)
+            : point;
+          const key = recordKey(layerId, record);
+          if (
+            !overhead.aircraft ||
+            overhead.aircraft(at, point.altitudeM, overhead.previous.has(key))
+          ) {
+            overheadKeys.add(key);
+            keepBest(overheadBest, keep, -km, point, at);
+            continue;
+          }
+        }
+      }
       let score = -Infinity;
       if (useRadius && !fastRadius) {
         if (indexed || inspector.isPoint(point)) {
@@ -2797,6 +2824,16 @@ export function viewSummaryForLayer(
         for (const at of cell) {
           const point = at.point;
           if (!inspector.isPoint(point)) continue;
+          if (
+            overheadKeys.size &&
+            overheadKeys.has(
+              recordKey(
+                layerId,
+                hasPointReader ? source.recordForPoint(point, false) : point,
+              ),
+            )
+          )
+            continue;
           // In range already: listed above the divider.
           if (
             dual
@@ -2849,8 +2886,18 @@ export function viewSummaryForLayer(
     if (classified && (closest || nearestOnly))
       for (const { point } of closest ? outside : best)
         classified.push(read(point));
+    const overheadGroup = inspector?.overhead
+      ? {
+          count: overheadKeys.size,
+          items: overheadBest.map(({ point, at, score }) =>
+            spatialRow(layerId, name, read(point), at, -score),
+          ),
+          keys: overheadKeys,
+        }
+      : null;
     const viewGroup = {
       layerId,
+      ...(overheadGroup && { overhead: overheadGroup }),
       layerName: name,
       icon: kind.icon,
       count: closest ? outside.length : truncated ? best.length : count,
@@ -2910,6 +2957,7 @@ export function viewSummaryForLayer(
       layerName: name,
       icon: kind.icon,
       scope: 'nearby',
+      ...(overheadGroup && { overhead: overheadGroup }),
       count: nearbyCount,
       items: nearbyBest.map(({ point, at, score }) =>
         spatialRow(

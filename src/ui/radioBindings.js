@@ -99,7 +99,9 @@ export function bindRadioControls() {
         : t('No station available'),
     });
     if (syncStatic)
-      this.radio.previewTuningStation(station?.id || null, { rotate });
+      this.radio.previewTuningStation(station?.id || null, {
+        rotate: rotate && !this.actions.isCockpitActive?.(),
+      });
     return station;
   };
   const setTunerDirectory = (pool) => {
@@ -252,7 +254,7 @@ export function bindRadioControls() {
     // Silent unless a stream is active; an active stream follows the selection.
     const { audioState } = this.radio.getUIState();
     const cycled = this.radio.cycleStation(direction, {
-      rotate,
+      rotate: rotate && !this.actions.isCockpitActive?.(),
       stationIds: pool.map((station) => station.id),
       autoplay: ['loading', 'buffering', 'playing'].includes(audioState),
       origin: 'user',

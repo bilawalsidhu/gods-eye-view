@@ -12,6 +12,7 @@ import {
   updateContext,
 } from './cockpitContext.js';
 import { fromDegrees } from '../geo/index.js';
+import { navigateContext } from './cockpitTrackingController.js';
 import { createContextState } from './cockpitContextState.js';
 import {
   dropCockpitSignal,
@@ -279,15 +280,150 @@ test('a lost contact holds its readout behind the CONTACT LOST cue', async (t) =
   assert.equal(layouts.length, 2);
 });
 
-test('without a snapshot the card stands by, hidden', async (t) => {
-  const { $, owner, signals } = fixture(t, snapshot());
-  updateContext.call(owner, INFO, 0);
-  owner.snapshot = null;
+test('an ordinary flight keeps the Contact card in standby without a snapshot', async (t) => {
+  const { $, text, owner, layouts } = fixture(t);
   updateContext.call(owner, INFO, 0);
   await nextTick();
-  assert.equal($('#cockpit-context').hidden, true);
-  assert.equal(owner.presence.context, false);
-  assert.equal(signals.at(-1)[2], 'CONTEXT STANDBY');
+  assert.equal($('#cockpit-context').hidden, false);
+  assert.equal($('#cockpit-context').dataset.state, 'standby');
+  assert.equal($('#cockpit-context-next').disabled, true);
+
+  owner.snapshot = snapshot();
+  updateContext.call(owner, INFO, 0);
+  syncWeatherToggle.call(owner, true);
+  await nextTick();
+  assert.equal($('#cockpit-context').dataset.state, 'uncertain');
+  assert.equal($('#cockpit-context-next').disabled, false);
+
+  owner.snapshot = null;
+  updateContext.call(owner, INFO, 0);
+  updateContext.call(owner, INFO, 0);
+  await nextTick();
+  assert.equal($('#cockpit-context').hidden, false);
+  assert.equal($('#cockpit-context').dataset.state, 'standby');
+  assert.equal($('#cockpit-context-next').disabled, true);
+  assert.equal($('#cockpit-context-previous').disabled, true);
+  assert.equal($('[data-context-cohort="flights"]'), null);
+  assert.equal(
+    $('#cockpit-weather-toggle').getAttribute('aria-pressed'),
+    'true',
+  );
+  assert.equal(layouts.length, 3);
+});
+
+test('the military cockpit keeps its Contact card when the context snapshot is unavailable', async (t) => {
+  const { $, owner } = fixture(t);
+  const info = { ...INFO, layerId: 'military', icao24: 'm1' };
+  updateContext.call(owner, info, 0);
+  await nextTick();
+  assert.equal($('#cockpit-context').hidden, false);
+  assert.equal($('#cockpit-context').dataset.state, 'contact-standby');
+  assert.equal(
+    $('#cockpit-context-subject').textContent,
+    'Contact data unavailable',
+  );
+  assert.equal($('#cockpit-context-next').style.display, 'none');
+  assert.equal($('#cockpit-context-previous').style.display, 'none');
+  assert.equal($('[data-context-cohort="military"]'), null);
+  assert.ok($('#cockpit-weather-toggle'));
+
+  const next = $('#cockpit-context-next');
+  owner.snapshot = snapshot();
+  updateContext.call(owner, info, 0);
+  await nextTick();
+  assert.equal($('#cockpit-context-next'), next);
+  assert.equal(next.style.display, '');
+  assert.equal(next.disabled, false);
+});
+
+test('Nearby airline rows drive explicit Next and Previous and a Live Signals summary', async (t) => {
+  const { $, text, owner, signals } = fixture(t);
+  let enabled = true;
+  let info = INFO;
+  let neighborAvailable = true;
+  owner.active = true;
+  owner.subjectKind = 'aircraft';
+  owner.readAircraftInfo = () => info;
+  owner._adoptTrackedEntity = () => true;
+  owner.services.isLayerEnabled = (id) => id === 'flights' && enabled;
+  const other = { icao24: 'other', callsign: 'DAL120', distance: 12_000 };
+  const original = {
+    icao24: INFO.icao24,
+    callsign: 'UAL140',
+    distance: 12_000,
+  };
+  const farther = { icao24: 'farther', callsign: 'DAL250', distance: 253_000 };
+  const furthest = {
+    icao24: 'furthest',
+    callsign: 'DAL260',
+    distance: 400_000,
+  };
+  const getNearby = t.mock.fn((_position, range) => [
+    original,
+    ...(neighborAvailable ? [other] : []),
+    ...(range === Infinity ? [farther, furthest] : []),
+  ]);
+  const trackById = t.mock.fn((id) => {
+    info = { ...INFO, icao24: id };
+    return true;
+  });
+  owner.services.flightsLayer = { getNearby, trackById };
+  updateContext.call(owner, info, 0);
+  updateContext.call(owner, info, 0);
+  await nextTick();
+  assert.equal(getNearby.mock.callCount(), 2);
+  assert.equal(getNearby.mock.calls[0].arguments[3].passengerOnly, true);
+  assert.equal($('[data-context-cohort="military"]'), null);
+  assert.equal($('#cockpit-context-uncertainty'), null);
+  assert.match(text('.cockpit-context-airlines'), /DAL120\s*12/);
+  assert.match(
+    text('.cockpit-context-airlines'),
+    /Beyond 250 km\s*DAL250\s*253\s*KM\s*DAL260/,
+  );
+  assert.ok(
+    signals.some(
+      ([key, , title]) =>
+        key === 'civilian-nearby' && title === 'Airline flights',
+    ),
+  );
+  assert.equal($('#cockpit-context-next').disabled, false);
+  assert.equal(navigateContext.call(owner, 1), false);
+  const row = $('.cockpit-context-airlines button');
+  assert.equal(row.dataset.cockpitFlightId, 'other');
+  const pickRow = () =>
+    navigateContext.call(owner, 1, {
+      origin: 'user',
+      flightId: row.dataset.cockpitFlightId,
+    });
+  neighborAvailable = false;
+  assert.equal(pickRow(), false);
+  assert.equal(navigateContext.call(owner, 1, { origin: 'user' }), false);
+  assert.equal(trackById.mock.callCount(), 0);
+
+  neighborAvailable = true;
+  assert.equal(
+    navigateContext.call(owner, 1, { origin: 'user', flightId: 'not-listed' }),
+    false,
+  );
+  assert.equal(
+    navigateContext.call(owner, 1, { origin: 'user', flightId: 'farther' }),
+    true,
+  );
+  updateContext.call(owner, info, 0);
+  await nextTick();
+  assert.equal($('#cockpit-context-previous').disabled, false);
+  assert.equal(navigateContext.call(owner, -1, { origin: 'user' }), true);
+  assert.deepEqual(
+    trackById.mock.calls.map(({ arguments: args }) => args[0]),
+    ['farther', INFO.icao24],
+  );
+
+  enabled = false;
+  updateContext.call(owner, info, 0);
+  await nextTick();
+  assert.equal($('#cockpit-context').dataset.state, 'standby');
+  assert.equal($('.cockpit-context-airlines li'), null);
+  assert.equal($('#cockpit-context-next').disabled, true);
 });
 
 test('a feed that is off makes the card and Live Signals say the picture is partial', async (t) => {

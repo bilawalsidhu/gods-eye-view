@@ -27,6 +27,7 @@ import {
   cockpitUnitCase,
   compassPointLabel,
   formatCockpitCoordinate,
+  formatCockpitDistance,
 } from './cockpitPresentation.js';
 import { createVisionState } from './cockpitInstrumentState.js';
 import { unitLabel } from './unitLabels.js';
@@ -483,12 +484,15 @@ function updateVesselHud(info, nowMs, forceContext) {
     this.maybeRefreshRegionalBrief(info);
     this.updateRadar(info);
     this.showContextCard(false);
-    this.pushCockpitSignal(
-      'context-status',
-      'info',
-      t('CONTACT NAVIGATION OFF'),
-      t('THE BRIDGE STAYS WITH THE SELECTED VESSEL'),
-    );
+    if (this.bridgeNextId || this.bridgeVisits?.length)
+      this.dropCockpitSignal?.('context-status');
+    else
+      this.pushCockpitSignal(
+        'context-status',
+        'info',
+        t('CONTACT NAVIGATION OFF'),
+        t('THE BRIDGE STAYS WITH THE SELECTED VESSEL'),
+      );
   }
 }
 
@@ -503,15 +507,17 @@ function updateVesselHud(info, nowMs, forceContext) {
 export function updateRadar(info) {
   const layer = this.services.aisLiveVesselsLayer;
   if (!info || typeof layer?.getRadarContacts !== 'function') {
+    this.bridgeNextId = null;
     this.publishRadar(null);
     return;
   }
   const rangeNm = radarRangeNm(this.radarRangeNm);
+  const rangeM = radarRangeM(rangeNm);
   const own = this.vesselFix ?? info;
   const contacts = layer.getRadarContacts(
     own.latitude,
     own.longitude,
-    radarRangeM(rangeNm),
+    rangeM,
     RADAR_MAX_CONTACTS,
   );
   const picture = radarPicture(
@@ -524,8 +530,33 @@ export function updateRadar(info) {
     contacts,
     rangeNm,
   );
+  const remaining = 3 - picture.contacts.length;
+  const next =
+    layer.getRadarContacts(own.latitude, own.longitude, Infinity, 1, {
+      civilianNavigation: true,
+      excludeIds: this.bridgeVisits ?? [],
+    })[0] ?? null;
+  this.bridgeNextId = next?.id ?? null;
+  const beyond =
+    remaining > 0
+      ? layer
+          .getRadarContacts(own.latitude, own.longitude, rangeM, remaining, {
+            civilianBeyondRange: true,
+          })
+          .map(({ id, name, distanceM, stale }) => ({
+            id,
+            name,
+            distance: formatCockpitDistance(distanceM),
+            stale,
+          }))
+      : [];
   this.publishRadar({
     ...picture,
+    beyond,
+    navigation: {
+      previous: (this.bridgeVisits?.length ?? 0) > 0,
+      next: next?.name || next?.id || null,
+    },
     // A plural, as the ring spacing is: ru «3 МОР. МИЛИ», «12 МОР. МИЛЬ».
     rangeLabel: tn(rangeNm, '{range} NM', '{range} NM', {
       range: formatNumber(rangeNm),

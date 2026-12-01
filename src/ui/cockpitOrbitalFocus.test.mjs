@@ -258,6 +258,9 @@ function satellitesLayer(viewer) {
     remove(id) {
       positions.delete(Number(id));
     },
+    add(id, satellite) {
+      positions.set(id, satellite);
+    },
     // As the layer's: tracking hands the camera to Cesium's follow.
     trackById(noradId) {
       const id = Number(noradId);
@@ -1034,6 +1037,29 @@ test('RETURN to a satellite that left the catalogue offers the one before it', a
   );
   satelliteRow(scene, 25544).click();
   assert.equal(cockpit.subjectId, 25544);
+});
+
+test('orbital navigation reaches a fourth satellite beyond the visible signal rows', async (t) => {
+  const scene = await inOrbit(t);
+  const { cockpit, satellites, store } = scene;
+  satellites.add(99900, {
+    name: 'Farther satellite',
+    lat: 40,
+    lon: -88,
+    alt: 620_000,
+    cls: 'imaging',
+  });
+  await refreshRows(scene);
+  for (const id of [49260, 40697, 99900]) {
+    assert.equal(store.orbital.navigation.next?.id, id);
+    if (id === 99900) assert.equal(satelliteRow(scene, id), null);
+    assert.equal(cockpit.rideOrbitalSatellite(id), true);
+    run(scene, Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 15, { drift: 0 });
+    await refreshRows(scene);
+  }
+  assert.equal(store.orbital.navigation.next, null);
+  assert.equal(store.orbital.navigation.previous?.id, 40697);
+  assert.equal(cockpit.rideOrbitalSatellite(40697), true);
 });
 
 test('with Installations off no site is offered, by row, list or click', async (t) => {

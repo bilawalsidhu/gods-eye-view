@@ -551,6 +551,7 @@ function publishOrbitalView(info, transition = IDLE_TRANSITION) {
   const card = mount !== null ? (state.mountCard ?? null) : null;
   this.publishOrbital({
     name: card ? card.name : info.name,
+    navigation: state.navigation ?? null,
     mount,
     facts: card ? card.facts.map((fact) => t(fact)) : null,
     // How many views the station offers: the arrows show with two or more.

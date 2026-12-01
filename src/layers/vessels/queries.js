@@ -7,7 +7,11 @@ import {
   VESSEL_OVERLAY_SOURCE_ID,
   vesselTypeCss,
 } from '../../data/vesselLabels.js';
-import { nonVesselKind, normalizeMmsi } from '../../data/vesselTypes.js';
+import {
+  nonVesselKind,
+  normalizeMmsi,
+  normalizeVesselType,
+} from '../../data/vesselTypes.js';
 import { greatCircleMeters } from '../../geoDistance.js';
 import {
   AIS_DEGRADED_STATUSES,
@@ -37,6 +41,25 @@ function localizeFeedLabel(raw) {
 
 const UUID_KEY =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const CIVILIAN_CATALOGUE_TYPES = new Set([
+  'CARGO',
+  'TANKER',
+  'PASSENGER',
+  'FISHING',
+  'SAILING',
+  'PLEASURE',
+]);
+
+function civilianCatalogueVessel(record) {
+  return Boolean(
+    record &&
+    !nonVesselKind(record) &&
+    CIVILIAN_CATALOGUE_TYPES.has(
+      normalizeVesselType(record.type).toUpperCase(),
+    ),
+  );
+}
 
 export function createQueries({
   vesselState,
@@ -478,34 +501,81 @@ export function createQueries({
      * @param {number} lon Longitude of the centre, degrees.
      * @param {number} rangeM Max distance in metres.
      * @param {number} [maxCount=60] Maximum entries to return.
+     * @param {{civilianBeyondRange?: boolean, civilianNavigation?: boolean, excludeIds?: string[]}} [options]
+     * A civilian bridge can list beyond the scope or navigate the loaded catalogue.
      * @returns {Array<{ id: string, name: string, latitude: number,
      *   longitude: number, course: number|null, heading: number|null,
-     *   type: string, color: string, stale: boolean }>} Empty while the
+     *   type: string, color: string, stale: boolean, distanceM?: number }>} Empty while the
      *   layer is off. A ship with no id has an `unkeyed:` id.
      */
-    getRadarContacts(lat, lon, rangeM, maxCount = 60) {
+    getRadarContacts(
+      lat,
+      lon,
+      rangeM,
+      maxCount = 60,
+      {
+        civilianBeyondRange = false,
+        civilianNavigation = false,
+        excludeIds = [],
+      } = {},
+    ) {
       const records = state.records.all;
       if (!state.feed.enabled || !Array.isArray(records) || !records.length)
         return [];
-      if (!Number.isFinite(rangeM) || rangeM <= 0) return [];
+      if (
+        rangeM <= 0 ||
+        (!Number.isFinite(rangeM) &&
+          !(civilianNavigation && rangeM === Infinity))
+      )
+        return [];
       const cap =
         Number.isFinite(maxCount) && maxCount > 0 ? Math.floor(maxCount) : 60;
+      if (cap < 1) return [];
       const center = { lat, lon };
       const subject = state.cockpitSubjectId;
+      const civilianOnly = civilianBeyondRange || civilianNavigation;
+      if (
+        civilianOnly &&
+        (!subject || !civilianCatalogueVessel(recordFor(subject)))
+      )
+        return [];
 
+      const excluded = new Set(excludeIds);
       const entries = [];
       records.forEach((record, index) => {
         if (subject && String(record.id) === subject) return;
         if (!shown(record)) return;
+        if (civilianOnly && !civilianCatalogueVessel(record)) return;
+        if (
+          civilianNavigation &&
+          (!record.id ||
+            excluded.has(String(record.id)) ||
+            record.missedRefreshes > 0 ||
+            groundPending(record))
+        )
+          return;
         const distanceM = greatCircleMeters(center, {
           lat: record.lat,
           lon: record.lon,
         });
-        if (!(distanceM <= rangeM)) return;
+        if (
+          !Number.isFinite(distanceM) ||
+          (civilianBeyondRange ? distanceM <= rangeM : distanceM > rangeM)
+        )
+          return;
+        if (civilianOnly) {
+          if (entries.length === cap && distanceM >= entries[cap - 1].distanceM)
+            return;
+          let at = entries.length;
+          while (at > 0 && distanceM < entries[at - 1].distanceM) at -= 1;
+          entries.splice(at, 0, { record, index, distanceM });
+          if (entries.length > cap) entries.pop();
+          return;
+        }
         entries.push({ record, index, distanceM });
       });
-      entries.sort((a, b) => a.distanceM - b.distanceM);
-      return entries.slice(0, cap).map(({ record, index }) => ({
+      if (!civilianOnly) entries.sort((a, b) => a.distanceM - b.distanceM);
+      return entries.slice(0, cap).map(({ record, index, distanceM }) => ({
         // A ship with no id still needs a key of its own on the scope.
         id: record.id ? String(record.id) : `unkeyed:${index}`,
         name: String(record.name || record.mmsi || ''),
@@ -516,7 +586,27 @@ export function createQueries({
         type: String(record.type || ''),
         color: radarColor(record),
         stale: (record.missedRefreshes || 0) > 0,
+        ...(civilianBeyondRange && { distanceM }),
       }));
+    },
+
+    /** Select an eligible civilian vessel without letting the map take over the bridge camera. */
+    selectBridgeVessel(id) {
+      const subject = state.cockpitSubjectId;
+      const target = recordFor(String(id));
+      if (
+        !state.feed.enabled ||
+        !subject ||
+        String(target?.id) === subject ||
+        !civilianCatalogueVessel(recordFor(subject)) ||
+        !civilianCatalogueVessel(target) ||
+        target.missedRefreshes > 0 ||
+        !shown(target) ||
+        groundPending(target)
+      )
+        return false;
+      components.selection.selectVessel(target);
+      return true;
     },
 
     /**

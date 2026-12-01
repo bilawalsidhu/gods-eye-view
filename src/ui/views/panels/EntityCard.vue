@@ -226,7 +226,7 @@ const orbitTiles = computed(() => {
   if (!Number.isFinite(orbit?.inclinationDeg)) return [];
   return [{ field: 'inclination', label: t('Inclination'), number: `${formatNumber(orbit.inclinationDeg, { maximumFractionDigits: 1 })}°`, unit: '' }];
 });
-const swath = computed(() => (card.value?.kind === 'satellite' ? satelliteSwath(satellite.value, card.value.altitudeM) : null));
+const swathKm = computed(() => satelliteSwath(satellite.value));
 const OBJECT_TYPES = { PAY: () => t('Payload'), 'R/B': () => t('Rocket body'), DEB: () => t('Debris') };
 const OPS_STATUS = {
   '+': () => t('Operational'),
@@ -653,7 +653,7 @@ watch(
   <Transition name="entity-card">
     <section v-if="card" ref="cardRoot" id="entity-card" class="entity-card" :aria-label="t('Selected on the map')" :data-layer="card.layerId" :data-kind="card.kind">
       <!-- The hero leads: what the item looks like, then what it does. -->
-      <EntityPreview :card="card" :title="shownTitle" :swath-km="swath?.km ?? null" :position-withheld="locationWithheld">
+      <EntityPreview :card="card" :title="shownTitle" :swath-km="swathKm" :position-withheld="locationWithheld">
         <template #placeholder>
           <div class="entity-hero__placeholder" :class="{ 'entity-hero__placeholder--bare': !tiles.length }">
             <UiIcon class="entity-hero__glyph" :name="card.icon" :size="null" />
@@ -775,7 +775,7 @@ watch(
 
           <ItemCharts :active="!contextNeedle" :key="`charts:${card.key}`" :card="card" :tick="tick" />
 
-          <!-- Nearby, on every card; a satellite lists what is inside its swath. -->
+          <!-- Satellite cards use the imaging swath when known, or the Nearby radius. -->
           <SpotConditions
             v-if="!locationWithheld && Number.isFinite(card.lat) && Number.isFinite(card.lon) && !(isPlace && fromPin)"
             :key="card.key"
@@ -785,7 +785,7 @@ watch(
             :own-layer="card.layerId"
             :embedded="embedded"
             :approximate="approximatePosition(card)"
-            :swath-km="swath?.km ?? null"
+            :swath-km="swathKm"
             :settle-km="card.moving ? 25 : 1"
           />
 

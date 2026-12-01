@@ -328,6 +328,7 @@ let _enableTime = 0;
 let _charWidth = 0;
 /** @type {boolean} Whether Cockpit view currently owns the viewport. */
 let _cockpitActive = false;
+let _orbitalActive = false;
 /** @type {((event: CustomEvent) => void)|null} */
 let _cockpitModeListener = null;
 
@@ -375,6 +376,7 @@ export function initDetection(viewer, layers, onModeChange) {
   _hostSurface = _hostLane.surface;
   _cockpitModeListener = (event) => {
     _cockpitActive = event?.detail?.active === true;
+    _orbitalActive = _cockpitActive && event.detail.layerId === 'satellites';
     _hostLane?.requestPaint();
   };
   if (typeof window !== 'undefined') {
@@ -411,6 +413,7 @@ export function destroyDetection() {
   }
   _cockpitModeListener = null;
   _cockpitActive = false;
+  _orbitalActive = false;
   _debugBanner = false;
   if (_hostSurface) _hostSurface.style.display = 'none';
   _hostLane?.unregister?.();
@@ -1425,7 +1428,7 @@ function _drawOverlay(frame) {
     const keyholeAlpha = keyholeLabelAlphaFromGeometry(sx, sy, keyhole);
     // Something the scene drew in front of a depth-tested contact hides its
     // bracket and callout too, on every frame, not only on solves.
-    if (obj.depthTested === true) {
+    if (obj.depthTested === true || _orbitalActive) {
       const testedLayerId = obj._layerId || 'unknown';
       const testedSourceId = obj.sourceId ?? obj.id ?? i;
       const hidden = _surfaceOcclusion.isHidden(

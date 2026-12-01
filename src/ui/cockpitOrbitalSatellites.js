@@ -42,21 +42,36 @@ function visits(controller) {
  * (not the camera, which may still be hopping to it).
  * @returns {Array<object>} As the layer's `getNearestPositions`.
  */
-export function orbitalNearbySatellites() {
+export function orbitalNearbySatellites(
+  maxCount = ORBITAL_SATELLITES_MAX,
+  excludeIds = [this.subjectId],
+) {
   const layer = this.services?.satellitesLayer;
   if (typeof layer?.getNearestPositions !== 'function') return [];
   try {
     const from = layer.getCockpitPosition?.();
     if (!from) return [];
     return (
-      layer.getNearestPositions(from, ORBITAL_SATELLITES_MAX, {
-        excludeIds: [this.subjectId],
+      layer.getNearestPositions(from, maxCount, {
+        excludeIds,
         excludeClasses: ['debris'],
       }) || []
     );
   } catch {
     return [];
   }
+}
+
+/** Find the closest eligible satellite that this forward path has not visited. */
+export function nextOrbitalSatellite() {
+  if (!inOrbit(this) || this.orbital.hop || this.orbital.awaitingFrame)
+    return null;
+  return (
+    orbitalNearbySatellites.call(this, 1, [
+      ...visits(this),
+      this.subjectId,
+    ])[0] ?? null
+  );
 }
 
 /**
@@ -137,6 +152,7 @@ export function switchOrbitalSatellite(noradId) {
   // The rows measure from the camera's frame, still the old satellite's:
   // until the camera is on the new one, they list no sites or satellites.
   state.awaitingFrame = true;
+  state.navigation = null;
   state.previousUp = null;
   state.place = undefined;
   state.placeTracker?.reset?.();

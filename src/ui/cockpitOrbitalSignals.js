@@ -18,6 +18,7 @@ import {
 import { formatCockpitDistance } from './cockpitPresentation.js';
 import { orbitalSitesInReach } from './cockpitOrbitalFocus.js';
 import {
+  nextOrbitalSatellite,
   orbitalNearbySatellites,
   previousOrbitalSatellite,
 } from './cockpitOrbitalSatellites.js';
@@ -152,7 +153,7 @@ function siteRows(info, { settled = true } = {}) {
 }
 
 /** The satellite rows: RETURN to the one before, then the nearest. */
-function satelliteRows(info) {
+function satelliteRows(info, nearby) {
   const state = this.orbital;
   state.satelliteNames ??= new Map();
   state.satelliteNames.set(String(info.noradId), info.name);
@@ -172,16 +173,12 @@ function satelliteRows(info) {
       },
     });
   }
-  // Measured only once the camera is on the ridden satellite.
-  const measured = !state.hop && !state.awaitingFrame;
-  const nearby = measured
-    ? stickyOrder(
-        orbitalNearbySatellites.call(this),
-        (satellite) => String(satellite.id),
-        shownIds(this, 'satellites', 'satellite:'),
-      )
-    : [];
-  for (const satellite of nearby) {
+  const ordered = stickyOrder(
+    nearby,
+    (satellite) => String(satellite.id),
+    shownIds(this, 'satellites', 'satellite:'),
+  );
+  for (const satellite of ordered) {
     if (back !== null && String(satellite.id) === String(back)) continue;
     const name = String(satellite.label ?? satellite.id);
     state.satelliteNames.set(String(satellite.id), name);
@@ -222,7 +219,27 @@ export function refreshOrbitalSignals() {
   // satellite's yet: the site rows wait for it (the status row does not).
   const settled = !this.orbital.hop && !this.orbital.awaitingFrame;
   const sites = siteRows.call(this, info, { settled });
-  const satellites = satelliteRows.call(this, info);
+  const nearby = settled ? orbitalNearbySatellites.call(this) : [];
+  const satellites = satelliteRows.call(this, info, nearby);
+  const previousId = previousOrbitalSatellite.call(this);
+  const next = nextOrbitalSatellite.call(this);
+  this.orbital.navigation = {
+    previous:
+      previousId === null
+        ? null
+        : {
+            id: previousId,
+            label:
+              this.orbital.satelliteNames.get(String(previousId)) ??
+              String(previousId),
+          },
+    next: next ? { id: next.id, label: next.label } : null,
+    closest: nearby.slice(0, 3).map(({ id, label, distanceM }) => ({
+      id,
+      label,
+      distance: formatCockpitDistance(distanceM),
+    })),
+  };
   const free = SIGNAL_ROWS - rows.length;
   rows.push(...sites.slice(0, Math.max(SITE_ROWS, free - satellites.length)));
   rows.push(...satellites.slice(0, SIGNAL_ROWS - rows.length));

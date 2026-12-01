@@ -27,6 +27,11 @@ import { emergencyBroadcastPhrase } from '../../data/aircraftEmergency.js';
 import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 
+// Public passenger-airline designators. A generic flight callsign or a
+// negative match in the military registry is not civilian identification.
+const PASSENGER_AIRLINE =
+  /^(?:AAL|AAY|ACA|AFR|ANA|ASA|AXB|BAW|CPA|DAL|DLH|EIN|EZY|FIN|IBE|IGO|JAL|JBU|KLM|QFA|SAS|SIA|SKW|SWA|THY|UAE|UAL)\d[A-Z0-9]*$/;
+
 /** The feed query around the camera's ground point, or {} with none. */
 export function flightQuery(viewer) {
   const pose = viewer ? findCamera(viewer)?.pose() : null;
@@ -667,22 +672,44 @@ export function createQueries({
      * @param {number} [maxCount=50] - Maximum number of results to return.
      * @param {object} [options] Query membership options.
      * @param {boolean} [options.includeHidden=false] Include loaded horizon-hidden aircraft.
+     * @param {boolean} [options.passengerOnly=false] Only eligible public passenger-airline flights.
      * @returns {Array<{id: string, icao24: string, callsign: string|null, position: {x: number, y: number, z: number}, distance: number, aircraftClass: string|null, altitudeM: number|null, velocityMps: number|null, track: number|null}>}
      */
-    getNearby(center, range, maxCount = 50, { includeHidden = false } = {}) {
+    getNearby(
+      center,
+      range,
+      maxCount = 50,
+      { includeHidden = false, passengerOnly = false } = {},
+    ) {
       const icons = flightState._icons;
       if (!center || !icons || !icons.show) return [];
       const occluder = parts.icons._occluder();
       const t = parts.icons._displayMs();
       const scratch = flightState._scratchNearbyPos;
 
-      const limit = analystRecordLimit(maxCount, { fallback: 50, min: 1 });
+      const limit = analystRecordLimit(maxCount, {
+        fallback: passengerOnly ? Infinity : 50,
+        min: 1,
+      });
       const maxRange =
         Number.isFinite(range) && range > 0 ? range : Number.POSITIVE_INFINITY;
 
       const nearby = [];
 
       for (const icao24 of icons.ids()) {
+        const info = flightState.records.data.get(icao24);
+        if (
+          passengerOnly &&
+          (!PASSENGER_AIRLINE.test(
+            String(info?.callsign || '')
+              .trim()
+              .toUpperCase(),
+          ) ||
+            isMilitaryIcao(icao24) ||
+            isTr3b(icao24) ||
+            flightState.records.missingPolls.get(icao24))
+        )
+          continue;
         const isTracked = icao24 === flightState._trackedIcao;
         const trackedPos = isTracked
           ? parts.motion._trackedDisplayCached()
@@ -705,7 +732,6 @@ export function createQueries({
         if (distance > maxRange) continue;
         const pos = trackedPos || clone(drawn);
 
-        const info = flightState.records.data.get(icao24);
         const callsign = info?.callsign?.trim() || null;
         nearby.push({
           // Label. Callers that need identity read `icao24` (Context cohorts do).

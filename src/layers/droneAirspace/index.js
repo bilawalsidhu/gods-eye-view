@@ -59,6 +59,7 @@ export function createDroneAirspaceLayer({
   overlayHost = null,
   inputFor = defaultInputFor,
   picking = null,
+  openContextCard = null,
 } = {}) {
   if (typeof source?.getSnapshot !== 'function')
     throw new TypeError('Drone airspace requires a snapshot source');
@@ -136,6 +137,7 @@ export function createDroneAirspaceLayer({
       if (zoneId) {
         _selectedId = zoneId;
         publishSelectedCard();
+        openContextCard?.({ layerId: layer.id, id: zoneId });
         return;
       }
       if (picked) {

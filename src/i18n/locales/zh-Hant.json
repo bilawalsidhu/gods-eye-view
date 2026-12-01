@@ -1,4 +1,5 @@
 {
+  "At {airport}": "在 {airport}",
   "None nearby": "附近沒有結果",
   "Closest to {item}": "最接近{item}",
   "Within {n} km of {item}": "距{item} {n} 公里以內",
@@ -1804,6 +1805,7 @@
   "light {source}": "開啟 {source}",
   ", or ": "，或",
   "{requirement}, or {offer}": "{requirement}，或{offer}",
+  "Airline flights": "航空公司航班",
   "Live Flights": "實時航班",
   "Military Flights": "軍用航班",
   "Earthquakes (24h)": "地震（24 小時）",
@@ -1976,8 +1978,6 @@
   "selected": "所選",
   "nearest": "最近",
   "{action} {target} radio station": "{action}{target}電臺",
-  "SYNCING": "同步中",
-  "READY": "就緒",
   "station": "電臺",
   " · stale/degraded directory": " · 目錄過期/降級",
   " · degraded directory": " · 目錄降級",
@@ -2614,12 +2614,7 @@
   "DISPLAY": "顯示",
   "Cockpit display options": "座艙顯示選項",
   "RADIO": "電臺",
-  "Cockpit compact Radio controls": "座艙精簡電臺控件",
-  "Previous filtered radio station": "上一個已篩選電臺",
-  "Play selected radio station": "播放所選電臺",
-  "Next filtered radio station": "下一個已篩選電臺",
   "VOLUME": "音量",
-  "Cockpit Radio volume": "座艙電臺音量",
   "ESC EXIT": "ESC 退出",
   "ARROWS LOOK": "方向鍵 環視",
   "HOME RESET": "HOME 復位",
@@ -4405,6 +4400,7 @@
   "Position": "位置",
   "Data source": "數據來源",
   "Inside the swath · {width} wide": "幅寬內 · 寬 {width}",
+  "Outside the swath": "掃描帶之外",
   "Broadcast alerts": "已廣播的警報",
   "Provider": "提供方",
   "Captured": "拍攝日期",
@@ -4622,5 +4618,8 @@
   "Hide {layer} rows": "隱藏 {layer} 的行",
   "Near {item}": "{item} 附近",
   "All airlines and types": "所有航空公司和機型",
-  "Only {codes}": "僅 {codes}"
+  "Only {codes}": "僅 {codes}",
+  "Contact data unavailable": "暫無目標數據",
+  "Closest satellites": "最近的衛星",
+  "Beyond radar range": "超出雷達範圍"
 }

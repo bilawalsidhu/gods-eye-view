@@ -80,7 +80,30 @@ function vesselLayer(record) {
       return true;
     },
     // Like the layer, leaves out the ship whose bridge the Cockpit rides.
-    getRadarContacts(lat, lon, rangeM, maxCount) {
+    getRadarContacts(
+      lat,
+      lon,
+      rangeM,
+      maxCount,
+      {
+        civilianBeyondRange = false,
+        civilianNavigation = false,
+        excludeIds = [],
+      } = {},
+    ) {
+      if (civilianNavigation)
+        return [NEIGHBOUR, record]
+          .filter(({ id }) => id !== subject && !excludeIds.includes(id))
+          .slice(0, maxCount);
+      if (civilianBeyondRange)
+        return [
+          {
+            id: 'outside-scope',
+            name: 'Far ferry',
+            distanceM: 20_000,
+            stale: true,
+          },
+        ];
       radarQueries.push({ lat, lon, rangeM, maxCount });
       const own = {
         ...NEIGHBOUR,
@@ -89,6 +112,17 @@ function vesselLayer(record) {
         longitude: record.lon,
       };
       return [own, NEIGHBOUR].filter((contact) => contact.id !== subject);
+    },
+    selectBridgeVessel(id) {
+      if (id === record.id) selected = record;
+      else if (id === NEIGHBOUR.id)
+        selected = {
+          ...NEIGHBOUR,
+          lat: NEIGHBOUR.latitude,
+          lon: NEIGHBOUR.longitude,
+        };
+      else return false;
+      return true;
     },
     focusSelectedVessel() {
       calls.push(['focus']);
@@ -417,6 +451,27 @@ test('exiting the bridge releases the vessel and returns to its map view', async
   assert.match($('#map-view-switch').textContent, /EXIT COCKPIT/);
 });
 
+test('bridge radar controls ride the closest vessel and return without leaving the cockpit', async (t) => {
+  const { $, cockpit, store } = fixture(t);
+  cockpit.enter();
+  await settle();
+  const next = $('#cockpit-radar button[aria-label="Next"]');
+  const previous = $('#cockpit-radar button[aria-label="Previous"]');
+  assert.equal(previous.disabled, true);
+  assert.equal(next.disabled, false);
+  next.click();
+  await settle();
+  assert.equal(cockpit.subjectId, NEIGHBOUR.id);
+  assert.equal(cockpit.active, true);
+  assert.equal(previous.disabled, false);
+  assert.equal(next.disabled, true);
+  assert.ok(!store.radar.contacts.some(({ id }) => id === NEIGHBOUR.id));
+  previous.click();
+  await settle();
+  assert.equal(cockpit.subjectId, RECORD.id);
+  assert.equal(previous.disabled, true);
+});
+
 test('the bridge radar shows nearby ships without its own and steps its range', async (t) => {
   const { $, cockpit, vessels, store } = fixture(t);
   assert.equal(store.radar, null, 'no radar before the bridge');
@@ -444,6 +499,11 @@ test('the bridge radar shows nearby ships without its own and steps its range', 
   assert.equal($('#cockpit-radar-range').textContent.trim(), '3 NM');
   assert.equal($('.cockpit-radar-count').textContent.trim(), '1 CONTACT');
   assert.equal(document.querySelectorAll('.cockpit-radar-contact').length, 1);
+  assert.match(
+    $('.cockpit-radar-beyond').textContent,
+    /Beyond radar range.*Far ferry.*Stale.*20\s*KM/s,
+  );
+  assert.equal(store.radar.beyond.length, 1);
 
   $('#cockpit-radar-range').click();
   await settle();

@@ -196,7 +196,7 @@ test('a place found by search opens its card: close-up map on top, place line, w
   assert.deepEqual(tiles, ['weather', 'daylight']);
   assert.match($('.place-details__tiles').textContent, /18 °C/);
   assert.equal(
-    $('.place-details__open'),
+    $('.view-context__suggest-open'),
     null,
     'no suggestions without mounted filter controls',
   );
@@ -207,12 +207,12 @@ test('a place found by search opens its card: close-up map on top, place line, w
   await nextTick();
   // Suggested here: global layers that are off, never Cameras (no declared coverage).
   assert.deepEqual(
-    [...document.querySelectorAll('.place-details__chip')].map((chip) =>
+    [...document.querySelectorAll('.view-context__suggest-item')].map((chip) =>
       chip.textContent.trim(),
     ),
     ['Live Flights', 'Satellites'],
   );
-  $('.place-details__open').click();
+  $('.view-context__suggest-open').click();
   assert.deepEqual(presented.selection.value.picked, ['flights', 'satellites']);
   assert.deepEqual(finder.selection.picked, ['flights', 'satellites']);
   assert.ok(

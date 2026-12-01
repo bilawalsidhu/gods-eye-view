@@ -1469,6 +1469,32 @@ function nextFrame(env) {
   env.postRender.raise();
 }
 
+test('during orbital view scene depth also hides ordinary air brackets', () => {
+  const env = installEnvironment();
+  const depth = installDepthScene(env, () => 3_000_000);
+  let changeCockpitMode;
+  window.addEventListener = (type, handler) => {
+    if (type === 'gev:cockpit-mode-changed') changeCockpitMode = handler;
+  };
+  try {
+    initWorldOverlay(env.viewer);
+    initDetection(env.viewer, occlusionLayers(), () => {});
+    setMode('DENSE');
+    settleFrame(env);
+    assert.equal(getDetectionDiagnostics().surfaceTestedCount, 2);
+    changeCockpitMode({ detail: { active: true, layerId: 'satellites' } });
+    for (let i = 0; i < 6; i++) {
+      depth.gl.finishGpu();
+      settleFrame(env);
+    }
+    assert.equal(getDetectionDiagnostics().surfaceTestedCount, 3);
+    assert.equal(getDetectionDiagnostics().surfaceHiddenCount, 2);
+    assert.ok(!getDetectionDiagnostics().labeledKeys.includes('flights:f1'));
+  } finally {
+    env.cleanup();
+  }
+});
+
 test('a depth-tested contact behind drawn geometry loses its bracket and callout, tested on the GPU without anything read back', () => {
   const env = installEnvironment();
   // A roof 3,000 km below the camera: in front of VEH-0001, behind VEH-0002.

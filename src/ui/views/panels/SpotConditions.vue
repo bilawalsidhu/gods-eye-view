@@ -9,10 +9,12 @@ import { CONTEXT_EXEMPT, flightsFeedStatus, inspectorFeedLabel, presentLayerRow,
 import { FIELD_ICONS, fieldReading } from '../../fieldReading.js';
 import { entityKind } from '../../../data/entityContext.js';
 import { greatCircleKm } from '../../../geoDistance.js';
-import { contextRadiusKm, contextRadiusVisible } from '../../contextRadius.js';
+import { isOverheadLayer } from '../../inspectorOverhead.js';
+import { contextRadiusKm, contextRadiusVisible, overheadRangeKm } from '../../contextRadius.js';
 import { contextNeedle, matchesContextSearch } from '../../contextSearch.js';
 import { LIST_BEYOND_ROWS, LIST_ROWS, sayWords, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
 import UiButton from '../../kit/UiButton.vue';
+import { LIST_PAGE_SIZE } from '../../kit/ContextListCard.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import LayerCard from './LayerCard.vue';
 import { inspectorScopeLabel } from '../../inspectorSpatialIndex.js';
@@ -24,8 +26,8 @@ import { focusCardTitle, focusedRow, replacementRow } from '../../cardFocus.js';
 // recent imagery) at the item itself, worded as the Inspector's value tiles.
 // Nearby groups items by enabled layer, the selected item's layer first,
 // and sorts each group by distance. The radius control sits above the list.
-// A satellite's card lists what is inside its swath instead: the ground it
-// sees right now. Natural hazards near the item follow (earthquakes, tropical
+// A satellite groups loaded items inside and outside its swath.
+// Natural hazards near the item follow (earthquakes, tropical
 // storms and wildfire perimeters from their public feeds, also while those
 // layers are off; satellite fire hits only while FIRMS is on), then warnings
 // broadcast by things nearby.
@@ -48,23 +50,29 @@ const props = defineProps({
   settleKm: { type: Number, default: 1 },
 });
 
+const SATELLITE_NEARBY_LAYERS = [
+  'satellites', 'flights', 'bikeshare', 'rail', 'transit', 'air-quality',
+  'earthquakes', 'weather-cyclones', 'fire-perimeters', 'local-firms',
+];
+
 const store = useEntityCardStore();
 const omnibar = useOmnibarStore();
 const shown = inject('contextViewShown', true);
 const scopeOwner = () => unref(shown) && globalThis.document?.visibilityState !== 'hidden';
 const releaseScope = store.setSelectedScopeOwner(scopeOwner);
 onBeforeUnmount(releaseScope);
+const isSatellite = computed(() => props.ownLayer === 'satellites');
 const spatialLayers = computed(() => {
   void tick.value;
   void store.layerRevision;
-  return scopeOwner() && !inSwath.value && !contextNeedle.value && store.view?.center
-    ? store.liveLayers().filter(row => supportsLocalScopes(row.id))
+  return scopeOwner() && !isSatellite.value && !inSwath.value && !contextNeedle.value && store.view?.center
+    ? store.liveLayers().filter(row => supportsLocalScopes(row.id) || (isOverheadLayer(row.id) && row.id !== 'satellites'))
     : [];
 });
 const scopedGroups = computed(() => spatialLayers.value.map(row => {
   const group = store.inspectorGroup(row.id, radiusKm.value, {
-    row, anchor: {lat: props.lat, lon: props.lon}, excludeKey: row.id === props.ownLayer ? props.excludeKey : '',
-    limit: LIST_ROWS, beyond: LIST_BEYOND_ROWS,
+    row, anchor: {lat: props.lat, lon: props.lon, altitudeM: store.card?.altitudeM ?? 0 }, excludeKey: row.id === props.ownLayer ? props.excludeKey : '',
+    limit: LIST_ROWS, beyond: LIST_BEYOND_ROWS, overheadRadius: overheadRangeKm.value,
   });
   return group && { ...group, bar: splitBar(group.breakdown, 1), layerId: row.id, layerName: shownLayerName(row.name, row.id) };
 }).filter(Boolean));
@@ -121,7 +129,7 @@ const fields = computed(() => {
 // The Context search narrows every list below to what holds its text.
 const searching = computed(() => Boolean(contextNeedle.value));
 // Flights answers with its closest aircraft only outside a search or a swath.
-const closestFlights = computed(() => !(searching.value || inSwath.value));
+const closestFlights = computed(() => !(searching.value || isSatellite.value || inSwath.value));
 const shownFields = computed(() =>
   fields.value.filter((field) => matchesContextSearch(field.name, field.value, field.detail)),
 );
@@ -129,17 +137,22 @@ const lists = computed(() => {
   void tick.value;
   void store.layerRevision;
   if (!scopeOwner()) return [];
-  const found = store.nearbyLayers(props.lat, props.lon, {
+  let found = store.nearbyLayers(props.lat, props.lon, {
     radiusKm: radiusKm.value,
     limit: searching.value ? 12 : LIST_ROWS,
-    // Past the radius too, nearest first, so the list never stops at an
-    // empty radius; a swath and a search keep to their own.
-    beyond: searching.value || inSwath.value ? 0 : LIST_BEYOND_ROWS,
+    beyond: searching.value ? 0 : isSatellite.value ? LIST_PAGE_SIZE : LIST_BEYOND_ROWS,
+    beyondLayers: isSatellite.value ? SATELLITE_NEARBY_LAYERS : null,
     excludeKey: props.excludeKey,
     query: contextNeedle.value,
     excludeLayers: ['radio', ...spatialLayers.value.map(row => row.id)],
     closestFlights: closestFlights.value,
   });
+  if (isSatellite.value && !searching.value) {
+    found = found.map((list) => ({
+      ...list,
+      beyond: list.beyond?.slice(0, Math.max(0, LIST_PAGE_SIZE - (list.count ?? 0))),
+    }));
+  }
   if (!props.ownLayer) return found;
   return [...found.filter((list) => list.layerId === props.ownLayer), ...found.filter((list) => list.layerId !== props.ownLayer)];
 });
@@ -155,8 +168,8 @@ const flightsBlock = computed(() => {
   if (!closestFlights.value || !scopeOwner()) return null;
   const row = store.allLayers().find((layer) => layer.id === FLIGHTS && layer.enabled);
   if (!row) return null;
-  const group = lists.value.find((list) => list.layerId === FLIGHTS);
-  if (group?.items.length || group?.beyond?.length) return null;
+  const group = scopedGroups.value.find((list) => list.layerId === FLIGHTS) ?? lists.value.find((list) => list.layerId === FLIGHTS);
+  if (group?.items.length || group?.beyond?.length || group?.overhead?.count) return null;
   const name = shownLayerName(row.name, row.id);
   const { tone, updatedAt } = presentLayerRow(row);
   const status = flightsFeedStatus({
@@ -178,7 +191,7 @@ const nearCards = computed(() => {
   // A local-scope layer that is on always has its card; another layer's
   // shows while it has rows.
   const listed = lists.value.filter((list) => (list.layerId !== FLIGHTS || !flightsBlock.value) && (list.items.length || list.beyond?.length));
-  return [...scopedGroups.value, ...listed].map((group) => {
+  return [...scopedGroups.value.filter(group => group.layerId !== FLIGHTS || !flightsBlock.value), ...listed].map((group) => {
     // The closest fallback is an empty radius with rows past it.
     const fallback = group.scope === 'closest';
     const rows = fallback ? [] : group.items;
@@ -195,15 +208,18 @@ const nearCards = computed(() => {
       toneText: inspectorFeedLabel(tone),
       headline: group.readFailed ? t('Unavailable') : group.loading ? t('Loading') : formatNumber(count),
       stateWord: Boolean(group.readFailed || group.loading),
-      scope: group.readFailed || group.loading || inSwath.value ? '' : groupLabel(empty ? 'none' : 'nearby'),
+      scope: group.readFailed || group.loading || inSwath.value ? '' : (group.scope === 'overhead' ? inspectorScopeLabel('overhead', overheadRangeKm.value) : groupLabel(empty ? 'none' : 'nearby')),
       bar: group.bar ?? splitBar(group.breakdown, 1),
       rows,
+      overhead: group.overhead,
       beyond: unlisted ? [] : beyond,
       more: searching.value ? 0 : unlisted,
     };
   });
 });
-const divider = computed(() => t('Beyond {n} km', { n: formatNumber(radiusKm.value) }));
+const divider = computed(() => inSwath.value
+  ? t('Outside the swath')
+  : t('Beyond {n} km', { n: formatNumber(radiusKm.value) }));
 // A card that goes (its layer has nothing left to list) takes its rows with
 // it, which then cannot hand focus on: a focused row moves to the same row
 // now listed elsewhere in Nearby, or one of the same layer, else to the
@@ -238,7 +254,7 @@ const alerts = computed(() => {
 // five minutes whichever spot asks (spotConditions.js): the same cache
 // guards every read here, the scheduled ones included, so a feed is asked at
 // most once every five minutes. They look out as far as the Context radius,
-// also on a satellite's card (whose Nearby lists keep to its swath). They
+// also on a satellite's card. They
 // are read again once the item has moved more than `settleKm` (after a
 // short settle), when the radius or FIRMS changes, in a new language, and
 // every five minutes while the card stays open.
@@ -400,6 +416,7 @@ const distance = (n) => {
     </div>
 
     <ContextRadius class="spot-conditions__radius" :label="t('Radius')" :swath-km="inSwath ? swathKm : null" />
+    <ContextRadius v-if="spatialLayers.some(row => isOverheadLayer(row.id))" :label="t('Overhead range')" overhead />
     <section v-if="nearCards.length" class="spot-conditions__near" :aria-label="title">
       <h4 class="nearby-lists__title spot-conditions__near-title" tabindex="-1">{{ title }}</h4>
       <LayerCard
@@ -418,10 +435,12 @@ const distance = (n) => {
         :bar="card.bar"
         :rows="card.rows"
         :beyond="card.beyond"
+        :overhead-rows="card.overhead?.items"
+        :overhead-label="card.overhead?.count ? `${inspectorScopeLabel('overhead', overheadRangeKm)} · ${formatNumber(card.overhead.count)}` : ''"
         :more="card.more"
         :divider="divider"
         :collapsed="nearCards.length >= 3"
-        :page-key="`${excludeKey}:${radiusKm}:${contextNeedle}`"
+        :page-key="`${excludeKey}:${radiusKm}:${overheadRangeKm}:${contextNeedle}`"
         :expanded="searching"
         :approximate="approximate"
         :external-focus="false"

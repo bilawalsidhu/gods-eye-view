@@ -164,6 +164,9 @@ export class CockpitCoordinator {
     if (cockpitStore) {
       const owner = cockpitStore.connect({
         toggleTr3b: () => this.cockpitView.toggleTrackedTr3b(),
+        rideOrbitalSatellite: (id) => this.cockpitView.rideOrbitalSatellite(id),
+        navigateBridge: (direction) =>
+          this.cockpitView.navigateBridge(direction),
         enter: (subject) => this.cockpitView.enter({ subject }),
       });
       this._detachCardActions = () => cockpitStore.detach(owner);

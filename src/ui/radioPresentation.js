@@ -177,20 +177,7 @@ export function renderRadioState(state) {
     },
     volume: { disabled: !interactive, value: this._radioVolumeShown },
     playback: { text: playbackText, error: playbackError },
-    // The Cockpit's compact controls: a glyph transport and the layer's own
-    // volume, which only a focused slider holds back.
-    cockpit: {
-      station: uncertain
-        ? t('UNCERTAIN')
-        : selected?.name || (state.loading ? t('SYNCING') : t('READY')),
-      enable,
-      // The rest of the transport is the panel's; the glyphs are the Cockpit's.
-      play: { glyph: activePlayback ? 'Ⅱ' : '▶', title: playbackAction },
-      volume: {
-        disabled: !interactive,
-        value: Math.round(state.volume * 100),
-      },
-    },
+    cockpit: { enable },
   };
   this.store?.publish(this._radioView);
   this.actions.scheduleLayout();
@@ -204,11 +191,10 @@ export function renderRadioState(state) {
 export function showRadioVolume(value) {
   this._radioVolumeShown = value;
   if (!this._radioView) return;
-  const { volume, cockpit } = this._radioView;
+  const { volume } = this._radioView;
   this._radioView = {
     ...this._radioView,
     volume: { ...volume, value },
-    cockpit: { ...cockpit, volume: { ...cockpit.volume, value } },
   };
   this.store?.publish(this._radioView);
 }

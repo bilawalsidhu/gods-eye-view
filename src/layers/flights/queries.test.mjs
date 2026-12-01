@@ -23,7 +23,7 @@ function placeAt(record, at) {
   record.placed = true;
 }
 
-function fixture() {
+function fixture({ isMilitaryIcao = () => false, isTr3b = () => false } = {}) {
   const info = {
     callsign: ' TEST123 ',
     registration: ' N123 ',
@@ -36,12 +36,12 @@ function fixture() {
     _models: new Map(),
     _detectionObjects: new Map(),
     _displayDelay: { currentMs: 0, step: () => 0 },
-    records: { data: new Map([['abc123', info]]) },
+    records: { data: new Map([['abc123', info]]), missingPolls: new Map() },
   };
   let formats = 0;
   const services = {
-    aircraftPresentation: {},
-    militaryRegistry: {},
+    aircraftPresentation: { isTr3b, tr3bAircraftClass: (_, kind) => kind },
+    militaryRegistry: { isMilitaryIcao },
     camera: {},
     focus: {},
     recession: {},
@@ -83,6 +83,30 @@ function fixture() {
     drawn: () => parts.icons._iconPosition('abc123', { x: 0, y: 0, z: 0 }),
   };
 }
+
+test('Cockpit airline query admits known passenger callsigns without route enrichment', () => {
+  let military = false;
+  let reclassified = false;
+  const f = fixture({
+    isMilitaryIcao: () => military,
+    isTr3b: () => reclassified,
+  });
+  const nearby = () =>
+    f.queries.getNearby(f.drawn(), 1000, 5, { passengerOnly: true });
+  f.info.callsign = 'DAL120';
+  assert.deepEqual(
+    nearby().map(({ callsign }) => callsign),
+    ['DAL120'],
+  );
+  military = true;
+  assert.deepEqual(nearby(), []);
+  military = false;
+  reclassified = true;
+  assert.deepEqual(nearby(), []);
+  reclassified = false;
+  f.info.callsign = 'TEST123';
+  assert.deepEqual(nearby(), []);
+});
 
 test('candidate text follows in-place enrichment without freezing identity or positions', () => {
   const f = fixture();
@@ -148,7 +172,10 @@ test('candidate collection resolves models once and keeps handoffs live', (t) =>
   record.show = false;
   assert.deepEqual(f.queries.getDetectableObjects(), []);
   f.show(true);
-  assert.deepEqual({ ...f.queries.getDetectableObjects()[0].position }, f.drawn());
+  assert.deepEqual(
+    { ...f.queries.getDetectableObjects()[0].position },
+    f.drawn(),
+  );
   assert.equal(get.mock.callCount(), 6);
   record.show = true;
   assert.equal(f.parts.rendering._modelOwnsVisual('abc123'), true);

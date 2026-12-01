@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 
 // The bridge radar: a heading-up scope of nearby AIS vessels, with a line
 // where the bridge view looks when it is turned off the bow. The Cockpit
@@ -26,7 +27,8 @@ const GLOW_FRAMES = [
   { opacity: 0.25, offset: 1 },
 ];
 
-const { radar, instruments } = storeToRefs(useCockpitStore());
+const cockpit = useCockpitStore();
+const { radar, instruments } = storeToRefs(cockpit);
 
 // The bridge view's look line: the yaw the view is turned to off the bow,
 // kept unwrapped so its turn eases the short way across astern. Unwrapping
@@ -142,7 +144,18 @@ const rangeAction = computed(() =>
 </script>
 
 <template>
-  <section id="cockpit-radar" class="cockpit-radar" :aria-label="t('Bridge radar')" :hidden="!radar">
+  <section id="cockpit-radar" class="cockpit-radar" :class="{ 'cockpit-radar--with-beyond': radar?.beyond?.length }" :style="{ '--radar-beyond-rows': radar?.beyond?.length }" :aria-label="t('Bridge radar')" :hidden="!radar">
+    <header class="cockpit-card-header cockpit-radar-header">
+      <span class="cockpit-card-kicker">{{ t('Bridge radar') }}</span>
+      <nav class="cockpit-card-actions" :aria-label="t('Bridge radar')">
+        <UiButton :label="t('Previous')" :disabled="!radar?.navigation?.previous" @click="cockpit.act('navigateBridge', -1)">
+          <UiIcon name="skip_previous" :size="null" />
+        </UiButton>
+        <UiButton :label="t('Next')" :title="radar?.navigation?.next" :disabled="!radar?.navigation?.next" @click="cockpit.act('navigateBridge', 1)">
+          <UiIcon name="skip_next" :size="null" />
+        </UiButton>
+      </nav>
+    </header>
     <div class="cockpit-radar-scope" aria-hidden="true">
       <template v-if="radar">
         <span v-for="fraction in ringFractions" :key="fraction" class="cockpit-radar-ring" :style="{ width: percent(fraction), height: percent(fraction) }"></span>
@@ -163,5 +176,15 @@ const rangeAction = computed(() =>
       <span class="cockpit-radar-rings">{{ ringLabel }}</span>
       <span class="cockpit-radar-count">{{ countLabel }}</span>
     </div>
+    <section v-if="radar?.beyond?.length" class="cockpit-radar-beyond" :aria-label="t('Beyond radar range')">
+      <h3>{{ t('Beyond radar range') }}</h3>
+      <ol>
+        <li v-for="vessel in radar.beyond" :key="vessel.id">
+          <span :title="vessel.name">{{ vessel.name }}</span>
+          <small v-if="vessel.stale">{{ t('Stale') }}</small>
+          <span>{{ vessel.distance }}</span>
+        </li>
+      </ol>
+    </section>
   </section>
 </template>

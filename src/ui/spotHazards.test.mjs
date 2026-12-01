@@ -93,7 +93,7 @@ const FEEDS = {
   },
 };
 
-function fixture(t, { firmsOn, props = {}, feeds = FEEDS }) {
+function fixture(t, { firmsOn, props = {}, feeds = FEEDS, layers = [] }) {
   const asked = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
@@ -124,9 +124,9 @@ function fixture(t, { firmsOn, props = {}, feeds = FEEDS }) {
     flown.push([name, args]),
   );
   const manager = {
-    layers: new Map(),
-    isEnabled: () => false,
-    getAll: () => [],
+    layers: new Map(layers.map((layer) => [layer.id, layer])),
+    isEnabled: (id) => layers.some((layer) => layer.id === id && layer.enabled),
+    getAll: () => layers,
     subscribe: (listener) => (
       listeners.add(listener),
       () => listeners.delete(listener)
@@ -162,6 +162,144 @@ const rows = () =>
   [...document.querySelectorAll('.spot-conditions__hazards li')].map(
     (row) => row.className,
   );
+
+test('an empty satellite swath fills each layer independently and retains public hazards', async (t) => {
+  const makeLayer = (id, offsets) => ({
+    id,
+    name: id,
+    enabled: true,
+    module: {
+      getAnalystRecords: () =>
+        offsets.map((offset, index) => ({
+          id: `${id}-${index}`,
+          icao24: `00${index}`,
+          callsign: `TEST${index}`,
+          name: `Fixture ${index}`,
+          lat: HERE.lat + offset,
+          lon: HERE.lon,
+        })),
+    },
+  });
+  fixture(t, {
+    firmsOn: false,
+    props: { ownLayer: 'satellites', excludeKey: 'satellites:1', swathKm: 20 },
+    layers: [
+      makeLayer('flights', [0.2, 0.4, 0.6, 0.8, 1]),
+      makeLayer('bikeshare', [0.3, 0.5, 0.7, 0.9]),
+    ],
+  });
+  await settle();
+  const near = document.querySelector('.spot-conditions__near');
+  assert.ok(near);
+  assert.match(near.textContent, /Outside the swath/);
+  assert.equal(
+    near.querySelectorAll('[data-spatial-layer="flights"] [data-row-key]')
+      .length,
+    5,
+  );
+  assert.equal(
+    near.querySelector('[data-spatial-layer="flights"] strong').textContent,
+    '0',
+  );
+  assert.equal(
+    near.querySelectorAll('[data-spatial-layer="bikeshare"] [data-row-key]')
+      .length,
+    4,
+  );
+  assert.ok(document.querySelector('.spot-conditions__hazards li'));
+});
+
+test('satellite Nearby fills five satellite rows even when flights already fill their own list', async (t) => {
+  for (const { swathKm, inside, outside, divider, label } of [
+    {
+      swathKm: null,
+      inside: [],
+      outside: [3, 4, 5, 6, 7, 8],
+      divider: 'Beyond 250 km',
+      label: 'no sensor',
+    },
+    {
+      swathKm: 20,
+      inside: [0.01],
+      outside: [0.2, 0.3, 0.4, 0.5, 0.6],
+      divider: 'Outside the swath',
+      label: 'one inside',
+    },
+    {
+      swathKm: 20,
+      inside: [0.01, 0.02, 0.03, 0.04],
+      outside: [0.2, 0.3],
+      divider: 'Outside the swath',
+      label: 'four inside',
+    },
+  ]) {
+    await t.test(label, async (t) => {
+      const records = [0, ...inside, ...outside].map((offset, index) => ({
+        noradId: String(index + 1),
+        name: `Fixture satellite ${index + 1}`,
+        lat: HERE.lat + offset,
+        lon: HERE.lon,
+      }));
+      fixture(t, {
+        firmsOn: false,
+        props: { ownLayer: 'satellites', excludeKey: 'satellites:1', swathKm },
+        layers: [
+          {
+            id: 'satellites',
+            name: 'Satellites',
+            enabled: true,
+            module: { getAnalystRecords: () => records },
+          },
+          {
+            id: 'flights',
+            name: 'Live Flights',
+            enabled: true,
+            module: {
+              getAnalystRecords: () =>
+                Array.from({ length: 6 }, (_, index) => ({
+                  icao24: `00${index}`,
+                  callsign: `TEST${index}`,
+                  lat: HERE.lat + 0.01 * (index + 1),
+                  lon: HERE.lon,
+                })),
+            },
+          },
+        ],
+      });
+      await settle();
+      const near = document.querySelector('.spot-conditions__near');
+      assert.equal(
+        near.querySelector('[data-spatial-layer="flights"] strong').textContent,
+        '6',
+      );
+      const satellites = near.querySelector(
+        '[data-spatial-layer="satellites"]',
+      );
+      assert.ok(satellites);
+      assert.equal(
+        satellites.querySelector('strong').textContent,
+        String(inside.length),
+      );
+      assert.ok(
+        satellites
+          .querySelector('.layer-card__divider')
+          .textContent.includes(divider),
+      );
+      assert.deepEqual(
+        [...satellites.querySelectorAll('[data-row-key]')].map(
+          (row) => row.dataset.rowKey,
+        ),
+        [
+          'satellites:2',
+          'satellites:3',
+          'satellites:4',
+          'satellites:5',
+          'satellites:6',
+        ],
+      );
+    });
+  }
+});
 
 test('with the hazard layers off, a picked card still lists the quake, storm and fire perimeter near it, and asks nothing of FIRMS', async (t) => {
   const { asked } = fixture(t, { firmsOn: false });
