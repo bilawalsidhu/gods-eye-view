@@ -8,9 +8,11 @@
   `icao24` is not charged. Concurrent misses for one `icao24` share a single
   upstream call. A `429` from OpenSky `/tracks/all` starts a cooldown for that
   credit bucket, whose deadline a later, shorter `429` never pulls in: until
-  OpenSky's retry-after passes, a track fetched in the last 15 minutes is
-  served and other lookups are answered `429` locally instead of asking for 4
-  more credits. The route's `400`, `429` and `502` answers carry
+  OpenSky's retry-after passes, any answer still inside its 60-second cache
+  window is served (a fresh `404` included), past that window only a track
+  fetched in the last 15 minutes is replayed (never an expired error), and
+  other lookups are answered `429` locally instead of asking for 4 more
+  credits. The route's `400`, `429` and `502` answers carry
   `Cache-Control: no-store`, like its other answers. The `/tracks/*` bucket
   is separate from the `/states/*` one `/api/flights` spends, so a flights
   cooldown does not block backfill. The existing per-key cache bounds memory
