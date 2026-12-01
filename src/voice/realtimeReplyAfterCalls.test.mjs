@@ -557,3 +557,25 @@ test('a reset after a failed still-running answer leaves no backstop to fire', a
     0,
   );
 });
+
+test('a call of a response arriving after its reply gets its output but no second reply', async () => {
+  const { sent, call, done, replies } = harness(async (name) => ({
+    ok: true,
+    action: name,
+  }));
+  await call('set_layer_visibility');
+  done();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(replies().length, 1);
+  await call('control_time');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(
+    sent.filter(
+      (event) =>
+        event.item?.type === 'function_call_output' &&
+        event.item.call_id === 'call-response-1-control_time',
+    ).length,
+    1,
+  );
+  assert.equal(replies().length, 1);
+});

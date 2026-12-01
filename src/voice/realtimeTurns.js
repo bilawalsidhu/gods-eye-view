@@ -72,6 +72,9 @@ export class RealtimeTurns {
     this.pendingResponseInstructions = null;
     // Each response's calls still running and what its one reply says.
     this.responseCalls = new Map();
+    // Responses whose one reply has gone out: a call of theirs arriving later
+    // gets its output but no second reply.
+    this.repliedResponseIds = new Set();
     // Counts globe resets passed over, to tell which a waiter saw pass.
     this.resetPassOvers = 0;
     // Bumped by reset(): a call of an earlier session queues no reply.
@@ -983,7 +986,7 @@ export class RealtimeTurns {
       // The last call to answer, and the first that did not complete.
       output: null,
       failed: null,
-      replied: false,
+      replied: responseId != null && this.repliedResponseIds.has(responseId),
     };
     this.responseCalls.set(key, record);
     // Only recent responses can still have calls running; a call past the
@@ -1569,6 +1572,13 @@ export class RealtimeTurns {
     this.pendingReplyCalls = null;
     if (record) {
       record.replied = true;
+      if (record.responseId != null) {
+        this.repliedResponseIds.add(record.responseId);
+        for (const id of this.repliedResponseIds) {
+          if (this.repliedResponseIds.size <= SUPERSEDED_RESPONSE_MEMORY) break;
+          this.repliedResponseIds.delete(id);
+        }
+      }
       // Calls past the cap may still run; the reply is out, so forget it.
       this.forgetResponseCalls(record);
     }
@@ -1617,6 +1627,7 @@ export class RealtimeTurns {
         clearTimeout(call.backstop);
       }
     this.responseCalls.clear();
+    this.repliedResponseIds.clear();
     this.responseCallsEpoch++;
     this.pendingReplyCalls = null;
     this.pendingUserTextResponse = false;
