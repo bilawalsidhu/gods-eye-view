@@ -42,7 +42,7 @@ import {
   OPENMAPTILES_CREDIT,
   WOF_CREDIT,
 } from '../data/dataCredits.js';
-import { createOutlineRungs } from './outlineRungs.js';
+import { createOutlineRungs, outlineQueryText } from './outlineRungs.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { isPickedWorldPosition } from '../data/scenePick.js';
 import { heightsOf } from '../queries/heights.js';
@@ -336,12 +336,25 @@ export function createAnnotationResolver({
           }
         }
         if (source !== 'places') {
-          const geocoded = await geocodePlace(
+          let geocoded = await geocodePlace(
             query,
             viewportBias(viewer),
             signal,
             placeSearch,
           );
+          // "Texas State Capitol grounds" names the land around a place the
+          // geocoder knows by its bare name: anchor there when the full ask
+          // has no match. The outline ladder still looks for the grounds.
+          const bareName = isGroundsLikeQuery(query)
+            ? outlineQueryText(query)
+            : '';
+          if (!geocoded && bareName && bareName !== query)
+            geocoded = await geocodePlace(
+              bareName,
+              viewportBias(viewer),
+              signal,
+              placeSearch,
+            );
           if (geocoded) {
             lat = geocoded.lat;
             lon = geocoded.lon;
@@ -619,11 +632,9 @@ export function createAnnotationResolver({
           signal,
           matchName,
         );
-        if (
-          isUnavailableCapability(availability) ||
-          isRateLimitedOutcome(availability)
-        )
-          return availability;
+        // With no outline source configured the buffer is still the answer:
+        // it needs no lookup, so "around X" draws its circle all the same.
+        if (isRateLimitedOutcome(availability)) return availability;
         if (availability === undefined) return undefined;
         fp = synthesizeBufferedArea(lat, lon, AROUND_LANDMARK_RADIUS_M);
       } else if (isAdmin) {
@@ -770,10 +781,22 @@ export function createAnnotationResolver({
         // radius sweep for NAMED non-building polygons, taking the SMALLEST that geometrically contains
         // the point. So when a grounds-like query produced a building or no polygon, prefer that REAL
         // enclosing outline; fall to a synthesized disc only when OSM DEFINITIVELY has none.
-        if (groundsLike && (fp === null || fp?.kind === 'building')) {
+        if (
+          groundsLike &&
+          (fp === null ||
+            fp?.kind === 'building' ||
+            isUnavailableCapability(fp))
+        ) {
           const area = await fetchEnclosingArea(lat, lon, signal, matchName);
-          if (isUnavailableCapability(area)) return area;
-          if (area) {
+          if (isUnavailableCapability(area)) {
+            // No outline source configured: the grounds are drawn as the same
+            // approximate circle a definitive miss gets, never left a point.
+            fp = synthesizeBufferedArea(
+              lat,
+              lon,
+              groundsRadiusFromViewport(placeViewport),
+            );
+          } else if (area) {
             fp = area; // real grounds polygon (synthesized:false) — beats both the dome and a disc
             // It's a grounds/compound feature (already capped at SCOPE_AREA_CAP_M2.compound inside
             // fetchEnclosingArea). The geocoder may have typed the POI as `building` (the user pointed

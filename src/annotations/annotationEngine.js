@@ -505,11 +505,27 @@ export function createAnnotationEngine({
     // allSettled gives per-item error isolation (one failed item never aborts the batch); the
     // mutation pass below then runs in ORDER, so de-dup, the synchronous live-cap check, and output
     // order are all preserved exactly as the old serial loop had them.
-    const settled = await Promise.allSettled(
+    let settled = await Promise.allSettled(
       list.map((spec) =>
         resolveSpec(spec, controller.signal, opts.flyTo === true),
       ),
     );
+    // Places asked about by name that all lie far from the view ("how far is the
+    // Eiffel Tower from the Louvre" while looking at Austin) are what the person
+    // means, not wrong matches: when nothing in the call resolved, resolve the
+    // named items again without the near-view guard. The marks then sit off
+    // screen, so ensureMarksVisible below frames them. A call where anything
+    // resolved keeps the guard, so a far homonym never joins nearby marks.
+    if (
+      opts.flyTo !== true &&
+      !superseded() &&
+      settled.every((o) => o.status === 'rejected' || !o.value) &&
+      list.some(namesPlace)
+    ) {
+      settled = await Promise.allSettled(
+        list.map((spec) => resolveSpec(spec, controller.signal, true)),
+      );
+    }
 
     try {
       for (let i = 0; i < list.length; i += 1) {
@@ -1347,6 +1363,10 @@ export function createAnnotationEngine({
             durationS: anno.durationS,
           }
         : {}),
+      // The measured straight-line distance an arrow states, for the reply.
+      ...(anno.type === 'arrow' && Number.isFinite(anno.distanceM)
+        ? { distanceM: Math.round(anno.distanceM) }
+        : {}),
     };
   }
 
@@ -1505,6 +1525,7 @@ export function createAnnotationEngine({
           height: resolved.to.height,
         },
         ring: null,
+        distanceM: resolved.distanceM ?? null,
       };
     }
 
@@ -2113,6 +2134,17 @@ function specTargets(spec) {
  * given by neither comes from the matching point (the first for the start, the
  * second for the end).
  */
+/** Whether a spec names a place (target, arrow destination or a waypoint). */
+function namesPlace(spec) {
+  const named = (value) => typeof value === 'string' && value.trim() !== '';
+  return (
+    named(spec?.target) ||
+    named(spec?.toTarget) ||
+    (Array.isArray(spec?.points) &&
+      spec.points.some((point) => named(point?.target ?? point?.name)))
+  );
+}
+
 function arrowEnds(spec) {
   const points = Array.isArray(spec?.points) ? spec.points : [];
   const end = (fields, point) => {

@@ -155,7 +155,11 @@ test('campuses, qualified hoods and far names still go to the geocoder', async (
   assert.notEqual(stanford?.source, 'bundled');
   await resolve('the Capitol grounds', AUSTIN);
   await resolve('Notting Hill', AUSTIN);
-  assert.equal(geocodes.filter((q) => q !== 'text-search').length, 3);
+  // The grounds ask with no match asks again by the bare name.
+  assert.deepEqual(
+    geocodes.filter((q) => q !== 'text-search'),
+    ['Stanford', 'the Capitol grounds', 'Capitol', 'Notting Hill'],
+  );
   // A state settles a place name wherever the camera is: not Brooklyn's
   // Williamsburg, the Virginia city.
   const virginia = await resolve(

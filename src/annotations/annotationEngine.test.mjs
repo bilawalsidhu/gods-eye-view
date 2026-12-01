@@ -1520,7 +1520,7 @@ test('caller cancellation prevents a late annotation and camera mutation', async
   assert.equal(engine.count(), 0);
 });
 
-test('only an explicit navigation request permits resolving distant annotation targets', async (t) => {
+test('a call that resolves nothing near the view tries its named places far away', async (t) => {
   installAnimationFrameStubs(t);
   _resetRenderGovernorForTest();
   t.after(() => _resetRenderGovernorForTest());
@@ -1539,10 +1539,87 @@ test('only an explicit navigation request permits resolving distant annotation t
   await engine.annotate([{ type: 'point', target: 'Remote landmark' }], {
     flyTo: true,
   });
+  // Near the view first; a call where nothing resolved tries again far away.
+  // An explicit navigation request allows far places from the start.
   assert.deepEqual(
     received.map((options) => options.allowDistant),
-    [false, true],
+    [false, true, true],
   );
+  engine.destroy();
+});
+
+test('an arrow between two far named places is marked and states its distance', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = throwingRendererHarness();
+  renderer.destroy = () => {};
+  const PLACES = {
+    'Eiffel Tower': { lon: 2.2945, lat: 48.8584, height: 0 },
+    'Louvre Museum': { lon: 2.3376, lat: 48.8606, height: 0 },
+  };
+  const received = [];
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer,
+    // The near-view guard refuses both: the camera is elsewhere.
+    resolveTarget: async ({ target, allowDistant }) => {
+      received.push([target, allowDistant]);
+      return allowDistant ? { ...PLACES[target], source: 'geocode' } : null;
+    },
+  });
+  const result = await engine.annotate([
+    {
+      type: 'arrow',
+      target: 'Eiffel Tower',
+      toTarget: 'Louvre Museum',
+      label: 'Distance',
+    },
+  ]);
+  assert.equal(result.ok, true);
+  assert.equal(result.drawn, 1);
+  const [arrow] = result.results;
+  assert.ok(
+    arrow.distanceM > 3000 && arrow.distanceM < 3400,
+    `measured ${arrow.distanceM} m`,
+  );
+  assert.match(arrow.label, /^Distance — 3\.\d km$/);
+  assert.deepEqual(received, [
+    ['Eiffel Tower', false],
+    ['Louvre Museum', false],
+    ['Eiffel Tower', true],
+    ['Louvre Museum', true],
+  ]);
+  engine.destroy();
+});
+
+test('a far homonym never joins marks that resolved near the view', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = throwingRendererHarness();
+  renderer.destroy = () => {};
+  const received = [];
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer,
+    resolveTarget: async ({ target, allowDistant }) => {
+      received.push([target, allowDistant]);
+      return target === 'Zilker Park'
+        ? { ...FIXED_POINT, source: 'geocode' }
+        : null;
+    },
+  });
+  const result = await engine.annotate([
+    { type: 'pin', target: 'Zilker Park' },
+    { type: 'pin', target: 'the Capitol' },
+  ]);
+  assert.equal(result.drawn, 1);
+  assert.equal(result.failed, 1);
+  assert.deepEqual(received, [
+    ['Zilker Park', false],
+    ['the Capitol', false],
+  ]);
   engine.destroy();
 });
 
