@@ -2294,6 +2294,23 @@ export function createGevActionRunner({
       // and the answer says which preset was left out.
       const presetId = normalizeLocationId(args.locationId);
       const named = String(args.query || '').trim();
+      // A locationId that is no preset ("boston") is a place name: it is
+      // searched as one.
+      const unknownPreset = String(args.locationId || '').trim();
+      if (unknownPreset && !presetId && !named) {
+        const { locationId: _unknown, ...rest } = args;
+        const flown = await runGevAction(
+          name,
+          { ...rest, query: unknownPreset },
+          runOptions,
+        );
+        return flown && typeof flown === 'object'
+          ? {
+              ...flown,
+              presetLeftOut: `"${unknownPreset}" is not a city preset, so it was searched as a place name.`,
+            }
+          : flown;
+      }
       if (
         presetId &&
         named &&

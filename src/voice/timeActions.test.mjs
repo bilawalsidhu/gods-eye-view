@@ -389,3 +389,22 @@ test('the voice runner moves the page timeline, and refuses while a scene plays'
   const live = await runner('control_time', { action: 'live' });
   assert.equal(live.live, true);
 });
+
+test('a day offset alone ("yesterday") moves back whole days from now', (t) => {
+  const store = timeStore(t);
+  timedLayer(t);
+  const before = Date.now();
+  const back = controlTime(
+    { action: 'seek', dayOffset: -1, relativeTo: 'now' },
+    { store },
+  );
+  assert.equal(back.ok, true, back.error);
+  assert.equal(back.applied, true);
+  const expected = before - 24 * HOUR;
+  const at = back.clamped ? null : worldClock.now();
+  if (at !== null) assert.ok(Math.abs(at - expected) < 2_000, 'a day back');
+  assert.ok(
+    Math.abs(Date.parse(back.requestedIso) - expected) < 2_000,
+    'a day back was asked for',
+  );
+});

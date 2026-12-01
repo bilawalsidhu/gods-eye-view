@@ -11633,6 +11633,15 @@ test('fly_to_location with a preset and a place name that is not it searches the
     { query: 'downtown', bias: '30.1,-97.95|30.52,-97.55' },
   ]);
 
+  const unknown = await runner('fly_to_location', { locationId: 'boston' });
+  assert.equal(unknown.ok, true, unknown.error);
+  assert.equal(
+    unknown.presetLeftOut,
+    '"boston" is not a city preset, so it was searched as a place name.',
+  );
+  assert.deepEqual(searched.at(-1), { query: 'boston', bias: undefined });
+  searched.pop();
+
   for (const query of ['Washington, DC', 'Washington D.C.', 'dc']) {
     const dc = await runner('fly_to_location', { locationId: 'dc', query });
     assert.equal(dc.ok, true, dc.error);
