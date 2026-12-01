@@ -15,7 +15,7 @@
  *    (Agder), R70 Trønderbanen (Trøndelag), R75 Saltenpendelen (Nordland),
  *    and R45 Flåmsbana (Vestland, a tourist line).
  * Vy runs replacement buses under the train line ids; their journeys are
- * `ServiceJourney:BUS-*` and are dropped.
+ * `ServiceJourney:BUS-*` and are not Rail's: Transit draws them.
  */
 export const NORWAY_TRAIN_LINES = Object.freeze({
   local: Object.freeze([

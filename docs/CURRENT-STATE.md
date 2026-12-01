@@ -7646,7 +7646,7 @@ out of use for ten minutes gives back its network, path pack and schedule
 pack; they load again when it is next used. The selected train's line, its
 operator's shape from the path pack, is drawn ahead of it and, fainter,
 behind it. Clicking a train opens a card titled with its route or headsign,
-with at most six lines under it: category, mode, feed and region; displayed
+with at most six lines under it: category, feed and region; displayed
 motion and position source ("Live GPS" or "Estimated from station reports");
 the next and previous stops with their times and delays where the schedule
 pack gives them; report age (marked "feed time" when the feed stamps the

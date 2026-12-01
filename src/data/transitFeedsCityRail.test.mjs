@@ -174,16 +174,17 @@ test('a feed registered for its trams keeps only them, never its buses', () => {
   }
 });
 
-/**
- * Transit feeds whose trains a Rail feed of the same operator feed draws,
- * with route ids of both kinds; Entur's Rail feed follows the codespace.
- */
+/** Entur's Rail feed for each train codespace. */
 const RAIL_FOR_ENTUR = {
   VYG: 'entur-vy',
   GOA: 'entur-go-ahead',
   FLT: 'entur-flytoget',
   SJN: 'entur-sj-nord',
 };
+/**
+ * Transit feeds whose trains a Rail feed of the same operator also draws,
+ * with route ids of both kinds.
+ */
 const SHARED = [
   [
     'mbta',
