@@ -81,7 +81,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // Name the Space Missions layer and its list in the panel instructions.
     // control_time (the world timeline) and filter_flights (the Flights
     // layer's categories, airlines and types) add two tools.
-    '224200b64c58633fe727a4b5e55e6557e611b33b0e40ac732e0b6bfed47481d3',
+    // move_camera says a globe rotation from close in zooms out first.
+    '0dec5163c61f131c0b9f733d0847959467bd236b7400be1db45c20f8e7fc911a',
   );
 });
 
