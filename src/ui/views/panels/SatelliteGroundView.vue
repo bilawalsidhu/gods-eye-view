@@ -3,21 +3,17 @@ import { computed, ref, watch } from 'vue';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { nearestCity } from '../../../data/wikidataCities.js';
 import { placeBelow } from '../../../data/placeBelow.js';
-import { ESRI_IMAGERY_PLACES_CARD_CREDIT, ESRI_IMAGERY_PLACES_CREDIT, ESRI_PLACES_TILES } from '../../../maps/attribution.js';
-import { onTileMap, tileBlock } from '../../mapTiles.js';
+import { cardImagery, onTileMap, tileBlock } from '../../mapTiles.js';
 import { GROUND_VIEW_WIDTH_PX, groundFrame, swathPaths } from '../../satelliteSwath.js';
 
-// Esri imagery with place names shows the ground beneath the
-// satellite. The still is retaken as the satellite moves, and its tiles
-// load only while the view shows.
+// The ground beneath the satellite, from cardImagery(). The still is
+// retaken as the satellite moves, and its tiles load only while the view shows.
 // With a swath, the view stands back so the swath, drawn to scale as a
 // faint outline, takes about half its width, with the coast and
 // places round it. Without one, near a town it looks close in, at
 // street-block scale; over open water or empty land, where a close view
 // would be a blank, it stands well back so coasts and terrain show. The
-// image is Esri World Imagery, the app's keyless basemap, from its classic
-// tile endpoint; its credit, naming every source, sits at the foot, the
-// long form expands on demand.
+// imagery's credit sits at the foot. The long form expands on demand.
 const props = defineProps({
   lat: { type: Number, default: null },
   lon: { type: Number, default: null },
@@ -111,11 +107,17 @@ watch(
   },
 );
 
-// A 3 by 3 block of tiles round the spot, placed so the spot is at the
-// centre, and the same block of place names over it.
-const onMap = computed(() => Boolean(spot.value) && onTileMap(spot.value.lat));
-const tiles = computed(() => (onMap.value ? tileBlock(spot.value.lat, spot.value.lon, spot.value.zoom) : []));
-const labels = computed(() => (onMap.value ? tileBlock(spot.value.lat, spot.value.lon, spot.value.zoom, ESRI_PLACES_TILES) : []));
+const look = cardImagery();
+const onMap = computed(() => Boolean(look && spot.value) && onTileMap(spot.value.lat));
+const tiles = computed(() =>
+  onMap.value ? tileBlock(spot.value.lat, spot.value.lon, spot.value.zoom, look.tiles) : [],
+);
+const labels = computed(() =>
+  onMap.value && look.labels ? tileBlock(spot.value.lat, spot.value.lon, spot.value.zoom, look.labels) : [],
+);
+const credit = look?.labels
+  ? { short: look.labelsCredit, full: look.labelsCreditFull }
+  : { short: look?.credit, full: look?.creditFull };
 
 // The geographic boundary uses the same origin, zoom and scale as the tiles.
 const swath = computed(() => {
@@ -132,12 +134,12 @@ const where = computed(() => {
 </script>
 
 <template>
-  <div ref="root" class="satellite-ground">
+  <div ref="root" class="satellite-ground" :class="{ 'satellite-ground--no-imagery': !look }">
     <div :key="where" class="satellite-ground__map" aria-hidden="true">
       <div class="satellite-ground__scale" :style="spot && spot.scale !== 1 ? { transform: `scale(${spot.scale})` } : undefined">
         <div class="satellite-ground__imagery">
-          <img v-for="tile in tiles" :key="tile.key" class="satellite-ground__tile" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
-          <img v-for="tile in labels" :key="`labels-${tile.key}`" class="satellite-ground__tile satellite-ground__tile--labels" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
+          <img v-for="tile in tiles" crossorigin="anonymous" :key="tile.key" class="satellite-ground__tile" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
+          <img v-for="tile in labels" crossorigin="anonymous" :key="`labels-${tile.key}`" class="satellite-ground__tile satellite-ground__tile--labels" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
         </div>
         <svg v-if="swath" class="satellite-ground__swath" aria-hidden="true">
           <path class="satellite-ground__swath-fill" :d="swath.fill" />
@@ -148,8 +150,8 @@ const where = computed(() => {
     <span v-if="onMap" class="satellite-ground__point" aria-hidden="true"></span>
     <span v-if="spot" class="satellite-ground__label"><strong>{{ spot.near ? `${spot.near} · ${where}` : where }}</strong></span>
     <details v-if="onMap" class="satellite-ground__credit">
-      <summary class="map-credit">{{ ESRI_IMAGERY_PLACES_CARD_CREDIT }}</summary>
-      <small class="map-credit">{{ ESRI_IMAGERY_PLACES_CREDIT }}</small>
+      <summary class="map-credit">{{ credit.short }}</summary>
+      <small class="map-credit">{{ credit.full }}</small>
     </details>
   </div>
 </template>
