@@ -134,7 +134,8 @@ const OVER_TERRAIN = Number.POSITIVE_INFINITY;
 /**
  * Where a dot and its label stand: the layer reads the ground under the
  * dots in view itself, one read a pass `GROUND_PASS_MS` apart (a read
- * renders the scene once, 10-35 ms), nearest the view's centre first. Each
+ * renders the scene once: 10-90 ms with many layers on), nearest the view's
+ * centre first, and no more than the `GROUND_READS_PER_VIEW` nearest. Each
  * height is kept, and read again only once the eye is `GROUND_REREAD_ZOOM`
  * times closer than when it was read (finer tiles). Clamped by the
  * renderer, each dot read the ground as it was added and again as tiles
@@ -142,8 +143,9 @@ const OVER_TERRAIN = Number.POSITIVE_INFINITY;
  * `GROUND_EYE_MAX_M` every dot stands at sea level, where a few kilometres
  * of ground do not show.
  */
-const GROUND_EYE_MAX_M = 1_000_000;
-const GROUND_PASS_MS = 50;
+const GROUND_EYE_MAX_M = 200_000;
+const GROUND_PASS_MS = 200;
+const GROUND_READS_PER_VIEW = 40;
 const GROUND_REREAD_ZOOM = 4;
 /** A point with no ground yet is read again after a second, then 2, 4, 8. */
 const GROUND_RETRY_MS = 1_000;
@@ -1323,10 +1325,17 @@ export function createAirQualityLayer({
     const nowMs = Date.now();
     let next = Number.POSITIVE_INFINITY;
     let best = null;
-    let bestD = Number.POSITIVE_INFINITY;
+    // The dots in view nearest the centre, no more than a view's reads.
+    const near = [];
     for (const item of _items.values()) {
       const { lon, lat } = item.pos;
       if (!isInRectangle({ lon, lat }, rect)) continue;
+      const dLon = ((lon - centreLon + 540) % 360) - 180;
+      near.push({ item, d: dLon * dLon + (lat - centreLat) ** 2 });
+    }
+    near.sort((a, b) => a.d - b.d);
+    for (const { item } of near.slice(0, GROUND_READS_PER_VIEW)) {
+      const { lon, lat } = item.pos;
       const kept = grounds.get(groundKey(lon, lat));
       if (kept?.height != null && kept.eyeM <= eyeM * GROUND_REREAD_ZOOM)
         continue;
@@ -1337,12 +1346,8 @@ export function createAirQualityLayer({
           continue;
         }
       }
-      const dLon = ((lon - centreLon + 540) % 360) - 180;
-      const d = dLon * dLon + (lat - centreLat) ** 2;
-      if (d < bestD) {
-        bestD = d;
-        best = item;
-      }
+      best = item;
+      break;
     }
     if (best) {
       const { lon, lat } = best.pos;

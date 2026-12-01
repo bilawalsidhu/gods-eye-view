@@ -212,20 +212,20 @@ test('dots and labels stand on the ground the layer reads, one point a pass', as
   // One read a pass, the nearest the view's centre (100° W, 45° N) first.
   t.mock.timers.tick(0);
   assert.deepEqual(h.reads, [-79.38]);
-  t.mock.timers.tick(50);
+  t.mock.timers.tick(200);
   assert.deepEqual(h.reads, [-79.38, -123.12]);
   // Not loaded yet: each is read again a second later, not every pass.
   t.mock.timers.tick(500);
   assert.equal(h.reads.length, 2);
   ground = 1300;
-  t.mock.timers.tick(500);
-  t.mock.timers.tick(50);
+  t.mock.timers.tick(300);
+  t.mock.timers.tick(200);
   assert.equal(h.reads.length, 4);
   assert.equal(h.dot('A').pos.height, 1300);
   assert.equal(h.dot('B').pos.height, 1300);
   assert.equal(h.dot('A').height, undefined, 'never clamped by the renderer');
   // Every dot read: the labels stand on the same ground.
-  t.mock.timers.tick(50);
+  t.mock.timers.tick(200);
   assert.deepEqual(h.label('A').position, fromDegrees(-79.38, 43.65, 1300));
   // Kept: drawing and publishing again read nothing.
   h.layer._render();
@@ -237,7 +237,7 @@ test('dots and labels stand on the ground the layer reads, one point a pass', as
   ground = 1320;
   h.layer._render();
   t.mock.timers.tick(0);
-  t.mock.timers.tick(50);
+  t.mock.timers.tick(200);
   assert.equal(h.reads.length, 6);
   assert.equal(h.dot('A').pos.height, 1320);
   // From far above, every dot stands at sea level and nothing is read.
@@ -256,8 +256,8 @@ test('a ground below the ellipsoid culls its label at the ellipsoid; one read ki
   });
   assert.equal(await h.layer.update(), true);
   t.mock.timers.tick(0);
-  t.mock.timers.tick(50);
-  t.mock.timers.tick(50);
+  t.mock.timers.tick(200);
+  t.mock.timers.tick(200);
   assert.equal(h.dot('A').pos.height, -400);
   assert.deepEqual(h.label('A').position, fromDegrees(-79.38, 43.65, -400));
   assert.deepEqual(h.label('A').cullPosition, fromDegrees(-79.38, 43.65));
@@ -266,6 +266,24 @@ test('a ground below the ellipsoid culls its label at the ellipsoid; one read ki
   // Retried a few times, then left until the camera moves.
   for (let i = 0; i < 40; i++) t.mock.timers.tick(1_000);
   assert.equal(h.reads.filter((lon) => lon === -123.12).length, 4);
+});
+
+test('a view reads the ground under its 40 dots nearest the centre, and none from above 200 km', async (t) => {
+  let eye = 300_000;
+  // 60 stations a tenth of a degree apart along 45° N, each drawn alone.
+  const rows = Array.from({ length: 60 }, (_, i) =>
+    reading(`S${i}`, 2, { lat: 45, lon: -100 + (i - 30) * 0.4 }),
+  );
+  const h = groundHarness(t, { eye: () => eye, ground: () => 500, rows });
+  assert.equal(await h.layer.update(), true);
+  for (let i = 0; i < 100; i++) t.mock.timers.tick(200);
+  assert.deepEqual(h.reads, [], 'nothing read from 300 km up');
+  eye = 100_000;
+  h.layer._render();
+  for (let i = 0; i < 100; i++) t.mock.timers.tick(200);
+  assert.equal(h.reads.length, 40);
+  // The 40 nearest the view's centre, 100° W.
+  assert.ok(h.reads.every((lon) => Math.abs(lon + 100) <= 8.01));
 });
 
 test('the readout lists only readings inside the camera port view rectangle', async () => {
