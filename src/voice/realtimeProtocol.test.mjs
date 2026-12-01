@@ -119,7 +119,10 @@ test('a camera stop is confirmed as stopped, also when nothing was moving', () =
     assert.match(instruction, /camera has stopped/);
     assert.match(instruction, /Never say it is still moving/);
     // "Stop and turn on bloom": the stop finishing last still runs the rest.
-    assert.match(instruction, /named a part no tool has done yet, call its tool now/);
+    assert.match(
+      instruction,
+      /named a part no tool has done yet, call its tool now/,
+    );
   }
 });
 
