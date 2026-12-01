@@ -132,6 +132,28 @@ const GROUP_FLIGHT_S = 1.4;
  */
 const OVER_TERRAIN = Number.POSITIVE_INFINITY;
 /**
+ * Where a dot and its label stand: the layer reads the ground under the
+ * dots in view itself, one read a pass `GROUND_PASS_MS` apart (a read
+ * renders the scene once, 10-35 ms), nearest the view's centre first. Each
+ * height is kept, and read again only once the eye is `GROUND_REREAD_ZOOM`
+ * times closer than when it was read (finer tiles). Clamped by the
+ * renderer, each dot read the ground as it was added and again as tiles
+ * streamed in, and that held the page for seconds. From higher than
+ * `GROUND_EYE_MAX_M` every dot stands at sea level, where a few kilometres
+ * of ground do not show.
+ */
+const GROUND_EYE_MAX_M = 1_000_000;
+const GROUND_PASS_MS = 50;
+const GROUND_REREAD_ZOOM = 4;
+/** A point with no ground yet is read again after a second, then 2, 4, 8. */
+const GROUND_RETRY_MS = 1_000;
+const GROUND_RETRIES = 4;
+/** Labels follow the heights read at most this often. */
+const GROUND_LABELS_MS = 500;
+/** A height outside this, read before tiles load, is not taken. */
+const GROUND_MIN_M = -500;
+const GROUND_MAX_M = 9000;
+/**
  * A provider that answered "no key" is asked again after this long. Saving a
  * key in Provider Settings restarts the server and reloads the page, which
  * starts the layer afresh; a host that adds a key without a reload is caught
@@ -337,6 +359,15 @@ export function createAirQualityLayer({
     );
   let _viewer = null;
   let _points = null;
+  /** Each drawn point's item by id, as last drawn. */
+  let _items = new Map();
+  /** The ground read under a point, by `groundKey`. */
+  const grounds = new Map();
+  /** The next read of the ground, while points in view wait for one. */
+  let groundTimer = null;
+  /** When labels were last published, and the ground last read. */
+  let labelsPublishedMs = 0;
+  let groundReadMs = 0;
   /**
    * Each drawn point by item id, with
    * where it is drawn and its size; the readings drawn on their own, which
@@ -1175,6 +1206,13 @@ export function createAirQualityLayer({
    */
   const drawPoints = () => {
     if (!_points) return;
+    const near = eyeHeight() <= GROUND_EYE_MAX_M;
+    /** Where a dot stands: on the ground read under it, else sea level. */
+    const at = (lon, lat) => ({
+      lon,
+      lat,
+      height: (near && groundAt(lon, lat)) || 0,
+    });
     _drawn = new Map();
     _labelled = new Set();
     const measured = screen();
@@ -1209,12 +1247,11 @@ export function createAirQualityLayer({
         _labelled.add(reading.id);
         items.push({
           id,
-          pos: { lon: reading.lon, lat: reading.lat, height: 0 },
+          pos: at(reading.lon, reading.lat),
           pixelSize: px,
           color: reading.color,
           outlineColor: selected ? SELECTED_OUTLINE : '#000000',
           outlineWidth: selected ? SELECTED_OUTLINE_WIDTH : 1,
-          height: 'clampGround',
           disableDepthTest: OVER_TERRAIN,
           meta: {
             value: reading.value,
@@ -1239,16 +1276,111 @@ export function createAirQualityLayer({
       _drawn.set(id, { id, group, lon: group.lon, lat: group.lat, px });
       items.push({
         id,
-        pos: { lon: group.lon, lat: group.lat, height: 0 },
+        pos: at(group.lon, group.lat),
         pixelSize: px,
         color: bandColor(group.mean),
         outlineColor: GROUP_OUTLINE,
         outlineWidth: GROUP_OUTLINE_WIDTH,
-        height: 'clampGround',
         disableDepthTest: OVER_TERRAIN,
       });
     }
     _points.set(items);
+    _items = new Map(items.map((item) => [item.id, item]));
+    scheduleGround();
+  };
+
+  /** A point's key in `grounds`. */
+  const groundKey = (lon, lat) => `${lon},${lat}`;
+  /** The camera's height, metres; Infinity when it cannot be read. */
+  const eyeHeight = () => {
+    const height = findCamera(_viewer)?.pose?.()?.height;
+    return Number.isFinite(height) ? height : Number.POSITIVE_INFINITY;
+  };
+  /** The ground read under a point, or null. */
+  const groundAt = (lon, lat) =>
+    grounds.get(groundKey(lon, lat))?.height ?? null;
+  const scheduleGround = (delayMs = 0) => {
+    if (groundTimer !== null) return;
+    groundTimer = setTimeout(groundPass, delayMs);
+    // Never what keeps a process alive (Node's timers; a page's are numbers).
+    groundTimer?.unref?.();
+  };
+  /**
+   * Read the ground under one point in view that needs it, the nearest the
+   * view's centre, and stand its dot there; then wait for the next pass
+   * while others need it.
+   */
+  const groundPass = () => {
+    groundTimer = null;
+    if (!_enabled || !_points || !_viewer || !showStations) return;
+    if (!stationsShown()) return;
+    const eyeM = eyeHeight();
+    const rect = viewRectangle();
+    if (!(eyeM <= GROUND_EYE_MAX_M) || !rect) return;
+    const width = (rect.east - rect.west + 360) % 360 || 360;
+    const centreLon = ((rect.west + width / 2 + 540) % 360) - 180;
+    const centreLat = (rect.south + rect.north) / 2;
+    const nowMs = Date.now();
+    let next = Number.POSITIVE_INFINITY;
+    let best = null;
+    let bestD = Number.POSITIVE_INFINITY;
+    for (const item of _items.values()) {
+      const { lon, lat } = item.pos;
+      if (!isInRectangle({ lon, lat }, rect)) continue;
+      const kept = grounds.get(groundKey(lon, lat));
+      if (kept?.height != null && kept.eyeM <= eyeM * GROUND_REREAD_ZOOM)
+        continue;
+      if (kept?.height === null) {
+        if (kept.tries >= GROUND_RETRIES) continue;
+        if (nowMs < kept.dueMs) {
+          next = Math.min(next, kept.dueMs);
+          continue;
+        }
+      }
+      const dLon = ((lon - centreLon + 540) % 360) - 180;
+      const d = dLon * dLon + (lat - centreLat) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = item;
+      }
+    }
+    if (best) {
+      const { lon, lat } = best.pos;
+      const key = groundKey(lon, lat);
+      const kept = grounds.get(key);
+      const height = heightsOf(_viewer).now({ lon, lat });
+      if (
+        Number.isFinite(height) &&
+        height >= GROUND_MIN_M &&
+        height <= GROUND_MAX_M
+      ) {
+        grounds.set(key, { height, eyeM, tries: 0, dueMs: 0 });
+        const moved = { ...best, pos: { lon, lat, height } };
+        _items.set(best.id, moved);
+        _points.upsert([moved]);
+      } else if (kept?.height != null) {
+        // No finer ground here: the height kept stands at this distance.
+        grounds.set(key, { ...kept, eyeM });
+      } else {
+        const tries = (kept?.tries ?? 0) + 1;
+        grounds.set(key, {
+          height: null,
+          eyeM,
+          tries,
+          dueMs: nowMs + GROUND_RETRY_MS * 2 ** (tries - 1),
+        });
+      }
+      groundReadMs = nowMs;
+      next = nowMs + GROUND_PASS_MS;
+    }
+    // Labels follow the dots now and then, and once every dot is read.
+    if (
+      best
+        ? nowMs - labelsPublishedMs >= GROUND_LABELS_MS
+        : labelsPublishedMs <= groundReadMs
+    )
+      layer._publishOverlays();
+    if (Number.isFinite(next)) scheduleGround(Math.max(0, next - nowMs));
   };
 
   /**
@@ -2607,17 +2739,17 @@ export function createAirQualityLayer({
           .filter((r) => _labelled.has(r.id) && isInRectangle(r, rect))
           .map((r) => r.id),
       );
-      // Each label stands on the ground its dot is clamped to, once that
-      // has loaded: anchored at the ellipsoid, a label in a tilted view
-      // pointed below its dot and covered it.
+      // Each label stands on the ground its dot stands on, once that has
+      // been read (`groundPass`): anchored at the ellipsoid, a label in a
+      // tilted view pointed below its dot and covered it.
       const byId = new Map(_readings.map((r) => [String(r.id), r]));
-      const heights = heightsOf(_viewer);
+      labelsPublishedMs = Date.now();
+      const near = eyeHeight() <= GROUND_EYE_MAX_M;
       const onGround = (entry) => {
         const reading = byId.get(entry.id);
-        if (!reading) return entry;
-        const height = heights.now({ lon: reading.lon, lat: reading.lat });
-        // Not loaded yet, or read kilometres underground before tiles load.
-        return Number.isFinite(height) && height >= -500 && height <= 9000
+        if (!reading || !near) return entry;
+        const height = groundAt(reading.lon, reading.lat);
+        return height !== null
           ? {
               ...entry,
               position: fromDegrees(reading.lon, reading.lat, height),
@@ -2665,6 +2797,9 @@ export function createAirQualityLayer({
       overlayHost.setVisible(AIR_QUALITY_OVERLAY_SOURCE_ID, false);
       _points?.dispose();
       _points = null;
+      _items = new Map();
+      clearTimeout(groundTimer);
+      groundTimer = null;
       _offClick?.();
       _offClick = null;
       offVisibility?.();
