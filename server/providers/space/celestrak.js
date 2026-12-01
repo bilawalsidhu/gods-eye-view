@@ -163,6 +163,39 @@ export function celestrakProxy() {
       return { at: Date.now(), body };
     }
 
+    /** Refresh one group from upstream, single-flight; null on failure. */
+    function refresh(group) {
+      if (!inflight.has(group)) {
+        inflight.set(
+          group,
+          fetchUpstream(group)
+            .then(async (fresh) => {
+              mem.set(group, fresh);
+              await writeDisk(group, fresh);
+              return fresh;
+            })
+            .catch((err) => {
+              if (Date.now() >= feedCooldownUntil)
+                feedCooldownUntil = Date.now() + 60000;
+              console.warn(
+                '[celestrak-proxy] refresh failed — serving cache if any',
+              );
+              return null;
+            })
+            .finally(() => inflight.delete(group)),
+        );
+      }
+      return inflight.get(group);
+    }
+
+    /** Fill one group's cache unless it is fresh or the feed is cooling down. */
+    async function warm(group) {
+      const entry = mem.get(group) ?? (await restoreFromDisk(group));
+      if (entry && Date.now() - entry.at < feed.ttlMs) return;
+      if (Date.now() < cooldownUntil()) return;
+      await refresh(group);
+    }
+
     const handler = async (req, res) => {
       const group = String(req.url || '')
         .replace(/^\//, '')
@@ -219,27 +252,7 @@ export function celestrakProxy() {
           return;
         }
         // Stale or missing → refresh, single-flight per group.
-        if (!inflight.has(group)) {
-          inflight.set(
-            group,
-            fetchUpstream(group)
-              .then(async (fresh) => {
-                mem.set(group, fresh);
-                await writeDisk(group, fresh);
-                return fresh;
-              })
-              .catch((err) => {
-                if (Date.now() >= feedCooldownUntil)
-                  feedCooldownUntil = Date.now() + 60000;
-                console.warn(
-                  '[celestrak-proxy] refresh failed — serving cache if any',
-                );
-                return null;
-              })
-              .finally(() => inflight.delete(group)),
-          );
-        }
-        const fresh = await inflight.get(group);
+        const fresh = await refresh(group);
         if (fresh) {
           send(200, fresh.body, 'MISS', fresh);
         } else if (entry) {
@@ -252,7 +265,7 @@ export function celestrakProxy() {
         send(500, 'celestrak proxy error', 'ERROR');
       }
     };
-    return { route: feed.route, handler, mem, readDisk };
+    return { route: feed.route, handler, mem, readDisk, warm };
   }
 
   const handlers = feeds.map(createFeedHandler);
@@ -282,13 +295,18 @@ export function celestrakProxy() {
     return ids.size ? { count: ids.size, at } : null;
   }
 
+  /** Fetch the core TLE groups into the feed cache, as the layer would. */
+  async function warmLayerCount() {
+    await Promise.all(coreGroups.map((group) => tle.warm(group)));
+  }
+
   const installMiddleware = (server) => {
     for (const { route, handler } of handlers)
       server.middlewares.use(route, handler);
   };
   return {
     name: 'celestrak-proxy',
-    api: { readLayerCount },
+    api: { readLayerCount, warmLayerCount },
     configureServer: installMiddleware,
     configurePreviewServer: installMiddleware,
   };

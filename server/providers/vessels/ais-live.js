@@ -166,6 +166,13 @@ export function aisLiveProxy() {
       // Counts only what the store already holds, without opening or resubscribing the stream.
       readLayerCount: () =>
         process.env.AISSTREAM_API_KEY ? aisStreamVesselCount() : null,
+      // Opens nothing new: the watchdog tick already keeps the stream up
+      // whenever a key is set. This only runs that check now.
+      warmLayerCount: () => {
+        if (!process.env.AISSTREAM_API_KEY) return null;
+        ensureAisStreamConnection();
+        return Promise.resolve();
+      },
     },
     configureServer(server) {
       install(server.middlewares);

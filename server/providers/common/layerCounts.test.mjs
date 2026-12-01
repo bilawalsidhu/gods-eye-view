@@ -14,6 +14,7 @@ import {
   ingestAisStreamEnvelope,
 } from '../vessels/ais-store.js';
 import { firmsProxy } from '../firms.js';
+import { cctvProxy } from '../cctv.js';
 import { aisLiveProxy } from '../vessels/ais-live.js';
 import { localProviderPlugins } from '../local.js';
 
@@ -34,9 +35,9 @@ test('layer counts come only from configured cache readers, and empty or failing
 });
 
 /** The endpoint's middleware, as a dev or preview server installs it. */
-function endpointHandler(readers, hook = 'configureServer') {
+function endpointHandler(readers, hook = 'configureServer', options) {
   let handler = null;
-  layerCountsEndpoint(readers)[hook]({
+  layerCountsEndpoint(readers, options)[hook]({
     middlewares: {
       use(route, fn) {
         assert.equal(route, '/api/layer-counts');
@@ -46,6 +47,8 @@ function endpointHandler(readers, hook = 'configureServer') {
   });
   return handler;
 }
+endpointHandler.withOptions = (readers, options) =>
+  endpointHandler(readers, 'configureServer', options);
 
 /** Run one request through the endpoint and collect what it answered. */
 async function ask(
@@ -251,7 +254,7 @@ test('each local composition reads counts from its own CelesTrak cache and dedup
     const server = {
       middlewares: { use: (route, handler) => routes.set(route, handler) },
     };
-    for (const plugin of localProviderPlugins()) {
+    for (const plugin of localProviderPlugins({ layerCountWarmup: false })) {
       if (plugin.name === 'celestrak-proxy' || plugin.name === 'layer-counts')
         plugin.configureServer(server);
     }
@@ -822,4 +825,170 @@ test('FIRMS keeps the last durable count when a raw cache replacement fails', as
   assert.deepEqual(await plugin.api.readLayerCount(), { at: now, count: 3 });
   assert.equal(await fsp.readFile(rawPath, 'utf8'), raw);
   assert.deepEqual(await firmsProxy().api.readLayerCount(), { at, count: 2 });
+});
+
+/** One endpoint request's body. */
+async function countBody(handler) {
+  const response = await ask(handler);
+  assert.equal(response.status, 200);
+  return JSON.parse(response.body);
+}
+
+test('warm-up runs only for a layer with no count, in the background', async () => {
+  let release;
+  const warms = { satellites: 0, flights: 0 };
+  let satellites = null;
+  const handler = endpointHandler({
+    flights: {
+      read: () => ({ count: 5, at: 1 }),
+      warm: () => (warms.flights++, Promise.resolve()),
+    },
+    satellites: {
+      read: () => satellites,
+      warm: () => {
+        warms.satellites++;
+        return new Promise((resolve) => (release = resolve));
+      },
+    },
+    cctv: () => null,
+  });
+  const first = await countBody(handler);
+  assert.deepEqual(first.counts, [{ layerId: 'flights', count: 5, at: 1 }]);
+  assert.deepEqual(first.warming, ['satellites']);
+  assert.equal(warms.flights, 0, 'a cached layer is never warmed');
+  satellites = { count: 7, at: 2 };
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  const second = await countBody(handler);
+  assert.deepEqual(second.warming, []);
+  assert.equal(second.counts.length, 2);
+  assert.equal(warms.satellites, 1);
+});
+
+test('concurrent requests share one warm-up, and a failed one waits out the cooldown', async () => {
+  let clock = 1_000;
+  let fail;
+  let calls = 0;
+  const handler = endpointHandler.withOptions(
+    {
+      satellites: {
+        read: () => null,
+        warm: () => {
+          calls++;
+          return new Promise((_, reject) => (fail = reject));
+        },
+      },
+    },
+    { warmCooldownMs: 60_000, now: () => clock },
+  );
+  const bodies = await Promise.all([countBody(handler), countBody(handler)]);
+  assert.deepEqual(
+    bodies.map((body) => body.warming),
+    [['satellites'], ['satellites']],
+  );
+  assert.equal(calls, 1, 'coalesced');
+  fail(new Error('upstream down'));
+  await new Promise((resolve) => setImmediate(resolve));
+  clock += 59_999;
+  assert.deepEqual((await countBody(handler)).warming, []);
+  assert.equal(calls, 1, 'no retry inside the cooldown after a failure');
+  clock += 1;
+  assert.deepEqual((await countBody(handler)).warming, ['satellites']);
+  assert.equal(calls, 2);
+});
+
+test('a declined warm-up is not reported and does not start the cooldown', async () => {
+  let ready = false;
+  let calls = 0;
+  const handler = endpointHandler({
+    flights: {
+      read: () => null,
+      warm: () => (calls++, ready ? Promise.resolve() : null),
+    },
+  });
+  assert.deepEqual((await countBody(handler)).warming, []);
+  ready = true;
+  assert.deepEqual((await countBody(handler)).warming, ['flights']);
+  assert.equal(calls, 2);
+});
+
+test('HEAD and rate-limited requests never warm', async () => {
+  let calls = 0;
+  const handler = endpointHandler({
+    satellites: { read: () => null, warm: () => (calls++, Promise.resolve()) },
+  });
+  await ask(handler, { method: 'HEAD' });
+  assert.equal(calls, 0);
+});
+
+test('AIS: no vessels warm-up without a key', (t) => {
+  const savedKey = process.env.AISSTREAM_API_KEY;
+  t.after(() => {
+    if (savedKey === undefined) delete process.env.AISSTREAM_API_KEY;
+    else process.env.AISSTREAM_API_KEY = savedKey;
+  });
+  delete process.env.AISSTREAM_API_KEY;
+  assert.equal(aisLiveProxy().api.warmLayerCount(), null);
+});
+
+test('OpenSky: no warm-up without OAuth credentials', (t) => {
+  const saved = { ...process.env };
+  t.after(() => {
+    for (const key of Object.keys(process.env))
+      if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+  });
+  const upstream = t.mock.method(globalThis, 'fetch', () => {
+    throw new Error('must not fetch');
+  });
+  for (const key of [
+    'OPENSKY_CLIENT_ID',
+    'OPENSKY_CLIENT_SECRET',
+    'OPENSKY_CREDENTIALS_FILE',
+  ])
+    delete process.env[key];
+  process.env.OPENSKY_AUTH_MODE = 'oauth';
+  assert.equal(openSkyProxy().api.warmLayerCount(), null);
+  process.env.OPENSKY_AUTH_MODE = 'anon';
+  process.env.OPENSKY_CLIENT_ID = 'id';
+  process.env.OPENSKY_CLIENT_SECRET = 'secret';
+  assert.equal(openSkyProxy().api.warmLayerCount(), null);
+  assert.equal(upstream.mock.callCount(), 0);
+});
+
+test('CelesTrak warm-up fetches the core groups into the feed cache once', async (t) => {
+  await cacheDir(t);
+  const fetched = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    fetched.push(new URL(url).searchParams.get('GROUP'));
+    return new Response(tle('25544'));
+  });
+  const { readLayerCount, warmLayerCount } = celestrakProxy().api;
+  assert.equal(await readLayerCount(), null);
+  await warmLayerCount();
+  assert.equal(fetched.length, 11);
+  assert.ok(!fetched.includes('active') && !fetched.includes('starlink'));
+  assert.equal((await readLayerCount()).count, 1);
+  await warmLayerCount();
+  assert.equal(fetched.length, 11, 'a fresh cache is not fetched again');
+});
+
+test('CCTV: the warm-up builds the catalog the count reads', async (t) => {
+  const saved = { ...process.env };
+  t.after(() => {
+    for (const key of Object.keys(process.env))
+      if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+  });
+  process.env.CCTV_FORCE_AUSTIN = '0';
+  process.env.CCTV_SOURCES_FILE = 'missing-catalog.json';
+  process.env.CCTV_SOURCES_JSON = JSON.stringify([
+    { id: 'a', name: 'A', lat: 30, lon: -97, url: 'https://example.test/a' },
+  ]);
+  const { readLayerCount, warmLayerCount } = cctvProxy({
+    sourceRoot: '/nonexistent',
+  }).api;
+  assert.equal(readLayerCount(), null);
+  await warmLayerCount();
+  assert.equal(readLayerCount().count, 1);
 });
