@@ -3890,6 +3890,8 @@
   "Fly to": "Vola qui",
   "Following": "In seguimento",
   "Follow": "Segui",
+  "Show controls for {name}": "Mostra i comandi di {name}",
+  "Showing controls for {name}": "Comandi di {name} in vista",
   "Ask GEV about {name}": "Chiedi a GEV di {name}",
   "Cloud": "Nuvolosità",
   "Visibility": "Visibilità",

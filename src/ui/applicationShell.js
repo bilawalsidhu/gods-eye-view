@@ -266,6 +266,8 @@ export class StyleManager extends ShellFacade {
       exitContextSelectionView: (cover) => this.exitContextSelectionView(cover),
       supersedeDeferredNavigation: () => this.supersedeDeferredNavigation(),
       creditAirports,
+      // A click on the tracked box over the map shows its item's card.
+      trackedReadout: services.trackedReadoutControls,
     });
     this.mapStackController = mapStackController;
     this.placeSearch = placeSearch;

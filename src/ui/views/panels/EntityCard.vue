@@ -1,6 +1,6 @@
 <script setup>
 import { STREET_LEVEL_LAYER } from '../../streetLevelEvents.js';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
@@ -150,6 +150,26 @@ watch(
   () => setFlyNote(''),
 );
 onBeforeUnmount(() => clearTimeout(flyNoteTimer));
+
+// Asked to show its controls (a click on the tracked box over the map):
+// they scroll into view and are highlighted once. Context opened by the same
+// click mounts the card after the cue, which it plays then.
+const actions = ref(null);
+const controlsCued = ref(false);
+let cueTimer = 0;
+async function playCue() {
+  if (!store.card || !store.takeControlsCue()) return;
+  clearTimeout(cueTimer);
+  controlsCued.value = false;
+  await nextTick();
+  const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  actions.value?.scrollIntoView?.({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+  controlsCued.value = true;
+  cueTimer = setTimeout(() => (controlsCued.value = false), 1400);
+}
+watch(() => store.controlsCue, playCue);
+onMounted(playCue);
+onBeforeUnmount(() => clearTimeout(cueTimer));
 
 // One small line on every card: where the data comes from and how old it
 // is, "ADS-B · 4 s ago". A moving item that dropped out of its feed says so.
@@ -689,7 +709,7 @@ watch(
             <span>{{ card.warnings.map((warning, index) => sayWords(card.warningWords?.[index], warning)).join(' · ') }}</span>
           </div>
 
-          <div class="entity-card__actions">
+          <div ref="actions" class="entity-card__actions" :class="{ 'entity-card__actions--cued': controlsCued }">
             <UiButton v-if="leadAction === 'cockpit'" class="entity-card__action entity-card__action--primary entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">
               <UiIcon :name="rideFace.icon" :size="null" />{{ rideFace.label }}
             </UiButton>

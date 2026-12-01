@@ -3793,6 +3793,8 @@
   "Fly to": "Flyg dit",
   "Following": "Följer",
   "Follow": "Följ",
+  "Show controls for {name}": "Visa kontroller för {name}",
+  "Showing controls for {name}": "Visar kontroller för {name}",
   "Ask GEV about {name}": "Fråga GEV om {name}",
   "Cloud": "Moln",
   "Visibility": "Sikt",

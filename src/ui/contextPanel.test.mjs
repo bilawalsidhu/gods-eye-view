@@ -14206,3 +14206,22 @@ test('a selected military aircraft whose position is in doubt says so where it i
   assert.equal(cards.card?.layerId, 'military');
   assert.match(positionFact($), /\(position unconfirmed\)/);
 });
+
+test('a controls cue highlights the card’s controls once, also when the card mounts after it', async (t) => {
+  const flights = flightsOn([flight('near01', 30.28, -97.74)]);
+  const { $, cards, open } = fixture(t, [flights], { startOpen: false });
+  cards.setView({ center: HERE, heightM: 40_000 });
+  assert.ok(cards.select({ layerId: 'flights', id: 'near01' }));
+  cards.cueControls();
+  await nextTick();
+  assert.equal($('.entity-card__actions'), null, 'Context is closed');
+  open();
+  for (let i = 0; i < 4; i++) await nextTick();
+  assert.ok(
+    $('.entity-card__actions')?.classList.contains(
+      'entity-card__actions--cued',
+    ),
+    'cued once the card is in the page',
+  );
+  assert.equal(cards.takeControlsCue(), false, 'played once');
+});

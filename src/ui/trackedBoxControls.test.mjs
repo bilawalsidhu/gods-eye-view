@@ -1,0 +1,182 @@
+// The tracked box over the map (src/data/trackedReadout.js) is a click
+// target once Context is installed: it opens its item's card, reveals it and
+// cues the card's controls, and changes no follow, camera or selection.
+import '../testSupport/registerDom.mjs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createPinia } from 'pinia';
+import { installEntityContext } from './entityContextBridge.js';
+import { CONTEXT_SHOW_VIEW_EVENT } from './contextEvents.js';
+import { useEntityCardStore } from './stores/entityCard.js';
+import { useOmnibarStore } from './stores/omnibar.js';
+import { fakeInput } from '../input/testDoubles.mjs';
+import { bindRenderer } from '../render/rendererOf.js';
+import { withEntityRecord } from '../data/entityRecords.js';
+import { entityFollowTarget } from '../data/followed.js';
+import {
+  _setTrackedOverlayHostForTest,
+  activateTrackedReadout,
+  destroyTrackedReadout,
+  initTrackedReadout,
+  setTrackedReadoutActivation,
+  TRACKED_OVERLAY_SOURCE_ID,
+} from '../data/trackedReadout.js';
+import {
+  _resetSelectionForTest,
+  claimSelection,
+  currentSelection,
+} from '../data/clickSelect.js';
+import { setClickCardHitTest } from '../data/pickRegistry.js';
+
+/**
+ * Context over a flight the camera follows with no card open (as a spoken
+ * "track" leaves it), and the tracked box drawn over it.
+ */
+function trackedBox(t) {
+  _resetSelectionForTest();
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const input = fakeInput(viewer);
+  let followed = null;
+  const listeners = new Set();
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ heading: 0 }),
+      on: (name, cb) => {
+        if (name !== 'followChanged') return () => {};
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+      get followed() {
+        return followed;
+      },
+      follow(target) {
+        followed = target;
+        for (const cb of [...listeners]) cb();
+      },
+      flyToBounds: () => {},
+      cancelFlight: () => {},
+    },
+  });
+  const layer = {
+    id: 'flights',
+    enabled: true,
+    module: {
+      getAnalystRecords: () => [
+        { id: 'abc123', icao24: 'abc123', lat: 30, lon: -97 },
+      ],
+    },
+  };
+  const dm = {
+    layers: new Map([[layer.id, layer]]),
+    getAll: () => [layer],
+    isEnabled: () => true,
+  };
+  const published = [];
+  _setTrackedOverlayHostForTest({
+    setEntries: (sourceId, entries) => published.push(entries[0]),
+    setVisible() {},
+    clearSource() {},
+  });
+  const pinia = createPinia();
+  let reveals = 0;
+  const shown = [];
+  const onShow = () => shown.push(true);
+  globalThis.addEventListener(CONTEXT_SHOW_VIEW_EVENT, onShow);
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => dm,
+    revealContext: () => reveals++,
+    // As the application composes it.
+    trackedReadout: {
+      sourceId: TRACKED_OVERLAY_SOURCE_ID,
+      setActivation: setTrackedReadoutActivation,
+      activate: activateTrackedReadout,
+    },
+  });
+  const store = useEntityCardStore(pinia);
+  const runs = [];
+  useOmnibarStore(pinia).connectRunner((name) => runs.push(name));
+  const entity = withEntityRecord(
+    { id: 'generated' },
+    {
+      trackedId: 'flights:abc123',
+      displayPosition: () => ({ x: 1, y: 2, z: 3 }),
+      labelModel: { title: 'ABC123', details: [] },
+    },
+  );
+  const subject = entityFollowTarget(entity, {});
+  claimSelection('flights', 'abc123', { subject });
+  followed = subject;
+  initTrackedReadout(viewer);
+  // The box is the card painted on top of the click.
+  setClickCardHitTest(() => ({
+    sourceId: 'tracked',
+    entryId: 'flights:abc123',
+  }));
+  let disconnected = false;
+  const stop = () => {
+    if (disconnected) return;
+    disconnected = true;
+    store.clear();
+    disconnect();
+  };
+  t.after(() => {
+    stop();
+    setClickCardHitTest(null);
+    destroyTrackedReadout();
+    _setTrackedOverlayHostForTest();
+    globalThis.removeEventListener(CONTEXT_SHOW_VIEW_EVENT, onShow);
+    input.destroy();
+    unbind();
+    _resetSelectionForTest();
+  });
+  return {
+    store,
+    input,
+    published,
+    runs,
+    subject,
+    stop,
+    get followed() {
+      return followed;
+    },
+    get reveals() {
+      return reveals;
+    },
+    shown,
+  };
+}
+
+test("a click on the tracked box opens its item's card, reveals it and cues the controls, and changes nothing else", (t) => {
+  const box = trackedBox(t);
+  const { store } = box;
+  assert.equal(store.card, null, 'no card yet');
+  box.input.tap({ x: 10, y: 10 });
+  assert.equal(store.card?.layerId, 'flights', "its item's card");
+  assert.equal(String(store.card?.identity?.id), 'abc123');
+  assert.equal(Boolean(store.isFollowing()), true, 'it says Following');
+  assert.ok(box.reveals >= 1, 'Context is revealed');
+  assert.ok(box.shown.length >= 1, 'on its card');
+  assert.equal(store.controlsCue, 1, 'the controls are cued');
+  // The follow, the camera and the selection stay as they were.
+  assert.equal(box.followed, box.subject);
+  assert.equal(currentSelection()?.id, 'abc123');
+  assert.equal(currentSelection()?.subject, box.subject);
+  assert.deepEqual(box.runs, []);
+  // Its entry in the map's action list does the same.
+  const entry = box.published.at(-1);
+  assert.equal(entry.interactive, true);
+  assert.equal(entry.accessibilityLabel, 'Show controls for ABC123');
+  assert.equal(entry.activate(), true);
+  assert.equal(store.controlsCue, 2);
+  assert.equal(box.followed, box.subject);
+});
+
+test('without Context the tracked box is no click target', (t) => {
+  const box = trackedBox(t);
+  box.stop();
+  const entry = box.published.at(-1);
+  assert.equal(entry.interactive, false);
+  assert.equal(entry.activate, undefined);
+});

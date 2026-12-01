@@ -4181,6 +4181,8 @@
   "Fly to": "الانتقال إلى",
   "Following": "تتم المتابعة",
   "Follow": "متابعة",
+  "Show controls for {name}": "إظهار عناصر التحكم في {name}",
+  "Showing controls for {name}": "عرض عناصر التحكم في {name}",
   "Ask GEV about {name}": "اسأل GEV عن {name}",
   "Cloud": "الغيوم",
   "Visibility": "الرؤية",

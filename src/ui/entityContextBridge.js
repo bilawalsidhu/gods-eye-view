@@ -102,6 +102,9 @@ const FOLLOWABLE = new Set([
  * @param {() => void} [options.revealContext] Reveal Context on the mobile shell.
  * @param {() => void} [options.supersedeDeferredNavigation] Retire older navigation before a card's explicit flight.
  * @param {() => void} [options.creditAirports] Show the OurAirports credit once an airport's card opens.
+ * @param {{sourceId: string, setActivation: Function, activate: Function}} [options.trackedReadout]
+ *   The tracked box over the map (src/data/trackedReadout.js): its overlay
+ *   source, connecting what its click does, and activating it by entry id.
  * @returns {() => void} disconnects
  */
 export function installEntityContext({
@@ -118,6 +121,7 @@ export function installEntityContext({
   exitContextSelectionView,
   supersedeDeferredNavigation,
   creditAirports,
+  trackedReadout = null,
 }) {
   const store = useEntityCardStore(pinia);
   const omnibar = useOmnibarStore(pinia);
@@ -165,6 +169,33 @@ export function installEntityContext({
     openPanel();
     globalThis.dispatchEvent?.(new Event(CONTEXT_SHOW_VIEW_EVENT));
   }
+
+  /**
+   * Show an item's controls: its card (opened for it when another or none
+   * is open), revealed in Context, and the card's controls cued. A click on
+   * the tracked box over the map asks for this; it changes no follow,
+   * camera or selection. False when Context has no card for the item.
+   * @param {{layerId: string, id: string}} identity
+   */
+  function showControls(identity) {
+    if (disposed || inCockpit() || !identity?.layerId) return false;
+    const open =
+      store.card?.layerId === identity.layerId &&
+      String(store.card.identity?.id) === String(identity.id);
+    if (!open && !store.select({ layerId: identity.layerId, id: identity.id }))
+      return false;
+    // Opened for what the camera already follows: it says so at once.
+    if (followsCard(store.card)) store.following = store.card.key;
+    revealCurrentCard();
+    store.cueControls();
+    return true;
+  }
+  const offTrackedActivation =
+    trackedReadout?.setActivation({
+      canShow: (identity) =>
+        Boolean(getDataManager()?.layers?.get?.(identity.layerId)),
+      show: showControls,
+    }) ?? (() => {});
 
   function framingFlight(card) {
     const port = camera();
@@ -1015,6 +1046,12 @@ export function installEntityContext({
     // its own card as it is.
     const claimed = clickCard(event);
     if (claimed) {
+      // The tracked box over the map leads to its item's controls.
+      if (trackedReadout && claimed.sourceId === trackedReadout.sourceId) {
+        if (isTrackingClickGesture(event.gesture))
+          trackedReadout.activate(claimed.entryId);
+        return;
+      }
       // A click on the current item's own label reveals it without a new
       // selection. A feed refreshing the same item has no click to reveal.
       if (
@@ -1277,6 +1314,7 @@ export function installEntityContext({
       store.publishViewWeather(null);
     }
     clearTimeout(firstRead);
+    offTrackedActivation();
     offClick();
     offCard();
     offSelection();

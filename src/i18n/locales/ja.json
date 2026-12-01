@@ -3696,6 +3696,8 @@
   "Fly to": "移動",
   "Following": "追従中",
   "Follow": "追従",
+  "Show controls for {name}": "{name} の操作を表示",
+  "Showing controls for {name}": "{name} の操作を表示中",
   "Ask GEV about {name}": "{name}についてGEVに質問",
   "Cloud": "雲量",
   "Visibility": "視程",

@@ -3696,6 +3696,8 @@
   "Fly to": "飞往",
   "Following": "跟随中",
   "Follow": "跟随",
+  "Show controls for {name}": "显示 {name} 的控件",
+  "Showing controls for {name}": "正在显示 {name} 的控件",
   "Ask GEV about {name}": "向 GEV 询问 {name}",
   "Cloud": "云量",
   "Visibility": "能见度",

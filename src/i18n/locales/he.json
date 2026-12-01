@@ -3890,6 +3890,8 @@
   "Fly to": "טיסה אל",
   "Following": "במעקב",
   "Follow": "מעקב",
+  "Show controls for {name}": "הצגת הפקדים של {name}",
+  "Showing controls for {name}": "מוצגים הפקדים של {name}",
   "Ask GEV about {name}": "לשאול את GEV על {name}",
   "Cloud": "עננות",
   "Visibility": "ראות",

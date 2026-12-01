@@ -3793,6 +3793,8 @@
   "Fly to": "Hinfliegen",
   "Following": "Folgt",
   "Follow": "Folgen",
+  "Show controls for {name}": "Steuerung für {name} anzeigen",
+  "Showing controls for {name}": "Steuerung für {name} wird angezeigt",
   "Ask GEV about {name}": "GEV zu {name} fragen",
   "Cloud": "Bewölkung",
   "Visibility": "Sicht",
