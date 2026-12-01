@@ -73,8 +73,8 @@ try {
       scene = app.viewer.scene,
       camera = app.viewer.camera;
     const layer = app.dataManager.layers.get('transit').module;
-    const state = layer._transitStateForTest(),
-      parts = layer._transitPartsForTest();
+    const state = layer.testing._transitStateForTest(),
+      parts = layer.testing._transitPartsForTest();
     const { getRegisteredTransitFeed } =
       await import('/src/data/transitFeeds.js');
     const { setRate } = await import('/src/data/contactPlayback.js');
@@ -166,7 +166,7 @@ try {
       markerShow: entry.marker.show,
       body: !!trail?.body,
       bodyShow: trail?.body?.show === true,
-      visibility: layer
+      visibility: layer.testing
         ._transitVisibilityForTest()
         .find((e) => e.key === entry.key),
       recoveryMs: performance.now() - started,

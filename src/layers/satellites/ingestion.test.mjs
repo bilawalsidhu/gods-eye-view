@@ -327,3 +327,16 @@ test('a failed imaging-sensor pack is warned about, as the UCS pack is', async (
   );
   assert.equal(state._catalog.get(40115).sensor, null, 'base zoom steps');
 });
+
+test('treats an already-active Satellite catalog mode as idempotent', () => {
+  const { satelliteCatalogModeChanged } = createControls({
+    state: {},
+    services: { layerState: {} },
+    parts: {},
+  });
+  assert.equal(satelliteCatalogModeChanged('dense', 'dense'), false);
+  assert.equal(satelliteCatalogModeChanged('core', 'core'), false);
+  assert.equal(satelliteCatalogModeChanged('core', 'dense'), true);
+  assert.equal(satelliteCatalogModeChanged('dense', 'core'), true);
+  assert.equal(satelliteCatalogModeChanged('core', undefined), false);
+});

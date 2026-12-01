@@ -13,13 +13,8 @@ import {
   rhumbPositions,
   strokeOf,
 } from '../data/localGeojsonCore.js';
-import {
-  canvasOf,
-  drawOf,
-  findCamera,
-  findGlobe,
-  findQuery,
-} from '../render/rendererOf.js';
+import { drawOf, findCamera, findGlobe } from '../render/rendererOf.js';
+import { groundAtViewCentre } from '../render/viewCentre.js';
 import { cssColor } from '../render/color.js';
 import { markBaseTileset } from '../render/baseTilesets.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
@@ -226,7 +221,7 @@ export function createLibraryDatasetLayer(
   };
   return Object.assign(layer, {
     libraryEntryId: entry.id,
-    refreshInterval: maxAgeMs,
+    updateInterval: maxAgeMs,
     init(viewer, options = {}) {
       panel = options.panel ?? null;
       return init(viewer, options);
@@ -607,7 +602,6 @@ export function createLibraryTileLayer(
     source: entry.provider,
     libraryEntryId: entry.id,
     updateInterval: 0,
-    statsRefreshInterval: 1000,
     async init(nextViewer) {
       viewer = nextViewer;
     },
@@ -838,14 +832,7 @@ export function createLibraryViewLayer(
    * far beyond what one page can fill), clipped to what is in view.
    */
   function viewBox(camera, pose) {
-    const canvas = canvasOf(viewer);
-    const target =
-      (canvas &&
-        findQuery(viewer)?.pickEllipsoid(
-          canvas.clientWidth / 2,
-          canvas.clientHeight / 2,
-        )) ||
-      pose.position;
+    const target = groundAtViewCentre(viewer)?.position || pose.position;
     if (!target) return null;
     const { lon, lat } = toLonLatH(target);
     const halfLat = Math.min(
@@ -956,7 +943,6 @@ export function createLibraryViewLayer(
     source: entry.provider,
     libraryEntryId: entry.id,
     updateInterval: 0,
-    statsRefreshInterval: 1000,
     async init(nextViewer) {
       viewer = nextViewer;
     },

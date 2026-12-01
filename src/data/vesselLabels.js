@@ -5,6 +5,7 @@
  */
 
 import { t, msg } from '../i18n/index.js';
+import { cardClearance } from '../overlays/worldOverlayTokens.js';
 import {
   normalizeVesselType,
   vesselKind,
@@ -17,13 +18,11 @@ export const VESSEL_OVERLAY_SOURCE_ID = 'ais-live-vessels';
 /** Existing selector grid size; one ambient winner is retained per cell. */
 export const VESSEL_LABEL_GRID_PX = 118;
 /** Existing environment-default ceiling for ambient vessel rows. */
-export const VESSEL_DEFAULT_LABEL_LIMIT = 900;
-/** Existing configured absolute ceiling; viewport grid demand is usually lower. */
-export const VESSEL_OVERLAY_MAX_COHORT = VESSEL_DEFAULT_LABEL_LIMIT;
+const VESSEL_DEFAULT_LABEL_LIMIT = 900;
 /** Existing ambient vessel-card distance fade reaches zero at 5000 km. */
 export const VESSEL_CARD_FADE_DISTANCE_M = 5_000_000;
 /** Share of VESSEL_CARD_FADE_DISTANCE_M at which ambient cards begin to fade. */
-export const VESSEL_CARD_FADE_START_RATIO = 0.7;
+const VESSEL_CARD_FADE_START_RATIO = 0.7;
 
 /**
  * An aid to navigation's buoy and card accent: a bone white apart from every
@@ -32,6 +31,25 @@ export const VESSEL_CARD_FADE_START_RATIO = 0.7;
 export const AID_TO_NAVIGATION_STYLE = Object.freeze({
   css: '#d9d2c0',
   accent: '217, 210, 192',
+});
+
+/** A distress beacon's mark and card accent: an alarm red. */
+export const DISTRESS_BEACON_STYLE = Object.freeze({
+  css: '#ff3030',
+  accent: '255, 48, 48',
+});
+
+/**
+ * The colour of each kind of record that is not a vessel (`nonVesselKind`):
+ * stations and platforms share the aids' bone white, a search-and-rescue aircraft takes
+ * the government vessels' grey and a distress beacon its alarm red.
+ */
+export const NON_VESSEL_STYLES = Object.freeze({
+  aid: AID_TO_NAVIGATION_STYLE,
+  station: AID_TO_NAVIGATION_STYLE,
+  platform: AID_TO_NAVIGATION_STYLE,
+  aircraft: VESSEL_KIND_STYLES.military,
+  beacon: DISTRESS_BEACON_STYLE,
 });
 
 // Card text for the type tokens above. The tokens stay English: the vessel
@@ -105,7 +123,7 @@ export function vesselOverlayCohortLimit(
   const gridCapacity =
     Math.ceil(w / VESSEL_LABEL_GRID_PX) * Math.ceil(h / VESSEL_LABEL_GRID_PX);
   return Math.min(
-    VESSEL_OVERLAY_MAX_COHORT,
+    VESSEL_DEFAULT_LABEL_LIMIT,
     Math.floor(requested),
     gridCapacity,
   );
@@ -124,19 +142,17 @@ export function applyVesselOverlayPolicy(
   fadeDistance = VESSEL_CARD_FADE_DISTANCE_M,
 ) {
   const selected = card?.selected === true;
-  const rawGap = Number(card?.gapPx) || 10;
-  const gapPx = Math.max(selected ? 28 : 12, rawGap + 8);
   return {
     ...card,
     variant: selected ? 'selected' : 'card',
     protected: selected,
     collisionGroup: 'ambient-card',
     cardStyle: 'tactical',
-    gapPx,
-    leaderOffsetPx: Math.max(2, gapPx - 6),
     // Selected detail cards may move beside the contact to clear solid panels.
-    verticalOnly: !selected,
-    viewportMargin: 4,
+    ...cardClearance(Number(card?.gapPx) || 10, {
+      minGapPx: selected ? 28 : 12,
+      verticalOnly: !selected,
+    }),
     maxDistance: selected ? Number.POSITIVE_INFINITY : fadeDistance,
     distanceFadeStartRatio: VESSEL_CARD_FADE_START_RATIO,
     edgeFade: 'keyhole',

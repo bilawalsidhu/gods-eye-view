@@ -54,7 +54,7 @@ const LAYER_NOUNS = Object.freeze({
   'osm-places': 'places',
 });
 
-const MAX_ANALYST_HEADLINE = 64;
+export const MAX_ANALYST_HEADLINE = 64;
 
 export function analystNounFor(layerKeys) {
   const keys = [...new Set((layerKeys || []).filter(Boolean))];
@@ -86,14 +86,24 @@ const MATERIAL_FEED_TAGS = Object.freeze({
 
 const MAX_LABEL = 48;
 
-/** Collapse whitespace and control characters, and bound a spoken label. */
-export function spokenLabel(value, max = MAX_LABEL) {
+/**
+ * Collapse whitespace and bound a label. Other characters stay: the card keeps
+ * the bidi isolates of a right-to-left headline.
+ */
+export function boundedLabel(value, max) {
   const text = String(value ?? '')
-    .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   if (text.length <= max) return text;
   return `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
+/** Collapse whitespace and control characters, and bound a spoken label. */
+export function spokenLabel(value, max = MAX_LABEL) {
+  return boundedLabel(
+    String(value ?? '').replace(/[\p{Cc}\p{Cf}]+/gu, ' '),
+    max,
+  );
 }
 
 function listPhrase(items) {
@@ -561,8 +571,7 @@ function frameOverhead(result) {
     // unavailable camera move says the frame did not happen.
     const error = result?.error || '';
     let say;
-    if (/not enabled/i.test(error))
-      say = `The ${noun} layer is off. Turn it on?`;
+    if (/not enabled/i.test(error)) say = `The ${noun} layer is off.`;
     else if (result?.count === 0 && radius)
       say = `No ${noun} within ${radius}.`;
     else if (/unknown target/i.test(error)) say = "I can't frame that layer.";
@@ -920,6 +929,22 @@ function annotateMap(result) {
   const parts = [];
   if (failed.length)
     parts.push(`Couldn't place ${listPhrase(failed.slice(0, 3))}.`);
+  const far = (Array.isArray(result?.farMatches) ? result.farMatches : [])
+    .slice(0, 3)
+    .map((match) =>
+      [
+        spokenLabel(match?.name || match?.target, 80),
+        Number.isFinite(match?.distanceKm)
+          ? `${Math.round(match.distanceKm).toLocaleString('en-US')} km away`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' — '),
+    )
+    .filter(Boolean);
+  if (far.length)
+    parts.push(`None near the view; found far away: ${far.join('; ')}.`);
+  if (result?.measured === false) parts.push('Nothing was measured.');
   if (result?.ok && result.routeFallback)
     parts.push('That line is straight-line distance, not a street route.');
   if (result?.capped) parts.push('The map is full. Clear it first?');
@@ -964,8 +989,18 @@ function analystQuery(result) {
   const missing = unanswered.length
     ? `Partial; ${listPhrase(unanswered.slice(0, 2))}${unanswered.length > 2 ? ` and ${unanswered.length - 2} more` : ''} not answered.`
     : 'Partial answer.';
+  // A Flights filter hides flights from the count: say so with it.
+  const filtered = result.flightsFilterNote
+    ? ` ${sentence(spokenLabel(result.flightsFilterNote, 160))}`
+    : '';
+  // None in view, with matches elsewhere among the loaded records.
+  const outsideCount = Number(result.outsideView?.count);
+  const outside =
+    outsideCount > 0
+      ? ` ${result.outsideView.complete === false ? 'At least ' : ''}${outsideCount.toLocaleString('en-US')} outside the view.`
+      : '';
   return {
-    say: `${answer}${result.partial ? ` ${missing}` : ''}`,
+    say: `${answer}${result.partial ? ` ${missing}` : ''}${outside}${filtered}`,
   };
 }
 
@@ -1072,6 +1107,8 @@ const STEP_TITLES = Object.freeze({
   set_post_processing: msg('Adjust post-processing'),
   open_stories: msg('Stories'),
   control_scene: msg('Control scene'),
+  control_time: msg('World time'),
+  filter_flights: msg('Flights'),
   control_cctv: msg('Control CCTV'),
   control_radio: msg('Control radio'),
   track_entity: msg('Track contact'),

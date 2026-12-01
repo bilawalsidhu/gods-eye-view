@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   indexImagingSensors,
   matchImagingSensor,
+  standardSwathKm,
   zoomableSwathKm,
 } from './sensors.js';
 import { loadImagingSensors } from '../../data/imagingSensors.js';
@@ -84,6 +85,123 @@ test('only a confirmed swath opens zoom steps past 8x', () => {
   );
 });
 
+/** The fields that say how a sensor images (the pack's README). */
+const NEW_FIELDS = [
+  'imagingMode',
+  'maxOffNadirDeg',
+  'lookSide',
+  'usualLookSide',
+  'incidenceDeg',
+  'standardMode',
+  'tasked',
+  'needsDaylight',
+];
+
+const IMAGING_FIELDS = {
+  imagingMode: 'side_looking_sar',
+  maxOffNadirDeg: 40.6,
+  lookSide: 'both',
+  usualLookSide: 'right',
+  incidenceDeg: [20, 46],
+  standardMode: 1,
+  tasked: false,
+  needsDaylight: false,
+};
+
+const twoModes = (fields) => ({
+  entries: [
+    {
+      id: 'radar',
+      match: { norad: [7] },
+      modes: [
+        { name: 'A', swathKm: 80, gsdM: 5 },
+        { name: 'B', swathKm: 250, gsdM: 5 },
+      ],
+      narrowestSwathKm: 80,
+      ...fields,
+    },
+  ],
+});
+
+const onlySensor = (pack) => indexImagingSensors(pack).byNorad.get(7);
+
+test('indexImagingSensors keeps the imaging fields', () => {
+  const sensor = onlySensor(twoModes(IMAGING_FIELDS));
+  for (const [field, value] of Object.entries(IMAGING_FIELDS))
+    assert.deepEqual(sensor[field], value, field);
+  assert.ok(Object.isFrozen(sensor.incidenceDeg));
+  // A mode may carry its own incidence range, checked the same way.
+  const modal = onlySensor({
+    entries: [
+      {
+        id: 'radar',
+        match: { norad: [7] },
+        modes: [
+          { name: 'A', swathKm: 80, incidenceDeg: [20, 45] },
+          { name: 'B', swathKm: 250, incidenceDeg: [45, 20] },
+        ],
+      },
+    ],
+  });
+  assert.deepEqual(modal.modes[0].incidenceDeg, [20, 45]);
+  assert.equal(modal.modes[1].incidenceDeg, null);
+  // Absent fields read as null, not undefined.
+  const bare = onlySensor(twoModes({}));
+  for (const field of Object.keys(IMAGING_FIELDS))
+    assert.equal(bare[field], null, field);
+});
+
+test('invalid imaging fields become null', () => {
+  const sensor = onlySensor(
+    twoModes({
+      imagingMode: 'warp',
+      maxOffNadirDeg: Number.NaN,
+      lookSide: 'up',
+      usualLookSide: 'both',
+      incidenceDeg: [45, 20],
+      standardMode: 9,
+      tasked: 'yes',
+      needsDaylight: 1,
+    }),
+  );
+  for (const field of Object.keys(IMAGING_FIELDS))
+    assert.equal(sensor[field], null, field);
+  for (const incidenceDeg of [[20], [20, 'x'], [20, 20], 'wide'])
+    assert.equal(
+      onlySensor(twoModes({ incidenceDeg })).incidenceDeg,
+      null,
+      JSON.stringify(incidenceDeg),
+    );
+  for (const standardMode of [-1, 1.5, 2])
+    assert.equal(
+      onlySensor(twoModes({ standardMode })).standardMode,
+      null,
+      String(standardMode),
+    );
+  assert.equal(
+    onlySensor(twoModes({ maxOffNadirDeg: -5 })).maxOffNadirDeg,
+    null,
+    'a negative limit',
+  );
+});
+
+test('standardSwathKm prefers the standard mode', () => {
+  const sensor = {
+    modes: [{ swathKm: 80 }, { swathKm: 250 }],
+    standardMode: 1,
+    narrowestSwathKm: 80,
+  };
+  assert.equal(standardSwathKm(sensor), 250);
+  assert.equal(standardSwathKm({ ...sensor, standardMode: null }), 80);
+  assert.equal(
+    standardSwathKm({ ...sensor, modes: [{ swathKm: 80 }, { swathKm: null }] }),
+    80,
+    'a standard mode without a width falls back',
+  );
+  assert.equal(standardSwathKm(null), null);
+  assert.equal(standardSwathKm({ modes: [], narrowestSwathKm: null }), null);
+});
+
 test('the bundled pack is well formed and cites its sources', () => {
   const pack = JSON.parse(readFileSync(PACK_URL, 'utf8'));
   assert.ok(pack.entries.length >= 40);
@@ -119,7 +237,13 @@ test('the pack cites no reseller, links its datasheets and names its own fields'
   // forbid reuse.
   const excluded =
     /euspaceimaging\.com|apollomapping\.com|landinfo\.com|satimagingcorp\.com|space\.skyrocket\.de|dataspace\.copernicus\.eu/;
-  const fields = new Set(['altitudeKm', 'narrowestSwathKm', 'swathKm', 'gsdM']);
+  const fields = new Set([
+    'altitudeKm',
+    'narrowestSwathKm',
+    'swathKm',
+    'gsdM',
+    ...NEW_FIELDS,
+  ]);
   for (const entry of pack.entries) {
     for (const source of entry.sources)
       assert.doesNotMatch(source, excluded, `${entry.id}: ${source}`);
@@ -135,6 +259,89 @@ test('the pack cites no reseller, links its datasheets and names its own fields'
       const [field] = /^[A-Za-z_]+/.exec(note) ?? [''];
       if (/^[a-z]+(_[a-z]+)+$|^[a-z]+[A-Z]\w*$/.test(field))
         assert.ok(fields.has(field), `${entry.id}: unknown field ${field}`);
+    }
+  }
+});
+
+test('every bundled entry says how it images', async () => {
+  const index = await loadImagingSensors();
+  const sensors = new Set([
+    ...index.byNorad.values(),
+    ...index.patterns.map(({ sensor }) => sensor),
+  ]);
+  const raw = new Map(
+    JSON.parse(readFileSync(PACK_URL, 'utf8')).entries.map((entry) => [
+      entry.id,
+      entry,
+    ]),
+  );
+  assert.equal(sensors.size, raw.size, 'every entry is matched by something');
+  const R = 6371.0088;
+  const unpublished = (sensor, field) =>
+    sensor.unverified.some((note) =>
+      note.startsWith(`${field} (not published`),
+    );
+  for (const sensor of sensors) {
+    const { id } = sensor;
+    const entry = raw.get(id);
+    // A value written in the pack survives indexing: none is invalid.
+    for (const field of NEW_FIELDS)
+      if (field in entry)
+        assert.notEqual(sensor[field], null, `${id}: invalid ${field}`);
+    for (const [i, mode] of sensor.modes.entries())
+      if ('incidenceDeg' in mode)
+        assert.notEqual(mode.incidenceDeg, null, `${id}: mode ${i} incidence`);
+    assert.notEqual(sensor.imagingMode, null, `${id}: imagingMode`);
+    assert.equal(typeof sensor.tasked, 'boolean', `${id}: tasked`);
+    const sar = sensor.imagingMode === 'side_looking_sar';
+    if (sar) {
+      assert.notEqual(sensor.lookSide, null, `${id}: lookSide`);
+      assert.notEqual(sensor.incidenceDeg, null, `${id}: incidenceDeg`);
+      // A radar that looks both ways draws its Swath on its usual side;
+      // where none is published it draws only its Reach, and says so.
+      if (sensor.lookSide === 'both' && sensor.usualLookSide === null)
+        assert.ok(unpublished(sensor, 'usualLookSide'), `${id}: usualLookSide`);
+      assert.equal(sensor.needsDaylight, false, `${id}: radar needs no Sun`);
+      // Derived from the far incidence at the entry's altitude, and said so.
+      const h = sensor.altitudeKm;
+      const far = (sensor.incidenceDeg[1] * Math.PI) / 180;
+      const derived =
+        (Math.asin((R / (R + h)) * Math.sin(far)) * 180) / Math.PI;
+      assert.ok(
+        Math.abs(sensor.maxOffNadirDeg - derived) <= 0.05,
+        `${id}: maxOffNadirDeg ${sensor.maxOffNadirDeg} vs ${derived}`,
+      );
+      assert.ok(
+        sensor.unverified.includes('maxOffNadirDeg derived from incidenceDeg'),
+        `${id}: the derived limit is named`,
+      );
+      const standard = sensor.modes[sensor.standardMode ?? -1];
+      if (standard?.incidenceDeg) {
+        const [near, far] = standard.incidenceDeg;
+        assert.ok(
+          near >= sensor.incidenceDeg[0] && far <= sensor.incidenceDeg[1],
+          `${id}: the standard mode lies within the radar's range`,
+        );
+      }
+    } else {
+      assert.equal(sensor.lookSide, null, `${id}: only a radar looks aside`);
+      assert.equal(sensor.incidenceDeg, null, `${id}: only a radar`);
+      assert.equal(
+        typeof sensor.needsDaylight,
+        'boolean',
+        `${id}: needsDaylight`,
+      );
+    }
+    if (sensor.imagingMode === 'tasked_agile' && sensor.maxOffNadirDeg === null)
+      assert.ok(unpublished(sensor, 'maxOffNadirDeg'), `${id}: maxOffNadirDeg`);
+    if (sensor.imagingMode === 'geostationary')
+      assert.equal(sensor.maxOffNadirDeg, null, `${id}: no reach from GEO`);
+    // Every value is cited, or named as unverified by its field.
+    assert.ok(sensor.sources.length > 0, `${id}: sources`);
+    for (const note of sensor.unverified) {
+      const [field] = /^[A-Za-z]+/.exec(note) ?? [''];
+      if (NEW_FIELDS.includes(field) && !(field in entry))
+        assert.ok(unpublished(sensor, field), `${id}: ${note}`);
     }
   }
 });

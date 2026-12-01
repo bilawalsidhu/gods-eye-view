@@ -156,7 +156,7 @@ test('style, allocation and model choices keep their ids and data attributes', a
     $('models3d-mode-proximity').getAttribute('aria-checked'),
     'true',
   );
-  store.publishModels3d({ pressed: true, mode: 'all', rowVisible: true });
+  store.publishModels3d({ pressed: true, mode: 'all' });
   await nextTick();
   assert.equal($('models3d-mode-all').getAttribute('aria-checked'), 'true');
   assert.ok($('models3d-mode-all').classList.contains('active'));
@@ -348,4 +348,34 @@ test('a reset inside Contacts makes the shown detection what leaving puts back',
   };
   adopt.call(outside);
   assert.equal(outside._contactsDetectionRestore, null);
+});
+
+test('the HUD style select is shown for Tactical HUD and dispatches setHudStyle', async (t) => {
+  const store = mount(t);
+  const { calls } = recorder(store);
+  const base = {
+    bloom: { active: false, intensity: 50 },
+    sharpen: { active: false, intensity: 50 },
+    detection: { mode: 'OFF', enabled: false },
+    sonar: { enabled: false },
+    scope: { enabled: true, featherPct: 100, opacityPct: 100 },
+    celestial: false,
+  };
+  store.publish({
+    ...base,
+    hud: { visible: true, variant: 'tactical', style: 'dual-reg' },
+  });
+  await nextTick();
+  assert.equal($('hud-style-row').classList.contains('visible'), true);
+  assert.equal($('hud-style-select').value, 'dual-reg');
+
+  input($('hud-style-select'), 'vault', 'change');
+  assert.deepEqual(calls, [['setHudStyle', 'vault']]);
+
+  store.publish({
+    ...base,
+    hud: { visible: true, variant: 'minimal', style: 'vault' },
+  });
+  await nextTick();
+  assert.equal($('hud-style-row').classList.contains('visible'), false);
 });

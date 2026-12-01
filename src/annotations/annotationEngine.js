@@ -3,7 +3,7 @@ import { defaultGeospatial } from '../search/defaults.js';
 import { cameraOf, findCamera, findQuery } from '../render/rendererOf.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { sphereFromPoints } from '../geo/sphere.js';
-import { distance, toRadians } from '../geo/vector.js';
+import { distance, toRadians, wrapLongitude } from '../geo/vector.js';
 import { greatCircleMeters } from '../geoDistance.js';
 import {
   holdContinuousRender,
@@ -341,7 +341,6 @@ export function createAnnotationEngine({
       anno.ring = null;
       anno.polygons = null;
       anno.footprintKind = null;
-      anno.outlineCredit = null;
       anno.outlineUnavailable = true;
       renderer.update(anno);
     }
@@ -506,9 +505,15 @@ export function createAnnotationEngine({
     // allSettled gives per-item error isolation (one failed item never aborts the batch); the
     // mutation pass below then runs in ORDER, so de-dup, the synchronous live-cap check, and output
     // order are all preserved exactly as the old serial loop had them.
+    // A named place the near-view guard refuses is reported with its far
+    // match (name and distance), never placed: whether the person meant it
+    // is for the caller to judge, asking again with flyTo to place it.
+    const farMatches = list.map(() => []);
     const settled = await Promise.allSettled(
-      list.map((spec) =>
-        resolveSpec(spec, controller.signal, opts.flyTo === true),
+      list.map((spec, i) =>
+        resolveSpec(spec, controller.signal, opts.flyTo === true, (match) =>
+          farMatches[i].push(match),
+        ),
       ),
     );
 
@@ -521,7 +526,12 @@ export function createAnnotationEngine({
           if (outcome.status === 'rejected') throw outcome.reason; // resolution threw → same path as before
           const resolved = outcome.value;
           if (!resolved) {
-            results.push(failResult(spec, 'could not resolve location'));
+            results.push(
+              withFarMatches(
+                failResult(spec, 'could not resolve location'),
+                farMatches[i],
+              ),
+            );
             continue;
           }
           const anno = buildAnnotation(spec, resolved, persist);
@@ -560,7 +570,6 @@ export function createAnnotationEngine({
                 anno.footprintKind = dup.footprintKind || null;
                 anno.buildingHeight = dup.buildingHeight || null;
                 anno.synthesized = Boolean(dup.synthesized);
-                anno.outlineCredit = dup.outlineCredit || null;
                 anno.anchor = { ...dup.anchor };
               }
               if (anno.ring?.length >= 3 && anno.footprintKind === 'building') {
@@ -810,10 +819,15 @@ export function createAnnotationEngine({
         } catch (error) {
           if (superseded()) break;
           results.push(
-            failResult(
-              spec,
-              error?.message || 'annotation failed',
-              Array.isArray(error?.failedTargets) ? error.failedTargets : null,
+            withFarMatches(
+              failResult(
+                spec,
+                error?.message || 'annotation failed',
+                Array.isArray(error?.failedTargets)
+                  ? error.failedTargets
+                  : null,
+              ),
+              farMatches[i],
             ),
           );
         }
@@ -889,7 +903,17 @@ export function createAnnotationEngine({
     };
   }
 
-  async function resolveSpec(spec, signal, allowDistant = false) {
+  async function resolveSpec(
+    spec,
+    signal,
+    allowDistant = false,
+    reportFar = null,
+  ) {
+    // Each named place's far match, kept with the words it was asked by.
+    const farMatchOf = (target) =>
+      reportFar
+        ? (match) => reportFar({ target: target ?? null, ...match })
+        : null;
     const type = normalizeType(spec?.type);
     // MANUAL geometry (drawTool.js): the person clicked the vertices, so there is
     // nothing to resolve. Same record shapes as a resolved spec, source 'manual'.
@@ -912,6 +936,7 @@ export function createAnnotationEngine({
           screenY: pt.screenY,
           footprint: false,
           allowDistant,
+          onFarMatch: farMatchOf(name),
           signal,
         });
         if (r) resolvedPts.push(r);
@@ -960,28 +985,23 @@ export function createAnnotationEngine({
       };
     }
     if (type === 'arrow') {
+      const ends = arrowEnds(spec);
       const from = await resolveTarget({
         placeSearch,
         viewer,
-        target: spec.target,
-        latitude: spec.latitude,
-        longitude: spec.longitude,
-        screenX: spec.screenX,
-        screenY: spec.screenY,
+        ...ends.from,
         footprint: false,
         allowDistant,
+        onFarMatch: farMatchOf(ends.from.target),
         signal,
       });
       const to = await resolveTarget({
         placeSearch,
         viewer,
-        target: spec.toTarget,
-        latitude: spec.toLatitude,
-        longitude: spec.toLongitude,
-        screenX: spec.toScreenX,
-        screenY: spec.toScreenY,
+        ...ends.to,
         footprint: false,
         allowDistant,
+        onFarMatch: farMatchOf(ends.to.target),
         signal,
       });
       if (!from || !to) {
@@ -989,8 +1009,8 @@ export function createAnnotationEngine({
         // blame the wrong place (a valid origin → unresolved destination must report
         // the destination, not the origin/caption).
         const failed = [];
-        if (!from) failed.push(spec.target || 'the origin');
-        if (!to) failed.push(spec.toTarget || 'the destination');
+        if (!from) failed.push(ends.from.target || 'the origin');
+        if (!to) failed.push(ends.to.target || 'the destination');
         // Static message; names go only into failedTargets (structured DATA).
         const err = new Error('could not locate one or both arrow endpoints');
         err.failedTargets = failed;
@@ -1026,6 +1046,7 @@ export function createAnnotationEngine({
       // result return while the outline resolves, then upgrades the mark in place.
       deferFootprint: wantFootprint,
       allowDistant,
+      onFarMatch: farMatchOf(spec.target),
       signal,
     });
   }
@@ -1107,7 +1128,6 @@ export function createAnnotationEngine({
         anno.ring = fp.ring;
         anno.polygons = fp.polygons || null;
         anno.footprintKind = fp.footprintKind || null;
-        anno.outlineCredit = fp.outlineCredit || null;
         anno.buildingHeight = fp.buildingHeight || null;
         anno.synthesized = Boolean(fp.synthesized);
         // Re-center on the footprint centroid, as the inline path always did.
@@ -1220,7 +1240,13 @@ export function createAnnotationEngine({
             ? 'resolved'
             : 'failed',
         ...(anno.outlineUnavailable
-          ? { message: 'Detailed outline unavailable' }
+          ? {
+              message: 'Detailed outline unavailable',
+              // What was found: the place's point, and no source that can
+              // trace its outline; the mark stays that point.
+              reason: 'no outline source',
+              shape: 'point',
+            }
           : {}),
         ...(fp && anno.synthesized ? { approximate: true } : {}),
       });
@@ -1248,7 +1274,6 @@ export function createAnnotationEngine({
           anno.ring = null;
           anno.polygons = null;
           anno.footprintKind = null;
-          anno.outlineCredit = null;
           renderer.add(anno);
           if (installRecord) installRecord.accepted = true;
         } catch {
@@ -1357,6 +1382,10 @@ export function createAnnotationEngine({
             distanceM: anno.distanceM,
             durationS: anno.durationS,
           }
+        : {}),
+      // The measured straight-line distance an arrow states, for the reply.
+      ...(anno.type === 'arrow' && Number.isFinite(anno.distanceM)
+        ? { distanceM: Math.round(anno.distanceM) }
         : {}),
     };
   }
@@ -1516,6 +1545,7 @@ export function createAnnotationEngine({
           height: resolved.to.height,
         },
         ring: null,
+        distanceM: resolved.distanceM ?? null,
       };
     }
 
@@ -1540,7 +1570,6 @@ export function createAnnotationEngine({
             : 'drawn'
           : 'voice',
       footprintKind: resolved.footprintKind || null, // 'building' | 'area'
-      outlineCredit: resolved.outlineCredit || null,
       buildingHeight: resolved.buildingHeight || null, // meters, for extruded volume
       synthesized: Boolean(resolved.synthesized), // approximate buffered area → dashed render
       // Progressive outline: the anchor is placed, the footprint is still resolving —
@@ -1665,7 +1694,7 @@ export function createAnnotationEngine({
         ring,
         polygons: null,
         anchor: {
-          lon: ((((midLon + 180) % 360) + 360) % 360) - 180,
+          lon: wrapLongitude(midLon),
           lat: (Math.min(...lats) + Math.max(...lats)) / 2,
           height: 0,
         },
@@ -1793,11 +1822,7 @@ export function createAnnotationEngine({
       const camera = cameraOf(viewer);
       camera.flyToBounds(
         {
-          center: {
-            lon: target.lon,
-            lat: target.lat,
-            height: anno.anchor.height || 0,
-          },
+          center: fromDegrees(target.lon, target.lat, anno.anchor.height || 0),
           radius: range,
         },
         {
@@ -2117,9 +2142,66 @@ function specTargets(spec) {
     return spec.points.map((p) => p?.target ?? p?.name).filter(Boolean);
   }
   if (type === 'arrow') {
-    return [spec?.target, spec?.toTarget].filter(Boolean);
+    const ends = arrowEnds(spec);
+    return [ends.from.target, ends.to.target].filter(Boolean);
   }
   return spec?.target ? [spec.target] : [];
+}
+
+/** A failed result carries the far matches its named places had, if any. */
+function withFarMatches(result, matches) {
+  if (!matches?.length) return result;
+  return {
+    ...result,
+    farMatches: matches.slice(0, 3).map(({ target, name, distanceKm }) => ({
+      target,
+      name,
+      distanceKm,
+    })),
+  };
+}
+
+/**
+ * An arrow's two ends. The schema offers them as target / latitude / longitude /
+ * screenX / screenY with their to* twins, or as `points` like a route's; an end
+ * given by neither comes from the matching point (the first for the start, the
+ * second for the end).
+ */
+function arrowEnds(spec) {
+  const points = Array.isArray(spec?.points) ? spec.points : [];
+  const end = (fields, point) => {
+    const given = Object.values(fields).some((value) => value != null);
+    const source = given ? fields : point || {};
+    return {
+      target: source.target ?? source.name,
+      latitude: source.latitude,
+      longitude: source.longitude,
+      screenX: source.screenX,
+      screenY: source.screenY,
+    };
+  };
+  return {
+    from: end(
+      {
+        target: spec?.target,
+        latitude: spec?.latitude,
+        longitude: spec?.longitude,
+        screenX: spec?.screenX,
+        screenY: spec?.screenY,
+      },
+      points[0],
+    ),
+    to: end(
+      {
+        target: spec?.toTarget,
+        latitude: spec?.toLatitude,
+        longitude: spec?.toLongitude,
+        screenX: spec?.toScreenX,
+        screenY: spec?.toScreenY,
+      },
+      points[1],
+    ),
+  };
 }
 
 /**
@@ -2131,12 +2213,15 @@ function specTargets(spec) {
 function failResult(spec, error, failedTargets) {
   const targets =
     failedTargets && failedTargets.length ? failedTargets : specTargets(spec);
+  const type = normalizeType(spec?.type);
   return {
     ok: false,
     label: spec?.label || spec?.target || targets[0] || null,
     target: spec?.target ?? null,
     failedTargets: targets.length ? targets : null,
     error,
+    // A failed arrow or route measured no distance or travel time.
+    ...(type === 'arrow' || type === 'route' ? { measured: false } : {}),
   };
 }
 
@@ -2187,7 +2272,7 @@ function pendingAnimation(anno, now) {
 // Region-scale viewports (a mountain range, sea, or desert can span thousands of km)
 // must not launch the assist flight to space: frameAnnotation flies at range × 2.4,
 // so this cap keeps the camera at ≈290 km — the same regional swath scale the
-// fly_to_location natural-region heuristic uses (owner field test 2026-07-23).
+// fly_to_location natural-region heuristic uses.
 const VIEWPORT_ASSIST_RANGE_CAP_M = 120000;
 
 /** The view frustum's planes as `row 3 ± row axis` of the view-projection. */
