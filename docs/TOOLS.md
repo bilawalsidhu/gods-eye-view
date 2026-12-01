@@ -82,7 +82,8 @@ application request services from `gods-eye-view/application/requests`.
 others unavailable. `app` is `{ baseUrl }`, the address links open. The `bikeshare` service is `{ systems, getStations }`: the system registry and
 the GBFS source. `createGeocodePlaceService` resolves place names through `/api/geocode`, preferring
 places inside the box its optional `bounds()` returns (`createToolServices`' `viewBounds`; voice
-passes the current view, so a name over Austin finds the Austin place);
+reads the view at each lookup with `viewBounds` in `src/voice/viewBounds.js`: the view rectangle, or
+with the horizon in frame a box around the camera, so a name over Austin finds the Austin place);
 `createPlaceSearchService` searches `/api/google/*` and reports when no search key
 is configured; `createRouteService` plans routes through `/api/route`.
 

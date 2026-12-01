@@ -5424,6 +5424,7 @@
       "src/voice/voiceCardPresentation.js",
       "src/voice/resultDisplay.js",
       "src/voice/gevRealtime.js",
+      "src/voice/viewBounds.js",
       "src/voice/layerSummary.js",
       "src/voice/cloudVoiceAuth.js",
       "src/voice/realtimeBackend.js",

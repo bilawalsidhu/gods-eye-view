@@ -6,7 +6,7 @@ import { cameraPoseKey, createPointerTracker } from './pointerContext.js';
 import { createPointerPicker } from './pointerPick.js';
 import { createReferentRegistry } from './referents.js';
 import { canvasOf } from '../render/rendererOf.js';
-import { viewportBias } from '../annotations/annotationResolver.js';
+import { viewBounds as viewBoundsOf } from './viewBounds.js';
 export * from './realtimeController.js';
 
 const ACTION_NAMES = new Set(GEV_ACTION_SCHEMAS.map((schema) => schema.name));
@@ -65,8 +65,8 @@ export function initGevVoiceCommands(options) {
       }),
       options.toolCatalog,
       // Place names in query tools (plan_route, search areas) are looked up
-      // near the current view, as the annotation resolver's are.
-      { viewBounds: () => viewportBias(options.viewer) },
+      // near the view at the moment of each lookup.
+      { viewBounds: () => viewBoundsOf(options.viewer) },
     ),
   });
   deixis.imageFrame = () => commands.retainedImageFrame?.() || null;
