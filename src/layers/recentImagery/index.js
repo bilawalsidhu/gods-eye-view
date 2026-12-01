@@ -21,6 +21,7 @@ import {
   boxCentre,
   boxFromPin,
   boxFromDegrees,
+  boxesOverlap,
   pointBoxMatches,
   boxKey,
   boxSideKm,
@@ -101,6 +102,12 @@ export function createRecentImageryLayer({
   let _applyingParams = false;
 
   let _box = null;
+  /**
+   * The box was set for this enable: by a share link, an action or a person.
+   * A box restored from local storage or left from an earlier session is not,
+   * and gives way to the view when it is off-screen at enable.
+   */
+  let _boxExplicit = false;
   /** The refusal notice; persists until the next successful box. */
   let _boxError = null;
   /** Where ZOOM IN flies for an oversized box or view (degrees), or null. */
@@ -781,8 +788,35 @@ export function createRecentImageryLayer({
   /** A user-chosen box, published once accepted. */
   function chooseBox(box) {
     const accepted = applyBox(box);
-    if (accepted) publish(BOX_EDGES);
+    if (accepted) {
+      _boxExplicit = true;
+      publish(BOX_EDGES);
+    }
     return accepted;
+  }
+
+  /**
+   * At enable, a remembered box that is off-screen gives way to the view:
+   * the view is searched instead, or refused with its size when too wide.
+   * Called before the layer counts as enabled, so the replacement box does
+   * not search twice. Without ground in view the remembered box stays.
+   */
+  function followViewIfAway() {
+    if (!_box || _boxExplicit) return;
+    const rectangle = findCamera(_viewer)?.viewRectangle();
+    const view = rectangle ? boxFromDegrees(rectangle) : null;
+    if (!view || boxesOverlap(_box, view)) return;
+    clearPending();
+    _followKey = null;
+    _previewKey = null;
+    _focusKey = null;
+    _assigned.a = null;
+    _assigned.b = null;
+    _box = null;
+    thumbnails.clear();
+    resetCatalog();
+    if (!layer.useCurrentView()) publish([...BOX_EDGES, 'a', 'b']);
+    else publish(['a', 'b']);
   }
 
   function guidance() {
@@ -875,6 +909,8 @@ export function createRecentImageryLayer({
     enable(viewer) {
       if (_destroyed) return false;
       if (viewer) _viewer = viewer;
+      followViewIfAway();
+      _boxExplicit = false;
       _enabled = true;
       _comparisonError = null;
       _unsubscribeThumbnails?.();
@@ -929,6 +965,7 @@ export function createRecentImageryLayer({
       _toolHandler?.();
       _toolActive = false;
       _enabled = false;
+      _boxExplicit = false;
       resetCatalog();
       _previewKey = null;
       _swipeKind = 'none';
@@ -1458,18 +1495,21 @@ export function createRecentImageryLayer({
     /**
      * Share-link and row-chip options: box edges as integers at degrees ×
      * 100000, the `a` and `b` pins, `mode` (0 image, 1 basemap, 2 A / B),
-     * `split` percent, `hls` / `viirs` source toggles.
+     * `split` percent, `hls` / `viirs` source toggles. A box from anywhere but
+     * local storage (`local-restore`) is kept at the next enable even when
+     * off-screen: a share link or an action chose it for now.
      * @param {object} params
+     * @param {{ origin?: string }} [options]
      * @returns {boolean}
      */
-    setParams(params) {
+    setParams(params, { origin = 'programmatic' } = {}) {
       if (!params || typeof params !== 'object') return false;
       _applyingParams = true;
       try {
         let changed = applySources(params);
         if (BOX_EDGES.every((edge) => params[edge] != null)) {
           const box = dequantizeBox(params);
-          if (box) applyBox(box);
+          if (box && applyBox(box)) _boxExplicit = origin !== 'local-restore';
         }
         // Read before the pins so a link's framing is in place when its
         // comparison first renders. Local storage never keeps the split, so

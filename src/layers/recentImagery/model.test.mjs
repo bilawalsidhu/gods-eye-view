@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   boxFromPin,
+  boxesOverlap,
   lonSpanDeg,
   nonCrossingBoxes,
   boxSideKm,
@@ -51,6 +52,39 @@ function hls(product, day, clouds, extra = {}) {
   );
   return { ...groupGranulesByDay(granules)[0], ...extra };
 }
+
+test('a whole-globe view is refused for its size, not for reaching the poles', () => {
+  const globe = validateBox({ west: -180, south: -90, east: 180, north: 90 });
+  assert.equal(globe.reason, 'too-large');
+  assert.match(globe.message, /^Box is [\d,]+ km wide · limit 1,000 km$/);
+});
+
+test('boxesOverlap: shared ground, edges included, across the dateline both ways', () => {
+  assert.equal(boxesOverlap(BOX, BOX), true);
+  assert.equal(
+    boxesOverlap(BOX, { west: -97.7, south: 30.3, east: -97.6, north: 30.4 }),
+    true,
+    'touching corners overlap',
+  );
+  assert.equal(
+    boxesOverlap(BOX, { west: 30.4, south: 50.4, east: 30.6, north: 50.5 }),
+    false,
+  );
+  const fiji = { west: 179, south: -18, east: -177, north: -17 };
+  assert.equal(
+    boxesOverlap(fiji, { west: -178, south: -17.5, east: -176, north: -16 }),
+    true,
+  );
+  assert.equal(
+    boxesOverlap({ west: 178, south: -18, east: 179.5, north: -17 }, fiji),
+    true,
+  );
+  assert.equal(
+    boxesOverlap(fiji, { west: 0, south: -18, east: 1, north: -17 }),
+    false,
+  );
+  assert.equal(boxesOverlap(BOX, null), false);
+});
 
 test('validateBox refuses polar, degenerate, invalid and oversized boxes, and accepts a short dateline arc', () => {
   const reason = (box) => validateBox(box).reason;

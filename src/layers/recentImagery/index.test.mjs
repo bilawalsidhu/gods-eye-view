@@ -1011,6 +1011,70 @@ test('USE VIEW takes the camera rectangle and refuses a view over the cap instea
   assert.ok(Math.abs(f.snap().box.west + 97.8) < 1e-9, 'the box is kept');
 });
 
+test('at enable a remembered box off-screen gives way to the view; a share link box, or one on screen, stays', () => {
+  const rad = (deg) => (deg * Math.PI) / 180;
+  const view = (west, south, east, north) => () => ({
+    west: rad(west),
+    south: rad(south),
+    east: rad(east),
+    north: rad(north),
+  });
+  const kyiv = view(30.4, 50.4, 30.6, 50.5);
+  const near = (value, expected) => Math.abs(value - expected) < 1e-9;
+
+  // Restored from local storage while the camera looks at Kyiv: the view wins.
+  const local = fixture();
+  local.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  local.viewer.camera.computeViewRectangle = kyiv;
+  local.layer.enable();
+  assert.ok(near(local.snap().box.west, 30.4), 'the view is the box');
+  assert.equal(local.catalog.searches.length, 1, 'one search, for the view');
+
+  // A share link chose its box: it stays wherever the camera is at enable.
+  const shared = fixture();
+  shared.layer.setParams(LINK_BOX, { origin: 'share-restore' });
+  shared.viewer.camera.computeViewRectangle = kyiv;
+  shared.layer.enable();
+  assert.ok(near(shared.snap().box.west, -97.8), 'the link box stays');
+
+  // A remembered box the camera still shows stays.
+  const onScreen = fixture();
+  onScreen.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  onScreen.viewer.camera.computeViewRectangle = view(-98, 30, -97.5, 30.5);
+  onScreen.layer.enable();
+  assert.ok(near(onScreen.snap().box.west, -97.8), 'the box on screen stays');
+
+  // A box drawn in an earlier session is remembered too.
+  const drawn = fixture();
+  drawn.layer.enable();
+  drawn.layer.setBox(BOX);
+  drawn.layer.disable();
+  drawn.viewer.camera.computeViewRectangle = kyiv;
+  drawn.layer.enable();
+  assert.ok(near(drawn.snap().box.west, 30.4), 'the earlier box gives way');
+});
+
+test('at enable a remembered box off-screen with a view over the cap is dropped and the view refused with its size', () => {
+  const rad = (deg) => (deg * Math.PI) / 180;
+  const f = fixture();
+  f.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  f.viewer.camera.computeViewRectangle = () => ({
+    west: rad(0),
+    south: rad(20),
+    east: rad(40),
+    north: rad(60),
+  });
+  f.layer.enable();
+  assert.equal(f.snap().box, null, 'the far box is not searched');
+  assert.match(f.snap().boxError, /^View is [\d,]+ km wide · limit 1,000 km$/);
+  assert.equal(f.catalog.searches.length, 0, 'nothing searched');
+  assert.deepEqual(
+    f.dataManager.adopted.at(-1)?.[1],
+    { west: null, south: null, east: null, north: null, a: null, b: null },
+    'the dropped box is published, so a reload does not bring it back',
+  );
+});
+
 test('ZOOM IN: an oversized box or view flies top-down to its centre at the height whose view is 400 km wide', () => {
   // The renderer's query port picks the ellipsoid through the camera's own.
   const f = fixture({ ports: (viewer) => ({ query: fakeSceneQuery(viewer) }) });

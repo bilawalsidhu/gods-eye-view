@@ -150,6 +150,26 @@ export function nonCrossingBoxes(box) {
 }
 
 /**
+ * Whether two boxes share any ground, edges included. Either may cross the
+ * dateline. A box with a missing or nonfinite edge overlaps nothing.
+ * @param {object} first Degrees box.
+ * @param {object} second Degrees box.
+ * @returns {boolean}
+ */
+export function boxesOverlap(first, second) {
+  const others = nonCrossingBoxes(second);
+  return nonCrossingBoxes(first).some((a) =>
+    others.some(
+      (b) =>
+        a.west <= b.east &&
+        b.west <= a.east &&
+        a.south <= b.north &&
+        b.south <= a.north,
+    ),
+  );
+}
+
+/**
  * Side lengths of a box in km: the longitude span at its mid-latitude (the
  * short arc when the box crosses the dateline; a west <= east box is not
  * shortened), and its latitude span.
@@ -184,6 +204,14 @@ export function validateBox(box) {
   const { west, south, east, north } = normalized;
   if (Math.abs(west) > 180 || Math.abs(east) > 180)
     return refuse('invalid', msg('Longitudes must be within ±180°'));
+  // Size before latitude: a whole-globe view reaches the poles too, and the
+  // useful answer there is to zoom in, not that imagery stops at ±85°.
+  const size = boxSideKm(normalized);
+  if (size.width > MAX_BOX_SIDE_KM || size.height > MAX_BOX_SIDE_KM)
+    return refuse(
+      'too-large',
+      sizeRefusal('Box', Math.max(size.width, size.height)),
+    );
   if (
     Math.abs(south) > MERCATOR_LAT_LIMIT ||
     Math.abs(north) > MERCATOR_LAT_LIMIT
@@ -194,9 +222,6 @@ export function validateBox(box) {
     );
   if (lonSpanDeg(west, east) === 0 || north === south)
     return refuse('degenerate', msg('Box must enclose an area'));
-  const { width, height } = boxSideKm(normalized);
-  if (width > MAX_BOX_SIDE_KM || height > MAX_BOX_SIDE_KM)
-    return refuse('too-large', sizeRefusal('Box', Math.max(width, height)));
   return { ok: true, box: normalized };
 }
 
