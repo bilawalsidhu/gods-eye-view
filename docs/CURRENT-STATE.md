@@ -2486,6 +2486,17 @@ viewsheds, save-gated direct-manipulation calibration, `viewshed`/`adjust` voice
 actions, shared-floor E/N drag grounding, and bounded snapshot requests.
 Citywide static-plane LOD/pacing is not in runtime.
 
+The CCTV projection loop asks for no frames. The monitor plane's draw set
+(`src/render/cesium/drawQuads.js`) asks for the frames that bind a new still,
+and a shown, playing video quad for each next frame, waking on the video's
+play, playing, canplay, loadeddata and seeked. While the active camera's
+video plays on a shown plane, the loop also holds continuous rendering
+(`cctv-projection`), so the scene draws at the Display frame rate even when
+another holder asks for less; the hold goes when the video pauses, stalls,
+hides or the loop stops. A camera showing a still draws nothing between new
+images; until its first still arrives, its placeholder reaches the plane
+about once a second.
+
 ## Traffic and bike share
 
 Traffic owns its rendered-surface observer only while enabled, removes it on disable/destroy, and rebuilds no cached heights on frames where the surface identity is unchanged. Its dots and heat-lines are two renderer draw sets, it animates on the frame port's preRender, and it follows the camera through the camera port at its own 5% threshold rather than the shared `percentageChanged` ledger. The surface identity is the globe port's `surfaceVersion()` and tile readiness its `isSettled('surface')`, so the layer does not reach Cesium. Heat-lines are always asked for draped: where the Cesium renderer cannot drape (no depth textures) its draw port draws them (and every other draped line) over the surface, in their colour where the surface hides them and hidden past the horizon, recolouring a line in place when only its colour changes, rather than the layer dropping them.
