@@ -260,6 +260,46 @@ test('a cached track is still served while /tracks is cooling', async (t) => {
   );
 });
 
+test('addresses inside one IPv6 /64 share one budget', async (t) => {
+  environment(t, NO_CREDENTIALS);
+  let upstreamCalls = 0;
+  stubFetch(t, async () => {
+    upstreamCalls += 1;
+    return trackOk();
+  });
+  const track = install(trackBackfillProxies()).get('/api/flights/track');
+
+  // Three addresses one host can rotate through inside its /64.
+  const rotating = [
+    '2001:db8:1:2::1',
+    '2001:db8:1:2:aaaa:bbbb:cccc:dddd',
+    '2001:0db8:0001:0002:ffff::7',
+  ];
+  for (let i = 0; i < 30; i += 1)
+    await request(track, {
+      url: `/?icao24=${(0x710000 + i).toString(16)}`,
+      remoteAddress: rotating[i % rotating.length],
+    });
+  for (const remoteAddress of rotating) {
+    const refused = await request(track, {
+      url: '/?icao24=71ffff',
+      remoteAddress,
+    });
+    assert.equal(
+      refused.statusCode,
+      429,
+      `${remoteAddress} draws on the /64's spent budget`,
+    );
+  }
+  assert.equal(upstreamCalls, 30);
+
+  const otherNetwork = await request(track, {
+    url: '/?icao24=71fffe',
+    remoteAddress: '2001:db8:1:3::1',
+  });
+  assert.equal(otherNetwork.statusCode, 200, 'the next /64 has its own');
+});
+
 test('a malformed icao24 is still rejected before any upstream call', async (t) => {
   environment(t, NO_CREDENTIALS);
   let upstreamCalls = 0;

@@ -1,6 +1,6 @@
 import { getOpenSkyToken, openSkyRateLimitCooldownMs } from './opensky.js';
 import { discardBody, readCappedResponseText } from '../common/http.js';
-import { makeRateLimiter, clientKey } from '../common/rate-limit.js';
+import { makeRateLimiter, clientNetworkKey } from '../common/rate-limit.js';
 /**
  * Vite plugin: aircraft track-history backfill proxies (PRD WS-F F1/F2).
  *
@@ -9,7 +9,7 @@ import { makeRateLimiter, clientKey } from '../common/rate-limit.js';
  *   separate from the `/states/*` one `/api/flights` spends). OAuth via the
  *   shared coalesced token. 60s per-icao cache; 404/429 forwarded so the
  *   client can fall back to its accumulated trail silently. It has its own
- *   per-IP limiter, and a 429 from /tracks starts a cooldown for that
+ *   per-client limiter (an IPv6 /64 is one client), and a 429 from /tracks starts a cooldown for that
  *   bucket — the per-icao cache bounds memory, not spend, since a different
  *   `icao24` is simply a different key. The limiter counts upstream calls
  *   only: a malformed request or one answered from the cache costs OpenSky
@@ -23,7 +23,7 @@ export function trackBackfillProxies() {
   const TRACK_CACHE_MAX = 200;
   const RESPONSE_CAP_BYTES = 5 * 1024 * 1024;
   /**
-   * Requests/min/IP. The per-icao cache below bounds MEMORY, not request
+   * Requests/min per client (an IPv6 /64 counts as one). The per-icao cache below bounds MEMORY, not request
    * volume: every distinct `icao24` is a fresh key, and `icao24` is 6 hex
    * digits, so varying it walks straight past the cache into a live call.
    *
@@ -180,7 +180,9 @@ export function trackBackfillProxies() {
               return token ? { Authorization: `Bearer ${token}` } : {};
             },
             governor: openSkyTracksGovernor,
-            admit: () => allowOpenSky(clientKey(req)),
+            // An IPv6 host is one client across its /64, so rotating
+            // addresses inside it cannot mint fresh quota.
+            admit: () => allowOpenSky(clientNetworkKey(req)),
           },
         );
       } catch (error) {
