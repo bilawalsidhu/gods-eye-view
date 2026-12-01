@@ -18,7 +18,6 @@ import {
   THIN_SHRINK_FROM_M,
   THIN_SHRINK_MIN,
   THIN_SHRINK_POWER,
-  THIN_SHRINK_STEPS,
   THIN_SMALL_TYPES_BACK_M,
   THIN_SMALL_TYPES_FROM_M,
   THIN_STILL_MS,
@@ -87,28 +86,13 @@ export function createThinning({
     return high;
   }
 
-  /**
-   * The zoomed-out shrink for a camera height, in THIN_SHRINK_STEPS steps per
-   * halving; when it changes every icon is written again with it.
-   * @param {number} height
-   */
+  /** What the thinning reads icons as shrunk to at a camera height. */
   function _shrink(height) {
-    const exact = Number.isFinite(height)
-      ? Math.max(
-          THIN_SHRINK_MIN,
-          Math.min(1, (THIN_SHRINK_FROM_M / height) ** THIN_SHRINK_POWER),
-        )
-      : 1;
-    const stepped = Math.max(
+    if (!(height > THIN_SHRINK_FROM_M)) return 1;
+    return Math.max(
       THIN_SHRINK_MIN,
-      2 **
-        (Math.round(Math.log2(exact) * THIN_SHRINK_STEPS) / THIN_SHRINK_STEPS),
+      (THIN_SHRINK_FROM_M / height) ** THIN_SHRINK_POWER,
     );
-    if (stepped === (flightState._zoomIconScale ?? 1)) return;
-    flightState._zoomIconScale = stepped;
-    const icons = flightState._icons;
-    if (icons)
-      for (const id of icons.idList()) parts.icons._applyIconPresentation(id);
   }
 
   /** Draw every icon again. */
@@ -127,7 +111,6 @@ export function createThinning({
     if (!icons || !pose?.position) return;
     lastMs = nowMs;
     lastPose = pose;
-    _shrink(flightState._cockpitContactMode ? NaN : pose.height);
     const smallTypesOut = _high(pose.height);
     if (!(pose.height >= THIN_ALL_BELOW_M) || flightState._cockpitContactMode) {
       _unthinAll();
@@ -139,6 +122,7 @@ export function createThinning({
       return;
     }
     const t = parts.icons._displayMs();
+    const shrink = _shrink(pose.height);
     const data = flightState.records.data;
     const horizon = horizonFrom(pose.position);
     const shownCategory = (category) =>
@@ -182,6 +166,7 @@ export function createThinning({
       const sizePx =
         Math.max(item?.size?.[0] ?? 20, item?.size?.[1] ?? 20) *
         (item?.scale ?? 1) *
+        shrink *
         scaleAt(item?.scaleByDistance, distance(pose.position, position));
       contacts.push({
         id,

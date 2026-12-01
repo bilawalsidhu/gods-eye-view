@@ -539,6 +539,7 @@ export function createAircraftIcons({
   onForget = () => {},
   resolveAsset = (url) => url,
   farScale = DEFAULT_FAR_SCALE,
+  heightShrink = null,
 }) {
   const { focusPassIsNeeded } = services.focus;
   const scaleCurves = fleetScaleCurves(farScale);
@@ -576,6 +577,20 @@ export function createAircraftIcons({
   let sentDelayMs = NaN;
   // The `recede` the set was last sent.
   let sentRecede = null;
+  // The tuning `sentRecede` was made from: with a height shrink, the set's
+  // recede is the tuning with it added.
+  let recedeBase = null;
+
+  /** The aircraft tuning as this set recedes by, its height shrink added. */
+  function _recedeSpec() {
+    const base = aircraftRecedeSpec();
+    if (!heightShrink) return base;
+    if (base !== recedeBase || !sentRecede) {
+      recedeBase = base;
+      return Object.freeze({ ...base, ...heightShrink });
+    }
+    return sentRecede;
+  }
   /**
    * From when (display ms) each planned row's motion holds: a row whose
    * motion starts after the time drawn is planned again when the time moves
@@ -617,7 +632,7 @@ export function createAircraftIcons({
   /** The set recedes by the aircraft tuning: sent again when it changes. */
   function _syncRecede() {
     if (!liveSet) return;
-    const recede = aircraftRecedeSpec();
+    const recede = _recedeSpec();
     if (recede === sentRecede) return;
     sentRecede = recede;
     liveSet.setOptions({ recede });
@@ -630,7 +645,9 @@ export function createAircraftIcons({
    * @returns {string} The set's id.
    */
   function _createIcons(viewer) {
-    sentRecede = aircraftRecedeSpec();
+    recedeBase = null;
+    sentRecede = null;
+    sentRecede = _recedeSpec();
     const set = drawOf(viewer).icons({
       id: `${layerId}-icons:${++instances}`,
       horizonCull: true,

@@ -174,6 +174,7 @@ uniform vec3 u_cameraRight;
 uniform vec3 u_cameraUp;
 uniform vec4 u_recession; // limb distance, start ratio, strength, enabled
 uniform vec3 u_recessionFloors; // scale, alpha, combined alpha
+uniform float u_heightShrink; // icons' shrink with the eye's height
 uniform vec4 u_slots[ICON_SLOTS]; // ICON_SLOTS: as many as the context addresses
 uniform float u_cull; // 1: hide rows past the ellipsoid's horizon
 uniform float u_pickPass; // 1 while drawing for a pick
@@ -316,6 +317,7 @@ void main() {
   float scale = style0.z;
   float alpha = style0.w;
   float focus = clamp(style1.w, 0.0, 1.0);
+  if (iconFlag(flags, 4.0)) scale *= u_heightShrink;
   if (iconFlag(flags, 4.0) && u_recession.w > 0.0) {
     float ratio = sqrt(distanceSq) / u_recession.x;
     float t = clamp((ratio - u_recession.y) / (1.0 - u_recession.y), 0.0, 1.0);
@@ -859,7 +861,7 @@ export class IconSetPrimitive {
     this._recede = recede ?? (() => null);
     this._recedeFrom = undefined;
     this._recedeResolved = null;
-    this._recedeFrame = { active: false, limbM: 1, strength: 0 };
+    this._recedeFrame = { active: false, limbM: 1, strength: 0, shrink: 1 };
     this._translucent = translucent ?? (() => false);
     this._blend = blend ?? (() => undefined);
     this._drawOrder = drawOrder ?? (() => 0);
@@ -915,6 +917,7 @@ export class IconSetPrimitive {
       u_cameraUp: () => primitive._cameraUp,
       u_recession: () => primitive._recession,
       u_recessionFloors: () => primitive._recessionFloors,
+      u_heightShrink: () => primitive._recedeFrame.shrink ?? 1,
       u_slots: () => primitive._slotUniform,
       u_atlas: () => primitive._texture ?? primitive._blank,
       u_views: () => primitive._viewEntry?.texture ?? primitive._blank,

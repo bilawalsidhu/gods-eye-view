@@ -55,14 +55,10 @@ export function createRendering({
     return isMilitaryIcao(icao24) ? MIL_TINT : COCKPIT_CIVILIAN_COLOR;
   }
 
-  /** Fleet billboard scale: one size for every class, ×GROUND_SCALE while
-   *  grounded, times the zoomed-out shrink the thinning pass sets. */
+  /** Fleet billboard scale: one size for every class, ×GROUND_SCALE while grounded. */
 
   function _fleetBillboardScale(icao24) {
-    const ground = flightState.records.data.get(icao24)?.onGround
-      ? GROUND_SCALE
-      : 1;
-    return ground * (flightState._zoomIconScale ?? 1);
+    return flightState.records.data.get(icao24)?.onGround ? GROUND_SCALE : 1;
   }
 
   /** The fleet model an aircraft draws with, by its type and emitter category;

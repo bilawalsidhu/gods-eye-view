@@ -85,9 +85,6 @@ function fixture(planes, { pose = FAR_POSE } = {}) {
     icons: {
       _displayMs: () => 0,
       _aboveHorizon: (position, horizon) => horizon.isPointVisible(position),
-      // The presentation pass writes the fleet scale, shrink included.
-      _applyIconPresentation: (id) =>
-        icons.update(id, { scale: flightState._zoomIconScale ?? 1 }),
     },
     categories: { classOf: (id, meta) => meta?.klass },
   };
@@ -326,22 +323,6 @@ test('with only Other shown, its gliders are thinned like other planes', () => {
   };
   f.thinning.refresh(0);
   assert.equal(f.shownIds().length, 1);
-});
-
-test('icons keep their size up to 1,000 km and shrink above it', () => {
-  const f = fixture([{ id: 'a' }]);
-  const scaleAt = (height, i) => {
-    f.setPose(nadir(10, 48, height));
-    f.thinning.refresh(i);
-    return f.icons.item('a').scale;
-  };
-  assert.equal(scaleAt(500_000, 0), 1);
-  assert.equal(scaleAt(1_000_000, 1), 1);
-  const at3000 = scaleAt(3_000_000, 2);
-  assert.ok(Math.abs(at3000 - (1 / 3) ** 0.8) < 0.05, `${at3000}`);
-  assert.ok(scaleAt(12_000_000, 3) >= 0.25 - 1e-9);
-  assert.equal(scaleAt(40_000_000, 4), 0.25);
-  assert.equal(scaleAt(800_000, 5), 1);
 });
 
 test('smaller icons fit more aircraft zoomed out', () => {

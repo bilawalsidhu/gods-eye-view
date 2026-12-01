@@ -6,6 +6,7 @@ import {
   COCKPIT_CONTACT_SIZE_PX,
   COURSE_MAX_DPS,
   FLEET_FAR_SCALE,
+  FLEET_HEIGHT_SHRINK,
   FLOOR_FAR_EVERY_TICKS,
   FLOOR_NEAR_M,
   STALE_ALPHA,
@@ -34,6 +35,7 @@ export function createIcons({ flightState, services, parts, resolveAsset }) {
     courseMaxDps: COURSE_MAX_DPS,
     cockpitContactSizePx: COCKPIT_CONTACT_SIZE_PX,
     farScale: FLEET_FAR_SCALE,
+    heightShrink: FLEET_HEIGHT_SHRINK,
     holdsPlan: (icao24) =>
       flightState._focusEvidenceIds.has(icao24) ||
       flightState._floorPinned.has(icao24),

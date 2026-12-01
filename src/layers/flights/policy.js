@@ -184,15 +184,21 @@ export const THIN_STILL_MS = 1_000;
  *  under this cosine with its last direction: the camera moves. */
 export const THIN_MOVED_FRACTION = 0.002;
 export const THIN_TURNED_COS = 0.999_999;
-/** @constant {number} m: above this camera height Flights icons shrink as
- *  (THIN_SHRINK_FROM_M / height)^THIN_SHRINK_POWER, down to THIN_SHRINK_MIN,
- *  so a zoomed-out view fits more aircraft. Below it they keep their size. */
+/** @constant {number} m: above this camera height the thinning reads icons as
+ *  shrinking like (THIN_SHRINK_FROM_M / height)^THIN_SHRINK_POWER, down to
+ *  THIN_SHRINK_MIN, so a zoomed-out view fits more aircraft. */
 export const THIN_SHRINK_FROM_M = 1_000_000;
 export const THIN_SHRINK_POWER = 0.8;
 export const THIN_SHRINK_MIN = 0.25;
-/** @constant {number} Steps per halving the shrink moves in, so icons are
- *  written again only when it changes by about 9%. */
-export const THIN_SHRINK_STEPS = 8;
+/** How Flights icons shrink as drawn with the camera's height (`recede`'s
+ *  shrink, eased every frame on the GPU): from the same height as the
+ *  thinning's, half as fast and to twice the size, so the thinned view draws
+ *  larger icons than the thinning made room for. */
+export const FLEET_HEIGHT_SHRINK = Object.freeze({
+  shrinkFromM: 1_000_000,
+  shrinkPower: 0.4,
+  shrinkFloor: 0.5,
+});
 /** @constant {number} The fleet icons' scale at globe range: thinned, they
  *  have room to be larger than the shared default (0.5). */
 export const FLEET_FAR_SCALE = 0.75;
