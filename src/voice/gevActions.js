@@ -2090,16 +2090,41 @@ export function createGevActionRunner({
             scope: { ...scope, center: { lat: place.lat, lon: place.lng } },
           };
       }
-      const query = () =>
-        runAnalystQuery(
-          ensureAnalystEngine(),
-          dataManager,
-          queryArgs,
-          _layerEnabledAt,
-          current,
-          runOptions.signal,
+      const ask = async (spec) =>
+        withFlightFilter(
+          await runAnalystQuery(
+            ensureAnalystEngine(),
+            dataManager,
+            spec,
+            _layerEnabledAt,
+            current,
+            runOptions.signal,
+          ),
+          args.layers,
         );
-      const first = withFlightFilter(await query(), args.layers);
+      // A destination names where ships are headed, not where they are:
+      // "which ships are headed to Oakland" asked in view while the camera is
+      // elsewhere finds none there, so the whole loaded layer is searched and
+      // the answer says it found none in view.
+      const query = async () => {
+        const answer = await ask(queryArgs);
+        if (
+          answer?.ok !== true ||
+          answer.count !== 0 ||
+          queryArgs.followUp ||
+          (queryArgs.scope && queryArgs.scope.kind !== 'view') ||
+          !(Array.isArray(queryArgs.filters) ? queryArgs.filters : []).some(
+            (filter) => filter?.field === 'destination',
+          ) ||
+          !current()
+        )
+          return answer;
+        const wider = await ask({ ...queryArgs, scope: { kind: 'anywhere' } });
+        return wider?.ok === true
+          ? { ...wider, scopeWidenedFrom: 'view' }
+          : answer;
+      };
+      const first = await query();
       // A voice question about a layer that is off turns that layer on and
       // is asked again; other callers get LAYER_OFF and the map is unchanged.
       if (
@@ -2134,7 +2159,7 @@ export function createGevActionRunner({
           ...turned,
           error: 'This request was superseded.',
         };
-      const answer = withFlightFilter(await query(), args.layers);
+      const answer = await query();
       return { ...answer, ...turned };
     }
 

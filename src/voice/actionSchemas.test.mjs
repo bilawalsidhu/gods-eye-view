@@ -82,7 +82,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // control_time (the world timeline) and filter_flights (the Flights
     // layer's categories, airlines and types) add two tools.
     // move_camera says a globe rotation from close in zooms out first.
-    '0dec5163c61f131c0b9f733d0847959467bd236b7400be1db45c20f8e7fc911a',
+    // analyst_query's scope says a ship destination is not a scope (anywhere).
+    '9e3c288b8848e6f3401e3839b44eca716673cf43f9ae298d17906e5638731851',
   );
 });
 

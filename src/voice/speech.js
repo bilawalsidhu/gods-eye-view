@@ -977,8 +977,10 @@ function analystQuery(result) {
   const filtered = result.flightsFilterNote
     ? ` ${sentence(spokenLabel(result.flightsFilterNote, 160))}`
     : '';
+  // A destination search that found none in view searched everywhere loaded.
+  const widened = result.scopeWidenedFrom === 'view' ? 'None in view. ' : '';
   return {
-    say: `${answer}${result.partial ? ` ${missing}` : ''}${filtered}`,
+    say: `${widened}${answer}${result.partial ? ` ${missing}` : ''}${filtered}`,
   };
 }
 

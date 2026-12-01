@@ -10821,3 +10821,76 @@ test('a globe rotation in the same reply as a fly-to waits for the flight to lan
   await rotation;
   assert.equal(rotationDone(), true);
 });
+
+function vesselDestinationRunner(vessels) {
+  const viewer = {
+    clock: { onTick: { addEventListener: () => () => {} } },
+    scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
+    camera: {
+      moveEnd: { addEventListener() {} },
+      // Over Texas, far from the Bay Area.
+      positionCartographic: {
+        height: 300_000,
+        latitude: 0.52,
+        longitude: -1.71,
+      },
+    },
+  };
+  return createGevActionRunner({
+    viewer,
+    styleManager: {},
+    dataManager: {
+      layers: new Map([
+        ['ais-live-vessels', { module: { getAnalystRecords: () => vessels } }],
+      ]),
+      isEnabled: (id) => id === 'ais-live-vessels',
+      getAll: () => [
+        {
+          id: 'ais-live-vessels',
+          name: 'Ships',
+          enabled: true,
+          stats: { count: vessels.length },
+        },
+      ],
+    },
+  });
+}
+
+const HEADED_TO_OAKLAND = {
+  layers: ['ais-live-vessels'],
+  scope: { kind: 'view' },
+  filters: [{ field: 'destination', op: 'contains', value: 'Oakland' }],
+};
+
+test('ships headed to a destination none in view is searched across the loaded layer', async () => {
+  const runner = vesselDestinationRunner([
+    { id: 'Pacific Star', lat: 37.8, lon: -122.3, destination: 'OAKLAND' },
+    { id: 'Gulf Trader', lat: 29.7, lon: -95.0, destination: 'HOUSTON' },
+  ]);
+  const result = await runner('analyst_query', HEADED_TO_OAKLAND);
+  assert.equal(result.ok, true);
+  assert.equal(result.count, 1);
+  assert.equal(result.scopeWidenedFrom, 'view');
+  assert.equal(result.items[0].id, 'Pacific Star');
+  assert.match(result.say, /^None in view\. 1 /);
+  assert.doesNotMatch(result.say, /in view\.$/);
+});
+
+test('ships headed to a destination found in view keep the view scope', async () => {
+  const runner = vesselDestinationRunner([
+    { id: 'Gulf Trader', lat: 29.7, lon: -95.0, destination: 'OAKLAND' },
+    { id: 'Pacific Star', lat: 37.8, lon: -122.3, destination: 'OAKLAND' },
+  ]);
+  const result = await runner('analyst_query', HEADED_TO_OAKLAND);
+  assert.equal(result.count, 1);
+  assert.equal(result.scopeWidenedFrom, undefined);
+  assert.equal(result.scopeLabel, 'in view');
+  // No destination filter: an empty view stays an empty view.
+  const empty = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'view' },
+    filters: [{ field: 'name', op: 'contains', value: 'Nobody' }],
+  });
+  assert.equal(empty.count, 0);
+  assert.equal(empty.scopeWidenedFrom, undefined);
+});
