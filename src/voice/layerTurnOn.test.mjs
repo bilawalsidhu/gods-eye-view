@@ -1,5 +1,6 @@
-// A voice request that needs a layer that is off turns that layer on itself
-// and then answers, rather than telling the person to turn it on.
+// A question about a layer that is off says which layer is off and the calls
+// that turn it on; enableLayers:true turns it on and answers in one call.
+// Requests that act on a layer (CCTV, Radio) turn it on themselves.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
@@ -60,11 +61,46 @@ async function runnerWith(layers, { styleManager, placeSearch } = {}) {
   return { runner, dataManager };
 }
 
-test('a voice question about a layer that is off turns it on and answers', async () => {
+test('a question about a layer that is off reports it and the calls that turn it on', async () => {
   const { runner, dataManager } = await runnerWith([quakes()]);
   const result = await runner('analyst_query', {
     layers: ['earthquakes'],
     scope: { kind: 'anywhere' },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'LAYER_OFF');
+  assert.deepEqual(result.layersOff, ['earthquakes']);
+  assert.match(result.turnOn, /analyst_query with enableLayers:true/);
+  assert.match(result.turnOn, /set_layer_visibility \(layerId "earthquakes"\)/);
+  assert.equal(result.layersTurnedOn, undefined);
+  assert.equal(dataManager.isEnabled('earthquakes'), false, 'map unchanged');
+  runner.dispose();
+});
+
+test('a partial answer names the queried layer that is off', async () => {
+  const { runner, dataManager } = await runnerWith([
+    quakes(),
+    fakeLayer('local-firms', 'Fires', { getAnalystRecords: () => [] }),
+  ]);
+  await dataManager.setEnabled('earthquakes', true, { origin: 'test' });
+  const result = await runner('analyst_query', {
+    layers: ['earthquakes', 'local-firms'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(result.unanswered, ['local-firms']);
+  assert.deepEqual(result.layersOff, ['local-firms']);
+  assert.match(result.turnOn, /enableLayers:true turns Fires on/);
+  assert.equal(dataManager.isEnabled('local-firms'), false);
+  runner.dispose();
+});
+
+test('enableLayers:true turns the layer on and answers in one call', async () => {
+  const { runner, dataManager } = await runnerWith([quakes()]);
+  const result = await runner('analyst_query', {
+    layers: ['earthquakes'],
+    scope: { kind: 'anywhere' },
+    enableLayers: true,
   });
   assert.equal(dataManager.isEnabled('earthquakes'), true);
   assert.equal(result.ok, true, result.error);
@@ -72,7 +108,7 @@ test('a voice question about a layer that is off turns it on and answers', async
   runner.dispose();
 });
 
-test('a caller that must not change the map still gets LAYER_OFF, stated as a fact', async () => {
+test('a programmatic caller without enableLayers gets LAYER_OFF, stated as a fact', async () => {
   const { runner, dataManager } = await runnerWith([quakes()]);
   const result = await runner(
     'analyst_query',
@@ -139,6 +175,7 @@ test('a radius around a named place with no centre is placed by the place search
   const result = await runner('analyst_query', {
     layers: ['earthquakes'],
     scope: { kind: 'radius', name: 'San Francisco', km: 50 },
+    enableLayers: true,
   });
   assert.deepEqual(asked, ['San Francisco']);
   assert.equal(result.ok, true, result.error);

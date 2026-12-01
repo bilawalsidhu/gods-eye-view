@@ -671,6 +671,25 @@ export function createGevActionRunner({
   const layerOffNote = (layerId) =>
     `${layerName(layerId)} is off; set_layer_visibility with layerId "${layerId}" turns it on.`;
 
+  /** The queried layers an analyst answer found off, by id. */
+  const layersOffIn = (answer) => [
+    ...new Set(
+      (answer?.layerStatus || answer?.coverage?.layersQueried || [])
+        .filter(({ status }) => status === 'off')
+        .map(({ layerKey }) => layerKey)
+        .filter((layerId) => dataManager.layers?.has?.(layerId)),
+    ),
+  ];
+
+  /**
+   * Which queried layers are off and the calls that turn them on: the same
+   * query with enableLayers:true turns them on and answers.
+   */
+  const layersOffContext = (layerIds) => ({
+    layersOff: layerIds,
+    turnOn: `analyst_query with enableLayers:true turns ${layerIds.map(layerName).join(', ')} on and answers; set_layer_visibility (layerId ${layerIds.map((id) => `"${id}"`).join(', ')}) turns ${layerIds.length > 1 ? 'them' : 'it'} on.`,
+  });
+
   /**
    * What a Cockpit entry with nothing tracked can see: the aircraft layer is
    * off, or the loaded aircraft nearest the view centre, any of which
@@ -1805,9 +1824,9 @@ export function createGevActionRunner({
           args.filterType,
       );
       // Entry changes no Context mode, layer or detection setting, as the
-      // COCKPIT button does not. The one exception is a military entry while
-      // Military Flights is off: that layer is switched on as a plain layer
-      // the person can switch off, and switched off again if entry fails.
+      // COCKPIT button does not. An entry whose target layer is off says so;
+      // with enableLayers:true that layer is switched on as a plain layer the
+      // person can switch off, and switched off again if entry fails.
       // Contacts stays as it is.
       let rollbackTarget;
       let switchedOn = null;
@@ -1866,21 +1885,32 @@ export function createGevActionRunner({
           };
         }
         rollbackTarget = styleManager.getAircraftTrackingTarget?.() || null;
-        if (
-          targetLayer === 'military' &&
-          dataManager.layers?.has?.('military') &&
-          !dataManager.isEnabled?.('military')
-        ) {
+        const layerOff =
+          COCKPIT_AIRCRAFT_LAYERS.includes(targetLayer) &&
+          dataManager.layers?.has?.(targetLayer) &&
+          !dataManager.isEnabled?.(targetLayer)
+            ? targetLayer
+            : null;
+        if (layerOff && args.enableLayers !== true)
+          return {
+            ok: false,
+            action: 'control_cockpit',
+            applied: false,
+            layerOff,
+            error: `${layerOffNote(layerOff)} control_cockpit with enableLayers:true turns it on and enters.`,
+            state: styleManager.getCockpitState?.() || null,
+          };
+        if (layerOff) {
           const layer = await runGevAction(
             'set_layer_visibility',
-            { layerId: 'military', enabled: true },
+            { layerId: layerOff, enabled: true },
             runOptions,
           );
-          if (layer?.ok === true) switchedOn = 'military';
+          if (layer?.ok === true) switchedOn = layerOff;
           // The search needs the layer's aircraft, which arrive with its
           // first data, not with the switch.
           if (layer?.ok === true && current())
-            await waitForLayerFirstData(dataManager, 'military', runOptions);
+            await waitForLayerFirstData(dataManager, layerOff, runOptions);
           if (layer?.ok !== true || !current()) {
             return failed({
               ok: false,
@@ -1890,7 +1920,7 @@ export function createGevActionRunner({
                 layer?.error ||
                 (layer?.ok === true
                   ? 'Cockpit entry was cancelled before it could run'
-                  : 'Military Flights could not be switched on'),
+                  : `${layerName(layerOff)} could not be switched on`),
               layer,
               state: styleManager.getCockpitState?.() || null,
             });
@@ -2312,7 +2342,10 @@ export function createGevActionRunner({
       // A radius around a named place with no centre is placed by the place
       // search, as fly_to_location places a name; a name it cannot place
       // is left for the engine to refuse.
-      let queryArgs = args;
+      // enableLayers is this action's own; the engine reads the query.
+      const asked = { ...args };
+      delete asked.enableLayers;
+      let queryArgs = asked;
       const scope = args.scope;
       if (
         scope?.kind === 'radius' &&
@@ -2329,7 +2362,7 @@ export function createGevActionRunner({
         }
         if (place && Number.isFinite(place.lat) && Number.isFinite(place.lng))
           queryArgs = {
-            ...args,
+            ...asked,
             scope: { ...scope, center: { lat: place.lat, lon: place.lng } },
           };
       }
@@ -2397,21 +2430,14 @@ export function createGevActionRunner({
         };
       };
       const first = withFlightFilter(await query(), args.layers);
-      // A voice question about a layer that is off turns that layer on and
-      // is asked again; other callers get LAYER_OFF and the map is unchanged.
-      if (
-        first.code !== 'LAYER_OFF' ||
-        actionIntentOrigin(runOptions) !== 'voice' ||
-        !current()
-      )
-        return first;
-      const needed = (first.layerStatus || [])
-        .filter(({ status }) => status === 'off')
-        .map(({ layerKey }) => layerKey);
-      const { turnedOn, loading, failed } = await turnLayersOn(
-        needed,
-        runOptions,
-      );
+      // Queried layers that are off are reported with how to turn them on;
+      // enableLayers:true turns them on (through set_layer_visibility, with
+      // the request's origin) and asks again, so one call does both.
+      const off = layersOffIn(first);
+      if (!off.length) return first;
+      if (args.enableLayers !== true || !current())
+        return { ...first, ...layersOffContext(off) };
+      const { turnedOn, loading, failed } = await turnLayersOn(off, runOptions);
       const turned = {
         layersTurnedOn: turnedOn,
         ...(loading.length ? { layersStillLoading: loading } : {}),
@@ -2421,7 +2447,7 @@ export function createGevActionRunner({
         return {
           ...first,
           ...turned,
-          error: `${needed.map(layerName).join(', ')} could not be turned on, so nothing was counted.`,
+          error: `${off.map(layerName).join(', ')} could not be turned on, so nothing was counted.`,
         };
       if (!current())
         return {

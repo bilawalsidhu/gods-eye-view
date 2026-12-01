@@ -9901,7 +9901,7 @@ test('a fly-to coordinates with a name beside them is no place pick', async () =
   }
 });
 
-test('a military voice Cockpit entry switches Military Flights on as a plain layer, never Contacts', async () => {
+test('a military voice Cockpit entry with enableLayers switches Military Flights on as a plain layer, never Contacts', async () => {
   for (const militaryOn of [false, true]) {
     const enabled = new Set(militaryOn ? ['flights', 'military'] : ['flights']);
     const layerCalls = [];
@@ -9943,6 +9943,7 @@ test('a military voice Cockpit entry switches Military Flights on as a plain lay
       action: 'enter',
       targetLayer: 'military',
       aircraftClass: 'helicopter',
+      enableLayers: true,
     });
     assert.equal(result.ok, true, result.error);
     assert.deepEqual(
@@ -10014,6 +10015,24 @@ function militaryEntryRunner(manager, controlCockpit) {
   });
 }
 
+test('a military voice Cockpit entry with Military Flights off reports it and changes nothing', async () => {
+  const fixture = militaryOffManager();
+  const runner = militaryEntryRunner(fixture.manager, () =>
+    assert.fail('an entry whose layer is off is not attempted'),
+  );
+  const result = await runner('control_cockpit', {
+    action: 'enter',
+    targetLayer: 'military',
+    aircraftClass: 'helicopter',
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.layerOff, 'military');
+  assert.match(result.error, /set_layer_visibility with layerId "military"/);
+  assert.match(result.error, /enableLayers:true turns it on and enters/);
+  assert.deepEqual(fixture.layerCalls, [], 'no layer is switched');
+  assert.equal(fixture.enabled.has('military'), false);
+});
+
 test('a military voice entry waits for a just-switched-on layer to report its first data', async () => {
   const fixture = militaryOffManager();
   let searchedWithData = null;
@@ -10027,6 +10046,7 @@ test('a military voice entry waits for a just-switched-on layer to report its fi
     action: 'enter',
     targetLayer: 'military',
     aircraftClass: 'helicopter',
+    enableLayers: true,
   });
   for (let i = 0; i < 10; i++) await Promise.resolve();
   assert.equal(searchedWithData, null, 'no search on an empty layer');
@@ -10051,6 +10071,7 @@ test('a failed military voice entry switches off only the layer it switched on',
       action: 'enter',
       targetLayer: 'military',
       aircraftClass: 'helicopter',
+      enableLayers: true,
     });
     for (let i = 0; i < 10; i++) await Promise.resolve();
     if (!militaryOn) fixture.landFirstData();

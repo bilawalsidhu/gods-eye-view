@@ -84,7 +84,10 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // move_camera says a globe rotation from close in zooms out first.
     // control_cockpit can name the aircraft to ride; annotate_map flyTo and
     // resolve_area radiusM describe what they do.
-    '87eee0f8dd827228d86fe89efe131155873d24080adb8416af21bcfbb80c43d9',
+    // analyst_query and control_cockpit add enableLayers (turn the layers
+    // that are off on, in the same call); analyst_query reports layersOff,
+    // and control_time and filter_flights describe their results.
+    '799f0c9ad810a845d5e67de99bfd646f47bbfc3aaca75a6c5593877aaf165c0e',
   );
 });
 
@@ -194,6 +197,9 @@ test('all legacy action arguments are byte-identical after removing the delibera
   delete property('control_cockpit').voicePanel;
   // Cockpit entry can name the aircraft to ride.
   delete property('control_cockpit').aircraft;
+  // Cockpit entry and analyst queries can turn their layers that are off on.
+  delete property('control_cockpit').enableLayers;
+  delete property('analyst_query').enableLayers;
   delete property('set_layer_visibility').layerId.enum;
   delete property('show_data_layers_menu').layerId.enum;
   delete property('get_entity_context').layerId.enum;
