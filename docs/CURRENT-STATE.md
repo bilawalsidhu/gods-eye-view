@@ -8557,8 +8557,9 @@ or 0 for None. Named `voice-settings` and `voice-preview` panel targets exit
 Cockpit before opening the requested voice UI. `control_cockpit` also accepts
 `voicePanel: "preview" | "settings"` for an explicit exit-and-show request.
 Newer manual choices, Stop and provider replacement prevent an older operation
-from revealing its UI. Ambiguous requests to open settings ask whether the user
-means Voice Settings or Provider Settings before opening either panel. Named
+from revealing its UI. The prompt describes the two settings panels (Voice
+Settings: model tier, spend and inactivity timeout; Provider Settings: API keys
+and providers) rather than scripting a question for unnamed settings. Named
 Voice Settings applies directly; Provider Settings opens the local
 provider dialog when available. Visual Presets opens the Visual panel,
 while Scenes (the Authoring panel) targets saved scenes. Selecting Preview does not enable a disabled
