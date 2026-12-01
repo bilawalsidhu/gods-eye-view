@@ -281,7 +281,9 @@ test('gradeDialogue scores turn 2 in the context of turn 1', () => {
   const good = gradeDialogue(d, [[{ name: 'track_entity', args: { query: 'UAL428' } }], [{ name: 'move_camera', args: { motion: 'stop' } }, { name: 'stop_tracking', args: {} }]]);
   assert.equal(good.ok, true);
   assert.equal(good.turn1Ok, true);
-  const bad = gradeDialogue(d, [[{ name: 'track_entity', args: { query: 'UAL428' } }], [{ name: 'move_camera', args: { motion: 'stop' } }]]);
+  // A camera stop ends the tracking itself, so it alone is a good answer.
+  assert.equal(gradeDialogue(d, [[{ name: 'track_entity', args: { query: 'UAL428' } }], [{ name: 'move_camera', args: { motion: 'stop' } }]]).ok, true);
+  const bad = gradeDialogue(d, [[{ name: 'track_entity', args: { query: 'UAL428' } }], [{ name: 'control_scene', args: { action: 'stop' } }]]);
   assert.equal(bad.ok, false);
   const thanks = DIALOGUES.find((x) => x.id === 'flights-then-thanks');
   assert.equal(gradeDialogue(thanks, [[{ name: 'set_layer_visibility', args: {} }], []]).ok, true);

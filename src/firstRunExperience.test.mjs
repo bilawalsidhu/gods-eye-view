@@ -1012,12 +1012,14 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // so are control_time (the world timeline) and filter_flights (the Flights
   // layer's categories, airlines and types).
   // Pin the complete production schema before projecting the first-run contract.
+  // control_time and filter_flights add two tools, and move_camera says a
+  // globe rotation from close in zooms out first.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '7232d8648aa3b45f14bb72dfc932e0b1739a56101a7c8bc389f2b3d8736c9b91',
+    'a4691dec5aaf5097780a7c21b9531e461778e2457e43a2acdd3e27f11373134d',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1064,8 +1066,17 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   visualStyle.enum = [...visualStyle.enum, 'snow'];
   // Tilt to an angle adds pitchDeg and rewords direction; restore
   // the legacy camera fields to keep the pin.
-  const camera = legacyTools.find((tool) => tool.name === 'move_camera')
-    .parameters.properties;
+  const cameraTool = legacyTools.find((tool) => tool.name === 'move_camera');
+  // A globe rotation from close in zooms out first instead of refusing;
+  // restore the legacy sentence.
+  assert.ok(
+    cameraTool.description.endsWith(' From close in it zooms out first.'),
+  );
+  cameraTool.description = cameraTool.description.replace(
+    ' From close in it zooms out first.',
+    ' It checks fit and may refuse.',
+  );
+  const camera = cameraTool.parameters.properties;
   assert.equal(camera.pitchDeg.type, 'number');
   delete camera.pitchDeg;
   camera.direction.description =

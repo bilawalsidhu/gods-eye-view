@@ -10732,3 +10732,57 @@ test('numbered FIRMS detection after re-index', async () => {
   const ctx = await runner('get_entity_context', { referent: 1 });
   assert.equal(ctx.scene.basemap.target.longitude, -118, 'the place lookup describes the listed detection');
 });
+
+test('post-processing strengths sent as null or empty count as not given', async () => {
+  const bloom = [];
+  const sharpen = [];
+  const runner = createGevActionRunner({
+    viewer: fakeVoiceViewer(),
+    styleManager: {
+      setBloom: (options) => (bloom.push(options), { ok: true }),
+      setSharpen: (options) => (sharpen.push(options), { ok: true }),
+    },
+    dataManager: fakeVoiceManager(),
+  });
+  for (const intensityPct of [null, undefined, '', '  ', 'strong'])
+    await runner('set_post_processing', {
+      bloom: { enabled: true, intensityPct },
+      sharpen: { enabled: true, intensityPct },
+    });
+  for (const options of [...bloom, ...sharpen])
+    assert.deepEqual(options, { enabled: true, intensityPct: undefined });
+  await runner('set_post_processing', {
+    bloom: { enabled: true, intensityPct: 0 },
+  });
+  assert.deepEqual(bloom.at(-1), { enabled: true, intensityPct: 0 });
+  await runner('set_post_processing', { bloom: { intensityPct: '40' } });
+  assert.deepEqual(bloom.at(-1), { enabled: undefined, intensityPct: 40 });
+});
+
+test('a globe rotation in the same reply as a fly-to waits for the flight to land', async () => {
+  const { viewer, styleManager, order, flights } = tiltAfterFlightHarness();
+  const resets = [];
+  styleManager.resetToGlobeView = async (options) => {
+    resets.push(options);
+    return { ok: false, action: 'zoom_to_globe', cancelled: true };
+  };
+  const runner = createGevActionRunner({
+    viewer,
+    styleManager,
+    dataManager: fakeVoiceManager(),
+  });
+  assert.equal((await runner('fly_to_location', { locationId: 'austin' })).ok, true);
+  const rotation = runner('move_camera', { motion: 'rotate_globe' });
+  const rotationDone = settledYet(rotation);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(rotationDone(), false, 'the rotation must wait while the camera flies');
+  assert.equal(
+    order.slice(order.indexOf('fly')).includes('cancel'),
+    false,
+    'the rotation must not cancel the flight',
+  );
+  assert.equal(resets.length, 0, 'no zoom out over the place the flight left');
+  flights[0].complete();
+  await rotation;
+  assert.equal(rotationDone(), true);
+});
