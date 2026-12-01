@@ -523,8 +523,7 @@ export class RealtimeTurns {
         const toolSpan = this.metrics?.toolStart(call.name);
         const narrationId =
           call.call_id || call.id || `tool-${++this.narrationSequence}`;
-        if (this.speechResponseIds.has(toolResponseId))
-          this.narration?.preamble();
+        let narrated = false;
         try {
           const parsedArguments = parseArguments(call.arguments);
           if (
@@ -691,6 +690,9 @@ export class RealtimeTurns {
           }
           if (!thisCall.answered) {
             radioHandoffEpochAtStart = this.radio.radioHandoffEpoch;
+            if (this.speechResponseIds.has(toolResponseId))
+              this.narration?.preamble();
+            narrated = true;
             this.narration?.toolStarted(narrationId, {
               name: call.name,
               label: narrationLabel(call.name, parsedArguments),
@@ -865,7 +867,7 @@ export class RealtimeTurns {
             this.radio.releaseTool(toolController);
           }
           this.metrics?.toolEnd(toolSpan, result?.ok);
-          this.narration?.toolFinished(narrationId);
+          if (narrated) this.narration?.toolFinished(narrationId);
         }
         // Rejections also arrive after cancellation; never publish into a new session.
         if (!this.ownsConversation(eventChannel)) return;
@@ -988,7 +990,7 @@ export class RealtimeTurns {
     // cap that never settles does not keep its record.
     for (const [id, old] of this.responseCalls) {
       if (this.responseCalls.size <= SUPERSEDED_RESPONSE_MEMORY) break;
-      if (!this.waitsForCalls(old)) this.responseCalls.delete(id);
+      if (!this.waitsForCalls(old)) this.forgetResponseCalls(old);
     }
     return record;
   }
@@ -1058,7 +1060,9 @@ export class RealtimeTurns {
       return;
     call.stuck = true;
     call.releaseGates?.();
-    if (!call.answered && call.callId) {
+    // A started call whose time-out answer failed to send is left to its own
+    // result: a later pass (the backstop) does not answer it first.
+    if (!call.answered && call.callId && !(call.started && call.sendFailed)) {
       const seconds = Math.round(this.callTurnMs / 1000);
       const result = call.started
         ? {
@@ -1077,7 +1081,7 @@ export class RealtimeTurns {
       if (this.sendToolOutput(call.callId, result)) {
         call.answered = true;
         this.recordCallOutput(record, result, call.arrivalRequest);
-      }
+      } else call.sendFailed = true;
     }
     this.replyWhenCallsDone(record);
   }
@@ -1156,7 +1160,12 @@ export class RealtimeTurns {
     );
   }
 
+  /** Drop a response's record and the timers of calls it still counts. */
   forgetResponseCalls(record) {
+    for (const call of record.running) {
+      clearTimeout(call.timer);
+      clearTimeout(call.backstop);
+    }
     if (this.responseCalls.get(record.key) === record)
       this.responseCalls.delete(record.key);
   }

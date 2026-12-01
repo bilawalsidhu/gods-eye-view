@@ -499,3 +499,34 @@ test('a call answered as not run while it waited does nothing once released', as
   assert.deepEqual(reserved, []);
   assert.deepEqual(ran, []);
 });
+
+test('after a still-running answer fails to send, the backstop leaves the call to its own result', async () => {
+  let finish;
+  const { controller, sent, call, done } = harness(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  controller._turns.callTurnMs = 30;
+  const attempts = [];
+  controller.sendRealtimeEvent = (event) => {
+    if (event.item?.type !== 'function_call_output') {
+      sent.push(event);
+      return true;
+    }
+    attempts.push(JSON.parse(event.item.output));
+    if (attempts.length === 1) return false;
+    sent.push(event);
+    return true;
+  };
+  const running = call('set_layer_visibility');
+  done();
+  // Past the cap (30 ms) and the backstop (60 ms).
+  await wait(100);
+  assert.equal(attempts.length, 1, 'the backstop sends nothing');
+  finish({ ok: true, action: 'set_layer_visibility' });
+  await running;
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[1].ok, true);
+});
