@@ -17,7 +17,10 @@
  *    cleared by `reset()` (layer toggles should reset via the caller).
  *
  * Providers (injected — keeps the engine pure and node-testable):
- *   getRecords(layerKey) → Array<record>            (layer accessor snapshot)
+ *   getRecords(layerKey) → Array<record>            (layer accessor snapshot;
+ *     a record may carry `areaLat`/`areaLon`, where a fixed scope places it)
+ *   getRecordFields?(layerKey) → string[]|null      (fields the layer's source
+ *     carries; null: every manifest field. Others answer FIELD_UNAVAILABLE)
  *   resolveRegionRing(name, {signal}?) → Promise<{name, geometry|ring, prepared?, source?}
  *     |{error:'region-timeout'}|{needsClarification, candidates}|null>
  *     (geometry = MultiPolygon coordinates; islands and holes all count)
@@ -97,6 +100,43 @@ function analystFieldsFor(layerKeys) {
     if (layer.timeField) fields.add(AGE_FIELD);
   }
   return [...fields];
+}
+
+/**
+ * The refusal for a field the manifest lists for a queried layer but the
+ * layer's source does not carry, else null: a filter there would drop
+ * every record and read as a zero.
+ * @param {string[]} layerKeys Queried layer ids.
+ * @param {string} field Bare field name.
+ * @param {((key: string) => string[]|null|undefined)|null} fieldsOf A
+ *   layer's declared record fields, or null when it has every manifest field.
+ * @returns {object|null} A FIELD_UNAVAILABLE refusal.
+ */
+function fieldUnavailable(layerKeys, field, fieldsOf) {
+  for (const key of layerKeys) {
+    const declared = fieldsOf?.(key);
+    if (!Array.isArray(declared)) continue;
+    const fields = analystFieldsFor([key]);
+    if (!fields.includes(field)) continue;
+    const timeField = ANALYST_LAYERS[key]?.timeField;
+    // ageHours is counted from the time field, never read from the row.
+    const carried = (name) =>
+      COMMON_FIELDS.includes(name) ||
+      declared.includes(name === AGE_FIELD ? timeField : name);
+    if (carried(field)) continue;
+    const available = fields.filter(carried);
+    return refusal(
+      'FIELD_UNAVAILABLE',
+      `${field} is not available for ${key}: its source does not carry ${field === AGE_FIELD ? timeField : 'it'}. Available: ${available.join(', ')}.`,
+      {
+        field,
+        layers: [key],
+        allowed: available,
+        coverage: { layersQueried: [], scope: 'none' },
+      },
+    );
+  }
+  return null;
 }
 
 /** Epoch ms from a number or an ISO/date string; NaN when neither. */
@@ -279,10 +319,11 @@ const validLon = (v) => typeof v === 'number' && v >= -180 && v <= 180;
  * Validate a query against the manifest before touching any records, so a
  * typo can never read as a confident zero or a silently widened answer.
  * Returns the normalized spec (bare field names, typed values in each
- * field's own unit) or a refusal.
+ * field's own unit) or a refusal. With `fieldsOf` (a layer's declared record
+ * fields), a field its source does not carry is refused too.
  * @returns {{spec?: object, refusal?: object}} One of the two.
  */
-function normalizeSpec(spec, layerKeys) {
+function normalizeSpec(spec, layerKeys, fieldsOf = null) {
   const scope = spec.scope;
   if (scope !== undefined && scope !== null) {
     const kind = String(scope.kind ?? '');
@@ -330,7 +371,7 @@ function normalizeSpec(spec, layerKeys) {
       return {
         refusal: refusal(
           'BAD_SCOPE',
-          `A radius around "${scope.name}" needs center {lat, lon}; or use kind=region for a named area.`,
+          `A radius around "${scope.name}" needs center {lat, lon}: the place could not be found by name, so take its centre from resolve_area or search_places, or use kind=region for a named area.`,
         ),
       };
     }
@@ -367,6 +408,8 @@ function normalizeSpec(spec, layerKeys) {
           { field, allowed },
         ),
       };
+    const unavailable = fieldUnavailable(layerKeys, field, fieldsOf);
+    if (unavailable) return { refusal: unavailable };
     const ops = OPS_BY_TYPE[type];
     if (!ops.includes(filter.op))
       return {
@@ -408,6 +451,8 @@ function normalizeSpec(spec, layerKeys) {
           { field: sortBy, allowed: ['distance', ...allowed] },
         ),
       };
+    const unavailable = fieldUnavailable(layerKeys, sortBy, fieldsOf);
+    if (unavailable) return { refusal: unavailable };
     if (unit) {
       const fieldUnit =
         sortBy === 'distance' ? 'km' : analystFieldUnit(layerKeys, sortBy);
@@ -736,7 +781,7 @@ export function createAnalystEngine(providers) {
         );
       }
     }
-    const normalized = normalizeSpec(spec, layers);
+    const normalized = normalizeSpec(spec, layers, providers.getRecordFields);
     if (normalized.refusal) return normalized.refusal;
     spec = normalized.spec;
 
@@ -813,7 +858,7 @@ export function createAnalystEngine(providers) {
         if (statuses.every((status) => status === 'off'))
           return refusal(
             'LAYER_OFF',
-            `${names} off. Offer to turn it on.`,
+            `${names} off, so there are no records to read.`,
             detail,
           );
         if (statuses.includes('loading'))
@@ -990,15 +1035,34 @@ export function createAnalystEngine(providers) {
       scopeLabel = 'in view';
       scopeDetail = `within ${Math.round(view.viewRadiusKm)} km of the view centre`;
     }
+    // A fixed scope (an area, or a radius around a given centre) places a
+    // record at its own area point when it has one; in view and around the
+    // pointer a record is measured where it is drawn.
+    const aroundPlace =
+      scope.kind === 'radius' && Boolean(scope.center) && !scope.fromPointer;
+    const placed =
+      resolvedScope?.prepared || aroundPlace
+        ? (row) =>
+            Number.isFinite(row.areaLat) && Number.isFinite(row.areaLon)
+              ? { lat: row.areaLat, lon: row.areaLon }
+              : row
+        : (row) => row;
     const inScope = resolvedScope?.prepared
-      ? (row) => pointInPreparedArea(resolvedScope.prepared, row.lat, row.lon)
+      ? (row) => {
+          const at = placed(row);
+          return pointInPreparedArea(resolvedScope.prepared, at.lat, at.lon);
+        }
       : (scope.kind === 'radius' || scope.kind === 'view') &&
           resolvedScope?.center &&
           Number.isFinite(resolvedScope.km)
-        ? (row) =>
-            Number.isFinite(row.lat) &&
-            Number.isFinite(row.lon) &&
-            greatCircleKm(resolvedScope.center, row) <= resolvedScope.km
+        ? (row) => {
+            const at = placed(row);
+            return (
+              Number.isFinite(at.lat) &&
+              Number.isFinite(at.lon) &&
+              greatCircleKm(resolvedScope.center, at) <= resolvedScope.km
+            );
+          }
         : null;
 
     // 3) Filter, count and rank in one pass, yielding between slices.
@@ -1008,7 +1072,15 @@ export function createAnalystEngine(providers) {
       sortDir: spec.sortDir,
       limit: spec.limit,
       layerKeys: layers,
-      distanceOf: rememberedDistanceOf,
+      // Around a given place, distance is to the point the radius measured.
+      distanceOf:
+        rememberedDistanceOf ||
+        (aroundPlace
+          ? (row) =>
+              Math.round(
+                greatCircleKm(resolvedScope.center, placed(row)) * 10,
+              ) / 10
+          : null),
       ref:
         spec.sortBy === 'distance'
           ? resolvedScope?.center || providers.getViewContext()

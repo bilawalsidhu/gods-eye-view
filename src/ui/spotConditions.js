@@ -7,7 +7,12 @@ import { formatNumber, msg, t, tn } from '../i18n/index.js';
 import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
 import { createCycloneSource } from '../layers/cyclones/source.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
+import { knownAt } from '../layers/perimeters/records.js';
 import { createFirmsSource } from '../layers/firms/source.js';
+import { firmsWindowLabel } from '../layers/firms/windowLabel.js';
+import { hazardSourcesNow } from './hazardSources.js';
+
+export { useHazardSources } from './hazardSources.js';
 
 // Weather is kept per spot. Hazard feeds are global snapshots shared by
 // all spots for a few minutes.
@@ -42,25 +47,38 @@ export function regionalBrief(lat, lon, load, { force = false } = {}) {
 }
 
 const feeds = new Map();
+let feedsVersion = 0;
 function snapshot(name, load, force) {
+  // Snapshots read through other sources are dropped.
+  const { version } = hazardSourcesNow();
+  if (version !== feedsVersion) {
+    feeds.clear();
+    feedsVersion = version;
+  }
   const kept = feeds.get(name);
   if (!force && kept && Date.now() - kept.at < FEED_TTL_MS) return kept.promise;
-  const promise = load().catch(() => null);
+  // A source that is not there throws at once: unavailable, as a failed read.
+  const promise = Promise.resolve()
+    .then(load)
+    .catch(() => null);
   feeds.set(name, { at: Date.now(), promise });
   return promise;
 }
-const quakes = (force) =>
-  snapshot('quakes', () => createUsgsEarthquakeSource().getSnapshot(), force);
-const storms = (force) =>
-  snapshot('storms', () => createCycloneSource().getSnapshot(), force);
-const perimeters = (force) =>
+
+// Read hazard `name` through the application's source, else `byDefault()`,
+// as the layers read theirs. The kept snapshot is shared by every card, so
+// no card aborts it.
+const feed = (name, byDefault, force) =>
   snapshot(
-    'perimeters',
-    () => createWfigsPerimeterSource().getSnapshot(),
+    name,
+    () => {
+      const { sources } = hazardSourcesNow();
+      const source = sources ? sources[name] : byDefault();
+      if (!source) throw new Error(`No ${name} source`);
+      return source.getSnapshot({ signal: new AbortController().signal });
+    },
     force,
   );
-const fires = (force) =>
-  snapshot('fires', () => createFirmsSource().getSnapshot(), force);
 
 // English compass points, which the UI shows through t().
 const COMPASS = [
@@ -110,10 +128,10 @@ export async function hazardReadNear(
 ) {
   const here = { lat, lon };
   const [quakeRows, stormSnap, perimeterSnap, fireSnap] = await Promise.all([
-    quakes(force),
-    storms(force),
-    perimeters(force),
-    withFires ? fires(force) : null,
+    feed('earthquakes', createUsgsEarthquakeSource, force),
+    feed('cyclones', createCycloneSource, force),
+    feed('perimeters', createWfigsPerimeterSource, force),
+    withFires ? feed('fires', createFirmsSource, force) : null,
   ]);
   const found = [];
   const add = (row) => {
@@ -174,7 +192,10 @@ export async function hazardReadNear(
       ]
         .filter(Boolean)
         .join(' · '),
-      time: fire.updatedTime || fire.discoveredTime || null,
+      time:
+        knownAt(fire.updatedTime, perimeterSnap?.at) ||
+        knownAt(fire.discoveredTime, perimeterSnap?.at) ||
+        null,
       at,
     });
   }
@@ -204,7 +225,7 @@ export async function hazardReadNear(
         '{count} satellite fire hit',
         '{count} satellite fire hits',
       ),
-      detail: t('last day'),
+      detail: firmsWindowLabel(fireSnap?.at) ?? t('last day'),
       time: null,
       at: nearest,
     });

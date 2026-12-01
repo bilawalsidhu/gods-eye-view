@@ -1,10 +1,14 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createGoogleTokenSource } from './maps/googleTokens.js';
 import { selectMapStartupRoute } from './mapStartup.js';
 import { loadPhotorealisticTileset } from './render/cesium/google3d.js';
+
+// The token route asks for its token on a timer until the tileset is
+// destroyed; these tilesets are never destroyed.
+mock.timers.enable({ apis: ['setInterval'] });
 
 function fakeCesium(outcomes = []) {
   const calls = [];
@@ -280,12 +284,18 @@ test('a tile refused for an expired token retries once with a renewed one', asyn
   const tokens = tokenSource('first', 'second');
   await loadPhotorealisticTileset(Cesium, { googleTokens: tokens });
   const { resource } = Cesium.calls[0];
-  const tile = { headers: { ...resource.headers } };
-  assert.equal(await resource.retryCallback(tile, { statusCode: 401 }), true);
-  assert.equal(tile.headers.Authorization, 'Bearer second');
+  assert.equal(resource.headers.Authorization, 'Bearer first');
+  assert.equal(
+    await resource.retryCallback(resource, { statusCode: 401 }),
+    true,
+  );
+  assert.equal(resource.headers.Authorization, 'Bearer second');
   assert.deepEqual(tokens.requests.at(-1), { replacing: 'first' });
   assert.equal(resource.retryAttempts, 1);
-  assert.equal(await resource.retryCallback(tile, { statusCode: 500 }), false);
+  assert.equal(
+    await resource.retryCallback(resource, { statusCode: 500 }),
+    false,
+  );
 });
 
 test('a key takes precedence over server tokens', async () => {

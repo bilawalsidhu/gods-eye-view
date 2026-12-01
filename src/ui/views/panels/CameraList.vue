@@ -301,8 +301,9 @@ function openCamera(camera) {
 }
 
 /* Keep the section named for assistive technology. The selected card has
-   its own visible heading. */
-.camera-list--detail :deep(.view-context__block-name) {
+   its own visible heading. Only the head's own name: the Near blocks below
+   use the same class and keep theirs. */
+.camera-list--detail :deep(.context-list-card__head > .view-context__block-name) {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;

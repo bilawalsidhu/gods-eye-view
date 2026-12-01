@@ -4729,5 +4729,7 @@
   "{n} more in range, farther out": "{n} till inom räckvidd, längre bort",
   "Show {layer} rows": "Visa rader för {layer}",
   "Hide {layer} rows": "Dölj rader för {layer}",
-  "Near {item}": "Nära {item}"
+  "Near {item}": "Nära {item}",
+  "All airlines and types": "Alla flygbolag och typer",
+  "Only {codes}": "Endast {codes}"
 }
