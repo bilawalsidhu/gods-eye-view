@@ -146,16 +146,13 @@ function initialState(panel) {
       sendDisabled: true,
       // The input's text; bumped revision means the owner wrote it.
       draft: '',
+      draftReferenceName: '',
       draftRevision: 0,
       rows: 2,
       backVisible: false,
     },
     // The minimized voice bar's last sentence from each side.
     mini: { user: '', assistant: '' },
-    // Above the dock, or docked into the right rail's lane.
-    // `yielded` names the panel minimized to make room for a dock tray;
-    // `trayDocked` marks a dock taken only while a tray was open.
-    layout: { docked: false, yielded: null, trayDocked: false },
     previewEmpty: {
       hidden: false,
       text: () => t('Voice replies appear here.'),
@@ -299,12 +296,12 @@ export function createVoiceControl({
      * `provider-change`, `settings-button`, `settings-close`, `tab`,
      * `tab-keydown`, `panel-keydown`, `pointerenter`, `pointerleave`,
      * `preview-change`, `timeout-select`, `timeout-input`, `card-dismiss`,
-     * `voice-back`, `voice-minimize`, `layout-dock`; the chat's
+     * `voice-back`, `voice-minimize`; the chat's
      * `chat-button`, `chat-close`, `chat-minimize`, `chat-restore`,
-     * `chat-back`, `chat-input`, `chat-keydown`, `chat-submit`, `chat-stop`,
+     * `chat-back`, `chat-input`, `chat-keydown`, `chat-submit`, `chat-ask`, `chat-stop`,
      * `chat-prompt`, `chat-suggestion`, `chat-quick-change`,
      * `chat-attach-toggle`, `chat-layer`, `chat-file-button`, `chat-files`,
-     * `chat-attachment-remove`; and `locale` after a locale change, for an
+     * `chat-attachment-remove`, `chat-item`; and `locale` after a locale change, for an
      * owner's own words.
      * @returns {() => void} Removes the listener.
      */

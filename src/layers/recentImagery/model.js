@@ -1,6 +1,4 @@
-// Marks text for i18n extraction; the UI translates it with t(). Kept local
-// because AI tool services import this module outside the browser.
-const msg = (text) => text;
+import { msg } from '../../i18n/marker.js';
 
 /**
  * Pure domain model for the Recent Imagery layer: products, the selection box,
@@ -24,7 +22,15 @@ const KM_PER_DEG_LAT = 111.32;
 const QUANTUM = 100000;
 const DAY_MS = 86_400_000;
 const PRODUCT_ORDER = ['S30', 'L30', 'VIIRS'];
-const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+
+/** The two imagery slots a comparison drapes. */
+export const SLOT_IDS = ['a', 'b'];
+
+/** `value` clamped to 0..1, or `fallback` when it is not a number. */
+export function clampUnit(value, fallback = 1) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(0, Math.min(1, number)) : fallback;
+}
 
 /**
  * Keyless, browser-direct imagery products. HLS products are searched via
@@ -72,13 +78,11 @@ export const PRODUCTS = Object.freeze({
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 const toRadians = (degrees) => (degrees * Math.PI) / 180;
+/** A longitude brought back into ±180 after one step past it. */
+const wrapLon = (value) =>
+  value > 180 ? value - 360 : value < -180 ? value + 360 : value;
 const pad2 = (value) => String(value).padStart(2, '0');
 
-/**
- * Coerce a box to `{ west, south, east, north }` with south ≤ north. West and
- * east are not swapped: west > east crosses the dateline and `validateBox`
- * rejects it. Null when any edge is nonfinite.
- */
 /** A box edge as a number, or null when it is missing, blank or not numeric. */
 function edgeNumber(value) {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
@@ -87,6 +91,11 @@ function edgeNumber(value) {
   return Number.isFinite(number) ? number : null;
 }
 
+/**
+ * Coerce a box to `{ west, south, east, north }` with south ≤ north. West and
+ * east are not swapped: west > east is the short arc across the dateline.
+ * Null when any edge is nonfinite.
+ */
 function normalizeBox(box) {
   if (!box || typeof box !== 'object') return null;
   const [west, south, east, north] = [
@@ -105,8 +114,45 @@ function normalizeBox(box) {
 }
 
 /**
- * Side lengths of a box in km: the box's own longitude span (never the
- * shorter way round the globe) at its mid-latitude, and its latitude span.
+ * Degrees of longitude going east from `west` to `east`. A west > east pair
+ * wraps across the antimeridian (`lonSpanDeg(170, -170)` is 20 and
+ * `lonSpanDeg(10, -10)` is 340). A west <= east pair is `east - west`,
+ * even the long way round.
+ * @param {number} west Degrees.
+ * @param {number} east Degrees.
+ * @returns {number}
+ */
+export function lonSpanDeg(west, east) {
+  return east >= west ? east - west : east + 360 - west;
+}
+
+/** A comparable key for a degrees box. */
+export const boxKey = (box) =>
+  [box.west, box.south, box.east, box.north].map(Number).join(',');
+
+/**
+ * One or two boxes with west <= east that cover the same area. A dateline
+ * box is split at ±180 so each side is a plain rectangle for a draped layer
+ * or a Worldview request. A box with a missing or nonfinite edge is [].
+ * So is a dateline box of zero width (west 180, east -180).
+ * @param {object} box Degrees box.
+ * @returns {Array<object>}
+ */
+export function nonCrossingBoxes(box) {
+  const normalized = normalizeBox(box);
+  if (!normalized) return [];
+  const { west, south, east, north } = normalized;
+  if (!(west > east)) return [normalized];
+  const parts = [];
+  if (west < 180) parts.push({ west, south, east: 180, north });
+  if (east > -180) parts.push({ west: -180, south, east, north });
+  return parts;
+}
+
+/**
+ * Side lengths of a box in km: the longitude span at its mid-latitude (the
+ * short arc when the box crosses the dateline; a west <= east box is not
+ * shortened), and its latitude span.
  * @param {object} box Degrees box.
  * @returns {{ width: number, height: number }}
  */
@@ -116,7 +162,7 @@ export function boxSideKm(box) {
   const midLat = (normalized.south + normalized.north) / 2;
   return {
     width:
-      (normalized.east - normalized.west) *
+      lonSpanDeg(normalized.west, normalized.east) *
       KM_PER_DEG_LAT *
       Math.cos(toRadians(midLat)),
     height: (normalized.north - normalized.south) * KM_PER_DEG_LAT,
@@ -126,9 +172,11 @@ export function boxSideKm(box) {
 const refuse = (reason, message) => ({ ok: false, reason, message });
 
 /**
- * Validate a selection box for the catalog and the tile providers.
+ * Validate a selection box for the catalog and the tile providers. A box
+ * with west > east is the short arc across the dateline and is accepted
+ * when that arc is under the size cap.
  * @param {object} box Degrees box.
- * @returns {{ ok: true, box: object } | { ok: false, reason: 'dateline' | 'polar' | 'degenerate' | 'too-large' | 'invalid', message: string }}
+ * @returns {{ ok: true, box: object } | { ok: false, reason: 'polar' | 'degenerate' | 'too-large' | 'invalid', message: string }}
  */
 export function validateBox(box) {
   const normalized = normalizeBox(box);
@@ -136,8 +184,6 @@ export function validateBox(box) {
   const { west, south, east, north } = normalized;
   if (Math.abs(west) > 180 || Math.abs(east) > 180)
     return refuse('invalid', msg('Longitudes must be within ±180°'));
-  if (west > east)
-    return refuse('dateline', msg('Select one side of the dateline'));
   if (
     Math.abs(south) > MERCATOR_LAT_LIMIT ||
     Math.abs(north) > MERCATOR_LAT_LIMIT
@@ -146,24 +192,22 @@ export function validateBox(box) {
       'polar',
       `Imagery stops at ±${MERCATOR_LAT_LIMIT.toFixed(2)}° latitude`,
     );
-  if (east === west || north === south)
+  if (lonSpanDeg(west, east) === 0 || north === south)
     return refuse('degenerate', msg('Box must enclose an area'));
   const { width, height } = boxSideKm(normalized);
   if (width > MAX_BOX_SIDE_KM || height > MAX_BOX_SIDE_KM)
-    return refuse('too-large', tooLargeMessage(Math.max(width, height)));
+    return refuse('too-large', sizeRefusal('Box', Math.max(width, height)));
   return { ok: true, box: normalized };
 }
 
 const formatKm = (km) => Math.round(Number(km) || 0).toLocaleString('en-US');
 
-// One short line each: the panel's hint says what to do about it.
-function tooLargeMessage(sideKm) {
-  return `Box is ${formatKm(sideKm)} km wide · limit ${formatKm(MAX_BOX_SIDE_KM)} km`;
-}
-
-/** The refusal for USE VIEW when the camera sees more than the cap allows. */
-export function viewTooLargeMessage(sideKm) {
-  return `View is ${formatKm(sideKm)} km wide · limit ${formatKm(MAX_BOX_SIDE_KM)} km`;
+/**
+ * One short line; the panel's hint says what to do about it. `noun` is 'Box'
+ * or 'View' (USE VIEW), as src/ui/recentImagery.js reads it back.
+ */
+export function sizeRefusal(noun, sideKm) {
+  return `${noun} is ${formatKm(sideKm)} km wide · limit ${formatKm(MAX_BOX_SIDE_KM)} km`;
 }
 
 /**
@@ -183,7 +227,9 @@ export function fitViewHeightM({ width, height, fovy } = {}) {
 }
 
 /**
- * The centre of a box that does not cross the dateline, in degrees.
+ * The centre of a box, in degrees. A dateline box (west > east) is centred
+ * on the short arc, not the arithmetic mean, which would be the other side
+ * of the globe.
  * @param {object} box Degrees box.
  * @returns {{ lon: number, lat: number } | null}
  */
@@ -191,14 +237,18 @@ export function boxCentre(box) {
   const normalized = normalizeBox(box);
   if (!normalized) return null;
   return {
-    lon: (normalized.west + normalized.east) / 2,
+    lon: wrapLon(
+      normalized.west + lonSpanDeg(normalized.west, normalized.east) / 2,
+    ),
     lat: (normalized.south + normalized.north) / 2,
   };
 }
 
 /**
  * A square box centred on a pin, `sideKm` on the ground (the east–west extent
- * widens by 1/cos(lat)); null when the result would not validate.
+ * widens by 1/cos(lat)); null when the result would not validate. A pin whose
+ * box passes ±180 gets the short-arc box (west > east), the same convention
+ * as a dragged dateline box, with edges wrapped into ±180.
  * @param {number} lon Degrees.
  * @param {number} lat Degrees.
  * @param {number} [sideKm]
@@ -207,16 +257,19 @@ export function boxCentre(box) {
 export function boxFromPin(lon, lat, sideKm = PIN_BOX_SIDE_KM) {
   if (!finite(lon) || !finite(lat) || !finite(sideKm) || sideKm <= 0)
     return null;
+  if (Math.abs(lon) > 180) return null;
   const cosLat = Math.cos(toRadians(lat));
   if (cosLat <= 0) return null;
   const halfLat = sideKm / 2 / KM_PER_DEG_LAT;
   const halfLon = sideKm / 2 / (KM_PER_DEG_LAT * cosLat);
+  // A half-width of 90° or more is not a short arc; refuse rather than wrap.
+  if (halfLon >= 90) return null;
   const clampLat = (value) =>
     Math.max(-MERCATOR_LAT_LIMIT, Math.min(MERCATOR_LAT_LIMIT, value));
   const result = validateBox({
-    west: lon - halfLon,
+    west: wrapLon(lon - halfLon),
     south: clampLat(lat - halfLat),
-    east: lon + halfLon,
+    east: wrapLon(lon + halfLon),
     north: clampLat(lat + halfLat),
   });
   return result.ok ? result.box : null;
@@ -240,11 +293,6 @@ function mapBox(box, fn) {
 /** Degrees box from a degrees rectangle (the camera port's `viewRectangle`). */
 export function boxFromDegrees(rectangle) {
   return mapBox(rectangle, (degrees) => degrees);
-}
-
-/** Degrees box from a radians rectangle (Cesium `Rectangle` shape). */
-export function boxFromRectangle(rectangle) {
-  return mapBox(rectangle, (radians) => (Number(radians) * 180) / Math.PI);
 }
 
 /** Degrees box → signed integers at degrees × 100000 (the share-link form). */
@@ -288,12 +336,6 @@ export function utcDay(value) {
 /** UTC midnight of a `YYYY-MM-DD` day in epoch ms, for locale formatting; null otherwise. */
 export function dayTime(day) {
   return isValidDay(day) ? Date.parse(`${day}T00:00:00Z`) : null;
-}
-
-/** `Sep 18` for a `YYYY-MM-DD` day; '' otherwise. */
-export function shortDay(day) {
-  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(day || ''));
-  return match ? `${MONTHS[Number(match[1]) - 1]} ${Number(match[2])}` : '';
 }
 
 /** `17:12` (UTC) for an ISO timestamp; '' when unparseable. */
@@ -434,6 +476,46 @@ function pointInPolygon(lon, lat, ring) {
   return inside;
 }
 
+// Return the point in each intersecting search box's longitude coordinates.
+export function pointBoxMatches(box, lon, lat) {
+  if (!Number.isFinite(lon) || Math.abs(lon) > 180 || !Number.isFinite(lat))
+    return [];
+  const matches = [];
+  for (const part of nonCrossingBoxes(box)) {
+    if (lat < part.south || lat > part.north) continue;
+    for (const x of [lon + 360, lon, lon - 360]) {
+      if (x >= part.west && x <= part.east)
+        matches.push({ lon: x, key: boxKey(part) });
+    }
+  }
+  return matches;
+}
+
+/**
+ * The part of a day candidate whose known footprints contain the point.
+ * @param {object} candidate
+ * @param {number} lon
+ * @param {number} lat
+ * @returns {?object}
+ */
+export function candidateAtPoint(candidate, lon, lat) {
+  const granules = (candidate?.granules || []).filter((granule) => {
+    const ring = granule?.footprint;
+    if (!Array.isArray(ring) || ring.length < 3) return false;
+    const crossesDateline = ring.some(
+      ([x], i) => Math.abs(x - ring[(i + 1) % ring.length][0]) > 180,
+    );
+    if (!crossesDateline) return pointInPolygon(lon, lat, ring);
+    // Shift the cut to Greenwich so a granule around ±180° stays together.
+    const shift = (value) => (value < 0 ? value + 360 : value);
+    const unwrapped = ring.map(([x, y]) => [shift(x), y]);
+    return pointInPolygon(shift(lon), lat, unwrapped);
+  });
+  return granules.length
+    ? buildCandidate(candidate.product, candidate.day, granules)
+    : null;
+}
+
 /**
  * How much of the box a candidate's granule footprints cover, sampled at the
  * four corners and the centre: `full`, `partial`, or `unknown` without
@@ -449,15 +531,31 @@ export function coverageFor(candidate, box) {
     .filter((ring) => Array.isArray(ring) && ring.length >= 3);
   if (!normalized || !footprints.length) return 'unknown';
   const { west, south, east, north } = normalized;
+  const centre = boxCentre(normalized);
+  // A dateline box is one continuous range starting at its west edge. A
+  // longitude on the east side (at or past ±180) shifts by 360. One just
+  // outside the west corner stays put: shifting every value below west would
+  // send that corner the long way round and miss a footprint that covers it.
+  const crossing = west > east;
+  const project = (lon) =>
+    crossing && lon < west && (lon <= east || lon - east < west - lon)
+      ? lon + 360
+      : lon;
   const samples = [
-    [west, south],
-    [east, south],
-    [east, north],
-    [west, north],
-    [(west + east) / 2, (south + north) / 2],
+    [project(west), south],
+    [project(east), south],
+    [project(east), north],
+    [project(west), north],
+    [project(centre.lon), centre.lat],
   ];
   return samples.every(([lon, lat]) =>
-    footprints.some((ring) => pointInPolygon(lon, lat, ring)),
+    footprints.some((ring) =>
+      pointInPolygon(
+        lon,
+        lat,
+        crossing ? ring.map(([x, y]) => [project(x), y]) : ring,
+      ),
+    ),
   )
     ? 'full'
     : 'partial';
@@ -517,47 +615,20 @@ function daysBetween(day, now) {
   );
 }
 
-function cloudLabel(cloud) {
-  if (!cloud) return 'cloud unknown';
-  const min = Math.round(cloud.min);
-  const max = Math.round(cloud.max);
-  return min === max ? `${min}% scene cloud` : `${min}–${max}% scene cloud`;
-}
-
-/**
- * The words of the readout. The page passes its own (translated, locale
- * formatted) set; this module stays free of i18n because AI tool services
- * import it outside the browser.
- */
-const READOUT_WORDS = Object.freeze({
-  /** `Sep 18, 2026` for a valid `YYYY-MM-DD` day. */
-  date: (day) => {
-    const [y, m, d] = day.split('-').map(Number);
-    return `${MONTHS[m - 1]} ${d}, ${y}`;
-  },
-  /** Age in whole UTC days, 0 or less for today. */
-  daysAgo: (delta) =>
-    delta <= 0 ? 'today' : delta === 1 ? 'yesterday' : `${delta} days ago`,
-  sensor: (sensor) => sensor,
-  metres: (value) => `${value} m`,
-  overview: () => 'overview',
-  /** `{ min, max }` scene cloud in percent, or null. */
-  cloud: cloudLabel,
-});
-
 /**
  * One-line UTC readout, e.g.
  * `Sep 18, 2026 17:12Z · 3 days ago · Sentinel-2 via HLS · 30 m · 12% scene cloud`.
+ * The page passes its words; this module stays free of i18n because AI tool
+ * services import it outside the browser.
  * @param {object} candidate
  * @param {string | number | Date} [now]
- * @param {Partial<typeof READOUT_WORDS>} [words] the page's localized words
+ * @param {object} words the page's localized words (display.js READOUT_WORDS)
  * @returns {string}
  */
 export function formatCandidateReadout(candidate, now = new Date(), words) {
   const product = PRODUCTS[candidate?.product];
   if (!product || !isValidDay(candidate?.day)) return '';
-  const say = words ? { ...READOUT_WORDS, ...words } : READOUT_WORDS;
-  let when = say.date(candidate.day);
+  let when = words.date(candidate.day);
   if (candidate.timeRange?.start) {
     const start = hhmm(candidate.timeRange.start);
     const end = candidate.timeRange.end ? hhmm(candidate.timeRange.end) : start;
@@ -568,10 +639,10 @@ export function formatCandidateReadout(candidate, now = new Date(), words) {
   }
   const parts = [when];
   const delta = daysBetween(candidate.day, now);
-  if (delta !== null) parts.push(say.daysAgo(delta));
-  parts.push(say.sensor(product.sensor), say.metres(product.resolutionM));
-  if (product.overview) parts.push(say.overview());
-  parts.push(say.cloud(candidate.cloud));
+  if (delta !== null) parts.push(words.daysAgo(delta));
+  parts.push(words.sensor(product.sensor), words.metres(product.resolutionM));
+  if (product.overview) parts.push(words.overview());
+  parts.push(words.cloud(candidate.cloud));
   return parts.join(' · ');
 }
 
@@ -606,6 +677,10 @@ export function wvsSnapshotUrl({
   const normalized = normalizeBox(box);
   if (!spec) throw new TypeError(`Unknown imagery product: ${product}`);
   if (!normalized) throw new TypeError('A finite box is required');
+  // Worldview Snapshots rejects a BBOX whose west is greater than its east
+  // (HTTP 200, XML "Invalid value for BBOX"). Callers split or refuse.
+  if (normalized.west > normalized.east)
+    throw new TypeError('A snapshot cannot cross the dateline');
   const bbox = [
     normalized.south,
     normalized.west,

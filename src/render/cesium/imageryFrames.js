@@ -11,9 +11,21 @@
  * steps a segment): a time is shown by the step nearest it, its offset into
  * the segment's videos in proportion; outside every segment, the nearest
  * segment end is the nearest frame.
+ *
+ * A `decoded` source (`imageryDecoded`) has no list: the slot a time shows
+ * is the source's `slotAt`, the slots held ahead its `prefetch`, and each
+ * slot's tiles are the images its `tile` answers.
  */
 import * as Cesium from 'cesium';
 import { globeTilesDrawn } from './internals.js';
+
+/** A tile the source says is not there: Cesium draws the parent's. */
+export class MissingTile extends Error {
+  constructor() {
+    super('No tile here');
+    this.name = 'MissingTile';
+  }
+}
 
 /** How far apart the times a video segment is seen at are, ms. */
 export const VIDEO_STEP_MS = 250;
@@ -61,6 +73,7 @@ export function framesOf(source) {
     }
     return frames.sort((a, b) => a.time - b.time);
   }
+  if (source?.kind === 'decoded') return [];
   if (source?.kind === 'frames')
     return (source.frames ?? [])
       .filter((f) => Number.isFinite(f?.time) && typeof f?.url === 'string')
@@ -136,9 +149,9 @@ function tileUrlOf(template, tilingScheme, x, y, level) {
 
 /**
  * Seek a video, resolving once it has: on a `seeked` that leaves it no
- * longer seeking (one a seek before it sends late does not count), and its
- * frame there presented where the browser says so. Rejects on an error, or
- * after `timeoutMs` with no seek.
+ * longer seeking (one a seek before it sends late does not count). Rejects
+ * on an error, or after `timeoutMs` with no seek. Its frame there may not be
+ * presented yet: `frame` waits for that.
  */
 function seekTo(video, time, url, timeoutMs = VIDEO_SEEK_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
@@ -155,15 +168,7 @@ function seekTo(video, time, url, timeoutMs = VIDEO_SEEK_TIMEOUT_MS) {
     const seeked = () => {
       if (video.seeking) return;
       stop();
-      if (typeof video.requestVideoFrameCallback !== 'function') resolve();
-      else {
-        // Its frame is drawable once presented; never wait on it for long.
-        const timer = setTimeout(resolve, 100);
-        video.requestVideoFrameCallback(() => {
-          clearTimeout(timer);
-          resolve();
-        });
-      }
+      resolve();
     };
     video.addEventListener('seeked', seeked);
     video.addEventListener('error', failed);
@@ -172,10 +177,61 @@ function seekTo(video, time, url, timeoutMs = VIDEO_SEEK_TIMEOUT_MS) {
 }
 
 /**
+ * Count the frames a video presents (`requestVideoFrameCallback`), into
+ * `entry.presented`, settling `entry.waiters` as each comes, until the entry
+ * is let go. False where the browser cannot say.
+ */
+function countPresented(entry) {
+  const { video } = entry;
+  if (typeof video.requestVideoFrameCallback !== 'function') return false;
+  const presented = () => {
+    if (entry.released) return;
+    entry.presented += 1;
+    for (const waiter of [...entry.waiters]) waiter();
+    video.requestVideoFrameCallback(presented);
+  };
+  video.requestVideoFrameCallback(presented);
+  return true;
+}
+
+/**
+ * Wait until an entry's video has presented more than `count` frames.
+ * Rejects after `VIDEO_SEEK_TIMEOUT_MS` the page is shown with none (a
+ * hidden page presents nothing, so its time does not count).
+ */
+function presentedPast(entry, count, url) {
+  if (entry.presented > count) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    let timer;
+    const done = () => {
+      if (entry.presented <= count) return;
+      clearTimeout(timer);
+      entry.waiters.delete(done);
+      resolve();
+    };
+    const expire = () => {
+      if (
+        !entry.released &&
+        globalThis.document?.visibilityState === 'hidden'
+      ) {
+        timer = setTimeout(expire, VIDEO_SEEK_TIMEOUT_MS);
+        return;
+      }
+      entry.waiters.delete(done);
+      reject(new Error(`The video tile showed no frame: ${url}`));
+    };
+    timer = setTimeout(expire, VIDEO_SEEK_TIMEOUT_MS);
+    entry.waiters.add(done);
+  });
+}
+
+/**
  * A layer's tile videos, loaded once each and seeked for each frame drawn
- * from them, one seek at a time a video. A video let go (the least recently
- * seen past `limit`, or all of them on `clear`) fails every frame still
- * waiting on it: emptied, it would never load or seek again.
+ * from them, one seek at a time a video. A frame is drawn once the video
+ * has presented it: a seek that has ended may not have, and a video drawn
+ * before its first frame is presented draws nothing. A video let go (the
+ * least recently seen past `limit`, or all of them on `clear`) fails every
+ * frame still waiting on it: emptied, it would never load or seek again.
  */
 export function createTileVideos(limit = VIDEO_CACHE) {
   /** url → {video, ready: Promise, queue: Promise, gone: Promise, release} */
@@ -252,7 +308,11 @@ export function createTileVideos(limit = VIDEO_CACHE) {
       gone,
       release: releaseWith,
       released: false,
+      presented: 0,
+      waiters: new Set(),
+      counts: false,
     };
+    entry.counts = countPresented(entry);
     videos.set(url, entry);
     // A video that failed to load (or to say how long it is) is not kept,
     // and is loaded again only after `VIDEO_RETRY_MS`.
@@ -287,20 +347,31 @@ export function createTileVideos(limit = VIDEO_CACHE) {
       const video = await until(entry.ready);
       const duration = Number.isFinite(video.duration) ? video.duration : 0;
       const at = Math.max(0, Math.min(duration - 1e-3, fraction * duration));
-      // Still seeking (a seek that timed out may have set the time without
-      // ever ending): seeked again, never drawn as it stands.
-      if (video.seeking || Math.abs(video.currentTime - at) > 1e-4)
-        try {
+      try {
+        // Still seeking (a seek that timed out may have set the time without
+        // ever ending): seeked again, never drawn as it stands. One that has
+        // presented no frame yet is seeked even where it stands.
+        if (
+          video.seeking ||
+          Math.abs(video.currentTime - at) > 1e-4 ||
+          (entry.counts && entry.presented === 0)
+        ) {
+          const seen = entry.presented;
           await until(seekTo(video, at, url));
-        } catch (error) {
-          // A video whose seek did not end (or failed) is let go and, like
-          // one that failed to load, loaded again only after
-          // `VIDEO_RETRY_MS`: a url that always hangs is not waited on by
-          // every tile that asks. One let go meanwhile has not failed.
-          if (!entry.released) fail(url);
-          drop(url, entry);
-          throw error;
+          // A seek that has ended may not have presented its frame yet:
+          // drawn before that, the video draws nothing at all.
+          if (entry.counts) await until(presentedPast(entry, seen, url));
         }
+      } catch (error) {
+        // A video whose seek did not end (or failed), or that showed no
+        // frame, is let go and, like one that failed to load, loaded again
+        // only after `VIDEO_RETRY_MS`: a url that always hangs is not
+        // waited on by every tile that asks. One let go meanwhile has not
+        // failed.
+        if (!entry.released) fail(url);
+        drop(url, entry);
+        throw error;
+      }
       const canvas = document.createElement('canvas');
       canvas.width = video.videoWidth || 1;
       canvas.height = video.videoHeight || 1;
@@ -407,4 +478,75 @@ export function layerDrawn(scene, layer) {
       return false;
   }
   return true;
+}
+
+/**
+ * What `ms` shows of a `decoded` source: its slot, as `shownAt` answers for
+ * a list (the slot standing for the index), or null with none.
+ * @returns {{nearest: number, shown: Array<{index: number, weight: number}>}|null}
+ */
+export function decodedShownAt(source, ms) {
+  if (!Number.isFinite(ms)) return null;
+  const slot = source.slotAt(ms);
+  if (!Number.isFinite(slot)) return null;
+  return { nearest: slot, shown: [{ index: slot, weight: 1 }] };
+}
+
+/**
+ * The slots of a `decoded` source to hold for `ms`: the one shown, and the
+ * first `prefetch` of those the source holds ahead (finite, not shown, each
+ * once).
+ * @returns {number[]}
+ */
+export function decodedHeld(source, at, prefetch, ms) {
+  const held = [at.nearest];
+  if (prefetch <= 0 || typeof source.prefetch !== 'function') return held;
+  for (const slot of source.prefetch(ms) ?? []) {
+    if (held.length > prefetch) break;
+    if (Number.isFinite(slot) && !held.includes(slot)) held.push(slot);
+  }
+  return held;
+}
+
+/**
+ * A provider drawing one slot of a `decoded` source: each tile the image
+ * the source answers for it, in the spec's tiling (an `xyz` spec), or one
+ * image over the layer's rectangle (any other). A deferred tile is asked
+ * again on a later frame (`laterFrame`); a missing one draws the parent's.
+ * @param {import('../contract/globe').ImagerySpec} spec
+ * @param {number} slot
+ * @param {Extract<import('../contract/globe').TimedSource, {kind: 'decoded'}>} source
+ * @param {{laterFrame: () => Promise<void>, signals: Set<AbortController>,
+ *   urgency: () => 'shown'|'prefetch'}} ctx
+ */
+export function decodedProvider(spec, slot, source, ctx) {
+  // The same tiling and bounds a video frame's provider draws in.
+  const provider = videoProvider(spec, { url: '', fraction: 0 }, null);
+  provider.requestImage = async (x, y, level) => {
+    const controller = new AbortController();
+    ctx.signals.add(controller);
+    try {
+      for (;;) {
+        const answer = await source.tile({
+          tile: { x, y, level },
+          slot,
+          signal: controller.signal,
+          urgency: ctx.urgency(),
+        });
+        // An image no longer wanted is let go at once.
+        if (controller.signal.aborted) answer?.image?.close?.();
+        controller.signal.throwIfAborted();
+        if (answer?.defer) {
+          await ctx.laterFrame();
+          controller.signal.throwIfAborted();
+          continue;
+        }
+        if (!answer?.image) throw new MissingTile();
+        return answer.image;
+      }
+    } finally {
+      ctx.signals.delete(controller);
+    }
+  };
+  return provider;
 }

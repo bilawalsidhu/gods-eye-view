@@ -18,6 +18,7 @@ import {
   parseStoredLayerState,
   serializeStoredLayerState,
 } from './layerState.js';
+import { browserStorage } from '../browserStorage.js';
 
 /** Re-check cadence while a shared subject waits for its feed row to arrive. */
 const PENDING_TRACKING_POLL_MS = 1_000;
@@ -27,14 +28,6 @@ const TRACKING_OPTION_KEY_BY_LAYER = Object.freeze({
   military: 'selectedMilitaryTrackingId',
   satellites: 'selectedSatTrackingId',
 });
-
-function safeStorage() {
-  try {
-    return globalThis.localStorage || null;
-  } catch {
-    return null;
-  }
-}
 
 function currentLayerOutcome(dataManager, layerId) {
   const state = dataManager.getLayerLifecycleState?.(layerId);
@@ -54,7 +47,7 @@ export class LayerStateCoordinator {
     dataManager,
     shareLinkManager,
     {
-      storage = safeStorage(),
+      storage = browserStorage(),
       restoreGate = null,
       onDurableStateChange = null,
       onTrackingRestoreStatus = null,
@@ -103,6 +96,7 @@ export class LayerStateCoordinator {
     shareLayerState = null,
     allowLocalState = true,
     shareCreatedAtMs = null,
+    startLayerIds = [],
   } = {}) {
     if (this._destroyed)
       throw new Error('Layer-state coordinator is destroyed');
@@ -125,7 +119,13 @@ export class LayerStateCoordinator {
         selected = this._normalize(stored);
         this._source = 'local';
       }
-    } else {
+    }
+    if (!selected && startLayerIds.length) {
+      // The layers the application starts with when nothing names any:
+      // restored passively, so they are never written as the user's choice.
+      selected = this._normalize({ enabledLayerIds: startLayerIds });
+      this._source = 'start';
+    } else if (!selected && !allowLocalState) {
       // A valid historical camera/style share with no v2 layer payload keeps
       // the exact legacy default-layer behavior. It must not inherit an
       // unrelated recipient's saved local layer preferences.

@@ -8,8 +8,9 @@ import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
 export function createSubmarineCableLayer({
   source,
   overlayHost,
+  picking = null,
   inputFor = defaultInputFor,
-  mapStackEventTarget = null,
+  subscribeMapStack = null,
   sweepClock = defaultSweepClock,
 }) {
   if (!source?.fetch || !source.label)
@@ -23,7 +24,8 @@ export function createSubmarineCableLayer({
     parts,
     source,
     inputFor,
-    mapStackEventTarget,
+    picking,
+    subscribeMapStack,
   };
   parts.rendering = createRendering(context);
   parts.ingestion = createIngestion(context);
@@ -49,5 +51,4 @@ export {
   CABLE_STEM_TIP_EPSILON_M,
   CABLE_SWEEP_MOTION_PROBE_INTERVAL_MS,
   CABLE_SWEEP_MOTION_EPSILON_M,
-  CABLE_LABEL_DEPTH_DECISION,
 } from './policy.js';

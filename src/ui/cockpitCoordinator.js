@@ -3,13 +3,16 @@ import { nextTick } from 'vue';
 import { CockpitViewController, CockpitDisplayPortal } from './cockpit.js';
 import {
   COCKPIT_AIRCRAFT_LAYER_IDS,
-  bridgeEntryAllowed,
-  cockpitEntryAllowed,
-  orbitEntryAllowed,
-  subjectEntryAllowed,
+  entryAllowed,
 } from '../contextModePolicy.js';
 import { cockpitSubjectProviders } from '../cockpitSubjectProviders.js';
-import { formatAwarenessLabel } from '../data/militaryAwarenessEngine.js';
+import {
+  AWARENESS_MAX_FLIGHT_SEARCH_RADIUS_M,
+  aircraftClassMatches,
+  formatAwarenessLabel,
+} from '../data/militaryAwarenessEngine.js';
+import { fromDegreesInto } from '../geo/ellipsoid.js';
+import { findCamera } from '../render/rendererOf.js';
 import { enterCockpitWithTracking } from '../cockpitTracking.js';
 import { cockpitVisionModeForStyle } from '../cockpitVisionPolicy.js';
 import { readEntityRecord } from '../data/entityRecords.js';
@@ -18,6 +21,7 @@ import { readEntityRecord } from '../data/entityRecords.js';
 export class CockpitCoordinator {
   constructor({
     viewer,
+    cockpitStore,
     services,
     elements,
     operations,
@@ -106,25 +110,25 @@ export class CockpitCoordinator {
       isEntryAllowed: () => {
         const subjectLayerId =
           this.cockpitView?.readAircraftInfo?.()?.layerId ?? null;
-        return cockpitEntryAllowed({
-          subjectLayerId,
-          subjectLayerEnabled: this._isLayerEnabled(subjectLayerId),
+        return entryAllowed({
+          layerEnabled: this._isLayerEnabled(subjectLayerId),
           contextModeChanging: this._contextModeChanging,
+          allowed: COCKPIT_AIRCRAFT_LAYER_IDS.includes(subjectLayerId),
         });
       },
       isBridgeEntryAllowed: () =>
-        bridgeEntryAllowed({
-          vesselsEnabled: !!this._dataManager?.isEnabled('ais-live-vessels'),
+        entryAllowed({
+          layerEnabled: !!this._dataManager?.isEnabled('ais-live-vessels'),
           contextModeChanging: this._contextModeChanging,
         }),
       subjectProviders,
       // A provider's subject needs its own layer on, no Context change in
       // flight, and the provider's own say.
       isSubjectEntryAllowed: (provider, candidate) =>
-        subjectEntryAllowed({
+        entryAllowed({
           layerEnabled: this._isLayerEnabled(provider.layerId),
           contextModeChanging: this._contextModeChanging,
-          providerAllows:
+          allowed:
             this.cockpitView?.callSubject(
               provider,
               'isEntryAllowed',
@@ -133,12 +137,11 @@ export class CockpitCoordinator {
             ) === true,
         }),
       isOrbitEntryAllowed: () =>
-        orbitEntryAllowed({
-          satellitesEnabled: !!this._dataManager?.isEnabled('satellites'),
+        entryAllowed({
+          layerEnabled: !!this._dataManager?.isEnabled('satellites'),
           contextModeChanging: this._contextModeChanging,
           // The layer says whether its class may be ridden.
-          subjectEnterable:
-            satellitesLayer?.getCockpitSubject?.()?.enterable !== false,
+          allowed: satellitesLayer?.getCockpitSubject?.()?.enterable !== false,
         }),
       publish: this.publishCockpit,
       isUtilityDisclosureOpen: () => !!this.readUtilityDisclosureOpen?.(),
@@ -158,6 +161,13 @@ export class CockpitCoordinator {
         return false;
       },
     });
+    if (cockpitStore) {
+      const owner = cockpitStore.connect({
+        toggleTr3b: () => this.cockpitView.toggleTrackedTr3b(),
+        enter: (subject) => this.cockpitView.enter({ subject }),
+      });
+      this._detachCardActions = () => cockpitStore.detach(owner);
+    }
   }
   get _dataManager() {
     return this.readDataManager();
@@ -352,13 +362,41 @@ export class CockpitCoordinator {
     };
   }
 
+  /**
+   * Where a requested-layer entry searches from: the aircraft the camera
+   * follows, else the ground under the camera.
+   * @param {{layerId: string}|null} currentTarget The tracked aircraft.
+   * @returns {{x: number, y: number, z: number}|null}
+   */
+  _cockpitEntrySearchOrigin(currentTarget) {
+    const { flightsLayer, militaryFlightsLayer } = this.services;
+    const layer =
+      currentTarget?.layerId === 'military'
+        ? militaryFlightsLayer
+        : currentTarget?.layerId === 'flights'
+          ? flightsLayer
+          : null;
+    const subject = layer?.getTrackedSubject?.();
+    if (subject?.position) return subject.position;
+    const pose = findCamera(this.viewer)?.pose?.();
+    if (!Number.isFinite(pose?.lat) || !Number.isFinite(pose?.lon)) return null;
+    return fromDegreesInto(pose.lon, pose.lat, 0, { x: 0, y: 0, z: 0 });
+  }
+
+  /**
+   * Retarget a voice entry to the requested layer and class before entering.
+   * It searches the aircraft that layer shows, under the person's own
+   * filters, nearest first, from the followed aircraft or the camera, and
+   * follows the nearest match; the aircraft already followed counts when it
+   * matches. It needs nothing from Contacts.
+   */
   _retargetCockpitEntryLayer({
     targetLayer,
     aircraftClass,
     currentTarget,
     selectedTarget,
   }) {
-    const { militaryAwarenessLayer } = this.services;
+    const { flightsLayer, militaryFlightsLayer } = this.services;
     if (!['flights', 'military'].includes(targetLayer)) {
       return {
         ok: false,
@@ -370,12 +408,27 @@ export class CockpitCoordinator {
     const alreadyOnLayer = activeLayer === targetLayer;
     if (alreadyOnLayer && !aircraftClass)
       return { ok: true, retargeted: false };
-    const moved = militaryAwarenessLayer?.navigateNext
-      ? !!militaryAwarenessLayer.navigateNext({
-          targetLayer,
-          aircraftClass,
-          origin: 'voice',
-        })
+    const layer =
+      targetLayer === 'military' ? militaryFlightsLayer : flightsLayer;
+    const origin = this._cockpitEntrySearchOrigin(currentTarget);
+    const nearby =
+      origin && typeof layer?.getNearby === 'function'
+        ? layer.getNearby(
+            origin,
+            AWARENESS_MAX_FLIGHT_SEARCH_RADIUS_M,
+            targetLayer === 'military' ? 5000 : 25000,
+          )
+        : [];
+    const match = nearby.find(
+      (item) => item?.icao24 && aircraftClassMatches(item, aircraftClass),
+    );
+    const followed =
+      match &&
+      currentTarget?.layerId === targetLayer &&
+      String(currentTarget.id) === String(match.icao24);
+    if (followed) return { ok: true, retargeted: false };
+    const moved = match
+      ? !!layer.trackById?.(match.icao24, { origin: 'voice' })
       : false;
     if (moved) return { ok: true, retargeted: true };
     // A filter that matched nothing still enters, as long as the layer is
@@ -405,6 +458,7 @@ export class CockpitCoordinator {
       return {
         ok: false,
         action: 'control_cockpit',
+        refused: true,
         error: 'Cockpit controller unavailable',
         state: this.getCockpitState(),
       };
@@ -429,6 +483,7 @@ export class CockpitCoordinator {
         return {
           ok: false,
           action: 'control_cockpit',
+          refused: true,
           error: refusal,
           state: this.getCockpitState(),
         };
@@ -563,10 +618,12 @@ export class CockpitCoordinator {
     return this._cockpitDisplayPortal?.standardScrollTop ?? 0;
   }
   stop() {
+    this._detachCardActions?.();
     this.cockpitView?.stop();
     this._cockpitDisplayPortal?.stop();
   }
   destroy() {
+    this._detachCardActions?.();
     this.cockpitView?.dispose();
     this._cockpitDisplayPortal?.destroy();
     this._cockpitDisplayPortal = null;

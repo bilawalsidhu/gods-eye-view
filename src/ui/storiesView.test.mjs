@@ -6,6 +6,33 @@ import { createPinia } from 'pinia';
 import { useStoriesStore } from './stores/stories.js';
 import { storyById } from '../stories/catalog.js';
 import StoryScreen from './views/stories/StoryScreen.vue';
+import StoriesView from './views/StoriesView.vue';
+
+test('the announcement stays unread when a lazy Stories open resolves to false', async (t) => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const pinia = createPinia();
+  const store = useStoriesStore(pinia);
+  let allowed = false;
+  store.connect({ open: async () => allowed });
+  const app = createApp(StoriesView).use(pinia);
+  app.mount(host);
+  t.after(() => {
+    app.unmount();
+    host.remove();
+    localStorage.removeItem('gevStoriesPopSeen');
+  });
+
+  const entry = host.querySelector('#hStories');
+  entry.click();
+  await nextTick();
+  assert.equal(localStorage.getItem('gevStoriesPopSeen'), null);
+  assert.ok(host.querySelector('#hPop'));
+
+  allowed = true;
+  entry.click();
+  await nextTick();
+  assert.equal(localStorage.getItem('gevStoriesPopSeen'), '1');
+});
 
 test('the story screen previews a drag and seeks once on release', async (t) => {
   const host = document.body.appendChild(document.createElement('div'));
@@ -68,4 +95,37 @@ test('the story screen previews a drag and seeks once on release', async (t) => 
   await nextTick();
   assert.equal(track.querySelector('.tl-seg.now')?.dataset.k, '0');
   assert.deepEqual(seeks.slice(1), [23990, first.wallMs + 1]);
+});
+
+test('closing Stories hands the credit line back to GEV', async (t) => {
+  const root = document.documentElement.style;
+  root.setProperty('--gs-credit-bottom', '40px');
+  root.setProperty('--gs-credit-left', '12px');
+  const host = document.body.appendChild(document.createElement('div'));
+  const pinia = createPinia();
+  const store = useStoriesStore(pinia);
+  store.connect({ open: async () => true });
+  const app = createApp(StoriesView).use(pinia);
+  app.mount(host);
+  t.after(() => {
+    app.unmount();
+    host.remove();
+  });
+  await nextTick();
+  assert.equal(root.getPropertyValue('--gs-credit-bottom'), '');
+  assert.equal(root.getPropertyValue('--gs-credit-left'), '');
+  store.mode = 'explore';
+  await nextTick();
+  await nextTick();
+  // No await between these and the close: a pending explore retry cannot
+  // clear them first, so only the close can.
+  root.setProperty('--gs-credit-bottom', '40px');
+  root.setProperty('--gs-credit-left', '12px');
+  assert.equal(root.getPropertyValue('--gs-credit-bottom'), '40px');
+  assert.equal(root.getPropertyValue('--gs-credit-left'), '12px');
+  store.mode = 'closed';
+  await nextTick();
+  await nextTick();
+  assert.equal(root.getPropertyValue('--gs-credit-bottom'), '');
+  assert.equal(root.getPropertyValue('--gs-credit-left'), '');
 });

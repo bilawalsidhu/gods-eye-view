@@ -75,8 +75,8 @@ head -40 scripts/qa-radio.mjs  # what this runnable gate proves and how to run i
 Runnable gate entrypoints document what they assert and how to invoke them.
 Most need a dev server; some also need a specific provider key or port. Follow
 the entrypoint's header rather than assuming every matching file accepts the
-same arguments. Four have an `npm run` alias: `qa:map-source-tray`,
-`qa:street-level`, `qa:street-level:fixtures` and `qa:transit`.
+same arguments. Some have an `npm run` alias, such as `qa:street-level`,
+`qa:street-level:fixtures` and `qa:transit`.
 
 If you aren't sure which gate covers your change, search `docs/CURRENT-STATE.md`
 for the feature: it names the gate for many of them, and it's the authoritative
@@ -175,9 +175,9 @@ are existing ones when a change converts them:
   `npm run check:boundaries` enforces this.
 - **Reuse the kit first.** `src/ui/kit/` has one component per control:
   `UiButton` (including pressed toggles and pressable chips), `UiSelect`,
-  `UiSlider`, `UiSegmented`, `UiChip` (a label, not a control), `UiBadge`,
-  `UiEmpty`, `UiIcon`, `UiTooltip`, `UiPanel` and `UiRail`. Use these before
-  writing a control. When the kit lacks something, extend a kit component or
+  `UiSlider`, `UiSegmented`, `UiSwitch` (an on/off switch), `UiChip` (a
+  label, not a control), `UiBadge`, `UiEmpty`, `UiIcon`, `UiTooltip`,
+  `UiPanel` and `UiRail`. Use these before writing a control. When the kit lacks something, extend a kit component or
   add one that follows the kit's names, props, events and class names (see
   [Component kit](docs/VUE-MIGRATION.md#component-kit)), rather than
   building a one-off.
@@ -221,7 +221,8 @@ and package boundaries on Linux and Windows.
 Reusable package exports own their state and receive application operations
 through explicit callbacks. They must not import the standalone bootstrap or
 local Node services. Update `scripts/package-boundaries.json` and consumer tests
-when adding an export or expanding a component. See
+when adding an export or expanding a component; the fork-only
+`scripts/package-boundaries.local.json` is not used in this repository. See
 [formatting and component boundaries](docs/CODE-BOUNDARIES.md) for the current
 ownership and adoption process.
 
@@ -229,7 +230,7 @@ ownership and adoption process.
 
 1. Branch off `main`.
 2. Keep `npm run build`, `npm test`, and `npm run test:track` green and avoid new console errors, plus the [feature gate](#feature-regression-gates) for the area you touched.
-3. If you change runtime behavior, update `docs/CURRENT-STATE.md` in the same PR, and add your changelog entry as `changelog.d/<pr-number>-<slug>.md` instead of editing `CHANGELOG.md` — see [changelog.d/README.md](changelog.d/README.md). Distinct filenames don't conflict; a release assembles the directory into `CHANGELOG.md`. A documentation claim that needs a regression test should assert against `docs/CURRENT-STATE.md` or `README.md`, which a PR still edits directly.
+3. If you change runtime behavior, add your changelog entry as `changelog.d/<pr-number>-<slug>.md` instead of editing `CHANGELOG.md` (see [changelog.d/README.md](changelog.d/README.md)); distinct filenames don't conflict, and a release assembles the directory into `CHANGELOG.md`. Correct any statement in `docs/CURRENT-STATE.md` that your change makes false: that file describes the present, and history belongs in the fragment. A test checks documentation against `docs/CURRENT-STATE.md` or `README.md`, never the changelog (see [changelog.d/README.md](changelog.d/README.md)).
 4. If you add or change a data source, update [DATA_SOURCES.md](DATA_SOURCES.md) with its license and attribution (for a Data Library entry, `npm run library:docs` writes its row). **Don't add data you don't have the right to redistribute** — fetch it at runtime instead.
 5. Describe what you changed and how you verified it (screenshots welcome for anything visual).
 6. If you add a new layer, fill in the new-layer section of the PR template. See [Adding a new layer](#adding-a-new-layer).
@@ -260,6 +261,26 @@ template has a section for them.
    in `src/data/dataCredits.js`.
 
 Maintainers may hold a layer PR until all four are there.
+
+### The layer panel interface
+
+A layer never draws its own panel row or readout and never imports the panel
+UI, its stores or Vue (`npm run check:boundaries` refuses it):
+
+- **Describe the row as data.** `getRowControls()` returns the row's chips,
+  legend, info line, list items and readout summary. It is a read: no fetches,
+  no state changes, no notifications. The panel calls it whenever it paints.
+- **Say when it changed.** `init(viewer, { signal, panel })` hands the layer
+  `panel.invalidate()`. Call it whenever something `getRowControls()` or
+  `getStats()` reports has changed outside the manager's own refresh tick (a
+  load settles, a filter changes). It takes nothing, returns nothing and only
+  asks for a paint on the next frame, so calling it often costs nothing.
+- **Read the time, don't follow it.** If the row or readout depends on the
+  scene time, set `panelFollowsTime: true` on the layer and read the clock in
+  `getRowControls()`; the panel reads the row again when the time moves.
+
+`src/data/layerPanelContract.test.mjs` checks every registered layer against
+this interface.
 
 ## Maintainers
 
