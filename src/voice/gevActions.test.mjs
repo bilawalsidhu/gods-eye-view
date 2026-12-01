@@ -10921,7 +10921,10 @@ function cockpitContextRunner({
   military = null,
   tracked = null,
   enter = null,
+  inCockpit = false,
 }) {
+  // inCockpit: the Cockpit starts active; exit leaves it, entry enters it.
+  let active = inCockpit;
   const layerCalls = [];
   const entries = [];
   const trackedIds = [];
@@ -10976,7 +10979,23 @@ function cockpitContextRunner({
       }),
       controlCockpit(action, options) {
         entries.push([action, options.targetLayer, options.aircraftClass]);
-        if (enter) return enter(target);
+        if (inCockpit && action === 'exit') {
+          active = false;
+          return { ok: true, action: 'control_cockpit', state: { active } };
+        }
+        if (inCockpit && active)
+          return {
+            ok: false,
+            action: 'control_cockpit',
+            error: 'Cockpit entry was unavailable',
+            state: { active },
+          };
+        if (enter) {
+          const entered = enter(target);
+          if (inCockpit && entered?.ok) active = true;
+          return entered;
+        }
+        if (inCockpit && target) active = true;
         if (target)
           return {
             ok: true,
@@ -10990,7 +11009,7 @@ function cockpitContextRunner({
           state: { active: false },
         };
       },
-      getCockpitState: () => ({ active: false }),
+      getCockpitState: () => ({ active }),
       getAircraftTrackingTarget: () => target,
       runImmediateNavigation: (_noun, navigate) => navigate(),
     },
@@ -11377,4 +11396,69 @@ test('a Cockpit entry says how the ridden aircraft is flying, and an empty next 
     next.error,
     /analyst_query finds loaded aircraft by verticalRateMps/,
   );
+});
+
+test('enter with a named aircraft while in the Cockpit switches the ride to it', async () => {
+  const fixture = cockpitContextRunner({
+    flightsOn: true,
+    inCockpit: true,
+    tracked: { layerId: 'flights', id: 'a1' },
+    records: [
+      { icao24: 'a1', callsign: 'UAL1', lat: 30, lon: -98 },
+      {
+        icao24: 'd541',
+        callsign: 'DAL541',
+        lat: 30.1,
+        lon: -97.9,
+        altitudeM: 1200,
+        verticalRateMps: -5,
+      },
+    ],
+  });
+  const result = await fixture.runner('control_cockpit', {
+    action: 'enter',
+    aircraft: 'DAL541',
+  });
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(
+    fixture.entries.map(([action]) => action),
+    ['exit', 'enter'],
+  );
+  assert.deepEqual(fixture.trackedIds, ['d541']);
+  assert.equal(result.riding.callsign, 'DAL541');
+  assert.equal(result.riding.verticalRateMps, -5);
+});
+
+test('a ride switch whose entry fails enters again on the aircraft it was on', async () => {
+  let attempts = 0;
+  const fixture = cockpitContextRunner({
+    flightsOn: true,
+    inCockpit: true,
+    tracked: { layerId: 'flights', id: 'a1' },
+    records: [
+      { icao24: 'a1', callsign: 'UAL1', lat: 30, lon: -98 },
+      { icao24: 'd541', callsign: 'DAL541', lat: 30.1, lon: -97.9 },
+    ],
+    enter: () =>
+      ++attempts === 1
+        ? {
+            ok: false,
+            action: 'control_cockpit',
+            error: 'Cockpit entry was unavailable',
+            state: { active: false },
+          }
+        : { ok: true, action: 'control_cockpit', state: { active: true } },
+  });
+  const result = await fixture.runner('control_cockpit', {
+    action: 'enter',
+    aircraft: 'DAL541',
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.cockpitRollback, 're-entered');
+  assert.match(result.error, /The Cockpit is back on the aircraft it was on/);
+  assert.deepEqual(
+    fixture.entries.map(([action]) => action),
+    ['exit', 'enter', 'enter'],
+  );
+  assert.deepEqual(fixture.target(), { layerId: 'flights', id: 'a1' });
 });

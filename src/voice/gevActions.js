@@ -1871,13 +1871,40 @@ export function createGevActionRunner({
           {},
         );
       };
+      // A switch of ride from inside the Cockpit, which left it first.
+      let switching = false;
       const failed = async (result) => {
         const trackingRollback = restoreTracking();
         const layerRollback = await switchBackOff();
+        let cockpitRollback = null;
+        if (switching) {
+          switching = false;
+          let back;
+          try {
+            back = await styleManager.controlCockpit('enter', {
+              notificationToken,
+              targetLayer: rollbackTarget?.layerId || null,
+              rollbackTarget,
+            });
+          } catch {
+            back = null;
+          }
+          cockpitRollback = back?.ok === true ? 're-entered' : 'left';
+        }
         return {
           ...result,
           ...(trackingRollback ? { trackingRollback } : {}),
           ...(layerRollback ? { layerRollback } : {}),
+          ...(cockpitRollback
+            ? {
+                cockpitRollback,
+                error: `${result.error || 'The switch failed'}. ${
+                  cockpitRollback === 're-entered'
+                    ? 'The Cockpit is back on the aircraft it was on.'
+                    : 'The Cockpit was left and could not be entered again.'
+                }`,
+              }
+            : {}),
         };
       };
       if (action === 'enter') {
@@ -1977,6 +2004,28 @@ export function createGevActionRunner({
                 : `No aircraft layer is on.${offNote}`,
           });
         const [{ layerId, record }] = matches;
+        // Already in the Cockpit: the ride switches by leaving it, tracking
+        // the named aircraft and entering again. A failure on the way enters
+        // again on the aircraft it was on.
+        if (styleManager.getCockpitState?.()?.active) {
+          let left;
+          try {
+            left = await styleManager.controlCockpit('exit', {
+              notificationToken,
+            });
+          } catch (error) {
+            left = { ok: false, error: error?.message };
+          }
+          if (left?.ok !== true)
+            return {
+              ok: false,
+              action: 'control_cockpit',
+              aircraft,
+              error: `The Cockpit could not be left to switch to ${aircraft}: ${left?.error || 'exit failed'}. It is still on the aircraft it was on.`,
+              state: styleManager.getCockpitState?.() || null,
+            };
+          switching = true;
+        }
         const tracked = await trackEntity(
           viewer,
           dataManager,

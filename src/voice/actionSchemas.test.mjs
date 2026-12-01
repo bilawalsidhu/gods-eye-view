@@ -90,8 +90,9 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // control_cctv, track_entity (fires), frame_overhead and set_panel_open
     // (radio/cctv) say they turn their layer on; control_cockpit and
     // resolve_area's AREA_TIMEOUT describe what they do.
-    // control_cockpit's aircraft says analyst_query can find one to name.
-    '76c2727507422b349e286cf7671d55de01bae81748fb8a5968f5bde96a6dd975',
+    // control_cockpit's aircraft says analyst_query can find one to name,
+    // and that in Cockpit it switches the ride.
+    'd07ea3c950e4785e8228b6413d0752fa5659708742dc23125a223505ce8110f2',
   );
 });
 
