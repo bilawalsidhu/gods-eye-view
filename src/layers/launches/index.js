@@ -23,7 +23,7 @@ export function createRocketLaunchesLayer({ services, source }) {
   const state = createState();
   const parts = {};
   const context = { state, services, parts, source };
-  parts.policyHelpers = createPolicyHelpers(context);
+  parts.policyHelpers = createPolicyHelpers();
   parts.ingestion = createIngestion(context);
   parts.satelliteIntents = createSatelliteIntents(context);
   parts.orbitRendering = createOrbitRendering(context);
@@ -31,10 +31,10 @@ export function createRocketLaunchesLayer({ services, source }) {
   parts.selection = createSelection(context);
   parts.replay = createReplay(context);
   parts.panel = createPanel(context);
-  parts.paths = createPaths(context);
+  parts.paths = createPaths();
   parts.launchPad = createLaunchPad(context);
-  parts.camera = createCamera(context);
-  parts.model = createModel(context);
+  parts.camera = createCamera();
+  parts.model = createModel();
   parts.rendering = createRendering(context);
   parts.testing = createTesting(context);
   parts.controls = createControls(context);

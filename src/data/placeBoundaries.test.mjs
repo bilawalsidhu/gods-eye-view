@@ -169,22 +169,30 @@ test('pack caches keep the recently used files and reload evicted ones', async (
       nearKm: 0.001,
     });
   };
-  for (const tile of tiles) await visit(tile);
   const reads = (key) =>
     loads().neighborhoodTiles.filter((k) => k === key).length;
-
-  const last = tiles.at(-1).key;
-  const lastReads = reads(last);
-  await visit(tiles.at(-1));
-  assert.equal(reads(last), lastReads, 'a recently used tile is kept');
+  for (const tile of tiles.slice(0, limit)) await visit(tile);
 
   const first = tiles[0].key;
   const firstReads = reads(first);
   await visit(tiles[0]);
+  assert.equal(reads(first), firstReads, 'a recently used tile is kept');
+
+  await visit(tiles[limit]);
+  await visit(tiles[0]);
   assert.equal(
     reads(first),
-    firstReads + 1,
-    'one tile past the limit evicts the oldest',
+    firstReads,
+    'the tile used last is not the one evicted',
+  );
+
+  const second = tiles[1].key;
+  const secondReads = reads(second);
+  await visit(tiles[1]);
+  assert.equal(
+    reads(second),
+    secondReads + 1,
+    'one tile past the limit evicts the least recently used',
   );
 });
 

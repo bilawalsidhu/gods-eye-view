@@ -179,8 +179,8 @@ export function createMilitarySnapshotRenderer({
               // Drawn at an invented height: a trail seeded from history keeps no
               // position for it.
               inventedHeight: meta.renderAltitudeInvented === true,
-              // Whether this report was on the ground: a trail backfill joins it
-              // only across a landing or take-off it saw.
+              // Whether this report was on the ground: a trail backfill joins
+              // it only across a landing or take-off it saw.
               onGround: meta.onGround === true,
             },
             POSITION_HISTORY_LIMIT,
@@ -188,10 +188,10 @@ export function createMilitarySnapshotRenderer({
           // Turn rate from the fix-track history — computed once per new fix
           // (≤5 samples), consumed by the extrapolation paths at tick rate.
           meta.turnRateDps = turnRateFromFixHistory(history.slice(-5));
-          // Trail accumulation is separate from the 5-fix DR history so the visible trail
-          // keeps growing while tracked. Grounded contacts append too. _appendTrailFix
-          // stands their positions on the floor (left out until it is known) so the
-          // ground leg drapes.
+          // Trail accumulation is separate from the 5-fix DR history so the
+          // visible trail keeps growing while tracked. Grounded contacts append
+          // too. _appendTrailFix stands their positions on the floor (left out
+          // until it is known) so the ground leg drapes.
           if (isTracked)
             tracking._appendTrailFix(clone(position), fixEpochMs, {
               nullAltitude: meta.renderAltitudeInvented === true,
@@ -269,10 +269,11 @@ export function createMilitarySnapshotRenderer({
       }
     }
 
-    // Warm the low-airborne floor cells in one fire-and-forget, single-flight batch. The
-    // next poll reads them synchronously. The tracked trail adds its cells: cold ones to
-    // the DEM warm, and ones the mesh can lift to the sampler, a few ahead of the
-    // contacts'. It is floored again on what they found.
+    // Warm the low-airborne floor cells in one fire-and-forget, single-flight
+    // batch. The next poll reads them synchronously. The tracked trail adds its
+    // cells: cold ones to the DEM warm, and ones the mesh can lift to the
+    // sampler, a few ahead of the contacts'. It is floored again on what they
+    // found.
     const pose = findCamera(flightState._viewer)?.pose() ?? null;
     const hasSubpoint =
       Number.isFinite(pose?.lat) && Number.isFinite(pose?.lon);

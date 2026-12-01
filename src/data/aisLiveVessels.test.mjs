@@ -2484,6 +2484,8 @@ const FULL_RECORD = {
   speed: 12.3,
   course: 214.0,
   type: 'Cargo',
+  length: 110,
+  beam: 11,
   destination: 'OAKLAND',
 };
 
@@ -2500,6 +2502,8 @@ test('ais analyst record: full record maps every contract field', () => {
     courseDeg: 214.0,
     shipType: 'Cargo',
     typeBroad: null,
+    length: 110,
+    beam: 11,
     destination: 'OAKLAND',
     virtual: false,
     navStatus: null, // /api/vessels does not surface NavigationalStatus
@@ -2523,9 +2527,19 @@ test('ais analyst record: the key is the source id; the MMSI rides along when kn
 });
 
 test('ais analyst record: empty strings and NaN become null, never undefined', () => {
-  const r = mapAnalystRecord({ mmsi: '', name: 'TUG', speed: NaN, type: '', destination: '' });
+  const r = mapAnalystRecord({
+    mmsi: '',
+    name: 'VIRTUAL AID',
+    speed: NaN,
+    type: '',
+    destination: '',
+    virtual: true,
+  });
   assert.equal(r.mmsi, null);
   assert.equal(r.speedKts, null);
+  assert.equal(r.virtual, true);
+  assert.equal(r.length, null);
+  assert.equal(r.beam, null);
   assert.equal(r.shipType, null);
   assert.equal(r.destination, null);
   for (const [key, value] of Object.entries(r)) {

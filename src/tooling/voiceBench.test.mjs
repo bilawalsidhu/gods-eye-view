@@ -23,7 +23,7 @@ import {
   call,
 } from '../../scripts/voice-bench/grade.mjs';
 import {
-  CORE_PHRASES, COVERAGE_PROBE, DIALOGUES, ROUTING_PHRASES, GEOMETRY_PHRASES, OVERPASS_PHRASES, CAPABILITY_EXTRAS,
+  CORE_PHRASES, COVERAGE_PROBE, DIALOGUES, ROUTING_PHRASES, GEOMETRY_PHRASES, OVERPASS_PHRASES, TIME_AND_FILTER_PHRASES, CAPABILITY_EXTRAS,
   dialogueResult,
 } from '../../scripts/voice-bench/phrases.mjs';
 import { stubResult } from '../../scripts/voice-bench/stub.mjs';
@@ -143,6 +143,31 @@ test('gradeCore mirrors the qa-voice-routing verdicts', () => {
   const globeRadio = byPhrase('Go to full planet view and then turn on the radio');
   assert.equal(gradeCore(globeRadio, [{ name: 'zoom_to_globe', args: {} }, { name: 'control_radio', args: { action: 'enable' } }]).ok, false);
   assert.equal(gradeCore(globeRadio, [{ name: 'zoom_to_globe', args: {} }, { name: 'control_radio', args: { action: 'play' } }]).ok, true);
+
+  const contacts = byPhrase('Open Contacts');
+  const context = { name: 'set_panel_open', args: { panelId: 'global-context-panel', open: true } };
+  const nearby = { name: 'set_context_mode', args: { mode: 'nearby' } };
+  assert.equal(gradeCore(contacts, [context]).ok, false);
+  assert.equal(gradeCore(contacts, [nearby]).ok, true);
+  assert.equal(gradeCore(byPhrase('Show nearby'), [nearby]).ok, true);
+  assert.equal(gradeCore(byPhrase('Open Context'), [context]).ok, true);
+  assert.equal(gradeCore(byPhrase('Open Context'), [nearby]).ok, false);
+
+  const openRadio = byPhrase('Open Radio');
+  assert.equal(gradeCore(openRadio, [
+    { name: 'set_panel_open', args: { panelId: 'radio-panel', open: true } },
+  ]).fullCallOk, true);
+  for (const action of ['enable', 'play'])
+    assert.equal(gradeCore(openRadio, [{ name: 'control_radio', args: { action } }]).fullCallOk, false);
+
+  const missions = byPhrase('Open Space Missions');
+  for (const route of [
+    { name: 'set_context_mode', args: { mode: 'space-missions' } },
+    { name: 'set_panel_open', args: { panelId: 'space-missions-panel', open: true } },
+    { name: 'set_layer_visibility', args: { layerId: 'rocket-launches', enabled: true } },
+  ]) assert.equal(gradeCore(missions, [route]).fullCallOk, true);
+  assert.equal(gradeCore(missions, [nearby]).fullCallOk, false);
+  assert.equal(gradeCore(byPhrase('Focus the selected camera'), [{ name: 'control_cctv', args: { action: 'next' } }]).ok, false);
 
   const volume = byPhrase('Set the radio volume to thirty percent');
   assert.equal(gradeCore(volume, [{ name: 'control_radio', args: { action: 'volume', volumePct: 30 } }]).ok, true);
@@ -292,11 +317,11 @@ test('coverage grades items against the current tool surface', () => {
   assert.equal(refusal.acceptable, false);
 });
 
-test('ROUTING_PHRASES is the core table plus geometry and place search; capability items are well-formed', () => {
-  assert.deepEqual(ROUTING_PHRASES, [...CORE_PHRASES, ...GEOMETRY_PHRASES, ...OVERPASS_PHRASES]);
+test('ROUTING_PHRASES is the core table plus geometry, place search, time and the Flights filter; capability items are well-formed', () => {
+  assert.deepEqual(ROUTING_PHRASES, [...CORE_PHRASES, ...GEOMETRY_PHRASES, ...OVERPASS_PHRASES, ...TIME_AND_FILTER_PHRASES]);
   assert.ok(OVERPASS_PHRASES.every((p) => p.requires?.includes('osm_query')), 'place search is gated');
   const names = new Set(GEV_REALTIME_TOOLS.map((t) => t.name));
-  for (const p of [...GEOMETRY_PHRASES, ...OVERPASS_PHRASES, ...CAPABILITY_EXTRAS.filter((c) => !c.turns)]) {
+  for (const p of [...GEOMETRY_PHRASES, ...OVERPASS_PHRASES, ...TIME_AND_FILTER_PHRASES, ...CAPABILITY_EXTRAS.filter((c) => !c.turns)]) {
     const expected = typeof p.expect === 'string' ? [p.expect] : p.expect.oneOf;
     for (const n of expected) assert.ok(names.has(n), `${p.phrase} expects unknown tool ${n}`);
   }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { destinationPoint } from './cockpitOrbital.js';
+import { orbitalDestination } from './cockpitOrbital.js';
 import {
   RADAR_SWATH_SPREAD,
   bandEdges,
@@ -49,7 +49,7 @@ function greatCircleTrack({
   count,
 }) {
   return Array.from({ length: count }, (_, i) => {
-    const point = destinationPoint(
+    const point = orbitalDestination(
       lat,
       lon,
       bearingDeg,
@@ -472,7 +472,7 @@ test('terminatorOffsetKm finds where the day/night line crosses the line across 
   const km = terminatorOffsetKm(point, 0, sun);
   assert.ok(km > 0 && km < 500, String(km));
   const lit = (offsetKm) => {
-    const at = destinationPoint(
+    const at = orbitalDestination(
       10,
       88,
       offsetKm > 0 ? 90 : 270,

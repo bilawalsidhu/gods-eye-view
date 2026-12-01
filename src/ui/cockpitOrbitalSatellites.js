@@ -15,7 +15,6 @@ import {
   ORBITAL_SATELLITES_MAX,
   hopPosition,
 } from '../cockpitOrbitalSatellites.js';
-// Under reduced motion: hops then cut.
 import { prefersReducedMotion } from '../reducedMotion.js';
 
 function inOrbit(controller) {
