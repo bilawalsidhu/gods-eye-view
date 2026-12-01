@@ -10,7 +10,7 @@ export const TEXT_WORDING = Object.freeze([
   ["speak the result's say line", "write the result's say line"],
   ['on the voice card: speak a caveat', 'in the tool result: include a caveat'],
   ['as you talk', 'as you write'],
-  ['you can read aloud', 'you can report'],
+  ['Speak only returned figures', 'State only returned figures'],
 ]);
 
 // Shared-manual adaptation follows Darren Dignam's GEV COMMAND approach (#976).

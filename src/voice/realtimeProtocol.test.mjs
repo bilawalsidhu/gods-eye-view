@@ -137,3 +137,19 @@ test('a completed step never ends a request that still has parts to do', () => {
   assert.match(instruction, /add nothing they did not ask for/);
   assert.match(instruction, /Never say something was done that no tool result/);
 });
+
+test('a failed distance arrow never invites a guessed distance', () => {
+  const failed = responseInstructionForToolResult({
+    ok: false,
+    action: 'annotate_map',
+    failedLabels: ['Eiffel Tower', 'Louvre Museum'],
+  });
+  assert.match(failed, /Nothing could be marked/);
+  assert.match(failed, /never estimate one/);
+  const marked = responseInstructionForToolResult({
+    ok: true,
+    action: 'annotate_map',
+    items: [{ ok: true, type: 'arrow', distanceM: 3200 }],
+  });
+  assert.match(marked, /only from a returned distanceM/);
+});
