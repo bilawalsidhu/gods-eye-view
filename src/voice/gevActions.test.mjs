@@ -11595,3 +11595,50 @@ test('a ride switch whose entry fails enters again on the aircraft it was on', a
   );
   assert.deepEqual(fixture.target(), { layerId: 'flights', id: 'a1' });
 });
+
+test('fly_to_location with a preset and a place name that is not it searches the name near the preset', async () => {
+  const { viewer, styleManager } = tiltAfterFlightHarness();
+  const searched = [];
+  const runner = createGevActionRunner({
+    viewer,
+    styleManager,
+    dataManager: fakeVoiceManager(),
+    searchNavigation: async (_viewer, query, options) => {
+      searched.push({ query, bias: options.bias });
+      return {
+        label: query,
+        latitude: 42.36,
+        longitude: -71.06,
+        navigationMode: 'city-overview',
+      };
+    },
+  });
+  const boston = await runner('fly_to_location', {
+    locationId: 'dc',
+    query: 'Boston',
+  });
+  assert.equal(boston.ok, true, boston.error);
+  assert.equal(boston.locationId, undefined);
+  assert.equal(
+    boston.presetLeftOut,
+    'locationId "dc" is Washington DC, not "Boston", so "Boston" was searched instead, near Washington DC.',
+  );
+  const downtown = await runner('fly_to_location', {
+    locationId: 'austin',
+    query: 'downtown',
+  });
+  assert.equal(downtown.ok, true, downtown.error);
+  assert.deepEqual(searched, [
+    { query: 'Boston', bias: '38.79,-77.12|38.995,-76.91' },
+    { query: 'downtown', bias: '30.1,-97.95|30.52,-97.55' },
+  ]);
+
+  for (const query of ['Washington, DC', 'Washington D.C.', 'dc']) {
+    const dc = await runner('fly_to_location', { locationId: 'dc', query });
+    assert.equal(dc.ok, true, dc.error);
+    assert.equal(dc.locationId, 'dc', query);
+    assert.equal(dc.presetLeftOut, undefined, query);
+  }
+  assert.equal(searched.length, 2);
+  runner.dispose();
+});

@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
+import { withToolCatalog } from './gevRealtime.js';
 import {
   fakeVoiceViewer,
   installVoiceWindow,
@@ -273,6 +274,135 @@ test('a far-point count names that point as the area; a found answer adds nothin
   assert.equal(found.count, 1);
   assert.equal(found.loadedAroundView, undefined);
   runner.dispose();
+});
+
+test('an area count on a layer loaded around the view also asks its live feed, filtered counts do not', async () => {
+  const { runner, dataManager } = await runnerWith([viewVessels()]);
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const plain = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Oakland' },
+  });
+  assert.deepEqual(plain.liveFeedSearches, [
+    {
+      layerKey: 'ais-live-vessels',
+      tool: 'vessels_in_area',
+      args: { area: { place: 'Oakland' } },
+      countedOver:
+        'the bounding box of "Oakland" (vessels_in_area looks a place up as its box, not its outline)',
+    },
+  ]);
+  const sorted = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Oakland' },
+    sortBy: 'speedKts',
+  });
+  assert.equal(sorted.liveFeedSearches, undefined);
+  const radius = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'radius', center: { lat: 0, lon: -160 }, km: 5000 },
+  });
+  assert.equal(radius.liveFeedSearches, undefined);
+  const near = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'radius', center: { lat: 0, lon: -160 }, km: 50 },
+  });
+  assert.equal(near.liveFeedSearches[0].countedOver, '50 km around 0, -160');
+  const filtered = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Oakland' },
+    filters: [{ field: 'destination', op: 'contains', value: 'Oakland' }],
+  });
+  assert.equal(filtered.liveFeedSearches, undefined);
+  assert.match(filtered.loadedAroundView, /vessels_in_area/);
+  runner.dispose();
+});
+
+test('the live feed count rides beside the analyst answer, saying what it covered', async () => {
+  const calls = [];
+  const catalog = {
+    get: (name) => name === 'get_transit_vehicles',
+    call: async (name, args) => {
+      calls.push({ name, args });
+      return {
+        summary: '501 transit vehicles in Boston.',
+        data: { total: 501 },
+      };
+    },
+  };
+  const countedOver =
+    'the bounding box of "Boston" (get_transit_vehicles looks a place up as its box, not its outline)';
+  const view = {
+    ok: false,
+    action: 'analyst_query',
+    code: 'NOT_READY',
+    error: 'transit is still loading or off — no records yet.',
+    layersTurnedOn: ['transit'],
+  };
+  let current = true;
+  const run = withToolCatalog(
+    async () => ({
+      ...view,
+      liveFeedSearches: [
+        {
+          layerKey: 'transit',
+          tool: 'get_transit_vehicles',
+          args: { area: { place: 'Boston' } },
+          countedOver,
+        },
+      ],
+    }),
+    async () => catalog,
+  );
+  const result = await run('analyst_query', {
+    layers: ['transit'],
+    scope: { kind: 'region', name: 'Boston' },
+  });
+  assert.deepEqual(calls, [
+    { name: 'get_transit_vehicles', args: { area: { place: 'Boston' } } },
+  ]);
+  assert.deepEqual(result, {
+    ...view,
+    liveFeed: {
+      layer: 'transit',
+      count: 501,
+      countedOver,
+      source: 'get_transit_vehicles, the live feed',
+      summary: '501 transit vehicles in Boston.',
+    },
+  });
+  const superseded = await run(
+    'analyst_query',
+    {},
+    { isCurrent: () => current && (current = false) },
+  );
+  assert.deepEqual(superseded, view);
+});
+
+test('a live search that fails leaves the view answer and says why', async () => {
+  const run = withToolCatalog(
+    async () => ({
+      ok: true,
+      count: 0,
+      liveFeedSearches: [
+        { layerKey: 'transit', tool: 'get_transit_vehicles', args: {} },
+      ],
+    }),
+    async () => ({
+      get: () => true,
+      call: async () => {
+        throw new Error('Transit feeds are unavailable right now');
+      },
+    }),
+  );
+  assert.deepEqual(await run('analyst_query', {}), {
+    ok: true,
+    count: 0,
+    liveFeed: {
+      tool: 'get_transit_vehicles',
+      error: 'Transit feeds are unavailable right now',
+    },
+  });
 });
 
 test('the calls one reply makes run in the order it made them', async () => {
