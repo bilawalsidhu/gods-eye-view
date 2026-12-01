@@ -5216,6 +5216,17 @@ provider returns an uncached `204 No Content` for `GET /api/google/tiles-token`
 real token providers and before the unknown-API handler, so it answers only
 when no token provider does and leaves unrelated API routes alone.
 
+When the server offers tokens, `createGoogleTokenTileset`
+(`src/render/cesium/google3d.js`) sends the current one with every tile
+request, including requests in nested tileset files: its `Resource` class
+reads the `Authorization` header from one shared token as each request is
+sent, and its copies (Cesium's `clone` and `getDerivedResource`) are of the
+same class. The token is asked of the source every 15 seconds, and the source
+renews it a minute before it expires, so tiles take up a renewed token before
+the old one is refused; the timer stops when the tileset is destroyed. A tile
+refused (401 or 403) for an expired token all the same renews it, once for
+all the requests that sent it, and is tried once more.
+
 ## Google 3D tile memory on phones
 
 Every Google Photorealistic 3D route (browser key, server tokens, Cesium ion)
