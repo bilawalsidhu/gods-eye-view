@@ -2956,31 +2956,12 @@ export function createGevActionRunner({
     }
 
     if (name === 'track_entity') {
-      // Fires are tracked on the FIRMS layer: it is turned on if it is off.
-      // A named aircraft, vessel or satellite layer that is off is searched
-      // only once enableLayers turns it on; otherwise the answer says so.
+      // Fires are tracked on the FIRMS layer, and a named aircraft, vessel or
+      // satellite layer is searched: either is turned on if it is off.
       const named = args.layerId ? normalizeLayerId(args.layerId) : null;
-      const trackable = TRACKABLE_FAMILIES.some(
-        (family) => family.layerId === named,
-      );
-      const fires = /\bfires?\b/i.test(String(args.query || ''));
-      if (
-        !fires &&
-        trackable &&
-        !args.enableLayers &&
-        dataManager.layers?.has?.(named) &&
-        !dataManager.isEnabled?.(named)
-      )
-        return {
-          ok: false,
-          action: 'track_entity',
-          query: String(args.query || ''),
-          layersOff: [named],
-          error: `${layerName(named)} is off, so it was not searched. track_entity with enableLayers:true turns it on and searches it.`,
-        };
-      const needs = fires
+      const needs = /\bfires?\b/i.test(String(args.query || ''))
         ? ['local-firms']
-        : trackable && args.enableLayers
+        : TRACKABLE_FAMILIES.some((family) => family.layerId === named)
           ? [named]
           : [];
       return withLayersOn('track_entity', needs, runOptions, () =>

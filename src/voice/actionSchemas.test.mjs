@@ -92,7 +92,7 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // resolve_area's AREA_TIMEOUT describe what they do.
     // control_cockpit's aircraft says analyst_query can find one to name,
     // and that in Cockpit it switches the ride.
-    '257a520e6820ba737219daf8f631ed350e749e22cd243b5662f4b7552ed9dbc6',
+    '893d7a5b773e0f1da0bf179f56474423eebc34fa9290b5c48102fc0a4c9ddf4c',
   );
 });
 
@@ -205,7 +205,6 @@ test('all legacy action arguments are byte-identical after removing the delibera
   // Cockpit entry and analyst queries can turn their layers that are off on.
   delete property('control_cockpit').enableLayers;
   delete property('analyst_query').enableLayers;
-  delete property('track_entity').enableLayers;
   delete property('set_layer_visibility').layerId.enum;
   delete property('show_data_layers_menu').layerId.enum;
   delete property('get_entity_context').layerId.enum;

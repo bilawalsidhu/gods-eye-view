@@ -1894,7 +1894,7 @@ test('track_entity on a vessel follows it through its layer instead of flying to
   assert.ok(!order.includes('select:v1'));
 });
 
-test('track_entity naming a layer that is off says so, and enableLayers turns it on and follows the match', async () => {
+test('track_entity naming a layer that is off turns it on, then follows the match', async () => {
   const { viewer, styleManager } = createVoiceNavigationHarness();
   const enabled = new Set();
   const tracked = [];
@@ -1920,19 +1920,9 @@ test('track_entity naming a layer that is off says so, and enableLayers turns it
     },
   });
   const runner = createGevActionRunner({ viewer, styleManager, dataManager });
-  const off = await runner('track_entity', {
-    query: 'International Space Station',
-    layerId: 'satellites',
-  });
-  assert.equal(off.ok, false);
-  assert.deepEqual(off.layersOff, ['satellites']);
-  assert.match(off.error, /enableLayers:true turns it on/);
-  assert.ok(!enabled.has('satellites'));
-  assert.deepEqual(tracked, []);
   const result = await runner('track_entity', {
     query: 'International Space Station',
     layerId: 'satellites',
-    enableLayers: true,
   });
   assert.equal(result.ok, true, result.error);
   assert.ok(enabled.has('satellites'));
