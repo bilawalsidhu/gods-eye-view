@@ -528,17 +528,18 @@ test('a readable cache file over 16 MiB is skipped, not parsed, and replaced', a
   const warnings = t.mock.method(console, 'warn', () => {});
 
   const handler = install(adsbdbProxy({ cachePath })).get('/api/adsbdb');
-  const res = await request(handler, { url: '/type/abc123' });
+  const res = await request(handler, { url: '/type/def456' });
   assert.equal(res.statusCode, 200);
   assert.equal(asked.length, 1, 'the oversized file was not read');
   assert.equal(warnings.mock.callCount(), 1);
 
   assert.equal(saves.mock.callCount(), 1, 'the save timer is registered');
   await saves.mock.calls[0].arguments[0](); // run one save
-  const saved = JSON.parse(await readFile(cachePath, 'utf8'));
+  const text = await readFile(cachePath, 'utf8');
+  assert.ok(text.length < 16 * 1024 * 1024, 'the oversized file was rewritten');
   assert.deepEqual(
-    saved.aircraft.map(([key]) => key),
-    ['abc123'],
+    JSON.parse(text).aircraft.map(([key]) => key),
+    ['def456'],
     'the oversized file was replaced by the bounded cache',
   );
 });
