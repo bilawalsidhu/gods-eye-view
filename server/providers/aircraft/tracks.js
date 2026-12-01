@@ -214,6 +214,7 @@ export function trackBackfillProxies() {
         if (!/^[0-9a-f]{6}$/.test(icao24)) {
           res.statusCode = 400;
           res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Cache-Control', 'no-store');
           res.end(
             JSON.stringify({ error: 'icao24 must be a 6-char hex string' }),
           );
@@ -239,6 +240,7 @@ export function trackBackfillProxies() {
       } catch (error) {
         res.statusCode = 502;
         res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
         res.end(JSON.stringify({ error: 'OpenSky track fetch failed' }));
       }
     });

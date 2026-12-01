@@ -565,6 +565,17 @@ test('a token is requested only for a live call, never for a cached answer, a re
   assert.equal(trackCalls, 31);
 });
 
+test('a failed upstream call answers 502 with no-store', async (t) => {
+  environment(t, NO_CREDENTIALS);
+  stubFetch(t, async () => {
+    throw new TypeError('fetch failed');
+  });
+  const track = install(trackBackfillProxies()).get('/api/flights/track');
+  const failed = await request(track, { url: '/?icao24=7cc001' });
+  assert.equal(failed.statusCode, 502);
+  assert.equal(failed.headers['cache-control'], 'no-store');
+});
+
 test('a malformed icao24 is still rejected before any upstream call', async (t) => {
   environment(t, NO_CREDENTIALS);
   let upstreamCalls = 0;
@@ -575,6 +586,7 @@ test('a malformed icao24 is still rejected before any upstream call', async (t) 
   const track = install(trackBackfillProxies()).get('/api/flights/track');
   const bad = await request(track, { url: '/?icao24=nothex' });
   assert.equal(bad.statusCode, 400);
+  assert.equal(bad.headers['cache-control'], 'no-store');
   assert.equal(upstreamCalls, 0);
 });
 
