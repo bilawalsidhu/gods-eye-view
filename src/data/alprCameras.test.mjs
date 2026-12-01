@@ -28,14 +28,13 @@ import {
   QUERY_LIMIT,
   QUERY_SNAP_DEGREES,
   QUERY_REUSE_MS,
-  alprRetryDelayMs,
   boxContains,
   buildOverpassQuery,
   snapAlprBox,
-  destinationPointDeg,
   isAlprSurveillanceType,
   normalizeAlprNode,
 } from './alprCameras.js';
+import { destinationPoint } from '../geoDistance.js';
 import { readEntityRecord } from './entityRecords.js';
 import { alprMarkers } from '../layers/alpr/markerState.js';
 
@@ -50,6 +49,7 @@ test('normalizeAlprNode: maps a full OSM node to a plain record', () => {
       'surveillance:type': 'ALPR',
       operator: 'Flock Safety',
       'camera:type': 'fixed',
+      model: ' L6Q ',
       'surveillance:zone': 'traffic',
       'camera:direction': '270',
       ref: 'ATX-001',
@@ -63,6 +63,7 @@ test('normalizeAlprNode: maps a full OSM node to a plain record', () => {
     longitude: -97.7431,
     operator: 'Flock Safety',
     manufacturer: null,
+    model: 'L6Q',
     cameraType: 'fixed',
     zone: 'traffic',
     directionDeg: 270,
@@ -96,17 +97,10 @@ test('normalizeAlprNode: a present-but-blank direction tag reads as missing, not
   assert.equal(record.directionDeg, null);
 });
 
-test('destinationPointDeg: due-north offset increases latitude, keeps longitude', () => {
-  const dest = destinationPointDeg(30, -97, 0, 100);
-  assert.ok(dest.latitude > 30);
-  assert.ok(Math.abs(dest.longitude - -97) < 1e-6);
-});
-
-test('alprRetryDelayMs: doubles from a 30s floor to a 240s ceiling', () => {
-  assert.equal(alprRetryDelayMs(0), 30000);
-  assert.equal(alprRetryDelayMs(30000), 60000);
-  assert.equal(alprRetryDelayMs(200000), 240000);
-  assert.equal(alprRetryDelayMs(240000), 240000);
+test('destinationPoint: due-north offset increases latitude, keeps longitude', () => {
+  const dest = destinationPoint(30, -97, 0, 100);
+  assert.ok(dest.lat > 30);
+  assert.ok(Math.abs(dest.lon - -97) < 1e-6);
 });
 
 test('isAlprSurveillanceType: accepts semicolon multi-values and mixed case, rejects other cameras', () => {
@@ -420,24 +414,23 @@ function cameraHarness(layer = alprCamerasLayer) {
   };
 }
 
-test('OSM attribution stays inline while ALPR displays and follows toggles', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('ALPR adds nothing to the map credit line; its source is credited in Data attribution while on', async () => {
   const h = cameraHarness();
+  const alpr = () =>
+    [...h.credits].filter((credit) => credit.html.includes('ALPR:'));
   try {
-    assert.equal(h.credits.size, 0);
     await alprCamerasLayer.update();
-    assert.equal(h.credits.size, 1);
-    const [credit] = h.credits;
-    assert.equal(credit.showOnScreen, true);
-    assert.match(credit.html, />© OpenStreetMap</);
-    assert.doesNotMatch(credit.html, /OpenMapTiles|Map and place data/);
-    t.mock.timers.tick(6000);
-    assert.equal(h.credits.size, 1);
+    assert.equal(alpr().length, 1);
+    assert.match(alpr()[0].html, /ALPR: © OpenStreetMap contributors/);
+    assert.ok(
+      [...h.credits].every((credit) => !credit.showOnScreen),
+      'nothing on the map',
+    );
     alprCamerasLayer.disable();
-    assert.equal(h.credits.size, 0);
+    assert.equal(alpr().length, 0, 'goes with the layer');
     alprCamerasLayer.enable();
     await alprCamerasLayer.update();
-    assert.equal(h.credits.size, 1);
+    assert.equal(alpr().length, 1);
     assert.match(
       DATA_CREDITS.find((entry) => entry.key === 'openstreetmap').html,
       /OpenStreetMap contributors.*ODbL/,
@@ -736,7 +729,6 @@ test('state, country and dateline views never request data; returning to the cit
       await alprCamerasLayer.update();
       assert.equal(h.requests.length, 0, 'fresh wide view must not query');
       assert.equal(alprCamerasLayer.getStats().status, 'zoom-in');
-      assert.equal(h.credits.size, 0, 'no data presentation has occurred');
     }
     h.setBox(city);
     await alprCamerasLayer.update();

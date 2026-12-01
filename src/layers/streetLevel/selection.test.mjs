@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as Cesium from 'cesium';
+import { createMapillaryProvider } from './providers/mapillary/index.js';
+import { fakeMapillarySource } from '../../testSupport/streetLevelFakes.mjs';
+import { approxDistanceM } from '../../data/approxDistance.js';
+import { NEAREST_RADIUS_M } from './policy.js';
 import { createSelection } from './selection.js';
-import { createPickRouter } from './pickRouter.js';
 import { fakeInput } from '../../input/testDoubles.mjs';
+import * as pickRegistry from '../../data/pickRegistry.js';
+import { STREET_LEVEL_LAYER_ID } from './policy.js';
 
 /** The selection installed on a stand-in viewer, with what its clicks reach. */
 function harness({
@@ -47,11 +52,13 @@ function harness({
       ...sceneExtras,
     },
   };
+  // The card on top at a click, as the host answers the pick registry.
+  pickRegistry.setClickCardHitTest(services.overlayHit ?? null);
   const state = {
     viewer,
     enabled: true,
     clickSubscription: null,
-    services: { picking: null, input: null, ...services },
+    services: { picking: pickRegistry, input: null, ...services },
     providers: new Map([
       [
         'mapillary',
@@ -71,9 +78,6 @@ function harness({
     ]),
   };
   const parts = {
-    router: createPickRouter(() => state.providers.values(), {
-      positionId: 'sl:pos',
-    }),
     hasSelectedSequence: () => sequences.selected,
     openAtGround: (click) => groundClicks.push(click),
     clearSequences() {
@@ -90,6 +94,7 @@ function harness({
     opened,
     groundClicks,
     scene,
+    ownsPick: (id) => pickRegistry.findPickOwner(id) === STREET_LEVEL_LAYER_ID,
     click: (x = 10) => input.click({ x, y: 10 }),
     /** A keydown reaching the document from `target`; the event as handled. */
     key(key, target, { defaultPrevented = false } = {}) {
@@ -105,6 +110,7 @@ function harness({
       return event;
     },
     restore() {
+      pickRegistry.setClickCardHitTest(null);
       selection.uninstall();
       globalThis.document = saved;
     },
@@ -130,6 +136,18 @@ test('a click on a line selects its sequence, on a cone opens its image, elsewhe
       h.groundClicks.map(({ surface }) => surface),
       [true, false],
     );
+  } finally {
+    h.restore();
+  }
+});
+
+test('the pick owner claims our prefixes and the position marker, nothing else', () => {
+  const h = harness();
+  try {
+    assert.equal(h.ownsPick('mly:img:2'), true);
+    assert.equal(h.ownsPick('sl:pos'), true);
+    for (const id of ['cctv:1', '', null, undefined, 42, {}])
+      assert.equal(h.ownsPick(id), false, String(id));
   } finally {
     h.restore();
   }
@@ -285,6 +303,246 @@ test('a click on a provider line hands it the ground under the click, measured o
       groundPicks.map(({ x, y }) => ({ x, y })),
       [{ x: 40, y: 10 }],
     );
+  } finally {
+    h.restore();
+  }
+});
+
+test('a Mapillary line hit within the pick window searches the hit part', async (t) => {
+  // A 20 km-wide view on an 800 px canvas: three pixels put the pointer
+  // 75 m from the line, inside the 9 px window but outside the photo lookup.
+  const photo = { lon: 2, lat: 1 };
+  const pointAt = (x) => ({
+    lon: photo.lon + ((x - 40) * 25) / 111300,
+    lat: photo.lat,
+  });
+  const part = [
+    [2, 0.999],
+    [2, 1.001],
+  ];
+  const hit = {
+    set: 'street-level:mapillary-coverage:1',
+    id: 'mly:seq:A#1',
+    meta: { pick: 'mly:seq:A', sequenceId: 'A', coordinates: part },
+  };
+  const queries = [];
+  const source = fakeMapillarySource({
+    nearestImages: async (point) => {
+      queries.push(point);
+      return approxDistanceM(photo, point) <= NEAREST_RADIUS_M
+        ? [
+            {
+              id: 'own',
+              sequence: 'A',
+              computed_geometry: { coordinates: [2, 1] },
+            },
+          ]
+        : [];
+    },
+  });
+  let result;
+  const instance = createMapillaryProvider({ source }).create({
+    services: {},
+    notify() {},
+    getFilter: () => ({ pano: 'all', sinceMs: null }),
+    actions: {
+      openNearest(point, sequenceId) {
+        result = instance.nearestImage(point, { sequenceId });
+      },
+    },
+  });
+  const h = harness({
+    providers: [
+      ['mapillary', { def: { id: 'mapillary', pickPrefix: 'mly:' }, instance }],
+    ],
+    sceneExtras: {
+      pick: ({ x }, width = 1) =>
+        Math.abs(x - 40) <= width / 2 ? { id: hit } : null,
+      pickPositionSupported: true,
+      pickPosition: ({ x }) =>
+        Cesium.Cartesian3.fromDegrees(pointAt(x).lon, photo.lat),
+    },
+  });
+  t.after(h.restore);
+  assert.ok(approxDistanceM(pointAt(43), photo) > NEAREST_RADIUS_M);
+  for (const x of [40, 43]) {
+    h.click(x);
+    assert.equal(await result, 'own');
+    assert.ok(approxDistanceM(queries.at(-1), photo) < 1);
+  }
+});
+
+// An image found only through Street Level's own window (not the exact pick)
+// under another layer's card or label is that card's click: its layer never
+// sees this window.
+test('an item found only in our window yields to a card painted over it', () => {
+  let top = null;
+  const h = harness({
+    services: { overlayHit: () => top },
+    sceneExtras: {
+      pick: (_position, width = 3) =>
+        width >= 9 ? { id: 'mly:img:near' } : null,
+    },
+  });
+  try {
+    h.click();
+    assert.deepEqual(h.opened, ['near'], 'open map: the window finds it');
+    top = { sourceId: 'earthquake-card', entryId: 'earthquake-card:ak1' };
+    h.click();
+    assert.deepEqual(h.opened, ['near'], 'under a card: the card keeps it');
+    assert.equal(h.groundClicks.length, 0);
+  } finally {
+    h.restore();
+  }
+});
+
+// The map itself under another layer's card or label is that card's click:
+// a ground click there must not also open the nearest street image.
+test("a click on the map under another layer's card opens no ground image", () => {
+  let top = null;
+  const h = harness({ services: { overlayHit: () => top } });
+  try {
+    h.click();
+    assert.equal(
+      h.groundClicks.length,
+      1,
+      'open map: the ground handler decides',
+    );
+    top = { sourceId: 'earthquake-card', entryId: 'earthquake-card:ak1' };
+    h.click();
+    assert.equal(h.groundClicks.length, 1, 'under a card: the card keeps it');
+    assert.deepEqual(h.opened, []);
+  } finally {
+    h.restore();
+  }
+});
+
+// A coarse tap's touch contact reaches farther than this window: on open map
+// Street Level takes it; under another layer's card the card does.
+test('a coarse touch contact beyond our window is ours to open, unless a card is on top', (t) => {
+  const previous = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true });
+  t.after(() => {
+    if (previous) globalThis.matchMedia = previous;
+    else delete globalThis.matchMedia;
+  });
+  let top = { sourceId: 'earthquake-card', entryId: 'q' };
+  const h = harness({
+    services: { picking: pickRegistry, overlayHit: () => top },
+    sceneExtras: {
+      pick: () => null,
+      drillPick: () => [{ id: 'mly:img:contact' }],
+    },
+  });
+  try {
+    h.click();
+    assert.deepEqual(h.opened, [], 'under a card: the card keeps it');
+    top = null;
+    h.click();
+    assert.deepEqual(h.opened, ['contact']);
+    assert.equal(h.groundClicks.length, 0);
+  } finally {
+    h.restore();
+  }
+});
+
+// The exact hit or the touch contact on our line part under another layer's
+// card is that card's click; on open map it selects the sequence its part
+// picks as.
+test('an exact or contact hit on our line part acts only with no card on top', (t) => {
+  const part = {
+    set: 'street-level:mapillary-coverage:1',
+    id: 'mly:seq:abc#2',
+    meta: { pick: 'mly:seq:abc' },
+  };
+  let top = { sourceId: 'earthquake-card', entryId: 'q' };
+  const card = () => top;
+  const exact = harness({ services: { overlayHit: card } });
+  try {
+    exact.scene.under = part;
+    exact.click();
+    assert.deepEqual(exact.sequences.selects, [], 'under a card');
+    top = null;
+    exact.click();
+    assert.deepEqual(exact.sequences.selects, ['abc'], 'mouse, exact part');
+  } finally {
+    top = { sourceId: 'earthquake-card', entryId: 'q' };
+    exact.restore();
+  }
+  const previous = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true });
+  t.after(() => {
+    if (previous) globalThis.matchMedia = previous;
+    else delete globalThis.matchMedia;
+  });
+  const contact = harness({
+    services: { picking: pickRegistry, overlayHit: card },
+    sceneExtras: {
+      pick: (_position, width = 3) => (width >= 9 ? { id: part } : null),
+      drillPick: () => [{ id: part }],
+    },
+  });
+  try {
+    contact.click();
+    assert.deepEqual(contact.sequences.selects, [], 'coarse, under a card');
+    top = null;
+    contact.click();
+    assert.deepEqual(contact.sequences.selects, ['abc'], 'coarse contact');
+  } finally {
+    contact.restore();
+  }
+});
+
+// Our window catching another layer's item says nothing about our own touch
+// contact beyond it: that contact is still ours.
+test('a contact of ours acts even when our window finds another item', (t) => {
+  const previous = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true });
+  t.after(() => {
+    if (previous) globalThis.matchMedia = previous;
+    else delete globalThis.matchMedia;
+  });
+  const h = harness({
+    services: { picking: pickRegistry },
+    sceneExtras: {
+      pick: (_position, width = 3) =>
+        width >= 9 ? { id: { set: 'flights:1', id: 'flight:9' } } : null,
+      drillPick: () => [{ id: 'mly:img:contact' }],
+    },
+  });
+  try {
+    h.click();
+    assert.deepEqual(h.opened, ['contact']);
+  } finally {
+    h.restore();
+  }
+});
+
+// Under another layer's card nothing of ours opens, whatever our window or the
+// tap's touch contact names; on open map our window's item opens.
+test('under a card, neither our window item nor our touch contact opens', (t) => {
+  const previous = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true });
+  t.after(() => {
+    if (previous) globalThis.matchMedia = previous;
+    else delete globalThis.matchMedia;
+  });
+  let top = { sourceId: 'earthquake-card', entryId: 'q' };
+  const h = harness({
+    services: { picking: pickRegistry, overlayHit: () => top },
+    sceneExtras: {
+      pick: (_position, width = 3) =>
+        width >= 9 ? { id: 'mly:img:window' } : null,
+      drillPick: () => [{ id: 'mly:img:contact' }],
+    },
+  });
+  try {
+    h.click();
+    assert.deepEqual(h.opened, []);
+    assert.equal(h.groundClicks.length, 0);
+    top = null;
+    h.click();
+    assert.deepEqual(h.opened, ['window']);
   } finally {
     h.restore();
   }

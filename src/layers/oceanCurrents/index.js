@@ -184,8 +184,8 @@ export function createOceanCurrentsLayer({
   let removeMoveEnd = null;
   let timer = null;
   let retry = null;
-  let rowControlsListener = null;
-  const notify = () => rowControlsListener?.();
+  let _panel = null;
+  const notify = () => _panel?.invalidate();
   const unsubscribeClock = clock?.subscribe(notify);
   const clearTimers = () => {
     if (timer) clearTimeout(timer);
@@ -304,7 +304,8 @@ export function createOceanCurrentsLayer({
     icon: '\u{1F300}',
     source: 'HYCOM / NOAA CoastWatch / IOOS HF radar',
     updateInterval: 900_000,
-    init(nextViewer) {
+    init(nextViewer, { panel = null } = {}) {
+      _panel = panel;
       viewer = nextViewer;
       rendering = createRendering({
         container: container ?? nextViewer.container,
@@ -471,9 +472,6 @@ export function createOceanCurrentsLayer({
       controls.summary.actions = [];
       return controls;
     },
-    setRowControlsListener(listener) {
-      rowControlsListener = typeof listener === 'function' ? listener : null;
-    },
     destroy() {
       layer.disable();
       unsubscribeClock?.();
@@ -481,7 +479,7 @@ export function createOceanCurrentsLayer({
       rendering = null;
       imageryHost = null;
       viewer = null;
-      rowControlsListener = null;
+      _panel = null;
     },
     getStats() {
       const diagnostic = rendering?.getDiagnostics?.();

@@ -15,8 +15,6 @@ qa-artifacts
 qa-shots
 screenshots
 output
-3d-models
-.gstack
 *.log
 .DS_Store
 # AppleDouble sidecars from a macOS `tar` copy; `npm test` would otherwise

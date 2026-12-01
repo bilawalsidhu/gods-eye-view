@@ -1,23 +1,20 @@
 /**
  * @module ui/creditsView
- * @description The attribution line, in the application's own DOM, for a
- * renderer that does not draw its own credit display: what the renderer's
- * credits port lists (its own credits, each base layer's, the layers' data
- * credits). Inline credits are shown on the line at the bottom left; the
- * rest are in the "Data attribution" list it opens. A credit is plain data
- * (`src/render/contract/credits.d.ts`): its text is set as text, and a link
- * or logo is kept only for a safe scheme.
+ * @description The unified attribution line (`#gev-credits`) and split
+ * "Map & Data Sources" drawer (`#gev-credits-panel`) shared by every renderer
+ * (Cesium and WorldFX). Each credit is plain data
+ * (`src/render/contract/credits.d.ts`): inline credits sit in a single quiet
+ * line at the bottom left with predictable width and a hover/focus popover for
+ * long supplier lists; active view credits and startup catalog feeds open in
+ * separate sections of the drawer.
  */
+import { h, render as renderVue } from 'vue';
 import { findCredits } from '../render/rendererOf.js';
-import {
-  LINK_SCHEMES,
-  LOGO_SCHEMES,
-  safeUrl,
-  splitLink,
-} from '../render/creditMarkup.js';
-import { onLocaleChange, t } from '../i18n/index.js';
+import { getLocale, onLocaleChange } from '../i18n/index.js';
+import CreditsView from './credits/CreditsView.vue';
 
 const PANEL_ID = 'gev-credits-panel';
+const ESRI_LEAD_RE = /^(Powered by Esri)\s*[—–-]\s*(?:Source:\s*)?(.+)$/i;
 
 /** The credits once each, in order: the same text and link are one. */
 function distinct(list) {
@@ -30,40 +27,45 @@ function distinct(list) {
   });
 }
 
-/** One credit as DOM: its logo or its text, linked when it has a link. */
-function creditElement(doc, credit) {
-  const href = credit.href ? safeUrl(credit.href, LINK_SCHEMES) : null;
-  const logoUrl = credit.logoUrl ? safeUrl(credit.logoUrl, LOGO_SCHEMES) : null;
-  // Only the credit's linked words are the link, as the source wrote it.
-  if (href && !logoUrl && credit.linkText) {
-    const [before, words, after] = splitLink(credit);
-    const element = doc.createElement('span');
-    element.className = 'gev-credit';
-    const link = doc.createElement('a');
-    link.href = href;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    link.textContent = words;
-    element.append(before, link, after);
-    return element;
+/**
+ * Split inline credits into pinned marks (logos, linked credits, and Esri's
+ * mandatory "Powered by Esri" lead) and trailing plain-text supplier strings
+ * that share the predictable-width truncated slot and its full hover popover.
+ */
+export function partitionInlineCredits(inline) {
+  const pinned = [];
+  const suppliers = [];
+  const logoNames = new Set();
+  for (const credit of inline) {
+    if (!credit.logoUrl) continue;
+    const norm = credit.text.trim().toLowerCase();
+    logoNames.add(norm);
+    if (norm === 'google maps') logoNames.add('google');
   }
-  const element = doc.createElement(href ? 'a' : 'span');
-  element.className = 'gev-credit';
-  if (href) {
-    element.href = href;
-    element.target = '_blank';
-    element.rel = 'noopener noreferrer';
+  const seenSuppliers = new Set();
+  const pushSupplier = (text) => {
+    const trimmed = String(text ?? '').trim();
+    if (!trimmed) return;
+    const norm = trimmed.toLowerCase();
+    if (seenSuppliers.has(norm) || logoNames.has(norm)) return;
+    seenSuppliers.add(norm);
+    suppliers.push(trimmed);
+  };
+
+  for (const credit of inline) {
+    if (credit.logoUrl || credit.href) {
+      pinned.push(credit);
+      continue;
+    }
+    const esriMatch = ESRI_LEAD_RE.exec(credit.text.trim());
+    if (esriMatch) {
+      pinned.push({ text: esriMatch[1], inline: true, pinned: true });
+      pushSupplier(esriMatch[2]);
+      continue;
+    }
+    pushSupplier(credit.text);
   }
-  // A logo is drawn in place of the text, which names it (its alt text).
-  const logo = credit.logoUrl ? safeUrl(credit.logoUrl, LOGO_SCHEMES) : null;
-  if (logo) {
-    const image = doc.createElement('img');
-    image.className = 'gev-credit-logo';
-    image.src = logo;
-    image.alt = credit.text;
-    element.append(image);
-  } else element.textContent = credit.text;
-  return element;
+  return { pinned, suppliers };
 }
 
 /**
@@ -76,106 +78,108 @@ export function mountCreditsView(viewer, { root = document.body } = {}) {
   const credits = findCredits(viewer);
   if (!credits || !root) return () => {};
   const doc = root.ownerDocument;
-  const bar = doc.createElement('div');
-  bar.id = 'gev-credits';
-  bar.className = 'gev-credits';
-  // Takes focus back from an emptied list when the line has no link.
-  bar.tabIndex = -1;
-  const line = doc.createElement('span');
-  line.className = 'gev-credits-line';
-  const expand = doc.createElement('button');
-  expand.type = 'button';
-  expand.className = 'gev-credits-expand';
-  expand.setAttribute('aria-haspopup', 'dialog');
-  expand.setAttribute('aria-controls', PANEL_ID);
-  expand.setAttribute('aria-expanded', 'false');
+  // The view teleports the line and the list to the end of `root`; this
+  // host, never in the page, holds only its place.
+  const host = doc.createElement('div');
+  const elements = {};
+  let inline = [];
+  let listed = [];
+  let active = [];
+  let catalog = [];
+  let open = false;
+  let popoverOpen = false;
 
-  const panel = doc.createElement('div');
-  panel.id = PANEL_ID;
-  panel.className = 'gev-credits-panel';
-  panel.setAttribute('role', 'dialog');
-  panel.hidden = true;
-  const header = doc.createElement('div');
-  header.className = 'gev-credits-header';
-  const title = doc.createElement('span');
-  title.className = 'gev-credits-title';
-  title.id = `${PANEL_ID}-title`;
-  panel.setAttribute('aria-labelledby', title.id);
-  const close = doc.createElement('button');
-  close.type = 'button';
-  close.className = 'gev-credits-close';
-  close.textContent = '×';
-  header.append(title, close);
-  const list = doc.createElement('ul');
-  list.className = 'gev-credits-list';
-  panel.append(header, list);
-  bar.append(line, expand);
-  root.append(bar, panel);
+  const paint = () =>
+    renderVue(
+      h(CreditsView, {
+        to: root,
+        panelId: PANEL_ID,
+        inline,
+        listed,
+        active,
+        catalog,
+        open,
+        popoverOpen,
+        locale: getLocale(),
+        elements,
+        onExpand,
+        onClose,
+        onKeydown,
+        onPopoverChange,
+      }),
+      host,
+    );
 
-  const label = () => {
-    expand.textContent = t('Data attribution');
-    title.textContent = t('Data provided by:');
-    close.setAttribute('aria-label', t('Close data attribution'));
+  const onDocumentPointerDown = (event) => {
+    if (!open) return;
+    const target = event.target;
+    if (elements.panel?.contains(target) || elements.bar?.contains(target)) {
+      return;
+    }
+    setOpen(false);
   };
 
-  const setOpen = (open, { focus = false } = {}) => {
-    panel.hidden = !open;
-    expand.setAttribute('aria-expanded', String(open));
-    if (open) close.focus();
-    else if (focus) expand.focus();
+  const syncOutsideListener = () => {
+    doc.removeEventListener('pointerdown', onDocumentPointerDown, true);
+    if (open) doc.addEventListener('pointerdown', onDocumentPointerDown, true);
+  };
+
+  const setOpen = (next, { focus = false } = {}) => {
+    open = next;
+    if (open) popoverOpen = false;
+    paint();
+    syncOutsideListener();
+    if (open) elements.close?.focus();
+    else if (focus) elements.expand?.focus();
   };
 
   const render = (all) => {
-    const focused = panel.contains(doc.activeElement);
+    const { bar, line, panel } = elements;
+    const focused = Boolean(panel?.contains(doc.activeElement));
     const shown = distinct(Array.isArray(all) ? all : []);
-    const inline = shown.filter((credit) => credit.inline);
-    const listed = shown.filter((credit) => !credit.inline);
-    line.replaceChildren();
-    inline.forEach((credit, i) => {
-      if (i) line.append(doc.createTextNode(' · '));
-      line.append(creditElement(doc, credit));
-    });
-    if (inline.length && listed.length) line.append(doc.createTextNode(' · '));
-    list.replaceChildren(
-      ...listed.map((credit) => {
-        const item = doc.createElement('li');
-        item.append(creditElement(doc, credit));
-        return item;
-      }),
-    );
-    expand.hidden = listed.length === 0;
-    if (expand.hidden && !panel.hidden) {
+    inline = shown.filter((credit) => credit.inline);
+    listed = shown.filter((credit) => !credit.inline);
+    active = listed.filter((credit) => !credit.catalog);
+    catalog = listed.filter((credit) => credit.catalog);
+    paint();
+    if (listed.length === 0 && open) {
       // Focus in the list goes back to the line, not to the page.
       setOpen(false);
-      if (focused) (line.querySelector('a') ?? bar).focus();
-    } else if (focused && !panel.contains(doc.activeElement)) {
+      if (focused) (line?.querySelector('a') ?? bar)?.focus();
+    } else if (focused && !panel?.contains(doc.activeElement)) {
       // A link that focus was on was redrawn: focus stays in the list.
-      close.focus();
+      elements.close?.focus();
     }
   };
 
-  const onExpand = () => setOpen(panel.hidden);
-  const onClose = () => setOpen(false, { focus: true });
+  function onExpand() {
+    setOpen(!open);
+  }
+  function onClose() {
+    setOpen(false, { focus: true });
+  }
+  function onPopoverChange(next) {
+    if (open) next = false;
+    if (popoverOpen === next) return;
+    popoverOpen = next;
+    paint();
+  }
   // Escape in the open list closes it (it takes focus as it opens).
-  const onKey = (event) => {
-    if (event.key !== 'Escape' || panel.hidden) return;
+  function onKeydown(event) {
+    if (event.key !== 'Escape' || !open) return;
     event.preventDefault();
     setOpen(false, { focus: true });
-  };
-  expand.addEventListener('click', onExpand);
-  close.addEventListener('click', onClose);
-  panel.addEventListener('keydown', onKey);
-  label();
+  }
+
+  paint();
   render(credits.list());
   const offChange = credits.on('change', render);
-  const offLocale = onLocaleChange(label);
+  // The view words its text again in the new locale, as it renders.
+  const offLocale = onLocaleChange(paint);
   return () => {
+    doc.removeEventListener('pointerdown', onDocumentPointerDown, true);
     offChange();
     offLocale();
-    expand.removeEventListener('click', onExpand);
-    close.removeEventListener('click', onClose);
-    panel.removeEventListener('keydown', onKey);
-    bar.remove();
-    panel.remove();
+    renderVue(null, host);
   };
 }

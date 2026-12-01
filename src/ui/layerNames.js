@@ -126,6 +126,7 @@ const SOURCE_LABEL_KEYS = new Map(
     msg('Flights'),
     msg('Military aircraft'),
     msg('Vessels'),
+    msg('Browser SDR · WebUSB'),
     msg('CCTV + Street View fallback'),
     msg('OpenStreetMap + optional Google Maps Places'),
     msg('GFS / ECMWF IFS · FORECAST'),
@@ -166,4 +167,11 @@ export function sourceStatusLabel(source, status) {
   if (status === 'fallback') return `${name} · ${t('FALLBACK')}`;
   if (status === 'stale') return `${name} · ${t('STALE')}`;
   return name;
+}
+
+export function layerSourceText(row) {
+  const stats = row?.stats || {};
+  return stats.sourceVerbatim === true && stats.source
+    ? stats.source
+    : sourceLabel(stats.source || row?.source);
 }

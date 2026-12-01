@@ -1,5 +1,7 @@
 import { fromDegrees } from '../../geo/index.js';
-import { destinationPointDeg } from './model.js';
+import { destinationPoint } from '../../geoDistance.js';
+import { lookupAlprModelSpec } from './modelSpecs.js';
+import { specSummary } from '../cctv/modelSpecs.js';
 import {
   DIRECTION_CONE_M,
   DIRECTION_CONE_HALF_ANGLE_DEG,
@@ -64,6 +66,15 @@ export function alprLabelDetails(record, source) {
     ),
   ];
   if (equipment.length) details.push(equipment.join(' · '));
+  // Only a datasheet match is shown: the raw OSM `model` text never is.
+  const spec = lookupAlprModelSpec(record.model, record.manufacturer);
+  if (spec) {
+    // The equipment line usually names the maker already; the card does not wrap.
+    const withBrand = !equipment.some((line) =>
+      line.includes(spec.brand.toUpperCase()),
+    );
+    details.push(`SPEC ${specSummary(spec, { withBrand }).toUpperCase()}`);
+  }
   if (sourceName === 'OpenStreetMap') details.push('PUBLIC MAP DATA');
   return details;
 }
@@ -80,26 +91,26 @@ export function alprLabelDetails(record, source) {
  */
 export function directionWedgePositions(record, heightM = 0, heightAt = null) {
   if (!Number.isFinite(record.directionDeg)) return null;
-  const left = destinationPointDeg(
+  const left = destinationPoint(
     record.latitude,
     record.longitude,
     record.directionDeg - DIRECTION_CONE_HALF_ANGLE_DEG,
     DIRECTION_CONE_M,
   );
-  const right = destinationPointDeg(
+  const right = destinationPoint(
     record.latitude,
     record.longitude,
     record.directionDeg + DIRECTION_CONE_HALF_ANGLE_DEG,
     DIRECTION_CONE_M,
   );
   const corner = (point) => {
-    const height = heightAt?.(point.latitude, point.longitude);
+    const height = heightAt?.(point.lat, point.lon);
     return Number.isFinite(height) ? height : heightM;
   };
   return [
     fromDegrees(record.longitude, record.latitude, heightM),
-    fromDegrees(left.longitude, left.latitude, corner(left)),
-    fromDegrees(right.longitude, right.latitude, corner(right)),
+    fromDegrees(left.lon, left.lat, corner(left)),
+    fromDegrees(right.lon, right.lat, corner(right)),
   ];
 }
 

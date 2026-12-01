@@ -3,10 +3,10 @@ import {
   FLOOR_REREAD_MS,
   FLOOR_WARM_PER_POLL,
   TRANSIT_POLL_MS,
-  HEIGHT_SAMPLE_MAX_ALTITUDE_M,
   withinViewBounds,
 } from './policy.js';
 import { heightsOf } from '../../queries/heights.js';
+import { HEIGHT_SAMPLE_MAX_ALTITUDE_M } from '../../data/transitPolicy.js';
 
 /** Surface preparation off the render path, shared by markers and history. */
 export function createHeight({ state, services, parts }) {
@@ -29,13 +29,15 @@ export function createHeight({ state, services, parts }) {
     return parts.rendering.cameraHeightM() <= HEIGHT_SAMPLE_MAX_ALTITUDE_M;
   }
 
+  const terrainPoint = { lon: 0, lat: 0 };
+
   /**
    * The floor under a vehicle, and the best fallback if its own cell is cold.
    * @param {number} lat
    * @param {number} lon
+   * @param {object|null} [entry] The vehicle (its QA fixture floor and key).
    * @returns {{cell: string, height: number|null, prior: number|null}}
    */
-  const terrainPoint = { lon: 0, lat: 0 };
   function requestHeight(lat, lon, entry = null) {
     const coarse = coarseFloorCoord(lat, lon);
     const cell = `${coarse.lat},${coarse.lon}`;
@@ -79,9 +81,6 @@ export function createHeight({ state, services, parts }) {
         : null,
     };
   }
-
-  /** A vehicle no longer rendered needs nothing released: cells are shared. */
-  function releaseVehicle() {}
 
   let cellCursors = new WeakMap();
   let budgetAt = -Infinity;
@@ -241,7 +240,6 @@ export function createHeight({ state, services, parts }) {
   return {
     nearGround,
     requestHeight,
-    releaseVehicle,
     anchorFloors,
     rereadFloors,
     clear,

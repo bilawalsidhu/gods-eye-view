@@ -9,7 +9,6 @@ import { configureBikeshareSource } from '../data/bikeshare.js';
 import { configureInstallationSource } from '../data/militaryInstallations.js';
 import { configureSatelliteSource } from '../data/satellites.js';
 import { configureLaunchSource } from '../data/rocketLaunches.js';
-import { configureFirmsSource } from '../data/firmsHeatmap.js';
 import { configureWindSource } from '../data/wind.js';
 import { configureOceanCurrentsSource } from '../data/oceanCurrents.js';
 import { configureMilitaryRegistrySource } from '../data/militaryRegistry.js';
@@ -22,7 +21,6 @@ const configure = {
   installations: configureInstallationSource,
   satellites: configureSatelliteSource,
   launches: configureLaunchSource,
-  firms: configureFirmsSource,
   wind: configureWindSource,
   oceanCurrents: configureOceanCurrentsSource,
 };

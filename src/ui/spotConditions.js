@@ -1,28 +1,29 @@
-import { codeWord, distanceKm } from '../data/entityContext.js';
+import { bearingBetweenCoordinates } from '../cockpitMath.js';
+import { codeWord } from '../data/entityContext.js';
+import { adaptFirmsRecords } from '../data/firmsAdapt.js';
+import { fireDetectionKey } from '../data/firmsLabels.js';
+import { greatCircleKm } from '../geoDistance.js';
 import { formatNumber, msg, t, tn } from '../i18n/index.js';
 import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
 import { createCycloneSource } from '../layers/cyclones/source.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
 import { createFirmsSource } from '../layers/firms/source.js';
+import { hazardSourcesNow } from './hazardSources.js';
 
-// What is going on around one spot on the map: the weather there now and the
-// local headlines (the app's regional brief, the same one Cockpit shows), and
-// the natural hazards near it from the feeds the hazard layers read
-// (earthquakes, tropical storms, wildfire perimeters, satellite fire hits).
-// The feeds are global snapshots, so each is fetched once and kept for a few
-// minutes whichever spot asks; the brief is kept per spot.
+export { useHazardSources } from './hazardSources.js';
+
+// Weather is kept per spot. Hazard feeds are global snapshots shared by
+// all spots for a few minutes.
 
 const BRIEF_TTL_MS = 10 * 60_000;
 const FEED_TTL_MS = 5 * 60_000;
 
 const briefs = new Map();
 /**
- * The regional brief for a spot: `{weather, articles, place, newsSource}`,
- * read with `load`, the app's regional service. A failed read is not kept,
- * so the next ask tries again.
+ * Read weather for a spot. A failed read is forgotten so the next call retries.
  * @param {number} lat
  * @param {number} lon
- * @param {(lat: number, lon: number) => Promise<object>} load
+ * @param {(lat: number, lon: number, options: {signal: AbortSignal}) => Promise<object>} load
  * @param {{force?: boolean}} [options] `force` reads again whatever is kept.
  */
 export function regionalBrief(lat, lon, load, { force = false } = {}) {
@@ -34,8 +35,9 @@ export function regionalBrief(lat, lon, load, { force = false } = {}) {
     if (briefs.get(key)?.promise === promise) briefs.delete(key);
     return null;
   };
+  // The kept read is shared by every card at this spot, so no card aborts it.
   const promise = Promise.resolve()
-    .then(() => load(lat, lon))
+    .then(() => load(lat, lon, { signal: new AbortController().signal }))
     .then((brief) => brief ?? forget(), forget);
   briefs.set(key, { at: Date.now(), promise });
   if (briefs.size > 40) briefs.delete(briefs.keys().next().value);
@@ -43,25 +45,57 @@ export function regionalBrief(lat, lon, load, { force = false } = {}) {
 }
 
 const feeds = new Map();
+let feedsVersion = 0;
 function snapshot(name, load, force) {
+  // Snapshots read through other sources are dropped.
+  const { version } = hazardSourcesNow();
+  if (version !== feedsVersion) {
+    feeds.clear();
+    feedsVersion = version;
+  }
   const kept = feeds.get(name);
   if (!force && kept && Date.now() - kept.at < FEED_TTL_MS) return kept.promise;
-  const promise = load().catch(() => null);
+  // A source that is not there throws at once: unavailable, as a failed read.
+  const promise = Promise.resolve()
+    .then(load)
+    .catch(() => null);
   feeds.set(name, { at: Date.now(), promise });
   return promise;
 }
+
+/** The source of hazard `name`: the application's, else `byDefault()`. */
+function hazardSource(name, byDefault) {
+  const { sources } = hazardSourcesNow();
+  if (!sources) return byDefault();
+  const source = sources[name];
+  if (!source) throw new Error(`No ${name} source`);
+  return source;
+}
+
 const quakes = (force) =>
-  snapshot('quakes', () => createUsgsEarthquakeSource().getSnapshot(), force);
+  snapshot(
+    'quakes',
+    () => hazardSource('earthquakes', createUsgsEarthquakeSource).getSnapshot(),
+    force,
+  );
 const storms = (force) =>
-  snapshot('storms', () => createCycloneSource().getSnapshot(), force);
+  snapshot(
+    'storms',
+    () => hazardSource('cyclones', createCycloneSource).getSnapshot(),
+    force,
+  );
 const perimeters = (force) =>
   snapshot(
     'perimeters',
-    () => createWfigsPerimeterSource().getSnapshot(),
+    () => hazardSource('perimeters', createWfigsPerimeterSource).getSnapshot(),
     force,
   );
 const fires = (force) =>
-  snapshot('fires', () => createFirmsSource().getSnapshot(), force);
+  snapshot(
+    'fires',
+    () => hazardSource('fires', createFirmsSource).getSnapshot(),
+    force,
+  );
 
 // English compass points, which the UI shows through t().
 const COMPASS = [
@@ -75,34 +109,15 @@ const COMPASS = [
   msg('NW'),
 ];
 /** The compass point from one spot to another, like "NE". */
-export function compassPoint(from, to) {
-  const rad = Math.PI / 180;
-  const y = Math.sin((to.lon - from.lon) * rad) * Math.cos(to.lat * rad);
-  const x =
-    Math.cos(from.lat * rad) * Math.sin(to.lat * rad) -
-    Math.sin(from.lat * rad) *
-      Math.cos(to.lat * rad) *
-      Math.cos((to.lon - from.lon) * rad);
-  const deg = (Math.atan2(y, x) / rad + 360) % 360;
-  return compassName(deg);
+function compassPoint(from, to) {
+  return compassName(
+    bearingBetweenCoordinates(from.lat, from.lon, to.lat, to.lon) ?? 0,
+  );
 }
 
 /** The compass point for a bearing in degrees. */
 export function compassName(deg) {
   return COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
-}
-
-// The middle of a perimeter's first ring, close enough for "how far".
-function perimeterMiddle(row) {
-  const ring = row?.polygons?.[0]?.[0];
-  if (!Array.isArray(ring) || !ring.length) return null;
-  let lat = 0;
-  let lon = 0;
-  for (const [x, y] of ring) {
-    lon += x;
-    lat += y;
-  }
-  return { lat: lat / ring.length, lon: lon / ring.length };
 }
 
 /** A storm as "Hurricane Melissa": its class in words when the code has them. */
@@ -116,20 +131,20 @@ function stormTitle(storm) {
 }
 
 /**
- * Hazards within a radius of a spot, nearest first within each kind:
- * `[{kind, icon, title, detail, distanceKm, at}]`. Every kind uses the same
+ * Hazard rows within a radius, nearest first within each kind, and the kinds
+ * whose requested feeds were unavailable. Every kind uses the same
  * radius, the one Context's radius control sets. Satellite fire hits need a
  * FIRMS key the browser cannot see, so they are read only with `fires`: while
  * the FIRMS layer is on, which has found the key works.
  */
-export async function hazardsNear(
+export async function hazardReadNear(
   lat,
   lon,
   radiusKm = 250,
-  { fires: withFires = false, force = false } = {},
+  { fires: withFires = false, force = false, excludeKey = '' } = {},
 ) {
   const here = { lat, lon };
-  const [quakeRows, stormSnap, perimeterRows, fireSnap] = await Promise.all([
+  const [quakeRows, stormSnap, perimeterSnap, fireSnap] = await Promise.all([
     quakes(force),
     storms(force),
     perimeters(force),
@@ -137,14 +152,15 @@ export async function hazardsNear(
   ]);
   const found = [];
   const add = (row) => {
-    row.distanceKm = distanceKm(here, row.at);
+    row.distanceKm = greatCircleKm(here, row.at);
     row.direction = compassPoint(here, row.at);
     found.push(row);
   };
 
   for (const quake of Array.isArray(quakeRows) ? quakeRows : []) {
+    if (excludeKey === `earthquakes:${quake.stableId}`) continue;
     const at = { lat: quake.lat, lon: quake.lon };
-    if (!(distanceKm(here, at) <= radiusKm)) continue;
+    if (!(greatCircleKm(here, at) <= radiusKm)) continue;
     add({
       kind: 'quake',
       icon: 'earthquake',
@@ -157,11 +173,12 @@ export async function hazardsNear(
     });
   }
   for (const storm of stormSnap?.storms || []) {
+    if (excludeKey === `weather-cyclones:cyclone:${storm.id}`) continue;
     const at = {
       lat: storm.position?.latitude,
       lon: storm.position?.longitude,
     };
-    if (!(distanceKm(here, at) <= radiusKm)) continue;
+    if (!(greatCircleKm(here, at) <= radiusKm)) continue;
     add({
       kind: 'storm',
       icon: 'cyclone',
@@ -171,9 +188,11 @@ export async function hazardsNear(
       at,
     });
   }
-  for (const fire of Array.isArray(perimeterRows) ? perimeterRows : []) {
-    const at = perimeterMiddle(fire);
-    if (!at || !(distanceKm(here, at) <= radiusKm)) continue;
+  for (const fire of perimeterSnap?.fires || []) {
+    if (excludeKey === `fire-perimeters:${fire.stableId}`) continue;
+    // The point the fire's card stands on, close enough for "how far".
+    const at = fire.anchor;
+    if (!at || !(greatCircleKm(here, at) <= radiusKm)) continue;
     const acres = Number(fire.acres);
     add({
       kind: 'wildfire',
@@ -195,15 +214,22 @@ export async function hazardsNear(
     });
   }
   // Satellite fire hits are many small points: count the close ones.
-  const hits = (Array.isArray(fireSnap?.fires) ? fireSnap.fires : [])
+  const fireRows = Array.isArray(fireSnap?.fires) ? fireSnap.fires : [];
+  const selectedDetection = excludeKey.startsWith('local-firms:');
+  const hits = (selectedDetection ? adaptFirmsRecords(fireRows) : fireRows)
+    .filter(
+      (fire) =>
+        !selectedDetection ||
+        `local-firms:${fireDetectionKey(fire)}` !== excludeKey,
+    )
     .map((fire) => ({
       lat: Number(fire.lat ?? fire.latitude),
       lon: Number(fire.lon ?? fire.longitude),
     }))
-    .filter((at) => distanceKm(here, at) <= radiusKm);
+    .filter((at) => greatCircleKm(here, at) <= radiusKm);
   if (hits.length) {
     const nearest = hits.reduce((a, b) =>
-      distanceKm(here, a) <= distanceKm(here, b) ? a : b,
+      greatCircleKm(here, a) <= greatCircleKm(here, b) ? a : b,
     );
     add({
       kind: 'hotspots',
@@ -219,14 +245,21 @@ export async function hazardsNear(
     });
   }
   const order = { storm: 0, wildfire: 1, hotspots: 2, quake: 3 };
-  return found.sort(
+  found.sort(
     (a, b) => order[a.kind] - order[b.kind] || a.distanceKm - b.distanceKm,
   );
+  const failed = [];
+  if (quakeRows === null) failed.push('quake');
+  if (stormSnap === null || stormSnap.unavailable) failed.push('storm');
+  if (perimeterSnap === null) failed.push('wildfire');
+  if (withFires && (fireSnap === null || fireSnap.keyRequired))
+    failed.push('hotspots');
+  return { rows: found, failed };
 }
 
 /** Title-case copy for a WMO weather code, and the icon that goes with it. */
 export function weatherLook(code) {
-  const value = Number(code);
+  const value = code == null || code === '' ? NaN : Number(code);
   if (!Number.isFinite(value))
     return { label: msg('Conditions unknown'), icon: 'partly_cloudy_day' };
   if (value === 0) return { label: msg('Clear'), icon: 'sunny' };
@@ -245,4 +278,48 @@ export function weatherLook(code) {
     return { label: msg('Snow showers'), icon: 'weather_snowy' };
   if (value >= 95) return { label: msg('Thunderstorm'), icon: 'thunderstorm' };
   return { label: msg('Mixed conditions'), icon: 'partly_cloudy_day' };
+}
+
+export function weatherFacts(now) {
+  if (!now) return [];
+  const facts = [];
+  if (Number.isFinite(now.windKph)) {
+    const speed = t('{n} km/h', { n: formatNumber(Math.round(now.windKph)) });
+    facts.push({
+      label: t('Wind'),
+      value: Number.isFinite(now.windDirectionDeg)
+        ? t('{speed} {direction}', {
+            speed,
+            direction: t(compassName(now.windDirectionDeg)),
+          })
+        : speed,
+    });
+  }
+  if (Number.isFinite(now.cloudCoverPct))
+    facts.push({
+      label: t('Cloud'),
+      value: t('{n}%', { n: formatNumber(Math.round(now.cloudCoverPct)) }),
+    });
+  if (Number.isFinite(now.visibilityM))
+    facts.push({
+      label: t('Visibility'),
+      value: t('{n} km', {
+        n: formatNumber(
+          now.visibilityM >= 10_000
+            ? Math.round(now.visibilityM / 1000)
+            : Number((now.visibilityM / 1000).toFixed(1)),
+        ),
+      }),
+    });
+  if (Number.isFinite(now.precipitationMm))
+    facts.push({
+      label: t('Precipitation'),
+      value: t('{n} mm', {
+        n: formatNumber(now.precipitationMm, {
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 1,
+        }),
+      }),
+    });
+  return facts;
 }

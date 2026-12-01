@@ -4,7 +4,7 @@ import {
   DETECTION_ENABLE_FADE_MS,
   countAnimatingRenderEntries,
   detectionNeedsFollowUpFrame,
-  detectionPaintSkipDecision,
+  shouldSkipDetectionPaint,
   scanlineOffsetPx,
 } from './detectionRenderDemand.js';
 import {
@@ -45,6 +45,7 @@ import {
   detectionHorizontalSector,
   labelBudgetFor,
   normalizeAllocationStrategy,
+  normalizeProfile,
   profileForDensity,
   viewScaleForAltitude,
 } from './detectionPolicy.js';
@@ -91,15 +92,6 @@ const MODE_DENSE = 3;
 /** @constant {string[]} MODE_LABELS - Human-readable labels indexed by mode value */
 const MODE_LABELS = ['OFF', 'SPARSE', 'BALANCED', 'DENSE'];
 
-/** @constant {Object<string,string>} LEGACY_MODE_ALIAS - Maps deprecated mode names to current labels */
-const LEGACY_MODE_ALIAS = {
-  SURVEY: 'SPARSE',
-  GOD: 'DENSE',
-  PANOPTIC: 'DENSE',
-  NORMAL: 'BALANCED',
-  ON: 'DENSE',
-};
-
 /**
  * @constant {Object<string, {line: string, label: string, labelBg: string, glow: string, blend: string, filter: string, scanline: number}>}
  * THEME_MAP - Visual theme presets controlling box stroke color, label styling,
@@ -119,6 +111,17 @@ const BRACKET_ALPHA_STEPS = 4;
 const ECHO_ALPHA_STEPS = 8;
 /** Stable per-layer candidate safety cap; independent of density and camera bearing. */
 const LAYER_CANDIDATE_CAP = 2600;
+/**
+ * Layers asked for every contact they draw, never a sample. Their feeds run to
+ * tens of thousands worldwide (vessels up to 50,000), and a layer samples its
+ * whole list before looking at what is in view, so under the cap only one
+ * contact in many on screen got a bracket, and rarely the selected one.
+ */
+const UNCAPPED_CANDIDATE_LAYERS = new Set([
+  'flights',
+  'military',
+  'ais-live-vessels',
+]);
 const LAYER_WEIGHTS = Object.freeze({
   military: 1.4,
   traffic: 1.15,
@@ -139,30 +142,14 @@ const BILL_NEAR_SCALE = 3.0;
 const BILL_FAR = 8000000;
 const BILL_FAR_SCALE = 0.5;
 /**
- * Query-string gate for the detection mode banner, mirroring `trafficDebug` in
- * `traffic.js` — the app's existing convention for a developer-only affordance.
- *
- * The banner ("DENSE VIS:15 SRC:1036 DENS:100% ELASTIC 0.4ms") is engine
- * telemetry, but it painted for every user: CRT/NVG/FLIR auto-enable detection,
- * so an orange debug readout was the first thing a visitor saw, colliding with
- * the cockpit callsign block. It is kept — the same numbers also ship
- * programmatically via `getDetectionDiagnostics()` — but now defaults OFF and
- * paints only under `?detectDebug=1`.
- *
- * Deliberately NOT also gated on `import.meta.env.DEV`, unlike `trafficDebug`:
- * that gate exists there so Vite can strip per-road timing instrumentation from
- * production builds. This banner installs no machinery, and being able to read
- * detection telemetry against a production build is the point of keeping it.
- *
+ * Whether `?detectDebug=1` enables the detection mode banner. This developer telemetry
+ * defaults off and works in production builds. The same numbers are always available
+ * through `getDetectionDiagnostics()`.
  * @param {string} search A `location.search` string.
  * @returns {boolean}
  */
 export function detectionDebugRequested(search) {
-  try {
-    return new URLSearchParams(String(search ?? '')).get('detectDebug') === '1';
-  } catch {
-    return false;
-  }
+  return new URLSearchParams(String(search ?? '')).get('detectDebug') === '1';
 }
 
 /** Resolved once per `initDetection` — never re-read per frame. */
@@ -176,14 +163,8 @@ const FADE_MS = DETECTION_ENABLE_FADE_MS;
 const GLOW_PX = DETECTION_STYLE.glowPx;
 
 /**
- * The clock the render-demand model runs on: monotonic, and the SAME source the
- * world-overlay host samples once per frame into `frame.timestamp`.
- *
- * Detection used to mix this with `Date.now()`, which meant the paint and the
- * "do I need another frame" question could land on different milliseconds inside
- * a single frame and disagree about whether an animation had finished. Every
- * timestamp that feeds a fade — this module's and the label arbiter's — now
- * comes from here or from `frame.timestamp`, which is the same clock.
+ * The monotonic clock the world-overlay host samples into `frame.timestamp`. Every
+ * timestamp that feeds a fade comes from here or from that frame sample.
  * @returns {number}
  */
 function _nowMs() {
@@ -195,7 +176,7 @@ function _nowMs() {
  * @param {Array<{selected?: boolean}>} renderEntries - Arbiter render rows.
  * @returns {number} Number of rendered rows no longer selected.
  */
-export function countFadingRenderEntries(renderEntries) {
+function countFadingRenderEntries(renderEntries) {
   let count = 0;
   for (let i = 0; i < renderEntries.length; i++) {
     if (!renderEntries[i].selected) count++;
@@ -208,8 +189,6 @@ export function countFadingRenderEntries(renderEntries) {
 
 /** @type {number} Current mode index into MODE_LABELS */
 let _mode = MODE_OFF;
-/** @type {HTMLCanvasElement|null} Shared host canvas used for QA diagnostics. */
-let _hostCanvas = null;
 /** @type {HTMLCanvasElement|null} Host-owned scene-blend isolation surface. */
 let _hostSurface = null;
 /** @type {CanvasRenderingContext2D|null} Current host-owned paint target. */
@@ -222,6 +201,12 @@ let _frameCount = 0;
 let _lastRenderMs = 0;
 let _lastPaintMs = 0;
 let _lastSolveMs = 0;
+/** What `_drawOverlay` returns when it paints nothing. */
+const NO_PAINT_RESULT = Object.freeze({
+  solveMs: 0,
+  animatingCount: 0,
+  solvePending: false,
+});
 let _throttleSkipCount = 0;
 let _lastCyberSonarPaintAt = Number.NEGATIVE_INFINITY;
 let _cyberSonarRenderTimer = null;
@@ -257,8 +242,6 @@ let _platePaint = DETECTION_THEME_MAP._default.calloutPlate;
 let _platePaintSpace = DETECTION_THEME_MAP._default.calloutPlateSpace;
 /** @type {Object} Active theme palette from THEME_MAP */
 let _theme = THEME_MAP._default;
-/** @type {string} Name of the active theme */
-let _themeName = 'normal';
 /** @type {number} Canonical density stop (0, 25, 50, 75, or 100). */
 let _densityPct = 50;
 /** @type {'ELASTIC'|'WEIGHTED'} Active layer-capacity splitter. */
@@ -311,6 +294,20 @@ function _useOcclusionProbe(viewer) {
  * place just because its contact has since left the view.
  */
 const _surfaceSuppressedKeys = new Set();
+/** The paint's candidates, refilled by `_collectDetectableObjects`. */
+const _collected = [];
+/** What each paint asks the layers for, kept rather than made per layer. */
+const _cappedQuery = { mode: '', maxCount: LAYER_CANDIDATE_CAP, seed: 0 };
+const _uncappedQuery = {
+  mode: '',
+  maxCount: Number.POSITIVE_INFINITY,
+  seed: 0,
+};
+/** Per-paint containers, emptied and refilled rather than made per paint. */
+const _selectedIdentities = new Map();
+const _renderIdentities = new Map();
+const _candidateMap = new Map();
+const _renderEntries = [];
 let _surfaceDepthFallbackReported = false;
 let _lastLabelSolveAt = 0;
 let _labelSolveDirty = true;
@@ -389,6 +386,20 @@ export function initDetection(viewer, layers, onModeChange) {
   console.log('[Detection] Initialized');
 }
 
+/**
+ * Empty the containers kept between paints. They hold the last paint's
+ * contacts (the layers' own objects and the candidates made from them), so
+ * whenever no paint will refill them — detection off, torn down, or a paint
+ * that found nothing — they are emptied rather than keeping those alive.
+ */
+function _releaseKeptPaintState() {
+  _collected.length = 0;
+  _candidateMap.clear();
+  _renderEntries.length = 0;
+  _selectedIdentities.clear();
+  _renderIdentities.clear();
+}
+
 /** Release the host lane and all retained detection runtime state. */
 export function destroyDetection() {
   _clearCyberSonarRenderTimer();
@@ -410,7 +421,6 @@ export function destroyDetection() {
   _calloutCount = 0;
   _layers = [];
   _onModeChange = null;
-  _hostCanvas = null;
   _hostSurface = null;
   _ctx = null;
   _mode = MODE_OFF;
@@ -419,6 +429,7 @@ export function destroyDetection() {
   _labelArbiter.clear();
   _surfaceOcclusion.clear();
   _surfaceSuppressedKeys.clear();
+  _releaseKeptPaintState();
   _useOcclusionProbe(null);
   _lastLabelSolveAt = 0;
   _labelSolveDirty = true;
@@ -483,8 +494,7 @@ export function cycleMode() {
  * @param {string} modeLabel - Mode name (e.g. 'SPARSE', 'PANOPTIC', 'OFF', or legacy 'SURVEY'/'GOD').
  */
 export function setMode(modeLabel) {
-  if (!modeLabel) return;
-  const target = _normalizeModeLabel(modeLabel);
+  const target = normalizeProfile(modeLabel);
   if (!target) return;
   if (target === 'OFF') {
     if (_mode !== MODE_OFF) _lastNonOffMode = _mode;
@@ -539,14 +549,6 @@ function _setLanesActive(active) {
   _hostLane?.setActive(next);
   _calloutLane?.setActive(next);
   if (!next) _calloutCount = 0;
-}
-
-/**
- * Checks whether overlay rendering is currently suspended.
- * @returns {boolean} True if suspended.
- */
-export function isDetectionSuspended() {
-  return _suspended;
 }
 
 /**
@@ -634,52 +636,13 @@ export function getDetectionDiagnostics() {
   return result;
 }
 
-function _publishDiagnostics() {
-  if (!_hostCanvas?.dataset || !_lastDiagnostics) return;
-  const dataset = _hostCanvas.dataset;
-  dataset.profile = _lastDiagnostics.profile || 'OFF';
-  dataset.densityPct = String(_lastDiagnostics.densityPct ?? _densityPct);
-  dataset.allocationStrategy =
-    _lastDiagnostics.allocationStrategy || _allocationStrategy;
-  dataset.solveRevision = String(_lastDiagnostics.solveRevision ?? 0);
-  dataset.collectiveLabelBudget = String(
-    _lastDiagnostics.collectiveLabelBudget ?? 0,
-  );
-  dataset.labelsByLayer = JSON.stringify(_lastDiagnostics.labelsByLayer || {});
-  dataset.entitlementByLayer = JSON.stringify(
-    _lastDiagnostics.entitlementByLayer || {},
-  );
-  dataset.labeledKeys = JSON.stringify(_lastDiagnostics.labeledKeys || []);
-  dataset.labelAlphaByKey = JSON.stringify(
-    _lastDiagnostics.labelAlphaByKey || {},
-  );
-  dataset.bracketOpacityCounts = JSON.stringify(
-    _lastDiagnostics.bracketOpacityCounts || {},
-  );
-  dataset.keyholeRadius = String(_lastDiagnostics.keyholeRadius ?? 0);
-  dataset.keyholeFeatherPx = String(_lastDiagnostics.keyholeFeatherPx ?? 0);
-  dataset.demandByLayer = JSON.stringify(_lastDiagnostics.demandByLayer || {});
-  dataset.cohortByLayer = JSON.stringify(_lastDiagnostics.cohortByLayer || {});
-  dataset.placementBuildCount = String(
-    _lastDiagnostics.placementBuildCount ?? 0,
-  );
-  dataset.observationCount = String(_lastDiagnostics.observationCount ?? 0);
-  dataset.selectedCount = String(_lastDiagnostics.selectedCount ?? 0);
-  dataset.fadingCount = String(_lastDiagnostics.fadingCount ?? 0);
-  dataset.paintMs = String(_lastDiagnostics.paintMs ?? 0);
-  dataset.solveMs = String(_lastDiagnostics.solveMs ?? 0);
-  dataset.frameTotalMs = String(_lastDiagnostics.frameTotalMs ?? 0);
-  dataset.throttleSkipCount = String(_lastDiagnostics.throttleSkipCount ?? 0);
-}
-
 /**
  * Switches the visual theme for detection's host paint lane.
  * @param {string} styleName - Theme key from THEME_MAP (e.g. 'retro', 'surveillance', 'thermal').
  *   Falls back to '_default' for unrecognized names.
  */
 export function setDetectionStyle(styleName) {
-  _themeName = styleName || 'normal';
-  _theme = THEME_MAP[_themeName] || THEME_MAP._default;
+  _theme = THEME_MAP[styleName || 'normal'] || THEME_MAP._default;
   // Resolve the plate fills once per style change. The callout painter reads
   // these strings directly, so the hot path never builds a colour.
   _platePaint = _theme.calloutPlate || THEME_MAP._default.calloutPlate;
@@ -710,33 +673,6 @@ function _syncSurfaceVisibility() {
 }
 
 /**
- * Returns the active theme's key colors so other overlays (e.g. the tracked-target
- * readout) can match the current visual mode (cyan/green/amber/white-hot).
- * @returns {{label: string, line: string, dim: string, glow: string, labelBg: string}}
- */
-export function getDetectionTheme() {
-  return {
-    label: _theme.label,
-    line: _theme.line,
-    dim: _theme.dim || _theme.label,
-    glow: _theme.glow,
-    labelBg: _theme.labelBg,
-  };
-}
-
-/**
- * Normalizes a mode label string, resolving legacy aliases to current names.
- * @param {string} label - Raw mode label (case-insensitive).
- * @returns {string|null} Canonical mode label or null if unrecognized.
- */
-function _normalizeModeLabel(label) {
-  const upper = String(label).toUpperCase();
-  if (LEGACY_MODE_ALIAS[upper]) return LEGACY_MODE_ALIAS[upper];
-  if (MODE_LABELS.includes(upper)) return upper;
-  return null;
-}
-
-/**
  * Applies the current mode to the registered host lane.
  */
 function _applyModeState() {
@@ -747,6 +683,7 @@ function _applyModeState() {
     _labelArbiter.clear();
     _surfaceOcclusion.clear();
     _surfaceSuppressedKeys.clear();
+    _releaseKeptPaintState();
     _occlusionProbe.reset();
     _lastLabelSolveAt = 0;
     _labelSolveDirty = true;
@@ -786,22 +723,20 @@ function _shouldPaintDetectionLane(frame) {
     _clearCyberSonarRenderTimer();
     _lastCyberSonarPaintAt = Number.NEGATIVE_INFINITY;
   }
-  // The skip and the follow-up request come from ONE decision, so the valve
-  // cannot drop a frame without handing its request forward — see
-  // `detectionPaintSkipDecision`. (Skipping is a deferral, never a cancellation:
-  // without a render hold, the frame this declines may be the only one anybody
-  // asked for.)
-  const decision = detectionPaintSkipDecision({
-    layoutChanged,
-    lastPaintMs: _lastPaintMs,
-    frameCount: _frameCount,
-  });
-  if (decision.skip) {
+  // A skip is a deferral, never a cancellation: without a render hold, the
+  // frame this declines may be the only one anybody asked for, so every skip
+  // requests a follow-up.
+  if (
+    shouldSkipDetectionPaint({
+      layoutChanged,
+      lastPaintMs: _lastPaintMs,
+      frameCount: _frameCount,
+    })
+  ) {
     _throttleSkipCount++;
     if (_lastDiagnostics)
       _lastDiagnostics.throttleSkipCount = _throttleSkipCount;
-    if (decision.requestFollowUp)
-      governorRequestRender('detection-paint-skipped');
+    governorRequestRender('detection-paint-skipped');
     return false;
   }
   return true;
@@ -811,7 +746,6 @@ function _shouldPaintDetectionLane(frame) {
 function _paintDetectionLane(frame) {
   if (_mode === MODE_OFF || _suspended) return;
   _ctx = frame.ctx;
-  _hostCanvas = frame.canvas;
   if (_hostSurface !== frame.surface) {
     _hostSurface = frame.surface;
     _applySurfaceTheme();
@@ -822,15 +756,9 @@ function _paintDetectionLane(frame) {
     _labelSolveDirty = true;
   }
   const start = performance.now();
-  const result = _drawOverlay(frame) || {
-    didSolve: false,
-    solveMs: 0,
-    fadingCount: 0,
-    animatingCount: 0,
-    solvePending: false,
-  };
+  const result = _drawOverlay(frame);
   _lastRenderMs = performance.now() - start;
-  _lastSolveMs = result.solveMs || 0;
+  _lastSolveMs = result.solveMs;
   _lastPaintMs = Math.max(0, _lastRenderMs - _lastSolveMs);
   const nowMs = Number.isFinite(frame.timestamp) ? frame.timestamp : _nowMs();
   if (isCyberSonarActive() && _lastDiagnostics?.visibleCount > 0) {
@@ -846,24 +774,18 @@ function _paintDetectionLane(frame) {
     _lastDiagnostics.solveMs = _lastSolveMs;
     _lastDiagnostics.throttleSkipCount = _throttleSkipCount;
   }
-  if (result.didSolve) _publishDiagnostics();
-  // Detection holds nothing, so a time-based animation has to ask for its own
-  // next frame. This chain is self-terminating BY CONSTRUCTION — every animation
-  // it covers ends (the enable fade closes, labels finish fading out) — which is
-  // exactly what makes it safe where the old blanket hold was not. On a parked
-  // scene with nothing animating it asks for nothing, and the governor stays
-  // idle. See `detectionRenderDemand.js`.
+  // Detection holds no continuous render. Each bounded animation requests its own next
+  // frame until it ends (see `detectionRenderDemand.js`).
   if (
     detectionNeedsFollowUpFrame({
       active: _mode !== MODE_OFF && !_suspended,
-      // The frame's OWN timestamp, not a fresh sample — re-reading the clock here
-      // is what dropped the terminal frame of a fade (paint at 219 ms, policy at
-      // 220 ms, and the settled alpha never painted).
+      // frame.timestamp, not a fresh clock read: a later sample ends demand
+      // before the final alpha paints.
       nowMs,
       enabledAtMs: _enableTime,
       fadeMs: FADE_MS,
-      animatingLabelCount: result.animatingCount || 0,
-      solvePending: result.solvePending === true,
+      animatingLabelCount: result.animatingCount,
+      solvePending: result.solvePending,
     })
   ) {
     governorRequestRender('detection-animation');
@@ -879,23 +801,26 @@ function _paintDetectionLane(frame) {
  */
 function _collectDetectableObjects() {
   const label = MODE_LABELS[_mode];
-  const objects = [];
+  // One array and one options object per cap, refilled on every paint: the
+  // layers hand back their own kept objects, so a paint's collection makes no
+  // garbage of its own.
+  const objects = _collected;
+  objects.length = 0;
+  _cappedQuery.mode = label;
+  _uncappedQuery.mode = label;
 
   for (let i = 0; i < _layers.length; i++) {
     const layer = _layers[i];
     if (typeof layer.getDetectableObjects !== 'function') continue;
     try {
-      const maxCount = ['flights', 'military'].includes(layer.id)
-        ? Number.POSITIVE_INFINITY
-        : LAYER_CANDIDATE_CAP;
-      const items = layer.getDetectableObjects({
-        mode: label,
-        maxCount,
-        seed: 0,
-      });
+      const items = layer.getDetectableObjects(
+        UNCAPPED_CANDIDATE_LAYERS.has(layer.id) ? _uncappedQuery : _cappedQuery,
+      );
       if (items && items.length > 0) {
-        for (const item of items) {
-          item._layerId = layer.id;
+        const layerId = layer.id;
+        for (let j = 0; j < items.length; j++) {
+          const item = items[j];
+          item._layerId = layerId;
           objects.push(item);
         }
       }
@@ -908,18 +833,9 @@ function _collectDetectableObjects() {
 }
 
 /**
- * Draws a CRT-style scanline overlay across the entire canvas.
- *
- * The scroll offset comes from the CLOCK, not from `_frameCount`. Those look
- * identical while the scene is rendering — `SCANLINE_STEP_MS` is one 60 fps
- * frame — but they differ in what they DEMAND. A frame counter only advances if
- * something keeps rendering, so tying decorative texture to it meant detection
- * had to hold the scene in continuous mode forever to keep its own shimmer
- * alive. Off the clock, the pattern scrolls whenever the scene is rendering for
- * any real reason and simply rests on a parked view. The lines are always
- * painted; only the shimmer pauses.
- *
- * Opacity is controlled by the theme's scanline property.
+ * Draws CRT-style scanlines across the canvas at the theme's `scanline` opacity. The
+ * scroll offset follows the frame clock (`scanlineOffsetPx`), so the pattern rests on a
+ * parked scene without holding the render loop.
  * @param {number} width - Canvas width in pixels.
  * @param {number} height - Canvas height in pixels.
  * @param {number} nowMs - Wall-clock time of this frame.
@@ -934,11 +850,6 @@ function _drawScanlines(width, height, nowMs) {
   }
   _ctx.restore();
 }
-
-// Corner-bracket geometry (appendCornerBracket) and label composition
-// (composeLabel) now live in detectionDraw.js. _drawOverlay batches brackets by
-// tier color + radial-opacity band and draws labels as one background fill plus
-// two text passes, avoiding per-object strokes while preserving keyhole fading.
 
 /**
  * Draws the top-left status banner showing the current mode, visible/source counts,
@@ -1230,6 +1141,20 @@ function _eyeHeight(frame) {
   return Number.isFinite(height) ? height : undefined;
 }
 
+/**
+ * Give a layer's object its cohort hash, kept on it while its identity holds:
+ * hashing builds strings, and this runs per contact on every solve. Out of
+ * `_drawOverlay`'s own body so the per-contact paint loop stays as small as
+ * the optimizer inlines it.
+ */
+function _stampCohortHash(obj, layerId, sourceId) {
+  if (obj._cohortHashLayer === layerId && obj._cohortHashSource === sourceId)
+    return;
+  obj._cohortHash = stableIdentityHash(layerId, sourceId);
+  obj._cohortHashLayer = layerId;
+  obj._cohortHashSource = sourceId;
+}
+
 /** Materialize one bounded rich-callout candidate for the existing arbiter. */
 function _materializeCandidate(
   obj,
@@ -1256,14 +1181,13 @@ function _materializeCandidate(
   if (placements.length === 0) return null;
   let centerDistance = Number.POSITIVE_INFINITY;
   let keyholeAlpha = 0;
-  for (const placement of placements) {
-    centerDistance = Math.min(
-      centerDistance,
-      Math.hypot(
-        placement.centerX - keyhole.centerX,
-        placement.centerY - keyhole.centerY,
-      ),
-    );
+  for (let i = 0; i < placements.length; i++) {
+    const placement = placements[i];
+    // Not `Math.hypot`: it is variadic and allocates per call, and screen
+    // offsets never approach the overflow range it guards.
+    const dx = placement.centerX - keyhole.centerX;
+    const dy = placement.centerY - keyhole.centerY;
+    centerDistance = Math.min(centerDistance, Math.sqrt(dx * dx + dy * dy));
     keyholeAlpha = Math.max(keyholeAlpha, placement.keyholeAlpha);
   }
   const layerId = obj._layerId || 'unknown';
@@ -1304,13 +1228,7 @@ function _drawOverlay(frame) {
   _transitBracketPaths.clear();
   const { width, height } = frame;
   if (!_ctx || width <= 0 || height <= 0) {
-    return {
-      didSolve: false,
-      solveMs: 0,
-      fadingCount: 0,
-      animatingCount: 0,
-      solvePending: false,
-    };
+    return NO_PAINT_RESULT;
   }
 
   // ONE timestamp per frame, monotonic, shared with the demand policy below and
@@ -1325,27 +1243,26 @@ function _drawOverlay(frame) {
     _labelSolveDirty || now - _lastLabelSolveAt >= LABEL_SOLVE_INTERVAL_MS;
   const calloutOcclusionRects = frame.uiRects;
   const selectedIdentities = shouldSolve
-    ? _labelArbiter.liveIdentities({ includeFading: false, now })
+    ? _labelArbiter.liveIdentities(
+        { includeFading: false, now },
+        _selectedIdentities,
+      )
     : null;
-  const renderIdentities = _labelArbiter.liveIdentities({
-    includeFading: true,
-    now,
-  });
+  const renderIdentities = _labelArbiter.liveIdentities(
+    { includeFading: true, now },
+    _renderIdentities,
+  );
   const objects = _collectDetectableObjects();
   const sampledCount = objects.length;
   if (objects.length === 0) {
-    // No detectable objects (e.g. DETECT on with no data layers enabled). Still
-    // paint so the overlay reads "armed, nothing in view" instead of a dead blank
-    // canvas (H3 silent-failure theme). The scanlines and focus ring carry that
-    // signal for everyone; the mode banner adds counts only under ?detectDebug=1.
-    // The frame is already cleared above.
+    // With nothing detectable, paint the scanlines and focus ring to show the overlay is
+    // armed. The mode banner adds counts under ?detectDebug=1.
     //
-    // Drop the replay buffer with it. Every other exit from this function
-    // rebuilds the buffer, but this one returns early — and because the
-    // callout lane repaints the last solve on frames the sensor lane skips,
-    // leaving rows here would strand the final callsigns on screen after the
-    // last data layer is switched off.
+    // Drop the replay buffer with it: the callout lane repaints the last solve on frames
+    // the sensor lane skips. Leftover rows would strand callsigns on screen. Release the
+    // kept containers too.
     _calloutCount = 0;
+    _releaseKeptPaintState();
     _ctx.font = FONT;
     _drawScanlines(width, height, now);
     _drawSparseFocusRing(width, height);
@@ -1382,13 +1299,7 @@ function _drawOverlay(frame) {
     // whole mechanism exists to remove.
     _lastLabelSolveAt = now;
     _labelSolveDirty = false;
-    return {
-      didSolve: false,
-      solveMs: 0,
-      fadingCount: 0,
-      animatingCount: 0,
-      solvePending: false,
-    };
+    return NO_PAINT_RESULT;
   }
 
   // Horizon culling, keyhole geometry, and camera transforms are shared with
@@ -1452,7 +1363,8 @@ function _drawOverlay(frame) {
   const bracketOpacityCounts = { full: 0, partial: 0, hidden: 0 };
   const aircraftBracketSectors = { left: 0, front: 0, right: 0 };
   let protectedVisibleCount = 0;
-  const candidateMap = new Map();
+  const candidateMap = _candidateMap;
+  candidateMap.clear();
   const cohortBuilders = shouldSolve ? new Map() : null;
   const demandByLayer = shouldSolve ? new Map() : null;
   let placementBuildCount = 0;
@@ -1601,7 +1513,7 @@ function _drawOverlay(frame) {
     obj._cohortPriority = _semanticPriority(obj);
     obj._cohortBand =
       admissionAlpha >= 0.999 ? 8 : Math.floor(admissionAlpha * 8);
-    obj._cohortHash = stableIdentityHash(layerId, sourceId);
+    _stampCohortHash(obj, layerId, sourceId);
     obj._candidateScreenX = sx;
     obj._candidateScreenY = sy;
     obj._candidateHalfW = halfW;
@@ -1739,7 +1651,11 @@ function _drawOverlay(frame) {
     _ctx.lineWidth = bracketWidth;
   }
 
-  let renderEntries = _labelArbiter.renderEntries(candidateMap, now);
+  let renderEntries = _labelArbiter.renderEntries(
+    candidateMap,
+    now,
+    _renderEntries,
+  );
   // A callout whose contact has gone behind something goes with it at once:
   // no carry-over to the next solve and no fade painted on the facade.
   if (_surfaceSuppressedKeys.size > 0) {
@@ -1839,11 +1755,5 @@ function _drawOverlay(frame) {
   _drawModeBanner(visibleCount, sampledCount);
   // `_labelSolveDirty` surviving a paint means the solve was owed and did not
   // run — the frame that carried the request cannot be the last one.
-  return {
-    didSolve,
-    solveMs,
-    fadingCount,
-    animatingCount,
-    solvePending: _labelSolveDirty,
-  };
+  return { solveMs, animatingCount, solvePending: _labelSolveDirty };
 }
