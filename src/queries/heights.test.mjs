@@ -275,7 +275,6 @@ test('height queries go through the service', () => {
   // added.
   const KNOWN = new Set([
     'src/layers/alpr/overlay.js',
-    'src/layers/alpr/presentation.js',
     'src/layers/streetLevel/cameraFraming.js',
     'src/layers/streetLevel/view.js',
   ]);

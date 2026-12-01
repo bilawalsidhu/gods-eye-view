@@ -63,11 +63,11 @@ export const MARKER_SCALE_BY_DISTANCE = Object.freeze([
 export const SELECTED_MARKER_ICON_SIZE = 60;
 export const MAX_CANVAS_FRUSTUMS = 64;
 
-/** Metres a floor-placed marker sits above its resolved ground cell. */
+/** Metres a marker sits above its floor cell or the sampled surface. */
 export const MARKER_FLOOR_LIFT_M = 1.5;
 
-/** Depth-sample answers kept by camera id, so a refresh or re-enable samples
- * nothing again. */
+/** Checked depth-sample answers kept by camera id, so a refresh or re-enable
+ * does not sample those cameras again. */
 export const REMEMBERED_SURFACE_ANSWERS = 2048;
 
 /** Accepted rendered-surface window around a floor cell (a cut or an embankment

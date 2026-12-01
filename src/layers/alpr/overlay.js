@@ -25,10 +25,28 @@ import {
   rendererOf,
 } from '../../render/rendererOf.js';
 
+/**
+ * Height under a camera: its terrain, or a depth sample of the drawn surface
+ * (a depth render that compiles shaders on first use and ignores the ALPR
+ * icons). A miss means tiles are still streaming.
+ */
+export function heightUnder(state, record, against) {
+  const query = findQuery(state.viewer);
+  if (!query) return null;
+  const point = { lon: record.longitude, lat: record.latitude };
+  return against === 'terrain'
+    ? query.sampleHeightNow(point, { against: 'terrain' })
+    : query.sampleHeightNow(point, { exclude: [state.markers.icons?.id] });
+}
+
 const nextAnimationFrame = (step) =>
   typeof requestAnimationFrame === 'function'
     ? requestAnimationFrame(step)
     : setTimeout(step, 16);
+
+// A sampling step waits at most this long for a frame: a panel whose host
+// reports it hidden gets no animation frames, but is still drawn.
+const SAMPLING_FALLBACK_MS = 250;
 
 let lanes = 0;
 
@@ -54,9 +72,11 @@ export function createAlprOverlay({
     images = [],
     destroyed = false,
     lastCamera = null,
-    sampling = false;
-  // Depth-sample answers by camera id: they outlive the markers, which go
-  // when a camera leaves the view or the layer is turned off.
+    samplingStep = null,
+    samplingTimer = null;
+  // Checked depth samples by camera id, with the height each placed its
+  // badge at: they outlive the markers, which go when a camera leaves the
+  // view or the layer is turned off.
   const surfaceAnswers = new Map();
   /** Cameras whose anchor sample missed: they wait for the others' turn. */
   const missed = new Set();
@@ -100,6 +120,7 @@ export function createAlprOverlay({
       marker.canvasPosition = null;
       marker.wedge = null;
       marker.displayPosition = null;
+      marker.sampledBeforeFloor = null;
       nativeVisible(carrier, true);
     }
     markers.flush();
@@ -108,31 +129,16 @@ export function createAlprOverlay({
     requestPaint();
   }
 
-  function rememberSurface(record, height, checked) {
+  function rememberSurface(record, sample, height) {
     surfaceAnswers.delete(record.id);
     surfaceAnswers.set(record.id, {
       latitude: record.latitude,
       longitude: record.longitude,
+      sample,
       height,
-      checked,
     });
     if (surfaceAnswers.size > REMEMBERED_SURFACE_ANSWERS)
       surfaceAnswers.delete(surfaceAnswers.keys().next().value);
-  }
-
-  /**
-   * Height under a camera now: its terrain, or a depth sample of the drawn
-   * surface, which renders depth (and compiles shaders on first use). A miss
-   * is tiles still streaming. The markers are no ground: a sample sees
-   * through them.
-   */
-  function heightAt(record, against) {
-    const query = findQuery(state.viewer);
-    if (!query) return null;
-    const point = { lon: record.longitude, lat: record.latitude };
-    return against === 'terrain'
-      ? query.sampleHeightNow(point, { against: 'terrain' })
-      : query.sampleHeightNow(point, { exclude: [markers.icons?.id] });
   }
 
   function canReadSurface() {
@@ -143,37 +149,35 @@ export function createAlprOverlay({
 
   /** A cached, remembered, floor or terrain anchor (no depth sample), or null. */
   function anchorFor(record, carrier) {
-    const cached = alprMarkers.read(carrier)?.canvasPosition;
-    if (cached) return cached;
+    const marker = alprMarkers.read(carrier);
+    const cached = marker?.canvasPosition;
+    if (cached && marker.sampledBeforeFloor == null) return cached;
     const floor = floorHeightAt(record.latitude, record.longitude);
+    // A sample checked before the floor resolved meets its window once it does.
+    if (cached)
+      return floor === null
+        ? cached
+        : placeChecked(record, carrier, marker.sampledBeforeFloor, floor)
+            .canvasPosition;
     const answer = surfaceAnswers.get(record.id);
     if (
       answer?.latitude === record.latitude &&
       answer.longitude === record.longitude
-    ) {
-      surfaceAnswers.delete(record.id);
-      // An unchecked answer stands in only until the floor resolves, a
-      // checked one only within the floor window.
-      if (
-        answer.checked
-          ? withinFloorWindow(answer.height - MARKER_FLOOR_LIFT_M, record)
-          : floor === null
-      ) {
-        surfaceAnswers.set(record.id, answer);
-        setAnchor(record, carrier, answer.height);
-        const marker = alprMarkers.write(carrier);
-        if (answer.checked) marker.surfaceCheckedFor = marker.canvasPosition;
-        return marker.canvasPosition;
-      }
-    }
+    )
+      return placeChecked(record, carrier, answer.sample, floor, answer.height)
+        .canvasPosition;
     // A floor-placed marker anchors where its native badge sits. A marker
     // still waiting for its floor reads the globe's terrain while the globe
     // is drawn (hidden under photoreal tiles, its height is not what shows),
     // or waits for a depth sample in sampleAnchors().
-    const height = floor ?? (globeShown() ? heightAt(record, 'terrain') : null);
-    if (!validAlprGroundHeight(height)) return null;
-    setAnchor(record, carrier, height);
-    return alprMarkers.read(carrier)?.canvasPosition;
+    let height = floor;
+    if (height === null && globeShown()) {
+      const terrain = heightUnder(state, record, 'terrain');
+      if (validAlprGroundHeight(terrain))
+        height = terrain + MARKER_FLOOR_LIFT_M;
+    }
+    if (height === null) return null;
+    return setAnchor(record, carrier, height).canvasPosition;
   }
 
   /**
@@ -190,7 +194,7 @@ export function createAlprOverlay({
     return findGlobe(state.viewer)?.isGlobeVisible?.();
   }
 
-  /** Whether the globe surface is drawn; true where the renderer cannot say. */
+  /** Whether the globe surface is drawn; true where the globe port cannot say. */
   function globeShown() {
     return globeVisible() !== false;
   }
@@ -209,19 +213,17 @@ export function createAlprOverlay({
   }
 
   /**
-   * Whether a surface height is within the floor window; any height is
-   * while the floor is unknown.
+   * Use the sampled surface within the floor window, or while the floor is
+   * unknown. A roof or streaming tile outside the window puts the badge on
+   * its floor.
    */
-  function withinFloorWindow(surface, record) {
-    const floor = services.groundFloor.cachedGroundFloor(
-      record.latitude,
-      record.longitude,
-    );
-    return (
-      !validAlprGroundHeight(floor) ||
-      (surface >= floor - SURFACE_BELOW_FLOOR_M &&
-        surface <= floor + SURFACE_ABOVE_FLOOR_M)
-    );
+  function sampledHeight(sample, floor) {
+    const height = sample + MARKER_FLOOR_LIFT_M;
+    return floor === null ||
+      (height >= floor - SURFACE_BELOW_FLOOR_M &&
+        height <= floor + SURFACE_ABOVE_FLOOR_M)
+      ? height
+      : floor;
   }
 
   function setAnchor(record, carrier, height) {
@@ -232,7 +234,23 @@ export function createAlprOverlay({
       height,
     );
     marker.wedge = directionWedgePositions(record, height, floorHeightAt);
+    // An anchor that is not a checked depth sample drops the earlier one.
+    marker.sampledBeforeFloor = null;
     if (marker.canvasOwned) markers.changed(carrier);
+    return marker;
+  }
+
+  /**
+   * Anchor a camera on its checked depth sample: within the window of a
+   * known floor, else at `height`, until the floor resolves.
+   */
+  function placeChecked(record, carrier, sample, floor, height) {
+    const placed = floor === null ? height : sampledHeight(sample, floor);
+    const marker = setAnchor(record, carrier, placed);
+    marker.surfaceCheckedFor = marker.canvasPosition;
+    marker.sampledBeforeFloor = floor === null ? sample : null;
+    rememberSurface(record, sample, placed);
+    return marker;
   }
 
   /** Whether the visible photoreal tiles (or globe) have finished streaming. */
@@ -245,19 +263,12 @@ export function createAlprOverlay({
   }
 
   /**
-   * Sample the rendered surface for the overlay cameras, outside the paint.
-   *
-   * A camera with no floor yet gets its anchor from a depth sample. An
-   * anchored one is checked against the surface once: floors come from
-   * ~111 m cells, so on a slope a badge could float or sink by tens of
-   * metres. Checks run only while the camera is still and tiles have
-   * settled, and a sample far outside the floor window (a roof or a
-   * streaming tile) puts the badge on its floor. Each frame takes one
-   * sample, so no frame carries the whole cohort; a camera whose sample
-   * missed waits until the others have had theirs.
+   * Depth-sample or check overlay anchors outside the paint, one sample per
+   * frame. Floors come from ~111 m cells, so each anchor is checked once
+   * against the surface in a still, settled view. Cameras with no anchor go
+   * first; one whose sample missed waits for the others.
    */
   function sampleAnchors() {
-    sampling = false;
     if (destroyed || !state.enabled) return;
     const pose = cameraOf(state.viewer).pose();
     const still =
@@ -268,6 +279,7 @@ export function createAlprOverlay({
       position: { ...pose.position },
       direction: { ...pose.direction },
     };
+    const checkable = still && surfaceSettled();
     const canSample = canReadSurface();
     const depth = depthSampled();
     let sampled = false,
@@ -283,10 +295,18 @@ export function createAlprOverlay({
       else if (!depth || sampled || missed.has(record.id)) pending = true;
       else {
         sampled = true;
-        const sample = heightAt(record);
+        const sample = heightUnder(state, record);
         if (validAlprGroundHeight(sample)) {
-          setAnchor(record, carrier, sample);
-          rememberSurface(record, sample, false);
+          // Taken in a still, settled view, the sample is its own check.
+          if (checkable)
+            placeChecked(
+              record,
+              carrier,
+              sample,
+              null,
+              sample + MARKER_FLOOR_LIFT_M,
+            );
+          else setAnchor(record, carrier, sample + MARKER_FLOOR_LIFT_M);
           moved = progressed = true;
         } else {
           missed.add(record.id);
@@ -300,35 +320,55 @@ export function createAlprOverlay({
       const anchor = marker?.canvasPosition;
       if (!anchor || !canSample || marker.surfaceCheckedFor === anchor)
         continue;
-      if (sampled || !still || !surfaceSettled()) {
+      if (sampled || !checkable) {
         pending = true;
         continue;
       }
       sampled = progressed = true;
-      let sample = depth ? heightAt(record) : null;
+      let sample = depth ? heightUnder(state, record) : null;
       const fromDepth = validAlprGroundHeight(sample);
-      if (!fromDepth && globeShown()) sample = heightAt(record, 'terrain');
-      let height = toLonLatH(anchor)?.height;
-      const target = !validAlprGroundHeight(sample)
-        ? height
-        : withinFloorWindow(sample, record)
-          ? sample + MARKER_FLOOR_LIFT_M
-          : floorHeightAt(record.latitude, record.longitude);
-      if (Math.abs(target - height) > 1) {
-        height = target;
-        setAnchor(record, carrier, height);
+      if (!fromDepth && globeShown())
+        sample = heightUnder(state, record, 'terrain');
+      const height = toLonLatH(anchor)?.height;
+      const floor = floorHeightAt(record.latitude, record.longitude);
+      const target = validAlprGroundHeight(sample)
+        ? sampledHeight(sample, floor)
+        : height;
+      const placed = Math.abs(target - height) > 1 ? target : height;
+      if (placed !== height) {
+        setAnchor(record, carrier, placed);
         moved = true;
+      } else {
+        // Corner floor cells may have resolved since the anchor was set.
+        const wedge = directionWedgePositions(record, height, floorHeightAt);
+        if (
+          wedge &&
+          !(
+            marker.wedge &&
+            near(wedge[1], marker.wedge[1], 0.01) &&
+            near(wedge[2], marker.wedge[2], 0.01)
+          )
+        ) {
+          marker.wedge = wedge;
+          moved = true;
+        }
       }
       // setAnchor rewrote the same record, so this is the new anchor.
       marker.surfaceCheckedFor = marker.canvasPosition;
       // Only depth answers are kept: a drawn globe's terrain is read again,
       // as finer tiles load. One that did not answer is asked after a rebuild.
-      if (fromDepth) rememberSurface(record, height, true);
+      if (fromDepth) {
+        marker.sampledBeforeFloor = floor === null ? sample : null;
+        rememberSurface(record, sample, placed);
+      }
       if (carrier.id === state.selectedId)
         marker.displayPosition = marker.canvasPosition;
     }
-    // Every waiting camera has had its turn: those that missed go again.
-    if (!sampled) missed.clear();
+    // No sample this frame: the cameras that missed go again on the next one.
+    if (!sampled && missed.size) {
+      missed.clear();
+      progressed = true;
+    }
     if (moved) requestPaint();
     if (!pending) return;
     // The next sample on the next frame; when nothing could be sampled
@@ -343,9 +383,18 @@ export function createAlprOverlay({
   }
 
   function scheduleSampling() {
-    if (sampling) return;
-    sampling = true;
-    requestFrame(sampleAnchors);
+    if (samplingStep) return;
+    // The frame or the fallback timer, whichever comes first, runs it once.
+    const step = () => {
+      if (samplingStep !== step) return;
+      samplingStep = null;
+      clearTimeout(samplingTimer);
+      samplingTimer = null;
+      sampleAnchors();
+    };
+    samplingStep = step;
+    requestFrame(step);
+    samplingTimer = setTimeout(step, SAMPLING_FALLBACK_MS);
   }
 
   function paint({ ctx, width, height, keyhole, occluder }) {
@@ -449,7 +498,7 @@ export function createAlprOverlay({
       hits.push({ id: record.id, x: origin.x, y: origin.y, radius: size / 2 });
     }
     markers.flush();
-    // Unfound or unchecked anchors are sampled after the paint, never in it.
+    // Depth samples and surface checks run after the paint, never in it.
     if (waiting && !retryTimer) scheduleSampling();
   }
 
@@ -532,6 +581,9 @@ export function createAlprOverlay({
     clear() {
       clearTimeout(retryTimer);
       retryTimer = null;
+      clearTimeout(samplingTimer);
+      samplingTimer = null;
+      samplingStep = null;
       for (const record of records) nativeVisible(markers.get(record.id), true);
       markers.flush();
       records = [];

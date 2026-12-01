@@ -19,7 +19,11 @@ import {
 } from '../../render/rendererOf.js';
 import { MAX_CANVAS_FRUSTUMS, REMEMBERED_SURFACE_ANSWERS } from './policy.js';
 
-function harness(t, count = 2, { floor = null } = {}) {
+/** An unbound-port factory that serves `port` for `viewer` only. */
+const only = (viewer, port) => (host) =>
+  host === viewer ? { port, dispose() {} } : null;
+
+function harness(t, count = 2, { floor = null, bound = true } = {}) {
   const previousImage = globalThis.Image;
   const project = Cesium.SceneTransforms.worldToWindowCoordinates;
   globalThis.Image = class {
@@ -60,6 +64,12 @@ function harness(t, count = 2, { floor = null } = {}) {
     },
   };
   const ports = bindFakeCesiumScene(state.viewer, { draw: drawPort });
+  if (!bound) {
+    // The unbound factories supply this viewer's query and camera ports.
+    ports.unbind();
+    provideUnboundQuery(only(state.viewer, ports.query));
+    provideUnboundCamera(only(state.viewer, ports.camera));
+  }
   let paint,
     mapListener,
     active,
@@ -105,7 +115,11 @@ function harness(t, count = 2, { floor = null } = {}) {
     if (previousImage === undefined) delete globalThis.Image;
     else globalThis.Image = previousImage;
     Cesium.SceneTransforms.worldToWindowCoordinates = project;
-    ports.unbind?.();
+    if (bound) ports.unbind();
+    else {
+      provideUnboundQuery(null);
+      provideUnboundCamera(null);
+    }
   });
   const draw = [];
   const ctx = {
@@ -131,7 +145,6 @@ function harness(t, count = 2, { floor = null } = {}) {
     overlay,
     markers,
     iconSet,
-    ports,
     /** A marker's carrier, and the icon last sent for it. */
     carrier: (id) => markers.get(id),
     icon: (id) => iconSet.items.get(id),
@@ -337,6 +350,17 @@ const anchorHeight = (h, id) =>
     alprMarkers.read(h.carrier(id))?.canvasPosition,
   ).height;
 
+const near = (value, expected) =>
+  value !== null && Math.abs(value - expected) < 0.01;
+
+function assertAnchor(h, id, expected, message) {
+  const height = anchorHeight(h, id);
+  assert.ok(
+    near(height, expected),
+    message ?? `${id} anchored at ${height}, expected ${expected}`,
+  );
+}
+
 /** Run sampling frames until none is queued, waiting out the 250 ms look-again. */
 function settle(t, h, rounds = 400) {
   for (let i = 0; i < rounds; i++) if (!h.frame()) t.mock.timers.tick(250);
@@ -349,10 +373,7 @@ test('a still view replaces floor anchors with the rendered surface, within the 
   const sampled = photoreal(h, (latitude) => (latitude > 30.00005 ? 400 : 172));
   h.overlay.sync(h.records);
   h.paint();
-  assert.ok(
-    Math.abs(anchorHeight(h, 'camera:0') - 151.5) < 0.01,
-    'floor anchor first',
-  );
+  assertAnchor(h, 'camera:0', 151.5, 'floor anchor first');
   assert.equal(h.frame(), true, 'the paint queued a sampling frame');
   assert.equal(
     sampled.length,
@@ -360,14 +381,8 @@ test('a still view replaces floor anchors with the rendered surface, within the 
     'no depth samples while the camera may still be moving',
   );
   settle(t, h);
-  assert.ok(
-    Math.abs(anchorHeight(h, 'camera:0') - 173.5) < 0.01,
-    'rendered surface once still',
-  );
-  assert.ok(
-    Math.abs(anchorHeight(h, 'camera:1') - 151.5) < 0.01,
-    'a rooftop-height sample is rejected',
-  );
+  assertAnchor(h, 'camera:0', 173.5, 'rendered surface once still');
+  assertAnchor(h, 'camera:1', 151.5, 'a rooftop-height sample is rejected');
   assert.equal(sampled.length, 2);
   h.paint();
   settle(t, h);
@@ -388,8 +403,7 @@ test('a paint never samples the surface; frames take one sample each', (t) => {
     assert.equal(h.frame(), true);
     assert.equal(sampled.length, taken, 'one sample per frame');
   }
-  for (const record of h.records)
-    assert.ok(Math.abs(anchorHeight(h, record.id) - 172) < 0.01);
+  for (const record of h.records) assertAnchor(h, record.id, 173.5);
   assert.ok(h.paints > paints, 'a found anchor asks for a paint');
   h.paint();
   assert.ok(h.draw.length > 0, 'anchored cameras paint on the overlay');
@@ -412,9 +426,19 @@ test('a drawn globe is read from its terrain, never depth-sampled', (t) => {
   assert.equal(sampled.length, 0);
   assert.equal(reads, 3);
   // The same anchor the depth sample gave: the surface plus the marker lift.
-  for (const record of h.records)
-    assert.ok(Math.abs(anchorHeight(h, record.id) - 173.5) < 0.01);
+  for (const record of h.records) assertAnchor(h, record.id, 173.5);
 });
+
+/** Turn the layer off, then on again: markers are built afresh. */
+function toggle(h, between = () => {}) {
+  h.state.enabled = false;
+  h.overlay.clear();
+  between();
+  h.state.enabled = true;
+  h.rebuildMarkers();
+  h.overlay.sync(h.records);
+  h.paint();
+}
 
 test('surface answers outlive rebuilt markers and a re-enable, until the map changes', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
@@ -426,19 +450,10 @@ test('surface answers outlive rebuilt markers and a re-enable, until the map cha
   assert.equal(sampled.length, 4);
   const before = h.records.map((record) => anchorHeight(h, record.id));
 
-  // Turning the layer off drops the markers; turning it on builds new ones.
-  const rebuild = () => {
-    h.overlay.clear();
-    h.rebuildMarkers();
-    h.overlay.sync(h.records);
-    h.paint();
-    settle(t, h);
-  };
-  rebuild();
-  h.state.enabled = false;
-  h.overlay.clear();
-  h.state.enabled = true;
-  rebuild();
+  toggle(h);
+  settle(t, h);
+  toggle(h);
+  settle(t, h);
   assert.equal(sampled.length, 4, 'no camera is sampled again');
   assert.deepEqual(
     h.records.map((record) => anchorHeight(h, record.id)),
@@ -447,7 +462,8 @@ test('surface answers outlive rebuilt markers and a re-enable, until the map cha
 
   // A camera that moved is a different question.
   h.records[0] = { ...h.records[0], latitude: h.records[0].latitude + 0.001 };
-  rebuild();
+  toggle(h);
+  settle(t, h);
   assert.equal(sampled.length, 5);
 
   h.mapChanged();
@@ -522,22 +538,7 @@ test('without height sampling no sample is spent, and the terrain anchors only w
   }
 });
 
-/** Turn the layer off, then on again: markers are built afresh. */
-function toggle(h, between = () => {}) {
-  h.state.enabled = false;
-  h.overlay.clear();
-  h.markers.clear();
-  between();
-  h.state.enabled = true;
-  h.rebuildMarkers();
-  h.overlay.sync(h.records);
-  h.paint();
-}
-
-const near = (value, expected) =>
-  value !== null && Math.abs(value - expected) < 0.01;
-
-test('an unchecked answer is restored on a rebuild and checked once more', (t) => {
+test('only a sample taken in a still view is remembered', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const h = harness(t, 1);
   const sampled = photoreal(h);
@@ -545,13 +546,19 @@ test('an unchecked answer is restored on a rebuild and checked once more', (t) =
   h.paint();
   assert.equal(h.frame(), true);
   assert.equal(sampled.length, 1);
-  assert.ok(near(anchorHeight(h, 'camera:0'), 172), 'anchored by the sample');
+  assertAnchor(h, 'camera:0', 173.5, 'anchored by the sample');
   toggle(h);
-  assert.ok(near(anchorHeight(h, 'camera:0'), 172), 'restored, not sampled');
-  assert.equal(sampled.length, 1);
+  assert.ok(
+    !alprMarkers.read(h.carrier('camera:0'))?.canvasPosition,
+    'a sample taken while the camera may move is not kept',
+  );
   settle(t, h);
-  assert.equal(sampled.length, 2, 'one check');
-  assert.ok(near(anchorHeight(h, 'camera:0'), 173.5));
+  assert.equal(sampled.length, 2, 'sampled again, and that is its check');
+  assertAnchor(h, 'camera:0', 173.5);
+  toggle(h);
+  settle(t, h);
+  assert.equal(sampled.length, 2, 'restored');
+  assertAnchor(h, 'camera:0', 173.5);
 });
 
 test('surface answers keep the cameras used last', (t) => {
@@ -586,7 +593,7 @@ test('a map change heard while the layer is off drops the old surface answers', 
   h.overlay.sync(h.records);
   h.paint();
   settle(t, h);
-  assert.ok(near(anchorHeight(h, 'camera:0'), 173.5), 'photoreal answer');
+  assertAnchor(h, 'camera:0', 173.5, 'photoreal answer');
   let reads = 0;
   scene.globe.getHeight = () => (reads++, 152);
   toggle(h, () => {
@@ -595,7 +602,7 @@ test('a map change heard while the layer is off drops the old surface answers', 
   });
   settle(t, h);
   assert.ok(reads > 0, 'the new terrain is read');
-  assert.ok(near(anchorHeight(h, 'camera:0'), 153.5));
+  assertAnchor(h, 'camera:0', 153.5);
 });
 
 test('a drawn globe is read again on a rebuild, as finer terrain loads', (t) => {
@@ -611,62 +618,56 @@ test('a drawn globe is read again on a rebuild, as finer terrain loads', (t) => 
   h.overlay.sync(h.records);
   h.paint();
   settle(t, h);
-  assert.ok(near(anchorHeight(h, 'camera:0'), 151.5));
+  assertAnchor(h, 'camera:0', 151.5);
   terrain = 165;
   toggle(h);
   settle(t, h);
-  assert.ok(near(anchorHeight(h, 'camera:0'), 166.5));
+  assertAnchor(h, 'camera:0', 166.5);
   assert.equal(sampled.length, 0, 'never depth-sampled');
 });
 
-test('a surface sample outside the floor window is never restored as the anchor', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  // A roof sampled before the floor resolved, checked or not.
-  for (const checked of [true, false]) {
-    const h = harness(t, 1);
-    photoreal(h, () => 400);
-    h.overlay.sync(h.records);
-    h.paint();
-    if (checked) settle(t, h);
-    else h.frame();
-    assert.ok(near(anchorHeight(h, 'camera:0'), checked ? 401.5 : 400));
-    h.setFloor(150);
-    toggle(h);
-    assert.ok(near(anchorHeight(h, 'camera:0'), 151.5), 'the floor');
-    settle(t, h);
-    assert.ok(near(anchorHeight(h, 'camera:0'), 151.5), 'the roof is rejected');
-  }
-});
-
-test('a rejected sample puts the badge on its floor, and that is remembered', (t) => {
+test('a roof checked before its floor resolved follows the floor, and a rebuild samples nothing again', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const h = harness(t, 1);
   const sampled = photoreal(h, () => 400);
   h.overlay.sync(h.records);
   h.paint();
-  h.frame();
-  assert.ok(near(anchorHeight(h, 'camera:0'), 400), 'provisional');
-  h.setFloor(150);
   settle(t, h);
-  assert.ok(near(anchorHeight(h, 'camera:0'), 151.5));
+  assertAnchor(h, 'camera:0', 401.5, 'no floor yet: the roof');
   const taken = sampled.length;
+  h.setFloor(150);
+  h.paint();
+  assertAnchor(h, 'camera:0', 151.5, 'the floor, once it resolves');
+  h.setFloor(null);
   toggle(h);
+  assertAnchor(
+    h,
+    'camera:0',
+    151.5,
+    'a cold floor cell keeps the accepted height',
+  );
+  h.setFloor(167);
+  toggle(h);
+  assertAnchor(h, 'camera:0', 168.5, 'a revised floor');
   settle(t, h);
-  assert.ok(near(anchorHeight(h, 'camera:0'), 151.5));
   assert.equal(sampled.length, taken, 'nothing sampled again');
 });
 
-test('a camera whose sample keeps missing does not take every sample', (t) => {
+test('a camera whose sample missed is asked again after the others, one sample per frame', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   // camera:0, nearest, and camera:1 have no floor; camera:2 has one.
   const index = (latitude) => Math.round((latitude - 30) * 10000);
   const h = harness(t, 3, {
     floor: (latitude) => (index(latitude) === 2 ? 150 : null),
   });
-  const sampled = photoreal(
-    h,
-    (latitude) => [undefined, 172, 165][index(latitude)],
-  );
+  let asked = 0;
+  const order = [];
+  const sampled = photoreal(h, (latitude) => {
+    const camera = index(latitude);
+    order.push(`camera:${camera}`);
+    if (camera === 0 && asked++ === 0) return undefined;
+    return camera === 2 ? 165 : 172;
+  });
   h.overlay.sync(h.records);
   h.paint();
   let most = 0;
@@ -676,8 +677,14 @@ test('a camera whose sample keeps missing does not take every sample', (t) => {
     most = Math.max(most, sampled.length - before);
   }
   assert.equal(most, 1, 'one sample per frame at most');
-  assert.ok(near(anchorHeight(h, 'camera:1'), 173.5), 'anchored and checked');
-  assert.ok(near(anchorHeight(h, 'camera:2'), 166.5), 'checked');
+  assertAnchor(h, 'camera:1', 173.5, 'anchored and checked');
+  assertAnchor(h, 'camera:2', 166.5, 'checked');
+  assertAnchor(h, 'camera:0', 173.5, 'asked again after a miss');
+  assert.deepEqual(
+    order,
+    ['camera:0', 'camera:1', 'camera:2', 'camera:0'],
+    'the camera that missed goes after the others',
+  );
 });
 
 test('a paint after the retry window still queues a sample', (t) => {
@@ -694,7 +701,25 @@ test('a paint after the retry window still queues a sample', (t) => {
   h.paint();
   settle(t, h, 20);
   assert.equal(sampled.length, 1);
-  assert.ok(near(anchorHeight(h, 'camera:0'), 173.5));
+  assertAnchor(h, 'camera:0', 173.5);
+});
+
+test('one late paint recovers a miss after the retry window', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const h = harness(t, 1);
+  let answer;
+  photoreal(h, () => answer);
+  h.overlay.sync(h.records);
+  h.paint();
+  settle(t, h, 200);
+  assert.equal(h.frame(), false, 'idle after the window');
+  answer = 172;
+  h.paint();
+  while (h.frame());
+  assert.ok(
+    alprMarkers.read(h.carrier('camera:0'))?.canvasPosition,
+    'anchored after one late paint',
+  );
 });
 
 test('a globe port that cannot say whether the globe is drawn depth-samples, as without one', (t) => {
@@ -712,36 +737,102 @@ test('a globe port that cannot say whether the globe is drawn depth-samples, as 
   h.overlay.sync(h.records);
   h.paint();
   settle(t, h);
-  assert.ok(near(anchorHeight(h, 'camera:0'), 173.5), 'the floorless camera');
-  assert.ok(near(anchorHeight(h, 'camera:1'), 173.5), 'the floor anchor');
+  assertAnchor(h, 'camera:0', 173.5, 'the floorless camera');
+  assertAnchor(h, 'camera:1', 173.5, 'the floor anchor');
 });
 
 test('a viewer no renderer is bound to reads its globe port too', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  const h = harness(t, 1, { floor: 150 });
+  const h = harness(t, 1, { floor: 150, bound: false });
   const viewer = h.state.viewer;
-  const { query, camera } = h.ports;
-  h.ports.unbind();
-  h.ports.unbind = null;
-  const only = (port) => (host) =>
-    host === viewer ? { port, dispose() {} } : null;
-  provideUnboundQuery(only(query));
-  provideUnboundCamera(only(camera));
+  let settled = false;
   provideUnboundGlobe(
-    only({ isGlobeVisible: () => false, isSettled: () => true }),
+    only(viewer, { isGlobeVisible: () => true, isSettled: () => settled }),
   );
-  t.after(() => {
-    provideUnboundQuery(null);
-    provideUnboundCamera(null);
-    provideUnboundGlobe(null);
-  });
+  t.after(() => provideUnboundGlobe(null));
   viewer.camera.directionWC = Cesium.Cartesian3.UNIT_X;
-  viewer.scene.globe.show = false;
-  viewer.scene.globe.getHeight = () => 145; // the hidden terrain
+  viewer.scene.globe.getHeight = () => 145;
   viewer.scene.sampleHeightSupported = true;
-  viewer.scene.sampleHeight = () => 172; // the shown tiles
+  let samples = 0;
+  viewer.scene.sampleHeight = () => (samples++, 172);
+  h.overlay.sync(h.records);
+  h.paint();
+  settle(t, h, 8);
+  assertAnchor(h, 'camera:0', 151.5, 'unsettled: the floor');
+  settled = true;
+  settle(t, h);
+  assertAnchor(h, 'camera:0', 146.5, 'the drawn terrain');
+  assert.equal(samples, 0, 'a drawn globe is never depth-sampled');
+});
+
+test('sampling advances on paints alone when the host stops animation frames', (t) => {
+  // Embed mode: a host that reports the panel hidden stops animation frames,
+  // and keepPanelRendering (src/app/panelRendering.js) draws from a 33 ms timer.
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  // camera:0 has no floor yet; camera:1 sits on a 150 m floor cell.
+  const h = harness(t, 2, { floor: (lat) => (lat > 30.00005 ? 150 : null) });
+  const sampled = photoreal(h, () => 172);
+  h.overlay.sync(h.records);
+  // Paints keep coming from the panel timer; h.frame() is never called,
+  // as no animation frame is ever delivered.
+  let most = 0;
+  for (let i = 0; i < 100; i++) {
+    const before = sampled.length;
+    h.paint();
+    t.mock.timers.tick(33);
+    most = Math.max(most, sampled.length - before);
+  }
+  assertAnchor(h, 'camera:0', 173.5, 'the floorless camera gets its anchor');
+  assertAnchor(h, 'camera:1', 173.5, 'the floor anchor is checked');
+  assert.ok(most <= 1, 'still at most one depth sample per panel frame');
+});
+
+/** What presentation.renderRecords does to a kept marker whose record moved. */
+function moveRecord(h, latitude) {
+  const carrier = h.carrier('camera:0');
+  const marker = alprMarkers.write(carrier);
+  const next = { ...h.records[0], latitude };
+  // presentation.js: same id, new coordinates, the carrier is kept.
+  marker.canvasPosition = null;
+  marker.displayPosition = null;
+  marker.wedge = null;
+  marker.record = next;
+  h.records[0] = next;
+  h.overlay.sync(h.records);
+}
+
+test('a camera whose coordinates change gets a fresh depth sample', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  // A at 30.0000 (no floor yet, roof-free sample 172), B at 30.0002
+  // (floor 150, surface 160).
+  const atB = (latitude) => latitude > 30.0001;
+  const h = harness(t, 1, {
+    floor: (latitude) => (atB(latitude) ? 150 : null),
+  });
+  const calls = [];
+  photoreal(h, (latitude) => {
+    calls.push(latitude);
+    return atB(latitude) ? 160 : 172;
+  });
   h.overlay.sync(h.records);
   h.paint();
   settle(t, h);
-  assert.ok(near(anchorHeight(h, 'camera:0'), 173.5));
+  assertAnchor(h, 'camera:0', 173.5, 'A, checked before its floor resolved');
+  calls.length = 0;
+  moveRecord(h, 30.0002);
+  h.paint();
+  assertAnchor(h, 'camera:0', 151.5, 'B, on its floor');
+  h.paint();
+  assertAnchor(
+    h,
+    'camera:0',
+    151.5,
+    "a second paint does not apply A's sample",
+  );
+  settle(t, h);
+  assert.equal(calls.length, 1, 'B is sampled once');
+  assertAnchor(h, 'camera:0', 161.5, "B's own surface");
+  toggle(h);
+  assertAnchor(h, 'camera:0', 161.5, "a rebuild restores B's answer");
+  assert.equal(calls.length, 1, 'nothing sampled again');
 });

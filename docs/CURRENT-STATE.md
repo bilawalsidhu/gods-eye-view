@@ -2092,13 +2092,15 @@ change. Once the camera is still and tiles have settled, each overlay anchor is
 replaced once by the rendered surface under it (accepted only within -30/+40 m
 of the floor cell), so badges do not float or sink on slopes; wedge corners
 follow their own floor cells instead of staying level with the apex. A sample
-outside that window leaves the badge on its floor. Depth samples run outside
-the overlay paint, one per frame, and only on photoreal tiles (or where the
-renderer cannot say whether a globe is drawn). A drawn globe answers from its
-terrain (`sampleHeightNow` against `terrain`), read again whenever a badge is
-rebuilt. Depth-sample answers are kept per camera (up to 2,048) until the map
-source changes, even while the layer is off, so a refresh or turning the layer
-off and on samples nothing again. Unknown bearings never acquire a wedge. The
+outside that window puts the badge on its floor, also when the floor resolves
+after the check. Depth samples run outside the overlay paint, one per frame
+(every 250 ms while the host stops animation frames), and only on photoreal
+tiles (or where the globe port cannot say whether the globe is drawn). A drawn
+globe answers from its terrain (`sampleHeightNow` against `terrain`), read again
+whenever a badge is rebuilt. Checked depth samples are kept per camera (up to
+2,048) until the map source changes, even with the layer off; a rebuilt badge
+reuses its sample against the current floor, or the height it was placed at
+while that floor is not cached. Unknown bearings never acquire a wedge. The
 selected card's `DIRECTION` wraps after rounding to whole degrees, so a mapped
 bearing of 359.5° or more reads `0°` rather than `360°`. The row reads
 `N nearby · M on screen`; when every loaded camera is outside the view it adds
