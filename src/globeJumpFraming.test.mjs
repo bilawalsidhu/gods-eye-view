@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createStubRenderer } from './render/stub/index.js';
-import { globeJumpFlight } from './globeJump.js';
+import { GLOBE_JUMP, globeJumpFlight } from './globeJump.js';
 import {
   dot,
   fromDegrees,
@@ -131,4 +131,60 @@ test('New York and Singapore share a horizon on the great circle', () => {
       Number.isFinite(bestFrame(newYork, singapore, aspect, 10)),
       `${aspect}`,
     );
+});
+
+test('the camera rises over the start only until the destination is in view', () => {
+  const aspect = 16 / 9;
+  const fovy = fovyOf(aspect);
+  const top = (from, to) => {
+    const flight = globeJumpFlight(from, to, { fovy, aspectRatio: aspect });
+    let last = flight.pose(0);
+    for (let at = 5; at <= flight.ms; at += 5) {
+      const pose = flight.pose(at);
+      if (pose.lon !== from.lon || pose.lat !== from.lat) break;
+      last = pose;
+    }
+    return last;
+  };
+  // Near places: the destination stands a sixth in from the edge of the
+  // narrower side, so the camera is well short of the whole planet.
+  for (const [name, a, b] of [
+    [
+      'London to Paris',
+      { lon: -0.1276, lat: 51.5072, height: 1500 },
+      { lon: 2.3522, lat: 48.8566, height: 1500 },
+    ],
+    [
+      'Moscow to St Petersburg',
+      { lon: 37.6173, lat: 55.7558, height: 1500 },
+      { lon: 30.3351, lat: 59.9343, height: 1500 },
+    ],
+    [
+      'London to New York',
+      { lon: -0.1276, lat: 51.5072, height: 1500 },
+      { lon: -74.006, lat: 40.7128, height: 1500 },
+    ],
+  ]) {
+    const pose = top(a, b);
+    const seen = project(pose, b, fovy, aspect);
+    assert.ok(seen.seen, `${name}: destination above the horizon`);
+    const out = Math.hypot(seen.x * aspect, seen.y);
+    assert.ok(
+      Math.abs(out - 1 / 1.2) < 0.02,
+      `${name}: ${out.toFixed(3)} of the half-height`,
+    );
+  }
+  assert.ok(
+    top(
+      { lon: -0.1276, lat: 51.5072, height: 1500 },
+      { lon: 2.3522, lat: 48.8566, height: 1500 },
+    ).height < 2e6,
+    'London to Paris stays well below the whole planet',
+  );
+  // Far places: the whole planet.
+  const parisToTokyo = top(
+    { lon: 2.3522, lat: 48.8566, height: 1500 },
+    { lon: 139.6503, lat: 35.6762, height: 1500 },
+  );
+  assert.ok(Math.abs(parisToTokyo.height - GLOBE_JUMP.maxCruiseM) < 1);
 });

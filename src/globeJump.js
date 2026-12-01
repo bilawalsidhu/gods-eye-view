@@ -54,9 +54,7 @@ export const GLOBE_JUMP = Object.freeze({
   /** The rise and close-in last at least this many ms per radian turned,
    * even when that takes them past `riseMs` and `APPROACH.ms`. */
   levelPerRadMs: 600,
-  /** The turn starts this share of the way into the rise. */
-  turnFrom: 0.5,
-  /** Turn time: `turnBaseMs` plus `turnPerDegMs` per degree, within `turnMs`. */
+  /** Turn time, once the rise has ended: `turnBaseMs` plus `turnPerDegMs` per degree, within `turnMs`. */
   turnBaseMs: 400,
   turnPerDegMs: 14,
   turnMs: Object.freeze([700, 2600]),
@@ -66,11 +64,13 @@ export const GLOBE_JUMP = Object.freeze({
  * The place `k` of the way from `from` to `to` along the great circle
  * between them; straight in longitude and latitude where there is no single
  * one (the same place, or opposite ones). On the arc, `heading` keeps
- * screen-up at a constant angle to the course, including over a pole.
- * With `along` (radians from screen-up), the route follows that screen axis
- * in the direction requiring the smaller turn from the camera's `heading`.
+ * screen-up at a constant angle to the course, including over a pole, so
+ * the view does not turn while the planet does. `onScreen(course0,
+ * courseEnd)` gives that angle: where on screen, in radians clockwise from
+ * screen-up, the route runs, from the courses (radians from north) it
+ * starts and ends on.
  */
-function greatCircleRoute(from, to, { along = null, heading = 0 } = {}) {
+function greatCircleRoute(from, to, onScreenFor) {
   const a = unitVector(from.lat, from.lon);
   const b = unitVector(to.lat, to.lon);
   const normal = cross(a, b);
@@ -91,13 +91,9 @@ function greatCircleRoute(from, to, { along = null, heading = 0 } = {}) {
     return Math.atan2(dot(along, east), dot(along, north));
   }
   const course0 = courseAt(a, from.lon, from.lat);
-  let onScreen = course0;
-  if (along !== null) {
-    const turn = (screenAngle) =>
-      Math.abs(negativePiToPi(heading - (course0 - screenAngle)));
-    onScreen = turn(along) <= turn(along + Math.PI) ? along : along + Math.PI;
-  }
-  const headingEnd = courseAt(b, to.lon, to.lat) - onScreen;
+  const courseEnd = courseAt(b, to.lon, to.lat);
+  const onScreen = onScreenFor(course0, courseEnd);
+  const headingEnd = courseEnd - onScreen;
   return (k) => {
     if (k <= 0)
       return { lon: from.lon, lat: from.lat, heading: course0 - onScreen };
@@ -123,37 +119,54 @@ export function globeJumpFlight(
   { fovy = Math.PI / 3, aspectRatio = 1 } = {},
 ) {
   const angle = greatCircleMeters(from, to) / EARTH_RADIUS_M;
-  const metres = angle * EARTH_RADIUS_M;
-  const fov = Math.min(fovy, 2 * Math.atan(Math.tan(fovy / 2) * aspectRatio));
-  const fit = (GLOBE_JUMP.fitMargin * metres) / 2 / Math.tan(fov / 2);
-  // Over the middle of the way, both places stand above the horizon.
-  const half = angle / 2;
-  const horizon =
-    half < Math.PI / 2
-      ? GLOBE_JUMP.fitMargin *
-        (EARTH_RADIUS_M / Math.cos(half) - EARTH_RADIUS_M)
+  const wideFov = 2 * Math.atan(Math.tan(fovy / 2) * aspectRatio);
+  // The camera rises straight up over `from`, looking down, until `to` is
+  // in view with a margin: within `fov` of the view's centre and above the
+  // horizon. Places a quarter of the way round the planet or more never are.
+  const R = EARTH_RADIUS_M;
+  const margin = GLOBE_JUMP.fitMargin;
+  const heightToSee = (fov) =>
+    angle < Math.PI / 2
+      ? Math.max(
+          R * (Math.cos(angle) - 1) +
+            (margin * R * Math.sin(angle)) / Math.tan(fov / 2),
+          margin * (R / Math.cos(angle) - R),
+        )
       : Infinity;
+  // The route at the top runs along the narrower side of the view when the
+  // place fits it there, and along the wider side when it does not.
+  const narrow = heightToSee(Math.min(fovy, wideFov));
+  const across = narrow > GLOBE_JUMP.maxCruiseM;
   const cruise = Math.max(
     from.height,
     to.height,
-    Math.min(GLOBE_JUMP.maxCruiseM, Math.max(fit, horizon)),
+    Math.min(
+      GLOBE_JUMP.maxCruiseM,
+      across ? heightToSee(Math.max(fovy, wideFov)) : narrow,
+    ),
   );
-  // At cruise height over the midpoint, compare each endpoint's angle from
-  // nadir to the narrower half-angle of the view, using their tangents.
-  const offNadir =
-    (EARTH_RADIUS_M * Math.sin(half)) /
-    (EARTH_RADIUS_M + cruise - EARTH_RADIUS_M * Math.cos(half));
-  const across = GLOBE_JUMP.fitMargin * offNadir > Math.tan(fov / 2);
-  const route = greatCircleRoute(
-    from,
-    to,
-    across
-      ? {
-          along: aspectRatio >= 1 ? Math.PI / 2 : 0,
-          heading: from.heading ?? 0,
-        }
-      : {},
-  );
+  // The view turns at most twice, both times the same way: on the way up
+  // (only when the route must run along the wider side) and on the way down,
+  // to the landing's heading.
+  const headingFrom = from.heading ?? 0;
+  const headingTo = to.heading ?? 0;
+  const route = greatCircleRoute(from, to, (course0, courseEnd) => {
+    // As the camera already looks: the only turn is then on the way down.
+    const kept = course0 - headingFrom;
+    if (!across) return kept;
+    // The wider side, when the view can reach it turning the same way as it
+    // turns on the way down; otherwise it is kept.
+    const along = aspectRatio >= 1 ? Math.PI / 2 : 0;
+    const oneWay = [along, along + Math.PI].filter((onScreen) => {
+      const up = negativePiToPi(course0 - onScreen - headingFrom);
+      const down = negativePiToPi(headingTo - (courseEnd - onScreen));
+      return up * down >= 0;
+    });
+    if (!oneWay.length) return kept;
+    const upTurn = (onScreen) =>
+      Math.abs(negativePiToPi(course0 - onScreen - headingFrom));
+    return oneWay.reduce((a, b) => (upTurn(b) < upTurn(a) ? b : a));
+  });
   const riseMs = Math.max(
     clamp(
       decadesBetween(from.height, cruise) * GLOBE_JUMP.risePerDecadeMs,
@@ -164,21 +177,17 @@ export function globeJumpFlight(
       heading: (from.heading ?? 0) - (route(0).heading ?? 0),
     }) * GLOBE_JUMP.levelPerRadMs,
   );
-  const turnFromMs = riseMs * GLOBE_JUMP.turnFrom;
-  // Halfway through the turn the camera is at the top, over the middle of the way.
-  const turnMs = Math.max(
-    clamp(
-      GLOBE_JUMP.turnBaseMs + (GLOBE_JUMP.turnPerDegMs * angle * 180) / Math.PI,
-      ...GLOBE_JUMP.turnMs,
-    ),
-    2 * (riseMs - turnFromMs),
+  // One after another: up, then the turn at the top, then down.
+  const turnMs = clamp(
+    GLOBE_JUMP.turnBaseMs + (GLOBE_JUMP.turnPerDegMs * angle * 180) / Math.PI,
+    ...GLOBE_JUMP.turnMs,
   );
   return globeFlight({
     from,
     target: to,
     cruise,
     riseMs,
-    turnFromMs,
+    turnFromMs: riseMs,
     turnMs,
     // Low down the planet must start turning slowly, not at once.
     turnEase: (k) => smoothstep(0, 1, k),

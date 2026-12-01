@@ -17,6 +17,7 @@ import { CITY_POIS } from './cityPois.js';
 import {
   eastNorthUp,
   fromDegrees,
+  negativePiToPi,
   toRadians,
   wrapLongitude,
 } from './geo/index.js';
@@ -73,10 +74,75 @@ test('it rises, turns the planet over the top, then closes in', () => {
   const turning = poses.filter((pose) => near(pose.height, top, 1));
   assert.ok(turning.length > 0);
   for (const pose of turning) assert.ok(near(pose.pitch, -Math.PI / 2, 1e-6));
-  // The planet turns only once the camera is off the ground: none of it in
-  // the first tenth of the rise.
-  const early = flight.pose(GLOBE_JUMP.riseMs[0] / 10);
-  assert.ok(near(early.lon, MOSCOW.lon, 1e-6));
+  // One after another: the place under the camera stays put until the top,
+  // and the height holds while it moves.
+  for (const pose of poses) {
+    const moved =
+      !near(pose.lon, MOSCOW.lon, 1e-9) && !near(pose.lon, NEW_YORK.lon, 1e-9);
+    if (moved) assert.ok(near(pose.height, top, 1e-6), 'turns only at the top');
+  }
+  const atTop = poses.findIndex((pose) => near(pose.height, top, 1e-6));
+  for (const pose of poses.slice(0, atTop))
+    assert.ok(near(pose.lon, MOSCOW.lon, 1e-9), 'still over the start');
+});
+
+test('the view turns one way only, and not while the planet turns', () => {
+  const D = Math.PI / 180;
+  const at = (lat, lon, heading) => ({
+    lat,
+    lon,
+    height: 1500,
+    heading: heading * D,
+    pitch: -0.6,
+    roll: 0,
+  });
+  const places = [
+    at(51.5, -0.13, 270),
+    at(35.68, 139.65, 0),
+    at(40.71, -74.0, 315),
+    at(25.2, 55.27, 200),
+    at(48.86, 2.35, 315),
+    at(30.27, -97.74, 180),
+    at(37.77, -122.42, 45),
+  ];
+  const lenses = [
+    {
+      fovy: 2 * Math.atan(Math.tan(Math.PI / 6) / (16 / 9)),
+      aspectRatio: 16 / 9,
+    },
+    {
+      fovy: 2 * Math.atan(Math.tan(Math.PI / 6) / (32 / 9)),
+      aspectRatio: 32 / 9,
+    },
+    { fovy: Math.PI / 3, aspectRatio: 0.46 },
+  ];
+  for (const lens of lenses)
+    for (const from of places)
+      for (const to of places) {
+        if (from === to) continue;
+        const flight = globeJumpFlight(from, to, lens);
+        let previous = flight.pose(0);
+        let way = 0;
+        for (let t = 10; t <= flight.ms; t += 10) {
+          const pose = flight.pose(t);
+          // Over the start or the landing the view turns about its own axis;
+          // on the way between, the heading follows the route's course.
+          const over = (a, place) => a.lon === place.lon && a.lat === place.lat;
+          const still =
+            (over(previous, from) && over(pose, from)) ||
+            (over(previous, to) && over(pose, to));
+          const step = negativePiToPi(pose.heading - previous.heading);
+          if (still && Math.abs(step) > 1e-6) {
+            const sign = Math.sign(step);
+            assert.ok(
+              way === 0 || sign === way,
+              `${from.lat},${from.lon} to ${to.lat},${to.lon} at ${lens.aspectRatio.toFixed(2)}: turns back at ${t} ms`,
+            );
+            way = sign;
+          }
+          previous = pose;
+        }
+      }
 });
 
 test('the camera never jumps between frames', () => {

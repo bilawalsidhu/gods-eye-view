@@ -4387,13 +4387,19 @@ this pack does not silently drop another region.
 Contacts and mapped-site search feedback filter subject-window installation matches by surface distance from the current subject position, within the stated 100 km radius; the retained tile-fetch square is only a loading window.
 
 Places 50 km or more from the camera (cities, landmarks, searches, overviews)
-are reached by a jump over the globe (`src/globeJump.js`). The camera rises
-until both places are in view, up to the height of the start view (from the
-start view's height, places more than about 155° apart do not share it). The
+are reached by a jump over the globe (`src/globeJump.js`), in three steps one
+after another. The camera rises straight up over where it is, tilting to look
+down, until the destination is in view with a margin (a sixth in from the edge
+of the narrower side): about 1,300 km up from London to Paris, the whole planet
+(the start view's height) from about 76° apart. Only then, at the top, the
 planet turns under the camera along the great circle, with screen-up keeping a
-constant angle to the route even over a pole. Where the route would not fit the
-narrower side of the view at the top, it runs along the wider side. The camera
-then closes in, turning to the landing angles as the opening does. Nearer
+constant angle to the route even over a pole. Where the destination would not
+fit the narrower side of the view at the top, the route runs along the wider
+side. Once the turn ends, the camera closes in, turning to the landing angles
+as the opening does. The view turns about its own axis one way only: the rise
+keeps the heading, unless the route must run along the wider side and that
+side is on the way to the landing's heading, and the planet's turn keeps
+screen-up at a constant angle to the route. Nearer
 places, reduced motion, or a camera or landing at or below the ellipsoid keep
 the renderer's flight. A press, touch or wheel on the map,
 a camera command other than a bare `release`, or a move on the renderer's own
