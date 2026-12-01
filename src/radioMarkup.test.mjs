@@ -139,9 +139,9 @@ test('Context opens the current view while Contacts requests show Nearby', () =>
   );
   assert.match(
     text,
-    /"Open Contacts"\/"show nearby" must call set_context_mode\{mode:"nearby"\}/,
+    /"Open Contacts"\/"show nearby" is set_context_mode\{mode:"nearby"\}/,
   );
-  assert.match(text, /clear the selected card and show Nearby/);
+  assert.match(text, /it clears the selected card and shows Nearby/);
   assert.doesNotMatch(
     realtimeInstructions(),
     /set_context_mode\{mode:"contacts"\}|set_context_mode contacts/,

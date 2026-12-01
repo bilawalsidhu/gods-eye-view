@@ -372,16 +372,19 @@ test('the benchmark still rejects an empty track_entity although the model-facin
   );
 });
 
-test('globe reset guidance requires a separate explicit command after refusal', () => {
+test('globe rotation guidance describes rotate_globe, the reset and the refusal', () => {
   const paragraph = realtimeInstructions()
     .split('\n')
     .find((line) => line.includes('globe-view-required'));
   assert.ok(paragraph);
-  assert.match(paragraph, /calls only move_camera motion rotate_globe/);
-  assert.match(paragraph, /explicit user Reset\/Show Globe View/);
-  assert.match(paragraph, /never from your own plan/);
-  assert.match(paragraph, /bare yes\/ok/);
-  assert.match(paragraph, /Do not ask a question/);
+  assert.match(paragraph, /move_camera motion rotate_globe spins Earth/);
+  assert.match(paragraph, /zooms out to the whole globe itself, then rotates/);
+  assert.match(
+    paragraph,
+    /waits for the reset and is not run if the reset fails/,
+  );
+  assert.match(paragraph, /globe-view-required: rotation is not available/);
+  assert.doesNotMatch(paragraph, /\b(never|always|only|must|do not)\b/i);
 });
 
 test('direct voice timeout schema accepts None and exact integers, rejects malformed duration', () => {

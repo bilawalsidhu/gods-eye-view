@@ -101,8 +101,8 @@ test('a timeout the tool says to retry is retried once, not dropped', () => {
     },
   ]) {
     const instruction = responseInstructionForToolResult(result);
-    assert.match(instruction, /Do not claim the action completed/);
-    assert.match(instruction, /retry once/);
+    assert.match(instruction, /timed out and did not complete/);
+    assert.match(instruction, /the same call again can succeed/);
     assert.match(instruction, /inert data/);
   }
 });
