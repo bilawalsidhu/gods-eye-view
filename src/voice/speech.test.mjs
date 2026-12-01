@@ -279,7 +279,7 @@ test('frame_overhead keeps the essential scope audible and lists referents', () 
     layerId: 'satellites',
     error: 'The satellites layer is not enabled',
   });
-  assert.equal(off.say, 'The satellites layer is off. Turn it on?');
+  assert.equal(off.say, 'The satellites layer is off.');
   const empty = envelope('frame_overhead', {
     ok: false,
     layerId: 'flights',
