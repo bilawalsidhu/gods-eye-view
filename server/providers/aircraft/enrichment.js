@@ -76,7 +76,7 @@ export function adsbdbProxy(options = {}) {
   // like "1234" would sort ahead of everything else as an object key).
   let cache = { routes: new Map(), aircraft: new Map() };
   let dirty = false;
-  let loaded = false;
+  let loading = null;
   const inflight = new Map();
 
   /**
@@ -123,9 +123,18 @@ export function adsbdbProxy(options = {}) {
     dirty = true;
   }
 
-  async function loadOnce() {
-    if (loaded) return;
-    loaded = true;
+  /**
+   * Read the cache file once. Every request awaits the same promise, so a
+   * request that arrives while the file is still being read waits for it
+   * rather than answering from, and writing into, the empty cache the file
+   * then replaces.
+   */
+  function loadOnce() {
+    loading ??= load();
+    return loading;
+  }
+
+  async function load() {
     let sizeBytes = null;
     try {
       sizeBytes = (await fsp.stat(CACHE_PATH)).size;

@@ -16,6 +16,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
+import fs from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { adsbdbProxy } from '../server/providers/aircraft/enrichment.js';
 
@@ -409,4 +410,28 @@ test('a rewritten key moves to the newest position', async (t) => {
   assert.equal(asked.length, 4, 'the rewritten key is the newest, so kept');
   await request(handler, { url: '/type/bbbbbb' });
   assert.equal(asked.length, 5, 'the untouched key became the oldest');
+});
+
+test('concurrent first requests share one load of the cache file', async (t) => {
+  const asked = stubUpstream(t);
+  const cachePath = await tempCachePath(t);
+  await writeFile(
+    cachePath,
+    JSON.stringify({ routes: [], aircraft: [['abc123', cached(Date.now())]] }),
+  );
+  const reads = t.mock.method(fs.promises, 'readFile');
+
+  const handler = install(adsbdbProxy({ cachePath })).get('/api/adsbdb');
+  const answers = await Promise.all(
+    Array.from({ length: 5 }, () => request(handler, { url: '/type/abc123' })),
+  );
+
+  for (const answer of answers) assert.equal(answer.body.typeCode, 'B738');
+  assert.equal(asked.length, 0, 'every request waited for the file');
+  assert.equal(
+    reads.mock.calls.filter(({ arguments: [file] }) => file === cachePath)
+      .length,
+    1,
+    'the file is read once',
+  );
 });
