@@ -315,7 +315,8 @@ export function createQueries({
    *   name: string|null,
    *   lat: number|null, lon: number|null, speedKts: number|null,
    *   courseDeg: number|null, shipType: string|null, typeBroad: string|null,
-   *   destination: string|null, virtual: boolean, navStatus: null}}
+   *   length: number|null, beam: number|null, destination: string|null,
+   *   virtual: boolean, navStatus: null}}
    */
 
   function mapAnalystRecord(record) {
@@ -341,6 +342,8 @@ export function createQueries({
       shipType: text(record?.type),
       // With the MMSI and destination, what its category is read from.
       typeBroad: text(record?.typeBroad),
+      length: num(record?.length),
+      beam: num(record?.beam),
       destination: text(record?.destination),
       virtual: record?.virtual === true,
       navStatus: null,

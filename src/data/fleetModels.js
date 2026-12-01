@@ -386,6 +386,18 @@ export function fleetModelSpec(set, name, length, { beam } = {}) {
   });
 }
 
+/**
+ * How wide a model is drawn (m): the diameter of its bounding sphere at the
+ * spec's scale, as its on-screen size is reckoned at the icon handoff.
+ * @param {{nativeRadiusM?: number, scale?: number}|null|undefined} spec
+ *   {@link fleetModelSpec}
+ * @returns {number} 0 without a spec or radius
+ */
+export function fleetModelDiameterM(spec) {
+  const radiusM = spec?.nativeRadiusM;
+  return radiusM > 0 ? 2 * radiusM * (spec.scale || 1) : 0;
+}
+
 const CENTRED = Object.freeze([0, 0, 0]);
 
 /** `resolved` drawn from `set`, its model replaced by `fallback` when the catalog lacks it. */
@@ -506,6 +518,24 @@ export function transitModelSpec(set, vehicle) {
     model: set.types.transit.default[0],
     length: set.types.transit.default[1],
   }));
+}
+
+/**
+ * The model an item is drawn with, from what picks it: `{fleet: 'aircraft'}`
+ * with an aircraft's fields ({@link aircraftModelSpec}), `'vessel'` with a
+ * vessel's ({@link vesselModelSpec}), `'transit'` with a transit or rail
+ * vehicle's ({@link transitModelSpec}).
+ * @param {{catalog: object, types: object}|null} set
+ * @param {{fleet: string}|null} subject
+ * @returns {object|null} {@link fleetModelSpec}; null without a set, for an
+ *   unknown table, or for a vessel drawn without one
+ */
+export function subjectModelSpec(set, subject) {
+  if (!set || !subject) return null;
+  if (subject.fleet === 'aircraft') return aircraftModelSpec(set, subject);
+  if (subject.fleet === 'vessel') return vesselModelSpec(set, subject);
+  if (subject.fleet === 'transit') return transitModelSpec(set, subject);
+  return null;
 }
 
 /** Each loaded set's part tables by model name (null for a model without one). */

@@ -2,7 +2,8 @@
  * Place services backed by the app's own routes. Applications with different
  * providers can supply any objects with the same contracts:
  *
- * - `places.resolve(name, { signal })` turns a name into bounds (`/api/geocode`).
+ * - `places.resolve(name, { signal })` turns a name into bounds (`/api/geocode`),
+ *   preferring places inside the box `bounds()` gives (the current view), if any.
  * - `placeSearch.search(query, near, { signal })` and
  *   `placeSearch.nearby(near, { signal })` find points of interest
  *   (`/api/google/*`), reporting whether search is configured.
@@ -20,6 +21,10 @@ const POINT_RADIUS_DEGREES = 0.25;
  */
 export function createGeocodePlaceService({
   fetchImpl = (...args) => globalThis.fetch(...args),
+  // The box a name is looked up near, as "south,west|north,east" degrees
+  // (the current view in a page), or null: a soft preference upstream, so
+  // "Zilker Park" seen over Austin is the park, not a street elsewhere.
+  bounds = () => null,
   cacheSize = 200,
   cacheMs = 10 * 60_000,
   timeoutMs = 15_000,
@@ -30,14 +35,15 @@ export function createGeocodePlaceService({
   // shared by its callers: it has its own deadline, is cancelled when every
   // caller has given up, and only a successful answer stays cached.
   const cache = new Map();
-  async function lookup(name, signal) {
+  async function lookup(name, near, signal) {
     const query = new URLSearchParams({ q: name });
+    if (near) query.set('bounds', near);
     const response = await fetchImpl(`/api/geocode?${query}`, { signal });
     if (!response.ok) throw new Error(`Geocode HTTP ${response.status}`);
     const payload = await response.json();
     return placeFromGeocodeResult(payload?.results?.[0]);
   }
-  function start(key, name) {
+  function start(key, name, near) {
     const controller = new AbortController();
     const entry = {
       at: now(),
@@ -46,6 +52,7 @@ export function createGeocodePlaceService({
       settled: false,
       place: lookup(
         name,
+        near,
         AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]),
       ),
     };
@@ -88,12 +95,18 @@ export function createGeocodePlaceService({
   return {
     async resolve(name, { signal } = {}) {
       signal?.throwIfAborted();
-      const key = name.trim().toLowerCase();
+      let near = null;
+      try {
+        near = bounds() || null;
+      } catch {
+        near = null;
+      }
+      const key = `${near || ''}\n${name.trim().toLowerCase()}`;
       let entry = cache.get(key);
       if (entry && now() - entry.at < cacheMs) {
         cache.delete(key);
         cache.set(key, entry);
-      } else entry = start(key, name);
+      } else entry = start(key, name, near);
       return join(key, entry, signal);
     },
   };

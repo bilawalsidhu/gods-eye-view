@@ -5,6 +5,7 @@ import { layerFeedState } from '../../data/feedState.js';
 import { STALE_AFTER_MS } from './model.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { onAqiPeriods } from '../../testSupport/airQualityViewer.mjs';
+import { fromDegrees } from '../../geo/ellipsoid.js';
 
 /** One station network measuring PM2.5, the provider of these readings. */
 const NETWORK = Object.freeze({
@@ -151,7 +152,12 @@ test('stations are ground points in their US AQI colour, shown only while enable
   );
   const point = set.items.get('air-quality:regional:B:aqi');
   assert.deepEqual(point.pos, { lon: -123.12, lat: 49.28, height: 0 });
-  assert.equal(point.height, 'clampGround');
+  // Placed by the layer (`groundPass`), never clamped by the renderer.
+  assert.equal(point.height, undefined);
+  // Whole over the ground (never cut to a crescent by a slope), hidden past
+  // the horizon.
+  assert.equal(point.disableDepthTest, Number.POSITIVE_INFINITY);
+  assert.equal(set.spec.horizonCull, true);
   // PM2.5 60 µg/m³ is a US AQI of 154: Unhealthy.
   assert.equal(point.color, '#ff0000');
   assert.equal(point.meta.name, 'B');
@@ -163,6 +169,121 @@ test('stations are ground points in their US AQI colour, shown only while enable
   assert.equal(set.show, true);
   assert.equal(await layer.update(), true);
   assert.equal(set.items.size, 2, 'a refresh replaces, not appends');
+});
+
+/** Two stations, a camera at `eye()` metres, and the ground `ground()`. */
+function groundHarness(t, { eye, ground, rows }) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+  const reads = [];
+  const h = harness(
+    staticSource(
+      rows ?? [reading('A', 2), reading('B', 2, { lat: 49.28, lon: -123.12 })],
+    ),
+    {
+      camera: {
+        on: () => () => {},
+        viewRectangle: () => ({ west: -130, south: 40, east: -70, north: 50 }),
+        pose: () => ({ height: eye() }),
+      },
+      query: {
+        isOccluded: () => false,
+        sampleHeightNow: (at) => {
+          reads.push(at.lon);
+          return ground(at);
+        },
+      },
+    },
+  );
+  const dot = (id) => h.markers().items.get(`air-quality:regional:${id}:aqi`);
+  const label = (id) =>
+    h.events.at(-1)[1].find((entry) => entry.id === `regional:${id}:aqi`);
+  return { ...h, reads, dot, label };
+}
+
+test('dots and labels stand on the ground the layer reads, one point a pass', async (t) => {
+  let ground = null;
+  let eye = 50_000;
+  const h = groundHarness(t, { eye: () => eye, ground: () => ground });
+  assert.equal(await h.layer.update(), true);
+  // Drawn at once at sea level; nothing is read while drawing.
+  assert.deepEqual(h.reads, []);
+  assert.equal(h.dot('A').pos.height, 0);
+  assert.deepEqual(h.label('A').position, fromDegrees(-79.38, 43.65));
+  // One read a pass, the nearest the view's centre (100° W, 45° N) first.
+  t.mock.timers.tick(0);
+  assert.deepEqual(h.reads, [-79.38]);
+  t.mock.timers.tick(200);
+  assert.deepEqual(h.reads, [-79.38, -123.12]);
+  // Not loaded yet: each is read again a second later, not every pass.
+  t.mock.timers.tick(500);
+  assert.equal(h.reads.length, 2);
+  ground = 1300;
+  t.mock.timers.tick(300);
+  t.mock.timers.tick(200);
+  assert.equal(h.reads.length, 4);
+  assert.equal(h.dot('A').pos.height, 1300);
+  assert.equal(h.dot('B').pos.height, 1300);
+  assert.equal(h.dot('A').height, undefined, 'never clamped by the renderer');
+  // Every dot read: the labels stand on the same ground.
+  t.mock.timers.tick(200);
+  assert.deepEqual(h.label('A').position, fromDegrees(-79.38, 43.65, 1300));
+  // Kept: drawing and publishing again read nothing.
+  h.layer._render();
+  t.mock.timers.tick(10_000);
+  assert.equal(h.reads.length, 4);
+  assert.equal(h.dot('A').pos.height, 1300);
+  // Four times closer, finer tiles: read again.
+  eye = 10_000;
+  ground = 1320;
+  h.layer._render();
+  t.mock.timers.tick(0);
+  t.mock.timers.tick(200);
+  assert.equal(h.reads.length, 6);
+  assert.equal(h.dot('A').pos.height, 1320);
+  // From far above, every dot stands at sea level and nothing is read.
+  eye = 2_000_000;
+  h.layer._render();
+  t.mock.timers.tick(1_000);
+  assert.equal(h.reads.length, 6);
+  assert.equal(h.dot('A').pos.height, 0);
+  assert.deepEqual(h.label('A').position, fromDegrees(-79.38, 43.65));
+});
+
+test('a ground below the ellipsoid culls its label at the ellipsoid; one read kilometres down is not taken', async (t) => {
+  const h = groundHarness(t, {
+    eye: () => 50_000,
+    ground: (at) => (at.lon === -79.38 ? -400 : -6000),
+  });
+  assert.equal(await h.layer.update(), true);
+  t.mock.timers.tick(0);
+  t.mock.timers.tick(200);
+  t.mock.timers.tick(200);
+  assert.equal(h.dot('A').pos.height, -400);
+  assert.deepEqual(h.label('A').position, fromDegrees(-79.38, 43.65, -400));
+  assert.deepEqual(h.label('A').cullPosition, fromDegrees(-79.38, 43.65));
+  // Before tiles load, a read can land kilometres underground.
+  assert.equal(h.dot('B').pos.height, 0);
+  // Retried a few times, then left until the camera moves.
+  for (let i = 0; i < 40; i++) t.mock.timers.tick(1_000);
+  assert.equal(h.reads.filter((lon) => lon === -123.12).length, 4);
+});
+
+test('a view reads the ground under its 40 dots nearest the centre, and none from above 200 km', async (t) => {
+  let eye = 300_000;
+  // 60 stations a tenth of a degree apart along 45° N, each drawn alone.
+  const rows = Array.from({ length: 60 }, (_, i) =>
+    reading(`S${i}`, 2, { lat: 45, lon: -100 + (i - 30) * 0.4 }),
+  );
+  const h = groundHarness(t, { eye: () => eye, ground: () => 500, rows });
+  assert.equal(await h.layer.update(), true);
+  for (let i = 0; i < 100; i++) t.mock.timers.tick(200);
+  assert.deepEqual(h.reads, [], 'nothing read from 300 km up');
+  eye = 100_000;
+  h.layer._render();
+  for (let i = 0; i < 100; i++) t.mock.timers.tick(200);
+  assert.equal(h.reads.length, 40);
+  // The 40 nearest the view's centre, 100° W.
+  assert.ok(h.reads.every((lon) => Math.abs(lon + 100) <= 8.01));
 });
 
 test('the readout lists only readings inside the camera port view rectangle', async () => {
@@ -433,7 +554,7 @@ test('a pollutant view draws its observations as points and dispose lets go of t
   const point = points.items.get(`air-quality:${row.id}`);
   assert.deepEqual(point.pos, { lon: row.lon, lat: row.lat, height: 0 });
   assert.equal(point.color, row.color);
-  assert.equal(point.height, 'clampGround');
+  assert.equal(point.height, undefined);
   assert.equal(point.meta.assessment.label, 'Good');
   assert.equal(points.show, true);
   layer.disable();
@@ -813,6 +934,7 @@ test('a dense view draws groups, a close view draws singles', async () => {
   assert.equal(bubble.pixelSize, Math.round(12 + 6 * Math.log10(3)));
   assert.deepEqual(bubble.outlineColor, [1, 1, 1, 0.85]);
   assert.equal(bubble.outlineWidth, 1.5);
+  assert.equal(bubble.disableDepthTest, Number.POSITIVE_INFINITY);
   // The mean, 35 µg/m³, is Moderate on the EEA hourly bands; no member is.
   assert.equal(bubble.color, '#f2d45c');
   assert.ok(Math.abs(bubble.pos.lat - 48.85) < 1e-9);

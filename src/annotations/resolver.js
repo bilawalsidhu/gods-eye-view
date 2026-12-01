@@ -212,6 +212,7 @@ export function createAnnotationResolver({
     labelHint = null,
     deferFootprint = false,
     allowDistant = false,
+    onFarMatch = null,
     screenX,
     screenY,
     signal,
@@ -228,6 +229,12 @@ export function createAnnotationResolver({
     let source = 'coordinate';
     let geocodeTypes = [];
     let geocodePrimary = null;
+    // The geocoder's full place text (name, locality, country), reported with
+    // a match the near-view guard refuses so the caller can name it.
+    let geocodeFullLabel = null;
+    // A Places match beyond the trust bound, reported when nothing nearer
+    // anchors the target.
+    let farPlaceHit = null;
     // The Places `viewport` (lat/lng box framing the resolved place), captured when a
     // Places Text Search anchors the target. Used downstream to SIZE a fallback grounds
     // disc to the real feature instead of a blind GROUNDS_RADIUS_M constant.
@@ -330,6 +337,15 @@ export function createAnnotationResolver({
               placesPrimary = placeHit.label;
               placeTypes = placeHit.types || [];
               source = 'places';
+            } else if (Number.isFinite(placeHit.distanceM)) {
+              farPlaceHit = {
+                name: placeHit.label
+                  ? String(placeHit.label).slice(0, 160)
+                  : null,
+                lat: placeHit.lat,
+                lon: placeHit.lon,
+                distanceKm: Math.round(placeHit.distanceM / 1000),
+              };
             }
           } else {
             trace.places = 'miss';
@@ -346,6 +362,7 @@ export function createAnnotationResolver({
             lat = geocoded.lat;
             lon = geocoded.lon;
             label = geocoded.label;
+            geocodeFullLabel = geocoded.fullLabel;
             geocodeTypes = geocoded.types || [];
             geocodePrimary = geocoded.primaryName || null;
             placeViewport = geocoded.viewport || null;
@@ -422,10 +439,13 @@ export function createAnnotationResolver({
       }
     }
 
-    if (!Number.isFinite(lat) || !Number.isFinite(lon))
-      return coarseCityHolds(bundledCenter)
-        ? bundledAdminTarget(viewer, coarseCityShape, trace.query, signal)
-        : null;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      if (coarseCityHolds(bundledCenter))
+        return bundledAdminTarget(viewer, coarseCityShape, trace.query, signal);
+      if (farPlaceHit && typeof onFarMatch === 'function')
+        onFarMatch(farPlaceHit);
+      return null;
+    }
 
     // Monument/memorial/statue names geocode unreliably — Google scatters them across the city (e.g.
     // several Texas Capitol monuments landed blocks-to-miles apart, looking "all over the map"). When
@@ -489,9 +509,23 @@ export function createAnnotationResolver({
               `osmSnap=${trace.osmSnap} → FINAL source=rejected (proximity gate, ${drift.driftKm.toFixed(0)}km > ${drift.limitKm.toFixed(0)}km)`,
           );
         }
-        return coarseCityHolds(bundledCenter)
-          ? bundledAdminTarget(viewer, coarseCityShape, trace.query, signal)
-          : null;
+        if (coarseCityHolds(bundledCenter))
+          return bundledAdminTarget(
+            viewer,
+            coarseCityShape,
+            trace.query,
+            signal,
+          );
+        // The refused match is still reported, so the caller can say what
+        // was found and where.
+        if (typeof onFarMatch === 'function')
+          onFarMatch({
+            name: (geocodeFullLabel || label || '').slice(0, 160) || null,
+            lat,
+            lon,
+            distanceKm: Math.round(drift.driftKm),
+          });
+        return null;
       }
     }
 
@@ -1255,6 +1289,7 @@ export function createAnnotationResolver({
       lat: place.lat,
       lon: place.lng,
       label: shortLabel(place.label),
+      fullLabel: place.label ? String(place.label).trim() : null,
       primaryName: place.name || null,
       types: place.types,
       viewport: normalizeGeocodeViewport(place.viewport),
@@ -2231,6 +2266,10 @@ export function createAnnotationResolver({
     }
   }
 
+  function recoveryCenter(viewer) {
+    return pickWorldFromScreen(viewer, 0.5, 0.5) || viewportProximity(viewer);
+  }
+
   /**
    * View-biased Places recovery for a NAME whose geocode missed or landed implausibly
    * far from what the user is looking at — the searchAndFlyTo twin of the recovery
@@ -2247,9 +2286,8 @@ export function createAnnotationResolver({
     geocoded = null,
     signal = undefined,
     placeSearch = defaultGeospatial,
+    center = recoveryCenter(viewer),
   ) {
-    const center =
-      pickWorldFromScreen(viewer, 0.5, 0.5) || viewportProximity(viewer);
     if (!center) return null;
     const geocodeFar =
       !geocoded ||
@@ -2484,6 +2522,7 @@ export function createAnnotationResolver({
     isGroundsLikeAsk,
     selectFootprint,
     viewportBias,
+    recoveryCenter,
     placesNearViewRecovery,
     resolveRegionRingForQuery,
     // Scene helpers, not resolution: the manual draw tool turns a click into a

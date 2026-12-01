@@ -179,7 +179,7 @@ test('traffic timing pairs real ordering to the scheduling change and guards re-
         name: 'traffic-timing-test-hooks',
         transform(code, id) {
           if (!id.endsWith('/src/layers/traffic/index.js')) return null;
-          return code.replace('return Object.assign(', 'return Object.assign({ __trafficTimingTestHooks: { currentAnchor: () => state._trafficTimingCurrentAnchor } },');
+          return code.replace('return Object.assign(', 'return Object.assign({ __trafficTimingTestHooks: { currentAnchor: () => state._trafficTimingCurrentAnchor, parseRoads: (...args) => state._parseRoads(...args) } },');
         },
       }],
     });
@@ -359,6 +359,36 @@ test('traffic timing pairs real ordering to the scheduling change and guards re-
     assert.ok(performance.getEntriesByType('measure').every((entry) => (
       entry.detail?.interactionId !== anchorB.interactionId
     )), 'the canceled/stale B load must never emit a correlated trace');
+
+    // The debug dispatcher hands the pass's parse memory to both parsers.
+    const parse = traffic.default.__trafficTimingTestHooks.parseRoads;
+    const record = {
+      type: 'primary',
+      oneway: 1,
+      coordinates: [[-97.74, 30.01], [-97.739, 30.011]],
+    };
+    const parseMeasures = () => performance.getEntriesByType('measure').filter((entry) => (
+      entry.detail?.segment === 'road-parse-total'
+    ));
+    for (const trace of [null, { id: 'parse-memory', passes: new Map() }]) {
+      const kind = trace ? 'timed' : 'plain';
+      const measured = parseMeasures().length;
+      const parsedBySource = new WeakMap();
+      const tile = parse({ roads: [record] }, trace, parsedBySource);
+      tile[0].flow = { level: 0, closure: true };
+      const replaced = parse({ roads: [record], replace: true }, trace, parsedBySource);
+      assert.equal(tile.length, 1);
+      assert.notEqual(replaced[0], tile[0]);
+      assert.equal(replaced[0].coords, tile[0].coords, `${kind} parse reuses the streamed road`);
+      assert.notEqual(replaced[0].waypoints, tile[0].waypoints, `${kind} parse copies the streamed road's waypoints`);
+      assert.equal(replaced[0].flow, null, `${kind} copy takes the record's flow`);
+      assert.deepEqual(tile[0].flow, { level: 0, closure: true }, `${kind} parse leaves the streamed road's flow`);
+      const added = parseMeasures().slice(measured);
+      if (trace) {
+        assert.equal(added.length, 2, 'the timed parser measures both parses');
+        assert.ok(added.every((entry) => entry.detail.traceId === 'parse-memory'));
+      } else assert.equal(added.length, 0, 'an untraced parse is not measured');
+    }
   } finally {
     trafficLayer?.disable(viewer);
     await server?.close();

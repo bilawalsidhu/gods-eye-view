@@ -4185,7 +4185,7 @@ test('a selected installation card keeps every member name as text', () => {
       },
     });
     militaryAwarenessLayer.update();
-    // The view renders names as text; ui/awarenessPanel.test.mjs covers it.
+    // The view carries the names as plain strings.
     const names = runtime.panel().view?.subjectNames;
     assert.equal(names?.summary, 'Named areas (4)');
     assert.deepEqual(names?.names, [

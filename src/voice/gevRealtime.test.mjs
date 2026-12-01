@@ -3747,6 +3747,23 @@ test('voice runs app actions itself and other tools through the catalog', async 
   assert.equal(withToolCatalog(runner, undefined), runner);
 });
 
+test('the tool catalog is loaded with the current view box for place names', async () => {
+  const loaded = [];
+  const run = withToolCatalog(
+    async () => ({ ok: true }),
+    async (options) => {
+      loaded.push(options.viewBounds());
+      return {
+        get: () => ({ name: 'plan_route' }),
+        call: async () => ({ summary: 'Walk.', data: {} }),
+      };
+    },
+    { viewBounds: () => '30.2,-97.85|30.32,-97.7' },
+  );
+  await run('plan_route', { from: { place: 'a' }, to: { place: 'b' } });
+  assert.deepEqual(loaded, ['30.2,-97.85|30.32,-97.7']);
+});
+
 test('the controller forwards viewport escalation diagnostics to its debug log', async () => {
   const records = [];
   const controller = new GevRealtimeController({

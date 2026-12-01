@@ -703,6 +703,28 @@ test('layer sets: absent, explicitly empty and populated stay distinct', () => {
   assertRoundTrip({ layerState: all });
 });
 
+test('the Flights airline and type filter travels in a link; one without it filters nothing', () => {
+  const filtered = createDefaultLayerState();
+  filtered.enabledLayerIds = ['flights'];
+  filtered.options.flights = {
+    ...filtered.options.flights,
+    airlines: 'DAL-UAL',
+    types: 'A320',
+  };
+  const decoded = decodeOk(encodeShareView({ layerState: filtered })).state
+    .layerState;
+  assert.equal(decoded.options.flights.airlines, 'DAL-UAL');
+  assert.equal(decoded.options.flights.types, 'A320');
+  // A link written before the filter (or with none) carries neither key:
+  // it reads as no filter, whatever was set before it was opened.
+  const plain = createDefaultLayerState();
+  plain.enabledLayerIds = ['flights'];
+  const older = decodeOk(encodeShareView({ layerState: plain })).state
+    .layerState;
+  assert.equal(older.options.flights.airlines, '');
+  assert.equal(older.options.flights.types, '');
+});
+
 test('panels: only differences from the frozen layout are written', () => {
   const defaults = {
     specs: SHARE_VIEW_PANELS.map((p) => ({

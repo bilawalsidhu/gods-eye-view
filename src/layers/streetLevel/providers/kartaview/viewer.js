@@ -58,11 +58,15 @@ const KARTAVIEW_SOURCES = Object.freeze({
       : null,
   // The camera's direction, which the drive's track may refine.
   bearingOf: (photo) => cameraBearing(photo),
-  describe: (photo) => ({
+  describe: (photo, drawn) => ({
     // KartaView's only place name is the sequence's, where the drive began.
     title: null,
     creator: null,
     externalUrl: kartaViewPhotoUrl(photo),
+    still:
+      drawn?.mode === 'flat'
+        ? drawn.url
+        : resizedImageUrl(photo.urls.view, FLAT_VIEW_SIZE),
   }),
 });
 

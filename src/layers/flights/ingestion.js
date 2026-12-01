@@ -13,6 +13,9 @@ function snapshotAgeError(snapshot) {
     : `Source snapshot ${Math.max(2, Math.round(snapshot.ageMs / 60_000))} min old`;
 }
 
+/** A live poll that a later-started one, already applied, replaced. */
+const SUPERSEDED = Symbol('superseded');
+
 /** Own acquisition, cancellation, freshness and backoff independently of rendering. */
 export function createIngestion({
   feed,
@@ -31,6 +34,24 @@ export function createIngestion({
       // applies; polling the live feed would put the live edge among them.
       if (followsClock()) return;
       await acquire(viewer, { signal });
+    },
+
+    /**
+     * Poll the live feed now, as `update` does, and say whether that drew
+     * the layer: true once this poll, or a later one, is applied; false when
+     * nothing was polled (the feed is backing off, or the layer follows the
+     * clock), the poll failed or it was dropped.
+     * @param {object} [viewer]
+     * @returns {Promise<boolean>}
+     */
+    async refill(viewer) {
+      if (followsClock()) return false;
+      try {
+        const result = await acquire(viewer, {});
+        return result === true || result === SUPERSEDED;
+      } catch {
+        return false;
+      }
     },
 
     /**
@@ -78,7 +99,7 @@ export function createIngestion({
     };
     if (!timed && feed._retryAt && nowMs < feed._retryAt) {
       feed._backoff = true;
-      return;
+      return false;
     }
 
     const resourceController = new AbortController();
@@ -98,7 +119,7 @@ export function createIngestion({
       updateSignal.throwIfAborted();
       // The clock left the live edge while this poll was out.
       if (!timed && followsClock()) return;
-      if (superseded()) return;
+      if (superseded()) return SUPERSEDED;
       feed._lastStatus = snapshot.status ?? 200;
       const sourceEpochMs = snapshot.observedAtMs;
       feed._backoff = snapshot.stale || snapshot.freshness === 'unknown';
@@ -133,7 +154,7 @@ export function createIngestion({
         throw new DOMException(`${label} update aborted`, 'AbortError');
       }
       // An older poll's failure does not mark the fresher data as failed.
-      if (superseded()) return;
+      if (superseded()) return SUPERSEDED;
       console.warn(`[Data:${label}] Fetch error:`, e);
       feed._backoff = true;
       // A snapshot at a time is asked again by the clock's follower.

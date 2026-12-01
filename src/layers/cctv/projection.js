@@ -61,7 +61,14 @@ export function createProjection({
   parts,
   source,
 }) {
+  const videoConsumers = { card: null, dock: null };
+  const videoNeeded = (id) =>
+    layerState._showProjection ||
+    videoConsumers.card === id ||
+    videoConsumers.dock === id;
   const { holdContinuousRender, releaseContinuousRender } = services.render;
+  /** Whether the loop holds continuous rendering for a playing video. */
+  let videoHeld = false;
 
   /**
    * Re-derives the monitor plane's placement (position, orientation,
@@ -334,6 +341,11 @@ export function createProjection({
 
   function ensureProjectionRuntime(record) {
     if (!record) return null;
+    if (
+      parts.model.isVideoFeedCamera(record.camera) &&
+      !videoNeeded(record.camera.id)
+    )
+      return null;
     if (record.projection && !record.projection.disposed)
       return record.projection;
     const runtime = createProjectionRuntime(record);
@@ -376,31 +388,52 @@ export function createProjection({
     runtime.planeSource = null;
   }
 
+  /**
+   * Hold continuous rendering while the active video plays on a shown plane,
+   * so another holder's lower rate does not cap it; let go once it pauses,
+   * stalls, hides or leaves.
+   * @param {boolean} playing
+   */
+  function holdForVideo(playing) {
+    if (playing === videoHeld) return;
+    videoHeld = playing;
+    if (playing) holdContinuousRender('cctv-projection');
+    else releaseContinuousRender('cctv-projection');
+  }
+
   function startProjectionLoop() {
     if (layerState._projectionRaf) return;
     if (!parts.model.projectionLoopIsNeeded()) return;
-    // The armed projection loop uploads video textures / runs focus fades per
-    // frame — the scene must render continuously while it runs. Released when
-    // the tick self-stops.
-    holdContinuousRender('cctv-projection');
+    // The plane and icon sets request frames for their own updates, and the
+    // video quad the next frame while it plays; a playing video also holds
+    // continuous rendering (holdForVideo).
 
     const tick = () => {
       if (!layerState._viewer || !parts.model.projectionLoopIsNeeded()) {
         layerState._projectionRaf = 0;
-        releaseContinuousRender('cctv-projection');
+        holdForVideo(false);
         return;
       }
 
       parts.rendering.refreshCctvFocusStyles(performance.now());
 
       const active = parts.selection.getActiveRecord();
+      let playing = false;
       if (layerState._enabled && layerState._showProjection && active) {
-        ensureProjectionRuntime(active);
-        if (active.projection && !active.projection.video) {
+        const runtime = ensureProjectionRuntime(active);
+        const video = runtime?.video;
+        if (runtime && !video) {
           parts.frames.drawProjectionFrame(active);
           parts.frames.refreshProjectionTextures(active);
         }
+        playing =
+          !!runtime?.plane?.show &&
+          !!video &&
+          !video.paused &&
+          !video.ended &&
+          video.readyState >= 3;
       }
+      holdForVideo(playing);
 
       layerState._projectionRaf = requestAnimationFrame(tick);
     };
@@ -415,7 +448,7 @@ export function createProjection({
       cancelAnimationFrame(layerState._projectionRaf);
       layerState._projectionRaf = 0;
     }
-    releaseContinuousRender('cctv-projection');
+    holdForVideo(false);
   }
 
   /**
@@ -434,24 +467,48 @@ export function createProjection({
     return parts.selection.getActiveRecord()?.projection?.video || null;
   }
 
+  function releaseVideo(record) {
+    const runtime = record.projection;
+    destroyProjectionRuntime(runtime);
+    record.projection = null;
+    layerState._projectionEntities = layerState._projectionEntities.filter(
+      (entry) => entry !== runtime,
+    );
+  }
+
+  // The selected camera shares one decoder between its projection, card and dock.
+  function setVideoConsumer(surface, cameraId) {
+    if (videoConsumers[surface] === cameraId) return;
+    videoConsumers[surface] = cameraId;
+    const record = parts.selection.getActiveRecord();
+    if (
+      !record ||
+      !layerState._enabled ||
+      !parts.model.isVideoFeedCamera(record.camera)
+    )
+      return;
+    if (videoNeeded(record.camera.id)) ensureProjectionRuntime(record);
+    else if (record.projection?.video) releaseVideo(record);
+  }
+
   function pauseInactiveProjectionFeeds(activeId) {
     for (const record of layerState._records) {
       if (!record.projection?.video) continue;
-      if (record.camera.id === activeId && layerState._enabled) {
+      if (
+        record.camera.id === activeId &&
+        layerState._enabled &&
+        videoNeeded(activeId)
+      ) {
         record.projection.video.play().catch(() => {});
       } else {
-        const runtime = record.projection;
-        destroyProjectionRuntime(runtime);
-        record.projection = null;
-        layerState._projectionEntities = layerState._projectionEntities.filter(
-          (entry) => entry !== runtime,
-        );
+        releaseVideo(record);
       }
     }
   }
   return {
     createCctvProjectionOverlayEntry,
     getActiveVideoElement,
+    setVideoConsumer,
     updatePlanePlacement,
     clearProjectionOverlay,
     setPlaneVisible,
