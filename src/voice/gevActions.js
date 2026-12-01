@@ -3217,6 +3217,9 @@ async function resolveRadioLocation(
   };
 }
 
+/** Radio audio states in which a stream is sounding or about to. */
+const RADIO_SOUNDING_STATES = new Set(['playing', 'loading', 'buffering']);
+
 /** Voice Radio controls over the Radio layer's public player surface. */
 export async function controlRadio(
   viewer,
@@ -3478,6 +3481,24 @@ export async function controlRadio(
     }
     if (!radioActionIsCurrent(options)) return cancelled(summarize);
     const paused = radio.pause?.({ origin: 'voice' }) || false;
+    const state = summarize();
+    // Nothing playing is already the state Pause asks for: a stopped,
+    // paused or failed stream answers so instead of failing. An enable in
+    // flight is not settled, so it keeps the failure.
+    if (
+      !paused &&
+      lifecycle.lifecycleState !== 'enabling' &&
+      !RADIO_SOUNDING_STATES.has(state.audioState)
+    ) {
+      return {
+        ok: true,
+        action: 'control_radio',
+        changed: false,
+        notPlaying: true,
+        say: 'The radio is not playing.',
+        ...state,
+      };
+    }
     if (!paused) {
       return {
         ok: false,

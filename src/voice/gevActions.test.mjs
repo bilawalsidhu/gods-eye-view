@@ -3820,6 +3820,41 @@ test('voice Radio rejects a fulfilled-false Pause without claiming authority', a
   assert.equal(result.audioState, 'playing');
 });
 
+test('voice Radio Pause with nothing playing succeeds and says so', async () => {
+  for (const audioState of ['stopped', 'paused', 'error']) {
+    let pauses = 0;
+    const dataManager = {
+      layers: new Map([
+        [
+          'radio',
+          {
+            module: {
+              getUIState: () => ({
+                stationCount: 1,
+                selected: { id: 'station-1', name: 'Station 1' },
+                audioState,
+                volume: 0.8,
+              }),
+              pause: () => {
+                pauses += 1;
+                return false;
+              },
+            },
+          },
+        ],
+      ]),
+      isEnabled: () => true,
+    };
+    const result = await controlRadio({}, dataManager, { action: 'pause' });
+    assert.equal(result.ok, true, audioState);
+    assert.equal(result.changed, false);
+    assert.equal(result.notPlaying, true);
+    assert.equal(result.audioState, audioState);
+    assert.match(result.say, /not playing/);
+    assert.equal(pauses, 1);
+  }
+});
+
 test('voice Radio Stop rechecks ownership after an awaited player boundary', async () => {
   let releaseStop;
   const stopGate = new Promise((resolve) => {
