@@ -377,6 +377,14 @@ export function controlTime(args = {}, { store, scenePlaying, now } = {}) {
   // seek
   const nowMs = nowOf();
   const hasAt = args.at !== undefined && args.at !== null && args.at !== '';
+  // A day offset on its own ("yesterday") is a move by whole days.
+  if (
+    !hasAt &&
+    (args.offsetMinutes === undefined || args.offsetMinutes === null) &&
+    Number.isInteger(args.dayOffset) &&
+    args.dayOffset !== 0
+  )
+    args = { ...args, offsetMinutes: args.dayOffset * 24 * 60 };
   const hasOffset =
     args.offsetMinutes !== undefined && args.offsetMinutes !== null;
   if (hasAt === hasOffset)
