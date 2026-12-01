@@ -1158,14 +1158,22 @@ export class RealtimeTurns {
     );
   }
 
+  /** Whether a running call of a response has no output yet. */
+  hasUnansweredCall(record) {
+    for (const call of record?.running || [])
+      if (call.callId && !call.answered) return true;
+    return false;
+  }
+
   /**
-   * Drop a response's record and the timers of its answered calls. A call not
-   * answered yet (its time-out answer failed to send) keeps its backstop, the
-   * one thing left that answers it; reset clears every timer.
+   * Drop a response's record and its calls' timers. A record with a call not
+   * answered yet (its time-out answer failed to send) is kept, with that
+   * call's backstop, the one thing left that answers it, so its output joins
+   * this record and reset still clears its timers.
    */
   forgetResponseCalls(record) {
+    if (this.hasUnansweredCall(record)) return;
     for (const call of record.running) {
-      if (!call.answered) continue;
       clearTimeout(call.timer);
       clearTimeout(call.backstop);
     }

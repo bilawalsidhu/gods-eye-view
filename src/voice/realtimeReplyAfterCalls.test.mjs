@@ -532,3 +532,28 @@ test('after a still-running answer fails to send, the backstop answers the call 
   await running;
   assert.equal(attempts.length, 2);
 });
+
+test('a reset after a failed still-running answer leaves no backstop to fire', async () => {
+  const { controller, sent, call, done } = harness(() => new Promise(() => {}));
+  controller._turns.callTurnMs = 30;
+  const attempts = [];
+  controller.sendRealtimeEvent = (event) => {
+    if (event.item?.type !== 'function_call_output') {
+      sent.push(event);
+      return true;
+    }
+    attempts.push(JSON.parse(event.item.output));
+    return attempts.length > 1 && (sent.push(event), true);
+  };
+  call('set_layer_visibility');
+  done();
+  await wait(40);
+  assert.equal(attempts.length, 1);
+  controller._turns.reset();
+  await wait(100);
+  assert.equal(attempts.length, 1, 'nothing answers after the reset');
+  assert.equal(
+    sent.filter((event) => event.type === 'response.create').length,
+    0,
+  );
+});
