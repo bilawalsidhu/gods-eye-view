@@ -1,6 +1,13 @@
 export const CALL_DEDUPE_MS = 2500;
 
 /**
+ * How long one tool call may hold the calls after it in its reply, and the
+ * reply itself. Above the longest wait an action makes (an imagery search,
+ * 20 s, then its drape, 8 s), so only a call that is stuck is passed over.
+ */
+export const CALL_TURN_MS = 35_000;
+
+/**
  * How many recently superseded responses to remember. Only a response that was
  * still active moments ago can have calls arriving late, so this stays tiny.
  */
