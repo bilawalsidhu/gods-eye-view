@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
+import { trafficFixtureResponse } from './traffic-fixtures.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -123,6 +124,13 @@ async function restoreRadioPanels(page, prior) {
 // A separate pointer assertion below exercises the rendered chips themselves.
 async function setRadioFilter(page, category) {
   await page.evaluate((value) => window.__qaRadioUi.act('setRadioFilter', value), category);
+}
+
+// Context repaints on a frame after the layer state it shows. Give the DOM
+// condition a few seconds, then report what it reads either way.
+async function domSettles(page, predicate, arg) {
+  await page.waitForFunction(predicate, { timeout: 3000 }, arg).catch(() => {});
+  return page.evaluate(predicate, arg);
 }
 
 // Native pick buffers and clustered overlay entries settle on rendered frames,
@@ -263,6 +271,16 @@ async function main() {
       if (request.method() === 'GET' && url.origin === APP_ORIGIN
         && url.pathname === '/api/google/tiles-token') {
         request.respond({ status: 200, contentType: 'application/json', body: '{}' });
+        return;
+      }
+
+      // Keyless terrain answers bursts with HTTP 429, which the app retries.
+      // Radio is not about elevation: serve the flat terrain fixture instead.
+      if (url.hostname === 'terrain.reearth.land') {
+        Promise.resolve().then(() => request.respond(trafficFixtureResponse(request))).catch((error) => {
+          consoleErrors.push(`Terrain fixture: ${error.message}`);
+          request.abort().catch(() => {});
+        });
         return;
       }
 
@@ -445,7 +463,9 @@ async function main() {
         tunerLabel: document.getElementById('radio-tuner-band-label').textContent,
       };
     });
-    check('enabling Radio leaves Context and its tuner disclosure closed', !initial.panelExpanded && !initial.contextExpanded);
+    // Radio has no panel of its own: a user enable opens Context on its
+    // station list, with the tuner disclosure still folded.
+    check('enabling Radio opens Context and leaves its tuner disclosure closed', !initial.panelExpanded && initial.contextExpanded);
     check('750-station catalog renders within the browser budget', initial.state.stationCount === 750 && enableElapsedMs < 5000, `${enableElapsedMs}ms`);
     check('enable does not autoplay', initial.plays === 0 && initial.state.audioState === 'stopped');
     check(
@@ -468,9 +488,7 @@ async function main() {
       initial.tunerVisible && initial.tunerCount === 750 && initial.tunerLabel === 'DIRECTORY BAND',
       JSON.stringify({ visible: initial.tunerVisible, count: initial.tunerCount, label: initial.tunerLabel }),
     );
-    // Exercise the real late-manager publication path before helper setup:
-    // Radio is on, then the user opens Context without changing its tab/card.
-    await page.click('[data-rail-item="global-context-panel"]');
+    // The station list comes from the enable alone, before any helper setup.
     await page.waitForSelector(RADIO_STATION_ROWS, { visible: true });
     const enabledListRows = await page.$$eval(RADIO_STATION_ROWS, (rows) => rows.map((row) => row.textContent.trim()));
     check('turning Radio on publishes one filter strip and five of the 750 stations in Context without helper state',
@@ -701,6 +719,11 @@ async function main() {
     await page.waitForFunction(() => (
       window.__godsEyeView.dataManager.getLayerLifecycleState('radio')?.lifecycleState === 'enabling'
     ));
+    // The Data Layers row repaints on a frame after the manager's state; a
+    // row that never shows ENABLING still reaches the check below.
+    await page.waitForFunction((power) => (
+      document.querySelector(power)?.textContent.trim() === 'ENABLING'
+    ), { timeout: 3000 }, RADIO_POWER).catch(() => {});
     const enablingPresentation = await page.evaluate(() => ({
       manager: window.__godsEyeView.dataManager.getLayerLifecycleState('radio'),
       presentationActive: window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().presentationActive,
@@ -3725,7 +3748,8 @@ async function main() {
 
     const stagedGlobeNavigation = await page.evaluate(async () => {
       const { cameraOf } = await import('/src/render/rendererOf.js');
-      const { toDestination } = await import('/src/render/cesium/camera.js');
+      // Radio flies to points, so a contract position is the whole destination.
+      const { toCartesian: toDestination } = await import('/src/render/cesium/common.js');
       const { entityFollowTarget, followedOf, stopFollowing } = await import('/src/data/followed.js');
       const gev = window.__godsEyeView;
       const viewer = gev.viewer;
@@ -4047,13 +4071,13 @@ async function main() {
     await page.click('[data-chip-id="radio-source-local"]');
     await page.waitForFunction(() => window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().source === 'local');
     check('Data Layers source switch shows the local receiver without internet stations',
-      await page.evaluate((strip) => Boolean(document.querySelector('#global-context-panel .local-receiver'))
+      await domSettles(page, (strip) => Boolean(document.querySelector('#global-context-panel .local-receiver'))
         && !document.querySelector(strip)
         && document.querySelector('[data-chip-id="radio-source-local"]')?.getAttribute('aria-checked') === 'true', RADIO_FILTER_STRIP));
     await page.click('[data-chip-id="radio-source-internet"]');
     await page.waitForFunction(() => window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().source === 'internet');
     check('returning to internet stations restores Context without autoplay',
-      await page.evaluate((strip) => Boolean(document.querySelector(strip))
+      await domSettles(page, (strip) => Boolean(document.querySelector(strip))
         && !document.querySelector('#global-context-panel .local-receiver')
         && window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().audioState === 'stopped', RADIO_FILTER_STRIP));
 
