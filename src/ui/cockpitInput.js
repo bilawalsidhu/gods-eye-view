@@ -180,7 +180,11 @@ export function routeSceneDoubleClick() {
       isPointerFree() &&
       (this.active
         ? Boolean(this.orbitalSiteUnder?.(position))
-        : withinClickReach(position, subjectCanvasPosition.call(this)));
+        : withinClickReach(
+            position &&
+              sensorPickPosition(this.viewer, position, canvasOf(this.viewer)),
+            subjectCanvasPosition.call(this),
+          ));
     endsDouble =
       !!last?.onSubject &&
       at - last.at <= SUBJECT_PRESS_HOLD_MS &&

@@ -49,6 +49,9 @@ let _contextSelectedHandler = null;
 let _contextClearedHandler = null;
 let _aircraftSelectedHandler = null;
 let _activeEntryId = null;
+/** Whether the published box is a click target (`withActivation`). */
+let _activeInteractive = false;
+let _bodyClassObserver = null;
 let _overlayHost = DEFAULT_TRACKED_OVERLAY_HOST;
 let _localeChangeRemove = null;
 let _clickRemove = null;
@@ -233,6 +236,12 @@ function identityOf(entity) {
   return followed?.entity === entity ? followKeyItem(followed.key) : null;
 }
 
+/** Whether Context can show the controls of the item `entity` stands for now. */
+function canShowOf(entity) {
+  const identity = _activation && identityOf(entity);
+  return Boolean(identity && _activation.canShow(identity));
+}
+
 /** Show the controls of the item `entity` stands for; false when none. */
 function showControlsOf(entity) {
   const identity = _activation && identityOf(entity);
@@ -253,9 +262,11 @@ function onBoxClick(event) {
 /**
  * Whether the box leaves a click to what is under it: where its item's
  * slide began, the click is a second click on the item
- * (src/data/selectionSlide.js).
+ * (src/data/selectionSlide.js), and while Context cannot show its item.
  */
 function leavesClick(card, click) {
+  // A mode that hides Context began after the box was published.
+  if (_activeInteractive && !canShowOf(activeEntity())) return true;
   const sliding = slidingSelectionAt(click.position);
   return (
     Boolean(sliding) && card.entryId === `${sliding.layerId}:${sliding.id}`
@@ -268,8 +279,7 @@ function leavesClick(card, click) {
  * and the activation it runs.
  */
 function withActivation(entry, entity) {
-  const identity = _activation && identityOf(entity);
-  if (!identity || !_activation.canShow(identity)) return entry;
+  if (!canShowOf(entity)) return entry;
   entry.interactive = true;
   entry.accessibilityLabel = t('Open card for {name}', {
     name: entry.title,
@@ -289,6 +299,7 @@ function publishEntity(entity) {
     return;
   }
   _activeEntryId = entry.id;
+  _activeInteractive = entry.interactive === true;
   _overlayHost.setEntries(
     TRACKED_OVERLAY_SOURCE_ID,
     [entry],
@@ -299,11 +310,25 @@ function publishEntity(entity) {
 
 function clearTrackedSource() {
   _activeEntryId = null;
+  _activeInteractive = false;
   _overlayHost.clearSource(TRACKED_OVERLAY_SOURCE_ID);
 }
 
 function syncActiveEntity() {
   publishEntity(activeEntity());
+}
+
+/**
+ * A body mode that hides Context (recording, stories, scene playback)
+ * starting or ending changes whether the box is a click target and is
+ * listed in the map's action list: publish it again when it does.
+ */
+function onBodyClassChange() {
+  if (
+    _activeEntryId !== null &&
+    canShowOf(activeEntity()) !== _activeInteractive
+  )
+    syncActiveEntity();
 }
 
 /**
@@ -394,6 +419,15 @@ export function initTrackedReadout(viewer) {
   );
   // The box's accessible name follows the page's language.
   _localeChangeRemove = onLocaleChange(() => syncActiveEntity());
+  // Attributes only, on body alone: a class watch, no per-frame cost.
+  const body = globalThis.document?.body;
+  if (typeof globalThis.MutationObserver === 'function' && body) {
+    _bodyClassObserver = new globalThis.MutationObserver(onBodyClassChange);
+    _bodyClassObserver.observe(body, {
+      attributes: true,
+      attributeFilter: ['class'],
+    });
+  }
   setClickCardPassThrough(TRACKED_OVERLAY_SOURCE_ID, leavesClick);
   // A click on the box shows its item's controls, as its entry in the
   // map's action list does.
@@ -432,6 +466,8 @@ export function destroyTrackedReadout() {
   _aircraftSelectedHandler = null;
   _localeChangeRemove?.();
   _localeChangeRemove = null;
+  _bodyClassObserver?.disconnect();
+  _bodyClassObserver = null;
   _clickRemove?.();
   _clickRemove = null;
   setClickCardPassThrough(TRACKED_OVERLAY_SOURCE_ID, null);

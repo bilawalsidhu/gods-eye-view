@@ -24,7 +24,7 @@ import {
   claimSelection,
   currentSelection,
 } from '../data/clickSelect.js';
-import { setClickCardHitTest } from '../data/pickRegistry.js';
+import { clickCard, setClickCardHitTest } from '../data/pickRegistry.js';
 
 /**
  * Context over a flight the camera follows with no card open (as a spoken
@@ -103,10 +103,12 @@ function trackedBox(t) {
   followed = subject;
   initTrackedReadout(viewer);
   // The box is the card painted on top of the click.
-  setClickCardHitTest(() => ({
-    sourceId: 'tracked',
-    entryId: 'flights:abc123',
-  }));
+  // Only a click target is hit, as in the world overlay.
+  setClickCardHitTest(() =>
+    published.at(-1)?.interactive
+      ? { sourceId: 'tracked', entryId: 'flights:abc123' }
+      : null,
+  );
   let disconnected = false;
   const stop = () => {
     if (disconnected) return;
@@ -176,3 +178,47 @@ test('where Context cannot be shown, the tracked box is no click target and a cl
   assert.equal(box.store.controlsCue, 0, 'nothing cued');
   assert.equal(box.store.card, null, 'no card opened');
 });
+
+for (const mode of ['recording-mode', 'stories-mode', 'scene-playback-mode']) {
+  test(`a ${mode} that starts after the box is shown leaves a click on the box to the map`, (t) => {
+    const box = trackedBox(t);
+    assert.equal(
+      box.published.at(-1).interactive,
+      true,
+      'a click target before the mode',
+    );
+    document.body.classList.add(mode);
+    t.after(() => document.body.classList.remove(mode));
+    // At once, before the box is published again.
+    box.input.tap({ x: 10, y: 10 });
+    assert.equal(box.store.controlsCue, 0, 'nothing cued');
+    assert.equal(box.store.card, null, 'no card opened');
+    const click = {
+      screenPosition: { x: 10, y: 10 },
+      position: { x: 10, y: 10 },
+    };
+    assert.equal(clickCard(click), null, 'the click reaches the map');
+  });
+
+  test(`a ${mode} takes the tracked box out of the map's action list, and its end puts it back`, async (t) => {
+    const box = trackedBox(t);
+    document.body.classList.add(mode);
+    t.after(() => document.body.classList.remove(mode));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const during = box.published.at(-1);
+    assert.equal(during.interactive, false, 'no click target');
+    assert.equal(
+      during.accessibilityLabel,
+      undefined,
+      'not in the action list',
+    );
+    assert.equal(during.activate, undefined);
+    document.body.classList.remove(mode);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const after = box.published.at(-1);
+    assert.equal(after.interactive, true, 'a click target again');
+    assert.equal(after.accessibilityLabel, 'Open card for ABC123');
+    assert.equal(after.activate(), true);
+    assert.equal(box.store.controlsCue, 1, 'its entry shows the controls');
+  });
+}
