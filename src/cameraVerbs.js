@@ -1674,11 +1674,11 @@ function globeRotationFitsKeyhole(view) {
  * pitch and roll in the east-north-up frame, the view along the frame's x
  * once heading is turned a quarter back.
  */
-function globeResetFitsKeyhole(heightM = GLOBE_VIEW.heightM) {
+function globeResetFitsKeyhole(heightM = GLOBE_VIEW.heightM, centre = null) {
   try {
     const camera = cameraOf(_viewer);
     const pose = camera.pose();
-    const here = toCartographicRadians(pose.position);
+    const here = centre ?? toCartographicRadians(pose.position);
     const position = fromRadians(here.lon, here.lat, heightM);
     const axes = headingPitchRollFrame(position, {
       heading: 0 - Math.PI / 2,
@@ -1708,22 +1708,40 @@ const GLOBE_FIT_HEIGHT_STEP = 1.25;
 const GLOBE_FIT_HEIGHT_STEPS = 10;
 
 /**
- * The whole-globe view, straight down over the point under the camera, that
- * globe rotation runs from: the Globe View preset, or the lowest height above
- * it at which the whole globe fits this window. Null when none does.
+ * The point a zoom out to the whole globe centres on: the one at the centre
+ * of the screen, or the point under the camera when the centre of the screen
+ * shows no ground (sky, space). Radians.
+ */
+function globeRotationCentre() {
+  let target = null;
+  try {
+    target = _getTarget?.(_viewer) ?? null;
+  } catch {
+    target = null;
+  }
+  const centre = target ? toCartographicRadians(target) : null;
+  if (centre && Number.isFinite(centre.lon) && Number.isFinite(centre.lat))
+    return centre;
+  return toCartographicRadians(cameraOf(_viewer).pose().position);
+}
+
+/**
+ * The whole-globe view, straight down over the point the person is looking
+ * at, that globe rotation runs from: the Globe View preset, or the lowest
+ * height above it at which the whole globe fits this window. Null when none
+ * does.
  * @returns {{lon:number, lat:number, height:number}|null} Degrees and meters.
  */
 function globeRotationView() {
+  const centre = globeRotationCentre();
   let heightM = GLOBE_VIEW.heightM;
   for (let step = 0; step <= GLOBE_FIT_HEIGHT_STEPS; step++) {
-    if (globeResetFitsKeyhole(heightM)) {
-      const here = toCartographicRadians(cameraOf(_viewer).pose().position);
+    if (globeResetFitsKeyhole(heightM, centre))
       return {
-        lon: toDegrees(here.lon),
-        lat: toDegrees(here.lat),
+        lon: toDegrees(centre.lon),
+        lat: toDegrees(centre.lat),
         height: heightM,
       };
-    }
     heightM *= GLOBE_FIT_HEIGHT_STEP;
   }
   return null;
@@ -1735,28 +1753,43 @@ const GLOBE_VIEW_REFUSALS = new Set([
   'globe-reset-unavailable',
 ]);
 
+// A zoom out that lands this far (meters) below the height it needed — the
+// Globe View reset already under way flies to the preset, not to a taller view
+// a wide window needs — is flown once more.
+const GLOBE_FIT_HEIGHT_SLACK_M = 1000;
+
 /**
  * move_camera's rotate_globe from any view. From a view the whole globe does
  * not fit (close in, or a window the preset does not fit), the camera first
- * flies out to the whole globe over the same point, then the globe rotates:
- * the person asked for a rotation, so the action does the zoom out rather
- * than asking them to.
+ * flies out to the whole globe centred on the point the person is looking at,
+ * then the globe rotates: the person asked for a rotation, so the action does
+ * the zoom out rather than asking them to. If the camera lands lower than a
+ * fitting view needs, it flies once more to that view.
  * @param {Object} args move_camera arguments, motion rotate_globe.
  * @param {Function|null} runNavigation As moveCamera's.
  * @param {Object} options
  * @param {Function} options.zoomOut Flies to `{lon, lat, height}` (degrees,
  *   meters); resolves the flight's result, `ok` once it arrived.
  * @param {Function} [options.isCurrent] False once the request is obsolete.
+ * @param {AbortSignal} [options.signal] Aborting cancels the zoom-out flight
+ *   and the rotation.
  */
 export async function rotateGlobe(
   args,
   runNavigation,
-  { zoomOut, isCurrent = () => true } = {},
+  { zoomOut, isCurrent = () => true, signal = null } = {},
 ) {
   const first = moveCamera(args, runNavigation);
   if (!GLOBE_VIEW_REFUSALS.has(first?.reason) || typeof zoomOut !== 'function')
     return first;
-  const view = globeRotationView();
+  const cancelled = { ok: false, action: 'move_camera', cancelled: true };
+  const failed = (error) => ({
+    ok: false,
+    action: 'move_camera',
+    reason: 'globe-reset-failed',
+    error,
+  });
+  let view = globeRotationView();
   if (!view)
     return {
       ok: false,
@@ -1764,28 +1797,51 @@ export async function rotateGlobe(
       reason: 'globe-reset-unavailable',
       error: 'The whole globe does not fit this window, so it cannot rotate.',
     };
-  const reset = await zoomOut(view);
-  if (!isCurrent())
-    return { ok: false, action: 'move_camera', cancelled: true };
-  const failed = (error) => ({
-    ok: false,
-    action: 'move_camera',
-    reason: 'globe-reset-failed',
-    error,
-  });
-  if (reset?.ok !== true || reset.cancelled)
-    return failed(
-      'The zoom out to the whole globe did not finish, so the globe did not rotate.',
+  for (let flown = 0; flown < 2; flown++) {
+    if (signal?.aborted || !isCurrent()) return cancelled;
+    const reset = await zoomOutUnlessAborted(zoomOut, view, signal);
+    if (signal?.aborted || !isCurrent()) return cancelled;
+    if (reset?.ok !== true || reset.cancelled)
+      return failed(
+        'The zoom out to the whole globe did not finish, so the globe did not rotate.',
+      );
+    const result = moveCamera(args, runNavigation);
+    if (result?.ok) return { ...result, zoomedOutToGlobe: true };
+    if (!GLOBE_VIEW_REFUSALS.has(result?.reason)) return result;
+    // Landed short of a view that fits: fly there once more. Never advice to
+    // the person, and never a third flight.
+    view = globeRotationView();
+    const heightM = cameraOf(_viewer).pose().height;
+    if (!view || !(view.height > heightM + GLOBE_FIT_HEIGHT_SLACK_M)) break;
+  }
+  return failed(
+    'The globe still did not fit after zooming out, so it did not rotate.',
+  );
+}
+
+/**
+ * Await a zoom out, or an abort: an abort cancels the camera flight and
+ * answers at once, whatever the zoom out does after.
+ */
+function zoomOutUnlessAborted(zoomOut, view, signal) {
+  if (!signal) return zoomOut(view);
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      findCamera(_viewer)?.cancelFlight?.();
+      resolve({ ok: false, cancelled: true });
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve(zoomOut(view)).then(
+      (result) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(result);
+      },
+      () => {
+        signal.removeEventListener('abort', onAbort);
+        resolve({ ok: false });
+      },
     );
-  const result = moveCamera(args, runNavigation);
-  if (result?.ok) return { ...result, zoomedOutToGlobe: true };
-  // Still no fit after the zoom out (the window changed during the flight):
-  // never a second zoom out, and never advice to the person.
-  return GLOBE_VIEW_REFUSALS.has(result?.reason)
-    ? failed(
-        'The globe still did not fit after zooming out, so it did not rotate.',
-      )
-    : result;
+  });
 }
 
 /** Release only globe rotation when a new camera intent takes ownership. */

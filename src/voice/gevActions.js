@@ -2232,6 +2232,7 @@ export function createGevActionRunner({
         ? rotateGlobe(args, runNavigation, {
             zoomOut: (view) => zoomOutToGlobe(viewer, styleManager, view),
             isCurrent: current,
+            signal: runOptions.signal,
           })
         : moveCamera(args, runNavigation));
       if (result?.ok && !result.cancelled && motion !== 'stop')
@@ -4186,14 +4187,16 @@ const VOICE_FLIGHT_WAIT_MS = 15_000;
 
 /**
  * Motions that act on the place the camera ends up at, so one sent beside a
- * fly-to waits for it. Stop is not one, and rotate_globe turns the
- * whole Earth from Globe View rather than at a place.
+ * fly-to waits for it. Stop is not one. rotate_globe is: from close in it
+ * zooms out over the place the camera looks at, which must be where the
+ * flight landed ("fly to Tokyo and rotate the globe").
  */
 const VOICE_FLIGHT_WAITING_MOTIONS = new Set([
   'tilt',
   'orbit',
   'pan',
   'rotate',
+  'rotate_globe',
 ]);
 
 /**
