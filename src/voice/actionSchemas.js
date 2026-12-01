@@ -676,6 +676,7 @@ const schemas = [
           type: 'integer',
           enum: [-1, 1, 2, 3, 4, 5],
         },
+        enableLayers: { type: 'boolean' },
       },
       anyOf: [
         { type: 'object', required: ['query'] },

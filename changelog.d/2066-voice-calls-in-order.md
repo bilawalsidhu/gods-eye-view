@@ -15,5 +15,6 @@
 - Cockpit entry on a named aircraft searches every loaded aircraft: a busy sky
   holds more than the first 2,000 it read, so an aircraft voice had just
   selected could come back as not loaded. `track_entity` naming an aircraft,
-  vessel or satellite layer that is off turns it on and searches it (Sameh
+  vessel or satellite layer that is off says so, and its new `enableLayers:
+  true` turns that layer on and searches it (Sameh
   Khamis, #2066).

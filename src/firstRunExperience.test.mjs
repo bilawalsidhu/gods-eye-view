@@ -1026,7 +1026,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '707afca4fd8ad34df20856b53d745889ed57c7f24a52df037b392950b0996357',
+    'fc410d3cff372b2696a407bc7547022dd6ea22bca557cbbf88f5a521e11be1c7',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1152,11 +1152,11 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // control_cockpit says an entry whose targetLayer is off fails with layerOff.
   // track_entity (fires) and frame_overhead say they turn their layer on;
   // control_cockpit's entry/exit and resolve_area's AREA_TIMEOUT describe
-  // what they do. track_entity says a named layer that is off is turned on.
-  assert.equal(block.length, 31709, 'serialized tool schema length drifted');
+  // what they do. track_entity takes enableLayers for a named layer.
+  assert.equal(block.length, 31710, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    'ce78d9cfefaa4ae29c037a2873268607daa62d7461d0f0fdb127f3c4e50ec1af',
+    'b15f6cc0f1ad992458d302b44b004ef5e6e39dcb201ae5718f70d337955f4195',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(
