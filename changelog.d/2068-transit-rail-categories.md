@@ -10,4 +10,4 @@
   stops or delays). Each train is drawn by one layer: Transit leaves the
   trains Rail draws (MBTA, RTD, CapMetro, Adelaide, Helsinki, Brisbane and Vy,
   Go-Ahead, Flytoget and SJ Nord in Norway) to Rail. Share links that hide
-  Rail's old Urban category still open (Denis Groshev, @ZloyS, #PR).
+  Rail's old Urban category still open (Denis Groshev, @ZloyS, #2068).
