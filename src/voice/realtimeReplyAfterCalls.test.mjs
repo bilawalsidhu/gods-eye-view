@@ -500,7 +500,7 @@ test('a call answered as not run while it waited does nothing once released', as
   assert.deepEqual(ran, []);
 });
 
-test('after a still-running answer fails to send, the backstop leaves the call to its own result', async () => {
+test('after a still-running answer fails to send, the backstop answers the call once', async () => {
   let finish;
   const { controller, sent, call, done } = harness(
     () =>
@@ -522,11 +522,13 @@ test('after a still-running answer fails to send, the backstop leaves the call t
   };
   const running = call('set_layer_visibility');
   done();
-  // Past the cap (30 ms) and the backstop (60 ms).
-  await wait(100);
-  assert.equal(attempts.length, 1, 'the backstop sends nothing');
+  // Past the cap (30 ms) and the backstop (60 ms for a lone call).
+  await wait(140);
+  // The call is answered by the backstop, even though its run never settled.
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[1].ok, false);
+  // Its result, arriving later, adds no second output for the same call.
   finish({ ok: true, action: 'set_layer_visibility' });
   await running;
   assert.equal(attempts.length, 2);
-  assert.equal(attempts[1].ok, true);
 });

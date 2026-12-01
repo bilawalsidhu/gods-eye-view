@@ -1060,9 +1060,7 @@ export class RealtimeTurns {
       return;
     call.stuck = true;
     call.releaseGates?.();
-    // A started call whose time-out answer failed to send is left to its own
-    // result: a later pass (the backstop) does not answer it first.
-    if (!call.answered && call.callId && !(call.started && call.sendFailed)) {
+    if (!call.answered && call.callId) {
       const seconds = Math.round(this.callTurnMs / 1000);
       const result = call.started
         ? {
@@ -1081,7 +1079,7 @@ export class RealtimeTurns {
       if (this.sendToolOutput(call.callId, result)) {
         call.answered = true;
         this.recordCallOutput(record, result, call.arrivalRequest);
-      } else call.sendFailed = true;
+      }
     }
     this.replyWhenCallsDone(record);
   }
@@ -1160,9 +1158,14 @@ export class RealtimeTurns {
     );
   }
 
-  /** Drop a response's record and the timers of calls it still counts. */
+  /**
+   * Drop a response's record and the timers of its answered calls. A call not
+   * answered yet (its time-out answer failed to send) keeps its backstop, the
+   * one thing left that answers it; reset clears every timer.
+   */
   forgetResponseCalls(record) {
     for (const call of record.running) {
+      if (!call.answered) continue;
       clearTimeout(call.timer);
       clearTimeout(call.backstop);
     }
