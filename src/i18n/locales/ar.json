@@ -5171,5 +5171,7 @@
   "transit category|Rail": "قطارات",
   "transit category|Ferry": "عبّارات",
   "transit category|Cable": "تلفريك",
-  "transit category|Other": "أخرى"
+  "transit category|Other": "أخرى",
+  "All airlines and types": "كل شركات الطيران والطرازات",
+  "Only {codes}": "فقط {codes}"
 }

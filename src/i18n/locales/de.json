@@ -4735,5 +4735,7 @@
   "transit category|Rail": "Bahn",
   "transit category|Ferry": "Fähren",
   "transit category|Cable": "Seilbahnen",
-  "transit category|Other": "Sonstige"
+  "transit category|Other": "Sonstige",
+  "All airlines and types": "Alle Airlines und Typen",
+  "Only {codes}": "Nur {codes}"
 }

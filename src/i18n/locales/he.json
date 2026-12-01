@@ -4844,5 +4844,7 @@
   "transit category|Rail": "רכבות",
   "transit category|Ferry": "מעבורות",
   "transit category|Cable": "רכבלים",
-  "transit category|Other": "אחרים"
+  "transit category|Other": "אחרים",
+  "All airlines and types": "כל חברות התעופה והדגמים",
+  "Only {codes}": "רק {codes}"
 }

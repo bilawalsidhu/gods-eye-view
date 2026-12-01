@@ -4626,5 +4626,7 @@
   "transit category|Rail": "鉄道",
   "transit category|Ferry": "フェリー",
   "transit category|Cable": "ケーブル",
-  "transit category|Other": "その他"
+  "transit category|Other": "その他",
+  "All airlines and types": "すべての航空会社と機種",
+  "Only {codes}": "{codes} のみ"
 }

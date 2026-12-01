@@ -4626,5 +4626,7 @@
   "transit category|Rail": "铁路",
   "transit category|Ferry": "渡轮",
   "transit category|Cable": "索道",
-  "transit category|Other": "其他"
+  "transit category|Other": "其他",
+  "All airlines and types": "所有航空公司和机型",
+  "Only {codes}": "仅 {codes}"
 }

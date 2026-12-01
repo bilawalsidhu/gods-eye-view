@@ -311,6 +311,8 @@ export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
     helicopters: true,
     ground: true,
     other: true,
+    airlines: '',
+    types: '',
   }),
   satellites: Object.freeze({
     catalog: 'core',

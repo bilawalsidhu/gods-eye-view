@@ -731,7 +731,8 @@ test('Realtime sessions carry supplied tools, and the standalone voice adds the 
   assert.ok(names.includes('get_weather'));
   assert.ok(names.includes('military_awareness'));
   assert.ok(!names.includes('show_in_gods_eye_view'));
-  assert.ok(!names.includes('aircraft_in_area'));
+  assert.ok(names.includes('aircraft_in_area'));
+  assert.ok(!names.includes('find_aircraft'));
   assert.ok(!names.includes('get_weather_map'));
   // The action of the same name answers satellite passes.
   assert.equal(

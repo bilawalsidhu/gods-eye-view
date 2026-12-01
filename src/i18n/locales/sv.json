@@ -4735,5 +4735,7 @@
   "transit category|Rail": "Tåg",
   "transit category|Ferry": "Färjor",
   "transit category|Cable": "Linbanor",
-  "transit category|Other": "Övriga"
+  "transit category|Other": "Övriga",
+  "All airlines and types": "Alla flygbolag och typer",
+  "Only {codes}": "Endast {codes}"
 }

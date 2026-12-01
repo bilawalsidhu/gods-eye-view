@@ -4953,5 +4953,7 @@
   "transit category|Rail": "Поїзди",
   "transit category|Ferry": "Пороми",
   "transit category|Cable": "Канатні",
-  "transit category|Other": "Інші"
+  "transit category|Other": "Інші",
+  "All airlines and types": "Усі авіакомпанії та типи",
+  "Only {codes}": "Лише {codes}"
 }

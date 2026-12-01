@@ -4844,5 +4844,7 @@
   "transit category|Rail": "Treni",
   "transit category|Ferry": "Traghetti",
   "transit category|Cable": "Impianti a fune",
-  "transit category|Other": "Altri"
+  "transit category|Other": "Altri",
+  "All airlines and types": "Tutte le compagnie e i tipi",
+  "Only {codes}": "Solo {codes}"
 }
