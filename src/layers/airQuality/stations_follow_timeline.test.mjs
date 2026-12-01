@@ -235,8 +235,10 @@ test('a past hour shown arms no age-out on the wall clock', async (t) => {
   await h.layer.update();
   await settle();
   await new Promise((r) => real(r, 1200));
+  // An age-out waits at least a second past the reading's age; the ground
+  // pass under the dots (0 ms, then its retry) is not one.
   assert.ok(
-    armed.every((ms) => ms > 2000),
+    armed.every((ms) => ms < 1000 || ms > 2000),
     `armed ${JSON.stringify(armed)}`,
   );
 });
