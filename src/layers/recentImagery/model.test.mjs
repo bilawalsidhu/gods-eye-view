@@ -10,6 +10,7 @@ import {
   coverageFor,
   boxCentre,
   dequantizeBox,
+  fitCentreLat,
   fitViewHeightM,
   formatCandidateReadout,
   gibsTemplate,
@@ -182,6 +183,17 @@ test('ZOOM IN: the height whose top-down view is 400 km wide, clamped to 5–400
     lat: 1,
   });
   assert.equal(boxCentre(null), null);
+});
+
+test('fitCentreLat keeps the fitted view inside ±85.05°', () => {
+  assert.equal(fitCentreLat(50, 400_000, Math.PI / 3), 50);
+  assert.ok(Math.abs(fitCentreLat(88, 400_000, Math.PI / 3) - 82.954) < 1e-3);
+  assert.ok(Math.abs(fitCentreLat(-88, 400_000, Math.PI / 3) + 82.954) < 1e-3);
+  assert.equal(
+    fitCentreLat(88, 400_000),
+    fitCentreLat(88, 400_000, Math.PI / 3),
+    'without a FOV, a 60° view',
+  );
 });
 
 test('box width is the longitude span at the mid-latitude; a dateline box uses the short arc', () => {

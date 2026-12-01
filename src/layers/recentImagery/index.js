@@ -28,6 +28,7 @@ import {
   candidateAtPoint,
   dayTime,
   dequantizeBox,
+  fitCentreLat,
   fitViewHeightM,
   formatCandidateReadout,
   parseCandidateKey,
@@ -56,6 +57,9 @@ export const SPLIT_PUBLISH_MS = 400;
 
 /** The three modes, in share-link order (`m` = index). */
 export const MODES = Object.freeze(['image', 'basemap', 'ab']);
+
+/** Visibility origins that bring the layer back as it was: leaving Contacts. */
+const RESUME_ORIGINS = new Set(['context-restore', 'context-intent-replay']);
 
 // Kept English in the snapshot (AI tools read it); the card translates them.
 const COMPARISON_IN_USE = msg('Comparison in use by another scene');
@@ -102,12 +106,8 @@ export function createRecentImageryLayer({
   let _applyingParams = false;
 
   let _box = null;
-  /**
-   * The box was set for this enable: by a share link, an action or a person.
-   * A box restored from local storage or left from an earlier session is not,
-   * and gives way to the view when it is off-screen at enable.
-   */
-  let _boxExplicit = false;
+  /** Who set the box since the last disable: `user`, or a `setParams` origin; null for an older box. */
+  let _boxOrigin = null;
   /** The refusal notice; persists until the next successful box. */
   let _boxError = null;
   /** Where ZOOM IN flies for an oversized box or view (degrees), or null. */
@@ -789,34 +789,43 @@ export function createRecentImageryLayer({
   function chooseBox(box) {
     const accepted = applyBox(box);
     if (accepted) {
-      _boxExplicit = true;
+      _boxOrigin = 'user';
       publish(BOX_EDGES);
     }
     return accepted;
   }
 
   /**
-   * At enable, a remembered box that is off-screen gives way to the view:
-   * the view is searched instead, or refused with its size when too wide.
-   * Called before the layer counts as enabled, so the replacement box does
-   * not search twice. Without ground in view the remembered box stays.
+   * Whether the box was chosen for an enable with this visibility origin:
+   * set since the last disable by a person, an action or a caller. A share
+   * link's box counts only for the enable that same restore performs; one
+   * from local storage never does.
    */
-  function followViewIfAway() {
-    if (!_box || _boxExplicit) return;
+  function boxChosenFor(visibilityOrigin) {
+    if (_boxOrigin === 'share-restore')
+      return visibilityOrigin === 'share-restore';
+    return _boxOrigin !== null && _boxOrigin !== 'local-restore';
+  }
+
+  /**
+   * At enable, a box that does not overlap the view gives way to it unless it
+   * was chosen for this enable (`boxChosenFor`): the pins drop and USE VIEW
+   * runs. A view refused for its size or latitude leaves no box, published as
+   * cleared. Without ground in view the box stays. Runs before the layer counts
+   * as enabled, so the new box searches once.
+   * @param {string | null} visibilityOrigin
+   */
+  function followViewIfAway(visibilityOrigin) {
+    if (!_box || boxChosenFor(visibilityOrigin)) return;
     const rectangle = findCamera(_viewer)?.viewRectangle();
     const view = rectangle ? boxFromDegrees(rectangle) : null;
     if (!view || boxesOverlap(_box, view)) return;
-    clearPending();
-    _followKey = null;
-    _previewKey = null;
     _focusKey = null;
     _assigned.a = null;
     _assigned.b = null;
     _box = null;
-    thumbnails.clear();
-    resetCatalog();
-    if (!layer.useCurrentView()) publish([...BOX_EDGES, 'a', 'b']);
-    else publish(['a', 'b']);
+    layer.useCurrentView();
+    publish([...BOX_EDGES, 'a', 'b']);
   }
 
   function guidance() {
@@ -906,11 +915,18 @@ export function createRecentImageryLayer({
       return true;
     },
 
-    enable(viewer) {
+    /**
+     * @param {object} [viewer]
+     * @param {{ visibilityOrigin?: string, compensation?: boolean }} [options]
+     *   From the lifecycle: the request's origin, and whether this enable
+     *   undoes a cancelled switch-off.
+     */
+    enable(viewer, { visibilityOrigin = null, compensation = false } = {}) {
       if (_destroyed) return false;
       if (viewer) _viewer = viewer;
-      followViewIfAway();
-      _boxExplicit = false;
+      // Leaving Contacts or a cancelled switch-off brings the layer back as it was.
+      if (!compensation && !RESUME_ORIGINS.has(visibilityOrigin))
+        followViewIfAway(visibilityOrigin);
       _enabled = true;
       _comparisonError = null;
       _unsubscribeThumbnails?.();
@@ -965,7 +981,7 @@ export function createRecentImageryLayer({
       _toolHandler?.();
       _toolActive = false;
       _enabled = false;
-      _boxExplicit = false;
+      _boxOrigin = null;
       resetCatalog();
       _previewKey = null;
       _swipeKind = 'none';
@@ -1095,15 +1111,19 @@ export function createRecentImageryLayer({
       const port = findCamera(_viewer);
       if (!target || !port) return null;
       const canvas = canvasOf(_viewer);
+      const fovy = port.pose().fovy;
       const height = fitViewHeightM({
         width: canvas?.clientWidth,
         height: canvas?.clientHeight,
-        fovy: port.pose().fovy,
+        fovy,
       });
-      port.flyTo(fromDegrees(target.lon, target.lat, height), {
-        orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
-        durationS: ZOOM_FIT_SECONDS,
-      });
+      port.flyTo(
+        fromDegrees(target.lon, fitCentreLat(target.lat, height, fovy), height),
+        {
+          orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+          durationS: ZOOM_FIT_SECONDS,
+        },
+      );
       return height;
     },
 
@@ -1495,9 +1515,9 @@ export function createRecentImageryLayer({
     /**
      * Share-link and row-chip options: box edges as integers at degrees ×
      * 100000, the `a` and `b` pins, `mode` (0 image, 1 basemap, 2 A / B),
-     * `split` percent, `hls` / `viirs` source toggles. A box from anywhere but
-     * local storage (`local-restore`) is kept at the next enable even when
-     * off-screen: a share link or an action chose it for now.
+     * `split` percent, `hls` / `viirs` source toggles. A box set while the layer
+     * is off is kept at enable even off screen, unless its origin is
+     * `local-restore`, or `share-restore` and the restore leaves the layer off.
      * @param {object} params
      * @param {{ origin?: string }} [options]
      * @returns {boolean}
@@ -1509,7 +1529,7 @@ export function createRecentImageryLayer({
         let changed = applySources(params);
         if (BOX_EDGES.every((edge) => params[edge] != null)) {
           const box = dequantizeBox(params);
-          if (box && applyBox(box)) _boxExplicit = origin !== 'local-restore';
+          if (box && applyBox(box)) _boxOrigin = origin;
         }
         // Read before the pins so a link's framing is in place when its
         // comparison first renders. Local storage never keeps the split, so

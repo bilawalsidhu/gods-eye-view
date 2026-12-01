@@ -204,14 +204,10 @@ export function validateBox(box) {
   const { west, south, east, north } = normalized;
   if (Math.abs(west) > 180 || Math.abs(east) > 180)
     return refuse('invalid', msg('Longitudes must be within ±180°'));
-  // Size before latitude: a whole-globe view reaches the poles too, and the
-  // useful answer there is to zoom in, not that imagery stops at ±85°.
-  const size = boxSideKm(normalized);
-  if (size.width > MAX_BOX_SIDE_KM || size.height > MAX_BOX_SIDE_KM)
-    return refuse(
-      'too-large',
-      sizeRefusal('Box', Math.max(size.width, size.height)),
-    );
+  // Size first: a whole-globe view should offer ZOOM IN, not the ±85° refusal.
+  const { width, height } = boxSideKm(normalized);
+  if (width > MAX_BOX_SIDE_KM || height > MAX_BOX_SIDE_KM)
+    return refuse('too-large', sizeRefusal('Box', Math.max(width, height)));
   if (
     Math.abs(south) > MERCATOR_LAT_LIMIT ||
     Math.abs(north) > MERCATOR_LAT_LIMIT
@@ -249,6 +245,27 @@ export function fitViewHeightM({ width, height, fovy } = {}) {
   const halfWidth = valid ? Math.tan(fovy / 2) * aspect : Math.tan(Math.PI / 6);
   const km = FIT_VIEW_KM / (2 * halfWidth);
   return Math.min(FIT_HEIGHT_KM.max, Math.max(FIT_HEIGHT_KM.min, km)) * 1000;
+}
+
+/**
+ * The latitude ZOOM IN centres on: the target's, moved towards the equator
+ * until the top-down view at `heightM` stays inside ±85.05°, where boxes
+ * are accepted. The view's half-height is the arc a ray at half the
+ * vertical FOV reaches on a sphere (without a FOV, a 60° view).
+ * @param {number} lat Target latitude in degrees.
+ * @param {number} heightM Camera height in metres.
+ * @param {number} [fovy] Vertical FOV in radians.
+ * @returns {number}
+ */
+export function fitCentreLat(lat, heightM, fovy) {
+  const halfAngle = fovy > 0 && fovy < Math.PI ? fovy / 2 : Math.PI / 6;
+  const radiusKm = (KM_PER_DEG_LAT * 180) / Math.PI;
+  const ratio = (radiusKm + heightM / 1000) / radiusKm;
+  const halfArcDeg =
+    ((Math.asin(Math.min(1, ratio * Math.sin(halfAngle))) - halfAngle) * 180) /
+    Math.PI;
+  const limit = MERCATOR_LAT_LIMIT - halfArcDeg;
+  return Math.max(-limit, Math.min(limit, lat));
 }
 
 /**
