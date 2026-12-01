@@ -7,7 +7,6 @@ import { createSelection } from './selection.js';
 import { createIngestion } from './ingestion.js';
 import { createViewport } from './viewport.js';
 import { createQueries } from './queries.js';
-import { createControls } from './controls.js';
 import { createLifecycle } from './lifecycle.js';
 import { createTesting } from './testing.js';
 import { createTransitCockpitSubject } from './cockpitSubject.js';
@@ -52,34 +51,37 @@ export function createTransitLayer({
   parts.ingestion = createIngestion(context);
   parts.viewport = createViewport(context);
   parts.queries = createQueries(context);
-  parts.controls = createControls(context);
   parts.lifecycle = createLifecycle(context);
   parts.testing = createTesting(context);
   parts.cockpit = createTransitCockpitSubject(context);
 
-  return Object.assign(
+  const layer = Object.assign(
     { updateInterval: TRANSIT_POLL_MS },
     parts.lifecycle.methods,
     parts.queries.methods,
-    parts.controls.methods,
     parts.cockpit.methods,
-    parts.testing,
+    {
+      /**
+       * Select a vehicle by the id its card has, as a click on it does.
+       * @param {string} id
+       * @param {{center?: boolean}} [options]
+       */
+      pickById(id, options) {
+        return parts.selection.pickVehicle(id, options);
+      },
+      /** Whether the vehicle a card names is the one selected. */
+      isSelected(id) {
+        const key = parts.selection.vehicleKeyFor(id);
+        return key !== null && key === state._selectedKey;
+      },
+      /** Deselect the selected vehicle, as a click on the map does. */
+      clearSelection() {
+        parts.selection.clearSelection();
+        services.render.governorRequestRender('transit-selection');
+        return true;
+      },
+    },
   );
+  Object.defineProperty(layer, 'testing', { value: parts.testing });
+  return layer;
 }
-
-export {
-  TRANSIT_MODE_COLORS,
-  TRANSIT_POLL_MS,
-  TRANSIT_SELECTED_OVERLAY_SOURCE_ID,
-  TRANSIT_SELECTED_OVERLAY_SOURCE_OPTIONS,
-  aggregateTransitFeedHealth,
-  buildTransitSelectionCopy,
-  createTransitSelectedOverlayEntry,
-  interpolatedVehiclePosition,
-  isStaleVehicleFix,
-  transitDetectionClass,
-  transitDetectionId,
-  transitDetectionMetric,
-  transitVehicleKey,
-  vehicleFixAgeMs,
-} from './policy.js';

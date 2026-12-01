@@ -16,8 +16,9 @@ continue static inspection only until a trusted revision is obtained.
 
 Record PR URL, author, head SHA, target branch/base SHA, and final candidate SHA.
 Protect ongoing working changes; resolve unexpected target branches before merging.
-A review request authorizes findings, not posting or integration. Existing explicit
-integration authorization covers necessary in-scope cleanup; do not ask again.
+A review request authorizes findings, not posting or integration. Without
+explicit integration authorization, confirm each integration step (push,
+comment, merge) with the maintainer before taking it.
 
 ## 2. Review the contribution
 
@@ -49,9 +50,9 @@ failure elsewhere. These questions guide review, not a mandatory questionnaire.
   regressions? Prefer fixes whose tests fail on the base. Test-only PRs should
   close a real coverage gap with deterministic fixtures and useful assertions.
   Inspect removed/skipped tests, weakened assertions, mocks, snapshots, and runner
-  changes. Update `CURRENT-STATE.md` and add a `changelog.d/<pr-number>-<slug>.md`
-  fragment (not an edit to `CHANGELOG.md`) for runtime changes, and
-  `DATA_SOURCES.md` for source changes.
+  changes. Correct `CURRENT-STATE.md` where the change makes it false, and add a
+  `changelog.d/<pr-number>-<slug>.md` fragment (not an edit to `CHANGELOG.md`)
+  for runtime changes, and `DATA_SOURCES.md` for source changes.
 
 ## 3. Choose execution proportionate to risk
 

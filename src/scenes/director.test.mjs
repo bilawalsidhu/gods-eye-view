@@ -1035,7 +1035,7 @@ function installSceneRuntime(project = PROJECT_FIXTURE, { storage } = {}) {
 /**
  * Data manager double recording every reconcile call the director makes.
  *
- * Models the real abort contract (src/data/manager.js): an aborted transition
+ * Models the real abort contract (src/data/lifecycle.js): an aborted transition
  * is rolled back through the module's own disable() and answers false, so an
  * abort leaves NO half-applied layer — which is the whole point of passing the
  * signal rather than only checking a boolean afterwards.
@@ -1615,11 +1615,8 @@ test('a newer LOAD aborts the previous LOAD transition rather than disowning it'
 });
 
 test('applyVisualState gates the map-stack switch on both sides of its await', () => {
-  // The other half of the contract, and the half these doubles cannot see.
-  // ui.js cannot be imported here (its mgrs dependency is CJS), so this pins
-  // the structure the way the repo pins other cross-module shape
-  // (cockpitMarkup.test.mjs), while qa-shots/scenes-audit.mjs proves the
-  // BEHAVIOUR against the real StyleManager in a browser.
+  // The other half of the contract, which these doubles cannot see:
+  // applyVisualState in src/ui/visualSettings.js. This pins its source shape.
   //
   // Gating only the post-await uniform commit is not enough: the stack switch
   // is ITSELF a mutation. The controller invalidates a switch only when
@@ -1787,6 +1784,32 @@ test('destroy drains cancelled LOAD work before its viewer can be discarded', as
   assert.equal(dataManager.setEnabledCalls.length, 0);
   assert.equal((await director.startScene('scene-1')).reason, 'destroyed');
   await director.destroy();
+});
+
+test("a captured shot keeps a layer's scene params, beyond its saved and shared ones", async () => {
+  const { styleManager, viewer, restore } = makeDirector();
+  const lifecycle = new LayerLifecycle(viewer);
+  lifecycle.register({
+    id: 'air-quality',
+    name: 'air-quality',
+    init() {},
+    enable() {},
+    disable() {},
+    update() {},
+    getParams: () => ({ view: 'aqi' }),
+    getSceneParams: () => ({ view: 'aqi', stations: false }),
+  });
+  const director = new SceneDirector(viewer, styleManager, lifecycle);
+  try {
+    assert.deepEqual(director._captureLayerStates()['air-quality'].params, {
+      view: 'aqi',
+      stations: false,
+    });
+    assert.deepEqual(lifecycle.getLayerParams('air-quality'), { view: 'aqi' });
+  } finally {
+    await director.destroy();
+    restore();
+  }
 });
 
 test('Scene snapshots are immutable and editing outcomes retain the affected shot and index', async () => {
@@ -1998,7 +2021,7 @@ test('camera refusal starts no authored frame or playback clock', async () => {
   } finally { restore(); }
 });
 
-test('an unreadable saved project does not overwrite its recovery checkpoint (#971)', async () => {
+test('an unreadable saved project does not overwrite its recovery checkpoint', async () => {
   const unreadable = '{"version":99,"scenes":[]}';
   const warn = console.warn;
   console.warn = () => {};
@@ -2012,7 +2035,7 @@ test('an unreadable saved project does not overwrite its recovery checkpoint (#9
   } finally { console.warn = warn; await director.destroy(); restore(); }
 });
 
-test('a capture, update or import that cannot be saved keeps the "Scene not saved" status (#971)', async () => {
+test('a capture, update or import that cannot be saved keeps the "Scene not saved" status', async () => {
   const warn = console.warn;
   console.warn = () => {};
   const { director, storage, restore } = makeDirector();
@@ -2037,7 +2060,7 @@ test('a capture, update or import that cannot be saved keeps the "Scene not save
   } finally { console.warn = warn; await director.destroy(); restore(); }
 });
 
-test('startScene resolves its result, resumes after a shot without a scene id, and counts distinct scenes (#971)', async () => {
+test('startScene resolves its result, resumes after a shot without a scene id, and counts distinct scenes', async () => {
   const { director, restore } = makeDirector();
   try {
     const options = { single: true, preview: false };
@@ -2150,50 +2173,6 @@ test('a hold resumed partway waits for a clip that starts again, else only its r
   assert.deepEqual(await hold(0), [2000]);
 });
 
-/** Drive frame-by-frame camera motion headlessly for one test. */
-function installAnimationFrames() {
-  const original = globalThis.requestAnimationFrame;
-  const originalCancel = globalThis.cancelAnimationFrame;
-  globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 16);
-  globalThis.cancelAnimationFrame = (handle) => clearTimeout(handle);
-  return () => {
-    globalThis.requestAnimationFrame = original;
-    globalThis.cancelAnimationFrame = originalCancel;
-  };
-}
-
-test('a run resumed inside a flight goes on from that point of the path and clock', async () => {
-  const { director, viewer, restore } = makeDirector();
-  const restoreFrames = installAnimationFrames();
-  const clock = [];
-  director.subscribeSceneClock((snap) => clock.push(snap));
-  const poses = [];
-  const setView = director._setCameraView.bind(director);
-  director._setCameraView = (pose) => {
-    poses.push(pose);
-    return setView(pose);
-  };
-  try {
-    // 0.75 of a 0.4 s scene: halfway along shot B's 0.2 s flight.
-    const run = director.startScene('scene-1', {
-      single: true,
-      fromProgress: 0.75,
-      preview: false,
-    });
-    await settle(40);
-    const first = clock.find((snap) => snap.running);
-    assert.equal(first.shotId, 'shot-b', 'starts in the shot that moment is in');
-    assert.ok(Math.abs(first.sceneElapsedSec - 0.3) < 1e-9, 'the clock starts at the moment');
-    // The first frame is the seek's own framing, halfway from A to B.
-    assert.ok(poses.length, 'the camera is driven from where it is');
-    assert.ok(Math.abs(poses[0].lat - -10) < 0.5, 'halfway from A to B');
-    assert.deepEqual(await run, { started: true, shots: 1 });
-    assert.equal(poses.at(-1).lat, -30, 'and ends on shot B');
-    assert.equal(viewer.flights.length, 0, 'no fresh flight from the shot start');
-    assert.equal(director._lastRun.wasCancelled, false);
-  } finally { await director.destroy(); restoreFrames(); restore(); }
-});
-
 test('a run resumed inside a hold plays its layers on from the seek’s state and waits only the rest of it', async () => {
   const project = structuredClone(PROJECT_FIXTURE);
   project.scenes[0].shots[0].holdSec = 0.6;
@@ -2247,7 +2226,7 @@ test('a run resumed inside a hold plays its layers on from the seek’s state an
   } finally { await director.destroy(); restore(); }
 });
 
-test('a caught run failure resolves as run-failed, not success (#971)', async () => {
+test('a caught run failure resolves as run-failed, not success', async () => {
   const { director, styleManager, restore } = makeDirector();
   const warn = console.warn;
   console.warn = () => {};

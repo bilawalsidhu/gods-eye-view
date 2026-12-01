@@ -7,6 +7,7 @@ import { createTracking } from './tracking.js';
 import { fakeInput } from '../../input/testDoubles.mjs';
 import * as picking from '../../data/pickRegistry.js';
 import { LiveSourceError } from '../../sources/live/contract.js';
+import { ENRICH_MAX_INFLIGHT } from './policy.js';
 
 function services() {
   const names = [
@@ -90,60 +91,59 @@ test('flight state owns distinct mutable records, scratch objects and floor samp
   );
 });
 
-test('aborted enrichment cannot write into a later lifecycle or decrement its active count', async () => {
-  let resolve;
-  let signal;
-  const source = {
-    getEnrichment(query, options) {
-      signal = options.signal;
-      return new Promise((done) => {
-        resolve = done;
-      });
-    },
-  };
-  const flightState = createFlightState({ source, services: services() });
-  const enrichment = createEnrichment({
-    flightState,
-    services: enrichServices(),
-    parts: {},
-  });
+test('aborted enrichment cannot write into a later lifecycle or decrement its active count', async (t) => {
+  const pending = [];
+  const { flightState, enrichment, queries, settle, advance } = enrichmentClock(
+    t,
+    () => new Promise((resolve) => pending.push(resolve)),
+  );
   let writes = 0;
   enrichment._enqueueEnrich(
     'test',
     { kind: 'type', id: 'abc123' },
     () => writes++,
   );
-  await Promise.resolve();
-  assert.equal(flightState._enrichActive, 1);
+  await settle();
+  assert.deepEqual(queries, ['abc123']);
   flightState.lifetime.abort();
   flightState.lifetime = new AbortController();
-  flightState._enrichActive = 0;
-  resolve({ found: true });
-  await new Promise((done) => setImmediate(done));
-  assert.equal(signal.aborted, true);
+  flightState._enrich.reset();
+  pending[0]({ found: true });
+  await settle();
   assert.equal(writes, 0);
-  assert.equal(flightState._enrichActive, 0);
+  for (let i = 0; i <= ENRICH_MAX_INFLIGHT; i += 1) {
+    advance(1_000);
+    enrichment._enqueueEnrich(`next${i}`, { id: `next${i}` }, () => {});
+    await settle();
+  }
+  assert.equal(
+    queries.length,
+    1 + ENRICH_MAX_INFLIGHT,
+    'the later lifecycle has all its slots, no more',
+  );
+  flightState.lifetime.abort();
 });
 
-test('a synchronous enrichment failure stays bounded and releases its slot', async () => {
-  const flightState = createFlightState({
-    services: services(),
-    source: {
-      getEnrichment() {
-        throw new Error('fixture failure');
-      },
+test('a synchronous enrichment failure stays bounded and releases its slot', async (t) => {
+  const { flightState, enrichment, queries, settle, advance } = enrichmentClock(
+    t,
+    () => {
+      throw new Error('fixture failure');
     },
-  });
-  const enrichment = createEnrichment({
-    flightState,
-    services: enrichServices(),
-    parts: {},
-  });
-  assert.doesNotThrow(() =>
-    enrichment._enqueueEnrich('test', {}, () => assert.fail()),
   );
-  await new Promise((done) => setImmediate(done));
-  assert.equal(flightState._enrichActive, 0);
+  for (let i = 0; i <= ENRICH_MAX_INFLIGHT; i += 1) {
+    assert.doesNotThrow(() =>
+      enrichment._enqueueEnrich(`k${i}`, { id: `k${i}` }, () => assert.fail()),
+    );
+    await settle();
+    advance(1_000);
+  }
+  assert.equal(
+    queries.length,
+    ENRICH_MAX_INFLIGHT + 1,
+    'every failure released its slot',
+  );
+  flightState.lifetime.abort();
 });
 
 test('voice context reads a track that rounds to north as 0°, not 360°', () => {
@@ -355,7 +355,8 @@ test('a military aircraft or a converted TR-3B is never looked up for a photo', 
   enrichment._requestPhotoEnrichment('AE1234');
   await new Promise((done) => setImmediate(done));
   assert.deepEqual(queries, []);
-  assert.equal(flightState._enrichSeen.size, 0);
+  for (const id of ['ae1234', 'a0f1bb'])
+    assert.equal(flightState._enrich.held(`p:${id}`), false);
   flightState.lifetime.abort();
 });
 
@@ -469,7 +470,6 @@ test('a failed lookup is asked again only after its cool-down', async (t) => {
   enrichment._requestTypeEnrichment('a0f1bb');
   await settle();
   assert.equal(queries.length, 2, 'an answer is final');
-  assert.equal(flightState._enrichActive, 0);
   flightState.lifetime.abort();
 });
 
@@ -505,13 +505,12 @@ test('a "not found" answer is never asked again', async (t) => {
   enrichment._requestPhotoEnrichment('a0f1bb');
   await settle();
   assert.equal(queries.length, 2);
-  assert.equal(flightState._enrichRetryAfter.size, 0);
   flightState.lifetime.abort();
 });
 
 test('a lookup cut off by the layer’s teardown schedules no retry', async (t) => {
   let release;
-  const { flightState, enrichment, settle } = enrichmentClock(
+  const { flightState, enrichment, settle, advance } = enrichmentClock(
     t,
     (query) =>
       new Promise((_resolve, reject) => {
@@ -523,8 +522,12 @@ test('a lookup cut off by the layer’s teardown schedules no retry', async (t) 
   flightState.lifetime.abort();
   release();
   await settle();
-  assert.equal(flightState._enrichRetryAfter.size, 0);
-  assert.equal(flightState._enrichSeen.has('t:a0f1bb'), true);
+  advance(60_000);
+  assert.equal(
+    flightState._enrich.held('t:a0f1bb'),
+    true,
+    'no cool-down was scheduled: the key stays held',
+  );
 });
 
 test('a permanent refusal is final; a timeout, rate limit, outage or authorization refusal cools down', async (t) => {
@@ -568,8 +571,6 @@ test('a permanent refusal is final; a timeout, rate limit, outage or authorizati
     ['aaaaa3', 'aaaaa4', 'aaaaa5', 'aaaaa6', 'aaaaa7', 'aaaaa8'],
     'a 404 and an unsupported lookup are never asked again',
   );
-  assert.equal(flightState._enrichSeen.has('t:aaaaa1'), true);
-  assert.equal(flightState._enrichRetryAfter.has('t:aaaaa1'), false);
   flightState.lifetime.abort();
 });
 

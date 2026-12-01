@@ -6,13 +6,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import {
-  ENVIRONMENTAL_LABEL_CHOICE,
   EXCLUSIVE_SURFACE_CLASSES,
+  exclusiveSurfaceActive,
+} from './exclusiveSurfaces.js';
+import {
   FIRST_RUN_MISSIONS,
   FIRST_RUN_SESSION_KEY,
   FIRST_RUN_STORAGE_KEY,
-  environmentalLabel,
-  exclusiveSurfaceActive,
   rememberFirstRunSessionDismissed,
   runFirstRunChoice,
   setFirstRunSuppressed,
@@ -250,10 +250,6 @@ test('the JS and CSS lists of screen-claiming surfaces stay in step', () => {
     new URL('./exclusiveSurfaces.js', import.meta.url),
     'utf8',
   );
-  const firstRun = fs.readFileSync(
-    new URL('./firstRunExperience.js', import.meta.url),
-    'utf8',
-  );
   const css = readStylesheet(new URL('../style.css', import.meta.url));
 
   assert.deepEqual([...EXCLUSIVE_SURFACE_CLASSES].sort(), [
@@ -283,8 +279,6 @@ test('the JS and CSS lists of screen-claiming surfaces stay in step', () => {
     module,
     /export const EXCLUSIVE_SURFACE_CLASSES = Object\.freeze\(\[/,
   );
-  // First run keeps exporting the one shared list (the phone shell reads it too).
-  assert.match(firstRun, /export \{ EXCLUSIVE_SURFACE_CLASSES \};/);
 });
 
 test('exclusiveSurfaceActive reads the live body classes', () => {
@@ -345,7 +339,7 @@ test('an overlay with NO class to watch still disarms the launcher', () => {
   const overlay = css.slice(css.indexOf('.cesium-credit-lightbox-overlay {'));
   assert.match(
     overlay.slice(0, overlay.indexOf('}')),
-    /z-index: 200 !important/,
+    /z-index: 9000 !important/,
   );
   const launcher = css.slice(css.indexOf('#first-run-launcher {'));
   assert.match(launcher.slice(0, launcher.indexOf('}')), /z-index: 175/);
@@ -450,10 +444,6 @@ test('a surface class that never clears is an ACCEPTED no-show, not a timer', ()
     new URL('./firstRunExperience.js', import.meta.url),
     'utf8',
   );
-  const state = fs.readFileSync(
-    new URL('../docs/CURRENT-STATE.md', import.meta.url),
-    'utf8',
-  );
 
   // A "reveal anyway after N seconds" would trade a benign no-show for the card
   // punching through a recording in progress — recordings run long, and none of
@@ -478,11 +468,6 @@ test('a surface class that never clears is an ACCEPTED no-show, not a timer', ()
     accepted,
     /setTimeout|setInterval/,
     'the acceptance is the decision NOT to time this out',
-  );
-  assert.match(accepted, /docs\/CURRENT-STATE\.md/);
-  assert.match(
-    state,
-    /a surface class that never clears means no launcher for that page/i,
   );
 });
 
@@ -668,17 +653,6 @@ test('Explore manually touches nothing at all, and an unknown choice is inert', 
   assert.deepEqual(spy.calls, { layerIds: [], globeFlights: 0 });
 });
 
-test('the fires/quakes tile name is switchable from one constant', () => {
-  assert.equal(environmentalLabel('ENVIRONMENTAL').title, 'ENVIRONMENTAL');
-  assert.equal(environmentalLabel('EARTH_WATCH').title, 'EARTH WATCH');
-  assert.equal(environmentalLabel('ACTIVE_EVENTS').title, 'ACTIVE EVENTS');
-  assert.equal(environmentalLabel('nonsense').title, 'ENVIRONMENTAL');
-  assert.equal(
-    environmentalLabel().title,
-    environmentalLabel(ENVIRONMENTAL_LABEL_CHOICE).title,
-  );
-});
-
 // ── Defaults interplay: what a mission is allowed to persist ─────────────────
 
 test('no mission writes a preference the visitor did not choose by picking it', () => {
@@ -774,11 +748,9 @@ test('markup, startup ordering and accessibility remain pinned', async () => {
   );
 
   assert.match(startup, /styleManager\.initialRestorePromise/);
-  assert.ok(
-    startup.indexOf("loadingScreen.classList.add('hidden')") <
-      startup.indexOf(
-        "loadingScreen.addEventListener('transitionend', revealFirstRun",
-      ),
+  assert.match(
+    startup,
+    /loadingScreen\.classList\.add\('hidden'\);\s*revealAfterCover\(\);/,
   );
   assert.match(
     startup,
@@ -920,7 +892,7 @@ test('the Stories announcement waits behind the welcome card', () => {
   // the card is dismissed.
   assert.match(
     css,
-    /body:has\(#first-run-launcher\) #gev-stories #hPop,\s*body\.first-run-opening-stories #gev-stories #hPop \{\s*visibility: hidden;\s*pointer-events: none;\s*\}/,
+    /body:is\(\.launcher-shown \*, #first-run-launcher\) #gev-stories #hPop,\s*body\.first-run-opening-stories #gev-stories #hPop \{\s*visibility: hidden;\s*pointer-events: none;\s*\}/,
   );
   // The selector only works while Stories still renders the popup as #hPop
   // inside #gev-stories.
@@ -1036,7 +1008,20 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // Canonical serialization pins every tool name, description, property and
   // ordering while allowing source formatting. Derived from the unchanged
   // release schema before formatting (the previous source-byte pin passed).
-  // show_street_level (street-level photos) is a later, separate tool.
+  // show_street_level (street-level photos) is a later, separate tool, and
+  // so are control_time (the world timeline) and filter_flights (the Flights
+  // layer's categories, airlines and types).
+  // Pin the complete production schema before projecting the first-run contract.
+  // control_time and filter_flights add two tools, and move_camera says a
+  // globe rotation from close in zooms out first.
+  assert.equal(
+    crypto
+      .createHash('sha256')
+      .update(JSON.stringify(GEV_REALTIME_TOOLS))
+      .digest('hex'),
+    'a4691dec5aaf5097780a7c21b9531e461778e2457e43a2acdd3e27f11373134d',
+    'the production voice tool contract changed',
+  );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
     (tool) =>
       ![
@@ -1046,6 +1031,8 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
         'osm_query',
         'show_street_level',
         'open_stories',
+        'control_time',
+        'filter_flights',
       ].includes(tool.name),
   );
   const hudLayout = legacyTools.find((tool) => tool.name === 'set_hud')
@@ -1079,17 +1066,50 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   visualStyle.enum = [...visualStyle.enum, 'snow'];
   // Tilt to an angle adds pitchDeg and rewords direction; restore
   // the legacy camera fields to keep the pin.
-  const camera = legacyTools.find((tool) => tool.name === 'move_camera')
-    .parameters.properties;
+  const cameraTool = legacyTools.find((tool) => tool.name === 'move_camera');
+  // A globe rotation from close in zooms out first instead of refusing;
+  // restore the legacy sentence.
+  assert.ok(
+    cameraTool.description.endsWith(' From close in it zooms out first.'),
+  );
+  cameraTool.description = cameraTool.description.replace(
+    ' From close in it zooms out first.',
+    ' It checks fit and may refuse.',
+  );
+  const camera = cameraTool.parameters.properties;
   assert.equal(camera.pitchDeg.type, 'number');
   delete camera.pitchDeg;
   camera.direction.description =
     'Required for pan/tilt/rotate; orbit/rotate_globe default right.';
-  // The Space Missions panel is a later, separate set_panel_open target.
-  const panels = legacyTools.find((tool) => tool.name === 'set_panel_open')
-    .parameters.properties.panelId;
-  assert.ok(panels.enum.includes('space-missions-panel'));
-  panels.enum = panels.enum.filter((id) => id !== 'space-missions-panel');
+  // Restore the legacy panel list and wording before checking the mission pin.
+  const panel = legacyTools.find((tool) => tool.name === 'set_panel_open');
+  const panels = panel.parameters.properties.panelId;
+  const contextPanels = [
+    'camera-settings',
+    'space-missions-panel',
+    'street-level-panel',
+  ];
+  for (const id of contextPanels) assert.ok(panels.enum.includes(id));
+  panels.enum = panels.enum.filter((id) => !contextPanels.includes(id));
+  // Restore the pre-Context descriptions and mode arguments for the upstream pin.
+  panel.description =
+    'Visual/Visual Presets/styles/filters/map sources=pp-toggles; Scenes/saved scenes=scene-panel; Voice Settings=voice-settings; voice control/Preview=voice-preview; Provider Settings/API keys=provider-settings. Voice panels exit Cockpit directly.';
+  const contextMode = legacyTools.find(
+    (tool) => tool.name === 'set_context_mode',
+  );
+  contextMode.description =
+    'Enter/exit Contacts or Space Missions only when explicitly requested; opening Context alone uses set_panel_open.';
+  contextMode.parameters.properties.mode.enum = [
+    'off',
+    'contacts',
+    'flights',
+    'space-missions',
+    'missions',
+  ];
+  contextMode.parameters.properties.mode.description =
+    'Use off to exit context mode.';
+  legacyTools.find((tool) => tool.name === 'control_cctv').description =
+    'CCTV camera operations: enable/disable the layer, select a camera by name, next/prev/nearest/focus, toggle coverage wedges / projection overlay / auto-hop, "viewshed" for color-coded per-camera coverage volumes, and "adjust" for the on-camera calibration gizmo.';
   const block = JSON.stringify(legacyTools);
   // Re-derived for the voice layer manifest (generated layer enums, alias and
   // field hints), point-and-ask's pointer/referent arguments and the prompt
@@ -1098,7 +1118,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // schema, which may not carry top-level anyOf), and Contacts requested-radius
   // list descriptions; the missions still ride existing tools.
   // Street Level and GNSS extend the manifest; broadcast caveats describe tracked and analyst aircraft.
-  // Air quality (ECCC AQHI) extends the manifest.
+  // Air quality includes station fields. First-run missions add no tools.
   // Globe rotation adds one camera motion and its descriptions; Globe View
   // framing/default guidance updates only move_camera and mode descriptions.
   // Radio markup and the complete production-request comparison pin locality.
@@ -1110,10 +1130,11 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // Pistes extend the generated layer enums and alias hint; voice geometry
   // adds the analyst area scopes and the osm-places layer.
   // control_cockpit states the own-layer entry rule (Contacts not required).
-  assert.equal(block.length, 31372, 'serialized tool schema length drifted');
+  // Fire Perimeters queries add lastGrowthTime.
+  assert.equal(block.length, 31521, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    '7f593e78c232db972b04441f830b6a60f93916a6e5bc5a68eca7422cd1035508',
+    'a59d033035fc56b2cb89c4d02642ca5fc00bb3ad9782f5a5463963f99c054a8d',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

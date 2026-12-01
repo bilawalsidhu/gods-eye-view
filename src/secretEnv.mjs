@@ -37,6 +37,7 @@ export const SECRET_ENV_NAMES = Object.freeze([
   'OPENSKY_CLIENT_ID',
   'OPENSKY_CLIENT_SECRET',
   'LL2_API_TOKEN',
+  'OPENAQ_API_KEY',
   // Optional, set by hand.
   'ONTARIO_511_API_KEY',
   'OTTAWA_CAMERA_CERTIFICATE',

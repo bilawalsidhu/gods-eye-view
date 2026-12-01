@@ -279,7 +279,7 @@ test('frame_overhead keeps the essential scope audible and lists referents', () 
     layerId: 'satellites',
     error: 'The satellites layer is not enabled',
   });
-  assert.equal(off.say, 'The satellites layer is off. Turn it on?');
+  assert.equal(off.say, 'The satellites layer is off.');
   const empty = envelope('frame_overhead', {
     ok: false,
     layerId: 'flights',
@@ -355,6 +355,20 @@ test('view state speaks enabled layers only and is a silent lookup by default', 
   );
   assert.equal(view.schedule, 'silent');
   assertSpeakable(view.say);
+});
+
+test('view state moves a camera height that rounds to 1,000 m into kilometres', () => {
+  const camera = (heightM) =>
+    envelope('get_current_view_state', {
+      ok: true,
+      camera: { heightM },
+      layers: [],
+    }).say;
+  assert.equal(camera(999.4), 'Camera 999 m up. Normal style. No layers on.');
+  assert.equal(camera(999.6), 'Camera 1 km up. Normal style. No layers on.');
+  assert.equal(camera(999.5), 'Camera 1 km up. Normal style. No layers on.');
+  assert.equal(camera(1000), 'Camera 1 km up. Normal style. No layers on.');
+  assert.equal(camera(1499.6), 'Camera 1 km up. Normal style. No layers on.');
 });
 
 test('annotation speech names only what failed and never announces drawing', () => {

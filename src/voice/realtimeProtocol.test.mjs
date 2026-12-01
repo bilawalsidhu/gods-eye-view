@@ -106,3 +106,34 @@ test('a timeout the tool says to retry is retried once, not dropped', () => {
     assert.match(instruction, /inert data/);
   }
 });
+
+test('a camera stop is confirmed as stopped, also when nothing was moving', () => {
+  for (const wasMoving of [true, false]) {
+    const instruction = responseInstructionForToolResult({
+      ok: true,
+      action: 'move_camera',
+      motion: 'stop',
+      stopped: true,
+      wasMoving,
+    });
+    assert.match(instruction, /camera has stopped/);
+    assert.match(instruction, /Never say it is still moving/);
+    // "Stop and turn on bloom": the stop finishing last still runs the rest.
+    assert.match(
+      instruction,
+      /named a part no tool has done yet, call its tool now/,
+    );
+  }
+});
+
+test('a completed step never ends a request that still has parts to do', () => {
+  const instruction = responseInstructionForToolResult({
+    ok: true,
+    action: 'zoom_to_globe',
+    heightKm: 20000,
+  });
+  assert.match(instruction, /call its tool now/);
+  assert.match(instruction, /user's own request named/);
+  assert.match(instruction, /add nothing they did not ask for/);
+  assert.match(instruction, /Never say something was done that no tool result/);
+});

@@ -3,7 +3,7 @@ import { defaultGeospatial } from '../search/defaults.js';
 import { cameraOf, findCamera, findQuery } from '../render/rendererOf.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { sphereFromPoints } from '../geo/sphere.js';
-import { distance, toRadians } from '../geo/vector.js';
+import { distance, toRadians, wrapLongitude } from '../geo/vector.js';
 import { greatCircleMeters } from '../geoDistance.js';
 import {
   holdContinuousRender,
@@ -341,7 +341,6 @@ export function createAnnotationEngine({
       anno.ring = null;
       anno.polygons = null;
       anno.footprintKind = null;
-      anno.outlineCredit = null;
       anno.outlineUnavailable = true;
       renderer.update(anno);
     }
@@ -560,7 +559,6 @@ export function createAnnotationEngine({
                 anno.footprintKind = dup.footprintKind || null;
                 anno.buildingHeight = dup.buildingHeight || null;
                 anno.synthesized = Boolean(dup.synthesized);
-                anno.outlineCredit = dup.outlineCredit || null;
                 anno.anchor = { ...dup.anchor };
               }
               if (anno.ring?.length >= 3 && anno.footprintKind === 'building') {
@@ -960,14 +958,11 @@ export function createAnnotationEngine({
       };
     }
     if (type === 'arrow') {
+      const ends = arrowEnds(spec);
       const from = await resolveTarget({
         placeSearch,
         viewer,
-        target: spec.target,
-        latitude: spec.latitude,
-        longitude: spec.longitude,
-        screenX: spec.screenX,
-        screenY: spec.screenY,
+        ...ends.from,
         footprint: false,
         allowDistant,
         signal,
@@ -975,11 +970,7 @@ export function createAnnotationEngine({
       const to = await resolveTarget({
         placeSearch,
         viewer,
-        target: spec.toTarget,
-        latitude: spec.toLatitude,
-        longitude: spec.toLongitude,
-        screenX: spec.toScreenX,
-        screenY: spec.toScreenY,
+        ...ends.to,
         footprint: false,
         allowDistant,
         signal,
@@ -989,8 +980,8 @@ export function createAnnotationEngine({
         // blame the wrong place (a valid origin → unresolved destination must report
         // the destination, not the origin/caption).
         const failed = [];
-        if (!from) failed.push(spec.target || 'the origin');
-        if (!to) failed.push(spec.toTarget || 'the destination');
+        if (!from) failed.push(ends.from.target || 'the origin');
+        if (!to) failed.push(ends.to.target || 'the destination');
         // Static message; names go only into failedTargets (structured DATA).
         const err = new Error('could not locate one or both arrow endpoints');
         err.failedTargets = failed;
@@ -1107,7 +1098,6 @@ export function createAnnotationEngine({
         anno.ring = fp.ring;
         anno.polygons = fp.polygons || null;
         anno.footprintKind = fp.footprintKind || null;
-        anno.outlineCredit = fp.outlineCredit || null;
         anno.buildingHeight = fp.buildingHeight || null;
         anno.synthesized = Boolean(fp.synthesized);
         // Re-center on the footprint centroid, as the inline path always did.
@@ -1248,7 +1238,6 @@ export function createAnnotationEngine({
           anno.ring = null;
           anno.polygons = null;
           anno.footprintKind = null;
-          anno.outlineCredit = null;
           renderer.add(anno);
           if (installRecord) installRecord.accepted = true;
         } catch {
@@ -1540,7 +1529,6 @@ export function createAnnotationEngine({
             : 'drawn'
           : 'voice',
       footprintKind: resolved.footprintKind || null, // 'building' | 'area'
-      outlineCredit: resolved.outlineCredit || null,
       buildingHeight: resolved.buildingHeight || null, // meters, for extruded volume
       synthesized: Boolean(resolved.synthesized), // approximate buffered area → dashed render
       // Progressive outline: the anchor is placed, the footprint is still resolving —
@@ -1665,7 +1653,7 @@ export function createAnnotationEngine({
         ring,
         polygons: null,
         anchor: {
-          lon: ((((midLon + 180) % 360) + 360) % 360) - 180,
+          lon: wrapLongitude(midLon),
           lat: (Math.min(...lats) + Math.max(...lats)) / 2,
           height: 0,
         },
@@ -1793,11 +1781,7 @@ export function createAnnotationEngine({
       const camera = cameraOf(viewer);
       camera.flyToBounds(
         {
-          center: {
-            lon: target.lon,
-            lat: target.lat,
-            height: anno.anchor.height || 0,
-          },
+          center: fromDegrees(target.lon, target.lat, anno.anchor.height || 0),
           radius: range,
         },
         {
@@ -2117,9 +2101,53 @@ function specTargets(spec) {
     return spec.points.map((p) => p?.target ?? p?.name).filter(Boolean);
   }
   if (type === 'arrow') {
-    return [spec?.target, spec?.toTarget].filter(Boolean);
+    const ends = arrowEnds(spec);
+    return [ends.from.target, ends.to.target].filter(Boolean);
   }
   return spec?.target ? [spec.target] : [];
+}
+
+/**
+ * An arrow's two ends. The schema offers them as target / latitude / longitude /
+ * screenX / screenY with their to* twins, or as `points` like a route's; an end
+ * given by neither comes from the matching point (the first for the start, the
+ * second for the end).
+ */
+function arrowEnds(spec) {
+  const points = Array.isArray(spec?.points) ? spec.points : [];
+  const end = (fields, point) => {
+    const given = Object.values(fields).some((value) => value != null);
+    const source = given ? fields : point || {};
+    return {
+      target: source.target ?? source.name,
+      latitude: source.latitude,
+      longitude: source.longitude,
+      screenX: source.screenX,
+      screenY: source.screenY,
+    };
+  };
+  return {
+    from: end(
+      {
+        target: spec?.target,
+        latitude: spec?.latitude,
+        longitude: spec?.longitude,
+        screenX: spec?.screenX,
+        screenY: spec?.screenY,
+      },
+      points[0],
+    ),
+    to: end(
+      {
+        target: spec?.toTarget,
+        latitude: spec?.toLatitude,
+        longitude: spec?.toLongitude,
+        screenX: spec?.toScreenX,
+        screenY: spec?.toScreenY,
+      },
+      points[1],
+    ),
+  };
 }
 
 /**
@@ -2187,7 +2215,7 @@ function pendingAnimation(anno, now) {
 // Region-scale viewports (a mountain range, sea, or desert can span thousands of km)
 // must not launch the assist flight to space: frameAnnotation flies at range × 2.4,
 // so this cap keeps the camera at ≈290 km — the same regional swath scale the
-// fly_to_location natural-region heuristic uses (owner field test 2026-07-23).
+// fly_to_location natural-region heuristic uses.
 const VIEWPORT_ASSIST_RANGE_CAP_M = 120000;
 
 /** The view frustum's planes as `row 3 ± row axis` of the view-projection. */
