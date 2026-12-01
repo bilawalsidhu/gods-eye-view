@@ -78,6 +78,7 @@ function harness(t, runtime) {
   const parts = {
     model: {
       projectionLoopIsNeeded: () => true,
+      isVideoFeedCamera: () => false,
       safeNumber: (v, f) => (Number.isFinite(v) ? v : f),
     },
     rendering: { refreshCctvFocusStyles() {} },

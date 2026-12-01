@@ -46,6 +46,7 @@ test('a playing CCTV video is not capped by a 15 fps satellites hold', (t) => {
   const parts = {
     model: {
       projectionLoopIsNeeded: () => true,
+      isVideoFeedCamera: () => false,
       safeNumber: (v, f) => (Number.isFinite(v) ? v : f),
     },
     rendering: { refreshCctvFocusStyles() {} },
@@ -100,7 +101,10 @@ test('the video hold goes when the video pauses, stalls, hides, or the loop stop
     _activeCameraId: 'c',
   };
   const parts = {
-    model: { projectionLoopIsNeeded: () => true },
+    model: {
+      projectionLoopIsNeeded: () => true,
+      isVideoFeedCamera: () => false,
+    },
     rendering: { refreshCctvFocusStyles() {} },
     selection: { getActiveRecord: () => record },
   };
