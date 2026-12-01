@@ -106,7 +106,11 @@ or Business is shown and no airline or type filter is set, until the camera
 comes back under `THIN_SMALL_TYPES_BACK_M` (1,000 km). The pass is in
 `src/layers/flights/thinning.js`, the selection in
 `src/data/aircraftThinning.js`, and the constants in
-`src/layers/flights/policy.js`.
+`src/layers/flights/policy.js`. Above `THIN_SHRINK_FROM_M` (1,000 km) Flights
+icons also shrink with the camera's height, as
+`(THIN_SHRINK_FROM_M / height)^THIN_SHRINK_POWER` (0.8) down to
+`THIN_SHRINK_MIN` (0.25), in steps of about 9%, so a zoomed-out view fits many
+more aircraft.
 
 Thinning never hides the tracked contact, one about to be tracked, an
 emergency or a contact drawn as its 3D model; a category turned off still

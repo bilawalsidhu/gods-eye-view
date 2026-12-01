@@ -15,6 +15,10 @@ import {
   THIN_MOVED_FRACTION,
   THIN_MOVING_MS,
   THIN_OVERLAP,
+  THIN_SHRINK_FROM_M,
+  THIN_SHRINK_MIN,
+  THIN_SHRINK_POWER,
+  THIN_SHRINK_STEPS,
   THIN_SMALL_TYPES_BACK_M,
   THIN_SMALL_TYPES_FROM_M,
   THIN_STILL_MS,
@@ -83,6 +87,30 @@ export function createThinning({
     return high;
   }
 
+  /**
+   * The zoomed-out shrink for a camera height, in THIN_SHRINK_STEPS steps per
+   * halving; when it changes every icon is written again with it.
+   * @param {number} height
+   */
+  function _shrink(height) {
+    const exact = Number.isFinite(height)
+      ? Math.max(
+          THIN_SHRINK_MIN,
+          Math.min(1, (THIN_SHRINK_FROM_M / height) ** THIN_SHRINK_POWER),
+        )
+      : 1;
+    const stepped = Math.max(
+      THIN_SHRINK_MIN,
+      2 **
+        (Math.round(Math.log2(exact) * THIN_SHRINK_STEPS) / THIN_SHRINK_STEPS),
+    );
+    if (stepped === (flightState._zoomIconScale ?? 1)) return;
+    flightState._zoomIconScale = stepped;
+    const icons = flightState._icons;
+    if (icons)
+      for (const id of icons.idList()) parts.icons._applyIconPresentation(id);
+  }
+
   /** Draw every icon again. */
   function _unthinAll() {
     const icons = flightState._icons;
@@ -99,6 +127,7 @@ export function createThinning({
     if (!icons || !pose?.position) return;
     lastMs = nowMs;
     lastPose = pose;
+    _shrink(flightState._cockpitContactMode ? NaN : pose.height);
     const smallTypesOut = _high(pose.height);
     if (!(pose.height >= THIN_ALL_BELOW_M) || flightState._cockpitContactMode) {
       _unthinAll();
