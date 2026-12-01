@@ -87,17 +87,19 @@ export function adsbdbProxy(options = {}) {
    * its order is rebuilt from each entry's write time instead.
    */
   function toStore(raw) {
+    // Entries without a numeric write time are dropped before sorting: one
+    // NaN comparison would leave the sort order undefined for the rest.
     const rows = Array.isArray(raw)
       ? raw
-      : Object.entries(raw ?? {}).sort(
-          ([, a], [, b]) => Number(a?.at) - Number(b?.at),
-        );
+      : Object.entries(raw ?? {})
+          .filter(([, entry]) => Number.isFinite(entry?.at))
+          .sort(([, a], [, b]) => a.at - b.at);
     const store = new Map();
     const now = Date.now();
     for (const row of rows) {
       if (!Array.isArray(row) || typeof row[0] !== 'string') continue;
       const [key, entry] = row;
-      const at = Number(entry?.at);
+      const at = entry?.at;
       if (!Number.isFinite(at) || now - at >= TTL_MS) continue;
       store.delete(key); // a repeated key keeps its last position
       store.set(key, entry);

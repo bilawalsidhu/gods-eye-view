@@ -390,6 +390,36 @@ test('an object-format cache file is ordered by write time on load', async (t) =
   assert.equal(asked.length, 2, 'the older entry was evicted first');
 });
 
+test('a malformed object-format entry does not disturb the order of the rest', async (t) => {
+  const asked = stubUpstream(t);
+  const cachePath = await tempCachePath(t);
+  const now = Date.now();
+  // Newest first, an entry with no numeric write time, then the oldest.
+  await writeFile(
+    cachePath,
+    JSON.stringify({
+      routes: {},
+      aircraft: {
+        aaaaaa: cached(now - 1000),
+        bbbbbb: { at: 'yesterday', data: null },
+        cccccc: cached(now - 3000),
+      },
+    }),
+  );
+
+  const handler = install(adsbdbProxy({ cachePath, cacheMaxEntries: 2 })).get(
+    '/api/adsbdb',
+  );
+  await request(handler, { url: '/type/dddddd' }); // pushes out the oldest
+  assert.equal(asked.length, 1);
+  await request(handler, { url: '/type/aaaaaa' });
+  assert.equal(asked.length, 1, 'the newest entry is still cached');
+  await request(handler, { url: '/type/cccccc' });
+  assert.equal(asked.length, 2, 'the oldest entry was evicted first');
+  await request(handler, { url: '/type/bbbbbb' });
+  assert.equal(asked.length, 3, 'the malformed entry was never loaded');
+});
+
 test('a rewritten key moves to the newest position', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const asked = stubUpstream(t);
