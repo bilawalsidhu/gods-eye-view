@@ -81,10 +81,15 @@ export function trackBackfillProxies() {
    */
   const inFlight = new Map();
 
-  /** Shared refusal shape, matching the other rate-limited proxies. */
+  /**
+   * Shared refusal shape, matching the other rate-limited proxies. Like every
+   * other answer on this route it is `no-store`: a stored refusal would
+   * outlive the window or cooldown it names.
+   */
   function refuse(res, retryAfterSeconds) {
     res.writeHead(429, {
       'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
       'Retry-After': String(Math.max(1, Math.ceil(retryAfterSeconds))),
     });
     res.end(JSON.stringify({ error: 'Rate limit exceeded' }));

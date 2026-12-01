@@ -136,6 +136,7 @@ test('a caller cycling icao24 cannot walk past the per-icao cache unthrottled', 
     '60',
     'a refusal names the limiter window, not a shorter guess',
   );
+  assert.equal(refused.headers['cache-control'], 'no-store');
   assert.equal(
     upstreamCalls,
     30,
@@ -493,6 +494,7 @@ test('the request that trips the cooldown, and repeats of it, carry the time lef
       retryAfter > 60 && retryAfter <= 120,
       `the ${attempt} refusal names OpenSky's cooldown (got ${retryAfter})`,
     );
+    assert.equal(refused.headers['cache-control'], 'no-store');
   }
   assert.equal(upstreamCalls, 1, 'the repeat was answered by the cooldown');
 });
