@@ -39,6 +39,7 @@ import { acartiaProxy } from './acartia.js';
 import { cycloneProxy } from './cyclones.js';
 import { windProxy } from './wind.js';
 import { libraryProxy } from './library.js';
+import { oceanCurrentsProxy } from './oceanCurrents.js';
 import { layerCountsEndpoint } from './common/layerCounts.js';
 
 /**
@@ -84,6 +85,7 @@ function localProviderPlugins({
     ...(gemini ? [geminiLiveProxy({ realtime: gemini })] : []),
     googlePlacesContextProxy(),
     windProxy(),
+    oceanCurrentsProxy(),
     weatherProxy(),
     cycloneProxy(),
     openAqProxy(),

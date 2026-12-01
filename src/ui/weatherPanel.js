@@ -9,6 +9,7 @@ import { renderKey, watchContextListBody } from './contextListBody.js';
 export const WEATHER_PANEL_LAYER_IDS = Object.freeze([
   'air-quality',
   'wind',
+  'ocean-currents',
   'weather-radar',
   'weather-satellite',
   'weather-lightning',
@@ -307,6 +308,8 @@ export function createWeatherPanel({
         // Unless its source follows the timeline, wind stays at the live edge.
         if (state.mode === 'history' && !clock?.follows?.(id))
           detail = t('{detail} · Does not follow history', { detail });
+      } else if (id === 'ocean-currents') {
+        detail = summary.detail;
       }
       const lines = [
         { id: 'time', text: detail, muted: true },

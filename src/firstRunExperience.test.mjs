@@ -1026,7 +1026,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '793b11b658f87918fbc37081f7f09fdea5145ed0b5440e99bf93968380c91cd2',
+    '1d4502cc0dc81030af5a397472ad0237dd3a9c32a8d403bc5cfd4784597b8895',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1153,10 +1153,11 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // track_entity (fires) and frame_overhead say they turn their layer on;
   // control_cockpit's entry/exit and resolve_area's AREA_TIMEOUT describe
   // what they do.
-  assert.equal(block.length, 31606, 'serialized tool schema length drifted');
+  // Ocean Currents (HYCOM / CoastWatch / HF radar) extends the manifest.
+  assert.equal(block.length, 31640, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    '2d285b7b083f1b3e253b518ffddffe7959500276abac236a29bc3acf7d7846c6',
+    '07e3a4f60c5d0f60e68aacc5f4f63c23657fb28d9b54dea4db916550e041e05c',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

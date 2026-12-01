@@ -20,6 +20,9 @@ export const WEATHER_LIST_LAYERS = Object.freeze([
   'weather-satellite',
   'weather-lightning',
   'air-quality',
+  // Last: the weather panel slices the three observed products out of
+  // positions 2 to 4, so this card must not shift them.
+  'ocean-currents',
 ]);
 
 /** The layers behind each list. */

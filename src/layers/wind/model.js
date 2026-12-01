@@ -35,7 +35,13 @@ export function interpolateCell(values, { a, b, c, d, tx, ty }) {
   );
 }
 
-/** Sample a north-to-south, seam-wrapped wind grid bilinearly. */
+/**
+ * Sample a north-to-south wind grid bilinearly. Periodic grids wrap the seam
+ * and clamp latitude (the original behaviour); a non-periodic grid rejects
+ * points outside it, and a finite `noData` sentinel in any weighted corner
+ * rejects the sample. Rejection is `u = v = NaN`, which every consumer
+ * already treats as "no vector here".
+ */
 export function sampleWind(field, lon, lat, result = {}) {
   if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
     result.u = 0;
@@ -43,9 +49,65 @@ export function sampleWind(field, lon, lat, result = {}) {
     return result;
   }
   const at = gridCell(field, lon, lat);
-  result.u = interpolateCell(field.u, at);
-  result.v = interpolateCell(field.v, at);
+  if (field.periodic === false) {
+    const x = ((wrapLongitude(lon - field.lo1) + 360) % 360) / field.dx;
+    const y = (field.la1 - lat) / field.dy;
+    if (x > field.nx - 1 || y < 0 || y > field.ny - 1) {
+      result.u = NaN;
+      result.v = NaN;
+      return result;
+    }
+    // On the last column gridCell's east neighbour wraps to column 0; it
+    // carries no weight there, so clamp it to the column itself.
+    if (at.b < at.a) {
+      at.b = at.a;
+      at.d = at.c;
+    }
+  }
+  const { u, v } = field;
+  const { a, b, c, d, tx, ty } = at;
+  const sentinel = field.noData;
+  if (
+    Number.isFinite(sentinel) &&
+    (u[a] === sentinel ||
+      v[a] === sentinel ||
+      (tx > 0 && (u[b] === sentinel || v[b] === sentinel)) ||
+      (ty > 0 &&
+        (u[c] === sentinel ||
+          v[c] === sentinel ||
+          (tx > 0 && (u[d] === sentinel || v[d] === sentinel)))))
+  ) {
+    result.u = NaN;
+    result.v = NaN;
+    return result;
+  }
+  result.u = interpolateCell(u, at);
+  result.v = interpolateCell(v, at);
   return result;
+}
+
+/** Clip a spawn range to a field box; `null` when they do not overlap. */
+export function intersectBounds(bounds, bbox) {
+  if (!bbox) return bounds;
+  const degree = Math.PI / 180;
+  let west = bbox.lonMin;
+  let east = bbox.lonMax;
+  if (east < west) east += 360;
+  // Shift the box by whole turns onto the view's unwrapped frame.
+  while (east < bounds.west) {
+    west += 360;
+    east += 360;
+  }
+  while (west > bounds.east) {
+    west -= 360;
+    east -= 360;
+  }
+  const outWest = Math.max(bounds.west, west);
+  const outEast = Math.min(bounds.east, east);
+  const sinSouth = Math.max(bounds.sinSouth, Math.sin(bbox.latMin * degree));
+  const sinNorth = Math.min(bounds.sinNorth, Math.sin(bbox.latMax * degree));
+  if (!(outEast > outWest) || !(sinNorth > sinSouth)) return null;
+  return { west: outWest, east: outEast, sinSouth, sinNorth };
 }
 
 /** Return metres represented by one longitude degree at a latitude. */
