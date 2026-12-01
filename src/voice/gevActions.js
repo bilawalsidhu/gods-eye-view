@@ -746,9 +746,15 @@ export function createGevActionRunner({
           // A plain count over a named area or a radius is the same question
           // the live feed answers, so the catalog runs it (gevRealtime.js).
           runnable:
+            statuses.length === 1 &&
             !filters.length &&
+            !asked.sortBy &&
             (kind === 'region' || kind === 'radius') &&
             !('place' in area && area.place === '<place>'),
+          countedOver:
+            kind === 'region'
+              ? `the bounding box of "${scope.name}" (${search.tool} looks a place up as its box, not its outline)`
+              : `${area.radius_km} km around ${area.lat}, ${area.lon}`,
           note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
         },
       ];
@@ -756,7 +762,12 @@ export function createGevActionRunner({
     if (!searches.length) return answer;
     const runnable = searches
       .filter((search) => search.runnable)
-      .map(({ layerKey, tool, args }) => ({ layerKey, tool, args }));
+      .map(({ layerKey, tool, args, countedOver }) => ({
+        layerKey,
+        tool,
+        args,
+        countedOver,
+      }));
     return {
       ...answer,
       loadedAroundView: searches.map((search) => search.note).join(' '),
@@ -2260,11 +2271,18 @@ export function createGevActionRunner({
         !nameNamesPreset(named, presetId)
       ) {
         const { locationId: _preset, ...byName } = args;
-        const flown = await runGevAction(name, byName, runOptions);
+        const city = CITY_POIS[presetId];
+        const near = cityBias(city);
+        // The name is searched near the preset's city, so a part of it
+        // ("downtown") stays in that city and another city keeps its name.
+        const flown = await runGevAction(name, byName, {
+          ...runOptions,
+          ...(near ? { searchBias: near } : {}),
+        });
         return flown && typeof flown === 'object'
           ? {
               ...flown,
-              presetLeftOut: `locationId "${args.locationId}" is ${CITY_POIS[presetId]?.name || presetId}, not "${named}"; the flight went to "${named}".`,
+              presetLeftOut: `locationId "${args.locationId}" is ${city?.name || presetId}, not "${named}", so "${named}" was searched instead, near ${city?.name || presetId}.`,
             }
           : flown;
       }
@@ -2309,6 +2327,7 @@ export function createGevActionRunner({
           }
         };
       const flown = flyToRequestedLocation(viewer, args, {
+        searchBias: runOptions.searchBias || null,
         onFlightEnd: flight.settle,
         onProgress: reportProgress,
         placeSearch,
@@ -6135,6 +6154,7 @@ async function flyToRequestedLocation(
     beginDeferred = null,
     reassertDeferred = null,
     onFlightEnd = null,
+    searchBias = null,
   } = {},
 ) {
   const requestedRangeM = Number(args.rangeM);
@@ -6305,6 +6325,7 @@ async function flyToRequestedLocation(
     const destination = await searchNavigation(viewer, query, {
       placeSearch,
       signal,
+      ...(searchBias ? { bias: searchBias } : {}),
       ...(rangeM ? { range: rangeM } : {}),
       forceClose: args.viewMode === 'close',
       // 'overview' frames the geocode viewport even for precise-place results —
@@ -6334,6 +6355,13 @@ async function flyToRequestedLocation(
   throw new Error(
     'fly_to_location needs a locationId, query, or latitude/longitude',
   );
+}
+
+/** A city preset's bounds as a search bias ("south,west|north,east"). */
+function cityBias(city) {
+  const box = city?.viewBounds;
+  if (!box) return null;
+  return `${box.southwest.lat},${box.southwest.lng}|${box.northeast.lat},${box.northeast.lng}`;
 }
 
 /**

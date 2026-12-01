@@ -38,53 +38,45 @@ export function withToolCatalog(runner, loadCatalog, { viewBounds } = {}) {
 }
 
 /**
- * An analyst count over a named area or radius, on a layer that loads only
- * around the view, also asks the catalog tool that reads the same live feed
- * in that area (`liveFeedSearches`), so the answer carries the area's live
- * count, not only what the view had loaded.
+ * A plain analyst count over a named area or radius, on a layer that loads
+ * only around the view, where the view had nothing (`liveFeedSearches`): the
+ * catalog tool that reads the same live feed in that area counts it, and the
+ * answer is that count, saying what area it covered, with the view's own
+ * answer beside it.
  */
 async function withLiveFeedCounts(result, loadCatalog, options) {
   const searches = result?.liveFeedSearches;
-  if (!Array.isArray(searches) || !searches.length) return result;
+  if (!Array.isArray(searches)) return result;
   const { liveFeedSearches: _searches, ...rest } = result;
-  const catalog = await loadCatalog().catch(() => null);
-  const liveFeed = await Promise.all(
-    searches
-      .filter(({ tool }) => catalog?.get?.(tool))
-      .map(async ({ layerKey, tool, args }) => {
-        try {
-          const found = await catalog.call(tool, args, {
-            signal: options.signal,
-          });
-          return {
-            layerKey,
-            tool,
-            area: args.area,
-            total: found.data?.total ?? null,
-            summary: found.summary,
-          };
-        } catch (error) {
-          options.signal?.throwIfAborted?.();
-          return { layerKey, tool, area: args.area, error: error.message };
-        }
-      }),
-  );
-  if (!liveFeed.length) return rest;
-  const counted = liveFeed.filter((entry) => Number.isFinite(entry.total));
-  // The live count answers what the view's loaded data could not.
-  const { error: viewError, ...answered } = rest;
-  const base =
-    counted.length && rest.ok !== true
-      ? { ...answered, ok: true, viewAnswer: viewError }
-      : rest;
+  const [search] = searches;
+  const catalog = search ? await loadCatalog().catch(() => null) : null;
+  if (!catalog?.get?.(search.tool)) return rest;
+  let found;
+  try {
+    found = await catalog.call(search.tool, search.args, {
+      signal: options.signal,
+    });
+  } catch (error) {
+    options.signal?.throwIfAborted?.();
+    return { ...rest, liveFeedError: `${search.tool}: ${error.message}` };
+  }
+  const total = found?.data?.total;
+  if (!Number.isFinite(total)) return rest;
   return {
-    ...base,
-    liveFeed,
-    ...(counted.length
-      ? {
-          liveFeedNote: `Counted from the live feed for the asked area (${counted.map((entry) => `${entry.layerKey}: ${entry.total}`).join(', ')}), beyond what the view had loaded.`,
-        }
-      : {}),
+    ok: true,
+    action: 'analyst_query',
+    layers: [search.layerKey],
+    count: total,
+    countedOver: search.countedOver,
+    source: `${search.tool}, the live feed`,
+    summary: found.summary,
+    viewAnswer: {
+      ok: rest.ok,
+      ...(Number.isFinite(rest.count) ? { count: rest.count } : {}),
+      ...(rest.code ? { code: rest.code } : {}),
+      ...(rest.error ? { error: rest.error } : {}),
+      ...(rest.loadedAroundView ? { note: rest.loadedAroundView } : {}),
+    },
   };
 }
 

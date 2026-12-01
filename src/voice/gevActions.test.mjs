@@ -11463,17 +11463,17 @@ test('a ride switch whose entry fails enters again on the aircraft it was on', a
   assert.deepEqual(fixture.target(), { layerId: 'flights', id: 'a1' });
 });
 
-test('fly_to_location with a preset and a place name that is not it flies to the name and says so', async () => {
+test('fly_to_location with a preset and a place name that is not it searches the name near the preset', async () => {
   const { viewer, styleManager } = tiltAfterFlightHarness();
   const searched = [];
   const runner = createGevActionRunner({
     viewer,
     styleManager,
     dataManager: fakeVoiceManager(),
-    searchNavigation: async (_viewer, query) => {
-      searched.push(query);
+    searchNavigation: async (_viewer, query, options) => {
+      searched.push({ query, bias: options.bias });
       return {
-        label: 'Boston, Massachusetts',
+        label: query,
         latitude: 42.36,
         longitude: -71.06,
         navigationMode: 'city-overview',
@@ -11485,9 +11485,20 @@ test('fly_to_location with a preset and a place name that is not it flies to the
     query: 'Boston',
   });
   assert.equal(boston.ok, true, boston.error);
-  assert.deepEqual(searched, ['Boston']);
   assert.equal(boston.locationId, undefined);
-  assert.match(boston.presetLeftOut, /"dc" is Washington DC, not "Boston"; the flight went to "Boston"/);
+  assert.equal(
+    boston.presetLeftOut,
+    'locationId "dc" is Washington DC, not "Boston", so "Boston" was searched instead, near Washington DC.',
+  );
+  const downtown = await runner('fly_to_location', {
+    locationId: 'austin',
+    query: 'downtown',
+  });
+  assert.equal(downtown.ok, true, downtown.error);
+  assert.deepEqual(searched, [
+    { query: 'Boston', bias: '38.79,-77.12|38.995,-76.91' },
+    { query: 'downtown', bias: '30.1,-97.95|30.52,-97.55' },
+  ]);
 
   for (const query of ['Washington, DC', 'Washington D.C.', 'dc']) {
     const dc = await runner('fly_to_location', { locationId: 'dc', query });
@@ -11495,6 +11506,6 @@ test('fly_to_location with a preset and a place name that is not it flies to the
     assert.equal(dc.locationId, 'dc', query);
     assert.equal(dc.presetLeftOut, undefined, query);
   }
-  assert.deepEqual(searched, ['Boston']);
+  assert.equal(searched.length, 2);
   runner.dispose();
 });
