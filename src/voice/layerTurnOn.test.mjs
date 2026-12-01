@@ -224,3 +224,49 @@ test('a radius around a named place with no centre is placed by the place search
   assert.equal(result.ok, true, result.error);
   runner.dispose();
 });
+
+/** A vessels layer holding what loaded around the view: one ship near Atlanta's coast. */
+const viewVessels = () =>
+  fakeLayer('ais-live-vessels', 'Live AIS Vessels', {
+    getAnalystRecords: () => [
+      { id: 'v1', lat: 32.08, lon: -81.09, destination: 'SAVANNAH' },
+    ],
+  });
+
+test('a vessel count beyond the view that finds nothing names the area call', async () => {
+  const { runner, dataManager } = await runnerWith([viewVessels()]);
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const result = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'destination', op: 'contains', value: 'Oakland' }],
+  });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.count, 0);
+  assert.equal(
+    result.loadedAroundView,
+    'Live AIS Vessels holds only what was loaded around the view; vessels_in_area reads the live feed in any area: vessels_in_area {"area":{"place":"Oakland"},"group_by":"destination"}.',
+  );
+  runner.dispose();
+});
+
+test('a far-point count names that point as the area; a found answer adds nothing', async () => {
+  const { runner, dataManager } = await runnerWith([viewVessels()]);
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const far = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'radius', center: { lat: 37.8, lon: -122.3 }, km: 50 },
+  });
+  assert.equal(far.count, 0);
+  assert.match(
+    far.loadedAroundView,
+    /vessels_in_area \{"area":\{"lat":37\.8,"lon":-122\.3,"radius_km":50\}\}/,
+  );
+  const found = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(found.count, 1);
+  assert.equal(found.loadedAroundView, undefined);
+  runner.dispose();
+});

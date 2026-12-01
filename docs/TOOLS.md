@@ -240,8 +240,11 @@ skipping names an action already uses, so `next_satellite_pass` stays the
 action. The standalone server supplies the core queries that
 `src/tools/surfaces.js` offers on voice, which leaves out tools that answer
 with images, link to the app, or repeat what voice's app actions answer
-(aircraft, ships, earthquakes, fires, datacenters, dams and satellites
-overhead, which `analyst_query` covers).
+(finding aircraft and ships by name, earthquakes, fires, datacenters, dams
+and satellites overhead, which `analyst_query` covers). `aircraft_in_area`
+and `vessels_in_area` stay on voice: the flights and vessels layers load only
+around the view, and an `analyst_query` beyond the view that finds nothing
+there (or is still loading) names the area call in `loadedAroundView`.
 
 In the browser, `initGevVoiceCommands({ toolCatalog })` takes a function that
 resolves a catalog. App action names go to the action runner; other names the

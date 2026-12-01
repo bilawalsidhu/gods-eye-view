@@ -697,6 +697,57 @@ export function createGevActionRunner({
   });
 
   /**
+   * A count beyond the view (anywhere, a region, a far point or a
+   * destination) over a layer that loads only around the view, which found
+   * nothing or is still loading, says so and names the call that reads the
+   * same feed in that area.
+   */
+  const withViewLoadedSearch = (answer, asked) => {
+    if (!answer || answer.cancelled || asked.followUp) return answer;
+    const filters = Array.isArray(asked.filters) ? asked.filters : [];
+    const scope = asked.scope || {};
+    const statuses = answer.coverage?.layersQueried || answer.layerStatus || [];
+    const searches = statuses.flatMap(({ layerKey, status }) => {
+      const search = VIEW_LOADED_SEARCH[layerKey];
+      if (!search || status === 'off') return [];
+      const destination = filters.find(
+        (filter) =>
+          search.destinationFields.includes(filter?.field) &&
+          typeof filter.value === 'string' &&
+          filter.value.trim(),
+      )?.value;
+      const kind = scope.kind || 'view';
+      if (!destination && (kind === 'view' || kind === 'pointer')) return [];
+      const empty = answer.ok === true ? answer.count === 0 : true;
+      const loading =
+        status === 'loading' ||
+        status === 'empty' ||
+        (answer.layersStillLoading || []).includes(layerKey);
+      if (!empty && !loading) return [];
+      const area =
+        kind === 'region' && scope.name
+          ? { place: scope.name }
+          : kind === 'radius' && scope.center
+            ? {
+                lat: scope.center.lat,
+                lon: scope.center.lon,
+                radius_km: Math.min(Math.max(scope.km || 100, 1), 2000),
+              }
+            : { place: destination ? destination.trim() : '<place>' };
+      const args = {
+        area,
+        ...(destination && search.groupBy ? { group_by: search.groupBy } : {}),
+      };
+      return [
+        `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
+      ];
+    });
+    return searches.length
+      ? { ...answer, loadedAroundView: searches.join(' ') }
+      : answer;
+  };
+
+  /**
    * What a Cockpit entry with nothing tracked can see: the aircraft layer is
    * off, or the loaded aircraft nearest the view centre, any of which
    * control_cockpit's aircraft argument enters on.
@@ -2505,7 +2556,10 @@ export function createGevActionRunner({
           },
         };
       };
-      const first = withFlightFilter(await query(), args.layers);
+      const first = withViewLoadedSearch(
+        withFlightFilter(await query(), args.layers),
+        queryArgs,
+      );
       // Queried layers that are off are reported with how to turn them on;
       // enableLayers:true turns them on (through set_layer_visibility, with
       // the request's origin) and asks again, so one call does both.
@@ -2567,7 +2621,13 @@ export function createGevActionRunner({
           ...turned,
           error: 'This request was superseded.',
         };
-      const answer = withFlightFilter(await query(), args.layers);
+      const answer = withViewLoadedSearch(
+        {
+          ...withFlightFilter(await query(), args.layers),
+          ...(loading.length ? { layersStillLoading: loading } : {}),
+        },
+        queryArgs,
+      );
       if (answer?.ok !== true && loading.length)
         return {
           ...answer,
@@ -3080,6 +3140,21 @@ function rounded(value) {
 const FAR_MATCHES_LISTED = 3;
 /** Nearest matches outside the view a view-scoped empty answer lists. */
 const OUTSIDE_VIEW_NEAREST = 3;
+/**
+ * Layers that load only around the view, with the catalog tool that reads the
+ * same live feed in any area and the fields a destination filter names.
+ */
+const VIEW_LOADED_SEARCH = Object.freeze({
+  'ais-live-vessels': Object.freeze({
+    tool: 'vessels_in_area',
+    destinationFields: ['destination'],
+    groupBy: 'destination',
+  }),
+  flights: Object.freeze({
+    tool: 'aircraft_in_area',
+    destinationFields: ['routeDestination'],
+  }),
+});
 /** Layers a voice Cockpit entry can ride. */
 const COCKPIT_AIRCRAFT_LAYERS = Object.freeze(['flights', 'military']);
 /** Aircraft a Cockpit entry with nothing tracked lists. */
