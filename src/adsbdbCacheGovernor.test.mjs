@@ -236,3 +236,44 @@ test('GEV_RATELIMIT_ADSBDB_PER_MIN sets the cap, and 0 turns it off', async (t) 
     assert.equal(res.statusCode, 200, `request ${i} with the limiter off`);
   }
 });
+
+/** Set GEV_RATELIMIT_ADSBDB_PER_MIN for one test, restoring it afterwards. */
+function withCap(t, value) {
+  const original = process.env.GEV_RATELIMIT_ADSBDB_PER_MIN;
+  t.after(() => {
+    if (original === undefined) delete process.env.GEV_RATELIMIT_ADSBDB_PER_MIN;
+    else process.env.GEV_RATELIMIT_ADSBDB_PER_MIN = original;
+  });
+  process.env.GEV_RATELIMIT_ADSBDB_PER_MIN = String(value);
+}
+
+test('IPv6 addresses in one /64 share one budget', async (t) => {
+  stubUpstream(t);
+  withCap(t, 5);
+  const handler = install(adsbdbProxy({ cachePath: scratchCachePath() })).get(
+    '/api/adsbdb',
+  );
+
+  // Six requests, each from a different address inside 2001:db8:1:2::/64.
+  const statuses = [];
+  for (let i = 1; i <= 6; i += 1)
+    statuses.push(
+      (
+        await request(handler, {
+          url: `/type/${hex(i)}`,
+          remoteAddress: `2001:db8:1:2::${i.toString(16)}`,
+        })
+      ).statusCode,
+    );
+  assert.deepEqual(
+    statuses,
+    [200, 200, 200, 200, 200, 429],
+    'rotating the address inside the /64 mints no fresh budget',
+  );
+
+  const neighbour = await request(handler, {
+    url: '/type/ffffff',
+    remoteAddress: '2001:db8:1:3::1',
+  });
+  assert.equal(neighbour.statusCode, 200, 'another /64 keeps its own budget');
+});

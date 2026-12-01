@@ -6,7 +6,7 @@ import { providerCooldownMs } from '../space/cooldown.js';
 import { parseTerrainPoints } from '../../../src/data/terrainHeightsProxy.js';
 import { readResponseTextCapped, coalesceProxyRequest } from '../../../src/sources/httpBody.js';
 import { parseTleText, tleCatalogNumber } from '../../../src/sources/tle.js';
-import { makeRateLimiter, makeCostRateLimiter, clientKey, resolvePerMinuteCap } from './rate-limit.js';
+import { makeRateLimiter, makeCostRateLimiter, clientKey, clientNetworkKey, resolvePerMinuteCap } from './rate-limit.js';
 import { discardBody } from './http.js';
 
 const source = ['local.js', 'common/http.js', 'aircraft/enrichment.js', 'terrain.js', 'space/celestrak.js', 'space/launch-library.js', '../../src/data/spaceProviderRequests.js']
@@ -31,7 +31,7 @@ function fixture(name, overrides = {}, preview = false) {
     discardBody,
     // The rate-limited proxies reach for these; give them the real ones so a
     // fixture request is throttled exactly as production would be.
-    makeRateLimiter, makeCostRateLimiter, clientKey, resolvePerMinuteCap,
+    makeRateLimiter, makeCostRateLimiter, clientKey, clientNetworkKey, resolvePerMinuteCap,
     // terrain.js gates cross-site requests first; fixture requests carry no
     // browser headers, so admit them like a loopback tool.
     admitSameSiteKeyless: () => false,

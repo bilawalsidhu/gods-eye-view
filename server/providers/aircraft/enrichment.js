@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { promises as fsp } from 'node:fs';
-import { makeCostRateLimiter, clientKey } from '../common/rate-limit.js';
+import { makeCostRateLimiter, clientNetworkKey } from '../common/rate-limit.js';
 import { discardBody, readResponseJsonCapped } from '../common/http.js';
 
 /** Route and aircraft lookups are a few hundred bytes; 1 MiB is a hard bound. */
@@ -40,7 +40,8 @@ export function adsbdbProxy(options = {}) {
   const CACHE_MAX_ENTRIES = cacheMaxEntries;
   const CACHE_MAX_DISK_BYTES = cacheMaxDiskBytes;
   /**
-   * Requests/minute/IP (`GEV_RATELIMIT_ADSBDB_PER_MIN`; unset takes the
+   * Requests/minute per client — an IPv4 address or an IPv6 /64
+   * (`GEV_RATELIMIT_ADSBDB_PER_MIN`; unset takes the
    * default, `0` disables). Each browser queue drips at most five lookups a
    * second (`ENRICH_DISPATCH_GAP_MS`, 200 ms), and one tab can run two — the
    * Flights layer's and Local ADS-B's — so a real session tops out at 600.
@@ -218,7 +219,9 @@ export function adsbdbProxy(options = {}) {
       };
       // Before any work: a refused request must not touch the cache, the disk,
       // or api.adsbdb.com.
-      if (!allow(clientKey(req)))
+      // Keyed by network, not address: one IPv6 host can rotate through its
+      // whole /64, and must not mint a fresh budget with each address.
+      if (!allow(clientNetworkKey(req)))
         return send(
           429,
           { error: 'Rate limit exceeded' },
