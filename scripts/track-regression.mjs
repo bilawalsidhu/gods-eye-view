@@ -2550,6 +2550,9 @@ async function main() {
       }
 
       if (g3dModelsUp) {
+        // Readiness can land between fleet ticks; give the handoff one tick
+        // to retire the billboards before reading them.
+        await sleep(1200);
         // (c) + handoff + (e): heights snapped, billboards handed off, snap one-shot.
         const g3dState = await evalPage(() => {
           const v = window.__godsEyeView.viewer;
@@ -3669,8 +3672,9 @@ async function main() {
         // The tracked contact obeys the same 3D toggle as the fleet. Arm it
         // before testing the cold-ground gate and the warm model handoff.
         fl.setParams({ models3d: true });
-        await window.__qaFollowWithin(800);
         await window.__dfSettle(1500);
+        await window.__qaFollowWithin(800);
+        await window.__dfSettle(500);
         // Read the tracked entity's rendered height plus the floor under it and
         // the sensor value the data APIs report, at whatever regime the camera
         // is currently in.
