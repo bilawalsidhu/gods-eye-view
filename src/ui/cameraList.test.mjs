@@ -2,7 +2,9 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sfcStyleRules } from '../testSupport/sfcStyleRules.mjs';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { compileStyle, parse } from 'vue/compiler-sfc';
 import LayerCard from './views/panels/LayerCard.vue';
 import { createPinia } from 'pinia';
 import { createApp, h, nextTick, reactive } from 'vue';
@@ -898,6 +900,28 @@ test('camera search ranking: typing does not re-rank the whole catalog per chara
   );
 });
 
+/** Return the compiled selectors and declarations from a Vue component. */
+function sfcStyleRules(url, id) {
+  const filename = fileURLToPath(url);
+  const { descriptor } = parse(readFileSync(url, 'utf8'), { filename });
+  return descriptor.styles.flatMap((style) => {
+    const { code } = compileStyle({
+      source: style.content,
+      id,
+      scoped: style.scoped,
+      filename,
+    });
+    const css = code.replace(/\/\*[\s\S]*?\*\//g, '');
+    return Array.from(
+      css.matchAll(/([^{}]+)\{([^{}]*)\}/g),
+      ([, selector, body]) => ({
+        selector: selector.trim(),
+        body,
+      }),
+    );
+  });
+}
+
 test('a camera card hides only the Cameras heading, not the names of the blocks under it', async (t) => {
   const { pinia } = fixture(t);
   await indexReady();
@@ -905,13 +929,10 @@ test('a camera card hides only the Cameras heading, not the names of the blocks 
   await nextTick();
   await nextTick();
   const card = document.querySelector('.camera-list--detail');
-  const scope =
-    card.getAttributeNames().find((name) => name.startsWith('data-v-')) ??
-    'data-v-cam';
-  card.setAttribute(scope, '');
+  card.setAttribute('data-v-cam', '');
   const rules = sfcStyleRules(
     new URL('./views/panels/CameraList.vue', import.meta.url),
-    scope,
+    'data-v-cam',
   ).filter(({ body }) => /clip-path:\s*inset\(50%\)/.test(body));
   assert.equal(rules.length, 1, 'one visually-hidden rule');
   const [{ selector }] = rules;

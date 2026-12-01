@@ -3,11 +3,13 @@ import { codeWord } from '../data/entityContext.js';
 import { adaptFirmsRecords } from '../data/firmsAdapt.js';
 import { fireDetectionKey } from '../data/firmsLabels.js';
 import { greatCircleKm } from '../geoDistance.js';
-import { formatNumber, formatUtcDayMonth, msg, t, tn } from '../i18n/index.js';
+import { formatNumber, msg, t, tn } from '../i18n/index.js';
 import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
 import { createCycloneSource } from '../layers/cyclones/source.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
+import { knownAt } from '../layers/perimeters/records.js';
 import { createFirmsSource } from '../layers/firms/source.js';
+import { firmsWindowLabel } from '../layers/firms/windowLabel.js';
 import { hazardSourcesNow } from './hazardSources.js';
 
 export { useHazardSources } from './hazardSources.js';
@@ -63,29 +65,20 @@ function snapshot(name, load, force) {
   return promise;
 }
 
-/** The source of hazard `name`: the application's, else `byDefault()`. */
-function hazardSource(name, byDefault) {
-  const { sources } = hazardSourcesNow();
-  if (!sources) return byDefault();
-  const source = sources[name];
-  if (!source) throw new Error(`No ${name} source`);
-  return source;
-}
-// Read as the layers read their sources. The kept snapshot is shared by
-// every card, so no card aborts it.
-const read = (name, byDefault) => () =>
-  hazardSource(name, byDefault).getSnapshot({
-    signal: new AbortController().signal,
-  });
-
-const quakes = (force) =>
-  snapshot('quakes', read('earthquakes', createUsgsEarthquakeSource), force);
-const storms = (force) =>
-  snapshot('storms', read('cyclones', createCycloneSource), force);
-const perimeters = (force) =>
-  snapshot('perimeters', read('perimeters', createWfigsPerimeterSource), force);
-const fires = (force) =>
-  snapshot('fires', read('fires', createFirmsSource), force);
+// Read hazard `name` through the application's source, else `byDefault()`,
+// as the layers read theirs. The kept snapshot is shared by every card, so
+// no card aborts it.
+const feed = (name, byDefault, force) =>
+  snapshot(
+    name,
+    () => {
+      const { sources } = hazardSourcesNow();
+      const source = sources ? sources[name] : byDefault();
+      if (!source) throw new Error(`No ${name} source`);
+      return source.getSnapshot({ signal: new AbortController().signal });
+    },
+    force,
+  );
 
 // English compass points, which the UI shows through t().
 const COMPASS = [
@@ -135,10 +128,10 @@ export async function hazardReadNear(
 ) {
   const here = { lat, lon };
   const [quakeRows, stormSnap, perimeterSnap, fireSnap] = await Promise.all([
-    quakes(force),
-    storms(force),
-    perimeters(force),
-    withFires ? fires(force) : null,
+    feed('earthquakes', createUsgsEarthquakeSource, force),
+    feed('cyclones', createCycloneSource, force),
+    feed('perimeters', createWfigsPerimeterSource, force),
+    withFires ? feed('fires', createFirmsSource, force) : null,
   ]);
   const found = [];
   const add = (row) => {
@@ -178,11 +171,6 @@ export async function hazardReadNear(
       at,
     });
   }
-  const shownAt = Number.isFinite(perimeterSnap?.at)
-    ? perimeterSnap.at
-    : Infinity;
-  // A time after the moment shown is unknown in this snapshot.
-  const known = (time) => (time > shownAt ? null : time);
   for (const fire of perimeterSnap?.fires || []) {
     if (excludeKey === `fire-perimeters:${fire.stableId}`) continue;
     // The point the fire's card stands on, close enough for "how far".
@@ -204,7 +192,10 @@ export async function hazardReadNear(
       ]
         .filter(Boolean)
         .join(' · '),
-      time: known(fire.updatedTime) || known(fire.discoveredTime) || null,
+      time:
+        knownAt(fire.updatedTime, perimeterSnap?.at) ||
+        knownAt(fire.discoveredTime, perimeterSnap?.at) ||
+        null,
       at,
     });
   }
@@ -226,8 +217,6 @@ export async function hazardReadNear(
     const nearest = hits.reduce((a, b) =>
       greatCircleKm(here, a) <= greatCircleKm(here, b) ? a : b,
     );
-    // An archived snapshot names its 24 h window, as the FIRMS layer does.
-    const end = new Date(Number.isFinite(fireSnap?.at) ? fireSnap.at : NaN);
     add({
       kind: 'hotspots',
       icon: 'local_fire_department',
@@ -236,12 +225,7 @@ export async function hazardReadNear(
         '{count} satellite fire hit',
         '{count} satellite fire hits',
       ),
-      detail: Number.isNaN(end.getTime())
-        ? t('last day')
-        : t('24 h to {day} {time} UTC', {
-            day: formatUtcDayMonth(end.getTime()),
-            time: end.toISOString().slice(11, 16),
-          }),
+      detail: firmsWindowLabel(fireSnap?.at) ?? t('last day'),
       time: null,
       at: nearest,
     });

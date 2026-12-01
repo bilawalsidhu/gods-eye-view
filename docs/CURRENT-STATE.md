@@ -1448,13 +1448,15 @@ captures (`SatelliteGroundView.vue`). A
 vessel shows its Open Vessel Photos photo, a satellite the ground beneath it
 from Esri World Imagery with World Boundaries and Places labels over it
 (`SatelliteGroundView.vue`; an app's map sources can name other imagery, or
-none, as `cardImagery`). The ground view stands back so the swath, drawn
-to scale as a faint 1 px circle, takes about 45% of the image's width
+none, as `cardImagery`; with none, the view shows only its label (place name and coordinates),
+with no map, point, swath or credit). The ground view stands back so the swath,
+drawn to scale as a faint 1 px circle, takes about 45% of the image's width
 (`groundFrame` in `src/ui/satelliteSwath.js` picks the tile zoom from the
 swath and the view's width, and scales tiles and circle together); a swath
-too wide to frame even at the widest zoom takes more. Its credit names every
-source in full on a dark strip at its foot, and its top image has a height of
-its own. Like the other previews it starts paused: its rings and readouts move
+too wide to frame even at the widest zoom takes more. Its credit (Esri's names
+every source in full; other imagery shows the credit its map sources give)
+sits on a dark strip at its foot, and its top image has a height of its own.
+Like the other previews it starts paused: its rings and readouts move
 only after Play, and never with reduced motion on. Inclination appears in a figure tile when known.
 More details lists the orbit class under Orbit. The globe, model and cockpit view are drawn by the renderer through its `cardPreviews`
 application hook (`src/render/cesium/cardPreviews.js`), each in a small scene
@@ -5187,8 +5189,13 @@ the application's Vue views (see [VUE-MIGRATION.md](VUE-MIGRATION.md)). The
 standalone entry supplies settings, the default service clients, the default
 providers and the default catalog. Compatibility entrypoints, data entrypoints
 included, keep defaults for direct callers; normal startup does not change
-global service slots or configure global sources. Annotation proximity guards
-are on by default and allow distant targets only for explicit navigation.
+global service slots or configure global sources, except two page-wide
+registrations an application holds while it runs: its catalog's hazard sources
+for Context (`useHazardSources`) and its map sources' `cardImagery`
+(`setCardImagery`, checked first and set last in the `StyleManager` constructor,
+and released first in `dispose()`). The newest application still running is the
+one used. Annotation proximity guards are on by default and allow distant
+targets only for explicit navigation.
 
 Startup failure cleans up acquired resources. Explicit application destruction
 aborts construction, cancels pending playback/annotations and delayed welcome UI,
@@ -5512,7 +5519,8 @@ to a set time, naming its end as `at` (epoch ms): the row then reads
 `NASA FIRMS · 24 h to MM-DD HH:MM UTC`, `getStats()` reports `at`, and
 `get_active_fires` says "in the 24 hours to" that time and reports it as
 `window_end`, and card and detail ages count back from that time instead of
-now. The dev proxy never sets `at`.
+now. Context's nearby hazards name the same window on their satellite fire hits row
+(`24 h to MM-DD HH:MM UTC` instead of `last day`). The dev proxy never sets `at`.
 
 The FIRMS CSV parser rejects impossible acquisition calendar dates before the proxy filters records to the trailing 24 hours, while retaining valid UTC acquisition times.
 FIRMS ages round to whole hours before choosing a unit, so a 47.6-hour age reads "2d", not "48h"; with detections filtered to 24 hours, this shows mostly in the `STALE · cached {age}` stats line.
@@ -6527,7 +6535,7 @@ by `scripts/qa-emergency-squawk.mjs`. Both accept `--timeout-ms` for slow boot.
 
 Fire Perimeters uses capped, timed server reads with stale-on-error caching and a per-client limit. A stale snapshot is served for at most 24 hours; the layer row then reads STALE, dated by that snapshot's fetch, and `get_fire_perimeters` returns `stale` and `retrieved_at` with "(data may be stale)" in its summary. Link checks cancel on disable or selection change.
 
-Fire Perimeters draws the fires and burned-area pieces of its source's snapshot. The `getSnapshot` contract is documented in the JSDoc of `createFirePerimetersLayer` (`src/layers/perimeters/index.js`). Pieces are coloured by age at `at` (or now). Areas under 6 hours old are yellow, 6–24 hours orange, and 1–3 days red. Older areas, areas of unknown age and areas dated after `at` are dark red. When every piece has its own `id`, each read compares the pieces by id and changes only those added, removed or moved to another age band. A moved piece is recoloured in the draw sets it is in. A new piece goes where the snapshot's order puts it. After every drawn piece, it goes into the newest set, and a new set starts once the newest holds 8,000 fills or 2,000 lines. Ahead of a drawn piece, it goes into that piece's set, which is then written whole. A snapshot with a piece without an `id`, or with an id repeated within a fire or containing a lone UTF-16 surrogate, is drawn whole. It is redrawn when `revision` changes or a piece moves to another age band, and on every read without a string `revision`. `scripts/qa-perimeters-perf.mjs` times an hourly step of a synthetic peak day (1,000 pieces, 0.8 million vertices) on Cesium. The legend counts fires by `lastGrowthTime` at the moment of the last successful read, matching the map, and shows the source's `note`. A failed read keeps the last picture and the row shows the error. For a snapshot with a past `at`, a card can link only to an InciWeb incident that began by that time. Of several same-name incidents in the fire's state, it links the one that began nearest the fire's discovery. If none of them began by then, or the ones that did failed to load, it links the fire's complex page by the same rule. A page that fails to load is skipped until the fire is selected again or a read finds its card without a link. `analyst_query` counts `ageHours` from `at` too and treats times after `at` as unknown.
+Fire Perimeters draws the fires and burned-area pieces of its source's snapshot. The `getSnapshot` contract is documented in the JSDoc of `createFirePerimetersLayer` (`src/layers/perimeters/index.js`). Pieces are coloured by age at `at` (or now). Areas under 6 hours old are yellow, 6–24 hours orange, and 1–3 days red. Older areas, areas of unknown age and areas dated after `at` are dark red. When every piece has its own `id`, each read compares the pieces by id and changes only those added, removed or moved to another age band. A moved piece is recoloured in the draw sets it is in. A new piece goes where the snapshot's order puts it. After every drawn piece, it goes into the newest set, and a new set starts once the newest holds 8,000 fills or 2,000 lines. Ahead of a drawn piece, it goes into that piece's set, which is then written whole. A snapshot with a piece without an `id`, or with an id repeated within a fire or containing a lone UTF-16 surrogate, is drawn whole. It is redrawn when `revision` changes or a piece moves to another age band, and on every read without a string `revision`. `scripts/qa-perimeters-perf.mjs` times an hourly step of a synthetic peak day (1,000 pieces, 0.8 million vertices) on Cesium. The legend counts fires by `lastGrowthTime` at the moment of the last successful read, matching the map, and shows the source's `note`. A failed read keeps the last picture and the row shows the error. For a snapshot with a past `at`, a card can link only to an InciWeb incident that began by that time. Of several same-name incidents in the fire's state, it links the one that began nearest the fire's discovery. If none of them began by then, or the ones that did failed to load, it links the fire's complex page by the same rule. A page that fails to load is skipped until the fire is selected again or a read finds its card without a link. `analyst_query` counts `ageHours` from `at` too and treats times after `at` as unknown. Context's nearby hazards show a fire's update time, else its discovery time, only when it is not after `at`; with both after it, the row shows no time.
 
 Analyst queries over a fixed scope (a region, a resolved or drawn area, an annotation, a radius around a given place) place a fire at its `analystPoint` when the snapshot gives a valid one (`getAnalystQueryRecords` passes it as `areaLat`/`areaLon`), else at its card anchor; distance sorting around a given place measures to the same point, and a follow-up applies the same rule to the remembered fires. In view and around the pointer (a radius the pointer resolves, marked `fromPointer`), the listed position, the card, Context, Nearby, search and `get_entity_context` use the anchor, where the fire is drawn. With `source.analystFields`, `analyst_query` refuses any other manifest field (`FIELD_UNAVAILABLE`) instead of answering zero. The derived field `ageHours` needs `discoveredTime`. Without a field list, every manifest field counts as carried (WFIGS).
 

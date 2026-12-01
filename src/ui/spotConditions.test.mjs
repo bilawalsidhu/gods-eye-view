@@ -155,16 +155,11 @@ test('stopping the newer of two sets of hazard sources reads the older again, no
 
 // Sources that each hold one snapshot, the others empty.
 function onlySources(t, given) {
-  t.mock.method(
-    globalThis,
-    'fetch',
-    async () => new Response('down', { status: 503 }),
-  );
   const empty = (snapshot) => ({ getSnapshot: async () => snapshot });
   const stop = useHazardSources({
     earthquakes: empty([]),
     cyclones: empty({ storms: [] }),
-    perimeters: empty({ fires: [] }),
+    perimeters: empty({ fires: [], pieces: [] }),
     fires: empty({ fires: [] }),
     ...given,
   });
@@ -218,24 +213,29 @@ test('an archived FIRMS snapshot names its 24 h window; a live one reads last da
 
 test('an archived perimeter shows only the times known at its snapshot', async (t) => {
   const at = Date.UTC(2026, 6, 3, 12);
-  const fire = (updatedTime) => ({
-    stableId: `fire-${updatedTime}`,
+  const fire = (id, updatedTime, discoveredTime = at - 86_400_000) => ({
+    id,
     name: 'Fixture Fire',
     anchor: { lat: 35, lon: -108 },
-    discoveredTime: at - 86_400_000,
+    discoveredTime,
     updatedTime,
   });
   onlySources(t, {
     perimeters: {
       getSnapshot: async () => ({
         at,
-        fires: [fire(at - 3_600_000), fire(at + 7_200_000)],
+        fires: [
+          fire('known', at - 3_600_000),
+          fire('updated-later', at + 7_200_000),
+          fire('found-later', at + 7_200_000, at + 3_600_000),
+        ],
+        pieces: [],
       }),
     },
   });
   const { rows } = await hazardReadNear(35, -108, 50, { force: true });
   assert.deepEqual(
     rows.filter(({ kind }) => kind === 'wildfire').map(({ time }) => time),
-    [at - 3_600_000, at - 86_400_000],
+    [at - 3_600_000, at - 86_400_000, null],
   );
 });

@@ -116,6 +116,7 @@ const mark = computed(() => (markLayer.value ? markKind(markLayer.value, props.c
           v-for="tile in imageryTiles"
           :key="tile.key"
           class="close-up-map__tile"
+          crossorigin="anonymous"
           :src="tile.src"
           :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }"
           width="257"

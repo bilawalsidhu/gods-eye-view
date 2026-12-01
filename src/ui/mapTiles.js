@@ -76,8 +76,6 @@ export const cityCaption = (city) =>
         .join(', ')
     : '';
 
-// Esri World Imagery with World Boundaries and Places names: what hazard
-// close-ups and satellite ground views draw by default.
 const DEFAULT_CARD_IMAGERY = Object.freeze({
   tiles: ESRI_TILES,
   credit: ESRI_IMAGERY_CARD_CREDIT,
@@ -86,23 +84,38 @@ const DEFAULT_CARD_IMAGERY = Object.freeze({
   labelsCredit: ESRI_IMAGERY_PLACES_CARD_CREDIT,
   labelsCreditFull: ESRI_IMAGERY_PLACES_CREDIT,
 });
-let imagery = DEFAULT_CARD_IMAGERY;
+// Every running application's card imagery, newest last: the newest is drawn.
+const owners = [];
 /** What a hazard's close-up and a satellite's ground view draw, or null for no imagery. */
-export const cardImagery = () => imagery;
+export const cardImagery = () =>
+  owners.length ? owners.at(-1).look : DEFAULT_CARD_IMAGERY;
 /**
- * Draw `next` on hazard close-ups and satellite ground views: `{tiles,
- * credit, creditFull, labels, labelsCredit, labelsCreditFull}` with tile
- * addresses holding `{z}`, `{y}` and `{x}`; null for no imagery, undefined
- * for Esri's. Returns a function that puts Esri's back while `next` is
- * still the one drawn.
+ * Draw `next` on hazard close-ups and satellite ground views (fields in
+ * docs/CODE-BOUNDARIES.md); null for no imagery, undefined for Esri's.
+ * Returns a function that stops drawing it.
  */
 export function setCardImagery(next) {
+  // A registration of its own, so two owners of the same value stay apart.
+  const owner = { look: cardImageryLook(next) };
+  owners.push(owner);
+  return () => {
+    const at = owners.indexOf(owner);
+    if (at >= 0) owners.splice(at, 1);
+  };
+}
+
+/** `next` as setCardImagery draws it; throws a TypeError for a config it refuses. */
+export function cardImageryLook(next) {
   let look = next === undefined ? DEFAULT_CARD_IMAGERY : null;
   if (next) {
     if (typeof next.tiles !== 'string')
       throw new TypeError('Card imagery needs a tile address');
-    const credit = next.credit ?? '';
-    look = Object.freeze({
+    if (typeof next.credit !== 'string' || !next.credit.trim())
+      throw new TypeError('Card imagery needs a credit');
+    if (next.labels != null && typeof next.labels !== 'string')
+      throw new TypeError('Card imagery labels need a tile address');
+    const { credit } = next;
+    look = {
       tiles: next.tiles,
       credit,
       creditFull: next.creditFull ?? credit,
@@ -110,12 +123,9 @@ export function setCardImagery(next) {
       labelsCredit: next.labelsCredit ?? credit,
       labelsCreditFull:
         next.labelsCreditFull ?? next.labelsCredit ?? next.creditFull ?? credit,
-    });
+    };
   }
-  imagery = look;
-  return () => {
-    if (imagery === look) imagery = DEFAULT_CARD_IMAGERY;
-  };
+  return look;
 }
 
 /**

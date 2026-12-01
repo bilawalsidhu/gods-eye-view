@@ -89,7 +89,7 @@ import { useLocationStore } from './stores/location.js';
 import { useOmnibarStore } from './stores/omnibar.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { focusInCard } from './cardFocus.js';
-import { setCardImagery } from './mapTiles.js';
+import { cardImageryLook, setCardImagery } from './mapTiles.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 import { installEntityContext } from './entityContextBridge.js';
 import { createLayerCounts } from './layerCounts.js';
@@ -139,6 +139,9 @@ export class StyleManager extends ShellFacade {
     } = {},
   ) {
     super();
+    // Checked first, so a refused config throws before the shell starts anything.
+    const cardImagery = mapStackController?.getCardImagery?.();
+    cardImageryLook(cardImagery);
     const creditAirports = () =>
       registerDynamicCredit(this.viewer, OURAIRPORTS_CREDIT);
     this._localePickerEnabled = localePicker;
@@ -777,9 +780,7 @@ export class StyleManager extends ShellFacade {
     this._feedback.observeVisibility();
     this._layerBindings.observeCamera();
     // Last, so a constructor that throws leaves the card imagery as it was.
-    this._releaseCardImagery = setCardImagery(
-      mapStackController?.getCardImagery?.(),
-    );
+    this._releaseCardImagery = setCardImagery(cardImagery);
   }
 
   // Compatibility reads for existing controls, scene snapshots and Cockpit.
@@ -1951,6 +1952,9 @@ export class StyleManager extends ShellFacade {
     const { destroyTrackedReadout, destroyWorldOverlay, destroyDetection } =
       this.services;
     if (this._disposed) return;
+    // First, so a teardown step that throws cannot leave this application's card imagery drawn.
+    this._releaseCardImagery?.();
+    this._releaseCardImagery = null;
     useOmnibarStore(applicationPinia()).connect(null);
     this._removeRailEdgeScroll?.();
     this._removeEntityContext?.();
@@ -1976,8 +1980,6 @@ export class StyleManager extends ShellFacade {
     this._mapSourceControls?.destroy();
     useDisplayStore(applicationPinia()).connectMapSource(null);
     useDisplayStore(applicationPinia()).publishMapSource(null);
-    this._releaseCardImagery?.();
-    this._releaseCardImagery = null;
     this._cameraOrientationControls?.destroy();
     this._releaseGlobeActions();
     this._cctvControls?.destroy();

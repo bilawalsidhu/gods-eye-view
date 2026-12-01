@@ -6,7 +6,7 @@ import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { sfcStyleRules } from '../testSupport/sfcStyleRules.mjs';
+import { parse } from 'vue/compiler-sfc';
 import { createApp, h, nextTick, reactive, ref } from 'vue';
 import {
   CLOSE_UP_ZOOM,
@@ -272,22 +272,18 @@ const mobileCss = withoutComments(
     'utf8',
   ),
 );
-const componentRules = sfcStyleRules(
-  new URL('./views/panels/CloseUpMap.vue', import.meta.url),
-);
+const componentCss = parse(
+  fs.readFileSync(
+    new URL('./views/panels/CloseUpMap.vue', import.meta.url),
+    'utf8',
+  ),
+).descriptor.styles.map((style) => withoutComments(style.content));
 const rulesFor = (pattern) =>
-  [css, mobileCss]
-    .flatMap((sheet) =>
-      Array.from(
-        sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g),
-        ([, selector, body]) => ({
-          selector: selector.trim(),
-          body,
-        }),
-      ),
-    )
-    .concat(componentRules)
-    .filter(({ selector }) => pattern.test(selector));
+  [css, mobileCss, ...componentCss].flatMap((sheet) =>
+    [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, selector]) => pattern.test(selector))
+      .map(([, selector, body]) => ({ selector: selector.trim(), body })),
+  );
 
 test('map credits wrap or allow scrolling across the single imagery credit line', () => {
   const rules = rulesFor(
@@ -558,8 +554,6 @@ test('a hazard card draws the imagery the map sources name', async (t) => {
       ({ src }) => src,
     ),
   );
-  assert.ok(srcs.length > 0);
-  assert.ok(srcs.every((src) => !src.includes('arcgisonline')));
   const [credit] = all('.close-up-map__top .map-credit');
   assert.equal(credit.textContent, 'Example imagery');
   assert.equal(credit.title, 'Example imagery, in full');

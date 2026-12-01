@@ -583,11 +583,17 @@ Without one, constructing a controller throws, naming that export.
 
 A registry supplies `sources`, `defaultId`, `unknownId` and optional `recoveryId`.
 The registry can set `cardImagery` for hazard close-ups and satellite ground
-views. `tiles` is required and holds `{z}`, `{x}` and `{y}`. The optional
-`labels` template adds place names to the ground view. `creditFull` and
-`labelsCredit` default to `credit`. For the expanded label credit,
-`labelsCreditFull` falls back to `labelsCredit`, then `creditFull`, then
-`credit`. With `cardImagery: null`, hazard cards use the vector card map
+views. `tiles`, a template holding `{z}`, `{x}` and `{y}`, and a non-empty
+`credit` are required: without them the application fails to start. The optional
+`labels` template adds place names to the ground view. While they are drawn,
+the ground view shows `labelsCredit` (expanded, `labelsCreditFull`) in place
+of `credit`, so it names the providers of both the imagery and the names.
+`creditFull` and `labelsCredit` default to `credit`. For the expanded label
+credit, `labelsCreditFull` falls back to `labelsCredit`, then `creditFull`,
+then `credit`. Each credit is shown as plain text, not as credit markup.
+The cards load these tiles with `crossorigin="anonymous"`, so the `tiles` and
+`labels` servers must allow cross-origin reads (`Access-Control-Allow-Origin`).
+With `cardImagery: null`, hazard cards use the vector card map
 and the ground view shows only its label. Omitting `cardImagery` selects
 Esri World Imagery with Esri's place names on the ground view.
 Each source has a user-facing `descriptor`, availability/reason, and either an

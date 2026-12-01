@@ -107,8 +107,6 @@ watch(
   },
 );
 
-// A 3 by 3 block of tiles round the spot, placed so the spot is at the
-// centre, and the same block of place names over it.
 const look = cardImagery();
 const onMap = computed(() => Boolean(look && spot.value) && onTileMap(spot.value.lat));
 const tiles = computed(() =>
@@ -117,11 +115,9 @@ const tiles = computed(() =>
 const labels = computed(() =>
   onMap.value && look.labels ? tileBlock(spot.value.lat, spot.value.lon, spot.value.zoom, look.labels) : [],
 );
-const credit = computed(() =>
-  labels.value.length
-    ? { short: look.labelsCredit, full: look.labelsCreditFull }
-    : { short: look.credit, full: look.creditFull },
-);
+const credit = look?.labels
+  ? { short: look.labelsCredit, full: look.labelsCreditFull }
+  : { short: look?.credit, full: look?.creditFull };
 
 // The geographic boundary uses the same origin, zoom and scale as the tiles.
 const swath = computed(() => {
@@ -138,12 +134,12 @@ const where = computed(() => {
 </script>
 
 <template>
-  <div ref="root" class="satellite-ground">
+  <div ref="root" class="satellite-ground" :class="{ 'satellite-ground--no-imagery': !look }">
     <div :key="where" class="satellite-ground__map" aria-hidden="true">
       <div class="satellite-ground__scale" :style="spot && spot.scale !== 1 ? { transform: `scale(${spot.scale})` } : undefined">
         <div class="satellite-ground__imagery">
-          <img v-for="tile in tiles" :key="tile.key" class="satellite-ground__tile" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
-          <img v-for="tile in labels" :key="`labels-${tile.key}`" class="satellite-ground__tile satellite-ground__tile--labels" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
+          <img v-for="tile in tiles" crossorigin="anonymous" :key="tile.key" class="satellite-ground__tile" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
+          <img v-for="tile in labels" crossorigin="anonymous" :key="`labels-${tile.key}`" class="satellite-ground__tile satellite-ground__tile--labels" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
         </div>
         <svg v-if="swath" class="satellite-ground__swath" aria-hidden="true">
           <path class="satellite-ground__swath-fill" :d="swath.fill" />

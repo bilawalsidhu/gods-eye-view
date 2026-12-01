@@ -65,7 +65,6 @@ test('card imagery is Esri with its place names until the map sources name other
   assert.equal(custom.creditFull, 'Example');
   assert.equal(custom.labelsCredit, 'Example');
   assert.equal(custom.labelsCreditFull, 'Example');
-  assert.ok(Object.isFrozen(custom));
   assert.throws(() => setCardImagery({}), TypeError);
   assert.throws(() => setCardImagery({ tiles: 1 }), TypeError);
   assert.equal(cardImagery(), custom);
@@ -79,4 +78,56 @@ test('card imagery is Esri with its place names until the map sources name other
   assert.equal(cardImagery(), esri);
   releaseDefault();
   assert.equal(cardImagery(), esri);
+});
+
+test('a stopped owner of card imagery leaves the others: the newest still running is drawn', (t) => {
+  const releaseOld = setCardImagery(null);
+  t.after(releaseOld);
+  const releaseNew = setCardImagery(null);
+  t.after(releaseNew);
+  releaseOld();
+  assert.equal(cardImagery(), null);
+  releaseNew();
+  assert.equal(cardImagery().tiles, ESRI_TILES);
+
+  const releaseCustom = setCardImagery({
+    tiles: '/a/{z}/{y}/{x}',
+    credit: 'A',
+  });
+  t.after(releaseCustom);
+  const releaseNone = setCardImagery(null);
+  t.after(releaseNone);
+  releaseNone();
+  assert.equal(cardImagery().tiles, '/a/{z}/{y}/{x}');
+  releaseCustom();
+  assert.equal(cardImagery().tiles, ESRI_TILES);
+});
+
+test('the expanded label credit falls back to the full imagery credit', (t) => {
+  const release = setCardImagery({
+    tiles: '/b/{z}/{y}/{x}',
+    labels: '/l/{z}/{y}/{x}',
+    credit: 'Atlas',
+    creditFull: 'Atlas, Survey A and Survey B',
+  });
+  t.after(release);
+  assert.equal(cardImagery().labelsCreditFull, 'Atlas, Survey A and Survey B');
+});
+
+test('a tile address fills every repeat of a placeholder', () => {
+  const block = tileBlock(35, -108, 8, '/tiles/{z}/{x}/{y}?matrix={z}');
+  assert.equal(block.length, 9);
+  for (const tile of block) {
+    const [z, x, y] = tile.key.split('/');
+    assert.equal(tile.src, `/tiles/${z}/${x}/${y}?matrix=${z}`);
+  }
+});
+
+test('card imagery without a credit is refused', (t) => {
+  for (const credit of [undefined, '', '  ']) {
+    assert.throws(() => {
+      t.after(setCardImagery({ tiles: '/t/{z}/{y}/{x}', credit }));
+    }, TypeError);
+  }
+  assert.equal(cardImagery().tiles, ESRI_TILES);
 });

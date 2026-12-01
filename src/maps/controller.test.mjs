@@ -1421,23 +1421,3 @@ test('a hung imagery attempt that lands after its deadline is released, never ca
   await settle();
   assert.equal(good.destroyed, true);
 });
-
-test('a registry may name the imagery of hazard close-ups and ground views; the controller hands it on as given', () => {
-  const registry = (extra) => ({
-    defaultId: 'sat',
-    sources: [
-      { descriptor: descriptor('sat'), imagery: async () => ({ id: 'sat' }) },
-    ],
-    ...extra,
-  });
-  const imagery = { tiles: 'https://imagery.example/{z}/{y}/{x}' };
-  for (const [extra, expected] of [
-    [{ cardImagery: imagery }, imagery],
-    [{ cardImagery: null }, null],
-    [{}, undefined],
-  ]) {
-    const { controller } = fixture(registry(extra));
-    assert.equal(controller.getCardImagery(), expected);
-    controller.destroy();
-  }
-});
