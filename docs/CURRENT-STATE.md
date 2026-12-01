@@ -93,23 +93,20 @@ position fix and do not retain retired history.
 
 ## Flights thinning
 
-The Flights layer has two zoom modes. Below `THIN_ALL_BELOW_M` (1,000 km) of
-camera height it draws every contact. From `THIN_FAR_FROM_M` (1,200 km) it
-draws two contacts per square of one ground grid that covers the whole
-planet, the same everywhere in view, so the fleet shows out to the horizon.
-The squares are about `THIN_SQUARE_PER_HEIGHT` of the camera's height (about
-131 km seen from 3,000 km) in power-of-two steps, each splitting exactly into
-four of the step below, and a square's contacts are ranked airborne first,
-then by a hash of the id. So zooming in only adds aircraft and zooming out
-only removes them, and a still camera keeps its set until an aircraft moves
-into another square. The gap between the two heights, and `THIN_LEVEL_MARGIN`
-on the steps, keep a camera at a boundary from switching back and forth. The
-pass is in `src/layers/flights/thinning.js`, the selection in
+The Flights layer leaves an icon out only where icons pile up on screen: an
+icon goes when its centre would sit closer than `THIN_OVERLAP` (0.8) of the
+two icons' drawn size to one ranked before it, so busy spots such as airports
+and approach paths thin out while the rest of the view, out to the horizon,
+shows every aircraft. The ranking reads nothing the camera or an earlier pass
+decides: airborne first, then by a hash of the id. Below `THIN_ALL_BELOW_M`
+(10 km) of camera height nothing is thinned. From `THIN_SMALL_TYPES_FROM_M`
+(1,200 km) ground vehicles and stations, light aircraft, helicopters and
+gliders (a class in Other) are left out everywhere while Airliners, Regional
+or Business is shown and no airline or type filter is set, until the camera
+comes back under `THIN_SMALL_TYPES_BACK_M` (1,000 km). The pass is in
+`src/layers/flights/thinning.js`, the selection in
 `src/data/aircraftThinning.js`, and the constants in
-`src/layers/flights/policy.js`. While thinned, ground vehicles and stations,
-light aircraft, helicopters and gliders (a class in Other) are left out while
-Airliners, Regional or Business is shown and no airline or type filter is
-set.
+`src/layers/flights/policy.js`.
 
 Thinning never hides the tracked contact, one about to be tracked, an
 emergency or a contact drawn as its 3D model; a category turned off still

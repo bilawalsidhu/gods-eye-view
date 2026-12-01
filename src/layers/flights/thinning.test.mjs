@@ -10,11 +10,15 @@ import {
 } from '../../data/tr3bRegistry.js';
 import { createThinning } from './thinning.js';
 
+const VIEW = Object.freeze({ width: 800, height: 600 });
+
 /** Looking straight down over (lon, lat) from `height` metres. */
 const nadir = (lon, lat, height) => {
   const position = fromDegrees(lon, lat, height);
   const r = Math.hypot(position.x, position.y, position.z);
   return {
+    lon,
+    lat,
     position,
     direction: { x: -position.x / r, y: -position.y / r, z: -position.z / r },
     height,
@@ -22,8 +26,24 @@ const nadir = (lon, lat, height) => {
   };
 };
 
-// An eye 10,000 km over central Europe: squares there are hundreds of km.
-const FAR_POSE = Object.freeze(nadir(10, 48, 10_000_000));
+// An eye 3,000 km over central Europe.
+const FAR_POSE = Object.freeze(nadir(10, 48, 3_000_000));
+
+/** A flat projection around the eye: as many pixels per degree as a 600 px
+ *  view of that height has, the centre in the middle of the view. */
+function projector(getPose) {
+  return (position) => {
+    const pose = getPose();
+    const r = Math.hypot(position.x, position.y);
+    const lat = (Math.atan2(position.z, r) * 180) / Math.PI;
+    const lon = (Math.atan2(position.y, position.x) * 180) / Math.PI;
+    const pxPerDeg = (111_320 * VIEW.height) / (pose.height * 1.1547);
+    return {
+      x: VIEW.width / 2 + (lon - pose.lon) * pxPerDeg,
+      y: VIEW.height / 2 - (lat - pose.lat) * pxPerDeg,
+    };
+  };
+}
 
 /** A flights layer's state with contacts drawn where `planes` say. */
 function fixture(planes, { pose = FAR_POSE } = {}) {
@@ -34,24 +54,15 @@ function fixture(planes, { pose = FAR_POSE } = {}) {
       id,
       lat = 48,
       lon = 10,
-      drawLat = lat,
-      drawLon = lon,
       altitudeM = 10_000,
       onGround = false,
       klass = 'airliner',
       emergency,
     } = plane;
-    data.set(id, {
-      rawLat: lat,
-      rawLon: lon,
-      renderAltitudeM: altitudeM,
-      onGround,
-      klass,
-      emergency,
-    });
+    data.set(id, { onGround, klass, emergency });
     icons.put({
       id,
-      pos: fromDegrees(drawLon, drawLat, altitudeM),
+      pos: fromDegrees(lon, lat, altitudeM),
       motion: { kind: 'hold', courseDeg: 0 },
       course: 0,
       size: [20, 20],
@@ -82,6 +93,8 @@ function fixture(planes, { pose = FAR_POSE } = {}) {
     flightState,
     parts,
     cameraPose: () => currentPose,
+    project: projector(() => currentPose),
+    viewSize: () => VIEW,
   });
   return {
     flightState,
@@ -100,22 +113,27 @@ function fixture(planes, { pose = FAR_POSE } = {}) {
   };
 }
 
-const crowd = (n, fields = {}) =>
-  Array.from({ length: n }, (_, i) => ({
-    id: `c${i}`,
-    altitudeM: 5000 + i * 100,
-    ...fields,
-  }));
+/** `n` airliners at one spot. */
+const pile = (n, fields = {}) =>
+  Array.from({ length: n }, (_, i) => ({ id: `c${i}`, ...fields }));
 
-test('zoomed out, a crowded square shows two planes', () => {
-  const f = fixture(crowd(5));
+test('aircraft piled on one spot show one', () => {
+  const f = fixture(pile(5));
   f.thinning.refresh(0);
-  assert.equal(f.thinned().length, 3);
+  assert.equal(f.shownIds().length, 1);
+});
+
+test('aircraft spread apart all show', () => {
+  const f = fixture(
+    [0, 1, 2, 3, 4].map((i) => ({ id: `s${i}`, lon: 6 + i * 2 })),
+  );
+  f.thinning.refresh(0);
+  assert.equal(f.thinned().length, 0);
 });
 
 test('the tracked plane, an emergency and a modelled plane always show', () => {
   const f = fixture([
-    ...crowd(3),
+    ...pile(3),
     { id: 'tracked' },
     { id: 'mayday', emergency: { severity: 'emergency' } },
     { id: 'modelled' },
@@ -127,70 +145,40 @@ test('the tracked plane, an emergency and a modelled plane always show', () => {
     assert.equal(f.icons.thinned(id), false, id);
 });
 
-test('zoomed out, helicopters, light aircraft and ground vehicles hide even alone', () => {
+test('high up, helicopters, light aircraft and ground vehicles hide even alone', () => {
   const f = fixture([
-    { id: 'heli', lat: 10, klass: 'helicopter' },
-    { id: 'cessna', lat: 20, klass: 'light' },
-    { id: 'tug', lat: 30, klass: 'vehicle', onGround: true },
-    { id: 'glider', lat: 40, klass: 'glider' },
-    { id: 'jet', lat: 50 },
+    { id: 'heli', lon: 4, klass: 'helicopter' },
+    { id: 'cessna', lon: 7, klass: 'light' },
+    { id: 'tug', lon: 10, klass: 'vehicle', onGround: true },
+    { id: 'glider', lon: 13, klass: 'glider' },
+    { id: 'jet', lon: 16 },
   ]);
   f.thinning.refresh(0);
   assert.deepEqual(f.thinned().sort(), ['cessna', 'glider', 'heli', 'tug']);
 });
 
-test('under the thinning height every aircraft draws', () => {
-  const f = fixture(
-    [...crowd(5), { id: 'heli', lat: 10, klass: 'helicopter' }],
-    { pose: nadir(10, 48, 900_000) },
-  );
+test('small types come back below the lower height and go above the upper one', () => {
+  const f = fixture([{ id: 'heli', klass: 'helicopter' }]);
+  const at = (height, i) => {
+    f.setPose(nadir(10, 48, height));
+    f.thinning.refresh(i);
+    return f.shownIds().length;
+  };
+  assert.equal(at(3_000_000, 0), 0);
+  assert.equal(at(1_100_000, 1), 0, 'still out coming down');
+  assert.equal(at(950_000, 2), 1, 'back below the lower height');
+  assert.equal(at(1_100_000, 3), 1, 'still in going up');
+  assert.equal(at(1_250_000, 4), 0, 'out again above the upper one');
+});
+
+test('close in nothing is thinned', () => {
+  const f = fixture(pile(5), { pose: nadir(10, 48, 9_000) });
   f.thinning.refresh(0);
   assert.equal(f.thinned().length, 0);
 });
 
-test('between the two heights the camera keeps the mode it came with', () => {
-  const f = fixture(crowd(5));
-  f.thinning.refresh(0);
-  f.setPose(nadir(10, 48, 1_100_000));
-  f.thinning.refresh(0);
-  assert.equal(f.thinned().length, 3, 'still thinned coming down');
-  f.setPose(nadir(10, 48, 950_000));
-  f.thinning.refresh(1);
-  assert.equal(f.thinned().length, 0, 'all below the lower height');
-  f.setPose(nadir(10, 48, 1_100_000));
-  f.thinning.refresh(2);
-  assert.equal(f.thinned().length, 0, 'still all going up');
-  f.setPose(nadir(10, 48, 1_250_000));
-  f.thinning.refresh(3);
-  assert.equal(f.thinned().length, 3, 'thinned again above the upper one');
-});
-
-test('zooming in only adds aircraft, zooming out only removes them', () => {
-  const planes = [];
-  for (let i = 0; i < 400; i++)
-    planes.push({
-      id: `p${i}`,
-      lat: 44 + ((i * 37) % 100) / 12,
-      lon: 4 + ((i * 53) % 100) / 8,
-    });
-  const f = fixture(planes, { pose: nadir(9, 48, 8_000_000) });
-  let previous = null;
-  for (const [i, height] of [
-    8_000_000, 5_000_000, 3_000_000, 2_000_000, 1_300_000,
-  ].entries()) {
-    f.setPose(nadir(9, 48, height));
-    f.thinning.refresh(i);
-    const shown = new Set(f.shownIds());
-    if (previous) {
-      const lost = [...previous].filter((id) => !shown.has(id));
-      assert.deepEqual(lost, [], `zooming in to ${height} m`);
-    }
-    previous = shown;
-  }
-});
-
 test('in the cockpit nothing is thinned, and what was comes back', () => {
-  const f = fixture(crowd(5));
+  const f = fixture(pile(5));
   f.thinning.refresh(0);
   assert.ok(f.thinned().length > 0);
   f.flightState._cockpitContactMode = true;
@@ -200,14 +188,21 @@ test('in the cockpit nothing is thinned, and what was comes back', () => {
 
 test('contacts beyond the horizon are left as they are', () => {
   // The far side of the Earth from the eye.
-  const f = fixture(crowd(5, { lat: -48, lon: -170 }));
+  const f = fixture(pile(5, { lat: -48, lon: -170 }));
+  f.icons.setThinned('c0', true);
+  f.thinning.refresh(0);
+  assert.deepEqual(f.thinned(), ['c0']);
+});
+
+test('contacts off screen are left as they are', () => {
+  const f = fixture(pile(5, { lon: 40 }));
   f.icons.setThinned('c0', true);
   f.thinning.refresh(0);
   assert.deepEqual(f.thinned(), ['c0']);
 });
 
 test('a contact with no drawn position stays shown', () => {
-  const f = fixture(crowd(4));
+  const f = fixture(pile(4));
   f.thinning.refresh(0);
   const thinnedId = f.thinned()[0];
   f.icons.update(thinnedId, { pos: null });
@@ -234,7 +229,7 @@ test('a helicopter converted to a TR-3B is thinned as Other, not left out', () =
 });
 
 test('the tick waits a second while the camera is still', () => {
-  const f = fixture(crowd(5));
+  const f = fixture(pile(5));
   f.thinning.tick(0);
   const thinnedId = f.thinned()[0];
   f.flightState._trackedIcao = thinnedId;
@@ -245,30 +240,16 @@ test('the tick waits a second while the camera is still', () => {
 });
 
 test('the tick runs sooner while the camera moves', () => {
-  const f = fixture(crowd(5));
+  const f = fixture(pile(5));
   f.thinning.tick(0);
   const thinnedId = f.thinned()[0];
   f.flightState._trackedIcao = thinnedId;
-  f.setPose(nadir(10.5, 48, 10_000_000));
+  f.setPose(nadir(10.5, 48, 3_000_000));
   f.thinning.tick(300);
   assert.equal(f.icons.thinned(thinnedId), false);
 });
 
-test('a square is keyed where its contacts are drawn', () => {
-  // All three reports fall in one square; H1 and H2 draw some 220 km east.
-  const f = fixture(
-    [
-      { id: 'L', lat: 0.01, lon: 0.01 },
-      { id: 'H1', lat: 0.01, lon: 0.011, drawLon: 2.011 },
-      { id: 'H2', lat: 0.011, lon: 0.01, drawLon: 2.01 },
-    ],
-    { pose: nadir(1, 0, 3_000_000) },
-  );
-  f.thinning.refresh(0);
-  assert.deepEqual(f.shownIds(), ['H1', 'H2', 'L']);
-});
-
-test('contacts not yet seen take no slot', () => {
+test('contacts not yet seen take no room', () => {
   const f = fixture([{ id: 'L' }, { id: 'H1' }, { id: 'H2' }]);
   f.icons.setUnseen('H1', true);
   f.icons.setUnseen('H2', true);
@@ -295,8 +276,8 @@ test('with only small categories shown, they are not left out', () => {
 
 test('with an airline or type filter set, small types are not left out', () => {
   const f = fixture([
-    { id: 'cessna', lat: 10, klass: 'light' },
-    { id: 'heli', lat: 20, klass: 'helicopter' },
+    { id: 'cessna', lon: 6, klass: 'light' },
+    { id: 'heli', lon: 14, klass: 'helicopter' },
   ]);
   f.flightState._flightFilter = { airlines: [], types: ['C172'] };
   f.thinning.refresh(0);
@@ -310,13 +291,12 @@ test('with an airline or type filter set, small types are not left out', () => {
   assert.deepEqual(f.shownIds(), []);
 });
 
-test('Light and Helicopters with an empty Other shown still draw zoomed out', () => {
-  const planes = [
-    { id: 'l1', klass: 'light', lon: -5, lat: 0 },
-    { id: 'l2', klass: 'light', lon: 0, lat: 0 },
-    { id: 'h1', klass: 'helicopter', lon: 5, lat: 0 },
-  ];
-  const f = fixture(planes, { pose: nadir(0, 0, 3_000_000) });
+test('Light and Helicopters with an empty Other shown still draw high up', () => {
+  const f = fixture([
+    { id: 'l1', klass: 'light', lon: 5 },
+    { id: 'l2', klass: 'light', lon: 10 },
+    { id: 'h1', klass: 'helicopter', lon: 15 },
+  ]);
   f.flightState._categories = {
     airliners: false,
     regional: false,
@@ -331,13 +311,7 @@ test('Light and Helicopters with an empty Other shown still draw zoomed out', ()
 });
 
 test('with only Other shown, its gliders are thinned like other planes', () => {
-  const planes = ['g1', 'g2', 'g3'].map((id) => ({
-    id,
-    klass: 'glider',
-    lat: 0,
-    lon: 0,
-  }));
-  const f = fixture(planes, { pose: nadir(0, 0, 3_000_000) });
+  const f = fixture(pile(3, { klass: 'glider' }));
   f.flightState._categories = {
     airliners: false,
     regional: false,
@@ -348,5 +322,5 @@ test('with only Other shown, its gliders are thinned like other planes', () => {
     other: true,
   };
   f.thinning.refresh(0);
-  assert.equal(f.shownIds().length, 2);
+  assert.equal(f.shownIds().length, 1);
 });

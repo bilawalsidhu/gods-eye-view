@@ -153,30 +153,26 @@ export const RENDER_DELAY_SEC = 30;
 
 export const POLL_INTERVAL_MS = 30_000;
 
-// --- Thinning (data/aircraftThinning.js, layers/flights/thinning.js): two
-// zoom modes. Below THIN_ALL_BELOW_M of camera height every aircraft draws.
-// From THIN_FAR_FROM_M the fleet is thinned on a ground grid covering the
-// whole planet, each square drawing THIN_PER_CELL aircraft. Its squares are
-// about THIN_SQUARE_PER_HEIGHT of the camera's height, in power-of-two steps
-// that nest, so zooming only adds or removes aircraft. The gap between the
-// two heights, and THIN_LEVEL_MARGIN on the steps, keep a camera at a
-// boundary from switching back and forth.
+// --- Thinning (data/aircraftThinning.js, layers/flights/thinning.js): an
+// icon is left out only when its centre would sit on screen closer than
+// THIN_OVERLAP of the icons' size to one ranked before it, so crowded spots
+// thin out and the rest of the view shows every aircraft. Below THIN_ALL_BELOW_M of camera
+// height nothing is thinned. From THIN_SMALL_TYPES_FROM_M the small types
+// below are left out too, while above THIN_SMALL_TYPES_BACK_M on the way
+// down, so a camera at that height does not switch back and forth.
 
 /** @constant {number} m: camera heights under this draw every aircraft. */
-export const THIN_ALL_BELOW_M = 1_000_000;
-/** @constant {number} m: from this camera height the fleet is thinned. */
-export const THIN_FAR_FROM_M = 1_200_000;
-/** @constant {number} A square's side per metre of camera height: squares of
- *  2^17 m (about 131 km) seen from 3,000 km. */
-export const THIN_SQUARE_PER_HEIGHT = 2 ** 17 / 3_000_000;
-/** @constant {number} log2 steps the camera's height may pass a step's middle
- *  before the squares change size. */
-export const THIN_LEVEL_MARGIN = 0.3;
-/** @constant {number} Aircraft a square draws. */
-export const THIN_PER_CELL = 2;
-/** Categories (and, in THIN_HIDDEN_CLASSES, classes) left out of the
- * thinned view while a category outside this set and Other is shown and no
- * airline or type filter is set. */
+export const THIN_ALL_BELOW_M = 10_000;
+/** @constant {number} Two shown icons' centres stay at least this share of
+ *  their mean drawn size apart: they may touch, not pile up. */
+export const THIN_OVERLAP = 0.8;
+/** @constant {number} m: from this camera height small types are left out. */
+export const THIN_SMALL_TYPES_FROM_M = 1_200_000;
+/** @constant {number} m: under this camera height they draw again. */
+export const THIN_SMALL_TYPES_BACK_M = 1_000_000;
+/** Categories (and, in THIN_HIDDEN_CLASSES, classes) left out zoomed out
+ * while a category outside this set and Other is shown and no airline or type
+ * filter is set. */
 export const THIN_HIDDEN_CATEGORIES = Object.freeze(
   new Set(['ground', 'light', 'helicopters']),
 );
