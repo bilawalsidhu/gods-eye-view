@@ -280,3 +280,51 @@ test('a reset stops the cap of a call without a response id', async () => {
   await wait(60);
   assert.equal(sent.length, before, 'nothing is sent after the reset');
 });
+
+test('a call waiting at the globe gates for a reset that never settles is answered as not run', async () => {
+  const { controller, sent, call, done, replies } = harness(async (name) =>
+    name === 'zoom_to_globe'
+      ? new Promise(() => {})
+      : { ok: true, action: name },
+  );
+  controller._turns.callTurnMs = 30;
+  void call('zoom_to_globe');
+  void controller.handleRealtimeEvent({
+    data: JSON.stringify({
+      type: 'response.function_call_arguments.done',
+      response_id: 'response-1',
+      item_id: 'item-rotation',
+      call_id: 'rotation',
+      name: 'move_camera',
+      arguments: JSON.stringify({ motion: 'rotate_globe' }),
+    }),
+  });
+  done();
+  await wait(100);
+  assert.equal(
+    outputOf(sent, 'call-response-1-zoom_to_globe').stillRunning,
+    true,
+  );
+  assert.equal(outputOf(sent, 'rotation').skipped, true);
+  assert.equal(replies().length, 1);
+  assert.equal(controller._turns.responseCalls.size, 0);
+});
+
+test('a call queued behind another whose turn never comes is still answered', async () => {
+  const { controller, sent, call, done, replies } = harness(
+    async (name, args, options) => {
+      options.onQueued?.();
+      return new Promise(() => {});
+    },
+  );
+  controller._turns.callTurnMs = 30;
+  void call('set_layer_visibility');
+  done();
+  await wait(120);
+  const outputs = sent.filter(
+    (e) => e.item?.call_id === 'call-response-1-set_layer_visibility',
+  );
+  assert.equal(outputs.length, 1);
+  assert.equal(JSON.parse(outputs[0].item.output).ok, false);
+  assert.equal(replies().length, 1);
+});

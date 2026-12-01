@@ -412,10 +412,11 @@ export class RealtimeTurns {
     // Counted until its handler is done, so the response's one reply goes out
     // after the last of its calls, or once the calls left are stuck.
     const responseCalls = this.trackResponseCalls(toolResponseId);
-    const thisCall = this.beginResponseCall(responseCalls);
+    const thisCall = this.beginResponseCall(responseCalls, calls[0]);
     try {
       // Follow-up responses retain reset ownership until fresh admitted input.
       const arrivalRequest = this.globeRequest;
+      thisCall.arrivalRequest = arrivalRequest;
       const globeRequest =
         this.globeResponseRequests.get(toolResponseId) ?? arrivalRequest;
       // Later siblings must wait for globe admission before they can mutate state.
@@ -456,6 +457,8 @@ export class RealtimeTurns {
           keys.forEach((key) =>
             this.processedCalls.set(key, performance.now()),
           );
+          if (thisCall.answered) continue;
+          thisCall.answered = true;
           this.sendToolOutput(call.call_id || call.id, {
             ok: false,
             action: call.name,
@@ -486,6 +489,8 @@ export class RealtimeTurns {
         keys.forEach((key) => this.processedCalls.set(key, performance.now()));
 
         if (this.globeRefusals.get(toolResponseId)?.blocking) {
+          if (thisCall.answered) continue;
+          thisCall.answered = true;
           this.sendToolOutput(call.call_id || call.id, {
             ok: false,
             action: call.name,
@@ -650,10 +655,20 @@ export class RealtimeTurns {
               authorityDomain: radioAuthorityDomain,
             });
           }
-          thisCall.callId = call.call_id || call.id || null;
-          thisCall.name = call.name;
-          thisCall.arrivalRequest = arrivalRequest;
-          if (!result) this.startCallTurn(responseCalls, thisCall);
+          // Passed over while it waited at a gate: it was answered as not
+          // run, so it does not run now.
+          if (thisCall.answered)
+            result ??= {
+              ok: false,
+              action: call.name,
+              skipped: true,
+              error: 'Not run: an earlier step did not finish in time.',
+            };
+          // Its own run is timed from here, whatever it waited for before.
+          if (!result) {
+            thisCall.started = true;
+            this.startCallTurn(responseCalls, thisCall);
+          }
           result ??= await (this.actionExecutor || this.runner)(
             call.name,
             parsedArguments,
@@ -928,10 +943,34 @@ export class RealtimeTurns {
     return record;
   }
 
-  /** Count one more running call of a response; it is timed from its turn. */
-  beginResponseCall(record) {
-    const call = { timer: null, stuck: false, answered: false };
+  /**
+   * Count one more running call of a response. It is timed from its arrival
+   * (gates it waits at count), paused while it waits behind an earlier call
+   * of its reply and timed again from its turn. A backstop from arrival that
+   * nothing pauses bounds it in any case: each call ahead of it holds the
+   * queue for at most callTurnMs from its turn and this call runs at most
+   * callTurnMs from its own, so (calls ahead + 2) caps is past anything a
+   * call that is only queued can reach.
+   */
+  beginResponseCall(record, request = {}) {
+    const ahead = record.running.size;
+    const call = {
+      timer: null,
+      backstop: null,
+      stuck: false,
+      answered: false,
+      started: false,
+      callId: request.call_id || request.id || null,
+      name: request.name,
+      arrivalRequest: null,
+    };
     record.running.add(call);
+    this.startCallTurn(record, call);
+    call.backstop = setTimeout(
+      () => this.passOverCall(record, call),
+      (ahead + 2) * this.callTurnMs,
+    );
+    call.backstop?.unref?.();
     return call;
   }
 
@@ -951,23 +990,43 @@ export class RealtimeTurns {
     if (!record.running.has(call)) return;
     clearTimeout(call.timer);
     call.stuck = false;
-    call.timer = setTimeout(() => {
-      if (record.epoch !== this.responseCallsEpoch) return;
-      call.stuck = true;
-      if (!call.answered && call.callId) {
-        call.answered = true;
-        const result = {
-          ok: false,
-          action: call.name,
-          stillRunning: true,
-          error: `Still running after ${Math.round(this.callTurnMs / 1000)} s; not waited for.`,
-        };
-        if (this.sendToolOutput(call.callId, result))
-          this.recordCallOutput(record, result, call.arrivalRequest);
-      }
-      this.replyWhenCallsDone(record);
-    }, this.callTurnMs);
+    call.timer = setTimeout(
+      () => this.passOverCall(record, call),
+      this.callTurnMs,
+    );
     call.timer?.unref?.();
+  }
+
+  /**
+   * A call past its time: answered as still running (or, if it never
+   * started, as not run) unless it has answered, and no longer waited for.
+   */
+  passOverCall(record, call) {
+    if (record.epoch !== this.responseCallsEpoch || !record.running.has(call))
+      return;
+    call.stuck = true;
+    if (!call.answered && call.callId) {
+      const seconds = Math.round(this.callTurnMs / 1000);
+      const result = call.started
+        ? {
+            ok: false,
+            action: call.name,
+            stillRunning: true,
+            error: `Still running after ${seconds} s; not waited for.`,
+          }
+        : {
+            ok: false,
+            action: call.name,
+            skipped: true,
+            error: `Not run: still waiting for an earlier step after ${seconds} s.`,
+          };
+      // Answered only once the output is out; otherwise its own result is.
+      if (this.sendToolOutput(call.callId, result)) {
+        call.answered = true;
+        this.recordCallOutput(record, result, call.arrivalRequest);
+      }
+    }
+    this.replyWhenCallsDone(record);
   }
 
   /** What a call answered, for its response's one reply. */
@@ -979,6 +1038,7 @@ export class RealtimeTurns {
   /** A call's handler is done with it. */
   settleResponseCall(record, call) {
     clearTimeout(call.timer);
+    clearTimeout(call.backstop);
     record.running.delete(call);
     this.replyWhenCallsDone(record);
   }
@@ -1478,7 +1538,10 @@ export class RealtimeTurns {
     this.userTurnPending = false;
     this.pendingResponseInstructions = null;
     for (const record of this.responseCalls.values())
-      for (const call of record.running) clearTimeout(call.timer);
+      for (const call of record.running) {
+        clearTimeout(call.timer);
+        clearTimeout(call.backstop);
+      }
     this.responseCalls.clear();
     this.responseCallsEpoch++;
     this.pendingReplyCalls = null;
