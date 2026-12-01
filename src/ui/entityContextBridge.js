@@ -567,7 +567,8 @@ export function installEntityContext({
     // redraw and no frame asked for.
     const placeKey = `${centre.lat.toFixed(4)}:${centre.lon.toFixed(4)}:${Math.round(height)}`;
     const sizeKey = String(radiusKm);
-    if (radiusRing && placeKey === ringPlaceKey && sizeKey === ringKey) return;
+    if (radiusRing && placeKey === ringPlaceKey && sizeKey === ringKey)
+      return syncRingFollow();
     radiusRing ??= rendererOf(viewer)?.draw?.lines?.({
       id: 'context-radius-ring',
       pickable: false,
@@ -596,6 +597,7 @@ export function installEntityContext({
       ringKey = sizeKey;
       if (!prefersReducedMotion()) marchRing();
     }
+    syncRingFollow();
   }
 
   // While Context is collapsed its views are gone and the card is not read
@@ -634,9 +636,20 @@ export function installEntityContext({
     }
   }
   const stopRingFollow = watch(
-    () => store.card?.key,
-    (key) => {
-      if (!key) setRadiusRing(null);
+    () => [store.card?.key, Boolean(store.locationWithheld)],
+    ([key, withheld], [previous] = []) => {
+      // Gone, withheld, or a new pick no open view has drawn for: the ring
+      // goes with it.
+      if (!key || withheld || (key !== previous && !ringOwned))
+        setRadiusRing(null);
+    },
+  );
+  // The Cockpit takes the screen: the ring and its follow timer go. When the
+  // Cockpit ends with Context open, Context draws the ring again.
+  const stopRingCockpit = watch(
+    () => Boolean(cockpitStore.presence?.active),
+    (active) => {
+      if (active) setRadiusRing(null);
     },
   );
 
@@ -1366,6 +1379,7 @@ export function installEntityContext({
     if (disposed) return;
     disposed = true;
     stopRingFollow();
+    stopRingCockpit();
     clearInterval(ringFollowTimer);
     ringFollowTimer = null;
     setRadiusRing(null);

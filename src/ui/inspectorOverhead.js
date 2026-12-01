@@ -1,14 +1,21 @@
-import { EARTH_RADIUS_KM } from '../geoDistance.js';
+import { EARTH_RADIUS_M } from '../geoDistance.js';
 import { unitVector } from '../data/contextGeometry.js';
 
 const ENTER_ELEVATION = Math.tan((10 * Math.PI) / 180);
 const LEAVE_ELEVATION = Math.tan((8 * Math.PI) / 180);
-const EARTH_RADIUS_M = EARTH_RADIUS_KM * 1000;
 
 export const isOverheadLayer = (id) =>
   id === 'satellites' || id === 'flights' || id === 'local-adsb';
+/** An aircraft layer read with the 10°/8° overhead test. */
+export const isOverheadAircraftLayer = (id) =>
+  isOverheadLayer(id) && id !== 'satellites';
 
-/** Look from the reference point's local horizon, not the globe camera's tilt. */
+/**
+ * Look from the reference point's local horizon, not the globe camera's tilt.
+ * Returns a predicate `(point, heightM, held)`: whether a point (lat/lon or a
+ * unit vector) at `heightM` stands above 10° of elevation. `held` marks an
+ * item already overhead, which stays until it drops below 8°.
+ */
 export function aircraftOverheadTest(observer) {
   const from = unitVector(observer.lat, observer.lon);
   const observerR = EARTH_RADIUS_M + (observer.altitudeM ?? 0);

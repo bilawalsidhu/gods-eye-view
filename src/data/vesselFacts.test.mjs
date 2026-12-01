@@ -101,3 +101,10 @@ test('a row note: type, speed when moving, else its anchor or mooring', () => {
   );
   assert.equal(vesselRowNote({ speedKts: 0 }), '');
 });
+
+test('the card reads course over ground; the callout may lead with heading', () => {
+  const record = { heading: 270, course: 90, speed: 10 };
+  assert.equal(vesselFacts(record).courseDeg, 90);
+  assert.equal(vesselFacts(record, { headingFirst: true }).courseDeg, 270);
+  assert.equal(vesselFacts({ headingDeg: 45 }).courseDeg, 45);
+});

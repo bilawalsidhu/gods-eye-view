@@ -1,24 +1,28 @@
 import { airportsWithin } from '../data/airports.js';
 import { t } from '../i18n/index.js';
+import {
+  AIRPORT_GROUND_KM,
+  AIRPORT_GUESS_KM,
+  CLIMB_MPS,
+  guessTraffic,
+} from './placeCard.js';
 
-// Initial presentation thresholds, pending live-airport tuning.
-const PARKED_RADIUS_KM = 4;
-const TRANSITION_RADIUS_KM = 8;
-const MAX_AIRFIELD_HEIGHT_M = 6_000;
-const TRANSITION_HEIGHT_M = 900;
-const TRANSITION_RATE_MPS = 1.8;
-
+/** Whether a flight could be at, leaving or coming into an airport. */
 export function mightHaveAirportState(record) {
   return (
     record?.onGround === true ||
     (record?.onGround === false &&
       Number.isFinite(record.altitudeM) &&
-      record.altitudeM <= MAX_AIRFIELD_HEIGHT_M &&
       Number.isFinite(record.verticalRateMps) &&
-      Math.abs(record.verticalRateMps) >= TRANSITION_RATE_MPS)
+      Math.abs(record.verticalRateMps) >= CLIMB_MPS)
   );
 }
 
+/**
+ * A flight row's note, judged the way the airport card judges its routeless
+ * traffic: "At {airport}" on the ground, "Departing" or "Arriving" near the
+ * nearest airport, or '' when neither.
+ */
 export function flightRowState(record, airports) {
   if (!mightHaveAirportState(record)) return '';
   const ground = record.onGround === true;
@@ -26,13 +30,16 @@ export function flightRowState(record, airports) {
     airports,
     record.lat,
     record.lon,
-    ground ? PARKED_RADIUS_KM : TRANSITION_RADIUS_KM,
-  ).find(
-    ({ iata, elevationFt }) => iata && (ground || Number.isFinite(elevationFt)),
-  );
+    ground ? AIRPORT_GROUND_KM : AIRPORT_GUESS_KM,
+  ).find(({ iata }) => iata);
   if (!airport) return '';
   if (ground) return t('At {airport}', { airport: airport.iata });
-  const above = record.altitudeM - airport.elevationFt * 0.3048;
-  if (above < 0 || above > TRANSITION_HEIGHT_M) return '';
-  return record.verticalRateMps > 0 ? t('Departing') : t('Arriving');
+  const guess = guessTraffic(
+    { record, km: airport.distanceKm },
+    airport,
+    () => false,
+  );
+  if (guess === 'departing') return t('Departing', { context: 'flight' });
+  if (guess === 'arriving') return t('Arriving', { context: 'flight' });
+  return '';
 }

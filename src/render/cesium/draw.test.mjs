@@ -107,10 +107,8 @@ function timeFrames(t) {
   t.mock.method(performance, 'now', () => frameClock.ms);
 }
 
-// The sky turns about 0.0042°/s: an inertial line's turn, read at one
-// moment and checked against a second clock read, drifts past a 1e-6
-// tolerance after about 14 ms. Hold the wall clock still instead, so a
-// slow run under load reads the same time as the expectation.
+// The sky turns about 0.0042°/s, past a 1e-6 tolerance within 14 ms, so hold
+// the wall clock still for a slow run to read the expected time.
 function holdWallClock(t, at = Date.UTC(2026, 0, 1, 12)) {
   const wall = { ms: at };
   t.mock.method(Date, 'now', () => wall.ms);

@@ -49,6 +49,7 @@ import {
   setDetectionTuning,
 } from '../data/detection.js';
 import { isTr3b, toggleTr3b } from '../data/tr3bRegistry.js';
+import { isMilitaryIcao } from '../data/militaryRegistry.js';
 import {
   holdContinuousRender,
   releaseContinuousRender,
@@ -118,6 +119,7 @@ export class StyleManager extends ApplicationShell {
         setDetectionStyle,
         setDetectionTuning,
         isTr3b,
+        isMilitaryIcao,
         toggleTr3b,
         holdContinuousRender,
         releaseContinuousRender,

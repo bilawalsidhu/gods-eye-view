@@ -12,6 +12,7 @@ import {
   updateContext,
 } from './cockpitContext.js';
 import { fromDegrees } from '../geo/index.js';
+import { AWARENESS_RADIUS_M } from '../data/militaryAwarenessEngine.js';
 import { navigateContext } from './cockpitTrackingController.js';
 import { createContextState } from './cockpitContextState.js';
 import {
@@ -53,6 +54,7 @@ function fixture(t, snapshot = null) {
     services: {
       militaryAwarenessLayer: { getContextSnapshot: () => owner.snapshot },
       formatAwarenessLabel: (item) => item?.id ?? '—',
+      AWARENESS_RADIUS_M,
     },
     snapshot,
   };
@@ -645,6 +647,33 @@ function airlineOwner(t, positionsKm) {
   return { $, owner, refresh, current: () => info.icao24 };
 }
 
+test('voice Next with a class or layer filter keeps its filters in the airline state', async (t) => {
+  const { owner, refresh, current } = airlineOwner(t, { a: 0, b: 10 });
+  await refresh();
+  const asked = [];
+  owner.services.militaryAwarenessLayer = {
+    navigateNext: (options) => (asked.push(options), false),
+  };
+  const tracked = [];
+  const trackById = owner.services.flightsLayer.trackById;
+  owner.services.flightsLayer.trackById = (id, options) => (
+    tracked.push(options?.origin),
+    trackById(id)
+  );
+  navigateContext.call(owner, 1, { origin: 'voice', aircraftClass: 'heavy' });
+  navigateContext.call(owner, 1, { origin: 'voice', targetLayer: 'military' });
+  assert.equal(current(), 'a');
+  assert.deepEqual(
+    asked.map(({ aircraftClass, targetLayer }) => [aircraftClass, targetLayer]),
+    [
+      ['heavy', undefined],
+      [undefined, 'military'],
+    ],
+  );
+  assert.equal(navigateContext.call(owner, 1, { origin: 'voice' }), true);
+  assert.deepEqual(tracked, ['voice']);
+});
+
 test('airline Previous returns to an eligible prior flight beyond the nearby radius', async (t) => {
   // a is isolated: b, e, f, g are 300+ km away. b sits in a cluster with e, f, g.
   const { $, owner, refresh, current } = airlineOwner(t, {
@@ -694,4 +723,24 @@ test('airline Next reaches an unvisited eligible flight beyond the five shown ro
     false,
     'Next disabled with f7 unvisited within 250 km',
   );
+});
+
+test('voice Next and Previous step through airline flights as the buttons do', async (t) => {
+  const { owner, refresh, current } = airlineOwner(t, { a: 0, b: 10 });
+  await refresh();
+  assert.equal(navigateContext.call(owner, 1, { origin: 'voice' }), true);
+  assert.equal(current(), 'b');
+  await refresh();
+  assert.equal(navigateContext.call(owner, -1, { origin: 'voice' }), true);
+  assert.equal(current(), 'a');
+});
+
+test('a military aircraft ridden from Live Flights shows contact standby, not airline flights', async (t) => {
+  const { $, owner } = fixture(t);
+  owner.services.isLayerEnabled = (id) => id === 'flights';
+  owner.services.isMilitaryIcao = (id) => id === 'm1';
+  owner.services.flightsLayer = { getNearby: () => [] };
+  updateContext.call(owner, { ...INFO, layerId: 'flights', icao24: 'm1' }, 0);
+  await nextTick();
+  assert.equal($('#cockpit-context').dataset.state, 'contact-standby');
 });

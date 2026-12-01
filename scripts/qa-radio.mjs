@@ -1760,7 +1760,35 @@ async function main() {
       await waitForLayout();
 
       const radioDirectory = document.querySelector('#cockpit-radio-panel [data-list-card="cockpit-radio-directory"]');
-      const radioNavigationAvailable = Boolean(radioDirectory?.querySelector('[data-list-key]'));
+      // Next and Previous in the cockpit mini player change the station and
+      // return to it, and the camera stays where the Cockpit holds it.
+      const stationRows = [...(radioDirectory?.querySelectorAll('[data-list-key]') ?? [])];
+      const miniName = () => document.querySelector('#cockpit-radio-mini .radio-mini__name')?.textContent.trim() ?? null;
+      const miniStep = (icon) => document.querySelector(`#cockpit-radio-mini [data-chip-icon="${icon}"]`);
+      const cameraAt = () => window.__godsEyeView.viewer.camera.positionWC.clone();
+      if (stationRows.length >= 2 && !miniName()) {
+        stationRows[0].click();
+        await waitForLayout();
+      }
+      const stepCameraBefore = cameraAt();
+      const stepStart = miniName();
+      miniStep('skip_next')?.click();
+      await waitForLayout();
+      const stepNext = miniName();
+      miniStep('skip_previous')?.click();
+      await waitForLayout();
+      const stepBack = miniName();
+      const stepCameraAfter = cameraAt();
+      const radioNavigationSteps = { rows: stationRows.length, stepStart, stepNext, stepBack };
+      const radioNavigationAvailable = stationRows.length >= 2
+        && Boolean(stepStart)
+        && Boolean(stepNext) && stepNext !== stepStart
+        && stepBack === stepStart
+        && Math.hypot(
+          stepCameraAfter.x - stepCameraBefore.x,
+          stepCameraAfter.y - stepCameraBefore.y,
+          stepCameraAfter.z - stepCameraBefore.z,
+        ) < 0.01;
       const sharedRadioControlsPortaled = Boolean(
         radioDirectory?.querySelector('.city-filter__strip')
         && radioDirectory.querySelector('#radio-panel'),
@@ -1819,6 +1847,7 @@ async function main() {
         radioOpened,
         mutuallyExclusive,
         radioNavigationAvailable,
+        radioNavigationSteps,
         sharedRadioControlsPortaled,
         collapsedFiltersFit,
         expandedFiltersFit,

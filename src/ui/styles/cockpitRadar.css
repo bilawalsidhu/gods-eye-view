@@ -15,6 +15,8 @@
   --radar-readout-height: 22px;
   --radar-header-height: 28px;
   --radar-beyond-height: 0px;
+  /* The scope never shrinks below this; the beyond list scrolls instead. */
+  --radar-scope-min: 96px;
   container-type: size;
   display: flex;
   flex-direction: column;
@@ -40,16 +42,11 @@
   min-height: var(--radar-header-height);
   gap: 4px;
 }
-.cockpit-radar-header .cockpit-card-actions {
-  gap: 4px;
-}
-.cockpit-radar-header .cockpit-card-actions > button {
-  inline-size: 24px;
-}
 .cockpit-radar--with-beyond {
   --radar-beyond-height: calc(22px + 18px * var(--radar-beyond-rows));
 }
 .cockpit-radar-beyond {
+  flex: 0 1 auto;
   width: calc(100% - 16px);
   max-height: calc(var(--radar-beyond-height) - 4px);
   min-height: 0;
@@ -82,9 +79,12 @@
   flex: none;
   width: min(
     100cqw,
-    calc(
-      100cqh - var(--radar-header-height) - var(--radar-readout-height) -
-        var(--radar-beyond-height) - 8px
+    max(
+      var(--radar-scope-min),
+      calc(
+        100cqh - var(--radar-header-height) - var(--radar-readout-height) -
+          var(--radar-beyond-height) - 8px
+      )
     )
   );
   aspect-ratio: 1;

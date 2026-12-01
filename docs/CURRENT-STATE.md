@@ -982,7 +982,8 @@ included) gets a close-up map (`CloseUpMap.vue`), drawn on one canvas from
 OpenFreeMap's vector tiles in the app's dark or light toner style (`src/ui/cardMap.js`,
 `src/ui/cardMapStyle.js`), with a plain dot glowing in the accent colour where
 the item is (aircraft and vessels at country level, `CLOSE_UP_ZOOM` in
-`src/ui/mapTiles.js`), and "© OpenStreetMap contributors · © OpenMapTiles" at its top. Hazard cards
+`src/ui/mapTiles.js`), and "© OpenStreetMap contributors · © OpenMapTiles" at
+its top. Hazard cards
 (earthquakes, FIRMS, fire perimeters and cyclones) draw Esri World Imagery
 or the map sources' `cardImagery`. With `cardImagery: null` they use the
 vector map. The top-corner Light map button switches the vector close-up and
@@ -1045,13 +1046,15 @@ no group with no field layer on; it reads loaded layers
 on the card's existing poll, with no request of its own. Nearby
 (`SpotConditions.vue`) lists the layers that are on within
 the Context radius, with a slider directly above the list and the item's own
-layer first. A satellite lists what is
-inside its swath instead (`src/ui/satelliteSwath.js`: its imaging sensor's
-widest swath from the bundled sensor pack, else the ground it sees above
-45° elevation), drawn to scale on its ground view. Under it, the natural hazards
-near the item (`hazardReadNear` in `src/ui/spotConditions.js`): earthquakes,
-tropical storms and wildfire perimeters within the Context radius (also on a
-satellite's card, whose Nearby keeps to its swath), from their
+layer first. A satellite with a known imaging sensor lists what is inside
+its swath instead (the sensor's widest swath from the bundled sensor pack,
+kept as `sensor.swathKm` by `widestSwathKm` in
+`src/layers/satellites/records.js`), drawn to scale on its ground view, and
+the nearest items past it under **Outside the swath**; a satellite without a
+sensor uses the Context radius like any other card. Under it, the natural
+hazards near the item (`hazardReadNear` in `src/ui/spotConditions.js`):
+earthquakes, tropical storms and wildfire perimeters within the Context
+radius (also on a satellite's card, whose Nearby keeps to its swath), from their
 public feeds also while those layers are off, and satellite fire hits only
 while the FIRMS layer is on (no `/api/firms` request otherwise). The feeds
 are global snapshots kept 5 minutes whichever spot asks, so a pick fetches
@@ -1160,12 +1163,21 @@ airborne aircraft on screen counts also when the ground under it lies short of
 the visible ground. A view with only sky in it has no ground in view and shows
 **None in view**; airborne aircraft inside the frame still count (the camera's
 frustum, `skyFrustumTest` in `src/data/contextGeometry.js`).
-Satellites are the one range-based layer: below globe height they use
-**Overhead range**, measured from the view centre to their ground position,
-and an empty range shows up to three loaded satellites under
-**Closest to view**. The Overhead range slider shows only while Satellites are
-on and nothing is selected. The browser saves the overhead range and the card
-radius independently, from 25 to 1,000 km, defaulting to 250 km.
+Satellites, Flights and Local ADS-B use the **Overhead range** below globe
+height. Satellites are range-based: they are measured from the view centre to
+their ground position, and an empty range shows up to three loaded satellites
+under **Closest to view**. Airborne aircraft within the range that stand at
+least 10° above the reference point's horizon (and stay until they drop
+below 8°, `aircraftOverheadTest` in `src/ui/inspectorOverhead.js`) are listed
+under their card's **Overhead within N km** divider instead of the in-view
+rows; the 20 nearest are listed and the rest counted ("N more in range,
+farther out"). A folded Flights card with nothing in view but aircraft
+overhead shows the Overhead count in its head. A selected item's card lists
+the aircraft overhead of the item the same way, measured from its altitude.
+The Overhead range slider shows while nothing is selected and Satellites are
+on, or Flights or Local ADS-B are on with ground in view. The browser saves
+the overhead range and the card radius independently, from 25 to 1,000 km,
+defaulting to 250 km.
 
 Selecting an item uses the card's radius for **Nearby**, measured from the
 item only: what lies within the radius, else up to three items
@@ -1480,7 +1492,8 @@ selection or turning the toggle off removes it.
 
 ### Nothing-on count tiles
 
-With no layer on, Context shows up to six positive cached layer counts. Flights,
+With nothing selected, Context shows up to six positive cached layer counts.
+Flights,
 Satellites and Cameras take the first slots when available, then the most recent
 counts fill the remaining slots. Context uses a provider-wide count when available
 and marks a count retained by the layer as "Loaded". These tiles read existing
@@ -1515,7 +1528,7 @@ runs every 15 seconds; they open no extra connection. When a response lists a
 missing tile layer in `warming`, the browser asks once more about 8 seconds
 later while the panel is shown.
 
-The browser requests counts when entering the nothing-on view. Another entry
+The browser requests counts when Inspect is shown. Showing it again
 can refresh them after a 30-minute cooldown. Closing the Inspector cancels
 a pending request and restores its previous cooldown. A timeout keeps the
 cooldown.
@@ -3576,8 +3589,12 @@ Parameters remain directly below Detection, with slider values contained by
 the panel at its supported widths. The same nodes and state return to the map
 Display on exit, so Cockpit does not maintain a second control state.
 
-The strip's Radio popover exposes compact power, transport, station, and
-volume controls. Cockpit Previous/Next changes the selection without starting
+The strip's Radio popover holds the shared Radio mini player and station
+list (with its filters and tuner), which Context teleports into its
+`#cockpit-radio-mini` and `#cockpit-radio-stations` slots. Station distances
+are measured from the ridden satellite in the orbital view and left out for
+other Cockpit subjects, as the Context view's centre does not follow the
+Cockpit. Cockpit Previous/Next changes the selection without starting
 the map-view station flights that compete with the first-person camera; like
 the Context Previous/Next buttons, it plays (with broadcaster fallback) only
 while a stream is already active.
@@ -3674,8 +3691,14 @@ civilian or military contact carries voice selection authority through
 navigation, so the aircraft entered is also the durable target used by Copy
 Link and reload. Missing context values render as `—` with an accessible
 “Unavailable” name. Because the panel hosts its own Previous/Next controls,
-the ONLY condition that hides it is the absence of a context snapshot.
-Contact identity never gates visibility — hiding on a non-aircraft subject
+it stays up while a context snapshot is loaded. Without one it shows one of
+two states for a flown aircraft: a Live Flights subject gets **Airline
+flights**, up to five passenger airline flights within 250 km (major
+passenger carriers from every region, military and stale aircraft left out),
+whose rows ride the flight and whose Previous and Next step through them;
+a Military Flights subject gets **Contact data unavailable**. Other subjects
+without a snapshot hide the panel. Contact identity never gates visibility —
+hiding on a non-aircraft subject
 would strand the operator the moment Next lands on a vessel or an
 installation.
 
@@ -3793,15 +3816,24 @@ or menu. The heading tape is a straight strip that scrolls continuously with
 the camera, so the caret reads the view's exact heading, while the readout
 above it keeps the ship's true heading; a ring with a centre dot marks the bow
 (prograde) and a ring with a cross the stern (retrograde) at their bearings
-from the caret. The bridge radar
+from the caret. The bridge radar sits at the bottom left (physical left
+in every direction, as the Contact window does) and
 shows nearby AIS ships heading-up and opens at 3 NM
 (`DEFAULT_RADAR_RANGE_NM` in `src/cockpitRadar.js`); its range button steps
 3, 6, 12 and 24 NM and the chosen range is kept across bridges. Own ship
 sits where the camera rides (its fix dead-reckoned) and contacts at their
 last fixes, where the vessel layer draws them, so the scope matches the view
-out of the window. Contact
-Previous/Next and Live Signals aircraft handoffs are refused on the bridge and
-the Contact card stays hidden. Exit returns the camera to the vessel's map view
+out of the window. With fewer than three contacts on the scope, a
+**Beyond radar range** list under it names the nearest civilian vessels
+outside the range with their distance. The radar header's Previous and Next
+move the bridge between civilian vessels (cargo, tankers, passenger, fishing
+and leisure, by `vesselCategory`): Next rides the nearest one not yet visited
+on this bridge, at any distance, and Previous goes back through the visited
+ones, skipping any that have left the feed; each button's title names the
+vessel it reaches. On windows up to 760 px wide or
+600 px tall only that Previous and Next row is shown. Contact Previous/Next
+and Live Signals aircraft handoffs do not apply on the bridge, and the
+Contact card stays hidden. Exit returns the camera to the vessel's map view
 through the layer's own focus. Tracking an aircraft or losing the vessel
 selection ends the bridge without refocusing the ship. `src/ui/cockpitBridge.test.mjs`
 covers entry, readouts, refusal and exit.
@@ -3979,25 +4011,24 @@ time. TRACK ACQUIRED stays first. Then:
   marked as the subject is (`FOCUS · …`, `Release the camera from …`), ends
   the focus. With Mapped Installations off the layer keeps its records, so
   nothing is listed then: a SITES STANDBY row says to turn the layer on.
-- **Satellites**: the nearest shown satellites to the ridden one, debris
-  left out (the satellites layer's bounded `getNearestPositions`, measured
-  from the satellite itself), with their bearing from the top of the frame
-  and distance. A row (`Ride …`) rides that satellite. While there is a
-  satellite ridden before this one, a RETURN · _name_ row goes back to it; if
-  that satellite has left the catalogue it is dropped and RETURN offers the
-  one before. Riding stays in orbit: the satellites layer tracks the new
-  satellite (`trackById`), the Cockpit takes the camera back at once and
+- **Satellites**: Live Signals lists none. Satellite navigation lives in the
+  orbital panel alone: Previous goes back to the satellite ridden before
+  (one that left the catalogue is skipped), Next to the nearest shown one
+  not yet ridden, and Closest lists the three nearest, debris left out (the
+  satellites layer's bounded `getNearestPositions`, measured from the
+  satellite itself). Riding stays in orbit: the satellites layer tracks the
+  new satellite (`trackById`), the Cockpit takes the camera back at once and
   marks it as the ridden subject, any ground focus ends with the view easing
   back to nadir, and the camera hops to the new satellite along the great
   circle over 1.2 s (cut under reduced motion), keeping the zoom. Until the
-  camera is on the new satellite the page shows only TRACK ACQUIRED and
-  RETURN (and SITES STANDBY with Mapped Installations off), then rebuilds
-  at once. The new satellite's TRACK ACQUIRED carries the time it was
-  ridden. The hop starts from where the camera was, which does not follow
-  the old satellite on.
+  camera is on the new satellite Live Signals shows only TRACK ACQUIRED (and
+  SITES STANDBY with Mapped Installations off), then rebuilds at once. The
+  new satellite's TRACK ACQUIRED carries the time it was ridden. The hop
+  starts from where the camera was, which does not follow the old satellite
+  on.
 
-Sites take two rows while satellites fill the rest, more when there are
-fewer satellites. The Contact card stays hidden in orbit.
+Sites fill the rows under TRACK ACQUIRED. The Contact card stays hidden in
+orbit.
 
 The focus (`src/ui/cockpitOrbitalFocus.js`, geometry in
 `src/cockpitOrbitalFocus.js`) aims the look each frame from the satellite's
@@ -4071,7 +4102,11 @@ under it, and a NORAD · COSPAR · TLE-epoch line, ending with the element
 set's age (`<1 H OLD`, then whole hours, then whole days: the gap, either
 side, between the epoch and the world-clock time the satellite is shown at), whose TLE button
 unfolds the two element lines; each row is left out when the satellites layer does not
-know it. The
+know it. The card's header has Previous and Next: Next rides the closest
+eligible satellite not yet ridden in this orbital visit, Previous the one
+ridden before, each titled with the satellite's name. A **Closest
+satellites** list under the details rides any of the three nearest, and the
+collapse button folds the card to its header. The
 aircraft and bridge instruments, tapes, compass, radar, look controls,
 position readout, route card and Contact card are hidden; the vision-style
 switcher, briefing card (Live Signals as above, Local and Regional for the sub-satellite point; the
@@ -4112,7 +4147,7 @@ the catalog entry it belongs to (ISS (NAUKA), the ISS itself for Zarya,
 POISK, the docked vehicle) and the views on offer, worked out from the same
 sample the model is then placed on, so the camera stays on the model. The
 Cockpit rides the view's own entry (`switchOrbitalSatellite`, as riding
-another satellite from Live Signals), so the readout, the TLE and the signals
+another satellite from the orbital panel), so the readout, the TLE and the signals
 describe the module the view is from; a view whose entry is missing or cannot
 be tracked keeps the entry ridden, and is not retried until the view changes.
 Leaving the Cockpit from a station view selects Nauka (when the catalog has

@@ -34,6 +34,7 @@ import { CAMERA_SETTINGS_EVENT, CONTEXT_MISSIONS_EVENT, CONTEXT_SHOW_VIEW_EVENT,
 import { useStreetLevelStore } from '../stores/streetLevel.js';
 import { useDockedStore } from '../stores/docked.js';
 import { stickyTeleportTarget, useRadioLayer } from '../radioContext.js';
+import { cockpitLauncherFocusTarget } from '../cockpitLauncherFocus.js';
 import { useSpaceMissionsStore } from '../stores/spaceMissions.js';
 import {
   CONTEXT_LISTS,
@@ -396,12 +397,15 @@ watch(
   async ([key, generation], [previous, previousGeneration]) => {
     if (!key || generation === previousGeneration) return;
     pinned.show('inspect');
-    if (key === previous) return;
+    // Back hands its saved scroll back instead.
+    if (key === previous || entityCards.restoreView?.key === key) return;
     await nextTick();
     const card = globalThis.document?.getElementById('entity-card');
     const sheet = card?.closest('body.mobile-shell #right-context-rail');
     const scroller = sheet ?? card?.closest('.global-context-panel-inner');
-    scroller?.scrollTo({ top: 0, behavior: sheet ? 'instant' : 'smooth' });
+    // At once: a smooth scroll is cut short when the new card's height
+    // changes as it fills in, leaving the panel where the last one was.
+    scroller?.scrollTo({ top: 0, behavior: 'instant' });
   },
 );
 
@@ -534,8 +538,7 @@ function onMiniPlayerClosed(event) {
   void nextTick(() => {
     const doc = globalThis.document;
     if (cockpitRadioOpen.value) {
-      const railButton = doc?.querySelector('[data-cockpit-rail-item="radio"]');
-      (railButton?.getClientRects().length ? railButton : doc?.getElementById('cockpit-radio-toggle-btn'))?.focus({ preventScroll: true });
+      cockpitLauncherFocusTarget(doc, 'radio')?.focus({ preventScroll: true });
       return;
     }
     if (!contextOnScreen.value) {
@@ -941,7 +944,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
   <div ref="contextCorner" class="context-corner">
     <DockedView />
     <Teleport :to="miniPlayerTo" :disabled="miniPlayerOff" defer>
-      <RadioMiniPlayer :module="radioModule" :ui="radioUi" :list-stations="cockpitRadioOpen ? cockpitRadioStations?.stations : radioListShown ? radioStations?.stations : null" :cockpit="Boolean(cockpit?.active)" @closed="onMiniPlayerClosed" />
+      <RadioMiniPlayer :module="radioModule" :ui="radioUi" :list-stations="cockpitRadioOpen ? (radioUi?.enabled ? cockpitRadioStations?.stations : null) : radioListShown ? radioStations?.stations : null" :cockpit="Boolean(cockpit?.active)" @closed="onMiniPlayerClosed" />
     </Teleport>
   </div>
   <Teleport v-if="cockpitRadioOpen" to="#cockpit-radio-stations" defer>

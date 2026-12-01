@@ -26,11 +26,24 @@ import {
 import { emergencyBroadcastPhrase } from '../../data/aircraftEmergency.js';
 import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { matchesFlightFilter } from './categories.js';
 
-// Public passenger-airline designators. A generic flight callsign or a
+// Public passenger-airline designators, major scheduled carriers from every
+// region. Cargo and charter operators stay out; a mixed carrier's freighter
+// flights cannot be told apart by callsign. A generic flight callsign or a
 // negative match in the military registry is not civilian identification.
-const PASSENGER_AIRLINE =
-  /^(?:AAL|AAY|ACA|AFR|ANA|ASA|AXB|BAW|CPA|DAL|DLH|EIN|EZY|FIN|IBE|IGO|JAL|JBU|KLM|QFA|SAS|SIA|SKW|SWA|THY|UAE|UAL)\d[A-Z0-9]*$/;
+const PASSENGER_AIRLINE_FILTER = Object.freeze({
+  airlines: Object.freeze(
+    (
+      'AAL AAR AAY ACA AEA AEE AFL AFR AIC AMX ANA ANZ ASA AUA AVA AXB AZU BAW ' +
+      'BEL CAL CCA CES CHH CPA CSN CSZ CTN CXA DAL DLH EIN ELY ETD ETH EVA EWG EZS ' +
+      'EZY FDB FIN GIA GLO HAL IBE IGO ITY JAL JBU JJA JNA JST KAC KAL KLM KQA LAN ' +
+      'LOT MAS MSR NAX NKS NOZ PAL PGT QFA QTR RAM ROT RYR SAA SAS SIA SKW SVA SWA ' +
+      'SWR TAM TAP THA THY TVF UAE UAL VIR VJC VLG VOZ WJA WZZ'
+    ).split(' '),
+  ),
+  types: Object.freeze([]),
+});
 
 /** The feed query around the camera's ground point, or {} with none. */
 export function flightQuery(viewer) {
@@ -669,7 +682,7 @@ export function createQueries({
      * Return shape mirrors militaryFlightsLayer.getNearby (id/icao24/position/distance).
      * @param {{x: number, y: number, z: number}} center - Reference position in ECEF coordinates.
      * @param {number} range - Maximum distance in meters (Infinity if not finite).
-     * @param {number} [maxCount=50] - Maximum number of results to return.
+     * @param {number} [maxCount=50] - Maximum number of results to return; Infinity returns every match.
      * @param {object} [options] Query membership options.
      * @param {boolean} [options.includeHidden=false] Include loaded horizon-hidden aircraft.
      * @param {boolean} [options.passengerOnly=false] Only eligible public passenger-airline flights.
@@ -687,10 +700,11 @@ export function createQueries({
       const t = parts.icons._displayMs();
       const scratch = flightState._scratchNearbyPos;
 
-      const limit = analystRecordLimit(maxCount, {
-        fallback: passengerOnly ? Infinity : 50,
-        min: 1,
-      });
+      // An explicit Infinity asks for every match.
+      const limit =
+        maxCount === Infinity
+          ? Infinity
+          : analystRecordLimit(maxCount, { fallback: 50, min: 1 });
       const maxRange =
         Number.isFinite(range) && range > 0 ? range : Number.POSITIVE_INFINITY;
 
@@ -700,11 +714,7 @@ export function createQueries({
         const info = flightState.records.data.get(icao24);
         if (
           passengerOnly &&
-          (!PASSENGER_AIRLINE.test(
-            String(info?.callsign || '')
-              .trim()
-              .toUpperCase(),
-          ) ||
+          (!matchesFlightFilter(info, PASSENGER_AIRLINE_FILTER) ||
             isMilitaryIcao(icao24) ||
             isTr3b(icao24) ||
             flightState.records.missingPolls.get(icao24))

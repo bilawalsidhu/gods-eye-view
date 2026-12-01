@@ -80,30 +80,25 @@ function vesselLayer(record) {
       return true;
     },
     // Like the layer, leaves out the ship whose bridge the Cockpit rides.
-    getRadarContacts(
+    nearestCivilianVessels(
       lat,
       lon,
-      rangeM,
-      maxCount,
-      {
-        civilianBeyondRange = false,
-        civilianNavigation = false,
-        excludeIds = [],
-      } = {},
+      { excludeIds = [], limit = 1, minDistanceM = null } = {},
     ) {
-      if (civilianNavigation)
+      if (minDistanceM === null)
         return [NEIGHBOUR, record]
           .filter(({ id }) => id !== subject && !excludeIds.includes(id))
-          .slice(0, maxCount);
-      if (civilianBeyondRange)
-        return [
-          {
-            id: 'outside-scope',
-            name: 'Far ferry',
-            distanceM: 20_000,
-            stale: true,
-          },
-        ];
+          .slice(0, limit);
+      return [
+        {
+          id: 'outside-scope',
+          name: 'Far ferry',
+          distanceM: 20_000,
+          stale: true,
+        },
+      ];
+    },
+    getRadarContacts(lat, lon, rangeM, maxCount) {
       radarQueries.push({ lat, lon, rangeM, maxCount });
       const own = {
         ...NEIGHBOUR,
@@ -113,6 +108,9 @@ function vesselLayer(record) {
       };
       return [own, NEIGHBOUR].filter((contact) => contact.id !== subject);
     },
+    hasContact: (id) => id === record.id || id === NEIGHBOUR.id,
+    bridgeSelectable: (id) =>
+      id !== subject && (id === record.id || id === NEIGHBOUR.id),
     selectBridgeVessel(id) {
       if (id === record.id) selected = record;
       else if (id === NEIGHBOUR.id)

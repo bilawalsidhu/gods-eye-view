@@ -78,6 +78,21 @@ export function createQueries({
     return mark ? NON_VESSEL_STYLES[mark].css : vesselTypeCss(record.type);
   }
 
+  /** A record as a radar row; a ship with no id still needs a key of its own. */
+  function radarContact(record, index) {
+    return {
+      id: record.id ? String(record.id) : `unkeyed:${index}`,
+      name: String(record.name || record.mmsi || ''),
+      latitude: record.lat,
+      longitude: record.lon,
+      course: finiteNumber(record.course),
+      heading: finiteNumber(record.heading),
+      type: String(record.type || ''),
+      color: radarColor(record),
+      stale: (record.missedRefreshes || 0) > 0,
+    };
+  }
+
   /**
    * The vessel keyed `id`, else the first whose MMSI is `id`, both read as
    * nine digits (`normalizeMmsi`): a link or a caller that names a vessel by
@@ -106,6 +121,51 @@ export function createQueries({
 
   /** Each vessel's detection object, reused while its record is. */
   const detectionObjects = new WeakMap();
+
+  /**
+   * Whether the bridge can select this vessel right now. Shared by the
+   * Previous button's state and the step itself.
+   * @param {string} id Vessel id.
+   * @returns {boolean}
+   */
+  function bridgeSelectable(id) {
+    const target = recordFor(String(id));
+    return Boolean(
+      civilianBridge() &&
+      String(target?.id) !== state.cockpitSubjectId &&
+      bridgeTarget(target),
+    );
+  }
+
+  /**
+   * Whether the ridden ship is a civilian vessel whose bridge may step to
+   * others: the feed is on and the subject's category qualifies.
+   * @returns {boolean}
+   */
+  function civilianBridge() {
+    const subject = state.cockpitSubjectId;
+    return Boolean(
+      state.feed.enabled &&
+      subject &&
+      civilianCatalogueVessel(recordFor(subject)),
+    );
+  }
+
+  /**
+   * Whether a record is a vessel the bridge may step to: keyed, civilian,
+   * fresh, shown and drawn on known ground.
+   * @param {object|null} record
+   * @returns {boolean}
+   */
+  function bridgeTarget(record) {
+    return Boolean(
+      record?.id &&
+      civilianCatalogueVessel(record) &&
+      !(record.missedRefreshes > 0) &&
+      shown(record) &&
+      !groundPending(record),
+    );
+  }
 
   /**
    * A vessel's detection object where it is drawn now (its icon, or its
@@ -497,57 +557,68 @@ export function createQueries({
      * @param {number} lon Longitude of the centre, degrees.
      * @param {number} rangeM Max distance in metres.
      * @param {number} [maxCount=60] Maximum entries to return.
-     * @param {{civilianBeyondRange?: boolean, civilianNavigation?: boolean, excludeIds?: string[]}} [options]
-     * A civilian bridge can list beyond the scope or navigate the loaded catalogue.
      * @returns {Array<{ id: string, name: string, latitude: number,
      *   longitude: number, course: number|null, heading: number|null,
-     *   type: string, color: string, stale: boolean, distanceM?: number }>} Empty while the
+     *   type: string, color: string, stale: boolean }>} Empty while the
      *   layer is off. A ship with no id has an `unkeyed:` id.
      */
-    getRadarContacts(
-      lat,
-      lon,
-      rangeM,
-      maxCount = 60,
-      {
-        civilianBeyondRange = false,
-        civilianNavigation = false,
-        excludeIds = [],
-      } = {},
-    ) {
+    getRadarContacts(lat, lon, rangeM, maxCount = 60) {
       const records = state.records.all;
       if (!state.feed.enabled || !Array.isArray(records) || !records.length)
         return [];
-      if (
-        rangeM <= 0 ||
-        (!Number.isFinite(rangeM) &&
-          !(civilianNavigation && rangeM === Infinity))
-      )
-        return [];
+      if (!Number.isFinite(rangeM) || rangeM <= 0) return [];
       const cap =
         Number.isFinite(maxCount) && maxCount > 0 ? Math.floor(maxCount) : 60;
-      if (cap < 1) return [];
       const center = { lat, lon };
       const subject = state.cockpitSubjectId;
-      const civilianOnly = civilianBeyondRange || civilianNavigation;
-      if (
-        civilianOnly &&
-        (!subject || !civilianCatalogueVessel(recordFor(subject)))
-      )
-        return [];
-
-      const excluded = new Set(excludeIds);
       const entries = [];
       records.forEach((record, index) => {
         if (subject && String(record.id) === subject) return;
         if (!shown(record)) return;
-        if (civilianOnly && !civilianCatalogueVessel(record)) return;
+        const distanceM = greatCircleMeters(center, {
+          lat: record.lat,
+          lon: record.lon,
+        });
+        if (!Number.isFinite(distanceM) || distanceM > rangeM) return;
+        entries.push({ record, index, distanceM });
+      });
+      entries.sort((a, b) => a.distanceM - b.distanceM);
+      return entries
+        .slice(0, cap)
+        .map(({ record, index }) => radarContact(record, index));
+    },
+
+    /**
+     * The civilian vessels nearest a point in the whole loaded catalogue,
+     * nearest first, while the ridden ship is civilian (else none). By
+     * default only vessels the bridge may step to (`bridgeTarget`); with
+     * `minDistanceM`, those past it, stale ones included, as the radar's
+     * beyond-range rows list them.
+     * @param {number} lat Latitude, degrees.
+     * @param {number} lon Longitude, degrees.
+     * @param {{excludeIds?: string[], limit?: number, minDistanceM?: number}} [options]
+     * @returns {Array<object>} As `getRadarContacts`, each with `distanceM`.
+     */
+    nearestCivilianVessels(
+      lat,
+      lon,
+      { excludeIds = [], limit = 1, minDistanceM = null } = {},
+    ) {
+      const records = state.records.all;
+      if (!Array.isArray(records) || !civilianBridge()) return [];
+      const cap = Number.isFinite(limit) ? Math.floor(limit) : 1;
+      if (cap < 1) return [];
+      const beyond = Number.isFinite(minDistanceM);
+      const excluded = new Set(excludeIds.map(String));
+      const subject = state.cockpitSubjectId;
+      const center = { lat, lon };
+      const entries = [];
+      records.forEach((record, index) => {
+        if (String(record.id) === subject) return;
         if (
-          civilianNavigation &&
-          (!record.id ||
-            excluded.has(String(record.id)) ||
-            record.missedRefreshes > 0 ||
-            groundPending(record))
+          beyond
+            ? !(shown(record) && civilianCatalogueVessel(record))
+            : !bridgeTarget(record) || excluded.has(String(record.id))
         )
           return;
         const distanceM = greatCircleMeters(center, {
@@ -556,52 +627,39 @@ export function createQueries({
         });
         if (
           !Number.isFinite(distanceM) ||
-          (civilianBeyondRange ? distanceM <= rangeM : distanceM > rangeM)
+          (beyond && distanceM <= minDistanceM)
         )
           return;
-        if (civilianOnly) {
-          if (entries.length === cap && distanceM >= entries[cap - 1].distanceM)
-            return;
-          let at = entries.length;
-          while (at > 0 && distanceM < entries[at - 1].distanceM) at -= 1;
-          entries.splice(at, 0, { record, index, distanceM });
-          if (entries.length > cap) entries.pop();
+        if (entries.length === cap && distanceM >= entries[cap - 1].distanceM)
           return;
-        }
-        entries.push({ record, index, distanceM });
+        let at = entries.length;
+        while (at > 0 && distanceM < entries[at - 1].distanceM) at -= 1;
+        entries.splice(at, 0, { record, index, distanceM });
+        if (entries.length > cap) entries.pop();
       });
-      if (!civilianOnly) entries.sort((a, b) => a.distanceM - b.distanceM);
-      return entries.slice(0, cap).map(({ record, index, distanceM }) => ({
-        // A ship with no id still needs a key of its own on the scope.
-        id: record.id ? String(record.id) : `unkeyed:${index}`,
-        name: String(record.name || record.mmsi || ''),
-        latitude: record.lat,
-        longitude: record.lon,
-        course: finiteNumber(record.course),
-        heading: finiteNumber(record.heading),
-        type: String(record.type || ''),
-        color: radarColor(record),
-        stale: (record.missedRefreshes || 0) > 0,
-        ...(civilianBeyondRange && { distanceM }),
+      return entries.map(({ record, index, distanceM }) => ({
+        ...radarContact(record, index),
+        distanceM,
       }));
+    },
+
+    /** See bridgeSelectable above. */
+    bridgeSelectable,
+
+    /**
+     * A loaded vessel's name as the radar shows it (else its MMSI), or ''.
+     * @param {string} id Vessel id.
+     * @returns {string}
+     */
+    vesselName(id) {
+      const record = recordFor(String(id));
+      return record ? String(record.name || record.mmsi || '') : '';
     },
 
     /** Select an eligible civilian vessel without letting the map take over the bridge camera. */
     selectBridgeVessel(id) {
-      const subject = state.cockpitSubjectId;
-      const target = recordFor(String(id));
-      if (
-        !state.feed.enabled ||
-        !subject ||
-        String(target?.id) === subject ||
-        !civilianCatalogueVessel(recordFor(subject)) ||
-        !civilianCatalogueVessel(target) ||
-        target.missedRefreshes > 0 ||
-        !shown(target) ||
-        groundPending(target)
-      )
-        return false;
-      components.selection.selectVessel(target);
+      if (!bridgeSelectable(id)) return false;
+      components.selection.selectVessel(recordFor(String(id)));
       return true;
     },
 

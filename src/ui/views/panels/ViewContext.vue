@@ -376,8 +376,8 @@ const tiles = computed(() => {
         const group = displayedByLayer.value.get(layer.id);
         if (!group && (INCIDENT_SCENES.has(layer.id) || layerKind(layer.id) !== 'items'))
           return { ...layer, count: null, state: stateText(layer) };
-        // The cached satellite count covers only core TLE groups. In flight
-        // fallback, the active regional feed supplies the count and rows.
+        // The cached satellite count covers only core TLE groups. When Flights
+        // falls back to a regional feed, that feed supplies the count and rows.
         const usesLoadedCount = layer.id === 'satellites' ||
           (layer.id === 'flights' && layer.tone === 'fallback');
         const known = usesLoadedCount ? null : counts.state.counts[layer.id];
@@ -456,14 +456,18 @@ const layerCards = computed(() => {
     const rows = fallback ? [] : (list?.items ?? []);
     const count = fallback ? 0 : tile.count;
     const overhead = tile.scope === 'overhead';
-    const listed = (list?.scope === 'view' || overhead) && Number.isFinite(count) ? Math.max(0, count - rows.length) : 0;
+    // Overhead keeps its nearest rows; the rest are counted, not dropped.
+    const overheadUnlisted = Math.max(0, (list?.overhead?.count ?? 0) - (list?.overhead?.items?.length ?? 0));
+    const listed = ((list?.scope === 'view' || overhead) && Number.isFinite(count) ? Math.max(0, count - rows.length) : 0) + overheadUnlisted;
     const beyond = globeView.value || listed ? [] : fallback ? list.items : (list?.beyond ?? []);
     const card = { ...tile, count, scope: fallback ? 'none' : tile.scope };
+    // Folded, a card with nothing in view but aircraft overhead counts those.
+    const overheadOnly = !count && !rows.length && !beyond.length && list?.overhead?.count > 0 && !tile.loading && !tile.readFailed;
     return {
       ...tile,
-      headline: summaries.value[tile.id]?.headline || (tile.state ?? countText(card)),
-      stateWord: !summaries.value[tile.id]?.headline && tile.state == null && Boolean(countStatus(card)),
-      scopeText: fallback || card.scope === 'none' ? (rows.length || beyond.length || list?.overhead?.count ? scopeLabel('view') : tileScopeLabel(card)) : tileScopeLabel(card),
+      headline: summaries.value[tile.id]?.headline || (overheadOnly ? formatNumber(list.overhead.count) : (tile.state ?? countText(card))),
+      stateWord: !summaries.value[tile.id]?.headline && !overheadOnly && tile.state == null && Boolean(countStatus(card)),
+      scopeText: overheadOnly ? scopeLabel('overhead') : fallback || card.scope === 'none' ? (rows.length || beyond.length || list?.overhead?.count ? scopeLabel('view') : tileScopeLabel(card)) : tileScopeLabel(card),
       rows,
       beyond,
       overhead: list?.overhead,

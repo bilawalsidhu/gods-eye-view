@@ -68,8 +68,10 @@ export function showContextCard(visible) {
   this.publishPresenceView();
 }
 
-const AIRLINE_RADIUS_KM = 250;
-const AIRLINE_RADIUS_M = AIRLINE_RADIUS_KM * 1000;
+/** The airline list's radius: the awareness window's, from the services. */
+function airlineRadiusM(controller) {
+  return controller.services.AWARENESS_RADIUS_M;
+}
 const AIRLINE_MIN_ROWS = 3;
 const AIRLINE_ROWS = 5;
 
@@ -90,7 +92,7 @@ export function readNearbyAirlines(info) {
   const options = { passengerOnly: true, includeHidden: true };
   const otherFlight = (row) => row.icao24 !== (info.icao24 || info.id);
   const nearby = layer
-    ?.getNearby?.(position, AIRLINE_RADIUS_M, Infinity, options)
+    ?.getNearby?.(position, airlineRadiusM(this), Infinity, options)
     ?.filter(otherFlight);
   if (!nearby || nearby.length >= AIRLINE_MIN_ROWS) return nearby ?? null;
   return (
@@ -132,11 +134,20 @@ export function updateContext(info, heading) {
   if (!readout.visible) {
     // Retire the previous snapshot's signals and readouts when the feed stops.
     if (this.contextLayoutStamp !== null) this.dropContextSnapshotSignals?.();
-    const ordinaryFlight = info.layerId === 'flights';
-    const militaryFlight = info.layerId === 'military';
+    // A military aircraft ridden from Live Flights is read as one from
+    // Military Flights: no airline list.
+    const militaryIcao = this.services.isMilitaryIcao ?? (() => false);
+    const militaryFlight =
+      info.layerId === 'military' ||
+      (info.layerId === 'flights' && militaryIcao(trackedId));
+    const ordinaryFlight = info.layerId === 'flights' && !militaryFlight;
     const showPanel = ordinaryFlight || militaryFlight;
     const previousSample = this.civilianContext;
     const now = performance.now();
+    const radiusM = airlineRadiusM(this);
+    const radiusKm = formatNumber(radiusM / 1000);
+    // Mirrors readNearbyAirlines' own guard without reading: the state and
+    // refresh are decided on every update, the airlines only on a refresh.
     const canRead =
       ordinaryFlight &&
       this.services.isLayerEnabled?.('flights') &&
@@ -170,7 +181,7 @@ export function updateContext(info, heading) {
       Object.assign(view, createContextState(), {
         state,
         subject: canRead
-          ? t('Within {n} km', { n: formatNumber(AIRLINE_RADIUS_KM) })
+          ? t('Within {n} km', { n: radiusKm })
           : militaryFlight
             ? t('Contact data unavailable')
             : t('CONTEXT STANDBY'),
@@ -178,13 +189,13 @@ export function updateContext(info, heading) {
         canNext: nextId !== null,
         weather: view.weather,
         airlineBeyondLabel: t('Beyond {n} km', {
-          n: formatNumber(AIRLINE_RADIUS_KM),
+          n: radiusKm,
         }),
         airlines: rows.map((row) => ({
           id: row.icao24,
           name: row.callsign,
           distance: formatCockpitDistance(row.distance),
-          beyond: row.distance > AIRLINE_RADIUS_M,
+          beyond: row.distance > radiusM,
         })),
       });
       this.civilianContext = canRead
@@ -192,16 +203,14 @@ export function updateContext(info, heading) {
         : null;
       if (canRead) {
         const within = available.filter(
-          ({ distance }) => distance <= AIRLINE_RADIUS_M,
+          ({ distance }) => distance <= radiusM,
         ).length;
         this.pushCockpitSignal(
           'civilian-nearby',
           'info',
           t('Airline flights'),
           within
-            ? t('Within {n} km', { n: formatNumber(AIRLINE_RADIUS_KM) }) +
-                ' · ' +
-                formatNumber(within)
+            ? t('Within {n} km', { n: radiusKm }) + ' · ' + formatNumber(within)
             : t('No nearby aircraft'),
           null,
           { inPlace: true },

@@ -65,8 +65,7 @@ export function orbitalNearbySatellites(
 
 /** Find the closest eligible satellite that this forward path has not visited. */
 export function nextOrbitalSatellite() {
-  if (!inOrbit(this) || this.orbital.hop || this.orbital.awaitingFrame)
-    return null;
+  // Its one caller runs only in orbit and only once the hop has settled.
   // A station is one visit: every entry it has (modules, docked vehicles)
   // counts as visited while the visit that rode it is on the path. Previous
   // back out of the station drops that visit, and with it its entries.

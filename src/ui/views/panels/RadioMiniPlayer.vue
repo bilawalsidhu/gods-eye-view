@@ -120,7 +120,8 @@ function togglePin() {
   if (!current) return;
   // Unpinning changes only the pin: the station plays on.
   if (isPinned.value) return void pinned.unpin(stationPinKey(current.id));
-  // Pinning shows Pinned, so the new tile is in view.
+  // Pinning shows Pinned, so the new tile is in view. The Cockpit hides the
+  // page's panels, so it leaves Context closed rather than open it unseen.
   if (!props.cockpit) {
     chrome.act('reveal', 'global-context-panel');
     if (panels.value['global-context-panel']?.collapsed !== false) chrome.act('toggle', 'global-context-panel');
@@ -149,7 +150,7 @@ function step(direction) {
         autoplay: sounding.value,
         origin: 'user',
       });
-    } else radio.act('cycleRadio', direction, { rotate: !props.cockpit });
+    } else radio.act('cycleRadio', direction);
   } else if (props.module?.stepStationWhileOff?.(direction, { origin: 'user' })) followsStep.value = true;
 }
 

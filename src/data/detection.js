@@ -334,6 +334,11 @@ let _enableTime = 0;
 let _charWidth = 0;
 /** @type {boolean} Whether Cockpit view currently owns the viewport. */
 let _cockpitActive = false;
+/**
+ * @type {boolean} Whether the Cockpit rides a satellite. Seen from orbit,
+ * the Earth hides aircraft below the horizon on any frame, so every label is
+ * depth-tested each frame, not only depth-tested layers on solves.
+ */
 let _orbitalActive = false;
 /** @type {((event: CustomEvent) => void)|null} */
 let _cockpitModeListener = null;

@@ -794,7 +794,8 @@ const VESSEL_FACT_FIELDS = [
 ];
 
 /**
- * A vessel's card facts, as its map callout reads them (vesselFacts.js):
+ * A vessel's card facts, from vesselFacts.js like its map callout, except
+ * that Course is the course over ground where the callout leads with heading:
  * Type, Speed and Course always ("—" when unknown), then Destination, MMSI,
  * Size, Position time and Status when known. The type, size and status are
  * shown in the active language, so they carry no catalog words.

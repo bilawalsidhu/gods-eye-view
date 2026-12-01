@@ -367,13 +367,6 @@ export class CockpitViewController {
     this._listen(this.contextNext, 'click', () =>
       this.navigateContext(1, { origin: 'user' }),
     );
-    this._listen(this.context, 'click', (event) => {
-      const flightId = event.target.closest?.('[data-cockpit-flight-id]')
-        ?.dataset.cockpitFlightId;
-      if (flightId && this.navigateContext(1, { origin: 'user', flightId })) {
-        this.contextToggle?.focus({ preventScroll: true });
-      }
-    });
     this._listen(this.contextToggle, 'click', () =>
       this.setContextCollapsed(!this.contextCollapsed),
     );

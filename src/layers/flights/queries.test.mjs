@@ -108,6 +108,34 @@ test('Cockpit airline query admits known passenger callsigns without route enric
   assert.deepEqual(nearby(), []);
 });
 
+test('Cockpit airline query admits passenger carriers from every region and leaves cargo out', () => {
+  const f = fixture();
+  const nearby = () =>
+    f.queries.getNearby(f.drawn(), 1000, 5, { passengerOnly: true });
+  for (const callsign of [
+    'RYR4KP',
+    'WZZ1234',
+    'QTR8',
+    'CCA981',
+    'CES5101',
+    'CSN3101',
+    'KAL017',
+    'ETH500',
+    'LAN800',
+    'AMX400',
+  ]) {
+    f.info.callsign = callsign;
+    assert.deepEqual(
+      nearby().map((row) => row.callsign),
+      [callsign],
+    );
+  }
+  for (const callsign of ['FDX1234', 'UPS2871', 'GTI8401', 'CLX771']) {
+    f.info.callsign = callsign;
+    assert.deepEqual(nearby(), []);
+  }
+});
+
 test('candidate text follows in-place enrichment without freezing identity or positions', () => {
   const f = fixture();
   const [first] = f.queries.getDetectableObjects();

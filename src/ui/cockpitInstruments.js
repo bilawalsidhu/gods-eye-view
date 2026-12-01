@@ -1,4 +1,5 @@
 /** Instrument values, routes and vision controls for the Cockpit controller. */
+import { newestVisit } from './visitHistory.js';
 import { formatNumber, t, tn } from '../i18n/index.js';
 import {
   COCKPIT_VISION_MODES,
@@ -484,7 +485,7 @@ function updateVesselHud(info, nowMs, forceContext) {
     this.maybeRefreshRegionalBrief(info);
     this.updateRadar(info);
     this.showContextCard(false);
-    if (this.bridgeNextId || this.bridgeVisits?.length)
+    if (this.bridgeNextId || this.bridgePreviousId)
       this.dropCockpitSignal?.('context-status');
     else
       this.pushCockpitSignal(
@@ -501,13 +502,18 @@ function updateVesselHud(info, nowMs, forceContext) {
  * camera's current heading, within the chosen range. Own ship sits where
  * the camera rides (its fix dead-reckoned); contacts sit at their last
  * fixes, where the vessel layer draws them, so the scope matches the
- * window.
+ * window. With room under the scope, `beyond` lists the nearest civilian
+ * vessels past the range. Next goes to the nearest civilian vessel in the
+ * loaded catalogue not yet visited; Previous is offered while a visited
+ * vessel can be selected on the bridge now (civilian, fresh, shown and on
+ * known ground), and is titled with it.
  * @param {object} info The vessel subject (`readVesselInfo`).
  */
 export function updateRadar(info) {
   const layer = this.services.aisLiveVesselsLayer;
   if (!info || typeof layer?.getRadarContacts !== 'function') {
     this.bridgeNextId = null;
+    this.bridgePreviousId = null;
     this.publishRadar(null);
     return;
   }
@@ -531,30 +537,40 @@ export function updateRadar(info) {
     rangeNm,
   );
   const remaining = 3 - picture.contacts.length;
-  const next =
-    layer.getRadarContacts(own.latitude, own.longitude, Infinity, 1, {
-      civilianNavigation: true,
-      excludeIds: this.bridgeVisits ?? [],
-    })[0] ?? null;
+  const nearest = (options) =>
+    layer.nearestCivilianVessels?.(own.latitude, own.longitude, options) ?? [];
+  const next = nearest({ excludeIds: this.bridgeVisits ?? [] })[0] ?? null;
   this.bridgeNextId = next?.id ?? null;
+  const visited = this.bridgeVisits ?? [];
+  // Vessels gone from the feed leave the history here too, so a long ride
+  // does not keep looking them up on every radar refresh.
+  const previous =
+    visited[
+      newestVisit(
+        visited,
+        (id) => layer.bridgeSelectable?.(id) === true,
+        (id) => layer.hasContact?.(id) === false,
+      )
+    ] ?? null;
+  this.bridgePreviousId = previous;
   const beyond =
     remaining > 0
-      ? layer
-          .getRadarContacts(own.latitude, own.longitude, rangeM, remaining, {
-            civilianBeyondRange: true,
-          })
-          .map(({ id, name, distanceM, stale }) => ({
+      ? nearest({ limit: remaining, minDistanceM: rangeM }).map(
+          ({ id, name, distanceM, stale }) => ({
             id,
             name,
             distance: formatCockpitDistance(distanceM),
             stale,
-          }))
+          }),
+        )
       : [];
   this.publishRadar({
     ...picture,
     beyond,
     navigation: {
-      previous: (this.bridgeVisits?.length ?? 0) > 0,
+      // Previous skips visited vessels the bridge cannot select right now,
+      // and is titled with the one it reaches.
+      previous: previous ? layer.vesselName?.(previous) || previous : null,
       next: next?.name || next?.id || null,
     },
     // A plural, as the ring spacing is: ru «3 МОР. МИЛИ», «12 МОР. МИЛЬ».

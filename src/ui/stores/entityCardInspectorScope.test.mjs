@@ -277,3 +277,38 @@ test("a moving item's Overhead keeps an aircraft held between the exit and entry
   // The item moves 0.88 km away: about 9 degrees, past entry but above exit.
   assert.equal(overheadAt(-0.88 * KM_DEG), 1, 'held above the 8 degree exit');
 });
+
+test('a view with whole-globe bounds keeps aircraft on and past the visible disc out of Overhead', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store } = harness([
+    {
+      id: 'flights',
+      enabled: true,
+      stats: { recordsRevision: 1, count: 4, lastUpdate: 1 },
+      records: [
+        point('far', 70, 0, { altitudeM: 10_000, onGround: false }),
+        // On the visible disc, 1,100 to 3,000 km from the eye's ground point.
+        point('near', 10, 0, { altitudeM: 10_000, onGround: false }),
+        point('mid', 0, 18, { altitudeM: 10_000, onGround: false }),
+        point('edge', -27, 0, { altitudeM: 10_000, onGround: false }),
+      ],
+    },
+  ]);
+  t.after(() => store.setViewContextShown(false, null));
+  store.setViewContextShown(true, 1);
+  // 3,000 km up with too few corners on Earth: whole-world bounds stand in.
+  store.setView({
+    center: { lat: 0, lon: 0 },
+    eye: { lat: 0, lon: 0 },
+    rect: { west: -180, east: 180, south: -90, north: 90 },
+    heightM: 3_000_000,
+  });
+  const read = () =>
+    store.inspectorGroup('flights', undefined, { overheadRadius: 10 });
+  let g = read();
+  if (g?.loading) {
+    t.mock.timers.tick(0);
+    g = read();
+  }
+  assert.equal(g.overhead?.count ?? 0, 0);
+});

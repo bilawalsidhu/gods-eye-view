@@ -142,16 +142,9 @@
   }
 }
 
-/* The orbital instruments use the same left-hand window as Contact. */
 .cockpit-orbital-summary {
   gap: 8px;
   padding-block-end: 5px;
-}
-.cockpit-orbital-summary .cockpit-card-actions {
-  gap: 4px;
-}
-.cockpit-orbital-summary .cockpit-card-actions > button {
-  inline-size: 24px;
 }
 .cockpit-orbital-readout p,
 .cockpit-orbital-data,
@@ -517,7 +510,6 @@
     .cockpit-vision-controls button,
     .cockpit-card-actions button,
     .cockpit-utility-glyph,
-    .cockpit-radio-transport button,
     #cockpit-brief-auto
   ) {
   border-radius: 2px;

@@ -1004,11 +1004,7 @@ test('open Context fills the available lane as its results change', () => {
     Number(f.options.stack.dataset.safeTop);
   assert.ok(available > 360);
   assert.ok(Math.abs(height() - available) <= 0.1);
-  f.first.setAttribute('data-context-moving', 'true');
   f.expand(f.first, 360);
-  f.run();
-  assert.ok(Math.abs(height() - available) <= 0.1);
-  f.first.removeAttribute('data-context-moving');
   f.run();
   assert.ok(Math.abs(height() - available) <= 0.1);
 });

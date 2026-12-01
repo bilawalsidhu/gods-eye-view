@@ -12731,6 +12731,7 @@ test('the city view separates overhead aircraft from ground rows without duplica
 test('the selected card draws one radius ring and updates it only for a changed centre or range', async (t) => {
   const draw = fakeDrawPort();
   const first = flight('ring01', 30, 179);
+  const second = flight('ring02', 31, 170);
   const beforeVisible = contextRadiusVisible.value;
   const key = 'gev.contextRadiusVisible';
   const saved = localStorage.getItem(key);
@@ -12739,7 +12740,7 @@ test('the selected card draws one radius ring and updates it only for a changed 
     if (saved == null) localStorage.removeItem(key);
     else localStorage.setItem(key, saved);
   });
-  const { $, cards, close } = fixture(t, [flightsOn([first])], {
+  const { $, cards, close, pinia } = fixture(t, [flightsOn([first, second])], {
     useInspector: true,
     draw,
   });
@@ -12794,6 +12795,20 @@ test('the selected card draws one radius ring and updates it only for a changed 
   cards.refresh();
   await nextTick();
   assert.equal(set().writes, parked, 'a parked item is not redrawn');
+  // Entering the Cockpit while collapsed takes the ring away.
+  const cockpit = useCockpitStore(pinia);
+  cockpit.publishPresence({ active: true });
+  await nextTick();
+  assert.equal(set(), undefined, 'the Cockpit keeps no ring');
+  cockpit.publishPresence({ active: false });
+  await nextTick();
+  // A new pick while collapsed: nothing has drawn its ring, so the old one goes.
+  cards.select(
+    { layerId: 'flights', id: second.id },
+    { fly: false, follow: false, reveal: false },
+  );
+  await nextTick();
+  assert.equal(set(), undefined, 'the old item keeps no ring');
   cards.clear();
   await nextTick();
   assert.equal(set(), undefined);
@@ -13201,7 +13216,8 @@ test('the shared overhead range measures the actual footprint and globe ignores 
   const slider = () => $('.view-context__radius input');
   assert.equal(slider().getAttribute('aria-valuetext'), '500 km');
   assert.match(tile('earthquakes'), /In view · 0$/);
-  assert.match(tile('flights'), /In view · 0$/);
+  // Its one aircraft is overhead: the head counts it there.
+  assert.match(tile('flights'), /Overhead within 500 km · 1$/);
   await openLayerCards();
   assert.equal(
     document.querySelectorAll('[data-row-key="flights:shared"]').length,
@@ -13219,7 +13235,7 @@ test('the shared overhead range measures the actual footprint and globe ignores 
     /In view · 0$/,
     'the slider leaves other layers alone',
   );
-  assert.match(tile('flights'), /In view · 0$/);
+  assert.match(tile('flights'), /Overhead within \d+ km · 1$/);
   setOverheadRangeKm(500);
   await nextTick();
   assert.match(tile('satellites'), /Overhead within 500 km/);
@@ -14583,4 +14599,149 @@ test('with a selection, no worldwide summary', async (t) => {
   await turn();
   await nextTick();
   assert.ok($('.view-context__tiles--counts'), 'back once let go');
+});
+
+test('a folded Flights card in the view counts aircraft that moved to Overhead', async (t) => {
+  const { $, cards } = fixture(t, [
+    flightsOn([
+      {
+        ...flight('above', HERE.lat, HERE.lon),
+        altitudeM: 9000,
+        onGround: false,
+      },
+    ]),
+    {
+      id: 'earthquakes',
+      name: 'Earthquakes',
+      enabled: true,
+      records: [{ id: 'q1', title: 'Local quake', ...HERE }],
+    },
+    {
+      id: 'volcanoes',
+      name: 'Volcanoes',
+      enabled: true,
+      records: [{ id: 'v1', title: 'Local volcano', ...HERE }],
+    },
+  ]);
+  setOverheadRangeKm(50);
+  cards.setView({ ...localView(), heightM: 2_000 });
+  await settleInspectorIndex({ fold: true });
+  const card = $('.layer-card[data-layer="flights"]');
+  assert.ok(card);
+  assert.equal(card.querySelector('strong').textContent, '1');
+  assert.match(card.getAttribute('aria-label'), /Overhead within 50 km · 1$/);
+});
+
+test('a selected item keeps its own layer first in the place card', async (t) => {
+  const { cards } = fixture(t, [
+    flightsOn([flight('near01', HERE.lat + 0.01, HERE.lon)]),
+    {
+      id: 'earthquakes',
+      name: 'Earthquakes',
+      enabled: true,
+      records: [
+        { id: 'q1', title: 'Local quake', ...HERE },
+        {
+          id: 'q2',
+          title: 'Second quake',
+          lat: HERE.lat + 0.02,
+          lon: HERE.lon,
+        },
+      ],
+    },
+  ]);
+  setContextRadiusKm(25);
+  cards.setView(localView());
+  cards.select({ layerId: 'earthquakes', id: 'q1' }, { fly: false });
+  await settleInspectorIndex();
+  const layers = [
+    ...document.querySelectorAll('#entity-card [data-spatial-layer]'),
+  ].map((block) => block.dataset.spatialLayer);
+  assert.equal(layers[0], 'earthquakes');
+  assert.ok(layers.includes('flights'));
+});
+
+test('Overhead aircraft past its listed rows are counted, not dropped', async (t) => {
+  const above = Array.from({ length: 25 }, (_, i) => ({
+    ...flight(`a${String(i).padStart(4, '0')}`, HERE.lat + i * 0.001, HERE.lon),
+    altitudeM: 9000,
+    onGround: false,
+  }));
+  const { $, cards } = fixture(t, [
+    flightsOn([...above, flight('far01', HERE.lat + 0.6, HERE.lon)]),
+  ]);
+  setOverheadRangeKm(50);
+  cards.setView({ ...localView(), heightM: 2_000 });
+  await settleInspectorIndex();
+  const card = $('.layer-card[data-layer="flights"]');
+  assert.match(card.textContent, /Overhead within 50 km · 25/);
+  for (let page = 0; page < 10; page++) {
+    const next = [...card.querySelectorAll('button')].findLast((button) =>
+      /chevron_right/.test(button.textContent),
+    );
+    if (!next || next.disabled) break;
+    next.click();
+    await nextTick();
+  }
+  assert.match(card.textContent, /5 more in range, farther out/);
+});
+
+test('a place card counts Overhead aircraft past its listed rows', async (t) => {
+  const above = Array.from({ length: 25 }, (_, i) => ({
+    ...flight(
+      `a${String(i).padStart(4, '0')}`,
+      HERE.lat + 0.2 + i * 0.001,
+      HERE.lon,
+    ),
+    altitudeM: 9000,
+    onGround: false,
+  }));
+  const { $, cards } = fixture(t, [
+    {
+      id: 'earthquakes',
+      name: 'Earthquakes',
+      enabled: true,
+      records: [{ id: 'q1', title: 'Local quake', ...HERE }],
+    },
+    flightsOn(above),
+  ]);
+  setContextRadiusKm(10);
+  setOverheadRangeKm(50);
+  cards.setView(localView());
+  cards.select({ layerId: 'earthquakes', id: 'q1' }, { fly: false });
+  await settleInspectorIndex();
+  const block = $('#entity-card [data-spatial-layer="flights"]');
+  assert.match(block.getAttribute('aria-label'), /Overhead within 50 km · 25$/);
+  for (let page = 0; page < 10; page++) {
+    const next = [...block.querySelectorAll('button')].findLast((button) =>
+      /chevron_right/.test(button.textContent),
+    );
+    if (!next || next.disabled) break;
+    next.click();
+    await nextTick();
+  }
+  assert.match(block.textContent, /5 more in range, farther out/);
+});
+
+test('in the Cockpit with Radio off, the mini player steps through stations as it does in Context', async (t) => {
+  const { $, radio, pinia, close } = await radioOffWithPinnedStation(t);
+  close();
+  for (const id of ['cockpit-radio-mini', 'cockpit-radio-stations']) {
+    const host = document.body.appendChild(document.createElement('div'));
+    host.id = id;
+    t.after(() => host.remove());
+  }
+  const cockpit = useCockpitStore(pinia);
+  cockpit.publishPresence({ active: true });
+  useRadioStore(pinia).publishUtility({ display: false, radio: true });
+  t.after(() => {
+    useRadioStore(pinia).publishUtility({ display: false, radio: false });
+    cockpit.publishPresence({ active: false });
+  });
+  await settle();
+  const next = $('.radio-mini [aria-label="Next filtered station"]');
+  assert.ok(next, 'the mini player shows in the Cockpit');
+  assert.equal(next.disabled, false);
+  next.click();
+  assert.deepEqual(radio.calls.at(-1), ['step', 1]);
 });

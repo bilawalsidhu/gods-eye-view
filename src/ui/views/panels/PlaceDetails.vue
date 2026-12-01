@@ -186,6 +186,6 @@ function openSuggestions() {
     <a v-if="weather?.source === 'open-meteo' && Number.isFinite(weather.temperatureC)" class="entity-card__weather-credit" href="https://open-meteo.com/" target="_blank" rel="noopener">{{ t('Weather data by Open-Meteo.com') }}</a>
     <UiButton v-if="flightsOff" class="place-details__flights-off" @click="openLayers(['flights'])">{{ flightsOffHint }}</UiButton>
     <NearbyLists v-if="airport" :lists="flightsOff ? [] : trafficLists" :title="t('Flights at {code}', { code: airportCode })" @focus-lost="focusCardTitle()" />
-    <SuggestedLayers v-if="SUGGESTED_LAYERS_SHOWN" :layers="suggestions" :heading="t('Suggested here')" :action-label="t('Show these in Data Layers')" @open="openSuggestions" />
+    <SuggestedLayers v-if="SUGGESTED_LAYERS_SHOWN" :layers="suggestions" :heading="t('Suggested here')" @open="openSuggestions" />
   </div>
 </template>

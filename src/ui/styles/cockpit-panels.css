@@ -62,7 +62,9 @@
   }
 }
 
-/* The civilian list uses a compact row per flight and a single footer control. */
+/* Airline flights, standby and Contact data unavailable all use a single
+   right-aligned footer control; the airline list also has a compact row per
+   flight. */
 .cockpit-context-window[data-state='civilian'] .cockpit-context-footer,
 .cockpit-context-window[data-state='standby'] .cockpit-context-footer,
 .cockpit-context-window[data-state='contact-standby'] .cockpit-context-footer {
@@ -190,6 +192,16 @@
 /* Headers: a quiet hairline like the panel headers. */
 .cockpit-card-header {
   border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Compact action pair in the radar header and the orbital summary. */
+:is(.cockpit-radar-header, .cockpit-orbital-summary) .cockpit-card-actions {
+  gap: 4px;
+}
+:is(.cockpit-radar-header, .cockpit-orbital-summary)
+  .cockpit-card-actions
+  > button {
+  inline-size: 24px;
 }
 
 .cockpit-card-actions button {

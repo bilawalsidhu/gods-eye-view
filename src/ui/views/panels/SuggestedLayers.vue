@@ -11,7 +11,6 @@ defineProps({
   /** `[{id, name, icon}]`, from suggestLayers. */
   layers: { type: Array, required: true },
   heading: { type: String, default: '' },
-  actionLabel: { type: String, default: '' },
 });
 defineEmits(['open']);
 </script>
@@ -27,7 +26,7 @@ defineEmits(['open']);
       </li>
     </ul>
     <UiButton class="view-context__suggest-open" @click="$emit('open')">
-      <span>{{ actionLabel || t('See them in Data Layers') }}</span>
+      <span>{{ t('See them in Data Layers') }}</span>
       <span class="view-context__suggest-go">{{ t('Open') }} ›</span>
     </UiButton>
   </section>

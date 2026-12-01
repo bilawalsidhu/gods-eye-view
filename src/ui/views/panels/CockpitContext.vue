@@ -1,6 +1,6 @@
 <script setup>
 import { storeToRefs } from 'pinia';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { t } from '../../../i18n/index.js';
 import { createContextState } from '../../cockpitContextState.js';
 import { vClassToggle } from '../../rail/classToggle.js';
@@ -12,8 +12,13 @@ import UiIcon from '../../kit/UiIcon.vue';
 // navigation, cohort counts, nearest contact and weather toggle; until it
 // does, the card shows the state it starts in. Its visibility and collapse
 // render from the presence; its layout stays with the controller, and the
-// controls keep its listeners.
-const { presence, context } = storeToRefs(useCockpitStore());
+// controls keep its listeners. It has three states: the contact view (scope,
+// cohorts, nearest contact and weather) while a contact snapshot is loaded;
+// without one, Airline flights (a Live Flights subject's nearby airliners,
+// with Previous and Next) or Contact data unavailable (a Military Flights
+// subject).
+const cockpit = useCockpitStore();
+const { presence, context } = storeToRefs(cockpit);
 const initial = createContextState();
 const c = computed(() => context.value ?? initial);
 const airlineView = computed(() => ['civilian', 'standby'].includes(c.value.state));
@@ -30,6 +35,12 @@ const weatherLabel = computed(() =>
     ? t('Disable cockpit weather effects')
     : t('Enable cockpit weather effects'),
 );
+// A flight row rides that flight; its row goes away, so focus moves to the
+// panel toggle, which stays.
+const contextToggle = ref(null);
+function rideFlight(id) {
+  if (cockpit.act('rideAirline', id)) contextToggle.value?.$el?.focus({ preventScroll: true });
+}
 </script>
 
 <template>
@@ -46,7 +57,7 @@ const weatherLabel = computed(() =>
         <UiButton v-show="!contactUnavailable" id="cockpit-context-next" :disabled="!c.canNext" :label="airlineView ? t('Next') : t('Next — nearest unvisited contact in the 250 km window')">
           <UiIcon name="skip_next" :size="null" />
         </UiButton>
-        <UiButton id="cockpit-context-toggle" :aria-label="collapsed ? t('Expand Contact panel') : t('Collapse Contact panel')" :aria-expanded="String(!collapsed)" :title="collapsed ? t('Expand contact panel') : t('Collapse contact panel')">
+        <UiButton id="cockpit-context-toggle" ref="contextToggle" :aria-label="collapsed ? t('Expand Contact panel') : t('Collapse Contact panel')" :aria-expanded="String(!collapsed)" :title="collapsed ? t('Expand contact panel') : t('Collapse contact panel')">
           <UiIcon :name="collapsed ? 'chevron_right' : 'chevron_left'" :size="null" />
         </UiButton>
       </nav>
@@ -59,7 +70,7 @@ const weatherLabel = computed(() =>
           <p v-if="flight.beyond && !c.airlines[index - 1]?.beyond" class="cockpit-context-range-label">
             {{ c.airlineBeyondLabel }}
           </p>
-          <UiButton class="cockpit-context-flight" :data-cockpit-flight-id="flight.id">
+          <UiButton class="cockpit-context-flight" :data-cockpit-flight-id="flight.id" @click="rideFlight(flight.id)">
             <span>{{ flight.name }}</span>
             <span>{{ flight.distance }}</span>
           </UiButton>

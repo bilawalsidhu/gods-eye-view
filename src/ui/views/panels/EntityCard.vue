@@ -25,7 +25,6 @@ import { reportingProviderCredit } from '../../../layers/wildlifeSightings/photo
 import { flagEmoji } from '../../../data/aircraftCountry.js';
 import { ownerMark, preloadOwnerFlags, shownOwnerMark } from '../../ownerFlag.js';
 import { compassName } from '../../spotConditions.js';
-import { satelliteSwath } from '../../satelliteSwath.js';
 import ItemCharts from './ItemCharts.vue';
 import EntityMark from './EntityMark.vue';
 import { markKind } from '../../entityMark.js';
@@ -39,7 +38,7 @@ import { PLACE_LAYER, groundSpeedTrend, placePin, spotCoordinates } from '../../
 import { pinMap } from '../../mapTiles.js';
 import PlaceDetails from './PlaceDetails.vue';
 import CardBack from './CardBack.vue';
-import { applyCardView, readCardView, scrollerOf } from '../../cardView.js';
+import { applyCardView, readCardView } from '../../cardView.js';
 import { SUGGESTED_LAYERS_SHOWN } from '../../layerSuggestions.js';
 import { captureCameraPin } from '../../frameStill.js';
 import { savedPhotoCredit } from '../../streetPhotoCredit.js';
@@ -85,17 +84,6 @@ watch(
     if (!view || view.key !== card.value?.key || !root) return;
     store.restoreView = null;
     void applyCardView(() => cardRoot.value, view);
-  },
-  { flush: 'post' },
-);
-// A new item opens at the top of Context, however it was picked (the globe,
-// a Nearby row, search). Back hands its saved scroll back instead.
-watch(
-  () => card.value?.key,
-  (key, was) => {
-    if (!key || key === was || store.restoreView?.key === key) return;
-    const scroller = scrollerOf(cardRoot.value);
-    if (scroller) scroller.scrollTop = 0;
   },
   { flush: 'post' },
 );
@@ -238,7 +226,8 @@ const orbitTiles = computed(() => {
   if (!Number.isFinite(orbit?.inclinationDeg)) return [];
   return [{ field: 'inclination', label: t('Inclination'), number: `${formatNumber(orbit.inclinationDeg, { maximumFractionDigits: 1 })}°`, unit: '' }];
 });
-const swathKm = computed(() => satelliteSwath(satellite.value));
+// The records keep only a positive sensor width (widestSwathKm).
+const swathKm = computed(() => satellite.value?.sensor?.swathKm ?? null);
 const OBJECT_TYPES = { PAY: () => t('Payload'), 'R/B': () => t('Rocket body'), DEB: () => t('Debris') };
 const OPS_STATUS = {
   '+': () => t('Operational'),

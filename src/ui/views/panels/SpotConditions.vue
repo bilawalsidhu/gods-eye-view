@@ -9,7 +9,7 @@ import { CONTEXT_EXEMPT, flightsFeedStatus, inspectorFeedLabel, presentLayerRow,
 import { FIELD_ICONS, fieldReading } from '../../fieldReading.js';
 import { entityKind } from '../../../data/entityContext.js';
 import { greatCircleKm } from '../../../geoDistance.js';
-import { isOverheadLayer } from '../../inspectorOverhead.js';
+import { isOverheadAircraftLayer, isOverheadLayer } from '../../inspectorOverhead.js';
 import { contextRadiusKm, contextRadiusVisible, overheadRangeKm } from '../../contextRadius.js';
 import { contextNeedle, matchesContextSearch } from '../../contextSearch.js';
 import { LIST_BEYOND_ROWS, LIST_ROWS, sayWords, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
@@ -20,14 +20,17 @@ import LayerCard from './LayerCard.vue';
 import { inspectorScopeLabel } from '../../inspectorSpatialIndex.js';
 import ContextRadius from './ContextRadius.vue';
 import { overheadAnchorAltitudeM } from '../../placeCard.js';
+import { useCockpitStore } from '../../stores/cockpit.js';
 import { focusCardTitle, focusedRow, replacementRow } from '../../cardFocus.js';
 
 // Conditions here, then Nearby, at the foot of every card. Conditions here
 // reads each field layer that is on (wind, GNSS integrity, air quality,
 // recent imagery) at the item itself, worded as the Inspector's value tiles.
 // Nearby groups items by enabled layer, the selected item's layer first,
-// and sorts each group by distance. The radius control sits above the list.
-// A satellite groups loaded items inside and outside its swath.
+// and sorts each group by distance. The Radius control sets how far the
+// lists reach; with Flights or Local ADS-B on, the Overhead range slider sets
+// how far aircraft count as overhead. A satellite groups loaded items inside
+// and outside its swath, or within the radius without a sensor.
 // Natural hazards near the item follow (earthquakes, tropical
 // storms and wildfire perimeters from their public feeds, also while those
 // layers are off; satellite fire hits only while FIRMS is on), then warnings
@@ -66,8 +69,8 @@ const isSatellite = computed(() => props.ownLayer === 'satellites');
 const spatialLayers = computed(() => {
   void tick.value;
   void store.layerRevision;
-  return scopeOwner() && !isSatellite.value && !inSwath.value && !contextNeedle.value && store.view?.center
-    ? store.liveLayers().filter(row => supportsLocalScopes(row.id) || (isOverheadLayer(row.id) && row.id !== 'satellites'))
+  return scopeOwner() && !isSatellite.value && !contextNeedle.value && store.view?.center
+    ? store.liveLayers().filter(row => supportsLocalScopes(row.id) || isOverheadAircraftLayer(row.id))
     : [];
 });
 const scopedGroups = computed(() => spatialLayers.value.map(row => {
@@ -118,10 +121,13 @@ function ringCentre(lat, lon) {
 }
 // The ring belongs to the selection, not to the panel: minimising Context
 // keeps it on the globe.
+// The Cockpit draws its own view, and a withheld position draws nothing.
+const cockpit = useCockpitStore();
 watch(
-  [contextRadiusVisible, () => props.lat, () => props.lon, radiusKm, tick],
-  ([draw, lat, lon, radius]) => {
-    store.setRadiusRing(draw ? { ...ringCentre(lat, lon), altitudeM: ringAltitudeM() } : null, radius, { owned: true });
+  [contextRadiusVisible, () => props.lat, () => props.lon, radiusKm, tick, () => Boolean(cockpit.presence?.active), () => Boolean(store.locationWithheld)],
+  ([draw, lat, lon, radius, , inCockpit, withheld]) => {
+    const shown = draw && !inCockpit && !withheld;
+    store.setRadiusRing(shown ? { ...ringCentre(lat, lon), altitudeM: ringAltitudeM() } : null, radius, { owned: true });
   },
   { immediate: true },
 );
@@ -129,7 +135,7 @@ watch(
 // ring stays (the bridge keeps it on the item); a new pick or a cleared one
 // takes it away.
 onBeforeUnmount(() => {
-  if (store.card?.key !== props.excludeKey) store.setRadiusRing(null);
+  if (store.card?.key !== props.excludeKey || store.locationWithheld) store.setRadiusRing(null);
   else store.setRadiusRing(undefined, undefined, { owned: false });
 });
 const km = (n) => t('{n} km', { n: formatNumber(n) });
@@ -163,8 +169,8 @@ const fields = computed(() => {
 
 // The Context search narrows every list below to what holds its text.
 const searching = computed(() => Boolean(contextNeedle.value));
-// Flights answers with its closest aircraft only outside a search or a swath.
-const closestFlights = computed(() => !(searching.value || isSatellite.value || inSwath.value));
+// Flights answers with its closest aircraft outside a search and off a satellite card.
+const closestFlights = computed(() => !(searching.value || isSatellite.value));
 const shownFields = computed(() =>
   fields.value.filter((field) => matchesContextSearch(field.name, field.value, field.detail)),
 );
@@ -227,14 +233,19 @@ const nearCards = computed(() => {
   // A local-scope layer that is on always has its card; another layer's
   // shows while it has rows.
   const listed = lists.value.filter((list) => (list.layerId !== FLIGHTS || !flightsBlock.value) && (list.items.length || list.beyond?.length));
-  return [...scopedGroups.value.filter(group => group.layerId !== FLIGHTS || !flightsBlock.value), ...listed].map((group) => {
+  const cards = [...scopedGroups.value.filter(group => group.layerId !== FLIGHTS || !flightsBlock.value), ...listed];
+  // The item's own layer leads.
+  const own = cards.filter((group) => group.layerId === props.ownLayer);
+  return [...own, ...cards.filter((group) => group.layerId !== props.ownLayer)].map((group) => {
     // The closest fallback is an empty radius with rows past it.
     const fallback = group.scope === 'closest';
     const rows = fallback ? [] : group.items;
     const beyond = fallback ? group.items : (group.beyond ?? []);
     const count = fallback ? 0 : group.count;
     const tone = tones.value.get(group.layerId) || 'nominal';
-    const unlisted = Number.isFinite(count) ? Math.max(0, count - rows.length) : 0;
+    // Overhead keeps its nearest rows; the rest are counted, not dropped.
+    const overheadUnlisted = Math.max(0, (group.overhead?.count ?? 0) - (group.overhead?.items?.length ?? 0));
+    const unlisted = (Number.isFinite(count) ? Math.max(0, count - rows.length) : 0) + overheadUnlisted;
     const empty = !rows.length && !beyond.length;
     // Folded, a card with nothing within the radius but aircraft overhead
     // counts those, under the Overhead label.
@@ -247,7 +258,7 @@ const nearCards = computed(() => {
       toneText: inspectorFeedLabel(tone),
       headline: group.readFailed ? t('Unavailable') : group.loading ? t('Loading') : formatNumber(overheadOnly ? group.overhead.count : count),
       stateWord: Boolean(group.readFailed || group.loading),
-      scope: group.readFailed || group.loading || inSwath.value ? '' : (group.scope === 'overhead' || overheadOnly ? inspectorScopeLabel('overhead', overheadRangeKm.value) : groupLabel(empty ? 'none' : 'nearby')),
+      scope: group.readFailed || group.loading || inSwath.value ? '' : (overheadOnly ? inspectorScopeLabel('overhead', overheadRangeKm.value) : groupLabel(empty ? 'none' : 'nearby')),
       bar: group.bar ?? splitBar(group.breakdown, 1),
       rows,
       overhead: group.overhead,
@@ -256,9 +267,9 @@ const nearCards = computed(() => {
     };
   });
 });
-const divider = computed(() => inSwath.value
-  ? t('Outside the swath')
-  : t('Beyond {n} km', { n: formatNumber(radiusKm.value) }));
+const divider = computed(() =>
+  inSwath.value ? t('Outside the swath') : t('Beyond {n} km', { n: formatNumber(radiusKm.value) }),
+);
 // A card that goes (its layer has nothing left to list) takes its rows with
 // it, which then cannot hand focus on: a focused row moves to the same row
 // now listed elsewhere in Nearby, or one of the same layer, else to the

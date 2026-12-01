@@ -13,7 +13,10 @@ import {
   inspectorViewScale,
   inspectorViewTier,
 } from '../inspectorSpatialIndex.js';
-import { aircraftOverheadTest, isOverheadLayer } from '../inspectorOverhead.js';
+import {
+  aircraftOverheadTest,
+  isOverheadAircraftLayer,
+} from '../inspectorOverhead.js';
 import { STREET_LEVEL_LAYER } from '../streetLevelEvents.js';
 import { DEFAULT_CONTEXT_RADIUS_KM } from '../contextRadius.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
@@ -705,10 +708,12 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     const globe = !selected && tier.globe;
     const overhead =
       !globe &&
-      isOverheadLayer(id) &&
-      id !== 'satellites' &&
+      isOverheadAircraftLayer(id) &&
       Number.isFinite(options.overheadRadius) &&
-      (selected || where.groundFootprint !== false);
+      // A hemisphere or whole-globe stand-in is no ground footprint: every
+      // aircraft on the visible disc would sit inside it.
+      (selected ||
+        (where.groundFootprint !== false && !inspectorScope(where).hemisphere));
     const local =
       !globe &&
       (supportsLocalScopes(id) || overhead) &&
@@ -1023,8 +1028,10 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
 
   /**
    * @param {string[]} ids
-   * @param {{list?: boolean}} [options] `list`: a layer card's sorted list
-   *   (rows in range, then rows past it), not the three nearest.
+   * @param {{list?: boolean, overheadRadius?: number}} [options] `list`: a
+   *   layer card's sorted list (rows in range, then rows past it), not the
+   *   three nearest. `overheadRadius`: km within which aircraft count as
+   *   Overhead.
    */
   function inspectorGroups(ids, { list = false, overheadRadius } = {}) {
     const enabled = new Map(liveLayers().map((row) => [row.id, row]));
@@ -1254,6 +1261,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    * @param {{radiusKm?: number, limit?: number, query?: string, excludeKey?: string, excludeLayers?: string[], onlyLayers?: string[], breakdown?: boolean, overheadRange?: boolean, closestFlights?: boolean}} [options]
    *   `closestFlights` lists Flights' closest three when its radius is empty.
    * @param {string[]|null} [options.beyondLayers] Layers allowed to return rows outside the radius.
+   * @param {object|null} [options.footprint] The view (`corners`, `rect`,
+   *   `heightM`) whose ground distance the radius is measured from, instead
+   *   of the point.
    */
   function nearbyLayers(lat, lon, options = {}) {
     void managerVersion.value;
@@ -1266,9 +1276,12 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       footprint = null,
       ...asked
     } = options;
-    const groundDistance = footprint?.rect
-      ? inspectorGroundDistance(footprint, footprint.rect, false)
-      : null;
+    // A hemisphere or whole-globe stand-in has no ground footprint: measure
+    // from the view centre instead, as for a sky-only view.
+    const groundDistance =
+      footprint?.rect && !inspectorScope(footprint).hemisphere
+        ? inspectorGroundDistance(footprint, footprint.rect, false)
+        : null;
     const scope = onlyLayers ? nearbyFiltered : nearbyCard;
     const rows = liveLayers(dm).filter(
       (row) =>

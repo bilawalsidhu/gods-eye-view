@@ -3,12 +3,6 @@ import { tilePosition } from '../stories/thumbs.js';
 
 const RAD = Math.PI / 180;
 
-/** The known imaging sensor's swath width in kilometres. */
-export function satelliteSwath(described) {
-  const km = described?.sensor?.swathKm;
-  return Number.isFinite(km) && km > 0 ? km : null;
-}
-
 /** Ground metres per tile pixel at zoom 0 on the equator (Web Mercator). */
 const METRES_PER_PIXEL_Z0 = 156_543.03;
 const TILE_PX = 256;

@@ -575,6 +575,10 @@ const rowButton = (scene, layerId, id) =>
 const siteRow = (scene, key) =>
   rowButton(scene, 'military-installations', SITES[key].id);
 const satelliteRow = (scene, id) => rowButton(scene, 'satellites', String(id));
+/** The orbital panel's satellite navigation: previous, next and closest. */
+const nav = (scene) => scene.cockpit.orbital.navigation;
+/** Ride a satellite as the orbital panel's controls do. */
+const ride = (scene, id) => scene.cockpit.rideOrbitalSatellite(id);
 /** The rows as published: title, detail, tone and target. */
 const rows = (scene) => scene.store.signals ?? [];
 /** Rebuild the rows and let the view render them. */
@@ -583,7 +587,7 @@ async function refreshRows(scene) {
   await settle();
 }
 
-test('in orbit Live Signals lists the sites getNearby finds and the nearest satellites', async (t) => {
+test('in orbit Live Signals lists the sites getNearby finds; the panel the nearest satellites', async (t) => {
   const scene = await inOrbit(t);
   const { $, sites } = scene;
   assert.ok(sites.calls.getNearby > 0, 'asked the installations layer');
@@ -591,7 +595,7 @@ test('in orbit Live Signals lists the sites getNearby finds and the nearest sate
   const shown = rows(scene);
   assert.ok(shown.length <= 5, 'five rows at most');
   assert.equal(shown[0].title, 'TRACK ACQUIRED', 'the track row stays first');
-  // Two site rows, nearest to nadir first, then the satellites (debris out).
+  // The sites in reach, nearest to nadir first; no satellite rows.
   const sitesShown = shown.filter(
     (row) => row.target?.layerId === 'military-installations',
   );
@@ -603,25 +607,31 @@ test('in orbit Live Signals lists the sites getNearby finds and the nearest sate
     assert.match(row.detail, /^(BASE|AIRFIELD) · OFF-NADIR \d+\.\d°$/);
     assert.match(row.className, /nearby actionable/);
   }
-  const satellitesShown = shown.filter(
-    (row) => row.target?.layerId === 'satellites',
+  assert.ok(
+    !shown.some((row) => row.target?.layerId === 'satellites'),
+    'no satellite rows in Live Signals',
   );
+  assert.equal(
+    scene.$('#cockpit-signal-list [data-signal-layer="satellites"]'),
+    null,
+  );
+  // The panel's navigation carries the nearest satellites (debris out).
+  const { previous, next, closest } = nav(scene);
+  assert.equal(previous, null, 'no history yet');
+  assert.equal(next?.id, 49260);
   assert.deepEqual(
-    satellitesShown.map((row) => row.title),
-    ['LANDSAT 9', 'SENTINEL-2A'],
+    closest.map((satellite) => [satellite.id, satellite.label]),
+    [
+      [49260, 'LANDSAT 9'],
+      [40697, 'SENTINEL-2A'],
+    ],
   );
-  assert.match(
-    satellitesShown[0].detail,
-    /^SATELLITE · (AHEAD|[LR] \d{3}°) · [\d,.]+\s+KM$/,
-  );
+  for (const satellite of closest)
+    assert.match(satellite.distance, /^[\d,.]+\s+KM$/);
   // Each row names its own action.
   assert.equal(
     siteRow(scene, 'alpha').getAttribute('aria-label'),
     'Keep the camera on Camp Alpha',
-  );
-  assert.equal(
-    satelliteRow(scene, 49260).getAttribute('aria-label'),
-    'Ride LANDSAT 9',
   );
   // Rebuilt on the clock, rows keep their keys and times.
   const before = shown.map((row) => [row.key, row.time]);
@@ -849,10 +859,11 @@ test('turning the layer off ends the focus and says why; a reload around the sit
       (row) => row.target?.layerId === 'military-installations',
     ),
   );
-  assert.equal(
-    rows(scene).filter((row) => row.target?.layerId === 'satellites').length,
-    2,
+  assert.ok(
+    !rows(scene).some((row) => row.target?.layerId === 'satellites'),
+    'satellites stay in the panel',
   );
+  assert.equal(nav(scene).closest.length, 2, 'the panel still offers them');
   scene.sites.enabled = true;
   await refreshRows(scene);
   assert.ok(!rows(scene).some((row) => row.title === 'SITES STANDBY'));
@@ -877,20 +888,18 @@ test('turning the layer off ends the focus and says why; a reload around the sit
   assert.equal(scene.cockpit.orbital.focus.key, SITES.alpha.id);
 });
 
-test('a satellite row rides it, staying in orbit; RETURN goes back', async (t) => {
+test('the panel rides a satellite, staying in orbit; Previous goes back', async (t) => {
   const scene = await inOrbit(t);
   const { cockpit, satellites, viewer, modeEvents } = scene;
-  assert.ok(
-    !rows(scene).some((row) => row.title.startsWith('RETURN')),
-    'no history yet',
-  );
+  assert.equal(nav(scene).previous, null, 'no history yet');
   siteRow(scene, 'alpha').click();
   run(scene, 5);
   const before = Cesium.Cartesian3.clone(scene.shots.at(-1).destination);
 
   const firstTrack = cockpit.signalItems.find((item) => item.key === 'track');
   firstTrack.timestamp -= 60_000;
-  satelliteRow(scene, 49260).click();
+  assert.equal(nav(scene).closest[0].id, 49260);
+  assert.equal(ride(scene, nav(scene).closest[0].id), true);
   const newTrack = cockpit.signalItems.filter((item) => item.key === 'track');
   assert.equal(newTrack.length, 1);
   assert.ok(
@@ -912,16 +921,14 @@ test('a satellite row rides it, staying in orbit; RETURN goes back', async (t) =
     ['TRACK ACQUIRED', 'LANDSAT 9 · NADIR VIEW'],
   );
   assert.equal(shown.filter((row) => row.title === 'TRACK ACQUIRED').length, 1);
-  const back = shown.find((row) => row.title === 'RETURN · ISS (ZARYA)');
-  assert.ok(back, 'a RETURN row while there is history');
-  assert.equal(back.detail, 'PREVIOUS SATELLITE');
-  assert.equal(
-    satelliteRow(scene, 25544).getAttribute('aria-label'),
-    'Return to ISS (ZARYA)',
-  );
   assert.ok(
-    !shown.some((row) => row.title === 'ISS (ZARYA)'),
-    'listed once, as RETURN',
+    !shown.some((row) => row.target?.layerId === 'satellites'),
+    'no satellite rows',
+  );
+  assert.deepEqual(
+    nav(scene).previous,
+    { id: 25544, label: 'ISS (ZARYA)' },
+    'Previous while there is history',
   );
 
   // The camera hops along the way, never in one jump.
@@ -949,22 +956,21 @@ test('a satellite row rides it, staying in orbit; RETURN goes back', async (t) =
   run(scene, LAND_FRAMES, { drift: 0 });
   assert.ok(offNadir(scene.shots.at(-1)) < 1e-6, 'looking at nadir');
 
-  // On to another, then RETURN twice back to the start.
+  // On to another, then Previous twice back to the start.
   await refreshRows(scene);
-  satelliteRow(scene, 40697).click();
+  assert.ok(nav(scene).closest.some((satellite) => satellite.id === 40697));
+  ride(scene, 40697);
   assert.equal(cockpit.subjectId, 40697);
   await settle();
-  assert.ok(rows(scene).some((row) => row.title === 'RETURN · LANDSAT 9'));
-  satelliteRow(scene, 49260).click();
+  assert.equal(nav(scene).previous?.id, 49260);
+  ride(scene, nav(scene).previous.id);
   assert.equal(cockpit.subjectId, 49260);
   await settle();
-  satelliteRow(scene, 25544).click();
+  assert.equal(nav(scene).previous?.id, 25544);
+  ride(scene, nav(scene).previous.id);
   assert.equal(cockpit.subjectId, 25544);
   await settle();
-  assert.ok(
-    !rows(scene).some((row) => row.title.startsWith('RETURN')),
-    'back at the start',
-  );
+  assert.equal(nav(scene).previous, null, 'back at the start');
   scene.frame();
   assert.equal(cockpit.active, true);
   assert.ok(
@@ -976,66 +982,64 @@ test('a satellite row rides it, staying in orbit; RETURN goes back', async (t) =
 test('while the camera hops, no stale rows; on landing, rows measured from the new satellite', async (t) => {
   const scene = await inOrbit(t);
   const { cockpit } = scene;
-  satelliteRow(scene, 49260).click();
+  ride(scene, 49260);
   await settle();
-  // Mid-hop: TRACK ACQUIRED and RETURN only, nothing measured from the old
-  // satellite's frame (which would list LANDSAT 9 itself at 0 km).
-  let shown = rows(scene);
-  assert.deepEqual(
-    shown.map((row) => row.title),
-    ['TRACK ACQUIRED', 'RETURN · ISS (ZARYA)'],
-  );
+  // Mid-hop: TRACK ACQUIRED only, and no Closest satellites, nothing
+  // measured from the old satellite's frame (which would list LANDSAT 9
+  // itself at 0 km). Previous stays offered.
+  const midHop = () => {
+    assert.deepEqual(
+      rows(scene).map((row) => row.title),
+      ['TRACK ACQUIRED'],
+    );
+    assert.deepEqual(nav(scene).closest, []);
+    assert.equal(nav(scene).previous?.id, 25544);
+  };
+  midHop();
   scene.frame();
   scene.refreshCard();
   await settle();
   assert.ok(cockpit.orbital.hop, 'still hopping');
-  assert.deepEqual(
-    rows(scene).map((row) => row.title),
-    ['TRACK ACQUIRED', 'RETURN · ISS (ZARYA)'],
-  );
+  midHop();
   // Landed: the first frame on the satellite rebuilds them at once.
   for (let i = 0; i < Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 2; i += 1)
     scene.frame();
   await settle();
-  shown = rows(scene);
+  const shown = rows(scene);
   assert.ok(
     shown.some((row) => row.target?.layerId === 'military-installations'),
     'sites back',
   );
-  const satellitesShown = shown.filter(
-    (row) =>
-      row.title !== 'TRACK ACQUIRED' && row.target?.layerId === 'satellites',
-  );
+  assert.ok(!shown.some((row) => row.target?.layerId === 'satellites'));
+  const { closest, previous } = nav(scene);
+  assert.ok(closest.length > 0, 'closest measured from the new satellite');
   assert.ok(
-    !satellitesShown.some((row) => row.title === 'LANDSAT 9'),
+    !closest.some((satellite) => satellite.id === 49260),
     'never the ridden one',
   );
-  assert.equal(
-    satellitesShown.filter((row) => row.target.id === '25544').length,
-    1,
-    'ISS only as RETURN',
-  );
+  assert.equal(previous?.id, 25544, 'ISS as Previous');
 });
 
-test('RETURN to a satellite that left the catalogue offers the one before it', async (t) => {
+test('Previous to a satellite that left the catalogue offers the one before it', async (t) => {
   const scene = await inOrbit(t);
   const { cockpit, satellites } = scene;
-  satelliteRow(scene, 49260).click();
+  ride(scene, 49260);
   for (let i = 0; i < 80; i += 1) scene.frame();
   await settle();
-  satelliteRow(scene, 40697).click();
+  ride(scene, 40697);
   for (let i = 0; i < 80; i += 1) scene.frame();
   await settle();
-  assert.ok(rows(scene).some((row) => row.title === 'RETURN · LANDSAT 9'));
+  assert.equal(nav(scene).previous?.id, 49260);
   satellites.remove(49260);
-  satelliteRow(scene, 49260).click();
+  ride(scene, nav(scene).previous.id);
   assert.equal(cockpit.subjectId, 40697, 'still on the same satellite');
   await settle();
-  assert.ok(
-    rows(scene).some((row) => row.title === 'RETURN · ISS (ZARYA)'),
+  assert.deepEqual(
+    nav(scene).previous,
+    { id: 25544, label: 'ISS (ZARYA)' },
     'the one before',
   );
-  satelliteRow(scene, 25544).click();
+  ride(scene, nav(scene).previous.id);
   assert.equal(cockpit.subjectId, 25544);
 });
 
@@ -1166,7 +1170,7 @@ test('reduced motion cuts onto the site, back, and between satellites', async (t
   assert.ok(missDeg(scene.frame(), 'alpha') < 1e-5, 'on it at once');
   scene.click(EMPTY_GROUND);
   assert.ok(offNadir(scene.frame()) < 1e-6, 'back at once');
-  satelliteRow(scene, 49260).click();
+  ride(scene, 49260);
   const shot = scene.frame();
   assert.ok(
     Cesium.Cartesian3.distance(
@@ -1207,7 +1211,7 @@ test('the focused site keeps its row after nearer sites push it down', async (t)
   const sitesShown = rows(scene).filter(
     (row) => row.target?.layerId === 'military-installations',
   );
-  assert.equal(sitesShown.length, 2);
+  assert.equal(sitesShown.length, 4, 'four site rows below TRACK ACQUIRED');
   assert.equal(
     sitesShown[0].target.id,
     SITES.alpha.id,
@@ -1251,11 +1255,28 @@ test('a site the layer drops in a reload keeps its row, and its row still focuse
 
 test('shown rows keep their places while they still qualify', async (t) => {
   const scene = await inOrbit(t);
-  await settle();
+  // Two more sites in reach, so the four site rows are all taken.
+  for (const [i, latitude, longitude] of [
+    [1, 30.7, -96.3],
+    [2, 29.4, -97.7],
+  ])
+    scene.sites.records.push({
+      id: `osm:military:way/88${i}`,
+      osmKey: `way/88${i}`,
+      name: `Filler ${i}`,
+      class: 'base',
+      kind: 'installation',
+      latitude,
+      longitude,
+      memberNames: [],
+      sources: [],
+    });
+  await refreshRows(scene);
   const sitesBefore = rows(scene)
     .filter((row) => row.target?.layerId === 'military-installations')
     .map((row) => row.target.id);
-  // A site appears right below the satellite, nearer to nadir than both.
+  assert.equal(sitesBefore.length, 4, 'every site row taken');
+  // A site appears right below the satellite, nearer to nadir than all.
   scene.sites.records.push({
     id: 'osm:military:way/999',
     osmKey: 'way/999',

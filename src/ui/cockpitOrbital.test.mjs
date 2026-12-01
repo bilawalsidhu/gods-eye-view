@@ -85,6 +85,10 @@ test('the orbital panel steps independently of the visible signal rows', async (
   await nextTick();
   const previous = f.section().querySelector('button[aria-label="Previous"]');
   const next = f.section().querySelector('button[aria-label="Next"]');
+  assert.equal(
+    previous.closest('nav').getAttribute('aria-label'),
+    'Satellite navigation',
+  );
   assert.equal(previous.disabled, true);
   assert.equal(next.disabled, true);
   f.store.publishOrbital({
@@ -410,4 +414,23 @@ test('unknown identity fields leave their rows out', async (t) => {
     f.text('.cockpit-orbital-ident-text'),
     'EPOCH 2026-11-04 08:12Z',
   );
+});
+
+test('SENSOR hands focus past a collapsed NADIR to a visible control', async (t) => {
+  const f = fixture(t);
+  const viewSwitch = document.body.appendChild(
+    document.createElement('button'),
+  );
+  viewSwitch.id = 'map-view-switch';
+  const withSensor = { ...VIEW, sensor: { zoom: 2 } };
+  f.store.publishOrbital(withSensor);
+  await nextTick();
+  f.section()
+    .querySelector('[aria-controls="cockpit-orbital-details"]')
+    .click();
+  await nextTick();
+  f.section().querySelector('#cockpit-orbital-sensor').focus();
+  f.store.publishOrbital({ ...withSensor, look: { offset: true } });
+  await settle();
+  assert.equal(document.activeElement, viewSwitch);
 });

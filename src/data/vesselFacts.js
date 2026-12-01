@@ -73,13 +73,14 @@ function navState(value) {
  *   destination: string, mmsi: string, lengthM: number|null,
  *   beamM: number|null, positionTime: string, navState: string}}
  */
-export function vesselFacts(record = {}) {
+export function vesselFacts(record = {}, { headingFirst = false } = {}) {
   const speed = finite(record?.speed ?? record?.speedKts);
+  const heading = record?.heading ?? record?.headingDeg;
+  const course = record?.course ?? record?.courseDeg;
+  // The card's Course is the course over ground; the map callout points the
+  // way the ship faces when it says.
   const direction = finite(
-    record?.heading ??
-      record?.course ??
-      record?.headingDeg ??
-      record?.courseDeg,
+    headingFirst ? (heading ?? course) : (course ?? heading),
   );
   const epoch = finite(record?.lastPositionEpoch ?? record?.positionEpochSec);
   const date = epoch === null ? null : new Date(epoch * 1000);

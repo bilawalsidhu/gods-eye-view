@@ -142,8 +142,9 @@ export function createCards({ services, parts: components }) {
 
   function buildSelectedVesselCard(record) {
     const mark = nonVesselKind(record);
-    // The same facts the Context card and the Nearby rows show.
-    const facts = vesselFacts(record);
+    // The Context card's facts, but the callout leads with heading where the
+    // card uses course over ground.
+    const facts = vesselFacts(record, { headingFirst: true });
     const details = [
       isFixed(mark)
         ? aidKind(vesselTypeShort(record) || markWord(record, mark), record)

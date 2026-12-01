@@ -33,7 +33,9 @@ const props = defineProps({
   rows: { type: Array, default: () => [] },
   /** In range but not listed (the list keeps the nearest). */
   more: { type: Number, default: 0 },
+  /** Aircraft or satellites above 10° of elevation, listed under their own divider. */
   overheadRows: { type: Array, default: () => [] },
+  /** That divider's text ("Overhead within 250 km · 3"). */
   overheadLabel: { type: String, default: '' },
   /** The nearest items past the range. */
   beyond: { type: Array, default: () => [] },

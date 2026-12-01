@@ -375,8 +375,8 @@ test('Radio folds its own controls under Context and keeps Cockpit power control
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.radio-tuner-needle,[\s\S]*?\.radio-tuner-tick\s*\{\s*transition: none;/);
   assert.doesNotMatch(ui, /_radioTunerCameraRemove = this\.viewer\?\.camera\?\.changed/);
   assert.match(radioPresentation, /classList\.toggle\('radio-broadcasting', state\.audioState === 'playing'\)/);
-  assert.match(radioBindings, /cycleStation\(direction, \{[\s\S]*?rotate: rotate && !this\.actions\.isCockpitActive\?\.\(\),[\s\S]*?stationIds:/);
-  const cycleStart = radioBindings.indexOf('const cycleRadio = (direction, { rotate = true } = {}) =>');
+  assert.match(radioBindings, /cycleStation\(direction, \{[\s\S]*?rotate: !this\.actions\.isCockpitActive\?\.\(\),[\s\S]*?stationIds:/);
+  const cycleStart = radioBindings.indexOf('const cycleRadio = (direction) =>');
   const cycleMethod = radioBindings.slice(cycleStart, radioBindings.indexOf('const toggleRadio', cycleStart));
   assert.doesNotMatch(cycleMethod, /refreshTunerBand/);
   assert.match(radioBindings, /_radioTunerBandPinnedForNavigation = true/);

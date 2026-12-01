@@ -16,7 +16,9 @@ import UiIcon from '../../kit/UiIcon.vue';
 // controls show their initial state. The controls call RadioControls through
 // the store. The Display popover's slots
 // are static: the Display panel teleports its real controls into them while
-// the Cockpit display portal publishes them.
+// the Cockpit display portal publishes them. The Radio popover's
+// #cockpit-radio-mini and #cockpit-radio-stations slots take the shared mini
+// player and station list, which Context teleports in while Radio is open.
 const store = useRadioStore();
 const { act } = store;
 const { view: radio, utility } = storeToRefs(store);

@@ -178,7 +178,12 @@ watch(
 );
 watch(
   sensorStepShown,
-  (shown) => !shown && handFocus(sensorButton.value, () => nadirButton.value),
+  // NADIR sits in the details, hidden while they are collapsed.
+  (shown) =>
+    !shown &&
+    handFocus(sensorButton.value, () =>
+      readoutCollapsed.value ? null : nadirButton.value,
+    ),
   { flush: 'pre' },
 );
 
@@ -332,7 +337,7 @@ const lensStyle = computed(() => {
       <aside id="cockpit-orbital-readout" class="cockpit-orbital-readout cockpit-context-window" :aria-label="t('Orbital view')" :data-collapsed="String(readoutCollapsed)">
         <header class="cockpit-card-header cockpit-orbital-summary">
           <p class="cockpit-orbital-kicker">{{ mount !== null ? t('STATION VIEW · {name}', { name: mount }) : look.offset ? t('ORBITAL VIEW · OFF-NADIR') : t('ORBITAL VIEW · NADIR') }}</p>
-          <nav class="cockpit-card-actions" :aria-label="t('Orbital view')">
+          <nav class="cockpit-card-actions" :aria-label="t('Satellite navigation')">
             <UiButton :label="t('Previous')" :title="previousSatellite?.label" :disabled="!previousSatellite" @click="rideSatellite(previousSatellite)">
               <UiIcon name="skip_previous" :size="null" />
             </UiButton>

@@ -7,6 +7,7 @@ import { normalizeRadioCountryInput } from '../../../data/radioCountry.js';
 import { loadCities, nearestCityIn } from '../../../data/wikidataCities.js';
 import { contextNeedle, matchesContextSearch } from '../../contextSearch.js';
 import { inspectorFeedLabel } from '../../layerRowState.js';
+import { useCockpitStore } from '../../stores/cockpit.js';
 import { useEntityCardStore } from '../../stores/entityCard.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
 import { usePinnedStore } from '../../stores/pinned.js';
@@ -56,7 +57,15 @@ const failure = computed(() =>
   failedHere.value ? stationFailureText(props.ui) : '',
 );
 
-const center = computed(() => view.value?.center || null);
+// In the Cockpit, distances run from the ridden subject where its position is
+// published (the orbital view's); elsewhere there they are left out, as the
+// Context view's centre does not follow the Cockpit.
+const cockpitStore = useCockpitStore();
+const center = computed(() => {
+  if (!props.cockpit) return view.value?.center || null;
+  const at = cockpitStore.orbital;
+  return Number.isFinite(at?.latitude) && Number.isFinite(at?.longitude) ? { lat: at.latitude, lon: at.longitude } : null;
+});
 const away = (station) =>
   center.value && Number.isFinite(station?.lat) ? greatCircleKm(center.value, { lat: station.lat, lon: station.lon }) : null;
 const distance = (km) =>

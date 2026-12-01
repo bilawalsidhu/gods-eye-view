@@ -27,7 +27,7 @@ export const COCKPIT_UTILITY_REC_GAP_PX = 12;
 
 export const COCKPIT_UTILITY_SIGNAL_GAP_PX = 8;
 
-// Display and Radio start where the left rail does (max(206px, 22vh) in
+// Display and Radio start where the left rail does (the left rail's top in
 // cockpit-panels.css), so the two rails' tops line up.
 export const COCKPIT_UTILITY_MIN_TOP_PX = 238;
 

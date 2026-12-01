@@ -147,8 +147,8 @@ const rangeAction = computed(() =>
   <section id="cockpit-radar" class="cockpit-radar" :class="{ 'cockpit-radar--with-beyond': radar?.beyond?.length }" :style="{ '--radar-beyond-rows': radar?.beyond?.length }" :aria-label="t('Bridge radar')" :hidden="!radar">
     <header class="cockpit-card-header cockpit-radar-header">
       <span class="cockpit-card-kicker">{{ t('Bridge radar') }}</span>
-      <nav class="cockpit-card-actions" :aria-label="t('Bridge radar')">
-        <UiButton :label="t('Previous')" :disabled="!radar?.navigation?.previous" @click="cockpit.act('navigateBridge', -1)">
+      <nav class="cockpit-card-actions" :aria-label="t('Vessel navigation')">
+        <UiButton :label="t('Previous')" :title="radar?.navigation?.previous" :disabled="!radar?.navigation?.previous" @click="cockpit.act('navigateBridge', -1)">
           <UiIcon name="skip_previous" :size="null" />
         </UiButton>
         <UiButton :label="t('Next')" :title="radar?.navigation?.next" :disabled="!radar?.navigation?.next" @click="cockpit.act('navigateBridge', 1)">
