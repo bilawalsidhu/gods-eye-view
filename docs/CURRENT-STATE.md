@@ -5377,11 +5377,15 @@ across all clients, three times the per-client cap, following the same
 variable. A refused request answers 429 with `Retry-After: 60`, the length of
 the limiter's sliding window, and reaches neither the cache nor
 api.adsbdb.com. Each browser enrichment queue drips at most 300/minute and one
-tab runs two (Flights and Local ADS-B), so an ordinary session never meets the
-limit. Both queues already made a refused lookup askable again after their
-60-second cool-down; they now wait the refusal's own `retryAfterMs` instead,
-which the live source's `httpError` sets to 45 s for every 429 (the server's
-`Retry-After` is not read).
+tab runs two (Flights and Local ADS-B), so one tab connecting directly never
+meets the limit. Behind a reverse proxy every user arrives from the proxy's
+address and they share one budget; such a setup should raise
+`GEV_RATELIMIT_ADSBDB_PER_MIN` to about 600 per tab expected at once. Both
+queues already made a refused lookup askable again after their 60-second
+cool-down; they now wait the refusal's own `retryAfterMs` instead, which the
+live source's `httpError` sets to 45 s for every 429 (the server's
+`Retry-After` is not read). Planespotters photo lookups share the Flights
+queue, so a rate-limited one is also asked again after 45 s.
 
 Both enrichment caches hold at most 20,000 entries each, dropping the
 least-recently-written first. `.gev-cache/adsbdb.json` stores each cache as
