@@ -122,6 +122,19 @@ function heldFetch(t) {
   return held;
 }
 
+/**
+ * Wait for a request, failing instead of hanging if it is still waiting on an
+ * upstream call after pending work has run.
+ */
+function within(promise) {
+  return Promise.race([
+    promise,
+    settle().then(() => {
+      throw new Error('the request is still waiting on an upstream call');
+    }),
+  ]);
+}
+
 /** Let pending requests run up to their upstream call. */
 async function settle() {
   for (let turn = 0; turn < 20; turn += 1)
@@ -639,6 +652,7 @@ for (const [failure, fail] of Object.entries(SHARED_FAILURES)) {
     for (const response of await Promise.all(waiters)) {
       assert.equal(response.statusCode, 502);
       assert.equal(response.headers['cache-control'], 'no-store');
+      assert.deepEqual(response.body, { error: 'OpenSky track fetch failed' });
     }
 
     const retry = request(track, { url: '/?icao24=7dd001' });
@@ -663,16 +677,18 @@ test('every request sharing a call that meets a 429 is refused with the cooldown
   held.calls[0].resolve(
     new Response('{}', {
       status: 429,
-      headers: { 'x-rate-limit-retry-after-seconds': '300' },
+      headers: { 'x-rate-limit-retry-after-seconds': '30' },
     }),
   );
   for (const response of await Promise.all(waiters)) {
     assert.equal(response.statusCode, 429);
-    assert.equal(response.headers['retry-after'], '300');
+    assert.equal(response.headers['retry-after'], '30');
     assert.equal(response.headers['cache-control'], 'no-store');
   }
 
-  t.mock.timers.tick(300_000);
+  // 30 s on, the cooldown is over but a cached 429 would still be inside
+  // its 60 s window, so this lookup would be answered from it.
+  t.mock.timers.tick(30_000);
   const after = request(track, { url: '/?icao24=7ee001' });
   await settle();
   assert.equal(held.calls.length, 2, 'no 429 was cached for the key');
@@ -749,14 +765,57 @@ test('after a shared call succeeds the next request is served from the cache', a
     request(track, { url: '/?icao24=7aa0ff' }),
   );
   await settle();
-  held.calls[0].resolve(trackOk());
-  for (const response of await Promise.all(waiters))
+  // Answer every call made, so a regression that makes more than one fails
+  // the count below rather than leaving a request waiting.
+  for (const call of held.calls) call.resolve(trackOk());
+  for (const response of await within(Promise.all(waiters)))
     assert.equal(response.statusCode, 200);
+  assert.equal(held.calls.length, 1, 'three requests, one call');
 
-  const again = await request(track, { url: '/?icao24=7aa0ff' });
+  held.auto = trackOk;
+  const again = await within(request(track, { url: '/?icao24=7aa0ff' }));
   assert.equal(again.statusCode, 200);
   assert.deepEqual(again.body, { path: [] });
   assert.equal(held.calls.length, 1, 'no new call');
+});
+
+test('a fresh cached 404 is still served during a cooldown', async (t) => {
+  environment(t, NO_CREDENTIALS);
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  let upstreamCalls = 0;
+  let cooling = false;
+  stubFetch(t, async () => {
+    upstreamCalls += 1;
+    return cooling
+      ? new Response('{}', {
+          status: 429,
+          headers: { 'x-rate-limit-retry-after-seconds': '120' },
+        })
+      : new Response('{}', { status: 404 });
+  });
+  const track = install(trackBackfillProxies()).get('/api/flights/track');
+
+  assert.equal(
+    (await request(track, { url: '/?icao24=7ab001' })).statusCode,
+    404,
+  );
+  cooling = true;
+  t.mock.timers.tick(30_000);
+  assert.equal(
+    (await request(track, { url: '/?icao24=7ab002' })).statusCode,
+    429,
+    'this lookup arms the cooldown',
+  );
+
+  const cached = await request(track, { url: '/?icao24=7ab001' });
+  assert.equal(
+    cached.statusCode,
+    404,
+    'a 404 inside its 60 s window is current, so it is served',
+  );
+  assert.deepEqual(cached.body, { error: 'Track source HTTP 404' });
+  assert.equal(cached.headers['cache-control'], 'no-store');
+  assert.equal(upstreamCalls, 2, 'served from the cache, not OpenSky');
 });
 
 test('a malformed icao24 is still rejected before any upstream call', async (t) => {
