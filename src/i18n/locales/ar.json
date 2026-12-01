@@ -3737,7 +3737,6 @@
   "No {source} imagery near {place}": "لا توجد صور {source} قرب {place}",
   "{reason} (filters on: {filters})": "{reason} (المرشحات المفعّلة: {filters})",
   "Rail": "السكك الحديدية",
-  "Urban rail": "القطارات الحضرية",
   "Local rail": "قطارات الضواحي",
   "Regional rail": "القطارات الإقليمية",
   "National rail": "القطارات الوطنية",

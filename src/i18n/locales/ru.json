@@ -3565,7 +3565,6 @@
   "No {source} imagery near {place}": "Нет снимков {source} рядом с местом «{place}»",
   "{reason} (filters on: {filters})": "{reason} (включены фильтры: {filters})",
   "Rail": "Железная дорога",
-  "Urban rail": "Городской",
   "Local rail": "Пригородный",
   "Regional rail": "Региональный",
   "National rail": "Дальнего следования",

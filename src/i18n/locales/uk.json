@@ -3565,7 +3565,6 @@
   "No {source} imagery near {place}": "Немає знімків {source} поблизу: {place}",
   "{reason} (filters on: {filters})": "{reason} (увімкнено фільтри: {filters})",
   "Rail": "Залізниця",
-  "Urban rail": "Міський",
   "Local rail": "Приміський",
   "Regional rail": "Регіональний",
   "National rail": "Далекого сполучення",

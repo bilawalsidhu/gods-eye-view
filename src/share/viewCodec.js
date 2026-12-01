@@ -350,7 +350,6 @@ export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
     other: true,
   }),
   rail: Object.freeze({
-    transit: true,
     local: true,
     regional: true,
     national: true,

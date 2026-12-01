@@ -541,17 +541,13 @@ test('fact formatting follows the field suffix', () => {
 });
 
 test('warnings lead with an emergency, then the squawk code, and stay out of the facts', () => {
-  assert.deepEqual(
-    warningsOf({ emergency: true, emergencyKind: 'medical' }),
-    ['Emergency: medical'],
-  );
+  assert.deepEqual(warningsOf({ emergency: true, emergencyKind: 'medical' }), [
+    'Emergency: medical',
+  ]);
   assert.deepEqual(warningsOf({ squawk: '7600' }), [
     'Radio failure (squawk 7600)',
   ]);
-  assert.deepEqual(
-    warningsOf({ squawk: '1200', emergencyKind: 'none' }),
-    [],
-  );
+  assert.deepEqual(warningsOf({ squawk: '1200', emergencyKind: 'none' }), []);
   assert.deepEqual(warningsOf({ tsunami: 1 }), ['Tsunami warning issued']);
   const urgent = manager({
     flights: {
@@ -1332,8 +1328,8 @@ test('a train naming no category or mode picks its model as plain rail', () => {
           id: 'rail:feed:M1',
           lat: 59.91,
           lon: 10.71,
-          category: 'transit',
-          mode: 'metro',
+          category: 'regional',
+          mode: 'rail',
         },
       ],
     },
@@ -1346,7 +1342,7 @@ test('a train naming no category or mode picks its model as plain rail', () => {
   assert.deepEqual(
     describeEntity(trains, { layerId: 'rail', id: 'rail:feed:M1' })
       .modelSubject,
-    { fleet: 'transit', railCategory: 'transit', railMode: 'metro' },
+    { fleet: 'transit', railCategory: 'regional', railMode: 'rail' },
   );
 });
 

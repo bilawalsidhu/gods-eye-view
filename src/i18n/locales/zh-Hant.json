@@ -3307,7 +3307,6 @@
   "No {source} imagery near {place}": "{place} 附近沒有 {source} 影像",
   "{reason} (filters on: {filters})": "{reason}（已開啟篩選：{filters}）",
   "Rail": "鐵路",
-  "Urban rail": "城市軌道",
   "Local rail": "市郊鐵路",
   "Regional rail": "區域鐵路",
   "National rail": "長途鐵路",

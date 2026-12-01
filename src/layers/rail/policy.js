@@ -147,7 +147,6 @@ export const STOP_REFRESH_MS = 1_000;
  * a train never reads as a bus drawn by the other layer.
  */
 export const RAIL_CATEGORY_COLORS = Object.freeze({
-  transit: '#FF7A59',
   local: '#F2D04B',
   regional: '#7BE495',
   national: '#5AB8FF',
@@ -156,18 +155,10 @@ export const RAIL_CATEGORY_COLORS = Object.freeze({
 
 /** Panel and card words for each category. */
 export const RAIL_CATEGORY_LABELS = Object.freeze({
-  transit: msg('Urban rail'),
   local: msg('Local rail'),
   regional: msg('Regional rail'),
   national: msg('National rail'),
   international: msg('International rail'),
-});
-
-/** Card words for what runs on the track, shared with the Transit layer's. */
-const RAIL_MODE_WORDS = Object.freeze({
-  rail: msg('Train'),
-  metro: msg('Subway'),
-  tram: msg('Tram'),
 });
 
 /** Default visibility: every category on. */
@@ -206,15 +197,6 @@ export function normalizeRailCategories(
  */
 export function railTrainKey(feedId, trainId) {
   return `rail:${feedId}:${trainId}`;
-}
-
-/** The movement module's speed ceilings are keyed by Transit mode names. */
-export function playbackModeFor(railMode) {
-  return railMode === 'metro'
-    ? 'subway'
-    : railMode === 'tram'
-      ? 'tram'
-      : 'rail';
 }
 
 /** Card words for where a train's position comes from. */
@@ -302,7 +284,7 @@ export function buildRailSelectionCopy(
     null;
   const title = railCardTitle(record, headsign, t);
   const category = t(RAIL_CATEGORY_LABELS[record.category] || 'Train');
-  const mode = t(RAIL_MODE_WORDS[record.mode] || RAIL_MODE_WORDS.rail);
+  const mode = t('Train');
   /** Lines with a rank: when the card is too long, the highest ranks go. */
   const lines = [];
   const add = (rank, text) => lines.push({ rank, text });
@@ -328,8 +310,6 @@ export function buildRailSelectionCopy(
   // The feed's own stop id says less than the schedule pack's stop names.
   const lastReport = haveStops ? '' : lastReportText(record, t);
   if (lastReport) add(8, lastReport);
-  if (record.mode === 'metro')
-    add(5, t('Shown at street level · depth not in the feed'));
   add(6, vehicleIdText(record, t));
 
   // Past the limit, the highest ranks go; the rest keep their order.

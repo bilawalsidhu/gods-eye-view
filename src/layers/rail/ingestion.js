@@ -13,7 +13,6 @@ import {
 import {
   MAX_TRAINS_TOTAL,
   isLiveRailPositionSource,
-  playbackModeFor,
   railTrainKey,
 } from './policy.js';
 import {
@@ -241,7 +240,6 @@ export function createIngestion({ state, services, parts, source }) {
     if (entry.category !== record.category || entry.railMode !== record.mode) {
       entry.category = record.category;
       entry.railMode = record.mode;
-      entry.mode = playbackModeFor(record.mode);
       parts.rendering.paint(entry);
     }
     updatePlayback(entry, observation.wallNowMs, observation.monoNowMs);
@@ -259,7 +257,9 @@ export function createIngestion({ state, services, parts, source }) {
       marker: null,
       category: record.category,
       railMode: record.mode,
-      mode: playbackModeFor(record.mode),
+      // The movement module's speed ceilings are keyed by Transit mode
+      // names; every train this layer shows is `rail`.
+      mode: 'rail',
       // A route the classifier named is a fact about the train, so its
       // speed ceiling applies; the movement module reads this flag.
       modeInferred: false,
@@ -352,7 +352,7 @@ export function createIngestion({ state, services, parts, source }) {
         context: {
           trip: record.tripId || '',
           route: record.routeId || '',
-          mode: playbackModeFor(record.mode),
+          mode: 'rail',
         },
       };
       let entry = state._trains.get(key);

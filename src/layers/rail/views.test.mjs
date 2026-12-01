@@ -37,7 +37,7 @@ const near = (id, extra) =>
 test('a train with a course draws one car’s view along it, in its category colour, not its badge', async (t) => {
   const app = await trains(t, new Set(['viewSheets']), [
     near('T1', { bearing: 120, category: 'regional', mode: 'rail' }),
-    near('M1', { bearing: 30, category: 'transit', mode: 'metro' }),
+    near('I1', { bearing: 30, category: 'international', mode: 'rail' }),
     near('S1', { bearing: null }),
   ]);
   assert.deepEqual(
@@ -60,7 +60,7 @@ test('a train with a course draws one car’s view along it, in its category col
     regional.color.map((c) => Math.round(c * 255)),
     [0x7b, 0xe4, 0x95, 255],
   );
-  assert.equal(item(app, 'M1').image.first, TRANSIT_VIEWS.subjects.metro);
+  assert.equal(item(app, 'I1').image.first, TRANSIT_VIEWS.subjects.high_speed);
   // No course: a view has a front, so the round badge stays.
   const still = item(app, 'S1');
   assert.equal(still.image.views, undefined);

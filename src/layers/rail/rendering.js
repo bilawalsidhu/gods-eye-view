@@ -45,10 +45,8 @@ import {
   MARKER_PIXEL_SIZE,
   RAIL_CATEGORY_COLORS,
   UNSELECTED_TRAIN_ALPHA,
-  playbackModeFor,
 } from './policy.js';
 import { placeOnPath } from './pathBinding.js';
-import { RAIL_METRO_M_PATH } from './railBadgeArt.js';
 import {
   fleetModelSet,
   loadFleetModelSet,
@@ -97,27 +95,16 @@ function viewTint(category, dim) {
   return tint;
 }
 
-/** @type {Path2D|null} */
-let metroPath = null;
-
-/** The metro "M" as a Path2D, built on first use. */
-function metroGlyph() {
-  metroPath ??= new Path2D(RAIL_METRO_M_PATH);
-  return metroPath;
-}
-
 /** Layers built so far, so each one's draw set has an id of its own. */
 let instances = 0;
 
 /**
- * Draw one category/mode sprite: a filled disc in the category colour with a
- * dark rim and a white glyph for what runs on the track (a train front, a
- * tram with its pantograph, or the metro "M"). Drawn once per pair and reused.
+ * Draw one category's sprite: a filled disc in the category colour with a
+ * dark rim and a white train front. Drawn once per category and reused.
  * @param {string} category
- * @param {string} mode
  * @returns {HTMLCanvasElement}
  */
-function drawSprite(category, mode) {
+function drawSprite(category) {
   const canvas = document.createElement('canvas');
   canvas.width = SPRITE_PX;
   canvas.height = SPRITE_PX;
@@ -131,11 +118,6 @@ function drawSprite(category, mode) {
   g.strokeStyle = 'rgba(10, 14, 20, 0.85)';
   g.stroke();
   g.fillStyle = '#ffffff';
-  g.strokeStyle = '#ffffff';
-  if (mode === 'metro') {
-    g.fill(metroGlyph());
-    return canvas;
-  }
   // Train front: body, windscreen cut out, two lamps.
   g.beginPath();
   g.roundRect(c - 13, c - 14, 26, 28, 6);
@@ -146,14 +128,6 @@ function drawSprite(category, mode) {
   g.arc(c - 7, c + 7, 2.5, 0, Math.PI * 2);
   g.arc(c + 7, c + 7, 2.5, 0, Math.PI * 2);
   g.fill();
-  if (mode === 'tram') {
-    g.lineWidth = 3;
-    g.beginPath();
-    g.moveTo(c - 6, c - 14);
-    g.lineTo(c, c - 22);
-    g.lineTo(c + 6, c - 14);
-    g.stroke();
-  }
   return canvas;
 }
 
@@ -181,11 +155,11 @@ export function createRendering({ state, services, parts }) {
   const pathPoint = { lat: NaN, lon: NaN, bearingDeg: NaN };
   const instance = (instances += 1);
 
-  /** The icon a category and mode draw: one canvas per pair, reused. */
-  function spriteFor(category, mode) {
-    const key = `rail:${category}:${mode}`;
+  /** The icon a category draws: one canvas per category, reused. */
+  function spriteFor(category) {
+    const key = `rail:${category}`;
     if (!sprites.has(key))
-      sprites.set(key, { canvas: drawSprite(category, mode), key });
+      sprites.set(key, { canvas: drawSprite(category), key });
     return sprites.get(key);
   }
 
@@ -851,7 +825,7 @@ export function createRendering({ state, services, parts }) {
       state._views && model
         ? transitViewRef(
             model.model,
-            transitIcon(playbackModeFor(entry.railMode), undefined, {
+            transitIcon('rail', undefined, {
               heading: true,
             }),
           )
@@ -860,7 +834,7 @@ export function createRendering({ state, services, parts }) {
     marker.heading = heading;
     marker.view = view !== null;
     marker.course = view ? entry.courseDeg : undefined;
-    marker.image = view ?? spriteFor(entry.category, entry.railMode);
+    marker.image = view ?? spriteFor(entry.category);
     // Selection dims the other trains; the selected one keeps its size.
     marker.color = view ? viewTint(entry.category, dim) : tintFor(entry);
     marker.trueSizeM =

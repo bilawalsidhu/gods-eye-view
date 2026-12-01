@@ -3479,7 +3479,6 @@
   "No {source} imagery near {place}": "Aucune image {source} près de {place}",
   "{reason} (filters on: {filters})": "{reason} (filtres actifs : {filters})",
   "Rail": "Trains",
-  "Urban rail": "Urbain",
   "Local rail": "Périurbain",
   "Regional rail": "Régional",
   "National rail": "Grandes lignes",

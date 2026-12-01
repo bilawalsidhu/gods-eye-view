@@ -3307,7 +3307,6 @@
   "No {source} imagery near {place}": "{place}の近くに{source}の画像はありません",
   "{reason} (filters on: {filters})": "{reason}（有効なフィルター：{filters}）",
   "Rail": "鉄道",
-  "Urban rail": "都市鉄道",
   "Local rail": "近郊列車",
   "Regional rail": "地域列車",
   "National rail": "長距離列車",

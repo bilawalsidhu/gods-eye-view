@@ -357,8 +357,10 @@ const OPTION_GROUPS = Object.freeze({
     booleanOption('cable', 'c', true),
     booleanOption('other', 'o', true),
   ]),
+  // Rail category toggles (RAIL_CATEGORIES). `t` was the urban rail
+  // category, now drawn by Transit: a link that carries it still opens, with
+  // the token ignored, so `t` is never given to another rail option.
   rail: Object.freeze([
-    booleanOption('transit', 't', true),
     booleanOption('local', 'l', true),
     booleanOption('regional', 'r', true),
     booleanOption('national', 'n', true),

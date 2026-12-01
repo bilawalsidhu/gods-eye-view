@@ -3479,7 +3479,6 @@
   "No {source} imagery near {place}": "אין צילומים של {source} ליד {place}",
   "{reason} (filters on: {filters})": "{reason} (מסננים פעילים: {filters})",
   "Rail": "רכבות",
-  "Urban rail": "רכבת עירונית",
   "Local rail": "רכבת מקומית",
   "Regional rail": "רכבת אזורית",
   "National rail": "רכבת ארצית",
