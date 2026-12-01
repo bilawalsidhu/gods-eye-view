@@ -4,8 +4,7 @@ import './testSupport/stubMgrs.mjs';
 
 const { IntelHUD } = await import('./hud.js');
 
-const regionLabel = (lat, lon) =>
-  IntelHUD.prototype._regionLabel.call(null, lat, lon);
+const regionLabel = (lat, lon) => IntelHUD.prototype._regionLabel(lat, lon);
 
 test('the Middle East reads as its own region', () => {
   assert.equal(regionLabel(32.5, 48), 'MIDDLE EAST');
