@@ -25,6 +25,13 @@ export function createGroundFloor({
   const MESH_FLOOR_BELOW_PRIOR_M = 15;
   const MESH_FLOOR_ABOVE_PRIOR_M = 80;
 
+  /** @constant {number} Pitch of the coarse floor grid in degrees — the spacing
+   *  `coarseFloorCoord` rounds to, and therefore the step between adjacent cells. */
+  const FLOOR_CELL_DEG = 0.001;
+
+  /** @constant {number} Decimal places `coarseFloorCoord` keeps: the digits of `FLOOR_CELL_DEG`. */
+  const FLOOR_CELL_DIGITS = Math.round(-Math.log10(FLOOR_CELL_DEG));
+
   /**
    * Snaps a coordinate to the coarse (3-decimal, ~111 m) floor grid.
    * @param {number} lat
@@ -32,7 +39,10 @@ export function createGroundFloor({
    * @returns {{lat: number, lon: number}} Grid-cell coordinate.
    */
   function coarseFloorCoord(lat, lon) {
-    return { lat: Number(lat.toFixed(3)), lon: Number(lon.toFixed(3)) };
+    return {
+      lat: Number(lat.toFixed(FLOOR_CELL_DIGITS)),
+      lon: Number(lon.toFixed(FLOOR_CELL_DIGITS)),
+    };
   }
 
   /**
@@ -111,10 +121,6 @@ export function createGroundFloor({
     const lifted = floorM + liftM;
     return displayHeightM < lifted ? lifted : null;
   }
-
-  /** @constant {number} Pitch of the coarse floor grid in degrees — the spacing
-   *  `coarseFloorCoord` rounds to, and therefore the step between adjacent cells. */
-  const FLOOR_CELL_DEG = 0.001;
 
   /** @constant {number} Resolved neighbours required before one may be borrowed.
    *  A single reading cannot be checked against anything: a hangar roof and an
@@ -542,6 +548,39 @@ export function createGroundFloor({
     );
   }
 
+  /**
+   * Ground-floor reads for one synchronous loop. DEM reads share a value
+   * per ~111 m cell except at rounding boundaries. Mesh reads use each
+   * point's nearest sample. Build a reader per loop: cells warm up between loops.
+   * @returns {(lat: number, lon: number) => (number|null|undefined)}
+   */
+  function floorReader() {
+    if (_meshPreferred) return cachedGroundFloor;
+    const cells = new Map();
+    const perDeg = 1 / FLOOR_CELL_DEG;
+    return (lat, lon) => {
+      const y = lat * perDeg,
+        x = lon * perDeg;
+      const row = Math.round(y),
+        column = Math.round(x);
+      // cachedGroundFloor picks the cell as toFixed does (coarseCellIndex).
+      // At a cell edge that and Math.round can pick different cells, so an
+      // edge point asks directly.
+      if (!(
+        Math.abs(Math.abs(y - row) - 0.5) > 1e-6 &&
+        Math.abs(Math.abs(x - column) - 0.5) > 1e-6
+      ))
+        return cachedGroundFloor(lat, lon);
+      const key = row * 1e6 + column;
+      let floor = cells.get(key);
+      if (floor === undefined) {
+        floor = cachedGroundFloor(lat, lon) ?? null;
+        cells.set(key, floor);
+      }
+      return floor;
+    };
+  }
+
   /** @constant {number} Max ms a one-shot consumer (trail backfill) waits for
    *  the floor resolve before painting. An unbounded wait would hold trail
    *  paints on cold lookups.
@@ -690,6 +729,7 @@ export function createGroundFloor({
     cachedMeshFloor,
     _clearMeshFloorCellsForTest,
     cachedGroundFloor,
+    floorReader,
     FLOOR_RESOLVE_DEADLINE_MS,
     resolveGroundFloorCellsBounded,
     resolveGroundFloorCells,

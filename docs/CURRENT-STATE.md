@@ -10070,6 +10070,18 @@ on it.
   successful TileJSON metadata prefetched at enable and cached for the source lifetime, z12 wide pass and
   z14 detail below 4.5 km. The nearest 16 intersecting detail tiles cover the
   near field; coarse roads remain outside successfully loaded detail cores.
+  A coarse road wholly inside one of the four regions around a loaded core
+  is kept from its extent and goes through the clipper once, on the first
+  core, only for its 12 m minimum; the others are clipped. The final detail
+  snapshot reuses the roads parsed from streamed tiles in that pass as fresh
+  copies of that parse, each with its record's flow. A chunk that took the
+  view estimate, and every chunk while mesh floors apply, reads the floor
+  again and is built again where its heights changed. It parses every coarse
+  road it adds, including those kept by extent; in Hybrid, flow that lands
+  after the tiles publishes new fill copies, which are parsed again. Each
+  parse, and each paint's provisional heights, read a DEM floor once per
+  ~111 m cell, with direct reads at rounding boundaries; mesh floors are read
+  per point.
   Partial coverage retains coarse roads under missing tiles and retries at most
   three times with bounded backoff, reusing successful tiles. A failed detail pass retains major roads and separately
   reports "Detailed roads unavailable". OpenMapTiles admits motorway, trunk,
