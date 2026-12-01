@@ -168,7 +168,6 @@ test('desktop panel lanes use per-panel allocations and presentation-only auto-c
   );
   assert.deepEqual(preferredFirst(['a', 'b', 'c'], 'b'), ['b', 'a', 'c']);
   assert.deepEqual(preferredFirst(['a', 'b'], undefined), ['a', 'b']);
-  assert.match(ui, /panelId === 'radio-panel'[\s\S]*?document\.getElementById\('global-context-panel'\)/);
   assert.match(rightRail, /focusedExpandedPanel = expandedPanelsInDomOrder\.find\(\s*\(panel\) =>\s*panel\.contains\(documentRef\.activeElement\),?\s*\)/);
   // Collapse buttons render aria-expanded from the state the chrome presents
   // (panelChromeButtons.test.mjs covers the views).

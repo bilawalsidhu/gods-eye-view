@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { computed, shallowRef } from 'vue';
 import { presented } from './presented.js';
 
 /**
@@ -17,10 +18,39 @@ export const useBhoteKoshiPanelStore = defineStore(
      * cinematic button's also holds `pressed`.
      */
     const [panel, publish] = presented();
+    const hiddenOwner = shallowRef(null);
+    const visiblePanel = computed(() =>
+      panel.value?.owner !== hiddenOwner.value ? panel.value : null,
+    );
 
     /** The controls the panel's buttons, sliders and reports call. */
-    const [controls, connect] = presented();
+    const [controls, setControls] = presented();
 
-    return { panel, publish, controls, connect };
+    /** @param {?object} next The controls, or null to disconnect. */
+    function connect(next) {
+      hiddenOwner.value = null;
+      setControls(next);
+    }
+
+    function leaveView(owner) {
+      if (!owner || visiblePanel.value?.owner !== owner) return false;
+      hiddenOwner.value = owner;
+      return true;
+    }
+
+    function showView(owner) {
+      if (owner && panel.value?.owner === owner && hiddenOwner.value === owner)
+        hiddenOwner.value = null;
+    }
+
+    return {
+      panel,
+      visiblePanel,
+      publish,
+      controls,
+      connect,
+      leaveView,
+      showView,
+    };
   },
 );

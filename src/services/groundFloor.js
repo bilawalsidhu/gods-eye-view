@@ -1,3 +1,5 @@
+import { fixedIndex } from './fixedIndex.js';
+
 /**
  * Construct an instance-owned groundFloor service with explicit dependencies.
  * `floorResolveDeadlineMs` (default 1200) is FLOOR_RESOLVE_DEADLINE_MS; tests
@@ -41,6 +43,28 @@ export function createGroundFloor({
       lat: Number(lat.toFixed(FLOOR_CELL_DIGITS)),
       lon: Number(lon.toFixed(FLOOR_CELL_DIGITS)),
     };
+  }
+
+  /**
+   * One coordinate's coarse cell as an integer: `Number(deg.toFixed(3))` in
+   * thousandths of a degree (see `fixedIndex`).
+   * @param {number} deg
+   * @returns {number}
+   */
+  function coarseCellIndex(deg) {
+    return fixedIndex(deg, 3);
+  }
+
+  /**
+   * Key of a coarse cell in `_meshCells`: the two indices packed into one
+   * number, or the text form for an index too far out of range to pack.
+   * @param {number} latIndex @param {number} lonIndex
+   * @returns {number|string}
+   */
+  function meshCellKey(latIndex, lonIndex) {
+    return Math.abs(lonIndex) < 500_000 && Math.abs(latIndex) < 1e9
+      ? latIndex * 1_000_000 + lonIndex
+      : `${latIndex},${lonIndex}`;
   }
 
   /**
@@ -367,8 +391,8 @@ export function createGroundFloor({
   // The visible photogrammetric mesh can sit above the bare-earth DEM. Use the nearest
   // validated mesh reading in the cell to keep contacts above the visible surface.
   // Slightly above is fine. The DEM provides the instant prior, fallback and sanity gate.
-  /** @type {Map<string, Array<{lat: number, lon: number, h: number}>>}
-   *  coarse cell key -> rendered-surface readings (m, ellipsoidal), each kept
+  /** @type {Map<number|string, Array<{lat: number, lon: number, h: number}>>}
+   *  coarse cell key (`meshCellKey`) -> rendered-surface readings (m, ellipsoidal), each kept
    *  at the point it was probed. A read answers from the reading nearest the
    *  asked point, so a viaduct and the street beside it in one cell keep their
    *  own heights. */
@@ -411,8 +435,7 @@ export function createGroundFloor({
       !Number.isFinite(heightM)
     )
       return;
-    const c = coarseFloorCoord(lat, lon);
-    const key = `${c.lat},${c.lon}`;
+    const key = meshCellKey(coarseCellIndex(lat), coarseCellIndex(lon));
     if (!_meshCells.has(key)) _meshCells.set(key, [{ lat, lon, h: heightM }]);
   }
 
@@ -437,10 +460,11 @@ export function createGroundFloor({
    */
   function reportValidatedMeshFloorCell(lat, lon, heightM) {
     if (![lat, lon, heightM].every(Number.isFinite)) return false;
-    const cell = coarseFloorCoord(lat, lon);
-    const prior = cachedRealEllipsoidalGround(cell.lat, cell.lon);
+    const latIndex = coarseCellIndex(lat);
+    const lonIndex = coarseCellIndex(lon);
+    const prior = cachedRealEllipsoidalGround(latIndex / 1000, lonIndex / 1000);
     if (!meshFloorSampleWithinPrior(heightM, prior)) return false;
-    const key = `${cell.lat},${cell.lon}`;
+    const key = meshCellKey(latIndex, lonIndex);
     const readings = _meshCells.get(key);
     if (!readings) {
       _meshCells.set(key, [{ lat, lon, h: heightM }]);
@@ -481,8 +505,9 @@ export function createGroundFloor({
   function cachedMeshFloor(lat, lon) {
     if (!_meshPreferred) return null;
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-    const c = coarseFloorCoord(lat, lon);
-    const readings = _meshCells.get(`${c.lat},${c.lon}`);
+    const readings = _meshCells.get(
+      meshCellKey(coarseCellIndex(lat), coarseCellIndex(lon)),
+    );
     if (!readings) return null;
     if (readings.length === 1) return readings[0].h;
     const k = Math.cos((lat * Math.PI) / 180) ** 2;
@@ -517,8 +542,10 @@ export function createGroundFloor({
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
     const mesh = cachedMeshFloor(lat, lon);
     if (mesh != null) return mesh;
-    const c = coarseFloorCoord(lat, lon);
-    return cachedRealEllipsoidalGround(c.lat, c.lon);
+    return cachedRealEllipsoidalGround(
+      coarseCellIndex(lat) / 1000,
+      coarseCellIndex(lon) / 1000,
+    );
   }
 
   /**
@@ -536,7 +563,7 @@ export function createGroundFloor({
         x = lon * perDeg;
       const row = Math.round(y),
         column = Math.round(x);
-      // coarseFloorCoord rounds to the FLOOR_CELL_DEG grid with toFixed.
+      // cachedGroundFloor picks the cell as toFixed does (coarseCellIndex).
       // At a cell edge that and Math.round can pick different cells, so an
       // edge point asks directly.
       if (!(

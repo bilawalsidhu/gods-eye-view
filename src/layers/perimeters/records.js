@@ -12,6 +12,10 @@
 
 import { msg } from '../../i18n/marker.js';
 
+/** A fire's time as known at `at`, or as given when the snapshot has no time. */
+export const knownAt = (time, at) =>
+  Number.isFinite(at) && time > at ? null : time;
+
 /**
  * Normalize a WFIGS feed, skipping individually invalid features.
  * Only a payload that is not a feature collection at all rejects the whole

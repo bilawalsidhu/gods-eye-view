@@ -134,7 +134,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   set_panel_open: {
     description:
-      'Visual/Visual Presets/styles/filters/map sources=pp-toggles; Scenes/saved scenes=scene-panel; Voice Settings=voice-settings; voice control/Preview=voice-preview; Provider Settings/API keys=provider-settings. Voice panels exit Cockpit directly.',
+      'Camera settings/tools=camera-settings (requires an open camera card). Street Level=street-level-panel. Open Context preserves the selected card. Contacts/show nearby requires set_context_mode nearby. Visual/Visual Presets/styles/filters/map sources=pp-toggles; Scenes/saved scenes=scene-panel; Voice Settings=voice-settings; voice control/Preview=voice-preview; Provider Settings/API keys=provider-settings. Voice panels exit Cockpit directly. radio/cctv/weather/recent-imagery open Context (radio/cctv turn their layer on); space-missions-panel turns on the Space Missions layer and opens its list in Context when available.',
     $position: 1,
   },
   set_voice_inactivity_timeout: {
@@ -144,20 +144,12 @@ export const ACTION_DESCRIPTIONS = {
   },
   set_context_mode: {
     description:
-      'Enter/exit Contacts or Space Missions only when explicitly requested; opening Context alone uses set_panel_open.',
+      'Contacts/show nearby: mode=nearby clears the selected card and shows Nearby, keeping layers. Explicit Space Missions turns its layer on and shows its list; off turns it off.',
     $position: 1,
-    parameters: {
-      properties: {
-        mode: {
-          description: 'Use off to exit context mode.',
-          $position: 2,
-        },
-      },
-    },
   },
   control_cockpit: {
     description:
-      'Explicit Cockpit requests only: enter from a selected/tracked aircraft (needs only its own Flights/Military layer on, not Contacts; opens Contacts itself, no set_context_mode), exit, status, or next/previous. Explicit exit-and-show voice: voicePanel preview/settings (Voice Settings), no confirmation.',
+      'Cockpit: enter on aircraft (icao24/callsign; tracks it) or a selected/tracked one (needs only its own Flights/Military layer on, not Contacts; opens Contacts itself, no set_context_mode), exit, status, or next/previous. Nothing tracked or targetLayer off: fails with candidates or layerOff. exit with voicePanel preview/settings exits and shows that voice panel.',
     $position: 1,
     parameters: {
       properties: {
@@ -174,6 +166,15 @@ export const ACTION_DESCRIPTIONS = {
         aircraftClass: {
           description:
             'Optional next/previous aircraft class filter (e.g. helicopter).',
+          $position: 1,
+        },
+        enableLayers: {
+          description: 'true = turn targetLayer on if off.',
+          $position: 1,
+        },
+        aircraft: {
+          description:
+            'icao24 or callsign to ride (in Cockpit, switches the ride); analyst_query finds one by verticalRateMps, altitudeM or onGround.',
           $position: 1,
         },
       },
@@ -327,9 +328,66 @@ export const ACTION_DESCRIPTIONS = {
       },
     },
   },
+  control_time: {
+    description:
+      'The world timeline: status, seek, play, pause, speed or live. status gives the time shown, live/playing, speed, the reachable earliest/latest, and the local date, weekday and time zone (read it when a calendar word needs today). A seek outside the timeline goes to its nearest end (clamped:true) and pauses play, like the slider. play runs from the time shown, never while live. Its returned time and live/playing are the state reached. NO_TIMELINE: no layer that is on has time to show. SCENE_PLAYING: a scene sets the time.',
+    $position: 1,
+    parameters: {
+      properties: {
+        at: {
+          description:
+            'seek to: ISO date-time ("2026-11-29T18:00"), local unless it ends in Z/offset; or a time of day ("18:00") on today\'s date plus dayOffset, never relative to the time shown.',
+          $position: 1,
+        },
+        dayOffset: {
+          description:
+            'Days from today for a time-of-day at: "yesterday at 6 pm" = at "18:00", dayOffset -1.',
+          $position: 1,
+        },
+        offsetMinutes: {
+          description:
+            'seek by a signed move: "rewind an hour" = -60, "back a day" = -1440. Minutes, not a timestamp.',
+          $position: 1,
+        },
+        relativeTo: {
+          description:
+            'timeline (default, the time shown) or now ("two hours ago").',
+          $position: 1,
+        },
+        speed: {
+          description:
+            'World time per second; for speed, or with play to set it first.',
+          $position: 1,
+        },
+      },
+    },
+  },
+  filter_flights: {
+    description:
+      "Choose what the Flights layer draws (turning it on if off): categories (the row's chips), airlines, aircraft types. Hidden flights leave the map and counts. set replaces the whole filter (name every part wanted); clear shows all; status reads. shown is the count drawn. Military is another layer.",
+    $position: 1,
+    parameters: {
+      properties: {
+        categories: {
+          description: 'Categories to show; the rest are hidden.',
+          $position: 1,
+        },
+        airlines: {
+          description:
+            'ICAO airline designators (callsign prefix): Delta DAL, United UAL.',
+          $position: 1,
+        },
+        types: {
+          description:
+            'ICAO type designators (A320, B738); a family is each of its types.',
+          $position: 1,
+        },
+      },
+    },
+  },
   control_cctv: {
     description:
-      'CCTV camera operations: enable/disable the layer, select a camera by name, next/prev/nearest/focus, toggle coverage wedges / projection overlay / auto-hop, "viewshed" for color-coded per-camera coverage volumes, and "adjust" for the on-camera calibration gizmo.',
+      'CCTV camera operations: select by name; next/prev walk Context\'s Cameras list by view centre; nearest; focus flies to the open camera; toggle coverage wedges / projection overlay / auto-hop, "viewshed" for color-coded per-camera coverage volumes, and "adjust" for the on-camera calibration gizmo. Turns the CCTV layer on if off.',
     $position: 1,
     parameters: {
       properties: {
@@ -405,7 +463,7 @@ export const ACTION_DESCRIPTIONS = {
         },
         layerId: {
           description:
-            'Optional: flights, military, ais-live-vessels or satellites. Other layers are not trackable; for fires use query "biggest fire".',
+            'Optional: flights, military, ais-live-vessels or satellites. Other layers are not trackable; for fires use query "biggest fire" (turns the fires layer on).',
           $position: 1,
         },
       },
@@ -418,7 +476,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   frame_overhead: {
     description:
-      'Cinematically frame entities near the current view: pulls the camera back and angles it so nearby aircraft, ships, or satellites are visible together.',
+      'Cinematically frame entities near the current view: pulls the camera back and angles it so nearby aircraft, ships, or satellites are visible together. Turns the framed layer on if off.',
     $position: 1,
     parameters: {
       properties: {
@@ -526,7 +584,7 @@ export const ACTION_DESCRIPTIONS = {
         },
         flyTo: {
           description:
-            'Also move the camera to frame the first annotation. Default false — leave false if the user is already looking at the spot.',
+            'Frame the first mark; accepts places far from the view (failures list farMatches). Off-screen marks frame themselves.',
           $position: 1,
         },
         persist: {
@@ -544,7 +602,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   move_camera: {
     description:
-      'Direct the camera like a drone operator: orbit the current view target, pan, tilt, or rotate — one bounded nudge (mode=once) or continuous motion until stopped (mode=continuous). Continuous motion also stops on any manual camera input or when a navigation tool runs. Say the RESULTING state when confirming ("Orbiting slowly"). Globe rotation (rotate_globe) spins Earth right continuously by default; explicit direction, mode and speed take precedence. It checks fit and may refuse.',
+      'Direct the camera like a drone operator: orbit the current view target, pan, tilt, or rotate — one bounded nudge (mode=once) or continuous motion until stopped (mode=continuous). Continuous motion also stops on any manual camera input or when a navigation tool runs. Say the RESULTING state when confirming ("Orbiting slowly"). Globe rotation (rotate_globe) spins Earth right continuously by default; explicit direction, mode and speed take precedence. From close in it zooms out first.',
     $position: 1,
     parameters: {
       properties: {
@@ -580,7 +638,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   resolve_area: {
     description:
-      'Named place → reusable areaId for analyst_query scope {kind:area} and other area tools. draw=true outlines it ("outline Bagmati province"); around=true is "an area around <landmark>": its enclosing mapped area, else a buffer marked approximate. needsClarification: ask which, then call again with its candidateId. AREA_TIMEOUT: retry once.',
+      'Named place → reusable areaId for analyst_query scope {kind:area} and other area tools. draw=true outlines it ("outline Bagmati province"); around=true is "an area around <landmark>": its enclosing mapped area, else a buffer marked approximate (radiusM sizes a circle). needsClarification: ask which, then call again with its candidateId. AREA_TIMEOUT: the lookup timed out; a retry can succeed.',
     $position: 1,
     parameters: {
       properties: {
@@ -619,7 +677,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   analyst_query: {
     description:
-      'Counts, lists, superlatives and attribute filters over records loaded by ENABLED layers — "how many flights over Texas", "biggest fire near LA", "ships headed to Oakland", "next rocket launch". A requested list or ranking requires this tool even after set_context_mode returned a Contacts count; that count alone has no requested items. complete:false means the count is a floor ("at least") and rankings cover the records examined; partial names unanswered layers. Items carry lat/lon for a follow-up fly_to_location. ok:false codes: LAYER_OFF (offer to enable), NOT_READY (loading), NEEDS_CLARIFICATION (ask which), FOLLOW_UP_MISMATCH (ask again without followUp), UNKNOWN_FIELD/UNKNOWN_SCOPE/BAD_VALUE (retry with the allowed values). Aircraft emergency fields describe broadcasts, not confirmed incidents: narrate emergencyBroadcast with emergencySource. emergencyKind values are general, unlawful, nordo, downed, minfuel and lifeguard; GEV treats the last two as priorities (emergency:false). lastContactAtMs says when the transponder was last heard, not when the status arrived.',
+      'Counts, lists, superlatives and attribute filters over records loaded by ENABLED layers — "how many flights over Texas", "biggest fire near LA", "ships headed to Oakland", "next rocket launch". A requested list or ranking requires this tool even after set_context_mode returned a Contacts count; that count alone has no requested items. complete:false means the count is a floor ("at least") and rankings cover the records examined; partial names unanswered layers. Items carry lat/lon for a follow-up fly_to_location. Off layers: layersOff. ok:false codes: LAYER_OFF (all off), NOT_READY (loading), NEEDS_CLARIFICATION (ask which), FOLLOW_UP_MISMATCH (ask again without followUp), UNKNOWN_FIELD/UNKNOWN_SCOPE/BAD_VALUE (retry with the allowed values). Aircraft emergency fields describe broadcasts, not confirmed incidents: narrate emergencyBroadcast with emergencySource. emergencyKind values are general, unlawful, nordo, downed, minfuel and lifeguard; GEV treats the last two as priorities (emergency:false). lastContactAtMs says when the transponder was last heard, not when the status arrived.',
     $position: 1,
     parameters: {
       properties: {
@@ -662,6 +720,10 @@ export const ACTION_DESCRIPTIONS = {
         followUp: {
           description:
             'true = re-filter the last answer (its layers) instead of fresh data.',
+          $position: 1,
+        },
+        enableLayers: {
+          description: 'true = turn off layers on, then answer.',
           $position: 1,
         },
       },

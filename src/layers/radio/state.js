@@ -25,6 +25,12 @@ export function createState({ services }) {
     _categoriesLocale: null,
     _renderById: new Map(),
     _filter: DEFAULT_RADIO_FILTER,
+    /**
+     * What Radio plays: 'internet' (the station directory, its markers and
+     * Context's station list) or 'local' (a USB receiver; no stations are
+     * fetched or drawn, and Context shows the receiver instead).
+     */
+    _source: 'internet',
     _selectedId: null,
     _selectionGeneration: 0,
     _selectionTimer: null,
@@ -83,6 +89,8 @@ export function createState({ services }) {
       clusterMemberships: [],
     },
     _listeners: new Set(),
+    /** `(stationId) => boolean`: a stream that plays on with the layer off. */
+    _keepStreamWhenOff: null,
     _playbackControlListeners: new Set(),
   };
 }
