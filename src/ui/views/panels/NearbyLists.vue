@@ -10,6 +10,7 @@ import { approximatePosition, distanceText as distance } from '../../distanceTex
 import AirportLink from './AirportLink.vue';
 import EntityMark from './EntityMark.vue';
 import { markKind } from '../../entityMark.js';
+import { vesselRowNote } from '../../../data/vesselFacts.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 
@@ -37,6 +38,13 @@ watch(() => airportRows.value.length > 0, async (needed) => {
 const flightNotes = computed(() => new Map(airportRows.value.map((row) => [
   row.key, flightRowState(row.identity.record, airports.value),
 ])));
+// A vessel's second line: what it is, how fast, where bound (as its callout).
+const vesselNotes = computed(() => new Map(props.lists
+  .filter(({ layerId }) => layerId === 'ais-live-vessels')
+  .flatMap(({ items }) => items)
+  .map((item) => [item.key, vesselRowNote(item.identity?.record)])
+  .filter(([, note]) => note)));
+const rowNote = (item) => flightNotes.value.get(item.key) || vesselNotes.value.get(item.key);
 
 const pick = (item, event) => {
   if (props.selectItem) return props.selectItem(item, event);
@@ -118,7 +126,7 @@ onUpdated(() => {
           <span class="nearby-lists__count"><template v-if="list.layerId === 'traffic'">{{ t('Road segments') }} · </template>{{ list.countLabel ?? formatNumber(list.count) }}</span>
         </h5>
         <ul>
-          <li v-for="(item, index) in list.items" :key="item.key" :class="{ 'nearby-lists__row--nearest': (list.firstIndex ?? 0) + index === 0, 'nearby-lists__row--via': item.via || flightNotes.get(item.key) }">
+          <li v-for="(item, index) in list.items" :key="item.key" :class="{ 'nearby-lists__row--nearest': (list.firstIndex ?? 0) + index === 0, 'nearby-lists__row--via': item.via || rowNote(item) }">
             <UiButton
               :data-row-key="item.key"
               :data-row-layer="list.layerId"
@@ -142,7 +150,7 @@ onUpdated(() => {
               <span v-if="!list.noBadge && (list.firstIndex ?? 0) + index === 0" class="nearby-lists__badge">{{ t('Nearest') }}</span>
               <span class="nearby-lists__meta">{{ distance(item.distanceKm, approximate || approximatePosition(item.identity?.record)) }}</span>
             </UiButton>
-            <span v-if="flightNotes.get(item.key)" class="nearby-lists__via">{{ flightNotes.get(item.key) }}</span>
+            <span v-if="rowNote(item)" class="nearby-lists__via">{{ rowNote(item) }}</span>
             <span v-else-if="item.via" class="nearby-lists__via">{{ viaWords(item.via).before }}<AirportLink :code="item.via.code" :data-via-key="item.key" :data-row-layer="list.layerId" :data-row-index="(list.firstIndex ?? 0) + index" />{{ viaWords(item.via).after }}</span>
           </li>
         </ul>

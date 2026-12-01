@@ -684,7 +684,16 @@ export function createQueries({
     getContextRecord(key, { exact = false } = {}) {
       if (!state.feed.enabled) return null;
       const record = state.records.byId.get(key);
-      if (record) return mapAnalystRecord(record);
+      // The card also shows the heading the map callout reads and when the
+      // position was fixed (see src/data/vesselFacts.js).
+      if (record)
+        return {
+          ...mapAnalystRecord(record),
+          headingDeg: Number.isFinite(record.heading) ? record.heading : null,
+          positionEpochSec: Number.isFinite(record.lastPositionEpoch)
+            ? record.lastPositionEpoch
+            : null,
+        };
       return exact ? null : undefined;
     },
 

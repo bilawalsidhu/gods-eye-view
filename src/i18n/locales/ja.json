@@ -4166,7 +4166,6 @@
   "Suggested layers": "おすすめのレイヤー",
   "See them in Data Layers": "データレイヤーで表示",
   "Nearest": "最寄り",
-  "UTC": "UTC",
   "Elevation": "標高",
   "camera {height}": "カメラ {height}",
   "No layers on": "オンのレイヤーなし",
@@ -4620,5 +4619,10 @@
   "Only {codes}": "{codes} のみ",
   "Contact data unavailable": "コンタクトデータを取得できません",
   "Closest satellites": "最寄りの衛星",
-  "Beyond radar range": "レーダー範囲外"
+  "Beyond radar range": "レーダー範囲外",
+  "{length} × {beam} m": "{length} × {beam} m",
+  "At anchor": "錨泊中",
+  "Moored": "係留中",
+  "Size": "サイズ",
+  "Position time": "位置時刻"
 }

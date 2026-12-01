@@ -4366,7 +4366,6 @@
   "Suggested layers": "שכבות מוצעות",
   "See them in Data Layers": "הצגה בשכבות נתונים",
   "Nearest": "הקרוב ביותר",
-  "UTC": "UTC",
   "Elevation": "גובה",
   "camera {height}": "מצלמה {height}",
   "No layers on": "אין שכבות פעילות",
@@ -4838,5 +4837,10 @@
   "Only {codes}": "רק {codes}",
   "Contact data unavailable": "נתוני מגעים אינם זמינים",
   "Closest satellites": "הלוויינים הקרובים ביותר",
-  "Beyond radar range": "מחוץ לטווח הרדאר"
+  "Beyond radar range": "מחוץ לטווח הרדאר",
+  "{length} × {beam} m": "{length} × {beam} m",
+  "At anchor": "בעגינה בעוגן",
+  "Moored": "קשורה לרציף",
+  "Size": "גודל",
+  "Position time": "שעת מיקום"
 }

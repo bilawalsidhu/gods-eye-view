@@ -9,7 +9,7 @@ import { weatherLook } from '../../spotConditions.js';
 import { useNow } from '../../useNow.js';
 import { clockLine, dayLengthMinutes, durationText } from '../../contextTime.js';
 import { AIRPORT_TRAFFIC_KM, airportTraffic, nearbyRow } from '../../placeCard.js';
-import { suggestLayers } from '../../layerSuggestions.js';
+import { SUGGESTED_LAYERS_SHOWN, suggestLayers } from '../../layerSuggestions.js';
 import { useLayerFinderStore } from '../../stores/layerFinder.js';
 import { inspectorFeedLabel, presentLayerRow } from '../../layerRowState.js';
 import { shownLayerName } from '../../layerNames.js';
@@ -158,7 +158,7 @@ const trafficLists = computed(() => {
 // Suggested here: layers that would show something at this place. Open
 // shows them picked out in Data Layers; nothing switches on.
 const suggestions = computed(() => {
-  if (!finder.controlsMounted) return [];
+  if (!SUGGESTED_LAYERS_SHOWN || !finder.controlsMounted) return [];
   void managerVersion.value;
   void layerRevision.value;
   const rows = store.allLayers();
@@ -186,6 +186,6 @@ function openSuggestions() {
     <a v-if="weather?.source === 'open-meteo' && Number.isFinite(weather.temperatureC)" class="entity-card__weather-credit" href="https://open-meteo.com/" target="_blank" rel="noopener">{{ t('Weather data by Open-Meteo.com') }}</a>
     <UiButton v-if="flightsOff" class="place-details__flights-off" @click="openLayers(['flights'])">{{ flightsOffHint }}</UiButton>
     <NearbyLists v-if="airport" :lists="flightsOff ? [] : trafficLists" :title="t('Flights at {code}', { code: airportCode })" @focus-lost="focusCardTitle()" />
-    <SuggestedLayers :layers="suggestions" :heading="t('Suggested here')" :action-label="t('Show these in Data Layers')" @open="openSuggestions" />
+    <SuggestedLayers v-if="SUGGESTED_LAYERS_SHOWN" :layers="suggestions" :heading="t('Suggested here')" :action-label="t('Show these in Data Layers')" @open="openSuggestions" />
   </div>
 </template>

@@ -4466,7 +4466,6 @@
   "Suggested layers": "Предлагаемые слои",
   "See them in Data Layers": "Показать в слоях данных",
   "Nearest": "Ближайший",
-  "UTC": "UTC",
   "Elevation": "Высота над уровнем моря",
   "camera {height}": "камера {height}",
   "No layers on": "Слои не включены",
@@ -4947,5 +4946,10 @@
   "Only {codes}": "Только {codes}",
   "Contact data unavailable": "Данные о контактах недоступны",
   "Closest satellites": "Ближайшие спутники",
-  "Beyond radar range": "За пределами дальности радара"
+  "Beyond radar range": "За пределами дальности радара",
+  "{length} × {beam} m": "{length} × {beam} м",
+  "At anchor": "На якоре",
+  "Moored": "Пришвартовано",
+  "Size": "Размер",
+  "Position time": "Время позиции"
 }

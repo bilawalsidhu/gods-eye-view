@@ -15,8 +15,8 @@ import { missionSitePin, placeIdentity, viewPin, viewPlaceName } from '../../pla
 import { isOverheadLayer } from '../../inspectorOverhead.js';
 import { overheadRangeKm } from '../../contextRadius.js';
 import { weatherFacts, weatherLook } from '../../spotConditions.js';
-import { clockLine, contextAgeText, dayLengthMinutes, utcClock } from '../../contextTime.js';
-import { suggestLayers } from '../../layerSuggestions.js';
+import { clockLine, contextAgeText, dayLengthMinutes } from '../../contextTime.js';
+import { SUGGESTED_LAYERS_SHOWN, suggestLayers } from '../../layerSuggestions.js';
 import { FIELD_ICONS, fieldReading } from '../../fieldReading.js';
 import { useLayerFinderStore } from '../../stores/layerFinder.js';
 import UiButton from '../../kit/UiButton.vue';
@@ -590,8 +590,9 @@ const weatherNow = computed(() => {
 });
 const PRIORITY_COUNT_LAYERS = ['flights', 'satellites', 'cctv'];
 // Reuse existing counts without starting feeds for layers that are off.
+// Shown in every no-selection state, at every zoom; never while a card is open.
 const countTiles = computed(() => {
-  if (anyOn.value) return [];
+  if (store.card) return [];
   const now = inspectorNow.value;
   const tiles = new Map();
   for (const row of store.inspectorRows) {
@@ -600,6 +601,8 @@ const countTiles = computed(() => {
     const known = counts.state.counts[id];
     const count = known?.count ?? stats?.count;
     if (!Number.isFinite(count) || count <= 0) continue;
+    // A layer that is on loads for the view; only a provider total is worldwide.
+    if (!known && row.enabled) continue;
     const metadata = COUNT_TILE_LAYERS.find((layer) => layer.id === id);
     const stamp = known ? known.at : stats?.lastUpdate;
     const at = Number.isFinite(stamp) ? stamp : null;
@@ -633,8 +636,8 @@ function dayLength(minutes, display) {
 }
 const emptyFacts = computed(() => {
   const time = inspectorNow.value;
-  if (globeView.value)
-    return [{ label: t('UTC'), value: utcClock(time) }];
+  // The globe view shows no place facts; the HUD already shows the time.
+  if (globeView.value) return [];
   const facts = [];
   const now = weather.value;
   const failure = weatherFailed.value ? t('No weather reading here.') : '';
@@ -667,7 +670,7 @@ const suggestionView = computed((previous) =>
   store.viewMoving && previous ? previous : view.value,
 );
 const suggestions = computed(() => {
-  if (!finder.controlsMounted) return [];
+  if (!SUGGESTED_LAYERS_SHOWN || !finder.controlsMounted) return [];
   const rows = store.inspectorRows;
   const current = suggestionView.value;
   const grounded = Boolean(!anyOn.value && !contextNeedle.value && store.scopeTier &&
@@ -715,21 +718,23 @@ function openSuggested() {
       <NearbyMissions :feed="missionsFeed" />
     </template>
 
+    <!-- Worldwide counts lead every no-selection view; layer cards follow. -->
+    <template v-if="countTiles.length">
+      <h4 class="view-context__label">{{ hasLoadedCounts ? t('Layers') : t('Worldwide, last known') }}</h4>
+      <div class="view-context__tiles view-context__tiles--counts">
+        <div v-for="tile in countTiles" :key="tile.id" class="view-context__tile" :data-layer="tile.id" :title="[tile.hint, tile.age && t('Last known {age}', { age: tile.age })].filter(Boolean).join(' · ') || undefined">
+          <span class="view-context__tile-name">
+            <UiIcon :name="tile.icon" :size="null" />
+            <span>{{ tile.name }}</span>
+          </span>
+          <strong>{{ tile.count }}</strong>
+          <small v-if="hasLoadedCounts || tile.age" class="view-context__tile-age">{{ [hasLoadedCounts && (tile.worldwide ? t('Worldwide') : scopeLabel('loaded')), tile.age].filter(Boolean).join(' · ') }}</small>
+        </div>
+      </div>
+    </template>
+
     <template v-if="!anyOn">
       <p v-if="contextNeedle" class="view-context__empty" role="status">{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</p>
-      <template v-if="countTiles.length">
-        <h4 class="view-context__label">{{ hasLoadedCounts ? t('Layers') : t('Worldwide, last known') }}</h4>
-        <div class="view-context__tiles view-context__tiles--counts">
-          <div v-for="tile in countTiles" :key="tile.id" class="view-context__tile" :data-layer="tile.id" :title="[tile.hint, tile.age && t('Last known {age}', { age: tile.age })].filter(Boolean).join(' · ') || undefined">
-            <span class="view-context__tile-name">
-              <UiIcon :name="tile.icon" :size="null" />
-              <span>{{ tile.name }}</span>
-            </span>
-            <strong>{{ tile.count }}</strong>
-            <small v-if="hasLoadedCounts || tile.age" class="view-context__tile-age">{{ [hasLoadedCounts && (tile.worldwide ? t('Worldwide') : scopeLabel('loaded')), tile.age].filter(Boolean).join(' · ') }}</small>
-          </div>
-        </div>
-      </template>
       <div class="view-context__tiles view-context__tiles--facts">
         <div v-for="fact in emptyFacts" :key="fact.label" class="view-context__tile" :title="fact.title || undefined" :aria-busy="fact.busy || undefined">
           <span class="view-context__tile-name">{{ fact.label }}</span>

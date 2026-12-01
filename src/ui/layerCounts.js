@@ -17,6 +17,8 @@ const TILE_IDS = new Set(COUNT_TILE_LAYERS.map((layer) => layer.id));
 
 /** Minimum time between attempts on entry to the nothing-on view. */
 export const LAYER_COUNTS_REFETCH_MS = 30 * 60_000;
+/** Delay before the one follow-up ask for layers the server is warming. */
+export const LAYER_COUNTS_WARM_RETRY_MS = 8_000;
 
 function setCount(counts, layerId, row) {
   const known = counts[layerId];
@@ -35,10 +37,18 @@ export function createLayerCounts({
   writeState,
   readShown,
   now = Date.now,
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
 }) {
   let eligible = false;
   let active = null;
   let stopped = false;
+  let retryTimer = null;
+  function clearRetry() {
+    if (retryTimer === null) return;
+    clearTimer(retryTimer);
+    retryTimer = null;
+  }
   function ownsVisibleAttempt(attempt) {
     if (active !== attempt) return false;
     if (readShown()) return true;
@@ -48,6 +58,7 @@ export function createLayerCounts({
   }
 
   function cancel() {
+    clearRetry();
     if (!active) return;
     const { controller, previousAttemptAt, startedAt } = active;
     active = null;
@@ -103,30 +114,49 @@ export function createLayerCounts({
       counts = setCount(counts, layerId, row);
     }
     if (counts !== state.counts) writeState({ ...state, counts });
+    // Tiles the server is filling now: ask once more shortly, not in 30 min.
+    const warming = Array.isArray(body.warming)
+      ? body.warming.filter((id) => TILE_IDS.has(id) && !reported[id])
+      : [];
+    if (warming.length && !attempt.retry && !stopped) {
+      clearRetry();
+      retryTimer = setTimer(() => {
+        retryTimer = null;
+        if (stopped || !eligible || active || !readShown()) return;
+        start(true);
+      }, LAYER_COUNTS_WARM_RETRY_MS);
+    }
+  }
+
+  function start(retry = false) {
+    const state = readState();
+    const startedAt = now();
+    const attempt = {
+      controller: new AbortController(),
+      previousAttemptAt: state.lastAttemptAt,
+      startedAt,
+      retry,
+    };
+    active = attempt;
+    writeState({ ...state, lastAttemptAt: startedAt });
+    if (active === attempt) return ask(attempt);
   }
 
   return {
-    update({ shown, nothingOn, globe = false }) {
+    // The worldwide summary shows in every view, so any shown panel asks.
+    update({ shown }) {
       if (stopped) return;
       const wasEligible = eligible;
-      eligible = shown && (nothingOn || globe);
+      eligible = shown;
       if (!shown) return cancel();
       if (!eligible || wasEligible || active) return;
-      const state = readState();
-      const startedAt = now();
+      const { lastAttemptAt } = readState();
       if (
-        state.lastAttemptAt !== null &&
-        startedAt < state.lastAttemptAt + LAYER_COUNTS_REFETCH_MS
+        lastAttemptAt !== null &&
+        now() < lastAttemptAt + LAYER_COUNTS_REFETCH_MS
       )
         return;
-      const attempt = {
-        controller: new AbortController(),
-        previousAttemptAt: state.lastAttemptAt,
-        startedAt,
-      };
-      active = attempt;
-      writeState({ ...state, lastAttemptAt: startedAt });
-      if (active === attempt) return ask(attempt);
+      return start();
     },
     stop() {
       stopped = true;

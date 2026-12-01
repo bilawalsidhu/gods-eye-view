@@ -88,16 +88,50 @@ onMounted(() => {
 });
 onBeforeUnmount(() => clearInterval(timer));
 
+// An aircraft's ring is drawn at its flight level, so a tilted view keeps the
+// craft at the ring's centre; drawn on the ground below it, the ring would
+// sit in front of the craft. A satellite's swath stays on the ground.
+const RING_AIR_CEILING_M = 30000;
+function ringAltitudeM() {
+  const altitude = overheadAnchorAltitudeM(store.card);
+  return altitude > 0 && altitude < RING_AIR_CEILING_M ? altitude : 0;
+}
 const inSwath = computed(() => Number.isFinite(props.swathKm) && props.swathKm > 0);
 const radiusKm = computed(() => (inSwath.value ? props.swathKm / 2 : contextRadiusKm.value));
+// The globe draws a selected aircraft where its layer places it now, which
+// can be well past the fix the card holds. The ring is centred on that drawn
+// position, read again on the list's tick; anything else keeps the card's.
+function ringCentre(lat, lon) {
+  const card = store.card;
+  if (inSwath.value || !card?.moving) return { lat, lon };
+  const live = store.layerModule?.(card.layerId)?.getTrackedInfo?.();
+  const id = String(card.identity?.id ?? '');
+  if (
+    live &&
+    id &&
+    String(live.icao24 ?? live.id ?? '') === id &&
+    Number.isFinite(live.latitude) &&
+    Number.isFinite(live.longitude)
+  )
+    return { lat: live.latitude, lon: live.longitude };
+  return { lat, lon };
+}
+// The ring belongs to the selection, not to the panel: minimising Context
+// keeps it on the globe.
 watch(
-  [scopeOwner, contextRadiusVisible, () => props.lat, () => props.lon, radiusKm],
-  ([visible, draw, lat, lon, radius]) => {
-    store.setRadiusRing(visible && draw ? { lat, lon } : null, radius);
+  [contextRadiusVisible, () => props.lat, () => props.lon, radiusKm, tick],
+  ([draw, lat, lon, radius]) => {
+    store.setRadiusRing(draw ? { ...ringCentre(lat, lon), altitudeM: ringAltitudeM() } : null, radius, { owned: true });
   },
   { immediate: true },
 );
-onBeforeUnmount(() => store.setRadiusRing(null));
+// Collapsing Context unmounts this view but keeps the selection, and the
+// ring stays (the bridge keeps it on the item); a new pick or a cleared one
+// takes it away.
+onBeforeUnmount(() => {
+  if (store.card?.key !== props.excludeKey) store.setRadiusRing(null);
+  else store.setRadiusRing(undefined, undefined, { owned: false });
+});
 const km = (n) => t('{n} km', { n: formatNumber(n) });
 const title = computed(() =>
   inSwath.value

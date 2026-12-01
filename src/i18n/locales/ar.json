@@ -4666,7 +4666,6 @@
   "Suggested layers": "طبقات مقترحة",
   "See them in Data Layers": "اعرضها في طبقات البيانات",
   "Nearest": "الأقرب",
-  "UTC": "UTC",
   "Elevation": "الارتفاع",
   "camera {height}": "الكاميرا {height}",
   "No layers on": "لا طبقات مفعّلة",
@@ -5165,5 +5164,10 @@
   "Only {codes}": "فقط {codes}",
   "Contact data unavailable": "بيانات جهات الاتصال غير متاحة",
   "Closest satellites": "أقرب الأقمار الصناعية",
-  "Beyond radar range": "خارج نطاق الرادار"
+  "Beyond radar range": "خارج نطاق الرادار",
+  "{length} × {beam} m": "{length} × {beam} م",
+  "At anchor": "راسية",
+  "Moored": "مربوطة",
+  "Size": "الحجم",
+  "Position time": "وقت الموقع"
 }

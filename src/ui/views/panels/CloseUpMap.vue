@@ -7,7 +7,6 @@ import CardMapCanvas from './CardMapCanvas.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { cardMapTheme, toggleCardMapTheme } from '../../cardMap.js';
-import EntityMark from './EntityMark.vue';
 import { markKind } from '../../entityMark.js';
 import { cardImagery, cityCaption, closeUpPlace, closeUpZoom, onTileMap, tileBlock } from '../../mapTiles.js';
 
@@ -156,7 +155,8 @@ const mark = computed(() => (markLayer.value ? markKind(markLayer.value, props.c
         <UiIcon name="light_mode" :size="null" />
       </UiButton>
     </div>
-    <span class="close-up-map__icon" aria-hidden="true"><EntityMark :layer="markLayer" :kind="mark" :icon="icon" /></span>
+    <!-- The map marks the item with a plain dot: the card above already names it. -->
+    <span class="close-up-map__icon close-up-map__dot" aria-hidden="true" :data-mark="mark || icon"></span>
     <div ref="foot" class="close-up-map__foot map-foot">
       <span v-if="place" class="close-up-map__label" :title="place">{{ place }}</span>
     </div>

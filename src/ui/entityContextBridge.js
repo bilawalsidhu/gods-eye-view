@@ -51,8 +51,6 @@ import {
   isContextSurfaceVisible,
 } from './mobileSheets.js';
 import { useVoiceStore } from './stores/voice.js';
-import { COUNT_TILE_LAYERS } from './layerCounts.js';
-import { inspectorHasLayers } from './layerRowState.js';
 import { createViewWeather } from './viewWeather.js';
 import { prefersReducedMotion } from '../reducedMotion.js';
 
@@ -505,6 +503,10 @@ export function installEntityContext({
   let ringTimer = null;
   let ringKey = '';
   let ringShift = 0;
+  let ringAloft = false;
+  let ringPlaceKey = '';
+  let ringHeight = 0;
+  let ringOwned = false;
   function drawRing(shift = ringShift) {
     if (!radiusRing || !ringPositions) return;
     ringShift = shift;
@@ -513,7 +515,8 @@ export function installEntityContext({
     radiusRing.upsert([
       {
         id: 'radius',
-        mode: 'draped',
+        // Draped on the ground, or a line in the air at an aircraft's level.
+        mode: ringAloft ? 'geodesic' : 'draped',
         positions: ringPositions,
         widthPx: 2,
         style: {
@@ -539,24 +542,41 @@ export function installEntityContext({
         stopRingMarch();
         return;
       }
-      drawRing(step % 16);
+      drawRing((ringShift + 1) % 16);
     }, RING_STEP_MS);
   }
-  function setRadiusRing(centre, radiusKm) {
+  function setRadiusRing(centre, radiusKm, { owned } = {}) {
+    if (owned !== undefined) ringOwned = owned;
+    // A hand-over of ownership alone leaves the ring as it is.
+    if (centre === undefined) return syncRingFollow();
     if (!centre) {
+      ringOwned = false;
       stopRingMarch();
       radiusRing?.dispose();
       radiusRing = null;
       ringPositions = null;
       ringKey = '';
+      ringPlaceKey = '';
+      syncRingFollow();
       return;
     }
+    const height = Number.isFinite(centre.altitudeM)
+      ? Math.max(0, centre.altitudeM)
+      : 0;
+    // Nothing changed (the list's tick reads a parked item again): no
+    // redraw and no frame asked for.
+    const placeKey = `${centre.lat.toFixed(4)}:${centre.lon.toFixed(4)}:${Math.round(height)}`;
+    const sizeKey = String(radiusKm);
+    if (radiusRing && placeKey === ringPlaceKey && sizeKey === ringKey) return;
     radiusRing ??= rendererOf(viewer)?.draw?.lines?.({
       id: 'context-radius-ring',
       pickable: false,
     });
     if (!radiusRing) return;
+    ringPlaceKey = placeKey;
+    ringHeight = height;
     const segments = 96;
+    ringAloft = height > 0;
     ringPositions = Array.from({ length: segments + 1 }, (_, index) => {
       const bearing = ((index % segments) * 360) / segments;
       const { lat, lon } = destinationPoint(
@@ -565,17 +585,60 @@ export function installEntityContext({
         bearing,
         radiusKm * 1000,
       );
-      return fromDegreesInto(lon, lat, 0, {});
+      return fromDegreesInto(lon, lat, height, {});
     });
-    // A moving item's refreshed centre redraws the ring in place, keeping the
-    // dashes where they are; only a new ring or a new size marches.
+    // A moving item's new centre redraws the ring once, keeping the dashes
+    // where they are. The dashes turn for a short run only on a new ring or
+    // a new size, then rest: each step rebuilds the line, so a moving item
+    // never keeps them turning.
     drawRing();
-    const key = String(radiusKm);
-    if (key !== ringKey) {
-      ringKey = key;
+    if (sizeKey !== ringKey) {
+      ringKey = sizeKey;
       if (!prefersReducedMotion()) marchRing();
     }
   }
+
+  // While Context is collapsed its views are gone and the card is not read
+  // again (a closed panel stops polling), so the ring follows the item here:
+  // every 4 s, only for a moving item, to where its layer draws it
+  // (`getTrackedInfo`); `setRadiusRing` redraws only when that moved. The
+  // ring goes with the selection.
+  const RING_FOLLOW_MS = 4000;
+  let ringFollowTimer = null;
+  function followRing() {
+    const card = store.card;
+    if (ringOwned || !ringPositions || !ringKey || !card?.moving) return;
+    const live = store.layerModule?.(card.layerId)?.getTrackedInfo?.();
+    const id = String(card.identity?.id ?? '');
+    if (
+      !live ||
+      !id ||
+      String(live.icao24 ?? live.id ?? '') !== id ||
+      !Number.isFinite(live.latitude) ||
+      !Number.isFinite(live.longitude)
+    )
+      return;
+    setRadiusRing(
+      { lat: live.latitude, lon: live.longitude, altitudeM: ringHeight },
+      Number(ringKey),
+    );
+  }
+  function syncRingFollow() {
+    const wanted =
+      !ringOwned && Boolean(ringPositions) && Boolean(store.card?.moving);
+    if (wanted && !ringFollowTimer)
+      ringFollowTimer = setInterval(followRing, RING_FOLLOW_MS);
+    else if (!wanted && ringFollowTimer) {
+      clearInterval(ringFollowTimer);
+      ringFollowTimer = null;
+    }
+  }
+  const stopRingFollow = watch(
+    () => store.card?.key,
+    (key) => {
+      if (!key) setRadiusRing(null);
+    },
+  );
 
   store.connect({
     dataManager: getDataManager,
@@ -951,30 +1014,21 @@ export function installEntityContext({
               sample === appliedSample
             )
               return;
-            const { inputs, rows } = sample;
+            const { inputs } = sample;
             const live = metadataInputs.map((read) => read());
             if (inputs[countInputs.length] !== live[countInputs.length]) {
               store.syncDataManager();
               return;
             }
             if (inputs.some((value, index) => value !== live[index])) return;
-            const [visible, , missionsEnabled] = inputs;
-            const globeView = inputs.at(-1);
+            const [visible] = inputs;
             appliedSample = sample;
             if (!visible || !store.readViewContextShown()) {
-              inspector.counts.update({ shown: false, nothingOn: false });
+              inspector.counts.update({ shown: false });
               return;
             }
-            inspector.counts.update({
-              shown: true,
-              nothingOn: !inspectorHasLayers(rows, missionsEnabled),
-              ...(globeView &&
-                rows.some(
-                  (row) =>
-                    row.enabled &&
-                    COUNT_TILE_LAYERS.some(({ id }) => id === row.id),
-                ) && { globe: true }),
-            });
+            // The worldwide summary shows in every view: a shown panel asks.
+            inspector.counts.update({ shown: true });
           });
         },
         { flush: 'post' },
@@ -1311,6 +1365,9 @@ export function installEntityContext({
   return () => {
     if (disposed) return;
     disposed = true;
+    stopRingFollow();
+    clearInterval(ringFollowTimer);
+    ringFollowTimer = null;
     setRadiusRing(null);
     for (const stop of stopInspectorWatchers) stop();
     weather?.stop();

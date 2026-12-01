@@ -39,7 +39,8 @@ import { PLACE_LAYER, groundSpeedTrend, placePin, spotCoordinates } from '../../
 import { pinMap } from '../../mapTiles.js';
 import PlaceDetails from './PlaceDetails.vue';
 import CardBack from './CardBack.vue';
-import { applyCardView, readCardView } from '../../cardView.js';
+import { applyCardView, readCardView, scrollerOf } from '../../cardView.js';
+import { SUGGESTED_LAYERS_SHOWN } from '../../layerSuggestions.js';
 import { captureCameraPin } from '../../frameStill.js';
 import { savedPhotoCredit } from '../../streetPhotoCredit.js';
 import { cameraSource } from '../../cameraCredit.js';
@@ -84,6 +85,17 @@ watch(
     if (!view || view.key !== card.value?.key || !root) return;
     store.restoreView = null;
     void applyCardView(() => cardRoot.value, view);
+  },
+  { flush: 'post' },
+);
+// A new item opens at the top of Context, however it was picked (the globe,
+// a Nearby row, search). Back hands its saved scroll back instead.
+watch(
+  () => card.value?.key,
+  (key, was) => {
+    if (!key || key === was || store.restoreView?.key === key) return;
+    const scroller = scrollerOf(cardRoot.value);
+    if (scroller) scroller.scrollTop = 0;
   },
   { flush: 'post' },
 );
@@ -718,7 +730,12 @@ watch(
             <p class="view-context__hint" data-pinned-layer-hint>{{ pinnedLayer.available
               ? t('Turn on {layer} for more context.', { layer: pinnedLayer.name })
               : t('{layer} is unavailable. Showing the saved item.', { layer: pinnedLayer.name }) }}</p>
-            <SuggestedLayers v-if="pinnedLayer.available && finder.controlsMounted" :layers="[pinnedLayer]" @open="openPinnedLayer" />
+            <SuggestedLayers v-if="SUGGESTED_LAYERS_SHOWN && pinnedLayer.available && finder.controlsMounted" :layers="[pinnedLayer]" @open="openPinnedLayer" />
+            <!-- With suggestions off, the hint still leads to its layer in Data Layers. -->
+            <UiButton v-else-if="pinnedLayer.available && finder.controlsMounted" class="view-context__pointer" data-pinned-layer-open @click="openPinnedLayer">
+              <UiIcon name="layers" :size="null" />
+              <span class="view-context__pointer-text">{{ t('Open Data Layers') }}</span>
+            </UiButton>
           </template>
 
           <PlaceDetails v-if="isPlace && !contextNeedle" :key="`place:${card.key}`" :card="card" :airport-speeds="airportSpeeds" />

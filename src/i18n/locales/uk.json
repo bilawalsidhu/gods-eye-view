@@ -4466,7 +4466,6 @@
   "Suggested layers": "Запропоновані шари",
   "See them in Data Layers": "Показати в шарах даних",
   "Nearest": "Найближчий",
-  "UTC": "UTC",
   "Elevation": "Висота над рівнем моря",
   "camera {height}": "камера {height}",
   "No layers on": "Шари не ввімкнено",
@@ -4947,5 +4946,10 @@
   "Only {codes}": "Лише {codes}",
   "Contact data unavailable": "Дані про контакти недоступні",
   "Closest satellites": "Найближчі супутники",
-  "Beyond radar range": "Поза дальністю радара"
+  "Beyond radar range": "Поза дальністю радара",
+  "{length} × {beam} m": "{length} × {beam} м",
+  "At anchor": "На якорі",
+  "Moored": "Пришвартовано",
+  "Size": "Розмір",
+  "Position time": "Час позиції"
 }

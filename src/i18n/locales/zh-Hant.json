@@ -4166,7 +4166,6 @@
   "Suggested layers": "建議的圖層",
   "See them in Data Layers": "在數據圖層中查看",
   "Nearest": "最近",
-  "UTC": "UTC",
   "Elevation": "海拔",
   "camera {height}": "相機 {height}",
   "No layers on": "未開啟圖層",
@@ -4620,5 +4619,10 @@
   "Only {codes}": "僅 {codes}",
   "Contact data unavailable": "暫無目標數據",
   "Closest satellites": "最近的衛星",
-  "Beyond radar range": "超出雷達範圍"
+  "Beyond radar range": "超出雷達範圍",
+  "{length} × {beam} m": "{length} × {beam} m",
+  "At anchor": "錨泊",
+  "Moored": "繫泊",
+  "Size": "尺寸",
+  "Position time": "位置時間"
 }

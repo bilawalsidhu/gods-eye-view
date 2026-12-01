@@ -3276,6 +3276,16 @@
     0 0 0 6px var(--accent-dim, rgba(0, 212, 255, 0.15)),
     0 0 18px 4px var(--accent-glow, rgba(0, 212, 255, 0.4));
 }
+/* The close-up map marks its item with a dot, not a glyph in a ring. */
+.close-up-map .close-up-map__dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  background: var(--accent, #00d4ff);
+  border: 2px solid rgba(5, 8, 11, 0.85);
+  box-shadow:
+    0 0 0 4px var(--accent-dim, rgba(0, 212, 255, 0.18)),
+    0 0 12px 3px var(--accent-glow, rgba(0, 212, 255, 0.4));
+}
 
 /* A pinned place wears the same marker as its card's map: its glyph in the
    accent ring above. */
@@ -4598,6 +4608,10 @@ body.recording-mode .context-corner {
 
 .route-profile__flown {
   stroke: #36dcff;
+}
+
+.route-profile__flown-fill {
+  stroke: none;
 }
 
 .route-profile__ahead {

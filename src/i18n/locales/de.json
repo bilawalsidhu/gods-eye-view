@@ -4266,7 +4266,6 @@
   "Suggested layers": "Vorgeschlagene Ebenen",
   "See them in Data Layers": "In Datenebenen ansehen",
   "Nearest": "Am nächsten",
-  "UTC": "UTC",
   "Elevation": "Höhe",
   "camera {height}": "Kamera {height}",
   "No layers on": "Keine Ebenen an",
@@ -4729,5 +4728,10 @@
   "Only {codes}": "Nur {codes}",
   "Contact data unavailable": "Kontaktdaten nicht verfügbar",
   "Closest satellites": "Nächstgelegene Satelliten",
-  "Beyond radar range": "Außerhalb der Radarreichweite"
+  "Beyond radar range": "Außerhalb der Radarreichweite",
+  "{length} × {beam} m": "{length} × {beam} m",
+  "At anchor": "Vor Anker",
+  "Moored": "Festgemacht",
+  "Size": "Größe",
+  "Position time": "Positionszeit"
 }

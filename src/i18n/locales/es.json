@@ -4366,7 +4366,6 @@
   "Suggested layers": "Capas sugeridas",
   "See them in Data Layers": "Verlas en Capas de datos",
   "Nearest": "Más cercano",
-  "UTC": "UTC",
   "Elevation": "Elevación",
   "camera {height}": "cámara {height}",
   "No layers on": "Ninguna capa activa",
@@ -4838,5 +4837,10 @@
   "Only {codes}": "Solo {codes}",
   "Contact data unavailable": "Datos de contactos no disponibles",
   "Closest satellites": "Satélites más cercanos",
-  "Beyond radar range": "Fuera del alcance del radar"
+  "Beyond radar range": "Fuera del alcance del radar",
+  "{length} × {beam} m": "{length} × {beam} m",
+  "At anchor": "Fondeado",
+  "Moored": "Amarrado",
+  "Size": "Tamaño",
+  "Position time": "Hora de posición"
 }

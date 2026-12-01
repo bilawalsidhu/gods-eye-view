@@ -980,8 +980,9 @@ details, folded. The top image is never an icon while the item has a
 position: an item without a photo (an aircraft without photo, route or model
 included) gets a close-up map (`CloseUpMap.vue`), drawn on one canvas from
 OpenFreeMap's vector tiles in the app's dark or light toner style (`src/ui/cardMap.js`,
-`src/ui/cardMapStyle.js`), with the item's mark glowing in the accent colour
-and "© OpenStreetMap contributors · © OpenMapTiles" at its top. Hazard cards
+`src/ui/cardMapStyle.js`), with a plain dot glowing in the accent colour where
+the item is (aircraft and vessels at country level, `CLOSE_UP_ZOOM` in
+`src/ui/mapTiles.js`), and "© OpenStreetMap contributors · © OpenMapTiles" at its top. Hazard cards
 (earthquakes, FIRMS, fire perimeters and cyclones) draw Esri World Imagery
 or the map sources' `cardImagery`. With `cardImagery: null` they use the
 vector map. The top-corner Light map button switches the vector close-up and
@@ -1187,14 +1188,15 @@ The Omnibar uses viewport bounds for its in-view results.
 The Bhote Koshi reconstruction panel owns its evidence controls while open.
 The independent locator lists places from its active presentation.
 
-With all layers off, Context starts closed. Open Inspect to see
-[last-known worldwide counts](#nothing-on-count-tiles) for eligible feeds
-without starting billed requests. A local view shows weather, daylight,
-available ground elevation and camera height. Globe view shows UTC and the
-share of Earth in daylight. A settled ground-facing view suggests up to three
-available layers. Opening a suggestion focuses its chip in Data Layers. With
-no suggestions, a link opens Data Layers. Both actions open Layers on a phone.
-With layers on, suggestions can appear below Nearby. The header search filters
+With all layers off, Context starts closed. With nothing selected, Inspect
+leads with [last-known worldwide counts](#nothing-on-count-tiles) for eligible
+feeds at every zoom, with or without layers on, without starting billed
+requests; the layers' own cards follow it, and a selection shows its card in
+its place. A local view shows weather, daylight, available ground elevation
+and camera height. Globe view shows the share of Earth in daylight. Layer
+suggestions are switched off (`SUGGESTED_LAYERS_SHOWN` in
+`src/ui/layerSuggestions.js`); with no layers on, a link opens Data Layers,
+and on a phone it opens Layers. The header search filters
 item rows. Expanded desktop Context forms a scrollable column at the trailing
 edge, leaves room for map credits and ends at the visible Tactical HUD readout.
 
@@ -1463,11 +1465,18 @@ application hook (`src/render/cesium/cardPreviews.js`), each in a small scene
 of its own that frees its graphics context as it closes; the model comes from
 the fleet set loaded at startup, so opening a card fetches no model.
 
-The selected item's Nearby control draws a ground ring at the same radius as
-its rows. A satellite uses its swath radius. The Show range on map toggle is
-on by default and remembers its state. The ring moves with the card's position
-and redraws only when its centre or radius changes. Hiding the card or turning
-the toggle off removes it.
+The selected item's Nearby control draws a dashed amber ring at the same
+radius as its rows (`setRadiusRing` in `src/ui/entityContextBridge.js`). A
+satellite uses its swath radius, drawn on the ground; an aircraft's ring is
+drawn at its flight level, centred where its layer draws it now
+(`getTrackedInfo`), read again every 4 s. The Show range on map toggle (a
+circle icon) is on by default and remembers its state. The ring is redrawn
+only when its centre, height or radius changes, so a parked view asks for no
+frames. The dashes turn round the ring for about 2 s when it appears or changes
+size, then rest; under `prefers-reduced-motion` they do not turn. The ring
+belongs to the selection: collapsing Context keeps it, and while collapsed a
+moving item's ring follows where its layer draws it every 4 s; clearing the
+selection or turning the toggle off removes it.
 
 ### Nothing-on count tiles
 
@@ -1475,7 +1484,7 @@ With no layer on, Context shows up to six positive cached layer counts. Flights,
 Satellites and Cameras take the first slots when available, then the most recent
 counts fill the remaining slots. Context uses a provider-wide count when available
 and marks a count retained by the layer as "Loaded". These tiles read existing
-counts and do not start feeds. A cleared layer contributes no loaded count.
+counts and do not turn layers on. A cleared layer contributes no loaded count.
 
 Provider caches count positioned aircraft in the OpenSky
 response cache (Live Flights), records in the CelesTrak core-group TLE caches
@@ -1492,6 +1501,19 @@ caches and accepts GET and HEAD, with 60 requests per network peer per minute
 and 1,200 overall. Metered layers such as TomTom traffic and Google-backed
 layers are excluded. The browser caps the response at 16 KiB and waits up to
 10 seconds.
+
+When Flights, Satellites, Cameras or Vessels have no cached count, a GET asks
+that provider to fill its cache once in the background and answers at once
+with what is cached, listing those layers in `warming`. Each layer has at most
+one warm-up running and starts at most one per 30 minutes, even after a
+failure. Warm-ups use the layer's own fetch path and cache: Cameras build the
+catalog, Satellites fetch the core TLE groups (not Starlink or the full
+catalog), and Flights make one global OpenSky request only with OAuth
+credentials and outside a rate-limit cooldown. Vessels warm only with
+`AISSTREAM_API_KEY` set, and then only run the stream check the server already
+runs every 15 seconds; they open no extra connection. When a response lists a
+missing tile layer in `warming`, the browser asks once more about 8 seconds
+later while the panel is shown.
 
 The browser requests counts when entering the nothing-on view. Another entry
 can refresh them after a 30-minute cooldown. Closing the Inspector cancels

@@ -1819,5 +1819,8 @@
   "src/voice/layerTurnOn.test.mjs",
   "src/openSkyTrackGovernor.test.mjs",
   "src/adsbdbCacheGovernor.test.mjs",
-  "src/layers/enrichmentRateLimitRetry.test.mjs"
+  "src/layers/enrichmentRateLimitRetry.test.mjs",
+  "src/data/vesselFacts.js",
+  "src/data/vesselFacts.test.mjs",
+  "src/ui/nearbyVesselRows.test.mjs"
 ]

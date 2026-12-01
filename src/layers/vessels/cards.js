@@ -11,6 +11,7 @@ import {
 } from '../../data/vesselTypes.js';
 import { formatNumber, msg, t } from '../../i18n/index.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
+import { vesselFacts } from '../../data/vesselFacts.js';
 
 /**
  * Whether a vessel has a name of its own: not the placeholder, nor the MMSI
@@ -141,24 +142,23 @@ export function createCards({ services, parts: components }) {
 
   function buildSelectedVesselCard(record) {
     const mark = nonVesselKind(record);
-    const direction = record.heading ?? record.course;
+    // The same facts the Context card and the Nearby rows show.
+    const facts = vesselFacts(record);
     const details = [
       isFixed(mark)
         ? aidKind(vesselTypeShort(record) || markWord(record, mark), record)
         : [
             vesselTypeShort(record) ||
               (mark ? markWord(record, mark) : t('VESSEL')),
-            formatSpeed(record.speed),
-            Number.isFinite(direction)
-              ? `${roundHeadingDegrees(direction)}°`
-              : '--°',
+            formatSpeed(facts.speedKn),
+            `${facts.courseDeg ?? '--'}°`,
           ].join(' · '),
     ];
-    const destination = String(record.destination || '').trim();
-    if (destination) details.push(`→ ${trimHudValue(destination, 24)}`);
+    if (facts.destination)
+      details.push(`→ ${trimHudValue(facts.destination, 24)}`);
     const stale = (record.missedRefreshes || 0) > 0;
     details.push(
-      `MMSI ${record.mmsi || '--'} · ${formatPositionTime(record)}${stale ? ` · ${t('STALE')}` : ''}`,
+      `MMSI ${facts.mmsi || '--'} · ${formatPositionTime(record)}${stale ? ` · ${t('STALE')}` : ''}`,
     );
     return {
       id: vesselOverlayEntryId(record),
@@ -297,11 +297,8 @@ export function createCards({ services, parts: components }) {
   }
 
   function formatPositionTime(record) {
-    const epoch = record.lastPositionEpoch;
-    if (!Number.isFinite(epoch)) return t('POS: LIVE');
-    const date = new Date(epoch * 1000);
-    if (Number.isNaN(date.getTime())) return t('POS: LIVE');
-    return t('POS: {time}Z', { time: date.toISOString().slice(11, 19) });
+    const time = vesselFacts(record).positionTime;
+    return time ? t('POS: {time}Z', { time }) : t('POS: LIVE');
   }
   return {
     updateSelectedVesselHud,

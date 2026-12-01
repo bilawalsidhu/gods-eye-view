@@ -27,6 +27,12 @@ import {
   VESSEL_CATEGORY_LABELS,
 } from './vesselCategoryLabels.js';
 import { vesselCategory } from './vesselTypes.js';
+import {
+  vesselFacts,
+  vesselNavStateText,
+  vesselSizeText,
+  vesselTypeLabel,
+} from './vesselFacts.js';
 import { fireDetectionKey } from './firmsLabels.js';
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
 import { horizonFrom } from '../geo/horizon.js';
@@ -65,7 +71,7 @@ const KINDS = Object.freeze({
     kind: msg('vessel'),
     icon: 'directions_boat',
     moving: true,
-    headline: ['speedKts', 'courseDeg', 'navStatus'],
+    headline: ['vesselType', 'speedKts', 'courseDeg'],
   },
   satellites: {
     kind: msg('satellite'),
@@ -771,6 +777,58 @@ export function formatFact(
   const verbatim = KEY_FIELDS.includes(field) || TITLE_FIELDS.includes(field);
   const shown = verbatim ? raw : plainWord(raw);
   return { value: shown.length > 80 ? `${shown.slice(0, 77)}…` : shown };
+}
+
+/** What a vessel's record fields become on its card (vesselCardFacts). */
+const VESSEL_FACT_FIELDS = [
+  'shipType',
+  'speedKts',
+  'courseDeg',
+  'headingDeg',
+  'destination',
+  'mmsi',
+  'length',
+  'beam',
+  'navStatus',
+  'positionEpochSec',
+];
+
+/**
+ * A vessel's card facts, as its map callout reads them (vesselFacts.js):
+ * Type, Speed and Course always ("—" when unknown), then Destination, MMSI,
+ * Size, Position time and Status when known. The type, size and status are
+ * shown in the active language, so they carry no catalog words.
+ */
+function vesselCardFacts(record) {
+  const facts = vesselFacts(record);
+  const unknown = { value: '—' };
+  const entries = [
+    ['vesselType', msg('Type'), { value: vesselTypeLabel(facts) || '—' }],
+    [
+      'speedKts',
+      msg('Speed'),
+      facts.speedKn === null ? unknown : formatFact('speedKts', facts.speedKn),
+    ],
+    [
+      'courseDeg',
+      msg('Course'),
+      facts.courseDeg === null
+        ? unknown
+        : formatFact('courseDeg', facts.courseDeg),
+    ],
+    ['destination', msg('Destination'), { value: facts.destination }],
+    ['mmsi', msg('MMSI'), { value: facts.mmsi }],
+    ['size', msg('Size'), { value: vesselSizeText(facts) }],
+    [
+      'positionTime',
+      msg('Position time'),
+      { value: facts.positionTime && `${facts.positionTime}Z` },
+    ],
+    ['navStatus', msg('Status'), { value: vesselNavStateText(facts.navState) }],
+  ];
+  return entries
+    .filter(([, , shown]) => shown.value)
+    .map(([field, label, shown]) => ({ field, label, ...shown }));
 }
 
 /**
@@ -1514,15 +1572,22 @@ export function describeEntity(
     recordPosition(record) ||
     recordPosition(stored) ||
     recordPosition(identity);
+  const vessel = record && layerId === 'ais-live-vessels';
   const fromRecord = record
     ? recordFacts(record, {
         nowMs,
         kind: kind.kind,
-        skip: RECORD_KIND_FIELDS[layerId] ? [RECORD_KIND_FIELDS[layerId]] : [],
+        skip: [
+          ...(RECORD_KIND_FIELDS[layerId] ? [RECORD_KIND_FIELDS[layerId]] : []),
+          ...(vessel ? VESSEL_FACT_FIELDS : []),
+        ],
       })
     : null;
   const fromStore = stored ? propertyFacts(stored.properties) : null;
-  const facts = [...(fromRecord?.facts || [])];
+  const facts = [
+    ...(vessel ? vesselCardFacts(record) : []),
+    ...(fromRecord?.facts || []),
+  ].slice(0, MAX_FACTS);
   for (const fact of fromStore?.facts || []) {
     if (facts.length >= MAX_FACTS) break;
     const same = facts.some(

@@ -4266,7 +4266,6 @@
   "Suggested layers": "Föreslagna lager",
   "See them in Data Layers": "Visa dem i Datalager",
   "Nearest": "Närmast",
-  "UTC": "UTC",
   "Elevation": "Höjd över havet",
   "camera {height}": "kamera {height}",
   "No layers on": "Inga lager på",
@@ -4729,5 +4728,10 @@
   "Only {codes}": "Endast {codes}",
   "Contact data unavailable": "Kontaktdata saknas",
   "Closest satellites": "Närmaste satelliter",
-  "Beyond radar range": "Utanför radarns räckvidd"
+  "Beyond radar range": "Utanför radarns räckvidd",
+  "{length} × {beam} m": "{length} × {beam} m",
+  "At anchor": "Till ankars",
+  "Moored": "Förtöjd",
+  "Size": "Storlek",
+  "Position time": "Positionstid"
 }
