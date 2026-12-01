@@ -435,3 +435,44 @@ test('concurrent first requests share one load of the cache file', async (t) => 
     'the file is read once',
   );
 });
+
+test('reloading from disk drops entries past their 24-hour TTL', async (t) => {
+  const asked = stubUpstream(t);
+  const cachePath = await tempCachePath(t);
+  const now = Date.now();
+  await writeFile(
+    cachePath,
+    JSON.stringify({
+      routes: [],
+      aircraft: [
+        ['aaaaaa', cached(now - 25 * 3600_000)], // expired while down
+        ['bbbbbb', cached(now - 3600_000)],
+      ],
+    }),
+  );
+
+  const handler = install(adsbdbProxy({ cachePath })).get('/api/adsbdb');
+  await request(handler, { url: '/type/bbbbbb' });
+  assert.equal(asked.length, 0, 'a fresh entry is served from disk');
+  await request(handler, { url: '/type/aaaaaa' });
+  assert.equal(asked.length, 1, 'an expired entry is asked for again');
+});
+
+test('a cache file over 16 MiB is skipped, not parsed', async (t) => {
+  const asked = stubUpstream(t);
+  const cachePath = await tempCachePath(t);
+  const body = JSON.stringify({
+    routes: [],
+    aircraft: [['abc123', cached(Date.now())]],
+  });
+  // Valid JSON holding a fresh entry, padded past the 16 MiB ceiling.
+  const padding = ' '.repeat(16 * 1024 * 1024 + 1 - body.length + 1);
+  await writeFile(cachePath, body + padding);
+  const warnings = t.mock.method(console, 'warn', () => {});
+
+  const handler = install(adsbdbProxy({ cachePath })).get('/api/adsbdb');
+  const res = await request(handler, { url: '/type/abc123' });
+  assert.equal(res.statusCode, 200);
+  assert.equal(asked.length, 1, 'the oversized file was not read');
+  assert.equal(warnings.mock.callCount(), 1);
+});
