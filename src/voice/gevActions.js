@@ -2297,7 +2297,11 @@ export function createGevActionRunner({
       // A locationId that is no preset ("boston") is a place name: it is
       // searched as one.
       const unknownPreset = String(args.locationId || '').trim();
-      if (unknownPreset && !presetId && !named) {
+      const placed =
+        args.referent !== undefined ||
+        (Number.isFinite(Number(args.latitude)) &&
+          Number.isFinite(Number(args.longitude)));
+      if (unknownPreset && !presetId && !named && !placed) {
         const { locationId: _unknown, ...rest } = args;
         const flown = await runGevAction(
           name,

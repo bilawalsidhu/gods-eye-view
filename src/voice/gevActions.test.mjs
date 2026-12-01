@@ -11641,6 +11641,13 @@ test('fly_to_location with a preset and a place name that is not it searches the
   );
   assert.deepEqual(searched.at(-1), { query: 'boston', bias: undefined });
   searched.pop();
+  const placed = await runner('fly_to_location', {
+    locationId: 'boston',
+    latitude: 40.7128,
+    longitude: -74.006,
+  });
+  assert.equal(placed.presetLeftOut, undefined);
+  assert.equal(searched.length, 2, 'coordinates fly without a search');
 
   for (const query of ['Washington, DC', 'Washington D.C.', 'dc']) {
     const dc = await runner('fly_to_location', { locationId: 'dc', query });
