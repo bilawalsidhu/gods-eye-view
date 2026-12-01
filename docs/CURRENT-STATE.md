@@ -2486,6 +2486,17 @@ viewsheds, save-gated direct-manipulation calibration, `viewshed`/`adjust` voice
 actions, shared-floor E/N drag grounding, and bounded snapshot requests.
 Citywide static-plane LOD/pacing is not in runtime.
 
+The CCTV projection loop asks for no frames. The monitor plane's draw set
+(`src/render/cesium/drawQuads.js`) asks for the frames that bind a new still,
+and a shown, playing video quad for each next frame, waking on the video's
+play, playing, canplay, loadeddata and seeked. While the active camera's
+video plays on a shown plane, the loop also holds continuous rendering
+(`cctv-projection`), so the scene draws at the Display frame rate even when
+another holder asks for less; the hold goes when the video pauses, stalls,
+hides or the loop stops. A camera showing a still draws nothing between new
+images; until its first still arrives, its placeholder reaches the plane
+about once a second.
+
 ## Traffic and bike share
 
 Traffic owns its rendered-surface observer only while enabled, removes it on disable/destroy, and rebuilds no cached heights on frames where the surface identity is unchanged. Its dots and heat-lines are two renderer draw sets, it animates on the frame port's preRender, and it follows the camera through the camera port at its own 5% threshold rather than the shared `percentageChanged` ledger. The surface identity is the globe port's `surfaceVersion()` and tile readiness its `isSettled('surface')`, so the layer does not reach Cesium. Heat-lines are always asked for draped: where the Cesium renderer cannot drape (no depth textures) its draw port draws them (and every other draped line) over the surface, in their colour where the surface hides them and hidden past the horizon, recolouring a line in place when only its colour changes, rather than the layer dropping them.
@@ -2738,7 +2749,9 @@ application supplies the overlay host and snapshot source. A caller handing
 it a Cesium viewer, with no renderer bound, loads the
 `./render/cesium/unbound` export once first. `depthColor` returns a renderer
 colour `[r, g, b, a]` and `depthAccent` its CSS. The standalone adapter uses the USGS daily feed,
-M2.5+ filtering, static discs, magnitude labels and analyst records. Disabling or
+M2.5+ events USGS classifies as `earthquake` (a missing or null type falls back to
+magnitude; a non-string type is a malformed row), static discs, magnitude labels
+and analyst records. Disabling or
 destroying the layer cancels pending work and ignores late results. While on,
 the layer registers its quakes of magnitude 6 and up
 (`EARTHQUAKE_MARK_MAGNITUDE`) with the world clock as timeline marks, spanning
@@ -5070,8 +5083,10 @@ visits to one place share a key but does not bound how many distinct places a
 session visits; without eviction a long session would retain every coordinate
 it resolved. Eviction is least-recently-used:
 a consumer read, including a warm hit in a batch lookup, promotes its entry, so
-the cell being watched is not dropped for having been resolved early. The bound sits far above a city-scale session, so
-normal use never evicts and issues no additional proxy requests. A batch's
+the cell being watched is not dropped for having been resolved early. The
+cache keys an ordinary coordinate by its packed 5-decimal indices; the proxy
+still gets the 5-decimal text. The bound sits far above a city-scale session,
+so normal use never evicts and issues no additional proxy requests. A batch's
 results are assembled from what that call resolved or found warm, so eviction
 during a large batch cannot report one of its points as unresolved. Eviction
 leaves Re:Earth and geoid-fallback entry semantics, the fallback cooldown and
@@ -7307,6 +7322,15 @@ The sampler then verifies pick ownership at all nine points.
 Noir samples also exclude its deliberately vignetted outer field, using shader
 settings and screen position rather than observed brightness. Selected-trail
 diagnostics report every condition even when selection fails.
+
+On a terrain globe Transit reads vehicle and trail heights from the loaded
+surface (`heightsOf(viewer).now` against `'terrain'`: the finest terrain mesh
+loaded at the point, not necessarily the one drawn) and keeps them per point
+(`src/layers/transit/height.js`). Kept heights are read again within a time
+budget until no terrain tile has loaded for a while, vehicle positions first,
+then the paths markers are drawn along, then undrawn history; reuse times and
+budgets are in `src/layers/transit/policy.js`. Checked only against Boston's
+MBTA feed on a keyless terrain globe.
 
 Transit brackets use the normal-composite overlay surface: a 1.25 px mode-colour
 stroke over 3.25 px dark backing. Other contact themes keep their own
@@ -10076,6 +10100,18 @@ on it.
   successful TileJSON metadata prefetched at enable and cached for the source lifetime, z12 wide pass and
   z14 detail below 4.5 km. The nearest 16 intersecting detail tiles cover the
   near field; coarse roads remain outside successfully loaded detail cores.
+  A coarse road wholly inside one of the four regions around a loaded core
+  is kept from its extent and goes through the clipper once, on the first
+  core, only for its 12 m minimum; the others are clipped. The final detail
+  snapshot reuses the roads parsed from streamed tiles in that pass as fresh
+  copies of that parse, each with its record's flow. A chunk that took the
+  view estimate, and every chunk while mesh floors apply, reads the floor
+  again and is built again where its heights changed. It parses every coarse
+  road it adds, including those kept by extent; in Hybrid, flow that lands
+  after the tiles publishes new fill copies, which are parsed again. Each
+  parse, and each paint's provisional heights, read a DEM floor once per
+  ~111 m cell, with direct reads at rounding boundaries; mesh floors are read
+  per point.
   Partial coverage retains coarse roads under missing tiles and retries at most
   three times with bounded backoff, reusing successful tiles. A failed detail pass retains major roads and separately
   reports "Detailed roads unavailable". OpenMapTiles admits motorway, trunk,
