@@ -174,7 +174,11 @@ test('a caller enumerating the keyspace is refused, and refusal costs nothing', 
 
   assert.ok(refused, 'an unbounded sweep is eventually refused');
   assert.equal(refused.body.error, 'Rate limit exceeded');
-  assert.equal(refused.headers['retry-after'], '10');
+  assert.equal(
+    refused.headers['retry-after'],
+    '60',
+    'Retry-After is the limiter window, not a shorter guess',
+  );
   assert.ok(
     served >= 600,
     `both client queues together (600/min) must fit; served ${served}`,

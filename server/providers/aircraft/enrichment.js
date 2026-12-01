@@ -243,9 +243,9 @@ export function adsbdbProxy(options = {}) {
         return send(
           429,
           { error: 'Rate limit exceeded' },
-          {
-            'Retry-After': '10',
-          },
+          // The limiter keeps no per-client time-left, and its window slides:
+          // a refused client is sure of a free slot once one window passes.
+          { 'Retry-After': String(ADSBDB_WINDOW_MS / 1000) },
         );
       await loadOnce();
       const answer = async (kind, key) => {
