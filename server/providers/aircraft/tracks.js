@@ -21,6 +21,12 @@ import { makeRateLimiter, clientNetworkKey } from '../common/rate-limit.js';
 export function trackBackfillProxies() {
   const TRACK_CACHE_MS = 60000;
   const TRACK_CACHE_MAX = 200;
+  /**
+   * Oldest cached track served while the `/tracks/*` bucket is cooling,
+   * counted from when it was fetched. Past this a trail is too old to stand
+   * in for the current one, so the request is refused like any other.
+   */
+  const TRACK_COOLDOWN_REPLAY_MS = 15 * 60_000;
   const RESPONSE_CAP_BYTES = 5 * 1024 * 1024;
   /**
    * Requests/min per client (an IPv6 /64 counts as one). The per-icao cache below bounds MEMORY, not request
@@ -82,8 +88,8 @@ export function trackBackfillProxies() {
    *   resolved only when the upstream is actually called.
    * @param {{remainingMs: () => number, arm: (upstream: Response) => void}} [options.governor]
    *   Credit cooldown for a metered upstream. While it is cooling the upstream
-   *   is not called, though an already-fetched track may still be served (it
-   *   costs nothing further); an upstream 429 arms it.
+   *   is not called, though a track fetched in the last 15 minutes may still
+   *   be served (it costs nothing further); an upstream 429 arms it.
    * @param {() => boolean} [options.admit] Asked once, immediately before an
    *   upstream call; false refuses the request with a 429.
    */
@@ -95,13 +101,19 @@ export function trackBackfillProxies() {
   ) {
     const blockedMs = governor?.remainingMs() ?? 0;
     const cached = cache.get(key);
-    const fresh = cached && Date.now() - cached.at < TRACK_CACHE_MS;
+    const age = cached ? Date.now() - cached.at : Infinity;
+    const fresh = age < TRACK_CACHE_MS;
     // Serve-stale while the account is cooling, the way `/api/flights` does:
-    // a stale trail beats no trail, and replaying a cached body spends no
-    // credits. Only a track is worth replaying past its window: an old error
-    // says nothing about now, so it gives way to the cooldown refusal.
+    // a recent trail beats no trail, and replaying a cached body spends no
+    // credits. Only a track is worth replaying past its window, and only for
+    // TRACK_COOLDOWN_REPLAY_MS: an old error says nothing about now, and
+    // neither does an old track, so both give way to the cooldown refusal.
     const replayable =
-      cached && (fresh || (blockedMs > 0 && cached.status === 200));
+      cached &&
+      (fresh ||
+        (blockedMs > 0 &&
+          cached.status === 200 &&
+          age <= TRACK_COOLDOWN_REPLAY_MS));
     if (replayable) {
       res.statusCode = cached.status;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');

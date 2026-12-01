@@ -300,6 +300,56 @@ test('addresses inside one IPv6 /64 share one budget', async (t) => {
   assert.equal(otherNetwork.statusCode, 200, 'the next /64 has its own');
 });
 
+test('during a cooldown a cached track is replayed for 15 minutes from its fetch, then refused', async (t) => {
+  environment(t, NO_CREDENTIALS);
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  let cooling = false;
+  let upstreamCalls = 0;
+  stubFetch(t, async () => {
+    upstreamCalls += 1;
+    return cooling
+      ? new Response('{}', {
+          status: 429,
+          headers: { 'x-rate-limit-retry-after-seconds': '1800' },
+        })
+      : trackOk();
+  });
+  const track = install(trackBackfillProxies()).get('/api/flights/track');
+
+  assert.equal(
+    (await request(track, { url: '/?icao24=76f001' })).statusCode,
+    200,
+  );
+  t.mock.timers.tick(61_000); // past the 60 s cache window
+  cooling = true;
+  assert.equal(
+    (await request(track, { url: '/?icao24=76f002' })).statusCode,
+    429,
+    'this lookup arms the 30-minute cooldown',
+  );
+
+  const replay = await request(track, { url: '/?icao24=76f001' });
+  assert.equal(replay.statusCode, 200, 'a 61 s old track stands in');
+  assert.deepEqual(replay.body, { path: [] });
+
+  t.mock.timers.tick(15 * 60_000 - 61_000); // exactly 15 min since the fetch
+  assert.equal(
+    (await request(track, { url: '/?icao24=76f001' })).statusCode,
+    200,
+    'a track 15 minutes old is still replayed',
+  );
+
+  t.mock.timers.tick(1_000);
+  const tooOld = await request(track, { url: '/?icao24=76f001' });
+  assert.equal(
+    tooOld.statusCode,
+    429,
+    'a track past 15 minutes is refused like any other lookup',
+  );
+  assert.ok(Number(tooOld.headers['retry-after']) > 60);
+  assert.equal(upstreamCalls, 2, 'neither replay nor refusal reached OpenSky');
+});
+
 test('a malformed icao24 is still rejected before any upstream call', async (t) => {
   environment(t, NO_CREDENTIALS);
   let upstreamCalls = 0;
