@@ -114,6 +114,7 @@ import * as defaultFloorServices from '../data/groundFloor.js';
 import { isPickedWorldPosition } from '../data/scenePick.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { watchCameraOwner } from '../navigationPolicy.js';
+import { CALL_TURN_MS } from './realtimeProtocol.js';
 import * as defaultAnnotationResolver from '../annotations/annotationResolver.js';
 import { normalizeRadioCountryInput } from '../data/radioCountry.js';
 import { TR3B_CLASS } from '../data/tr3bRegistry.js';
@@ -377,12 +378,21 @@ const BASEMAP_CONTEXT_WAIT_MS = 1500;
 const LAYER_ON_WAIT_MS = 8000;
 /** How long analyst_query enableLayers waits for a layer's first data. */
 const ANALYST_FIRST_DATA_MS = 12000;
-/** Resolves when `signal` aborts; never when there is none. */
-const aborted = (signal) =>
+/**
+ * Resolves once `before` settles or any of `signals` aborts, whichever comes
+ * first, and leaves no listener behind on a signal that did not abort.
+ */
+const turnComes = (before, signals) =>
   new Promise((resolve) => {
-    if (!signal) return;
-    if (signal.aborted) resolve();
-    else signal.addEventListener('abort', resolve, { once: true });
+    const live = signals.filter(Boolean);
+    const go = () => {
+      for (const signal of live) signal.removeEventListener('abort', go);
+      resolve();
+    };
+    if (live.some((signal) => signal.aborted)) return resolve();
+    for (const signal of live)
+      signal.addEventListener('abort', go, { once: true });
+    before.then(go, go);
   });
 const viewTargetCache = new WeakMap();
 
@@ -404,6 +414,7 @@ export function createGevActionRunner({
   osmSearch = null,
   areaOptions = null,
   contextCard = null,
+  callTurnMs = CALL_TURN_MS,
 }) {
   // Voice enable times and analyst follow-up memory belong to this runner.
   // Speech builders turn results into say/display envelopes; callers extend
@@ -2995,8 +3006,10 @@ export function createGevActionRunner({
   // earlier one sets up (a layer turned on before the time is moved over it,
   // a plane selected before its Cockpit is entered). Run side by side, the
   // later one failed on a map the earlier one had not changed yet.
-  let orderedGroup = null;
-  let orderedTail = Promise.resolve();
+  // A call that never answers holds the next only for callTurnMs (above the
+  // longest wait an action makes), so one stuck step cannot freeze the reply.
+  // One queue per reply, dropped once its last call has settled.
+  const orderedTails = new Map();
   // Direct/programmatic callers do not necessarily arrive through
   // createVoiceSession, so the runner must own the conversation lifetime of
   // its serialized spatial workflows as well. Reset/dispose abort the real
@@ -3016,19 +3029,22 @@ export function createGevActionRunner({
     let releaseOrdered = null;
     const replyGroup = callerOptions.authorityGroup || null;
     if (replyGroup) {
-      if (replyGroup !== orderedGroup) {
-        orderedGroup = replyGroup;
-        orderedTail = Promise.resolve();
-      }
-      const before = orderedTail;
+      const before = orderedTails.get(replyGroup) || Promise.resolve();
       const done = new Promise((resolve) => {
         releaseOrdered = resolve;
       });
-      orderedTail = before.then(() => done);
-      // A call given up on (its turn superseded, voice ended) stops waiting
-      // and does not run: it would act on a map the user has moved on from.
-      await Promise.race([before, aborted(callerOptions.signal)]);
-      if (callerOptions.signal?.aborted) {
+      // A call that stops waiting still holds the next behind the one before.
+      const tail = Promise.all([before, done]);
+      orderedTails.set(replyGroup, tail);
+      tail.then(() => {
+        if (orderedTails.get(replyGroup) === tail)
+          orderedTails.delete(replyGroup);
+      });
+      // A call given up on (its turn superseded, voice ended or reset) stops
+      // waiting and does not run: it would act on a map the user has moved
+      // on from.
+      await turnComes(before, [callerOptions.signal, conversationAbort.signal]);
+      if (callerOptions.signal?.aborted || epoch !== conversation || disposed) {
         releaseOrdered();
         return {
           ok: false,
@@ -3037,6 +3053,7 @@ export function createGevActionRunner({
           error: 'This request was superseded.',
         };
       }
+      callerOptions.onTurn?.();
     }
     let attempt = null;
     let releaseSerializedSibling = null;
@@ -3061,6 +3078,15 @@ export function createGevActionRunner({
         attempt = ++serializedAttempt;
       }
     }
+    // Past callTurnMs the next call may start even while this one runs.
+    const turnCap =
+      releaseOrdered || releaseSerializedSibling
+        ? setTimeout(() => {
+            releaseOrdered?.();
+            releaseSerializedSibling?.();
+          }, callTurnMs)
+        : null;
+    turnCap?.unref?.();
     const runnerSignal = serializedSiblingActions.has(name)
       ? conversationAbort.signal
       : null;
@@ -3129,6 +3155,7 @@ export function createGevActionRunner({
         deixis?.onPointerUsed?.();
       return out;
     } finally {
+      clearTimeout(turnCap);
       releaseSerializedSibling?.();
       releaseOrdered?.();
     }
@@ -3143,8 +3170,7 @@ export function createGevActionRunner({
     conversationAbort = new AbortController();
     conversation++;
     serializedAttempt++;
-    orderedGroup = null;
-    orderedTail = Promise.resolve();
+    orderedTails.clear();
     serializedSiblingGroup = null;
     serializedSiblingTail = Promise.resolve();
     analystEngine?.reset();
