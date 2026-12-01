@@ -8,7 +8,6 @@ import {
   LONG_SETTLE_MS,
   MOVING_SHAPES,
   OVERLAY_GRANULARITY,
-  overlayInView,
   revealUniform,
   SETTLE_MS,
   unboundDrawPart,
@@ -834,8 +833,7 @@ test('a clamped colour ring whose radius alone changes is drawn alone where it n
     const scene = fakeScene();
     const { draw, frame } = drawOver(scene);
     const set = draw.shapes({ id: 'rings' });
-    // The app follows the camera's height and sends the radius it wants, as
-    // annotation target rings do.
+    // A caller may resize a clamped ring and send only the new radius.
     const ring = (radius, show = true) => ({
       id: 'ring',
       geometry: {
@@ -1397,25 +1395,27 @@ test('the world annotation renderer draws, fades, hides and lets go of every kin
   );
 });
 
-test('the air quality layer draws its stations as ground fills on a viewer of its own', async () => {
+test('the air quality layer draws its stations as dots on a viewer of its own', async () => {
   const { createAirQualityLayer } =
     await import('../../layers/airQuality/index.js');
   const scene = fakeScene();
   const viewer = { scene };
+  /** A PM2.5 concentration at a station; the layer computes its US AQI. */
   const reading = (id, lon) => ({
-    id,
-    provider: 'eccc',
-    scale: 'AQHI',
-    value: 3,
-    band: 'low',
+    id: `regional:${id}:PM2.5`,
+    provider: 'regional',
+    stationId: id,
     name: id,
     lat: 45,
     lon,
-    observedMs: 0,
-    color: '#4cc9f0',
-    label: '3',
-    risk: 'Low health risk',
-    note: null,
+    parameter: 'PM2.5',
+    scale: 'PM2.5',
+    units: 'µg/m³',
+    value: 12,
+    kind: 'observation',
+    averagingMinutes: 60,
+    // Recent: a reading older than six hours is not drawn.
+    observedMs: Date.now() - 10 * 60_000,
   });
   const layer = createAirQualityLayer({
     source: { getSnapshot: async () => [reading('a', -75), reading('b', -60)] },
@@ -1424,18 +1424,30 @@ test('the air quality layer draws its stations as ground fills on a viewer of it
   layer.init(viewer);
   layer.enable(viewer);
   assert.equal(await layer.update(viewer), true);
-  const host = scene.added[0];
-  const grounds = [];
-  for (let i = 0; i < host.length; i++)
-    if (host.get(i) instanceof Cesium.GroundPrimitive)
-      grounds.push(host.get(i));
-  const instances = grounds.flatMap((ground) => ground.geometryInstances);
-  assert.deepEqual(instances.map((instance) => instance.id.id).sort(), [
-    'air-quality:a',
-    'air-quality:b',
+  const dots = [];
+  const collect = (primitive) => {
+    if (
+      primitive instanceof Cesium.BillboardCollection ||
+      primitive instanceof Cesium.PointPrimitiveCollection
+    )
+      for (let i = 0; i < primitive.length; i++) dots.push(primitive.get(i));
+    else if (typeof primitive?.get === 'function' && primitive.length)
+      for (let i = 0; i < primitive.length; i++) collect(primitive.get(i));
+  };
+  for (const primitive of scene.added) collect(primitive);
+  assert.deepEqual(dots.map((dot) => dot.id.id).sort(), [
+    'air-quality:regional:a:aqi',
+    'air-quality:regional:b:aqi',
   ]);
-  assert.ok(instances[0].geometry instanceof Cesium.EllipseGeometry);
-  assert.equal(grounds[0].classificationType, Cesium.ClassificationType.BOTH);
+  assert.ok(
+    dots.every(
+      // Placed by the layer at the ground it reads, never clamped by the
+      // renderer (each clamped dot read the ground from the GPU).
+      (dot) =>
+        (dot.heightReference ?? Cesium.HeightReference.NONE) ===
+        Cesium.HeightReference.NONE,
+    ),
+  );
   layer.destroy();
   assert.equal(scene.added.length, 0);
 });
@@ -1572,7 +1584,8 @@ test('point sets blend as asked and fall off with distance', () => {
 
 test('the bikeshare layer draws its stations as point primitives on a viewer of its own', async () => {
   const { createState } = await import('../../layers/bikeshare/state.js');
-  const { createModel } = await import('../../layers/bikeshare/model.js');
+  const { parseStationInformation, parseStationStatus } =
+    await import('../../sources/gbfsStations.js');
   const { createRendering } =
     await import('../../layers/bikeshare/rendering.js');
   const { createSelection } =
@@ -1587,16 +1600,15 @@ test('the bikeshare layer draws its stations as point primitives on a viewer of 
       clearOverlaySource() {},
     },
   };
-  const state = createState({ services });
+  const state = createState();
   const parts = {};
   const context = { state, services, parts, source: {} };
-  parts.model = createModel(context);
   parts.rendering = createRendering(context);
   parts.selection = createSelection(context);
   state._viewer = viewer;
   parts.rendering.attachSets(viewer);
   state._stationSet.show = true;
-  const info = parts.model.parseStationInformation({
+  const info = parseStationInformation({
     data: {
       stations: [
         { station_id: 'a', name: 'A', lat: 30.26, lon: -97.74, capacity: 20 },
@@ -1607,7 +1619,7 @@ test('the bikeshare layer draws its stations as point primitives on a viewer of 
   parts.rendering.ensureCityPoints('austin', info);
   parts.rendering.applyStatusToPoints(
     'austin',
-    parts.model.parseStationStatus({
+    parseStationStatus({
       data: {
         stations: [
           { station_id: 'a', num_bikes_available: 18, num_docks_available: 2 },
@@ -1929,6 +1941,138 @@ test('sprite layers stack flights on top, all under a set at the default order',
     'transit',
   ]);
   for (const set of [highlight, endpoint, ...sets]) set.dispose();
+});
+
+test('surface GPU icon sets (drawOrder < 0) order ascending after overlays so higher drawOrder paints last', () => {
+  const scene = fakeScene();
+  scene.primitives = new Cesium.PrimitiveCollection();
+  const { draw } = drawOver(scene);
+  const dot = { id: 'a', pos: { lon: 0, lat: 0 }, pixelSize: 4, color: '#fff' };
+  const gpuItem = {
+    id: 'g',
+    pos: { lon: 0, lat: 0 },
+    image:
+      'data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%228%22%20height%3D%228%22%2F%3E',
+    size: [16, 16],
+    motion: { kind: 'hold', courseDeg: 0 },
+    disableDepthTest: Infinity,
+  };
+  const overlay = draw.points({ id: 'overlay' });
+  overlay.set([dot]);
+  const flights = draw.icons({
+    id: 'flights',
+    drawOrder: spriteDrawOrder('flights'),
+  });
+  const ais = draw.icons({
+    id: 'ais',
+    blend: 'translucent',
+    drawOrder: spriteDrawOrder('ais'),
+  });
+  const transit = draw.icons({
+    id: 'transit',
+    blend: 'translucent',
+    drawOrder: spriteDrawOrder('transit'),
+  });
+  flights.set([gpuItem]);
+  ais.set([gpuItem]);
+  transit.set([gpuItem]);
+  const readOrder = (collection) => {
+    const out = [];
+    for (let i = 0; i < collection.length; i++) {
+      out.push(collection.get(i).drawSetId);
+    }
+    return out;
+  };
+  assert.deepEqual(readOrder(scene.primitives), [
+    'overlay',
+    'transit',
+    'ais',
+    'flights',
+  ]);
+  // Explicit blend: 'opaque' or 'additive' opts a set out of ascending surface
+  // order, and restoring blend: 'translucent' puts it back in ascending order.
+  for (const blend of ['opaque', 'additive']) {
+    ais.setOptions({ blend });
+    assert.deepEqual(readOrder(scene.primitives), [
+      'overlay',
+      'ais',
+      'transit',
+      'flights',
+    ]);
+  }
+  ais.setOptions({ blend: 'translucent' });
+  assert.deepEqual(readOrder(scene.primitives), [
+    'overlay',
+    'transit',
+    'ais',
+    'flights',
+  ]);
+  // Switching to an orthographic frustum (or turning off log depth live)
+  // triggers beforeRender() to re-order hosts to descending fallback, and
+  // switching back restores ascending surface order even while
+  // frameState.useLogDepth still holds the previous frame's false.
+  scene.camera.frustum = new Cesium.OrthographicFrustum();
+  scene.frameState.useLogDepth = false;
+  scene.preRender.raiseEvent();
+  assert.deepEqual(readOrder(scene.primitives), [
+    'overlay',
+    'flights',
+    'ais',
+    'transit',
+  ]);
+  scene.camera.frustum = new Cesium.PerspectiveFrustum();
+  // Still stale false from the previous orthographic frame when preRender fires.
+  scene.preRender.raiseEvent();
+  assert.deepEqual(readOrder(scene.primitives), [
+    'overlay',
+    'transit',
+    'ais',
+    'flights',
+  ]);
+  for (const set of [overlay, flights, ais, transit]) set.dispose();
+
+  // Without depthTexture, without logarithmicDepthBuffer, or with an
+  // orthographic frustum, GPU icon sets fall back to standard descending drawOrder.
+  for (const overrides of [
+    { context: { depthTexture: false } },
+    { logarithmicDepthBuffer: false },
+    {
+      camera: {
+        positionWC: new Cesium.Cartesian3(2e7, 0, 0),
+        frustum: new Cesium.OrthographicFrustum(),
+      },
+    },
+  ]) {
+    const fallbackScene = Object.assign(fakeScene(), overrides);
+    fallbackScene.primitives = new Cesium.PrimitiveCollection();
+    const { draw: fallbackDraw } = drawOver(fallbackScene);
+    const fOverlay = fallbackDraw.points({ id: 'overlay' });
+    fOverlay.set([dot]);
+    const fFlights = fallbackDraw.icons({
+      id: 'flights',
+      drawOrder: spriteDrawOrder('flights'),
+    });
+    const fAis = fallbackDraw.icons({
+      id: 'ais',
+      blend: 'translucent',
+      drawOrder: spriteDrawOrder('ais'),
+    });
+    const fTransit = fallbackDraw.icons({
+      id: 'transit',
+      blend: 'translucent',
+      drawOrder: spriteDrawOrder('transit'),
+    });
+    fFlights.set([gpuItem]);
+    fAis.set([gpuItem]);
+    fTransit.set([gpuItem]);
+    assert.deepEqual(readOrder(fallbackScene.primitives), [
+      'overlay',
+      'flights',
+      'ais',
+      'transit',
+    ]);
+    for (const set of [fOverlay, fFlights, fAis, fTransit]) set.dispose();
+  }
 });
 
 test('changing an option rebuilds only the kinds that build it in, in their place', () => {
@@ -2505,6 +2649,7 @@ test('the context layer draws its static range ring as a haloed line on a viewer
 test('the installations layer draws its named markers as outlined point primitives on a viewer of its own', async () => {
   const { createNamedMarkers, namedPointId } =
     await import('../../layers/installations/namedMarkers.js');
+  const { colorFor } = await import('../../layers/installations/model.js');
   const scene = fakeScene();
   scene.canvas = { clientWidth: 800, clientHeight: 600 };
   const viewer = { scene };
@@ -2513,7 +2658,6 @@ test('the installations layer draws its named markers as outlined point primitiv
     state,
     services: { render: { governorRequestRender() {} } },
     parts: {
-      model: { colorFor: () => [1, 165 / 255, 0, 1] },
       rendering: { installationSurfaceHeightM: () => 40 },
     },
     overlayHost: { setEntries() {}, clearSource() {}, setVisible() {} },
@@ -2549,7 +2693,9 @@ test('the installations layer draws its named markers as outlined point primitiv
   assert.equal(a.pixelSize, 7);
   assert.equal(a.outlineWidth, 1);
   assert.ok(Cesium.Color.equals(a.outlineColor, Cesium.Color.BLACK));
-  assert.ok(Cesium.Color.equals(a.color, new Cesium.Color(1, 165 / 255, 0, 1)));
+  assert.ok(
+    Cesium.Color.equals(a.color, new Cesium.Color(...colorFor(records[0]))),
+  );
   assert.equal(a.disableDepthTestDistance, Infinity);
   assert.ok(
     Cesium.Cartesian3.equalsEpsilon(
@@ -2694,7 +2840,7 @@ test('the installations layer draws its site dots, outlines and selected dot on 
   assert.equal(scene.added.length, 0, 'gone with the layer');
 });
 
-test('the satellites layer draws its dots as one point collection and its rings as depth-fail primitives out of picks', async () => {
+test('the satellites layer draws its dots as one point collection and its rings as depth-tested polylines out of picks', async () => {
   const { createRendering } =
     await import('../../layers/satellites/rendering.js');
   const { POINT_STYLES, TRACKED_ORBIT_COLOR } =
@@ -2746,13 +2892,23 @@ test('the satellites layer draws its dots as one point collection and its rings 
     host instanceof Cesium.PrimitiveCollection
       ? Array.from({ length: host.length }, (_, i) => all(host.get(i))).flat()
       : [host];
-  const primitive = scene.added
-    .flatMap(all)
-    .find(
+  const drawn = scene.added.flatMap(all);
+  assert.ok(
+    !drawn.some(
       (host) => host instanceof Cesium.Primitive && host.depthFailAppearance,
-    );
-  assert.ok(primitive, 'a ring with a dimmed part behind the globe');
-  assert.equal(primitive.allowPicking, false, 'ring clicks fall through');
+    ),
+    'no part of a ring draws through the Earth',
+  );
+  const polylines = drawn.find(
+    (host) => host instanceof Cesium.PolylineCollection && host.length > 0,
+  );
+  assert.ok(polylines, 'the ring is a polyline, hidden behind the Earth');
+  const ringLine = polylines.get(0);
+  assert.equal(ringLine.id.id, '25544');
+  assert.equal(ringLine.width, 2);
+  // In the rings' set, which takes no part in picks: ring clicks fall
+  // through to the satellites (`query.pick` drills past it).
+  assert.match(ringLine.id.set, /^satellites:\d+:rings$/);
   rendering._detach(viewer);
   assert.equal(scene.added.length, 0, 'gone with the layer');
 });
@@ -4035,7 +4191,7 @@ test('the vessels layer draws its ships as one GPU icon set that holds them on c
   );
   try {
     layer.testing._setVesselStateForTest({ viewer, icons: null });
-    layer.testing._reconcileVesselsForTest(viewer, [
+    layer.testing.parts.snapshots.reconcileVessels(viewer, [
       { mmsi: '244000001', lat: 51.95, lon: 4.1, heading: 90, speed: 12 },
       { mmsi: '244000002', lat: 51.96, lon: 4.2, course: 200, speed: 2 },
     ]);
@@ -4050,7 +4206,15 @@ test('the vessels layer draws its ships as one GPU icon set that holds them on c
     assert.equal(set.course(row, tau), 90, 'held on its heading');
     assert.equal(set.course(set.row('244000002'), tau), 200, 'or its course');
     assert.equal(set.width(row), 32);
-    assert.ok(Math.abs(set.scale(row) - 0.68) < 1e-6, 'scaled by speed');
+    assert.ok(
+      Math.abs(set.scale(row) - (0.6 + (0.78 - 0.6) * ((12 - 6) / (20 - 6)))) <
+        1e-6,
+      'scaled smoothly by speed over 6–20 kn',
+    );
+    assert.ok(
+      Math.abs(set.scale(set.row('244000002')) - 0.6) < 1e-6,
+      'clamped to 0.6 below 6 kn',
+    );
     assert.equal(set.flags(row) & ICON_ROTATES, ICON_ROTATES);
     assert.equal(set.flags(row) & ICON_CULL_LIFT, ICON_CULL_LIFT);
     assert.ok(set.depthTestDistance(row) >= 1e30, 'over depth everywhere');
@@ -4066,7 +4230,7 @@ test('the vessels layer draws its ships as one GPU icon set that holds them on c
     });
 
     // A poll that moves one and drops the other writes rows, not a new host.
-    layer.testing._reconcileVesselsForTest(viewer, [
+    layer.testing.parts.snapshots.reconcileVessels(viewer, [
       { mmsi: '244000001', lat: 51.95, lon: 4.12, heading: 95, speed: 12 },
     ]);
     assert.equal(scene.added[0], host);
@@ -4081,7 +4245,7 @@ test('the vessels layer draws its ships as one GPU icon set that holds them on c
     layer.destroy(viewer);
     assert.equal(scene.added.length, 0, 'destroyed: the set goes');
     layer.testing._setVesselStateForTest({ viewer, icons: null });
-    layer.testing._reconcileVesselsForTest(viewer, [
+    layer.testing.parts.snapshots.reconcileVessels(viewer, [
       { mmsi: '244000003', lat: 51.9, lon: 4.0, heading: 10, speed: 5 },
     ]);
     assert.equal(scene.added.length, 1);
@@ -4334,7 +4498,7 @@ test('vessels on a host without the sprite order still draw, at the default draw
   const { layer, viewer, part, unbind } = await vesselLayerOver(scene, {});
   const ship = { mmsi: '244000001', lat: 51.95, lon: 4.1, heading: 90 };
   layer.testing._setVesselStateForTest({ viewer, icons: null });
-  layer.testing._reconcileVesselsForTest(viewer, [ship]);
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [ship]);
   assert.equal(scene.added.length, 1, 'drawn');
   assert.equal(part.sets.get(scene.added[0].drawSetId).spec.drawOrder, 0);
   layer.destroy(viewer);
@@ -4351,8 +4515,9 @@ test('an aircraft layer draws its contacts as one GPU icon set moving on the del
     await import('../../data/iconAtlas.js');
   const { aircraftIcon, FLEET_ICON_PX, TRACKED_ICON_PX } =
     await import('../../data/aircraftIcons.js');
-  const { aircraftMotionRegime, createMotionRegime, fixEpochMs, julianAt } =
+  const { aircraftMotionRegime, createMotionRegime, fixEpochMs } =
     await import('../../data/aircraftMotionRegime.js');
+  const { julianFromEpochMs: julianAt } = await import('../../geo/julian.js');
   const scene = fakeScene();
   const part = createCesiumDraw({
     scene,
@@ -4418,7 +4583,7 @@ test('an aircraft layer draws its contacts as one GPU icon set moving on the del
     services: { focus: { focusPassIsNeeded: () => false } },
     parts,
     layerId: 'flights',
-    renderDelaySec: delayMs / 1000,
+    displayDelay: { currentMs: delayMs, step: () => delayMs },
     courseMaxDps: 3,
     cockpitContactSizePx: 6,
   });
@@ -5220,6 +5385,11 @@ test('the directions layer draws its markers, flowing route and maneuver dots on
     const sprites = [];
     const overlays = [];
     const layer = createDirectionsLayer({
+      overlayHost: {
+        setEntries: (source, entries) => overlays.push([source, entries]),
+        setVisible: noop,
+        clearSource: noop,
+      },
       source: {
         getRoute: async () => ({
           ok: true,
@@ -5250,12 +5420,6 @@ test('the directions layer draws its markers, flowing route and maneuver dots on
           },
         },
         picking: { registerPickOwner: noop, unregisterPickOwner: noop },
-        overlays: {
-          setOverlayEntries: (source, entries) =>
-            overlays.push([source, entries]),
-          setOverlaySourceVisible: noop,
-          clearOverlaySource: noop,
-        },
         ground: {
           GROUND_FLOOR_LIFT_M: 2,
           cachedGroundFloor: () => 150,
@@ -5421,7 +5585,7 @@ test('the local ADS-B layer draws its aircraft, 978 MHz rings and trail head on 
   layer.init(viewer);
   await layer.enable();
   await layer.update();
-  assert.equal(layer.selectAircraft('abc123'), true);
+  assert.equal(layer.pickById('abc123', { center: false }), true);
 
   const hostOf = (suffix) =>
     scene.added.find((host) => host.drawSetId?.endsWith(suffix));
@@ -6049,6 +6213,55 @@ test('an overlay shape draws its fill on the ellipsoid over everything, and its 
     assert.equal(scene.added.length, 0);
   }));
 
+const OVERLAY_HEIGHT_K = 100_000; // OVERLAY_HORIZON's switch height in draw.js
+
+/** `OVERLAY_HORIZON`'s test (draw.js), for checks: whether an overlay's point
+ *  `position` (world metres) is drawn from `eye`. With `float32`, each step
+ *  is rounded to float32 as in the shader, from what the shader is given:
+ *  the point less the eye, the eye, and the eye's height (at least 1 m). */
+function overlayInView(position, eye, { float32 = false } = {}) {
+  const f = float32 ? Math.fround : (x) => x;
+  const vec = (c) => [f(c.x), f(c.y), f(c.z)];
+  const mul = (x, y) => x.map((c, i) => f(c * y[i]));
+  const dot = (x, y) => f(f(f(x[0] * y[0]) + f(x[1] * y[1])) + f(x[2] * y[2]));
+  const ellipsoid = Cesium.Ellipsoid.WGS84;
+  const inverse = vec(ellipsoid.oneOverRadii);
+  const e = vec(eye);
+  const h = f(Math.max(ellipsoid.cartesianToCartographic(eye).height, 1));
+  const scaled = mul(e, inverse);
+  const v = mul(
+    vec(Cesium.Cartesian3.subtract(position, eye, new Cesium.Cartesian3())),
+    inverse,
+  );
+  const k =
+    h <= OVERLAY_HEIGHT_K
+      ? heightK(e, h, inverse, f)
+      : f(dot(scaled, scaled) - 1);
+  const ka = f(k + dot(scaled, v));
+  return f(1 + ka) >= 0 && dot(v, v) <= f(k + f(ka * ka));
+}
+
+/** `OVERLAY_HORIZON`'s `k` near the surface, from the eye's height `h`. */
+function heightK(e, h, inverse, f) {
+  const mul = (x, y) => x.map((c, i) => f(c * y[i]));
+  const dot = (x, y) => f(f(f(x[0] * y[0]) + f(x[1] * y[1])) + f(x[2] * y[2]));
+  const over = mul(mul(e, inverse), inverse);
+  const length = f(Math.sqrt(dot(over, over)));
+  const normal = over.map((c) => f(c / length));
+  const foot = mul(
+    mul(
+      e.map((c, i) => f(c - f(h * normal[i]))),
+      inverse,
+    ),
+    inverse,
+  );
+  const normalScaled = mul(normal, inverse);
+  return f(
+    f(f(2 * h) * f(Math.sqrt(dot(foot, foot)))) +
+      f(f(h * h) * dot(normalScaled, normalScaled)),
+  );
+}
+
 test('an overlay line crossing the horizon keeps its near part and drops its far part', () =>
   withImageClasses(() => {
     const scene = fakeScene();
@@ -6087,6 +6300,8 @@ test('an overlay line crossing the horizon keeps its near part and drops its far
         look.fragmentShaderSource,
         /overlayPastHorizon\(v_overlayRte\)\) discard/,
       );
+      // The model below switches its `k` at the shader's own height.
+      assert.match(look.fragmentShaderSource, /if \(h <= 100000\.0\)/);
       // Each corner hands on its segment's end as Cesium draws it: cut at
       // the near plane, turned back from the eye's frame.
       assert.match(
@@ -7790,12 +8005,13 @@ test('a video quad keeps frames coming while it plays, read anew at a new size',
       const first = fill.appearance.material;
       assert.equal(first.uniforms.image, video);
       part.beforeRender();
+      // Past the frames a new image needs, a playing video still asks for
+      // the next one, and a paused one for none.
+      part.afterRender();
+      part.afterRender();
       renders = 0;
       part.afterRender();
       assert.ok(renders > 0, 'a playing video asks for the next frame');
-      // Past the frames a new image needs, a paused video asks for none.
-      part.afterRender();
-      part.afterRender();
       video.paused = true;
       renders = 0;
       part.afterRender();
@@ -7842,6 +8058,49 @@ test('a video quad keeps frames coming while it plays, read anew at a new size',
     } finally {
       globalThis.HTMLVideoElement = realVideo;
     }
+  }));
+
+test('a quad given another canvas asks for the frames that bind it, then none', () =>
+  withImageClasses(() => {
+    const scene = fakeScene();
+    // Requests made before a frame draws are one frame, as in Cesium.
+    let pending = false;
+    scene.requestRender = () => (pending = true);
+    const part = createCesiumDraw({
+      scene,
+      report: (error) => assert.fail(error),
+    });
+    const set = part.port.quads({ id: 'monitors' });
+    const quad = (canvas) => ({
+      id: 'q',
+      center: { x: 6378137, y: 0, z: 0 },
+      orientation: { x: 0, y: 0, z: 0, w: 1 },
+      size: [16, 9],
+      source: { canvas },
+      alpha: 0.95,
+    });
+    set.set([quad({ width: 4, height: 4 })]);
+    for (let i = 0; i < 5; i++) {
+      part.beforeRender();
+      part.afterRender();
+    }
+    const next = { width: 4, height: 4 };
+    pending = false;
+    set.upsert([quad(next)]);
+    let drawn = 0;
+    while (pending && drawn < 100) {
+      pending = false;
+      drawn += 1;
+      part.beforeRender();
+      part.afterRender();
+    }
+    assert.equal(
+      scene.added[0].get(0).appearance.material.uniforms.image,
+      next,
+    );
+    assert.ok(drawn >= 2 && drawn <= 4, `${drawn} frames drawn`);
+    assert.equal(pending, false, 'and then it is idle');
+    set.dispose();
   }));
 
 test('meshes draw their triangles in the frame at their origin', () =>
@@ -8673,6 +8932,7 @@ test('the transit layer draws its vehicles as two icon sets, moving a marker bet
       holdContinuousRender: noop,
       releaseContinuousRender: noop,
     },
+    ground: { GROUND_FLOOR_LIFT_M: 0 },
     sprites: {
       spriteDrawOrder: (layerId) => {
         registered.push(layerId);
@@ -9257,4 +9517,146 @@ test('a disposed set, and every set once the port is disposed, does nothing on l
   } finally {
     restore();
   }
+});
+
+test('a draw port registers view sheets only with viewSheets, each port its own', async () => {
+  const { PORTS } = await import('../contract/index.js');
+  const { AIRCRAFT_VIEWS } = await import('../../data/aircraftViews.js');
+  assert.equal(PORTS.draw.views, 'viewSheets', 'an optional port method');
+  const report = (error) => assert.fail(error);
+  const without = createCesiumDraw({
+    scene: fakeScene(),
+    report,
+    capabilities: new Set(['motionSegments']),
+  });
+  assert.equal(typeof without.port.views, 'undefined');
+  // Two viewers: a sheet registered on one is not drawn by the other.
+  const one = createCesiumDraw({ scene: fakeScene(), report });
+  const two = createCesiumDraw({ scene: fakeScene(), report });
+  assert.equal(typeof one.port.views, 'function');
+  const view = {
+    id: 'a',
+    pos: { ...Cesium.Cartesian3.fromDegrees(4, 52, 1000) },
+    image: { views: AIRCRAFT_VIEWS.id, first: AIRCRAFT_VIEWS.subjects.uav },
+    size: [20, 20],
+    rotationMode: 'course',
+    course: 0,
+  };
+  const setOne = one.port.icons({ id: 'views:one' });
+  const setTwo = two.port.icons({ id: 'views:two' });
+  one.port.views(AIRCRAFT_VIEWS.id, AIRCRAFT_VIEWS.sheet);
+  setOne.set([view]);
+  assert.throws(() => setTwo.set([view]), /call views\(\) first/);
+  const rowsOne = one.sets.get('views:one').gpu.set;
+  assert.equal(rowsOne.imageFar(rowsOne.row('a')), AIRCRAFT_VIEWS.subjects.uav);
+  setOne.dispose();
+  setTwo.dispose();
+});
+
+test('trail-order line sets route render and ID-pick commands before Pass.OPAQUE and restore on depth picks', async () => {
+  const { UNDER_PASS } = await import('./setBlend.js');
+  const { TRAIL_DRAW_ORDER } = await import('../../data/spriteOrder.js');
+  withImageClasses(() => {
+    const scene = fakeScene();
+    scene.frameState = { context: { depthTexture: true } };
+    const { port, sets } = createCesiumDraw({
+      scene,
+      report: (error) => assert.fail(error),
+    });
+    const trail = port.lines({
+      id: 'trail:under',
+      drawOrder: TRAIL_DRAW_ORDER,
+    });
+    trail.set([
+      {
+        id: 'seg',
+        positions: [
+          { lon: -122.4, lat: 37.6, height: 3000 },
+          { lon: -122.3, lat: 37.65, height: 3000 },
+        ],
+        widthPx: 3,
+        style: { kind: 'solid', color: [0, 0.9, 1, 0.85] },
+        depthFail: { kind: 'solid', color: [0, 0.9, 1, 0.4] },
+      },
+    ]);
+    const allPrims = (p) =>
+      p instanceof Cesium.PrimitiveCollection
+        ? Array.from({ length: p.length }, (_, i) => allPrims(p.get(i))).flat()
+        : [p];
+    const record = sets.get('trail:under');
+    const host = record.host;
+    // Normal and depthFail commands both route into UNDER_PASS (post-globe/3D-tile,
+    // pre-opaque), so within a frustum opaque sprites, single-pass translucent
+    // sprites, 3D models and translucent edges all draw above both visible and
+    // terrain-dimmed trails.
+    const bounds = new Cesium.BoundingSphere(Cesium.Cartesian3.ZERO, 100);
+    const makeCmd = (depthFunc) =>
+      new Cesium.DrawCommand({
+        pass: Cesium.Pass.TRANSLUCENT,
+        renderState: Cesium.RenderState.fromCache({
+          depthTest: { enabled: true, func: depthFunc },
+          depthMask: false,
+          blending: Cesium.BlendingState.ALPHA_BLEND,
+        }),
+        boundingVolume: bounds,
+      });
+    const visibleCmd = makeCmd(Cesium.DepthFunction.LESS);
+    const depthFailCmd = makeCmd(Cesium.DepthFunction.GREATER);
+    const probe = {
+      update: (fs) => fs.commandList.push(visibleCmd, depthFailCmd),
+      isDestroyed: () => false,
+      destroy() {},
+    };
+    for (const child of allPrims(host)) child.update = () => {};
+    host.add(probe);
+
+    const renderFrame = { commandList: [], passes: { render: true } };
+    host.update(renderFrame);
+    assert.equal(visibleCmd.pass, UNDER_PASS);
+    assert.equal(depthFailCmd.pass, UNDER_PASS);
+    assert.equal(visibleCmd.renderState.depthMask, false);
+    assert.equal(visibleCmd.renderState.blending.enabled, true);
+    assert.equal(
+      depthFailCmd.renderState.depthTest.func,
+      Cesium.DepthFunction.GREATER,
+    );
+
+    // Colour-ID pick keeps UNDER_PASS (before Pass.OPAQUE) so an overlapping
+    // sprite writes its pick ID over both visible and depthFail trail commands,
+    // while exposed trail segments remain pickable.
+    host.update({
+      commandList: [],
+      passes: { render: false, pick: true, depth: false },
+    });
+    assert.equal(visibleCmd.pass, UNDER_PASS);
+    assert.equal(depthFailCmd.pass, UNDER_PASS);
+
+    // Depth-only pick (pickPosition) restores Pass.TRANSLUCENT.
+    host.update({
+      commandList: [],
+      passes: { render: false, pick: true, depth: true },
+    });
+    assert.equal(visibleCmd.pass, Cesium.Pass.TRANSLUCENT);
+    assert.equal(depthFailCmd.pass, Cesium.Pass.TRANSLUCENT);
+
+    // Moving drawOrder above TRAIL_DRAW_ORDER (e.g. an ordinary shape outline
+    // at -2) restores normal Pass.TRANSLUCENT rendering on the next frame.
+    trail.setOptions({ drawOrder: -2 });
+    host.update({ commandList: [], passes: { render: true } });
+    assert.equal(visibleCmd.pass, Cesium.Pass.TRANSLUCENT);
+    assert.equal(depthFailCmd.pass, Cesium.Pass.TRANSLUCENT);
+
+    // An explicit blend at TRAIL_DRAW_ORDER stays on its requested blend.
+    trail.setOptions({ drawOrder: TRAIL_DRAW_ORDER, blend: 'translucent' });
+    host.update({ commandList: [], passes: { render: true } });
+    assert.equal(visibleCmd.pass, Cesium.Pass.TRANSLUCENT);
+    assert.equal(depthFailCmd.pass, Cesium.Pass.TRANSLUCENT);
+
+    // Clearing explicit blend returns the line set to UNDER_PASS.
+    trail.setOptions({ drawOrder: TRAIL_DRAW_ORDER, blend: undefined });
+    host.update({ commandList: [], passes: { render: true } });
+    assert.equal(visibleCmd.pass, UNDER_PASS);
+    assert.equal(depthFailCmd.pass, UNDER_PASS);
+    trail.dispose();
+  });
 });

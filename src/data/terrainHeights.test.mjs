@@ -1,7 +1,6 @@
-// src/data/terrainHeights.test.mjs — batched, cached client terrain-height
-// resolver (docs/plans/2026-07-05-entity-height-datum-fix.md Task 3).
+// Batched, cached client terrain-height resolver.
 //
-// Locks the module's public interface (Task 5/6 call it verbatim):
+// Locks the module's public interface:
 //   resolveEllipsoidalGround(coords: [{lat, lon, sourceOrthometricM?}])
 //     : Promise<Array<{ellipsoid:number, source:'reearth'|'geoid-fallback'}>>
 //   cachedEllipsoidalGround(lat, lon): number|null
@@ -23,7 +22,7 @@ import {
 } from './terrainHeights.js';
 
 const AUSTIN = { lat: 30.2672, lon: -97.7431 };
-const AUSTIN_GEOID_N = -26.9; // docs/plans/2026-07-05-entity-height-datum-fix.md verified facts
+const AUSTIN_GEOID_N = -26.9;
 
 /** Installs a fake fetch for the duration of `fn`, restoring the original after. */
 async function withFakeFetch(fakeFetch, fn) {
@@ -318,6 +317,8 @@ test('resolveEllipsoidalGround: geoid fallback cools down retries, then self-hea
       async () => {
         const first = await resolveEllipsoidalGround([point]);
         assert.equal(first[0].source, 'geoid-fallback');
+        assert.equal(cachedRealEllipsoidalGround(point.lat, point.lon), null, 'a fallback is not a real floor');
+        assert.equal(cachedEllipsoidalGround(point.lat, point.lon), first[0].ellipsoid);
 
         const cooling = await resolveEllipsoidalGround([point]);
         assert.equal(cooling[0].source, 'geoid-fallback');
@@ -327,6 +328,7 @@ test('resolveEllipsoidalGround: geoid fallback cools down retries, then self-hea
         const healed = await resolveEllipsoidalGround([point]);
         assert.equal(fetchCount, 2, 'the point should retry after cooldown');
         assert.equal(healed[0].source, 'reearth');
+        assert.equal(cachedRealEllipsoidalGround(point.lat, point.lon), healed[0].ellipsoid, 'the real height replaced the fallback');
 
         await resolveEllipsoidalGround([point]);
         assert.equal(fetchCount, 2, 'a successful retry replaces fallback and clears retry work');

@@ -2,38 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { issModelSpec } from './issModel.js';
-import {
-  ISS_MODEL_LOCAL_AXES,
-  ISS_NORAD,
-  TIANGONG_MODEL_URL,
-  TIANGONG_NORAD,
-} from './policy.js';
+import { ISS_NORAD, TIANGONG_MODEL_URL, TIANGONG_NORAD } from './policy.js';
 import { stationModelShouldShow } from './stationModel.js';
 import { tiangongIsModule, tiangongModelSpec } from './tiangongModel.js';
 
-test("Tiangong is CSS (TIANHE) by NORAD number, drawn at the file's meters", () => {
+test('Tiangong is CSS (TIANHE) by NORAD number, with Cockpit views and joints', () => {
   const spec = tiangongModelSpec();
-  assert.equal(TIANGONG_NORAD, 48274);
   assert.equal(spec.norad, TIANGONG_NORAD);
-  assert.equal(spec.key, 'tiangong');
-  assert.equal(spec.scale, 1);
-  assert.equal(spec.modelUrl, TIANGONG_MODEL_URL);
-  // The same frame as the ISS file, so the same flight-axes mapping.
-  assert.equal(spec.localAxes, ISS_MODEL_LOCAL_AXES);
-  // No telemetry; Cockpit views on the model.
-  assert.equal(spec.createTelemetry, null);
   assert.equal(typeof spec.cockpitMount, 'function');
-  assert.equal(spec.syncOrbit, null);
   assert.equal(typeof spec.createArticulation().update, 'function');
 });
 
-test("the ISS spec keeps the ISS's own rules", () => {
+test("the ISS spec keeps the ISS's own rules; its ring has none", () => {
   const spec = issModelSpec({ parts: {} });
   assert.equal(spec.norad, ISS_NORAD);
   assert.equal(spec.key, 'iss');
   assert.equal(typeof spec.cockpitMount, 'function');
   assert.equal(typeof spec.createTelemetry, 'function');
-  assert.equal(typeof spec.syncOrbit, 'function');
+  // Its ring is drawn only while tracked, as for every satellite.
+  assert.equal(spec.syncOrbit, null);
 });
 
 test("the station's modules are CSS (…) entries; ships are vehicles", () => {

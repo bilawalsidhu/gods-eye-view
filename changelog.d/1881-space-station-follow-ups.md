@@ -1,12 +1,10 @@
 - Judge again, once a second and after each catalog update, whether a tracked
-  vehicle is docked to a station, so one that undocks gets its own ring back
-  and leaves the STATION and LIVE sections, and one that docks hands its ring
-  to the station's. A docked object stays so until 15 km apart, so a pair
-  whose elements swing about 5 km does not flip (Denis Groshev, @ZloyS,
-  #1881).
+  vehicle is docked to a station, so one that undocks leaves the STATION and
+  LIVE sections and one that docks gains them. A docked object stays so until
+  15 km apart, so a pair whose elements swing about 5 km does not flip (Denis
+  Groshev, @ZloyS, #1881).
 - Keep a tracked satellite's orbit ring through the 5-minute catalog update,
-  which removed it, and build every ring by the Orbits setting; a ring baked
-  again keeps whether it shows (Denis Groshev, @ZloyS, #1881).
+  which removed it (Denis Groshev, @ZloyS, #1881).
 - Show "Telemetry incomplete · computed values" while the ISS relay has signal
   but lacks an array or radiator joint, keep the last whole pose through a
   relay reconnect, and read a busy relay as connecting. The relay now admits

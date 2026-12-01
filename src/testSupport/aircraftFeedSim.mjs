@@ -23,6 +23,7 @@ import { createIcons as militaryIcons } from '../layers/military/icons.js';
 import { createMotion as militaryMotion } from '../layers/military/motion.js';
 import { createTracking as militaryTracking } from '../layers/military/tracking.js';
 import { createMilitarySnapshotRenderer } from '../layers/military/snapshotRenderer.js';
+import { EARTH_RADIUS_M } from '../geoDistance.js';
 
 const flights = {
   createFlightState: flightsState,
@@ -41,7 +42,6 @@ const military = {
 
 const SEC = 1000;
 const DEG = Math.PI / 180;
-const EARTH_M = 6_371_008.8;
 
 /** A small deterministic generator, 0..1. */
 export function random(seed = 1) {
@@ -99,8 +99,8 @@ export function arrivalPath({
     const e = a.e + (b.e - a.e) * f;
     const n = a.n + (b.n - a.n) * f;
     return {
-      lat: lat0 + n / EARTH_M / DEG,
-      lon: lon0 + e / (EARTH_M * Math.cos(lat0 * DEG)) / DEG,
+      lat: lat0 + n / EARTH_RADIUS_M / DEG,
+      lon: lon0 + e / (EARTH_RADIUS_M * Math.cos(lat0 * DEG)) / DEG,
       heightM: Math.max(400, 3000 - 1.5 * tSec),
       trackDeg: (((a.track + (b.track - a.track) * f) % 360) + 360) % 360,
       speedMps,

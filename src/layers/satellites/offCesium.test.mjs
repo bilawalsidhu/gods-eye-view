@@ -3,10 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as Cesium from 'cesium';
 import { satelliteClassColor } from '../../data/satelliteClass.js';
-import satellitesLayer, {
-  _clearSatelliteLabelLifecycleForTest,
-  _setSatelliteLabelLifecycleStateForTest,
-} from '../../data/satellites.js';
+import satellitesLayer from '../../data/satellites.js';
 import {
   POINT_STYLES,
   TRACK_VIEW_FROM_LEO,
@@ -17,6 +14,10 @@ import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { gstime } from 'satellite.js';
 import * as focusDeemphasis from '../../data/focusDeemphasis.js';
 
+const {
+  _clearSatelliteLabelLifecycleForTest,
+  _setSatelliteLabelLifecycleStateForTest,
+} = satellitesLayer.testing;
 const rgba = (color) => [color.red, color.green, color.blue, color.alpha];
 
 test('point styles keep the colours the dots were drawn in', () => {
@@ -184,7 +185,6 @@ test('the rendering part draws the dots, the tracked dot and the rings through t
       _viewer: viewer,
       _trackedNorad: null,
       _enabled: false,
-      _params: { showPoints: true, showOrbits: true },
     };
     const path = [
       { x: 7e6, y: 0, z: 0 },
@@ -203,10 +203,8 @@ test('the rendering part draws the dots, the tracked dot and the rings through t
       parts: {
         orbits: { computeOrbitPath: () => path },
         tracking: { _getTrackedFramePosition: () => sampleFrame() },
-        controls: {
-          satelliteVisualsVisible: (enabled, on) =>
-            Boolean(enabled) && Boolean(on),
-        },
+        cockpit: { _syncCockpitSubjectVisuals() {} },
+        stationPanel: { _syncStationPanel() {} },
       },
     });
     // The frame's own sample, taken after the tick's first part.
@@ -256,11 +254,11 @@ test('the rendering part draws the dots, the tracked dot and the rings through t
     assert.equal(rings.spec.pickable, false, 'ring clicks fall through');
     const ring = rings.items.get('25544');
     assert.deepEqual(ring.style, { kind: 'solid', color: [1, 1, 0, 0.6] });
-    assert.deepEqual(ring.depthFail, { kind: 'solid', color: [1, 1, 0, 0.35] });
-    assert.equal(ring.widthPx, 2.5, 'the ISS ring is wider');
+    // The Earth hides the part of the ring behind it: no depth-fail style.
+    assert.equal(ring.depthFail, undefined, 'no ring draws through the Earth');
+    assert.equal(ring.widthPx, 2, 'the ISS ring is as wide as any');
     assert.equal(ring.mode, 'geodesic');
     assert.deepEqual([...ring.positions.slice(0, 3)], [7e6, 0, 0]);
-    assert.equal(ring.show, false, 'built hidden while the layer is off');
     // Turned with the Earth: by minus the GMST elapsed since its bake.
     const path0 = state._orbitPaths.get(25544);
     const later = new Date(Date.now() + 600_000);
@@ -271,15 +269,6 @@ test('the rendering part draws the dots, the tracked dot and the rings through t
     assert.ok(Math.abs(turned[1] - 7e6 * Math.sin(angle)) < 1e-3);
     rendering._hideOrbitPath(25544);
     assert.equal(rings.items.size, 0);
-    // Built shown with the layer on and its orbit toggle on, not otherwise.
-    state._enabled = true;
-    rendering._showOrbitPath(25544, TRACKED_ORBIT_COLOR);
-    assert.equal(rings.items.get('25544').show, true);
-    rendering._hideOrbitPath(25544);
-    state._params.showOrbits = false;
-    rendering._showOrbitPath(25544, TRACKED_ORBIT_COLOR);
-    assert.equal(rings.items.get('25544').show, false);
-    rendering._hideOrbitPath(25544);
 
     // The tracked dot draws at the tracker's position, from the next frame.
     state._trackedNorad = 25544;
@@ -359,7 +348,11 @@ test('a dot handed to a station model draws only beyond its range; the tracked d
           focusPassIsNeeded: () => false,
         },
       },
-      parts: { tracking: { _getTrackedFramePosition: () => null } },
+      parts: {
+        tracking: { _getTrackedFramePosition: () => null },
+        cockpit: { _syncCockpitSubjectVisuals() {} },
+        stationPanel: { _syncStationPanel() {} },
+      },
     });
     rendering._attach(viewer);
     const points = draw.find('satellites:').spec.id;
@@ -499,6 +492,8 @@ test('the focus pass projects every dot in one call and dims the dot under the f
       parts: {
         controls: { _pointStyleFor: () => ({ color: [1, 1, 1, 1] }) },
         tracking: { _getTrackedFramePosition: () => null },
+        cockpit: { _syncCockpitSubjectVisuals() {} },
+        stationPanel: { _syncStationPanel() {} },
       },
     });
     rendering._attach(viewer);
