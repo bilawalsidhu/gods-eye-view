@@ -5371,21 +5371,26 @@ The aircraft normalizer is separately available through the portable
 
 ### ADSBDB enrichment bounds
 
-`/api/adsbdb` admits 720 requests/minute per client address
-(`GEV_RATELIMIT_ADSBDB_PER_MIN`; `0` disables), with the shared cost-endpoint
-global backstop of twenty times that; a refused request answers 429 with
-`Retry-After` and reaches neither the cache nor api.adsbdb.com. Each browser
-enrichment queue drips at most 300/minute and one tab runs two (Flights and
-Local ADS-B), so an ordinary session never meets the limit. When a lookup is
-refused anyway, both queues make that key askable again after the client's
-rate-limit cool-down (45 s, the same for every live source; the server's
-`Retry-After` is not read) rather than treating the 429 as an answer.
+`/api/adsbdb` admits 720 requests/minute per client, an IPv4 address or an
+IPv6 /64 (`GEV_RATELIMIT_ADSBDB_PER_MIN`; `0` disables), and 2,160/minute
+across all clients, three times the per-client cap, following the same
+variable. A refused request answers 429 with `Retry-After: 60`, the length of
+the limiter's sliding window, and reaches neither the cache nor
+api.adsbdb.com. Each browser enrichment queue drips at most 300/minute and one
+tab runs two (Flights and Local ADS-B), so an ordinary session never meets the
+limit. Both queues already made a refused lookup askable again after their
+60-second cool-down; they now wait the refusal's own `retryAfterMs` instead,
+which the live source's `httpError` sets to 45 s for every 429 (the server's
+`Retry-After` is not read).
 
 Both enrichment caches hold at most 20,000 entries each, dropping the
-least-recently-written first, and entries past their 24-hour TTL are discarded
-when `.gev-cache/adsbdb.json` is read back. A cache file above 16 MB is skipped
-rather than parsed. An evicted key costs one upstream request the next time it
-is asked for; cached answers are otherwise unchanged.
+least-recently-written first. `.gev-cache/adsbdb.json` stores each cache as
+ordered `[key, entry]` pairs, so that order survives a restart; a file in the
+older object form is ordered by each entry's write time. Entries past their
+24-hour TTL are discarded when the file is read back, a file above 16 MiB is
+skipped rather than parsed, and requests that arrive while it is read wait for
+it. An evicted key costs one upstream request the next time it is asked for;
+cached answers are otherwise unchanged.
 
 Updated: November 30, 2026
 
