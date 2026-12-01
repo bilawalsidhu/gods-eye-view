@@ -350,6 +350,47 @@ test('during a cooldown a cached track is replayed for 15 minutes from its fetch
   assert.equal(upstreamCalls, 2, 'neither replay nor refusal reached OpenSky');
 });
 
+test('a shorter 429 arriving later does not shorten the cooldown', async (t) => {
+  environment(t, NO_CREDENTIALS);
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  /** @type {Map<string, (response: Response) => void>} */
+  const pending = new Map();
+  stubFetch(
+    t,
+    (url) =>
+      new Promise((resolve) => {
+        pending.set(new URL(String(url)).searchParams.get('icao24'), resolve);
+      }),
+  );
+  const track = install(trackBackfillProxies()).get('/api/flights/track');
+
+  // Two lookups in flight at once, for different aircraft.
+  const long = request(track, { url: '/?icao24=77a001' });
+  const short = request(track, { url: '/?icao24=77a002' });
+  while (pending.size < 2) await new Promise((r) => setImmediate(r));
+
+  pending.get('77a001')(
+    new Response('{}', {
+      status: 429,
+      headers: { 'x-rate-limit-retry-after-seconds': '600' },
+    }),
+  );
+  assert.equal((await long).headers['retry-after'], '600');
+  // No header: on its own this would be the 2-minute fallback.
+  pending.get('77a002')(new Response('{}', { status: 429 }));
+  assert.equal(
+    (await short).headers['retry-after'],
+    '600',
+    'the later, shorter 429 keeps the 10-minute deadline',
+  );
+
+  t.mock.timers.tick(121_000);
+  const stillCooling = await request(track, { url: '/?icao24=77a003' });
+  assert.equal(stillCooling.statusCode, 429);
+  assert.equal(stillCooling.headers['retry-after'], '479');
+  assert.equal(pending.size, 2, 'no third call reached OpenSky');
+});
+
 test('a malformed icao24 is still rejected before any upstream call', async (t) => {
   environment(t, NO_CREDENTIALS);
   let upstreamCalls = 0;

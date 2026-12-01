@@ -58,8 +58,13 @@ export function trackBackfillProxies() {
   const openSkyTracksGovernor = {
     remainingMs: () => Math.max(0, openSkyTracksCooldownUntil - Date.now()),
     arm(upstream) {
-      openSkyTracksCooldownUntil =
-        Date.now() + openSkyRateLimitCooldownMs(upstream);
+      // Calls already in flight can answer 429 with different retry-after
+      // values, in any order: a later, shorter one must not reopen the
+      // bucket before the longest deadline OpenSky has named.
+      openSkyTracksCooldownUntil = Math.max(
+        openSkyTracksCooldownUntil,
+        Date.now() + openSkyRateLimitCooldownMs(upstream),
+      );
     },
   };
   /** @type {Map<string, {at:number,status:number,body:string}>} */
