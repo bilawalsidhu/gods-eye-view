@@ -112,6 +112,12 @@ function sectionArea(resolved, original) {
   };
 }
 
+/** A section's key as words: "military_aircraft" reads "Military aircraft". */
+function sectionName(key) {
+  const words = key.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /**
  * Run every section whose tool the catalog offers, through the catalog so
  * replaced tools and interceptors apply. A failing section is reported as
@@ -139,6 +145,9 @@ async function runSections(all, area, { tools, signal }) {
         unavailable: true,
         reason: known ? result.reason.message : 'unavailable right now',
       };
+      // Said in the summary too, which is what a reader takes first: a
+      // section left out of it reads as nothing to report.
+      lines.push(`${sectionName(key)}: unavailable.`);
     }
   });
   return { answers, lines };
