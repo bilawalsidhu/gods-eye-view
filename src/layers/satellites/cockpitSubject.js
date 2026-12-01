@@ -356,9 +356,10 @@ export function createCockpitSubject({ state: layerState, parts }) {
     /**
      * The entries sharing the ridden satellite's place (a station's modules
      * and docked vehicles): the Cockpit's Previous and Next pass over them.
-     * On a station that is every entry within twice its companion radius,
-     * the reach at which tracking one still counts as the station (and its
-     * view takes the ride back).
+     * On a station that is every entry tracking counts as the station (its
+     * view takes the ride back): both orbits within the station's companion
+     * radius at one instant. The drawn points, moved at different moments,
+     * only shortlist the entries to check, within twice that radius.
      * @returns {Array<number>} Empty outside the Cockpit.
      */
     getCockpitCompanions() {
@@ -375,7 +376,12 @@ export function createCockpitSubject({ state: layerState, parts }) {
           const dx = p.x - at.x;
           const dy = p.y - at.y;
           const dz = p.z - at.z;
-          if (dx * dx + dy * dy + dz * dz <= reachSq) ids.add(noradId);
+          if (
+            dx * dx + dy * dy + dz * dz <= reachSq &&
+            noradId !== station.norad &&
+            parts.tracking._dockedToStation(noradId) === station.norad
+          )
+            ids.add(noradId);
         }
       }
       ids.delete(layerState._trackedNorad);

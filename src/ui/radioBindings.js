@@ -332,6 +332,10 @@ export function bindRadioControls() {
       const displayOpen = this._cockpitDisclosureOpen('display');
       const radioOpen = this._cockpitDisclosureOpen('radio');
       if (!displayOpen && !radioOpen) return;
+      // A tuner gesture cancels on its own Escape; closing first would blur
+      // the tuner and commit the preview.
+      if (this._radioTunerDragging) return;
+      if (event.target?.closest?.('[data-owns-escape]')) return;
       const nestedPanel = event.target?.closest?.(
         '.panel-collapsible:not(.collapsed), #param-slider-panel:not(.collapsed)',
       );

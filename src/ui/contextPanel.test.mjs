@@ -12741,6 +12741,8 @@ test('the selected card draws one radius ring and updates it only for a changed 
   const ring = set();
   assert.equal(ring.spec.pickable, false);
   assert.equal(ring.items.size, 1);
+  assert.equal(ring.items.get('radius').style.kind, 'dash');
+  assert.equal(ring.items.get('radius').style.color, '#ffb020');
   const radiusAt = (centre) =>
     greatCircleKm(centre, toLonLatH(ring.items.get('radius').positions[24]));
   assert.ok(Math.abs(radiusAt(first) - 250) < 0.01);
@@ -14355,4 +14357,103 @@ test('a selected military aircraft whose position is in doubt says so where it i
   await nextTick();
   assert.equal(cards.card?.layerId, 'military');
   assert.match(positionFact($), /\(position unconfirmed\)/);
+});
+
+test('a sky-only view keeps satellites around the centre and shows the overhead range only while it is read', async (t) => {
+  const flights = flightsOn([
+    { ...flight('sky', HERE.lat, HERE.lon), onGround: false },
+  ]);
+  const satellitesRow = {
+    id: 'satellites',
+    name: 'Satellites',
+    enabled: true,
+    module: {
+      getAnalystRecords: () => [
+        {
+          noradId: '1',
+          name: 'Centre satellite',
+          lat: HERE.lat - 0.5,
+          lon: HERE.lon,
+        },
+      ],
+    },
+  };
+  const { $, cards, notifyLayers } = fixture(t, [flights, satellitesRow]);
+  setOverheadRangeKm(250);
+  const sky = {
+    center: HERE,
+    eye: HERE,
+    rect: { west: -99, east: -96, south: HERE.lat - 1, north: HERE.lat + 1 },
+    heightM: 2_000,
+    groundFootprint: false,
+  };
+  cards.setView(sky);
+  await settleInspectorIndex();
+  assert.match(
+    $(
+      ':is(.view-context__tile, .layer-card)[data-layer="satellites"]',
+    ).getAttribute('aria-label'),
+    /· 1$/,
+    'satellites are read around the view centre',
+  );
+  assert.equal($('.view-context__radius-label')?.textContent, 'Overhead range');
+
+  satellitesRow.enabled = false;
+  notifyLayers();
+  await settleInspectorIndex();
+  assert.equal(
+    $('.view-context__radius-label'),
+    null,
+    'no query reads the overhead range for Flights in a sky-only view',
+  );
+});
+
+test('a selected card reads Flights as Loading while its index builds, not No nearby aircraft', async (t) => {
+  const row = flightsOn([flight('far01', HERE.lat + 1, HERE.lon)]);
+  const { $, cards } = fixture(t, [
+    {
+      id: 'earthquakes',
+      name: 'Earthquakes',
+      enabled: true,
+      records: [{ id: 'q1', title: 'Local quake', ...HERE }],
+    },
+    row,
+  ]);
+  setContextRadiusKm(25);
+  cards.setView(localView());
+  cards.select({ layerId: 'earthquakes', id: 'q1' }, { fly: false });
+  await nextTick();
+  const block = $('#entity-card [data-spatial-layer="flights"]');
+  assert.ok(block, 'the Flights block shows while the index builds');
+  assert.doesNotMatch(block.textContent, /No nearby aircraft/);
+  assert.match(block.textContent, /Loading/);
+});
+
+test('a folded Flights card with only overhead aircraft counts them under Overhead', async (t) => {
+  const row = flightsOn([
+    {
+      ...flight('above', HERE.lat + 0.3, HERE.lon),
+      altitudeM: 9000,
+      onGround: false,
+    },
+  ]);
+  const { $, cards } = fixture(t, [
+    {
+      id: 'earthquakes',
+      name: 'Earthquakes',
+      enabled: true,
+      records: [{ id: 'q1', title: 'Local quake', ...HERE }],
+    },
+    row,
+  ]);
+  setContextRadiusKm(10);
+  setOverheadRangeKm(50);
+  cards.setView(localView());
+  cards.select({ layerId: 'earthquakes', id: 'q1' }, { fly: false });
+  await settleInspectorIndex({ fold: true });
+  const block = $('#entity-card [data-spatial-layer="flights"]');
+  assert.ok(block);
+  assert.equal(block.querySelector('strong').textContent, '1');
+  assert.match(block.getAttribute('aria-label'), /Overhead within 50 km · 1$/);
+  assert.doesNotMatch(block.getAttribute('aria-label'), /None nearby/);
 });

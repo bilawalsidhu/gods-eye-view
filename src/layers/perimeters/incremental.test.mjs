@@ -326,7 +326,7 @@ test('a click on a piece drawn by id selects its own fire, through the stub pick
     });
     assert.ok(hit && !hit.surface, `a hit at ${lon}`);
     entries.length = 0;
-    onClick({ topHit: hit, drawHit: hit });
+    onClick({ topHit: hit, drawHit: hit, gesture: { travelPx: 0 } });
     assert.equal(entries.length, 1);
     assert.equal(entries[0].id, `fire-perimeter-card:${fireId}`);
   }

@@ -1011,7 +1011,7 @@ export function createLocalAdsbLayer({
      * query engine. On demand only (once per spoken query); [] while the
      * layer is off.
      * @param {number} [maxCount=Infinity] Most records to return.
-     * @returns {Array<Object>} {id, icao24, callsign, lat, lon, altitudeM, speedKts, heading, onGround}.
+     * @returns {Array<Object>} {id, icao24, callsign, lat, lon, altitudeM, speedKts, heading, verticalRateMps, onGround}.
      */
     getAnalystRecords(maxCount = Infinity) {
       if (!enabled) return [];
@@ -1035,6 +1035,9 @@ export function createLocalAdsbLayer({
             : null,
           speedKts: num(record.groundSpeedKt),
           heading: num(record.trackDeg),
+          verticalRateMps: Number.isFinite(record.verticalRateFpm)
+            ? (record.verticalRateFpm * FOOT_M) / 60
+            : null,
           onGround: record.onGround === true,
         });
       }

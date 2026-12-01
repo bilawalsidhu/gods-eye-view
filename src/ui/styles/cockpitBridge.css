@@ -245,7 +245,9 @@ body.cockpit-bridge #view-switcher button {
 #cockpit-hud[data-subject='vessel'] .cockpit-radar-console {
   position: absolute;
   z-index: 4;
-  inset-inline-start: var(--cockpit-context-left, clamp(24px, 4vw, 58px));
+  /* Physical left in every direction, like the Contact window: in RTL the
+     briefing holds the right. */
+  left: var(--cockpit-context-left, clamp(24px, 4vw, 58px));
   bottom: var(--cockpit-bottom-rail-safe);
   display: grid;
   width: var(--cockpit-radar-size);
@@ -292,9 +294,27 @@ body.cockpit-bridge #view-switcher button {
     --cockpit-radar-label-height: 22px;
   }
 }
-/* Too small for a console: the briefing card returns to its usual place. */
+/* Too small for a scope: the briefing card returns to its usual place and
+   the console keeps only its Previous and Next row, at the right. */
 @media (max-width: 760px), (max-height: 600px) {
   #cockpit-hud[data-subject='vessel'] .cockpit-radar-console {
+    right: var(--cockpit-radar-right);
+    left: auto;
+    width: auto;
+    height: auto;
+  }
+  #cockpit-hud[data-subject='vessel'] .cockpit-radar-console .cockpit-radar {
+    container-type: normal;
+  }
+  #cockpit-hud[data-subject='vessel']
+    .cockpit-radar-console
+    .cockpit-radar-header {
+    width: auto;
+    padding-inline: 8px;
+  }
+  #cockpit-hud[data-subject='vessel']
+    .cockpit-radar-console
+    :is(.cockpit-radar-scope, .cockpit-radar-readout, .cockpit-radar-beyond) {
     display: none;
   }
 }

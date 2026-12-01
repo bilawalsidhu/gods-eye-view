@@ -417,7 +417,10 @@ onBeforeUnmount(() => {
         <UiButton v-if="views.includes('cockpit')" :pressed="activeFlightPreview === 'cockpit'" pressed-class="active" :label="t('Cockpit view')" @click="choosePreview('cockpit')"><UiIcon name="visibility" :size="null" /></UiButton>
         <UiButton v-if="views.includes('map')" :pressed="activeFlightPreview === 'map'" pressed-class="active" :label="t('Map')" @click="choosePreview('map')"><UiIcon name="map" :size="null" /></UiButton>
         <UiButton v-if="tr3b" class="entity-hero__ufo" :pressed="!!tr3b.converted" pressed-class="is-on" :label="t('Reclassify the followed aircraft as TR-3B')" :title="tr3b.converted ? t('Restore real aircraft') : t('Reclassify as TR-3B')" @click="toggleTr3b">🛸</UiButton>
-        <UiButton v-if="turns || heroKind === 'model'" class="entity-card__preview-play" :disabled="reducedMotion" :label="autoSwitching ? t('Pause preview') : t('Play preview')" @click="togglePreviewSwitching"><UiIcon :name="autoSwitching ? 'pause' : 'play_arrow'" :size="null" /></UiButton>
+      </div>
+      <!-- Play/Pause sits on its own in the opposite corner, apart from the views. -->
+      <div v-if="turns || heroKind === 'model'" class="entity-card__preview-switch entity-hero__play">
+        <UiButton class="entity-card__preview-play" :disabled="reducedMotion" :label="autoSwitching ? t('Pause preview') : t('Play preview')" @click="togglePreviewSwitching"><UiIcon :name="autoSwitching ? 'pause' : 'play_arrow'" :size="null" /></UiButton>
       </div>
     </template>
     <a v-else-if="heroKind === 'photo'" :key="photo.src" class="entity-hero__layer entity-hero__photo is-shown" :href="photo.link || undefined" target="_blank" rel="noopener">

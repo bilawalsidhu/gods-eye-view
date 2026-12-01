@@ -149,8 +149,15 @@ const emit = defineEmits([
 
 const headId = computed(() => `context-list-card-${props.id}`);
 const memory = listCardMemory(props.id, props.pageSize);
+// A folded card with no matching rows has no toggle, so it opens to keep its
+// filters reachable; the stored fold comes back with the rows.
 const rowsOpen = computed(
-  () => !props.collapsible || props.forceOpen || (memory.open ?? true),
+  () =>
+    !props.collapsible ||
+    props.forceOpen ||
+    (memory.open ?? true) ||
+    (['ready', 'empty'].includes(presentationState.value) &&
+      !order.value.length),
 );
 function toggleRows() {
   memory.open = !rowsOpen.value;

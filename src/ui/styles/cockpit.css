@@ -2059,7 +2059,7 @@ body.cockpit-mode #intel-hud .hud-right-edge {
   }
   body.cockpit-mode #left-panel-stack,
   body.cockpit-mode #intel-hud,
-  body.cockpit-mode .cockpit-context-window,
+  body.cockpit-mode .cockpit-context-window:not(.cockpit-orbital-readout),
   body.cockpit-mode .cockpit-signal-window {
     display: none !important;
   }

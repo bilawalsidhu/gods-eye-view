@@ -33,6 +33,7 @@ function harness(
     pick = () => null,
     inciwebIndex = null,
     cardHit = () => null,
+    openContextCard,
     publication = async () => ({
       createdMs: 1757000000000,
       changedMs: 1757900000000,
@@ -47,6 +48,15 @@ function harness(
   const input = fakeInputUnderLabel(viewer);
   const clicks = {
     handler: (click) => input.click(click.position),
+    // A camera drag that returns to its start before the button lifts.
+    drag(position = { x: 10, y: 10 }) {
+      const far = { x: position.x + 120, y: position.y + 80 };
+      input.down(position);
+      input.move(far, position);
+      input.move(position, far);
+      input.up(position);
+      input.click(position);
+    },
     // Only the label's own overlay handler is left.
     get destroyed() {
       return input.input.subscriberCount() === 1 ? 1 : 0;
@@ -54,6 +64,7 @@ function harness(
   };
   const layer = createFirePerimetersLayer({
     source,
+    openContextCard,
     overlayHost: {
       setEntries(sourceId, entries) {
         overlay.entries.set(sourceId, entries);
@@ -1313,4 +1324,21 @@ test('a historical card checks its complex page when every own-name page is of a
     ]);
     h.layer.destroy();
   }
+});
+
+test('a camera drag ending over a perimeter neither selects it nor opens Context', async () => {
+  const contextPicks = [];
+  const h = harness(
+    { getSnapshot: async () => snap([fire]) },
+    {
+      pick: () => perimeterPick('fire-perimeter:2026-NMGNF-000123:0'),
+      openContextCard: (pick) => contextPicks.push(pick),
+    },
+  );
+  await h.layer.update(h.viewer);
+  h.clicks.drag();
+  assert.equal(h.overlay.entries.get('fire-perimeters')?.length ?? 0, 0);
+  assert.deepEqual(contextPicks, []);
+  h.clicks.handler({ position: { x: 10, y: 10 } });
+  assert.equal(contextPicks.length, 1, 'a plain click still opens Context');
 });

@@ -54,6 +54,7 @@ import { useVoiceStore } from './stores/voice.js';
 import { COUNT_TILE_LAYERS } from './layerCounts.js';
 import { inspectorHasLayers } from './layerRowState.js';
 import { createViewWeather } from './viewWeather.js';
+import { prefersReducedMotion } from '../reducedMotion.js';
 
 /** Camera distance (m) that frames an item of each kind. */
 const FRAME_RANGE = Object.freeze({
@@ -492,11 +493,62 @@ export function installEntityContext({
     });
   }
 
+  // The selected item's range: a dashed amber ring whose dashes march for a
+  // moment when it appears or its size changes, then rest, so a parked view
+  // does not keep asking for frames.
+  const RING_COLOR = '#ffb020';
+  const RING_PATTERN = 0xff00;
+  const RING_STEPS = 24;
+  const RING_STEP_MS = 80;
   let radiusRing = null;
+  let ringPositions = null;
+  let ringTimer = null;
+  let ringKey = '';
+  let ringShift = 0;
+  function drawRing(shift = ringShift) {
+    if (!radiusRing || !ringPositions) return;
+    ringShift = shift;
+    const pattern =
+      ((RING_PATTERN << shift) | (RING_PATTERN >>> (16 - shift))) & 0xffff;
+    radiusRing.upsert([
+      {
+        id: 'radius',
+        mode: 'draped',
+        positions: ringPositions,
+        widthPx: 2,
+        style: {
+          kind: 'dash',
+          color: RING_COLOR,
+          length: 16,
+          pattern16: pattern,
+        },
+      },
+    ]);
+    rendererOf(viewer)?.requestRender?.();
+  }
+  function stopRingMarch() {
+    clearInterval(ringTimer);
+    ringTimer = null;
+  }
+  function marchRing() {
+    stopRingMarch();
+    let step = 0;
+    ringTimer = setInterval(() => {
+      step += 1;
+      if (!radiusRing || step > RING_STEPS) {
+        stopRingMarch();
+        return;
+      }
+      drawRing(step % 16);
+    }, RING_STEP_MS);
+  }
   function setRadiusRing(centre, radiusKm) {
     if (!centre) {
+      stopRingMarch();
       radiusRing?.dispose();
       radiusRing = null;
+      ringPositions = null;
+      ringKey = '';
       return;
     }
     radiusRing ??= rendererOf(viewer)?.draw?.lines?.({
@@ -505,7 +557,7 @@ export function installEntityContext({
     });
     if (!radiusRing) return;
     const segments = 96;
-    const positions = Array.from({ length: segments + 1 }, (_, index) => {
+    ringPositions = Array.from({ length: segments + 1 }, (_, index) => {
       const bearing = ((index % segments) * 360) / segments;
       const { lat, lon } = destinationPoint(
         centre.lat,
@@ -515,15 +567,14 @@ export function installEntityContext({
       );
       return fromDegreesInto(lon, lat, 0, {});
     });
-    radiusRing.upsert([
-      {
-        id: 'radius',
-        mode: 'draped',
-        positions,
-        widthPx: 2,
-        style: { kind: 'solid', color: '#36dcff' },
-      },
-    ]);
+    // A moving item's refreshed centre redraws the ring in place, keeping the
+    // dashes where they are; only a new ring or a new size marches.
+    drawRing();
+    const key = String(radiusKm);
+    if (key !== ringKey) {
+      ringKey = key;
+      if (!prefersReducedMotion()) marchRing();
+    }
   }
 
   store.connect({

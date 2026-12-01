@@ -1,6 +1,6 @@
 /** Tracking identity, entry, exit and contact navigation for the Cockpit controller. */
 import { t } from '../i18n/index.js';
-import { readNearbyAirlines } from './cockpitContext.js';
+import { airlineStillEligible, readNearbyAirlines } from './cockpitContext.js';
 import { cockpitBriefPages } from './cockpitBriefPages.js';
 import { flushAllPanelContent } from './rail/panelContent.js';
 import { cameraOf } from '../render/rendererOf.js';
@@ -51,6 +51,25 @@ export function readVesselInfo() {
   return this.services.aisLiveVesselsLayer?.getCockpitSubject?.() || null;
 }
 
+/**
+ * A bridge's TRACK ACQUIRED detail. A ship with no true heading is held on
+ * its course over ground; one with neither is named without a direction. A
+ * ship's course has a word of its own: pt «RUMO», where an aircraft's is
+ * «CURSO».
+ */
+function bridgeTrackSignal(info) {
+  const heading = formatHeadingReadout(info.track ?? 0);
+  return info.trackSource === 'course'
+    ? t('{label} · COURSE {heading}°', {
+        context: 'vessel',
+        label: info.name,
+        heading,
+      })
+    : info.trackSource === 'heading'
+      ? t('{label} · HEADING {heading}°', { label: info.name, heading })
+      : t('{label} · NO HEADING', { label: info.name });
+}
+
 /** Move within the civilian vessel catalogue while the bridge owns the camera. */
 export function navigateBridge(direction) {
   if (!this.active || this.destroyed || this.subjectKind !== 'vessel')
@@ -80,6 +99,15 @@ export function navigateBridge(direction) {
   this.resetLook({ immediate: true });
   this.updateHud(info, performance.now(), true);
   this.dispatchCockpitModeChanged(true, info);
+  // The new vessel's TRACK ACQUIRED replaces the old one, time and all.
+  this.signalItems = this.signalItems.filter((item) => item.key !== 'track');
+  this.signalSignatures?.delete('track');
+  this.pushCockpitSignal(
+    'track',
+    'track',
+    t('TRACK ACQUIRED'),
+    bridgeTrackSignal(info),
+  );
   return true;
 }
 
@@ -424,14 +452,14 @@ function navigateAirline(direction, flightId) {
   const id =
     direction < 0
       ? sample.history.at(-1)
-      : sample.rows.find(({ icao24 }) =>
-          flightId ? icao24 === flightId : !sample.history.includes(icao24),
-        )?.icao24;
-  if (
-    !id ||
-    !readNearbyAirlines.call(this, info)?.some((row) => row.icao24 === id)
-  )
-    return false;
+      : flightId
+        ? sample.rows.find(({ icao24 }) => icao24 === flightId)?.icao24
+        : sample.nextId;
+  const eligible =
+    direction < 0
+      ? airlineStillEligible.call(this, info, id)
+      : readNearbyAirlines.call(this, info)?.some((row) => row.icao24 === id);
+  if (!id || !eligible) return false;
   this.contextNavigationDeadlineMs = performance.now() + 1500;
   if (!this.services.flightsLayer.trackById?.(id, { origin: 'user' })) {
     this.contextNavigationDeadlineMs = 0;
@@ -441,7 +469,13 @@ function navigateAirline(direction, flightId) {
     direction < 0
       ? sample.history.slice(0, -1)
       : [...sample.history, sample.id].slice(-20);
-  this.civilianContext = { id, rows: [], history, checkedAt: -Infinity };
+  this.civilianContext = {
+    id,
+    rows: [],
+    nextId: null,
+    history,
+    checkedAt: -Infinity,
+  };
   this._adoptTrackedEntity(performance.now());
   return true;
 }
@@ -805,21 +839,7 @@ export function enter({ kind = null, subject = null } = {}) {
       'track',
       'track',
       t('TRACK ACQUIRED'),
-      // A ship with no true heading is held on its course over ground; one
-      // with neither is named without a direction. A ship's course has a
-      // word of its own: pt «RUMO», where an aircraft's is «CURSO».
-      info.trackSource === 'course'
-        ? t('{label} · COURSE {heading}°', {
-            context: 'vessel',
-            label: info.name,
-            heading: trackHeading,
-          })
-        : info.trackSource === 'heading'
-          ? t('{label} · HEADING {heading}°', {
-              label: info.name,
-              heading: trackHeading,
-            })
-          : t('{label} · NO HEADING', { label: info.name }),
+      bridgeTrackSignal(info),
     );
   } else {
     const trackLabel =

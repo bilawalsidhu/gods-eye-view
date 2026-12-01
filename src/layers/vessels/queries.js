@@ -10,7 +10,7 @@ import {
 import {
   nonVesselKind,
   normalizeMmsi,
-  normalizeVesselType,
+  vesselCategory,
 } from '../../data/vesselTypes.js';
 import { greatCircleMeters } from '../../geoDistance.js';
 import {
@@ -42,22 +42,18 @@ function localizeFeedLabel(raw) {
 const UUID_KEY =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const CIVILIAN_CATALOGUE_TYPES = new Set([
-  'CARGO',
-  'TANKER',
-  'PASSENGER',
-  'FISHING',
-  'SAILING',
-  'PLEASURE',
+const CIVILIAN_CATALOGUE_CATEGORIES = new Set([
+  'cargo',
+  'tankers',
+  'passenger',
+  'fishing',
+  'leisure',
 ]);
 
+/** Whether a record is a civilian vessel the Bridge may step to, by category. */
 function civilianCatalogueVessel(record) {
   return Boolean(
-    record &&
-    !nonVesselKind(record) &&
-    CIVILIAN_CATALOGUE_TYPES.has(
-      normalizeVesselType(record.type).toUpperCase(),
-    ),
+    record && CIVILIAN_CATALOGUE_CATEGORIES.has(vesselCategory(record)),
   );
 }
 

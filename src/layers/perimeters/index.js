@@ -9,6 +9,7 @@ import {
   isCurrentPublication,
 } from './inciweb.js';
 import { msg, t } from '../../i18n/index.js';
+import { isTrackingSelectionGesture } from '../../data/trackingClickGesture.js';
 import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
 import { knownAt } from './records.js';
 export {
@@ -399,6 +400,8 @@ export function createFirePerimetersLayer({
       const picked = event.topHit;
       const incidentId = picked ? pickedIncidentId(event.drawHit) : null;
       if (incidentId) {
+        // A camera drag that ends near its start is not a selection.
+        if (!isTrackingSelectionGesture(event.gesture)) return;
         abortLinkVerification();
         _linkFailures.clear();
         _selectedId = incidentId;

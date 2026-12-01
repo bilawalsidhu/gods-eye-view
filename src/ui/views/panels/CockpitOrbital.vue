@@ -31,6 +31,16 @@ function rideSatellite(target) {
   if (target) cockpit.act('rideOrbitalSatellite', target.id);
 }
 
+// A Closest satellites row goes away while the view settles on the new
+// satellite: a row ridden from the keyboard hands focus to the readout's
+// panel toggle, which stays.
+const readoutToggle = ref(null);
+function rideContact(target, event) {
+  const row = event?.currentTarget;
+  if (row) handFocus({ $el: row }, () => readoutToggle.value);
+  rideSatellite(target);
+}
+
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 
 const altitudeText = computed(() => {
@@ -329,7 +339,7 @@ const lensStyle = computed(() => {
             <UiButton :label="t('Next')" :title="nextSatellite?.label" :disabled="!nextSatellite" @click="rideSatellite(nextSatellite)">
               <UiIcon name="skip_next" :size="null" />
             </UiButton>
-            <UiButton :label="readoutCollapsed ? t('Expand panel') : t('Collapse panel')" :aria-expanded="String(!readoutCollapsed)" aria-controls="cockpit-orbital-details" @click="readoutCollapsed = !readoutCollapsed">
+            <UiButton ref="readoutToggle" :label="readoutCollapsed ? t('Expand panel') : t('Collapse panel')" :aria-expanded="String(!readoutCollapsed)" aria-controls="cockpit-orbital-details" @click="readoutCollapsed = !readoutCollapsed">
               <UiIcon :name="readoutCollapsed ? 'chevron_right' : 'chevron_left'" :size="null" />
             </UiButton>
           </nav>
@@ -379,7 +389,7 @@ const lensStyle = computed(() => {
             <h3>{{ t('Closest satellites') }}</h3>
             <ol>
               <li v-for="satellite in orbital.navigation.closest" :key="satellite.id">
-                <UiButton class="cockpit-orbital-contact" @click="rideSatellite(satellite)">
+                <UiButton class="cockpit-orbital-contact" @click="rideContact(satellite, $event)">
                   <span :title="satellite.label">{{ satellite.label }}</span>
                   <span>{{ satellite.distance }}</span>
                 </UiButton>

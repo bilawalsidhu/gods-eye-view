@@ -753,12 +753,11 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       row.stats?.count,
       options.revision,
     ]);
-    const optionsKey = JSON.stringify([
+    const settings = [
       selected ? radius : null,
       globe,
       sky,
       nearestOnly,
-      options.anchor,
       options.excludeKey,
       options.limit,
       options.query,
@@ -766,6 +765,13 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       options.beyond,
       overhead ? options.overheadRadius : null,
       getLocale(),
+    ];
+    const optionsKey = JSON.stringify([...settings, options.anchor]);
+    // Overhead's exit margin holds across a moving item's updates: it is kept
+    // by card and settings, not by where the item is now.
+    const overheadKey = JSON.stringify([
+      ...settings,
+      selected ? (card.value?.key ?? null) : null,
     ]);
     const scopeKey = `${optionsKey}:${viewKey(where, where.corners)}`;
     const key = `${revision}:${scopeKey}`;
@@ -892,7 +898,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
                     })
                   : null,
               previous:
-                previous?.optionsKey === optionsKey
+                previous?.overheadKey === overheadKey
                   ? (previous.value?.overhead?.keys ?? new Set())
                   : new Set(),
             }
@@ -1005,6 +1011,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       key,
       scopeKey,
       optionsKey,
+      overheadKey,
       value,
       at: now,
       revision,

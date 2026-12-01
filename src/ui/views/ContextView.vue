@@ -33,7 +33,7 @@ import { placeCctvTools, registerCctvToolsHome, returnCctvToolsHome } from '../c
 import { CAMERA_SETTINGS_EVENT, CONTEXT_MISSIONS_EVENT, CONTEXT_SHOW_VIEW_EVENT, CONTEXT_NEARBY_EVENT, ESCAPE_OWNING_DIALOGS } from '../contextEvents.js';
 import { useStreetLevelStore } from '../stores/streetLevel.js';
 import { useDockedStore } from '../stores/docked.js';
-import { useRadioLayer } from '../radioContext.js';
+import { stickyTeleportTarget, useRadioLayer } from '../radioContext.js';
 import { useSpaceMissionsStore } from '../stores/spaceMissions.js';
 import {
   CONTEXT_LISTS,
@@ -463,6 +463,11 @@ const contextOpen = computed(() => chromePanels.value['global-context-panel']?.c
 const { presence: cockpit } = storeToRefs(useCockpitStore());
 const { utility: cockpitUtility } = storeToRefs(useRadioStore());
 const cockpitRadioOpen = computed(() => Boolean(cockpit.value?.active && cockpitUtility.value?.radio));
+const miniPlayerOff = computed(() => !cockpitRadioOpen.value && !docked.value);
+const miniPlayerTo = stickyTeleportTarget(
+  () => (cockpitRadioOpen.value ? '#cockpit-radio-mini' : '#context-mini-foot'),
+  () => miniPlayerOff.value,
+);
 const inspectorMount = ref(null);
 const viewContextPresent = computed(() => showInspect.value && viewContextShown.value);
 const contextSurfaceShown = computed(() =>
@@ -935,7 +940,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
   <!-- alignCorner places the dock and mini player around the panel and HUD. -->
   <div ref="contextCorner" class="context-corner">
     <DockedView />
-    <Teleport :to="cockpitRadioOpen ? '#cockpit-radio-mini' : '#context-mini-foot'" :disabled="!cockpitRadioOpen && !docked" defer>
+    <Teleport :to="miniPlayerTo" :disabled="miniPlayerOff" defer>
       <RadioMiniPlayer :module="radioModule" :ui="radioUi" :list-stations="cockpitRadioOpen ? cockpitRadioStations?.stations : radioListShown ? radioStations?.stations : null" :cockpit="Boolean(cockpit?.active)" @closed="onMiniPlayerClosed" />
     </Teleport>
   </div>

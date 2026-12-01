@@ -183,3 +183,26 @@ test('a disabled layer has no radar contacts', () => {
   const layer = layerWith([record('1', 1)], { enabled: false });
   assert.deepEqual(layer.getRadarContacts(54.5, 10.2, 6 * 1852), []);
 });
+
+test('descriptive AIS types count as civilian bridge vessels', () => {
+  const layer = layerWith([
+    record('own', 0, { type: 'Bulk Carrier', typeBroad: 'Cargo' }),
+    record('other', 9, { type: 'Oil Products Tanker', typeBroad: 'Tanker' }),
+  ]);
+  layer.setCockpitSubject('own');
+  assert.deepEqual(
+    layer
+      .getRadarContacts(54.5, 10.2, Infinity, 1, { civilianNavigation: true })
+      .map(({ id }) => id),
+    ['other'],
+    'Next finds no destination',
+  );
+  assert.deepEqual(
+    layer
+      .getRadarContacts(54.5, 10.2, 6 * 1852, 2, { civilianBeyondRange: true })
+      .map(({ id }) => id),
+    ['other'],
+    'Beyond rows are empty',
+  );
+  assert.equal(layer.selectBridgeVessel('other'), true);
+});

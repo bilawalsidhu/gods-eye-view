@@ -2602,6 +2602,11 @@
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
+/* Play/Pause on its own, in the hero's opposite bottom corner. */
+.entity-hero .entity-hero__play {
+  inset-inline-start: auto;
+  inset-inline-end: 6px;
+}
 .satellite-ground {
   overflow: hidden;
   background: #05080b;

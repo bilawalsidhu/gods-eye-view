@@ -1864,3 +1864,26 @@ test("a double-click's second press keeps the first press's picture of the ship"
   await settle();
   assert.equal(store.presence.active, true);
 });
+
+test('bridge Next names the new vessel in TRACK ACQUIRED', async (t) => {
+  const { $, cockpit } = fixture(t);
+  const pushes = [];
+  cockpit.pushCockpitSignal = (key, tone, title, detail) =>
+    pushes.push({ key, title, detail });
+  cockpit.enter();
+  await settle();
+  assert.ok(
+    pushes.some(
+      (p) => p.key === 'track' && String(p.detail).includes(RECORD.name),
+    ),
+    'entry names the first vessel',
+  );
+  $('#cockpit-radar button[aria-label="Next"]').click();
+  await settle();
+  assert.equal(cockpit.subjectId, NEIGHBOUR.id);
+  const track = pushes.filter((p) => p.key === 'track').at(-1);
+  assert.ok(
+    String(track.detail).includes(NEIGHBOUR.name),
+    `TRACK ACQUIRED still reads: ${track.detail}`,
+  );
+});

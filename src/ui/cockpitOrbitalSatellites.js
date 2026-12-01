@@ -68,21 +68,25 @@ export function nextOrbitalSatellite() {
   if (!inOrbit(this) || this.orbital.hop || this.orbital.awaitingFrame)
     return null;
   // A station is one visit: every entry it has (modules, docked vehicles)
-  // counts as visited once any of them is ridden.
+  // counts as visited while the visit that rode it is on the path. Previous
+  // back out of the station drops that visit, and with it its entries.
   const state = this.orbital;
-  if (!(state.visitedCompanions instanceof Set))
-    state.visitedCompanions = new Set();
+  if (!(state.companionsByVisit instanceof Map))
+    state.companionsByVisit = new Map();
   const companions =
     this.services?.satellitesLayer?.getCockpitCompanions?.() ?? [];
-  if (companions.length) state.visitedCompanions.add(String(this.subjectId));
-  for (const id of companions) state.visitedCompanions.add(String(id));
-  return (
-    orbitalNearbySatellites.call(this, 1, [
-      ...visits(this),
-      this.subjectId,
-      ...state.visitedCompanions,
-    ])[0] ?? null
-  );
+  // Stored on the visit itself: a station view can move the ride to another
+  // of its entries without a visit of its own.
+  const path = visits(this);
+  const visit = String(path[path.length - 1] ?? this.subjectId);
+  const stored = state.companionsByVisit.get(visit) ?? new Set();
+  if (companions.length)
+    for (const id of [this.subjectId, ...companions]) stored.add(String(id));
+  state.companionsByVisit.set(visit, stored);
+  const excluded = [...path, this.subjectId];
+  for (const id of path)
+    excluded.push(...(state.companionsByVisit.get(String(id)) ?? []));
+  return orbitalNearbySatellites.call(this, 1, excluded)[0] ?? null;
 }
 
 /**

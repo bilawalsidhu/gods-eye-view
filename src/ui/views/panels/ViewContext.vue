@@ -303,8 +303,11 @@ function stateText(layer) {
 
 // Refresh the enabled layers' nearest rows on the Inspector tick. The
 // store's readLayers owns the per-layer cache and expiry.
+// The range slider shows while a read uses it: satellites always, other sky
+// layers only with ground in view.
 const showRange = computed(() => !globeView.value && !props.inlineSpatialCard &&
-  liveLayers.value.some(({ id }) => isOverheadLayer(id)));
+  liveLayers.value.some(({ id }) => isOverheadLayer(id) &&
+    (id === 'satellites' || view.value?.groundFootprint !== false)));
 function readGroups(query) {
   if (!store.inspector.shown) return [];
   void store.layerRevision;
@@ -320,11 +323,13 @@ function readGroups(query) {
       list: true, overheadRadius: showRange.value ? overheadRangeKm.value : undefined,
     });
   const where = view.value;
+  // A sky-only view has no ground footprint: satellites are read around the
+  // view centre instead.
   const satellites = !query && !globeView.value && !props.inlineSpatialCard &&
-    where?.center && where.groundFootprint !== false &&
-    liveLayers.value.some(({ id }) => id === 'satellites')
+    where?.center && liveLayers.value.some(({ id }) => id === 'satellites')
     ? store.nearbyLayers(where.center.lat, where.center.lon, {
-        onlyLayers: ['satellites'], overheadRange: true, footprint: where,
+        onlyLayers: ['satellites'], overheadRange: true,
+        footprint: where.groundFootprint === false ? null : where,
         radiusKm: overheadRangeKm.value, breakdown: true, limit: LIST_ROWS, beyond: LIST_BEYOND_ROWS,
       })
     : [];

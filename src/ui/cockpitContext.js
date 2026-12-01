@@ -100,6 +100,27 @@ export function readNearbyAirlines(info) {
     .slice(0, AIRLINE_MIN_ROWS);
 }
 
+/**
+ * Whether a loaded flight is still an eligible passenger flight, at any
+ * distance from the ridden one; Previous may return there however far it is.
+ */
+export function airlineStillEligible(info, id) {
+  if (!id || readNearbyAirlines.call(this, info) === null) return false;
+  const position = fromDegrees(
+    info.longitude,
+    info.latitude,
+    info.altitudeM || 0,
+  );
+  return (
+    this.services.flightsLayer
+      ?.getNearby?.(position, Infinity, Infinity, {
+        passengerOnly: true,
+        includeHidden: true,
+      })
+      ?.some((row) => row.icao24 === id) ?? false
+  );
+}
+
 export function updateContext(info, heading) {
   if (!this.context) return;
   const view = this.contextView;
@@ -142,6 +163,10 @@ export function updateContext(info, heading) {
         canRead && previousSample?.id === trackedId
           ? previousSample.history
           : [];
+      // Next steps to the nearest unvisited flight of the whole eligible
+      // set, not only the rows shown.
+      const nextId =
+        available.find((row) => !history.includes(row.icao24))?.icao24 ?? null;
       Object.assign(view, createContextState(), {
         state,
         subject: canRead
@@ -149,8 +174,8 @@ export function updateContext(info, heading) {
           : militaryFlight
             ? t('Contact data unavailable')
             : t('CONTEXT STANDBY'),
-        canPrevious: available.some((row) => row.icao24 === history.at(-1)),
-        canNext: rows.some((row) => !history.includes(row.icao24)),
+        canPrevious: airlineStillEligible.call(this, info, history.at(-1)),
+        canNext: nextId !== null,
         weather: view.weather,
         airlineBeyondLabel: t('Beyond {n} km', {
           n: formatNumber(AIRLINE_RADIUS_KM),
@@ -163,7 +188,7 @@ export function updateContext(info, heading) {
         })),
       });
       this.civilianContext = canRead
-        ? { id: trackedId, rows, history, checkedAt: now }
+        ? { id: trackedId, rows, nextId, history, checkedAt: now }
         : null;
       if (canRead) {
         const within = available.filter(

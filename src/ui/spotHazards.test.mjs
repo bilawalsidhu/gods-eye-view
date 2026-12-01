@@ -106,7 +106,9 @@ function fixture(t, { firmsOn, props = {}, feeds = FEEDS, layers = [] }) {
   const pinia = createPinia();
   // Every hazard layer is off; FIRMS only as asked.
   const firms = { id: 'local-firms', name: 'Active Fires', enabled: firmsOn };
+  const turnedOn = [];
   useOmnibarStore(pinia).connect({
+    setLayer: async (...args) => turnedOn.push(args),
     layers: () => [
       { id: 'earthquakes', name: 'Earthquakes', enabled: false },
       { id: 'weather-cyclones', name: 'Tropical Storms', enabled: false },
@@ -149,7 +151,7 @@ function fixture(t, { firmsOn, props = {}, feeds = FEEDS, layers = [] }) {
     globalThis.fetch = realFetch;
     setContextRadiusKm(250);
   });
-  return { asked, firms, shown, notifyLayers, flown };
+  return { asked, firms, shown, notifyLayers, flown, turnedOn };
 }
 
 const settle = async () => {
@@ -589,4 +591,20 @@ test('the hazard heading counts results beyond the five displayed rows', async (
       ?.textContent,
     '13',
   );
+});
+
+test('picking a hazard whose layer is off flies to it and leaves the layer off', async (t) => {
+  const { flown, turnedOn } = fixture(t, { firmsOn: false });
+  await settle();
+  const quake = document.querySelector(
+    '.spot-conditions__hazard--quake button',
+  );
+  assert.equal(
+    quake.querySelector('.spot-conditions__row-layer').title,
+    'Layer off',
+  );
+  quake.click();
+  await settle();
+  assert.deepEqual(turnedOn, [], 'Context never toggles layers');
+  assert.equal(flown[0]?.[0], 'fly_to_location');
 });

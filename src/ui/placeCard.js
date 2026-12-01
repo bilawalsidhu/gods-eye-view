@@ -56,6 +56,18 @@ export function placeIdentity({
   };
 }
 
+/**
+ * The height an item's Overhead looks up from: its own altitude, else the
+ * ground it stands on (an airport's field), else sea level.
+ * @param {{altitudeM?: number|null, groundAltitudeM?: number|null}|null} card
+ * @returns {number}
+ */
+export function overheadAnchorAltitudeM(card) {
+  if (Number.isFinite(card?.altitudeM)) return card.altitudeM;
+  if (Number.isFinite(card?.groundAltitudeM)) return card.groundAltitudeM;
+  return 0;
+}
+
 /** The card key a place's identity makes. */
 export const placeKey = (identity) => `${PLACE_LAYER}:${identity?.id || ''}`;
 
@@ -132,6 +144,11 @@ export function describePlace(identity) {
     lat: identity.lat,
     lon: identity.lon,
     altitudeM: null,
+    // The ground the place stands on: an airport's field elevation. Overhead
+    // looks up from here; the pin stays on the ground.
+    groundAltitudeM: Number.isFinite(airport?.elevationFt)
+      ? airport.elevationFt * FT_TO_M
+      : null,
     facts,
     warnings: [],
     warningWords: [],

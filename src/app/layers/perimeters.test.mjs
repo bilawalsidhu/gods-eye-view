@@ -81,13 +81,13 @@ test('clicking a drawn perimeter opens the matching Context card', async (t) => 
   );
   const [{ id, meta }] = [...items.values()];
   const hit = { set: spec.id, id, meta, surface: false };
-  click({ topHit: hit, drawHit: hit });
+  click({ topHit: hit, drawHit: hit, gesture: { travelPx: 0 } });
   assert.deepEqual(
     select.mock.calls.map(({ arguments: args }) => args[0]),
     [{ layerId: 'fire-perimeters', id: 'f' }],
   );
 
   const unrelated = { ...hit, set: 'another-layer:fills' };
-  click({ topHit: unrelated, drawHit: unrelated });
+  click({ topHit: unrelated, drawHit: unrelated, gesture: { travelPx: 0 } });
   assert.equal(select.mock.callCount(), 1);
 });

@@ -19,6 +19,7 @@ import UiIcon from '../../kit/UiIcon.vue';
 import LayerCard from './LayerCard.vue';
 import { inspectorScopeLabel } from '../../inspectorSpatialIndex.js';
 import ContextRadius from './ContextRadius.vue';
+import { overheadAnchorAltitudeM } from '../../placeCard.js';
 import { focusCardTitle, focusedRow, replacementRow } from '../../cardFocus.js';
 
 // Conditions here, then Nearby, at the foot of every card. Conditions here
@@ -71,7 +72,7 @@ const spatialLayers = computed(() => {
 });
 const scopedGroups = computed(() => spatialLayers.value.map(row => {
   const group = store.inspectorGroup(row.id, radiusKm.value, {
-    row, anchor: {lat: props.lat, lon: props.lon, altitudeM: store.card?.altitudeM ?? 0 }, excludeKey: row.id === props.ownLayer ? props.excludeKey : '',
+    row, anchor: {lat: props.lat, lon: props.lon, altitudeM: overheadAnchorAltitudeM(store.card) }, excludeKey: row.id === props.ownLayer ? props.excludeKey : '',
     limit: LIST_ROWS, beyond: LIST_BEYOND_ROWS, overheadRadius: overheadRangeKm.value,
   });
   return group && { ...group, bar: splitBar(group.breakdown, 1), layerId: row.id, layerName: shownLayerName(row.name, row.id) };
@@ -174,6 +175,7 @@ const flightsBlock = computed(() => {
   const { tone, updatedAt } = presentLayerRow(row);
   const status = flightsFeedStatus({
     readFailed: group?.readFailed,
+    loading: group?.loading,
     tone,
     updatedAt: updatedAt ?? (row.stats?.count ? 0 : null),
   }) || t('No nearby aircraft');
@@ -200,15 +202,18 @@ const nearCards = computed(() => {
     const tone = tones.value.get(group.layerId) || 'nominal';
     const unlisted = Number.isFinite(count) ? Math.max(0, count - rows.length) : 0;
     const empty = !rows.length && !beyond.length;
+    // Folded, a card with nothing within the radius but aircraft overhead
+    // counts those, under the Overhead label.
+    const overheadOnly = !count && empty && group.overhead?.count > 0;
     return {
       id: group.layerId,
       name: shownLayerName(group.layerName, group.layerId),
       icon: group.icon,
       tone,
       toneText: inspectorFeedLabel(tone),
-      headline: group.readFailed ? t('Unavailable') : group.loading ? t('Loading') : formatNumber(count),
+      headline: group.readFailed ? t('Unavailable') : group.loading ? t('Loading') : formatNumber(overheadOnly ? group.overhead.count : count),
       stateWord: Boolean(group.readFailed || group.loading),
-      scope: group.readFailed || group.loading || inSwath.value ? '' : (group.scope === 'overhead' ? inspectorScopeLabel('overhead', overheadRangeKm.value) : groupLabel(empty ? 'none' : 'nearby')),
+      scope: group.readFailed || group.loading || inSwath.value ? '' : (group.scope === 'overhead' || overheadOnly ? inspectorScopeLabel('overhead', overheadRangeKm.value) : groupLabel(empty ? 'none' : 'nearby')),
       bar: group.bar ?? splitBar(group.breakdown, 1),
       rows,
       overhead: group.overhead,
@@ -346,13 +351,11 @@ const hazardState = computed(() => {
   if (hazardsPending.value) return { mark: '…', label: t('Loading') };
   return failedKinds.value.length ? { mark: '—', label: t('Unavailable') } : null;
 });
-// Picking a hazard turns its layer on (when it is off), so its marker is
-// there to select, and flies to it.
+// Picking a hazard flies to it. Context never turns a layer on: the row
+// says whether the hazard's layer is on.
 function flyToHazard(hazard) {
   // A fire-hit row left over from before FIRMS went off does nothing.
   if (hazard.kind === 'hotspots' && !firmsLive()) return;
-  const layer = hazardLayers.value[hazard.kind];
-  if (layer && !layer.on) void omnibar.controls?.setLayer(layer.id, true);
   omnibar.runner?.('fly_to_location', {
     latitude: hazard.at.lat,
     longitude: hazard.at.lon,
@@ -465,7 +468,7 @@ const distance = (n) => {
             <span class="spot-conditions__row-main">
               <span class="spot-conditions__row-title">{{ hazard.title }}</span>
               <span v-if="hazard.detail" class="spot-conditions__row-detail">{{ hazard.detail }}</span>
-              <span v-if="hazardLayers[hazard.kind]" class="spot-conditions__row-layer" :class="{ 'is-on': hazardLayers[hazard.kind].on }" :title="hazardLayers[hazard.kind].on ? t('Layer on') : t('Turns the layer on')">
+              <span v-if="hazardLayers[hazard.kind]" class="spot-conditions__row-layer" :class="{ 'is-on': hazardLayers[hazard.kind].on }" :title="hazardLayers[hazard.kind].on ? t('Layer on') : t('Layer off')">
                 <span class="spot-conditions__row-dot" aria-hidden="true"></span>{{ hazardLayers[hazard.kind].name }}
               </span>
             </span>

@@ -3699,7 +3699,6 @@
   "Reading conditions here…": "この場所の状況を取得中…",
   "No weather reading here.": "この場所の気象データはありません。",
   "Hazards within {radius}": "{radius}以内の災害",
-  "Turns the layer on": "レイヤーをオンにします",
   "This view": "この表示",
   "Daylight": "日照",
   "Stale": "更新遅延",

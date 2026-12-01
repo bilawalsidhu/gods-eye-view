@@ -613,3 +613,85 @@ test('collapsing the card publishes once per change', async (t) => {
     'false',
   );
 });
+
+function airlineOwner(t, positionsKm) {
+  const { $, owner } = fixture(t);
+  let info = { ...INFO, icao24: Object.keys(positionsKm)[0] };
+  owner.active = true;
+  owner.subjectKind = 'aircraft';
+  owner.readAircraftInfo = () => info;
+  owner._adoptTrackedEntity = () => true;
+  owner.services.isLayerEnabled = (id) => id === 'flights';
+  const getNearby = (_position, range, max) =>
+    Object.entries(positionsKm)
+      .filter(([id]) => id !== info.icao24)
+      .map(([id, x]) => ({
+        icao24: id,
+        callsign: id.toUpperCase(),
+        distance: Math.abs(x - positionsKm[info.icao24]) * 1000,
+      }))
+      .filter((row) => row.distance <= range)
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, max);
+  const trackById = (id) => {
+    info = { ...INFO, icao24: id };
+    return true;
+  };
+  owner.services.flightsLayer = { getNearby, trackById };
+  const refresh = async () => {
+    updateContext.call(owner, info, 0);
+    await nextTick();
+  };
+  return { $, owner, refresh, current: () => info.icao24 };
+}
+
+test('airline Previous returns to an eligible prior flight beyond the nearby radius', async (t) => {
+  // a is isolated: b, e, f, g are 300+ km away. b sits in a cluster with e, f, g.
+  const { $, owner, refresh, current } = airlineOwner(t, {
+    a: 0,
+    b: 300,
+    e: 310,
+    f: 320,
+    g: 330,
+  });
+  await refresh();
+  assert.equal(
+    navigateContext.call(owner, 1, { origin: 'user', flightId: 'b' }),
+    true,
+  );
+  assert.equal(current(), 'b');
+  await refresh();
+  // a is still loaded, eligible and the last history entry.
+  assert.deepEqual(owner.civilianContext.history, ['a']);
+  assert.equal(
+    $('#cockpit-context-previous').disabled,
+    false,
+    'Previous disabled although a is loaded and eligible',
+  );
+  assert.equal(navigateContext.call(owner, -1, { origin: 'user' }), true);
+});
+
+test('airline Next reaches an unvisited eligible flight beyond the five shown rows', async (t) => {
+  const { $, owner, refresh, current } = airlineOwner(t, {
+    f0: 0,
+    f1: 10,
+    f2: 20,
+    f3: 30,
+    f4: 40,
+    f5: 50,
+    f6: 60,
+    f7: 200,
+  });
+  await refresh();
+  for (const expected of ['f1', 'f2', 'f3', 'f4', 'f5', 'f6']) {
+    assert.equal(navigateContext.call(owner, 1, { origin: 'user' }), true);
+    assert.equal(current(), expected);
+    await refresh();
+  }
+  // f7 is 140 km from f6: within 250 km, eligible and unvisited.
+  assert.equal(
+    $('#cockpit-context-next').disabled,
+    false,
+    'Next disabled with f7 unvisited within 250 km',
+  );
+});

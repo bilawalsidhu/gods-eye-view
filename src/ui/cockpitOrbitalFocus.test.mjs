@@ -1580,3 +1580,93 @@ test('Next twice from a station view never comes back to the station', async (t)
     'the station is not offered again',
   );
 });
+
+test('Previous back from a station lets Next offer the station again', async (t) => {
+  const scene = await inOrbit(t);
+  const { cockpit, satellites, store } = scene;
+  // A station (LANDSAT 9 stands in for it) with one module at its place.
+  const station = [49260, 49261];
+  satellites.add(49261, { ...SATELLITES[49260], name: 'MODULE' });
+  satellites.getCockpitCompanions = () =>
+    station.includes(satellites.tracked)
+      ? station.filter((id) => id !== satellites.tracked)
+      : [];
+  const settleFrames = async () => {
+    run(scene, Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 15, { drift: 0 });
+    await refreshRows(scene);
+  };
+  await settleFrames();
+  assert.equal(cockpit.subjectId, 25544);
+  assert.equal(store.orbital.navigation.next?.id, 49260, 'Next is the station');
+  assert.equal(cockpit.rideOrbitalSatellite(49260), true);
+  await settleFrames();
+  assert.equal(store.orbital.navigation.previous?.id, 25544);
+  assert.equal(cockpit.rideOrbitalSatellite(25544), true);
+  await settleFrames();
+  assert.equal(cockpit.subjectId, 25544, 'back on the first satellite');
+  // Same catalogue, same positions, the station is no longer on the path.
+  assert.ok(
+    station.includes(store.orbital.navigation.next?.id),
+    `Next after Previous skips the station: ${store.orbital.navigation.next?.id}`,
+  );
+});
+
+test('a Closest satellites row ridden from the keyboard hands focus to the readout', async (t) => {
+  const scene = await inOrbit(t);
+  // As the Cockpit coordinator connects it.
+  const owner = scene.store.connect({
+    rideOrbitalSatellite: (id) => scene.cockpit.rideOrbitalSatellite(id),
+  });
+  t.after(() => scene.store.detach(owner));
+  run(scene, Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 15, { drift: 0 });
+  await refreshRows(scene);
+  const row = scene.$('#cockpit-orbital-readout .cockpit-orbital-contact');
+  assert.ok(row, 'a Closest satellites row');
+  row.focus();
+  assert.equal(document.activeElement, row);
+  row.click();
+  await settle();
+  await settle();
+  assert.notEqual(scene.cockpit.subjectId, 25544, 'the row rode its satellite');
+  assert.equal(
+    document.activeElement,
+    scene.$(
+      '#cockpit-orbital-readout [aria-controls="cockpit-orbital-details"]',
+    ),
+    'focus stays in the readout',
+  );
+});
+
+test('on a phone the orbital readout stays shown with its satellite steps', async (t) => {
+  const scene = await inOrbit(t);
+  const readout = scene.$('#cockpit-orbital-readout');
+  assert.ok(readout);
+  document.body.classList.add('cockpit-mode');
+  // Every rule of the stylesheet that hides with `display: none !important`:
+  // none may select the readout (the phone layout hides the Context windows).
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(
+    new URL('./styles/cockpit.css', import.meta.url),
+    'utf8',
+  ).replace(/\/\*[\s\S]*?\*\//g, '');
+  const hiders = [
+    ...css.matchAll(/([^{}]+)\{\s*display:\s*none\s*!important;?\s*\}/g),
+  ]
+    .flatMap((match) => match[1].split(','))
+    .map((selector) => selector.trim())
+    .filter(Boolean);
+  assert.ok(
+    hiders.some((selector) => selector.includes('.cockpit-context-window')),
+    'the phone rule hiding the Context windows is found',
+  );
+  const matches = (selector) => {
+    try {
+      return readout.matches(selector);
+    } catch {
+      // A selector the DOM double cannot parse (a vendor pseudo-element).
+      return false;
+    }
+  };
+  for (const selector of hiders)
+    assert.equal(matches(selector), false, selector);
+});

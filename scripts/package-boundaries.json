@@ -8514,6 +8514,7 @@
   "perimeters": {
     "exports": ["./layers/perimeters"],
     "modules": [
+      "src/data/trackingClickGesture.js",
       "src/data/analystRecordLimit.js",
       "src/data/ageFormat.js",
       "src/layers/perimeters/index.js",
@@ -8792,6 +8793,7 @@
   "drone-airspace": {
     "exports": ["./layers/drone-airspace"],
     "modules": [
+      "src/data/trackingClickGesture.js",
       "src/data/contextGeometry.js",
       "src/geo/horizon.js",
       "src/geoDistance.js",
