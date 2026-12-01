@@ -431,6 +431,140 @@ test('concurrent misses for one icao24 make one upstream call, charged once', as
   );
 });
 
+test('all clients together are held to 90 upstream calls a minute', async (t) => {
+  environment(t, NO_CREDENTIALS);
+  let upstreamCalls = 0;
+  stubFetch(t, async () => {
+    upstreamCalls += 1;
+    return trackOk();
+  });
+  const track = install(trackBackfillProxies()).get('/api/flights/track');
+
+  let n = 0;
+  for (const remoteAddress of ['198.51.100.1', '198.51.100.2', '198.51.100.3'])
+    for (let i = 0; i < 30; i += 1) {
+      const live = await request(track, {
+        url: `/?icao24=${(0x790000 + n++).toString(16)}`,
+        remoteAddress,
+      });
+      assert.equal(live.statusCode, 200);
+    }
+  const fourth = await request(track, {
+    url: '/?icao24=79ffff',
+    remoteAddress: '198.51.100.4',
+  });
+  assert.equal(
+    fourth.statusCode,
+    429,
+    'a fresh client is refused once the shared 90 are spent',
+  );
+  assert.equal(fourth.headers['retry-after'], '60');
+  assert.equal(upstreamCalls, 90);
+});
+
+test('lookups reach OpenSky again once the cooldown has passed', async (t) => {
+  environment(t, NO_CREDENTIALS);
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  let cooling = true;
+  let upstreamCalls = 0;
+  stubFetch(t, async () => {
+    upstreamCalls += 1;
+    return cooling
+      ? new Response('{}', {
+          status: 429,
+          headers: { 'x-rate-limit-retry-after-seconds': '120' },
+        })
+      : trackOk();
+  });
+  const track = install(trackBackfillProxies()).get('/api/flights/track');
+
+  assert.equal(
+    (await request(track, { url: '/?icao24=7aa001' })).statusCode,
+    429,
+  );
+  cooling = false;
+  t.mock.timers.tick(119_000);
+  const lastSecond = await request(track, { url: '/?icao24=7aa002' });
+  assert.equal(lastSecond.statusCode, 429);
+  assert.equal(lastSecond.headers['retry-after'], '1');
+  assert.equal(upstreamCalls, 1);
+
+  t.mock.timers.tick(1_000);
+  const reopened = await request(track, { url: '/?icao24=7aa002' });
+  assert.equal(reopened.statusCode, 200, 'the bucket is open again');
+  assert.equal(upstreamCalls, 2);
+});
+
+test('a token is requested only for a live call, never for a cached answer, a refusal or a cooldown', async (t) => {
+  environment(t, {
+    OPENSKY_CLIENT_ID: 'fixture-client',
+    OPENSKY_CLIENT_SECRET: 'fixture-secret',
+    OPENSKY_CREDENTIALS_FILE: undefined,
+  });
+  t.mock.method(console, 'log', () => {});
+  let tokenPosts = 0;
+  let trackCalls = 0;
+  let cooling = false;
+  stubFetch(t, async (url, options = {}) => {
+    if (String(url).includes('/openid-connect/token')) {
+      tokenPosts += 1;
+      // A token that is already inside its refresh margin, so every live
+      // call that asks for one shows up here as a POST.
+      return new Response(
+        JSON.stringify({ access_token: 'fixture-token', expires_in: 1 }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    trackCalls += 1;
+    assert.equal(options.headers?.Authorization, 'Bearer fixture-token');
+    return cooling
+      ? new Response('{}', {
+          status: 429,
+          headers: { 'x-rate-limit-retry-after-seconds': '120' },
+        })
+      : trackOk();
+  });
+  const track = install(trackBackfillProxies()).get('/api/flights/track');
+  const client = '198.51.100.20';
+
+  assert.equal(
+    (await request(track, { url: '/?icao24=7bb000', remoteAddress: client }))
+      .statusCode,
+    200,
+  );
+  assert.equal(tokenPosts, 1, 'the live call asked for a token');
+
+  await request(track, { url: '/?icao24=7bb000', remoteAddress: client });
+  assert.equal(tokenPosts, 1, 'the cached answer did not');
+
+  for (let i = 1; i < 30; i += 1)
+    await request(track, {
+      url: `/?icao24=${(0x7bb000 + i).toString(16)}`,
+      remoteAddress: client,
+    });
+  assert.equal(tokenPosts, 30);
+  const refused = await request(track, {
+    url: '/?icao24=7bbfff',
+    remoteAddress: client,
+  });
+  assert.equal(refused.statusCode, 429);
+  assert.equal(tokenPosts, 30, 'the limiter refusal did not');
+
+  cooling = true;
+  await request(track, {
+    url: '/?icao24=7bbffe',
+    remoteAddress: '198.51.100.21',
+  });
+  assert.equal(tokenPosts, 31, 'the call that met the 429 did');
+  const cooled = await request(track, {
+    url: '/?icao24=7bbffd',
+    remoteAddress: '198.51.100.22',
+  });
+  assert.equal(cooled.statusCode, 429);
+  assert.equal(tokenPosts, 31, 'the cooldown refusal did not');
+  assert.equal(trackCalls, 31);
+});
+
 test('a malformed icao24 is still rejected before any upstream call', async (t) => {
   environment(t, NO_CREDENTIALS);
   let upstreamCalls = 0;
