@@ -2,7 +2,7 @@ import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { createStandalonePlaceSearch } from '../standalone/placeSearch.js';
 // Voice-annotation resilience contract tests — pure logic, no network, no browser.
 //
-// Locks the 2026-07-21 field-test fixes:
+// Locks two resilience rules:
 //   1. A TRANSIENT (undefined) deferred-outline resolution is retried with backoff
 //      (the /api/overpass proxy caches the late completion, so a retry is nearly
 //      free) instead of silently leaving the mark a point forever. A DEFINITIVE
@@ -525,127 +525,175 @@ test('targetKey: empty / absent targets stay null (coord and pixel specs never p
   assert.equal(normalizeTargetKey(undefined), null);
 });
 
-test('outline upgrade updates the rendered element in place without remove/add', { timeout: 5000 }, async (t) => {
-  const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
-  const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
-  const originalWindow = globalThis.window;
-  const originalFetch = globalThis.fetch;
-  globalThis.requestAnimationFrame = () => 1;
-  globalThis.cancelAnimationFrame = () => {};
-  globalThis.window = {
-    __GOOGLE_MAPS_API_KEY__: 'unit-test-key',
-    setTimeout: globalThis.setTimeout,
-    clearTimeout: globalThis.clearTimeout,
-  };
-  let overpassCall = 0;
-  globalThis.fetch = async (url) => {
-    if (String(url).startsWith('/api/google/geocode')) {
-      return { json: async () => ({
-        status: 'OK',
-        results: [{
-          formatted_address: 'FB-3 Engine Texas Fixture',
-          types: ['administrative_area_level_1', 'political'],
-          address_components: [{
-            long_name: 'FB-3 Engine Texas Fixture',
-            types: ['administrative_area_level_1', 'political'],
-          }],
-          geometry: { location: { lat: 31, lng: -99 } },
-        }],
-      }) };
-    }
-    assert.equal(String(url), '/api/overpass');
-    overpassCall += 1;
-    if (overpassCall === 1) {
+test(
+  'outline upgrade updates the rendered element in place without remove/add',
+  { timeout: 5000 },
+  async (t) => {
+    const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
+    const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
+    const originalWindow = globalThis.window;
+    const originalFetch = globalThis.fetch;
+    globalThis.requestAnimationFrame = () => 1;
+    globalThis.cancelAnimationFrame = () => {};
+    globalThis.window = {
+      __GOOGLE_MAPS_API_KEY__: 'unit-test-key',
+      setTimeout: globalThis.setTimeout,
+      clearTimeout: globalThis.clearTimeout,
+    };
+    let overpassCall = 0;
+    globalThis.fetch = async (url) => {
+      if (String(url).startsWith('/api/google/geocode')) {
+        return {
+          json: async () => ({
+            status: 'OK',
+            results: [
+              {
+                formatted_address: 'FB-3 Engine Texas Fixture',
+                types: ['administrative_area_level_1', 'political'],
+                address_components: [
+                  {
+                    long_name: 'FB-3 Engine Texas Fixture',
+                    types: ['administrative_area_level_1', 'political'],
+                  },
+                ],
+                geometry: { location: { lat: 31, lng: -99 } },
+              },
+            ],
+          }),
+        };
+      }
+      assert.equal(String(url), '/api/overpass');
+      overpassCall += 1;
+      if (overpassCall === 1) {
+        return {
+          ok: true,
+          json: async () => ({
+            elements: [
+              {
+                type: 'area',
+                id: 54321,
+                tags: { name: 'FB-3 Engine Texas Fixture', admin_level: '4' },
+              },
+            ],
+          }),
+        };
+      }
       return {
         ok: true,
-        json: async () => ({ elements: [{
-          type: 'area',
-          id: 54321,
-          tags: { name: 'FB-3 Engine Texas Fixture', admin_level: '4' },
-        }] }),
+        json: async () => ({
+          elements: [
+            {
+              type: 'relation',
+              geometry: [
+                { lon: -106, lat: 25 },
+                { lon: -93, lat: 25 },
+                { lon: -93, lat: 36 },
+                { lon: -106, lat: 36 },
+                { lon: -106, lat: 25 },
+              ],
+            },
+          ],
+        }),
       };
-    }
-    return {
-      ok: true,
-      json: async () => ({ elements: [{
-        type: 'relation',
-        geometry: [
-          { lon: -106, lat: 25 },
-          { lon: -93, lat: 25 },
-          { lon: -93, lat: 36 },
-          { lon: -106, lat: 36 },
-          { lon: -106, lat: 25 },
-        ],
-      }] }),
     };
-  };
-  t.after(() => {
-    if (originalRequestAnimationFrame === undefined) delete globalThis.requestAnimationFrame;
-    else globalThis.requestAnimationFrame = originalRequestAnimationFrame;
-    if (originalCancelAnimationFrame === undefined) delete globalThis.cancelAnimationFrame;
-    else globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
-    if (originalWindow === undefined) delete globalThis.window;
-    else globalThis.window = originalWindow;
-    globalThis.fetch = originalFetch;
-  });
+    t.after(() => {
+      if (originalRequestAnimationFrame === undefined)
+        delete globalThis.requestAnimationFrame;
+      else globalThis.requestAnimationFrame = originalRequestAnimationFrame;
+      if (originalCancelAnimationFrame === undefined)
+        delete globalThis.cancelAnimationFrame;
+      else globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
+      if (originalWindow === undefined) delete globalThis.window;
+      else globalThis.window = originalWindow;
+      globalThis.fetch = originalFetch;
+    });
 
-  const calls = { add: 0, update: 0, remove: 0 };
-  const elements = new Map();
-  let originalElement = null;
-  const renderer = {
-    add(anno) {
-      calls.add += 1;
-      originalElement = { id: anno.id };
-      elements.set(anno.id, originalElement);
-    },
-    update(anno) {
-      calls.update += 1;
-      assert.equal(elements.get(anno.id), originalElement);
-    },
-    remove() { calls.remove += 1; },
-    sync() {},
-  };
-  const viewer = {};
-  const engine = createAnnotationEngine({ viewer, renderer, placeSearch: createStandalonePlaceSearch({ resolveApiKey: () => 'unit-test-key' }) });
-  const upgraded = new Promise((resolve) => engine.onOutlineEvent(resolve));
+    const calls = { add: 0, update: 0, remove: 0 };
+    const elements = new Map();
+    let originalElement = null;
+    const renderer = {
+      add(anno) {
+        calls.add += 1;
+        originalElement = { id: anno.id };
+        elements.set(anno.id, originalElement);
+      },
+      update(anno) {
+        calls.update += 1;
+        assert.equal(elements.get(anno.id), originalElement);
+      },
+      remove() {
+        calls.remove += 1;
+      },
+      sync() {},
+    };
+    const viewer = {};
+    const engine = createAnnotationEngine({
+      viewer,
+      renderer,
+      placeSearch: createStandalonePlaceSearch({
+        resolveApiKey: () => 'unit-test-key',
+      }),
+    });
+    const upgraded = new Promise((resolve) => engine.onOutlineEvent(resolve));
 
-  const result = await engine.annotate([{
-    type: 'area',
-    target: 'FB-3 Engine Texas Fixture',
-    label: 'Texas',
-    footprint: true,
-  }]);
-  await upgraded;
+    const result = await engine.annotate([
+      {
+        type: 'area',
+        target: 'FB-3 Engine Texas Fixture',
+        label: 'Texas',
+        footprint: true,
+      },
+    ]);
+    await upgraded;
 
-  assert.equal(result.drawn, 1);
-  assert.deepEqual(calls, { add: 1, update: 1, remove: 0 });
-  assert.equal(elements.get(result.ids[0]), originalElement, 'rendered element identity survives');
-  assert.deepEqual(engine.list()[0].anchor, { lon: -100.8, lat: 29.4, height: 0 });
-  assert.equal(engine.list()[0].ring.length, 5, 'the existing data-level centroid/ring snap remains');
-});
+    assert.equal(result.drawn, 1);
+    assert.deepEqual(calls, { add: 1, update: 1, remove: 0 });
+    assert.equal(
+      elements.get(result.ids[0]),
+      originalElement,
+      'rendered element identity survives',
+    );
+    assert.deepEqual(engine.list()[0].anchor, {
+      lon: -100.8,
+      lat: 29.4,
+      height: 0,
+    });
+    assert.equal(
+      engine.list()[0].ring.length,
+      5,
+      'the existing data-level centroid/ring snap remains',
+    );
+  },
+);
 
 // ── Renderer-throw rollback: no phantom mark, no permanent governor hold ──────
 //
 // The engine holds continuous render for exactly as long as a mark is live
 // (annotations.size > 0). A renderer/WebGL throw that leaves an entry in the
 // map therefore leaks a hold that NOTHING releases short of an explicit clear —
-// the idle governor is defeated for the rest of the session. The fresh path has
-// always guarded this; the duplicate-REPLACEMENT path did the renderer swap
-// outside the guard. (perf rebase 2026-08-17)
+// the idle governor is defeated for the rest of the session. Both the fresh and
+// the duplicate-replacement paths must roll back.
 
 function throwingRendererHarness() {
   const calls = { add: 0, remove: 0 };
   let failNextAdd = false;
   return {
     calls,
-    failAddOnce() { failNextAdd = true; },
+    failAddOnce() {
+      failNextAdd = true;
+    },
     renderer: {
       add() {
         calls.add += 1;
-        if (failNextAdd) { failNextAdd = false; throw new Error('WebGL context lost'); }
+        if (failNextAdd) {
+          failNextAdd = false;
+          throw new Error('WebGL context lost');
+        }
       },
       update() {},
-      remove() { calls.remove += 1; },
+      remove() {
+        calls.remove += 1;
+      },
       sync() {},
     },
   };
@@ -856,20 +904,24 @@ test('building recaption timeout retains old route and a newer replacement owns 
   assert.equal(h.live.size, 0);
 });
 
-
-
 test('replacement cleanup failure still removes the old route and retains failed cleanup ownership', async (t) => {
   installAnimationFrameStubs(t);
   const h = controlledBuildingRenderer();
   const engine = createAnnotationEngine({
-    viewer: {}, renderer: h.renderer, resolveTarget: async () => ({ ...BUILDING_FP }),
+    viewer: {},
+    renderer: h.renderer,
+    resolveTarget: async () => ({ ...BUILDING_FP }),
   });
-  const initial = engine.annotate([{ type: 'area', target: 'Capitol', label: 'Old' }]);
+  const initial = engine.annotate([
+    { type: 'area', target: 'Capitol', label: 'Old' },
+  ]);
   await flushMicrotasks();
   h.pending[0].finish();
   await initial;
   const old = engine.list()[0];
-  const refresh = engine.annotate([{ type: 'area', target: 'Capitol', label: 'New' }]);
+  const refresh = engine.annotate([
+    { type: 'area', target: 'Capitol', label: 'New' },
+  ]);
   await flushMicrotasks();
   const replacementTask = h.pending.at(-1);
   const replacement = replacementTask.anno;
@@ -878,12 +930,20 @@ test('replacement cleanup failure still removes the old route and retains failed
   let fail = true;
   h.renderer.remove = (anno) => {
     removals.push(anno);
-    if (anno === replacement && fail) throw new Error('replacement cleanup failed');
+    if (anno === replacement && fail)
+      throw new Error('replacement cleanup failed');
     originalRemove(anno);
   };
   assert.throws(() => engine.clear(), /replacement cleanup failed/);
-  assert.ok(removals.includes(old), 'old removal is attempted even when replacement removal throws');
-  assert.equal(replacementTask.options.isCurrent(), false, 'cleanup failure cannot retain install authority');
+  assert.ok(
+    removals.includes(old),
+    'old removal is attempted even when replacement removal throws',
+  );
+  assert.equal(
+    replacementTask.options.isCurrent(),
+    false,
+    'cleanup failure cannot retain install authority',
+  );
   assert.equal(engine.list()[0], old, 'failed cleanup remains reachable');
   await flushMicrotasks();
   fail = false;
@@ -901,18 +961,24 @@ test('replacement cleanup failure still removes the old route and retains failed
   assert.equal(h.live.size, 0, 'a revoked install cannot commit after cleanup');
 });
 
-
-
 test('identical refresh revokes an older building replacement even if cancellation cleanup fails', async (t) => {
   installAnimationFrameStubs(t);
   const h = controlledBuildingRenderer();
   const engine = createAnnotationEngine({
-    viewer: {}, renderer: h.renderer, resolveTarget: async () => ({ ...BUILDING_FP }),
+    viewer: {},
+    renderer: h.renderer,
+    resolveTarget: async () => ({ ...BUILDING_FP }),
   });
-  const initial = engine.annotate([{ type: 'area', target: 'Capitol', label: 'Old' }]);
-  await flushMicrotasks(); h.pending[0].finish(); await initial;
+  const initial = engine.annotate([
+    { type: 'area', target: 'Capitol', label: 'Old' },
+  ]);
+  await flushMicrotasks();
+  h.pending[0].finish();
+  await initial;
   const old = engine.list()[0];
-  const pending = engine.annotate([{ type: 'area', target: 'Capitol', label: 'New' }]);
+  const pending = engine.annotate([
+    { type: 'area', target: 'Capitol', label: 'New' },
+  ]);
   await flushMicrotasks();
   const task = h.pending.at(-1);
   const remove = h.renderer.remove;
@@ -921,10 +987,16 @@ test('identical refresh revokes an older building replacement even if cancellati
     if (anno === task.anno && fail) throw new Error('cancel cleanup failed');
     remove(anno);
   };
-  const identical = await engine.annotate([{ type: 'area', target: 'Capitol', label: 'Old' }]);
+  const identical = await engine.annotate([
+    { type: 'area', target: 'Capitol', label: 'Old' },
+  ]);
   assert.equal(identical.results[0].id, old.id);
   assert.equal(identical.results[0].cleanupPending, true);
-  assert.equal(task.options.isCurrent(), false, 'newest identical ask revokes install authority immediately');
+  assert.equal(
+    task.options.isCurrent(),
+    false,
+    'newest identical ask revokes install authority immediately',
+  );
   task.finish();
   assert.equal((await pending).failed, 1);
   assert.equal(engine.list()[0], old);
@@ -938,10 +1010,16 @@ test('successful replacement survives failed old-route retirement and keeps clea
   installAnimationFrameStubs(t);
   const h = controlledBuildingRenderer();
   const engine = createAnnotationEngine({
-    viewer: {}, renderer: h.renderer, resolveTarget: async () => ({ ...BUILDING_FP }),
+    viewer: {},
+    renderer: h.renderer,
+    resolveTarget: async () => ({ ...BUILDING_FP }),
   });
-  const initial = engine.annotate([{ type: 'area', target: 'Capitol', label: 'Old' }]);
-  await flushMicrotasks(); h.pending[0].finish(); await initial;
+  const initial = engine.annotate([
+    { type: 'area', target: 'Capitol', label: 'Old' },
+  ]);
+  await flushMicrotasks();
+  h.pending[0].finish();
+  await initial;
   const old = engine.list()[0];
   const remove = h.renderer.remove;
   const removals = [];
@@ -951,15 +1029,25 @@ test('successful replacement survives failed old-route retirement and keeps clea
     if (anno === old && fail) throw new Error('retirement failed');
     remove(anno);
   };
-  const refresh = engine.annotate([{ type: 'area', target: 'Capitol', label: 'New' }]);
-  await flushMicrotasks(); h.pending.at(-1).finish();
+  const refresh = engine.annotate([
+    { type: 'area', target: 'Capitol', label: 'New' },
+  ]);
+  await flushMicrotasks();
+  h.pending.at(-1).finish();
   const completed = await refresh;
   const current = engine.list()[0];
   assert.equal(completed.drawn, 1);
   assert.equal(completed.results[0].cleanupPending, true);
   assert.equal(current.label, 'New');
-  assert.ok(h.live.has(current.id), 'valid installed replacement is not rolled back by old teardown failure');
-  assert.equal(h.pending.filter((task) => task.options.isCurrent()).length, 0, 'no install is left pending');
+  assert.ok(
+    h.live.has(current.id),
+    'valid installed replacement is not rolled back by old teardown failure',
+  );
+  assert.equal(
+    h.pending.filter((task) => task.options.isCurrent()).length,
+    0,
+    'no install is left pending',
+  );
   fail = false;
   const attempts = removals.filter((anno) => anno === old).length;
   engine.clear();
@@ -974,20 +1062,32 @@ test('successful replacement survives failed old-route retirement and keeps clea
 test('pending fresh predecessor failure cannot erase a newer building intent', async (t) => {
   installAnimationFrameStubs(t);
   const frames = [];
-  globalThis.requestAnimationFrame = (callback) => { frames.push(callback); return frames.length; };
+  globalThis.requestAnimationFrame = (callback) => {
+    frames.push(callback);
+    return frames.length;
+  };
   const h = controlledBuildingRenderer();
   const engine = createAnnotationEngine({
-    viewer: {}, renderer: h.renderer, resolveTarget: async () => ({ ...BUILDING_FP }),
+    viewer: {},
+    renderer: h.renderer,
+    resolveTarget: async () => ({ ...BUILDING_FP }),
   });
-  const first = engine.annotate([{ type: 'area', target: 'Capitol', label: 'First' }]);
+  const first = engine.annotate([
+    { type: 'area', target: 'Capitol', label: 'First' },
+  ]);
   await flushMicrotasks();
   const predecessor = h.pending[0];
-  assert.ok(frames.length > 0, 'fresh pending point starts its existing fade tick before batch settlement');
+  assert.ok(
+    frames.length > 0,
+    'fresh pending point starts its existing fade tick before batch settlement',
+  );
   const remove = h.renderer.remove;
   h.renderer.remove = (anno) => {
     if (anno !== predecessor.anno) remove(anno);
   };
-  const second = engine.annotate([{ type: 'area', target: 'Capitol', label: 'Second' }]);
+  const second = engine.annotate([
+    { type: 'area', target: 'Capitol', label: 'Second' },
+  ]);
   await flushMicrotasks();
   const successor = h.pending.at(-1);
   assert.notEqual(successor.anno, predecessor.anno);
@@ -1006,7 +1106,9 @@ test('duplicate pending building results reflect final failure rather than a dea
   installAnimationFrameStubs(t);
   const h = controlledBuildingRenderer();
   const engine = createAnnotationEngine({
-    viewer: {}, renderer: h.renderer, resolveTarget: async () => ({ ...BUILDING_FP }),
+    viewer: {},
+    renderer: h.renderer,
+    resolveTarget: async () => ({ ...BUILDING_FP }),
   });
   const spec = { type: 'area', target: 'Capitol', label: 'Same' };
   const batch = engine.annotate([spec, spec]);
@@ -1444,16 +1546,172 @@ test('only an explicit navigation request permits resolving distant annotation t
   engine.destroy();
 });
 
+// A resolver that refuses far matches near the view, reporting them as the
+// real one does, and resolves them when asked with allowDistant.
+function farPlacesResolver(places, received) {
+  return async ({ target, allowDistant, onFarMatch }) => {
+    received.push([target, allowDistant]);
+    const place = places[target];
+    if (!place) return null;
+    if (allowDistant) return { ...place.at, source: 'geocode' };
+    onFarMatch?.({ name: place.name, distanceKm: place.distanceKm });
+    return null;
+  };
+}
+
+const CAPITOL = {
+  'the Capitol': {
+    at: { lon: -77.009, lat: 38.8899, height: 0 },
+    name: 'United States Capitol, Washington, DC, United States',
+    distanceKm: 2101,
+  },
+};
+
+test('"mark the Capitol" over Austin reports the far match without placing it', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = throwingRendererHarness();
+  renderer.destroy = () => {};
+  const received = [];
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer,
+    resolveTarget: farPlacesResolver(CAPITOL, received),
+  });
+  const result = await engine.annotate([{ type: 'pin', target: 'the Capitol' }]);
+  assert.equal(result.ok, false);
+  assert.equal(result.drawn, 0);
+  assert.equal(engine.count(), 0);
+  assert.deepEqual(received, [['the Capitol', false]]);
+  assert.deepEqual(result.results[0].farMatches, [
+    {
+      target: 'the Capitol',
+      name: 'United States Capitol, Washington, DC, United States',
+      distanceKm: 2101,
+    },
+  ]);
+
+  received.length = 0;
+  const placed = await engine.annotate([{ type: 'pin', target: 'the Capitol' }], {
+    flyTo: true,
+  });
+  assert.equal(placed.drawn, 1);
+  assert.equal(placed.results[0].farMatches, undefined);
+  assert.deepEqual(received, [['the Capitol', true]]);
+  engine.destroy();
+});
+
+test('an arrow between two far named places reports both, and asked with flyTo places both ends', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = throwingRendererHarness();
+  renderer.destroy = () => {};
+  const received = [];
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer,
+    resolveTarget: farPlacesResolver(
+      {
+        'Eiffel Tower': {
+          at: { lon: 2.2945, lat: 48.8584, height: 0 },
+          name: 'Eiffel Tower, Paris, France',
+          distanceKm: 8170,
+        },
+        'Louvre Museum': {
+          at: { lon: 2.3376, lat: 48.8606, height: 0 },
+          name: 'Louvre Museum, Paris, France',
+          distanceKm: 8172,
+        },
+      },
+      received,
+    ),
+  });
+  const arrow = {
+    type: 'arrow',
+    target: 'Eiffel Tower',
+    toTarget: 'Louvre Museum',
+    label: 'Distance',
+  };
+  const refused = await engine.annotate([arrow]);
+  assert.equal(refused.drawn, 0);
+  assert.deepEqual(
+    refused.results[0].farMatches.map((match) => match.target),
+    ['Eiffel Tower', 'Louvre Museum'],
+  );
+
+  received.length = 0;
+  const result = await engine.annotate([arrow], { flyTo: true });
+  assert.equal(result.ok, true);
+  assert.equal(result.drawn, 1);
+  const [drawn] = result.results;
+  assert.ok(
+    drawn.distanceM > 3000 && drawn.distanceM < 3400,
+    `measured ${drawn.distanceM} m`,
+  );
+  assert.match(drawn.label, /^Distance — 3\.\d km$/);
+  assert.deepEqual(received, [
+    ['Eiffel Tower', true],
+    ['Louvre Museum', true],
+  ]);
+  engine.destroy();
+});
+
+test('a far match never joins marks that resolved near the view', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = throwingRendererHarness();
+  renderer.destroy = () => {};
+  const received = [];
+  const far = farPlacesResolver(CAPITOL, received);
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer,
+    resolveTarget: async (options) =>
+      options.target === 'Zilker Park'
+        ? (received.push([options.target, options.allowDistant]),
+          { ...FIXED_POINT, source: 'geocode' })
+        : far(options),
+  });
+  const result = await engine.annotate([
+    { type: 'pin', target: 'Zilker Park' },
+    { type: 'pin', target: 'the Capitol' },
+  ]);
+  assert.equal(result.drawn, 1);
+  assert.equal(result.failed, 1);
+  assert.equal(result.results[1].farMatches[0].distanceKm, 2101);
+  assert.deepEqual(received, [
+    ['Zilker Park', false],
+    ['the Capitol', false],
+  ]);
+  engine.destroy();
+});
 
 test('recaption keeps borrowed geometry rather than its new anchor', async (t) => {
   installAnimationFrameStubs(t);
   const { renderer } = fakeRenderer();
   let first = true;
-  const ring = [[-99,31],[-98.99,31],[-98.99,31.01],[-99,31]];
-  const engine = createAnnotationEngine({ viewer: {}, renderer,
+  const ring = [
+    [-99, 31],
+    [-98.99, 31],
+    [-98.99, 31.01],
+    [-99, 31],
+  ];
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer,
     resolveTarget: async () => {
-      if (first) { first = false; return { ...FIXED_POINT, ring, footprintKind: 'area' }; }
-      return { ...FIXED_POINT, source: 'osm-local', resolveOutline: async () => null };
+      if (first) {
+        first = false;
+        return { ...FIXED_POINT, ring, footprintKind: 'area' };
+      }
+      return {
+        ...FIXED_POINT,
+        source: 'osm-local',
+        resolveOutline: async () => null,
+      };
     },
   });
   await engine.annotate([{ type: 'area', target: 'Library', label: 'Old' }]);
@@ -1472,22 +1730,51 @@ test('hand-drawn marks: one mark can be hidden, renamed, recoloured, framed and 
   const { renderer, calls } = fakeRenderer();
   const flights = [];
   const engine = createAnnotationEngine({
-    viewer: bindFakeCesiumCamera({ camera: { heading: 0, flyToBoundingSphere: (sphere) => flights.push(sphere) } }),
+    viewer: bindFakeCesiumCamera({
+      camera: {
+        heading: 0,
+        flyToBoundingSphere: (sphere) => flights.push(sphere),
+      },
+    }),
     renderer,
   });
   let changes = 0;
-  const unsubscribe = engine.onChange(() => { changes += 1; });
+  const unsubscribe = engine.onChange(() => {
+    changes += 1;
+  });
 
-  const drawn = await engine.annotate([
-    { type: 'route', manual: true, path: [[-97.75, 30.26], [-97.73, 30.27]], label: '' },
-    { type: 'pin', manual: true, latitude: 30.27, longitude: -97.74, label: 'Camp', color: 'amber' },
-  ], { persist: true });
+  const drawn = await engine.annotate(
+    [
+      {
+        type: 'route',
+        manual: true,
+        path: [
+          [-97.75, 30.26],
+          [-97.73, 30.27],
+        ],
+        label: '',
+      },
+      {
+        type: 'pin',
+        manual: true,
+        latitude: 30.27,
+        longitude: -97.74,
+        label: 'Camp',
+        color: 'amber',
+      },
+    ],
+    { persist: true },
+  );
   assert.equal(drawn.drawn, 2);
   assert.equal(changes, 1, 'one annotate, one change');
   const [line, pin] = engine.list();
   assert.equal(line.manual, true);
   assert.equal(line.name, null);
-  assert.match(line.label, /km|m$/, 'an unnamed line is labelled by its length');
+  assert.match(
+    line.label,
+    /km|m$/,
+    'an unnamed line is labelled by its length',
+  );
   assert.equal(pin.name, 'Camp');
 
   assert.equal(engine.setHidden(pin.id, true), true);
@@ -1495,7 +1782,10 @@ test('hand-drawn marks: one mark can be hidden, renamed, recoloured, framed and 
   assert.equal(changes, 2);
 
   const addsBefore = calls.add;
-  assert.equal(engine.restyle(line.id, { name: 'Ridge walk', color: 'green' }), true);
+  assert.equal(
+    engine.restyle(line.id, { name: 'Ridge walk', color: 'green' }),
+    true,
+  );
   assert.equal(line.name, 'Ridge walk');
   assert.match(line.label, /^Ridge walk — /, 'a renamed line keeps its length');
   assert.equal(line.color, 'green');
@@ -1508,14 +1798,20 @@ test('hand-drawn marks: one mark can be hidden, renamed, recoloured, framed and 
   assert.equal(engine.frame('anno-missing'), false);
 
   assert.equal(engine.remove(pin.id), true);
-  assert.deepEqual(engine.list().map(({ id }) => id), [line.id]);
+  assert.deepEqual(
+    engine.list().map(({ id }) => id),
+    [line.id],
+  );
   assert.equal(engine.remove(pin.id), false);
 
   engine.clear();
   assert.equal(engine.list().length, 0);
   const seen = changes;
   unsubscribe();
-  await engine.annotate([{ type: 'pin', manual: true, latitude: 1, longitude: 1 }], { persist: true });
+  await engine.annotate(
+    [{ type: 'pin', manual: true, latitude: 1, longitude: 1 }],
+    { persist: true },
+  );
   assert.equal(changes, seen, 'an unsubscribed listener hears nothing');
 });
 
@@ -1696,7 +1992,9 @@ test('hand-drawn marks: only a manual mark can be restyled', async (t) => {
     renderer,
     resolveTarget: async () => ({ ...FIXED_POINT }),
   });
-  await engine.annotate([{ type: 'point', target: 'Texas Capitol', label: 'Capitol' }]);
+  await engine.annotate([
+    { type: 'point', target: 'Texas Capitol', label: 'Capitol' },
+  ]);
   const [voiceMark] = engine.list();
   assert.equal(voiceMark.manual, false);
   assert.equal(engine.restyle(voiceMark.id, { name: 'Renamed' }), false);
@@ -1706,12 +2004,27 @@ test('hand-drawn marks: only a manual mark can be restyled', async (t) => {
 test('a drawn line that rounds up to the next unit is labelled in it, not as 1000 m or 10.0 km', async (t) => {
   installAnimationFrameStubs(t);
   const labels = [];
-  const renderer = { add(anno) { labels.push(anno.label); }, update() {}, remove() {}, sync() {}, destroy() {} };
+  const renderer = {
+    add(anno) {
+      labels.push(anno.label);
+    },
+    update() {},
+    remove() {},
+    sync() {},
+    destroy() {},
+  };
   const engine = createAnnotationEngine({ viewer: {}, renderer });
   const metresPerDegree = (6371.0088 * 1000 * Math.PI) / 180;
   for (const metres of [994, 996, 9940, 9960]) {
     await engine.annotate([
-      { type: 'route', manual: true, path: [[0, 0], [0, metres / metresPerDegree]] },
+      {
+        type: 'route',
+        manual: true,
+        path: [
+          [0, 0],
+          [0, metres / metresPerDegree],
+        ],
+      },
     ]);
   }
   assert.deepEqual(labels, ['990 m', '1.0 km', '9.9 km', '10 km']);
@@ -1724,7 +2037,14 @@ test('hand-drawn marks: two unnamed pins close together are two pins, whatever t
   t.after(() => _resetRenderGovernorForTest());
   const { renderer } = fakeRenderer();
   const engine = createAnnotationEngine({ viewer: {}, renderer });
-  const pin = (lon, color) => ({ type: 'pin', manual: true, latitude: 30.27, longitude: lon, label: '', color });
+  const pin = (lon, color) => ({
+    type: 'pin',
+    manual: true,
+    latitude: 30.27,
+    longitude: lon,
+    label: '',
+    color,
+  });
   await engine.annotate([pin(-97.74, 'primary')], { persist: true });
   await engine.annotate([pin(-97.7402, 'primary')], { persist: true });
   await engine.annotate([pin(-97.7404, 'red')], { persist: true });
@@ -1740,9 +2060,20 @@ test('hand-drawn marks: hiding a mark before its first frame takes it off at onc
   _resetRenderGovernorForTest();
   t.after(() => _resetRenderGovernorForTest());
   let syncs = 0;
-  const renderer = { add() {}, update() {}, remove() {}, sync() { syncs += 1; }, destroy() {} };
+  const renderer = {
+    add() {},
+    update() {},
+    remove() {},
+    sync() {
+      syncs += 1;
+    },
+    destroy() {},
+  };
   const engine = createAnnotationEngine({ viewer: {}, renderer });
-  await engine.annotate([{ type: 'pin', manual: true, latitude: 1, longitude: 1 }], { persist: true });
+  await engine.annotate(
+    [{ type: 'pin', manual: true, latitude: 1, longitude: 1 }],
+    { persist: true },
+  );
   const [mark] = engine.list();
   const before = syncs;
   engine.setHidden(mark.id, true);
@@ -1758,15 +2089,24 @@ test('hand-drawn marks: with every mark hidden the scene idles, and showing one 
   _resetRenderGovernorForTest();
   t.after(() => _resetRenderGovernorForTest());
   let renders = 0;
-  installRenderGovernor(framePortFor({ requestRenderMode: true, requestRender: () => (renders += 1) }));
+  installRenderGovernor(
+    framePortFor({
+      requestRenderMode: true,
+      requestRender: () => (renders += 1),
+    }),
+  );
   const { renderer } = fakeRenderer();
   const engine = createAnnotationEngine({ viewer: {}, renderer });
-  await engine.annotate([
-    { type: 'pin', manual: true, latitude: 1, longitude: 1 },
-    { type: 'pin', manual: true, latitude: 2, longitude: 2 },
-  ], { persist: true });
+  await engine.annotate(
+    [
+      { type: 'pin', manual: true, latitude: 1, longitude: 1 },
+      { type: 'pin', manual: true, latitude: 2, longitude: 2 },
+    ],
+    { persist: true },
+  );
   const [first, second] = engine.list();
-  const held = () => getRenderGovernorDiagnostics().holds.includes('annotations');
+  const held = () =>
+    getRenderGovernorDiagnostics().holds.includes('annotations');
   assert.ok(held(), 'visible marks keep the scene drawing');
   engine.setHidden(first.id, true);
   assert.ok(held(), 'one visible mark is enough');
@@ -1786,13 +2126,19 @@ test('hand-drawn marks: a restyle the renderer cannot draw takes the mark off an
   let syncs = 0;
   renderer.sync = () => (syncs += 1);
   const engine = createAnnotationEngine({ viewer: {}, renderer });
-  await engine.annotate([{ type: 'pin', manual: true, latitude: 1, longitude: 1 }], { persist: true });
+  await engine.annotate(
+    [{ type: 'pin', manual: true, latitude: 1, longitude: 1 }],
+    { persist: true },
+  );
   const [mark] = engine.list();
   let changes = 0;
   engine.onChange(() => (changes += 1));
   const before = syncs;
   failAddOnce();
-  assert.throws(() => engine.restyle(mark.id, { color: 'red' }), /WebGL context lost/);
+  assert.throws(
+    () => engine.restyle(mark.id, { color: 'red' }),
+    /WebGL context lost/,
+  );
   assert.equal(engine.list().length, 0, 'no ghost row is left behind');
   assert.equal(changes, 1, 'the list hears about it');
   assert.ok(syncs > before, 'and the renderer is told');
@@ -1813,7 +2159,10 @@ test('hand-drawn marks: a mark shown again right after it was drawn appears at o
   const tick = () => queued.splice(0).forEach((callback) => callback());
   const { renderer } = fakeRenderer();
   const engine = createAnnotationEngine({ viewer: {}, renderer });
-  await engine.annotate([{ type: 'pin', manual: true, latitude: 1, longitude: 1 }], { persist: true });
+  await engine.annotate(
+    [{ type: 'pin', manual: true, latitude: 1, longitude: 1 }],
+    { persist: true },
+  );
   const [mark] = engine.list();
   engine.setHidden(mark.id, true);
   tick();
@@ -1833,13 +2182,29 @@ test('removing one mark whose cleanup fails keeps it addressable for a retry', a
     calls.remove += 1;
     if (failRemove) throw new Error('renderer remove failed');
   };
-  const engine = createAnnotationEngine({ viewer: { camera: { heading: 0 } }, renderer });
-  await engine.annotate([
-    { type: 'pin', manual: true, latitude: 30.27, longitude: -97.74, label: 'Camp' },
-  ], { persist: true });
+  const engine = createAnnotationEngine({
+    viewer: { camera: { heading: 0 } },
+    renderer,
+  });
+  await engine.annotate(
+    [
+      {
+        type: 'pin',
+        manual: true,
+        latitude: 30.27,
+        longitude: -97.74,
+        label: 'Camp',
+      },
+    ],
+    { persist: true },
+  );
   const [pin] = engine.list();
   assert.throws(() => engine.remove(pin.id), /renderer remove failed/);
-  assert.deepEqual(engine.list().map(({ id }) => id), [pin.id], 'the mark is not orphaned');
+  assert.deepEqual(
+    engine.list().map(({ id }) => id),
+    [pin.id],
+    'the mark is not orphaned',
+  );
   assert.equal(pin.cleanupPending, true);
   failRemove = false;
   assert.equal(engine.remove(pin.id), true);
@@ -1866,7 +2231,10 @@ test('a building install in the batch does not re-judge marks that never install
   await flushMicrotasks();
   h.pending[0].finish();
   const completed = await batch;
-  assert.deepEqual(completed.results.map((result) => result.ok), [true, true, true]);
+  assert.deepEqual(
+    completed.results.map((result) => result.ok),
+    [true, true, true],
+  );
   assert.equal(completed.drawn, 3);
 });
 
@@ -1874,9 +2242,13 @@ test('plain recaption keeps the old mark addressable when its removal throws', a
   installAnimationFrameStubs(t);
   const { renderer } = fakeRenderer();
   const engine = createAnnotationEngine({
-    viewer: {}, renderer, resolveTarget: async () => ({ ...FIXED_POINT }),
+    viewer: {},
+    renderer,
+    resolveTarget: async () => ({ ...FIXED_POINT }),
   });
-  await engine.annotate([{ type: 'point', target: 'Capitol', label: 'Capitol' }]);
+  await engine.annotate([
+    { type: 'point', target: 'Capitol', label: 'Capitol' },
+  ]);
   const old = engine.list()[0];
   const removals = [];
   let fail = true;
@@ -1888,7 +2260,11 @@ test('plain recaption keeps the old mark addressable when its removal throws', a
     { type: 'point', target: 'Capitol', label: 'Capitol', color: 'amber' },
   ]);
   assert.equal(swap.drawn, 0);
-  assert.deepEqual(engine.list().map((anno) => anno.id), [old.id], 'failed cleanup remains reachable');
+  assert.deepEqual(
+    engine.list().map((anno) => anno.id),
+    [old.id],
+    'failed cleanup remains reachable',
+  );
   assert.equal(engine.list()[0].cleanupPending, true);
   fail = false;
   const attempts = removals.filter((id) => id === old.id).length;
@@ -1914,13 +2290,30 @@ test('camera assist frames marks out of view and leaves visible ones alone', asy
       new Cesium.Cartesian3(),
     );
     const right = Cesium.Cartesian3.normalize(
-      Cesium.Cartesian3.cross(direction, Cesium.Cartesian3.UNIT_Z, new Cesium.Cartesian3()),
+      Cesium.Cartesian3.cross(
+        direction,
+        Cesium.Cartesian3.UNIT_Z,
+        new Cesium.Cartesian3(),
+      ),
       new Cesium.Cartesian3(),
     );
-    const up = Cesium.Cartesian3.cross(right, direction, new Cesium.Cartesian3());
-    const view = Cesium.Matrix4.computeView(position, direction, up, right, new Cesium.Matrix4());
+    const up = Cesium.Cartesian3.cross(
+      right,
+      direction,
+      new Cesium.Cartesian3(),
+    );
+    const view = Cesium.Matrix4.computeView(
+      position,
+      direction,
+      up,
+      right,
+      new Cesium.Matrix4(),
+    );
     const frustum = new Cesium.PerspectiveFrustum({
-      fov: Cesium.Math.toRadians(60), aspectRatio: 16 / 9, near: 1, far: 5e7,
+      fov: Cesium.Math.toRadians(60),
+      aspectRatio: 16 / 9,
+      near: 1,
+      far: 5e7,
     });
     const flights = [];
     const viewer = {};
@@ -1932,7 +2325,9 @@ test('camera assist frames marks out of view and leaves visible ones alone', asy
           if (broken) throw new Error('no camera');
           return {
             view: Float64Array.from(Cesium.Matrix4.toArray(view)),
-            projection: Float64Array.from(Cesium.Matrix4.toArray(frustum.projectionMatrix)),
+            projection: Float64Array.from(
+              Cesium.Matrix4.toArray(frustum.projectionMatrix),
+            ),
           };
         },
         flyTo: (...args) => flights.push(['flyTo', ...args]),
@@ -1943,8 +2338,14 @@ test('camera assist frames marks out of view and leaves visible ones alone', asy
     return { viewer, flights };
   };
   const pinAt = async (viewer, lon, lat) => {
-    const engine = createAnnotationEngine({ viewer, renderer: fakeRenderer().renderer });
-    await engine.annotate([{ type: 'pin', manual: true, latitude: lat, longitude: lon }], { persist: true, flyTo: false });
+    const engine = createAnnotationEngine({
+      viewer,
+      renderer: fakeRenderer().renderer,
+    });
+    await engine.annotate(
+      [{ type: 'pin', manual: true, latitude: lat, longitude: lon }],
+      { persist: true, flyTo: false },
+    );
   };
 
   const inView = viewerOver(-97.74, 30.27, 9000);
@@ -1961,5 +2362,69 @@ test('camera assist frames marks out of view and leaves visible ones alone', asy
 
   const broken = viewerOver(-97.74, 30.27, 9000, { broken: true });
   await pinAt(broken.viewer, -97.5, 30.6);
-  assert.equal(broken.flights.length, 0, 'a camera that cannot answer moves nothing');
+  assert.equal(
+    broken.flights.length,
+    0,
+    'a camera that cannot answer moves nothing',
+  );
+});
+
+// The schema offers an arrow's ends as `points`, as a route's are; an arrow given
+// that way is drawn from those points, and a missing end is named by its place.
+test('an arrow takes its ends from points when target and toTarget are absent', async (t) => {
+  installAnimationFrameStubs(t);
+  const { renderer } = fakeRenderer();
+  const asked = [];
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer,
+    resolveTarget: async (request) => {
+      asked.push(request);
+      if (request.target === 'Nowhere') return null;
+      return {
+        ...FIXED_POINT,
+        lon: request.longitude ?? FIXED_POINT.lon,
+        lat: request.latitude ?? FIXED_POINT.lat,
+      };
+    },
+  });
+  const drawn = await engine.annotate([
+    {
+      type: 'arrow',
+      points: [
+        {
+          target: 'Golden Gate Bridge',
+          latitude: 37.829,
+          longitude: -122.4796,
+        },
+        {
+          target: 'Stanford University',
+          latitude: 37.4313,
+          longitude: -122.1694,
+        },
+      ],
+    },
+  ]);
+  assert.equal(drawn.drawn, 1);
+  assert.deepEqual(
+    asked.map(({ target, latitude, longitude }) => [
+      target,
+      latitude,
+      longitude,
+    ]),
+    [
+      ['Golden Gate Bridge', 37.829, -122.4796],
+      ['Stanford University', 37.4313, -122.1694],
+    ],
+  );
+
+  const missing = await engine.annotate([
+    {
+      type: 'arrow',
+      points: [{ target: 'Golden Gate Bridge' }, { target: 'Nowhere' }],
+    },
+  ]);
+  assert.equal(missing.drawn, 0);
+  assert.deepEqual(missing.results[0].failedTargets, ['Nowhere']);
+  engine.clear();
 });

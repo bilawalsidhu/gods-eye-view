@@ -26,6 +26,22 @@ function listedIds(list) {
 }
 const EMPTY_IDS = new Set();
 
+/**
+ * A fix a feed that judges positions itself holds back, `{lat, lon, atMs,
+ * sinceMs}` (reported at `atMs`, unix ms, held since `sinceMs`), or null when
+ * the hint is not one: neither time may be after the snapshot's (`snapshotMs`),
+ * and a snapshot of unknown time takes no hint.
+ */
+function feedHeldFix(hint, snapshotMs) {
+  const lat = finite(hint?.lat),
+    lon = finite(hint?.lon),
+    atMs = finite(hint?.atMs);
+  if (!coordinates(lat, lon) || atMs == null || snapshotMs == null) return null;
+  const sinceMs = finite(hint.sinceMs) ?? atMs;
+  if (atMs > snapshotMs || sinceMs > snapshotMs) return null;
+  return { lat, lon, atMs, sinceMs };
+}
+
 /** Normalize the OpenSky state-vector route, including its regional fallback. */
 export function normalizeOpenSkyAircraft(row) {
   const id = positionedOpenSkyAircraftId(row);
@@ -138,6 +154,21 @@ export function openSkySnapshot(
       // Nor what emits it; a feed names the ground transmitters it hears.
       if (record && listedIds(payload?.transmitterByIcao).has(record.id))
         record.transmitter = true;
+      // A feed that judges positions itself names the fix it holds back (the
+      // vector is its accepted position) and the jumps it confirmed.
+      const holds = payload?.heldByIcao;
+      const held =
+        record && holds && typeof holds === 'object'
+          ? feedHeldFix(
+              Object.hasOwn(holds, record.id)
+                ? holds[record.id]
+                : holds[record.id.toUpperCase()],
+              epoch(payload?.time, 1000),
+            )
+          : null;
+      if (held) record.feedHeld = held;
+      else if (record && listedIds(payload?.jumpedByIcao).has(record.id))
+        record.feedJumped = true;
       return record;
     },
     'OpenSky',
@@ -185,6 +216,11 @@ export function readsbSnapshot(
       const record = normalizeReadsbAircraft(row, observedAtMs);
       // A row whose position the feed estimated rather than received.
       if (record && row.estimated === true) record.estimated = true;
+      // A feed that judges positions itself: the fix it holds back (the row
+      // is its accepted position), or a jump it confirmed.
+      const held = record ? feedHeldFix(row.held, observedAtMs) : null;
+      if (held) record.feedHeld = held;
+      else if (record && row.jumped === true) record.feedJumped = true;
       return record;
     },
     'adsb.lol',

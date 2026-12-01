@@ -1,6 +1,4 @@
-// A source module (no browser globals, see check:boundaries), so no i18n
-// import: failures stay English here and the layer translates them on show.
-const msg = (text) => text;
+import { msg } from '../../i18n/marker.js';
 
 /** Build the existing route-proxy query from geographic endpoints. */
 export function directionsRequestUrl(mode, a, b) {
@@ -8,16 +6,14 @@ export function directionsRequestUrl(mode, a, b) {
   return `/api/route?profile=${encodeURIComponent(mode)}&coords=${encodeURIComponent(coords)}&steps=1`;
 }
 
-/** Acquire route records using caller-owned transport and an optional endpoint. */
+/** Acquire route records using caller-owned transport. */
 export function createDirectionsSource({
   fetchImpl = (...args) => globalThis.fetch(...args),
-  endpoint = '/api/route',
 } = {}) {
   return {
     async getRoute({ mode, a, b }, { signal } = {}) {
       signal?.throwIfAborted();
-      const query = directionsRequestUrl(mode, a, b).split('?')[1];
-      const response = await fetchImpl(`${endpoint}?${query}`, {
+      const response = await fetchImpl(directionsRequestUrl(mode, a, b), {
         signal,
         headers: { Accept: 'application/json' },
       });

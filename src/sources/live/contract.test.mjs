@@ -4,6 +4,7 @@ import {
   createFlightSource,
   createMilitarySource,
   createVesselSource,
+  normalizeOpenSkyAircraft,
   normalizeReadsbAircraft,
   normalizeVesselObservation,
   openSkySnapshot,
@@ -11,6 +12,7 @@ import {
   readSnapshotTimeline,
   vesselSnapshot,
 } from './index.js';
+import { KNOT_MPS } from '../../data/units.js';
 
 const now = 1800000000000;
 const aircraft = [
@@ -75,6 +77,8 @@ test('position-less OpenSky rows are seen, not missing; malformed rows stay inco
   const unpositioned = ['DEF456', ...aircraft.slice(1)];
   unpositioned[5] = null;
   unpositioned[6] = null;
+  assert.equal(normalizeOpenSkyAircraft(aircraft)?.id, 'abc123');
+  assert.equal(normalizeOpenSkyAircraft(unpositioned), null);
   const snapshot = openSkySnapshot({ states: [aircraft, unpositioned] });
   assert.equal(snapshot.records.length, 1);
   assert.equal(snapshot.complete, true);
@@ -217,7 +221,7 @@ test('vessel identity, opaque reference and heading/course remain distinct, unkn
   assert.equal(row.reference, 'opaque-reference');
   assert.equal(row.headingDeg, 45);
   assert.equal(row.courseDeg, 60);
-  assert.equal(row.speedMps, 10 * 0.514444);
+  assert.equal(row.speedMps, 10 * KNOT_MPS);
   assert.equal(row.altitudeDatum, 'sea-surface');
   assert.equal(row.observedAtMs, now);
   assert.equal('extra' in row, false);

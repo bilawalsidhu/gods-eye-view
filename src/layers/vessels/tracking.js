@@ -78,13 +78,7 @@ function recordFixMs(record) {
   return Number.isFinite(record?.receivedAtMs) ? record.receivedAtMs : NaN;
 }
 
-export function createTracking({
-  vesselState,
-  services,
-  parts: components,
-  layer,
-  options,
-}) {
+export function createTracking({ vesselState, services, parts: components }) {
   const { state } = vesselState;
   const { geoidHeight } = services.geoid;
   const { createTrail } = services.trails;
@@ -483,7 +477,6 @@ export function createTracking({
   function startSelectedVesselTrail(record) {
     state.trailAbort?.abort();
     state.trailAbort = new AbortController();
-    state.trailBackfillToken += 1;
     state.trailId = record.id;
     state.trailPositions = [];
     state.trailTimes = [];
@@ -505,7 +498,7 @@ export function createTracking({
     drawTrailBody();
     // A station has no trail: its track is not asked for.
     if (components.rendering.isGroundStation?.(record)) return;
-    backfillVesselTrail(record.id, state.trailBackfillToken, record.reference);
+    backfillVesselTrail(record.id, record.reference);
   }
 
   /**
@@ -521,12 +514,9 @@ export function createTracking({
     }
     state.trailAbort?.abort();
     state.trailAbort = new AbortController();
-    state.trailBackfillToken += 1;
     drawSelectedVesselTrail();
     if (components.rendering.isGroundStation?.(record)) return;
-    backfillVesselTrail(record.id, state.trailBackfillToken, record.reference, {
-      replace: true,
-    });
+    backfillVesselTrail(record.id, record.reference, { replace: true });
   }
 
   /** The world time the selected vessel is drawn at; Infinity live, where
@@ -586,18 +576,16 @@ export function createTracking({
 
   /**
    * Fire-and-forget backfill from the server-side per-vessel ring buffer
-   * (PRD F3 — "recent path" since server boot, not voyage history). Older
+   * (the recent path since server boot, not voyage history). Older
    * samples are spliced AHEAD of the live accumulation, capped at
    * TRAIL_MAX_POINTS (newest kept). Any failure (404/timeout/malformed)
    * silently keeps the live-only trail.
    * @param {string} id - Key of the selected vessel.
-   * @param {number} token - Backfill token captured at request time.
    * @returns {Promise<void>}
    */
 
   async function backfillVesselTrail(
     id,
-    token,
     reference = id,
     { replace = false } = {},
   ) {
@@ -617,13 +605,7 @@ export function createTracking({
     } catch {
       return; // silent — keep the live-accumulated trail
     }
-    if (
-      signal.aborted ||
-      owner !== state.trailAbort ||
-      !samples ||
-      token !== state.trailBackfillToken
-    )
-      return;
+    if (signal.aborted || owner !== state.trailAbort || !samples) return;
     if (state.trailId !== id) return;
     // A SAR aircraft's track holds no altitude: its past is not drawn as a
     // path along the sea, so its trail is what it reported live. A station
@@ -719,7 +701,6 @@ export function createTracking({
     water.drop('trail');
     state.trailAbort?.abort();
     state.trailAbort = null;
-    state.trailBackfillToken += 1;
     state.trailId = null;
     state.trailPositions = [];
     state.trailTimes = [];
@@ -752,7 +733,6 @@ export function createTracking({
     startSelectedVesselTrail,
     retimeSelectedVesselTrail,
     drawSelectedVesselTrail,
-    backfillVesselTrail,
     appendSelectedVesselTrailFix,
     clearSelectedVesselTrail,
     destroySelectedVesselTrail,

@@ -15,7 +15,11 @@ import {
   fleetModelTilt,
 } from './fleetModelDraw.js';
 import { AIRCRAFT_ENVIRONMENT_MAP_OPTIONS } from './aircraftModelLighting.js';
-import { fleetModelSet, fleetPartTable } from './fleetModels.js';
+import {
+  fleetModelDiameterM,
+  fleetModelSet,
+  fleetPartTable,
+} from './fleetModels.js';
 import { findCamera, findDraw, rendererOf } from '../render/rendererOf.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import {
@@ -595,7 +599,7 @@ export function createFleetModelLayer({
       symPx: symPxAt(item, d),
       truePx,
       trueSizeM: item.trueSizeM,
-      modelDiameterM: 2 * item.spec.nativeRadiusM * (item.spec.scale || 1),
+      modelDiameterM: fleetModelDiameterM(item.spec),
     });
     return quantizeMinPx(cssPx * pixelRatio);
   }

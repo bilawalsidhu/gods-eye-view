@@ -10,7 +10,10 @@
  *
  * @module cockpitSwath
  */
-import { ORBITAL_EARTH_RADIUS_M, destinationPoint } from './cockpitOrbital.js';
+import {
+  ORBITAL_EARTH_RADIUS_M,
+  orbitalDestination,
+} from './cockpitOrbital.js';
 import { standardSwathKm } from './layers/satellites/sensors.js';
 
 const R = ORBITAL_EARTH_RADIUS_M;
@@ -190,7 +193,7 @@ export function trackBreaks(track, stepMs) {
 /** The point `km` to the right of `point` heading `bearingDeg` (left if negative). */
 function offset(point, bearingDeg, km) {
   if (km === 0) return { latitude: point.latitude, longitude: point.longitude };
-  const moved = destinationPoint(
+  const moved = orbitalDestination(
     point.latitude,
     point.longitude,
     bearingDeg + (km > 0 ? 90 : -90),

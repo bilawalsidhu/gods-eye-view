@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVesselLayer } from './index.js';
-import { createVesselIconBook } from './iconBook.js';
+import { createIconBook } from '../../render/motion/iconBook.js';
 import { VESSEL_CATEGORY_LABELS } from './policy.js';
 import {
   DEFAULT_VESSEL_CATEGORY_VISIBILITY,
@@ -122,11 +122,10 @@ async function setup(records = FLEET) {
     },
     services: services(),
   });
-  const icons = createVesselIconBook();
+  const icons = createIconBook();
   layer.testing._setVesselStateForTest({
     viewer: {},
     icons,
-    interactionKeyTarget: new EventTarget(),
   });
   layer.testing._setAisRuntimeForTest({
     now: () => 1000,
@@ -215,8 +214,9 @@ test('platforms follow the other chip', async () => {
   assert.equal(layer.getStats().count, 4);
   // Its card names it: its own type text, else the kind's word.
   const card = (id) =>
-    layer.buildSelectedVesselCard(layer.testing._vesselRecordForTest(id))
-      .details[0];
+    layer.testing.parts.cards.buildSelectedVesselCard(
+      layer.testing.vesselState.state.records.byId.get(id) ?? null,
+    ).details[0];
   assert.equal(card('366999020'), 'OFFSHORE PLATFORM');
   assert.equal(card('PLATFORM'), 'PLATFORM');
   // Hidden with the other chip; the cargo ship stays.
@@ -460,13 +460,16 @@ test('the category toggles travel in both share-link forms', () => {
 
 test('the card of what is not a vessel names what it is', async () => {
   const { layer } = await setup();
-  const record = (id) => layer.testing._vesselRecordForTest(id);
-  const selected = (id) => layer.buildSelectedVesselCard(record(id));
+  const record = (id) =>
+    layer.testing.vesselState.state.records.byId.get(id) ?? null;
+  const selected = (id) =>
+    layer.testing.parts.cards.buildSelectedVesselCard(record(id));
   // A station's own type, whole, and no speed or heading.
   assert.equal(selected('366999004').details[0], 'MANNED VTS');
-  assert.deepEqual(layer.buildVesselCard(record('366999004')).details, [
-    'MANNED VTS',
-  ]);
+  assert.deepEqual(
+    layer.testing.parts.cards.buildVesselCard(record('366999004')).details,
+    ['MANNED VTS'],
+  );
   assert.equal(selected('366999004').accent, AID_TO_NAVIGATION_STYLE.accent);
   // Known only by its MMSI prefix.
   assert.equal(selected('2442234').details[0], 'COAST STATION');

@@ -4,13 +4,12 @@ import { createRendering } from './rendering.js';
 import { createIcons } from './icons.js';
 import { createMotion } from './motion.js';
 import { createTracking } from './tracking.js';
-import { createController } from './controller.js';
 import { createEnrichment } from './enrichment.js';
 import { createIngestion } from './ingestion.js';
 import { createLifecycle } from './lifecycle.js';
 import { createEvidence } from './evidence.js';
 import { createTesting } from './testing.js';
-import { createQueries } from './queries.js';
+import { createQueries, flightQuery } from './queries.js';
 import { createClockFollow } from './clockFollow.js';
 import { createCategories } from './categories.js';
 import {
@@ -18,6 +17,7 @@ import {
   snapshotAnswer,
 } from '../../time/snapshotTimeline.js';
 import { worldClock } from '../../time/worldClock.js';
+
 /** Compose one civil-flight layer with application-owned scene services. */
 export function createCivilFlightLayer({
   source,
@@ -32,7 +32,6 @@ export function createCivilFlightLayer({
   parts.icons = createIcons(context);
   parts.motion = createMotion(context);
   parts.tracking = createTracking(context);
-  parts.controller = createController(context);
   parts.enrichment = createEnrichment(context);
   parts.lifecycle = createLifecycle(context);
   parts.evidence = createEvidence(context);
@@ -56,8 +55,7 @@ export function createCivilFlightLayer({
   });
   parts.ingestion = createIngestion({
     feed: flightState.feed,
-    getQuery: (viewer) =>
-      parts.controller._flightQuery(viewer || flightState._viewer),
+    getQuery: (viewer) => flightQuery(viewer || flightState._viewer),
     applySnapshot: (snapshot, viewer, options) => {
       // At another time the snapshot takes the place of every contact: how
       // each moved belongs to the time the clock left. Back at live too, but

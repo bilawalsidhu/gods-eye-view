@@ -56,8 +56,8 @@ test('a coast station on a hillside stands on the drawn ground, not at sea level
   );
   // A ship stays on the sea, whatever the ground under it.
   ground.set(54.6, 10.2, 40);
-  layer.testing._prepareVesselVisualForTest(
-    layer.testing._vesselRecordForTest('366000002'),
+  layer.testing.parts.rendering.prepareRecordVisual(
+    layer.testing.vesselState.state.records.byId.get('366000002') ?? null,
   );
   near(heightOf(icons.item('366000002').pos), VESSEL_LIFT_M, 'ship');
 });
@@ -93,7 +93,7 @@ test('a station is not drawn until its ground is known, then stands on it', asyn
   assert.ok(asks() > before, 'asked again');
   assert.equal(icons.item('002320001').show, false);
   ground.set(54.5, 10.2, 85);
-  layer.testing._runVisibilityPassForTest(true);
+  layer.testing.parts.rendering.updateVisibility(true);
   assert.equal(icons.item('002320001').show, true);
   near(
     heightOf(icons.item('002320001').pos),
@@ -313,7 +313,7 @@ test('a share link names a station whose ground is not known: it is restored onc
   assert.equal(layer.getSelectedInfo(), null);
   assert.equal(camera.followed, null);
   ground.set(54.5, 10.2, 120);
-  layer.testing._runVisibilityPassForTest(true);
+  layer.testing.parts.rendering.updateVisibility(true);
   assert.equal(layer.trackById('002320001', restore), true);
   near(heightOf(camera.followed.position()), 120 + VESSEL_LIFT_M, 'followed');
   near(heightOf(layer.getSelectedFix().position), 120 + VESSEL_LIFT_M, 'fix');
@@ -431,7 +431,6 @@ test('a refusal told after the layer is disabled is not counted', async () => {
   layer.testing._setVesselStateForTest({
     viewer,
     icons,
-    interactionKeyTarget: new EventTarget(),
   });
   for (const call of late)
     for (const point of call.points) call.onRefused?.(point);
@@ -496,20 +495,20 @@ test('a selected station whose ground is no longer known has no card, and gets i
   assert.equal(layer.selectById('002320001'), true);
   const cards = () => {
     log.entries.length = 0;
-    layer.testing._updateVesselCardsForTest([record('366000002')]);
+    layer.testing.parts.rendering.updateClusteredLabels([record('366000002')]);
     return (log.entries.at(-1) ?? []).map((entry) => entry.id);
   };
   const stationCard = (ids) => ids.some((id) => id.includes('002320001'));
   assert.ok(stationCard(cards()), 'carded on known ground');
   // Its position corrected into a cell whose ground is not known.
   await refresh([station(54.8, 600), ship(600)], 600);
-  layer.testing._runVisibilityPassForTest(true);
+  layer.testing.parts.rendering.updateVisibility(true);
   const ids = cards();
   assert.equal(stationCard(ids), false, 'no card while not drawn');
   assert.ok(ids.length > 0, 'the ship is still carded');
   assert.equal(layer.getSelectedInfo()?.id, '002320001', 'still selected');
   ground.set(54.8, 10.2, 90);
-  layer.testing._runVisibilityPassForTest(true);
+  layer.testing.parts.rendering.updateVisibility(true);
   assert.ok(stationCard(cards()), 'carded again');
 });
 
@@ -585,7 +584,7 @@ test("the follow camera holds while a followed station's ground is not known, no
   assert.equal(followedAt() ?? null, null);
   // The ground lands: it is followed at its drawn item again.
   ground.set(54.8, 10.2, 90);
-  layer.testing._runVisibilityPassForTest(true);
+  layer.testing.parts.rendering.updateVisibility(true);
   assert.ok(
     Cesium.Cartesian3.equals(followedAt(), provisional),
     'at its drawn item',
