@@ -3139,6 +3139,11 @@ async function annotateMap(annotations, args = {}, reportProgress = () => {}) {
       : undefined,
     // A failed arrow or route: no distance or travel time was measured.
     measured: unmeasured ? false : undefined,
+    // The call that places the far matches (and measures a line between them).
+    next:
+      farMatches.length && !args.flyTo
+        ? `The same annotate_map call with flyTo:true places them${unmeasured ? ' and measures the line' : ''}.`
+        : undefined,
     // A drawn route whose street routing was unavailable is a straight direct line,
     // not a real walking/driving route — flag it so the voice layer stays honest.
     routeFallback: (result.results || []).some((r) => r.ok && r.fallback),
