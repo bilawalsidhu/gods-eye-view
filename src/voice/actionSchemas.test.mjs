@@ -83,7 +83,9 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // layer's categories, airlines and types) add two tools.
     // move_camera says a globe rotation from close in zooms out first.
     // analyst_query's scope says a ship destination is not a scope (anywhere).
-    '9e3c288b8848e6f3401e3839b44eca716673cf43f9ae298d17906e5638731851',
+    // control_cockpit adds phase (landing/departing) and says entry picks an
+    // airborne aircraft itself when none is tracked.
+    'c47bfa82687af74f7a74b804181f54dfea7dd9bbb202a0945d7da40df2cb0a9f',
   );
 });
 
@@ -191,6 +193,7 @@ test('all legacy action arguments are byte-identical after removing the delibera
   const property = (name) =>
     legacy.find((tool) => tool.name === name).parameters.properties;
   delete property('control_cockpit').voicePanel;
+  delete property('control_cockpit').phase;
   delete property('set_layer_visibility').layerId.enum;
   delete property('show_data_layers_menu').layerId.enum;
   delete property('get_entity_context').layerId.enum;

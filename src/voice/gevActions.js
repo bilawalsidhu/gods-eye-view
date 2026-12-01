@@ -124,6 +124,7 @@ import {
   TRACKABLE_FAMILIES,
 } from '../agent/worldPacket.js';
 import { createVoiceAreas } from './areaActions.js';
+import { aircraftClassMatches } from '../data/militaryAwarenessEngine.js';
 import { findImagery } from './imageryActions.js';
 import { controlTime } from './timeActions.js';
 import {
@@ -447,6 +448,45 @@ export function createGevActionRunner({
         isWarming: (layerKey) => layerIsWarming(_layerEnabledAt, layerKey),
       }),
     ));
+  /**
+   * The aircraft a voice Cockpit entry rides when none is tracked: airborne
+   * ones in view nearest first (else nearest the view anywhere loaded), of
+   * the requested class; with a phase, the nearest in that phase wins.
+   * @param {string} layerId flights or military.
+   * @param {{phase: ?string, aircraftClass: ?string}} options
+   * @returns {Promise<null | {aircraft: object, phaseMatched: ?boolean}>}
+   */
+  async function pickCockpitAircraft(layerId, { phase, aircraftClass }) {
+    const engine = createAnalystEngine(
+      analystProviders(viewer, dataManager, {
+        recordLimitByLayer: { [layerId]: Number.MAX_SAFE_INTEGER },
+        placeSearch,
+        resolveRegionRing,
+      }),
+    );
+    for (const kind of ['view', 'anywhere']) {
+      const answer = await engine.query({
+        layers: [layerId],
+        scope: { kind },
+        filters: [{ field: 'onGround', op: 'eq', value: false }],
+        sortBy: 'distance',
+        sortDir: 'asc',
+        limit: COCKPIT_PICK_CANDIDATES,
+      });
+      const airborne = (answer?.ok ? answer.items : []).filter(
+        (item) => item?.icao24 && aircraftClassMatches(item, aircraftClass),
+      );
+      if (!airborne.length) continue;
+      const inPhase = phase
+        ? airborne.find((item) => inFlightPhase(item, phase))
+        : null;
+      return {
+        aircraft: inPhase || airborne[0],
+        phaseMatched: phase ? Boolean(inPhase) : null,
+      };
+    }
+    return null;
+  }
   installViewTargetPrewarm(viewer);
   initCameraVerbs(viewer, getViewTargetCartesian, {
     isCockpitActive: () => Boolean(styleManager?.getCockpitState?.()?.active),
@@ -1700,13 +1740,17 @@ export function createGevActionRunner({
           args.type ||
           args.filterType,
       );
-      // Entry changes no Context mode, layer or detection setting, as the
-      // COCKPIT button does not. The one exception is a military entry while
-      // Military Flights is off: that layer is switched on as a plain layer
-      // the person can switch off, and switched off again if entry fails.
-      // Contacts stays as it is.
+      // Entry changes no Context mode or detection setting, as the COCKPIT
+      // button does not. An aircraft layer the entry needs that is off (the
+      // requested one, or Flights when nothing can be ridden) is switched on
+      // as a plain layer the person can switch off, and switched off again
+      // if entry fails. Contacts stays as it is.
       let rollbackTarget;
       let switchedOn = null;
+      let entryLayer = targetLayer;
+      let entryClass = aircraftClass;
+      let picked = null;
+      const phase = COCKPIT_PHASES.has(args.phase) ? args.phase : null;
       // A switch-off undoing this action's own switch-on; it runs even for a
       // turn that went stale, so a failed entry leaves no layer behind.
       const switchBackOff = async () => {
@@ -1721,6 +1765,7 @@ export function createGevActionRunner({
         const layerRollback = await switchBackOff();
         return layerRollback ? { ...result, layerRollback } : result;
       };
+      const cockpitState = () => styleManager.getCockpitState?.() || null;
       if (action === 'enter') {
         if (!current()) {
           return {
@@ -1728,25 +1773,45 @@ export function createGevActionRunner({
             action: 'control_cockpit',
             cancelled: true,
             error: 'Cockpit entry was cancelled before it could run',
-            state: styleManager.getCockpitState?.() || null,
+            state: cockpitState(),
           };
         }
         rollbackTarget = styleManager.getAircraftTrackingTarget?.() || null;
+        const subject = selectedCockpitTarget(dataManager) || rollbackTarget;
+        const requested = COCKPIT_AIRCRAFT_LAYERS.includes(targetLayer)
+          ? targetLayer
+          : null;
+        // With no aircraft to ride, or a flight phase asked for ("one that's
+        // landing"), voice picks the aircraft itself.
+        const pickLayer =
+          !cockpitState()?.active && (phase || !subject)
+            ? requested ||
+              (phase && subject?.layerId) ||
+              COCKPIT_AIRCRAFT_LAYERS.find((id) =>
+                dataManager.isEnabled?.(id),
+              ) ||
+              'flights'
+            : null;
+        const needed = requested || pickLayer;
         if (
-          targetLayer === 'military' &&
-          dataManager.layers?.has?.('military') &&
-          !dataManager.isEnabled?.('military')
+          needed &&
+          dataManager.layers?.has?.(needed) &&
+          !dataManager.isEnabled?.(needed)
         ) {
           const layer = await runGevAction(
             'set_layer_visibility',
-            { layerId: 'military', enabled: true },
+            { layerId: needed, enabled: true },
             runOptions,
           );
-          if (layer?.ok === true) switchedOn = 'military';
+          if (layer?.ok === true) switchedOn = needed;
           // The search needs the layer's aircraft, which arrive with its
           // first data, not with the switch.
           if (layer?.ok === true && current())
-            await waitForLayerFirstData(dataManager, 'military', runOptions);
+            await waitAtMost(
+              waitForLayerFirstData(dataManager, needed, runOptions),
+              COCKPIT_FIRST_DATA_WAIT_MS,
+              runOptions.signal,
+            );
           if (layer?.ok !== true || !current()) {
             return failed({
               ok: false,
@@ -1756,11 +1821,51 @@ export function createGevActionRunner({
                 layer?.error ||
                 (layer?.ok === true
                   ? 'Cockpit entry was cancelled before it could run'
-                  : 'Military Flights could not be switched on'),
+                  : `${layerName(needed)} could not be switched on`),
               layer,
-              state: styleManager.getCockpitState?.() || null,
+              state: cockpitState(),
             });
           }
+        }
+        if (pickLayer && dataManager.layers?.has?.(pickLayer)) {
+          picked = await pickCockpitAircraft(pickLayer, {
+            phase,
+            aircraftClass,
+          });
+          if (!current())
+            return failed({
+              ok: false,
+              action: 'control_cockpit',
+              cancelled: true,
+              error: 'Cockpit entry was cancelled before it could run',
+              state: cockpitState(),
+            });
+          if (!picked)
+            return failed({
+              ok: false,
+              action: 'control_cockpit',
+              error: `${layerName(pickLayer)} is on, but no airborne aircraft${aircraftClass ? ` of class ${aircraftClass}` : ''} is loaded near the view yet`,
+              state: cockpitState(),
+            });
+          const tracked = await trackEntity(
+            viewer,
+            dataManager,
+            styleManager,
+            { query: picked.aircraft.icao24, layerId: pickLayer },
+            { isCurrent: current },
+          );
+          if (tracked?.ok !== true || !current())
+            return failed({
+              ok: false,
+              action: 'control_cockpit',
+              cancelled: !current() || Boolean(tracked?.cancelled),
+              error:
+                tracked?.error || 'The chosen aircraft could not be tracked',
+              state: cockpitState(),
+            });
+          // The pick already applied the class; entry rides what it tracked.
+          entryLayer = pickLayer;
+          entryClass = null;
         }
       }
       const selectedTarget =
@@ -1769,8 +1874,8 @@ export function createGevActionRunner({
       try {
         cockpitResult = await styleManager.controlCockpit(action, {
           notificationToken,
-          targetLayer,
-          aircraftClass,
+          targetLayer: entryLayer,
+          aircraftClass: entryClass,
           selectedTarget,
           rollbackTarget,
         });
@@ -1779,9 +1884,11 @@ export function createGevActionRunner({
           ok: false,
           action: 'control_cockpit',
           error: error instanceof Error ? error.message : String(error),
-          state: styleManager.getCockpitState?.() || null,
+          state: cockpitState(),
         };
       }
+      if (cockpitResult?.ok === true && picked)
+        return { ...cockpitResult, ...pickedEntry(picked, phase) };
       return cockpitResult?.ok === true ? cockpitResult : failed(cockpitResult);
     }
 
@@ -2642,6 +2749,49 @@ export function createGevActionRunner({
     voiceAreas.dispose();
   };
   return runVoiceAction;
+}
+
+/** Layers a voice Cockpit entry can ride. */
+const COCKPIT_AIRCRAFT_LAYERS = Object.freeze(['flights', 'military']);
+/** Flight phases a voice Cockpit entry can ask for. */
+const COCKPIT_PHASES = new Set(['landing', 'departing']);
+/** How long entry waits for a just-switched-on aircraft layer's first data. */
+const COCKPIT_FIRST_DATA_WAIT_MS = 10_000;
+/** Airborne candidates read when picking an aircraft to ride. */
+const COCKPIT_PICK_CANDIDATES = 200;
+/** Below this altitude (m) a descending or climbing aircraft is near its airport. */
+const PHASE_MAX_ALTITUDE_M = 3000;
+/** Vertical rate (m/s, about 200 ft/min) that reads as descending or climbing. */
+const PHASE_MIN_VERTICAL_RATE_MPS = 1;
+
+/** Whether an airborne aircraft record reads as landing or departing. */
+function inFlightPhase(item, phase) {
+  const altitude = Number(item?.altitudeM);
+  const rate = Number(item?.verticalRateMps);
+  if (!Number.isFinite(altitude) || !Number.isFinite(rate)) return false;
+  if (altitude > PHASE_MAX_ALTITUDE_M) return false;
+  return phase === 'landing'
+    ? rate <= -PHASE_MIN_VERTICAL_RATE_MPS
+    : rate >= PHASE_MIN_VERTICAL_RATE_MPS;
+}
+
+/** What a voice Cockpit entry adds about the aircraft it picked. */
+function pickedEntry({ aircraft, phaseMatched }, phase) {
+  const name = aircraft.callsign || aircraft.id || aircraft.icao24;
+  return {
+    picked: {
+      id: aircraft.icao24,
+      callsign: aircraft.callsign || null,
+      altitudeM: aircraft.altitudeM ?? null,
+      verticalRateMps: aircraft.verticalRateMps ?? null,
+      distanceKm: aircraft.distanceKm ?? null,
+    },
+    ...(phase ? { phase, phaseMatched } : {}),
+    say:
+      phase && !phaseMatched
+        ? `No aircraft near the view reads as ${phase}, so Cockpit is on the nearest airborne one, ${name}.`
+        : `Cockpit is on ${name}${phase ? `, ${phase === 'landing' ? 'descending' : 'climbing'} at ${Math.round(aircraft.altitudeM)} m` : ''}.`,
+  };
 }
 
 function selectedCockpitTarget(dataManager) {

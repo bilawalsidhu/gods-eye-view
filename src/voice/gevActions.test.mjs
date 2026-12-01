@@ -4389,7 +4389,8 @@ test('voice Cockpit entry, entered or failed, never changes the Context mode', a
               state: { active: false },
             },
       getCockpitState: () => ({ active: false }),
-      getAircraftTrackingTarget: () => null,
+      // An aircraft is tracked: with none, voice picks one first.
+      getAircraftTrackingTarget: () => ({ layerId: 'flights', id: 'civil' }),
     };
     const layerCalls = [];
     const viewer = fakeVoiceViewer();
@@ -10893,4 +10894,152 @@ test('ships headed to a destination found in view keep the view scope', async ()
   });
   assert.equal(empty.count, 0);
   assert.equal(empty.scopeWidenedFrom, undefined);
+});
+
+// Over Texas (29.8 N, 98 W); aircraft placed near and far from the view.
+function cockpitPickRunner({ records, flightsOn = false, tracked = null }) {
+  const enabled = new Set(flightsOn ? ['flights'] : []);
+  const layerCalls = [];
+  const trackedIds = [];
+  const entries = [];
+  let lastUpdate = flightsOn ? 1 : null;
+  const flights = {
+    getStats: () => ({ lastUpdate }),
+    getAnalystRecords: () => (lastUpdate === null ? [] : records),
+    findByQuery: (query) =>
+      records.find((record) => record.icao24 === query) || null,
+    trackById(id) {
+      trackedIds.push(id);
+      return true;
+    },
+  };
+  const runner = createGevActionRunner({
+    viewer: {
+      clock: { onTick: { addEventListener: () => () => {} } },
+      scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
+      camera: {
+        moveEnd: { addEventListener() {} },
+        positionCartographic: {
+          height: 300_000,
+          latitude: 0.52,
+          longitude: -1.71,
+        },
+      },
+    },
+    styleManager: {
+      getContextModeState: () => ({
+        mode: null,
+        active: false,
+        changing: false,
+      }),
+      setContextMode: () => assert.fail('Cockpit entry must not open Contacts'),
+      controlCockpit(action, options) {
+        entries.push([action, options.targetLayer, options.aircraftClass]);
+        return { ok: true, action: 'control_cockpit', state: { active: true } };
+      },
+      getCockpitState: () => ({ active: false }),
+      runImmediateNavigation: (_noun, navigate) => navigate(),
+      getAircraftTrackingTarget: () => tracked,
+    },
+    dataManager: {
+      layers: new Map([['flights', { module: flights }]]),
+      isEnabled: (layerId) => enabled.has(layerId),
+      async setEnabled(layerId, on, options) {
+        layerCalls.push([layerId, on, options.origin]);
+        if (on) {
+          enabled.add(layerId);
+          lastUpdate = 2;
+        } else enabled.delete(layerId);
+        return true;
+      },
+      subscribeActivity: () => () => {},
+      getAll: () => [],
+    },
+  });
+  return { runner, layerCalls, trackedIds, entries };
+}
+
+const COCKPIT_RECORDS = [
+  // Parked at the airport: never ridden.
+  { icao24: 'ground1', lat: 29.8, lon: -98.0, onGround: true, altitudeM: 0 },
+  // Cruising, nearest the view centre.
+  {
+    icao24: 'cruise1',
+    callsign: 'CRZ1',
+    lat: 29.85,
+    lon: -98.0,
+    onGround: false,
+    altitudeM: 11_000,
+    verticalRateMps: 0,
+  },
+  // Descending low, a little further out.
+  {
+    icao24: 'land1',
+    callsign: 'LND1',
+    lat: 30.1,
+    lon: -97.7,
+    onGround: false,
+    altitudeM: 900,
+    verticalRateMps: -4,
+  },
+];
+
+test('voice Cockpit entry with no aircraft turns Flights on, rides the nearest airborne one and enters', async () => {
+  const fixture = cockpitPickRunner({ records: COCKPIT_RECORDS });
+  const result = await fixture.runner('control_cockpit', {
+    action: 'enter',
+    targetLayer: 'flights',
+  });
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(fixture.layerCalls, [['flights', true, 'voice']]);
+  assert.deepEqual(fixture.trackedIds, ['cruise1']);
+  assert.deepEqual(fixture.entries, [['enter', 'flights', null]]);
+  assert.equal(result.picked.id, 'cruise1');
+  assert.match(result.say, /Cockpit is on CRZ1/);
+});
+
+test('voice Cockpit entry asked for a landing aircraft rides a low descending one', async () => {
+  const fixture = cockpitPickRunner({
+    records: COCKPIT_RECORDS,
+    flightsOn: true,
+    tracked: { layerId: 'flights', id: 'cruise1' },
+  });
+  const result = await fixture.runner('control_cockpit', {
+    action: 'enter',
+    targetLayer: 'flights',
+    phase: 'landing',
+  });
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(fixture.layerCalls, [], 'Flights was already on');
+  assert.deepEqual(fixture.trackedIds, ['land1']);
+  assert.equal(result.phaseMatched, true);
+  assert.match(result.say, /LND1, descending at 900 m/);
+});
+
+test('with nothing landing, voice Cockpit rides the nearest airborne one and says so', async () => {
+  const fixture = cockpitPickRunner({
+    records: COCKPIT_RECORDS.filter((record) => record.icao24 !== 'land1'),
+    flightsOn: true,
+  });
+  const result = await fixture.runner('control_cockpit', {
+    action: 'enter',
+    phase: 'landing',
+  });
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(fixture.trackedIds, ['cruise1']);
+  assert.equal(result.phaseMatched, false);
+  assert.match(result.say, /No aircraft near the view reads as landing/);
+});
+
+test('a voice Cockpit entry with no airborne aircraft fails without instructions and switches back off', async () => {
+  const fixture = cockpitPickRunner({ records: [COCKPIT_RECORDS[0]] });
+  const result = await fixture.runner('control_cockpit', { action: 'enter' });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /no airborne aircraft is loaded near the view/);
+  assert.doesNotMatch(result.error, /track one|turn on|say "/i);
+  assert.deepEqual(fixture.layerCalls, [
+    ['flights', true, 'voice'],
+    ['flights', false, 'voice'],
+  ]);
+  assert.deepEqual(fixture.entries, []);
 });

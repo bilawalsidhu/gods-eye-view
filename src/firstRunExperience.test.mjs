@@ -1014,13 +1014,14 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // Pin the complete production schema before projecting the first-run contract.
   // control_time and filter_flights add two tools, and move_camera says a
   // globe rotation from close in zooms out first. analyst_query's scope
-  // says a ship destination is not a scope.
+  // says a ship destination is not a scope; control_cockpit adds phase and
+  // says entry picks an airborne aircraft itself when none is tracked.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '5d2d2c967b275b54bab3fa864543b5c4715bc91c4fd7960bb9150370dca9eb1a',
+    '242b8fb3ff295a03ec37060bf068f6ff589a7b32fbd1c4f6a94cf11e6b85cd84',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1132,11 +1133,12 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // adds the analyst area scopes and the osm-places layer.
   // control_cockpit states the own-layer entry rule (Contacts not required).
   // Fire Perimeters queries add lastGrowthTime.
-  // analyst_query's scope says a ship destination is not a scope.
-  assert.equal(block.length, 31580, 'serialized tool schema length drifted');
+  // analyst_query's scope says a ship destination is not a scope;
+  // control_cockpit adds phase and says entry picks an aircraft itself.
+  assert.equal(block.length, 31653, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    '222b98f0b3ff74e3a73cd4dafb0fce848245730d45f66db6c6fff45610403b7d',
+    '6a5bc5a35620999f5d703c7a6cf7e09335e27d9edf26fa30f40692677dd0f011',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(
