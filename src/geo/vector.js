@@ -76,6 +76,16 @@ export const RADIANS_PER_DEGREE = Math.PI / 180;
 const DEGREES_PER_RADIAN = 180 / Math.PI;
 export const toRadians = (degrees) => degrees * RADIANS_PER_DEGREE;
 export const toDegrees = (radians) => radians * DEGREES_PER_RADIAN;
+/** A point on the unit sphere, for comparing distances with one dot product. */
+export function unitVector(lat, lon, out = { x: 0, y: 0, z: 0 }) {
+  const phi = (lat * Math.PI) / 180;
+  const lambda = (lon * Math.PI) / 180;
+  const cosPhi = Math.cos(phi);
+  out.x = cosPhi * Math.cos(lambda);
+  out.y = cosPhi * Math.sin(lambda);
+  out.z = Math.sin(phi);
+  return out;
+}
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /** `a` to `b` by `t`, written as the default renderer writes it. */
 export const lerp = (a, b, t) => (1 - t) * a + t * b;

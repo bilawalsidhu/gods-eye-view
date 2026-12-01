@@ -1,10 +1,10 @@
 import { EARTH_RADIUS_KM, greatCircleKm } from '../geoDistance.js';
+import { unitVector } from '../geo/vector.js';
 import {
   CONTEXT_AREA,
   CONTEXT_FEATURE,
   CONTEXT_LINES,
   footprintGroundDistance,
-  unitVector,
 } from '../data/contextGeometry.js';
 import { preparedContextArea, recordPosition } from '../data/entityContext.js';
 import { formatNumber, t } from '../i18n/index.js';

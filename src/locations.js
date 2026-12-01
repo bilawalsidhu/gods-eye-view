@@ -73,8 +73,9 @@ export function flyToGlobeView(viewer, options = {}) {
 }
 
 /**
- * Fly the camera to a landmark using lookAt-based targeting.
- * Guarantees the target is centered in viewport via flyToBoundingSphere + lookAt.
+ * Fly the camera to a landmark and centre it on arrival (lookAt, then release). A landmark
+ * `GLOBE_JUMP.minKm` or more away is reached by a jump over the globe
+ * (src/globeJump.js), a nearer one by the renderer's flight.
  *
  * @param {object} viewer
  * @param {number} lat - Latitude in degrees
@@ -85,10 +86,11 @@ export function flyToGlobeView(viewer, options = {}) {
  * @param {number} options.heading - Camera heading in degrees (default 0)
  * @param {number} options.buildingHeight - Estimated landmark center height above ground (default 30)
  * @param {number} options.groundElevation - Fallback ground elevation when terrain isn't loaded (default 0)
- * @param {number} options.duration - Flight duration in seconds (default 3.0)
+ * @param {number} options.duration - The renderer's flight time in seconds (default 3.0); a jump takes its own
  * @param {{cachedGroundFloor?: Function, warmGroundFloor?: Function}} [options.ground] -
  *   Optional ground-floor service; its cached elevation outranks `groundElevation`
- * @returns {{ targetPosition: {x: number, y: number, z: number} }} The computed target for orbit use
+ * @returns {{ targetPosition: {x: number, y: number, z: number}, boundingRadius: number, range: number, buildingBounds: object|null, durationMs: number }}
+ *   The computed target for orbit use, the framing range, and how long the flight or jump takes
  */
 export function flyToLandmark(viewer, lat, lon, options = {}) {
   cancelCameraArrival(viewer);
@@ -150,13 +152,7 @@ export function flyToLandmark(viewer, lat, lon, options = {}) {
     range: framingRange,
   };
 
-  if (typeof onStart === 'function') {
-    try {
-      onStart();
-    } catch {
-      /* no-op */
-    }
-  }
+  callSafely(onStart);
 
   // Fly to target, then lock with lookAt for guaranteed centering
   const camera = cameraOf(viewer);
@@ -178,14 +174,17 @@ export function flyToLandmark(viewer, lat, lon, options = {}) {
     callSafely(onComplete);
   };
   const cancelled = () => callSafely(onCancel);
-  // A far place is reached over the globe, as the opening reaches the start.
+  // No jump for a near place, reduced motion or a landing under the
+  // ellipsoid: the renderer flies.
   const landing = lookAtPose(targetPosition, hpr);
-  const jump =
-    landing &&
-    startGlobeJump(viewer, landing, {
+  const jump = startGlobeJump(
+    viewer,
+    { ...landing, place: { lat, lon } },
+    {
       onComplete: arrive,
       onCancel: cancelled,
-    });
+    },
+  );
   if (!jump)
     camera.flyToBounds(
       { center: targetPosition, radius: boundingRadius },
@@ -953,14 +952,10 @@ function flyToViewportBounds(viewer, viewport, options = {}) {
         };
   if (typeof beforeFly === 'function' && beforeFly() === false)
     return CANCELLED_SEARCH;
-  if (typeof onStart === 'function') {
-    try {
-      onStart();
-    } catch {
-      /* no-op */
-    }
-  }
-  const camera = cameraOf(viewer);
+  // A newer arrival retires the last one's ground check, as flyToLandmark's does.
+  cancelCameraArrival(viewer);
+  callSafely(onStart);
+  const completed = () => callSafely(onComplete);
   const cancelled = () => callSafely(onCancel);
   const jump = startGlobeJump(
     viewer,
@@ -968,15 +963,15 @@ function flyToViewportBounds(viewer, viewport, options = {}) {
       view: { destination: { rect } },
       place: { lat: metrics.centerLat, lon: metrics.centerLng },
     },
-    { onComplete: () => callSafely(onComplete), onCancel: cancelled },
+    { onComplete: completed, onCancel: cancelled },
   );
   if (!jump)
-    camera.flyTo(
+    cameraOf(viewer).flyTo(
       { rect },
       {
         durationS: duration,
         endFrame: 'world',
-        onComplete: () => callSafely(onComplete),
+        onComplete: completed,
         onCancel: cancelled,
       },
     );

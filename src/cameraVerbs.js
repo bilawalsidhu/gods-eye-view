@@ -945,7 +945,8 @@ let _manualInputCount = 0;
 
 /**
  * Lets a caller holding a motion back (behind a fly-to) see whether the user
- * took the camera meanwhile; the camera does not cancel a flight on input.
+ * took the camera meanwhile. A renderer flight can continue after input,
+ * while a jump between far places stops.
  * @returns {number} Manual camera inputs so far.
  */
 export function manualCameraInputCount() {
@@ -1265,9 +1266,11 @@ function onTick() {
   _active.lastMs = nowMs;
   const m = _active;
 
-  // `once` motions ease out and self-stop on budget exhaustion.
+  // A pending once orbit spends its budget while looking for a target.
+  // If it waits through a flight, its budget starts after landing and capture.
+  if (m.pending && cameraFlying()) m.armedInFlight = true;
   let scale = 1;
-  if (m.mode === 'once') {
+  if (m.mode === 'once' && !(m.pending && m.armedInFlight)) {
     m.elapsed = (m.elapsed || 0) + dt;
     const t = Math.min(1, m.elapsed / (m.durationS || ONCE.durationS));
     scale = 1 - (1 - t) * (1 - t); // ease-out progress share
@@ -2146,6 +2149,7 @@ export function moveCamera(args = {}, runNavigation = null) {
           speed,
           mode,
           pending: true,
+          armedInFlight: true,
         });
         holdContinuousRender('camera-verb');
         return {

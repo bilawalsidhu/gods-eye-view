@@ -1,16 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createStubRenderer } from './render/stub/index.js';
-import { bindRenderer } from './render/rendererOf.js';
+import { cameraOf } from './render/rendererOf.js';
 import {
   GLOBE_JUMP,
   globeJumpActive,
   globeJumpFlight,
   lookAtPose,
   startGlobeJump,
+  stopGlobeJump,
 } from './globeJump.js';
-import { flyToLandmark } from './locations.js';
-import { fromDegrees, wrapLongitude } from './geo/index.js';
+import { flyToLandmark, flyToPresetLocation } from './locations.js';
+import { guardCameraAboveGround } from './cameraGroundGuard.js';
+import { harness, withWindow } from './testSupport/globeJump.mjs';
+import { CITY_POIS } from './cityPois.js';
+import {
+  eastNorthUp,
+  fromDegrees,
+  toRadians,
+  wrapLongitude,
+} from './geo/index.js';
 
 const MOSCOW = {
   lon: 37.62,
@@ -37,11 +46,6 @@ function samples(flight, step = 10) {
   return out;
 }
 
-test('places nearer than the minimum keep the renderer flight', () => {
-  const next = { ...MOSCOW, lon: MOSCOW.lon + 0.3 };
-  assert.equal(globeJumpFlight(MOSCOW, next), null);
-});
-
 test('a far jump leaves from where the camera is and lands at the place', () => {
   const flight = globeJumpFlight(MOSCOW, NEW_YORK, { fovy: 0.7 });
   const start = flight.pose(0);
@@ -65,13 +69,10 @@ test('it rises, turns the planet over the top, then closes in', () => {
     assert.ok(heights[i] >= heights[i - 1] - 1e-6, 'up, then');
   for (let i = peak + 1; i < heights.length; i++)
     assert.ok(heights[i] <= heights[i - 1] + 1e-6, 'down');
-  // Looking straight down, north up, while the planet turns at the top.
+  // Looking straight down while the planet turns at the top.
   const turning = poses.filter((pose) => near(pose.height, top, 1));
   assert.ok(turning.length > 0);
-  for (const pose of turning) {
-    assert.ok(near(pose.pitch, -Math.PI / 2, 1e-6));
-    assert.ok(near(pose.heading, 0, 1e-6));
-  }
+  for (const pose of turning) assert.ok(near(pose.pitch, -Math.PI / 2, 1e-6));
   // The planet turns only once the camera is off the ground: none of it in
   // the first tenth of the rise.
   const early = flight.pose(GLOBE_JUMP.riseMs[0] / 10);
@@ -137,23 +138,8 @@ test('the landing of a lookAt stands at its range from the target', () => {
   assert.ok(near(north.height, 60 + 500 * Math.SQRT1_2, 0.1));
 });
 
-function harness(pose = MOSCOW) {
-  const renderer = createStubRenderer();
-  const viewer = {};
-  bindRenderer(viewer, renderer);
-  renderer.camera.setView({
-    destination: { lon: pose.lon, lat: pose.lat, height: pose.height },
-    orientation: { heading: pose.heading, pitch: pose.pitch, roll: 0 },
-  });
-  const win = {
-    performance: { now: () => renderer.testing.now() },
-    matchMedia: () => ({ matches: false }),
-  };
-  return { renderer, viewer, win };
-}
-
 test('a jump flies frame by frame to the landing, then reports it', () => {
-  const { renderer, viewer, win } = harness();
+  const { renderer, viewer, win } = harness(MOSCOW);
   const calls = [];
   const jump = startGlobeJump(viewer, NEW_YORK, {
     win,
@@ -177,7 +163,7 @@ test('a jump flies frame by frame to the landing, then reports it', () => {
 });
 
 test('another camera command stops the jump where it is', () => {
-  const { renderer, viewer, win } = harness();
+  const { renderer, viewer, win } = harness(MOSCOW);
   const calls = [];
   const jump = startGlobeJump(viewer, NEW_YORK, {
     win,
@@ -196,7 +182,7 @@ test('another camera command stops the jump where it is', () => {
 });
 
 test('a new jump replaces the one under way', () => {
-  const { renderer, viewer, win } = harness();
+  const { renderer, viewer, win } = harness(MOSCOW);
   const calls = [];
   const first = startGlobeJump(viewer, NEW_YORK, {
     win,
@@ -213,21 +199,8 @@ test('a new jump replaces the one under way', () => {
   assert.ok(near(renderer.camera.pose().lon, tokyo.lon, 1e-6));
 });
 
-test('a press on the map stops the jump', () => {
-  const { renderer, viewer, win } = harness();
-  const calls = [];
-  const jump = startGlobeJump(viewer, NEW_YORK, {
-    win,
-    onCancel: () => calls.push('cancel'),
-  });
-  renderer.testing.advance(jump.ms / 4);
-  renderer.canvas.dispatchEvent(new Event('pointerdown'));
-  assert.deepEqual(calls, ['cancel']);
-  assert.equal(renderer.camera.controls.enabled, true);
-});
-
 test('reduced motion and near places move nothing', () => {
-  const { renderer, viewer, win } = harness();
+  const { renderer, viewer, win } = harness(MOSCOW);
   const reduced = { ...win, matchMedia: () => ({ matches: true }) };
   const before = renderer.camera.pose();
   assert.equal(startGlobeJump(viewer, NEW_YORK, { win: reduced }), null);
@@ -238,7 +211,7 @@ test('reduced motion and near places move nothing', () => {
 });
 
 test('a rectangle is jumped to the view the renderer frames it at', () => {
-  const { renderer, viewer, win } = harness();
+  const { renderer, viewer, win } = harness(MOSCOW);
   const rect = { west: -74.3, south: 40.5, east: -73.7, north: 40.9 };
   renderer.camera.setView({ destination: { rect } });
   const framed = renderer.camera.pose();
@@ -264,16 +237,10 @@ test('a rectangle is jumped to the view the renderer frames it at', () => {
 });
 
 test('a far landmark is jumped to and locked on; a near one is flown to', () => {
-  globalThis.window = {
-    performance: { now: () => renderer.testing.now() },
-    matchMedia: () => ({ matches: false }),
-    setTimeout,
-    clearTimeout,
-  };
-  const { renderer, viewer } = harness();
+  const { renderer, viewer } = harness(MOSCOW);
   const commands = [];
   renderer.camera.onCommand((command) => commands.push(command.kind));
-  try {
+  withWindow(renderer, () => {
     const calls = [];
     const far = flyToLandmark(viewer, 40.7484, -73.9857, {
       range: 600,
@@ -296,7 +263,314 @@ test('a far landmark is jumped to and locked on; a near one is flown to', () => 
     });
     assert.equal(close.durationMs, 3000);
     assert.ok(commands.includes('flyToBounds'), 'the renderer flies it');
-  } finally {
-    delete globalThis.window;
+  });
+});
+
+test("a move made on the renderer's own camera stops the jump", () => {
+  const { renderer, viewer, win } = harness(MOSCOW);
+  const camera = cameraOf(viewer);
+  const raw = camera.pose.bind(camera);
+  const calls = [];
+  const jump = startGlobeJump(viewer, NEW_YORK, {
+    win,
+    onComplete: () => calls.push('complete'),
+    onCancel: () => calls.push('cancel'),
+  });
+  renderer.testing.advance(jump.ms / 3);
+  camera.pose = () => ({ ...raw(), lat: raw().lat + 0.01 });
+  renderer.testing.advance(50);
+  assert.deepEqual(calls, ['cancel']);
+  assert.equal(globeJumpActive(), false);
+});
+
+for (const type of ['pointerdown', 'wheel', 'touchstart'])
+  test(`a ${type} on the map stops the jump`, () => {
+    const { renderer, viewer, win } = harness(MOSCOW);
+    const calls = [];
+    const jump = startGlobeJump(viewer, NEW_YORK, {
+      win,
+      onCancel: () => calls.push('cancel'),
+    });
+    renderer.testing.advance(jump.ms / 4);
+    renderer.canvas.dispatchEvent(new Event(type));
+    assert.deepEqual(calls, ['cancel']);
+    assert.equal(renderer.camera.controls.enabled, true);
+  });
+
+test('leaving a lookAt frame during a jump keeps it', () => {
+  const { renderer, viewer, win } = harness(MOSCOW);
+  const calls = [];
+  const jump = startGlobeJump(viewer, NEW_YORK, {
+    win,
+    onComplete: () => calls.push('complete'),
+    onCancel: () => calls.push('cancel'),
+  });
+  renderer.testing.advance(jump.ms / 3);
+  renderer.camera.release();
+  assert.equal(globeJumpActive(), true);
+  renderer.testing.advance(jump.ms);
+  assert.deepEqual(calls, ['complete']);
+});
+
+test('the application teardown ends a jump in flight', () => {
+  const { renderer, viewer, win } = harness(MOSCOW);
+  const calls = [];
+  const jump = startGlobeJump(viewer, NEW_YORK, {
+    win,
+    onComplete: () => calls.push('complete'),
+    onCancel: () => calls.push('cancel'),
+  });
+  renderer.testing.advance(jump.ms / 4);
+  stopGlobeJump();
+  renderer.destroy();
+  assert.equal(globeJumpActive(), false, 'a fresh scene sees no jump');
+  assert.deepEqual(calls, ['cancel']);
+  assert.equal(renderer.camera.controls.enabled, true, 'input given back');
+});
+
+test('a camera or a landing below the ellipsoid keeps the renderer flight', () => {
+  const below = harness({ ...MOSCOW, height: -50 });
+  assert.equal(
+    startGlobeJump(below.viewer, NEW_YORK, { win: below.win }),
+    null,
+  );
+  const { renderer, viewer } = harness(MOSCOW);
+  withWindow(renderer, () => {
+    const calls = [];
+    // Dead Sea: the ground is 430 m under the ellipsoid, so is the eye.
+    const flown = flyToLandmark(viewer, 31.5, 35.5, {
+      groundElevation: -430,
+      range: 500,
+      pitch: -30,
+      onComplete: () => calls.push('complete'),
+    });
+    assert.equal(globeJumpActive(), false);
+    for (let t = 0; t <= flown.durationMs + 200; t += 1000 / 60) {
+      const pose = renderer.camera.pose();
+      assert.ok([pose.lon, pose.lat, pose.height].every(Number.isFinite));
+      renderer.testing.tick();
+    }
+    assert.deepEqual(calls, ['complete']);
+  });
+});
+
+test('the landing looks at the target from its own frame', () => {
+  const target = fromDegrees(11, 46.25, 1000);
+  const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+  for (const range of [500, 5000, 280_000]) {
+    const pose = lookAtPose(target, {
+      heading: Math.PI / 2,
+      pitch: (-35 * Math.PI) / 180,
+      range,
+    });
+    const eye = fromDegrees(pose.lon, pose.lat, pose.height);
+    const enu = eastNorthUp(eye);
+    const d = { x: target.x - eye.x, y: target.y - eye.y, z: target.z - eye.z };
+    const n = Math.hypot(d.x, d.y, d.z);
+    const pitch = Math.asin(dot(d, enu.z) / n);
+    const heading = Math.atan2(dot(d, enu.x) / n, dot(d, enu.y) / n);
+    assert.ok(Math.abs(pose.pitch - pitch) < 1e-6, `pitch at ${range} m`);
+    assert.ok(Math.abs(pose.heading - heading) < 1e-6, `heading at ${range} m`);
   }
+});
+
+test('a wider framing of the place under the camera keeps the renderer flight', () => {
+  const { renderer, viewer } = harness({
+    lon: 0,
+    lat: 0,
+    height: 5000,
+    heading: 0,
+    pitch: -Math.PI / 2,
+  });
+  const commands = [];
+  renderer.camera.onCommand((command) => commands.push(command.kind));
+  withWindow(renderer, () => {
+    // The eye lands 82 km off, the landmark is right below.
+    const flown = flyToLandmark(viewer, 0, 0, {
+      range: 100_000,
+      pitch: -35,
+      duration: 1,
+    });
+    assert.equal(globeJumpActive(), false);
+    assert.ok(commands.includes('flyToBounds'));
+    assert.equal(flown.durationMs, 1000);
+  });
+});
+
+test('a city overview at hand is flown to by the renderer', () => {
+  const { southwest, northeast } = CITY_POIS.tokyo.viewBounds;
+  const { renderer, viewer } = harness({
+    lon: (southwest.lng + northeast.lng) / 2,
+    lat: (southwest.lat + northeast.lat) / 2,
+    height: 30_000,
+  });
+  const commands = [];
+  renderer.camera.onCommand((command) => commands.push(command.kind));
+  withWindow(renderer, () => {
+    const flown = flyToPresetLocation(viewer, 'tokyo', {
+      viewMode: 'overview',
+      duration: 2,
+    });
+    assert.equal(globeJumpActive(), false);
+    assert.ok(commands.includes('flyTo'));
+    assert.equal(flown.durationMs, 2000);
+  });
+});
+
+test("a city overview jump retires the last arrival's ground check", () => {
+  const at = { lon: MOSCOW.lon, lat: MOSCOW.lat };
+  const { renderer, viewer } = harness(MOSCOW);
+  renderer.testing.cacheHeight(at, 2000, 'surface');
+  renderer.testing.cacheHeight(at, 2000, 'terrain');
+  const realSetTimeout = globalThis.setTimeout;
+  const pending = [];
+  withWindow(renderer, () => {
+    globalThis.setTimeout = (fn) => pending.push(fn);
+    try {
+      guardCameraAboveGround(viewer, at); // left by the previous arrival
+      const log = [];
+      const flown = flyToPresetLocation(viewer, 'tokyo', {
+        viewMode: 'overview',
+        onComplete: () => log.push('complete'),
+        onCancel: () => log.push('cancel'),
+      });
+      assert.ok(flown.durationMs > 3000, 'a jump');
+      // The guard's tick, before the jump's first frame.
+      for (const fn of pending.splice(0)) fn();
+      globalThis.setTimeout = realSetTimeout;
+      renderer.testing.advance(flown.durationMs + 200);
+      assert.deepEqual(log, ['complete']);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+  });
+});
+
+test('a high camera facing south turns to north at most 0.1 rad a frame', () => {
+  for (const height of [2e6, 2e7, 600]) {
+    const flight = globeJumpFlight(
+      {
+        lon: 2.35,
+        lat: 48.85,
+        height,
+        heading: 0.98 * Math.PI,
+        pitch: -Math.PI / 2,
+      },
+      MOSCOW,
+    );
+    const frame = 1000 / 60;
+    for (let at = frame; at <= flight.ms; at += frame) {
+      const a = flight.pose(at - frame).heading;
+      const b = flight.pose(at).heading;
+      const turn = Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+      assert.ok(turn < 0.1, `from ${height} m: ${turn} rad at ${at} ms`);
+    }
+  }
+});
+
+test("the renderer's lift off the ground holds the rest of the descent", () => {
+  const { renderer, viewer } = harness({
+    lon: -97.74,
+    lat: 30.27,
+    height: 2000,
+  });
+  const camera = cameraOf(viewer);
+  const raw = camera.pose.bind(camera);
+  const GROUND = 1600;
+  const under = (pose) =>
+    Math.abs(pose.lat - 39.74) < 0.05 && pose.height < GROUND;
+  // As Cesium does at the start of a frame, before preUpdate: an eye under
+  // the ground goes up to it, with no command.
+  let lifted = false;
+  renderer.frame.on('preUpdate', () => {
+    if (under(raw())) lifted = true;
+  });
+  camera.pose = () =>
+    lifted && under(raw()) ? { ...raw(), height: GROUND } : raw();
+  const heights = [];
+  const setView = camera.setView.bind(camera);
+  camera.setView = (spec) => {
+    lifted = false;
+    heights.push(spec.destination.height);
+    setView(spec);
+  };
+  const commands = [];
+  renderer.camera.onCommand((command) => commands.push(command.kind));
+  withWindow(renderer, () => {
+    const calls = [];
+    // Denver with its ground unknown: framed at 30 m, the eye lands near 280 m.
+    const flown = flyToLandmark(viewer, 39.74, -104.99, {
+      range: 500,
+      pitch: -30,
+      onComplete: () => calls.push('complete'),
+      onCancel: () => calls.push('cancel'),
+    });
+    renderer.testing.advance(flown.durationMs + 500);
+    assert.deepEqual(calls, ['complete']);
+    assert.ok(commands.includes('lookAt'), 'locked on the landmark');
+  });
+  const first = heights.findIndex((height) => height < GROUND);
+  assert.ok(first > 0, 'the descent went under the ground once');
+  // Then it keeps to the lift, up to the landing itself.
+  for (const height of heights.slice(first + 1, -1))
+    assert.ok(height >= GROUND - 1, `${height}`);
+});
+
+/** Largest angle between the world up vectors of consecutive 60 Hz frames, radians. */
+function worstUpStep(
+  from,
+  to,
+  lens = { fovy: Math.PI / 3, aspectRatio: 16 / 9 },
+) {
+  const { camera } = createStubRenderer();
+  const flight = globeJumpFlight(from, to, lens);
+  let prev = null;
+  let worst = 0;
+  for (let t = 0; t <= flight.ms; t += 1000 / 60) {
+    const p = flight.pose(t);
+    camera.setView({
+      destination: { lon: p.lon, lat: p.lat, height: p.height },
+      orientation: { heading: p.heading, pitch: p.pitch, roll: p.roll },
+    });
+    const { up } = camera.pose();
+    if (prev) {
+      const c =
+        (prev.x * up.x + prev.y * up.y + prev.z * up.z) /
+        Math.hypot(prev.x, prev.y, prev.z) /
+        Math.hypot(up.x, up.y, up.z);
+      worst = Math.max(worst, Math.acos(Math.min(1, Math.max(-1, c))));
+    }
+    prev = up;
+  }
+  return worst;
+}
+
+const presetPose = (id) => {
+  const poi = CITY_POIS[id].pois[0];
+  return lookAtPose(fromDegrees(poi.lon, poi.lat, 30), {
+    heading: toRadians(poi.heading ?? 0),
+    pitch: toRadians(poi.pitch ?? -30),
+    range: poi.alt ?? 500,
+  });
+};
+
+test('screen-up turns at most 0.1 rad a frame, over a pole too', () => {
+  for (const from of Object.keys(CITY_POIS)) {
+    for (const to of Object.keys(CITY_POIS)) {
+      if (from !== to)
+        assert.ok(
+          worstUpStep(presetPose(from), presetPose(to)) <= 0.1,
+          from + ' to ' + to,
+        );
+    }
+  }
+  const nadir = (lon) => ({
+    lon,
+    lat: 60,
+    height: 600,
+    heading: 0,
+    pitch: -Math.PI / 2,
+    roll: 0,
+  });
+  assert.ok(worstUpStep(nadir(0), nadir(180)) <= 0.1);
 });

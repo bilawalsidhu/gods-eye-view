@@ -1688,6 +1688,7 @@ export function createGevActionRunner({
           }
         };
       const flown = flyToRequestedLocation(viewer, args, {
+        onFlightStart: flight.start,
         onFlightEnd: flight.settle,
         onProgress: reportProgress,
         placeSearch,
@@ -1920,7 +1921,7 @@ export function createGevActionRunner({
         // Bad arguments are refused now, not after waiting on the flight.
         const argsError = moveCameraArgsError(args);
         if (argsError) return argsError;
-        const deadline = Date.now() + VOICE_FLIGHT_WAIT_MS;
+        const lookupDeadline = Date.now() + VOICE_FLIGHT_WAIT_MS;
         const start = pending;
         // Act on where the camera lands. Whatever a flight reports, a later
         // fly-to replaces it, and the wait moves to that one as soon as it
@@ -1930,18 +1931,25 @@ export function createGevActionRunner({
         // can still land; running there would take navigation and cancel the
         // newer one. A later lookup that found nothing moved nothing, so the
         // motion looks past it to the last flight that did move the camera.
+        // A search flight has its own landing deadline, measured from takeoff.
         let flight = start;
         let status;
         for (;;) {
           status = await waitForVoiceFlight(
             flight,
             runOptions.signal,
-            deadline,
+            flight.startedAt === null
+              ? lookupDeadline
+              : flight.startedAt + VOICE_FLIGHT_MOVE_MS,
             voiceFlightWatchers,
           );
           if (status === 'aborted' || status === 'timeout' || !current()) break;
           const target = voiceFlightTarget(voiceFlight, start);
-          if (!target || (target === flight && status !== 'newer')) break;
+          if (
+            !target ||
+            (target === flight && status !== 'newer' && status !== 'started')
+          )
+            break;
           flight = target;
         }
         if (!current())
@@ -1953,8 +1961,8 @@ export function createGevActionRunner({
             motion,
             error: `Not run: the flight this ${motion} was waiting for did not arrive.`,
           };
-        // The flight lands even when the user grabs the globe mid-flight;
-        // the queued motion must not take the camera back from them.
+        // A renderer flight can land after the user grabs the globe. A jump
+        // stops on that input. Leave the camera with the user in either case.
         if (manualCameraInputCount() !== flight.inputCount)
           return {
             ok: false,
@@ -3818,7 +3826,8 @@ function voiceReplyOf(options) {
 }
 
 /**
- * A voice flight's end: 'arrived', 'cancelled' or 'failed', settled once.
+ * A voice flight's start after lookup and its end ('arrived', 'cancelled'
+ * or 'failed'), each reported once.
  * `replaced` is the last flight that moved when this one began (past lookups
  * that found nothing), landed or not. It is kept only while this one may turn
  * out to have moved nothing (a lookup that found no place), so a queued
@@ -3833,8 +3842,14 @@ function trackVoiceFlight(inputCount, replaced = null) {
     // Manual input after this means the user took the camera mid-flight.
     inputCount,
     status: null,
-    // Waiters to tell when this flight ends.
+    // Waiters to tell when this flight starts or ends.
     watchers: new Set(),
+    startedAt: null,
+    start: () => {
+      if (flight.done || flight.startedAt !== null) return;
+      flight.startedAt = Date.now();
+      for (const notify of [...flight.watchers]) notify('started');
+    },
     settle: (status) => {
       if (flight.done) return;
       flight.done = true;
@@ -3866,11 +3881,14 @@ function voiceFlightTarget(latest, start = null) {
 }
 
 /**
- * Longest a motion waits for its flight (geocode plus flight, which is about
- * 2 s) before giving up. The wait also holds the tool output, and on Gemini
- * the later tools in the turn.
+ * Longest a motion waits for a place lookup (up to 12 s), the building
+ * footprint and ground height. This also holds the tool output and, on
+ * Gemini, later tools in the turn.
  */
-const VOICE_FLIGHT_WAIT_MS = 15_000;
+const VOICE_FLIGHT_WAIT_MS = 20_000;
+
+/** Landing deadline from a search flight's start. A far jump takes up to about 6.5 s. */
+const VOICE_FLIGHT_MOVE_MS = 10_000;
 
 /**
  * Motions that act on the place the camera ends up at, so one sent beside a
@@ -3885,7 +3903,8 @@ const VOICE_FLIGHT_WAITING_MOTIONS = new Set([
 ]);
 
 /**
- * Wait for a voice flight to end, or for a newer one to begin ('newer'):
+ * Wait for a voice flight to end, report takeoff ('started'), or yield
+ * to a newer flight ('newer'):
  * 'timeout' or 'aborted' if neither happens. A flight that has ended answers
  * at once. Every listener is removed when the wait ends, so a flight that
  * never settles holds nothing.
@@ -5132,6 +5151,7 @@ async function flyToRequestedLocation(
     runImmediate = null,
     beginDeferred = null,
     reassertDeferred = null,
+    onFlightStart = null,
     onFlightEnd = null,
   } = {},
 ) {
@@ -5311,7 +5331,10 @@ async function flyToRequestedLocation(
       duration: 2.2,
       ...arrivalHooks,
       beforeFly: managedDeferred ? () => reassertDeferred(generation) : null,
-      onStart: managedDeferred ? null : onStart,
+      onStart: () => {
+        onFlightStart?.();
+        if (!managedDeferred) onStart?.();
+      },
     });
     if (destination?.cancelled) return cancelled(query);
     const response = {

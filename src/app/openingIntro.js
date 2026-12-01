@@ -3,7 +3,7 @@ import { wrapLongitude } from '../geo/vector.js';
 import { findCamera } from '../render/rendererOf.js';
 import { isEmbedded } from './embed.js';
 import { prefersReducedMotion } from '../reducedMotion.js';
-import { APPROACH, easeInOutCubic, globeFlight } from '../globeFlight.js';
+import { cameraDriver, easeInOutCubic, globeFlight } from '../globeFlight.js';
 
 /**
  * The opening: once the world has loaded, the loading screen's logo turns
@@ -28,10 +28,6 @@ export const OPENING = Object.freeze({
   /** It turns there, slowing to a stop over the view it ends at: the turn
    * starts halfway through the zoom and ends this long after it. */
   spinMs: 600,
-  /** Then the camera closes in on a closer view (a shared one), per tenfold
-   * change of height, within `approachMs`. */
-  approachPerDecadeMs: APPROACH.perDecadeMs,
-  approachMs: APPROACH.ms,
   /** How far the globe turns, degrees. */
   spinDeg: 120,
 });
@@ -267,30 +263,7 @@ export function playOpeningIntro({
       })
     : 1;
 
-  let driving = false;
-  /** The camera as the opening last left it. */
-  let placed = null;
-  const place = ({ lon, lat, height, heading, pitch, roll = 0 }) => {
-    driving = true;
-    try {
-      camera.setView({
-        destination: { lon, lat, height },
-        orientation: { heading, pitch, roll },
-      });
-    } finally {
-      driving = false;
-    }
-    placed = camera.pose();
-  };
-  // A move made on the renderer's own camera sends no command.
-  const movedElsewhere = () => {
-    const now = camera.pose();
-    return (
-      Math.abs(now.lat - placed.lat) > 1e-6 ||
-      Math.abs(wrapLongitude(now.lon - placed.lon)) > 1e-6 ||
-      Math.abs(now.height - placed.height) > 1
-    );
-  };
+  const driver = cameraDriver(camera);
 
   let resolveDone;
   const done = new Promise((resolve) => {
@@ -300,7 +273,7 @@ export function playOpeningIntro({
   let finished = false;
   const hide = () => loadingScreen.classList.add('hidden');
   const stopCommands = camera.onCommand(() => {
-    if (!driving) finish();
+    if (!driver.driving) finish();
   });
   const inputs = ['pointerdown', 'click', 'wheel', 'keydown', 'touchstart'];
   const onInput = () => finish({ land: true });
@@ -316,7 +289,7 @@ export function playOpeningIntro({
       stopCommands();
       for (const type of inputs)
         win.removeEventListener(type, onInput, { capture: true });
-      if (land) place(target);
+      if (land) driver.place(target);
     } finally {
       hide();
       resolveDone();
@@ -329,7 +302,7 @@ export function playOpeningIntro({
     frame = 0;
     if (finished) return;
     try {
-      if (placed && movedElsewhere()) {
+      if (driver.since() === 'moved') {
         finish();
         return;
       }
@@ -341,7 +314,7 @@ export function playOpeningIntro({
       }
       const stage = openingStage(t);
       const pose = flight.pose(flown);
-      place(pose);
+      driver.place(pose);
       const scale =
         (globeRadiusPx(pose.height, lens) / startRadius) *
         (1 + (discScale - 1) * stage.centre);

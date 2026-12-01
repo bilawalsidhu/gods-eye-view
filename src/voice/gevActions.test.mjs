@@ -1130,7 +1130,7 @@ test("a stale motion does not follow a newer reply's fly-to", async () => {
   assert.equal(result.cancelled, true);
 });
 
-test('a motion gives up on a flight that has not landed in 15 s', async (t) => {
+test('a motion gives up on a flight that has not landed in 20 s', async (t) => {
   const { viewer, styleManager } = tiltAfterFlightHarness();
   const runner = createGevActionRunner({
     viewer,
@@ -1145,11 +1145,62 @@ test('a motion gives up on a flight that has not landed in 15 s', async (t) => {
   const moved = runner('move_camera', { motion: 'orbit' });
   const movedDone = settledYet(moved);
   await Promise.resolve();
-  t.mock.timers.tick(14_999);
-  await Promise.resolve();
+  t.mock.timers.tick(19_999);
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(movedDone(), false);
   t.mock.timers.tick(1);
   const result = await moved;
+  assert.equal(result.ok, false);
+  assert.match(result.error, /did not arrive/);
+});
+
+async function motionAfterSlowLookup(t) {
+  t.after(() => interruptCameraMotion('test-cleanup'));
+  const { viewer, styleManager } = tiltAfterFlightHarness();
+  let startFlight;
+  let landFlight;
+  const runner = createGevActionRunner({
+    viewer,
+    styleManager,
+    dataManager: fakeVoiceManager(),
+    searchNavigation: (_viewer, query, options) =>
+      new Promise((resolve) => {
+        startFlight = () => {
+          options.onStart?.();
+          resolve({ label: query, navigationMode: 'city-overview' });
+        };
+        landFlight = options.onComplete;
+      }),
+  });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const fly = runner('fly_to_location', { query: 'Somewhere Far' });
+  const motion = runner('move_camera', { motion: 'orbit' });
+  const settled = settledYet(motion);
+  t.mock.timers.tick(18_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  startFlight();
+  assert.equal((await fly).ok, true);
+  return { motion, settled, landFlight };
+}
+
+test('a motion waits out a slow lookup, then times the flight from its start', async (t) => {
+  const { motion, settled, landFlight } = await motionAfterSlowLookup(t);
+  t.mock.timers.tick(5_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled(), false);
+  landFlight();
+  const result = await motion;
+  assert.equal(result.ok, true);
+  assert.equal(result.motion, 'orbit');
+});
+
+test('a started flight that never lands times the motion out from its start', async (t) => {
+  const { motion, settled } = await motionAfterSlowLookup(t);
+  t.mock.timers.tick(9_999);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled(), false);
+  t.mock.timers.tick(1);
+  const result = await motion;
   assert.equal(result.ok, false);
   assert.match(result.error, /did not arrive/);
 });
