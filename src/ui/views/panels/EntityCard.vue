@@ -630,7 +630,7 @@ watch(
   { immediate: true },
 );
 // Without a route to draw along, an aircraft keeps its altitude trace.
-const altitudeTrace = computed(() => card.value?.kind === 'aircraft' && Number.isFinite(card.value?.altitudeM) && !routeProgress.value);
+const altitudeTrace = computed(() => card.value?.kind === 'aircraft' && (Number.isFinite(card.value?.altitudeM) || card.value?.onGround === true) && !routeProgress.value);
 
 const kindLabel = computed(() => (card.value ? t(card.value.kind) : ''));
 // The mark before the kind line: the sprite the map draws the item with.
@@ -787,7 +787,7 @@ watch(
               <UiIcon name="warning" :size="null" />{{ t('Scheduled · unverified: does not match where the plane is') }}
             </p>
           </template>
-          <AltitudeGraph v-if="altitudeTrace" v-show="!contextNeedle" :key="`altitude:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.altitudeM" :tick="tick" compact />
+          <AltitudeGraph v-if="altitudeTrace" v-show="!contextNeedle" :key="`altitude:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.altitudeM" :on-ground="!lost && !contextNeedle && card.onGround === true" :tick="tick" compact />
           <template v-if="card.kind === 'satellite'">
             <AltitudeGraph v-show="!contextNeedle" :key="`orbit-altitude:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.altitudeM" :tick="tick" unit="km" />
             <AltitudeGraph v-show="!contextNeedle" :key="`orbit-speed:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.speedMps" :tick="tick" unit="km/s" :label="t('Speed')" />

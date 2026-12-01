@@ -1006,6 +1006,10 @@ TR-3B swap appears in the preview toolbar when a followed aircraft’s 3D model 
 rate stays a fact under More details);
 with a verified route it gets one route and altitude view (`RouteProfile.vue`:
 share flown, flight level and time left), otherwise its altitude trace.
+Once an aircraft reports being on the ground the trace reads "On the ground",
+drawn at 0, and the cockpit view's tape reads 0 ft, as the Cockpit does
+(`cockpitAltitudeDisplayFt`); Live Flights' record then reads `altitudeM` 0,
+not the last airborne altitude OpenSky leaves behind.
 A click on an aircraft, satellite or vessel selects it and slides it to the
 middle of the view; a second click on the selected item follows it, as the
 card's Follow does, at any click speed. Picks read the frame drawn now, so a

@@ -40,7 +40,7 @@ function fixture() {
   };
   let formats = 0;
   const services = {
-    aircraftPresentation: {},
+    aircraftPresentation: { tr3bAircraftClass: (_, klass) => klass },
     militaryRegistry: {},
     camera: {},
     focus: {},
@@ -229,4 +229,22 @@ test('hasContact declines while the contact icons are hidden, whatever they stil
   assert.equal(queries.hasContact('abc123'), true);
   flightState._icons.show = false;
   assert.equal(queries.hasContact('abc123'), null);
+});
+
+test('a grounded aircraft reads 0 m, not the approach height kept from the air', () => {
+  const f = fixture();
+  // OpenSky sends no barometric altitude on the ground, so the record keeps
+  // the last airborne one (225 ft); the Cockpit reads 0 ft there.
+  const grounded = f.queries.mapAnalystRecord('abc123', {
+    altitude: 68.58,
+    onGround: true,
+  });
+  assert.equal(grounded.altitudeM, 0);
+  assert.equal(grounded.onGround, true);
+  const airborne = f.queries.mapAnalystRecord('abc123', {
+    altitude: 68.58,
+    onGround: false,
+  });
+  assert.equal(airborne.altitudeM, 68.58);
+  assert.equal(airborne.onGround, false);
 });

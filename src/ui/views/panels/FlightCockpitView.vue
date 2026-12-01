@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { cockpitAltitudeDisplayFt } from '../../../cockpitMath.js';
 import { formatNumber, t } from '../../../i18n/index.js';
 import { ESRI_IMAGERY_CREDIT } from '../../../maps/attribution.js';
 import { useEntityCardStore } from '../../stores/entityCard.js';
@@ -17,6 +18,8 @@ const props = defineProps({
   lon: { type: Number, default: null },
   /** Height above the ellipsoid, metres. */
   altitudeM: { type: Number, default: null },
+  /** On the ground, the tape reads 0 ft, as the Cockpit does. */
+  onGround: { type: Boolean, default: false },
   /** Degrees from north. */
   heading: { type: Number, default: null },
   /** Ground speed, metres a second. */
@@ -30,7 +33,7 @@ const store = useEntityCardStore();
 
 const host = ref(null);
 let preview = null;
-const craft = () => ({ lat: props.lat, lon: props.lon, altitudeM: props.altitudeM, heading: props.heading, speedMps: props.speedMps });
+const craft = () => ({ lat: props.lat, lon: props.lon, altitudeM: props.altitudeM, onGround: props.onGround, heading: props.heading, speedMps: props.speedMps });
 const pose = ref(craft());
 const firstDrawn = ref(false);
 const renderActive = computed(() => props.shown && (props.active || !firstDrawn.value));
@@ -51,7 +54,7 @@ onMounted(() => {
   preview.setActive(renderActive.value);
 });
 watch(
-  [() => props.active, () => props.lat, () => props.lon, () => props.altitudeM, () => props.heading, () => props.speedMps],
+  [() => props.active, () => props.lat, () => props.lon, () => props.altitudeM, () => props.onGround, () => props.heading, () => props.speedMps],
   () => {
     if (!props.active) return;
     pose.value = craft();
@@ -68,7 +71,10 @@ onBeforeUnmount(() => {
 // roll by the remainder, so a change in the figure moves them.
 const TICK_PX = 8;
 const knots = computed(() => (Number.isFinite(pose.value.speedMps) ? Math.round(pose.value.speedMps * 1.94384) : null));
-const altFeet = computed(() => (Number.isFinite(pose.value.altitudeM) ? Math.round(pose.value.altitudeM * 3.28084) : null));
+const altFeet = computed(() => {
+  const ft = cockpitAltitudeDisplayFt(pose.value.altitudeM, pose.value.onGround);
+  return ft === null ? null : Math.round(ft);
+});
 const feet = computed(() => (altFeet.value === null ? '' : t('{n} ft', { n: formatNumber(Math.round(altFeet.value / 100) * 100) })));
 const roll = (value, per) => (value === null ? 0 : ((value % per) / per) * TICK_PX);
 const speedRoll = computed(() => `${roll(knots.value, 10)}px`);

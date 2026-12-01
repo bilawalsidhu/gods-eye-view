@@ -320,6 +320,21 @@ test('a card lists facts with units and keeps the title out of them', () => {
   assert.ok(!card.facts.some((fact) => fact.value === 'FLT1'));
 });
 
+test("an aircraft's card says it is on the ground; nothing else's does", () => {
+  const card = (record) =>
+    describeEntity(
+      manager({
+        flights: {
+          name: 'Live Flights',
+          records: [{ id: 'G', icao24: 'g00001', lat: 1, lon: 1, ...record }],
+        },
+      }),
+      { layerId: 'flights', id: 'g00001' },
+    );
+  assert.equal(card({ altitudeM: 0, onGround: true }).onGround, true);
+  assert.equal(card({ altitudeM: 900, onGround: false }).onGround, false);
+});
+
 test('nearby lists the closest of the same kind and one of each other layer', () => {
   const card = describeEntity(dm, {
     layerId: 'local-dams',

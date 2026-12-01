@@ -289,7 +289,10 @@ export function createQueries({
       callsign,
       lat: num(info?.rawLat),
       lon: num(info?.rawLon),
-      altitudeM: num(info?.altitude), // barometric/MSL — the aviation field, not the render height
+      // Barometric/MSL, the aviation field, not the render height. On the
+      // ground it reads 0, as the Cockpit does: OpenSky sends no altitude
+      // there, so `altitude` still holds the last airborne one.
+      altitudeM: info?.onGround === true ? 0 : num(info?.altitude),
       speedMps: num(info?.velocity),
       heading: num(info?.true_track),
       verticalRateMps: num(info?.verticalRate),
