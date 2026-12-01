@@ -164,7 +164,8 @@ export const THIN_MIN_CELL_M = 1_000;
 /** @constant {number} m: from this square size the small types are left out. */
 export const THIN_TYPE_HIDE_CELL_M = 16_000;
 /** Categories (and, in THIN_HIDDEN_CLASSES, classes) left out in large squares
- * while a category outside this set and Other is shown. */
+ * while a category outside this set and Other is shown and no airline or type
+ * filter is set. */
 export const THIN_HIDDEN_CATEGORIES = Object.freeze(
   new Set(['ground', 'light', 'helicopters']),
 );

@@ -107,17 +107,18 @@ step off, within that margin. So a small zoom or pan does not regroup the
 squares. Squares under `THIN_MIN_CELL_M` (1 km) draw every contact. From
 `THIN_TYPE_HIDE_CELL_M` (16 km), ground vehicles and stations, light aircraft,
 helicopters and gliders (a class in Other) are left out while Airliners,
-Regional or Business is shown.
+Regional or Business is shown and no airline or type filter is set.
 
 Thinning never hides the tracked contact, one about to be tracked, an
 emergency or a contact drawn as its 3D model; a category turned off still
 hides an emergency or a modelled contact. Cockpit, Military Flights and Local
 ADS-B show their fleets without thinning. A thinned contact is not drawn,
 picked or labelled. `Flights.getNearby()` leaves it out unless asked for with
-`includeThinned` (voice Cockpit entry by class) or `includeHidden`
-(Awareness); the Nearby card, built from the layer's analyst records, still
-lists it. Its record, motion and category count stay. `FLEET_FAR_SCALE`
-gives Flights icons a larger globe-range scale than the other aircraft layers.
+`includeThinned` (voice Cockpit entry by class, voice `frame_overhead`) or
+`includeHidden` (Awareness); the Nearby card, built from the layer's analyst
+records, still lists it. Its record, motion and category count stay.
+`FLEET_FAR_SCALE` gives Flights icons a larger globe-range scale than the
+other aircraft layers.
 
 ## Zoom limits and free look
 

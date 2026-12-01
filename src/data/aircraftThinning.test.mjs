@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rng } from '../testSupport/rng.mjs';
+import { groundCellKey } from '../geo/viewCells.js';
 import { createThinningState, thinAircraft } from './aircraftThinning.js';
 
 const OPTIONS = Object.freeze({
@@ -175,4 +176,60 @@ test('a newcomer joins the filled square at the level next to its own', () => {
     'n1',
     'n2',
   ]);
+});
+
+// The pair holds level 16. A newcomer just outside the margin opens level 17.
+test('a newcomer past the margin does not regroup a held pair on a still pass', () => {
+  const options = { ...OPTIONS, levelMargin: 0.3 };
+  const state = createThinningState();
+  const lat = 0.1;
+  const lon = 0.1;
+  const pairAt = (cellM) => [
+    contact('a', { lat, lon, cellM, altitudeM: 11_000 }),
+    contact('b', { lat, lon, cellM, altitudeM: 10_000 }),
+  ];
+  thinAircraft(pairAt(65_000), state, options);
+  const pair = pairAt(80_600);
+  assert.deepEqual(shownOf(pair, thinAircraft(pair, state, options)), [
+    'a',
+    'b',
+  ]);
+  const three = [
+    ...pair,
+    contact('c', { lat, lon, cellM: 80_800, altitudeM: 9000 }),
+  ];
+  const first = shownOf(three, thinAircraft(three, state, options));
+  const second = shownOf(three, thinAircraft(three, state, options));
+  assert.deepEqual(second, first);
+});
+
+// A neighbour opens the shared level-17 parent while the two lower newcomers
+// are hidden in the full level-16 square.
+test('a neighbour opening the larger level does not show hidden newcomers on a still pass', () => {
+  const options = { ...OPTIONS, levelMargin: 0.3 };
+  const state = createThinningState();
+  const lat = 0.1;
+  const a = contact('a', { lat, lon: 0.1, cellM: 65_000, altitudeM: 14_000 });
+  const b = contact('b', { lat, lon: 0.1, cellM: 65_000, altitudeM: 13_000 });
+  thinAircraft([a, b], state, options);
+  let lonE = null;
+  for (let lon = 0.11; lon < 2; lon += 0.01)
+    if (
+      groundCellKey(lat, lon, 16) !== groundCellKey(lat, 0.1, 16) &&
+      groundCellKey(lat, lon, 17) === groundCellKey(lat, 0.1, 17)
+    ) {
+      lonE = lon;
+      break;
+    }
+  assert.ok(lonE !== null);
+  const all = [
+    a,
+    b,
+    contact('c', { lat, lon: 0.1, cellM: 67_000, altitudeM: 5000 }),
+    contact('d', { lat, lon: 0.1, cellM: 67_000, altitudeM: 4000 }),
+    contact('e', { lat, lon: lonE, cellM: 67_000, altitudeM: 8000 }),
+  ];
+  const first = shownOf(all, thinAircraft(all, state, options));
+  const second = shownOf(all, thinAircraft(all, state, options));
+  assert.deepEqual(second, first);
 });

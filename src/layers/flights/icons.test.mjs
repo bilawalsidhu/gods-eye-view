@@ -558,3 +558,31 @@ test('a previously thinned icon fades from full emphasis on the next selection',
   icons._focusIcons(0, attackMs * 2 + 2, target);
   assert.equal(set.focus(id), dimFloor);
 });
+
+test('an icon thinned as its fade starts comes back at full emphasis on the next selection', () => {
+  const { icons, set } = setup({
+    focus: {
+      ...focus,
+      advanceSpriteFocus: (meta, frame) =>
+        focus.advanceSpriteFocus(meta, {
+          ...frame,
+          screenPosition: { x: 5, y: 5 },
+          cameraDistance: 2000,
+        }),
+    },
+  });
+  hold(set, 'N', at(0), 0, true);
+  const target = {
+    screenRect: { left: 0, top: 0, right: 10, bottom: 10 },
+    cameraDistance: 1000,
+  };
+  const { attackMs } = focus.DEFAULT_FOCUS_DEEMPHASIS_PARAMS;
+  icons._focusIcons(0, 0, target); // first frame: transition starts, factor still 1
+  assert.equal(set.focus('N'), 1);
+  set.setThinned('N', true);
+  icons._focusIcons(0, 16, target);
+  icons._focusIcons(0, 32, null); // deselect while hidden
+  set.setThinned('N', false);
+  icons._focusIcons(0, attackMs * 3, target); // next overlapping selection
+  assert.equal(set.focus('N'), 1);
+});

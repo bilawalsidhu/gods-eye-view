@@ -279,6 +279,23 @@ test('with only small categories shown, they are not left out', () => {
   assert.deepEqual(f.shownIds(), ['heli']);
 });
 
+test('with an airline or type filter set, small types are not left out', () => {
+  const f = fixture([
+    { id: 'cessna', lat: 10, klass: 'light' },
+    { id: 'heli', lat: 20, klass: 'helicopter' },
+  ]);
+  f.flightState._flightFilter = { airlines: [], types: ['C172'] };
+  f.thinning.refresh(0);
+  assert.deepEqual(f.shownIds(), ['cessna', 'heli']);
+  f.flightState._flightFilter = { airlines: ['ABC'], types: [] };
+  f.thinning.refresh(1);
+  assert.deepEqual(f.shownIds(), ['cessna', 'heli']);
+  // With the filter cleared they yield to the larger categories again.
+  f.flightState._flightFilter = { airlines: [], types: [] };
+  f.thinning.refresh(2);
+  assert.deepEqual(f.shownIds(), []);
+});
+
 test('an aircraft above the eye gets the square of one below it', () => {
   const perMetre = 40 * metresPerPixelPerMetre(Math.PI / 3, 1000);
   const aircraft = fromDegrees(0, 0, 10_100);
@@ -323,6 +340,18 @@ const above = (height) => ({
   height,
 });
 
+/** Looking straight down over (lon, lat) from `height` metres. */
+const nadir = (lon, lat, height) => {
+  const position = fromDegrees(lon, lat, height);
+  const r = Math.hypot(position.x, position.y, position.z);
+  return {
+    position,
+    direction: { x: -position.x / r, y: -position.y / r, z: -position.z / r },
+    height,
+    fovy: Math.PI / 3,
+  };
+};
+
 test('a small zoom keeps the squares, a large one regroups them', () => {
   const planes = [47.3, 47.35, 47.9, 48].map((lat, i) => ({
     id: String(i),
@@ -358,4 +387,84 @@ test('new contacts share the occupied square after a small zoom', () => {
   for (const item of arrivals) f.icons.put(item);
   f.thinning.refresh(1);
   assert.deepEqual(f.shownIds(), incumbents);
+});
+
+test('a small pan keeps the squares', () => {
+  const planes = [];
+  for (const lon of [0.58, 0.596])
+    for (const lat of [0.01, 0.065])
+      planes.push({ id: `${lon}/${lat}`, lon, lat });
+  const f = fixture(planes, { pose: nadir(-2.562, 0, 1_300_000) });
+  f.thinning.refresh(0);
+  const before = f.shownIds().length;
+  f.setPose(nadir(-2.592, 0, 1_300_000));
+  f.thinning.refresh(1);
+  assert.equal(f.shownIds().length, before);
+});
+
+test('a helicopter off to the side stays shown as the eye comes down', () => {
+  const planes = [
+    { id: 'heli', lat: 0, lon: 0.95, altitudeM: 1000, klass: 'helicopter' },
+  ];
+  const f = fixture(planes);
+  const seq = [];
+  for (const [i, height] of [300_000, 255_000, 240_000].entries()) {
+    f.setPose(nadir(0, 0, height));
+    f.thinning.refresh(i);
+    seq.push(f.shownIds().length);
+  }
+  assert.deepEqual(seq, [1, 1, 1]);
+});
+
+test('coming down past the thinning threshold shows what a fresh view shows', () => {
+  const planes = ['a', 'b', 'c'].map((id) => ({ id, lat: 0, lon: 0 }));
+  const f = fixture(planes, { pose: nadir(0, 0, 35_000) });
+  f.thinning.refresh(0);
+  f.setPose(nadir(0, 0, 31_000));
+  f.thinning.refresh(1);
+  const fresh = fixture(planes, { pose: nadir(0, 0, 31_000) });
+  fresh.thinning.refresh(0);
+  assert.equal(f.shownIds().length, fresh.shownIds().length);
+});
+
+test('Light and Helicopters with an empty Other shown still draw from mid-range', () => {
+  const planes = [
+    { id: 'l1', klass: 'light', lon: -2, lat: 0, altitudeM: 2000 },
+    { id: 'l2', klass: 'light', lon: 0, lat: 0, altitudeM: 2000 },
+    { id: 'h1', klass: 'helicopter', lon: 2, lat: 0, altitudeM: 1000 },
+  ];
+  const f = fixture(planes, { pose: nadir(0, 0, 3_000_000) });
+  f.flightState._categories = {
+    airliners: false,
+    regional: false,
+    bizjets: false,
+    ground: false,
+    light: true,
+    helicopters: true,
+    other: true,
+  };
+  f.thinning.refresh(0);
+  assert.deepEqual(f.shownIds(), ['h1', 'l1', 'l2']);
+});
+
+test('with only Other shown, its gliders are thinned like other planes', () => {
+  const planes = ['g1', 'g2', 'g3'].map((id) => ({
+    id,
+    klass: 'glider',
+    altitudeM: 2000,
+    lat: 0,
+    lon: 0,
+  }));
+  const f = fixture(planes, { pose: nadir(0, 0, 1_000_000) });
+  f.flightState._categories = {
+    airliners: false,
+    regional: false,
+    bizjets: false,
+    light: false,
+    helicopters: false,
+    ground: false,
+    other: true,
+  };
+  f.thinning.refresh(0);
+  assert.equal(f.shownIds().length, 2);
 });

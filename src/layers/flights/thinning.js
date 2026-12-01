@@ -89,7 +89,8 @@ export function createThinning({
   }
 
   /** Helicopters, light aircraft, ground vehicles and gliders (in Other) yield
-   *  while Airliners, Regional or Business is shown. */
+   *  while Airliners, Regional or Business is shown and no airline or type
+   *  filter is set. */
   function _yields(icao24, meta, largerShown) {
     if (!largerShown) return false;
     const klass = parts.categories.classOf(icao24, meta);
@@ -132,12 +133,17 @@ export function createThinning({
     const horizon = horizonFrom(pose.position);
     const shownCategory = (category) =>
       flightState._categories[category] !== false;
-    const largerShown = AIRCRAFT_CATEGORIES.some(
-      (category) =>
-        category !== 'other' &&
-        !THIN_HIDDEN_CATEGORIES.has(category) &&
-        shownCategory(category),
-    );
+    // What an airline or type filter lets through is not left out by type,
+    // so a filter for one light type draws it zoomed out.
+    const filter = flightState._flightFilter;
+    const largerShown =
+      !(filter?.airlines.length > 0 || filter?.types.length > 0) &&
+      AIRCRAFT_CATEGORIES.some(
+        (category) =>
+          category !== 'other' &&
+          !THIN_HIDDEN_CATEGORIES.has(category) &&
+          shownCategory(category),
+      );
     const contacts = [];
     for (const id of icons.idList()) {
       // Contacts beyond the horizon or unseen at the display time keep their

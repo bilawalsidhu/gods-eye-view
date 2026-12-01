@@ -7,8 +7,9 @@
  * its best few. It ranks airborne before grounded, incumbents before newcomers,
  * higher before lower, then breaks ties by id hash. Each contact keeps the level
  * it had last pass while its size stays within `levelMargin` log2 steps of it.
- * A newcomer joins a square filled last pass at its own level or an adjacent
- * one within that margin, so a small zoom or pan does not regroup the squares.
+ * A contact without a held level joins a square filled last pass at its own
+ * level or an adjacent one within that margin, so a small zoom or pan does not
+ * regroup the squares.
  * Preferring incumbents means a plane crossing into a full square pushes
  * out at most one other, instead of each poll picking every square afresh.
  * Small types (set by the caller) are left out altogether once the squares
