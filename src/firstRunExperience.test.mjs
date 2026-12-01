@@ -1013,15 +1013,15 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // layer's categories, airlines and types).
   // Pin the complete production schema before projecting the first-run contract.
   // control_time and filter_flights add two tools, and move_camera says a
-  // globe rotation from close in zooms out first. analyst_query's scope
-  // says a ship destination is not a scope; control_cockpit adds phase and
-  // says entry picks an airborne aircraft itself when none is tracked.
+  // globe rotation from close in zooms out first. control_cockpit can name the
+  // aircraft to ride and reports candidates; annotate_map flyTo and
+  // resolve_area radiusM describe what they do.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '242b8fb3ff295a03ec37060bf068f6ff589a7b32fbd1c4f6a94cf11e6b85cd84',
+    '3fe71621e038b017cd689b66c2a308c6004c86c4abdf40c9f017e1cf9446e47f',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1112,6 +1112,9 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
     'Use off to exit context mode.';
   legacyTools.find((tool) => tool.name === 'control_cctv').description =
     'CCTV camera operations: enable/disable the layer, select a camera by name, next/prev/nearest/focus, toggle coverage wedges / projection overlay / auto-hop, "viewshed" for color-coded per-camera coverage volumes, and "adjust" for the on-camera calibration gizmo.';
+  // Cockpit entry can name the aircraft to ride, a later argument.
+  delete legacyTools.find((tool) => tool.name === 'control_cockpit').parameters
+    .properties.aircraft;
   const block = JSON.stringify(legacyTools);
   // Re-derived for the voice layer manifest (generated layer enums, alias and
   // field hints), point-and-ask's pointer/referent arguments and the prompt
@@ -1133,12 +1136,12 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // adds the analyst area scopes and the osm-places layer.
   // control_cockpit states the own-layer entry rule (Contacts not required).
   // Fire Perimeters queries add lastGrowthTime.
-  // analyst_query's scope says a ship destination is not a scope;
-  // control_cockpit adds phase and says entry picks an aircraft itself.
-  assert.equal(block.length, 31653, 'serialized tool schema length drifted');
+  // control_cockpit says entry can name the aircraft and reports candidates;
+  // annotate_map flyTo says it accepts far places.
+  assert.equal(block.length, 31601, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    '6a5bc5a35620999f5d703c7a6cf7e09335e27d9edf26fa30f40692677dd0f011',
+    '31a012074c2f4534e9fb7c0e0cc5702e59e554d507601bb3737c071edf006c54',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

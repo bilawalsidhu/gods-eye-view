@@ -271,7 +271,7 @@ const schemas = [
         aircraftClass: {
           type: 'string',
         },
-        phase: { type: 'string', enum: ['landing', 'departing'] },
+        aircraft: { type: 'string', maxLength: 40 },
         voicePanel: { type: 'string', enum: ['preview', 'settings'] },
       },
       required: ['action'],

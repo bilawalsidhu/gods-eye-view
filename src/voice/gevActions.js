@@ -448,45 +448,6 @@ export function createGevActionRunner({
         isWarming: (layerKey) => layerIsWarming(_layerEnabledAt, layerKey),
       }),
     ));
-  /**
-   * The aircraft a voice Cockpit entry rides when none is tracked: airborne
-   * ones in view nearest first (else nearest the view anywhere loaded), of
-   * the requested class; with a phase, the nearest in that phase wins.
-   * @param {string} layerId flights or military.
-   * @param {{phase: ?string, aircraftClass: ?string}} options
-   * @returns {Promise<null | {aircraft: object, phaseMatched: ?boolean}>}
-   */
-  async function pickCockpitAircraft(layerId, { phase, aircraftClass }) {
-    const engine = createAnalystEngine(
-      analystProviders(viewer, dataManager, {
-        recordLimitByLayer: { [layerId]: Number.MAX_SAFE_INTEGER },
-        placeSearch,
-        resolveRegionRing,
-      }),
-    );
-    for (const kind of ['view', 'anywhere']) {
-      const answer = await engine.query({
-        layers: [layerId],
-        scope: { kind },
-        filters: [{ field: 'onGround', op: 'eq', value: false }],
-        sortBy: 'distance',
-        sortDir: 'asc',
-        limit: COCKPIT_PICK_CANDIDATES,
-      });
-      const airborne = (answer?.ok ? answer.items : []).filter(
-        (item) => item?.icao24 && aircraftClassMatches(item, aircraftClass),
-      );
-      if (!airborne.length) continue;
-      const inPhase = phase
-        ? airborne.find((item) => inFlightPhase(item, phase))
-        : null;
-      return {
-        aircraft: inPhase || airborne[0],
-        phaseMatched: phase ? Boolean(inPhase) : null,
-      };
-    }
-    return null;
-  }
   installViewTargetPrewarm(viewer);
   initCameraVerbs(viewer, getViewTargetCartesian, {
     isCockpitActive: () => Boolean(styleManager?.getCockpitState?.()?.active),
@@ -705,6 +666,66 @@ export function createGevActionRunner({
   const layerName = (layerId) =>
     dataManager.getAll?.().find((layer) => layer.id === layerId)?.name ||
     layerId;
+
+  /**
+   * What a Cockpit entry with nothing tracked can see: the aircraft layer is
+   * off, or the loaded aircraft nearest the view centre, any of which
+   * track_entity can track for entry.
+   */
+  async function cockpitEntryContext(targetLayer, aircraftClass) {
+    const layerId =
+      targetLayer ||
+      COCKPIT_AIRCRAFT_LAYERS.find((id) => dataManager.isEnabled?.(id)) ||
+      'flights';
+    if (!dataManager.layers?.has?.(layerId)) return { tracked: null };
+    if (!dataManager.isEnabled?.(layerId))
+      return {
+        tracked: null,
+        layerOff: layerId,
+        error: `No aircraft is tracked, and ${layerName(layerId)} is off (set_layer_visibility turns it on).`,
+      };
+    let answer = null;
+    try {
+      // A separate engine, so this listing never becomes the conversation's
+      // last answer.
+      answer = await createAnalystEngine(
+        analystProviders(viewer, dataManager, {
+          placeSearch,
+          resolveRegionRing,
+        }),
+      ).query({
+        layers: [layerId],
+        scope: { kind: 'anywhere' },
+        sortBy: 'distance',
+        sortDir: 'asc',
+        limit: COCKPIT_CANDIDATES * 8,
+      });
+    } catch {
+      answer = null;
+    }
+    const candidates = (answer?.ok ? answer.items : [])
+      .filter(
+        (item) => item?.icao24 && aircraftClassMatches(item, aircraftClass),
+      )
+      .slice(0, COCKPIT_CANDIDATES)
+      .map((item) => ({
+        icao24: item.icao24,
+        callsign: item.callsign ?? null,
+        altitudeM: rounded(item.altitudeM),
+        verticalRateMps: rounded(item.verticalRateMps),
+        speedMps: rounded(item.speedMps),
+        distanceKm: rounded(item.distanceKm),
+        onGround: item.onGround === true,
+      }));
+    return {
+      tracked: null,
+      layerId,
+      candidates,
+      error: candidates.length
+        ? `No aircraft is tracked. candidates lists the loaded ${layerName(layerId)} aircraft nearest the view centre (control_cockpit aircraft: an icao24 enters on it).`
+        : `No aircraft is tracked, and ${layerName(layerId)} has no${aircraftClass ? ` ${aircraftClass}` : ''} aircraft loaded.`,
+    };
+  }
 
   const runGevAction = async function runGevAction(
     name,
@@ -1740,17 +1761,13 @@ export function createGevActionRunner({
           args.type ||
           args.filterType,
       );
-      // Entry changes no Context mode or detection setting, as the COCKPIT
-      // button does not. An aircraft layer the entry needs that is off (the
-      // requested one, or Flights when nothing can be ridden) is switched on
-      // as a plain layer the person can switch off, and switched off again
-      // if entry fails. Contacts stays as it is.
+      // Entry changes no Context mode, layer or detection setting, as the
+      // COCKPIT button does not. The one exception is a military entry while
+      // Military Flights is off: that layer is switched on as a plain layer
+      // the person can switch off, and switched off again if entry fails.
+      // Contacts stays as it is.
       let rollbackTarget;
       let switchedOn = null;
-      let entryLayer = targetLayer;
-      let entryClass = aircraftClass;
-      let picked = null;
-      const phase = COCKPIT_PHASES.has(args.phase) ? args.phase : null;
       // A switch-off undoing this action's own switch-on; it runs even for a
       // turn that went stale, so a failed entry leaves no layer behind.
       const switchBackOff = async () => {
@@ -1765,7 +1782,6 @@ export function createGevActionRunner({
         const layerRollback = await switchBackOff();
         return layerRollback ? { ...result, layerRollback } : result;
       };
-      const cockpitState = () => styleManager.getCockpitState?.() || null;
       if (action === 'enter') {
         if (!current()) {
           return {
@@ -1773,45 +1789,25 @@ export function createGevActionRunner({
             action: 'control_cockpit',
             cancelled: true,
             error: 'Cockpit entry was cancelled before it could run',
-            state: cockpitState(),
+            state: styleManager.getCockpitState?.() || null,
           };
         }
         rollbackTarget = styleManager.getAircraftTrackingTarget?.() || null;
-        const subject = selectedCockpitTarget(dataManager) || rollbackTarget;
-        const requested = COCKPIT_AIRCRAFT_LAYERS.includes(targetLayer)
-          ? targetLayer
-          : null;
-        // With no aircraft to ride, or a flight phase asked for ("one that's
-        // landing"), voice picks the aircraft itself.
-        const pickLayer =
-          !cockpitState()?.active && (phase || !subject)
-            ? requested ||
-              (phase && subject?.layerId) ||
-              COCKPIT_AIRCRAFT_LAYERS.find((id) =>
-                dataManager.isEnabled?.(id),
-              ) ||
-              'flights'
-            : null;
-        const needed = requested || pickLayer;
         if (
-          needed &&
-          dataManager.layers?.has?.(needed) &&
-          !dataManager.isEnabled?.(needed)
+          targetLayer === 'military' &&
+          dataManager.layers?.has?.('military') &&
+          !dataManager.isEnabled?.('military')
         ) {
           const layer = await runGevAction(
             'set_layer_visibility',
-            { layerId: needed, enabled: true },
+            { layerId: 'military', enabled: true },
             runOptions,
           );
-          if (layer?.ok === true) switchedOn = needed;
+          if (layer?.ok === true) switchedOn = 'military';
           // The search needs the layer's aircraft, which arrive with its
           // first data, not with the switch.
           if (layer?.ok === true && current())
-            await waitAtMost(
-              waitForLayerFirstData(dataManager, needed, runOptions),
-              COCKPIT_FIRST_DATA_WAIT_MS,
-              runOptions.signal,
-            );
+            await waitForLayerFirstData(dataManager, 'military', runOptions);
           if (layer?.ok !== true || !current()) {
             return failed({
               ok: false,
@@ -1821,61 +1817,62 @@ export function createGevActionRunner({
                 layer?.error ||
                 (layer?.ok === true
                   ? 'Cockpit entry was cancelled before it could run'
-                  : `${layerName(needed)} could not be switched on`),
+                  : 'Military Flights could not be switched on'),
               layer,
-              state: cockpitState(),
+              state: styleManager.getCockpitState?.() || null,
             });
           }
         }
-        if (pickLayer && dataManager.layers?.has?.(pickLayer)) {
-          picked = await pickCockpitAircraft(pickLayer, {
-            phase,
-            aircraftClass,
-          });
+      }
+      // A named aircraft (an icao24 or callsign, as candidates list them) is
+      // tracked here and ridden, so picking and entering take one call.
+      const aircraft = String(args.aircraft || '').trim();
+      let ridden = null;
+      if (action === 'enter' && aircraft) {
+        const layers = targetLayer
+          ? [targetLayer]
+          : COCKPIT_AIRCRAFT_LAYERS.filter((id) => dataManager.isEnabled?.(id));
+        for (const layerId of layers) {
+          if (!['flights', 'military'].includes(layerId)) continue;
+          const tracked = await trackEntity(
+            viewer,
+            dataManager,
+            styleManager,
+            { query: aircraft, layerId },
+            { isCurrent: current },
+          );
           if (!current())
             return failed({
               ok: false,
               action: 'control_cockpit',
               cancelled: true,
               error: 'Cockpit entry was cancelled before it could run',
-              state: cockpitState(),
+              state: styleManager.getCockpitState?.() || null,
             });
-          if (!picked)
-            return failed({
-              ok: false,
-              action: 'control_cockpit',
-              error: `${layerName(pickLayer)} is on, but no airborne aircraft${aircraftClass ? ` of class ${aircraftClass}` : ''} is loaded near the view yet`,
-              state: cockpitState(),
-            });
-          const tracked = await trackEntity(
-            viewer,
-            dataManager,
-            styleManager,
-            { query: picked.aircraft.icao24, layerId: pickLayer },
-            { isCurrent: current },
-          );
-          if (tracked?.ok !== true || !current())
-            return failed({
-              ok: false,
-              action: 'control_cockpit',
-              cancelled: !current() || Boolean(tracked?.cancelled),
-              error:
-                tracked?.error || 'The chosen aircraft could not be tracked',
-              state: cockpitState(),
-            });
-          // The pick already applied the class; entry rides what it tracked.
-          entryLayer = pickLayer;
-          entryClass = null;
+          if (tracked?.ok === true) {
+            ridden = layerId;
+            break;
+          }
         }
+        if (!ridden)
+          return failed({
+            ok: false,
+            action: 'control_cockpit',
+            aircraft,
+            ...(await cockpitEntryContext(targetLayer, aircraftClass)),
+            error: `No loaded aircraft matches ${aircraft}.`,
+          });
       }
       const selectedTarget =
-        action === 'enter' ? selectedCockpitTarget(dataManager) : null;
+        action === 'enter' && !ridden
+          ? selectedCockpitTarget(dataManager)
+          : null;
       let cockpitResult;
       try {
         cockpitResult = await styleManager.controlCockpit(action, {
           notificationToken,
-          targetLayer: entryLayer,
-          aircraftClass: entryClass,
+          targetLayer: ridden || targetLayer,
+          aircraftClass: ridden ? null : aircraftClass,
           selectedTarget,
           rollbackTarget,
         });
@@ -1884,11 +1881,24 @@ export function createGevActionRunner({
           ok: false,
           action: 'control_cockpit',
           error: error instanceof Error ? error.message : String(error),
-          state: cockpitState(),
+          state: styleManager.getCockpitState?.() || null,
         };
       }
-      if (cockpitResult?.ok === true && picked)
-        return { ...cockpitResult, ...pickedEntry(picked, phase) };
+      // An entry with nothing to ride reports what it can see instead.
+      if (
+        action === 'enter' &&
+        cockpitResult?.ok !== true &&
+        !cockpitResult?.cancelled &&
+        !selectedTarget &&
+        !rollbackTarget &&
+        !ridden &&
+        !styleManager.getCockpitState?.()?.active &&
+        current()
+      )
+        cockpitResult = {
+          ...cockpitResult,
+          ...(await cockpitEntryContext(targetLayer, aircraftClass)),
+        };
       return cockpitResult?.ok === true ? cockpitResult : failed(cockpitResult);
     }
 
@@ -2197,41 +2207,70 @@ export function createGevActionRunner({
             scope: { ...scope, center: { lat: place.lat, lon: place.lng } },
           };
       }
-      const ask = async (spec) =>
-        withFlightFilter(
-          await runAnalystQuery(
-            ensureAnalystEngine(),
-            dataManager,
-            spec,
-            _layerEnabledAt,
-            current,
-            runOptions.signal,
-          ),
-          args.layers,
+      const ask = (engine, spec) =>
+        runAnalystQuery(
+          engine,
+          dataManager,
+          spec,
+          _layerEnabledAt,
+          current,
+          runOptions.signal,
         );
-      // A destination names where ships are headed, not where they are:
-      // "which ships are headed to Oakland" asked in view while the camera is
-      // elsewhere finds none there, so the whole loaded layer is searched and
-      // the answer says it found none in view.
+      // A view-scoped question that matched nothing in view also says how
+      // many loaded records outside the view match the same filters, and the
+      // nearest few, so a wider scope can be asked for.
       const query = async () => {
-        const answer = await ask(queryArgs);
+        const answer = await ask(ensureAnalystEngine(), queryArgs);
         if (
           answer?.ok !== true ||
           answer.count !== 0 ||
           queryArgs.followUp ||
-          (queryArgs.scope && queryArgs.scope.kind !== 'view') ||
-          !(Array.isArray(queryArgs.filters) ? queryArgs.filters : []).some(
-            (filter) => filter?.field === 'destination',
-          ) ||
+          (queryArgs.scope?.kind && queryArgs.scope.kind !== 'view') ||
           !current()
         )
           return answer;
-        const wider = await ask({ ...queryArgs, scope: { kind: 'anywhere' } });
-        return wider?.ok === true
-          ? { ...wider, scopeWidenedFrom: 'view' }
-          : answer;
+        // A separate engine, so the in-view answer stays the last answer.
+        const outside = await ask(
+          createAnalystEngine(
+            analystProviders(viewer, dataManager, {
+              placeSearch,
+              resolveRegionRing,
+              resolveAreaScope: voiceAreas.resolveAreaScope,
+              isWarming: (layerKey) =>
+                layerIsWarming(_layerEnabledAt, layerKey),
+            }),
+          ),
+          {
+            ...queryArgs,
+            scope: { kind: 'anywhere' },
+            sortBy: 'distance',
+            sortDir: 'asc',
+            limit: OUTSIDE_VIEW_NEAREST,
+          },
+        );
+        if (outside?.ok !== true || !(outside.count > 0)) return answer;
+        return {
+          ...answer,
+          outsideView: {
+            count: outside.count,
+            ...(outside.complete === false ? { complete: false } : {}),
+            // Compact: where each is and the fields the question filtered.
+            nearest: (outside.items || []).map((item) => ({
+              id: item.id ?? null,
+              lat: item.lat ?? null,
+              lon: item.lon ?? null,
+              distanceKm: rounded(item.distanceKm),
+              ...Object.fromEntries(
+                (Array.isArray(queryArgs.filters) ? queryArgs.filters : [])
+                  .map((filter) => filter?.field)
+                  .filter((field) => field && field in item)
+                  .map((field) => [field, item[field]]),
+              ),
+            })),
+          },
+        };
       };
-      const first = await query();
+      const first = withFlightFilter(await query(), args.layers);
       // A voice question about a layer that is off turns that layer on and
       // is asked again; other callers get LAYER_OFF and the map is unchanged.
       if (
@@ -2266,7 +2305,7 @@ export function createGevActionRunner({
           ...turned,
           error: 'This request was superseded.',
         };
-      const answer = await query();
+      const answer = withFlightFilter(await query(), args.layers);
       return { ...answer, ...turned };
     }
 
@@ -2751,48 +2790,18 @@ export function createGevActionRunner({
   return runVoiceAction;
 }
 
+/** A finite number rounded to a whole, else null: compact tool results. */
+function rounded(value) {
+  return Number.isFinite(value) ? Math.round(value) : null;
+}
+/** Far matches an annotate_map result lists. */
+const FAR_MATCHES_LISTED = 3;
+/** Nearest matches outside the view a view-scoped empty answer lists. */
+const OUTSIDE_VIEW_NEAREST = 3;
 /** Layers a voice Cockpit entry can ride. */
 const COCKPIT_AIRCRAFT_LAYERS = Object.freeze(['flights', 'military']);
-/** Flight phases a voice Cockpit entry can ask for. */
-const COCKPIT_PHASES = new Set(['landing', 'departing']);
-/** How long entry waits for a just-switched-on aircraft layer's first data. */
-const COCKPIT_FIRST_DATA_WAIT_MS = 10_000;
-/** Airborne candidates read when picking an aircraft to ride. */
-const COCKPIT_PICK_CANDIDATES = 200;
-/** Below this altitude (m) a descending or climbing aircraft is near its airport. */
-const PHASE_MAX_ALTITUDE_M = 3000;
-/** Vertical rate (m/s, about 200 ft/min) that reads as descending or climbing. */
-const PHASE_MIN_VERTICAL_RATE_MPS = 1;
-
-/** Whether an airborne aircraft record reads as landing or departing. */
-function inFlightPhase(item, phase) {
-  const altitude = Number(item?.altitudeM);
-  const rate = Number(item?.verticalRateMps);
-  if (!Number.isFinite(altitude) || !Number.isFinite(rate)) return false;
-  if (altitude > PHASE_MAX_ALTITUDE_M) return false;
-  return phase === 'landing'
-    ? rate <= -PHASE_MIN_VERTICAL_RATE_MPS
-    : rate >= PHASE_MIN_VERTICAL_RATE_MPS;
-}
-
-/** What a voice Cockpit entry adds about the aircraft it picked. */
-function pickedEntry({ aircraft, phaseMatched }, phase) {
-  const name = aircraft.callsign || aircraft.id || aircraft.icao24;
-  return {
-    picked: {
-      id: aircraft.icao24,
-      callsign: aircraft.callsign || null,
-      altitudeM: aircraft.altitudeM ?? null,
-      verticalRateMps: aircraft.verticalRateMps ?? null,
-      distanceKm: aircraft.distanceKm ?? null,
-    },
-    ...(phase ? { phase, phaseMatched } : {}),
-    say:
-      phase && !phaseMatched
-        ? `No aircraft near the view reads as ${phase}, so Cockpit is on the nearest airborne one, ${name}.`
-        : `Cockpit is on ${name}${phase ? `, ${phase === 'landing' ? 'descending' : 'climbing'} at ${Math.round(aircraft.altitudeM)} m` : ''}.`,
-  };
-}
+/** Aircraft a Cockpit entry with nothing tracked lists. */
+const COCKPIT_CANDIDATES = 5;
 
 function selectedCockpitTarget(dataManager) {
   const selected = getSelectedEntityContext({ dataManager });
@@ -2892,6 +2901,8 @@ async function annotateMap(annotations, args = {}, reportProgress = () => {}) {
   );
   if (pendingOutline)
     reportProgress('outline', pendingOutline.label || pendingOutline.target);
+  const farMatches = [];
+  let unmeasured = false;
   for (const r of result.results || []) {
     if (r.ok) continue;
     // Route failures carry the specific missing waypoint name(s) in failedTargets;
@@ -2899,6 +2910,8 @@ async function annotateMap(annotations, args = {}, reportProgress = () => {}) {
     if (Array.isArray(r.failedTargets) && r.failedTargets.length)
       failedLabels.push(...r.failedTargets);
     else failedLabels.push(r.target || r.label || 'an unnamed place'); // target (the place) before caption
+    if (Array.isArray(r.farMatches)) farMatches.push(...r.farMatches);
+    if (r.measured === false) unmeasured = true;
   }
   return {
     ok: drewSome,
@@ -2907,6 +2920,13 @@ async function annotateMap(annotations, args = {}, reportProgress = () => {}) {
     failed: result.failed,
     partial: drewSome && someFailed,
     failedLabels: someFailed ? failedLabels : undefined,
+    // Named places found only far from the view (name and distance), left
+    // unmarked; the same call with flyTo true places them.
+    farMatches: farMatches.length
+      ? farMatches.slice(0, FAR_MATCHES_LISTED)
+      : undefined,
+    // A failed arrow or route: no distance or travel time was measured.
+    measured: unmeasured ? false : undefined,
     // A drawn route whose street routing was unavailable is a straight direct line,
     // not a real walking/driving route — flag it so the voice layer stays honest.
     routeFallback: (result.results || []).some((r) => r.ok && r.fallback),

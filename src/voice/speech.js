@@ -929,6 +929,22 @@ function annotateMap(result) {
   const parts = [];
   if (failed.length)
     parts.push(`Couldn't place ${listPhrase(failed.slice(0, 3))}.`);
+  const far = (Array.isArray(result?.farMatches) ? result.farMatches : [])
+    .slice(0, 3)
+    .map((match) =>
+      [
+        spokenLabel(match?.name || match?.target, 80),
+        Number.isFinite(match?.distanceKm)
+          ? `${Math.round(match.distanceKm).toLocaleString('en-US')} km away`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' — '),
+    )
+    .filter(Boolean);
+  if (far.length)
+    parts.push(`None near the view; found far away: ${far.join('; ')}.`);
+  if (result?.measured === false) parts.push('Nothing was measured.');
   if (result?.ok && result.routeFallback)
     parts.push('That line is straight-line distance, not a street route.');
   if (result?.capped) parts.push('The map is full. Clear it first?');
@@ -977,10 +993,14 @@ function analystQuery(result) {
   const filtered = result.flightsFilterNote
     ? ` ${sentence(spokenLabel(result.flightsFilterNote, 160))}`
     : '';
-  // A destination search that found none in view searched everywhere loaded.
-  const widened = result.scopeWidenedFrom === 'view' ? 'None in view. ' : '';
+  // None in view, with matches elsewhere among the loaded records.
+  const outsideCount = Number(result.outsideView?.count);
+  const outside =
+    outsideCount > 0
+      ? ` ${result.outsideView.complete === false ? 'At least ' : ''}${outsideCount.toLocaleString('en-US')} outside the view.`
+      : '';
   return {
-    say: `${widened}${answer}${result.partial ? ` ${missing}` : ''}${filtered}`,
+    say: `${answer}${result.partial ? ` ${missing}` : ''}${outside}${filtered}`,
   };
 }
 

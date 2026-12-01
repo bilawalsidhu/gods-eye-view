@@ -505,27 +505,17 @@ export function createAnnotationEngine({
     // allSettled gives per-item error isolation (one failed item never aborts the batch); the
     // mutation pass below then runs in ORDER, so de-dup, the synchronous live-cap check, and output
     // order are all preserved exactly as the old serial loop had them.
-    let settled = await Promise.allSettled(
-      list.map((spec) =>
-        resolveSpec(spec, controller.signal, opts.flyTo === true),
+    // A named place the near-view guard refuses is reported with its far
+    // match (name and distance), never placed: whether the person meant it
+    // is for the caller to judge, asking again with flyTo to place it.
+    const farMatches = list.map(() => []);
+    const settled = await Promise.allSettled(
+      list.map((spec, i) =>
+        resolveSpec(spec, controller.signal, opts.flyTo === true, (match) =>
+          farMatches[i].push(match),
+        ),
       ),
     );
-    // Places asked about by name that all lie far from the view ("how far is the
-    // Eiffel Tower from the Louvre" while looking at Austin) are what the person
-    // means, not wrong matches: when nothing in the call resolved, resolve the
-    // named items again without the near-view guard. The marks then sit off
-    // screen, so ensureMarksVisible below frames them. A call where anything
-    // resolved keeps the guard, so a far homonym never joins nearby marks.
-    if (
-      opts.flyTo !== true &&
-      !superseded() &&
-      settled.every((o) => o.status === 'rejected' || !o.value) &&
-      list.some(namesPlace)
-    ) {
-      settled = await Promise.allSettled(
-        list.map((spec) => resolveSpec(spec, controller.signal, true)),
-      );
-    }
 
     try {
       for (let i = 0; i < list.length; i += 1) {
@@ -536,7 +526,12 @@ export function createAnnotationEngine({
           if (outcome.status === 'rejected') throw outcome.reason; // resolution threw → same path as before
           const resolved = outcome.value;
           if (!resolved) {
-            results.push(failResult(spec, 'could not resolve location'));
+            results.push(
+              withFarMatches(
+                failResult(spec, 'could not resolve location'),
+                farMatches[i],
+              ),
+            );
             continue;
           }
           const anno = buildAnnotation(spec, resolved, persist);
@@ -824,10 +819,15 @@ export function createAnnotationEngine({
         } catch (error) {
           if (superseded()) break;
           results.push(
-            failResult(
-              spec,
-              error?.message || 'annotation failed',
-              Array.isArray(error?.failedTargets) ? error.failedTargets : null,
+            withFarMatches(
+              failResult(
+                spec,
+                error?.message || 'annotation failed',
+                Array.isArray(error?.failedTargets)
+                  ? error.failedTargets
+                  : null,
+              ),
+              farMatches[i],
             ),
           );
         }
@@ -903,7 +903,17 @@ export function createAnnotationEngine({
     };
   }
 
-  async function resolveSpec(spec, signal, allowDistant = false) {
+  async function resolveSpec(
+    spec,
+    signal,
+    allowDistant = false,
+    reportFar = null,
+  ) {
+    // Each named place's far match, kept with the words it was asked by.
+    const farMatchOf = (target) =>
+      reportFar
+        ? (match) => reportFar({ target: target ?? null, ...match })
+        : null;
     const type = normalizeType(spec?.type);
     // MANUAL geometry (drawTool.js): the person clicked the vertices, so there is
     // nothing to resolve. Same record shapes as a resolved spec, source 'manual'.
@@ -926,6 +936,7 @@ export function createAnnotationEngine({
           screenY: pt.screenY,
           footprint: false,
           allowDistant,
+          onFarMatch: farMatchOf(name),
           signal,
         });
         if (r) resolvedPts.push(r);
@@ -981,6 +992,7 @@ export function createAnnotationEngine({
         ...ends.from,
         footprint: false,
         allowDistant,
+        onFarMatch: farMatchOf(ends.from.target),
         signal,
       });
       const to = await resolveTarget({
@@ -989,6 +1001,7 @@ export function createAnnotationEngine({
         ...ends.to,
         footprint: false,
         allowDistant,
+        onFarMatch: farMatchOf(ends.to.target),
         signal,
       });
       if (!from || !to) {
@@ -1033,6 +1046,7 @@ export function createAnnotationEngine({
       // result return while the outline resolves, then upgrades the mark in place.
       deferFootprint: wantFootprint,
       allowDistant,
+      onFarMatch: farMatchOf(spec.target),
       signal,
     });
   }
@@ -1226,7 +1240,13 @@ export function createAnnotationEngine({
             ? 'resolved'
             : 'failed',
         ...(anno.outlineUnavailable
-          ? { message: 'Detailed outline unavailable' }
+          ? {
+              message: 'Detailed outline unavailable',
+              // What was found: the place's point, and no source that can
+              // trace its outline; the mark stays that point.
+              reason: 'no outline source',
+              shape: 'point',
+            }
           : {}),
         ...(fp && anno.synthesized ? { approximate: true } : {}),
       });
@@ -2128,23 +2148,25 @@ function specTargets(spec) {
   return spec?.target ? [spec.target] : [];
 }
 
+/** A failed result carries the far matches its named places had, if any. */
+function withFarMatches(result, matches) {
+  if (!matches?.length) return result;
+  return {
+    ...result,
+    farMatches: matches.slice(0, 3).map(({ target, name, distanceKm }) => ({
+      target,
+      name,
+      distanceKm,
+    })),
+  };
+}
+
 /**
  * An arrow's two ends. The schema offers them as target / latitude / longitude /
  * screenX / screenY with their to* twins, or as `points` like a route's; an end
  * given by neither comes from the matching point (the first for the start, the
  * second for the end).
  */
-/** Whether a spec names a place (target, arrow destination or a waypoint). */
-function namesPlace(spec) {
-  const named = (value) => typeof value === 'string' && value.trim() !== '';
-  return (
-    named(spec?.target) ||
-    named(spec?.toTarget) ||
-    (Array.isArray(spec?.points) &&
-      spec.points.some((point) => named(point?.target ?? point?.name)))
-  );
-}
-
 function arrowEnds(spec) {
   const points = Array.isArray(spec?.points) ? spec.points : [];
   const end = (fields, point) => {
@@ -2191,12 +2213,15 @@ function arrowEnds(spec) {
 function failResult(spec, error, failedTargets) {
   const targets =
     failedTargets && failedTargets.length ? failedTargets : specTargets(spec);
+  const type = normalizeType(spec?.type);
   return {
     ok: false,
     label: spec?.label || spec?.target || targets[0] || null,
     target: spec?.target ?? null,
     failedTargets: targets.length ? targets : null,
     error,
+    // A failed arrow or route measured no distance or travel time.
+    ...(type === 'arrow' || type === 'route' ? { measured: false } : {}),
   };
 }
 

@@ -107,19 +107,21 @@ test('Context opens the current view while Contacts requests show Nearby', () =>
 });
 
 test('nearest-aircraft selection stays out of Contacts and Cockpit', () => {
-  const start = voice.indexOf("'To enable an aircraft layer and SELECT or FIND");
+  const start = voice.indexOf("'For a request to enable an aircraft layer and SELECT or FIND");
   assert.ok(start >= 0, 'nearest-aircraft selection routing instruction is missing');
   const text = voice.slice(start, voice.indexOf('\n', start));
   assert.match(text, /Turn on flights and select the closest aircraft to Austin/);
   assert.match(text, /call select_nearest_aircraft once/);
-  assert.match(text, /it turns the layer on, flies there, refreshes it/);
-  assert.match(text, /skips on-ground records/);
-  assert.match(text, /selects the nearest airborne one/);
+  assert.match(text, /atomically turns on the requested aircraft layer first/);
+  assert.match(text, /waits for location arrival/);
+  assert.match(text, /refreshes that layer for the destination viewport/);
+  assert.match(text, /filters out landed\/on-ground records/);
+  assert.match(text, /nearest airborne result/);
   assert.match(text, /healthy fallback feed is valid data/i);
   assert.match(text, /Do not also call fly_to_location, set_layer_visibility, analyst_query, track_entity/);
   const routing = realtimeInstructions().split('\n').find(line => line.includes('"Open Context" calls set_panel_open'));
   assert.match(routing, /Space Missions and Cockpit need explicit naming/);
-  assert.match(text, /set_context_mode or control_cockpit/);
+  assert.match(text, /set_context_mode, or control_cockpit/);
 
   const byName = new Map(realtimeTools().map((tool) => [tool.name, tool]));
   assert.match(byName.get('set_context_mode').description, /Explicit Space Missions/);
