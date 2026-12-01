@@ -1442,3 +1442,141 @@ test("a click on a site's label box focuses it, as one on its dot does", async (
   scene.click(SITES.bravo.at);
   assert.equal(cockpit.orbital.focus.key, SITES.bravo.id);
 });
+
+test('Previous and Next ride on from a station view, past its own modules', async (t) => {
+  const scene = await inOrbit(t);
+  const { cockpit, satellites, store } = scene;
+  // Two more entries of the ISS, where it is: Poisk and a docked vehicle.
+  const station = [25544, 36086, 49044];
+  satellites.add(36086, { ...SATELLITES[25544], name: 'POISK' });
+  satellites.add(49044, { ...SATELLITES[25544], name: 'NAUKA' });
+  satellites.getCockpitCompanions = () =>
+    station.includes(satellites.tracked)
+      ? station.filter((id) => id !== satellites.tracked)
+      : [];
+  // The station view is Poisk's: riding the ISS hands over to that entry.
+  satellites.getCockpitMount = () =>
+    station.includes(satellites.tracked)
+      ? {
+          ...stationMount(scene),
+          key: 'poisk',
+          label: 'POISK',
+          noradId: 36086,
+          views: [{ key: 'poisk', label: 'POISK', noradId: 36086, card: null }],
+        }
+      : null;
+  const settleFrames = async () => {
+    run(scene, Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 15, { drift: 0 });
+    await refreshRows(scene);
+  };
+  await settleFrames();
+  assert.equal(cockpit.subjectId, 36086, 'on the station view’s entry');
+  assert.equal(
+    store.orbital.navigation.next?.id,
+    49260,
+    'Next is the nearest other satellite, not a module',
+  );
+  assert.equal(cockpit.rideOrbitalSatellite(49260), true);
+  await settleFrames();
+  // An ordinary satellite: both ways.
+  const back = store.orbital.navigation.previous?.id;
+  assert.ok(station.includes(back), 'Previous returns to the station');
+  assert.ok(store.orbital.navigation.next, 'Next from an ordinary satellite');
+  assert.equal(cockpit.rideOrbitalSatellite(back), true);
+  await settleFrames();
+  assert.ok(station.includes(cockpit.subjectId), 'back on the station');
+  assert.ok(
+    store.orbital.navigation.next &&
+      !station.includes(store.orbital.navigation.next.id),
+    'Next works again from the station',
+  );
+});
+
+test('Next from a station view leaves the station, even past a vehicle the station still claims', async (t) => {
+  const scene = await inOrbit(t);
+  const { cockpit, satellites, store } = scene;
+  // Nauka where the ISS is, and a vehicle 4 km above it: outside the 2 km
+  // label cluster, inside the station's 5 km reach.
+  satellites.add(49044, { ...SATELLITES[25544], name: 'NAUKA' });
+  satellites.add(47000, {
+    ...SATELLITES[25544],
+    alt: SATELLITES[25544].alt + 4_000,
+    name: 'PROGRESS',
+  });
+  const fromStation = (id) =>
+    Cesium.Cartesian3.distance(
+      satellites.position(id),
+      satellites.position(25544),
+    );
+  // As the layer: anything tracked within the reach is the station, and its
+  // view takes the ride back to Nauka on the next frame.
+  const onStation = () =>
+    satellites.tracked !== null && fromStation(satellites.tracked) <= 5_000;
+  satellites.getCockpitMount = () =>
+    onStation()
+      ? {
+          ...stationMount(scene),
+          key: 'nauka',
+          label: 'NAUKA',
+          noradId: 49044,
+          views: [{ key: 'nauka', label: 'NAUKA', noradId: 49044, card: null }],
+        }
+      : null;
+  satellites.getCockpitCompanions = () =>
+    onStation()
+      ? [25544, 49044, 47000].filter(
+          (id) => id !== satellites.tracked && fromStation(id) <= 10_000,
+        )
+      : [];
+  const settleFrames = async () => {
+    run(scene, Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 15, { drift: 0 });
+    await refreshRows(scene);
+  };
+  await settleFrames();
+  assert.equal(cockpit.subjectId, 49044, 'on the station view’s entry');
+  const next = store.orbital.navigation.next?.id;
+  assert.equal(next, 49260, 'not the vehicle the station claims');
+  assert.equal(cockpit.rideOrbitalSatellite(next), true);
+  await settleFrames();
+  assert.equal(cockpit.subjectId, 49260, 'the ride is not taken back');
+  assert.equal(cockpit.orbital.mount, null, 'the station view is left');
+  assert.ok(store.orbital.navigation.previous, 'Previous goes back');
+});
+
+test('Next twice from a station view never comes back to the station', async (t) => {
+  const scene = await inOrbit(t);
+  const { cockpit, satellites, store } = scene;
+  const station = [25544, 49044];
+  satellites.add(49044, { ...SATELLITES[25544], name: 'NAUKA' });
+  satellites.getCockpitMount = () =>
+    station.includes(satellites.tracked)
+      ? {
+          ...stationMount(scene),
+          key: 'nauka',
+          label: 'NAUKA',
+          noradId: 49044,
+          views: [{ key: 'nauka', label: 'NAUKA', noradId: 49044, card: null }],
+        }
+      : null;
+  satellites.getCockpitCompanions = () =>
+    station.includes(satellites.tracked)
+      ? station.filter((id) => id !== satellites.tracked)
+      : [];
+  const settleFrames = async () => {
+    run(scene, Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 15, { drift: 0 });
+    await refreshRows(scene);
+  };
+  await settleFrames();
+  assert.equal(cockpit.subjectId, 49044, 'on the station view’s entry');
+  for (let hop = 0; hop < 2; hop += 1) {
+    const next = store.orbital.navigation.next?.id;
+    assert.ok(next != null && !station.includes(next), `hop ${hop}: ${next}`);
+    assert.equal(cockpit.rideOrbitalSatellite(next), true);
+    await settleFrames();
+    assert.ok(!station.includes(cockpit.subjectId));
+  }
+  assert.ok(
+    !station.includes(store.orbital.navigation.next?.id),
+    'the station is not offered again',
+  );
+});

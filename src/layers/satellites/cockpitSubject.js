@@ -354,6 +354,35 @@ export function createCockpitSubject({ state: layerState, parts }) {
     },
 
     /**
+     * The entries sharing the ridden satellite's place (a station's modules
+     * and docked vehicles): the Cockpit's Previous and Next pass over them.
+     * On a station that is every entry within twice its companion radius,
+     * the reach at which tracking one still counts as the station (and its
+     * view takes the ride back).
+     * @returns {Array<number>} Empty outside the Cockpit.
+     */
+    getCockpitCompanions() {
+      if (!_cockpitHeld()) return [];
+      const ids = new Set(layerState._dockedCompanions);
+      const station = trackedStation(layerState, parts);
+      const at = station ? parts.rendering._pointPosition(station.norad) : null;
+      if (at) {
+        ids.add(station.norad);
+        const reachSq = (2 * station.companionRadiusM) ** 2;
+        for (const noradId of layerState._points.keys()) {
+          const p = parts.rendering._pointPosition(noradId);
+          if (!p) continue;
+          const dx = p.x - at.x;
+          const dy = p.y - at.y;
+          const dz = p.z - at.z;
+          if (dx * dx + dy * dy + dz * dz <= reachSq) ids.add(noradId);
+        }
+      }
+      ids.delete(layerState._trackedNorad);
+      return [...ids];
+    },
+
+    /**
      * Mark the satellite whose position the Cockpit camera occupies, or
      * release it. The hold applies while that satellite is tracked.
      * @param {string|number|null} noradId Subject NORAD id, or null to release.

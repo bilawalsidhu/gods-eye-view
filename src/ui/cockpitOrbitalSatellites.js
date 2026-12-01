@@ -39,7 +39,8 @@ function visits(controller) {
 /**
  * The satellites nearest the ridden one, nearest first (debris left out):
  * the layer's bounded nearest query, measured from the satellite itself
- * (not the camera, which may still be hopping to it).
+ * (not the camera, which may still be hopping to it). The entries sharing
+ * its place (a station's modules and docked vehicles) are left out too.
  * @returns {Array<object>} As the layer's `getNearestPositions`.
  */
 export function orbitalNearbySatellites(
@@ -53,7 +54,7 @@ export function orbitalNearbySatellites(
     if (!from) return [];
     return (
       layer.getNearestPositions(from, maxCount, {
-        excludeIds,
+        excludeIds: [...excludeIds, ...(layer.getCockpitCompanions?.() ?? [])],
         excludeClasses: ['debris'],
       }) || []
     );
@@ -66,10 +67,20 @@ export function orbitalNearbySatellites(
 export function nextOrbitalSatellite() {
   if (!inOrbit(this) || this.orbital.hop || this.orbital.awaitingFrame)
     return null;
+  // A station is one visit: every entry it has (modules, docked vehicles)
+  // counts as visited once any of them is ridden.
+  const state = this.orbital;
+  if (!(state.visitedCompanions instanceof Set))
+    state.visitedCompanions = new Set();
+  const companions =
+    this.services?.satellitesLayer?.getCockpitCompanions?.() ?? [];
+  if (companions.length) state.visitedCompanions.add(String(this.subjectId));
+  for (const id of companions) state.visitedCompanions.add(String(id));
   return (
     orbitalNearbySatellites.call(this, 1, [
       ...visits(this),
       this.subjectId,
+      ...state.visitedCompanions,
     ])[0] ?? null
   );
 }

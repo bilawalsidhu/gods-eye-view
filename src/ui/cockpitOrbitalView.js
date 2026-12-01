@@ -327,6 +327,9 @@ export function updateOrbital(nowMs) {
     );
   }
   state.mount = mount ? mount.label || '' : null;
+  // A station view sits on its mount at once: no hop is left to land, or
+  // Previous and Next would wait for it.
+  if (mount) state.hop = null;
   // On the satellite, or on the way to it after Previous/Next.
   const eye = mount
     ? clone(mount.position)

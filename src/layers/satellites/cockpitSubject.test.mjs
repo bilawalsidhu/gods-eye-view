@@ -789,6 +789,36 @@ test('a catalog satellite says before tracking whether it can be ridden', async 
   assert.equal(gps.cockpitIdentity, undefined, 'asking keeps nothing on it');
 });
 
+test('the entries sharing the ridden place are named only while the Cockpit rides', async (t) => {
+  const f = await fixture(t);
+  f.track(ISS_NORAD);
+  f.nextFrame();
+  f.state._dockedCompanions = new Set([36086]);
+  assert.deepEqual(f.methods.getCockpitCompanions(), [], 'tracked, not ridden');
+  f.methods.setCockpitSubject(String(ISS_NORAD));
+  assert.ok(f.methods.getCockpitCompanions().includes(36086));
+});
+
+test('on a station the Cockpit passes over every entry still counted as it', async (t) => {
+  const f = await fixture(t);
+  f.track(ISS_NORAD);
+  f.nextFrame();
+  f.methods.setCockpitSubject(String(ISS_NORAD));
+  // A vehicle 4 km off: beyond the 2 km label cluster, but within the
+  // station's 5 km companion reach, so tracking it brings the station view
+  // (and its ride) back. GPS, far off, is a satellite of its own.
+  f.state._dockedCompanions = new Set();
+  const iss = f.parts.rendering._pointPosition(ISS_NORAD);
+  const near = { x: iss.x + 4_000, y: iss.y, z: iss.z };
+  const pointPosition = f.parts.rendering._pointPosition;
+  f.parts.rendering._pointPosition = (id) =>
+    id === GPS ? near : pointPosition(id);
+  assert.ok(f.methods.getCockpitCompanions().includes(GPS));
+  f.parts.rendering._pointPosition = pointPosition;
+  assert.ok(!f.methods.getCockpitCompanions().includes(GPS));
+  assert.ok(!f.methods.getCockpitCompanions().includes(ISS_NORAD));
+});
+
 test('the station offers its mount only while the Cockpit rides it', async (t) => {
   const f = await fixture(t);
   const mount = { label: 'ZARYA' };
