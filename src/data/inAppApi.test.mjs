@@ -873,9 +873,13 @@ test('the in-app shell serves the key registry with the desktop removal control,
     assert.equal(
       byId.tomtom.managed,
       null,
-      'a shipped default is not removable',
+      'no key ships in the bundle, so this shell has no entry to remove',
     );
-    assert.equal(byId.tomtom.set, true, 'though it still reads as configured');
+    assert.equal(
+      byId.tomtom.set,
+      false,
+      'without a pasted key TomTom reads as not configured, which is the truth',
+    );
     assert.equal(
       byId['google-maps'].managed,
       null,
