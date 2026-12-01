@@ -66,6 +66,8 @@ export class RealtimeTurns {
     this.responseCreatePending = false;
     this.userTurnPending = false;
     this.pendingResponseInstructions = null;
+    // The first call of a response that did not complete (see its follow-up).
+    this.failedCall = null;
     this.pendingUserTextResponse = false;
     this.activeResponseId = null;
     this.supersededResponseIds = new Set();
@@ -857,8 +859,19 @@ export class RealtimeTurns {
         }
       } else {
         // Keep Radio handoff wording authoritative for ordinary multi-tool replies.
+        // One reply answers every call of the response, so it is told about
+        // the first that did not complete, whichever call finished last.
+        if (
+          toolResponseId &&
+          lastResult?.ok === false &&
+          this.failedCall?.responseId !== toolResponseId
+        )
+          this.failedCall = { responseId: toolResponseId, result: lastResult };
         const followupResult =
-          this.radio.pendingRadioPlaybackResult || lastResult;
+          this.radio.pendingRadioPlaybackResult ||
+          (toolResponseId && this.failedCall?.responseId === toolResponseId
+            ? this.failedCall.result
+            : lastResult);
         const instructions = responseInstructionForToolResult(followupResult);
         // The follow-up may call the tools for a request's other parts, but a
         // user turn runs at most MAX_TOOL_ROUNDS responses with tools.
@@ -873,6 +886,9 @@ export class RealtimeTurns {
         );
       }
     }
+    // A reply held back while this call ran (an earlier one of the same
+    // response queued it) goes out now, if this was the last still running.
+    this.flushPendingResponse();
     this.setStatus('listening', t('Ask or command'));
   }
 
@@ -1244,6 +1260,10 @@ export class RealtimeTurns {
       this.responseCreatePending ||
       this.progressGenerating() ||
       this.userTurnPending ||
+      // One reply for all of a response's calls: while any still runs, the
+      // reply waits for it (the last to finish asks again), so it never says
+      // a step is still under way and never calls a step again that is.
+      this.activeToolAbortControllers.size > 0 ||
       !this.dc ||
       this.dc.readyState !== 'open'
     )
@@ -1289,6 +1309,7 @@ export class RealtimeTurns {
     this.responseCreatePending = false;
     this.userTurnPending = false;
     this.pendingResponseInstructions = null;
+    this.failedCall = null;
     this.pendingUserTextResponse = false;
     this.activeResponseId = null;
     this.supersededResponseIds.clear();

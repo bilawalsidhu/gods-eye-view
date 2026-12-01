@@ -377,6 +377,13 @@ const BASEMAP_CONTEXT_WAIT_MS = 1500;
 const LAYER_ON_WAIT_MS = 8000;
 /** How long analyst_query enableLayers waits for a layer's first data. */
 const ANALYST_FIRST_DATA_MS = 12000;
+/** Resolves when `signal` aborts; never when there is none. */
+const aborted = (signal) =>
+  new Promise((resolve) => {
+    if (!signal) return;
+    if (signal.aborted) resolve();
+    else signal.addEventListener('abort', resolve, { once: true });
+  });
 const viewTargetCache = new WeakMap();
 
 /** Create application actions over the supplied scene and services. */
@@ -2983,6 +2990,13 @@ export function createGevActionRunner({
   let serializedAttempt = 0;
   let serializedSiblingGroup = null;
   let serializedSiblingTail = Promise.resolve();
+  // Every call one reply makes runs in the order the reply made them, each
+  // after the one before it has answered: a later call often needs what an
+  // earlier one sets up (a layer turned on before the time is moved over it,
+  // a plane selected before its Cockpit is entered). Run side by side, the
+  // later one failed on a map the earlier one had not changed yet.
+  let orderedGroup = null;
+  let orderedTail = Promise.resolve();
   // Direct/programmatic callers do not necessarily arrive through
   // createVoiceSession, so the runner must own the conversation lifetime of
   // its serialized spatial workflows as well. Reset/dispose abort the real
@@ -2999,6 +3013,31 @@ export function createGevActionRunner({
         error: 'Voice ended.',
       };
     const epoch = conversation;
+    let releaseOrdered = null;
+    const replyGroup = callerOptions.authorityGroup || null;
+    if (replyGroup) {
+      if (replyGroup !== orderedGroup) {
+        orderedGroup = replyGroup;
+        orderedTail = Promise.resolve();
+      }
+      const before = orderedTail;
+      const done = new Promise((resolve) => {
+        releaseOrdered = resolve;
+      });
+      orderedTail = before.then(() => done);
+      // A call given up on (its turn superseded, voice ended) stops waiting
+      // and does not run: it would act on a map the user has moved on from.
+      await Promise.race([before, aborted(callerOptions.signal)]);
+      if (callerOptions.signal?.aborted) {
+        releaseOrdered();
+        return {
+          ok: false,
+          action: name,
+          cancelled: true,
+          error: 'This request was superseded.',
+        };
+      }
+    }
     let attempt = null;
     let releaseSerializedSibling = null;
     if (serializedSiblingActions.has(name)) {
@@ -3091,6 +3130,7 @@ export function createGevActionRunner({
       return out;
     } finally {
       releaseSerializedSibling?.();
+      releaseOrdered?.();
     }
   }
   /**
@@ -3103,6 +3143,8 @@ export function createGevActionRunner({
     conversationAbort = new AbortController();
     conversation++;
     serializedAttempt++;
+    orderedGroup = null;
+    orderedTail = Promise.resolve();
     serializedSiblingGroup = null;
     serializedSiblingTail = Promise.resolve();
     analystEngine?.reset();

@@ -270,3 +270,87 @@ test('a far-point count names that point as the area; a found answer adds nothin
   assert.equal(found.loadedAroundView, undefined);
   runner.dispose();
 });
+
+test('the calls one reply makes run in the order it made them', async () => {
+  // Turning the layer on takes a while; the count after it must not start
+  // on a map the first call has not changed yet.
+  let release;
+  const slow = new Promise((resolve) => {
+    release = resolve;
+  });
+  const order = [];
+  const layer = fakeLayer(
+    'earthquakes',
+    'Earthquakes',
+    {
+      getAnalystRecords: () => {
+        order.push('counted');
+        return [{ id: 'q1', lat: 37.8, lon: -122.3, magnitude: 3.1 }];
+      },
+    },
+    {
+      firstUpdate: async () => {
+        await slow;
+        order.push('layer on');
+      },
+    },
+  );
+  const { runner, dataManager } = await runnerWith([layer]);
+  const reply = { authorityGroup: 'reply-1' };
+  const first = runner(
+    'set_layer_visibility',
+    { layerId: 'earthquakes', enabled: true },
+    reply,
+  );
+  const second = runner(
+    'analyst_query',
+    { layers: ['earthquakes'], scope: { kind: 'anywhere' } },
+    reply,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(order, [], 'the second call waits for the first');
+  release();
+  const [on, counted] = await Promise.all([first, second]);
+  assert.equal(on.ok, true, on.error);
+  assert.equal(counted.ok, true, counted.error);
+  assert.equal(order[0], 'layer on');
+  assert.equal(dataManager.isEnabled('earthquakes'), true);
+  // The count ran on the layer the first call turned on: it turned none on.
+  assert.equal(counted.layersTurnedOn, undefined);
+  runner.dispose();
+});
+
+test('a call whose turn was given up on stops waiting for the one before it and does not run', async () => {
+  const never = new Promise(() => {});
+  const layer = fakeLayer(
+    'earthquakes',
+    'Earthquakes',
+    {},
+    {
+      firstUpdate: () => never,
+    },
+  );
+  const { runner, dataManager } = await runnerWith([
+    layer,
+    fakeLayer('satellites', 'Satellites'),
+  ]);
+  const abort = new AbortController();
+  void runner(
+    'set_layer_visibility',
+    { layerId: 'earthquakes', enabled: true },
+    { authorityGroup: 'reply-1' },
+  );
+  const waiting = runner(
+    'set_layer_visibility',
+    { layerId: 'satellites', enabled: true },
+    { authorityGroup: 'reply-1', signal: abort.signal },
+  );
+  abort.abort();
+  const result = await Promise.race([
+    waiting,
+    new Promise((resolve) => setTimeout(() => resolve('still waiting'), 200)),
+  ]);
+  assert.equal(result.cancelled, true);
+  assert.equal(dataManager.isEnabled('satellites'), false);
+  runner.dispose();
+});

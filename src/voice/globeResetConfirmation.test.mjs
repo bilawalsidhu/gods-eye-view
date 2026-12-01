@@ -1030,9 +1030,11 @@ test('a real tool followup waits for a reset still pending in the previous respo
     args: {},
   });
   complete(controller, 'reset-response');
+  // The reply waits for every call of its response: none while the reset
+  // still runs, although the lookup has answered.
   assert.equal(
     sent.filter((event) => event.type === 'response.create').length,
-    1,
+    0,
   );
   assert.equal(
     JSON.parse(
@@ -1040,6 +1042,7 @@ test('a real tool followup waits for a reset still pending in the previous respo
     ).ok,
     true,
   );
+  // A response that starts meanwhile (a new request's) still waits for it.
   begin(controller, 'followup');
   const rotation = invoke(controller, {
     responseId: 'followup',
