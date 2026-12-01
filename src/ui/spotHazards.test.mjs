@@ -13,6 +13,7 @@ import {
   contextSearchOpen,
   contextSearchText,
 } from './contextSearch.js';
+import { noteHazardRefresh } from './hazardSources.js';
 import SpotConditions from './views/panels/SpotConditions.vue';
 import { useOmnibarStore } from './stores/omnibar.js';
 import { useEntityCardStore } from './stores/entityCard.js';
@@ -451,4 +452,26 @@ test('the hazard heading counts results beyond the five displayed rows', async (
       ?.textContent,
     '13',
   );
+});
+
+test('an open card reads a hazard feed again once its layer has', async (t) => {
+  const ttl = 5 * 60_000;
+  clockShift += ttl + 60_000;
+  t.mock.timers.enable({
+    apis: ['Date', 'setInterval'],
+    now: realNow() + clockShift,
+  });
+  const { asked, notifyLayers } = fixture(t, { firmsOn: false });
+  const reads = () =>
+    asked.filter((url) => url.includes('/api/cyclones')).length;
+  await settle();
+  assert.equal(reads(), 1);
+  notifyLayers();
+  await settle();
+  assert.equal(reads(), 1);
+  noteHazardRefresh('weather-cyclones');
+  notifyLayers();
+  await settle();
+  assert.equal(reads(), 2);
+  clockShift += ttl;
 });

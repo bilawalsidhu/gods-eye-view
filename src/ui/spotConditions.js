@@ -3,16 +3,15 @@ import { codeWord } from '../data/entityContext.js';
 import { adaptFirmsRecords } from '../data/firmsAdapt.js';
 import { fireDetectionKey } from '../data/firmsLabels.js';
 import { greatCircleKm } from '../geoDistance.js';
-import { formatNumber, msg, t, tn } from '../i18n/index.js';
+import { formatNumber, formatUtcDayMonth, msg, t, tn } from '../i18n/index.js';
 import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
 import { createCycloneSource } from '../layers/cyclones/source.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
 import { createFirmsSource } from '../layers/firms/source.js';
-import { hazardSources } from './hazardSources.js';
+import { hazardRefreshes, hazardSources } from './hazardSources.js';
 
-// Weather is kept per spot. Hazard feeds are global snapshots shared by
-// all spots for a few minutes, read from the sources the application gave
-// its catalog, else Core's own.
+// Weather is kept per spot. All spots share each hazard snapshot for a few
+// minutes or until its layer reads its source again.
 
 const BRIEF_TTL_MS = 10 * 60_000;
 const FEED_TTL_MS = 5 * 60_000;
@@ -45,34 +44,48 @@ export function regionalBrief(lat, lon, load, { force = false } = {}) {
 
 const feeds = new Map();
 let feedsFrom = null;
-function snapshot(name, load, force) {
+function snapshot(layerId, load, force) {
   const from = hazardSources();
   if (from !== feedsFrom) {
     feeds.clear();
     feedsFrom = from;
   }
-  const kept = feeds.get(name);
-  if (!force && kept && Date.now() - kept.at < FEED_TTL_MS) return kept.promise;
+  const seen = hazardRefreshes(layerId);
+  const kept = feeds.get(layerId);
+  if (
+    !force &&
+    kept &&
+    kept.seen === seen &&
+    Date.now() - kept.at < FEED_TTL_MS
+  )
+    return kept.promise;
   const promise = Promise.resolve()
     .then(load)
     .catch(() => null);
-  feeds.set(name, { at: Date.now(), promise });
+  feeds.set(layerId, { at: Date.now(), seen, promise });
   return promise;
 }
+// The kept snapshot is shared by every card, so no card aborts it.
 const read = (name, create) => () =>
-  (hazardSources()?.[name] ?? create()).getSnapshot();
+  (hazardSources()?.[name] ?? create()).getSnapshot({
+    signal: new AbortController().signal,
+  });
 const quakes = (force) =>
-  snapshot('quakes', read('earthquakes', createUsgsEarthquakeSource), force);
+  snapshot(
+    'earthquakes',
+    read('earthquakes', createUsgsEarthquakeSource),
+    force,
+  );
 const storms = (force) =>
-  snapshot('storms', read('cyclones', createCycloneSource), force);
+  snapshot('weather-cyclones', read('cyclones', createCycloneSource), force);
 const perimeters = (force) =>
   snapshot(
-    'perimeters',
+    'fire-perimeters',
     read('fire-perimeters', createWfigsPerimeterSource),
     force,
   );
 const fires = (force) =>
-  snapshot('fires', read('firms', createFirmsSource), force);
+  snapshot('local-firms', read('firms', createFirmsSource), force);
 
 // English compass points, which the UI shows through t().
 const COMPASS = [
@@ -165,6 +178,11 @@ export async function hazardReadNear(
       at,
     });
   }
+  const shownAt = Number.isFinite(perimeterSnap?.at)
+    ? perimeterSnap.at
+    : Infinity;
+  // A time after the moment shown is unknown in this snapshot.
+  const known = (time) => (time > shownAt ? null : time);
   for (const fire of perimeterSnap?.fires || []) {
     if (excludeKey === `fire-perimeters:${fire.stableId}`) continue;
     // The point the fire's card stands on, close enough for "how far".
@@ -186,7 +204,7 @@ export async function hazardReadNear(
       ]
         .filter(Boolean)
         .join(' · '),
-      time: fire.updatedTime || fire.discoveredTime || null,
+      time: known(fire.updatedTime) || known(fire.discoveredTime) || null,
       at,
     });
   }
@@ -208,6 +226,7 @@ export async function hazardReadNear(
     const nearest = hits.reduce((a, b) =>
       greatCircleKm(here, a) <= greatCircleKm(here, b) ? a : b,
     );
+    const end = fireSnap?.at;
     add({
       kind: 'hotspots',
       icon: 'local_fire_department',
@@ -216,7 +235,13 @@ export async function hazardReadNear(
         '{count} satellite fire hit',
         '{count} satellite fire hits',
       ),
-      detail: t('last day'),
+      detail:
+        Number.isFinite(end) && Math.abs(end) <= 8_640_000_000_000_000
+          ? t('24 h to {day} {time} UTC', {
+              day: formatUtcDayMonth(end),
+              time: new Date(end).toISOString().slice(11, 16),
+            })
+          : t('last day'),
       time: null,
       at: nearest,
     });

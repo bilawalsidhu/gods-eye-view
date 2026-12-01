@@ -269,9 +269,6 @@ export class StyleManager extends ShellFacade {
       creditAirports,
     });
     this.mapStackController = mapStackController;
-    this._restoreCardImagery = setCardImagery(
-      mapStackController?.getCardImagery?.(),
-    );
     this.placeSearch = placeSearch;
 
     this._navigation = new NavigationController({
@@ -779,6 +776,10 @@ export class StyleManager extends ShellFacade {
     // re-arms its own ticker if the batch is still running.
     this._feedback.observeVisibility();
     this._layerBindings.observeCamera();
+    // Last, so a constructor that throws leaves the card imagery as it was.
+    this._releaseCardImagery = setCardImagery(
+      mapStackController?.getCardImagery?.(),
+    );
   }
 
   // Compatibility reads for existing controls, scene snapshots and Cockpit.
@@ -1975,8 +1976,8 @@ export class StyleManager extends ShellFacade {
     this._mapSourceControls?.destroy();
     useDisplayStore(applicationPinia()).connectMapSource(null);
     useDisplayStore(applicationPinia()).publishMapSource(null);
-    this._restoreCardImagery?.();
-    this._restoreCardImagery = null;
+    this._releaseCardImagery?.();
+    this._releaseCardImagery = null;
     this._cameraOrientationControls?.destroy();
     this._releaseGlobeActions();
     this._cctvControls?.destroy();

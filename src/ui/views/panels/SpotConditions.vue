@@ -2,6 +2,7 @@
 import { computed, inject, nextTick, unref, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { formatNumber, onLocaleChange, t } from '../../../i18n/index.js';
 import { contextAgeText } from '../../contextTime.js';
+import { hazardRefreshes } from '../../hazardSources.js';
 import { hazardReadNear } from '../../spotConditions.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
 import { shownLayerName } from '../../layerNames.js';
@@ -234,14 +235,12 @@ const alerts = computed(() => {
     .filter((alert) => matchesContextSearch(alert.title, sayWords(alert.words, alert.text), alert.text));
 });
 
-// Hazards near the item, from the feeds the hazard layers read, kept for
-// five minutes whichever spot asks (spotConditions.js): the same cache
-// guards every read here, the scheduled ones included, so a feed is asked at
-// most once every five minutes. They look out as far as the Context radius,
-// also on a satellite's card (whose Nearby lists keep to its swath). They
-// are read again once the item has moved more than `settleKm` (after a
-// short settle), when the radius or FIRMS changes, in a new language, and
-// every five minutes while the card stays open.
+// Hazards look out as far as the Context radius, also on a satellite's card
+// (whose Nearby lists keep to its swath). All spots share the cached feeds.
+// The card reads again once the item moves more than `settleKm` (after a
+// short settle), when the radius, FIRMS or language changes, every five
+// minutes, and once a hazard layer reads its feed again (its poll or a
+// host's refresh for the timeline or camera).
 const HAZARD_LAYER = {
   quake: 'earthquakes',
   storm: 'weather-cyclones',
@@ -256,6 +255,7 @@ const hazards = ref([]);
 const hazardsPending = ref(true);
 const hazardsFailed = ref([]);
 let hazardsAt = null;
+let hazardsSeen = -1;
 let readingHazards = 0;
 let settleTimer = 0;
 const layerRows = () => omnibar.controls?.layers() || [];
@@ -271,6 +271,7 @@ const firesOn = computed(() => {
   return firmsLive();
 });
 async function readHazards() {
+  hazardsSeen = hazardRefreshes();
   hazardsAt = { lat: props.lat, lon: props.lon };
   const mine = ++readingHazards;
   const { rows, failed } = await hazardReadNear(props.lat, props.lon, contextRadiusKm.value, { fires: firmsLive(), excludeKey: props.excludeKey })
@@ -291,6 +292,9 @@ watch(
   { immediate: true },
 );
 watch([contextRadiusKm, firesOn], () => void readHazards());
+watch(() => store.layerRevision, () => {
+  if (hazardRefreshes() !== hazardsSeen) void readHazards();
+});
 const stopLocale = onLocaleChange(() => void readHazards());
 let rereadTimer = 0;
 onMounted(() => {
@@ -348,7 +352,7 @@ function flyToHazard(hazard) {
 // The feeds behind the hazard rows, credited in the card: their layers may
 // be off, so the map's own credits do not name them.
 const HAZARD_SOURCE = { quake: 'USGS', storm: 'NOAA NHC', wildfire: 'NIFC WFIGS', hotspots: 'NASA FIRMS' };
-const hazardSources = computed(() => {
+const hazardCredit = computed(() => {
   if (hazardsPending.value) return t('Loading');
   const sources = new Set(liveHazards.value.map((hazard) => HAZARD_SOURCE[hazard.kind]).filter(Boolean));
   for (const kind of failedKinds.value) {
@@ -454,7 +458,7 @@ const distance = (n) => {
           </UiButton>
         </li>
       </ul>
-      <p v-if="hazardSources" class="spot-conditions__source">{{ hazardSources }}</p>
+      <p v-if="hazardCredit" class="spot-conditions__source">{{ hazardCredit }}</p>
     </div>
 
     <div v-if="alerts.length" class="spot-conditions__block">

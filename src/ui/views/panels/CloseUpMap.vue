@@ -12,9 +12,8 @@ import { markKind } from '../../entityMark.js';
 import { cardImagery, cityCaption, closeUpPlace, closeUpZoom, onTileMap, tileBlock } from '../../mapTiles.js';
 
 // A close-up of where an item is, with its mark on the spot. Hazard cards
-// show the card imagery the map sources name (Esri World Imagery unless they
-// name other); other cards, and hazard cards when the map sources name none,
-// use the styled OpenFreeMap vector map.
+// show cardImagery() (Esri World Imagery by default). Other cards, and
+// hazard cards when it is null, use the OpenFreeMap vector map.
 const HAZARD_LAYERS = new Set([
   'earthquakes',
   'local-firms',
@@ -39,7 +38,8 @@ const props = defineProps({
 
 const emit = defineEmits(['state', 'entered']);
 const zoom = computed(() => closeUpZoom(props.card));
-const imagery = computed(() => HAZARD_LAYERS.has(props.card?.layerId) && cardImagery() !== null);
+const look = cardImagery();
+const imagery = computed(() => HAZARD_LAYERS.has(props.card?.layerId) && look !== null);
 // A moving item is drawn where it was when the map was taken, so the map is
 // taken again only once it has moved about 0.01° (about 1 km).
 const spot = ref(null);
@@ -64,8 +64,7 @@ watch(
 
 const imageryTiles = computed(() => {
   const at = spot.value;
-  const look = cardImagery();
-  return at?.imagery && look && onTileMap(at.lat) ? tileBlock(at.lat, at.lon, at.zoom, look.tiles) : [];
+  return at?.imagery && onTileMap(at.lat) ? tileBlock(at.lat, at.lon, at.zoom, look.tiles) : [];
 });
 
 // The caption names the place itself when the card does, else the city
@@ -85,7 +84,7 @@ watch(
 const place = computed(() => ownPlace.value || cityCaption(near.value));
 const credit = computed(() =>
   imagery.value
-    ? { short: cardImagery().credit, full: cardImagery().creditFull }
+    ? { short: look.credit, full: look.creditFull }
     : { short: OPENFREEMAP_CARD_CREDIT, full: OPENFREEMAP_CARD_CREDIT_FULL },
 );
 

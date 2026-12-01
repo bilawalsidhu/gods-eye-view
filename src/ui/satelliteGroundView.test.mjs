@@ -604,7 +604,7 @@ test('the ground view draws the imagery the map sources name, with no Esri names
       creditFull: 'Example imagery, in full',
     }),
   );
-  let view = mount(t, { lat: 48.85, lon: 2.35, active: true, swathKm: 290 });
+  const view = mount(t, { lat: 48.85, lon: 2.35, active: true, swathKm: 290 });
   await turn();
   await nextTick();
   const frame = groundFrame(48.85, 290);
@@ -623,12 +623,16 @@ test('the ground view draws the imagery the map sources name, with no Esri names
     credit.querySelector('small').textContent,
     'Example imagery, in full',
   );
+});
 
+test('with no imagery named, the ground view shows only its label', async (t) => {
   t.after(setCardImagery(null));
-  view = mount(t, { lat: 48.85, lon: 2.35, active: true, swathKm: 290 });
+  const view = mount(t, { lat: 48.85, lon: 2.35, active: true, swathKm: 290 });
   await turn();
   await nextTick();
   assert.equal(view('.satellite-ground__tile').length, 0);
   assert.equal(view('.satellite-ground__credit').length, 0);
+  assert.equal(view('.satellite-ground__point').length, 0);
+  assert.equal(view('.satellite-ground__swath').length, 0);
   assert.equal(view('.satellite-ground__label').length, 1);
 });

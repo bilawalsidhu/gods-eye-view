@@ -576,12 +576,14 @@ engine as the controller's and `createDefaultMapSources`' `engine` option.
 Without one, constructing a controller throws, naming that export.
 
 A registry supplies `sources`, `defaultId`, `unknownId` and optional `recoveryId`.
-It may also supply `cardImagery`: `{ tiles, credit, creditFull, labels,
-labelsCredit, labelsCreditFull }` (tile addresses with `{z}/{y}/{x}`) that a
-hazard card's close-up and a satellite's ground view draw, or `null` for none
-(hazard cards then use the vector card map, the ground view shows its label
-only); without it they draw Esri World Imagery, and the ground view adds
-Esri's place names.
+The registry can set `cardImagery` for hazard close-ups and satellite ground
+views. `tiles` is required and holds `{z}`, `{x}` and `{y}`. The optional
+`labels` template adds place names to the ground view. `creditFull` and
+`labelsCredit` default to `credit`. For the expanded label credit,
+`labelsCreditFull` falls back to `labelsCredit`, then `creditFull`, then
+`credit`. With `cardImagery: null`, hazard cards use the vector card map
+and the ground view shows only its label. Omitting `cardImagery` selects
+Esri World Imagery with Esri's place names on the ground view.
 Each source has a user-facing `descriptor`, availability/reason, and either an
 `imagery({ signal })` factory or a supplied `tileset`/`createTileset({ signal })`.
 Imagery sources can share a terrain definition with a stable `id` and
@@ -628,10 +630,10 @@ its satellites and Contacts uses its aircraft, vessels and installations. Data
 registration, controls and voice actions read those same instances. The
 catalog's `hazardSources` are the same `earthquakes`, `cyclones`,
 `fire-perimeters` and `firms` source objects; `application/data` hands them to
-Context's nearby hazards. Destruction
-remains the manager's responsibility; classification also observes application
-abort when startup has not reached registration. Scene engines remain page-owned,
-so this change does not introduce multiple simultaneous viewers.
+Context's nearby hazards.
+Destruction remains the manager's responsibility; classification also observes
+application abort when startup has not reached registration. Scene engines remain
+page-owned, so this change does not introduce multiple simultaneous viewers.
 
 Direct `src/data` compatibility entries retain their old defaults. Some, such as
 `src/data/aisLiveVessels.js`, no longer re-export testing helpers; their tests

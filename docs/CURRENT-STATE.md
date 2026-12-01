@@ -981,8 +981,11 @@ position: an item without a photo (an aircraft without photo, route or model
 included) gets a close-up map (`CloseUpMap.vue`), drawn on one canvas from
 OpenFreeMap's vector tiles in the app's dark or light toner style (`src/ui/cardMap.js`,
 `src/ui/cardMapStyle.js`), with the item's mark glowing in the accent colour
-and "© OpenStreetMap contributors · © OpenMapTiles" at its top. The
-top-corner Light map button switches the close-up and map-backed pins together.
+and "© OpenStreetMap contributors · © OpenMapTiles" at its top. Hazard cards
+(earthquakes, FIRMS, fire perimeters and cyclones) draw Esri World Imagery
+or the map sources' `cardImagery`. With `cardImagery: null` they use the
+vector map. The top-corner Light map button switches the vector close-up and
+map-backed pins together.
 Dark is the default and the browser keeps the selected style. Its tiles
 come through the OpenFreeMap owner the traffic layer and outlines share; each
 is painted once as it loads, and a map whose tiles cannot be read stays plain
@@ -1052,9 +1055,10 @@ the application gave its catalog (`earthquakes`, `cyclones`,
 `fire-perimeters`, `firms`; the standard app's are the public feeds below)
 also while those layers are off, and satellite fire hits only
 while the FIRMS layer is on (no `/api/firms` request otherwise). The feeds
-are global snapshots kept 5 minutes whichever spot asks, so a pick fetches
-each at most once every 5 minutes. Earthquakes go from the browser to USGS
-(USGS sees the reader's IP address); storms and perimeters go through the
+are global snapshots shared across spots for 5 minutes or until the hazard's
+layer reads its source again. After a poll or a host refresh for the timeline
+or camera, an open card reads the refreshed feed again. Earthquakes go from
+the browser to USGS (USGS sees the reader's IP address); storms and perimeters go through the
 app server's cached `/api/cyclones` and `/api/fire-perimeters`. USGS, cyclone and perimeter reads require no key. While FIRMS is on,
 a server cache miss uses the deployment’s NASA map key and consumes its
 transaction allowance. A kind whose source the application left out shows
@@ -5177,8 +5181,10 @@ the application's Vue views (see [VUE-MIGRATION.md](VUE-MIGRATION.md)). The
 standalone entry supplies settings, the default service clients, the default
 providers and the default catalog. Compatibility entrypoints, data entrypoints
 included, keep defaults for direct callers; normal startup does not change
-global service slots or configure global sources. Annotation proximity guards
-are on by default and allow distant targets only for explicit navigation.
+global service slots or configure global sources, except that the data phase
+hands Context's nearby hazards the catalog's hazard sources until the application
+stops. Annotation proximity guards are on by default and allow distant targets
+only for explicit navigation.
 
 Startup failure cleans up acquired resources. Explicit application destruction
 aborts construction, cancels pending playback/annotations and delayed welcome UI,

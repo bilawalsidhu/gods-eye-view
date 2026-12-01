@@ -157,3 +157,28 @@ test("a hazard feed the application left out reads as unavailable, not as Core's
   ]);
   assert.deepEqual(fetches, []);
 });
+
+test("a new set of hazard feeds is read at once, not from the previous set's kept snapshots", async (t) => {
+  countFetches(t);
+  const feeds = (place) => ({
+    earthquakes: {
+      getSnapshot: async () => [{ stableId: 'q', lat: 35, lon: -108, place }],
+    },
+    cyclones: { getSnapshot: async () => ({ storms: [] }) },
+    'fire-perimeters': { getSnapshot: async () => ({ fires: [] }) },
+    firms: { getSnapshot: async () => ({ fires: [] }) },
+  });
+  const releaseA = setHazardSources(feeds('A quake'));
+  const first = await hazardReadNear(35, -108, 50);
+  releaseA();
+  assert.equal(
+    first.rows.find(({ kind }) => kind === 'quake').detail,
+    'A quake',
+  );
+  t.after(setHazardSources(feeds('B quake')));
+  const second = await hazardReadNear(35, -108, 50);
+  assert.equal(
+    second.rows.find(({ kind }) => kind === 'quake').detail,
+    'B quake',
+  );
+});

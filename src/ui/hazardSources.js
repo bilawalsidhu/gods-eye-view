@@ -4,14 +4,35 @@
  * (`hazardReadNear` in ./spotConditions.js): the sources the application
  * gave its catalog once its data is set up, else Core's own feeds.
  */
+// The layers that read those feeds.
+const HAZARD_LAYERS = new Set([
+  'earthquakes',
+  'weather-cyclones',
+  'fire-perimeters',
+  'local-firms',
+]);
 let current = null;
-/** `{earthquakes, cyclones, 'fire-perimeters', firms}`, or null for Core's own feeds. */
+const refreshes = new Map();
+let refreshCount = 0;
+
+/** `{earthquakes, cyclones, 'fire-perimeters', firms}` or null. */
 export const hazardSources = () => current;
-/** Read hazards from `next` (null: Core's own); returns a function that puts the previous back. */
+
+/** Returns a function that clears them while they are still the ones set. */
 export function setHazardSources(next = null) {
-  const previous = current;
   current = next;
   return () => {
-    if (current === next) current = previous;
+    if (current === next) current = null;
   };
 }
+
+/** A hazard layer read its feed again, so Context's kept snapshot is out of date. */
+export function noteHazardRefresh(layerId) {
+  if (!HAZARD_LAYERS.has(layerId)) return;
+  refreshes.set(layerId, (refreshes.get(layerId) ?? 0) + 1);
+  refreshCount++;
+}
+
+/** Number of refreshes for one hazard layer, or across all hazard layers. */
+export const hazardRefreshes = (layerId) =>
+  layerId === undefined ? refreshCount : (refreshes.get(layerId) ?? 0);

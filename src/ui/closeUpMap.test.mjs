@@ -6,7 +6,7 @@ import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { parse } from 'vue/compiler-sfc';
+import { sfcStyleRules } from '../testSupport/sfcStyleRules.mjs';
 import { createApp, h, nextTick, reactive, ref } from 'vue';
 import {
   CLOSE_UP_ZOOM,
@@ -272,18 +272,22 @@ const mobileCss = withoutComments(
     'utf8',
   ),
 );
-const componentCss = parse(
-  fs.readFileSync(
-    new URL('./views/panels/CloseUpMap.vue', import.meta.url),
-    'utf8',
-  ),
-).descriptor.styles.map((style) => withoutComments(style.content));
+const componentRules = sfcStyleRules(
+  new URL('./views/panels/CloseUpMap.vue', import.meta.url),
+);
 const rulesFor = (pattern) =>
-  [css, mobileCss, ...componentCss].flatMap((sheet) =>
-    [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-      .filter(([, selector]) => pattern.test(selector))
-      .map(([, selector, body]) => ({ selector: selector.trim(), body })),
-  );
+  [css, mobileCss]
+    .flatMap((sheet) =>
+      Array.from(
+        sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g),
+        ([, selector, body]) => ({
+          selector: selector.trim(),
+          body,
+        }),
+      ),
+    )
+    .concat(componentRules)
+    .filter(({ selector }) => pattern.test(selector));
 
 test('map credits wrap or allow scrolling across the single imagery credit line', () => {
   const rules = rulesFor(
@@ -529,7 +533,7 @@ test('a map used without the prop is shown and follows its item as before', asyn
   assert.notDeepEqual(asked[1].tiles, asked[0].tiles);
 });
 
-test('a hazard card draws the imagery the map sources name, and the vector map when they name none', async (t) => {
+test('a hazard card draws the imagery the map sources name', async (t) => {
   useSource(t);
   const template = 'https://imagery.example/{z}/{y}/{x}';
   t.after(
@@ -545,7 +549,7 @@ test('a hazard card draws the imagery the map sources name, and the vector map w
     active: true,
     card: { layerId: 'earthquakes', kind: 'earthquake' },
   };
-  let all = mount(t, props);
+  const all = mount(t, props);
   await settle();
   const srcs = all('img').map((tile) => tile.src);
   assert.deepEqual(
@@ -556,15 +560,23 @@ test('a hazard card draws the imagery the map sources name, and the vector map w
   );
   assert.ok(srcs.length > 0);
   assert.ok(srcs.every((src) => !src.includes('arcgisonline')));
-  let [credit] = all('.close-up-map__top .map-credit');
+  const [credit] = all('.close-up-map__top .map-credit');
   assert.equal(credit.textContent, 'Example imagery');
   assert.equal(credit.title, 'Example imagery, in full');
+});
 
+test('a hazard card uses the vector map when the map sources name no imagery', async (t) => {
+  useSource(t);
   t.after(setCardImagery(null));
-  all = mount(t, props);
+  const all = mount(t, {
+    lat: 60.4,
+    lon: -147.9,
+    active: true,
+    card: { layerId: 'earthquakes', kind: 'earthquake' },
+  });
   await settle();
   assert.equal(all('img').length, 0, 'no imagery tiles');
   assert.equal(all('canvas').length, 1, 'the vector card map');
-  [credit] = all('.close-up-map__top .map-credit');
+  const [credit] = all('.close-up-map__top .map-credit');
   assert.equal(credit.textContent, OPENFREEMAP_CARD_CREDIT);
 });

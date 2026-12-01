@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLayerCatalog, catalogControlServices } from './catalog.js';
+import { hazardRefreshes, hazardSources } from '../ui/hazardSources.js';
 import { createApplicationData } from './data.js';
 
 const metadata = (layers) =>
@@ -154,4 +155,35 @@ test('controls bind catalog instances rather than similarly named defaults', () 
     () => catalogControlServices(createLayerCatalog([], [])),
     /Control layer missing/,
   );
+});
+
+test("data setup hands Context the catalog's hazard feeds and their layers' refreshes until cleanup", async (t) => {
+  const previous = globalThis.document;
+  globalThis.document = { getElementById: () => null };
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+  const layers = [{ id: 'one' }];
+  const feeds = {};
+  const releases = [];
+  const { dataManager } = createApplicationData({
+    scene: { viewer: {} },
+    controls: { styleManager: { attachDataManager() {} } },
+    catalog: {
+      ...createLayerCatalog(layers, metadata(layers)),
+      hazardSources: feeds,
+    },
+    defer: (release) => releases.push(release),
+  });
+  assert.equal(hazardSources(), feeds);
+  const total = hazardRefreshes();
+  const layer = hazardRefreshes('fire-perimeters');
+  dataManager._notifyListeners({ type: 'refresh', layerId: 'fire-perimeters' });
+  assert.equal(hazardRefreshes('fire-perimeters'), layer + 1);
+  assert.equal(hazardRefreshes(), total + 1);
+  dataManager._notifyListeners({ type: 'refresh', layerId: 'one' });
+  assert.equal(hazardRefreshes(), total + 1);
+  for (const release of releases.reverse()) await release();
+  assert.equal(hazardSources(), null);
 });

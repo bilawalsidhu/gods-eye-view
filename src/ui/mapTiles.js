@@ -76,8 +76,9 @@ export const cityCaption = (city) =>
         .join(', ')
     : '';
 
-/** Esri World Imagery with World Boundaries and Places names: the card maps' imagery by default. */
-export const DEFAULT_CARD_IMAGERY = Object.freeze({
+// Esri World Imagery with World Boundaries and Places names: what hazard
+// close-ups and satellite ground views draw by default.
+const DEFAULT_CARD_IMAGERY = Object.freeze({
   tiles: ESRI_TILES,
   credit: ESRI_IMAGERY_CARD_CREDIT,
   creditFull: ESRI_IMAGERY_CREDIT,
@@ -89,31 +90,31 @@ let imagery = DEFAULT_CARD_IMAGERY;
 /** What a hazard's close-up and a satellite's ground view draw, or null for no imagery. */
 export const cardImagery = () => imagery;
 /**
- * Draw `next` on the card maps: `{tiles, credit, creditFull, labels,
- * labelsCredit, labelsCreditFull}` with tile addresses holding `{z}`, `{y}`
- * and `{x}`; null for no imagery, undefined to keep the current one. Returns
- * a function that puts the previous one back.
+ * Draw `next` on hazard close-ups and satellite ground views: `{tiles,
+ * credit, creditFull, labels, labelsCredit, labelsCreditFull}` with tile
+ * addresses holding `{z}`, `{y}` and `{x}`; null for no imagery, undefined
+ * for Esri's. Returns a function that puts Esri's back while `next` is
+ * still the one drawn.
  */
 export function setCardImagery(next) {
-  const previous = imagery;
-  if (next !== undefined && next !== null) {
-    if (typeof next?.tiles !== 'string')
+  let look = next === undefined ? DEFAULT_CARD_IMAGERY : null;
+  if (next) {
+    if (typeof next.tiles !== 'string')
       throw new TypeError('Card imagery needs a tile address');
     const credit = next.credit ?? '';
-    const labelsCredit = next.labelsCredit ?? credit;
-    next = Object.freeze({
+    look = Object.freeze({
       tiles: next.tiles,
       credit,
       creditFull: next.creditFull ?? credit,
       labels: next.labels ?? null,
-      labelsCredit,
-      labelsCreditFull: next.labelsCreditFull ?? labelsCredit,
+      labelsCredit: next.labelsCredit ?? credit,
+      labelsCreditFull:
+        next.labelsCreditFull ?? next.labelsCredit ?? next.creditFull ?? credit,
     });
   }
-  const stored = next === undefined ? imagery : next;
-  imagery = stored;
+  imagery = look;
   return () => {
-    if (imagery === stored) imagery = previous;
+    if (imagery === look) imagery = DEFAULT_CARD_IMAGERY;
   };
 }
 
@@ -125,7 +126,7 @@ export function setCardImagery(next) {
  * @param {number} lat
  * @param {number} lon
  * @param {number} zoom
- * @param {string} [template] The tile address, with `{z}`, `{y}` and `{x}`;
+ * @param {string} [template] The tile address. Every `{z}`, `{y}` and `{x}` is filled.
  *   Esri World Imagery unless given.
  * @returns {Array<{key: string, src: string, left: number, top: number}>}
  */
@@ -148,9 +149,9 @@ export function tileBlock(lat, lon, zoom, template = ESRI_TILES) {
       list.push({
         key: `${zoom}/${column}/${row}`,
         src: template
-          .replace('{z}', zoom)
-          .replace('{y}', row)
-          .replace('{x}', column),
+          .replaceAll('{z}', zoom)
+          .replaceAll('{y}', row)
+          .replaceAll('{x}', column),
         left: originLeft + dx * TILE,
         top: originTop + dy * TILE,
       });

@@ -1422,7 +1422,7 @@ test('a hung imagery attempt that lands after its deadline is released, never ca
   assert.equal(good.destroyed, true);
 });
 
-test("a registry may name the card maps' imagery; the controller hands it on as given", () => {
+test('a registry may name the imagery of hazard close-ups and ground views; the controller hands it on as given', () => {
   const registry = (extra) => ({
     defaultId: 'sat',
     sources: [

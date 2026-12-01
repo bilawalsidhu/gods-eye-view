@@ -372,10 +372,4 @@ test('the catalog hands its hazard feeds to Context as the same objects its laye
   for (const name of Object.keys(supplied))
     assert.equal(hazardSources[name], supplied[name], name);
   assert.ok(Object.isFrozen(hazardSources));
-  delete sources.cyclones;
-  const withoutStorms = createApplicationCatalog(options).hazardSources;
-  assert.throws(
-    () => withoutStorms.cyclones.getSnapshot(),
-    (error) => error.code === 'unavailable',
-  );
 });

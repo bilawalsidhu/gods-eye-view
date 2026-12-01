@@ -6,17 +6,14 @@ import { placeBelow } from '../../../data/placeBelow.js';
 import { cardImagery, onTileMap, tileBlock } from '../../mapTiles.js';
 import { GROUND_VIEW_WIDTH_PX, groundFrame, swathPaths } from '../../satelliteSwath.js';
 
-// The card imagery shows the ground beneath the satellite. The still is retaken as the satellite moves, and its tiles
-// load only while the view shows.
+// The ground beneath the satellite, from cardImagery(). The still is
+// retaken as the satellite moves, and its tiles load only while the view shows.
 // With a swath, the view stands back so the swath, drawn to scale as a
 // faint outline, takes about half its width, with the coast and
 // places round it. Without one, near a town it looks close in, at
 // street-block scale; over open water or empty land, where a close view
 // would be a blank, it stands well back so coasts and terrain show. The
-// image is the card imagery: Esri World Imagery with place names, the app's
-// keyless basemap, from its classic tile endpoint, unless the map sources
-// name other imagery or none. Its credit, naming every source, sits at the
-// foot, the long form expands on demand.
+// imagery's credit sits at the foot. The long form expands on demand.
 const props = defineProps({
   lat: { type: Number, default: null },
   lon: { type: Number, default: null },
@@ -112,20 +109,19 @@ watch(
 
 // A 3 by 3 block of tiles round the spot, placed so the spot is at the
 // centre, and the same block of place names over it.
-const onMap = computed(() => Boolean(spot.value) && onTileMap(spot.value.lat));
+const look = cardImagery();
+const onMap = computed(() => Boolean(look && spot.value) && onTileMap(spot.value.lat));
 const tiles = computed(() =>
-  onMap.value && cardImagery() ? tileBlock(spot.value.lat, spot.value.lon, spot.value.zoom, cardImagery().tiles) : [],
+  onMap.value ? tileBlock(spot.value.lat, spot.value.lon, spot.value.zoom, look.tiles) : [],
 );
 const labels = computed(() =>
-  onMap.value && cardImagery()?.labels ? tileBlock(spot.value.lat, spot.value.lon, spot.value.zoom, cardImagery().labels) : [],
+  onMap.value && look.labels ? tileBlock(spot.value.lat, spot.value.lon, spot.value.zoom, look.labels) : [],
 );
-const credit = computed(() => {
-  const look = cardImagery();
-  if (!look) return null;
-  return labels.value.length
+const credit = computed(() =>
+  labels.value.length
     ? { short: look.labelsCredit, full: look.labelsCreditFull }
-    : { short: look.credit, full: look.creditFull };
-});
+    : { short: look.credit, full: look.creditFull },
+);
 
 // The geographic boundary uses the same origin, zoom and scale as the tiles.
 const swath = computed(() => {
@@ -157,7 +153,7 @@ const where = computed(() => {
     </div>
     <span v-if="onMap" class="satellite-ground__point" aria-hidden="true"></span>
     <span v-if="spot" class="satellite-ground__label"><strong>{{ spot.near ? `${spot.near} · ${where}` : where }}</strong></span>
-    <details v-if="onMap && credit" class="satellite-ground__credit">
+    <details v-if="onMap" class="satellite-ground__credit">
       <summary class="map-credit">{{ credit.short }}</summary>
       <small class="map-credit">{{ credit.full }}</small>
     </details>
