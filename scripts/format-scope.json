@@ -1810,5 +1810,8 @@
   "src/ui/contextRadioSheet.test.mjs",
   "src/ui/nearbyMissions.test.mjs",
   "src/ui/missionsByTime.test.mjs",
+  "src/voice/timeActions.test.mjs",
+  "src/voice/flightFilterActions.test.mjs",
+  "src/voice/layerTurnOn.test.mjs",
   "src/openSkyTrackGovernor.test.mjs"
 ]

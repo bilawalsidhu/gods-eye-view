@@ -1008,14 +1008,18 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // Canonical serialization pins every tool name, description, property and
   // ordering while allowing source formatting. Derived from the unchanged
   // release schema before formatting (the previous source-byte pin passed).
-  // show_street_level (street-level photos) is a later, separate tool.
+  // show_street_level (street-level photos) is a later, separate tool, and
+  // so are control_time (the world timeline) and filter_flights (the Flights
+  // layer's categories, airlines and types).
   // Pin the complete production schema before projecting the first-run contract.
+  // control_time and filter_flights add two tools, and move_camera says a
+  // globe rotation from close in zooms out first.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'd93c79e39e265395d0c4cb78a120c90850db208360df1e3af90ccbef781486c4',
+    'a4691dec5aaf5097780a7c21b9531e461778e2457e43a2acdd3e27f11373134d',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1027,6 +1031,8 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
         'osm_query',
         'show_street_level',
         'open_stories',
+        'control_time',
+        'filter_flights',
       ].includes(tool.name),
   );
   const hudLayout = legacyTools.find((tool) => tool.name === 'set_hud')
@@ -1060,8 +1066,17 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   visualStyle.enum = [...visualStyle.enum, 'snow'];
   // Tilt to an angle adds pitchDeg and rewords direction; restore
   // the legacy camera fields to keep the pin.
-  const camera = legacyTools.find((tool) => tool.name === 'move_camera')
-    .parameters.properties;
+  const cameraTool = legacyTools.find((tool) => tool.name === 'move_camera');
+  // A globe rotation from close in zooms out first instead of refusing;
+  // restore the legacy sentence.
+  assert.ok(
+    cameraTool.description.endsWith(' From close in it zooms out first.'),
+  );
+  cameraTool.description = cameraTool.description.replace(
+    ' From close in it zooms out first.',
+    ' It checks fit and may refuse.',
+  );
+  const camera = cameraTool.parameters.properties;
   assert.equal(camera.pitchDeg.type, 'number');
   delete camera.pitchDeg;
   camera.direction.description =
@@ -1116,10 +1131,10 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // adds the analyst area scopes and the osm-places layer.
   // control_cockpit states the own-layer entry rule (Contacts not required).
   // Fire Perimeters queries add lastGrowthTime.
-  assert.equal(block.length, 31475, 'serialized tool schema length drifted');
+  assert.equal(block.length, 31521, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    'e99762c8c757a2afcb9cf561438949152ca16b3fd5f9fe72cfc09032daacf3a5',
+    'a59d033035fc56b2cb89c4d02642ca5fc00bb3ad9782f5a5463963f99c054a8d',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

@@ -28,7 +28,10 @@ import { MAX_SINCE_DAYS } from '../layers/streetLevel/policy.js';
 import { SINCE_STOPS } from '../ui/streetLevelPresentation.js';
 import { FIRMS_CONFIDENCE_MODES, MIN_FRP_MW_MAX } from './firmsIntensity.js';
 
-/** The Flights category toggles as a fresh state holds them: all shown. */
+/**
+ * The Flights category toggles and airline/type filter as a fresh state
+ * holds them: every category shown, no airline or type filter.
+ */
 const SHOWN_FLIGHT_CATEGORIES = Object.freeze({
   airliners: true,
   regional: true,
@@ -37,6 +40,8 @@ const SHOWN_FLIGHT_CATEGORIES = Object.freeze({
   helicopters: true,
   ground: true,
   other: true,
+  airlines: '',
+  types: '',
 });
 
 function deferred() {

@@ -958,14 +958,11 @@ export function createAnnotationEngine({
       };
     }
     if (type === 'arrow') {
+      const ends = arrowEnds(spec);
       const from = await resolveTarget({
         placeSearch,
         viewer,
-        target: spec.target,
-        latitude: spec.latitude,
-        longitude: spec.longitude,
-        screenX: spec.screenX,
-        screenY: spec.screenY,
+        ...ends.from,
         footprint: false,
         allowDistant,
         signal,
@@ -973,11 +970,7 @@ export function createAnnotationEngine({
       const to = await resolveTarget({
         placeSearch,
         viewer,
-        target: spec.toTarget,
-        latitude: spec.toLatitude,
-        longitude: spec.toLongitude,
-        screenX: spec.toScreenX,
-        screenY: spec.toScreenY,
+        ...ends.to,
         footprint: false,
         allowDistant,
         signal,
@@ -987,8 +980,8 @@ export function createAnnotationEngine({
         // blame the wrong place (a valid origin → unresolved destination must report
         // the destination, not the origin/caption).
         const failed = [];
-        if (!from) failed.push(spec.target || 'the origin');
-        if (!to) failed.push(spec.toTarget || 'the destination');
+        if (!from) failed.push(ends.from.target || 'the origin');
+        if (!to) failed.push(ends.to.target || 'the destination');
         // Static message; names go only into failedTargets (structured DATA).
         const err = new Error('could not locate one or both arrow endpoints');
         err.failedTargets = failed;
@@ -2108,9 +2101,53 @@ function specTargets(spec) {
     return spec.points.map((p) => p?.target ?? p?.name).filter(Boolean);
   }
   if (type === 'arrow') {
-    return [spec?.target, spec?.toTarget].filter(Boolean);
+    const ends = arrowEnds(spec);
+    return [ends.from.target, ends.to.target].filter(Boolean);
   }
   return spec?.target ? [spec.target] : [];
+}
+
+/**
+ * An arrow's two ends. The schema offers them as target / latitude / longitude /
+ * screenX / screenY with their to* twins, or as `points` like a route's; an end
+ * given by neither comes from the matching point (the first for the start, the
+ * second for the end).
+ */
+function arrowEnds(spec) {
+  const points = Array.isArray(spec?.points) ? spec.points : [];
+  const end = (fields, point) => {
+    const given = Object.values(fields).some((value) => value != null);
+    const source = given ? fields : point || {};
+    return {
+      target: source.target ?? source.name,
+      latitude: source.latitude,
+      longitude: source.longitude,
+      screenX: source.screenX,
+      screenY: source.screenY,
+    };
+  };
+  return {
+    from: end(
+      {
+        target: spec?.target,
+        latitude: spec?.latitude,
+        longitude: spec?.longitude,
+        screenX: spec?.screenX,
+        screenY: spec?.screenY,
+      },
+      points[0],
+    ),
+    to: end(
+      {
+        target: spec?.toTarget,
+        latitude: spec?.toLatitude,
+        longitude: spec?.toLongitude,
+        screenX: spec?.toScreenX,
+        screenY: spec?.toScreenY,
+      },
+      points[1],
+    ),
+  };
 }
 
 /**
