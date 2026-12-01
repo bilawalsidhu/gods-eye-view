@@ -1813,5 +1813,7 @@
   "src/voice/timeActions.test.mjs",
   "src/voice/flightFilterActions.test.mjs",
   "src/voice/layerTurnOn.test.mjs",
-  "src/openSkyTrackGovernor.test.mjs"
+  "src/openSkyTrackGovernor.test.mjs",
+  "src/adsbdbCacheGovernor.test.mjs",
+  "src/layers/enrichmentRateLimitRetry.test.mjs"
 ]

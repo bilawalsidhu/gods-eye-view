@@ -5384,6 +5384,37 @@ plugins and shared request helpers. Importing it starts no sockets or timers.
 The aircraft normalizer is separately available through the portable
 `gods-eye-view/sources/adsb-lol` export.
 
+### ADSBDB enrichment bounds
+
+`/api/adsbdb` admits 720 requests/minute per client, an IPv4 address or an
+IPv6 /64 (`GEV_RATELIMIT_ADSBDB_PER_MIN`; `0` disables), and 2,160/minute
+across all clients, three times the per-client cap, following the same
+variable. A refused request answers 429 with `Retry-After: 60`, the length of
+the limiter's sliding window, and reaches neither the cache nor
+api.adsbdb.com. Each browser enrichment queue drips at most 300/minute and one
+tab runs two (Flights and Local ADS-B), so one tab's queues together, at most
+600/minute, fit within the default per-client budget; it can still be refused
+when other users share its network (an IPv6 /64, a NAT or a reverse proxy) or
+the overall cap is reached. Behind a reverse proxy every user arrives from
+the proxy's address and they share one budget; such a setup should raise
+`GEV_RATELIMIT_ADSBDB_PER_MIN` to about 600 per tab expected at once. Both
+queues already made a refused lookup askable again after their 60-second
+cool-down; they now wait the refusal's own `retryAfterMs` instead, which the
+live source's `httpError` sets to 45 s for every 429 (the server's
+`Retry-After` is not read). Planespotters photo lookups share the Flights
+queue, so a rate-limited one is also asked again after 45 s.
+
+Both enrichment caches hold at most 20,000 entries each, dropping the
+least-recently-written first. `.gev-cache/adsbdb.json` stores each cache as
+ordered `[key, entry]` pairs, so that order survives a restart; a file in the
+older object form is ordered by each entry's write time. Entries past their
+24-hour TTL are discarded when the file is read back, a file above 16 MiB is
+skipped rather than parsed, and requests that arrive while it is read wait for
+it. An evicted key costs one upstream request the next time it is asked for;
+cached answers are otherwise unchanged.
+
+Updated: November 30, 2026
+
 ## Control names for assistive technology
 
 Scope, Bloom, Sharpen and location search have explicit accessible names.
