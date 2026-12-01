@@ -749,7 +749,8 @@ export function createGevActionRunner({
             statuses.length === 1 &&
             !filters.length &&
             !asked.sortBy &&
-            (kind === 'region' || kind === 'radius') &&
+            (kind === 'region' ||
+              (kind === 'radius' && scope.km >= 1 && scope.km <= 2000)) &&
             !('place' in area && area.place === '<place>'),
           countedOver:
             kind === 'region'

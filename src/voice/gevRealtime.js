@@ -40,9 +40,9 @@ export function withToolCatalog(runner, loadCatalog, { viewBounds } = {}) {
 /**
  * A plain analyst count over a named area or radius, on a layer that loads
  * only around the view, where the view had nothing (`liveFeedSearches`): the
- * catalog tool that reads the same live feed in that area counts it, and the
- * answer is that count, saying what area it covered, with the view's own
- * answer beside it.
+ * catalog tool that reads the same live feed in that area is asked too, and
+ * its count rides beside the analyst answer (`liveFeed`), saying what area it
+ * covered. The analyst answer itself is unchanged.
  */
 async function withLiveFeedCounts(result, loadCatalog, options) {
   const searches = result?.liveFeedSearches;
@@ -51,31 +51,27 @@ async function withLiveFeedCounts(result, loadCatalog, options) {
   const [search] = searches;
   const catalog = search ? await loadCatalog().catch(() => null) : null;
   if (!catalog?.get?.(search.tool)) return rest;
+  const stale = () =>
+    options.signal?.aborted || options.isCurrent?.() === false;
   let found;
   try {
     found = await catalog.call(search.tool, search.args, {
       signal: options.signal,
     });
   } catch (error) {
-    options.signal?.throwIfAborted?.();
-    return { ...rest, liveFeedError: `${search.tool}: ${error.message}` };
+    if (stale()) return rest;
+    return { ...rest, liveFeed: { tool: search.tool, error: error.message } };
   }
   const total = found?.data?.total;
-  if (!Number.isFinite(total)) return rest;
+  if (stale() || !Number.isFinite(total)) return rest;
   return {
-    ok: true,
-    action: 'analyst_query',
-    layers: [search.layerKey],
-    count: total,
-    countedOver: search.countedOver,
-    source: `${search.tool}, the live feed`,
-    summary: found.summary,
-    viewAnswer: {
-      ok: rest.ok,
-      ...(Number.isFinite(rest.count) ? { count: rest.count } : {}),
-      ...(rest.code ? { code: rest.code } : {}),
-      ...(rest.error ? { error: rest.error } : {}),
-      ...(rest.loadedAroundView ? { note: rest.loadedAroundView } : {}),
+    ...rest,
+    liveFeed: {
+      layer: search.layerKey,
+      count: total,
+      countedOver: search.countedOver,
+      source: `${search.tool}, the live feed`,
+      summary: found.summary,
     },
   };
 }

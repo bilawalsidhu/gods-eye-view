@@ -298,10 +298,12 @@ test('an area count on a layer loaded around the view also asks its live feed, f
     layers: ['ais-live-vessels'],
     scope: { kind: 'radius', center: { lat: 0, lon: -160 }, km: 5000 },
   });
-  assert.equal(
-    radius.liveFeedSearches[0].countedOver,
-    '2000 km around 0, -160',
-  );
+  assert.equal(radius.liveFeedSearches, undefined);
+  const near = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'radius', center: { lat: 0, lon: -160 }, km: 50 },
+  });
+  assert.equal(near.liveFeedSearches[0].countedOver, '50 km around 0, -160');
   const filtered = await runner('analyst_query', {
     layers: ['ais-live-vessels'],
     scope: { kind: 'region', name: 'Oakland' },
@@ -312,7 +314,7 @@ test('an area count on a layer loaded around the view also asks its live feed, f
   runner.dispose();
 });
 
-test('the catalog answers an area count with the live feed, saying what it covered', async () => {
+test('the live feed count rides beside the analyst answer, saying what it covered', async () => {
   const calls = [];
   const catalog = {
     get: (name) => name === 'get_transit_vehicles',
@@ -326,13 +328,17 @@ test('the catalog answers an area count with the live feed, saying what it cover
   };
   const countedOver =
     'the bounding box of "Boston" (get_transit_vehicles looks a place up as its box, not its outline)';
+  const view = {
+    ok: false,
+    action: 'analyst_query',
+    code: 'NOT_READY',
+    error: 'transit is still loading or off — no records yet.',
+    layersTurnedOn: ['transit'],
+  };
+  let current = true;
   const run = withToolCatalog(
     async () => ({
-      ok: false,
-      action: 'analyst_query',
-      code: 'NOT_READY',
-      error: 'transit is still loading or off — no records yet.',
-      loadedAroundView: 'Transit holds only what was loaded around the view.',
+      ...view,
       liveFeedSearches: [
         {
           layerKey: 'transit',
@@ -352,20 +358,21 @@ test('the catalog answers an area count with the live feed, saying what it cover
     { name: 'get_transit_vehicles', args: { area: { place: 'Boston' } } },
   ]);
   assert.deepEqual(result, {
-    ok: true,
-    action: 'analyst_query',
-    layers: ['transit'],
-    count: 501,
-    countedOver,
-    source: 'get_transit_vehicles, the live feed',
-    summary: '501 transit vehicles in Boston.',
-    viewAnswer: {
-      ok: false,
-      code: 'NOT_READY',
-      error: 'transit is still loading or off — no records yet.',
-      note: 'Transit holds only what was loaded around the view.',
+    ...view,
+    liveFeed: {
+      layer: 'transit',
+      count: 501,
+      countedOver,
+      source: 'get_transit_vehicles, the live feed',
+      summary: '501 transit vehicles in Boston.',
     },
   });
+  const superseded = await run(
+    'analyst_query',
+    {},
+    { isCurrent: () => current && (current = false) },
+  );
+  assert.deepEqual(superseded, view);
 });
 
 test('a live search that fails leaves the view answer and says why', async () => {
@@ -387,7 +394,9 @@ test('a live search that fails leaves the view answer and says why', async () =>
   assert.deepEqual(await run('analyst_query', {}), {
     ok: true,
     count: 0,
-    liveFeedError:
-      'get_transit_vehicles: Transit feeds are unavailable right now',
+    liveFeed: {
+      tool: 'get_transit_vehicles',
+      error: 'Transit feeds are unavailable right now',
+    },
   });
 });
