@@ -463,7 +463,7 @@ export const ACTION_DESCRIPTIONS = {
         },
         layerId: {
           description:
-            'Optional: flights, military, ais-live-vessels or satellites. Other layers are not trackable; for fires use query "biggest fire" (turns the fires layer on).',
+            'Optional: flights, military, ais-live-vessels or satellites; the named layer is turned on if it is off, then searched. Without it, the enabled layers are searched. Other layers are not trackable; for fires use query "biggest fire" (turns the fires layer on).',
           $position: 1,
         },
       },

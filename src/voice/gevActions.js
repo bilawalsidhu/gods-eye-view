@@ -836,9 +836,12 @@ export function createGevActionRunner({
     for (const layerId of layerIds) {
       let records = [];
       try {
+        // Every loaded aircraft, not the first 2,000 a bare read returns: a
+        // busy sky holds more, and the one named is often outside those.
         records =
-          dataManager.layers?.get?.(layerId)?.module?.getAnalystRecords?.() ||
-          [];
+          dataManager.layers
+            ?.get?.(layerId)
+            ?.module?.getAnalystRecords?.(ANALYST_RECORD_CAP) || [];
       } catch {
         records = [];
       }
@@ -2945,10 +2948,14 @@ export function createGevActionRunner({
     }
 
     if (name === 'track_entity') {
-      // Fires are tracked on the FIRMS layer: it is turned on if it is off.
+      // Fires are tracked on the FIRMS layer, and a named aircraft, vessel or
+      // satellite layer is searched: either is turned on if it is off.
+      const named = args.layerId ? normalizeLayerId(args.layerId) : null;
       const needs = /\bfires?\b/i.test(String(args.query || ''))
         ? ['local-firms']
-        : [];
+        : TRACKABLE_FAMILIES.some((family) => family.layerId === named)
+          ? [named]
+          : [];
       return withLayersOn('track_entity', needs, runOptions, () =>
         trackEntity(viewer, dataManager, styleManager, args, {
           isCurrent: current,
@@ -3241,7 +3248,7 @@ function riddenAircraft(dataManager, styleManager) {
     const records =
       dataManager.layers
         ?.get?.(target.layerId)
-        ?.module?.getAnalystRecords?.() || [];
+        ?.module?.getAnalystRecords?.(ANALYST_RECORD_CAP) || [];
     const id = String(target.id).toLowerCase();
     const record = records.find(
       (row) => String(row?.icao24 || '').toLowerCase() === id,

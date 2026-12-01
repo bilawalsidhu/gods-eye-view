@@ -7,3 +7,8 @@
   cancelled, or a voice session reset, while it waits its turn does not run,
   and the follow-up is told about a call that failed even when a later one
   completed (Mazeyar Moeini Feizabadi; Sameh Khamis, #2066).
+- Cockpit entry on a named aircraft searches every loaded aircraft: a busy sky
+  holds more than the first 2,000 it read, so an aircraft voice had just
+  selected could come back as not loaded. `track_entity` naming an aircraft,
+  vessel or satellite layer that is off turns it on and searches it (Sameh
+  Khamis, #2066).
