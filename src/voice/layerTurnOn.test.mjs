@@ -1,5 +1,6 @@
-// A voice request that needs a layer that is off turns that layer on itself
-// and then answers, rather than telling the person to turn it on.
+// A question about a layer that is off says which layer is off and the calls
+// that turn it on; enableLayers:true turns it on and answers in one call.
+// Requests that act on a layer (CCTV, Radio) turn it on themselves.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
@@ -60,11 +61,51 @@ async function runnerWith(layers, { styleManager, placeSearch } = {}) {
   return { runner, dataManager };
 }
 
-test('a voice question about a layer that is off turns it on and answers', async () => {
+test('a question about a layer that is off reports it and the calls that turn it on', async () => {
   const { runner, dataManager } = await runnerWith([quakes()]);
   const result = await runner('analyst_query', {
     layers: ['earthquakes'],
     scope: { kind: 'anywhere' },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'LAYER_OFF');
+  assert.deepEqual(result.layersOff, ['earthquakes']);
+  // The error, read first, names the call that answers.
+  assert.equal(
+    result.error,
+    'Earthquakes is off. analyst_query with enableLayers:true turns it on and answers.',
+  );
+  assert.match(result.turnOn, /analyst_query with enableLayers:true/);
+  assert.match(result.turnOn, /set_layer_visibility \(layerId "earthquakes"\)/);
+  assert.equal(result.layersTurnedOn, undefined);
+  assert.equal(dataManager.isEnabled('earthquakes'), false, 'map unchanged');
+  runner.dispose();
+});
+
+test('a partial answer names the queried layer that is off', async () => {
+  const { runner, dataManager } = await runnerWith([
+    quakes(),
+    fakeLayer('local-firms', 'Fires', { getAnalystRecords: () => [] }),
+  ]);
+  await dataManager.setEnabled('earthquakes', true, { origin: 'test' });
+  const result = await runner('analyst_query', {
+    layers: ['earthquakes', 'local-firms'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(result.unanswered, ['local-firms']);
+  assert.deepEqual(result.layersOff, ['local-firms']);
+  assert.match(result.turnOn, /enableLayers:true turns Fires on/);
+  assert.equal(dataManager.isEnabled('local-firms'), false);
+  runner.dispose();
+});
+
+test('enableLayers:true turns the layer on and answers in one call', async () => {
+  const { runner, dataManager } = await runnerWith([quakes()]);
+  const result = await runner('analyst_query', {
+    layers: ['earthquakes'],
+    scope: { kind: 'anywhere' },
+    enableLayers: true,
   });
   assert.equal(dataManager.isEnabled('earthquakes'), true);
   assert.equal(result.ok, true, result.error);
@@ -72,7 +113,45 @@ test('a voice question about a layer that is off turns it on and answers', async
   runner.dispose();
 });
 
-test('a caller that must not change the map still gets LAYER_OFF, stated as a fact', async () => {
+test('enableLayers:true waits for a layer whose first data arrives after the switch', async () => {
+  // Vessels stream in: the switch's own update brings nothing, a later one
+  // brings the first data.
+  let updates = 0;
+  let loaded = false;
+  const vessels = {
+    id: 'ais-live-vessels',
+    name: 'Live AIS Vessels',
+    source: 'test',
+    updateInterval: -1,
+    async init() {},
+    async enable() {},
+    async disable() {},
+    async update() {
+      updates += 1;
+      if (updates > 1) loaded = true;
+    },
+    getStats: () => ({
+      count: loaded ? 1 : 0,
+      lastUpdate: loaded ? Date.now() : null,
+    }),
+    getAnalystRecords: () =>
+      loaded ? [{ id: 'v1', lat: 37.8, lon: -122.4 }] : [],
+  };
+  const { runner, dataManager } = await runnerWith([vessels]);
+  setTimeout(() => dataManager.refreshLayer('ais-live-vessels'), 50);
+  const result = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'anywhere' },
+    enableLayers: true,
+  });
+  assert.equal(dataManager.isEnabled('ais-live-vessels'), true);
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.count, 1);
+  assert.deepEqual(result.layersTurnedOn, ['ais-live-vessels']);
+  runner.dispose();
+});
+
+test('a programmatic caller without enableLayers gets LAYER_OFF, stated as a fact', async () => {
   const { runner, dataManager } = await runnerWith([quakes()]);
   const result = await runner(
     'analyst_query',
@@ -139,8 +218,55 @@ test('a radius around a named place with no centre is placed by the place search
   const result = await runner('analyst_query', {
     layers: ['earthquakes'],
     scope: { kind: 'radius', name: 'San Francisco', km: 50 },
+    enableLayers: true,
   });
   assert.deepEqual(asked, ['San Francisco']);
   assert.equal(result.ok, true, result.error);
+  runner.dispose();
+});
+
+/** A vessels layer holding what loaded around the view: one ship near Atlanta's coast. */
+const viewVessels = () =>
+  fakeLayer('ais-live-vessels', 'Live AIS Vessels', {
+    getAnalystRecords: () => [
+      { id: 'v1', lat: 32.08, lon: -81.09, destination: 'SAVANNAH' },
+    ],
+  });
+
+test('a vessel count beyond the view that finds nothing names the area call', async () => {
+  const { runner, dataManager } = await runnerWith([viewVessels()]);
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const result = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'destination', op: 'contains', value: 'Oakland' }],
+  });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.count, 0);
+  assert.equal(
+    result.loadedAroundView,
+    'Live AIS Vessels holds only what was loaded around the view; vessels_in_area reads the live feed in any area: vessels_in_area {"area":{"place":"Oakland"},"group_by":"destination"}.',
+  );
+  runner.dispose();
+});
+
+test('a far-point count names that point as the area; a found answer adds nothing', async () => {
+  const { runner, dataManager } = await runnerWith([viewVessels()]);
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const far = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'radius', center: { lat: 37.8, lon: -122.3 }, km: 50 },
+  });
+  assert.equal(far.count, 0);
+  assert.match(
+    far.loadedAroundView,
+    /vessels_in_area \{"area":\{"lat":37\.8,"lon":-122\.3,"radius_km":50\}\}/,
+  );
+  const found = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(found.count, 1);
+  assert.equal(found.loadedAroundView, undefined);
   runner.dispose();
 });

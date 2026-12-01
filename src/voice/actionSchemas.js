@@ -271,6 +271,8 @@ const schemas = [
         aircraftClass: {
           type: 'string',
         },
+        aircraft: { type: 'string', maxLength: 40 },
+        enableLayers: { type: 'boolean' },
         voicePanel: { type: 'string', enum: ['preview', 'settings'] },
       },
       required: ['action'],
@@ -993,6 +995,9 @@ const schemas = [
           type: 'number',
         },
         followUp: {
+          type: 'boolean',
+        },
+        enableLayers: {
           type: 'boolean',
         },
       },

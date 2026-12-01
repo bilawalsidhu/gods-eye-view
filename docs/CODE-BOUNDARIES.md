@@ -161,6 +161,12 @@ credentials, requests, caches, environment loading, or rendering. Callers retain
 input validation and upstream-response acceptance. The boundary check builds
 this entry independently and rejects Node imports.
 
+`gods-eye-view/sources/nominatim-outlines` exports
+`createNominatimOutlineClient`, the client named-place outlines ask
+(`/api/geocode/outline`, with its `/api/geocode/status` probe). Its `fetchImpl`
+carries both requests, so an application whose routes need its own signed
+requests builds one with that fetch and passes it as `requests.outlines`.
+
 The browser's direct geocoding, annotation rendering and full Overpass query
 service remain in their existing modules.
 

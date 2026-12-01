@@ -372,6 +372,10 @@ configurable endpoints and a scoped transport. Changing an endpoint works only
 for a compatible protocol; another protocol supplies a service adapter.
 Cancellation discards late response bodies, and replacing a source invalidates
 its pending results. Source disposal does not silently reinstate a default.
+`createApplicationOperations` also takes `requests.outlines`, an outline
+client with `lookup()` (`createNominatimOutlineClient` from
+`sources/nominatim-outlines`, built with the application's own fetch); without
+it outlines ask with the page's plain fetch.
 Inspector worldwide counts use the page-scoped
 `configureApplicationServices({ layerCounts })` adapter. To use another host
 with the same count protocol, build that adapter with

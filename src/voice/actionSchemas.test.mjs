@@ -82,7 +82,17 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // control_time (the world timeline) and filter_flights (the Flights
     // layer's categories, airlines and types) add two tools.
     // move_camera says a globe rotation from close in zooms out first.
-    '0dec5163c61f131c0b9f733d0847959467bd236b7400be1db45c20f8e7fc911a',
+    // control_cockpit can name the aircraft to ride; annotate_map flyTo and
+    // resolve_area radiusM describe what they do.
+    // analyst_query and control_cockpit add enableLayers (turn the layers
+    // that are off on, in the same call); analyst_query reports layersOff,
+    // and control_time and filter_flights describe their results.
+    // control_cctv, track_entity (fires), frame_overhead and set_panel_open
+    // (radio/cctv) say they turn their layer on; control_cockpit and
+    // resolve_area's AREA_TIMEOUT describe what they do.
+    // control_cockpit's aircraft says analyst_query can find one to name,
+    // and that in Cockpit it switches the ride.
+    'd07ea3c950e4785e8228b6413d0752fa5659708742dc23125a223505ce8110f2',
   );
 });
 
@@ -190,6 +200,11 @@ test('all legacy action arguments are byte-identical after removing the delibera
   const property = (name) =>
     legacy.find((tool) => tool.name === name).parameters.properties;
   delete property('control_cockpit').voicePanel;
+  // Cockpit entry can name the aircraft to ride.
+  delete property('control_cockpit').aircraft;
+  // Cockpit entry and analyst queries can turn their layers that are off on.
+  delete property('control_cockpit').enableLayers;
+  delete property('analyst_query').enableLayers;
   delete property('set_layer_visibility').layerId.enum;
   delete property('show_data_layers_menu').layerId.enum;
   delete property('get_entity_context').layerId.enum;
@@ -359,16 +374,19 @@ test('the benchmark still rejects an empty track_entity although the model-facin
   );
 });
 
-test('globe reset guidance requires a separate explicit command after refusal', () => {
+test('globe rotation guidance describes rotate_globe, the reset and the refusal', () => {
   const paragraph = realtimeInstructions()
     .split('\n')
     .find((line) => line.includes('globe-view-required'));
   assert.ok(paragraph);
-  assert.match(paragraph, /calls only move_camera motion rotate_globe/);
-  assert.match(paragraph, /explicit user Reset\/Show Globe View/);
-  assert.match(paragraph, /never from your own plan/);
-  assert.match(paragraph, /bare yes\/ok/);
-  assert.match(paragraph, /Do not ask a question/);
+  assert.match(paragraph, /move_camera motion rotate_globe spins Earth/);
+  assert.match(paragraph, /zooms out to the whole globe itself, then rotates/);
+  assert.match(
+    paragraph,
+    /waits for the reset and is not run if the reset fails/,
+  );
+  assert.match(paragraph, /globe-view-required: rotation is not available/);
+  assert.doesNotMatch(paragraph, /\b(never|always|only|must|do not)\b/i);
 });
 
 test('direct voice timeout schema accepts None and exact integers, rejects malformed duration', () => {
