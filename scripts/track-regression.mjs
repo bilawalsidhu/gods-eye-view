@@ -39,6 +39,15 @@ import { respondToPlanespotters } from './qa-photo-stub.mjs';
 import { arrivalAngleViolated, arrivalRotationPassed } from '../src/tooling/trackArrivalObservation.mjs';
 import { aircraftModelSpec } from '../src/data/fleetModels.js';
 import { ensureGeoidReady, geoidHeight } from '../src/data/geoid.js';
+import { MODEL_DISSOLVE_MS } from '../src/data/iconTrueSize.js';
+
+/**
+ * How close the camera comes to an aircraft whose 3D model a check needs.
+ * A model takes over from its icon once the aircraft's true size on screen
+ * outgrows the icon (iconModelHandoffThresholds); in this 1280×800 viewport
+ * an airliner crosses that between 1.2 and 1.6 km.
+ */
+const MODEL_VIEW_M = 800;
 
 /** The fleet model set the aircraft layers draw from, read from disk. */
 const FLEET_SET = Object.freeze({
@@ -1402,8 +1411,8 @@ async function main() {
     // plane with a calibrated viewFrom, so the follow camera lands
     // in the few-km band (altitude*1.1+2500, clamped 3–30 km) — below the
     // MODEL_ALT_CEIL_M ceiling, so _modelRegimeActive() is true; the checks below
-    // zoom in to within the 3 km model range so the standalone tracked model renders. That's the exact path the invariants
-    // protect, so we exercise it rather than a synthetic setView.
+    // zoom in to MODEL_VIEW_M so the standalone tracked model renders. That's the
+    // exact path the invariants protect, so we exercise it rather than a synthetic setView.
 
     // ============================================================
     // INVARIANT 1: NO JITTER
@@ -1465,8 +1474,8 @@ async function main() {
         // is "tracked model not up yet", not a match.
         return bestD < 1000 * 1000 ? best : null;
       };
-      // Models draw only within 3 km of the camera, and the follow camera
-      // frames a cruising plane from farther out: zoom in on the followed
+      // A model draws only once the plane looks bigger than its icon, and the
+      // follow camera frames a cruising plane from farther out: zoom in on the followed
       // plane until it is within `metres`. Returns the distance reached.
       window.__qaFollowWithin = async function (metres) {
         const v = window.__godsEyeView.viewer;
@@ -1485,14 +1494,13 @@ async function main() {
     });
 
     // Track a synthetic commercial plane, then zoom the follow camera to
-    // within 2 km of it: models draw only within 3 km, so the standalone 3D
-    // model renders there.
+    // MODEL_VIEW_M of it, where the standalone 3D model takes over from the icon.
     const trackedIcao = SYNTH.flights[0].icao;
     await evalPage((icao) => {
       window.__godsEyeView.dataManager.layers.get('flights').module.trackById(icao);
     }, trackedIcao);
     await sleep(1500); // let the follow camera settle
-    await evalPage(() => window.__qaFollowWithin(2000));
+    await evalPage((metres) => window.__qaFollowWithin(metres), MODEL_VIEW_M);
 
     // Wait until the tracked Cesium.Model primitive exists, is ready & shown.
     const modelUp = await page.waitForFunction((icao) => {
@@ -1845,7 +1853,7 @@ async function main() {
       window.__godsEyeView.dataManager.layers.get('flights').module.trackById(icao);
     }, h1Icao);
     await sleep(1500); // follow camera settles
-    await evalPage(() => window.__qaFollowWithin(2000)); // within the 3 km model range
+    await evalPage((metres) => window.__qaFollowWithin(metres), MODEL_VIEW_M);
 
     // (i) The tracked standalone model must expose its pick id (= the icao).
     const h1ModelUp = await page.waitForFunction((icao) => {
@@ -2477,9 +2485,9 @@ async function main() {
       record('ground-3d: sampleHeight stub installed + tiles-ready forced', g3dSetup.tilesForced,
         JSON.stringify(g3dSetup));
 
-      // Ingest one grounded plane per layer, then park the camera 8 km above them
-      // (inside the model regime + add radius; on-screen so they win cap slots).
-      const g3dIngest = await evalPage(async () => {
+      // Ingest one grounded plane per layer, then park the camera MODEL_VIEW_M
+      // above them (close enough for models; on-screen so they win cap slots).
+      const g3dIngest = await evalPage(async (heightM) => {
       const v = window.__godsEyeView.viewer;
       const dm = window.__godsEyeView.dataManager;
       const fl = dm.layers.get('flights').module;
@@ -2495,18 +2503,17 @@ async function main() {
       const milBB = findBB('bbb177');
       if (!flBB || !milBB) return { error: `ground billboards missing (fl=${!!flBB} mil=${!!milBB})` };
       const radius = (pos) => Math.hypot(pos.x, pos.y, pos.z);
-      // Park the camera 2 km radially above the flights plane (both in view
-      // nadir-ish, both within the 3 km model range).
+      // Park the camera radially above the flights plane (both in view nadir-ish).
       const p = flBB.position;
       const r = Math.hypot(p.x, p.y, p.z);
-      const k = (r + 2000) / r;
+      const k = (r + heightM) / r;
       v.camera.cancelFlight();
       v.camera.setView({
         destination: { x: p.x * k, y: p.y * k, z: p.z * k },
         orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
       });
       return { flBBRadius: radius(flBB.position), milBBRadius: radius(milBB.position) };
-      });
+      }, MODEL_VIEW_M);
       if (g3dIngest.error) {
         record('ground-3d: grounded synthetics ingested', false, g3dIngest.error);
       } else {
@@ -2551,6 +2558,11 @@ async function main() {
 
       if (g3dModelsUp) {
         // (c) + handoff + (e): heights snapped, billboards handed off, snap one-shot.
+        // An icon dissolves out over MODEL_DISSOLVE_MS once its model shows,
+        // and is hidden on the fleet tick after that.
+        await page.waitForFunction(() => window.__qaFindIcon('aaa077')?.show === false
+          && window.__qaFindIcon('bbb177')?.show === false,
+        { timeout: MODEL_DISSOLVE_MS + 2000, polling: 50 }).catch(() => {});
         const g3dState = await evalPage(() => {
           const v = window.__godsEyeView.viewer;
           const findBB = (id) => {
@@ -2726,6 +2738,8 @@ async function main() {
           trackedTransitionFramesComplete
             && (trackedTransitionCallsAfter - trackedTransitionCallsBefore) <= 8,
           `sampleHeight growth from before trackById across 30 verified frames=${trackedTransitionCallsAfter - trackedTransitionCallsBefore} (per-frame would be ~30+)`);
+        // trackById frames the plane from farther out than its model shows.
+        await evalPage((metres) => window.__qaFollowWithin(metres), MODEL_VIEW_M);
         const g3dTrackedUp = await page.waitForFunction(() => {
           const fl = window.__godsEyeView.dataManager.layers.get('flights').module;
           const ti = fl.getTrackedInfo();
@@ -3617,7 +3631,7 @@ async function main() {
       // The fleet pass skips the tracked icao and the tracked entity draws from
       // _trackedDisplayPosition, so selecting a correctly floored grounded
       // billboard used to swap it for an unfloored cyan target under the mesh.
-      const dfTracked = await evalPage(async () => {
+      const dfTracked = await evalPage(async ({ modelViewM, dissolveMs }) => {
         const v = window.__godsEyeView.viewer;
         const Cesium = await import('/node_modules/cesium/Build/Cesium/index.js');
         const fl = window.__godsEyeView.dataManager.layers.get('flights').module;
@@ -3670,6 +3684,8 @@ async function main() {
         // before testing the cold-ground gate and the warm model handoff.
         fl.setParams({ models3d: true });
         await window.__dfSettle(1500);
+        // Close enough for the tracked model to take over from the icon.
+        await window.__qaFollowWithin(modelViewM);
         // Read the tracked entity's rendered height plus the floor under it and
         // the sensor value the data APIs report, at whatever regime the camera
         // is currently in.
@@ -3693,7 +3709,7 @@ async function main() {
         };
 
         // --- Regime IN, COLD ground: the model is WITHHELD ------------------
-        // trackById re-frames the camera to the close follow range, so the
+        // The camera is within MODEL_VIEW_M of the contact, so the
         // tracked model regime is already active. `__dfSkinM` is still null, so
         // groundSnap has never resolved for this contact: there is no evidence
         // of where the ground is, and a depth-tested glTF placed at the feed
@@ -3762,6 +3778,8 @@ async function main() {
         const trackedModel = findOwnModel();
         if (!trackedModel) return { error: 'tracked model absent before exit' };
         const achievedOut = await window.__dfZoomAbove(window.__dfRegime.exit + 5000);
+        // The model stays for its exit dissolve while the billboard fades back in.
+        await window.__dfSettle(dissolveMs + 300);
         const zoomedOut = await window.__dfObserveTrackedExit({
           scene: v.scene, trackedEntity, trackedModel, getTrackedModel: findOwnModel,
           getTrackedEntity: () => window.__qaFollowed(),
@@ -3798,7 +3816,7 @@ async function main() {
         } finally {
           if (!handOffSkin) window.__dfSkinM = null;
         }
-      });
+      }, { modelViewM: MODEL_VIEW_M, dissolveMs: MODEL_DISSOLVE_MS });
 
       record('display-floor: the fleet billboard lifts onto the planted floor (control for the tracked check)',
         !dfTracked.error && Number.isFinite(dfTracked.fleetH)
@@ -4247,7 +4265,7 @@ async function main() {
       // supplied by the harness rather than by the poll, which is exactly what a
       // taxi is; waiting out the 30 s render delay for the feed to move the
       // display would measure the same thing half a minute later.
-      const dfHold = await evalPage(async () => {
+      const dfHold = await evalPage(async (modelViewM) => {
         const Cesium = await import('/node_modules/cesium/Build/Cesium/index.js');
         const v = window.__godsEyeView.viewer;
         const fl = window.__godsEyeView.dataManager.layers.get('flights').module;
@@ -4283,6 +4301,11 @@ async function main() {
         // Offered skin: unmistakably not the feed altitude, for the case where
         // this contact's cache is cold and a real sample has to fire.
         const skin = base.h + 60;
+        // Close enough for its model to take over from its icon.
+        v.camera.setView({
+          destination: Cesium.Cartesian3.fromDegrees(base.lon, base.lat, base.h + modelViewM),
+          orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+        });
 
         // 1. Open a deterministic skin and let the REAL fleet tick admit, place
         //    and show the model — the arrival path this scenario then interrupts.
@@ -4359,7 +4382,7 @@ async function main() {
             Cesium.Ellipsoid.WGS84.scaleToGeodeticSurface(farPos, new Cesium.Cartesian3()),
           ),
         };
-      });
+      }, MODEL_VIEW_M);
 
       if (dfHold.skipped) {
         skip('display-floor/hold: a taxi-invalidated ground snap holds the model through the resample backoff',

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { formatDate, formatNumber, t, tn } from '../../../i18n/index.js';
+import { firmsWindowLabel } from '../../../layers/firms/windowLabel.js';
 import { useEntityCardStore } from '../../stores/entityCard.js';
 import { contextRadiusKm } from '../../contextRadius.js';
 
@@ -109,12 +110,11 @@ function gappedLines(values) {
   });
   return lines;
 }
-const fireWindow = computed(() => {
-  const at = fire.value?.snapshotEnd;
-  return Number.isFinite(at)
-    ? t('24 h to {day} {time} UTC', { day: formatDate(at, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }), time: new Date(at).toISOString().slice(11, 16) })
-    : t('Last 24 hours');
-});
+const fireWindow = computed(() =>
+  firmsWindowLabel(fire.value?.snapshotEnd, (at) =>
+    formatDate(at, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }),
+  ) ?? t('Last 24 hours'),
+);
 const fireLabel = computed(() => {
   const { total, snapshotEnd } = fire.value;
   if (!Number.isFinite(snapshotEnd)) return tn(total, '{count} satellite fire hit within {km} km in the last 24 hours', '{count} satellite fire hits within {km} km in the last 24 hours', { km: FIRE_KM });

@@ -8,7 +8,8 @@ import {
   rampTrackGradient,
   sliderPositionForFrp,
 } from '../../data/firmsIntensity.js';
-import { formatNumber, formatUtcDayMonth, t } from '../../i18n/index.js';
+import { formatNumber, t } from '../../i18n/index.js';
+import { firmsWindowLabel } from './windowLabel.js';
 import { LOD_LEVELS, REFRESH_INTERVAL_MS } from './policy.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 
@@ -244,10 +245,7 @@ export function createQueries({
       } else if (layerState._error) {
         loadingLabel = layerState._error;
       } else if (Number.isFinite(layerState._at)) {
-        loadingLabel = t('24 h to {day} {time} UTC', {
-          day: formatUtcDayMonth(layerState._at),
-          time: new Date(layerState._at).toISOString().slice(11, 16),
-        });
+        loadingLabel = firmsWindowLabel(layerState._at);
       } else if (layerState._lastUpdate) {
         loadingLabel = t('LIVE · updated {age}', {
           age: components.model.formatAgoMinutes(now - layerState._lastUpdate),
