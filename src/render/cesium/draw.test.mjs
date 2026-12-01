@@ -1395,7 +1395,7 @@ test('the world annotation renderer draws, fades, hides and lets go of every kin
   );
 });
 
-test('the air quality layer draws its stations as ground dots on a viewer of its own', async () => {
+test('the air quality layer draws its stations as dots on a viewer of its own', async () => {
   const { createAirQualityLayer } =
     await import('../../layers/airQuality/index.js');
   const scene = fakeScene();
@@ -1426,7 +1426,10 @@ test('the air quality layer draws its stations as ground dots on a viewer of its
   assert.equal(await layer.update(viewer), true);
   const dots = [];
   const collect = (primitive) => {
-    if (primitive instanceof Cesium.BillboardCollection)
+    if (
+      primitive instanceof Cesium.BillboardCollection ||
+      primitive instanceof Cesium.PointPrimitiveCollection
+    )
       for (let i = 0; i < primitive.length; i++) dots.push(primitive.get(i));
     else if (typeof primitive?.get === 'function' && primitive.length)
       for (let i = 0; i < primitive.length; i++) collect(primitive.get(i));
@@ -1438,7 +1441,11 @@ test('the air quality layer draws its stations as ground dots on a viewer of its
   ]);
   assert.ok(
     dots.every(
-      (dot) => dot.heightReference === Cesium.HeightReference.CLAMP_TO_GROUND,
+      // Placed by the layer at the ground it reads, never clamped by the
+      // renderer (each clamped dot read the ground from the GPU).
+      (dot) =>
+        (dot.heightReference ?? Cesium.HeightReference.NONE) ===
+        Cesium.HeightReference.NONE,
     ),
   );
   layer.destroy();
