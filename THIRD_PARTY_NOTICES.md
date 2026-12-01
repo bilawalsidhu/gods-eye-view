@@ -1,9 +1,9 @@
 # Third-party software notices
 
 The project depends on third-party npm packages whose own licenses apply. This
-file records the packages added for the browser-local SDR feature and the
-Street Level viewer; the complete resolved dependency inventory remains in
-`package-lock.json`.
+file records the packages added for the browser-local SDR feature, the Street
+Level viewer, and the Vite-built web shell (NAV New .apk); the complete resolved
+dependency inventory remains in `package-lock.json`.
 
 ## Web RTL-SDR
 
@@ -45,3 +45,52 @@ Street Level viewer; the complete resolved dependency inventory remains in
 - Source: <https://github.com/mrdoob/three.js>
 - License: MIT
 - License text: <https://github.com/mrdoob/three.js/blob/dev/LICENSE>
+
+## CesiumJS (3D Globe)
+
+- Package: `cesium` 1.124.0
+- Source: <https://cesium.com/>
+- License: Cesium Open Source License — BSD-3-Clause. The full license text
+  is available at <https://cesium.com/license/>. Cesium is used for the
+  3D globe visualization and bundles `.wasm`, `.glb`, `.gltf`, `.bin`, and
+  `.gz` assets protected by `androidResources.noCompress` in the Android build.
+
+## Vite Build Tool
+
+- Package: `vite` 6.0.0
+- Author: Vite Labs and contributors
+- Source: <https://vitejs.dev/>
+- License: MIT License
+
+## WebSocket (Real-time Features)
+
+- Package: `ws` 8.21.0
+- Author: https://github.com/websockets/ws
+- Source: <https://github.com/websockets/ws>
+- License: MIT License
+
+## Mapbox Vector Tiles
+
+- Package: `@mapbox/vector-tile` 3.0.0
+- Source: <https://github.com/mapbox/vector-tile>
+- License: MIT License
+
+## HLS.js (HTTP Live Streaming)
+
+- Package: `hls.js` 1.7.3
+- Author: browserspectator and contributors
+- Source: <https://github.com/browserspectator/hls.js>
+- License: MIT License
+
+## FFmpeg Static
+
+- Package: `ffmpeg-static` 5.3.0
+- Source: <https://github.com/ffmpeg/ffmpeg>
+- License: MIT License
+
+## Satellite.js
+
+- Package: `satellite.js` 6.0.2
+- Author: Mirko Peters and contributors
+- Source: <https://github.com/mirko/satellite.js>
+- License: BSD-3-Clause License

@@ -138,11 +138,14 @@ export function createStandaloneLayerSources(overrides = {}) {
     satellites: createSatelliteSource(),
     launches: createLaunchSource(),
     alpr: createAlprTileSource(),
+    // Fire, radar, wind and cyclones are answered inside the shell (LiveApi
+    // /api/firms, /api/weather/manifest, /api/wind/*, /api/cyclones), so they
+    // belong in the registry to start with no external relay.
     firms: createFirmsSource(),
-    's2-ghostmaps': createGhostMapsSource(),
     wind: createWindSource(),
     weather: createWeatherSource(),
     cyclones: createCycloneSource(),
+    's2-ghostmaps': createGhostMapsSource(),
     disasters: createGlobalDisastersSource(),
     mapillary: createMapillarySource({
       token: import.meta.env?.MAPILLARY_CLIENT_TOKEN || '',

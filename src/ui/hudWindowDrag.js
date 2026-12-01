@@ -32,8 +32,8 @@ export const HUD_WINDOW_DRAG_MEDIA = '(max-width: 720px)';
  * the wrapper that moves — dragging it carries both READ blocks together,
  * which is the merge. */
 export const HUD_WINDOW_DRAG_SPECS = Object.freeze([
-  Object.freeze({ id: 'top-left', selector: '.hud-top-left' }),
-  Object.freeze({ id: 'telemetry', selector: '.hud-bottom-center' }),
+  Object.freeze({ id: 'top-left', selector: '.hud-top-left', band: 'top' }),
+  Object.freeze({ id: 'telemetry', selector: '.hud-bottom-center', band: 'bottom' }),
 ]);
 
 /** A press has to travel this far before it counts as a drag, not a tap. */
@@ -74,7 +74,7 @@ export function createHudWindowDrag({
   const windows = [];
   for (const spec of HUD_WINDOW_DRAG_SPECS) {
     const el = hud.querySelector(spec.selector);
-    if (el) windows.push({ id: spec.id, el, x: 0, y: 0 });
+    if (el) windows.push({ id: spec.id, el, band: spec.band ?? null, x: 0, y: 0 });
   }
   if (!windows.length) return null;
   const byElement = new Map(windows.map((entry) => [entry.el, entry]));
@@ -96,15 +96,23 @@ export function createHudWindowDrag({
     entry.el.dataset.hudMoved = entry.x || entry.y ? 'true' : 'false';
   };
 
-  /** Keep a translation inside the viewport, given the window's own box. */
-  const clampTo = (box, x, y) => {
+  /** Keep a translation inside the viewport and inside the window's own half.
+   *
+   * The two windows share one column of the screen, and a free clamp let the
+   * telemetry block be dragged up under the classification banner until the
+   * pair read as a single window. Each one now keeps its half: the banner its
+   * top 45%, the telemetry its bottom half. Applied to a stored offset too, so
+   * a position saved before this rule is pulled back on the next launch. */
+  const clampTo = (box, x, y, band = null) => {
     const { width, height } = viewport();
     const minX = EDGE_MARGIN_PX - box.left;
     const maxX = width - EDGE_MARGIN_PX - box.width - box.left;
-    const minY = EDGE_MARGIN_PX - box.top;
-    const maxY = height - EDGE_MARGIN_PX - box.height - box.top;
+    let minY = EDGE_MARGIN_PX - box.top;
+    let maxY = height - EDGE_MARGIN_PX - box.height - box.top;
+    if (band === 'top') maxY = Math.min(maxY, height * 0.45 - box.height - box.top);
+    if (band === 'bottom') minY = Math.max(minY, height * 0.5 - box.top);
     const inside = (value, min, max) =>
-      min > max ? min : Math.min(Math.max(value, min), max);
+      min > max ? (band === 'bottom' ? max : min) : Math.min(Math.max(value, min), max);
     return { x: inside(x, minX, maxX), y: inside(y, minY, maxY) };
   };
 
@@ -145,7 +153,7 @@ export function createHudWindowDrag({
         x: Number.isFinite(stored?.x) ? stored.x : 0,
         y: Number.isFinite(stored?.y) ? stored.y : 0,
       };
-      const target = box ? clampTo(box, wanted.x, wanted.y) : wanted;
+      const target = box ? clampTo(box, wanted.x, wanted.y, entry.band) : wanted;
       if (target.x !== wanted.x || target.y !== wanted.y) {
         offsets[entry.id] = { x: target.x, y: target.y };
         clampedAny = true;
@@ -196,7 +204,12 @@ export function createHudWindowDrag({
     }
     // The gesture belongs to the window now: no text selection, no panning.
     event.preventDefault?.();
-    const clamped = clampTo(baseRect, startOffset.x + dx, startOffset.y + dy);
+    const clamped = clampTo(
+      baseRect,
+      startOffset.x + dx,
+      startOffset.y + dy,
+      active.band,
+    );
     active.x = clamped.x;
     active.y = clamped.y;
     apply(active);

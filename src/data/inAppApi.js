@@ -1204,7 +1204,7 @@ export async function spaceWeatherResponse({
 }
 
 const getAisStreamKey = () =>
-  getApiKey('AISSTREAM_API_KEY', 'b13504076b28b22035291257176edc65cd0ed6c4');
+  getApiKey('AISSTREAM_API_KEY', '');
 const _inAppVessels = new Map();
 const _inAppVesselStatic = new Map();
 let _aisSocket = null;
@@ -1426,9 +1426,9 @@ const ROUTES = {
     radiationResponse({ upstream: context.upstream }),
   '/api/space-weather': (search, context) =>
     spaceWeatherResponse({ upstream: context.upstream }),
-  '/api/vessels': () => vesselsResponse(),
-  '/api/vessels/track': (search) =>
-    jsonResponse(200, { mmsi: '', samples: [], source: 'AISStream' }),
+  // `/api/vessels` is deliberately absent: only the shell can reach a relais
+  // that holds the AISStream socket, so the page lets the request fall through
+  // to LiveApi instead of answering with a socket of its own that no key backs.
   '/api/setup/status': () => jsonResponse(200, panelKeySetupStatus()),
 };
 

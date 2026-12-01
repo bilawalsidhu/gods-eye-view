@@ -2,8 +2,10 @@
 
 const STORAGE_KEY = 'gev:provider-api-keys';
 
+// Only shells that carry their own key belong here. The AISStream key is NOT
+// one of them: it lives in the relay's environment (.env, ignored), because a
+// key compiled into the bundle is a published key.
 const DEFAULT_KEYS = Object.freeze({
-  AISSTREAM_API_KEY: 'b13504076b28b22035291257176edc65cd0ed6c4',
   TOMTOM_API_KEY: 'wXoT3pXh2bF9KKdGBJ6U0R3tH7m8x4wQ',
 });
 
