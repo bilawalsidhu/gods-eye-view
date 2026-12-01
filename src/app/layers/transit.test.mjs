@@ -25,7 +25,7 @@ test('transit reads the mesh floor the application resolved, through the applica
   t.after(() => lifetime.abort());
   const surface = fixtureSurface(lifetime.signal, 20);
   const layer = createApplicationTransit({ surface });
-  const height = layer._transitPartsForTest().height;
+  const height = layer.testing._transitPartsForTest().height;
   const lat = 42.3601;
   const lon = -71.0589;
 
@@ -79,7 +79,8 @@ test('the catalog hands transit the same surface it hands everything else', asyn
   await surface.groundFloor.resolveGroundFloorCells([{ lat, lon }]);
   surface.groundFloor.reportValidatedMeshFloorCell(lat, lon, 22);
   assert.equal(
-    transit._transitPartsForTest().height.requestHeight(lat, lon).height,
+    transit.testing._transitPartsForTest().height.requestHeight(lat, lon)
+      .height,
     22 + surface.groundFloor.GROUND_FLOOR_LIFT_M,
   );
 });

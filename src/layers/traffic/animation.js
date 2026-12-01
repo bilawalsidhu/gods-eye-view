@@ -12,12 +12,7 @@ import {
   CREEP_BURST,
 } from './policy.js';
 
-export function createAnimation({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+export function createAnimation({ state: layerState, services, parts }) {
   /** The dots' point items, gathered once a frame for one upsert. */
   const frameItems = [];
 
@@ -364,9 +359,7 @@ export function createAnimation({
   return {
     spawnDotsForRoad,
     animate,
-    maybeStopLight,
     clearDots,
     syncRenderDemand,
-    flushDots,
   };
 }

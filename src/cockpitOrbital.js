@@ -9,9 +9,34 @@
  * `{x, y, z}` objects in Earth-fixed (ECEF) metres, so the policy is
  * unit-testable and the Cockpit camera copies them into its own scratch.
  */
+import { destinationPoint as greatCircleDestination } from './geoDistance.js';
+import {
+  cross,
+  dot,
+  magnitude,
+  scale,
+  toRadians,
+  wrapLongitude,
+} from './geo/vector.js';
 
 /** Mean Earth radius used for footprint and framing geometry, metres. */
 export const ORBITAL_EARTH_RADIUS_M = 6371008.8;
+
+/**
+ * The point `distanceM` along `bearingDeg` from a point on the mean sphere,
+ * its longitude wrapped to [-180, 180).
+ * @returns {{lat: number, lon: number}} Degrees.
+ */
+export function orbitalDestination(latDeg, lonDeg, bearingDeg, distanceM) {
+  const point = greatCircleDestination(
+    latDeg,
+    lonDeg,
+    bearingDeg,
+    distanceM,
+    ORBITAL_EARTH_RADIUS_M,
+  );
+  return { lat: point.lat, lon: wrapLongitude(point.lon) };
+}
 
 /**
  * The whole zoom ladder. Steps past ORBITAL_BASE_MAX_ZOOM belong only to
@@ -21,7 +46,7 @@ export const ORBITAL_EARTH_RADIUS_M = 6371008.8;
 export const ORBITAL_ZOOM_LADDER = Object.freeze([1, 2, 4, 8, 16, 32, 64, 128]);
 
 /** The tightest step for a satellite without sensor data. */
-export const ORBITAL_BASE_MAX_ZOOM = 8;
+const ORBITAL_BASE_MAX_ZOOM = 8;
 
 /** The zoom an orbital view opens at. */
 export const ORBITAL_DEFAULT_ZOOM = 1;
@@ -39,16 +64,16 @@ export const ORBITAL_BASE_FOV_LEO_RAD = (60 * Math.PI) / 180;
  * above about 8,000 km the base frame instead fits the whole disk with this
  * margin, so 1x is "the whole Earth" and the steps zoom into it.
  */
-export const ORBITAL_DISK_MARGIN = 1.15;
+const ORBITAL_DISK_MARGIN = 1.15;
 
 /** Duration of one zoom step's field-of-view change, ms. */
 export const ORBITAL_ZOOM_TRANSITION_MS = 400;
 
 /** How long the reticle shows its lock tick after a step settles, ms. */
-export const ORBITAL_LOCK_TICK_MS = 220;
+const ORBITAL_LOCK_TICK_MS = 220;
 
 /** Peak focus-pull blur at the middle of a zoom step, CSS pixels. */
-export const ORBITAL_MAX_BLUR_PX = 6;
+const ORBITAL_MAX_BLUR_PX = 6;
 
 /**
  * Longest a zoom step holds its focus pull for the new field of view's
@@ -197,18 +222,6 @@ export function fovForZoom(baseFovRad, zoom) {
 }
 
 /**
- * Cesium's `PerspectiveFrustum.fov` is horizontal on a landscape canvas and
- * vertical on a portrait one; convert a vertical field of view to it.
- * @param {number} verticalFovRad Vertical field of view, radians.
- * @param {number} aspect Canvas width / height.
- * @returns {number} The value to assign to `frustum.fov`, radians.
- */
-export function cesiumFrustumFovRad(verticalFovRad, aspect) {
-  if (!(aspect > 1)) return verticalFovRad;
-  return 2 * Math.atan(Math.tan(verticalFovRad / 2) * aspect);
-}
-
-/**
  * Ground width covered across the frame, along a great circle through the
  * sub-satellite point, km. A ray past the limb ends at the horizon, so a
  * frame wider than the disk reports the visible cap's width.
@@ -233,26 +246,6 @@ export function footprintWidthKm(altitudeM, fovRad, aspect = 1) {
   return (2 * R * central) / 1000;
 }
 
-function length(v) {
-  return Math.hypot(v.x, v.y, v.z);
-}
-
-function scale(v, s) {
-  return { x: v.x * s, y: v.y * s, z: v.z * s };
-}
-
-function dot(a, b) {
-  return a.x * b.x + a.y * b.y + a.z * b.z;
-}
-
-function cross(a, b) {
-  return {
-    x: a.y * b.z - a.z * b.y,
-    y: a.z * b.x - a.x * b.z,
-    z: a.x * b.y - a.y * b.x,
-  };
-}
-
 /** `v` with its component along unit `d` removed, or null when degenerate. */
 function perpendicularUnit(v, d) {
   const along = dot(v, d);
@@ -261,7 +254,7 @@ function perpendicularUnit(v, d) {
     y: v.y - along * d.y,
     z: v.z - along * d.z,
   };
-  const n = length(p);
+  const n = magnitude(p);
   return n > 1e-6 ? scale(p, 1 / n) : null;
 }
 
@@ -295,11 +288,11 @@ export function nadirOrientation(
   { previousUp = null, headingDeg = null } = {},
 ) {
   if (!position) return null;
-  const r = length(position);
+  const r = magnitude(position);
   if (!Number.isFinite(r) || r < 1) return null;
   const direction = scale(position, -1 / r);
   let up = perpendicularUnit(NORTH_AXIS, direction);
-  if (!up && previousUp && Number.isFinite(length(previousUp)))
+  if (!up && previousUp && Number.isFinite(magnitude(previousUp)))
     up = perpendicularUnit(previousUp, direction);
   if (!up) {
     // Looking down -z (north pole): north at longitude 0 points along -x.
@@ -499,7 +492,7 @@ export function offNadirOrientation(nadir, { northDeg = 0, eastDeg = 0 } = {}) {
 }
 
 /** Scroll distance, in pixels, that makes one zoom step. A mouse notch is ~100. */
-export const ORBITAL_WHEEL_PIXELS_PER_STEP = 100;
+const ORBITAL_WHEEL_PIXELS_PER_STEP = 100;
 
 /**
  * After a step, the rest of that gesture is absorbed for this long, so one
@@ -605,31 +598,6 @@ export function centreLinesFirst(
 /** At most this many tile requests per look-ahead. */
 export const ORBITAL_PREFETCH_MAX_TILES = 12;
 
-const toRadians = (deg) => (deg * Math.PI) / 180;
-const toDegrees = (rad) => (rad * 180) / Math.PI;
-
-/**
- * The point `distanceM` from a point along an initial bearing, on a sphere.
- * @returns {{lat: number, lon: number}} Degrees, longitude in -180..180.
- */
-export function destinationPoint(latDeg, lonDeg, bearingDeg, distanceM) {
-  const delta = distanceM / ORBITAL_EARTH_RADIUS_M;
-  const lat1 = toRadians(latDeg);
-  const theta = toRadians(bearingDeg);
-  const lat2 = Math.asin(
-    Math.sin(lat1) * Math.cos(delta) +
-      Math.cos(lat1) * Math.sin(delta) * Math.cos(theta),
-  );
-  const lon2 =
-    toRadians(lonDeg) +
-    Math.atan2(
-      Math.sin(theta) * Math.sin(delta) * Math.cos(lat1),
-      Math.cos(delta) - Math.sin(lat1) * Math.sin(lat2),
-    );
-  const lon = ((((toDegrees(lon2) + 180) % 360) + 360) % 360) - 180;
-  return { lat: toDegrees(lat2), lon };
-}
-
 /**
  * Points the view will pass over: for each lead time, the sub-satellite
  * point that far along the ground track (orbital speed scaled down to the
@@ -660,7 +628,7 @@ export function groundTrackAhead(
   const groundMps = (velocityMps * R) / (R + altitudeM);
   const points = [];
   for (const seconds of leadS) {
-    const centre = destinationPoint(
+    const centre = orbitalDestination(
       latitude,
       longitude,
       groundTrackDeg,
@@ -670,7 +638,7 @@ export function groundTrackAhead(
       points.push(
         fraction === 0
           ? centre
-          : destinationPoint(
+          : orbitalDestination(
               centre.lat,
               centre.lon,
               groundTrackDeg + (fraction > 0 ? 90 : -90),
@@ -694,7 +662,7 @@ const WGS84_MAXIMUM_RADIUS_M = 6378137;
  * @param {number} level
  * @returns {number}
  */
-export function ellipsoidTerrainLevelErrorM(level) {
+function ellipsoidTerrainLevelErrorM(level) {
   return (WGS84_MAXIMUM_RADIUS_M * 2 * Math.PI * 0.25) / (64 * 2) / 2 ** level;
 }
 

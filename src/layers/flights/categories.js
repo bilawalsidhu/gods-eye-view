@@ -3,7 +3,7 @@ import {
   AIRCRAFT_CATEGORIES,
   aircraftCategory,
 } from '../../data/aircraftClass.js';
-import { fixPosition } from '../../data/aircraftMotionRegime.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
 
 /** Default visibility: every category on. */
 export const DEFAULT_FLIGHT_CATEGORIES = Object.freeze(
@@ -62,14 +62,114 @@ export function normalizeFlightCategories(
   return next;
 }
 
+/** The most airlines or types one filter names. */
+export const MAX_FLIGHT_FILTER_CODES = 20;
+
+/** No airline or type filter: every airline and type is drawn. */
+export const NO_FLIGHT_FILTER = Object.freeze({
+  airlines: Object.freeze([]),
+  types: Object.freeze([]),
+});
+
+const AIRLINE_CODE = /^[A-Z]{3}$/;
+const TYPE_CODE = /^[A-Z0-9]{2,4}$/;
+
+/**
+ * Normalise a list of codes: trimmed, upper case, each once, in the order
+ * given. Takes the list or the `-`-joined string saved layer state and share
+ * links keep (`DAL-UAL`, '' for none). Null when the value is not a list of
+ * valid codes, or names more than MAX_FLIGHT_FILTER_CODES different codes,
+ * so a malformed request changes nothing.
+ * @param {unknown} value
+ * @param {RegExp} pattern
+ * @returns {string[] | null}
+ */
+function normalizeCodes(value, pattern) {
+  const list =
+    typeof value === 'string'
+      ? value === ''
+        ? []
+        : value.split('-')
+      : Array.isArray(value)
+        ? value
+        : null;
+  if (!list) return null;
+  const codes = [];
+  for (const item of list) {
+    if (typeof item !== 'string') return null;
+    const code = item.trim().toUpperCase();
+    if (!pattern.test(code)) return null;
+    if (!codes.includes(code)) codes.push(code);
+  }
+  return codes.length > MAX_FLIGHT_FILTER_CODES ? null : codes;
+}
+
+/**
+ * Normalise a requested airline and type filter against the current one.
+ * `airlines` are ICAO airline designators, the three letters an airline's
+ * callsigns start with (DAL for Delta); `types` are ICAO aircraft type
+ * designators (A320, B738), as lists or their saved `-`-joined strings. An
+ * empty list (or '') drops that part of the filter; a key left out, or a
+ * value that is not a list of valid codes, keeps it.
+ * @param {Record<string, unknown>} params
+ * @param {{airlines: readonly string[], types: readonly string[]}} [current]
+ * @returns {{airlines: string[], types: string[]}}
+ */
+export function normalizeFlightFilter(params, current = NO_FLIGHT_FILTER) {
+  return {
+    airlines: normalizeCodes(params?.airlines, AIRLINE_CODE) ?? [
+      ...current.airlines,
+    ],
+    types: normalizeCodes(params?.types, TYPE_CODE) ?? [...current.types],
+  };
+}
+
+/**
+ * Whether a contact's record passes an airline and type filter: an airline
+ * matches a callsign made of its designator and a flight number (DAL123),
+ * a type the record's type designator. A record without a callsign or type
+ * passes no filter that asks for one.
+ * @param {{callsign?: string|null, typeCode?: string|null}|null|undefined} meta
+ * @param {{airlines: readonly string[], types: readonly string[]}} filter
+ * @returns {boolean}
+ */
+export function matchesFlightFilter(meta, filter) {
+  if (filter.airlines.length) {
+    const callsign = String(meta?.callsign ?? '')
+      .trim()
+      .toUpperCase();
+    if (
+      !filter.airlines.some(
+        (code) => callsign.startsWith(code) && /^\d/.test(callsign.slice(3)),
+      )
+    )
+      return false;
+  }
+  if (filter.types.length) {
+    const type = String(meta?.typeCode ?? '')
+      .trim()
+      .toUpperCase();
+    if (!filter.types.includes(type)) return false;
+  }
+  return true;
+}
+
+const sameCodes = (a, b) =>
+  a.length === b.length && a.every((code, index) => code === b[index]);
+
 /**
  * The Flights layer's category toggles (Airliners, Regional, Business,
- * Light, Helicopters, Ground, Other). A contact in a
- * hidden category is not drawn: no icon, no model, nothing to pick or count.
- * The tracked contact, and one a share link is about to track, stay drawn.
+ * Light, Helicopters, Ground, Other), and its airline and type filter. A
+ * contact in a hidden category, or one the filter leaves out, is not drawn:
+ * no icon, no model, nothing to pick or count. The tracked contact, and one
+ * a share link is about to track, stay drawn.
  */
 export function createCategories({ flightState, services, parts, layer }) {
   flightState._categories = { ...DEFAULT_FLIGHT_CATEGORIES };
+  /** The airline and type filter; empty lists filter nothing. */
+  flightState._flightFilter = normalizeFlightFilter({});
+  // Whether the poll a widened filter brought forward drew the layer.
+  let refilling = Promise.resolve(true);
   /** Contacts per category in the last snapshot, drawn or not. */
   flightState._categoryCounts = new Map();
   /**
@@ -99,7 +199,10 @@ export function createCategories({ flightState, services, parts, layer }) {
    * @returns {boolean}
    */
   function drawn(icao24, meta) {
-    if (flightState._categories[categoryOf(icao24, meta)] !== false)
+    if (
+      flightState._categories[categoryOf(icao24, meta)] !== false &&
+      matchesFlightFilter(meta, flightState._flightFilter)
+    )
       return true;
     return (
       icao24 === flightState._trackedIcao ||
@@ -129,7 +232,7 @@ export function createCategories({ flightState, services, parts, layer }) {
     )
       flightState._hiddenFixes.set(
         icao24,
-        fixPosition(meta.rawLon, meta.rawLat, meta.renderAltitudeM),
+        fromDegrees(meta.rawLon, meta.rawLat, meta.renderAltitudeM),
       );
   }
 
@@ -200,16 +303,26 @@ export function createCategories({ flightState, services, parts, layer }) {
   }
 
   /**
-   * Show or hide categories. Unknown keys and non-booleans change nothing.
-   * A hidden category's contacts go at once; a category shown again brings
-   * the next poll forward, since their records went with them.
+   * Show or hide categories, and set the airline and type filter. Unknown
+   * keys and malformed values change nothing. A contact now left out goes at
+   * once; when something is shown again the next poll comes forward, since
+   * the records of what was hidden went with it.
    * @param {Record<string, unknown>} params
    */
   function setCategories(params) {
     const current = flightState._categories;
     const next = normalizeFlightCategories(params, current);
-    if (AIRCRAFT_CATEGORIES.every((key) => next[key] === current[key])) return;
+    const filter = flightState._flightFilter;
+    const nextFilter = normalizeFlightFilter(params, filter);
+    const categoriesSame = AIRCRAFT_CATEGORIES.every(
+      (key) => next[key] === current[key],
+    );
+    const filterSame =
+      sameCodes(nextFilter.airlines, filter.airlines) &&
+      sameCodes(nextFilter.types, filter.types);
+    if (categoriesSame && filterSame) return;
     flightState._categories = next;
+    flightState._flightFilter = nextFilter;
     const icons = flightState._icons;
     if (icons) {
       const hidden = [];
@@ -219,22 +332,39 @@ export function createCategories({ flightState, services, parts, layer }) {
       for (const icao24 of hidden) hideContact(icao24);
       flightState.feed._count = icons.count;
     }
-    const shownAgain = AIRCRAFT_CATEGORIES.some(
-      (key) => next[key] && !current[key],
-    );
+    // A filter that goes, or gains a code, lets in what it left out.
+    const widens = (from, to) =>
+      from.length > 0 &&
+      (to.length === 0 || to.some((code) => !from.includes(code)));
+    const shownAgain =
+      AIRCRAFT_CATEGORIES.some((key) => next[key] && !current[key]) ||
+      widens(filter.airlines, nextFilter.airlines) ||
+      widens(filter.types, nextFilter.types);
     if (shownAgain && icons?.show && flightState._viewer) {
       // At another time the snapshot shown is loaded again; live, the next
-      // poll comes forward.
-      if (flightState.timeline?.active()) flightState.timeline.reload();
-      else
-        layer
-          .update(flightState._viewer)
-          .catch(() => {
-            /* the next poll brings them */
-          })
-          .finally(() => flightState._panel?.invalidate());
+      // poll comes forward. Either says whether it drew the layer.
+      const poll = flightState.timeline?.active()
+        ? flightState.timeline.reload()
+        : typeof layer.refill === 'function'
+          ? layer.refill(flightState._viewer)
+          : layer.update(flightState._viewer).then(() => true);
+      refilling = Promise.resolve(poll)
+        .then((drew) => drew === true)
+        .catch(() => false)
+        .finally(() => flightState._panel?.invalidate());
     }
     flightState._panel?.invalidate();
+  }
+
+  /**
+   * Whether the poll or load the last widening brought forward drew what it
+   * let back in: true once it is applied (at once when nothing was brought
+   * forward), false when it failed, was dropped or never ran (the feed was
+   * backing off).
+   * @returns {Promise<boolean>}
+   */
+  function refilled() {
+    return refilling;
   }
 
   /**
@@ -264,7 +394,24 @@ export function createCategories({ flightState, services, parts, layer }) {
       if (counts.get(category) > 0) chip.count = counts.get(category);
       return chip;
     });
-    return { chips };
+    const { airlines, types } = flightState._flightFilter;
+    if (!airlines.length && !types.length) return { chips };
+    // The airline and type filter: named on the info line, cleared by a chip.
+    const label = t('All airlines and types');
+    chips.push({
+      id: 'flights-filter-clear',
+      label: label.toUpperCase(),
+      title: label,
+      active: false,
+      busy: false,
+      disabled: false,
+      state: 'idle',
+      params: { airlines: [], types: [] },
+    });
+    return {
+      chips,
+      info: t('Only {codes}', { codes: [...airlines, ...types].join(', ') }),
+    };
   }
 
   return {
@@ -277,6 +424,7 @@ export function createCategories({ flightState, services, parts, layer }) {
     reclassified,
     setCounts,
     setCategories,
+    refilled,
     rowControls,
   };
 }

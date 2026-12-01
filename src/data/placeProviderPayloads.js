@@ -1,6 +1,7 @@
 // Turn-by-turn steps for a route, as Core's own /api/route serves them with
 // steps=1; a hosted route proxy projects the same OSRM answer.
 export { normalizeOsrmSteps } from './routeSteps.js';
+import { approxDistanceKm } from './approxDistance.js';
 
 function placeContextPriority(types) {
   const typeSet = new Set(types);
@@ -12,17 +13,10 @@ function placeContextPriority(types) {
   return 40;
 }
 
-function approximateDistanceM(latA, lonA, latB, lonB) {
+function placeDistanceM(latA, lonA, latB, lonB) {
   if (![latA, lonA, latB, lonB].every(Number.isFinite))
     return Number.MAX_SAFE_INTEGER;
-  const latitudeScale = 111320;
-  const longitudeScale = latitudeScale * Math.cos((latA * Math.PI) / 180);
-  // The short way round, so places either side of 180° stay close.
-  let dLon = lonB - lonA;
-  dLon -= 360 * Math.round(dLon / 360);
-  return Math.round(
-    Math.hypot((latB - latA) * latitudeScale, dLon * longitudeScale),
-  );
+  return Math.round(approxDistanceKm(latA, lonA, latB, lonB) * 1000);
 }
 
 export function projectNearbyPlaces(data, latitude, longitude) {
@@ -42,7 +36,7 @@ export function projectNearbyPlaces(data, latitude, longitude) {
               place.shortFormattedAddress || place.formattedAddress || null,
             latitude: placeLatitude,
             longitude: placeLongitude,
-            distanceM: approximateDistanceM(
+            distanceM: placeDistanceM(
               latitude,
               longitude,
               placeLatitude,
@@ -105,7 +99,7 @@ export function projectTextSearchPlaces(data, latitude, longitude) {
             address: place.formattedAddress || null,
             latitude: placeLatitude,
             longitude: placeLongitude,
-            distanceM: approximateDistanceM(
+            distanceM: placeDistanceM(
               latitude,
               longitude,
               placeLatitude,

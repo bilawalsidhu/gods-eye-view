@@ -169,6 +169,21 @@ test('a lookup answered while hidden is not lost', async () => {
   h.flightState.lifetime.abort();
 });
 
+test('a looked-up type the type filter leaves out hides the contact, though its category stays', async () => {
+  const h = harness({
+    answers: { a0a320: { found: true, typeCode: 'A321' } },
+  });
+  h.parts.categories.setCategories({ types: ['A320'] });
+  h.apply([['a0a320', { callsign: 'DAL12', typeCode: 'A320' }]]);
+  assert.equal(h.iconIds.has('a0a320'), true, 'drawn as an A320');
+  h.parts.enrichment._requestTypeEnrichment('a0a320', true);
+  await settle();
+  // The lookup says A321: still an airliner, but no longer an A320.
+  assert.equal(h.iconIds.has('a0a320'), false);
+  assert.equal(h.flightState.feed._count, 0);
+  h.flightState.lifetime.abort();
+});
+
 test('the card preview of a ground transmitter is the mast', () => {
   const card = describeEntity(null, {
     layerId: 'flights',
@@ -186,9 +201,9 @@ test('the card preview of a ground transmitter is the mast', () => {
       lon: -3.56,
     },
   });
-  assert.ok(card?.aircraftModel, 'the card has a model descriptor');
+  assert.ok(card?.modelSubject, 'the card has a model descriptor');
   assert.equal(
-    aircraftModelSpec(fleetSet, card.aircraftModel).model,
+    aircraftModelSpec(fleetSet, card.modelSubject).model,
     'radio_mast',
   );
 });
