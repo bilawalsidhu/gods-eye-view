@@ -87,18 +87,11 @@ const CLASS_SCALE_BY_DISTANCE = Object.freeze({
 const DEFAULT_FAR_SCALE = 0.5;
 
 /**
- * The fleet's distance curves with their far end at `farScale` (never above
- * a curve's near end, so no icon grows with distance).
+ * The fleet's distance curves with their far end at `farScale`.
  * @param {number} farScale
  */
 function fleetScaleCurves(farScale) {
-  if (farScale === DEFAULT_FAR_SCALE)
-    return {
-      normal: NORMAL_SCALE_BY_DISTANCE,
-      byClass: CLASS_SCALE_BY_DISTANCE,
-    };
-  const withFar = (curve) =>
-    Object.freeze({ ...curve, farValue: Math.min(farScale, curve.nearValue) });
+  const withFar = (curve) => Object.freeze({ ...curve, farValue: farScale });
   return {
     normal: withFar(NORMAL_SCALE_BY_DISTANCE),
     byClass: Object.freeze(
@@ -208,6 +201,15 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     queueMicrotask(flush);
   }
 
+  function setMask(mask, id, value) {
+    const item = book.item(id);
+    if (!item || mask.has(id) === Boolean(value)) return;
+    if (value) mask.add(id);
+    else mask.delete(id);
+    pending.set(id, drawnItem(item));
+    schedule();
+  }
+
   const icons = {
     /** The draw set's id, or null. */
     setId: drawSet?.id ?? null,
@@ -274,14 +276,7 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
      * Keep an id from being drawn (true) whatever its item's `show` says, or
      * draw it as its item says again (false).
      */
-    setUnseen(id, value) {
-      const item = book.item(id);
-      if (!item || unseen.has(id) === Boolean(value)) return;
-      if (value) unseen.add(id);
-      else unseen.delete(id);
-      pending.set(id, drawnItem(item));
-      schedule();
-    },
+    setUnseen: (id, value) => setMask(unseen, id, value),
     /** Whether an id is kept from being drawn (`setUnseen`). */
     unseen: (id) => unseen.has(id),
     /**
@@ -289,14 +284,7 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
      * `show` says, or draw it as its item says again (false). Independent of
      * `setUnseen`: either one hides it.
      */
-    setThinned(id, value) {
-      const item = book.item(id);
-      if (!item || thinned.has(id) === Boolean(value)) return;
-      if (value) thinned.add(id);
-      else thinned.delete(id);
-      pending.set(id, drawnItem(item));
-      schedule();
-    },
+    setThinned: (id, value) => setMask(thinned, id, value),
     /** Whether an id is left out to thin the view (`setThinned`). */
     thinned: (id) => thinned.has(id),
     setFocus: (id, factor) => icons.update(id, { focus: factor }),
@@ -553,8 +541,7 @@ export function createAircraftIcons({
   farScale = DEFAULT_FAR_SCALE,
 }) {
   const { focusPassIsNeeded } = services.focus;
-  // The fleet's distance curves (`fleetScaleCurves`).
-  let scaleCurves = fleetScaleCurves(farScale);
+  const scaleCurves = fleetScaleCurves(farScale);
   const placement = services.placement ?? null;
   // A live contact's placed position at a wall time, or null.
   const placeAt = placement
@@ -1116,6 +1103,7 @@ export function createAircraftIcons({
     if (!focusPassIsNeeded(target, state._iconFocusActive)) return;
     const {
       advanceSpriteFocus,
+      forgetSpriteFocus,
       focusAlphaNeedsWrite,
       nearFarScalarValueAtDistance,
       spriteFocusAtRest,
@@ -1130,7 +1118,21 @@ export function createAircraftIcons({
     let active = 0;
     let fading = 0;
     for (const id of icons.ids()) {
-      if (!icons.shown(id) && !state._models.has(id)) continue;
+      if (!icons.shown(id) && !state._models.has(id)) {
+        // A thinned icon dimmed, or starting to dim, stays active while a
+        // target is selected; once deselected it is back at full emphasis.
+        if (
+          icons.thinned(id) &&
+          (icons.focus(id) < 1 || !spriteFocusAtRest(icons.item(id).meta))
+        ) {
+          if (target) active++;
+          else {
+            forgetSpriteFocus(icons.item(id).meta);
+            icons.setFocus(id, 1);
+          }
+        }
+        continue;
+      }
       const item = icons.item(id);
       const current = item.focus ?? 1;
       // Nothing tracked and nothing pending: it stays at full emphasis.
@@ -1414,16 +1416,6 @@ export function createAircraftIcons({
     onForget(icao24);
   }
 
-  /**
-   * Draw the fleet at another scale at globe range (evidence and comparison):
-   * every row is written again.
-   * @param {number} value
-   */
-  function _setFarScale(value) {
-    scaleCurves = fleetScaleCurves(value);
-    for (const id of state._icons?.ids() ?? []) _applyIconPresentation(id);
-  }
-
   /** Icon ids, so ray samples never land on an aircraft instead of the ground. */
   function _iconIds() {
     return state._icons?.ids() ?? [];
@@ -1448,7 +1440,6 @@ export function createAircraftIcons({
     _focusIcons,
     _applyIconPresentation,
     _fleetLook,
-    _setFarScale,
     _fleetTintToModel,
     _turnRotors,
     _rotorsTurning,

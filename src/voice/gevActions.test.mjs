@@ -1814,6 +1814,27 @@ test('successful voice overhead framing stamps and releases the old owner before
   assert.deepEqual(order, ['stamp:frame', 'release', 'cancel', 'fly:released']);
 });
 
+test('voice overhead framing finds Flights contacts left out to thin the view', async () => {
+  const { viewer, styleManager } = createVoiceNavigationHarness();
+  const position = viewer.camera.positionWC;
+  viewer.camera.pickEllipsoid = () => position;
+  const calls = [];
+  const flights = {
+    getNearby: (center, range, maxCount, options) => {
+      calls.push(options);
+      return options?.includeThinned ? [{ id: 'abc123', position }] : [];
+    },
+  };
+  const dataManager = fakeVoiceManager(
+    [['flights', { module: flights }]],
+    { isEnabled: (id) => id === 'flights' },
+  );
+  const runner = createGevActionRunner({ viewer, styleManager, dataManager });
+  const result = await runner('frame_overhead', { target: 'flights' });
+  assert.equal(result.ok, true);
+  assert.deepEqual(calls, [{ includeThinned: true }]);
+});
+
 test('tracked aircraft yields to strongest-fire and vessel voice flights before either flight begins', async () => {
   for (const kind of ['fire', 'vessel']) {
     const { order, viewer, styleManager } = createVoiceNavigationHarness();

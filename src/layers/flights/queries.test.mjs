@@ -40,7 +40,7 @@ function fixture() {
   };
   let formats = 0;
   const services = {
-    aircraftPresentation: {},
+    aircraftPresentation: { tr3bAircraftClass: (id, klass) => klass },
     militaryRegistry: {},
     camera: {},
     focus: {},
@@ -229,4 +229,27 @@ test('hasContact declines while the contact icons are hidden, whatever they stil
   assert.equal(queries.hasContact('abc123'), true);
   flightState._icons.show = false;
   assert.equal(queries.hasContact('abc123'), null);
+});
+
+test('a thinned contact is found nearby only when asked for, and never while unseen', () => {
+  const f = fixture();
+  const icons = f.flightState._icons;
+  const center = new Cesium.Cartesian3(1, 2, 3);
+  icons.setThinned('abc123', true);
+  assert.deepEqual(f.queries.getNearby(center, Infinity, 10), []);
+  const [found] = f.queries.getNearby(center, Infinity, 10, {
+    includeThinned: true,
+  });
+  assert.equal(found?.icao24, 'abc123');
+  icons.setUnseen('abc123', true);
+  assert.deepEqual(
+    f.queries.getNearby(center, Infinity, 10, { includeThinned: true }),
+    [],
+  );
+  icons.setUnseen('abc123', false);
+  f.show(false);
+  assert.deepEqual(
+    f.queries.getNearby(center, Infinity, 10, { includeThinned: true }),
+    [],
+  );
 });

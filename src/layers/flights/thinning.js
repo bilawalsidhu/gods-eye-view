@@ -2,20 +2,27 @@ import {
   createThinningState,
   thinAircraft,
 } from '../../data/aircraftThinning.js';
+import {
+  AIRCRAFT_CATEGORIES,
+  aircraftCategory,
+} from '../../data/aircraftClass.js';
 import { isEmergency } from '../../data/aircraftEmergency.js';
 import { metresPerPixelPerMetre } from '../../geo/viewCells.js';
-import { horizonFrom, liftedForHorizonInto } from '../../geo/horizon.js';
-import { distance, vec } from '../../geo/vector.js';
-import { findCamera, rendererOf } from '../../render/rendererOf.js';
+import { horizonFrom } from '../../geo/horizon.js';
+import { poseMoved, toDegrees, vec } from '../../geo/vector.js';
+import { canvasOf, findCamera } from '../../render/rendererOf.js';
+import { keptForTracking } from './categories.js';
 import {
   THIN_CELL_PX,
   THIN_HIDDEN_CATEGORIES,
   THIN_HIDDEN_CLASSES,
   THIN_LEVEL_MARGIN,
   THIN_MIN_CELL_M,
+  THIN_MOVED_FRACTION,
   THIN_MOVING_MS,
   THIN_PER_CELL,
   THIN_STILL_MS,
+  THIN_TURNED_COS,
   THIN_TYPE_HIDE_CELL_M,
 } from './policy.js';
 
@@ -30,10 +37,9 @@ const OPTIONS = Object.freeze({
 const MAX_SLANT = 5;
 
 /**
- * The size of a contact's square: `cellPerMetre` times its distance from
- * the eye, divided by how much the ground there is turned away from the eye,
- * so squares near the horizon, squashed on screen, are as large on screen as
- * those below the eye.
+ * A contact's square scales with its distance from the eye, divided by how
+ * squarely the ground faces the eye from above or below. Slanted squares
+ * near the horizon grow by up to MAX_SLANT to cover the same screen width.
  * @param {{x: number, y: number, z: number}} eye
  * @param {{x: number, y: number, z: number}} position
  * @param {number} cellPerMetre Metres of square per metre of distance.
@@ -52,67 +58,44 @@ export function groundCellM(eye, position, cellPerMetre) {
     range > 0 && radius > 0
       ? (dx * position.x + dy * position.y + dz * position.z) / (range * radius)
       : 1;
-  return (cellPerMetre * range) / Math.max(1 / MAX_SLANT, facing);
+  return (cellPerMetre * range) / Math.max(1 / MAX_SLANT, Math.abs(facing));
 }
 
-/** The eye moved this fraction of its height, or turned: the camera moves. */
-const MOVED_FRACTION = 0.002;
-const TURNED_DOT = 0.999_999;
-
 /**
- * The Flights layer's thinning: zoomed out, it leaves out the icons of a
- * crowded view (`data/aircraftThinning.js`) through the icon set's thinned
- * mask, which hides an icon from drawing, picking and counting as an icon
- * hidden for its model is. The tracked contact (and one about to be), an
- * emergency and a contact drawn as its model always show. Nothing is thinned
- * in the cockpit.
- *
- * `tick` runs from the fleet pass, every THIN_MOVING_MS while the camera
- * moves and every THIN_STILL_MS while it is still; `refresh` runs at once,
- * after a snapshot, so new contacts in view never draw unthinned.
+ * Hide crowded Flights icons through the thinned mask, which works like
+ * `unseen`. Tracked and pending tracking contacts, emergencies and modelled
+ * contacts are pinned (`_pinned`) and always draw.
+ * Cockpit shows the whole fleet. `refresh` runs immediately after a snapshot
+ * and `tick` repeats it at THIN_MOVING_MS or THIN_STILL_MS.
  */
 export function createThinning({
   flightState,
   parts,
   cameraPose = () =>
     flightState._viewer ? findCamera(flightState._viewer)?.pose() : null,
-  viewHeightPx = () =>
-    Number(rendererOf(flightState._viewer)?.canvas?.clientHeight) || 0,
+  viewHeightPx = () => Number(canvasOf(flightState._viewer)?.clientHeight) || 0,
 }) {
   let state = createThinningState();
-  let enabled = true;
   let lastMs = -Infinity;
-  let lastEye = null;
-  let lastDirection = null;
+  let lastPose = null;
   const scratch = vec();
-  const lifted = vec();
 
   function _pinned(icao24, meta) {
     return (
-      icao24 === flightState._trackedIcao ||
-      icao24 === flightState._pendingTrackingRestore?.id ||
-      icao24 === flightState._restoreCandidate ||
+      keptForTracking(flightState, icao24) ||
       flightState._models.has(icao24) ||
       isEmergency(meta?.emergency)
     );
   }
 
-  function _smallType(icao24, meta) {
+  /** Helicopters, light aircraft, ground vehicles and gliders (in Other) yield
+   *  while Airliners, Regional or Business is shown. */
+  function _yields(icao24, meta, largerShown) {
+    if (!largerShown) return false;
+    const klass = parts.categories.classOf(icao24, meta);
     return (
-      THIN_HIDDEN_CLASSES.has(meta?.klass) ||
-      THIN_HIDDEN_CATEGORIES.has(parts.categories.categoryOf(icao24, meta))
-    );
-  }
-
-  /** Whether the camera moved or turned since the last pass. */
-  function _moved(pose) {
-    if (!lastEye || !lastDirection) return true;
-    const height = Math.max(1, Math.abs(pose.height ?? 0));
-    if (distance(pose.position, lastEye) > height * MOVED_FRACTION) return true;
-    const d = pose.direction;
-    return (
-      d.x * lastDirection.x + d.y * lastDirection.y + d.z * lastDirection.z <
-      TURNED_DOT
+      THIN_HIDDEN_CLASSES.has(klass) ||
+      THIN_HIDDEN_CATEGORIES.has(aircraftCategory(klass))
     );
   }
 
@@ -132,41 +115,54 @@ export function createThinning({
     const pose = cameraPose();
     if (!icons || !pose?.position) return;
     lastMs = nowMs;
-    lastEye = { ...pose.position };
-    lastDirection = pose.direction ? { ...pose.direction } : null;
-    if (!enabled || flightState._cockpitContactMode) {
+    lastPose = pose;
+    if (flightState._cockpitContactMode) {
       _unthinAll();
       return;
     }
+    const heightPx = viewHeightPx();
+    if (!(heightPx > 0)) {
+      lastMs = -Infinity;
+      return;
+    }
     const fovy = Number.isFinite(pose.fovy) ? pose.fovy : Math.PI / 3;
-    const cellPerMetre =
-      THIN_CELL_PX * metresPerPixelPerMetre(fovy, viewHeightPx());
+    const cellPerMetre = THIN_CELL_PX * metresPerPixelPerMetre(fovy, heightPx);
     const t = parts.icons._displayMs();
     const data = flightState.records.data;
-    // Contacts beyond the horizon are not drawn anyway: they keep what they
-    // had until they rise over it, which halves a globe view's pass.
     const horizon = horizonFrom(pose.position);
+    const shownCategory = (category) =>
+      flightState._categories[category] !== false;
+    const largerShown = AIRCRAFT_CATEGORIES.some(
+      (category) =>
+        category !== 'other' &&
+        !THIN_HIDDEN_CATEGORIES.has(category) &&
+        shownCategory(category),
+    );
     const contacts = [];
     for (const id of icons.idList()) {
+      // Contacts beyond the horizon or unseen at the display time keep their
+      // mask but leave the selection, so they rejoin as newcomers.
+      if (icons.unseen(id)) continue;
       const position = icons.position(id, t, scratch);
-      if (
-        position &&
-        !horizon.isPointVisible(liftedForHorizonInto(position, lifted))
-      )
+      if (!position) {
+        contacts.push({ id, pinned: true });
         continue;
+      }
+      if (!parts.icons._aboveHorizon(position, horizon)) continue;
       const meta = data.get(id);
-      const lat = meta?.rawLat;
-      const lon = meta?.rawLon;
-      const placed = position && Number.isFinite(lat) && Number.isFinite(lon);
+      // Geocentric coordinates key the drawn position to a ground-fixed square.
       contacts.push({
         id,
-        lat,
-        lon,
-        cellM: placed ? groundCellM(pose.position, position, cellPerMetre) : 0,
+        lat: toDegrees(
+          Math.atan2(position.z, Math.hypot(position.x, position.y)),
+        ),
+        lon: toDegrees(Math.atan2(position.y, position.x)),
+        cellM: groundCellM(pose.position, position, cellPerMetre),
         airborne: meta?.onGround !== true,
-        altitudeM: meta?.renderAltitudeM,
-        pinned: !placed || _pinned(id, meta),
-        smallType: _smallType(id, meta),
+        altitudeM:
+          meta?.renderAltitudeInvented === true ? NaN : meta?.renderAltitudeM,
+        pinned: _pinned(id, meta),
+        smallType: _yields(id, meta, largerShown),
       });
     }
     const hidden = thinAircraft(contacts, state, OPTIONS);
@@ -181,28 +177,11 @@ export function createThinning({
   function tick(nowMs = Date.now()) {
     const pose = cameraPose();
     if (!pose?.position) return;
-    const wait = _moved(pose) ? THIN_MOVING_MS : THIN_STILL_MS;
+    const wait = poseMoved(lastPose, pose, THIN_MOVED_FRACTION, THIN_TURNED_COS)
+      ? THIN_MOVING_MS
+      : THIN_STILL_MS;
     if (nowMs - lastMs >= wait) refresh(nowMs);
   }
 
-  /**
-   * Thin the view, or draw every icon (evidence and comparison).
-   * @param {boolean} value
-   */
-  function setEnabled(value) {
-    enabled = value !== false;
-    if (!enabled) _unthinAll();
-    else lastMs = -Infinity;
-  }
-
-  /** How many icons the layer holds and how many it leaves out now. */
-  function stats() {
-    const icons = flightState._icons;
-    if (!icons) return { total: 0, thinned: 0 };
-    let thinned = 0;
-    for (const id of icons.idList()) if (icons.thinned(id)) thinned++;
-    return { total: icons.count, thinned, enabled };
-  }
-
-  return { tick, refresh, setEnabled, stats };
+  return { tick, refresh };
 }

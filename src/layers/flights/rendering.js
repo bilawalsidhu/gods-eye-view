@@ -107,7 +107,7 @@ export function createRendering({
       parts.enrichment._requestTypeEnrichment(icao24, true),
     afterReplan: (renderTime, t, nowMs, eye) => {
       parts.icons._floorGroundedIcons(renderTime, t, nowMs, eye);
-      parts.thinning?.tick();
+      parts.thinning.tick();
     },
   });
 

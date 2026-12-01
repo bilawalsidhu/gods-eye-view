@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
+import * as focus from '../../data/focusDeemphasis.js';
 import { createFlightState } from './state.js';
 import { createIcons } from './icons.js';
 import {
@@ -25,6 +26,7 @@ function services(focus = {}) {
       focusPassIsNeeded: () => true,
       focusAlphaNeedsWrite: (a, b) => Math.abs(a - b) > 1e-3,
       spriteFocusAtRest: () => false,
+      forgetSpriteFocus: () => {},
       ...focus,
     },
     groundSnap: { createGroundSnap: () => ({ clear() {}, forget() {} }) },
@@ -501,4 +503,58 @@ test('the flights layer draws far icons at its own far scale; other layers keep 
     layerId: 'military',
   });
   assert.equal(other._fleetLook('a1', {}).scaleByDistance.farValue, 0.5);
+});
+
+test('a dimmed icon thinned through a deselect comes back at full emphasis', () => {
+  const { flightState, icons, set } = setup({
+    focus: {
+      focusPassIsNeeded: (target, active) => target != null || active > 0,
+      nearFarScalarValueAtDistance: () => 1,
+      advanceSpriteFocus: (meta, { target }) =>
+        target
+          ? { factor: 0.4, active: true, transitioning: false }
+          : { factor: 1, active: false, transitioning: false },
+    },
+  });
+  const n = hold(set, 'N', at(0), 0, true);
+  const peer = hold(set, 'P', at(0.1), 0, true);
+  icons._focusIcons(0, 0, {}); // a target is selected: both dim
+  assert.ok(set.focus(n) < 1 && set.focus(peer) < 1);
+  set.setThinned(n, true); // zoomed out: N loses its square
+  icons._focusIcons(0, 100, null); // deselected: the shown peer recovers
+  assert.equal(set.focus(peer), 1);
+  assert.equal(flightState._iconFocusActive, 0);
+  set.setThinned(n, false); // zoomed in again
+  for (let i = 0; i < 10; i++) icons._focusIcons(0, 200 + i * 100, null);
+  assert.equal(set.focus(n), 1);
+});
+
+test('a previously thinned icon fades from full emphasis on the next selection', () => {
+  const { icons, set } = setup({
+    focus: {
+      ...focus,
+      advanceSpriteFocus: (meta, frame) =>
+        focus.advanceSpriteFocus(meta, {
+          ...frame,
+          screenPosition: { x: 5, y: 5 },
+          cameraDistance: 2000,
+        }),
+    },
+  });
+  const id = hold(set, 'N', at(0), 0, true);
+  const target = {
+    screenRect: { left: 0, top: 0, right: 10, bottom: 10 },
+    cameraDistance: 1000,
+  };
+  const { attackMs, dimFloor } = focus.DEFAULT_FOCUS_DEEMPHASIS_PARAMS;
+  icons._focusIcons(0, 0, target);
+  icons._focusIcons(0, attackMs, target);
+  assert.equal(set.focus(id), dimFloor);
+  set.setThinned(id, true);
+  icons._focusIcons(0, attackMs + 1, null);
+  set.setThinned(id, false);
+  icons._focusIcons(0, attackMs + 2, target);
+  assert.equal(set.focus(id), 1);
+  icons._focusIcons(0, attackMs * 2 + 2, target);
+  assert.equal(set.focus(id), dimFloor);
 });

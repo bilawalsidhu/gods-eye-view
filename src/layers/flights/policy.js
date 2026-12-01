@@ -153,11 +153,7 @@ export const RENDER_DELAY_SEC = 30;
 
 export const POLL_INTERVAL_MS = 30_000;
 
-// --- Thinning: a zoomed-out view draws only some of the fleet
-// (data/aircraftThinning.js). Each contact falls in a square fixed to the
-// ground, THIN_CELL_PX wide on screen at its distance, and each square shows
-// its best THIN_PER_CELL. Squares under THIN_MIN_CELL_M (close in) show every
-// contact; from THIN_TYPE_HIDE_CELL_M the small types are left out.
+// --- Thinning (data/aircraftThinning.js, layers/flights/thinning.js)
 
 /** @constant {number} A square's width on screen, CSS px (as the CCTV layer's). */
 export const THIN_CELL_PX = 40;
@@ -167,16 +163,22 @@ export const THIN_PER_CELL = 2;
 export const THIN_MIN_CELL_M = 1_000;
 /** @constant {number} m: from this square size the small types are left out. */
 export const THIN_TYPE_HIDE_CELL_M = 16_000;
-/** Categories left out once the squares are that large; gliders too (a class in Other). */
+/** Categories (and, in THIN_HIDDEN_CLASSES, classes) left out in large squares
+ * while a category outside this set and Other is shown. */
 export const THIN_HIDDEN_CATEGORIES = Object.freeze(
   new Set(['ground', 'light', 'helicopters']),
 );
 export const THIN_HIDDEN_CLASSES = Object.freeze(new Set(['glider']));
-/** @constant {number} log2 steps a square must pass a power of two to change level. */
+/** @constant {number} log2 steps a contact's width may be past its square's size
+ * (its own from the last pass, or a filled one it joins) and still keep it. */
 export const THIN_LEVEL_MARGIN = 0.3;
 /** @constant {number} ms between passes while the camera moves, and while it is still. */
 export const THIN_MOVING_MS = 250;
 export const THIN_STILL_MS = 1_000;
+/** @constant {number} The eye moved this fraction of its height, or turned
+ *  under this cosine with its last direction: the camera moves. */
+export const THIN_MOVED_FRACTION = 0.002;
+export const THIN_TURNED_COS = 0.999_999;
 /** @constant {number} The fleet icons' scale at globe range: thinned, they
  *  have room to be larger than the shared default (0.5). */
 export const FLEET_FAR_SCALE = 0.75;

@@ -136,7 +136,7 @@ const LAYER_WEIGHTS = Object.freeze({
 const FONT = DETECTION_STYLE.font;
 /** @constant {string} MICRO_FONT - Slightly smaller font for the dim altitude micro-field. */
 const MICRO_FONT = DETECTION_STYLE.microFont;
-/** Billboard scale-by-distance curve (mirrors the flight billboards' NearFarScalar) — grows the AIR reticle with the plane as you zoom in. */
+/** The AIR reticle's scale by distance: the shared aircraft curve, not Flights' FLEET_FAR_SCALE. */
 const BILL_NEAR = 1000;
 const BILL_NEAR_SCALE = 3.0;
 const BILL_FAR = 8000000;

@@ -2,15 +2,19 @@
  * Which aircraft icons to leave out when the view is zoomed out: the
  * selection the Flights layer thins its fleet by. Renderer-free.
  *
- * Each contact falls in a square fixed to the ground, sized from a few pixels
- * at its distance (`geo/viewCells.js`), and each square shows its best few:
- * airborne before grounded, the ones already shown before newcomers, higher
- * before lower, then a stable hash of the id. Preferring the ones already
- * shown means a plane crossing into a full square pushes out at most one
- * other, instead of each poll picking every square afresh. Small types (set
- * by the caller) are left out altogether once the squares are large. A
- * pinned contact always shows and takes no slot.
+ * Each contact falls in a square fixed to the ground, sized from a fixed pixel
+ * width (THIN_CELL_PX) at its distance (`geo/viewCells.js`). Each square shows
+ * its best few. It ranks airborne before grounded, incumbents before newcomers,
+ * higher before lower, then breaks ties by id hash. Each contact keeps the level
+ * it had last pass while its size stays within `levelMargin` log2 steps of it.
+ * A newcomer joins a square filled last pass at its own level or an adjacent
+ * one within that margin, so a small zoom or pan does not regroup the squares.
+ * Preferring incumbents means a plane crossing into a full square pushes
+ * out at most one other, instead of each poll picking every square afresh.
+ * Small types (set by the caller) are left out altogether once the squares
+ * are large. A pinned contact always shows and takes no slot.
  */
+import { fnv1a } from './fnv1a.js';
 import { cellLevel, groundCellKey } from '../geo/viewCells.js';
 
 /**
@@ -30,23 +34,36 @@ import { cellLevel, groundCellKey } from '../geo/viewCells.js';
  * @property {number} perCell Planes a square shows.
  * @property {number} minCellM Below this square size nothing is thinned.
  * @property {number} typeHideCellM From this square size small types are left out.
- * @property {number} levelMargin How far (log2 steps) a square's size must
- *   pass a power-of-two step before the contact moves to the next level.
+ * @property {number} [levelMargin=0] Log2 steps a contact's size may be past a filled square's level and still join it.
  */
 
-/** What one pass leaves for the next: the shown ids, and each contact's level, key and hash. */
+/** Each pass keeps the ids it showed, the squares it filled and the level each ranked contact had. */
 export function createThinningState() {
-  return { shown: new Set(), levels: new Map(), keys: new Map() };
+  return { shown: new Set(), cells: new Set(), levels: new Map() };
 }
 
-/** 32-bit FNV-1a of a string: a tie-break that is the same every pass. */
-function hashOf(id) {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < id.length; i++) {
-    hash ^= id.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return hash >>> 0;
+/**
+ * A contact keeps its level from last pass while its size is within `margin`
+ * log2 steps of it. Otherwise it uses its own level, unless that square was
+ * empty last pass and an adjacent level has a filled square containing the
+ * contact within the margin.
+ */
+function levelOf(contact, state, margin) {
+  const log = Math.log2(contact.cellM);
+  const kept = state.levels.get(contact.id);
+  if (kept !== undefined && log > kept - 1 - margin && log <= kept + margin)
+    return kept;
+  const cells = state.cells;
+  const level = cellLevel(contact.cellM);
+  if (cells.has(groundCellKey(contact.lat, contact.lon, level))) return level;
+  for (const held of [level - 1, level + 1])
+    if (
+      log > held - 1 - margin &&
+      log <= held + margin &&
+      cells.has(groundCellKey(contact.lat, contact.lon, held))
+    )
+      return held;
+  return level;
 }
 
 /**
@@ -58,12 +75,11 @@ function hashOf(id) {
  * @returns {Set<string>} Ids not to draw.
  */
 export function thinAircraft(contacts, state, options) {
-  const { perCell, minCellM, typeHideCellM, levelMargin } = options;
+  const { perCell, minCellM, typeHideCellM, levelMargin = 0 } = options;
   const hidden = new Set();
   const shown = new Set();
-  const levels = new Map();
-  const keys = new Map();
   const cells = new Map();
+  const levels = new Map();
   for (const contact of contacts) {
     const { id, cellM } = contact;
     if (contact.pinned || !(cellM >= minCellM)) {
@@ -74,34 +90,19 @@ export function thinAircraft(contacts, state, options) {
       hidden.add(id);
       continue;
     }
-    const level = cellLevel(cellM, state.levels.get(id) ?? null, levelMargin);
+    const level = levelOf(contact, state, levelMargin);
     levels.set(id, level);
-    // A contact's key changes only with its level or a new position.
-    let cell = state.keys.get(id);
-    if (
-      !cell ||
-      cell.level !== level ||
-      cell.lat !== contact.lat ||
-      cell.lon !== contact.lon
-    )
-      cell = {
-        level,
-        lat: contact.lat,
-        lon: contact.lon,
-        key: groundCellKey(contact.lat, contact.lon, level),
-        hash: cell?.hash ?? hashOf(id),
-      };
-    keys.set(id, cell);
+    const key = groundCellKey(contact.lat, contact.lon, level);
     const entry = {
       id,
       airborne: contact.airborne ? 1 : 0,
       incumbent: state.shown.has(id) ? 1 : 0,
       altitudeM: Number.isFinite(contact.altitudeM) ? contact.altitudeM : 0,
-      hash: cell.hash,
+      hash: fnv1a(id),
     };
-    const members = cells.get(cell.key);
+    const members = cells.get(key);
     if (members) members.push(entry);
-    else cells.set(cell.key, [entry]);
+    else cells.set(key, [entry]);
   }
   for (const members of cells.values()) {
     if (members.length > 1)
@@ -116,7 +117,7 @@ export function thinAircraft(contacts, state, options) {
       (i < perCell ? shown : hidden).add(members[i].id);
   }
   state.shown = shown;
+  state.cells = new Set(cells.keys());
   state.levels = levels;
-  state.keys = keys;
   return hidden;
 }

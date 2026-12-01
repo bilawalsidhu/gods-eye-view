@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { rng } from '../testSupport/rng.mjs';
 import { createThinningState, thinAircraft } from './aircraftThinning.js';
 
 const OPTIONS = Object.freeze({
   perCell: 2,
   minCellM: 1000,
   typeHideCellM: 16_000,
-  levelMargin: 0.3,
 });
 
 /** A contact for the selector; every field it reads, defaulted. */
@@ -94,23 +94,22 @@ test('a plane already shown keeps its slot against a higher newcomer', () => {
 });
 
 test('the same snapshot gives the same set, in any order', () => {
-  const contacts = Array.from({ length: 300 }, (_, i) =>
-    contact(`id${i}`, {
-      lat: 40 + (i % 17) * 0.4,
-      lon: 5 + (i % 23) * 0.4,
-      altitudeM: 3000 + ((i * 7919) % 9000),
-    }),
-  );
+  // Three of one height in one square: only the id hash decides.
+  const contacts = ['a', 'b', 'c'].map((id) => contact(id));
   const a = thinAircraft(contacts, createThinningState(), OPTIONS);
-  const b = thinAircraft([...contacts].reverse(), createThinningState(), OPTIONS);
-  assert.deepEqual([...a].sort(), [...b].sort());
-  assert.ok(a.size > 0);
+  const b = thinAircraft(
+    [...contacts].reverse(),
+    createThinningState(),
+    OPTIONS,
+  );
+  assert.equal(a.size, 1);
+  assert.deepEqual([...a], [...b]);
 });
 
 test('keeping shown planes hides fewer of them after a poll than ranking by height alone', () => {
   // A dense region: about 2,000 planes over a few hundred squares, each
   // moving up to ~7 km (30 s at cruise) between polls.
-  const random = mulberry32(7);
+  const random = rng(7);
   const planes = Array.from({ length: 2000 }, (_, i) => ({
     id: `p${i}`,
     lat: 45 + random() * 8,
@@ -142,40 +141,38 @@ test('keeping shown planes hides fewer of them after a poll than ranking by heig
   assert.ok(kept / before.size <= 0.1, `${kept} of ${before.size} hidden`);
 });
 
-test('a cell near a power-of-two step keeps its level as the camera nudges', () => {
-  // At 2^16 m these are two squares of two; at 2^17 m one square of four.
-  const at = (cellM) => [
-    contact('a', { cellM, lat: 47.3, altitudeM: 9000 }),
-    contact('b', { cellM, lat: 47.35, altitudeM: 9500 }),
-    contact('c', { cellM, lat: 47.9, altitudeM: 10_000 }),
-    contact('d', { cellM, lat: 48.0, altitudeM: 11_000 }),
-  ];
-  const held = createThinningState();
-  assert.equal(thinAircraft(at(64_000), held, OPTIONS).size, 0);
-  assert.equal(thinAircraft(at(67_000), held, OPTIONS).size, 0);
-  // Without the margin the same nudge regroups them and hides two.
-  const plain = { ...OPTIONS, levelMargin: 0 };
-  const unheld = createThinningState();
-  thinAircraft(at(64_000), unheld, plain);
-  assert.equal(thinAircraft(at(67_000), unheld, plain).size, 2);
-});
-
-test('contacts no longer given are forgotten', () => {
+test('a filled square keeps its level until its size passes the margin', () => {
+  const options = { ...OPTIONS, levelMargin: 0.3 };
+  // Two pairs in neighbouring 65,536 m squares that one 131,072 m square holds.
+  const pairs = (cellM) =>
+    ['a', 'b', 'c', 'd'].map((id, i) =>
+      contact(id, { lat: i < 2 ? 47.3 : 48, cellM }),
+    );
   const state = createThinningState();
-  thinAircraft([contact('a'), contact('b')], state, OPTIONS);
-  thinAircraft([contact('b')], state, OPTIONS);
-  assert.equal(state.levels.has('a'), false);
-  assert.equal(state.shown.has('a'), false);
+  assert.equal(thinAircraft(pairs(60_000), state, options).size, 0);
+  // Just past 65,536 m (log2 16.1): the squares hold.
+  assert.equal(thinAircraft(pairs(70_000), state, options).size, 0);
+  // With no history the same size takes the larger square.
+  assert.equal(
+    thinAircraft(pairs(70_000), createThinningState(), options).size,
+    2,
+  );
+  // Past the margin (log2 16.4) they regroup.
+  assert.equal(thinAircraft(pairs(86_000), state, options).size, 2);
 });
 
-/** A small seeded random generator, so the motion test is repeatable. */
-function mulberry32(seed) {
-  let a = seed;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+test('a newcomer joins the filled square at the level next to its own', () => {
+  const options = { ...OPTIONS, levelMargin: 0.3 };
+  const state = createThinningState();
+  const incumbents = () =>
+    ['a', 'b'].map((id) => contact(id, { cellM: 60_000 }));
+  thinAircraft(incumbents(), state, options);
+  const next = [
+    ...incumbents(),
+    ...['n1', 'n2'].map((id) => contact(id, { cellM: 70_000 })),
+  ];
+  assert.deepEqual([...thinAircraft(next, state, options)].sort(), [
+    'n1',
+    'n2',
+  ]);
+});

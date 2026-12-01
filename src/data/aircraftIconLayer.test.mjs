@@ -835,12 +835,15 @@ test('a hidden placed contact, or one the placement has no end for, is drawn whe
  */
 function viewsFixture(
   records,
-  { viewSheets = true, kinds = {}, resolveAsset } = {},
+  {
+    capabilities = new Set(['viewSheets']),
+    kinds = {},
+    resolveAsset,
+    farScale,
+  } = {},
 ) {
   const viewer = {};
-  const { draw, unbind } = bindFakeDraw(viewer, {
-    capabilities: new Set(viewSheets ? ['viewSheets'] : []),
-  });
+  const { draw, unbind } = bindFakeDraw(viewer, { capabilities });
   const state = {
     _viewer: viewer,
     now: () => Date.now(),
@@ -864,6 +867,7 @@ function viewsFixture(
     courseMaxDps: 3,
     cockpitContactSizePx: 8,
     resolveAsset,
+    farScale,
   });
   icons._createIcons(viewer);
   const here = fromDegrees(0, 30, 300);
@@ -912,7 +916,7 @@ test('without view sheets the icons are the flat glyphs with their near image, a
   t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
   const records = new Map([['p1', { klass: 'airliner' }]]);
   const { state, registered, unbind } = viewsFixture(records, {
-    viewSheets: false,
+    capabilities: new Set(),
   });
   t.after(unbind);
   assert.deepEqual(registered, [], 'no sheet is registered');
@@ -1075,6 +1079,21 @@ test('with iconTrueSize, icons carry class-proportional curves, exact trueSizeM,
   assert.equal(veh.tintToModel, true, 'vehicle orange blends to PBR white');
   assert.equal(emg.tintToModel, false, 'emergency stays red');
   icons._disposeIcons();
+});
+
+test("a layer's far scale ends each class curve", (t) => {
+  const records = new Map([['a320', { klass: 'airliner' }]]);
+  const { state, unbind } = viewsFixture(records, {
+    capabilities: new Set(['iconTrueSize']),
+    farScale: 0.75,
+  });
+  t.after(unbind);
+  assert.deepEqual(state._icons.item('a320').scaleByDistance, {
+    near: 1000,
+    nearValue: 1.7,
+    far: 8_000_000,
+    farValue: 0.75,
+  });
 });
 
 test('a contact whose position is in doubt is drawn with the stale fade', () => {

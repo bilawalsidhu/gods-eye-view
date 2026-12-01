@@ -1,5 +1,5 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
-import { distance, dot } from '../../geo/vector.js';
+import { poseMoved } from '../../geo/vector.js';
 import { canvasOf, findCamera, findGlobe } from '../../render/rendererOf.js';
 import { viewshedColors, cameraHue } from '../../data/cctvViewshed.js';
 import { CCTV_OVERLAY_SOURCE_ID } from '../../data/cctvCards.js';
@@ -67,14 +67,12 @@ export function createLifecycle({
    * would otherwise rerun the full pass on every tick.
    */
   function viewPoseChanged() {
-    const now = findCamera(layerState._viewer)?.pose();
-    const pose = layerState._viewPose;
-    if (!pose || !now) return true;
-    // An eye with no geographic position (the earth's centre) has no height.
-    const height = Math.max(1, Number.isFinite(now.height) ? now.height : 0);
-    const moved = distance(now.position, pose.position);
-    if (moved > height * VIEW_MOTION_MIN_MOVE_FRACTION) return true;
-    return dot(now.direction, pose.direction) < MIN_TURN_COS;
+    return poseMoved(
+      layerState._viewPose,
+      findCamera(layerState._viewer)?.pose(),
+      VIEW_MOTION_MIN_MOVE_FRACTION,
+      MIN_TURN_COS,
+    );
   }
 
   function viewMotionTick() {

@@ -417,6 +417,9 @@ export class CockpitCoordinator {
             origin,
             AWARENESS_MAX_FLIGHT_SEARCH_RADIUS_M,
             targetLayer === 'military' ? 5000 : 25000,
+            // Flights leaves contacts out to thin a zoomed-out view; they can
+            // still be entered.
+            targetLayer === 'military' ? undefined : { includeThinned: true },
           )
         : [];
     const match = nearby.find(
