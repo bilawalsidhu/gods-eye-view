@@ -6,23 +6,26 @@
  * so all ingestion paths pass through {@link decodeBloomIntensity} which
  * detects the version and converts to the v2 range.
  */
+import { clamp } from './geo/vector.js';
 
 /** Current bloom scale version. Persisted in share links / scene projects. */
 export const BLOOM_SCALE_VERSION = 2;
 
 /** Maximum bloom intensity on the v2 scale. */
-export const BLOOM_INTENSITY_MAX = 200;
+const BLOOM_INTENSITY_MAX = 200;
 
 /** Default bloom intensity (off). */
 export const BLOOM_INTENSITY_DEFAULT = 0;
 
+/**
+ * The strength bloom takes when it is turned on with none asked for while it
+ * has none: the middle of the Display panel's slider. Zero bloom draws
+ * nothing, so "turn on bloom" at zero would change nothing on screen.
+ */
+export const BLOOM_INTENSITY_ON_DEFAULT = 100;
+
 /** Maximum intensity on the legacy v1 scale (used for migration). */
 const LEGACY_BLOOM_INTENSITY_MAX = 100;
-
-/** @param {number} value @param {number} min @param {number} max */
-function clamp(value, min, max) {
-  return Math.max(min, Math.min(max, value));
-}
 
 /**
  * Clamp a raw bloom value to the valid v2 range [0, 200].
@@ -42,7 +45,7 @@ export function clampBloomIntensity(value) {
  * @param {number} value — legacy v1 intensity
  * @returns {number} equivalent v2 intensity
  */
-export function legacyBloomToV2(value) {
+function legacyBloomToV2(value) {
   const legacy = clamp(
     Math.round(Number(value) || 0),
     0,

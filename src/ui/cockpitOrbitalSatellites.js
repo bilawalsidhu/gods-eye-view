@@ -15,13 +15,7 @@ import {
   ORBITAL_SATELLITES_MAX,
   hopPosition,
 } from '../cockpitOrbitalSatellites.js';
-
-/** Whether the user asked for reduced motion: hops then cut. */
-function prefersReducedMotion() {
-  return Boolean(
-    globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches,
-  );
-}
+import { prefersReducedMotion } from '../reducedMotion.js';
 
 function inOrbit(controller) {
   return (
@@ -133,20 +127,17 @@ export function switchOrbitalSatellite(noradId) {
   layer.setCockpitSubject?.(info.noradId);
   this.subjectId = info.noradId;
   state.focus = null;
-  state.focusReleasing = !prefersReducedMotion();
+  state.focusReleasing = !prefersReducedMotion(globalThis);
   state.lookTarget = { yawDeg: 0, pitchDeg: 0 };
   if (!state.focusReleasing) state.lookView = { yawDeg: 0, pitchDeg: 0 };
   state.hop =
-    from && !prefersReducedMotion()
+    from && !prefersReducedMotion(globalThis)
       ? { from: { ...from }, startMs: performance.now() }
       : null;
   // The rows measure from the camera's frame, still the old satellite's:
   // until the camera is on the new one, they list no sites or satellites.
   state.awaitingFrame = true;
   state.previousUp = null;
-  // The field of view is still the old satellite's until the next frame; the
-  // HUD published below sizes the strip from the settled zoom meanwhile.
-  state.verticalFov = null;
   state.place = undefined;
   state.placeTracker?.reset?.();
   this.lastHudUpdateMs = 0;

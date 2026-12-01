@@ -18,6 +18,8 @@ import {
 } from './policy.js';
 import { emergencyBroadcastPhrase } from '../../data/aircraftEmergency.js';
 import { locateOnTrack } from '../../data/locate.js';
+import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { FOOT_M } from '../../data/units.js';
 
 export function createQueries({
   flightState,
@@ -196,7 +198,7 @@ export function createQueries({
       altitudeM: info?.onGround
         ? (info.groundAltitudeM ?? null)
         : Number.isFinite(info?.altitudeFt)
-          ? info.altitudeFt * 0.3048
+          ? info.altitudeFt * FOOT_M
           : null,
       speedMps: num(info?.speedMps),
       heading: num(info?.track),
@@ -219,6 +221,8 @@ export function createQueries({
       // when the Mode A code names the status, 'ads-b' for the readsb field.
       emergencySource: text(info?.emergency?.source),
       emergencyBroadcast: emergencyBroadcastPhrase(info?.emergency),
+      // Its position is in doubt (records.js): the card says so and withholds it.
+      ...(info?.positionUnconfirmed === true && { positionUnconfirmed: true }),
       // Latest known general aircraft-message contact, retained if a poll
       // has no time. This is not the receipt time of the current status.
       lastContactAtMs: num(info?.lastContactEpochMs),
@@ -239,16 +243,6 @@ export function createQueries({
 
     /** @type {number} Polling interval in ms between API fetches */
     updateInterval: POLL_INTERVAL_MS,
-
-    /** @deprecated Compatibility alias for {@link enable}. */
-    show(viewer) {
-      this.enable(viewer);
-    },
-
-    /** @deprecated Compatibility alias for {@link disable}. */
-    hide(viewer) {
-      this.disable(viewer);
-    },
 
     /**
      * Live layer params.
@@ -361,9 +355,7 @@ export function createQueries({
       const t = parts.icons._displayMs();
       const scratch = flightState._scratchNearbyPos;
 
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 50;
+      const limit = analystRecordLimit(maxCount, { fallback: 50, min: 1 });
       const maxRange =
         Number.isFinite(range) && range > 0 ? range : Number.POSITIVE_INFINITY;
 
@@ -517,7 +509,7 @@ export function createQueries({
         if (object._altitudeFt !== altitudeFt) {
           object._altitudeFt = altitudeFt;
           // military metadata stores altitudeFt (feet); the helper takes metres
-          object.metric = formatFlightLevel(altitudeFt * 0.3048);
+          object.metric = formatFlightLevel(altitudeFt * FOOT_M);
         }
         result.push(object);
         if (result.length >= maxCount) break;
@@ -604,9 +596,7 @@ export function createQueries({
     getAllPositions(maxCount = 500) {
       const icons = flightState._icons;
       if (!icons || icons.count === 0) return [];
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 500;
+      const limit = analystRecordLimit(maxCount, { fallback: 500, min: 1 });
       const t = parts.icons._displayMs();
 
       const result = [];
@@ -644,9 +634,7 @@ export function createQueries({
     getAnalystRecords(maxCount = 2000) {
       if (!flightState._icons?.show || flightState.records.data.size === 0)
         return [];
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 2000;
+      const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
       const result = [];
       for (const [icao24, info] of flightState.records.data) {
         result.push(mapAnalystRecord(icao24, info));

@@ -7,20 +7,19 @@ import {
   mergeHistory,
 } from '../../data/contactPlayback.js';
 import { createContactTrailRenderer } from '../../data/contactTrailRenderer.js';
-import { fixDistanceM } from './movement.js';
+import { approxDistanceM } from '../../data/approxDistance.js';
 import { TRANSIT_MODE_COLORS } from './policy.js';
 import { transitStyleProfile } from '../../data/transitPresetStyle.js';
 
 // Final Cesium batching uses 3,152 bytes per two-lane edge.
 // The 1,278-instance body plus 64 bytes/instance reserve stays below 2 MiB.
-export const TRAIL_VERTEX_LIMIT = 640;
+const TRAIL_VERTEX_LIMIT = 640;
 const STEP_M = 25;
 
 /** Shared prepared paths. Floors are aligned to work with Google 3D tiles. */
 export function createTrails({ state, services, parts, source }) {
   let historyRequest = null;
-  let requestCount = 0,
-    abortCount = 0;
+  let abortCount = 0;
   let renderer = null,
     selected = null,
     fadeTimer = null,
@@ -84,7 +83,7 @@ export function createTrails({ state, services, parts, source }) {
       );
       const n = Math.min(
         TRAIL_VERTEX_LIMIT - 1,
-        Math.max(1, Math.ceil(fixDistanceM(a, b) / STEP_M)),
+        Math.max(1, Math.ceil(approxDistanceM(a, b) / STEP_M)),
       );
       for (let i = 0; i <= n; i++)
         floor({
@@ -118,7 +117,7 @@ export function createTrails({ state, services, parts, source }) {
       if (markerCorridor) markerIntervals--;
       if (a.epoch !== b.epoch || b.flags & FIX_FLAGS.BREAK) continue;
       if (entry !== selected && b.t < entry.sample.displayT) continue;
-      const desired = Math.max(1, Math.ceil(fixDistanceM(a, b) / STEP_M));
+      const desired = Math.max(1, Math.ceil(approxDistanceM(a, b) / STEP_M));
       // Reserve endpoints for every future marker interval. Sparse reports
       // coarsen the active path instead of losing the vehicle to the body cap.
       const n = markerCorridor
@@ -153,7 +152,7 @@ export function createTrails({ state, services, parts, source }) {
       if (retainBody) vertices += n + 1;
       if (valid) paths.set(a.seq, { positions, toSeq: b.seq });
       if (!valid && !draped) continue;
-      if (entry === selected && retainBody && fixDistanceM(a, b) > 0) {
+      if (entry === selected && retainBody && approxDistanceM(a, b) > 0) {
         for (let k = 0; k < n; k++)
           all.push({
             fromSeq: a.seq,
@@ -260,7 +259,6 @@ export function createTrails({ state, services, parts, source }) {
     if (feed?.historyRetention) {
       const controller = new AbortController();
       historyRequest = controller;
-      requestCount++;
       source
         .getHistory(entry.feedId, entry.record.id, {
           signal: controller.signal,
@@ -350,7 +348,6 @@ export function createTrails({ state, services, parts, source }) {
     style,
     destroy: clear,
     requestDiagnostics: () => ({
-      requestCount,
       abortCount,
       pending: historyRequest !== null,
     }),

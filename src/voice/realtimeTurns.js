@@ -10,6 +10,8 @@ import {
   extractFunctionCalls,
   callDedupeKeys,
   parseArguments,
+  MAX_TOOL_ROUNDS,
+  TOOL_ROUNDS_SPENT,
 } from './realtimeProtocol.js';
 import { narrationLabel } from './speech.js';
 
@@ -72,6 +74,8 @@ export class RealtimeTurns {
     this.globeResets = new Map();
     this.globeResponseRequests = new Map();
     this.globeRequest = { failed: false, pending: new Set() };
+    // Model responses that called tools since the user last spoke or typed.
+    this.turnToolResponses = new Set();
     this.activeToolAbortControllers = new Set();
     this.narration = null;
     this.narrationSequence = 0;
@@ -145,6 +149,7 @@ export class RealtimeTurns {
     };
     if (!this.sendRealtimeEvent(itemEvent, 'client.user_text')) return;
     this.globeRequest = { failed: false, pending: new Set() };
+    this.turnToolResponses.clear();
     this.requestUserTextResponse();
   }
 
@@ -335,6 +340,7 @@ export class RealtimeTurns {
 
     if (payload.type === 'input_audio_buffer.speech_started') {
       this.userTurnPending = true;
+      this.turnToolResponses.clear();
       this.pendingResponseInstructions = null;
       this.cancelRadioHandoff({ abortTools: true });
       this.globeRequest = { failed: false, pending: new Set() };
@@ -818,7 +824,7 @@ export class RealtimeTurns {
     }
     if (sentOutput && this.dc?.readyState === 'open') {
       // The viewport-image send is best-effort context. It must never block the
-      // response — a throw here would strand the turn at EXECUTING (M13). Guard
+      // response — a throw here would strand the turn at EXECUTING. Guard
       // it so queueResponseCreate always runs, image or not.
       try {
         await this.sendVisualContextIfUseful(lastResult);
@@ -854,10 +860,16 @@ export class RealtimeTurns {
         const followupResult =
           this.radio.pendingRadioPlaybackResult || lastResult;
         const instructions = responseInstructionForToolResult(followupResult);
+        // The follow-up may call the tools for a request's other parts, but a
+        // user turn runs at most MAX_TOOL_ROUNDS responses with tools.
+        this.turnToolResponses.add(toolResponseId ?? {});
+        const roundsSpent = this.turnToolResponses.size >= MAX_TOOL_ROUNDS;
         this.queueResponseCreate(
-          isGlobeViewRefusal(followupResult)
-            ? { instructions, tool_choice: 'none' }
-            : instructions,
+          roundsSpent
+            ? { instructions: TOOL_ROUNDS_SPENT, tool_choice: 'none' }
+            : isGlobeViewRefusal(followupResult)
+              ? { instructions, tool_choice: 'none' }
+              : instructions,
         );
       }
     }
@@ -1193,8 +1205,7 @@ export class RealtimeTurns {
           ...this.connectionDiagnostics(),
         });
         // Don't trap the whole session in 'error' for one bad response — the
-        // connection is still live. Recover to listening so the user can retry
-        // (mirrors the transient-blip philosophy, H8).
+        // connection is still live. Recover to listening so the user can retry.
         if (this.dc?.readyState === 'open') {
           this.setStatus('listening', t('Ask or command'));
         }
@@ -1288,6 +1299,7 @@ export class RealtimeTurns {
     this.globeResets.clear();
     this.globeResponseRequests.clear();
     this.globeRequest = { failed: false, pending: new Set() };
+    this.turnToolResponses.clear();
     this.narration?.cancel();
     this.assistantAudioPlaying = false;
     this.speechResponseIds.clear();

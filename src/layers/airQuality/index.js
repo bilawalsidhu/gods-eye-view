@@ -1,3 +1,4 @@
+import { insertRanked } from '../../data/insertRanked.js';
 import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
 import { greatCircleKm } from '../../geoDistance.js';
 import {
@@ -7,6 +8,8 @@ import {
   findFrame,
   findQuery,
 } from '../../render/rendererOf.js';
+import { groundAtViewCentre } from '../../render/viewCentre.js';
+import { heightsOf } from '../../queries/heights.js';
 import { replaceDynamicCredit } from '../../data/dataCredits.js';
 import { worldClock, isWorldTime } from '../../time/worldClock.js';
 import { globeImageryHost } from '../weather/shellPlacement.js';
@@ -57,6 +60,7 @@ import {
   usAqiBand,
 } from './usAqi.js';
 import { concentrationIn, layerUnits } from './units.js';
+import { HOUR_MS } from './nowcast.js';
 import {
   onLocaleChange,
   formatNumber,
@@ -80,16 +84,21 @@ import {
   selectAirQualityOverlayCohort,
   STALE_AFTER_MS,
 } from './model.js';
-export * from './model.js';
-export { createAirQualitySource } from './providers.js';
+import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 
 /** Picking source ID for station and group clicks. */
 const STATION_CLICK_SOURCE = 'air-quality-stations';
 /** A label's claim for the selected station: above any reading's. */
 const SELECTED_LABEL_VALUE = 1e7;
 /** Time on either side of now for which stations can accompany the current step. */
-const STATIONS_NOW_MS = 3600_000;
-const HOUR_MS = 3600_000;
+const STATIONS_NOW_MS = HOUR_MS;
+/** A network still discovering the stations in view: its counts are a floor. */
+const discovering = (coverage) =>
+  coverage?.partial === true &&
+  Number.isFinite(coverage.checked) &&
+  Number.isFinite(coverage.eligible) &&
+  coverage.eligible > 0 &&
+  coverage.checked < coverage.eligible;
 /** Bidi controls a source's text may carry: marks, embeddings, overrides, isolates. */
 const BIDI_CONTROLS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 /** A station name on its map label: without bidi controls, isolated so it cannot reorder the value after it. */
@@ -103,6 +112,7 @@ const failureReason = (error) =>
     : error?.name || 'error');
 /** Readings listed in the readout card. */
 const READOUT_LIMIT = 5;
+const EMPTY_POPULATION = Object.freeze([]);
 /** Station dots, CSS pixels: plain and selected. */
 const STATION_PX = 7;
 const SELECTED_STATION_PX = 13;
@@ -115,6 +125,37 @@ const GROUP_OUTLINE_WIDTH = 1.5;
 /** A click on a group flies to its stations in this many seconds. */
 const GROUP_FLIGHT_S = 1.4;
 /**
+ * Dots and bubbles draw whole over the ground at any distance: depth-tested,
+ * a dot clamped to a slope or behind a rise was cut to a crescent that
+ * changed as finer terrain loaded. Those past the horizon are hidden by the
+ * set's `horizonCull`.
+ */
+const OVER_TERRAIN = Number.POSITIVE_INFINITY;
+/**
+ * Where a dot and its label stand: the layer reads the ground under the
+ * dots in view itself, one read a pass `GROUND_PASS_MS` apart (a read
+ * renders the scene once: 10-90 ms with many layers on), nearest the view's
+ * centre first, and no more than the `GROUND_READS_PER_VIEW` nearest. Each
+ * height is kept, and read again only once the eye is `GROUND_REREAD_ZOOM`
+ * times closer than when it was read (finer tiles). Clamped by the
+ * renderer, each dot read the ground as it was added and again as tiles
+ * streamed in, and that held the page for seconds. From higher than
+ * `GROUND_EYE_MAX_M` every dot stands at sea level, where a few kilometres
+ * of ground do not show.
+ */
+const GROUND_EYE_MAX_M = 200_000;
+const GROUND_PASS_MS = 200;
+const GROUND_READS_PER_VIEW = 40;
+const GROUND_REREAD_ZOOM = 4;
+/** A point with no ground yet is read again after a second, then 2, 4, 8. */
+const GROUND_RETRY_MS = 1_000;
+const GROUND_RETRIES = 4;
+/** Labels follow the heights read at most this often. */
+const GROUND_LABELS_MS = 500;
+/** A height outside this, read before tiles load, is not taken. */
+const GROUND_MIN_M = -500;
+const GROUND_MAX_M = 9000;
+/**
  * A provider that answered "no key" is asked again after this long. Saving a
  * key in Provider Settings restarts the server and reloads the page, which
  * starts the layer afresh; a host that adds a key without a reload is caught
@@ -124,7 +165,7 @@ const NO_KEY_RETRY_MS = 10 * 60_000;
 /** An update resolves on the first provider's answer, or after this long. */
 const FIRST_ANSWER_CAP_MS = 5_000;
 /** Remembered AQI-view values fill other views' tiles for this long. */
-const REMEMBERED_MS = 3600_000;
+const REMEMBERED_MS = HOUR_MS;
 /** The layer's id on the world clock. */
 const CLOCK_ID = 'air-quality';
 /** At now a model field's manifest is asked again this often, for a newer run. */
@@ -132,17 +173,17 @@ const FIELD_MANIFEST_MS = 10 * 60_000;
 /** A model field request that failed is tried again after this long. */
 const FIELD_RETRY_MS = 60_000;
 /** Away from now, the run covering a time is asked once per this much of it. */
-const FIELD_ASK_BUCKET_MS = 3 * 3600_000;
+const FIELD_ASK_BUCKET_MS = 3 * HOUR_MS;
 /** Playing, the clock waits at most this long for the next step. */
 const FIELD_WAIT_MS = 20_000;
 /** Farthest a station's reading stands for a point, in kilometres. */
 export const AIR_QUALITY_VALUE_RADIUS_KM = 50;
 
-export const AIR_QUALITY_MARKER_SET_ID = 'air-quality';
+const AIR_QUALITY_MARKER_SET_ID = 'air-quality';
 let instances = 0;
 
 /** Pollutant views, as the providers' parameter ids; each on its own scale. */
-export const AIR_QUALITY_POLLUTANT_VIEWS = Object.freeze([
+const AIR_QUALITY_POLLUTANT_VIEWS = Object.freeze([
   'PM2.5',
   'PM10',
   'O3',
@@ -320,6 +361,15 @@ export function createAirQualityLayer({
     );
   let _viewer = null;
   let _points = null;
+  /** Each drawn point's item by id, as last drawn. */
+  let _items = new Map();
+  /** The ground read under a point, by `groundKey`. */
+  const grounds = new Map();
+  /** The next read of the ground, while points in view wait for one. */
+  let groundTimer = null;
+  /** When labels were last published, and the ground last read. */
+  let labelsPublishedMs = 0;
+  let groundReadMs = 0;
   /**
    * Each drawn point by item id, with
    * where it is drawn and its size; the readings drawn on their own, which
@@ -329,6 +379,8 @@ export function createAirQualityLayer({
   let _labelled = new Set();
   let _offClick = null;
   let _readings = [];
+  let _recordsRevision = 0;
+  let _stationsShown = null;
   let _lastUpdate = null;
   let _enabled = false;
   /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
@@ -592,7 +644,7 @@ export function createAirQualityLayer({
   const setRetry = (entry, at) => {
     stateOf(entry).retryAt =
       entry.viewDriven && _enabled && Number.isFinite(at)
-        ? Math.min(Date.now() + 24 * 3600_000, Math.max(Date.now() + 1000, at))
+        ? Math.min(Date.now() + 24 * HOUR_MS, Math.max(Date.now() + 1000, at))
         : null;
   };
   /** Abort every request and timer; loading states return to idle. */
@@ -620,14 +672,7 @@ export function createAirQualityLayer({
     if (!rect) return null;
     const width = (rect.east - rect.west + 360) % 360 || 360;
     const lon = ((rect.west + width / 2 + 540) % 360) - 180;
-    const canvas = canvasOf(_viewer);
-    const focus =
-      canvas &&
-      findQuery(_viewer)?.pickEllipsoid(
-        canvas.clientWidth / 2,
-        canvas.clientHeight / 2,
-      );
-    const center = focus ? toLonLatH(focus) : null;
+    const center = groundAtViewCentre(_viewer);
     const values = [
       rect.west,
       rect.south,
@@ -808,6 +853,46 @@ export function createAirQualityLayer({
             reading.assessment.concentration ?? 0,
           ];
 
+  function readingsOnScreen(list) {
+    const rectangle = viewRectangle();
+    const query = findQuery(_viewer);
+    const canvas = _viewer ? canvasOf(_viewer) : null;
+    const width = canvas?.clientWidth;
+    const height = canvas?.clientHeight;
+    // A tilted or turned view's lon/lat box takes in ground off screen: where
+    // the renderer projects, a station must land on the canvas.
+    const onScreen =
+      typeof query?.project === 'function' && width > 0 && height > 0
+        ? (position) => {
+            const xy = query.project(position);
+            return (
+              Boolean(xy) &&
+              xy.x >= 0 &&
+              xy.x <= width &&
+              xy.y >= 0 &&
+              xy.y <= height
+            );
+          }
+        : () => true;
+    /** Of `list`, the readings on screen: inside the view, this side of the globe. */
+    return list.filter((reading) => {
+      if (!isInRectangle(reading, rectangle)) return false;
+      const position = fromDegrees(reading.lon, reading.lat);
+      return !query?.isOccluded?.(position) && onScreen(position);
+    });
+  }
+  const compareRanks = (a, b) =>
+    b.rank[0] - a.rank[0] ||
+    b.rank[1] - a.rank[1] ||
+    a.reading.name.localeCompare(b.reading.name);
+  function addRanked(top, reading) {
+    insertRanked(
+      top,
+      { reading, rank: rankOf(reading) },
+      READOUT_LIMIT,
+      compareRanks,
+    );
+  }
   /**
    * A reading's number on the view's scale, for its group's mean: the index
    * in the AQI view, the concentration in a pollutant view; null unrated.
@@ -1123,6 +1208,13 @@ export function createAirQualityLayer({
    */
   const drawPoints = () => {
     if (!_points) return;
+    const near = eyeHeight() <= GROUND_EYE_MAX_M;
+    /** Where a dot stands: on the ground read under it, else sea level. */
+    const at = (lon, lat) => ({
+      lon,
+      lat,
+      height: (near && groundAt(lon, lat)) || 0,
+    });
     _drawn = new Map();
     _labelled = new Set();
     const measured = screen();
@@ -1157,12 +1249,12 @@ export function createAirQualityLayer({
         _labelled.add(reading.id);
         items.push({
           id,
-          pos: { lon: reading.lon, lat: reading.lat, height: 0 },
+          pos: at(reading.lon, reading.lat),
           pixelSize: px,
           color: reading.color,
           outlineColor: selected ? SELECTED_OUTLINE : '#000000',
           outlineWidth: selected ? SELECTED_OUTLINE_WIDTH : 1,
-          height: 'clampGround',
+          disableDepthTest: OVER_TERRAIN,
           meta: {
             value: reading.value,
             label: reading.label,
@@ -1186,15 +1278,114 @@ export function createAirQualityLayer({
       _drawn.set(id, { id, group, lon: group.lon, lat: group.lat, px });
       items.push({
         id,
-        pos: { lon: group.lon, lat: group.lat, height: 0 },
+        pos: at(group.lon, group.lat),
         pixelSize: px,
         color: bandColor(group.mean),
         outlineColor: GROUP_OUTLINE,
         outlineWidth: GROUP_OUTLINE_WIDTH,
-        height: 'clampGround',
+        disableDepthTest: OVER_TERRAIN,
       });
     }
     _points.set(items);
+    _items = new Map(items.map((item) => [item.id, item]));
+    scheduleGround();
+  };
+
+  /** A point's key in `grounds`. */
+  const groundKey = (lon, lat) => `${lon},${lat}`;
+  /** The camera's height, metres; Infinity when it cannot be read. */
+  const eyeHeight = () => {
+    const height = findCamera(_viewer)?.pose?.()?.height;
+    return Number.isFinite(height) ? height : Number.POSITIVE_INFINITY;
+  };
+  /** The ground read under a point, or null. */
+  const groundAt = (lon, lat) =>
+    grounds.get(groundKey(lon, lat))?.height ?? null;
+  const scheduleGround = (delayMs = 0) => {
+    if (groundTimer !== null) return;
+    groundTimer = setTimeout(groundPass, delayMs);
+    // Never what keeps a process alive (Node's timers; a page's are numbers).
+    groundTimer?.unref?.();
+  };
+  /**
+   * Read the ground under one point in view that needs it, the nearest the
+   * view's centre, and stand its dot there; then wait for the next pass
+   * while others need it.
+   */
+  const groundPass = () => {
+    groundTimer = null;
+    if (!_enabled || !_points || !_viewer || !showStations) return;
+    if (!stationsShown()) return;
+    const eyeM = eyeHeight();
+    const rect = viewRectangle();
+    if (!(eyeM <= GROUND_EYE_MAX_M) || !rect) return;
+    const width = (rect.east - rect.west + 360) % 360 || 360;
+    const centreLon = ((rect.west + width / 2 + 540) % 360) - 180;
+    const centreLat = (rect.south + rect.north) / 2;
+    const nowMs = Date.now();
+    let next = Number.POSITIVE_INFINITY;
+    let best = null;
+    // The dots in view nearest the centre, no more than a view's reads.
+    const near = [];
+    for (const item of _items.values()) {
+      const { lon, lat } = item.pos;
+      if (!isInRectangle({ lon, lat }, rect)) continue;
+      const dLon = ((lon - centreLon + 540) % 360) - 180;
+      near.push({ item, d: dLon * dLon + (lat - centreLat) ** 2 });
+    }
+    near.sort((a, b) => a.d - b.d);
+    for (const { item } of near.slice(0, GROUND_READS_PER_VIEW)) {
+      const { lon, lat } = item.pos;
+      const kept = grounds.get(groundKey(lon, lat));
+      if (kept?.height != null && kept.eyeM <= eyeM * GROUND_REREAD_ZOOM)
+        continue;
+      if (kept?.height === null) {
+        if (kept.tries >= GROUND_RETRIES) continue;
+        if (nowMs < kept.dueMs) {
+          next = Math.min(next, kept.dueMs);
+          continue;
+        }
+      }
+      best = item;
+      break;
+    }
+    if (best) {
+      const { lon, lat } = best.pos;
+      const key = groundKey(lon, lat);
+      const kept = grounds.get(key);
+      const height = heightsOf(_viewer).now({ lon, lat });
+      if (
+        Number.isFinite(height) &&
+        height >= GROUND_MIN_M &&
+        height <= GROUND_MAX_M
+      ) {
+        grounds.set(key, { height, eyeM, tries: 0, dueMs: 0 });
+        const moved = { ...best, pos: { lon, lat, height } };
+        _items.set(best.id, moved);
+        _points.upsert([moved]);
+      } else if (kept?.height != null) {
+        // No finer ground here: the height kept stands at this distance.
+        grounds.set(key, { ...kept, eyeM });
+      } else {
+        const tries = (kept?.tries ?? 0) + 1;
+        grounds.set(key, {
+          height: null,
+          eyeM,
+          tries,
+          dueMs: nowMs + GROUND_RETRY_MS * 2 ** (tries - 1),
+        });
+      }
+      groundReadMs = nowMs;
+      next = nowMs + GROUND_PASS_MS;
+    }
+    // Labels follow the dots now and then, and once every dot is read.
+    if (
+      best
+        ? nowMs - labelsPublishedMs >= GROUND_LABELS_MS
+        : labelsPublishedMs <= groundReadMs
+    )
+      layer._publishOverlays();
+    if (Number.isFinite(next)) scheduleGround(Math.max(0, next - nowMs));
   };
 
   /**
@@ -1365,6 +1556,7 @@ export function createAirQualityLayer({
     syncVisibility();
     layer._render();
     armAgeOut();
+    _recordsRevision++;
   };
 
   /** Merge again when the next drawn reading or value turns too old. */
@@ -2228,7 +2420,7 @@ export function createAirQualityLayer({
     const step = shownStep();
     const ms = fieldStepTime(manifest, step);
     const text = atNow()
-      ? t('updated {age}', { age: shortAgo(manifest.runMs) })
+      ? t('Updated {age}', { age: shortAgo(manifest.runMs) })
       : ms > clock.wallNow()
         ? t('forecast for {time}', { time: utcText(ms) })
         : utcText(ms);
@@ -2285,6 +2477,10 @@ export function createAirQualityLayer({
   };
   const syncVisibility = () => {
     const shown = _enabled && showStations && stationsShown();
+    if (shown !== _stationsShown) {
+      _stationsShown = shown;
+      _recordsRevision++;
+    }
     if (_points) _points.show = shown;
     overlayHost.setVisible(AIR_QUALITY_OVERLAY_SOURCE_ID, shown);
   };
@@ -2304,6 +2500,7 @@ export function createAirQualityLayer({
       _points = drawOf(viewer).points({
         id: `${AIR_QUALITY_MARKER_SET_ID}:points:${++instances}`,
         show: false,
+        horizonCull: true,
       });
       _viewer = viewer;
       offLocale = onLocaleChange(() => layer._render());
@@ -2361,6 +2558,7 @@ export function createAirQualityLayer({
         notify();
       });
       _readings = [];
+      _recordsRevision++;
       _lastUpdate = null;
       _enabled = false;
       overlayHost.setVisible(AIR_QUALITY_OVERLAY_SOURCE_ID, false);
@@ -2546,11 +2744,36 @@ export function createAirQualityLayer({
           .filter((r) => _labelled.has(r.id) && isInRectangle(r, rect))
           .map((r) => r.id),
       );
+      // Each label stands on the ground its dot stands on, once that has
+      // been read (`groundPass`): anchored at the ellipsoid, a label in a
+      // tilted view pointed below its dot and covered it.
+      const byId = new Map(_readings.map((r) => [String(r.id), r]));
+      labelsPublishedMs = Date.now();
+      const near = eyeHeight() <= GROUND_EYE_MAX_M;
+      const onGround = (entry) => {
+        const reading = byId.get(entry.id);
+        if (!reading || !near) return entry;
+        const height = groundAt(reading.lon, reading.lat);
+        return height !== null
+          ? {
+              ...entry,
+              position: fromDegrees(reading.lon, reading.lat, height),
+              // Below the ellipsoid (the Dead Sea's shore) the horizon is
+              // judged at the ellipsoid, not under it, so the label is not
+              // hidden while its dot shows.
+              cullPosition: fromDegrees(
+                reading.lon,
+                reading.lat,
+                Math.max(0, height),
+              ),
+            }
+          : entry;
+      };
       overlayHost.setEntries(
         AIR_QUALITY_OVERLAY_SOURCE_ID,
         selectAirQualityOverlayCohort(
           overlayEntries.filter((entry) => visibleIds.has(entry.id)),
-        ),
+        ).map(onGround),
         {
           cohortLimit: AIR_QUALITY_OVERLAY_COHORT_LIMIT,
           collisionCapacity: AIR_QUALITY_OVERLAY_COLLISION_CAPACITY,
@@ -2579,6 +2802,9 @@ export function createAirQualityLayer({
       overlayHost.setVisible(AIR_QUALITY_OVERLAY_SOURCE_ID, false);
       _points?.dispose();
       _points = null;
+      _items = new Map();
+      clearTimeout(groundTimer);
+      groundTimer = null;
       _offClick?.();
       _offClick = null;
       offVisibility?.();
@@ -2599,6 +2825,7 @@ export function createAirQualityLayer({
       lastNearest = null;
       owners = new WeakMap();
       _readings = [];
+      _recordsRevision++;
       replacedBy = new Map();
       _lastUpdate = null;
       _panel = null;
@@ -2628,34 +2855,7 @@ export function createAirQualityLayer({
       );
       const loading =
         !covering.length && (isLoading() || (waitingForView && !error));
-      const rectangle = viewRectangle();
-      const query = findQuery(_viewer);
-      const canvas = _viewer ? canvasOf(_viewer) : null;
-      const width = canvas?.clientWidth;
-      const height = canvas?.clientHeight;
-      // A tilted or turned view's lon/lat box takes in ground off screen: where
-      // the renderer projects, a station must land on the canvas.
-      const onScreen =
-        typeof query?.project === 'function' && width > 0 && height > 0
-          ? (position) => {
-              const xy = query.project(position);
-              return (
-                Boolean(xy) &&
-                xy.x >= 0 &&
-                xy.x <= width &&
-                xy.y >= 0 &&
-                xy.y <= height
-              );
-            }
-          : () => true;
-      /** Of `list`, the readings on screen: inside the view, this side of the globe. */
-      const inViewNow = (list) =>
-        list.filter((reading) => {
-          if (!isInRectangle(reading, rectangle)) return false;
-          const position = fromDegrees(reading.lon, reading.lat);
-          return !query?.isOccluded?.(position) && onScreen(position);
-        });
-      const visible = inViewNow(_readings);
+      const visible = readingsOnScreen(_readings);
       // Stations are readings of their hour: ahead of now (a forecast), or
       // at a past hour no provider answered for, they are hidden, and the
       // card leaves them out too.
@@ -2663,16 +2863,9 @@ export function createAirQualityLayer({
       const past = stationsAt() !== null;
       // The stations the tiles may read: the stations in view.
       const candidates = now ? visible : [];
-      const inView = visible
-        .map((reading) => ({ reading, rank: rankOf(reading) }))
-        .sort(
-          (a, b) =>
-            b.rank[0] - a.rank[0] ||
-            b.rank[1] - a.rank[1] ||
-            a.reading.name.localeCompare(b.reading.name),
-        )
-        .map(({ reading }) => reading)
-        .slice(0, READOUT_LIMIT);
+      const ranked = [];
+      for (const row of visible) addRanked(ranked, row);
+      const inView = ranked.map(({ reading }) => reading);
       // How fresh the newest drawn reading is; with all aged out, the newest
       // kept, so the time line still says how old the network's data is.
       const newestOf = (list) =>
@@ -2690,12 +2883,6 @@ export function createAirQualityLayer({
       const providerLines = worldwideFirst(entries).flatMap((entry) => {
         const state = stateOf(entry);
         const { coverage: covered } = state;
-        const discovering =
-          covered?.partial === true &&
-          Number.isFinite(covered.checked) &&
-          Number.isFinite(covered.eligible) &&
-          covered.eligible > 0 &&
-          covered.checked < covered.eligible;
         const text =
           state.status === 'no-key'
             ? t('{network}: add a key in Provider Settings', {
@@ -2716,7 +2903,7 @@ export function createAirQualityLayer({
                     ? t('{network}: showing cached data', {
                         network: entry.network,
                       })
-                    : discovering
+                    : discovering(covered)
                       ? t('{network}: loading stations, {n} of {m}', {
                           network: entry.network,
                           n: covered.checked,
@@ -2832,7 +3019,7 @@ export function createAirQualityLayer({
                 ? `${drawing.map((entry) => entry.network).join(', ')} · ${
                     past
                       ? utcText(newest)
-                      : t('updated {age}', { age: shortAgo(newest) })
+                      : t('Updated {age}', { age: shortAgo(newest) })
                   }`
                 : '',
           status:
@@ -2915,7 +3102,7 @@ export function createAirQualityLayer({
               ? new Date(reading.observedMs).toISOString()
               : t('Unavailable');
             const older =
-              timed && readingsNow() - reading.observedMs > 2 * 3600_000;
+              timed && readingsNow() - reading.observedMs > STALE_AFTER_MS;
             const rated = isRatedReading(reading, view);
             const category = categoryText(reading);
             return {
@@ -2940,6 +3127,111 @@ export function createAirQualityLayer({
       };
     },
 
+    // The resolver indexes this array by identity. Never mutate it from a consumer.
+    getContextPopulation() {
+      return _enabled && showStations && stationsShown()
+        ? _readings
+        : EMPTY_POPULATION;
+    },
+
+    getInspectorContextPoints() {
+      return {
+        points: layer.getContextPopulation(),
+        recordForPoint(point, full = true) {
+          return full ? mapAnalystRecord(point) : point;
+        },
+      };
+    },
+
+    getContextSummary({ population }) {
+      if (!_enabled) return null;
+      const shown = showStations && stationsShown() ? population : [];
+      const { bands } = scaleOf(view);
+      const counts = new Map();
+      let count = 0;
+      let rated = 0;
+      const top = [];
+      for (const row of shown) {
+        count++;
+        if (!isRatedReading(row, view)) continue;
+        rated++;
+        addRanked(top, row);
+        const label =
+          view === 'aqi'
+            ? usAqiBand(row.aqi.index).label
+            : row.assessment.label;
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+      return {
+        caption: count
+          ? t('Stations rated: {rated} of {total}', {
+              rated: formatNumber(rated),
+              total: formatNumber(count),
+            })
+          : '',
+        bands: bands.map((band) => ({
+          id: band.id ?? band.label,
+          label: bandLabel(
+            band.label,
+            view === 'aqi' ? 'US AQI category' : 'EEA hourly quality',
+          ),
+          color: band.color,
+          count: counts.get(band.label) ?? 0,
+        })),
+        itemsLabel: t('Highest air-quality readings in view'),
+        items: top.map(({ reading: row }) => ({
+          key: row.id,
+          lat: row.lat,
+          lon: row.lon,
+          text: row.name,
+          color: row.color,
+          lead:
+            view === 'aqi'
+              ? `${AQI_NAME} ${scaleText(row)}`
+              : mapLabelValue(row),
+          title: [row.name, categoryText(row)].filter(Boolean).join(' · '),
+          record: mapAnalystRecord(row),
+        })),
+      };
+    },
+
+    describeReading(record) {
+      const parameter = record?.parameter;
+      const aqi = parameter === 'aqi';
+      if (
+        !Number.isFinite(record?.value) ||
+        (!aqi && !Object.hasOwn(EEA_HOURLY_LIMITS, parameter))
+      )
+        return null;
+      const { bands, limits } = scaleOf(parameter);
+      const current = aqi
+        ? record.aqi && usAqiBand(record.aqi.index)
+        : bands[record.assessment?.severity];
+      if (!current) return null;
+      const context = aqi ? 'US AQI category' : 'EEA hourly quality';
+      const end = aqi
+        ? AQI_SHOWN_MAX
+        : limits.at(-1) + (limits.at(-1) - limits.at(-2));
+      return {
+        scale: record.scale,
+        value: aqi
+          ? aqiText(record.value)
+          : `${concentrationText(parameter, record.value)} ${layerUnits(parameter)}`,
+        band: {
+          id: current.id ?? current.label,
+          label: bandLabel(current.label, context),
+          color: current.color,
+        },
+        at: Math.min(1, Math.max(0, record.value / end)),
+        segments: bands.map((band, i) => ({
+          id: band.id ?? band.label,
+          label: bandLabel(band.label, context),
+          color: band.color,
+          share: ((limits[i] ?? end) - (limits[i - 1] ?? 0)) / end,
+        })),
+      };
+    },
+
     /**
      * Snapshot readings as JSON-safe records for the analyst query engine.
      * @param {number} [maxCount=500]
@@ -2947,9 +3239,7 @@ export function createAirQualityLayer({
      */
     getAnalystRecords(maxCount = 500) {
       if (!_enabled || !_readings.length) return [];
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 500;
+      const limit = analystRecordLimit(maxCount, { fallback: 500, min: 1 });
       return _readings
         .slice(0, limit)
         .map((reading, index) => mapAnalystRecord(reading, index));
@@ -2969,8 +3259,6 @@ export function createAirQualityLayer({
       let nearest = null;
       let nearestKm = Infinity;
       for (const reading of _readings) {
-        if (!Number.isFinite(reading?.lat) || !Number.isFinite(reading?.lon))
-          continue;
         const km = greatCircleKm({ lat, lon }, reading);
         if (km < nearestKm) {
           nearest = reading;
@@ -2993,6 +3281,10 @@ export function createAirQualityLayer({
             : `${view} ${number} ${layerUnits(view)}`;
       const category = categoryText(nearest);
       return {
+        ...(category && {
+          level: nearest.band ?? nearest.assessment?.label,
+          color: nearest.color,
+        }),
         value: category ? `${shown} · ${category}` : shown,
         detail: `${nearest.name} · ${formatQuantity(Math.round(nearestKm), 'km')}`,
         ...(Number.isFinite(nearest.observedMs)
@@ -3026,6 +3318,7 @@ export function createAirQualityLayer({
           );
         });
       return {
+        recordsRevision: _recordsRevision,
         count: _readings.length,
         source: sourceLabel(),
         lastUpdate: _lastUpdate,
@@ -3047,11 +3340,7 @@ export function createAirQualityLayer({
         // the card's line shows: until done, counts are a floor.
         discovery: asked().flatMap((entry) => {
           const covered = stateOf(entry).coverage;
-          return covered?.partial === true &&
-            Number.isFinite(covered.checked) &&
-            Number.isFinite(covered.eligible) &&
-            covered.eligible > 0 &&
-            covered.checked < covered.eligible
+          return discovering(covered)
             ? [
                 {
                   network: entry.network,

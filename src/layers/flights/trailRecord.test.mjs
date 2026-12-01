@@ -846,3 +846,89 @@ test('a report arriving after the plane has stopped far back: it jumps onto the 
     h.restore();
   }
 });
+
+test('a held tracked plane reads POSITION UNCONFIRMED, not STALE, and is drawn dimmed', () => {
+  const { fixes, info } = outOfCoverage();
+  const h = harness({ fixes, info, nowMs: pastReport(-5) });
+  try {
+    h.tracking._startTrail(ICAO);
+    h.run(pastReport(-2));
+    assert.equal(h.tracking._trackedStaleCue(ICAO).dimmed, false);
+    // A jump held back: the record keeps its fix time, so the fix repeats.
+    Object.assign(h.flightState.records.data.get(ICAO), {
+      positionUnconfirmed: true,
+      positionCandidate: { lat: 43, lon: -18.05, ms: T0 + 40 * SEC },
+    });
+    h.flightState.records.fixRepeated.add(ICAO);
+    assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
+      text: 'POSITION UNCONFIRMED',
+      dimmed: true,
+    });
+    const label = h.tracking._trackedLabelText(ICAO);
+    assert.match(label, /POSITION UNCONFIRMED/);
+    assert.doesNotMatch(label, /STALE/);
+    assert.equal(h.tracking._trackedIconColor()[3], STALE_ALPHA);
+  } finally {
+    h.restore();
+  }
+});
+
+test('a tracked plane that really stopped reporting still reads STALE, position in doubt or not', () => {
+  const { fixes, info } = outOfCoverage();
+  const h = harness({ fixes, info, nowMs: pastReport(-5) });
+  try {
+    h.tracking._startTrail(ICAO);
+    h.run(pastReport(-2));
+    h.flightState.records.missingPolls.set(ICAO, 1);
+    assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
+      text: 'STALE',
+      dimmed: true,
+    });
+    h.flightState.records.data.get(ICAO).positionUnconfirmed = true;
+    assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
+      text: 'STALE',
+      dimmed: true,
+    });
+    assert.doesNotMatch(
+      h.tracking._trackedLabelText(ICAO),
+      /POSITION UNCONFIRMED/,
+    );
+  } finally {
+    h.restore();
+  }
+});
+
+test('a flagged position the feed keeps re-sending reads STALE: nothing is held back', () => {
+  const { fixes, info } = outOfCoverage();
+  const h = harness({ fixes, info, nowMs: pastReport(-5) });
+  try {
+    h.tracking._startTrail(ICAO);
+    h.run(pastReport(-2));
+    // A quadrant flag, no candidate: the repeated fix time is a missed update.
+    h.flightState.records.data.get(ICAO).positionUnconfirmed = true;
+    h.flightState.records.fixRepeated.add(ICAO);
+    assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
+      text: 'STALE',
+      dimmed: true,
+    });
+  } finally {
+    h.restore();
+  }
+});
+
+test('a report marked to break before lifts the pen in the tracked trail', () => {
+  const { fixes, info } = outOfCoverage();
+  const h = harness({ fixes, info, nowMs: pastReport(-5) });
+  try {
+    h.tracking._startTrail(ICAO);
+    // 3 km on, 30 s later: one path, unless marked.
+    h.tracking._appendTrailFix(
+      Cesium.Cartesian3.fromDegrees(-108.0133, 43, 6_400),
+      T0 + 60 * SEC,
+      { breakBefore: true },
+    );
+    assert.equal(h.flightState._trailFixes.at(-1).breakBefore, true);
+  } finally {
+    h.restore();
+  }
+});
