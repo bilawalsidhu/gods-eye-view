@@ -1546,6 +1546,149 @@ test('only an explicit navigation request permits resolving distant annotation t
   engine.destroy();
 });
 
+// A resolver that refuses far matches near the view, reporting them as the
+// real one does, and resolves them when asked with allowDistant.
+function farPlacesResolver(places, received) {
+  return async ({ target, allowDistant, onFarMatch }) => {
+    received.push([target, allowDistant]);
+    const place = places[target];
+    if (!place) return null;
+    if (allowDistant) return { ...place.at, source: 'geocode' };
+    onFarMatch?.({ name: place.name, distanceKm: place.distanceKm });
+    return null;
+  };
+}
+
+const CAPITOL = {
+  'the Capitol': {
+    at: { lon: -77.009, lat: 38.8899, height: 0 },
+    name: 'United States Capitol, Washington, DC, United States',
+    distanceKm: 2101,
+  },
+};
+
+test('"mark the Capitol" over Austin reports the far match without placing it', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = throwingRendererHarness();
+  renderer.destroy = () => {};
+  const received = [];
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer,
+    resolveTarget: farPlacesResolver(CAPITOL, received),
+  });
+  const result = await engine.annotate([{ type: 'pin', target: 'the Capitol' }]);
+  assert.equal(result.ok, false);
+  assert.equal(result.drawn, 0);
+  assert.equal(engine.count(), 0);
+  assert.deepEqual(received, [['the Capitol', false]]);
+  assert.deepEqual(result.results[0].farMatches, [
+    {
+      target: 'the Capitol',
+      name: 'United States Capitol, Washington, DC, United States',
+      distanceKm: 2101,
+    },
+  ]);
+
+  received.length = 0;
+  const placed = await engine.annotate([{ type: 'pin', target: 'the Capitol' }], {
+    flyTo: true,
+  });
+  assert.equal(placed.drawn, 1);
+  assert.equal(placed.results[0].farMatches, undefined);
+  assert.deepEqual(received, [['the Capitol', true]]);
+  engine.destroy();
+});
+
+test('an arrow between two far named places reports both, and asked with flyTo places both ends', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = throwingRendererHarness();
+  renderer.destroy = () => {};
+  const received = [];
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer,
+    resolveTarget: farPlacesResolver(
+      {
+        'Eiffel Tower': {
+          at: { lon: 2.2945, lat: 48.8584, height: 0 },
+          name: 'Eiffel Tower, Paris, France',
+          distanceKm: 8170,
+        },
+        'Louvre Museum': {
+          at: { lon: 2.3376, lat: 48.8606, height: 0 },
+          name: 'Louvre Museum, Paris, France',
+          distanceKm: 8172,
+        },
+      },
+      received,
+    ),
+  });
+  const arrow = {
+    type: 'arrow',
+    target: 'Eiffel Tower',
+    toTarget: 'Louvre Museum',
+    label: 'Distance',
+  };
+  const refused = await engine.annotate([arrow]);
+  assert.equal(refused.drawn, 0);
+  assert.deepEqual(
+    refused.results[0].farMatches.map((match) => match.target),
+    ['Eiffel Tower', 'Louvre Museum'],
+  );
+
+  received.length = 0;
+  const result = await engine.annotate([arrow], { flyTo: true });
+  assert.equal(result.ok, true);
+  assert.equal(result.drawn, 1);
+  const [drawn] = result.results;
+  assert.ok(
+    drawn.distanceM > 3000 && drawn.distanceM < 3400,
+    `measured ${drawn.distanceM} m`,
+  );
+  assert.match(drawn.label, /^Distance — 3\.\d km$/);
+  assert.deepEqual(received, [
+    ['Eiffel Tower', true],
+    ['Louvre Museum', true],
+  ]);
+  engine.destroy();
+});
+
+test('a far match never joins marks that resolved near the view', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = throwingRendererHarness();
+  renderer.destroy = () => {};
+  const received = [];
+  const far = farPlacesResolver(CAPITOL, received);
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer,
+    resolveTarget: async (options) =>
+      options.target === 'Zilker Park'
+        ? (received.push([options.target, options.allowDistant]),
+          { ...FIXED_POINT, source: 'geocode' })
+        : far(options),
+  });
+  const result = await engine.annotate([
+    { type: 'pin', target: 'Zilker Park' },
+    { type: 'pin', target: 'the Capitol' },
+  ]);
+  assert.equal(result.drawn, 1);
+  assert.equal(result.failed, 1);
+  assert.equal(result.results[1].farMatches[0].distanceKm, 2101);
+  assert.deepEqual(received, [
+    ['Zilker Park', false],
+    ['the Capitol', false],
+  ]);
+  engine.destroy();
+});
+
 test('recaption keeps borrowed geometry rather than its new anchor', async (t) => {
   installAnimationFrameStubs(t);
   const { renderer } = fakeRenderer();

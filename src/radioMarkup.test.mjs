@@ -93,13 +93,13 @@ test('Context opens the current view while Contacts requests show Nearby', () =>
   );
   assert.match(
     text,
-    /opening Context or selecting\/viewing an aircraft never enters them/,
+    /Opening Context or selecting\/viewing an aircraft enters neither Space Missions nor Cockpit/,
   );
   assert.match(
     text,
-    /"Open Contacts"\/"show nearby" must call set_context_mode\{mode:"nearby"\}/,
+    /"Open Contacts"\/"show nearby" is set_context_mode\{mode:"nearby"\}/,
   );
-  assert.match(text, /clear the selected card and show Nearby/);
+  assert.match(text, /it clears the selected card and shows Nearby/);
   assert.doesNotMatch(
     realtimeInstructions(),
     /set_context_mode\{mode:"contacts"\}|set_context_mode contacts/,
@@ -120,13 +120,14 @@ test('nearest-aircraft selection stays out of Contacts and Cockpit', () => {
   assert.match(text, /healthy fallback feed is valid data/i);
   assert.match(text, /Do not also call fly_to_location, set_layer_visibility, analyst_query, track_entity/);
   const routing = realtimeInstructions().split('\n').find(line => line.includes('"Open Context" calls set_panel_open'));
-  assert.match(routing, /Space Missions and Cockpit need explicit naming/);
+  assert.match(routing, /enters neither Space Missions nor Cockpit/);
+  assert.match(routing, /refused until control_cockpit exit/);
   assert.match(text, /set_context_mode, or control_cockpit/);
 
   const byName = new Map(realtimeTools().map((tool) => [tool.name, tool]));
   assert.match(byName.get('set_context_mode').description, /Explicit Space Missions/);
-  assert.match(routing, /selecting\/viewing an aircraft never enters them/);
-  assert.match(byName.get('control_cockpit').description, /Explicit Cockpit requests only/);
+  assert.match(routing, /selecting\/viewing an aircraft enters neither/);
+  assert.match(byName.get('control_cockpit').description, /^Cockpit: enter on aircraft/);
   assert.equal(
     byName.get('fly_to_location').parameters.properties.waitForArrival.type,
     'boolean',
@@ -293,6 +294,14 @@ test('no unchanged Realtime tool definition drifts silently', () => {
     'noir',
   ]);
   visualStyle.enum = [...visualStyle.enum, 'snow'];
+  // frame_overhead says it turns the framed layer on; check that sentence,
+  // then restore the legacy description for the pin.
+  const frame = unchanged.find((tool) => tool.name === 'frame_overhead');
+  assert.match(frame.description, / Turns the framed layer on if off\.$/);
+  frame.description = frame.description.replace(
+    ' Turns the framed layer on if off.',
+    '',
+  );
   assert.equal(unchanged.length, 13);
   const digest = createHash('sha256')
     .update(JSON.stringify(unchanged))
