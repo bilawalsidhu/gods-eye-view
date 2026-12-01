@@ -506,3 +506,36 @@ test('a cache file over 16 MiB is skipped, not parsed', async (t) => {
   assert.equal(asked.length, 1, 'the oversized file was not read');
   assert.equal(warnings.mock.callCount(), 1);
 });
+
+test('an unreadable cache file is served around, never saved over', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const asked = stubUpstream(t);
+  const cachePath = await tempCachePath(t);
+  const original = JSON.stringify({
+    routes: [],
+    aircraft: [['abc123', cached(Date.now())]],
+  });
+  await writeFile(cachePath, original);
+  const realRead = fs.promises.readFile;
+  t.mock.method(fs.promises, 'readFile', async (file, ...rest) => {
+    if (file === cachePath)
+      throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+    return realRead(file, ...rest);
+  });
+  const warnings = t.mock.method(console, 'warn', () => {});
+
+  const handler = install(adsbdbProxy({ cachePath })).get('/api/adsbdb');
+  const res = await request(handler, { url: '/type/fedcba' });
+  assert.equal(res.statusCode, 200, 'lookups still answer');
+  assert.equal(asked.length, 1);
+  assert.equal(warnings.mock.callCount(), 1);
+
+  t.mock.timers.tick(15_000); // when a save would run
+  for (let i = 0; i < 50; i += 1)
+    await new Promise((done) => setImmediate(done));
+  assert.equal(
+    await readFile(cachePath, 'utf8'),
+    original,
+    'the file on disk is left as it was',
+  );
+});

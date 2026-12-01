@@ -146,14 +146,27 @@ export function adsbdbProxy(options = {}) {
     if (sizeBytes !== null && sizeBytes > CACHE_MAX_DISK_BYTES) {
       console.warn('[adsbdb-proxy] cache file above ceiling — starting empty');
     } else {
+      let text = null;
       try {
-        const parsed = JSON.parse(await fsp.readFile(CACHE_PATH, 'utf8'));
-        cache = {
-          routes: toStore(parsed.routes),
-          aircraft: toStore(parsed.aircraft),
-        };
-      } catch {
-        /* first run */
+        text = await fsp.readFile(CACHE_PATH, 'utf8');
+      } catch (err) {
+        // Missing is a first run. Present but unreadable (permissions, an I/O
+        // error) may still hold good entries, so this run never saves over it.
+        if (err?.code !== 'ENOENT') {
+          console.warn('[adsbdb-proxy] cache file unreadable — not saving it');
+          return;
+        }
+      }
+      if (text !== null) {
+        try {
+          const parsed = JSON.parse(text);
+          cache = {
+            routes: toStore(parsed.routes),
+            aircraft: toStore(parsed.aircraft),
+          };
+        } catch {
+          /* unparseable: nothing to keep, the next save replaces it */
+        }
       }
     }
     setInterval(async () => {

@@ -37,8 +37,8 @@ function fixture(name, overrides = {}, preview = false) {
     admitSameSiteKeyless: () => false,
     path, process: { cwd: () => '/fixture', env: {} },
     fsp: {
-      readFile: async () => { throw new Error('cache absent'); },
-      stat: async () => { throw new Error('cache absent'); },
+      readFile: async () => { throw Object.assign(new Error('cache absent'), { code: 'ENOENT' }); },
+      stat: async () => { throw Object.assign(new Error('cache absent'), { code: 'ENOENT' }); },
       mkdir: async () => {}, writeFile: async () => {},
       rename: async () => {},
     },
