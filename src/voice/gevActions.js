@@ -739,12 +739,29 @@ export function createGevActionRunner({
         ...(destination && search.groupBy ? { group_by: search.groupBy } : {}),
       };
       return [
-        `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
+        {
+          layerKey,
+          tool: search.tool,
+          args,
+          // A plain count over a named area or a radius is the same question
+          // the live feed answers, so the catalog runs it (gevRealtime.js).
+          runnable:
+            !filters.length &&
+            (kind === 'region' || kind === 'radius') &&
+            !('place' in area && area.place === '<place>'),
+          note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
+        },
       ];
     });
-    return searches.length
-      ? { ...answer, loadedAroundView: searches.join(' ') }
-      : answer;
+    if (!searches.length) return answer;
+    const runnable = searches
+      .filter((search) => search.runnable)
+      .map(({ layerKey, tool, args }) => ({ layerKey, tool, args }));
+    return {
+      ...answer,
+      loadedAroundView: searches.map((search) => search.note).join(' '),
+      ...(runnable.length ? { liveFeedSearches: runnable } : {}),
+    };
   };
 
   /**
@@ -2231,6 +2248,26 @@ export function createGevActionRunner({
           runOptions,
         );
       }
+      // A preset sent with a place name that is not that preset ("dc" with
+      // "Boston"): the name is the place asked for, so the flight goes there
+      // and the answer says which preset was left out.
+      const presetId = normalizeLocationId(args.locationId);
+      const named = String(args.query || '').trim();
+      if (
+        presetId &&
+        named &&
+        named.toLowerCase() !== 'pointer' &&
+        !nameNamesPreset(named, presetId)
+      ) {
+        const { locationId: _preset, ...byName } = args;
+        const flown = await runGevAction(name, byName, runOptions);
+        return flown && typeof flown === 'object'
+          ? {
+              ...flown,
+              presetLeftOut: `locationId "${args.locationId}" is ${CITY_POIS[presetId]?.name || presetId}, not "${named}"; the flight went to "${named}".`,
+            }
+          : flown;
+      }
       // Chained fly-tos: a grab during an earlier one still flying counts.
       // The flight replaced is the last one that moved, past lookups that
       // found nothing.
@@ -3153,6 +3190,10 @@ const VIEW_LOADED_SEARCH = Object.freeze({
   flights: Object.freeze({
     tool: 'aircraft_in_area',
     destinationFields: ['routeDestination'],
+  }),
+  transit: Object.freeze({
+    tool: 'get_transit_vehicles',
+    destinationFields: [],
   }),
 });
 /** Layers a voice Cockpit entry can ride. */
@@ -6292,6 +6333,22 @@ async function flyToRequestedLocation(
 
   throw new Error(
     'fly_to_location needs a locationId, query, or latitude/longitude',
+  );
+}
+
+/**
+ * Whether a place name names a city preset: the preset id, an alias or the
+ * city's name, before any ", state/country" ("Washington, DC", "Austin, TX").
+ */
+function nameNamesPreset(name, locationId) {
+  const city = String(name || '')
+    .split(',')[0]
+    .replace(/[.]/g, '')
+    .trim()
+    .toLowerCase();
+  return (
+    normalizeLocationId(city) === locationId ||
+    city === String(CITY_POIS[locationId]?.name || '').toLowerCase()
   );
 }
 

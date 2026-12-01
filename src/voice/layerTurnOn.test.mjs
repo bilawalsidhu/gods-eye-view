@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
+import { withToolCatalog } from './gevRealtime.js';
 import {
   fakeVoiceViewer,
   installVoiceWindow,
@@ -269,4 +270,71 @@ test('a far-point count names that point as the area; a found answer adds nothin
   assert.equal(found.count, 1);
   assert.equal(found.loadedAroundView, undefined);
   runner.dispose();
+});
+
+test('an area count on a layer loaded around the view also asks its live feed, filtered counts do not', async () => {
+  const { runner, dataManager } = await runnerWith([viewVessels()]);
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const plain = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Oakland' },
+  });
+  assert.deepEqual(plain.liveFeedSearches, [
+    {
+      layerKey: 'ais-live-vessels',
+      tool: 'vessels_in_area',
+      args: { area: { place: 'Oakland' } },
+    },
+  ]);
+  const filtered = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Oakland' },
+    filters: [{ field: 'destination', op: 'contains', value: 'Oakland' }],
+  });
+  assert.equal(filtered.liveFeedSearches, undefined);
+  assert.match(filtered.loadedAroundView, /vessels_in_area/);
+  runner.dispose();
+});
+
+test('the catalog answers an area count with the live feed, beyond what the view loaded', async () => {
+  const calls = [];
+  const catalog = {
+    get: (name) => name === 'get_transit_vehicles',
+    call: async (name, args) => {
+      calls.push({ name, args });
+      return {
+        summary: '501 transit vehicles in Boston.',
+        data: { total: 501 },
+      };
+    },
+  };
+  const run = withToolCatalog(
+    async () => ({
+      ok: false,
+      action: 'analyst_query',
+      error: 'Transit is on and still loading.',
+      loadedAroundView: 'Transit holds only what was loaded around the view.',
+      liveFeedSearches: [
+        {
+          layerKey: 'transit',
+          tool: 'get_transit_vehicles',
+          args: { area: { place: 'Boston' } },
+        },
+      ],
+    }),
+    async () => catalog,
+  );
+  const result = await run('analyst_query', {
+    layers: ['transit'],
+    scope: { kind: 'region', name: 'Boston' },
+  });
+  assert.deepEqual(calls, [
+    { name: 'get_transit_vehicles', args: { area: { place: 'Boston' } } },
+  ]);
+  assert.equal(result.ok, true);
+  assert.equal(result.error, undefined);
+  assert.equal(result.viewAnswer, 'Transit is on and still loading.');
+  assert.equal(result.liveFeedSearches, undefined);
+  assert.equal(result.liveFeed[0].total, 501);
+  assert.match(result.liveFeedNote, /transit: 501/);
 });
