@@ -68,6 +68,28 @@ function request(handler, { url = '/', remoteAddress = '127.0.0.1' } = {}) {
   });
 }
 
+/**
+ * Pin the OpenSky client credentials for one test, restoring them afterwards,
+ * so a machine with real credentials set never mints a token or sends one.
+ */
+function environment(t, values) {
+  for (const [key, value] of Object.entries(values)) {
+    const original = process.env[key];
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+    t.after(() => {
+      if (original === undefined) delete process.env[key];
+      else process.env[key] = original;
+    });
+  }
+}
+
+const NO_CREDENTIALS = {
+  OPENSKY_CLIENT_ID: undefined,
+  OPENSKY_CLIENT_SECRET: undefined,
+  OPENSKY_CREDENTIALS_FILE: undefined,
+};
+
 /** Replace global fetch for one test, restoring it afterwards. */
 function stubFetch(t, impl) {
   const original = globalThis.fetch;
@@ -85,6 +107,7 @@ const trackOk = () =>
   });
 
 test('a caller cycling icao24 cannot walk past the per-icao cache unthrottled', async (t) => {
+  environment(t, NO_CREDENTIALS);
   let upstreamCalls = 0;
   stubFetch(t, async () => {
     upstreamCalls += 1;
@@ -121,6 +144,7 @@ test('a caller cycling icao24 cannot walk past the per-icao cache unthrottled', 
 });
 
 test('each client gets its own quota rather than sharing one bucket', async (t) => {
+  environment(t, NO_CREDENTIALS);
   stubFetch(t, async () => trackOk());
   const track = install(trackBackfillProxies()).get('/api/flights/track');
 
@@ -147,6 +171,7 @@ test('each client gets its own quota rather than sharing one bucket', async (t) 
 });
 
 test('the retired military route is not metered, so the OpenSky limiter never reaches it', async (t) => {
+  environment(t, NO_CREDENTIALS);
   let militaryUpstreamCalls = 0;
   stubFetch(t, async (url) => {
     if (String(url).includes('/tracks/all')) return trackOk();
@@ -175,6 +200,7 @@ test('the retired military route is not metered, so the OpenSky limiter never re
 });
 
 test('a 429 from /tracks stands every other icao24 down until it clears', async (t) => {
+  environment(t, NO_CREDENTIALS);
   let upstreamCalls = 0;
   stubFetch(t, async () => {
     upstreamCalls += 1;
@@ -205,6 +231,7 @@ test('a 429 from /tracks stands every other icao24 down until it clears', async 
 });
 
 test('a cached track is still served while /tracks is cooling', async (t) => {
+  environment(t, NO_CREDENTIALS);
   let cooling = false;
   stubFetch(t, async () =>
     cooling
@@ -234,6 +261,7 @@ test('a cached track is still served while /tracks is cooling', async (t) => {
 });
 
 test('a malformed icao24 is still rejected before any upstream call', async (t) => {
+  environment(t, NO_CREDENTIALS);
   let upstreamCalls = 0;
   stubFetch(t, async () => {
     upstreamCalls += 1;
@@ -245,8 +273,8 @@ test('a malformed icao24 is still rejected before any upstream call', async (t) 
   assert.equal(upstreamCalls, 0);
 });
 
-// --- LAST: arming the /states/all cooldown is one-way for this process.
 test('only upstream calls are charged: cached answers and malformed requests are free', async (t) => {
+  environment(t, NO_CREDENTIALS);
   let upstreamCalls = 0;
   stubFetch(t, async () => {
     upstreamCalls += 1;
@@ -276,6 +304,7 @@ test('only upstream calls are charged: cached answers and malformed requests are
 });
 
 test('the request that trips the cooldown, and repeats of it, carry the time left', async (t) => {
+  environment(t, NO_CREDENTIALS);
   let upstreamCalls = 0;
   stubFetch(t, async () => {
     upstreamCalls += 1;
@@ -299,6 +328,7 @@ test('the request that trips the cooldown, and repeats of it, carry the time lef
 });
 
 test('an error cached before the cooldown is not replayed as stale', async (t) => {
+  environment(t, NO_CREDENTIALS);
   t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
   let mode = 'missing';
   stubFetch(t, async () =>
@@ -330,7 +360,9 @@ test('an error cached before the cooldown is not replayed as stale', async (t) =
   assert.ok(Number(later.headers['retry-after']) > 60);
 });
 
+// --- LAST: arming the /states/all cooldown is one-way for this process.
 test('a /states/all 429 does not block track backfill: separate OpenSky buckets', async (t) => {
+  environment(t, NO_CREDENTIALS);
   let trackUpstreamCalls = 0;
   stubFetch(t, async (url) => {
     if (String(url).includes('states/all')) {
