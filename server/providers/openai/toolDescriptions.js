@@ -134,7 +134,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   set_panel_open: {
     description:
-      'Camera settings/tools=camera-settings (requires an open camera card). Street Level=street-level-panel. Open Context preserves the selected card. Contacts/show nearby requires set_context_mode nearby. Visual/Visual Presets/styles/filters/map sources=pp-toggles; Scenes/saved scenes=scene-panel; Voice Settings=voice-settings; voice control/Preview=voice-preview; Provider Settings/API keys=provider-settings. Voice panels exit Cockpit directly. radio/cctv/weather/recent-imagery open Context; space-missions-panel turns on the Space Missions layer and opens its list in Context when available.',
+      'Camera settings/tools=camera-settings (requires an open camera card). Street Level=street-level-panel. Open Context preserves the selected card. Contacts/show nearby requires set_context_mode nearby. Visual/Visual Presets/styles/filters/map sources=pp-toggles; Scenes/saved scenes=scene-panel; Voice Settings=voice-settings; voice control/Preview=voice-preview; Provider Settings/API keys=provider-settings. Voice panels exit Cockpit directly. radio/cctv/weather/recent-imagery open Context (radio/cctv turn their layer on); space-missions-panel turns on the Space Missions layer and opens its list in Context when available.',
     $position: 1,
   },
   set_voice_inactivity_timeout: {
@@ -149,7 +149,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   control_cockpit: {
     description:
-      'Explicit Cockpit requests only: enter on aircraft (icao24/callsign; tracks it) or a selected/tracked one (needs only its own Flights/Military layer on, not Contacts; opens Contacts itself, no set_context_mode), exit, status, or next/previous. Nothing tracked or targetLayer off: fails with candidates or layerOff. Explicit exit-and-show voice: voicePanel preview/settings (Voice Settings), no confirmation.',
+      'Cockpit: enter on aircraft (icao24/callsign; tracks it) or a selected/tracked one (needs only its own Flights/Military layer on, not Contacts; opens Contacts itself, no set_context_mode), exit, status, or next/previous. Nothing tracked or targetLayer off: fails with candidates or layerOff. exit with voicePanel preview/settings exits and shows that voice panel.',
     $position: 1,
     parameters: {
       properties: {
@@ -382,7 +382,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   control_cctv: {
     description:
-      'CCTV camera operations: select by name; next/prev walk Context\'s Cameras list by view centre; nearest; focus flies to the open camera; toggle coverage wedges / projection overlay / auto-hop, "viewshed" for color-coded per-camera coverage volumes, and "adjust" for the on-camera calibration gizmo.',
+      'CCTV camera operations: select by name; next/prev walk Context\'s Cameras list by view centre; nearest; focus flies to the open camera; toggle coverage wedges / projection overlay / auto-hop, "viewshed" for color-coded per-camera coverage volumes, and "adjust" for the on-camera calibration gizmo. Turns the CCTV layer on if off.',
     $position: 1,
     parameters: {
       properties: {
@@ -458,7 +458,7 @@ export const ACTION_DESCRIPTIONS = {
         },
         layerId: {
           description:
-            'Optional: flights, military, ais-live-vessels or satellites. Other layers are not trackable; for fires use query "biggest fire".',
+            'Optional: flights, military, ais-live-vessels or satellites. Other layers are not trackable; for fires use query "biggest fire" (turns the fires layer on).',
           $position: 1,
         },
       },
@@ -471,7 +471,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   frame_overhead: {
     description:
-      'Cinematically frame entities near the current view: pulls the camera back and angles it so nearby aircraft, ships, or satellites are visible together.',
+      'Cinematically frame entities near the current view: pulls the camera back and angles it so nearby aircraft, ships, or satellites are visible together. Turns the framed layer on if off.',
     $position: 1,
     parameters: {
       properties: {
@@ -633,7 +633,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   resolve_area: {
     description:
-      'Named place → reusable areaId for analyst_query scope {kind:area} and other area tools. draw=true outlines it ("outline Bagmati province"); around=true is "an area around <landmark>": its enclosing mapped area, else a buffer marked approximate (radiusM sizes a circle). needsClarification: ask which, then call again with its candidateId. AREA_TIMEOUT: retry once.',
+      'Named place → reusable areaId for analyst_query scope {kind:area} and other area tools. draw=true outlines it ("outline Bagmati province"); around=true is "an area around <landmark>": its enclosing mapped area, else a buffer marked approximate (radiusM sizes a circle). needsClarification: ask which, then call again with its candidateId. AREA_TIMEOUT: the lookup timed out; a retry can succeed.',
     $position: 1,
     parameters: {
       properties: {

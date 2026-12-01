@@ -87,7 +87,10 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // analyst_query and control_cockpit add enableLayers (turn the layers
     // that are off on, in the same call); analyst_query reports layersOff,
     // and control_time and filter_flights describe their results.
-    '799f0c9ad810a845d5e67de99bfd646f47bbfc3aaca75a6c5593877aaf165c0e',
+    // control_cctv, track_entity (fires), frame_overhead and set_panel_open
+    // (radio/cctv) say they turn their layer on; control_cockpit and
+    // resolve_area's AREA_TIMEOUT describe what they do.
+    '208665a40be669792aad878e48a6d7479804c65b4eb6a52d4085131626ea630e',
   );
 });
 
