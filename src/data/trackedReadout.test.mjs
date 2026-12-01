@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   _setTrackedOverlayHostForTest,
-  activateTrackedReadout,
   cachedTrackedDisplayPosition,
   cachedTrackedVisualPosition,
   createTrackedOverlayEntry,
@@ -322,14 +321,10 @@ test('with the controls activation set, the tracked box is a named click target 
     });
     const entry = lastEntry();
     assert.equal(entry.interactive, true, 'republished as a click target');
-    assert.equal(entry.accessibilityLabel, 'Show controls for UAL123');
-    assert.equal(entry.activationStatus, 'Showing controls for UAL123');
+    assert.equal(entry.accessibilityLabel, 'Open card for UAL123');
+    assert.equal(entry.activationStatus, 'Opening card for UAL123');
     assert.equal(entry.activate(), true);
     assert.deepEqual(shown, [{ layerId: 'flights', id: 'abc123' }]);
-    // The pointer's route: the painted entry's id.
-    assert.equal(activateTrackedReadout('flights:abc123'), true);
-    assert.equal(activateTrackedReadout('flights:other'), false, 'not the box shown');
-    assert.equal(shown.length, 2);
     // Showing the controls changes no selection.
     assert.equal(currentSelection()?.id, 'abc123');
     assert.equal(currentSelection()?.subject, subject);
@@ -342,7 +337,6 @@ test('with the controls activation set, the tracked box is a named click target 
     canShow = true;
     refreshTrackedReadout(entity);
     assert.equal(lastEntry().interactive, false, 'disconnected: inert again');
-    assert.equal(activateTrackedReadout('flights:abc123'), false);
   } finally {
     setTrackedReadoutActivation(null);
     destroyTrackedReadout();
@@ -369,7 +363,7 @@ test("a static camera's box names its item from the selected record", () => {
       detail: { layerId: 'alpr-cameras', id: 'alpr:42', entity: camera },
     }));
     const entry = recorder.calls.filter(({ op }) => op === 'set').at(-1).entries[0];
-    assert.equal(entry.accessibilityLabel, 'Show controls for ALPR-0042');
+    assert.equal(entry.accessibilityLabel, 'Open card for ALPR-0042');
     entry.activate();
     assert.deepEqual(shown, [{ layerId: 'alpr-cameras', id: 'alpr:42' }]);
   } finally {

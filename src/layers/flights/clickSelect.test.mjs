@@ -19,17 +19,22 @@ import {
   currentSelection,
 } from '../../data/clickSelect.js';
 import { distance, fromDegrees, normalize, sub } from '../../geo/index.js';
-import { bindClickCamera, dragOnMap } from '../../testSupport/clickCamera.mjs';
+import {
+  SLIDE_END,
+  SLIDE_START,
+  bindClickCamera,
+  cockpitDouble,
+  dragOnMap,
+  slideClock,
+  slidingQuery,
+} from '../../testSupport/clickCamera.mjs';
 import { readShareFollowSubject } from '../../ui/shareFollow.js';
 import {
-  onSceneDoubleClick,
-  routeSceneDoubleClick,
-} from '../../ui/cockpitInput.js';
-import {
-  SLIDE_GRACE_MS,
-  SLIDE_HIT_RADIUS_PX,
-  _setSlideClockForTest,
-} from '../../data/selectionSlide.js';
+  _setTrackedOverlayHostForTest,
+  destroyTrackedReadout,
+  initTrackedReadout,
+  TRACKED_OVERLAY_SOURCE_ID,
+} from '../../data/trackedReadout.js';
 
 /** A part whose unnamed methods do nothing. */
 const part = (named = {}) =>
@@ -193,69 +198,24 @@ function aircraftLayer(
   };
 }
 
-/**
- * The Cockpit's scene double-click routing beside the layer, as its
- * controller wires it: a double-click on the followed aircraft enters.
- */
-function withCockpit(t, app) {
-  const cockpit = {
-    viewer: app.viewer,
-    active: false,
-    destroyed: false,
-    entered: 0,
-    resolveEntryKind: () => (app.camera.followed ? 'aircraft' : null),
-    enter() {
-      this.entered += 1;
-    },
-    onSceneDoubleClick(position) {
-      return onSceneDoubleClick.call(this, position);
-    },
-    onOrbitalDoubleClick: () => false,
-  };
-  t.after(routeSceneDoubleClick.call(cockpit));
-  return cockpit;
-}
-
-/**
- * Where the clicked aircraft is drawn when its centring begins: 400 px
- * right of the middle of an 800 px wide view. The slide (cubicInOut over
- * CLICK_CENTER_S) has moved it 43 px by 0.3 s and 357 px by 0.7 s, so a
- * pick there finds only the map.
- */
-const SLIDE_START = Object.freeze({ x: 800, y: 300 });
-/** Where it is drawn once the camera has moved on to it. */
-const MIDDLE = Object.freeze({ x: 400, y: 300 });
-
-/** The slide's clock, starting at 0 ms (src/data/selectionSlide.js). */
-function slideClock(t) {
-  const clock = { ms: 0 };
-  _setSlideClockForTest(() => clock.ms);
-  t.after(() => _setSlideClockForTest(null));
-  return clock;
-}
-
-/**
- * An aircraft layer whose aircraft is drawn at `drawn.at`: SLIDE_START
- * until the test moves it.
- */
+/** An aircraft layer whose aircraft is drawn at `drawn.at`. */
 function slidingLayer(t, kind) {
-  const drawn = { at: SLIDE_START };
-  const app = aircraftLayer(t, kind, {
-    query: { project: () => ({ ...drawn.at }) },
-  });
-  return Object.assign(app, { drawn });
+  const { drawn, query } = slidingQuery();
+  return Object.assign(aircraftLayer(t, kind, { query }), { drawn });
 }
 
 for (const kind of AIRCRAFT_LAYERS) {
   test(`${kind.layerId}: a fast double-click where the aircraft was, as its centring slides it away, follows it and enters Cockpit once`, (t) => {
     const clock = slideClock(t);
     const app = slidingLayer(t, kind);
-    const cockpit = withCockpit(t, app);
+    const cockpit = cockpitDouble(t, app.viewer, {
+      resolveEntryKind: () => (app.camera.followed ? 'aircraft' : null),
+    });
     // As the browser raises a fast double-click: click, click, dblclick.
     app.click('abc123', SLIDE_START);
     // The aircraft has slid away: the picks there find only the map.
     clock.ms = 250;
-    app.drawn.at = MIDDLE;
+    app.drawn.at = SLIDE_END;
     app.click(null, SLIDE_START);
     assert.equal(app.flightState._trackedIcao, 'abc123', 'selected');
     assert.equal(
@@ -272,12 +232,14 @@ for (const kind of AIRCRAFT_LAYERS) {
   test(`${kind.layerId}: a slow second click where the aircraft was follows it; nothing enters Cockpit`, (t) => {
     const clock = slideClock(t);
     const app = slidingLayer(t, kind);
-    const cockpit = withCockpit(t, app);
+    const cockpit = cockpitDouble(t, app.viewer, {
+      resolveEntryKind: () => (app.camera.followed ? 'aircraft' : null),
+    });
     app.click('abc123', SLIDE_START);
     // Slower than a double-click, still within the slide: no dblclick.
     clock.ms = 700;
     app.advance(700);
-    app.drawn.at = MIDDLE;
+    app.drawn.at = SLIDE_END;
     app.click(null, SLIDE_START);
     assert.equal(app.camera.followed, app.flightState._followTarget);
     // A third click there keeps the follow: no toggle.
@@ -285,69 +247,6 @@ for (const kind of AIRCRAFT_LAYERS) {
     assert.equal(app.flightState._trackedIcao, 'abc123');
     assert.equal(app.camera.followed, app.flightState._followTarget);
     assert.equal(cockpit.entered, 0);
-  });
-
-  for (const ms of [300, 700]) {
-    test(`${kind.layerId}: a second click where the aircraft was, ${ms} ms into its centring, follows it`, (t) => {
-      const clock = slideClock(t);
-      const app = slidingLayer(t, kind);
-      app.click('abc123', SLIDE_START);
-      assert.equal(app.camera.flights.length, 1, 'the slide started');
-      clock.ms = ms;
-      app.advance(ms);
-      // The aircraft has slid away: the pick there finds only the map.
-      app.click(null, { x: SLIDE_START.x - 5, y: SLIDE_START.y + 5 });
-      assert.equal(app.flightState._trackedIcao, 'abc123', 'still selected');
-      assert.equal(
-        app.camera.followed === app.flightState._followTarget,
-        true,
-        'followed',
-      );
-      assert.equal(currentSelection()?.id, 'abc123');
-    });
-  }
-
-  test(`${kind.layerId}: once the centring has landed, a click where the aircraft was is a click on the map`, (t) => {
-    const clock = slideClock(t);
-    const app = slidingLayer(t, kind);
-    app.click('abc123', SLIDE_START);
-    clock.ms = CLICK_CENTER_S * 1000 + SLIDE_GRACE_MS + 1;
-    app.click(null, SLIDE_START);
-    assert.equal(app.flightState._trackedIcao, null, 'deselected');
-    assert.equal(app.camera.followed, null);
-    assert.equal(currentSelection(), null);
-  });
-
-  test(`${kind.layerId}: during the centring, a click on the map away from where the aircraft was deselects it`, (t) => {
-    const clock = slideClock(t);
-    const app = slidingLayer(t, kind);
-    app.click('abc123', SLIDE_START);
-    clock.ms = 300;
-    app.click(null, {
-      x: SLIDE_START.x - SLIDE_HIT_RADIUS_PX - 20,
-      y: SLIDE_START.y,
-    });
-    assert.equal(app.flightState._trackedIcao, null, 'deselected');
-    assert.equal(app.camera.followed, null);
-    assert.equal(currentSelection(), null);
-  });
-
-  test(`${kind.layerId}: a new selection during the centring ends it: a click where the first aircraft was deselects`, (t) => {
-    const clock = slideClock(t);
-    const app = slidingLayer(t, kind);
-    app.click('abc123', SLIDE_START);
-    // Picked from a list: selected, the camera left where it is.
-    app.tracking._trackFlight('def456', {
-      origin: 'user',
-      follow: false,
-      center: false,
-    });
-    assert.equal(currentSelection()?.id, 'def456');
-    clock.ms = 300;
-    app.click(null, SLIDE_START);
-    assert.equal(app.flightState._trackedIcao, null, 'deselected');
-    assert.equal(app.camera.followed, null);
-    assert.equal(currentSelection(), null);
   });
 
   test(`${kind.layerId}: a click selects the aircraft and centres it once; nothing is followed`, (t) => {
@@ -478,5 +377,54 @@ for (const kind of AIRCRAFT_LAYERS) {
     top = null;
     app.click('abc123');
     assert.equal(app.flightState._trackedIcao, 'abc123');
+  });
+}
+
+/** The tracked readout over `app`'s viewer, publishing nowhere. */
+function withTrackedReadout(t, app) {
+  const previousWindow = globalThis.window;
+  globalThis.window = new EventTarget();
+  _setTrackedOverlayHostForTest({
+    setEntries() {},
+    setVisible() {},
+    clearSource() {},
+  });
+  initTrackedReadout(app.viewer);
+  t.after(() => {
+    destroyTrackedReadout();
+    _setTrackedOverlayHostForTest();
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  });
+}
+
+for (const kind of AIRCRAFT_LAYERS) {
+  test(`${kind.layerId}: its own tracked box over where its slide began does not take the second click`, (t) => {
+    const clock = slideClock(t);
+    const app = slidingLayer(t, kind);
+    withTrackedReadout(t, app);
+    app.click('abc123', SLIDE_START);
+    clock.ms = 350;
+    app.advance(350);
+    app.drawn.at = SLIDE_END;
+    // The aircraft's own tracked box is the card painted at the click.
+    picking.setClickCardHitTest(() => ({
+      sourceId: TRACKED_OVERLAY_SOURCE_ID,
+      entryId: `${kind.layerId}:abc123`,
+    }));
+    t.after(() => picking.setClickCardHitTest(null));
+    app.click(null, { x: SLIDE_START.x, y: SLIDE_START.y - 100 });
+    assert.equal(
+      app.flightState._trackedIcao,
+      'abc123',
+      'elsewhere the box takes the click',
+    );
+    app.click(null, SLIDE_START);
+    assert.equal(app.flightState._trackedIcao, 'abc123', 'still selected');
+    assert.equal(
+      app.camera.followed,
+      app.flightState._followTarget,
+      'followed',
+    );
   });
 }

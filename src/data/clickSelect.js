@@ -169,7 +169,7 @@ export function flyKeepingView(
   let up = pose.up;
   const slides = slideSees(pose.position, destination, at);
   if (!slides) ({ destination, direction, up } = framingOf(pose, at));
-  const start = selection ? screenPointOf(query, from) : null;
+  const start = selection ? (query?.project?.(from) ?? null) : null;
   camera.cancelFlight();
   const flightS = durationS > 0 ? durationS : CLICK_CENTER_S;
   const flight = camera.flyTo(destination, {
@@ -187,23 +187,19 @@ export function flyKeepingView(
     direction: { ...direction },
     range: distance(destination, at),
     landed: false,
-    // A flight of anything else ends the slide before it.
-    slide: noteSelectionSlide(
-      isSelected(selection) ? current : null,
-      start,
-      flightS * 1000,
-    ),
   };
   centring = mine;
+  // Replaces any earlier slide; notes none unless this centres the current
+  // selection.
+  noteSelectionSlide(
+    isSelected(selection) ? current : null,
+    start,
+    flightS * 1000,
+  );
   Promise.resolve(flight?.done)
     .catch(() => {})
-    .then((result) => {
+    .then(() => {
       mine.landed = true;
-      // Stopped on the way (a drag, another flight): the camera is not
-      // where the slide was taking it. Its own follow (a second click)
-      // keeps the record: a double-click's last press lands there too.
-      if (result === 'cancelled' && !mine.followed)
-        endSelectionSlide(mine.slide);
     });
   return true;
 }
@@ -215,19 +211,6 @@ function isSelected(selection) {
     current.layerId === String(selection.layerId) &&
     current.id === String(selection.id)
   );
-}
-
-/** Where `query` draws `at` on screen now, or null. */
-function screenPointOf(query, at) {
-  if (!isPoint(at) || typeof query?.project !== 'function') return null;
-  try {
-    const p = query.project(at);
-    return Number.isFinite(p?.x) && Number.isFinite(p?.y)
-      ? { x: p.x, y: p.y }
-      : null;
-  } catch {
-    return null;
-  }
 }
 
 /** Cancel the centring flight of `selection`, if it is still on its way. */
@@ -312,12 +295,10 @@ export function centerOnClick(
       return null;
     }
   };
-  let at = positionIn(aheadMs);
-  // Where it is drawn now: the fallback, and where a selection's slide
-  // starts from.
-  const from = aheadMs === 0 ? at : selection || !at ? positionIn(0) : null;
-  at ??= from;
+  const at = positionIn(aheadMs) ?? positionIn(0);
   if (!at) return false;
+  // Where it is drawn now: where a selection's slide starts from.
+  const from = selection ? positionIn(0) : null;
   stopFollowing(viewer);
   // The click supersedes a search or a fly-to still on its way, as a
   // vessel's focus does; a pending shared selection is the layer's to drop.
@@ -327,7 +308,7 @@ export function centerOnClick(
   return flyKeepingView(camera, at, durationS, {
     selection,
     from: from ?? at,
-    query: selection ? findQuery(viewer) : null,
+    query: findQuery(viewer),
   });
 }
 
@@ -353,7 +334,6 @@ export function followOnSecondClick(layerId, id, { isFollowed, follow }) {
     return false;
   if (isFollowed()) return false;
   // A centring flight still on its way gives way to the follow.
-  if (centring?.selection === current) centring.followed = true;
   cancelCentring(current);
   return Boolean(follow());
 }

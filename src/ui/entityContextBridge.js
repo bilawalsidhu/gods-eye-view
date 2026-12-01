@@ -49,6 +49,7 @@ import { useSceneStore } from './stores/scenes.js';
 import { useSpaceMissionsStore } from './stores/spaceMissions.js';
 import {
   isContextRailCovered,
+  isContextSelectionBlocked,
   isContextSurfaceVisible,
 } from './mobileSheets.js';
 import { useVoiceStore } from './stores/voice.js';
@@ -102,9 +103,7 @@ const FOLLOWABLE = new Set([
  * @param {() => void} [options.revealContext] Reveal Context on the mobile shell.
  * @param {() => void} [options.supersedeDeferredNavigation] Retire older navigation before a card's explicit flight.
  * @param {() => void} [options.creditAirports] Show the OurAirports credit once an airport's card opens.
- * @param {{sourceId: string, setActivation: Function, activate: Function}} [options.trackedReadout]
- *   The tracked box over the map (src/data/trackedReadout.js): its overlay
- *   source, connecting what its click does, and activating it by entry id.
+ * @param {(activation: object|null) => () => void} [options.setTrackedReadoutActivation] Connects what a click on the tracked box over the map does (src/data/trackedReadout.js).
  * @returns {() => void} disconnects
  */
 export function installEntityContext({
@@ -121,7 +120,7 @@ export function installEntityContext({
   exitContextSelectionView,
   supersedeDeferredNavigation,
   creditAirports,
-  trackedReadout = null,
+  setTrackedReadoutActivation,
 }) {
   const store = useEntityCardStore(pinia);
   const omnibar = useOmnibarStore(pinia);
@@ -178,7 +177,8 @@ export function installEntityContext({
    * @param {{layerId: string, id: string}} identity
    */
   function showControls(identity) {
-    if (disposed || inCockpit() || !identity?.layerId) return false;
+    if (disposed || isContextSelectionBlocked(doc?.body) || !identity?.layerId)
+      return false;
     const open =
       store.card?.layerId === identity.layerId &&
       String(store.card.identity?.id) === String(identity.id);
@@ -190,12 +190,6 @@ export function installEntityContext({
     store.cueControls();
     return true;
   }
-  const offTrackedActivation =
-    trackedReadout?.setActivation({
-      canShow: (identity) =>
-        Boolean(getDataManager()?.layers?.get?.(identity.layerId)),
-      show: showControls,
-    }) ?? (() => {});
 
   function framingFlight(card) {
     const port = camera();
@@ -638,6 +632,13 @@ export function installEntityContext({
         : null;
     },
   });
+  const offTrackedActivation =
+    setTrackedReadoutActivation?.({
+      canShow: (identity) =>
+        !isContextSelectionBlocked(doc?.body) &&
+        Boolean(store.describe(identity)),
+      show: showControls,
+    }) ?? (() => {});
 
   // What the camera shows, for the Context panel to describe when nothing is
   // picked: the ground under the middle of the screen, the view's bounds and
@@ -1046,12 +1047,6 @@ export function installEntityContext({
     // its own card as it is.
     const claimed = clickCard(event);
     if (claimed) {
-      // The tracked box over the map leads to its item's controls.
-      if (trackedReadout && claimed.sourceId === trackedReadout.sourceId) {
-        if (isTrackingClickGesture(event.gesture))
-          trackedReadout.activate(claimed.entryId);
-        return;
-      }
       // A click on the current item's own label reveals it without a new
       // selection. A feed refreshing the same item has no click to reveal.
       if (
@@ -1080,9 +1075,8 @@ export function installEntityContext({
     // click on something else Context cannot describe (a label, a trail)
     // leaves the card as it is.
     // Only a clean click lets go, as the layers' own clicks do; Context then
-    // describes the view (its place header pins the view itself). A click
-    // where the selected item was as its centring began is a second click
-    // on it (src/data/selectionSlide.js).
+    // describes the view (its place header pins the view itself).
+    // Where the selection's slide began, it is a second click on it.
     if (
       event.surface &&
       isTrackingClickGesture(event.gesture) &&

@@ -14225,3 +14225,16 @@ test('a controls cue highlights the card’s controls once, also when the card m
   );
   assert.equal(cards.takeControlsCue(), false, 'played once');
 });
+
+test('a cue left for one card does not play on the next', (t) => {
+  const flights = flightsOn([
+    flight('near01', 30.28, -97.74),
+    flight('near02', 30.29, -97.75),
+  ]);
+  const { cards } = fixture(t, [flights], { startOpen: false });
+  cards.setView({ center: HERE, heightM: 40_000 });
+  assert.ok(cards.select({ layerId: 'flights', id: 'near01' }));
+  cards.cueControls();
+  assert.ok(cards.select({ layerId: 'flights', id: 'near02' }));
+  assert.equal(cards.takeControlsCue(), false);
+});

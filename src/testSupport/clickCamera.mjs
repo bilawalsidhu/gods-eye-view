@@ -9,6 +9,11 @@
  */
 import { eastNorthUp, fromDegrees, scale, toLonLatH } from '../geo/index.js';
 import { bindRenderer } from '../render/rendererOf.js';
+import { _setSlideClockForTest } from '../data/selectionSlide.js';
+import {
+  onSceneDoubleClick,
+  routeSceneDoubleClick,
+} from '../ui/cockpitInput.js';
 
 function poseAt({ lon, lat, height, heading = 0 }) {
   const enu = eastNorthUp(fromDegrees(lon, lat, 0));
@@ -150,4 +155,56 @@ export function dragOnMap(
   fake.down(from);
   fake.move(to, from);
   fake.up(to);
+}
+
+/**
+ * Where a clicked contact is drawn as its centring begins: 400 px right of
+ * the middle of an 800 px wide view. The slide (cubicInOut over
+ * CLICK_CENTER_S) has moved it 43 px by 0.3 s and 357 px by 0.7 s, so a
+ * pick there finds only the map.
+ */
+export const SLIDE_START = Object.freeze({ x: 800, y: 300 });
+/** Where it is drawn once the camera has moved on to it. */
+export const SLIDE_END = Object.freeze({ x: 400, y: 300 });
+
+/** The slide's clock (src/data/selectionSlide.js) from 0 ms; set `ms`. */
+export function slideClock(t) {
+  const clock = { ms: 0 };
+  _setSlideClockForTest(() => clock.ms);
+  t.after(() => _setSlideClockForTest(null));
+  return clock;
+}
+
+/**
+ * A query port double, for `bindClickCamera`'s `query`, that draws the
+ * clicked contact at `drawn.at`: SLIDE_START until a test moves it.
+ */
+export function slidingQuery() {
+  const drawn = { at: SLIDE_START };
+  return { drawn, query: { project: () => ({ ...drawn.at }) } };
+}
+
+/**
+ * The Cockpit's scene double-click routing beside a layer, as its
+ * controller wires it; `entered` counts its entries. `own` names the
+ * subject (`resolveEntryKind`, and `readVesselInfo` for a ship).
+ */
+export function cockpitDouble(t, viewer, own = {}) {
+  const cockpit = {
+    viewer,
+    services: {},
+    active: false,
+    destroyed: false,
+    entered: 0,
+    enter() {
+      this.entered += 1;
+    },
+    onSceneDoubleClick(position) {
+      return onSceneDoubleClick.call(this, position);
+    },
+    onOrbitalDoubleClick: () => false,
+    ...own,
+  };
+  t.after(routeSceneDoubleClick.call(cockpit));
+  return cockpit;
 }

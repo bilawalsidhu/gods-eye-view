@@ -32,11 +32,15 @@ import { installGlobeInViewRecovery } from '../../app/globeInViewRecovery.js';
 import { globeOutOfFrame } from '../../globeInView.js';
 import { worldClock } from '../../time/worldClock.js';
 import { readShareFollowSubject } from '../../ui/shareFollow.js';
-import { bindClickCamera, dragOnMap } from '../../testSupport/clickCamera.mjs';
 import {
-  SLIDE_HIT_RADIUS_PX,
-  _setSlideClockForTest,
-} from '../../data/selectionSlide.js';
+  SLIDE_START,
+  bindClickCamera,
+  cockpitDouble,
+  dragOnMap,
+  slideClock,
+  slidingQuery,
+} from '../../testSupport/clickCamera.mjs';
+import { CLICK_REACH_PX } from '../../data/selectionSlide.js';
 
 const part = (named = {}) =>
   new Proxy(named, {
@@ -485,19 +489,14 @@ test('only a person letting go flies: another layer, another follow or a program
   assertGlobeViewOver(app.camera.flights.at(-1), 25544, 18_000_000);
 });
 
-/** Where the clicked satellite is drawn when its centring begins. */
-const SLIDE_START = Object.freeze({ x: 800, y: 300 });
-
 /** A satellites layer whose clicked dot is drawn at SLIDE_START, and the
  *  slide's clock from 0 ms (src/data/selectionSlide.js). */
 function slidingSatellites(t) {
-  const clock = { ms: 0 };
-  _setSlideClockForTest(() => clock.ms);
-  t.after(() => _setSlideClockForTest(null));
-  const app = satellitesLayer(t, {
-    query: { project: () => ({ ...SLIDE_START }) },
-  });
-  return { app, clock };
+  const clock = slideClock(t);
+  return {
+    app: satellitesLayer(t, { query: slidingQuery().query }),
+    clock,
+  };
 }
 
 test('a second click where the satellite was, while its centring slides it away, follows it', (t) => {
@@ -514,9 +513,27 @@ test('during the centring, a click on the map away from where the satellite was 
   app.click(DOT(25544), SLIDE_START);
   clock.ms = 300;
   app.click(null, {
-    x: SLIDE_START.x - SLIDE_HIT_RADIUS_PX - 20,
+    x: SLIDE_START.x - CLICK_REACH_PX - 20,
     y: SLIDE_START.y,
   });
   assert.equal(app.state._trackedNorad ?? null, null, 'deselected');
   assert.equal(app.camera.followed, null);
+});
+
+test('a fast double-click where the satellite was, as its centring slides it away, follows it and enters its view once', (t) => {
+  const { app, clock } = slidingSatellites(t);
+  const cockpit = cockpitDouble(t, app.viewer, {
+    resolveEntryKind: () => (app.camera.followed ? 'satellite' : null),
+  });
+  // As the browser raises a fast double-click: click, click, dblclick.
+  app.click(DOT(25544), SLIDE_START);
+  clock.ms = 250;
+  app.click(null, SLIDE_START);
+  assert.equal(
+    app.camera.followed === app.state._followTarget,
+    true,
+    'followed',
+  );
+  app.input.dblclick(SLIDE_START);
+  assert.equal(cockpit.entered, 1, 'its view, once');
 });

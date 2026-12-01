@@ -140,9 +140,7 @@ export function createInteraction({
       }
 
       // Clicked empty space — deselect, back to the globe view when the
-      // camera was following it. Where the satellite was when its centring
-      // began, it has slid away: a second click on it
-      // (src/data/selectionSlide.js).
+      // camera was following it. Where its slide began, a second click on it.
       if (layerState._trackedNorad) {
         if (
           isOnSlidingSelection(

@@ -8,6 +8,7 @@ import { ShellFacade } from './shellFacade.js';
 import { AircraftDisplay } from './aircraftDisplay.js';
 import { LayerBindings } from './layerBindings.js';
 import { PanelChrome } from './panelChrome.js';
+import { isContextSelectionBlocked } from './mobileSheets.js';
 import {
   initMobileShell,
   MOBILE_SHELL_MEDIA_QUERY,
@@ -266,8 +267,7 @@ export class StyleManager extends ShellFacade {
       exitContextSelectionView: (cover) => this.exitContextSelectionView(cover),
       supersedeDeferredNavigation: () => this.supersedeDeferredNavigation(),
       creditAirports,
-      // A click on the tracked box over the map shows its item's card.
-      trackedReadout: services.trackedReadoutControls,
+      setTrackedReadoutActivation: services.setTrackedReadoutActivation,
     });
     this.mapStackController = mapStackController;
     this.placeSearch = placeSearch;
@@ -1386,17 +1386,7 @@ export class StyleManager extends ShellFacade {
 
   /** A deliberate item pick can leave Clean View or the reconstruction. */
   exitContextSelectionView(expected) {
-    const body = document.body;
-    if (
-      [
-        'ui-embed',
-        'cockpit-mode',
-        'recording-mode',
-        'stories-mode',
-        'scene-playback-mode',
-      ].some((mode) => body.classList.contains(mode))
-    )
-      return false;
+    if (isContextSelectionBlocked(document.body)) return false;
     const bhote = useBhoteKoshiPanelStore(applicationPinia());
     const { cleanView, reconstruction } = this.contextSelectionCover();
     if (

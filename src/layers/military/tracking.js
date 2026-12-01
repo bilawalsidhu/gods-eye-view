@@ -1392,8 +1392,7 @@ export function createTracking({
       // stationary press may select above, but cannot release existing tracking.
       if (!isTrackingClickGesture(gesture)) return;
       if (flightState._trackedIcao) {
-        // Where the plane was when its centring began: it has slid away,
-        // and this is the second click on it (src/data/selectionSlide.js).
+        // Where its slide began: a second click on it (selectionSlide.js).
         const icao = flightState._trackedIcao;
         if (isOnSlidingSelection('military', icao, event.position))
           return _secondClick(icao);

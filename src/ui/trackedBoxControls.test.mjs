@@ -15,11 +15,9 @@ import { withEntityRecord } from '../data/entityRecords.js';
 import { entityFollowTarget } from '../data/followed.js';
 import {
   _setTrackedOverlayHostForTest,
-  activateTrackedReadout,
   destroyTrackedReadout,
   initTrackedReadout,
   setTrackedReadoutActivation,
-  TRACKED_OVERLAY_SOURCE_ID,
 } from '../data/trackedReadout.js';
 import {
   _resetSelectionForTest,
@@ -87,12 +85,7 @@ function trackedBox(t) {
     pinia,
     getDataManager: () => dm,
     revealContext: () => reveals++,
-    // As the application composes it.
-    trackedReadout: {
-      sourceId: TRACKED_OVERLAY_SOURCE_ID,
-      setActivation: setTrackedReadoutActivation,
-      activate: activateTrackedReadout,
-    },
+    setTrackedReadoutActivation,
   });
   const store = useEntityCardStore(pinia);
   const runs = [];
@@ -167,16 +160,19 @@ test("a click on the tracked box opens its item's card, reveals it and cues the 
   // Its entry in the map's action list does the same.
   const entry = box.published.at(-1);
   assert.equal(entry.interactive, true);
-  assert.equal(entry.accessibilityLabel, 'Show controls for ABC123');
+  assert.equal(entry.accessibilityLabel, 'Open card for ABC123');
   assert.equal(entry.activate(), true);
   assert.equal(store.controlsCue, 2);
   assert.equal(box.followed, box.subject);
 });
 
-test('without Context the tracked box is no click target', (t) => {
+test('where Context cannot be shown, the tracked box is no click target and a click on it cues nothing', (t) => {
+  // As in embed, recording, stories and scene playback.
+  document.body.classList.add('ui-embed');
+  t.after(() => document.body.classList.remove('ui-embed'));
   const box = trackedBox(t);
-  box.stop();
-  const entry = box.published.at(-1);
-  assert.equal(entry.interactive, false);
-  assert.equal(entry.activate, undefined);
+  assert.equal(box.published.at(-1).interactive, false, 'no click target');
+  box.input.tap({ x: 10, y: 10 });
+  assert.equal(box.store.controlsCue, 0, 'nothing cued');
+  assert.equal(box.store.card, null, 'no card opened');
 });

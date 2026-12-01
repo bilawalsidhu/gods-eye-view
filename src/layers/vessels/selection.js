@@ -97,9 +97,7 @@ export function createSelection({
       if (record) {
         clickVessel(record);
       } else if (
-        // Where the selected ship was when its centring began: it has slid
-        // away, and this is the second click on it
-        // (src/data/selectionSlide.js).
+        // Where its slide began: a second click on it (selectionSlide.js).
         isOnSlidingSelection(
           'ais-live-vessels',
           state.selectedRecord?.id,

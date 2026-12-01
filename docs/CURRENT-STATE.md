@@ -1007,31 +1007,28 @@ rate stays a fact under More details);
 with a verified route it gets one route and altitude view (`RouteProfile.vue`:
 share flown, flight level and time left), otherwise its altitude trace.
 Once an aircraft reports being on the ground the trace reads "On the ground",
-drawn at 0, and the cockpit view's tape reads 0 ft, as the Cockpit does
+drawn at 0, and the altitude tape of the card's cockpit preview
+(`FlightCockpitView.vue`) reads 0 ft, as the Cockpit does
 (`cockpitAltitudeDisplayFt`); Live Flights' record then reads `altitudeM` 0,
 not the last airborne altitude OpenSky leaves behind.
 A click on an aircraft, satellite or vessel selects it and slides it to the
-middle of the view; a second click on the selected item follows it, as the
-card's Follow does, at any click speed. Picks read the frame drawn now, so a
-quick second click lands where the item was: while the slide runs and 150 ms
-after, a click on open map within 24 px of where the item was drawn as the
-slide began is a click on it (`src/data/selectionSlide.js`, noted by
-`flyKeepingView` in `src/data/clickSelect.js`), and Context keeps its card.
-Anything picked there wins; the record ends with a new selection or a
-deselection, or when the slide stops on the way, though not when that second
-click's own follow stops it. A double-click is two clicks and then the
-Cockpit's entry: on the followed item, where it is drawn now or where its
-slide began, it enters the Cockpit (`onSceneDoubleClick`,
-`src/ui/cockpitInput.js`); a click on what is already followed changes
-nothing, so the clicks never toggle the follow.
+middle of the view; a second click on it follows it, at any click speed.
+Picks read the frame drawn now, so while the slide runs and `SLIDE_GRACE_MS`
+after, a click on open map within `CLICK_REACH_PX` of where the item stood as
+it began is a click on it (`src/data/selectionSlide.js`). A double-click on
+the followed item, where it is drawn or where its slide began, enters the
+Cockpit (`src/ui/cockpitInput.js`); a click on what is already followed
+changes nothing.
 The tracked box over the map (the world-overlay readout above the tracked or
 selected item, `src/data/trackedReadout.js`) is a click target while Context
-is installed: a click on it, or its "Show controls for {name}" entry in the
+is installed: a click on it, or its "Open card for {name}" entry in the
 map's action list, opens that item's card, reveals Context and the card, and
 scrolls the card's buttons into view with one pulse (`cueControls` in the
 entity-card store). It changes no follow, camera or selection and, being a
 card on top, is no click on the item or the map under it. A box over an item
-Context has no card for is no click target.
+Context has no card for, or in a mode that hides Context (embed, recording,
+stories, scene playback), is no click target, nor is it where its item's
+slide began.
 Airports named in Context open the same card as the airport row in search
 (`AirportLink.vue`, the store's `openAirport`): an aircraft's
 route ends and its origin → destination line, and the airport an airport

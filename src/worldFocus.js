@@ -95,9 +95,7 @@ export function flyToWorldTarget(viewer, target = {}) {
       camera,
       target.position,
       target.durationSec > 0 ? target.durationSec : undefined,
-      target.selection
-        ? { selection: target.selection, query: findQuery(viewer) }
-        : undefined,
+      { selection: target.selection ?? null, query: findQuery(viewer) },
     )
   )
     return true;

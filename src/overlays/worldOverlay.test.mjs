@@ -44,18 +44,6 @@ import {
   setOverlayEntries,
   setOverlaySourceVisible,
 } from './worldOverlay.js';
-import {
-  _setTrackedOverlayHostForTest,
-  destroyTrackedReadout,
-  initTrackedReadout,
-  setTrackedReadoutActivation,
-} from '../data/trackedReadout.js';
-import { withEntityRecord } from '../data/entityRecords.js';
-import { entityFollowTarget } from '../data/followed.js';
-import {
-  _resetSelectionForTest,
-  claimSelection,
-} from '../data/clickSelect.js';
 
 class MockEvent {
   constructor() {
@@ -1225,65 +1213,19 @@ test('accessible actions announce only accepted focus and expose selected state'
   assert.equal(staleActivations, 1);
   assert.equal(actions.status, 'Focusing Focus vessel TEST, MMSI 123', 'a refused focus announces nothing');
   assert.equal(actions.announced, 2);
+  // An entry with its own status announces that instead.
+  setOverlayEntries('accessible-actions', [selectedEntry('tracked:1', {
+    interactive: true,
+    accessibilityLabel: 'Open card for UAL123',
+    activationStatus: 'Opening card for UAL123',
+    activate: () => true,
+  })]);
+  env.postRender.raise();
+  activateWorldOverlayAction(owner, actions.items[0].key);
+  assert.equal(actions.status, 'Opening card for UAL123');
   env.cleanup();
   assert.equal(actions, null, 'teardown withdraws the list');
   unsubscribe();
-});
-
-test('the tracked box that leads to its controls is listed in the accessible mirror', () => {
-  const env = installMockEnvironment();
-  const originalWindow = globalThis.window;
-  globalThis.window ??= new EventTarget();
-  _resetSelectionForTest();
-  let actions = null;
-  const unsubscribe = subscribeWorldOverlayActions((view) => {
-    actions = view;
-  });
-  const shown = [];
-  try {
-    initWorldOverlay(env.viewer);
-    // This host, as the tracked readout publishes to it; the mock scene has
-    // no horizon or keyhole, so those two policies are off, as in the
-    // tracked paint test above.
-    _setTrackedOverlayHostForTest({
-      setEntries: (sourceId, entries, options) =>
-        setOverlayEntries(
-          sourceId,
-          entries.map((entry) => ({ ...entry, horizonCull: false, edgeFade: 'none' })),
-          options,
-        ),
-      setVisible: setOverlaySourceVisible,
-      clearSource: clearOverlaySource,
-    });
-    setTrackedReadoutActivation({
-      canShow: () => true,
-      show: (identity) => {
-        shown.push(identity);
-        return true;
-      },
-    });
-    initTrackedReadout(env.viewer);
-    const entity = withEntityRecord({ id: 'generated' }, {
-      trackedId: 'flights:abc123',
-      displayPosition: () => position(),
-      labelModel: { title: 'UAL123', details: ['FL350'] },
-    });
-    claimSelection('flights', 'abc123', { subject: entityFollowTarget(entity, {}) });
-    env.postRender.raise();
-    const item = actions.items.find((candidate) => candidate.label === 'Show controls for UAL123');
-    assert.ok(item, 'listed by its controls name');
-    activateWorldOverlayAction(actions.owner, item.key);
-    assert.deepEqual(shown, [{ layerId: 'flights', id: 'abc123' }]);
-    assert.equal(actions.status, 'Showing controls for UAL123', 'announced as what it does');
-  } finally {
-    setTrackedReadoutActivation(null);
-    destroyTrackedReadout();
-    _setTrackedOverlayHostForTest();
-    _resetSelectionForTest();
-    env.cleanup();
-    unsubscribe();
-    globalThis.window = originalWindow;
-  }
 });
 
 test('viewport and horizon culling obey explicit policy inputs', () => {

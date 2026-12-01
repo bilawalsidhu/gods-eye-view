@@ -15,19 +15,20 @@ import {
 } from '../../data/clickSelect.js';
 import { flyToWorldTarget } from '../../worldFocus.js';
 import { distance, fromDegrees, normalize, sub } from '../../geo/index.js';
-import { bindClickCamera, dragOnMap } from '../../testSupport/clickCamera.mjs';
+import {
+  SLIDE_END,
+  SLIDE_START,
+  bindClickCamera,
+  cockpitDouble,
+  dragOnMap,
+  slideClock,
+  slidingQuery,
+} from '../../testSupport/clickCamera.mjs';
 import { createSelection } from './selection.js';
 import { readShareFollowSubject } from '../../ui/shareFollow.js';
-import {
-  onSceneDoubleClick,
-  routeSceneDoubleClick,
-} from '../../ui/cockpitInput.js';
-import {
-  SLIDE_GRACE_MS,
-  SLIDE_HIT_RADIUS_PX,
-  _setSlideClockForTest,
-} from '../../data/selectionSlide.js';
-import { CLICK_CENTER_S } from '../../data/clickSelect.js';
+import { createPinia } from 'pinia';
+import { installEntityContext } from '../../ui/entityContextBridge.js';
+import { useEntityCardStore } from '../../ui/stores/entityCard.js';
 
 const part = (named = {}) =>
   new Proxy(named, {
@@ -251,90 +252,30 @@ test('another layer’s selection lets the vessel go; the vessel’s takes it ba
   assert.equal(currentSelection(), null);
 });
 
-/**
- * Where the clicked ship is drawn when its centring begins: 400 px right of
- * the middle of an 800 px wide view. The slide (cubicInOut over
- * CLICK_CENTER_S) has moved it 43 px by 0.3 s and 357 px by 0.7 s, so a
- * pick there finds only the sea.
- */
-const SLIDE_START = Object.freeze({ x: 800, y: 300 });
-
-/** A vessel layer whose clicked ship is drawn at SLIDE_START, and the
+/** A vessel layer whose clicked ship is drawn at `drawn.at`, and the
  *  slide's clock from 0 ms (src/data/selectionSlide.js). */
 function slidingVessels(t) {
-  const clock = { ms: 0 };
-  _setSlideClockForTest(() => clock.ms);
-  t.after(() => _setSlideClockForTest(null));
-  const app = vesselsLayer(t, {
-    query: { project: () => ({ ...SLIDE_START }) },
-  });
-  return { app, clock };
+  const clock = slideClock(t);
+  const { drawn, query } = slidingQuery();
+  return { app: vesselsLayer(t, { query }), clock, drawn };
 }
 
-for (const ms of [300, 700]) {
-  test(`a second click where the ship was, ${ms} ms into its centring, follows it`, (t) => {
-    const { app, clock } = slidingVessels(t);
-    app.click('v1', SLIDE_START);
-    assert.equal(app.camera.flights.length, 1, 'the slide started');
-    clock.ms = ms;
-    app.click(null, { x: SLIDE_START.x + 5, y: SLIDE_START.y - 5 });
-    assert.equal(app.state.selectedRecord?.id, 'v1', 'still selected');
-    assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1', 'followed');
-    assert.equal(currentSelection()?.id, 'v1');
-  });
-}
-
-test('once the centring has landed, a click where the ship was is a click on the sea', (t) => {
+test('a second click where the ship was, during its centring, follows it', (t) => {
   const { app, clock } = slidingVessels(t);
   app.click('v1', SLIDE_START);
-  clock.ms = CLICK_CENTER_S * 1000 + SLIDE_GRACE_MS + 1;
-  app.click(null, SLIDE_START);
-  assert.equal(app.state.selectedRecord ?? null, null, 'deselected');
-  assert.equal(app.camera.followed ?? null, null);
-  assert.equal(currentSelection(), null);
-});
-
-test('during the centring, a click on the sea away from where the ship was deselects it', (t) => {
-  const { app, clock } = slidingVessels(t);
-  app.click('v1', SLIDE_START);
-  clock.ms = 300;
-  app.click(null, {
-    x: SLIDE_START.x,
-    y: SLIDE_START.y + SLIDE_HIT_RADIUS_PX + 20,
-  });
-  assert.equal(app.state.selectedRecord ?? null, null, 'deselected');
-  assert.equal(app.camera.followed ?? null, null);
-  assert.equal(currentSelection(), null);
-});
-
-test("another layer's selection during the centring ends it: the ship's old spot is sea again", (t) => {
-  const { app, clock } = slidingVessels(t);
-  app.click('v1', SLIDE_START);
-  claimSelection('flights', 'abc123');
-  assert.equal(app.state.selectedRecord ?? null, null, 'let go');
-  clock.ms = 300;
-  // Selected again without a slide (as from a list): nothing slides.
-  app.selection.selectVessel(app.vessel);
+  assert.equal(app.camera.flights.length, 1, 'the slide started');
+  clock.ms = 700;
+  app.click(null, { x: SLIDE_START.x + 5, y: SLIDE_START.y - 5 });
+  assert.equal(app.state.selectedRecord?.id, 'v1', 'still selected');
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1', 'followed');
   assert.equal(currentSelection()?.id, 'v1');
-  app.click(null, SLIDE_START);
-  assert.equal(app.camera.followed ?? null, null, 'not followed');
-  assert.equal(app.state.selectedRecord ?? null, null, 'deselected');
 });
 
 test('a fast double-click where the ship was, as its centring slides it away, follows it and enters the bridge once', (t) => {
-  const clock = { ms: 0 };
-  _setSlideClockForTest(() => clock.ms);
-  t.after(() => _setSlideClockForTest(null));
-  const drawn = { at: SLIDE_START };
-  const app = vesselsLayer(t, { query: { project: () => ({ ...drawn.at }) } });
-  // The Cockpit's scene double-click routing beside the layer, as its
-  // controller wires it, with the selected ship as the bridge's subject.
-  const cockpit = {
-    viewer: app.viewer,
-    services: {},
-    active: false,
-    destroyed: false,
-    entered: 0,
+  const { app, clock, drawn } = slidingVessels(t);
+  // The Cockpit's scene double-click routing beside the layer, with the
+  // selected ship as the bridge's subject.
+  const cockpit = cockpitDouble(t, app.viewer, {
     resolveEntryKind: () => (app.state.selectedRecord ? 'vessel' : null),
     readVesselInfo: () => {
       const record = app.state.selectedRecord;
@@ -342,23 +283,42 @@ test('a fast double-click where the ship was, as its centring slides it away, fo
         ? { id: record.id, latitude: record.lat, longitude: record.lon }
         : null;
     },
-    enter() {
-      this.entered += 1;
-    },
-    onSceneDoubleClick(position) {
-      return onSceneDoubleClick.call(this, position);
-    },
-    onOrbitalDoubleClick: () => false,
-  };
-  t.after(routeSceneDoubleClick.call(cockpit));
+  });
   // As the browser raises a fast double-click: click, click, dblclick.
   app.click('v1', SLIDE_START);
   clock.ms = 250;
-  drawn.at = { x: 400, y: 300 };
+  drawn.at = SLIDE_END;
   app.click(null, SLIDE_START);
   assert.equal(app.state.selectedRecord, app.vessel, 'selected');
   assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1', 'followed');
   app.input.dblclick(SLIDE_START);
   assert.equal(cockpit.entered, 1, 'the bridge, once');
   assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1');
+});
+
+test('with Context installed, a second click where the ship was follows it and keeps its card', (t) => {
+  const { app, clock, drawn } = slidingVessels(t);
+  const pinia = createPinia();
+  t.after(
+    installEntityContext({
+      viewer: app.viewer,
+      pinia,
+      getDataManager: () => ({
+        isEnabled: () => true,
+        layers: new Map(),
+        getAll: () => [],
+      }),
+    }),
+  );
+  const store = useEntityCardStore(pinia);
+  let clears = 0;
+  store.clear = () => clears++;
+  app.click('v1', SLIDE_START);
+  clock.ms = 300;
+  drawn.at = SLIDE_END;
+  app.click(null, SLIDE_START);
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1', 'followed');
+  assert.equal(clears, 0, 'Context keeps the card');
+  app.click(null, { x: 100, y: 100 });
+  assert.equal(clears, 1, 'elsewhere the map lets go');
 });

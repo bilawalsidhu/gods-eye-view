@@ -1472,6 +1472,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   ) {
     const previous = card.value;
     if (!read(identity)) return false;
+    // A cue left for an earlier card does not play on this one.
+    cuePlayed = controlsCue.value;
     openedWhileOff = layerOff(identity.layerId);
     dismissedKey = null;
     generation.value++;

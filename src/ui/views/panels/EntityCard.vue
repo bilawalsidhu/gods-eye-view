@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
+import { prefersReducedMotion } from '../../../reducedMotion.js';
 import { formatDate, formatNumber, getLocale, msg, t, translateKnown } from '../../../i18n/index.js';
 import { contextAgeText, durationText } from '../../contextTime.js';
 import { approximatePosition } from '../../distanceText.js';
@@ -151,9 +152,7 @@ watch(
 );
 onBeforeUnmount(() => clearTimeout(flyNoteTimer));
 
-// Asked to show its controls (a click on the tracked box over the map):
-// they scroll into view and are highlighted once. Context opened by the same
-// click mounts the card after the cue, which it plays then.
+// Plays the store's controls cue, also when the card mounts after it.
 const actions = ref(null);
 const controlsCued = ref(false);
 let cueTimer = 0;
@@ -162,8 +161,7 @@ async function playCue() {
   clearTimeout(cueTimer);
   controlsCued.value = false;
   await nextTick();
-  const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-  actions.value?.scrollIntoView?.({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+  actions.value?.scrollIntoView?.({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
   controlsCued.value = true;
   cueTimer = setTimeout(() => (controlsCued.value = false), 1400);
 }
