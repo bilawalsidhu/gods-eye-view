@@ -37,6 +37,7 @@ import { createApplicationShipwrecks } from './layers/shipwrecks.js';
 import { createApplicationDroneAirspace } from './layers/droneAirspace.js';
 import { createNewsLayer } from '../layers/news/index.js';
 import { CONTEXT_SHOW_VIEW_EVENT } from '../ui/contextEvents.js';
+import { useHazardSources } from '../ui/hazardSources.js';
 import * as context from '../data/contextStore.js';
 import { overlayHost } from './layers/overlayHost.js';
 import { createApplicationWildlifeSightings } from './layers/wildlifeSightings.js';
@@ -98,8 +99,16 @@ export function createApplicationCatalog({
   sources = sourceComposition.sources;
   const militaryRegistry = createMilitaryRegistry();
   const weatherClock = createWeatherClock({ world: worldClock });
+  // Context's hazards near a spot read the feeds these layers draw.
+  const stopHazardSources = useHazardSources({
+    earthquakes: sources.earthquakes,
+    cyclones: sources.cyclones,
+    perimeters: sources['fire-perimeters'],
+    fires: sources.firms,
+  });
   const dispose = () => {
     signal.removeEventListener('abort', dispose);
+    stopHazardSources();
     militaryRegistry.dispose();
     weatherClock.destroy();
   };

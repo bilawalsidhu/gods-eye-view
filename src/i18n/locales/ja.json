@@ -4620,5 +4620,7 @@
   "{n} more in range, farther out": "範囲内にさらに {n} 件（より遠く）",
   "Show {layer} rows": "{layer} の行を表示",
   "Hide {layer} rows": "{layer} の行を隠す",
-  "Near {item}": "{item} の近く"
+  "Near {item}": "{item} の近く",
+  "All airlines and types": "すべての航空会社と機種",
+  "Only {codes}": "{codes} のみ"
 }

@@ -7,7 +7,10 @@ import { aidSprite, vesselSprite } from '../../data/vesselSprites.js';
 import { VESSEL_VIEWS } from '../../data/vesselViews.js';
 import { loadFleetModelSet } from '../../data/fleetModels.js';
 import { fetchPublicFile } from '../../testSupport/fleetGlb.mjs';
-import { FLEET_TEST_POLICY } from '../../testSupport/fleetModelFakes.mjs';
+import {
+  FLEET_TEST_POLICY,
+  fleetModelFakes,
+} from '../../testSupport/fleetModelFakes.mjs';
 
 // Following the world clock on a renderer that moves icons along motion
 // segments on its own clock, each vessel's icon is drawn along its track
@@ -15,7 +18,10 @@ import { FLEET_TEST_POLICY } from '../../testSupport/fleetModelFakes.mjs';
 
 const noop = () => {};
 
-function setup(t, { capabilities = new Set(['motionSegments']), fleet } = {}) {
+function setup(
+  t,
+  { capabilities = new Set(['motionSegments']), fleet, scene = false } = {},
+) {
   const originalDocument = globalThis.document;
   globalThis.document = { getElementById: () => null };
   t.after(() => {
@@ -62,7 +68,14 @@ function setup(t, { capabilities = new Set(['motionSegments']), fleet } = {}) {
     pitch: -1.2,
     roll: 0,
   };
-  const viewer = { camera, scene: {} };
+  // `scene`: a frame loop the test raises, over a 1000 px tall canvas.
+  const viewer = scene
+    ? {
+        camera,
+        scene: { preRender: new Cesium.Event() },
+        canvas: { clientHeight: 1000, height: 1000, clientWidth: 1600 },
+      }
+    : { camera, scene: {} };
   const { draw } = bindFakeCesiumScene(viewer, { capabilities });
   layer.testing._setVesselStateForTest({ viewer, icons: null });
   layer.testing._setAisRuntimeForTest({
@@ -404,4 +417,49 @@ test('a vessel with no reported length drawn before the fleet loads takes its tr
   await new Promise((resolve) => setImmediate(resolve));
   // The cargo model's typical length, drawn with no frame or new fix since.
   assert.ok(icons().items.get('111').trueSizeM > 50);
+});
+
+test("an aid's buoy model takes over by its drawn size, not at a fixed range where it is a pixel or two wide", async (t) => {
+  const models = await fleetModelFakes();
+  const { layer, viewer, draw } = setup(t, {
+    capabilities: new Set(['motionSegments', 'viewSheets', 'iconTrueSize']),
+    fleet: models.fleet,
+    scene: true,
+  });
+  models.watch(draw);
+  const aid = {
+    mmsi: '993672155',
+    type: 'Safe Water',
+    length: 10,
+    lat: 51.95,
+    lon: 4.05,
+    last_position_epoch: T / 1000,
+  };
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [aid]);
+  layer.testing.parts.rendering.installRuntime(viewer);
+  // Straight down from `heightM` above the buoy, a few frames for its
+  // model to load and be placed.
+  const lookFrom = async (heightM) => {
+    const eye = Cesium.Cartesian3.fromDegrees(4.05, 51.95, heightM);
+    const down = Cesium.Cartesian3.negate(
+      Cesium.Cartesian3.normalize(eye, new Cesium.Cartesian3()),
+      new Cesium.Cartesian3(),
+    );
+    viewer.camera.positionWC = eye;
+    viewer.camera.positionCartographic = Cesium.Cartographic.fromDegrees(
+      4.05,
+      51.95,
+      heightM,
+    );
+    viewer.camera.directionWC = down;
+    for (let i = 0; i < 3; i++) {
+      viewer.scene.preRender.raiseEvent();
+      models.load();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  await lookFrom(1_300);
+  assert.equal(models.drawn('993672155').length, 0, 'at 1.3 km: its icon');
+  await lookFrom(40);
+  assert.equal(models.drawn('993672155').length, 1, 'close: its buoy');
 });

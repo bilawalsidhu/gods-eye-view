@@ -102,6 +102,7 @@ import { layerFeedState } from '../data/feedState.js';
 import {
   initCameraVerbs,
   moveCamera,
+  rotateGlobe,
   flyRoute,
   interruptCameraMotion,
   adjustOrbitRange,
@@ -124,6 +125,13 @@ import {
 } from '../agent/worldPacket.js';
 import { createVoiceAreas } from './areaActions.js';
 import { findImagery } from './imageryActions.js';
+import { controlTime } from './timeActions.js';
+import {
+  activeFlightFilter,
+  filterFlights,
+  waitAtMost,
+} from './flightFilterActions.js';
+import { useWorldTimeStore } from '../ui/stores/worldTime.js';
 import { osmQuery } from './osmActions.js';
 import { createOsmFeatureSource } from '../sources/osmFeatures.js';
 import {
@@ -364,6 +372,8 @@ function cachesFor(service) {
 }
 const VISIBLE_ENTITY_SHORTLIST = 64;
 const BASEMAP_CONTEXT_WAIT_MS = 1500;
+/** How long a request waits for a layer it turned on to bring its first data. */
+const LAYER_ON_WAIT_MS = 8000;
 const viewTargetCache = new WeakMap();
 
 /** Create application actions over the supplied scene and services. */
@@ -518,6 +528,144 @@ export function createGevActionRunner({
             : 'The voice panel is closed.',
     };
   }
+  /**
+   * A request that needs layers that are off turns them on itself, through
+   * set_layer_visibility with the request's own origin, and waits at most
+   * LAYER_ON_WAIT_MS for their first data. Says which were turned on, which
+   * are still loading, and which could not be turned on (with the reason).
+   * @param {string[]} layerIds
+   * @param {object} runOptions The request's run options.
+   * @returns {Promise<{turnedOn: string[], loading: string[], failed: {layerId: string, error: string}[]}>}
+   */
+  async function turnLayersOn(layerIds, runOptions) {
+    const turnedOn = [];
+    const loading = [];
+    const failed = [];
+    const off = [...new Set(layerIds)].filter(
+      (layerId) =>
+        dataManager.layers?.has?.(layerId) && !dataManager.isEnabled?.(layerId),
+    );
+    await Promise.all(
+      off.map(async (layerId) => {
+        let result;
+        await waitAtMost(
+          runGevAction(
+            'set_layer_visibility',
+            { layerId, enabled: true },
+            runOptions,
+          ).then(
+            (answer) => {
+              result = answer;
+            },
+            (error) => {
+              result = { ok: false, error: error?.message };
+            },
+          ),
+          LAYER_ON_WAIT_MS,
+          runOptions.signal,
+        );
+        if (result === undefined) loading.push(layerId);
+        else if (result.ok) turnedOn.push(layerId);
+        else
+          failed.push({
+            layerId,
+            error: result.error || 'The layer could not be turned on.',
+          });
+      }),
+    );
+    return { turnedOn, loading, failed };
+  }
+
+  /**
+   * Run `run` once the layers it needs are on, turning on those that are
+   * off (see turnLayersOn). A layer that could not be turned on, or is still
+   * loading after the wait, answers that instead of running. The answer
+   * carries `layersTurnedOn` when any was.
+   * @param {string} action The action's name, for the answer.
+   * @param {string[]} layerIds
+   * @param {object} runOptions
+   * @param {() => Promise<object>|object} run
+   */
+  async function withLayersOn(action, layerIds, runOptions, run) {
+    const off = layerIds.filter(
+      (layerId) =>
+        dataManager.layers?.has?.(layerId) && !dataManager.isEnabled?.(layerId),
+    );
+    if (!off.length) return run();
+    const { turnedOn, loading, failed } = await turnLayersOn(off, runOptions);
+    const names = (ids) => ids.map(layerName).join(', ');
+    if (failed.length)
+      return {
+        ok: false,
+        action,
+        layersTurnedOn: turnedOn,
+        layersNotTurnedOn: failed,
+        error: `${names(failed.map(({ layerId }) => layerId))} could not be turned on: ${failed[0].error}`,
+      };
+    if (loading.length)
+      return {
+        ok: false,
+        action,
+        layersTurnedOn: turnedOn,
+        layersStillLoading: loading,
+        error: `${names(loading)} is turning on and still loading, so this did not run yet.`,
+      };
+    if (
+      runOptions.signal?.aborted ||
+      (typeof runOptions.isCurrent === 'function' && !runOptions.isCurrent())
+    )
+      return {
+        ok: false,
+        action,
+        cancelled: true,
+        layersTurnedOn: turnedOn,
+        error: 'This request was superseded.',
+      };
+    const result = await run();
+    return turnedOn.length ? { ...result, layersTurnedOn: turnedOn } : result;
+  }
+
+  /**
+   * An analyst answer over Flights while its filter is set says so: the
+   * filter (`flightsFilter`) and a short note (`flightsFilterNote`), also put
+   * first in the card's caveat, since hidden flights are not counted.
+   * @param {object} result
+   */
+  function withFlightFilter(result, requestedLayers) {
+    const flights = activeFlightFilter(dataManager);
+    if (!flights || !result || typeof result !== 'object') return result;
+    const queried = [
+      ...(result.coverage?.layersQueried || []).map(({ layerKey }) => layerKey),
+      ...(Array.isArray(result.layers) ? result.layers : []),
+      ...(Array.isArray(requestedLayers) ? requestedLayers : []),
+    ];
+    // An answer about aircraft in view (the Contacts window) counts Flights
+    // too, whatever layers it names.
+    if (!queried.includes('flights') && !result.contactsWindow) return result;
+    // The note goes first, and into the summary and spoken line, where the
+    // answer is read from.
+    const answer = {
+      flightsFilterNote: flights.note,
+      ...result,
+      flightsFilter: flights.filter,
+    };
+    if (typeof answer.summary === 'string' && answer.summary)
+      answer.summary = `${answer.summary} (${flights.note})`;
+    if (answer.display && typeof answer.display === 'object')
+      answer.display = {
+        ...answer.display,
+        caveat: answer.display.caveat
+          ? `${flights.note} ${answer.display.caveat}`
+          : flights.note,
+      };
+    return answer;
+  }
+
+  /** A layer's display name, else its id. */
+  const layerName = (layerId) =>
+    dataManager.getAll?.().find((layer) => layer.id === layerId)?.name ||
+    layerId;
+
   const runGevAction = async function runGevAction(
     name,
     rawArgs = {},
@@ -1081,8 +1229,8 @@ export function createGevActionRunner({
       } else if (!contextListPresence[list]) {
         return refuse(
           list === 'weather'
-            ? 'The Weather list shows in Context while a weather layer is on. Turn one on first.'
-            : 'The Recent Imagery list shows in Context while Recent Imagery is on. Turn it on first.',
+            ? 'No weather layer is on, so Context has no Weather list to show.'
+            : 'Recent Imagery is off, so Context has no Recent Imagery list to show.',
         );
       }
       if (styleManager?.getCockpitState?.()?.active)
@@ -1151,16 +1299,41 @@ export function createGevActionRunner({
           'That panel is part of Context now; nothing was closed. Turn its layer off to hide it, or close Context.';
         return refusePanel(say);
       }
-      // Radio's stations show in Context only while Radio is on: say so
-      // rather than open Context on no stations.
+      // Radio's stations show in Context only while Radio is on: it is
+      // turned on first.
+      let panelLayerTurnedOn = false;
+      const turnOnForPanel = async (layerId, label) => {
+        const { turnedOn, loading, failed } = await turnLayersOn(
+          [layerId],
+          runOptions,
+        );
+        if (failed.length)
+          return refusePanel(
+            `${label} could not be turned on: ${failed[0].error}`,
+          );
+        if (loading.length)
+          return refusePanel(
+            `${label} is turning on and still loading, so Context was not opened yet.`,
+            { layerTurnedOn: true, stillLoading: true },
+          );
+        if (!current())
+          return refusePanel('This request was superseded.', {
+            cancelled: true,
+          });
+        panelLayerTurnedOn = turnedOn.length > 0;
+        return null;
+      };
       if (
         open &&
         view === 'radio-panel' &&
         !dataManager?.isEnabled?.('radio')
       ) {
-        const say =
-          'Radio is off, so Context has no stations to show. Turn Radio on first.';
-        return refusePanel(say);
+        if (!dataManager?.layers?.has?.('radio'))
+          return refusePanel(
+            'Radio is off, so Context has no stations to show.',
+          );
+        const refused = await turnOnForPanel('radio', 'Radio');
+        if (refused) return refused;
       }
       // Camera settings exist only on an open camera card: with none there
       // is nothing to show, so say so rather than open Context on nothing.
@@ -1170,8 +1343,10 @@ export function createGevActionRunner({
         return refusePanel(say);
       }
       if (open && view === 'cameras' && !dataManager?.isEnabled?.('cctv')) {
-        const say = 'Cameras is off. Turn it on to see cameras in Context.';
-        return refusePanel(say);
+        if (!dataManager?.layers?.has?.('cctv'))
+          return refusePanel('Cameras is off, so Context has no cameras.');
+        const refused = await turnOnForPanel('cctv', 'Cameras');
+        if (refused) return refused;
       }
       // Street Level's panel is retired: a photo the viewer has accepted
       // has its card in Context; otherwise (none, still opening, rejected)
@@ -1314,7 +1489,9 @@ export function createGevActionRunner({
             )
           : setPanelOpen(styleManager, panelId, open);
       if (!applied) {
-        const say = 'There is no panel to open here.';
+        const say = panelLayerTurnedOn
+          ? 'The layer is on, but there is no panel to open here.'
+          : 'There is no panel to open here.';
         return {
           ok: false,
           action: 'set_panel_open',
@@ -1322,9 +1499,16 @@ export function createGevActionRunner({
           open,
           say,
           error: say,
+          ...(panelLayerTurnedOn ? { layerTurnedOn: true } : {}),
         };
       }
-      return { ok: true, action: 'set_panel_open', panelId, open };
+      return {
+        ok: true,
+        action: 'set_panel_open',
+        panelId,
+        open,
+        ...(panelLayerTurnedOn ? { layerTurnedOn: true } : {}),
+      };
     }
 
     if (name === 'set_context_mode') {
@@ -1882,14 +2066,76 @@ export function createGevActionRunner({
     }
 
     if (name === 'analyst_query') {
-      return runAnalystQuery(
-        ensureAnalystEngine(),
-        dataManager,
-        args,
-        _layerEnabledAt,
-        current,
-        runOptions.signal,
+      // A radius around a named place with no centre is placed by the place
+      // search, as fly_to_location places a name; a name it cannot place
+      // is left for the engine to refuse.
+      let queryArgs = args;
+      const scope = args.scope;
+      if (
+        scope?.kind === 'radius' &&
+        (scope.center === undefined || scope.center === null) &&
+        String(scope.name ?? '').trim()
+      ) {
+        let place = null;
+        try {
+          ({ place } = await placeSearch.geocode(String(scope.name).trim(), {
+            signal: runOptions.signal,
+          }));
+        } catch (error) {
+          if (error?.name === 'AbortError') throw error;
+        }
+        if (place && Number.isFinite(place.lat) && Number.isFinite(place.lng))
+          queryArgs = {
+            ...args,
+            scope: { ...scope, center: { lat: place.lat, lon: place.lng } },
+          };
+      }
+      const query = () =>
+        runAnalystQuery(
+          ensureAnalystEngine(),
+          dataManager,
+          queryArgs,
+          _layerEnabledAt,
+          current,
+          runOptions.signal,
+        );
+      const first = withFlightFilter(await query(), args.layers);
+      // A voice question about a layer that is off turns that layer on and
+      // is asked again; other callers get LAYER_OFF and the map is unchanged.
+      if (
+        first.code !== 'LAYER_OFF' ||
+        actionIntentOrigin(runOptions) !== 'voice' ||
+        !current()
+      )
+        return first;
+      const needed = (first.layerStatus || [])
+        .filter(({ status }) => status === 'off')
+        .map(({ layerKey }) => layerKey);
+      const { turnedOn, loading, failed } = await turnLayersOn(
+        needed,
+        runOptions,
       );
+      const turned = {
+        layersTurnedOn: turnedOn,
+        ...(loading.length ? { layersStillLoading: loading } : {}),
+        ...(failed.length ? { layersNotTurnedOn: failed } : {}),
+      };
+      if (!turnedOn.length && !loading.length)
+        return {
+          ...first,
+          ...turned,
+          error: `${needed.map(layerName).join(', ')} could not be turned on, so nothing was counted.`,
+        };
+      if (!current())
+        return {
+          ok: false,
+          action: 'analyst_query',
+          cancelled: true,
+          ...turned,
+          error: 'This request was superseded.',
+        };
+      const answer = withFlightFilter(await query(), args.layers);
+      return { ...answer, ...turned };
     }
 
     if (name === 'move_camera') {
@@ -1972,15 +2218,23 @@ export function createGevActionRunner({
             error: `Not run: another navigation took the camera during the flight, so the ${motion} was dropped.`,
           };
       }
-      const result = await moveCamera(args, (navigate, releaseOptions) =>
+      const runNavigation = (navigate, releaseOptions) =>
         runManagedVoiceNavigation(
           styleManager,
           'camera',
           'move_camera',
           navigate,
           releaseOptions,
-        ),
-      );
+        );
+      // A globe rotation asked for from close in zooms out to the whole
+      // globe itself first, as the Globe View reset does.
+      const result = await (motion === 'rotate_globe'
+        ? rotateGlobe(args, runNavigation, {
+            zoomOut: (view) => zoomOutToGlobe(viewer, styleManager, view),
+            isCurrent: current,
+            signal: runOptions.signal,
+          })
+        : moveCamera(args, runNavigation));
       if (result?.ok && !result.cancelled && motion !== 'stop')
         useEntityCardStore(applicationPinia()).noteViewCommand();
       return result;
@@ -2003,13 +2257,23 @@ export function createGevActionRunner({
     }
 
     if (name === 'get_entity_context') {
-      return getEntityContext(
+      const context = await getEntityContext(
         viewer,
         dataManager,
         styleManager,
         args,
         placeSearch,
       );
+      // What is in view counts only the flights the filter lets through.
+      const flights = activeFlightFilter(dataManager);
+      // The note goes first, where the answer is read from.
+      return flights && context && typeof context === 'object'
+        ? {
+            flightsFilterNote: flights.note,
+            ...context,
+            flightsFilter: flights.filter,
+          }
+        : context;
     }
 
     if (name === 'get_current_view_state') {
@@ -2080,9 +2344,7 @@ export function createGevActionRunner({
               typeof args.bloom.enabled === 'boolean'
                 ? args.bloom.enabled
                 : undefined,
-            intensityPct: Number.isFinite(Number(args.bloom.intensityPct))
-              ? Number(args.bloom.intensityPct)
-              : undefined,
+            intensityPct: givenNumber(args.bloom.intensityPct),
           }),
         );
       }
@@ -2094,13 +2356,44 @@ export function createGevActionRunner({
               typeof args.sharpen.enabled === 'boolean'
                 ? args.sharpen.enabled
                 : undefined,
-            intensityPct: Number.isFinite(Number(args.sharpen.intensityPct))
-              ? Number(args.sharpen.intensityPct)
-              : undefined,
+            intensityPct: givenNumber(args.sharpen.intensityPct),
           }),
         );
       }
       return out;
+    }
+
+    if (name === 'control_time') {
+      return controlTime(args, {
+        store: useWorldTimeStore(applicationPinia()),
+        // A playing scene sets the clock itself.
+        scenePlaying: () => Boolean(sceneDirector?.running),
+      });
+    }
+
+    if (name === 'filter_flights') {
+      const action = String(args.action || '').toLowerCase();
+      // Only a filter to show needs the layer on; status and clear answer
+      // that it is off.
+      if (action === 'set' && !dataManager.isEnabled?.('flights')) {
+        const enabled = await runGevAction(
+          'set_layer_visibility',
+          { layerId: 'flights', enabled: true },
+          runOptions,
+        );
+        if (!enabled?.ok)
+          return {
+            ...enabled,
+            ok: false,
+            action: 'filter_flights',
+            filterAction: action,
+            say: 'The Flights layer could not be turned on, so nothing was filtered.',
+          };
+      }
+      return filterFlights(dataManager, args, {
+        signal: runOptions.signal,
+        origin: actionIntentOrigin(runOptions),
+      });
     }
 
     if (name === 'control_scene') {
@@ -2120,7 +2413,11 @@ export function createGevActionRunner({
         );
         return { ...result, action: 'control_cctv' };
       }
-      return controlCctv(dataManager, args, styleManager, viewer);
+      // A camera request with CCTV off turns CCTV on, then carries on.
+      const needs = dataManager.layers.get('cctv')?.module ? ['cctv'] : [];
+      return withLayersOn('control_cctv', needs, runOptions, () =>
+        controlCctv(dataManager, args, styleManager, viewer),
+      );
     }
 
     if (name === 'control_radio') {
@@ -2131,9 +2428,15 @@ export function createGevActionRunner({
     }
 
     if (name === 'track_entity') {
-      return trackEntity(viewer, dataManager, styleManager, args, {
-        isCurrent: current,
-      });
+      // Fires are tracked on the FIRMS layer: it is turned on if it is off.
+      const needs = /\bfires?\b/i.test(String(args.query || ''))
+        ? ['local-firms']
+        : [];
+      return withLayersOn('track_entity', needs, runOptions, () =>
+        trackEntity(viewer, dataManager, styleManager, args, {
+          isCurrent: current,
+        }),
+      );
     }
 
     if (name === 'stop_tracking') {
@@ -2141,7 +2444,15 @@ export function createGevActionRunner({
     }
 
     if (name === 'frame_overhead') {
-      return frameOverhead(viewer, dataManager, styleManager, args);
+      // The layer framed is turned on if it is off.
+      const targetRaw = String(args.target || 'flights').toLowerCase();
+      const layerId =
+        FRAME_TARGETS.get(targetRaw) ||
+        normalizeLayerId(targetRaw) ||
+        'flights';
+      return withLayersOn('frame_overhead', [layerId], runOptions, () =>
+        frameOverhead(viewer, dataManager, styleManager, args),
+      );
     }
 
     if (name === 'annotate_map') {
@@ -2617,7 +2928,8 @@ export async function controlCctv(
     return {
       ok: false,
       action: 'control_cctv',
-      error: 'CCTV layer is off — enable it first',
+      code: 'LAYER_OFF',
+      error: 'The CCTV layer is off.',
     };
   }
 
@@ -3453,6 +3765,7 @@ async function trackEntity(
         ok: false,
         action: 'track_entity',
         query,
+        code: 'LAYER_OFF',
         error: 'The FIRMS fires layer is not enabled',
       };
     }
@@ -3874,14 +4187,16 @@ const VOICE_FLIGHT_WAIT_MS = 15_000;
 
 /**
  * Motions that act on the place the camera ends up at, so one sent beside a
- * fly-to waits for it. Stop is not one, and rotate_globe turns the
- * whole Earth from Globe View rather than at a place.
+ * fly-to waits for it. Stop is not one. rotate_globe is: from close in it
+ * zooms out over the place the camera looks at, which must be where the
+ * flight landed ("fly to Tokyo and rotate the globe").
  */
 const VOICE_FLIGHT_WAITING_MOTIONS = new Set([
   'tilt',
   'orbit',
   'pan',
   'rotate',
+  'rotate_globe',
 ]);
 
 /**
@@ -3911,6 +4226,44 @@ function waitForVoiceFlight(flight, signal, deadline, newerWatchers) {
     flight.watchers.add(finish);
     newerWatchers?.add(onNewer);
   });
+}
+
+/**
+ * Fly out to a whole-globe view (`{lon, lat, height}`, degrees and meters)
+ * the way zoom_to_globe does: the shell's Globe View reset, which releases
+ * whatever holds the camera, or a plain globe flight without one. Resolves
+ * the reset's result, `ok` once the camera arrived.
+ */
+function zoomOutToGlobe(viewer, styleManager, view) {
+  if (typeof styleManager?.resetToGlobeView === 'function')
+    return Promise.resolve(styleManager.resetToGlobeView({ view }));
+  return new Promise((resolve) => {
+    const settle = (ok) => {
+      clearTimeout(timer);
+      resolve({ ok, action: 'zoom_to_globe', cancelled: !ok });
+    };
+    // A flight that never reports back does not hold the rotation forever.
+    const timer = setTimeout(
+      () => settle(false),
+      GLOBE_VIEW.durationS * 1000 + 1500,
+    );
+    flyToGlobeView(viewer, {
+      view,
+      onComplete: () => settle(true),
+      onCancel: () => settle(false),
+    });
+  });
+}
+
+/**
+ * A number the model gave, or undefined when it gave none: null, an empty
+ * string and text that is not a number are not 0, as Number() would make them.
+ */
+function givenNumber(value) {
+  if (typeof value === 'string' && value.trim() === '') return undefined;
+  if (value === null || value === undefined) return undefined;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : undefined;
 }
 
 /** Run one validated voice camera mutation through the UI-owned authority seam. */

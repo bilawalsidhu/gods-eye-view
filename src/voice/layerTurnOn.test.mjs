@@ -1,0 +1,146 @@
+// A voice request that needs a layer that is off turns that layer on itself
+// and then answers, rather than telling the person to turn it on.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
+import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
+import {
+  fakeVoiceViewer,
+  installVoiceWindow,
+} from '../testSupport/voiceRunnerFakes.mjs';
+
+installVoiceWindow();
+globalThis.document ??= Object.assign(new EventTarget(), { stub: true });
+
+/** A layer whose first data arrives with its first update. */
+function fakeLayer(id, name, extra = {}, { firstUpdate } = {}) {
+  let loaded = false;
+  return {
+    id,
+    name,
+    source: 'test',
+    updateInterval: -1,
+    async init() {},
+    async enable() {},
+    async disable() {
+      loaded = false;
+    },
+    async update() {
+      await firstUpdate?.();
+      loaded = true;
+    },
+    getStats: () => ({
+      count: loaded ? 2 : 0,
+      lastUpdate: loaded ? Date.now() : null,
+    }),
+    ...extra,
+  };
+}
+
+const quakes = () =>
+  fakeLayer('earthquakes', 'Earthquakes', {
+    getAnalystRecords: () => [
+      { id: 'q1', lat: 37.8, lon: -122.3, magnitude: 3.1 },
+      { id: 'q2', lat: 37.7, lon: -122.2, magnitude: 2.4 },
+    ],
+  });
+
+async function runnerWith(layers, { styleManager, placeSearch } = {}) {
+  const { createGevActionRunner } = await import('./gevActions.js');
+  const dataManager = new DataLayerManager(fakeVoiceViewer());
+  for (const layer of layers) dataManager.register(layer);
+  const viewer = fakeVoiceViewer();
+  bindFakeCesiumCamera(viewer);
+  const runner = createGevActionRunner({
+    viewer,
+    dataManager,
+    styleManager,
+    ...(placeSearch ? { placeSearch } : {}),
+  });
+  return { runner, dataManager };
+}
+
+test('a voice question about a layer that is off turns it on and answers', async () => {
+  const { runner, dataManager } = await runnerWith([quakes()]);
+  const result = await runner('analyst_query', {
+    layers: ['earthquakes'],
+    scope: { kind: 'anywhere' },
+  });
+  assert.equal(dataManager.isEnabled('earthquakes'), true);
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(result.layersTurnedOn, ['earthquakes']);
+  runner.dispose();
+});
+
+test('a caller that must not change the map still gets LAYER_OFF, stated as a fact', async () => {
+  const { runner, dataManager } = await runnerWith([quakes()]);
+  const result = await runner(
+    'analyst_query',
+    { layers: ['earthquakes'], scope: { kind: 'anywhere' } },
+    { origin: 'programmatic' },
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'LAYER_OFF');
+  assert.doesNotMatch(result.error, /offer|turn it on|first/i);
+  assert.equal(dataManager.isEnabled('earthquakes'), false);
+  runner.dispose();
+});
+
+test('a camera request with CCTV off turns CCTV on and carries on', async () => {
+  const cctv = fakeLayer('cctv', 'CCTV', {
+    getUIState: () => ({ count: 2, coverageMode: 'on', showCoverage: true }),
+    setParams: () => true,
+  });
+  const { runner, dataManager } = await runnerWith([cctv]);
+  const result = await runner('control_cctv', {
+    action: 'coverage',
+    enabled: true,
+  });
+  assert.equal(dataManager.isEnabled('cctv'), true);
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(result.layersTurnedOn, ['cctv']);
+  assert.doesNotMatch(String(result.error ?? ''), /enable it first/);
+  runner.dispose();
+});
+
+test('opening Radio with Radio off turns it on and opens Context', async () => {
+  const opened = [];
+  const styleManager = {
+    getCockpitState: () => ({ active: false }),
+    setPanelCollapsed(panelId, collapsed) {
+      opened.push(`${panelId}:${collapsed ? 'closed' : 'open'}`);
+    },
+    revealPanel() {},
+  };
+  const { runner, dataManager } = await runnerWith(
+    [fakeLayer('radio', 'Radio')],
+    { styleManager },
+  );
+  const result = await runner('set_panel_open', {
+    panelId: 'radio-panel',
+    open: true,
+  });
+  assert.equal(dataManager.isEnabled('radio'), true);
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.layerTurnedOn, true);
+  assert.deepEqual(opened, ['global-context-panel:open']);
+  runner.dispose();
+});
+
+test('a radius around a named place with no centre is placed by the place search', async () => {
+  const asked = [];
+  const placeSearch = {
+    async geocode(query) {
+      asked.push(query);
+      return { place: { lat: 37.77, lng: -122.42, label: query } };
+    },
+  };
+  const { runner } = await runnerWith([quakes()], { placeSearch });
+  const result = await runner('analyst_query', {
+    layers: ['earthquakes'],
+    scope: { kind: 'radius', name: 'San Francisco', km: 50 },
+  });
+  assert.deepEqual(asked, ['San Francisco']);
+  assert.equal(result.ok, true, result.error);
+  runner.dispose();
+});
