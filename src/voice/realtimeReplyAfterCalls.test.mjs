@@ -141,3 +141,142 @@ test("a reply waits only for its own response's calls", async () => {
   done('response-2');
   assert.equal(replies().length, 1);
 });
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const outputOf = (sent, callId) =>
+  JSON.parse(sent.find((e) => e.item?.call_id === callId).item.output);
+
+/**
+ * Runs a reply's calls in order, as the action runner does: each waits for
+ * the one before (at most `cap` ms), saying when it is queued and when its
+ * turn starts.
+ */
+function orderedRunner(cap, run) {
+  const tails = new Map();
+  return async (name, args, options) => {
+    const before = tails.get(options.authorityGroup) || Promise.resolve();
+    let release;
+    const done = new Promise((resolve) => {
+      release = resolve;
+    });
+    tails.set(options.authorityGroup, Promise.all([before, done]));
+    options.onQueued?.();
+    await before;
+    options.onTurn?.();
+    const timer = setTimeout(release, cap);
+    try {
+      return await run(name);
+    } finally {
+      clearTimeout(timer);
+      release();
+    }
+  };
+}
+
+test('a call still waiting its turn is not taken as stuck', async () => {
+  const failed = { ok: false, action: 'control_time', error: 'No.' };
+  const { controller, sent, call, done, replies } = harness(
+    orderedRunner(50, async (name) => {
+      if (name === 'set_layer_visibility') await wait(30);
+      if (name === 'track_entity') await new Promise(() => {});
+      return name === 'control_time' ? failed : { ok: true, action: name };
+    }),
+  );
+  controller._turns.callTurnMs = 50;
+  void call('set_layer_visibility');
+  void call('track_entity');
+  const last = call('control_time');
+  done();
+  await last;
+  // The last call ran after the stuck one and answered for itself.
+  assert.deepEqual(outputOf(sent, 'call-response-1-control_time'), failed);
+  assert.equal(
+    outputOf(sent, 'call-response-1-track_entity').stillRunning,
+    true,
+  );
+  assert.equal(replies().length, 1);
+  const order = sent.map(
+    (e) => e.type === 'response.create' || e.item?.call_id,
+  );
+  assert.ok(
+    order.indexOf(true) > order.indexOf('call-response-1-control_time'),
+    'the reply goes out after the last call answered',
+  );
+});
+
+test('a lone call that never answers is answered as still running after the cap', async () => {
+  const { controller, sent, call, done, replies } = harness(
+    async () => new Promise(() => {}),
+  );
+  controller._turns.callTurnMs = 30;
+  void call('set_layer_visibility');
+  done();
+  await wait(60);
+  const output = outputOf(sent, 'call-response-1-set_layer_visibility');
+  assert.equal(output.ok, false);
+  assert.equal(output.stillRunning, true);
+  assert.equal(replies().length, 1);
+  assert.equal(
+    replies()[0].response.instructions,
+    responseInstructionForToolResult(output),
+  );
+});
+
+test('a call whose viewport image never settles still gets its reply after the cap', async () => {
+  const { controller, call, done, replies } = harness(async (name) => ({
+    ok: true,
+    action: name,
+  }));
+  controller._turns.callTurnMs = 30;
+  controller.sendVisualContextIfUseful = () => new Promise(() => {});
+  void call('set_layer_visibility');
+  done();
+  await wait(60);
+  assert.equal(replies().length, 1);
+});
+
+test('a response whose stuck call never settles is forgotten once replied', async () => {
+  const { controller, call, done, replies } = harness(async (name) =>
+    name === 'set_layer_visibility'
+      ? new Promise(() => {})
+      : { ok: true, action: name },
+  );
+  controller._turns.callTurnMs = 30;
+  void call('set_layer_visibility');
+  await call('control_time');
+  done();
+  await wait(60);
+  assert.equal(replies().length, 1);
+  assert.equal(controller._turns.responseCalls.size, 0);
+});
+
+test('calls without a response id share one reply', async () => {
+  let finishSlow;
+  const slow = new Promise((resolve) => {
+    finishSlow = resolve;
+  });
+  const { call, done, replies } = harness(async (name) =>
+    name === 'set_layer_visibility' ? slow : { ok: true, action: name },
+  );
+  done();
+  const first = call('set_layer_visibility', null);
+  await call('control_time', null);
+  assert.equal(replies().length, 0, 'no reply while one still runs');
+  finishSlow({ ok: true, action: 'set_layer_visibility' });
+  await first;
+  assert.equal(replies().length, 1);
+});
+
+test('a reset stops the cap of a call without a response id', async () => {
+  const { controller, sent, call, done } = harness(
+    async () => new Promise(() => {}),
+  );
+  controller._turns.callTurnMs = 30;
+  done();
+  void call('set_layer_visibility', null);
+  await wait(5);
+  controller._turns.reset();
+  const before = sent.length;
+  await wait(60);
+  assert.equal(sent.length, before, 'nothing is sent after the reset');
+});

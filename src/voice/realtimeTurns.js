@@ -16,6 +16,9 @@ import {
 } from './realtimeProtocol.js';
 import { narrationLabel } from './speech.js';
 
+/** The record key shared by calls that carry no response id. */
+const NO_RESPONSE_ID = Symbol('no-response-id');
+
 /** Out-of-band progress responses carry this metadata tag. */
 const PROGRESS_RESPONSE_TAG = 'progress';
 
@@ -647,12 +650,19 @@ export class RealtimeTurns {
               authorityDomain: radioAuthorityDomain,
             });
           }
+          thisCall.callId = call.call_id || call.id || null;
+          thisCall.name = call.name;
+          thisCall.arrivalRequest = arrivalRequest;
+          if (!result) this.startCallTurn(responseCalls, thisCall);
           result ??= await (this.actionExecutor || this.runner)(
             call.name,
             parsedArguments,
             {
               signal: toolController.signal,
               callId: narrationId,
+              // Held behind an earlier call of its reply, a call is not
+              // timed until its turn starts.
+              onQueued: () => this.holdCallTurn(thisCall),
               onTurn: () => this.startCallTurn(responseCalls, thisCall),
               authorityGroup: toolResponseId || narrationId,
               progress: (update) =>
@@ -835,8 +845,16 @@ export class RealtimeTurns {
           (shouldStopVoiceAfterRadioTool(result) &&
             !result.radioPlaybackRequested &&
             !result.radioPlaybackSuppressed);
-        sentOutput =
-          this.sendToolOutput(call.call_id || call.id, result) || sentOutput;
+        // A call already answered as still running (past the cap) sends
+        // nothing more: its call id has its output.
+        if (!thisCall.answered) {
+          thisCall.answered = true;
+          if (this.sendToolOutput(call.call_id || call.id, result)) {
+            sentOutput = true;
+            // The reply itself is queued once the response's last call is done.
+            this.recordCallOutput(responseCalls, result, arrivalRequest);
+          }
+        }
         if (radioReservationToken) {
           // Only failed stronger actions reach this branch. Release after their
           // tool output so resumed playback cannot close the voice channel
@@ -863,9 +881,6 @@ export class RealtimeTurns {
           });
         }
         if (!this.ownsConversation(eventChannel)) return;
-        // The reply itself is queued once the response's last call is done.
-        responseCalls.output = { result: lastResult, arrivalRequest };
-        if (lastResult?.ok === false) responseCalls.failed ??= lastResult;
         if (
           (this.isSupersededResponse(toolResponseId) ||
             arrivalRequest !== this.globeRequest) &&
@@ -884,15 +899,17 @@ export class RealtimeTurns {
   }
 
   /**
-   * The record of one response's calls; a call without a response id gets
-   * one of its own.
+   * The record of one response's calls. Calls without a response id share
+   * one record, so they too get one reply once all of them are done.
    * @param {string|null} responseId Response the call was emitted under.
    * @returns {object} Its running calls and what its reply will say.
    */
   trackResponseCalls(responseId) {
-    let record = responseId ? this.responseCalls.get(responseId) : null;
-    if (record) return record;
+    const key = responseId ?? NO_RESPONSE_ID;
+    let record = this.responseCalls.get(key);
+    if (record && !record.replied) return record;
     record = {
+      key,
       responseId,
       epoch: this.responseCallsEpoch,
       running: new Set(),
@@ -901,37 +918,62 @@ export class RealtimeTurns {
       failed: null,
       replied: false,
     };
-    if (!responseId) return record;
-    this.responseCalls.set(responseId, record);
-    // Only recent responses can still have calls running.
+    this.responseCalls.set(key, record);
+    // Only recent responses can still have calls running; a call past the
+    // cap that never settles does not keep its record.
     for (const [id, old] of this.responseCalls) {
       if (this.responseCalls.size <= SUPERSEDED_RESPONSE_MEMORY) break;
-      if (!old.running.size) this.responseCalls.delete(id);
+      if (!this.waitsForCalls(old)) this.responseCalls.delete(id);
     }
     return record;
   }
 
-  /** Count one more running call of a response. */
+  /** Count one more running call of a response; it is timed from its turn. */
   beginResponseCall(record) {
-    const call = { timer: null, stuck: false };
+    const call = { timer: null, stuck: false, answered: false };
     record.running.add(call);
-    this.startCallTurn(record, call);
     return call;
+  }
+
+  /** A call waits behind an earlier one of its reply: not timed meanwhile. */
+  holdCallTurn(call) {
+    clearTimeout(call.timer);
+    call.timer = null;
+    call.stuck = false;
   }
 
   /**
    * A call's turn began: it may hold its response's reply for callTurnMs from
-   * now. Past that it is taken as stuck and the reply stops waiting for it.
+   * now. Past that it is answered as still running and the reply stops
+   * waiting for it.
    */
   startCallTurn(record, call) {
     if (!record.running.has(call)) return;
     clearTimeout(call.timer);
     call.stuck = false;
     call.timer = setTimeout(() => {
+      if (record.epoch !== this.responseCallsEpoch) return;
       call.stuck = true;
+      if (!call.answered && call.callId) {
+        call.answered = true;
+        const result = {
+          ok: false,
+          action: call.name,
+          stillRunning: true,
+          error: `Still running after ${Math.round(this.callTurnMs / 1000)} s; not waited for.`,
+        };
+        if (this.sendToolOutput(call.callId, result))
+          this.recordCallOutput(record, result, call.arrivalRequest);
+      }
       this.replyWhenCallsDone(record);
     }, this.callTurnMs);
     call.timer?.unref?.();
+  }
+
+  /** What a call answered, for its response's one reply. */
+  recordCallOutput(record, result, arrivalRequest) {
+    record.output = { result, arrivalRequest };
+    if (result?.ok === false) record.failed ??= result;
   }
 
   /** A call's handler is done with it. */
@@ -955,8 +997,7 @@ export class RealtimeTurns {
   replyWhenCallsDone(record) {
     if (record.epoch !== this.responseCallsEpoch || this.waitsForCalls(record))
       return;
-    if (!record.running.size && (record.replied || !record.output))
-      this.forgetResponseCalls(record);
+    if (record.replied || !record.output) this.forgetResponseCalls(record);
     if (record.replied || !record.output) return;
     const toolResponseId = record.responseId;
     const { result: lastResult, arrivalRequest } = record.output;
@@ -1003,8 +1044,8 @@ export class RealtimeTurns {
   }
 
   forgetResponseCalls(record) {
-    if (this.responseCalls.get(record.responseId) === record)
-      this.responseCalls.delete(record.responseId);
+    if (this.responseCalls.get(record.key) === record)
+      this.responseCalls.delete(record.key);
   }
 
   /**
@@ -1394,7 +1435,8 @@ export class RealtimeTurns {
     this.pendingReplyCalls = null;
     if (record) {
       record.replied = true;
-      if (!record.running.size) this.forgetResponseCalls(record);
+      // Calls past the cap may still run; the reply is out, so forget it.
+      this.forgetResponseCalls(record);
     }
     this.responseCreatePending = true;
     const sent = this.sendRealtimeEvent(

@@ -447,28 +447,33 @@ test("each reply's calls keep their own order when replies interleave", async ()
 });
 
 test('a voice reset releases the calls waiting their turn', async () => {
-  const layer = fakeLayer(
-    'earthquakes',
-    'Earthquakes',
-    {},
-    { firstUpdate: () => new Promise(() => {}) },
+  // The call ahead ignores the reset and never settles: only the reset can
+  // release the one behind it.
+  const { runner, dataManager } = await runnerWith(
+    [quakes(), fakeLayer('satellites', 'Satellites')],
+    { placeSearch: { geocode: () => new Promise(() => {}) } },
   );
-  const { runner, dataManager } = await runnerWith([
-    layer,
-    fakeLayer('satellites', 'Satellites'),
-  ]);
-  void runner(
-    'set_layer_visibility',
-    { layerId: 'earthquakes', enabled: true },
+  let aheadSettled = false;
+  runner(
+    'analyst_query',
+    {
+      layers: ['earthquakes'],
+      scope: { kind: 'radius', name: 'Oakland', radiusKm: 10 },
+    },
     { authorityGroup: 'reply-1' },
-  );
+  ).finally(() => {
+    aheadSettled = true;
+  });
   const waiting = runner(
     'set_layer_visibility',
     { layerId: 'satellites', enabled: true },
     { authorityGroup: 'reply-1' },
   );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(aheadSettled, false, 'the call ahead has started');
   runner.resetConversation();
   const result = await within(waiting, 200);
+  assert.equal(aheadSettled, false, 'the call ahead is still running');
   assert.equal(result.cancelled, true);
   assert.equal(dataManager.isEnabled('satellites'), false);
   runner.dispose();

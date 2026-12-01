@@ -394,6 +394,14 @@ const turnComes = (before, signals) =>
       signal.addEventListener('abort', go, { once: true });
     before.then(go, go);
   });
+/** Run a caller's hook; one that throws cannot stop the call or its queue. */
+const callerHook = (hook) => {
+  try {
+    hook?.();
+  } catch {
+    /* The call runs and releases its turn regardless. */
+  }
+};
 const viewTargetCache = new WeakMap();
 
 /** Create application actions over the supplied scene and services. */
@@ -3050,6 +3058,7 @@ export function createGevActionRunner({
       // A call given up on (its turn superseded, voice ended or reset) stops
       // waiting and does not run: it would act on a map the user has moved
       // on from.
+      callerHook(callerOptions.onQueued);
       await turnComes(before, [callerOptions.signal, conversationAbort.signal]);
       if (callerOptions.signal?.aborted || epoch !== conversation || disposed) {
         releaseOrdered();
@@ -3060,7 +3069,7 @@ export function createGevActionRunner({
           error: 'This request was superseded.',
         };
       }
-      callerOptions.onTurn?.();
+      callerHook(callerOptions.onTurn);
     }
     let attempt = null;
     let releaseSerializedSibling = null;
