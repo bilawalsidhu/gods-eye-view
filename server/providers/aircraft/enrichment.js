@@ -137,6 +137,20 @@ export function adsbdbProxy(options = {}) {
   }
 
   async function load() {
+    // Missing is a first run. Present but unreadable (permissions, an I/O
+    // error) may still hold good entries, so this run never saves over it.
+    // Checked before the size: an oversized file that cannot be read is still
+    // one we cannot see into, while one that can be read is safe to replace.
+    const keepUnreadable = (err) => {
+      if (err?.code === 'ENOENT') return false;
+      console.warn('[adsbdb-proxy] cache file unreadable — not saving it');
+      return true;
+    };
+    try {
+      await fsp.access(CACHE_PATH, fsp.constants.R_OK);
+    } catch (err) {
+      if (keepUnreadable(err)) return;
+    }
     let sizeBytes = null;
     try {
       sizeBytes = (await fsp.stat(CACHE_PATH)).size;
@@ -150,12 +164,7 @@ export function adsbdbProxy(options = {}) {
       try {
         text = await fsp.readFile(CACHE_PATH, 'utf8');
       } catch (err) {
-        // Missing is a first run. Present but unreadable (permissions, an I/O
-        // error) may still hold good entries, so this run never saves over it.
-        if (err?.code !== 'ENOENT') {
-          console.warn('[adsbdb-proxy] cache file unreadable — not saving it');
-          return;
-        }
+        if (keepUnreadable(err)) return;
       }
       if (text !== null) {
         try {

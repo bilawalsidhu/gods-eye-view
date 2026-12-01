@@ -493,16 +493,38 @@ test('reloading from disk drops entries past their 24-hour TTL', async (t) => {
   assert.equal(asked.length, 0, 'the fresh entry survived the load');
 });
 
-test('a cache file over 16 MiB is skipped, not parsed', async (t) => {
-  const asked = stubUpstream(t);
-  const cachePath = await tempCachePath(t);
+/**
+ * Stand in for setInterval, so a case can see whether the proxy registered
+ * its save timer and run that save itself rather than wait 15 s for it.
+ */
+const captureSaveTimer = (t) =>
+  t.mock.method(globalThis, 'setInterval', () => ({ unref() {} }));
+
+/** A valid cache file holding one fresh entry, padded past 16 MiB. */
+async function writeOversized(cachePath) {
   const body = JSON.stringify({
     routes: [],
     aircraft: [['abc123', cached(Date.now())]],
   });
-  // Valid JSON holding a fresh entry, padded past the 16 MiB ceiling.
   const padding = ' '.repeat(16 * 1024 * 1024 + 1 - body.length + 1);
   await writeFile(cachePath, body + padding);
+}
+
+/** Make one kind of read of `cachePath` fail as a permissions error would. */
+function denyRead(t, method, cachePath) {
+  const real = fs.promises[method];
+  t.mock.method(fs.promises, method, async (file, ...rest) => {
+    if (file === cachePath)
+      throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+    return real(file, ...rest);
+  });
+}
+
+test('a readable cache file over 16 MiB is skipped, not parsed, and replaced', async (t) => {
+  const asked = stubUpstream(t);
+  const saves = captureSaveTimer(t);
+  const cachePath = await tempCachePath(t);
+  await writeOversized(cachePath);
   const warnings = t.mock.method(console, 'warn', () => {});
 
   const handler = install(adsbdbProxy({ cachePath })).get('/api/adsbdb');
@@ -510,34 +532,59 @@ test('a cache file over 16 MiB is skipped, not parsed', async (t) => {
   assert.equal(res.statusCode, 200);
   assert.equal(asked.length, 1, 'the oversized file was not read');
   assert.equal(warnings.mock.callCount(), 1);
+
+  assert.equal(saves.mock.callCount(), 1, 'the save timer is registered');
+  await saves.mock.calls[0].arguments[0](); // run one save
+  const saved = JSON.parse(await readFile(cachePath, 'utf8'));
+  assert.deepEqual(
+    saved.aircraft.map(([key]) => key),
+    ['abc123'],
+    'the oversized file was replaced by the bounded cache',
+  );
+});
+
+test('an unreadable cache file over 16 MiB is never saved over', async (t) => {
+  stubUpstream(t);
+  const saves = captureSaveTimer(t);
+  const cachePath = await tempCachePath(t);
+  await writeOversized(cachePath);
+  const sizeBefore = (await fs.promises.stat(cachePath)).size;
+  denyRead(t, 'access', cachePath);
+  const warnings = t.mock.method(console, 'warn', () => {});
+
+  const handler = install(adsbdbProxy({ cachePath })).get('/api/adsbdb');
+  for (const key of ['abc123', 'fedcba', '123456'])
+    assert.equal(
+      (await request(handler, { url: `/type/${key}` })).statusCode,
+      200,
+    );
+  assert.equal(warnings.mock.callCount(), 1, 'warned once, not per lookup');
+  assert.equal(saves.mock.callCount(), 0, 'no save timer is registered');
+  assert.equal((await fs.promises.stat(cachePath)).size, sizeBefore);
 });
 
 test('an unreadable cache file is served around, never saved over', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval'] });
   const asked = stubUpstream(t);
+  const saves = captureSaveTimer(t);
   const cachePath = await tempCachePath(t);
   const original = JSON.stringify({
     routes: [],
     aircraft: [['abc123', cached(Date.now())]],
   });
   await writeFile(cachePath, original);
-  const realRead = fs.promises.readFile;
-  t.mock.method(fs.promises, 'readFile', async (file, ...rest) => {
-    if (file === cachePath)
-      throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
-    return realRead(file, ...rest);
-  });
+  denyRead(t, 'readFile', cachePath);
   const warnings = t.mock.method(console, 'warn', () => {});
 
   const handler = install(adsbdbProxy({ cachePath })).get('/api/adsbdb');
-  const res = await request(handler, { url: '/type/fedcba' });
-  assert.equal(res.statusCode, 200, 'lookups still answer');
-  assert.equal(asked.length, 1);
-  assert.equal(warnings.mock.callCount(), 1);
-
-  t.mock.timers.tick(15_000); // when a save would run
-  for (let i = 0; i < 50; i += 1)
-    await new Promise((done) => setImmediate(done));
+  for (const key of ['fedcba', '123456', 'abcdef'])
+    assert.equal(
+      (await request(handler, { url: `/type/${key}` })).statusCode,
+      200,
+      'lookups still answer',
+    );
+  assert.equal(asked.length, 3);
+  assert.equal(warnings.mock.callCount(), 1, 'warned once, not per lookup');
+  assert.equal(saves.mock.callCount(), 0, 'no save timer is registered');
   assert.equal(
     await readFile(cachePath, 'utf8'),
     original,

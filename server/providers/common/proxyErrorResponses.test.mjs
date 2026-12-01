@@ -39,6 +39,8 @@ function fixture(name, overrides = {}, preview = false) {
     fsp: {
       readFile: async () => { throw Object.assign(new Error('cache absent'), { code: 'ENOENT' }); },
       stat: async () => { throw Object.assign(new Error('cache absent'), { code: 'ENOENT' }); },
+      access: async () => { throw Object.assign(new Error('cache absent'), { code: 'ENOENT' }); },
+      constants: { R_OK: 4 },
       mkdir: async () => {}, writeFile: async () => {},
       rename: async () => {},
     },
