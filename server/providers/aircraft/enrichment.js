@@ -1,6 +1,10 @@
 import path from 'node:path';
 import { promises as fsp } from 'node:fs';
-import { makeCostRateLimiter, clientNetworkKey } from '../common/rate-limit.js';
+import {
+  makeRateLimiter,
+  resolvePerMinuteCap,
+  clientNetworkKey,
+} from '../common/rate-limit.js';
 import { discardBody, readResponseJsonCapped } from '../common/http.js';
 
 /** Route and aircraft lookups are a few hundred bytes; 1 MiB is a hard bound. */
@@ -47,12 +51,26 @@ export function adsbdbProxy(options = {}) {
    * Flights layer's and Local ADS-B's — so a real session tops out at 600.
    * The assistant's aviation tools look up through the same source, unqueued
    * but one at a time per tool call. 720 leaves all of that untouched while
-   * still capping an enumerating caller. The global backstop is the shared
-   * cost-endpoint multiple (`makeCostRateLimiter`).
+   * still capping an enumerating caller.
+   *
+   * All clients together get three times one client's cap (2,160/minute at
+   * the default), not the twenty times the paid-API proxies allow: adsbdb is
+   * a free community API, and the cache answers repeat keys without it.
    */
+  const ADSBDB_WINDOW_MS = 60_000;
+  const ADSBDB_GLOBAL_MULTIPLE = 3;
+  const perClientMax = resolvePerMinuteCap(
+    process.env.GEV_RATELIMIT_ADSBDB_PER_MIN,
+    720,
+  );
   const allow =
-    makeCostRateLimiter(process.env.GEV_RATELIMIT_ADSBDB_PER_MIN, 720) ||
-    (() => true);
+    perClientMax > 0
+      ? makeRateLimiter({
+          windowMs: ADSBDB_WINDOW_MS,
+          max: perClientMax,
+          globalMax: perClientMax * ADSBDB_GLOBAL_MULTIPLE,
+        })
+      : () => true;
   // Maps, not plain objects: `size` is O(1), so the ceiling can be enforced on
   // every write, and iteration is true insertion order (an all-digit callsign
   // like "1234" would sort ahead of everything else as an object key).

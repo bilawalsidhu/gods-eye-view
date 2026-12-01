@@ -277,3 +277,32 @@ test('IPv6 addresses in one /64 share one budget', async (t) => {
   });
   assert.equal(neighbour.statusCode, 200, 'another /64 keeps its own budget');
 });
+
+test('all clients together get three times one client cap', async (t) => {
+  const asked = stubUpstream(t);
+  withCap(t, 5);
+  const handler = install(adsbdbProxy({ cachePath: scratchCachePath() })).get(
+    '/api/adsbdb',
+  );
+
+  // Five clients each ask for their whole budget of five: 25 requests, but
+  // only 3 × 5 = 15 may pass between them.
+  let served = 0;
+  let i = 0;
+  for (let client = 1; client <= 5; client += 1)
+    for (let n = 0; n < 5; n += 1) {
+      const res = await request(handler, {
+        url: `/type/${hex((i += 1))}`,
+        remoteAddress: `10.0.0.${client}`,
+      });
+      if (res.statusCode === 200) served += 1;
+    }
+  assert.equal(served, 15, 'the overall cap is 3x the per-client cap');
+  assert.equal(asked.length, 15, 'refused requests never reach upstream');
+
+  const fresh = await request(handler, {
+    url: '/type/ffffff',
+    remoteAddress: '10.0.0.99',
+  });
+  assert.equal(fresh.statusCode, 429, 'a new client waits for the window too');
+});
