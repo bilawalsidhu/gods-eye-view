@@ -1030,8 +1030,8 @@ test('a real tool followup waits for a reset still pending in the previous respo
     args: {},
   });
   complete(controller, 'reset-response');
-  // The reply waits for every call of its response: none while the reset
-  // still runs, although the lookup has answered.
+  // The response's one reply waits for all its calls: none goes out while the
+  // reset still runs, although the lookup has answered.
   assert.equal(
     sent.filter((event) => event.type === 'response.create').length,
     0,
@@ -1042,15 +1042,19 @@ test('a real tool followup waits for a reset still pending in the previous respo
     ).ok,
     true,
   );
-  // A response that starts meanwhile (a new request's) still waits for it.
+  finishReset({ ok: true, action: 'zoom_to_globe' });
+  await reset;
+  // Exactly one reply once the reset has settled and the response completed.
+  assert.equal(
+    sent.filter((event) => event.type === 'response.create').length,
+    1,
+  );
+  // The follow-up it asks for rotates on the settled reset.
   begin(controller, 'followup');
-  const rotation = invoke(controller, {
+  await invoke(controller, {
     responseId: 'followup',
     callId: 'waiting-rotation',
   });
-  assert.deepEqual(calls, ['zoom_to_globe', 'get_current_view_state']);
-  finishReset({ ok: true, action: 'zoom_to_globe' });
-  await Promise.all([reset, rotation]);
   assert.deepEqual(calls, [
     'zoom_to_globe',
     'get_current_view_state',

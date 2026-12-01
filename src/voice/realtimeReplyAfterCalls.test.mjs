@@ -23,28 +23,30 @@ function harness(runner) {
   controller.recordUsage = () => {};
   controller.captureViewportScreenshot = async () => null;
   controller.cancelRadioHandoff = () => {};
-  controller.updateResponseState({
-    type: 'response.created',
-    response: { id: 'response-1' },
-  });
-  const call = (name) =>
+  const begin = (id = 'response-1') =>
+    controller.updateResponseState({
+      type: 'response.created',
+      response: { id },
+    });
+  begin();
+  const call = (name, id = 'response-1') =>
     controller.handleRealtimeEvent({
       data: JSON.stringify({
         type: 'response.function_call_arguments.done',
-        response_id: 'response-1',
-        item_id: `item-${name}`,
-        call_id: `call-${name}`,
+        response_id: id,
+        item_id: `item-${id}-${name}`,
+        call_id: `call-${id}-${name}`,
         name,
         arguments: '{}',
       }),
     });
-  const done = () =>
+  const done = (id = 'response-1') =>
     controller.updateResponseState({
       type: 'response.done',
-      response: { id: 'response-1', status: 'completed' },
+      response: { id, status: 'completed' },
     });
   const replies = () => sent.filter((e) => e.type === 'response.create');
-  return { sent, call, done, replies };
+  return { controller, sent, begin, call, done, replies };
 }
 
 test('one reply answers all the calls of a response, once the last has finished', async () => {
@@ -81,4 +83,61 @@ test('a reply for several calls is told about the one that failed, though a late
     replies()[0].response.instructions,
     responseInstructionForToolResult(failed),
   );
+});
+
+test('a reply stops waiting for a call that never answers once the turn cap passes', async () => {
+  const { controller, call, done, replies } = harness(async (name) =>
+    name === 'set_layer_visibility'
+      ? new Promise(() => {})
+      : { ok: true, action: name },
+  );
+  controller._turns.callTurnMs = 30;
+  void call('set_layer_visibility');
+  await call('control_time');
+  done();
+  assert.equal(replies().length, 0, 'the reply waits within the cap');
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(replies().length, 1);
+});
+
+test('one reply when a call is still finishing after the others have answered', async () => {
+  let finishShot;
+  const shot = new Promise((resolve) => {
+    finishShot = resolve;
+  });
+  const failed = { ok: false, action: 'set_layer_visibility', error: 'No.' };
+  const { controller, call, done, replies } = harness(async (name) =>
+    name === 'set_layer_visibility' ? failed : { ok: true, action: name },
+  );
+  // The first call's handler is still busy after its result is out.
+  controller.sendVisualContextIfUseful = (result) =>
+    result.action === 'set_layer_visibility' ? shot : undefined;
+  const first = call('set_layer_visibility');
+  await call('control_time');
+  done();
+  assert.equal(replies().length, 0, 'no reply while a handler still runs');
+  finishShot();
+  await first;
+  assert.equal(replies().length, 1);
+  assert.equal(
+    replies()[0].response.instructions,
+    responseInstructionForToolResult(failed),
+  );
+  // Later events flush nothing more for that response.
+  done();
+  assert.equal(replies().length, 1);
+});
+
+test("a reply waits only for its own response's calls", async () => {
+  const { begin, call, done, replies } = harness(async (name) =>
+    name === 'set_layer_visibility'
+      ? new Promise(() => {})
+      : { ok: true, action: name },
+  );
+  void call('set_layer_visibility');
+  done();
+  begin('response-2');
+  await call('control_time', 'response-2');
+  done('response-2');
+  assert.equal(replies().length, 1);
 });
