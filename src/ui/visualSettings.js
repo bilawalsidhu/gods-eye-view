@@ -21,6 +21,7 @@ import {
 import { styleParameterRows, withParameterValue } from './styleParameters.js';
 import {
   BLOOM_SCALE_VERSION,
+  BLOOM_INTENSITY_ON_DEFAULT,
   clampBloomIntensity,
   decodeBloomIntensity,
 } from '../bloom.js';
@@ -1150,6 +1151,9 @@ export class VisualSettings {
       this._setBloomIntensity(
         Math.round(Math.max(0, Math.min(200, intensityPct))),
       );
+    } else if (enabled === true && this.bloomIntensityPct === 0) {
+      // Turned on with no strength while it has none: a strength that shows.
+      this._setBloomIntensity(BLOOM_INTENSITY_ON_DEFAULT);
     }
     if (enabled !== undefined) this._setBloomEnabled(enabled);
     return {

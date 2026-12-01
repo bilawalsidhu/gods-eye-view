@@ -118,6 +118,7 @@
       "node": "./server/providers/places.js"
     },
     "./sources/places": "./src/data/placeProviderPayloads.js",
+    "./sources/nominatim-outlines": "./src/sources/nominatimOutlines.js",
     "./server/providers/space": {
       "node": "./server/providers/space.js"
     },
