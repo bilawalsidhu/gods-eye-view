@@ -2,7 +2,11 @@
 
 let pending = null;
 
-export function loadToolCatalog() {
+/**
+ * @param {{viewBounds?: () => string|null}} [options] The current view's box,
+ *   which place names are looked up near (see src/tools/places.js).
+ */
+export function loadToolCatalog({ viewBounds } = {}) {
   pending ??= Promise.all([
     import('../tools/index.js'),
     import('../tools/services.js'),
@@ -17,6 +21,7 @@ export function loadToolCatalog() {
           services: createToolServices({
             fetchImpl: (...args) => globalThis.fetch(...args),
             appUrl: new URL(globalThis.document.baseURI).origin,
+            viewBounds,
           }),
         }),
         'voice',
