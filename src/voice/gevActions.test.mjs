@@ -11185,6 +11185,11 @@ test('voice Cockpit entry on a named aircraft tracks it, enters and names it', a
     layerId: 'flights',
     icao24: 'far1',
     callsign: 'FAR1',
+    // How it is flying, as loaded (none of these fields here).
+    altitudeM: null,
+    verticalRateMps: null,
+    speedMps: null,
+    onGround: false,
   });
 });
 
@@ -11239,6 +11244,11 @@ test('several partial matches are listed, not chosen; one is ridden and named as
     icao24: 'a3',
     callsign: 'UAL9',
     partialMatch: true,
+    // How it is flying, as loaded (none of these fields here).
+    altitudeM: null,
+    verticalRateMps: null,
+    speedMps: null,
+    onGround: false,
   });
 });
 
@@ -11386,4 +11396,64 @@ test('an annotation whose places are only far away names the call that places th
   });
   assert.equal(placed.ok, true);
   assert.equal(placed.next, undefined);
+});
+
+test('a Cockpit entry says how the ridden aircraft is flying, and an empty next says what happened', async () => {
+  const record = {
+    icao24: 'a1b2c3',
+    callsign: 'N365NB',
+    lat: 30.2,
+    lon: -97.7,
+    altitudeM: 304.8,
+    verticalRateMps: -3.6,
+    speedMps: 61.2,
+    onGround: false,
+  };
+  const runner = militaryEntryRunner(
+    {
+      layers: new Map([
+        ['flights', { module: { getAnalystRecords: () => [record] } }],
+        ['military', { module: {} }],
+      ]),
+      isEnabled: (layerId) => layerId === 'flights',
+      getAll: () => [],
+    },
+    (action) =>
+      action === 'enter'
+        ? { ok: true, action: 'control_cockpit', state: { active: true } }
+        : {
+            ok: false,
+            action: 'control_cockpit',
+            error: 'No further context target was available',
+            state: { active: true },
+          },
+  );
+  const entered = await runner('control_cockpit', { action: 'enter' });
+  assert.equal(entered.ok, true, entered.error);
+  // militaryEntryRunner tracks flights/civil; a record of that id is ridden.
+  record.icao24 = 'civil';
+  const riding = (await runner('control_cockpit', { action: 'enter' })).riding;
+  assert.deepEqual(riding, {
+    icao24: 'civil',
+    callsign: 'N365NB',
+    layerId: 'flights',
+    altitudeM: 305,
+    verticalRateMps: -4,
+    speedMps: 61,
+    onGround: false,
+  });
+  const next = await runner('control_cockpit', {
+    action: 'next',
+    aircraftClass: 'landing',
+  });
+  assert.equal(next.ok, false);
+  assert.match(
+    next.error,
+    /^No other "landing" aircraft is loaded among the Cockpit's nearby contacts/,
+  );
+  assert.match(next.error, /not a phase of flight/);
+  assert.match(
+    next.error,
+    /analyst_query finds loaded aircraft by verticalRateMps/,
+  );
 });

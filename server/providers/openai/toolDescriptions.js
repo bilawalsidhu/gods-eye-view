@@ -172,6 +172,11 @@ export const ACTION_DESCRIPTIONS = {
           description: 'true = turn targetLayer on if off.',
           $position: 1,
         },
+        aircraft: {
+          description:
+            'icao24 or callsign to ride; analyst_query finds one by verticalRateMps, altitudeM or onGround.',
+          $position: 1,
+        },
       },
     },
   },

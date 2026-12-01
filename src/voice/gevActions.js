@@ -2035,12 +2035,33 @@ export function createGevActionRunner({
         };
       }
       if (cockpitResult?.ok === true) {
-        const riding = ridden;
+        // The aircraft ridden, with its altitude, climb, speed and whether
+        // it is on the ground, so its phase of flight is known.
+        const flown =
+          action === 'enter' ? riddenAircraft(dataManager, styleManager) : null;
+        const riding = ridden || flown ? { ...flown, ...ridden } : null;
         ridden = null;
         return {
           ...cockpitResult,
           ...(riding ? { riding } : {}),
           ...(aircraftIgnored || {}),
+        };
+      }
+      if (
+        (action === 'next' || action === 'previous') &&
+        /no further context target/i.test(String(cockpitResult?.error || ''))
+      ) {
+        const asked = String(aircraftClass || '')
+          .replace(/["\\]/g, '')
+          .slice(0, 40);
+        cockpitResult = {
+          ...cockpitResult,
+          error:
+            `No other ${asked ? `"${asked}" ` : ''}aircraft${targetLayer ? ` on ${layerName(targetLayer)}` : ''} is loaded among the Cockpit's nearby contacts, so the Cockpit stayed on the same aircraft.` +
+            (asked
+              ? ' aircraftClass matches aircraft types (helicopter, airliner), not a phase of flight.'
+              : '') +
+            ' analyst_query finds loaded aircraft by verticalRateMps, altitudeM or onGround, and control_cockpit enter with aircraft rides one.',
         };
       }
       // Its own error stays; a refusal or a fault adds nothing to it.
@@ -3014,6 +3035,36 @@ const OUTSIDE_VIEW_NEAREST = 3;
 const COCKPIT_AIRCRAFT_LAYERS = Object.freeze(['flights', 'military']);
 /** Aircraft a Cockpit entry with nothing tracked lists. */
 const COCKPIT_CANDIDATES = 5;
+
+/**
+ * The aircraft the Cockpit tracks, compact: its layer, identity, altitude,
+ * vertical rate, speed and whether it is on the ground. Null when it is not
+ * among its layer's loaded records.
+ */
+function riddenAircraft(dataManager, styleManager) {
+  try {
+    const target = styleManager?.getAircraftTrackingTarget?.() || null;
+    if (!target || !COCKPIT_AIRCRAFT_LAYERS.includes(target.layerId))
+      return null;
+    const records =
+      dataManager.layers
+        ?.get?.(target.layerId)
+        ?.module?.getAnalystRecords?.() || [];
+    const id = String(target.id).toLowerCase();
+    const record = records.find(
+      (row) => String(row?.icao24 || '').toLowerCase() === id,
+    );
+    if (!record) return null;
+    const { distanceKm: _distance, ...aircraft } = compactAircraft(
+      record,
+      target.layerId,
+      null,
+    );
+    return aircraft;
+  } catch {
+    return null;
+  }
+}
 
 function selectedCockpitTarget(dataManager) {
   const selected = getSelectedEntityContext({ dataManager });
