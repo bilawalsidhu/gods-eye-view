@@ -164,27 +164,30 @@ export function responseInstructionForToolResult(result) {
     return `${NOT_COMPLETED} The tool needs a choice: its clarification question and candidates say between what. ${EXTERNAL_TEXT}`;
   }
   if (result?.action === 'control_radio' && result.radioPlaybackSuppressed) {
-    if (result.audioState === 'paused') {
-      return 'Briefly confirm the completed Radio action, then say that Radio remains paused as requested. Do not say the request was cancelled or that Radio is playing.';
-    }
-    if (result.enabled === false) {
-      return 'Briefly confirm the completed Radio action, then say that Radio remains disabled as requested. Do not say the request was cancelled or that Radio is playing.';
-    }
-    return 'Briefly confirm the completed Radio action, then say that Radio remains stopped as requested. Do not say the request was cancelled or that Radio is playing.';
+    const state =
+      result.audioState === 'paused'
+        ? 'paused'
+        : result.enabled === false
+          ? 'disabled'
+          : 'stopped';
+    return `This Radio action completed, and Radio remains ${state} as requested: it is not playing, and the request was not cancelled. ${REQUEST_PROGRESS}`;
   }
   if (result?.action === 'control_radio' && result.radioPlaybackRequested) {
-    return 'Briefly confirm any other completed GEV actions, then say “Turning on the radio.” Do not claim Radio is already playing.';
+    return `Radio playback is prepared and starts once this reply ends ("Turning on the radio."); it is not playing yet. ${REQUEST_PROGRESS}`;
   }
   if (result?.schedule === 'silent') {
-    return 'That was a lookup. Continue the request: call the next tool if one is needed, otherwise answer only what was asked, briefly. Do not read the state back.';
+    return `That was a lookup; its result is the state it read. ${REQUEST_PROGRESS} ${APP_GUIDANCE}`;
   }
   if (result?.action === 'get_entity_context') {
     return [
-      'Answer what the user asked from the returned context: the selection first, otherwise the most relevant in-view entities, otherwise nearbyPlaces, place labels, streetLabels, knownLandmarks and the viewport image.',
+      'The returned context holds the selection (selected), the in-view entities, nearbyPlaces, place labels, streetLabels, knownLandmarks and the viewport image.',
       typeof result.identityLine === 'string' && result.identityLine
-        ? 'If they asked what the aircraft is, speak its identityLine and add nothing; for any other question (altitude, speed, registration), answer from selected.properties.'
-        : 'Be concise: useful names, place, layer and one or two notable properties.',
-    ].join(' ');
+        ? "identityLine is the selected aircraft's identity as the app words it (callsign, operator, type, route); selected.properties holds its other fields (altitude, speed, registration)."
+        : null,
+      EXTERNAL_TEXT,
+    ]
+      .filter(Boolean)
+      .join(' ');
   }
   if (isGlobeViewRefusal(result)) {
     // A refusal is not a completed action. Keep tool text out of instructions.
@@ -195,9 +198,10 @@ export function responseInstructionForToolResult(result) {
     return 'The globe did not rotate: globe rotation is not available from this view, and no tools are available in this reply.';
   }
   if (result?.action === 'adjust_camera_zoom') {
+    // The direction is the app's own enum; the error text stays in the result.
     return result.ok
-      ? `Confirm once that the camera zoomed ${result.direction}. Do not claim any other change.`
-      : `Tell the user the camera did not move and briefly state this error: ${result.error || 'unknown camera error'}.`;
+      ? `The camera zoomed ${result.direction === 'out' ? 'out' : 'in'}; nothing else changed. ${REQUEST_PROGRESS}`
+      : `${NOT_COMPLETED} The camera did not move; its error states why. ${EXTERNAL_TEXT}`;
   }
   if (result?.action === 'annotate_map') {
     // SECURITY: never interpolate result text (place names) into this
@@ -225,7 +229,7 @@ export function responseInstructionForToolResult(result) {
     return FAILED_ERROR;
   }
   if (result?.action === 'clear_annotations') {
-    return 'The map annotations are cleared. Continue naturally; do not announce the clear.';
+    return `The map annotations are cleared. ${REQUEST_PROGRESS}`;
   }
   if (typeof result?.say === 'string' && result.say) {
     return `The say line states this turn's results as the app worded them, including lower bounds, partial answers and stale, degraded or unavailable feed states. ${REQUEST_PROGRESS} ${APP_GUIDANCE}`;
@@ -235,7 +239,7 @@ export function responseInstructionForToolResult(result) {
     result.action === 'set_context_mode' &&
     result.contactsWindow
   ) {
-    return 'Contacts activation and its window count do not fulfill a requested list or ranking. Continue any unfinished request with analyst_query: around the active subject use radius with the actual requested km and omit center; preserve explicit view, place, pointer and explicit center scopes. Use the returned items, never invent aircraft, counts or qualifications. Otherwise briefly confirm the completed action from its result.';
+    return `Contacts is on: contactsWindow counts the aircraft within its radiusKm of the active subject, with no list or ranking. analyst_query with scope {kind:"radius", km} and no center lists, ranks and filters around that subject at any km; view, place, pointer and center scopes keep their own centre. Its items are the aircraft it found. ${REQUEST_PROGRESS}`;
   }
   if (result?.action === 'move_camera' && result.motion === 'stop') {
     const stopped = result.wasMoving
