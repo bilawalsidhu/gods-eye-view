@@ -391,6 +391,45 @@ test('a shorter 429 arriving later does not shorten the cooldown', async (t) => 
   assert.equal(pending.size, 2, 'no third call reached OpenSky');
 });
 
+test('concurrent misses for one icao24 make one upstream call, charged once', async (t) => {
+  environment(t, NO_CREDENTIALS);
+  let upstreamCalls = 0;
+  /** @type {Array<(response: Response) => void>} */
+  const waiting = [];
+  stubFetch(t, (url) => {
+    upstreamCalls += 1;
+    if (String(url).includes('icao24=78b000'))
+      return new Promise((resolve) => waiting.push(resolve));
+    return Promise.resolve(trackOk());
+  });
+  const track = install(trackBackfillProxies()).get('/api/flights/track');
+
+  const together = Array.from({ length: 5 }, () =>
+    request(track, { url: '/?icao24=78b000' }),
+  );
+  for (let turn = 0; turn < 20; turn += 1)
+    await new Promise((r) => setImmediate(r));
+  // Answer every call that was made, so a regression fails rather than hangs.
+  for (const resolve of waiting) resolve(trackOk());
+  for (const response of await Promise.all(together)) {
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.body, { path: [] });
+  }
+  assert.equal(upstreamCalls, 1, 'five requests, one call to OpenSky');
+
+  // The four that joined spent nothing, so 29 live lookups remain.
+  for (let i = 1; i < 30; i += 1) {
+    const live = await request(track, {
+      url: `/?icao24=${(0x78b000 + i).toString(16)}`,
+    });
+    assert.equal(live.statusCode, 200, `live lookup ${i + 1} of 30`);
+  }
+  assert.equal(
+    (await request(track, { url: '/?icao24=78bfff' })).statusCode,
+    429,
+  );
+});
+
 test('a malformed icao24 is still rejected before any upstream call', async (t) => {
   environment(t, NO_CREDENTIALS);
   let upstreamCalls = 0;

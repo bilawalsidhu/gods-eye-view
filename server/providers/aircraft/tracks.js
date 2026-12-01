@@ -1,5 +1,9 @@
 import { getOpenSkyToken, openSkyRateLimitCooldownMs } from './opensky.js';
-import { discardBody, readCappedResponseText } from '../common/http.js';
+import {
+  coalesceProxyRequest,
+  discardBody,
+  readCappedResponseText,
+} from '../common/http.js';
 import { makeRateLimiter, clientNetworkKey } from '../common/rate-limit.js';
 /**
  * Vite plugin: aircraft track-history backfill proxies (PRD WS-F F1/F2).
@@ -7,7 +11,8 @@ import { makeRateLimiter, clientNetworkKey } from '../common/rate-limit.js';
  * /api/flights/track?icao24=<hex6> — OpenSky GET /tracks/all (experimental;
  *   4 credits per call from the `/tracks/*` bucket, which OpenSky keeps
  *   separate from the `/states/*` one `/api/flights` spends). OAuth via the
- *   shared coalesced token. 60s per-icao cache; 404/429 forwarded so the
+ *   shared coalesced token. 60s per-icao cache, and concurrent misses for one
+ *   icao24 share one upstream call; 404/429 forwarded so the
  *   client can fall back to its accumulated trail silently. It has its own
  *   per-client limiter (an IPv6 /64 is one client), and a 429 from /tracks starts a cooldown for that
  *   bucket — the per-icao cache bounds memory, not spend, since a different
@@ -69,6 +74,12 @@ export function trackBackfillProxies() {
   };
   /** @type {Map<string, {at:number,status:number,body:string}>} */
   const cache = new Map();
+  /**
+   * Upstream calls on their way, by cache key: concurrent misses for one
+   * `icao24` share a single call instead of each spending credits.
+   * @type {Map<string, Promise<{rateLimited:true}|{status:number,body:string}>>}
+   */
+  const inFlight = new Map();
 
   /** Shared refusal shape, matching the other rate-limited proxies. */
   function refuse(res, retryAfterSeconds) {
@@ -96,7 +107,8 @@ export function trackBackfillProxies() {
    *   is not called, though a track fetched in the last 15 minutes may still
    *   be served (it costs nothing further); an upstream 429 arms it.
    * @param {() => boolean} [options.admit] Asked once, immediately before an
-   *   upstream call; false refuses the request with a 429.
+   *   upstream call is started (not when the request joins one already in
+   *   flight for its key); false refuses the request with a 429.
    */
   async function proxyJson(
     res,
@@ -130,21 +142,41 @@ export function trackBackfillProxies() {
       refuse(res, blockedMs / 1000);
       return;
     }
-    if (admit && !admit()) {
+    // A miss that joins a call already on its way for this key spends no
+    // credits, so only the request that starts the call is charged.
+    if (!inFlight.has(key) && admit && !admit()) {
       refuse(res, TRACK_RATE_WINDOW_MS / 1000);
       return;
     }
+    const { promise } = coalesceProxyRequest(inFlight, key, () =>
+      fetchTrack(key, upstreamUrl, headers, governor),
+    );
+    const result = await promise;
+    if (result.rateLimited) {
+      refuse(res, governor.remainingMs() / 1000);
+      return;
+    }
+    res.statusCode = result.status;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(result.body);
+  }
+
+  /**
+   * One upstream call for `key`, shared by every request that misses on it
+   * while it runs. A 429 arms the governor and is not cached: the cooldown
+   * now answers for every key, with the time left, and a cached 429 would be
+   * replayed for the key without one.
+   */
+  async function fetchTrack(key, upstreamUrl, headers, governor) {
     const upstream = await fetch(upstreamUrl, {
       headers: await headers(),
       signal: AbortSignal.timeout(12000),
     });
     if (upstream.status === 429 && governor) {
-      // The cooldown now answers for every key, with the time left; caching
-      // this 429 would replay it for the key without one.
       governor.arm(upstream);
       await discardBody(upstream);
-      refuse(res, governor.remainingMs() / 1000);
-      return;
+      return { rateLimited: true };
     }
     const { tooLarge, text } = await readCappedResponseText(
       upstream,
@@ -164,10 +196,7 @@ export function trackBackfillProxies() {
     // Cache the 502 like any upstream error: /tracks/all costs OpenSky
     // credits, so a retry inside the window must not re-download the body.
     cachePut(key, { at: Date.now(), status, body });
-    res.statusCode = status;
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store');
-    res.end(body);
+    return { status, body };
   }
 
   function install(middlewares) {
