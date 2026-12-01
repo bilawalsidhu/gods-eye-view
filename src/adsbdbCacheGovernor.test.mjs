@@ -16,6 +16,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { adsbdbProxy } from '../server/providers/aircraft/enrichment.js';
 
 /** Collect a plugin's routes into a path → handler map. */
@@ -309,4 +310,103 @@ test('all clients together get three times one client cap', async (t) => {
     remoteAddress: '10.0.0.99',
   });
   assert.equal(fresh.statusCode, 429, 'a new client waits for the window too');
+});
+
+/** A fresh cache path in its own temp dir, removed when the test ends. */
+async function tempCachePath(t) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'gev-adsbdb-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return path.join(dir, 'adsbdb.json');
+}
+
+/**
+ * Run the proxy's 15-second save once (setInterval must be mocked) and wait
+ * for the file it writes to parse.
+ */
+async function saveToDisk(t, cachePath) {
+  t.mock.timers.tick(15_000);
+  for (let i = 0; i < 2000; i += 1) {
+    try {
+      return JSON.parse(await readFile(cachePath, 'utf8'));
+    } catch {
+      await new Promise((done) => setImmediate(done));
+    }
+  }
+  throw new Error('the cache was never saved');
+}
+
+const cached = (at) => ({
+  at,
+  data: { typeCode: 'B738', typeName: 'Boeing 737-800', registration: null },
+});
+
+test('save and reload keeps eviction order, numeric-looking hex keys included', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const asked = stubUpstream(t);
+  const cachePath = await tempCachePath(t);
+
+  const before = install(adsbdbProxy({ cachePath, cacheMaxEntries: 2 })).get(
+    '/api/adsbdb',
+  );
+  await request(before, { url: '/type/abcdef' }); // older
+  await request(before, { url: '/type/123456' }); // newer, but integer-like
+  assert.equal(asked.length, 2);
+  await saveToDisk(t, cachePath);
+
+  const after = install(adsbdbProxy({ cachePath, cacheMaxEntries: 2 })).get(
+    '/api/adsbdb',
+  );
+  await request(after, { url: '/type/fedcba' }); // pushes out the oldest
+  assert.equal(asked.length, 3);
+  await request(after, { url: '/type/123456' });
+  assert.equal(asked.length, 3, 'the newer key survived the reload');
+  await request(after, { url: '/type/abcdef' });
+  assert.equal(asked.length, 4, 'the older key was the one evicted');
+});
+
+test('an object-format cache file is ordered by write time on load', async (t) => {
+  const asked = stubUpstream(t);
+  const cachePath = await tempCachePath(t);
+  const now = Date.now();
+  // JSON.stringify puts the integer-like key first, ahead of the older one.
+  await writeFile(
+    cachePath,
+    JSON.stringify({
+      routes: {},
+      aircraft: { abcdef: cached(now - 2000), 123456: cached(now - 1000) },
+    }),
+  );
+
+  const handler = install(adsbdbProxy({ cachePath, cacheMaxEntries: 2 })).get(
+    '/api/adsbdb',
+  );
+  await request(handler, { url: '/type/fedcba' });
+  assert.equal(asked.length, 1);
+  const kept = await request(handler, { url: '/type/123456' });
+  assert.equal(kept.body.typeCode, 'B738');
+  assert.equal(asked.length, 1, 'the newer entry is still cached');
+  await request(handler, { url: '/type/abcdef' });
+  assert.equal(asked.length, 2, 'the older entry was evicted first');
+});
+
+test('a rewritten key moves to the newest position', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const asked = stubUpstream(t);
+  const handler = install(
+    adsbdbProxy({ cachePath: scratchCachePath(), cacheMaxEntries: 2 }),
+  ).get('/api/adsbdb');
+
+  await request(handler, { url: '/type/aaaaaa' });
+  t.mock.timers.tick(23 * 3600_000);
+  await request(handler, { url: '/type/bbbbbb' });
+  t.mock.timers.tick(3600_000 + 1); // aaaaaa is now past its 24 h TTL
+  await request(handler, { url: '/type/aaaaaa' }); // rewritten
+  assert.equal(asked.length, 3);
+
+  await request(handler, { url: '/type/cccccc' }); // pushes out the oldest
+  assert.equal(asked.length, 4);
+  await request(handler, { url: '/type/aaaaaa' });
+  assert.equal(asked.length, 4, 'the rewritten key is the newest, so kept');
+  await request(handler, { url: '/type/bbbbbb' });
+  assert.equal(asked.length, 5, 'the untouched key became the oldest');
 });

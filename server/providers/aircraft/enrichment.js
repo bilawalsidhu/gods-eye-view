@@ -79,13 +79,27 @@ export function adsbdbProxy(options = {}) {
   let loaded = false;
   const inflight = new Map();
 
-  /** Rehydrate one store, dropping entries that expired while we were down. */
+  /**
+   * Rehydrate one store, dropping entries that expired while we were down.
+   * The file holds each store as `[key, entry]` pairs, oldest write first. A
+   * file from before that held a plain object, whose integer-like keys (an
+   * all-digit hex such as `123456`) JSON puts first whatever their age, so
+   * its order is rebuilt from each entry's write time instead.
+   */
   function toStore(raw) {
+    const rows = Array.isArray(raw)
+      ? raw
+      : Object.entries(raw ?? {}).sort(
+          ([, a], [, b]) => Number(a?.at) - Number(b?.at),
+        );
     const store = new Map();
     const now = Date.now();
-    for (const [key, entry] of Object.entries(raw ?? {})) {
+    for (const row of rows) {
+      if (!Array.isArray(row) || typeof row[0] !== 'string') continue;
+      const [key, entry] = row;
       const at = Number(entry?.at);
       if (!Number.isFinite(at) || now - at >= TTL_MS) continue;
+      store.delete(key); // a repeated key keeps its last position
       store.set(key, entry);
     }
     prune(store);
@@ -139,8 +153,10 @@ export function adsbdbProxy(options = {}) {
         await fsp.writeFile(
           CACHE_PATH,
           JSON.stringify({
-            routes: Object.fromEntries(cache.routes),
-            aircraft: Object.fromEntries(cache.aircraft),
+            // Ordered pairs, not objects: an object would put integer-like
+            // keys first and lose the least-recently-written order.
+            routes: [...cache.routes],
+            aircraft: [...cache.aircraft],
           }),
           'utf8',
         );
