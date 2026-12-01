@@ -13,6 +13,7 @@ import {
   cityCaption,
   closeUpPlace,
   closeUpZoom,
+  setCardImagery,
   tileBlock,
 } from './mapTiles.js';
 import {
@@ -526,4 +527,50 @@ test('a map used without the prop is shown and follows its item as before', asyn
   await settle();
   assert.equal(asked.length, 2);
   assert.notDeepEqual(asked[1].tiles, asked[0].tiles);
+});
+
+test('a hazard card draws the imagery the map sources name', async (t) => {
+  useSource(t);
+  const template = 'https://imagery.example/{z}/{y}/{x}';
+  t.after(
+    setCardImagery({
+      tiles: template,
+      credit: 'Example imagery',
+      creditFull: 'Example imagery, in full',
+    }),
+  );
+  const props = {
+    lat: 60.4,
+    lon: -147.9,
+    active: true,
+    card: { layerId: 'earthquakes', kind: 'earthquake' },
+  };
+  const all = mount(t, props);
+  await settle();
+  const srcs = all('img').map((tile) => tile.src);
+  assert.deepEqual(
+    srcs,
+    tileBlock(props.lat, props.lon, closeUpZoom(props.card), template).map(
+      ({ src }) => src,
+    ),
+  );
+  const [credit] = all('.close-up-map__top .map-credit');
+  assert.equal(credit.textContent, 'Example imagery');
+  assert.equal(credit.title, 'Example imagery, in full');
+});
+
+test('a hazard card uses the vector map when the map sources name no imagery', async (t) => {
+  useSource(t);
+  t.after(setCardImagery(null));
+  const all = mount(t, {
+    lat: 60.4,
+    lon: -147.9,
+    active: true,
+    card: { layerId: 'earthquakes', kind: 'earthquake' },
+  });
+  await settle();
+  assert.equal(all('img').length, 0, 'no imagery tiles');
+  assert.equal(all('canvas').length, 1, 'the vector card map');
+  const [credit] = all('.close-up-map__top .map-credit');
+  assert.equal(credit.textContent, OPENFREEMAP_CARD_CREDIT);
 });
