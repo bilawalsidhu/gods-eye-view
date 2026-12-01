@@ -1215,7 +1215,7 @@ async function main() {
         JSON.stringify(nearbyOpened),
       );
       await page.waitForFunction(() => ['flights', 'military'].every((id) =>
-        document.querySelector(`.view-context .nearby-lists__layer[data-layer="${id}"] .nearby-lists__count`),
+        document.querySelector(`.view-context .layer-card[data-layer="${id}"] .view-context__block-head strong`),
       ), { timeout: 15000 });
       const panelVsSpoken = await evalPage(async () => {
         const { useEntityCardStore } = await import(`${window.__gevQaSourceBase}/ui/stores/entityCard.js`);
@@ -1224,7 +1224,7 @@ async function main() {
         const center = store.view?.center;
         const km = contextRadiusKm.value;
         const counts = ['flights', 'military'].map((id) => Number(
-          document.querySelector(`.view-context .nearby-lists__layer[data-layer="${id}"] .nearby-lists__count`)
+          document.querySelector(`.view-context .layer-card[data-layer="${id}"] .view-context__block-head strong`)
             ?.textContent.replace(/[^0-9]/g, ''),
         ));
         const spoken = await window.__gevVoiceCommands.runner('analyst_query', {
