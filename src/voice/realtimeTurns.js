@@ -72,6 +72,8 @@ export class RealtimeTurns {
     this.pendingResponseInstructions = null;
     // Each response's calls still running and what its one reply says.
     this.responseCalls = new Map();
+    // Counts globe resets passed over, to tell which a waiter saw pass.
+    this.resetPassOvers = 0;
     // Bumped by reset(): a call of an earlier session queues no reply.
     this.responseCallsEpoch = 0;
     // The response whose reply waits in pendingResponseInstructions.
@@ -409,6 +411,19 @@ export class RealtimeTurns {
     }
 
     const toolResponseId = payload.response_id || payload.response?.id || null;
+    // One call id, one record and one output: the first event for a call
+    // claims it here, before it is counted or timed, and a repeated event for
+    // a call already claimed (arguments.done, then output_item.done) stops.
+    this.pruneProcessedCalls();
+    if (
+      calls.every((call) =>
+        callDedupeKeys(call).some((key) => this.processedCalls.has(key)),
+      )
+    )
+      return;
+    for (const call of calls)
+      for (const key of callDedupeKeys(call))
+        this.processedCalls.set(key, performance.now());
     // Counted until its handler is done, so the response's one reply goes out
     // after the last of its calls, or once the calls left are stuck.
     const responseCalls = this.trackResponseCalls(toolResponseId);
@@ -423,18 +438,15 @@ export class RealtimeTurns {
       // Other tool responses keep their existing concurrency.
       let heldForAdmission = false;
       while (toolResponseId && this.globeAdmissionGates.has(toolResponseId)) {
-        // Drop claimed duplicates before every wait, before their keys can expire.
-        if (
-          calls.every((call) =>
-            callDedupeKeys(call).some((key) => this.processedCalls.has(key)),
-          )
-        )
-          return;
+        // Not timed while held: the gate's own call is, and passing it over
+        // opens the gate.
+        if (!heldForAdmission) this.holdCallTurn(thisCall);
         heldForAdmission = true;
         await this.globeAdmissionGates.get(toolResponseId).promise;
         if (!this.ownsConversation(eventChannel) || this.isSessionEnding())
           return;
       }
+      if (heldForAdmission) this.startCallTurn(responseCalls, thisCall);
 
       // A newer typed command superseded the response these calls belong to.
       // They are stale intent — dispatching one would let the old turn mutate
@@ -453,7 +465,6 @@ export class RealtimeTurns {
         this.pruneProcessedCalls();
         for (const call of calls) {
           const keys = callDedupeKeys(call);
-          if (keys.some((key) => this.processedCalls.has(key))) continue;
           keys.forEach((key) =>
             this.processedCalls.set(key, performance.now()),
           );
@@ -484,8 +495,8 @@ export class RealtimeTurns {
         // most one entry (see the pre-loop gate above), so there is no mid-batch
         // window to guard. Restore one here if extractFunctionCalls ever returns
         // multiple calls.
+        // Claimed at arrival; keep the claim fresh after any wait.
         const keys = callDedupeKeys(call);
-        if (keys.some((key) => this.processedCalls.has(key))) continue;
         keys.forEach((key) => this.processedCalls.set(key, performance.now()));
 
         if (this.globeRefusals.get(toolResponseId)?.blocking) {
@@ -528,6 +539,13 @@ export class RealtimeTurns {
             });
             globeAdmissionGate = { promise, resolve };
             this.globeAdmissionGates.set(toolResponseId, globeAdmissionGate);
+            const admission = globeAdmissionGate;
+            // Passed over, it no longer holds its siblings at admission.
+            thisCall.releaseGates = () => {
+              if (this.globeAdmissionGates.get(toolResponseId) === admission)
+                this.globeAdmissionGates.delete(toolResponseId);
+              admission.resolve();
+            };
             // OpenAI delivers sibling calls concurrently. A reset dispatched
             // first must finish before rotation evaluates the camera's fit.
             // Hold later siblings at admission while this rotation waits.
@@ -538,20 +556,32 @@ export class RealtimeTurns {
               globeRequest.pending.size ||
               arrivalRequest !== this.globeRequest
             ) {
-              while (resets?.pending.size || globeRequest.pending.size)
+              // Not timed while the reset runs: the reset is. A reset passed
+              // over while this waits ends the wait; one passed over before
+              // it began (an earlier response's) is still waited for.
+              this.holdCallTurn(thisCall);
+              const waitingSince = this.resetPassOvers;
+              const holding = () =>
+                [
+                  ...new Set([
+                    ...(resets?.pending || []),
+                    ...globeRequest.pending,
+                  ]),
+                ].filter((gate) => !(gate.passedOver > waitingSince));
+              for (let gates = holding(); gates.length; gates = holding())
                 await Promise.all(
-                  [
-                    ...new Set([
-                      ...(resets?.pending || []),
-                      ...globeRequest.pending,
-                    ]),
-                  ].map((gate) => gate.promise),
+                  gates.map((gate) =>
+                    gate.passedOver
+                      ? gate.promise
+                      : Promise.race([gate.promise, gate.passOver.promise]),
+                  ),
                 );
               if (
                 !this.ownsConversation(eventChannel) ||
                 this.isSessionEnding()
               )
                 return;
+              this.startCallTurn(responseCalls, thisCall);
               keys.forEach((key) =>
                 this.processedCalls.set(key, performance.now()),
               );
@@ -589,16 +619,42 @@ export class RealtimeTurns {
                   this.globeResets.delete(id);
               }
             }
+            let passOver;
             globeResetGate = {
               promise,
               resolve,
               resets,
               request: globeRequest,
+              passedOver: 0,
+              passOver: {
+                promise: new Promise((settle) => {
+                  passOver = settle;
+                }),
+              },
             };
             resets.pending.add(globeResetGate);
             globeRequest.pending.add(globeResetGate);
+            const resetGate = globeResetGate;
+            // Passed over, the reset counts as failed for its own response's
+            // calls waiting on it, which then go ahead; a later response's
+            // calls still wait for it to settle.
+            thisCall.releaseGates = () => {
+              if (resetGate.passedOver) return;
+              resets.failed = true;
+              resetGate.passedOver = ++this.resetPassOvers;
+              passOver();
+            };
           }
 
+          // Passed over while it waited at a gate: it was answered as not
+          // run, so it does nothing now (no Radio reservation, no narration).
+          if (thisCall.answered)
+            result ??= {
+              ok: false,
+              action: call.name,
+              skipped: true,
+              error: 'Not run: an earlier step did not finish in time.',
+            };
           const isRadioControlCall = call.name === 'control_radio';
           const isRadioVisibilityCall =
             call.name === 'set_layer_visibility' &&
@@ -620,7 +676,7 @@ export class RealtimeTurns {
             (isRadioControlCall &&
               ['disable', 'pause', 'stop'].includes(radioControlAction)) ||
             (isRadioVisibilityCall && parsedArguments.enabled === false);
-          if (radioOwnershipClaimed) {
+          if (radioOwnershipClaimed && !thisCall.answered) {
             // Reserve authority by cancelling unsafe underlying work now, but do
             // not advance the committed handoff epoch until this action reports
             // semantic success. A failed stronger action must not suppress an
@@ -633,37 +689,30 @@ export class RealtimeTurns {
                   : 'playback',
             });
           }
-          radioHandoffEpochAtStart = this.radio.radioHandoffEpoch;
-          this.narration?.toolStarted(narrationId, {
-            name: call.name,
-            label: narrationLabel(call.name, parsedArguments),
-            narrate: !isRadioFeatureCall && !SILENT_TOOLS.has(call.name),
-          });
-          this.debugLog('tool.call', {
-            name: call.name,
-            callId: call.call_id || call.id || null,
-            arguments: parsedArguments,
-          });
-          toolController = new AbortController();
-          // Function-call events from one assistant response can overlap. They
-          // are siblings, not superseding turns, so only user-turn/session
-          // cancellation aborts them as a group.
-          this.activeToolAbortControllers.add(toolController);
-          if (isRadioFeatureCall) {
-            this.radio.registerTool(toolController, {
-              responseId: toolResponseId,
-              authorityDomain: radioAuthorityDomain,
+          if (!thisCall.answered) {
+            radioHandoffEpochAtStart = this.radio.radioHandoffEpoch;
+            this.narration?.toolStarted(narrationId, {
+              name: call.name,
+              label: narrationLabel(call.name, parsedArguments),
+              narrate: !isRadioFeatureCall && !SILENT_TOOLS.has(call.name),
             });
+            this.debugLog('tool.call', {
+              name: call.name,
+              callId: call.call_id || call.id || null,
+              arguments: parsedArguments,
+            });
+            toolController = new AbortController();
+            // Function-call events from one assistant response can overlap. They
+            // are siblings, not superseding turns, so only user-turn/session
+            // cancellation aborts them as a group.
+            this.activeToolAbortControllers.add(toolController);
+            if (isRadioFeatureCall) {
+              this.radio.registerTool(toolController, {
+                responseId: toolResponseId,
+                authorityDomain: radioAuthorityDomain,
+              });
+            }
           }
-          // Passed over while it waited at a gate: it was answered as not
-          // run, so it does not run now.
-          if (thisCall.answered)
-            result ??= {
-              ok: false,
-              action: call.name,
-              skipped: true,
-              error: 'Not run: an earlier step did not finish in time.',
-            };
           // Its own run is timed from here, whatever it waited for before.
           if (!result) {
             thisCall.started = true;
@@ -862,13 +911,14 @@ export class RealtimeTurns {
             !result.radioPlaybackSuppressed);
         // A call already answered as still running (past the cap) sends
         // nothing more: its call id has its output.
-        if (!thisCall.answered) {
+        if (
+          !thisCall.answered &&
+          this.sendToolOutput(call.call_id || call.id, result)
+        ) {
           thisCall.answered = true;
-          if (this.sendToolOutput(call.call_id || call.id, result)) {
-            sentOutput = true;
-            // The reply itself is queued once the response's last call is done.
-            this.recordCallOutput(responseCalls, result, arrivalRequest);
-          }
+          sentOutput = true;
+          // The reply itself is queued once the response's last call is done.
+          this.recordCallOutput(responseCalls, result, arrivalRequest);
         }
         if (radioReservationToken) {
           // Only failed stronger actions reach this branch. Release after their
@@ -944,16 +994,17 @@ export class RealtimeTurns {
   }
 
   /**
-   * Count one more running call of a response. It is timed from its arrival
-   * (gates it waits at count), paused while it waits behind an earlier call
-   * of its reply and timed again from its turn. A backstop from arrival that
-   * nothing pauses bounds it in any case: each call ahead of it holds the
-   * queue for at most callTurnMs from its turn and this call runs at most
-   * callTurnMs from its own, so (calls ahead + 2) caps is past anything a
-   * call that is only queued can reach.
+   * Count one more running call of a response. It is timed from its arrival,
+   * paused while it waits at a globe gate or behind an earlier call of its
+   * reply, and timed again once that wait ends. Every call it can wait on is
+   * itself held to callTurnMs from its own start, and passing one over opens
+   * what it held. A backstop from arrival that no pause clears bounds the
+   * call in any case: (calls ahead of it in its response + resets of earlier
+   * responses still holding the globe gate + 2) caps, past anything a call
+   * that only waits can reach.
    */
   beginResponseCall(record, request = {}) {
-    const ahead = record.running.size;
+    const ahead = record.running.size + this.globeRequest.pending.size;
     const call = {
       timer: null,
       backstop: null,
@@ -963,6 +1014,7 @@ export class RealtimeTurns {
       callId: request.call_id || request.id || null,
       name: request.name,
       arrivalRequest: null,
+      releaseGates: null,
     };
     record.running.add(call);
     this.startCallTurn(record, call);
@@ -1005,6 +1057,7 @@ export class RealtimeTurns {
     if (record.epoch !== this.responseCallsEpoch || !record.running.has(call))
       return;
     call.stuck = true;
+    call.releaseGates?.();
     if (!call.answered && call.callId) {
       const seconds = Math.round(this.callTurnMs / 1000);
       const result = call.started
@@ -1364,18 +1417,19 @@ export class RealtimeTurns {
 
   sendToolOutput(callId, result) {
     if (!callId || !this.dc || this.dc.readyState !== 'open') return false;
-    this.sendRealtimeEvent(
-      {
-        type: 'conversation.item.create',
-        item: {
-          type: 'function_call_output',
-          call_id: callId,
-          output: JSON.stringify(result),
+    return Boolean(
+      this.sendRealtimeEvent(
+        {
+          type: 'conversation.item.create',
+          item: {
+            type: 'function_call_output',
+            call_id: callId,
+            output: JSON.stringify(result),
+          },
         },
-      },
-      'client.function_call_output',
+        'client.function_call_output',
+      ),
     );
-    return true;
   }
 
   pruneProcessedCalls() {

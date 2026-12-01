@@ -328,3 +328,174 @@ test('a call queued behind another whose turn never comes is still answered', as
   assert.equal(JSON.parse(outputs[0].item.output).ok, false);
   assert.equal(replies().length, 1);
 });
+
+const functionCall = (controller, id, name, args = {}, type = 'arguments') =>
+  controller.handleRealtimeEvent({
+    data: JSON.stringify(
+      type === 'arguments'
+        ? {
+            type: 'response.function_call_arguments.done',
+            response_id: 'response-1',
+            item_id: `item-${id}`,
+            call_id: id,
+            name,
+            arguments: JSON.stringify(args),
+          }
+        : {
+            type: 'response.output_item.done',
+            response_id: 'response-1',
+            item: {
+              type: 'function_call',
+              id: `item-${id}`,
+              call_id: id,
+              name,
+              arguments: JSON.stringify(args),
+            },
+          },
+    ),
+  });
+
+test('a sibling held at the globe gate behind healthy slow calls still runs', async () => {
+  const ran = [];
+  const { controller, sent, done, replies } = harness(async (name) => {
+    ran.push(name);
+    await wait(['zoom_to_globe', 'move_camera'].includes(name) ? 40 : 1);
+    return { ok: true, action: name };
+  });
+  controller._turns.callTurnMs = 60;
+  const all = [
+    functionCall(controller, 'reset', 'zoom_to_globe'),
+    functionCall(controller, 'rotation', 'move_camera', {
+      motion: 'rotate_globe',
+    }),
+    functionCall(controller, 'time', 'control_time'),
+  ];
+  done();
+  await Promise.all(all);
+  assert.deepEqual(ran, ['zoom_to_globe', 'move_camera', 'control_time']);
+  assert.equal(outputOf(sent, 'time').ok, true);
+  assert.equal(replies().length, 1);
+});
+
+test('a reset passed over lets its siblings at the gate go ahead', async () => {
+  const ran = [];
+  const { controller, sent, done, replies } = harness(async (name) => {
+    ran.push(name);
+    return name === 'zoom_to_globe'
+      ? new Promise(() => {})
+      : { ok: true, action: name };
+  });
+  controller._turns.callTurnMs = 30;
+  void functionCall(controller, 'reset', 'zoom_to_globe');
+  void functionCall(controller, 'rotation', 'move_camera', {
+    motion: 'rotate_globe',
+  });
+  const time = functionCall(controller, 'time', 'control_time');
+  done();
+  await time;
+  assert.equal(outputOf(sent, 'reset').stillRunning, true);
+  assert.equal(outputOf(sent, 'rotation').reason, 'globe-reset-failed');
+  assert.equal(outputOf(sent, 'time').ok, true);
+  assert.deepEqual(ran, ['zoom_to_globe', 'control_time']);
+  assert.equal(replies().length, 1);
+});
+
+test('a call whose event repeats gets one output', async () => {
+  const { controller, sent, done, replies } = harness(async (name) =>
+    name === 'zoom_to_globe'
+      ? new Promise(() => {})
+      : { ok: true, action: name },
+  );
+  controller._turns.callTurnMs = 30;
+  // Each call arrives twice: its arguments, then its finished item. The
+  // last waits at the globe gate behind a reset that never settles.
+  for (const type of ['arguments', 'item'])
+    void functionCall(controller, 'reset', 'zoom_to_globe', {}, type);
+  for (const type of ['arguments', 'item'])
+    void functionCall(
+      controller,
+      'rotation',
+      'move_camera',
+      { motion: 'rotate_globe' },
+      type,
+    );
+  for (const type of ['arguments', 'item'])
+    void functionCall(controller, 'time', 'control_time', {}, type);
+  done();
+  await wait(150);
+  const outputs = sent
+    .filter((e) => e.item?.type === 'function_call_output')
+    .map((e) => e.item.call_id)
+    .sort();
+  assert.deepEqual(outputs, ['reset', 'rotation', 'time']);
+  assert.equal(replies().length, 1);
+});
+
+test('a still-running answer that fails to send leaves the real result to be sent', async () => {
+  let finish;
+  const { controller, sent, call, done } = harness(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  controller._turns.callTurnMs = 30;
+  const attempts = [];
+  controller.sendRealtimeEvent = (event) => {
+    if (event.item?.type !== 'function_call_output') {
+      sent.push(event);
+      return true;
+    }
+    attempts.push(JSON.parse(event.item.output));
+    // The first output (the still-running answer) does not go out.
+    if (attempts.length === 1) return false;
+    sent.push(event);
+    return true;
+  };
+  const running = call('set_layer_visibility');
+  done();
+  // Past the cap (30 ms), before the backstop (60 ms).
+  await wait(45);
+  assert.equal(attempts.length, 1);
+  assert.equal(attempts[0].stillRunning, true);
+  finish({ ok: true, action: 'set_layer_visibility' });
+  await running;
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[1].ok, true);
+});
+
+test('a call answered as not run while it waited does nothing once released', async () => {
+  const ran = [];
+  const { controller, sent, done } = harness(async (name) => {
+    ran.push(name);
+    return { ok: true, action: name };
+  });
+  const turns = controller._turns;
+  turns.callTurnMs = 20;
+  const reserved = [];
+  const reserve = turns.reserveRadioToolHandoff.bind(turns);
+  turns.reserveRadioToolHandoff = (options) => {
+    reserved.push(options);
+    return reserve(options);
+  };
+  // A gate held past the call's backstop.
+  let open;
+  const gate = {
+    promise: new Promise((resolve) => {
+      open = resolve;
+    }),
+  };
+  gate.resolve = open;
+  turns.globeAdmissionGates.set('response-1', gate);
+  const radio = functionCall(controller, 'radio', 'control_radio', {
+    action: 'stop',
+  });
+  done();
+  await wait(80);
+  assert.equal(outputOf(sent, 'radio').skipped, true);
+  turns.globeAdmissionGates.delete('response-1');
+  open();
+  await radio;
+  assert.deepEqual(reserved, []);
+  assert.deepEqual(ran, []);
+});
