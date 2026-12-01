@@ -204,7 +204,7 @@ export function feedProvenanceNote(layers = [], overall = null) {
         .map((s) => s.name || s.id)
         .filter(Boolean)
         .join(', ') || 'the requested layer';
-    return `${names} is off. Do not invent a count; say the layer is off and offer to enable it.`;
+    return `${names} is off. Do not invent a count.`;
   }
   const flagged = layers.filter(
     (s) => s.feedState && s.feedState !== 'nominal' && s.feedState !== 'off',

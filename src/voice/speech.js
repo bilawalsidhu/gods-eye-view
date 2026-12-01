@@ -571,8 +571,7 @@ function frameOverhead(result) {
     // unavailable camera move says the frame did not happen.
     const error = result?.error || '';
     let say;
-    if (/not enabled/i.test(error))
-      say = `The ${noun} layer is off. Turn it on?`;
+    if (/not enabled/i.test(error)) say = `The ${noun} layer is off.`;
     else if (result?.count === 0 && radius)
       say = `No ${noun} within ${radius}.`;
     else if (/unknown target/i.test(error)) say = "I can't frame that layer.";
@@ -974,8 +973,12 @@ function analystQuery(result) {
   const missing = unanswered.length
     ? `Partial; ${listPhrase(unanswered.slice(0, 2))}${unanswered.length > 2 ? ` and ${unanswered.length - 2} more` : ''} not answered.`
     : 'Partial answer.';
+  // A Flights filter hides flights from the count: say so with it.
+  const filtered = result.flightsFilterNote
+    ? ` ${sentence(spokenLabel(result.flightsFilterNote, 160))}`
+    : '';
   return {
-    say: `${answer}${result.partial ? ` ${missing}` : ''}`,
+    say: `${answer}${result.partial ? ` ${missing}` : ''}${filtered}`,
   };
 }
 
@@ -1082,6 +1085,8 @@ const STEP_TITLES = Object.freeze({
   set_post_processing: msg('Adjust post-processing'),
   open_stories: msg('Stories'),
   control_scene: msg('Control scene'),
+  control_time: msg('World time'),
+  filter_flights: msg('Flights'),
   control_cctv: msg('Control CCTV'),
   control_radio: msg('Control radio'),
   track_entity: msg('Track contact'),

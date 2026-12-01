@@ -371,7 +371,7 @@ function normalizeSpec(spec, layerKeys, fieldsOf = null) {
       return {
         refusal: refusal(
           'BAD_SCOPE',
-          `A radius around "${scope.name}" needs center {lat, lon}; or use kind=region for a named area.`,
+          `A radius around "${scope.name}" needs center {lat, lon}: the place could not be found by name, so take its centre from resolve_area or search_places, or use kind=region for a named area.`,
         ),
       };
     }
@@ -858,7 +858,7 @@ export function createAnalystEngine(providers) {
         if (statuses.every((status) => status === 'off'))
           return refusal(
             'LAYER_OFF',
-            `${names} off. Offer to turn it on.`,
+            `${names} off, so there are no records to read.`,
             detail,
           );
         if (statuses.includes('loading'))

@@ -4947,5 +4947,7 @@
   "{n} more in range, farther out": "Ще {n} у радіусі, далі",
   "Show {layer} rows": "Показати рядки шару {layer}",
   "Hide {layer} rows": "Сховати рядки шару {layer}",
-  "Near {item}": "Поблизу {item}"
+  "Near {item}": "Поблизу {item}",
+  "All airlines and types": "Усі авіакомпанії та типи",
+  "Only {codes}": "Лише {codes}"
 }

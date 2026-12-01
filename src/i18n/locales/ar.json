@@ -5165,5 +5165,7 @@
   "{n} more in range, farther out": "{n} أخرى ضمن النطاق، أبعد",
   "Show {layer} rows": "إظهار صفوف {layer}",
   "Hide {layer} rows": "إخفاء صفوف {layer}",
-  "Near {item}": "قرب {item}"
+  "Near {item}": "قرب {item}",
+  "All airlines and types": "كل شركات الطيران والطرازات",
+  "Only {codes}": "فقط {codes}"
 }

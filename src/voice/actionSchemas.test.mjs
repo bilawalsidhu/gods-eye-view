@@ -79,7 +79,9 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // list, and off turns it off.
     // Camera settings has its own panel target for the selected camera.
     // Name the Space Missions layer and its list in the panel instructions.
-    '9fc06f16336ddcbc04f43f11d569e235a0ed49baac8210c1b12ae0c5fca87c4f',
+    // control_time (the world timeline) and filter_flights (the Flights
+    // layer's categories, airlines and types) add two tools.
+    '224200b64c58633fe727a4b5e55e6557e611b33b0e40ac732e0b6bfed47481d3',
   );
 });
 
@@ -178,6 +180,8 @@ test('all legacy action arguments are byte-identical after removing the delibera
         'osm_query',
         'show_street_level',
         'open_stories',
+        'control_time',
+        'filter_flights',
       ].includes(tool.name),
   );
   // Layer enums are generated from the voice layer manifest and pinned by

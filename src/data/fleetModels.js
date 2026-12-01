@@ -386,6 +386,18 @@ export function fleetModelSpec(set, name, length, { beam } = {}) {
   });
 }
 
+/**
+ * How wide a model is drawn (m): the diameter of its bounding sphere at the
+ * spec's scale, as its on-screen size is reckoned at the icon handoff.
+ * @param {{nativeRadiusM?: number, scale?: number}|null|undefined} spec
+ *   {@link fleetModelSpec}
+ * @returns {number} 0 without a spec or radius
+ */
+export function fleetModelDiameterM(spec) {
+  const radiusM = spec?.nativeRadiusM;
+  return radiusM > 0 ? 2 * radiusM * (spec.scale || 1) : 0;
+}
+
 const CENTRED = Object.freeze([0, 0, 0]);
 
 /** `resolved` drawn from `set`, its model replaced by `fallback` when the catalog lacks it. */

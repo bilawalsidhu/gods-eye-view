@@ -319,6 +319,63 @@ export const ACTION_DESCRIPTIONS = {
       },
     },
   },
+  control_time: {
+    description:
+      'The world timeline: status, seek, play, pause, speed or live. status gives the time shown, live/playing, speed, the reachable earliest/latest, and the local date, weekday and time zone (read it when a calendar word needs today). A seek outside the timeline goes to its nearest end (clamped:true) and pauses play, like the slider. play runs from the time shown, never while live. Report the returned time and live/playing state, not the request. NO_TIMELINE: no layer that is on has time to show. SCENE_PLAYING: a scene sets the time.',
+    $position: 1,
+    parameters: {
+      properties: {
+        at: {
+          description:
+            'seek to: ISO date-time ("2026-11-29T18:00"), local unless it ends in Z/offset; or a time of day ("18:00") on today\'s date plus dayOffset, never relative to the time shown.',
+          $position: 1,
+        },
+        dayOffset: {
+          description:
+            'Days from today for a time-of-day at: "yesterday at 6 pm" = at "18:00", dayOffset -1.',
+          $position: 1,
+        },
+        offsetMinutes: {
+          description:
+            'seek by a signed move: "rewind an hour" = -60, "back a day" = -1440. Units only; never compute a timestamp.',
+          $position: 1,
+        },
+        relativeTo: {
+          description:
+            'timeline (default, the time shown) or now ("two hours ago").',
+          $position: 1,
+        },
+        speed: {
+          description:
+            'World time per second; for speed, or with play to set it first.',
+          $position: 1,
+        },
+      },
+    },
+  },
+  filter_flights: {
+    description:
+      "Choose what the Flights layer draws (turning it on if off): categories (the row's chips), airlines, aircraft types. Hidden flights leave the map and counts. set replaces the whole filter (name every part wanted); clear shows all; status reads. Say the returned shown count. Military is another layer.",
+    $position: 1,
+    parameters: {
+      properties: {
+        categories: {
+          description: 'Categories to show; the rest are hidden.',
+          $position: 1,
+        },
+        airlines: {
+          description:
+            'ICAO airline designators (callsign prefix): Delta DAL, United UAL.',
+          $position: 1,
+        },
+        types: {
+          description:
+            'ICAO type designators (A320, B738); a family is each of its types.',
+          $position: 1,
+        },
+      },
+    },
+  },
   control_cctv: {
     description:
       'CCTV camera operations: select by name; next/prev walk Context\'s Cameras list by view centre; nearest; focus flies to the open camera; toggle coverage wedges / projection overlay / auto-hop, "viewshed" for color-coded per-camera coverage volumes, and "adjust" for the on-camera calibration gizmo.',
@@ -611,7 +668,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   analyst_query: {
     description:
-      'Counts, lists, superlatives and attribute filters over records loaded by ENABLED layers — "how many flights over Texas", "biggest fire near LA", "ships headed to Oakland", "next rocket launch". A requested list or ranking requires this tool even after set_context_mode returned a Contacts count; that count alone has no requested items. complete:false means the count is a floor ("at least") and rankings cover the records examined; partial names unanswered layers. Items carry lat/lon for a follow-up fly_to_location. ok:false codes: LAYER_OFF (offer to enable), NOT_READY (loading), NEEDS_CLARIFICATION (ask which), FOLLOW_UP_MISMATCH (ask again without followUp), UNKNOWN_FIELD/UNKNOWN_SCOPE/BAD_VALUE (retry with the allowed values). Aircraft emergency fields describe broadcasts, not confirmed incidents: narrate emergencyBroadcast with emergencySource. emergencyKind values are general, unlawful, nordo, downed, minfuel and lifeguard; GEV treats the last two as priorities (emergency:false). lastContactAtMs says when the transponder was last heard, not when the status arrived.',
+      'Counts, lists, superlatives and attribute filters over records loaded by ENABLED layers — "how many flights over Texas", "biggest fire near LA", "ships headed to Oakland", "next rocket launch". A requested list or ranking requires this tool even after set_context_mode returned a Contacts count; that count alone has no requested items. complete:false means the count is a floor ("at least") and rankings cover the records examined; partial names unanswered layers. Items carry lat/lon for a follow-up fly_to_location. Off layers are turned on first (layersTurnedOn). ok:false codes: LAYER_OFF (could not be), NOT_READY (loading), NEEDS_CLARIFICATION (ask which), FOLLOW_UP_MISMATCH (ask again without followUp), UNKNOWN_FIELD/UNKNOWN_SCOPE/BAD_VALUE (retry with the allowed values). Aircraft emergency fields describe broadcasts, not confirmed incidents: narrate emergencyBroadcast with emergencySource. emergencyKind values are general, unlawful, nordo, downed, minfuel and lifeguard; GEV treats the last two as priorities (emergency:false). lastContactAtMs says when the transponder was last heard, not when the status arrived.',
     $position: 1,
     parameters: {
       properties: {
