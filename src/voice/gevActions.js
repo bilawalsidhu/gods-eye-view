@@ -375,6 +375,8 @@ const VISIBLE_ENTITY_SHORTLIST = 64;
 const BASEMAP_CONTEXT_WAIT_MS = 1500;
 /** How long a request waits for a layer it turned on to bring its first data. */
 const LAYER_ON_WAIT_MS = 8000;
+/** How long analyst_query enableLayers waits for a layer's first data. */
+const ANALYST_FIRST_DATA_MS = 12000;
 const viewTargetCache = new WeakMap();
 
 /** Create application actions over the supplied scene and services. */
@@ -680,6 +682,10 @@ export function createGevActionRunner({
         .filter((layerId) => dataManager.layers?.has?.(layerId)),
     ),
   ];
+
+  /** A LAYER_OFF error that names the call answering it. */
+  const layersOffError = (layerIds) =>
+    `${layerIds.map(layerName).join(', ')} ${layerIds.length > 1 ? 'are' : 'is'} off. analyst_query with enableLayers:true turns ${layerIds.length > 1 ? 'them' : 'it'} on and answers.`;
 
   /**
    * Which queried layers are off and the calls that turn them on: the same
@@ -2436,14 +2442,48 @@ export function createGevActionRunner({
       const off = layersOffIn(first);
       if (!off.length) return first;
       if (args.enableLayers !== true || !current())
-        return { ...first, ...layersOffContext(off) };
-      const { turnedOn, loading, failed } = await turnLayersOn(off, runOptions);
+        return {
+          ...first,
+          ...layersOffContext(off),
+          // The error is what a reader sees first, so it names the call too.
+          ...(first.code === 'LAYER_OFF' ? { error: layersOffError(off) } : {}),
+        };
+      const startedAt = Date.now();
+      const { turnedOn, failed } = await turnLayersOn(off, runOptions);
+      // A layer is answerable once its first data has arrived, which can be
+      // later than the switch (vessels stream in): wait for it, bounded.
+      const firstData = await Promise.all(
+        off
+          .filter((layerId) => !failed.some((f) => f.layerId === layerId))
+          .map(async (layerId) => {
+            const remaining = Math.max(
+              0,
+              ANALYST_FIRST_DATA_MS - (Date.now() - startedAt),
+            );
+            let arrived = false;
+            await waitAtMost(
+              waitForLayerFirstData(dataManager, layerId, runOptions).then(
+                (value) => {
+                  arrived = value;
+                },
+              ),
+              remaining,
+              runOptions.signal,
+            );
+            return { layerId, arrived };
+          }),
+      );
+      const loading = firstData
+        .filter(({ arrived }) => !arrived)
+        .map(({ layerId }) => layerId);
       const turned = {
-        layersTurnedOn: turnedOn,
+        layersTurnedOn: [
+          ...new Set([...turnedOn, ...firstData.map(({ layerId }) => layerId)]),
+        ].filter((layerId) => dataManager.isEnabled?.(layerId)),
         ...(loading.length ? { layersStillLoading: loading } : {}),
         ...(failed.length ? { layersNotTurnedOn: failed } : {}),
       };
-      if (!turnedOn.length && !loading.length)
+      if (failed.length === off.length)
         return {
           ...first,
           ...turned,
@@ -2458,6 +2498,12 @@ export function createGevActionRunner({
           error: 'This request was superseded.',
         };
       const answer = withFlightFilter(await query(), args.layers);
+      if (answer?.ok !== true && loading.length)
+        return {
+          ...answer,
+          ...turned,
+          error: `${loading.map(layerName).join(', ')} ${loading.length > 1 ? 'are' : 'is'} on and still loading; the same analyst_query call again answers once ${loading.length > 1 ? 'they have' : 'it has'} loaded.`,
+        };
       return { ...answer, ...turned };
     }
 

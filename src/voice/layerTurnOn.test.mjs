@@ -70,6 +70,11 @@ test('a question about a layer that is off reports it and the calls that turn it
   assert.equal(result.ok, false);
   assert.equal(result.code, 'LAYER_OFF');
   assert.deepEqual(result.layersOff, ['earthquakes']);
+  // The error, read first, names the call that answers.
+  assert.equal(
+    result.error,
+    'Earthquakes is off. analyst_query with enableLayers:true turns it on and answers.',
+  );
   assert.match(result.turnOn, /analyst_query with enableLayers:true/);
   assert.match(result.turnOn, /set_layer_visibility \(layerId "earthquakes"\)/);
   assert.equal(result.layersTurnedOn, undefined);
@@ -105,6 +110,44 @@ test('enableLayers:true turns the layer on and answers in one call', async () =>
   assert.equal(dataManager.isEnabled('earthquakes'), true);
   assert.equal(result.ok, true, result.error);
   assert.deepEqual(result.layersTurnedOn, ['earthquakes']);
+  runner.dispose();
+});
+
+test('enableLayers:true waits for a layer whose first data arrives after the switch', async () => {
+  // Vessels stream in: the switch's own update brings nothing, a later one
+  // brings the first data.
+  let updates = 0;
+  let loaded = false;
+  const vessels = {
+    id: 'ais-live-vessels',
+    name: 'Live AIS Vessels',
+    source: 'test',
+    updateInterval: -1,
+    async init() {},
+    async enable() {},
+    async disable() {},
+    async update() {
+      updates += 1;
+      if (updates > 1) loaded = true;
+    },
+    getStats: () => ({
+      count: loaded ? 1 : 0,
+      lastUpdate: loaded ? Date.now() : null,
+    }),
+    getAnalystRecords: () =>
+      loaded ? [{ id: 'v1', lat: 37.8, lon: -122.4 }] : [],
+  };
+  const { runner, dataManager } = await runnerWith([vessels]);
+  setTimeout(() => dataManager.refreshLayer('ais-live-vessels'), 50);
+  const result = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'anywhere' },
+    enableLayers: true,
+  });
+  assert.equal(dataManager.isEnabled('ais-live-vessels'), true);
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.count, 1);
+  assert.deepEqual(result.layersTurnedOn, ['ais-live-vessels']);
   runner.dispose();
 });
 
