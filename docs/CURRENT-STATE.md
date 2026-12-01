@@ -5377,9 +5377,11 @@ across all clients, three times the per-client cap, following the same
 variable. A refused request answers 429 with `Retry-After: 60`, the length of
 the limiter's sliding window, and reaches neither the cache nor
 api.adsbdb.com. Each browser enrichment queue drips at most 300/minute and one
-tab runs two (Flights and Local ADS-B), so one tab connecting directly never
-meets the limit. Behind a reverse proxy every user arrives from the proxy's
-address and they share one budget; such a setup should raise
+tab runs two (Flights and Local ADS-B), so one tab's queues together, at most
+600/minute, fit within the default per-client budget; it can still be refused
+when other users share its network (an IPv6 /64, a NAT or a reverse proxy) or
+the overall cap is reached. Behind a reverse proxy every user arrives from
+the proxy's address and they share one budget; such a setup should raise
 `GEV_RATELIMIT_ADSBDB_PER_MIN` to about 600 per tab expected at once. Both
 queues already made a refused lookup askable again after their 60-second
 cool-down; they now wait the refusal's own `retryAfterMs` instead, which the
