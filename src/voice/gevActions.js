@@ -2343,9 +2343,7 @@ export function createGevActionRunner({
               typeof args.bloom.enabled === 'boolean'
                 ? args.bloom.enabled
                 : undefined,
-            intensityPct: Number.isFinite(Number(args.bloom.intensityPct))
-              ? Number(args.bloom.intensityPct)
-              : undefined,
+            intensityPct: givenNumber(args.bloom.intensityPct),
           }),
         );
       }
@@ -2357,9 +2355,7 @@ export function createGevActionRunner({
               typeof args.sharpen.enabled === 'boolean'
                 ? args.sharpen.enabled
                 : undefined,
-            intensityPct: Number.isFinite(Number(args.sharpen.intensityPct))
-              ? Number(args.sharpen.intensityPct)
-              : undefined,
+            intensityPct: givenNumber(args.sharpen.intensityPct),
           }),
         );
       }
@@ -4254,6 +4250,17 @@ function zoomOutToGlobe(viewer, styleManager, view) {
       onCancel: () => settle(false),
     });
   });
+}
+
+/**
+ * A number the model gave, or undefined when it gave none: null, an empty
+ * string and text that is not a number are not 0, as Number() would make them.
+ */
+function givenNumber(value) {
+  if (typeof value === 'string' && value.trim() === '') return undefined;
+  if (value === null || value === undefined) return undefined;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : undefined;
 }
 
 /** Run one validated voice camera mutation through the UI-owned authority seam. */
