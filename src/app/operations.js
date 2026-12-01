@@ -32,8 +32,8 @@ export function createApplicationOperations({ requests, signal, eventTarget }) {
   // outline client (createNominatimOutlineClient with its fetch); otherwise
   // the default client asks with the page's plain fetch.
   if (
-    requests.outlines !== undefined &&
-    typeof requests.outlines?.lookup !== 'function'
+    requests.outlines != null &&
+    typeof requests.outlines.lookup !== 'function'
   )
     throw new TypeError('The outlines request service needs lookup()');
   const annotationResolver = createAnnotationResolver({

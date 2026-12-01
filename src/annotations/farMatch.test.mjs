@@ -19,7 +19,7 @@ function viewerAt(lat, lon, height = 3000) {
 }
 
 /** A resolver with place search only and no outline source. */
-function harness(places) {
+function harness(places, textHits = []) {
   const featureSource = {};
   for (const method of FEATURE_SOURCE_METHODS)
     featureSource[method] = async () => ({ code: 'OVERPASS_NOT_CONFIGURED' });
@@ -30,7 +30,7 @@ function harness(places) {
       return { place: places[query] || null, answered: true };
     },
     async textSearch() {
-      return [];
+      return textHits;
     },
   };
   const { resolveAnnotationTarget } = createAnnotationResolver({
@@ -86,4 +86,26 @@ test('a far match is refused near the view and reported with its place and dista
   });
   assert.equal(far?.lat, US_CAPITOL.lat);
   assert.deepEqual(reported, []);
+});
+
+test('a Places match beyond the trust bound, with no geocode, is reported far', async () => {
+  // A monument name: Places is asked first, and its only match is in Paris.
+  const { resolve } = harness({}, [
+    {
+      latitude: 48.8584,
+      longitude: 2.2945,
+      name: 'Eiffel Tower',
+      types: ['tourist_attraction'],
+    },
+  ]);
+  const reported = [];
+  const near = await resolve('the Eiffel Tower monument', AUSTIN, {
+    footprint: false,
+    entityKind: 'point_feature',
+    onFarMatch: (match) => reported.push(match),
+  });
+  assert.equal(near, null);
+  assert.equal(reported.length, 1);
+  assert.match(reported[0].name, /Eiffel Tower/);
+  assert.ok(reported[0].distanceKm > 8000, `${reported[0].distanceKm} km`);
 });

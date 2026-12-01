@@ -269,3 +269,20 @@ test('an outline service without lookup is refused', () => {
     /outlines request service needs lookup/,
   );
 });
+
+test('a null outline service is the same as none', () => {
+  const controller = new AbortController();
+  try {
+    assert.doesNotThrow(() =>
+      createApplicationOperations({
+        signal: controller.signal,
+        requests: {
+          ...requests({ getHeights: async () => [] }),
+          outlines: null,
+        },
+      }),
+    );
+  } finally {
+    controller.abort();
+  }
+});

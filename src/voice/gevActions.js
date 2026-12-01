@@ -667,10 +667,14 @@ export function createGevActionRunner({
     dataManager.getAll?.().find((layer) => layer.id === layerId)?.name ||
     layerId;
 
+  /** Where an aircraft layer that is off says how it is turned on. */
+  const layerOffNote = (layerId) =>
+    `${layerName(layerId)} is off; set_layer_visibility with layerId "${layerId}" turns it on.`;
+
   /**
    * What a Cockpit entry with nothing tracked can see: the aircraft layer is
    * off, or the loaded aircraft nearest the view centre, any of which
-   * track_entity can track for entry.
+   * control_cockpit's aircraft argument enters on.
    */
   async function cockpitEntryContext(targetLayer, aircraftClass) {
     const layerId =
@@ -682,7 +686,7 @@ export function createGevActionRunner({
       return {
         tracked: null,
         layerOff: layerId,
-        error: `No aircraft is tracked, and ${layerName(layerId)} is off (set_layer_visibility turns it on).`,
+        note: `No aircraft is tracked. ${layerOffNote(layerId)}`,
       };
     let answer = null;
     try {
@@ -708,23 +712,62 @@ export function createGevActionRunner({
         (item) => item?.icao24 && aircraftClassMatches(item, aircraftClass),
       )
       .slice(0, COCKPIT_CANDIDATES)
-      .map((item) => ({
-        icao24: item.icao24,
-        callsign: item.callsign ?? null,
-        altitudeM: rounded(item.altitudeM),
-        verticalRateMps: rounded(item.verticalRateMps),
-        speedMps: rounded(item.speedMps),
-        distanceKm: rounded(item.distanceKm),
-        onGround: item.onGround === true,
-      }));
+      .map((item) => compactAircraft(item, layerId, item.distanceKm));
     return {
       tracked: null,
       layerId,
       candidates,
-      error: candidates.length
+      note: candidates.length
         ? `No aircraft is tracked. candidates lists the loaded ${layerName(layerId)} aircraft nearest the view centre (control_cockpit aircraft: an icao24 enters on it).`
         : `No aircraft is tracked, and ${layerName(layerId)} has no${aircraftClass ? ` ${aircraftClass}` : ''} aircraft loaded.`,
     };
+  }
+
+  /**
+   * Loaded aircraft whose icao24 or callsign is the words given (exact) or
+   * holds them (partial), nearest the view centre first.
+   */
+  function cockpitAircraftMatches(query, layerIds) {
+    const wanted = query.toLowerCase();
+    let center = null;
+    try {
+      const pose = cameraOf(viewer).pose();
+      if (Number.isFinite(pose?.lat) && Number.isFinite(pose?.lon))
+        center = { lat: pose.lat, lon: pose.lon };
+    } catch {
+      center = null;
+    }
+    const exact = [];
+    const partial = [];
+    for (const layerId of layerIds) {
+      let records = [];
+      try {
+        records =
+          dataManager.layers?.get?.(layerId)?.module?.getAnalystRecords?.() ||
+          [];
+      } catch {
+        records = [];
+      }
+      for (const record of records) {
+        if (!record?.icao24) continue;
+        const id = String(record.icao24).toLowerCase();
+        const callsign = String(record.callsign || '')
+          .trim()
+          .toLowerCase();
+        const distanceKm =
+          center && Number.isFinite(record.lat) && Number.isFinite(record.lon)
+            ? greatCircleKm(center, record)
+            : null;
+        const match = { layerId, record, distanceKm };
+        if (id === wanted || (callsign && callsign === wanted))
+          exact.push(match);
+        else if (id.includes(wanted) || (callsign && callsign.includes(wanted)))
+          partial.push(match);
+      }
+    }
+    const nearest = (a, b) =>
+      (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity);
+    return { exact: exact.sort(nearest), partial: partial.sort(nearest) };
   }
 
   const runGevAction = async function runGevAction(
@@ -1768,6 +1811,31 @@ export function createGevActionRunner({
       // Contacts stays as it is.
       let rollbackTarget;
       let switchedOn = null;
+      // The aircraft this entry tracked from its aircraft argument.
+      let ridden = null;
+      // A failed or superseded entry gives tracking back: the aircraft
+      // tracked before, else none, unless something else has taken it since.
+      const restoreTracking = () => {
+        if (!ridden) return null;
+        const { layerId, icao24 } = ridden;
+        ridden = null;
+        try {
+          const now = styleManager.getAircraftTrackingTarget?.() || null;
+          if (!now || String(now.id) !== String(icao24)) return null;
+          const previous = rollbackTarget
+            ? dataManager.layers?.get?.(rollbackTarget.layerId)?.module
+            : null;
+          if (previous?.trackById?.(rollbackTarget.id, { origin: 'voice' }))
+            return 'restored';
+          return dataManager.layers
+            ?.get?.(layerId)
+            ?.module?.stopTracking?.({ origin: 'voice' }) === false
+            ? null
+            : 'released';
+        } catch {
+          return null;
+        }
+      };
       // A switch-off undoing this action's own switch-on; it runs even for a
       // turn that went stale, so a failed entry leaves no layer behind.
       const switchBackOff = async () => {
@@ -1779,8 +1847,13 @@ export function createGevActionRunner({
         );
       };
       const failed = async (result) => {
+        const trackingRollback = restoreTracking();
         const layerRollback = await switchBackOff();
-        return layerRollback ? { ...result, layerRollback } : result;
+        return {
+          ...result,
+          ...(trackingRollback ? { trackingRollback } : {}),
+          ...(layerRollback ? { layerRollback } : {}),
+        };
       };
       if (action === 'enter') {
         if (!current()) {
@@ -1825,44 +1898,84 @@ export function createGevActionRunner({
         }
       }
       // A named aircraft (an icao24 or callsign, as candidates list them) is
-      // tracked here and ridden, so picking and entering take one call.
+      // tracked here and ridden, so picking and entering take one call. An
+      // exact match wins; several partial ones are listed, not chosen.
       const aircraft = String(args.aircraft || '').trim();
-      let ridden = null;
+      const aircraftIgnored =
+        aircraft && action !== 'enter'
+          ? {
+              aircraftIgnored: true,
+              note: `aircraft applies to enter only; ${action} ignored it.`,
+            }
+          : null;
       if (action === 'enter' && aircraft) {
-        const layers = targetLayer
-          ? [targetLayer]
-          : COCKPIT_AIRCRAFT_LAYERS.filter((id) => dataManager.isEnabled?.(id));
-        for (const layerId of layers) {
-          if (!['flights', 'military'].includes(layerId)) continue;
-          const tracked = await trackEntity(
-            viewer,
-            dataManager,
-            styleManager,
-            { query: aircraft, layerId },
-            { isCurrent: current },
-          );
-          if (!current())
-            return failed({
-              ok: false,
-              action: 'control_cockpit',
-              cancelled: true,
-              error: 'Cockpit entry was cancelled before it could run',
-              state: styleManager.getCockpitState?.() || null,
-            });
-          if (tracked?.ok === true) {
-            ridden = layerId;
-            break;
-          }
-        }
-        if (!ridden)
+        const wanted = (
+          targetLayer ? [targetLayer] : COCKPIT_AIRCRAFT_LAYERS
+        ).filter((id) => ['flights', 'military'].includes(id));
+        const on = wanted.filter((id) => dataManager.isEnabled?.(id));
+        const off = wanted.filter(
+          (id) => dataManager.layers?.has?.(id) && !dataManager.isEnabled?.(id),
+        );
+        const { exact, partial } = cockpitAircraftMatches(aircraft, on);
+        const matches = exact.length ? exact : partial;
+        const offNote = off.length ? ` ${off.map(layerOffNote).join(' ')}` : '';
+        if (matches.length !== 1)
           return failed({
             ok: false,
             action: 'control_cockpit',
             aircraft,
-            ...(await cockpitEntryContext(targetLayer, aircraftClass)),
-            error: `No loaded aircraft matches ${aircraft}.`,
+            ...(off.length ? { layersOff: off } : {}),
+            ...(matches.length
+              ? {
+                  candidates: matches
+                    .slice(0, COCKPIT_CANDIDATES)
+                    .map(({ record, layerId, distanceKm }) =>
+                      compactAircraft(record, layerId, distanceKm),
+                    ),
+                }
+              : {}),
+            error: matches.length
+              ? `${matches.length} loaded aircraft ${exact.length ? 'match' : 'partly match'} ${aircraft}; candidates lists them.${offNote}`
+              : on.length
+                ? `No loaded aircraft matches ${aircraft}.${offNote}`
+                : `No aircraft layer is on.${offNote}`,
+          });
+        const [{ layerId, record }] = matches;
+        const tracked = await trackEntity(
+          viewer,
+          dataManager,
+          styleManager,
+          { query: record.icao24, layerId },
+          { isCurrent: current },
+        );
+        if (tracked?.ok === true)
+          ridden = {
+            layerId,
+            icao24: record.icao24,
+            callsign: record.callsign ?? null,
+            ...(exact.length ? {} : { partialMatch: true }),
+          };
+        if (tracked?.ok !== true || !current())
+          return failed({
+            ok: false,
+            action: 'control_cockpit',
+            cancelled: !current() || Boolean(tracked?.cancelled),
+            aircraft,
+            error: !current()
+              ? 'Cockpit entry was cancelled before it could run'
+              : tracked?.error || `${aircraft} could not be tracked`,
+            state: styleManager.getCockpitState?.() || null,
           });
       }
+      // With nothing selected, tracked or named, entry has nothing to ride;
+      // a failure then also reports what can be seen.
+      const nothingTracked =
+        action === 'enter' &&
+        !ridden &&
+        !targetLayer &&
+        !rollbackTarget &&
+        !selectedCockpitTarget(dataManager) &&
+        !styleManager.getCockpitState?.()?.active;
       const selectedTarget =
         action === 'enter' && !ridden
           ? selectedCockpitTarget(dataManager)
@@ -1871,7 +1984,7 @@ export function createGevActionRunner({
       try {
         cockpitResult = await styleManager.controlCockpit(action, {
           notificationToken,
-          targetLayer: ridden || targetLayer,
+          targetLayer: ridden?.layerId || targetLayer,
           aircraftClass: ridden ? null : aircraftClass,
           selectedTarget,
           rollbackTarget,
@@ -1880,26 +1993,39 @@ export function createGevActionRunner({
         cockpitResult = {
           ok: false,
           action: 'control_cockpit',
+          threw: true,
           error: error instanceof Error ? error.message : String(error),
           state: styleManager.getCockpitState?.() || null,
         };
       }
-      // An entry with nothing to ride reports what it can see instead.
+      if (cockpitResult?.ok === true) {
+        const riding = ridden;
+        ridden = null;
+        return {
+          ...cockpitResult,
+          ...(riding ? { riding } : {}),
+          ...(aircraftIgnored || {}),
+        };
+      }
+      // Its own error stays; a refusal or a fault adds nothing to it.
       if (
-        action === 'enter' &&
-        cockpitResult?.ok !== true &&
+        nothingTracked &&
         !cockpitResult?.cancelled &&
-        !selectedTarget &&
-        !rollbackTarget &&
-        !ridden &&
-        !styleManager.getCockpitState?.()?.active &&
+        !cockpitResult?.refused &&
+        !cockpitResult?.threw &&
         current()
-      )
+      ) {
+        const { note, ...context } = await cockpitEntryContext(
+          targetLayer,
+          aircraftClass,
+        );
         cockpitResult = {
           ...cockpitResult,
-          ...(await cockpitEntryContext(targetLayer, aircraftClass)),
+          ...context,
+          ...(note ? { note } : {}),
         };
-      return cockpitResult?.ok === true ? cockpitResult : failed(cockpitResult);
+      }
+      return failed({ ...cockpitResult, ...(aircraftIgnored || {}) });
     }
 
     if (name === 'show_data_layers_menu') {
@@ -2788,6 +2914,20 @@ export function createGevActionRunner({
     voiceAreas.dispose();
   };
   return runVoiceAction;
+}
+
+/** One aircraft as a Cockpit result lists it, compactly. */
+function compactAircraft(item, layerId, distanceKm) {
+  return {
+    icao24: item.icao24,
+    callsign: item.callsign ?? null,
+    layerId,
+    altitudeM: rounded(item.altitudeM),
+    verticalRateMps: rounded(item.verticalRateMps),
+    speedMps: rounded(item.speedMps),
+    distanceKm: rounded(distanceKm),
+    onGround: item.onGround === true,
+  };
 }
 
 /** A finite number rounded to a whole, else null: compact tool results. */
