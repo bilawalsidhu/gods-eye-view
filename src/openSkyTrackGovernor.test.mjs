@@ -99,6 +99,35 @@ function stubFetch(t, impl) {
   });
 }
 
+/**
+ * A fetch stub whose calls wait until the test answers them, so several
+ * requests can be made to share one call before it settles. Once `auto` is
+ * set, later calls are answered with it straight away.
+ */
+function heldFetch(t) {
+  const held = {
+    calls: [],
+    /** @type {null | (() => Response)} */
+    auto: null,
+  };
+  stubFetch(t, (url, options = {}) => {
+    if (held.auto) {
+      held.calls.push({ url: String(url), options });
+      return Promise.resolve(held.auto());
+    }
+    return new Promise((resolve, reject) => {
+      held.calls.push({ url: String(url), options, resolve, reject });
+    });
+  });
+  return held;
+}
+
+/** Let pending requests run up to their upstream call. */
+async function settle() {
+  for (let turn = 0; turn < 20; turn += 1)
+    await new Promise((resolve) => setImmediate(resolve));
+}
+
 /** An OpenSky /tracks/all answer, shaped like the real one. */
 const trackOk = () =>
   new Response(JSON.stringify({ path: [] }), {
@@ -574,6 +603,160 @@ test('a failed upstream call answers 502 with no-store', async (t) => {
   const failed = await request(track, { url: '/?icao24=7cc001' });
   assert.equal(failed.statusCode, 502);
   assert.equal(failed.headers['cache-control'], 'no-store');
+});
+
+const SHARED_FAILURES = {
+  'the fetch rejects': (call) => call.reject(new TypeError('fetch failed')),
+  'reading the body fails': (call) =>
+    call.resolve(
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            controller.error(new Error('connection reset'));
+          },
+        }),
+        { status: 200 },
+      ),
+    ),
+  'the call times out': (call) => {
+    assert.ok(call.options.signal instanceof AbortSignal);
+    call.reject(new DOMException('The operation timed out.', 'TimeoutError'));
+  },
+};
+
+for (const [failure, fail] of Object.entries(SHARED_FAILURES)) {
+  test(`every request sharing a call gets 502 when ${failure}, and the next one fetches anew`, async (t) => {
+    environment(t, NO_CREDENTIALS);
+    const held = heldFetch(t);
+    const track = install(trackBackfillProxies()).get('/api/flights/track');
+
+    const waiters = Array.from({ length: 3 }, () =>
+      request(track, { url: '/?icao24=7dd001' }),
+    );
+    await settle();
+    assert.equal(held.calls.length, 1, 'three requests, one call');
+    fail(held.calls[0]);
+    for (const response of await Promise.all(waiters)) {
+      assert.equal(response.statusCode, 502);
+      assert.equal(response.headers['cache-control'], 'no-store');
+    }
+
+    const retry = request(track, { url: '/?icao24=7dd001' });
+    await settle();
+    assert.equal(held.calls.length, 2, 'the failure was not kept');
+    held.calls[1].resolve(trackOk());
+    assert.equal((await retry).statusCode, 200);
+  });
+}
+
+test('every request sharing a call that meets a 429 is refused with the cooldown left, and nothing is cached', async (t) => {
+  environment(t, NO_CREDENTIALS);
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const held = heldFetch(t);
+  const track = install(trackBackfillProxies()).get('/api/flights/track');
+
+  const waiters = Array.from({ length: 3 }, () =>
+    request(track, { url: '/?icao24=7ee001' }),
+  );
+  await settle();
+  assert.equal(held.calls.length, 1);
+  held.calls[0].resolve(
+    new Response('{}', {
+      status: 429,
+      headers: { 'x-rate-limit-retry-after-seconds': '300' },
+    }),
+  );
+  for (const response of await Promise.all(waiters)) {
+    assert.equal(response.statusCode, 429);
+    assert.equal(response.headers['retry-after'], '300');
+    assert.equal(response.headers['cache-control'], 'no-store');
+  }
+
+  t.mock.timers.tick(300_000);
+  const after = request(track, { url: '/?icao24=7ee001' });
+  await settle();
+  assert.equal(held.calls.length, 2, 'no 429 was cached for the key');
+  held.calls[1].resolve(trackOk());
+  assert.equal((await after).statusCode, 200);
+});
+
+test('a request arriving after the cooldown is armed, before the shared call settles, is refused uncharged', async (t) => {
+  environment(t, NO_CREDENTIALS);
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const held = heldFetch(t);
+  const track = install(trackBackfillProxies()).get('/api/flights/track');
+
+  let firstSettled = false;
+  const first = request(track, { url: '/?icao24=7ff001' }).finally(() => {
+    firstSettled = true;
+  });
+  await settle();
+  // The 429 arms the cooldown, then the call stays open while its body is
+  // released, until the test lets it go.
+  let release = () => {};
+  const released = new Promise((resolve) => {
+    release = resolve;
+  });
+  held.calls[0].resolve(
+    new Response(
+      new ReadableStream({
+        cancel() {
+          return released;
+        },
+      }),
+      {
+        status: 429,
+        headers: { 'x-rate-limit-retry-after-seconds': '30' },
+      },
+    ),
+  );
+  await settle();
+
+  const lateClient = '198.51.100.30';
+  const lateRequest = request(track, {
+    url: '/?icao24=7ff001',
+    remoteAddress: lateClient,
+  });
+  const late = await Promise.race([lateRequest, settle().then(() => null)]);
+  // A request that joined the open call would still be waiting on it.
+  const answeredWhileOpen = late !== null && !firstSettled;
+  release();
+  assert.ok(answeredWhileOpen, 'answered while the shared call is open');
+  assert.equal(late.statusCode, 429, 'refused, not joined to the open call');
+  assert.equal(late.headers['retry-after'], '30');
+  assert.equal(held.calls.length, 1, 'and no call of its own');
+  assert.equal((await first).statusCode, 429);
+
+  // Still inside the late client's minute: had it been charged, only 29 of
+  // these would be let through.
+  t.mock.timers.tick(30_000);
+  held.auto = trackOk;
+  for (let i = 1; i <= 30; i += 1) {
+    const live = await request(track, {
+      url: `/?icao24=${(0x7ff100 + i).toString(16)}`,
+      remoteAddress: lateClient,
+    });
+    assert.equal(live.statusCode, 200, `lookup ${i} of 30 is allowed`);
+  }
+});
+
+test('after a shared call succeeds the next request is served from the cache', async (t) => {
+  environment(t, NO_CREDENTIALS);
+  const held = heldFetch(t);
+  const track = install(trackBackfillProxies()).get('/api/flights/track');
+
+  const waiters = Array.from({ length: 3 }, () =>
+    request(track, { url: '/?icao24=7aa0ff' }),
+  );
+  await settle();
+  held.calls[0].resolve(trackOk());
+  for (const response of await Promise.all(waiters))
+    assert.equal(response.statusCode, 200);
+
+  const again = await request(track, { url: '/?icao24=7aa0ff' });
+  assert.equal(again.statusCode, 200);
+  assert.deepEqual(again.body, { path: [] });
+  assert.equal(held.calls.length, 1, 'no new call');
 });
 
 test('a malformed icao24 is still rejected before any upstream call', async (t) => {
