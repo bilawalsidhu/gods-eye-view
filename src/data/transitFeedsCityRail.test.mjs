@@ -1,11 +1,5 @@
-// City-core rail (trams, light rail, streetcars, metro) is the Transit
-// layer's: every operator feed whose trams the Rail layer used to draw is
-// polled here, and its tram and metro routes read as tram or subway, so the
-// Tram and Metro chips count them. A feed registered for its trams keeps
-// nothing else, and a feed whose trains the Rail layer draws drops them, so
-// each train is drawn once. Route ids are those the operators' static
-// GTFS gave on 2026-11-10; the live feeds carried the same ids on 2026-12-01
-// where those lines were running.
+// City-core rail is Transit's. Route ids are from the operators' static
+// GTFS (2026-11-10); the live feeds carried the same ids on 2026-12-01.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -18,6 +12,7 @@ import {
   transitModeFor,
   transitModeResolved,
 } from './transitFeeds.js';
+import { classifyTrain, getRegisteredRailFeed } from './railFeeds.js';
 
 const feed = (id) => getTransitFeed(id);
 const mode = (id, routeId) => transitModeFor(feed(id), routeId);
@@ -179,26 +174,104 @@ test('a feed registered for its trams keeps only them, never its buses', () => {
   }
 });
 
-test('trains the Rail layer draws are dropped here, so each is drawn once', () => {
-  for (const [id, train, kept] of [
-    ['mbta', 'CR-Worcester', ['Red', 'Green-E', 'Mattapan', '66', 'Boat-F1']],
-    ['rtd-denver', 'A', ['101E', '15', null]],
-    ['rtd-denver', '113G', ['107R']],
-    ['adelaide-metro', 'SEAFRD', ['GLNELG', null]],
-    ['translink-seq', 'BRCA-5', ['L1-32', 'F1-4055', '600']],
-    ['hsl-helsinki', '3001I', ['1007', '31M1', '1019']],
-    ['capmetro-austin', '550', ['801', null]],
-    ['entur-norway', 'VYG:Line:R10', ['TRO:Line:1_310']],
-    ['entur-norway', 'SJN:Line:21', []],
-  ]) {
-    assert.equal(mode(id, train), 'rail', `${id} ${train} is a train`);
-    assert.equal(keeps(id, train), false, `${id} ${train}`);
-    for (const routeId of kept)
-      assert.ok(keeps(id, routeId), `${id} ${routeId}`);
-  }
-  // Entur trains of operators the Rail layer does not poll stay here.
-  assert.equal(mode('entur-norway', 'GJB:Line:R30'), 'rail');
-  assert.ok(keeps('entur-norway', 'GJB:Line:R30'));
+/**
+ * Transit feeds whose trains a Rail feed of the same operator feed draws,
+ * with route ids of both kinds; Entur's Rail feed follows the codespace.
+ */
+const RAIL_FOR_ENTUR = {
+  VYG: 'entur-vy',
+  GOA: 'entur-go-ahead',
+  FLT: 'entur-flytoget',
+  SJN: 'entur-sj-nord',
+};
+const SHARED = [
+  [
+    'mbta',
+    () => 'mbta-rail',
+    [
+      ['CR-Worcester'],
+      ['CR-Lowell'],
+      ['Red'],
+      ['Green-E'],
+      ['Mattapan'],
+      ['66'],
+      ['Boat-F1'],
+      [null],
+    ],
+  ],
+  [
+    'rtd-denver',
+    () => 'rtd-denver-rail',
+    [['A'], ['113G'], ['117N'], ['101E'], ['107R'], ['15'], [null]],
+  ],
+  ['capmetro-austin', () => 'capmetro-rail', [['550'], ['801'], [null]]],
+  [
+    'adelaide-metro',
+    () => 'adelaide-metro',
+    [
+      ['BEL'],
+      ['FLNDRS'],
+      ['GAW'],
+      ['GAWC'],
+      ['GRNG'],
+      ['NOAR'],
+      ['OSBORN'],
+      ['OUTHA'],
+      ['PTDOCK'],
+      ['SALIS'],
+      ['SEAFRD'],
+      ['GLNELG'],
+      ['SEALNK'],
+      ['INDSTA'],
+      [null],
+    ],
+  ],
+  [
+    'translink-seq',
+    () => 'translink-seq-rail',
+    [['BRCA-5'], ['SHUT-4'], ['L1-32'], ['F1-4055'], ['600']],
+  ],
+  [
+    'entur-norway',
+    (routeId) => RAIL_FOR_ENTUR[String(routeId ?? '').split(':')[0]] ?? null,
+    [
+      ['VYG:Line:RE11', 'VYG:ServiceJourney:RE11-1'],
+      ['VYG:Line:RE11', 'VYG:ServiceJourney:BUS-812_123'],
+      ['VYG:Line:R10', 'VYG:ServiceJourney:R10-1'],
+      ['GOA:Line:50', null],
+      ['GOA:Line:59', null],
+      ['FLT:Line:FLY1', null],
+      ['FLT:Line:FLY2', 'FLT:ServiceJourney:BUS-1'],
+      ['SJN:Line:21', null],
+      ['GJB:Line:R30', null],
+      ['TRO:Line:1_310', null],
+    ],
+  ],
+];
+
+test('each vehicle of a feed both layers read is drawn by exactly one of them', () => {
+  for (const [transitId, railIdFor, cases] of SHARED)
+    for (const [routeId, tripId = null] of cases) {
+      const railId = railIdFor(routeId);
+      const rail = railId
+        ? classifyTrain(getRegisteredRailFeed(railId), routeId, { tripId }) !==
+          null
+        : false;
+      const transit = transitKeepsVehicle(
+        feed(transitId),
+        routeId,
+        null,
+        tripId,
+      );
+      assert.notEqual(transit, rail, `${transitId} ${routeId} ${tripId}`);
+    }
+});
+
+test("HSL drops its trains, which Rail draws from Finland's own feed", () => {
+  assert.equal(mode('hsl-helsinki', '3001I'), 'rail');
+  assert.equal(keeps('hsl-helsinki', '3001I'), false);
+  for (const routeId of ['1007', '31M1', '1019'])
+    assert.ok(keeps('hsl-helsinki', routeId), routeId);
 });
 
 test('some Transit feeds still keep trains, so the Rail chip still counts', () => {

@@ -284,11 +284,10 @@ export function buildRailSelectionCopy(
     null;
   const title = railCardTitle(record, headsign, t);
   const category = t(RAIL_CATEGORY_LABELS[record.category] || 'Train');
-  const mode = t('Train');
   /** Lines with a rank: when the card is too long, the highest ranks go. */
   const lines = [];
   const add = (rank, text) => lines.push({ rank, text });
-  add(0, `${category} · ${mode} · ${feed.name} · ${feed.region}`);
+  add(0, `${category} · ${feed.name} · ${feed.region}`);
 
   const motion = motionText(entry, nowMs, t);
   const sourceWord = RAIL_POSITION_SOURCE_WORDS[record.positionSource];

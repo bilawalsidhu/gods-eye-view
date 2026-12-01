@@ -894,6 +894,8 @@
   "src/data/transitFeeds.test.mjs",
   "src/data/transitFeedsAustralia.test.mjs",
   "src/data/transitFeedsCityRail.test.mjs",
+  "src/data/norwayTrainLines.js",
+  "src/data/enturDrawnOnce.test.mjs",
   "src/data/transitProxy.js",
   "src/data/transitProxy.test.mjs",
   "src/data/gtfsRealtime.js",

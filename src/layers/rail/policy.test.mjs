@@ -215,7 +215,7 @@ test('the card for a train with its own timestamp', () => {
   const copy = buildRailSelectionCopy(feed, stampedTrain, NOW, NOW, null, t);
   assert.equal(copy.title, '🚆 T(Route CR-Worcester)');
   assert.deepEqual(copy.details, [
-    'T(Local rail) · T(Train) · MBTA · Boston, MA',
+    'T(Local rail) · MBTA · Boston, MA',
     'T(Reported 30 s ago)',
     'T(reported 72 km/h) · T(reported hdg 90°)',
     'T(Last report: next stop place-sstat)',
@@ -237,7 +237,7 @@ test('the card for an unstamped train says the time is the feed’s', () => {
   );
   assert.equal(copy.title, '🚆 T(Vehicle 77)');
   assert.deepEqual(copy.details, [
-    'T(Local rail) · T(Train) · MBTA · Boston, MA',
+    'T(Local rail) · MBTA · Boston, MA',
     'T(T(Reported 2 min ago) (feed time))',
     'T(Vehicle 77)',
   ]);
@@ -269,13 +269,9 @@ test('every train reads as a train: metro and trams are Transit’s', () => {
       t,
     );
     assert.equal(copy.details.includes(note), false, mode);
-    assert.equal(
-      copy.details[0],
-      'T(Local rail) · T(Train) · MBTA · Boston, MA',
-      mode,
-    );
+    assert.equal(copy.details[0], 'T(Local rail) · MBTA · Boston, MA', mode);
   }
-  // A category this layer no longer has names the train only.
+  // An unknown category names the train once.
   const urban = buildRailSelectionCopy(
     feed,
     { ...stampedTrain, category: 'transit' },
@@ -284,7 +280,7 @@ test('every train reads as a train: metro and trams are Transit’s', () => {
     null,
     t,
   );
-  assert.equal(urban.details[0], 'T(Train) · T(Train) · MBTA · Boston, MA');
+  assert.equal(urban.details[0], 'T(Train) · MBTA · Boston, MA');
 });
 
 test('playback state adds the motion word and the display delay', () => {
@@ -318,7 +314,7 @@ test('playback state adds the motion word and the display delay', () => {
 test('without a t() the card reads in plain English', () => {
   const copy = buildRailSelectionCopy(feed, stampedTrain, NOW, NOW);
   assert.equal(copy.title, '🚆 Route CR-Worcester');
-  assert.equal(copy.details[0], 'Local rail · Train · MBTA · Boston, MA');
+  assert.equal(copy.details[0], 'Local rail · MBTA · Boston, MA');
   assert.equal(copy.details[1], 'Reported 30 s ago');
 });
 
@@ -394,7 +390,7 @@ test('with the trip’s stops the card names the next and previous stops', () =>
   });
   assert.equal(copy.title, '🚆 T(Route CR-Worcester) · T(To Poughkeepsie)');
   assert.deepEqual(copy.details, [
-    'T(Local rail) · T(Train) · MBTA · Boston, MA',
+    'T(Local rail) · MBTA · Boston, MA',
     'T(Next Yonkers 14:32 T−4) T((+3 min late))',
     'T(Prev Riverdale 14:24 T+3)',
     'T(Reported 30 s ago)',
@@ -443,7 +439,7 @@ test('the card never grows past six lines', () => {
   // What stays: who, motion, next, previous, report age and the vehicle;
   // the reported speed gives way first.
   assert.deepEqual(copy.details, [
-    'T(Local rail) · T(Train) · MBTA · Boston, MA',
+    'T(Local rail) · MBTA · Boston, MA',
     'T(Moving) · T(Live GPS)',
     'T(Next Yonkers 14:32 T−4) T((+3 min late))',
     'T(Prev Riverdale 14:24 T+3)',

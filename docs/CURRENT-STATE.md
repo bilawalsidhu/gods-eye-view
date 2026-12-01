@@ -7149,7 +7149,8 @@ give the trams of Bordeaux, Montpellier (lines 1 to 5), Minneapolis (Blue and
 Green lines), Charlotte (LYNX), Cincinnati (the Connector) and Seattle (the
 two streetcar lines), SEPTA's trolleys and its Norristown High Speed Line
 (metro), and Denver's light rail and commuter rail. ION, the Manyōsen and the
-Toyama city tram are tram-only feeds.
+Toyama city tram are tram-only feeds. These feeds bring positions only: no
+route lines, stops or delays.
 Le Havre's funicular is a correction, not read from routes.txt: its
 route hint and its correction both say funicular. Vilnius publishes no route ids in its positions, so
 its trolleybuses read as buses. TransLink labels drop the GTFS version and
@@ -7159,13 +7160,15 @@ its epochs the same way, so a trail joins the live vehicle.
 **Feed filters.** An entry's `keepVehicle` (`transitKeepsVehicle`,
 `src/data/transitFeeds.js`) is applied in the proxy (`buildTransitSnapshot`,
 `src/data/transitProxy.js`) before a snapshot is cached, served, retained or
-counted, and the snapshot says how many it dropped. The SEPTA, King County,
-Cincinnati and Charlotte feeds keep only their tram and metro routes: those
-operators' buses are not registered. MBTA, CapMetro (MetroRail, route 550),
-HSL, TransLink South East Queensland, Adelaide Metro and Denver RTD drop their
-trains, and Entur drops those of Vy, Go-Ahead, Flytoget and SJ Nord: the Rail
-layer draws them, so each train is drawn once. Prague's S and R trains and
-Entur's other train operators stay here, on the Rail chip.
+counted. The SEPTA, King County, Cincinnati and Charlotte feeds keep only
+their tram and metro routes: those operators' buses are not registered. MBTA,
+CapMetro (MetroRail, route 550), HSL, TransLink South East Queensland, Adelaide
+Metro and Denver RTD drop their trains, and Entur drops the Vy, Go-Ahead,
+Flytoget and SJ Nord journeys on the lines the Rail layer draws
+(`src/data/norwayTrainLines.js`): the Rail layer draws them, so each train is
+drawn once. Vy's replacement buses, which run under train line ids, and trains
+on lines Rail does not list stay here. Prague's S and R trains and Entur's
+other train operators stay here, on the Rail chip.
 
 **Categories.** The Transit row has a Show/Hide chip per category, as Flights,
 Vessels and Rail have: Bus (bus, trolleybus), Tram (tram, cable tram), Metro
@@ -7440,10 +7443,12 @@ Rail had an urban category (`t`) still opens, the token ignored; `t` is not
 given to another rail option. Rail shows railway only: S-Bahn, RER and
 commuter rail, regional, national and international trains. City-core rail
 (trams, light rail, streetcars, metro, Stadtbahn and tram-trains) is the
-Transit layer's, drawn from the operators' own feeds there. It sits
-in the Movement panel directly after Transit and before Bike Share. The layer
-lives in `src/layers/rail/` and is built by `src/app/layers/rail.js`; feeds are
-registered in `src/data/railFeeds.js`.
+Transit layer's, drawn from the operators' own feeds there. Transit registers
+no static GTFS or trip updates for them, so a selected tram shows no route
+line, stop names, next stops or delays, which Rail gave the feeds whose pack
+was built. Rail sits in the Movement panel directly after Transit and before
+Bike Share. The layer lives in `src/layers/rail/` and is built by
+`src/app/layers/rail.js`; feeds are registered in `src/data/railFeeds.js`.
 
 Every train shown is live: it is where its operator last reported it, by GPS
 or, for Irish Rail, by the station or timing point the signalling last
@@ -7485,9 +7490,7 @@ LIRR, MBTA, SEPTA Regional Rail, MARC, Tri-Rail, RTD and CapMetro. Two are in
 Australia: Citytrain and Adelaide Metro. The remaining 8 are VR in Finland,
 Renfe long and medium distance and Cercanías in Spain, the four Entur
 operators in Norway (SJ Nord through SIRI VM) and KTMB in Malaysia. Irish Rail
-publishes the station or timing point the signalling last reported. MBTA, RTD
-and Adelaide Metro carry their trams and metro in the same feed as their
-trains; Rail drops those with the buses, and Transit draws them.
+publishes the station or timing point the signalling last reported.
 
 14 feeds register trip updates; on a feed whose pack is built their delays
 reach the selected train's stops. Irish Rail and SJ Nord publish none, but

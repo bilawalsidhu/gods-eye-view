@@ -16,6 +16,10 @@ import {
   railFeedPositions,
   railFeedsInRange,
 } from './railFeeds.js';
+import {
+  getRegisteredTransitFeed,
+  TRANSIT_FEED_REGISTRY,
+} from './transitFeeds.js';
 import { keepsRouteType } from '../../scripts/build-rail-paths.mjs';
 
 const isHttps = (url) => new URL(url).protocol === 'https:';
@@ -469,8 +473,7 @@ test('feeds that read routes from their schedule pack can build one', () => {
       assert.ok(!/@/.test(value), feed.id);
 });
 
-test('a feed Transit also reads declares the same speed unit', async () => {
-  const { TRANSIT_FEED_REGISTRY } = await import('./transitFeeds.js');
+test('a feed Transit also reads declares the same speed unit', () => {
   const transitByUrl = new Map(
     TRANSIT_FEED_REGISTRY.map((feed) => [feed.url, feed]),
   );
@@ -486,7 +489,7 @@ test('a feed Transit also reads declares the same speed unit', async () => {
 
 // Railway only: city-core rail (trams, light rail, streetcars, metro) is the
 // Transit layer's, so no Rail feed may sort a vehicle into it.
-test('no rail feed classifies a vehicle as city-core rail', async () => {
+test('no rail feed classifies a vehicle as city-core rail', () => {
   assert.deepEqual(RAIL_CATEGORIES, [
     'local',
     'regional',
@@ -494,8 +497,7 @@ test('no rail feed classifies a vehicle as city-core rail', async () => {
     'international',
   ]);
   assert.deepEqual(RAIL_MODES, ['rail']);
-  // Every route id the mixed feeds carry for their trams and metro, as the
-  // classifiers once listed them, and every mode a feed could name.
+  // The route ids the mixed feeds use for their trams and metro.
   const cityRoutes = [
     'Red',
     'Orange',
@@ -523,8 +525,7 @@ test('no rail feed classifies a vehicle as city-core rail', async () => {
     null,
     'a stray urban category is dropped, not drawn',
   );
-  // The tram-only feeds left for Transit, which polls them now.
-  const { getRegisteredTransitFeed } = await import('./transitFeeds.js');
+  // The tram feeds Transit polls instead.
   for (const [railId, transitId] of [
     ['tbm-bordeaux', 'tbm-bordeaux'],
     ['tam-montpellier', 'tam-montpellier'],
@@ -553,7 +554,7 @@ const DISALLOWED = [
 ];
 
 test('no registry URL is on a download path its robots.txt disallows', () => {
-  for (const feed of RAIL_FEED_REGISTRY)
+  for (const feed of [...RAIL_FEED_REGISTRY, ...TRANSIT_FEED_REGISTRY])
     for (const url of [feed.url, feed.tripUpdatesUrl, feed.staticGtfsUrl])
       if (url)
         for (const pattern of DISALLOWED)

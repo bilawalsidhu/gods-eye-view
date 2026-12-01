@@ -269,10 +269,6 @@ export function createQueries({ state, parts }) {
       );
       const now = Date.now();
       const health = aggregateTransitFeedHealth(statuses, now);
-      // While a category is hidden, the count and each feed's number are the
-      // vehicles the map shows (controls.js); otherwise the feeds' own counts.
-      const shown = parts.controls?.shownCounts() ?? null;
-      const count = shown ? shown.total : state._vehicles.size;
       if (state._enabled && active.length === 0) {
         // English: the analyst's empty note and the row's prompt, both shown
         // through translateStatusMessage (ui/statusText.js).
@@ -289,6 +285,10 @@ export function createQueries({ state, parts }) {
           coverage: note,
         };
       }
+      // The count and each feed's number are the vehicles the map shows
+      // (controls.js), held ones included.
+      const shown = parts.controls.shownCounts();
+      const count = shown.total;
       // Age is shown by the same rule the row state uses, so the text and the
       // chip can never disagree about which feed has gone quiet.
       const coverage = active
@@ -302,7 +302,7 @@ export function createQueries({ state, parts }) {
             quiet && Number.isFinite(status.upstreamAt)
               ? ` (${Math.round((now - status.upstreamAt) / 1000)}s old)`
               : '';
-          const number = shown ? shown.byFeed.get(feed.id) || 0 : status.count;
+          const number = shown.byFeed.get(feed.id) || 0;
           return `${feed.name} ${number}${aged}`;
         })
         .join(' · ');

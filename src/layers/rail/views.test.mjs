@@ -105,7 +105,6 @@ test('a train without a category draws as its mode’s train, not a bus, and sta
   );
   assert.equal(app.layer.getStats().count, 3);
   app.layer.setParams({
-    transit: false,
     local: false,
     regional: false,
     national: false,

@@ -444,7 +444,6 @@ test('a filtered feed keeps only the vehicles its entry accepts, before the snap
   );
   assert.deepEqual(ids(septa), ['t1', 'm1']);
   assert.equal(septa.count, 2);
-  assert.equal(septa.dropped, 3);
   assert.equal(septa.entityCount, 5);
   // The MBTA's Commuter Rail is the Rail layer's: dropped here, the rest kept.
   const mbta = buildTransitSnapshot(
@@ -460,13 +459,11 @@ test('a filtered feed keeps only the vehicles its entry accepts, before the snap
     1_700_000_000_000,
   );
   assert.deepEqual(ids(mbta), ['red', 'green', 'bus']);
-  assert.equal(mbta.dropped, 1);
-  // A feed with no filter keeps everything and reports no `dropped`.
+  // A feed with no filter keeps everything.
   const plain = buildTransitSnapshot(
     getTransitFeed('ztm-poznan'),
     encodeFeed({ entities: [{ id: 'a', route: '1', ...at }] }),
     1_700_000_000_000,
   );
   assert.equal(plain.count, 1);
-  assert.equal('dropped' in plain, false);
 });

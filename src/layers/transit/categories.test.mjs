@@ -624,3 +624,19 @@ test('a hidden vehicle held through one missed poll is not taken off the feed nu
     'the feed number matches what is shown',
   );
 });
+
+test('hiding an empty category does not move a feed number', async (t) => {
+  const app = await enabled(t);
+  app.fleet.vehicles = FLEET().filter((v) => v.id !== 'bus1');
+  await app.poll();
+  assert.ok(app.entry('bus1'), 'bus1 still held');
+  const before = app.layer.getStats();
+  const drawnBefore = app.drawnIds().length;
+  // Nothing in MBTA's fleet is Other: switching it off hides nothing.
+  app.toggle({ other: false });
+  app.settle();
+  const after = app.layer.getStats();
+  const drawnAfter = app.drawnIds().length;
+  assert.equal(drawnAfter, drawnBefore, 'map unchanged');
+  assert.equal(after.coverage, before.coverage, 'feed number unchanged');
+});

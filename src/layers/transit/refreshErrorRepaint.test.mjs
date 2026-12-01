@@ -55,6 +55,8 @@ test('leaving a feed whose tick failed repaints its error away', async () => {
       sweepAgedVehicles() {},
     },
     rendering: { requestVisibility() {}, syncRenderHold() {} },
+    // No vehicle is held, so the map shows none.
+    controls: { shownCounts: () => ({ total: 0, byFeed: new Map() }) },
   };
   parts.viewport = createViewport({ state, services, parts });
   const queries = createQueries({ state, parts }).methods;

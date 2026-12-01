@@ -234,14 +234,14 @@ export function repairVehicleTimestamps(vehicles, headerTimestamp, fetchedAtS) {
  *
  * A feed with a `keepVehicle` filter (src/data/transitFeeds.js) keeps only the
  * vehicles it accepts, here, before the snapshot is cached, served, retained
- * or counted; `dropped` says how many it turned away.
+ * or counted.
  *
  * @param {object} feed Registry entry.
  * @param {Uint8Array|ArrayBuffer} bytes Raw GTFS-RT FeedMessage.
  * @param {number} [now=Date.now()] Fetch time (ms epoch).
  * @returns {{ feedId: string, name: string, fetchedAt: number, feedTimestamp: number|null,
  *   version: string|null, entityCount: number, truncated: boolean, count: number,
- *   dropped?: number, vehicles: object[] }}
+ *   vehicles: object[] }}
  */
 export function buildTransitSnapshot(feed, bytes, now = Date.now()) {
   const decoded = decodeVehiclePositions(bytes);
@@ -251,10 +251,9 @@ export function buildTransitSnapshot(feed, bytes, now = Date.now()) {
       'differential',
     );
   }
-  const filtered = typeof feed?.keepVehicle === 'function';
-  const vehicles = filtered
-    ? decoded.vehicles.filter((v) => transitKeepsVehicle(feed, v.routeId, v.id))
-    : decoded.vehicles;
+  const vehicles = decoded.vehicles.filter((v) =>
+    transitKeepsVehicle(feed, v.routeId, v.id, v.tripId),
+  );
   return {
     feedId: feed.id,
     name: feed.name,
@@ -264,7 +263,6 @@ export function buildTransitSnapshot(feed, bytes, now = Date.now()) {
     entityCount: decoded.entityCount,
     truncated: decoded.truncated,
     count: vehicles.length,
-    ...(filtered ? { dropped: decoded.vehicles.length - vehicles.length } : {}),
     vehicles: repairVehicleTimestamps(
       feed.speedUnit === 'km/h'
         ? vehicles.map((v) =>

@@ -128,8 +128,6 @@ export function createSelection({ state, services, parts }) {
     const keepFollow = sameTrain && tracking.isFollowed();
     if (state._selectedKey !== null && state._selectedKey !== key) {
       releaseSelection('rail', state._selectedKey);
-      // The train let go is no longer followed, unless the selection only
-      // moves to another copy of it.
       if (!keepFollow) tracking.release();
     }
     state._selectedKey = key;
@@ -148,8 +146,6 @@ export function createSelection({ state, services, parts }) {
     refreshSelectedCard(true);
     // Its feed is polled for it at any distance from now on.
     parts.viewport.requestProximityCheck();
-    // Followed, the train goes on being followed on the copy drawn now,
-    // without a new framing (the follow keeps the key the open card names).
     if (keepFollow) tracking.retarget(key);
     governorRequestRender('rail-select');
   }

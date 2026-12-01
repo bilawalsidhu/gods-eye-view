@@ -1,5 +1,6 @@
 import { greatCircleKm } from '../geoDistance.js';
 import { RIO_ROUTE_NAMES } from './rioRouteNames.js';
+import { railDrawsNorwayJourney } from './norwayTrainLines.js';
 
 /**
  * @module transitFeeds
@@ -854,18 +855,9 @@ function allButTrains(mode) {
   return mode !== 'rail';
 }
 
-/**
- * Entur's train operators the Rail layer polls (src/data/railFeeds.js: Vy,
- * Go-Ahead, Flytoget, SJ Nord). Trains of any other codespace stay here.
- */
-const RAIL_LAYER_ENTUR_CODESPACES = new Set(['VYG', 'GOA', 'FLT', 'SJN']);
-
-/** Entur: drop the trains of the operators Rail draws. */
-function enturKeepsVehicle(mode, routeId) {
-  return (
-    mode !== 'rail' ||
-    !RAIL_LAYER_ENTUR_CODESPACES.has(String(routeId ?? '').split(':')[0])
-  );
+/** Entur: drop the journeys the Rail layer draws (src/data/norwayTrainLines.js). */
+function enturKeepsVehicle(mode, routeId, tripId) {
+  return !railDrawsNorwayJourney(routeId, tripId);
 }
 
 /** CapMetro: route 550 is MetroRail, a commuter train; the rest are buses. */
@@ -900,7 +892,7 @@ function transitFeed(fields) {
  *   routeCorrections?: Readonly<Record<string, string>>,
  *   speedUnit?: 'km/h', refreshMs?: number, sourceUrl?: string,
  *   creditDated?: boolean,
- *   keepVehicle?: (mode: string, routeId: string|null) => boolean,
+ *   keepVehicle?: (mode: string, routeId: string|null, tripId: string|null) => boolean,
  * }>>}
  * `speedUnit` marks a feed that publishes km/h where the spec requires m/s;
  * the proxy converts it before the snapshot leaves the server. `refreshMs`
@@ -910,8 +902,8 @@ function transitFeed(fields) {
  * `routeCorrections` names the routes whose `route_type` the operator's own
  * routes.txt gets wrong, `route_id` to the mode they really are; a correction
  * outranks the route type, which would otherwise outrank the route hint.
- * `keepVehicle` filters a feed's vehicles by mode (`transitModeFor`) and
- * route on the server, before a snapshot is cached or served
+ * `keepVehicle` filters a feed's vehicles by mode (`transitModeFor`), route
+ * and trip on the server, before a snapshot is cached or served
  * (`transitKeepsVehicle`): a feed registered for its trams keeps only them,
  * and a feed whose trains the Rail layer draws drops them.
  */
@@ -1959,10 +1951,9 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
     },
     defaultMode: 'bus',
   }),
-  // City-core rail the Rail layer used to draw: each operator's own feed,
-  // filtered to its trams and light rail by route id (`keepVehicle`); the
-  // operators' buses are not registered. Licences and terms read at the
-  // source on 2026-11-10.
+  // City-core rail feeds. SEPTA, King County, Cincinnati and Charlotte carry
+  // their buses too; `keepVehicle` drops them. ION, the Manyōsen and the
+  // Toyama tram are tram-only feeds.
   transitFeed({
     id: 'septa-philadelphia',
     name: 'SEPTA trolleys and Norristown line',
@@ -1990,7 +1981,7 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
       'City of Seattle (South Lake Union and First Hill lines), via King County Metro',
     region: 'Seattle, WA',
     center: { lat: 47.61, lon: -122.33 },
-    loadRadiusKm: 45,
+    loadRadiusKm: 10,
     // The whole fleet, about 500 vehicles in 50 KB; the streetcars are kept.
     url: 'https://s3.amazonaws.com/kcm-alerts-realtime-prod/vehiclepositions.pb',
     license: 'King County Transit Data Terms of Use',
@@ -2013,7 +2004,7 @@ export const TRANSIT_FEED_REGISTRY = Object.freeze([
     operator: 'Southwest Ohio Regional Transit Authority (SORTA/Metro)',
     region: 'Cincinnati, OH',
     center: { lat: 39.11, lon: -84.51 },
-    loadRadiusKm: 30,
+    loadRadiusKm: 8,
     // The whole fleet, about 150 vehicles in 12 KB; the streetcar is kept.
     url: 'https://tmgtfsprd.sorttrpcloud.com/TMGTFSRealTimeWebService/vehicle/vehiclepositions.pb',
     license: 'SORTA/Metro developer data Terms',
@@ -2226,12 +2217,22 @@ export function transitModeFor(
  * @param {object} feed Registry entry.
  * @param {string|null} routeId
  * @param {string|null} [vehicleId]
+ * @param {string|null} [tripId]
  * @returns {boolean}
  */
-export function transitKeepsVehicle(feed, routeId, vehicleId = null) {
+export function transitKeepsVehicle(
+  feed,
+  routeId,
+  vehicleId = null,
+  tripId = null,
+) {
   if (typeof feed?.keepVehicle !== 'function') return true;
   return (
-    feed.keepVehicle(transitModeFor(feed, routeId, vehicleId), routeId) === true
+    feed.keepVehicle(
+      transitModeFor(feed, routeId, vehicleId),
+      routeId,
+      tripId,
+    ) === true
   );
 }
 

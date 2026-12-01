@@ -39,7 +39,7 @@ function categoryLabel(category) {
  * holds stay.
  * @param {object} context
  * @returns {{methods: object, categoryCounts: () => Map<string, number>,
- *   shownCounts: () => {total: number, byFeed: Map<string, number>}|null}}
+ *   shownCounts: () => {total: number, byFeed: Map<string, number>}}}
  */
 export function createControls({ state, parts }) {
   /** Vehicles per category, shown or not. */
@@ -52,13 +52,8 @@ export function createControls({ state, parts }) {
     return counts;
   }
 
-  /**
-   * The vehicles the map shows, in all and per feed, while a category is
-   * hidden; null while every category is shown, so the counts cost
-   * nothing then.
-   */
+  /** The vehicles the map shows, in all and per feed. */
   function shownCounts() {
-    if (!Object.values(state._categories).includes(false)) return null;
     const byFeed = new Map();
     let total = 0;
     for (const entry of state._vehicles.values()) {
