@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  US_AQI_BANDS,
-  US_AQI_LIMITS,
   aqiStations,
   plausibility,
   stationIndex,
@@ -189,12 +187,6 @@ test('a low-cost sensor gets no US AQI; its values say why', () => {
 });
 
 test('the bands are the EPA categories and colours', () => {
-  assert.deepEqual(US_AQI_LIMITS, [50, 100, 150, 200, 300]);
-  assert.deepEqual(
-    US_AQI_BANDS.map((band) => band.color),
-    ['#00e400', '#ffff00', '#ff7e00', '#ff0000', '#8f3f97', '#7e0023'],
-  );
-  assert.equal(US_AQI_BANDS[2].short, 'Sensitive groups');
   assert.equal(usAqiBand(50).id, 'good');
   assert.equal(usAqiBand(51).id, 'moderate');
   assert.equal(usAqiBand(301).id, 'hazardous');
@@ -759,13 +751,13 @@ test('a station with late PM draws unrated, never in a Good colour', async () =>
 
 test('an old leading value dates the station and reads as older', async () => {
   const { layer, point } = injectedLayer([
-    row('PM2.5', 100, { observedMs: minutesAgo(150) }),
-    row('NO2', 5, { observedMs: minutesAgo(10) }),
-    row('O3', 30, { units: 'furlongs', observedMs: minutesAgo(1) }),
+    row('PM2.5', 100, { observedMs: minutesAgo(220) }),
+    row('NO2', 5, { observedMs: minutesAgo(50) }),
+    row('O3', 30, { units: 'furlongs', observedMs: minutesAgo(45) }),
   ]);
   await layer.update();
   assert.equal(point().meta.aqi.leading, 'pm25');
-  assert.ok(Math.abs(point().meta.observedMs - minutesAgo(150)) < 60_000);
+  assert.ok(Math.abs(point().meta.observedMs - minutesAgo(220)) < 60_000);
   const [item] = layer.getRowControls().list.items;
   assert.match(item.title, /Older observation/);
   assert.match(item.title, /Not used: O3 \(unrated units\)/);

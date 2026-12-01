@@ -1,3 +1,4 @@
+import { cycleIndex, stepChips } from '../../data/layerSteps.js';
 import { isPointerFree } from '../../data/inputOwnership.js';
 import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
@@ -27,7 +28,8 @@ import {
   registerDynamicCredit,
 } from '../../data/dataCredits.js';
 import { msg, t, tn } from '../../i18n/index.js';
-import { createHorizonCull, viewCentre } from '../streetLevel/view.js';
+import { createHorizonCull } from '../../render/horizonCull.js';
+import { viewCentre } from '../streetLevel/view.js';
 import {
   NEWS_CARD_MIN_SOURCES,
   NEWS_CATEGORIES,
@@ -85,8 +87,6 @@ import {
 } from './model.js';
 import { SPRITE_SCALE, countSprite, markerSprite } from './sprites.js';
 import { CARD_H, CARD_W, eventCard } from './cards.js';
-export * from './model.js';
-export { createNewsSource } from './source.js';
 
 const FEED_UNAVAILABLE = msg('News feed unavailable');
 // The providers a server without a news pipeline reads each section from,
@@ -205,6 +205,7 @@ export function createNewsLayer({
   now = () => Date.now(),
   openUrl = (url) => globalThis.open?.(url, '_blank', 'noopener,noreferrer'),
   getViewCentre = viewCentre,
+  showReportList = () => {},
   registerCredit = registerDynamicCredit,
   pictureCards: drawPictureCards = null,
 } = {}) {
@@ -232,6 +233,11 @@ export function createNewsLayer({
     pulseTimer = null,
     pulseFrameOff = null,
     removeCameraListener = null;
+  // The ids of the reports the News list shows, in its order, as it reports
+  // them, and the reports it was reported for: a feed that changed since
+  // holds a list the card has not ordered yet.
+  let listOrder = null;
+  let listOrderFor = '';
   let enabled = false,
     destroyed = false,
     loading = false,
@@ -296,6 +302,11 @@ export function createNewsLayer({
   const local = () => filters.section === 'local';
   // Local takes the map over only while there is a "near here" to show.
   const localMode = () => local() && inView.active;
+  // The reports pinned on the map now: what the row counts.
+  const reportsOnMap = () =>
+    (localMode() ? localReports(NEWS_MAP_LIMIT) : mapReports).filter(
+      (r) => r.pins.length && onMap(r),
+    );
   const onMap = (report) =>
     visibleOnMap(
       report,
@@ -931,13 +942,14 @@ export function createNewsLayer({
     return entity;
   }
 
-  function select(id, pin = 0) {
+  function select(id, pin = 0, fromNewsList = false) {
     selectedId = id;
     selectedPin = pin;
     const report = selected();
     if (report) {
       const entity = registerContext(report);
-      if (entity) selectEntityContext(entity);
+      if (entity) selectEntityContext(entity, { fromNewsList });
+      else clearSelectedEntityContextForLayer(NEWS_LAYER_ID);
     } else clearSelectedEntityContextForLayer(NEWS_LAYER_ID);
     render();
     notify();
@@ -964,6 +976,14 @@ export function createNewsLayer({
   function focusRectangle([west, south, east, north]) {
     flyTo({ rect: { west, south, east, north } }, 1.6);
   }
+
+  const focusAround = (lon, lat) =>
+    focusRectangle([
+      lon - 5,
+      Math.max(-85, lat - 3.5),
+      lon + 5,
+      Math.min(85, lat + 3.5),
+    ]);
 
   // Hotspot extents (and developing countries) are drawn in sets of their
   // own, built once per outline and only shown or hidden afterwards: ground
@@ -1374,15 +1394,7 @@ export function createNewsLayer({
           .find((h) => h.id === hotspotId)
           ?.developing?.find((d) => d.key === key);
         layer.setParams({ filters: { hotspot: hotspotId } });
-        if (item) {
-          const { lat, lon } = item.focus;
-          focusRectangle([
-            lon - 5,
-            Math.max(-85, lat - 3.5),
-            lon + 5,
-            Math.min(85, lat + 3.5),
-          ]);
-        }
+        if (item) focusAround(item.focus.lon, item.focus.lat);
         return;
       }
       if (typeof id === 'string' && id.startsWith(COUNTRY_PREFIX)) {
@@ -1390,12 +1402,7 @@ export function createNewsLayer({
         const group = countryBadges.get(id.slice(COUNTRY_PREFIX.length));
         if (!group) return;
         layer.setParams({ filters: { section: 'local' } });
-        focusRectangle([
-          group.lon - 5,
-          Math.max(-85, group.lat - 3.5),
-          group.lon + 5,
-          Math.min(85, group.lat + 3.5),
-        ]);
+        focusAround(group.lon, group.lat);
         return;
       }
       if (typeof id === 'string' && id.startsWith(HOTSPOT_PREFIX)) {
@@ -1418,6 +1425,36 @@ export function createNewsLayer({
     clickOff = null;
   }
 
+  /** The reports the News list shows, in the feed's order. */
+  function stepBase() {
+    const at = now();
+    return local()
+      ? localReports(NEWS_LOCAL_LIMIT)
+      : feed.items.filter((r) => passesFilters(r, filters, at, windowMs));
+  }
+  const listKey = (list) => list.map((r) => r.id).join('\u0000');
+  /** The reports Prev and Next step through: those the News list shows, in
+   * the order its card lists them (`listOrder`) when it has said for these
+   * reports. */
+  function newsStepList() {
+    const list = stepBase();
+    if (!listOrder || listKey(list) !== listOrderFor) return list;
+    const byId = new Map(list.map((r) => [r.id, r]));
+    const ordered = listOrder.map((id) => byId.get(id)).filter(Boolean);
+    return ordered.length ? ordered : list;
+  }
+  function stepReport(direction) {
+    const list = newsStepList();
+    if (!list.length) return;
+    const index = list.findIndex((r) => r.id === selectedId);
+    const next = cycleIndex(index, direction, list.length);
+    layer.setParams({
+      reportId: list[next].id,
+      focus: true,
+      fromNewsList: true,
+    });
+    showReportList();
+  }
   function feedView() {
     const at = now();
     const report = selected();
@@ -1447,6 +1484,10 @@ export function createNewsLayer({
         color: level.color,
       })),
       items: listed.map((r) => feedCardView(r, at)),
+      // The reports pinned on the map now, as getStats().count gives them:
+      // the list's tab and Context's News tile both show this number, so
+      // they agree whatever page of the feed is loaded.
+      mapCount: reportsOnMap().length,
       inView: {
         active: inView.active,
         loading: inView.loading || inView.areaLoading,
@@ -1558,6 +1599,8 @@ export function createNewsLayer({
     },
     disable() {
       enabled = false;
+      listOrder = null;
+      listOrderFor = '';
       unavailable = false;
       noAreaRoute = false;
       error = null;
@@ -1714,19 +1757,34 @@ export function createNewsLayer({
         notify();
       }
       if (params.loadMore === true) void loadFeed('append');
+      if (Array.isArray(params.listOrder)) {
+        listOrder = params.listOrder;
+        listOrderFor = listKey(stepBase());
+      }
       if (typeof params.hotspotId === 'string')
         layer.setParams({ filters: { hotspot: params.hotspotId } });
       if (typeof params.reportId === 'string' && findReport(params.reportId)) {
         select(
           params.reportId,
           Number.isInteger(params.pin) && params.pin > 0 ? params.pin : 0,
+          params.fromNewsList === true,
         );
         if (params.focus === true) focusReport(selected());
       }
     },
     getRowControls() {
       return {
-        chips: [],
+        // ‹ Prev · Next › step through the reports the News list shows (the
+        // local ones while the view is local) and open each one's card.
+        chips:
+          enabled && newsStepList().length
+            ? stepChips(
+                'report',
+                t('Previous report'),
+                t('Next report'),
+                stepReport,
+              )
+            : [],
         legend: [],
         info: t(
           'Last 24 h of news. Each report links to its publisher; places and categories are read from the text and data automatically and can be wrong. Side labels, where shown, describe the source, not whether a report is true.',
@@ -1738,9 +1796,7 @@ export function createNewsLayer({
     },
     getStats() {
       return {
-        count: (localMode() ? localReports(NEWS_MAP_LIMIT) : mapReports).filter(
-          (r) => r.pins.length && onMap(r),
-        ).length,
+        count: reportsOnMap().length,
         lastUpdate,
         loading,
         error,

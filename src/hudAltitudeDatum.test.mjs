@@ -48,6 +48,7 @@ registerHooks({
 });
 
 const { IntelHUD } = await import('./hud.js');
+const { worldClock } = await import('./time/worldClock.js');
 
 const source = readFileSync(new URL('./hud.js', import.meta.url), 'utf8');
 // Boolean probes, not assert.match on the whole file — a failure here should
@@ -321,6 +322,23 @@ test('the corner readout reads a sun 0.04° below the horizon as 0.0, not -0.0',
   assert.match(readoutsWithSun(-0.04).alt, /SUN: 0\.0° EL$/);
   // Values that are not -0 keep toFixed's rounding.
   assert.match(readoutsWithSun(-0.25).alt, /SUN: -0\.3° EL$/);
+});
+
+test('a far world time keeps a SUN reading', () => {
+  const env = installHudEnvironment();
+  let hud;
+  try {
+    hud = new IntelHUD(env.viewer, { camera: env.camera.port, publish: env.publish });
+    // 48,000 years after J2000.
+    worldClock.seek(Date.UTC(2000, 0, 1) + 48_000 * 365.25 * 86_400_000);
+    assert.doesNotThrow(() => hud._updateCameraData());
+    assert.match(env.elements.get('hud-latlon').textContent, /N/);
+    assert.match(env.elements.get('hud-alt').textContent, /SUN: -?\d+\.\d° EL$/);
+  } finally {
+    worldClock.goLive();
+    hud?.destroy();
+    env.restore();
+  }
 });
 
 test('a summary asked for one view is dropped once the camera moves', async () => {

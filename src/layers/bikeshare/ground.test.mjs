@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRendering } from './rendering.js';
-import { createModel } from './model.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { POINT_HEIGHT_OFFSET_M } from './policy.js';
 
@@ -37,7 +36,6 @@ function harness({ cached = () => null, resolve } = {}) {
     parts,
     source: {},
   };
-  parts.model = createModel(context);
   const rendering = createRendering(context);
   parts.rendering = rendering;
   return { state, rendering, upserts, selected, asked };
@@ -158,7 +156,6 @@ test('without a terrain service the stations sit 2 m above the ellipsoid and not
     parts,
     source: {},
   };
-  parts.model = createModel(context);
   const rendering = createRendering(context);
   rendering.ensureCityPoints('sf', STATIONS);
   assert.deepEqual(

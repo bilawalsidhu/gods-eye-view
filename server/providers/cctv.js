@@ -17,6 +17,7 @@ import {
 } from './cctv/constants.js';
 import { sanitizeCctvRangeHeader } from './cctv/range.js';
 import { admitSameSiteKeyless } from './common/same-site.js';
+import { discardBody } from './common/http.js';
 import { PROXY_SIGNALS } from '../../src/localRequestGate.mjs';
 import { createHlsPuller, HlsCapacityError } from './cctv/stream.js';
 import { isMlitRiverAdjustmentImage } from './cctv/worldCameras.js';
@@ -258,11 +259,7 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
       });
       const svType = cctvRasterImageType(svResp.headers.get('content-type'));
       if (!svResp.ok || !svType) {
-        try {
-          await svResp.body?.cancel();
-        } catch {
-          /* no-op */
-        }
+        await discardBody(svResp);
         return null;
       }
 
@@ -537,19 +534,11 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
             });
             if (downstream.closed) {
               // The headers arrived for a viewer who is no longer there.
-              try {
-                await upstream.body?.cancel();
-              } catch {
-                /* already closed */
-              }
+              await discardBody(upstream);
               return;
             }
             if (!upstream.ok) {
-              try {
-                await upstream.body?.cancel();
-              } catch {
-                /* already closed */
-              }
+              await discardBody(upstream);
               setHealth(cameraId, {
                 status: 'degraded',
                 sourceKind: 'upstream',
@@ -575,11 +564,7 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
               upstream.headers.get('content-type'),
             );
             if (!contentType) {
-              try {
-                await upstream.body?.cancel();
-              } catch {
-                /* already closed */
-              }
+              await discardBody(upstream);
               setHealth(cameraId, {
                 status: 'degraded',
                 sourceKind: 'upstream',
@@ -617,10 +602,10 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
             }
             const timedOut =
               error?.name === 'AbortError' || error?.name === 'TimeoutError';
-            // GET /api/cctv/health serializes `message`, and the CCTV panel
-            // renders it as a status label, so the raw error would leave the
-            // server by a different door than the sanitized body below and
-            // land on screen.
+            // GET /api/cctv/health serializes `message`, and the browser
+            // folds it into the active camera's meta line, so the raw error
+            // would leave the server by a different door than the sanitized
+            // body below and land on screen.
             //
             // The log line drops the text too, unlike the catch at the bottom
             // of this file: a media-fetch failure names the camera's upstream
@@ -708,7 +693,12 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
                 : await fetchCctvImageFromUpstream(upstreamCandidate, {
                     allowMjpeg: source?.sourceKind === 'taiwan-highway-motc',
                   });
-        if (snapshotOnly && !upstreamImage?.ok) {
+        // A docked still is labeled live. Only a current camera frame may load.
+        const liveOnly = url.searchParams.get('liveOnly') === '1';
+        if (
+          (snapshotOnly && !upstreamImage?.ok) ||
+          (liveOnly && (!upstreamImage?.ok || upstreamImage.stale))
+        ) {
           res.writeHead(503, { 'Cache-Control': 'no-store' });
           res.end();
           return;
@@ -729,6 +719,11 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
             label: source.provider || 'MLIT river cameras',
             message: 'Provider camera under adjustment',
           });
+          if (liveOnly) {
+            res.writeHead(503, { 'Cache-Control': 'no-store' });
+            res.end();
+            return;
+          }
           res.writeHead(200, {
             'Content-Type': 'image/svg+xml',
             'Cache-Control': 'no-store',

@@ -3,8 +3,8 @@
  * @description Maps an icon kind and rotor frame to its block of AIRCRAFT_VIEWS
  * and registers the sheet on a draw port. Course-rotated icons of rendered
  * kinds take a view. Other icons keep the flat glyph.
- * AIRCRAFT_VIEWS is built from `aircraftViews.json`, the manifest
- * `scripts/build-aircraft-views.mjs` writes with the sheet.
+ * AIRCRAFT_VIEWS is built from `aircraftViews.json`, the manifest that ships
+ * with the sheet (`public/sprites/README.md`).
  */
 import {
   aircraftIcon,
@@ -73,14 +73,18 @@ export function aircraftViewRef(kind, frame) {
     const f = rotorFrameIndex(frame);
     return refAt(subjects[`helicopter${f}`], kind, f);
   }
-  return STILL_KINDS.has(kind) ? refAt(subjects[kind], kind) : null;
+  const still = DEFAULT_JET_KINDS.has(kind) ? 'airliner' : kind;
+  return STILL_KINDS.has(still) ? refAt(subjects[still], still) : null;
 }
+
+/** Classes with no glyph of their own, drawn as the default jet. */
+const DEFAULT_JET_KINDS = new Set(['unknown', 'balloon', 'regionaljet']);
 
 /** Fraction of each view cell diameter spanned by the baked subject's bounding sphere. */
 export const AIRCRAFT_VIEW_FILL = manifest.fill;
 
 /**
- * Dark-outline compensation: `build-aircraft-view-sheet.py` dilates a 0.9 cell px
+ * Dark-outline compensation: the sheet draws a 0.9 cell px
  * dark edge around each rendered silhouette (1.8 cell px across its diameter),
  * making the sprite read ~3% wider than the bare mesh. Shrinking the world quad
  * by `(cellSubjectPx - 1.8) / cellSubjectPx` keeps the visible silhouette
@@ -110,21 +114,33 @@ const VEHICLE_TRUE_SIZE_FALLBACK_M = 5;
  * quad by `modelSpec.length / subject.lengthM` matches the exact airframe
  * length even for proxy airframes (e.g. a 54.9 m B763 drawn with the 62.8 m
  * B789 widebody sprite). Returns `0` for symbolic-only kinds (`station`, `tr3b`).
+ * An airport vehicle drawn as its flat van glyph is sized by the glyph's body
+ * (`VEHICLE_SPRITE_FILL`); drawn from the sheet (`view`), by the car's block.
  * @param {string|null|undefined} kind Icon kind (`rendering._iconKind`).
  * @param {{url?: string|null, length?: number, nativeRadiusM?: number, scale?: number}|null|undefined} [modelSpec]
+ * @param {{view?: boolean}} [options] Whether the icon draws its view.
  * @returns {number}
  */
-export function aircraftViewQuadDiameterM(kind, modelSpec) {
+export function aircraftViewQuadDiameterM(
+  kind,
+  modelSpec,
+  { view = false } = {},
+) {
   if (!kind || kind === 'station' || kind === 'tr3b' || kind === 'tr3bHot')
     return 0;
-  if (kind === 'vehicle') {
+  if (kind === 'vehicle' && !(view && manifest.subjects.vehicle)) {
     const lengthM =
       modelSpec?.url && modelSpec.length > 0
         ? modelSpec.length
         : VEHICLE_TRUE_SIZE_FALLBACK_M;
     return lengthM / VEHICLE_SPRITE_FILL;
   }
-  const key = kind === 'helicopter' ? 'helicopter0' : kind;
+  const key =
+    kind === 'helicopter'
+      ? 'helicopter0'
+      : DEFAULT_JET_KINDS.has(kind)
+        ? 'airliner'
+        : kind;
   const subject = manifest.subjects[key];
   const radiusM = subject?.radiusM;
   if (!(radiusM > 0)) {

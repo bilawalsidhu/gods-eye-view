@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
  * qa-aircraft-view-sheet.mjs: contact sheets of a baked aircraft view sheet,
- * for reviewing a bake (`scripts/build-aircraft-view-sheet.py`) before it
- * ships.
+ * for reviewing a new sheet before it ships.
  *
  * For each subject it writes one image: its frames with the rings as rows
  * (straight above at the top, 30° below the horizon at the bottom, each ring
