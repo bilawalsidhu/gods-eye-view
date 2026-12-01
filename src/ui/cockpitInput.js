@@ -3,6 +3,7 @@ import { followedOf } from '../data/followed.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { lookKeyStep } from '../cockpitLook.js';
 import { isPointerFree } from '../data/inputOwnership.js';
+import { slidingSelectionAt } from '../data/selectionSlide.js';
 import { inputFor } from '../input/dispatcher.js';
 import { findInput, findQuery } from '../render/rendererOf.js';
 import { trackedPositionNow } from './cockpitCamera.js';
@@ -30,6 +31,22 @@ function doubleClickHitsSubject(click, subject) {
  * on screen before the second click lands.
  */
 const DOUBLE_CLICK_MEMORY_MS = 700;
+
+/**
+ * Whether a double-click landed where the followed track stood as a
+ * click's centring began to slide it away: its second click there followed
+ * it (src/data/selectionSlide.js), and the double-click rides what that
+ * click followed.
+ * @param {object} viewer
+ * @param {{x: number, y: number}} position Canvas position of the click.
+ */
+function doubleClickHitsSlideStart(viewer, position) {
+  const sliding = slidingSelectionAt(position);
+  return (
+    Boolean(sliding) &&
+    followedOf(viewer)?.key === `${sliding.layerId}:${sliding.id}`
+  );
+}
 
 /** Where the track `kind` would ride is drawn now, as a world position. */
 function subjectWorldPosition(kind) {
@@ -87,7 +104,8 @@ export function onScenePointerDown(nowMs = performance.now()) {
 /**
  * Enter first person when the followed track itself is double-clicked: the
  * same entry, and the same gates, as the entry buttons. The click may
- * land where the track is drawn now or where it was as the gesture began. A
+ * land where the track is drawn now, where it was as the gesture began, or
+ * where its click's centring began to slide it away. A
  * double-click anywhere else, or one a tool owns (drawing ends a shape with
  * one), is left alone.
  * @param {{x: number, y: number}|null|undefined} position Canvas position.
@@ -103,6 +121,7 @@ export function onSceneDoubleClick(position, nowMs = performance.now()) {
     return false;
   const hit =
     doubleClickHitsSubject(position, subjectCanvasPosition.call(this)) ||
+    doubleClickHitsSlideStart(this.viewer, position) ||
     (Boolean(start) &&
       nowMs - start.atMs <= DOUBLE_CLICK_MEMORY_MS &&
       // The memory is the ship's it was taken for: one followed since (an

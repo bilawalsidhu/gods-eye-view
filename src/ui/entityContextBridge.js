@@ -26,6 +26,7 @@ import {
   stopFollowing,
 } from '../data/followed.js';
 import { currentSelection, onSelectionChanged } from '../data/clickSelect.js';
+import { slidingSelectionAt } from '../data/selectionSlide.js';
 import { _connectContextCard, _mapSelectionChanged } from './contextCard.js';
 import { fromDegreesInto } from '../geo/ellipsoid.js';
 import { inputFor } from '../input/dispatcher.js';
@@ -1042,8 +1043,15 @@ export function installEntityContext({
     // click on something else Context cannot describe (a label, a trail)
     // leaves the card as it is.
     // Only a clean click lets go, as the layers' own clicks do; Context then
-    // describes the view (its place header pins the view itself).
-    if (event.surface && isTrackingClickGesture(event.gesture)) store.clear();
+    // describes the view (its place header pins the view itself). A click
+    // where the selected item was as its centring began is a second click
+    // on it (src/data/selectionSlide.js).
+    if (
+      event.surface &&
+      isTrackingClickGesture(event.gesture) &&
+      !slidingSelectionAt(event.position)
+    )
+      store.clear();
   });
 
   // A camera pick brings its card forward in Context's Inspect view.

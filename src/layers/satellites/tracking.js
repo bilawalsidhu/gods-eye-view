@@ -228,7 +228,10 @@ export function createTracking({ state: layerState, services, parts, source }) {
           ? fromDegrees(p.longitude, p.latitude, p.altitude)
           : parts.rendering._pointPosition(noradId);
       },
-      { clockId: 'satellites' },
+      {
+        clockId: 'satellites',
+        selection: { layerId: 'satellites', id: noradId },
+      },
     );
   }
 

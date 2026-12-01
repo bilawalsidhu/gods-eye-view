@@ -12,6 +12,7 @@ import {
   releaseSelection,
   yieldSelectionToOthers,
 } from '../../data/clickSelect.js';
+import { isOnSlidingSelection } from '../../data/selectionSlide.js';
 import { formatNumber, t } from '../../i18n/index.js';
 import { unitLabel } from '../../ui/unitLabels.js';
 import { nextCockpitNearContacts } from '../../data/cockpitAirLod.js';
@@ -1098,7 +1099,7 @@ export function createTracking({
       flightState._viewer,
       (aheadMs) =>
         icons.position(icao24, parts.icons._displayMs() + aheadMs, vec()),
-      { clockId: 'military' },
+      { clockId: 'military', selection: { layerId: 'military', id: icao24 } },
     );
   }
 
@@ -1364,15 +1365,7 @@ export function createTracking({
           flightState._trackedIcao &&
           pickedIcao === flightState._trackedIcao
         ) {
-          followOnSecondClick('military', pickedIcao, {
-            isFollowed: _trackedIsFollowed,
-            follow: () => {
-              _cancelPendingTrackingRestore();
-              if (!_followTracked()) return false;
-              _publishTrackedSelection(pickedIcao, 'user');
-              return true;
-            },
-          });
+          _secondClick(pickedIcao);
           return;
         }
 
@@ -1399,10 +1392,28 @@ export function createTracking({
       // stationary press may select above, but cannot release existing tracking.
       if (!isTrackingClickGesture(gesture)) return;
       if (flightState._trackedIcao) {
+        // Where the plane was when its centring began: it has slid away,
+        // and this is the second click on it (src/data/selectionSlide.js).
+        const icao = flightState._trackedIcao;
+        if (isOnSlidingSelection('military', icao, event.position))
+          return _secondClick(icao);
         _cancelPendingTrackingRestore();
         _clearTracking(false, { origin: 'user' });
       }
     });
+
+    /** A second click on the selected plane follows it. */
+    function _secondClick(icao) {
+      followOnSecondClick('military', icao, {
+        isFollowed: _trackedIsFollowed,
+        follow: () => {
+          _cancelPendingTrackingRestore();
+          if (!_followTracked()) return false;
+          _publishTrackedSelection(icao, 'user');
+          return true;
+        },
+      });
+    }
 
     document.addEventListener('keydown', _onKeyDown);
   }

@@ -5,6 +5,7 @@ import {
   followOnSecondClick,
   yieldSelectionToOthers,
 } from '../../data/clickSelect.js';
+import { isOnSlidingSelection } from '../../data/selectionSlide.js';
 
 export function createInteraction({
   state: layerState,
@@ -139,8 +140,18 @@ export function createInteraction({
       }
 
       // Clicked empty space — deselect, back to the globe view when the
-      // camera was following it.
+      // camera was following it. Where the satellite was when its centring
+      // began, it has slid away: a second click on it
+      // (src/data/selectionSlide.js).
       if (layerState._trackedNorad) {
+        if (
+          isOnSlidingSelection(
+            'satellites',
+            layerState._trackedNorad,
+            event.position,
+          )
+        )
+          return followSelected();
         parts.tracking._cancelPendingTrackingRestore();
         parts.tracking._clearTracking(false, {
           origin: 'user',

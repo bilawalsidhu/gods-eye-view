@@ -1006,6 +1006,20 @@ TR-3B swap appears in the preview toolbar when a followed aircraft’s 3D model 
 rate stays a fact under More details);
 with a verified route it gets one route and altitude view (`RouteProfile.vue`:
 share flown, flight level and time left), otherwise its altitude trace.
+A click on an aircraft, satellite or vessel selects it and slides it to the
+middle of the view; a second click on the selected item follows it, as the
+card's Follow does, at any click speed. Picks read the frame drawn now, so a
+quick second click lands where the item was: while the slide runs and 150 ms
+after, a click on open map within 24 px of where the item was drawn as the
+slide began is a click on it (`src/data/selectionSlide.js`, noted by
+`flyKeepingView` in `src/data/clickSelect.js`), and Context keeps its card.
+Anything picked there wins; the record ends with a new selection or a
+deselection, or when the slide stops on the way, though not when that second
+click's own follow stops it. A double-click is two clicks and then the
+Cockpit's entry: on the followed item, where it is drawn now or where its
+slide began, it enters the Cockpit (`onSceneDoubleClick`,
+`src/ui/cockpitInput.js`); a click on what is already followed changes
+nothing, so the clicks never toggle the follow.
 Airports named in Context open the same card as the airport row in search
 (`AirportLink.vue`, the store's `openAirport`): an aircraft's
 route ends and its origin → destination line, and the airport an airport
