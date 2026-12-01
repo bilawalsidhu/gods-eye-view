@@ -5,6 +5,7 @@ import { msg, t } from '../../i18n/index.js';
 import { FIRST_RUN_LINKS, ENVIRONMENTAL_TITLE } from '../../firstRunCopy.js';
 import UiButton from '../kit/UiButton.vue';
 import UiCheckbox from '../kit/UiCheckbox.vue';
+import UiDialogHeader from '../kit/UiDialogHeader.vue';
 import UiIcon from '../kit/UiIcon.vue';
 import { followSelectorRootClass } from '../rail/rootClass.js';
 import { useFirstRunStore } from '../stores/firstRun.js';
@@ -42,9 +43,10 @@ function selectStart(choice) {
 
 // Three short steps instead of one dense card: mode, where to start, then the
 // three things worth knowing. Back and Next move between them; Skip closes.
-// The suppress box's hook, as one object, so the box is not rendered again
-// with every render of the welcome.
+// The suppress box's hook and the close button's, each as one object, so
+// neither is rendered again with every render of the welcome.
 const suppressBoxAttrs = { 'data-first-run-suppress': '' };
+const closeAttrs = { 'data-first-run-dismiss': '' };
 const STEPS = 3;
 const step = ref(1);
 const direction = ref('forward');
@@ -172,22 +174,15 @@ function onSuppress(event) {
        src/firstRunExperience.js for the full show policy. -->
   <!-- Tints the globe behind the card; click-through, so the card stays non-modal. -->
   <div v-if="!launcher?.removed && launcher?.shown" class="first-run-backdrop" :class="{ visible: launcher?.visible }" aria-hidden="true"></div>
-  <aside v-if="!launcher?.removed" id="first-run-launcher" role="dialog" aria-labelledby="first-run-title" aria-describedby="first-run-description" :class="{ visible: launcher?.visible }" :hidden="!launcher?.shown" :aria-hidden="launcher?.closing ? 'true' : undefined" :aria-busy="launcher?.busy ?? undefined" :data-state="launcher?.state ?? undefined">
+  <aside v-if="!launcher?.removed" id="first-run-launcher" role="dialog" aria-labelledby="first-run-title" aria-describedby="first-run-description" class="ui-dialog-frame" :class="{ visible: launcher?.visible }" :hidden="!launcher?.shown" :aria-hidden="launcher?.closing ? 'true' : undefined" :aria-busy="launcher?.busy ?? undefined" :data-state="launcher?.state ?? undefined">
     <div class="first-run-scanline" aria-hidden="true"></div>
-    <header class="first-run-header">
-      <span class="first-run-kicker">{{ t('MISSION CONTROL · FIRST LAUNCH') }}</span>
-      <ol role="img" class="first-run-dots" :aria-label="t('Step {step} of {total}', { step, total: STEPS })">
-        <li v-for="n in STEPS" :key="n" :class="{ on: n === step, done: n < step }" aria-hidden="true"></li>
-      </ol>
-      <!-- A button, not just a hint: phones and tablets have no ESC key. It
-           closes exactly as ESC does, for this session only. Touch screens
-           see SKIP; a keyboard sees SKIP · ESC (first-run.css). -->
-      <UiButton class="first-run-dismiss" data-first-run-dismiss @click="controls?.dismiss()">
-        <span class="first-run-dismiss-key">{{ t('SKIP · ESC') }}</span>
-        <span class="first-run-dismiss-touch">{{ t('SKIP') }}</span>
-      </UiButton>
-    </header>
-    <h2 id="first-run-title">{{ t(TITLES[step - 1]) }}</h2>
+    <!-- The close button: phones and tablets have no ESC key. It closes
+         exactly as ESC does, for this session only. -->
+    <UiDialogHeader title-id="first-run-title" :close-label="t('Close')" :close-attrs="closeAttrs" @close="controls?.dismiss()">{{ t(TITLES[step - 1]) }}<template #extra>
+        <ol role="img" class="first-run-dots" :aria-label="t('Step {step} of {total}', { step, total: STEPS })">
+          <li v-for="n in STEPS" :key="n" :class="{ on: n === step, done: n < step }" aria-hidden="true"></li>
+        </ol>
+    </template></UiDialogHeader>
     <p class="first-run-step-announcement" role="status" aria-live="polite" aria-atomic="true">{{ t(TITLES[step - 1]) }}</p>
     <p id="first-run-description">{{ t(LEADS[step - 1]) }}</p>
     <div class="first-run-choices ui-scroll" :data-scrollable="launcher?.scrollable ?? undefined">
@@ -310,7 +305,7 @@ function onSuppress(event) {
       </div>
      </Transition>
     </div>
-    <div class="first-run-footer">
+    <div class="ui-dialog-footer first-run-footer">
       <UiCheckbox class="first-run-suppress" :input-attrs="suppressBoxAttrs" @change="onSuppress">
         <span>{{ t('Don\'t show this again') }}</span>
       </UiCheckbox>
@@ -321,7 +316,7 @@ function onSuppress(event) {
       <!-- The card's main action: Keyhole mode, starting where the selected tile
            says (a clean globe by default). -->
       <UiButton v-if="step > 1" class="first-run-back" :aria-disabled="String(settling || launcher?.busy === 'true')" @click="go(step - 1, $event)">{{ t('BACK') }}</UiButton>
-      <UiButton class="first-run-enter" :data-first-run-choice="step === STEPS ? start : undefined" :data-first-run-next="step < STEPS ? '' : undefined" data-first-run-primary aria-describedby="first-run-title first-run-description" @pointerdown="onPrimaryDown" @keydown.enter="onPrimaryKeydown" :aria-disabled="String(settling || launcher?.busy === 'true')" @click="onPrimary">
+      <UiButton class="ui-dialog-action first-run-enter" :data-first-run-choice="step === STEPS ? start : undefined" :data-first-run-next="step < STEPS ? '' : undefined" data-first-run-primary aria-describedby="first-run-title first-run-description" @pointerdown="onPrimaryDown" @keydown.enter="onPrimaryKeydown" :aria-disabled="String(settling || launcher?.busy === 'true')" @click="onPrimary">
         {{ step < STEPS ? t('NEXT') : t('ENTER KEYHOLE') }} <UiIcon name="arrow_forward" :size="null" />
       </UiButton>
     </div>

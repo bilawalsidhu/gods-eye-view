@@ -4,8 +4,8 @@ import { computed, nextTick, useTemplateRef, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
-import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiDialog from '../../kit/UiDialog.vue';
+import UiDialogHeader from '../../kit/UiDialogHeader.vue';
 import UiSelect from '../../kit/UiSelect.js';
 import {
   libraryStatTiles,
@@ -79,7 +79,7 @@ const resetLabel = computed(() =>
   <UiDialog
     id="data-library"
     ref="root"
-    class="data-library-dialog"
+    class="ui-dialog-frame data-library-dialog"
     data-panel-surface
     aria-labelledby="data-library-title"
     aria-describedby="data-library-intro"
@@ -90,16 +90,12 @@ const resetLabel = computed(() =>
     @opened="onOpened"
     @closed="onClosed"
   >
-    <header class="data-library-header" data-panel-header>
-      <h2 id="data-library-title" class="panel-title panel-surface-title">
-        {{ t('DATA LIBRARY') }}
-      </h2>
-      <UiCloseButton
-        class="panel-surface-control data-library-close"
-        :label="t('Close data library')"
-        @click="controls?.close()"
-      />
-    </header>
+    <UiDialogHeader
+      title-id="data-library-title"
+      :close-label="t('Close data library')"
+      @close="controls?.close()"
+      >{{ t('DATA LIBRARY') }}</UiDialogHeader
+    >
     <div class="data-library-body" data-panel-body>
       <dl class="data-library-stats" :aria-label="t('Data Library at a glance')">
         <div

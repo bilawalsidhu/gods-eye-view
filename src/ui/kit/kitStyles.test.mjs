@@ -149,6 +149,54 @@ test('UiCloseButton wears the bare glyph look the guide’s close shares', () =>
     assert.match(rule.body, declaration);
 });
 
+test('the dialog frame lives once, in the kit: no feature rule restyles it', () => {
+  const kit = rules(
+    readStylesheet(new URL('../styles/dialog.css', import.meta.url)),
+  );
+  const framed = all.filter((rule) =>
+    rule.selectors.some((selector) => selector.includes('.ui-dialog-')),
+  );
+  assert.deepEqual(
+    framed.map((rule) => rule.selectors),
+    kit.map((rule) => rule.selectors),
+  );
+  // The border stays under every feature rule: a phone's full-screen
+  // attribution sheet drops it, a panel surface draws it on its ::before.
+  assert.match(
+    ruleWith(':where(.ui-dialog-frame)').body,
+    /border:\s*1px solid var\(--glass-border\);\s*border-radius:\s*var\(--panel-radius\);/,
+  );
+  // One close button size, with a 44px touch target outside the layout.
+  const close = ruleWith('.ui-dialog-close').body;
+  assert.match(close, /width:\s*32px;/);
+  assert.match(close, /height:\s*32px;/);
+  assert.match(ruleWith('.ui-dialog-close::before').body, /inset:\s*-6px;/);
+  // The main action is filled with the accent and ends the footer row.
+  assert.match(
+    ruleWith('.ui-dialog-action').body,
+    /background:\s*var\(--accent\);/,
+  );
+  assert.match(
+    ruleWith('.ui-dialog-footer').body,
+    /justify-content:\s*space-between;/,
+  );
+  // The looks the four dialogs drew for themselves are gone.
+  for (const selector of [
+    '.data-library-close',
+    '.key-setup-close',
+    '.key-setup-apply',
+    '.gev-credits-close',
+    '.gev-credits-title',
+    '.first-run-dismiss',
+    '#key-setup h2',
+    '#first-run-launcher h2',
+  ])
+    assert.ok(
+      !all.some((rule) => rule.selectors.includes(selector)),
+      `${selector} has no rule of its own`,
+    );
+});
+
 test('UiSearchField owns the row and bare input both search skins drew', () => {
   const frame = ruleWith('.ui-search-field');
   assert.deepEqual(frame.selectors, ['.ui-search-field']);
@@ -254,7 +302,7 @@ test('the kit’s skins load before the feature stylesheets that restyle them', 
     ['.ui-close-button,', '.bhote-event-icon-btn {'],
     ['.ui-close-button,', '.entity-card__close {'],
     ['.ui-close-button,', '.context-search__clear {'],
-    ['.ui-close-button,', '.key-setup-close {'],
+    ['.ui-close-button,', '.ui-dialog-close {'],
     ['.ui-close-button,', '.cctv-popup__close {'],
     ['.ui-close-button,', '.gev-guide-close {'],
     ['.ui-search-field {', '.context-search {'],
