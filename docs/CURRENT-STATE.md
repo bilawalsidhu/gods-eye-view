@@ -6760,7 +6760,9 @@ step skips as `no Google key`.
 
 KartaView (`providers/kartaview/`) is keyless and browser-side: CORS is open
 on `api.kartaview.org` (the documented `api.openstreetcam.org` answers but
-serves empty tiles), `cdn.kartaview.org` and `storage*.openstreetcam.org`.
+serves empty tiles) and `cdn.kartaview.org`. Photos always load through the
+`cdn.kartaview.org` image proxy, probes too: `storage*.openstreetcam.org`
+resolves to a private address, so a browser only times out on it.
 Its chip starts off. Coverage comes from z14 JSON tiles below 2.5 km above
 ground and z13 up to 6 km (lower zooms take seconds per tile; z10 does not
 answer), so higher up the hint says to zoom in, and an empty view says there
