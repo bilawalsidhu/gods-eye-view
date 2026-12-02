@@ -3357,8 +3357,11 @@ test('the s2 chip is stored only when off', () => {
   assert.equal(createDefaultLayerState().options['recent-imagery'].s2, true);
   const state = createDefaultLayerState();
   state.enabledLayerIds = ['recent-imagery'];
-  const bare = new URLSearchParams(encode(state)).get('lo') || '';
-  assert.doesNotMatch(bare, /\.x\./);
+  // With the chip on, a pin is written and the chip is not.
+  state.options['recent-imagery'] = { a: 'S30:2026-09-18', s2: true };
+  const on = encode(state);
+  assert.ok(on.includes('1.a.S20260918'), on);
+  assert.doesNotMatch(on, /1\.x\./);
   state.options['recent-imagery'] = { s2: false };
   assert.ok(encode(state).includes('1.x.0'), encode(state));
   assert.equal(imageryOptions('1.x.0').s2, false);

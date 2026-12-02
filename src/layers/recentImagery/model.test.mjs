@@ -615,8 +615,21 @@ test('the 10 m limit is 200 km', () => {
   assert.equal(tenMetreAllowed(square(200.1)), false);
 });
 
-test('the 200 km limit survives a share round trip', () => {
+test('the 200 km limit is measured on the share-rounded box and survives a round trip', () => {
   const roundEdges = (box) => dequantizeBox(quantizeBox(box));
+  // The share link keeps edges at degrees × 100000, rounded.
+  const shareRounded = (box) =>
+    Object.fromEntries(
+      Object.entries(box).map(([edge, value]) => [
+        edge,
+        Math.round(value * 100000) / 100000,
+      ]),
+    );
+  const within200 = (box) => {
+    const { width, height } = boxSideKm(shareRounded(box));
+    return Math.max(width, height) <= 200;
+  };
+  const answers = new Set();
   let seed = 12345;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) % 4294967296;
@@ -634,8 +647,12 @@ test('the 200 km limit survives a share round trip', () => {
       south: lat - halfLat,
       north: lat + halfLat,
     };
-    assert.equal(tenMetreAllowed(box), tenMetreAllowed(roundEdges(box)));
+    const expected = within200(box);
+    answers.add(expected);
+    assert.equal(tenMetreAllowed(box), expected);
+    assert.equal(tenMetreAllowed(roundEdges(box)), expected);
   }
+  assert.equal(answers.size, 2, 'boxes on both sides of the limit');
 });
 
 test('the Sentinel-2 10 m readout names L2A, 10 m and the scene cloud', () => {

@@ -1498,7 +1498,7 @@ export function createRecentImageryLayer({
       return () => _listeners.delete(listener);
     },
 
-    /** The data-panel row carries the two source toggles only. */
+    /** The data-panel row carries the three source toggles only. */
     getRowControls() {
       return {
         chips: [
