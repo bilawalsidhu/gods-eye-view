@@ -13,10 +13,11 @@
   `src/main-gev-nav.js`, the standalone `gev-nav` module and the catalog it
   reads — with the shell's source registry extended by the four layers the shell
   answers itself (fires, wind, weather, cyclones) on top of the 21 `main`
-  already lists, none dropped. The page is not wired into the build yet: Vite
-  has a single entry, so the build copies it verbatim while its module and
-  stylesheet are never emitted, which makes it work under `vite dev` and nowhere
-  else (Neo690, #9).
+  already lists, none dropped. The page is a second build entry: it moved beside
+  `index.html` and `build/vite.js` names it in `rollupOptions.input`, so the
+  build emits `assets/gev-nav-<hash>.js` and the stylesheet the page links
+  instead of copying a document that pointed at `/src/` paths nothing serves
+  (Neo690, #9).
 - **No provider key ships in the bundle.** `DEFAULT_KEYS` disappears entirely —
   the AISStream key had already left it and the TomTom key leaves with this
   branch — because a key compiled into the bundle is a published key, and

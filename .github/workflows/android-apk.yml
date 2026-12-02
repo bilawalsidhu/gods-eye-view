@@ -19,6 +19,7 @@ on:
       - 'server/**'
       - 'config/**'
       - 'index.html'
+      - 'gev-nav.html'
       - 'style.css'
       - 'vite.config.js'
       - 'package.json'

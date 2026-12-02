@@ -81,6 +81,7 @@ export const SHARED_RELEASE_PATHS = Object.freeze([
   'server/**',
   'config/**',
   'index.html',
+  'gev-nav.html',
   'style.css',
   'vite.config.js',
   'package.json',
