@@ -18,13 +18,8 @@ export function installationTitle(name) {
   return UNNAMED_NAMES.has(text.trim()) ? t(text.trim()) : text;
 }
 
-/**
- * A site's title in the UI language: its mapped name in that language, else
- * its English or original name, else its class name translated.
- * @param {object} record Installation record.
- * @returns {string} Empty when the record has no name.
- */
-export function installationShownTitle(record) {
+/** installationTitle of the site's name in the UI language (installationShownName). */
+export function installationDisplayName(record) {
   return installationTitle(installationShownName(record, getLocale()));
 }
 

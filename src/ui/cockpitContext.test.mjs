@@ -477,3 +477,24 @@ test('collapsing the card publishes once per change', async (t) => {
     'false',
   );
 });
+
+test('the Cockpit Contact heading and CONTACT LOST name a mapped site in the UI language', async (t) => {
+  t.after(() => setLocale('en'));
+  setLocale('ru');
+  const subject = {
+    layerId: 'military-installations',
+    id: 'osm:way:1',
+    label: 'Balad Air Base',
+    localNames: { en: 'Balad Air Base', ru: 'Авиабаза Балад' },
+  };
+  const { text, owner, signals } = fixture(t, snapshot({ subject }));
+  updateContext.call(owner, INFO, 0);
+  await nextTick();
+  const heading = text('#cockpit-context-subject');
+  owner.snapshot = { ...snapshot({ subject }), subjectPresent: false };
+  updateContext.call(owner, INFO, 0);
+  await nextTick();
+  const lost = signals.filter((s) => s[0] === 'context-status').at(-1);
+  assert.match(heading, /^Авиабаза Балад · /);
+  assert.match(lost[2], /Авиабаза Балад/);
+});

@@ -99,12 +99,7 @@ function pointFrom(element) {
   return null;
 }
 
-/**
- * A feature's `name:<language>` tags for English and the shipped UI
- * languages, by language; blank ones are left out.
- * @param {object} tags OSM tags.
- * @returns {Object<string, string>}
- */
+/** A feature's `name:<lang>` tags for installationNameLanguages, by language. */
 function localNamesFrom(tags) {
   const names = {};
   for (const language of installationNameLanguages) {
@@ -177,7 +172,7 @@ export function normalizeMilitaryInstallations(
       osmType: type,
       class: klass,
       // English first: the server, AI tools and voice read `name`. The map,
-      // card and Contacts show the UI language's name (installationShownName).
+      // card and Contacts show the UI language's name (installationDisplayName).
       name: localNames.en || originalName || humanizeInstallationClass(klass),
       // The name as mapped, in its own script, for the card.
       originalName,

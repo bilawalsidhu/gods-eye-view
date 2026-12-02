@@ -274,8 +274,8 @@ export function createControls({
      * query engine. On demand only (once per spoken query); [] while the
      * layer is off.
      * @param {number} [maxCount=Infinity] Most records to return.
-     * @returns {Array<Object>} {id, name, class, kind, lat, lon}, and a mapped
-     *   site's `originalName` and `localNames` for its card.
+     * @returns {Array<Object>} {id, name, class, kind, lat, lon, originalName}, and a mapped
+     *   site's `localNames` for its card.
      */
     getAnalystRecords(maxCount = Infinity) {
       if (!layerState.enabled) return [];
@@ -294,7 +294,7 @@ export function createControls({
           kind: record.kind || null,
           lat: record.latitude,
           lon: record.longitude,
-          ...(record.originalName && { originalName: record.originalName }),
+          originalName: record.originalName ?? null,
           ...(record.localNames && { localNames: record.localNames }),
         });
       }

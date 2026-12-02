@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { inLocale } from '../testSupport/inLocale.mjs';
+import { baladSite } from '../testSupport/baladInstallation.mjs';
+import { normalizeMilitaryInstallations } from './militaryInstallationData.js';
 import { getLocale, setLocale, t } from '../i18n/index.js';
 import { twoline2satrec } from 'satellite.js';
 import { EARTH_RADIUS_KM } from '../geoDistance.js';
@@ -1907,4 +1910,40 @@ test('an unlisted type is named with the card word of its own context', () => {
     formatFact('aircraftClass', 'airliner').words.context,
     undefined,
   );
+});
+
+test('a mapped site’s card is titled in the UI language, with its original name beside it when that differs', () => {
+  const balad = baladSite();
+  const [plain] = normalizeMilitaryInstallations({
+    elements: [
+      {
+        type: 'node',
+        id: 2,
+        lat: 35.7,
+        lon: 51.4,
+        tags: { military: 'base', name: 'پادگان' },
+      },
+    ],
+  }).records;
+  const records = createInstallationControls({
+    state: { enabled: true, records: [balad, plain] },
+    services: {},
+    parts: {},
+    source: {},
+  }).methods.getAnalystRecords();
+  const dm = manager({
+    'military-installations': { name: 'Mapped Installations', records },
+  });
+  const card = (site) =>
+    describeEntity(dm, { layerId: 'military-installations', id: site.id });
+  const original = (shown) =>
+    shown.facts.find((fact) => fact.field === 'originalName')?.value;
+  assert.equal(card(balad).title, 'Balad Air Base');
+  assert.equal(original(card(balad)), 'قاعدة بلد الجوية');
+  inLocale('ru', () => {
+    assert.equal(card(balad).title, 'Авиабаза Балад');
+    assert.equal(original(card(balad)), 'قاعدة بلد الجوية');
+  });
+  assert.equal(card(plain).title, 'پادگان');
+  assert.equal(original(card(plain)), undefined);
 });

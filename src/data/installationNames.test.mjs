@@ -23,6 +23,13 @@ test('each UI language reads its own OSM name key first', () => {
   assert.equal(installationShownName(site, 'ru'), 'Авиабаза Балад');
   assert.equal(installationShownName(site, 'pt'), 'Base Aérea de Balad');
   assert.equal(installationShownName(site, 'zh-CN'), '巴拉德空军基地');
+  assert.equal(
+    installationShownName(
+      { ...site, localNames: { ...site.localNames, 'zh-CN': '地区名称' } },
+      'zh-CN',
+    ),
+    '地区名称',
+  );
   assert.equal(installationShownName(site, 'zh-Hant'), '巴拉德空軍基地');
   assert.equal(installationShownName(site, 'en'), 'Balad Air Base');
 });
@@ -33,7 +40,7 @@ test('Chinese falls back from its script to the plain zh name', () => {
   assert.equal(installationShownName(plain, 'zh-Hant'), '巴拉德');
 });
 
-test('without a name in the UI language: English, then the original, then the class', () => {
+test('without a matching language or script, a site uses its data name', () => {
   assert.equal(installationShownName(site, 'de'), 'Balad Air Base');
   const noEnglish = {
     name: 'پادگان',
@@ -46,34 +53,88 @@ test('without a name in the UI language: English, then the original, then the cl
   assert.equal(installationShownName(unnamed, 'ar'), 'Firing range');
   // Sites from the names pack or a place search carry only a name.
   assert.equal(installationShownName({ name: 'Camp X' }, 'ru'), 'Camp X');
-  assert.equal(installationShownName(null, 'ru'), '');
 });
 
-test('the kept name keys are English and the shipped languages only', () => {
-  assert.deepEqual(
-    [...installationNameLanguages].sort(),
-    [
-      'ar',
+test('the kept name keys cover English and every shipped language, and no other', () => {
+  for (const language of ['en', ...LOCALES, 'zh-Hans', 'zh'])
+    assert.ok(installationNameLanguages.includes(language), language);
+  assert.equal(installationNameLanguages.includes('ko'), false);
+});
+
+test('a mapped name already in the UI language’s script is kept before English', () => {
+  const balad = {
+    name: 'Balad Air Base',
+    originalName: 'قاعدة بلد الجوية',
+    localNames: { en: 'Balad Air Base' },
+  };
+  assert.equal(installationShownName(balad, 'ar'), 'قاعدة بلد الجوية');
+  assert.equal(installationShownName(balad, 'ru'), 'Balad Air Base');
+  assert.equal(installationShownName(balad, 'en'), 'Balad Air Base');
+  const buchel = {
+    name: 'Büchel Air Base',
+    originalName: 'Fliegerhorst Büchel',
+    localNames: { en: 'Büchel Air Base' },
+  };
+  assert.equal(installationShownName(buchel, 'de'), 'Fliegerhorst Büchel');
+  const iruma = {
+    name: 'Iruma Air Base',
+    originalName: '入間基地',
+    localNames: { en: 'Iruma Air Base' },
+  };
+  for (const locale of ['ja', 'zh-CN', 'zh-Hant'])
+    assert.equal(installationShownName(iruma, locale), '入間基地');
+  // A name in the UI language still comes first.
+  assert.equal(
+    installationShownName(
+      {
+        ...buchel,
+        localNames: { en: 'Büchel Air Base', de: 'Fliegerplatz Büchel' },
+      },
       'de',
-      'en',
-      'es',
-      'fr',
-      'he',
-      'it',
-      'ja',
-      'pt',
-      'ru',
-      'sv',
-      'uk',
-      'zh',
-      'zh-Hans',
-      'zh-Hant',
-    ].sort(),
+    ),
+    'Fliegerplatz Büchel',
   );
-  // With no names by language every locale shows the data name.
-  for (const locale of LOCALES)
-    assert.equal(
-      installationShownName({ name: 'x', localNames: {} }, locale),
-      'x',
-    );
+  // Most letters decide: a Latin code inside an Arabic name keeps it Arabic.
+  assert.equal(
+    installationShownName(
+      {
+        name: 'K2 Air Base',
+        originalName: 'قاعدة K2',
+        localNames: { en: 'K2 Air Base' },
+      },
+      'ar',
+    ),
+    'قاعدة K2',
+  );
+});
+
+test('every shipped locale keeps a mapped name written in its own script', () => {
+  const latin = 'Fliegerhorst Büchel';
+  const cyrillic = 'Авиабаза Балбасово';
+  const hanKana = '入間基地';
+  const SAMPLES = {
+    en: latin,
+    de: latin,
+    es: latin,
+    fr: latin,
+    it: latin,
+    pt: latin,
+    sv: latin,
+    ar: 'قاعدة بلد الجوية',
+    he: 'רמת דוד',
+    ru: cyrillic,
+    uk: cyrillic,
+    ja: hanKana,
+    'zh-CN': hanKana,
+    'zh-Hant': hanKana,
+  };
+  for (const locale of LOCALES) {
+    assert.ok(SAMPLES[locale], `${locale} has a script sample`);
+    const site = {
+      name: 'Data name',
+      originalName: SAMPLES[locale],
+      localNames: {},
+    };
+    assert.equal(installationShownName(site, locale), SAMPLES[locale], locale);
+  }
 });

@@ -19,8 +19,8 @@ import {
 } from './contextGeometry.js';
 import { pointInPreparedArea, prepareArea } from './areaGeometry.js';
 import { msg } from '../i18n/marker.js';
-import { getLocale, t } from '../i18n/index.js';
-import { installationShownName } from './installationNames.js';
+import { t } from '../i18n/index.js';
+import { installationDisplayName } from '../layers/installations/classLabel.js';
 import { AIRCRAFT_CLASS_LABELS } from './aircraftClass.js';
 import { aircraftEmergency } from './aircraftEmergency.js';
 import {
@@ -479,7 +479,7 @@ export function recordTitle(record) {
   for (const field of TITLE_FIELDS) {
     const value = text(
       field === 'name' && record?.localNames
-        ? installationShownName(record, getLocale())
+        ? installationDisplayName(record)
         : record?.[field],
     );
     if (value) return value;
@@ -489,6 +489,23 @@ export function recordTitle(record) {
   const operator = text(record?.operator);
   if (operator && (!id || /^\d+$/.test(id))) return operator;
   return id;
+}
+
+/**
+ * A mapped site's other names, for search: the title it is shown under, its
+ * name as mapped and its names by language. None for other records.
+ * @param {object} record
+ * @returns {string[]}
+ */
+export function siteNames(record) {
+  if (!record?.localNames) return [];
+  return [
+    recordTitle(record),
+    record.originalName,
+    ...Object.values(record.localNames),
+  ]
+    .map(text)
+    .filter(Boolean);
 }
 
 const isGeoJsonKey = (value) =>
@@ -786,7 +803,12 @@ export function formatFact(
     TITLE_FIELDS.includes(field) ||
     field === 'originalName';
   const shown = verbatim ? raw : plainWord(raw);
-  return { value: shown.length > 80 ? `${shown.slice(0, 77)}…` : shown };
+  if (shown.length <= 80) return { value: shown };
+  // A name as mapped keeps its whole text for the title check and tooltip.
+  return {
+    value: `${shown.slice(0, 77)}…`,
+    ...(field === 'originalName' && { full: shown }),
+  };
 }
 
 /**
@@ -840,6 +862,7 @@ export function recordFacts(
           FACT_LABELS[field] ||
           spellOut(field),
         value: formatted.value,
+        ...(formatted.full ? { full: formatted.full } : {}),
         ...(formatted.words ? { words: formatted.words } : {}),
       });
   }
@@ -1573,6 +1596,9 @@ export function describeEntity(
     // The fields that lead the card as its big figures.
     headline: kind.headline || [],
     title,
+    // A mapped site's data name (English first), for the AI; `title` is the
+    // UI language's.
+    dataName: record?.localNames ? text(record.name) || null : null,
     // The kind's own name, when the item goes by it, for the UI to translate.
     titleWords: kind.name && title === kind.name ? words(kind.name) : null,
     lat: at?.lat ?? null,
@@ -1586,7 +1612,7 @@ export function describeEntity(
       wildlife && (record?.obscured ?? stored?.properties?.obscured) === true,
     positionUnconfirmed:
       (wildlife && !record) || record?.positionUnconfirmed === true,
-    facts: facts.filter((fact) => fact.value !== title),
+    facts: facts.filter((fact) => (fact.full ?? fact.value) !== title),
     warnings: warnings.map((entry) => entry.value),
     // The same warnings for the UI to show: words, or null to show as given.
     warningWords: warnings.map((entry) => entry.words),
@@ -2343,6 +2369,8 @@ export function recordMatches(record, needle, layerLabel = '', layerId) {
     if (typeof value === 'string' && value.toLowerCase().includes(needle))
       return true;
   }
+  if (siteNames(record).some((name) => name.toLowerCase().includes(needle)))
+    return true;
   return photoSearchTitles(layerId, record).some((title) =>
     title.toLowerCase().includes(needle),
   );
@@ -2381,6 +2409,8 @@ export function searchEntities(
       let score = 0;
       for (const field of fields)
         score = Math.max(score, scoreValue(record[field]));
+      for (const name of siteNames(record))
+        score = Math.max(score, scoreValue(name));
       if (layer.id === 'street-level') {
         for (const title of photoSearchTitles(layer.id, record))
           score = Math.max(score, scoreValue(title));

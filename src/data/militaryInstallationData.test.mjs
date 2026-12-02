@@ -160,7 +160,7 @@ test('a site keeps its English name for data, its original name and its names in
       'name:ru': 'Авиабаза Балад',
       'name:zh-Hans': '巴拉德空军基地',
       'name:zh': '巴拉德',
-      // Not a shipped language, and not a name in a language: dropped.
+      // Dropped: an unshipped language, keys that are not a language, a blank name.
       'name:ko': '발라드 공군 기지',
       'name:etymology:wikidata': 'Q1',
       old_name: 'Al Bakr',

@@ -148,9 +148,17 @@ export function createIngestion({
             { signal: requestAbort.signal },
           );
           const seen = new Set(
-            records.map(
-              (record) =>
-                `${record.name.toLowerCase()}|${record.latitude.toFixed(3)}|${record.longitude.toFixed(3)}`,
+            records.flatMap((record) =>
+              [
+                record.name,
+                record.originalName,
+                ...Object.values(record.localNames || {}),
+              ]
+                .filter(Boolean)
+                .map(
+                  (name) =>
+                    `${String(name).toLowerCase()}|${record.latitude.toFixed(3)}|${record.longitude.toFixed(3)}`,
+                ),
             ),
           );
           for (const place of Array.isArray(placesPayload?.places)

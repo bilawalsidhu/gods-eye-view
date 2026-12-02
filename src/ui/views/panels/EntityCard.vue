@@ -797,8 +797,8 @@ watch(
             <dl class="entity-card__facts">
               <div v-for="fact in gridFacts" :key="fact.field" class="entity-card__fact" :class="{ 'entity-card__fact--wide': wideFact(fact) }">
                 <dt>{{ factLabel(fact) }}</dt>
-                <!-- A name as mapped runs in its own script's direction. -->
-                <dd :title="factValue(fact)" :dir="fact.field === 'originalName' ? 'auto' : undefined">{{ factValue(fact) }}</dd>
+                <!-- A name as mapped is isolated in its own script's direction. -->
+                <dd :title="fact.full ?? factValue(fact)"><bdi v-if="fact.field === 'originalName'">{{ factValue(fact) }}</bdi><template v-else>{{ factValue(fact) }}</template></dd>
               </div>
               <div v-for="fact in extraFacts" :key="`extra:${fact.label}`" class="entity-card__fact">
                 <dt>{{ fact.label }}</dt>

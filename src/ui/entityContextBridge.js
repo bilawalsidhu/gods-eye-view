@@ -436,6 +436,7 @@ export function installEntityContext({
           current.title !== current.key
             ? current.title
             : null;
+        const modelName = publicEventTitle ?? current.dataName ?? null;
         const coordinates = {
           lat: Number(current.lat.toFixed(digits)),
           lon: Number(current.lon.toFixed(digits)),
@@ -448,8 +449,8 @@ export function installEntityContext({
                 cellSizeDegrees: OBSCURED_CELL_DEG,
               },
             }
-          : publicEventTitle
-            ? { ...coordinates, name: publicEventTitle }
+          : modelName
+            ? { ...coordinates, name: modelName }
             : coordinates;
       },
     });

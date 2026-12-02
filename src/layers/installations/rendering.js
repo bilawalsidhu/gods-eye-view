@@ -1,6 +1,6 @@
 import {
   installationClassLabel,
-  installationShownTitle,
+  installationDisplayName,
 } from './classLabel.js';
 import { onLocaleChange, t } from '../../i18n/index.js';
 import { LAYER_ID, MAX_RENDERED, COLOR_BY_CLASS } from './policy.js';
@@ -55,7 +55,7 @@ export function createRendering({
   /** The tracked card's title, class and colour for a site, in the UI language. */
   function labelModelFor(record) {
     return {
-      title: installationShownTitle(record) || t('MAPPED INSTALLATION'),
+      title: installationDisplayName(record) || t('MAPPED INSTALLATION'),
       details: [
         installationClassLabel(record.class),
         ...(record.memberNames || []).slice(0, 3),
@@ -411,6 +411,7 @@ export function createRendering({
           memberNames: record.memberNames || [],
           // For the Contacts heading, in the UI language.
           localNames: record.localNames || null,
+          originalName: record.originalName || null,
           primaryType: record.primaryType || null,
           placeTypes: Array.isArray(record.placeTypes) ? record.placeTypes : [],
           validation: record.validation,
