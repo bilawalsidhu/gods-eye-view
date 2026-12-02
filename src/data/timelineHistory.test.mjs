@@ -228,7 +228,7 @@ test('a run that starts after the held fixes, or a history not of its own fixes,
   );
 });
 
-test('a circling helicopter keeps every fix of its orbit, on its own reported track and speed', () => {
+test('a circling helicopter keeps fixes at least 5 s apart, on its own reported track and speed', () => {
   // An AS350's real reports: seconds, lat, lon, track, speed (kt).
   const reports = [
     [0, 36.16026, -115.08425, 205.4, 65.3],
@@ -261,15 +261,18 @@ test('a circling helicopter keeps every fix of its orbit, on its own reported tr
     35,
     fixes[0].atMs,
   );
+  const kept = history.map((entry) =>
+    fixes.find((f) => f.atMs === entry.epochMs),
+  );
   assert.deepEqual(
-    history.map((entry) => entry.epochMs),
-    fixes.map((f) => f.atMs),
+    kept.map((f) => f.atMs / 1000),
+    [0, 6, 15, 24, 29, 34, 39, 44, 49, 55, 61],
   );
   assert.deepEqual(
     history.map((entry) => entry.track),
-    fixes.map((f) => f.courseDeg),
+    kept.map((f) => f.courseDeg),
   );
-  assert.equal(history[1].velocity, fixes[1].speedMps);
+  assert.equal(history[1].velocity, kept[1].speedMps);
 });
 
 test('snapshots loaded well ahead of fast play keep the fixes at the time drawn, however dense', () => {
