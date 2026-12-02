@@ -519,7 +519,8 @@ test('an S2 day drapes through fetchTile, not a GIBS URL', async () => {
   const result = await spec.fetchTile({ tile: tile(3), url: spec.url, signal });
   assert.deepEqual(result, { bytes, contentType: 'image/png' });
   assert.deepEqual(calls[0].req, {
-    tile: tile(3),
+    // The globe port's `level` is the worker's `z`.
+    tile: { x: 3, y: 0, z: 1 },
     scenes: S2A.granules,
     render: 'tci',
   });

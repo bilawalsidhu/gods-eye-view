@@ -109,11 +109,18 @@ export function createRecentImageryRenderer({
   const admit = admitTileRequests(admission, requestRender);
   const warned = new Set();
 
-  /** A cancelled, undrawn or failed tile is missing, never an error. */
+  /**
+   * A cancelled, undrawn or failed tile is missing, never an error. The
+   * globe port's tile is `{ x, y, level }`; the worker's is `{ x, y, z }`.
+   */
   function fetchCogTile(candidate, { tile, signal }) {
     if (!cog) return Promise.resolve({ missing: true });
+    const { x, y, level: z } = tile;
     return cog
-      .tile({ tile, scenes: candidate.granules, render: 'tci' }, signal)
+      .tile(
+        { tile: { x, y, z }, scenes: candidate.granules, render: 'tci' },
+        signal,
+      )
       .then(({ bytes, drawn }) =>
         drawn && bytes
           ? { bytes, contentType: 'image/png' }
