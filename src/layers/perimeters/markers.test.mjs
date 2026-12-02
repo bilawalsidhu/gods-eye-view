@@ -37,7 +37,8 @@ function withOverlay(read) {
       isOwnedByOtherLayer: () => false,
     },
   });
-  const click = (hit) => onClick(hit);
+  // A still press, as the input dispatcher measures a plain click.
+  const click = (hit) => onClick({ gesture: { travelPx: 0 }, ...hit });
   return {
     ...h,
     published,

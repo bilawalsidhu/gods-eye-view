@@ -41,7 +41,7 @@ import {
   localAdsbTitle,
 } from './card.js';
 import { createLocalAdsbEnrichment, localAdsbClass } from './enrichment.js';
-import { createLocalAdsbModels } from './models.js';
+import { createLocalAdsbModels, verticalRateMps } from './models.js';
 import { LocalAdsbMotion } from './motion.js';
 import {
   ENTITY_PREFIX,
@@ -79,6 +79,7 @@ const MARKER_RANGE = Object.freeze([0, 2_000_000]);
 let instances = 0;
 /** Trail lines pass through their aircraft; a click never stops on one. */
 const TRAIL_PICK_PREFIX = 'gev-trail:';
+
 /** The DISPLAY rail's first-run 3D preference, used when no reader is wired. */
 const DEFAULT_DISPLAY = Object.freeze({
   models3d: true,
@@ -314,9 +315,7 @@ export function createLocalAdsbLayer({
       altitudeM: Number.isFinite(record.altitudeFt)
         ? record.altitudeFt * FOOT_M
         : null,
-      verticalRateMps: Number.isFinite(record.verticalRateFpm)
-        ? (record.verticalRateFpm * FOOT_M) / 60
-        : null,
+      verticalRateMps: verticalRateMps(record),
       origin: route.origin,
       destination: route.destination,
     });
@@ -1011,7 +1010,7 @@ export function createLocalAdsbLayer({
      * query engine. On demand only (once per spoken query); [] while the
      * layer is off.
      * @param {number} [maxCount=Infinity] Most records to return.
-     * @returns {Array<Object>} {id, icao24, callsign, lat, lon, altitudeM, speedKts, heading, onGround}.
+     * @returns {Array<Object>} {id, icao24, callsign, lat, lon, altitudeM, speedKts, heading, verticalRateMps, onGround}.
      */
     getAnalystRecords(maxCount = Infinity) {
       if (!enabled) return [];
@@ -1035,6 +1034,7 @@ export function createLocalAdsbLayer({
             : null,
           speedKts: num(record.groundSpeedKt),
           heading: num(record.trackDeg),
+          verticalRateMps: verticalRateMps(record),
           onGround: record.onGround === true,
         });
       }
