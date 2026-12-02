@@ -82,6 +82,15 @@ import { cssColor } from '../../render/color.js';
 
 import { KNOT_MPS } from '../../data/units.js';
 import { PACE_MAX_HZ, PACE_MIN_HZ, PACE_STEP_PX } from '../../renderPace.js';
+import {
+  computeVesselThinningRank,
+  contactThinningHash,
+  isVesselEligibleForTier,
+} from '../../data/contactThinning.js';
+import { hasLayerSpotlight, isSpotlightMatch } from '../../data/spotlight.js';
+
+/** Reusable flags object for zero-alloc vessel thinning eligibility checks. */
+const _vesselThinFlags = { isFixed: false, primaryCategoriesShown: true };
 
 /** A moving vessel's next frame is asked for once it would move this far on
  * screen (pixels), so it glides when it moves visibly and the scene idles
@@ -848,12 +857,13 @@ export function createRendering({
     return {
       id: visual.iconId,
       // Hidden while the bridge camera rides it, its model owns the visual
-      // (past any active 180 ms dissolve), it is a wide-view buoy, it is not
-      // there yet or its category is hidden.
+      // (past any active 180 ms dissolve), it is a wide-view buoy, altitude
+      // thinning hid it, it is not there yet, or its category is hidden.
       show:
         !isCockpitSubject(record) &&
         (!visual.modelOwnsVisual || Boolean(dissolve)) &&
         !visual.aidHidden &&
+        !visual.thinned &&
         visual.seen &&
         categoryShown(record),
       pos: plan?.pos ?? visual.position,
@@ -949,6 +959,7 @@ export function createRendering({
     icons.remove(visual.iconId);
     iconRecords.delete(visual.iconId);
     planFrom.delete(visual.iconId);
+    vesselState._thinningHashes.delete(record.id || visual.iconId);
   }
 
   function shipScale(record) {
@@ -1849,7 +1860,80 @@ export function createRendering({
       let cameIntoView = false;
       // The chips' counts, taken in the pass that visits every record.
       const categoryCounts = new Map();
-      for (const record of state.records.all) {
+      const all = state.records.all;
+      const total = all.length;
+
+      // Deterministic zero-alloc cube-sphere altitude thinning (HAL-1237).
+      const thinner = vesselState._thinner;
+      const thinActive = thinner.beginPass(total, pose?.height ?? NaN, false);
+      if (thinActive) {
+        const cats = vesselState.categories;
+        // Only lift intrinsic harbor/small-craft drops when the operator
+        // narrowed out all primary shipping categories (tankers, cargo, passenger).
+        const primaryCategoriesShown =
+          !cats ||
+          cats.tankers !== false ||
+          cats.cargo !== false ||
+          cats.passenger !== false;
+        const spotlightOn =
+          hasLayerSpotlight('ais-live-vessels') || hasLayerSpotlight('vessels');
+        const focusVesselId =
+          focusTarget?.ownerLayer === 'ais-live-vessels' ||
+          focusTarget?.ownerLayer === 'vessels'
+            ? focusTarget.id
+            : null;
+        const hashCache = vesselState._thinningHashes;
+        for (let i = 0; i < total; i += 1) {
+          const record = all[i];
+          if (!categoryShown(record) || !seenYet(record)) continue;
+          const exempt =
+            record === state.selectedRecord ||
+            record.id === state.cockpitSubjectId ||
+            (focusVesselId != null &&
+              (record.id === focusVesselId || record.mmsi === focusVesselId)) ||
+            (spotlightOn &&
+              (isSpotlightMatch('ais-live-vessels', record.id, record) ||
+                (record.mmsi &&
+                  isSpotlightMatch('ais-live-vessels', record.mmsi, record)) ||
+                isSpotlightMatch('vessels', record.id, record) ||
+                (record.mmsi &&
+                  isSpotlightMatch('vessels', record.mmsi, record))));
+          if (exempt) {
+            thinner.keepExempt(i);
+            continue;
+          }
+          const fixed = isFixedMark(record);
+          const kind = fixed ? 'other' : vesselKind(record.type);
+          _vesselThinFlags.isFixed = fixed;
+          _vesselThinFlags.primaryCategoriesShown = primaryCategoriesShown;
+          if (
+            !isVesselEligibleForTier(
+              record,
+              kind,
+              thinner.tier,
+              _vesselThinFlags,
+            )
+          ) {
+            continue;
+          }
+          const visual = getVisual(record);
+          const pos = visual.position;
+          if (!pos) continue;
+          const idKey = record.id || visual.iconId;
+          let hash = hashCache.get(idKey);
+          if (hash === undefined) {
+            hash = contactThinningHash(idKey);
+            hashCache.set(idKey, hash);
+          }
+          const rank = computeVesselThinningRank(record, kind, fixed);
+          thinner.offerPos(i, pos, rank, hash);
+        }
+        thinner.finishPass();
+      }
+      const keepMask = thinner.keepMask;
+
+      for (let i = 0; i < total; i += 1) {
+        const record = all[i];
         const { category } = recordClass(record);
         categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
         const visual = getVisual(record);
@@ -1866,8 +1950,13 @@ export function createRendering({
         }
         const wasVisible = visual.visible;
         const aidHidden = isAidCulled(record, lastAidsHidden);
+        const thinned = thinActive && keepMask[i] === 0;
+        const thinFlipped = Boolean(visual.thinned) !== thinned;
+        visual.thinned = thinned;
         visual.visible =
-          !aidHidden && isVisible(visual.cullPosition, occluder, record);
+          !aidHidden &&
+          !thinned &&
+          isVisible(visual.cullPosition, occluder, record);
         // One that comes into view was not placed while hidden.
         if (visual.visible && wasVisible === false) cameIntoView = true;
         // One in view that the clock passes have not moved to the time yet
@@ -1879,10 +1968,17 @@ export function createRendering({
           catchUpVisual(record, catchUpAtMs)
         )
           visual.visible =
-            !aidHidden && isVisible(visual.cullPosition, occluder, record);
-        // A vessel the time drawn reaches (or leaves), or a buoy crossing the
-        // 45 km altitude ceiling, shows (or hides) its icon.
-        if (visual.seen !== seenYet(record) || visual.aidHidden !== aidHidden)
+            !aidHidden &&
+            !thinned &&
+            isVisible(visual.cullPosition, occluder, record);
+        // A vessel the time drawn reaches (or leaves), a buoy crossing the
+        // 45 km altitude ceiling, or a contact crossing an altitude-thinning
+        // tier shows (or hides) its icon.
+        if (
+          visual.seen !== seenYet(record) ||
+          visual.aidHidden !== aidHidden ||
+          thinFlipped
+        )
           syncRecordIcon(record);
         if (visual.visible) labelCandidates.push(record);
       }

@@ -1,5 +1,6 @@
 import { findCamera, findFrame } from '../../render/rendererOf.js';
 import { loadFleetModelSet } from '../../data/fleetModels.js';
+import { subscribeSpotlight } from '../../data/spotlight.js';
 import { forgetPlacedAircraft } from './placed.js';
 
 export function createLifecycle({
@@ -156,8 +157,17 @@ export function createLifecycle({
         // later, so the model handoff and focus land with the camera.
         flightState._moveEndRemove = camera.on('moveEnd', () => {
           flightState._lastFleetTickMs = 0;
+          flightState._thinningDirty = true;
         });
       }
+      if (!flightState._spotlightUnsub) {
+        flightState._spotlightUnsub = subscribeSpotlight(() => {
+          flightState._thinningDirty = true;
+          flightState._lastFleetTickMs = 0;
+          services.render?.governorRequestRender?.('flights-spotlight-thin');
+        });
+      }
+      flightState._thinningDirty = true;
       flightState.timeline.start();
     },
 
@@ -198,6 +208,12 @@ export function createLifecycle({
         flightState._moveEndRemove();
         flightState._moveEndRemove = null;
       }
+      if (flightState._spotlightUnsub) {
+        flightState._spotlightUnsub();
+        flightState._spotlightUnsub = null;
+      }
+      flightState._thinner.reset();
+      flightState._thinningDirty = true;
     },
 
     /**
@@ -245,6 +261,14 @@ export function createLifecycle({
         flightState._moveEndRemove();
         flightState._moveEndRemove = null;
       }
+      if (flightState._spotlightUnsub) {
+        flightState._spotlightUnsub();
+        flightState._spotlightUnsub = null;
+      }
+      flightState._thinner.reset();
+      flightState._thinningHashes.clear();
+      flightState._thinningDirty = true;
+      flightState._lastThinningTracked = null;
       parts.rendering._releaseModels();
       parts.icons._disposeIcons();
       parts.tracking._disposeTrackedIcon();

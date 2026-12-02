@@ -3,6 +3,7 @@ import { VesselRecords } from './records.js';
 import { DEFAULT_AIS_RUNTIME, followsClock } from './policy.js';
 import { worldTimeFor } from '../../time/worldClock.js';
 import { DEFAULT_VESSEL_CATEGORY_VISIBILITY } from '../../data/vesselTypes.js';
+import { ContactThinner } from '../../data/contactThinning.js';
 
 export function createVesselState({ source, services }) {
   const {
@@ -68,6 +69,11 @@ export function createVesselState({ source, services }) {
   vesselState._unkeyedIconSequence = 0;
   // The ship whose icon is hidden under the bridge camera (cockpit subject).
   vesselState._iconHiddenId = null;
+
+  /** Deterministic cube-sphere altitude thinner (HAL-1237). */
+  vesselState._thinner = new ContactThinner('vessels');
+  vesselState._thinningHashes = new Map();
+  vesselState._spotlightUnsub = null;
 
   vesselState.state = {
     feed: createVesselFeed(),

@@ -1505,7 +1505,7 @@ export function createAircraftModels({
       t,
       state._scratchFleetRenderTime,
     );
-    afterReplan(renderTime, t, nowMs, pose?.position ?? null);
+    afterReplan(renderTime, t, nowMs, pose?.position ?? null, pose);
     const focusTarget = getFocusTarget();
     parts.icons._focusIcons(t, nowMs, focusTarget);
     // Airborne helicopters in view step their rotor frame (none: no work).

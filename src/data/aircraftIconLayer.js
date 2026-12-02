@@ -142,11 +142,13 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
   const pending = new Map();
   const removed = new Set();
   // Ids not drawn whatever their item says: following the clock, the time
-  // drawn is before the contact was there (`setUnseen`).
+  // drawn is before the contact was there (`setUnseen`), or altitude thinning
+  // hid it to preserve visual clarity and frame budget (`setThinned`).
   const unseen = new Set();
-  /** The item as the draw set takes it: hidden while unseen. */
+  const thinned = new Set();
+  /** The item as the draw set takes it: hidden while unseen or thinned. */
   const drawnItem = (item) =>
-    unseen.has(item.id) && item.show !== false
+    (unseen.has(item.id) || thinned.has(item.id)) && item.show !== false
       ? { ...item, show: false }
       : item;
   // The ids the draw set holds.
@@ -203,12 +205,13 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
      * Infinity when planned to hold, -Infinity while never planned.
      */
     expires: (id) => book.expiresAt(id),
-    /** The ids whose motion ran out by `t`, to plan afresh. */
-    due: (t) => book.due(t),
+    /** The non-thinned ids whose motion ran out by `t`, to plan afresh. */
+    due: (t) => book.dueIterable(t, thinned),
     /** Where an id is drawn at `t` (into `result` when given), or null. */
     position: (id, t, result) => book.position(id, t, result),
     course: (id, t) => book.course(id, t),
-    shown: (id) => book.item(id)?.show !== false && !unseen.has(id),
+    shown: (id) =>
+      book.item(id)?.show !== false && !unseen.has(id) && !thinned.has(id),
     focus: (id) => book.focus(id),
     alpha: (id) => book.item(id)?.alpha ?? 1,
     scale: (id) => book.item(id)?.scale ?? 1,
@@ -255,11 +258,29 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     },
     /** Whether an id is kept from being drawn (`setUnseen`). */
     unseen: (id) => unseen.has(id),
+    /**
+     * Hide (true) or restore (false) an id under altitude/density thinning
+     * without disturbing its `show` (model handoff / tracking) or `unseen`
+     * (timeline) flags. Returns true when membership flipped.
+     */
+    setThinned(id, value) {
+      const item = book.item(id);
+      const next = Boolean(value);
+      if (!item || thinned.has(id) === next) return false;
+      if (next) thinned.add(id);
+      else thinned.delete(id);
+      pending.set(id, drawnItem(item));
+      schedule();
+      return true;
+    },
+    /** Whether an id is currently hidden by altitude thinning. */
+    thinned: (id) => thinned.has(id),
     setFocus: (id, factor) => icons.update(id, { focus: factor }),
     remove(id) {
       if (!book.has(id)) return;
       book.remove(id);
       unseen.delete(id);
+      thinned.delete(id);
       pending.delete(id);
       if (sent.has(id)) {
         removed.add(id);
@@ -267,8 +288,9 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
       }
     },
     clear() {
-      for (const id of book.ids()) book.remove(id);
+      book.dispose();
       unseen.clear();
+      thinned.clear();
       pending.clear();
       removed.clear();
       sent.clear();
@@ -277,8 +299,9 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     /** Write what is waiting now. */
     flush,
     dispose() {
-      for (const id of book.ids()) book.remove(id);
+      book.dispose();
       unseen.clear();
+      thinned.clear();
       pending.clear();
       removed.clear();
       sent.clear();
@@ -1049,7 +1072,10 @@ export function createAircraftIcons({
         for (const [icao24, from] of planFrom)
           if (from > t) _planIcon(icao24, { rewound: true });
       replannedAt = t;
-      for (const icao24 of state._icons.due(t)) _planIcon(icao24);
+      for (const icao24 of state._icons.due(t)) {
+        if (state._icons.thinned(icao24)) continue;
+        _planIcon(icao24);
+      }
     } finally {
       planView = null;
     }

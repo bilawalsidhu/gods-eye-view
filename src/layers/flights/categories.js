@@ -335,6 +335,8 @@ export function createCategories({ flightState, services, parts, layer }) {
     if (categoriesSame && filterSame) return;
     flightState._categories = next;
     flightState._flightFilter = nextFilter;
+    flightState._thinningDirty = true;
+    flightState._lastFleetTickMs = 0;
     const icons = flightState._icons;
     if (icons) {
       const hidden = [];

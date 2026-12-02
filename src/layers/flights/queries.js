@@ -982,8 +982,13 @@ export function createQueries({
         if (
           !aircraftIncludedInNearby({
             isTracked,
+            // Altitude thinning hides far icons visually but never removes the
+            // contact from proximity queries (e.g. voice "frame overhead" or
+            // cockpit class targeting), matching live vessel `getNearby`.
             billboardShown:
-              icons.shown(icao24) && parts.icons._aboveHorizon(drawn, occluder),
+              icons.item(icao24)?.show !== false &&
+              !icons.unseen(icao24) &&
+              parts.icons._aboveHorizon(drawn, occluder),
             modelRendering: parts.rendering._modelOwnsVisual(icao24),
             includeHidden,
           })
