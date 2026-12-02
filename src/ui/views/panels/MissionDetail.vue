@@ -67,7 +67,7 @@ watch(
         <strong>{{ m.replay.transportLabel || t('Ascent replay') }}</strong>
         <span v-if="m.distance || m.speed" class="mission-card__telemetry">{{ [m.distance, m.speed].filter(Boolean).join(' · ') }}</span>
       </div>
-      <CloseUpMap v-else :key="`map-${m.id}`" class="entity-hero__layer is-shown" :active="contextViewShown" :lat="m.lat" :lon="m.lon" icon="rocket_launch" :card="mapCard" />
+      <CloseUpMap v-else :key="`map-${m.id}`" class="entity-hero__layer is-shown" :active="contextViewShown" :lat="m.lat" :lon="m.lon" :card="mapCard" />
     </div>
 
     <header class="entity-card__head">

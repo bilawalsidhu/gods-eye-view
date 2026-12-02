@@ -124,6 +124,17 @@ export function normalizeFlightFilter(params, current = NO_FLIGHT_FILTER) {
   };
 }
 
+const airlineSets = new WeakMap();
+/** A filter's airline codes as a set, made once per list. */
+function airlineCodes(airlines) {
+  let codes = airlineSets.get(airlines);
+  if (!codes) {
+    codes = new Set(airlines);
+    airlineSets.set(airlines, codes);
+  }
+  return codes;
+}
+
 /**
  * Whether a contact's record passes an airline and type filter: an airline
  * matches a callsign made of its designator and a flight number (DAL123),
@@ -138,10 +149,11 @@ export function matchesFlightFilter(meta, filter) {
     const callsign = String(meta?.callsign ?? '')
       .trim()
       .toUpperCase();
+    // Airline codes are three letters: one set lookup per record, as whole
+    // scans ask for every flight.
     if (
-      !filter.airlines.some(
-        (code) => callsign.startsWith(code) && /^\d/.test(callsign.slice(3)),
-      )
+      !airlineCodes(filter.airlines).has(callsign.slice(0, 3)) ||
+      !/^\d/.test(callsign.slice(3))
     )
       return false;
   }

@@ -25,7 +25,9 @@ export const CLOSE_UP_ZOOM = Object.freeze({
   airport: 12,
   fire: 12,
   'fire perimeter': 11,
-  vessel: 12,
+  // Moving craft show the country round them, so the map has names to read.
+  aircraft: 5,
+  vessel: 5,
   earthquake: 11,
   installation: 12,
   place: 14,

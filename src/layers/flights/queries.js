@@ -26,6 +26,27 @@ import {
 import { emergencyBroadcastPhrase } from '../../data/aircraftEmergency.js';
 import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { matchesFlightFilter } from './categories.js';
+
+// Public passenger-airline designators, major scheduled carriers from every
+// region. Cargo and charter operators stay out; a mixed carrier's freighter
+// flights cannot be told apart by callsign. A generic flight callsign or a
+// negative match in the military registry is not civilian identification.
+const PASSENGER_AIRLINE_FILTER = Object.freeze({
+  airlines: Object.freeze(
+    (
+      'AAL AAR AAY ABL ABY ACA AEA AEE AFL AFR AIC AIQ AKJ AMX ANA ANZ APJ ARG ' +
+      'ASA AUA AVA AWQ AXB AXM AZU BAW BEL BTI BTK CAL CCA CEB CES CFG CHH CMP ' +
+      'CPA CQH CSH CSN CSZ CTN CXA DAH DAL DKH DLH EDV EIN EJU ELY ENY ETD ETH ' +
+      'EVA EWG EXS EZS EZY FDB FFT FIN GFA GIA GLO HAL HVN IBE IBS ICE IGO ITY ' +
+      'JAL JBU JIA JJA JNA JST JZA KAC KAL KLM KNE KQA LAN LNI LOT MAS MSR NAX ' +
+      'NKS NOZ OMA PAL PGT POE QFA QTR RAM RJA ROT ROU RPA RUK RYR SAA SAS SEJ ' +
+      'SIA SKW SVA SWA SWR SXS TAM TAP TAR TGW THA THY TRA TVF TWB UAE UAL VIR ' +
+      'VIV VJC VLG VOE VOI VOZ WJA WUK WZZ XAX'
+    ).split(' '),
+  ),
+  types: Object.freeze([]),
+});
 
 /** The feed query around the camera's ground point, or {} with none. */
 export function flightQuery(viewer) {
@@ -246,8 +267,8 @@ export function createQueries({
    * @param {{military?: boolean, routeOk?: boolean}} [flags] - Shared-registry
    *   military flag + route-plausibility verdict.
    * @returns {{id: string, icao24: string, callsign: string|null, lat: number|null,
-   *   lon: number|null, altitudeM: number|null, speedMps: number|null,
-   *   heading: number|null, verticalRateMps: number|null, onGround: boolean,
+   *   lon: number|null, altitudeM: number|null, measuredHeightM: number|null,
+   *   speedMps: number|null, heading: number|null, verticalRateMps: number|null, onGround: boolean,
    *   military: boolean, aircraftClass: string|null, transmitter: boolean,
    *   stationType: string|null, originCountry: string|null,
    *   operator: string|null, squawk: string|null, emergency: boolean,
@@ -290,6 +311,11 @@ export function createQueries({
       lat: num(info?.rawLat),
       lon: num(info?.rawLon),
       altitudeM: num(info?.altitude), // barometric/MSL — the aviation field, not the render height
+      // Overhead uses the reported height (geo, else baro), or null while invented.
+      measuredHeightM:
+        info?.renderAltitudeInvented === true
+          ? null
+          : num(info?.renderAltitudeM),
       speedMps: num(info?.velocity),
       heading: num(info?.true_track),
       verticalRateMps: num(info?.verticalRate),
@@ -664,25 +690,44 @@ export function createQueries({
      * Return shape mirrors militaryFlightsLayer.getNearby (id/icao24/position/distance).
      * @param {{x: number, y: number, z: number}} center - Reference position in ECEF coordinates.
      * @param {number} range - Maximum distance in meters (Infinity if not finite).
-     * @param {number} [maxCount=50] - Maximum number of results to return.
+     * @param {number} [maxCount=50] - Maximum number of results to return; Infinity returns every match.
      * @param {object} [options] Query membership options.
      * @param {boolean} [options.includeHidden=false] Include loaded horizon-hidden aircraft.
+     * @param {boolean} [options.passengerOnly=false] Only eligible public passenger-airline flights.
      * @returns {Array<{id: string, icao24: string, callsign: string|null, position: {x: number, y: number, z: number}, distance: number, aircraftClass: string|null, altitudeM: number|null, velocityMps: number|null, track: number|null}>}
      */
-    getNearby(center, range, maxCount = 50, { includeHidden = false } = {}) {
+    getNearby(
+      center,
+      range,
+      maxCount = 50,
+      { includeHidden = false, passengerOnly = false } = {},
+    ) {
       const icons = flightState._icons;
       if (!center || !icons || !icons.show) return [];
       const occluder = parts.icons._occluder();
       const t = parts.icons._displayMs();
       const scratch = flightState._scratchNearbyPos;
 
-      const limit = analystRecordLimit(maxCount, { fallback: 50, min: 1 });
+      // An explicit Infinity asks for every match.
+      const limit =
+        maxCount === Infinity
+          ? Infinity
+          : analystRecordLimit(maxCount, { fallback: 50, min: 1 });
       const maxRange =
         Number.isFinite(range) && range > 0 ? range : Number.POSITIVE_INFINITY;
 
       const nearby = [];
 
       for (const icao24 of icons.ids()) {
+        const info = flightState.records.data.get(icao24);
+        if (
+          passengerOnly &&
+          (!matchesFlightFilter(info, PASSENGER_AIRLINE_FILTER) ||
+            isMilitaryIcao(icao24) ||
+            isTr3b(icao24) ||
+            flightState.records.missingPolls.get(icao24))
+        )
+          continue;
         const isTracked = icao24 === flightState._trackedIcao;
         const trackedPos = isTracked
           ? parts.motion._trackedDisplayCached()
@@ -705,7 +750,6 @@ export function createQueries({
         if (distance > maxRange) continue;
         const pos = trackedPos || clone(drawn);
 
-        const info = flightState.records.data.get(icao24);
         const callsign = info?.callsign?.trim() || null;
         nearby.push({
           // Label. Callers that need identity read `icao24` (Context cohorts do).

@@ -2774,7 +2774,7 @@ test('the first Inspector read includes a manager attached during bridge setup',
   f.replaceManager([enabled('flights', { count: 17, lastUpdate: 2 })]);
   await setImmediate();
   assert.equal(f.store.inspectorRows[0].id, 'flights');
-  assert.equal(f.countRequests.length, 0);
+  assert.equal(f.countRequests.length, 1);
   assert.equal(
     f.samples,
     1,
@@ -2816,8 +2816,8 @@ test('counts admit only the settled Inspector state, and Directions does not fil
   await nextTick();
   assert.equal(
     f.countRequests.length,
-    0,
-    'the layer turning on wins over reopening',
+    1,
+    'a shown Inspector asks with a layer on',
   );
   assert.equal(
     f.samples,
@@ -2828,17 +2828,13 @@ test('counts admit only the settled Inspector state, and Directions does not fil
   f.setRows([]);
   f.show(false);
   await nextTick();
-  assert.equal(
-    f.countRequests.length,
-    0,
-    'hiding wins over the last layer turning off',
-  );
+  assert.equal(f.countRequests.length, 1, 'hiding asks nothing more');
   assert.equal(f.samples, 1, 'the hidden revision does not sample the manager');
 
   f.setRows([enabled('directions')]);
   f.show(true);
   await nextTick();
-  assert.equal(f.countRequests.length, 1);
+  assert.equal(f.countRequests.length, 2, 'reopening asks again');
 });
 
 test('count admission waits for matching metadata when an earlier post callback reveals the Inspector', async (t) => {
@@ -2850,11 +2846,7 @@ test('count admission waits for matching metadata when an earlier post callback 
   f.setRows([enabled('satellites')]);
   await nextTick();
   assert.equal(f.store.inspectorRows[0].id, 'satellites');
-  assert.equal(
-    f.countRequests.length,
-    0,
-    'hidden metadata cannot cause an empty count ask',
-  );
+  assert.equal(f.countRequests.length, 1, 'one ask once the Inspector shows');
 });
 
 test('count admission uses a manager replaced after the Inspector reads its rows', async (t) => {
@@ -2879,7 +2871,7 @@ test('count admission uses a manager replaced after the Inspector reads its rows
   f.show(true);
   await setImmediate();
 
-  assert.equal(f.countRequests.length, 0);
+  assert.equal(f.countRequests.length, 1);
   assert.equal(f.store.inspectorRows[0].id, 'satellites');
 });
 
@@ -2931,28 +2923,24 @@ test('a reopened Inspector uses the current globe rows when deciding whether to 
   );
 });
 
-test('Radio and the Missions roster prevent a counts request; a pulse finds a silent manager replacement', async (t) => {
+test('Radio and the Missions roster still get the worldwide counts; a pulse finds a silent manager replacement', async (t) => {
   const f = inspectorFixture(t);
   f.setRows([enabled('radio')]);
   f.show(true);
   await nextTick();
-  assert.equal(f.countRequests.length, 0, 'Radio alone fills the Inspector');
+  assert.equal(f.countRequests.length, 1, 'the summary shows with Radio on');
 
   f.setRows([]);
   f.missions.setEnabled(true);
   await nextTick();
-  assert.equal(
-    f.countRequests.length,
-    0,
-    'the roster alone fills the Inspector',
-  );
+  assert.equal(f.countRequests.length, 1, 'one ask while shown');
 
   f.setRows([enabled('flights')]);
   f.missions.setEnabled(false);
   await nextTick();
   f.replaceManager([]);
   await nextTick();
-  assert.equal(f.countRequests.length, 0);
+  assert.equal(f.countRequests.length, 1);
   assert.deepEqual(
     f.store.inspectorRows.map((row) => row.id),
     ['flights'],
@@ -2976,7 +2964,7 @@ test('a same-center globe crossing refreshes metadata and pauses weather and adm
   f.setRows([enabled('flights')]);
   await f.openAndRead();
   assert.equal(f.weatherRequests.length, 1);
-  assert.equal(f.countRequests.length, 0);
+  assert.equal(f.countRequests.length, 1);
 
   f.replaceManager([]);
   f.pose.height = 6_000_000;
@@ -3006,7 +2994,7 @@ test('counts recover from an observed coalesced hide; a delivered hide aborts pe
   assert.ok(count.signal.aborted);
   assert.equal(f.countStore.state.lastAttemptAt, null);
   assert.deepEqual(f.countStore.state.counts, {});
-  assert.deepEqual(f.countUpdates, [{ shown: true, nothingOn: true }]);
+  assert.deepEqual(f.countUpdates, [{ shown: true }]);
   assert.equal(
     f.countRequests.length,
     1,
