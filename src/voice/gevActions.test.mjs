@@ -2333,6 +2333,49 @@ test('showing a layer opens the panel that holds its row: Directions lives in Ut
   }
 });
 
+test('turning the Radio layer on reports that nothing is playing and which call plays', async () => {
+  const viewer = fakeVoiceViewer();
+  let enabled = false;
+  let audioState = 'stopped';
+  const dataManager = {
+    layers: new Map([
+      ['radio', { module: { getUIState: () => ({ audioState }) } }],
+    ]),
+    isEnabled: () => enabled,
+    getLayerLifecycleState: () => ({
+      enabled,
+      lifecycleState: enabled ? 'enabled' : 'disabled',
+      uncertain: false,
+    }),
+    getAll: () => [{ id: 'radio', name: 'Radio' }],
+    async setEnabled(_id, value) {
+      enabled = value;
+      return true;
+    },
+  };
+  const runner = createGevActionRunner({
+    viewer,
+    styleManager: {},
+    dataManager,
+  });
+  const silent = await runner('set_layer_visibility', {
+    layerId: 'radio',
+    enabled: true,
+  });
+  assert.equal(silent.ok, true);
+  assert.equal(silent.radioAudio, 'stopped');
+  assert.match(silent.next, /control_radio play/);
+
+  enabled = false;
+  audioState = 'playing';
+  const playing = await runner('set_layer_visibility', {
+    layerId: 'radio',
+    enabled: true,
+  });
+  assert.equal(playing.radioAudio, 'playing');
+  assert.equal(playing.next, undefined, 'a playing station needs no next call');
+});
+
 test('generic layer visibility forwards cancellation and reports semantic failure', async () => {
   const viewer = fakeVoiceViewer();
   let enabled = false;

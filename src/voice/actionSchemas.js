@@ -22,19 +22,6 @@ const schemas = [
       type: 'object',
       additionalProperties: false,
       properties: {
-        locationId: {
-          type: 'string',
-          enum: [
-            'austin',
-            'sf',
-            'nyc',
-            'tokyo',
-            'london',
-            'paris',
-            'dubai',
-            'dc',
-          ],
-        },
         query: {
           type: 'string',
         },
