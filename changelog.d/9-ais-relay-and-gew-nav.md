@@ -43,3 +43,9 @@
   its return value. Wiring it would have needed a layer-subset capability the
   control surface does not have, so the file goes, and `gev-nav.js` no longer
   claims a navigation-only page or disables directions on it (Neo690, #9).
+- **GEV NAV asks for the icons it draws.** The page carried a nine-glyph
+  `icon_names` subset while it mounts the same templates and modules as
+  `index.html`; the 32 glyphs it renders from those drew their literal names
+  instead of a glyph. It now requests the same list, and
+  `src/materialSymbolsSubset.test.mjs` checks every built document rather than
+  `index.html` alone (Neo690, #9).
