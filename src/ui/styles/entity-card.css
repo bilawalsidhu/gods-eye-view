@@ -1040,11 +1040,18 @@
   font-size: 0.66rem;
 }
 
-/* A layer's mark: its map sprite (EntityMark.vue) or its glyph. */
+/* A layer's mark: its map sprite (EntityMark.vue) or its glyph. A glyph is
+   the layer's icon, at the size and accent every on layer's icon wears
+   (radio.css, weather.css). */
 .view-context__block-head .entity-mark {
   flex: none;
   color: #36dcff;
   font-size: 0.9rem;
+}
+
+.view-context__block-head .entity-mark--glyph {
+  color: var(--accent);
+  font-size: 20px;
 }
 
 .view-context__block-name {
