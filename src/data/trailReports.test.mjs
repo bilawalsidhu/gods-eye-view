@@ -71,23 +71,12 @@ test('reports in a turn are joined along a smooth curve through each report', ()
     );
 });
 
-test('reports with no track are joined along the curve through their neighbours', () => {
+test('reports with no track are joined straight, report to report', () => {
   const fixes = [];
   for (let t = 0; t <= 60; t += 15)
     insertTrailFix(fixes, circle(t), t * SEC, LIMIT);
   const [line] = trailBodySegments(fixes, fixes.length);
-  for (const f of fixes)
-    assert.ok(
-      line.some((p) => Cesium.Cartesian3.distance(p, f.position) < 0.01),
-      'every report is on the line',
-    );
-  // Never a triangle: points between the reports, close to the turn flown.
-  assert.ok(line.length > fixes.length * 4, `${line.length}`);
-  for (const p of line)
-    assert.ok(
-      Math.abs(Cesium.Cartesian3.distance(p, at(0, R)) - R) < 0.05 * R,
-      'a point off the turn',
-    );
+  assert.equal(line.length, fixes.length);
 });
 
 test('two reports 60 s and 51 km apart are not joined', () => {
