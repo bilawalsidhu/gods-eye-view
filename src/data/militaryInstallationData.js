@@ -1,6 +1,7 @@
 import {
   UNNAMED_INSTALLATION_FALLBACK,
   UNNAMED_INSTALLATION_LABEL_BY_CLASS,
+  installationNameLanguages,
 } from './installationNames.js';
 
 /**
@@ -98,6 +99,21 @@ function pointFrom(element) {
   return null;
 }
 
+/**
+ * A feature's `name:<language>` tags for English and the shipped UI
+ * languages, by language; blank ones are left out.
+ * @param {object} tags OSM tags.
+ * @returns {Object<string, string>}
+ */
+function localNamesFrom(tags) {
+  const names = {};
+  for (const language of installationNameLanguages) {
+    const value = String(tags[`name:${language}`] || '').trim();
+    if (value) names[language] = value;
+  }
+  return names;
+}
+
 function footprintFrom(element) {
   if (
     !Array.isArray(element?.geometry) ||
@@ -151,6 +167,8 @@ export function normalizeMilitaryInstallations(
       continue;
     }
     ids.add(id);
+    const originalName = String(tags.name || '').trim() || null;
+    const localNames = localNamesFrom(tags);
     records.push({
       id,
       kind: 'installation',
@@ -158,9 +176,12 @@ export function normalizeMilitaryInstallations(
       // geometry, while a footprint-less way/relation has unknown extent.
       osmType: type,
       class: klass,
-      name:
-        String(tags.name || tags['name:en'] || '').trim() ||
-        humanizeInstallationClass(klass),
+      // English first: the server, AI tools and voice read `name`. The map,
+      // card and Contacts show the UI language's name (installationShownName).
+      name: localNames.en || originalName || humanizeInstallationClass(klass),
+      // The name as mapped, in its own script, for the card.
+      originalName,
+      localNames,
       ...point,
       footprint: footprintFrom(element),
       sources: [{ name: 'OpenStreetMap', id: `${type}/${osmId}`, retrievedAt }],

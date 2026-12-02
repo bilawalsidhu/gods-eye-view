@@ -19,7 +19,8 @@ import {
 } from './contextGeometry.js';
 import { pointInPreparedArea, prepareArea } from './areaGeometry.js';
 import { msg } from '../i18n/marker.js';
-import { t } from '../i18n/index.js';
+import { getLocale, t } from '../i18n/index.js';
+import { installationShownName } from './installationNames.js';
 import { AIRCRAFT_CLASS_LABELS } from './aircraftClass.js';
 import { aircraftEmergency } from './aircraftEmergency.js';
 import {
@@ -240,10 +241,14 @@ const HIDDEN_FACTS = new Set([
   'routeId',
   'building',
   'key',
+  // A mapped site's names by language: its title is the UI language's.
+  'localNames',
 ]);
 
 /** Facts that lead the list when a record has them, in this order. */
 const FACT_ORDER = [
+  // A site's name as mapped, when the title is another language's.
+  'originalName',
   'callsign',
   'registration',
   'operator',
@@ -292,6 +297,7 @@ const FACT_ORDER = [
 
 /** Plain labels for record fields. Unlisted fields are spelled out. */
 const FACT_LABELS = Object.freeze({
+  originalName: msg('Original name'),
   flightsCount: msg('Flights'),
   militaryAircraftCount: msg('Military aircraft'),
   vesselsCount: msg('AIS vessels'),
@@ -465,10 +471,17 @@ export function recordPosition(record) {
   return lat === null || lon === null ? null : { lat, lon };
 }
 
-/** The name a person would use for a record. */
+/**
+ * The name a person would use for a record. A record that carries its names
+ * by language (a mapped site's `localNames`) goes by the UI language's.
+ */
 export function recordTitle(record) {
   for (const field of TITLE_FIELDS) {
-    const value = text(record?.[field]);
+    const value = text(
+      field === 'name' && record?.localNames
+        ? installationShownName(record, getLocale())
+        : record?.[field],
+    );
     if (value) return value;
   }
   // An unnamed site goes by its operator before a bare database number.
@@ -768,7 +781,10 @@ export function formatFact(
       context: CODE_CONTEXTS[`${field}:${raw}`],
     });
   // Identifiers and names stay exactly as the feed gives them.
-  const verbatim = KEY_FIELDS.includes(field) || TITLE_FIELDS.includes(field);
+  const verbatim =
+    KEY_FIELDS.includes(field) ||
+    TITLE_FIELDS.includes(field) ||
+    field === 'originalName';
   const shown = verbatim ? raw : plainWord(raw);
   return { value: shown.length > 80 ? `${shown.slice(0, 77)}…` : shown };
 }

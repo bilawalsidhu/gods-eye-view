@@ -1,7 +1,10 @@
 /** Pure proximity helpers for Global Context. No capability modeling. */
 
-import { msg, t } from '../i18n/index.js';
-import { UNNAMED_PLACE_NAMES } from './installationNames.js';
+import { getLocale, msg, t } from '../i18n/index.js';
+import {
+  UNNAMED_PLACE_NAMES,
+  installationShownName,
+} from './installationNames.js';
 import { formatDistanceText } from './distanceFormat.js';
 import { AIRCRAFT_CLASS_LABELS, aircraftCategory } from './aircraftClass.js';
 
@@ -167,13 +170,14 @@ export function formatAwarenessDistance(meters) {
 /**
  * Return a stable visible label without leaking missing values into UI text.
  * The English name the data gives an unnamed installation ("Military area")
- * is shown in the UI language; mapped names and callsigns show as they are.
+ * is shown in the UI language, and a mapped site by its OSM name in that
+ * language when it has one; other names and callsigns show as they are.
  */
 export function formatAwarenessLabel(value) {
   if (value && typeof value === 'object') {
     for (const candidate of [
       value.callsign,
-      value.name,
+      installationShownName(value, getLocale()),
       value.label,
       value.mmsi,
       value.id,

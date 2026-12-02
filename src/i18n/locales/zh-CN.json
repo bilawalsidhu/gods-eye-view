@@ -4622,5 +4622,6 @@
   "Hide {layer} rows": "隐藏 {layer} 的行",
   "Near {item}": "{item} 附近",
   "All airlines and types": "所有航空公司和机型",
-  "Only {codes}": "仅 {codes}"
+  "Only {codes}": "仅 {codes}",
+  "Original name": "原名"
 }

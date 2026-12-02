@@ -2,7 +2,13 @@ import {
   formatAwarenessLabel,
   AWARENESS_RADIUS_M,
 } from '../../data/militaryAwarenessEngine.js';
-import { formatNumber, onLocaleChange, t } from '../../i18n/index.js';
+import {
+  formatNumber,
+  getLocale,
+  onLocaleChange,
+  t,
+} from '../../i18n/index.js';
+import { installationShownName } from '../../data/installationNames.js';
 import { sourceStatusLabel } from '../../ui/layerNames.js';
 import { translateStatusMessage } from '../../ui/statusText.js';
 import { formatQuantity } from '../../ui/unitLabels.js';
@@ -230,9 +236,16 @@ export function createPanel({ state: layerState, parts }) {
     const windowLabel = t('{distance} FLIGHT / VESSEL WINDOW', {
       distance: presentAwarenessDistance(AWARENESS_RADIUS_M),
     });
+    // A mapped site is headed by its name in the UI language.
+    const heading = subject.localNames
+      ? installationShownName(
+          { name: subject.label, localNames: subject.localNames },
+          getLocale(),
+        )
+      : subject.label;
     publish({
       kind: 'results',
-      subject: `${subject.label} · ${windowLabel}`,
+      subject: `${heading} · ${windowLabel}`,
       subjectIdentity: { layerId: subject.layerId, id: subject.id },
       subjectLabel: subject.label,
       subjectOrigin: subject.origin,

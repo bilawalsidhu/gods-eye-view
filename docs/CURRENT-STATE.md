@@ -10657,6 +10657,16 @@ clears the source and removes marker listeners. Named point ids carry into polyg
 views; wide named points remain until their close polygons publish. Unnamed
 polygons remain “Military area”.
 
+Overpass sites keep `name` for the server, analyst and voice (OSM `name:en`,
+else the mapped `name`, else the class name), plus `originalName` and
+`localNames`: the `name:<language>` tags for English and the shipped UI
+languages (`zh-CN` reads `zh-Hans` then `zh`, `zh-Hant` reads `zh-Hant` then
+`zh`). Map titles, the tracked readout, Contacts and the Context card show the
+UI language's name, else `name`; nothing is translated or transliterated. A
+language switch relabels loaded sites without a fetch, and the card adds an
+Original name row when the mapped name differs. Names-pack sites carry only
+their primary name.
+
 ## OpenStreetMap attribution
 
 OSM-derived layers share one OpenStreetMap data attribution entry. Displayed

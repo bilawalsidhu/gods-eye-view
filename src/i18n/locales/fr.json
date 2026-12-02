@@ -4840,5 +4840,6 @@
   "Hide {layer} rows": "Masquer les lignes de {layer}",
   "Near {item}": "Près de {item}",
   "All airlines and types": "Toutes les compagnies et tous les types",
-  "Only {codes}": "Uniquement {codes}"
+  "Only {codes}": "Uniquement {codes}",
+  "Original name": "Nom d'origine"
 }

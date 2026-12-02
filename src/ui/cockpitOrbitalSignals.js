@@ -13,7 +13,7 @@ import { ORBITAL_REACH_REFRESH_MS } from '../cockpitOrbitalFocus.js';
 import { bearingBetweenCoordinates, relativeBearing } from '../cockpitMath.js';
 import {
   installationClassLabel,
-  installationTitle,
+  installationShownTitle,
 } from '../layers/installations/classLabel.js';
 import { formatCockpitDistance } from './cockpitPresentation.js';
 import { orbitalSitesInReach } from './cockpitOrbitalFocus.js';
@@ -124,7 +124,7 @@ function siteRows(info, { settled = true } = {}) {
     shownIds(this, SITES_LAYER_ID, 'site:'),
     focused ? String(focused.site.id) : null,
   ).map(({ site, offNadirDeg, focused }) => {
-    const title = installationTitle(site.name) || t('Unnamed site');
+    const title = installationShownTitle(site) || t('Unnamed site');
     const angle = t('OFF-NADIR {angle}°', {
       angle: formatNumber(offNadirDeg, {
         minimumFractionDigits: 1,

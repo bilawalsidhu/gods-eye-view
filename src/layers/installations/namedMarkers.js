@@ -1,4 +1,7 @@
-import { installationClassLabel, installationTitle } from './classLabel.js';
+import {
+  installationClassLabel,
+  installationShownTitle,
+} from './classLabel.js';
 import {
   MILITARY_LABEL_CAP,
   MILITARY_POINT_CAP,
@@ -230,7 +233,7 @@ export function createNamedMarkers({ state, services, parts, overlayHost }) {
             id: record.id,
             source: LAYER_ID,
             position,
-            title: installationTitle(record.name),
+            title: installationShownTitle(record),
             priority: record.areaM2 || 0,
             accent: COLOR_BY_CLASS[record.class] || '#9ca6b0',
           }),
@@ -250,7 +253,7 @@ export function createNamedMarkers({ state, services, parts, overlayHost }) {
           ]
         : [];
       marker.entry.position = position;
-      marker.entry.title = installationTitle(record.name);
+      marker.entry.title = installationShownTitle(record);
       marker.entry.priority = record.areaM2 || 0;
       entries.push(marker.entry);
       ordered.push(marker);

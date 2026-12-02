@@ -4949,5 +4949,6 @@
   "Hide {layer} rows": "Скрыть строки слоя {layer}",
   "Near {item}": "Рядом с {item}",
   "All airlines and types": "Все авиакомпании и типы",
-  "Only {codes}": "Только {codes}"
+  "Only {codes}": "Только {codes}",
+  "Original name": "Исходное название"
 }

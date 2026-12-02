@@ -501,6 +501,10 @@ export function createSubject({ state: layerState, services, parts }) {
       // i18n-ignore: MMSI is a radio identity code, as on the vessel card
       label: mmsi && !label.includes(mmsi) ? `${label} · MMSI ${mmsi}` : label,
       memberNames: record.properties?.memberNames || [],
+      // A mapped site's names by language; `label` stays English data.
+      ...(record.properties?.localNames && {
+        localNames: record.properties.localNames,
+      }),
       position: fromDegrees(longitude, latitude, 0),
     };
   }
