@@ -10,11 +10,12 @@
 // no installer), --publish-never (default; pass --publish to override).
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { preparePayload } from './prepare-payload.mjs';
+import { desktopVersion } from './buildVersion.mjs';
 
 const DESKTOP_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(DESKTOP_DIR, '..');
@@ -44,11 +45,9 @@ function keyState(name) {
   return process.env[name] ? 'configured' : 'none';
 }
 
-const desktopPackage = JSON.parse(
-  readFileSync(path.join(DESKTOP_DIR, 'package.json'), 'utf8'),
-);
-const version =
-  process.env.GEV_DESKTOP_VERSION?.trim() || desktopPackage.version;
+// Stamped from the clock, never chosen: a hand-picked version could sit above
+// every build the CI would publish for a while (see buildVersion.mjs).
+const version = desktopVersion();
 
 if (!skipBuild) {
   // The client credentials are inlined into the bundle at build time, exactly
@@ -83,6 +82,13 @@ run(
     `--config.extraMetadata.version=${version}`,
   ],
   { cwd: DESKTOP_DIR, env: process.env },
+);
+
+// The workflow reads this instead of recomputing the clock, so the release
+// notes and the installer always name one version.
+writeFileSync(
+  path.join(DESKTOP_DIR, 'release', 'version.txt'),
+  `${version}\n`,
 );
 
 console.log(
