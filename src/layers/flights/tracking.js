@@ -42,6 +42,7 @@ import {
   COCKPIT_AIR_PROX_ADD_M,
   COCKPIT_AIR_PROX_KEEP_M,
   TRAIL_MAX_POINTS,
+  TRAIL_REFRESH_MS,
   TRAIL_COLOR,
   STALE_ALPHA,
   displayDelayMs,
@@ -380,6 +381,23 @@ export function createTracking({
       { nullAltitude, onGround, track, estimated, breakBefore },
     );
     _refreshTrailDisplay();
+    // Live reports come every 20 s or so: an orbit flown in a minute would be
+    // three of them, a triangle. The source's track is dense (a fix every few
+    // seconds), so it is read again each TRAIL_REFRESH_MS and the trail is
+    // that track up to its newest fix, then the live reports after it.
+    const nowMs = flightState.now();
+    // Only a trail whose track was read at its start (`_startTrail`).
+    if (nowMs - flightState._trailRefreshedAtMs >= TRAIL_REFRESH_MS) {
+      flightState._trailRefreshedAtMs = nowMs;
+      // The trail now keeps its token (and its floor work) until the read
+      // answers: a read that fails leaves it as it is.
+      _backfillTrail(
+        flightState._trackedIcao,
+        flightState._trailBackfillToken,
+        Infinity,
+        { refresh: true },
+      );
+    }
   }
 
   /**
@@ -579,6 +597,7 @@ export function createTracking({
     const oldestFixEpochSec = history.length
       ? julianToEpochMs(history[0].time) / 1000
       : Infinity;
+    flightState._trailRefreshedAtMs = flightState.now();
     _backfillTrail(icao24, flightState._trailBackfillToken, oldestFixEpochSec);
   }
 
@@ -590,10 +609,18 @@ export function createTracking({
    * @param {string} icao24 - ICAO 24-bit transponder address being tracked.
    * @param {number} token - Backfill token captured at request time.
    * @param {number} oldestFixEpochSec - Epoch seconds of the oldest seeded fix.
+   * @param {{refresh?: boolean}} [options] - `refresh`: the track read again
+   *   while tracked (TRAIL_REFRESH_MS); it replaces every trail fix up to its
+   *   newest waypoint, and the live reports after that join it.
    * @returns {Promise<void>}
    */
 
-  async function _backfillTrail(icao24, token, oldestFixEpochSec) {
+  async function _backfillTrail(
+    icao24,
+    token,
+    oldestFixEpochSec,
+    { refresh = false } = {},
+  ) {
     let path = null;
     // Following the world clock, the track ends at the world's time.
     const atMs = followsClock(flightState) ? flightState.now() : undefined;
@@ -644,6 +671,20 @@ export function createTracking({
         timeMs: observedAtMs,
       });
     }
+    if (refresh) {
+      if (!parsed.length) return;
+      // The read answered: the trail drawn so far, and its floor work, give
+      // way to this one.
+      token = ++flightState._trailBackfillToken;
+    }
+    // Read again: the track is the trail up to its newest waypoint, and only
+    // the live reports after it stay.
+    const newestMs = parsed.length
+      ? parsed[parsed.length - 1].timeMs
+      : -Infinity;
+    const liveFixes = refresh
+      ? () => flightState._trailFixes.filter((fix) => fix.timeMs > newestMs)
+      : () => flightState._trailFixes;
     // Floor every waypoint on the ground along the track so low baro segments
     // never dive below the mesh (see data/trailFloor). Only a positive baro altitude is
     // a height: the feed sends 0 (or nothing) for a waypoint with no
@@ -664,7 +705,7 @@ export function createTracking({
       meshReachKm,
       maxPoints: TRAIL_MAX_POINTS,
       current,
-      fixes: () => flightState._trailFixes,
+      fixes: liveFixes,
       show: (fixes) => {
         flightState._trailFixes = fixes;
         _refreshTrailDisplay();
@@ -722,6 +763,7 @@ export function createTracking({
 
   function _clearTrail() {
     flightState._trailBackfillToken += 1;
+    flightState._trailRefreshedAtMs = Infinity;
     flightState._trailFloor = null;
     flightState._trailFixes = [];
     if (flightState._trail) flightState._trail.clear();

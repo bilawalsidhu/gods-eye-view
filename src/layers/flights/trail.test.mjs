@@ -7,6 +7,7 @@ import {
   TRAIL_FLOOR_MAX_REFUSALS,
   TRAIL_FLOOR_RETRY_POLLS,
   TRAIL_MAX_POINTS,
+  TRAIL_REFRESH_MS,
 } from './policy.js';
 import {
   insertTrailFix,
@@ -20,6 +21,7 @@ import { bindRenderer } from '../../render/rendererOf.js';
 import { approxDistanceKm } from '../../data/approxDistance.js';
 import { normalizeAircraftTrack } from '../../sources/live/aircraft.js';
 
+const SEC = 1000;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const NM = 1852;
@@ -447,6 +449,59 @@ test('every waypoint of a 24 h history survives, and the trail stays within TRAI
   assert.equal(fixes.length, TRAIL_MAX_POINTS);
   // The oldest go first: the newest live fix is still the last point.
   assert.equal(fixes[fixes.length - 1].timeMs, liveStart);
+});
+
+test('while tracked, the track is read again each TRAIL_REFRESH_MS and replaces the trail up to its newest waypoint', async () => {
+  const t0 = Date.UTC(2026, 10, 8, 12, 0);
+  // The first read: a fix a minute for ten minutes.
+  let answer = leg(t0, 10, -100, 10);
+  const reads = [];
+  let nowMs = t0 + 10 * MINUTE;
+  const h = trackedHarness({
+    liveFixes: [{ timeMs: t0 + 10 * MINUTE, lat: 10, lon: -100 + 10 * 0.12 }],
+    nowMs,
+    source: {
+      label: 'Fixture aircraft',
+      async getTrack() {
+        reads.push(nowMs);
+        return { records: answer };
+      },
+    },
+  });
+  h.flightState.now = () => nowMs;
+  h.tracking._startTrail('abc123');
+  await settle();
+  assert.equal(reads.length, 1);
+  assert.equal(h.flightState._trailFixes.length, 11);
+
+  // Live reports 20 s apart: no read until TRAIL_REFRESH_MS has passed.
+  const live = (ms) =>
+    h.tracking._appendTrailFix(
+      Cesium.Cartesian3.fromDegrees(-100 + 10 * 0.12, 10, 10_000),
+      ms,
+    );
+  nowMs += 20 * SEC;
+  live(nowMs);
+  await settle();
+  assert.equal(reads.length, 1);
+
+  // The source has densified: a fix every 10 s up to 11 minutes in.
+  answer = Array.from({ length: 67 }, (_, i) =>
+    waypoint(t0 + i * 10 * SEC, 10, -100 + (i / 6) * 0.12),
+  );
+  nowMs = t0 + 10 * MINUTE + TRAIL_REFRESH_MS + 5 * SEC;
+  live(nowMs);
+  await settle();
+  assert.equal(reads.length, 2);
+  const times = h.flightState._trailFixes.map((fix) => fix.timeMs);
+  // The track's 67 waypoints, then only the live report after its newest.
+  assert.equal(times.length, 68);
+  assert.equal(times[66], t0 + 11 * MINUTE);
+  assert.equal(times[67], nowMs);
+  assert.deepEqual(
+    times,
+    [...times].sort((a, b) => a - b),
+  );
 });
 
 /** A trail of `count` reports one minute apart flying east from (50, 1). */

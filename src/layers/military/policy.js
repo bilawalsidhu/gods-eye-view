@@ -119,6 +119,8 @@ export const TRAIL_COLOR = '#FFB800';
 /** @constant {number} Combined cap on trail vertices (backfill + live accumulation). */
 
 export const TRAIL_MAX_POINTS = 2000;
+/** How often (ms) the tracked aircraft's dense trace is read again for its trail. */
+export const TRAIL_REFRESH_MS = 60_000;
 
 // The tracked history's floor work per poll (see data/trailFloor).
 export {
