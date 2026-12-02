@@ -165,7 +165,8 @@ export function _handleContextLayerChange(change) {
     !this.cockpitView?.active &&
     change.layerId === 'radio'
   ) {
-    // Radio's stations show in Context.
+    // Turning Radio on asks for its stations in Context, so it may replace an
+    // open phone sheet. A list layer's switch-on (revealContextList) keeps it.
     this.actions.setPanelCollapsed('global-context-panel', false, {
       explicit: true,
     });

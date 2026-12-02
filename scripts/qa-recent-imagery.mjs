@@ -439,6 +439,12 @@ try {
   // ── enable: the list in Context, per the rail readout pattern ───────────
   const layerToggle = '[data-layer-id="recent-imagery"] .data-toggle-btn';
   check(
+    'Context starts folded before turning the layer on',
+    await page.$eval('#global-context-panel', (panel) =>
+      panel.classList.contains('collapsed'),
+    ),
+  );
+  check(
     'the data panel carries a Recent Imagery toggle',
     await click(layerToggle),
   );
@@ -448,7 +454,13 @@ try {
       window.__godsEyeView.dataManager.isEnabled('recent-imagery'),
     ),
   );
-  // Its list is a tab in Context; the person opens Context to see it.
+  check(
+    'turning the layer on unfolds Context on the Imagery list',
+    await until(() =>
+      document.getElementById('context-list-recent-imagery')?.checkVisibility(),
+    ),
+  );
+  // Should the reveal fail, open Context by hand so the steps below still run.
   await page.evaluate(() =>
     window.__godsEyeView.styleManager.setPanelCollapsed(
       'global-context-panel',
@@ -1183,6 +1195,11 @@ try {
       )),
     `boxError=${current.boxError} notice=${current.noticeText}`,
   );
+  // Accepting the fitted box clears the old days while its catalog loads.
+  await page.waitForSelector(`${PANEL} .ri-card-open`, {
+    visible: true,
+    timeout: STEP_TIMEOUT,
+  });
   await checkLayout('fitted');
 
   // ── CLEAR ────────────────────────────────────────────────────────────────

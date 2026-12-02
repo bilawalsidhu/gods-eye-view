@@ -195,10 +195,11 @@ watch(listShown, (shown, previous) => {
   if (shown) settingsCameraId.value = null;
   else if (previous && !lists.value.length) pinned.show('inspect');
 });
-// A list layer a person turned on directly shows its list, and Context comes
-// forward for one turned on by hand; one a link or a restore turned on does
-// not take Context over.
+const revealStores = { chrome: usePanelChromeStore(), cockpit: useCockpitStore(), display: useDisplayStore() };
 const DIRECT_ON_MS = 15_000;
+// A layer turned on by the person or by voice selects its list tab; only
+// origin 'user' also brings Context forward (voice opens Context itself when
+// asked). Links and restores do neither.
 watch(
   () => entityCards.lastDirectOn,
   (direct, _, onCleanup) => {
@@ -206,7 +207,7 @@ watch(
     if (!list) return;
     const open = () => {
       if (Date.now() - direct.at >= DIRECT_ON_MS) return;
-      if (direct.origin === 'user') revealContextList(list);
+      if (direct.origin === 'user') revealContextList(list, revealStores);
       else showContextList(list);
     };
     if (contextListPresence[list]) open();
@@ -446,6 +447,7 @@ function setDocked(next) {
 const railCovered = ref(isContextRailModeCovered());
 const pageVisible = ref(globalThis.document?.visibilityState !== 'hidden');
 function showView(event) {
+  // Stepping through News reports asks for their list, so it may replace an open phone sheet; a switch-on (revealContextList) keeps it.
   if (event?.detail?.list === 'news') {
     showContextList('news');
     if (chromePanels.value['global-context-panel']?.collapsed) chrome.act('toggle', 'global-context-panel');

@@ -82,11 +82,13 @@ export const contextListChoice = ref('');
 /**
  * Show a list in Context (once its layer is on, if it is still starting).
  * @param {string} id A CONTEXT_LISTS id.
+ * @returns {boolean} Whether `id` is a list, now selected.
  */
 export function showContextList(id) {
-  if (!LIST_IDS.has(id)) return;
+  if (!LIST_IDS.has(id)) return false;
   contextListChoice.value = id;
   contextListsActive.value = true;
+  return true;
 }
 
 /** Leave the list tab for Inspect or Pinned. */

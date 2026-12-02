@@ -1,20 +1,18 @@
-import { CONTEXT_LISTS, showContextList } from './contextLists.js';
-import { useCockpitStore } from './stores/cockpit.js';
-import { useDisplayStore } from './stores/display.js';
-import { usePanelChromeStore } from './stores/panelChrome.js';
+import { showContextList } from './contextLists.js';
+import { isContextRailCovered } from './mobileSheets.js';
 
 /**
- * Show a list in Context and bring Context forward: unfolded on a desktop,
- * its sheet open on a phone. A phone sheet the person has open stays, and the
- * Cockpit keeps Context hidden; the list still waits on its tab.
+ * Select list `id` in Context and bring Context forward: unfolded on a
+ * desktop, its sheet open on a phone. Never replaces an open phone sheet; in
+ * the Cockpit, or while the Context rail is covered, only the tab is selected.
  * @param {string} id A CONTEXT_LISTS id.
+ * @param {{chrome: object, cockpit: object, display: object}} stores The
+ *   panel chrome, Cockpit and display stores of the caller's Pinia.
  */
-export function revealContextList(id) {
-  if (!CONTEXT_LISTS.some((list) => list.id === id)) return;
-  showContextList(id);
-  if (useCockpitStore().presence?.active) return;
-  const chrome = usePanelChromeStore();
-  const phone = useDisplayStore().phoneShell;
+export function revealContextList(id, { chrome, cockpit, display }) {
+  if (!showContextList(id)) return;
+  if (cockpit.presence?.active || isContextRailCovered()) return;
+  const phone = display.phoneShell;
   if (phone?.enabled) {
     if (!phone.sheet) chrome.act('reveal', 'global-context-panel');
     return;

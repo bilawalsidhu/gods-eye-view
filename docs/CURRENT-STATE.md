@@ -1398,9 +1398,14 @@ opens in the list card. Camera settings has its own tab while viewing a camera.
 Weather, News and Recent Imagery have a named tab when only one is on. Two or more
 share Lists with a sub-tab per layer. Turning off
 the shown list moves to the next enabled list, or to Inspect if none remain.
-Each readout reports its presence through `setContextListPresence`. A direct
-layer switch can bring its tab forward within 15 seconds. A share-link restore
-adds the tab quietly. Arrow keys, Home and End navigate the tabs.
+Each readout reports its presence through `setContextListPresence`. A layer
+turned on by the person or by voice selects its list's tab once the list reports
+presence, within 15 seconds. One the person turns on also brings Context forward
+(`revealContextList`): Context unfolds on a desktop, and on a phone its sheet
+opens when no other sheet is open. An open phone sheet, the Cockpit, and a
+covered Context rail (the Bhote Koshi reconstruction, clean view, recording,
+stories) keep only the tab selection. A share-link restore adds the tab quietly.
+Arrow keys, Home and End navigate the tabs.
 The Cameras, News, Weather and Recent Imagery readouts use
 `ContextListCard.vue`: a feed dot, icon, title and count, optional breakdown
 bar, filters, and a five-row caret pager that remembers the page for the
