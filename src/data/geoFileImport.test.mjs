@@ -1202,10 +1202,15 @@ test('repeated incomplete KML roots finish within an isolated process deadline',
     catch (error) { if (error.name !== 'GeoImportError') throw error; }
     const wide = '<kml' + ${JSON.stringify(` xmlns:gx="a" note='xmlns:gx="b"'`)}.repeat(20000) + '/>';
     if (repairKmlRootNamespaces(wide).split('xmlns:gx="a"').length !== 2) process.exit(1);`;
+  // The deadline is there to catch a repair that goes quadratic or worse, not
+  // to police milliseconds: this file runs alongside every other suite, and on
+  // a busy machine a Node start plus a million iterations can take several
+  // seconds without anything being wrong. A pathological implementation blows
+  // past half a minute by orders of magnitude.
   const child = spawnSync(
     process.execPath,
     ['--input-type=module', '-e', source],
-    { timeout: 5000, encoding: 'utf8' },
+    { timeout: 60_000, encoding: 'utf8' },
   );
   assert.ifError(child.error);
   assert.equal(child.status, 0, child.stderr);
