@@ -448,3 +448,60 @@ test('a read of the wrong size skips that scene', async () => {
   assert.equal(calls.length, 2);
   assert.deepEqual(pixel(rgba, 100, 100), [200, 0, 0, 255]);
 });
+
+test('openScene opens a scene only when the tile still needs it', async () => {
+  const newer = sceneAround(LON, LAT, 32639, {
+    half: 2500,
+    pixelSize: 50,
+    colour: () => [10, 20, 30],
+  });
+  const older = sceneAround(LON, LAT, 32639, {
+    half: 2500,
+    pixelSize: 50,
+    colour: () => [200, 0, 0],
+  });
+  const far = sceneAround(10, 50, 32632, {
+    half: 2500,
+    pixelSize: 50,
+    colour: () => [0, 200, 0],
+  });
+  const { readWindow } = fakeReader();
+  // Listed scenes carry footprints only; openScene gives them their levels.
+  const listed = [far, newer, older].map(({ epsg, footprints }) => ({
+    epsg,
+    footprints,
+  }));
+  const full = new Map(
+    listed.map((entry, i) => [entry, [far, newer, older][i]]),
+  );
+  const opened = [];
+  const { rgba, drawn } = await renderTile({
+    tile: tileAt(LON, LAT, 14),
+    scenes: listed,
+    readWindow,
+    openScene: async (entry) => {
+      opened.push(full.get(entry));
+      return full.get(entry);
+    },
+  });
+  assert.equal(drawn, true);
+  assert.deepEqual(pixel(rgba, 100, 100), [10, 20, 30, 255]);
+  assert.deepEqual(opened, [newer], 'not the far scene, not the older one');
+});
+
+test('a scene openScene cannot open is skipped', async () => {
+  const scene = sceneAround(LON, LAT, 32639, {
+    half: 2500,
+    pixelSize: 50,
+    colour: () => [10, 20, 30],
+  });
+  const { calls, readWindow } = fakeReader();
+  const { drawn } = await renderTile({
+    tile: tileAt(LON, LAT, 14),
+    scenes: [scene, scene],
+    readWindow,
+    openScene: async () => null,
+  });
+  assert.equal(drawn, false);
+  assert.equal(calls.length, 0);
+});

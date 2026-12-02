@@ -159,3 +159,20 @@ test('a worker that fails rejects what is pending and is replaced', async () => 
   workers[1].answer({ id: sent.id, ok: true, bytes: null, drawn: false });
   assert.equal((await next).drawn, false);
 });
+
+test('a worker that cannot be created rejects instead of throwing', async () => {
+  let attempts = 0;
+  const client = createCogClient({
+    createWorker: () => {
+      attempts++;
+      throw new Error('Worker blocked');
+    },
+  });
+  let pending;
+  assert.doesNotThrow(() => {
+    pending = client.tile(TILE_REQUEST);
+  });
+  await assert.rejects(pending, /Worker blocked/);
+  await assert.rejects(client.tile(TILE_REQUEST), /Worker blocked/);
+  assert.equal(attempts, 2, 'the next request tries again');
+});

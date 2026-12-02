@@ -197,13 +197,19 @@ function indexRange(values, lo, hi) {
  * `readWindow(scene, { overview, window: [x0, y0, x1, y1], width, height,
  * signal })` reads level `overview` pixels x0..x1-1, y0..y1-1 at native
  * resolution and resolves `{ bands, width, height }`, one row-major array per
- * band; a scene whose result is not the window's size is skipped. `render` is a name (`'tci'`) or a function `(bands, k, rgba, o) =>
- * boolean` that paints sample `k` at `rgba[o]` and returns false for nodata.
+ * band; a scene whose result is not the window's size is skipped. `render`
+ * is a name (`'tci'`) or a function `(bands, k, rgba, o) => boolean` that
+ * paints sample `k` at `rgba[o]` and returns false for nodata.
+ *
+ * `openScene(scene, signal)`, when given, resolves the full Scene of a listed
+ * one (its footprints are read first) or null to skip it; it is called only
+ * for a scene that meets the tile while pixels are still empty.
  * @param {object} options
  * @param {{ x: number, y: number, z: number }} options.tile
  * @param {Scene[]} options.scenes
  * @param {number} [options.size]
  * @param {Function} options.readWindow
+ * @param {Function} [options.openScene]
  * @param {string | Function} [options.render]
  * @param {AbortSignal} [options.signal]
  * @returns {Promise<{ rgba: Uint8ClampedArray, drawn: boolean }>}
@@ -213,6 +219,7 @@ export async function renderTile({
   scenes,
   size = 256,
   readWindow,
+  openScene,
   render = 'tci',
   signal,
 }) {
@@ -248,12 +255,15 @@ export async function renderTile({
   const xy = new Float64Array(2);
 
   for (let s = 0; s < scenes.length && empty > 0; s++) {
-    const scene = scenes[s];
+    const listed = scenes[s];
+    if (!listed) continue;
+    const rings = ringsOf(listed).filter((ring) => ringMeetsBox(ring, box));
+    if (!rings.length) continue;
+    const scene = openScene ? await openScene(listed, signal) : listed;
+    signal?.throwIfAborted();
     const utm = utmFromEpsg(scene?.epsg);
     const levels = scene?.levels;
     if (!utm || !Array.isArray(levels) || !levels.length) continue;
-    const rings = ringsOf(scene).filter((ring) => ringMeetsBox(ring, box));
-    if (!rings.length) continue;
     const overview = overviewFor(levels, groundPixel);
     const { pixelSize, width, height, origin } = levels[overview];
     const lam0 = centralMeridian(utm.zone);

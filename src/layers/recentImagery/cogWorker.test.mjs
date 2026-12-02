@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 
 import {
   COG_OPEN_LIMIT,
@@ -233,22 +235,23 @@ test('readWindow drops a read whose size is not the window', async () => {
   assert.equal(result, null);
 });
 
-test('the open cache keeps 16 GeoTIFFs by URL, least recent out', async () => {
+test('the open cache keeps 8 GeoTIFFs by URL, least recent out', async () => {
+  assert.equal(COG_OPEN_LIMIT, 8);
   const opened = [];
   const open = async (url) => {
     opened.push(url);
     return { url };
   };
   const cache = createOpenCache(open);
-  for (let i = 0; i < 16; i++) await cache(`u${i}`);
-  assert.equal(opened.length, 16);
+  for (let i = 0; i < 8; i++) await cache(`u${i}`);
+  assert.equal(opened.length, 8);
   assert.equal((await cache('u0')).url, 'u0');
-  assert.equal(opened.length, 16, 'a cached URL is not opened again');
-  await cache('u16'); // evicts u1, the least recently used
+  assert.equal(opened.length, 8, 'a cached URL is not opened again');
+  await cache('u8'); // evicts u1, the least recently used
   await cache('u0');
-  assert.equal(opened.length, 17);
+  assert.equal(opened.length, 9);
   await cache('u1');
-  assert.equal(opened.length, 18);
+  assert.equal(opened.length, 10);
 });
 
 test('a failed open is not cached', async () => {
@@ -281,7 +284,7 @@ function tileAt(lon, lat, z) {
   };
 }
 
-function qatarGranule(url) {
+function qatarGranule(url, bands = [10, 20, 30]) {
   const utm = utmFromEpsg(32639);
   const [cx, cy] = lonLatToUtm(LON, LAT, utm);
   const origin = [cx - 2500, cy + 2500];
@@ -298,7 +301,7 @@ function qatarGranule(url) {
       height: 100,
       resolution: [50, -50, 0],
       origin: [...origin, 0],
-      bands: [10, 20, 30],
+      bands,
     }),
   ]);
   return {
@@ -315,8 +318,10 @@ function qatarGranule(url) {
 function handlerWith(tiffs) {
   const posts = [];
   const encoded = [];
+  const opened = [];
   const handler = createCogHandler({
     open: async (url) => {
+      opened.push(url);
       if (!tiffs[url]) throw new Error(`no ${url}`);
       return tiffs[url];
     },
@@ -326,7 +331,7 @@ function handlerWith(tiffs) {
     },
     post: (message, transfer) => posts.push({ message, transfer }),
   });
-  return { handler, posts, encoded };
+  return { handler, posts, encoded, opened };
 }
 
 test('a tile request draws the scenes and posts PNG bytes', async () => {
@@ -449,11 +454,93 @@ test('geotiff block caches of every open file stay within 48 MB', async () => {
   await open('https://example.test/a.tif');
   const [{ url, options }] = calls;
   assert.equal(url, 'https://example.test/a.tif');
-  assert.ok(options.blockSize > 0 && options.cacheSize > 0);
-  assert.ok(
-    COG_OPEN_LIMIT * options.blockSize * options.cacheSize <= 48_000_000,
-    `${COG_OPEN_LIMIT} × ${options.blockSize} × ${options.cacheSize}`,
+  const { blockSize, cacheSize } = options;
+  assert.ok(blockSize > 0 && cacheSize > 0);
+  // geotiff's BlockedSource keeps its blocks in a QuickLRU, which holds a
+  // current and a previous generation: measure what it really retains.
+  const geotiffRequire = createRequire(
+    createRequire(import.meta.url).resolve('geotiff'),
   );
+  const { default: QuickLRU } = await import(
+    pathToFileURL(geotiffRequire.resolve('quick-lru')).href
+  );
+  const lru = new QuickLRU({ maxSize: cacheSize });
+  let peak = 0;
+  for (let i = 0; i < 1000; i++) {
+    lru.set(i, i);
+    if (i % 3 === 0) lru.get(i - 2);
+    peak = Math.max(peak, lru.cache.size + lru.oldCache.size);
+  }
+  assert.ok(peak <= 2 * cacheSize - 1, `peak ${peak}`);
+  assert.ok(peak >= cacheSize, `peak ${peak}`);
+  assert.ok(
+    COG_OPEN_LIMIT * blockSize * (2 * cacheSize - 1) <= 48_000_000,
+    `${COG_OPEN_LIMIT} × ${blockSize} × (2 × ${cacheSize} − 1)`,
+  );
+});
+
+test('a failed read is tried once more before the scene is skipped', async () => {
+  const { granule, tiff } = qatarGranule('https://example.test/a.tif');
+  const image = await tiff.getImage(0);
+  const read = image.readRasters.bind(image);
+  let attempts = 0;
+  image.readRasters = async (options) => {
+    attempts++;
+    if (attempts === 1) throw new AggregateError([], 'Request failed');
+    return read(options);
+  };
+  const { handler, posts, encoded } = handlerWith({
+    'https://example.test/a.tif': tiff,
+  });
+  await handler.handle({
+    id: 12,
+    type: 'tile',
+    tile: tileAt(LON, LAT, 14),
+    scenes: [granule],
+  });
+  assert.equal(attempts, 2);
+  assert.equal(posts[0].message.ok, true);
+  assert.equal(posts[0].message.drawn, true);
+  const o = (128 * 256 + 128) * 4;
+  assert.deepEqual([...encoded[0].rgba.subarray(o, o + 4)], [10, 20, 30, 255]);
+});
+
+test('a failed scene with nothing else drawn answers the error', async () => {
+  // The only scene with data fails; the other meets the tile but is empty.
+  const failing = qatarGranule('https://example.test/a.tif');
+  (await failing.tiff.getImage(0)).readRasters = async () => {
+    throw new Error('HTTP 500');
+  };
+  const empty = qatarGranule('https://example.test/b.tif', [0, 0, 0]);
+  const { handler, posts } = handlerWith({
+    'https://example.test/a.tif': failing.tiff,
+    'https://example.test/b.tif': empty.tiff,
+  });
+  await handler.handle({
+    id: 13,
+    type: 'tile',
+    tile: tileAt(LON, LAT, 14),
+    scenes: [failing.granule, empty.granule],
+  });
+  assert.equal(posts[0].message.ok, false);
+  assert.match(posts[0].message.error, /HTTP 500/);
+});
+
+test('scenes are opened only when the tile still needs them', async () => {
+  const newest = qatarGranule('https://example.test/a.tif');
+  const older = qatarGranule('https://example.test/missing.tif');
+  const { handler, posts, opened } = handlerWith({
+    'https://example.test/a.tif': newest.tiff,
+  });
+  await handler.handle({
+    id: 14,
+    type: 'tile',
+    tile: tileAt(LON, LAT, 14),
+    scenes: [newest.granule, older.granule],
+  });
+  assert.deepEqual(opened, ['https://example.test/a.tif']);
+  assert.equal(posts[0].message.ok, true);
+  assert.equal(posts[0].message.drawn, true);
 });
 
 test('cancel aborts a running request', async () => {

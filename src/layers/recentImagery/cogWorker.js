@@ -1,19 +1,22 @@
 /**
  * Web Worker that reads Sentinel-2 Cloud-Optimised GeoTIFFs and answers
  * `cogClient.js` requests with PNG bytes. Messages in:
- * `{ id, type: 'tile', tile, scenes, render }`, `{ id, type: 'thumbnail', … }`,
- * `{ id, type: 'export', … }`, `{ id, type: 'cancel' }`; `scenes` are STAC
+ * `{ id, type: 'tile', tile, scenes, render }`,
+ * `{ id, type: 'thumbnail', … }`, `{ id, type: 'export', … }`,
+ * `{ id, type: 'cancel' }`; `scenes` are STAC
  * granules (`stac.js`). Out: `{ id, ok: true, bytes, drawn }` (bytes
  * transferred, null when nothing is drawn) or `{ id, ok: false, error }` /
  * `{ id, ok: false, cancelled: true }`.
  */
 
 import { fromUrl } from 'geotiff';
-import { renderTile, tileBounds } from './cogTiles.js';
+import { renderTile } from './cogTiles.js';
 
-const OPEN_LIMIT = 16;
-// geotiff reads a remote file in blocks and keeps up to `cacheSize` of them
-// per open file: 16 files × 45 blocks × 64 KiB = 47.2 MB at most.
+const OPEN_LIMIT = 8;
+// geotiff reads a remote file in 64 KiB blocks and keeps them in a QuickLRU
+// of `cacheSize`, which holds up to 2 × cacheSize − 1 blocks (current and
+// previous generation). The block caches of the cached files stay within
+// 8 files × 89 blocks × 64 KiB = 46.7 MB.
 const SOURCE_OPTIONS = Object.freeze({ blockSize: 65536, cacheSize: 45 });
 const TILE_SIZE = 256;
 // GeoTIFF GTRasterTypeGeoKey: the tie point is a pixel centre.
@@ -183,28 +186,6 @@ export function createCogOpener(openUrl = fromUrl) {
   return createOpenCache((url) => openUrl(url, { ...SOURCE_OPTIONS }));
 }
 
-/** Whether a granule's footprint meets a lon/lat box. */
-function nearBox(rings, box) {
-  return rings.some((ring) => {
-    let west = Infinity;
-    let south = Infinity;
-    let east = -Infinity;
-    let north = -Infinity;
-    for (const [lon, lat] of ring) {
-      west = Math.min(west, lon);
-      east = Math.max(east, lon);
-      south = Math.min(south, lat);
-      north = Math.max(north, lat);
-    }
-    return (
-      west <= box.east &&
-      east >= box.west &&
-      south <= box.north &&
-      north >= box.south
-    );
-  });
-}
-
 /** RGBA pixels as PNG bytes. */
 async function encodePngCanvas(rgba, width, height) {
   const canvas = new OffscreenCanvas(width, height);
@@ -219,7 +200,8 @@ async function encodePngCanvas(rgba, width, height) {
  * The worker's request handler, with reading, encoding and posting injected.
  * @param {object} [options]
  * @param {(url: string) => Promise<object>} [options.open]  URL → GeoTIFF
- * @param {(rgba: Uint8ClampedArray, width: number, height: number) => Promise<ArrayBuffer>} [options.encodePng]
+ * @param {(rgba: Uint8ClampedArray, width: number, height: number)
+ *   => Promise<ArrayBuffer>} [options.encodePng]
  * @param {(message: object, transfer?: Transferable[]) => void} options.post
  * @returns {{ handle: (message: object) => Promise<void> }}
  */
@@ -231,43 +213,49 @@ export function createCogHandler({
   const running = new Map();
 
   async function drawTile({ tile, scenes, render = 'tci' }, signal) {
-    const box = tileBounds(tile);
-    const granules = (Array.isArray(scenes) ? scenes : [])
-      .map((granule) => ({ granule, rings: footprintsOf(granule) }))
-      .filter(
-        ({ granule, rings }) =>
-          typeof granule?.assets?.visual === 'string' && nearBox(rings, box),
-      );
-    // A scene that cannot be opened or read is skipped; the tile fails only
-    // when every scene does.
+    // Files are opened only for a scene that meets the tile while pixels are
+    // still empty (renderTile's openScene).
+    const listed = (Array.isArray(scenes) ? scenes : [])
+      .filter((granule) => typeof granule?.assets?.visual === 'string')
+      .map((granule) => ({ granule, footprints: footprintsOf(granule) }));
+    // A scene that cannot be opened or read is skipped. With nothing drawn,
+    // its error is the answer, so a passing failure is not kept as an empty
+    // tile.
     const failures = [];
     const skip = (error) => {
       if (signal.aborted) throw error;
       failures.push(error);
       return null;
     };
-    const opened = await Promise.all(
-      granules.map(async ({ granule }) => {
-        try {
-          return await sceneFromGranule(
-            granule,
-            await open(granule.assets.visual),
-          );
-        } catch (error) {
-          return skip(error);
-        }
-      }),
-    );
+    const openScene = async ({ granule }) => {
+      try {
+        return await sceneFromGranule(
+          granule,
+          await open(granule.assets.visual),
+        );
+      } catch (error) {
+        return skip(error);
+      }
+    };
+    const readOrRetry = async (scene, options) => {
+      try {
+        return await readWindow(scene, options);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        // geotiff can fail one of several reads sharing a block; try again.
+        return readWindow(scene, options).catch(skip);
+      }
+    };
     const { rgba, drawn } = await renderTile({
       tile,
-      scenes: opened.filter(Boolean),
+      scenes: listed,
       size: TILE_SIZE,
-      readWindow: (scene, options) => readWindow(scene, options).catch(skip),
+      readWindow: readOrRetry,
+      openScene,
       render,
       signal,
     });
-    if (granules.length && failures.length === granules.length)
-      throw failures[0];
+    if (failures.length && !drawn) throw failures[0];
     const bytes = drawn ? await encodePng(rgba, TILE_SIZE, TILE_SIZE) : null;
     signal.throwIfAborted();
     return { bytes, drawn };

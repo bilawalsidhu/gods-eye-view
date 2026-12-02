@@ -12,12 +12,9 @@ const defaultWorker = () =>
 /**
  * @param {object} [options]
  * @param {() => Worker} [options.createWorker]
- * @returns {{
- *   tile: (req: object, signal?: AbortSignal) => Promise<{ bytes: ArrayBuffer | null, drawn: boolean }>,
- *   thumbnail: (req: object, signal?: AbortSignal) => Promise<{ bytes: ArrayBuffer | null, drawn: boolean }>,
- *   exportImage: (req: object, signal?: AbortSignal) => Promise<{ bytes: ArrayBuffer | null, drawn: boolean, metresPerPixel?: number }>,
- *   destroy: () => void,
- * }}
+ * @returns {{ tile: Function, thumbnail: Function, exportImage: Function,
+ *   destroy: Function }} each request `(req, signal?)` resolves
+ *   `{ bytes: ArrayBuffer | null, drawn: boolean, metresPerPixel? }`
  */
 export function createCogClient({ createWorker = defaultWorker } = {}) {
   let worker = null;
@@ -85,7 +82,12 @@ export function createCogClient({ createWorker = defaultWorker } = {}) {
   const request = (type, req, signal) => {
     if (destroyed) return Promise.reject(new Error('COG client destroyed'));
     if (signal?.aborted) return Promise.reject(abortError());
-    const target = ensureWorker();
+    let target;
+    try {
+      target = ensureWorker();
+    } catch (error) {
+      return Promise.reject(error);
+    }
     const id = nextId++;
     return new Promise((resolve, reject) => {
       const onAbort = () => {
