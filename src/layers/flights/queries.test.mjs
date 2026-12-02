@@ -84,6 +84,15 @@ function fixture({ isMilitaryIcao = () => false, isTr3b = () => false } = {}) {
   };
 }
 
+test('analyst records carry the reported height, null while it is invented', () => {
+  const f = fixture();
+  const record = () => f.queries.mapAnalystRecord('abc123', f.info);
+  f.info.renderAltitudeM = 300;
+  assert.equal(record().measuredHeightM, 300);
+  f.info.renderAltitudeInvented = true;
+  assert.equal(record().measuredHeightM, null);
+});
+
 test('Cockpit airline query admits known passenger callsigns without route enrichment', () => {
   let military = false;
   let reclassified = false;
@@ -123,6 +132,14 @@ test('Cockpit airline query admits passenger carriers from every region and leav
     'ETH500',
     'LAN800',
     'AMX400',
+    'AXM123',
+    'CEB511',
+    'EXS42',
+    'FFT1234',
+    'TGW301',
+    'VOI800',
+    'CMP101',
+    'ABY123',
   ]) {
     f.info.callsign = callsign;
     assert.deepEqual(

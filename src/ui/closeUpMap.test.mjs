@@ -198,7 +198,6 @@ test('the map is drawn from vector tiles at the zoom for its kind, crediting its
   const $$ = mount(t, {
     lat: 37.6213,
     lon: -122.379,
-    icon: 'flight',
     card: {
       layerId: 'place',
       kind: 'airport',
@@ -410,7 +409,6 @@ test("a vessel's close-up map marks it with a plain dot, not a sprite or glyph",
   const $$ = mount(t, {
     lat: 46.5,
     lon: -84.35,
-    icon: 'directions_boat',
     card: { layerId: 'ais-live-vessels', kind: 'vessel', shipType: 'tanker' },
   });
   await nextTick();
@@ -464,7 +462,6 @@ test('a map kept behind another view asks for no new tiles as its item moves, an
   const props = reactive({
     lat: 37.6213,
     lon: -122.379,
-    icon: 'flight',
     active: true,
     card: { kind: 'airport', place: { airport: { name: 'SFO' } } },
   });
@@ -513,7 +510,6 @@ test('a map used without the prop is shown and follows its item as before', asyn
   const props = reactive({
     lat: 30.27,
     lon: -97.74,
-    icon: 'place',
     card: { kind: 'airport', place: { airport: { name: 'AUS' } } },
   });
   mount(t, props);

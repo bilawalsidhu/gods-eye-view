@@ -377,6 +377,15 @@ async function main() {
         });
         return;
       }
+      // Worldwide counts stay local so these checks never warm provider caches.
+      if (url.origin === APP_ORIGIN && url.pathname === '/api/layer-counts') {
+        request.respond({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ now: Date.now(), counts: [], warming: [] }),
+        });
+        return;
+      }
       request.continue();
     });
     const consoleErrors = [];
@@ -1481,6 +1490,62 @@ async function main() {
       )),
       JSON.stringify(parameterizedDisplayScroll),
     );
+    const firstPlayPrecondition = await page.evaluate(() => (
+      window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().selected?.id || null
+    ));
+    check('first Play scenario starts without a leaked Radio selection', firstPlayPrecondition === null,
+      `selected=${firstPlayPrecondition}`);
+    await setRadioFilter(page, 'all');
+    await page.evaluate(() => {
+      const camera = window.__godsEyeView.viewer.camera;
+      window.__qaFirstPlayCallsBefore = window.__qaRadioPlayCalls.length;
+      window.__qaFirstPlayFlyToCalls = [];
+      window.__qaFirstPlayOriginalFlyTo = camera.flyTo;
+      camera.flyTo = (options) => window.__qaFirstPlayFlyToCalls.push(options);
+    });
+    const firstPlayPanels = await revealRadioControls(page, 'radio-play-btn');
+    await page.focus('#radio-play-btn');
+    await page.click('#radio-play-btn');
+    await page.waitForFunction(() => {
+      const state = window.__godsEyeView.dataManager.layers.get('radio').module.getUIState();
+      return state.audioState === 'playing' || state.audioState === 'error';
+    });
+    const firstPlay = await page.evaluate(() => {
+      const module = window.__godsEyeView.dataManager.layers.get('radio').module;
+      const state = module.getUIState();
+      const camera = window.__godsEyeView.viewer.camera;
+      const result = {
+        state,
+        calls: window.__qaRadioPlayCalls.slice(window.__qaFirstPlayCallsBefore),
+        flyToCalls: window.__qaFirstPlayFlyToCalls.length,
+      };
+      camera.flyTo = window.__qaFirstPlayOriginalFlyTo;
+      delete window.__qaFirstPlayOriginalFlyTo;
+      delete window.__qaFirstPlayCallsBefore;
+      delete window.__qaFirstPlayFlyToCalls;
+      return result;
+    });
+    await restoreRadioPanels(page, firstPlayPanels);
+    const postMicroDragPlayback = await page.evaluate(async () => {
+      const mod = window.__godsEyeView.dataManager.layers.get('radio').module;
+      let state = mod.getUIState();
+      if (state.audioState !== 'playing') {
+        await mod.play({ origin: 'user' });
+        state = mod.getUIState();
+      }
+      return { audioState: state.audioState, selectedId: state.selected?.id || null };
+    });
+    check('micro-drag release leaves the selected station playable',
+      postMicroDragPlayback.audioState === 'playing', JSON.stringify(postMicroDragPlayback));
+    await page.evaluate(() => window.__godsEyeView.dataManager.layers.get('radio').module.stopPlayback());
+    check(
+      'first Play selects a viewport-ranked station from All and starts its stream',
+      Boolean(firstPlay.state.selected?.id) && firstPlay.state.filter === 'all'
+        && firstPlay.state.audioState === 'playing' && firstPlay.calls.length >= 1,
+      JSON.stringify({ selected: firstPlay.state.selected?.id, calls: firstPlay.calls }),
+    );
+    check('first Play never moves the camera', firstPlay.flyToCalls === 0, `${firstPlay.flyToCalls} flyTo calls`);
+
     const cockpitCompactControls = await page.evaluate(async () => {
       const hud = document.getElementById('cockpit-hud');
       const signal = document.getElementById('cockpit-signal-stream');
@@ -1762,11 +1827,33 @@ async function main() {
       await waitForLayout();
 
       const radioDirectory = document.querySelector('#cockpit-radio-panel [data-list-card="cockpit-radio-directory"]');
-      // The Cockpit lists the shared stations; picking one is left out here,
-      // since nothing but removing the layer clears a Radio pick.
+      // Next and Previous in the cockpit mini player change the station and
+      // return to it, and the camera stays where the Cockpit holds it.
       const stationRows = [...(radioDirectory?.querySelectorAll('[data-list-key]') ?? [])];
-      const radioNavigationSteps = { rows: stationRows.length };
-      const radioNavigationAvailable = stationRows.length >= 2;
+      const miniName = () => document.querySelector('#cockpit-radio-mini .radio-mini__name')?.textContent.trim() ?? null;
+      const miniStep = (icon) => document.querySelector(`#cockpit-radio-mini [data-chip-icon="${icon}"]`);
+      const cameraAt = () => window.__godsEyeView.viewer.camera.positionWC.clone();
+      if (stationRows.length >= 2 && !miniName()) {
+        stationRows[0].click();
+        await waitForLayout();
+      }
+      const stepCameraBefore = cameraAt();
+      const stepStart = miniName();
+      miniStep('skip_next')?.click();
+      await waitForLayout();
+      const stepNext = miniName();
+      const stepCameraNext = cameraAt();
+      miniStep('skip_previous')?.click();
+      await waitForLayout();
+      const stepBack = miniName();
+      const stepCameraAfter = cameraAt();
+      const radioNavigationSteps = { rows: stationRows.length, stepStart, stepNext, stepBack };
+      const still = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 0.01;
+      const radioNavigationAvailable = stationRows.length >= 2
+        && Boolean(stepStart)
+        && Boolean(stepNext) && stepNext !== stepStart
+        && stepBack === stepStart
+        && still(stepCameraBefore, stepCameraNext) && still(stepCameraNext, stepCameraAfter);
       const sharedRadioControlsPortaled = Boolean(
         radioDirectory?.querySelector('.city-filter__strip')
         && radioDirectory.querySelector('#radio-panel'),
@@ -1966,59 +2053,6 @@ async function main() {
       JSON.stringify(cockpitCompactControls.cockpitPanelInteraction),
     );
     await page.screenshot({ path: path.join(SHOTS_DIR, 'compact.png') });
-
-    const firstPlayPrecondition = await page.evaluate(() => (
-      window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().selected?.id || null
-    ));
-    check('first Play scenario starts without a leaked Radio selection', firstPlayPrecondition === null,
-      `selected=${firstPlayPrecondition}`);
-    await setRadioFilter(page, 'all');
-    await page.evaluate(() => {
-      const camera = window.__godsEyeView.viewer.camera;
-      window.__qaFirstPlayFlyToCalls = [];
-      window.__qaFirstPlayOriginalFlyTo = camera.flyTo;
-      camera.flyTo = (options) => window.__qaFirstPlayFlyToCalls.push(options);
-    });
-    const firstPlayPanels = await revealRadioControls(page, 'radio-play-btn');
-    await page.focus('#radio-play-btn');
-    await page.click('#radio-play-btn');
-    await page.waitForFunction(() => {
-      const state = window.__godsEyeView.dataManager.layers.get('radio').module.getUIState();
-      return state.audioState === 'playing' || state.audioState === 'error';
-    });
-    await restoreRadioPanels(page, firstPlayPanels);
-    const postMicroDragPlayback = await page.evaluate(async () => {
-      const mod = window.__godsEyeView.dataManager.layers.get('radio').module;
-      let state = mod.getUIState();
-      if (state.audioState !== 'playing') {
-        await mod.play({ origin: 'user' });
-        state = mod.getUIState();
-      }
-      return { audioState: state.audioState, selectedId: state.selected?.id || null };
-    });
-    check('micro-drag release leaves the selected station playable',
-      postMicroDragPlayback.audioState === 'playing', JSON.stringify(postMicroDragPlayback));
-    const firstPlay = await page.evaluate(() => {
-      const module = window.__godsEyeView.dataManager.layers.get('radio').module;
-      const state = module.getUIState();
-      const camera = window.__godsEyeView.viewer.camera;
-      const result = {
-        state,
-        calls: [...window.__qaRadioPlayCalls],
-        flyToCalls: window.__qaFirstPlayFlyToCalls.length,
-      };
-      camera.flyTo = window.__qaFirstPlayOriginalFlyTo;
-      delete window.__qaFirstPlayOriginalFlyTo;
-      module.stopPlayback();
-      return result;
-    });
-    check(
-      'first Play selects a viewport-ranked station from All and starts its stream',
-      Boolean(firstPlay.state.selected?.id) && firstPlay.state.filter === 'all'
-        && firstPlay.state.audioState === 'playing' && firstPlay.calls.length >= 1,
-      JSON.stringify({ selected: firstPlay.state.selected?.id, calls: firstPlay.calls }),
-    );
-    check('first Play never moves the camera', firstPlay.flyToCalls === 0, `${firstPlay.flyToCalls} flyTo calls`);
 
     await setRadioFilter(page, 'news');
     await page.evaluate(() => {

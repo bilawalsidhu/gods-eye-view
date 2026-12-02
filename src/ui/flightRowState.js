@@ -1,4 +1,4 @@
-import { airportsWithin } from '../data/airports.js';
+import { airportCode, airportsWithin } from '../data/airports.js';
 import { t } from '../i18n/index.js';
 import {
   AIRPORT_GROUND_KM,
@@ -31,9 +31,9 @@ export function flightRowState(record, airports) {
     record.lat,
     record.lon,
     ground ? AIRPORT_GROUND_KM : AIRPORT_GUESS_KM,
-  ).find(({ iata }) => iata);
+  )[0];
   if (!airport) return '';
-  if (ground) return t('At {airport}', { airport: airport.iata });
+  if (ground) return t('At {airport}', { airport: airportCode(airport) });
   const guess = guessTraffic(
     { record, km: airport.distanceKm },
     airport,

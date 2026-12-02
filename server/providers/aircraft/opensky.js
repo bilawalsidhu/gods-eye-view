@@ -516,8 +516,9 @@ function cachedOpenSkyCount() {
  * fills the proxy cache; a 429 or 5xx starts the cooldown.
  * @param {string} requestedMode Normalized OPENSKY_AUTH_MODE.
  * @param {number} now Request time, stamped on the cache.
+ * @param {string} [warmToken] OAuth token already obtained for a count warm-up.
  */
-function refreshOpenSkySnapshot(requestedMode, now) {
+function refreshOpenSkySnapshot(requestedMode, now, warmToken) {
   return coalesceProxyRequest(_openskySnapshotInFlight, 'global', async () => {
     const headers = { Accept: 'application/json' };
     let usedMode = 'anon';
@@ -534,23 +535,17 @@ function refreshOpenSkySnapshot(requestedMode, now) {
         _openskyBasicRetiredWarned = true;
       }
       reason = 'basic_retired';
-    } else if (requestedMode === 'oauth') {
-      const token = await getOpenSkyToken();
+    } else if (requestedMode === 'oauth' || requestedMode === 'auto') {
+      const token = warmToken ?? (await getOpenSkyToken());
       if (token) {
         headers.Authorization = `Bearer ${token}`;
         usedMode = 'oauth';
         reason = 'oauth_token';
       } else {
-        reason = 'oauth_invalid_or_missing';
-      }
-    } else if (requestedMode === 'auto') {
-      const token = await getOpenSkyToken();
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-        usedMode = 'oauth';
-        reason = 'oauth_token';
-      } else {
-        reason = 'missing_oauth_creds';
+        reason =
+          requestedMode === 'oauth'
+            ? 'oauth_invalid_or_missing'
+            : 'missing_oauth_creds';
       }
     }
 
@@ -602,20 +597,25 @@ function refreshOpenSkySnapshot(requestedMode, now) {
   });
 }
 
+/** True while the cached snapshot is younger than the TTL the credit governor last set. */
+const openSkyCacheFresh = (now) =>
+  Boolean(_openskyCacheBody) && now - _openskyCacheTime < _openskyTtlMs;
+
 /**
- * Context's nothing-on warm-up: one global snapshot through the proxy's own
+ * Context's authenticated count warm-up: one global snapshot through the proxy's own
  * cached path. Declines (null) while the cache is fresh, during a cooldown,
  * or without OAuth credentials, since anonymous requests are tightly limited.
  * @returns {Promise<unknown>|null}
  */
 function warmOpenSkyCount() {
   const now = Date.now();
-  if (now < _openskyCooldownUntil) return null;
-  if (_openskyCacheBody && now - _openskyCacheTime < _openskyTtlMs) return null;
+  if (now < _openskyCooldownUntil || openSkyCacheFresh(now)) return null;
   const mode = normalizeOpenSkyAuthMode(process.env.OPENSKY_AUTH_MODE);
   if (mode !== 'oauth' && mode !== 'auto') return null;
   if (!openSkyClientCredentials()) return null;
-  return refreshOpenSkySnapshot(mode, now).promise;
+  return getOpenSkyToken().then((token) =>
+    token ? refreshOpenSkySnapshot(mode, Date.now(), token).promise : null,
+  );
 }
 
 /**
@@ -660,10 +660,7 @@ export function openSkyProxy() {
         // Fresh-enough cache (adaptive TTL) OR any cache during a 429
         // cooldown: serve it without touching upstream. Stale-during-cooldown
         // is deliberate (credit governor): last-good planes beat a dead layer.
-        if (
-          _openskyCacheBody &&
-          (now - _openskyCacheTime < _openskyTtlMs || inCooldown)
-        ) {
+        if (_openskyCacheBody && (openSkyCacheFresh(now) || inCooldown)) {
           if (
             openSkySourceIsStale(_openskyCacheSourceEpochMs, now) &&
             (await serveAdsbLolPointFallback(

@@ -553,6 +553,7 @@ export function bindRadioControls() {
       if (event.defaultPrevented) return;
       if (event.key === 'Escape' && this._radioTunerDragging) {
         event.preventDefault();
+        event.stopPropagation();
         finishTuner(false);
         return;
       }

@@ -1,4 +1,5 @@
 /** The orbital (satellite) view of the Cockpit controller: camera, zoom, look and HUD. */
+import { replaceTrackSignal } from './cockpitSignals.js';
 import { isFollowing } from '../data/followed.js';
 import { clone } from '../geo/vector.js';
 import { cameraOf, canvasOf, findGlobe } from '../render/rendererOf.js';
@@ -314,18 +315,7 @@ export function updateOrbital(nowMs) {
   const riding = mount !== null;
   const changed = state.riding !== undefined && state.riding !== riding;
   state.riding = riding;
-  if (changed) {
-    this.signalItems = (this.signalItems ?? []).filter(
-      (item) => item.key !== 'track',
-    );
-    this.signalSignatures?.delete('track');
-    this.pushCockpitSignal(
-      'track',
-      'track',
-      t('TRACK ACQUIRED'),
-      this.orbitalViewSignal(info),
-    );
-  }
+  if (changed) replaceTrackSignal.call(this, this.orbitalViewSignal(info));
   state.mount = mount ? mount.label || '' : null;
   // A station view sits on its mount at once: no hop is left to land, or
   // Previous and Next would wait for it.

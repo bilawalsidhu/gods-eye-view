@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch, watchEffect } from 'vue';
 import { placeStreetLevelViewer, registerStreetLevelViewerHome, returnStreetLevelViewerHome } from '../streetLevelViewerPlacement.js';
 import StreetLevelPhotoViewer from './panels/StreetLevelPhotoViewer.vue';
 import { isContextRailModeCovered } from '../mobileSheets.js';
@@ -484,6 +484,7 @@ const contextSurfaceShown = computed(() =>
 );
 const contextViewShown = computed(() => contextSurfaceShown.value && showInspect.value);
 provide('contextViewShown', contextViewShown);
+watchEffect(() => entityCards.coverRadiusRing(railCovered.value));
 const inspectorShown = computed(() =>
   inspectorMount.value !== null && viewContextPresent.value && contextViewShown.value,
 );

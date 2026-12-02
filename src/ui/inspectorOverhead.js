@@ -37,3 +37,36 @@ export function aircraftOverheadTest(observer) {
     );
   };
 }
+
+/** Overhead aircraft past its listed rows: counted, not dropped. */
+export const overheadUnlisted = (overhead) =>
+  Math.max(0, (overhead?.count ?? 0) - (overhead?.items?.length ?? 0));
+
+/**
+ * What a folded layer card counts beside its Overhead group. With nothing
+ * in its own scope, the overhead aircraft alone, under the Overhead label
+ * (`overheadOnly`). With both, their sum under both labels (`both`): the
+ * overhead aircraft need not lie in the card's own scope. `settled` false
+ * (a read loading or failed) and `additive` false (a provider total) leave
+ * the count as it is.
+ */
+export function overheadFold({
+  count,
+  overhead,
+  settled = true,
+  additive = true,
+}) {
+  const above = settled ? (overhead?.count ?? 0) : 0;
+  const overheadOnly = !count && above > 0;
+  const both =
+    !overheadOnly &&
+    additive &&
+    above > 0 &&
+    Number.isFinite(count) &&
+    count > 0;
+  return {
+    overheadOnly,
+    both,
+    count: overheadOnly ? above : both ? count + above : count,
+  };
+}

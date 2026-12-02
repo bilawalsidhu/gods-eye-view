@@ -366,6 +366,7 @@ test('Nearby airline rows drive explicit Next and Previous and a Live Signals su
     ...(range === Infinity ? [farther, furthest] : []),
   ]);
   const trackById = t.mock.fn((id) => {
+    if (id === other.icao24 && !neighborAvailable) return false;
     info = { ...INFO, icao24: id };
     return true;
   });
@@ -373,7 +374,7 @@ test('Nearby airline rows drive explicit Next and Previous and a Live Signals su
   updateContext.call(owner, info, 0);
   updateContext.call(owner, info, 0);
   await nextTick();
-  assert.equal(getNearby.mock.callCount(), 2);
+  assert.equal(getNearby.mock.callCount(), 1);
   assert.equal(getNearby.mock.calls[0].arguments[3].passengerOnly, true);
   assert.equal($('[data-context-cohort="military"]'), null);
   assert.equal($('#cockpit-context-uncertainty'), null);
@@ -400,7 +401,11 @@ test('Nearby airline rows drive explicit Next and Previous and a Live Signals su
   neighborAvailable = false;
   assert.equal(pickRow(), false);
   assert.equal(navigateContext.call(owner, 1, { origin: 'user' }), false);
-  assert.equal(trackById.mock.callCount(), 0);
+  assert.equal(
+    trackById.mock.callCount(),
+    2,
+    'the layer refuses a target lost since the sample',
+  );
 
   neighborAvailable = true;
   assert.equal(
@@ -417,7 +422,7 @@ test('Nearby airline rows drive explicit Next and Previous and a Live Signals su
   assert.equal(navigateContext.call(owner, -1, { origin: 'user' }), true);
   assert.deepEqual(
     trackById.mock.calls.map(({ arguments: args }) => args[0]),
-    ['farther', INFO.icao24],
+    ['other', 'other', 'farther', INFO.icao24],
   );
 
   enabled = false;
@@ -723,6 +728,8 @@ test('airline Next reaches an unvisited eligible flight beyond the five shown ro
     false,
     'Next disabled with f7 unvisited within 250 km',
   );
+  assert.equal(navigateContext.call(owner, 1, { origin: 'user' }), true);
+  assert.equal(current(), 'f7');
 });
 
 test('voice Next and Previous step through airline flights as the buttons do', async (t) => {
@@ -743,4 +750,72 @@ test('a military aircraft ridden from Live Flights shows contact standby, not ai
   updateContext.call(owner, { ...INFO, layerId: 'flights', icao24: 'm1' }, 0);
   await nextTick();
   assert.equal($('#cockpit-context').dataset.state, 'contact-standby');
+});
+
+test('sparse airline Next reaches the unvisited flight at 700 km', async (t) => {
+  const { owner, refresh, current } = airlineOwner(t, {
+    a: 0,
+    b: 100,
+    c: 200,
+    d: 300,
+    e: 700,
+  });
+  await refresh();
+  for (let i = 0; i < 4; i += 1) {
+    navigateContext.call(owner, 1, { origin: 'user' });
+    await refresh();
+  }
+  assert.equal(current(), 'e');
+});
+
+test('airline Previous reaches an earlier visit when the last one left the feed', async (t) => {
+  const positions = { a: 0, b: 10, c: 20 };
+  const { $, owner, refresh, current } = airlineOwner(t, positions);
+  await refresh();
+  assert.equal(navigateContext.call(owner, 1, { origin: 'user' }), true);
+  assert.equal(current(), 'b');
+  await refresh();
+  assert.equal(navigateContext.call(owner, 1, { origin: 'user' }), true);
+  assert.equal(current(), 'c');
+  await refresh();
+  assert.deepEqual(owner.civilianContext.history, ['a', 'b']);
+  // b leaves the loaded catalogue; a stays loaded and eligible.
+  delete positions.b;
+  owner.civilianContext.checkedAt = -Infinity;
+  await refresh();
+  assert.ok(owner.civilianContext.eligible.has('a'), 'a is eligible');
+  assert.equal(
+    $('#cockpit-context-previous').disabled,
+    false,
+    'Previous disabled although visited flight a is loaded and eligible',
+  );
+  assert.equal(navigateContext.call(owner, -1, { origin: 'user' }), true);
+  assert.equal(current(), 'a');
+  assert.deepEqual(owner.civilianContext.history, []);
+});
+
+test('airline Previous never offers the flight being ridden', async (t) => {
+  const positions = { a: 0, b: 10, c: 20 };
+  const { $, owner, refresh, current } = airlineOwner(t, positions);
+  const nearby = owner.services.flightsLayer.getNearby;
+  owner.services.flightsLayer.getNearby = (...args) => [
+    { icao24: current(), callsign: current().toUpperCase(), distance: 0 },
+    ...nearby(...args),
+  ];
+  await refresh();
+  assert.equal(navigateContext.call(owner, 1, { origin: 'user' }), true);
+  assert.equal(current(), 'b');
+  await refresh();
+  assert.equal(
+    navigateContext.call(owner, 1, { origin: 'user', flightId: 'a' }),
+    true,
+  );
+  assert.equal(current(), 'a');
+  await refresh();
+  delete positions.b;
+  owner.civilianContext.checkedAt = -Infinity;
+  await refresh();
+  assert.equal($('#cockpit-context-previous').disabled, true);
+  assert.equal(navigateContext.call(owner, -1, { origin: 'user' }), false);
+  assert.equal(current(), 'a');
 });

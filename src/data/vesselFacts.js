@@ -1,14 +1,20 @@
 /**
  * @module vesselFacts
  * @description The facts a vessel is shown with (type, speed, course,
- * destination, MMSI, size, position time and navigational status), read the
+ * destination, MMSI, size, position time), read the
  * same way for the map callout, the Context card and the Nearby rows, so all
- * three agree. Reads a layer record (`type`, `speed`, `course`, `heading`,
+ * three agree. Reads a layer record (`type`, `speed`, `course`,
  * `lastPositionEpoch`) or its Context record (`shipType`, `speedKts`,
- * `courseDeg`, `headingDeg`, `positionEpochSec`).
+ * `courseDeg`, `positionEpochSec`).
  */
 
-import { normalizeVesselType } from './vesselTypes.js';
+import {
+  nonVesselKind,
+  normalizeMmsi,
+  normalizeVesselType,
+  typeTextFitsMark,
+} from './vesselTypes.js';
+import { sentenceCase } from './sentenceCase.js';
 import { roundHeadingDegrees } from './headingDegrees.js';
 import { formatNumber, msg, t } from '../i18n/index.js';
 
@@ -54,16 +60,28 @@ const positive = (value) => (finite(value) > 0 ? value : null);
 const text = (value) => String(value ?? '').trim();
 
 /** A speed below this many knots is not moving. */
-export const VESSEL_MOVING_KN = 0.5;
+const VESSEL_MOVING_KN = 0.5;
 
-/** AIS navigational status (ITU-R M.1371) as `anchor`, `moored` or ''. */
-function navState(value) {
-  if (value === 1 || value === '1' || /anchor/i.test(text(value)))
-    return 'anchor';
-  if (value === 5 || value === '5' || /moored/i.test(text(value)))
-    return 'moored';
-  return '';
-}
+/** A card's word for a record that is not a vessel and names no type. */
+export const MARK_WORDS = Object.freeze({
+  aid: msg('AID TO NAVIGATION'),
+  station: msg('COAST STATION'),
+  platform: msg('PLATFORM'),
+  aircraft: msg('SAR AIRCRAFT'),
+  beacon: msg('DISTRESS BEACON'),
+});
+
+/** The device a distress beacon's MMSI prefix names (ITU-R M.585). */
+const BEACON_DEVICES = Object.freeze({
+  970: 'AIS-SART',
+  972: 'MOB',
+  974: 'EPIRB',
+});
+
+export const beaconDevice = ({ mark, mmsi }) =>
+  mark === 'beacon'
+    ? (BEACON_DEVICES[normalizeMmsi(mmsi).slice(0, 3)] ?? '')
+    : '';
 
 /**
  * A vessel's facts, unknown ones null or ''. Speed is rounded to a tenth of
@@ -71,23 +89,23 @@ function navState(value) {
  * @param {Object} [record]
  * @returns {{typeToken: string, speedKn: number|null, courseDeg: number|null,
  *   destination: string, mmsi: string, lengthM: number|null,
- *   beamM: number|null, positionTime: string, navState: string}}
+ *   beamM: number|null, positionTime: string, mark: string|null}}
  */
-export function vesselFacts(record = {}, { headingFirst = false } = {}) {
+export function vesselFacts(record = {}) {
   const speed = finite(record?.speed ?? record?.speedKts);
-  const heading = record?.heading ?? record?.headingDeg;
-  const course = record?.course ?? record?.courseDeg;
-  // The card's Course is the course over ground; the map callout points the
-  // way the ship faces when it says.
-  const direction = finite(
-    headingFirst ? (heading ?? course) : (course ?? heading),
-  );
+  const rawType = record?.type ?? record?.shipType;
+  const mark = nonVesselKind({ ...record, type: rawType });
   const epoch = finite(record?.lastPositionEpoch ?? record?.positionEpochSec);
   const date = epoch === null ? null : new Date(epoch * 1000);
   return {
-    typeToken: normalizeVesselType(record?.type ?? record?.shipType),
+    mark,
+    typeToken:
+      mark && !typeTextFitsMark(rawType, mark)
+        ? ''
+        : normalizeVesselType(rawType),
     speedKn: speed === null ? null : Math.round(speed * 10) / 10,
-    courseDeg: roundHeadingDegrees(direction),
+    // Course over ground only. Map callouts lead with heading (layers/vessels/cards.js).
+    courseDeg: roundHeadingDegrees(finite(record?.course ?? record?.courseDeg)),
     destination: text(record?.destination),
     mmsi: text(record?.mmsi),
     lengthM: positive(record?.length),
@@ -96,57 +114,68 @@ export function vesselFacts(record = {}, { headingFirst = false } = {}) {
       date && !Number.isNaN(date.getTime())
         ? date.toISOString().slice(11, 19)
         : '',
-    navState: navState(record?.navStatus),
   };
 }
 
-/** An all-capitals label in sentence case ("HIGH-SPEED" → "High-speed"). */
-export function sentenceCase(label) {
-  const shown = text(label);
-  if (!/\p{Lu}/u.test(shown) || shown !== shown.toLocaleUpperCase())
-    return shown;
-  const lower = shown.toLocaleLowerCase();
-  return lower[0].toLocaleUpperCase() + lower.slice(1);
+/** A mark's kind, worded by `word`, and a distress beacon's device: "Distress beacon · EPIRB". */
+export function markLabel(facts, word) {
+  const kind = word(MARK_WORDS[facts.mark]);
+  const device = beaconDevice(facts);
+  return device ? `${kind} · ${device}` : kind;
 }
 
-/**
- * The type a vessel is shown as, in the active language: capitals on the
- * map callout, sentence case on the card and the rows. '' when unknown.
- */
-export function vesselTypeLabel(facts, { capitals = false } = {}) {
-  const shown = facts.typeToken ? displayVesselType(facts.typeToken) : '';
-  return capitals ? shown.toUpperCase() : sentenceCase(shown);
+export function vesselTypeFact(facts) {
+  if (facts.typeToken) {
+    const key = TYPE_DISPLAY_KEYS[facts.typeToken.toUpperCase()];
+    const value = sentenceCase(facts.typeToken);
+    return key ? { value, words: { text: key, sentence: true } } : { value };
+  }
+  if (!facts.mark) return null;
+  const kind = { text: MARK_WORDS[facts.mark], sentence: true };
+  const device = beaconDevice(facts);
+  return {
+    value: markLabel(facts, sentenceCase),
+    words: device
+      ? { text: '{kind} · {device}', values: { kind, device } }
+      : kind,
+  };
+}
+
+/** The type or mark name in the active language for a Nearby row. */
+export function vesselTypeLabel(facts) {
+  if (facts.typeToken) return sentenceCase(displayVesselType(facts.typeToken));
+  if (!facts.mark) return '';
+  return markLabel(facts, (kind) => sentenceCase(t(kind)));
 }
 
 /** A speed in knots for the card and the rows ("8.3 kt"). */
-export function vesselSpeedText(speedKn) {
+function vesselSpeedText(speedKn) {
   return t('{n} kt', {
     n: formatNumber(speedKn, { maximumFractionDigits: 1 }),
   });
 }
 
 /** A vessel's size in metres: "144 × 23 m", or its length alone. */
-export function vesselSizeText({ lengthM, beamM }) {
-  if (lengthM === null) return '';
-  const n = (value) => formatNumber(value, { maximumFractionDigits: 1 });
+export function vesselSizeFact({ lengthM, beamM }) {
+  if (lengthM === null) return null;
+  const en = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 1 });
   return beamM === null
-    ? t('{n} m', { n: n(lengthM) })
-    : t('{length} × {beam} m', { length: n(lengthM), beam: n(beamM) });
-}
-
-const NAV_STATE_WORDS = Object.freeze({
-  anchor: msg('At anchor'),
-  moored: msg('Moored'),
-});
-
-/** "At anchor" or "Moored" in the active language, '' for anything else. */
-export function vesselNavStateText(state) {
-  return NAV_STATE_WORDS[state] ? t(NAV_STATE_WORDS[state]) : '';
+    ? {
+        value: `${en(lengthM)} m`,
+        words: { text: msg('{n} m'), values: { n: lengthM } },
+      }
+    : {
+        value: `${en(lengthM)} × ${en(beamM)} m`,
+        words: {
+          text: msg('{length} × {beam} m'),
+          values: { length: lengthM, beam: beamM },
+        },
+      };
 }
 
 /**
  * The second line of a vessel's Nearby row: its type, its speed when moving
- * (else whether it is at anchor or moored, when it says), and where it is
+ * and where it is
  * bound ("Cargo · 8 kt · → GR JSY"). '' when none is known.
  */
 export function vesselRowNote(record) {
@@ -154,9 +183,7 @@ export function vesselRowNote(record) {
   const moving = facts.speedKn !== null && facts.speedKn >= VESSEL_MOVING_KN;
   return [
     vesselTypeLabel(facts),
-    moving
-      ? vesselSpeedText(facts.speedKn)
-      : vesselNavStateText(facts.navState),
+    moving ? vesselSpeedText(facts.speedKn) : '',
     facts.destination ? `→ ${facts.destination}` : '',
   ]
     .filter(Boolean)

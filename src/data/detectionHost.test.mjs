@@ -2326,61 +2326,16 @@ test('leaving orbit releases the callout orbital depth suppressed', () => {
     changeCockpitMode({ detail: { active: true, layerId: 'satellites' } });
     for (let i = 0; i < 4; i++) {
       depth.gl.finishGpu();
+      env.ctx.calls.length = 0;
       nextFrame(env);
     }
+    const inOrbit = paintedText(env).join('|');
+    assert.ok(
+      !inOrbit.includes('AIR1'),
+      `callout painted while in orbit (${inOrbit})`,
+    );
     const hiddenInOrbit = getDetectionDiagnostics().surfaceHiddenCount;
     changeCockpitMode({ detail: { active: false, layerId: 'satellites' } });
-    for (let i = 0; i < 12; i++) {
-      depth.gl.finishGpu();
-      settleFrame(env);
-    }
-    const diag = getDetectionDiagnostics();
-    env.ctx.calls.length = 0;
-    nextFrame(env);
-    const after = paintedText(env).join('|');
-    assert.ok(
-      after.includes('AIR1'),
-      `callout still missing after exit; hiddenInOrbit=${hiddenInOrbit} held=${diag.labeledKeys.includes('flights:f1')} visible=${diag.visibleCount} painted=${after}`,
-    );
-  } finally {
-    env.cleanup();
-  }
-});
-
-test('without orbit the same frames paint the callout releases the callout orbital depth suppressed', () => {
-  const env = installEnvironment();
-  const depth = installDepthScene(env, () => 3_000_000);
-  let changeCockpitMode;
-  window.addEventListener = (type, handler) => {
-    if (type === 'gev:cockpit-mode-changed') changeCockpitMode = handler;
-  };
-  try {
-    initWorldOverlay(env.viewer);
-    initDetection(env.viewer, occlusionLayers(), () => {});
-    setMode('DENSE');
-    for (let i = 0; i < 4; i++) {
-      depth.gl.finishGpu();
-      settleFrame(env);
-    }
-    assert.ok(
-      getDetectionDiagnostics().labeledKeys.includes('flights:f1'),
-      'precondition: f1 labelled',
-    );
-    env.ctx.calls.length = 0;
-    nextFrame(env);
-    const before = paintedText(env).join('|');
-    assert.ok(
-      before.includes('AIR1'),
-      `precondition: callout painted (${before})`,
-    );
-    // Orbit: the flight goes behind the surface for a few frames, then the view exits.
-
-    for (let i = 0; i < 4; i++) {
-      depth.gl.finishGpu();
-      nextFrame(env);
-    }
-    const hiddenInOrbit = getDetectionDiagnostics().surfaceHiddenCount;
-
     for (let i = 0; i < 12; i++) {
       depth.gl.finishGpu();
       settleFrame(env);

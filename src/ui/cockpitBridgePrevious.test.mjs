@@ -43,7 +43,7 @@ test('bridge Previous skips a visited vessel that has left the feed', () => {
   const { view, selected } = bridge();
   navigateBridge.call(view, -1);
   assert.deepEqual(selected, ['A']);
-  assert.deepEqual(view.bridgeVisits, ['A']);
+  assert.deepEqual(view.bridgeVisits, ['A', 'B']);
 });
 
 test('bridge Previous is offered only while a visited vessel remains', () => {
@@ -116,10 +116,125 @@ test('stepping back past a stale vessel drops it, so it never returns out of ord
   assert.deepEqual(view.bridgeVisits, [], 'B, passed over, is gone too');
 });
 
-test('the radar prunes visited vessels that left the feed', () => {
-  const info = { latitude: 0, longitude: 0, track: 0 };
-  const { view } = bridge();
-  updateRadar.call(view, info);
-  assert.deepEqual(view.bridgeVisits, ['A'], 'B left the feed');
-  assert.equal(view.bridgePreviousId, 'A');
+test('a visited vessel that briefly leaves the feed keeps its place, so Next does not offer it again', () => {
+  // Distances from the ridden ship C, in metres; B is nearer than unvisited D.
+  const fleet = new Map([
+    ['A', 30_000],
+    ['B', 5_000],
+    ['D', 8_000],
+  ]);
+  const layer = {
+    getRadarContacts: () => [],
+    bridgeNeighbours: (_lat, _lon, { excludeIds }) => {
+      const order = [...fleet.entries()]
+        .filter(([id]) => !excludeIds.includes(id))
+        .sort((a, b) => a[1] - b[1]);
+      const next = order[0]
+        ? { id: order[0][0], name: order[0][0], distanceM: order[0][1] }
+        : null;
+      return { next, beyond: [] };
+    },
+    bridgeSelectable: (id) => fleet.has(id),
+    hasContact: (id) => fleet.has(id),
+    vesselName: (id) => id,
+  };
+  const published = [];
+  const owner = {
+    services: { aisLiveVesselsLayer: layer },
+    radarRangeNm: 6,
+    heading: 0,
+    bridgeVisits: ['A', 'B'],
+    publishRadar: (view) => published.push(view),
+  };
+  const info = { latitude: 50, longitude: 0, course: 0 };
+  updateRadar.call(owner, info);
+  assert.equal(owner.bridgeNextId, 'D', 'control: Next skips visited A and B');
+  // B drops out of the feed for one refresh, then returns.
+  fleet.delete('B');
+  updateRadar.call(owner, info);
+  fleet.set('B', 5_000);
+  updateRadar.call(owner, info);
+  assert.deepEqual(owner.bridgeVisits, ['A', 'B'], 'B stays in the visit path');
+  assert.equal(owner.bridgeNextId, 'D', 'Next re-offers visited vessel B');
+});
+
+test('bridge Next visits every vessel before repeating one', () => {
+  const vessels = new Map();
+  for (let i = 0; i < 22; i += 1)
+    vessels.set(`V${i}`, {
+      id: `V${i}`,
+      name: `V${i}`,
+      latitude: 0,
+      longitude: i * 0.01,
+    });
+  vessels.set('FAR', { id: 'FAR', name: 'FAR', latitude: 0, longitude: 5 });
+  let selected = 'V0';
+  const layer = {
+    bridgeSelectable: (id) => vessels.has(id),
+    selectBridgeVessel: (id) =>
+      vessels.has(id) ? ((selected = id), true) : false,
+    hasContact: (id) => vessels.has(id),
+    vesselName: (id) => id,
+    getRadarContacts: () => [],
+    setCockpitSubject() {},
+    bridgeNeighbours(
+      lat,
+      lon,
+      { excludeIds = [], beyondM = null, beyondLimit = 0 } = {},
+    ) {
+      const ranked = [...vessels.values()]
+        .filter((v) => v.id !== view.subjectId)
+        .map((v) => ({
+          ...v,
+          distanceM: Math.hypot(v.latitude - lat, v.longitude - lon) * 111_000,
+        }))
+        .sort((a, b) => a.distanceM - b.distanceM);
+      return {
+        next: ranked.find((v) => !excludeIds.includes(v.id)) ?? null,
+        beyond: Number.isFinite(beyondM)
+          ? ranked.filter((v) => v.distanceM > beyondM).slice(0, beyondLimit)
+          : [],
+      };
+    },
+  };
+  const info = () => ({ ...vessels.get(selected), track: 0 });
+  const view = {
+    active: true,
+    destroyed: false,
+    subjectKind: 'vessel',
+    subjectId: 'V0',
+    bridgeVisits: [],
+    bridgeNextId: null,
+    radarRangeNm: 6,
+    heading: 0,
+    services: { aisLiveVesselsLayer: layer },
+    signalItems: [],
+    signalSignatures: new Map(),
+    publishRadar(radar) {
+      this.radar = radar;
+    },
+    publishPresenceView() {},
+    updateRadar,
+    readVesselInfo: info,
+    resetLook() {},
+    updateHud() {},
+    dispatchCockpitModeChanged() {},
+    pushCockpitSignal() {},
+  };
+  const walk = ['V0'];
+  for (let i = 0; i < 22; i += 1) {
+    updateRadar.call(view, info());
+    if (!navigateBridge.call(view, 1)) break;
+    walk.push(view.subjectId);
+  }
+  assert.equal(
+    new Set(walk).size,
+    walk.length,
+    `a vessel repeats: ${walk.join(' ')}`,
+  );
+  assert.deepEqual(
+    [...walk].sort(),
+    [...vessels.keys()].sort(),
+    walk.join(' '),
+  );
 });

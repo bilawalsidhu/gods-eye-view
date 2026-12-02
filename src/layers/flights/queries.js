@@ -35,11 +35,14 @@ import { matchesFlightFilter } from './categories.js';
 const PASSENGER_AIRLINE_FILTER = Object.freeze({
   airlines: Object.freeze(
     (
-      'AAL AAR AAY ACA AEA AEE AFL AFR AIC AMX ANA ANZ ASA AUA AVA AXB AZU BAW ' +
-      'BEL CAL CCA CES CHH CPA CSN CSZ CTN CXA DAL DLH EIN ELY ETD ETH EVA EWG EZS ' +
-      'EZY FDB FIN GIA GLO HAL IBE IGO ITY JAL JBU JJA JNA JST KAC KAL KLM KQA LAN ' +
-      'LOT MAS MSR NAX NKS NOZ PAL PGT QFA QTR RAM ROT RYR SAA SAS SIA SKW SVA SWA ' +
-      'SWR TAM TAP THA THY TVF UAE UAL VIR VJC VLG VOZ WJA WZZ'
+      'AAL AAR AAY ABL ABY ACA AEA AEE AFL AFR AIC AIQ AKJ AMX ANA ANZ APJ ARG ' +
+      'ASA AUA AVA AWQ AXB AXM AZU BAW BEL BTI BTK CAL CCA CEB CES CFG CHH CMP ' +
+      'CPA CQH CSH CSN CSZ CTN CXA DAH DAL DKH DLH EDV EIN EJU ELY ENY ETD ETH ' +
+      'EVA EWG EXS EZS EZY FDB FFT FIN GFA GIA GLO HAL HVN IBE IBS ICE IGO ITY ' +
+      'JAL JBU JIA JJA JNA JST JZA KAC KAL KLM KNE KQA LAN LNI LOT MAS MSR NAX ' +
+      'NKS NOZ OMA PAL PGT POE QFA QTR RAM RJA ROT ROU RPA RUK RYR SAA SAS SEJ ' +
+      'SIA SKW SVA SWA SWR SXS TAM TAP TAR TGW THA THY TRA TVF TWB UAE UAL VIR ' +
+      'VIV VJC VLG VOE VOI VOZ WJA WUK WZZ XAX'
     ).split(' '),
   ),
   types: Object.freeze([]),
@@ -264,8 +267,8 @@ export function createQueries({
    * @param {{military?: boolean, routeOk?: boolean}} [flags] - Shared-registry
    *   military flag + route-plausibility verdict.
    * @returns {{id: string, icao24: string, callsign: string|null, lat: number|null,
-   *   lon: number|null, altitudeM: number|null, speedMps: number|null,
-   *   heading: number|null, verticalRateMps: number|null, onGround: boolean,
+   *   lon: number|null, altitudeM: number|null, measuredHeightM: number|null,
+   *   speedMps: number|null, heading: number|null, verticalRateMps: number|null, onGround: boolean,
    *   military: boolean, aircraftClass: string|null, transmitter: boolean,
    *   stationType: string|null, originCountry: string|null,
    *   operator: string|null, squawk: string|null, emergency: boolean,
@@ -308,6 +311,11 @@ export function createQueries({
       lat: num(info?.rawLat),
       lon: num(info?.rawLon),
       altitudeM: num(info?.altitude), // barometric/MSL — the aviation field, not the render height
+      // Overhead uses the reported height (geo, else baro), or null while invented.
+      measuredHeightM:
+        info?.renderAltitudeInvented === true
+          ? null
+          : num(info?.renderAltitudeM),
       speedMps: num(info?.velocity),
       heading: num(info?.true_track),
       verticalRateMps: num(info?.verticalRate),

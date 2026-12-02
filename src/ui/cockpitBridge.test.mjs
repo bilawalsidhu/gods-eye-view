@@ -80,23 +80,28 @@ function vesselLayer(record) {
       return true;
     },
     // Like the layer, leaves out the ship whose bridge the Cockpit rides.
-    nearestCivilianVessels(
+    bridgeNeighbours(
       lat,
       lon,
-      { excludeIds = [], limit = 1, minDistanceM = null } = {},
+      { excludeIds = [], beyondM = null, beyondLimit = 0 } = {},
     ) {
-      if (minDistanceM === null)
-        return [NEIGHBOUR, record]
-          .filter(({ id }) => id !== subject && !excludeIds.includes(id))
-          .slice(0, limit);
-      return [
-        {
-          id: 'outside-scope',
-          name: 'Far ferry',
-          distanceM: 20_000,
-          stale: true,
-        },
-      ];
+      return {
+        next:
+          [NEIGHBOUR, record].find(
+            ({ id }) => id !== subject && !excludeIds.includes(id),
+          ) ?? null,
+        beyond:
+          Number.isFinite(beyondM) && beyondLimit > 0
+            ? [
+                {
+                  id: 'outside-scope',
+                  name: 'Far ferry',
+                  distanceM: 20_000,
+                  stale: true,
+                },
+              ]
+            : [],
+      };
     },
     getRadarContacts(lat, lon, rangeM, maxCount) {
       radarQueries.push({ lat, lon, rangeM, maxCount });

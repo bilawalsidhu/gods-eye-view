@@ -68,59 +68,31 @@ export function showContextCard(visible) {
   this.publishPresenceView();
 }
 
-/** The airline list's radius: the awareness window's, from the services. */
-function airlineRadiusM(controller) {
-  return controller.services.AWARENESS_RADIUS_M;
-}
 const AIRLINE_MIN_ROWS = 3;
 const AIRLINE_ROWS = 5;
 
-export function readNearbyAirlines(info) {
-  if (
-    info?.layerId !== 'flights' ||
-    !this.services.isLayerEnabled?.('flights') ||
-    !Number.isFinite(info.latitude) ||
-    !Number.isFinite(info.longitude)
-  )
-    return null;
-  const position = fromDegrees(
-    info.longitude,
-    info.latitude,
-    info.altitudeM || 0,
-  );
-  const layer = this.services.flightsLayer;
-  const options = { passengerOnly: true, includeHidden: true };
-  const otherFlight = (row) => row.icao24 !== (info.icao24 || info.id);
-  const nearby = layer
-    ?.getNearby?.(position, airlineRadiusM(this), Infinity, options)
-    ?.filter(otherFlight);
-  if (!nearby || nearby.length >= AIRLINE_MIN_ROWS) return nearby ?? null;
+function canListAirlines(info) {
   return (
-    layer.getNearby(position, Infinity, AIRLINE_MIN_ROWS + 1, options) ?? []
-  )
-    .filter(otherFlight)
-    .slice(0, AIRLINE_MIN_ROWS);
+    info?.layerId === 'flights' &&
+    Boolean(this.services.isLayerEnabled?.('flights')) &&
+    typeof this.services.flightsLayer?.getNearby === 'function' &&
+    Number.isFinite(info.latitude) &&
+    Number.isFinite(info.longitude)
+  );
 }
 
-/**
- * Whether a loaded flight is still an eligible passenger flight, at any
- * distance from the ridden one; Previous may return there however far it is.
- */
-export function airlineStillEligible(info, id) {
-  if (!id || readNearbyAirlines.call(this, info) === null) return false;
+/** Every loaded passenger flight, nearest first, the ridden one included
+ * (Previous needs it eligible). Called only after canListAirlines. */
+function readEligibleAirlines(info) {
   const position = fromDegrees(
     info.longitude,
     info.latitude,
     info.altitudeM || 0,
   );
-  return (
-    this.services.flightsLayer
-      ?.getNearby?.(position, Infinity, Infinity, {
-        passengerOnly: true,
-        includeHidden: true,
-      })
-      ?.some((row) => row.icao24 === id) ?? false
-  );
+  return this.services.flightsLayer.getNearby(position, Infinity, Infinity, {
+    passengerOnly: true,
+    includeHidden: true,
+  });
 }
 
 export function updateContext(info, heading) {
@@ -144,16 +116,9 @@ export function updateContext(info, heading) {
     const showPanel = ordinaryFlight || militaryFlight;
     const previousSample = this.civilianContext;
     const now = performance.now();
-    const radiusM = airlineRadiusM(this);
+    const radiusM = this.services.AWARENESS_RADIUS_M;
     const radiusKm = formatNumber(radiusM / 1000);
-    // Mirrors readNearbyAirlines' own guard without reading: the state and
-    // refresh are decided on every update, the airlines only on a refresh.
-    const canRead =
-      ordinaryFlight &&
-      this.services.isLayerEnabled?.('flights') &&
-      typeof this.services.flightsLayer?.getNearby === 'function' &&
-      Number.isFinite(info.latitude) &&
-      Number.isFinite(info.longitude);
+    const canRead = ordinaryFlight && canListAirlines.call(this, info);
     const state = canRead
       ? 'civilian'
       : militaryFlight
@@ -166,18 +131,22 @@ export function updateContext(info, heading) {
         (previousSample?.id !== trackedId ||
           now - (previousSample?.checkedAt ?? -Infinity) >= 2000));
     if (showPanel && refresh) {
-      const available = canRead
-        ? (readNearbyAirlines.call(this, info) ?? [])
-        : [];
-      const rows = available.slice(0, AIRLINE_ROWS);
+      const eligibleRows = canRead ? readEligibleAirlines.call(this, info) : [];
+      const all = eligibleRows.filter(({ icao24 }) => icao24 !== trackedId);
+      const within = all.filter(({ distance }) => distance <= radiusM);
+      const listed =
+        within.length >= AIRLINE_MIN_ROWS
+          ? within
+          : all.slice(0, AIRLINE_MIN_ROWS);
+      const rows = listed.slice(0, AIRLINE_ROWS);
+      const eligible = new Set(eligibleRows.map(({ icao24 }) => icao24));
       const history =
         canRead && previousSample?.id === trackedId
           ? previousSample.history
           : [];
-      // Next steps to the nearest unvisited flight of the whole eligible
-      // set, not only the rows shown.
+      // Next rides the nearest unvisited eligible flight at any distance.
       const nextId =
-        available.find((row) => !history.includes(row.icao24))?.icao24 ?? null;
+        all.find((row) => !history.includes(row.icao24))?.icao24 ?? null;
       Object.assign(view, createContextState(), {
         state,
         subject: canRead
@@ -185,7 +154,7 @@ export function updateContext(info, heading) {
           : militaryFlight
             ? t('Contact data unavailable')
             : t('CONTEXT STANDBY'),
-        canPrevious: airlineStillEligible.call(this, info, history.at(-1)),
+        canPrevious: history.some((id) => id !== trackedId && eligible.has(id)),
         canNext: nextId !== null,
         weather: view.weather,
         airlineBeyondLabel: t('Beyond {n} km', {
@@ -199,18 +168,17 @@ export function updateContext(info, heading) {
         })),
       });
       this.civilianContext = canRead
-        ? { id: trackedId, rows, nextId, history, checkedAt: now }
+        ? { id: trackedId, rows, nextId, history, eligible, checkedAt: now }
         : null;
       if (canRead) {
-        const within = available.filter(
-          ({ distance }) => distance <= radiusM,
-        ).length;
         this.pushCockpitSignal(
           'civilian-nearby',
           'info',
           t('Airline flights'),
-          within
-            ? t('Within {n} km', { n: radiusKm }) + ' · ' + formatNumber(within)
+          within.length
+            ? t('Within {n} km', { n: radiusKm }) +
+                ' · ' +
+                formatNumber(within.length)
             : t('No nearby aircraft'),
           null,
           { inPlace: true },

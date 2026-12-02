@@ -1,3 +1,4 @@
+import { sentenceCase } from '../../data/sentenceCase.js';
 import { defineStore } from 'pinia';
 import { computed, markRaw, ref, shallowRef, triggerRef } from 'vue';
 import { layerFeedState } from '../../data/feedState.js';
@@ -94,7 +95,8 @@ export function sayWords(words, fallback = '') {
           ? sayWords(value)
           : value;
   if (words.context) values.context = words.context;
-  return t(words.text, values);
+  const said = t(words.text, values);
+  return words.sentence ? sentenceCase(said) : said;
 }
 
 /** A fact's or insight's value in the active language. */
@@ -164,6 +166,12 @@ export function inspectorScope(where) {
     hemisphere: isGlobeView(where) || wholeGround,
   };
 }
+
+/** Aircraft overhead need a ground footprint smaller than a hemisphere. */
+export const aircraftOverheadView = (where) =>
+  Boolean(where) &&
+  where.groundFootprint !== false &&
+  !inspectorScope(where).hemisphere;
 
 /**
  * How high an aircraft can fly, metres: in a sky-only view the candidates
@@ -710,10 +718,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       !globe &&
       isOverheadAircraftLayer(id) &&
       Number.isFinite(options.overheadRadius) &&
-      // A hemisphere or whole-globe stand-in is no ground footprint: every
-      // aircraft on the visible disc would sit inside it.
-      (selected ||
-        (where.groundFootprint !== false && !inspectorScope(where).hemisphere));
+      (selected || aircraftOverheadView(where));
     const local =
       !globe &&
       (supportsLocalScopes(id) || overhead) &&
@@ -772,10 +777,12 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       getLocale(),
     ];
     const optionsKey = JSON.stringify([...settings, options.anchor]);
-    // Overhead's exit margin holds across a moving item's updates: it is kept
-    // by card and settings, not by where the item is now.
+    // The observer and Overhead range keep the exit margin across movement
+    // and changes of card radius, page or language.
     const overheadKey = JSON.stringify([
-      ...settings,
+      globe,
+      sky,
+      overhead ? options.overheadRadius : null,
       selected ? (card.value?.key ?? null) : null,
     ]);
     const scopeKey = `${optionsKey}:${viewKey(where, where.corners)}`;
@@ -1258,7 +1265,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    * revision. A failed radius read has no count and no selectable items.
    * @param {number} lat
    * @param {number} lon
-   * @param {{radiusKm?: number, limit?: number, query?: string, excludeKey?: string, excludeLayers?: string[], onlyLayers?: string[], breakdown?: boolean, overheadRange?: boolean, closestFlights?: boolean}} [options]
+   * @param {{radiusKm?: number, limit?: number, query?: string, excludeKey?: string, excludeLayers?: string[], onlyLayers?: string[], breakdown?: boolean, overheadRange?: boolean, closestFlights?: boolean, beyondLayers?: string[]|null, footprint?: object|null}} [options]
    *   `closestFlights` lists Flights' closest three when its radius is empty.
    * @param {string[]|null} [options.beyondLayers] Layers allowed to return rows outside the radius.
    * @param {object|null} [options.footprint] The view (`corners`, `rect`,
@@ -1879,6 +1886,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   /** `owned`: whether an open Context view keeps the ring on the item. */
   const setRadiusRing = (centre, radiusKm, options) =>
     shell.value?.setRadiusRing?.(centre, radiusKm, options);
+  /** Hide the range ring while a body mode covers the Context rail. */
+  const coverRadiusRing = (covered) => shell.value?.coverRadiusRing?.(covered);
   const follow = () => {
     if (!card.value) return;
     shell.value?.follow?.(card.value);
@@ -1954,6 +1963,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     refresh,
     flyTo,
     setRadiusRing,
+    coverRadiusRing,
     follow,
     toggleFollow,
     ask,

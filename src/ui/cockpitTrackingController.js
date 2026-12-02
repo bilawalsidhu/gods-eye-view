@@ -1,8 +1,8 @@
 /** Tracking identity, entry, exit and contact navigation for the Cockpit controller. */
 import { t } from '../i18n/index.js';
-import { airlineStillEligible, readNearbyAirlines } from './cockpitContext.js';
+import { aircraftCallsign } from './cockpitPresentation.js';
+import { replaceTrackSignal } from './cockpitSignals.js';
 import { cockpitBriefPages } from './cockpitBriefPages.js';
-import { newestVisit, withVisit } from './visitHistory.js';
 import { flushAllPanelContent } from './rail/panelContent.js';
 import { cameraOf } from '../render/rendererOf.js';
 import {
@@ -71,6 +71,27 @@ function bridgeTrackSignal(info) {
       : t('{label} · NO HEADING', { label: info.name });
 }
 
+/** An aircraft's TRACK ACQUIRED detail: its callsign, else registration or hex, and course. */
+function aircraftTrackSignal(info) {
+  return t('{label} · COURSE {heading}°', {
+    label: aircraftCallsign(info),
+    heading: formatHeadingReadout(info.track ?? 0),
+  });
+}
+
+/** Start a new subject's clocks, surface wait and anchor afresh. */
+function resetSubjectClocks(nowMs) {
+  this.lastCameraUpdateMs = 0;
+  this.lastHudUpdateMs = 0;
+  this.lastContextUpdateMs = 0;
+  this.contextNavigationDeadlineMs = 0;
+  this.lastGroundProbeMs = 0;
+  this.surfaceWaitStartedMs = nowMs;
+  this.surfaceAcquiring = false;
+  this.surfaceFallback = false;
+  this.cockpitAnchorValid = false;
+}
+
 /**
  * Ride a vessel: hold it on the layer and start its water, anchor, heading,
  * clocks, surface wait and look afresh. Shared by entry and bridge
@@ -82,19 +103,10 @@ function adoptVesselSubject(info, fallbackHeading) {
   this.services.aisLiveVesselsLayer?.setCockpitSubject?.(info.id);
   this.vesselFix = null;
   this.vesselWaterline = null;
-  this.cockpitAnchorValid = false;
   this.heading = normalizeHeading(
     Number.isFinite(info.track) ? info.track : fallbackHeading,
   );
-  const now = performance.now();
-  this.lastCameraUpdateMs = 0;
-  this.lastGroundProbeMs = 0;
-  this.lastHudUpdateMs = 0;
-  this.lastContextUpdateMs = 0;
-  this.contextNavigationDeadlineMs = 0;
-  this.surfaceWaitStartedMs = now;
-  this.surfaceAcquiring = false;
-  this.surfaceFallback = false;
+  resetSubjectClocks.call(this, performance.now());
   this.resetLook({ immediate: true });
 }
 
@@ -109,15 +121,8 @@ export function navigateBridge(direction) {
   if (!id) return false;
   let at = -1;
   if (backwards) {
-    // Going back skips vessels the bridge cannot select now. While nothing
-    // can be selected, only one gone from the feed leaves the history, so a
-    // stale one may still refresh.
-    at = newestVisit(
-      this.bridgeVisits,
-      select,
-      (candidate) =>
-        this.services.aisLiveVesselsLayer?.hasContact?.(candidate) === false,
-    );
+    // Going back skips visits the bridge cannot select now.
+    at = this.bridgeVisits.findLastIndex(select);
     id = at < 0 ? null : this.bridgeVisits[at];
   } else if (!select(id)) id = null;
   if (!id) {
@@ -126,27 +131,13 @@ export function navigateBridge(direction) {
   }
   const info = this.readVesselInfo();
   if (!info || info.id !== id) return false;
-  // Stepping back drops the visits it passed over too, so a skipped stale
-  // vessel cannot come back later out of visit order.
+  // The visits passed over go too, so none comes back out of order.
   if (backwards) this.bridgeVisits.splice(at);
-  else
-    this.bridgeVisits = withVisit(
-      this.bridgeVisits,
-      this.subjectId,
-      VISIT_HISTORY_LIMIT,
-    );
+  else this.bridgeVisits = [...this.bridgeVisits, this.subjectId];
   adoptVesselSubject.call(this, info, this.heading);
   this.updateHud(info, performance.now(), true);
   this.dispatchCockpitModeChanged(true, info);
-  // The new vessel's TRACK ACQUIRED replaces the old one, time and all.
-  this.signalItems = this.signalItems.filter((item) => item.key !== 'track');
-  this.signalSignatures?.delete('track');
-  this.pushCockpitSignal(
-    'track',
-    'track',
-    t('TRACK ACQUIRED'),
-    bridgeTrackSignal(info),
-  );
+  replaceTrackSignal.call(this, bridgeTrackSignal(info));
   return true;
 }
 
@@ -480,9 +471,6 @@ export function syncEntry() {
   this.publishPresenceView();
 }
 
-/** How many visits Previous can step back through, airline or bridge. */
-const VISIT_HISTORY_LIMIT = 20;
-
 const LOCAL_BRIEF_INDEX = cockpitBriefPages(false).findIndex(
   ({ id }) => id === 'local',
 );
@@ -491,17 +479,20 @@ function navigateAirline(direction, flightId, origin) {
   const sample = this.civilianContext;
   const info = this.readAircraftInfo();
   if (!sample || sample.id !== (info?.icao24 || info?.id)) return false;
+  // Previous returns to the newest other visit still loaded and eligible.
+  const previousAt =
+    direction < 0
+      ? sample.history.findLastIndex(
+          (visit) => visit !== sample.id && sample.eligible?.has(visit),
+        )
+      : -1;
   const id =
     direction < 0
-      ? sample.history.at(-1)
+      ? sample.history[previousAt]
       : flightId
         ? sample.rows.find(({ icao24 }) => icao24 === flightId)?.icao24
         : sample.nextId;
-  const eligible =
-    direction < 0
-      ? airlineStillEligible.call(this, info, id)
-      : readNearbyAirlines.call(this, info)?.some((row) => row.icao24 === id);
-  if (!id || !eligible) return false;
+  if (!id || !sample.eligible?.has(id)) return false;
   this.contextNavigationDeadlineMs = performance.now() + 1500;
   if (!this.services.flightsLayer.trackById?.(id, { origin })) {
     this.contextNavigationDeadlineMs = 0;
@@ -509,13 +500,14 @@ function navigateAirline(direction, flightId, origin) {
   }
   const history =
     direction < 0
-      ? sample.history.slice(0, -1)
-      : withVisit(sample.history, sample.id, VISIT_HISTORY_LIMIT);
+      ? sample.history.slice(0, previousAt)
+      : [...sample.history, sample.id];
   this.civilianContext = {
     id,
     rows: [],
     nextId: null,
     history,
+    eligible: sample.eligible,
     checkedAt: -Infinity,
   };
   this._adoptTrackedEntity(performance.now());
@@ -596,14 +588,11 @@ export function _adoptTrackedEntity(nowMs, suppliedInfo = null) {
   this.trackedEntityWasShown = nextEntity.show;
   nextEntity.show = false;
   stopFollowing(this.viewer);
-  this.cockpitAnchorValid = false;
+  resetSubjectClocks.call(this, nowMs);
   this.heading = normalizeHeading(info.track ?? 0);
   this.lastFrameMs = nowMs;
-  this.lastHudUpdateMs = 0;
-  this.lastContextUpdateMs = 0;
-  this.lastCameraUpdateMs = 0;
-  this.contextNavigationDeadlineMs = 0;
   this.onRide?.(info.layerId);
+  replaceTrackSignal.call(this, aircraftTrackSignal(info));
   this.dispatchCockpitModeChanged(true, info);
   return true;
 }
@@ -687,15 +676,7 @@ function enterSubject(provider) {
     frame.headingDeg ?? cameraHeadingDeg(cameraOf(this.viewer).pose()),
   );
   this.lastFrameMs = performance.now();
-  this.lastCameraUpdateMs = 0;
-  this.lastHudUpdateMs = 0;
-  this.lastContextUpdateMs = 0;
-  this.contextNavigationDeadlineMs = 0;
-  this.lastGroundProbeMs = 0;
-  this.surfaceWaitStartedMs = 0;
-  this.surfaceAcquiring = false;
-  this.surfaceFallback = false;
-  this.cockpitAnchorValid = false;
+  resetSubjectClocks.call(this, 0);
   // The entry frame's height, if any, stands in for a cold floor
   // (updateSubject).
   this.subjectHeightM = frame.heightM;
@@ -840,15 +821,7 @@ export function enter({ kind = null, subject = null } = {}) {
     this.heading = normalizeHeading(
       Number.isFinite(info.track) ? info.track : 0,
     );
-    this.lastCameraUpdateMs = 0;
-    this.lastHudUpdateMs = 0;
-    this.lastContextUpdateMs = 0;
-    this.contextNavigationDeadlineMs = 0;
-    this.lastGroundProbeMs = 0;
-    this.surfaceWaitStartedMs = performance.now();
-    this.surfaceAcquiring = false;
-    this.surfaceFallback = false;
-    this.cockpitAnchorValid = false;
+    resetSubjectClocks.call(this, this.lastFrameMs);
     this.resetLook({ immediate: true });
   }
   this.active = true;
@@ -881,34 +854,14 @@ export function enter({ kind = null, subject = null } = {}) {
   this.signalSignatures.clear();
   this.showBriefPage(LOCAL_BRIEF_INDEX);
   this.startBriefRotation();
-  const trackHeading = formatHeadingReadout(info.track ?? 0);
-  if (satellite) {
-    this.pushCockpitSignal(
-      'track',
-      'track',
-      t('TRACK ACQUIRED'),
-      this.orbitalViewSignal(info),
-    );
-  } else if (vessel) {
-    this.pushCockpitSignal(
-      'track',
-      'track',
-      t('TRACK ACQUIRED'),
-      bridgeTrackSignal(info),
-    );
-  } else {
-    const trackLabel =
-      info.callsign || info.registration || info.icao24 || t('AIRCRAFT');
-    this.pushCockpitSignal(
-      'track',
-      'track',
-      t('TRACK ACQUIRED'),
-      t('{label} · COURSE {heading}°', {
-        label: trackLabel,
-        heading: trackHeading,
-      }),
-    );
-  }
+  replaceTrackSignal.call(
+    this,
+    satellite
+      ? this.orbitalViewSignal(info)
+      : vessel
+        ? bridgeTrackSignal(info)
+        : aircraftTrackSignal(info),
+  );
   this.updateHud(info, performance.now(), true);
   // Orbit always opens in the plain optical picture; the vision styles stay
   // one click away.
@@ -958,13 +911,7 @@ export function exit({ restoreTracking = true } = {}) {
   this.trackedFollow = null;
   this.heading = null;
   this.resetLook({ immediate: true });
-  this.cockpitAnchorValid = false;
-  this.surfaceWaitStartedMs = 0;
-  this.surfaceAcquiring = false;
-  this.surfaceFallback = false;
-  this.lastHudUpdateMs = 0;
-  this.lastContextUpdateMs = 0;
-  this.contextNavigationDeadlineMs = 0;
+  resetSubjectClocks.call(this, 0);
   this.stopBriefRotation();
   this.regionalBriefAbort?.abort();
   this.regionalBriefAbort = null;

@@ -78,11 +78,13 @@ export function createQueries({
     return mark ? NON_VESSEL_STYLES[mark].css : vesselTypeCss(record.type);
   }
 
+  const radarName = (record) => String(record.name || record.mmsi || '');
+
   /** A record as a radar row; a ship with no id still needs a key of its own. */
   function radarContact(record, index) {
     return {
       id: record.id ? String(record.id) : `unkeyed:${index}`,
-      name: String(record.name || record.mmsi || ''),
+      name: radarName(record),
       latitude: record.lat,
       longitude: record.lon,
       course: finiteNumber(record.course),
@@ -588,48 +590,36 @@ export function createQueries({
         .map(({ record, index }) => radarContact(record, index));
     },
 
-    /**
-     * The civilian vessels nearest a point in the whole loaded catalogue,
-     * nearest first, while the ridden ship is civilian (else none). By
-     * default only vessels the bridge may step to (`bridgeTarget`); with
-     * `minDistanceM`, those past it, stale ones included, as the radar's
-     * beyond-range rows list them.
-     * @param {number} lat Latitude, degrees.
-     * @param {number} lon Longitude, degrees.
-     * @param {{excludeIds?: string[], limit?: number, minDistanceM?: number}} [options]
-     * @returns {Array<object>} As `getRadarContacts`, each with `distanceM`.
-     */
-    nearestCivilianVessels(
+    /** One pass for the nearest unvisited bridge target and the nearest
+     * shown civilian vessels beyond the radar range. */
+    bridgeNeighbours(
       lat,
       lon,
-      { excludeIds = [], limit = 1, minDistanceM = null } = {},
+      { excludeIds = [], beyondM = null, beyondLimit = 0 } = {},
     ) {
       const records = state.records.all;
-      if (!Array.isArray(records) || !civilianBridge()) return [];
-      const cap = Number.isFinite(limit) ? Math.floor(limit) : 1;
-      if (cap < 1) return [];
-      const beyond = Number.isFinite(minDistanceM);
+      if (!Array.isArray(records) || !civilianBridge())
+        return { next: null, beyond: [] };
+      const cap = Math.floor(beyondLimit);
+      const wantBeyond = cap > 0 && Number.isFinite(beyondM);
       const excluded = new Set(excludeIds.map(String));
-      const subject = state.cockpitSubjectId;
       const center = { lat, lon };
       const entries = [];
+      let next = null;
       records.forEach((record, index) => {
-        if (String(record.id) === subject) return;
-        if (
-          beyond
-            ? !(shown(record) && civilianCatalogueVessel(record))
-            : !bridgeTarget(record) || excluded.has(String(record.id))
-        )
-          return;
+        if (String(record.id) === state.cockpitSubjectId) return;
+        const target = !excluded.has(String(record.id)) && bridgeTarget(record);
+        const listed =
+          wantBeyond && shown(record) && civilianCatalogueVessel(record);
+        if (!target && !listed) return;
         const distanceM = greatCircleMeters(center, {
           lat: record.lat,
           lon: record.lon,
         });
-        if (
-          !Number.isFinite(distanceM) ||
-          (beyond && distanceM <= minDistanceM)
-        )
-          return;
+        if (!Number.isFinite(distanceM)) return;
+        if (target && (!next || distanceM < next.distanceM))
+          next = { record, index, distanceM };
+        if (!listed || distanceM <= beyondM) return;
         if (entries.length === cap && distanceM >= entries[cap - 1].distanceM)
           return;
         let at = entries.length;
@@ -637,10 +627,11 @@ export function createQueries({
         entries.splice(at, 0, { record, index, distanceM });
         if (entries.length > cap) entries.pop();
       });
-      return entries.map(({ record, index, distanceM }) => ({
+      const contact = ({ record, index, distanceM }) => ({
         ...radarContact(record, index),
         distanceM,
-      }));
+      });
+      return { next: next && contact(next), beyond: entries.map(contact) };
     },
 
     /** See bridgeSelectable above. */
@@ -653,7 +644,7 @@ export function createQueries({
      */
     vesselName(id) {
       const record = recordFor(String(id));
-      return record ? String(record.name || record.mmsi || '') : '';
+      return record ? radarName(record) : '';
     },
 
     /** Select an eligible civilian vessel without letting the map take over the bridge camera. */
@@ -742,12 +733,10 @@ export function createQueries({
     getContextRecord(key, { exact = false } = {}) {
       if (!state.feed.enabled) return null;
       const record = state.records.byId.get(key);
-      // The card also shows the heading the map callout reads and when the
-      // position was fixed (see src/data/vesselFacts.js).
+      // The card also shows when the position was fixed.
       if (record)
         return {
           ...mapAnalystRecord(record),
-          headingDeg: Number.isFinite(record.heading) ? record.heading : null,
           positionEpochSec: Number.isFinite(record.lastPositionEpoch)
             ? record.lastPositionEpoch
             : null,

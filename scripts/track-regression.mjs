@@ -345,6 +345,15 @@ async function main() {
         });
         return;
       }
+      // Worldwide counts stay local so these checks never warm provider caches.
+      if (url.origin === APP_ORIGIN && url.pathname === '/api/layer-counts') {
+        request.respond({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ now: Date.now(), counts: [], warming: [] }),
+        });
+        return;
+      }
       request.continue();
     });
 
@@ -1229,7 +1238,7 @@ async function main() {
       ), { timeout: 15000 });
       const panelVsSpoken = await evalPage(async () => {
         const { useEntityCardStore } = await import(`${window.__gevQaSourceBase}/ui/stores/entityCard.js`);
-        const { contextRadiusKm } = await import(`${window.__gevQaSourceBase}/ui/contextRadius.js`);
+        const { contextRadiusKm, overheadRangeKm } = await import(`${window.__gevQaSourceBase}/ui/contextRadius.js`);
         const store = useEntityCardStore();
         const center = store.view?.center;
         const km = contextRadiusKm.value;
@@ -1244,6 +1253,14 @@ async function main() {
         });
         const counts = ['flights', 'military'].map((id) =>
           groups.find((group) => group.layerId === id)?.count ?? null);
+        const headGroups = store.inspectorGroups(['flights', 'military'], {
+          list: true,
+          overheadRadius: overheadRangeKm.value,
+        });
+        const headSource = ['flights', 'military'].map((id) => {
+          const group = headGroups.find((row) => row.layerId === id);
+          return group ? group.count + (group.overhead?.count ?? 0) : null;
+        });
         const inView = ['flights', 'military'].map((id) => Number(document
           .querySelector(`.view-context .layer-card[data-layer="${id}"] .view-context__block-head strong`)
           ?.textContent.replace(/[^0-9]/g, '')));
@@ -1252,7 +1269,7 @@ async function main() {
           scope: { kind: 'radius', center, km },
         });
         return {
-          center, km, counts, inView,
+          center, km, counts, inView, headSource,
           // What each card's head count covers, for a failure's evidence.
           scopes: ['flights', 'military'].map((id) =>
             document.querySelector(`.view-context .layer-card[data-layer="${id}"] .layer-card__scope`)?.textContent ?? null),
@@ -1265,12 +1282,17 @@ async function main() {
         };
       });
       record(
-        'panel===spoken: Context radius and voice aircraft counts agree, head counts shown',
+        'panel===spoken: Context-radius counts and the voice count agree, head counts shown',
         panelVsSpoken.spokenOk === true
           && panelVsSpoken.counts.every((count) => Number.isFinite(count) && count > 0)
           && panelVsSpoken.inView.every((count) => Number.isFinite(count) && count > 0)
           && panelVsSpoken.spokenCount === panelVsSpoken.panelAircraft
           && panelVsSpoken.selected === null,
+        JSON.stringify(panelVsSpoken),
+      );
+      record(
+        'panel: each layer card head count equals its In view plus Overhead count',
+        panelVsSpoken.inView.every((n, index) => n === panelVsSpoken.headSource[index]),
         JSON.stringify(panelVsSpoken),
       );
 

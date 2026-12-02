@@ -87,7 +87,7 @@ test('the orbital panel steps independently of the visible signal rows', async (
   const next = f.section().querySelector('button[aria-label="Next"]');
   assert.equal(
     previous.closest('nav').getAttribute('aria-label'),
-    'Satellite navigation',
+    'Step between satellites',
   );
   assert.equal(previous.disabled, true);
   assert.equal(next.disabled, true);
@@ -433,4 +433,22 @@ test('SENSOR hands focus past a collapsed NADIR to a visible control', async (t)
   f.store.publishOrbital({ ...withSensor, look: { offset: true } });
   await settle();
   assert.equal(document.activeElement, viewSwitch);
+});
+
+test('a Next button with nothing left to ride hands focus to the panel toggle', async (t) => {
+  const f = fixture(t);
+  const publish = (next) =>
+    f.store.publishOrbital({
+      ...VIEW,
+      navigation: { previous: null, next, closest: [] },
+    });
+  publish({ id: 1, label: 'A' });
+  await nextTick();
+  f.section().querySelector('button[aria-label="Next"]').focus();
+  publish(null);
+  await settle();
+  assert.equal(
+    document.activeElement,
+    f.section().querySelector('[aria-controls="cockpit-orbital-details"]'),
+  );
 });

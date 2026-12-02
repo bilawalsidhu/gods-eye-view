@@ -57,7 +57,7 @@ function localProviderPlugins({
   const countReaders = {};
   function withCount(layerId, provider) {
     const { readLayerCount: read, warmLayerCount: warm } = provider.api;
-    countReaders[layerId] = warm && layerCountWarmup ? { read, warm } : read;
+    countReaders[layerId] = { read, warm: layerCountWarmup ? warm : undefined };
     return provider;
   }
   return [

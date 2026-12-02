@@ -1,6 +1,6 @@
 <script setup>
 import { storeToRefs } from 'pinia';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import UiButton from '../../kit/UiButton.vue';
@@ -29,6 +29,30 @@ const GLOW_FRAMES = [
 
 const cockpit = useCockpitStore();
 const { radar, instruments } = storeToRefs(cockpit);
+const previousButton = ref(null);
+const nextButton = ref(null);
+const navRow = ref(null);
+
+// Before a focused button turns off, hand focus to its neighbour or to the
+// navigation row, which stays shown in the compact layout.
+function handFocus(from, to) {
+  if (!from?.$el || document.activeElement !== from.$el) return;
+  nextTick(() =>
+    (to()?.$el ?? navRow.value)?.focus({ preventScroll: true }),
+  );
+}
+watch(
+  () => radar.value?.navigation?.next,
+  (next) => !next && handFocus(nextButton.value, () =>
+    radar.value?.navigation?.previous ? previousButton.value : null),
+  { flush: 'pre' },
+);
+watch(
+  () => radar.value?.navigation?.previous,
+  (previous) => !previous && handFocus(previousButton.value, () =>
+    radar.value?.navigation?.next ? nextButton.value : null),
+  { flush: 'pre' },
+);
 
 // The bridge view's look line: the yaw the view is turned to off the bow,
 // kept unwrapped so its turn eases the short way across astern. Unwrapping
@@ -147,11 +171,11 @@ const rangeAction = computed(() =>
   <section id="cockpit-radar" class="cockpit-radar" :class="{ 'cockpit-radar--with-beyond': radar?.beyond?.length }" :style="{ '--radar-beyond-rows': radar?.beyond?.length }" :aria-label="t('Bridge radar')" :hidden="!radar">
     <header class="cockpit-card-header cockpit-radar-header">
       <span class="cockpit-card-kicker">{{ t('Bridge radar') }}</span>
-      <nav class="cockpit-card-actions" :aria-label="t('Vessel navigation')">
-        <UiButton :label="t('Previous')" :title="radar?.navigation?.previous" :disabled="!radar?.navigation?.previous" @click="cockpit.act('navigateBridge', -1)">
+      <nav ref="navRow" class="cockpit-card-actions" tabindex="-1" :aria-label="t('Step between vessels')">
+        <UiButton ref="previousButton" :label="t('Previous')" :title="radar?.navigation?.previous" :disabled="!radar?.navigation?.previous" @click="cockpit.act('navigateBridge', -1)">
           <UiIcon name="skip_previous" :size="null" />
         </UiButton>
-        <UiButton :label="t('Next')" :title="radar?.navigation?.next" :disabled="!radar?.navigation?.next" @click="cockpit.act('navigateBridge', 1)">
+        <UiButton ref="nextButton" :label="t('Next')" :title="radar?.navigation?.next" :disabled="!radar?.navigation?.next" @click="cockpit.act('navigateBridge', 1)">
           <UiIcon name="skip_next" :size="null" />
         </UiButton>
       </nav>

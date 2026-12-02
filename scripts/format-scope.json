@@ -237,8 +237,6 @@
   "src/ui/surfaceKeyboard.js",
   "src/ui/radioCockpitDistance.test.mjs",
   "src/ui/cockpitBridgePrevious.test.mjs",
-  "src/ui/visitHistory.js",
-  "src/ui/visitHistory.test.mjs",
   "src/ui/cockpitLauncherFocus.js",
   "src/ui/cockpitLauncherFocus.test.mjs",
   "src/ui/cockpitContextFlightRow.test.mjs",

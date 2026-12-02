@@ -26,7 +26,7 @@ test('the radar steps between vessels in a vessel navigation landmark', async (t
   await nextTick();
   const section = document.getElementById('cockpit-radar');
   const nav = section.querySelector('nav');
-  assert.equal(nav.getAttribute('aria-label'), 'Vessel navigation');
+  assert.equal(nav.getAttribute('aria-label'), 'Step between vessels');
   assert.notEqual(
     nav.getAttribute('aria-label'),
     section.getAttribute('aria-label'),
@@ -39,4 +39,38 @@ test('the radar steps between vessels in a vessel navigation landmark', async (t
     nav.querySelector('button[aria-label="Previous"]').title,
     'MAERSK ALABAMA',
   );
+});
+
+test('a focused radar Next that turns off hands focus to Previous, then to the navigation row', async (t) => {
+  document.body.replaceChildren();
+  const host = document.body.appendChild(document.createElement('div'));
+  const pinia = createPinia();
+  const app = createApp(CockpitRadar).use(pinia);
+  app.mount(host);
+  t.after(() => app.unmount());
+  const store = useCockpitStore(pinia);
+  const publish = (previous, next) =>
+    store.publishRadar({
+      contacts: [],
+      beyond: [],
+      navigation: { previous, next },
+      rangeLabel: '6 NM',
+      rangeNm: 6,
+      ringsNm: [2, 4, 6],
+    });
+  publish('A', 'B');
+  await nextTick();
+  const nav = host.querySelector('nav');
+  nav.querySelector('button[aria-label="Next"]').focus();
+  publish('A', null);
+  await nextTick();
+  await nextTick();
+  assert.equal(
+    document.activeElement,
+    nav.querySelector('button[aria-label="Previous"]'),
+  );
+  publish(null, null);
+  await nextTick();
+  await nextTick();
+  assert.equal(document.activeElement, nav);
 });

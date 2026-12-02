@@ -27,14 +27,13 @@ export function formatFlightLevel(altitudeMeters) {
 
 /**
  * Formats a speed in knots as a short rounded label in the UI language.
- * Returns '' for non-positive or non-finite speeds (declutters moored/unknown
- * vessels).
+ * Returns '' below 0.5 kn, as the vessel rows do, or for a non-finite speed.
  * @param {number} knots - Speed over ground in knots.
- * @returns {string} e.g. '14 kn' (ru '14 уз'), or '' when not applicable.
+ * @returns {string} e.g. '14 kt' (ru '14 уз'), or '' when not applicable.
  */
 export function formatKnots(knots) {
-  if (!Number.isFinite(knots) || knots <= 0) return '';
-  return t('{speed} kn', { speed: formatNumber(Math.round(knots)) });
+  if (!Number.isFinite(knots) || knots < 0.5) return '';
+  return t('{n} kt', { n: formatNumber(Math.round(knots)) });
 }
 
 /**
@@ -124,7 +123,7 @@ export function resolveTier(obj) {
  * on the same baseline by a dim altitude/metric micro-field. This is the
  * persistent label — type is carried by the platform icon, not text.
  * @param {string} primary - Callsign / id (bright).
- * @param {string} micro - Short metric, e.g. flight level digits or '14kn' ('' = none).
+ * @param {string} micro - Short metric, e.g. flight level digits or '14 kt' ('' = none).
  * @param {number} charWidth - Monospace glyph advance for the primary text, px.
  * @returns {{w: number, h: number, baseline: number, primaryX: number, microX: number, hasMicro: boolean}}
  */

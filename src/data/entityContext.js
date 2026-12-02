@@ -27,12 +27,7 @@ import {
   VESSEL_CATEGORY_LABELS,
 } from './vesselCategoryLabels.js';
 import { vesselCategory } from './vesselTypes.js';
-import {
-  vesselFacts,
-  vesselNavStateText,
-  vesselSizeText,
-  vesselTypeLabel,
-} from './vesselFacts.js';
+import { vesselFacts, vesselSizeFact, vesselTypeFact } from './vesselFacts.js';
 import { fireDetectionKey } from './firmsLabels.js';
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
 import { horizonFrom } from '../geo/horizon.js';
@@ -779,32 +774,26 @@ export function formatFact(
   return { value: shown.length > 80 ? `${shown.slice(0, 77)}…` : shown };
 }
 
-/** What a vessel's record fields become on its card (vesselCardFacts). */
+/** Record fields vesselCardFacts shows. The generic fact list leaves these out. */
 const VESSEL_FACT_FIELDS = [
   'shipType',
   'speedKts',
   'courseDeg',
-  'headingDeg',
   'destination',
   'mmsi',
   'length',
   'beam',
-  'navStatus',
   'positionEpochSec',
 ];
 
-/**
- * A vessel's card facts, from vesselFacts.js like its map callout, except
- * that Course is the course over ground where the callout leads with heading:
- * Type, Speed and Course always ("—" when unknown), then Destination, MMSI,
- * Size, Position time and Status when known. The type, size and status are
- * shown in the active language, so they carry no catalog words.
+/** Type, Speed and Course always show. Destination, MMSI, Size (or Beam)
+ * and Position time show when known. Type and size carry words for translation.
  */
 function vesselCardFacts(record) {
   const facts = vesselFacts(record);
   const unknown = { value: '—' };
   const entries = [
-    ['vesselType', msg('Type'), { value: vesselTypeLabel(facts) || '—' }],
+    ['vesselType', msg('Type'), vesselTypeFact(facts) ?? unknown],
     [
       'speedKts',
       msg('Speed'),
@@ -819,13 +808,14 @@ function vesselCardFacts(record) {
     ],
     ['destination', msg('Destination'), { value: facts.destination }],
     ['mmsi', msg('MMSI'), { value: facts.mmsi }],
-    ['size', msg('Size'), { value: vesselSizeText(facts) }],
+    facts.lengthM === null && facts.beamM !== null
+      ? ['beam', msg('Beam'), formatFact('beamM', facts.beamM)]
+      : ['size', msg('Size'), vesselSizeFact(facts) ?? { value: '' }],
     [
       'positionTime',
       msg('Position time'),
       { value: facts.positionTime && `${facts.positionTime}Z` },
     ],
-    ['navStatus', msg('Status'), { value: vesselNavStateText(facts.navState) }],
   ];
   return entries
     .filter(([, , shown]) => shown.value)
@@ -1628,6 +1618,8 @@ export function describeEntity(
     lat: at?.lat ?? null,
     lon: at?.lon ?? null,
     altitudeM: finite(record?.altitudeM ?? identity.altitudeM),
+    // A landed aircraft's ring lies on the ground whatever height it last reported.
+    ...(record?.onGround === true && { onGround: true }),
     ...(layerId === 'bhote-koshi-locator' &&
       Number.isFinite(record?.pinHeightM) && {
         pinHeightM: record.pinHeightM,
@@ -2750,9 +2742,18 @@ export function viewSummaryForLayer(
           const key = recordKey(layerId, record);
           if (
             !overhead.aircraft ||
-            overhead.aircraft(at, point.altitudeM, overhead.previous.has(key))
+            overhead.aircraft(
+              at,
+              point.measuredHeightM === undefined
+                ? point.altitudeM
+                : point.measuredHeightM,
+              overhead.previous.has(key),
+            )
           ) {
             overheadKeys.add(key);
+            // The folded card counts these too: its bar covers them.
+            classified?.push(record);
+            nearbyClassified?.push(record);
             keepBest(overheadBest, keep, -km, point, at);
             continue;
           }

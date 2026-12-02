@@ -69,6 +69,7 @@ import {
   nextTick,
   onBeforeUnmount,
   onBeforeUpdate,
+  onMounted,
   onUpdated,
   ref,
   shallowRef,
@@ -159,6 +160,18 @@ const rowsOpen = computed(
     (['ready', 'empty'].includes(presentationState.value) &&
       !order.value.length),
 );
+// Working inside a card opened by its empty filter keeps it open when rows return.
+function keepSelfOpened(event) {
+  if (
+    memory.open !== false ||
+    props.forceOpen ||
+    order.value.length ||
+    !rowsOpen.value
+  )
+    return;
+  if (event.target?.closest?.('.context-list-card__head')) return;
+  memory.open = true;
+}
 function toggleRows() {
   memory.open = !rowsOpen.value;
 }
@@ -435,7 +448,13 @@ onUpdated(() => {
     card?.querySelector(`#${headId.value}`);
   next?.focus({ preventScroll: true });
 });
+onMounted(() => {
+  root.value.addEventListener('pointerdown', keepSelfOpened);
+  root.value.addEventListener('focusin', keepSelfOpened);
+});
 onBeforeUnmount(() => {
+  root.value.removeEventListener('pointerdown', keepSelfOpened);
+  root.value.removeEventListener('focusin', keepSelfOpened);
   const active = globalThis.document?.activeElement;
   if (!active || !root.value?.contains(active)) return;
   const scroller = scrollerOf();

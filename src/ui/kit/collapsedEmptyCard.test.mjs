@@ -39,8 +39,12 @@ test('a collapsed card whose filtered rows go to zero keeps a way to reopen its 
   state.items = []; // the selected tag/city loses its last station
   await nextTick();
   await nextTick();
-  assert.ok(
-    toggle() || document.querySelector('.filters'),
-    'no toggle and no filters: the filter cannot be cleared',
-  );
+  const filters = host.querySelector('.filters');
+  assert.ok(filters, 'the empty card exposes its filters');
+  filters.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  state.items = [{ id: 's2', name: 'Two' }];
+  await nextTick();
+  assert.equal(toggle().getAttribute('aria-expanded'), 'true');
+  assert.ok(host.querySelector('.filters'));
+  assert.match(host.textContent, /Two/);
 });

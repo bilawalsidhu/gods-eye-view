@@ -9,7 +9,7 @@ import { CONTEXT_EXEMPT, flightsFeedStatus, inspectorFeedLabel, presentLayerRow,
 import { FIELD_ICONS, fieldReading } from '../../fieldReading.js';
 import { entityKind } from '../../../data/entityContext.js';
 import { greatCircleKm } from '../../../geoDistance.js';
-import { isOverheadAircraftLayer, isOverheadLayer } from '../../inspectorOverhead.js';
+import { isOverheadAircraftLayer, isOverheadLayer, overheadFold, overheadUnlisted } from '../../inspectorOverhead.js';
 import { contextRadiusKm, contextRadiusVisible, overheadRangeKm } from '../../contextRadius.js';
 import { contextNeedle, matchesContextSearch } from '../../contextSearch.js';
 import { LIST_BEYOND_ROWS, LIST_ROWS, sayWords, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
@@ -91,49 +91,20 @@ onMounted(() => {
 });
 onBeforeUnmount(() => clearInterval(timer));
 
-// An aircraft's ring is drawn at its flight level, so a tilted view keeps the
-// craft at the ring's centre; drawn on the ground below it, the ring would
-// sit in front of the craft. A satellite's swath stays on the ground.
-const RING_AIR_CEILING_M = 30000;
-function ringAltitudeM() {
-  const altitude = overheadAnchorAltitudeM(store.card);
-  return altitude > 0 && altitude < RING_AIR_CEILING_M ? altitude : 0;
-}
 const inSwath = computed(() => Number.isFinite(props.swathKm) && props.swathKm > 0);
 const radiusKm = computed(() => (inSwath.value ? props.swathKm / 2 : contextRadiusKm.value));
-// The globe draws a selected aircraft where its layer places it now, which
-// can be well past the fix the card holds. The ring is centred on that drawn
-// position, read again on the list's tick; anything else keeps the card's.
-function ringCentre(lat, lon) {
-  const card = store.card;
-  if (inSwath.value || !card?.moving) return { lat, lon };
-  const live = store.layerModule?.(card.layerId)?.getTrackedInfo?.();
-  const id = String(card.identity?.id ?? '');
-  if (
-    live &&
-    id &&
-    String(live.icao24 ?? live.id ?? '') === id &&
-    Number.isFinite(live.latitude) &&
-    Number.isFinite(live.longitude)
-  )
-    return { lat: live.latitude, lon: live.longitude };
-  return { lat, lon };
-}
-// The ring belongs to the selection, not to the panel: minimising Context
-// keeps it on the globe.
-// The Cockpit draws its own view, and a withheld position draws nothing.
+// Collapsing Context keeps the ring with the selection. The bridge follows
+// a moving item in both states. Covered views and withheld positions hide it.
 const cockpit = useCockpitStore();
 watch(
-  [contextRadiusVisible, () => props.lat, () => props.lon, radiusKm, tick, () => Boolean(cockpit.presence?.active), () => Boolean(store.locationWithheld)],
-  ([draw, lat, lon, radius, , inCockpit, withheld]) => {
+  [contextRadiusVisible, () => props.lat, () => props.lon, radiusKm, () => Boolean(cockpit.presence?.active), () => Boolean(store.locationWithheld)],
+  ([draw, lat, lon, radius, inCockpit, withheld]) => {
     const shown = draw && !inCockpit && !withheld;
-    store.setRadiusRing(shown ? { ...ringCentre(lat, lon), altitudeM: ringAltitudeM() } : null, radius, { owned: true });
+    store.setRadiusRing(shown ? { lat, lon, altitudeM: store.card?.altitudeM, onGround: store.card?.onGround } : null, radius, { owned: true });
   },
   { immediate: true },
 );
-// Collapsing Context unmounts this view but keeps the selection, and the
-// ring stays (the bridge keeps it on the item); a new pick or a cleared one
-// takes it away.
+// A new or cleared pick takes the ring away. Otherwise the bridge keeps it.
 onBeforeUnmount(() => {
   if (store.card?.key !== props.excludeKey || store.locationWithheld) store.setRadiusRing(null);
   else store.setRadiusRing(undefined, undefined, { owned: false });
@@ -243,22 +214,19 @@ const nearCards = computed(() => {
     const beyond = fallback ? group.items : (group.beyond ?? []);
     const count = fallback ? 0 : group.count;
     const tone = tones.value.get(group.layerId) || 'nominal';
-    // Overhead keeps its nearest rows; the rest are counted, not dropped.
-    const overheadUnlisted = Math.max(0, (group.overhead?.count ?? 0) - (group.overhead?.items?.length ?? 0));
-    const unlisted = (Number.isFinite(count) ? Math.max(0, count - rows.length) : 0) + overheadUnlisted;
+    const unlisted = (Number.isFinite(count) ? Math.max(0, count - rows.length) : 0) + overheadUnlisted(group.overhead);
     const empty = !rows.length && !beyond.length;
-    // Folded, a card with nothing within the radius but aircraft overhead
-    // counts those, under the Overhead label.
-    const overheadOnly = !count && empty && group.overhead?.count > 0;
+    const fold = overheadFold({ count, overhead: group.overhead, settled: !group.readFailed && !group.loading });
+    const overheadLabel = inspectorScopeLabel('overhead', overheadRangeKm.value);
     return {
       id: group.layerId,
       name: shownLayerName(group.layerName, group.layerId),
       icon: group.icon,
       tone,
       toneText: inspectorFeedLabel(tone),
-      headline: group.readFailed ? t('Unavailable') : group.loading ? t('Loading') : formatNumber(overheadOnly ? group.overhead.count : count),
+      headline: group.readFailed ? t('Unavailable') : group.loading ? t('Loading') : formatNumber(fold.count),
       stateWord: Boolean(group.readFailed || group.loading),
-      scope: group.readFailed || group.loading || inSwath.value ? '' : (overheadOnly ? inspectorScopeLabel('overhead', overheadRangeKm.value) : groupLabel(empty ? 'none' : 'nearby')),
+      scope: group.readFailed || group.loading || inSwath.value ? '' : (fold.overheadOnly ? overheadLabel : fold.both ? [groupLabel('nearby'), overheadLabel].join(' · ') : groupLabel(empty ? 'none' : 'nearby')),
       bar: group.bar ?? splitBar(group.breakdown, 1),
       rows,
       overhead: group.overhead,

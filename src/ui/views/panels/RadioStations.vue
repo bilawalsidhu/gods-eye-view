@@ -57,9 +57,9 @@ const failure = computed(() =>
   failedHere.value ? stationFailureText(props.ui) : '',
 );
 
-// In the Cockpit, distances run from the ridden subject where its position is
-// published (the orbital view's); elsewhere there they are left out, as the
-// Context view's centre does not follow the Cockpit.
+// In the Cockpit, distances run from the ridden subject while the orbital
+// view publishes its position. Other Cockpit views omit distances because
+// the Context view's centre does not follow the Cockpit.
 const cockpitStore = useCockpitStore();
 const center = computed(() => {
   if (!props.cockpit) return view.value?.center || null;

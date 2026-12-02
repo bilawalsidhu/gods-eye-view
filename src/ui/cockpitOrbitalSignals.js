@@ -14,13 +14,8 @@ import {
   installationClassLabel,
   installationTitle,
 } from '../layers/installations/classLabel.js';
-import { formatCockpitDistance } from './cockpitPresentation.js';
 import { orbitalSitesInReach } from './cockpitOrbitalFocus.js';
-import {
-  nextOrbitalSatellite,
-  orbitalNearbySatellites,
-  previousOrbitalSatellite,
-} from './cockpitOrbitalSatellites.js';
+import { orbitalNavigation } from './cockpitOrbitalSatellites.js';
 
 /** The most rows Live Signals shows, as for aircraft. */
 const SIGNAL_ROWS = 5;
@@ -127,27 +122,8 @@ function siteRows(info, { settled = true } = {}) {
   });
 }
 
-/**
- * Remember the names of the ridden and nearest satellites, for the orbital
- * panel's Previous, Next and Closest controls. Satellite navigation lives in
- * that panel only, so Live Signals lists no satellite rows.
- */
-function rememberSatelliteNames(info, nearby) {
-  const state = this.orbital;
-  state.satelliteNames ??= new Map();
-  state.satelliteNames.set(String(info.noradId), info.name);
-  for (const satellite of nearby)
-    state.satelliteNames.set(
-      String(satellite.id),
-      String(satellite.label ?? satellite.id),
-    );
-}
-
-/**
- * Rebuild the orbital Live Signals rows now: after a focus change, a
- * satellite switch, or on their clock. TRACK ACQUIRED stays first; sites
- * take two rows when satellites fill the rest, more when they do not.
- */
+/** Rebuild the site rows in reach and the orbital panel's navigation after a
+ * focus change, a satellite switch, or on their clock. TRACK ACQUIRED is kept as it is. */
 export function refreshOrbitalSignals() {
   if (!inOrbit(this)) return;
   const info = this.lastSubjectInfo;
@@ -161,28 +137,7 @@ export function refreshOrbitalSignals() {
   // satellite's yet: the site rows wait for it (the status row does not).
   const settled = !this.orbital.hop && !this.orbital.awaitingFrame;
   const sites = siteRows.call(this, info, { settled });
-  const nearby = settled ? orbitalNearbySatellites.call(this) : [];
-  rememberSatelliteNames.call(this, info, nearby);
-  const previousId = previousOrbitalSatellite.call(this);
-  // Mid-hop there is no frame to measure Next from.
-  const next = settled ? nextOrbitalSatellite.call(this) : null;
-  this.orbital.navigation = {
-    previous:
-      previousId === null
-        ? null
-        : {
-            id: previousId,
-            label:
-              this.orbital.satelliteNames.get(String(previousId)) ??
-              String(previousId),
-          },
-    next: next ? { id: next.id, label: next.label } : null,
-    closest: nearby.slice(0, 3).map(({ id, label, distanceM }) => ({
-      id,
-      label,
-      distance: formatCockpitDistance(distanceM),
-    })),
-  };
+  this.orbital.navigation = orbitalNavigation.call(this, info, { settled });
   rows.push(...sites.slice(0, SIGNAL_ROWS - rows.length));
   const now = Date.now();
   this.signalItems = rows.map((row) => ({
@@ -205,8 +160,7 @@ export function updateOrbitalSignals(nowMs) {
 }
 
 /**
- * A click on an orbital row: a site row focuses its site or releases it; a
- * satellite target (from the orbital panel) rides that satellite.
+ * A click on an orbital row: a site row focuses its site or releases it.
  * @param {string} layerId
  * @param {string} id
  * @returns {boolean} True in orbit, where the row is this module's.
@@ -214,6 +168,5 @@ export function updateOrbitalSignals(nowMs) {
 export function handleOrbitalSignalClick(layerId, id) {
   if (!inOrbit(this)) return false;
   if (layerId === SITES_LAYER_ID) this.toggleOrbitalFocus(id);
-  else if (layerId === 'satellites') this.rideOrbitalSatellite(id);
   return true;
 }

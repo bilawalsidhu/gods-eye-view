@@ -8,7 +8,7 @@ import {
   satelliteOwner,
   tleEpochMs,
 } from './classes.js';
-import { ISS_NORAD } from './policy.js';
+import { ISS_COMPANION_COARSE_M, ISS_NORAD } from './policy.js';
 import { trackedStation } from './stationModels.js';
 
 /** The layer id a satellite subject carries through Cockpit events and state. */
@@ -354,23 +354,22 @@ export function createCockpitSubject({ state: layerState, parts }) {
     },
 
     /**
-     * The entries sharing the ridden satellite's place (a station's modules
-     * and docked vehicles): the Cockpit's Previous and Next pass over them.
-     * On a station that is every entry tracking counts as the station (its
-     * view takes the ride back): both orbits within the station's companion
-     * radius at one instant. The drawn points, moved at different moments,
-     * only shortlist the entries to check, within twice that radius.
-     * @returns {Array<number>} Empty outside the Cockpit.
+     * Entries sharing a ridden station's place, left out of Next and Closest.
+     * Drawn points shortlist candidates within the station model's coarse reach.
+     * Tracking compares both orbits at one instant to confirm a companion.
+     * @returns {Array<number>} Empty outside the Cockpit or off a station.
      */
     getCockpitCompanions() {
       if (!_cockpitHeld()) return [];
-      const ids = new Set(layerState._dockedCompanions);
       const station = trackedStation(layerState, parts);
-      const at = station ? parts.rendering._pointPosition(station.norad) : null;
+      if (!station) return [];
+      const ids = new Set(layerState._dockedCompanions);
+      const at = parts.rendering._pointPosition(station.norad);
       if (at) {
         ids.add(station.norad);
-        const reachSq = (2 * station.companionRadiusM) ** 2;
+        const reachSq = ISS_COMPANION_COARSE_M ** 2;
         for (const noradId of layerState._points.keys()) {
+          if (noradId === station.norad) continue;
           const p = parts.rendering._pointPosition(noradId);
           if (!p) continue;
           const dx = p.x - at.x;
@@ -378,7 +377,6 @@ export function createCockpitSubject({ state: layerState, parts }) {
           const dz = p.z - at.z;
           if (
             dx * dx + dy * dy + dz * dz <= reachSq &&
-            noradId !== station.norad &&
             parts.tracking._dockedToStation(noradId) === station.norad
           )
             ids.add(noradId);

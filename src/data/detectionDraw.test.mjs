@@ -28,9 +28,10 @@ test('formatFlightLevel returns empty string for missing/zero/negative altitude'
   assert.equal(formatFlightLevel(NaN), '');
 });
 
-test('formatKnots rounds and suffixes; omits non-positive/non-finite', () => {
-  assert.equal(formatKnots(14), '14 kn');
-  assert.equal(formatKnots(14.6), '15 kn');
+test('formatKnots rounds and suffixes; omits speeds under half a knot and non-finite ones', () => {
+  assert.equal(formatKnots(14), '14 kt');
+  assert.equal(formatKnots(14.6), '15 kt');
+  assert.equal(formatKnots(0.4), '');
   assert.equal(formatKnots(0), '');
   assert.equal(formatKnots(null), '');
   assert.equal(formatKnots(NaN), '');
@@ -158,5 +159,5 @@ test('formatKnots writes the unit in the UI language', async () => {
   } finally {
     setLocale('en');
   }
-  assert.equal(formatKnots(9.5), '10 kn');
+  assert.equal(formatKnots(9.5), '10 kt');
 });

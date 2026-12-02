@@ -54,3 +54,16 @@ test('a window too small for the scope keeps the Previous and Next row', () => {
     /\.cockpit-radar-header[^{]*\{[^}]*display:\s*none/,
   );
 });
+
+test('a short wide window keeps the Previous and Next row at physical left', () => {
+  const selector = "#cockpit-hud[data-subject='vessel'] .cockpit-radar-console";
+  const compact = declarations(
+    mediaBlock('(max-width: 760px), (max-height: 600px)'),
+    selector,
+  );
+  assert.doesNotMatch(compact, /\bright:|left:\s*auto/);
+  assert.match(
+    declarations(mediaBlock('(max-width: 760px)'), selector),
+    /right:\s*var\(--cockpit-bridge-edge\)/,
+  );
+});

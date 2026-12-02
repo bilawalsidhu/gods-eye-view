@@ -936,3 +936,38 @@ test('destroying the layer empties the result array detection last read', async 
   }
   assert.equal(list.length, 0, 'no satellite stays reachable through it');
 });
+
+test('an entry 4 km off at one instant but drawn 12 km off is still a station companion', async (t) => {
+  const f = await fixture(t);
+  f.track(ISS_NORAD);
+  f.nextFrame();
+  f.methods.setCockpitSubject(String(ISS_NORAD));
+  f.state._dockedCompanions = new Set();
+  const iss = f.parts.rendering._pointPosition(ISS_NORAD);
+  const far = { x: iss.x + 12_000, y: iss.y, z: iss.z };
+  const pointPosition = f.parts.rendering._pointPosition;
+  f.parts.rendering._pointPosition = (id) =>
+    id === GPS ? far : pointPosition(id);
+  t.after(orbitOffset(f, GPS, 4_000));
+  assert.equal(f.parts.tracking._dockedToStation(GPS), ISS_NORAD);
+  assert.ok(f.methods.getCockpitCompanions().includes(GPS));
+});
+
+test('a satellite drawn 1 km off a non-station ride is not a companion', async (t) => {
+  const f = await fixture(t);
+  f.track(GPS);
+  f.nextFrame();
+  f.methods.setCockpitSubject(String(GPS));
+  const gps = f.parts.rendering._pointPosition(GPS);
+  const near = { x: gps.x + 1000, y: gps.y, z: gps.z };
+  const pointPosition = f.parts.rendering._pointPosition;
+  f.parts.rendering._pointPosition = (id) =>
+    id === COMPANION ? near : pointPosition(id);
+  f.state._lastDockedScanMs = -Infinity;
+  f.parts.labels._refreshDockedCompanions(Date.now() + 1e9);
+  assert.ok(
+    f.state._dockedCompanions.has(COMPANION),
+    'label cluster picks it up',
+  );
+  assert.deepEqual(f.methods.getCockpitCompanions(), []);
+});

@@ -1008,3 +1008,28 @@ test('open Context fills the available lane as its results change', () => {
   f.run();
   assert.ok(Math.abs(height() - available) <= 0.1);
 });
+
+test('a moving Context keeps the lone panel aligned until its new height settles', () => {
+  const f = fixture('right', { hud: { visible: true, variant: 'minimal' } });
+  f.first.id = 'global-context-panel';
+  f.stack.children = [f.first];
+  const rail = element('rail-buttons');
+  f.stack.querySelector = (selector) =>
+    selector === '.ui-rail--sole-open' ? rail : null;
+  f.stack.computed.getPropertyValue = f.stack.style.getPropertyValue;
+  f.expand(f.first, 300);
+  f.run();
+  assert.equal(f.stack.dataset.soleTop, 'aligned');
+  const alignedTop = Number(f.stack.dataset.safeTop);
+
+  f.first.setAttribute('data-context-moving', 'true');
+  f.expand(f.first, 2000);
+  f.run();
+  assert.equal(f.stack.dataset.soleTop, 'aligned');
+  assert.equal(Number(f.stack.dataset.safeTop), alignedTop);
+
+  f.first.removeAttribute('data-context-moving');
+  f.run();
+  assert.equal(f.stack.dataset.soleTop, 'raised');
+  assert.ok(Number(f.stack.dataset.safeTop) < alignedTop);
+});

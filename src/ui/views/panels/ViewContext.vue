@@ -6,13 +6,13 @@ import { contextNeedle, contextSearchText, matchesMissionSearch } from '../../co
 import { formatNumber, getLocale, t, tn } from '../../../i18n/index.js';
 import { nearestCity } from '../../../data/wikidataCities.js';
 import { weatherPoint } from '../../viewWeather.js';
-import { INSPECTOR_PULSE_MS, LIST_ROWS, LIST_BEYOND_ROWS, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
+import { INSPECTOR_PULSE_MS, LIST_ROWS, LIST_BEYOND_ROWS, aircraftOverheadView, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
 import { revealDataLayers, usePanelChromeStore } from '../../stores/panelChrome.js';
 import { PANEL_LABEL_KEYS, layerSourceText, shownLayerName } from '../../layerNames.js';
 import { translateFeedError, translateStatusMessage } from '../../statusText.js';
 import { entityKind, recordRow } from '../../../data/entityContext.js';
 import { missionSitePin, placeIdentity, viewPin, viewPlaceName } from '../../placeCard.js';
-import { isOverheadLayer } from '../../inspectorOverhead.js';
+import { isOverheadLayer, overheadFold, overheadUnlisted } from '../../inspectorOverhead.js';
 import { overheadRangeKm } from '../../contextRadius.js';
 import { weatherFacts, weatherLook } from '../../spotConditions.js';
 import { clockLine, contextAgeText, dayLengthMinutes } from '../../contextTime.js';
@@ -304,10 +304,10 @@ function stateText(layer) {
 // Refresh the enabled layers' nearest rows on the Inspector tick. The
 // store's readLayers owns the per-layer cache and expiry.
 // The range slider shows while a read uses it: satellites always, other sky
-// layers only with ground in view.
-const showRange = computed(() => !globeView.value && !props.inlineSpatialCard &&
+// layers only with a ground footprint in view (not a hemisphere). Search does not use it.
+const showRange = computed(() => !contextNeedle.value && !globeView.value && !props.inlineSpatialCard &&
   liveLayers.value.some(({ id }) => isOverheadLayer(id) &&
-    (id === 'satellites' || view.value?.groundFootprint !== false)));
+    (id === 'satellites' || aircraftOverheadView(view.value))));
 function readGroups(query) {
   if (!store.inspector.shown) return [];
   void store.layerRevision;
@@ -376,11 +376,7 @@ const tiles = computed(() => {
         const group = displayedByLayer.value.get(layer.id);
         if (!group && (INCIDENT_SCENES.has(layer.id) || layerKind(layer.id) !== 'items'))
           return { ...layer, count: null, state: stateText(layer) };
-        // The cached satellite count covers only core TLE groups. When Flights
-        // falls back to a regional feed, that feed supplies the count and rows.
-        const usesLoadedCount = layer.id === 'satellites' ||
-          (layer.id === 'flights' && layer.tone === 'fallback');
-        const known = usesLoadedCount ? null : counts.state.counts[layer.id];
+        const known = usesLoadedCount(layer.id, layer.tone) ? null : counts.state.counts[layer.id];
         const total = known?.count;
         const count = total ?? group?.count ?? null;
         return {
@@ -456,18 +452,16 @@ const layerCards = computed(() => {
     const rows = fallback ? [] : (list?.items ?? []);
     const count = fallback ? 0 : tile.count;
     const overhead = tile.scope === 'overhead';
-    // Overhead keeps its nearest rows; the rest are counted, not dropped.
-    const overheadUnlisted = Math.max(0, (list?.overhead?.count ?? 0) - (list?.overhead?.items?.length ?? 0));
-    const listed = ((list?.scope === 'view' || overhead) && Number.isFinite(count) ? Math.max(0, count - rows.length) : 0) + overheadUnlisted;
+    const listed = ((list?.scope === 'view' || overhead) && Number.isFinite(count) ? Math.max(0, count - rows.length) : 0) + overheadUnlisted(list?.overhead);
     const beyond = globeView.value || listed ? [] : fallback ? list.items : (list?.beyond ?? []);
     const card = { ...tile, count, scope: fallback ? 'none' : tile.scope };
-    // Folded, a card with nothing in view but aircraft overhead counts those.
-    const overheadOnly = !count && !rows.length && !beyond.length && list?.overhead?.count > 0 && !tile.loading && !tile.readFailed;
+    // A folded card counts its overhead aircraft too: alone under Overhead, or added to its own count under both labels.
+    const fold = overheadFold({ count, overhead: list?.overhead, settled: !tile.loading && !tile.readFailed, additive: card.scope !== 'total' });
     return {
       ...tile,
-      headline: summaries.value[tile.id]?.headline || (overheadOnly ? formatNumber(list.overhead.count) : (tile.state ?? countText(card))),
-      stateWord: !summaries.value[tile.id]?.headline && !overheadOnly && tile.state == null && Boolean(countStatus(card)),
-      scopeText: overheadOnly ? scopeLabel('overhead') : fallback || card.scope === 'none' ? (rows.length || beyond.length || list?.overhead?.count ? scopeLabel('view') : tileScopeLabel(card)) : tileScopeLabel(card),
+      headline: summaries.value[tile.id]?.headline || (fold.overheadOnly ? formatNumber(fold.count) : (tile.state ?? countText(fold.both ? { ...card, count: fold.count } : card))),
+      stateWord: !summaries.value[tile.id]?.headline && !fold.overheadOnly && tile.state == null && Boolean(countStatus(card)),
+      scopeText: fold.both ? [tileScopeLabel(card), scopeLabel('overhead')].filter(Boolean).join(' · ') : fold.overheadOnly ? scopeLabel('overhead') : fallback || card.scope === 'none' ? (rows.length || beyond.length || list?.overhead?.count ? scopeLabel('view') : tileScopeLabel(card)) : tileScopeLabel(card),
       rows,
       beyond,
       overhead: list?.overhead,
@@ -592,8 +586,10 @@ const weatherNow = computed(() => {
     weatherCredit: now.source === 'open-meteo',
   };
 });
+// While on, Satellites and a regional Flights fallback count what is loaded.
+const usesLoadedCount = (id, tone) => id === 'satellites' || (id === 'flights' && tone === 'fallback');
 const PRIORITY_COUNT_LAYERS = ['flights', 'satellites', 'cctv'];
-// Reuse existing counts without starting feeds for layers that are off.
+// Showing cached counts may ask the server to fill a missing or partial cache (server/providers/common/layerCounts.js).
 // Shown in every no-selection state, at every zoom; never while a card is open.
 const countTiles = computed(() => {
   if (store.card) return [];
@@ -602,7 +598,7 @@ const countTiles = computed(() => {
   for (const row of store.inspectorRows) {
     const { id, stats } = row;
     if (row.showInTogglePanel === false || id === 'directions' || stats?.sourceUnavailable) continue;
-    const known = counts.state.counts[id];
+    const known = row.enabled && usesLoadedCount(id, presentLayerRow(row).tone) ? null : counts.state.counts[id];
     const count = known?.count ?? stats?.count;
     if (!Number.isFinite(count) || count <= 0) continue;
     // A layer that is on loads for the view; only a provider total is worldwide.
@@ -724,7 +720,7 @@ function openSuggested() {
 
     <!-- Worldwide counts lead every no-selection view; layer cards follow. -->
     <template v-if="countTiles.length">
-      <h4 class="view-context__label">{{ hasLoadedCounts ? t('Layers') : t('Worldwide, last known') }}</h4>
+      <h4 class="view-context__label">{{ hasLoadedCounts ? t('Last known counts') : t('Worldwide, last known') }}</h4>
       <div class="view-context__tiles view-context__tiles--counts">
         <div v-for="tile in countTiles" :key="tile.id" class="view-context__tile" :data-layer="tile.id" :title="[tile.hint, tile.age && t('Last known {age}', { age: tile.age })].filter(Boolean).join(' · ') || undefined">
           <span class="view-context__tile-name">

@@ -81,3 +81,46 @@ test('a flight row names one flight, not the airport board headings', () => {
     setLocale('en');
   }
 });
+
+const svxAirports = indexAirports([
+  [
+    'USSS',
+    'SVX',
+    'Koltsovo Airport',
+    56.7431,
+    60.8027,
+    'large',
+    'Yekaterinburg',
+    'RU',
+    764,
+    2,
+  ],
+  [
+    'USSK',
+    '',
+    'Uktus Airport',
+    56.7017,
+    60.79,
+    'medium',
+    'Yekaterinburg',
+    'RU',
+    643,
+    1,
+  ],
+]);
+
+test('a ground aircraft at Uktus is not "At SVX"', () => {
+  setLocale('en');
+  assert.equal(
+    flightRowState({ lat: 56.7017, lon: 60.79, onGround: true }, svxAirports),
+    'At USSK',
+  );
+});
+
+test('control: a ground aircraft at Koltsovo is "At SVX"', () => {
+  setLocale('en');
+  assert.equal(
+    flightRowState({ lat: 56.7431, lon: 60.8027, onGround: true }, svxAirports),
+    'At SVX',
+  );
+});

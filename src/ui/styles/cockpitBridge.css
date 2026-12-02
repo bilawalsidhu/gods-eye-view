@@ -295,12 +295,9 @@ body.cockpit-bridge #view-switcher button {
     --cockpit-radar-label-height: 22px;
   }
 }
-/* Too small for a scope: the console keeps only its Previous and Next row,
-   at the right. */
+/* Too small for a scope: the console keeps only its Previous and Next row. */
 @media (max-width: 760px), (max-height: 600px) {
   #cockpit-hud[data-subject='vessel'] .cockpit-radar-console {
-    right: var(--cockpit-bridge-edge);
-    left: auto;
     width: auto;
     height: auto;
   }
@@ -317,6 +314,14 @@ body.cockpit-bridge #view-switcher button {
     .cockpit-radar-console
     :is(.cockpit-radar-scope, .cockpit-radar-readout, .cockpit-radar-beyond) {
     display: none;
+  }
+}
+
+/* On a narrow window the briefing spans the bottom, so the row moves right. */
+@media (max-width: 760px) {
+  #cockpit-hud[data-subject='vessel'] .cockpit-radar-console {
+    right: var(--cockpit-bridge-edge);
+    left: auto;
   }
 }
 

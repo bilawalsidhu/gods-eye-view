@@ -191,7 +191,12 @@ export function celestrakProxy() {
     /** Fill one group's cache unless it is fresh or the feed is cooling down. */
     async function warm(group) {
       const entry = mem.get(group) ?? (await restoreFromDisk(group));
-      if (entry && Date.now() - entry.at < feed.ttlMs) return;
+      if (
+        entry &&
+        Date.now() - entry.at < feed.ttlMs &&
+        parseTleText(entry.body).length
+      )
+        return;
       if (Date.now() < cooldownUntil()) return;
       await refresh(group);
     }
@@ -265,7 +270,7 @@ export function celestrakProxy() {
         send(500, 'celestrak proxy error', 'ERROR');
       }
     };
-    return { route: feed.route, handler, mem, readDisk, warm };
+    return { route: feed.route, handler, mem, readDisk, warm, cooldownUntil };
   }
 
   const handlers = feeds.map(createFeedHandler);
@@ -282,22 +287,26 @@ export function celestrakProxy() {
     );
     const ids = new Set();
     let at = Infinity;
+    let missing = 0;
     for (const [index, group] of coreGroups.entries()) {
       // Counts don't warm the route cache. Prefer any refresh that landed
       // in memory while the count was reading the disk.
       const entry = tle.mem.get(group) ?? saved[index];
-      if (!entry) continue;
-      const records = parseTleText(entry.body);
-      if (!records.length) continue;
+      const records = entry ? parseTleText(entry.body) : [];
+      if (!records.length) {
+        missing++;
+        continue;
+      }
       at = Math.min(at, entry.at);
       for (const { line1 } of records) ids.add(tleCatalogNumber(line1));
     }
-    return ids.size ? { count: ids.size, at } : null;
+    return ids.size ? { count: ids.size, at, complete: missing === 0 } : null;
   }
 
-  /** Fetch the core TLE groups into the feed cache, as the layer would. */
-  async function warmLayerCount() {
-    await Promise.all(coreGroups.map((group) => tle.warm(group)));
+  /** Fetch the core TLE groups into the feed cache, unless the feed is cooling down. */
+  function warmLayerCount() {
+    if (Date.now() < tle.cooldownUntil()) return null;
+    return Promise.all(coreGroups.map((group) => tle.warm(group)));
   }
 
   const installMiddleware = (server) => {

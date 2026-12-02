@@ -95,8 +95,23 @@ test('Escape during a Cockpit tuner preview cancels instead of committing', asyn
   );
   await nextTick();
   assert.ok(calls.some(([n]) => n === 'preview'));
-  slider.dispatchEvent(
-    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+  let reachedDocument = false;
+  const onKey = (event) => {
+    if (event.key === 'Escape') reachedDocument = true;
+  };
+  document.addEventListener('keydown', onKey);
+  t.after(() => document.removeEventListener('keydown', onKey));
+  const escape = new KeyboardEvent('keydown', {
+    key: 'Escape',
+    bubbles: true,
+    cancelable: true,
+  });
+  slider.dispatchEvent(escape);
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal(
+    reachedDocument,
+    false,
+    "the layers' document Escape handlers must not see it",
   );
   await nextTick();
 

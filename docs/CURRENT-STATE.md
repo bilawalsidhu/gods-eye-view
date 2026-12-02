@@ -1054,7 +1054,7 @@ the nearest items past it under **Outside the swath**; a satellite without a
 sensor uses the Context radius like any other card. Under it, the natural
 hazards near the item (`hazardReadNear` in `src/ui/spotConditions.js`):
 earthquakes, tropical storms and wildfire perimeters within the Context
-radius (also on a satellite's card, whose Nearby keeps to its swath), from their
+radius (on a satellite's card too, even when its Nearby lists its swath instead), from their
 public feeds also while those layers are off, and satellite fire hits only
 while the FIRMS layer is on (no `/api/firms` request otherwise). The feeds
 are global snapshots kept 5 minutes whichever spot asks, so a pick fetches
@@ -1164,20 +1164,26 @@ the visible ground. A view with only sky in it has no ground in view and shows
 **None in view**; airborne aircraft inside the frame still count (the camera's
 frustum, `skyFrustumTest` in `src/data/contextGeometry.js`).
 Satellites, Flights and Local ADS-B use the **Overhead range** below globe
-height. Satellites are range-based: they are measured from the view centre to
-their ground position, and an empty range shows up to three loaded satellites
-under **Closest to view**. Airborne aircraft within the range that stand at
-least 10° above the reference point's horizon (and stay until they drop
-below 8°, `aircraftOverheadTest` in `src/ui/inspectorOverhead.js`) are listed
-under their card's **Overhead within N km** divider instead of the in-view
-rows; the 20 nearest are listed and the rest counted ("N more in range,
-farther out"). A folded Flights card with nothing in view but aircraft
-overhead shows the Overhead count in its head. A selected item's card lists
-the aircraft overhead of the item the same way, measured from its altitude.
-The Overhead range slider shows while nothing is selected and Satellites are
-on, or Flights or Local ADS-B are on with ground in view. The browser saves
-the overhead range and the card radius independently, from 25 to 1,000 km,
-defaulting to 250 km.
+height. A satellite counts when its ground position lies within range of the
+visible ground, or of the view centre on a sky-only or whole-hemisphere view.
+The nearest loaded satellites past the range, up to ten, appear under
+**Beyond N km**. Airborne aircraft within range of the visible ground appear
+under **Overhead within N km**. At city scale they must also stand at least
+10° above the view centre's horizon and stay until they drop below 8°.
+This angle test requires a reported height
+(`aircraftOverheadTest` in `src/ui/inspectorOverhead.js`). Of the overhead aircraft,
+the 20 nearest are listed and the rest counted ("N more in range,
+farther out"). A folded Flights card counts both its in-view and overhead
+aircraft and names the scopes contributing to the count. Its category bar covers
+the same aircraft. A selected item's card lists the aircraft overhead of the
+item the same way, measured from its altitude.
+With nothing selected, the Overhead range slider shows while Satellites are on,
+or Flights or Local ADS-B are on with a ground footprint smaller than a
+hemisphere, and no Context search is active. A selected item's card, other than
+a satellite's, shows the same slider under Radius while Flights or Local ADS-B
+are on and no Context search is active. Both sliders set the same saved
+overhead range. The browser saves the overhead range and the card radius
+independently, from 25 to 1,000 km, defaulting to 250 km.
 
 Selecting an item uses the card's radius for **Nearby**, measured from the
 item only: what lies within the radius, else up to three items
@@ -1201,7 +1207,7 @@ The Bhote Koshi reconstruction panel owns its evidence controls while open.
 The independent locator lists places from its active presentation.
 
 With all layers off, Context starts closed. With nothing selected, Inspect
-leads with [last-known worldwide counts](#nothing-on-count-tiles) for eligible
+leads with [last-known worldwide counts](#worldwide-count-tiles) for eligible
 feeds at every zoom, with or without layers on, without starting billed
 requests; the layers' own cards follow it, and a selection shows its card in
 its place. A local view shows weather, daylight, available ground elevation
@@ -1479,25 +1485,24 @@ the fleet set loaded at startup, so opening a card fetches no model.
 
 The selected item's Nearby control draws a dashed amber ring at the same
 radius as its rows (`setRadiusRing` in `src/ui/entityContextBridge.js`). A
-satellite uses its swath radius, drawn on the ground; an aircraft's ring is
-drawn at its flight level, centred where its layer draws it now
-(`getTrackedInfo`), read again every 4 s. The Show range on map toggle (a
-circle icon) is on by default and remembers its state. The ring is redrawn
-only when its centre, height or radius changes, so a parked view asks for no
-frames. The dashes turn round the ring for about 2 s when it appears or changes
-size, then rest; under `prefers-reduced-motion` they do not turn. The ring
-belongs to the selection: collapsing Context keeps it, and while collapsed a
-moving item's ring follows where its layer draws it every 4 s; clearing the
-selection or turning the toggle off removes it.
+satellite uses its swath radius when known. The ring lies on the ground except
+for airborne aircraft below 30 km, whose rings are drawn at flight level.
+Every 4 s the ring reads a moving item's tracked position or latest record,
+including while Context is collapsed. Show range on map (a circle icon) is
+on by default and remembers its state. Only a change in centre, height or
+radius redraws the ring. Collapsing Context keeps the ring with the selection.
+Clean View and recording hide it, also while Context is collapsed. Entering the
+Cockpit, clearing the selection or turning the toggle off removes it.
 
-### Nothing-on count tiles
+### Worldwide count tiles
 
 With nothing selected, Context shows up to six positive cached layer counts.
-Flights,
-Satellites and Cameras take the first slots when available, then the most recent
-counts fill the remaining slots. Context uses a provider-wide count when available
-and marks a count retained by the layer as "Loaded". These tiles read existing
-counts and do not turn layers on. A cleared layer contributes no loaded count.
+Flights, Satellites and Cameras take the first slots when available, then the
+most recent counts fill the remaining slots. Context uses a provider-wide
+count when available and marks a count retained by the layer as "Loaded".
+While Satellites, or Flights on its regional fallback, are on, their cards
+count what is loaded and the summary omits their provider-wide tile. Reading
+the tiles leaves layer switches alone. Clearing a layer removes its loaded count.
 
 Provider caches count positioned aircraft in the OpenSky
 response cache (Live Flights), records in the CelesTrak core-group TLE caches
@@ -1515,18 +1520,23 @@ and 1,200 overall. Metered layers such as TomTom traffic and Google-backed
 layers are excluded. The browser caps the response at 16 KiB and waits up to
 10 seconds.
 
-When Flights, Satellites, Cameras or Vessels have no cached count, a GET asks
-that provider to fill its cache once in the background and answers at once
-with what is cached, listing those layers in `warming`. Each layer has at most
-one warm-up running and starts at most one per 30 minutes, even after a
-failure. Warm-ups use the layer's own fetch path and cache: Cameras build the
-catalog, Satellites fetch the core TLE groups (not Starlink or the full
-catalog), and Flights make one global OpenSky request only with OAuth
-credentials and outside a rate-limit cooldown. Vessels warm only with
-`AISSTREAM_API_KEY` set, and then only run the stream check the server already
-runs every 15 seconds; they open no extra connection. When a response lists a
-missing tile layer in `warming`, the browser asks once more about 8 seconds
-later while the panel is shown.
+When Flights, Satellites or Cameras have no cached count, or Satellites lack
+one of their core TLE groups, a GET asks the provider to fill its cache in the
+background. The response returns the available counts and lists fills in
+`warming`. If a fill ends during the read and its count is still missing or
+partial in that response, the layer appears in `warming` once more. Each layer
+runs at most one fill at a time and starts at most one per 30 minutes, including
+after a failure. Missing credentials or a provider cooldown can cause a
+provider to decline. Cameras build the catalog. Satellites
+fetch their missing or stale core TLE groups. Flights fetch one global OpenSky
+snapshot only with an OAuth token and outside a rate-limit cooldown, with one
+retry after a dropped connection as for `/api/flights`. Vessels and Fire
+detections read existing caches only. While the answer names a tile the server
+is filling (missing or partial), the browser asks again every 8 seconds as long
+as Inspect is shown. A failed ask during a fill waits 16, 32 and then 64
+seconds, and a fourth failure in a row ends the follow-ups. Inspect shown again
+during a fill asks once that wait (8 seconds, or the longer wait after a
+failure) has passed since the last ask.
 
 The browser requests counts when Inspect is shown. Showing it again
 can refresh them after a 30-minute cooldown. Closing the Inspector cancels
@@ -3693,10 +3703,14 @@ Link and reload. Missing context values render as `—` with an accessible
 “Unavailable” name. Because the panel hosts its own Previous/Next controls,
 it stays up while a context snapshot is loaded. Without one it shows one of
 two states for a flown aircraft: a Live Flights subject gets **Airline
-flights**, up to five passenger airline flights within 250 km (major
-passenger carriers from every region, military and stale aircraft left out),
-whose rows ride the flight and whose Previous and Next step through them;
-a Military Flights subject gets **Contact data unavailable**. Other subjects
+flights**, up to five passenger airline flights within 250 km, filled up to
+three with the nearest loaded ones farther out under **Beyond 250 km** (major
+passenger carriers from every region, military and stale aircraft left out).
+A row rides its flight. Next rides the nearest loaded passenger flight not yet
+visited, at any distance. Previous returns to the newest flight ridden before
+that is still loaded and eligible, however far, passing over any that left
+the feed.
+A Military Flights subject gets **Contact data unavailable**. Other subjects
 without a snapshot hide the panel. Contact identity never gates visibility —
 hiding on a non-aircraft subject
 would strand the operator the moment Next lands on a vessel or an
@@ -3829,9 +3843,13 @@ outside the range with their distance. The radar header's Previous and Next
 move the bridge between civilian vessels (cargo, tankers, passenger, fishing
 and leisure, by `vesselCategory`): Next rides the nearest one not yet visited
 on this bridge, at any distance, and Previous goes back through the visited
-ones, skipping any that have left the feed; each button's title names the
-vessel it reaches. On windows up to 760 px wide or
-600 px tall only that Previous and Next row is shown. Contact Previous/Next
+ones, skipping vessels the bridge cannot select now (gone from the feed,
+stale, hidden or off known ground). A vessel that leaves the feed keeps its
+place on the path, so Next does not offer it again when it returns. Each
+button's title names the vessel it reaches. On windows up to 760 px wide or
+600 px tall only the Previous and Next row shows. Up to 760 px wide it sits at
+the bottom right. On a wider window at most 600 px tall it sits at the bottom
+left, the physical left also in right-to-left languages. Contact Previous/Next
 and Live Signals aircraft handoffs do not apply on the bridge, and the
 Contact card stays hidden. Exit returns the camera to the vessel's map view
 through the layer's own focus. Tracking an aircraft or losing the vessel
@@ -8052,7 +8070,7 @@ silently demoting every later lookup for the session.
 - **Detection is owned by the CONTACTS session, not by Cockpit:** activating Contacts forces detection on at the shared military preset (`MILITARY_DETECTION_PRESET` — Dense @ 75%, the same frozen object the CRT/NVG/FLIR styles apply), and it then stays on for the whole session — cockpit enter, cockpit exit and third-person tracking are moves WITHIN Contacts and do not touch detection at all. A manual DETECT change during the session holds for the rest of it. Deactivating Contacts restores the pre-Contacts state, except that a map style chosen during the session keeps its own auto-enable preset rather than the entry snapshot. The trigger lives on `_syncContactsDetection()`, called from `_syncContextModeButtons()` and gated on `!_contextModeChanging` so it fires at transaction settle, never at click — a failed activation cannot strand detection on. Policy in `src/contactsDetectionPolicy.js`.
 - If a civilian or military aircraft is already tracked when `CONTACTS` becomes operational, that source-owned track is adopted as the Context subject before nearest-contact autofocus. Context rechecks the tracker after its dependencies settle, so a newer selection wins, while an explicit clear during activation prevents fallback from silently selecting a replacement. Cockpit entry remains unavailable until that Context transaction has settled, so its camera takeover cannot clear Cesium tracking before adoption. Adoption does not recreate tracking or transfer camera ownership; it initializes the normal 250 km ring, history, proximity results, and Cockpit Previous/Next state for the original aircraft. With no tracked aircraft, an AIS vessel already selected (the vessel layer's `getSelectedInfo()`) becomes the subject, at activation and again when a deferred dependency settles, exactly as a vessel selected while `CONTACTS` is on; no nearest flight is picked and the camera is not moved.
 - **Search nearby sites**, a chip on the mapped installations' Data Layers row while the layer is on (one search at a time), retains the bounded OSM results and makes one user-initiated, view-biased Google Maps Places text search for “military installation.” Google results are source-stamped, deduplicated against OSM by rounded location/name, and remain mapped context rather than operational claims. If Places is unavailable or the API is not enabled for the supplied key, OSM context remains available. A view across the antimeridian is searched around its own centre, with a radius from its real width.
-- The Context header holds its title, search, expand and collapse controls. Radio has no header shortcut: its stations show in Context while its layer is on, with its tuner, transport and volume in a fold under the list, and it turns on and off in Data Layers, whose Radio row shows the local SDR card while Local receiver is chosen. A mini player carries a playing station while the list is out of view. Cockpit keeps its own compact Radio utility.
+- The Context header holds its title, search, expand and collapse controls. Radio has no header shortcut: its stations show in Context while its layer is on, with its tuner, transport and volume in a fold under the list, and it turns on and off in Data Layers, whose Radio row shows the local SDR card while Local receiver is chosen. A mini player carries a playing station while the list is out of view. In the Cockpit the Radio utility shows the same mini player and station list.
 - Context is set for reading in every theme: the panel draws no glow halo, and its section titles share the side panels' dock-label colour.
 - Context draws no selected-entity model preview: it has no geometry extracted from the selected entity's actual asset.
 - In Cockpit, the left accordion stays below the HUD inside its measured safe top/bottom lane. The cockpit briefing opt-in is labeled `CYCLE OFF` / `CYCLE ON`, with state-specific help that distinguishes page cycling from continuously refreshed live data. The neutral standby summarizes both chooser modes, while the `CONTACTS` and cycle controls keep their short visible state as the accessible name and expose longer help only as a title.

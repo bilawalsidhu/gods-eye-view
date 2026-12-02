@@ -124,10 +124,10 @@ test('the civilian bridge supplement lists only eligible vessels beyond the scop
     record('next', 12, { type: '30', missedRefreshes: 1 }),
   ]);
   const beyond = () =>
-    layer.nearestCivilianVessels(54.5, 10.2, {
-      limit: 2,
-      minDistanceM: 6 * 1852,
-    });
+    layer.bridgeNeighbours(54.5, 10.2, {
+      beyondLimit: 2,
+      beyondM: 6 * 1852,
+    }).beyond;
   layer.setCockpitSubject('own');
   const contacts = beyond();
   assert.deepEqual(
@@ -137,12 +137,10 @@ test('the civilian bridge supplement lists only eligible vessels beyond the scop
   assert.ok(contacts[0].distanceM < contacts[1].distanceM);
   assert.equal(contacts[1].stale, true);
   assert.deepEqual(
-    layer
-      .nearestCivilianVessels(54.5, 10.2, {
-        excludeIds: ['near', 'closest'],
-      })
-      .map(({ id }) => id),
-    ['far'],
+    layer.bridgeNeighbours(54.5, 10.2, {
+      excludeIds: ['near', 'closest'],
+    }).next?.id,
+    'far',
   );
   assert.equal(layer.selectBridgeVessel('naval'), false);
 
@@ -191,17 +189,17 @@ test('descriptive AIS types count as civilian bridge vessels', () => {
   ]);
   layer.setCockpitSubject('own');
   assert.deepEqual(
-    layer.nearestCivilianVessels(54.5, 10.2).map(({ id }) => id),
-    ['other'],
+    layer.bridgeNeighbours(54.5, 10.2).next?.id,
+    'other',
     'Next finds no destination',
   );
   assert.deepEqual(
     layer
-      .nearestCivilianVessels(54.5, 10.2, {
-        limit: 2,
-        minDistanceM: 6 * 1852,
+      .bridgeNeighbours(54.5, 10.2, {
+        beyondLimit: 2,
+        beyondM: 6 * 1852,
       })
-      .map(({ id }) => id),
+      .beyond.map(({ id }) => id),
     ['other'],
     'Beyond rows are empty',
   );

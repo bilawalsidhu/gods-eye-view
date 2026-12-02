@@ -7,6 +7,10 @@ import {
 } from '../data/headingDegrees.js';
 import { kilometreDigits } from '../data/distanceFormat.js';
 
+/** An aircraft's name on the HUD: callsign, else registration, else hex. */
+export const aircraftCallsign = (info) =>
+  info.callsign || info.registration || info.icao24 || t('AIRCRAFT');
+
 export const COCKPIT_HEADING_SLEW_DPS = 28;
 
 export const COCKPIT_FORWARD_OFFSET_M = 7;

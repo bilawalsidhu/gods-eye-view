@@ -237,7 +237,7 @@ export const AIRPORT_GUESS_KM = 30;
 /** How near a flight on the ground is taken to be at this airport. */
 export const AIRPORT_GROUND_KM = 5;
 /** How high above the field a flight is still taken to be coming or going: 10,000 ft. */
-export const GUESS_CEILING_M = 3048;
+const GUESS_CEILING_M = 3048;
 /** A climb or descent this fast or faster counts: about 300 ft a minute. */
 export const CLIMB_MPS = 1.5;
 /** Within this of the airport's point a climb is away from it whatever the heading. */

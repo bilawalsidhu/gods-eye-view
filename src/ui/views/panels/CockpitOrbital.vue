@@ -27,19 +27,40 @@ const { orbital } = storeToRefs(cockpit);
 const previousSatellite = computed(() => orbital.value?.navigation?.previous);
 const nextSatellite = computed(() => orbital.value?.navigation?.next);
 
+const navigationPending = computed(() => orbital.value?.navigation?.pending === true);
+const previousOff = computed(() => !previousSatellite.value && !navigationPending.value);
+const nextOff = computed(() => !nextSatellite.value && !navigationPending.value);
+
 function rideSatellite(target) {
   if (target) cockpit.act('rideOrbitalSatellite', target.id);
 }
 
-// A Closest satellites row goes away while the view settles on the new
-// satellite: a row ridden from the keyboard hands focus to the readout's
-// panel toggle, which stays.
+// A moved Closest satellites row regains focus. Riding or removing the row
+// hands focus to the readout's panel toggle.
+const previousButton = ref(null);
+const nextButton = ref(null);
 const readoutToggle = ref(null);
 function rideContact(target, event) {
   const row = event?.currentTarget;
   if (row) handFocus({ $el: row }, () => readoutToggle.value);
   rideSatellite(target);
 }
+watch(
+  () => orbital.value?.navigation?.closest?.map(({ id }) => id).join(),
+  () => {
+    const row = document.activeElement?.closest?.('.cockpit-orbital-contact');
+    if (row)
+      nextTick(() => {
+        // Preserve focus if another hand-off already moved it.
+        const active = document.activeElement;
+        if (active && active !== document.body) return;
+        (row.isConnected ? row : readoutToggle.value?.$el)?.focus({
+          preventScroll: true,
+        });
+      });
+  },
+  { flush: 'pre' },
+);
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 
@@ -186,6 +207,11 @@ watch(
     ),
   { flush: 'pre' },
 );
+
+// While a hop is under way the buttons wait (aria-disabled) and keep focus.
+// One that turns off for good hands focus to the panel toggle.
+watch(nextOff, (off) => off && handFocus(nextButton.value, () => readoutToggle.value), { flush: 'pre' });
+watch(previousOff, (off) => off && handFocus(previousButton.value, () => readoutToggle.value), { flush: 'pre' });
 
 // At nadir the footprint; tilted, the approximate width at the view's
 // centre, marked ≈.
@@ -334,14 +360,14 @@ const lensStyle = computed(() => {
       </div>
       <!-- Under the vision selector: where the ground track is. -->
       <p v-if="placeText" id="cockpit-orbital-over" class="cockpit-orbital-over"><span>{{ t('CURRENTLY OVER') }}</span> <strong>{{ placeText }}</strong></p>
-      <aside id="cockpit-orbital-readout" class="cockpit-orbital-readout cockpit-context-window" :aria-label="t('Orbital view')" :data-collapsed="String(readoutCollapsed)">
+      <aside id="cockpit-orbital-readout" class="cockpit-orbital-readout cockpit-context-window" :aria-label="t('Satellite')" :data-collapsed="String(readoutCollapsed)">
         <header class="cockpit-card-header cockpit-orbital-summary">
           <p class="cockpit-orbital-kicker">{{ mount !== null ? t('STATION VIEW · {name}', { name: mount }) : look.offset ? t('ORBITAL VIEW · OFF-NADIR') : t('ORBITAL VIEW · NADIR') }}</p>
-          <nav class="cockpit-card-actions" :aria-label="t('Satellite navigation')">
-            <UiButton :label="t('Previous')" :title="previousSatellite?.label" :disabled="!previousSatellite" @click="rideSatellite(previousSatellite)">
+          <nav class="cockpit-card-actions" :aria-label="t('Step between satellites')">
+            <UiButton ref="previousButton" :label="t('Previous')" :title="previousSatellite?.label" :disabled="previousOff" :aria-disabled="navigationPending && !previousSatellite ? 'true' : undefined" @click="rideSatellite(previousSatellite)">
               <UiIcon name="skip_previous" :size="null" />
             </UiButton>
-            <UiButton :label="t('Next')" :title="nextSatellite?.label" :disabled="!nextSatellite" @click="rideSatellite(nextSatellite)">
+            <UiButton ref="nextButton" :label="t('Next')" :title="nextSatellite?.label" :disabled="nextOff" :aria-disabled="navigationPending && !nextSatellite ? 'true' : undefined" @click="rideSatellite(nextSatellite)">
               <UiIcon name="skip_next" :size="null" />
             </UiButton>
             <UiButton ref="readoutToggle" :label="readoutCollapsed ? t('Expand panel') : t('Collapse panel')" :aria-expanded="String(!readoutCollapsed)" aria-controls="cockpit-orbital-details" @click="readoutCollapsed = !readoutCollapsed">

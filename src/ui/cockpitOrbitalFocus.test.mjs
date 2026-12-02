@@ -574,7 +574,6 @@ const rowButton = (scene, layerId, id) =>
   );
 const siteRow = (scene, key) =>
   rowButton(scene, 'military-installations', SITES[key].id);
-const satelliteRow = (scene, id) => rowButton(scene, 'satellites', String(id));
 /** The orbital panel's satellite navigation: previous, next and closest. */
 const nav = (scene) => scene.cockpit.orbital.navigation;
 /** Ride a satellite as the orbital panel's controls do. */
@@ -585,6 +584,12 @@ const rows = (scene) => scene.store.signals ?? [];
 async function refreshRows(scene) {
   scene.refreshCard();
   await settle();
+}
+
+/** Let a hop land and rebuild the rows. */
+async function settleFrames(scene) {
+  run(scene, Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 15, { drift: 0 });
+  await refreshRows(scene);
 }
 
 test('in orbit Live Signals lists the sites getNearby finds; the panel the nearest satellites', async (t) => {
@@ -1054,16 +1059,28 @@ test('orbital navigation reaches a fourth satellite beyond the visible signal ro
     cls: 'imaging',
   });
   await refreshRows(scene);
-  for (const id of [49260, 40697, 99900]) {
+  satellites.add(99901, {
+    name: 'Near satellite',
+    lat: 24,
+    lon: -100,
+    alt: 700_000,
+    cls: 'imaging',
+  });
+  await refreshRows(scene);
+  for (const id of [49260, 40697, 99901, 99900]) {
     assert.equal(store.orbital.navigation.next?.id, id);
-    if (id === 99900) assert.equal(satelliteRow(scene, id), null);
+    if (id === 99900)
+      assert.ok(
+        !nav(scene).closest.some((row) => row.id === id),
+        'not among the Closest rows',
+      );
     assert.equal(cockpit.rideOrbitalSatellite(id), true);
     run(scene, Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 15, { drift: 0 });
     await refreshRows(scene);
   }
   assert.equal(store.orbital.navigation.next, null);
-  assert.equal(store.orbital.navigation.previous?.id, 40697);
-  assert.equal(cockpit.rideOrbitalSatellite(40697), true);
+  assert.equal(store.orbital.navigation.previous?.id, 99901);
+  assert.equal(cockpit.rideOrbitalSatellite(99901), true);
 });
 
 test('with Installations off no site is offered, by row, list or click', async (t) => {
@@ -1127,7 +1144,10 @@ test('leaving orbit leaves no orbital rows to act on', async (t) => {
   assert.equal(scene.cockpit.onOrbitalClick(SITES.bravo.at), false);
   assert.equal(scene.cockpit.rideOrbitalSatellite(49260), false);
   assert.equal(
-    scene.cockpit.handleOrbitalSignalClick('satellites', '49260'),
+    scene.cockpit.handleOrbitalSignalClick(
+      'military-installations',
+      SITES.bravo.id,
+    ),
     false,
   );
 });
@@ -1486,11 +1506,7 @@ test('Previous and Next ride on from a station view, past its own modules', asyn
           views: [{ key: 'poisk', label: 'POISK', noradId: 36086, card: null }],
         }
       : null;
-  const settleFrames = async () => {
-    run(scene, Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 15, { drift: 0 });
-    await refreshRows(scene);
-  };
-  await settleFrames();
+  await settleFrames(scene);
   assert.equal(cockpit.subjectId, 36086, 'on the station view’s entry');
   assert.equal(
     store.orbital.navigation.next?.id,
@@ -1498,13 +1514,13 @@ test('Previous and Next ride on from a station view, past its own modules', asyn
     'Next is the nearest other satellite, not a module',
   );
   assert.equal(cockpit.rideOrbitalSatellite(49260), true);
-  await settleFrames();
+  await settleFrames(scene);
   // An ordinary satellite: both ways.
   const back = store.orbital.navigation.previous?.id;
   assert.ok(station.includes(back), 'Previous returns to the station');
   assert.ok(store.orbital.navigation.next, 'Next from an ordinary satellite');
   assert.equal(cockpit.rideOrbitalSatellite(back), true);
-  await settleFrames();
+  await settleFrames(scene);
   assert.ok(station.includes(cockpit.subjectId), 'back on the station');
   assert.ok(
     store.orbital.navigation.next &&
@@ -1549,16 +1565,12 @@ test('Next from a station view leaves the station, even past a vehicle the stati
           (id) => id !== satellites.tracked && fromStation(id) <= 10_000,
         )
       : [];
-  const settleFrames = async () => {
-    run(scene, Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 15, { drift: 0 });
-    await refreshRows(scene);
-  };
-  await settleFrames();
+  await settleFrames(scene);
   assert.equal(cockpit.subjectId, 49044, 'on the station view’s entry');
   const next = store.orbital.navigation.next?.id;
   assert.equal(next, 49260, 'not the vehicle the station claims');
   assert.equal(cockpit.rideOrbitalSatellite(next), true);
-  await settleFrames();
+  await settleFrames(scene);
   assert.equal(cockpit.subjectId, 49260, 'the ride is not taken back');
   assert.equal(cockpit.orbital.mount, null, 'the station view is left');
   assert.ok(store.orbital.navigation.previous, 'Previous goes back');
@@ -1583,17 +1595,13 @@ test('Next twice from a station view never comes back to the station', async (t)
     station.includes(satellites.tracked)
       ? station.filter((id) => id !== satellites.tracked)
       : [];
-  const settleFrames = async () => {
-    run(scene, Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 15, { drift: 0 });
-    await refreshRows(scene);
-  };
-  await settleFrames();
+  await settleFrames(scene);
   assert.equal(cockpit.subjectId, 49044, 'on the station view’s entry');
   for (let hop = 0; hop < 2; hop += 1) {
     const next = store.orbital.navigation.next?.id;
     assert.ok(next != null && !station.includes(next), `hop ${hop}: ${next}`);
     assert.equal(cockpit.rideOrbitalSatellite(next), true);
-    await settleFrames();
+    await settleFrames(scene);
     assert.ok(!station.includes(cockpit.subjectId));
   }
   assert.ok(
@@ -1612,18 +1620,14 @@ test('Previous back from a station lets Next offer the station again', async (t)
     station.includes(satellites.tracked)
       ? station.filter((id) => id !== satellites.tracked)
       : [];
-  const settleFrames = async () => {
-    run(scene, Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 15, { drift: 0 });
-    await refreshRows(scene);
-  };
-  await settleFrames();
+  await settleFrames(scene);
   assert.equal(cockpit.subjectId, 25544);
   assert.equal(store.orbital.navigation.next?.id, 49260, 'Next is the station');
   assert.equal(cockpit.rideOrbitalSatellite(49260), true);
-  await settleFrames();
+  await settleFrames(scene);
   assert.equal(store.orbital.navigation.previous?.id, 25544);
   assert.equal(cockpit.rideOrbitalSatellite(25544), true);
-  await settleFrames();
+  await settleFrames(scene);
   assert.equal(cockpit.subjectId, 25544, 'back on the first satellite');
   // Same catalogue, same positions, the station is no longer on the path.
   assert.ok(
@@ -1656,6 +1660,58 @@ test('a Closest satellites row ridden from the keyboard hands focus to the reado
     ),
     'focus stays in the readout',
   );
+});
+
+test('a focused Closest satellites row that an update removes hands focus to the readout', async (t) => {
+  const scene = await inOrbit(t);
+  await settleFrames(scene);
+  const rows = document.querySelectorAll(
+    '#cockpit-orbital-readout .cockpit-orbital-contact',
+  );
+  assert.ok(rows.length >= 2, 'two Closest satellites rows');
+  const row = rows[rows.length - 1];
+  row.focus();
+  assert.ok(document.activeElement === row, 'the satellite row receives focus');
+  const { navigation } = scene.store.orbital;
+  scene.store.publishOrbital({
+    ...scene.store.orbital,
+    navigation: { ...navigation, closest: navigation.closest.slice(0, -1) },
+  });
+  await settle();
+  await settle();
+  const toggle = scene.$(
+    '#cockpit-orbital-readout [aria-controls="cockpit-orbital-details"]',
+  );
+  assert.ok(
+    document.activeElement === toggle,
+    'focus moves to the readout toggle',
+  );
+});
+
+test('a focused Closest satellites row that an update moves keeps focus', async (t) => {
+  const scene = await inOrbit(t);
+  await settleFrames(scene);
+  const rows = document.querySelectorAll(
+    '#cockpit-orbital-readout .cockpit-orbital-contact',
+  );
+  assert.ok(rows.length >= 2, 'two Closest satellites rows');
+  const row = rows[rows.length - 1];
+  row.focus();
+  assert.ok(document.activeElement === row, 'the satellite row receives focus');
+  const { navigation } = scene.store.orbital;
+  const closest = navigation.closest.slice();
+  closest.splice(-2, 2, closest.at(-1), closest.at(-2));
+  scene.store.publishOrbital({
+    ...scene.store.orbital,
+    navigation: { ...navigation, closest },
+  });
+  await settle();
+  await settle();
+  const moved = document.querySelectorAll(
+    '#cockpit-orbital-readout .cockpit-orbital-contact',
+  );
+  assert.ok(moved[moved.length - 2] === row, 'the same row moved up');
+  assert.ok(document.activeElement === row, 'focus stays on the moved row');
 });
 
 test('on a phone the orbital readout stays shown with its satellite steps', async (t) => {
