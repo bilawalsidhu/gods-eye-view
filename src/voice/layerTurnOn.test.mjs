@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
+import { withToolCatalog } from './gevRealtime.js';
 import {
   fakeVoiceViewer,
   installVoiceWindow,
@@ -46,7 +47,10 @@ const quakes = () =>
     ],
   });
 
-async function runnerWith(layers, { styleManager, placeSearch } = {}) {
+async function runnerWith(
+  layers,
+  { styleManager, placeSearch, callTurnMs } = {},
+) {
   const { createGevActionRunner } = await import('./gevActions.js');
   const dataManager = new DataLayerManager(fakeVoiceViewer());
   for (const layer of layers) dataManager.register(layer);
@@ -57,6 +61,7 @@ async function runnerWith(layers, { styleManager, placeSearch } = {}) {
     dataManager,
     styleManager,
     ...(placeSearch ? { placeSearch } : {}),
+    ...(callTurnMs ? { callTurnMs } : {}),
   });
   return { runner, dataManager };
 }
@@ -268,5 +273,338 @@ test('a far-point count names that point as the area; a found answer adds nothin
   });
   assert.equal(found.count, 1);
   assert.equal(found.loadedAroundView, undefined);
+  runner.dispose();
+});
+
+test('an area count on a layer loaded around the view also asks its live feed, filtered counts do not', async () => {
+  const { runner, dataManager } = await runnerWith([viewVessels()]);
+  await dataManager.setEnabled('ais-live-vessels', true, { origin: 'test' });
+  const plain = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Oakland' },
+  });
+  assert.deepEqual(plain.liveFeedSearches, [
+    {
+      layerKey: 'ais-live-vessels',
+      tool: 'vessels_in_area',
+      args: { area: { place: 'Oakland' } },
+      countedOver:
+        'the bounding box of "Oakland" (vessels_in_area looks a place up as its box, not its outline)',
+    },
+  ]);
+  const sorted = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Oakland' },
+    sortBy: 'speedKts',
+  });
+  assert.equal(sorted.liveFeedSearches, undefined);
+  const radius = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'radius', center: { lat: 0, lon: -160 }, km: 5000 },
+  });
+  assert.equal(radius.liveFeedSearches, undefined);
+  const near = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'radius', center: { lat: 0, lon: -160 }, km: 50 },
+  });
+  assert.equal(near.liveFeedSearches[0].countedOver, '50 km around 0, -160');
+  const filtered = await runner('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Oakland' },
+    filters: [{ field: 'destination', op: 'contains', value: 'Oakland' }],
+  });
+  assert.equal(filtered.liveFeedSearches, undefined);
+  assert.match(filtered.loadedAroundView, /vessels_in_area/);
+  runner.dispose();
+});
+
+test('the live feed count rides beside the analyst answer, saying what it covered', async () => {
+  const calls = [];
+  const catalog = {
+    get: (name) => name === 'get_transit_vehicles',
+    call: async (name, args) => {
+      calls.push({ name, args });
+      return {
+        summary: '501 transit vehicles in Boston.',
+        data: { total: 501 },
+      };
+    },
+  };
+  const countedOver =
+    'the bounding box of "Boston" (get_transit_vehicles looks a place up as its box, not its outline)';
+  const view = {
+    ok: false,
+    action: 'analyst_query',
+    code: 'NOT_READY',
+    error: 'transit is still loading or off — no records yet.',
+    layersTurnedOn: ['transit'],
+  };
+  let current = true;
+  const run = withToolCatalog(
+    async () => ({
+      ...view,
+      liveFeedSearches: [
+        {
+          layerKey: 'transit',
+          tool: 'get_transit_vehicles',
+          args: { area: { place: 'Boston' } },
+          countedOver,
+        },
+      ],
+    }),
+    async () => catalog,
+  );
+  const result = await run('analyst_query', {
+    layers: ['transit'],
+    scope: { kind: 'region', name: 'Boston' },
+  });
+  assert.deepEqual(calls, [
+    { name: 'get_transit_vehicles', args: { area: { place: 'Boston' } } },
+  ]);
+  assert.deepEqual(result, {
+    ...view,
+    liveFeed: {
+      layer: 'transit',
+      count: 501,
+      countedOver,
+      source: 'get_transit_vehicles, the live feed',
+      summary: '501 transit vehicles in Boston.',
+    },
+  });
+  const superseded = await run(
+    'analyst_query',
+    {},
+    { isCurrent: () => current && (current = false) },
+  );
+  assert.deepEqual(superseded, view);
+});
+
+test('a live search that fails leaves the view answer and says why', async () => {
+  const run = withToolCatalog(
+    async () => ({
+      ok: true,
+      count: 0,
+      liveFeedSearches: [
+        { layerKey: 'transit', tool: 'get_transit_vehicles', args: {} },
+      ],
+    }),
+    async () => ({
+      get: () => true,
+      call: async () => {
+        throw new Error('Transit feeds are unavailable right now');
+      },
+    }),
+  );
+  assert.deepEqual(await run('analyst_query', {}), {
+    ok: true,
+    count: 0,
+    liveFeed: {
+      tool: 'get_transit_vehicles',
+      error: 'Transit feeds are unavailable right now',
+    },
+  });
+});
+
+test('the calls one reply makes run in the order it made them', async () => {
+  // Turning the layer on takes a while; the count after it must not start
+  // on a map the first call has not changed yet.
+  let release;
+  const slow = new Promise((resolve) => {
+    release = resolve;
+  });
+  const order = [];
+  const layer = fakeLayer(
+    'earthquakes',
+    'Earthquakes',
+    {
+      getAnalystRecords: () => {
+        order.push('counted');
+        return [{ id: 'q1', lat: 37.8, lon: -122.3, magnitude: 3.1 }];
+      },
+    },
+    {
+      firstUpdate: async () => {
+        await slow;
+        order.push('layer on');
+      },
+    },
+  );
+  const { runner, dataManager } = await runnerWith([layer]);
+  const reply = { authorityGroup: 'reply-1' };
+  const first = runner(
+    'set_layer_visibility',
+    { layerId: 'earthquakes', enabled: true },
+    reply,
+  );
+  const second = runner(
+    'analyst_query',
+    { layers: ['earthquakes'], scope: { kind: 'anywhere' } },
+    reply,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(order, [], 'the second call waits for the first');
+  release();
+  const [on, counted] = await Promise.all([first, second]);
+  assert.equal(on.ok, true, on.error);
+  assert.equal(counted.ok, true, counted.error);
+  assert.equal(order[0], 'layer on');
+  assert.equal(dataManager.isEnabled('earthquakes'), true);
+  // The count ran on the layer the first call turned on: it turned none on.
+  assert.equal(counted.layersTurnedOn, undefined);
+  runner.dispose();
+});
+
+test('a call whose turn was given up on stops waiting for the one before it and does not run', async () => {
+  const never = new Promise(() => {});
+  const layer = fakeLayer(
+    'earthquakes',
+    'Earthquakes',
+    {},
+    {
+      firstUpdate: () => never,
+    },
+  );
+  const { runner, dataManager } = await runnerWith([
+    layer,
+    fakeLayer('satellites', 'Satellites'),
+  ]);
+  const abort = new AbortController();
+  void runner(
+    'set_layer_visibility',
+    { layerId: 'earthquakes', enabled: true },
+    { authorityGroup: 'reply-1' },
+  );
+  const waiting = runner(
+    'set_layer_visibility',
+    { layerId: 'satellites', enabled: true },
+    { authorityGroup: 'reply-1', signal: abort.signal },
+  );
+  abort.abort();
+  const result = await Promise.race([
+    waiting,
+    new Promise((resolve) => setTimeout(() => resolve('still waiting'), 200)),
+  ]);
+  assert.equal(result.cancelled, true);
+  assert.equal(dataManager.isEnabled('satellites'), false);
+  runner.dispose();
+});
+
+const within = (promise, ms) =>
+  Promise.race([
+    promise,
+    new Promise((resolve) => setTimeout(() => resolve('still waiting'), ms)),
+  ]);
+
+test('a call that never answers holds the next one only for the turn cap', async () => {
+  const layer = fakeLayer(
+    'earthquakes',
+    'Earthquakes',
+    {},
+    { firstUpdate: () => new Promise(() => {}) },
+  );
+  const { runner, dataManager } = await runnerWith(
+    [layer, fakeLayer('satellites', 'Satellites')],
+    { callTurnMs: 50 },
+  );
+  void runner(
+    'set_layer_visibility',
+    { layerId: 'earthquakes', enabled: true },
+    { authorityGroup: 'reply-1' },
+  );
+  const next = runner(
+    'set_layer_visibility',
+    { layerId: 'satellites', enabled: true },
+    { authorityGroup: 'reply-1' },
+  );
+  const result = await within(next, 2000);
+  assert.equal(result.ok, true, result.error);
+  assert.equal(dataManager.isEnabled('satellites'), true);
+  runner.dispose();
+});
+
+test("each reply's calls keep their own order when replies interleave", async () => {
+  let release;
+  const slow = new Promise((resolve) => {
+    release = resolve;
+  });
+  const order = [];
+  const layer = fakeLayer(
+    'earthquakes',
+    'Earthquakes',
+    {
+      getAnalystRecords: () => {
+        order.push('counted');
+        return [{ id: 'q1', lat: 37.8, lon: -122.3, magnitude: 3.1 }];
+      },
+    },
+    {
+      firstUpdate: async () => {
+        await slow;
+        order.push('layer on');
+      },
+    },
+  );
+  const { runner, dataManager } = await runnerWith([
+    layer,
+    fakeLayer('satellites', 'Satellites'),
+  ]);
+  const a1 = runner(
+    'set_layer_visibility',
+    { layerId: 'earthquakes', enabled: true },
+    { authorityGroup: 'reply-a' },
+  );
+  const b1 = runner(
+    'set_layer_visibility',
+    { layerId: 'satellites', enabled: true },
+    { authorityGroup: 'reply-b' },
+  );
+  const a2 = runner(
+    'analyst_query',
+    { layers: ['earthquakes'], scope: { kind: 'anywhere' } },
+    { authorityGroup: 'reply-a' },
+  );
+  // The other reply's call runs meanwhile; this reply's second call waits.
+  assert.equal((await b1).ok, true);
+  assert.equal(dataManager.isEnabled('satellites'), true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(order, []);
+  release();
+  const [on, counted] = await Promise.all([a1, a2]);
+  assert.equal(on.ok, true, on.error);
+  assert.equal(counted.ok, true, counted.error);
+  assert.deepEqual(order.slice(0, 2), ['layer on', 'counted']);
+  runner.dispose();
+});
+
+test('a voice reset releases the calls waiting their turn', async () => {
+  // The call ahead ignores the reset and never settles: only the reset can
+  // release the one behind it.
+  const { runner, dataManager } = await runnerWith(
+    [quakes(), fakeLayer('satellites', 'Satellites')],
+    { placeSearch: { geocode: () => new Promise(() => {}) } },
+  );
+  let aheadSettled = false;
+  runner(
+    'analyst_query',
+    {
+      layers: ['earthquakes'],
+      scope: { kind: 'radius', name: 'Oakland', radiusKm: 10 },
+    },
+    { authorityGroup: 'reply-1' },
+  ).finally(() => {
+    aheadSettled = true;
+  });
+  const waiting = runner(
+    'set_layer_visibility',
+    { layerId: 'satellites', enabled: true },
+    { authorityGroup: 'reply-1' },
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(aheadSettled, false, 'the call ahead has started');
+  runner.resetConversation();
+  const result = await within(waiting, 200);
+  assert.equal(aheadSettled, false, 'the call ahead is still running');
+  assert.equal(result.cancelled, true);
+  assert.equal(dataManager.isEnabled('satellites'), false);
   runner.dispose();
 });

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
-import { heightsFor } from './heights.js';
+import { heightsFor, restoreFrameCamera } from './heights.js';
 
 const AUSTIN = { lon: -97.74, lat: 30.27 };
 
@@ -33,6 +33,34 @@ test('now reads the drawn surface, seeing through what the caller excludes', () 
     Math.abs(Cesium.Math.toDegrees(carto.longitude) - AUSTIN.lon) < 1e-9,
   );
   assert.equal(exclude, own);
+});
+
+test("a ray pick leaves the frame state on the view's camera, not the pick's own", () => {
+  const view = { name: 'view' };
+  const pick = { name: 'pick' };
+  const frameState = { camera: view };
+  const leavePick = () => {
+    frameState.camera = pick;
+  };
+  const s = scene({
+    camera: view,
+    frameState,
+    sampleHeight() {
+      leavePick();
+      return 150;
+    },
+    clampToHeight() {
+      leavePick();
+      throw new Error('no depth');
+    },
+  });
+  assert.equal(heightsFor(s).now(AUSTIN), 150);
+  assert.equal(frameState.camera, view);
+  // A pick that throws is a miss, and still hands the camera back.
+  assert.equal(heightsFor(s).clampNow(new Cesium.Cartesian3(1, 2, 3)), null);
+  assert.equal(frameState.camera, view);
+  // A scene without a frame state (a fake) is left alone.
+  assert.doesNotThrow(() => restoreFrameCamera({}));
 });
 
 test('now takes a Cartographic as it is', () => {

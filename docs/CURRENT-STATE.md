@@ -2122,7 +2122,9 @@ Voice and HUD snapshots use the shared feedState classifier. Analyst follow-ups 
 Analyst records come on demand from each layer's `getAnalystRecords`: flights, military, local ADS-B, vessels, satellites, launches, earthquakes, FIRMS (VIIRS and MODIS, with a `sensor` field), fire perimeters, cyclones, transit, bikeshare, ALPR cameras, mapped installations, datacenters and dams. `analyst_query` counts the whole loaded set (up to 250,000 records per layer; past that `coverage.records` reports `returned`, `total` and `truncated: true` and the result carries `complete: false`). Ranking keeps a top-k and scans in 20,000-row slices that yield to the page and stop when superseded. It refuses unknown fields, operators, units that do not convert (`altitudeM(ft)` converts), wrong-typed values, invalid centres, unknown scope kinds and sort fields with `code` and `allowed`, refuses a follow-up with no previous answer (`NO_RESULT_CONTEXT`) or naming other layers than that answer (`FOLLOW_UP_MISMATCH`), refuses a filter or sort on a field the manifest lists for a layer but its source does not carry (`FIELD_UNAVAILABLE`, from the layer's `getAnalystFields`) instead of counting no matches, and tells `LAYER_OFF`, `NOT_READY` and `FEED_UNAVAILABLE` apart from a real zero (each stated as a fact, never an instruction); a queried layer that is off, whether the answer is `LAYER_OFF` or `partial`, is named in `layersOff` with `turnOn` saying which calls turn it on, and the map is unchanged; with `enableLayers: true` the query turns those layers on with the request's origin, waits for their first data (at most 8 s) and is asked again, answering with `layersTurnedOn` (`layersStillLoading` when the wait ran out, `layersNotTurnedOn` when one could not be); by voice, a `radius` scope that names a place without a centre is placed by the place search (`placeSearch.geocode`) before the query, and one it cannot place is refused saying the centre can come from `resolve_area` or `search_places`; with a Flights filter set, a voice answer over Flights, and `get_entity_context`, carry `flightsFilter` and a `flightsFilterNote` ("Flights shows only helicopters, airline DAL, so other flights are not counted.") as the result's first field; an analyst answer (by its query, its layers or the Contacts window it reports) also has it in its `summary`, its spoken line (`say`, `src/voice/speech.js`) and first in the card's caveat; when only some layers can answer the result is `partial` with `unanswered` ids. The Contacts-window path applies the same filters, ranking and item shape to one immutable panel snapshot. Each aircraft layer retains at most 20,000 rows; reaching that bound sets `complete: false` and the spoken/card count becomes “At least”, never an exact claim. A superseded query never replaces follow-up memory, while sibling analyst calls from one assistant response do not cancel one another. Items carry `lat`/`lon`; the feed window (earthquakes and FIRMS: last 24 h, or for FIRMS the 24 hours to a snapshot's `at`), the precise scope and any caveat sit in `display`, which is on-screen detail rather than something the model recites. "In view" is a radius around the view centre, not the visible footprint. Satellite distance is ground distance.
 
 Contacts nearest-aircraft follow-ups retain the snapshot's distance basis even
-after the camera moves. An explicit new scope replaces that basis. Provider
+after the camera moves. A follow-up after a radius around a given place keeps
+measuring from that place, to the same point the radius measured. An explicit
+new scope replaces that basis. Provider
 instructions require an analyst query for requested lists and use the requested
 radius rather than substituting the panel's fixed window. Analyst speech carries
 stale/degraded feed status and does not speak an authoritative unavailable count.
@@ -3212,9 +3214,12 @@ reports that are one flight and both carry a track, the icon is drawn along, and
 trail drawn through, one curve (`src/data/fixCurve.js`): a biarc, two constant-rate
 turns sent to the renderer as contract `arc` segments, passing through both reports and
 leaving each along its reported track, so the icon sits on its trail with no offset.
-Pairs with no track, slower than 40 m/s, or with a track more than 75° off the line
-between them are joined straight. The trail samples the curve at least every degree of
-turn. History from before tracking started, and the backfill, run report to report the
+Pairs with no track, slower than 10 m/s, or with a track more than 75° off the line
+between them are joined straight, the trail as the icon. The trail samples
+the curve at least every degree of turn. While an aircraft is tracked (Flights and
+Military Flights), its source's track is read again every minute (`TRAIL_REFRESH_MS`) and
+replaces the trail up to the track's newest fix, so a dense track keeps the trail's shape
+between live reports instead of chords from one report to the next. History from before tracking started, and the backfill, run report to report the
 same way.
 The trail never runs past the icon or through its 3D model, and the head runs from the
 newest kept point outside the model to the icon (to the model's tail when the model is
@@ -6757,7 +6762,9 @@ step skips as `no Google key`.
 
 KartaView (`providers/kartaview/`) is keyless and browser-side: CORS is open
 on `api.kartaview.org` (the documented `api.openstreetcam.org` answers but
-serves empty tiles), `cdn.kartaview.org` and `storage*.openstreetcam.org`.
+serves empty tiles) and `cdn.kartaview.org`. Photos always load through the
+`cdn.kartaview.org` image proxy, probes too: `storage*.openstreetcam.org`
+resolves to a private address, so a browser only times out on it.
 Its chip starts off. Coverage comes from z14 JSON tiles below 2.5 km above
 ground and z13 up to 6 km (lower zooms take seconds per tile; z10 does not
 answer), so higher up the hint says to zoom in, and an empty view says there
@@ -7264,6 +7271,15 @@ The sampler then verifies pick ownership at all nine points.
 Noir samples also exclude its deliberately vignetted outer field, using shader
 settings and screen position rather than observed brightness. Selected-trail
 diagnostics report every condition even when selection fails.
+
+On a terrain globe Transit reads vehicle and trail heights from the loaded
+surface (`heightsOf(viewer).now` against `'terrain'`: the finest terrain mesh
+loaded at the point, not necessarily the one drawn) and keeps them per point
+(`src/layers/transit/height.js`). Kept heights are read again within a time
+budget until no terrain tile has loaded for a while, vehicle positions first,
+then the paths markers are drawn along, then undrawn history; reuse times and
+budgets are in `src/layers/transit/policy.js`. Checked only against Boston's
+MBTA feed on a keyless terrain globe.
 
 Transit brackets use the normal-composite overlay surface: a 1.25 px mode-colour
 stroke over 3.25 px dark backing. Other contact themes keep their own
@@ -7850,11 +7866,15 @@ membership/station order so input permutations do not rename them.
 
 Voice interprets “turn on/start the radio” as Radio Play, including when it is
 combined with a camera action. Explicit “show/enable the Radio layer/markers”
-remains a silent layer-only action and does not close the voice session.
+remains a silent layer-only action.
 
-Successful explicit user playback from Play/Resume, Previous/Next, the tuner,
-or a globe station closes an active voice session only after Radio reaches
-`playing`; a failed stream leaves voice active.
+Voice and Radio play together. Voice stays open when Radio starts, whether
+voice started it or the user did (Play/Resume, Previous/Next, the tuner or a
+globe station). Radio is muted while voice connects, while the user or the
+assistant speaks, while a reply or tool is running and while Space is held,
+and fades back in once voice is listening again. Its stream keeps playing
+under the mute rather than pausing. Playback the user starts by hand cancels a
+voice-started playback still being prepared.
 An interrupted or superseded voice turn aborts pending Radio location resolution
 before it can enable the layer or select a station. Radio enable and disable are
 abort-aware manager transactions: cancellation restores the authoritative
@@ -7913,7 +7933,7 @@ These controls commit their authority only after semantic success, so a failed
 stronger control cannot suppress a valid completed sibling. Pause uses the
 production player's synchronous boolean contract; Stop and Disable additionally
 handle their awaited failure paths. The control's function output is sent before a failed reservation releases,
-so resumed playback cannot close the voice channel before the failure is
+so resumed playback cannot become audible before the failure is
 reported. Resumed handoffs own their attempt-scoped cleanup, so a stale predecessor
 cannot clear the successor's in-flight result or block a later failed
 reservation from resuming it again.
@@ -10038,6 +10058,18 @@ on it.
   successful TileJSON metadata prefetched at enable and cached for the source lifetime, z12 wide pass and
   z14 detail below 4.5 km. The nearest 16 intersecting detail tiles cover the
   near field; coarse roads remain outside successfully loaded detail cores.
+  A coarse road wholly inside one of the four regions around a loaded core
+  is kept from its extent and goes through the clipper once, on the first
+  core, only for its 12 m minimum; the others are clipped. The final detail
+  snapshot reuses the roads parsed from streamed tiles in that pass as fresh
+  copies of that parse, each with its record's flow. A chunk that took the
+  view estimate, and every chunk while mesh floors apply, reads the floor
+  again and is built again where its heights changed. It parses every coarse
+  road it adds, including those kept by extent; in Hybrid, flow that lands
+  after the tiles publishes new fill copies, which are parsed again. Each
+  parse, and each paint's provisional heights, read a DEM floor once per
+  ~111 m cell, with direct reads at rounding boundaries; mesh floors are read
+  per point.
   Partial coverage retains coarse roads under missing tiles and retries at most
   three times with bounded backoff, reusing successful tiles. A failed detail pass retains major roads and separately
   reports "Detailed roads unavailable". OpenMapTiles admits motorway, trunk,

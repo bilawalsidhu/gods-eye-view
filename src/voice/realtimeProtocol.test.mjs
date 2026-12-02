@@ -157,7 +157,7 @@ test("a failure says the app's own fields name the calls that finish the request
   assert.match(instruction, /This step did not complete/);
   assert.match(
     instruction,
-    /Fields the app writes \(say, error, next, turnOn, layersOff, candidates, riding, farMatches, loadedAroundView\) describe the state and name calls that can do what remains/,
+    /Fields the app writes \(say, error, next, turnOn, layersOff, candidates, riding, farMatches, loadedAroundView, liveFeed\) describe the state and name calls that can do what remains/,
   );
   assert.match(instruction, /its tool can still be called/);
   assert.doesNotMatch(instruction, /inert|Do not|Briefly tell/);
