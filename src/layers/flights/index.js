@@ -12,6 +12,7 @@ import { createTesting } from './testing.js';
 import { createQueries, flightQuery } from './queries.js';
 import { createClockFollow } from './clockFollow.js';
 import { createCategories } from './categories.js';
+import { createThinning } from './thinning.js';
 import {
   createSnapshotTimeline,
   snapshotAnswer,
@@ -50,6 +51,7 @@ export function createCivilFlightLayer({
     noteGrounded: (icao24, onGround) =>
       noteGrounded(flightState, parts.motion, icao24, onGround),
   });
+  parts.thinning = createThinning(context);
   const applySnapshot = createFlightSnapshotRenderer({
     flightState,
     placement: services.placement ?? null,

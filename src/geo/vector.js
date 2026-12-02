@@ -51,6 +51,19 @@ export function distanceSquared(a, b) {
     z = a.z - b.z;
   return x * x + y * y + z * z;
 }
+
+/**
+ * Whether the eye moved more than `fraction` of its height, or turned to a
+ * direction whose cosine with the previous one is under `minCos`.
+ */
+export function poseMoved(previous, now, fraction, minCos) {
+  if (!previous || !now) return true;
+  // An eye at the earth's centre has no geographic height.
+  const height = Math.max(1, Number.isFinite(now.height) ? now.height : 0);
+  if (distance(now.position, previous.position) > height * fraction)
+    return true;
+  return dot(now.direction, previous.direction) < minCos;
+}
 /** Write `from` into `out` and return it. */
 export function copyInto(from, out) {
   out.x = from.x;

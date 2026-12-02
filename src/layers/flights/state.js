@@ -3,8 +3,6 @@ import { FlightRecords } from './records.js';
 import { createFlightFeed } from './ingestion.js';
 import { worldTimeFor } from '../../time/worldClock.js';
 import { createDisplayDelay } from '../../data/displayDelay.js';
-import { ContactThinner } from '../../data/contactThinning.js';
-import { vec } from '../../geo/vector.js';
 import {
   ENRICH_AMBIENT_BUDGET_CEIL,
   POLL_INTERVAL_MS,
@@ -96,14 +94,11 @@ export function createFlightState({ source, services }) {
 
   flightState._iconFocusActive = 0;
 
-  /** Deterministic cube-sphere altitude thinner (HAL-1237). */
-  flightState._thinner = new ContactThinner('flights');
+  /** Screen-space overlap thinning state (HAL-1237 + PR #2051). */
   flightState._thinningHashes = new Map();
-  flightState._thinningPosScratch = vec();
   flightState._thinningDirty = true;
-  flightState._lastThinningMs = 0;
-  flightState._lastThinningTracked = null;
   flightState._spotlightUnsub = null;
+  flightState._thinTuningUnsub = null;
 
   /** Stable lightweight records reused by the detection overlay between polls. */
 

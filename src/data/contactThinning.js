@@ -59,10 +59,10 @@ export const FLIGHT_GROUND_DROP_ALT_M = 250_000;
  * boundary never flaps.
  *
  * - Tier 0 (< 140 km): Full local detail (no thinning).
- * - Tier 1 (140 km - 650 km): Metro/Regional low, L=7 (~78 km cells), 5/4 per cell.
- * - Tier 2 (650 km - 2,200 km): Regional/Country, L=6 (~156 km cells), 3/2 per cell.
- * - Tier 3 (2,200 km - 7,500 km): Continental, L=5 (~312 km cells), 2/1 per cell.
- * - Tier 4 (>= 7,500 km): Globe / Deep Space, L=4 (~625 km cells), 1/1 per cell.
+ * - Tier 1 (140 km - 650 km): Metro/Regional low, L=7 (~78 km cells), 5/5 per cell.
+ * - Tier 2 (650 km - 2,200 km): Regional/Country, L=6 (~156 km cells), 3/3 per cell.
+ * - Tier 3 (2,200 km - 7,500 km): Continental, L=5 (~312 km cells), 2/2 per cell.
+ * - Tier 4 (>= 7,500 km): Globe / Deep Space, L=4 (~625 km cells), 1/2 per cell.
  */
 export const THINNING_TIERS = Object.freeze([
   Object.freeze({
@@ -79,7 +79,7 @@ export const THINNING_TIERS = Object.freeze([
     exitM: 120_000,
     level: 7,
     maxFlightsPerCell: 5,
-    maxVesselsPerCell: 4,
+    maxVesselsPerCell: 5,
   }),
   Object.freeze({
     tier: 2,
@@ -87,7 +87,7 @@ export const THINNING_TIERS = Object.freeze([
     exitM: 580_000,
     level: 6,
     maxFlightsPerCell: 3,
-    maxVesselsPerCell: 2,
+    maxVesselsPerCell: 3,
   }),
   Object.freeze({
     tier: 3,
@@ -95,7 +95,7 @@ export const THINNING_TIERS = Object.freeze([
     exitM: 1_950_000,
     level: 5,
     maxFlightsPerCell: 2,
-    maxVesselsPerCell: 1,
+    maxVesselsPerCell: 2,
   }),
   Object.freeze({
     tier: 4,
@@ -103,7 +103,7 @@ export const THINNING_TIERS = Object.freeze([
     exitM: 6_750_000,
     level: 4,
     maxFlightsPerCell: 1,
-    maxVesselsPerCell: 1,
+    maxVesselsPerCell: 2,
   }),
 ]);
 
