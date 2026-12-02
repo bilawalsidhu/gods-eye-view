@@ -189,7 +189,7 @@ export function responseInstructionForToolResult(result) {
     return `This Radio action completed, and Radio remains ${state} as requested: it is not playing, and the request was not cancelled. ${REQUEST_PROGRESS}`;
   }
   if (result?.action === 'control_radio' && result.radioPlaybackRequested) {
-    return `Radio playback is prepared and starts once this reply ends ("Turning on the radio."); it is not playing yet. ${REQUEST_PROGRESS}`;
+    return `Radio playback is prepared: it starts once this reply ends and is not playing yet. ${REQUEST_PROGRESS}`;
   }
   if (result?.schedule === 'silent') {
     return `That was a lookup; its result is the state it read. ${REQUEST_PROGRESS} ${APP_GUIDANCE}`;
