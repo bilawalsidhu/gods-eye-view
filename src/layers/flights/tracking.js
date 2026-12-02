@@ -669,6 +669,7 @@ export function createTracking({
         baroAlt,
         onGround: waypoint.onGround === true,
         timeMs: observedAtMs,
+        track: waypoint.courseDeg,
       });
     }
     if (refresh) {
@@ -694,11 +695,12 @@ export function createTracking({
       token === flightState._trailBackfillToken &&
       icao24 === flightState._trackedIcao;
     await floorTrailHistory({
-      points: parsed.map(({ lat, lon, baroAlt, onGround, timeMs }) => ({
+      points: parsed.map(({ lat, lon, baroAlt, onGround, timeMs, track }) => ({
         lat,
         lon,
         onGround,
         timeMs,
+        track,
         heightM: baroAlt > 0 ? baroAlt + geoidHeight(lat, lon) : null,
       })),
       groundFloor: services.groundFloor,

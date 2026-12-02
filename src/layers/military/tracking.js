@@ -908,6 +908,7 @@ export function createTracking({
         baroAltitudeM: point.baroAltitudeM,
         onGround: point.onGround === true,
         timeMs: point.observedAtMs,
+        track: point.courseDeg,
       });
     }
     if (!parsed.length) return;
@@ -930,15 +931,18 @@ export function createTracking({
       token === flightState._trailBackfillToken &&
       icao24 === flightState._trackedIcao;
     await floorTrailHistory({
-      points: parsed.map(({ lat, lon, baroAltitudeM, onGround, timeMs }) => ({
-        lat,
-        lon,
-        onGround,
-        timeMs,
-        heightM: Number.isFinite(baroAltitudeM)
-          ? baroAltitudeM + geoidHeight(lat, lon)
-          : null,
-      })),
+      points: parsed.map(
+        ({ lat, lon, baroAltitudeM, onGround, timeMs, track }) => ({
+          lat,
+          lon,
+          onGround,
+          timeMs,
+          track,
+          heightM: Number.isFinite(baroAltitudeM)
+            ? baroAltitudeM + geoidHeight(lat, lon)
+            : null,
+        }),
+      ),
       groundFloor: services.groundFloor,
       meshReachKm,
       maxPoints: TRAIL_MAX_POINTS,
