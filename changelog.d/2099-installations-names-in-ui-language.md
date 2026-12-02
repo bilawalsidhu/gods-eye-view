@@ -5,4 +5,4 @@
   labels, Cockpit, Contacts and the Context card use it, and switching
   language relabels loaded sites without a refetch. The Context card adds an
   Original name row when the mapped name differs. Voice and analyst answers
-  use the English name when one is mapped (ZloyS, #PR).
+  use the English name when one is mapped (Denis Groshev, @ZloyS, #2099).
