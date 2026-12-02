@@ -915,8 +915,6 @@ html:not([lang='en']) .data-row-list-text {
 .data-toggle-range-select {
   flex: 1;
   min-width: 0;
-  min-height: 24px;
-  font: 10px/1 var(--font-mono);
 }
 
 /* Optional per-layer quantitative slider (Active Fires minimum FRP). The
@@ -1051,16 +1049,18 @@ html:not([lang='en']) .data-row-list-text {
   color: rgba(213, 230, 225, 0.58);
   font: 7px/1.4 var(--font-mono);
 }
+/* The shared field and the kit dropdown paint the surface from these. */
+.sdr-radio-card :is(button, select, input[type='number']) {
+  --gev-field-border-color: rgba(255, 183, 82, 0.28);
+  --gev-field-color: #ffd79a;
+  --gev-field-background: rgba(38, 25, 8, 0.52);
+  --gev-field-disabled-opacity: 0.4;
+}
 .sdr-radio-card button,
-.sdr-radio-card select,
 .sdr-radio-card input[type='number'] {
   min-height: 28px;
   border-radius: 5px;
   font: 8px/1 var(--font-mono);
-  /* The shared field paints the surface (and the select's chevron). */
-  --gev-field-border-color: rgba(255, 183, 82, 0.28);
-  --gev-field-color: #ffd79a;
-  --gev-field-background: rgba(38, 25, 8, 0.52);
 }
 .sdr-radio-card button {
   padding: 6px 8px;
@@ -1074,8 +1074,7 @@ html:not([lang='en']) .data-row-list-text {
   outline: none;
   background: rgba(130, 83, 18, 0.28);
 }
-.sdr-radio-card button:disabled,
-.sdr-radio-card select:disabled {
+.sdr-radio-card button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
@@ -1093,8 +1092,6 @@ html:not([lang='en']) .data-row-list-text {
 .sdr-gain-row select {
   flex: 1;
   min-width: 0;
-  padding-block: 5px;
-  padding-inline: 7px 22px;
 }
 .sdr-adsb-stats {
   display: grid;

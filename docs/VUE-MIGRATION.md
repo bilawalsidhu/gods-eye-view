@@ -59,8 +59,9 @@ never copied:
 | `UiButton` `size` | a named size on any variant: `compact` 20px, `small` 24px, `regular` 32px, `large` 40px. It sets the height (a minimum, so a wrapped label grows the button), the corners (6px up to 24px, 8px above) and the label type (mono, 9px compact, 10px otherwise), never a surface or a colour. The heights and radii are the `--button-height-*` and `--button-radius*` tokens | `src/ui/styles/button-size.css` |
 | `UiButton` `variant="chip"` | the chip that presses: a 24px pill of sentence-case text in the mono face (written as it reads; no forced capitals), 20px with `size="compact"`; pressed, or selected as a tab, it wears a cyan outline with a tint. Core's layer-row chip (`data-toggle-chip`) shares the compact chip's rules | `src/ui/styles/chip.css` |
 | `UiCloseButton` | a close, dismiss or clear button: a bare glyph, the Material `close` symbol (with `glyph="times"`, the default, it follows the button's font size as the × it replaced did; with `glyph="icon"` the caller's stylesheet sizes it) with no padding, border or background of its own and a pointer; the site's feature class sets size, colour, hover and any surface, and `bare` leaves the look off for a skin that sets its own padding and border | `src/ui/styles/close-button.css` |
-| `UiSearchField` | a search field: the Material `search` glyph and a search input in a flex row, the input bare (no border or background, free to shrink); the site's feature classes set the frame's size, surface and focus ring and the input's type and outline, and the browser's own cancel button is left to each skin | `src/ui/styles/search-field.css` |
-| `UiCheckbox` | a checkbox: a label wrapping a native box and its words in a centred flex row; the box keeps each site's size, margin and accent colour, and the site's feature class sets the row's gap, direction and colour | `src/ui/styles/checkbox.css` |
+| `UiSearchField` | the one search box: a framed row at the regular button height (32px, 8px corners; 24px and 6px with `size="small"`) of the Material `search` glyph, a bare search input in the sans face (13px; 12px small), the kit's clear button in place of the browser's, and the `shortcut` as a key cap (`.ui-kbd`: 18px, mono 10px); focus rings the frame. A feature class places it (width, margin, a sticky position), nothing else | `src/ui/styles/search-field.css` |
+| `UiSelect` | the one dropdown: the field surface (a theme's `--gev-field-*` palette still paints it), the regular button height and corners (small with `size="small"`), the sans face at 12px and its own chevron in place of the platform's arrow; the open list stays native | `src/ui/styles/form-field.css` |
+| `UiCheckbox` | the one checkbox: a label wrapping the box and its words in a centred flex row; the box is drawn by the kit, never the browser (14px, 3px corners, the accent and a dark tick when checked), and the site's feature class sets the row's gap, direction and colour and may place the box | `src/ui/styles/checkbox.css` |
 | `UiSwitch` | an on/off switch: a `role="switch"` button drawn as a 30 by 16 px pill track whose knob slides to the end and takes the accent while it is on (mirrored right to left); a disabled switch dims | `src/ui/styles/switch.css` |
 | `UiDialog` | none: a native modal `<dialog>`; the site's feature class or inline style draws it | — |
 | `UiIcon` | the one icon system: a Material Symbols (outlined) glyph by name, `aria-hidden`, sized by `size` or, with `:size="null"`, by the stylesheet. Every icon in the app is one: a layer's `icon` and a Data Library entry's `icon` are glyph names, and no view draws an emoji or a text symbol as an icon. The name must be in `index.html`'s `icon_names` (`src/ui/kit/icons.test.mjs` pins all of it, with the few marks that stay and why) | `src/ui/styles/kit.css` |
@@ -154,13 +155,12 @@ Story screen's Context button and the timeline's Expand map are pressed
 toggles, with no pressed class since their skins read `aria-pressed`;
 Explore's story cards are `role="button"` elements and keep their own
 `aria-pressed`. Their glyphs are inline SVG drawn for Stories, which no
-Material symbol the page loads draws the same, so they stay SVG; the three
+Material symbol the page loads draws the same, so they stay SVG. The three
 search fields (Explore's two and the Story context sheet's story search, a
-combobox) keep their own markup, since `UiSearchField`'s Material
-magnifier would replace their SVG one, and Explore's two clear buttons,
-which draw an SVG cross, are ghost `UiButton`s rather than
-`UiCloseButton`s.
-Explore's sort is a `UiSelect`.
+combobox through `inputAttrs`, with its voice button in the slot) are
+`UiSearchField`s, Explore's with the `/` key cap and the kit's clear
+button; Explore's sort is a small `UiSelect`, and its filter options show
+the kit's checkbox.
 Every button in the Cockpit HUD (`CockpitView` and its panels: the vision
 selector, Look ahead, the view switcher's Reset and Exit, the utility
 strip's launchers, collapse buttons, Radio transport and desktop rail, the
@@ -183,8 +183,11 @@ strip's chips (options, so `aria-current` rather than `pressed`) are
 ghost `UiButton`s, and its search, row and chip glyphs are `UiIcon`s with
 `:size="null"`, so its own rules still size them.
 The mic's and the chat row's glyphs stay inline SVG, since no Material
-symbol the page loads draws them, and its field is its own combobox rather
-than a `UiSearchField`.
+symbol the page loads draws them. Its field is its own combobox in its own
+larger frame (the mic, the chat button and the orbiting edge live in it)
+rather than a `UiSearchField`, and wears the kit's search input
+(`ui-search-field__input`) and key cap (`ui-kbd`), so its type and its ⌘K
+hint are the shared ones.
 The Visual panel's buttons (its presets and map sources, HUD, Sonar,
 Detection, 3D, Clean UI, Celestial, Bloom, Sharpen and Reset to default) are
 ghost `UiButton`s. HUD, Sonar, 3D, Celestial, Bloom and Sharpen are
@@ -314,6 +317,9 @@ X post is likewise built by its SDK inside the player.
 come as an `aria-label`) with `v-model`, `options` and `disabled`;
 options that carry their own attributes come through the slot, a caller's
 `@change` still reaches the select, and `hold` works as in `UiSlider`.
+It wears `ui-select`, the one dropdown look, at the regular height or, with
+`size="small"`, the small one (the Visual, timeline, layer period, SDR and
+Stories sort rows).
 Without `hold`, a select takes its model back after its own change renders,
 so a pick its owner refuses goes back; an owner that answers later (the SDR
 gain) takes `hold`. A layer row's range ends are repainted on a later frame
@@ -334,8 +340,7 @@ no tip unless the site passes a `title`; attributes and classes pass through,
 so each site keeps its id, feature class and look. Every close, dismiss and
 clear button in the views that draws a cross is one
 (`src/ui/kit/viewControls.test.mjs` pins it, for a bare × or one in a span)
-except Story Explore's two search clears, whose SVG cross is neither of its
-glyphs, and an imported file's Remove, one of the row's icon `UiButton`s
+except an imported file's Remove, one of the row's icon `UiButton`s
 (show or hide, fly to, remove) that draw the icon the file import names for
 each. The Story context sheet's Close is a text button, a plain `UiButton`.
 Street Level's and the space mission's (its deselect and the replay's
@@ -343,22 +348,28 @@ Cancel) keep `bare`, since their skins set their own padding and border, and
 so does the credits list's. The Quebec CCTV overlay's close is one too, and
 so is the Omnibar guide's, which keeps its feature class and tip.
 `UiSearchField` takes `v-model`, a required `label` (the input's
-accessible name), `placeholder` and `tag` (`div`, given `role="search"` by
-the site, or `label`); attributes and classes go to the frame, and
-`inputId`, `inputClass`, `autocomplete` and `spellcheck` to the input. With
+accessible name), `placeholder`, `size` and `tag` (`div`, given
+`role="search"` by the site, or `label`); attributes and classes go to the
+frame, and `inputId`, `inputClass`, `autocomplete`, `spellcheck` and
+`inputAttrs` (a combobox's role and state, a key handler) to the input. With
 `clearLabel` it shows a `UiCloseButton` (`clearClass`, its label as its tip)
-while text is typed, which empties the field and focuses the input again.
-Escape stops at the input and is emitted with its event, so a site that also
-keeps the browser from clearing the field prevents it there; `focus()`
-focuses the input. The Context search and the Layer Finder's are
-`UiSearchField`s; the locale picker's combobox, the Omnibar's location
-field and the Data Library's labelled search are other controls. Its kit rules hold the declarations both search
-skins had in common, moved rather than copied, and load before them.
+while text is typed, which empties the field and focuses the input again;
+`shortcut` shows the key that focuses the field as a key cap while it is
+empty and unfocused (the site owns the shortcut), and the default slot
+follows, for a button that belongs in the field. Escape is emitted with its
+event and, where the site listens for it, stops at the input, so a site that
+also keeps the browser from clearing the field prevents it there; `focus()`
+focuses the input. Every search box is one: the Context search, the Layer
+Finder's, the Data Library's, the locale picker's combobox and Stories'
+three; the Omnibar keeps its frame and wears the input and key cap.
+Every search box, dropdown and checkbox has the kit's one look, and no other
+stylesheet gives one a height, corners, a font or an arrow of its own
+(`src/ui/kit/fields.test.mjs` pins it, with the few rules left and why).
 `UiCheckbox` is a `<label>` wrapping a native `<input type="checkbox">` and
 its default slot; `trailing` puts the box after the words, as the Visual
 panel's rows have it. It takes `v-model` (the change emits the checked state)
-and emits `change` with its event; without a `modelValue` the box is the
-browser's own, as the welcome card's "Don't show this again" is, whose
+and emits `change` with its event; without a `modelValue` the box keeps
+whatever is ticked, as the welcome card's "Don't show this again" is, whose
 owner puts a refused save back itself. `restore` puts the box back to
 `modelValue` once a change has rendered without the owner taking it, so the
 voice panel's quick commands and Voice Preview show the applied value after
@@ -367,8 +378,8 @@ a refused change. Attributes and classes go to the label; `inputId` and
 Visual panel's Scope, sky and application toggles, the voice and chat
 preferences, the Data Library's filter and the welcome card's box are
 `UiCheckbox`es, and so are Story Explore's filter options, whose label
-keeps its `fopt` class. Its kit rule holds the centred row the checkbox-only
-labels drew, moved rather than copied.
+keeps its `fopt` class. Its kit rules hold the centred row and the one
+drawn box.
 `UiSwitch` is a `role="switch"` button whose `aria-checked` shows
 `modelValue` (`v-model`) or `checked`, and `label` is its accessible name.
 A click emits `update:modelValue` and `change` with the state asked for,

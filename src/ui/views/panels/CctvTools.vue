@@ -78,7 +78,7 @@ const CAL_ROWS = [
           </UiButton>
           <label class="cctv-tools__interval">
             <span>{{ t('Every') }}</span>
-            <UiSelect id="cctv-auto-hop-sec" class="gev-field" :model-value="hopSec" :disabled="view?.toggleDisabled" :aria-label="t('Seconds on each camera')">
+            <UiSelect id="cctv-auto-hop-sec" :model-value="hopSec" :disabled="view?.toggleDisabled" :aria-label="t('Seconds on each camera')">
               <option v-for="sec in hopSteps" :key="sec" :value="sec">{{ t('{n} s', { n: sec }) }}</option>
             </UiSelect>
           </label>

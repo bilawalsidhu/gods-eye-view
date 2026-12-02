@@ -1268,10 +1268,11 @@ watch(
   <section id="gev-omnibar" ref="root" :class="{ 'has-results': showResults }" v-root-class="{ 'has-omnibar': true, 'omnibar-has-results': showResults, 'omnibar-focus-within': focusWithin }" :aria-label="t('Search')" @focusin="followFocus" @focusout="followFocus">
     <div class="omnibar-field">
       <span class="omnibar-edge" aria-hidden="true"></span>
-      <UiIcon class="omnibar-search-icon" name="search" :size="null" />
+      <UiIcon class="omnibar-search-icon" name="search" :size="16" />
       <input
         ref="input"
         id="gev-omnibar-input"
+        class="ui-search-field__input"
         type="text"
         maxlength="300"
         role="combobox"
@@ -1294,7 +1295,7 @@ watch(
         @focus="focused = true; dismissed = false; navigated = false; inStrip = false; layerRevision++"
         @blur="focused = false"
       />
-      <kbd class="omnibar-kbd" aria-hidden="true">{{ shortcut }}</kbd>
+      <kbd class="ui-kbd omnibar-kbd" aria-hidden="true">{{ shortcut }}</kbd>
       <UiButton class="omnibar-mic" :pressed="voiceOn" pressed-class="active" :disabled="!voice.controls" :label="t('Talk to GEV')" @click="onMic(true)">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></svg>
       </UiButton>
@@ -1378,35 +1379,15 @@ watch(
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4), 0 0 0 3px rgba(54, 220, 255, 0.16);
 }
 .has-results .omnibar-field { border-end-start-radius: 0; border-end-end-radius: 0; }
+/* The input, its glyph and its key cap are the kit search box's
+   (search-field.css): the frame around them is the Omnibar's own. */
 .omnibar-search-icon {
   flex: none;
-  width: 1.1rem;
+  width: 16px;
   overflow: hidden;
   color: rgba(199, 225, 231, 0.65);
-  font-size: 1.1rem;
   pointer-events: none;
 }
-#gev-omnibar-input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  color: inherit;
-  font: 0.82rem var(--font-sans, sans-serif);
-  background: none;
-  border: 0;
-}
-#gev-omnibar-input::placeholder { color: rgba(199, 225, 231, 0.65); }
-#gev-omnibar-input:focus-visible { outline: none !important; }
-.omnibar-kbd {
-  flex: none;
-  padding: 0.12rem 0.38rem;
-  color: rgba(199, 225, 231, 0.72);
-  font: 0.58rem var(--font-mono);
-  border: 1px solid rgba(199, 225, 231, 0.2);
-  border-radius: 4px;
-}
-.omnibar-field:focus-within .omnibar-kbd { display: none; }
 button { color: inherit; background: transparent; border: 0; cursor: pointer; padding: 6px; }
 button:disabled { opacity: .4; cursor: default; }
 button:focus-visible { outline: 2px solid #7bd3ef; outline-offset: -2px; }

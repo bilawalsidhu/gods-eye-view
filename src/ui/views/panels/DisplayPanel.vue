@@ -91,14 +91,14 @@ const allocationOptions = computed(() => [
     </UiButton>
     <div class="pp-slider-row" :class="{ visible: hud?.visible }" id="hud-layout-row">
       <span class="pp-slider-mini-label">{{ t('Layout') }}</span>
-      <UiSelect id="hud-layout-select" class="pp-select gev-field gev-field--compact" :model-value="hud?.variant ?? 'tactical'" @update:model-value="act('setHudLayout', $event)" :aria-label="t('HUD layout')">
+      <UiSelect id="hud-layout-select" class="pp-select" size="small" :model-value="hud?.variant ?? 'tactical'" @update:model-value="act('setHudLayout', $event)" :aria-label="t('HUD layout')">
         <option value="tactical">{{ t('Tactical') }}</option>
         <option value="minimal">{{ t('Minimal') }}</option>
       </UiSelect>
     </div>
     <div class="pp-slider-row" :class="{ visible: hud?.visible && (hud?.variant ?? 'tactical') === 'tactical' }" id="hud-style-row">
       <span class="pp-slider-mini-label">{{ t('Style') }}</span>
-      <UiSelect id="hud-style-select" class="pp-select gev-field gev-field--compact" :model-value="hud?.style ?? 'dual-reg'" @update:model-value="act('setHudStyle', $event)" :aria-label="t('HUD style')">
+      <UiSelect id="hud-style-select" class="pp-select" size="small" :model-value="hud?.style ?? 'dual-reg'" @update:model-value="act('setHudStyle', $event)" :aria-label="t('HUD style')">
         <option value="dual-reg">{{ t('Dual Reg') }}</option>
         <option value="vault">{{ t('Vault') }}</option>
         <option value="dual-bezel">{{ t('Dual Bezel') }}</option>

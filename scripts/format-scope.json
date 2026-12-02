@@ -1364,6 +1364,7 @@
   "src/ui/kit/chips.test.mjs",
   "src/ui/kit/buttons.test.mjs",
   "src/ui/kit/icons.test.mjs",
+  "src/ui/kit/fields.test.mjs",
   "src/ui/stores/streetLevelPhoto.js",
   "src/ui/bhoteKoshi/BhoteKoshiMediaCards.vue",
   "src/ui/styles/chip.css",

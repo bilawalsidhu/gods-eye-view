@@ -224,10 +224,6 @@ body.mobile-shell:not(.cockpit-mode):not(.scene-playback-mode):not(
   #gev-omnibar .omnibar-field {
     height: 44px;
   }
-  /* Under 16px a phone browser zooms the page into the focused field. */
-  #gev-omnibar-input {
-    font-size: 16px;
-  }
   /* Results fill the height above the field (44px, 6px above the dock,
      11px gap) up to the top inset, so a keyboard on a short screen still
      leaves rows: the desktop reserve of 144px left none at 375px tall. */

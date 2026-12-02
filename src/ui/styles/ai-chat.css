@@ -411,7 +411,9 @@
   display: block;
   margin-bottom: 0.4rem;
 }
-#gev-chat-attach-menu select,
+#gev-chat-attach-menu select {
+  max-width: 100%;
+}
 #gev-chat-attach-menu button {
   max-width: 100%;
   padding: 0.4rem;
@@ -1117,7 +1119,6 @@
   flex: 0 1 10rem;
   width: 10rem;
   min-width: 0;
-  font: inherit;
 }
 
 /* Keep connection/turn state beside the selected mode's indicator. */

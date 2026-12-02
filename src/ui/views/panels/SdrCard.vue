@@ -41,7 +41,7 @@ const tune = () => act('tuneSdr', frequency.value.value);
   <p>{{ t('Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.') }}</p>
   <div class="sdr-gain-row">
     <label for="sdr-receiver-select">{{ t('Receiver') }}</label>
-    <UiSelect class="gev-field" id="sdr-receiver-select" hold :model-value="sdr?.receiverKind ?? 'rtl'" @update:model-value="act('selectSdrReceiver', $event)" :disabled="sdr?.receiverDisabled ?? true">
+    <UiSelect size="small" id="sdr-receiver-select" hold :model-value="sdr?.receiverKind ?? 'rtl'" @update:model-value="act('selectSdrReceiver', $event)" :disabled="sdr?.receiverDisabled ?? true">
       <option value="rtl" translate="no">RTL-SDR</option>
       <option value="hackrf" translate="no">HackRF One</option>
     </UiSelect>
@@ -57,7 +57,7 @@ const tune = () => act('tuneSdr', frequency.value.value);
   </div>
   <div v-if="sdr?.receiverKind !== 'hackrf'" class="sdr-gain-row">
     <label for="sdr-gain-select">{{ t('GAIN') }}</label>
-    <UiSelect class="gev-field" id="sdr-gain-select" hold :model-value="sdr ? sdr.gain : 'auto'" @update:model-value="act('setSdrGain', $event)" :aria-label="t('RTL-SDR tuner gain for the current mode')" :disabled="sdr?.gainDisabled">
+    <UiSelect size="small" id="sdr-gain-select" hold :model-value="sdr ? sdr.gain : 'auto'" @update:model-value="act('setSdrGain', $event)" :aria-label="t('RTL-SDR tuner gain for the current mode')" :disabled="sdr?.gainDisabled">
       <option value="auto">{{ t('AUTO') }}</option>
       <option v-for="gain in GAINS" :key="gain" :value="gain" translate="no">{{ localSdrGainOptionLabel(gain) }}</option>
     </UiSelect>
@@ -65,13 +65,13 @@ const tune = () => act('tuneSdr', frequency.value.value);
   <template v-else>
     <div v-for="(steps, stage) in HACKRF_GAIN_STEPS_DB" :key="stage" class="sdr-gain-row">
       <label :for="'sdr-hackrf-' + stage" translate="no">{{ stage.toUpperCase() }}</label>
-      <UiSelect class="gev-field" :id="'sdr-hackrf-' + stage" hold :model-value="sdr.hackrfGain?.[stage]" @update:model-value="act('setHackrfGain', stage, $event)" :disabled="sdr.gainDisabled">
+      <UiSelect size="small" :id="'sdr-hackrf-' + stage" hold :model-value="sdr.hackrfGain?.[stage]" @update:model-value="act('setHackrfGain', stage, $event)" :disabled="sdr.gainDisabled">
         <option v-for="gain in steps" :key="gain" :value="gain" translate="no">{{ localSdrGainOptionLabel(gain) }}</option>
       </UiSelect>
     </div>
     <div class="sdr-gain-row">
       <label for="sdr-hackrf-amp" translate="no">AMP</label>
-      <UiSelect class="gev-field" id="sdr-hackrf-amp" hold :model-value="sdr.hackrfGain?.amp ? 'on' : 'off'" @update:model-value="act('setHackrfGain', 'amp', $event === 'on')" :disabled="sdr.gainDisabled">
+      <UiSelect size="small" id="sdr-hackrf-amp" hold :model-value="sdr.hackrfGain?.amp ? 'on' : 'off'" @update:model-value="act('setHackrfGain', 'amp', $event === 'on')" :disabled="sdr.gainDisabled">
         <option value="off">{{ t('OFF') }}</option>
         <option value="on">{{ t('ON') }}</option>
       </UiSelect>

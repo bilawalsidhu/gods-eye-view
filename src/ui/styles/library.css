@@ -123,12 +123,6 @@
   text-transform: uppercase;
 }
 
-.data-library-field .panel-surface-control {
-  text-transform: none;
-  letter-spacing: normal;
-  font-size: 12px;
-}
-
 .data-library-check {
   grid-column: 1 / -1;
   gap: 6px;

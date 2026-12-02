@@ -5961,6 +5961,7 @@
       "src/ui/kit/UiSwitch.vue",
       "src/ui/kit/UiCheckbox.vue",
       "src/ui/kit/UiChip.vue",
+      "src/ui/kit/UiSearchField.vue",
       "src/ui/stores/globeActions.js",
       "src/ui/stores/recording.js",
       "src/ui/i18n.js",
