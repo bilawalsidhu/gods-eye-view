@@ -573,15 +573,99 @@ test('cancel aborts a running request', async () => {
   assert.ok(image.reads[0].signal.aborted);
 });
 
-test('thumbnail and export are not implemented yet', async () => {
+test('export is not implemented yet', async () => {
   const { handler, posts } = handlerWith({});
-  await handler.handle({ id: 4, type: 'thumbnail', box: {}, scenes: [] });
   await handler.handle({ id: 5, type: 'export', box: {}, scenes: [] });
   assert.deepEqual(
     posts.map((p) => p.message),
+    [{ id: 5, ok: false, error: 'not implemented' }],
+  );
+});
+
+const PREVIEW_BOX = { west: 10, south: 20, east: 12, north: 22 };
+const previewScene = (id, timeStart) => ({
+  id,
+  timeStart,
+  bbox: [10, 20, 12, 22],
+  assets: { thumbnail: `https://example.test/${id}.jpg` },
+});
+
+function previewHandler({ failing = [] } = {}) {
+  const posts = [];
+  const drawn = [];
+  const fetched = [];
+  const handler = createCogHandler({
+    loadPreview: async (url, signal) => {
+      fetched.push({ url, signal });
+      if (failing.includes(url)) throw new Error('HTTP 404');
+      return { url };
+    },
+    drawPreviews: async (placed, size) => {
+      drawn.push({ placed, size });
+      return new ArrayBuffer(8);
+    },
+    post: (message, transfer) => posts.push({ message, transfer }),
+  });
+  return { handler, posts, drawn, fetched };
+}
+
+test('a preview thumbnail draws each scene preview by its bbox and posts PNG bytes', async () => {
+  const { handler, posts, drawn, fetched } = previewHandler();
+  await handler.handle({
+    id: 4,
+    type: 'thumbnail',
+    kind: 'preview',
+    box: PREVIEW_BOX,
+    size: 256,
+    scenes: [
+      previewScene('b', '2026-12-01T10:00:00Z'),
+      previewScene('a', '2026-12-01T09:00:00Z'),
+    ],
+  });
+  assert.equal(posts[0].message.ok, true);
+  assert.equal(posts[0].message.drawn, true);
+  assert.ok(posts[0].message.bytes instanceof ArrayBuffer);
+  assert.equal(drawn[0].size, 256);
+  assert.deepEqual(
+    drawn[0].placed.map((p) => [p.image.url, p.width]),
     [
-      { id: 4, ok: false, error: 'not implemented' },
-      { id: 5, ok: false, error: 'not implemented' },
+      ['https://example.test/a.jpg', 256],
+      ['https://example.test/b.jpg', 256],
     ],
   );
+  assert.ok(fetched.every((f) => f.signal instanceof AbortSignal));
+});
+
+test('a scene whose preview fails is skipped; all failing is an error', async () => {
+  const one = previewHandler({ failing: ['https://example.test/a.jpg'] });
+  await one.handler.handle({
+    id: 1,
+    type: 'thumbnail',
+    kind: 'preview',
+    box: PREVIEW_BOX,
+    size: 64,
+    scenes: [
+      previewScene('a', '2026-12-01T09:00:00Z'),
+      previewScene('b', '2026-12-01T10:00:00Z'),
+    ],
+  });
+  assert.equal(one.posts[0].message.ok, true);
+  assert.deepEqual(
+    one.drawn[0].placed.map((p) => p.image.url),
+    ['https://example.test/b.jpg'],
+  );
+  const all = previewHandler({ failing: ['https://example.test/a.jpg'] });
+  await all.handler.handle({
+    id: 2,
+    type: 'thumbnail',
+    kind: 'preview',
+    box: PREVIEW_BOX,
+    size: 64,
+    scenes: [previewScene('a', '2026-12-01T09:00:00Z')],
+  });
+  assert.deepEqual(all.posts[0].message, {
+    id: 2,
+    ok: false,
+    error: 'HTTP 404',
+  });
 });

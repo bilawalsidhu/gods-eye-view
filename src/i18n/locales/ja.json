@@ -1058,6 +1058,7 @@
   "Daily overview for today may still be empty until the pass": "今日の日次概観は、衛星の通過まで空の場合があります",
   "Box and images cleared": "範囲と画像を消去しました",
   "SENTINEL-2 · 10 m": "SENTINEL-2 · 10 m",
+  "Narrow the box to 200 km for 10 m": "10 m は範囲を 200 km 以内に",
   "Sentinel-2 L2A, 10 m, every 2–5 days": "Sentinel-2 L2A、10 m、2〜5日ごと",
   "MORE DETAIL · 30 m": "高精細 · 30 m",
   "Sentinel-2 and Landsat via HLS, 30 m, every 2–6 days": "HLS経由のSentinel-2とLandsat、30 m、2–6日ごと",

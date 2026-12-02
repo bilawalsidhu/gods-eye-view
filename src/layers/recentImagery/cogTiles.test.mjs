@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { renderTile, tileBounds } from './cogTiles.js';
+import {
+  previewPlacements,
+  presenceByHalf,
+  renderTile,
+  tileBounds,
+} from './cogTiles.js';
 import { lonLatToUtm, utmFromEpsg, utmToLonLat } from './utm.js';
 
 const SIZE = 256;
@@ -504,4 +509,75 @@ test('a scene openScene cannot open is skipped', async () => {
   });
   assert.equal(drawn, false);
   assert.equal(calls.length, 0);
+});
+
+const PREVIEW_BOX = { west: 10, south: 20, east: 12, north: 22 };
+const preview = (id, timeStart, bbox, extra = {}) => ({
+  id,
+  timeStart,
+  bbox,
+  assets: { thumbnail: `https://example.test/${id}.jpg` },
+  ...extra,
+});
+
+test('a preview is placed by its bbox in the box, newest on top', () => {
+  const placed = previewPlacements(
+    PREVIEW_BOX,
+    [
+      preview('new', '2026-12-01T10:00:00Z', [11, 20, 13, 21]),
+      preview('old', '2026-12-01T09:00:00Z', [9, 21, 11, 23]),
+      preview('none', '2026-12-01T08:00:00Z', null),
+      {
+        id: 'bare',
+        timeStart: '2026-12-01T07:00:00Z',
+        bbox: [10, 20, 12, 22],
+        assets: {},
+      },
+    ],
+    200,
+  );
+  assert.deepEqual(
+    placed.map((p) => p.url),
+    ['https://example.test/old.jpg', 'https://example.test/new.jpg'],
+    'oldest first, so the newest is drawn last',
+  );
+  assert.deepEqual(
+    placed.map(({ x, y, width, height }) => ({ x, y, width, height })),
+    [
+      { x: -100, y: -100, width: 200, height: 200 },
+      { x: 100, y: 100, width: 200, height: 100 },
+    ],
+  );
+});
+
+test('a preview across the dateline is placed in the unwrapped box', () => {
+  const [placed] = previewPlacements(
+    { west: 179, south: -18, east: -177, north: -17 },
+    [preview('a', '2026-12-01T10:00:00Z', [-179, -18, -178, -17])],
+    100,
+  );
+  assert.deepEqual(
+    [placed.x, placed.y, placed.width, placed.height],
+    [50, 0, 25, 100],
+  );
+});
+
+test('presence follows the footprints on each half of the box', () => {
+  const ring = [
+    [10, 20],
+    [11, 20],
+    [11, 22],
+    [10, 22],
+    [10, 20],
+  ];
+  const west = { west: 10, south: 20, east: 11.5, north: 22 };
+  const east = { west: 11.5, south: 20, east: 12, north: 22 };
+  assert.deepEqual(presenceByHalf([{ footprints: [ring] }], [west, east]), {
+    presentBoxes: [west],
+    emptyBoxes: [east],
+  });
+  assert.deepEqual(presenceByHalf([{ footprint: ring }], [east]), {
+    presentBoxes: [],
+    emptyBoxes: [east],
+  });
 });

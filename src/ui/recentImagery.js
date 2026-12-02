@@ -454,7 +454,13 @@ export function createRecentImageryPanel({
     // list says how.
     const draw = !candidates.length && !snapshot.box && !snapshot.toolActive;
     const failed = Boolean(snapshot.box && snapshot.error);
+    // Over 200 km no Sentinel-2 day is searched: one greyed row says why.
+    const narrow =
+      snapshot.box && snapshot.sources.s2 && snapshot.tenMetre === 'too-large'
+        ? t('Narrow the box to 200 km for 10 m')
+        : '';
     return {
+      narrow,
       cards: candidates.map(cardView),
       state: candidates.length
         ? 'ready'

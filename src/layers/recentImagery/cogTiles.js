@@ -137,6 +137,64 @@ function ringsOf(scene) {
 }
 
 /**
+ * Which halves of a box the scenes' footprints reach. Footprints are already
+ * split at the antimeridian, so each half is a plain rectangle.
+ * @param {object[]} scenes granules with `footprints` (or `footprint`)
+ * @param {object[]} halves non-crossing lon/lat boxes
+ * @returns {{ presentBoxes: object[], emptyBoxes: object[] }}
+ */
+export function presenceByHalf(scenes, halves) {
+  const reached = (half) =>
+    scenes.some((scene) => ringsOf(scene).some((r) => ringMeetsBox(r, half)));
+  return {
+    presentBoxes: halves.filter(reached),
+    emptyBoxes: halves.filter((half) => !reached(half)),
+  };
+}
+
+/**
+ * Where each scene's preview image goes in a `size` px square covering `box`
+ * (plate carrée), oldest first so the newest is drawn last. A scene without
+ * a bbox or a preview is left out. A preview covers the scene's whole MGRS
+ * tile in UTM; placing it by its lon/lat bbox is an approximation that is
+ * fine at thumbnail size.
+ * @param {object} box lon/lat box; west > east crosses the dateline
+ * @param {object[]} scenes granules with `bbox`, `timeStart`, `assets.thumbnail`
+ * @param {number} size
+ * @returns {{ scene: object, url: string, x: number, y: number,
+ *   width: number, height: number }[]}
+ */
+export function previewPlacements(box, scenes, size) {
+  const crossing = box.west > box.east;
+  const east = crossing ? box.east + 360 : box.east;
+  const spanX = east - box.west;
+  const spanY = box.north - box.south;
+  const lonOf = (lon) =>
+    crossing && lon < box.west && box.west - lon > 180 ? lon + 360 : lon;
+  return scenes
+    .filter(
+      (scene) =>
+        typeof scene?.assets?.thumbnail === 'string' &&
+        Array.isArray(scene.bbox) &&
+        scene.bbox.slice(0, 4).every(Number.isFinite),
+    )
+    .sort((a, b) => Date.parse(a.timeStart) - Date.parse(b.timeStart))
+    .map((scene) => {
+      const [w, s, e, n] = scene.bbox;
+      const west = lonOf(w);
+      const eastEdge = lonOf(e) < west ? lonOf(e) + 360 : lonOf(e);
+      return {
+        scene,
+        url: scene.assets.thumbnail,
+        x: ((west - box.west) / spanX) * size,
+        y: ((box.north - n) / spanY) * size,
+        width: ((eastEdge - west) / spanX) * size,
+        height: ((n - s) / spanY) * size,
+      };
+    });
+}
+
+/**
  * Index of the coarsest level whose pixel size is at most `groundPixel`
  * metres; the finest level when none is.
  * @param {{ pixelSize: number }[]} levels

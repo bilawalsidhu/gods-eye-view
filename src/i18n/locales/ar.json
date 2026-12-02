@@ -1775,6 +1775,7 @@
   "Daily overview for today may still be empty until the pass": "قد تبقى النظرة العامة اليومية لهذا اليوم فارغة حتى مرور القمر الصناعي",
   "Box and images cleared": "تم مسح المنطقة والصور",
   "SENTINEL-2 · 10 m": "SENTINEL-2 · 10 m",
+  "Narrow the box to 200 km for 10 m": "قلّص المنطقة إلى 200 كم لعرض 10 م",
   "Sentinel-2 L2A, 10 m, every 2–5 days": "Sentinel-2 L2A، بدقة 10 م، كل 2–5 أيام",
   "MORE DETAIL · 30 m": "تفاصيل أكثر · 30 م",
   "Sentinel-2 and Landsat via HLS, 30 m, every 2–6 days": "Sentinel-2 وLandsat عبر HLS، بدقة 30 م، كل 2–6 أيام",

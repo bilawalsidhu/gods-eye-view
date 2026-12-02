@@ -637,3 +637,21 @@ test('the 200 km limit survives a share round trip', () => {
     assert.equal(tenMetreAllowed(box), tenMetreAllowed(roundEdges(box)));
   }
 });
+
+test('the Sentinel-2 10 m readout names L2A, 10 m and the scene cloud', () => {
+  assert.equal(
+    formatCandidateReadout(
+      groupGranulesByDay([
+        granule({
+          product: 'S2',
+          cloud: 7,
+          timeStart: '2026-09-20T07:22:45Z',
+          timeEnd: '2026-09-20T07:22:45Z',
+        }),
+      ])[0],
+      '2026-09-21T12:00:00Z',
+      READOUT_WORDS,
+    ),
+    'Sep 20, 2026 07:22Z · yesterday · Sentinel-⁠2 L2A · 10 m · 7% scene cloud',
+  );
+});

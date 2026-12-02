@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { manualTimers, response } from './testDoubles.mjs';
-import { createRecentImagerySource } from './source.js';
+import { createRecentImagerySource, dataPresent } from './source.js';
 import { gibsTemplate } from './model.js';
 
 test('imagery source routes catalog, thumbnails and tiles through supplied adapters', async () => {
@@ -383,4 +383,91 @@ test('over 200 km no STAC request is made', async () => {
   assert.ok(!urls.some((u) => u.includes('earth-search')));
   assert.ok(!result.candidates.some((c) => c.product === 'S2'));
   assert.deepEqual(result.errors, []);
+});
+
+const s2Candidate = (box, rings) => ({
+  product: 'S2',
+  day: '2026-11-29',
+  granules: rings.map((ring, i) => ({
+    id: `scene-${i}`,
+    product: 'S2',
+    timeStart: '2026-11-29T07:22:45Z',
+    footprints: [ring],
+    bbox: [10, 20, 12, 22],
+    assets: { thumbnail: `https://example.test/${i}.jpg` },
+  })),
+});
+const square = (w, s, e, n) => [
+  [w, s],
+  [e, s],
+  [e, n],
+  [w, n],
+  [w, s],
+];
+
+function fakeCog(answer) {
+  const calls = [];
+  return {
+    calls,
+    thumbnail: async (req, signal) => {
+      calls.push({ req, signal });
+      return answer;
+    },
+  };
+}
+
+test("an S2 thumbnail comes from the scenes' previews", async () => {
+  const box = { west: 10, south: 20, east: 10.5, north: 20.5 };
+  const bytes = new Uint8Array([137, 80, 78, 71]).buffer;
+  const cog = fakeCog({ bytes, drawn: true });
+  const controller = new AbortController();
+  const candidate = s2Candidate(box, [square(9, 19, 13, 23)]);
+  const answer = await createRecentImagerySource({ cog }).getThumbnail(
+    candidate,
+    box,
+    { size: 128, signal: controller.signal },
+  );
+  assert.equal(cog.calls.length, 1);
+  assert.deepEqual(cog.calls[0].req, {
+    box,
+    scenes: candidate.granules,
+    size: 128,
+    kind: 'preview',
+  });
+  assert.equal(cog.calls[0].signal, controller.signal);
+  assert.equal(answer.ok, true);
+  assert.equal(dataPresent(answer), 'true');
+  assert.deepEqual(
+    new Uint8Array(await (await answer.blob()).arrayBuffer()),
+    new Uint8Array(bytes),
+  );
+});
+
+test('S2 presence halves follow the footprints', async () => {
+  const box = { west: 179, south: -18, east: -177, north: -17 };
+  // The scene covers only the western half (179..180).
+  const candidate = s2Candidate(box, [square(178, -19, 180, -16)]);
+  const cog = fakeCog({ bytes: new ArrayBuffer(4), drawn: true });
+  const answer = await createRecentImagerySource({ cog }).getThumbnail(
+    candidate,
+    box,
+  );
+  assert.deepEqual(answer.presentBoxes, [
+    { west: 179, south: -18, east: 180, north: -17 },
+  ]);
+  assert.deepEqual(answer.emptyBoxes, [
+    { west: -180, south: -18, east: -177, north: -17 },
+  ]);
+});
+
+test('an S2 day no footprint reaches is empty and asks no worker', async () => {
+  const box = { west: 10, south: 20, east: 10.5, north: 20.5 };
+  const cog = fakeCog({ bytes: null, drawn: false });
+  const answer = await createRecentImagerySource({ cog }).getThumbnail(
+    s2Candidate(box, [square(30, 30, 31, 31)]),
+    box,
+  );
+  assert.equal(dataPresent(answer), 'false');
+  assert.equal(cog.calls.length, 0);
+  assert.deepEqual(answer.presentBoxes, []);
 });

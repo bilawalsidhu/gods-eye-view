@@ -1286,3 +1286,54 @@ test('a new Imagery box resets the page but refreshes for its current box keep i
   assert.equal(range(), '1–5 of 6');
   assert.equal(f.cards()[0].dataset.key, days[0].key);
 });
+
+const S2_28 = 'S2:2026-09-20';
+
+test('a too-large box shows the narrow-the-box row and no S2 rows', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  // About 330 km: inside the 1,000 km limit, over the 200 km 10 m limit.
+  f.layer.setBox({ west: 0, south: 0, east: 3, north: 3 });
+  f.catalog.resolveLast();
+  await settle();
+  assert.equal(f.snap().tenMetre, 'too-large');
+  const rows = f.root.findAll((node) =>
+    node.classList.contains('ri-narrow-row'),
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].textContent, 'Narrow the box to 200 km for 10 m');
+  assert.equal(rows[0].getAttribute('aria-disabled'), 'true');
+  assert.ok(!f.cards().some((node) => node.dataset.key.startsWith('S2:')));
+  // The chip off, or a box within 200 km, removes it.
+  f.layer.setSources({ s2: false });
+  assert.equal(
+    f.root.findAll((node) => node.classList.contains('ri-narrow-row')).length,
+    0,
+  );
+  f.layer.setSources({ s2: true });
+  f.layer.setBox(BOX);
+  assert.equal(
+    f.root.findAll((node) => node.classList.contains('ri-narrow-row')).length,
+    0,
+  );
+});
+
+test('the S2 row reads 10 m and its cloud', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    candidate('S2', '2026-09-20', 8),
+    ...CANDIDATES_NO_VIIRS,
+  ]);
+  await settle();
+  const row = f.card(S2_28);
+  assert.match(
+    row.querySelector('.ri-card-sensor').textContent,
+    /Sentinel-2 · 10 m/,
+  );
+  assert.equal(row.querySelector('.ri-card-cloud').textContent, '8% cloud');
+  assert.match(f.snap().readout, /Sentinel-⁠2 L2A · 10 m · 8% scene cloud$/);
+});
+
+const CANDIDATES_NO_VIIRS = [candidate('S30', '2026-09-18', 12)];

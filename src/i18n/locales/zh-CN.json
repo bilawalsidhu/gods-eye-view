@@ -1038,6 +1038,7 @@
   "Daily overview for today may still be empty until the pass": "卫星过境前，今天的每日概览可能仍为空",
   "Box and images cleared": "框选及影像已清除",
   "SENTINEL-2 · 10 m": "SENTINEL-2 · 10 m",
+  "Narrow the box to 200 km for 10 m": "将框选缩小到 200 公里以获得 10 米影像",
   "Sentinel-2 L2A, 10 m, every 2–5 days": "Sentinel-2 L2A，10 m，每 2–5 天",
   "MORE DETAIL · 30 m": "更多细节 · 30 m",
   "Sentinel-2 and Landsat via HLS, 30 m, every 2–6 days": "Sentinel-2 与 Landsat，经 HLS，30 m，每 2–6 天",

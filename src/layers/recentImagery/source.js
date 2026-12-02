@@ -7,12 +7,14 @@ import {
   groupGranulesByDay,
   mergeCandidates,
   nonCrossingBoxes,
+  PRODUCTS,
   tenMetreAllowed,
   utcDay,
   validateBox,
   wvsSnapshotUrl,
 } from './model.js';
 import { createCogClient } from './cogClient.js';
+import { presenceByHalf } from './cogTiles.js';
 import { searchStac } from './stac.js';
 
 const DAY_MS = 86_400_000;
@@ -177,6 +179,27 @@ export function createRecentImagerySource({
     async getThumbnail(candidate, box, { size = 256, signal } = {}) {
       signal?.throwIfAborted();
       const halves = requestBoxes(box);
+      if (PRODUCTS[candidate?.product]?.cog) {
+        // Sentinel-2: the scenes' own previews, drawn by the COG worker. The
+        // footprints say which halves of the box have data.
+        const evidence = presenceByHalf(candidate.granules ?? [], halves);
+        if (!evidence.presentBoxes.length)
+          return withHalves(
+            new Response(null, { headers: { 'Data-Present': 'false' } }),
+            evidence,
+          );
+        const { bytes } = await cog.thumbnail(
+          { box, scenes: candidate.granules, size, kind: 'preview' },
+          signal,
+        );
+        return withHalves(
+          new Response(
+            bytes ? new Blob([bytes], { type: 'image/png' }) : null,
+            { headers: { 'Data-Present': bytes ? 'true' : 'false' } },
+          ),
+          evidence,
+        );
+      }
       const deadlineMs = halves.length > 1 ? halfDeadlineMs : 0;
       const results = await Promise.allSettled(
         halves.map((half) =>

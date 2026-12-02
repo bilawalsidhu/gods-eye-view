@@ -130,6 +130,19 @@
     border-color var(--transition-fast),
     background-color var(--transition-fast);
 }
+/* The greyed row that says why no 10 m days are listed: one line, as wide as
+   a row, never wrapping. */
+.recent-imagery-readout .ri-narrow-row {
+  margin-block: 2px;
+  padding: 6px 8px;
+  border: 1px dashed rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  opacity: 0.6;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .recent-imagery-readout .ri-card-open {
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr);

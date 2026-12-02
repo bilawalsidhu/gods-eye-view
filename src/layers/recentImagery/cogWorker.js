@@ -10,7 +10,7 @@
  */
 
 import { fromUrl } from 'geotiff';
-import { renderTile } from './cogTiles.js';
+import { previewPlacements, renderTile } from './cogTiles.js';
 
 const OPEN_LIMIT = 8;
 // geotiff reads a remote file in 64 KiB blocks and keeps them in a QuickLRU
@@ -196,18 +196,41 @@ async function encodePngCanvas(rgba, width, height) {
   return blob.arrayBuffer();
 }
 
+/** A scene preview (a small JPEG) as a decoded image. */
+async function loadPreviewImage(url, signal) {
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return createImageBitmap(await response.blob());
+}
+
+/** Placed preview images drawn on a `size` px square, as PNG bytes. */
+async function drawPreviewCanvas(placed, size) {
+  const canvas = new OffscreenCanvas(size, size);
+  const context = canvas.getContext('2d');
+  for (const { image, x, y, width, height } of placed)
+    context.drawImage(image, x, y, width, height);
+  const blob = await canvas.convertToBlob({ type: 'image/png' });
+  return blob.arrayBuffer();
+}
+
 /**
  * The worker's request handler, with reading, encoding and posting injected.
  * @param {object} [options]
  * @param {(url: string) => Promise<object>} [options.open]  URL → GeoTIFF
  * @param {(rgba: Uint8ClampedArray, width: number, height: number)
  *   => Promise<ArrayBuffer>} [options.encodePng]
+ * @param {(url: string, signal: AbortSignal) => Promise<object>}
+ *   [options.loadPreview] URL → decoded preview image
+ * @param {(placed: object[], size: number) => Promise<ArrayBuffer>}
+ *   [options.drawPreviews] placed images → PNG bytes
  * @param {(message: object, transfer?: Transferable[]) => void} options.post
  * @returns {{ handle: (message: object) => Promise<void> }}
  */
 export function createCogHandler({
   open = createCogOpener(),
   encodePng = encodePngCanvas,
+  loadPreview = loadPreviewImage,
+  drawPreviews = drawPreviewCanvas,
   post,
 }) {
   const running = new Map();
@@ -261,24 +284,62 @@ export function createCogHandler({
     return { bytes, drawn };
   }
 
+  /** The scenes' previews placed in the box's square; a failed one is skipped. */
+  async function drawThumbnail({ box, scenes, size = 256 }, signal) {
+    const placements = previewPlacements(
+      box,
+      Array.isArray(scenes) ? scenes : [],
+      size,
+    );
+    const failures = [];
+    const loaded = await Promise.all(
+      placements.map(async (placement) => {
+        try {
+          return {
+            ...placement,
+            image: await loadPreview(placement.url, signal),
+          };
+        } catch (error) {
+          if (signal.aborted) throw error;
+          failures.push(error);
+          return null;
+        }
+      }),
+    );
+    const placed = loaded.filter(Boolean);
+    if (!placed.length) {
+      if (failures.length) throw failures[0];
+      return { bytes: null, drawn: false };
+    }
+    const bytes = await drawPreviews(placed, size);
+    signal.throwIfAborted();
+    return { bytes, drawn: true };
+  }
+
   async function handle(message) {
     const { id, type } = message ?? {};
     if (type === 'cancel') {
       running.get(id)?.abort();
       return;
     }
-    if (type === 'thumbnail' || type === 'export') {
+    if (type === 'export') {
       post({ id, ok: false, error: 'not implemented' });
       return;
     }
-    if (type !== 'tile') {
+    if (type === 'thumbnail' && message.kind !== 'preview') {
+      post({ id, ok: false, error: `Unknown thumbnail kind: ${message.kind}` });
+      return;
+    }
+    if (type !== 'tile' && type !== 'thumbnail') {
       post({ id, ok: false, error: `Unknown request type: ${type}` });
       return;
     }
     const controller = new AbortController();
     running.set(id, controller);
     try {
-      const { bytes, drawn } = await drawTile(message, controller.signal);
+      const { bytes, drawn } = await (
+        type === 'tile' ? drawTile : drawThumbnail
+      )(message, controller.signal);
       post({ id, ok: true, bytes, drawn }, bytes ? [bytes] : []);
     } catch (error) {
       if (controller.signal.aborted) post({ id, ok: false, cancelled: true });
