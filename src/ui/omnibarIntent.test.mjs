@@ -255,6 +255,22 @@ test('a magnitude floor is no part of the place', () => {
   ]);
 });
 
+test('recent satellite imagery is the imagery layer; satellite imagery and Esri are the map', () => {
+  const matchImagery = (term) =>
+    ['recent imagery', 'recent satellite imagery'].includes(term)
+      ? [{ id: 'recent-imagery', score: 4, exact: true }]
+      : [];
+  const read = (text) => layersOf(parseOmnibar(text, matchImagery).steps);
+  assert.deepEqual(read('show recent satellite imagery here'), [
+    { kind: 'layer', id: 'recent-imagery', enabled: true },
+  ]);
+  assert.deepEqual(read('show recent imagery here'), [
+    { kind: 'layer', id: 'recent-imagery', enabled: true },
+  ]);
+  for (const text of ['satellite imagery', 'esri', 'esri imagery'])
+    assert.deepEqual(read(text), [{ kind: 'stack', stack: 'esri-imagery' }]);
+});
+
 test('ar and he mark every Omnibar string alike with a right-to-left mark', async () => {
   const { readFile } = await import('node:fs/promises');
   // Every message the Omnibar's code passes to t(), msg() or tn(): after a

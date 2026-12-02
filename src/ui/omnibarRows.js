@@ -212,6 +212,22 @@ export const ALIASES = Object.freeze({
   buses: ['transit'],
   'radio stations': ['radio'],
   'radio station': ['radio'],
+  imagery: ['recent-imagery'],
+  'satellite images': ['recent-imagery'],
+  sentinel: ['recent-imagery'],
+  'sentinel-2': ['recent-imagery'],
+  landsat: ['recent-imagery'],
+  hls: ['recent-imagery'],
+  // "Satellite imagery" alone is the Esri map (STACKS in omnibarIntent.js);
+  // "recent", "latest" or "new" before it asks for the pictures.
+  ...Object.fromEntries(
+    ['recent', 'latest', 'new'].flatMap((word) =>
+      ['imagery', 'satellite imagery', 'satellite images'].map((what) => [
+        `${word} ${what}`,
+        ['recent-imagery'],
+      ]),
+    ),
+  ),
 });
 
 export const escapeRegExp = (text) =>
@@ -294,14 +310,18 @@ function createLayerIndex(layers = []) {
       .trim()
       .toLowerCase();
     if (!needle) return [];
-    // Synonyms match as they are typed: "cam" already means cameras.
+    // Synonyms match as they are typed: "cam" already means cameras. A
+    // phrase only from its second word: "satellite" is Satellites, not
+    // "satellite images", and "new" is News.
     const aliased = [
       ...new Set(
         Object.entries(ALIASES)
           .filter(
             ([word]) =>
               word === needle ||
-              (needle.length >= 3 && word.startsWith(needle)),
+              (needle.length >= 3 &&
+                word.startsWith(needle) &&
+                (needle.includes(' ') || !word.includes(' '))),
           )
           .flatMap(([, ids]) => ids),
       ),

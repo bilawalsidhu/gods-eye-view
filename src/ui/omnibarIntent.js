@@ -26,7 +26,11 @@ const STACKS = [
   [/\b(osm|openstreetmap|street map)\b/, 'osm'],
   [/\bbing( aerial)?\b/, 'bing-aerial'],
   [/\b(photo ?real(istic)?|3d tiles)\b/, 'photoreal'],
-  [/\b(esri|satellite imagery)\b/, 'esri-imagery'],
+  // "Recent satellite imagery" is the Recent Imagery layer, not this map.
+  [
+    /\b(esri( imagery)?|(?<!\b(recent|latest|new) )satellite imagery)\b/,
+    'esri-imagery',
+  ],
 ];
 
 /**
@@ -863,6 +867,13 @@ export function parseOmnibar(
     ) {
       const words = subject.split(' ');
       let pair = null;
+      // "show recent satellite imagery here": a layer before a word about
+      // it is the whole layer, not "recent" beside a place.
+      const [beforeWord] = NOT_A_PLACE.test(words.at(-1))
+        ? matchLayers(words.slice(0, -1).join(' '))
+        : [];
+      if (named(beforeWord))
+        pair = { layer: beforeWord, place: words.at(-1), layerFirst: true };
       // Only a whole layer name or synonym counts here.
       for (let cut = 1; cut < words.length && !pair; cut++) {
         const head = words.slice(0, cut).join(' ');
