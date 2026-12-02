@@ -5,9 +5,11 @@
  * Shaped like a busy day in the western US: about 1000 pieces of 160 fires,
  * each piece the next growth ring of its fire cut into 47 sectors of 17
  * vertices (about 0.8 million vertices in all), its fire line along the
- * ring's outer edge. Pieces are born over the 3 days before `start` and on
- * at the same rate after it. A snapshot at `at` lists every piece born by
- * then.
+ * ring's outer edge. A ring is cut from the area around the last, as a
+ * source cuts growth: its inner edge runs through the last ring's outer
+ * points, so the layer draws only the newest ring's line as the fire's
+ * edge. Pieces are born over the 3 days before `start` and on at the same
+ * rate after it. A snapshot at `at` lists every piece born by then.
  */
 
 import { rng } from '../../src/testSupport/rng.mjs';
@@ -23,30 +25,40 @@ function offset(lon, lat, km, angle) {
 }
 
 /**
- * One growth ring of a fire, between `inner` and `outer` km from its
- * centre, as `sectors` polygons of `2 * (arc + 1) + 1` vertices each, and
- * the fire line along its outer edge.
+ * One growth ring of a fire, `grow` km out from `last` (each ray's distance
+ * from the centre, km, and its point; null for the first ring, every ray at
+ * 0.5 km), as `sectors` polygons of `2 * (arc + 1) + 1` vertices each, and
+ * the fire line along its outer edge. The ring has `sectors * arc` rays,
+ * one wobble each: its sectors share the point on each common ray. Returns
+ * the ring's own rays as the next ring's `last`.
  */
-function growthRing(next, fire, inner, outer, sectors, arc) {
+function growthRing(next, fire, last, grow, sectors, arc) {
+  const rays = sectors * arc;
+  const angles = Array.from(
+    { length: rays },
+    (_, j) => (2 * Math.PI * j) / rays,
+  );
+  const inner = last ?? {
+    km: angles.map(() => 0.5),
+    points: angles.map((angle) => offset(fire.lon, fire.lat, 0.5, angle)),
+  };
+  const wobble = () => 0.9 + 0.2 * next();
+  const km = inner.km.map((r) => r + grow * wobble());
+  const points = angles.map((angle, j) =>
+    offset(fire.lon, fire.lat, km[j], angle),
+  );
   const polygons = [];
   const outline = [];
-  const wobble = () => 0.9 + 0.2 * next();
   for (let k = 0; k < sectors; k++) {
-    const from = (2 * Math.PI * k) / sectors;
-    const to = (2 * Math.PI * (k + 1)) / sectors;
-    const outerArc = [];
-    const innerArc = [];
-    for (let i = 0; i <= arc; i++) {
-      const angle = from + ((to - from) * i) / arc;
-      outerArc.push(offset(fire.lon, fire.lat, outer * wobble(), angle));
-      innerArc.push(offset(fire.lon, fire.lat, inner, angle));
-    }
-    const ring = [...innerArc, ...outerArc.toReversed()];
+    // The last sector ends on ray 0.
+    const at = Array.from({ length: arc + 1 }, (_, i) => (k * arc + i) % rays);
+    const outer = at.map((j) => points[j]);
+    const ring = [...at.map((j) => inner.points[j]), ...outer.toReversed()];
     ring.push(ring[0]);
     polygons.push([ring]);
-    outline.push(outerArc);
+    outline.push(outer);
   }
-  return { polygons, outline };
+  return { polygons, outline, last: { km, points } };
 }
 
 /**
@@ -82,7 +94,7 @@ export function perimeterPeak({
   }
   const total = Math.round(pieceCount * (1 + afterHours / spanHours));
   const pieces = [];
-  // Each fire's area so far, km from its centre: a piece is its next ring.
+  // Each fire's outer rays so far: a piece is its next ring.
   const reach = new Map();
   for (let i = 0; i < total; i++) {
     const fire = fires[Math.floor(next() * fires.length)];
@@ -91,17 +103,15 @@ export function perimeterPeak({
         spanHours * HOUR_MS +
         ((i + next()) / pieceCount) * spanHours * HOUR_MS,
     );
-    const inner = reach.get(fire.id) ?? 0.5;
-    const outer = inner + 0.5 + 1.5 * next();
-    reach.set(fire.id, outer);
-    const { polygons, outline } = growthRing(
+    const { polygons, outline, last } = growthRing(
       next,
       fire.anchor,
-      inner,
-      outer,
+      reach.get(fire.id) ?? null,
+      0.5 + 1.5 * next(),
       sectorsPerPiece,
       arcVertices,
     );
+    reach.set(fire.id, last);
     pieces.push({
       id: `${fire.id}|${born}`,
       fireId: fire.id,
