@@ -84,6 +84,7 @@ test('offered only on an outlined site with Recent Imagery available', (t) => {
     'military-installations',
     'local-datacenters',
     'local-dams',
+    'drone-airspace',
   ])
     assert.equal(
       offersImageryHere({ layerId, outline: SITE }, layer, row),
@@ -95,7 +96,7 @@ test('offered only on an outlined site with Recent Imagery available', (t) => {
     false,
   );
   assert.equal(
-    offersImageryHere({ layerId: 'drone-airspace', outline: SITE }, layer, row),
+    offersImageryHere({ layerId: 'gnss-integrity', outline: SITE }, layer, row),
     false,
     'not a site layer',
   );
