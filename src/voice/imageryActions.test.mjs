@@ -37,6 +37,7 @@ function fakeLayer({
   candidates = CANDIDATES,
   refuse = null,
   error = null,
+  tenMetre = 'ok',
 } = {}) {
   let snapshot = {
     searching: false,
@@ -58,7 +59,7 @@ function fakeLayer({
     for (const l of listeners) l(snapshot);
   };
   const search = (box) => {
-    set({ box, searching: true, candidates: [] });
+    set({ box, searching: true, candidates: [], tenMetre });
     searchTimer = setTimeout(
       () => set({ searching: false, candidates, error }),
       5,
@@ -327,6 +328,28 @@ test('every named source sets all three chips; no source keeps the chips that ar
   await findImagery(deps(layer).value, {});
   assert.ok(!layer.calls.some(([name]) => name === 'setSources'));
   assert.deepEqual(layer.getSnapshot().sources, { hls: false, viirs: true });
+});
+
+test('source s2 over an area wider than 200 km says so and puts the chips back', async () => {
+  const layer = fakeLayer({ tenMetre: 'too-large' });
+  const result = await findImagery(deps(layer).value, { source: 's2' });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'TEN_METRE_TOO_LARGE');
+  assert.equal(
+    result.error,
+    '10 m imagery needs an area up to 200 km across. Zoom in or pick a smaller area.',
+  );
+  const snap = layer.getSnapshot();
+  assert.deepEqual(snap.sources, { hls: false, viirs: true });
+  assert.equal(snap.mode, 'basemap');
+  assert.ok(!layer.calls.some(([name]) => name === 'setAssignment'));
+});
+
+test('another source over an area wider than 200 km searches as usual', async () => {
+  const layer = fakeLayer({ tenMetre: 'too-large' });
+  const result = await findImagery(deps(layer).value, { source: 'hls' });
+  assert.equal(result.ok, true);
+  assert.equal(result.shown.date, '2026-09-18');
 });
 
 test('a box the layer refuses is refused with its reason, and the layer is turned on first', async () => {

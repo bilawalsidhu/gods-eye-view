@@ -293,14 +293,27 @@ export async function findImagery(
       : box
         ? layer.setBox(box)
         : layer.useCurrentView(viewer);
+    const restorePanel = () => {
+      if (before?.sources) layer.setSources(before.sources);
+      if (before?.mode) layer.setMode?.(before.mode);
+    };
     if (!accepted) {
       const reason =
         layer.getSnapshot().boxError || 'That area cannot be searched.';
-      if (before?.sources) layer.setSources(before.sources);
-      if (before?.mode) layer.setMode?.(before.mode);
+      restorePanel();
       return fail('BOX_REFUSED', `${reason}. Zoom in or pick a smaller area.`, {
         ...(areaName ? { area: areaName } : {}),
       });
+    }
+    // Sentinel-2 alone finds nothing over an area too large for 10 m: the
+    // operator's chips come back and the answer says why.
+    if (args.source === 's2' && layer.getSnapshot().tenMetre === 'too-large') {
+      restorePanel();
+      return fail(
+        'TEN_METRE_TOO_LARGE',
+        '10 m imagery needs an area up to 200 km across. Zoom in or pick a smaller area.',
+        { ...(areaName ? { area: areaName } : {}) },
+      );
     }
 
     // This request owns the panel state it just set. The operator can take
