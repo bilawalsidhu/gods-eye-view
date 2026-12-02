@@ -1,4 +1,3 @@
-import { applicationServices } from './services/application.js';
 /**
  * @module hud
  * @description Intelligence HUD Overlay — NRO/NGA Satellite Aesthetic.
@@ -18,17 +17,15 @@ import { applicationServices } from './services/application.js';
  *
  * Color theming is driven by the active shader mode via CSS custom properties.
  */
+import { applicationServices } from './services/application.js';
 
 import { toDegrees, toRadians } from './geo/index.js';
 import { findCamera } from './render/rendererOf.js';
 import { greatCircleKm } from './geoDistance.js';
+import { observerSolarElevation } from './data/satellitePass.js';
 import { forward as toMGRS } from 'mgrs';
 import { CITY_POIS } from './cityPois.js';
 import { worldClock, worldTimeFor } from './time/worldClock.js';
-
-// The HUD stamps its readouts with the world time; its sun is the sky's.
-const hudTime = worldTimeFor('hud');
-const skyTime = worldTimeFor('sky');
 import { composeLocalityTag } from './hudLocality.js';
 import {
   hudAltitude,
@@ -73,6 +70,10 @@ import { localizeLayerName } from './ui/layerPanel.js';
 import { isEmbeddedInline } from './app/embed.js';
 import { openingPlaying } from './app/openingIntro.js';
 import { subscribeSelectedVessel } from './hudReadouts.js';
+
+// The HUD stamps its readouts with the world time; its sun is the sky's.
+const hudTime = worldTimeFor('hud');
+const skyTime = worldTimeFor('sky');
 
 /** Color palettes keyed by shader mode; applied as CSS custom properties. */
 const HUD_COLORS = {
@@ -228,17 +229,6 @@ const NEARBY_POINTS = Object.values(CITY_POIS).flatMap((city) =>
 );
 
 /**
- * Full-screen intelligence HUD overlay rendered on top of the map canvas.
- *
- * Displays MGRS/lat-lon, altitude and off-nadir readouts from the live
- * camera, UTC clocks, an approximate sun elevation, the selected vessel and a
- * semantic summary line built from the view and its data feeds, alongside
- * styling that is not sensor metadata: the classification banner, generated
- * mission, sensor and orbit identifiers, the fixed sensor strip, the REC blink
- * and the altitude-scaled GSD/NIIRS figures. Readouts update on independent
- * fixed cadences.
- */
-/**
  * Format a replay clock delta against wall time for the top-right badge.
  * @param {number} deltaMs - `worldClock.now - Date.now()` in milliseconds.
  * @returns {string} e.g. `'HIST −02:14'`, `'HIST −3d 04h'`, `'SIM +00:30'`.
@@ -283,6 +273,10 @@ function normalizeHudIdentity(identity) {
   };
 }
 
+/** The summary caret's blink: shown, then hidden, in a 1.1 s cycle. */
+const CARET_SHOWN_MS = 605;
+const CARET_HIDDEN_MS = 495;
+
 /**
  * The view's attributes on #intel-hud itself: shown or not, layout variant,
  * visual style, live/replay/recording state, identity accent, and style colors.
@@ -303,6 +297,7 @@ function pickFrame(view) {
   return Object.fromEntries(HUD_FRAME_KEYS.map((key) => [key, view[key]]));
 }
 
+/** Full-screen HUD overlay over the map canvas; see the module header. */
 export class IntelHUD {
   /**
    * @param {object} viewer - The scene the HUD sits over.
@@ -361,6 +356,7 @@ export class IntelHUD {
     this._recBlinkState = true;
     this._updateInterval = null;
     this._recBlinkInterval = null;
+    this._caretTimeout = null;
     this._timestampInterval = null;
     this._summaryInterval = null;
     this._summaryTypingInterval = null;
@@ -618,6 +614,18 @@ export class IntelHUD {
       this._present({ recShown: this._recBlinkState });
     }, 800);
 
+    // Summary caret blink — a 1.1 s cycle, shown for its first 55%. A timer,
+    // not a CSS animation: an infinite animation keeps the page drawing every
+    // frame, which slows the scene on a software renderer.
+    const blinkCaret = (shown) => {
+      this._present({ caret: shown ? 'on' : 'off' });
+      this._caretTimeout = setTimeout(
+        () => blinkCaret(!shown),
+        shown ? CARET_SHOWN_MS : CARET_HIDDEN_MS,
+      );
+    };
+    blinkCaret(true);
+
     // Camera-derived data — 4 updates/second (250ms). Skipped in a hidden
     // page, except an inline panel, whose host may report it hidden while it
     // is on screen (see keepPanelRendering in app/panelRendering.js).
@@ -637,10 +645,12 @@ export class IntelHUD {
   _stopTimers() {
     clearInterval(this._timestampInterval);
     clearInterval(this._recBlinkInterval);
+    clearTimeout(this._caretTimeout);
     clearInterval(this._updateInterval);
     clearInterval(this._summaryInterval);
     this._timestampInterval = null;
     this._recBlinkInterval = null;
+    this._caretTimeout = null;
     this._updateInterval = null;
     this._summaryInterval = null;
   }
@@ -748,8 +758,9 @@ export class IntelHUD {
     const geoidN = this._geoidUndulationM(latDeg, lonDeg);
     const altMslM = ellipsoidalToMslDisplayM(altM, geoidN);
     const sunEl = this._estimateSunElevation(latDeg, lonDeg);
+    const sunTag = (Number(sunEl.toFixed(1)) + 0).toFixed(1);
     // i18n-ignore: sensor codes
-    readouts.alt = `ALT: ${Math.round(altMslM)}m   SUN: ${(Number(sunEl.toFixed(1)) + 0).toFixed(1)}° EL`;
+    readouts.alt = `ALT: ${Math.round(altMslM)}m   SUN: ${sunTag}° EL`;
 
     // Collection timestamp
     const now = new Date(hudTime());
@@ -848,39 +859,15 @@ export class IntelHUD {
   }
 
   /**
-   * Estimate current solar elevation angle above the horizon.
-   *
-   * Uses a simplified astronomical model: solar declination is approximated
-   * from the day of year, and elevation is derived from the standard
-   * sin(elevation) formula involving latitude, declination, and hour angle.
-   *
+   * Sun elevation above the observer's horizon in degrees (negative below),
+   * at sky time.
    * @param {number} lat - Observer latitude in decimal degrees.
    * @param {number} lon - Observer longitude in decimal degrees.
-   * @returns {number} Estimated sun elevation in degrees (negative = below horizon).
+   * @returns {number} Estimated sun elevation in degrees (negative = below
+   *   horizon).
    */
   _estimateSunElevation(lat, lon) {
-    const now = new Date(skyTime());
-    // Approximate local solar time by shifting UTC hours by longitude offset
-    const hours = now.getUTCHours() + now.getUTCMinutes() / 60 + lon / 15;
-    const solarNoon = 12;
-    const hourAngle = (hours - solarNoon) * 15;
-    // Solar declination approximation (~23.45 deg amplitude sinusoidal over the year)
-    const declination =
-      23.45 *
-      Math.sin(
-        toRadians(
-          (360 / 365) * (now.getUTCDate() + 30 * now.getUTCMonth() - 81),
-        ),
-      );
-    const latRad = toRadians(lat);
-    const decRad = toRadians(declination);
-    const haRad = toRadians(hourAngle);
-    // Standard formula: sin(el) = sin(lat)*sin(dec) + cos(lat)*cos(dec)*cos(ha)
-    const sinEl =
-      Math.sin(latRad) * Math.sin(decRad) +
-      Math.cos(latRad) * Math.cos(decRad) * Math.cos(haRad);
-    // Clamp to [-1,1] to guard against floating-point drift before asin
-    return toDegrees(Math.asin(Math.max(-1, Math.min(1, sinEl))));
+    return observerSolarElevation(lat, lon, skyTime());
   }
 
   /**
@@ -940,19 +927,6 @@ export class IntelHUD {
   }
 
   /**
-   * Compute the great-circle distance between two geographic points
-   * using the Haversine formula.
-   * @param {number} lat1 - Start latitude (decimal degrees).
-   * @param {number} lon1 - Start longitude (decimal degrees).
-   * @param {number} lat2 - End latitude (decimal degrees).
-   * @param {number} lon2 - End longitude (decimal degrees).
-   * @returns {number} Distance in kilometers.
-   */
-  _haversineKm(lat1, lon1, lat2, lon2) {
-    return greatCircleKm({ lat: lat1, lon: lon1 }, { lat: lat2, lon: lon2 });
-  }
-
-  /**
    * Find the closest known POI to the given coordinates.
    * @param {number} latDeg - Latitude in decimal degrees.
    * @param {number} lonDeg - Longitude in decimal degrees.
@@ -962,7 +936,7 @@ export class IntelHUD {
   _nearestKnownPoint(latDeg, lonDeg) {
     let best = null;
     for (const point of NEARBY_POINTS) {
-      const distKm = this._haversineKm(latDeg, lonDeg, point.lat, point.lon);
+      const distKm = greatCircleKm({ lat: latDeg, lon: lonDeg }, point);
       if (!best || distKm < best.distKm) {
         best = { ...point, distKm };
       }

@@ -9,6 +9,7 @@ import {
 import { t } from '../i18n/index.js';
 import {
   isGlobeViewRefusal,
+  MAX_TOOL_ROUNDS,
   responseInstructionForToolResult,
 } from './realtimeProtocol.js';
 
@@ -210,7 +211,7 @@ export function createTextChat({
       emit({ type: 'transcript', role: 'user', text, final: true });
       if (!current()) return;
       state('executing');
-      for (let round = 0; round < 8; round++) {
+      for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
         if (!current()) return;
         let body = encode();
         if (byteSize(body) > REQUEST_BYTES) {
@@ -366,7 +367,12 @@ export function createTextChat({
                 owner.signal.addEventListener('abort', cancel, { once: true });
                 try {
                   const playing = await waitForSignal(
-                    Promise.resolve(radioLayer?.playForVoice?.({ attemptId })),
+                    Promise.resolve(
+                      radioLayer?.playForVoice?.({
+                        attemptId,
+                        resumeStationId: result.resumeStationId,
+                      }),
+                    ),
                     owner.signal,
                   );
                   if (!current()) return;

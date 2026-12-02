@@ -7,7 +7,7 @@
  */
 
 /** Below this normalized heat nothing is painted: empty land stays empty. */
-export const HEAT_FLOOR = 0.03;
+const HEAT_FLOOR = 0.03;
 
 /**
  * No stop is more opaque than this: the map, its coastlines and the layers

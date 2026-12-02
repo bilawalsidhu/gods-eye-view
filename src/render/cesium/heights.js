@@ -28,6 +28,21 @@ import * as Cesium from 'cesium';
  * @property {object[]} [exclude] Primitives and entities to see through.
  */
 
+/**
+ * Hand the frame state back to the view's camera after a ray pick
+ * (`sampleHeight`, `clampToHeight`, `pickFromRay`). Cesium draws those from
+ * a camera of its own and leaves it as the frame state's; the next frame's
+ * tilesets set their distance-based detail from the frame state before it is
+ * the view's again, so 3D tiles pick other tiles for that one frame: a
+ * flicker after every pick under a still view.
+ * @param {object} scene
+ */
+export function restoreFrameCamera(scene) {
+  const frameState = scene.frameState;
+  if (frameState && scene.camera && frameState.camera !== scene.camera)
+    frameState.camera = scene.camera;
+}
+
 /** @type {WeakMap<object, HeightService>} scene -> service */
 const services = new WeakMap();
 
@@ -112,6 +127,8 @@ function createHeights(scene) {
         return metres(scene.sampleHeight?.(carto, exclude));
       } catch {
         return null;
+      } finally {
+        if (against !== 'terrain') restoreFrameCamera(scene);
       }
     },
 
@@ -121,6 +138,8 @@ function createHeights(scene) {
         return scene.clampToHeight?.(position, exclude) ?? null;
       } catch {
         return null;
+      } finally {
+        restoreFrameCamera(scene);
       }
     },
 

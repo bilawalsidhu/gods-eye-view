@@ -9,6 +9,8 @@ import { fromDegrees, toCartographicRadians } from '../../geo/ellipsoid.js';
 import { surfaceDistance } from '../../geo/geodesic.js';
 import { toDegrees, toRadians } from '../../geo/vector.js';
 import { cameraOf } from '../../render/rendererOf.js';
+import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { approximateSurfaceDistanceM } from './model.js';
 
 export function createControls({
   state: layerState,
@@ -17,6 +19,25 @@ export function createControls({
   source,
   overlayHost,
 }) {
+  async function searchNearbyFromRow() {
+    if (
+      layerState.nearbySearchBusy ||
+      !layerState.enabled ||
+      layerState.contextAnchor
+    )
+      return;
+    layerState.nearbySearchBusy = true;
+    layerState.panel?.invalidate();
+    try {
+      await methods.searchNearby();
+    } catch (error) {
+      console.warn('[Installations] nearby search failed:', error);
+    } finally {
+      layerState.nearbySearchBusy = false;
+      layerState.panel?.invalidate();
+    }
+  }
+
   const methods = {
     id: LAYER_ID,
 
@@ -28,16 +49,37 @@ export function createControls({
 
     updateInterval: 0,
 
-    statsRefreshInterval: 1000,
-
     visitNamedMarkers(visitor) {
       parts.namedMarkers.visit(visitor);
     },
 
     /** Request a one-shot Google Maps Places search around the current map view. */
     searchNearby() {
-      layerState.googleSearchRequested = true;
-      return parts.ingestion.loadInstallations();
+      if (!layerState.enabled || layerState.contextAnchor) return;
+      return parts.ingestion.loadInstallations({ searchPlaces: true });
+    },
+
+    /**
+     * The Data Layers row offers the one-shot nearby search while the layer
+     * is on. One search runs at a time; the row repaints when it settles.
+     */
+    getRowControls() {
+      if (!layerState.enabled) return null;
+      return {
+        chips: [
+          {
+            id: 'search-nearby',
+            label: t('Search nearby sites'),
+            title: t('Search for mapped sites around the current view'),
+            icon: 'travel_explore',
+            action: true,
+            disabled: Boolean(
+              layerState.nearbySearchBusy || layerState.contextAnchor,
+            ),
+            onClick: () => void searchNearbyFromRow(),
+          },
+        ],
+      };
     },
 
     /**
@@ -77,12 +119,13 @@ export function createControls({
       if (!next) {
         if (!previous) return false;
         layerState.contextAnchor = null;
+        layerState.panel?.invalidate();
         parts.viewport.scheduleLoad();
         return true;
       }
       if (
         previous &&
-        parts.model.approximateSurfaceDistanceM(
+        approximateSurfaceDistanceM(
           toRadians(previous.latitude),
           toRadians(previous.longitude),
           next.latitude,
@@ -91,6 +134,7 @@ export function createControls({
       )
         return false;
       layerState.contextAnchor = next;
+      if (!previous) layerState.panel?.invalidate();
       parts.viewport.scheduleLoad();
       return true;
     },
@@ -107,7 +151,7 @@ export function createControls({
       for (const record of layerState.records) {
         if (record.kind !== 'installation') continue;
         if (
-          parts.model.approximateSurfaceDistanceM(
+          approximateSurfaceDistanceM(
             centerCartographic.lat,
             centerCartographic.lon,
             record.latitude,
@@ -135,7 +179,7 @@ export function createControls({
       nearby.sort((a, b) => a.distanceM - b.distanceM);
       return nearby.slice(
         0,
-        Number.isFinite(maxCount) ? Math.max(1, Math.floor(maxCount)) : 50,
+        analystRecordLimit(maxCount, { fallback: 50, min: 1 }),
       );
     },
 

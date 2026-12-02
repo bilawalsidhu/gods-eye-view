@@ -11,6 +11,8 @@
  * drawing and third-party renderers agree to the pixel.
  */
 
+import { smoothstep } from '../geo/vector.js';
+
 /** Smoothing band (CSS px) of the finite-support quadratic smooth-max. */
 export const ICON_SMOOTH_MAX_K_PX = 8;
 
@@ -51,13 +53,6 @@ const WALL_EPOCH_MS = Date.now();
 /** Wall-clock seconds since the shared wall epoch. */
 export function wallClockSeconds(nowMs = Date.now()) {
   return (nowMs - WALL_EPOCH_MS) / 1000;
-}
-
-/** Hermite smoothstep clamped to [0, 1]. */
-function smoothstep(edge0, edge1, x) {
-  if (!(edge1 > edge0)) return x >= edge1 ? 1 : 0;
-  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
 }
 
 /**

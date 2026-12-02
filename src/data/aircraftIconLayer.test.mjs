@@ -8,11 +8,31 @@ import {
   placedPlanSpread,
 } from './aircraftIconLayer.js';
 import { COAST_FLOOR_LIFT_M, recoveryMs } from './motionModel.js';
-import { fromDegrees, toCartographicRadians } from '../geo/ellipsoid.js';
+import {
+  fromDegrees,
+  toCartographicRadians,
+  toLonLatH,
+} from '../geo/ellipsoid.js';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
 import { createDisplayDelay } from './displayDelay.js';
 import { aircraftIcon, FLEET_ICON_PX } from './aircraftIcons.js';
 import { ROTOR_STILL_FRAME } from './rotorFrames.js';
+
+/** A display delay that never changes (ms). */
+const fixedDelay = (ms) => ({ currentMs: ms, step: () => ms });
+
+/** A placement drawing each contact at `at(id, wallMs)` (ECEF, or null)
+ *  with course 90° at `speedMps`. */
+function placementAt(at, speedMps) {
+  return {
+    place(id, wallMs) {
+      const p = at(id, wallMs);
+      if (!p) return null;
+      const { lon, lat, height } = toLonLatH(p);
+      return { lon, lat, altitudeM: height, courseDeg: 90, speedMps };
+    },
+  };
+}
 
 const WORLD_MS = Date.UTC(2026, 10, 1, 12, 0);
 
@@ -30,7 +50,7 @@ test('following the world clock, contacts draw at the world’s time on the scen
     services: { focus: { focusPassIsNeeded: () => false } },
     parts: {},
     layerId: 'flights',
-    renderDelaySec: 30,
+    displayDelay: fixedDelay(30_000),
     followsClock: () => following,
     courseMaxDps: 3,
     cockpitContactSizePx: 8,
@@ -149,7 +169,7 @@ test('a coasting icon is kept above rising ground, as the CPU coast is', () => {
       },
     },
     layerId: 'flights',
-    renderDelaySec: 30,
+    displayDelay: fixedDelay(30_000),
     followsClock: () => true,
     courseMaxDps: 3,
     cockpitContactSizePx: 8,
@@ -251,6 +271,7 @@ test('only airborne helicopters in view turn their rotor, written when the frame
       },
     },
     layerId: 'flights',
+    displayDelay: fixedDelay(0),
     courseMaxDps: 3,
     cockpitContactSizePx: 8,
   });
@@ -333,6 +354,7 @@ function rotorFixture(records, positions, tracking = {}) {
       tracking,
     },
     layerId: 'flights',
+    displayDelay: fixedDelay(0),
     courseMaxDps: 3,
     cockpitContactSizePx: 8,
   });
@@ -438,17 +460,17 @@ test('back at live, a placed contact eases from where it is drawn over a recover
     };
     const icons = createAircraftIcons({
       state,
-      services: { focus: { focusPassIsNeeded: () => false } },
+      services: {
+        focus: { focusPassIsNeeded: () => false },
+        placement: placementAt((_id, wallMs) => placedAt(wallMs), SPEED),
+      },
       parts: {
         motion: { _displayTimeAt: (ms) => ms, _fixEpochMs: (f) => f.epochMs },
       },
       layerId: 'flights',
+      displayDelay: fixedDelay(0),
       courseMaxDps: 3,
       cockpitContactSizePx: 8,
-      placeAt: (_id, wallMs, _info, _history, out) => {
-        Object.assign(out, placedAt(wallMs));
-        return { courseDeg: 90, speedMps: SPEED };
-      },
     });
     state._icons.put(
       {
@@ -504,7 +526,7 @@ test('back at live, a placed contact eases from where it is drawn over a recover
 });
 
 /** A layer whose placement has every contact flying east from `at(id)`. */
-function placedFleet(ids, at, { displayDelay } = {}) {
+function placedFleet(ids, at, { displayDelay = fixedDelay(0) } = {}) {
   const state = {
     now: () => Date.now(),
     _icons: createContactIcons(),
@@ -513,20 +535,17 @@ function placedFleet(ids, at, { displayDelay } = {}) {
   };
   const icons = createAircraftIcons({
     state,
-    services: { focus: { focusPassIsNeeded: () => false } },
+    services: {
+      focus: { focusPassIsNeeded: () => false },
+      placement: placementAt(at, 200),
+    },
     parts: {
       motion: { _displayTimeAt: (ms) => ms, _fixEpochMs: (f) => f.epochMs },
     },
     layerId: 'flights',
+    displayDelay,
     courseMaxDps: 3,
     cockpitContactSizePx: 8,
-    ...(displayDelay ? { displayDelay } : {}),
-    placeAt: (id, wallMs, _info, _history, out) => {
-      const placed = at(id, wallMs);
-      if (!placed) return null;
-      Object.assign(out, placed);
-      return { courseDeg: 90, speedMps: 200 };
-    },
   });
   for (const id of ids)
     state._icons.put(
@@ -841,6 +860,7 @@ function viewsFixture(
       },
     },
     layerId: 'flights',
+    displayDelay: fixedDelay(0),
     courseMaxDps: 3,
     cockpitContactSizePx: 8,
     resolveAsset,
@@ -902,7 +922,7 @@ test('without view sheets the icons are the flat glyphs with their near image, a
   assert.equal(p1.rotationMode, 'course');
 });
 
-test('with view sheets, the TR-3B, airport vehicles and ground stations stay flat', (t) => {
+test('with view sheets, the TR-3B and ground stations stay flat and an airport vehicle draws its view', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
   const records = new Map([
     ['x1', { klass: 'airliner' }],
@@ -918,10 +938,10 @@ test('with view sheets, the TR-3B, airport vehicles and ground stations stay fla
     aircraftIcon('tr3b', FLEET_ICON_PX),
   );
   assert.ok(state._icons.item('x1').imageLod);
-  assert.equal(
-    state._icons.item('v1').image,
-    aircraftIcon('vehicle', FLEET_ICON_PX),
-  );
+  const { aircraftViewRef } = await import('./aircraftViews.js');
+  const vehicle = state._icons.item('v1');
+  assert.equal(vehicle.image, aircraftViewRef('vehicle'));
+  assert.equal(vehicle.rotationMode, 'course');
   const mast = state._icons.item('s1');
   assert.equal(mast.image, aircraftIcon('station', FLEET_ICON_PX));
   assert.equal(mast.rotationMode, 'screen');
@@ -1024,6 +1044,7 @@ test('with iconTrueSize, icons carry class-proportional curves, exact trueSizeM,
     layerId: 'flights',
     courseMaxDps: 3,
     cockpitContactSizePx: 8,
+    displayDelay: fixedDelay(0),
   });
   icons._createIcons(viewer);
   const here = fromDegrees(0, 30, 300);
@@ -1054,4 +1075,50 @@ test('with iconTrueSize, icons carry class-proportional curves, exact trueSizeM,
   assert.equal(veh.tintToModel, true, 'vehicle orange blends to PBR white');
   assert.equal(emg.tintToModel, false, 'emergency stays red');
   icons._disposeIcons();
+});
+
+test('a contact whose position is in doubt is drawn with the stale fade', () => {
+  const records = new Map([
+    ['ok', { klass: 'airliner', onGround: true }],
+    ['doubt', { klass: 'airliner', onGround: true, positionUnconfirmed: true }],
+  ]);
+  const state = {
+    now: () => Date.now(),
+    _icons: createContactIcons(),
+    _positionHistory: new Map(),
+    _cockpitNearContacts: new Set(),
+    records: { data: records, missingPolls: new Map() },
+  };
+  const icons = createAircraftIcons({
+    state,
+    services: { focus: { focusPassIsNeeded: () => false } },
+    parts: {
+      rendering: {
+        _iconKind: (_id, klass) => klass,
+        _fleetBillboardColor: () => [1, 1, 1, 1],
+        _fleetBillboardScale: () => 1,
+      },
+    },
+    layerId: 'flights',
+    staleAlpha: 0.45,
+    courseMaxDps: 3,
+    cockpitContactSizePx: 8,
+  });
+  for (const id of records.keys()) {
+    state._icons.put(
+      {
+        id,
+        pos: fromDegrees(0, 30, 300),
+        motion: { kind: 'hold', courseDeg: 0 },
+        size: [20, 20],
+      },
+      { expiresAt: Infinity },
+    );
+    icons._applyIconPresentation(id);
+  }
+  assert.equal(state._icons.item('ok').alpha, 1);
+  assert.equal(state._icons.item('doubt').alpha, 0.45);
+  records.get('doubt').positionUnconfirmed = false;
+  icons._applyIconPresentation('doubt');
+  assert.equal(state._icons.item('doubt').alpha, 1);
 });

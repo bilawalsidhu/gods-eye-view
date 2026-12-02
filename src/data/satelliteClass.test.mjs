@@ -2,19 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   SATELLITE_CLASSES,
-  SATELLITE_CLASS_ORDER,
   satelliteClassColor,
   satelliteClassLabel,
   satelliteClassOf,
   satelliteClassText,
 } from './satelliteClass.js';
-import satellitesLayer, {
+import satellitesLayer from './satellites.js';
+import { CATALOG_GROUPS } from '../layers/satellites/policy.js';
+import { SATELLITE_CLASS_DISPLAY } from '../layers/satellites/classes.js';
+
+const {
   _catalogGroupForTest,
   _clearDenseCatalogStateForTest,
   _setDenseCatalogStateForTest,
-} from './satellites.js';
-import { CATALOG_GROUPS } from '../layers/satellites/policy.js';
-import { SATELLITE_CLASS_DISPLAY } from '../layers/satellites/classes.js';
+} = satellitesLayer.testing;
 
 /**
  * A real, parseable TLE under an arbitrary 5-digit catalog number, so the dense
@@ -56,7 +57,6 @@ test('every ingested CelesTrak group resolves to a real class', () => {
   for (const group of INGESTED_GROUPS) {
     const { klass } = satelliteClassOf(group);
     assert.ok(SATELLITE_CLASSES[klass], `${group} maps to an unknown class ${klass}`);
-    assert.ok(SATELLITE_CLASS_ORDER.includes(klass), `${klass} is missing from the legend order`);
   }
 });
 
@@ -99,7 +99,7 @@ test('an unknown group falls back to the neutral bucket instead of vanishing', (
 });
 
 test('class colors are distinct, valid, and never borrow the military amber', () => {
-  const colors = SATELLITE_CLASS_ORDER.map((k) => SATELLITE_CLASSES[k].color);
+  const colors = Object.keys(SATELLITE_CLASSES).map((k) => SATELLITE_CLASSES[k].color);
   assert.equal(new Set(colors).size, colors.length, 'two classes share a color');
   for (const color of colors) {
     assert.match(color, /^#[0-9a-f]{6}$/, `${color} is not a 6-digit hex`);
@@ -126,7 +126,7 @@ test('class colors are distinct, valid, and never borrow the military amber', ()
     if (max === 0) return 0;
     return (max - min) / max;
   };
-  for (const klass of SATELLITE_CLASS_ORDER) {
+  for (const klass of Object.keys(SATELLITE_CLASSES)) {
     const color = SATELLITE_CLASSES[klass].color;
     const amberish = hueOf(color) >= 35 && hueOf(color) <= 50 && saturationOf(color) > 0.45;
     assert.equal(amberish, false, `${klass} (${color}) sits in the military amber band`);
@@ -213,7 +213,7 @@ test('STARLINK reports loading, then ACTIVE only once the points exist', async (
   }
 });
 
-test('a failed STARLINK load reverts the mode rather than leaving an active chip', async () => {
+test('a failed STARLINK load leaves the chip off, with a warning and a retry', async () => {
   const originalFetch = globalThis.fetch;
   const warn = console.warn;
   console.warn = () => {};
@@ -226,9 +226,15 @@ test('a failed STARLINK load reverts the mode rather than leaving an active chip
     const settled = await settleChip();
 
     assert.equal(settled.active, false, 'a 502 must never present as a live dense catalog');
-    assert.equal(settled.state, 'error');
-    assert.equal(settled.label, 'STARLINK ✕');
-    assert.match(settled.title, /502/, 'the chip explains why');
+    // The layer is off again, so the chip reads off, not on-and-broken; a
+    // small mark and its tooltip say the last try failed and why.
+    assert.equal(settled.state, 'idle', 'the normal off look, not the error state');
+    assert.equal(settled.label, 'STARLINK ⚠', 'a warning mark on the off chip');
+    assert.match(
+      settled.title,
+      /^Starlink didn't load: .*502.*\. Click to try again$/,
+      'the chip explains why and what a click does',
+    );
     assert.equal(satellitesLayer.getParams().catalog, 'core', 'the mode reverts to reality');
     assert.deepEqual(settled.params, { catalog: 'dense' }, 'clicking retries');
     assert.equal(settled.swatch, undefined, 'no STARLINK swatch when nothing loaded');
@@ -241,6 +247,7 @@ test('a failed STARLINK load reverts the mode rather than leaving an active chip
     const recovered = await settleChip();
     assert.equal(recovered.state, 'active');
     assert.equal(recovered.active, true);
+    assert.equal(recovered.label, 'STARLINK', 'the warning mark is gone');
     assert.doesNotMatch(recovered.title, /502/, 'the stale failure reason is gone');
   } finally {
     console.warn = warn;
@@ -268,7 +275,8 @@ test('a 200 that yields no usable satellites is a failure, not a live catalog', 
       satellitesLayer.setParams({ catalog: 'dense' });
       const chip = await settleChip();
       assert.equal(chip.active, false, `${name}: never active with zero dense points`);
-      assert.equal(chip.state, 'error', `${name}: reported as a failure`);
+      assert.equal(chip.state, 'idle', `${name}: off, not on-and-broken`);
+      assert.equal(chip.label, 'STARLINK ⚠', `${name}: reported as a failure`);
       assert.equal(satellitesLayer.getParams().catalog, 'core', `${name}: mode reverted`);
       assert.match(chip.title, /no satellites/, `${name}: says why`);
       _clearDenseCatalogStateForTest();
@@ -291,7 +299,7 @@ test('a 200 that yields no usable satellites is a failure, not a live catalog', 
 test('an explicit return to core clears a failure the user never caused', async () => {
   // Space Missions forces dense; if that load fails it reverts the param to
   // core itself. The mission's restore of an already-core snapshot then changes
-  // nothing — and used to leave DENSE ✕ latched on the user's row.
+  // nothing — and used to leave a failure latched on the user's row.
   const originalFetch = globalThis.fetch;
   const warn = console.warn;
   console.warn = () => {};
@@ -299,14 +307,14 @@ test('an explicit return to core clears a failure the user never caused', async 
     globalThis.fetch = async () => ({ ok: false, status: 502 });
     _setDenseCatalogStateForTest({});
     satellitesLayer.setParams({ catalog: 'dense' });
-    assert.equal((await settleChip()).state, 'error');
+    assert.equal((await settleChip()).label, 'STARLINK ⚠');
     assert.equal(satellitesLayer.getParams().catalog, 'core', 'the failure already reverted it');
 
     // A no-op restore of the pre-mission snapshot.
     satellitesLayer.setParams({ catalog: 'core', showPoints: true, showOrbits: true });
     const restored = starlinkChip();
-    assert.equal(restored.state, 'idle', 'the error does not survive the restore');
-    assert.equal(restored.label, 'STARLINK');
+    assert.equal(restored.state, 'idle');
+    assert.equal(restored.label, 'STARLINK', 'the warning does not survive the restore');
     assert.doesNotMatch(restored.title, /502/);
   } finally {
     console.warn = warn;

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as Cesium from 'cesium';
-import { MAP_STACKS } from '../mapStackController.js';
+import { MAP_STACKS } from '../maps/catalog.js';
+import { CABLE_LANDING_REVEALS_PER_FRAME } from '../layers/submarineCables/policy.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import {
@@ -16,7 +17,6 @@ import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
 import { fakeSceneFrame } from '../testSupport/fakeCesiumScene.mjs';
 import {
-  CABLE_LABEL_DEPTH_DECISION,
   CABLE_OVERLAY_COLLISION_CAPACITY,
   CABLE_OVERLAY_SOURCE_ID,
   CABLE_REFERENCE_LABEL_WINNER_CAP,
@@ -27,12 +27,19 @@ import {
   cableClassificationTypeForStack,
   cableReferencePriority,
   createCableOverlayEntry,
-  createCableOverlayPublisher,
+  createCableOverlayPublisher as createPublisher,
   createCableReferenceSweepGate,
-  createTeleGeographySubmarineCableLayer,
   selectCableReferenceLabelWinners,
   updateCableReferenceStem,
-} from './telegeographySubmarineCables.js';
+} from '../layers/submarineCables/index.js';
+import { createBundledCableSource } from '../layers/submarineCables/bundledSource.js';
+import { createApplicationCables } from '../app/layers/submarineCables.js';
+import { overlayHost } from '../app/layers/overlayHost.js';
+
+const createTeleGeographySubmarineCableLayer = (options = {}) =>
+  createApplicationCables({ source: createBundledCableSource(), ...options });
+const createCableOverlayPublisher = (options = {}) =>
+  createPublisher({ host: overlayHost, ...options });
 
 test('cable reference winners remain nearest-first and hard-capped', () => {
   const records = Array.from({ length: 300 }, (_, index) => ({
@@ -415,15 +422,6 @@ test('stems re-size only on real tip changes, moving the tip in place', () => {
   assert.ok(height >= 700 && height <= 85_000);
 });
 
-test('the depth decision is the dated Option-2 host migration, superseding Option 1', () => {
-  assert.deepEqual(CABLE_LABEL_DEPTH_DECISION, {
-    option: 2,
-    decidedAt: '2026-08-18',
-    supersedes: '2026-08-02',
-    depthTested: false,
-  });
-});
-
 test('cables create no native labels and reach no renderer but through its ports', () => {
   const files = [
     'rendering.js',
@@ -561,7 +559,7 @@ const settle = async () => {
  */
 function createCableHarness({
   source = deferredSource().source,
-  mapStackEventTarget = null,
+  subscribeMapStack = null,
 } = {}) {
   const hostCalls = [];
   // The sweep gate's motion-fallback clock is FROZEN here and advanced only by
@@ -584,7 +582,7 @@ function createCableHarness({
       },
     }),
     source,
-    mapStackEventTarget,
+    subscribeMapStack,
     sweepClock: () => clockMs,
   });
   const preRender = new Set();
@@ -803,13 +801,11 @@ test('cables, landing pins and references draw as their entities did', async () 
 
 test('a map-stack change re-drapes the cable lines once, and destroy detaches the listener', async () => {
   const listeners = new Map();
-  const eventTarget = {
-    addEventListener: (name, fn) => listeners.set(name, fn),
-    removeEventListener: (name, fn) => {
-      if (listeners.get(name) === fn) listeners.delete(name);
-    },
+  const subscribeMapStack = (fn) => {
+    listeners.set('gev:map-stack-changed', fn);
+    return () => listeners.delete('gev:map-stack-changed');
   };
-  const env = await loadedHarness({ mapStackEventTarget: eventTarget });
+  const env = await loadedHarness({ subscribeMapStack });
   // The harness scene has no globe → both at init (safe unknown fallback).
   assert.equal(env.set('lines').spec.clampTo, 'both');
   const listener = listeners.get('gev:map-stack-changed');
@@ -1476,5 +1472,73 @@ test('every bundled cable segment is drawn with its source feature', async () =>
     });
   }
   assert.equal(env.set('references').items.size, features.length);
+  env.layer.destroy();
+});
+
+test('landing pins go into their set a few per frame, those in view first', async () => {
+  // The camera looks down on the North Atlantic (-40°, 35°): the far-side
+  // pins come first in the source, so only the in-view ordering puts them
+  // last.
+  const batch = CABLE_LANDING_REVEALS_PER_FRAME;
+  const far = batch;
+  const near = batch + 10;
+  const point = (i, lon, lat) => ({
+    type: 'Feature',
+    id: `landing-${i}`,
+    properties: { id: `landing-${i}`, name: `Landing ${i}` },
+    geometry: { type: 'Point', coordinates: [lon, lat] },
+  });
+  const landingPoints = [
+    ...Array.from({ length: far }, (_, i) =>
+      point(i, 140 + (i % 10) * 0.5, -35 + Math.floor(i / 10)),
+    ),
+    ...Array.from({ length: near }, (_, i) =>
+      point(far + i, -45 + (i % 20) * 0.5, 30 + Math.floor(i / 20)),
+    ),
+  ];
+  const env = createCableHarness({ source: geometrySource([], landingPoints) });
+  let renderRequests = 0;
+  env.viewer.scene.requestRender = () => {
+    renderRequests++;
+  };
+  // In view first, each group in source order.
+  const order = [
+    ...Array.from({ length: near }, (_, i) => far + i),
+    ...Array.from({ length: far }, (_, i) => i),
+  ];
+  const pins = env.set('pins');
+  // Pin ids are `landing-point:<feature index>:pin:<part>`.
+  const drawn = () =>
+    [...pins.items.keys()].map((id) => Number(id.split(':')[1]));
+
+  await env.load();
+  assert.deepEqual(drawn(), order.slice(0, batch), 'pins in view go first');
+  renderRequests = 0;
+  env.raiseSweep();
+  assert.deepEqual(drawn(), order.slice(0, batch * 2));
+  assert.ok(renderRequests > 0, 'another frame is asked for');
+  renderRequests = 0;
+  env.raiseSweep();
+  assert.deepEqual(drawn(), order, 'every pin ends up drawn');
+  assert.equal(
+    renderRequests,
+    0,
+    'the frame that drains the queue asks for no more',
+  );
+
+  // A disable mid-reveal empties the set and reveals nothing more; the next
+  // enable (from the cached JSON) starts over.
+  env.layer.disable();
+  env.layer.enable(env.viewer);
+  assert.deepEqual(drawn(), order.slice(0, batch));
+  env.layer.disable();
+  assert.equal(pins.items.size, 0);
+  env.raiseSweep();
+  assert.equal(pins.items.size, 0);
+  env.layer.enable(env.viewer);
+  assert.deepEqual(drawn(), order.slice(0, batch), 'only pins in view again');
+  env.raiseSweep();
+  env.raiseSweep();
+  assert.deepEqual(drawn(), order, 'every pin drawn again');
   env.layer.destroy();
 });
