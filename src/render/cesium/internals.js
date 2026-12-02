@@ -293,3 +293,43 @@ export function materialTexture(material, uniform) {
 export function customShaderTexture(shader, uniform) {
   return shader?._textureManager?.getTexture?.(uniform);
 }
+
+/**
+ * Answer Cesium's "the ground height under the camera is stale" flag.
+ * `Scene.render` sets it when the camera has moved; `Scene.initializeFrame`
+ * reads the ground when it is set, then clears it. `eyeGroundHeight.js` keeps
+ * one read for several frames this way. Not enumerable: `destroyObject` reads
+ * every enumerable field of a scene it has already half taken apart.
+ * @param {object} scene Cesium Scene.
+ * @param {{get: (stale: boolean) => boolean, cleared: () => void}} answer
+ *   What Cesium is told of its own flag, and a call after each ground read.
+ * @returns {() => void} Give the flag back, set. Nothing is done to a scene
+ *   without the flag.
+ */
+export function answerGroundHeightStale(scene, { get, cleared }) {
+  const own = Object.getOwnPropertyDescriptor(scene, '_globeHeightDirty');
+  if (!own?.configurable || !('value' in own)) return () => {};
+  let stale = own.value;
+  Object.defineProperty(scene, '_globeHeightDirty', {
+    configurable: true,
+    enumerable: false,
+    get: () => get(stale),
+    set(value) {
+      stale = value;
+      if (!value) cleared();
+    },
+  });
+  return () => {
+    Object.defineProperty(scene, '_globeHeightDirty', { ...own, value: true });
+  };
+}
+
+/**
+ * The ground height Cesium last read under its camera (`Scene#globeHeight`,
+ * which its documentation leaves out).
+ * @param {object} scene Cesium Scene.
+ * @returns {number|undefined} Metres above the ellipsoid.
+ */
+export function groundHeightUnderCamera(scene) {
+  return scene._globeHeight;
+}
