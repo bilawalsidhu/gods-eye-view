@@ -580,14 +580,19 @@ export function createAircraftIcons({
   // The tuning `sentRecede` was made from: with a height shrink, the set's
   // recede is the tuning with it added.
   let recedeBase = null;
+  let recedeShrink = null;
 
   /** The aircraft tuning as this set recedes by, its height shrink added. */
   function _recedeSpec() {
     const base = aircraftRecedeSpec();
-    if (!heightShrink) return base;
-    if (base !== recedeBase || !sentRecede) {
+    // TEMPORARY: a function, so the tuning sliders can change it live.
+    const shrink =
+      typeof heightShrink === 'function' ? heightShrink() : heightShrink;
+    if (!shrink) return base;
+    if (base !== recedeBase || shrink !== recedeShrink || !sentRecede) {
       recedeBase = base;
-      return Object.freeze({ ...base, ...heightShrink });
+      recedeShrink = shrink;
+      return Object.freeze({ ...base, ...shrink });
     }
     return sentRecede;
   }
@@ -646,6 +651,7 @@ export function createAircraftIcons({
    */
   function _createIcons(viewer) {
     recedeBase = null;
+    recedeShrink = null;
     sentRecede = null;
     sentRecede = _recedeSpec();
     const set = drawOf(viewer).icons({

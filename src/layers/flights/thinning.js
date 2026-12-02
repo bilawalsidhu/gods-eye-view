@@ -14,7 +14,6 @@ import {
   THIN_HIDDEN_CLASSES,
   THIN_MOVED_FRACTION,
   THIN_MOVING_MS,
-  THIN_OVERLAP,
   THIN_SHRINK_FROM_M,
   THIN_SHRINK_MIN,
   THIN_SHRINK_POWER,
@@ -23,6 +22,7 @@ import {
   THIN_STILL_MS,
   THIN_TURNED_COS,
 } from './policy.js';
+import { thinTuning } from './thinTuning.js';
 
 /**
  * Hide crowded Flights icons through the thinned mask, which works like
@@ -54,6 +54,7 @@ export function createThinning({
   let high = false;
   let lastMs = -Infinity;
   let lastPose = null;
+  let tunedVersion = thinTuning.version;
   const scratch = vec();
 
   function _pinned(icao24, meta) {
@@ -178,7 +179,7 @@ export function createThinning({
         smallType: _yields(id, meta, largerShown),
       });
     }
-    const hidden = thinAircraft(contacts, { overlap: THIN_OVERLAP });
+    const hidden = thinAircraft(contacts, { overlap: thinTuning.overlap });
     for (const contact of contacts)
       icons.setThinned(contact.id, hidden.has(contact.id));
   }
@@ -193,7 +194,10 @@ export function createThinning({
     const wait = poseMoved(lastPose, pose, THIN_MOVED_FRACTION, THIN_TURNED_COS)
       ? THIN_MOVING_MS
       : THIN_STILL_MS;
-    if (nowMs - lastMs >= wait) refresh(nowMs);
+    if (nowMs - lastMs >= wait || tunedVersion !== thinTuning.version) {
+      tunedVersion = thinTuning.version;
+      refresh(nowMs);
+    }
   }
 
   return { tick, refresh };

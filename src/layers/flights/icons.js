@@ -6,12 +6,12 @@ import {
   COCKPIT_CONTACT_SIZE_PX,
   COURSE_MAX_DPS,
   FLEET_FAR_SCALE,
-  FLEET_HEIGHT_SHRINK,
   FLOOR_FAR_EVERY_TICKS,
   FLOOR_NEAR_M,
   STALE_ALPHA,
   followsClock,
 } from './policy.js';
+import { thinTuning } from './thinTuning.js';
 
 /** Pinned grounded rows rewrite only past this displayed move (m²) or turn (°). */
 const PIN_MOVE_SQ_M = 1;
@@ -35,7 +35,7 @@ export function createIcons({ flightState, services, parts, resolveAsset }) {
     courseMaxDps: COURSE_MAX_DPS,
     cockpitContactSizePx: COCKPIT_CONTACT_SIZE_PX,
     farScale: FLEET_FAR_SCALE,
-    heightShrink: FLEET_HEIGHT_SHRINK,
+    heightShrink: () => thinTuning.heightShrink,
     holdsPlan: (icao24) =>
       flightState._focusEvidenceIds.has(icao24) ||
       flightState._floorPinned.has(icao24),
