@@ -8,20 +8,23 @@ import { vClassToggle } from '../rail/classToggle.js';
 // the look:
 // - `ghost` (the default) carries no style; the caller's classes style it.
 // - `action` wears Core's action surface (action-button.css), with
-//   `tone="danger"` for a red hover and `size="compact"` for the smaller
-//   shot-row footprint.
+//   `tone="danger"` for a red hover.
 // - `primary` is that surface with the accent emphasis of a group's one main
 //   action (action-button.css).
-// - `icon` is the 22px square glyph button of a panel's collapse toggle
-//   (controls.css).
+// - `icon` is the 24px square glyph button of a panel's collapse toggle
+//   (controls.css, button-size.css).
 // - `chip` is the chip that presses (chip.css): a 24px pill of sentence-case
 //   text, 20px with `size="compact"`, which wears a cyan outline and tint while it
 //   is pressed or, as a tab, selected. The caller's classes place it; they do
 //   not restyle it.
 // A pressed action, primary or icon button looks as a hovered regular one
 // does (a compact action's quieter hover is for an unpressed button); a
-// disabled one dims and ignores hover and press. `size` styles the action
-// and chip variants only. Each
+// disabled one dims and ignores hover and press.
+// `size` names the button's height, corners and label type
+// (button-size.css): `compact` 20px, `small` 24px, `regular` 32px and `large`
+// 40px, on any variant. A chip has its own two sizes (24px, `compact` 20px).
+// With no `size` a button keeps its variant's or its caller's own size; a
+// button in the four side panels always names one (buttons.test.mjs). Each
 // resting rule selects one kit class, so a feature class loaded later still
 // wins. Core adds `pressedClass`, its class on a pressed button (most
 // toggles use `active`). The pressed classes toggle through `classList`, so
@@ -43,11 +46,12 @@ const props = defineProps({
     default: 'accent',
     validator: (value) => ['accent', 'danger'].includes(value),
   },
-  /** `compact` for an action's or a chip's smaller footprint. */
+  /** A named size: `compact`, `small`, `regular` or `large`. */
   size: {
     type: String,
-    default: 'regular',
-    validator: (value) => ['regular', 'compact'].includes(value),
+    default: undefined,
+    validator: (value) =>
+      ['compact', 'small', 'regular', 'large'].includes(value),
   },
   /** The accessible name (aria-label) and, with nativeTitle, the tip. */
   label: { type: String, default: undefined },
@@ -89,7 +93,7 @@ const vPressedClasses = {
     :class="[
       `ui-button--${props.variant}`,
       `ui-button--${props.tone}`,
-      { 'ui-button--compact': props.size === 'compact' },
+      props.size ? `ui-button--${props.size}` : null,
     ]"
     :aria-label="props.label"
     :title="props.nativeTitle ? props.label : undefined"

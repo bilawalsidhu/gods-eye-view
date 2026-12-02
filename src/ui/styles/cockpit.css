@@ -1417,7 +1417,7 @@ body.cockpit-mode #view-switcher button {
 }
 #cockpit-display-panel .pp-toggle-btn {
   width: 100%;
-  min-height: 38px;
+  min-height: var(--button-height-large);
   box-sizing: border-box;
 }
 .cockpit-radio-compact {
