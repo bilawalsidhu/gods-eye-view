@@ -336,13 +336,16 @@ function imageryListSteps(isOn) {
       done: () => hasDay() || zoomOffered(),
     },
     {
-      targets: () => [zoomIn(), useView()],
+      // Zoomed in and still no day: ZOOM IN is spent, so back to USE VIEW.
+      targets: () => (noDayReason() ? [useView()] : [zoomIn(), useView()]),
       text: () =>
         withReason(
-          t('Press {zoom}, then {action} again', {
-            zoom: t('ZOOM IN'),
-            action: t('USE VIEW'),
-          }),
+          noDayReason()
+            ? pressUseView()
+            : t('Press {zoom}, then {action} again', {
+                zoom: t('ZOOM IN'),
+                action: t('USE VIEW'),
+              }),
         ),
       liveText: true,
       skip: () => off() || !zoomOffered(),

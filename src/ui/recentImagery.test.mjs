@@ -742,6 +742,23 @@ test('a search with no day to show gives the walk the list’s reason', async (t
   assert.match(steps.at(-1).text(), /Every day is empty here/);
 });
 
+test('after ZOOM IN, a search with no day points the walk back at USE VIEW', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: true, viirs: false });
+  f.layer.enable();
+  f.layer.setBox({ west: 0, south: 0, east: 20, north: 20 });
+  assert.equal(f.byId('ri-zoom-in').disabled, false);
+  const zoomStep = imagerySteps().find((step) => /ZOOM IN/.test(step.text()));
+  f.layer.setBox(BOX);
+  f.catalog.searches.at(-1).resolve({ candidates: [], errors: [] });
+  await settle();
+  assert.equal(f.byId('ri-zoom-in').disabled, true);
+  assert.match(zoomStep.text(), /No imagery/);
+  assert.match(zoomStep.text(), /Move or zoom the map, then press USE VIEW/);
+  assert.doesNotMatch(zoomStep.text(), /ZOOM IN/);
+  assert.deepEqual(zoomStep.targets(), [f.byAction('use-view')]);
+});
+
 test('the selection bar reads the mode, both rows and a preview, with × reserved when empty', async (t) => {
   const f = fixture(t);
   await f.ready();

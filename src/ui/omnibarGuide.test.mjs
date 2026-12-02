@@ -23,8 +23,26 @@ import {
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const $ = (selector) => document.querySelector(selector);
+const until = (t, check) => t.waitFor(check, { timeout: 5000 });
+
+// The walk looks at its step four times a second and moves on 350 ms after
+// a press. To check that it stayed, wait out three looks (or its end) rather
+// than a fixed time. Call before startGuide().
+function walkLooks(t) {
+  let looks = 0;
+  const every = globalThis.setInterval;
+  t.mock.method(globalThis, 'setInterval', (run, ms) =>
+    every(() => {
+      looks += 1;
+      run();
+    }, ms),
+  );
+  return (count = 3) => {
+    const enough = looks + count;
+    return until(t, () => assert.ok(looks >= enough || !$('.gev-guide')));
+  };
+}
 
 function fixture(t) {
   document.body.replaceChildren();
@@ -133,6 +151,7 @@ test('a layer options step with live chip counts is said once', async (t) => {
     id: 'flights',
     shown: 'Live Flights',
   }).find((step) => /options/.test(step.text?.() || ''));
+  const looked = walkLooks(t);
   startGuide([options]);
   const status = $('.gev-guide-status');
   const said = [];
@@ -146,7 +165,8 @@ test('a layer options step with live chip counts is said once', async (t) => {
   await settle();
   for (const count of [38, 39, 41]) {
     chip.textContent = `Military ${count}`;
-    await wait(300);
+    // A look is drawn on the next frame: two make sure one saw the count.
+    await looked(2);
   }
   assert.deepEqual(said, [
     '1 / 1: Live Flights options. Military 37: Military aircraft',
@@ -464,25 +484,49 @@ test('a refused USE VIEW keeps the walk there; ZOOM IN, then USE VIEW, leads to 
   const steps = imageryWalk();
   const useViewIndex = steps.findIndex((step) => /USE VIEW/.test(step.text()));
   t.after(() => $('.gev-guide-close')?.click());
+  const looked = walkLooks(t);
   startGuide(steps.slice(useViewIndex), { title: 'Recent Imagery' });
-  const text = () => $('.gev-guide-text').textContent;
+  const text = () => $('.gev-guide-text')?.textContent ?? '';
   await settle();
   assert.match(text(), /USE VIEW/);
   useView.click();
-  await wait(450);
+  await looked();
   assert.match(text(), /USE VIEW/);
   assert.doesNotMatch(text(), /Pick a day/);
   zoomIn.disabled = false;
-  await wait(700);
-  assert.match(text(), /ZOOM IN, then USE VIEW again/);
+  await until(t, () => assert.match(text(), /ZOOM IN, then USE VIEW again/));
   zoomIn.click();
-  await wait(450);
+  await looked();
   assert.match(text(), /ZOOM IN/);
   useView.click();
   zoomIn.disabled = true;
   addDay();
-  await wait(800);
-  assert.match(text(), /Pick a day/);
+  await until(t, () => assert.match(text(), /Pick a day/));
+});
+
+test('after ZOOM IN, a search with no day points back at USE VIEW, not the spent ZOOM IN', async (t) => {
+  const { useView, zoomIn, days } = contextWithImagery(t);
+  const readout = useView.parentNode;
+  const steps = imageryWalk();
+  const useViewIndex = steps.findIndex((step) => /USE VIEW/.test(step.text()));
+  t.after(() => $('.gev-guide-close')?.click());
+  startGuide(steps.slice(useViewIndex), { title: 'Recent Imagery' });
+  const text = () => $('.gev-guide-text')?.textContent ?? '';
+  await settle();
+  zoomIn.disabled = false;
+  await until(t, () => assert.match(text(), /ZOOM IN, then USE VIEW again/));
+  // Zoomed in, USE VIEW searched again and found nothing.
+  zoomIn.disabled = true;
+  const state = days.appendChild(document.createElement('div'));
+  state.className = 'context-list-card__state';
+  state.textContent = 'No imagery';
+  readout.dataset.days = '0';
+  await until(t, () => assert.match(text(), /No imagery/));
+  assert.match(text(), /Move or zoom the map, then press USE VIEW/);
+  assert.doesNotMatch(text(), /ZOOM IN/);
+  const zoomStep = steps[useViewIndex + 1];
+  assert.equal(zoomStep.targets().length, 1);
+  assertSameNode(zoomStep.targets()[0], useView);
 });
 
 test('paging the day list keeps the day step open', async (t) => {
@@ -490,11 +534,12 @@ test('paging the day list keeps the day step open', async (t) => {
   addDay();
   const pager = days.appendChild(document.createElement('button'));
   t.after(() => $('.gev-guide-close')?.click());
+  const looked = walkLooks(t);
   startGuide(imageryWalk().slice(-1), { title: 'Recent Imagery' });
   await settle();
   pager.click();
-  await wait(450);
-  assert.match($('.gev-guide-text').textContent, /Pick a day/);
+  await looked();
+  assert.match($('.gev-guide-text')?.textContent ?? '', /Pick a day/);
 });
 
 test('with the slots pinned, the day step points at the SHOW chip of a day not shown', (t) => {
@@ -553,7 +598,7 @@ test('a search that finds no day says why on USE VIEW, and on the day step once 
   const useViewIndex = steps.findIndex((step) => /USE VIEW/.test(step.text()));
   t.after(() => $('.gev-guide-close')?.click());
   startGuide(steps.slice(useViewIndex), { title: 'Recent Imagery' });
-  const text = () => $('.gev-guide-text').textContent;
+  const text = () => $('.gev-guide-text')?.textContent ?? '';
   await settle();
   assert.doesNotMatch(text(), /No imagery/);
   assert.match(text(), /Press USE VIEW to look for images/);
@@ -564,8 +609,7 @@ test('a search that finds no day says why on USE VIEW, and on the day step once 
   state.className = 'context-list-card__state';
   state.textContent = 'No imagery';
   readout.dataset.days = '0';
-  await wait(450);
-  assert.match(text(), /No imagery/);
+  await until(t, () => assert.match(text(), /No imagery/));
   // The same view would search the same way: move first.
   assert.match(text(), /Move or zoom the map, then press USE VIEW/);
   // The callout follows the search; the status line keeps the step's words.
@@ -573,15 +617,13 @@ test('a search that finds no day says why on USE VIEW, and on the day step once 
   state.remove();
   const { card } = addDay();
   readout.dataset.days = '1';
-  await wait(800);
-  assert.match(text(), /Pick a day/);
+  await until(t, () => assert.match(text(), /Pick a day/));
   // Every day found empty: the cards go and the list says so.
   card.remove();
   state.textContent = 'Every day is empty here';
   days.appendChild(state);
   readout.dataset.days = '0';
-  await wait(450);
-  assert.match(text(), /Every day is empty here/);
+  await until(t, () => assert.match(text(), /Every day is empty here/));
   assert.match(text(), /Move or zoom the map, then press USE VIEW/);
   assertSameNode(steps.at(-1).targets()[0], useView);
 });
