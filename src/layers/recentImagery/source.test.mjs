@@ -541,3 +541,48 @@ test('with the S2 chip off no STAC request is made', async () => {
   assert.ok(result.candidates.some((c) => c.product === 'VIIRS'));
   assert.deepEqual(result.errors, []);
 });
+
+test('a truncated S2 search stops at 400 items, drops its oldest day and leaves the catalog untruncated', async () => {
+  let pages = 0;
+  // Every page is 100 scenes of one day, newest first, and has a next link.
+  const { fetchImpl } = splitFetch(() => {
+    pages += 1;
+    const day = `2026-11-${String(30 - pages).padStart(2, '0')}`;
+    const features = Array.from({ length: 100 }, (_, i) => ({
+      type: 'Feature',
+      id: `S2_${day}_${i}`,
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [51.3, 25.2],
+            [51.6, 25.2],
+            [51.6, 25.4],
+            [51.3, 25.2],
+          ],
+        ],
+      },
+      properties: { datetime: `${day}T07:22:45Z`, 'proj:epsg': 32639 },
+      assets: { visual: { href: `https://example.test/${day}/${i}.tif` } },
+    }));
+    return new Response(
+      JSON.stringify({
+        features,
+        links: [{ rel: 'next', body: { next: `p${pages}` }, merge: true }],
+      }),
+    );
+  });
+  const result = await createRecentImagerySource({ fetchImpl }).search({
+    box: STAC_BOX,
+    days: 30,
+    now: '2026-12-01T12:00:00Z',
+  });
+  assert.equal(pages, 4, 'the cap is 400 items');
+  assert.deepEqual(
+    result.candidates.filter((c) => c.product === 'S2').map((c) => c.day),
+    ['2026-11-29', '2026-11-28', '2026-11-27'],
+    'the oldest kept day may be cut, so it goes',
+  );
+  assert.equal(result.truncated, false, 'HLS is not truncated');
+  assert.deepEqual(result.errors, []);
+});

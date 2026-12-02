@@ -241,13 +241,21 @@ export function createRecentImagerySource({
         searchHls({ box, days, now, signal, fetchImpl }),
         s2,
       ]);
-      const candidates = groupGranulesByDay(stac.granules).map((candidate) => ({
+      let s2Days = groupGranulesByDay(stac.granules);
+      // A search cut at its item cap may have cut its oldest day short, so
+      // that day goes; the newer days are whole. The cut is Sentinel-2's own
+      // and does not mark the catalog truncated.
+      if (stac.truncated && s2Days.length > 1) {
+        const oldest = s2Days.reduce((a, b) => (b.day < a.day ? b : a));
+        s2Days = s2Days.filter((candidate) => candidate !== oldest);
+      }
+      const candidates = s2Days.map((candidate) => ({
         ...candidate,
         coverage: coverageFor(candidate, validated.box),
       }));
       return {
         candidates: mergeCandidates([found.candidates, candidates]),
-        truncated: found.truncated || Boolean(stac.truncated),
+        truncated: found.truncated,
         errors: stac.error
           ? [...found.errors, { product: 'S2', message: stac.error }]
           : found.errors,

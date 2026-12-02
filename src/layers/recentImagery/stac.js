@@ -1,7 +1,8 @@
 import { PRODUCTS, nonCrossingBoxes } from './model.js';
 
 const PAGE_SIZE = 100;
-const DEFAULT_MAX_ITEMS = 200;
+// A busy 200 km box lists about 290 Sentinel-2 scenes in 30 days.
+const DEFAULT_MAX_ITEMS = 400;
 
 const finiteOrNull = (value) => {
   if (value === null || value === undefined || value === '') return null;
