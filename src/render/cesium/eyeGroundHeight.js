@@ -1,0 +1,58 @@
+/**
+ * @module render/cesium/eyeGroundHeight
+ * @description How often Cesium reads the ground under its camera, while a
+ * camera controller of the application's drives it.
+ *
+ * Cesium reads that height at the start of every frame the camera has moved
+ * in (`Scene.initializeFrame`). Over 3D tiles the read copies a tile's
+ * vertices back from the GPU and waits for them, on every frame of a follow.
+ * Cesium's own collision is off under a controller, which leaves the height
+ * one use: whether the camera is underground (the sky and the fog are hidden
+ * there). So the last height is kept while the eye is above that ground and
+ * has moved less than `REUSE_SHARE` of its height over it, for at most
+ * `REUSE_MS`: an eye flown into a cliff or a tower is told it is inside that
+ * much later. Near the ground, or under it, the ground is read on every
+ * frame the camera moves, as Cesium does.
+ */
+import * as Cesium from 'cesium';
+import {
+  answerGroundHeightStale,
+  groundHeightUnderCamera,
+} from './internals.js';
+
+/** The share of its height above the ground the eye may move on one read. */
+const REUSE_SHARE = 0.1;
+/** The longest one read is kept, ms: tiles refine and maps are switched. */
+const REUSE_MS = 500;
+
+/**
+ * Keep the ground height under the camera for as long as the module says.
+ * @param {object} scene
+ * @param {() => number} [now] Milliseconds, never going back.
+ * @returns {() => void} Let Cesium read it on every move again.
+ */
+export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
+  /** Where and when the height was last read; `readAt` NaN before any. */
+  const readFrom = new Cesium.Cartesian3();
+  let readAt = NaN;
+
+  function usable() {
+    const { positionCartographic, positionWC } = scene.camera;
+    const clearance =
+      positionCartographic.height - groundHeightUnderCamera(scene);
+    return (
+      clearance > 0 &&
+      now() - readAt < REUSE_MS &&
+      Cesium.Cartesian3.distance(readFrom, positionWC) <=
+        clearance * REUSE_SHARE
+    );
+  }
+
+  return answerGroundHeightStale(scene, {
+    get: (stale) => stale && !usable(),
+    cleared() {
+      Cesium.Cartesian3.clone(scene.camera.positionWC, readFrom);
+      readAt = now();
+    },
+  });
+}
