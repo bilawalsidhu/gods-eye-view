@@ -18,6 +18,7 @@ import {
   parseStoredLayerState,
   serializeStoredLayerState,
 } from './layerState.js';
+import { browserStorage } from '../browserStorage.js';
 
 /** Re-check cadence while a shared subject waits for its feed row to arrive. */
 const PENDING_TRACKING_POLL_MS = 1_000;
@@ -27,14 +28,6 @@ const TRACKING_OPTION_KEY_BY_LAYER = Object.freeze({
   military: 'selectedMilitaryTrackingId',
   satellites: 'selectedSatTrackingId',
 });
-
-function safeStorage() {
-  try {
-    return globalThis.localStorage || null;
-  } catch {
-    return null;
-  }
-}
 
 function currentLayerOutcome(dataManager, layerId) {
   const state = dataManager.getLayerLifecycleState?.(layerId);
@@ -54,7 +47,7 @@ export class LayerStateCoordinator {
     dataManager,
     shareLinkManager,
     {
-      storage = safeStorage(),
+      storage = browserStorage(),
       restoreGate = null,
       onDurableStateChange = null,
       onTrackingRestoreStatus = null,

@@ -21,7 +21,11 @@ import {
   boxCentre,
   boxFromPin,
   boxFromDegrees,
+  pointBoxMatches,
+  boxKey,
   boxSideKm,
+  candidateAtPoint,
+  dayTime,
   dequantizeBox,
   fitViewHeightM,
   formatCandidateReadout,
@@ -30,17 +34,15 @@ import {
   rankLatest,
   utcDay,
   validateBox,
-  viewTooLargeMessage,
+  sizeRefusal,
+  SLOT_IDS,
+  clampUnit,
 } from './model.js';
 import { msg, t } from '../../i18n/index.js';
-import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
 import { READOUT_WORDS, displayDay, displayMetres } from './display.js';
-import {
-  canvasOf,
-  findCamera,
-  findGlobe,
-  findQuery,
-} from '../../render/rendererOf.js';
+import { canvasOf, findCamera, findGlobe } from '../../render/rendererOf.js';
+import { groundAtViewCentre } from '../../render/viewCentre.js';
 
 /**
  * Quiet time after the last arrow key before the focused day previews, so a
@@ -62,34 +64,13 @@ const ESRI_KEPT = msg('Imagery stays on Esri · CLEAR to use Google 3D');
 /** ZOOM IN's flight time, in seconds. */
 const ZOOM_FIT_SECONDS = 1.2;
 const DEFAULT_SPLIT = 0.5;
-const SLOT_IDS = ['a', 'b'];
 const BOX_EDGES = ['west', 'south', 'east', 'north'];
 const OTHER_SLOT = { a: 'b', b: 'a' };
 
-const clampUnit = (value, fallback) => {
-  const number = Number(value);
-  return Number.isFinite(number) ? Math.max(0, Math.min(1, number)) : fallback;
-};
 const boxSignature = (box) =>
   box ? BOX_EDGES.map((edge) => Number(box[edge]).toFixed(6)).join(',') : '';
 const sourceOf = (product) => PRODUCTS[product]?.source || null;
 
-/**
- * The ground under the canvas centre, in degrees; null when the centre is
- * sky or the viewer cannot pick.
- * @param {object} viewer
- * @returns {{ lon: number, lat: number } | null}
- */
-function viewCentre(viewer) {
-  const query = findQuery(viewer);
-  const canvas = canvasOf(viewer);
-  const width = Number(canvas?.clientWidth);
-  const height = Number(canvas?.clientHeight);
-  if (!query || !(width > 0) || !(height > 0)) return null;
-  const hit = query.pickEllipsoid(width / 2, height / 2);
-  const ground = hit ? toLonLatH(hit) : null;
-  return ground ? { lon: ground.lon, lat: ground.lat } : null;
-}
 const modeFrom = (value) =>
   MODES.includes(value)
     ? value
@@ -99,7 +80,7 @@ const modeFrom = (value) =>
 
 /**
  * Create the layer.
- * @param {{ catalog?: { searchHls: Function }, renderer: object, thumbnails: object, host?: Function, globeOf?: Function, now?: () => Date, days?: number, setTimeoutImpl?: Function, clearTimeoutImpl?: Function }} options
+ * @param {{ catalog?: { searchHls: Function }, renderer: object, thumbnails: object, host?: Function, globeOf?: Function, now?: () => Date, setTimeoutImpl?: Function, clearTimeoutImpl?: Function }} options
  */
 export function createRecentImageryLayer({
   catalog = { searchHls },
@@ -108,7 +89,6 @@ export function createRecentImageryLayer({
   host = resolveImageryHost,
   globeOf = findGlobe,
   now = () => new Date(),
-  days = CATALOG_DAYS,
   setTimeoutImpl = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeoutImpl = (id) => globalThis.clearTimeout(id),
 } = {}) {
@@ -183,7 +163,10 @@ export function createRecentImageryLayer({
 
   let _toolActive = false;
   let _toolHandler = null;
-  let _rowListener = null;
+  /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
+  let _panel = null;
+  // What changed since the readout last looked (`takePanelChanges`).
+  const _panelChanges = new Set();
   let _unsubscribeThumbnails = null;
   let _unsubscribeMap = null;
   const _listeners = new Set();
@@ -378,7 +361,9 @@ export function createRecentImageryLayer({
         console.warn('[Data:RecentImagery] listener failed:', error);
       }
     }
-    if (reason === 'state') _rowListener?.();
+    // The row and the readout look again on the panels' next frame.
+    _panelChanges.add(reason);
+    _panel?.invalidate();
   }
 
   /**
@@ -462,7 +447,7 @@ export function createRecentImageryLayer({
       _comparisonReady = true;
       return;
     }
-    const fromPhotoreal = _mapStackController.getActiveId?.() === 'photoreal';
+    const fromPhotoreal = _mapStackController.getActiveId() === 'photoreal';
     let lease;
     try {
       lease = _mapStackController.acquireImageryComparison({
@@ -476,7 +461,7 @@ export function createRecentImageryLayer({
     _lease = lease;
     _leaseFromPhotoreal = fromPhotoreal;
     // Read after the lease issued its switch, so that switch is known as ours.
-    _leaseGeneration = _mapStackController.getSwitchGeneration?.() ?? null;
+    _leaseGeneration = _mapStackController.getSwitchGeneration() ?? null;
     Promise.resolve(lease.ready)
       .catch(() => null)
       .then((result) => {
@@ -508,14 +493,14 @@ export function createRecentImageryLayer({
     const controller = _mapStackController;
     if (!_enabled || _destroyed || _releasing) return false;
     if (!_lease && !_droppedByFallback) return false;
-    if (controller?.getActiveId?.() !== 'photoreal') return false;
+    if (controller?.getActiveId() !== 'photoreal') return false;
     const shown = plan();
     if (!shown.a && !shown.b) return false;
-    const generation = controller.getSwitchGeneration?.() ?? null;
+    const generation = controller.getSwitchGeneration() ?? null;
     if (generation === _leaseGeneration || generation === _keptGeneration)
       return false;
     _keptGeneration = generation;
-    const automatic = controller.getSwitchOrigin?.() === 'automatic';
+    const automatic = controller.getSwitchOrigin() === 'automatic';
     const previous = _lease;
     forgetLease();
     try {
@@ -664,7 +649,7 @@ export function createRecentImageryLayer({
     try {
       const result = await catalog.searchHls({
         box: _box,
-        days,
+        days: CATALOG_DAYS,
         now: now(),
         signal: abort.signal,
       });
@@ -813,19 +798,24 @@ export function createRecentImageryLayer({
     return _catalogError;
   }
 
+  function hlsCatalogsFailed(errors) {
+    return ['S30', 'L30'].every((product) =>
+      errors.some((error) => error.product === product),
+    );
+  }
+
+  function catalogNote(error) {
+    return t('{label} catalog unavailable · {detail}', {
+      label: PRODUCTS[error.product]?.label || error.product,
+      detail: error.message,
+    });
+  }
+
   function notes() {
     const out = [];
     if (_truncated)
       out.push(t('Catalog truncated · a newer clear day may exist'));
-    for (const error of _catalogErrors) {
-      const label = PRODUCTS[error.product]?.label || error.product;
-      out.push(
-        t('{label} catalog unavailable · {detail}', {
-          label,
-          detail: error.message,
-        }),
-      );
-    }
+    for (const error of _catalogErrors) out.push(catalogNote(error));
     const today = utcDay(now());
     const viirsToday = candidateFor(`VIIRS:${today}`);
     if (viirsToday?.availability === 'unknown' && _sources.viirs)
@@ -876,8 +866,9 @@ export function createRecentImageryLayer({
     source: 'NASA GIBS · HLS + VIIRS',
     updateInterval: 0,
 
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
       _viewer = viewer || null;
+      _panel = panel;
       return true;
     },
 
@@ -907,7 +898,7 @@ export function createRecentImageryLayer({
           drapable(candidateFor(_followKey)) &&
           applyPreview(_followKey);
         const shown = plan();
-        const owned = renderer.getOwned?.() || {};
+        const owned = renderer.getOwned();
         const drapesChanged = SLOT_IDS.some(
           (slotId) => (owned[slotId]?.key || null) !== shown[slotId],
         );
@@ -960,7 +951,8 @@ export function createRecentImageryLayer({
       renderer.destroy();
       thumbnails.destroy();
       _listeners.clear();
-      _rowListener = null;
+      _panel = null;
+      _panelChanges.clear();
       _toolHandler = null;
       _viewer = null;
       _tileset = null;
@@ -1046,8 +1038,8 @@ export function createRecentImageryLayer({
       if (validateBox(box).reason === 'too-large') {
         const { width, height } = boxSideKm(box);
         return refuseBox(
-          viewTooLargeMessage(Math.max(width, height)),
-          viewCentre(viewer) || boxCentre(box),
+          sizeRefusal('View', Math.max(width, height)),
+          groundAtViewCentre(viewer) || boxCentre(box),
         );
       }
       return chooseBox(box);
@@ -1403,11 +1395,18 @@ export function createRecentImageryLayer({
           _comparisonReady &&
           _leaseFromPhotoreal &&
           _leaseStackId !== null &&
-          _mapStackController?.getActiveId?.() === _leaseStackId,
+          _mapStackController?.getActiveId() === _leaseStackId,
         notes: notes(),
         auto: _auto,
         toolActive: _toolActive,
-        error: guidance(),
+        error:
+          guidance() ||
+          (!_searching &&
+          _sources.hls &&
+          !_sources.viirs &&
+          hlsCatalogsFailed(_catalogErrors)
+            ? msg('Imagery catalog unavailable')
+            : null),
         notice: _notice,
       };
     },
@@ -1445,8 +1444,15 @@ export function createRecentImageryLayer({
       };
     },
 
-    setRowControlsListener(listener) {
-      _rowListener = typeof listener === 'function' ? listener : null;
+    /**
+     * What changed since the readout last asked, by reason (`state`,
+     * `split`, `alpha`, `thumbnail`); asking clears it.
+     * @returns {Set<string>}
+     */
+    takePanelChanges() {
+      const changes = new Set(_panelChanges);
+      _panelChanges.clear();
+      return changes;
     },
 
     /**
@@ -1520,14 +1526,98 @@ export function createRecentImageryLayer({
       };
     },
 
+    /**
+     * The latest Sentinel-2 or Landsat day whose footprints cover the point,
+     * using the loaded catalog. A daily overview is an area result: its
+     * thumbnail can show pixels without verifying coverage at the point.
+     * Before an area is chosen or outside it, {value: null, reason} explains
+     * the missing reading. Returns null while off or with no day at the point.
+     */
+    getValueAt(lat, lon) {
+      if (!_enabled) return null;
+      // Imagery is searched inside the chosen area only: outside it there is
+      // nothing to read, which is not the same as no pass.
+      if (!_box) return { value: null, reason: t('No area chosen') };
+      const points = pointBoxMatches(_box, lon, lat);
+      if (!points.length)
+        return { value: null, reason: t('Outside the chosen area') };
+      const crossesDateline = _box.west > _box.east;
+      const hasPointBox = (boxes, key) =>
+        boxes?.some((box) => boxKey(box) === key);
+      const usable = (candidate) =>
+        sourceOn(candidate) &&
+        PRODUCTS[candidate.product] &&
+        availability(candidate) !== 'empty';
+      const newest = (list) =>
+        list.reduce(
+          (best, candidate) =>
+            !best || candidate.day > best.day ? candidate : best,
+          null,
+        );
+      const hls = newest(
+        _candidates
+          .filter(
+            (candidate) =>
+              usable(candidate) && !PRODUCTS[candidate.product].overview,
+          )
+          .map((candidate) => {
+            const empty = thumbnails.get(candidate.key)?.emptyBoxes;
+            for (const point of points) {
+              if (hasPointBox(empty, point.key)) continue;
+              const match = candidateAtPoint(candidate, point.lon, lat);
+              if (match) return match;
+            }
+            return null;
+          })
+          .filter(Boolean),
+      );
+      const found =
+        hls ||
+        newest(
+          _candidates.filter((candidate) => {
+            if (
+              !sourceOn(candidate) ||
+              !PRODUCTS[candidate.product]?.overview ||
+              availability(candidate) !== 'present'
+            )
+              return false;
+            if (!crossesDateline) return true;
+            const present = thumbnails.get(candidate.key)?.availableBoxes;
+            return points.some((point) => hasPointBox(present, point.key));
+          }),
+        );
+      if (!found) return null;
+      const product = PRODUCTS[found.product];
+      const end = Date.parse(found.timeRange?.end);
+      const at = Number.isFinite(end) ? end : dayTime(found.day);
+      return {
+        value: READOUT_WORDS.date(found.day),
+        detail: [
+          t(product.name),
+          displayMetres(product.resolutionM),
+          product.overview
+            ? t('Area imagery · point coverage unknown')
+            : READOUT_WORDS.cloud(found.cloud),
+        ].join(' · '),
+        ...(Number.isFinite(at) ? { at } : {}),
+      };
+    },
+
     getStats() {
       // Without a controller subscription the stats poll is the only steady
       // heartbeat, so it doubles as the map-stack watch.
       if (!_unsubscribeMap) followMap();
+      const failures = _searching ? [] : _catalogErrors.filter(sourceOn);
+      // Both HLS collections can fail while the result still lists
+      // unprobed VIIRS days. Only proven coverage can keep the feed usable.
+      const unavailable =
+        hlsCatalogsFailed(failures) && !_candidates.some(drapable);
       return {
         count: _candidates.length,
+        loading: _searching,
         lastUpdate: _lastUpdate,
-        error: guidance(),
+        error: guidance() || failures.map(catalogNote).join(' · ') || null,
+        ...(unavailable ? { status: 'unavailable' } : {}),
       };
     },
 

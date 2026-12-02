@@ -6,7 +6,6 @@ import { vPanelState } from '../../rail/panelState.js';
 import { vClassToggle } from '../../rail/classToggle.js';
 import PanelCollapseButton from '../../rail/PanelCollapseButton.vue';
 import UiPanelEdge from '../../kit/UiPanelEdge.vue';
-import { availableTabs, tabTarget } from '../../contextLayerTabs.js';
 import UiSegmented from '../../kit/UiSegmented.vue';
 import UiSlider from '../../kit/UiSlider.js';
 import { useDisplayStore } from '../../stores/display.js';
@@ -22,15 +21,15 @@ import VisualPresets from './VisualPresets.vue';
 // and each publishes them; until they do, the panel shows its initial markup.
 // Draw and Import live in UTILITIES (LayerPanelsView).
 const display = useDisplayStore();
-const { view, models3d, parameters, cockpitPortal, groups, sky } = storeToRefs(display);
-// Cockpit takes these controls first; otherwise, while a layer they act on is
-// on, they move into that layer's tab in Context.
-const inContext = (id) => availableTabs.value.some((tab) => tab.id === id);
-const detectionTarget = computed(() => cockpitPortal.value?.detection ?? (inContext('labels') ? tabTarget('labels') : null));
-const modelsTarget = computed(() => cockpitPortal.value?.models3d ?? (inContext('aircraft') ? tabTarget('aircraft') : null));
+const { view, models3d, parameters, cockpitPortal, groups, sky, frameRate } = storeToRefs(display);
+// Cockpit borrows these controls while it is open; otherwise they stay here.
+const detectionTarget = computed(() => cockpitPortal.value?.detection ?? null);
+const modelsTarget = computed(() => cockpitPortal.value?.models3d ?? null);
 // A control's change goes to its owner (DisplayBindings).
 const act = (name, ...args) => display.act(name, ...args);
 const pct = (value) => `${value}%`;
+// The Frame rate row's value: the rate, or Unlimited at its last stop.
+const fpsText = (row) => (row.fps === 0 ? t('Unlimited') : t('{fps} fps', { fps: row.fps }));
 // The words of the on/off pill each card header draws (visual-panel.css), as
 // CSS strings.
 const pillWords = computed(() => ({
@@ -95,6 +94,15 @@ const allocationOptions = computed(() => [
       <UiSelect id="hud-layout-select" class="pp-select gev-field gev-field--compact" :model-value="hud?.variant ?? 'tactical'" @update:model-value="act('setHudLayout', $event)" :aria-label="t('HUD layout')">
         <option value="tactical">{{ t('Tactical') }}</option>
         <option value="minimal">{{ t('Minimal') }}</option>
+      </UiSelect>
+    </div>
+    <div class="pp-slider-row" :class="{ visible: hud?.visible && (hud?.variant ?? 'tactical') === 'tactical' }" id="hud-style-row">
+      <span class="pp-slider-mini-label">{{ t('Style') }}</span>
+      <UiSelect id="hud-style-select" class="pp-select gev-field gev-field--compact" :model-value="hud?.style ?? 'dual-reg'" @update:model-value="act('setHudStyle', $event)" :aria-label="t('HUD style')">
+        <option value="dual-reg">{{ t('Dual Reg') }}</option>
+        <option value="vault">{{ t('Vault') }}</option>
+        <option value="dual-bezel">{{ t('Dual Bezel') }}</option>
+        <option value="classic">{{ t('Classic') }}</option>
       </UiSelect>
     </div>
     <div class="pp-slider-row cyber-sonar-control cyber-sonar-toggle-row" :class="{ visible: hud?.visible }" id="cyber-sonar-row">
@@ -177,7 +185,7 @@ const allocationOptions = computed(() => [
       <span class="pp-icon">&#x2708;</span>
       <span class="pp-label">3D</span>
     </UiButton>
-    <div class="pp-slider-row" :class="{ visible: models3d?.rowVisible ?? true }" id="models3d-mode-row">
+    <div class="pp-slider-row" :class="{ visible: models3dOn }" id="models3d-mode-row">
       <span class="pp-slider-mini-label">{{ t('Models') }}</span>
       <UiSegmented class="pp-mode-seg" item-class="pp-mode-btn" keyboard="none" :label="t('3D model coverage')" :options="modelsOptions" :model-value="modelsMode" @update:model-value="act('setModelsMode', $event)" />
     </div>
@@ -220,6 +228,14 @@ const allocationOptions = computed(() => [
       <span class="pp-slider-mini-label">{{ t('Milky Way') }}</span>
       <UiSlider class="pp-slider" id="sky-milkyway-slider" @update:model-value="act('setSkyMilkyWay', $event)" min="0" max="100" :model-value="sky.milkyWay" :aria-label="t('Milky Way')" />
       <span class="pp-slider-value">{{ pct(sky.milkyWay) }}</span>
+    </div>
+  </div>
+  <!-- Frame rate: the most frames a second the globe draws. -->
+  <div v-if="frameRate" class="pp-toggle-group" id="frame-rate-group">
+    <div class="pp-slider-row visible" id="frame-rate-row">
+      <span class="pp-slider-mini-label">{{ t('Frame rate') }}</span>
+      <UiSlider class="pp-slider" id="frame-rate-slider" @update:model-value="act('setFrameRate', $event)" :min="frameRate.min" :max="frameRate.max" :step="frameRate.step" :model-value="frameRate.stop" :aria-label="t('Frame rate')" :aria-valuetext="fpsText(frameRate)" :title="t('The most frames a second the globe draws; Unlimited draws at your display\'s rate')" />
+      <span class="pp-slider-value" id="frame-rate-value">{{ fpsText(frameRate) }}</span>
     </div>
   </div>
   <!-- Groups the application adds (store `publishGroup`). -->

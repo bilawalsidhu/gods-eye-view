@@ -9,7 +9,7 @@ import {
   optionSpecs,
 } from '../data/layerState.js';
 import { VIEW_FOLLOW_KINDS, VIEW_MAPS, VIEW_STYLES } from '../view/index.js';
-import { HUD_LAYOUTS } from '../hudLayoutPolicy.js';
+import { HUD_LAYOUTS } from '../hudLayouts.js';
 import { ALLOCATION_STRATEGIES } from '../data/detectionPolicy.js';
 import { BLOOM_INTENSITY_DEFAULT, BLOOM_SCALE_VERSION } from '../bloom.js';
 import {
@@ -701,6 +701,28 @@ test('layer sets: absent, explicitly empty and populated stay distinct', () => {
   const all = createDefaultLayerState();
   all.enabledLayerIds = [...REGISTERED_LAYER_IDS];
   assertRoundTrip({ layerState: all });
+});
+
+test('the Flights airline and type filter travels in a link; one without it filters nothing', () => {
+  const filtered = createDefaultLayerState();
+  filtered.enabledLayerIds = ['flights'];
+  filtered.options.flights = {
+    ...filtered.options.flights,
+    airlines: 'DAL-UAL',
+    types: 'A320',
+  };
+  const decoded = decodeOk(encodeShareView({ layerState: filtered })).state
+    .layerState;
+  assert.equal(decoded.options.flights.airlines, 'DAL-UAL');
+  assert.equal(decoded.options.flights.types, 'A320');
+  // A link written before the filter (or with none) carries neither key:
+  // it reads as no filter, whatever was set before it was opened.
+  const plain = createDefaultLayerState();
+  plain.enabledLayerIds = ['flights'];
+  const older = decodeOk(encodeShareView({ layerState: plain })).state
+    .layerState;
+  assert.equal(older.options.flights.airlines, '');
+  assert.equal(older.options.flights.types, '');
 });
 
 test('panels: only differences from the frozen layout are written', () => {
@@ -1424,6 +1446,27 @@ test('a layer option filed under a mirror layer is ignored', () => {
   ]);
 });
 
+test('air-quality compact links retain the view and open on the US AQI by default', () => {
+  const defaults = createDefaultLayerState();
+  defaults.enabledLayerIds = ['air-quality'];
+  assert.deepEqual(
+    decodeOk(encodeShareView({ layerState: defaults })).state.layerState
+      .options['air-quality'],
+    { view: 'aqi' },
+  );
+  for (const view of ['PM2.5', 'PM10', 'O3', 'NO2', 'SO2', 'CO']) {
+    const layerState = createDefaultLayerState();
+    layerState.enabledLayerIds = ['air-quality'];
+    layerState.options['air-quality'] = { view };
+    assert.deepEqual(
+      decodeOk(assertRoundTrip({ layerState })).state.layerState.options[
+        'air-quality'
+      ],
+      { view },
+    );
+  }
+});
+
 test('the world time is written only away from live, and may lie ahead', () => {
   const at = (worldTime) =>
     decodeShareView(encodeShareView({ sharedAtMs: NOW_MS, worldTime }), {
@@ -1473,6 +1516,45 @@ function thingCode(write) {
   writer.bytesField(13, thing.finish());
   return hashOf(writer.finish());
 }
+
+test('a followed vessel says so (thing field 14); a selected one, and every older link, does not', () => {
+  assert.equal(SHARE_VIEW_THING_FIELDS.followed, 14);
+  for (const id of ['366999712', VESSEL_UUID]) {
+    const followedState = vesselView(id);
+    followedState.view.followed = true;
+    const followed = assertRoundTrip(followedState);
+    assert.equal(decodeOk(followed).state.view.followed, true, id);
+    const selected = assertRoundTrip(vesselView(id));
+    assert.equal(decodeOk(selected).state.view.followed, undefined, id);
+    // The follow costs two bytes: its tag and its value.
+    assert.equal(
+      payloadBytes(followed).length - payloadBytes(selected).length,
+      2,
+    );
+  }
+  // A link made before the field existed (this code is one) only selects
+  // its vessel.
+  const old = decodeShareView('AUCAw4sZahUYoPH_rgEoqBQwFDg7QLioJEi3snRz', {
+    nowMs: Date.UTC(2026, 10, 2),
+  });
+  assert.equal(old.ok, true);
+  assert.deepEqual(old.state.view.entity, { kind: 'vessel', id: '366999712' });
+  assert.equal(old.state.view.followed, undefined);
+  assert.equal(old.unknownFields, undefined);
+  // Only a vessel carries it: every other kind is always followed.
+  const aircraft = vesselView('a1b2c3');
+  aircraft.view.entity = { kind: 'aircraft', id: 'a1b2c3' };
+  aircraft.view.followed = true;
+  const code = encodeShareView(aircraft);
+  assert.equal(decodeOk(code).state.view.followed, undefined);
+  assert.equal(
+    code,
+    encodeShareView({
+      ...aircraft,
+      view: { ...aircraft.view, followed: false },
+    }),
+  );
+});
 
 test('a vessel id that is a UUID travels as its 16 bytes and round-trips', () => {
   assert.equal(SHARE_VIEW_THING_FIELDS.vesselUuid, 13);

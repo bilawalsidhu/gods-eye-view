@@ -105,16 +105,6 @@ function frustumVolumeItem(id, positions, color) {
   };
 }
 
-/** FNV-1a over a camera id: a stable, well-spread order for crowded cells. */
-function idHash(id) {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < id.length; i++) {
-    hash ^= id.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return hash >>> 0;
-}
-
 export function createRendering({
   state: layerState,
   services,
@@ -122,14 +112,12 @@ export function createRendering({
   source,
 }) {
   /**
-   * The catalog's camera icons: an icon draw set, and the book the layer
-   * reads them back from (`render/motion/iconBook.js`), each item a camera
-   * by its id. Cameras hold still, so each item's motion is a hold at its
-   * mount. Items draw depth-test-free (field-test fix 2026-07-06: the old
-   * finite depth-test distance re-engaged at far zoom, where the COARSE
-   * far-LOD Google-3D mesh sits above the true ground and swallowed
-   * ground-anchored icons); the set culls the far side of the globe and
-   * refreshHorizonCulling thins the rest.
+   * The catalog's camera icons: an icon draw set, and the book the layer reads
+   * them back from (`render/motion/iconBook.js`), each item a camera by its id.
+   * Cameras hold still, so each item's motion is a hold at its mount. Items
+   * draw depth-test-free because a finite depth-test distance hides
+   * ground-anchored icons under the coarse far-LOD photoreal mesh. The set
+   * culls the far side of the globe and refreshHorizonCulling thins the rest.
    * The set stacks under the other sprite layers (`spriteDrawOrder`).
    * @param {object} viewer The layer's viewer.
    * @returns {string} The icon set's id.
@@ -365,13 +353,11 @@ export function createRendering({
    * Cull far-side cameras on the CPU because the hidden globe writes no depth.
    * Group the rest by ground cell. _viewRecords holds the active camera and
    * every nearby icon outside a count for geometry and cards. Cells smaller
-   * than VIEW_MIN_CELL_M do not form groups. _pickerRecords adds the
-   * best-ranked camera of each visible cell. Both arrays keep their identity
-   * while their contents are unchanged.
+   * than VIEW_MIN_CELL_M do not form groups.
    *
    * Runs on camera settle, throttled during motion, on resize, enable and
    * activation changes — never per frame.
-   * @returns {boolean} Whether the shown set or the picker list changed.
+   * @returns {boolean} Whether the shown set changed.
    */
 
   function refreshHorizonCulling() {
@@ -406,7 +392,6 @@ export function createRendering({
     const project = screenProjector(pose, width, height);
     const pass = (layerState._viewPassId = (layerState._viewPassId || 0) + 1);
     const shown = [];
-    const picker = [];
     const cells = new Map();
     const visibleCells = [];
     // Drawn terrain where the globe is the surface. The photoreal stack has
@@ -516,9 +501,8 @@ export function createRendering({
       const cellM = VIEW_CELL_PX * metresPerPixelPerMetre * range;
       if (record.camera.id === activeId) {
         if (!nearScreen) continue;
-        record.viewPass = record.pickerPass = pass;
+        record.viewPass = pass;
         shown.push(record);
-        picker.push(record);
         continue;
       }
       if (!(cellM >= VIEW_MIN_CELL_M)) {
@@ -528,7 +512,6 @@ export function createRendering({
         addCellCamera(cell, record.camera);
         cell.iconPx = CAMERA_ICON_PX * iconScaleAt(range);
         cell.winner = record;
-        cell.rank = 0;
         record.viewCell = cell;
         visibleCells.push(cell);
         continue;
@@ -543,12 +526,9 @@ export function createRendering({
       if (cell.count === 1) cell.iconPx = CAMERA_ICON_PX * iconScaleAt(range);
       record.viewCell = cell;
       if (!nearScreen) continue;
-      // The picker ranks only candidates that were in its padded viewport.
-      if (!cell.winner) visibleCells.push(cell);
-      const rank = viewRank(record);
-      if (rank < cell.rank) {
+      if (!cell.winner) {
+        visibleCells.push(cell);
         cell.winner = record;
-        cell.rank = rank;
       }
     }
     // Check each mount mate against counts where its icon will be drawn.
@@ -568,8 +548,6 @@ export function createRendering({
     layerState._counts?.update(visibleCells, project, groundHeight);
     for (const cell of visibleCells) {
       const record = cell.winner;
-      picker.push(record);
-      record.pickerPass = pass;
       if (cell.count === 1 && !cell.absorbed) {
         record.viewPass = pass;
         shown.push(record);
@@ -613,14 +591,9 @@ export function createRendering({
       previous.length !== shown.length ||
       previous.some((record) => record.viewPass !== pass);
     if (changed) layerState._viewRecords = shown;
-    const oldPicker = layerState._pickerRecords ?? [];
-    const pickerChanged =
-      picker.length !== oldPicker.length ||
-      oldPicker.some((record) => record.pickerPass !== pass);
-    if (pickerChanged) layerState._pickerRecords = picker;
     if (coverageChanged) refreshCoverageStyles();
     if (cardsChanged) parts.cards.pushAmbientCardEntries();
-    return changed || pickerChanged;
+    return changed;
   }
 
   /**
@@ -793,21 +766,6 @@ export function createRendering({
     return record.viewCellKey;
   }
 
-  /** Lower ranks win a crowded cell: healthy feeds first, then a stable id order. */
-  function viewRank(record) {
-    const status = layerState._healthById.get(record.camera.id)?.status;
-    const tier =
-      status === 'ok'
-        ? 0
-        : status === 'degraded'
-          ? 1
-          : status === 'offline'
-            ? 3
-            : 2;
-    record.viewHash ??= idHash(record.camera.id);
-    return tier * 2 ** 32 + record.viewHash;
-  }
-
   /**
    * Hides every per-record CCTV visual without recomputing coverage membership or
    * styles. Disabling makes every visibility branch false, so a direct sweep is
@@ -895,7 +853,7 @@ export function createRendering({
       ) {
         parts.projection.ensureProjectionRuntime(record);
       }
-      // One live plane in the world at a time (§2c): only the active camera's
+      // One live plane in the world at a time: only the active camera's
       // far cap carries the monitor plane; idle neighbors get the faint
       // wireframe only.
       const planeShowing = !!(
@@ -908,8 +866,7 @@ export function createRendering({
       const inVisibleSet = coverageVisible.has(record.camera.id);
       // A synthetic bearing (headingConfidence 'low', no human calibration)
       // draws its wireframe dashed so a guessed facing is visibly provisional
-      // rather than rendering identically to a surveyed one (#639). Colors,
-      // widths, and the active/idle emphasis are unchanged.
+      // rather than rendering identically to a surveyed one.
       const bearingEstimated = isHeadingEstimated(record.camera);
       for (const entity of record.coverageEntities || []) {
         // The frustum wireframe is part of the projection representation —
@@ -921,7 +878,7 @@ export function createRendering({
         );
         if (!entity.role) continue;
         // Viewshed mode swaps the cyan/green scheme for the camera's own hue so
-        // adjacent cones read as distinct coverage claims (design §3b); the
+        // adjacent cones read as distinct coverage claims; the
         // active camera keeps its width/alpha emphasis in both schemes.
         const hue = viewshedOn ? record.viewshedColors || null : null;
         entity.dashed = bearingEstimated;
@@ -992,7 +949,7 @@ export function createRendering({
    * Only the photoreal regime (the globe hidden under the tiles) can be
    * ready: on a globe stack the tiles are hidden, and the shared sampler can
    * only inspect tiles that are drawn, so a sample taken against them would
-   * silently miss (Task 5, spec §2). The tiles' readiness is the globe
+   * silently miss. The tiles' readiness is the globe
    * port's (`isSettled('tiles')`), true as well when no tiles are drawn.
    *
    * @returns {boolean} True when the regime is photoreal and its tiles in
@@ -1244,7 +1201,7 @@ export function createRendering({
    * is welded to the cone by construction. Called only where the wireframe
    * already rewrites (style refresh on mode/visible-set/active changes,
    * applyFrustumGeometry on pose edits) — no new update cadence, zero scene
-   * queries (viewshed design §3b).
+   * queries.
    * @param {Object} record - Camera record.
    * @param {boolean} isActive - Active camera gets the brighter fill.
    */

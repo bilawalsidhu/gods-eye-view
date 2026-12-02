@@ -554,7 +554,7 @@ for (const pushToTalk of [false, true]) {
   });
 }
 
-test('radio handoff waits for a post-tool reply and actual playback drain', async () => {
+test('radio handoff waits for a post-tool reply and actual playback drain, and voice stays open', async () => {
   const h = harness({
     runAction: async () => ({
       ok: true,
@@ -599,7 +599,7 @@ test('radio handoff waits for a post-tool reply and actual playback drain', asyn
   await tick();
   assert.equal(h.state.playing, 1);
   assert.equal(h.state.ducked, false);
-  assert.equal(h.c.status, 'idle');
+  assert.equal(h.c.status, 'listening', 'voice stays open while Radio plays');
 });
 
 test('explicit Radio stop cancels a handoff while confirmation is playing', async () => {
@@ -907,7 +907,7 @@ test('uncorrelated late transcription preserves its own successful Radio action 
   assert.equal(h.c.radio.radioHandoffInFlight, true);
   ready.resolve(true);
   await tick();
-  assert.equal(h.c.status, 'idle');
+  assert.equal(h.c.status, 'listening', 'voice stays open while Radio plays');
   assert.equal(h.state.ducked, false);
 });
 
@@ -1082,7 +1082,7 @@ test('cancelled stronger call releases only its reservation and retains prepared
   drainRadioReply(h);
   await tick();
   assert.equal(h.state.playing, 1);
-  assert.equal(h.c.status, 'idle');
+  assert.equal(h.c.status, 'listening', 'voice stays open while Radio plays');
 });
 
 test('matching preflight cancellation and late completion cannot revoke a newer reused-result handoff', async () => {
@@ -1133,7 +1133,7 @@ test('matching preflight cancellation and late completion cannot revoke a newer 
   assert.equal(h.c.radio.radioHandoffAttemptId, newerAttempt);
   starts[1].ready.resolve(true);
   await tick();
-  assert.equal(h.c.status, 'idle');
+  assert.equal(h.c.status, 'listening', 'voice stays open while Radio plays');
   assert.equal(playingAttempt, newerAttempt);
 });
 
@@ -1309,6 +1309,9 @@ test('slow Gemini tools reuse shared progress timing without injecting a convers
   assert.equal(h.c.narration.state().tools, 0);
   h.advance(3000);
   assert.equal(h.earcon.playing, false, 'reply grace bounds the final earcon');
+  assert.equal(h.c.toolReplyOwed, true, 'Radio waits for the spoken follow-up');
+  h.advance(5000);
+  assert.equal(h.c.toolReplyOwed, false, 'a silent follow-up stops holding Radio');
   assert.equal(h.timers.size, 0);
   h.c.stop();
 });
@@ -3708,4 +3711,12 @@ test('a token failure without a message keeps its status for the next language',
     error.detail,
     t('Gemini token request failed (HTTP {status})', { status: 502 }),
   );
+});
+
+test('a silent open-mic start lets playing Radio be heard', async () => {
+  const h = harness();
+  await h.c.start();
+  assert.equal(h.c.status, 'listening');
+  assert.equal(h.state.ducked, false);
+  h.c.stop();
 });

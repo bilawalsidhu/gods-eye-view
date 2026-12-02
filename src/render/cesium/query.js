@@ -12,7 +12,7 @@
  * own sets.
  */
 import * as Cesium from 'cesium';
-import { heightsFor } from './heights.js';
+import { heightsFor, restoreFrameCamera } from './heights.js';
 import { findDraw, provideUnboundQuery } from '../rendererOf.js';
 import { pickEllipsoidAt, pickRayAt, toCartesian } from './common.js';
 import { unboundDrawPart } from './draw.js';
@@ -487,7 +487,11 @@ export function createCesiumQuery({
       if (against === 'terrain') position = scene.globe?.pick(r, scene);
       else {
         const cast = () => scene.pickFromRay(r, seeThrough(exclude))?.position;
-        position = against === 'tiles' ? withoutGlobe(cast) : cast();
+        try {
+          position = against === 'tiles' ? withoutGlobe(cast) : cast();
+        } finally {
+          restoreFrameCamera(scene);
+        }
       }
       if (!position) return null;
       return Cesium.Cartesian3.distance(r.origin, position) <= maxDistance

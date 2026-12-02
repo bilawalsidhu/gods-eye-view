@@ -13,7 +13,7 @@ import {
 import { AUSTIN, SCRIPT_VIEWPORT } from '../cameraScripts.js';
 import { deepEqual, equal, near, nearVec, ok, throws } from '../expect.js';
 import { iconPosition } from '../../motion/iconMotion.js';
-import { encodeVectorTile } from '../../vectorBase/encode.js';
+import { encodeVectorTile } from '../vectorTileFixture.js';
 import { partsModelGlb } from '../partsModel.js';
 
 /** 1 × 1 PNGs (red, green, blue), so imagery checks load nothing from the network. */
@@ -1065,9 +1065,17 @@ export function portChecks() {
         };
         const readsPixels = h.pixels !== false;
         const empty = readsPixels ? await middle() : null;
-        const svg = (fill) => ({
-          svg: `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="${fill}"/></svg>`,
+        const svg = (fill, opacity = 1) => ({
+          svg: `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="${fill}" fill-opacity="${opacity}"/></svg>`,
         });
+        // Average change per pixel from the empty frame, summed over RGB.
+        const change = (now, was) => {
+          let sum = 0;
+          for (let i = 0; i < now.length; i += 4)
+            for (let c = 0; c < 3; c++)
+              sum += Math.abs(now[i + c] - was[i + c]);
+          return sum / (now.length / 4);
+        };
         const errors = [];
         const offError = r.on('error', (e) => errors.push(e));
         const field = r.draw.field({
@@ -1111,6 +1119,29 @@ export function portChecks() {
           equal(drawnCount, 4, 'drawn once shown again');
           await drawn(h, r, 4);
           equal(drawnCount, 4, 'and only once');
+          // The brightest channel, (0xa0 / 255) ** 2.2, is below 0.40.
+          const keyed = async (patch, want) => {
+            field.update(patch);
+            await until(want);
+            equal(drawnCount, want, 'drawn after a new cloud key');
+            return readsPixels ? change(await middle(), empty) : null;
+          };
+          const unkeyed = await keyed(
+            { image: svg('#a000a0'), alpha: 1, cloudKey: 0 },
+            5,
+          );
+          const part = await keyed({ cloudKey: 0.4 }, 6);
+          const none = await keyed({ cloudKey: 1 }, 7);
+          const half = await keyed(
+            { image: svg('#a000a0', 0.5), cloudKey: 0.4 },
+            8,
+          );
+          if (readsPixels) {
+            ok(unkeyed > 20, 'a dark image shows without the key');
+            near(part / unkeyed, 0.6, 0.1, 'a 0.4 key keeps 60 % of it');
+            near(none / unkeyed, 0, 0.1, 'the whole key hides it');
+            near(half / unkeyed, 0.3, 0.1, 'half its source alpha halves that');
+          }
           deepEqual(errors, [], 'no errors');
           await listenerRules(
             r,
@@ -2699,6 +2730,58 @@ export function portChecks() {
         await drawn(h, r);
         picked('fence', AUSTIN.lon + 0.004, AUSTIN.lat - 0.003, 20);
         shapes.dispose();
+      },
+    ),
+    check(
+      'draw.shapes.overlay',
+      'a shape clamped as an overlay is drawn and picked over the surface with the globe hidden, and the one past the horizon behind it is not',
+      async (h, r) => {
+        await overAustin(h, r, 3000);
+        r.globe.setGlobeVisible(false);
+        // Shown again however the check ends.
+        try {
+          const shapes = r.draw.shapes({
+            id: 'conf:overlay-shapes',
+            clampTo: 'overlay',
+          });
+          const box = (lon, lat, d = 0.01) => ({
+            kind: 'rectangle',
+            rect: {
+              west: lon - d,
+              south: lat - d,
+              east: lon + d,
+              north: lat + d,
+            },
+          });
+          shapes.set([
+            {
+              id: 'near',
+              geometry: box(AUSTIN.lon, AUSTIN.lat),
+              fill: [1, 0, 0, 0.5],
+              height: 'clampGround',
+            },
+            // Its antipode: straight behind it, past the horizon.
+            {
+              id: 'far',
+              geometry: box(AUSTIN.lon + 180, -AUSTIN.lat, 1),
+              fill: [0, 0, 1, 0.5],
+              height: 'clampGround',
+            },
+          ]);
+          await settled(r);
+          await drawn(h, r);
+          const s = r.query.project(h.toEcef({ ...AUSTIN, height: 0 }));
+          ok(s, 'the centre projects');
+          const hits = r.query
+            .drillPick(s.x, s.y)
+            .filter((hit) => hit.set === 'conf:overlay-shapes')
+            .map((hit) => hit.id);
+          ok(hits.includes('near'), 'drawn and picked with nothing under it');
+          ok(!hits.includes('far'), 'not drawn through the globe');
+          shapes.dispose();
+        } finally {
+          r.globe.setGlobeVisible(true);
+        }
       },
     ),
     check(
@@ -5484,6 +5567,81 @@ export function portChecks() {
       },
     ),
     check(
+      'globe.imagery.canvas',
+      'a single-image layer takes its picture from a canvas, and only a single-image layer without a url does',
+      async (h, r) => {
+        await overAustin(h, r, 200000);
+        const page = typeof document !== 'undefined';
+        const pixels = h.pixels !== false && page;
+        /** A solid red canvas, or a stand-in of its size where no page makes one. */
+        let image = { width: 16, height: 16 };
+        if (page) {
+          image = document.createElement('canvas');
+          image.width = 16;
+          image.height = 16;
+          const g = image.getContext('2d');
+          g.fillStyle = '#ff0000';
+          g.fillRect(0, 0, 16, 16);
+        }
+        const before = r.globe.imagery.list().length;
+        // A layer a non-conforming renderer adds anyway is removed again, so
+        // a failing check leaves the scene as it found it.
+        const refused = (spec) => () => r.globe.imagery.add(spec)?.remove?.();
+        throws(
+          refused({
+            kind: 'xyz',
+            url: 'https://a.invalid/{z}/{x}/{y}.png',
+            image,
+          }),
+          'an image on xyz imagery',
+        );
+        throws(
+          refused({ kind: 'single-image', url: PIXEL_PNG, image }),
+          'an image and a url',
+        );
+        equal(
+          r.globe.imagery.list().length,
+          before,
+          'a refused spec adds no layer',
+        );
+        const layer = r.globe.imagery.add({
+          kind: 'single-image',
+          image,
+          rectangle: {
+            west: AUSTIN.lon - 2,
+            south: AUSTIN.lat - 2,
+            east: AUSTIN.lon + 2,
+            north: AUSTIN.lat + 2,
+          },
+        });
+        try {
+          ok(r.globe.imagery.list().includes(layer), 'the layer is listed');
+          if (pixels) {
+            await settled(r);
+            r.frame.renderNow();
+            const s = r.query.project(h.toEcef({ ...AUSTIN, height: 0 }));
+            const read = r.readPixels({
+              crop: {
+                x: Math.round(s.x),
+                y: Math.round(s.y),
+                width: 1,
+                height: 1,
+              },
+            });
+            const [red, green, blue] = read.data;
+            ok(
+              red > 180 && green < 70 && blue < 70,
+              `the canvas is drawn: (${red}, ${green}, ${blue})`,
+            );
+          }
+        } finally {
+          layer.remove();
+        }
+        ok(!r.globe.imagery.list().includes(layer), 'and leaves on remove');
+      },
+      { bareSky: true },
+    ),
+    check(
       'globe.base.vector',
       'a vector base draws its style: the fills its filters keep, over its background; legacy string stops; transparent with no background; a style that fails to load changes nothing; a base without it draws none of it',
       async (h, r) => {
@@ -5798,8 +5956,7 @@ export function portChecks() {
           g.fillStyle = colour;
           g.fillRect(0, 0, 32, 32);
         };
-        // Red from the first recorded frame: a blank canvas until the first
-        // tick read dark early in the segment on a loaded runner.
+        // Red from the first recorded frame.
         fill();
         const paint = setInterval(fill, 20);
         const wait = (ms) => new Promise((done) => setTimeout(done, ms));

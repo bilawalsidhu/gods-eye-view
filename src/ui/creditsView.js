@@ -1,14 +1,12 @@
 /**
  * @module ui/creditsView
- * @description The attribution line, in the application's own DOM, for a
- * renderer that does not draw its own credit display: what the renderer's
- * credits port lists (its own credits, each base layer's, the layers' data
- * credits). Inline credits are shown on the line at the bottom left; the
- * rest are in the "Data attribution" list it opens. A credit is plain data
- * (`src/render/contract/credits.d.ts`): its text is set as text, and a link
- * or logo is kept only for a safe scheme. `CreditsView` renders the line and
- * the list; this owner keeps the credits shown, the list's open state and
- * its focus.
+ * @description The unified attribution line (`#gev-credits`) and split
+ * "Map & Data Sources" drawer (`#gev-credits-panel`) shared by every renderer
+ * (Cesium and WorldFX). Each credit is plain data
+ * (`src/render/contract/credits.d.ts`): inline credits sit in a single quiet
+ * line at the bottom left with predictable width and a hover/focus popover for
+ * long supplier lists; active view credits and startup catalog feeds open in
+ * separate sections of the drawer.
  */
 import { h, render as renderVue } from 'vue';
 import { findCredits } from '../render/rendererOf.js';
@@ -16,6 +14,7 @@ import { getLocale, onLocaleChange } from '../i18n/index.js';
 import CreditsView from './credits/CreditsView.vue';
 
 const PANEL_ID = 'gev-credits-panel';
+const ESRI_LEAD_RE = /^(Powered by Esri)\s*[—–-]\s*(?:Source:\s*)?(.+)$/i;
 
 /** The credits once each, in order: the same text and link are one. */
 function distinct(list) {
@@ -26,6 +25,47 @@ function distinct(list) {
     seen.add(key);
     return true;
   });
+}
+
+/**
+ * Split inline credits into pinned marks (logos, linked credits, and Esri's
+ * mandatory "Powered by Esri" lead) and trailing plain-text supplier strings
+ * that share the predictable-width truncated slot and its full hover popover.
+ */
+export function partitionInlineCredits(inline) {
+  const pinned = [];
+  const suppliers = [];
+  const logoNames = new Set();
+  for (const credit of inline) {
+    if (!credit.logoUrl) continue;
+    const norm = credit.text.trim().toLowerCase();
+    logoNames.add(norm);
+    if (norm === 'google maps') logoNames.add('google');
+  }
+  const seenSuppliers = new Set();
+  const pushSupplier = (text) => {
+    const trimmed = String(text ?? '').trim();
+    if (!trimmed) return;
+    const norm = trimmed.toLowerCase();
+    if (seenSuppliers.has(norm) || logoNames.has(norm)) return;
+    seenSuppliers.add(norm);
+    suppliers.push(trimmed);
+  };
+
+  for (const credit of inline) {
+    if (credit.logoUrl || credit.href) {
+      pinned.push(credit);
+      continue;
+    }
+    const esriMatch = ESRI_LEAD_RE.exec(credit.text.trim());
+    if (esriMatch) {
+      pinned.push({ text: esriMatch[1], inline: true, pinned: true });
+      pushSupplier(esriMatch[2]);
+      continue;
+    }
+    pushSupplier(credit.text);
+  }
+  return { pinned, suppliers };
 }
 
 /**
@@ -44,9 +84,11 @@ export function mountCreditsView(viewer, { root = document.body } = {}) {
   const elements = {};
   let inline = [];
   let listed = [];
+  let active = [];
+  let catalog = [];
   let open = false;
+  let popoverOpen = false;
 
-  // The view patches synchronously, so focus can move once it returns.
   const paint = () =>
     renderVue(
       h(CreditsView, {
@@ -54,37 +96,59 @@ export function mountCreditsView(viewer, { root = document.body } = {}) {
         panelId: PANEL_ID,
         inline,
         listed,
+        active,
+        catalog,
         open,
+        popoverOpen,
         locale: getLocale(),
         elements,
         onExpand,
         onClose,
         onKeydown,
+        onPopoverChange,
       }),
       host,
     );
 
+  const onDocumentPointerDown = (event) => {
+    if (!open) return;
+    const target = event.target;
+    if (elements.panel?.contains(target) || elements.bar?.contains(target)) {
+      return;
+    }
+    setOpen(false);
+  };
+
+  const syncOutsideListener = () => {
+    doc.removeEventListener('pointerdown', onDocumentPointerDown, true);
+    if (open) doc.addEventListener('pointerdown', onDocumentPointerDown, true);
+  };
+
   const setOpen = (next, { focus = false } = {}) => {
     open = next;
+    if (open) popoverOpen = false;
     paint();
-    if (open) elements.close.focus();
-    else if (focus) elements.expand.focus();
+    syncOutsideListener();
+    if (open) elements.close?.focus();
+    else if (focus) elements.expand?.focus();
   };
 
   const render = (all) => {
     const { bar, line, panel } = elements;
-    const focused = panel.contains(doc.activeElement);
+    const focused = Boolean(panel?.contains(doc.activeElement));
     const shown = distinct(Array.isArray(all) ? all : []);
     inline = shown.filter((credit) => credit.inline);
     listed = shown.filter((credit) => !credit.inline);
+    active = listed.filter((credit) => !credit.catalog);
+    catalog = listed.filter((credit) => credit.catalog);
     paint();
     if (listed.length === 0 && open) {
       // Focus in the list goes back to the line, not to the page.
       setOpen(false);
-      if (focused) (line.querySelector('a') ?? bar).focus();
-    } else if (focused && !panel.contains(doc.activeElement)) {
+      if (focused) (line?.querySelector('a') ?? bar)?.focus();
+    } else if (focused && !panel?.contains(doc.activeElement)) {
       // A link that focus was on was redrawn: focus stays in the list.
-      elements.close.focus();
+      elements.close?.focus();
     }
   };
 
@@ -93,6 +157,12 @@ export function mountCreditsView(viewer, { root = document.body } = {}) {
   }
   function onClose() {
     setOpen(false, { focus: true });
+  }
+  function onPopoverChange(next) {
+    if (open) next = false;
+    if (popoverOpen === next) return;
+    popoverOpen = next;
+    paint();
   }
   // Escape in the open list closes it (it takes focus as it opens).
   function onKeydown(event) {
@@ -107,6 +177,7 @@ export function mountCreditsView(viewer, { root = document.body } = {}) {
   // The view words its text again in the new locale, as it renders.
   const offLocale = onLocaleChange(paint);
   return () => {
+    doc.removeEventListener('pointerdown', onDocumentPointerDown, true);
     offChange();
     offLocale();
     renderVue(null, host);
