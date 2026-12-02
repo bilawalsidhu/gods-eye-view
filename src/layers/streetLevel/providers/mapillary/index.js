@@ -49,6 +49,7 @@ function createProviderState(context) {
     sequence: {
       selectedId: null,
       images: [],
+      ground: null,
       set: null,
       loading: false,
       /** Why the selected sequence's images could not load, until it goes. */

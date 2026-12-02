@@ -1131,6 +1131,12 @@ export function createGevActionRunner({
       if (enabled) _layerEnabledAt.set(layerId, Date.now());
       const layer = dataManager.getAll().find((item) => item.id === layerId);
       const snapshot = layer && enabled ? layerSnapshot(layer) : null;
+      // The Radio layer is its stations on the map; sound is control_radio's.
+      const radioAudio =
+        layerId === 'radio' && enabled
+          ? dataManager.layers.get('radio')?.module?.getUIState?.()
+              ?.audioState || 'stopped'
+          : null;
       return {
         ok: true,
         action: 'set_layer_visibility',
@@ -1139,6 +1145,14 @@ export function createGevActionRunner({
         ...lifecycleSummary,
         ...(snapshot?.feedState ? { feedState: snapshot.feedState } : {}),
         ...(snapshot?.source ? { source: snapshot.source } : {}),
+        ...(radioAudio
+          ? {
+              radioAudio,
+              next: RADIO_SOUNDING.includes(radioAudio)
+                ? undefined
+                : RADIO_LAYER_SILENT,
+            }
+          : {}),
       };
     }
 
@@ -3972,6 +3986,9 @@ async function resolveRadioLocation(
 
 /** Radio audio states in which a stream is sounding or about to. */
 const RADIO_SOUNDING_STATES = new Set(['playing', 'loading', 'buffering']);
+/** What a shown Radio layer with no station sounding means for the user. */
+const RADIO_LAYER_SILENT =
+  'The Radio layer shows stations on the map and plays no sound; control_radio play starts a station.';
 
 /** Voice Radio controls over the Radio layer's public player surface. */
 export async function controlRadio(
@@ -4143,7 +4160,16 @@ export async function controlRadio(
         summarize,
       );
     }
-    return { ok: true, action: 'control_radio', ...summarize() };
+    const state = summarize();
+    return {
+      ok: true,
+      action: 'control_radio',
+      ...state,
+      next:
+        shouldEnable && !RADIO_SOUNDING.includes(state.audioState)
+          ? RADIO_LAYER_SILENT
+          : undefined,
+    };
   }
   if (action === 'status')
     return { ok: true, action: 'control_radio', ...summarize() };

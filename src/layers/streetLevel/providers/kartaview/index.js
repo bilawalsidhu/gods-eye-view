@@ -44,6 +44,8 @@ import {
 
 /** Photos kept in memory by id (sequence pages fill it). */
 const PHOTO_CACHE_SIZE = 4000;
+/** How long a photo whose files were missing stays skipped before it is asked again. */
+const GONE_RECHECK_MS = 5 * 60_000;
 /** Sequence pages kept in memory. */
 const PAGE_CACHE_SIZE = 12;
 
@@ -94,6 +96,7 @@ export function createKartaViewProvider({
         sequence: {
           selectedId: null,
           images: [],
+          ground: null,
           set: null,
           loading: false,
           error: null,
@@ -230,29 +233,50 @@ export function createKartaViewProvider({
       }
 
       /**
-       * Photo id → whether its file is there (archived ones are not). Only
-       * a definite answer is kept: a storage hiccup is asked again next
-       * time, and meanwhile the photo is tried. A probe is shared, so it
-       * runs to its own timeout rather than any one caller's abort.
+       * Photo id → whether it can be shown: its large thumbnail or its full
+       * photo is there (archived ones have neither). The viewer shows either,
+       * so only both missing hides a photo. A KartaView hiccup is asked again
+       * next time, and meanwhile the photo is tried; a missing answer is
+       * asked again after GONE_RECHECK_MS, as the proxy's "missing" can be
+       * a passing fault. A probe is shared, so it runs to its own timeout
+       * rather than any one caller's abort.
        */
       const probes = createLru(PHOTO_CACHE_SIZE);
       function showable(photo) {
-        if (!photo?.urls?.view) return Promise.resolve(false);
-        let probe = probes.get(photo.id);
-        if (!probe) {
-          probe = source.probeImage(photo.urls.view).then(
-            (answer) => {
-              if (answer === null) probes.delete(photo.id);
-              return answer !== false;
-            },
-            () => {
-              probes.delete(photo.id);
-              return true;
-            },
+        const files = [
+          ...new Set([photo?.urls?.view, photo?.urls?.full]),
+        ].filter(Boolean);
+        if (!files.length) return Promise.resolve(false);
+        let entry = probes.get(photo.id);
+        if (entry?.recheckAt <= Date.now()) entry = null;
+        if (!entry) {
+          const fresh = { recheckAt: Infinity, probe: null };
+          const forget = () => {
+            if (probes.get(photo.id) === fresh) probes.delete(photo.id);
+          };
+          const asks = files.map((url) =>
+            source.probeImage(url).catch(() => null),
           );
-          probes.set(photo.id, probe);
+          // Either file found settles it at once.
+          const found = Promise.any(
+            asks.map((ask) =>
+              ask.then((answer) => (answer === true ? true : Promise.reject())),
+            ),
+          ).catch(() => null);
+          const all = Promise.all(asks).then((answers) => {
+            if (answers.includes(true)) return true;
+            if (answers.includes(null)) {
+              forget();
+              return true;
+            }
+            fresh.recheckAt = Date.now() + GONE_RECHECK_MS;
+            return false;
+          });
+          fresh.probe = Promise.race([found.then((hit) => hit ?? all), all]);
+          probes.set(photo.id, fresh);
+          entry = fresh;
         }
-        return probe;
+        return entry.probe;
       }
 
       // A tile's way segments, kept a while: panning back, or a filter

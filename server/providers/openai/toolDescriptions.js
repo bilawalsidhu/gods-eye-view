@@ -6,15 +6,10 @@ import {
 export const ACTION_DESCRIPTIONS = {
   fly_to_location: {
     description:
-      "Fly the God's Eye View camera to a known city, geocoded country/region/city/landmark, or explicit WGS84 coordinate. Countries/cities frame the whole place; landmarks/buildings use close framing.",
+      "Fly the God's Eye View camera to a geocoded country/region/city/landmark, or explicit WGS84 coordinate. Countries/cities frame the whole place; landmarks/buildings use close framing.",
     $position: 1,
     parameters: {
       properties: {
-        locationId: {
-          description:
-            'Known city preset ID. Use when the requested place matches one of these cities.',
-          $position: 2,
-        },
         query: {
           description:
             'Plain place search query, e.g. "London", "Eiffel Tower", or "Dubai Marina". "pointer" = the spot under the cursor.',

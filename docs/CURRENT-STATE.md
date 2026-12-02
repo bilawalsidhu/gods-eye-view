@@ -2167,7 +2167,9 @@ Voice and HUD snapshots use the shared feedState classifier. Analyst follow-ups 
 Analyst records come on demand from each layer's `getAnalystRecords`: flights, military, local ADS-B, vessels, satellites, launches, earthquakes, FIRMS (VIIRS and MODIS, with a `sensor` field), fire perimeters, cyclones, transit, bikeshare, ALPR cameras, mapped installations, datacenters and dams. `analyst_query` counts the whole loaded set (up to 250,000 records per layer; past that `coverage.records` reports `returned`, `total` and `truncated: true` and the result carries `complete: false`). Ranking keeps a top-k and scans in 20,000-row slices that yield to the page and stop when superseded. It refuses unknown fields, operators, units that do not convert (`altitudeM(ft)` converts), wrong-typed values, invalid centres, unknown scope kinds and sort fields with `code` and `allowed`, refuses a follow-up with no previous answer (`NO_RESULT_CONTEXT`) or naming other layers than that answer (`FOLLOW_UP_MISMATCH`), refuses a filter or sort on a field the manifest lists for a layer but its source does not carry (`FIELD_UNAVAILABLE`, from the layer's `getAnalystFields`) instead of counting no matches, and tells `LAYER_OFF`, `NOT_READY` and `FEED_UNAVAILABLE` apart from a real zero (each stated as a fact, never an instruction); a queried layer that is off, whether the answer is `LAYER_OFF` or `partial`, is named in `layersOff` with `turnOn` saying which calls turn it on, and the map is unchanged; with `enableLayers: true` the query turns those layers on with the request's origin, waits for their first data (at most 8 s) and is asked again, answering with `layersTurnedOn` (`layersStillLoading` when the wait ran out, `layersNotTurnedOn` when one could not be); by voice, a `radius` scope that names a place without a centre is placed by the place search (`placeSearch.geocode`) before the query, and one it cannot place is refused saying the centre can come from `resolve_area` or `search_places`; with a Flights filter set, a voice answer over Flights, and `get_entity_context`, carry `flightsFilter` and a `flightsFilterNote` ("Flights shows only helicopters, airline DAL, so other flights are not counted.") as the result's first field; an analyst answer (by its query, its layers or the Contacts window it reports) also has it in its `summary`, its spoken line (`say`, `src/voice/speech.js`) and first in the card's caveat; when only some layers can answer the result is `partial` with `unanswered` ids. The Contacts-window path applies the same filters, ranking and item shape to one immutable panel snapshot. Each aircraft layer retains at most 20,000 rows; reaching that bound sets `complete: false` and the spoken/card count becomes “At least”, never an exact claim. A superseded query never replaces follow-up memory, while sibling analyst calls from one assistant response do not cancel one another. Items carry `lat`/`lon`; the feed window (earthquakes and FIRMS: last 24 h, or for FIRMS the 24 hours to a snapshot's `at`), the precise scope and any caveat sit in `display`, which is on-screen detail rather than something the model recites. "In view" is a radius around the view centre, not the visible footprint. Satellite distance is ground distance.
 
 Contacts nearest-aircraft follow-ups retain the snapshot's distance basis even
-after the camera moves. An explicit new scope replaces that basis. Provider
+after the camera moves. A follow-up after a radius around a given place keeps
+measuring from that place, to the same point the radius measured. An explicit
+new scope replaces that basis. Provider
 instructions require an analyst query for requested lists and use the requested
 radius rather than substituting the panel's fixed window. Analyst speech carries
 stale/degraded feed status and does not speak an authoritative unavailable count.
@@ -2381,12 +2383,20 @@ tile streams in; floors resolve before new badges appear (bounded wait), and a
 badge whose cell has not resolved clamps until it does, then moves in place.
 Overlay anchors start on the same floor and write marker properties only on
 change. Once the camera is still and tiles have settled, each overlay anchor is
-replaced once by the rendered surface under it (two depth samples per paint,
-accepted only within -30/+40 m of the floor cell), so badges do not float or
-sink on slopes; wedge corners follow their own floor cells instead of staying
-level with the apex. Unknown bearings never acquire a wedge. The selected
-card's `DIRECTION` wraps after rounding to whole degrees, so a mapped bearing
-of 359.5° or more reads `0°` rather than `360°`. The row reads
+replaced once by the rendered surface under it (accepted only within -30/+40 m
+of the floor cell), so badges do not float or sink on slopes; wedge corners
+follow their own floor cells instead of staying level with the apex. A sample
+outside that window puts the badge on its floor, also when the floor resolves
+after the check. Depth samples run outside the overlay paint, one per frame
+(every 250 ms while the host stops animation frames), and only on photoreal
+tiles (or where the globe port cannot say whether the globe is drawn). A drawn
+globe answers from its terrain (`sampleHeightNow` against `terrain`), read again
+whenever a badge is rebuilt. Checked depth samples are kept per camera (up to
+2,048) until the map source changes, even with the layer off; a rebuilt badge
+reuses its sample against the current floor, or the height it was placed at
+while that floor is not cached. Unknown bearings never acquire a wedge. The
+selected card's `DIRECTION` wraps after rounding to whole degrees, so a mapped
+bearing of 359.5° or more reads `0°` rather than `360°`. The row reads
 `N nearby · M on screen`; when every loaded camera is outside the view it adds
 "None on screen — nearby cameras are outside the view" instead of looking
 unloaded. `scripts/qa-alpr-journey.mjs` drives an Austin journey with ALPR off,
@@ -3258,9 +3268,7 @@ trail drawn through, one curve (`src/data/fixCurve.js`): a biarc, two constant-r
 turns sent to the renderer as contract `arc` segments, passing through both reports and
 leaving each along its reported track, so the icon sits on its trail with no offset.
 Pairs with no track, slower than 10 m/s, or with a track more than 75° off the line
-between them are not one constant-rate turn: in the air, the trail joins them along the
-centripetal Catmull-Rom through them and their neighbours (a point per 2° the line turns
-seen from above, none under 5°, at most 16), and on the ground straight. The trail samples
+between them are joined straight, the trail as the icon. The trail samples
 the curve at least every degree of turn. While an aircraft is tracked (Flights and
 Military Flights), its source's track is read again every minute (`TRAIL_REFRESH_MS`) and
 replaces the trail up to the track's newest fix, so a dense track keeps the trail's shape
@@ -6837,7 +6845,9 @@ step skips as `no Google key`.
 
 KartaView (`providers/kartaview/`) is keyless and browser-side: CORS is open
 on `api.kartaview.org` (the documented `api.openstreetcam.org` answers but
-serves empty tiles), `cdn.kartaview.org` and `storage*.openstreetcam.org`.
+serves empty tiles) and `cdn.kartaview.org`. Photos always load through the
+`cdn.kartaview.org` image proxy, probes too: `storage*.openstreetcam.org`
+resolves to a private address, so a browser only times out on it.
 Its chip starts off. Coverage comes from z14 JSON tiles below 2.5 km above
 ground and z13 up to 6 km (lower zooms take seconds per tile; z10 does not
 answer), so higher up the hint says to zoom in, and an empty view says there
@@ -10581,6 +10591,12 @@ to its source feature, including generated IDs and IDs that collide with
 Cesium's multipart suffixes. Each segment gets its own feature's styling, click
 destination and horizon-culling reference, and each source feature has one
 reference stem. The source collections are not modified.
+
+Landing pins without a height are ground-clamped billboards, and Cesium
+reads the terrain height as it creates each one. A load adds the pins to
+their set `CABLE_LANDING_REVEALS_PER_FRAME` per rendered frame, those in
+view from the camera first, so switching the layer on does not do every
+read in one task; a disable drops the ones still waiting.
 
 Natural Earth regions and neighborhood polygon lookup are package exports,
 with lazy loaders, retry behavior, bundled datasets and attribution. The cable
