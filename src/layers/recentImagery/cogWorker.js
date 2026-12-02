@@ -2,15 +2,25 @@
  * Web Worker that reads Sentinel-2 Cloud-Optimised GeoTIFFs and answers
  * `cogClient.js` requests with PNG bytes. Messages in:
  * `{ id, type: 'tile', tile, scenes, render }`,
- * `{ id, type: 'thumbnail', … }`, `{ id, type: 'export', … }`,
+ * `{ id, type: 'thumbnail', … }`,
+ * `{ id, type: 'export', box, scenes, maxSide, render, credit, scale }`,
  * `{ id, type: 'cancel' }`; `scenes` are STAC
  * granules (`stac.js`). Out: `{ id, ok: true, bytes, drawn }` (bytes
- * transferred, null when nothing is drawn) or `{ id, ok: false, error }` /
- * `{ id, ok: false, cancelled: true }`.
+ * transferred, null when nothing is drawn; an export adds `metresPerPixel`)
+ * or `{ id, ok: false, error }` / `{ id, ok: false, cancelled: true }`.
  */
 
 import { fromUrl } from 'geotiff';
-import { clearNoData, previewPlacements, renderTile } from './cogTiles.js';
+import {
+  EXPORT_MAX_SIDE,
+  clearNoData,
+  exportGeometry,
+  footerLayout,
+  pngWithText,
+  previewPlacements,
+  renderBox,
+  renderTile,
+} from './cogTiles.js';
 
 const OPEN_LIMIT = 8;
 // geotiff reads a remote file in 64 KiB blocks and keeps them in a QuickLRU
@@ -231,6 +241,37 @@ async function drawPreviewCanvas(placed, size) {
 }
 
 /**
+ * The export's canvas: bands of the image put from the top, then the footer
+ * text on a dark strip, encoded as PNG.
+ * @param {number} width
+ * @param {number} height image and footer, px
+ */
+function createExportCanvas(width, height) {
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext('2d');
+  return {
+    putBand(rgba, top, rows) {
+      context.putImageData(new ImageData(rgba, width, rows), 0, top);
+    },
+    drawFooter(layout, lines) {
+      context.fillStyle = '#111';
+      context.fillRect(0, layout.top, width, layout.height);
+      context.fillStyle = '#eee';
+      context.font = `${layout.fontPx}px sans-serif`;
+      context.textBaseline = 'top';
+      lines.forEach((text, i) => {
+        const { x, y } = layout.lines[i];
+        context.fillText(String(text ?? ''), x, y, layout.maxWidth);
+      });
+    },
+    async encode() {
+      const blob = await canvas.convertToBlob({ type: 'image/png' });
+      return blob.arrayBuffer();
+    },
+  };
+}
+
+/**
  * The worker's request handler, with reading, encoding and posting injected.
  * @param {object} [options]
  * @param {(url: string) => Promise<object>} [options.open]  URL → GeoTIFF
@@ -240,6 +281,9 @@ async function drawPreviewCanvas(placed, size) {
  *   [options.loadPreview] URL → decoded preview image
  * @param {(placed: object[], size: number) => Promise<ArrayBuffer>}
  *   [options.drawPreviews] placed images → PNG bytes
+ * @param {(width: number, height: number) => { putBand: Function,
+ *   drawFooter: Function, encode: () => Promise<ArrayBuffer> }}
+ *   [options.exportCanvas] the export's canvas
  * @param {(message: object, transfer?: Transferable[]) => void} options.post
  * @returns {{ handle: (message: object) => Promise<void> }}
  */
@@ -248,19 +292,22 @@ export function createCogHandler({
   encodePng = encodePngCanvas,
   loadPreview = loadPreviewImage,
   drawPreviews = drawPreviewCanvas,
+  exportCanvas = createExportCanvas,
   post,
 }) {
   const running = new Map();
 
-  async function drawTile({ tile, scenes, render = 'tci' }, signal) {
-    // Files are opened only for a scene that meets the tile while pixels are
-    // still empty (renderTile's openScene).
+  /**
+   * The granules as listed scenes, opened and read on demand. Files are
+   * opened only for a scene that meets the pixels while they are still
+   * empty (renderTile's openScene). A scene that cannot be opened or read
+   * is skipped and its error kept in `failures`: with nothing drawn, it is
+   * the answer, so a passing failure is not kept as empty imagery.
+   */
+  function sceneAccess(scenes, signal) {
     const listed = (Array.isArray(scenes) ? scenes : [])
       .filter((granule) => typeof granule?.assets?.visual === 'string')
       .map((granule) => ({ granule, footprints: footprintsOf(granule) }));
-    // A scene that cannot be opened or read is skipped. With nothing drawn,
-    // its error is the answer, so a passing failure is not kept as an empty
-    // tile.
     const failures = [];
     const skip = (error) => {
       if (signal.aborted) throw error;
@@ -286,19 +333,78 @@ export function createCogHandler({
         return readWindow(scene, options).catch(skip);
       }
     };
+    return { listed, failures, openScene, readWindow: readOrRetry };
+  }
+
+  async function drawTile({ tile, scenes, render = 'tci' }, signal) {
+    const access = sceneAccess(scenes, signal);
     const { rgba, drawn } = await renderTile({
       tile,
-      scenes: listed,
+      scenes: access.listed,
       size: TILE_SIZE,
-      readWindow: readOrRetry,
-      openScene,
+      readWindow: access.readWindow,
+      openScene: access.openScene,
       render,
       signal,
     });
-    if (failures.length && !drawn) throw failures[0];
+    if (access.failures.length && !drawn) throw access.failures[0];
     const bytes = drawn ? await encodePng(rgba, TILE_SIZE, TILE_SIZE) : null;
     signal.throwIfAborted();
     return { bytes, drawn };
+  }
+
+  /**
+   * The box at native resolution up to `maxSide` px a side, drawn in row
+   * bands onto one canvas, with the credit and scale in a footer below the
+   * image and the credit in the PNG's `Copyright` text.
+   */
+  async function drawExport(
+    {
+      box,
+      scenes,
+      maxSide = EXPORT_MAX_SIDE,
+      render = 'tci',
+      credit = '',
+      scale = '',
+    },
+    signal,
+  ) {
+    if (box && Number(box.west) > Number(box.east))
+      throw new Error('An export cannot cross the dateline');
+    const geometry = exportGeometry(box, { maxSide });
+    if (!geometry) throw new Error('An export needs a box with an area');
+    const { width, height, metresPerPixel } = geometry;
+    const layout = footerLayout(width, height);
+    const access = sceneAccess(scenes, signal);
+    // Only bands with a pixel drawn are put on the canvas, which is made for
+    // the first of them.
+    let canvas = null;
+    const { drawn } = await renderBox({
+      box,
+      width,
+      height,
+      metresPerPixel,
+      scenes: access.listed,
+      readWindow: access.readWindow,
+      openScene: access.openScene,
+      render,
+      signal,
+      onBand(rgba, top, rows) {
+        let opaque = false;
+        for (let i = 3; i < rgba.length && !opaque; i += 4)
+          opaque = rgba[i] > 0;
+        if (!opaque) return;
+        canvas ??= exportCanvas(width, height + layout.height);
+        canvas.putBand(rgba, top, rows);
+      },
+    });
+    if (access.failures.length && !drawn) throw access.failures[0];
+    if (!drawn) return { bytes: null, drawn: false, metresPerPixel };
+    canvas.drawFooter(layout, [credit, scale]);
+    const png = await canvas.encode();
+    signal.throwIfAborted();
+    const bytes = pngWithText(png, 'Copyright', credit).buffer;
+    return { bytes, drawn: true, metresPerPixel };
   }
 
   /** The scenes' previews placed in the box's square; a failed one is skipped. */
@@ -357,25 +463,32 @@ export function createCogHandler({
       running.get(id)?.abort();
       return;
     }
-    if (type === 'export') {
-      post({ id, ok: false, error: 'not implemented' });
-      return;
-    }
     if (type === 'thumbnail' && message.kind !== 'preview') {
       post({ id, ok: false, error: `Unknown thumbnail kind: ${message.kind}` });
       return;
     }
-    if (type !== 'tile' && type !== 'thumbnail') {
+    const draw = new Map([
+      ['tile', drawTile],
+      ['thumbnail', drawThumbnail],
+      ['export', drawExport],
+    ]).get(type);
+    if (!draw) {
       post({ id, ok: false, error: `Unknown request type: ${type}` });
       return;
     }
     const controller = new AbortController();
     running.set(id, controller);
     try {
-      const { bytes, drawn } = await (
-        type === 'tile' ? drawTile : drawThumbnail
-      )(message, controller.signal);
-      post({ id, ok: true, bytes, drawn }, bytes ? [bytes] : []);
+      const { bytes, drawn, metresPerPixel } = await draw(
+        message,
+        controller.signal,
+      );
+      post(
+        metresPerPixel === undefined
+          ? { id, ok: true, bytes, drawn }
+          : { id, ok: true, bytes, drawn, metresPerPixel },
+        bytes ? [bytes] : [],
+      );
     } catch (error) {
       if (controller.signal.aborted) post({ id, ok: false, cancelled: true });
       else post({ id, ok: false, error: String(error?.message ?? error) });

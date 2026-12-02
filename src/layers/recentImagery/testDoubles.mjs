@@ -226,9 +226,22 @@ export function fakeRenderer() {
   let peak = 0;
   /** Every host the renderer was bound to, as given. */
   const hosts = [];
+  const exports = [];
   return {
     calls,
     hosts,
+    /** Every `exportImage` call: `{ candidate, box, options }`. */
+    exports,
+    /** What `exportImage` answers. */
+    exportAnswer: {
+      bytes: new ArrayBuffer(8),
+      drawn: true,
+      metresPerPixel: 10,
+    },
+    async exportImage(candidate, box, options) {
+      exports.push({ candidate, box, options });
+      return this.exportAnswer;
+    },
     rebind(next) {
       calls.push(['rebind', next.kind]);
       hosts.push(next);

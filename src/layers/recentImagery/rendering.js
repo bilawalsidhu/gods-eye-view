@@ -15,6 +15,7 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { markBaseTileset } from '../../render/baseTilesets.js';
 import { drawOf } from '../../render/rendererOf.js';
+import { EXPORT_MAX_SIDE } from './cogTiles.js';
 import {
   PRODUCTS,
   SLOT_IDS,
@@ -91,7 +92,7 @@ function admitTileRequests(admission, requestRender) {
  * viewer's globe port.
  * Cloud-Optimised GeoTIFF days (`PRODUCTS[p].cog`) draw through `cog`, a
  * client of the COG worker, and `creditFor` names each day's credit.
- * @param {{ tileTemplate: (product: string, day: string) => string, creditFor: (candidate: object) => string, cog?: { tile: Function }, maxTileRequests?: number, requestRender?: (reason: string) => void }} options
+ * @param {{ tileTemplate: (product: string, day: string) => string, creditFor: (candidate: object) => string, cog?: { tile: Function, exportImage?: Function }, maxTileRequests?: number, requestRender?: (reason: string) => void }} options
  */
 export function createRecentImageryRenderer({
   tileTemplate,
@@ -272,6 +273,35 @@ export function createRecentImageryRenderer({
       }
       requestRender('recent-imagery-show');
       return true;
+    },
+
+    /**
+     * A COG day's box as a PNG from the worker, at native resolution up to
+     * `maxSide` px a side, with its credit and the `scale` line in a footer
+     * below the image. Null for a day the worker does not draw.
+     * @param {object} candidate
+     * @param {object} box Degrees box.
+     * @param {{ maxSide?: number, scale?: string, signal?: AbortSignal }} [options]
+     * @returns {Promise<{ bytes: ArrayBuffer | null, drawn: boolean, metresPerPixel: number } | null>}
+     */
+    exportImage(
+      candidate,
+      box,
+      { maxSide = EXPORT_MAX_SIDE, scale = '', signal } = {},
+    ) {
+      if (!PRODUCTS[candidate?.product]?.cog || !cog?.exportImage)
+        return Promise.resolve(null);
+      return cog.exportImage(
+        {
+          box,
+          scenes: candidate.granules,
+          maxSide,
+          render: 'tci',
+          credit: creditFor(candidate),
+          scale,
+        },
+        signal,
+      );
     },
 
     /** @param {'a'|'b'} slotId */

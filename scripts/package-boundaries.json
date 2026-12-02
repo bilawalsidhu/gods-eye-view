@@ -9043,6 +9043,7 @@
       "src/layers/wind/model.js",
       "src/layers/recentImagery/catalog.js",
       "src/layers/recentImagery/model.js",
+      "src/layers/recentImagery/stac.js",
       "src/layers/submarineCables/bundledSource.js",
       "src/layers/alpr/source.js",
       "src/layers/alpr/policy.js",

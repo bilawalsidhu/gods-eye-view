@@ -156,7 +156,7 @@ test('the newest clear acquisition is chosen and pinned through the layer', asyn
   assert.equal(result.say, 'Sentinel-2 from 2026-09-18, 12% cloud');
   assert.deepEqual(
     layer.calls.map((c) => c[0]),
-    ['setSources', 'setMode', 'useCurrentView', 'setAssignment'],
+    ['setMode', 'useCurrentView', 'setAssignment'],
   );
   assert.deepEqual(layer.calls.at(-1), [
     'setAssignment',
@@ -286,6 +286,47 @@ test('a small area across the date line is pinned at its short-arc centre', asyn
   const [, lon, lat] = layer.calls.find((c) => c[0] === 'boxFromPinAt');
   assert.ok(Math.abs(Math.abs(lon) - 180) < 1e-9, `pin lon ${lon}, not 0`);
   assert.equal(lat, 0.005);
+});
+
+test('find_imagery with source s2 shows only Sentinel-2', async () => {
+  const s2 = {
+    ...hls('2026-09-20', 4),
+    key: 'S2:2026-09-20',
+    product: 'S2',
+  };
+  const layer = fakeLayer({ candidates: [s2, ...CANDIDATES] });
+  const result = await findImagery(deps(layer).value, { source: 's2' });
+  assert.deepEqual(layer.calls[0], [
+    'setSources',
+    { s2: true, hls: false, viirs: false },
+  ]);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.shown, {
+    date: '2026-09-20',
+    source: 'Sentinel-2 L2A · 10 m',
+    resolutionM: 10,
+    cloudPct: 4,
+    onMap: true,
+  });
+  assert.equal(result.say, 'Sentinel-2 L2A · 10 m from 2026-09-20, 4% cloud');
+});
+
+test('every named source sets all three chips; no source keeps the chips that are on', async () => {
+  const cases = [
+    ['hls', { s2: false, hls: true, viirs: false }],
+    ['viirs', { s2: false, hls: false, viirs: true }],
+    ['s2', { s2: true, hls: false, viirs: false }],
+    ['any', { s2: true, hls: true, viirs: true }],
+  ];
+  for (const [source, sources] of cases) {
+    const layer = fakeLayer();
+    await findImagery(deps(layer).value, { source });
+    assert.deepEqual(layer.calls[0], ['setSources', sources], source);
+  }
+  const layer = fakeLayer();
+  await findImagery(deps(layer).value, {});
+  assert.ok(!layer.calls.some(([name]) => name === 'setSources'));
+  assert.deepEqual(layer.getSnapshot().sources, { hls: false, viirs: true });
 });
 
 test('a box the layer refuses is refused with its reason, and the layer is turned on first', async () => {

@@ -1657,6 +1657,7 @@
   "Box and images cleared": "Bereich und Bilder gelöscht",
   "SENTINEL-2 · 10 m": "SENTINEL-2 · 10 m",
   "Narrow the box to 200 km for 10 m": "Bereich auf 200 km verkleinern für 10 m",
+  "{metres} per pixel": "{metres} pro Pixel",
   "Sentinel-2 L2A, 10 m, every 2–5 days": "Sentinel-2 L2A, 10 m, alle 2–5 Tage",
   "MORE DETAIL · 30 m": "MEHR DETAILS · 30 m",
   "Sentinel-2 and Landsat via HLS, 30 m, every 2–6 days": "Sentinel-2 und Landsat über HLS, 30 m, alle 2–6 Tage",

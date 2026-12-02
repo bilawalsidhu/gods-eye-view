@@ -1,13 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { crc32 } from 'node:zlib';
+
 import {
+  EXPORT_MAX_SIDE,
   clearNoData,
+  exportGeometry,
+  footerLayout,
+  pngWithText,
   previewPlacements,
   presenceByHalf,
+  renderBox,
   renderTile,
   tileBounds,
 } from './cogTiles.js';
+import { boxFromPin, boxSideKm } from './model.js';
 import { lonLatToUtm, utmFromEpsg, utmToLonLat } from './utm.js';
 
 const SIZE = 256;
@@ -592,4 +600,297 @@ test('near-black preview pixels become transparent, others are kept', () => {
     [...rgba],
     [0, 0, 0, 0, 4, 4, 4, 0, 5, 4, 4, 255, 200, 10, 0, 255],
   );
+});
+
+// ---- export ------------------------------------------------------------
+
+test('an export keeps native 10 m up to 4096 px a side', () => {
+  assert.equal(EXPORT_MAX_SIDE, 4096);
+  const box = boxFromPin(LON, LAT, 20);
+  const { width, height } = boxSideKm(box);
+  assert.deepEqual(exportGeometry(box), {
+    width: Math.round(width * 100),
+    height: Math.round(height * 100),
+    metresPerPixel: 10,
+  });
+  // Just under 40.96 km is still 10 m: about 4090 px.
+  const edge = exportGeometry(boxFromPin(LON, LAT, 40.9));
+  assert.equal(edge.metresPerPixel, 10);
+  assert.ok(Math.max(edge.width, edge.height) > 4080);
+  assert.ok(Math.max(edge.width, edge.height) <= 4096);
+});
+
+test('a larger box is downsampled to 4096 px on its longer side', () => {
+  const box = { west: 51, south: 25, east: 52.5, north: 25.8 };
+  const { width, height } = boxSideKm(box);
+  const geometry = exportGeometry(box);
+  assert.equal(geometry.width, 4096);
+  assert.equal(geometry.metresPerPixel, (width * 1000) / 4096);
+  assert.equal(
+    geometry.height,
+    Math.round((height * 1000) / geometry.metresPerPixel),
+  );
+  const small = exportGeometry(box, { maxSide: 1000 });
+  assert.equal(small.width, 1000);
+  assert.equal(small.metresPerPixel, (width * 1000) / 1000);
+});
+
+test('an export of a box with no area or bad edges has no geometry', () => {
+  assert.equal(exportGeometry(null), null);
+  assert.equal(exportGeometry({ west: 1, south: 2, east: 1, north: 3 }), null);
+  assert.equal(
+    exportGeometry({ west: 'x', south: 2, east: 1, north: 3 }),
+    null,
+  );
+});
+
+test('the footer holds two lines below the image, inside the image width', () => {
+  for (const width of [200, 2000, 4096]) {
+    const layout = footerLayout(width, 900);
+    assert.equal(layout.top, 900);
+    assert.ok(layout.height > 0);
+    assert.ok(layout.fontPx >= 12 && layout.fontPx <= 40, `${layout.fontPx}`);
+    assert.equal(layout.lines.length, 2);
+    assert.equal(layout.maxWidth, width - 2 * layout.lines[0].x);
+    const [first, second] = layout.lines;
+    assert.ok(first.y >= layout.top, 'the first line starts in the footer');
+    assert.ok(second.y >= first.y + layout.fontPx, 'the lines do not overlap');
+    assert.ok(
+      second.y + layout.fontPx <= layout.top + layout.height,
+      'the second line ends in the footer',
+    );
+  }
+  // The text grows with the image but stays readable at both ends.
+  assert.equal(footerLayout(200, 0).fontPx, 12);
+  assert.equal(footerLayout(4096, 0).fontPx, 40);
+});
+
+/** One PNG chunk: length, type, data and CRC. */
+function chunk(type, data) {
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), Buffer.from(data)]);
+  const out = Buffer.alloc(body.length + 8);
+  out.writeUInt32BE(data.length, 0);
+  body.copy(out, 4);
+  out.writeUInt32BE(crc32(body), body.length + 4);
+  return out;
+}
+
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const TINY_PNG = Buffer.concat([
+  PNG_SIGNATURE,
+  chunk('IHDR', Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0])),
+  chunk('IDAT', Buffer.from([1, 2, 3])),
+  chunk('IEND', Buffer.alloc(0)),
+]);
+
+/** The chunks of a PNG as `{ type, data, crcOk }`. */
+function chunksOf(bytes) {
+  const buffer = Buffer.from(bytes);
+  assert.deepEqual(buffer.subarray(0, 8), PNG_SIGNATURE);
+  const out = [];
+  for (let at = 8; at < buffer.length;) {
+    const length = buffer.readUInt32BE(at);
+    const type = buffer.toString('latin1', at + 4, at + 8);
+    const data = buffer.subarray(at + 8, at + 8 + length);
+    const crc = buffer.readUInt32BE(at + 8 + length);
+    out.push({
+      type,
+      data,
+      crcOk: crc === crc32(buffer.subarray(at + 4, at + 8 + length)),
+    });
+    at += length + 12;
+  }
+  return out;
+}
+
+test('the PNG gets a Copyright tEXt chunk right after its header', () => {
+  const credit =
+    'Contains modified Copernicus Sentinel data 2026 · Earth Search';
+  const out = pngWithText(TINY_PNG, 'Copyright', credit);
+  assert.ok(out instanceof Uint8Array);
+  const chunks = chunksOf(out);
+  assert.deepEqual(
+    chunks.map((c) => c.type),
+    ['IHDR', 'tEXt', 'IDAT', 'IEND'],
+  );
+  assert.ok(chunks.every((c) => c.crcOk));
+  assert.deepEqual(
+    chunks[1].data,
+    Buffer.concat([
+      Buffer.from('Copyright\0', 'latin1'),
+      Buffer.from(credit, 'latin1'),
+    ]),
+  );
+  // The other chunks are untouched.
+  assert.deepEqual(chunks[2].data, Buffer.from([1, 2, 3]));
+});
+
+test('text outside Latin-1 goes in an iTXt chunk as UTF-8', () => {
+  const copy = new Uint8Array(TINY_PNG).buffer;
+  const chunks = chunksOf(pngWithText(copy, 'Copyright', 'データ'));
+  assert.equal(chunks[1].type, 'iTXt');
+  assert.ok(chunks[1].crcOk);
+  assert.deepEqual(
+    chunks[1].data,
+    Buffer.concat([
+      Buffer.from('Copyright\0\0\0\0\0', 'latin1'),
+      Buffer.from('データ', 'utf8'),
+    ]),
+  );
+});
+
+test('bytes that are not a PNG are refused', () => {
+  assert.throws(
+    () => pngWithText(new Uint8Array([1, 2, 3]), 'Copyright', 'x'),
+    /not a PNG/,
+  );
+});
+
+/** A plate carrée box around a lon/lat, `halfKm` to each side. */
+function boxAround(lon, lat, halfKm) {
+  const dLat = halfKm / 111.32;
+  const dLon = dLat / Math.cos((lat * Math.PI) / 180);
+  return {
+    west: lon - dLon,
+    south: lat - dLat,
+    east: lon + dLon,
+    north: lat + dLat,
+  };
+}
+
+test('renderBox draws a plate carrée box in row bands', async () => {
+  const scene = sceneAround(LON, LAT, 32639, {
+    half: 2500,
+    pixelSize: 50,
+    colour: () => [10, 20, 30],
+  });
+  const { readWindow } = fakeReader();
+  const bands = [];
+  const { drawn } = await renderBox({
+    box: boxAround(LON, LAT, 2),
+    width: 80,
+    height: 80,
+    metresPerPixel: 50,
+    scenes: [scene],
+    readWindow,
+    bandRows: 16,
+    onBand: (rgba, top, rows) => bands.push({ rgba: rgba.slice(), top, rows }),
+  });
+  assert.equal(drawn, true);
+  assert.deepEqual(
+    bands.map(({ top, rows }) => [top, rows]),
+    [
+      [0, 16],
+      [16, 16],
+      [32, 16],
+      [48, 16],
+      [64, 16],
+    ],
+  );
+  for (const { rgba, rows } of bands) {
+    assert.equal(rgba.length, 80 * rows * 4);
+    for (let i = 0; i < rgba.length; i += 4)
+      assert.deepEqual([...rgba.subarray(i, i + 4)], [10, 20, 30, 255]);
+  }
+});
+
+test('renderBox leaves no-data transparent and ends with a short band', async () => {
+  // The scene covers the box's western part only.
+  const scene = sceneAround(LON - 0.025, LAT, 32639, {
+    half: 2500,
+    pixelSize: 50,
+    colour: () => [10, 20, 30],
+  });
+  const { readWindow } = fakeReader();
+  const bands = [];
+  await renderBox({
+    box: boxAround(LON, LAT, 2),
+    width: 80,
+    height: 70,
+    metresPerPixel: 50,
+    scenes: [scene],
+    readWindow,
+    bandRows: 32,
+    onBand: (rgba, top, rows) => bands.push({ rgba: rgba.slice(), top, rows }),
+  });
+  assert.deepEqual(
+    bands.map(({ top, rows }) => [top, rows]),
+    [
+      [0, 32],
+      [32, 32],
+      [64, 6],
+    ],
+  );
+  const at = (band, col, row) => {
+    const o = (row * 80 + col) * 4;
+    return [...band.rgba.subarray(o, o + 4)];
+  };
+  assert.deepEqual(at(bands[0], 0, 10), [10, 20, 30, 255]);
+  assert.deepEqual(at(bands[0], 79, 10), [0, 0, 0, 0]);
+});
+
+test('renderBox reads the overview that matches its metres per pixel', async () => {
+  const [cx, cy] = lonLatToUtm(3.01, 0.02, { zone: 31, south: false });
+  const origin = [cx - 10000, cy + 10000];
+  const levels = [10, 20, 40, 80].map((pixelSize) => ({
+    pixelSize,
+    width: 20000 / pixelSize,
+    height: 20000 / pixelSize,
+    origin,
+  }));
+  const ring = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ].map(([c, r]) =>
+    utmToLonLat(origin[0] + c * 20000, origin[1] - r * 20000, {
+      zone: 31,
+      south: false,
+    }),
+  );
+  const scene = { epsg: 32631, footprints: [ring], levels, image: null };
+  const overviews = [];
+  const readWindow = async (s, { overview, width, height }) => {
+    overviews.push(overview);
+    const band = new Uint8Array(width * height).fill(90);
+    return { bands: [band, band, band], width, height };
+  };
+  for (const [metresPerPixel, overview] of [
+    [10, 0],
+    [48.8, 2],
+  ]) {
+    overviews.length = 0;
+    const { drawn } = await renderBox({
+      box: boxAround(3.01, 0.02, 2),
+      width: 40,
+      height: 40,
+      metresPerPixel,
+      scenes: [scene],
+      readWindow,
+      onBand: () => {},
+    });
+    assert.equal(drawn, true);
+    assert.deepEqual([...new Set(overviews)], [overview]);
+  }
+});
+
+test('renderBox with nothing in the box draws nothing', async () => {
+  const scene = sceneAround(LON, LAT, 32639, {
+    half: 2500,
+    pixelSize: 50,
+    colour: () => [10, 20, 30],
+  });
+  const { calls, readWindow } = fakeReader();
+  const { drawn } = await renderBox({
+    box: boxAround(10, 50, 2),
+    width: 40,
+    height: 40,
+    metresPerPixel: 100,
+    scenes: [scene],
+    readWindow,
+    onBand: () => {},
+  });
+  assert.equal(drawn, false);
+  assert.equal(calls.length, 0);
 });

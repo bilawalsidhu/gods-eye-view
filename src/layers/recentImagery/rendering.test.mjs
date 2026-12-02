@@ -619,3 +619,45 @@ test('a too-large box drapes no S2 layer', () => {
   assert.equal(globe.layers.length, 0);
   assert.equal(renderer.getOwned().a, null);
 });
+
+test('export of an S2 day asks the worker at native size up to 4096 px', async () => {
+  const calls = [];
+  const answer = { bytes: new ArrayBuffer(8), drawn: true, metresPerPixel: 10 };
+  const cog = {
+    tile: async () => ({ bytes: null, drawn: false }),
+    exportImage: async (req, signal) => {
+      calls.push({ req, signal });
+      return answer;
+    },
+  };
+  const { renderer } = fixture({ cog });
+  const signal = new AbortController().signal;
+  assert.equal(
+    await renderer.exportImage(S2A, BOX, {
+      maxSide: 4096,
+      scale: '10 m per pixel',
+      signal,
+    }),
+    answer,
+  );
+  assert.deepEqual(calls, [
+    {
+      req: {
+        box: BOX,
+        scenes: S2A.granules,
+        maxSide: 4096,
+        render: 'tci',
+        credit:
+          'Contains modified Copernicus Sentinel data 2026 · Earth Search',
+        scale: '10 m per pixel',
+      },
+      signal,
+    },
+  ]);
+  // 4096 px is the default; HLS and VIIRS days are not the worker's.
+  await renderer.exportImage(S2A, BOX);
+  assert.equal(calls[1].req.maxSide, 4096);
+  assert.equal(await renderer.exportImage(S30, BOX), null);
+  assert.equal(await renderer.exportImage(VIIRS, BOX), null);
+  assert.equal(calls.length, 2);
+});

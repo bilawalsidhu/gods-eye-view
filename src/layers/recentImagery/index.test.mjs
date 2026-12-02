@@ -2226,3 +2226,44 @@ test('a 300 km box reports tenMetre too-large', async () => {
   f.layer.setBox(BOX);
   assert.equal(f.snap().tenMetre, 'ok');
 });
+
+test('EXPORT of a pinned or previewed S2 day renders through the renderer and names the file by day', async () => {
+  const E20 = 'S2:2026-09-20';
+  const f = fixture();
+  await f.ready([
+    candidate('VIIRS', '2026-09-21'),
+    candidate('S2', '2026-09-20', 3),
+    candidate('S30', '2026-09-18', 12),
+  ]);
+  assert.equal(f.snap().preview.key, E20, 'START HERE previews the S2 day');
+  const signal = new AbortController().signal;
+  const preview = await f.layer.exportImage('a', { signal });
+  assert.equal(preview.fileName, 'recent-imagery-S2-2026-09-20.png');
+  assert.ok(preview.bytes instanceof ArrayBuffer);
+  const [call] = f.renderer.exports;
+  assert.equal(call.candidate.key, E20);
+  assert.deepEqual(call.box, BOX);
+  assert.equal(call.options.maxSide, 4096);
+  assert.equal(call.options.signal, signal);
+  // The footer names the metres per pixel of this box: native 10 m.
+  assert.equal(call.options.scale.replace(/\s/gu, ' '), '10 m per pixel');
+  // An HLS day is not the worker's: the panel keeps its Worldview export.
+  f.layer.setAssignment('a', S18);
+  assert.equal(await f.layer.exportImage('a'), null);
+  assert.equal(f.renderer.exports.length, 1);
+  // Nothing in slot b outside A / B; an unknown slot has nothing either.
+  assert.equal(await f.layer.exportImage('b'), null);
+  assert.equal(await f.layer.exportImage('c'), null);
+});
+
+test('an S2 EXPORT with nothing drawn, or across the dateline, fails with a reason', async () => {
+  const f = fixture();
+  await f.ready([candidate('S2', '2026-09-20', 3)]);
+  f.renderer.exportAnswer = { bytes: null, drawn: false, metresPerPixel: 10 };
+  await assert.rejects(f.layer.exportImage('a'), /No imagery in the box/);
+  f.layer.setBox({ west: 179.95, south: -17, east: -179.95, north: -16.95 });
+  f.catalog.resolveLast([candidate('S2', '2026-09-20', 3)]);
+  await settle();
+  f.layer.setAssignment('a', 'S2:2026-09-20');
+  await assert.rejects(f.layer.exportImage('a'), /cannot cross the dateline/);
+});

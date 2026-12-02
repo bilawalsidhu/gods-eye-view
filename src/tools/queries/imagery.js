@@ -10,6 +10,7 @@ const MAX_LATITUDE = 85;
 const IMAGE_WIDTH = 1024;
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 const SENSORS = {
+  S2: 'Sentinel-2 L2A (10 m)',
   S30: 'Sentinel-2 (30 m)',
   L30: 'Landsat 8/9 (30 m)',
   VIIRS: 'VIIRS daily overview (250 m)',
@@ -21,7 +22,8 @@ export const getRecentImagery = defineTool({
   description:
     'The most recent clear satellite image of an area from NASA Harmonized ' +
     'Landsat and Sentinel-2 (30 m), falling back to the VIIRS daily ' +
-    `overview. Areas up to ${MAX_SIDE_KM} km across. Returns the image itself.`,
+    `overview. Areas up to ${MAX_SIDE_KM} km across. Returns the image itself, ` +
+    'and names the newest 10 m Sentinel-2 day for areas up to 200 km.',
   inputSchema: {
     type: 'object',
     properties: { area: AREA_SCHEMA },
@@ -66,10 +68,28 @@ export const getRecentImagery = defineTool({
       throw error;
     }
     const { candidate, reason } = latest;
+    // The 10 m day is named, not drawn: its picture would be rendered from
+    // COGs, which this tool leaves to the browser.
+    const tenMetre = latest.tenMetre?.day
+      ? {
+          line: ` Newest 10 m Sentinel-2: ${latest.tenMetre.day}, ${
+            latest.tenMetre.cloud
+              ? `${Math.round(latest.tenMetre.cloud.max)}% cloud`
+              : 'cloud cover unknown'
+          }.`,
+          data: {
+            newest_10m: {
+              sensor: SENSORS.S2,
+              day: latest.tenMetre.day,
+              cloud_pct: latest.tenMetre.cloud ?? null,
+            },
+          },
+        }
+      : { line: '', data: {} };
     if (!candidate)
       return {
-        summary: `No recent satellite image covers ${area.label}.`,
-        data: { area: area.label, image: null },
+        summary: `No recent satellite image covers ${area.label}.${tenMetre.line}`,
+        data: { area: area.label, image: null, ...tenMetre.data },
       };
     const height = Math.max(
       64,
@@ -106,7 +126,7 @@ export const getRecentImagery = defineTool({
       overview: 'coarse overview',
     }[reason];
     return {
-      summary: `Most recent image of ${area.label}: ${sensor}, ${candidate.day}, ${quality}${reason === 'overview' ? '' : `, ${cloud}`}.`,
+      summary: `Most recent image of ${area.label}: ${sensor}, ${candidate.day}, ${quality}${reason === 'overview' ? '' : `, ${cloud}`}.${tenMetre.line}`,
       data: {
         view: suggestView(services, { area, layers: ['recent-imagery'] }),
         area: area.label,
@@ -119,6 +139,7 @@ export const getRecentImagery = defineTool({
           coverage: candidate.coverage ?? null,
         },
         search_errors: latest.errors?.map((error) => error.product) ?? [],
+        ...tenMetre.data,
       },
       images: [{ mimeType: image.contentType, data: toBase64(image.bytes) }],
     };

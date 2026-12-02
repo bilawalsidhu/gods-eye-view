@@ -40,6 +40,7 @@ import {
   clampUnit,
 } from './model.js';
 import { msg, t } from '../../i18n/index.js';
+import { EXPORT_MAX_SIDE, exportGeometry } from './cogTiles.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { READOUT_WORDS, displayDay, displayMetres } from './display.js';
 import { canvasOf, findCamera, findGlobe } from '../../render/rendererOf.js';
@@ -1192,6 +1193,46 @@ export function createRecentImageryLayer({
     },
 
     /**
+     * EXPORT of a slot's Sentinel-2 day (its pin, else its preview): the box
+     * drawn by the COG worker at native 10 m up to 4,096 px a side, with the
+     * credit and metres per pixel in a footer, and its file name. Null when
+     * the slot shows no such day (the panel exports the others itself).
+     * @param {'a'|'b'} slotId
+     * @param {{ signal?: AbortSignal }} [options]
+     * @returns {Promise<{ bytes: ArrayBuffer, fileName: string } | null>}
+     */
+    async exportImage(slotId, { signal } = {}) {
+      if (!SLOT_IDS.includes(slotId) || !_box) return null;
+      if (slotId === 'b' && _mode !== 'ab') return null;
+      const shown = plan();
+      const key =
+        _assigned[slotId] || (shown.preview === slotId ? shown[slotId] : null);
+      const candidate = candidateFor(key);
+      if (!PRODUCTS[candidate?.product]?.cog || !sourceOn(candidate))
+        return null;
+      if (_box.west > _box.east)
+        throw new TypeError('A snapshot cannot cross the dateline');
+      const box = _box;
+      const { metresPerPixel } = exportGeometry(box, {
+        maxSide: EXPORT_MAX_SIDE,
+      });
+      const scale = t('{metres} per pixel', {
+        metres: displayMetres(Math.round(metresPerPixel * 10) / 10),
+      });
+      const result = await renderer.exportImage(candidate, box, {
+        maxSide: EXPORT_MAX_SIDE,
+        scale,
+        signal,
+      });
+      if (!result?.drawn || !result.bytes)
+        throw new Error('No imagery in the box');
+      return {
+        bytes: result.bytes,
+        fileName: `recent-imagery-${candidate.product}-${candidate.day}.png`,
+      };
+    },
+
+    /**
      * Pin `key` in `slot`, or unpin it when it is already there.
      * @param {'a'|'b'} slot
      * @param {string} key
@@ -1604,7 +1645,8 @@ export function createRecentImageryLayer({
       return {
         value: READOUT_WORDS.date(found.day),
         detail: [
-          t(product.name),
+          // A 10 m day is told from HLS Sentinel-2 by its sensor line.
+          t(product.cog ? product.sensor : product.name),
           displayMetres(product.resolutionM),
           product.overview
             ? t('Area imagery · point coverage unknown')

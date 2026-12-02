@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { crc32 } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 
 import {
@@ -12,6 +13,8 @@ import {
   sceneFromGranule,
   splitAntimeridian,
 } from './cogWorker.js';
+import { exportGeometry, footerLayout } from './cogTiles.js';
+import { boxFromPin } from './model.js';
 import { lonLatToUtm, utmFromEpsg, utmToLonLat } from './utm.js';
 
 /** A fake GeoTIFF image: only what the worker asks of one. */
@@ -573,13 +576,180 @@ test('cancel aborts a running request', async () => {
   assert.ok(image.reads[0].signal.aborted);
 });
 
-test('export is not implemented yet', async () => {
-  const { handler, posts } = handlerWith({});
-  await handler.handle({ id: 5, type: 'export', box: {}, scenes: [] });
+/** A minimal PNG: signature, IHDR and IEND. */
+function tinyPng() {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const png = Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0])),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+  return new Uint8Array(png).buffer;
+}
+
+/** An export handler over fake GeoTIFFs with a canvas that records its calls. */
+function exportHandler(tiffs) {
+  const posts = [];
+  const canvases = [];
+  const handler = createCogHandler({
+    open: async (url) => {
+      if (!tiffs[url]) throw new Error(`no ${url}`);
+      return tiffs[url];
+    },
+    exportCanvas: (width, height) => {
+      const canvas = { width, height, bands: [], footer: null };
+      canvases.push(canvas);
+      return {
+        putBand(rgba, top, rows) {
+          canvas.bands.push({ length: rgba.length, top, rows });
+          if (top === 0) {
+            const o = ((rows >> 1) * width + (width >> 1)) * 4;
+            canvas.firstCentre = [...rgba.subarray(o, o + 4)];
+          }
+        },
+        drawFooter(layout, lines) {
+          canvas.footer = { layout, lines };
+        },
+        encode: async () => tinyPng(),
+      };
+    },
+    post: (message, transfer) => posts.push({ message, transfer }),
+  });
+  return { handler, posts, canvases };
+}
+
+const CREDIT = 'Contains modified Copernicus Sentinel data 2026 · Earth Search';
+
+test('an export draws the box in bands above a footer and posts a PNG with its credit', async () => {
+  const { granule, tiff } = qatarGranule('https://example.test/a.tif');
+  const { handler, posts, canvases } = exportHandler({
+    'https://example.test/a.tif': tiff,
+  });
+  // A 2 km box inside the 5 km scene: 200 px a side at 10 m.
+  const box = boxFromPin(LON, LAT, 2);
+  const geometry = exportGeometry(box);
+  await handler.handle({
+    id: 11,
+    type: 'export',
+    box,
+    scenes: [granule],
+    maxSide: 4096,
+    render: 'tci',
+    credit: CREDIT,
+    scale: '10 m per pixel',
+  });
+  assert.equal(posts.length, 1);
+  const { message, transfer } = posts[0];
+  assert.equal(message.ok, true, message.error);
+  assert.equal(message.drawn, true);
+  assert.equal(message.metresPerPixel, 10);
+  assert.deepEqual(transfer, [message.bytes]);
+  const [canvas] = canvases;
+  const layout = footerLayout(geometry.width, geometry.height);
+  assert.equal(canvas.width, geometry.width);
+  assert.equal(canvas.height, geometry.height + layout.height);
   assert.deepEqual(
-    posts.map((p) => p.message),
-    [{ id: 5, ok: false, error: 'not implemented' }],
+    canvas.bands.map(({ top, rows }) => [top, rows]),
+    [[0, geometry.height]],
   );
+  assert.deepEqual(canvas.firstCentre, [10, 20, 30, 255]);
+  assert.deepEqual(canvas.footer, {
+    layout,
+    lines: [CREDIT, '10 m per pixel'],
+  });
+  // The credit is in the file's metadata too.
+  const bytes = Buffer.from(message.bytes);
+  const at = bytes.indexOf('tEXt', 0, 'latin1');
+  assert.ok(at > 0, 'a tEXt chunk');
+  assert.equal(
+    bytes.toString('latin1', at + 4, at + 4 + 10 + CREDIT.length),
+    `Copyright\0${CREDIT}`,
+  );
+});
+
+test('a large export is drawn in bands of at most a million pixels, empty bands left out', async () => {
+  const { granule, tiff } = qatarGranule('https://example.test/a.tif');
+  const { handler, posts, canvases } = exportHandler({
+    'https://example.test/a.tif': tiff,
+  });
+  const box = boxFromPin(LON, LAT, 60);
+  await handler.handle({
+    id: 12,
+    type: 'export',
+    box,
+    scenes: [granule],
+    maxSide: 4096,
+    credit: CREDIT,
+    scale: 'x',
+  });
+  const { message } = posts[0];
+  assert.equal(message.ok, true, message.error);
+  assert.ok(message.metresPerPixel > 10);
+  const [canvas] = canvases;
+  const { width, height } = exportGeometry(box);
+  assert.equal(Math.max(width, height), 4096);
+  // The 5 km scene sits in the middle of the 60 km box: the bands it
+  // touches are put on the canvas, one after another; the rest stay
+  // transparent.
+  assert.equal(canvas.height > height, true, 'the footer is below');
+  assert.ok(canvas.bands.length >= 2, `${canvas.bands.length} bands`);
+  const rows = Math.floor((1 << 20) / width);
+  let next = canvas.bands[0].top;
+  assert.ok(next > 0 && next % rows === 0);
+  for (const band of canvas.bands) {
+    assert.equal(band.top, next);
+    assert.equal(band.rows, Math.min(rows, height - band.top));
+    assert.ok(band.length / 4 <= 1 << 20, `${band.length / 4} px`);
+    next += band.rows;
+  }
+  assert.ok(next < height);
+});
+
+test('an export with nothing in the box posts no bytes', async () => {
+  const { granule, tiff } = qatarGranule('https://example.test/a.tif');
+  const { handler, posts } = exportHandler({
+    'https://example.test/a.tif': tiff,
+  });
+  await handler.handle({
+    id: 13,
+    type: 'export',
+    box: boxFromPin(10, 50, 2),
+    scenes: [granule],
+    credit: CREDIT,
+  });
+  assert.deepEqual(posts[0].message, {
+    id: 13,
+    ok: true,
+    bytes: null,
+    drawn: false,
+    metresPerPixel: 10,
+  });
+});
+
+test('an export of a box without area or across 180° is refused', async () => {
+  const { handler, posts } = exportHandler({});
+  await handler.handle({ id: 14, type: 'export', box: {}, scenes: [] });
+  await handler.handle({
+    id: 15,
+    type: 'export',
+    box: { west: 179.9, south: -17, east: -179.9, north: -16.9 },
+    scenes: [],
+  });
+  assert.deepEqual(
+    posts.map((p) => [p.message.id, p.message.ok]),
+    [
+      [14, false],
+      [15, false],
+    ],
+  );
+  assert.match(posts[1].message.error, /dateline/);
 });
 
 const PREVIEW_BOX = { west: 10, south: 20, east: 12, north: 22 };

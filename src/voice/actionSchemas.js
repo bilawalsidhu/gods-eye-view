@@ -1041,7 +1041,7 @@ const schemas = [
           },
         },
         maxCloudPct: { type: 'number', minimum: 0, maximum: 100 },
-        source: { type: 'string', enum: ['hls', 'viirs', 'any'] },
+        source: { type: 'string', enum: ['s2', 'hls', 'viirs', 'any'] },
       },
     },
   },

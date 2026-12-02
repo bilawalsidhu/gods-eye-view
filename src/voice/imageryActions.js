@@ -36,6 +36,26 @@ const DRAPE_WAIT_MS = 8_000;
 const DAY_MS = 86_400_000;
 
 const round = (value) => Math.round(value);
+/**
+ * The source chips each `source` turns on, all three named; no source keeps
+ * the chips that are on.
+ */
+const SOURCE_CHIPS = Object.freeze({
+  s2: { s2: true, hls: false, viirs: false },
+  hls: { s2: false, hls: true, viirs: false },
+  viirs: { s2: false, hls: false, viirs: true },
+  any: { s2: true, hls: true, viirs: true },
+});
+/**
+ * How the answer names a day's source: a 10 m day by its sensor line and
+ * resolution, others by their product name.
+ */
+const sourceName = (product, fallback) =>
+  !product
+    ? fallback
+    : product.cog
+      ? `${product.sensor} · ${product.resolutionM} m`
+      : product.name;
 /** Identity of a selection box, for telling ours from the operator's. */
 const boxKey = (box) =>
   box
@@ -260,17 +280,12 @@ export async function findImagery(
         );
     }
 
-    const sources =
-      args.source === 'hls'
-        ? { hls: true, viirs: false }
-        : args.source === 'viirs'
-          ? { hls: false, viirs: true }
-          : args.source === 'any'
-            ? { hls: true, viirs: true }
-            : { hls: true };
+    const sources = Object.hasOwn(SOURCE_CHIPS, args.source)
+      ? SOURCE_CHIPS[args.source]
+      : null;
     // The operator's own settings, put back if the box is refused.
     const before = layer.getSnapshot();
-    layer.setSources(sources);
+    if (sources) layer.setSources(sources);
     layer.setMode?.('image');
 
     const accepted = box?.pin
@@ -373,6 +388,7 @@ export async function findImagery(
     if (!pinIsOurs(snapshot)) return displaced();
     const onMap = snapshot.shown?.a === best.key;
     const product = PRODUCTS[best.product];
+    const source = sourceName(product, best.product);
     const cloudPct = best.cloud ? round(best.cloud.max) : null;
     // The catalog stops at its record cap; say so rather than imply it is all.
     const capped = snapshot.notes?.find((note) => /truncated/i.test(note));
@@ -384,13 +400,13 @@ export async function findImagery(
       total: snapshot.candidates.length,
       shown: {
         date: best.day,
-        source: product?.name || best.product,
+        source,
         resolutionM: product?.resolutionM ?? null,
         cloudPct,
         onMap,
       },
       ...(areaName ? { area: areaName } : {}),
-      say: `${product?.name || best.product} from ${best.day}${cloudPct !== null ? `, ${cloudPct}% cloud` : ''}${onMap ? '' : ' — still loading'}`,
+      say: `${source} from ${best.day}${cloudPct !== null ? `, ${cloudPct}% cloud` : ''}${onMap ? '' : ' — still loading'}`,
       display: {
         acquired: date,
         window: windowNote,

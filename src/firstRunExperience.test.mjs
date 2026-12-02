@@ -1020,13 +1020,14 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // describe their results. Action tools say they turn their layer on, and
   // control_cockpit and resolve_area's AREA_TIMEOUT describe what they do.
   // control_cockpit's aircraft says analyst_query can find one to name,
-  // and that in Cockpit it switches the ride.
+  // and that in Cockpit it switches the ride. find_imagery's source gains
+  // s2 and its description names Sentinel-2 10 m up to 200 km.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '51161f914c6873a9253ff708a0bd382379e831c80ed41e9cbd0afe07cc426c95',
+    'df8230a066a99677f9508f9ac698394e1a669b7ea30fc888c004d7191677ef7a',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(

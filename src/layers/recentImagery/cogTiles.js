@@ -3,6 +3,7 @@
  * Pure: reading is injected through `readWindow`.
  */
 
+import { boxSideKm } from './model.js';
 import {
   centralMeridian,
   conformalTan,
@@ -295,30 +296,66 @@ export async function renderTile({
   signal,
 }) {
   signal?.throwIfAborted();
-  const paint = typeof render === 'function' ? render : RENDERS[render];
-  if (!paint) throw new Error(`Unknown render: ${render}`);
-  const count = size * size;
-  const rgba = new Uint8ClampedArray(count * 4);
-  const filled = new Uint8Array(count);
-  let empty = count;
-
+  const paint = paintOf(render);
   const box = tileBounds(tile);
   const stepLon = (box.east - box.west) / size;
-  const stepLat = (box.north - box.south) / size;
   const lons = new Float64Array(size);
   const lats = new Float64Array(size);
-  const tauPs = new Float64Array(size);
   for (let i = 0; i < size; i++) {
     lons[i] = box.west + (i + 0.5) * stepLon;
     lats[i] = latOfRow(tile.y + (i + 0.5) / size, tile.z);
-    tauPs[i] = conformalTan(lats[i]);
   }
   const groundPixel =
     (EARTH_CIRCUMFERENCE * Math.cos(latOfRow(tile.y + 0.5, tile.z) * DEG)) /
     (size * 2 ** tile.z);
+  return paintScenes({
+    box,
+    lons,
+    lats,
+    groundPixel,
+    scenes,
+    readWindow,
+    openScene,
+    paint,
+    signal,
+  });
+}
 
-  const sinLam = new Float64Array(size);
-  const cosLam = new Float64Array(size);
+/** The paint function of a render name or function. */
+function paintOf(render) {
+  const paint = typeof render === 'function' ? render : RENDERS[render];
+  if (!paint) throw new Error(`Unknown render: ${render}`);
+  return paint;
+}
+
+/**
+ * Paints a lon/lat grid of pixel centres (`lons` west to east, `lats` north
+ * to south, spanning `box`) from scenes listed newest first; see renderTile.
+ */
+async function paintScenes({
+  box,
+  lons,
+  lats,
+  groundPixel,
+  scenes,
+  readWindow,
+  openScene,
+  paint,
+  signal,
+}) {
+  const width = lons.length;
+  const height = lats.length;
+  const count = width * height;
+  const rgba = new Uint8ClampedArray(count * 4);
+  const filled = new Uint8Array(count);
+  let empty = count;
+  const stepLon = (box.east - box.west) / width;
+  const stepLat = (box.north - box.south) / height;
+  const tauPs = new Float64Array(height);
+  for (let j = 0; j < height; j++) tauPs[j] = conformalTan(lats[j]);
+
+  const sinLam = new Float64Array(width);
+  const cosLam = new Float64Array(width);
   const seen = new Int32Array(count);
   const pixels = new Int32Array(count);
   const cols = new Int32Array(count);
@@ -336,9 +373,14 @@ export async function renderTile({
     const levels = scene?.levels;
     if (!utm || !Array.isArray(levels) || !levels.length) continue;
     const overview = overviewFor(levels, groundPixel);
-    const { pixelSize, width, height, origin } = levels[overview];
+    const {
+      pixelSize,
+      width: levelWidth,
+      height: levelHeight,
+      origin,
+    } = levels[overview];
     const lam0 = centralMeridian(utm.zone);
-    for (let i = 0; i < size; i++) {
+    for (let i = 0; i < width; i++) {
       // Sine and cosine need no wrap across 180°.
       const lam = (lons[i] - lam0) * DEG;
       sinLam[i] = Math.sin(lam);
@@ -359,13 +401,14 @@ export async function renderTile({
       if (i0 < 0 || j0 < 0) continue;
       for (let j = j0; j <= j1; j++)
         for (let i = i0; i <= i1; i++) {
-          const p = j * size + i;
+          const p = j * width + i;
           if (filled[p] || seen[p] === mark) continue;
           seen[p] = mark;
           projectParts(tauPs[j], sinLam[i], cosLam[i], utm.south, xy);
           const col = Math.floor((xy[0] - origin[0]) / pixelSize);
           const row = Math.floor((origin[1] - xy[1]) / pixelSize);
-          if (!(col >= 0 && col < width && row >= 0 && row < height)) continue;
+          if (!(col >= 0 && col < levelWidth && row >= 0 && row < levelHeight))
+            continue;
           pixels[n] = p;
           cols[n] = col;
           rows[n] = row;
@@ -404,4 +447,191 @@ export async function renderTile({
     }
   }
   return { rgba, drawn: empty < count };
+}
+
+/** Longest side of an exported image, in pixels. */
+export const EXPORT_MAX_SIDE = 4096;
+/** Output pixels a band of an export holds at most (4 MB of RGBA). */
+const BAND_PIXELS = 1 << 20;
+
+/**
+ * Size of a box exported in plate carrée: native `nativeM` metres per pixel
+ * while the longer side fits in `maxSide` pixels, coarser above that. Sides
+ * are measured as `boxSideKm` measures them; null for a box without area.
+ * @param {object} box lon/lat box, west <= east
+ * @param {{ maxSide?: number, nativeM?: number }} [options]
+ * @returns {{ width: number, height: number, metresPerPixel: number } | null}
+ */
+export function exportGeometry(
+  box,
+  { maxSide = EXPORT_MAX_SIDE, nativeM = 10 } = {},
+) {
+  const { width, height } = boxSideKm(box);
+  if (!(width > 0 && height > 0)) return null;
+  const metresPerPixel = Math.max(
+    nativeM,
+    (Math.max(width, height) * 1000) / maxSide,
+  );
+  return {
+    width: Math.max(1, Math.round((width * 1000) / metresPerPixel)),
+    height: Math.max(1, Math.round((height * 1000) / metresPerPixel)),
+    metresPerPixel,
+  };
+}
+
+/**
+ * Where the footer strip below an exported image goes: two lines of text
+ * (`textBaseline` top) at `lines[i]`, each at most `maxWidth` wide.
+ * @param {number} width image width, px
+ * @param {number} top first row below the image
+ * @returns {{ top: number, height: number, fontPx: number, maxWidth: number,
+ *   lines: { x: number, y: number }[] }}
+ */
+export function footerLayout(width, top) {
+  const fontPx = Math.max(12, Math.min(40, Math.round(width / 80)));
+  const lineHeight = Math.round(fontPx * 1.3);
+  const padding = Math.round(fontPx * 0.6);
+  return {
+    top,
+    height: 2 * padding + 2 * lineHeight,
+    fontPx,
+    maxWidth: Math.max(1, width - 2 * padding),
+    lines: [
+      { x: padding, y: top + padding },
+      { x: padding, y: top + padding + lineHeight },
+    ],
+  };
+}
+
+/**
+ * Draws a plate carrée box of `width` x `height` pixels from scenes listed
+ * newest first, as renderTile does, in bands of at most `bandRows` rows
+ * from the north; `onBand(rgba, top, rows)` takes each band before the next
+ * is drawn. No-data pixels stay transparent. Reads use the overview that
+ * matches `metresPerPixel`.
+ * @param {object} options
+ * @param {object} options.box lon/lat box, west <= east
+ * @param {number} options.width
+ * @param {number} options.height
+ * @param {number} options.metresPerPixel
+ * @param {Scene[]} options.scenes
+ * @param {Function} options.readWindow
+ * @param {Function} [options.openScene]
+ * @param {string | Function} [options.render]
+ * @param {number} [options.bandRows]
+ * @param {(rgba: Uint8ClampedArray, top: number, rows: number) => unknown}
+ *   options.onBand may return a promise, which is awaited
+ * @param {AbortSignal} [options.signal]
+ * @returns {Promise<{ drawn: boolean }>}
+ */
+export async function renderBox({
+  box,
+  width,
+  height,
+  metresPerPixel,
+  scenes,
+  readWindow,
+  openScene,
+  render = 'tci',
+  bandRows = Math.max(1, Math.floor(BAND_PIXELS / width)),
+  onBand,
+  signal,
+}) {
+  signal?.throwIfAborted();
+  const paint = paintOf(render);
+  const stepLon = (box.east - box.west) / width;
+  const stepLat = (box.north - box.south) / height;
+  const lons = new Float64Array(width);
+  for (let i = 0; i < width; i++) lons[i] = box.west + (i + 0.5) * stepLon;
+  let drawn = false;
+  for (let top = 0; top < height; top += bandRows) {
+    const rows = Math.min(bandRows, height - top);
+    const lats = new Float64Array(rows);
+    for (let j = 0; j < rows; j++)
+      lats[j] = box.north - (top + j + 0.5) * stepLat;
+    const band = await paintScenes({
+      box: {
+        west: box.west,
+        east: box.east,
+        north: box.north - top * stepLat,
+        south: box.north - (top + rows) * stepLat,
+      },
+      lons,
+      lats,
+      groundPixel: metresPerPixel,
+      scenes,
+      readWindow,
+      openScene,
+      paint,
+      signal,
+    });
+    drawn ||= band.drawn;
+    await onBand(band.rgba, top, rows);
+    signal?.throwIfAborted();
+  }
+  return { drawn };
+}
+
+const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+let crcTable = null;
+
+/** CRC-32 of bytes, as PNG chunks use it. */
+function crc32(bytes) {
+  if (!crcTable) {
+    crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[n] = c >>> 0;
+    }
+  }
+  let crc = 0xffffffff;
+  for (const byte of bytes) crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+/**
+ * A PNG with one text chunk added after its header: `tEXt` when the text is
+ * Latin-1, else `iTXt` in UTF-8.
+ * @param {ArrayBuffer | Uint8Array} png
+ * @param {string} keyword a PNG keyword such as `Copyright`
+ * @param {string} text
+ * @returns {Uint8Array}
+ */
+export function pngWithText(png, keyword, text) {
+  const bytes = png instanceof Uint8Array ? png : new Uint8Array(png);
+  const ihdrEnd = 8 + 12 + 13;
+  if (
+    bytes.length < ihdrEnd ||
+    PNG_SIGNATURE.some((value, i) => bytes[i] !== value) ||
+    new DataView(bytes.buffer, bytes.byteOffset).getUint32(8) !== 13 ||
+    String.fromCharCode(...bytes.subarray(12, 16)) !== 'IHDR'
+  )
+    throw new TypeError('The image is not a PNG');
+  const latin1 = [...text].every((char) => char.codePointAt(0) <= 0xff);
+  const name = Uint8Array.from(keyword, (char) => char.charCodeAt(0));
+  const value = latin1
+    ? Uint8Array.from(text, (char) => char.charCodeAt(0))
+    : new TextEncoder().encode(text);
+  // iTXt: keyword, NUL, compression flag and method, empty language tag and
+  // translated keyword (each NUL-terminated), then the UTF-8 text.
+  const gap = latin1 ? [0] : [0, 0, 0, 0, 0];
+  const type = latin1 ? 'tEXt' : 'iTXt';
+  const length = name.length + gap.length + value.length;
+  const chunk = new Uint8Array(length + 12);
+  const view = new DataView(chunk.buffer);
+  view.setUint32(0, length);
+  chunk.set(
+    Uint8Array.from(type, (char) => char.charCodeAt(0)),
+    4,
+  );
+  chunk.set(name, 8);
+  chunk.set(gap, 8 + name.length);
+  chunk.set(value, 8 + name.length + gap.length);
+  view.setUint32(length + 8, crc32(chunk.subarray(4, length + 8)));
+  const out = new Uint8Array(bytes.length + chunk.length);
+  out.set(bytes.subarray(0, ihdrEnd));
+  out.set(chunk, ihdrEnd);
+  out.set(bytes.subarray(ihdrEnd), ihdrEnd + chunk.length);
+  return out;
 }

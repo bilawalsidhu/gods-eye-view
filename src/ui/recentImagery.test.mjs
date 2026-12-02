@@ -1338,6 +1338,77 @@ test('the S2 row reads 10 m and its cloud', async (t) => {
 
 const CANDIDATES_NO_VIIRS = [candidate('S30', '2026-09-18', 12)];
 
+test('EXPORT of an S2 day downloads the worker PNG, named by its day, and keeps Worldview for HLS', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    candidate('S2', '2026-09-20', 8),
+    ...CANDIDATES_NO_VIIRS,
+  ]);
+  await settle();
+  const downloads = [];
+  const click = globalThis.HTMLAnchorElement.prototype.click;
+  globalThis.HTMLAnchorElement.prototype.click = function () {
+    downloads.push({ name: this.download, href: this.href });
+  };
+  try {
+    f.layer.setAssignment('a', S2_28);
+    assert.equal(await f.readout.exportImage('a'), true);
+    assert.deepEqual(f.fetches, [], 'no Worldview snapshot for S2');
+    assert.equal(f.renderer.exports.length, 1);
+    assert.equal(f.renderer.exports[0].candidate.key, S2_28);
+    assert.deepEqual(downloads, [
+      { name: 'recent-imagery-S2-2026-09-20.png', href: 'blob:export' },
+    ]);
+    assert.deepEqual(f.urls, {
+      created: ['blob:export'],
+      revoked: ['blob:export'],
+    });
+    // An HLS day still comes from Worldview.
+    f.layer.setAssignment('a', 'S30:2026-09-18');
+    assert.equal(await f.readout.exportImage('a'), true);
+    assert.match(
+      f.fetches[0],
+      /LAYERS=HLS_S30_Nadir_BRDF_Adjusted_Reflectance/,
+    );
+    assert.equal(f.renderer.exports.length, 1);
+    // A worker that drew nothing is a failed export.
+    f.layer.setAssignment('a', S2_28);
+    f.renderer.exportAnswer = { bytes: null, drawn: false, metresPerPixel: 10 };
+    assert.equal(await f.readout.exportImage('a'), false);
+    assert.equal(
+      f.byId('ri-notice-text').textContent,
+      'Export failed · No imagery in the box',
+    );
+  } finally {
+    globalThis.HTMLAnchorElement.prototype.click = click;
+  }
+});
+
+test('an S2 export in flight is cancelled when the panel goes', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([candidate('S2', '2026-09-20', 8)]);
+  await settle();
+  let signal = null;
+  f.renderer.exportImage = (candidate, box, options) => {
+    signal = options.signal;
+    return new Promise((resolve, reject) =>
+      signal.addEventListener('abort', () =>
+        reject(new DOMException('aborted', 'AbortError')),
+      ),
+    );
+  };
+  const pending = f.readout.exportImage('a');
+  await settle();
+  assert.equal(signal.aborted, false);
+  f.readout.destroy();
+  assert.equal(signal.aborted, true);
+  assert.equal(await pending, false);
+});
+
 test('with a too-large box and no days the list still says to narrow the box', async (t) => {
   const f = fixture(t);
   f.layer.enable();

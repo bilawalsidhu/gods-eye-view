@@ -263,6 +263,8 @@ export function createRecentImageryPanel({
   let splitSignature = '';
   let exportError = null;
   const exporting = new Set();
+  /** Cancels the exports the worker is drawing, when the panel goes. */
+  const exportAborts = new Set();
   let destroyed = false;
   let detailsOpen = false;
   let stripKeys = '';
@@ -818,13 +820,8 @@ export function createRecentImageryPanel({
   }
 
   // ---- export -----------------------------------------------------------
-  async function exportImage(slotId = 'a') {
-    const candidate = exportTarget(slotId);
-    if (destroyed || !candidate || !snapshot.box || exporting.has(slotId))
-      return false;
-    exporting.add(slotId);
-    exportError = null;
-    preserveScroll(paint);
+  /** The box's Worldview snapshot of an HLS or VIIRS day, as a blob. */
+  async function worldviewSnapshot(candidate) {
     // The snapshot is plate carrée: keep the box's degree aspect, with the
     // longer side at the size limit.
     const size = longerSideKm(snapshot.boxSizeKm) > 25 ? 2048 : 1024;
@@ -838,23 +835,44 @@ export function createRecentImageryPanel({
       1,
       Math.round(size * Math.min(1, spanLat / spanLon)),
     );
+    const response = await fetchImpl(
+      wvsSnapshotUrl({
+        product: candidate.product,
+        day: candidate.day,
+        box: snapshot.box,
+        width,
+        height,
+      }),
+    );
+    if (!response?.ok) throw new Error(`HTTP ${response?.status ?? 'error'}`);
+    return response.blob();
+  }
+
+  async function exportImage(slotId = 'a') {
+    const candidate = exportTarget(slotId);
+    if (destroyed || !candidate || !snapshot.box || exporting.has(slotId))
+      return false;
+    exporting.add(slotId);
+    exportError = null;
+    preserveScroll(paint);
+    const abort = new AbortController();
+    exportAborts.add(abort);
     try {
-      const response = await fetchImpl(
-        wvsSnapshotUrl({
-          product: candidate.product,
-          day: candidate.day,
-          box: snapshot.box,
-          width,
-          height,
-        }),
-      );
-      if (!response?.ok) throw new Error(`HTTP ${response?.status ?? 'error'}`);
-      const blob = await response.blob();
+      // A Sentinel-2 day is drawn by the layer's COG worker; the others come
+      // from Worldview.
+      let blob;
+      let fileName = `recent-imagery-${candidate.product}-${candidate.day}.png`;
+      if (PRODUCTS[candidate.product]?.cog) {
+        const drawn = await layer.exportImage(slotId, { signal: abort.signal });
+        if (!drawn) throw new Error('No imagery in the box');
+        blob = new Blob([drawn.bytes], { type: 'image/png' });
+        fileName = drawn.fileName;
+      } else blob = await worldviewSnapshot(candidate);
       if (destroyed) return false;
       const href = createObjectUrl(blob);
       const anchor = document.createElement('a');
       anchor.href = href;
-      anchor.download = `recent-imagery-${candidate.product}-${candidate.day}.png`;
+      anchor.download = fileName;
       anchor.hidden = true;
       document.body.appendChild(anchor);
       try {
@@ -871,6 +889,7 @@ export function createRecentImageryPanel({
         });
       return false;
     } finally {
+      exportAborts.delete(abort);
       exporting.delete(slotId);
       if (!destroyed) preserveScroll(paint);
     }
@@ -1019,6 +1038,7 @@ export function createRecentImageryPanel({
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      for (const abort of exportAborts) abort.abort();
       stopPaging();
       body.disconnect();
       offLocale();

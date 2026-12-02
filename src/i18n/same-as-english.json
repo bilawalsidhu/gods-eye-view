@@ -1027,7 +1027,8 @@
     "> 10%",
     "{n} areas",
     "Volume, {percent}",
-    "{value} km²"
+    "{value} km²",
+    "{metres} per pixel"
   ],
   "ja": [
     "1090 MHz",
@@ -1581,7 +1582,8 @@
     "FL{n}",
     "Position",
     "{n} stations",
-    "{value} km²"
+    "{value} km²",
+    "{metres} per pixel"
   ],
   "uk": [
     "1900–1945",
