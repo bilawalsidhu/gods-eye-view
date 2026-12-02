@@ -143,13 +143,13 @@ if (props.part === 'buttons') {
   </template>
   <div v-else-if="searching || narrowed" class="layer-finder__bar">
     <UiSearchField v-if="searching" :model-value="selection.query" @update:model-value="store.select({ query: $event })" tag="label" class="layer-finder__field" input-id="layer-finder-input" :label="t('Search layers')" :placeholder="t('Search layers…')" @escape="closeSearch" />
-    <UiButton v-if="selection.show !== 'all'" class="layer-finder__chip" @click="store.select({ show: 'all' })">
+    <UiButton v-if="selection.show !== 'all'" variant="chip" size="compact" class="ui-chip--selected layer-finder__chip" @click="store.select({ show: 'all' })">
       {{ selection.show === 'on' ? t('On') : t('Off') }}<UiIcon name="close" :size="null" />
     </UiButton>
-    <UiButton v-if="selection.picked.length" ref="suggestionChip" class="layer-finder__chip" :label="`${t('Suggested')} · ${t('Show all layers')}`" :title="t('Show all layers')" @click="showAllLayers">
+    <UiButton v-if="selection.picked.length" ref="suggestionChip" variant="chip" size="compact" class="ui-chip--selected layer-finder__chip" :label="`${t('Suggested')} · ${t('Show all layers')}`" :title="t('Show all layers')" @click="showAllLayers">
       {{ t('Suggested') }}<UiIcon name="close" :size="null" />
     </UiButton>
-    <UiButton v-if="selection.category" class="layer-finder__chip" @click="store.select({ category: '' })">
+    <UiButton v-if="selection.category" variant="chip" size="compact" class="ui-chip--selected layer-finder__chip" @click="store.select({ category: '' })">
       {{ categoryLabel }}<UiIcon name="close" :size="null" />
     </UiButton>
     <p v-if="narrowed && shown === 0" class="layer-finder__empty" role="status">{{ t('No layers match') }}</p>

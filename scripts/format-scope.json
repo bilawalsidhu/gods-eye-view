@@ -1360,6 +1360,7 @@
   "src/ui/kit/UiDialog.vue",
   "src/ui/kit/UiDialog.test.mjs",
   "src/ui/kit/dialogs.test.mjs",
+  "src/ui/kit/chips.test.mjs",
   "src/ui/stores/streetLevelPhoto.js",
   "src/ui/bhoteKoshi/BhoteKoshiMediaCards.vue",
   "src/ui/styles/chip.css",

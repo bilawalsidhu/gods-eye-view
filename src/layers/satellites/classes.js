@@ -27,7 +27,7 @@
  * @module satelliteClasses
  */
 
-import { msg } from '../../i18n/index.js';
+import { msg, t } from '../../i18n/index.js';
 
 /** Class ids in legend order. */
 export const SATELLITE_CLASS_IDS = Object.freeze([
@@ -87,6 +87,20 @@ export const SATELLITE_CLASS_DISPLAY = Object.freeze({
     label: msg('DEBRIS'),
     blurb: msg('Rocket bodies, fragments and dead satellites'),
   }),
+});
+
+/**
+ * Each class's name on its Data Layers chip, in sentence case as every chip
+ * reads (chip.css). `label` above stays in capitals for the map labels, the
+ * cards and the cockpit, which write a class that way.
+ */
+export const SATELLITE_CLASS_CHIP = Object.freeze({
+  stations: () => t('Stations', { context: 'satellite class' }),
+  imaging: () => t('Imaging', { context: 'satellite class' }),
+  telecom: () => t('Telecom', { context: 'satellite class' }),
+  starlink: () => t('Starlink', { context: 'satellite class' }),
+  probes: () => t('Probes', { context: 'satellite class' }),
+  debris: () => t('Debris', { context: 'satellite class' }),
 });
 
 /** The ISS, a station whatever else says. */

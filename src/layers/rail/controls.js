@@ -110,7 +110,7 @@ export function createControls({ state, parts }) {
         const label = t(RAIL_CATEGORY_LABELS[category]);
         return {
           id: `rail-${category}`,
-          label: label.toUpperCase(),
+          label,
           title: on
             ? t('Hide {category}', { category: label })
             : t('Show {category}', { category: label }),

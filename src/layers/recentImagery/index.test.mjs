@@ -591,7 +591,7 @@ test('a manual switch to Google 3D while a day is shown takes Esri back once and
   assert.deepEqual(f.drapes(), { a: `${S18}|left`, b: `${L16}|right` });
   assert.equal(
     f.snap().notice,
-    'Imagery stays on Esri · CLEAR to use Google 3D',
+    'Imagery stays on Esri · Clear to use Google 3D',
   );
   assert.equal(f.snap().error, null);
   // Once per switch generation: a repeated notification is not a new
@@ -655,7 +655,7 @@ test('a re-lease refused by another owner says so, drapes without a swipe and do
   assert.equal(f.snap().error, 'Comparison in use by another scene');
   assert.notEqual(
     f.snap().notice,
-    'Imagery stays on Esri · CLEAR to use Google 3D',
+    'Imagery stays on Esri · Clear to use Google 3D',
   );
   assert.equal(f.snap().comparison.active, false);
   assert.equal(f.owned().a.kind, 'tileset');
@@ -804,7 +804,7 @@ for (const path of ['subscription', 'stats poll']) {
     assert.equal(f.snap().error, 'Esri map unavailable · no swipe');
     assert.notEqual(
       f.snap().notice,
-      'Imagery stays on Esri · CLEAR to use Google 3D',
+      'Imagery stays on Esri · Clear to use Google 3D',
     );
     // More polls, renders and dead Esri listeners never retry.
     failEsriTiles();
@@ -830,7 +830,7 @@ for (const path of ['subscription', 'stats poll']) {
     assert.deepEqual(f.drapes(), { a: `${S18}|left`, b: `${L16}|right` });
     assert.equal(
       f.snap().notice,
-      'Imagery stays on Esri · CLEAR to use Google 3D',
+      'Imagery stays on Esri · Clear to use Google 3D',
     );
     assert.equal(f.snap().error, null);
     controller.destroy();
@@ -977,8 +977,8 @@ test('the data-panel row carries only the two source chips', async () => {
   assert.deepEqual(
     chips.map(({ id, label, active, params }) => [id, label, active, params]),
     [
-      ['hls', 'MORE DETAIL · 30 m', true, { hls: false }],
-      ['viirs', 'DAILY OVERVIEW · 250 m', false, { viirs: true }],
+      ['hls', 'More detail · 30 m', true, { hls: false }],
+      ['viirs', 'Daily overview · 250 m', false, { viirs: true }],
     ],
   );
   f.layer.setParams(chips[1].params);

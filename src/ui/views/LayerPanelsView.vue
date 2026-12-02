@@ -123,7 +123,7 @@ onBeforeUnmount(() => stopOpenClass?.());
       </div>
       <p class="scene-step-heading">{{ t('SAVE & SHARE') }}</p>
       <div class="scene-controls scene-tag-chips" role="group" :aria-label="t('Stories tags')">
-        <UiButton v-for="tag in STORY_TAGS" :key="tag" type="button" class="scene-tag-chip" :pressed="tagOn(tag)" pressed-class="active" :disabled="tagOff(tag)" @click="scenes.act('tag', tag)">{{ t(tag) }}</UiButton>
+        <UiButton v-for="tag in STORY_TAGS" :key="tag" type="button" variant="chip" class="scene-tag-chip" :pressed="tagOn(tag)" pressed-class="active" :disabled="tagOff(tag)" @click="scenes.act('tag', tag)">{{ t(tag) }}</UiButton>
       </div>
       <div class="scene-controls scene-story-controls">
         <img v-if="currentScene?.storyThumb" id="scene-thumb-preview" class="scene-thumb-preview" :src="currentScene.storyThumb" :alt="t('Story thumbnail')" width="64" height="36" />

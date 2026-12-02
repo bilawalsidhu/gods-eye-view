@@ -64,7 +64,7 @@ function setup({ key = 'browser-key', nearest = () => 'fresh' } = {}) {
 test('the provider registers beside Mapillary, off by default, gated on the browser Maps key', () => {
   const { def } = setup();
   assert.equal(def.id, 'google');
-  assert.equal(def.label, 'GOOGLE STREET VIEW');
+  assert.equal(def.label, 'Google Street View');
   assert.deepEqual(def.filters, [], 'no imagery filter applies');
   assert.deepEqual(def.marker, { kind: 'view-cone', color: '#4285f4' });
   assert.equal(def.requiresKeyId, 'google-maps');

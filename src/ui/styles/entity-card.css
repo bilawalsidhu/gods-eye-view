@@ -3407,30 +3407,11 @@
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
 
+/* Each tab is a pressable chip (chip.css): the selected tab wears the chips'
+   one selected look. */
 .context-pin-tabs button {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  gap: 0.3rem;
-  height: 1.65rem;
-  padding: 0 0.55rem;
   white-space: nowrap;
-  color: var(--gev-tool-text);
-  font-family: var(--font-mono);
-  font-size: var(--gev-tool-font-size);
-  letter-spacing: 0.06rem;
-  text-transform: uppercase;
-  background: var(--gev-tool-fill);
-  border: 1px solid var(--gev-tool-border);
-  border-radius: var(--gev-tool-radius);
-  cursor: pointer;
-}
-
-.context-pin-tabs button:hover,
-.context-pin-tabs button[aria-selected='true'] {
-  color: var(--gev-tool-on);
-  background: var(--gev-tool-on-fill);
-  border-color: var(--gev-tool-on);
 }
 
 /* Context's main tab row is one line: Inspect at its start, the other tabs
@@ -3822,17 +3803,9 @@
   list-style: none;
 }
 
+/* A layer's name on a read-only chip (UiChip, chip.css), in brighter text. */
 .place-details__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.15rem 0.5rem;
   color: #e8fbff;
-  font-family: var(--font-mono);
-  font-size: 0.56rem;
-  text-transform: uppercase;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 999px;
 }
 
 .place-details__chip .material-symbols-outlined {

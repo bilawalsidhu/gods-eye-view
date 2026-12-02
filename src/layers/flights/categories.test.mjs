@@ -246,17 +246,17 @@ test('the row has a Show/Hide chip per category, keyed and counted while shown',
   assert.deepEqual(
     chips.map((chip) => chip.label),
     [
-      'AIRLINERS',
-      'REGIONAL',
-      'BUSINESS',
-      'LIGHT',
-      'HELICOPTERS',
-      'GROUND',
-      'OTHER',
+      'Airliners',
+      'Regional',
+      'Business',
+      'Light',
+      'Helicopters',
+      'Ground',
+      'Other',
     ],
   );
   const airliners = chips[0];
-  assert.equal(airliners.label, 'AIRLINERS');
+  assert.equal(airliners.label, 'Airliners');
   assert.equal(airliners.title, 'Hide Airliners');
   assert.equal(airliners.active, true);
   assert.deepEqual(airliners.params, { airliners: false });
@@ -278,8 +278,8 @@ test('the Regional chip has its own words, apart from the library coverage "Regi
       .chips.find((chip) => chip.id === 'flights-regional');
   try {
     for (const [locale, chip, coverage] of [
-      ['ru', 'РЕГИОНАЛЬНЫЕ', 'Регионально'],
-      ['uk', 'РЕГІОНАЛЬНІ', 'Регіонально'],
+      ['ru', 'Региональные', 'Регионально'],
+      ['uk', 'Регіональні', 'Регіонально'],
     ]) {
       setLocale(locale);
       assert.equal(regional().label, chip, locale);
@@ -288,7 +288,7 @@ test('the Regional chip has its own words, apart from the library coverage "Regi
   } finally {
     setLocale('en');
   }
-  assert.equal(regional().label, 'REGIONAL');
+  assert.equal(regional().label, 'Regional');
   assert.equal(regional().title, 'Hide Regional');
 });
 
@@ -299,30 +299,30 @@ test('every chip reads as a plural category name in its own context, apart from 
   try {
     setLocale('ru');
     assert.deepEqual(labels(), [
-      'АВИАЛАЙНЕРЫ',
-      'РЕГИОНАЛЬНЫЕ',
-      'БИЗНЕС',
-      'ЛЁГКИЕ',
-      'ВЕРТОЛЁТЫ',
-      'НАЗЕМНЫЕ',
-      'ПРОЧИЕ',
+      'Авиалайнеры',
+      'Региональные',
+      'Бизнес',
+      'Лёгкие',
+      'Вертолёты',
+      'Наземные',
+      'Прочие',
     ]);
     // The same English elsewhere keeps its own words.
     assert.equal(t('Light', { context: 'earthquake' }), 'Лёгкое');
     assert.equal(t('Other'), 'Другое');
     setLocale('fr');
-    assert.equal(labels()[1], 'RÉGIONAUX');
+    assert.equal(labels()[1], 'Régionaux');
   } finally {
     setLocale('en');
   }
   assert.deepEqual(labels(), [
-    'AIRLINERS',
-    'REGIONAL',
-    'BUSINESS',
-    'LIGHT',
-    'HELICOPTERS',
-    'GROUND',
-    'OTHER',
+    'Airliners',
+    'Regional',
+    'Business',
+    'Light',
+    'Helicopters',
+    'Ground',
+    'Other',
   ]);
 });
 
@@ -414,7 +414,7 @@ test('an airline filter hides the rest at once; clearing it polls again and draw
   assert.equal(row.info, 'Only DAL, A320');
   const clear = row.chips.at(-1);
   assert.equal(clear.id, 'flights-filter-clear');
-  assert.equal(clear.label, 'ALL AIRLINES AND TYPES');
+  assert.equal(clear.label, 'All airlines and types');
   assert.deepEqual(clear.params, { airlines: [], types: [] });
   // Cleared: the next poll comes forward and draws them all.
   h.categories.setCategories(clear.params);

@@ -89,6 +89,7 @@ function selectMapSource(chip) {
       <UiButton
         v-for="chip in mapSource?.chips"
         :key="chip.id"
+        variant="chip"
         class="visual-presets__chip"
         :class="{ unavailable: !chip.available }"
         :pressed="Boolean(chip.active)"

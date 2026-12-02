@@ -379,7 +379,7 @@ export function createCategories({ flightState, services, parts, layer }) {
       const label = categoryLabel(category);
       const chip = {
         id: `flights-${category}`,
-        label: label.toUpperCase(),
+        label,
         title: on
           ? t('Hide {category}', { category: label })
           : t('Show {category}', { category: label }),
@@ -400,7 +400,7 @@ export function createCategories({ flightState, services, parts, layer }) {
     const label = t('All airlines and types');
     chips.push({
       id: 'flights-filter-clear',
-      label: label.toUpperCase(),
+      label,
       title: label,
       active: false,
       busy: false,

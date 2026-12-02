@@ -59,6 +59,7 @@ watch([() => props.modelValue, () => props.allSelected, expanded], revealSelecti
       class="city-filter__strip"
     >
       <UiButton
+        variant="chip"
         class="city-filter__chip"
         :pressed="allSelected ?? modelValue === ''"
         :disabled="allDisabled"
@@ -69,6 +70,7 @@ watch([() => props.modelValue, () => props.allSelected, expanded], revealSelecti
       <UiButton
         v-for="city in cities"
         :key="city"
+        variant="chip"
         class="city-filter__chip"
         data-city-option
         :pressed="modelValue === city"
@@ -107,46 +109,30 @@ watch([() => props.modelValue, () => props.allSelected, expanded], revealSelecti
   scrollbar-width: thin;
 }
 
-.city-filter__chip,
-:slotted(.city-filter__chip),
-.city-filter__toggle {
-  flex: none;
-  min-block-size: 24px;
-  color: rgba(225, 236, 242, 0.8);
-  background: none;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  cursor: pointer;
-}
-
+/* The filters are pressable chips (chip.css); the strip only places them. */
 .city-filter__chip,
 :slotted(.city-filter__chip) {
-  padding-inline: 0.55rem;
-  font-family: var(--font-mono);
-  font-size: 0.62rem;
+  flex: none;
   white-space: nowrap;
-  border-radius: 999px;
-}
-
-.city-filter__chip:hover,
-:slotted(.city-filter__chip:hover),
-.city-filter__toggle:hover {
-  border-color: var(--accent);
-}
-
-.city-filter__chip[aria-pressed='true'],
-:slotted(.city-filter__chip[aria-pressed='true']) {
-  color: #04131a;
-  background: var(--accent);
-  border-color: var(--accent);
 }
 
 .city-filter__toggle {
   display: grid;
+  flex: none;
   place-items: center;
+  min-block-size: 24px;
   min-inline-size: 24px;
   margin-block: 4px;
   padding: 0;
+  color: rgba(225, 236, 242, 0.8);
+  background: none;
+  border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 0.4rem;
+  cursor: pointer;
+}
+
+.city-filter__toggle:hover {
+  border-color: var(--accent);
 }
 
 .is-expanded .city-filter__toggle :deep(.material-symbols-outlined) {

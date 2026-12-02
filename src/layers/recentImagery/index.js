@@ -60,7 +60,7 @@ export const MODES = Object.freeze(['image', 'basemap', 'ab']);
 const COMPARISON_IN_USE = msg('Comparison in use by another scene');
 const COMPARISON_UNAVAILABLE = msg('Esri map unavailable · no swipe');
 const COMPARISON_NEEDS_GLOBE = msg('Swipe needs a globe map');
-const ESRI_KEPT = msg('Imagery stays on Esri · CLEAR to use Google 3D');
+const ESRI_KEPT = msg('Imagery stays on Esri · Clear to use Google 3D');
 /** ZOOM IN's flight time, in seconds. */
 const ZOOM_FIT_SECONDS = 1.2;
 const DEFAULT_SPLIT = 0.5;
@@ -1426,14 +1426,14 @@ export function createRecentImageryLayer({
         chips: [
           {
             id: 'hls',
-            label: t('MORE DETAIL · 30 m'),
+            label: t('More detail · 30 m'),
             active: _sources.hls,
             title: t('Sentinel-2 and Landsat via HLS, 30 m, every 2–6 days'),
             params: { hls: !_sources.hls },
           },
           {
             id: 'viirs',
-            label: t('DAILY OVERVIEW · 250 m'),
+            label: t('Daily overview · 250 m'),
             active: _sources.viirs,
             title: t(
               'VIIRS daily mosaic, 250 m, follows broad changes; little detail under 25 km',

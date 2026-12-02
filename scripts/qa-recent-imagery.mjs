@@ -839,7 +839,7 @@ try {
   );
   check(
     'the hint says SWAP trades the sides (VS BASEMAP)',
-    current.hintText === 'Drag the divider · SWAP trades sides',
+    current.hintText === 'Drag the divider · Swap trades sides',
     current.hintText,
   );
   await checkLayout('vs basemap');
@@ -931,7 +931,7 @@ try {
   );
   check(
     'the hint says SWAP trades the sides (A / B)',
-    current.hintText === 'Drag the divider · SWAP trades sides',
+    current.hintText === 'Drag the divider · Swap trades sides',
     current.hintText,
   );
   await checkLayout('A / B, both pinned');
@@ -1266,7 +1266,7 @@ try {
     );
     check(
       'the notice says the imagery stays on Esri until CLEAR, and fits',
-      current.noticeText === 'Imagery stays on Esri · CLEAR to use Google 3D' &&
+      current.noticeText === 'Imagery stays on Esri · Clear to use Google 3D' &&
         (await page.evaluate(() => {
           const text = document.getElementById('ri-notice-text');
           return text.scrollWidth <= text.clientWidth;

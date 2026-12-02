@@ -51,7 +51,7 @@ const LAYER_NOTICES = new Set([
   msg('Search cancelled'),
   msg('Esri map unavailable · no swipe'),
   msg('Swipe needs a globe map'),
-  msg('Imagery stays on Esri · CLEAR to use Google 3D'),
+  msg('Imagery stays on Esri · Clear to use Google 3D'),
   // Box refusals the layer writes itself (layers/recentImagery/index.js).
   msg('Point the camera at the ground to use the view'),
   msg('That point cannot anchor a box'),
@@ -186,7 +186,7 @@ function hintText(snapshot) {
       ? t('Unavailable')
       : t('No days to show for this box');
   const { mode, pins, shown } = snapshot;
-  if (shown.swipe !== 'none') return t('Drag the divider · SWAP trades sides');
+  if (shown.swipe !== 'none') return t('Drag the divider · Swap trades sides');
   if (mode === 'ab') {
     if (!pins.a.key && !pins.b.key)
       return t('← → preview · A or B pins the focused day');
@@ -327,7 +327,7 @@ export function createRecentImageryPanel({
         actions: [
           {
             id: 'select-box',
-            label: t('SELECT BOX'),
+            label: t('Select box'),
             title: t('Drag a box on the map (Esc cancels)'),
             pressed: Boolean(snapshot.toolActive),
             onClick: () => {
@@ -338,7 +338,7 @@ export function createRecentImageryPanel({
           },
           {
             id: 'use-view',
-            label: t('USE VIEW'),
+            label: t('Use view'),
             title: t('Use the current view as the box'),
             onClick: () => {
               exportError = null;
@@ -347,7 +347,7 @@ export function createRecentImageryPanel({
           },
           {
             id: 'clear',
-            label: t('CLEAR', { context: 'action' }),
+            label: t('Clear', { context: 'action' }),
             title: t('Forget the box and its images'),
             disabled: !snapshot.box && !snapshot.boxError,
             onClick: () => {
@@ -395,7 +395,7 @@ export function createRecentImageryPanel({
       const live = slotId === 'a' || ab;
       return {
         slot: slotId,
-        label: slotId === 'a' ? (ab ? 'A' : t('SHOW')) : 'B',
+        label: slotId === 'a' ? (ab ? 'A' : t('Show')) : 'B',
         disabled: empty || !live,
         active: candidate.pinned === slotId && live,
         reserved: !live,
@@ -570,8 +570,8 @@ export function createRecentImageryPanel({
         actions: ['a', 'b'].map((slotId) => ({
           id: `export-${slotId}`,
           label: ab
-            ? t('EXPORT {slot}', { slot: slotId.toUpperCase() })
-            : t('EXPORT'),
+            ? t('Export {slot}', { slot: slotId.toUpperCase() })
+            : t('Export'),
           title: crossing
             ? t('Select one side of the dateline')
             : ab
@@ -680,8 +680,8 @@ export function createRecentImageryPanel({
               {
                 id: 'toggle-empty',
                 label: showing
-                  ? t('HIDE EMPTY DAYS')
-                  : t('SHOW EMPTY DAYS · {count}', { count: hidden }),
+                  ? t('Hide empty days')
+                  : t('Show empty days · {count}', { count: hidden }),
                 title: t('Days the probe found empty in this box'),
                 disabled: !showing && !hidden,
                 onClick: () => layer.setShowUnavailable(!showing),

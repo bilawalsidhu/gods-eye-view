@@ -185,7 +185,7 @@ function presentViewer(state) {
   };
 }
 
-/** OPEN STREET VIEW: the keyboard path to providers with no coverage to click. */
+/** Open Street View: the keyboard path to providers with no coverage to click. */
 function presentNearest(state) {
   const targets = (state.providers || []).filter(
     (provider) =>
@@ -208,7 +208,7 @@ function presentNearest(state) {
   const ready = state.groundClickReady === true;
   return {
     visible: true,
-    label: t('OPEN {labels}', { labels }),
+    label: t('Open {labels}', { labels }),
     title: ready
       ? t('Open {names} at the centre of the view', { names })
       : t('Zoom in to a street to open {names} here', { names }),

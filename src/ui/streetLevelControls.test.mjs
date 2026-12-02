@@ -1015,14 +1015,14 @@ test('identical renders write nothing to the DOM (P3: rail MutationObserver)', (
 
 /* ── The Data Layers row ───────────────────────────────────────────────── */
 
-test('OPEN STREET VIEW on the row opens the nearest panorama at the view centre without moving the camera', () =>
+test('Open Street View on the row opens the nearest panorama at the view centre without moving the camera', () =>
   withDom(async (dom) => {
     const state = uiState();
     state.providers.push({
       ...state.providers[0],
       id: 'google',
       name: 'Google Street View',
-      label: 'STREET VIEW',
+      label: 'Street View',
       groundClick: true,
       count: 0,
     });
@@ -1032,7 +1032,7 @@ test('OPEN STREET VIEW on the row opens the nearest panorama at the view centre 
     layer.openNearest = (point, options) => asked.push([point, options]);
     const open = () =>
       layer.row().chips.find((chip) => chip.id === 'sl-open-nearest');
-    assert.equal(open().label, 'OPEN STREET VIEW');
+    assert.equal(open().label, 'Open Street View');
     assert.equal(open().action, true, 'an action, not a switch');
     press('sl-open-nearest');
     assert.deepEqual(asked, [
@@ -1097,7 +1097,7 @@ test('a refused Street View key cannot lock Mapillary out; its chip only explain
       ...state.providers[0],
       id: 'google',
       name: 'Google Street View',
-      label: 'STREET VIEW',
+      label: 'Street View',
       on: true,
       keyRequired: true,
       keyRejected: true,

@@ -14,10 +14,14 @@ import { vClassToggle } from '../rail/classToggle.js';
 //   action (action-button.css).
 // - `icon` is the 22px square glyph button of a panel's collapse toggle
 //   (controls.css).
+// - `chip` is the chip that presses (chip.css): a 24px pill of sentence-case
+//   text, 20px with `size="compact"`, which wears a cyan outline and tint while it
+//   is pressed or, as a tab, selected. The caller's classes place it; they do
+//   not restyle it.
 // A pressed action, primary or icon button looks as a hovered regular one
 // does (a compact action's quieter hover is for an unpressed button); a
 // disabled one dims and ignores hover and press. `size` styles the action
-// variant only. Each
+// and chip variants only. Each
 // resting rule selects one kit class, so a feature class loaded later still
 // wins. Core adds `pressedClass`, its class on a pressed button (most
 // toggles use `active`). The pressed classes toggle through `classList`, so
@@ -31,7 +35,7 @@ const props = defineProps({
     type: String,
     default: 'ghost',
     validator: (value) =>
-      ['ghost', 'action', 'primary', 'icon'].includes(value),
+      ['ghost', 'action', 'primary', 'icon', 'chip'].includes(value),
   },
   /** `accent`, or `danger` for an action that destroys or stops. */
   tone: {
@@ -39,7 +43,7 @@ const props = defineProps({
     default: 'accent',
     validator: (value) => ['accent', 'danger'].includes(value),
   },
-  /** `compact` for an action's smaller footprint. */
+  /** `compact` for an action's or a chip's smaller footprint. */
   size: {
     type: String,
     default: 'regular',

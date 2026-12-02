@@ -334,7 +334,7 @@ test('no control changes place in the tree, no block is hidden and every fixed-h
         f.byId('ri-actions'),
         'ri-actions-row',
         readout('.ri-actions-row'),
-        /height: 22px/,
+        /height: 20px/,
       ],
       'ri-notice': [
         f.byId('ri-notice'),
@@ -386,7 +386,7 @@ test('no control changes place in the tree, no block is hidden and every fixed-h
           : null,
         'data-toggle-chip',
         readout('.data-toggle-chip'),
-        /height: 22px/,
+        /height: 20px/,
       ],
       'details header': [
         [...f.root.children].at(-1) === f.byId('ri-details')
@@ -545,7 +545,7 @@ test('cards carry thumbnail, date, sensor, cloud, START HERE and PREVIEW; the ch
       b.classList.contains('is-reserved'),
       b.disabled,
     ],
-    ['SHOW', 'false', true, true],
+    ['Show', 'false', true, true],
   );
   assert.equal(a.getAttribute('aria-label'), 'Show Sep 18');
   a.click();
@@ -865,11 +865,11 @@ test('the notice line shows the refusal, then errors, then CLEAR, then the Esri 
   f.chip(S18, 'a').click();
   assert.equal(hint.textContent, 'S on another day replaces it · × unpins');
   f.layer.setMode('basemap');
-  assert.equal(hint.textContent, 'Drag the divider · SWAP trades sides');
+  assert.equal(hint.textContent, 'Drag the divider · Swap trades sides');
   f.layer.setMode('ab');
   assert.equal(hint.textContent, '← → preview the other side · A or B pins it');
   f.chip(L16, 'b').click();
-  assert.equal(hint.textContent, 'Drag the divider · SWAP trades sides');
+  assert.equal(hint.textContent, 'Drag the divider · Swap trades sides');
   f.layer.setAssignment('b', null);
   f.layer.setAssignment('a', null);
   assert.equal(hint.textContent, '← → preview · A or B pins the focused day');
@@ -890,7 +890,7 @@ test('an oversized box offers ZOOM IN in a fixed slot at the end of the notice l
   const notice = f.byId('ri-notice');
   const zoom = f.byId('ri-zoom-in');
   assert.equal(zoom.tagName, 'BUTTON');
-  assert.equal(zoom.textContent, 'ZOOM IN');
+  assert.equal(zoom.textContent, 'Zoom in');
   assert.equal([...notice.children].at(-1), zoom, 'the right end of the line');
   const reserved = () => [
     zoom.classList.contains('is-reserved'),
@@ -945,7 +945,7 @@ test('the divider exists only while a swipe is live, labelled A / B or IMAGE / B
     return [owned.a?.splitDirection, owned.b?.splitDirection];
   };
   assert.equal(swap.tagName, 'BUTTON');
-  assert.equal(swap.textContent, 'SWAP');
+  assert.equal(swap.textContent, 'Swap');
   assertSameNode(swap.parentNode, f.byId('ri-controls'));
   await f.ready();
   await f.settleLease();
@@ -1029,7 +1029,7 @@ test('opacity drives both images; EXPORT downloads the pin or the preview and EX
       exportB.classList.contains('is-reserved'),
       exportB.disabled,
     ],
-    ['EXPORT', false, true, true],
+    ['Export', false, true, true],
   );
   f.byId('ri-opacity').value = '40';
   f.byId('ri-opacity').dispatch('input');
@@ -1082,7 +1082,7 @@ test('opacity drives both images; EXPORT downloads the pin or the preview and EX
       exportB.textContent,
       exportB.classList.contains('is-reserved'),
     ],
-    ['EXPORT A', 'EXPORT B', false],
+    ['Export A', 'Export B', false],
   );
   // A retained export after teardown neither fetches nor mounts again.
   const fetched = f.fetches.length;
@@ -1131,10 +1131,10 @@ test('DETAILS is a collapsed rail card holding every note, and the empty-days to
   const toggle = f.byAction('toggle-empty');
   assert.equal(toggle.disabled, true, 'nothing hidden yet');
   f.thumbnails.probe(L16, 'empty');
-  assert.equal(toggle.textContent, 'SHOW EMPTY DAYS · 1');
+  assert.equal(toggle.textContent, 'Show empty days · 1');
   toggle.click();
   assert.equal(f.snap().showUnavailable, true);
-  assert.equal(toggle.textContent, 'HIDE EMPTY DAYS');
+  assert.equal(toggle.textContent, 'Hide empty days');
   header.click();
   assert.equal(article.dataset.open, 'false');
 });

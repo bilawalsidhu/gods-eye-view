@@ -1,23 +1,90 @@
-/* Read-only chips: a label that says what something is, never a control (a
-   chip that presses is a button). The kit's UiChip (.ui-chip) and the news
-   cards' chips wear it; feature classes loaded later restyle it. */
+/* Chips: small rounded labels in sentence case, in the mono face, written
+   as they read (no forced capitals, which make a chip a third wider). Two
+   kinds, one family:
+   - a read-only chip says what something is and is never a control: the
+     kit's UiChip (.ui-chip) and the news cards' chips;
+   - a chip that presses is a button: UiButton's `chip` variant
+     (.ui-button--chip), and Core's layer-row chip (.data-toggle-chip), which
+     links and close buttons wear too.
+   Both share the shape and type below. A pressable chip adds a fill, brighter
+   text, a hover and the selected look, so it reads as a control.
+   Two sizes only: 20px (every read-only chip, the layer-row chip, and a
+   `size="compact"` button in a dense row) and 24px (the `chip` variant's
+   regular size). It is a min-height, so a chip that is let to wrap grows
+   instead of clipping. A feature class may place a chip (grid cell, width,
+   wrapping) or key it with a colour; it does not restyle its height, corners,
+   font or case (kitStyles.test.mjs). */
 .ui-chip,
-.news-chip {
+.news-chip,
+.ui-button--chip,
+.data-toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-height: 20px;
   padding: 2px 7px;
   border: 1px solid var(--glass-border-hover);
   border-radius: 999px;
   color: var(--text-secondary);
-  font: 8px var(--font-mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font: 500 9px/1.2 var(--font-mono);
+  letter-spacing: 0.02em;
+  text-transform: none;
 }
 
-/* A selected chip takes the accent of the read-only badge (status-badge.css);
-   news marks official and confirmed reports this way. */
+.ui-button--chip,
+.data-toggle-chip {
+  border-color: var(--gev-tool-border);
+  background: var(--gev-tool-fill);
+  color: var(--gev-tool-text);
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast),
+    opacity var(--transition-fast);
+}
+
+/* The `chip` variant's regular size. */
+.ui-button--chip:where(:not(.ui-button--compact)) {
+  min-height: 24px;
+  padding: 2px 10px;
+  font-size: 10px;
+}
+
+/* :where keeps the hover under the selected look and the layer rows' loading
+   and error states. */
+.ui-button--chip:where(:hover:not(:disabled)),
+.data-toggle-chip:where(:hover:not(:disabled)) {
+  border-color: rgba(255, 255, 255, 0.3);
+  color: var(--text-primary);
+}
+
+.ui-button--chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* A selected read-only chip takes the accent of the read-only badge
+   (status-badge.css); news marks official and confirmed reports this way. */
 .ui-chip--selected,
 .news-chip--official,
 .news-chip--confirmed {
   border-color: rgba(0, 212, 255, 0.32);
   background: rgba(0, 212, 255, 0.09);
   color: #9defff;
+}
+
+/* The one selected look of a pressable chip: a cyan outline with a tint. A
+   pressed toggle, the selected tab of a tab list, and a chip that stands for
+   a choice already made (a filter to clear, which passes .ui-chip--selected)
+   wear it. A filled accent is a dialog's main action, never a chip. */
+.ui-button--chip.ui-button--pressed,
+.ui-button--chip[aria-selected='true'],
+.ui-button--chip.ui-chip--selected,
+.data-toggle-chip.active {
+  border-color: var(--gev-tool-on);
+  background: var(--gev-tool-on-fill);
+  color: var(--gev-tool-on);
 }

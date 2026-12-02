@@ -289,7 +289,7 @@ const metaDistance = computed(() => (selected.value ? distance(away(selected.val
           @update:model-value="setCityFilter"
         >
           <template #before-cities>
-            <UiButton v-for="chip in chips" :key="chip.id" class="city-filter__chip" :pressed="stationFilter === chip.id" :disabled="!ui.presentationActive" @click="setFilter(chip.id)">{{ chip.label }}</UiButton>
+            <UiButton v-for="chip in chips" :key="chip.id" variant="chip" class="city-filter__chip" :pressed="stationFilter === chip.id" :disabled="!ui.presentationActive" @click="setFilter(chip.id)">{{ chip.label }}</UiButton>
           </template>
         </CityFilterChips>
         <!-- A pinned station played from its tile that is not in the directory. -->

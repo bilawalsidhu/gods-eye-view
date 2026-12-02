@@ -157,13 +157,13 @@ test('a key-gated layer offers the switched-off sources that would draw with a k
   const mapillary = providerSnapshot({ keyRequired: true, configured: false });
   const streetView = providerSnapshot({
     id: 'google',
-    label: 'STREET VIEW',
+    label: 'Street View',
     on: false,
     configured: true,
     requiresKeyId: 'google-maps',
   });
   assert.deepEqual(keyAlternatives([mapillary, streetView]), [
-    { id: 'google', label: 'STREET VIEW', requiresKeyId: 'google-maps' },
+    { id: 'google', label: 'Street View', requiresKeyId: 'google-maps' },
   ]);
   // Nothing to offer: Mapillary has its key, or Street View has none either.
   assert.deepEqual(keyAlternatives([providerSnapshot(), streetView]), []);

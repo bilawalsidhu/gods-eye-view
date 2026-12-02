@@ -124,7 +124,7 @@ test('the variant, tone and size render their kit classes', async () => {
   assert.equal(button.classes().includes('ui-button--compact'), false);
   await wrapper.setProps({ size: 'compact' });
   assert.ok(button.classes().includes('ui-button--compact'));
-  for (const variant of ['primary', 'icon']) {
+  for (const variant of ['primary', 'icon', 'chip']) {
     await wrapper.setProps({ variant });
     assert.ok(button.classes().includes(`ui-button--${variant}`));
     assert.equal(button.classes().includes('ui-button--action'), false);

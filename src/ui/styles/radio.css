@@ -618,68 +618,16 @@ html:not([lang='en'])
   display: none;
 }
 
-.data-toggle-chip {
-  padding: 2px 7px;
-  font-family: var(--font-mono);
-  font-size: 8px;
-  letter-spacing: 1.2px;
-  color: var(--text-dim);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 3px;
-  cursor: pointer;
-  transition:
-    background-color var(--transition-fast),
-    border-color var(--transition-fast),
-    color var(--transition-fast),
-    opacity var(--transition-fast);
-  outline: none;
-}
-
-/* An icon action chip (RailChips.vue `icon`): a square button sized to the
-   text chips beside it. */
+/* The layer rows' chips wear the compact pressable chip (chip.css). An icon
+   action chip (RailChips.vue `icon`) is that chip around a glyph. */
 .data-toggle-chip.chip-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   min-width: 24px;
-  height: 20px;
   padding: 0 4px;
-  letter-spacing: 0;
-  /* A glyph alone needs more contrast than a text chip to read. */
-  color: var(--text-secondary);
-}
-
-.data-toggle-chip.chip-icon:hover,
-.data-toggle-chip.chip-icon:focus-visible {
-  color: var(--text-primary);
 }
 
 .data-toggle-chip.chip-icon .material-symbols-outlined {
   font-size: 15px;
   line-height: 1;
-}
-
-.data-toggle-chip:hover,
-.data-toggle-chip:focus-visible {
-  border-color: var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-secondary);
-}
-
-.data-toggle-chip.active {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--accent-dim);
-}
-
-/* A keyed chip (RailChips.vue `swatch`): the colour of what it turns on before
-   its label and the count after it, while it is on, in the chip's own type.
-   Off, it is a plain chip. */
-.data-toggle-chip.chip-keyed {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
 }
 
 /* Async sub-controls: a chip must never read ACTIVE before the data it turns

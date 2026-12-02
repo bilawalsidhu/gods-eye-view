@@ -382,14 +382,14 @@ test('server Google key remains supported without appearing in setup or its miss
 });
 
 test('key guidance can offer another source that works with a key already set', () => {
-  const streetView = { label: 'STREET VIEW', requiresKeyId: 'google-maps' };
+  const streetView = { label: 'Street View', requiresKeyId: 'google-maps' };
   assert.equal(
     keySetupWithAlternatives(keySetupRequirement('mapillary'), [streetView]),
-    'Needs MAPILLARY_CLIENT_TOKEN — add it in Provider Settings, or light STREET VIEW to use your Google Maps key',
+    'Needs MAPILLARY_CLIENT_TOKEN — add it in Provider Settings, or light Street View to use your Google Maps key',
   );
   assert.equal(
     keySetupWithAlternatives('', [streetView]),
-    'Light STREET VIEW to use your Google Maps key',
+    'Light Street View to use your Google Maps key',
   );
   assert.equal(keySetupWithAlternatives('Needs X', []), 'Needs X');
 });
