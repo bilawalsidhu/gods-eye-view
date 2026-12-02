@@ -6,6 +6,9 @@
  * presentation values.
  */
 
+/** The most entries of one source the overlay host keeps before projecting them. */
+export const MAX_SOURCE_COHORT_LIMIT = 900;
+
 /** Shared visual tokens used by every world-overlay source. */
 // Map-card fonts: JetBrains Mono has no Arabic or Hebrew glyphs and the
 // generic monospace fallback is a fixed-pitch Arabic face that stretches every

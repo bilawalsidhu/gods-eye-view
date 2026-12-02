@@ -176,6 +176,20 @@ optional:
   draped and not, with segment colours and without, and
   `draw.lines.breaks.timeWindow` a line in runs cut by time whose first
   run is later than its second, each run cut by its own times.
+- Renderers with the `setDrawn` capability return `DrawnSet`s for shapes and
+  lines. Other adapters keep the base `DrawSet` events. `DrawnSet.on('drawn')` says
+  once per write (`set`, `upsert`, `remove`, `clear`, `setColumns`), or once
+  for writes made before one is drawn, that the set's latest write is drawn
+  whole, or is from the next frame drawn on; never while hidden. A set
+  disposed or hidden in the listener is gone in that same next frame, so a
+  layer can keep items in one set until the set that takes them over says
+  it draws them, with no frame where neither does (the Fire Perimeters
+  layer hands a fire's fill or edge from one set to another so). A renderer
+  without the capability never fires it. The Cesium port lists it: a set
+  whose write builds ground primitives tells it as they swap in
+  (`swapReady`), any other after the next frame drawn. The stub tells it
+  after the next frame rendered while the set shows. The check
+  `draw.sets.drawn` covers it on a shape set and a line set.
 - A solid line's `outline.widthPx` is the outline's whole width, half on
   each side, inside the line's own width: an 8 px line with a 4 px outline
   is 2 px of outline, 4 px of colour and 2 px of outline, as Cesium draws
@@ -215,6 +229,19 @@ optional:
   trail still draws after a farther frustum). Ground-clamped lines keep
   their classification passes (already before `Pass.OPAQUE`). Depth-only
   pick passes restore the command's original pass and render state.
+- `SetSpec.drawOrder` also stacks sets of ground items (clamped shapes,
+  draped lines): a higher one draws over a lower one and is picked first,
+  whatever order they were made or first drawn in; equal ones stack as the
+  renderer stacks them (on Cesium they keep the places they have: a set
+  drawn for the first time comes on top of its order). Ground sets at or
+  below `TRAIL_DRAW_ORDER` (trails, rail routes) stack over every other
+  ground set, as they did before ground sets stacked by order. A set
+  holding any ground item stacks as ground. Sets clamped to an `overlay`
+  draw in a pass of their own over the ground, whatever their order. The
+  Cesium port sorts the hosts holding ground primitives among their own
+  slots, lower order earlier, and moves a rebuilt set's retiring host
+  with it. A moved ready ground primitive keeps drawing from the next
+  frame, without a rebuild. The check `draw.drawOrder.ground` covers it.
 - A rectangle shape's `rotation` (radians counter-clockwise) turns it about
   its centre in longitude and latitude, as a KML ground overlay turns, and
   its image fill turns with it. The Cesium port drapes image fills too, each
