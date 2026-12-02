@@ -61,12 +61,14 @@ export function createGoogleProvider({
     requiresKeyId: GOOGLE_KEY_ID,
     pickPrefix: PICK_PREFIX.root,
     colors: COLORS,
-    credit: Object.freeze({ html: GOOGLE_CREDIT_HTML }),
+    // Google's attribution is shown on the map while its imagery is.
+    credit: Object.freeze({ html: GOOGLE_CREDIT_HTML, onMap: true }),
     groundClick: true,
     // Google's terms forbid Street View beside non-Google maps.
     requiresMapStack: GOOGLE_3D_MAP_STACK_ID,
     // Every panorama is billed to the Maps key.
     defaultOn: false,
+    billedPerImage: true,
     // All 360°, and no coverage for a date filter to thin.
     filters: [],
     marker: Object.freeze({ kind: 'view-cone', color: COLORS.coverage }),
@@ -87,7 +89,7 @@ export function createGoogleProvider({
       });
       const stopAuthWatch = loader.onAuthFailure(() => {
         // Switched off: its chip says so.
-        if (context.isActive?.())
+        if (context.isActive())
           context.actions.reportError(KEY_REJECTED_MESSAGE);
         context.notify();
       });
@@ -136,8 +138,10 @@ export function createGoogleProvider({
          * Nearest Google-collected outdoor panorama, or null. The imagery
          * filters do not apply (see `filters`).
          */
-        async nearestImage({ lat, lon }, { signal } = {}) {
+        async nearestImage({ lat, lon }, { signal, radiusM } = {}) {
           if (loader.authFailed()) throw new Error(KEY_REJECTED_MESSAGE);
+          // The core passes a radius only when wider, already capped.
+          const radius = radiusM ?? NEAREST_RADIUS_M;
           signal?.throwIfAborted();
           // Set once the caller has its answer (aborted, timed out, refused):
           // a lookup still waiting on Google's script then asks nothing.
@@ -150,7 +154,7 @@ export function createGoogleProvider({
             try {
               const { data } = await service.getPanorama({
                 location: { lat, lng: lon },
-                radius: NEAREST_RADIUS_M,
+                radius,
                 // Both: Google's own imagery, outdoors (sources intersect).
                 sources: [GOOGLE, OUTDOOR],
                 preference: lib.StreetViewPreference.NEAREST,

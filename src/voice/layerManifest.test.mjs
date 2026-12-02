@@ -119,6 +119,7 @@ test('spoken aliases resolve to real layers, keep every legacy phrase and never 
     'weather radar': 'weather-radar', lightning: 'weather-lightning', 'military bases': 'military-installations',
     'recent imagery': 'recent-imagery', 'bike share': 'bikeshare', 'rocket launches': 'rocket-launches',
     'street level': 'street-level', mapillary: 'street-level',
+    'street view': 'street-level',
     wind: 'wind', directions: 'directions', 'fire perimeters': 'fire-perimeters',
     'wildfire perimeters': 'fire-perimeters', 'burn areas': 'fire-perimeters',
   };
@@ -129,4 +130,11 @@ test('spoken aliases resolve to real layers, keep every legacy phrase and never 
       assert.ok(!claimed.has(alias), `"${alias}" claimed by ${claimed.get(alias)} and ${entry.id}`);
       claimed.set(alias, entry.id);
     }
+});
+
+test('drone airspace and wildlife sightings stay out of voice and the analyst', () => {
+  for (const id of ['drone-airspace', 'wildlife-sightings']) {
+    assert.ok(Object.hasOwn(VOICE_OFF_LAYERS, id), `${id} is voice-off`);
+    assert.ok(!Object.hasOwn(ANALYST_LAYERS, id), `${id} has no analyst records`);
+  }
 });

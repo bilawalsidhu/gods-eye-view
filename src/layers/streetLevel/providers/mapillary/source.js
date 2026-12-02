@@ -1,8 +1,17 @@
+import { msg } from '../../../../i18n/marker.js';
+import { requestWithDeadline } from '../../../../sources/requestDeadline.js';
+import { NEAREST_RADIUS_M } from '../../policy.js';
 import {
   MAPILLARY_GRAPH_HOST,
+  NEAREST_IMAGE_FIELDS,
+  NEAREST_LIMIT,
+  NEAREST_TIMEOUT_MS,
   SEQUENCE_IMAGE_FIELDS,
   SEQUENCE_IMAGES_LIMIT,
 } from './policy.js';
+
+/** English data: Street Level's UI translates it. */
+const NO_ANSWER = msg('Mapillary did not answer in time — try again');
 
 /** HTTP error flagged `keyRequired`, `keyRejected` or `retryAfterSec` (429). */
 export class MapillarySourceError extends Error {
@@ -66,7 +75,23 @@ export function createMapillarySource({
     ...endpoints,
   };
 
-  async function graph(path, params = {}, { signal } = {}) {
+  async function graph(path, params = {}, { signal, timeoutMs = 0 } = {}) {
+    if (!timeoutMs) return graphOnce(path, params, { signal });
+    // The whole answer, body included, within `timeoutMs`; the caller's
+    // abort still wins.
+    try {
+      return await requestWithDeadline(
+        (deadline) => graphOnce(path, params, { signal: deadline }),
+        { signal, timeoutMs },
+      );
+    } catch (error) {
+      if (!signal?.aborted && error?.name === 'TimeoutError')
+        throw new MapillarySourceError(NO_ANSWER, { status: 504 });
+      throw error;
+    }
+  }
+
+  async function graphOnce(path, params, { signal }) {
     if (graphBase) {
       const search = new URLSearchParams(params);
       const response = await fetchImpl(`${graphBase}${path}?${search}`, {
@@ -144,6 +169,22 @@ export function createMapillarySource({
           limit: String(limit),
         },
         { signal },
+      );
+      return Array.isArray(payload?.data) ? payload.data : [];
+    },
+
+    /** Images within `NEAREST_RADIUS_M` of a point, in no particular order. */
+    async nearestImages({ lat, lon }, { signal } = {}) {
+      const payload = await graph(
+        'images',
+        {
+          lat: String(lat),
+          lng: String(lon),
+          radius: String(NEAREST_RADIUS_M),
+          limit: String(NEAREST_LIMIT),
+          fields: NEAREST_IMAGE_FIELDS,
+        },
+        { signal, timeoutMs: NEAREST_TIMEOUT_MS },
       );
       return Array.isArray(payload?.data) ? payload.data : [];
     },

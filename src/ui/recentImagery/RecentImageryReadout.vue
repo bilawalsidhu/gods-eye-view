@@ -1,11 +1,13 @@
 <script setup>
 import { computed } from 'vue';
 import { t } from '../../i18n/index.js';
+import ContextListCard from '../kit/ContextListCard.vue';
+import UiButton from '../kit/UiButton.vue';
+import UiCloseButton from '../kit/UiCloseButton.vue';
 import UiSegmented from '../kit/UiSegmented.vue';
 import RailCardBlocks from '../rail/RailCardBlocks.vue';
 import RailCards from '../rail/RailCards.vue';
 import RecentImageryCard from './RecentImageryCard.vue';
-import UiEmpty from '../kit/UiEmpty.vue';
 import UiSlider from '../kit/UiSlider.js';
 
 // Every block exists from the start, in its final order. The owner computes
@@ -14,6 +16,7 @@ const props = defineProps({
   view: { type: Object, required: true },
   modes: { type: Array, required: true },
   onOpenDetails: { type: Function, default: () => {} },
+  onDrawArea: { type: Function, default: () => {} },
   onSetMode: { type: Function, default: () => {} },
 });
 const modeOptions = computed(() =>
@@ -31,6 +34,7 @@ const modeOptions = computed(() =>
     :aria-label="t('Recent imagery')"
     :hidden="view.hidden"
     :data-mode="view.mode"
+    :data-owns-escape="view.ownsEscape || undefined"
     ><div id="ri-actions" class="ri-block ri-actions-row"
       ><RailCardBlocks :blocks="view.actions" card-id="recent-imagery" /></div
     ><div
@@ -50,39 +54,46 @@ const modeOptions = computed(() =>
         aria-live="polite"
         :title="view.notice.text"
         >{{ view.notice.text }}</span
-      ><button
+      ><UiButton
         id="ri-zoom-in"
         :class="[
           'data-toggle-chip ri-zoom-in',
           { 'is-reserved': !view.notice.fit },
         ]"
-        type="button"
         :title="t('Fly in until the view fits the 1,000 km limit')"
         :disabled="!view.notice.fit"
         :aria-hidden="String(!view.notice.fit)"
-        >{{ t('ZOOM IN') }}</button
+        >{{ t('ZOOM IN') }}</UiButton
       ></div
-    ><div
-      id="ri-strip"
-      :class="[
-        'ri-block ri-strip ui-scroll',
-        { searching: view.strip.searching },
-      ]"
-      tabindex="0"
-      role="listbox"
-      aria-orientation="horizontal"
-      :aria-label="
-        t('Imagery days, newest first · arrows move, S or A and B pin')
+    ><ContextListCard
+      id="recent-imagery"
+      class="ri-block ri-strip"
+      :title="t('Recent imagery')"
+      icon="satellite_alt"
+      :tone="view.strip.tone"
+      :items="view.strip.cards"
+      :item-key="(card) => card.key"
+      :state="view.strip.state"
+      :aria-keyshortcuts="
+        view.strip.state === 'ready' && view.strip.cards.length
+          ? view.mode === 'ab'
+            ? 'A B'
+            : 'A S'
+          : undefined
       "
-      aria-keyshortcuts="A B S"
-      :aria-activedescendant="view.strip.activeDescendant || undefined"
-      ><RecentImageryCard
-        v-for="card in view.strip.cards"
-        :key="card.key"
-        :card="card" /><UiEmpty
-        class="ri-strip-empty"
-        :hidden="view.strip.cards.length > 0"
-        :title="view.strip.empty" /></div
+      :row-button="false"
+      ><template #row="{ item }"><RecentImageryCard :card="item" /></template
+      ><template #loading>{{ t('Searching') }}</template
+      ><template #empty
+        ><UiButton
+          v-if="view.strip.draw"
+          id="ri-draw-area"
+          class="data-toggle-chip ri-draw-area"
+          :disabled="Boolean(view.strip.draw.disabled)"
+          @click="onDrawArea"
+          >{{ view.strip.draw.label }}</UiButton
+        ><template v-else>{{ view.strip.empty }}</template></template
+      ></ContextListCard
     ><div id="ri-hint" class="ri-block ri-line ri-hint" :title="view.hint">{{
       view.hint
     }}</div
@@ -99,8 +110,7 @@ const modeOptions = computed(() =>
         :label="t('Mode')"
         :options="modeOptions"
         :model-value="view.mode"
-        @update:model-value="onSetMode"
-      /><div
+        @update:model-value="onSetMode" /><div
         v-for="slot in view.slots"
         :id="`ri-slot-${slot.id}`"
         :key="slot.id"
@@ -108,21 +118,17 @@ const modeOptions = computed(() =>
         :data-state="slot.state"
         ><span class="ri-slot-tag">{{ slot.tag }}</span
         ><span class="ri-slot-value" :title="slot.text">{{ slot.text }}</span
-        ><button
+        ><UiCloseButton
           :id="`ri-unpin-${slot.id}`"
           :class="[
             'data-toggle-chip ri-unpin',
             { 'is-reserved': !slot.pinned },
           ]"
-          type="button"
           :data-unpin="slot.id"
           :disabled="!slot.pinned"
           :aria-hidden="String(!slot.pinned)"
-          :aria-label="slot.unpinLabel"
-          :title="slot.unpinLabel"
-          >×</button
-        ></div
-      ></section
+          :label="slot.unpinLabel"
+          :title="slot.unpinLabel" /></div></section
     ><div id="ri-controls" class="ri-block ri-controls"
       ><label class="ri-opacity-label" for="ri-opacity"
         ><span>{{ t('OPACITY') }}</span
@@ -135,21 +141,18 @@ const modeOptions = computed(() =>
         max="100"
         step="1"
         :aria-label="t('Imagery opacity')"
-        :disabled="!view.opacityEnabled" /><button
+        :disabled="!view.opacityEnabled" /><UiButton
         id="ri-swap"
         :class="[
           'data-toggle-chip ri-swap',
-          {
-            'is-reserved': !view.swap.live,
-            active: view.swap.pressed,
-          },
+          { 'is-reserved': !view.swap.live },
         ]"
-        type="button"
         :title="t('Trade the two sides of the divider')"
         :disabled="!view.swap.live"
         :aria-hidden="String(!view.swap.live)"
-        :aria-pressed="String(view.swap.pressed)"
-        >{{ t('SWAP') }}</button
+        :pressed="Boolean(view.swap.pressed)"
+        pressed-class="active"
+        >{{ t('SWAP') }}</UiButton
       ><div class="ri-exports"
         ><RailCardBlocks
           :blocks="view.exports"

@@ -4,6 +4,7 @@ import { geminiSocketUrl } from './geminiSession.js';
 import { createVoiceSession } from './session.js';
 import { createPointerTracker } from './pointerContext.js';
 import { withToolCatalog } from './gevRealtime.js';
+import { setLocale, t } from '../i18n/index.js';
 import {
   harness,
   tick,
@@ -553,7 +554,7 @@ for (const pushToTalk of [false, true]) {
   });
 }
 
-test('radio handoff waits for a post-tool reply and actual playback drain', async () => {
+test('radio handoff waits for a post-tool reply and actual playback drain, and voice stays open', async () => {
   const h = harness({
     runAction: async () => ({
       ok: true,
@@ -598,7 +599,7 @@ test('radio handoff waits for a post-tool reply and actual playback drain', asyn
   await tick();
   assert.equal(h.state.playing, 1);
   assert.equal(h.state.ducked, false);
-  assert.equal(h.c.status, 'idle');
+  assert.equal(h.c.status, 'listening', 'voice stays open while Radio plays');
 });
 
 test('explicit Radio stop cancels a handoff while confirmation is playing', async () => {
@@ -906,7 +907,7 @@ test('uncorrelated late transcription preserves its own successful Radio action 
   assert.equal(h.c.radio.radioHandoffInFlight, true);
   ready.resolve(true);
   await tick();
-  assert.equal(h.c.status, 'idle');
+  assert.equal(h.c.status, 'listening', 'voice stays open while Radio plays');
   assert.equal(h.state.ducked, false);
 });
 
@@ -1081,7 +1082,7 @@ test('cancelled stronger call releases only its reservation and retains prepared
   drainRadioReply(h);
   await tick();
   assert.equal(h.state.playing, 1);
-  assert.equal(h.c.status, 'idle');
+  assert.equal(h.c.status, 'listening', 'voice stays open while Radio plays');
 });
 
 test('matching preflight cancellation and late completion cannot revoke a newer reused-result handoff', async () => {
@@ -1132,7 +1133,7 @@ test('matching preflight cancellation and late completion cannot revoke a newer 
   assert.equal(h.c.radio.radioHandoffAttemptId, newerAttempt);
   starts[1].ready.resolve(true);
   await tick();
-  assert.equal(h.c.status, 'idle');
+  assert.equal(h.c.status, 'listening', 'voice stays open while Radio plays');
   assert.equal(playingAttempt, newerAttempt);
 });
 
@@ -1241,6 +1242,34 @@ test('successful stronger Radio stop still invalidates the prepared group', asyn
   h.c.stop();
 });
 
+test('Gemini tools of one turn share a reply identity, and a new turn gets another', async () => {
+  const replies = [];
+  const h = harness({
+    runAction: (name, _args, next) => {
+      replies.push([name, next.reply]);
+      return { ok: true, action: name };
+    },
+  });
+  await h.c.start({ pushToTalk: true });
+  h.c.sendTextCommand('Fly to Xyzzyville and pan left');
+  const ws = h.sockets[0];
+  requestTool(ws, 'fly', 'fly_to_location', { query: 'Xyzzyville' });
+  requestTool(ws, 'pan', 'move_camera', { motion: 'pan', direction: 'left' });
+  await h.c.toolQueue;
+  assert.equal(replies.length, 2);
+  assert.ok(replies[0][1], 'a sequentially run call carries its reply');
+  assert.equal(replies[1][1], replies[0][1]);
+  drainRadioReply(h);
+  await tick();
+  assert.equal(h.c.sendTextCommand('Pan left'), true);
+  requestTool(ws, 'pan-2', 'move_camera', { motion: 'pan', direction: 'left' });
+  await h.c.toolQueue;
+  assert.equal(replies.length, 3);
+  assert.ok(replies[2][1]);
+  assert.notEqual(replies[2][1], replies[0][1]);
+  h.c.stop();
+});
+
 test('slow Gemini tools reuse shared progress timing without injecting a conversation turn', async () => {
   const pending = deferred();
   let options;
@@ -1280,6 +1309,9 @@ test('slow Gemini tools reuse shared progress timing without injecting a convers
   assert.equal(h.c.narration.state().tools, 0);
   h.advance(3000);
   assert.equal(h.earcon.playing, false, 'reply grace bounds the final earcon');
+  assert.equal(h.c.toolReplyOwed, true, 'Radio waits for the spoken follow-up');
+  h.advance(5000);
+  assert.equal(h.c.toolReplyOwed, false, 'a silent follow-up stops holding Radio');
   assert.equal(h.timers.size, 0);
   h.c.stop();
 });
@@ -3609,4 +3641,82 @@ test('cancelling a queued globe reset also skips its dependent rotation', async 
     blocker.resolve({ ok: true });
     h.c.stop();
   }
+});
+
+test('a missing server key reaches the error state flagged, other token failures do not', async () => {
+  for (const [body, missingKey] of [
+    [
+      {
+        error: 'Add a Gemini API key in Provider Settings',
+        code: 'API_KEY_MISSING',
+      },
+      true,
+    ],
+    [{ error: 'Gemini quota is unavailable. Try again later.' }, undefined],
+  ]) {
+    const h = harness({
+      fetchImpl: async () => Response.json(body, { status: 503 }),
+    });
+    await h.c.start();
+    const error = h.events
+      .filter((event) => event.type === 'state' && event.state === 'error')
+      .at(-1);
+    assert.equal(error?.detail, body.error);
+    assert.equal(error?.missingKey, missingKey);
+    assert.equal(h.sockets.length, 0);
+  }
+});
+
+test('an error keeps its English catalog text beside the worded detail', async (t2) => {
+  t2.after(() => setLocale('en'));
+  setLocale('es');
+  const h = harness({
+    fetchImpl: async () =>
+      Response.json(
+        { error: 'Gemini quota is unavailable. Try again later.' },
+        { status: 503 },
+      ),
+  });
+  await h.c.start();
+  const error = h.events
+    .filter((event) => event.type === 'state' && event.state === 'error')
+    .at(-1);
+  assert.equal(
+    error.sourceDetail,
+    'Gemini quota is unavailable. Try again later.',
+  );
+  assert.equal(
+    error.detail,
+    t('Gemini quota is unavailable. Try again later.'),
+  );
+  assert.notEqual(error.detail, error.sourceDetail);
+});
+
+test('a token failure without a message keeps its status for the next language', async (t2) => {
+  t2.after(() => setLocale('en'));
+  setLocale('es');
+  const h = harness({
+    fetchImpl: async () => Response.json({}, { status: 502 }),
+  });
+  await h.c.start();
+  const error = h.events
+    .filter((event) => event.type === 'state' && event.state === 'error')
+    .at(-1);
+  assert.equal(
+    error.sourceDetail,
+    'Gemini token request failed (HTTP {status})',
+  );
+  assert.deepEqual(error.sourceParams, { status: 502 });
+  assert.equal(
+    error.detail,
+    t('Gemini token request failed (HTTP {status})', { status: 502 }),
+  );
+});
+
+test('a silent open-mic start lets playing Radio be heard', async () => {
+  const h = harness();
+  await h.c.start();
+  assert.equal(h.c.status, 'listening');
+  assert.equal(h.state.ducked, false);
+  h.c.stop();
 });

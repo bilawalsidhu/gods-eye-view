@@ -8,10 +8,41 @@ import {
   createCameraOrientationAnimator,
   pickViewTarget,
   readCameraTargetFrame,
-  resetCameraNorth,
-  toggleCameraTilt,
 } from './cameraOrientationControls.js';
 import { NavigationController } from './navigationController.js';
+import { bindRenderer } from '../render/rendererOf.js';
+import {
+  createCesiumQuery,
+  queryCapabilities,
+} from '../render/cesium/query.js';
+import {
+  bindFakeCesiumCamera,
+  followEntity,
+  followedEntity,
+} from '../testSupport/fakeCameraPort.mjs';
+import { entityFollowTarget } from '../data/followed.js';
+import { fakeSceneFrame } from '../testSupport/fakeCesiumScene.mjs';
+import { entityRecord } from '../data/entityRecords.js';
+
+/**
+ * Bind the camera, query and frame ports over a viewer double, as the
+ * renderer does: the Cesium query port over its scene, and the frame
+ * phases from the scene's own events.
+ */
+function withPorts(viewer, { frames = true } = {}) {
+  return bindFakeCesiumCamera(viewer, {
+    query: createCesiumQuery({
+      scene: viewer.scene,
+      camera: viewer.camera,
+      draw: { sets: new Map(), version: () => 0 },
+      capabilities: new Set(queryCapabilities(viewer.scene)),
+    }),
+    ...(frames ? { frame: fakeSceneFrame(viewer) } : {}),
+  });
+}
+
+/** Coordinates only, as the query port answers. */
+const plain = (p) => ({ x: p.x, y: p.y, z: p.z });
 
 function createViewer({ cameraPosition, target, pickPosition = null } = {}) {
   const calls = [];
@@ -25,7 +56,7 @@ function createViewer({ cameraPosition, target, pickPosition = null } = {}) {
     heading: Cesium.Math.toRadians(90),
     changed,
     pickEllipsoid: () => surface,
-    getPickRay: () => ({}),
+    getPickRay: () => new Cesium.Ray(),
     lookAt(targetValue, offset) {
       calls.push({ type: 'lookAt', target: targetValue, offset });
     },
@@ -46,7 +77,20 @@ function createViewer({ cameraPosition, target, pickPosition = null } = {}) {
       requestRender: () => calls.push({ type: 'requestRender' }),
     },
   };
-  return { viewer, calls, target: surface };
+  return { viewer: withPorts(viewer), calls, target: surface };
+}
+
+/** Turn the camera about its view target at once (no easing). */
+function orient(viewer, destination) {
+  const frame = readCameraTargetFrame(viewer);
+  return (
+    Boolean(frame) &&
+    createCameraOrientationAnimator(viewer, { duration: 0 }).animate(frame, {
+      heading: frame.heading,
+      pitch: frame.pitch,
+      ...destination,
+    })
+  );
 }
 
 /**
@@ -96,8 +140,12 @@ function createRealCamera() {
   return { camera, scene };
 }
 
-/** A viewer whose center pick is a fixed ground point and whose camera is real. */
-function createRealViewer(target) {
+/**
+ * A viewer whose center pick is a fixed ground point and whose camera is
+ * real. Without `frames` it has no frame loop, so orientation changes land
+ * at once rather than easing.
+ */
+function createRealViewer(target, { frames = true } = {}) {
   const { camera, scene } = createRealCamera();
   scene.pickPositionSupported = false;
   scene.pickPosition = () => null;
@@ -106,8 +154,16 @@ function createRealViewer(target) {
   // The binding drives the needle from the scene's per-frame signal, not from
   // `camera.changed`, so the fixture has to carry one.
   scene.preRender = new Cesium.Event();
-  camera.getPickRay = () => ({});
-  return { viewer: { camera, scene }, target };
+  camera.getPickRay = () => new Cesium.Ray();
+  // Cesium's entity tracking, without entities of its own: the camera port
+  // follows on a tracking widget of the fake's.
+  const viewer = {
+    camera,
+    scene,
+    trackedEntityChanged: new Cesium.Event(),
+    entities: {},
+  };
+  return { viewer: withPorts(viewer, { frames }), target };
 }
 
 /** Place a real camera in an orbit around `target` and release the frame. */
@@ -171,7 +227,7 @@ test('north-up really points a real camera north from every quadrant', () => {
     viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
 
     assert.equal(
-      resetCameraNorth(viewer),
+      orient(viewer, { heading: 0 }),
       true,
       `reset failed at ${headingDeg}`,
     );
@@ -205,8 +261,7 @@ test('tilt moves a real camera between the two pitches and keeps target and rang
   );
   viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
 
-  const first = toggleCameraTilt(viewer);
-  assert.deepEqual(first, { tilted: true, pitch: OBLIQUE_PITCH });
+  assert.equal(orient(viewer, { pitch: OBLIQUE_PITCH }), true);
   const tilted = readCameraTargetFrame(viewer);
   assert.ok(Math.abs(tilted.pitch - OBLIQUE_PITCH) < 1e-6);
   assert.ok(Math.abs(tilted.range - 3000) < 1, `range ${tilted.range}`);
@@ -239,8 +294,7 @@ test('tilt moves a real camera between the two pitches and keeps target and rang
     `camera points ${offBy.toFixed(2)} deg away from its target`,
   );
 
-  const second = toggleCameraTilt(viewer);
-  assert.deepEqual(second, { tilted: false, pitch: STRAIGHT_DOWN_PITCH });
+  assert.equal(orient(viewer, { pitch: STRAIGHT_DOWN_PITCH }), true);
   const down = readCameraTargetFrame(viewer);
   assert.ok(Math.abs(down.pitch - STRAIGHT_DOWN_PITCH) < 1e-6);
   assert.ok(Math.abs(down.range - 3000) < 1);
@@ -251,33 +305,40 @@ test('tilt alternates at globe range, not only at map range', () => {
   // degrees away from the orbit pitch, so a control reading the camera would
   // command oblique twice in a row and the map would never come back level.
   for (const range of [3_000, 250_000, 18_000_000]) {
-    const { viewer } = createRealViewer(AUSTIN_GROUND);
+    const { viewer } = createRealViewer(AUSTIN_GROUND, { frames: false });
     orbit(viewer, AUSTIN_GROUND, 0, STRAIGHT_DOWN_PITCH, range);
+    const bar = recorder();
+    const controls = bindCameraOrientationControls({
+      viewer,
+      publish: bar.publish,
+      runNavigation: (_noun, navigate) => navigate(),
+    });
+    const pitch = () => readCameraTargetFrame(viewer).pitch;
 
-    const first = toggleCameraTilt(viewer);
-    assert.deepEqual(
-      first,
-      { tilted: true, pitch: OBLIQUE_PITCH },
-      `first click at ${range} m must tilt`,
-    );
-    const second = toggleCameraTilt(viewer);
-    assert.deepEqual(
-      second,
-      { tilted: false, pitch: STRAIGHT_DOWN_PITCH },
+    controls.tilt();
+    assert.equal(bar.state.tilted, true, `first click at ${range} m must tilt`);
+    assert.ok(Math.abs(pitch() - OBLIQUE_PITCH) < 1e-6);
+    controls.tilt();
+    assert.equal(
+      bar.state.tilted,
+      false,
       `second click at ${range} m must level (camera pitch reads ${Cesium.Math.toDegrees(viewer.camera.pitch).toFixed(1)} deg)`,
     );
-    const third = toggleCameraTilt(viewer);
-    assert.deepEqual(
-      third,
-      { tilted: true, pitch: OBLIQUE_PITCH },
+    assert.ok(Math.abs(pitch() - STRAIGHT_DOWN_PITCH) < 1e-6);
+    controls.tilt();
+    assert.equal(
+      bar.state.tilted,
+      true,
       `third click at ${range} m must tilt again`,
     );
+    assert.ok(Math.abs(pitch() - OBLIQUE_PITCH) < 1e-6);
+    controls.destroy();
   }
 });
 
 test('the button shows the state the next click will produce, at every range', () => {
   for (const range of [3_000, 18_000_000]) {
-    const { viewer } = createRealViewer(AUSTIN_GROUND);
+    const { viewer } = createRealViewer(AUSTIN_GROUND, { frames: false });
     orbit(viewer, AUSTIN_GROUND, 0, STRAIGHT_DOWN_PITCH, range);
     const bar = recorder();
     const controls = bindCameraOrientationControls({
@@ -408,13 +469,26 @@ test('a sky-facing camera yields no frame and both actions decline', () => {
   scene.pickPosition = () => null;
   scene.globe.pick = () => undefined;
   scene.requestRender = () => {};
-  camera.getPickRay = () => ({});
-  camera.pickEllipsoid = () => undefined;
-  const viewer = { camera, scene };
+  // 1000 km up, looking above the horizon: no ray from the centre meets
+  // the ellipsoid.
+  camera.setView({
+    destination: Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 1_000_000),
+    orientation: { heading: 0, pitch: Cesium.Math.toRadians(30), roll: 0 },
+  });
+  const viewer = withPorts({ camera, scene });
 
   assert.equal(readCameraTargetFrame(viewer), null);
-  assert.equal(toggleCameraTilt(viewer), false);
-  assert.equal(resetCameraNorth(viewer), false);
+  const toasts = [];
+  const controls = bindCameraOrientationControls({
+    viewer,
+    publish() {},
+    runNavigation: (_noun, navigate) => navigate(),
+    showToast: (text) => toasts.push(text),
+  });
+  controls.tilt();
+  controls.northUp();
+  assert.deepEqual(toasts, []);
+  controls.destroy();
 });
 
 test('center picking prefers terrain over the ellipsoid and falls through an invalid depth hit', () => {
@@ -424,16 +498,16 @@ test('center picking prefers terrain over the ellipsoid and falls through an inv
   const { viewer } = createViewer({ pickPosition: () => invalid });
   viewer.scene.globe.pick = () => terrain;
   viewer.camera.pickEllipsoid = () => sea;
-  assert.equal(
+  assert.deepEqual(
     pickViewTarget(viewer),
-    terrain,
+    plain(terrain),
     'the rendered ground wins over sea level',
   );
 
   viewer.scene.globe.pick = () => null;
-  assert.equal(
+  assert.deepEqual(
     pickViewTarget(viewer),
-    sea,
+    plain(sea),
     'the ellipsoid still answers when nothing is under the cursor',
   );
 });
@@ -450,10 +524,9 @@ test('target frame identifies a straight-down camera in local ENU space', () => 
 test('tilt preserves the picked target and range while choosing oblique pitch', () => {
   const { viewer, calls, target } = createViewer();
   const before = readCameraTargetFrame(viewer);
-  const result = toggleCameraTilt(viewer);
+  assert.equal(orient(viewer, { pitch: OBLIQUE_PITCH }), true);
   const lookAt = calls.find((call) => call.type === 'lookAt');
-  assert.deepEqual(result, { tilted: true, pitch: OBLIQUE_PITCH });
-  assert.equal(lookAt.target, target);
+  assert.ok(Cesium.Cartesian3.equals(lookAt.target, target));
   assert.equal(lookAt.offset.range, before.range);
   assert.equal(lookAt.offset.pitch, OBLIQUE_PITCH);
   assert.ok(calls.some((call) => call.type === 'lookAtTransform'));
@@ -463,7 +536,7 @@ test('tilt preserves the picked target and range while choosing oblique pitch', 
 test('north-up preserves target pitch and range', () => {
   const { viewer, calls } = createViewer();
   const before = readCameraTargetFrame(viewer);
-  assert.equal(resetCameraNorth(viewer), true);
+  assert.equal(orient(viewer, { heading: 0 }), true);
   const lookAt = calls.find((call) => call.type === 'lookAt');
   assert.equal(lookAt.offset.heading, 0);
   assert.equal(lookAt.offset.pitch, before.pitch);
@@ -523,8 +596,8 @@ for (const [label, altitude, range] of [
       position: new Cesium.CallbackPositionProperty(() => target, false),
       trackingReferenceFrame: Cesium.TrackingReferenceFrame.ENU,
     });
-    entity.gevDisplayPosition = () => target;
-    viewer.trackedEntity = entity;
+    entityRecord(entity).displayPosition = () => target;
+    followEntity(viewer, entity);
     const follow = new Cesium.EntityView(entity, viewer.scene);
     follow.update(viewer.clock.currentTime);
     viewer.camera.lookAt(
@@ -553,7 +626,7 @@ for (const [label, altitude, range] of [
         follow.update(viewer.clock.currentTime);
         const transform = Cesium.Matrix4.clone(viewer.camera.transform);
         viewer.scene.preUpdate.raiseEvent();
-        assert.equal(viewer.trackedEntity, entity);
+        assert.equal(followedEntity(viewer), entity);
         assert.ok(
           Cesium.Matrix4.equalsEpsilon(
             viewer.camera.transform,
@@ -573,7 +646,7 @@ for (const [label, altitude, range] of [
     }
     target = Cesium.Cartesian3.fromDegrees(-96, 31, altitude);
     follow.update(viewer.clock.currentTime);
-    assert.equal(viewer.trackedEntity, entity);
+    assert.equal(followedEntity(viewer), entity);
     assert.ok(Math.abs(readCameraTargetFrame(viewer).range - range) < 1e-5);
   });
 }
@@ -587,10 +660,10 @@ test('orientation animation cancels on replacement and explicit cancellation', (
   animator.animate(frame, { heading: 0, pitch: STRAIGHT_DOWN_PITCH });
   animator.animate(frame, { heading: 0, pitch: OBLIQUE_PITCH });
   assert.equal(viewer.scene.preUpdate.numberOfListeners, 1);
-  viewer.trackedEntity = {};
+  followEntity(viewer, {});
   viewer.scene.preUpdate.raiseEvent();
   assert.equal(viewer.scene.preUpdate.numberOfListeners, 0);
-  viewer.trackedEntity = undefined;
+  followEntity(viewer, null);
   animator.animate(frame, { heading: 0, pitch: STRAIGHT_DOWN_PITCH });
   animator.cancel();
   assert.equal(viewer.scene.preUpdate.numberOfListeners, 0);
@@ -599,17 +672,24 @@ test('orientation animation cancels on replacement and explicit cancellation', (
 test('orientation navigation preserves follow and selection; new navigation cancels animation', () => {
   const calls = [];
   const entity = {};
-  const viewer = {
-    trackedEntity: entity,
-    camera: { cancelFlight: () => calls.push('cancel-flight') },
-  };
+  const viewer = {};
+  bindRenderer(viewer, {
+    camera: {
+      cancelFlight: () => calls.push('cancel-flight'),
+      // The camera follows `entity`.
+      followed: entityFollowTarget(entity, {}),
+      follow(target) {
+        this.followed = target;
+      },
+      on: () => () => {},
+    },
+  });
   let cockpit = false;
   const navigation = new NavigationController({
     viewer,
     tracking: {},
     isCockpitActive: () => cockpit,
     cancelOrientation: () => calls.push('cancel-orientation'),
-    clearLocation: () => calls.push('clear-location'),
     cancelShareSelection: () => calls.push('clear-selection'),
     interruptCameraMotion: () => calls.push('interrupt-motion'),
     stopOrbit: () => calls.push('stop-orbit'),
@@ -619,7 +699,7 @@ test('orientation navigation preserves follow and selection; new navigation canc
     navigation.runOrientation('camera', () => 'animated'),
     'animated',
   );
-  assert.equal(viewer.trackedEntity, entity);
+  assert.equal(followedEntity(viewer), entity);
   assert.deepEqual(calls, [
     'cancel-orientation',
     'interrupt-motion',
@@ -628,7 +708,7 @@ test('orientation navigation preserves follow and selection; new navigation canc
   ]);
   calls.length = 0;
   navigation._stampNavigation({ cancelPendingSelection: false });
-  assert.deepEqual(calls, ['cancel-orientation', 'clear-location']);
+  assert.deepEqual(calls, ['cancel-orientation']);
   calls.length = 0;
   cockpit = true;
   assert.equal(

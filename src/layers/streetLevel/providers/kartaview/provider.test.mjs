@@ -1,23 +1,32 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  createKartaViewProvider,
-  createTileCache,
-  kartaViewZoomFor,
-} from './index.js';
+import { createKartaViewProvider } from './index.js';
 import {
   COVERAGE_TUNING,
+  COVERAGE_ZOOMS,
   FILTERED_OUT_MESSAGE,
   NO_COVERAGE_HINT,
   SEQUENCE_PAGE_SIZE,
   TOO_HIGH_HINT,
 } from './policy.js';
 import { validateProviders } from '../../registry.js';
-import { fakeHost, until } from '../../../../testSupport/kartaViewFakes.mjs';
+import { zoomForHeight } from '../../tileMath.js';
 import {
+  drawn,
+  fakeHost,
+  until,
+  resetPhotoView,
+} from '../../../../testSupport/kartaViewFakes.mjs';
+import {
+  bindStreetViewer,
   coverageViewer,
+  drawnLineSets,
   tileCentre,
 } from '../../../../testSupport/streetLevelFakes.mjs';
+import { fakeDrawPort } from '../../../../testSupport/fakeDrawPort.mjs';
+
+// Each test draws its own viewers only.
+test.beforeEach(resetPhotoView);
 
 /** A photo record `metres` east of (42.3314, -83.0458), in sequence `seq` at `index`. */
 function photoRecord(id, { metres = 0, seq = '14010', index = 0 } = {}) {
@@ -62,6 +71,7 @@ function fakeSource({ nearest = [], sequences = {}, archived = [] } = {}) {
       return !archived.some((id) => url.includes(`/${id}.jpg`));
     },
     getTile: async () => ({ lines: [] }),
+    getSequenceCount: async () => null,
     nearestPhotos: async ({ filter }) => {
       calls.nearest++;
       calls.nearestFilters.push(filter);
@@ -169,12 +179,13 @@ test('KartaView registers keyless, off by default, with Mapillary’s filters an
 });
 
 test('coverage is drawn from z14 near the street and z13 a little higher; never from orbit', () => {
-  assert.equal(kartaViewZoomFor(300), 14);
-  assert.equal(kartaViewZoomFor(2_500), 14);
-  assert.equal(kartaViewZoomFor(4_000), 13);
-  assert.equal(kartaViewZoomFor(6_000), 13, 'the top of the range still draws');
-  assert.equal(kartaViewZoomFor(6_001), null);
-  assert.equal(kartaViewZoomFor(NaN), null);
+  const zoomFor = (h) => zoomForHeight(h, COVERAGE_ZOOMS);
+  assert.equal(zoomFor(300), 14);
+  assert.equal(zoomFor(2_500), 14);
+  assert.equal(zoomFor(4_000), 13);
+  assert.equal(zoomFor(6_000), 13, 'the top of the range still draws');
+  assert.equal(zoomFor(6_001), null);
+  assert.equal(zoomFor(NaN), null);
 });
 
 test('the nearest photo is the closest within 50 m, and opening it asks nothing more', async () => {
@@ -187,7 +198,7 @@ test('the nearest photo is the closest within 50 m, and opening it asks nothing 
   });
   const id = await instance.nearestImage({ lat: 42.3314, lon: -83.0458 });
   assert.equal(id, 'near');
-  const host = fakeHost();
+  const host = fakeHost(instance.viewer);
   await instance.viewer.mount(host);
   await instance.viewer.open(id);
   assert.deepEqual(source.calls.photo, [], 'the lookup filled the cache');
@@ -282,7 +293,7 @@ const press = async (button, opened) => {
 
 async function mounted(sourceOptions, contextOptions) {
   const env = setup(sourceOptions, contextOptions);
-  const host = fakeHost();
+  const host = fakeHost(env.instance.viewer);
   await env.instance.viewer.mount(host);
   const poses = [];
   env.instance.viewer.onPose((pose) => poses.push(pose.imageId));
@@ -301,7 +312,7 @@ test('› walks across sequence pages without moving the camera; ‹ walks back;
   assert.equal(poses.at(-1), `s-${size}`, 'onto the second page');
   assert.deepEqual(actions.opened.at(-1), {
     id: `s-${size}`,
-    options: { frame: false },
+    options: { frame: false, request: false },
   });
   assert.ok(source.calls.pages.includes('s:2'));
   await press(prev, poses);
@@ -411,24 +422,24 @@ async function withCones(t, env) {
     createElement: () => ({ getContext: () => drawing }),
   };
   t.after(() => (globalThis.document = saved));
-  let collection = null;
-  env.instance.init({
-    scene: {
-      frameState: { mode: Cesium.SceneMode.SCENE3D },
-      updateHeight: () => () => {},
-      getHeight: () => undefined,
-      primitives: { add: (c) => (collection = c), remove() {} },
-      preRender: { addEventListener: () => () => {} },
-    },
-    camera: { positionWC: new Cesium.Cartesian3(0, 0, 1e8) },
-  });
+  const draw = fakeDrawPort();
+  env.instance.init(
+    bindStreetViewer(
+      {
+        scene: { preRender: { addEventListener: () => () => {} } },
+        camera: { positionWC: new Cesium.Cartesian3(0, 0, 1e8) },
+      },
+      { draw },
+    ),
+  );
+  const drawn = () => [
+    ...(draw.find('street-level:kartaview-cones:')?.items.values() ?? []),
+  ];
   const cones = () => {
-    const indexes = [];
-    for (let i = 0; i < collection.length; i++)
-      indexes.push(Number(collection.get(i).id.split('-').at(-1)));
+    const indexes = drawn().map((cone) => Number(cone.id.split('-').at(-1)));
     return [Math.min(...indexes), Math.max(...indexes)];
   };
-  cones.count = () => collection?.length ?? 0;
+  cones.count = () => drawn().length;
   return cones;
 }
 
@@ -478,6 +489,37 @@ test('a storage hiccup is not remembered as an archived photo', async () => {
   );
 });
 
+test('a photo with only its full file, or only its thumbnail, is shown', async () => {
+  for (const missing of ['/lth/', '/proc/']) {
+    const env = setup({ nearest: [photoRecord('near', { metres: 3 })] });
+    env.source.probeImage = async (url) => !url.includes(missing);
+    assert.equal(
+      await env.instance.nearestImage({ lat: 42.3314, lon: -83.0458 }),
+      'near',
+      `missing ${missing}`,
+    );
+  }
+});
+
+test('a photo found missing is asked again a few minutes later', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const env = setup({ nearest: [photoRecord('near', { metres: 3 })] });
+  let answer = false;
+  let asked = 0;
+  env.source.probeImage = async () => {
+    asked++;
+    return answer;
+  };
+  const near = () => env.instance.nearestImage({ lat: 42.3314, lon: -83.0458 });
+  await assert.rejects(near(), /archived/);
+  const first = asked;
+  await assert.rejects(near(), /archived/, 'remembered meanwhile');
+  assert.equal(asked, first, 'not asked again yet');
+  answer = true;
+  t.mock.timers.tick(5 * 60_000);
+  assert.equal(await near(), 'near', 'asked again: the proxy was only down');
+});
+
 test('a photo far past a run of deleted photos still finds its page and neighbours', async () => {
   const indexes = [
     ...Array.from({ length: 1000 }, (_, i) => i),
@@ -496,49 +538,6 @@ test('a photo far past a run of deleted photos still finds its page and neighbou
   assert.equal(prev.disabled, false);
   await press(next, poses);
   assert.equal(poses.at(-1), 's-6006');
-});
-
-test('coverage tiles are kept for a while: panning back asks KartaView nothing', async () => {
-  let now = 0;
-  const asked = [];
-  const tiles = createTileCache({
-    load: async (tile) => {
-      asked.push(`${tile.z}/${tile.x}/${tile.y}`);
-      return { sequences: [] };
-    },
-    size: 2,
-    ttlMs: 1000,
-    now: () => now,
-  });
-  const a = { x: 1, y: 2, z: 14 };
-  const b = { x: 2, y: 2, z: 14 };
-  const c = { x: 3, y: 2, z: 14 };
-  const first = await tiles.get(a, {});
-  assert.equal(await tiles.get(a, {}), first, 'the same decoded tile');
-  await tiles.get(b, {});
-  await tiles.get(c, {});
-  await tiles.get(a, {});
-  assert.deepEqual(
-    asked,
-    ['14/1/2', '14/2/2', '14/3/2', '14/1/2'],
-    'oldest dropped',
-  );
-  now = 2000;
-  await tiles.get(a, {});
-  assert.equal(asked.length, 5, 'stale after the TTL');
-  // The same x/y at another zoom is another tile.
-  await tiles.get({ ...a, z: 13 }, {});
-  assert.deepEqual(asked.at(-1), '13/1/2');
-  assert.equal(asked.length, 6);
-  // A failed load is not kept.
-  const failing = createTileCache({
-    load: async () => {
-      throw new Error('KartaView did not answer in time — try again');
-    },
-    size: 2,
-    ttlMs: 1000,
-  });
-  await assert.rejects(failing.get(a, {}), /did not answer/);
 });
 
 test('a page in id order, its indexes out of order, still steps in index order', async () => {
@@ -586,17 +585,19 @@ test('a lookup overtaken while it probes shares the probe with the next one, whi
   const point = { lat: 42.3314, lon: -83.0458 };
   const controller = new AbortController();
   const first = env.instance.nearestImage(point, { signal: controller.signal });
-  assert.ok(await until(() => env.source.calls.probes.length === 1));
+  // One probe per file: the large thumbnail and the full photo.
+  assert.ok(await until(() => env.source.calls.probes.length === 2));
   controller.abort(new Error('overtaken'));
   const second = env.instance.nearestImage(point);
   await settle();
+  // One file found is enough: the other probe need not answer.
   answer(true);
   assert.equal(await second, 'kept');
   await first.catch(() => {});
-  assert.equal(env.source.calls.probes.length, 1, 'one probe, shared');
-  // A definite answer is kept: the next lookup asks storage nothing.
+  assert.equal(env.source.calls.probes.length, 2, 'one probe, shared');
+  // A definite answer is kept: the next lookup asks KartaView nothing.
   assert.equal(await env.instance.nearestImage(point), 'kept');
-  assert.equal(env.source.calls.probes.length, 1);
+  assert.equal(env.source.calls.probes.length, 2);
   // A lookup aborted before KartaView answers gives up.
   const late = new AbortController();
   late.abort(new Error('closed'));
@@ -733,10 +734,7 @@ function coverageSetup(
     return { query };
   };
   const centre = tileCentre(-83.0458, 42.3314);
-  const viewer = coverageViewer(
-    { lon: centre.lon, lat: centre.lat, height },
-    t,
-  );
+  const viewer = coverageViewer({ lon: centre.lon, lat: centre.lat, height });
   const tiles = [];
   let hold = null;
   env.source.getTile = (tile) => {
@@ -815,7 +813,7 @@ test('a filter thins the lines to those its PNG mask draws; without one they all
   env.instance.setFilter();
   assert.ok(await until(() => env.instance.coverageStats().loading));
   assert.equal(
-    env.viewer.scene.groundPrimitives.items.size,
+    drawnLineSets(env.viewer).length,
     0,
     'the unfiltered lines are not shown as filtered ones',
   );
@@ -832,7 +830,7 @@ test('a filter thins the lines to those its PNG mask draws; without one they all
     `startDate=${new Date(since).toISOString().slice(0, 10)}`,
   );
   assert.equal(env.instance.coverageStats().hint, NO_COVERAGE_HINT);
-  assert.equal(env.viewer.scene.groundPrimitives.items.size, 0);
+  assert.equal(drawnLineSets(env.viewer).length, 0);
   // The same filter again asks KartaView for nothing.
   env.instance.setFilter();
   for (let i = 0; i < 5; i++) await settle();
@@ -970,7 +968,7 @@ test('after a GPU reset the photo is drawn again by the viewer, not through the 
   context.actions.reportError = (message) => errors.push(message);
   const instance = definition.create(context);
   actions.instance = instance;
-  const host = fakeHost();
+  const host = fakeHost(instance.viewer);
   await instance.viewer.mount(host);
   const poses = [];
   instance.viewer.onPose((pose) => poses.push(pose.imageId));
@@ -978,6 +976,7 @@ test('after a GPU reset the photo is drawn again by the viewer, not through the 
   const canvas = () => host.children[0].children[1];
   const kind = () => host.children[0].dataset.kind;
   canvas().fire('webglcontextlost');
+  await drawn();
   assert.equal(kind(), '', 'cleared while it is drawn again');
   assert.ok(await until(() => kind() === 'pano'), 'drawn again');
   assert.ok(poses.length >= 2);
@@ -1010,7 +1009,7 @@ test('the marker is KartaView’s own cone, and it points along the drive, not a
       photos: page.photos.map((record) => ({ ...record, heading: '200' })),
     };
   };
-  const host = fakeHost();
+  const host = fakeHost(env.instance.viewer);
   await env.instance.viewer.mount(host);
   const bearings = [];
   env.instance.viewer.onPose((pose) => bearings.push(pose.bearing));
@@ -1101,7 +1100,7 @@ test('a sequence page that lands while a lost GPU context recovers still draws i
   const instance = definition.create(context);
   actions.instance = instance;
   const cones = await withCones(t, { instance });
-  const host = fakeHost();
+  const host = fakeHost(instance.viewer);
   await instance.viewer.mount(host);
   await instance.viewer.open('p-0');
   // › to the next panorama; the GPU resets while it loads.

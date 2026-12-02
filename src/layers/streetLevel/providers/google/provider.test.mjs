@@ -72,6 +72,7 @@ test('the provider registers beside Mapillary, off by default, gated on the brow
   assert.equal(def.groundClick, true);
   assert.equal(def.colors.coverage, PROVIDER_COLORS.google);
   assert.match(def.credit.html, /Street View imagery © .*Google/);
+  assert.equal(def.credit.onMap, true, "Google's credit is on the map");
   const mapillary = createMapillaryProvider({
     source: {
       getStatus() {},
@@ -290,4 +291,12 @@ test('the panorama a lookup found is dated without a second lookup', async () =>
     [],
     'no getPanorama({pano}) for a panorama the lookup already described',
   );
+});
+
+test('a wider lookup radius is honoured', async () => {
+  const { instance, fake } = setup();
+  await instance.nearestImage({ lat: 38.58, lon: -121.49 }, { radiusM: 250 });
+  assert.equal(fake.lookups.at(-1).radius, 250);
+  await instance.nearestImage({ lat: 38.58, lon: -121.49 });
+  assert.equal(fake.lookups.at(-1).radius, 50);
 });

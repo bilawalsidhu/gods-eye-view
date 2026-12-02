@@ -2,6 +2,7 @@
 // Local, not i18n/marker.js: the token-ledger tests run this file in isolation.
 const msg = (text) => text;
 import { normalizeIdSwitches, patchRequestedIdSwitches } from './idSwitches.js';
+import { normalizeSatelliteClassMask } from './satelliteClassMask.js';
 import reservationRows from './layerStateTokenReservations.json' with { type: 'json' };
 
 const VALID_DISPOSITIONS = new Set([
@@ -10,7 +11,7 @@ const VALID_DISPOSITIONS = new Set([
   'enabled+mirrored-options',
 ]);
 
-export const LAYER_STATE_VERSION = 2;
+const LAYER_STATE_VERSION = 2;
 export const LAYER_STATE_TOKEN_ALPHABET =
   '0123456789abcdefghijklmnopqrstuvwxyz';
 const LAYER_STATE_TOKEN_PATTERN = /^[a-z0-9]{1,2}$/;
@@ -157,6 +158,42 @@ function trackingIdOption(key, token, defaultValue = null) {
   });
 }
 
+/**
+ * A list of codes kept as one canonical string: upper case, each once, in
+ * the order given, joined by `-` (`DAL-UAL`); '' is none. Takes the list or
+ * its string. A value that is not a list of valid codes (or has more than
+ * `max`) normalizes to '' and does not decode.
+ */
+function codeListOption(key, token, pattern, { max = 20 } = {}) {
+  const read = (value) => {
+    const list =
+      typeof value === 'string'
+        ? value === ''
+          ? []
+          : value.split('-')
+        : Array.isArray(value)
+          ? value
+          : null;
+    if (!list) return null;
+    const codes = [];
+    for (const item of list) {
+      if (typeof item !== 'string') return null;
+      const code = item.trim().toUpperCase();
+      if (!pattern.test(code)) return null;
+      if (!codes.includes(code)) codes.push(code);
+    }
+    return codes.length > max ? null : codes.join('-');
+  };
+  return Object.freeze({
+    key,
+    token,
+    defaultValue: '',
+    normalize: (value) => read(value) ?? '',
+    encode: (value) => value,
+    decode: (value) => (typeof value === 'string' ? read(value) : null),
+  });
+}
+
 function enumOption(
   key,
   token,
@@ -298,12 +335,84 @@ function satelliteFilterOption() {
 }
 
 const OPTION_GROUPS = Object.freeze({
+  // One view for every station network together: the US AQI (default) or
+  // one rated pollutant. Providers are not part of the state.
+  'air-quality': Object.freeze([
+    enumOption(
+      'view',
+      'v',
+      'aqi',
+      ['aqi', 'PM2.5', 'PM10', 'O3', 'NO2', 'SO2', 'CO'],
+      {
+        aqi: 'a',
+        'PM2.5': 'p',
+        PM10: 'q',
+        O3: 'o',
+        NO2: 'n',
+        SO2: 's',
+        CO: 'c',
+      },
+    ),
+  ]),
+  // Vessel category toggles: every category shown. The keys mirror VESSEL_CATEGORIES in vesselTypes.js
+  // (pinned by the vessel category tests); spelled out here because this
+  // file runs in isolation in the token-ledger tests.
+  'ais-live-vessels': Object.freeze([
+    booleanOption('tankers', 't', true),
+    booleanOption('cargo', 'c', true),
+    booleanOption('passenger', 'p', true),
+    booleanOption('fishing', 'f', true),
+    booleanOption('service', 's', true),
+    booleanOption('leisure', 'l', true),
+    booleanOption('other', 'x', true),
+  ]),
+  // Active Fires intensity filter. `minFrp` is whole megawatts on
+  // the codec side; the panel's log slider rounds to it. Both default to
+  // "show everything": many of the strongest fires are rated low confidence.
+  // The bounds and modes mirror MIN_FRP_MW_MAX / FIRMS_CONFIDENCE_MODES in
+  // firmsIntensity.js (pinned by layerState.test); spelled out here because
+  // this file runs in isolation in the token-ledger tests.
+  'local-firms': Object.freeze([
+    boundedIntegerOption('minFrp', 'f', 0, { min: 0, max: 10000 }),
+    enumOption('confidence', 'c', 'all', ['all', 'nominal', 'high'], {
+      all: 'a',
+      nominal: 'n',
+      high: 'h',
+    }),
+  ]),
+  rail: Object.freeze([
+    booleanOption('transit', 't', true),
+    booleanOption('local', 'l', true),
+    booleanOption('regional', 'r', true),
+    booleanOption('national', 'n', true),
+    booleanOption('international', 'i', true),
+  ]),
+  'wildlife-sightings': Object.freeze([
+    booleanOption('confirmed', 'c', false),
+    enumOption(
+      'taxa',
+      't',
+      'all',
+      ['all', 'Aves', 'Mammalia', 'whales', 'Insecta', 'Plantae'],
+      {
+        all: 'a',
+        Aves: 'b',
+        Mammalia: 'm',
+        whales: 'w',
+        Insecta: 'i',
+        Plantae: 'p',
+      },
+    ),
+  ]),
   traffic: Object.freeze([
     enumOption('roadMode', 'r', null, ['tomtom', 'osm', 'hybrid'], {
       tomtom: 't',
       osm: 'o',
       hybrid: 'h',
     }),
+    // Street Traffic row toggles: flow-colored road lines, moving dots.
+    booleanOption('lines', 'l', false),
+    booleanOption('dots', 'd', true),
   ]),
   'weather-lightning': Object.freeze([
     enumOption('opacity', 'o', 'strong', ['light', 'strong'], {
@@ -349,25 +458,16 @@ const OPTION_GROUPS = Object.freeze({
     booleanOption('paused', 'p', false),
   ]),
   flights: Object.freeze([
-    // Owner directive 2026-08-22: the fleet's 3D models are DEFAULT-ON in
-    // PROXIMITY mode. Proximity is itself the altitude/count gate — models only
-    // materialize once the camera is close enough and only for the nearest
-    // contacts in view — so "on" costs nothing at globe scale, and an operator
-    // who wants every in-view plane still opts into `all` deliberately.
-    // This default must stay in lockstep with `_models3dEnabled` in BOTH flight
-    // layers, `this._models3dEnabled` in ui.js, and the `active` / `visible`
-    // classes in index.html: the fresh-boot path skips restoration entirely (see
-    // `start()` below), so nothing ever pushes this value into the layers — those
-    // four initializers ARE the agreement, and they are pinned together in
-    // layerState.test.mjs.
+    // Fleet 3D models default to proximity mode. Only nearby contacts get models once the
+    // camera is close, so the default costs nothing at globe scale.
     //
-    // `absentValue: false` is what keeps the flip out of links already in the
-    // wild. Schema v2 shipped with OFF as the omitted default, so `v=2&l=f`
-    // MEANS off — and it has to keep meaning that. Moving the default without
-    // this would have silently turned 3D on for every existing v2 link, and
-    // `v=2&l=f&lo=f.m.a` (an OFF link that remembered mode All) would have come
-    // back as ON+All. The price is that ON is now written explicitly (`f.e.1`)
-    // instead of ridden in on the omission; see `absentTokenValue`.
+    // Fresh boots skip restoration. This default must match both flight layers' state.js,
+    // src/ui/aircraftDisplay.js and the pressed state of #models3d-toggle in
+    // DisplayPanel.vue. layerState.test.mjs checks the layers and displayPanel.test.mjs
+    // checks the panel.
+    //
+    // In schema v2 an omitted models3d means off. absentValue: false preserves existing
+    // links, and on is written explicitly (f.e.1). See absentTokenValue.
     booleanOption('models3d', 'e', true, { absentValue: false }),
     enumOption('models3dMode', 'm', 'proximity', ['proximity', 'all'], {
       proximity: 'p',
@@ -375,6 +475,20 @@ const OPTION_GROUPS = Object.freeze({
     }),
     trackingIdOption('selectedFlightsTrackingId', 't', null),
     trackingIdOption('selectedMilitaryTrackingId', 'u', null),
+    // Flights category toggles (layers/flights/categories.js), all shown by
+    // default.
+    booleanOption('airliners', 'a', true),
+    booleanOption('regional', 'r', true),
+    booleanOption('bizjets', 'b', true),
+    booleanOption('light', 'l', true),
+    booleanOption('helicopters', 'h', true),
+    booleanOption('ground', 'g', true),
+    booleanOption('other', 'o', true),
+    // The airline and type filter (layers/flights/categories.js): ICAO
+    // airline and type designators; none by default, so a link from before
+    // it filters nothing.
+    codeListOption('airlines', 'c', /^[A-Z]{3}$/),
+    codeListOption('types', 'y', /^[A-Z0-9]{2,4}$/),
   ]),
   satellites: Object.freeze([
     enumOption('catalog', 'c', 'core', ['core', 'dense'], {
@@ -382,6 +496,16 @@ const OPTION_GROUPS = Object.freeze({
       dense: 'd',
     }),
     integerOption('selectedSatTrackingId', 't', null),
+    // Every class but Starlink shows by default (satellites/classes.js).
+    Object.freeze({
+      key: 'classes',
+      token: 'k',
+      defaultValue: 'sitpd',
+      normalize: normalizeSatelliteClassMask,
+      encode: (value) => value,
+      decode: (value) =>
+        typeof value === 'string' ? normalizeSatelliteClassMask(value) : null,
+    }),
   ]),
   cctv: Object.freeze([
     enumOption('coverageMode', 'c', 'on', ['off', 'on', 'viewshed'], {
@@ -447,6 +571,12 @@ const OPTION_GROUPS = Object.freeze({
       encode: (value) => String(Math.round(value * 100)),
       decode: (value) =>
         /^\d{1,3}$/.test(value) ? normalizeVolume(Number(value) / 100) : null,
+    }),
+    // What Radio plays: the internet station directory, or a local USB
+    // receiver (RTL-SDR) with no stations fetched or drawn.
+    enumOption('source', 's', 'internet', ['internet', 'local'], {
+      internet: 'i',
+      local: 'l',
     }),
   ]),
 });
@@ -568,12 +698,14 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
   Object.freeze({
     id: 'air-quality',
     token: '4',
-    disposition: 'enabled-only',
+    disposition: 'enabled+options',
+    optionOwner: 'air-quality',
   }),
   Object.freeze({
     id: 'ais-live-vessels',
     token: 'a',
-    disposition: 'enabled-only',
+    disposition: 'enabled+options',
+    optionOwner: 'ais-live-vessels',
   }),
   Object.freeze({
     id: 'alpr-cameras',
@@ -626,7 +758,12 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     token: 'd',
     disposition: 'enabled-only',
   }),
-  Object.freeze({ id: 'local-firms', token: 'w', disposition: 'enabled-only' }),
+  Object.freeze({
+    id: 'local-firms',
+    token: 'w',
+    disposition: 'enabled+options',
+    optionOwner: 'local-firms',
+  }),
   Object.freeze({
     id: 'military',
     token: 'm',
@@ -643,11 +780,18 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     token: 'i',
     disposition: 'enabled-only',
   }),
+  Object.freeze({ id: 'news', token: '00', disposition: 'enabled-only' }),
   Object.freeze({
     id: 'radio',
     token: 'r',
     disposition: 'enabled+options',
     optionOwner: 'radio',
+  }),
+  Object.freeze({
+    id: 'rail',
+    token: '02',
+    disposition: 'enabled+options',
+    optionOwner: 'rail',
   }),
   Object.freeze({
     id: 'recent-imagery',
@@ -672,6 +816,7 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     optionOwner: 'satellites',
   }),
   Object.freeze({ id: 'sea-marks', token: '6', disposition: 'enabled-only' }),
+  Object.freeze({ id: 'shipwrecks', token: '01', disposition: 'enabled-only' }),
   Object.freeze({ id: 'ski-pistes', token: '7', disposition: 'enabled-only' }),
   Object.freeze({
     id: 'street-level',
@@ -713,6 +858,12 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     token: 'o',
     disposition: 'enabled+options',
     optionOwner: 'weather-satellite',
+  }),
+  Object.freeze({
+    id: 'wildlife-sightings',
+    token: '9',
+    disposition: 'enabled+options',
+    optionOwner: 'wildlife-sightings',
   }),
   Object.freeze({
     id: 'wind',

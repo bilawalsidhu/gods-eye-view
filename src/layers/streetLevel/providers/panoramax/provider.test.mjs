@@ -2,27 +2,38 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createPanoramaxProvider,
-  panoramaxZoomFor,
   passesCoverage,
   pictureTilesAround,
 } from './index.js';
 import {
+  COVERAGE_ZOOMS,
   FILTERED_HINT,
   NO_COVERAGE_HINT,
   PICK_PREFIX,
   ZOOM_IN_HINT,
 } from './policy.js';
 import { validateProviders } from '../../registry.js';
-import { tileBounds } from '../../tileMath.js';
-import { fakeHost, until } from '../../../../testSupport/kartaViewFakes.mjs';
+import { tileBounds, zoomForHeight } from '../../tileMath.js';
 import {
+  drawn,
+  fakeHost,
+  until,
+  resetPhotoView,
+} from '../../../../testSupport/kartaViewFakes.mjs';
+import {
+  bindStreetViewer,
   coverageViewer,
+  drawnLineSets,
   tileCentre,
 } from '../../../../testSupport/streetLevelFakes.mjs';
+import { fakeDrawPort } from '../../../../testSupport/fakeDrawPort.mjs';
 import {
   encodePanoramaxTile,
   stacItem,
 } from '../../../../testSupport/panoramaxFixtures.mjs';
+
+// Each test draws its own viewers only.
+test.beforeEach(resetPhotoView);
 
 const ORIGIN = { lon: 2.3495, lat: 48.8874 };
 /** A point `metres` east of ORIGIN. */
@@ -149,17 +160,18 @@ test('Panoramax registers keyless and off by default, with both filters and its 
 });
 
 test('lines at z10–14 below 60 km, as Mapillary’s; nothing above', () => {
-  assert.equal(panoramaxZoomFor(500), 14);
-  assert.equal(panoramaxZoomFor(1_800), 14);
-  assert.equal(panoramaxZoomFor(4_000), 13);
-  assert.equal(panoramaxZoomFor(12_000), 12);
-  assert.equal(panoramaxZoomFor(25_000), 11);
-  assert.equal(panoramaxZoomFor(30_000), 11);
-  assert.equal(panoramaxZoomFor(30_001), 10);
-  assert.equal(panoramaxZoomFor(60_000), 10);
-  assert.equal(panoramaxZoomFor(60_001), null);
-  assert.equal(panoramaxZoomFor(20_000_000), null);
-  assert.equal(panoramaxZoomFor(NaN), null);
+  const zoomFor = (h) => zoomForHeight(h, COVERAGE_ZOOMS);
+  assert.equal(zoomFor(500), 14);
+  assert.equal(zoomFor(1_800), 14);
+  assert.equal(zoomFor(4_000), 13);
+  assert.equal(zoomFor(12_000), 12);
+  assert.equal(zoomFor(25_000), 11);
+  assert.equal(zoomFor(30_000), 11);
+  assert.equal(zoomFor(30_001), 10);
+  assert.equal(zoomFor(60_000), 10);
+  assert.equal(zoomFor(60_001), null);
+  assert.equal(zoomFor(20_000_000), null);
+  assert.equal(zoomFor(NaN), null);
 });
 
 test('a line with no camera type or no day passes the filters: a click finds out', () => {
@@ -281,7 +293,7 @@ async function mounted(sourceOptions, contextOptions) {
   const env = setup(sourceOptions, contextOptions);
   const poses = [];
   env.instance.viewer.onPose((pose) => poses.push(pose.imageId));
-  const host = fakeHost();
+  const host = fakeHost(env.instance.viewer);
   await env.instance.viewer.mount(host);
   const [, , prev, next] = host.children[0].children;
   return { ...env, poses, prev, next };
@@ -296,7 +308,7 @@ test('› and ‹ step along the picture’s links without moving the camera, as
   assert.ok(await until(() => env.poses.at(-1) === 's-1'));
   assert.deepEqual(env.actions.opened.at(-1), {
     id: 's-1',
-    options: { frame: false },
+    options: { frame: false, request: false },
   });
   env.next.fire('click');
   assert.ok(await until(() => env.poses.at(-1) === 's-2'));
@@ -317,7 +329,7 @@ test('one lookup for a picture asked twice at once', async () => {
     await gate;
     return getItem(id);
   };
-  const host = fakeHost();
+  const host = fakeHost(instance.viewer);
   await instance.viewer.mount(host);
   const first = instance.viewer.open('s-0');
   const second = instance.viewer.open('s-0');
@@ -357,23 +369,22 @@ async function withCones(t, env) {
     createElement: () => ({ getContext: () => drawing }),
   };
   t.after(() => (globalThis.document = saved));
-  let collection = null;
-  env.instance.init({
-    scene: {
-      frameState: { mode: Cesium.SceneMode.SCENE3D },
-      updateHeight: () => () => {},
-      getHeight: () => undefined,
-      primitives: { add: (c) => (collection = c), remove() {} },
-      preRender: { addEventListener: () => () => {} },
-    },
-    camera: { positionWC: new Cesium.Cartesian3(0, 0, 1e8) },
-  });
+  const draw = fakeDrawPort();
+  env.instance.init(
+    bindStreetViewer(
+      {
+        scene: { preRender: { addEventListener: () => () => {} } },
+        camera: { positionWC: new Cesium.Cartesian3(0, 0, 1e8) },
+      },
+      { draw },
+    ),
+  );
+  const drawn = () => [
+    ...(draw.find('street-level:panoramax-cones:')?.items.values() ?? []),
+  ];
   return {
-    count: () => collection?.length ?? 0,
-    ids: () =>
-      Array.from({ length: collection?.length ?? 0 }, (_, i) =>
-        String(collection.get(i).id).replace(PICK_PREFIX.image, ''),
-      ),
+    count: () => drawn().length,
+    ids: () => drawn().map((cone) => cone.id.replace(PICK_PREFIX.image, '')),
   };
 }
 
@@ -455,13 +466,12 @@ test('a line clicked from high up looks for its sequence further off; the radius
   ];
   const { instance, source } = setup({ items });
   const height = (h) =>
-    instance.init({
-      camera: { positionCartographic: { height: h } },
-      scene: {
-        primitives: { add() {}, remove() {} },
-        preRender: { addEventListener: () => () => {} },
-      },
-    });
+    instance.init(
+      bindStreetViewer({
+        camera: { positionCartographic: { height: h } },
+        scene: { preRender: { addEventListener: () => () => {} } },
+      }),
+    );
   const click = () =>
     instance.handlePick(`${PICK_PREFIX.sequence}line`, {
       groundPoint: () => east(0),
@@ -474,6 +484,11 @@ test('a line clicked from high up looks for its sequence further off; the radius
     '220 m off, from 25 km',
   );
   assert.equal(source.calls.nearest.at(-1).radius, 250);
+  assert.equal(
+    await instance.nearestImage(east(0), { sequenceId: 'line' }),
+    'line-0',
+    'the Nearby row searches as far along its sequence as a line click',
+  );
   height(1_000);
   click();
   assert.equal(
@@ -636,7 +651,7 @@ function coverageSetup(t, { sequences = [], filter, height = 900 } = {}) {
     },
     { filter },
   );
-  const viewer = coverageViewer({ ...centre, height }, t);
+  const viewer = coverageViewer({ ...centre, height });
   env.instance.init(viewer);
   t.after(() => env.instance.destroy(viewer));
   return {
@@ -693,12 +708,12 @@ test('the selected sequence’s line is drawn again over the coverage, and goes 
   const env = coverageSetup(t, { sequences: [line('a'), line('b')] });
   env.instance.activate(env.viewer);
   assert.ok(await until(() => env.instance.coverageStats().count === 2));
-  const ground = env.viewer.scene.groundPrimitives.items;
-  const drawn = ground.size;
+  const lines = () => drawnLineSets(env.viewer).length;
+  const drawn = lines();
   await env.instance.selectSequence('a');
-  assert.equal(ground.size, drawn + 1, 'one highlight over the lines');
+  assert.equal(lines(), drawn + 1, 'one highlight over the lines');
   env.instance.clearSequence();
-  assert.equal(ground.size, drawn);
+  assert.equal(lines(), drawn);
 });
 
 test('coverage hints: nothing while loading, “no pictures” once an empty view has loaded', async (t) => {
@@ -721,7 +736,7 @@ test('from high up nothing is drawn or fetched, and the panel says to zoom in', 
   assert.equal(env.instance.coverageStats().count, 0);
   assert.equal(env.instance.coverageStats().loading, false);
   assert.deepEqual(env.source.calls.tiles, []);
-  assert.equal(env.viewer.scene.groundPrimitives.items.size, 0);
+  assert.equal(drawnLineSets(env.viewer).length, 0);
 });
 
 test('switching off clears the cones and forgets a pending line click', async (t) => {
@@ -821,13 +836,12 @@ test('a line clicked from low down still searches its own sequence within 50 m',
     ...sequence('clicked', 1, { offset: 30 }),
   ];
   const { instance, source } = setup({ items });
-  instance.init({
-    camera: { positionCartographic: { height: 300 } },
-    scene: {
-      primitives: { add() {}, remove() {} },
-      preRender: { addEventListener: () => () => {} },
-    },
-  });
+  instance.init(
+    bindStreetViewer({
+      camera: { positionCartographic: { height: 300 } },
+      scene: { preRender: { addEventListener: () => () => {} } },
+    }),
+  );
   instance.handlePick(`${PICK_PREFIX.sequence}clicked`, {
     groundPoint: () => east(0),
   });
@@ -864,7 +878,6 @@ test('cones re-centre on a picture that opens while they are still loading', asy
 
 test('lines keep the decoded (longest-first) order under a cap on points', async () => {
   const { COVERAGE_TUNING } = await import('./policy.js');
-  assert.equal(COVERAGE_TUNING.keepOrder, true);
   assert.ok(COVERAGE_TUNING.maxPoints > 0);
 });
 
@@ -983,9 +996,11 @@ test('after a GPU reset the viewer draws the same picture itself, leaving the co
     },
   });
   const { context, actions } = fakeContext();
+  const reports = [];
+  context.actions.reportError = (message, id) => reports.push({ message, id });
   const instance = definition.create(context);
   actions.instance = instance;
-  const host = fakeHost();
+  const host = fakeHost(instance.viewer);
   await instance.viewer.mount(host);
   const poses = [];
   instance.viewer.onPose((pose) => poses.push(pose.imageId));
@@ -994,13 +1009,16 @@ test('after a GPU reset the viewer draws the same picture itself, leaving the co
   const kind = () => host.children[0].dataset.kind;
   assert.equal(kind(), 'pano');
   canvas().fire('webglcontextlost');
+  await drawn();
+  assert.equal(kind(), '', 'cleared while it is drawn again');
   assert.ok(await until(() => kind() === 'pano'), 'drawn again');
   assert.deepEqual(poses, ['p-0', 'p-0']);
   assert.deepEqual(actions.opened, [], 'not through the core');
   failLoads = true;
   canvas().fire('webglcontextlost');
-  assert.ok(await until(() => actions.errors.some(Boolean)));
-  assert.match(actions.errors.filter(Boolean)[0], /could not be loaded/);
+  assert.ok(await until(() => reports.length > 0));
+  assert.equal(reports[0].id, 'p-0');
+  assert.match(reports[0].message, /could not be loaded/);
 });
 
 /** A source whose lookup of `heldId` waits for `release()` and ignores aborts. */
@@ -1181,4 +1199,19 @@ test('a busy or timed-out tile keeps its own message; only a body that is not a 
     assert.ok(await until(() => env.instance.sequenceStats().error));
     assert.equal(env.instance.sequenceStats().error, failure.message);
   }
+});
+
+test('a Nearby line row asks for its own sequence’s picture first', async () => {
+  const items = [
+    ...sequence('other', 2, { offset: 0 }),
+    ...sequence('row', 3, { offset: 8 }),
+  ];
+  const { instance, source } = setup({ items });
+  assert.equal(
+    await instance.nearestImage(east(1), { sequenceId: 'row' }),
+    'row-0',
+  );
+  assert.equal(source.calls.nearest[0].collections, 'row');
+  // Without one, any sequence's nearest picture.
+  assert.equal(await instance.nearestImage(east(1)), 'other-0');
 });

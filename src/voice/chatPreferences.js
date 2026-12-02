@@ -5,15 +5,20 @@ import { msg, t } from '../i18n/index.js';
  * the voice control presenter. Recent commands and autocomplete are always on;
  * command history is deliberately transient.
  */
-export function bindChatPreferences({ ui, getDraft, setDraft }) {
+export function bindChatPreferences({
+  ui,
+  getDraft,
+  getReference = () => null,
+  setDraft,
+}) {
   const key = 'gev.chat.preferences';
   let quick = true;
   let recent = [];
   let historyIndex = -1;
-  let saved = '';
+  let saved = { text: '', reference: null };
   const resetHistory = () => {
     historyIndex = -1;
-    saved = '';
+    saved = { text: '', reference: null };
   };
   const quickCommands = () =>
     [
@@ -22,6 +27,10 @@ export function bindChatPreferences({ ui, getDraft, setDraft }) {
       msg('Reset to globe view'),
       msg('Show earthquakes'),
     ].map((text) => t(text));
+  // Arabic short vowels and shadda are optional in writing: typing "تتبع"
+  // still finds "تتبّع".
+  const fold = (text) =>
+    text.toLowerCase().replace(/[\u064B-\u065F\u0670]/g, '');
   try {
     const stored = JSON.parse(localStorage.getItem(key));
     if (typeof stored?.quick === 'boolean') quick = stored.quick;
@@ -31,18 +40,14 @@ export function bindChatPreferences({ ui, getDraft, setDraft }) {
   function render() {
     const draft = getDraft();
     if (historyIndex >= 0 && draft !== recent[historyIndex]) resetHistory();
-    const query = draft.trim().toLowerCase();
+    const query = fold(draft.trim());
     const groups = [];
     if (query) {
       const candidates = [...recent, ...(quick ? quickCommands() : [])];
       groups.push({
         label: t('Suggestions'),
         items: [...new Set(candidates)]
-          .filter(
-            (text) =>
-              text.toLowerCase().includes(query) &&
-              text.toLowerCase() !== query,
-          )
+          .filter((text) => fold(text).includes(query) && fold(text) !== query)
           .slice(0, 4),
       });
     } else {
@@ -100,11 +105,16 @@ export function bindChatPreferences({ ui, getDraft, setDraft }) {
       if (input.selectionStart !== 0 || (!up && historyIndex < 0)) return false;
       event.preventDefault();
       if (up) {
-        if (historyIndex < 0) saved = getDraft();
+        if (historyIndex < 0)
+          saved = { text: getDraft(), reference: getReference() };
         historyIndex = Math.min(historyIndex + 1, recent.length - 1);
       } else historyIndex--;
-      const next = historyIndex < 0 ? saved : recent[historyIndex];
-      setDraft(next, { caret: historyIndex < 0 ? next.length : 0 });
+      if (historyIndex < 0)
+        setDraft(saved.text, {
+          caret: saved.text.length,
+          reference: saved.reference,
+        });
+      else setDraft(recent[historyIndex], { caret: 0 });
       render();
       return true;
     },

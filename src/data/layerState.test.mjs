@@ -1,11 +1,8 @@
 import { encodeParams, decodeParams } from '../layers/streetLevel/params.js';
-import { readShellSource } from '../testSupport/readShellSource.mjs';
-import { renderApplicationHtml } from '../testSupport/applicationHtml.mjs';
-import { readLayerSource } from '../testSupport/readLayerSource.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { DataLayerManager } from './manager.js';
+import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
 import {
   LEGACY_LAYER_STATE_TOKENS,
   LAYER_STATE_REGISTRY,
@@ -29,6 +26,23 @@ import radioLayer from './radio.js';
 import { stampInitialShareGesture } from '../navigationPolicy.js';
 import { MAX_SINCE_DAYS } from '../layers/streetLevel/policy.js';
 import { SINCE_STOPS } from '../ui/streetLevelPresentation.js';
+import { FIRMS_CONFIDENCE_MODES, MIN_FRP_MW_MAX } from './firmsIntensity.js';
+
+/**
+ * The Flights category toggles and airline/type filter as a fresh state
+ * holds them: every category shown, no airline or type filter.
+ */
+const SHOWN_FLIGHT_CATEGORIES = Object.freeze({
+  airliners: true,
+  regional: true,
+  bizjets: true,
+  light: true,
+  helicopters: true,
+  ground: true,
+  other: true,
+  airlines: '',
+  types: '',
+});
 
 function deferred() {
   let resolve;
@@ -92,6 +106,20 @@ function fakeLayer(id, hooks = {}) {
       ? {
           async resolveTrackingRestoreTarget(targetId, options) {
             return hooks.resolveTrackingRestoreTarget(targetId, options);
+          },
+        }
+      : {}),
+    ...(hooks.prepareTrackingRestoreTarget
+      ? {
+          prepareTrackingRestoreTarget(targetId) {
+            return hooks.prepareTrackingRestoreTarget(targetId);
+          },
+        }
+      : {}),
+    ...(hooks.releaseTrackingRestoreTarget
+      ? {
+          releaseTrackingRestoreTarget(targetId) {
+            return hooks.releaseTrackingRestoreTarget(targetId);
           },
         }
       : {}),
@@ -202,8 +230,8 @@ function encode(state) {
 
 test('production registry is exact, canonical, and rejects incomplete contracts', async () => {
   assert.equal(validateLayerStateRegistry(), true);
-  assert.equal(REGISTERED_LAYER_IDS.length, 35);
-  assert.equal(new Set(REGISTERED_LAYER_IDS).size, 35);
+  assert.equal(REGISTERED_LAYER_IDS.length, 39);
+  assert.equal(new Set(REGISTERED_LAYER_IDS).size, 39);
   assert.ok(REGISTERED_LAYER_IDS.includes('transit'));
   assert.deepEqual(REGISTERED_LAYER_IDS, [...REGISTERED_LAYER_IDS].sort());
   assert.deepEqual(LEGACY_LAYER_STATE_TOKENS, {
@@ -242,17 +270,25 @@ test('production registry is exact, canonical, and rejects incomplete contracts'
   for (const [id, token] of Object.entries(LEGACY_LAYER_STATE_TOKENS)) {
     assert.equal(LAYER_STATE_TOKEN_RESERVATIONS[id], token);
   }
-  assert.equal(nextLayerStateToken(), '9');
+  // News holds 00, Shipwrecks 01 and Rail 02, the first pairs: the next token
+  // is 03.
+  assert.equal(nextLayerStateToken(), '03');
+  // The allocation rules below read the ledger before any of them took a pair.
+  const beforeNews = { ...LAYER_STATE_TOKEN_RESERVATIONS };
+  delete beforeNews.news;
+  delete beforeNews.shipwrecks;
+  delete beforeNews.rail;
+  assert.equal(nextLayerStateToken(beforeNews), '00');
   assert.equal(
     nextLayerStateToken({
-      ...LAYER_STATE_TOKEN_RESERVATIONS,
+      ...beforeNews,
       alpha: '9',
       bravo: '00',
     }),
     '01',
   );
   const digitsExhausted = {
-    ...LAYER_STATE_TOKEN_RESERVATIONS,
+    ...beforeNews,
     ...Object.fromEntries([...'9'].map((digit) => [`prior-${digit}`, digit])),
   };
   assert.equal(nextLayerStateToken(digitsExhausted), '00');
@@ -303,23 +339,24 @@ test('production registry is exact, canonical, and rejects incomplete contracts'
     true,
   );
   assert.equal(
-    validateLayerStateAllocations(LAYER_STATE_TOKEN_RESERVATIONS, {
-      ...LAYER_STATE_TOKEN_RESERVATIONS,
-      future: '9',
-      next: '00',
+    validateLayerStateAllocations(beforeNews, {
+      ...beforeNews,
+      future: '00',
+      next: '01',
     }),
     true,
   );
   assert.throws(
     () =>
-      validateLayerStateAllocations(LAYER_STATE_TOKEN_RESERVATIONS, {
-        ...LAYER_STATE_TOKEN_RESERVATIONS,
-        future: '00',
+      validateLayerStateAllocations(beforeNews, {
+        ...beforeNews,
+        future: '01',
       }),
-    /next free token 9/,
+    /next free token 00/,
   );
   const beforeLastDigit = { ...digitsExhausted };
   delete beforeLastDigit['prior-9'];
+  delete beforeLastDigit['wildlife-sightings'];
   assert.equal(
     validateLayerStateAllocations(beforeLastDigit, {
       ...beforeLastDigit,
@@ -339,8 +376,8 @@ test('production registry is exact, canonical, and rejects incomplete contracts'
   assert.throws(
     () =>
       validateLayerStateAllocations(
-        { ...LAYER_STATE_TOKEN_RESERVATIONS, merged: '9' },
-        { ...LAYER_STATE_TOKEN_RESERVATIONS, merged: '9', competing: '9' },
+        { ...beforeNews, merged: '9' },
+        { ...beforeNews, merged: '9', competing: '9' },
       ),
     /next free token 00/,
   );
@@ -498,7 +535,7 @@ test('unknown enabled-layer tokens reject the payload instead of becoming an emp
 });
 
 test('malformed enabled-layer lists reject the entire payload', () => {
-  for (const value of ['.c', 'c.', 'c..e', 'c.c', '00', 'c.00']) {
+  for (const value of ['.c', 'c.', 'c..e', 'c.c', 'zz', 'c.zz']) {
     assert.equal(
       decodeLayerStateParams(new URLSearchParams(`v=2&l=${value}`)),
       null,
@@ -544,8 +581,13 @@ test('unknown and forbidden option fields are ignored while missing options use 
     models3dMode: 'all',
     selectedFlightsTrackingId: null,
     selectedMilitaryTrackingId: null,
+    ...SHOWN_FLIGHT_CATEGORIES,
   });
-  assert.deepEqual(decoded.options.radio, { filter: 'news', volume: 0.35 });
+  assert.deepEqual(decoded.options.radio, {
+    filter: 'news',
+    volume: 0.35,
+    source: 'internet',
+  });
 
   const raw = normalizeLayerState({
     enabledLayerIds: ['cctv', 'unknown-layer'],
@@ -657,18 +699,16 @@ test('compact URL omits absent-meaning option state and still resolves to it', (
   assert.deepEqual(roundTrip.options.satellites.selectedSatTrackingId, null);
 });
 
-test('a fresh boot starts 3D aircraft ON in proximity — codec, both layers, and the rail agree', async () => {
+test('a fresh boot starts 3D aircraft ON in proximity — the codec and both layers agree', async () => {
   // Owner directive 2026-08-22: the DISPLAY-rail 3D toggle defaults ON with mode
   // `proximity`, because proximity is itself the budget — models materialize only
   // below the fleet altitude ceiling and only for the nearest MODEL_MAX in view,
   // so "on" costs nothing at globe scale and `all` stays a deliberate opt-in.
   //
-  // The reason this is one test rather than four is the early return in `start()`
-  // below: with no share payload and no stored state, restoration NEVER RUNS, so
-  // nothing pushes the codec default into the layers. Four independent
-  // initializers decide what a first-run operator actually sees, and changing any
-  // one alone ships a lit button over an unarmed layer, or an armed layer under a
-  // dark button. Pinning them together is what makes "state and UI agree" a fact.
+  // Restoration never runs on a fresh boot (the early return in
+  // LayerStateCoordinator.start()), so the layers' own initializers decide what
+  // a first-run operator sees. They must match the codec. The Display panel's
+  // first paint is checked in displayPanel.test.mjs.
   const defaults = createDefaultLayerState().options.flights;
   assert.equal(defaults.models3d, true, 'the durable default is 3D ON');
   assert.equal(defaults.models3dMode, 'proximity', 'and proximity, never all');
@@ -705,65 +745,20 @@ test('a fresh boot starts 3D aircraft ON in proximity — codec, both layers, an
   );
   coordinator.destroy();
 
-  // The other three surfaces, read from source, because each is the literal a
-  // first-run session actually boots from.
-  const { readFile } = await import('node:fs/promises');
-  for (const name of ['flights.js', 'militaryFlights.js']) {
-    const source = readLayerSource(new URL(`./${name}`, import.meta.url));
-    assert.match(
-      source,
-      /^\s*(?:let |flightState\.)_models3dEnabled = true;$/m,
+  // The layers' own initializers are what a first run boots from.
+  const layers = [
+    ['flights', (await import('./flights.js')).default],
+    ['military', (await import('./militaryFlights.js')).default],
+  ];
+  for (const [name, layer] of layers) {
+    const { models3d, models3dMode } = layer.getParams();
+    assert.equal(
+      models3d,
+      true,
       `${name}: the fleet starts armed, matching the codec default`,
     );
-    assert.match(
-      source,
-      /^\s*(?:let |flightState\.)_models3dMode = 'proximity';/m,
-      `${name}: and starts in proximity, matching the codec default`,
-    );
+    assert.equal(models3dMode, 'proximity', `${name}: and starts in proximity`);
   }
-  const ui = await readShellSource();
-  assert.match(
-    ui,
-    /^\s*this\.(?:flightState\.)?_models3dEnabled = true;$/m,
-    'ui.js: the DISPLAY rail believes 3D is on before any layer-state sync arrives',
-  );
-  assert.match(
-    ui,
-    /this\.(?:flightState\.)?_models3dMode = 'proximity';/,
-    'ui.js: and believes the mode is proximity',
-  );
-  const html = await renderApplicationHtml(
-    await readFile(new URL('../../index.html', import.meta.url), 'utf8'),
-  );
-  assert.match(
-    html,
-    /<button(?=[^>]*\sid="models3d-toggle")(?=[^>]*\sclass="(?=[^"]*\bpp-toggle-btn\b)(?=[^"]*\bactive\b))(?=[^>]*\saria-pressed="true")/,
-    'index.html: the 3D button paints lit on first paint, before ui.js runs — and says so',
-  );
-  assert.match(
-    ui,
-    /this\._models3dPressedShown = this\._models3dEnabled;/,
-    'ui.js: and keeps the pressed state synchronized, so the lit state is not colour-only',
-  );
-  const panel = await readFile(
-    new URL('../ui/views/panels/DisplayPanel.vue', import.meta.url),
-    'utf8',
-  );
-  assert.match(
-    panel,
-    /:pressed="models3dOn" pressed-class="active" id="models3d-toggle"/,
-    'DisplayPanel.vue: the view renders aria-pressed with the lit state',
-  );
-  assert.match(
-    html,
-    /class="pp-slider-row visible" id="models3d-mode-row"/,
-    'index.html: and the Proximity/All row paints open with it',
-  );
-  assert.match(
-    html,
-    /id="models3d-mode-proximity"[^>]*aria-checked="true"/,
-    'index.html: Proximity is the selected mode in the markup',
-  );
 });
 
 test('a v2 link written before the flip still means what its author saw: 3D OFF', () => {
@@ -892,10 +887,10 @@ test('a share link that carries 3D OFF still restores OFF at both aircraft layer
     shareCreatedAtMs: 1_000,
   });
   assert.deepEqual(calls.flights, [
-    { models3d: false, models3dMode: 'proximity' },
+    { models3d: false, models3dMode: 'proximity', ...SHOWN_FLIGHT_CATEGORIES },
   ]);
   assert.deepEqual(calls.military, [
-    { models3d: false, models3dMode: 'proximity' },
+    { models3d: false, models3dMode: 'proximity', ...SHOWN_FLIGHT_CATEGORIES },
   ]);
   assert.equal(coordinator.getDurableState().options.flights.models3d, false);
   coordinator.destroy();
@@ -966,6 +961,41 @@ test('a direct Context selection promotes its owned tracker layer before persist
   );
   assert.equal(encode(durable).includes('context-flight'), true);
   coordinator.destroy();
+});
+
+test('a satellite class choice is saved, shared and restored', async () => {
+  const storage = memoryStorage();
+  const manager = productionManager();
+  const coordinator = new LayerStateCoordinator(manager, shareSink(), {
+    storage,
+  });
+  await coordinator.start();
+  await manager.setEnabled('satellites', true, { origin: 'user' });
+  assert.equal(
+    coordinator.getDurableState().options.satellites.classes,
+    'sitpd',
+    'every class but Starlink by default',
+  );
+  manager.setLayerParams(
+    'satellites',
+    { classes: { debris: false } },
+    { origin: 'user' },
+  );
+  const durable = coordinator.getDurableState();
+  assert.equal(durable.options.satellites.classes, 'sitp');
+  assert.equal(
+    new URLSearchParams(encode(durable)).get('lo')?.includes('s.k.sitp'),
+    true,
+  );
+  coordinator.destroy();
+
+  // A reload hands the layer its letters back (the layer decodes them:
+  // src/data/satelliteClass.test.mjs).
+  const reloaded = productionManager();
+  const next = new LayerStateCoordinator(reloaded, shareSink(), { storage });
+  await next.start();
+  assert.equal(reloaded.getLayerParams('satellites')?.classes, 'sitp');
+  next.destroy();
 });
 
 test('explicit Flight to Satellite replacement keeps the new Satellite ID durable', async () => {
@@ -1271,6 +1301,7 @@ test('absent share payload restores local state without rewriting it', async () 
   assert.deepEqual(manager.getLayerParams('radio'), {
     filter: 'talk',
     volume: 0.42,
+    source: 'internet',
     selectedStationId: 'private-station',
     audioState: 'playing',
     voiceDucked: true,
@@ -1525,6 +1556,7 @@ test('later explicit params during init replace options without cancelling visib
     models3dMode: 'proximity',
     selectedFlightsTrackingId: null,
     selectedMilitaryTrackingId: null,
+    ...SHOWN_FLIGHT_CATEGORIES,
   });
   assert.equal(
     results.find((result) => result.layerId === 'flights').succeeded,
@@ -1579,6 +1611,7 @@ test('explicit navigation preserves unrelated visibility and option restoration'
     {
       models3d: true,
       models3dMode: 'all',
+      ...SHOWN_FLIGHT_CATEGORIES,
     },
   ]);
   assert.equal(
@@ -1646,10 +1679,12 @@ test('startup gesture clears passive Follow but preserves slow layer and display
     models3dMode: 'all',
     irBoost: true,
     selectedFlightsTrackingId: null,
+    ...SHOWN_FLIGHT_CATEGORIES,
   });
   assert.deepEqual(manager.getLayerParams('radio'), {
     filter: 'genre:r&b',
     volume: 0.42,
+    source: 'internet',
     selectedStationId: 'private-station',
     audioState: 'playing',
     voiceDucked: true,
@@ -1690,6 +1725,38 @@ test('tracking restore refreshes the destination feed before the module resolves
   assert.equal(result.refreshSucceeded, true);
 });
 
+test('tracking restore lets the layer hold the target drawable through the refresh', async () => {
+  const order = [];
+  const manager = productionManager({
+    flights: {
+      update: () => {
+        order.push('refresh');
+        return true;
+      },
+      prepareTrackingRestoreTarget: (targetId) =>
+        order.push(`prepare:${targetId}`),
+      releaseTrackingRestoreTarget: (targetId) =>
+        order.push(`release:${targetId}`),
+      resolveTrackingRestoreTarget: (targetId, options) => {
+        order.push(`resolve:${targetId}:${options.origin}`);
+        return { status: 'missing', source: 'test' };
+      },
+    },
+  });
+  await manager.setEnabled('flights', true, { origin: 'scene' });
+  order.length = 0;
+  const result = await manager.resolveLayerTrackingTarget('flights', 'abc123', {
+    origin: 'share-restore',
+  });
+  assert.deepEqual(order, [
+    'prepare:abc123',
+    'refresh',
+    'resolve:abc123:share-restore',
+    'release:abc123',
+  ]);
+  assert.equal(result.status, 'missing');
+});
+
 test('shared flight selection is deferred until destination refresh and then follows', async () => {
   const storage = memoryStorage();
   const statuses = [];
@@ -1719,7 +1786,7 @@ test('shared flight selection is deferred until destination refresh and then fol
   });
   await coordinator.start({ shareLayerState: state, shareCreatedAtMs: 1_000 });
   assert.deepEqual(paramsCalls, [
-    { models3d: true, models3dMode: 'proximity' },
+    { models3d: true, models3dMode: 'proximity', ...SHOWN_FLIGHT_CATEGORIES },
   ]);
 
   const result = await coordinator.restoreShareTrackingSelection();
@@ -2211,7 +2278,11 @@ test('newer explicit tracked target cancels stale shared resolution without clea
 
 test('Radio durable params work before enable and never start playback', () => {
   assert.equal(radioLayer.setParams({ filter: 'news', volume: 0.33 }), true);
-  assert.deepEqual(radioLayer.getParams(), { filter: 'news', volume: 0.33 });
+  assert.deepEqual(radioLayer.getParams(), {
+    filter: 'news',
+    volume: 0.33,
+    source: 'internet',
+  });
   assert.equal(radioLayer.getUIState().audioState, 'stopped');
   assert.equal(radioLayer.getUIState().playingStationId, null);
   radioLayer.setParams({ filter: 'all', volume: 0.8 });
@@ -2694,6 +2765,32 @@ test('the recent-imagery split is share-link only: never stored locally, and a s
   );
 });
 
+test('wildlife confirmed and every taxa preset round-trip through the full share codec', () => {
+  assert.equal(
+    LAYER_STATE_REGISTRY.find(({ id }) => id === 'wildlife-sightings').token,
+    '9',
+  );
+  for (const taxa of [
+    'all',
+    'Aves',
+    'Mammalia',
+    'whales',
+    'Insecta',
+    'Plantae',
+  ]) {
+    const state = normalizeLayerState({
+      enabledLayerIds: ['wildlife-sightings'],
+      options: { 'wildlife-sightings': { confirmed: true, taxa } },
+    });
+    const encoded = encode(state);
+    assert.doesNotMatch(encoded, /undefined/);
+    assert.deepEqual(
+      decodeLayerStateParams(new URLSearchParams(encoded)),
+      state,
+    );
+  }
+});
+
 test('drone restrictions uses digit 8 without colliding with fire perimeters', () => {
   const decoded = decodeLayerStateParams(new URLSearchParams('v=2&l=8.2'));
   assert.deepEqual(decoded.enabledLayerIds, [
@@ -2882,6 +2979,36 @@ test('explicit provider switches reach durable state without adopting unrelated 
   }
 });
 
+for (const view of ['aqi', 'PM2.5', 'PM10', 'O3', 'NO2', 'SO2', 'CO']) {
+  test(`air-quality view round-trips through a share token: ${view}`, () => {
+    const state = normalizeLayerState({
+      enabledLayerIds: ['air-quality'],
+      options: { 'air-quality': { view } },
+    });
+    assert.deepEqual(state.options['air-quality'], { view });
+    assert.deepEqual(
+      decodeLayerStateParams(new URLSearchParams(encode(state))),
+      state,
+    );
+  });
+}
+
+test('the plain token 4 opens the layer on the US AQI', () => {
+  const decoded = decodeLayerStateParams(new URLSearchParams('v=2&l=4'));
+  assert.deepEqual(decoded.enabledLayerIds, ['air-quality']);
+  assert.deepEqual(decoded.options['air-quality'], { view: 'aqi' });
+  // Retired selectors and unknown views fall back to the default view.
+  assert.deepEqual(
+    normalizeLayerState({
+      enabledLayerIds: ['air-quality'],
+      options: {
+        'air-quality': { provider: 'national', parameter: 'CO2', view: 'CO2' },
+      },
+    }).options['air-quality'],
+    { view: 'aqi' },
+  );
+});
+
 function enabledLayerParam(sink) {
   return new URLSearchParams(encode(sink.provider())).get('l');
 }
@@ -3007,9 +3134,202 @@ test('Clear All cancels a saved restore still waiting to start', async () => {
   gate.resolve();
   const results = await restore;
   for (const id of ['earthquakes', 'flights']) {
-    assert.equal(results.find((result) => result.layerId === id).succeeded, false);
+    assert.equal(
+      results.find((result) => result.layerId === id).succeeded,
+      false,
+    );
   }
   assert.deepEqual([...manager.getEnabledLayerIds()], []);
   assert.equal(enabledLayerParam(sink), '');
+  coordinator.destroy();
+});
+
+/** Active Fires options decoded from a v2 link with these `lo` assignments. */
+function firmsOptions(lo) {
+  const params = new URLSearchParams([
+    ['v', '2'],
+    ['l', 'w'],
+  ]);
+  if (lo) params.set('lo', lo);
+  return decodeLayerStateParams(params).options['local-firms'];
+}
+
+test('Active Fires: the intensity filter rides share token w and round-trips', () => {
+  const state = createDefaultLayerState();
+  assert.deepEqual(state.options['local-firms'], {
+    minFrp: 0,
+    confidence: 'all',
+  });
+  state.enabledLayerIds = ['local-firms'];
+  state.options['local-firms'] = { minFrp: 20, confidence: 'high' };
+  const encoded = encode(state);
+  assert.equal(new URLSearchParams(encoded).get('l'), 'w');
+  // Other owners write their own explicit defaults into `lo` too (flights 3D,
+  // wind overlay); the fire assignments ride beside them.
+  const assignments = new URLSearchParams(encoded).get('lo').split('_');
+  assert.ok(assignments.includes('w.f.20'), assignments.join(' '));
+  assert.ok(assignments.includes('w.c.h'), assignments.join(' '));
+  const decoded = decodeLayerStateParams(new URLSearchParams(encoded));
+  assert.deepEqual(decoded.options['local-firms'], {
+    minFrp: 20,
+    confidence: 'high',
+  });
+  assert.deepEqual(
+    parseStoredLayerState(serializeStoredLayerState(state)).options[
+      'local-firms'
+    ],
+    state.options['local-firms'],
+  );
+  // Defaults are omitted from the link: a plain `l=w` is "show everything".
+  const plain = createDefaultLayerState();
+  plain.enabledLayerIds = ['local-firms'];
+  assert.equal(
+    new URLSearchParams(encode(plain))
+      .get('lo')
+      .split('_')
+      .filter((assignment) => assignment.startsWith('w.')).length,
+    0,
+  );
+  assert.deepEqual(firmsOptions(''), { minFrp: 0, confidence: 'all' });
+});
+
+test('Active Fires: the codec accepts whole megawatts in bounds and the three confidence codes', () => {
+  // The codec spells its bounds out (it runs in isolation in the ledger
+  // tests); they must stay the layer's.
+  assert.deepEqual([...FIRMS_CONFIDENCE_MODES], ['all', 'nominal', 'high']);
+  assert.equal(firmsOptions('w.f.300').minFrp, 300);
+  assert.equal(firmsOptions(`w.f.${MIN_FRP_MW_MAX}`).minFrp, MIN_FRP_MW_MAX);
+  assert.equal(
+    firmsOptions(`w.f.${MIN_FRP_MW_MAX + 1}`).minFrp,
+    0,
+    'out of bounds → default',
+  );
+  assert.equal(firmsOptions('w.f.-5').minFrp, 0);
+  assert.equal(
+    firmsOptions('w.f.2.5').minFrp,
+    0,
+    'a third segment is rejected',
+  );
+  assert.equal(firmsOptions('w.c.a').confidence, 'all');
+  assert.equal(firmsOptions('w.c.n').confidence, 'nominal');
+  assert.equal(firmsOptions('w.c.h').confidence, 'high');
+  assert.equal(
+    firmsOptions('w.c.x').confidence,
+    'all',
+    'unknown code → default',
+  );
+  assert.deepEqual(firmsOptions('w.c.n_w.f.5'), {
+    minFrp: 5,
+    confidence: 'nominal',
+  });
+});
+
+// An application built without a layer (a smaller catalog) receives a link or
+// saved state from a build that has it: the layer is neither restored nor
+// stored nor carried into the links this application shares.
+function managerWithout(withheld) {
+  const manager = new DataLayerManager({});
+  for (const id of REGISTERED_LAYER_IDS)
+    if (!withheld.includes(id)) manager.register(fakeLayer(id));
+  manager.finalizeRegistrations(
+    LAYER_STATE_REGISTRY.filter(({ id }) => !withheld.includes(id)),
+  );
+  return manager;
+}
+
+test('layers the application did not register are never restored, stored or shared', async () => {
+  const manager = managerWithout(['earthquakes']);
+  const storage = memoryStorage();
+  const share = shareSink();
+  const coordinator = new LayerStateCoordinator(manager, share, { storage });
+  const incoming = createDefaultLayerState();
+  incoming.enabledLayerIds = ['earthquakes', 'traffic'];
+  await coordinator.start({ shareLayerState: incoming });
+
+  assert.deepEqual(coordinator.getDurableState().enabledLayerIds, ['traffic']);
+  assert.deepEqual(share.provider().enabledLayerIds, ['traffic']);
+  assert.equal(manager.layers.has('earthquakes'), false);
+
+  await manager.setEnabled('cctv', true, { origin: 'user' });
+  const [[, written]] = storage.writes;
+  assert.deepEqual(parseStoredLayerState(written).enabledLayerIds, [
+    'cctv',
+    'traffic',
+  ]);
+  assert.deepEqual(share.provider().enabledLayerIds, ['cctv', 'traffic']);
+
+  await coordinator.applyShareLayerState({ shareLayerState: incoming });
+  assert.deepEqual(coordinator.getDurableState().enabledLayerIds, ['traffic']);
+  coordinator.destroy();
+
+  const saved = createDefaultLayerState();
+  saved.enabledLayerIds = ['earthquakes', 'traffic'];
+  const local = new LayerStateCoordinator(
+    managerWithout(['earthquakes']),
+    shareSink(),
+    { storage: memoryStorage(serializeStoredLayerState(saved)) },
+  );
+  await local.start();
+  assert.equal(local.source, 'local');
+  assert.deepEqual(local.getDurableState().enabledLayerIds, ['traffic']);
+  local.destroy();
+});
+
+test('an application with every layer registered keeps every requested layer', async () => {
+  const coordinator = new LayerStateCoordinator(
+    productionManager(),
+    shareSink(),
+    { storage: memoryStorage() },
+  );
+  const incoming = createDefaultLayerState();
+  incoming.enabledLayerIds = ['earthquakes', 'traffic'];
+  await coordinator.start({ shareLayerState: incoming });
+  assert.deepEqual(coordinator.getDurableState().enabledLayerIds, [
+    'earthquakes',
+    'traffic',
+  ]);
+  coordinator.destroy();
+});
+
+test('start layers turn on when nothing names any, and are never written as the user choice', async () => {
+  const storage = memoryStorage();
+  const manager = productionManager();
+  const coordinator = new LayerStateCoordinator(manager, shareSink(), {
+    storage,
+  });
+  const results = await coordinator.start({
+    allowLocalState: false,
+    startLayerIds: ['earthquakes', 'traffic', 'not-a-layer'],
+  });
+  assert.equal(coordinator.source, 'start');
+  assert.deepEqual(coordinator.getDurableState().enabledLayerIds, [
+    'earthquakes',
+    'traffic',
+  ]);
+  assert.equal(manager.isEnabled('earthquakes'), true);
+  assert.equal(manager.isEnabled('traffic'), true);
+  assert.equal(
+    results.every((result) => result.persistenceWrite === false),
+    true,
+  );
+  assert.deepEqual(storage.writes, []);
+  coordinator.destroy();
+});
+
+test('a shared layer payload wins over start layers', async () => {
+  const manager = productionManager();
+  const coordinator = new LayerStateCoordinator(manager, shareSink(), {
+    storage: memoryStorage(),
+  });
+  const shared = createDefaultLayerState();
+  shared.enabledLayerIds = ['radio'];
+  await coordinator.start({
+    shareLayerState: shared,
+    allowLocalState: false,
+    startLayerIds: ['earthquakes'],
+  });
+  assert.equal(coordinator.source, 'share');
+  assert.deepEqual(coordinator.getDurableState().enabledLayerIds, ['radio']);
+  assert.equal(manager.isEnabled('earthquakes'), false);
   coordinator.destroy();
 });

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createIngestion } from './ingestion.js';
+import { bindRenderer } from '../../render/rendererOf.js';
+import { createFlightFeed, createIngestion } from './ingestion.js';
+import { flightQuery } from './queries.js';
 
 function setup(source) {
   const feed = {
@@ -24,7 +26,14 @@ function setup(source) {
     setSourceLabel: (label) => labels.push(label),
     applyPendingTrackingRestore: () => restores.push(true),
   });
-  return { feed, accepted, labels, restores, update: methods.update };
+  return {
+    feed,
+    accepted,
+    labels,
+    restores,
+    update: methods.update,
+    refill: methods.refill,
+  };
 }
 
 test('civil acquisition rejects late completion after cancellation without publishing records', async () => {
@@ -82,4 +91,94 @@ test('civil acquisition publishes source time and uses a replaced source on the 
   assert.equal(probe.feed._lastError, 'Source snapshot time unavailable');
   assert.deepEqual(probe.labels, ['First', 'Second']);
   assert.equal(probe.restores.length, 2);
+});
+
+test('the feed is asked for the flights around the camera port’s ground point', () => {
+  let pose = { lon: -97.04, lat: 32.9, height: 9000 };
+  const viewer = {};
+  const unbind = bindRenderer(viewer, { camera: { pose: () => pose } });
+  try {
+    assert.deepEqual(flightQuery(viewer), {
+      latitude: 32.9,
+      longitude: -97.04,
+    });
+    pose = { lon: NaN, lat: NaN, height: NaN };
+    assert.deepEqual(flightQuery(viewer), {}, 'no ground point: no area');
+    pose = { lon: -97.04, lat: NaN, height: 9000 };
+    assert.deepEqual(flightQuery(viewer), {}, 'half a ground point: none');
+  } finally {
+    unbind();
+  }
+});
+
+test('with no viewer or camera the query names no area', () => {
+  assert.deepEqual(flightQuery(null), {});
+  assert.deepEqual(flightQuery(undefined), {});
+  assert.deepEqual(flightQuery({}), {}, 'a viewer with no camera');
+  assert.deepEqual(
+    flightQuery({ isDestroyed: () => true, camera: {} }),
+    {},
+    'a destroyed viewer',
+  );
+});
+
+test('an older live poll that fails after a newer one applied leaves the feed healthy', async (t) => {
+  const pending = [];
+  const source = {
+    label: 'Fixture',
+    getSnapshot: () =>
+      new Promise((resolve, reject) => pending.push({ resolve, reject })),
+  };
+  const feed = createFlightFeed(source);
+  const accepted = [];
+  const { methods } = createIngestion({
+    feed,
+    getQuery: () => ({}),
+    applySnapshot: (snapshot) => {
+      accepted.push(snapshot);
+      return { count: 3, ids: new Set() };
+    },
+    setSourceLabel: () => {},
+    applyPendingTrackingRestore: () => {},
+  });
+  const warn = t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'log', () => {});
+  const older = methods.update(null);
+  const newer = methods.update(null);
+  pending[1].resolve({ records: [], observedAtMs: 2000, freshness: 'fresh' });
+  await newer;
+  const failure = Object.assign(new Error('upstream 503'), {
+    status: 503,
+    retryAfterMs: 60_000,
+  });
+  pending[0].reject(failure);
+  await older;
+  assert.equal(accepted.length, 1);
+  assert.equal(feed._count, 3);
+  assert.equal(feed._lastUpdate, 2000);
+  assert.equal(feed._backoff, false);
+  assert.equal(feed._retryAt, 0);
+  assert.equal(feed._lastError, null);
+  assert.equal(feed._lastStatus, 200);
+  assert.equal(warn.mock.callCount(), 0);
+  assert.equal(feed._activeUpdateControllers.size, 0);
+});
+
+test('a refill says whether a poll drew the layer, not just that none was made', async () => {
+  let fail = false;
+  const probe = setup({
+    getSnapshot: async () => {
+      if (fail) throw new Error('down');
+      return { records: [], observedAtMs: Date.now() };
+    },
+  });
+  assert.equal(await probe.refill(null), true);
+  fail = true;
+  assert.equal(await probe.refill(null), false, 'the poll failed');
+  // Backing off after the failure: no poll is made, and none drew the layer.
+  fail = false;
+  assert.ok(probe.feed._retryAt > Date.now());
+  const accepted = probe.accepted.length;
+  assert.equal(await probe.refill(null), false);
+  assert.equal(probe.accepted.length, accepted, 'nothing was polled');
 });
