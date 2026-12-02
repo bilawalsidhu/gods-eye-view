@@ -31,6 +31,7 @@ export class LocationNavigation {
     this._globeResetPromise = null;
     this._cancelGlobeReset = null;
     this._worldJumpActive = false;
+    this._worldJumpTransition = null;
     this.orbitController = new services.OrbitController(viewer);
     this._locationState = createStateChannel(
       () => this._locationLookup?.getState() || null,
@@ -171,21 +172,36 @@ export class LocationNavigation {
   }
 
   _flyWithTransition(cityChanged, flyAction) {
-    return this._runExplicitNavigation('location', () => {
-      if (!cityChanged) return flyAction({});
-      let completed = false;
+    // Take ownership before release cancels the previous flight. A landmark
+    // in the same city inherits the pause until its own flight ends.
+    const previous = this._worldJumpTransition;
+    const transition = {};
+    this._worldJumpTransition = transition;
+    let ran = false;
+    const result = this._runExplicitNavigation('location', () => {
+      ran = true;
+      if (!cityChanged && !this._worldJumpActive) return flyAction({});
       const finalize = () => {
-        if (completed || this._disposed) return;
-        completed = true;
+        if (this._disposed || this._worldJumpTransition !== transition) return;
+        this._worldJumpTransition = null;
         this._endWorldJumpTransition();
       };
       const result = flyAction({
         onStart: () => this._beginWorldJumpTransition(),
         onComplete: finalize,
+        onCancel: finalize,
       });
-      this._trafficTransitionTimer = window.setTimeout(finalize, 5200);
+      // Past the flight's end, in case it never reports one.
+      clearTimeout(this._trafficTransitionTimer);
+      this._trafficTransitionTimer = window.setTimeout(
+        finalize,
+        (result?.durationMs ?? 3000) + 2200,
+      );
       return result;
     });
+    // Navigation can be refused before release.
+    if (!ran) this._worldJumpTransition = previous;
+    return result;
   }
 
   _onCityPillClick(cityId) {
@@ -261,6 +277,7 @@ export class LocationNavigation {
     const isActive = this.orbitController.toggle(this._currentTarget, {
       radius: this._currentPoi?.alt || 500,
       pitch: this._currentPoi?.pitch || -30,
+      onCancel: () => this._locationControls?.showOrbit(false),
     });
 
     this._locationControls?.showOrbit(isActive);

@@ -23,6 +23,7 @@ import { createRecentImageryPanel } from '../ui/recentImagery.js';
 import { createDataLibrary } from '../library/controller.js';
 import { flyToLibraryExtent } from '../library/camera.js';
 import { openingPlaying } from './openingIntro.js';
+import { stopGlobeJump } from '../globeJump.js';
 import { createLibraryBrowser } from '../ui/libraryBrowser.js';
 import { useDataLibraryStore } from '../ui/stores/dataLibrary.js';
 import { localGeoJsonServices } from './localGeojsonServices.js';
@@ -95,6 +96,8 @@ export function createApplicationTools({
       paused: () => sceneDirector.running || openingPlaying(),
     }),
   );
+  // Stop the module-wide jump at teardown so the next application starts idle.
+  defer(stopGlobeJump);
   onSceneDirector?.(sceneDirector);
   // Stories: GEV scenes on this globe, from a Stories button. Its screens,
   // styles, story data and controller load on first use.
