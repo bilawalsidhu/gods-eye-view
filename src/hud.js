@@ -120,6 +120,7 @@ const REGION_LABELS = Object.freeze({
   'SOUTH AMERICA': msg('SOUTH AMERICA'),
   EUROPE: msg('EUROPE'),
   AFRICA: msg('AFRICA'),
+  'MIDDLE EAST': msg('MIDDLE EAST'),
   ASIA: msg('ASIA'),
   OCEANIA: msg('OCEANIA'),
   'NORTHERN OCEANIC GRID': msg('NORTHERN OCEANIC GRID'),
@@ -887,7 +888,8 @@ export class IntelHUD {
    * Return a coarse geographic region label based on lat/lon bounding boxes.
    * @param {number} lat - Latitude in decimal degrees.
    * @param {number} lon - Longitude in decimal degrees.
-   * @returns {string} Region name (e.g. `"EUROPE"`, `"NORTHERN OCEANIC GRID"`).
+   * @returns {string} Region name (e.g. `"EUROPE"`, `"MIDDLE EAST"`,
+   *   `"NORTHERN OCEANIC GRID"`).
    */
   _regionLabel(lat, lon) {
     if (lat > 72) return 'ARCTIC';
@@ -896,6 +898,16 @@ export class IntelHUD {
       return 'NORTH AMERICA';
     if (lat >= -60 && lat <= 15 && lon >= -90 && lon <= -30)
       return 'SOUTH AMERICA';
+    // East of 55°E only the Iranian side of the Gulf stays in the box, so
+    // Dubai keeps its existing ASIA label.
+    if (
+      lat >= 12 &&
+      lat <= 40 &&
+      lon >= 34 &&
+      lon <= 63 &&
+      (lon <= 55 || lat >= 27)
+    )
+      return 'MIDDLE EAST';
     if (lat >= 34 && lat <= 72 && lon >= -25 && lon <= 45) return 'EUROPE';
     if (lat >= -35 && lat <= 38 && lon >= -20 && lon <= 55) return 'AFRICA';
     if (lat >= 5 && lat <= 80 && lon >= 45 && lon <= 180) return 'ASIA';
