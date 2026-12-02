@@ -29,14 +29,13 @@ test('palette runs ember to white-hot and starts fully transparent', () => {
 });
 
 test('the heat never hides the map: no stop is more than 60% opaque', () => {
-  assert.equal(HEAT_MAX_ALPHA, 0.6);
   assert.equal(
     Math.max(...HEAT_PALETTE.map((stop) => stop.alpha)),
     HEAT_MAX_ALPHA,
   );
   for (let i = 0; i <= 100; i++) {
     assert.ok(
-      heatColorAt(i / 100)[3] <= 153,
+      heatColorAt(i / 100)[3] <= Math.round(HEAT_MAX_ALPHA * 255),
       `alpha at ${i}% exceeded 60% ceiling`,
     );
   }

@@ -5489,8 +5489,8 @@ nothing burns (`src/data/firmsHeatRaster.js`). It is one full-globe imagery
 tile on the active imagery host (`src/layers/firms/heatImagery.js`), rebuilt
 on each data refresh or filter change (the first far-band paint at once,
 later ones 150 ms after the last change). Heatmap and markers are both kept
-built at every zoom and cross-fade by camera height between 2,500 and
-5,000 km, every frame, so a fast zoom never shows a gap: the heatmap fades by
+built at every zoom and cross-fade by camera height between 3,600 and
+5,400 km, every frame, so a fast zoom never shows a gap: the heatmap fades by
 imagery `alpha` (a hidden Cesium imagery layer is unmapped from the globe
 tiles and re-mapped late when shown), the markers by sprite alpha, and the
 marker collection is hidden once the heatmap is whole. The 750–4,500 km
