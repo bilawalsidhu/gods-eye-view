@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  KartaViewSourceError,
-  createKartaViewSource,
-  createLimiter,
-} from './source.js';
+import { KartaViewSourceError, createKartaViewSource } from './source.js';
 import {
   MASK_ATTEMPTS,
   MASK_SLOW_MESSAGE,
@@ -14,6 +10,7 @@ import {
   PHOTO_API_RETRIES,
   PHOTO_API_FIRST_TIMEOUT_MS,
   PHOTO_API_TIMEOUT_MS,
+  resizedImageUrl,
   PAGE_TIMEOUT_MS,
   TILE_CONCURRENCY,
 } from './policy.js';
@@ -229,24 +226,6 @@ test('an abort stops a queued lookup without fetching, and wins over a retry wai
   for (const promise of slow) await assert.rejects(promise, /done/);
 });
 
-test('the limiter runs tasks in order and keeps going after a failure', async () => {
-  const limiter = createLimiter(1);
-  const order = [];
-  const failing = limiter.run(async () => {
-    order.push('a');
-    throw new Error('a failed');
-  });
-  const second = limiter.run(async () => {
-    order.push('b');
-    return 'b';
-  });
-  await assert.rejects(failing, /a failed/);
-  assert.equal(await second, 'b');
-  assert.deepEqual(order, ['a', 'b']);
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(limiter.pending, 0);
-});
-
 test('tiles, lookups and sequence pages queue separately, so a lookup never waits behind them', async () => {
   const running = { tile: 0, photo: 0, page: 0 };
   const peak = { tile: 0, photo: 0, page: 0 };
@@ -307,14 +286,20 @@ test('a lookup that times out is asked once more, then reported as no answer in 
   assert.equal(calls, 2);
 });
 
-test('an image probe reads only the status: an archived photo (409) is not showable', async () => {
+test('an image probe asks the proxy for a tiny copy: a file it cannot read (500) is not showable', async () => {
   const seen = [];
+  const asked = [];
+  const archived = resizedImageUrl(
+    'https://storage13.openstreetcam.org/archived.jpg',
+    [16, 16],
+  );
   const source = createKartaViewSource({
     fetchImpl: async (url, { signal }) => {
       seen.push(signal);
+      asked.push(url);
       return {
-        ok: !url.includes('archived'),
-        status: url.includes('archived') ? 409 : 200,
+        ok: url !== archived,
+        status: url === archived ? 500 : 200,
       };
     },
   });
@@ -327,6 +312,13 @@ test('an image probe reads only the status: an archived photo (409) is not showa
     false,
   );
   assert.equal(await source.probeImage(null), false);
+  // Never the storage host itself: it resolves to a private address.
+  assert.ok(
+    asked.every((url) =>
+      url.startsWith('https://cdn.kartaview.org/pr:sharp/rs:fit:16:16/'),
+    ),
+    asked.join(' '),
+  );
   assert.ok(
     seen.every((signal) => signal.aborted),
     'the body is dropped',
@@ -505,8 +497,6 @@ test('the nearest lookup asks for the few photos around the point at the search 
     zoomLevel: String(NEAREST_SEARCH_ZOOM),
     itemsPerPage: String(NEAREST_LIMIT),
   });
-  assert.equal(NEAREST_SEARCH_ZOOM, 18);
-  assert.equal(NEAREST_LIMIT, 10);
 });
 
 test('a chunked answer with no length is cut off once it grows past the cap', async () => {

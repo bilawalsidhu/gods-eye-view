@@ -378,6 +378,30 @@ test('a layer never has two loads out: the older is aborted before a newer start
   assert.equal(live(), 0);
 });
 
+test('a reload says when the snapshot it asked for is shown, or that it is not', async () => {
+  const h = harness();
+  h.follower.start();
+  assert.equal(await h.follower.reload(), false, 'live: nothing to reload');
+  h.clock.seek(WALL - 600_000);
+  await flush();
+  await h.answer();
+  let shown;
+  h.follower.reload().then((value) => (shown = value));
+  await flush();
+  assert.equal(shown, undefined, 'not before it is answered');
+  await h.answer(0, { reachMs: WALL - 590_000 });
+  assert.equal(shown, true);
+  const failed = h.follower.reload();
+  await flush();
+  await h.answer(0, false);
+  assert.equal(await failed, false, 'a failed load');
+  const dropped = h.follower.reload();
+  await flush();
+  h.clock.seek(WALL - 900_000);
+  assert.equal(await dropped, false, 'dropped for a newer one');
+  h.follower.stop();
+});
+
 test('a source that tells of a better answer has the paused time loaded again, not a playing one', async () => {
   const h = harness();
   h.follower.start();

@@ -9,15 +9,6 @@ import { formatQuantity } from '../../ui/unitLabels.js';
 import { AWARENESS_PAGE_SIZE, AWARENESS_PAGE_ROTATE_MS } from './policy.js';
 import { distanceParts } from '../../data/distanceFormat.js';
 
-/** Format a cohort total without presenting a retained cap as exact. */
-export function formatAwarenessCount(summary = {}) {
-  if (!Number.isFinite(summary.count)) return '?';
-  const count = summary.count.toLocaleString('en-US');
-  return summary.complete === false || summary.truncated === true
-    ? `At least ${count}`
-    : count;
-}
-
 /** The count as the panel shows it, in the UI language. */
 function presentAwarenessCount(summary = {}) {
   if (!Number.isFinite(summary.count)) return '?';
@@ -45,18 +36,36 @@ function presentAwarenessReason(summary = {}) {
 }
 
 /**
- * The Contacts panel as a view renders it. The layer presents a plain view
- * object (`standby`, `results` or `empty`) and publishes it to subscribers;
- * Core's AwarenessPanel component renders it and calls the layer's
- * navigation methods. Text arrives in the UI language.
+ * Whether an evaluation actually has a contact to point an arrow at.
+ *
+ * A cohort reports `count: null` when its feed is unavailable or stale, and `0`
+ * when the feed is healthy but empty. Only a positive count puts a marker on
+ * the compass rim, so anything else means there is nothing to animate.
+ * @param {?{cohorts?: Array<{summary?: {count: ?number}}>}} results
+ * @returns {boolean}
+ */
+
+export function awarenessResultsAreLive(results) {
+  const cohorts = Array.isArray(results?.cohorts) ? results.cohorts : [];
+  return cohorts.some((cohort) => Number(cohort?.summary?.count) > 0);
+}
+
+/**
+ * The Contacts panel's view. The layer presents a plain view object
+ * (`standby`, `results` or `empty`) and publishes it to subscribers; no
+ * application panel subscribes. Text arrives in the UI language.
  */
 export function createPanel({ state: layerState, parts }) {
   /** Publish a fresh view unless it is the one already shown. */
   function publish(view) {
+    layerState.panelView = view;
+    if (!layerState.panelListeners.size) {
+      layerState.panelSignature = null;
+      return;
+    }
     const signature = JSON.stringify(view);
     if (layerState.panelSignature === signature) return;
     layerState.panelSignature = signature;
-    layerState.panelView = view;
     for (const listener of [...layerState.panelListeners]) listener(view);
   }
 
@@ -226,6 +235,7 @@ export function createPanel({ state: layerState, parts }) {
       subject: `${subject.label} · ${windowLabel}`,
       subjectIdentity: { layerId: subject.layerId, id: subject.id },
       subjectLabel: subject.label,
+      subjectOrigin: subject.origin,
       subjectNames: presentNames(subject.memberNames),
       photo: presentPhoto(subject),
       navigation: presentNavigation(),
@@ -272,29 +282,13 @@ export function createPanel({ state: layerState, parts }) {
     layerState.pageTimer = null;
   }
 
-  /**
-   * Whether an evaluation actually has a contact to point an arrow at.
-   *
-   * A cohort reports `count: null` when its feed is unavailable or stale, and `0`
-   * when the feed is healthy but empty. Only a positive count puts a marker on
-   * the compass rim, so anything else means there is nothing to animate.
-   * @param {?{cohorts?: Array<{summary?: {count: ?number}}>}} results
-   * @returns {boolean}
-   */
-
-  function awarenessResultsAreLive(results) {
-    const cohorts = Array.isArray(results?.cohorts) ? results.cohorts : [];
-    return cohorts.some((cohort) => Number(cohort?.summary?.count) > 0);
-  }
   return {
     subscribePanel,
     ensurePanel,
     hidePanel,
     clearPanel,
     renderResults,
-    rotateAwarenessPages,
     startAwarenessPageRotation,
     stopAwarenessPageRotation,
-    awarenessResultsAreLive,
   };
 }

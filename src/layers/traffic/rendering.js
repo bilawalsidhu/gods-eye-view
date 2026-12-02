@@ -17,12 +17,7 @@ import {
 import { distance } from '../../geo/vector.js';
 import { findCamera } from '../../render/rendererOf.js';
 
-export function createRendering({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+export function createRendering({ state: layerState, parts }) {
   /**
    * At high altitude only major roads render — shared by the render pass and
    * the late-flow heat-line rebuild so lines never mark roads without dots.

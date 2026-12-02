@@ -20,17 +20,9 @@ import {
   resolveLocale,
   writeStoredLocale,
 } from './locale.js';
+import { memoryStorage } from '../testSupport/memoryStorage.mjs';
 
 afterEach(() => setLocale('en'));
-
-function memoryStorage(initial = {}) {
-  const data = new Map(Object.entries(initial));
-  return {
-    getItem: (key) => (data.has(key) ? data.get(key) : null),
-    setItem: (key, value) => data.set(key, String(value)),
-    data,
-  };
-}
 
 test('normalizeLocale folds regional variants and rejects unshipped tags', () => {
   assert.equal(normalizeLocale('ru-RU'), 'ru');
@@ -348,7 +340,7 @@ test('persistLocale stores the choice, keeps the hash, strips ?lang', () => {
     replaceState: (_s, _t, url) => calls.push(['replace', url]),
   };
   assert.equal(persistLocale('ru', { location, history, storage }), 'ru');
-  assert.equal(storage.data.get(LOCALE_STORAGE_KEY), 'ru');
+  assert.equal(storage.values.get(LOCALE_STORAGE_KEY), 'ru');
   assert.deepEqual(calls, [['replace', 'https://gev.local/?x=1#scene=a']]);
   // An address without ?lang is left as it is.
   calls.length = 0;

@@ -1,4 +1,5 @@
 import { isFollowing } from '../../data/followed.js';
+import { createUnavailableRetry } from '../../data/unavailableRetry.js';
 import { isUnavailableCapability } from '../../sources/capability.js';
 import {
   cameraOf,
@@ -15,7 +16,6 @@ import {
 import {
   snapAlprBox,
   boxContains,
-  alprRetryDelayMs,
   validateAlprSnapshot,
   alprCredit,
 } from './model.js';
@@ -107,24 +107,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
     governorRequestRender('alpr-status');
   }
 
-  function scheduleUnavailableRetry() {
-    if (!state.enabled) return;
-    clearTimeout(state.retryTimer);
-    state.retryDelayMs = alprRetryDelayMs(state.retryDelayMs);
-    state.retryAt = Date.now() + state.retryDelayMs;
-    state.retryTimer = setTimeout(() => {
-      state.retryTimer = null;
-      state.retryAt = 0;
-      if (state.enabled && !state.loading) loadCameras();
-    }, state.retryDelayMs);
-  }
-
-  function clearUnavailableRetry({ resetBackoff = true } = {}) {
-    clearTimeout(state.retryTimer);
-    state.retryTimer = null;
-    state.retryAt = 0;
-    if (resetBackoff) state.retryDelayMs = 0;
-  }
+  const retry = createUnavailableRetry(state, () => loadCameras());
 
   /** Whether accepted records already answer `box` without a request. */
   function canReuse(box) {
@@ -144,7 +127,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
 
   function scheduleLoad() {
     if (!state.enabled) return;
-    clearUnavailableRetry({ resetBackoff: false });
+    retry.clear({ resetBackoff: false });
     clearTimeout(state.debounceTimer);
     // A view the accepted tiles already cover is a local filter: show it now.
     // Only a view that needs a request waits out the debounce.
@@ -164,7 +147,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
     if (!state.enabled || !state.viewer) return;
     clearTimeout(state.debounceTimer);
     state.debounceTimer = null;
-    clearUnavailableRetry({ resetBackoff: false });
+    retry.clear({ resetBackoff: false });
     const box = viewportBox(state.viewer);
     if (!box) {
       state.abort?.abort();
@@ -172,7 +155,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
       state.pendingQueryBox = null;
       state.loading = false;
       state.retrying = false;
-      clearUnavailableRetry();
+      retry.clear();
       renderRecords();
       setAlprStatus('zoom-in');
       return;
@@ -227,7 +210,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
         state.noCoverage = false;
         state.lastQueryBox = null;
         state.lastQueryZoom = null;
-        clearUnavailableRetry();
+        retry.clear();
         renderRecords();
         setAlprStatus('zoom-in');
         return;
@@ -258,7 +241,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
       state.lastQueryZoom = Number.isInteger(snapshot.zoom)
         ? snapshot.zoom
         : null;
-      clearUnavailableRetry();
+      retry.clear();
       // Stale and saturated are independent facts; a cached response that also
       // hit the cap must still warn about coverage, not just about freshness.
       renderRecords();
@@ -276,7 +259,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
         'unavailable',
         error?.message || msg('Camera source temporarily unavailable'),
       );
-      if (!isUnavailableCapability(error)) scheduleUnavailableRetry();
+      if (!isUnavailableCapability(error)) retry.schedule();
     } finally {
       if (state.abort === requestAbort) {
         state.abort = null;
@@ -295,7 +278,6 @@ export function createAlprCamerasLayer({ source, services } = {}) {
     // English in layer state; the layer row translates it.
     source: source.label || msg('Mapped camera locations'),
     updateInterval: 0,
-    statsRefreshInterval: 1000,
     init(viewer) {
       if (state.viewer) throw new Error('ALPR layer is already initialized');
       state.viewer = viewer;
@@ -327,7 +309,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
       state.creditOff?.();
       state.creditOff = null;
       unregisterPickOwner(LAYER_ID);
-      clearUnavailableRetry();
+      retry.clear();
       clearTimeout(state.debounceTimer);
       state.abort?.abort();
       state.abort = null;
@@ -485,8 +467,6 @@ export function createAlprCamerasLayer({ source, services } = {}) {
 export {
   snapAlprBox,
   boxContains,
-  destinationPointDeg,
-  alprRetryDelayMs,
   isAlprSurveillanceType,
   normalizeAlprNode,
   buildOverpassQuery,

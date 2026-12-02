@@ -13,15 +13,7 @@ const LAUNCH_MS = Date.UTC(2026, 9, 20, 12);
 
 function scene(t) {
   t.after(() => worldClock.goLive());
-  const state = createState({
-    services: {
-      overlays: {
-        setOverlayEntries: noop,
-        setOverlaySourceVisible: noop,
-        clearOverlaySource: noop,
-      },
-    },
-  });
+  const state = createState();
   const launch = {
     id: 'ceres-1',
     name: 'Ceres-1',

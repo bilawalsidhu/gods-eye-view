@@ -1,12 +1,13 @@
 import { parseCoordinateQuery } from './coordinateParser.js';
+import { wrapLongitude } from '../geo/vector.js';
 
 /** Half-width of the box a bare coordinate is framed with, in degrees. */
 const COORDINATE_HALF_SPAN_DEG = 0.015;
 
 /** Keep a generated box inside the poles and inside the dateline. */
-function boundedBox(lat, lon, halfSpan) {
+export function boundedBox(lat, lon, halfSpan) {
   const wrap = (value) => {
-    const wrapped = ((((value + 180) % 360) + 360) % 360) - 180;
+    const wrapped = wrapLongitude(value);
     return wrapped === -180 ? 180 : wrapped;
   };
   return {

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  CLASS_MODELS,
   DEFAULT_AID_MODEL,
   FLEET_MODEL_BASE,
   aidToNavigationModel,
@@ -15,7 +16,6 @@ import {
   hullBeam,
   hullLength,
   loadFleetModelSet,
-  namedFleetModels,
   placeScale,
   resetFleetModelSet,
   resolveAircraft,
@@ -24,6 +24,7 @@ import {
   transitModelSpec,
   vesselModelSpec,
 } from './fleetModels.js';
+import { nonVesselKind } from './vesselTypes.js';
 import { FLEET_TRAIL_ANCHORS } from './fleetTrailAnchors.js';
 import { TRANSIT_MODES } from './transitFeeds.js';
 import {
@@ -220,6 +221,34 @@ test('scale: aircraft by the type length, vessels by length and beam', () => {
   assert.deepEqual(placeScale(ship, null), [1, 1, 1]);
 });
 
+/**
+ * Every model the type map names, defaults and fallbacks included.
+ * @param {object} types Parsed `types.json`.
+ * @returns {Set<string>}
+ */
+function namedFleetModels(types) {
+  const pairs = (map) => Object.values(map).map(([model]) => model);
+  const transit = types.transit;
+  return new Set([
+    ...pairs(types.aircraft),
+    ...pairs(types.helicopters),
+    ...pairs(types.categories),
+    ...Object.values(types.aircraft_callsign ?? {}).flatMap((rules) =>
+      rules.map((rule) => rule.model),
+    ),
+    ...types.vessels.flatMap((group) => group.rules.map((rule) => rule.model)),
+    types.default_aircraft[0],
+    types.default_vessel,
+    ...pairs(transit.modes),
+    ...pairs(transit.route_types),
+    ...Object.values(transit.rail).flatMap(pairs),
+    transit.default[0],
+    ...Object.keys(transit.elevation),
+    ...Object.values(CLASS_MODELS),
+    DEFAULT_AID_MODEL,
+  ]);
+}
+
 test('every model the type map names is in the catalog, and its file is a GLB on disk', () => {
   for (const name of namedFleetModels(types))
     assert.ok(
@@ -398,7 +427,6 @@ test('aids to navigation are the buoy of the mark their type names', () => {
     ['Isolated danger', 'buoy_isolated_danger'],
     ['Beacon, Special Mark', 'buoy_special'],
     ['Special Mark', 'buoy_special'],
-    ['Light Vessel / LANBY / Rigs', 'buoy_special'],
     ['RACON', 'buoy_special'],
     ['Light, with Sectors', 'buoy_special'],
     ['Reference point', 'buoy_special'],
@@ -442,6 +470,63 @@ test('aids to navigation are the buoy of the mark their type names', () => {
     const spec = vesselModelSpec(set, vessel);
     assert.notEqual(spec.category, 'buoys', vessel.type);
     assert.equal(spec.fixed, undefined, vessel.type);
+  }
+});
+
+test('a platform no aid report names has no model: it keeps its mark', () => {
+  for (const vessel of [
+    { type: 'Offshore Platform' },
+    { type: 'Drilling Rig' },
+    { type: 'Drilling Jack Up' },
+    { type: '', destination: 'STEADY OBJECT' },
+  ]) {
+    assert.equal(nonVesselKind(vessel), 'platform', JSON.stringify(vessel));
+    assert.equal(vesselModelSpec(set, vessel), null, JSON.stringify(vessel));
+  }
+  assert.equal(catalog.offshore_platform, undefined);
+});
+
+test('an aid-kind platform, lightship or LANBY gets the special-mark buoy', () => {
+  // Aid types 3 and 31 also mark wind-farm turbines: the buoy, as any aid.
+  for (const vessel of [
+    { type: 'Fixed structure off shore', mmsi: '993672001' },
+    { type: 'Light Vessel / LANBY / Rigs', mmsi: '993672001' },
+    { type: 'Fixed structure off shore' },
+  ]) {
+    assert.equal(nonVesselKind(vessel), 'platform', JSON.stringify(vessel));
+    const spec = vesselModelSpec(set, vessel);
+    assert.equal(spec?.model, 'buoy_special', JSON.stringify(vessel));
+    assert.equal(spec.fixed, true);
+  }
+  assert.equal(
+    vesselModelSpec(set, {
+      type: 'Fixed structure off shore',
+      mmsi: '993672001',
+      virtual: true,
+    }),
+    null,
+  );
+  for (const type of ['Lightship', 'Light Vessel', 'LANBY'])
+    for (const mmsi of ['', '993672001']) {
+      const vessel = { type, mmsi };
+      assert.equal(nonVesselKind(vessel), 'aid', JSON.stringify(vessel));
+      const spec = vesselModelSpec(set, vessel);
+      assert.equal(spec?.model, 'buoy_special', JSON.stringify(vessel));
+      assert.equal(spec.fixed, true);
+    }
+  // A vessel that tends one or a jack-up barge keeps its hull.
+  for (const type of ['Lightship Tender', 'Jack Up Barge']) {
+    assert.equal(nonVesselKind({ type }), null, type);
+    assert.equal(vesselModelSpec(set, { type }).fixed, undefined, type);
+  }
+});
+
+test('a beacon gets the red can', () => {
+  for (const mmsi of ['970123456', '972123456', '974123456']) {
+    const spec = vesselModelSpec(set, { type: '', mmsi });
+    assert.equal(spec?.key.split('@')[0], 'can_red', mmsi);
+    assert.equal(spec.model, 'can_red');
+    assert.equal(spec.fixed, true);
   }
 });
 
