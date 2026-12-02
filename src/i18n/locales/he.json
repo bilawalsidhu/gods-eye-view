@@ -4835,5 +4835,7 @@
   "{n} more in range, farther out": "עוד {n} בטווח, רחוקים יותר",
   "Show {layer} rows": "הצגת השורות של {layer}",
   "Hide {layer} rows": "הסתרת השורות של {layer}",
-  "Near {item}": "ליד {item}"
+  "Near {item}": "ליד {item}",
+  "All airlines and types": "כל חברות התעופה והדגמים",
+  "Only {codes}": "רק {codes}"
 }

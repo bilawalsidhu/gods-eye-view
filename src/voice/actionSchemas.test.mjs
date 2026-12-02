@@ -79,7 +79,20 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // list, and off turns it off.
     // Camera settings has its own panel target for the selected camera.
     // Name the Space Missions layer and its list in the panel instructions.
-    '9fc06f16336ddcbc04f43f11d569e235a0ed49baac8210c1b12ae0c5fca87c4f',
+    // control_time (the world timeline) and filter_flights (the Flights
+    // layer's categories, airlines and types) add two tools.
+    // move_camera says a globe rotation from close in zooms out first.
+    // control_cockpit can name the aircraft to ride; annotate_map flyTo and
+    // resolve_area radiusM describe what they do.
+    // analyst_query and control_cockpit add enableLayers (turn the layers
+    // that are off on, in the same call); analyst_query reports layersOff,
+    // and control_time and filter_flights describe their results.
+    // control_cctv, track_entity (fires), frame_overhead and set_panel_open
+    // (radio/cctv) say they turn their layer on; control_cockpit and
+    // resolve_area's AREA_TIMEOUT describe what they do.
+    // control_cockpit's aircraft says analyst_query can find one to name,
+    // and that in Cockpit it switches the ride.
+    '7672f137458ee060b6f681bafa8c9a8c276e52f00ff905072c930e446c1b508f',
   );
 });
 
@@ -178,6 +191,8 @@ test('all legacy action arguments are byte-identical after removing the delibera
         'osm_query',
         'show_street_level',
         'open_stories',
+        'control_time',
+        'filter_flights',
       ].includes(tool.name),
   );
   // Layer enums are generated from the voice layer manifest and pinned by
@@ -185,6 +200,11 @@ test('all legacy action arguments are byte-identical after removing the delibera
   const property = (name) =>
     legacy.find((tool) => tool.name === name).parameters.properties;
   delete property('control_cockpit').voicePanel;
+  // Cockpit entry can name the aircraft to ride.
+  delete property('control_cockpit').aircraft;
+  // Cockpit entry and analyst queries can turn their layers that are off on.
+  delete property('control_cockpit').enableLayers;
+  delete property('analyst_query').enableLayers;
   delete property('set_layer_visibility').layerId.enum;
   delete property('show_data_layers_menu').layerId.enum;
   delete property('get_entity_context').layerId.enum;
@@ -293,7 +313,7 @@ test('all legacy action arguments are byte-identical after removing the delibera
   // Derived by applying the same removals to the 4b56d0e9 actionSchemas.
   assert.equal(
     createHash('sha256').update(JSON.stringify(legacy)).digest('hex'),
-    '01f14fdb1523eebfcbff8b115e48e6ab99e36fa06f55a3bb13c65e198f79d758',
+    '9d91bffa0fc2b03bb6a6de276e0c08efba3d6836c5c2111207d5b4c6b06ceae2',
   );
 });
 
@@ -354,16 +374,19 @@ test('the benchmark still rejects an empty track_entity although the model-facin
   );
 });
 
-test('globe reset guidance requires a separate explicit command after refusal', () => {
+test('globe rotation guidance describes rotate_globe, the reset and the refusal', () => {
   const paragraph = realtimeInstructions()
     .split('\n')
     .find((line) => line.includes('globe-view-required'));
   assert.ok(paragraph);
-  assert.match(paragraph, /calls only move_camera motion rotate_globe/);
-  assert.match(paragraph, /explicit user Reset\/Show Globe View/);
-  assert.match(paragraph, /never from your own plan/);
-  assert.match(paragraph, /bare yes\/ok/);
-  assert.match(paragraph, /Do not ask a question/);
+  assert.match(paragraph, /move_camera motion rotate_globe spins Earth/);
+  assert.match(paragraph, /zooms out to the whole globe itself, then rotates/);
+  assert.match(
+    paragraph,
+    /waits for the reset and is not run if the reset fails/,
+  );
+  assert.match(paragraph, /globe-view-required: rotation is not available/);
+  assert.doesNotMatch(paragraph, /\b(never|always|only|must|do not)\b/i);
 });
 
 test('direct voice timeout schema accepts None and exact integers, rejects malformed duration', () => {

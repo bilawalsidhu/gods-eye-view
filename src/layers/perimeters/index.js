@@ -25,6 +25,7 @@ import {
 } from './inciweb.js';
 import { msg, onLocaleChange, t } from '../../i18n/index.js';
 import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
+import { knownAt } from './records.js';
 export {
   normalizeFirePerimeterSnapshot,
   perimeterAnchorDegrees,
@@ -679,9 +680,8 @@ export function createFirePerimetersLayer({
         if (result.length >= limit) break;
         const { anchor, analystPoint, id, ...facts } = fire;
         // A time after the moment shown is unknown in this snapshot.
-        if (_at !== null)
-          for (const key of ['discoveredTime', 'updatedTime', 'lastGrowthTime'])
-            if (facts[key] > _at) facts[key] = null;
+        for (const key of ['discoveredTime', 'updatedTime', 'lastGrowthTime'])
+          if (key in facts) facts[key] = knownAt(facts[key], _at);
         result.push({
           id,
           ...facts,

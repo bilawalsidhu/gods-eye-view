@@ -4726,5 +4726,7 @@
   "{n} more in range, farther out": "{n} weitere im Bereich, weiter entfernt",
   "Show {layer} rows": "Zeilen von {layer} zeigen",
   "Hide {layer} rows": "Zeilen von {layer} ausblenden",
-  "Near {item}": "In der Nähe von {item}"
+  "Near {item}": "In der Nähe von {item}",
+  "All airlines and types": "Alle Airlines und Typen",
+  "Only {codes}": "Nur {codes}"
 }

@@ -22,11 +22,13 @@ const css = readStylesheet(new URL('../style.css', import.meta.url));
 
 function realtimeTools() { return GEV_REALTIME_TOOLS; }
 
-test('Realtime schema exposes the authoritative 36-tool inventory', () => {
+test('Realtime schema exposes the authoritative 38-tool inventory', () => {
   const tools = realtimeTools();
-  assert.equal(tools.length, 36);
+  assert.equal(tools.length, 38);
   const names = tools.map((tool) => tool.name);
-  assert.equal(new Set(names).size, 36, 'tool names are unique');
+  assert.equal(new Set(names).size, 38, 'tool names are unique');
+  assert.ok(names.includes('control_time'));
+  assert.ok(names.includes('filter_flights'));
   assert.ok(names.includes('resolve_area'));
   assert.ok(names.includes('find_imagery'));
   assert.ok(names.includes('osm_query'));
@@ -91,13 +93,13 @@ test('Context opens the current view while Contacts requests show Nearby', () =>
   );
   assert.match(
     text,
-    /opening Context or selecting\/viewing an aircraft never enters them/,
+    /Opening Context or selecting\/viewing an aircraft enters neither Space Missions nor Cockpit/,
   );
   assert.match(
     text,
-    /"Open Contacts"\/"show nearby" must call set_context_mode\{mode:"nearby"\}/,
+    /"Open Contacts"\/"show nearby" is set_context_mode\{mode:"nearby"\}/,
   );
-  assert.match(text, /clear the selected card and show Nearby/);
+  assert.match(text, /it clears the selected card and shows Nearby/);
   assert.doesNotMatch(
     realtimeInstructions(),
     /set_context_mode\{mode:"contacts"\}|set_context_mode contacts/,
@@ -118,13 +120,14 @@ test('nearest-aircraft selection stays out of Contacts and Cockpit', () => {
   assert.match(text, /healthy fallback feed is valid data/i);
   assert.match(text, /Do not also call fly_to_location, set_layer_visibility, analyst_query, track_entity/);
   const routing = realtimeInstructions().split('\n').find(line => line.includes('"Open Context" calls set_panel_open'));
-  assert.match(routing, /Space Missions and Cockpit need explicit naming/);
+  assert.match(routing, /enters neither Space Missions nor Cockpit/);
+  assert.match(routing, /refused until control_cockpit exit/);
   assert.match(text, /set_context_mode, or control_cockpit/);
 
   const byName = new Map(realtimeTools().map((tool) => [tool.name, tool]));
   assert.match(byName.get('set_context_mode').description, /Explicit Space Missions/);
-  assert.match(routing, /selecting\/viewing an aircraft never enters them/);
-  assert.match(byName.get('control_cockpit').description, /Explicit Cockpit requests only/);
+  assert.match(routing, /selecting\/viewing an aircraft enters neither/);
+  assert.match(byName.get('control_cockpit').description, /^Cockpit: enter on aircraft/);
   assert.equal(
     byName.get('fly_to_location').parameters.properties.waitForArrival.type,
     'boolean',
@@ -228,6 +231,9 @@ test('no unchanged Realtime tool definition drifts silently', () => {
     // The CCTV panel is retired: next/prev walk Context's Nearby cameras
     // and focus is the card's Fly to.
     'control_cctv',
+    // The world timeline and the Flights filter: new tools.
+    'control_time',
+    'filter_flights',
   ]);
   const unchanged = realtimeTools()
     .filter((tool) => !TOUCHED.has(tool.name))
@@ -252,7 +258,7 @@ test('no unchanged Realtime tool definition drifts silently', () => {
   ]);
   assert.equal(
     camera.description,
-    'Direct the camera like a drone operator: orbit the current view target, pan, tilt, or rotate — one bounded nudge (mode=once) or continuous motion until stopped (mode=continuous). Continuous motion also stops on any manual camera input or when a navigation tool runs. Say the RESULTING state when confirming ("Orbiting slowly"). Globe rotation (rotate_globe) spins Earth right continuously by default; explicit direction, mode and speed take precedence. It checks fit and may refuse.',
+    'Direct the camera like a drone operator: orbit the current view target, pan, tilt, or rotate — one bounded nudge (mode=once) or continuous motion until stopped (mode=continuous). Continuous motion also stops on any manual camera input or when a navigation tool runs. Say the RESULTING state when confirming ("Orbiting slowly"). Globe rotation (rotate_globe) spins Earth right continuously by default; explicit direction, mode and speed take precedence. From close in it zooms out first.',
   );
   // Tilt to an angle adds an absolute pitchDeg with its -45° default, and
   // names tilt steps among the direction's uses; check them, then restore
@@ -288,13 +294,21 @@ test('no unchanged Realtime tool definition drifts silently', () => {
     'noir',
   ]);
   visualStyle.enum = [...visualStyle.enum, 'snow'];
+  // frame_overhead says it turns the framed layer on; check that sentence,
+  // then restore the legacy description for the pin.
+  const frame = unchanged.find((tool) => tool.name === 'frame_overhead');
+  assert.match(frame.description, / Turns the framed layer on if off\.$/);
+  frame.description = frame.description.replace(
+    ' Turns the framed layer on if off.',
+    '',
+  );
   assert.equal(unchanged.length, 13);
   const digest = createHash('sha256')
     .update(JSON.stringify(unchanged))
     .digest('hex')
     .slice(0, 16);
   // Analyst additions and ISS wording correction are explicitly excluded above; all other tool definitions retain their pin.
-  assert.equal(digest, '7f8ce496e25351ae', 'an unchanged Realtime tool definition drifted');
+  assert.equal(digest, '7f38a59a6a0ba4d0', 'an unchanged Realtime tool definition drifted');
 });
 
 test('Radio volume and mission speed share the Sharpen slider visual language', () => {
@@ -411,9 +425,9 @@ test('Radio disclosure is explicit, starts closed while off, and preserves playb
   assert.doesNotMatch(renderMethod, /_syncContextRadioLauncherState/);
 });
 
-test('successful explicit user playback hands the speaker from voice to Radio', () => {
+test('successful explicit user playback is heard beside open voice', () => {
   assert.match(radioBindings, /togglePlayback\(\{ origin: 'user' \}\)/);
   assert.match(radioBindings, /cycleStation\(direction, \{[\s\S]*?origin: 'user'/);
   assert.match(radioBindings, /commitTuningStation\(station\.id, \{ origin: 'user' \}\)/);
-  assert.match(realtime, /event\.origin === 'user' &&\s*event\.action === 'play' &&\s*this\.isActive\(\)[\s\S]*?this\.stop\(\{ preserveRadioPlayback: true \}\)/);
+  assert.match(realtime, /event\.origin === 'user' &&\s*event\.action === 'play' &&\s*this\.isActive\(\)[\s\S]*?this\.releaseRadioForVoice\(\)/);
 });

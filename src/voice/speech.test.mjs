@@ -279,7 +279,7 @@ test('frame_overhead keeps the essential scope audible and lists referents', () 
     layerId: 'satellites',
     error: 'The satellites layer is not enabled',
   });
-  assert.equal(off.say, 'The satellites layer is off. Turn it on?');
+  assert.equal(off.say, 'The satellites layer is off.');
   const empty = envelope('frame_overhead', {
     ok: false,
     layerId: 'flights',
@@ -410,6 +410,46 @@ test('annotation speech names only what failed and never announces drawing', () 
   });
   assert.equal(pending.say, null);
   assert.deepEqual(pending.display.notes, ['Tracing outlines']);
+});
+
+test('annotation speech names far matches and an unmeasured line', () => {
+  const far = envelope('annotate_map', {
+    ok: false,
+    failedLabels: ['the Capitol'],
+    farMatches: [
+      {
+        target: 'the Capitol',
+        name: 'United States Capitol, Washington, DC',
+        distanceKm: 2101,
+      },
+    ],
+    items: [{ ok: false }],
+  });
+  assert.equal(
+    far.say,
+    "Couldn't place the Capitol. None near the view; found far away: United States Capitol, Washington, DC — 2,101 km away.",
+  );
+  const unmeasured = envelope('annotate_map', {
+    ok: false,
+    failedLabels: ['Nowhere'],
+    measured: false,
+    items: [{ ok: false }],
+  });
+  assert.equal(unmeasured.say, "Couldn't place Nowhere. Nothing was measured.");
+});
+
+test('analyst speech counts matches outside an empty view', () => {
+  const result = envelope('analyst_query', {
+    ok: true,
+    action: 'analyst_query',
+    count: 0,
+    complete: true,
+    scopeLabel: 'in view',
+    layers: ['ais-live-vessels'],
+    items: [],
+    outsideView: { count: 2, nearest: [] },
+  });
+  assert.match(result.say, / 2 outside the view\.$/);
 });
 
 test('analyst speech preserves exact counts, lower bounds and partial status', () => {

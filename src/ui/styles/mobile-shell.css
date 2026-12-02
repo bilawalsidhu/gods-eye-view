@@ -507,12 +507,20 @@ body.mobile-shell
   > .entity-hero
   :is(
     .preview-hud,
-    .satellite-ground__label,
     .flight-cockpit__label,
     .flight-cockpit__tape,
     .close-up-map__label,
     .close-up-map__icon
   ) {
+  display: none;
+}
+
+/* With no imagery, the label is all the ground view shows. */
+body.mobile-shell
+  #entity-card
+  > .entity-hero
+  .satellite-ground:not(.satellite-ground--no-imagery)
+  > .satellite-ground__label {
   display: none;
 }
 

@@ -1008,14 +1008,25 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // Canonical serialization pins every tool name, description, property and
   // ordering while allowing source formatting. Derived from the unchanged
   // release schema before formatting (the previous source-byte pin passed).
-  // show_street_level (street-level photos) is a later, separate tool.
+  // show_street_level (street-level photos) is a later, separate tool, and
+  // so are control_time (the world timeline) and filter_flights (the Flights
+  // layer's categories, airlines and types).
   // Pin the complete production schema before projecting the first-run contract.
+  // control_time and filter_flights add two tools, and move_camera says a
+  // globe rotation from close in zooms out first. control_cockpit can name the
+  // aircraft to ride and reports candidates; annotate_map flyTo and
+  // resolve_area radiusM describe what they do. analyst_query and
+  // control_cockpit add enableLayers, and control_time and filter_flights
+  // describe their results. Action tools say they turn their layer on, and
+  // control_cockpit and resolve_area's AREA_TIMEOUT describe what they do.
+  // control_cockpit's aircraft says analyst_query can find one to name,
+  // and that in Cockpit it switches the ride.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'd93c79e39e265395d0c4cb78a120c90850db208360df1e3af90ccbef781486c4',
+    '51161f914c6873a9253ff708a0bd382379e831c80ed41e9cbd0afe07cc426c95',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1027,6 +1038,8 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
         'osm_query',
         'show_street_level',
         'open_stories',
+        'control_time',
+        'filter_flights',
       ].includes(tool.name),
   );
   const hudLayout = legacyTools.find((tool) => tool.name === 'set_hud')
@@ -1060,8 +1073,17 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   visualStyle.enum = [...visualStyle.enum, 'snow'];
   // Tilt to an angle adds pitchDeg and rewords direction; restore
   // the legacy camera fields to keep the pin.
-  const camera = legacyTools.find((tool) => tool.name === 'move_camera')
-    .parameters.properties;
+  const cameraTool = legacyTools.find((tool) => tool.name === 'move_camera');
+  // A globe rotation from close in zooms out first instead of refusing;
+  // restore the legacy sentence.
+  assert.ok(
+    cameraTool.description.endsWith(' From close in it zooms out first.'),
+  );
+  cameraTool.description = cameraTool.description.replace(
+    ' From close in it zooms out first.',
+    ' It checks fit and may refuse.',
+  );
+  const camera = cameraTool.parameters.properties;
   assert.equal(camera.pitchDeg.type, 'number');
   delete camera.pitchDeg;
   camera.direction.description =
@@ -1095,6 +1117,14 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
     'Use off to exit context mode.';
   legacyTools.find((tool) => tool.name === 'control_cctv').description =
     'CCTV camera operations: enable/disable the layer, select a camera by name, next/prev/nearest/focus, toggle coverage wedges / projection overlay / auto-hop, "viewshed" for color-coded per-camera coverage volumes, and "adjust" for the on-camera calibration gizmo.';
+  // Cockpit entry can name the aircraft to ride, a later argument.
+  delete legacyTools.find((tool) => tool.name === 'control_cockpit').parameters
+    .properties.aircraft;
+  // Cockpit entry and analyst queries can turn their layers that are off on,
+  // a later argument.
+  for (const name of ['control_cockpit', 'analyst_query'])
+    delete legacyTools.find((tool) => tool.name === name).parameters.properties
+      .enableLayers;
   const block = JSON.stringify(legacyTools);
   // Re-derived for the voice layer manifest (generated layer enums, alias and
   // field hints), point-and-ask's pointer/referent arguments and the prompt
@@ -1116,10 +1146,19 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // adds the analyst area scopes and the osm-places layer.
   // control_cockpit states the own-layer entry rule (Contacts not required).
   // Fire Perimeters queries add lastGrowthTime.
-  assert.equal(block.length, 31475, 'serialized tool schema length drifted');
+  // control_cockpit says entry can name the aircraft and reports candidates;
+  // annotate_map flyTo says it accepts far places.
+  // analyst_query names layersOff where it said off layers are turned on;
+  // control_cockpit says an entry whose targetLayer is off fails with layerOff.
+  // track_entity (fires) and frame_overhead say they turn their layer on;
+  // control_cockpit's entry/exit and resolve_area's AREA_TIMEOUT describe
+  // what they do. track_entity says a named layer that is off is turned on.
+  // control_radio says what each action does (which ones make sound).
+  // fly_to_location takes the place by name only; the city preset IDs are gone.
+  assert.equal(block.length, 31223, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    'e99762c8c757a2afcb9cf561438949152ca16b3fd5f9fe72cfc09032daacf3a5',
+    'fbe6dbede221e9351c5b9cf5b7f23f9bd7d9441a0a976480abcdc223abbbcc04',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

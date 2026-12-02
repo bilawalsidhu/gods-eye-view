@@ -93,3 +93,70 @@ test('a shared lookup outlives one cancelled caller, and times out on its own', 
   await places.resolve('Slow').catch(() => {});
   assert.equal(signals.length, 3, 'a timed-out lookup is not cached');
 });
+
+test('a place name is looked up near the current view, and plan_route uses it', async () => {
+  // Over Austin, "Zilker Park" is the park: the lookup sends the view box,
+  // which the geocoder prefers, and a lookup from another view is its own.
+  let view = '30.2000,-97.8500|30.3200,-97.7000';
+  const requests = [];
+  const places = createGeocodePlaceService({
+    bounds: () => view,
+    fetchImpl: async (url) => {
+      requests.push(new URL(url, 'http://app.test'));
+      return Response.json({
+        results: [
+          {
+            formatted_address: 'Zilker Park, Austin',
+            geometry: { location: { lat: 30.267, lng: -97.773 } },
+          },
+        ],
+      });
+    },
+  });
+  const { composeCatalog, coreTools } = await import('./index.js');
+  const routed = [];
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: {
+      places,
+      routing: {
+        async route(points, profile) {
+          routed.push([points, profile]);
+          return {
+            ok: true,
+            distanceM: 2400,
+            durationS: 1800,
+            geometry: points.map(({ lon, lat }) => [lon, lat]),
+          };
+        },
+      },
+    },
+  });
+  const result = await catalog.call('plan_route', {
+    from: { place: 'Texas State Capitol' },
+    to: { place: 'Zilker Park' },
+    mode: 'walk',
+  });
+  assert.match(result.summary, /Walk from/);
+  assert.deepEqual(
+    requests.map((url) => url.searchParams.get('bounds')),
+    [view, view],
+  );
+  assert.equal(routed[0][1], 'foot');
+  view = '40.7000,-74.0200|40.8000,-73.9000';
+  await places.resolve('Zilker Park');
+  assert.equal(requests.length, 3, 'another view looks the name up again');
+  assert.equal(requests[2].searchParams.get('bounds'), view);
+});
+
+test('without a view a place name is looked up with no box', async () => {
+  const requests = [];
+  const places = createGeocodePlaceService({
+    fetchImpl: async (url) => {
+      requests.push(new URL(url, 'http://app.test'));
+      return Response.json(answer);
+    },
+  });
+  await places.resolve('Tokyo');
+  assert.equal(requests[0].searchParams.has('bounds'), false);
+});

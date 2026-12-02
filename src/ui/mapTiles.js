@@ -1,5 +1,12 @@
 import { countryName } from '../data/wikidataCities.js';
-import { ESRI_TILES } from '../maps/attribution.js';
+import {
+  ESRI_IMAGERY_CARD_CREDIT,
+  ESRI_IMAGERY_CREDIT,
+  ESRI_IMAGERY_PLACES_CARD_CREDIT,
+  ESRI_IMAGERY_PLACES_CREDIT,
+  ESRI_PLACES_TILES,
+  ESRI_TILES,
+} from '../maps/attribution.js';
 import { getLocale } from '../i18n/index.js';
 import { tilePosition } from '../stories/thumbs.js';
 
@@ -69,6 +76,58 @@ export const cityCaption = (city) =>
         .join(', ')
     : '';
 
+const DEFAULT_CARD_IMAGERY = Object.freeze({
+  tiles: ESRI_TILES,
+  credit: ESRI_IMAGERY_CARD_CREDIT,
+  creditFull: ESRI_IMAGERY_CREDIT,
+  labels: ESRI_PLACES_TILES,
+  labelsCredit: ESRI_IMAGERY_PLACES_CARD_CREDIT,
+  labelsCreditFull: ESRI_IMAGERY_PLACES_CREDIT,
+});
+// Every running application's card imagery, newest last: the newest is drawn.
+const owners = [];
+/** What a hazard's close-up and a satellite's ground view draw, or null for no imagery. */
+export const cardImagery = () =>
+  owners.length ? owners.at(-1).look : DEFAULT_CARD_IMAGERY;
+/**
+ * Draw `next` on hazard close-ups and satellite ground views (fields in
+ * docs/CODE-BOUNDARIES.md); null for no imagery, undefined for Esri's.
+ * Returns a function that stops drawing it.
+ */
+export function setCardImagery(next) {
+  // A registration of its own, so two owners of the same value stay apart.
+  const owner = { look: cardImageryLook(next) };
+  owners.push(owner);
+  return () => {
+    const at = owners.indexOf(owner);
+    if (at >= 0) owners.splice(at, 1);
+  };
+}
+
+/** `next` as setCardImagery draws it; throws a TypeError for a config it refuses. */
+export function cardImageryLook(next) {
+  let look = next === undefined ? DEFAULT_CARD_IMAGERY : null;
+  if (next) {
+    if (typeof next.tiles !== 'string')
+      throw new TypeError('Card imagery needs a tile address');
+    if (typeof next.credit !== 'string' || !next.credit.trim())
+      throw new TypeError('Card imagery needs a credit');
+    if (next.labels != null && typeof next.labels !== 'string')
+      throw new TypeError('Card imagery labels need a tile address');
+    const { credit } = next;
+    look = {
+      tiles: next.tiles,
+      credit,
+      creditFull: next.creditFull ?? credit,
+      labels: next.labels ?? null,
+      labelsCredit: next.labelsCredit ?? credit,
+      labelsCreditFull:
+        next.labelsCreditFull ?? next.labelsCredit ?? next.creditFull ?? credit,
+    };
+  }
+  return look;
+}
+
 /**
  * A 3 by 3 block of tiles round a spot, each placed (in whole pixels, from
  * the spot) so the spot sits at the centre of the block and neighbouring
@@ -77,7 +136,7 @@ export const cityCaption = (city) =>
  * @param {number} lat
  * @param {number} lon
  * @param {number} zoom
- * @param {string} [template] The tile address, with `{z}`, `{y}` and `{x}`;
+ * @param {string} [template] The tile address. Every `{z}`, `{y}` and `{x}` is filled.
  *   Esri World Imagery unless given.
  * @returns {Array<{key: string, src: string, left: number, top: number}>}
  */
@@ -100,9 +159,9 @@ export function tileBlock(lat, lon, zoom, template = ESRI_TILES) {
       list.push({
         key: `${zoom}/${column}/${row}`,
         src: template
-          .replace('{z}', zoom)
-          .replace('{y}', row)
-          .replace('{x}', column),
+          .replaceAll('{z}', zoom)
+          .replaceAll('{y}', row)
+          .replaceAll('{x}', column),
         left: originLeft + dx * TILE,
         top: originTop + dy * TILE,
       });

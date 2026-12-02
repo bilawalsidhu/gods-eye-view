@@ -4617,5 +4617,7 @@
   "{n} more in range, farther out": "範圍內另有 {n} 個，更遠",
   "Show {layer} rows": "顯示 {layer} 的行",
   "Hide {layer} rows": "隱藏 {layer} 的行",
-  "Near {item}": "{item} 附近"
+  "Near {item}": "{item} 附近",
+  "All airlines and types": "所有航空公司和機型",
+  "Only {codes}": "僅 {codes}"
 }

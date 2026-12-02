@@ -4835,5 +4835,7 @@
   "{n} more in range, farther out": "Altri {n} nel raggio, più lontani",
   "Show {layer} rows": "Mostra le righe di {layer}",
   "Hide {layer} rows": "Nascondi le righe di {layer}",
-  "Near {item}": "Vicino a {item}"
+  "Near {item}": "Vicino a {item}",
+  "All airlines and types": "Tutte le compagnie e i tipi",
+  "Only {codes}": "Solo {codes}"
 }

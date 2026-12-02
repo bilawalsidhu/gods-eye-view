@@ -96,6 +96,7 @@
   "src/app/mapLifecycle.test.mjs",
   "src/app/startupCamera.test.mjs",
   "src/render/cesium/applicationViewer.js",
+  "src/render/cesium/applicationViewer.test.mjs",
   "src/sky/icrf.js",
   "src/app/atmosphereCompat.test.mjs",
   "src/standalone/application.js",
@@ -683,6 +684,8 @@
   "src/layers/cctv/count_click_framing.test.mjs",
   "src/layers/cctv/ground.test.mjs",
   "src/layers/cctv/rendering.test.mjs",
+  "src/layers/cctv/projectionLoop.test.mjs",
+  "src/layers/cctv/videoRate.test.mjs",
   "src/data/alprCameras.js",
   "src/data/alprCameras.test.mjs",
   "src/data/dataCredits.test.mjs",
@@ -1821,5 +1824,11 @@
   "src/ui/radioSource.test.mjs",
   "src/ui/contextRadioSheet.test.mjs",
   "src/ui/nearbyMissions.test.mjs",
-  "src/ui/missionsByTime.test.mjs"
+  "src/ui/missionsByTime.test.mjs",
+  "src/voice/timeActions.test.mjs",
+  "src/voice/flightFilterActions.test.mjs",
+  "src/voice/layerTurnOn.test.mjs",
+  "src/openSkyTrackGovernor.test.mjs",
+  "src/adsbdbCacheGovernor.test.mjs",
+  "src/layers/enrichmentRateLimitRetry.test.mjs"
 ]

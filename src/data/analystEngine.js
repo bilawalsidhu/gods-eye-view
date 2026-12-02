@@ -371,7 +371,7 @@ function normalizeSpec(spec, layerKeys, fieldsOf = null) {
       return {
         refusal: refusal(
           'BAD_SCOPE',
-          `A radius around "${scope.name}" needs center {lat, lon}; or use kind=region for a named area.`,
+          `A radius around "${scope.name}" needs center {lat, lon}: the place could not be found by name, so take its centre from resolve_area or search_places, or use kind=region for a named area.`,
         ),
       };
     }
@@ -400,14 +400,23 @@ function normalizeSpec(spec, layerKeys, fieldsOf = null) {
   for (const filter of spec.filters || []) {
     const { field, unit } = splitUnit(String(filter?.field ?? ''));
     const type = analystFieldType(layerKeys, field);
-    if (!type)
+    if (!type) {
+      // Layers with no time window hold things as they are now, not what
+      // happened earlier.
+      const timeless = layerKeys.every(
+        (key) =>
+          ANALYST_LAYERS[key] &&
+          !ANALYST_LAYERS[key].window &&
+          !ANALYST_LAYERS[key].timeField,
+      );
       return {
         refusal: refusal(
           'UNKNOWN_FIELD',
-          `Unknown field "${field}" for ${layerKeys.join(', ')}. Allowed: ${allowed.join(', ')}.`,
+          `Unknown field "${field}" for ${layerKeys.join(', ')}. Allowed: ${allowed.join(', ')}.${timeless ? ` ${layerKeys.join(', ')} ${layerKeys.length > 1 ? 'hold' : 'holds'} each record as it is now, with no history: earlier events (a landing yesterday) are not in it.` : ''}`,
           { field, allowed },
         ),
       };
+    }
     const unavailable = fieldUnavailable(layerKeys, field, fieldsOf);
     if (unavailable) return { refusal: unavailable };
     const ops = OPS_BY_TYPE[type];
@@ -858,7 +867,7 @@ export function createAnalystEngine(providers) {
         if (statuses.every((status) => status === 'off'))
           return refusal(
             'LAYER_OFF',
-            `${names} off. Offer to turn it on.`,
+            `${names} off, so there are no records to read.`,
             detail,
           );
         if (statuses.includes('loading'))
