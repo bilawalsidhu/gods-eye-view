@@ -34,6 +34,11 @@ import {
 } from '../../render/rendererOf.js';
 import { heightsOf } from '../../queries/heights.js';
 import {
+  cellLevel,
+  groundCellKey,
+  metresPerPixelPerMetre as pixelMetresPerMetre,
+} from '../../geo/viewCells.js';
+import {
   fromDegrees,
   fromDegreesInto,
   toLonLatH,
@@ -60,9 +65,6 @@ const copyPoint = (p) => ({ x: p.x, y: p.y, z: p.z });
 /** Whether two points are the same, coordinate for coordinate. */
 const samePoint = (a, b) =>
   !!a && !!b && a.x === b.x && a.y === b.y && a.z === b.z;
-
-/** Degrees to radians. */
-const toRadians = (degrees) => (degrees * Math.PI) / 180;
 
 const CAMERA_SCALE_BY_DISTANCE = Object.freeze({
   near: 350,
@@ -378,8 +380,7 @@ export function createRendering({
     const maxY = height * (1 + VIEW_ICON_MARGIN);
     // Ground metres one pixel covers per metre of distance from the viewer.
     const fovy = Number.isFinite(pose.fovy) ? pose.fovy : Math.PI / 3;
-    const metresPerPixelPerMetre =
-      (2 * Math.tan(fovy / 2)) / Math.max(1, height);
+    const metresPerPixelPerMetre = pixelMetresPerMetre(fovy, height);
     const viewer = pose.position;
     // The renderer's horizon test (geo/horizon.js), inlined: this loop
     // visits every camera in the catalog.
@@ -745,7 +746,7 @@ export function createRendering({
    * can move cameras near the edge of a step to the next one.
    */
   function worldCellKey(record, cellM) {
-    const level = Math.ceil(Math.log2(cellM));
+    const level = cellLevel(cellM);
     const { lat, lon } = record.camera;
     // A camera's key changes only with the level (or an edited position), so
     // it is kept per level.
@@ -755,14 +756,10 @@ export function createRendering({
       record.viewCellLon === lon
     )
       return record.viewCellKey;
-    const latStep = 2 ** level / 111_320;
-    const row = Math.floor(lat / latStep);
-    const rowLat = toRadians((row + 0.5) * latStep);
-    const lonStep = latStep / Math.max(0.05, Math.cos(rowLat));
     record.viewCellLevel = level;
     record.viewCellLat = lat;
     record.viewCellLon = lon;
-    record.viewCellKey = `${level}:${row}:${Math.floor(lon / lonStep)}`;
+    record.viewCellKey = groundCellKey(lat, lon, level);
     return record.viewCellKey;
   }
 

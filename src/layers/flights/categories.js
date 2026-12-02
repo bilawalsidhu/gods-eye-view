@@ -62,6 +62,15 @@ export function normalizeFlightCategories(
   return next;
 }
 
+/** Whether a contact is tracked or pending restoration from a share link. */
+export function keptForTracking(flightState, icao24) {
+  return (
+    icao24 === flightState._trackedIcao ||
+    icao24 === flightState._pendingTrackingRestore?.id ||
+    icao24 === flightState._restoreCandidate
+  );
+}
+
 /** The most airlines or types one filter names. */
 export const MAX_FLIGHT_FILTER_CODES = 20;
 
@@ -181,6 +190,11 @@ export function createCategories({ flightState, services, parts, layer }) {
   const tr3bClass =
     services?.aircraftPresentation?.tr3bAircraftClass ?? ((id, klass) => klass);
 
+  /** The class used to draw the contact, including a conversion to a TR-3B. */
+  function classOf(icao24, meta) {
+    return tr3bClass(icao24, meta?.klass);
+  }
+
   /**
    * The category a contact is shown under: a converted TR-3B's, not its
    * airframe's.
@@ -189,7 +203,7 @@ export function createCategories({ flightState, services, parts, layer }) {
    * @returns {string}
    */
   function categoryOf(icao24, meta) {
-    return aircraftCategory(tr3bClass(icao24, meta?.klass));
+    return aircraftCategory(classOf(icao24, meta));
   }
 
   /**
@@ -199,15 +213,10 @@ export function createCategories({ flightState, services, parts, layer }) {
    * @returns {boolean}
    */
   function drawn(icao24, meta) {
-    if (
-      flightState._categories[categoryOf(icao24, meta)] !== false &&
-      matchesFlightFilter(meta, flightState._flightFilter)
-    )
-      return true;
     return (
-      icao24 === flightState._trackedIcao ||
-      icao24 === flightState._pendingTrackingRestore?.id ||
-      icao24 === flightState._restoreCandidate
+      (flightState._categories[categoryOf(icao24, meta)] !== false &&
+        matchesFlightFilter(meta, flightState._flightFilter)) ||
+      keptForTracking(flightState, icao24)
     );
   }
 
@@ -415,6 +424,7 @@ export function createCategories({ flightState, services, parts, layer }) {
   }
 
   return {
+    classOf,
     categoryOf,
     drawn,
     hideContact,

@@ -155,6 +155,56 @@ export const RENDER_DELAY_SEC = 30;
 
 export const POLL_INTERVAL_MS = 30_000;
 
+// --- Thinning (data/aircraftThinning.js, layers/flights/thinning.js): an
+// icon is left out only when its centre would sit on screen closer than
+// THIN_OVERLAP of the icons' size to one ranked before it, so crowded spots
+// thin out and the rest of the view shows every aircraft. Below THIN_ALL_BELOW_M of camera
+// height nothing is thinned. From THIN_SMALL_TYPES_FROM_M the small types
+// below are left out too, while above THIN_SMALL_TYPES_BACK_M on the way
+// down, so a camera at that height does not switch back and forth.
+
+/** @constant {number} m: camera heights under this draw every aircraft. */
+export const THIN_ALL_BELOW_M = 10_000;
+/** @constant {number} Two shown icons' centres stay at least this share of
+ *  their mean drawn size apart: they may touch, not pile up. */
+export const THIN_OVERLAP = 0.8;
+/** @constant {number} m: from this camera height small types are left out. */
+export const THIN_SMALL_TYPES_FROM_M = 1_200_000;
+/** @constant {number} m: under this camera height they draw again. */
+export const THIN_SMALL_TYPES_BACK_M = 1_000_000;
+/** Categories (and, in THIN_HIDDEN_CLASSES, classes) left out zoomed out
+ * while a category outside this set and Other is shown and no airline or type
+ * filter is set. */
+export const THIN_HIDDEN_CATEGORIES = Object.freeze(
+  new Set(['ground', 'light', 'helicopters']),
+);
+export const THIN_HIDDEN_CLASSES = Object.freeze(new Set(['glider']));
+/** @constant {number} ms between passes while the camera moves, and while it is still. */
+export const THIN_MOVING_MS = 250;
+export const THIN_STILL_MS = 1_000;
+/** @constant {number} The eye moved this fraction of its height, or turned
+ *  under this cosine with its last direction: the camera moves. */
+export const THIN_MOVED_FRACTION = 0.002;
+export const THIN_TURNED_COS = 0.999_999;
+/** @constant {number} m: above this camera height the thinning reads icons as
+ *  shrinking like (THIN_SHRINK_FROM_M / height)^THIN_SHRINK_POWER, down to
+ *  THIN_SHRINK_MIN, so a zoomed-out view fits more aircraft. */
+export const THIN_SHRINK_FROM_M = 1_000_000;
+export const THIN_SHRINK_POWER = 0.8;
+export const THIN_SHRINK_MIN = 0.25;
+/** How Flights icons shrink as drawn with the camera's height (`recede`'s
+ *  shrink, eased every frame on the GPU): from the same height as the
+ *  thinning's, half as fast and to twice the size, so the thinned view draws
+ *  larger icons than the thinning made room for. */
+export const FLEET_HEIGHT_SHRINK = Object.freeze({
+  shrinkFromM: 1_000_000,
+  shrinkPower: 0.4,
+  shrinkFloor: 0.5,
+});
+/** @constant {number} The fleet icons' scale at globe range: thinned, they
+ *  have room to be larger than the shared default (0.5). */
+export const FLEET_FAR_SCALE = 0.75;
+
 /** Whether the layer shows the world clock's time instead of the live feed:
  *  its source declares a timeline and the clock is away from live. */
 export const followsClock = (state) => state.timeline?.active() === true;

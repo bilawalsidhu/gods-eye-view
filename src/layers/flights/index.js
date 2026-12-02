@@ -12,6 +12,7 @@ import { createTesting } from './testing.js';
 import { createQueries, flightQuery } from './queries.js';
 import { createClockFollow } from './clockFollow.js';
 import { createCategories } from './categories.js';
+import { createThinning } from './thinning.js';
 import {
   createSnapshotTimeline,
   snapshotAnswer,
@@ -39,6 +40,7 @@ export function createCivilFlightLayer({
   parts.queries = createQueries(context);
   parts.clockFollow = createClockFollow(context);
   parts.categories = createCategories(context);
+  parts.thinning = createThinning(context);
   const applySnapshot = createFlightSnapshotRenderer({
     flightState,
     placement: services.placement ?? null,
@@ -66,7 +68,10 @@ export function createCivilFlightLayer({
           parts.clockFollow.absentAtHandover(snapshot),
         );
       }
-      return applySnapshot(snapshot, viewer, options);
+      const applied = applySnapshot(snapshot, viewer, options);
+      // New contacts are thinned before they first draw.
+      parts.thinning.refresh();
+      return applied;
     },
     followsClock: () => flightState.timeline.active(),
     timedAnswer: snapshotAnswer,

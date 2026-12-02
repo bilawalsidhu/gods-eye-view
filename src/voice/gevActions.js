@@ -4843,7 +4843,14 @@ async function frameOverhead(viewer, dataManager, styleManager, args = {}) {
 
   let entries = [];
   if (typeof module.getNearby === 'function') {
-    entries = module.getNearby(center, radiusKm * 1000, 80) || [];
+    entries =
+      module.getNearby(
+        center,
+        radiusKm * 1000,
+        80,
+        // Framing brings flights hidden by zoomed-out thinning close enough to draw.
+        layerId === 'flights' ? { includeThinned: true } : undefined,
+      ) || [];
   } else if (typeof module.getAllPositions === 'function') {
     entries = (module.getAllPositions(800) || [])
       .filter((entry) => entry.position)

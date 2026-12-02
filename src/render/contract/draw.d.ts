@@ -92,6 +92,16 @@ export interface RecedeSpec {
   globeViewBlendEndM?: number;
   /** The radius of the sphere the limb is measured on, metres [6,378,137]. */
   earthRadiusM?: number;
+  /**
+   * Eye height from which icons shrink, metres [Infinity: never]. Above it
+   * they draw at `(shrinkFromM / height)^shrinkPower` of their scale, never
+   * under `shrinkFloor`, worked out every frame.
+   */
+  shrinkFromM?: number;
+  /** How fast icons shrink with height [0]. */
+  shrinkPower?: number;
+  /** The least an icon shrinks to [1]. */
+  shrinkFloor?: number;
 }
 
 /** Options of a whole set; the mutable ones can change later through `setOptions`. */

@@ -667,9 +667,15 @@ export function createQueries({
      * @param {number} [maxCount=50] - Maximum number of results to return.
      * @param {object} [options] Query membership options.
      * @param {boolean} [options.includeHidden=false] Include loaded horizon-hidden aircraft.
+     * @param {boolean} [options.includeThinned=false] Include aircraft left out only to thin the view.
      * @returns {Array<{id: string, icao24: string, callsign: string|null, position: {x: number, y: number, z: number}, distance: number, aircraftClass: string|null, altitudeM: number|null, velocityMps: number|null, track: number|null}>}
      */
-    getNearby(center, range, maxCount = 50, { includeHidden = false } = {}) {
+    getNearby(
+      center,
+      range,
+      maxCount = 50,
+      { includeHidden = false, includeThinned = false } = {},
+    ) {
       const icons = flightState._icons;
       if (!center || !icons || !icons.show) return [];
       const occluder = parts.icons._occluder();
@@ -694,7 +700,10 @@ export function createQueries({
           !aircraftIncludedInNearby({
             isTracked,
             billboardShown:
-              icons.shown(icao24) && parts.icons._aboveHorizon(drawn, occluder),
+              (includeThinned
+                ? icons.item(icao24)?.show !== false && !icons.unseen(icao24)
+                : icons.shown(icao24)) &&
+              parts.icons._aboveHorizon(drawn, occluder),
             modelRendering: parts.rendering._modelOwnsVisual(icao24),
             includeHidden,
           })

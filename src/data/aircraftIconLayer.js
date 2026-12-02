@@ -84,6 +84,28 @@ const CLASS_SCALE_BY_DISTANCE = Object.freeze({
   vehicle: classScaleCurve(0.9),
   station: classScaleCurve(1.05),
 });
+/** The fleet's scale at globe range unless a layer gives its own. */
+const DEFAULT_FAR_SCALE = 0.5;
+
+/**
+ * The fleet's distance curves with their far end at `farScale`.
+ * @param {number} farScale
+ */
+function fleetScaleCurves(farScale) {
+  const withFar = (curve) => Object.freeze({ ...curve, farValue: farScale });
+  return {
+    normal: withFar(NORMAL_SCALE_BY_DISTANCE),
+    byClass: Object.freeze(
+      Object.fromEntries(
+        Object.entries(CLASS_SCALE_BY_DISTANCE).map(([kind, curve]) => [
+          kind,
+          withFar(curve),
+        ]),
+      ),
+    ),
+  };
+}
+
 const COCKPIT_SCALE_BY_DISTANCE = Object.freeze({
   near: 1000,
   nearValue: 1.15,
@@ -144,11 +166,12 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
   // Ids not drawn whatever their item says: following the clock, the time
   // drawn is before the contact was there (`setUnseen`).
   const unseen = new Set();
-  /** The item as the draw set takes it: hidden while unseen. */
+  // Ids left out to thin a crowded view (`setThinned`).
+  const thinned = new Set();
+  const masked = (id) => unseen.has(id) || thinned.has(id);
+  /** The item as the draw set takes it: hidden while unseen or thinned. */
   const drawnItem = (item) =>
-    unseen.has(item.id) && item.show !== false
-      ? { ...item, show: false }
-      : item;
+    masked(item.id) && item.show !== false ? { ...item, show: false } : item;
   // The ids the draw set holds.
   const sent = new Set();
   let queued = false;
@@ -177,6 +200,15 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     if (!drawSet || queued || disposed) return;
     queued = true;
     queueMicrotask(flush);
+  }
+
+  function setMask(mask, id, value) {
+    const item = book.item(id);
+    if (!item || mask.has(id) === Boolean(value)) return;
+    if (value) mask.add(id);
+    else mask.delete(id);
+    pending.set(id, drawnItem(item));
+    schedule();
   }
 
   const icons = {
@@ -208,7 +240,7 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     /** Where an id is drawn at `t` (into `result` when given), or null. */
     position: (id, t, result) => book.position(id, t, result),
     course: (id, t) => book.course(id, t),
-    shown: (id) => book.item(id)?.show !== false && !unseen.has(id),
+    shown: (id) => book.item(id)?.show !== false && !masked(id),
     focus: (id) => book.focus(id),
     alpha: (id) => book.item(id)?.alpha ?? 1,
     scale: (id) => book.item(id)?.scale ?? 1,
@@ -245,21 +277,23 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
      * Keep an id from being drawn (true) whatever its item's `show` says, or
      * draw it as its item says again (false).
      */
-    setUnseen(id, value) {
-      const item = book.item(id);
-      if (!item || unseen.has(id) === Boolean(value)) return;
-      if (value) unseen.add(id);
-      else unseen.delete(id);
-      pending.set(id, drawnItem(item));
-      schedule();
-    },
+    setUnseen: (id, value) => setMask(unseen, id, value),
     /** Whether an id is kept from being drawn (`setUnseen`). */
     unseen: (id) => unseen.has(id),
+    /**
+     * Leave an id out to thin a crowded view (true), whatever its item's
+     * `show` says, or draw it as its item says again (false). Independent of
+     * `setUnseen`: either one hides it.
+     */
+    setThinned: (id, value) => setMask(thinned, id, value),
+    /** Whether an id is left out to thin the view (`setThinned`). */
+    thinned: (id) => thinned.has(id),
     setFocus: (id, factor) => icons.update(id, { focus: factor }),
     remove(id) {
       if (!book.has(id)) return;
       book.remove(id);
       unseen.delete(id);
+      thinned.delete(id);
       pending.delete(id);
       if (sent.has(id)) {
         removed.add(id);
@@ -269,6 +303,7 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     clear() {
       for (const id of book.ids()) book.remove(id);
       unseen.clear();
+      thinned.clear();
       pending.clear();
       removed.clear();
       sent.clear();
@@ -279,6 +314,7 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     dispose() {
       for (const id of book.ids()) book.remove(id);
       unseen.clear();
+      thinned.clear();
       pending.clear();
       removed.clear();
       sent.clear();
@@ -502,8 +538,11 @@ export function createAircraftIcons({
   afterSettle = () => {},
   onForget = () => {},
   resolveAsset = (url) => url,
+  farScale = DEFAULT_FAR_SCALE,
+  heightShrink = null,
 }) {
   const { focusPassIsNeeded } = services.focus;
+  const scaleCurves = fleetScaleCurves(farScale);
   const placement = services.placement ?? null;
   // A live contact's placed position at a wall time, or null.
   const placeAt = placement
@@ -538,6 +577,25 @@ export function createAircraftIcons({
   let sentDelayMs = NaN;
   // The `recede` the set was last sent.
   let sentRecede = null;
+  // The tuning `sentRecede` was made from: with a height shrink, the set's
+  // recede is the tuning with it added.
+  let recedeBase = null;
+  let recedeShrink = null;
+
+  /** The aircraft tuning as this set recedes by, its height shrink added. */
+  function _recedeSpec() {
+    const base = aircraftRecedeSpec();
+    // TEMPORARY: a function, so the tuning sliders can change it live.
+    const shrink =
+      typeof heightShrink === 'function' ? heightShrink() : heightShrink;
+    if (!shrink) return base;
+    if (base !== recedeBase || shrink !== recedeShrink || !sentRecede) {
+      recedeBase = base;
+      recedeShrink = shrink;
+      return Object.freeze({ ...base, ...shrink });
+    }
+    return sentRecede;
+  }
   /**
    * From when (display ms) each planned row's motion holds: a row whose
    * motion starts after the time drawn is planned again when the time moves
@@ -579,7 +637,7 @@ export function createAircraftIcons({
   /** The set recedes by the aircraft tuning: sent again when it changes. */
   function _syncRecede() {
     if (!liveSet) return;
-    const recede = aircraftRecedeSpec();
+    const recede = _recedeSpec();
     if (recede === sentRecede) return;
     sentRecede = recede;
     liveSet.setOptions({ recede });
@@ -592,7 +650,10 @@ export function createAircraftIcons({
    * @returns {string} The set's id.
    */
   function _createIcons(viewer) {
-    sentRecede = aircraftRecedeSpec();
+    recedeBase = null;
+    recedeShrink = null;
+    sentRecede = null;
+    sentRecede = _recedeSpec();
     const set = drawOf(viewer).icons({
       id: `${layerId}-icons:${++instances}`,
       horizonCull: true,
@@ -1065,6 +1126,7 @@ export function createAircraftIcons({
     if (!focusPassIsNeeded(target, state._iconFocusActive)) return;
     const {
       advanceSpriteFocus,
+      forgetSpriteFocus,
       focusAlphaNeedsWrite,
       nearFarScalarValueAtDistance,
       spriteFocusAtRest,
@@ -1079,7 +1141,21 @@ export function createAircraftIcons({
     let active = 0;
     let fading = 0;
     for (const id of icons.ids()) {
-      if (!icons.shown(id) && !state._models.has(id)) continue;
+      if (!icons.shown(id) && !state._models.has(id)) {
+        // A thinned icon dimmed, or starting to dim, stays active while a
+        // target is selected; once deselected it is back at full emphasis.
+        if (
+          icons.thinned(id) &&
+          (icons.focus(id) < 1 || !spriteFocusAtRest(icons.item(id).meta))
+        ) {
+          if (target) active++;
+          else {
+            forgetSpriteFocus(icons.item(id).meta);
+            icons.setFocus(id, 1);
+          }
+        }
+        continue;
+      }
       const item = icons.item(id);
       const current = item.focus ?? 1;
       // Nothing tracked and nothing pending: it stays at full emphasis.
@@ -1155,8 +1231,8 @@ export function createAircraftIcons({
       size,
       scale: rendering._fleetBillboardScale(icao24),
       scaleByDistance: trueSize
-        ? (CLASS_SCALE_BY_DISTANCE[kind] ?? NORMAL_SCALE_BY_DISTANCE)
-        : NORMAL_SCALE_BY_DISTANCE,
+        ? (scaleCurves.byClass[kind] ?? scaleCurves.normal)
+        : scaleCurves.normal,
       ...(trueSizeM > 0 ? { trueSizeM } : {}),
     };
   }

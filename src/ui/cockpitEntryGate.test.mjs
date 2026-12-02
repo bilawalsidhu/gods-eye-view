@@ -951,3 +951,26 @@ test('a voice entry with no matching aircraft says so and follows nothing', (t) 
   assert.match(result.error, /No helicopter military contact is available/);
   assert.deepEqual(tracked, []);
 });
+
+test('a voice entry asking for a civilian class finds aircraft thinned from a zoomed-out view', (t) => {
+  const { coordinator } = retargetFixture(t, []);
+  const tracked = [];
+  const searches = [];
+  coordinator.services.flightsLayer.getNearby = (...args) => {
+    searches.push(args);
+    return [{ icao24: 'heli1', aircraftClass: 'helicopter', distance: 5 }];
+  };
+  coordinator.services.flightsLayer.trackById = (id, options) => {
+    tracked.push([id, options.origin]);
+    return true;
+  };
+  const result = coordinator._retargetCockpitEntryLayer({
+    targetLayer: 'flights',
+    aircraftClass: 'helicopter',
+    currentTarget: { layerId: 'flights', id: CIVIL.icao24 },
+    selectedTarget: null,
+  });
+  assert.deepEqual(result, { ok: true, retargeted: true });
+  assert.deepEqual(tracked, [['heli1', 'voice']]);
+  assert.deepEqual(searches[0][3], { includeThinned: true });
+});

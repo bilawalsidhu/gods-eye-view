@@ -223,6 +223,15 @@ test('a contact with no altitude yet is marked as drawn at an invented height; a
     view(),
   );
   assert.equal(none.meta.renderAltitudeInvented, true);
+  const stillMissing = store.receive(
+    observation({
+      baroAltitudeM: null,
+      ellipsoidAltitudeM: null,
+      positionTimeMs: 1700000002000,
+    }),
+    view(),
+  );
+  assert.equal(stillMissing.meta.renderAltitudeInvented, true);
   const known = store.receive(
     observation({ positionTimeMs: 1700000005000 }),
     view(),
