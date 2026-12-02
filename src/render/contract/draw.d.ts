@@ -125,13 +125,19 @@ export interface SetSpec {
   /**
    * Among sets that do not depth-test against each other (items drawn with
    * `disableDepthTest`), a higher one draws over a lower one whatever order
-   * they were made in; equal ones keep that order. `pick` and `drillPick`
-   * name them topmost first. A line set at or below `TRAIL_DRAW_ORDER` with no
-   * explicit `blend` draws after globe and 3D-tile passes and before
-   * `Pass.OPAQUE` in each camera frustum (both render and colour-ID pick), so
-   * visible and terrain-dimmed (`depthFail`) trail segments sit beneath
-   * same-frustum sprites and 3D models while keeping terrain/3D-tile occlusion.
-   * Default 0.
+   * they were made in; equal ones keep that order. Among sets of ground
+   * items (clamped shapes, draped lines), a higher one draws over a lower
+   * one whatever order they were made or first drawn in; equal ones stack
+   * as the renderer stacks them. A set that holds any ground item stacks
+   * as ground, the rest of its items with it. Ground sets at or below
+   * `TRAIL_DRAW_ORDER` stack over every other ground set, and sets clamped
+   * to an `overlay` draw over all ground, whatever their order. `pick` and
+   * `drillPick` name them topmost first. A line set at or below
+   * `TRAIL_DRAW_ORDER` with no explicit `blend` draws after globe and
+   * 3D-tile passes and before `Pass.OPAQUE` in each camera frustum (both
+   * render and colour-ID pick), so visible and terrain-dimmed (`depthFail`)
+   * trail segments sit beneath same-frustum sprites and 3D models while
+   * keeping terrain/3D-tile occlusion. Default 0.
    */
   drawOrder?: number;
   /** `false`: the set never takes part in picks. */
@@ -836,6 +842,24 @@ export interface DrawSet<T> {
    */
   on(event: 'loadFailed', cb: (id: string, message: string) => void): Off;
   dispose(): void;
+}
+
+/**
+ * `setDrawn`: a shape or line set (`DrawPort.shapes`, `DrawPort.lines`)
+ * that says when its latest write is drawn.
+ */
+export interface DrawnSet<T> extends DrawSet<T> {
+  on(event: 'ready', cb: (id: string) => void): Off;
+  on(event: 'loadFailed', cb: (id: string, message: string) => void): Off;
+  /**
+   * The set's latest write (`set`, `upsert`, `remove`, `clear`,
+   * `setColumns`) is drawn whole, or is from the next frame drawn on, where
+   * a set disposed or hidden in the listener is gone too: items handed from
+   * one set to another can stay in the first until the second says so, with
+   * no frame where neither draws them. Once per write; writes made before
+   * one is drawn are told once, when the latest is; never while hidden.
+   */
+  on(event: 'drawn', cb: () => void): Off;
 }
 
 export interface DrawPort {
