@@ -89,7 +89,7 @@ test('the selected mission reads as an item card: map, name and status, actions,
   // The top image is the launch site's close-up map.
   assert.equal($('.entity-hero').dataset.hero, 'map');
   assert.notEqual($('.entity-hero .close-up-map'), null);
-  assert.equal($('.close-up-map__icon').textContent, 'rocket_launch');
+  assert.notEqual($('.close-up-map__dot'), null);
   assert.equal($('[data-mission-title]').textContent, 'STARLINK 12-3');
   assert.equal($('[data-mission-provider]').textContent, 'SpaceX');
   assert.equal($('[data-mission-status]').textContent, 'Go for Launch');

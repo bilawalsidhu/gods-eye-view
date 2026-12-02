@@ -684,7 +684,7 @@
 .spot-conditions__block h4,
 .entity-card__section h4,
 .item-charts h4,
-.place-details__head {
+.view-context__suggest-heading {
   margin: 0 0 0.4rem;
   color: rgba(199, 214, 222, 0.55);
   font-family: var(--font-mono);
@@ -842,18 +842,20 @@
 /* The radius, on the line above the counts it sets. */
 .view-context__radius {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.15rem 0.6rem;
+  gap: 0.25rem;
   margin-top: 0.7rem;
   padding-top: 0.6rem;
   border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
 
-.view-context__radius-label {
+.view-context__radius-head {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.5rem;
+}
+
+.view-context__radius-label {
+  flex: 1;
   color: rgba(199, 214, 222, 0.7);
   font-family: var(--font-mono);
   font-size: 0.58rem;
@@ -867,7 +869,9 @@
   width: 1.55rem;
   height: 1.55rem;
   padding: 0;
+  border: 0;
   border-radius: 0.3rem;
+  background: transparent;
   color: inherit;
 }
 
@@ -877,6 +881,7 @@
 }
 
 .view-context__radius-value {
+  white-space: nowrap;
   color: rgba(240, 247, 250, 0.95);
   font-family: var(--font-mono);
   font-size: 0.66rem;
@@ -885,7 +890,6 @@
 
 .view-context__radius-steps {
   display: flex;
-  grid-column: 2;
   justify-content: space-between;
   color: rgba(199, 214, 222, 0.45);
   font-family: var(--font-mono);
@@ -2598,6 +2602,11 @@
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
+/* Play/Pause on its own, in the hero's opposite bottom corner. */
+.entity-hero .entity-hero__play {
+  inset-inline-start: auto;
+  inset-inline-end: 6px;
+}
 .satellite-ground {
   overflow: hidden;
   background: #05080b;
@@ -3267,6 +3276,16 @@
     0 0 0 6px var(--accent-dim, rgba(0, 212, 255, 0.15)),
     0 0 18px 4px var(--accent-glow, rgba(0, 212, 255, 0.4));
 }
+/* The close-up map marks its item with a dot, not a glyph in a ring. */
+.close-up-map .close-up-map__dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  background: var(--accent, #00d4ff);
+  border: 2px solid rgba(5, 8, 11, 0.85);
+  box-shadow:
+    0 0 0 4px var(--accent-dim, rgba(0, 212, 255, 0.18)),
+    0 0 12px 3px var(--accent-glow, rgba(0, 212, 255, 0.4));
+}
 
 /* A pinned place wears the same marker as its card's map: its glyph in the
    accent ring above. */
@@ -3809,11 +3828,11 @@
   margin-bottom: 0.7rem;
 }
 
-.place-details__suggested {
+.view-context__suggest {
   margin: 0.7rem 0;
 }
 
-.place-details__chips {
+.view-context__suggest-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0.3rem;
@@ -3822,7 +3841,7 @@
   list-style: none;
 }
 
-.place-details__chip {
+.view-context__suggest-item {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
@@ -3835,25 +3854,29 @@
   border-radius: 999px;
 }
 
-.place-details__chip .material-symbols-outlined {
+.view-context__suggest-item .material-symbols-outlined {
   font-size: 0.8rem;
 }
 
-.place-details__open {
+.view-context__suggest-open {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
   width: 100%;
   padding: 0.45rem 0.6rem;
   color: #e8fbff;
   font: inherit;
   font-size: 0.7rem;
+  text-align: start;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 7px;
   cursor: pointer;
 }
 
-.place-details__open-go {
+.view-context__suggest-go {
+  flex: none;
   color: rgba(199, 214, 222, 0.7);
   font-family: var(--font-mono);
   font-size: 0.56rem;
@@ -4587,6 +4610,10 @@ body.recording-mode .context-corner {
   stroke: #36dcff;
 }
 
+.route-profile__flown-fill {
+  stroke: none;
+}
+
 .route-profile__ahead {
   stroke: rgba(199, 214, 222, 0.45);
   stroke-dasharray: 3 3;
@@ -4724,6 +4751,28 @@ button.airport-link:focus-visible {
   white-space: nowrap;
 }
 
+/* A vessel's note is too long to sit beside its name: a line of its own
+   under the name, cut at the row's end. */
+.nearby-lists__row--note {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.nearby-lists__row--note > button:first-child {
+  flex-basis: 100%;
+}
+
+.nearby-lists__row--note > .nearby-lists__via {
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: -0.2rem;
+  padding-block-end: 0.3rem;
+  /* The row's start padding and border, the 16 px mark and the gap. */
+  padding-inline: calc(0.4rem + 2px + 16px + 0.45rem) 0.75rem;
+}
+
 .nearby-lists .nearby-lists__via .airport-link {
   display: inline;
   width: auto;
@@ -4782,36 +4831,6 @@ button.airport-link:focus-visible {
 .entity-card__back:focus-visible {
   outline: 2px solid #36dcff;
   outline-offset: 1px;
-}
-
-/* Suggested layers: their names, then one Open that shows
-   them in Data Layers. Display only: a name switches nothing on. */
-.view-context__suggest {
-  margin-top: 0.8rem;
-}
-
-.view-context__suggest-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  margin: 0.35rem 0 0;
-}
-
-.view-context__suggest-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.2rem 0.5rem;
-  color: rgba(225, 236, 242, 0.88);
-  font-size: 0.62rem;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 999px;
-}
-
-.view-context__suggest-item .material-symbols-outlined {
-  color: #36dcff;
-  font-size: 0.8rem;
 }
 
 /* Radio with no station picked: a clear state under its name. */

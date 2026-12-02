@@ -9,6 +9,7 @@ import { DOT_HEIGHT_OFFSET } from './policy.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
 import { surfaceViewer } from '../../testSupport/fakeSceneSurface.mjs';
+import { demGround } from '../../testSupport/demGround.mjs';
 import '../../render/cesium/camera.js';
 import {
   createRetention,
@@ -425,22 +426,8 @@ test('unresolved major roads cannot prevent the detailed request', async () => {
   assert.equal(state._roadError, null);
 });
 
-test('measured preview heights select elevated detail roads before surface admission', async () => {
+async function flowHarness({ ground, onSelect }) {
   const { createFlow } = await import('./flow.js');
-  const selections = [];
-  const road = (lon) => ({
-    type: 'primary',
-    oneway: 1,
-    coords: [
-      [lon, 0],
-      [lon + 0.001, 0],
-    ],
-    waypoints: [
-      C.Cartesian3.fromDegrees(lon, 0),
-      C.Cartesian3.fromDegrees(lon + 0.001, 0),
-    ],
-    segmentDist: [111],
-  });
   const scene = {
     globe: { show: true, tilesLoaded: true, getHeight: () => 750 },
   };
@@ -456,10 +443,7 @@ test('measured preview heights select elevated detail roads before surface admis
   };
   const flow = createFlow({
     state,
-    services: {
-      credits: { registerDynamicCredit() {} },
-      ground: { cachedGroundFloor: () => 50 },
-    },
+    services: { credits: { registerDynamicCredit() {} }, ground },
     source: {},
     parts: {
       model: {
@@ -468,16 +452,37 @@ test('measured preview heights select elevated detail roads before surface admis
       },
       rendering: {
         visibleRoadsForAltitude: (roads) => {
-          selections.push(
-            roads.map(
-              (r) => C.Cartographic.fromCartesian(r.waypoints[0]).height,
-            ),
-          );
+          onSelect(roads);
           return roads;
         },
         renderRoadsForAltitude() {},
       },
     },
+  });
+  return { state, flow };
+}
+
+test('measured preview heights select elevated detail roads before surface admission', async () => {
+  const selections = [];
+  const road = (lon) => ({
+    type: 'primary',
+    oneway: 1,
+    coords: [
+      [lon, 0],
+      [lon + 0.001, 0],
+    ],
+    waypoints: [
+      C.Cartesian3.fromDegrees(lon, 0),
+      C.Cartesian3.fromDegrees(lon + 0.001, 0),
+    ],
+    segmentDist: [111],
+  });
+  const { state, flow } = await flowHarness({
+    ground: { cachedGroundFloor: () => 50 },
+    onSelect: (roads) =>
+      selections.push(
+        roads.map((r) => C.Cartographic.fromCartesian(r.waypoints[0]).height),
+      ),
   });
   await flow.applyFlowThenRender([road(0)], {}, 1, 1250, 'Loaded major');
   await flow.applyFlowThenRender(
@@ -492,6 +497,37 @@ test('measured preview heights select elevated detail roads before surface admis
     selections.at(-1).every((height) => Math.abs(height - 753) < 0.01),
     'both retained and new roads project at the measured local elevation',
   );
+});
+
+test('provisional selection heights read each floor cell once', async () => {
+  const { ground, terrain } = demGround();
+  const readsAtSelection = [];
+  const road = (coords) => ({
+    type: 'primary',
+    oneway: 1,
+    coords,
+    waypoints: coords.map(([lon, lat]) => C.Cartesian3.fromDegrees(lon, lat)),
+    segmentDist: coords.slice(1).map(() => 11),
+  });
+  const { flow } = await flowHarness({
+    ground,
+    onSelect: () => readsAtSelection.push(terrain.reads),
+  });
+  const preview = road([
+    [0, 0],
+    [0.0001, 0],
+  ]);
+  await flow.applyFlowThenRender([preview], {}, 1, 1250, 'Loaded major');
+  const before = terrain.reads;
+  const detail = road([
+    [0.0101, 0.0101],
+    [0.0102, 0.0101],
+    [0.0103, 0.0102],
+    [0.0104, 0.0102],
+    [0.0104, 0.0103],
+  ]);
+  await flow.applyFlowThenRender([detail], {}, 1, 1250, 'Loaded full');
+  assert.equal(readsAtSelection.at(-1) - before, 1);
 });
 
 test('street spacing follows clearance above local ground in elevated cities', (t) => {

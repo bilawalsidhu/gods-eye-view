@@ -308,11 +308,11 @@ test('no unchanged Realtime tool definition drifts silently', () => {
     .digest('hex')
     .slice(0, 16);
   // Analyst additions and ISS wording correction are explicitly excluded above; all other tool definitions retain their pin.
-  assert.equal(digest, '7f8ce496e25351ae', 'an unchanged Realtime tool definition drifted');
+  assert.equal(digest, '7f38a59a6a0ba4d0', 'an unchanged Realtime tool definition drifted');
 });
 
 test('Radio volume and mission speed share the Sharpen slider visual language', () => {
-  for (const id of ['cockpit-radio-volume', 'radio-volume', 'sdr-volume']) {
+  for (const id of ['radio-volume', 'sdr-volume']) {
     assert.match(
       html,
       new RegExp(`id="${id}"[^>]*class="gev-quantitative-slider"[^>]*type="range"`),
@@ -340,10 +340,10 @@ test('Radio folds its own controls under Context and keeps Cockpit power control
   assert.doesNotMatch(html, /data-panel-id="radio-panel"/);
   assert.doesNotMatch(html, /id="radio-enable-btn"/);
   assert.match(html, /aria-label="Radio playback"/);
-  assert.match(html, /id="cockpit-radio-panel"[^>]*aria-label="Cockpit compact Radio controls"[^>]*hidden/);
+  assert.match(html, /id="cockpit-radio-panel"[^>]*aria-label="Radio"[^>]*hidden/);
   assert.match(html, /<button(?=[^>]*\sid="cockpit-radio-enable-btn")(?=[^>]*\saria-pressed="false")/);
-  assert.match(html, /id="cockpit-radio-(?:prev|play|next)-btn"/);
-  assert.match(html, /id="cockpit-radio-volume"/);
+  assert.match(html, /id="cockpit-radio-mini"/);
+  assert.match(html, /id="cockpit-radio-stations"/);
   assert.match(html, /id="radio-tuner"[^>]*hidden/);
   assert.match(html, /id="radio-tuner-band-label">DIRECTORY BAND/);
   assert.match(html, /id="radio-tuner-slider"[^>]*type="range"/);
@@ -375,13 +375,13 @@ test('Radio folds its own controls under Context and keeps Cockpit power control
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.radio-tuner-needle,[\s\S]*?\.radio-tuner-tick\s*\{\s*transition: none;/);
   assert.doesNotMatch(ui, /_radioTunerCameraRemove = this\.viewer\?\.camera\?\.changed/);
   assert.match(radioPresentation, /classList\.toggle\('radio-broadcasting', state\.audioState === 'playing'\)/);
-  assert.match(radioBindings, /cycleStation\(direction, \{[\s\S]*?rotate,[\s\S]*?stationIds:/);
-  const cycleStart = radioBindings.indexOf('const cycleRadio = (direction, { rotate = true } = {}) =>');
+  assert.match(radioBindings, /cycleStation\(direction, \{[\s\S]*?rotate: !this\.actions\.isCockpitActive\?\.\(\),[\s\S]*?stationIds:/);
+  const cycleStart = radioBindings.indexOf('const cycleRadio = (direction) =>');
   const cycleMethod = radioBindings.slice(cycleStart, radioBindings.indexOf('const toggleRadio', cycleStart));
   assert.doesNotMatch(cycleMethod, /refreshTunerBand/);
   assert.match(radioBindings, /_radioTunerBandPinnedForNavigation = true/);
   assert.match(radioBindings, /listen\(\s*this\.canvas,\s*'pointerdown',\s*releaseNavigationBand/);
-  assert.match(radioBindings, /previewTuningStation\(station\?\.id \|\| null, \{ rotate \}\)/);
+  assert.match(radioBindings, /previewTuningStation\(station\?\.id \|\| null, \{\s*rotate: rotate && !this\.actions\.isCockpitActive\?\.\(\)/);
   assert.match(radioBindings, /tunerPreview\(\{\s*coordinate: this\._radioTunerCoordinate,\s*rotate: commit,?\s*\}\)/);
   assert.match(radioBindings, /this\.radio\.cancelTuning\(\)/);
   assert.match(radioControlsSource, /classList\.remove\('radio-broadcasting'\)/);
@@ -425,9 +425,9 @@ test('Radio disclosure is explicit, starts closed while off, and preserves playb
   assert.doesNotMatch(renderMethod, /_syncContextRadioLauncherState/);
 });
 
-test('successful explicit user playback hands the speaker from voice to Radio', () => {
+test('successful explicit user playback is heard beside open voice', () => {
   assert.match(radioBindings, /togglePlayback\(\{ origin: 'user' \}\)/);
   assert.match(radioBindings, /cycleStation\(direction, \{[\s\S]*?origin: 'user'/);
   assert.match(radioBindings, /commitTuningStation\(station\.id, \{ origin: 'user' \}\)/);
-  assert.match(realtime, /event\.origin === 'user' &&\s*event\.action === 'play' &&\s*this\.isActive\(\)[\s\S]*?this\.stop\(\{ preserveRadioPlayback: true \}\)/);
+  assert.match(realtime, /event\.origin === 'user' &&\s*event\.action === 'play' &&\s*this\.isActive\(\)[\s\S]*?this\.releaseRadioForVoice\(\)/);
 });

@@ -89,6 +89,8 @@ export function cesiumCapabilities(scene, only) {
       : []),
     // Lines in runs, a piece a run (`draw.js`).
     'lineBreaks',
+    // Shape and line sets say when their latest write is drawn (`draw.js`).
+    'setDrawn',
     'followFrame',
     'pointVisibility',
     // Cesium's AUTODETECT tracking frame (`follow.js`).

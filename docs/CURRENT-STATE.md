@@ -980,8 +980,10 @@ details, folded. The top image is never an icon while the item has a
 position: an item without a photo (an aircraft without photo, route or model
 included) gets a close-up map (`CloseUpMap.vue`), drawn on one canvas from
 OpenFreeMap's vector tiles in the app's dark or light toner style (`src/ui/cardMap.js`,
-`src/ui/cardMapStyle.js`), with the item's mark glowing in the accent colour
-and "© OpenStreetMap contributors · © OpenMapTiles" at its top. Hazard cards
+`src/ui/cardMapStyle.js`), with a plain dot glowing in the accent colour where
+the item is (aircraft and vessels at country level, `CLOSE_UP_ZOOM` in
+`src/ui/mapTiles.js`), and "© OpenStreetMap contributors · © OpenMapTiles" at
+its top. Hazard cards
 (earthquakes, FIRMS, fire perimeters and cyclones) draw Esri World Imagery
 or the map sources' `cardImagery`. With `cardImagery: null` they use the
 vector map. The top-corner Light map button switches the vector close-up and
@@ -1044,13 +1046,15 @@ no group with no field layer on; it reads loaded layers
 on the card's existing poll, with no request of its own. Nearby
 (`SpotConditions.vue`) lists the layers that are on within
 the Context radius, with a slider directly above the list and the item's own
-layer first. A satellite lists what is
-inside its swath instead (`src/ui/satelliteSwath.js`: its imaging sensor's
-widest swath from the bundled sensor pack, else the ground it sees above
-45° elevation), drawn to scale on its ground view. Under it, the natural hazards
-near the item (`hazardReadNear` in `src/ui/spotConditions.js`): earthquakes,
-tropical storms and wildfire perimeters within the Context radius (also on a
-satellite's card, whose Nearby keeps to its swath), from their
+layer first. A satellite with a known imaging sensor lists what is inside
+its swath instead (the sensor's widest swath from the bundled sensor pack,
+kept as `sensor.swathKm` by `widestSwathKm` in
+`src/layers/satellites/records.js`), drawn to scale on its ground view, and
+the nearest items past it under **Outside the swath**; a satellite without a
+sensor uses the Context radius like any other card. Under it, the natural
+hazards near the item (`hazardReadNear` in `src/ui/spotConditions.js`):
+earthquakes, tropical storms and wildfire perimeters within the Context
+radius (on a satellite's card too, even when its Nearby lists its swath instead), from their
 public feeds also while those layers are off, and satellite fire hits only
 while the FIRMS layer is on (no `/api/firms` request otherwise). The feeds
 are global snapshots kept 5 minutes whichever spot asks, so a pick fetches
@@ -1159,12 +1163,27 @@ airborne aircraft on screen counts also when the ground under it lies short of
 the visible ground. A view with only sky in it has no ground in view and shows
 **None in view**; airborne aircraft inside the frame still count (the camera's
 frustum, `skyFrustumTest` in `src/data/contextGeometry.js`).
-Satellites are the one range-based layer: below globe height they use
-**Overhead range**, measured from the view centre to their ground position,
-and an empty range shows up to three loaded satellites under
-**Closest to view**. The Overhead range slider shows only while Satellites are
-on and nothing is selected. The browser saves the overhead range and the card
-radius independently, from 25 to 1,000 km, defaulting to 250 km.
+Satellites, Flights and Local ADS-B use the **Overhead range** below globe
+height. A satellite counts when its ground position lies within range of the
+visible ground, or of the view centre on a sky-only or whole-hemisphere view.
+The nearest loaded satellites past the range, up to ten, appear under
+**Beyond N km**. Airborne aircraft within range of the visible ground appear
+under **Overhead within N km**. At city scale they must also stand at least
+10° above the view centre's horizon and stay until they drop below 8°.
+This angle test requires a reported height
+(`aircraftOverheadTest` in `src/ui/inspectorOverhead.js`). Of the overhead aircraft,
+the 20 nearest are listed and the rest counted ("N more in range,
+farther out"). A folded Flights card counts both its in-view and overhead
+aircraft and names the scopes contributing to the count. Its category bar covers
+the same aircraft. A selected item's card lists the aircraft overhead of the
+item the same way, measured from its altitude.
+With nothing selected, the Overhead range slider shows while Satellites are on,
+or Flights or Local ADS-B are on with a ground footprint smaller than a
+hemisphere, and no Context search is active. A selected item's card, other than
+a satellite's, shows the same slider under Radius while Flights or Local ADS-B
+are on and no Context search is active. Both sliders set the same saved
+overhead range. The browser saves the overhead range and the card radius
+independently, from 25 to 1,000 km, defaulting to 250 km.
 
 Selecting an item uses the card's radius for **Nearby**, measured from the
 item only: what lies within the radius, else up to three items
@@ -1187,14 +1206,15 @@ The Omnibar uses viewport bounds for its in-view results.
 The Bhote Koshi reconstruction panel owns its evidence controls while open.
 The independent locator lists places from its active presentation.
 
-With all layers off, Context starts closed. Open Inspect to see
-[last-known worldwide counts](#nothing-on-count-tiles) for eligible feeds
-without starting billed requests. A local view shows weather, daylight,
-available ground elevation and camera height. Globe view shows UTC and the
-share of Earth in daylight. A settled ground-facing view suggests up to three
-available layers. Opening a suggestion focuses its chip in Data Layers. With
-no suggestions, a link opens Data Layers. Both actions open Layers on a phone.
-With layers on, suggestions can appear below Nearby. The header search filters
+With all layers off, Context starts closed. With nothing selected, Inspect
+leads with [last-known worldwide counts](#worldwide-count-tiles) for eligible
+feeds at every zoom, with or without layers on, without starting billed
+requests; the layers' own cards follow it, and a selection shows its card in
+its place. A local view shows weather, daylight, available ground elevation
+and camera height. Globe view shows the share of Earth in daylight. Layer
+suggestions are switched off (`SUGGESTED_LAYERS_SHOWN` in
+`src/ui/layerSuggestions.js`); with no layers on, a link opens Data Layers,
+and on a phone it opens Layers. The header search filters
 item rows. Expanded desktop Context forms a scrollable column at the trailing
 edge, leaves room for map credits and ends at the visible Tactical HUD readout.
 
@@ -1463,19 +1483,26 @@ application hook (`src/render/cesium/cardPreviews.js`), each in a small scene
 of its own that frees its graphics context as it closes; the model comes from
 the fleet set loaded at startup, so opening a card fetches no model.
 
-The selected item's Nearby control draws a ground ring at the same radius as
-its rows. A satellite uses its swath radius. The Show range on map toggle is
-on by default and remembers its state. The ring moves with the card's position
-and redraws only when its centre or radius changes. Hiding the card or turning
-the toggle off removes it.
+The selected item's Nearby control draws a dashed amber ring at the same
+radius as its rows (`setRadiusRing` in `src/ui/entityContextBridge.js`). A
+satellite uses its swath radius when known. The ring lies on the ground except
+for airborne aircraft below 30 km, whose rings are drawn at flight level.
+Every 4 s the ring reads a moving item's tracked position or latest record,
+including while Context is collapsed. Show range on map (a circle icon) is
+on by default and remembers its state. Only a change in centre, height or
+radius redraws the ring. Collapsing Context keeps the ring with the selection.
+Clean View and recording hide it, also while Context is collapsed. Entering the
+Cockpit, clearing the selection or turning the toggle off removes it.
 
-### Nothing-on count tiles
+### Worldwide count tiles
 
-With no layer on, Context shows up to six positive cached layer counts. Flights,
-Satellites and Cameras take the first slots when available, then the most recent
-counts fill the remaining slots. Context uses a provider-wide count when available
-and marks a count retained by the layer as "Loaded". These tiles read existing
-counts and do not start feeds. A cleared layer contributes no loaded count.
+With nothing selected, Context shows up to six positive cached layer counts.
+Flights, Satellites and Cameras take the first slots when available, then the
+most recent counts fill the remaining slots. Context uses a provider-wide
+count when available and marks a count retained by the layer as "Loaded".
+While Satellites, or Flights on its regional fallback, are on, their cards
+count what is loaded and the summary omits their provider-wide tile. Reading
+the tiles leaves layer switches alone. Clearing a layer removes its loaded count.
 
 Provider caches count positioned aircraft in the OpenSky
 response cache (Live Flights), records in the CelesTrak core-group TLE caches
@@ -1493,7 +1520,25 @@ and 1,200 overall. Metered layers such as TomTom traffic and Google-backed
 layers are excluded. The browser caps the response at 16 KiB and waits up to
 10 seconds.
 
-The browser requests counts when entering the nothing-on view. Another entry
+When Flights, Satellites or Cameras have no cached count, or Satellites lack
+one of their core TLE groups, a GET asks the provider to fill its cache in the
+background. The response returns the available counts and lists fills in
+`warming`. If a fill ends during the read and its count is still missing or
+partial in that response, the layer appears in `warming` once more. Each layer
+runs at most one fill at a time and starts at most one per 30 minutes, including
+after a failure. Missing credentials or a provider cooldown can cause a
+provider to decline. Cameras build the catalog. Satellites
+fetch their missing or stale core TLE groups. Flights fetch one global OpenSky
+snapshot only with an OAuth token and outside a rate-limit cooldown, with one
+retry after a dropped connection as for `/api/flights`. Vessels and Fire
+detections read existing caches only. While the answer names a tile the server
+is filling (missing or partial), the browser asks again every 8 seconds as long
+as Inspect is shown. A failed ask during a fill waits 16, 32 and then 64
+seconds, and a fourth failure in a row ends the follow-ups. Inspect shown again
+during a fill asks once that wait (8 seconds, or the longer wait after a
+failure) has passed since the last ask.
+
+The browser requests counts when Inspect is shown. Showing it again
 can refresh them after a 30-minute cooldown. Closing the Inspector cancels
 a pending request and restores its previous cooldown. A timeout keeps the
 cooldown.
@@ -2122,7 +2167,9 @@ Voice and HUD snapshots use the shared feedState classifier. Analyst follow-ups 
 Analyst records come on demand from each layer's `getAnalystRecords`: flights, military, local ADS-B, vessels, satellites, launches, earthquakes, FIRMS (VIIRS and MODIS, with a `sensor` field), fire perimeters, cyclones, transit, bikeshare, ALPR cameras, mapped installations, datacenters and dams. `analyst_query` counts the whole loaded set (up to 250,000 records per layer; past that `coverage.records` reports `returned`, `total` and `truncated: true` and the result carries `complete: false`). Ranking keeps a top-k and scans in 20,000-row slices that yield to the page and stop when superseded. It refuses unknown fields, operators, units that do not convert (`altitudeM(ft)` converts), wrong-typed values, invalid centres, unknown scope kinds and sort fields with `code` and `allowed`, refuses a follow-up with no previous answer (`NO_RESULT_CONTEXT`) or naming other layers than that answer (`FOLLOW_UP_MISMATCH`), refuses a filter or sort on a field the manifest lists for a layer but its source does not carry (`FIELD_UNAVAILABLE`, from the layer's `getAnalystFields`) instead of counting no matches, and tells `LAYER_OFF`, `NOT_READY` and `FEED_UNAVAILABLE` apart from a real zero (each stated as a fact, never an instruction); a queried layer that is off, whether the answer is `LAYER_OFF` or `partial`, is named in `layersOff` with `turnOn` saying which calls turn it on, and the map is unchanged; with `enableLayers: true` the query turns those layers on with the request's origin, waits for their first data (at most 8 s) and is asked again, answering with `layersTurnedOn` (`layersStillLoading` when the wait ran out, `layersNotTurnedOn` when one could not be); by voice, a `radius` scope that names a place without a centre is placed by the place search (`placeSearch.geocode`) before the query, and one it cannot place is refused saying the centre can come from `resolve_area` or `search_places`; with a Flights filter set, a voice answer over Flights, and `get_entity_context`, carry `flightsFilter` and a `flightsFilterNote` ("Flights shows only helicopters, airline DAL, so other flights are not counted.") as the result's first field; an analyst answer (by its query, its layers or the Contacts window it reports) also has it in its `summary`, its spoken line (`say`, `src/voice/speech.js`) and first in the card's caveat; when only some layers can answer the result is `partial` with `unanswered` ids. The Contacts-window path applies the same filters, ranking and item shape to one immutable panel snapshot. Each aircraft layer retains at most 20,000 rows; reaching that bound sets `complete: false` and the spoken/card count becomes “At least”, never an exact claim. A superseded query never replaces follow-up memory, while sibling analyst calls from one assistant response do not cancel one another. Items carry `lat`/`lon`; the feed window (earthquakes and FIRMS: last 24 h, or for FIRMS the 24 hours to a snapshot's `at`), the precise scope and any caveat sit in `display`, which is on-screen detail rather than something the model recites. "In view" is a radius around the view centre, not the visible footprint. Satellite distance is ground distance.
 
 Contacts nearest-aircraft follow-ups retain the snapshot's distance basis even
-after the camera moves. An explicit new scope replaces that basis. Provider
+after the camera moves. A follow-up after a radius around a given place keeps
+measuring from that place, to the same point the radius measured. An explicit
+new scope replaces that basis. Provider
 instructions require an analyst query for requested lists and use the requested
 radius rather than substituting the panel's fixed window. Analyst speech carries
 stale/degraded feed status and does not speak an authoritative unavailable count.
@@ -2336,12 +2383,20 @@ tile streams in; floors resolve before new badges appear (bounded wait), and a
 badge whose cell has not resolved clamps until it does, then moves in place.
 Overlay anchors start on the same floor and write marker properties only on
 change. Once the camera is still and tiles have settled, each overlay anchor is
-replaced once by the rendered surface under it (two depth samples per paint,
-accepted only within -30/+40 m of the floor cell), so badges do not float or
-sink on slopes; wedge corners follow their own floor cells instead of staying
-level with the apex. Unknown bearings never acquire a wedge. The selected
-card's `DIRECTION` wraps after rounding to whole degrees, so a mapped bearing
-of 359.5° or more reads `0°` rather than `360°`. The row reads
+replaced once by the rendered surface under it (accepted only within -30/+40 m
+of the floor cell), so badges do not float or sink on slopes; wedge corners
+follow their own floor cells instead of staying level with the apex. A sample
+outside that window puts the badge on its floor, also when the floor resolves
+after the check. Depth samples run outside the overlay paint, one per frame
+(every 250 ms while the host stops animation frames), and only on photoreal
+tiles (or where the globe port cannot say whether the globe is drawn). A drawn
+globe answers from its terrain (`sampleHeightNow` against `terrain`), read again
+whenever a badge is rebuilt. Checked depth samples are kept per camera (up to
+2,048) until the map source changes, even with the layer off; a rebuilt badge
+reuses its sample against the current floor, or the height it was placed at
+while that floor is not cached. Unknown bearings never acquire a wedge. The
+selected card's `DIRECTION` wraps after rounding to whole degrees, so a mapped
+bearing of 359.5° or more reads `0°` rather than `360°`. The row reads
 `N nearby · M on screen`; when every loaded camera is outside the view it adds
 "None on screen — nearby cameras are outside the view" instead of looking
 unloaded. `scripts/qa-alpr-journey.mjs` drives an Austin journey with ALPR off,
@@ -2485,6 +2540,17 @@ CCTV loops finite video clips (live HLS does not loop) and has color-coded
 viewsheds, save-gated direct-manipulation calibration, `viewshed`/`adjust` voice
 actions, shared-floor E/N drag grounding, and bounded snapshot requests.
 Citywide static-plane LOD/pacing is not in runtime.
+
+The CCTV projection loop asks for no frames. The monitor plane's draw set
+(`src/render/cesium/drawQuads.js`) asks for the frames that bind a new still,
+and a shown, playing video quad for each next frame, waking on the video's
+play, playing, canplay, loadeddata and seeked. While the active camera's
+video plays on a shown plane, the loop also holds continuous rendering
+(`cctv-projection`), so the scene draws at the Display frame rate even when
+another holder asks for less; the hold goes when the video pauses, stalls,
+hides or the loop stops. A camera showing a still draws nothing between new
+images; until its first still arrives, its placeholder reaches the plane
+about once a second.
 
 ## Traffic and bike share
 
@@ -2738,7 +2804,9 @@ application supplies the overlay host and snapshot source. A caller handing
 it a Cesium viewer, with no renderer bound, loads the
 `./render/cesium/unbound` export once first. `depthColor` returns a renderer
 colour `[r, g, b, a]` and `depthAccent` its CSS. The standalone adapter uses the USGS daily feed,
-M2.5+ filtering, static discs, magnitude labels and analyst records. Disabling or
+M2.5+ events USGS classifies as `earthquake` (a missing or null type falls back to
+magnitude; a non-string type is a malformed row), static discs, magnitude labels
+and analyst records. Disabling or
 destroying the layer cancels pending work and ignores late results. While on,
 the layer registers its quakes of magnitude 6 and up
 (`EARTHQUAKE_MARK_MAGNITUDE`) with the world clock as timeline marks, spanning
@@ -3199,9 +3267,12 @@ reports that are one flight and both carry a track, the icon is drawn along, and
 trail drawn through, one curve (`src/data/fixCurve.js`): a biarc, two constant-rate
 turns sent to the renderer as contract `arc` segments, passing through both reports and
 leaving each along its reported track, so the icon sits on its trail with no offset.
-Pairs with no track, slower than 40 m/s, or with a track more than 75° off the line
-between them are joined straight. The trail samples the curve at least every degree of
-turn. History from before tracking started, and the backfill, run report to report the
+Pairs with no track, slower than 10 m/s, or with a track more than 75° off the line
+between them are joined straight, the trail as the icon. The trail samples
+the curve at least every degree of turn. While an aircraft is tracked (Flights and
+Military Flights), its source's track is read again every minute (`TRAIL_REFRESH_MS`) and
+replaces the trail up to the track's newest fix, so a dense track keeps the trail's shape
+between live reports instead of chords from one report to the next. History from before tracking started, and the backfill, run report to report the
 same way.
 The trail never runs past the icon or through its 3D model, and the head runs from the
 newest kept point outside the model to the icon (to the model's tail when the model is
@@ -3536,8 +3607,12 @@ Parameters remain directly below Detection, with slider values contained by
 the panel at its supported widths. The same nodes and state return to the map
 Display on exit, so Cockpit does not maintain a second control state.
 
-The strip's Radio popover exposes compact power, transport, station, and
-volume controls. Cockpit Previous/Next changes the selection without starting
+The strip's Radio popover holds the shared Radio mini player and station
+list (with its filters and tuner), which Context teleports into its
+`#cockpit-radio-mini` and `#cockpit-radio-stations` slots. Station distances
+are measured from the ridden satellite in the orbital view and left out for
+other Cockpit subjects, as the Context view's centre does not follow the
+Cockpit. Cockpit Previous/Next changes the selection without starting
 the map-view station flights that compete with the first-person camera; like
 the Context Previous/Next buttons, it plays (with broadcaster fallback) only
 while a stream is already active.
@@ -3634,8 +3709,18 @@ civilian or military contact carries voice selection authority through
 navigation, so the aircraft entered is also the durable target used by Copy
 Link and reload. Missing context values render as `—` with an accessible
 “Unavailable” name. Because the panel hosts its own Previous/Next controls,
-the ONLY condition that hides it is the absence of a context snapshot.
-Contact identity never gates visibility — hiding on a non-aircraft subject
+it stays up while a context snapshot is loaded. Without one it shows one of
+two states for a flown aircraft: a Live Flights subject gets **Airline
+flights**, up to five passenger airline flights within 250 km, filled up to
+three with the nearest loaded ones farther out under **Beyond 250 km** (major
+passenger carriers from every region, military and stale aircraft left out).
+A row rides its flight. Next rides the nearest loaded passenger flight not yet
+visited, at any distance. Previous returns to the newest flight ridden before
+that is still loaded and eligible, however far, passing over any that left
+the feed.
+A Military Flights subject gets **Contact data unavailable**. Other subjects
+without a snapshot hide the panel. Contact identity never gates visibility —
+hiding on a non-aircraft subject
 would strand the operator the moment Next lands on a vessel or an
 installation.
 
@@ -3753,15 +3838,28 @@ or menu. The heading tape is a straight strip that scrolls continuously with
 the camera, so the caret reads the view's exact heading, while the readout
 above it keeps the ship's true heading; a ring with a centre dot marks the bow
 (prograde) and a ring with a cross the stern (retrograde) at their bearings
-from the caret. The bridge radar
+from the caret. The bridge radar sits at the bottom left (physical left
+in every direction, as the Contact window does) and
 shows nearby AIS ships heading-up and opens at 3 NM
 (`DEFAULT_RADAR_RANGE_NM` in `src/cockpitRadar.js`); its range button steps
 3, 6, 12 and 24 NM and the chosen range is kept across bridges. Own ship
 sits where the camera rides (its fix dead-reckoned) and contacts at their
 last fixes, where the vessel layer draws them, so the scope matches the view
-out of the window. Contact
-Previous/Next and Live Signals aircraft handoffs are refused on the bridge and
-the Contact card stays hidden. Exit returns the camera to the vessel's map view
+out of the window. With fewer than three contacts on the scope, a
+**Beyond radar range** list under it names the nearest civilian vessels
+outside the range with their distance. The radar header's Previous and Next
+move the bridge between civilian vessels (cargo, tankers, passenger, fishing
+and leisure, by `vesselCategory`): Next rides the nearest one not yet visited
+on this bridge, at any distance, and Previous goes back through the visited
+ones, skipping vessels the bridge cannot select now (gone from the feed,
+stale, hidden or off known ground). A vessel that leaves the feed keeps its
+place on the path, so Next does not offer it again when it returns. Each
+button's title names the vessel it reaches. On windows up to 760 px wide or
+600 px tall only the Previous and Next row shows. Up to 760 px wide it sits at
+the bottom right. On a wider window at most 600 px tall it sits at the bottom
+left, the physical left also in right-to-left languages. Contact Previous/Next
+and Live Signals aircraft handoffs do not apply on the bridge, and the
+Contact card stays hidden. Exit returns the camera to the vessel's map view
 through the layer's own focus. Tracking an aircraft or losing the vessel
 selection ends the bridge without refocusing the ship. `src/ui/cockpitBridge.test.mjs`
 covers entry, readouts, refusal and exit.
@@ -3939,25 +4037,24 @@ time. TRACK ACQUIRED stays first. Then:
   marked as the subject is (`FOCUS · …`, `Release the camera from …`), ends
   the focus. With Mapped Installations off the layer keeps its records, so
   nothing is listed then: a SITES STANDBY row says to turn the layer on.
-- **Satellites**: the nearest shown satellites to the ridden one, debris
-  left out (the satellites layer's bounded `getNearestPositions`, measured
-  from the satellite itself), with their bearing from the top of the frame
-  and distance. A row (`Ride …`) rides that satellite. While there is a
-  satellite ridden before this one, a RETURN · _name_ row goes back to it; if
-  that satellite has left the catalogue it is dropped and RETURN offers the
-  one before. Riding stays in orbit: the satellites layer tracks the new
-  satellite (`trackById`), the Cockpit takes the camera back at once and
+- **Satellites**: Live Signals lists none. Satellite navigation lives in the
+  orbital panel alone: Previous goes back to the satellite ridden before
+  (one that left the catalogue is skipped), Next to the nearest shown one
+  not yet ridden, and Closest lists the three nearest, debris left out (the
+  satellites layer's bounded `getNearestPositions`, measured from the
+  satellite itself). Riding stays in orbit: the satellites layer tracks the
+  new satellite (`trackById`), the Cockpit takes the camera back at once and
   marks it as the ridden subject, any ground focus ends with the view easing
   back to nadir, and the camera hops to the new satellite along the great
   circle over 1.2 s (cut under reduced motion), keeping the zoom. Until the
-  camera is on the new satellite the page shows only TRACK ACQUIRED and
-  RETURN (and SITES STANDBY with Mapped Installations off), then rebuilds
-  at once. The new satellite's TRACK ACQUIRED carries the time it was
-  ridden. The hop starts from where the camera was, which does not follow
-  the old satellite on.
+  camera is on the new satellite Live Signals shows only TRACK ACQUIRED (and
+  SITES STANDBY with Mapped Installations off), then rebuilds at once. The
+  new satellite's TRACK ACQUIRED carries the time it was ridden. The hop
+  starts from where the camera was, which does not follow the old satellite
+  on.
 
-Sites take two rows while satellites fill the rest, more when there are
-fewer satellites. The Contact card stays hidden in orbit.
+Sites fill the rows under TRACK ACQUIRED. The Contact card stays hidden in
+orbit.
 
 The focus (`src/ui/cockpitOrbitalFocus.js`, geometry in
 `src/cockpitOrbitalFocus.js`) aims the look each frame from the satellite's
@@ -4031,7 +4128,11 @@ under it, and a NORAD · COSPAR · TLE-epoch line, ending with the element
 set's age (`<1 H OLD`, then whole hours, then whole days: the gap, either
 side, between the epoch and the world-clock time the satellite is shown at), whose TLE button
 unfolds the two element lines; each row is left out when the satellites layer does not
-know it. The
+know it. The card's header has Previous and Next: Next rides the closest
+eligible satellite not yet ridden in this orbital visit, Previous the one
+ridden before, each titled with the satellite's name. A **Closest
+satellites** list under the details rides any of the three nearest, and the
+collapse button folds the card to its header. The
 aircraft and bridge instruments, tapes, compass, radar, look controls,
 position readout, route card and Contact card are hidden; the vision-style
 switcher, briefing card (Live Signals as above, Local and Regional for the sub-satellite point; the
@@ -4072,7 +4173,7 @@ the catalog entry it belongs to (ISS (NAUKA), the ISS itself for Zarya,
 POISK, the docked vehicle) and the views on offer, worked out from the same
 sample the model is then placed on, so the camera stays on the model. The
 Cockpit rides the view's own entry (`switchOrbitalSatellite`, as riding
-another satellite from Live Signals), so the readout, the TLE and the signals
+another satellite from the orbital panel), so the readout, the TLE and the signals
 describe the module the view is from; a view whose entry is missing or cannot
 be tracked keeps the entry ridden, and is not retried until the view changes.
 Leaving the Cockpit from a station view selects Nauka (when the catalog has
@@ -5089,8 +5190,10 @@ visits to one place share a key but does not bound how many distinct places a
 session visits; without eviction a long session would retain every coordinate
 it resolved. Eviction is least-recently-used:
 a consumer read, including a warm hit in a batch lookup, promotes its entry, so
-the cell being watched is not dropped for having been resolved early. The bound sits far above a city-scale session, so
-normal use never evicts and issues no additional proxy requests. A batch's
+the cell being watched is not dropped for having been resolved early. The
+cache keys an ordinary coordinate by its packed 5-decimal indices; the proxy
+still gets the 5-decimal text. The bound sits far above a city-scale session,
+so normal use never evicts and issues no additional proxy requests. A batch's
 results are assembled from what that call resolved or found warm, so eviction
 during a large batch cannot report one of its points as unresolved. Eviction
 leaves Re:Earth and geoid-fallback entry semantics, the fallback cooldown and
@@ -6554,11 +6657,11 @@ by `scripts/qa-emergency-squawk.mjs`. Both accept `--timeout-ms` for slow boot.
 
 Fire Perimeters uses capped, timed server reads with stale-on-error caching and a per-client limit. A stale snapshot is served for at most 24 hours; the layer row then reads STALE, dated by that snapshot's fetch, and `get_fire_perimeters` returns `stale` and `retrieved_at` with "(data may be stale)" in its summary. Link checks cancel on disable or selection change.
 
-Fire Perimeters draws the fires and burned-area pieces of its source's snapshot. The `getSnapshot` contract is documented in the JSDoc of `createFirePerimetersLayer` (`src/layers/perimeters/index.js`). Pieces are coloured by age at `at` (or now). Areas under 6 hours old are yellow, 6–24 hours orange, and 1–3 days red. Older areas, areas of unknown age and areas dated after `at` are dark red. When every piece has its own `id`, each read compares the pieces by id and changes only those added, removed or moved to another age band. A moved piece is recoloured in the draw sets it is in. A new piece goes where the snapshot's order puts it. After every drawn piece, it goes into the newest set, and a new set starts once the newest holds 8,000 fills or 2,000 lines. Ahead of a drawn piece, it goes into that piece's set, which is then written whole. A snapshot with a piece without an `id`, or with an id repeated within a fire or containing a lone UTF-16 surrogate, is drawn whole. It is redrawn when `revision` changes or a piece moves to another age band, and on every read without a string `revision`. `scripts/qa-perimeters-perf.mjs` times an hourly step of a synthetic peak day (1,000 pieces, 0.8 million vertices) on Cesium. The legend counts fires by `lastGrowthTime` at the moment of the last successful read, matching the map, and shows the source's `note`. A failed read keeps the last picture and the row shows the error. For a snapshot with a past `at`, a card can link only to an InciWeb incident that began by that time. Of several same-name incidents in the fire's state, it links the one that began nearest the fire's discovery. If none of them began by then, or the ones that did failed to load, it links the fire's complex page by the same rule. A page that fails to load is skipped until the fire is selected again or a read finds its card without a link. `analyst_query` counts `ageHours` from `at` too and treats times after `at` as unknown. Context's nearby hazards show a fire's update time, else its discovery time, only when it is not after `at`; with both after it, the row shows no time.
+Fire Perimeters draws the fires and burned-area pieces of its source's snapshot. The `getSnapshot` contract is documented in the JSDoc of `createFirePerimetersLayer` (`src/layers/perimeters/index.js`). Each fire draws as one orange fill and its outer edge as a light amber line over a dark halo, so the map shows no age. Where a piece's line runs along another piece's ring of the fire (growth cut from the area around an older piece), that part runs inside the fire and is left out, so no lines run between growth bands (`src/layers/perimeters/edges.js`). From 80 km out each fire also has a flame marker at its card anchor, sized by its acres and drawn under aircraft, and from 80 to 1,200 km a "name · acres" label, at most 64 at once, the largest fires in view. A click on a marker or label selects the fire as a click on its area does. When every piece has its own `id`, each read compares the pieces by id and writes only the fills added or removed and the edges of their fires; `src/layers/perimeters/drawing.js` says how fills are kept in sets and edges in groups of fires. A revised fire's new piece can return to the set its old piece left, so that set swaps the old fill for the new in one rebuild. On renderers with `setDrawn`, including Cesium, the layer prefers the old set when it has room or holds nothing else. When a fire moves to a different set or splits across sets, each set it leaves keeps its old fill until every set receiving new pieces says `drawn`. Old and new fills can overlap for one rebuild. A fire moving between edge groups keeps its old edge and halo in the same way. Without `setDrawn`, the old fill and edge go at once. Halos draw over fills and edges over halos by `drawOrder`. A snapshot with a piece without an `id`, or with an id repeated within a fire or containing a lone UTF-16 surrogate, is drawn whole into one set of each kind. It is redrawn when `revision` or the fires it draws change, and on every read without a string `revision`. `scripts/qa-perimeters-perf.mjs` times an hourly step of a synthetic peak day (1,000 pieces, 0.8 million vertices, each growth ring cut from the last) on Cesium. The legend is one row, "Burned area", with the number of fires, and shows the source's `note`. Context's nearby hazards show a fire's update time, else its discovery time, only when it is not after `at`; with both after it, the row shows no time. A failed read keeps the last picture and the row shows the error. For a snapshot with a past `at`, a card can link only to an InciWeb incident that began by that time. Of several same-name incidents in the fire's state, it links the one that began nearest the fire's discovery. If none of them began by then, or the ones that did failed to load, it links the fire's complex page by the same rule. A page that fails to load is skipped until the fire is selected again or a read finds its card without a link. `analyst_query` counts `ageHours` from `at` too and treats times after `at` as unknown.
 
 Analyst queries over a fixed scope (a region, a resolved or drawn area, an annotation, a radius around a given place) place a fire at its `analystPoint` when the snapshot gives a valid one (`getAnalystQueryRecords` passes it as `areaLat`/`areaLon`), else at its card anchor; distance sorting around a given place measures to the same point, and a follow-up applies the same rule to the remembered fires. In view and around the pointer (a radius the pointer resolves, marked `fromPointer`), the listed position, the card, Context, Nearby, search and `get_entity_context` use the anchor, where the fire is drawn. With `source.analystFields`, `analyst_query` refuses any other manifest field (`FIELD_UNAVAILABLE`) instead of answering zero. The derived field `ageHours` needs `discoveredTime`. Without a field list, every manifest field counts as carried (WFIGS).
 
-WFIGS keeps one current perimeter per fire, so each of its polygons is one piece. Colour shows the age of the perimeter based on `poly_PolygonDateTime`. When that field is empty, the source falls back to `poly_DateCurrent`, which changes with any edit to the record. A time more than 10 minutes ahead of the browser clock counts as unknown, a nearer one as now. The `revision` follows fire ids and `poly_DateCurrent`. For a fire without `poly_DateCurrent`, it follows the mapping time and outline. A piece's `id` is that version (else a hash of the mapping time and outline) and the polygon's place in the perimeter. WFIGS snapshots always have `at: null`. The package's `./layers/perimeters/records` export carries `perimeterAnchorDegrees` and the snapshot helpers without rendering code, so a server or worker stands an incident card where the map does.
+WFIGS keeps one current perimeter per fire, so each of its polygons is one piece. A piece's `born`, and its fire's `lastGrowthTime` on the card, come from `poly_PolygonDateTime`. When that field is empty, the source falls back to `poly_DateCurrent`, which changes with any edit to the record. A time more than 10 minutes ahead of the browser clock counts as unknown, a nearer one as now. The `revision` follows fire ids and `poly_DateCurrent`. For a fire without `poly_DateCurrent`, it follows the mapping time and outline. A piece's `id` is that version (else a hash of the mapping time and outline) and the polygon's place in the perimeter. WFIGS snapshots always have `at: null`. The package's `./layers/perimeters/records` export carries `perimeterAnchorDegrees` and the snapshot helpers without rendering code, so a server or worker stands an incident card where the map does.
 
 The incident card rounds the WFIGS size to whole acres, except under one acre,
 where it keeps the reported hundredths: a 0.25-acre fire reads `0.25 ac`, not
@@ -6761,7 +6864,9 @@ step skips as `no Google key`.
 
 KartaView (`providers/kartaview/`) is keyless and browser-side: CORS is open
 on `api.kartaview.org` (the documented `api.openstreetcam.org` answers but
-serves empty tiles), `cdn.kartaview.org` and `storage*.openstreetcam.org`.
+serves empty tiles) and `cdn.kartaview.org`. Photos always load through the
+`cdn.kartaview.org` image proxy, probes too: `storage*.openstreetcam.org`
+resolves to a private address, so a browser only times out on it.
 Its chip starts off. Coverage comes from z14 JSON tiles below 2.5 km above
 ground and z13 up to 6 km (lower zooms take seconds per tile; z10 does not
 answer), so higher up the hint says to zoom in, and an empty view says there
@@ -7268,6 +7373,15 @@ The sampler then verifies pick ownership at all nine points.
 Noir samples also exclude its deliberately vignetted outer field, using shader
 settings and screen position rather than observed brightness. Selected-trail
 diagnostics report every condition even when selection fails.
+
+On a terrain globe Transit reads vehicle and trail heights from the loaded
+surface (`heightsOf(viewer).now` against `'terrain'`: the finest terrain mesh
+loaded at the point, not necessarily the one drawn) and keeps them per point
+(`src/layers/transit/height.js`). Kept heights are read again within a time
+budget until no terrain tile has loaded for a while, vehicle positions first,
+then the paths markers are drawn along, then undrawn history; reuse times and
+budgets are in `src/layers/transit/policy.js`. Checked only against Boston's
+MBTA feed on a keyless terrain globe.
 
 Transit brackets use the normal-composite overlay surface: a 1.25 px mode-colour
 stroke over 3.25 px dark backing. Other contact themes keep their own
@@ -7854,11 +7968,15 @@ membership/station order so input permutations do not rename them.
 
 Voice interprets “turn on/start the radio” as Radio Play, including when it is
 combined with a camera action. Explicit “show/enable the Radio layer/markers”
-remains a silent layer-only action and does not close the voice session.
+remains a silent layer-only action.
 
-Successful explicit user playback from Play/Resume, Previous/Next, the tuner,
-or a globe station closes an active voice session only after Radio reaches
-`playing`; a failed stream leaves voice active.
+Voice and Radio play together. Voice stays open when Radio starts, whether
+voice started it or the user did (Play/Resume, Previous/Next, the tuner or a
+globe station). Radio is muted while voice connects, while the user or the
+assistant speaks, while a reply or tool is running and while Space is held,
+and fades back in once voice is listening again. Its stream keeps playing
+under the mute rather than pausing. Playback the user starts by hand cancels a
+voice-started playback still being prepared.
 An interrupted or superseded voice turn aborts pending Radio location resolution
 before it can enable the layer or select a station. Radio enable and disable are
 abort-aware manager transactions: cancellation restores the authoritative
@@ -7917,7 +8035,7 @@ These controls commit their authority only after semantic success, so a failed
 stronger control cannot suppress a valid completed sibling. Pause uses the
 production player's synchronous boolean contract; Stop and Disable additionally
 handle their awaited failure paths. The control's function output is sent before a failed reservation releases,
-so resumed playback cannot close the voice channel before the failure is
+so resumed playback cannot become audible before the failure is
 reported. Resumed handoffs own their attempt-scoped cleanup, so a stale predecessor
 cannot clear the successor's in-flight result or block a later failed
 reservation from resuming it again.
@@ -7981,7 +8099,7 @@ silently demoting every later lookup for the session.
 - **Detection is owned by the CONTACTS session, not by Cockpit:** activating Contacts forces detection on at the shared military preset (`MILITARY_DETECTION_PRESET` — Dense @ 75%, the same frozen object the CRT/NVG/FLIR styles apply), and it then stays on for the whole session — cockpit enter, cockpit exit and third-person tracking are moves WITHIN Contacts and do not touch detection at all. A manual DETECT change during the session holds for the rest of it. Deactivating Contacts restores the pre-Contacts state, except that a map style chosen during the session keeps its own auto-enable preset rather than the entry snapshot. The trigger lives on `_syncContactsDetection()`, called from `_syncContextModeButtons()` and gated on `!_contextModeChanging` so it fires at transaction settle, never at click — a failed activation cannot strand detection on. Policy in `src/contactsDetectionPolicy.js`.
 - If a civilian or military aircraft is already tracked when `CONTACTS` becomes operational, that source-owned track is adopted as the Context subject before nearest-contact autofocus. Context rechecks the tracker after its dependencies settle, so a newer selection wins, while an explicit clear during activation prevents fallback from silently selecting a replacement. Cockpit entry remains unavailable until that Context transaction has settled, so its camera takeover cannot clear Cesium tracking before adoption. Adoption does not recreate tracking or transfer camera ownership; it initializes the normal 250 km ring, history, proximity results, and Cockpit Previous/Next state for the original aircraft. With no tracked aircraft, an AIS vessel already selected (the vessel layer's `getSelectedInfo()`) becomes the subject, at activation and again when a deferred dependency settles, exactly as a vessel selected while `CONTACTS` is on; no nearest flight is picked and the camera is not moved.
 - **Search nearby sites**, a chip on the mapped installations' Data Layers row while the layer is on (one search at a time), retains the bounded OSM results and makes one user-initiated, view-biased Google Maps Places text search for “military installation.” Google results are source-stamped, deduplicated against OSM by rounded location/name, and remain mapped context rather than operational claims. If Places is unavailable or the API is not enabled for the supplied key, OSM context remains available. A view across the antimeridian is searched around its own centre, with a radius from its real width.
-- The Context header holds its title, search, expand and collapse controls. Radio has no header shortcut: its stations show in Context while its layer is on, with its tuner, transport and volume in a fold under the list, and it turns on and off in Data Layers, whose Radio row shows the local SDR card while Local receiver is chosen. A mini player carries a playing station while the list is out of view. Cockpit keeps its own compact Radio utility.
+- The Context header holds its title, search, expand and collapse controls. Radio has no header shortcut: its stations show in Context while its layer is on, with its tuner, transport and volume in a fold under the list, and it turns on and off in Data Layers, whose Radio row shows the local SDR card while Local receiver is chosen. A mini player carries a playing station while the list is out of view. In the Cockpit the Radio utility shows the same mini player and station list.
 - Context is set for reading in every theme: the panel draws no glow halo, and its section titles share the side panels' dock-label colour.
 - Context draws no selected-entity model preview: it has no geometry extracted from the selected entity's actual asset.
 - In Cockpit, the left accordion stays below the HUD inside its measured safe top/bottom lane. The cockpit briefing opt-in is labeled `CYCLE OFF` / `CYCLE ON`, with state-specific help that distinguishes page cycling from continuously refreshed live data. The neutral standby summarizes both chooser modes, while the `CONTACTS` and cycle controls keep their short visible state as the accessible name and expose longer help only as a title.
@@ -10042,6 +10160,18 @@ on it.
   successful TileJSON metadata prefetched at enable and cached for the source lifetime, z12 wide pass and
   z14 detail below 4.5 km. The nearest 16 intersecting detail tiles cover the
   near field; coarse roads remain outside successfully loaded detail cores.
+  A coarse road wholly inside one of the four regions around a loaded core
+  is kept from its extent and goes through the clipper once, on the first
+  core, only for its 12 m minimum; the others are clipped. The final detail
+  snapshot reuses the roads parsed from streamed tiles in that pass as fresh
+  copies of that parse, each with its record's flow. A chunk that took the
+  view estimate, and every chunk while mesh floors apply, reads the floor
+  again and is built again where its heights changed. It parses every coarse
+  road it adds, including those kept by extent; in Hybrid, flow that lands
+  after the tiles publishes new fill copies, which are parsed again. Each
+  parse, and each paint's provisional heights, read a DEM floor once per
+  ~111 m cell, with direct reads at rounding boundaries; mesh floors are read
+  per point.
   Partial coverage retains coarse roads under missing tiles and retries at most
   three times with bounded backoff, reusing successful tiles. A failed detail pass retains major roads and separately
   reports "Detailed roads unavailable". OpenMapTiles admits motorway, trunk,
@@ -10480,6 +10610,12 @@ to its source feature, including generated IDs and IDs that collide with
 Cesium's multipart suffixes. Each segment gets its own feature's styling, click
 destination and horizon-culling reference, and each source feature has one
 reference stem. The source collections are not modified.
+
+Landing pins without a height are ground-clamped billboards, and Cesium
+reads the terrain height as it creates each one. A load adds the pins to
+their set `CABLE_LANDING_REVEALS_PER_FRAME` per rendered frame, those in
+view from the camera first, so switching the layer on does not do every
+read in one task; a disable drops the ones still waiting.
 
 Natural Earth regions and neighborhood polygon lookup are package exports,
 with lazy loaders, retry behavior, bundled datasets and attribution. The cable

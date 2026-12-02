@@ -1095,8 +1095,24 @@ async function main() {
       await step(
         'panorama row segments keep arrow navigation, wrapping and focus',
         async () => {
-          await page.click(`${LAYER_ROW} [data-chip-id="sl-pano-flat"]`);
+          await openStreetLevelRow(page);
+          const flat = `${LAYER_ROW} [data-chip-id="sl-pano-flat"]:enabled`;
+          await page.waitForSelector(flat, { visible: true });
+          // The rail can still move after the photo card closes. Begin the
+          // keyboard drill on the enabled control without aiming at a moving row.
+          await page.focus(flat);
+          await page.keyboard.press('Space');
           await panoIs(page, 'flat');
+          // The arrows move from the option holding focus. The photo closed
+          // just before can still move focus while its card settles, so the
+          // keys start from a focused option.
+          await page.focus(flat);
+          await page.waitForFunction(
+            (selector) =>
+              document.activeElement === document.querySelector(selector),
+            { timeout: 5_000 },
+            flat,
+          );
           await page.keyboard.press('ArrowRight');
           await panoIs(page, 'all');
           await page.keyboard.press('ArrowLeft');

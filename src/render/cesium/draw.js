@@ -45,6 +45,7 @@ import {
 } from '../../data/iconTrueSize.js';
 import { isViewRef, viewLayout } from '../../data/viewSheet.js';
 import { blendHost } from './setBlend.js';
+import { restoreFrameCamera } from './heights.js';
 import { createModelSets } from './drawModels.js';
 import { materialTexture } from './internals.js';
 import { createMeshSets } from './drawMeshes.js';
@@ -884,6 +885,8 @@ export function createCesiumDraw({
   const timeWindows = ageFades && capabilities.has('lineTimeWindow');
   // And as several runs, not joined across their breaks (`LineItem.breaks`).
   const lineBreaks = capabilities.has('lineBreaks');
+  // Shape and line sets say when their latest write is drawn (`drawn`).
+  const drawnSets = capabilities.has('setDrawn');
   // Fields share the sets' ids.
   const fieldPart = createCesiumFields({
     scene,
@@ -912,6 +915,7 @@ export function createCesiumDraw({
   function silence(record) {
     record.listeners.ready.clear();
     record.listeners.loadFailed.clear();
+    record.listeners.drawn?.clear();
   }
 
   function makeSet(kind, spec, build) {
@@ -921,6 +925,9 @@ export function createCesiumDraw({
     const listeners = {
       ready: listenerList(report),
       loadFailed: listenerList(report),
+      ...(drawnSets && (kind === 'shapes' || kind === 'lines')
+        ? { drawn: listenerList(report) }
+        : {}),
     };
     const record = {
       kind,
@@ -1261,8 +1268,12 @@ export function createCesiumDraw({
     ]) {
       const call = handle[name];
       if (!call) continue;
+      const write = name !== 'setOptions' && listeners.drawn;
       handle[name] = (...args) => {
-        if (!record.disposed) return call(...args);
+        if (record.disposed) return;
+        // `drawn` is owed for this write (`tellDrawn`).
+        if (write) record.drawnOwed = true;
+        return call(...args);
       };
     }
     const { set: showSet } = Object.getOwnPropertyDescriptor(handle, 'show');
@@ -1413,6 +1424,7 @@ export function createCesiumDraw({
   ) {
     const old = record.host;
     const waiting = ground?.length ? ground : null;
+    const wasGround = !!record.ground?.length;
     // The set keeps its place among the scene's primitives: a rebuild draws
     // where it drew, so stacking (and picks among overlapping items) does
     // not change with each update. Its place is under whatever was above
@@ -1456,8 +1468,9 @@ export function createCesiumDraw({
     if (at >= 0) scene.primitives.add(host, at);
     else scene.primitives.add(host);
     showHosts(record);
-    // A new set's host comes in last; it takes its place by draw order.
-    if (!old) orderHosts();
+    // A new set's host comes in last, and one that starts or stops holding
+    // ground moves to the other group: it takes its place by draw order.
+    if (!old || wasGround !== !!waiting) orderHosts();
   }
 
   /**
@@ -1481,20 +1494,6 @@ export function createCesiumDraw({
   }
 
   /**
-   * `SetSpec.drawOrder`: the sets' hosts stacked in the scene's primitives
-   * by their draw order. Of opaque billboards and points that skip the
-   * depth test, Cesium draws the one in the earlier primitive on top (both
-   * at the near plane, the later fails the depth test) and picks it, so a
-   * higher order goes earlier; of one order, in the order they were made.
-   * The hosts trade places among the slots they hold, so nothing else in
-   * the scene moves. Nothing moves while every set is at 0 (unless an order
-   * just changed, `changed`), so sets at 0 stack as they were first drawn;
-   * nor while the hosts are already in order.
-   * Translucent ones blend order-independently, whatever their order, and
-   * items in different view frustums stack nearer frustum first.
-   * @param {boolean} [changed]
-   */
-  /**
    * Whether GPU icon sets with `drawOrder < 0` can run on the depth-texture
    * log-depth surface path (matching `IconSetPrimitive` and Cesium's
    * `Scene.prototype.updateFrameState` log-depth check, which disables log
@@ -1513,67 +1512,117 @@ export function createCesiumDraw({
   }
   let lastSurfaceDepthSupported = surfaceDepthSupported();
 
+  const orderOf = (record) => record.spec.drawOrder ?? 0;
+  /** Whether a ground set stacks with the trails, over every other. */
+  const isTrail = (record) => orderOf(record) <= TRAIL_DRAW_ORDER;
+
+  /**
+   * `SetSpec.drawOrder`: the sets' hosts stacked in the scene's primitives
+   * by their draw order, in two groups, each among the slots it holds so
+   * nothing else in the scene moves.
+   * - Hosts with ground primitives (clamped fills, draped lines): Cesium
+   *   draws the one later among the scene's primitives on top and picks it,
+   *   so a lower order goes earlier; sets at or below `TRAIL_DRAW_ORDER`
+   *   (trails, rail routes) go after every other (`isTrail`). Of one
+   *   order they keep their places: a new set's host comes in last, on top
+   *   of its order. A host still retiring moves with the set's host, under
+   *   it.
+   * - The rest: of opaque billboards and points that skip the depth test,
+   *   Cesium draws the one in the earlier primitive on top (both at the
+   *   near plane, the later fails the depth test) and picks it, so a higher
+   *   order goes earlier; of one order, in the order they were made.
+   *   Surface GPU icon sets (drawOrder < 0, default or translucent blend) on
+   *   depth-texture log-depth scenes render and pick with depthMask: false
+   *   in Pass.OPAQUE (so PickDepth ignores icons and orbital 3D
+   *   models/satellites stay in front); they draw last in ascending
+   *   drawOrder (ties: later-made first so earlier-made paints/picks on
+   *   top). Without depthTexture or log depth (including orthographic
+   *   frustums), or with opaque/additive blend, GPU sets keep standard
+   *   descending drawOrder. Translucent ones blend order-independently,
+   *   whatever their order, and items in different view frustums stack
+   *   nearer frustum first.
+   * A group moves only while one of its sets is at an order other than 0,
+   * or with `changed` (a set's order or blend just changed, or the surface
+   * path did), and only when its hosts are out of order.
+   * @param {boolean} [changed]
+   */
   function orderHosts(changed = false) {
     if (!live()) return;
     const surfaceSupported = surfaceDepthSupported();
     lastSurfaceDepthSupported = surfaceSupported;
-    let ordered = changed;
-    for (const record of sets.values())
-      if ((record.spec.drawOrder ?? 0) !== 0) ordered = true;
-    if (!ordered) return;
-    const placed = [];
+    const primitives = scene.primitives;
+    const slots = new Map();
+    for (let i = 0; i < primitives.length; i++) slots.set(primitives.get(i), i);
+    const groups = { ground: [], sprites: [] };
+    const ordered = { ground: changed, sprites: changed };
     for (const record of sets.values()) {
       if (!record.host || record.host.isDestroyed?.()) continue;
-      const slot = slotOf(record.host);
-      if (slot >= 0) placed.push({ record, slot });
+      const slot = slots.get(record.host);
+      if (slot === undefined) continue;
+      const kind = record.ground?.length ? 'ground' : 'sprites';
+      groups[kind].push({ record, slot });
+      if (orderOf(record) !== 0) ordered[kind] = true;
     }
-    const slots = placed.map(({ slot }) => slot).sort((a, b) => a - b);
-    // Surface GPU icon sets (drawOrder < 0, default or translucent blend) on
-    // depth-texture log-depth scenes render and pick with depthMask: false in
-    // Pass.OPAQUE (so PickDepth ignores icons and orbital 3D models/satellites
-    // stay in front); they draw last in ascending drawOrder (ties: later-made
-    // first so earlier-made paints/picks on top). Without depthTexture or log
-    // depth (including orthographic frustums), or with opaque/additive blend,
-    // GPU sets keep standard descending drawOrder.
     const isSurfaceGpu = (record) =>
       surfaceSupported &&
       Boolean(record.gpu) &&
-      (record.spec.drawOrder ?? 0) < 0 &&
+      orderOf(record) < 0 &&
       record.spec.blend !== 'opaque' &&
       record.spec.blend !== 'additive';
-    const wanted = [...placed].sort((a, b) => {
-      const aSurf = isSurfaceGpu(a.record);
-      const bSurf = isSurfaceGpu(b.record);
-      if (aSurf !== bSurf) return aSurf ? 1 : -1;
-      if (aSurf)
+    // Ground and sprite hosts hold slots of their own: `slots` serves both.
+    if (ordered.sprites)
+      placeHosts(groups.sprites, slots, (a, b) => {
+        const aSurf = isSurfaceGpu(a.record);
+        const bSurf = isSurfaceGpu(b.record);
+        if (aSurf !== bSurf) return aSurf ? 1 : -1;
+        if (aSurf)
+          return (
+            orderOf(a.record) - orderOf(b.record) || b.record.seq - a.record.seq
+          );
         return (
-          (a.record.spec.drawOrder ?? 0) - (b.record.spec.drawOrder ?? 0) ||
-          b.record.seq - a.record.seq
+          orderOf(b.record) - orderOf(a.record) || a.record.seq - b.record.seq
         );
-      return (
-        (b.record.spec.drawOrder ?? 0) - (a.record.spec.drawOrder ?? 0) ||
-        a.record.seq - b.record.seq
+      });
+    if (ordered.ground)
+      placeHosts(
+        groups.ground,
+        slots,
+        (a, b) =>
+          isTrail(a.record) - isTrail(b.record) ||
+          orderOf(a.record) - orderOf(b.record) ||
+          a.slot - b.slot,
       );
-    });
-    if (wanted.every(({ slot }, i) => slot === slots[i])) return;
-    // Each slot, lowest first, takes its host by trading places with the
-    // host in it (taken out and put back, not destroyed): what lies between
-    // them, and every slot already filled, stays where it is.
+  }
+
+  /**
+   * The hosts of `placed` (`{record, slot}`) put by `compare` in the slots
+   * they hold, lowest first, a host still retiring just under its set's.
+   * They are taken out and put back, not destroyed: everything else keeps
+   * its place, and a moved ready ground primitive keeps drawing from the
+   * next frame, without a rebuild.
+   */
+  function placeHosts(placed, slots, compare) {
+    const units = placed.map(({ record, slot }) => ({
+      record,
+      slot,
+      hosts:
+        record.retiring && slots.has(record.retiring)
+          ? [record.retiring, record.host]
+          : [record.host],
+    }));
+    const taken = units
+      .flatMap(({ hosts }) => hosts.map((host) => slots.get(host)))
+      .sort((a, b) => a - b);
+    const wanted = units.sort(compare).flatMap(({ hosts }) => hosts);
+    if (wanted.every((host, i) => slots.get(host) === taken[i])) return;
+    // Taken out, then put back lowest slot first: the slots below each are
+    // final by then, and everything else keeps its order.
     const primitives = scene.primitives;
     const destroys = primitives.destroyPrimitives;
     primitives.destroyPrimitives = false;
     try {
-      wanted.forEach(({ record }, i) => {
-        const to = slots[i];
-        const from = slotOf(record.host);
-        if (from === to) return;
-        // `from` is later: the hosts still to place sit after the filled slots.
-        const other = primitives.get(to);
-        primitives.remove(record.host);
-        primitives.add(record.host, to);
-        primitives.remove(other);
-        primitives.add(other, from);
-      });
+      for (const host of wanted) primitives.remove(host);
+      wanted.forEach((host, i) => primitives.add(host, taken[i]));
     } finally {
       primitives.destroyPrimitives = destroys;
     }
@@ -1616,6 +1665,27 @@ export function createCesiumDraw({
       record.pending = null;
       retire(record);
       requestRender();
+    }
+  }
+
+  /**
+   * After a draw and `swapReady`: a shape or line set written since it last
+   * said `drawn`, shown and with no ground primitives still building, says
+   * it. Its ground primitives swapped in show from the next frame, as do
+   * sets disposed or hidden by its listeners.
+   */
+  function tellDrawn() {
+    const due = [];
+    for (const record of sets.values())
+      if (record.drawnOwed && !record.pending && record.spec.show !== false) {
+        due.push(record);
+        record.drawnOwed = false;
+      }
+    for (const record of due) {
+      // An earlier listener may write again, hide or dispose this set.
+      if (record.disposed || record.drawnOwed) continue;
+      if (record.pending || record.spec.show === false) record.drawnOwed = true;
+      else record.listeners.drawn.fire();
     }
   }
 
@@ -5198,6 +5268,8 @@ export function createCesiumDraw({
         if (Number.isFinite(h)) return h;
       } catch {
         // No depth to sample in this scene: the ellipsoid.
+      } finally {
+        restoreFrameCamera(scene);
       }
     }
     return 0;
@@ -6553,6 +6625,7 @@ export function createCesiumDraw({
     afterRender() {
       watchClamp();
       swapReady();
+      tellDrawn();
       // Clamped GPU icons take the ground under their segments.
       const budget = gpu.groundBudget();
       let grounded = false;
@@ -6645,15 +6718,13 @@ provideUnboundDraw((viewer) => {
     typeof scene.requestRender !== 'function'
   )
     return null;
-  const part = createCesiumDraw({
-    scene,
-    report: uncaught,
-    capabilities: new Set([
-      ...gpuIconCapabilities(scene),
-      'fields',
-      'modelParts',
-    ]),
-  });
+  const capabilities = new Set([
+    ...gpuIconCapabilities(scene),
+    'fields',
+    'modelParts',
+    'setDrawn',
+  ]);
+  const part = createCesiumDraw({ scene, report: uncaught, capabilities });
   unboundParts.set(part.port, part);
   const offs = [
     scene.preRender?.addEventListener?.(() => part.beforeRender()),
@@ -6662,6 +6733,8 @@ provideUnboundDraw((viewer) => {
   const off = () => offs.splice(0).forEach((remove) => remove?.());
   return {
     port: part.port,
+    // What it does, for `drawCapabilitiesOf`.
+    capabilities,
     dispose() {
       off();
       part.dispose({ removeHosts: true });

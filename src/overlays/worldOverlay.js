@@ -23,7 +23,10 @@ import {
   placementVariants,
   truncateOverlayTitle,
 } from './worldOverlayDraw.js';
-import { WORLD_OVERLAY_STYLE } from './worldOverlayTokens.js';
+import {
+  MAX_SOURCE_COHORT_LIMIT,
+  WORLD_OVERLAY_STYLE,
+} from './worldOverlayTokens.js';
 import { overlayPixelRatio, watchTouchOnly } from './canvasPixelRatio.js';
 import { t } from '../i18n/index.js';
 import {
@@ -48,7 +51,6 @@ const PAINT_TARGET_DETECTION = 'detection';
 const OCCLUDER_PADDING_PX = 6;
 const OCCLUDER_REFRESH_MS = 100;
 const DEFAULT_COHORT_LIMIT = 256;
-const MAX_SOURCE_COHORT_LIMIT = 900;
 const DEFAULT_COLLISION_CAPACITY = 96;
 // Phase 4 adds CCTV's shipped 40-card ambient tier to Phase 3's two 96-card
 // infrastructure budgets, FIRMS' 18, and the vessel selector's configured

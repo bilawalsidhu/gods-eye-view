@@ -489,6 +489,37 @@ test('a storage hiccup is not remembered as an archived photo', async () => {
   );
 });
 
+test('a photo with only its full file, or only its thumbnail, is shown', async () => {
+  for (const missing of ['/lth/', '/proc/']) {
+    const env = setup({ nearest: [photoRecord('near', { metres: 3 })] });
+    env.source.probeImage = async (url) => !url.includes(missing);
+    assert.equal(
+      await env.instance.nearestImage({ lat: 42.3314, lon: -83.0458 }),
+      'near',
+      `missing ${missing}`,
+    );
+  }
+});
+
+test('a photo found missing is asked again a few minutes later', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const env = setup({ nearest: [photoRecord('near', { metres: 3 })] });
+  let answer = false;
+  let asked = 0;
+  env.source.probeImage = async () => {
+    asked++;
+    return answer;
+  };
+  const near = () => env.instance.nearestImage({ lat: 42.3314, lon: -83.0458 });
+  await assert.rejects(near(), /archived/);
+  const first = asked;
+  await assert.rejects(near(), /archived/, 'remembered meanwhile');
+  assert.equal(asked, first, 'not asked again yet');
+  answer = true;
+  t.mock.timers.tick(5 * 60_000);
+  assert.equal(await near(), 'near', 'asked again: the proxy was only down');
+});
+
 test('a photo far past a run of deleted photos still finds its page and neighbours', async () => {
   const indexes = [
     ...Array.from({ length: 1000 }, (_, i) => i),
@@ -554,17 +585,19 @@ test('a lookup overtaken while it probes shares the probe with the next one, whi
   const point = { lat: 42.3314, lon: -83.0458 };
   const controller = new AbortController();
   const first = env.instance.nearestImage(point, { signal: controller.signal });
-  assert.ok(await until(() => env.source.calls.probes.length === 1));
+  // One probe per file: the large thumbnail and the full photo.
+  assert.ok(await until(() => env.source.calls.probes.length === 2));
   controller.abort(new Error('overtaken'));
   const second = env.instance.nearestImage(point);
   await settle();
+  // One file found is enough: the other probe need not answer.
   answer(true);
   assert.equal(await second, 'kept');
   await first.catch(() => {});
-  assert.equal(env.source.calls.probes.length, 1, 'one probe, shared');
-  // A definite answer is kept: the next lookup asks storage nothing.
+  assert.equal(env.source.calls.probes.length, 2, 'one probe, shared');
+  // A definite answer is kept: the next lookup asks KartaView nothing.
   assert.equal(await env.instance.nearestImage(point), 'kept');
-  assert.equal(env.source.calls.probes.length, 1);
+  assert.equal(env.source.calls.probes.length, 2);
   // A lookup aborted before KartaView answers gives up.
   const late = new AbortController();
   late.abort(new Error('closed'));
