@@ -12,6 +12,9 @@ import { fromUrl } from 'geotiff';
 import { renderTile, tileBounds } from './cogTiles.js';
 
 const OPEN_LIMIT = 16;
+// geotiff reads a remote file in blocks and keeps up to `cacheSize` of them
+// per open file: 16 files × 45 blocks × 64 KiB = 47.2 MB at most.
+const SOURCE_OPTIONS = Object.freeze({ blockSize: 65536, cacheSize: 45 });
 const TILE_SIZE = 256;
 // GeoTIFF GTRasterTypeGeoKey: the tie point is a pixel centre.
 const RASTER_PIXEL_IS_POINT = 2;
@@ -167,6 +170,19 @@ export function createOpenCache(open, limit = OPEN_LIMIT) {
   };
 }
 
+/** How many GeoTIFFs the worker keeps open. */
+export const COG_OPEN_LIMIT = OPEN_LIMIT;
+
+/**
+ * The worker's opener: `fromUrl` with bounded block caches, behind the
+ * open-file cache.
+ * @param {typeof fromUrl} [openUrl]
+ * @returns {(url: string) => Promise<object>}
+ */
+export function createCogOpener(openUrl = fromUrl) {
+  return createOpenCache((url) => openUrl(url, { ...SOURCE_OPTIONS }));
+}
+
 /** Whether a granule's footprint meets a lon/lat box. */
 function nearBox(rings, box) {
   return rings.some((ring) => {
@@ -208,7 +224,7 @@ async function encodePngCanvas(rgba, width, height) {
  * @returns {{ handle: (message: object) => Promise<void> }}
  */
 export function createCogHandler({
-  open = createOpenCache((url) => fromUrl(url)),
+  open = createCogOpener(),
   encodePng = encodePngCanvas,
   post,
 }) {
@@ -222,19 +238,36 @@ export function createCogHandler({
         ({ granule, rings }) =>
           typeof granule?.assets?.visual === 'string' && nearBox(rings, box),
       );
+    // A scene that cannot be opened or read is skipped; the tile fails only
+    // when every scene does.
+    const failures = [];
+    const skip = (error) => {
+      if (signal.aborted) throw error;
+      failures.push(error);
+      return null;
+    };
     const opened = await Promise.all(
-      granules.map(async ({ granule }) =>
-        sceneFromGranule(granule, await open(granule.assets.visual)),
-      ),
+      granules.map(async ({ granule }) => {
+        try {
+          return await sceneFromGranule(
+            granule,
+            await open(granule.assets.visual),
+          );
+        } catch (error) {
+          return skip(error);
+        }
+      }),
     );
     const { rgba, drawn } = await renderTile({
       tile,
-      scenes: opened,
+      scenes: opened.filter(Boolean),
       size: TILE_SIZE,
-      readWindow,
+      readWindow: (scene, options) => readWindow(scene, options).catch(skip),
       render,
       signal,
     });
+    if (granules.length && failures.length === granules.length)
+      throw failures[0];
     const bytes = drawn ? await encodePng(rgba, TILE_SIZE, TILE_SIZE) : null;
     signal.throwIfAborted();
     return { bytes, drawn };

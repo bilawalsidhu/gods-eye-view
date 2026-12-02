@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  COG_OPEN_LIMIT,
   createCogHandler,
+  createCogOpener,
   createOpenCache,
   readWindow,
   sceneFromGranule,
@@ -385,7 +387,7 @@ test('a scene far from the tile is not opened', async () => {
   assert.equal(posts[0].message.ok, true);
 });
 
-test('a read failure answers with the error', async () => {
+test('every scene failing answers with the error', async () => {
   const { granule } = qatarGranule('https://example.test/missing.tif');
   const { handler, posts } = handlerWith({});
   await handler.handle({
@@ -397,6 +399,61 @@ test('a read failure answers with the error', async () => {
   assert.equal(posts[0].message.ok, false);
   assert.match(posts[0].message.error, /missing\.tif/);
   assert.equal(posts[0].message.cancelled, undefined);
+});
+
+test('a scene that fails to open is skipped and the next one paints', async () => {
+  const broken = qatarGranule('https://example.test/missing.tif').granule;
+  const { granule, tiff } = qatarGranule('https://example.test/a.tif');
+  const { handler, posts, encoded } = handlerWith({
+    'https://example.test/a.tif': tiff,
+  });
+  await handler.handle({
+    id: 10,
+    type: 'tile',
+    tile: tileAt(LON, LAT, 14),
+    scenes: [broken, granule],
+  });
+  const { message } = posts[0];
+  assert.equal(message.ok, true);
+  assert.equal(message.drawn, true);
+  const o = (128 * 256 + 128) * 4;
+  assert.deepEqual([...encoded[0].rgba.subarray(o, o + 4)], [10, 20, 30, 255]);
+});
+
+test('a scene whose read fails is skipped and the next one paints', async () => {
+  const first = qatarGranule('https://example.test/a.tif');
+  const second = qatarGranule('https://example.test/b.tif');
+  (await first.tiff.getImage(0)).readRasters = async () => {
+    throw new Error('HTTP 500');
+  };
+  const { handler, posts } = handlerWith({
+    'https://example.test/a.tif': first.tiff,
+    'https://example.test/b.tif': second.tiff,
+  });
+  await handler.handle({
+    id: 11,
+    type: 'tile',
+    tile: tileAt(LON, LAT, 14),
+    scenes: [first.granule, second.granule],
+  });
+  assert.equal(posts[0].message.ok, true);
+  assert.equal(posts[0].message.drawn, true);
+});
+
+test('geotiff block caches of every open file stay within 48 MB', async () => {
+  const calls = [];
+  const open = createCogOpener(async (url, options) => {
+    calls.push({ url, options });
+    return {};
+  });
+  await open('https://example.test/a.tif');
+  const [{ url, options }] = calls;
+  assert.equal(url, 'https://example.test/a.tif');
+  assert.ok(options.blockSize > 0 && options.cacheSize > 0);
+  assert.ok(
+    COG_OPEN_LIMIT * options.blockSize * options.cacheSize <= 48_000_000,
+    `${COG_OPEN_LIMIT} × ${options.blockSize} × ${options.cacheSize}`,
+  );
 });
 
 test('cancel aborts a running request', async () => {
