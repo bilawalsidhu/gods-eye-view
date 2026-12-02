@@ -28,7 +28,7 @@ export function publishCockpitSignals() {
         target: item.target && {
           layerId: item.target.layerId,
           id: item.target.id,
-          // Orbit's site and satellite rows name their own action.
+          // Orbit's site rows name their own action.
           label:
             item.target.label ??
             t('Select flight {title}', { title: item.title }),
@@ -240,7 +240,7 @@ export function handleSignalClick(event) {
   );
   if (!target) return;
   event.preventDefault();
-  // In orbit the rows are sites and satellites (cockpitOrbitalSignals.js).
+  // In orbit the rows are sites (cockpitOrbitalSignals.js).
   if (
     this.handleOrbitalSignalClick?.(
       target.dataset.signalLayer,
@@ -253,4 +253,13 @@ export function handleSignalClick(event) {
     target.dataset.signalId,
     { origin: 'user' },
   );
+}
+
+/** Replace the TRACK ACQUIRED row, time and all, for a new subject or picture. */
+export function replaceTrackSignal(detail) {
+  this.signalItems = (this.signalItems ?? []).filter(
+    (item) => item.key !== 'track',
+  );
+  this.signalSignatures?.delete('track');
+  this.pushCockpitSignal('track', 'track', t('TRACK ACQUIRED'), detail);
 }

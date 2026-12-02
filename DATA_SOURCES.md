@@ -195,11 +195,16 @@ How to read this:
 
 The optional Local ADS-B layer and the broadcast-FM receiver use radio you receive yourself: an RTL-SDR or HackRF One opened in the browser through WebUSB, or the `aircraft.json` of a decoder you run on your own machine or network (`LOCAL_RECEIVER_FEEDS`). Radio samples, audio and the optional receiver location stay in the browser. Decoder feeds are read by your local GEV server and relayed only to your browser, with about a second of in-memory caching. When you select a local aircraft, its ICAO address (and an airline-style callsign) is looked up, and aircraft that qualify for a 3D model are looked up by ICAO address, through the same adsbdb proxy the public flight layers use; your server caches those answers on disk and treats them as fresh for 24 hours. Received radio data is not stored or redistributed. ADS-B is an unauthenticated public broadcast and may be incomplete, delayed, spoofed or decoded in error; it is not suitable for navigation or operational use.
 
-### Nothing-on count tiles (no upstream requests)
+### Worldwide count tiles
 
-Context's "Worldwide, last known" tiles read existing provider caches through
-`GET /api/layer-counts`. The endpoint makes no upstream requests. See [Nothing-on count tiles](docs/CURRENT-STATE.md#nothing-on-count-tiles)
-for eligible feeds and refresh rules.
+Context's "Worldwide, last known" tiles read provider caches through
+`GET /api/layer-counts`. A missing count for Flights, Satellites or Cameras,
+or a partial set of core TLE groups, can start one background cache fill per
+layer per 30 minutes. Cameras build the configured CCTV catalog. Satellites
+fetch core CelesTrak groups. With an OAuth token, Flights fetch one global
+OpenSky snapshot, spending that account's OpenSky API credits. See
+[Worldwide count tiles](docs/CURRENT-STATE.md#worldwide-count-tiles) for
+eligible feeds and refresh rules.
 
 ### Notes on the live sources
 

@@ -356,12 +356,13 @@ export class FlightRecords {
     //   (2) otherwise the SAME default policy `alt` already uses, so the two
     //       never disagree on the genuine "no data yet" case (a never-reported
     //       aircraft has no prior render height, so it lands here unchanged).
-    // Neither altitude this poll nor a held render height: the height below
+    // Neither altitude this poll nor a held reported height: the height below
     // is the airborne default, invented. The tracked trail keeps no point there.
     const renderAltitudeInvented =
       pickedAltM == null &&
       !onGround &&
-      !Number.isFinite(prevMeta?.renderAltitudeM);
+      (!Number.isFinite(prevMeta?.renderAltitudeM) ||
+        prevMeta.renderAltitudeInvented === true);
     let renderAltitudeM;
     if (pickedAltM != null) {
       renderAltitudeM = pickedAltM;
