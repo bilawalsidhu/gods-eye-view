@@ -421,6 +421,14 @@ export function createCesiumImagery(
   const globeCollection = () =>
     scene.imageryLayers ?? scene.globe?.imageryLayers;
   const usable = (collection) => collection && !collection.isDestroyed?.();
+  /**
+   * Whether a layer can go in a collection now. Cesium drapes a 3D
+   * tileset's imagery reading the provider of every layer on it, ready or
+   * not, so one still loading (or failed) would stop the scene drawing; the
+   * globe waits for a provider itself.
+   */
+  const canHold = (collection, layer) =>
+    layer.ready || collection === globeCollection();
 
   /** The collection a layer should be in now. */
   function hostFor(record) {
@@ -494,6 +502,11 @@ export function createCesiumImagery(
     // A layer showing timed frames hides its own imagery.
     layer.show = record.show && !record.timed;
     layer.splitDirection = Cesium.SplitDirection[SPLITS[record.split]];
+    // Kept off 3D tiles while it loads (`canHold`): placed once loaded.
+    if (!layer.ready)
+      layer.readyEvent.addEventListener(() => {
+        if (layer === record.cesium && !record.removed) sync();
+      });
     return layer;
   }
 
@@ -511,7 +524,7 @@ export function createCesiumImagery(
       if (usable(record.host) && !record.host.contains(record.cesium))
         record.host = null;
       const next = hostFor(record);
-      const target = usable(next) ? next : null;
+      const target = usable(next) && canHold(next, record.cesium) ? next : null;
       if (record.host === target) continue;
       if (usable(record.host) && record.host.contains(record.cesium))
         record.host.remove(record.cesium, false);
@@ -793,6 +806,10 @@ export function createCesiumImagery(
         provider,
         layerOptions(spec),
       );
+      // One kept off 3D tiles while it loads is placed on the next frame.
+      entry.layer.readyEvent.addEventListener(() => {
+        if (!entry.removed && !disposed) requestRender('imagery');
+      });
     } else {
       entry.offError = record.watchErrors(made);
       entry.layer = new Cesium.ImageryLayer(
@@ -875,19 +892,20 @@ export function createCesiumImagery(
         layer.show = record.show;
         layer.alpha = weight === undefined ? 0 : record.alpha * weight;
         layer.splitDirection = Cesium.SplitDirection[SPLITS[record.split]];
-        if (entry.host !== host) {
+        const target = host && canHold(host, layer) ? host : null;
+        if (entry.host !== target) {
           if (usable(entry.host) && entry.host.contains(layer))
             entry.host.remove(layer, false);
           entry.host = null;
-          if (host) {
-            host.add(layer, Math.min(place, host.length));
-            entry.host = host;
+          if (target) {
+            target.add(layer, Math.min(place, target.length));
+            entry.host = target;
           }
-        } else if (host && host.indexOf(layer) !== place) {
-          host.remove(layer, false);
-          host.add(layer, Math.min(place, host.length));
+        } else if (target && target.indexOf(layer) !== place) {
+          target.remove(layer, false);
+          target.add(layer, Math.min(place, target.length));
         }
-        if (host) place = host.indexOf(layer) + 1;
+        if (target) place = target.indexOf(layer) + 1;
       }
     }
   }

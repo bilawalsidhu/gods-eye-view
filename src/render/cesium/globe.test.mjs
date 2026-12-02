@@ -211,6 +211,179 @@ test('an unmarked tileset is not a base, and without imageryOnTiles nothing drap
   assert.equal(other.scene.imageryLayers.length, 0);
 });
 
+/** Single-image providers as promises the test settles, one per load. */
+function heldProviders(t) {
+  const held = [];
+  t.mock.method(Cesium.SingleTileImageryProvider, 'fromUrl', () => {
+    const next = Promise.withResolvers();
+    held.push(next);
+    return next.promise;
+  });
+  return held;
+}
+const loaded = () => new Promise((resolve) => setImmediate(resolve));
+const readyProvider = (name) =>
+  new Cesium.UrlTemplateImageryProvider({ url: url(name) });
+const imageUrl = (name) => `https://image.invalid/${name}.png`;
+
+/**
+ * Cesium draping a tileset's imagery on a model whose imagery mapping is
+ * ready: it reads the provider of every layer on the tileset.
+ */
+function drape(tileset) {
+  Cesium.ImageryPipelineStage.process(
+    { model: { imageryLayers: tileset.imageryLayers } },
+    {
+      modelPrimitiveImagery: {
+        ready: true,
+        mappedPositionsForImageryLayer: () => ({}),
+        coveragesForImageryLayer: () => [],
+      },
+    },
+    {},
+  );
+}
+
+/** A base tileset drawn under a hidden globe, a ready layer draped on it. */
+function onTiles(ports) {
+  const tileset = fakeTileset();
+  markBaseTileset(tileset);
+  ports.scene.primitives.add(tileset);
+  ports.scene.globe.show = false;
+  ports.port.imagery.add({ kind: 'xyz', url: url('ready') });
+  assert.equal(tileset.imageryLayers.length, 1);
+  return tileset;
+}
+
+test('a layer still loading waits off the base tileset; the globe takes it at once', async (t) => {
+  const held = heldProviders(t);
+  const ports = setup();
+  const { scene, port, tick } = ports;
+  const tileset = onTiles(ports);
+  port.imagery.add({ kind: 'single-image', url: imageUrl('heat') });
+  assert.equal(tileset.imageryLayers.length, 1, 'not on the tiles yet');
+  assert.doesNotThrow(() => drape(tileset));
+
+  scene.globe.show = true;
+  tick();
+  assert.equal(scene.imageryLayers.length, 2, 'on the globe while it loads');
+  scene.globe.show = false;
+  tick();
+  assert.equal(scene.imageryLayers.length, 0);
+  assert.equal(tileset.imageryLayers.length, 1);
+
+  held[0].resolve(readyProvider('heat'));
+  await loaded();
+  assert.equal(tileset.imageryLayers.length, 2, 'on the tiles once loaded');
+  assert.ok(providerUrl(tileset.imageryLayers.get(1)).includes('heat'));
+  assert.doesNotThrow(() => drape(tileset));
+});
+
+test('a layer whose provider failed never drapes on a base tileset', async (t) => {
+  const held = heldProviders(t);
+  // Cesium logs the layer's failure itself.
+  t.mock.method(console, 'error', () => {});
+  const ports = setup();
+  const { scene, port, tick } = ports;
+  const tileset = onTiles(ports);
+  const failed = port.imagery.add({
+    kind: 'single-image',
+    url: imageUrl('gone'),
+  });
+  const errors = [];
+  failed.on('tileError', (error) => errors.push(error));
+  held[0].reject(Object.assign(new Error('gone'), { statusCode: 404 }));
+  await loaded();
+  tick();
+  assert.equal(tileset.imageryLayers.length, 1);
+  assert.deepEqual(errors, [{ tile: { x: 0, y: 0, level: 0 }, status: 404 }]);
+  assert.doesNotThrow(() => drape(tileset));
+
+  // Nor on the next base tileset drawn.
+  scene.primitives.remove(tileset);
+  const next = fakeTileset();
+  markBaseTileset(next);
+  scene.primitives.add(next);
+  tick();
+  assert.equal(next.imageryLayers.length, 1);
+  assert.doesNotThrow(() => drape(next));
+});
+
+test('a loading layer removed or replaced before it loads stays off the tiles', async (t) => {
+  const held = heldProviders(t);
+  const ports = setup();
+  const { scene, port, tick } = ports;
+  const tileset = onTiles(ports);
+  const old = port.imagery.add({ kind: 'single-image', url: imageUrl('old') });
+  old.remove();
+  const replacement = port.imagery.add({
+    kind: 'single-image',
+    url: imageUrl('new'),
+  });
+  assert.equal(tileset.imageryLayers.length, 1);
+  held[0].resolve(readyProvider('old'));
+  await loaded();
+  assert.equal(tileset.imageryLayers.length, 1, 'the removed layer stays gone');
+
+  // The base tileset changes while it loads: it drapes on the one drawn now.
+  scene.primitives.remove(tileset);
+  const next = fakeTileset();
+  markBaseTileset(next);
+  scene.primitives.add(next);
+  tick();
+  assert.equal(next.imageryLayers.length, 1);
+  held[1].resolve(readyProvider('new'));
+  await loaded();
+  assert.equal(next.imageryLayers.length, 2);
+  assert.ok(providerUrl(next.imageryLayers.get(1)).includes('new'));
+  assert.doesNotThrow(() => drape(next));
+  replacement.remove();
+  assert.equal(next.imageryLayers.length, 1);
+});
+
+test('a timed frame still loading waits off the base tileset', async (t) => {
+  const held = heldProviders(t);
+  const scene = fakeScene();
+  scene.preRender = new Cesium.Event();
+  scene.postRender = new Cesium.Event();
+  const { port } = createCesiumGlobe(
+    { scene },
+    {
+      capabilities: new Set([...ALL, 'imageryFrames']),
+      requestRender: () => {},
+    },
+  );
+  const tileset = fakeTileset();
+  markBaseTileset(tileset);
+  scene.primitives.add(tileset);
+  scene.globe.show = false;
+  const layer = port.imagery.add({
+    kind: 'single-image',
+    url: imageUrl('own'),
+  });
+  held[0].resolve(readyProvider('own'));
+  await loaded();
+  assert.equal(tileset.imageryLayers.length, 1);
+
+  layer.setFrames(
+    { kind: 'frames', frames: [{ time: 0, url: imageUrl('frame') }] },
+    { clock: 'own', prefetch: 0 },
+  );
+  layer.setFrameTime(0);
+  const frame = () => scene.preRender.raiseEvent(scene);
+  frame();
+  assert.equal(held.length, 2, 'the frame is loading');
+  assert.equal(tileset.imageryLayers.length, 1, 'not on the tiles yet');
+  assert.doesNotThrow(() => drape(tileset));
+
+  held[1].resolve(readyProvider('frame'));
+  await loaded();
+  frame();
+  assert.equal(tileset.imageryLayers.length, 2);
+  assert.ok(providerUrl(tileset.imageryLayers.get(1)).includes('frame'));
+  assert.doesNotThrow(() => drape(tileset));
+});
+
 test('without imageHooks a spec with main-thread hooks throws', () => {
   const { port } = setup(new Set());
   assert.throws(
