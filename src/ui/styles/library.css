@@ -336,8 +336,8 @@ body:is(.ui-clean-view, .recording-mode) .data-library-dialog {
   display: none;
 }
 
-/* Library rows list their legend one item per line, as Fire Perimeters'
-   longer labels do, with the zoom and remove icons on their own line. */
+/* Library rows list their legend one item per line, with the zoom and
+   remove icons on their own line. */
 .data-toggle-row[data-library-entry] .data-toggle-legend-item {
   flex-basis: 100%;
 }
