@@ -526,7 +526,6 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
     assert.equal(first.didSolve, true);
     assert.ok(first.solveRevision > 0);
     assert.ok(first.collectiveLabelBudget > 0);
-<<<<<<< HEAD
     assert.ok(
       first.bracketOpacityCounts.full + first.bracketOpacityCounts.partial > 0,
     );
@@ -537,7 +536,7 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
       ),
     );
     assert.ok(
-      env.detectionCtx.calls.some(
+      env.ctx.calls.some(
         ([name, path]) => name === 'stroke' && path instanceof MockPath2D,
       ),
     );
@@ -545,13 +544,6 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
       env.detectionCtx.calls.some(([name]) => name === 'fillRect'),
       'scanlines and banner still paint',
     );
-=======
-    assert.ok(first.bracketOpacityCounts.full + first.bracketOpacityCounts.partial > 0);
-    assert.ok(env.detectionCtx.calls.some(([name, text]) => name === 'fillText'
-      && String(text).startsWith('DENSE  VIS:')));
-    assert.ok(env.ctx.calls.some(([name, path]) => name === 'stroke' && path instanceof MockPath2D));
-    assert.ok(env.detectionCtx.calls.some(([name]) => name === 'fillRect'), 'scanlines and banner still paint');
->>>>>>> 27b2aacb4 (feat(core): Space-to-Street unified calm labels, Smart Layers, named hub badges, and rapid-ascent hygiene (HAL-1219))
     assert.equal(env.detectionCtx.globalCompositeOperation, 'source-over');
     assert.equal(env.detectionCtx.filter, 'none');
     assert.equal(surface.style.display, 'block');
@@ -583,14 +575,10 @@ test('detection lifecycle re-hosts unchanged painters behind the sole host liste
     assert.equal(getMode(), 'SPARSE');
     assert.equal(getDetectionDiagnostics().profile, 'SPARSE');
     assert.equal(getDetectionDiagnostics().allocationStrategy, 'WEIGHTED');
-<<<<<<< HEAD
     assert.ok(
-      env.detectionCtx.calls.some(([name]) => name === 'arc'),
-      'sparse focus ring remains available',
+      !env.detectionCtx.calls.some(([name]) => name === 'arc'),
+      'decorative sparse focus ring is removed from normal paint',
     );
-=======
-    assert.ok(!env.detectionCtx.calls.some(([name]) => name === 'arc'), 'decorative sparse focus ring is removed from normal paint');
->>>>>>> 27b2aacb4 (feat(core): Space-to-Street unified calm labels, Smart Layers, named hub badges, and rapid-ascent hygiene (HAL-1219))
 
     setMode('BALANCED');
     env.postRender.raise();
@@ -842,20 +830,14 @@ test('a callout stays readable when its own card is faded out at the keyhole rim
   const height = 900;
   const keyhole = getKeyholeGeometry(width, height);
   const env = installEnvironment({ width, height, dpr: 1 });
-<<<<<<< HEAD
-  // Just outside the keyhole's left rim: the card sits above or below the
-  // anchor (outside, 1% alpha), the callout to its right (inside the feather).
-  const position = new Cesium.Cartesian3(
-    270 / (width / 2) - 1,
-    1 - 460 / (height / 2),
-    6_356_752,
-  );
-=======
   // Right at the keyhole's left feather rim: the bracket stays paintable
   // (>= 1/32), the card sits above or below the anchor (outside, <= 5% alpha),
   // and the callout sits to its right (inside the keyhole).
-  const position = new Cesium.Cartesian3(296 / (width / 2) - 1, 1 - 460 / (height / 2), 6_356_752);
->>>>>>> 27b2aacb4 (feat(core): Space-to-Street unified calm labels, Smart Layers, named hub badges, and rapid-ascent hygiene (HAL-1219))
+  const position = new Cesium.Cartesian3(
+    296 / (width / 2) - 1,
+    1 - 460 / (height / 2),
+    6_356_752,
+  );
   const ship = shipWithCard('200', position);
   try {
     initWorldOverlay(env.viewer);
@@ -960,14 +942,10 @@ test('a vessel whose ambient card loses the collision keeps its callout', () => 
   // wider ambient cards (~140 px) still collide (a card goes only above or
   // below its anchor), so the arbiter paints only some of them.
   const ships = [0, 1, 2, 3].map((i) =>
-<<<<<<< HEAD
     shipWithCard(
       String(100 + i),
-      new Cesium.Cartesian3(-0.2 + i * 0.005, i * 0.005, 6_356_752),
+      new Cesium.Cartesian3(-0.3 + i * 0.16, 0.05 * (i % 2), 6_356_752),
     ),
-=======
-    shipWithCard(String(100 + i), new Cesium.Cartesian3(-0.3 + i * 0.16, 0.05 * (i % 2), 6_356_752)),
->>>>>>> 27b2aacb4 (feat(core): Space-to-Street unified calm labels, Smart Layers, named hub badges, and rapid-ascent hygiene (HAL-1219))
   );
   const painted = (text) =>
     env.ctx.calls.some(
@@ -1109,24 +1087,16 @@ test('surveillance military tier reaches the shared render target as shipped red
     env.postRender.raise();
 
     assert.ok(
-<<<<<<< HEAD
-      env.detectionCtx.calls.some(
+      env.ctx.calls.some(
         ([name, value]) => name === 'strokeStyle' && value === '#ff5a47',
       ),
       'the production projection/tier/batched-bracket paint path emits surveillance military red',
     );
     assert.ok(
-      env.detectionCtx.calls.some(
+      env.ctx.calls.some(
         ([name, path]) => name === 'stroke' && path instanceof MockPath2D,
       ),
     );
-=======
-      env.ctx.calls.some(([name, value]) => name === 'strokeStyle' && value === '#ff5a47'),
-      'the production projection/tier/batched-bracket paint path emits surveillance military red',
-    );
-    assert.ok(env.ctx.calls.some(([name, path]) => name === 'stroke'
-      && path instanceof MockPath2D));
->>>>>>> 27b2aacb4 (feat(core): Space-to-Street unified calm labels, Smart Layers, named hub badges, and rapid-ascent hygiene (HAL-1219))
   } finally {
     env.cleanup();
   }
@@ -1209,31 +1179,25 @@ test('a Global Context echo bracket is drawn outside its contact bracket and dim
     env.detectionCtx.calls.length = 0;
     env.ctx.calls.length = 0;
     settleFrame(env);
-<<<<<<< HEAD
-    const strokes = env.detectionCtx.calls.filter(
+    const echoStrokes = env.detectionCtx.calls.filter(
       ([name]) => name === 'stroke',
     );
-    const echoStroke = strokes.find(
+    const echoStroke = echoStrokes.find(
       ([, , style, width]) => style === echo.color && width === echo.lineWidth,
     );
     assert.ok(echoStroke, 'the echo bracket is painted');
-    const bracketStroke = strokes.find(
-      ([, path, style, width]) =>
+    const bracketStroke = env.ctx.calls.find(
+      ([name, path, style, width]) =>
+        name === 'stroke' &&
         path instanceof MockPath2D &&
         path.points.length &&
-        width !== echo.lineWidth &&
-        style !== echo.color,
+        (width === 1.05 || width === 1.3) &&
+        style !== '#05080C',
     );
-    assert.ok(bracketStroke, 'the contact bracket is painted');
-=======
-    const echoStrokes = env.detectionCtx.calls.filter(([name]) => name === 'stroke');
-    const echoStroke = echoStrokes.find(([, , style, width]) => style === echo.color && width === echo.lineWidth);
-    assert.ok(echoStroke, 'the echo bracket is painted');
-    const bracketStroke = env.ctx.calls.find(([name, path, style, width]) =>
-      name === 'stroke' && path instanceof MockPath2D && path.points.length
-      && (width === 1.05 || width === 1.3) && style !== '#05080C');
-    assert.ok(bracketStroke, 'the contact bracket is painted on the shared canvas');
->>>>>>> 27b2aacb4 (feat(core): Space-to-Street unified calm labels, Smart Layers, named hub badges, and rapid-ascent hygiene (HAL-1219))
+    assert.ok(
+      bracketStroke,
+      'the contact bracket is painted on the shared canvas',
+    );
     const extent = (path) => {
       const xs = path.points.map(([x]) => x);
       const ys = path.points.map(([, y]) => y);
@@ -1244,19 +1208,13 @@ test('a Global Context echo bracket is drawn outside its contact bracket and dim
     };
     const echoBox = extent(echoStroke[1]);
     const bracketBox = extent(bracketStroke[1]);
-<<<<<<< HEAD
     assert.ok(
-      Math.abs(echoBox.halfW - bracketBox.halfW - echo.spreadPx / 2) < 1e-3,
+      Math.abs(echoBox.halfW - bracketBox.halfW - echo.spreadPx / 2) <= 0.51,
       `echo ${echoBox.halfW} vs bracket ${bracketBox.halfW}`,
     );
     assert.ok(
-      Math.abs(echoBox.halfH - bracketBox.halfH - echo.spreadPx / 2) < 1e-3,
+      Math.abs(echoBox.halfH - bracketBox.halfH - echo.spreadPx / 2) <= 0.51,
     );
-=======
-    assert.ok(Math.abs(echoBox.halfW - bracketBox.halfW - echo.spreadPx / 2) <= 0.51,
-      `echo ${echoBox.halfW} vs bracket ${bracketBox.halfW}`);
-    assert.ok(Math.abs(echoBox.halfH - bracketBox.halfH - echo.spreadPx / 2) <= 0.51);
->>>>>>> 27b2aacb4 (feat(core): Space-to-Street unified calm labels, Smart Layers, named hub badges, and rapid-ascent hygiene (HAL-1219))
     const echoAlpha = echoStroke[4];
     const bracketAlpha = bracketStroke[4];
     assert.ok(

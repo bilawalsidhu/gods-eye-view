@@ -22,13 +22,15 @@ const css = readStylesheet(new URL('../style.css', import.meta.url));
 
 function realtimeTools() { return GEV_REALTIME_TOOLS; }
 
-test('Realtime schema exposes the authoritative 38-tool inventory', () => {
+test('Realtime schema exposes the authoritative 40-tool inventory', () => {
   const tools = realtimeTools();
-  assert.equal(tools.length, 38);
+  assert.equal(tools.length, 40);
   const names = tools.map((tool) => tool.name);
-  assert.equal(new Set(names).size, 38, 'tool names are unique');
+  assert.equal(new Set(names).size, 40, 'tool names are unique');
   assert.ok(names.includes('control_time'));
   assert.ok(names.includes('filter_flights'));
+  assert.ok(names.includes('spotlight_entities'));
+  assert.ok(names.includes('clear_spotlight'));
   assert.ok(names.includes('resolve_area'));
   assert.ok(names.includes('find_imagery'));
   assert.ok(names.includes('osm_query'));
@@ -234,6 +236,9 @@ test('no unchanged Realtime tool definition drifts silently', () => {
     // The world timeline and the Flights filter: new tools.
     'control_time',
     'filter_flights',
+    // Semantic spotlight: new tools.
+    'spotlight_entities',
+    'clear_spotlight',
   ]);
   const unchanged = realtimeTools()
     .filter((tool) => !TOUCHED.has(tool.name))
