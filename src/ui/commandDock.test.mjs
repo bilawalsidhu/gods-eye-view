@@ -98,8 +98,8 @@ test('the ORBIT indicator sits on the body while offered and lights while orbiti
   await nextTick();
   const indicator = $('#orbit-indicator');
   assert.equal(indicator.parentElement, document.body);
-  assert.equal(indicator.textContent, '↻ ORBIT');
-  assert.equal(indicator.querySelector('.orbit-icon').textContent, '↻');
+  assert.equal(indicator.textContent, 'refresh ORBIT');
+  assert.equal(indicator.querySelector('.orbit-icon').textContent, 'refresh');
   assert.equal(indicator.classList.contains('active'), false);
   controls.showOrbit(true);
   await nextTick();

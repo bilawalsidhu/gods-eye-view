@@ -43,7 +43,7 @@ const LIGHTNING_STOPS = [
 const SATELLITE = {
   feedKind: 'satellite',
   name: 'Satellite clouds',
-  icon: '☁',
+  icon: 'cloud',
   updateInterval: 120_000,
   alpha: 0.7,
   label: () => t('Satellite clouds'),
@@ -59,7 +59,7 @@ const KINDS = Object.freeze({
   radar: Object.freeze({
     feedKind: 'radar',
     name: 'Rain radar',
-    icon: '◉',
+    icon: 'radar',
     updateInterval: 120_000,
     alpha: 0.8,
     gapMs: RADAR_MAX_GAP_MS,
@@ -80,7 +80,7 @@ const KINDS = Object.freeze({
   lightning: Object.freeze({
     feedKind: 'lightning',
     name: 'Lightning density',
-    icon: 'ϟ',
+    icon: 'thunderstorm',
     updateInterval: 600_000,
     alpha: 0.8,
     gapMs: LIGHTNING_MAX_GAP_MS,

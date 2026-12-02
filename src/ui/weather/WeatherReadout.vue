@@ -1,6 +1,7 @@
 <script setup>
 import { t } from '../../i18n/index.js';
 import ContextListCard from '../kit/ContextListCard.vue';
+import UiIcon from '../kit/UiIcon.vue';
 import RailCardBlocks from '../rail/RailCardBlocks.vue';
 
 // Active weather: a short briefing (conditions at the map center, observed
@@ -49,10 +50,10 @@ defineProps({
       }}</div></template
     >
     <template #row="{ item }"
-      ><span class="data-icon" aria-hidden="true">{{ item.icon }}</span
-      ><span class="nearby-lists__name" :data-card-id="item.id">{{
-        item.title
-      }}</span
+      ><UiIcon class="data-icon" :name="item.icon" :size="null" /><span
+        class="nearby-lists__name"
+        :data-card-id="item.id"
+        >{{ item.title }}</span
       ><span
         class="nearby-lists__meta weather-compact"
         :class="{ status: item.compactStatus }"

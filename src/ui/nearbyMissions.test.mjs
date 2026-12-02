@@ -61,7 +61,7 @@ const missionView = (entry) => ({
     available: false,
     active: false,
     paused: false,
-    toggleText: 'Ⅱ',
+    toggleIcon: 'pause',
     toggleLabel: 'Pause replay',
     transportLabel: null,
     speed: '1',

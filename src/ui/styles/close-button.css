@@ -12,3 +12,9 @@
   background: none;
   cursor: pointer;
 }
+
+/* The close symbol where the caller sets no icon size: it follows the
+   button's font size, a little larger so it reads as the × it replaced. */
+.ui-close-button__glyph {
+  font-size: 1.25em;
+}

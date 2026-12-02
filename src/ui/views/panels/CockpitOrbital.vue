@@ -355,9 +355,9 @@ const lensStyle = computed(() => {
         <p id="cockpit-orbital-focus" class="cockpit-orbital-focus" aria-live="polite">{{ focusText }}</p>
       </div>
       <div class="cockpit-orbital-optics">
-        <UiButton id="cockpit-orbital-zoom-out" ref="zoomOutButton" class="cockpit-orbital-zoom-button" :disabled="atWidest" :aria-label="t('Zoom out')" :title="t('Zoom out (−)')" aria-keyshortcuts="- _">−</UiButton>
+        <UiButton id="cockpit-orbital-zoom-out" ref="zoomOutButton" class="cockpit-orbital-zoom-button" :disabled="atWidest" :aria-label="t('Zoom out')" :title="t('Zoom out (−)')" aria-keyshortcuts="- _"><UiIcon name="remove" :size="16" /></UiButton>
         <span class="cockpit-orbital-zoom" aria-live="polite">{{ zoomText }}</span>
-        <UiButton id="cockpit-orbital-zoom-in" ref="zoomInButton" class="cockpit-orbital-zoom-button" :disabled="atTightest" :aria-label="t('Zoom in')" :title="t('Zoom in (+)')" aria-keyshortcuts="+ =">+</UiButton>
+        <UiButton id="cockpit-orbital-zoom-in" ref="zoomInButton" class="cockpit-orbital-zoom-button" :disabled="atTightest" :aria-label="t('Zoom in')" :title="t('Zoom in (+)')" aria-keyshortcuts="+ ="><UiIcon name="add" :size="16" /></UiButton>
         <span v-if="swathText" class="cockpit-orbital-swath">{{ swathText }}</span>
         <span v-if="sensorText" class="cockpit-orbital-swath cockpit-orbital-sensor-swath" :title="swathTitle">{{ sensorText }}</span>
         <span v-if="reachText" class="cockpit-orbital-swath cockpit-orbital-sensor-reach" :title="t('Reach: where it can point')">{{ reachText }}</span>

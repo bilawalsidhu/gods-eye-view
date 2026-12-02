@@ -5,7 +5,7 @@
   "title": "Japan standard map (GSI)",
   "provider": "GSI",
   "description": "The Geospatial Information Authority of Japan's standard map tiles.",
-  "icon": "⛰",
+  "icon": "terrain",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["JP"],

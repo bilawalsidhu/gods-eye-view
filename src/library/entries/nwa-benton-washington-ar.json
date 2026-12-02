@@ -5,7 +5,7 @@
   "title": "Northwest Arkansas (Benton & Washington County) Imagery",
   "provider": "Northwest Arkansas regional GIS",
   "description": "Aerial orthophotos: Northwest Arkansas (Benton & Washington County) jurisdiction.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

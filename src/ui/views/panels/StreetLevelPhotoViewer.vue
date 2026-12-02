@@ -1,6 +1,7 @@
 <script setup>
 import { storeToRefs } from 'pinia';
 import UiButton from '../../kit/UiButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 import { useStreetLevelPhotoStore } from '../../stores/streetLevelPhoto.js';
 
 // The Street Level photo viewer of the providers whose photos are plain
@@ -66,14 +67,14 @@ const refs = {
         :label="photo.prevLabel"
         :disabled="photo.prevDisabled"
         @click="photo.actions.step(-1, $event)"
-        >‹</UiButton
+        ><UiIcon name="chevron_left" :size="24" /></UiButton
       ><UiButton
         :ref="refs.next"
         class="sl-photo-step sl-photo-step-next"
         :label="photo.nextLabel"
         :disabled="photo.nextDisabled"
         @click="photo.actions.step(1, $event)"
-        >›</UiButton
+        ><UiIcon name="chevron_right" :size="24" /></UiButton
       ></div
     ></Teleport
   >

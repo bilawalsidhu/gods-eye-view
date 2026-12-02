@@ -5,7 +5,7 @@
   "title": "US rivers and lakes (USGS)",
   "provider": "USGS",
   "description": "The National Hydrography Dataset's rivers, streams and water bodies, drawn over any map.",
-  "icon": "≋",
+  "icon": "water",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

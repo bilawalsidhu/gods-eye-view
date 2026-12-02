@@ -9,7 +9,7 @@ export function createLifecycle({ state, parts, source, subscribeMapStack }) {
   return {
     id: 'telegeography-submarine-cables',
     name: 'Submarine Cables',
-    icon: '≋',
+    icon: 'cable',
     source: source.label,
     updateInterval: 0,
     statsRefreshInterval: 500,

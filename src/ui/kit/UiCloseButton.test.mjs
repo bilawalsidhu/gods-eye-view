@@ -30,10 +30,13 @@ test('a close button is a button named by its label, with no tip of its own', ()
   wrapper.unmount();
 });
 
-test('glyph="times" draws the × character', () => {
+test('glyph="times" draws the close symbol, sized from the button', () => {
   const wrapper = mountClose();
   const button = wrapper.get('button');
-  assert.equal(button.element.innerHTML, '×');
+  assert.equal(
+    button.element.innerHTML,
+    '<span class="ui-icon material-symbols-outlined ui-close-button__glyph" aria-hidden="true">close</span>',
+  );
   wrapper.unmount();
 });
 

@@ -5,9 +5,9 @@ import { inspectorFeedLabel } from './layerRowState.js';
 // Field layers have no item kind of their own, so no icon of their own.
 export const FIELD_ICONS = Object.freeze({
   wind: 'air',
-  'gnss-integrity': 'my_location',
-  'recent-imagery': 'satellite_alt',
-  'air-quality': 'eco',
+  'gnss-integrity': 'gps_not_fixed',
+  'recent-imagery': 'satellite',
+  'air-quality': 'aq',
 });
 
 // Readings that are observations, whose age is worth showing.

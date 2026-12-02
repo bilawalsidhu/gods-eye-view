@@ -709,7 +709,7 @@ test('a clip waits behind its picture and plays, on request, in the open card', 
   });
   news.update(view({ items: [feedCardView(clipped, NOW)] }));
   const card = panel.querySelector('.news-card');
-  assert.equal(card.querySelector('.news-card__play').textContent, '▶');
+  assert.equal(card.querySelector('.news-card__play').textContent, 'play_arrow');
   assert.equal(card.querySelector('video') === null, true);
   news.update(
     view({

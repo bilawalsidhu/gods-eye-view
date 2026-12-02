@@ -185,7 +185,10 @@ export function renderRadioState(state) {
         : selected?.name || (state.loading ? t('SYNCING') : t('READY')),
       enable,
       // The rest of the transport is the panel's; the glyphs are the Cockpit's.
-      play: { glyph: activePlayback ? 'Ⅱ' : '▶', title: playbackAction },
+      play: {
+        icon: activePlayback ? 'pause' : 'play_arrow',
+        title: playbackAction,
+      },
       volume: {
         disabled: !interactive,
         value: Math.round(state.volume * 100),

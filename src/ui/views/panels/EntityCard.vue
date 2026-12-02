@@ -738,9 +738,9 @@ watch(
             {{ acartiaCredit }} · {{ t('CC BY 4.0') }}
           </p>
           <div v-if="acartiaCredit || card.observationHref || card.wildlifeViewingGuidance" class="entity-card__attribution-links">
-            <a v-if="acartiaCredit" href="https://acartia.io/" target="_blank" rel="noopener noreferrer">{{ t('Acartia') }} ↗</a>
-            <a v-if="card.observationHref" :href="card.observationHref" target="_blank" rel="noopener noreferrer">{{ t('iNaturalist') }} ↗</a>
-            <a v-if="card.wildlifeViewingGuidance" href="https://www.bewhalewise.org" target="_blank" rel="noopener noreferrer">{{ t('Be Whale Wise') }} ↗</a>
+            <a v-if="acartiaCredit" href="https://acartia.io/" target="_blank" rel="noopener noreferrer">{{ t('Acartia') }} <UiIcon name="arrow_outward" :size="12" /></a>
+            <a v-if="card.observationHref" :href="card.observationHref" target="_blank" rel="noopener noreferrer">{{ t('iNaturalist') }} <UiIcon name="arrow_outward" :size="12" /></a>
+            <a v-if="card.wildlifeViewingGuidance" href="https://www.bewhalewise.org" target="_blank" rel="noopener noreferrer">{{ t('Be Whale Wise') }} <UiIcon name="arrow_outward" :size="12" /></a>
           </div>
 
           <RouteProfile
@@ -823,7 +823,7 @@ watch(
               </template>
             </dl>
             <div v-if="!contextNeedle && card.links.length" class="entity-card__links">
-              <a v-for="link in card.links" :key="link.kind" :href="link.href" target="_blank" rel="noopener noreferrer">{{ t(link.label) }} ↗</a>
+              <a v-for="link in card.links" :key="link.kind" :href="link.href" target="_blank" rel="noopener noreferrer">{{ t(link.label) }} <UiIcon name="arrow_outward" :size="12" /></a>
             </div>
           </details>
         </template>

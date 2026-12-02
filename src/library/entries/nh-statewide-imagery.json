@@ -5,7 +5,7 @@
   "title": "New Hampshire Statewide Imagery (2022)",
   "provider": "NH GRANIT",
   "description": "Aerial orthophotos: Statewide coverage of New Hampshire.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

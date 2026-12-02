@@ -87,7 +87,10 @@ test('the corners are in the document from mount, before IntelHUD presents them'
   assert.equal(root.hasAttribute('data-variant'), false);
   assert.equal(root.getAttribute('style'), null);
   assert.equal(document.getElementById('hud-summary').textContent, '');
-  assert.equal(root.querySelector('.hud-rec').textContent, '●');
+  assert.equal(
+    root.querySelector('.hud-rec').textContent,
+    'fiber_manual_record',
+  );
 });
 
 test('the first view renders the corners, edges and bottom bar', async (t) => {
@@ -115,7 +118,7 @@ test('the first view renders the corners, edges and bottom bar', async (t) => {
   assert.equal(text('hud-ais-vessel'), 'AIS: --');
   assert.equal(
     root.querySelector('.hud-rec').textContent,
-    '● LIVE  2026-01-01 00:00:00Z',
+    'fiber_manual_record LIVE  2026-01-01 00:00:00Z',
   );
   assert.equal(root.dataset.hudStyle, DEFAULT_HUD_STYLE);
   assert.equal(root.dataset.timeState, 'live');

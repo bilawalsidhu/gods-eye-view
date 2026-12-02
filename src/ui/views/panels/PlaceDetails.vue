@@ -195,7 +195,7 @@ function openSuggestions() {
         </li>
       </ul>
       <UiButton class="place-details__open" @click="openSuggestions">
-        <span>{{ t('Show these in Data Layers') }}</span><span class="place-details__open-go">{{ t('Open') }} ›</span>
+        <span>{{ t('Show these in Data Layers') }}</span><span class="place-details__open-go">{{ t('Open') }} <UiIcon name="chevron_right" :size="14" /></span>
       </UiButton>
     </section>
   </div>

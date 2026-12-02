@@ -86,7 +86,7 @@ const allocationOptions = computed(() => [
   <Teleport :to="cockpitPortal?.hud ?? 'body'" :disabled="!cockpitPortal?.hud">
   <div class="pp-toggle-group">
     <UiButton size="large" class="pp-toggle-btn" :pressed="Boolean(hud?.visible)" pressed-class="active" id="hud-toggle" @click="act('toggleHud')" :title="t('Intelligence HUD (H)')">
-      <span class="pp-icon">&#x25CE;</span>
+      <UiIcon class="pp-icon" name="dashboard" :size="null" />
       <span class="pp-label" translate="no">HUD</span>
     </UiButton>
     <div class="pp-slider-row" :class="{ visible: hud?.visible }" id="hud-layout-row">
@@ -140,7 +140,7 @@ const allocationOptions = computed(() => [
   <Teleport :to="detectionTarget ?? 'body'" :disabled="!detectionTarget">
   <div class="pp-toggle-group">
     <UiButton size="large" class="pp-toggle-btn" :class="{ active: detectButton?.active, panoptic: detectButton?.panoptic }" :pressed="detectButton?.pressed ?? false" id="detection-toggle" @click="act('cycleDetection')" :title="t('Detection Overlay (D)')" :aria-label="detectButton?.ariaLabel ?? t('Detection overlay')">
-      <span class="pp-icon">&#x25A3;</span>
+      <UiIcon class="pp-icon" name="crop_free" :size="null" />
       <span class="pp-label">{{ detectButton?.label ?? t('DETECT') }}</span>
     </UiButton>
     <div class="pp-slider-row detection-slider-row" :class="{ visible: detection?.rowsVisible }" id="detection-slider-row">
@@ -182,7 +182,7 @@ const allocationOptions = computed(() => [
          convention as #scope-toggle. ui.js re-syncs both from durable layer state, which
          is what flips them back for a share link or a stored session carrying 3D off. -->
     <UiButton size="large" class="pp-toggle-btn" :pressed="models3dOn" pressed-class="active" id="models3d-toggle" @click="act('toggleModels')" :title="t('3D aircraft — flat icons zoomed out, 3D models up close')">
-      <span class="pp-icon">&#x2708;</span>
+      <UiIcon class="pp-icon" name="view_in_ar" :size="null" />
       <span class="pp-label">3D</span>
     </UiButton>
     <div class="pp-slider-row" :class="{ visible: models3dOn }" id="models3d-mode-row">
@@ -208,7 +208,7 @@ const allocationOptions = computed(() => [
     </div>
   </div>
   <UiButton size="large" class="pp-toggle-btn" id="clean-view-toggle" @click="act('toggleCleanView')" :title="t('Hide UI chrome')">
-    <span class="pp-icon">&#x25A1;</span>
+    <UiIcon class="pp-icon" name="fullscreen" :size="null" />
     <span class="pp-label">{{ t('Clean UI') }}</span>
   </UiButton>
   <p class="pp-section-heading">{{ t('Effects') }}</p>
@@ -257,7 +257,7 @@ const allocationOptions = computed(() => [
   </div>
   <div class="pp-toggle-group">
     <UiButton size="large" class="pp-toggle-btn" :pressed="Boolean(view?.bloom.active)" pressed-class="active" id="bloom-toggle" @click="act('toggleBloom')" :title="t('Bloom / Glow')">
-      <span class="pp-icon">&#x2728;</span>
+      <UiIcon class="pp-icon" name="auto_awesome" :size="null" />
       <span class="pp-label">{{ t('Bloom') }}</span>
     </UiButton>
     <div class="pp-slider-row" :class="{ visible: view?.bloom.active }" id="bloom-slider-row">
@@ -267,7 +267,7 @@ const allocationOptions = computed(() => [
   </div>
   <div class="pp-toggle-group">
     <UiButton size="large" class="pp-toggle-btn" :pressed="Boolean(view?.sharpen.active)" pressed-class="active" id="sharpen-toggle" @click="act('toggleSharpen')" :title="t('Sharpening')">
-      <span class="pp-icon">&#x1F50D;</span>
+      <UiIcon class="pp-icon" name="deblur" :size="null" />
       <span class="pp-label">{{ t('Sharpen') }}</span>
     </UiButton>
     <div class="pp-slider-row" :class="{ visible: view?.sharpen.active }" id="sharpen-slider-row">

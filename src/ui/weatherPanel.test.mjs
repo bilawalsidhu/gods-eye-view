@@ -415,7 +415,7 @@ test('settings, reading and footer actions pass the layer id, params and user or
   const header = result.children[0];
   assert.equal(header.className, 'rail-card-result-header');
   assert.equal(header.children[0].textContent, 'WIND AT 26.59°N 123.34°W');
-  assert.equal(header.children[1].textContent, '×');
+  assert.equal(header.children[1].textContent, 'close');
   assert.equal(header.children[1].getAttribute('aria-label'), 'Clear reading');
   assert.deepEqual(
     [...result.children[1].children[0].children].map((n) => [

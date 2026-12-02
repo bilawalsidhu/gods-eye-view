@@ -5,7 +5,7 @@
   "title": "Portland Metro (RLIS), Oregon Aerial Photos",
   "provider": "Oregon Metro RLIS",
   "description": "Aerial orthophotos: Portland Metro (RLIS), Oregon jurisdiction.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

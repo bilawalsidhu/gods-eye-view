@@ -5,7 +5,7 @@
   "title": "Global power plants (WRI)",
   "provider": "WRI",
   "description": "The 10,000 largest of about 35,000 power plants worldwide, with fuel and capacity, from the WRI Global Power Plant Database (v1.3, 2021).",
-  "icon": "ϟ",
+  "icon": "bolt",
   "maintainer": "github:asturksever",
   "coverage": {
     "global": true

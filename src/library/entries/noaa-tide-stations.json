@@ -5,7 +5,7 @@
   "title": "US tide stations (NOAA CO-OPS)",
   "provider": "NOAA CO-OPS",
   "description": "About 300 NOAA water-level stations on US coasts, the Great Lakes and Pacific islands, with their tide type.",
-  "icon": "≈",
+  "icon": "waves",
   "maintainer": "github:asturksever",
   "coverage": { "countries": ["US"], "bbox": [-180, -15, 180, 72] },
   "source": {

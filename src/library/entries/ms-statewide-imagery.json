@@ -5,7 +5,7 @@
   "title": "Mississippi Statewide Imagery",
   "provider": "MARIS",
   "description": "Aerial orthophotos: Statewide coverage of Mississippi.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

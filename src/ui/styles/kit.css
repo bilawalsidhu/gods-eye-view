@@ -44,6 +44,16 @@
    that brings jQuery UI's rule into the page (some browser extensions inject it everywhere) pushes
    the glyph out of its box (`text-indent: -99999px`, `overflow: hidden`, a 16 px box). The doubled
    class outranks that rule and sets only what the kit never sets elsewhere. */
+/* An icon keeps its font and its ligature whatever a panel sets on every
+   element inside it (a face, tracking, capitals): without them it would show
+   its name as a word. */
+.ui-icon.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined' !important;
+  font-style: normal !important;
+  letter-spacing: normal !important;
+  text-transform: none !important;
+}
+
 .ui-icon.ui-icon {
   text-indent: 0;
   overflow: visible;

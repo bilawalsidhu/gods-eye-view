@@ -449,10 +449,8 @@ html[data-locale-pending] [data-i18n] {
   box-shadow: 0 0 12px rgba(0, 212, 255, 0.15);
 }
 
-/* A character glyph (◎, ▣, ✈): set in the body face, whose fallbacks draw it,
-   not in the button's label face. */
+/* A row's icon: a Material Symbol (UiIcon). */
 .pp-icon {
-  font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1;
 }

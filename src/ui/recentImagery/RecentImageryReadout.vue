@@ -69,7 +69,7 @@ const modeOptions = computed(() =>
       id="recent-imagery"
       class="ri-block ri-strip"
       :title="t('Recent imagery')"
-      icon="satellite_alt"
+      icon="satellite"
       :tone="view.strip.tone"
       :items="view.strip.cards"
       :item-key="(card) => card.key"

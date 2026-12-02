@@ -690,7 +690,7 @@ export function createFirePerimetersLayer({
   const layer = {
     id: 'fire-perimeters',
     name: 'Fire Perimeters',
-    icon: '🔥',
+    icon: 'mode_heat',
     source: 'NIFC WFIGS',
     updateInterval: 300000,
 

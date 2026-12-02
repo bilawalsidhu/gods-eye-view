@@ -10,6 +10,7 @@ import { vFieldValue } from '../../rail/fieldValue.js';
 import UiSlider from '../../kit/UiSlider.js';
 import { useRadioStore } from '../../stores/radio.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 import UiSelect from '../../kit/UiSelect.js';
 
 // The local SDR card, shown on Radio's Data Layers row while the local
@@ -88,8 +89,8 @@ const tune = () => act('tuneSdr', frequency.value.value);
     <UiButton id="sdr-tune-btn" @click="tune" :disabled="sdr?.tuneDisabled">{{ t('TUNE') }}</UiButton>
   </div>
   <div class="sdr-seek-row" role="group" :aria-label="t('Seek broadcast FM stations')">
-    <UiButton id="sdr-seek-back-btn" @click="act('seekSdr', -1)" :disabled="sdr ? sdr.seekDisabled : true">{{ t('◀ SEEK') }}</UiButton>
-    <UiButton id="sdr-seek-forward-btn" @click="act('seekSdr', 1)" :disabled="sdr ? sdr.seekDisabled : true">{{ t('SEEK ▶') }}</UiButton>
+    <UiButton id="sdr-seek-back-btn" @click="act('seekSdr', -1)" :disabled="sdr ? sdr.seekDisabled : true"><UiIcon name="arrow_left" :size="14" />{{ t('SEEK') }}</UiButton>
+    <UiButton id="sdr-seek-forward-btn" @click="act('seekSdr', 1)" :disabled="sdr ? sdr.seekDisabled : true">{{ t('SEEK') }}<UiIcon name="arrow_right" :size="14" /></UiButton>
   </div>
   <label class="radio-volume-row" for="sdr-volume">
     <span>{{ t('SDR VOL') }}</span>

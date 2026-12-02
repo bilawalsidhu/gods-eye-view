@@ -5,7 +5,7 @@
   "title": "North Central Texas (NCTCOG) Ortho",
   "provider": "NCTCOG",
   "description": "Aerial orthophotos: North Central Texas (NCTCOG) jurisdiction.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

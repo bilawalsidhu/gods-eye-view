@@ -148,7 +148,7 @@ export function createControls({ state: layerState, services, parts, source }) {
 
     name: 'CCTV',
 
-    icon: '📹',
+    icon: 'videocam',
 
     source: 'CCTV + Street View fallback',
 

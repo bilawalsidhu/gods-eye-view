@@ -115,7 +115,7 @@ test('before RadioControls presents, both popovers are closed and the controls s
   for (const kind of ['display', 'radio']) {
     const toggle = $(`cockpit-${kind}-toggle-btn`);
     assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-    assert.equal(toggle.textContent, '◀');
+    assert.equal(toggle.textContent, 'arrow_left');
     assert.equal($(`cockpit-${kind}-panel`).hidden, true);
     assert.equal(control(toggle).classList.contains('is-expanded'), false);
   }
@@ -133,7 +133,7 @@ test('before RadioControls presents, both popovers are closed and the controls s
   assert.equal(enable.getAttribute('aria-pressed'), 'false');
   assert.equal(enable.hasAttribute('aria-busy'), false);
   assert.equal($('cockpit-radio-play-btn').disabled, true);
-  assert.equal($('cockpit-radio-play-btn').textContent, '▶');
+  assert.equal($('cockpit-radio-play-btn').textContent, 'play_arrow');
   assert.equal($('cockpit-radio-volume').value, '80');
   assert.equal($('cockpit-radio-volume').disabled, true);
   assert.equal($('cockpit-radio-volume-value').textContent, '80%');
@@ -150,7 +150,7 @@ test('a launcher opens its popover, closes the other, and Escape returns focus',
   await nextTick();
   assert.equal(controls._cockpitDisclosureOpen('display'), true);
   assert.equal($('cockpit-display-panel').hidden, false);
-  assert.equal($('cockpit-display-toggle-btn').textContent, '▶');
+  assert.equal($('cockpit-display-toggle-btn').textContent, 'arrow_right');
   assert.equal(
     $('cockpit-display-toggle-btn').getAttribute('aria-label'),
     'Collapse Cockpit display options',
@@ -210,7 +210,7 @@ test('the compact controls render the presented Radio state', async (t) => {
   assert.equal(enable.disabled, false);
   const play = $('cockpit-radio-play-btn');
   assert.equal(play.disabled, false);
-  assert.equal(play.textContent, 'Ⅱ');
+  assert.equal(play.textContent, 'pause');
   assert.equal(play.classList.contains('active'), true);
   assert.equal(play.getAttribute('aria-label'), 'Pause selected radio station');
   assert.equal(play.title, 'Pause');
@@ -223,7 +223,7 @@ test('the compact controls render the presented Radio state', async (t) => {
   assert.equal(enable.textContent, 'ENABLE');
   assert.equal(enable.classList.contains('active'), false);
   assert.equal(play.disabled, true);
-  assert.equal(play.textContent, '▶');
+  assert.equal(play.textContent, 'play_arrow');
   assert.equal($('cockpit-radio-volume').disabled, true);
 });
 

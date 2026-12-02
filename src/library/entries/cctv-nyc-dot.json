@@ -5,7 +5,7 @@
   "title": "New York City cameras (NYC DOT TMC)",
   "provider": "NYC DOT",
   "description": "About 980 NYC DOT traffic cameras across the five boroughs, added to the CCTV layer. Needs your own NYC DOT data-sharing agreement.",
-  "icon": "◉",
+  "icon": "videocam",
   "maintainer": "core",
   "coverage": { "countries": ["US"], "bbox": [-74.26, 40.49, -73.69, 40.92] },
   "source": {

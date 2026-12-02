@@ -230,7 +230,7 @@ export function createGnssIntegrityLayer({
   const layer = {
     id: 'gnss-integrity',
     name: 'GNSS Integrity',
-    icon: '📡',
+    icon: 'gps_not_fixed',
     source: 'adsb.lol',
     /** Where each part of the method comes from; see records.js. */
     provenance,

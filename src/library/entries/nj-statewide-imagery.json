@@ -5,7 +5,7 @@
   "title": "New Jersey Statewide Imagery (2015)",
   "provider": "NJ Office of GIS (NJOGIS)",
   "description": "Aerial orthophotos: Statewide coverage of New Jersey.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

@@ -15,7 +15,7 @@ export function createInfrastructureLayers(services) {
       url: datacentersUrl,
       name: 'Datacenters',
       color: '#00ffff', // Cyan
-      icon: '▣',
+      icon: 'dns',
       source: 'Local',
       labels: true,
       labelMax: 700,
@@ -30,7 +30,7 @@ export function createInfrastructureLayers(services) {
       url: damsUrl,
       name: 'Dams',
       color: '#0088ff', // Blue
-      icon: '▰',
+      icon: 'water',
       source: 'OpenStreetMap / OpenInfraMap',
       labels: true,
       labelMax: 900,

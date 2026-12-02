@@ -5,7 +5,7 @@
   "title": "Digitale Orthophotos NRW (DOP 10 cm)",
   "provider": "Geobasis NRW",
   "description": "Aerial orthophotos: 100% of North Rhine-Westphalia (~34,100 km²).",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["DE"],

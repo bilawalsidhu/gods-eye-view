@@ -186,24 +186,23 @@
   letter-spacing: 0.02rem;
 }
 
-.gev-voice-card-step::before {
-  content: '◻';
+/* A step's state mark (a UiIcon, VoiceCard.vue), coloured by the state. */
+.gev-voice-card-step-mark {
   color: var(--text-dim);
+  font-size: 0.8rem;
+  line-height: 1.05;
 }
 
-.gev-voice-card-step[data-status='running']::before {
-  content: '◌';
+.gev-voice-card-step[data-status='running'] .gev-voice-card-step-mark {
   color: #ffc46b;
 }
 
-.gev-voice-card-step[data-status='done']::before {
-  content: '✓';
+.gev-voice-card-step[data-status='done'] .gev-voice-card-step-mark {
   color: var(--accent);
 }
 
-.gev-voice-card-step[data-status='failed']::before,
-.gev-voice-card-step[data-status='cancelled']::before {
-  content: '✕';
+.gev-voice-card-step:is([data-status='failed'], [data-status='cancelled'])
+  .gev-voice-card-step-mark {
   color: #ff8f9d;
 }
 

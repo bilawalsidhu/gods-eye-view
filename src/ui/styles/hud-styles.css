@@ -84,6 +84,13 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
   white-space: nowrap;
 }
 
+/* The dot's glyph follows the dot's own size: a styled HUD draws the dot as
+   a shape and sets that to zero. */
+#hud-rec-dot .ui-icon {
+  font-size: inherit;
+  line-height: inherit;
+}
+
 #intel-hud[data-hud-style] #hud-rec-dot {
   font-size: 0;
   line-height: 0;

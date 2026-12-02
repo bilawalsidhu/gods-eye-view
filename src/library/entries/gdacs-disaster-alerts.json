@@ -5,7 +5,7 @@
   "title": "Disaster alerts (GDACS)",
   "provider": "GDACS",
   "description": "Current earthquakes, tropical cyclones, floods, volcanoes, droughts and wildfires with UN–EC GDACS alert levels.",
-  "icon": "⚑",
+  "icon": "flag",
   "maintainer": "github:asturksever",
   "coverage": {
     "global": true

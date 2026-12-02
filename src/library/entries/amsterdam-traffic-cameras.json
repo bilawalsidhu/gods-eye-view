@@ -5,7 +5,7 @@
   "title": "Amsterdam traffic and ANPR camera positions",
   "provider": "Gemeente Amsterdam",
   "description": "Where the City of Amsterdam's traffic and ANPR cameras stand (about 500), from its traffic information systems register. Positions and camera type only: the city publishes no pictures.",
-  "icon": "◉",
+  "icon": "videocam",
   "maintainer": "github:Maher-Reven",
   "coverage": { "countries": ["NL"], "bbox": [4.72, 52.27, 5.08, 52.44] },
   "source": {

@@ -128,7 +128,7 @@ export function createWindLayer({
   const layer = {
     id: 'wind',
     name: 'Wind',
-    icon: '🌬',
+    icon: 'air',
     source: 'GFS / ECMWF IFS · FORECAST',
     updateInterval: 3600_000,
     // The row and the Weather readout read the scene time; the panel reads

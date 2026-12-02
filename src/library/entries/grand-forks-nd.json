@@ -5,7 +5,7 @@
   "title": "Grand Forks, North Dakota Aerial Photography",
   "provider": "North Dakota GIS Hub",
   "description": "Aerial orthophotos: Grand Forks, North Dakota jurisdiction.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],
