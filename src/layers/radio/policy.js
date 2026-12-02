@@ -150,7 +150,12 @@ export const EMPTY_ACCEPTED_CATALOG_SNAPSHOT = Object.freeze({
   stationIds: Object.freeze([]),
 });
 
-export const VOICE_RESTORE_DELAY_MS = 650;
+/**
+ * How long voice must stay quiet before Radio fades back in. Any new voice
+ * activity in this window keeps Radio muted, so the short gaps inside one
+ * exchange (a tool finishing, the reply starting) never let it through.
+ */
+export const VOICE_RESTORE_DELAY_MS = 1500;
 
 export const VOICE_RESTORE_DURATION_MS = 1800;
 

@@ -114,6 +114,7 @@ import * as defaultFloorServices from '../data/groundFloor.js';
 import { isPickedWorldPosition } from '../data/scenePick.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { watchCameraOwner } from '../navigationPolicy.js';
+import { CALL_TURN_MS } from './realtimeProtocol.js';
 import * as defaultAnnotationResolver from '../annotations/annotationResolver.js';
 import { normalizeRadioCountryInput } from '../data/radioCountry.js';
 import { TR3B_CLASS } from '../data/tr3bRegistry.js';
@@ -377,6 +378,30 @@ const BASEMAP_CONTEXT_WAIT_MS = 1500;
 const LAYER_ON_WAIT_MS = 8000;
 /** How long analyst_query enableLayers waits for a layer's first data. */
 const ANALYST_FIRST_DATA_MS = 12000;
+/**
+ * Resolves once `before` settles or any of `signals` aborts, whichever comes
+ * first, and leaves no listener behind on a signal that did not abort.
+ */
+const turnComes = (before, signals) =>
+  new Promise((resolve) => {
+    const live = signals.filter(Boolean);
+    const go = () => {
+      for (const signal of live) signal.removeEventListener('abort', go);
+      resolve();
+    };
+    if (live.some((signal) => signal.aborted)) return resolve();
+    for (const signal of live)
+      signal.addEventListener('abort', go, { once: true });
+    before.then(go, go);
+  });
+/** Run a caller's hook; one that throws cannot stop the call or its queue. */
+const callerHook = (hook) => {
+  try {
+    hook?.();
+  } catch {
+    /* The call runs and releases its turn regardless. */
+  }
+};
 const viewTargetCache = new WeakMap();
 
 /** Create application actions over the supplied scene and services. */
@@ -397,6 +422,7 @@ export function createGevActionRunner({
   osmSearch = null,
   areaOptions = null,
   contextCard = null,
+  callTurnMs = CALL_TURN_MS,
 }) {
   // Voice enable times and analyst follow-up memory belong to this runner.
   // Speech builders turn results into say/display envelopes; callers extend
@@ -739,12 +765,41 @@ export function createGevActionRunner({
         ...(destination && search.groupBy ? { group_by: search.groupBy } : {}),
       };
       return [
-        `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
+        {
+          layerKey,
+          tool: search.tool,
+          args,
+          // A plain count over a named area or a radius is the same question
+          // the live feed answers, so the catalog runs it (gevRealtime.js).
+          runnable:
+            statuses.length === 1 &&
+            !filters.length &&
+            !asked.sortBy &&
+            (kind === 'region' ||
+              (kind === 'radius' && scope.km >= 1 && scope.km <= 2000)) &&
+            !('place' in area && area.place === '<place>'),
+          countedOver:
+            kind === 'region'
+              ? `the bounding box of "${scope.name}" (${search.tool} looks a place up as its box, not its outline)`
+              : `${area.radius_km} km around ${area.lat}, ${area.lon}`,
+          note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
+        },
       ];
     });
-    return searches.length
-      ? { ...answer, loadedAroundView: searches.join(' ') }
-      : answer;
+    if (!searches.length) return answer;
+    const runnable = searches
+      .filter((search) => search.runnable)
+      .map(({ layerKey, tool, args, countedOver }) => ({
+        layerKey,
+        tool,
+        args,
+        countedOver,
+      }));
+    return {
+      ...answer,
+      loadedAroundView: searches.map((search) => search.note).join(' '),
+      ...(runnable.length ? { liveFeedSearches: runnable } : {}),
+    };
   };
 
   /**
@@ -818,9 +873,12 @@ export function createGevActionRunner({
     for (const layerId of layerIds) {
       let records = [];
       try {
+        // Every loaded aircraft, not the first 2,000 a bare read returns: a
+        // busy sky holds more, and the one named is often outside those.
         records =
-          dataManager.layers?.get?.(layerId)?.module?.getAnalystRecords?.() ||
-          [];
+          dataManager.layers
+            ?.get?.(layerId)
+            ?.module?.getAnalystRecords?.(ANALYST_RECORD_CAP) || [];
       } catch {
         records = [];
       }
@@ -1073,6 +1131,12 @@ export function createGevActionRunner({
       if (enabled) _layerEnabledAt.set(layerId, Date.now());
       const layer = dataManager.getAll().find((item) => item.id === layerId);
       const snapshot = layer && enabled ? layerSnapshot(layer) : null;
+      // The Radio layer is its stations on the map; sound is control_radio's.
+      const radioAudio =
+        layerId === 'radio' && enabled
+          ? dataManager.layers.get('radio')?.module?.getUIState?.()
+              ?.audioState || 'stopped'
+          : null;
       return {
         ok: true,
         action: 'set_layer_visibility',
@@ -1081,6 +1145,14 @@ export function createGevActionRunner({
         ...lifecycleSummary,
         ...(snapshot?.feedState ? { feedState: snapshot.feedState } : {}),
         ...(snapshot?.source ? { source: snapshot.source } : {}),
+        ...(radioAudio
+          ? {
+              radioAudio,
+              next: RADIO_SOUNDING.includes(radioAudio)
+                ? undefined
+                : RADIO_LAYER_SILENT,
+            }
+          : {}),
       };
     }
 
@@ -2231,6 +2303,54 @@ export function createGevActionRunner({
           runOptions,
         );
       }
+      // A preset sent with a place name that is not that preset ("dc" with
+      // "Boston"): the name is the place asked for, so the flight goes there
+      // and the answer says which preset was left out.
+      const presetId = normalizeLocationId(args.locationId);
+      const named = String(args.query || '').trim();
+      // A locationId that is no preset ("boston") is a place name: it is
+      // searched as one.
+      const unknownPreset = String(args.locationId || '').trim();
+      const placed =
+        args.referent !== undefined ||
+        (Number.isFinite(Number(args.latitude)) &&
+          Number.isFinite(Number(args.longitude)));
+      if (unknownPreset && !presetId && !named && !placed) {
+        const { locationId: _unknown, ...rest } = args;
+        const flown = await runGevAction(
+          name,
+          { ...rest, query: unknownPreset },
+          runOptions,
+        );
+        return flown && typeof flown === 'object'
+          ? {
+              ...flown,
+              presetLeftOut: `"${unknownPreset}" is not a city preset, so it was searched as a place name.`,
+            }
+          : flown;
+      }
+      if (
+        presetId &&
+        named &&
+        named.toLowerCase() !== 'pointer' &&
+        !nameNamesPreset(named, presetId)
+      ) {
+        const { locationId: _preset, ...byName } = args;
+        const city = CITY_POIS[presetId];
+        const near = cityBias(city);
+        // The name is searched near the preset's city, so a part of it
+        // ("downtown") stays in that city and another city keeps its name.
+        const flown = await runGevAction(name, byName, {
+          ...runOptions,
+          ...(near ? { searchBias: near } : {}),
+        });
+        return flown && typeof flown === 'object'
+          ? {
+              ...flown,
+              presetLeftOut: `locationId "${args.locationId}" is ${city?.name || presetId}, not "${named}", so "${named}" was searched instead, near ${city?.name || presetId}.`,
+            }
+          : flown;
+      }
       // Chained fly-tos: a grab during an earlier one still flying counts.
       // The flight replaced is the last one that moved, past lookups that
       // found nothing.
@@ -2272,6 +2392,7 @@ export function createGevActionRunner({
           }
         };
       const flown = flyToRequestedLocation(viewer, args, {
+        searchBias: runOptions.searchBias || null,
         onFlightEnd: flight.settle,
         onProgress: reportProgress,
         placeSearch,
@@ -2927,10 +3048,14 @@ export function createGevActionRunner({
     }
 
     if (name === 'track_entity') {
-      // Fires are tracked on the FIRMS layer: it is turned on if it is off.
+      // Fires are tracked on the FIRMS layer, and a named aircraft, vessel or
+      // satellite layer is searched: either is turned on if it is off.
+      const named = args.layerId ? normalizeLayerId(args.layerId) : null;
       const needs = /\bfires?\b/i.test(String(args.query || ''))
         ? ['local-firms']
-        : [];
+        : TRACKABLE_FAMILIES.some((family) => family.layerId === named)
+          ? [named]
+          : [];
       return withLayersOn('track_entity', needs, runOptions, () =>
         trackEntity(viewer, dataManager, styleManager, args, {
           isCurrent: current,
@@ -2983,6 +3108,15 @@ export function createGevActionRunner({
   let serializedAttempt = 0;
   let serializedSiblingGroup = null;
   let serializedSiblingTail = Promise.resolve();
+  // Every call one reply makes runs in the order the reply made them, each
+  // after the one before it has answered: a later call often needs what an
+  // earlier one sets up (a layer turned on before the time is moved over it,
+  // a plane selected before its Cockpit is entered). Run side by side, the
+  // later one failed on a map the earlier one had not changed yet.
+  // A call that never answers holds the next only for callTurnMs (above the
+  // longest wait an action makes), so one stuck step cannot freeze the reply.
+  // One queue per reply, dropped once its last call has settled.
+  const orderedTails = new Map();
   // Direct/programmatic callers do not necessarily arrive through
   // createVoiceSession, so the runner must own the conversation lifetime of
   // its serialized spatial workflows as well. Reset/dispose abort the real
@@ -2999,6 +3133,36 @@ export function createGevActionRunner({
         error: 'Voice ended.',
       };
     const epoch = conversation;
+    let releaseOrdered = null;
+    const replyGroup = callerOptions.authorityGroup || null;
+    if (replyGroup) {
+      const before = orderedTails.get(replyGroup) || Promise.resolve();
+      const done = new Promise((resolve) => {
+        releaseOrdered = resolve;
+      });
+      // A call that stops waiting still holds the next behind the one before.
+      const tail = Promise.all([before, done]);
+      orderedTails.set(replyGroup, tail);
+      tail.then(() => {
+        if (orderedTails.get(replyGroup) === tail)
+          orderedTails.delete(replyGroup);
+      });
+      // A call given up on (its turn superseded, voice ended or reset) stops
+      // waiting and does not run: it would act on a map the user has moved
+      // on from.
+      callerHook(callerOptions.onQueued);
+      await turnComes(before, [callerOptions.signal, conversationAbort.signal]);
+      if (callerOptions.signal?.aborted || epoch !== conversation || disposed) {
+        releaseOrdered();
+        return {
+          ok: false,
+          action: name,
+          cancelled: true,
+          error: 'This request was superseded.',
+        };
+      }
+      callerHook(callerOptions.onTurn);
+    }
     let attempt = null;
     let releaseSerializedSibling = null;
     if (serializedSiblingActions.has(name)) {
@@ -3022,6 +3186,15 @@ export function createGevActionRunner({
         attempt = ++serializedAttempt;
       }
     }
+    // Past callTurnMs the next call may start even while this one runs.
+    const turnCap =
+      releaseOrdered || releaseSerializedSibling
+        ? setTimeout(() => {
+            releaseOrdered?.();
+            releaseSerializedSibling?.();
+          }, callTurnMs)
+        : null;
+    turnCap?.unref?.();
     const runnerSignal = serializedSiblingActions.has(name)
       ? conversationAbort.signal
       : null;
@@ -3090,7 +3263,9 @@ export function createGevActionRunner({
         deixis?.onPointerUsed?.();
       return out;
     } finally {
+      clearTimeout(turnCap);
       releaseSerializedSibling?.();
+      releaseOrdered?.();
     }
   }
   /**
@@ -3103,6 +3278,7 @@ export function createGevActionRunner({
     conversationAbort = new AbortController();
     conversation++;
     serializedAttempt++;
+    orderedTails.clear();
     serializedSiblingGroup = null;
     serializedSiblingTail = Promise.resolve();
     analystEngine?.reset();
@@ -3154,6 +3330,10 @@ const VIEW_LOADED_SEARCH = Object.freeze({
     tool: 'aircraft_in_area',
     destinationFields: ['routeDestination'],
   }),
+  transit: Object.freeze({
+    tool: 'get_transit_vehicles',
+    destinationFields: [],
+  }),
 });
 /** Layers a voice Cockpit entry can ride. */
 const COCKPIT_AIRCRAFT_LAYERS = Object.freeze(['flights', 'military']);
@@ -3173,7 +3353,7 @@ function riddenAircraft(dataManager, styleManager) {
     const records =
       dataManager.layers
         ?.get?.(target.layerId)
-        ?.module?.getAnalystRecords?.() || [];
+        ?.module?.getAnalystRecords?.(ANALYST_RECORD_CAP) || [];
     const id = String(target.id).toLowerCase();
     const record = records.find(
       (row) => String(row?.icao24 || '').toLowerCase() === id,
@@ -3806,6 +3986,9 @@ async function resolveRadioLocation(
 
 /** Radio audio states in which a stream is sounding or about to. */
 const RADIO_SOUNDING_STATES = new Set(['playing', 'loading', 'buffering']);
+/** What a shown Radio layer with no station sounding means for the user. */
+const RADIO_LAYER_SILENT =
+  'The Radio layer shows stations on the map and plays no sound; control_radio play starts a station.';
 
 /** Voice Radio controls over the Radio layer's public player surface. */
 export async function controlRadio(
@@ -3977,7 +4160,16 @@ export async function controlRadio(
         summarize,
       );
     }
-    return { ok: true, action: 'control_radio', ...summarize() };
+    const state = summarize();
+    return {
+      ok: true,
+      action: 'control_radio',
+      ...state,
+      next:
+        shouldEnable && !RADIO_SOUNDING.includes(state.audioState)
+          ? RADIO_LAYER_SILENT
+          : undefined,
+    };
   }
   if (action === 'status')
     return { ok: true, action: 'control_radio', ...summarize() };
@@ -6094,6 +6286,7 @@ async function flyToRequestedLocation(
     beginDeferred = null,
     reassertDeferred = null,
     onFlightEnd = null,
+    searchBias = null,
   } = {},
 ) {
   const requestedRangeM = Number(args.rangeM);
@@ -6264,6 +6457,7 @@ async function flyToRequestedLocation(
     const destination = await searchNavigation(viewer, query, {
       placeSearch,
       signal,
+      ...(searchBias ? { bias: searchBias } : {}),
       ...(rangeM ? { range: rangeM } : {}),
       forceClose: args.viewMode === 'close',
       // 'overview' frames the geocode viewport even for precise-place results —
@@ -6292,6 +6486,29 @@ async function flyToRequestedLocation(
 
   throw new Error(
     'fly_to_location needs a locationId, query, or latitude/longitude',
+  );
+}
+
+/** A city preset's bounds as a search bias ("south,west|north,east"). */
+function cityBias(city) {
+  const box = city?.viewBounds;
+  if (!box) return null;
+  return `${box.southwest.lat},${box.southwest.lng}|${box.northeast.lat},${box.northeast.lng}`;
+}
+
+/**
+ * Whether a place name names a city preset: the preset id, an alias or the
+ * city's name, before any ", state/country" ("Washington, DC", "Austin, TX").
+ */
+function nameNamesPreset(name, locationId) {
+  const city = String(name || '')
+    .split(',')[0]
+    .replace(/[.]/g, '')
+    .trim()
+    .toLowerCase();
+  return (
+    normalizeLocationId(city) === locationId ||
+    city === String(CITY_POIS[locationId]?.name || '').toLowerCase()
   );
 }
 

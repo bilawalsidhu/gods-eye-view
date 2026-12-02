@@ -789,6 +789,10 @@ test('unknown fields, operators, scopes and wrong-typed values are refused with 
   assert.equal(field.ok, false);
   assert.equal(field.code, 'UNKNOWN_FIELD');
   assert.ok(field.allowed.includes('altitudeM'));
+  assert.match(field.error, /flights holds each record as it is now, with no history: earlier events \(a landing yesterday\) are not in it\./);
+  const quake = await engine.query({ layers: ['earthquakes'], filters: [{ field: 'landed', op: 'eq', value: true }] });
+  assert.equal(quake.code, 'UNKNOWN_FIELD');
+  assert.doesNotMatch(quake.error, /no history/);
   const op = await engine.query({ layers: ['flights'], filters: [{ field: 'altitudeM', op: 'wat', value: 5 }] });
   assert.equal(op.code, 'BAD_OPERATOR');
   assert.deepEqual(op.allowed, ['gt', 'gte', 'lt', 'lte', 'eq', 'neq']);

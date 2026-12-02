@@ -200,6 +200,11 @@ export function createFlightState({ source, services }) {
   /** @type {number} Monotonic token — invalidates in-flight backfill responses */
 
   flightState._trailBackfillToken = 0;
+  /**
+   * When the tracked aircraft's track was last read (`flightState.now()` ms);
+   * Infinity while no trail's track has been read, so none is read again.
+   */
+  flightState._trailRefreshedAtMs = Infinity;
 
   /** @type {number} Epoch ms of the last fleet dead-reckoning pass */
 

@@ -13,7 +13,7 @@
  *
  * - **Continuous mode** (every frame drawn) while ANY hold is registered. Every per-frame animator — fleet
  *   interpolation, traffic sim, satellite motion, tracked-entity follow,
- *   style crossfades, CCTV projection — registers a hold for exactly the
+ *   style crossfades, a playing CCTV video — registers a hold for exactly the
  *   lifetime of its scene-loop listener or animation. While one is active,
  *   behavior is the same as without the governor, preserving the
  *   interpolation and tracking invariants.

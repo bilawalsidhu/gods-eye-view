@@ -400,14 +400,23 @@ function normalizeSpec(spec, layerKeys, fieldsOf = null) {
   for (const filter of spec.filters || []) {
     const { field, unit } = splitUnit(String(filter?.field ?? ''));
     const type = analystFieldType(layerKeys, field);
-    if (!type)
+    if (!type) {
+      // Layers with no time window hold things as they are now, not what
+      // happened earlier.
+      const timeless = layerKeys.every(
+        (key) =>
+          ANALYST_LAYERS[key] &&
+          !ANALYST_LAYERS[key].window &&
+          !ANALYST_LAYERS[key].timeField,
+      );
       return {
         refusal: refusal(
           'UNKNOWN_FIELD',
-          `Unknown field "${field}" for ${layerKeys.join(', ')}. Allowed: ${allowed.join(', ')}.`,
+          `Unknown field "${field}" for ${layerKeys.join(', ')}. Allowed: ${allowed.join(', ')}.${timeless ? ` ${layerKeys.join(', ')} ${layerKeys.length > 1 ? 'hold' : 'holds'} each record as it is now, with no history: earlier events (a landing yesterday) are not in it.` : ''}`,
           { field, allowed },
         ),
       };
+    }
     const unavailable = fieldUnavailable(layerKeys, field, fieldsOf);
     if (unavailable) return { refusal: unavailable };
     const ops = OPS_BY_TYPE[type];
