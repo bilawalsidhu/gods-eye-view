@@ -2,6 +2,7 @@ import { searchHls } from './catalog.js';
 import {
   CATALOG_DAYS,
   coverageFor,
+  creditFor,
   gibsTemplate,
   groupGranulesByDay,
   mergeCandidates,
@@ -11,6 +12,7 @@ import {
   validateBox,
   wvsSnapshotUrl,
 } from './model.js';
+import { createCogClient } from './cogClient.js';
 import { searchStac } from './stac.js';
 
 const DAY_MS = 86_400_000;
@@ -123,9 +125,13 @@ export function createRecentImagerySource({
   halfDeadlineMs = DEFAULT_HALF_DEADLINE_MS,
   setTimeoutImpl = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeoutImpl = (id) => globalThis.clearTimeout(id),
+  cog = createCogClient(),
 } = {}) {
   return {
     credit: 'NASA GIBS',
+    creditFor,
+    /** The COG worker client the renderer drapes Sentinel-2 through. */
+    cog,
     searchHls: (query) => searchHls({ ...query, fetchImpl }),
     /**
      * HLS and VIIRS candidates plus Sentinel-2 10 m ones for boxes within the

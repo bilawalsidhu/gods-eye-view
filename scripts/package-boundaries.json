@@ -7645,7 +7645,11 @@
       "src/i18n/marker.js",
       "src/layers/recentImagery/catalog.js",
       "src/layers/recentImagery/stac.js",
-      "src/layers/recentImagery/model.js"
+      "src/layers/recentImagery/model.js",
+      "src/layers/recentImagery/cogClient.js",
+      "src/layers/recentImagery/cogWorker.js",
+      "src/layers/recentImagery/cogTiles.js",
+      "src/layers/recentImagery/utm.js"
     ],
     "external": []
   },

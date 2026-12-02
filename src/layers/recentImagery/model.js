@@ -339,6 +339,20 @@ export function tenMetreAllowed(box) {
   return Math.max(width, height) <= TEN_M_MAX_SIDE_KM;
 }
 
+/**
+ * The credit line of a candidate's imagery. Licence and provider names stay
+ * as written, like the GIBS credit.
+ * @param {{ product?: string, day?: string }} candidate
+ * @returns {string}
+ */
+export function creditFor(candidate) {
+  if (candidate?.product === 'S2') {
+    const year = String(candidate.day ?? '').slice(0, 4);
+    return `Contains modified Copernicus Sentinel data ${year} · Earth Search`;
+  }
+  return 'NASA GIBS';
+}
+
 function isValidDay(day) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day));
   if (!match) return false;

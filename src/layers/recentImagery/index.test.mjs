@@ -1652,7 +1652,7 @@ function realLayer({
     },
     renderer: createRecentImageryRenderer({
       tileTemplate: gibsTemplate,
-      credit: 'NASA GIBS',
+      creditFor: () => 'NASA GIBS',
     }),
     thumbnails: loader,
     host: () => ({ collection: globe.imagery, kind: 'globe' }),

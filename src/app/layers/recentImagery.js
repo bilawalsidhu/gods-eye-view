@@ -13,7 +13,12 @@ export function createApplicationRecentImagery({ source }) {
     renderer: createRecentImageryRenderer({
       requestRender: governorRequestRender,
       tileTemplate: (...args) => source.getTileTemplate(...args),
-      credit: source.credit || source.label || 'Imagery',
+      cog: source.cog,
+      creditFor: (candidate) =>
+        source.creditFor?.(candidate) ||
+        source.credit ||
+        source.label ||
+        'Imagery',
     }),
     thumbnails: createThumbnailLoader({
       requestThumbnail: (...args) => source.getThumbnail(...args),

@@ -160,6 +160,8 @@ export async function checkPackageBoundaries(root, { local = false } = {}) {
           },
         },
       ],
+      // As the app build: the COG worker cannot split code in the iife format.
+      worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
       build: {
         ssr: node,
         lib: { entry: input, formats: ['es'] },

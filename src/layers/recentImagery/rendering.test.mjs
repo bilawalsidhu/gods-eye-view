@@ -6,7 +6,7 @@ import {
   createRecentImageryRenderer,
 } from './rendering.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
-import { boxKey, gibsTemplate, nonCrossingBoxes } from './model.js';
+import { boxKey, creditFor, gibsTemplate, nonCrossingBoxes } from './model.js';
 import { BOX, FIJI_BOX } from './testDoubles.mjs';
 import { fakeGlobePort } from '../../testSupport/fakeGlobePort.mjs';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
@@ -26,7 +26,8 @@ function fixture({ maxTileRequests, ...options } = {}) {
   const renders = [];
   const renderer = createRecentImageryRenderer({
     tileTemplate: gibsTemplate,
-    credit: 'NASA GIBS',
+    creditFor,
+    cog: { tile: async () => ({ bytes: null, drawn: false }) },
     ...options,
     maxTileRequests,
     requestRender: (reason) => renders.push(reason),
@@ -196,7 +197,7 @@ test('replacement imagery uses source-owned tile URLs and credit and tears down 
   const { renderer, globe } = fixture({
     tileTemplate: (product, day) =>
       `https://tiles.example/${product}/${day}/{z}/{x}/{y}`,
-    credit: 'Example imagery',
+    creditFor: () => 'Example imagery',
   });
   assert.equal(renderer.showSlot('a', S30, BOX), true);
   const layer = globe.layers[0];
@@ -397,7 +398,7 @@ test('an HLS dateline day drapes every half not confirmed empty, a VIIRS one onl
 test('a probe that narrows or widens a dateline drape keeps the layer of the unchanged half', () => {
   const renderer = createRecentImageryRenderer({
     tileTemplate: gibsTemplate,
-    credit: 'NASA GIBS',
+    creditFor,
   });
   const globe = fakeGlobePort();
   renderer.rebind({ collection: {}, kind: 'globe', globe });
@@ -484,4 +485,137 @@ test('the drag preview draws a wrapped fill and outline across the dateline', as
     fromDegrees(179, 0),
   ]);
   await preview.destroy();
+});
+
+const S2A = {
+  key: 'S2:2026-09-18',
+  product: 'S2',
+  day: '2026-09-18',
+  granules: [{ id: 'scene-a' }],
+};
+const S2B = {
+  key: 'S2:2026-09-13',
+  product: 'S2',
+  day: '2026-09-13',
+  granules: [{ id: 'scene-b' }],
+};
+
+test('an S2 day drapes through fetchTile, not a GIBS URL', async () => {
+  const calls = [];
+  const bytes = new ArrayBuffer(8);
+  const cog = {
+    tile: async (req, signal) => {
+      calls.push({ req, signal });
+      return { bytes, drawn: true };
+    },
+  };
+  const { renderer, globe } = fixture({ cog });
+  assert.equal(renderer.showSlot('a', S2A, BOX), true);
+  const { spec } = globe.layers[0];
+  assert.match(spec.url, /^cog:\/\//);
+  assert.equal(spec.maxLevel, 16);
+  assert.deepEqual(spec.rectangle, BOX);
+  const signal = new AbortController().signal;
+  const result = await spec.fetchTile({ tile: tile(3), url: spec.url, signal });
+  assert.deepEqual(result, { bytes, contentType: 'image/png' });
+  assert.deepEqual(calls[0].req, {
+    tile: tile(3),
+    scenes: S2A.granules,
+    render: 'tci',
+  });
+  assert.equal(calls[0].signal, signal);
+  assert.equal(globe.layers.length, 1, 'HLS keeps its URL path');
+  renderer.showSlot('b', S30, BOX);
+  assert.equal(globe.layers[1].spec.fetchTile, undefined);
+});
+
+test('an undrawn tile answers missing', async () => {
+  const { renderer, globe } = fixture({
+    cog: { tile: async () => ({ bytes: null, drawn: false }) },
+  });
+  renderer.showSlot('a', S2A, BOX);
+  const { spec } = globe.layers[0];
+  assert.deepEqual(await spec.fetchTile({ tile: tile(1), url: spec.url }), {
+    missing: true,
+  });
+});
+
+test('a cancelled tile answers missing and is not cached for another day', async () => {
+  const requests = [];
+  const cog = {
+    tile: (req, signal) =>
+      new Promise((resolve, reject) => {
+        requests.push(req);
+        signal.addEventListener('abort', () =>
+          reject(new DOMException('aborted', 'AbortError')),
+        );
+        if (req.scenes[0].id === 'scene-b')
+          resolve({ bytes: new ArrayBuffer(1), drawn: true });
+      }),
+  };
+  const { renderer, globe } = fixture({ cog });
+  renderer.showSlot('a', S2A, BOX);
+  const first = globe.layers[0];
+  const controller = new AbortController();
+  const pending = first.spec.fetchTile({
+    tile: tile(2),
+    url: first.spec.url,
+    signal: controller.signal,
+  });
+  controller.abort();
+  assert.deepEqual(await pending, { missing: true });
+  renderer.showSlot('a', S2B, BOX);
+  assert.equal(first.removed, true);
+  const second = globe.layers[0];
+  assert.notEqual(second, first);
+  const result = await second.spec.fetchTile({
+    tile: tile(2),
+    url: second.spec.url,
+    signal: new AbortController().signal,
+  });
+  assert.equal(result.contentType, 'image/png');
+  assert.equal(requests[1].scenes[0].id, 'scene-b');
+});
+
+test('a worker error answers missing and warns once per candidate', async () => {
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (...args) => warnings.push(args);
+  try {
+    const { renderer, globe } = fixture({
+      cog: {
+        tile: async () => {
+          throw new Error('worker blew up');
+        },
+      },
+    });
+    renderer.showSlot('a', S2A, BOX);
+    const { spec } = globe.layers[0];
+    for (const x of [1, 2, 3]) {
+      assert.deepEqual(await spec.fetchTile({ tile: tile(x), url: spec.url }), {
+        missing: true,
+      });
+    }
+    assert.equal(warnings.length, 1);
+  } finally {
+    console.warn = original;
+  }
+});
+
+test('the credit line names Copernicus and Earth Search with the scene year', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S2A, BOX);
+  assert.deepEqual(globe.layers[0].spec.credit, {
+    text: 'Contains modified Copernicus Sentinel data 2026 · Earth Search',
+  });
+  assert.equal(creditFor(S30), 'NASA GIBS');
+  assert.equal(creditFor(VIIRS), 'NASA GIBS');
+});
+
+test('a too-large box drapes no S2 layer', () => {
+  const { renderer, globe } = fixture();
+  const big = { west: 0, south: 0, east: 4, north: 4 };
+  assert.equal(renderer.showSlot('a', S2A, big), false);
+  assert.equal(globe.layers.length, 0);
+  assert.equal(renderer.getOwned().a, null);
 });

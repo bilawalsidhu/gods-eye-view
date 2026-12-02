@@ -22,6 +22,7 @@ import {
   clampUnit,
   lonSpanDeg,
   nonCrossingBoxes,
+  tenMetreAllowed,
 } from './model.js';
 
 const NO_HOST = Object.freeze({ collection: null, kind: 'none', globe: null });
@@ -40,6 +41,9 @@ const partsKey = (parts) => parts.map(boxKey).sort().join(';');
  */
 function drapedParts(candidate, box, { availableBoxes, emptyBoxes }) {
   const parts = nonCrossingBoxes(box);
+  if (PRODUCTS[candidate.product]?.cog) {
+    return tenMetreAllowed(box) ? parts : [];
+  }
   const keys = (list) => new Set(list.map(boxKey));
   if (PRODUCTS[candidate.product]?.format !== 'jpg') {
     if (!Array.isArray(emptyBoxes)) return parts;
@@ -85,11 +89,14 @@ function admitTileRequests(admission, requestRender) {
 /**
  * Create the renderer. The host it is bound to (`rebind`) carries the
  * viewer's globe port.
- * @param {{ tileTemplate: (product: string, day: string) => string, credit: string, maxTileRequests?: number, requestRender?: (reason: string) => void }} options
+ * Cloud-Optimised GeoTIFF days (`PRODUCTS[p].cog`) draw through `cog`, a
+ * client of the COG worker, and `creditFor` names each day's credit.
+ * @param {{ tileTemplate: (product: string, day: string) => string, creditFor: (candidate: object) => string, cog?: { tile: Function }, maxTileRequests?: number, requestRender?: (reason: string) => void }} options
  */
 export function createRecentImageryRenderer({
   tileTemplate,
-  credit,
+  creditFor,
+  cog,
   maxTileRequests = 6,
   requestRender = () => {},
 }) {
@@ -99,9 +106,52 @@ export function createRecentImageryRenderer({
   /** @type {Record<'a'|'b', null | { layers: Array<object>, globe: object, candidate: object, parts: Array<object>, alpha: number, split: string }>} */
   const owned = { a: null, b: null };
   const admit = admitTileRequests(admission, requestRender);
+  const warned = new Set();
+
+  /** A cancelled, undrawn or failed tile is missing, never an error. */
+  function fetchCogTile(candidate, { tile, signal }) {
+    if (!cog) return Promise.resolve({ missing: true });
+    return cog
+      .tile({ tile, scenes: candidate.granules, render: 'tci' }, signal)
+      .then(({ bytes, drawn }) =>
+        drawn && bytes
+          ? { bytes, contentType: 'image/png' }
+          : { missing: true },
+      )
+      .catch((error) => {
+        if (!signal?.aborted && error?.name !== 'AbortError') {
+          if (!warned.has(candidate.key)) {
+            warned.add(candidate.key);
+            console.warn(
+              `Recent imagery: ${candidate.key} tiles failed: ${error?.message || error}`,
+            );
+          }
+        }
+        return { missing: true };
+      });
+  }
 
   function specFor(candidate, box) {
     const product = PRODUCTS[candidate.product];
+    const rectangle = {
+      west: box.west,
+      south: box.south,
+      east: box.east,
+      north: box.north,
+    };
+    if (product.cog) {
+      return {
+        kind: 'xyz',
+        url: 'cog://{z}/{x}/{y}',
+        tiling: 'webMercator',
+        minLevel: 0,
+        maxLevel: product.maxLevel,
+        rectangle,
+        credit: { text: creditFor(candidate) },
+        admit,
+        fetchTile: (request) => fetchCogTile(candidate, request),
+      };
+    }
     return {
       kind: 'xyz',
       url: tileTemplate(candidate.product, candidate.day),
@@ -109,13 +159,8 @@ export function createRecentImageryRenderer({
       tiling: 'webMercator',
       minLevel: 0,
       maxLevel: product.maxLevel,
-      rectangle: {
-        west: box.west,
-        south: box.south,
-        east: box.east,
-        north: box.north,
-      },
-      credit: { text: credit },
+      rectangle,
+      credit: { text: creditFor(candidate) },
       admit,
     };
   }
