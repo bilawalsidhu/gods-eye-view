@@ -1,5 +1,19 @@
 import { searchHls } from './catalog.js';
-import { gibsTemplate, nonCrossingBoxes, wvsSnapshotUrl } from './model.js';
+import {
+  CATALOG_DAYS,
+  coverageFor,
+  gibsTemplate,
+  groupGranulesByDay,
+  mergeCandidates,
+  nonCrossingBoxes,
+  tenMetreAllowed,
+  utcDay,
+  validateBox,
+  wvsSnapshotUrl,
+} from './model.js';
+import { searchStac } from './stac.js';
+
+const DAY_MS = 86_400_000;
 
 /**
  * Deadline for one half's response headers, so a day whose other half
@@ -113,6 +127,47 @@ export function createRecentImagerySource({
   return {
     credit: 'NASA GIBS',
     searchHls: (query) => searchHls({ ...query, fetchImpl }),
+    /**
+     * HLS and VIIRS candidates plus Sentinel-2 10 m ones for boxes within the
+     * 10 m limit. A failed Sentinel-2 search is an error entry, not a throw.
+     */
+    async search({ box, days = CATALOG_DAYS, now = new Date(), signal } = {}) {
+      const allowed = tenMetreAllowed(box);
+      const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
+      const validated = validateBox(box);
+      const none = { granules: [], truncated: false, error: null };
+      // searchHls reports a bad box or clock itself.
+      const s2 =
+        allowed && validated.ok && Number.isFinite(nowMs)
+          ? searchStac({
+              product: 'S2',
+              box: validated.box,
+              startIso: `${utcDay(new Date(nowMs - (days - 1) * DAY_MS))}T00:00:00Z`,
+              endIso: new Date(nowMs).toISOString(),
+              fetchImpl,
+              signal,
+            }).catch((error) => {
+              if (signal?.aborted) throw error;
+              return { ...none, error: String(error?.message || error) };
+            })
+          : Promise.resolve(none);
+      const [found, stac] = await Promise.all([
+        searchHls({ box, days, now, signal, fetchImpl }),
+        s2,
+      ]);
+      const candidates = groupGranulesByDay(stac.granules).map((candidate) => ({
+        ...candidate,
+        coverage: coverageFor(candidate, validated.box),
+      }));
+      return {
+        candidates: mergeCandidates([found.candidates, candidates]),
+        truncated: found.truncated || Boolean(stac.truncated),
+        errors: stac.error
+          ? [...found.errors, { product: 'S2', message: stac.error }]
+          : found.errors,
+        tenMetre: allowed ? 'ok' : 'too-large',
+      };
+    },
     async getThumbnail(candidate, box, { size = 256, signal } = {}) {
       signal?.throwIfAborted();
       const halves = requestBoxes(box);

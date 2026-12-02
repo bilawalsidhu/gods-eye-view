@@ -284,3 +284,103 @@ test('a successful probe leaves no deadline timer behind', async () => {
   assert.equal(timers.armed(), 0);
   assert.equal(timers.cleared.length, 2);
 });
+
+const STAC_BOX = { west: 51.3, south: 25.2, east: 51.6, north: 25.4 };
+
+/** A fetch that answers CMR with an empty list and Earth Search with `stac()`. */
+function splitFetch(stac) {
+  const urls = [];
+  const fetchImpl = async (url, init) => {
+    urls.push(String(url));
+    return String(url).startsWith('https://cmr.earthdata.nasa.gov/')
+      ? response({ json: { hits: 0, items: [] } })
+      : stac(url, init);
+  };
+  return { fetchImpl, urls };
+}
+
+test('a failing STAC search leaves HLS listed with its own error', async () => {
+  const answers = [
+    () => new Response('', { status: 503 }),
+    () => new Response('', { status: 429 }),
+    () => new Response('{', { status: 200 }),
+    () =>
+      new Response(JSON.stringify({ features: [], links: [] }), {
+        status: 200,
+      }),
+  ];
+  for (const [index, answer] of answers.entries()) {
+    const { fetchImpl } = splitFetch(answer);
+    const source = createRecentImagerySource({ fetchImpl });
+    const result = await source.search({
+      box: STAC_BOX,
+      days: 3,
+      now: '2026-12-01T12:00:00Z',
+    });
+    assert.equal(result.tenMetre, 'ok');
+    assert.ok(
+      result.candidates.some((c) => c.product === 'VIIRS'),
+      'VIIRS candidates are still listed',
+    );
+    if (index < 3)
+      assert.equal(
+        result.errors.filter((e) => e.product === 'S2').length,
+        1,
+        `run ${index} reports the S2 error`,
+      );
+    else assert.deepEqual(result.errors, []);
+  }
+});
+
+test('S2 granules become candidates with coverage', async () => {
+  const feature = {
+    type: 'Feature',
+    id: 'S2C_39RWH_20261129_0_L2A',
+    geometry: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [50.9, 25.5],
+          [50.9, 24.3],
+          [52.1, 24.3],
+          [52.1, 25.5],
+          [50.9, 25.5],
+        ],
+      ],
+    },
+    bbox: [50.9, 24.3, 52.1, 25.5],
+    properties: {
+      datetime: '2026-11-29T07:22:45Z',
+      'eo:cloud_cover': 10,
+      'proj:epsg': 32639,
+    },
+    assets: { visual: { href: 'https://example.test/TCI.tif' } },
+  };
+  const { fetchImpl } = splitFetch(
+    () => new Response(JSON.stringify({ features: [feature], links: [] })),
+  );
+  const result = await createRecentImagerySource({ fetchImpl }).search({
+    box: STAC_BOX,
+    days: 5,
+    now: '2026-12-01T12:00:00Z',
+  });
+  const s2 = result.candidates.filter((c) => c.product === 'S2');
+  assert.equal(s2.length, 1);
+  assert.equal(s2[0].day, '2026-11-29');
+  assert.equal(s2[0].coverage, 'full');
+});
+
+test('over 200 km no STAC request is made', async () => {
+  const { fetchImpl, urls } = splitFetch(() => {
+    throw new Error('STAC must not be called');
+  });
+  const result = await createRecentImagerySource({ fetchImpl }).search({
+    box: { west: 10, south: 10, east: 13, north: 12 },
+    days: 3,
+    now: '2026-12-01T12:00:00Z',
+  });
+  assert.equal(result.tenMetre, 'too-large');
+  assert.ok(!urls.some((u) => u.includes('earth-search')));
+  assert.ok(!result.candidates.some((c) => c.product === 'S2'));
+  assert.deepEqual(result.errors, []);
+});
