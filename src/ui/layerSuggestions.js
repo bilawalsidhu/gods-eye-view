@@ -28,6 +28,9 @@ const COMPANIONS = Object.freeze({
 
 const MAX_SUGGESTIONS = 3;
 
+/** Suggested layers are deferred: Context shows no suggestion chips for now. */
+export const SUGGESTED_LAYERS_SHOWN = false;
+
 /**
  * Up to `MAX_SUGGESTIONS` layer ids to suggest.
  * @param {object[]} rows The data manager's layer rows.

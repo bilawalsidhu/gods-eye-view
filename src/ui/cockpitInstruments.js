@@ -25,8 +25,10 @@ import {
 import {
   COCKPIT_CONTEXT_UPDATE_MS,
   cockpitUnitCase,
+  aircraftCallsign,
   compassPointLabel,
   formatCockpitCoordinate,
+  formatCockpitDistance,
 } from './cockpitPresentation.js';
 import { createVisionState } from './cockpitInstrumentState.js';
 import { unitLabel } from './unitLabels.js';
@@ -298,8 +300,7 @@ export function updateHud(
   view.trackSource = null;
   view.course = null;
   const heading = normalizeHeading(this.heading ?? info.track ?? 0);
-  view.callsign =
-    info.callsign || info.registration || info.icao24 || t('AIRCRAFT');
+  view.callsign = aircraftCallsign(info);
   const speedKt = Number.isFinite(info.velocityMps)
     ? info.velocityMps * 1.94384
     : null;
@@ -483,12 +484,15 @@ function updateVesselHud(info, nowMs, forceContext) {
     this.maybeRefreshRegionalBrief(info);
     this.updateRadar(info);
     this.showContextCard(false);
-    this.pushCockpitSignal(
-      'context-status',
-      'info',
-      t('CONTACT NAVIGATION OFF'),
-      t('THE BRIDGE STAYS WITH THE SELECTED VESSEL'),
-    );
+    if (this.bridgeNextId || this.bridgePreviousId)
+      this.dropCockpitSignal?.('context-status');
+    else
+      this.pushCockpitSignal(
+        'context-status',
+        'info',
+        t('CONTACT NAVIGATION OFF'),
+        t('THE BRIDGE STAYS WITH THE SELECTED VESSEL'),
+      );
   }
 }
 
@@ -497,21 +501,28 @@ function updateVesselHud(info, nowMs, forceContext) {
  * camera's current heading, within the chosen range. Own ship sits where
  * the camera rides (its fix dead-reckoned); contacts sit at their last
  * fixes, where the vessel layer draws them, so the scope matches the
- * window.
+ * window. With fewer than three contacts in range, bridgeNeighbours supplies the
+ * nearest civilian vessels past it, enough to make three rows. Next goes to the nearest civilian vessel in the
+ * loaded catalogue not yet visited; Previous is offered while a visited
+ * vessel can be selected on the bridge now (civilian, fresh, shown and on
+ * known ground), and is titled with it.
  * @param {object} info The vessel subject (`readVesselInfo`).
  */
 export function updateRadar(info) {
   const layer = this.services.aisLiveVesselsLayer;
   if (!info || typeof layer?.getRadarContacts !== 'function') {
+    this.bridgeNextId = null;
+    this.bridgePreviousId = null;
     this.publishRadar(null);
     return;
   }
   const rangeNm = radarRangeNm(this.radarRangeNm);
+  const rangeM = radarRangeM(rangeNm);
   const own = this.vesselFix ?? info;
   const contacts = layer.getRadarContacts(
     own.latitude,
     own.longitude,
-    radarRangeM(rangeNm),
+    rangeM,
     RADAR_MAX_CONTACTS,
   );
   const picture = radarPicture(
@@ -524,8 +535,40 @@ export function updateRadar(info) {
     contacts,
     rangeNm,
   );
+  const remaining = 3 - picture.contacts.length;
+  const { next, beyond: farther } = layer.bridgeNeighbours?.(
+    own.latitude,
+    own.longitude,
+    {
+      excludeIds: this.bridgeVisits ?? [],
+      beyondM: rangeM,
+      beyondLimit: Math.max(0, remaining),
+    },
+  ) ?? { next: null, beyond: [] };
+  this.bridgeNextId = next?.id ?? null;
+  const visited = this.bridgeVisits ?? [];
+  // A vessel gone from the feed keeps its place on the path, so Next
+  // does not offer it again when it returns.
+  const previous =
+    visited[
+      visited.findLastIndex((id) => layer.bridgeSelectable?.(id) === true)
+    ] ?? null;
+  this.bridgePreviousId = previous;
+  const beyond = farther.map(({ id, name, distanceM, stale }) => ({
+    id,
+    name,
+    distance: formatCockpitDistance(distanceM),
+    stale,
+  }));
   this.publishRadar({
     ...picture,
+    beyond,
+    navigation: {
+      // Previous skips visited vessels the bridge cannot select right now,
+      // and is titled with the one it reaches.
+      previous: previous ? layer.vesselName?.(previous) || previous : null,
+      next: next?.name || next?.id || null,
+    },
     // A plural, as the ring spacing is: ru «3 МОР. МИЛИ», «12 МОР. МИЛЬ».
     rangeLabel: tn(rangeNm, '{range} NM', '{range} NM', {
       range: formatNumber(rangeNm),

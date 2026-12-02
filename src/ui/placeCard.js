@@ -6,6 +6,7 @@ import {
 } from '../data/entityContext.js';
 import { norm180, norm360, toDegrees } from '../geo/vector.js';
 import { bearingBetweenCoordinates, relativeBearing } from '../cockpitMath.js';
+import { FOOT_M } from '../data/units.js';
 import { pinMap } from './mapTiles.js';
 import { msg } from '../i18n/marker.js';
 import { getLocale, t } from '../i18n/index.js';
@@ -26,7 +27,6 @@ export const PLACE_LAYER = 'place';
 export const BASES_LAYER = 'military-installations';
 /** How far an airport card looks for the flights coming and going. */
 export const AIRPORT_TRAFFIC_KM = 50;
-const FT_TO_M = 0.3048;
 
 const fixed = (n) => (Number.isFinite(n) ? n.toFixed(4) : 'x');
 
@@ -54,6 +54,18 @@ export function placeIdentity({
     lon: airport ? airport.lon : lon,
     place: { from: airport ? 'airport' : from, airport: airport || null },
   };
+}
+
+/**
+ * The height an item's Overhead looks up from: its own altitude, else the
+ * ground it stands on (an airport's field), else sea level.
+ * @param {{altitudeM?: number|null, groundAltitudeM?: number|null}|null} card
+ * @returns {number}
+ */
+export function overheadAnchorAltitudeM(card) {
+  if (Number.isFinite(card?.altitudeM)) return card.altitudeM;
+  if (Number.isFinite(card?.groundAltitudeM)) return card.groundAltitudeM;
+  return 0;
 }
 
 /** The card key a place's identity makes. */
@@ -97,7 +109,7 @@ export function describePlace(identity) {
     if (airport.city)
       facts.push({ field: 'city', label: msg('City'), value: airport.city });
     if (Number.isFinite(airport.elevationFt)) {
-      const elevationM = Math.round(airport.elevationFt * FT_TO_M);
+      const elevationM = Math.round(airport.elevationFt * FOOT_M);
       facts.push({
         field: 'elevation',
         label: msg('Elevation'),
@@ -132,6 +144,11 @@ export function describePlace(identity) {
     lat: identity.lat,
     lon: identity.lon,
     altitudeM: null,
+    // The ground the place stands on: an airport's field elevation. Overhead
+    // looks up from here; the pin stays on the ground.
+    groundAltitudeM: Number.isFinite(airport?.elevationFt)
+      ? airport.elevationFt * FOOT_M
+      : null,
     facts,
     warnings: [],
     warningWords: [],
@@ -222,7 +239,7 @@ export const AIRPORT_GROUND_KM = 5;
 /** How high above the field a flight is still taken to be coming or going: 10,000 ft. */
 const GUESS_CEILING_M = 3048;
 /** A climb or descent this fast or faster counts: about 300 ft a minute. */
-const CLIMB_MPS = 1.5;
+export const CLIMB_MPS = 1.5;
 /** Within this of the airport's point a climb is away from it whatever the heading. */
 const LIFT_OFF_KM = 3;
 /** A change in ground speed this large or larger counts as slowing or speeding up. */
@@ -236,7 +253,7 @@ const PARKED_READINGS = 5;
  * to judge by), or null when it is too far or too high to be this
  * airport's.
  */
-function guessTraffic({ record, km }, airport, slowing) {
+export function guessTraffic({ record, km }, airport, slowing) {
   if (record?.onGround === true) {
     if (!(km <= AIRPORT_GROUND_KM)) return null;
     return slowing(record) ? 'arriving' : 'nearby';
@@ -245,7 +262,7 @@ function guessTraffic({ record, km }, airport, slowing) {
   const altitude = record?.altitudeM;
   const rate = record?.verticalRateMps;
   const fieldM = Number.isFinite(airport?.elevationFt)
-    ? airport.elevationFt * FT_TO_M
+    ? airport.elevationFt * FOOT_M
     : 0;
   if (Number.isFinite(altitude) && altitude - fieldM > GUESS_CEILING_M)
     return null;

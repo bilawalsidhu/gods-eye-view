@@ -513,6 +513,12 @@ export function createShipwrecksLayer({
       };
     },
 
+    /** Context rows use the wreck's source ID, without the marker prefix. */
+    recordIdForPick(pickId) {
+      const id = pickedRecordId(pickId);
+      return visible(_records.get(id)) ? id : null;
+    },
+
     /** Loaded records as plain JSON-safe objects, for tools and QA. */
     getAnalystRecords(maxCount = 2000) {
       if (!_enabled) return [];
