@@ -444,6 +444,7 @@ function selectors(css) {
 // The class each state stands for, and the condition it replaced.
 const ROOT_CLASSES = Object.freeze({
   'hud-minimal-active': "#intel-hud[data-variant='minimal'].active",
+  'hud-full-active': "#intel-hud.active:not([data-variant='minimal'])",
   'omnibar-focus-within': '#gev-omnibar:focus-within',
   'omnibar-has-results': '#gev-omnibar.has-results',
   'assistant-voice-mode': "#gev-voice-control[data-assistant-mode='voice']",

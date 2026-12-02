@@ -169,6 +169,13 @@ export interface SetSpec {
       }
     | { kind: 'scene' };
   show?: boolean;
+  /**
+   * Whole-set opacity multiplier in `[0, 1]` (default `1`). Updated live via
+   * `setOptions({ alpha })` without rebuilding geometry — GPU icon sets apply
+   * it through a uniform (`u_setAlpha`); billboards, points, shapes and lines
+   * apply it in place.
+   */
+  alpha?: number;
 }
 
 /** Common to items placed at one position. */
@@ -891,4 +898,11 @@ export interface DrawPort {
   atlas(id: string, images: Record<string, ImageRef>): void;
   /** `viewSheets`: register the sheet before an icon draws from it. */
   views?(id: string, sheet: ViewSheet): void;
+  /**
+   * Apply a layer-level opacity multiplier (`[0, 1]`) across all live draw sets
+   * and `rasterShell` fields whose ids start with any of `prefixes`, and inherit
+   * it on sets/fields created while the multiplier is below `1`. Returns `true`
+   * when at least one live set or field matched.
+   */
+  setPrefixAlpha(prefixes: string | readonly string[], alpha: number): boolean;
 }

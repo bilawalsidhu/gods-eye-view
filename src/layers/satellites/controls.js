@@ -8,7 +8,12 @@ import {
   SATELLITE_CLASS_IDS,
   mergeClassVisibility,
 } from './classes.js';
-import { ISS_NORAD, POINT_STYLES, classPointStyle } from './policy.js';
+import {
+  ISS_NORAD,
+  ISS_OVERLAY_SOURCE_ID,
+  POINT_STYLES,
+  classPointStyle,
+} from './policy.js';
 import { modelFor, trackedStation } from './stationModels.js';
 
 /** satelliteClassText's options, made once rather than per satellite per paint. */
@@ -265,6 +270,16 @@ export function createControls({ state: layerState, services, parts, source }) {
           cat?.group,
           noradId === ISS_NORAD ? ISS_CLASS_TEXT : OTHER_CLASS_TEXT,
         );
+        object.salience =
+          noradId === ISS_NORAD
+            ? 3
+            : cat?.satelliteClass === 'stations'
+              ? 2
+              : 0;
+        if (noradId === ISS_NORAD) {
+          object.cardSourceId = ISS_OVERLAY_SOURCE_ID;
+          object.cardEntryId = String(ISS_NORAD);
+        }
         object.position = position;
         object.skipLabel = isTracked;
         result.push(object);

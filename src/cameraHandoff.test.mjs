@@ -143,13 +143,14 @@ test('voice Cockpit next/previous shares the manual Context navigation path', ()
     CockpitViewController.toString(),
     /this\._listen\(this\.contextNext, 'click', \(\) =>\s*this\.navigateContext\(1, \{ origin: 'user' \}\),?\s*\);/,
   );
+  // Inside Cockpit, Next/Previous step its Nearby ring (HAL-1207); outside,
+  // the awareness layer's tracker owns the hand-off.
   const funnel = navigateContext.toString();
-  assert.match(funnel, /const navigationOptions = wasActive\s*\? \{ \.\.\.options, aircraftOnly: true \}\s*: options;/);
   ordered(funnel, [
+    'if (this.active) {',
+    'this.stepNearby?.(direction, options)',
     "const method = direction < 0 ? 'navigatePrevious' : 'navigateNext';",
-    'const navigationOptions = wasActive',
-    'militaryAwarenessLayer?.[method]?.(navigationOptions)',
-    'this._adoptTrackedEntity(performance.now());',
+    'militaryAwarenessLayer?.[method]?.(options)',
   ], 'Cockpit Context navigation funnel');
   const navigate = body(
     ui,

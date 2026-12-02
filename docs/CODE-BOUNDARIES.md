@@ -29,6 +29,7 @@ export inventory. Use declared exports rather than reaching into internal files.
 | `src/app/`             | Construct supplied components, share scene/request services, cancel startup and dispose the application |
 | `src/standalone/`      | Select the default catalog, local sources and setup controls                                            |
 | `src/ui/`              | Navigation generations, restoration, visual state, panel snapshots and their subscriptions              |
+| `src/smartLayers/`     | Pure zoom/time/coverage layer policy, preference storage and DOM-free Smart Layers state machine        |
 | `src/data/`            | Lifecycle, context and feed state; legacy default-layer facades                                         |
 | `src/layers/<family>/` | Source acquisition, records and Cesium resources with explicit controller/renderer owners               |
 | `src/sources/`         | Portable protocols and source contracts; request state belongs to each factory instance                 |

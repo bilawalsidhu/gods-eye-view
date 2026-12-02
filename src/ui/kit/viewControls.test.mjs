@@ -26,6 +26,9 @@ const HAND_WRITTEN_PRESSED = {
   'src/ui/views/stories/ExploreScreen.vue': [
     /^<div class="card" role="button"/,
   ],
+  // Cockpit Context's cohort tiles are list items, and `role="button"`
+  // filter toggles only while their cohort can filter.
+  'src/ui/views/panels/CockpitContext.vue': [/^<div v-for="tile in c\.tiles"/],
 };
 
 /** Every SFC under src, outside the kit. */

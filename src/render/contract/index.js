@@ -161,6 +161,7 @@ export const PORTS = deepFreeze({
       'atlas',
       'clampState',
       'on',
+      'setPrefixAlpha',
     ),
     ['models', 'models'],
     ['quads', 'quads'],

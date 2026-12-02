@@ -51,6 +51,7 @@ onBeforeUnmount(() => {
       'hud-minimal-active': Boolean(hud?.active) && hud?.variant === 'minimal',
       'hud-tactical-active':
         Boolean(hud?.active) && hud?.variant === 'tactical',
+      'hud-full-active': Boolean(hud?.active) && hud?.variant !== 'minimal',
     }"
     :data-variant="hud?.variant"
     :data-hud-style="hud?.style"

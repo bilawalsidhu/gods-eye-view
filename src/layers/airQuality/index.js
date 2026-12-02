@@ -1,5 +1,9 @@
 import { insertRanked } from '../../data/insertRanked.js';
-import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
+import {
+  fromDegrees,
+  fromDegreesInto,
+  toLonLatH,
+} from '../../geo/ellipsoid.js';
 import { greatCircleKm } from '../../geoDistance.js';
 import {
   canvasOf,
@@ -69,6 +73,7 @@ import {
   t,
   tn,
 } from '../../i18n/index.js';
+import { stableSampleHash } from '../../data/detectionCohort.js';
 import {
   AIR_QUALITY_UNRATED_COLOR,
   AIR_QUALITY_UNKNOWN_COLOR,
@@ -335,6 +340,17 @@ const scaleOf = (view) =>
  * field, or when the source says none is configured, nothing is registered
  * and the layer shows stations only.
  */
+const AQ_SEVERITY_TIERS = Object.freeze([
+  'aq_good',
+  'aq_moderate',
+  'aq_usg',
+  'aq_unhealthy',
+  'aq_very_unhealthy',
+  'aq_hazardous',
+]);
+const AQ_HEIGHT_OPTS = Object.freeze({});
+const AQ_HEIGHT_TERRAIN_OPTS = Object.freeze({ against: 'terrain' });
+
 export function createAirQualityLayer({
   source,
   overlayHost,
@@ -344,6 +360,7 @@ export function createAirQualityLayer({
   fieldSource = null,
   clock = worldClock,
   registerCredit = replaceDynamicCredit,
+  groundHeight = null,
 } = {}) {
   if (typeof source?.getSnapshot !== 'function')
     throw new TypeError('Air quality requires a snapshot source');
@@ -381,6 +398,39 @@ export function createAirQualityLayer({
   let _readings = [];
   let _recordsRevision = 0;
   let _stationsShown = null;
+  const _detectResult = [];
+  const _detectPool = [];
+  let _detectTextRevision = 0;
+  const _heightQueryPoint = { lon: 0, lat: 0 };
+  const _heightProbeBudget = { left: 0 };
+  const resolveGroundHeight = (lon, lat, budget) => {
+    if (groundHeight) {
+      if (budget) budget.left--;
+      try {
+        const h = groundHeight(_viewer, lon, lat);
+        if (Number.isFinite(h) && h >= -500 && h <= 9000) return h;
+      } catch {
+        // ignore height query failure
+      }
+      return null;
+    }
+    const heights = _viewer ? heightsOf(_viewer) : null;
+    if (heights) {
+      if (budget) budget.left--;
+      _heightQueryPoint.lon = lon;
+      _heightQueryPoint.lat = lat;
+      let h = heights.now(_heightQueryPoint, AQ_HEIGHT_OPTS);
+      if (
+        !(Number.isFinite(h) && h >= -500 && h <= 9000) &&
+        (!budget || budget.left > 0)
+      ) {
+        if (budget) budget.left--;
+        h = heights.now(_heightQueryPoint, AQ_HEIGHT_TERRAIN_OPTS);
+      }
+      if (Number.isFinite(h) && h >= -500 && h <= 9000) return h;
+    }
+    return null;
+  };
   let _lastUpdate = null;
   let _enabled = false;
   /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
@@ -2503,7 +2553,10 @@ export function createAirQualityLayer({
         horizonCull: true,
       });
       _viewer = viewer;
-      offLocale = onLocaleChange(() => layer._render());
+      offLocale = onLocaleChange(() => {
+        _detectTextRevision++;
+        layer._render();
+      });
       try {
         _offClick = input?.(viewer)?.onClick?.(onClick) ?? null;
       } catch {
@@ -3296,6 +3349,166 @@ export function createAirQualityLayer({
             }
           : {}),
       };
+    },
+
+    /**
+     * Detection-overlay seam: exposes rendered air-quality stations as pooled
+     * records (`type: 'AQI'`, `tier: aq_good..aq_hazardous`), coordinated with
+     * `AIR_QUALITY_OVERLAY_SOURCE_ID` so detection brackets never double-label
+     * an active station overlay label.
+     * @param {{maxCount?: number}} [options]
+     * @returns {Array<object>}
+     */
+    getDetectableObjects(options = {}) {
+      _detectResult.length = 0;
+      if (
+        !_enabled ||
+        !showStations ||
+        !stationsShown() ||
+        _labelled.size === 0 ||
+        _drawn.size === 0
+      ) {
+        return _detectResult;
+      }
+      const total = _labelled.size;
+      const maxCount = Number.isFinite(options.maxCount)
+        ? Math.max(1, Math.floor(options.maxCount))
+        : total;
+      const threshold =
+        maxCount >= total
+          ? 0x100000000
+          : Math.floor((0x100000000 * maxCount) / total);
+      _heightProbeBudget.left = 16;
+      for (const drawn of _drawn.values()) {
+        // Skip cluster bubbles: stations collapsed into a cluster are not
+        // drawn individually and must not receive orphaned station brackets.
+        const reading = drawn.reading;
+        if (!reading) continue;
+        if (!Number.isFinite(reading.lat) || !Number.isFinite(reading.lon)) {
+          continue;
+        }
+        const isSelected = reading.id === selectedStation;
+        const rated = !reading.qualityFlagged && isRatedReading(reading, view);
+        let fastSalience = 0;
+        if (rated) {
+          if (view === 'aqi') {
+            const aqi = Math.round(reading.aqi.index);
+            fastSalience = aqi >= 201 ? 3 : aqi >= 151 ? 2 : aqi >= 101 ? 1 : 0;
+          } else if (Number.isInteger(reading.assessment?.severity)) {
+            const sev = Math.max(0, Math.min(5, reading.assessment.severity));
+            fastSalience = sev >= 4 ? 3 : sev === 3 ? 2 : sev === 2 ? 1 : 0;
+          }
+        }
+        if (
+          !isSelected &&
+          fastSalience < 2 &&
+          threshold < 0x100000000 &&
+          stableSampleHash('air-quality', reading.id) >= threshold
+        ) {
+          continue;
+        }
+        if (
+          reading._detView !== view ||
+          reading._detTextRev !== _detectTextRevision
+        ) {
+          let tier = 'fixture';
+          let idText = '';
+          let metric = '';
+          if (view === 'aqi') {
+            if (rated) {
+              const aqi = Math.round(reading.aqi.index);
+              tier =
+                aqi > 300
+                  ? 'aq_hazardous'
+                  : aqi > 200
+                    ? 'aq_very_unhealthy'
+                    : aqi > 150
+                      ? 'aq_unhealthy'
+                      : aqi > 100
+                        ? 'aq_usg'
+                        : aqi > 50
+                          ? 'aq_moderate'
+                          : 'aq_good';
+              idText = `AQI ${aqiText(aqi)}`;
+              const leading = reading.aqi?.leading;
+              metric = leading
+                ? AQI_PARAMETERS[leading] || String(leading).toUpperCase()
+                : '';
+            } else {
+              tier = 'fixture';
+              idText = `AQI ${NO_VALUE}`;
+              metric = '';
+            }
+          } else {
+            const text = scaleText(reading);
+            if (rated && Number.isInteger(reading.assessment?.severity)) {
+              const sev = Math.max(0, Math.min(5, reading.assessment.severity));
+              tier = AQ_SEVERITY_TIERS[sev];
+            } else {
+              tier = 'fixture';
+            }
+            idText = text === NO_VALUE ? view : `${view} ${text}`;
+            metric = text === NO_VALUE ? '' : layerUnits(view);
+          }
+          reading._detView = view;
+          reading._detTextRev = _detectTextRevision;
+          reading._detTier = tier;
+          reading._detSalience = fastSalience;
+          reading._detId = idText;
+          reading._detMetric = metric;
+          reading._detSourceId = String(reading.id);
+        }
+        if (!reading._detPos) {
+          reading._detPos = fromDegrees(reading.lon, reading.lat, 0);
+          reading._detHeight = null;
+        }
+        // Sample ground height only while unresolved; once resolved, cache it
+        // so steady-state paints make 0 height queries and transient misses
+        // never clobber a resolved elevation back to sea level.
+        if (reading._detHeight === null && _heightProbeBudget.left > 0) {
+          const h = resolveGroundHeight(
+            reading.lon,
+            reading.lat,
+            _heightProbeBudget,
+          );
+          if (h !== null) {
+            if (Math.abs(h) > 0.5) {
+              fromDegreesInto(reading.lon, reading.lat, h, reading._detPos);
+            }
+            reading._detHeight = h;
+          }
+        }
+        const slot = _detectResult.length;
+        let entry = _detectPool[slot];
+        if (!entry) {
+          entry = {
+            sourceId: '',
+            position: null,
+            id: '',
+            metric: '',
+            type: 'AQI',
+            tier: 'fixture',
+            salience: 0,
+            cardSourceId: AIR_QUALITY_OVERLAY_SOURCE_ID,
+            cardEntryId: '',
+            skipLabel: false,
+          };
+          _detectPool[slot] = entry;
+        }
+        entry.sourceId = reading._detSourceId;
+        entry.position = reading._detPos;
+        entry.id = reading._detId;
+        entry.metric = reading._detMetric;
+        entry.type = 'AQI';
+        entry.tier = reading._detTier;
+        entry.salience = reading._detSalience;
+        entry.cardSourceId = AIR_QUALITY_OVERLAY_SOURCE_ID;
+        entry.cardEntryId = reading._detSourceId;
+        entry.skipLabel = isSelected;
+        _detectResult.push(entry);
+        if (_detectResult.length >= maxCount) break;
+      }
+      return _detectResult;
     },
 
     getStats() {
