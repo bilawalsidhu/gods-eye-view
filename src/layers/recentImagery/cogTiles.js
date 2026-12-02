@@ -153,6 +153,19 @@ export function presenceByHalf(scenes, halves) {
 }
 
 /**
+ * Makes near-black pixels transparent, in place. A preview of a partial tile
+ * is black where the scene has no data; R+G+B <= 12 leaves room for JPEG
+ * noise there, so a newer preview does not paint black over an older one.
+ * @param {Uint8ClampedArray} rgba
+ * @returns {Uint8ClampedArray} the same array
+ */
+export function clearNoData(rgba) {
+  for (let i = 0; i < rgba.length; i += 4)
+    if (rgba[i] + rgba[i + 1] + rgba[i + 2] <= 12) rgba[i + 3] = 0;
+  return rgba;
+}
+
+/**
  * Where each scene's preview image goes in a `size` px square covering `box`
  * (plate carrée), oldest first so the newest is drawn last. A scene without
  * a bbox or a preview is left out. A preview covers the scene's whole MGRS

@@ -669,3 +669,82 @@ test('a scene whose preview fails is skipped; all failing is an error', async ()
     error: 'HTTP 404',
   });
 });
+
+test('at most 4 previews load at once, and every image is closed after drawing', async () => {
+  const posts = [];
+  let active = 0;
+  let peak = 0;
+  const closed = [];
+  const handler = createCogHandler({
+    loadPreview: async (url) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      active -= 1;
+      return { url, close: () => closed.push(url) };
+    },
+    drawPreviews: async () => new ArrayBuffer(8),
+    post: (message) => posts.push(message),
+  });
+  const scenes = Array.from({ length: 10 }, (_, i) =>
+    previewScene(`s${i}`, `2026-12-01T0${i}:00:00Z`),
+  );
+  await handler.handle({
+    id: 1,
+    type: 'thumbnail',
+    kind: 'preview',
+    box: PREVIEW_BOX,
+    size: 64,
+    scenes,
+  });
+  assert.equal(posts[0].ok, true);
+  assert.equal(peak, 4);
+  assert.equal(closed.length, 10);
+});
+
+test('images are closed when drawing fails or the request is cancelled', async () => {
+  const closed = [];
+  const posts = [];
+  const handler = createCogHandler({
+    loadPreview: async (url) => ({ url, close: () => closed.push(url) }),
+    drawPreviews: async () => {
+      throw new Error('canvas lost');
+    },
+    post: (message) => posts.push(message),
+  });
+  await handler.handle({
+    id: 1,
+    type: 'thumbnail',
+    kind: 'preview',
+    box: PREVIEW_BOX,
+    size: 64,
+    scenes: [previewScene('a', '2026-12-01T09:00:00Z')],
+  });
+  assert.equal(posts[0].error, 'canvas lost');
+  assert.deepEqual(closed, ['https://example.test/a.jpg']);
+
+  const closed2 = [];
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const cancelled = createCogHandler({
+    loadPreview: async (url) => {
+      await gate;
+      return { url, close: () => closed2.push(url) };
+    },
+    drawPreviews: async () => new ArrayBuffer(8),
+    post: () => {},
+  });
+  const running = cancelled.handle({
+    id: 2,
+    type: 'thumbnail',
+    kind: 'preview',
+    box: PREVIEW_BOX,
+    size: 64,
+    scenes: [previewScene('b', '2026-12-01T09:00:00Z')],
+  });
+  await new Promise((resolve) => setTimeout(resolve, 1));
+  await cancelled.handle({ id: 2, type: 'cancel' });
+  release();
+  await running;
+  assert.deepEqual(closed2, ['https://example.test/b.jpg']);
+});

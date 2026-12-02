@@ -10,7 +10,7 @@
  */
 
 import { fromUrl } from 'geotiff';
-import { previewPlacements, renderTile } from './cogTiles.js';
+import { clearNoData, previewPlacements, renderTile } from './cogTiles.js';
 
 const OPEN_LIMIT = 8;
 // geotiff reads a remote file in 64 KiB blocks and keeps them in a QuickLRU
@@ -196,11 +196,28 @@ async function encodePngCanvas(rgba, width, height) {
   return blob.arrayBuffer();
 }
 
-/** A scene preview (a small JPEG) as a decoded image. */
+/** Previews fetched and decoded at once. */
+const PREVIEW_CONCURRENCY = 4;
+
+/**
+ * A scene preview (a small JPEG) as a decoded canvas with its no-data pixels
+ * transparent; the decoded bitmap is released at once.
+ */
 async function loadPreviewImage(url, signal) {
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return createImageBitmap(await response.blob());
+  const bitmap = await createImageBitmap(await response.blob());
+  try {
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext('2d');
+    context.drawImage(bitmap, 0, 0);
+    const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    clearNoData(pixels.data);
+    context.putImageData(pixels, 0, 0);
+    return canvas;
+  } finally {
+    bitmap.close();
+  }
 }
 
 /** Placed preview images drawn on a `size` px square, as PNG bytes. */
@@ -292,28 +309,46 @@ export function createCogHandler({
       size,
     );
     const failures = [];
-    const loaded = await Promise.all(
-      placements.map(async (placement) => {
+    const loaded = new Array(placements.length).fill(null);
+    let next = 0;
+    // At most PREVIEW_CONCURRENCY loads run at once; a failed one is skipped.
+    const lane = async () => {
+      while (next < placements.length) {
+        const index = next++;
+        signal.throwIfAborted();
         try {
-          return {
-            ...placement,
-            image: await loadPreview(placement.url, signal),
+          loaded[index] = {
+            ...placements[index],
+            image: await loadPreview(placements[index].url, signal),
           };
         } catch (error) {
           if (signal.aborted) throw error;
           failures.push(error);
-          return null;
         }
-      }),
-    );
-    const placed = loaded.filter(Boolean);
-    if (!placed.length) {
-      if (failures.length) throw failures[0];
-      return { bytes: null, drawn: false };
+      }
+    };
+    try {
+      const lanes = await Promise.allSettled(
+        Array.from(
+          { length: Math.min(PREVIEW_CONCURRENCY, placements.length) },
+          lane,
+        ),
+      );
+      const stopped = lanes.find((result) => result.status === 'rejected');
+      if (stopped) throw stopped.reason;
+      signal.throwIfAborted();
+      const placed = loaded.filter(Boolean);
+      if (!placed.length) {
+        if (failures.length) throw failures[0];
+        return { bytes: null, drawn: false };
+      }
+      const bytes = await drawPreviews(placed, size);
+      signal.throwIfAborted();
+      return { bytes, drawn: true };
+    } finally {
+      // Every decoded image is released, drawn or not.
+      for (const entry of loaded) entry?.image?.close?.();
     }
-    const bytes = await drawPreviews(placed, size);
-    signal.throwIfAborted();
-    return { bytes, drawn: true };
   }
 
   async function handle(message) {

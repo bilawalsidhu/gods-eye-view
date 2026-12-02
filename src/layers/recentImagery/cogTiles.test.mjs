@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  clearNoData,
   previewPlacements,
   presenceByHalf,
   renderTile,
@@ -580,4 +581,15 @@ test('presence follows the footprints on each half of the box', () => {
     presentBoxes: [],
     emptyBoxes: [east],
   });
+});
+
+test('near-black preview pixels become transparent, others are kept', () => {
+  const rgba = new Uint8ClampedArray([
+    0, 0, 0, 255, 4, 4, 4, 255, 5, 4, 4, 255, 200, 10, 0, 255,
+  ]);
+  clearNoData(rgba);
+  assert.deepEqual(
+    [...rgba],
+    [0, 0, 0, 0, 4, 4, 4, 0, 5, 4, 4, 255, 200, 10, 0, 255],
+  );
 });

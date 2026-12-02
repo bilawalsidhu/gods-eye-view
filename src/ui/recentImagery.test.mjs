@@ -1337,3 +1337,17 @@ test('the S2 row reads 10 m and its cloud', async (t) => {
 });
 
 const CANDIDATES_NO_VIIRS = [candidate('S30', '2026-09-18', 12)];
+
+test('with a too-large box and no days the list still says to narrow the box', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox({ west: 0, south: 0, east: 3, north: 3 });
+  f.catalog.resolveLast([]);
+  await settle();
+  assert.equal(f.cards().length, 0);
+  const rows = f.root.findAll((node) =>
+    node.classList.contains('ri-narrow-row'),
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].textContent, 'Narrow the box to 200 km for 10 m');
+});
