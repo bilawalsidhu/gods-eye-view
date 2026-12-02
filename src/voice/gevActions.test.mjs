@@ -3560,6 +3560,40 @@ test('voice CCTV coverage writes the canonical durable coverage mode', async () 
   ]);
 });
 
+test('Radio enable shows the stations and says which call plays one', async () => {
+  let enabled = false;
+  const state = {
+    stationCount: 4,
+    filter: 'all',
+    selected: null,
+    audioState: 'stopped',
+    volume: 0.8,
+  };
+  const dataManager = {
+    layers: new Map([
+      ['radio', { module: { getUIState: () => ({ ...state }) } }],
+    ]),
+    isEnabled: () => enabled,
+    async setEnabled(_id, value) {
+      enabled = value;
+    },
+  };
+  const silent = await controlRadio({}, dataManager, { action: 'enable' });
+  assert.equal(silent.ok, true);
+  assert.equal(silent.audioState, 'stopped');
+  assert.match(silent.next, /control_radio play starts a station/);
+
+  state.audioState = 'playing';
+  const playing = await controlRadio({}, dataManager, { action: 'enable' });
+  assert.equal(
+    playing.next,
+    undefined,
+    'a station already sounding needs no next call',
+  );
+  const off = await controlRadio({}, dataManager, { action: 'disable' });
+  assert.equal(off.next, undefined);
+});
+
 test('voice Radio resolves Austin and exposes semantic selection, volume, pause, and stop', async () => {
   const austin = knownRadioLocation('', 'austin');
   assert.ok(Math.abs(austin.lat - 30.31) < 0.1);

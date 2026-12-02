@@ -233,130 +233,30 @@ export function trailBodyCount(fixes, displayMs) {
   return count;
 }
 
-/** @constant {number} Degrees of turn per point a fallback curve adds between two reports. */
-const FALLBACK_POINT_STEP_DEG = 2;
-/** @constant {number} A turn (degrees) under which a fallback curve adds no points: no kink that small looks angular. */
-const FALLBACK_MIN_TURN_DEG = 5;
-/** @constant {number} Most points a fallback curve adds between two reports. */
-const FALLBACK_MAX_POINTS = 16;
-
-/**
- * The points strictly between `p1` and `p2` on the centripetal Catmull-Rom
- * through `p0`, `p1`, `p2`, `p3` (ECEF), one per FALLBACK_POINT_STEP_DEG the
- * line turns at either report seen from above (a climb is no turn), none
- * under FALLBACK_MIN_TURN_DEG: the curve two reports in the air are joined along
- * when they do not describe one constant-rate turn (`data/fixCurve`), rather
- * than a straight line. Centripetal knots never loop or cusp between
- * unevenly spaced reports.
- * @returns {{x: number, y: number, z: number}[]}
- */
-export function catmullRomPoints(p0, p1, p2, p3) {
-  const dist = (a, b) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-  /** The angle (degrees) the line a→b→c turns at b, seen from above. */
-  const turnAt = (a, b, c) => {
-    const r = Math.hypot(b.x, b.y, b.z) || 1;
-    const [nx, ny, nz] = [b.x / r, b.y / r, b.z / r];
-    const flat = (x, y, z) => {
-      const d = x * nx + y * ny + z * nz;
-      return [x - d * nx, y - d * ny, z - d * nz];
-    };
-    const [ux, uy, uz] = flat(b.x - a.x, b.y - a.y, b.z - a.z);
-    const [vx, vy, vz] = flat(c.x - b.x, c.y - b.y, c.z - b.z);
-    const lengths = Math.hypot(ux, uy, uz) * Math.hypot(vx, vy, vz);
-    if (!(lengths > 0)) return 0;
-    const cos = (ux * vx + uy * vy + uz * vz) / lengths;
-    return (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
-  };
-  const turn = Math.max(turnAt(p0, p1, p2), turnAt(p1, p2, p3));
-  const count =
-    turn < FALLBACK_MIN_TURN_DEG
-      ? 0
-      : Math.min(
-          FALLBACK_MAX_POINTS,
-          Math.floor(turn / FALLBACK_POINT_STEP_DEG),
-        );
-  if (!(count >= 1)) return [];
-  const knot = (a, b) => Math.max(Math.sqrt(dist(a, b)), 1e-6);
-  const k1 = knot(p0, p1);
-  const k2 = k1 + knot(p1, p2);
-  const k3 = k2 + knot(p2, p3);
-  const lerp = (a, b, ta, tb, u) => {
-    const w = (u - ta) / (tb - ta);
-    return {
-      x: a.x + (b.x - a.x) * w,
-      y: a.y + (b.y - a.y) * w,
-      z: a.z + (b.z - a.z) * w,
-    };
-  };
-  const points = [];
-  for (let j = 1; j <= count; j++) {
-    const u = k1 + ((k2 - k1) * j) / (count + 1);
-    const a1 = lerp(p0, p1, 0, k1, u);
-    const a2 = lerp(p1, p2, k1, k2, u);
-    const a3 = lerp(p2, p3, k2, k3, u);
-    const b1 = lerp(a1, a2, 0, k2, u);
-    const b2 = lerp(a2, a3, k1, k3, u);
-    points.push(lerp(b1, b2, k1, k2, u));
-  }
-  return points;
-}
-
-/** `anchor` mirrored through by `other`: the stand-in for a missing neighbour. */
-function mirrored(anchor, other) {
-  return {
-    x: 2 * anchor.x - other.x,
-    y: 2 * anchor.y - other.y,
-    z: 2 * anchor.z - other.z,
-  };
-}
-
 /**
  * The drawn trail body, split at breaks: the first `count` reports, each
- * pair that is one path joined along its curve (`data/fixCurve`), or, where
- * the pair is not one constant-rate turn, along the centripetal Catmull-Rom
- * through it and its neighbours on the same path (`catmullRomPoints`).
+ * pair that is one path joined along its curve (`data/fixCurve`).
  * @param {object[]} fixes
  * @param {number} count - From `trailBodyCount`.
  * @returns {{x: number, y: number, z: number}[][]}
  */
 export function trailBodySegments(fixes, count) {
   const segments = [];
-  let before = null;
   let prev = null;
   for (let i = 0; i < count; i++) {
     const fix = fixes[i];
     // A live report with no altitude keeps no position; it only breaks the line.
     if (!fix.position) {
-      before = null;
       prev = null;
       continue;
     }
-    if (fix.breakBefore || !segments.length || !prev) {
-      segments.push([]);
-      before = null;
-    } else {
+    if (fix.breakBefore || !segments.length || !prev) segments.push([]);
+    else {
       const curve = trailPairCurve(prev, fix);
       if (curve)
         segments[segments.length - 1].push(
           ...curvePoints(curve, prev.timeMs, fix.timeMs),
         );
-      else if (prev.onGround !== true && fix.onGround !== true) {
-        // A ground report stands on its floor and taxiways run straight, so
-        // only reports in the air curve. The next report, when it is on the
-        // same path and drawn in the body.
-        const next = i + 1 < count ? fixes[i + 1] : null;
-        const after =
-          next?.position && !next.breakBefore ? next.position : null;
-        segments[segments.length - 1].push(
-          ...catmullRomPoints(
-            before ?? mirrored(prev.position, fix.position),
-            prev.position,
-            fix.position,
-            after ?? mirrored(fix.position, prev.position),
-          ),
-        );
-      }
-      before = prev.position;
     }
     segments[segments.length - 1].push(fix.position);
     prev = fix;

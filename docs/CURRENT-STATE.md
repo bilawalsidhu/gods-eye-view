@@ -3213,9 +3213,7 @@ trail drawn through, one curve (`src/data/fixCurve.js`): a biarc, two constant-r
 turns sent to the renderer as contract `arc` segments, passing through both reports and
 leaving each along its reported track, so the icon sits on its trail with no offset.
 Pairs with no track, slower than 10 m/s, or with a track more than 75° off the line
-between them are not one constant-rate turn: in the air, the trail joins them along the
-centripetal Catmull-Rom through them and their neighbours (a point per 2° the line turns
-seen from above, none under 5°, at most 16), and on the ground straight. The trail samples
+between them are joined straight, the trail as the icon. The trail samples
 the curve at least every degree of turn. While an aircraft is tracked (Flights and
 Military Flights), its source's track is read again every minute (`TRAIL_REFRESH_MS`) and
 replaces the trail up to the track's newest fix, so a dense track keeps the trail's shape
