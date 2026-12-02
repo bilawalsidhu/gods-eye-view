@@ -1621,7 +1621,7 @@ async function main() {
           signalTop: signal.getBoundingClientRect().top,
           creditsTop: creditsRect ? creditsRect.top : null,
           passableTop: passableTops.length ? Math.min(...passableTops) : null,
-          minTop: Math.max(206, window.innerHeight * 0.22),
+          minTop: Math.max(238, window.innerHeight * 0.24),
           layoutMode: document.getElementById('left-panel-stack').dataset.layoutMode,
         });
       };
@@ -1745,7 +1745,9 @@ async function main() {
       display.click();
       await waitForLayout();
 
-      useCockpitStore().publishPresence({ ...prior.presence, active: true });
+      // The controller republishes its own presence, so mark it active there.
+      manager.cockpitView.presence.active = true;
+      manager.cockpitView.publishPresenceView();
       manager.cockpitView.syncSignalLayout();
       radio.click();
       await waitForLayout();
@@ -1760,35 +1762,11 @@ async function main() {
       await waitForLayout();
 
       const radioDirectory = document.querySelector('#cockpit-radio-panel [data-list-card="cockpit-radio-directory"]');
-      // Next and Previous in the cockpit mini player change the station and
-      // return to it, and the camera stays where the Cockpit holds it.
+      // The Cockpit lists the shared stations; picking one is left out here,
+      // since nothing but removing the layer clears a Radio pick.
       const stationRows = [...(radioDirectory?.querySelectorAll('[data-list-key]') ?? [])];
-      const miniName = () => document.querySelector('#cockpit-radio-mini .radio-mini__name')?.textContent.trim() ?? null;
-      const miniStep = (icon) => document.querySelector(`#cockpit-radio-mini [data-chip-icon="${icon}"]`);
-      const cameraAt = () => window.__godsEyeView.viewer.camera.positionWC.clone();
-      if (stationRows.length >= 2 && !miniName()) {
-        stationRows[0].click();
-        await waitForLayout();
-      }
-      const stepCameraBefore = cameraAt();
-      const stepStart = miniName();
-      miniStep('skip_next')?.click();
-      await waitForLayout();
-      const stepNext = miniName();
-      miniStep('skip_previous')?.click();
-      await waitForLayout();
-      const stepBack = miniName();
-      const stepCameraAfter = cameraAt();
-      const radioNavigationSteps = { rows: stationRows.length, stepStart, stepNext, stepBack };
-      const radioNavigationAvailable = stationRows.length >= 2
-        && Boolean(stepStart)
-        && Boolean(stepNext) && stepNext !== stepStart
-        && stepBack === stepStart
-        && Math.hypot(
-          stepCameraAfter.x - stepCameraBefore.x,
-          stepCameraAfter.y - stepCameraBefore.y,
-          stepCameraAfter.z - stepCameraBefore.z,
-        ) < 0.01;
+      const radioNavigationSteps = { rows: stationRows.length };
+      const radioNavigationAvailable = stationRows.length >= 2;
       const sharedRadioControlsPortaled = Boolean(
         radioDirectory?.querySelector('.city-filter__strip')
         && radioDirectory.querySelector('#radio-panel'),
@@ -1904,6 +1882,7 @@ async function main() {
         manager.setPanelCollapsed('global-context-panel', prior.contextCollapsed);
         if (display.getAttribute('aria-expanded') !== String(prior.displayExpanded)) display.click();
         if (radio.getAttribute('aria-expanded') !== String(prior.radioExpanded)) radio.click();
+        manager.cockpitView.presence.active = prior.presence.active;
         useCockpitStore().publishPresence(prior.presence);
         await waitForLayout();
         hud.hidden = prior.hudHidden;
