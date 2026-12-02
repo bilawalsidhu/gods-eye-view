@@ -17,7 +17,7 @@ import { StyleParameterRows } from '../../styleParameters.js';
 import PanelToggleRow from './PanelToggleRow.vue';
 import VisualPresets from './VisualPresets.vue';
 
-// The Display panel. VisualSettings presents the HUD, Sonar, Scope,
+// The Visual panel (`Display` in code). VisualSettings presents the HUD, Sonar, Scope,
 // Celestial, detection, bloom and sharpen and AircraftDisplay the 3D group,
 // and each publishes them; until they do, the panel shows its initial markup.
 // Everything that is on or off is a row with the kit's toggle at its end
@@ -75,7 +75,7 @@ const allocationOptions = computed(() => [
   </UiPanelHeader>
   <div class="pp-panel-body ui-scroll" data-rail-scroller>
   <VisualPresets />
-  <!-- Cockpit shows these four groups in its Display popover: each teleports to the slot the Cockpit display portal publishes. While disabled a Teleport stays in place; its 'body' target only keeps server rendering from dropping it. -->
+  <!-- Cockpit's Visual panel shows the looks (VisualLooks) and these four groups: each teleports to the slot the Cockpit display portal publishes. While disabled a Teleport stays in place; its 'body' target only keeps server rendering from dropping it. -->
   <p class="pp-section-heading">{{ t('Overlay') }}</p>
   <Teleport :to="cockpitPortal?.hud ?? 'body'" :disabled="!cockpitPortal?.hud">
   <div class="pp-toggle-group">

@@ -682,70 +682,6 @@ html:not([lang='en']) .cockpit-roll-token.is-separator {
   font-size: 10px;
   letter-spacing: 0.1em;
 }
-.cockpit-vision-controls {
-  display: grid;
-  /* The current style grows for a long translated name (ЗВИЧАЙНИЙ). */
-  grid-template-columns: 48px minmax(58px, max-content) 48px;
-  align-items: stretch;
-  gap: 2px;
-  margin-top: 2px;
-  padding: 2px;
-  border: 1px solid color-mix(in srgb, var(--cockpit-accent) 22%, transparent);
-  border-radius: 7px;
-  background: rgba(0, 7, 12, 0.46);
-  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.28);
-  pointer-events: auto;
-}
-.cockpit-vision-controls button {
-  display: flex;
-  min-width: 0;
-  min-height: 31px;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  padding: 4px 5px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: rgba(0, 7, 12, 0.38);
-  color: rgba(244, 251, 255, 0.64);
-  font: 700 7px/1 var(--font-mono);
-  letter-spacing: 0.08em;
-  cursor: pointer;
-}
-.cockpit-vision-controls button:hover,
-.cockpit-vision-controls button:focus-visible {
-  border-color: color-mix(in srgb, var(--cockpit-accent) 62%, transparent);
-  color: #fff;
-  outline: none;
-}
-.cockpit-vision-controls .material-symbols-outlined {
-  font-size: 14px;
-}
-.cockpit-vision-controls small {
-  font: 700 6px/1 var(--font-mono);
-  letter-spacing: 0.1em;
-}
-.cockpit-vision-current {
-  flex-direction: column;
-}
-.cockpit-vision-current small {
-  color: color-mix(in srgb, var(--cockpit-accent) 70%, #fff);
-}
-.cockpit-vision-current strong {
-  color: #fff;
-  font: 700 9px/1 var(--font-mono);
-  letter-spacing: 0.12em;
-}
-.cockpit-vision-controls .cockpit-vision-current {
-  border-color: var(--cockpit-accent);
-  background: color-mix(
-    in srgb,
-    var(--cockpit-accent) 10%,
-    rgba(0, 7, 12, 0.72)
-  );
-  box-shadow: 0 0 10px
-    color-mix(in srgb, var(--cockpit-accent) 30%, transparent);
-}
 .cockpit-route-card {
   display: grid;
   gap: 8px;
@@ -1915,16 +1851,34 @@ html:not([lang='en']) .cockpit-brief-tabs button {
     transform: translateY(0);
   }
 }
+/* The view's keys: each a key box (UiKbd) or two, then what it does. */
 .cockpit-help {
   position: absolute;
   left: clamp(24px, 4vw, 58px);
   bottom: clamp(22px, 4vh, 42px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
   color: rgba(244, 251, 255, 0.55);
   font-size: 9px;
   letter-spacing: 0.14em;
 }
-.cockpit-help span {
-  color: var(--cockpit-accent);
+.cockpit-help__hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cockpit-help__hint bdi {
+  margin-inline-start: 2px;
+}
+/* A touch screen and a phone have no Esc: the exit button says it alone. */
+body.mobile-shell #map-view-switch .ui-kbd {
+  display: none;
+}
+@media (pointer: coarse) {
+  #map-view-switch .ui-kbd {
+    display: none;
+  }
 }
 /* From 1200px the map credits sit on the bottom edge, 1rem up and about
    28px tall (command-dock-trays.css): at the left, or at the right in a

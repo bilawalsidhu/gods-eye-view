@@ -59,7 +59,6 @@ import {
   presentLook,
   syncWeatherToggle,
   setVisionMode,
-  cycleVisionMode,
   clearPredictiveRoute,
 } from './cockpitInstruments.js';
 import {
@@ -72,7 +71,6 @@ import { createBriefState } from './cockpitBriefPages.js';
 import {
   createInstrumentState,
   createRouteState,
-  createVisionState,
 } from './cockpitInstrumentState.js';
 import { onLocaleChange } from '../i18n/index.js';
 import {
@@ -209,9 +207,6 @@ export class CockpitViewController {
     this.mapViewButton = document.getElementById('map-view-switch');
     this.hud = document.getElementById('cockpit-hud');
     this.entryFocusOrigin = null;
-    this.visionPrevious = document.getElementById('cockpit-vision-previous');
-    this.visionCurrent = document.getElementById('cockpit-vision-current');
-    this.visionNext = document.getElementById('cockpit-vision-next');
     this.visionMode = 'optical';
     this.onVisionChange = onVisionChange;
     this.getInitialVisionMode =
@@ -357,9 +352,6 @@ export class CockpitViewController {
       { passive: false },
     );
     this._listen(this.mapViewButton, 'click', () => this.exit());
-    this._listen(this.visionPrevious, 'click', () => this.cycleVisionMode(-1));
-    this._listen(this.visionCurrent, 'click', () => this.cycleVisionMode(1));
-    this._listen(this.visionNext, 'click', () => this.cycleVisionMode(1));
     this._listen(this.contextPrevious, 'click', () =>
       this.navigateContext(-1, { origin: 'user' }),
     );
@@ -539,7 +531,6 @@ export class CockpitViewController {
   relocalize() {
     if (this.destroyed) return;
     this.relocalizeBrief();
-    this.publishVision(createVisionState(this.visionMode));
     this.routeSignature = null;
     // A provider's words, ridden or on the entry, follow the language.
     this.refreshSubjectWords();
@@ -634,7 +625,6 @@ Object.assign(CockpitViewController.prototype, {
   presentLook,
   syncWeatherToggle,
   setVisionMode,
-  cycleVisionMode,
   clearPredictiveRoute,
   publishContextView,
   showContextCard,

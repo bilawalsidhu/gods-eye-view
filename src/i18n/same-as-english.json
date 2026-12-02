@@ -60,7 +60,8 @@
     "{utc} UTC",
     "UTC",
     "FL{n}",
-    "2–10%"
+    "2–10%",
+    "key|Home"
   ],
   "de": [
     "1090 MHz",
@@ -308,7 +309,8 @@
     "Position",
     "Codes",
     "Feed",
-    "{value} km²"
+    "{value} km²",
+    "key hint|NADIR"
   ],
   "es": [
     "1 min/s",
@@ -513,7 +515,8 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "key|Home"
   ],
   "fr": [
     "1 min/s",
@@ -781,7 +784,8 @@
     "ΔN",
     "Ⅱ PAUSE",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "key|Home"
   ],
   "it": [
     "1 min/s",
@@ -1023,7 +1027,8 @@
     "> 10%",
     "{n} areas",
     "Volume, {percent}",
-    "{value} km²"
+    "{value} km²",
+    "key|Home"
   ],
   "ja": [
     "1090 MHz",
@@ -1115,7 +1120,8 @@
     "< 2%",
     "2–10%",
     "> 10%",
-    "{value} km²"
+    "{value} km²",
+    "key|Home"
   ],
   "pt": [
     "1 min/s",
@@ -1322,7 +1328,8 @@
     "{value} km²",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "key|Home"
   ],
   "ru": [
     "1900–1945",
@@ -1374,7 +1381,8 @@
     "FL{n}",
     "< 2%",
     "2–10%",
-    "> 10%"
+    "> 10%",
+    "key|Home"
   ],
   "sv": [
     "STATION",
@@ -1573,7 +1581,9 @@
     "FL{n}",
     "Position",
     "{n} stations",
-    "{value} km²"
+    "{value} km²",
+    "key|Home",
+    "key hint|NADIR"
   ],
   "uk": [
     "1900–1945",
@@ -1619,7 +1629,8 @@
     "FL{n}",
     "< 2%",
     "2–10%",
-    "> 10%"
+    "> 10%",
+    "key|Home"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1710,7 +1721,8 @@
     "FL{n}",
     "< 2%",
     "2–10%",
-    "> 10%"
+    "> 10%",
+    "key|Home"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -1801,7 +1813,8 @@
     "FL{n}",
     "< 2%",
     "2–10%",
-    "> 10%"
+    "> 10%",
+    "key|Home"
   ],
   "he": [
     "{speed} kn",
@@ -1920,6 +1933,7 @@
     "{utc} UTC",
     "UTC",
     "FL{n}",
-    "2–10%"
+    "2–10%",
+    "key|Home"
   ]
 }

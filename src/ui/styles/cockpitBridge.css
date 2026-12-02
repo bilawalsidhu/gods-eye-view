@@ -222,8 +222,6 @@
 /* Square panels and buttons. */
 #cockpit-hud[data-subject='vessel']
   :is(
-    .cockpit-vision-controls,
-    .cockpit-vision-controls button,
     .cockpit-utility-glyph,
     .cockpit-radio-transport button,
     .cockpit-route-direction small,

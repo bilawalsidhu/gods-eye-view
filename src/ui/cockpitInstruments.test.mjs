@@ -107,13 +107,8 @@ test('before the controller presents, the HUD shows the state it starts in', (t)
   assert.equal($('#cockpit-route-direction').hidden, true);
   assert.equal(text('#cockpit-route-direction-label'), 'DEST ---°');
   assert.equal($('#cockpit-hud').hasAttribute('data-layer'), false);
-  const vision = $('#cockpit-vision-current');
-  assert.equal(vision.dataset.cockpitVision, 'optical');
-  assert.equal(text('#cockpit-vision-current-label'), 'NORMAL');
-  assert.equal(
-    vision.getAttribute('aria-label'),
-    'Current cockpit vision style: Normal. Activate for next style.',
-  );
+  // The HUD has no look switcher: the look is picked in the Visual panel.
+  assert.equal($('.cockpit-vision-controls'), null);
 });
 
 test('a HUD update renders every readout', async (t) => {
@@ -383,22 +378,20 @@ test('an unchanged route publishes nothing new; the instruments publish every up
   assert.equal(published.route, 2);
 });
 
-test('the vision selector shows the mode the controller sets', async (t) => {
-  const { $, text, owner } = fixture(t);
+test('the controller publishes its vision mode and the look tile that shows it', async (t) => {
+  const { store, owner } = fixture(t);
   const changes = [];
   owner.onVisionChange = (...args) => changes.push(args);
   owner.active = true;
   setVisionMode.call(owner, 'thermal', { revealParameters: true });
   await nextTick();
-  const vision = $('#cockpit-vision-current');
   assert.equal(owner.visionMode, 'thermal');
-  assert.equal(vision.dataset.cockpitVision, 'thermal');
-  assert.equal(text('#cockpit-vision-current-label'), 'FLIR');
-  assert.equal(
-    vision.getAttribute('aria-label'),
-    'Current cockpit vision style: Thermal. Activate for next style.',
-  );
-  assert.equal(vision.title, 'Current style: Thermal — click for next');
+  assert.deepEqual(store.vision, { mode: 'thermal', style: 'thermal' });
+  setVisionMode.call(owner, 'nvg');
+  assert.deepEqual(store.vision, { mode: 'nvg', style: 'surveillance' });
+  setVisionMode.call(owner, 'optical');
+  assert.deepEqual(store.vision, { mode: 'optical', style: 'normal' });
+  changes.length = 1;
   assert.deepEqual(changes, [['thermal', true, { revealParameters: true }]]);
 });
 
@@ -416,8 +409,4 @@ test('the HUD reads in the UI language', async (t) => {
     'cockpit-roll-token is-separator',
   );
   assert.match(text('#cockpit-position'), /с\. ш\./);
-  assert.match(
-    $('#cockpit-vision-current').getAttribute('aria-label'),
-    /^Текущий/,
-  );
 });

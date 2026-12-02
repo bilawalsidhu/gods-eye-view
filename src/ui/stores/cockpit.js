@@ -7,7 +7,7 @@ import { presented } from './presented.js';
  * Cockpit content as its views render it. The Cockpit controller presents
  * which Cockpit surfaces are shown, the briefing card's pages, cycle toggle, regional news and local
  * conditions, the Contact card's readouts and weather toggle, the
- * instruments, the flight plan, the vision selector and the signal rows,
+ * instruments, the flight plan, the Cockpit's look and the signal rows,
  * and publishes them here. Card actions return through the app's connected
  * Cockpit owner.
  */
@@ -34,7 +34,10 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
   /** The presented flight plan and destination arrow; null until the first. */
   const [route, publishRoute] = presented();
 
-  /** The presented vision selector; null until the first vision change. */
+  /**
+   * The Cockpit's look, `{ mode, style }`: its vision mode and the look tile
+   * that shows it (VisualLooks). Null until the first vision change.
+   */
   const [vision, publishVision] = presented();
 
   /** The presented signal rows; null until the controller first presents them. */

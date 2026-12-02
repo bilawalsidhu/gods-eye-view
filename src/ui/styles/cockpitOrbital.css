@@ -511,8 +511,6 @@
 }
 #cockpit-hud[data-subject='satellite']
   :is(
-    .cockpit-vision-controls,
-    .cockpit-vision-controls button,
     .cockpit-utility-glyph,
     .cockpit-radio-transport button,
     #cockpit-brief-auto

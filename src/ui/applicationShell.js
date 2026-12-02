@@ -688,6 +688,7 @@ export class StyleManager extends ShellFacade {
       },
       operations: {
         setStyle: (...args) => this.setStyle(...args),
+        pickLook: (style) => this._visualSettings.pickLook(style),
         _updateHudButtonState: (...args) => this._updateHudButtonState(...args),
         _syncShareState: (...args) => this._syncShareState(...args),
         _toggleOrbit: (...args) => this._toggleOrbit(...args),

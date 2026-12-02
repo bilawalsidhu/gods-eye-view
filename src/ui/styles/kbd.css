@@ -1,0 +1,22 @@
+/* The one key box (UiKbd): a keyboard shortcut's hint, wherever one shows
+   (a search box's key, a look's number, the Cockpit's keys, a guide's Esc).
+   No other stylesheet sizes, boxes or sets the type of a `kbd`
+   (src/ui/kit/keys.test.mjs); a feature rule places the box or hides it. */
+.ui-kbd {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  font: 500 10px/1 var(--font-mono);
+  letter-spacing: 0.02em;
+  text-transform: none;
+  white-space: nowrap;
+  pointer-events: none;
+}

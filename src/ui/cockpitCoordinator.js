@@ -586,6 +586,7 @@ export class CockpitCoordinator {
       standardPanel: this._ppToggles,
       cockpitPanel: this._cockpitDisplayPanel,
       groups: [
+        ['look', this._ppToggles?.querySelector('.visual-looks')],
         ['hud', this._hudBtn?.closest('.pp-toggle-group')],
         ['detection', this._detectionBtn?.closest('.pp-toggle-group')],
         ['parameters', this._sliderPanel],

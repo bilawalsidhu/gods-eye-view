@@ -314,7 +314,6 @@ export function bindRadioControls() {
         event.target?.closest?.('#cockpit-utility-controls')
       )
         return;
-      if (event.target?.closest?.('.cockpit-vision-controls')) return;
       if (event.target?.closest?.('#left-panel-stack, #cockpit-context'))
         return;
       setCockpitDisclosure('display', false);

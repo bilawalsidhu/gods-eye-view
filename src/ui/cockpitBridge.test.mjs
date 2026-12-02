@@ -855,7 +855,12 @@ test('arrows turn the bridge view without moving the eye off its path', async (t
     $('.cockpit-radar-look'),
     'the radar draws the look line while the view is turned',
   );
-  assert.match($('.cockpit-help').textContent, /ARROWS LOOK · HOME RESET/);
+  // The keys read as key boxes, then what they do.
+  assert.deepEqual(
+    [...$('.cockpit-help').querySelectorAll('kbd')].map((key) => key.textContent),
+    ['←', '↑', '↓', '→', 'Home'],
+  );
+  assert.match($('.cockpit-help').textContent, /LOOK\s*Home\s*RESET/);
   // The heading readout keeps the ship's heading.
   assert.equal(store.instruments.heading.text, '090');
 });
@@ -1087,7 +1092,7 @@ test('arrows do nothing new in an aircraft cockpit', async (t) => {
   );
   assert.doesNotMatch(
     document.querySelector('.cockpit-help').textContent,
-    /ARROWS LOOK/,
+    /LOOK/,
   );
 });
 

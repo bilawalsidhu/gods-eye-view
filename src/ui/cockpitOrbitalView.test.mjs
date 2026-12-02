@@ -456,13 +456,15 @@ test('entering takes the camera and shows only the orbital HUD', async (t) => {
     assert.equal($(selector), null, `${selector} is hidden in orbit`);
   assert.equal($('#cockpit-route').hidden, true, 'no flight plan in orbit');
   assert.equal(store.presence.context, false, 'no Contact card in orbit');
-  assert.ok($('#cockpit-vision-current'), 'vision styles stay');
   assert.ok($('#cockpit-reset-globe'), 'reset stays');
   const exit = $('#map-view-switch');
   assert.equal(exit.hidden, false);
   assert.equal(exit.getAttribute('aria-label'), 'Exit orbital view');
   assert.match(exit.textContent, /EXIT ORBIT/);
-  assert.match($('.cockpit-help').textContent, /\+\/− ZOOM/);
+  assert.match(
+    $('.cockpit-help').textContent,
+    /\+−\s*ZOOM\s*←↑↓→\s*TILT\s*Home\s*NADIR/,
+  );
   assert.equal(store.orbital.name, ISS.name);
   assert.equal(store.orbital.zoom, 1);
   assert.deepEqual(store.orbital.zoomSteps, [1, 2, 4, 8]);
@@ -1756,8 +1758,8 @@ test('the station is ridden from its mount: the camera sits there and looks alon
   );
   assert.equal($('.cockpit-orbital-reticle'), null);
   assert.equal($('.cockpit-orbital-north'), null);
-  assert.match($('.cockpit-help').textContent, /ARROWS LOOK/);
-  assert.match($('.cockpit-help').textContent, /HOME RESET/);
+  assert.match($('.cockpit-help').textContent, /←↑↓→\s*LOOK/);
+  assert.match($('.cockpit-help').textContent, /Home\s*RESET/);
   assert.doesNotMatch($('.cockpit-help').textContent, /NADIR/);
 
   // The arrows turn the view about the mount's own frame, and Home returns.

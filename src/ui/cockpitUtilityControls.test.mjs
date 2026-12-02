@@ -121,7 +121,7 @@ test('before RadioControls presents, both popovers are closed and the controls s
   }
   assert.equal(
     $('cockpit-display-toggle-btn').getAttribute('aria-label'),
-    'Expand Cockpit display options',
+    'Expand VISUAL',
   );
   assert.equal(
     $('cockpit-radio-toggle-btn').title,
@@ -139,9 +139,12 @@ test('before RadioControls presents, both popovers are closed and the controls s
   assert.equal($('cockpit-radio-volume').value, '80');
   assert.equal($('cockpit-radio-volume').disabled, true);
   assert.equal($('cockpit-radio-volume-value').textContent, '80%');
-  assert.equal(
-    document.querySelectorAll('[data-cockpit-display-slot]').length,
-    4,
+  // The Visual panel's shared groups, the look tiles first.
+  assert.deepEqual(
+    [...document.querySelectorAll('[data-cockpit-display-slot]')].map(
+      (slot) => slot.dataset.cockpitDisplaySlot,
+    ),
+    ['look', 'hud', 'detection', 'parameters', 'models3d'],
   );
 });
 
@@ -155,7 +158,7 @@ test('a launcher opens its popover, closes the other, and Escape returns focus',
   assert.equal($('cockpit-display-toggle-btn').textContent, 'arrow_right');
   assert.equal(
     $('cockpit-display-toggle-btn').getAttribute('aria-label'),
-    'Collapse Cockpit display options',
+    'Collapse VISUAL',
   );
   assert.equal(
     control($('cockpit-display-toggle-btn')).classList.contains('is-expanded'),

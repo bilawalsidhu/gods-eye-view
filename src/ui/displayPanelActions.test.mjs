@@ -284,6 +284,7 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
     services: { isScopeMaskEnabled: () => true, cycleDetectionMode: () => {} },
     operations: {
       setStyle: (style, options) => calls.push(['style', style, options]),
+      pickLook: (style) => calls.push(['pick', style]),
       _applyGlobalPostDefaults: (options) =>
         calls.push(['postDefaults', options]),
       _setDetectionAllocation: (value) => calls.push(['allocation', value]),
@@ -325,6 +326,38 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
     ['claimDetection'],
     ['adoptDetection'],
     ['share'],
+  ]);
+  // A look tile and its key ask for a picked look, which in Cockpit is the
+  // Cockpit's own (VisualSettings.pickLook).
+  calls.length = 0;
+  document.querySelector('#pp-toggles [data-style="noir"]').click();
+  document.dispatchEvent(
+    new KeyboardEvent('keydown', { key: '3', bubbles: true }),
+  );
+  assert.deepEqual(calls, [
+    ['pick', 'noir'],
+    ['pick', 'surveillance'],
+  ]);
+});
+
+test('a picked look is the Cockpit’s own in Cockpit and the map’s anywhere else', () => {
+  const calls = [];
+  const owner = {
+    cockpitView: {
+      active: false,
+      setVisionMode: (...args) => calls.push(['vision', ...args]),
+    },
+    setStyle: (...args) => calls.push(['style', ...args]),
+  };
+  const pick = (style) => VisualSettings.prototype.pickLook.call(owner, style);
+  pick('retro');
+  owner.cockpitView.active = true;
+  pick('retro');
+  pick('normal');
+  assert.deepEqual(calls, [
+    ['style', 'retro'],
+    ['vision', 'crt', { revealParameters: true }],
+    ['vision', 'optical', { revealParameters: true }],
   ]);
 });
 

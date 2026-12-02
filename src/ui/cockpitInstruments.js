@@ -1,9 +1,6 @@
 /** Instrument values, routes and vision controls for the Cockpit controller. */
 import { formatNumber, t, tn } from '../i18n/index.js';
-import {
-  COCKPIT_VISION_MODES,
-  normalizeCockpitVisionMode,
-} from '../cockpitVisionPolicy.js';
+import { normalizeCockpitVisionMode } from '../cockpitVisionPolicy.js';
 import {
   altitudeRulerCurveInset,
   altitudeRulerTicks,
@@ -612,14 +609,6 @@ export function setVisionMode(mode, { revealParameters = false } = {}) {
   this.visionMode = next;
   this.publishVision(createVisionState(next));
   this.onVisionChange?.(next, this.active, { revealParameters });
-}
-
-export function cycleVisionMode(direction = 1) {
-  const modes = COCKPIT_VISION_MODES;
-  const currentIndex = Math.max(0, modes.indexOf(this.visionMode));
-  const step = direction < 0 ? -1 : 1;
-  const nextIndex = (currentIndex + step + modes.length) % modes.length;
-  this.setVisionMode(modes[nextIndex], { revealParameters: true });
 }
 
 export function clearPredictiveRoute() {

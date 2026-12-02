@@ -41,7 +41,7 @@ one-panel rule too. Share links continue to record which panels are open.
 header), `UiCollapseButton` (the one collapse button; `UiPanelToggle` is a panel's,
 which the header draws for `UiPanel` and `PanelCollapseButton`), `UiPanelEdge`
 (a panel header's placement switch), `UiSegmented`, `UiSlider`, `UiChip`,
-`UiSelect`, `UiSearchField`, `UiCheckbox`, `UiToggle`, `UiDialog`,
+`UiSelect`, `UiSearchField`, `UiKbd` (the one key box), `UiCheckbox`, `UiToggle`, `UiDialog`,
 `UiBadge` and `UiEmpty` so far, with more joining as the controls they serve are
 converted. One component
 serves every use of a control, with props for the differences (`UiPanel`'s
@@ -62,6 +62,7 @@ never copied:
 | `UiCloseButton` | the one close button, for every close, dismiss, clear and remove: the small square glyph button (24px, 6px corners, a hairline box) with the Material `close` symbol at 16px. One size and one look: no stylesheet outside the kit sizes, boxes or colours it, and a feature class only places it | `src/ui/styles/close-button.css` |
 | `UiPanelHeader` | the one panel header: title · badge · rule · the panel's own actions · placement · collapse · close, 32px tall, with the kit's 24px glyph buttons | `src/ui/styles/panel-header.css` |
 | `UiCollapseButton` | the one collapse button: the small glyph button with the Material `remove` symbol (a minus) while the content shows, and `add` where a layout still shows what is collapsed; `aria-expanded` and `aria-controls` | `src/ui/styles/panel-header.css` |
+| `UiKbd` | the one key box, for every keyboard shortcut hint: a `<kbd>` 18px tall (at least as wide), a hairline box with 4px corners, the mono face at 10px, holding the key as the keyboard names it (`Esc`, `⌘K`, `/`, `1`). One box for a key or a chord, a box each for keys that do the same thing. A feature class places or hides it and never restyles it | `src/ui/styles/kbd.css` |
 | `UiSearchField` | the one search box: a framed row at the regular button height (32px, 8px corners; 24px and 6px with `size="small"`) of the Material `search` glyph, a bare search input in the sans face (13px; 12px small), the kit's clear button in place of the browser's, and the `shortcut` as a key cap (`.ui-kbd`: 18px, mono 10px); focus rings the frame. A feature class places it (width, margin, a sticky position), nothing else | `src/ui/styles/search-field.css` |
 | `UiSelect` | the one dropdown: the field surface (a theme's `--gev-field-*` palette still paints it), the regular button height and corners (small with `size="small"`), the sans face at 12px and its own chevron in place of the platform's arrow; the open list stays native | `src/ui/styles/form-field.css` |
 | `UiCheckbox` | the one checkbox: a label wrapping the box and its words in a centred flex row; the box is drawn by the kit, never the browser (14px, 3px corners, the accent and a dark tick when checked), and the site's feature class sets the row's gap, direction and colour and may place the box | `src/ui/styles/checkbox.css` |
@@ -146,6 +147,35 @@ through `UiPanel`; Visual, its style parameters and Chat use it directly.
 
 The cockpit cards and the voice panel keep their own header frame (a kicker
 over the title; a tab bar) with the kit's buttons in it; the guard names them.
+
+**Visual** is the one name of the look and overlay panel: `VISUAL` on the
+main page's rail and header (`panelRailCatalog.js`, `DisplayPanel.vue`) and
+in Cockpit, whose rail item and panel (`CockpitUtilityControls.vue`) take
+their name and icon from the same catalog entry. "Display" is a name in code
+only (`DisplayPanel`, the `gev-display` store, `cockpit-display-panel`).
+Cockpit's Visual panel is not a second set of controls: it shows the main
+panel's own groups, teleported into its slots (the look tiles, HUD,
+Detection, the style parameters, 3D), so each control looks and answers the
+same in both places.
+
+**One look picker**: the six tiles (`VisualLooks.vue`), at the top of Visual
+and of Cockpit's Visual panel. A pick, or a tile's key (1–6, shown in a key
+box on the tile), goes to `VisualSettings.pickLook`: outside Cockpit it sets
+the map's look; in Cockpit it sets the Cockpit's own look (its vision mode),
+which leaves the map's as it was for the way out. The tiles show whichever
+is on the screen (`gev-cockpit`'s `vision.style` in Cockpit). The Cockpit HUD
+has no Prev / Current / Next switcher.
+
+**One key hint**: a keyboard shortcut is shown in a `UiKbd`, beside the word
+for what it does or on the control it presses: the Omnibar's ⌘K (Ctrl K
+off a Mac), a search field's `/`, a look tile's number, Esc on Cockpit's
+exit button, the Cockpit's view keys (`+` `−` zoom, the arrows, Home), the
+guide's Esc. A control a key presses also carries `aria-keyshortcuts`, and
+its key box is then `aria-hidden`. A touch screen hides the boxes. No
+template writes a key as plain text ("ESC EXIT") or as a `<kbd>` of its own,
+and no stylesheet restyles a key box; `src/ui/kit/keys.test.mjs` fails on
+either, and when a message names the panel Display. A key named inside a
+sentence that is a tip or a status (a `title`, "Esc cancels") stays text.
 `UiSegmented` adds `keyboard` (`none`, `arrows`, or `radio` with
 Home and End), since each of Core's groups keeps its own keyboard policy, and
 `itemClass`/`activeClass` for Core's segment classes. A key moves focus at
@@ -208,11 +238,10 @@ Explore's story cards are `role="button"` elements and keep their own
 Material symbol the page loads draws the same, so they stay SVG. The three
 search fields (Explore's two and the Story context sheet's story search, a
 combobox through `inputAttrs`, with its voice button in the slot) are
-`UiSearchField`s, Explore's with the `/` key cap and the kit's clear
+`UiSearchField`s, Explore's with the `/` key box and the kit's clear
 button; Explore's sort is a small `UiSelect`, and its filter options show
 the kit's checkbox.
-Every button in the Cockpit HUD (`CockpitView` and its panels: the vision
-selector, Look ahead, the view switcher's Reset and Exit, the utility
+Every button in the Cockpit HUD (`CockpitView` and its panels: Look ahead, the view switcher's Reset and Exit, the utility
 strip's launchers, collapse buttons, Radio transport and desktop rail, the
 briefing card's paging, Auto, collapse and page tabs, the Contact card's
 navigation, collapse and Weather, a signal row's target, the orbital
@@ -236,8 +265,8 @@ The mic's and the chat row's glyphs stay inline SVG, since no Material
 symbol the page loads draws them. Its field is its own combobox in its own
 larger frame (the mic, the chat button and the orbiting edge live in it)
 rather than a `UiSearchField`, and wears the kit's search input
-(`ui-search-field__input`) and key cap (`ui-kbd`), so its type and its ⌘K
-hint are the shared ones.
+(`ui-search-field__input`) and the kit's key box (`UiKbd`), so its type and
+its ⌘K hint are the shared ones.
 The Visual panel's buttons (its presets and map sources, HUD, Sonar,
 Detection, 3D, Clean UI, Celestial, Bloom, Sharpen and Reset to default) are
 ghost `UiButton`s. HUD, Sonar, 3D, Celestial, Bloom and Sharpen are
@@ -406,14 +435,14 @@ frame, and `inputId`, `inputClass`, `autocomplete`, `spellcheck` and
 `inputAttrs` (a combobox's role and state, a key handler) to the input. With
 `clearLabel` it shows a `UiCloseButton` (`clearClass`, its label as its tip)
 while text is typed, which empties the field and focuses the input again;
-`shortcut` shows the key that focuses the field as a key cap while it is
+`shortcut` shows the key that focuses the field in a key box (`UiKbd`) while it is
 empty and unfocused (the site owns the shortcut), and the default slot
 follows, for a button that belongs in the field. Escape is emitted with its
 event and, where the site listens for it, stops at the input, so a site that
 also keeps the browser from clearing the field prevents it there; `focus()`
 focuses the input. Every search box is one: the Context search, the Layer
 Finder's, the Data Library's, the locale picker's combobox and Stories'
-three; the Omnibar keeps its frame and wears the input and key cap.
+three; the Omnibar keeps its frame and wears the input and the key box.
 Every search box, dropdown and checkbox has the kit's one look, and no other
 stylesheet gives one a height, corners, a font or an arrow of its own
 (`src/ui/kit/fields.test.mjs` pins it, with the few rules left and why).
@@ -453,7 +482,7 @@ a button that is off. Every on/off in the app is one:
   Clean UI, Celestial, the sky rows, the groups the application adds, Bloom,
   Sharpen) and Utilities' Draw. A row is `PanelToggleRow`: an icon and a
   name in a `<label class="pp-row">` with the toggle at its end, so a click
-  anywhere on the row presses it. Cockpit's Display popover borrows the same
+  anywhere on the row presses it. Cockpit's Visual panel borrows the same
   rows. No row is a coloured bar, and Dense has no green of its own;
 - whether an imported file shows (`GeoImport.vue`), a rail card's toggle
   row (the air-quality card's stations), the camera tools' Projection,
@@ -751,7 +780,7 @@ slot whenever its view is drawn.
    pages, cycle toggle, regional news and local conditions, and
    `CockpitContext` the Contact card's scope, navigation, counts, nearest
    contact and weather toggle, `CockpitView` the instruments, destination
-   arrow and vision selector, and `CockpitRoute` the flight plan card, from
+   arrow and key hints, and `CockpitRoute` the flight plan card, from
    the `gev-cockpit` store that the Cockpit controller publishes to,
    starting from `cockpitBriefPages.js`, `cockpitContextState.js` and
    `cockpitInstrumentState.js`, which both read; the odometer readouts
@@ -776,13 +805,13 @@ slot whenever its view is drawn.
    technology), which `CockpitView` and `CockpitUtilityControls` render; the
    briefing and Contact cards' positions stay imperative, because the same
    pass measures them straight after writing them.
-   `CockpitUtilityControls` renders the Display
+   `CockpitUtilityControls` renders the Visual
    and Radio launchers, which popover is open and the compact Radio
    controls from the `gev-radio` store that RadioControls publishes to and
-   answers through. The Cockpit display portal publishes the Display
+   answers through. The Cockpit display portal publishes the Visual
    popover's slots to the `gev-display` store while Cockpit is on, and
-   `DisplayPanel` teleports its HUD, Detection, Parameters and 3D groups into
-   them and back; the portal keeps each surface's scroll position and puts
+   `DisplayPanel` teleports its look tiles, HUD, Detection, Parameters and 3D
+   groups into them and back; the portal keeps each surface's scroll position and puts
    back focus the move dropped).
    Layers that write into the right rail directly gain a slot instead.
 

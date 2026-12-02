@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPinia } from 'pinia';
 import { createApp, h, nextTick } from 'vue';
+import { useCockpitStore } from './stores/cockpit.js';
 import { useDisplayStore } from './stores/display.js';
 import DisplayPanel from './views/panels/DisplayPanel.vue';
 import DrawControls from './views/panels/DrawControls.vue';
@@ -33,7 +34,7 @@ function fixture(t, view = DisplayPanel) {
   };
   t.after(unmount);
   const $ = (id) => document.getElementById(id);
-  return { store: useDisplayStore(pinia), $, unmount };
+  return { store: useDisplayStore(pinia), pinia, $, unmount };
 }
 
 /** A VisualSettings over stand-in effects, publishing to `store`. */
@@ -817,6 +818,59 @@ test('the four Cockpit groups teleport to the published slots and back to their 
   store.publishCockpitPortal(null);
   await nextTick();
   assert.deepEqual(order(), home);
+});
+
+test('the look tiles are one picker: the map’s look in Visual, the Cockpit’s own in its slot', async (t) => {
+  const { store, pinia, $ } = fixture(t);
+  const cockpit = useCockpitStore(pinia);
+  const panel = $('pp-toggles');
+  const tiles = () => [...document.querySelectorAll('.visual-presets__style')];
+  const pressed = () =>
+    tiles()
+      .filter((tile) => tile.getAttribute('aria-pressed') === 'true')
+      .map((tile) => tile.dataset.style);
+  assert.deepEqual(
+    tiles().map((tile) => tile.dataset.style),
+    ['normal', 'retro', 'surveillance', 'thermal', 'anime', 'noir'],
+  );
+  // Each tile's key is the kit's key box, and the tile names it.
+  assert.deepEqual(
+    tiles().map((tile) => [
+      tile.getAttribute('aria-keyshortcuts'),
+      tile.querySelector('kbd.ui-kbd').textContent,
+    ]),
+    ['1', '2', '3', '4', '5', '6'].map((key) => [key, key]),
+  );
+  assert.deepEqual(pressed(), ['normal']);
+  store.publishStyle({ name: 'noir', label: 'NOIR' });
+  await nextTick();
+  assert.deepEqual(pressed(), ['noir']);
+  // A pick goes to the Display store's owner.
+  const picked = [];
+  store.connect({ setStyle: (name) => picked.push(name) });
+  tiles()[3].click();
+  assert.deepEqual(picked, ['thermal']);
+  // In Cockpit the tiles sit in its Visual panel and show its own look.
+  const slot = document.body.appendChild(document.createElement('div'));
+  store.publishCockpitPortal({ look: slot });
+  cockpit.publishPresence({ active: true });
+  cockpit.publishVision({ mode: 'nvg', style: 'surveillance' });
+  await nextTick();
+  assert.equal(slot.querySelectorAll('.visual-presets__style').length, 6);
+  assert.equal(panel.querySelector('.visual-presets__style'), null);
+  assert.deepEqual(pressed(), ['surveillance']);
+  tiles()[1].click();
+  assert.deepEqual(picked, ['thermal', 'retro']);
+  // Out of Cockpit they are back under Visual, showing the map's look.
+  cockpit.publishPresence({ active: false });
+  store.publishCockpitPortal(null);
+  await nextTick();
+  assert.equal(
+    panel.querySelectorAll('.visual-presets .visual-presets__style').length,
+    6,
+  );
+  assert.equal(slot.childElementCount, 0);
+  assert.deepEqual(pressed(), ['noir']);
 });
 
 test('a group without a published slot stays home; a replaced slot and an unmount leave nothing behind', async (t) => {

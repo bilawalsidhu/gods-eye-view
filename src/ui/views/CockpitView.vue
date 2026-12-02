@@ -5,7 +5,6 @@ import { t } from '../../i18n/index.js';
 import {
   createInstrumentState,
   createRouteState,
-  createVisionState,
 } from '../cockpitInstrumentState.js';
 import { vClassToggle } from '../rail/classToggle.js';
 import { useCockpitStore } from '../stores/cockpit.js';
@@ -19,17 +18,18 @@ import CockpitRollingValue from './panels/CockpitRollingValue.vue';
 import CockpitUtilityControls from './panels/CockpitUtilityControls.vue';
 import UiButton from '../kit/UiButton.vue';
 import UiIcon from '../kit/UiIcon.vue';
+import UiKbd from '../kit/UiKbd.vue';
 
-// The Cockpit HUD. The Cockpit controller presents the instruments, the
-// destination arrow and the vision selector on every HUD update; until it
-// does, they show the state they start in. The controller also publishes
+// The Cockpit HUD. The Cockpit controller presents the instruments and the
+// destination arrow on every HUD update; until it does, they show the state
+// they start in. Its look is picked in its Visual panel
+// (CockpitUtilityControls), with the same tiles as the main page's. The controller also publishes
 // which surfaces are shown and the utility strip's measured layout; the
 // layout pass stays with it, and the controls keep its listeners.
 const {
   presence,
   instruments,
   route,
-  vision,
   utilityLayout,
   orbital: orbitalView,
 } = storeToRefs(useCockpitStore());
@@ -45,6 +45,9 @@ const labels = computed(() => presence.value?.subjectLabels ?? null);
 // The station is ridden from a mount on its 3D model: the arrows look about
 // it and Home returns to it, where the nadir picture tilts and returns to nadir.
 const stationView = computed(() => (orbitalView.value?.mount ?? null) !== null);
+// The arrows tilt the nadir picture and Home returns it to nadir; any other
+// view they look about, and Home resets.
+const tilts = computed(() => orbital.value && !stationView.value);
 const subject = computed(() =>
   generic.value
     ? presence.value.subjectKind
@@ -97,7 +100,6 @@ const globe = useGlobeActionsStore();
 const { resetBusy } = storeToRefs(globe);
 const initialInstruments = createInstrumentState();
 const initialRoute = createRouteState();
-const initialVision = createVisionState();
 const hud = computed(() => instruments.value ?? initialInstruments);
 // The bridge tape scrolls continuously: its minor ticks shift with the
 // division nearest the caret.
@@ -107,15 +109,6 @@ const tapeShift = computed(
 const direction = computed(() => (route.value ?? initialRoute).direction);
 // Where a bridge view is turned; an aircraft's always rests.
 const look = computed(() => hud.value.look ?? initialInstruments.look);
-const v = computed(() => vision.value ?? initialVision);
-const visionLabel = computed(() =>
-  t('Current cockpit vision style: {style}. Activate for next style.', {
-    style: v.value.name,
-  }),
-);
-const visionTitle = computed(() =>
-  t('Current style: {style} — click for next', { style: v.value.name }),
-);
 // The utility strip's measured anchor and height limits; a null value leaves
 // the stylesheet's fallback.
 const utilityStyle = computed(() => ({
@@ -203,20 +196,6 @@ const tickStyle = (tick) =>
         <strong id="cockpit-callsign">{{ hud.callsign }}</strong>
         <span id="cockpit-aircraft-meta" v-class-toggle="{ emergency: hud.meta.emergency }" class="cockpit-aircraft-meta" :data-tone="generic ? hud.meta.tone : undefined">{{ hud.meta.text }}</span>
       </div>
-      <div class="cockpit-vision-controls" role="group" :aria-label="t('Cockpit vision style')">
-        <UiButton id="cockpit-vision-previous" class="cockpit-vision-nav" :aria-label="t('Previous cockpit vision style')" :title="t('Previous vision style')">
-          <UiIcon name="chevron_left" :size="null" />
-          <small>{{ t('PREV') }}</small>
-        </UiButton>
-        <UiButton id="cockpit-vision-current" class="cockpit-vision-current" :data-cockpit-vision="v.mode" :aria-label="visionLabel" :title="visionTitle">
-          <small>{{ t('CURRENT') }}</small>
-          <strong id="cockpit-vision-current-label" aria-live="polite">{{ v.label }}</strong>
-        </UiButton>
-        <UiButton id="cockpit-vision-next" class="cockpit-vision-nav" :aria-label="t('Next cockpit vision style')" :title="t('Next vision style')">
-          <small>{{ t('NEXT') }}</small>
-          <UiIcon name="chevron_right" :size="null" />
-        </UiButton>
-      </div>
     </div>
     <UiIcon v-if="!orbital && !generic" name="my_location" class="cockpit-reticle" :size="null" />
     <!-- A provider's banner: a status that names where the subject is. -->
@@ -281,7 +260,14 @@ const tickStyle = (tick) =>
       <CockpitRadar />
     </div>
     <CockpitUtilityControls />
-    <div class="cockpit-help"><bdi>{{ t('ESC EXIT') }}</bdi><template v-if="looks"> <span>·</span> <bdi>{{ t('ARROWS LOOK') }}</bdi> <span>·</span> <bdi>{{ t('HOME RESET') }}</bdi></template><template v-if="orbital"> <span>·</span> <bdi>{{ t('+/− ZOOM') }}</bdi> <span>·</span> <template v-if="stationView"><bdi>{{ t('ARROWS LOOK') }}</bdi> <span>·</span> <bdi>{{ t('HOME RESET') }}</bdi></template><template v-else><bdi>{{ t('ARROWS TILT') }}</bdi> <span>·</span> <bdi>{{ t('HOME NADIR') }}</bdi></template></template></div>
+    <!-- The keys of the view, each in a key box. A ride with no keys of its own shows none (Esc is on the exit button). -->
+    <div class="cockpit-help">
+      <span v-if="orbital" class="cockpit-help__hint"><UiKbd translate="no">+</UiKbd><UiKbd translate="no">−</UiKbd><bdi>{{ t('ZOOM', { context: 'key hint' }) }}</bdi></span>
+      <template v-if="looks || orbital">
+        <span class="cockpit-help__hint"><UiKbd translate="no">←</UiKbd><UiKbd translate="no">↑</UiKbd><UiKbd translate="no">↓</UiKbd><UiKbd translate="no">→</UiKbd><bdi>{{ tilts ? t('TILT', { context: 'key hint' }) : t('LOOK', { context: 'key hint' }) }}</bdi></span>
+        <span class="cockpit-help__hint"><UiKbd>{{ t('Home', { context: 'key' }) }}</UiKbd><bdi>{{ tilts ? t('NADIR', { context: 'key hint' }) : t('RESET', { context: 'key hint' }) }}</bdi></span>
+      </template>
+    </div>
   </section>
 
   <nav id="view-switcher" :aria-label="t('View switcher')">
@@ -292,6 +278,7 @@ const tickStyle = (tick) =>
     <UiButton id="map-view-switch" :aria-label="exitLabel" aria-keyshortcuts="Escape" :title="exitLabel" :hidden="!active">
       <UiIcon name="close_fullscreen" :size="null" />
       <span>{{ exitText }}</span>
+      <UiKbd translate="no" aria-hidden="true">Esc</UiKbd>
     </UiButton>
   </nav>
 </template>
