@@ -264,6 +264,9 @@ function specifiersOf(file) {
   return found;
 }
 
+/** Normalize path separators to POSIX so contract lookups match across platforms. */
+const toPosix = (file) => path.normalize(file).split(path.sep).join('/');
+
 /** A relative specifier as a repository file, or null when it is a package. */
 function resolve(from, specifier) {
   const bare = specifier.split('?')[0];
@@ -273,7 +276,7 @@ function resolve(from, specifier) {
   for (const suffix of candidates) {
     const full = path.join(root, base + suffix);
     if (existsSync(full) && statSync(full).isFile())
-      return path.normalize(base + suffix);
+      return toPosix(base + suffix);
   }
   // A subgraph dropped here would hide a missing factory.
   throw new Error(`${from}: cannot resolve ${specifier}`);
@@ -314,7 +317,7 @@ test('every public entry that reaches the renderer bridge loads the unbound came
   for (const [key, declaration] of Object.entries(pkg.exports)) {
     const target = browserTarget(declaration);
     if (typeof target !== 'string' || !target.startsWith('./src/')) continue;
-    const entry = path.normalize(target.slice(2));
+    const entry = toPosix(target.slice(2));
     const graph = reachable(entry);
     // Any path to the bridge counts, lazy or not; only an eager one loads
     // the factory in time for the first `cameraOf`.
@@ -359,7 +362,7 @@ function checkLookupFactory(
   for (const [key, declaration] of Object.entries(pkg.exports)) {
     const target = browserTarget(declaration);
     if (typeof target !== 'string' || !target.startsWith('./src/')) continue;
-    const entry = path.normalize(target.slice(2));
+    const entry = toPosix(target.slice(2));
     if (![...reachable(entry)].some(calls)) continue;
     reaching += 1;
     if (
@@ -450,7 +453,7 @@ test('every public entry that reaches a findDraw caller loads the unbound draw f
   for (const [key, declaration] of Object.entries(pkg.exports)) {
     const target = browserTarget(declaration);
     if (typeof target !== 'string' || !target.startsWith('./src/')) continue;
-    const entry = path.normalize(target.slice(2));
+    const entry = toPosix(target.slice(2));
     if (![...reachable(entry)].some(callsFindDraw)) continue;
     const carrier = INJECTED[key];
     const loads = (file) => reachable(file, { eager: true }).has(DRAW_FACTORY);
