@@ -1,53 +1,29 @@
 /**
- * GEV-NAV Standalone Application
- * God's Eye View Navigation - a navigation-focused application
- * Keeps: photorealistic globe, routing/directions, interface structure
- * Removes: all non-essential layers for pure navigation experience
+ * GEV NAV Standalone Application
+ * God's Eye View Navigation — the standalone application on its own entry.
+ *
+ * There is no reduced navigation catalog here. `createApplicationCatalog`
+ * constructs the whole layer registry from one fixed list, and the control
+ * surface binds fourteen of those layers by id (`catalogControlServices`)
+ * before startup, so a catalog trimmed to the globe and routing would fail to
+ * start rather than run lean. This page therefore runs the same catalog as the
+ * main entry, with QA registration off.
  */
 
 import { createStandaloneApplication } from './application.js';
-import { createGEVNAVCatalog } from './gev-nav-catalog.js';
-import { createStandaloneScene } from './scene.js';
-import { createStandaloneControls } from './controls.js';
-import { createStandaloneData } from './data.js';
-import { createStandaloneTools } from './tools.js';
 
 /**
- * Creates a GEV-NAV application instance focused on navigation routing.
+ * Creates a GEV-NAV application instance on the shared standalone catalog.
  * @param {{googleApiKey, cesiumToken, signal, streetLevelProviders}} options
  * @returns {Object} Application with start/destroy methods
  */
 export function createGEVNAVApplication({ googleApiKey, cesiumToken, signal, streetLevelProviders }) {
-  // Create the GEV-NAV catalog with only navigation essential layers
-  const catalog = createGEVNAVCatalog({
+  return createStandaloneApplication({
     googleApiKey,
     cesiumToken,
-    signal,
     streetLevelProviders,
-  });
-
-  // Create the standalone application with GEV-NAV configuration
-  const app = createStandaloneApplication({
-    googleApiKey,
-    cesiumToken,
-    // GEV-NAV sources: only what's needed for navigation
-    sources: {
-      // Keep only directions for routing
-      directions: null, // Will be set up in catalog
-    },
-    streetLevelProviders,
-    // GEV-NAV keeps the globe and core structure but removes:
-    // - flights layer
-    // - military layer
-    // - vessels layer  
-    // - satellites layer
-    // - weather layers
-    // - all other specialized layers
-    // Only directions/routing and core globe remain
     allowQaRegistration: false,
   });
-
-  return app;
 }
 
 /**
@@ -64,7 +40,7 @@ export function createGEVNAV({ googleApiKey, cesiumToken }) {
   // Subscribe to app state changes
   app.subscribe?.((state) => {
     if (state.status === 'ready') {
-      // GEV-NAV is ready - globe and routing are active
+      // GEV-NAV is ready - globe and layers are active
     }
   });
 
