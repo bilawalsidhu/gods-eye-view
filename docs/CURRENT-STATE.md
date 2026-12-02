@@ -3212,9 +3212,14 @@ reports that are one flight and both carry a track, the icon is drawn along, and
 trail drawn through, one curve (`src/data/fixCurve.js`): a biarc, two constant-rate
 turns sent to the renderer as contract `arc` segments, passing through both reports and
 leaving each along its reported track, so the icon sits on its trail with no offset.
-Pairs with no track, slower than 40 m/s, or with a track more than 75° off the line
-between them are joined straight. The trail samples the curve at least every degree of
-turn. History from before tracking started, and the backfill, run report to report the
+Pairs with no track, slower than 10 m/s, or with a track more than 75° off the line
+between them are not one constant-rate turn: in the air, the trail joins them along the
+centripetal Catmull-Rom through them and their neighbours (a point per 2° the line turns
+seen from above, none under 5°, at most 16), and on the ground straight. The trail samples
+the curve at least every degree of turn. While an aircraft is tracked (Flights and
+Military Flights), its source's track is read again every minute (`TRAIL_REFRESH_MS`) and
+replaces the trail up to the track's newest fix, so a dense track keeps the trail's shape
+between live reports instead of chords from one report to the next. History from before tracking started, and the backfill, run report to report the
 same way.
 The trail never runs past the icon or through its 3D model, and the head runs from the
 newest kept point outside the model to the icon (to the model's tail when the model is
@@ -7859,11 +7864,15 @@ membership/station order so input permutations do not rename them.
 
 Voice interprets “turn on/start the radio” as Radio Play, including when it is
 combined with a camera action. Explicit “show/enable the Radio layer/markers”
-remains a silent layer-only action and does not close the voice session.
+remains a silent layer-only action.
 
-Successful explicit user playback from Play/Resume, Previous/Next, the tuner,
-or a globe station closes an active voice session only after Radio reaches
-`playing`; a failed stream leaves voice active.
+Voice and Radio play together. Voice stays open when Radio starts, whether
+voice started it or the user did (Play/Resume, Previous/Next, the tuner or a
+globe station). Radio is muted while voice connects, while the user or the
+assistant speaks, while a reply or tool is running and while Space is held,
+and fades back in once voice is listening again. Its stream keeps playing
+under the mute rather than pausing. Playback the user starts by hand cancels a
+voice-started playback still being prepared.
 An interrupted or superseded voice turn aborts pending Radio location resolution
 before it can enable the layer or select a station. Radio enable and disable are
 abort-aware manager transactions: cancellation restores the authoritative
@@ -7922,7 +7931,7 @@ These controls commit their authority only after semantic success, so a failed
 stronger control cannot suppress a valid completed sibling. Pause uses the
 production player's synchronous boolean contract; Stop and Disable additionally
 handle their awaited failure paths. The control's function output is sent before a failed reservation releases,
-so resumed playback cannot close the voice channel before the failure is
+so resumed playback cannot become audible before the failure is
 reported. Resumed handoffs own their attempt-scoped cleanup, so a stale predecessor
 cannot clear the successor's in-flight result or block a later failed
 reservation from resuming it again.
