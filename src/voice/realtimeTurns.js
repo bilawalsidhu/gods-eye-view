@@ -5,7 +5,6 @@ import {
   CALL_DEDUPE_MS,
   CALL_TURN_MS,
   SUPERSEDED_RESPONSE_MEMORY,
-  shouldStopVoiceAfterRadioTool,
   responseInstructionForToolResult,
   isGlobeViewRefusal,
   extractFunctionCalls,
@@ -492,7 +491,6 @@ export class RealtimeTurns {
       this.pruneProcessedCalls();
       let sentOutput = false;
       let lastResult = null;
-      let stopAfterRadioTool = false;
       for (const call of calls) {
         // No per-iteration spend-cap re-check here by design: `calls` holds at
         // most one entry (see the pre-loop gate above), so there is no mid-batch
@@ -909,11 +907,6 @@ export class RealtimeTurns {
           result,
         });
         lastResult = result;
-        stopAfterRadioTool =
-          stopAfterRadioTool ||
-          (shouldStopVoiceAfterRadioTool(result) &&
-            !result.radioPlaybackRequested &&
-            !result.radioPlaybackSuppressed);
         // A call already answered as still running (past the cap) sends
         // nothing more: its call id has its output.
         if (
@@ -934,10 +927,6 @@ export class RealtimeTurns {
             responseId: toolResponseId,
           });
         }
-      }
-      if (stopAfterRadioTool) {
-        this.stop();
-        return;
       }
       if (sentOutput && this.dc?.readyState === 'open') {
         // The viewport-image send is best-effort context. It must never block the
@@ -1220,6 +1209,7 @@ export class RealtimeTurns {
     }
     if (type === 'output_audio_buffer.started') {
       this.assistantAudioPlaying = true;
+      this.pauseRadioForVoice?.();
       if (progress && progress.id === responseId) {
         progress.audible = true;
         progress.playing = true;
@@ -1239,6 +1229,7 @@ export class RealtimeTurns {
         if (!progress.generating) this.progressResponse = null;
       }
       this.narration?.quiet();
+      this.releaseRadioForVoice?.();
     }
   }
 

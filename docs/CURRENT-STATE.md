@@ -7864,11 +7864,15 @@ membership/station order so input permutations do not rename them.
 
 Voice interprets “turn on/start the radio” as Radio Play, including when it is
 combined with a camera action. Explicit “show/enable the Radio layer/markers”
-remains a silent layer-only action and does not close the voice session.
+remains a silent layer-only action.
 
-Successful explicit user playback from Play/Resume, Previous/Next, the tuner,
-or a globe station closes an active voice session only after Radio reaches
-`playing`; a failed stream leaves voice active.
+Voice and Radio play together. Voice stays open when Radio starts, whether
+voice started it or the user did (Play/Resume, Previous/Next, the tuner or a
+globe station). Radio is muted while voice connects, while the user or the
+assistant speaks, while a reply or tool is running and while Space is held,
+and fades back in once voice is listening again. Its stream keeps playing
+under the mute rather than pausing. Playback the user starts by hand cancels a
+voice-started playback still being prepared.
 An interrupted or superseded voice turn aborts pending Radio location resolution
 before it can enable the layer or select a station. Radio enable and disable are
 abort-aware manager transactions: cancellation restores the authoritative
@@ -7927,7 +7931,7 @@ These controls commit their authority only after semantic success, so a failed
 stronger control cannot suppress a valid completed sibling. Pause uses the
 production player's synchronous boolean contract; Stop and Disable additionally
 handle their awaited failure paths. The control's function output is sent before a failed reservation releases,
-so resumed playback cannot close the voice channel before the failure is
+so resumed playback cannot become audible before the failure is
 reported. Resumed handoffs own their attempt-scoped cleanup, so a stale predecessor
 cannot clear the successor's in-flight result or block a later failed
 reservation from resuming it again.
