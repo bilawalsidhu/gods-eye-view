@@ -45,8 +45,11 @@ function stepOutcome(step) {
 }
 
 /** What Enter runs for a line before any row is chosen. */
-function outcome(text, { on = [], places = [] } = {}) {
-  const omnibar = createOmnibar({ layers: layers(on) });
+function outcome(
+  text,
+  { on = [], places = [], layers: known = layers(on) } = {},
+) {
+  const omnibar = createOmnibar({ layers: known });
   const { rows, defaultIndex } = omnibar.rows(text, { places });
   const row = rows[defaultIndex];
   if (!row) return 'nothing';
@@ -248,7 +251,7 @@ test('a layer near a place cannot admit an unrelated bare style step', () => {
   );
 });
 
-// What Enter runs beside the layers whose names share words with imagery.
+// Layers whose names share words with the imagery synonyms.
 const IMAGERY_LAYERS = [
   ...LAYERS,
   { id: 'recent-imagery', name: 'Recent Imagery', enabled: false },
@@ -256,22 +259,16 @@ const IMAGERY_LAYERS = [
   { id: 'weather-satellite', name: 'Satellite clouds', enabled: false },
   { id: 'news', name: 'News', enabled: false },
 ];
-function imageryOutcome(text) {
-  const { rows, defaultIndex } = createOmnibar({
-    layers: IMAGERY_LAYERS,
-  }).rows(text);
-  const row = rows[defaultIndex];
-  if (row?.kind === 'layer') return `layer(${row.id},on)`;
-  if (row?.kind === 'plan') return row.steps.map(stepOutcome).join(' + ');
-  return row ? `${row.kind}(${row.place ?? row.id ?? ''})` : 'nothing';
-}
+const imagery = (text) => outcome(text, { layers: IMAGERY_LAYERS });
 
 test('the words people use for satellite pictures reach Recent Imagery', () => {
   for (const text of [
-    'imagery',
     'sentinel',
     'sentinel-2',
+    'sentinel 2',
     'landsat',
+    'landsat 8/9',
+    'show landsat 8',
     'hls',
     'satellite images',
     'satellite image',
@@ -282,11 +279,12 @@ test('the words people use for satellite pictures reach Recent Imagery', () => {
     'latest satellite imagery',
     'new satellite imagery',
     'show sentinel',
+    'show recent imagery here',
     'show recent satellite imagery here',
   ])
-    assert.equal(imageryOutcome(text), 'layer(recent-imagery,on)', text);
+    assert.equal(imagery(text), 'layer(recent-imagery,on)', text);
   assert.equal(
-    imageryOutcome('latest satellite image near kyiv'),
+    imagery('latest satellite image near kyiv'),
     'fly(kyiv) + layer(recent-imagery,on)',
   );
   // "of" may join a name, so the place leads, with the plan beside it.
@@ -303,21 +301,99 @@ test('the words people use for satellite pictures reach Recent Imagery', () => {
   );
 });
 
-test('recent satellite imagery is never offered with the Esri map', () => {
+test('track or follow Sentinel-2 follows the satellite', () => {
+  const layers = IMAGERY_LAYERS.map((layer) => ({
+    ...layer,
+    enabled: layer.id === 'satellites',
+  }));
+  for (const text of ['track Sentinel-2', 'follow Sentinel-2'])
+    assert.equal(outcome(text, { layers }), 'follow(sentinel-2)', text);
+  assert.equal(imagery('show sentinel-2'), 'layer(recent-imagery,on)');
+});
+
+test('a mission number or product after a sensor name is no place', () => {
+  const omnibar = createOmnibar({ layers: IMAGERY_LAYERS });
+  const layerLines = ['show Landsat 8/9', 'show Landsat 8', 'show Landsat 9'];
+  for (const text of layerLines) {
+    const { rows, defaultIndex } = omnibar.rows(text);
+    assert.equal(rows[defaultIndex].kind, 'layer', text);
+    assert.equal(rows[defaultIndex].id, 'recent-imagery', text);
+  }
+  for (const text of [
+    ...layerLines,
+    'landsat 9',
+    'sentinel 1',
+    'sentinel hub',
+  ]) {
+    const { rows } = omnibar.rows(text);
+    assert.ok(
+      !rows.some(
+        (row) =>
+          row.kind === 'plan' &&
+          row.steps.some(
+            (step) =>
+              step.kind === 'place' && /^(?:[\d/]+|hub)$/.test(step.place),
+          ),
+      ),
+      text,
+    );
+  }
+});
+
+test('recent satellite imagery is never offered with the Esri map, and no map or style adds the layer', () => {
   const omnibar = createOmnibar({ layers: IMAGERY_LAYERS });
   for (const text of [
     'show recent satellite imagery here',
     'recent satellite imagery',
     'latest satellite imagery',
-    'esri imagery',
+    'new satellite imagery',
   ]) {
-    const plans = omnibar
-      .rows(text)
-      .rows.filter((row) => row.kind === 'plan')
-      .map((row) => row.steps.map((step) => step.kind));
-    for (const kinds of plans)
-      assert.ok(!(kinds.includes('stack') && kinds.includes('layer')), text);
+    assert.ok(
+      !omnibar
+        .rows(text)
+        .rows.some(
+          (row) =>
+            row.kind === 'plan' &&
+            row.steps.some(
+              (step) => step.kind === 'stack' && step.stack === 'esri-imagery',
+            ),
+        ),
+      text,
+    );
   }
+  for (const text of [
+    'esri imagery',
+    'esri world imagery',
+    'esri satellite imagery',
+    'show esri satellite imagery',
+    'bing imagery',
+    'bing aerial imagery',
+    'show bing imagery',
+    'show Bing aerial imagery',
+    'osm imagery',
+    'street map imagery',
+    'thermal imagery',
+    'infrared imagery',
+    'nvg imagery',
+    'imagery map',
+  ]) {
+    for (const row of omnibar.rows(text).rows) {
+      if (row.kind !== 'plan') continue;
+      const mapOrStyle = row.steps.some(
+        (step) => step.kind === 'stack' || step.kind === 'style',
+      );
+      const hasImagery = row.steps.some(
+        (step) => step.kind === 'layer' && step.layer.id === 'recent-imagery',
+      );
+      assert.ok(!(mapOrStyle && hasImagery), text);
+    }
+  }
+  for (const text of [
+    'show Bing imagery',
+    'show Bing aerial imagery',
+    'imagery map',
+  ])
+    assert.doesNotMatch(imagery(text), /recent-imagery/, text);
 });
 
 test('satellite imagery and Esri still mean the Esri map, and the neighbours keep their names', () => {
@@ -331,24 +407,24 @@ test('satellite imagery and Esri still mean the Esri map, and the neighbours kee
     const plan = omnibar.rows(text).rows.find((row) => row.kind === 'plan');
     assert.equal(plan?.steps.map(stepOutcome).join(' + '), 'map(esri-imagery)');
   }
-  assert.equal(imageryOutcome('show satellite imagery'), 'map(esri-imagery)');
   for (const [text, expected] of [
     ['satellite', 'layer(satellites,on)'],
     ['satellites', 'layer(satellites,on)'],
     ['show satellites', 'layer(satellites,on)'],
     ['satellite clouds', 'layer(weather-satellite,on)'],
     ['news', 'layer(news,on)'],
-    ['new york', 'place(new york)'],
+    ['new york', 'search(new york)'],
   ])
-    assert.equal(imageryOutcome(text), expected, text);
+    assert.equal(imagery(text), expected, text);
   // The start of another layer's name lists no Recent Imagery row.
   for (const text of ['sat', 'satellite', 'new', 'late', 'rad']) {
     const ids = omnibar.rows(text).rows.map((row) => row.id);
     assert.ok(!ids.includes('recent-imagery'), text);
   }
-  assert.equal(
-    omnibar.rows('satellite').rows.find((row) => row.kind === 'layer')?.id,
-    'satellites',
+  assert.ok(
+    omnibar
+      .rows('satellite im')
+      .rows.some((row) => row.kind === 'layer' && row.id === 'recent-imagery'),
   );
 });
 
@@ -546,6 +622,21 @@ test("a walk's title names its topic, never just Guide", () => {
     for (const row of omnibar.rows(text).rows)
       if (row.kind === 'guide')
         assert.ok(row.guide.title && row.guide.title !== 'Guide', text);
+});
+
+test('changing the imagery is the map-source walk; recent imagery is the layer walk', () => {
+  const omnibar = createOmnibar({ layers: IMAGERY_LAYERS });
+  for (const text of [
+    'how do i change the imagery',
+    'how to change imagery',
+    'how do i switch imagery',
+  ]) {
+    const { rows, defaultIndex } = omnibar.rows(text);
+    assert.equal(rows[defaultIndex].kind, 'guide', text);
+    assert.equal(rows[defaultIndex].guide.feature, 'map-source', text);
+  }
+  const { rows, defaultIndex } = omnibar.rows('how do i see recent imagery');
+  assert.equal(rows[defaultIndex].guide.layer.id, 'recent-imagery');
 });
 
 test('a layer named in full leads a feature topic its words also hold', () => {

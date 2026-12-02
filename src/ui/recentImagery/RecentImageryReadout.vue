@@ -34,6 +34,8 @@ const modeOptions = computed(() =>
     :aria-label="t('Recent imagery')"
     :hidden="view.hidden"
     :data-mode="view.mode"
+    :data-day-pick="view.dayPick"
+    :data-day-pick-shown="view.dayPickShown || undefined"
     :data-owns-escape="view.ownsEscape || undefined"
     ><div id="ri-actions" class="ri-block ri-actions-row"
       ><RailCardBlocks :blocks="view.actions" card-id="recent-imagery" /></div

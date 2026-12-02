@@ -21,14 +21,21 @@ const STYLES = [
   [/\b(normal|default|plain) (style|view|look|colou?rs?)\b/, 'normal'],
 ];
 
+/** Words before "imagery" that ask for the Recent Imagery layer. */
+export const RECENT_WORDS = Object.freeze(['recent', 'latest', 'new']);
+
 /** Map stacks. */
 const STACKS = [
   [/\b(osm|openstreetmap|street map)\b/, 'osm'],
   [/\bbing( aerial)?\b/, 'bing-aerial'],
   [/\b(photo ?real(istic)?|3d tiles)\b/, 'photoreal'],
   // "Recent satellite imagery" is the Recent Imagery layer, not this map.
+  // "esri imagery" takes "imagery" with it: left over, the word would be
+  // read as a place.
   [
-    /\b(esri( imagery)?|(?<!\b(recent|latest|new) )satellite imagery)\b/,
+    new RegExp(
+      String.raw`\b(esri( imagery)?|(?<!\b(${RECENT_WORDS.join('|')}) )satellite imagery)\b`,
+    ),
     'esri-imagery',
   ],
 ];
@@ -401,6 +408,9 @@ const SWITCH_ONLY =
 /** Words beside a layer that say more about it, never a place. */
 const NOT_A_PLACE =
   /^(?:stations?|feeds?|data|layers?|live|now|here|map|overlay|tracker|tracking|updates?|info|status|positions?|activity|today|tonight)$/;
+/** A mission number or product after a sensor's name ("Landsat 9",
+ * "Sentinel 1", "Sentinel Hub") is part of the name. */
+const MISSION_WORD = /^(?:\d{1,2}[a-z]?(?:\/\d{1,2})?|hub)$/;
 /** A camera move turned off: orbiting stops; clearing stays a clear. */
 const cameraOff = (move) =>
   move.act === 'clear'
@@ -743,8 +753,18 @@ export function parseOmnibar(
       // follows a craft, and "track it over texas" still goes to Texas.
       const where = follow[2].match(NEAR);
       const target = where ? tidy(follow[2].slice(0, where.index)) : follow[2];
-      const [layer] = matchLayers(target.replace(FILLER, ' ').trim());
-      if (named(layer)) {
+      const term = target.replace(FILLER, ' ').trim();
+      const [layer] = matchLayers(term);
+      // "track Sentinel-2" follows the satellite when only a layer synonym
+      // matches that identifier.
+      const synonymOnly =
+        layer &&
+        ![layer.shown, layer.name].some((name) =>
+          String(name ?? '')
+            .toLowerCase()
+            .includes(term.toLowerCase()),
+        );
+      if (named(layer) && !(synonymOnly && FOLLOWABLE.test(target))) {
         add({ kind: 'layer', layer, enabled: true });
         previousLayerEnabled = true;
         if (where) addPlace(placeName(where[1]));
@@ -867,8 +887,9 @@ export function parseOmnibar(
     ) {
       const words = subject.split(' ');
       let pair = null;
-      // "show recent satellite imagery here": a layer before a word about
-      // it is the whole layer, not "recent" beside a place.
+      // Before "here", "now" or "live", try the other words as one layer
+      // first: "show rain radar here" is Rain radar, not "rain" plus the
+      // place "radar here".
       const [beforeWord] = NOT_A_PLACE.test(words.at(-1))
         ? matchLayers(words.slice(0, -1).join(' '))
         : [];
@@ -882,7 +903,7 @@ export function parseOmnibar(
         const [headLayer] = matchLayers(head);
         if (named(tailLayer))
           pair = { layer: tailLayer, place: head, layerFirst: false };
-        else if (named(headLayer))
+        else if (named(headLayer) && !MISSION_WORD.test(tail))
           pair = { layer: headLayer, place: tail, layerFirst: true };
       }
       // "show radio stations", "flights here": a word about the layer, not

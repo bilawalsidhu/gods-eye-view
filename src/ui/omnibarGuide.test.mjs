@@ -15,6 +15,11 @@ import {
   startGuide,
 } from './omnibarGuide.js';
 import { CAMERA_SETTINGS_EVENT } from './contextEvents.js';
+import {
+  resetContextLists,
+  setContextListPresence,
+  showContextList,
+} from './contextLists.js';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -183,6 +188,32 @@ test('each further target of a step gets its own ring after the callout', async 
   assert.equal(sub.style.opacity, '0');
 });
 
+test('with no room beside its target the callout sits below it, or above it near the bottom', async (t) => {
+  const { target } = fixture(t);
+  const box = {
+    left: 300,
+    top: 200,
+    right: 724,
+    bottom: 240,
+    width: 424,
+    height: 40,
+  };
+  target.getBoundingClientRect = () => box;
+  startGuide([{ targets: () => [target], text: () => 'Press it' }]);
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  await settle();
+  await frame();
+  const callout = $('.gev-guide-callout');
+  assert.equal(callout.dataset.side, 'below');
+  assert.ok(parseFloat(callout.style.top) >= box.bottom);
+
+  Object.assign(box, { top: 700, bottom: 740 });
+  $('.gev-guide-ring').dispatchEvent(new Event('scroll', { bubbles: true }));
+  await frame();
+  assert.equal(callout.dataset.side, 'above');
+  assert.ok(parseFloat(callout.style.top) + 120 <= box.top);
+});
+
 test('Esc closes the enlarged camera preview before it ends the guide', async (t) => {
   fixture(t);
   const pinia = createPinia();
@@ -291,7 +322,9 @@ test('the properties topic walks to the Visual panel’s label settings without 
 });
 
 /** Context with its Lists tab, the Imagery sub-tab and the imagery list. */
-function contextWithImagery() {
+function contextWithImagery(t) {
+  resetContextLists();
+  t.after(resetContextLists);
   document.body.replaceChildren();
   const add = (tag, id, parent = document.body) => {
     const element = parent.appendChild(document.createElement(tag));
@@ -306,38 +339,83 @@ function contextWithImagery() {
   const listsTab = add('button', 'context-tab-lists');
   const imageryTab = add('button', 'context-list-tab-recent-imagery');
   const body = add('div', 'recent-imagery-panel-body');
-  const useView = add('button', null, body);
+  const readout = add('section', null, body);
+  readout.className = 'recent-imagery-readout';
+  readout.dataset.mode = 'image';
+  const useView = add('button', null, readout);
   useView.dataset.actionId = 'use-view';
-  const days = add('div', null, body);
+  const zoomIn = add('button', 'ri-zoom-in', readout);
+  zoomIn.disabled = true;
+  const days = add('section', null, readout);
   days.className = 'ri-strip';
-  return { contextButton, listsTab, imageryTab, useView, days };
+  const slotA = add('div', 'ri-slot-a', readout);
+  slotA.dataset.state = 'empty';
+  const addDay = () => {
+    const card = add('div', null, days);
+    card.className = 'ri-card';
+    add('button', null, card).className = 'ri-card-open';
+    const chip = add('button', null, card);
+    chip.className = 'ri-chip';
+    chip.dataset.slot = 'a';
+    return { card, chip };
+  };
+  return {
+    contextButton,
+    listsTab,
+    imageryTab,
+    useView,
+    days,
+    zoomIn,
+    slotA,
+    addDay,
+  };
 }
 
-test('the Recent Imagery walk ends on its list in Context: Imagery, USE VIEW, a day', () => {
-  const { contextButton, listsTab, imageryTab, useView, days } =
-    contextWithImagery();
-  const steps = layerGuide(
+function imageryWalk(enabled = true) {
+  return layerGuide(
     { id: 'recent-imagery', shown: 'Recent Imagery' },
-    () => true,
+    () => enabled,
     { readAltitude: () => 0 },
   );
-  const tail = steps.slice(-4);
+}
+
+test('the Recent Imagery walk ends on its list in Context: Lists, Imagery, USE VIEW, a day', (t) => {
+  const { contextButton, listsTab, imageryTab, useView, days, addDay } =
+    contextWithImagery(t);
+  const steps = imageryWalk();
+  const tail = steps.slice(-6);
   assertSameNode(tail[0].targets()[0], contextButton);
   // The Lists tab first, then the Imagery tab beside the other lists.
   assertSameNode(tail[1].targets()[0], listsTab);
+  assert.match(tail[1].text(), /Lists/);
   assert.equal(tail[1].done(), false);
   listsTab.setAttribute('aria-selected', 'true');
-  assertSameNode(tail[1].targets()[0], imageryTab);
-  imageryTab.setAttribute('aria-selected', 'true');
   assert.equal(tail[1].done(), true);
-  assertSameNode(tail[2].targets()[0], useView);
-  assert.match(tail[2].text(), /USE VIEW/);
-  assertSameNode(tail[3].targets()[0], days);
+  assertSameNode(tail[2].targets()[0], imageryTab);
+  assert.match(tail[2].text(), /Imagery/);
+  setContextListPresence('weather', { count: 1 });
+  setContextListPresence('recent-imagery', { count: null });
+  assert.equal(tail[2].done(), false);
+  showContextList('recent-imagery');
+  assert.equal(tail[2].done(), true);
+  assertSameNode(tail[3].targets()[0], useView);
+  assert.equal(tail[3].done(), false);
+  assert.equal(tail[5].skip(), true);
+  addDay();
+  assert.equal(tail[3].done(), true);
+  assert.equal(tail[4].skip(), true);
+  assertSameNode(tail[5].targets()[0], days);
+  assert.equal(tail[5].done(), false);
   // No "fine-tune" offer: its settings are the list itself.
   assert.ok(steps.every((step) => !step.offer));
   // With one list on there is no Imagery tab: the Lists tab is enough.
   imageryTab.remove();
-  assert.equal(tail[1].done(), true);
+  assert.match(tail[1].text(), /Imagery/);
+  assert.ok(
+    imageryWalk(false)
+      .slice(-5)
+      .every((step) => step.skip()),
+  );
   // Other layers still end on the settings offer.
   const flights = layerGuide(
     { id: 'flights', shown: 'Live Flights' },
@@ -345,4 +423,52 @@ test('the Recent Imagery walk ends on its list in Context: Imagery, USE VIEW, a 
     { readAltitude: () => 1e9 },
   );
   assert.ok(flights.at(-1).offer);
+});
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('a refused USE VIEW keeps the walk there; ZOOM IN, then USE VIEW, leads to a day', async (t) => {
+  const { useView, zoomIn, addDay } = contextWithImagery(t);
+  const steps = imageryWalk();
+  const useViewIndex = steps.findIndex((step) => /USE VIEW/.test(step.text()));
+  t.after(() => $('.gev-guide-close')?.click());
+  startGuide(steps.slice(useViewIndex), { title: 'Recent Imagery' });
+  const text = () => $('.gev-guide-text').textContent;
+  await settle();
+  assert.match(text(), /USE VIEW/);
+  useView.click();
+  await wait(450);
+  assert.match(text(), /USE VIEW/);
+  assert.doesNotMatch(text(), /Pick a day/);
+  zoomIn.disabled = false;
+  await wait(700);
+  assert.match(text(), /ZOOM IN, then USE VIEW again/);
+  zoomIn.click();
+  await wait(450);
+  assert.match(text(), /ZOOM IN/);
+  useView.click();
+  zoomIn.disabled = true;
+  addDay();
+  await wait(800);
+  assert.match(text(), /Pick a day/);
+});
+
+test('paging the day list keeps the day step open', async (t) => {
+  const { days, addDay } = contextWithImagery(t);
+  addDay();
+  const pager = days.appendChild(document.createElement('button'));
+  t.after(() => $('.gev-guide-close')?.click());
+  startGuide(imageryWalk().slice(-1), { title: 'Recent Imagery' });
+  await settle();
+  pager.click();
+  await wait(450);
+  assert.match($('.gev-guide-text').textContent, /Pick a day/);
+});
+
+test('with the slots pinned, the day step points at the SHOW chip', (t) => {
+  const { slotA, addDay } = contextWithImagery(t);
+  const { chip } = addDay();
+  slotA.dataset.state = 'pinned';
+  const day = imageryWalk().at(-1);
+  assertSameNode(day.targets()[0], chip);
 });

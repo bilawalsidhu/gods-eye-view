@@ -17,6 +17,7 @@ import { shownLayerName } from './layerNames.js';
 import { featureGuideFor } from './omnibarGuide.js';
 import { enterDefault, isPlaceWord, orderForEnter } from './omnibarEnter.js';
 import {
+  RECENT_WORDS,
   hasActionVerb,
   isPanelText,
   isRealQuestion,
@@ -212,16 +213,19 @@ export const ALIASES = Object.freeze({
   buses: ['transit'],
   'radio stations': ['radio'],
   'radio station': ['radio'],
-  imagery: ['recent-imagery'],
   'satellite images': ['recent-imagery'],
   sentinel: ['recent-imagery'],
   'sentinel-2': ['recent-imagery'],
   landsat: ['recent-imagery'],
   hls: ['recent-imagery'],
+  'landsat 8': ['recent-imagery'],
+  'landsat 9': ['recent-imagery'],
+  'landsat 8/9': ['recent-imagery'],
+  'sentinel 2': ['recent-imagery'],
   // "Satellite imagery" alone is the Esri map (STACKS in omnibarIntent.js);
   // "recent", "latest" or "new" before it asks for the pictures.
   ...Object.fromEntries(
-    ['recent', 'latest', 'new'].flatMap((word) =>
+    RECENT_WORDS.flatMap((word) =>
       ['imagery', 'satellite imagery', 'satellite images'].map((what) => [
         `${word} ${what}`,
         ['recent-imagery'],
@@ -311,8 +315,8 @@ function createLayerIndex(layers = []) {
       .toLowerCase();
     if (!needle) return [];
     // Synonyms match as they are typed: "cam" already means cameras. A
-    // phrase only from its second word: "satellite" is Satellites, not
-    // "satellite images", and "new" is News.
+    // multi-word synonym only matches once the text has a space:
+    // "satellite" stays Satellites, "new" is not "new imagery".
     const aliased = [
       ...new Set(
         Object.entries(ALIASES)
@@ -959,7 +963,7 @@ const commandRow = (command, line = '') => ({
   hint: t('Command'),
 });
 /**
- * A guided walk; `guide.title` is its topic, for the walk's title.
+ * A guided walk; `guide.title` (required) is shown as "Guide · {topic}".
  * `loose`: found by forgiving a typo; `titled`: the line is written as a
  * title. Either way it is offered, never run on Enter.
  */
@@ -1262,12 +1266,13 @@ export function createOmnibar({
       const commandLoose = !content.every((word) => commandWords.has(word));
       const guides = [];
       const topic = guideTopic(subject);
-      if (topic)
+      if (topic) {
+        const thing = t(GUIDE_LABELS[topic]);
         guides.push(
           guideRow(
             `feature:${topic}`,
-            { feature: topic, title: t(GUIDE_LABELS[topic]) },
-            t('Show me how: {thing}', { thing: t(GUIDE_LABELS[topic]) }),
+            { feature: topic, title: thing },
+            t('Show me how: {thing}', { thing }),
             'east',
             { titled },
           ),
@@ -1277,6 +1282,7 @@ export function createOmnibar({
             ? [commandRow(command, line)]
             : []),
         );
+      }
       // A feature's own walk wins over a layer the words only resemble
       // ("tilt the camera" is no CCTV walk, "change the map" no layer's).
       const layerNamed = named(matchLayers(subject)[0]);
@@ -1428,6 +1434,17 @@ export function createOmnibar({
       ...steps
         .filter((step) => step.kind === 'layer')
         .map((step) => layerRow(step.layer, step.enabled)),
+      // "satellite im" can start a synonym even when parsed as a layer
+      // beside a place.
+      ...matchLayers(line)
+        .filter(
+          (layer) =>
+            !steps.some(
+              (step) => step.kind === 'layer' && step.layer.id === layer.id,
+            ),
+        )
+        .slice(0, 1)
+        .map((layer) => layerRow(layer)),
     ];
     // "Thermal, California", "Tilt Cove", "tokyo traffic": one keyword
     // without a verb may be part of the place's name, so the whole line as a

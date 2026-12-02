@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { readFileSync } from 'node:fs';
 import { createRecentImageryPanel } from './recentImagery.js';
+import { layerGuide, startGuide } from './omnibarGuide.js';
 import { nonCrossingBoxes } from '../layers/recentImagery/model.js';
 import { resetListCardMemory } from './kit/ContextListCard.vue';
 import { createRecentImageryLayer } from '../layers/recentImagery/index.js';
@@ -589,6 +590,97 @@ test('cards carry thumbnail, date, sensor, cloud, START HERE and PREVIEW; the ch
   f.layer.setShowUnavailable(true);
   assert.equal(f.chip(V21, 'a').disabled, true);
   assert.equal(f.part(f.card(V21), 'ri-card-cloud').textContent, 'no imagery');
+});
+
+async function startDayStep(t) {
+  const steps = layerGuide(
+    { id: 'recent-imagery', shown: 'Recent Imagery' },
+    () => true,
+    { readAltitude: () => 0 },
+  );
+  const day = steps.at(-1);
+  t.after(startGuide([day], { title: 'Recent Imagery' }));
+  await settle();
+  return {
+    assertWaiting() {
+      assert.match(
+        document.querySelector('.gev-guide-text')?.textContent ?? '',
+        /Pick a day/,
+      );
+      assert.equal(day.done(), false);
+    },
+    waitForEnd() {
+      assert.equal(day.done(), true);
+      return t.waitFor(() => assert.ok(!document.querySelector('.gev-guide')), {
+        timeout: 5000,
+      });
+    },
+  };
+}
+
+test('the day step waits through an existing START HERE preview until another day is picked', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  assert.ok(f.card(S18).classList.contains('preview'));
+  const guide = await startDayStep(t);
+  guide.assertWaiting();
+  f.open(L16);
+  assert.ok(f.card(L16).classList.contains('preview'));
+  await guide.waitForEnd();
+});
+
+test('a late automatic preview keeps the day step open until the user pins it', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: false });
+  await f.ready();
+  assert.equal(f.snap().preview.key, null);
+  const guide = await startDayStep(t);
+  f.thumbnails.probe(V21, 'present');
+  assert.ok(f.card(V21).classList.contains('preview'));
+  guide.assertWaiting();
+  f.key('s');
+  assert.ok(f.chip(V21, 'a').classList.contains('active'));
+  await guide.waitForEnd();
+});
+
+test('with an existing pin the day step waits for a new SHOW chip pick', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  f.chip(S18, 'a').click();
+  assert.ok(f.chip(S18, 'a').classList.contains('active'));
+  const guide = await startDayStep(t);
+  f.open(L16);
+  guide.assertWaiting();
+  f.chip(L16, 'a').click();
+  await guide.waitForEnd();
+});
+
+test('the day step follows an arrow-key pick once its preview arrives', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  const guide = await startDayStep(t);
+  f.key('Home');
+  assert.equal(f.snap().preview.pending, V21);
+  guide.assertWaiting();
+  f.thumbnails.probe(V21, 'present');
+  await guide.waitForEnd();
+});
+
+test('a pending day pick from a previous search cannot finish the day step', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: false });
+  await f.ready();
+  const guide = await startDayStep(t);
+  f.open(V21);
+  assert.equal(f.snap().preview.pending, V21);
+  f.layer.setBox({ ...BOX, west: BOX.west - 0.1 });
+  f.catalog.resolveLast();
+  await settle();
+  f.thumbnails.probe(V21, 'present');
+  assert.ok(f.card(V21).classList.contains('preview'));
+  guide.assertWaiting();
+  f.open(V21);
+  await guide.waitForEnd();
 });
 
 test('the selection bar reads the mode, both rows and a preview, with × reserved when empty', async (t) => {

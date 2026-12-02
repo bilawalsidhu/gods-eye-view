@@ -3971,6 +3971,7 @@
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "Die Elemente von {layer} sind weit verteilt. Aus dieser Nähe sind nur wenige zu sehen. Zoome heraus oder drücke die Globustaste.",
   "{layer} is on. Want to fine-tune what it shows?": "{layer} ist aktiv. Möchtest du die Anzeige genauer einstellen?",
   "Press {action} to look for images of the area in view": "Drücke {action}, um nach Bildern des sichtbaren Bereichs zu suchen",
+  "Press {zoom}, then {action} again": "Drücke {zoom}, dann noch einmal {action}",
   "Pick a day to show it on the map": "Wähle einen Tag, um ihn auf der Karte zu zeigen",
   "Show settings": "Einstellungen anzeigen",
   "Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)": "Wähle einen Stil: Normal, CRT, NVG, FLIR, Anime oder Noir (Tasten 1–6)",

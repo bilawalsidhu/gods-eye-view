@@ -259,6 +259,10 @@ export function createRecentImageryPanel({
 
   // ---- state ------------------------------------------------------------
   let snapshot = layer.getSnapshot();
+  // Only an explicit row, chip or keyboard pick advances the day guide.
+  // Its preview can arrive later when the thumbnail probe settles.
+  let dayPick = null;
+  let dayPickNumber = 0;
   let split = null;
   let splitSignature = '';
   let exportError = null;
@@ -702,9 +706,17 @@ export function createRecentImageryPanel({
   }
 
   function buildView() {
+    const pickedKey = dayPick?.slot
+      ? snapshot.pins[dayPick.slot].key
+      : snapshot.preview.key;
     return {
       hidden: !snapshot.enabled,
       mode: snapshot.mode,
+      dayPick: dayPickNumber,
+      dayPickShown:
+        dayPick &&
+        pickedKey === dayPick.key &&
+        (dayPick.slot !== 'b' || snapshot.mode === 'ab'),
       actions: actionsView(),
       notice: noticeView(),
       strip: stripView(),
@@ -881,10 +893,16 @@ export function createRecentImageryPanel({
     return false;
   }
 
+  function recordDayPick(key, slot = null) {
+    dayPick = { key, slot };
+    dayPickNumber++;
+  }
+
   function pin(slotId, key) {
     if (!key) return;
     if (slotId === 'b' && snapshot.mode !== 'ab') return;
     exportError = null;
+    recordDayPick(key, slotId);
     layer.toggleAssignment(slotId, key);
   }
 
@@ -898,6 +916,7 @@ export function createRecentImageryPanel({
     }
     if (card && target.closest('.ri-card-open')) {
       exportError = null;
+      recordDayPick(card.dataset.key);
       layer.preview(card.dataset.key);
       return;
     }
@@ -959,6 +978,8 @@ export function createRecentImageryPanel({
     if (!step) return;
     event.preventDefault();
     const next = Math.max(0, Math.min(total - 1, step(index, total)));
+    if (next !== snapshot.focusIndex)
+      recordDayPick(snapshot.candidates[next].key);
     layer.focus(next);
     void focusRow(next);
   });
@@ -982,12 +1003,12 @@ export function createRecentImageryPanel({
     const previousBox = snapshot.box;
     snapshot = source.getSnapshot();
     // Another box starts its list on the first page.
-    if (
+    const boxChanged =
       previousBox !== snapshot.box &&
       (previousBox ? boxKey(previousBox) : '') !==
-        (snapshot.box ? boxKey(snapshot.box) : '')
-    )
-      page.page = 0;
+        (snapshot.box ? boxKey(snapshot.box) : '');
+    if (boxChanged) page.page = 0;
+    if (boxChanged || snapshot.searching || !snapshot.enabled) dayPick = null;
     if (changes.has('split')) split?.setValue(snapshot.split);
     const keys = snapshot.candidates
       .map((candidate) => candidate.key)

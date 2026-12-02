@@ -4068,6 +4068,7 @@
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "פריטי {layer} פרוסים על פני שטח רחב, ולכן רק מעטים נראים בתקריב הזה. התרחקו או עברו לתצוגת הגלובוס.",
   "{layer} is on. Want to fine-tune what it shows?": "השכבה {layer} פעילה. לשנות את מה שמופיע בה?",
   "Press {action} to look for images of the area in view": "לחצו על {action} כדי לחפש תמונות של האזור שבתצוגה",
+  "Press {zoom}, then {action} again": "לחצו על {zoom}, ואז שוב על {action}",
   "Pick a day to show it on the map": "בחרו יום כדי להציג אותו במפה",
   "Show settings": "הצגת הגדרות",
   "Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)": "בחרו סגנון: רגיל, ‏CRT, ‏NVG, ‏FLIR, אנימה או נואר (מקשים 1–6)",

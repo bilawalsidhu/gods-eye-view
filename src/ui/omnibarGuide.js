@@ -18,6 +18,7 @@ import { h, nextTick, render as renderVue } from 'vue';
 import { t } from '../i18n/index.js';
 import { exclusiveSurfaceActive } from '../exclusiveSurfaces.js';
 import { LABEL_LAYERS } from './labelLayers.js';
+import { contextListShown } from './contextLists.js';
 import {
   CAMERA_SETTINGS_EVENT,
   ESCAPE_OWNING_DIALOGS,
@@ -255,7 +256,7 @@ export function layerGuide(
     // The end: Recent Imagery's controls are its list in Context; other
     // layers offer the settings that shape them.
     ...(layer.id === 'recent-imagery'
-      ? imageryListSteps()
+      ? imageryListSteps(() => isEnabled(layer.id))
       : [
           {
             text: () =>
@@ -273,22 +274,38 @@ export function layerGuide(
 
 const selected = (element) => element?.getAttribute('aria-selected') === 'true';
 
-/** Context's Imagery list: its tab, USE VIEW, then a day. */
-function imageryListSteps() {
+function imageryListSteps(isOn) {
+  const off = () => !isOn();
   const listsTab = () => $('#context-tab-lists');
-  // The Imagery tab is there only beside another list.
+  // When Imagery is the only list, the Lists tab itself reads "Imagery".
   const imageryTab = () => $('#context-list-tab-recent-imagery');
-  const useView = () =>
-    $('#recent-imagery-panel-body [data-action-id="use-view"]');
-  const days = () => $('#recent-imagery-panel-body .ri-strip');
+  const inList = (selector) => $(`#recent-imagery-panel-body ${selector}`);
+  const useView = () => inList('[data-action-id="use-view"]');
+  const zoomIn = () => inList('#ri-zoom-in');
+  // ZOOM IN is offered while the view is refused as too wide.
+  const zoomOffered = () => zoomIn()?.disabled === false;
+  const hasDay = () => Boolean(inList('.ri-card'));
+  const readout = () => inList('.recent-imagery-readout');
+  let pickOnEntry;
+  // With the mode's slots pinned, clicking a day only focuses it.
+  const slotsFull = () =>
+    Boolean(inList('#ri-slot-a[data-state="pinned"]')) &&
+    (readout()?.dataset.mode !== 'ab' ||
+      Boolean(inList('#ri-slot-b[data-state="pinned"]')));
   return [
     ...openPanelSteps(RIGHT_RAIL, 'global-context-panel', t('Context')),
     {
-      targets: () => [selected(listsTab()) ? imageryTab() : listsTab()],
+      targets: () => [listsTab()],
+      text: () =>
+        t('Open {panel}', { panel: imageryTab() ? t('Lists') : t('Imagery') }),
+      skip: () => off() || !listsTab(),
+      done: () => selected(listsTab()) || contextListShown('recent-imagery'),
+    },
+    {
+      targets: () => [imageryTab()],
       text: () => t('Open {panel}', { panel: t('Imagery') }),
-      skip: () => !listsTab(),
-      done: () =>
-        selected(listsTab()) && (!imageryTab() || selected(imageryTab())),
+      skip: () => off() || !imageryTab(),
+      done: () => contextListShown('recent-imagery'),
     },
     {
       prepare: () => useView()?.scrollIntoView?.({ block: 'center' }),
@@ -297,12 +314,34 @@ function imageryListSteps() {
         t('Press {action} to look for images of the area in view', {
           action: t('USE VIEW'),
         }),
-      skip: () => !useView(),
+      skip: () => off() || !useView(),
+      done: () => hasDay() || zoomOffered(),
     },
     {
-      targets: () => [days()],
+      targets: () => [zoomIn(), useView()],
+      text: () =>
+        t('Press {zoom}, then {action} again', {
+          zoom: t('ZOOM IN'),
+          action: t('USE VIEW'),
+        }),
+      skip: () => off() || !zoomOffered(),
+      done: hasDay,
+    },
+    {
+      prepare: () => {
+        pickOnEntry = readout()?.dataset.dayPick;
+      },
+      targets: () => [
+        slotsFull()
+          ? inList('.ri-card .ri-chip[data-slot="a"]:not([disabled])')
+          : inList('.ri-strip'),
+      ],
       text: () => t('Pick a day to show it on the map'),
-      skip: () => !days(),
+      skip: () => off() || !hasDay(),
+      done: () => {
+        const state = readout()?.dataset;
+        return state?.dayPickShown === 'true' && state.dayPick !== pickOnEntry;
+      },
     },
   ];
 }
@@ -748,7 +787,33 @@ export function startGuide(steps, { title = '' } = {}) {
     const gap = 18;
     const right = main.right + pad + gap;
     const onRight = right + width < innerWidth - 12;
-    const left = onRight ? right : Math.max(12, main.left - pad - gap - width);
+    const besideLeft = main.left - pad - gap - width;
+    if (!onRight && besideLeft < 12) {
+      // When neither side fits, leave the control clear above or below.
+      const below = main.bottom + pad + gap;
+      const above = main.top - pad - gap - height;
+      const under =
+        below + height <= innerHeight - 12 ||
+        innerHeight - main.bottom >= main.top;
+      const middle = main.left + main.width / 2;
+      const left = Math.max(
+        12,
+        Math.min(innerWidth - width - 12, middle - width / 2),
+      );
+      const top = Math.max(
+        12,
+        Math.min(innerHeight - height - 12, under ? below : above),
+      );
+      callout.dataset.side = under ? 'below' : 'above';
+      callout.style.setProperty(
+        '--gev-guide-arrow-x',
+        `${Math.min(width - 18, Math.max(18, middle - left))}px`,
+      );
+      callout.style.left = `${left}px`;
+      callout.style.top = `${top}px`;
+      return;
+    }
+    const left = onRight ? right : besideLeft;
     const centre = main.top + main.height / 2;
     const top = Math.max(
       12,
