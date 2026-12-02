@@ -280,7 +280,7 @@ export class RealtimeRadio {
     if (this.dc?.readyState === 'open' && !this.userTurnPending) {
       this.setStatus('listening', msg('Radio did not start'));
       this.queueResponseCreate(
-        'Say exactly one short correction: “The Radio station could not start. Voice is still on.”',
+        'The Radio station that was being started could not start, so nothing is playing. Voice is still on.',
       );
     }
   }

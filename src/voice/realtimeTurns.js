@@ -380,8 +380,8 @@ export class RealtimeTurns {
         return;
       }
       // The first response.done closes the tool-call response. Only then may
-      // the queued follow-up speak “Turning on the radio.” Keep the prepared
-      // result pending until that distinct spoken response also completes.
+      // the queued follow-up reply speak. Keep the prepared result pending
+      // until that distinct reply also completes.
       if (this.pendingResponseInstructions) {
         this.flushPendingResponse();
         return;

@@ -916,7 +916,8 @@ test('Radio handoff waits for response.done so later multi-intent tools execute 
     'tool:set_visual_style',
     'assistant-confirmation-requested',
   ]);
-  assert.match(confirmationInstructions[0], /Turning on the radio/);
+  assert.match(confirmationInstructions[0], /starts once this reply ends and is not playing yet/);
+  assert.doesNotMatch(confirmationInstructions[0], /Turning on the radio/, 'no scripted line');
 
   await controller.handleRealtimeEvent(event({ type: 'response.created', response: { id: 'response-confirm' } }));
   await controller.handleRealtimeEvent(event({
