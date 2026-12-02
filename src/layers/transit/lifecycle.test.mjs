@@ -4109,8 +4109,8 @@ test('parked transit reprojects held and reported courses at the bounded camera 
 test('clicking a station pin opens its card; a vehicle click, empty space and Escape close it', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(4, BOSTON, 70);
-  const parts = app.layer._transitPartsForTest();
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
+  const parts = app.layer.testing._transitPartsForTest();
   app.state()._stations = [
     {
       id: 'chindrieux',
@@ -4242,7 +4242,7 @@ test('the station catalogue loads on enable above the fleet gate, and the chips 
   assert.equal(state._altitudeGateOpen, false, 'the fleet gate stays shut');
 
   // Select a station, then switch to vehicles only: pins and card go.
-  const parts = app.layer._transitPartsForTest();
+  const parts = app.layer.testing._transitPartsForTest();
   parts.stations.selectStation('vitry');
   app.layer.setParams({ display: 'vehicles' });
   assert.equal(set().show, false);

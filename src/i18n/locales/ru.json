@@ -3838,7 +3838,6 @@
   "Segment F": "Сегмент F",
   "Colour shows the vigilance level the operator published for the warning zone. The zones are the river-course segments themselves, not the flooded area.": "Цвет показывает уровень бдительности, опубликованный оператором для зоны предупреждения. Зоны — это сами участки русла, а не площадь затопления.",
   "The vigilance level is the one the operator published for each warning zone.": "Уровень бдительности — тот, что оператор опубликовал для каждой зоны предупреждения.",
-  "{state} · {source} · {loadingLabel}": "{state} · {source} · {loadingLabel}",
   "Colour shows the station class: a principal station (the SNCF catalogue gives it a public short code) keeps its rail segment colour, and a local station (no short code) is drawn in the same segment colour muted. The stations are a static catalogue of positions, not live train positions.": "Цвет показывает класс станции: главная станция (каталог SNCF присваивает ей публичный код) сохраняет цвет своего железнодорожного сегмента, а местная станция (без кода) рисуется тем же цветом сегмента, приглушённым. Станции — это статический каталог позиций, а не живые позиции поездов.",
   "Principal station ({segment})": "Главная станция ({segment})",
   "Local station ({segment})": "Местная станция ({segment})",
@@ -5089,5 +5088,7 @@
   "All airlines and types": "Все авиакомпании и типы",
   "Only {codes}": "Только {codes}",
   "Low": "Низкий",
-  "High": "Высокий"
+  "High": "Высокий",
+  "{source} · {loadingLabel}": "{source} · {loadingLabel}",
+  "{source} · {ago}": "{source} · {ago}"
 }

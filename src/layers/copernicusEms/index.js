@@ -85,7 +85,8 @@ export function createCopernicusEmsLayer({
     source: 'Copernicus EMS',
     updateInterval: 30 * 60_000,
 
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
+      rowControlsListener = panel ? () => panel.invalidate() : null;
       if (_viewer)
         throw new Error('Copernicus EMS layer is already initialized');
       _viewer = viewer;
@@ -199,6 +200,7 @@ export function createCopernicusEmsLayer({
     },
 
     destroy() {
+      rowControlsListener = null;
       _request?.abort();
       _request = null;
       _enabled = false;
@@ -297,9 +299,6 @@ export function createCopernicusEmsLayer({
       };
     },
 
-    setRowControlsListener(listener) {
-      rowControlsListener = typeof listener === 'function' ? listener : null;
-    },
 
     /**
      * Snapshot the activation records as JSON-safe rows for the analyst

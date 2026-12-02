@@ -103,6 +103,17 @@ test(
     const lifetime = new AbortController();
     const sources = createStandaloneLayerSources();
     sources['air-quality'] = { getSnapshot: async () => [] };
+    // With the feed unreachable a refresh reports failure and the layer cannot
+    // be enabled here; an empty snapshot stands in for it.
+    sources['entsoe-grid'] = {
+      getSnapshot: async () => ({ zones: [], unit: 'MW', day: null }),
+    };
+    sources['copernicus-ems'] = {
+      getSnapshot: async () => ({ activations: [], total: 0 }),
+    };
+    sources['vigicrues-floods'] = {
+      getSnapshot: async () => ({ stations: [], zones: [], total: 0 }),
+    };
     const catalog = createApplicationCatalog({
       sources,
       signal: lifetime.signal,

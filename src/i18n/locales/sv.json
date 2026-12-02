@@ -3685,7 +3685,6 @@
   "Flood Warnings": "Översvämningsvarningar",
   "IGN Plan IGN": "IGN-kartan Plan IGN",
   "Reference Maps": "Referenskartor",
-  "{state} · {source} · {loadingLabel}": "{state} · {source} · {loadingLabel}",
   "A GEV scene, played on the live globe.": "En GEV-scen som spelas upp på globen i realtid.",
   "Drag the map to explore · Resume any time": "Dra i kartan för att utforska · Fortsätt när du vill",
   "Region": "Region",
@@ -4867,5 +4866,7 @@
   "All airlines and types": "Alla flygbolag och typer",
   "Only {codes}": "Endast {codes}",
   "Low": "Låg",
-  "High": "Hög"
+  "High": "Hög",
+  "{source} · {loadingLabel}": "{source} · {loadingLabel}",
+  "{source} · {ago}": "{source} · {ago}"
 }

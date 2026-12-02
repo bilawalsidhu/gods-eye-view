@@ -3553,7 +3553,6 @@
   "Segment F": "区段 F",
   "Colour shows the vigilance level the operator published for the warning zone. The zones are the river-course segments themselves, not the flooded area.": "颜色表示运营方为该预警区发布的警戒级别。这些区段就是河道本身，不是淹没范围。",
   "The vigilance level is the one the operator published for each warning zone.": "警戒级别即运营方为每个预警区发布的级别。",
-  "{state} · {source} · {loadingLabel}": "{state} · {source} · {loadingLabel}",
   "Colour shows the station class: a principal station (the SNCF catalogue gives it a public short code) keeps its rail segment colour, and a local station (no short code) is drawn in the same segment colour muted. The stations are a static catalogue of positions, not live train positions.": "颜色表示车站类别：主要车站（SNCF 目录为其提供公开代码）保留其铁路区段颜色，普通车站（无代码）则用同一区段颜色的淡化版本绘制。这些车站是静态位置目录，不是实时列车位置。",
   "Principal station ({segment})": "主要车站（{segment}）",
   "Local station ({segment})": "普通车站（{segment}）",
@@ -4759,5 +4758,7 @@
   "All airlines and types": "所有航空公司和机型",
   "Only {codes}": "仅 {codes}",
   "Low": "低",
-  "High": "高"
+  "High": "高",
+  "{source} · {loadingLabel}": "{source} · {loadingLabel}",
+  "{source} · {ago}": "{source} · {ago}"
 }

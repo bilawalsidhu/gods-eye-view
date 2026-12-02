@@ -98,7 +98,8 @@ export function createVigicruesFloodsLayer({
     source: 'VIGICRUES',
     updateInterval: 15 * 60_000,
 
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
+      rowControlsListener = panel ? () => panel.invalidate() : null;
       if (_viewer) throw new Error('Vigicrues layer is already initialized');
       _viewer = viewer;
       // A viewer with no renderer bound draws nothing; the layer still runs.
@@ -264,6 +265,7 @@ export function createVigicruesFloodsLayer({
     },
 
     destroy() {
+      rowControlsListener = null;
       _request?.abort();
       _request = null;
       _enabled = false;
@@ -337,10 +339,6 @@ export function createVigicruesFloodsLayer({
           'The vigilance level is the one the operator published for each warning zone.',
         ),
       };
-    },
-
-    setRowControlsListener(listener) {
-      rowControlsListener = typeof listener === 'function' ? listener : null;
     },
 
     /**

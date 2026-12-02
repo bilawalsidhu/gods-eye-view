@@ -3849,7 +3849,6 @@
   "Flood Warnings": "Попередження про повені",
   "IGN Plan IGN": "IGN Plan IGN",
   "Reference Maps": "Довідкові карти",
-  "{state} · {source} · {loadingLabel}": "{state} · {source} · {loadingLabel}",
   "Every city in this row is a GBFS feed read through the same proxy. Availability is per station, not per bike.": "Кожне місто в цьому рядку — потік GBFS, що читається через той самий проксі. Доступність вказано за станцією, а не за велосипедом.",
   "City docked bike share — live availability per station, not per bike": "Станційний велопрокат — доступність у реальному часі за станцією, а не за велосипедом",
   "Copernicus EMS activation": "Активація Copernicus EMS",
@@ -5089,5 +5088,7 @@
   "All airlines and types": "Усі авіакомпанії та типи",
   "Only {codes}": "Лише {codes}",
   "Low": "Низький",
-  "High": "Високий"
+  "High": "Високий",
+  "{source} · {loadingLabel}": "{source} · {loadingLabel}",
+  "{source} · {ago}": "{source} · {ago}"
 }

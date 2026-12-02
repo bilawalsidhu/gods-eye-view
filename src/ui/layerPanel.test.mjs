@@ -9,6 +9,7 @@ import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { installFakeResizeObserver } from '../testSupport/fakeResizeObserver.mjs';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { WEATHER_PANEL_LAYER_IDS } from './weatherPanel.js';
 
 test('panel presentation places Transit and Rail between Street Traffic and Bike Share in Movement', () => {
   const source = readFileSync(
@@ -22,6 +23,7 @@ test('panel presentation places Transit and Rail between Street Traffic and Bike
   const order = JSON.parse(
     runInNewContext(
       `const msg = (text) => text;\n${declarations}\nJSON.stringify(PANEL_ORDER)`,
+      { WEATHER_PANEL_LAYER_IDS },
     ),
   );
   assert.deepEqual(
@@ -60,6 +62,7 @@ test('Wildlife follows Events and precedes Weather', () => {
   const order = JSON.parse(
     runInNewContext(
       `const msg = (text) => text;\n${declarations}\nJSON.stringify(PANEL_ORDER)`,
+      { WEATHER_PANEL_LAYER_IDS },
     ),
   );
   const wildlife = order.findIndex(({ id }) => id === 'wildlife-sightings');
@@ -452,7 +455,7 @@ test('the unavailable chip may abbreviate, but its accessible name keeps the ful
   assert.match(toggle.ariaLabel, /^Active Fires: UNAVAILABLE\./);
 });
 
-test('the rail receives every enabled readout layer, not only the weather ones', async () => {
+test('the rail receives the enabled weather and readout layers, not other layers', async () => {
   const { LayerPanel } = await import('./layerPanel.js');
   const layers = ['wind', 'air-quality', 'other'].map((id) => ({
     id,
@@ -471,14 +474,13 @@ test('the rail receives every enabled readout layer, not only the weather ones',
     },
   };
   panel._refreshWeatherPanel();
-  // The rail is the ONE host for the readout pattern, so a layer outside the
-  // weather group gets a card too. A DISABLED layer still gets none.
+  // Only the layers WEATHER_LIST_LAYERS names reach the rail; a disabled
+  // layer gets none.
   assert.deepEqual(
     entries.map(({ id, summary }) => [id, summary.label]),
     [
       ['wind', 'wind'],
       ['air-quality', 'air-quality'],
-      ['other', 'other'],
     ],
   );
 });
@@ -1056,7 +1058,7 @@ test('a layer with no feed in view says why instead of "never"', async () => {
     assert.equal(panel._buildMetaText(layer), layer.meta);
   }
 
-  setLocale('ru');
+  await setLocale('ru');
   try {
     for (const layer of rows) {
       const meta = panel._buildMetaText(layer);

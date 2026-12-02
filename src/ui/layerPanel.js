@@ -9,7 +9,11 @@ import { layerFeedState } from '../data/feedState.js';
 import { FEED_STATE_LABEL_KEYS } from './layerRowState.js';
 export { layerFeedState } from '../data/feedState.js';
 import { GUIDANCE_STATUSES } from '../loadingFeedback.js';
-import { keyGuidanceText, keysRequirementText } from './keyGuidance.js';
+import {
+  keyGuidanceText,
+  keyRequirementText,
+  keysRequirementText,
+} from './keyGuidance.js';
 import {
   LAYER_NAME_KEYS,
   PANEL_LABEL_KEYS as PANEL_LABELS,
@@ -1008,13 +1012,7 @@ export class LayerPanel {
         typeof stats.loadingLabel === 'string' && stats.loadingLabel.trim()
           ? translateStatusLine(stats.loadingLabel.trim())
           : t('loading...');
-      // A row that is still loading says so in the STATE slot, not in a
-      // fourth segment: the nominal shape stays three short segments.
-      return t('{state} · {source} · {loadingLabel}', {
-        state: stateLabel,
-        source,
-        loadingLabel,
-      });
+      return t('{source} · {loadingLabel}', { source, loadingLabel });
     }
     if (feedState === 'fallback') {
       const detail =
@@ -1068,17 +1066,12 @@ export class LayerPanel {
       });
     }
     if (typeof stats.loadingLabel === 'string' && stats.loadingLabel.trim()) {
-      return t('{state} · {source} · {loadingLabel}', {
-        state: stateLabel,
+      return t('{source} · {loadingLabel}', {
         source,
         loadingLabel: translateStatusLine(stats.loadingLabel.trim()),
       });
     }
-    // The nominal row is three short segments: STATE · SOURCE · AGO. The
-    // DETAIL slot is reserved for a feed that is degraded, partial, stale or
-    // erroring, so an operator reads a problem when there is one and never
-    // carries a detail segment they have to learn to ignore.
-    return t('{state} · {source} · {ago}', { state: stateLabel, source, ago });
+    return t('{source} · {ago}', { source, ago });
   }
 
   /** How long before `nowMs` (the layer's world time, else the wall clock). */

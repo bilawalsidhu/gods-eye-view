@@ -4069,7 +4069,6 @@
   "Flood Warnings": "إنذارات الفيضانات",
   "IGN Plan IGN": "خريطة IGN Plan IGN",
   "Reference Maps": "الخرائط المرجعية",
-  "{state} · {source} · {loadingLabel}": "{state} · {source} · {loadingLabel}",
   "A GEV scene, played on the live globe.": "مشهد من GEV يُعرض على الكرة الأرضية المباشرة.",
   "Drag the map to explore · Resume any time": "اسحب الخريطة للاستكشاف · استأنف في أي وقت",
   "Region": "المنطقة",
@@ -5311,5 +5310,7 @@
   "All airlines and types": "كل شركات الطيران والطرازات",
   "Only {codes}": "فقط {codes}",
   "Low": "منخفض",
-  "High": "مرتفع"
+  "High": "مرتفع",
+  "{source} · {loadingLabel}": "{source} · {loadingLabel}",
+  "{source} · {ago}": "{source} · {ago}"
 }

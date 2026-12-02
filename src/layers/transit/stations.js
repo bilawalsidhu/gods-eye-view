@@ -338,7 +338,7 @@ export function createStationNetwork({ state, services, parts, source }) {
       state._stationError = null;
       state._stationFailures = 0;
       renderStations();
-      state._dataManager?.refreshLayerStats?.();
+      state._panel?.invalidate();
       return true;
     } catch (error) {
       if (request.signal.aborted || state._stationRequest !== request)
@@ -348,7 +348,7 @@ export function createStationNetwork({ state, services, parts, source }) {
         '[Data:Transit] Station network unavailable:',
         state._stationError,
       );
-      state._dataManager?.refreshLayerStats?.();
+      state._panel?.invalidate();
       // A catalogue that failed (cooling down, rate limited, offline) is tried
       // again on a backoff, so the network appears once the operator recovers
       // instead of staying blank until the layer is toggled.

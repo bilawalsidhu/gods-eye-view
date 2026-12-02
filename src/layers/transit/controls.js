@@ -8,13 +8,6 @@
 export function createControls({ state, parts }) {
   const methods = {
     /**
-     * @param {object} dataManager DataLayerManager instance.
-     */
-    attachDataManager(dataManager) {
-      state._dataManager = dataManager;
-    },
-
-    /**
      * Apply the row's display-mode chips.
      *
      * The Transit row draws two things: the live GTFS-RT fleet and the

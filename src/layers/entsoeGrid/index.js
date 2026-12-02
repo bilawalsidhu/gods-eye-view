@@ -113,7 +113,8 @@ export function createEntsoeGridLayer({
     // the one place that owns what each key is called.
     requiresKeyId: ENTSOE_KEY_ID,
 
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
+      rowControlsListener = panel ? () => panel.invalidate() : null;
       if (_viewer) throw new Error('ENTSO-E layer is already initialized');
       _viewer = viewer;
       _pins = drawOf(viewer).points({
@@ -206,6 +207,7 @@ export function createEntsoeGridLayer({
     },
 
     destroy() {
+      rowControlsListener = null;
       _request?.abort();
       _request = null;
       _enabled = false;
@@ -363,9 +365,6 @@ export function createEntsoeGridLayer({
       };
     },
 
-    setRowControlsListener(listener) {
-      rowControlsListener = typeof listener === 'function' ? listener : null;
-    },
 
     /**
      * Snapshot the series as JSON-safe rows for the analyst query engine.

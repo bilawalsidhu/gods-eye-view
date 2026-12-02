@@ -3657,7 +3657,6 @@
   "Flood Warnings": "Hochwasserwarnungen",
   "IGN Plan IGN": "IGN Plan IGN",
   "Reference Maps": "Referenzkarten",
-  "{state} · {source} · {loadingLabel}": "{state} · {source} · {loadingLabel}",
   "Every city in this row is a GBFS feed read through the same proxy. Availability is per station, not per bike.": "Jede Stadt in dieser Zeile ist ein GBFS-Feed, der über denselben Proxy gelesen wird. Die Verfügbarkeit gilt pro Station, nicht pro Fahrrad.",
   "City docked bike share — live availability per station, not per bike": "Stationsgebundenes Leihfahrrad — Live-Verfügbarkeit pro Station, nicht pro Fahrrad",
   "Copernicus EMS activation": "Copernicus-EMS-Aktivierung",
@@ -4867,5 +4866,7 @@
   "All airlines and types": "Alle Airlines und Typen",
   "Only {codes}": "Nur {codes}",
   "Low": "Niedrig",
-  "High": "Hoch"
+  "High": "Hoch",
+  "{source} · {loadingLabel}": "{source} · {loadingLabel}",
+  "{source} · {ago}": "{source} · {ago}"
 }

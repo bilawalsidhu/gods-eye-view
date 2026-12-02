@@ -62,3 +62,8 @@
 - The data platform's first phase: an optional PostGIS service (compose profile `platform`), numbered SQL migrations with a checksummed runner (`npm run platform:migrate`), a same-site health route, nightly backup and restore-test scripts, and the ontology schema with a `person` type held to a stated basis and retention, plus `objects_as_of` to replay a past moment as it was known then. Without `GEV_DATABASE_URL` nothing changes. Roadmap and operations notes are in docs/platform (Fuulks, #1415).
 - The POWER UP panel has a DATA PLATFORM row for the platform database password and connection URL (Fuulks, #1415).
 - The Copernicus EMS proxy reads each upstream page through the capped JSON reader (4,000,000 bytes, enforced while it streams) instead of buffering it whole, and answers an oversized page with a 502 `RESPONSE_TOO_LARGE` (Fuulks, #1415; reported by @kvnloo).
+- An empty environment variable no longer shadows the value the same key
+  has in the checkout's `.env` file. A deployment that exported
+  `CESIUM_ION_TOKEN=""` made the app bake an empty token into the browser
+  bundle even though the real secret was mounted on disk; a key cleared on
+  purpose in Provider Settings still stays empty (Fuulks, #1415).

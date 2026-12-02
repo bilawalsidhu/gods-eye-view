@@ -3781,7 +3781,6 @@
   "Flood Warnings": "התרעות שיטפון",
   "IGN Plan IGN": "מפת IGN Plan IGN",
   "Reference Maps": "מפות ייחוס",
-  "{state} · {source} · {loadingLabel}": "{state} · {source} · {loadingLabel}",
   "A GEV scene, played on the live globe.": "סצנת GEV המוצגת על הגלובוס החי.",
   "Drag the map to explore · Resume any time": "גרור את המפה כדי לחקור · אפשר להמשיך בכל עת",
   "Region": "אזור",
@@ -4978,5 +4977,7 @@
   "All airlines and types": "כל חברות התעופה והדגמים",
   "Only {codes}": "רק {codes}",
   "Low": "נמוך",
-  "High": "גבוה"
+  "High": "גבוה",
+  "{source} · {loadingLabel}": "{source} · {loadingLabel}",
+  "{source} · {ago}": "{source} · {ago}"
 }

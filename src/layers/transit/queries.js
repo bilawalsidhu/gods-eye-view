@@ -268,6 +268,42 @@ export function createQueries({ state, parts }) {
           place: feed?.region || null,
           observedMs: Number.isFinite(reportedMs) ? reportedMs : null,
           motion: MOTION_FIELD[displayMotion(entry, now).word] || null,
+          // The station fields belong to the STATION network this same row
+          // draws. A vehicle record carries them empty, so one declared
+          // shape covers both halves of the merged layer.
+          name: null,
+          shortCode: null,
+          uic: null,
+          segment: null,
+        });
+      }
+      // The French passenger-station network the same row draws. Its rows are
+      // station records, not vehicle records, so they carry the station's own
+      // fields rather than a vehicle's.
+      for (const station of drawnStations()) {
+        if (result.length >= maxCount) break;
+        result.push({
+          id: station.id,
+          label: station.name,
+          routeId: null,
+          mode: 'station',
+          routeType: null,
+          lat: station.lat,
+          lon: station.lon,
+          speedMps: null,
+          courseDeg: null,
+          status: station.shortCode || null,
+          occupancy: null,
+          key: station.id,
+          route: null,
+          operator: null,
+          place: null,
+          observedMs: null,
+          motion: null,
+          name: station.name,
+          shortCode: station.shortCode,
+          uic: station.uic,
+          segment: station.segment,
         });
       }
       return result;

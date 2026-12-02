@@ -39,7 +39,8 @@ export function createIgnGeoplateformeLayer({ source } = {}) {
     source: 'IGN',
     updateInterval: 0,
 
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
+      rowControlsListener = panel ? () => panel.invalidate() : null;
       if (_viewer) throw new Error('IGN layer is already initialized');
       _viewer = viewer;
       _enabled = false;
@@ -173,10 +174,6 @@ export function createIgnGeoplateformeLayer({ source } = {}) {
             : t('Off'),
         infoTitle: t(IGN_DESCRIPTION),
       };
-    },
-
-    setRowControlsListener(listener) {
-      rowControlsListener = typeof listener === 'function' ? listener : null;
     },
 
     getStats() {

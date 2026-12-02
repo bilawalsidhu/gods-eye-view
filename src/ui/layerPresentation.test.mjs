@@ -424,39 +424,6 @@ test('the Bike Share row is a legend of the availability ramp, shared with Velib
   );
 });
 
-test('the healthy meta line is three short segments and carries no detail', async () => {
-  const panel = LayerPanel.prototype;
-  const text = panel._buildMetaText({
-    id: 'transit',
-    name: 'Transit',
-    source: 'GTFS-RT · SNCF',
-    enabled: true,
-    stats: { count: 12, lastUpdate: Date.now() },
-  });
-  // The SOURCE may itself name two datasets, so the segments are counted
-  // from the ends: state first, age last.
-  assert.match(text, /^ON · GTFS-RT · SNCF · /, 'state, then the source');
-  assert.match(text, / · just now$/, 'and the age last');
-  assert.equal(
-    text.slice('ON · '.length).split(' · ').length,
-    3,
-    'the nominal row is state, source and age',
-  );
-});
-
-test('the healthy meta line of a single-source layer is three segments too', async () => {
-  const panel = LayerPanel.prototype;
-  const text = panel._buildMetaText({
-    id: 'vigicrues-floods',
-    name: 'Flood Warnings',
-    source: 'VIGICRUES',
-    enabled: true,
-    stats: { count: 4, lastUpdate: Date.now() },
-  });
-  assert.equal(text.split(' · ').length, 3);
-  assert.match(text, /^ON · VIGICRUES · /);
-});
-
 test('every degraded path still reports its detail', async () => {
   const panel = LayerPanel.prototype;
   const base = { id: 'x', name: 'X', source: 'Source', enabled: true };

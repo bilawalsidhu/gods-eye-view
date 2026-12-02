@@ -3561,7 +3561,6 @@
   "Flood Warnings": "洪水警報",
   "IGN Plan IGN": "IGN Plan IGN",
   "Reference Maps": "参照地図",
-  "{state} · {source} · {loadingLabel}": "{state} · {source} · {loadingLabel}",
   "Every city in this row is a GBFS feed read through the same proxy. Availability is per station, not per bike.": "この行の各都市は、同じプロキシ経由で読み込まれる GBFS フィードです。空き状況は自転車ごとではなくステーションごとです。",
   "City docked bike share — live availability per station, not per bike": "ステーション型シェアサイクル — ステーションごとのリアルタイム空き状況（自転車ごとではありません）",
   "Copernicus EMS activation": "Copernicus EMS 発動",
@@ -4756,5 +4755,7 @@
   "All airlines and types": "すべての航空会社と機種",
   "Only {codes}": "{codes} のみ",
   "Low": "低",
-  "High": "高"
+  "High": "高",
+  "{source} · {loadingLabel}": "{source} · {loadingLabel}",
+  "{source} · {ago}": "{source} · {ago}"
 }
