@@ -435,7 +435,9 @@ test('re-renders keep the collapse the controller presents and leave it the layo
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
   assert.equal(toggle.getAttribute('aria-label'), 'Expand Contact panel');
   assert.equal(toggle.title, 'Expand contact panel');
-  assert.equal(toggle.textContent.trim(), 'chevron_right');
+  // The kit's collapse button: a plus while collapsed.
+  assert.equal(toggle.textContent.trim(), 'add');
+  assert.ok(toggle.classList.contains('ui-collapse-button'));
 });
 
 test('the card is labelled in the UI language', async (t) => {

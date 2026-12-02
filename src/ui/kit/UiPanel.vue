@@ -1,11 +1,12 @@
 <script setup>
 import { vClassToggle } from '../rail/classToggle.js';
-import UiPanelEdge from './UiPanelEdge.vue';
+import UiPanelHeader from './UiPanelHeader.vue';
 import UiPanelToggle from './UiPanelToggle.vue';
 
 // Core's panel, with a name, title, slots and v-model:collapsed. It draws Core's panel markup
-// (glow, inner, a header with the title, badges, divider, actions and the
-// collapse button, then the body) and keeps Core's classes beside the kit's.
+// (glow, inner, the kit's header, UiPanelHeader, with the title, badges,
+// actions, the edge switch and the collapse button, then the body) and keeps
+// Core's classes beside the kit's.
 // `collapsed` does not hide the body: the root's classes
 // stay as rendered, and whatever owns the panel's state writes its
 // `collapsed` class at once (PanelChrome, through vPanelState), because the
@@ -22,8 +23,6 @@ const props = defineProps({
   tag: { type: String, default: 'div' },
   collapsible: { type: Boolean, default: false },
   collapsed: { type: Boolean, default: false },
-  /** A right-rail panel opens and closes sideways: ◀ / ▶, not + / −. */
-  sideways: { type: Boolean, default: false },
   /** Words that replace "Expand/Collapse {title}" on the button. */
   toggleWords: { type: Object, default: null },
   glow: { type: Boolean, default: true },
@@ -49,26 +48,25 @@ const emit = defineEmits(['update:collapsed']);
       :class="[`${props.id}-inner`, { 'ui-scroll': props.scroll }]"
       :data-rail-scroller="props.railScroller ? '' : undefined"
     >
-      <div class="ui-panel__head panel-header">
-        <slot name="title">
-          <span class="ui-panel__title panel-title" :title="props.hint">{{
-            props.title
-          }}</span>
-        </slot>
-        <slot name="badge" />
-        <span class="panel-divider"></span>
-        <slot name="actions" />
-        <UiPanelEdge v-if="props.collapsible" />
-        <UiPanelToggle
-          v-if="props.collapsible"
-          :target="props.id"
-          :name="props.title"
-          :collapsed="props.collapsed"
-          :sideways="props.sideways"
-          :words="props.toggleWords"
-          @update:collapsed="emit('update:collapsed', $event)"
-        />
-      </div>
+      <UiPanelHeader
+        class="ui-panel__head"
+        :title="props.title"
+        :hint="props.hint"
+        :placement="props.collapsible"
+      >
+        <template v-if="$slots.title" #title><slot name="title" /></template>
+        <template #badge><slot name="badge" /></template>
+        <template #actions><slot name="actions" /></template>
+        <template v-if="props.collapsible" #collapse>
+          <UiPanelToggle
+            :target="props.id"
+            :name="props.title"
+            :collapsed="props.collapsed"
+            :words="props.toggleWords"
+            @update:collapsed="emit('update:collapsed', $event)"
+          />
+        </template>
+      </UiPanelHeader>
       <slot />
     </div>
   </component>

@@ -312,7 +312,10 @@ test('every button in the four side panels names a size', () => {
   for (const { file, tag, classes } of panelButtons()) {
     assert.doesNotMatch(tag, /^<button\b/, `${file}: a hand-written button`);
     const size = tag.match(/\bsize="([a-z]+)"/)?.[1];
-    if (/\bvariant="(chip|icon)"/.test(tag)) continue;
+    // A chip, an icon button and the close button (an icon button) each
+    // have one size.
+    if (/\bvariant="(chip|icon)"/.test(tag) || /^<UiCloseButton\b/.test(tag))
+      continue;
     if (classes.some((name) => name in NOT_SIZED)) {
       assert.equal(size, undefined, `${file}: ${tag}`);
       continue;

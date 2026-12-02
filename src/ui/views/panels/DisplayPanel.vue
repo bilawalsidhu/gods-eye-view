@@ -5,7 +5,7 @@ import { t } from '../../../i18n/index.js';
 import { vPanelState } from '../../rail/panelState.js';
 import { vClassToggle } from '../../rail/classToggle.js';
 import PanelCollapseButton from '../../rail/PanelCollapseButton.vue';
-import UiPanelEdge from '../../kit/UiPanelEdge.vue';
+import UiPanelHeader from '../../kit/UiPanelHeader.vue';
 import UiSegmented from '../../kit/UiSegmented.vue';
 import UiSlider from '../../kit/UiSlider.js';
 import { useDisplayStore } from '../../stores/display.js';
@@ -70,12 +70,9 @@ const allocationOptions = computed(() => [
 <template>
 <!-- Post-processing toggles (top-right) -->
 <div id="pp-toggles" v-panel-state="'pp-toggles'" class="panel-collapsible collapsed ui-scroll" data-panel-id="pp-toggles">
-  <div class="compact pp-header-row">
-    <span class="pp-header-label">{{ t('VISUAL', { context: 'panel' }) }}</span>
-    <span class="panel-divider" aria-hidden="true"></span>
-    <UiPanelEdge />
-    <PanelCollapseButton class="pp-collapse-btn" target="pp-toggles" :name="t('VISUAL', { context: 'panel' })" sideways start-collapsed />
-  </div>
+  <UiPanelHeader class="pp-header-row" :title="t('VISUAL', { context: 'panel' })" placement>
+    <template #collapse><PanelCollapseButton target="pp-toggles" :name="t('VISUAL', { context: 'panel' })" start-collapsed /></template>
+  </UiPanelHeader>
   <div class="pp-panel-body ui-scroll" data-rail-scroller>
   <VisualPresets />
   <!-- Cockpit shows these four groups in its Display popover: each teleports to the slot the Cockpit display portal publishes. While disabled a Teleport stays in place; its 'body' target only keeps server rendering from dropping it. -->
@@ -159,11 +156,9 @@ const allocationOptions = computed(() => [
   <!-- The one shared preset-parameter surface: the active style's parameters, as VisualSettings publishes them. -->
   <Teleport :to="cockpitPortal?.parameters ?? 'body'" :disabled="!cockpitPortal?.parameters">
   <div id="param-slider-panel" v-panel-state="'param-slider-panel'" v-class-toggle="{ active: !!parameters }">
-    <div class="param-panel-header">
-      <span class="param-panel-title">{{ t('PARAMETERS') }}</span>
-      <span class="param-panel-divider"></span>
-      <PanelCollapseButton id="param-panel-collapse-btn" target="param-slider-panel" />
-    </div>
+    <UiPanelHeader :title="t('PARAMETERS')">
+      <template #collapse><PanelCollapseButton id="param-panel-collapse-btn" target="param-slider-panel" /></template>
+    </UiPanelHeader>
     <div id="param-sliders"><StyleParameterRows v-if="parameters" :key="parameters.style" :rows="parameters.rows" :on-input="(name, value) => act('setStyleParameter', name, value)" /></div>
   </div>
   </Teleport>

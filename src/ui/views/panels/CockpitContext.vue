@@ -6,6 +6,7 @@ import { createContextState } from '../../cockpitContextState.js';
 import { vClassToggle } from '../../rail/classToggle.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiCollapseButton from '../../kit/UiCollapseButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiToggle from '../../kit/UiToggle.vue';
 
@@ -38,15 +39,13 @@ const weatherLabel = computed(() =>
         <strong id="cockpit-context-subject">{{ c.subject }}</strong>
       </div>
       <nav class="cockpit-card-actions cockpit-context-actions" :aria-label="t('Contact navigation')">
-        <UiButton id="cockpit-context-previous" :disabled="!c.canPrevious" :aria-label="t('Previous — prior visited contact in the 250 km window')" :title="t('Previous — prior visited contact in the 250 km window')">
-          <UiIcon name="skip_previous" :size="null" />
+        <UiButton variant="icon" id="cockpit-context-previous" :disabled="!c.canPrevious" :aria-label="t('Previous — prior visited contact in the 250 km window')" :title="t('Previous — prior visited contact in the 250 km window')">
+          <UiIcon name="skip_previous" :size="16" />
         </UiButton>
-        <UiButton id="cockpit-context-next" :disabled="!c.canNext" :aria-label="t('Next — nearest unvisited contact in the 250 km window')" :title="t('Next — nearest unvisited contact in the 250 km window')">
-          <UiIcon name="skip_next" :size="null" />
+        <UiButton variant="icon" id="cockpit-context-next" :disabled="!c.canNext" :aria-label="t('Next — nearest unvisited contact in the 250 km window')" :title="t('Next — nearest unvisited contact in the 250 km window')">
+          <UiIcon name="skip_next" :size="16" />
         </UiButton>
-        <UiButton id="cockpit-context-toggle" :aria-label="collapsed ? t('Expand Contact panel') : t('Collapse Contact panel')" :aria-expanded="String(!collapsed)" :title="collapsed ? t('Expand contact panel') : t('Collapse contact panel')">
-          <UiIcon :name="collapsed ? 'chevron_right' : 'chevron_left'" :size="null" />
-        </UiButton>
+        <UiCollapseButton id="cockpit-context-toggle" :expanded="!collapsed" :label="collapsed ? t('Expand Contact panel') : t('Collapse Contact panel')" :title="collapsed ? t('Expand contact panel') : t('Collapse contact panel')" controls="cockpit-context" />
       </nav>
       <span class="cockpit-context-qualifier">{{ t('CONTEXT ONLY') }}</span>
     </header>

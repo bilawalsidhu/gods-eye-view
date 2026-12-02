@@ -753,12 +753,14 @@ test('the card and its toggle render the collapse the controller presents', asyn
     'Expand cockpit briefing panel',
   );
   assert.equal(toggle.title, 'Expand briefing panel');
-  assert.equal(toggle.textContent.trim(), 'right_panel_open');
+  // The kit's collapse button: a plus while collapsed, a minus once open.
+  assert.equal(toggle.textContent.trim(), 'add');
+  assert.ok(toggle.classList.contains('ui-collapse-button'));
   assert.equal(owner.signalUserCollapsed, true);
   setSignalCollapsed.call(owner, false);
   await nextTick();
   assert.equal(card.dataset.collapsed, 'false');
-  assert.equal(toggle.textContent.trim(), 'right_panel_close');
+  assert.equal(toggle.textContent.trim(), 'remove');
 });
 
 test("a refresh that fails after a move never shows the last location's brief as current", async (t) => {

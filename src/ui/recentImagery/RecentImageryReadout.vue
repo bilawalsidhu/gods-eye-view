@@ -120,10 +120,7 @@ const modeOptions = computed(() =>
         ><span class="ri-slot-value" :title="slot.text">{{ slot.text }}</span
         ><UiCloseButton
           :id="`ri-unpin-${slot.id}`"
-          :class="[
-            'data-toggle-chip ri-unpin',
-            { 'is-reserved': !slot.pinned },
-          ]"
+          :class="['ri-unpin', { 'is-reserved': !slot.pinned }]"
           :data-unpin="slot.id"
           :disabled="!slot.pinned"
           :aria-hidden="String(!slot.pinned)"

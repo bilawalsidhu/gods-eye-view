@@ -185,7 +185,7 @@ const groupLabel = computed(() => {
       <UiButton :aria-label="t('Next filtered station')" :title="privacyNote" data-chip-icon="skip_next" :disabled="!canStep" @click="step(1)">
         <UiIcon name="skip_next" :size="null" />
       </UiButton>
-      <UiCloseButton class="radio-mini__close" glyph="icon" :label="t('Close the radio player')" :title="t('Close the radio player')" @click="close($event)" />
+      <UiCloseButton class="radio-mini__close" :label="t('Close the radio player')" :title="t('Close the radio player')" @click="close($event)" />
       <RadioVolume :ui="ui" compact />
     </div>
   </div>

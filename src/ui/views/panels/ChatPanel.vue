@@ -6,6 +6,7 @@ import { vOwnedValue } from '../../rail/ownedValue.js';
 import { useVoiceStore } from '../../stores/voice.js';
 import { ASSISTANT_NAME } from '../../../voice/control.js';
 import PanelLayoutButtons from './PanelLayoutButtons.vue';
+import UiPanelHeader from '../../kit/UiPanelHeader.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
@@ -54,14 +55,14 @@ const quickPrompts = () => [t('Fly to Tokyo'), t('Show live flights')];
 
 <template>
   <section id="gev-chat-panel" :hidden="!props.view.chat.open" :data-minimized="props.view.chat.minimized ? 'true' : undefined" :aria-label="t('AI chat')">
-    <header class="gev-chat-header">
-      <div><strong>{{ t('GEV CHAT') }}</strong><p>{{ t('Ask about the map. Tell it where to go.') }}</p></div>
-      <div id="gev-chat-header-actions">
-        <PanelLayoutButtons :minimized="props.view.chat.minimized" @minimize="emit('chat-minimize')" />
-        <UiButton v-if="props.view.panel" id="gev-voice-settings-button" class="gev-voice-settings-button" :aria-label="t('Settings')" :title="t('Settings')" aria-controls="gev-voice-panel" :aria-expanded="String(props.view.voicePanel.settingsExpanded)" @click="emit('settings-button')"><UiIcon name="settings" class="gev-voice-settings-icon" :size="null" /></UiButton>
-        <UiCloseButton id="gev-chat-close" :label="t('Close chat')" @click="emit('chat-close')" />
-      </div>
-    </header>
+    <UiPanelHeader tag="header" class="gev-chat-header" :title="t('GEV CHAT')">
+      <template #actions>
+        <UiButton v-if="props.view.panel" variant="icon" id="gev-voice-settings-button" :aria-label="t('Settings')" :title="t('Settings')" aria-controls="gev-voice-panel" :aria-expanded="String(props.view.voicePanel.settingsExpanded)" @click="emit('settings-button')"><UiIcon name="settings" :size="16" /></UiButton>
+      </template>
+      <template #collapse><PanelLayoutButtons :minimized="props.view.chat.minimized" @minimize="emit('chat-minimize')" /></template>
+      <template #close><UiCloseButton id="gev-chat-close" :label="t('Close chat')" :title="t('Close chat')" @click="emit('chat-close')" /></template>
+    </UiPanelHeader>
+    <p class="gev-chat-tagline">{{ t('Ask about the map. Tell it where to go.') }}</p>
     <div id="gev-chat-messages" ref="list" role="log" :aria-label="t('Conversation')" aria-live="polite" :aria-busy="props.view.chat.busy || props.view.chat.revealing ? 'true' : undefined" @scroll.passive="onListScroll">
       <div id="gev-chat-empty" :hidden="!props.view.chat.empty">
         <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><ellipse cx="12" cy="12" rx="4" ry="10"></ellipse><path d="M2 12h20"></path></svg>

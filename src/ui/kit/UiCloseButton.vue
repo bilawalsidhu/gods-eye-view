@@ -2,27 +2,23 @@
 import UiButton from './UiButton.vue';
 import UiIcon from './UiIcon.vue';
 
-// Core's close, dismiss and clear button: a UiButton with a fixed glyph, the
-// Material `close` symbol, and a required accessible name. `glyph` says who
-// sizes it: `times` (the default) follows the button's own font size, as the
-// × character it replaced did; `icon` leaves it to the caller's stylesheet.
-// Attributes
-// and classes pass through to the button, so each site keeps its id, its
-// feature class and its look; a `title` passed in is its tip, and without
-// one it has none. The kit class `ui-close-button` (close-button.css) is
-// Core's common look, a bare glyph: no padding, border or background of its
-// own, and a pointer. Its rule selects one class and loads before the
-// feature stylesheets, so a feature rule still sets the size, colour, hover
-// and any surface. `bare` leaves the kit look off, for a button whose own
-// skin sets its padding and border.
+// The one close button: every close, dismiss, clear and remove in a panel,
+// card, popover or dialog. It is the kit's small square glyph button
+// (UiButton variant="icon": 24px, 6px corners, a hairline box) with the
+// Material `close` symbol at 16px, and a required accessible name. It has one
+// size and one look: no stylesheet outside the kit sizes, boxes or colours
+// it, and a feature class only places it (a corner, a margin, hidden on a
+// phone) (headers.test.mjs). Attributes and classes pass through to the
+// button, so each site keeps its id and hooks; a `title` passed in is its
+// tip, and without one it has none.
 const props = defineProps({
   /** The accessible name (aria-label). */
   label: { type: String, required: true },
-  glyph: {
-    type: String,
-    default: 'times',
-    validator: (value) => ['times', 'icon'].includes(value),
-  },
+  /**
+   * Retired, and ignored: they once picked a glyph size and a bare look. The
+   * dialogs PR #2076 owns still pass them; they go with that change.
+   */
+  glyph: { type: String, default: undefined },
   bare: { type: Boolean, default: false },
 });
 const emit = defineEmits(['click']);
@@ -30,13 +26,11 @@ const emit = defineEmits(['click']);
 
 <template>
   <UiButton
-    :class="{ 'ui-close-button': !props.bare }"
+    variant="icon"
+    class="ui-close-button"
     :label="props.label"
     :native-title="false"
     @click="emit('click', $event)"
-    ><UiIcon
-      name="close"
-      :size="null"
-      :class="{ 'ui-close-button__glyph': props.glyph === 'times' }"
+    ><UiIcon name="close" :size="16"
   /></UiButton>
 </template>

@@ -426,7 +426,14 @@ test('the Visual panel groups its controls; every on/off is the kit toggle', (t)
     ].map((el) => el.textContent.trim()),
     ['Look', 'MAP SOURCE 3D', 'Overlay', 'Effects'],
   );
-  assert.equal(panel.querySelector('.pp-header-label').textContent, 'VISUAL');
+  // The kit's header: the title, the placement switch, then the collapse
+  // button.
+  const header = panel.querySelector('.ui-panel-header');
+  assert.equal(header.querySelector('.panel-title').textContent, 'VISUAL');
+  assert.deepEqual(
+    [...header.querySelectorAll('button')].map((b) => b.className.match(/ui-panel-edge|panel-collapse-btn/)?.[0]),
+    ['ui-panel-edge', 'panel-collapse-btn'],
+  );
   const body = panel.querySelector('.pp-panel-body');
   // Each on/off row is a label whose last child is the toggle, which reads
   // ON or OFF; Clean UI shows its state like the rest.

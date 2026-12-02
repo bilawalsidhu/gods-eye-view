@@ -164,15 +164,15 @@ test('UiChip, UiEmpty, UiBadge and UiSegmented wear Core’s skins', () => {
   shares('.ui-segmented__item:disabled', '.gev-segment:disabled');
 });
 
-test('UiCloseButton wears the bare glyph look the guide’s close shares', () => {
-  const rule = shares('.ui-close-button', '.gev-guide-close');
-  for (const declaration of [
-    /padding:\s*0;/,
-    /border:\s*0;/,
-    /background:\s*none;/,
-    /cursor:\s*pointer;/,
-  ])
-    assert.match(rule.body, declaration);
+test('UiCloseButton is the kit’s small glyph button, with no look of its own', () => {
+  // Its size and box are the icon button's (button-size.css, controls.css);
+  // its own rule only centres the glyph (headers.test.mjs keeps others out).
+  const rule = ruleWith('.ui-close-button');
+  assert.deepEqual(rule.selectors, ['.ui-close-button']);
+  assert.doesNotMatch(
+    rule.body,
+    /(^|[\s;])(width|height|border|border-radius|background|color)\s*:/,
+  );
 });
 
 test('UiSearchField owns the search box: frame, input and key cap', () => {
@@ -282,15 +282,15 @@ test('the kit’s skins load before the feature stylesheets that restyle them', 
   for (const [kit, feature] of [
     ['.ui-chip,', '.gev-voice-card-chip {'],
     ['.ui-empty,', '.scene-shot-empty {'],
-    ['.ui-close-button,', '.data-toggle-chip {'],
-    ['.ui-close-button,', '.geo-import-action {'],
-    ['.ui-close-button,', '.panel-surface-control {'],
-    ['.ui-close-button,', '.gev-voice-card-dismiss {'],
-    ['.ui-close-button,', '.bhote-event-icon-btn {'],
-    ['.ui-close-button,', '.entity-card__close {'],
-    ['.ui-close-button,', '.key-setup-close {'],
-    ['.ui-close-button,', '.cctv-popup__close {'],
-    ['.ui-close-button,', '.gev-guide-close {'],
+    ['.ui-close-button {', '.data-toggle-chip {'],
+    ['.ui-close-button {', '.geo-import-action {'],
+    ['.ui-close-button {', '.panel-surface-control {'],
+    ['.ui-close-button {', '.gev-voice-card-dismiss {'],
+    ['.ui-close-button {', '.bhote-event-icon-btn {'],
+    ['.ui-close-button {', '.entity-card__close {'],
+    ['.ui-close-button {', '.key-setup-close {'],
+    ['.ui-close-button {', '.cctv-popup__close {'],
+    ['.ui-close-button {', '.gev-guide-close {'],
     ['.ui-search-field {', '.context-search {'],
     ['.ui-search-field {', '.layer-finder__field {'],
     ['.ui-search-field {', '.locale-picker-search-field {'],

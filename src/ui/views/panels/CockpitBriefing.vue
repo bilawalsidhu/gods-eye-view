@@ -9,6 +9,7 @@ import CockpitLivePage from './CockpitLivePage.vue';
 import CockpitRoute from './CockpitRoute.vue';
 import CockpitSignalList from './CockpitSignalList.vue';
 import UiButton from '../../kit/UiButton.vue';
+import UiCollapseButton from '../../kit/UiCollapseButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 
 // The Cockpit briefing card. The Cockpit controller presents its pages,
@@ -51,17 +52,15 @@ function leaveSignals() {
         <strong id="cockpit-brief-subtitle">{{ b.subtitle }}</strong>
       </div>
       <nav class="cockpit-card-actions cockpit-brief-actions" :aria-label="t('Cockpit briefing controls')">
-        <UiButton id="cockpit-brief-previous" :aria-label="t('Previous briefing page')" :title="t('Previous briefing page')">
-          <UiIcon name="chevron_left" :size="null" />
+        <UiButton variant="icon" id="cockpit-brief-previous" :aria-label="t('Previous briefing page')" :title="t('Previous briefing page')">
+          <UiIcon name="chevron_left" :size="16" />
         </UiButton>
         <span id="cockpit-brief-position" aria-live="polite">{{ b.position }}</span>
-        <UiButton id="cockpit-brief-next" :aria-label="t('Next briefing page')" :title="t('Next briefing page')">
-          <UiIcon name="chevron_right" :size="null" />
+        <UiButton variant="icon" id="cockpit-brief-next" :aria-label="t('Next briefing page')" :title="t('Next briefing page')">
+          <UiIcon name="chevron_right" :size="16" />
         </UiButton>
         <UiButton id="cockpit-brief-auto" :aria-label="b.autoLabel" :pressed="Boolean(b.autoRotate)" :title="b.autoHelp">{{ b.autoLabel }}</UiButton>
-        <UiButton id="cockpit-signal-toggle" :aria-label="collapsed ? t('Expand cockpit briefing panel') : t('Collapse cockpit briefing panel')" :aria-expanded="String(!collapsed)" :title="collapsed ? t('Expand briefing panel') : t('Collapse briefing panel')">
-          <UiIcon :name="collapsed ? 'right_panel_open' : 'right_panel_close'" :size="null" />
-        </UiButton>
+        <UiCollapseButton id="cockpit-signal-toggle" :expanded="!collapsed" :label="collapsed ? t('Expand cockpit briefing panel') : t('Collapse cockpit briefing panel')" :title="collapsed ? t('Expand briefing panel') : t('Collapse briefing panel')" controls="cockpit-signal-stream" />
       </nav>
     </header>
     <div class="cockpit-brief-stage">

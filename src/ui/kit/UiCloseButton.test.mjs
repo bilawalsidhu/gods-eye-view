@@ -30,25 +30,25 @@ test('a close button is a button named by its label, with no tip of its own', ()
   wrapper.unmount();
 });
 
-test('glyph="times" draws the close symbol, sized from the button', () => {
+test('it is the small glyph button with the close symbol at 16px', () => {
   const wrapper = mountClose();
   const button = wrapper.get('button');
+  for (const name of ['ui-button', 'ui-button--icon', 'ui-close-button'])
+    assert.ok(button.classes().includes(name), name);
   assert.equal(
     button.element.innerHTML,
-    '<span class="ui-icon material-symbols-outlined ui-close-button__glyph" aria-hidden="true">close</span>',
+    '<span class="ui-icon material-symbols-outlined" style="font-size: 16px;" aria-hidden="true">close</span>',
   );
   wrapper.unmount();
 });
 
-test('glyph="icon" draws the Material close symbol, sized by the stylesheet', () => {
-  const wrapper = mountClose({ glyph: 'icon' });
-  const icon = wrapper.get('button > span');
-  assert.equal(wrapper.get('button').element.children.length, 1);
-  assert.equal(icon.text(), 'close');
-  assert.ok(icon.classes().includes('material-symbols-outlined'));
-  assert.equal(icon.attributes('aria-hidden'), 'true');
-  assert.equal(icon.attributes('style'), undefined);
-  wrapper.unmount();
+test('the retired glyph and bare props change nothing and reach no attribute', () => {
+  const plain = mountClose().get('button').element.outerHTML;
+  for (const props of [{ glyph: 'icon' }, { glyph: 'times' }, { bare: true }]) {
+    const wrapper = mountClose(props);
+    assert.equal(wrapper.get('button').element.outerHTML, plain);
+    wrapper.unmount();
+  }
 });
 
 test('attributes and classes pass through to the button', () => {
@@ -73,14 +73,6 @@ test('attributes and classes pass through to the button', () => {
   assert.equal(button.attributes('aria-hidden'), 'true');
   assert.equal(button.element.disabled, true);
   assert.equal(button.element.hidden, true);
-  wrapper.unmount();
-});
-
-test('bare leaves the kit look off', () => {
-  const wrapper = mountClose({ bare: true }, { class: 'sl-viewer-x' });
-  const classes = wrapper.get('button').classes();
-  assert.ok(classes.includes('sl-viewer-x'));
-  assert.equal(classes.includes('ui-close-button'), false);
   wrapper.unmount();
 });
 

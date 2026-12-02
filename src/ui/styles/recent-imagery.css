@@ -314,12 +314,7 @@ html:not([lang='en']) .recent-imagery-readout .ri-slot-tag {
 html:not([lang='en']) .recent-imagery-readout .ri-slot-value {
   white-space: normal;
 }
-.recent-imagery-readout .ri-unpin {
-  width: 22px;
-  padding: 0;
-  font-size: 12px;
-  letter-spacing: 0;
-}
+/* A slot's unpin is the kit's close (UiCloseButton). */
 
 /* 5. Opacity (both images), SWAP and export, one row. SWAP keeps its slot
    while no swipe is live. */

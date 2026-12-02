@@ -337,10 +337,10 @@ watch(
       <FeedDot :state="dotState" />
       <EntityMark :layer="view.identity.layerId" :icon="view.kind === 'street' ? 'streetview' : 'videocam'" :size="15" />
       <strong>{{ view.title }}</strong>
-      <UiButton ref="openButton" :aria-label="t('Open {name} in Context', { name: view.title })" :title="t('Open in Context')" :disabled="streetLoading" @click="reopen">
-        <UiIcon name="open_in_full" :size="null" />
+      <UiButton ref="openButton" variant="icon" :aria-label="t('Open {name} in Context', { name: view.title })" :title="t('Open in Context')" :disabled="streetLoading" @click="reopen">
+        <UiIcon name="open_in_full" :size="16" />
       </UiButton>
-      <UiCloseButton ref="closeButton" glyph="icon" :label="t('Close the docked view')" :title="t('Close')" :disabled="streetLoading" @click="closeDock" />
+      <UiCloseButton ref="closeButton" :label="t('Close the docked view')" :title="t('Close')" :disabled="streetLoading" @click="closeDock" />
     </header>
     <span class="docked-view__status" role="status">{{ streetStatus }}</span>
     <div ref="frameElement" class="docked-view__frame" :aria-busy="streetLoading ? 'true' : undefined" :tabindex="streetRestoring ? -1 : undefined">

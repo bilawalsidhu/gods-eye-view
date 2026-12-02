@@ -30,25 +30,9 @@
   color: rgba(225, 236, 242, 0.85);
 }
 
-/* A UiCloseButton: close-button.css draws no padding, border or background. */
+/* The card's close is the kit's (UiCloseButton); the card only places it. */
 .entity-card__close {
-  display: grid;
   flex: none;
-  place-items: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  color: rgba(199, 214, 222, 0.6);
-  border-radius: 6px;
-}
-
-.entity-card__close:hover,
-.entity-card__close:focus-visible {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.entity-card__close .material-symbols-outlined {
-  font-size: 1rem;
 }
 
 /* Find it: shown while the selected item is off screen or out of its feed. */
@@ -1849,21 +1833,9 @@
   border-radius: 999px;
 }
 
-/* A UiCloseButton (close-button.css). */
+/* The kit's close (UiCloseButton), at the end of the popup's bar. */
 .cctv-popup__close {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
   margin-inline-start: auto;
-  color: rgba(236, 244, 248, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 8px;
-}
-
-.cctv-popup__close:hover {
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.3);
 }
 
 .cctv-popup__card img {
@@ -3679,24 +3651,11 @@
   overflow-wrap: anywhere;
 }
 
+/* The kit's close (UiCloseButton), in the tile's corner. */
 .pinned-grid__unpin {
   position: absolute;
   top: 0.25rem;
   inset-inline-end: 0.25rem;
-  display: grid;
-  place-items: center;
-  width: 1.3rem;
-  height: 1.3rem;
-  padding: 0;
-  color: #e8fbff;
-  background: rgba(5, 8, 11, 0.72);
-  border: 0;
-  border-radius: 50%;
-  cursor: pointer;
-}
-
-.pinned-grid__unpin .material-symbols-outlined {
-  font-size: 0.85rem;
 }
 
 .pinned-grid__credits {
@@ -4072,27 +4031,8 @@
   white-space: nowrap;
 }
 
-.docked-view__head button {
-  display: grid;
-  place-items: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  padding: 0;
-  color: inherit;
-  background: none;
-  border: 0;
-  border-radius: 5px;
-  cursor: pointer;
-}
-
-.docked-view__head button:hover,
-.docked-view__head button:focus-visible {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.docked-view__head .material-symbols-outlined {
-  font-size: 0.95rem;
-}
+/* The docked view's buttons are the kit's small glyph button and its close
+   (UiButton variant="icon", UiCloseButton). */
 
 .docked-view__frame {
   position: relative;
@@ -4282,7 +4222,7 @@
   overflow-wrap: anywhere;
 }
 
-.radio-mini button {
+.radio-mini button:not(.ui-button--icon) {
   display: grid;
   place-items: center;
   width: 1.6rem;
@@ -4295,18 +4235,18 @@
   cursor: pointer;
 }
 
-.radio-mini button:focus-visible {
+.radio-mini button:not(.ui-button--icon):focus-visible {
   outline: 2px solid var(--gev-tool-on);
   outline-offset: 1px;
 }
 
-.radio-mini button:hover {
+.radio-mini button:not(.ui-button--icon):hover {
   color: var(--gev-tool-on);
   background: var(--gev-tool-on-fill);
   border-color: var(--gev-tool-on);
 }
 
-.radio-mini button .material-symbols-outlined {
+.radio-mini button:not(.ui-button--icon) .material-symbols-outlined {
   font-size: 1rem;
 }
 
@@ -4319,12 +4259,12 @@
   gap: 0.2rem;
 }
 
-.radio-mini button:disabled {
+.radio-mini button:not(.ui-button--icon):disabled {
   opacity: 0.4;
   cursor: default;
 }
 
-.radio-mini button:disabled:hover {
+.radio-mini button:not(.ui-button--icon):disabled:hover {
   color: var(--gev-tool-text);
   background: var(--gev-tool-fill);
   border-color: var(--gev-tool-border);

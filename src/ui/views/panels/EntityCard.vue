@@ -681,7 +681,7 @@ watch(
               <span v-if="card.obscured && position" class="entity-card__source-line entity-card__where">{{ position }}</span>
             </div>
             <UiButton v-if="away && card.moving" class="entity-card__find" data-entity-find :label="t('Find it')" :title="t('Find it')" :disabled="finding === 'finding'" @click="store.locate()"><UiIcon name="my_location" :size="null" /></UiButton>
-            <UiCloseButton v-if="!embedded || embeddedClose" class="entity-card__close" glyph="icon" :data-list-back="embeddedClose ? '' : undefined" :label="t('Close card')" :title="t('Close card')" @click="closeCard" />
+            <UiCloseButton v-if="!embedded || embeddedClose" class="entity-card__close" :data-list-back="embeddedClose ? '' : undefined" :label="t('Close card')" :title="t('Close card')" @click="closeCard" />
           </header>
 
           <div v-if="card.warnings?.length" class="entity-card__warning" role="alert">

@@ -3,6 +3,7 @@ import { storeToRefs } from 'pinia';
 import { t } from '../../../i18n/index.js';
 import { vClassToggle } from '../../rail/classToggle.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 import UiSlider from '../../kit/UiSlider.js';
 import { useRadioStore } from '../../stores/radio.js';
 import RadioTuner from './RadioTuner.vue';
@@ -17,7 +18,7 @@ const { view: radio } = storeToRefs(store);
 
 <template>
   <details id="radio-panel" class="radio-fold" v-class-toggle="{ ...(radio && { 'radio-enabled': radio.enabled, 'lifecycle-uncertain': radio.uncertain }) }" :aria-label="t('Tuner and volume')">
-    <summary class="radio-fold__summary">{{ t('Tuner and volume') }}</summary>
+    <summary class="radio-fold__summary">{{ t('Tuner and volume') }}<UiIcon class="radio-fold__chevron" name="keyboard_arrow_down" :size="16" /></summary>
     <RadioTuner />
     <div class="radio-transport" role="group" :aria-label="t('Radio playback')">
       <UiButton id="radio-prev-btn" @click="act('cycleRadio', -1)" :aria-label="t('Previous filtered station')" :disabled="radio ? radio.transport.stepDisabled : true">{{ t('PREV') }}</UiButton>

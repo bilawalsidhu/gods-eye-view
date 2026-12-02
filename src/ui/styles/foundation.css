@@ -509,17 +509,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   font-weight: 600;
   color: #f3f6fa;
 }
-.gev-credits-close {
-  border: 0;
-  background: none;
-  color: rgba(235, 238, 242, 0.58);
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-}
-.gev-credits-close:hover {
-  color: #ffffff;
-}
+/* Data attribution's close is the kit's (UiCloseButton). */
 .gev-credits-body {
   flex: 1;
   min-height: 0;
@@ -632,13 +622,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   }
   .gev-credits-header {
     padding: max(12px, env(safe-area-inset-top)) 14px 10px 16px;
-  }
-  .gev-credits-close {
-    min-width: 32px;
-    min-height: 32px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
   .gev-credits-body {
     padding: 12px 16px max(18px, env(safe-area-inset-bottom));

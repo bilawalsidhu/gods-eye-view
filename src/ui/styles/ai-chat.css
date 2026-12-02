@@ -110,42 +110,21 @@
   :is(.gev-voice-panel, .gev-voice-card, .gev-voice-help-tray) {
   display: none;
 }
+/* Chat's header is the kit's (UiPanelHeader): the title, Settings, the
+   minimise button and the close. Its line of help sits under it. */
 .gev-chat-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 1rem;
-  border-bottom: 1px solid var(--glass-border);
+  margin: 0;
+  padding: 0.5rem 0.75rem;
 }
-.gev-chat-header strong {
-  font: 600 0.7rem var(--font-mono);
-  letter-spacing: 0.15em;
-  color: var(--accent);
-}
-.gev-chat-header p {
-  margin: 0.3rem 0 0;
+.gev-chat-tagline {
+  margin: 0;
+  padding: 0 0.75rem 0.6rem;
   font-size: 0.7rem;
   color: var(--text-secondary);
+  border-bottom: 1px solid var(--glass-border);
 }
-#gev-chat-header-actions {
-  display: flex;
-  align-items: center;
-}
-#gev-chat-header-actions button {
-  position: static;
-  display: grid;
-  place-items: center;
-  min-width: 2rem;
-  height: 2rem;
-  padding: 0.3rem;
-  color: var(--text-secondary);
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-#gev-chat-close {
-  font-size: 1.25rem;
+#gev-chat-panel[data-minimized='true'] .gev-chat-tagline {
+  display: none;
 }
 #gev-chat-messages {
   min-height: 8rem;
@@ -282,26 +261,6 @@
   outline-offset: 2px;
 }
 
-#command-dock
-  #gev-voice-control
-  #gev-chat-header-actions
-  #gev-voice-settings-button {
-  position: static;
-  inset: auto;
-  transform: none;
-  flex: 0 0 2rem;
-  width: 2rem;
-  min-width: 2rem;
-  height: 2rem;
-}
-#gev-chat-header-actions {
-  flex: 0 0 auto;
-  gap: 0.25rem;
-}
-#gev-chat-panel .gev-chat-header > div:first-child {
-  min-width: 0;
-}
-
 /* Keep the original voice-card height while giving the selected mode room. */
 #command-dock > #gev-voice-control {
   height: 5.35rem;
@@ -337,39 +296,6 @@
   cursor: not-allowed;
   background: transparent;
   box-shadow: none;
-}
-#command-dock #gev-voice-control .gev-panel-layout {
-  display: flex;
-  align-items: center;
-  gap: 0.1rem;
-}
-#command-dock #gev-voice-control .gev-panel-layout button {
-  display: grid;
-  place-items: center;
-  width: 1.65rem;
-  min-width: 1.65rem;
-  height: 1.8rem;
-  min-height: 1.8rem;
-  padding: 0;
-  border: 0;
-  border-radius: 0.25rem;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-#command-dock #gev-voice-control .gev-panel-layout button:hover {
-  color: var(--accent);
-  background: #36dcff14;
-}
-#gev-chat-panel .gev-chat-header {
-  align-items: flex-start;
-  padding: 0.75rem;
-}
-#gev-chat-panel .gev-chat-header p {
-  max-width: none;
-}
-#gev-chat-header-actions {
-  gap: 0;
 }
 #gev-chat-panel {
   width: min(25rem, calc(100vw - 1.5rem));
@@ -1218,7 +1144,7 @@
   #gev-voice-control
   #gev-voice-panel[data-minimized]
   .gev-voice-panel-header
-  button:not(#gev-chat-back, #gev-voice-back) {
+  button:not(#gev-chat-back, #gev-voice-back, .ui-button--icon) {
   display: grid;
   place-items: center;
   width: 1.65rem;
@@ -1236,7 +1162,7 @@
   #gev-voice-control
   #gev-voice-panel[data-minimized]
   .gev-voice-panel-header
-  button:not(#gev-chat-back, #gev-voice-back):hover {
+  button:not(#gev-chat-back, #gev-voice-back, .ui-button--icon):hover {
   color: var(--accent);
   background: #36dcff14;
 }
@@ -1435,7 +1361,12 @@
     #gev-chat-header-actions,
     #gev-voice-panel:not([data-minimized]) .gev-voice-panel-header
   )
-  button:not(#gev-chat-back, #gev-voice-back, #gev-voice-preview-tab) {
+  button:not(
+    #gev-chat-back,
+    #gev-voice-back,
+    #gev-voice-preview-tab,
+    .ui-button--icon
+  ) {
   display: grid;
   place-items: center;
   width: 2rem;
@@ -1457,7 +1388,12 @@
     #gev-chat-header-actions,
     #gev-voice-panel:not([data-minimized]) .gev-voice-panel-header
   )
-  button:not(#gev-chat-back, #gev-voice-back, #gev-voice-preview-tab):hover {
+  button:not(
+    #gev-chat-back,
+    #gev-voice-back,
+    #gev-voice-preview-tab,
+    .ui-button--icon
+  ):hover {
   color: var(--text-primary);
   background: rgba(255, 255, 255, 0.08);
 }
@@ -1467,10 +1403,12 @@
     #gev-chat-header-actions,
     #gev-voice-panel:not([data-minimized]) .gev-voice-panel-header
   )
-  button:not(#gev-chat-back, #gev-voice-back, #gev-voice-preview-tab):is(
-    [aria-pressed='true'],
-    [aria-selected='true']
-  ) {
+  button:not(
+    #gev-chat-back,
+    #gev-voice-back,
+    #gev-voice-preview-tab,
+    .ui-button--icon
+  ):is([aria-pressed='true'], [aria-selected='true']) {
   color: var(--selected-text);
   background: var(--selected-fill);
   border-color: var(--selected-border);
@@ -1481,10 +1419,15 @@
     #gev-chat-header-actions,
     #gev-voice-panel:not([data-minimized]) .gev-voice-panel-header
   )
-  button:not(#gev-chat-back, #gev-voice-back, #gev-voice-preview-tab):is(
-    [aria-pressed='true'],
-    [aria-selected='true']
-  ):is(:focus, :focus-visible) {
+  button:not(
+    #gev-chat-back,
+    #gev-voice-back,
+    #gev-voice-preview-tab,
+    .ui-button--icon
+  ):is([aria-pressed='true'], [aria-selected='true']):is(
+    :focus,
+    :focus-visible
+  ) {
   outline: none !important;
   box-shadow: 0 0 0 1px currentColor;
 }

@@ -944,23 +944,9 @@ body.cockpit-mode #view-switcher button {
 .cockpit-card-actions {
   display: flex;
 }
-.cockpit-card-actions button {
-  display: grid;
-  height: 24px;
-  place-items: center;
-  padding: 0;
-  border: 1px solid color-mix(in srgb, var(--cockpit-accent) 30%, transparent);
-  border-radius: 5px;
-  background: rgba(0, 7, 12, 0.72);
-  color: color-mix(in srgb, var(--cockpit-accent) 82%, white);
-  cursor: pointer;
-}
-.cockpit-card-actions button:hover,
-.cockpit-card-actions button:focus-visible {
-  border-color: var(--cockpit-accent);
-  color: #fff;
-  outline: none;
-}
+/* A card's header buttons are the kit's small glyph button and its collapse
+   button (UiButton variant="icon", UiCollapseButton): one size on every
+   card. */
 .cockpit-context-header {
   gap: 5px 10px;
   padding: 0 5px 7px;
@@ -995,17 +981,6 @@ body.cockpit-mode #view-switcher button {
 }
 .cockpit-context-actions {
   gap: 4px;
-}
-.cockpit-context-actions button {
-  width: 28px;
-}
-.cockpit-context-actions button:disabled {
-  border-color: rgba(244, 251, 255, 0.1);
-  color: rgba(244, 251, 255, 0.2);
-  cursor: default;
-}
-.cockpit-context-actions .material-symbols-outlined {
-  font-size: 15px;
 }
 .cockpit-context-cohorts {
   display: grid;
@@ -1484,17 +1459,18 @@ html:not([lang='en']) .cockpit-signal-kicker {
 html:not([lang='en']) .cockpit-brief-actions > * {
   flex-shrink: 0;
 }
-.cockpit-brief-actions button {
-  width: 23px;
-}
-.cockpit-brief-actions .material-symbols-outlined {
-  font-size: 14px;
-}
+/* The cycle button is a word, not a glyph: it keeps its own width and type. */
 #cockpit-brief-auto {
   width: 50px;
+  height: var(--button-height-small);
+  padding: 0;
   color: rgba(244, 251, 255, 0.42);
   font: 700 6px/1 var(--font-mono);
   letter-spacing: 0.05em;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--button-radius-small);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
 }
 html:not([lang='en']) #cockpit-brief-auto {
   width: auto;
@@ -1508,8 +1484,7 @@ html:not([lang='en']) #cockpit-brief-auto {
   color: var(--selected-text);
 }
 #cockpit-signal-toggle {
-  width: 28px;
-  margin-left: 2px;
+  margin-inline-start: 2px;
 }
 #cockpit-brief-position {
   min-width: 25px;

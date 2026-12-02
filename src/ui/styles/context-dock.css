@@ -85,57 +85,7 @@ body.context-docked #global-context-panel .global-context-panel-inner {
   flex-direction: column;
 }
 
-/* The expand button sits beside the collapse button in the header. */
-.context-dock-btn {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  margin-inline-end: 6px;
-  padding: 0;
-  color: var(--text-secondary);
-  background: transparent;
-  border: 1px solid var(--glass-border);
-  border-radius: var(--btn-radius);
-  cursor: pointer;
-}
-
-.context-dock-btn .material-symbols-outlined {
-  font-size: 16px;
-}
-
-.context-dock-btn:hover,
-.context-dock-btn:focus-visible {
-  color: var(--accent);
-  border-color: var(--accent-dim);
-  background: var(--accent-dim);
-}
-
-.context-dock-btn[aria-pressed='true'] {
-  color: var(--selected-text);
-  border-color: var(--selected-border);
-  background: var(--selected-fill);
-}
-
-/* Context's header buttons are one size on one line: search, expand, the
-   edge switch and the ▶ that folds it. */
-#global-context-panel:not(.collapsed) .panel-header {
-  align-items: center;
-}
-
-#global-context-panel:not(.collapsed)
-  .panel-header
-  :is(.ui-panel-edge, .panel-collapse-btn) {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  margin-block: 0;
-  padding: 0;
-  border-radius: var(--btn-radius);
-  align-self: center;
-}
+/* Search and Expand are header buttons of the kit's (UiPanelHeader). */
 
 /* Phones keep their sheets; the dock is a desktop layout. */
 body.mobile-shell .context-dock-btn {
