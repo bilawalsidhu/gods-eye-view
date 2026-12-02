@@ -1,0 +1,77 @@
+import '../testSupport/registerDom.mjs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { dialogOpen, followOpenDialogs, OPEN_DIALOG } from './openDialogs.js';
+
+// A MutationObserver reports in a microtask.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const on = () => document.documentElement.classList.contains('dialog-open');
+const add = (markup) => {
+  const host = document.body.appendChild(document.createElement('div'));
+  host.innerHTML = markup;
+  return host.firstElementChild;
+};
+
+test('a dialog that opens, closes, comes or goes moves the one signal', async (t) => {
+  document.body.replaceChildren();
+  const stop = followOpenDialogs(document);
+  t.after(stop);
+  assert.equal(dialogOpen.value, false);
+  assert.equal(on(), false);
+
+  // A sheet with the dialog role, shown by dropping `hidden` (the keys
+  // dialog, data attribution, the welcome card).
+  const sheet = add('<aside role="dialog" hidden></aside>');
+  await settle();
+  assert.equal(dialogOpen.value, false, 'hidden is closed');
+  sheet.hidden = false;
+  await settle();
+  assert.equal(dialogOpen.value, true);
+  assert.equal(on(), true, 'the root class follows');
+  sheet.hidden = true;
+  await settle();
+  assert.equal(dialogOpen.value, false);
+  assert.equal(on(), false);
+
+  // A native dialog (UiDialog), open by its attribute.
+  const native = add('<dialog></dialog>');
+  await settle();
+  assert.equal(dialogOpen.value, false);
+  native.setAttribute('open', '');
+  await settle();
+  assert.equal(dialogOpen.value, true);
+  // Two open: closing one leaves the signal on.
+  sheet.hidden = false;
+  native.removeAttribute('open');
+  await settle();
+  assert.equal(dialogOpen.value, true);
+  // A dialog that leaves the page is closed.
+  sheet.parentElement.remove();
+  await settle();
+  assert.equal(dialogOpen.value, false);
+
+  // A dialog rendered open (a camera's enlarged view, a guide's callout).
+  const popup = add('<div><div role="dialog"></div></div>');
+  await settle();
+  assert.equal(dialogOpen.value, true);
+  popup.remove();
+  await settle();
+  assert.equal(dialogOpen.value, false);
+  assert.equal(document.querySelector(OPEN_DIALOG), null);
+});
+
+test('followers share the signal; it goes off when the last lets go', async () => {
+  document.body.replaceChildren();
+  add('<div role="dialog"></div>');
+  const first = followOpenDialogs(document);
+  const second = followOpenDialogs(document);
+  assert.equal(dialogOpen.value, true, 'read at once');
+  first();
+  first();
+  assert.equal(dialogOpen.value, true);
+  assert.equal(on(), true);
+  second();
+  assert.equal(dialogOpen.value, false);
+  assert.equal(on(), false);
+  document.body.replaceChildren();
+});

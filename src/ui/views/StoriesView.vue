@@ -16,9 +16,11 @@ import {
   cornerControls,
   creditPlacement,
   entryPlacement,
+  popPlacement,
 } from '../../stories/format.js';
 import { guardStoriesKeyboard } from '../../stories/keyboard.js';
 import UiButton from '../kit/UiButton.vue';
+import { dialogOpen, followOpenDialogs } from '../openDialogs.js';
 import { followSelectorRootClass } from '../rail/rootClass.js';
 
 // The screens, their styles and the story data load with Stories (see
@@ -47,12 +49,21 @@ const reduceMotion = () =>
 // mounts (cornerControls).
 // GEV's phone layout shows neither; the button then sits under this column.
 const COLUMN = 'corner-actions';
+// The HUD's top-right readout (the clock): the first-visit card keeps clear.
+const HUD_READOUT = '#intel-hud .hud-top-right';
 const entry = ref({ top: 14, right: 14 });
+const pop = ref({ top: 14, right: 14 });
 function placeEntry() {
   entry.value = entryPlacement(
     cornerControls(document).map((el) => el.getBoundingClientRect()),
     innerWidth,
     document.getElementById(COLUMN)?.getBoundingClientRect() ?? null,
+  );
+  pop.value = popPlacement(
+    entry.value,
+    rootEl.value?.querySelector('#hStories')?.getBoundingClientRect().width || 110,
+    document.querySelector(HUD_READOUT)?.getBoundingClientRect(),
+    innerWidth,
   );
 }
 let entryTries = 0;
@@ -75,6 +86,7 @@ function watchCorner() {
   for (const el of [
     ...cornerControls(document),
     document.getElementById(COLUMN),
+    document.querySelector(HUD_READOUT),
   ]) {
     if (el && cornerObserver && !observed.has(el)) {
       cornerObserver.observe(el);
@@ -137,6 +149,39 @@ function watchCredit() {
 // ── One onboarding popup in GEV ──
 const POP_KEY = 'gevStoriesPopSeen';
 const popOpen = ref(false);
+// The announcement gives way to any dialog (src/ui/openDialogs.js).
+// - Until a person has seen it, it waits: it does not open while a dialog is
+//   open (the welcome too) and appears once none is.
+// - Once seen, a dialog that opens closes it for the rest of this visit: it
+//   does not come back when the dialog closes. It is not marked read, so the
+//   next visit shows it again.
+const popShown = computed(() => popOpen.value && !dialogOpen.value);
+// Whether a person has seen it this visit: drawn, and not hidden by a
+// stylesheet (behind the welcome before it shows, the loading screen,
+// Cockpit).
+let popSeen = false;
+function notePopSeen() {
+  const el = rootEl.value?.querySelector('#hPop');
+  if (!el) return;
+  const style = getComputedStyle(el);
+  if (style.display !== 'none' && style.visibility !== 'hidden') popSeen = true;
+}
+watch(popShown, async (shown) => {
+  if (!shown) return;
+  await nextTick();
+  notePopSeen();
+});
+// Sync, so the card is still drawn: a card a stylesheet has since revealed
+// counts as seen too.
+watch(
+  dialogOpen,
+  (open) => {
+    if (!open) return;
+    notePopSeen();
+    if (popSeen) popOpen.value = false;
+  },
+  { flush: 'sync' },
+);
 function readPopSeen() {
   try {
     return localStorage.getItem(POP_KEY) === '1';
@@ -268,7 +313,9 @@ function onKey(e) {
 // (src/ui/rail/rootClass.js). The page owns the loading screen, so it is
 // followed wherever and whenever it comes and goes.
 let stopLoadingClass = null;
+let stopDialogs = null;
 onMounted(() => {
+  stopDialogs = followOpenDialogs(document);
   stopLoadingClass = followSelectorRootClass(
     document,
     'loading-screen-shown',
@@ -291,6 +338,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   stopLoadingClass?.();
+  stopDialogs?.();
   clearTimeout(entryTimer);
   clearTimeout(openedTimer);
   cancelAnimationFrame(creditFrame);
@@ -345,12 +393,12 @@ watch([mode, storyId], () => nextTick(watchCredit));
         <span>{{ t('Stories') }}</span>
       </UiButton>
       <div
-        v-if="popOpen"
+        v-if="popShown"
         id="hPop"
         class="h-pop gs-pop"
         role="region"
         aria-labelledby="hPopT"
-        :style="{ top: `${entry.top + 52}px`, right: `${Math.max(12, entry.right - 40)}px` }"
+        :style="{ top: `${pop.top}px`, right: `${pop.right}px` }"
       >
         <span class="k">{{ t('NEW') }}</span>
         <h2 id="hPopT">{{ t('GEV Stories') }}</h2>

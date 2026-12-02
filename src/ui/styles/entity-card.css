@@ -1336,6 +1336,15 @@
   cursor: pointer;
 }
 
+/* Touch: the rows sit one on the next, so each is the tap area's height
+   itself (tap-area.css). */
+@media (pointer: coarse) {
+  .nearby-lists .nearby-lists__layer li > button,
+  .view-context__block-rows li > button {
+    min-height: var(--tap-area);
+  }
+}
+
 .nearby-lists .nearby-lists__layer li > button:hover,
 .nearby-lists .nearby-lists__layer li > button:focus-visible,
 .view-context__block-rows li > button:hover,

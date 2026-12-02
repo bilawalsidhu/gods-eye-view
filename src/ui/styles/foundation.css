@@ -608,6 +608,25 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   color: #ffffff;
   text-decoration-color: rgba(255, 255, 255, 0.7);
 }
+/* Touch: a source's link answers a finger over 32px (tap-area.css) by its
+   own padding, which adds no height to its line and, with the margin, no
+   width: the list's text and line height stay as they are. The link sits
+   above the text of the lines around it, which would otherwise take the
+   taps on its padding. Where one source's link lies right over the next
+   one's, the two share the room between them: the sources sit 2px further
+   apart, so each still has 24px and neither lies over the other's words. */
+@media (pointer: coarse) {
+  .gev-credits-list {
+    gap: 9px;
+  }
+
+  .gev-credits-panel a {
+    position: relative;
+    z-index: 1;
+    margin-inline: -2px;
+    padding: calc((var(--tap-area) + 2px - 1.2em) / 2) 2px;
+  }
+}
 @media (max-width: 575px) {
   #gev-credits .gev-credits-suppliers {
     max-width: min(210px, calc(100vw - 196px));

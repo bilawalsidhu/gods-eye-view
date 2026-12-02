@@ -6,6 +6,7 @@ import {
   cornerControls,
   creditPlacement,
   entryPlacement,
+  popPlacement,
 } from '../stories/format.js';
 
 const css = readFileSync(
@@ -134,6 +135,28 @@ test('the corner controls are the readout and elements marked data-stories-corne
   marked.setAttribute('data-stories-corner', '');
   assert.deepEqual(cornerControls(root), [readout, marked]);
   assert.ok(other);
+});
+
+test('the first-visit card sits beside the Stories button, left of the HUD clock', () => {
+  const box = (left, top, width, height) => ({ left, top, width, height });
+  // GEV at 1600px: the button at 1337..1446, the clock from 1303 under it.
+  const entry = { top: 32, right: 154 };
+  // The clock reaches further left than the button: the card clears it.
+  assert.deepEqual(popPlacement(entry, 109, box(1303, 120, 261, 38), 1600), {
+    top: 32,
+    right: 309,
+  });
+  // No HUD (off, or not there yet): beside the button.
+  for (const readout of [null, undefined, box(0, 0, 0, 0)])
+    assert.deepEqual(popPlacement(entry, 109, readout, 1600), {
+      top: 32,
+      right: 275,
+    });
+  // A clock that starts right of the button's left edge changes nothing.
+  assert.deepEqual(popPlacement(entry, 109, box(1400, 120, 160, 38), 1600), {
+    top: 32,
+    right: 275,
+  });
 });
 
 test('the Stories button sits left of whatever is in the top-right corner', () => {
