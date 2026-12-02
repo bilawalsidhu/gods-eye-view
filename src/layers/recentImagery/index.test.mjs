@@ -1038,6 +1038,26 @@ test('at enable a remembered box off-screen gives way to the view; a box chosen 
   shared.layer.enable(shared.viewer, { visibilityOrigin: 'share-restore' });
   assert.ok(near(shared.snap().box.west, -97.8), 'the link box stays');
 
+  // A share link that turns the layer on without a box moves a remembered
+  // off-screen box to the view, and writes nothing as the recipient's choice.
+  const boxless = fixture();
+  boxless.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  boxless.viewer.camera.computeViewRectangle = kyiv;
+  boxless.layer.enable(boxless.viewer, { visibilityOrigin: 'share-restore' });
+  assert.ok(near(boxless.snap().box.west, 30.4), 'the view is the box');
+  assert.deepEqual(boxless.dataManager.adopted, [], 'nothing published');
+
+  // The same switch-on by a person publishes each key once.
+  const person = fixture();
+  person.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  person.viewer.camera.computeViewRectangle = kyiv;
+  person.layer.enable(person.viewer, { visibilityOrigin: 'user' });
+  assert.deepEqual(
+    person.dataManager.adopted.flatMap(([, params]) => Object.keys(params)),
+    ['west', 'south', 'east', 'north', 'a', 'b'],
+    'one write per key',
+  );
+
   // The live hash restores the box while the layer stays off: the next enable follows the view.
   const reloaded = fixture();
   reloaded.layer.setParams(LINK_BOX, { origin: 'share-restore' });

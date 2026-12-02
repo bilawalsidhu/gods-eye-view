@@ -104,6 +104,9 @@ export function createRecentImageryLayer({
   let _enabled = false;
   let _destroyed = false;
   let _applyingParams = false;
+  // True while a share restore moves the box: nothing is published as the
+  // recipient's own choice.
+  let _passiveFollow = false;
 
   let _box = null;
   /** Who set the box since the last disable: `user`, or a `setParams` origin; null for an older box. */
@@ -379,7 +382,12 @@ export function createRecentImageryLayer({
    * intent would supersede the one being applied.
    */
   function publish(keys) {
-    if (_applyingParams || _destroyed || !_dataManager?.adoptLayerParams)
+    if (
+      _applyingParams ||
+      _passiveFollow ||
+      _destroyed ||
+      !_dataManager?.adoptLayerParams
+    )
       return;
     const params = layer.getParams();
     const picked = {};
@@ -812,7 +820,8 @@ export function createRecentImageryLayer({
    * was chosen for this enable (`boxChosenFor`): the pins drop and USE VIEW
    * runs. A view refused for its size or latitude leaves no box, published as
    * cleared. Without ground in view the box stays. Runs before the layer counts
-   * as enabled, so the new box searches once.
+   * as enabled, so the new box searches once. A share restore moves the box
+   * without publishing it.
    * @param {string | null} visibilityOrigin
    */
   function followViewIfAway(visibilityOrigin) {
@@ -824,8 +833,14 @@ export function createRecentImageryLayer({
     _assigned.a = null;
     _assigned.b = null;
     _box = null;
-    layer.useCurrentView();
-    publish([...BOX_EDGES, 'a', 'b']);
+    _passiveFollow = visibilityOrigin === 'share-restore';
+    try {
+      layer.useCurrentView();
+      // An accepted view has already published its edges.
+      publish(_box ? ['a', 'b'] : [...BOX_EDGES, 'a', 'b']);
+    } finally {
+      _passiveFollow = false;
+    }
   }
 
   function guidance() {
