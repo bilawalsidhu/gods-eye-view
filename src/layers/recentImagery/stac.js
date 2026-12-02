@@ -3,6 +3,8 @@ import { PRODUCTS, nonCrossingBoxes } from './model.js';
 const PAGE_SIZE = 100;
 // A busy 200 km box lists about 290 Sentinel-2 scenes in 30 days.
 const DEFAULT_MAX_ITEMS = 400;
+/** Pages read per search at most, so a server that always links a next page ends. */
+const MAX_PAGES = 10;
 
 const finiteOrNull = (value) => {
   if (value === null || value === undefined || value === '') return null;
@@ -100,7 +102,8 @@ async function postJson(url, body, { fetchImpl, signal }) {
 
 /**
  * Items of one product over a box and time window from a STAC API, newest
- * first. A dateline box is searched as its two halves. Stops at `maxItems`.
+ * first. A dateline box is searched as its two halves. Stops at `maxItems`
+ * or after 10 pages.
  * @param {{ product: string, box: object, startIso: string, endIso: string, fetchImpl?: Function, signal?: AbortSignal, maxItems?: number }} query
  * @returns {Promise<{ granules: object[], truncated: boolean }>}
  */
@@ -119,8 +122,13 @@ export async function searchStac({
     throw new TypeError('A fetch implementation is required');
   const granules = [];
   let truncated = false;
+  let pages = 0;
   const halves = nonCrossingBoxes(box);
   for (const [index, half] of halves.entries()) {
+    if (pages >= MAX_PAGES) {
+      truncated = true;
+      break;
+    }
     let url = spec.endpoint;
     let body = {
       collections: [spec.collection],
@@ -133,6 +141,7 @@ export async function searchStac({
     for (;;) {
       signal?.throwIfAborted();
       const page = await postJson(url, body, { fetchImpl, signal });
+      pages += 1;
       for (const feature of Array.isArray(page.features) ? page.features : []) {
         const granule = parseStacItem(feature, product);
         if (granule) granules.push(granule);
@@ -141,7 +150,7 @@ export async function searchStac({
         (link) => link?.rel === 'next',
       );
       if (!next) break;
-      if (granules.length >= maxItems) {
+      if (granules.length >= maxItems || pages >= MAX_PAGES) {
         truncated = true;
         break;
       }

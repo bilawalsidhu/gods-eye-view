@@ -257,3 +257,25 @@ test('a search asks only for the fields a granule reads, on every page', async (
     );
   }
 });
+
+test('paging stops after 10 pages and reports truncation', async () => {
+  let calls = 0;
+  // A server that always has a next page and never fills the cap.
+  const fetchImpl = async () => {
+    calls += 1;
+    return json({
+      features: [item(`S2_${calls}`)],
+      links: [{ rel: 'next', body: { next: `p${calls}` }, merge: true }],
+    });
+  };
+  const result = await searchStac({
+    product: 'S2',
+    box: QATAR,
+    startIso: 'a',
+    endIso: 'b',
+    fetchImpl,
+  });
+  assert.equal(calls, 10);
+  assert.equal(result.granules.length, 10);
+  assert.equal(result.truncated, true);
+});
