@@ -17,19 +17,24 @@ function epsgOf(properties) {
   return match ? Number(match[1]) : null;
 }
 
-/** Outer ring of the first polygon, as `[lon, lat]` pairs; null when unusable. */
-function footprintOf(geometry) {
-  const ring =
-    geometry?.type === 'Polygon'
-      ? geometry.coordinates?.[0]
-      : geometry?.type === 'MultiPolygon'
-        ? geometry.coordinates?.[0]?.[0]
-        : null;
+/** An outer ring as `[lon, lat]` pairs; null when unusable. */
+function ringOf(ring) {
   if (!Array.isArray(ring)) return null;
   const points = ring
     .map((p) => [finiteOrNull(p?.[0]), finiteOrNull(p?.[1])])
     .filter(([lon, lat]) => lon !== null && lat !== null);
   return points.length >= 3 ? points : null;
+}
+
+/** Every outer ring of a Polygon or MultiPolygon, as `[lon, lat]` pairs. */
+function footprintsOf(geometry) {
+  const rings =
+    geometry?.type === 'Polygon'
+      ? [geometry.coordinates?.[0]]
+      : geometry?.type === 'MultiPolygon' && Array.isArray(geometry.coordinates)
+        ? geometry.coordinates.map((polygon) => polygon?.[0])
+        : [];
+  return rings.map(ringOf).filter(Boolean);
 }
 
 /**
@@ -44,7 +49,8 @@ export function parseStacItem(item, product) {
   const time = properties?.datetime;
   const timeStart =
     typeof time === 'string' && Number.isFinite(Date.parse(time)) ? time : null;
-  const footprint = footprintOf(item?.geometry);
+  const footprints = footprintsOf(item?.geometry);
+  const footprint = footprints[0];
   const epsg = epsgOf(properties);
   if (!timeStart || !footprint || epsg === null || !item?.id) return null;
   const assets = {};
@@ -63,6 +69,7 @@ export function parseStacItem(item, product) {
     timeEnd: timeStart,
     cloud: finiteOrNull(properties['eo:cloud_cover']),
     footprint,
+    footprints,
     bbox,
     epsg,
     assets,
@@ -111,7 +118,8 @@ export async function searchStac({
     throw new TypeError('A fetch implementation is required');
   const granules = [];
   let truncated = false;
-  for (const half of nonCrossingBoxes(box)) {
+  const halves = nonCrossingBoxes(box);
+  for (const [index, half] of halves.entries()) {
     let url = spec.endpoint;
     let body = {
       collections: [spec.collection],
@@ -139,7 +147,7 @@ export async function searchStac({
       body = next.merge ? { ...body, ...next.body } : (next.body ?? body);
     }
     if (granules.length >= maxItems) {
-      truncated ||= granules.length > maxItems;
+      truncated ||= granules.length > maxItems || index < halves.length - 1;
       granules.length = maxItems;
       break;
     }

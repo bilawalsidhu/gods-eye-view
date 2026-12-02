@@ -169,3 +169,47 @@ test('a failed or unparsable answer throws, and the signal reaches fetch', async
     );
   assert.equal(seen, controller.signal);
 });
+
+test('a first half that fills the cap reports truncation without searching the second', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return json({
+      features: Array.from({ length: 100 }, (_, i) => item(`S2_${i}`)),
+      links: [],
+    });
+  };
+  const result = await searchStac({
+    product: 'S2',
+    box: { west: 179.5, south: 10, east: -179.5, north: 11 },
+    startIso: 'a',
+    endIso: 'b',
+    fetchImpl,
+    maxItems: 100,
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.granules.length, 100);
+  assert.equal(result.truncated, true);
+});
+
+test('every part of an antimeridian MultiPolygon is a footprint', () => {
+  const raw = item();
+  const east = [
+    [179, 10],
+    [180, 10],
+    [180, 11],
+    [179, 11],
+    [179, 10],
+  ];
+  const west = [
+    [-180, 10],
+    [-179, 10],
+    [-179, 11],
+    [-180, 11],
+    [-180, 10],
+  ];
+  raw.geometry = { type: 'MultiPolygon', coordinates: [[east], [west]] };
+  const granule = parseStacItem(raw, 'S2');
+  assert.deepEqual(granule.footprints, [east, west]);
+  assert.deepEqual(granule.footprint, east);
+});
