@@ -4164,6 +4164,8 @@
   "{layer} are easiest to see from the globe view": "Слой {layer} лучше всего виден в режиме глобуса",
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "Объекты слоя {layer} разбросаны по большой территории, поэтому вблизи видны лишь некоторые из них. Уменьшите масштаб или нажмите кнопку глобуса.",
   "{layer} is on. Want to fine-tune what it shows?": "Слой {layer} включён. Хотите настроить, что он показывает?",
+  "Press {action} to look for images of the area in view": "Нажмите {action}, чтобы искать снимки видимой области",
+  "Pick a day to show it on the map": "Выберите день, чтобы показать его на карте",
   "Show settings": "Показать настройки",
   "Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)": "Выберите стиль: Обычный, CRT, NVG, FLIR, Аниме или Нуар (клавиши 1–6)",
   "Under Map source, pick the map underneath: Google 3D, Bing, Esri or OpenStreetMap": "В разделе «Источник карты» выберите базовую карту: Google 3D, Bing, Esri или OpenStreetMap",

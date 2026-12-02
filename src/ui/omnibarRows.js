@@ -959,8 +959,9 @@ const commandRow = (command, line = '') => ({
   hint: t('Command'),
 });
 /**
- * A guided walk. `loose`: found by forgiving a typo; `titled`: the line is
- * written as a title. Either way it is offered, never run on Enter.
+ * A guided walk; `guide.title` is its topic, for the walk's title.
+ * `loose`: found by forgiving a typo; `titled`: the line is written as a
+ * title. Either way it is offered, never run on Enter.
  */
 const guideRow = (key, guide, label, icon = 'east', flags = {}) => ({
   key: `guide:${key}`,
@@ -1225,7 +1226,7 @@ export function createOmnibar({
         return [
           guideRow(
             `settings:${layer.id}`,
-            { settings: layer },
+            { settings: layer, title: layer.shown },
             t('Show me {thing} settings', { thing: layer.shown }),
             'tune',
             { loose: !matchLayers(term).length, titled },
@@ -1265,7 +1266,7 @@ export function createOmnibar({
         guides.push(
           guideRow(
             `feature:${topic}`,
-            { feature: topic },
+            { feature: topic, title: t(GUIDE_LABELS[topic]) },
             t('Show me how: {thing}', { thing: t(GUIDE_LABELS[topic]) }),
             'east',
             { titled },
@@ -1283,7 +1284,7 @@ export function createOmnibar({
         const layerGuides = [
           guideRow(
             `layer:${layer.id}`,
-            { layer },
+            { layer, title: layer.shown },
             t('Show me how: {thing}', { thing: layer.shown }),
             'east',
             { loose: !matchLayers(subject).length, titled },
@@ -1300,21 +1301,20 @@ export function createOmnibar({
         )
           guides.unshift(...layerGuides);
         else guides.push(...layerGuides);
-      } else if (command && !topic)
+      } else if (command && !topic) {
+        const feature = featureGuideFor(command.id);
+        const thing = t(GUIDE_LABELS[feature] || command.label);
         guides.push(
           guideRow(
             `feature:${command.id}`,
-            { feature: featureGuideFor(command.id) },
-            t('Show me how: {thing}', {
-              thing: t(
-                GUIDE_LABELS[featureGuideFor(command.id)] || command.label,
-              ),
-            }),
+            { feature, title: thing },
+            t('Show me how: {thing}', { thing }),
             'east',
             { titled, loose: commandLoose },
           ),
           commandRow(command, line),
         );
+      }
       return [...guides, ask];
     }
 

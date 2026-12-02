@@ -3873,6 +3873,8 @@
   "{layer} are easiest to see from the globe view": "在全球視圖中最容易看到{layer}",
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "{layer}分佈範圍很廣，當前視角太近，只能看到少量內容。請縮小視圖或切換到全球視圖。",
   "{layer} is on. Want to fine-tune what it shows?": "{layer}已啟用。要進一步調整顯示內容嗎？",
+  "Press {action} to look for images of the area in view": "點擊{action}，查找當前視野範圍內的影像",
+  "Pick a day to show it on the map": "選擇一天，在地圖上顯示",
   "Show settings": "顯示設置",
   "Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)": "選擇一種樣式：常規、CRT、NVG、FLIR、動漫或黑色電影（按鍵 1–6）",
   "Under Map source, pick the map underneath: Google 3D, Bing, Esri or OpenStreetMap": "在地圖源中選擇底圖：Google 3D、Bing、Esri 或 OpenStreetMap",

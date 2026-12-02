@@ -531,6 +531,23 @@ for (const [text, feature] of GUIDE_PHRASES)
     assert.equal(rows[defaultIndex].guide.feature, feature, text);
   });
 
+test("a walk's title names its topic, never just Guide", () => {
+  const omnibar = createOmnibar({ layers: IMAGERY_LAYERS });
+  for (const [text, title] of [
+    ['how do I see recent imagery', 'Recent Imagery'],
+    ['flights settings', 'Live Flights'],
+    ['how do i tilt the map', 'Tilt / 3D view'],
+    ['how to share this view', 'Sharing this view'],
+  ]) {
+    const { rows, defaultIndex } = omnibar.rows(text);
+    assert.equal(rows[defaultIndex].guide.title, title, text);
+  }
+  for (const [text] of GUIDE_PHRASES)
+    for (const row of omnibar.rows(text).rows)
+      if (row.kind === 'guide')
+        assert.ok(row.guide.title && row.guide.title !== 'Guide', text);
+});
+
 test('a layer named in full leads a feature topic its words also hold', () => {
   const all = createOmnibar({
     layers: [

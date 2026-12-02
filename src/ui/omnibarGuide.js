@@ -252,16 +252,57 @@ export function layerGuide(
         !VIEW_ALTITUDE[layer.id] || readAltitude() >= VIEW_ALTITUDE[layer.id],
       done: () => readAltitude() >= VIEW_ALTITUDE[layer.id],
     },
+    // The end: Recent Imagery's controls are its list in Context; other
+    // layers offer the settings that shape them.
+    ...(layer.id === 'recent-imagery'
+      ? imageryListSteps()
+      : [
+          {
+            text: () =>
+              t('{layer} is on. Want to fine-tune what it shows?', {
+                layer: layer.shown,
+              }),
+            offer: {
+              label: () => t('Show settings'),
+              steps: () => layerSettingsGuide(layer),
+            },
+          },
+        ]),
+  ];
+}
+
+const selected = (element) => element?.getAttribute('aria-selected') === 'true';
+
+/** Context's Imagery list: its tab, USE VIEW, then a day. */
+function imageryListSteps() {
+  const listsTab = () => $('#context-tab-lists');
+  // The Imagery tab is there only beside another list.
+  const imageryTab = () => $('#context-list-tab-recent-imagery');
+  const useView = () =>
+    $('#recent-imagery-panel-body [data-action-id="use-view"]');
+  const days = () => $('#recent-imagery-panel-body .ri-strip');
+  return [
+    ...openPanelSteps(RIGHT_RAIL, 'global-context-panel', t('Context')),
     {
-      // The end: offer the settings that shape this layer.
+      targets: () => [selected(listsTab()) ? imageryTab() : listsTab()],
+      text: () => t('Open {panel}', { panel: t('Imagery') }),
+      skip: () => !listsTab(),
+      done: () =>
+        selected(listsTab()) && (!imageryTab() || selected(imageryTab())),
+    },
+    {
+      prepare: () => useView()?.scrollIntoView?.({ block: 'center' }),
+      targets: () => [useView()],
       text: () =>
-        t('{layer} is on. Want to fine-tune what it shows?', {
-          layer: layer.shown,
+        t('Press {action} to look for images of the area in view', {
+          action: t('USE VIEW'),
         }),
-      offer: {
-        label: () => t('Show settings'),
-        steps: () => layerSettingsGuide(layer),
-      },
+      skip: () => !useView(),
+    },
+    {
+      targets: () => [days()],
+      text: () => t('Pick a day to show it on the map'),
+      skip: () => !days(),
     },
   ];
 }

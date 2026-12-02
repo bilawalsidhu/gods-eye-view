@@ -10,10 +10,12 @@ import CctvPreview from './views/panels/CctvPreview.vue';
 import { useCctvStore } from './stores/cctv.js';
 import {
   FEATURE_GUIDES,
+  layerGuide,
   layerSettingsGuide,
   startGuide,
 } from './omnibarGuide.js';
 import { CAMERA_SETTINGS_EVENT } from './contextEvents.js';
+import { assertSameNode } from '../testSupport/domAssert.mjs';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const $ = (selector) => document.querySelector(selector);
@@ -286,4 +288,61 @@ test('the properties topic walks to the Visual panel’s label settings without 
   assert.ok(targetsOf(steps).includes(labels), 'the label settings');
   assert.match(textsOf(steps), /Density/);
   assert.doesNotMatch(textsOf(steps), /Properties holds/);
+});
+
+/** Context with its Lists tab, the Imagery sub-tab and the imagery list. */
+function contextWithImagery() {
+  document.body.replaceChildren();
+  const add = (tag, id, parent = document.body) => {
+    const element = parent.appendChild(document.createElement(tag));
+    if (id) element.id = id;
+    return element;
+  };
+  const rail = add('nav');
+  rail.className = 'ui-rail ui-rail--right';
+  const contextButton = add('button', null, rail);
+  contextButton.className = 'ui-rail__item';
+  contextButton.dataset.railItem = 'global-context-panel';
+  const listsTab = add('button', 'context-tab-lists');
+  const imageryTab = add('button', 'context-list-tab-recent-imagery');
+  const body = add('div', 'recent-imagery-panel-body');
+  const useView = add('button', null, body);
+  useView.dataset.actionId = 'use-view';
+  const days = add('div', null, body);
+  days.className = 'ri-strip';
+  return { contextButton, listsTab, imageryTab, useView, days };
+}
+
+test('the Recent Imagery walk ends on its list in Context: Imagery, USE VIEW, a day', () => {
+  const { contextButton, listsTab, imageryTab, useView, days } =
+    contextWithImagery();
+  const steps = layerGuide(
+    { id: 'recent-imagery', shown: 'Recent Imagery' },
+    () => true,
+    { readAltitude: () => 0 },
+  );
+  const tail = steps.slice(-4);
+  assertSameNode(tail[0].targets()[0], contextButton);
+  // The Lists tab first, then the Imagery tab beside the other lists.
+  assertSameNode(tail[1].targets()[0], listsTab);
+  assert.equal(tail[1].done(), false);
+  listsTab.setAttribute('aria-selected', 'true');
+  assertSameNode(tail[1].targets()[0], imageryTab);
+  imageryTab.setAttribute('aria-selected', 'true');
+  assert.equal(tail[1].done(), true);
+  assertSameNode(tail[2].targets()[0], useView);
+  assert.match(tail[2].text(), /USE VIEW/);
+  assertSameNode(tail[3].targets()[0], days);
+  // No "fine-tune" offer: its settings are the list itself.
+  assert.ok(steps.every((step) => !step.offer));
+  // With one list on there is no Imagery tab: the Lists tab is enough.
+  imageryTab.remove();
+  assert.equal(tail[1].done(), true);
+  // Other layers still end on the settings offer.
+  const flights = layerGuide(
+    { id: 'flights', shown: 'Live Flights' },
+    () => true,
+    { readAltitude: () => 1e9 },
+  );
+  assert.ok(flights.at(-1).offer);
 });

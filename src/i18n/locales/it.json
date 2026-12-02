@@ -4067,6 +4067,8 @@
   "{layer} are easiest to see from the globe view": "La vista del globo è ideale per vedere {layer}",
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "Gli elementi di {layer} sono sparsi su un’area ampia e da vicino se ne vedono pochi. Riduci lo zoom o premi il pulsante del globo.",
   "{layer} is on. Want to fine-tune what it shows?": "{layer} è attivo. Vuoi regolare ciò che mostra?",
+  "Press {action} to look for images of the area in view": "Premi {action} per cercare immagini dell'area visibile",
+  "Pick a day to show it on the map": "Scegli un giorno per mostrarlo sulla mappa",
   "Show settings": "Mostra impostazioni",
   "Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)": "Scegli uno stile: Normale, CRT, NVG, FLIR, Anime o Noir (tasti 1–6)",
   "Under Map source, pick the map underneath: Google 3D, Bing, Esri or OpenStreetMap": "In Fonte mappa, scegli la mappa di base: Google 3D, Bing, Esri o OpenStreetMap",
