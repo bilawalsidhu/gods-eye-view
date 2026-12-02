@@ -11,6 +11,8 @@ import {
 import { clone, copyInto } from '../geo/vector.js';
 import { greatCircleMeters, initialBearingDeg } from '../geoDistance.js';
 import {
+  AIRCRAFT_FIX_SPACING_MS,
+  AIRCRAFT_FIXES_LIMIT,
   mergeTimelineRuns,
   readTimelineFixes,
   TIMELINE_UNSEEN_MS,
@@ -106,7 +108,8 @@ export function recordsGeoid(records) {
  * layer places it on its own track at any time they span; null when the
  * record carries none. Each fix is drawn at the record's render height,
  * moved by the fix's own barometric change from the record's, and heads
- * where its track goes next (the last, where it came from). Entries are
+ * along its reported track (`courseDeg`), or without one where its track goes
+ * next (the last, where it came from). Entries are
  * marked `timeline`.
  * @param {object[]|undefined} history The contact's history entries.
  * @param {object} observation The record, with `fixes` and `baroAltitudeM`.
@@ -152,9 +155,10 @@ export function mergeAircraftTimelineFixes(
       time: julianFromEpochMs(fix.atMs),
       epochMs: fix.atMs,
       position: fromDegrees(fix.lon, fix.lat, heightM),
-      velocity,
-      // No reported track per fix: the course is read from the fixes.
-      track: course ?? undefined,
+      velocity: fix.speedMps ?? velocity,
+      // Its reported track, which the curve between two fixes leaves and
+      // reaches them on; without one, the course is read from the fixes.
+      track: fix.courseDeg ?? course ?? undefined,
       inventedHeight: invented,
       timeline: true,
     };
@@ -171,13 +175,15 @@ export function mergeAircraftTimelineFixes(
     entries,
     (entry) => entry.epochMs,
     centreMs,
+    AIRCRAFT_FIXES_LIMIT,
+    AIRCRAFT_FIX_SPACING_MS,
   );
 }
 
 /**
  * The index of the first history entry at or after `renderTime` (the last
  * entry when none is), by halving: a contact following the clock keeps up to
- * TIMELINE_FIXES_LIMIT entries, and it is placed on every fleet tick. The
+ * AIRCRAFT_FIXES_LIMIT entries, and it is placed on every fleet tick. The
  * bracketing pair is the entry before it and it.
  * @param {Array<{time: {dayNumber: number, secondsOfDay: number}}>} history
  *   In time order (Julian dates, geo/julian).
