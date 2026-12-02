@@ -2310,3 +2310,24 @@ test('turning the S2 chip on over a box wider than 200 km does not search again'
   f.layer.setSources({ s2: true });
   assert.equal(f.catalog.searches.length, 1);
 });
+
+test('an automatic S2 day whose preview fails hands over to the next drapable day and stays listed', async () => {
+  const E20 = 'S2:2026-09-20';
+  const f = fixture();
+  await f.ready([
+    candidate('VIIRS', '2026-09-21'),
+    candidate('S2', '2026-09-20', 3),
+    candidate('S30', '2026-09-18', 12),
+  ]);
+  assert.equal(f.snap().preview.key, E20, 'START HERE previews the S2 day');
+  assert.deepEqual(f.drapes(), { a: `${E20}|none`, b: null });
+  f.thumbnails.probe(S18, 'present');
+  f.thumbnails.probe(E20, 'error');
+  assert.equal(f.snap().auto.key, S18);
+  assert.equal(f.snap().preview.key, S18);
+  assert.deepEqual(f.drapes(), { a: `${S18}|none`, b: null });
+  assert.ok(
+    f.snap().candidates.some((c) => c.key === E20),
+    'a failed preview is not an empty day',
+  );
+});

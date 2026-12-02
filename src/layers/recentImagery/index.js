@@ -193,6 +193,14 @@ export function createRecentImageryLayer({
   });
   const drapable = (candidate) =>
     sourceOn(candidate) && availability(candidate) === 'present';
+  /**
+   * A Sentinel-2 day whose preview failed: START HERE passes it over, as a
+   * worker that cannot draw the preview may not draw its tiles either. It
+   * stays listed and can still be picked.
+   */
+  const previewFailed = (candidate) =>
+    Boolean(PRODUCTS[candidate?.product]?.cog) &&
+    thumbnails.get(candidate.key)?.status === 'error';
 
   const sourcedCandidates = () => _candidates.filter(sourceOn);
   /** Source-on candidates, minus confirmed-empty days unless asked for. */
@@ -270,7 +278,12 @@ export function createRecentImageryLayer({
   }
 
   const rank = (list) =>
-    rankLatest(list.map(withAvailability), { truncated: _truncated });
+    rankLatest(
+      list
+        .filter((candidate) => !previewFailed(candidate))
+        .map(withAvailability),
+      { truncated: _truncated },
+    );
 
   /**
    * Focus the START HERE day and preview it when the mode's slot is empty.
@@ -308,7 +321,8 @@ export function createRecentImageryLayer({
   /**
    * A day whose probe came back empty leaves the map: JPEG products have no
    * alpha and would drape black "no data" tiles. A pinned day is unpinned and
-   * an empty automatic preview is re-ranked.
+   * an empty automatic preview is re-ranked, as is an automatic Sentinel-2
+   * preview whose preview image failed (previewFailed).
    */
   function pruneEmpty() {
     let changed = false;
@@ -320,8 +334,13 @@ export function createRecentImageryLayer({
       }
     }
     const preview = candidateFor(_previewKey);
-    if (preview && availability(preview) === 'empty') {
-      const wasAuto = _auto?.key === preview.key;
+    const wasAutoPreview = Boolean(preview) && _auto?.key === preview.key;
+    if (
+      preview &&
+      (availability(preview) === 'empty' ||
+        (wasAutoPreview && previewFailed(preview)))
+    ) {
+      const wasAuto = wasAutoPreview;
       _previewKey = null;
       _auto = null;
       changed = true;
