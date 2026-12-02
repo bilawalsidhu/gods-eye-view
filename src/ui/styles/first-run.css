@@ -22,10 +22,9 @@
   overflow: hidden;
   color: var(--text-primary);
   /* The same frosted glass as the side panels, so the card reads as part of
-     the shell rather than a separate dialog. */
+     the shell rather than a separate dialog. The border, header and footer
+     are the shared dialog frame's (dialog.css). */
   background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--panel-radius);
   box-shadow:
     0 8px 32px rgba(0, 0, 0, 0.5),
     0 0 0 1px rgba(255, 255, 255, 0.03) inset,
@@ -87,34 +86,18 @@
   pointer-events: none;
 }
 
-.first-run-header,
+/* The footer's own words; the row itself is the shared footer (dialog.css). */
 .first-run-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
   color: rgba(171, 210, 220, 0.6);
   font-family: var(--font-mono);
   font-size: 0.75rem;
-  letter-spacing: 0.08rem;
+  letter-spacing: 0.055rem;
   text-transform: uppercase;
-}
-
-.first-run-kicker {
-  color: rgba(48, 194, 224, 0.86);
-}
-
-#first-run-launcher h2 {
-  margin-top: 0.6rem;
-  font-family: var(--font-mono);
-  font-size: clamp(1.25rem, 2.4vw, 1.75rem);
-  font-weight: 500;
-  letter-spacing: -0.045rem;
 }
 
 #first-run-description {
   max-width: 29rem;
-  margin-top: 0.3rem;
+  margin-top: 0.65rem;
   color: rgba(215, 231, 235, 0.66);
   font-size: 0.78rem;
   line-height: 1.5;
@@ -419,8 +402,7 @@ a.first-run-link-card:focus-visible {
 
 /* aria-disabled, not :disabled — the JS keeps the buttons focusable while a
    mission runs so the keyboard is never dumped out of the launcher mid-flight. */
-.first-run-missions button[aria-disabled='true'],
-.first-run-enter[aria-disabled='true'] {
+.first-run-missions button[aria-disabled='true'] {
   cursor: wait;
   opacity: 0.48;
   pointer-events: none;
@@ -513,38 +495,9 @@ a.first-run-link-card:focus-visible {
   cursor: default;
 }
 
-/* ── The main action ── */
-.first-run-enter {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.62rem 1rem;
-  color: #031018;
-  font-family: var(--font-mono);
-  font-size: 0.66rem;
-  font-weight: 600;
-  letter-spacing: 0.12rem;
-  text-transform: none;
-  background: #30c2e0;
-  border: 1px solid #30c2e0;
-  border-radius: 0.4rem;
-  box-shadow: 0 0 1.4rem rgba(48, 194, 224, 0.25);
-  cursor: pointer;
-  transition:
-    background var(--transition-fast),
-    box-shadow var(--transition-fast);
-}
-
+/* ── The main action: the shared dialog action (dialog.css) ── */
 .first-run-enter .material-symbols-outlined {
   font-size: 1rem;
-}
-
-.first-run-enter:hover,
-.first-run-enter:focus-visible {
-  background: #6bcde0;
-  box-shadow: 0 0 1.8rem rgba(48, 194, 224, 0.45);
-  outline: 2px solid rgba(48, 194, 224, 0.5);
-  outline-offset: 2px;
 }
 
 /* ── Compact rows: everything below the mode choice stays short, so the card
@@ -681,13 +634,7 @@ a.first-run-link-card:focus-visible {
   font-size: 1.1rem;
 }
 
-#first-run-launcher h2 {
-  margin-top: 0.35rem;
-  font-size: clamp(1.15rem, 2vw, 1.5rem);
-}
-
 #first-run-description {
-  margin-top: 0.2rem;
   max-width: 40rem;
 }
 
@@ -1083,18 +1030,6 @@ a.first-run-link-card:focus-visible {
   }
 }
 
-/* Selection reads in orange: the chosen mode and the chosen start. */
-.first-run-mode[data-first-run-mode='god'],
-.first-run-missions button[aria-pressed='true'] {
-  border-color: rgba(255, 159, 67, 0.85);
-  box-shadow: inset 0 0 0 1px rgba(255, 159, 67, 0.3);
-}
-
-.first-run-mode[data-first-run-mode='god'] .first-run-radio {
-  border-color: #ff9f43;
-  background: #ff9f43;
-}
-
 /* A mini timeline under the globe: the playhead sweeps the track and the
    played part lights up behind it. Paused partway while not selected. */
 .first-run-time-track,
@@ -1174,14 +1109,6 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
   border-color: #36dcff;
 }
 
-.first-run-enter:hover,
-.first-run-enter:focus-visible {
-  background: #36dcff;
-  border-color: #36dcff;
-  box-shadow: 0 0 1.4rem rgba(54, 220, 255, 0.35);
-  outline-color: rgba(54, 220, 255, 0.5);
-}
-
 #first-run-launcher [data-callout]:hover::before,
 #first-run-launcher [data-callout]:focus-visible::before {
   background: rgba(54, 220, 255, 0.85);
@@ -1192,36 +1119,22 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
   border-color: rgba(54, 220, 255, 0.55);
 }
 
-/* A selected chip keeps its orange border on hover. */
+/* A selected chip keeps its selected border on hover. */
 .first-run-missions button[aria-pressed='true']:hover,
 .first-run-missions button[aria-pressed='true']:focus-visible {
-  border-color: rgba(255, 159, 67, 0.85);
+  border-color: rgba(48, 194, 224, 0.75);
 }
 
 /* ── Steps ── */
-.first-run-header {
-  position: relative;
-}
-
+/* The dots sit in the header row, between the title and the close button
+   (UiDialogHeader's `extra` slot), so a long title wraps beside them. */
 .first-run-dots {
-  position: absolute;
-  left: 50%;
   display: flex;
+  flex: none;
   gap: 0.4rem;
   margin: 0;
   padding: 0;
   list-style: none;
-  transform: translateX(-50%);
-}
-
-/* The dots sit centred over the row, outside its flow, so the kicker and
-   Skip each keep to their own half: a long locale wraps instead of running
-   under the dots. (At 620px and below the dots join the flow.) */
-@media (min-width: 621px) {
-  .first-run-kicker,
-  .first-run-dismiss {
-    max-width: calc(50% - 2.4rem);
-  }
 }
 
 .first-run-dots li {
@@ -1519,62 +1432,6 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
   line-clamp: 2;
 }
 
-.first-run-footer .first-run-enter {
-  padding: 0.5rem 0.9rem;
-}
-
-.first-run-footer {
-  margin-top: 0.55rem;
-  padding-top: 0.55rem;
-  border-top: 1px solid rgba(100, 200, 220, 0.14);
-  font-size: 0.75rem;
-  letter-spacing: 0.055rem;
-}
-
-.first-run-dismiss {
-  position: relative;
-  padding: 0;
-  padding-inline-start: 0.75rem;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-  cursor: pointer;
-}
-
-/* A 44px touch target drawn outside the layout, so the header row keeps the
-   height of its one line of text; a 44px button box would nearly treble it. */
-.first-run-dismiss::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  right: 0;
-  left: 0;
-  height: 44px;
-  transform: translateY(-50%);
-}
-
-.first-run-dismiss:hover,
-.first-run-dismiss:focus-visible {
-  color: rgba(48, 194, 224, 0.86);
-}
-
-.first-run-dismiss-touch {
-  display: none;
-}
-
-/* No hover and a coarse pointer: a phone or tablet, where ESC means nothing. */
-@media (hover: none) and (pointer: coarse) {
-  .first-run-dismiss-key {
-    display: none;
-  }
-  .first-run-dismiss-touch {
-    display: inline;
-  }
-}
-
 .first-run-suppress {
   gap: 0.4rem;
   color: rgba(199, 225, 231, 0.66);
@@ -1588,7 +1445,7 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
   width: 0.82rem;
   height: 0.82rem;
   margin: 0;
-  accent-color: #30c2e0;
+  accent-color: var(--accent);
   cursor: pointer;
 }
 
@@ -1647,13 +1504,9 @@ body.scene-playback-mode .first-run-backdrop {
     transform: translate(-50%, 0) scale(1);
   }
   /* The card has to clear the dock on a 375 x 812 phone, so the sections
-     stack into one column and scroll. The dismiss button stays: it is the only
+     stack into one column and scroll. The close button stays: it is the only
      way to close the card without choosing on a phone, which has no ESC key. */
-  #first-run-launcher h2 {
-    margin-top: 0.45rem;
-  }
   #first-run-description {
-    margin-top: 0.25rem;
     font-size: 0.72rem;
   }
   .first-run-choices {
@@ -1712,12 +1565,8 @@ body.scene-playback-mode .first-run-backdrop {
   .first-run-preview {
     display: none;
   }
-  #first-run-launcher h2 {
-    margin-top: 0.3rem;
-    font-size: 1.1rem;
-  }
   #first-run-description {
-    margin-top: 0.2rem;
+    margin-top: 0.4rem;
     font-size: 0.7rem;
     line-height: 1.4;
   }
@@ -1804,10 +1653,6 @@ body:not(.mobile-shell) #first-run-launcher.visible {
 }
 
 @media (max-width: 620px) {
-  .first-run-dots {
-    position: static;
-    transform: none;
-  }
   .first-run-tips,
   .first-run-missions--tiles {
     grid-template-columns: minmax(0, 1fr);
