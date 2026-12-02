@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  boxForSite,
   boxFromPin,
   boxesOverlap,
   lonSpanDeg,
@@ -240,6 +241,85 @@ test('boxFromPin builds a 10 km square within 2% at any latitude and refuses wha
   );
   assert.equal(boxFromPin(0, 89), null, 'clamped to a degenerate polar box');
   assert.equal(boxFromPin(0, 85.04).north, 85.0511, 'clamped, still valid');
+});
+
+test('a site box is its outline padded 7.5% a side, across the dateline too', () => {
+  const site = { west: -97.8, south: 30.2, east: -97.6, north: 30.4 };
+  const { box, centred } = boxForSite(site);
+  assert.equal(centred, false);
+  for (const [edge, value] of Object.entries({
+    west: -97.815,
+    south: 30.185,
+    east: -97.585,
+    north: 30.415,
+  }))
+    assert.ok(Math.abs(box[edge] - value) < 1e-9, `${edge} ${box[edge]}`);
+  // Fiji's outline spans the dateline: the padded box stays the short arc.
+  const fiji = boxForSite({
+    west: 179.8,
+    south: -17,
+    east: -179.8,
+    north: -16.6,
+  });
+  assert.ok(fiji.box.west > fiji.box.east, 'still a dateline box');
+  assert.ok(Math.abs(fiji.box.west - 179.77) < 1e-9, `west ${fiji.box.west}`);
+  assert.ok(Math.abs(fiji.box.east - -179.77) < 1e-9, `east ${fiji.box.east}`);
+  assert.equal(validateBox(fiji.box).ok, true);
+  // Padding that passes ±180 wraps into the short-arc form.
+  const edge = boxForSite({ west: 179.5, south: 0, east: 179.99, north: 0.5 });
+  assert.ok(edge.box.west > edge.box.east && edge.box.east < -179.9);
+  assert.equal(boxForSite({ west: NaN, south: 0, east: 1, north: 1 }), null);
+});
+
+test('a small site grows about its centre to 1 km a side', () => {
+  // A data centre about 100 m across.
+  const site = { west: 8.68, south: 50.11, east: 8.6814, north: 50.1109 };
+  const { box, centred } = boxForSite(site);
+  assert.equal(centred, false);
+  const { width, height } = boxSideKm(box);
+  assert.ok(Math.abs(width - 1) < 0.01, `width ${width}`);
+  assert.ok(Math.abs(height - 1) < 0.01, `height ${height}`);
+  const centre = boxCentre(box);
+  assert.ok(Math.abs(centre.lon - 8.6807) < 1e-9);
+  assert.ok(Math.abs(centre.lat - 50.11045) < 1e-9);
+  // A long thin dam grows across only; along, it keeps its padding.
+  const dam = boxSideKm(
+    boxForSite({ west: 10, south: 45, east: 10.05, north: 45.0001 }).box,
+  );
+  assert.ok(Math.abs(dam.height - 1) < 0.01, `height ${dam.height}`);
+  assert.ok(dam.width > 4, `width ${dam.width}`);
+  // One point (a zero-size outline) gets the 1 km box too.
+  const point = boxSideKm(
+    boxForSite({ west: 5, south: 5, east: 5, north: 5 }).box,
+  );
+  assert.ok(
+    Math.abs(point.width - 1) < 0.01 && Math.abs(point.height - 1) < 0.01,
+  );
+});
+
+test('a site over the size cap gets the largest box allowed, centred on it', () => {
+  // About 1,500 km wide.
+  const site = { west: -120, south: 35, east: -104, north: 42 };
+  const { box, centred } = boxForSite(site);
+  assert.equal(centred, true);
+  assert.equal(validateBox(box).ok, true);
+  const { width, height } = boxSideKm(box);
+  assert.ok(width > 999 && height > 999, `${width} × ${height}`);
+  const centre = boxCentre(box);
+  assert.ok(Math.abs(centre.lon - -112) < 1e-9);
+  assert.ok(Math.abs(centre.lat - 38.5) < 1e-9);
+  // Its padding alone carries a 960 km site over the cap.
+  const padded = boxForSite({ west: 0, south: 0, east: 0.1, north: 8.6 });
+  assert.equal(padded.centred, true);
+});
+
+test('a site the layer cannot show keeps its box, for the layer to refuse', () => {
+  const polar = boxForSite({ west: 10, south: 86, east: 10.2, north: 86.1 });
+  assert.equal(polar.centred, false);
+  assert.equal(validateBox(polar.box).reason, 'polar');
+  // Padding never carries a site inside the limit beyond it.
+  const near = boxForSite({ west: 10, south: 85.04, east: 10.1, north: 85.05 });
+  assert.equal(validateBox(near.box).ok, true);
 });
 
 test('the share-link quantization round-trips', () => {

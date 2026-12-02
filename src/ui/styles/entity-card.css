@@ -714,6 +714,12 @@
   transform: scaleX(-1);
 }
 
+/* Recent imagery here: under the row, its label too long to share it. */
+#entity-card .entity-card__action--imagery {
+  width: 100%;
+  height: 2.1rem;
+}
+
 /* The full list of details folds under its heading; the heading opens it. */
 .entity-card__more > summary {
   list-style: none;

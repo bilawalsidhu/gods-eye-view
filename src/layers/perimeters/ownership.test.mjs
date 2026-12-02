@@ -748,6 +748,32 @@ test('analyst records expose incident facts without geometry payloads', async ()
   assert.equal('polygons' in records[0] || 'anchor' in records[0], false);
 });
 
+test("a fire's outline is every piece's polygons, with its mapping time", async () => {
+  const east = ring.map(([lon, lat]) => [lon + 1, lat]);
+  const other = { ...fire, id: 'other' };
+  const h = harness({
+    getSnapshot: async () =>
+      snap([fire, other], {
+        pieces: [
+          pieceOf(fire.id),
+          pieceOf(fire.id, { rings: [east] }),
+          pieceOf(other.id),
+        ],
+      }),
+  });
+  await h.layer.update(h.viewer);
+  const record = h.layer
+    .getAnalystRecords()
+    .find((item) => item.id === fire.id);
+  assert.deepEqual(h.layer.contextOutline(record), {
+    area: [[ring], [east]],
+    at: fire.lastGrowthTime,
+  });
+  assert.equal(h.layer.contextOutline({ id: 'gone' }), null);
+  h.layer.destroy(h.viewer);
+  assert.equal(h.layer.contextOutline(record), null);
+});
+
 test('historical analyst records hold no time after the moment shown', async () => {
   const at = Date.UTC(2024, 6, 3);
   const later = Date.UTC(2024, 6, 4);

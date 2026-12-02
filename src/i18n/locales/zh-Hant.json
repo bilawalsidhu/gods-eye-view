@@ -4719,5 +4719,9 @@
   "Dismiss": "關閉",
   "Keep": "保留",
   "Keep this outline on the board (K)": "保留此輪廓在畫板上 (K)",
-  "Search outline": "搜索輪廓"
+  "Search outline": "搜索輪廓",
+  "Recent imagery here": "此處近期影像",
+  "Recent imagery here · perimeter {date}": "此處近期影像 · 火場範圍 {date}",
+  "Site is larger than one box covers · showing its centre": "地點超出單個框選範圍 · 顯示其中心",
+  "That outline cannot anchor a box": "該輪廓無法作為框選錨點"
 }

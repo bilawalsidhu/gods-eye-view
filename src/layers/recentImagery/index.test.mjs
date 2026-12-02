@@ -246,6 +246,55 @@ test('a refused box is loud, says its size and persists until a box succeeds; so
   assert.equal(f.snap().boxError, null);
 });
 
+test("a site's outline is the person's box, padded, and searched once on enable", async () => {
+  const f = fixture();
+  const site = { west: -97.8, south: 30.2, east: -97.6, north: 30.4 };
+  assert.equal(f.layer.boxFromOutline(site), true);
+  const { box } = f.snap();
+  assert.ok(
+    Math.abs(box.west - -97.815) < 1e-9 && Math.abs(box.north - 30.415) < 1e-9,
+  );
+  assert.deepEqual(
+    f.dataManager.adopted.map(([id, params, origin]) => [
+      id,
+      Object.keys(params),
+      origin,
+    ]),
+    [['recent-imagery', ['west', 'south', 'east', 'north'], 'user']],
+  );
+  assert.equal(f.catalog.searches.length, 0, 'no search while off');
+  f.layer.enable();
+  assert.equal(f.catalog.searches.length, 1);
+  assert.deepEqual(f.snap().box, box, 'the enable keeps it');
+  assert.equal(f.snap().notice, null);
+});
+
+test('an oversized site shows its centre with a notice; a polar one is refused', () => {
+  const f = fixture();
+  f.layer.enable();
+  assert.equal(
+    f.layer.boxFromOutline({ west: -120, south: 35, east: -104, north: 42 }),
+    true,
+  );
+  assert.equal(
+    f.snap().notice,
+    'Site is larger than one box covers · showing its centre',
+  );
+  assert.equal(f.snap().boxError, null);
+  assert.equal(f.catalog.searches.length, 1);
+  // The next box drops the notice.
+  f.layer.setBox(BOX);
+  assert.equal(f.snap().notice, null);
+  assert.equal(
+    f.layer.boxFromOutline({ west: 10, south: 86, east: 10.2, north: 86.1 }),
+    false,
+  );
+  assert.match(f.snap().boxError, /^Imagery stops at/);
+  assert.deepEqual(f.snap().box, BOX, 'the last box stays');
+  assert.equal(f.layer.boxFromOutline(null), false);
+  assert.equal(f.snap().boxError, 'That outline cannot anchor a box');
+});
+
 test('a valid box searches and previews the START HERE day alone in IMAGE mode', async () => {
   const f = fixture();
   f.layer.enable();

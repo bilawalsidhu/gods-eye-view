@@ -4828,5 +4828,9 @@
   "Dismiss": "Stäng",
   "Keep": "Behåll",
   "Keep this outline on the board (K)": "Behåll denna gräns på kartan (K)",
-  "Search outline": "Sökgräns"
+  "Search outline": "Sökgräns",
+  "Recent imagery here": "Senaste bilder här",
+  "Recent imagery here · perimeter {date}": "Senaste bilder här · brandområde {date}",
+  "Site is larger than one box covers · showing its centre": "Platsen är större än ett område · dess mitt visas",
+  "That outline cannot anchor a box": "Den konturen kan inte förankra ett område"
 }

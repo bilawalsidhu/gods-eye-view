@@ -18,6 +18,7 @@ import {
   CATALOG_DAYS,
   PRODUCTS,
   boxCentre,
+  boxForSite,
   boxFromPin,
   boxFromDegrees,
   boxesOverlap,
@@ -69,6 +70,10 @@ const COMPARISON_IN_USE = msg('Comparison in use by another scene');
 const COMPARISON_UNAVAILABLE = msg('Esri map unavailable · no swipe');
 const COMPARISON_NEEDS_GLOBE = msg('Swipe needs a globe map');
 const ESRI_KEPT = msg('Imagery stays on Esri · CLEAR to use Google 3D');
+const SITE_CENTRED = msg(
+  'Site is larger than one box covers · showing its centre',
+);
+const NO_OUTLINE = msg('That outline cannot anchor a box');
 /** ZOOM IN's flight time, in seconds. */
 const ZOOM_FIT_SECONDS = 1.2;
 const DEFAULT_SPLIT = 0.5;
@@ -1394,6 +1399,23 @@ export function createRecentImageryLayer({
     boxFromPinAt(lon, lat) {
       const box = boxFromPin(lon, lat);
       return box ? chooseBox(box) : refuseBox('That point cannot anchor a box');
+    },
+
+    /**
+     * A site's box from its outline's degrees box (`boxForSite`), chosen as
+     * the person's. A site over the size cap shows its centre and says so.
+     * @param {object} outline Degrees box; west > east across the dateline.
+     * @returns {boolean}
+     */
+    boxFromOutline(outline) {
+      const site = boxForSite(outline);
+      if (!site) return refuseBox(NO_OUTLINE);
+      const accepted = chooseBox(site.box);
+      if (accepted && site.centred) {
+        _notice = SITE_CENTRED;
+        notify();
+      }
+      return accepted;
     },
 
     /**

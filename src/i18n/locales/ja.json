@@ -4719,5 +4719,9 @@
   "Dismiss": "閉じる",
   "Keep": "残す",
   "Keep this outline on the board (K)": "この輪郭をボードに残す (K)",
-  "Search outline": "検索の輪郭"
+  "Search outline": "検索の輪郭",
+  "Recent imagery here": "ここの最近の衛星画像",
+  "Recent imagery here · perimeter {date}": "ここの最近の衛星画像 · 火災範囲 {date}",
+  "Site is larger than one box covers · showing its centre": "地点が1つの範囲より大きいため · 中心を表示しています",
+  "That outline cannot anchor a box": "その輪郭は範囲の基点にできません"
 }

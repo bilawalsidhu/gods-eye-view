@@ -5,7 +5,7 @@ import { storeToRefs } from 'pinia';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
 import { prefersReducedMotion } from '../../../reducedMotion.js';
-import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
+import { formatDate, formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { contextAgeText, durationText } from '../../contextTime.js';
 import { approximatePosition } from '../../distanceText.js';
 import { factFigure, factLabel, factValue, isCoverageLineCard, missionCardKey, sayWords, useEntityCardStore } from '../../stores/entityCard.js';
@@ -52,6 +52,7 @@ import UiEmpty from '../../kit/UiEmpty.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import { rideFaceFor } from '../../rideFace.js';
+import { IMAGERY_LAYER, offersImageryHere } from '../../imageryHere.js';
 
 // The Context panel's card for one thing on the map. Every card is the same
 // card, in one order: its top image, then its name with one small line on
@@ -124,6 +125,26 @@ function openPinnedLayer() {
   if (!layer) return;
   revealDataLayers(chrome);
   finder.pick([layer.id]);
+}
+
+// A site with an outline offers Recent Imagery over all of it; a fire's
+// perimeter says how old it is, as the imagery may be newer.
+const imageryHereLabel = computed(() => {
+  const current = card.value;
+  if (!current?.outline) return '';
+  // The published rows first: the card refreshes often, and a full read of
+  // the layers costs more.
+  const row = store.inspectorRows.find(layer => layer.id === IMAGERY_LAYER)
+    ?? omnibar.controls?.layers?.().find(layer => layer.id === IMAGERY_LAYER);
+  if (!offersImageryHere(current, store.layerModule(IMAGERY_LAYER), row)) return '';
+  const at = current.outline.at;
+  if (!Number.isFinite(at)) return t('Recent imagery here');
+  const otherYear = new Date(at).getUTCFullYear() !== new Date().getUTCFullYear();
+  const date = formatDate(at, { day: 'numeric', month: 'short', ...(otherYear ? { year: 'numeric' } : {}), timeZone: 'UTC' });
+  return t('Recent imagery here · perimeter {date}', { date });
+});
+function openImageryHere() {
+  void store.imageryHere();
 }
 
 // A matching frame can supply a label for the camera card.
@@ -679,6 +700,9 @@ watch(
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" /></svg>
               </UiButton>
             </div>
+            <UiButton v-if="imageryHereLabel" class="entity-card__action entity-card__action--imagery" data-imagery-here @click="openImageryHere">
+              <UiIcon name="satellite_alt" :size="null" />{{ imageryHereLabel }}
+            </UiButton>
           </div>
           <p class="entity-card__fly-note" role="status">{{ flyNote ? t(flyNote) : '' }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>

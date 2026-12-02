@@ -5264,5 +5264,9 @@
   "Dismiss": "إغلاق",
   "Keep": "إبقاء",
   "Keep this outline on the board (K)": "الإبقاء على هذا المخطط على اللوحة (K)",
-  "Search outline": "مخطط البحث"
+  "Search outline": "مخطط البحث",
+  "Recent imagery here": "صور حديثة هنا",
+  "Recent imagery here · perimeter {date}": "صور حديثة هنا · محيط {date}",
+  "Site is larger than one box covers · showing its centre": "الموقع أكبر مما تغطيه منطقة واحدة · يُعرض مركزه",
+  "That outline cannot anchor a box": "لا يمكن تثبيت منطقة على هذا المخطط"
 }

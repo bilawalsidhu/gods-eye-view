@@ -182,6 +182,8 @@ export function createFirePerimetersLayer({
   let _fireById = new Map();
   let _offLocale = null;
   let _offCamera = null;
+  /** Each fire's polygons, from all its pieces, for its card's outline. */
+  let _areaByFire = new Map();
   const shownAt = () => _at ?? Date.now();
   const _linkPublications = new Map();
   // Retry failed pages on reselection or when a read finds the card linkless.
@@ -600,6 +602,13 @@ export function createFirePerimetersLayer({
         )
           keys = null;
         _fireById = fires;
+        _areaByFire = new Map();
+        for (const piece of pieces) {
+          if (!Array.isArray(piece.polygons)) continue;
+          const area = _areaByFire.get(piece.fireId);
+          if (area) area.push(...piece.polygons);
+          else _areaByFire.set(piece.fireId, [...piece.polygons]);
+        }
         try {
           if (keys) {
             _byPieceId = true;
@@ -668,6 +677,7 @@ export function createFirePerimetersLayer({
       _fireById = new Map();
       _drawing?.dispose();
       _drawing = null;
+      _areaByFire = new Map();
       _byPieceId = null;
       _drawnKey = null;
       _at = null;
@@ -707,6 +717,19 @@ export function createFirePerimetersLayer({
         });
       }
       return result;
+    },
+
+    /**
+     * A fire's outline for its card: its pieces' polygons and when it was
+     * mapped (the record's `lastGrowthTime`); null for a fire not drawn.
+     * @param {{id: string, lastGrowthTime?: number|null}} record
+     * @returns {{area: Array, at: number|null} | null}
+     */
+    contextOutline(record) {
+      const area = _areaByFire.get(record?.id);
+      if (!area?.length) return null;
+      const at = record.lastGrowthTime;
+      return { area, at: Number.isFinite(at) ? at : null };
     },
 
     /**

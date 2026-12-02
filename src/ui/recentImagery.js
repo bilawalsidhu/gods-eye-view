@@ -56,6 +56,8 @@ const LAYER_NOTICES = new Set([
   // Box refusals the layer writes itself (layers/recentImagery/index.js).
   msg('Point the camera at the ground to use the view'),
   msg('That point cannot anchor a box'),
+  msg('That outline cannot anchor a box'),
+  msg('Site is larger than one box covers · showing its centre'),
 ]);
 // Refusals with a value in them (layers/recentImagery/model.js and
 // imageryBoxTool.js); fixed refusals there are msg() text for translateKnown.

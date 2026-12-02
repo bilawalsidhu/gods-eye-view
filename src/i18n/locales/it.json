@@ -4937,5 +4937,9 @@
   "Dismiss": "Chiudi",
   "Keep": "Mantieni",
   "Keep this outline on the board (K)": "Mantieni questo contorno sulla mappa (K)",
-  "Search outline": "Contorno di ricerca"
+  "Search outline": "Contorno di ricerca",
+  "Recent imagery here": "Immagini recenti qui",
+  "Recent imagery here · perimeter {date}": "Immagini recenti qui · perimetro {date}",
+  "Site is larger than one box covers · showing its centre": "Il sito supera un riquadro · se ne mostra il centro",
+  "That outline cannot anchor a box": "Quel contorno non può ancorare un riquadro"
 }

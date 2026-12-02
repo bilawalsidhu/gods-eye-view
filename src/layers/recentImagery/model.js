@@ -17,6 +17,14 @@ const FIT_HEIGHT_KM = Object.freeze({ min: 5, max: 400 });
 const MERCATOR_LAT_LIMIT = 85.0511;
 const MAX_CLOUD_FOR_CLEAR = 20;
 const PIN_BOX_SIDE_KM = 10;
+/** A site's box reaches past its outline by this share of its span a side. */
+const SITE_PADDING = 0.075;
+/**
+ * A site's box grows to at least this side. The layer has no minimum of its
+ * own; at 30 m a pixel, 1 km is about 33 pixels, enough to show a building
+ * and what is round it.
+ */
+const MIN_SITE_SIDE_KM = 1;
 const WVS_ENDPOINT = 'https://wvs.earthdata.nasa.gov/api/v1/snapshot';
 const KM_PER_DEG_LAT = 111.32;
 const QUANTUM = 100000;
@@ -399,6 +407,53 @@ export function boxFromPin(lon, lat, sideKm = PIN_BOX_SIDE_KM) {
     north: clampLat(lat + halfLat),
   });
   return result.ok ? result.box : null;
+}
+
+/**
+ * The box for a site from its outline's degrees box (west > east across the
+ * dateline): padded `SITE_PADDING` a side, each side grown about the centre
+ * to at least `MIN_SITE_SIDE_KM`. A site over the size cap gets the largest
+ * box allowed, centred on it (`centred: true`). A box the layer cannot show
+ * (beyond the latitude limit) is returned for the layer to refuse.
+ * @param {object} outline Degrees box.
+ * @returns {{ box: object, centred: boolean } | null} Null for a nonfinite outline.
+ */
+export function boxForSite(outline) {
+  const site = normalizeBox(outline);
+  if (!site) return null;
+  const centre = boxCentre(site);
+  const cosLat = Math.cos(toRadians(centre.lat));
+  const halfLonSpan =
+    (lonSpanDeg(site.west, site.east) / 2) * (1 + 2 * SITE_PADDING);
+  const halfLatSpan = ((site.north - site.south) / 2) * (1 + 2 * SITE_PADDING);
+  if (
+    2 * halfLonSpan * KM_PER_DEG_LAT * cosLat > MAX_BOX_SIDE_KM ||
+    2 * halfLatSpan * KM_PER_DEG_LAT > MAX_BOX_SIDE_KM
+  ) {
+    // A millimetre under the cap: rounding can put the cap itself over it.
+    const box = boxFromPin(centre.lon, centre.lat, MAX_BOX_SIDE_KM - 1e-6);
+    if (box) return { box, centred: true };
+  }
+  const minHalfDeg = MIN_SITE_SIDE_KM / 2 / KM_PER_DEG_LAT;
+  const halfLon = Math.max(halfLonSpan, cosLat > 0 ? minHalfDeg / cosLat : 0);
+  const halfLat = Math.max(halfLatSpan, minHalfDeg);
+  // Padding never carries a site inside the latitude limit beyond it.
+  const inside =
+    Math.abs(site.south) <= MERCATOR_LAT_LIMIT &&
+    Math.abs(site.north) <= MERCATOR_LAT_LIMIT;
+  const clampLat = (value) =>
+    inside
+      ? Math.max(-MERCATOR_LAT_LIMIT, Math.min(MERCATOR_LAT_LIMIT, value))
+      : value;
+  return {
+    box: {
+      west: wrapLon(centre.lon - halfLon),
+      south: clampLat(centre.lat - halfLat),
+      east: wrapLon(centre.lon + halfLon),
+      north: clampLat(centre.lat + halfLat),
+    },
+    centred: false,
+  };
 }
 
 function mapBox(box, fn) {
