@@ -40,6 +40,8 @@ const nameLanguages = (locale) =>
 
 const LATIN = /\p{Script_Extensions=Latin}/u;
 const CYRILLIC = /\p{Script_Extensions=Cyrillic}/u;
+const HAN = /\p{Script_Extensions=Han}/u;
+// Japanese mixes kanji and kana; Chinese is Han only.
 const HAN_KANA =
   /[\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}]/u;
 
@@ -58,8 +60,8 @@ const SCRIPT_BY_LOCALE = Object.freeze({
   ru: CYRILLIC,
   uk: CYRILLIC,
   ja: HAN_KANA,
-  'zh-CN': HAN_KANA,
-  'zh-Hant': HAN_KANA,
+  'zh-CN': HAN,
+  'zh-Hant': HAN,
 });
 
 /** Whether most of a name's letters are in a UI locale's script. */

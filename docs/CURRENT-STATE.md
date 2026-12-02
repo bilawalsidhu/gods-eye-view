@@ -10667,9 +10667,11 @@ through `installationDisplayName`: the UI language's name, else
 `originalName` when most of its letters are in the UI language's script, else
 `name`. Never translate or transliterate. A locale switch relabels without a
 fetch, the card adds an Original name row when the mapped name differs, and
-search matches all of these names. Names-pack sites have no `localNames`, and
-their `name` may not be English; close in, ambient labels still come from the
-names pack, so only the selected site's label uses these names.
+search matches all of these names. An Ask GEV attachment shows and echoes the
+displayed name and also sends the model `dataName` (the data `name`) when it
+differs. Names-pack sites have no `localNames`, and their `name` may not be
+English; close in, ambient labels still come from the names pack, so only the
+selected site's label uses these names.
 
 ## OpenStreetMap attribution
 

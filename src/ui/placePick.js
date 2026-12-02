@@ -7,11 +7,7 @@ import {
   isAirportCode,
   namesAirport,
 } from '../data/airports.js';
-import {
-  layerRecordsNear,
-  recordTitle,
-  siteNames,
-} from '../data/entityContext.js';
+import { layerRecordsNear, siteNames } from '../data/entityContext.js';
 import { parseCoordinateQuery } from '../search/coordinateParser.js';
 import { BASES_LAYER, baseIdentity, placeIdentity } from './placeCard.js';
 import { useEntityCardStore } from './stores/entityCard.js';
@@ -96,7 +92,7 @@ export async function placeForSearch(
       bases = [];
     }
     const base = bases.find(({ record }) =>
-      [recordTitle(record), record.name, ...siteNames(record)].some(
+      [record.name, ...siteNames(record)].some(
         (name) => name && foldName(name) === siteName,
       ),
     );

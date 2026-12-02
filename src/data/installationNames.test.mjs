@@ -83,6 +83,15 @@ test('a mapped name already in the UI language’s script is kept before English
   };
   for (const locale of ['ja', 'zh-CN', 'zh-Hant'])
     assert.equal(installationShownName(iruma, locale), '入間基地');
+  // Kana is Japanese, not Chinese: a mostly Katakana name stays for ja only.
+  const zama = {
+    name: 'Camp Zama',
+    originalName: 'キャンプ座間',
+    localNames: { en: 'Camp Zama' },
+  };
+  assert.equal(installationShownName(zama, 'ja'), 'キャンプ座間');
+  for (const locale of ['zh-CN', 'zh-Hant'])
+    assert.equal(installationShownName(zama, locale), 'Camp Zama', locale);
   // A name in the UI language still comes first.
   assert.equal(
     installationShownName(

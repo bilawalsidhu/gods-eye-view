@@ -148,18 +148,16 @@ export function createIngestion({
             { signal: requestAbort.signal },
           );
           const seen = new Set(
-            records.flatMap((record) =>
-              [
+            records.flatMap((record) => {
+              const at = `|${record.latitude.toFixed(3)}|${record.longitude.toFixed(3)}`;
+              return [
                 record.name,
                 record.originalName,
                 ...Object.values(record.localNames || {}),
               ]
                 .filter(Boolean)
-                .map(
-                  (name) =>
-                    `${String(name).toLowerCase()}|${record.latitude.toFixed(3)}|${record.longitude.toFixed(3)}`,
-                ),
-            ),
+                .map((name) => String(name).toLowerCase() + at);
+            }),
           );
           for (const place of Array.isArray(placesPayload?.places)
             ? placesPayload.places
