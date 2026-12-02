@@ -35,7 +35,6 @@ function harness() {
       }),
       putImageData() {},
     }),
-    toDataURL: () => 'data:image/png;base64,AAAA',
   });
   const imagery = createHeatImagery({
     getHost: () => host,
@@ -63,7 +62,9 @@ test('setRaster drapes one full-globe tile and replaces it on the next build', (
     east: 180,
     north: 90,
   });
-  assert.equal(h.layers[0].spec.url, 'data:image/png;base64,AAAA');
+  // The canvas itself, so its layer is ready at once rather than loading.
+  assert.equal(h.layers[0].spec.image?.width, raster.width);
+  assert.equal(h.layers[0].spec.url, undefined);
   assert.equal(h.layers[0].spec.zOrder, 0.5, 'over the other imagery');
   const first = h.layers[0];
   h.imagery.setRaster(raster);
