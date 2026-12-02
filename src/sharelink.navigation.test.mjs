@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ShareLinkManager } from './sharelink.js';
 import { ShareRestoration } from './ui/shareRestoration.js';
-import { DataLayerManager } from './data/manager.js';
+import { DataLayerManager } from './testSupport/dataLayerManager.mjs';
 import {
   LAYER_STATE_REGISTRY,
   REGISTERED_LAYER_IDS,
@@ -190,6 +190,21 @@ test('holding writes first writes a view change still waiting for its debounce',
   );
   manager._scheduleUpdate();
   assert.equal(timers.size, 0, 'nothing scheduled while held');
+  manager.destroy();
+});
+
+test('each owner releases only its own hold on writes', (t) => {
+  installTab(t, SHARE_A);
+  const timers = installManualTimers(t);
+  const manager = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()));
+  manager.completeInitialRestore(manager.parseInitialHash().restoreToken);
+  manager.holdWrites(true, 'opening');
+  manager.holdWrites(true);
+  manager.holdWrites(false, 'opening');
+  manager._scheduleUpdate();
+  assert.equal(timers.size, 0, 'Stories still holds them');
+  manager.holdWrites(false);
+  assert.equal(timers.size, 1, 'written again once none holds');
   manager.destroy();
 });
 

@@ -108,6 +108,7 @@ export function createTesting({ state: layerState, services, parts, source }) {
   } = {}) {
     layerState._viewer = viewer;
     layerState._records = Array.isArray(records) ? records : [];
+    layerState._count = layerState._records.length;
     layerState._recordById = new Map(
       layerState._records
         .filter((record) => record?.camera?.id)
@@ -126,8 +127,6 @@ export function createTesting({ state: layerState, services, parts, source }) {
     layerState._showProjection = !!showProjection;
     layerState._healthById = healthById;
     layerState._viewRecords = [];
-    layerState._pickerRecords = [];
-    layerState._cameraIndexCache = null;
     layerState._coverageVisibleIds = new Set();
     layerState._neighborCountCache = null;
     layerState._coverageCohort = null;

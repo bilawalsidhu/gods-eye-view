@@ -124,6 +124,16 @@ test('a tag rule wins over the coarse class — a town square is not a city', ()
   assert.equal(geocodeNavigationMode(photonResultTypes(square)), 'precise-place');
 });
 
+test('a city or town node is a city, whatever its coarse class', () => {
+  // Photon gives a city's centre node (place=city, no extent) the coarse class
+  // 'district', which framed Manchester as a neighbourhood.
+  for (const value of ['city', 'town']) {
+    const types = photonResultTypes({ type: 'district', osm_key: 'place', osm_value: value });
+    assert.deepEqual(types, ['locality'], `place=${value}`);
+    assert.equal(geocodeNavigationMode(types), 'city-overview');
+  }
+});
+
 test('an ordinary building stays a precise place', () => {
   const types = photonResultTypes({ type: 'house', osm_key: 'building', osm_value: 'yes' });
   assert.equal(geocodeNavigationMode(types), 'precise-place');

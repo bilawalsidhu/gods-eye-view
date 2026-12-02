@@ -1,16 +1,19 @@
 import { normalizeFlightIdentity } from '../data/flightIdentity.js';
 
-/** Resolve feed aircraft without browser records; follow only an exact loaded ID. */
+/** Six hex digits are an ICAO address, but also fit callsigns like ACA123. */
+const HEX_SHAPE = /^[a-f0-9]{6}$/i;
+
+/** Resolve an aircraft from the live feeds, without touching the map. */
 export async function lookupVoiceAircraft(
   args,
-  { loadCatalog, dataManager, enable, follow, signal, isCurrent },
+  { loadCatalog, signal, isCurrent = () => true },
 ) {
-  const fail = (error, lookup = null) => ({
+  const fail = (error) => ({
     ok: false,
     tracking: false,
     action: 'track_entity',
     error,
-    lookup,
+    say: error,
   });
   const current = () => !signal?.aborted && isCurrent();
   if (!current()) return fail('Aircraft request cancelled');
@@ -19,13 +22,23 @@ export async function lookupVoiceAircraft(
     const catalog = await loadCatalog?.();
     if (!current()) return fail('Aircraft request cancelled');
     if (!catalog?.lookupAircraft) return fail('Aircraft feeds unavailable');
-    const lookup = await catalog.lookupAircraft(
-      /^[a-f0-9]{6}$/i.test(query) ? { icao24: query } : { callsign: query },
-      { signal },
-    );
-    if (!current()) return fail('Aircraft request cancelled');
-    const data = lookup.data;
-    const rows = data.rows || [];
+    // A hex-shaped query is looked up both ways, so a callsign made of hex
+    // letters is never mistaken for an address (or the reverse).
+    // The address is the raw text: normalizing would turn BA1234 into BAW1234.
+    const raw = String(args.query ?? '').trim();
+    const asked = HEX_SHAPE.test(raw)
+      ? [{ icao24: raw }, { callsign: query }]
+      : [{ callsign: query }];
+    const lookups = [];
+    for (const ask of asked) {
+      lookups.push(await catalog.lookupAircraft(ask, { signal }));
+      if (!current()) return fail('Aircraft request cancelled');
+    }
+    const seen = new Set();
+    const rows = lookups
+      .flatMap((lookup) => lookup.data.rows || [])
+      .filter((row) => !seen.has(row.id) && seen.add(row.id));
+    const [{ data, summary: base }] = lookups;
     const coverage = data.feeds
       .map(
         (feed) =>
@@ -33,78 +46,18 @@ export async function lookupVoiceAircraft(
       )
       .join('; ');
     const summary =
-      lookup.summary + (coverage ? ` Coverage: ${coverage}.` : '');
-    const result = {
+      (lookups.length > 1 && rows.length !== (data.rows || []).length
+        ? `Found ${rows.length} aircraft matching ${query}.`
+        : base) + (coverage ? ` Coverage: ${coverage}.` : '');
+    return {
       ok: true,
       action: 'track_entity',
       lookupOnly: true,
       summary,
       say: summary,
       tracking: false,
-      data: { ...data, view: null },
+      data: { ...data, rows, total: rows.length, view: null },
     };
-    // Lookup success says nothing about whether the camera is following.
-    if (args.lookupOnly) return result;
-    if (data.total !== 1 || rows.length !== 1)
-      return fail(
-        data.total > 1
-          ? 'Ambiguous aircraft; select an exact ICAO identifier'
-          : 'No aircraft reported in available feed coverage',
-        result,
-      );
-    const id = String(rows[0].id || '').toLowerCase();
-    const candidate = data.feeds.filter(
-      (feed) =>
-        feed.feed ===
-        (data.view?.follow?.kind === 'military_aircraft'
-          ? 'military'
-          : 'civil'),
-    );
-    if (
-      !/^[a-f0-9]{6}$/.test(id) ||
-      !candidate.length ||
-      candidate.some((feed) => feed.freshness !== 'current')
-    )
-      return fail(
-        'Aircraft observation is stale or freshness is unknown',
-        result,
-      );
-    const observed = Date.parse(candidate[0].observed_at);
-    const contact = Date.parse(rows[0].last_contact);
-    if (
-      !Number.isFinite(contact) ||
-      !Number.isFinite(observed) ||
-      observed - contact > 120_000
-    )
-      return fail(
-        'Aircraft position is stale or observation time is unknown',
-        result,
-      );
-    if (contact - observed > 120_000)
-      return fail(
-        'Aircraft position is inconsistent: contact time is future-dated',
-        result,
-      );
-    const layerId = candidate[0].feed === 'military' ? 'military' : 'flights';
-    if (args.layerId && args.layerId !== layerId)
-      return fail('Aircraft was reported by a different layer', result);
-    const enabled = await enable(layerId);
-    if (!current()) return fail('Aircraft request cancelled');
-    if (!enabled?.ok)
-      return fail('Aircraft layer could not be enabled', result);
-    const refreshed = await dataManager.refreshLayer?.(layerId, { signal });
-    if (!current()) return fail('Aircraft request cancelled');
-    if (!refreshed)
-      return fail('Aircraft layer refresh unavailable or failed', result);
-    const found = dataManager.layers.get(layerId)?.module?.findByQuery?.(id);
-    if (String(found?.icao24 || '').toLowerCase() !== id || found?.stale)
-      return fail(
-        'Exact aircraft is not available in the refreshed layer',
-        result,
-      );
-    const tracked = await follow({ query: id, layerId }, id);
-    if (!current()) return fail('Aircraft request cancelled');
-    return { ...tracked, tracking: tracked.ok === true, lookup: result };
   } catch (error) {
     return {
       ...fail(

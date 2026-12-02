@@ -3,11 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { twoline2satrec } from 'satellite.js';
-import satellitesLayer, {
-  mapAnalystRecord,
+import satellitesLayer from './satellites.js';
+import { mapAnalystRecord } from '../layers/satellites/records.js';
+
+const {
   _clearDenseCatalogStateForTest,
   _setTrackedSatelliteRefreshStateForTest,
-} from './satellites.js';
+} = satellitesLayer.testing;
 
 const ISS_NORAD = 25544;
 
@@ -25,6 +27,21 @@ const FULL_RAW = {
   altitudeM: 410_000,
   speedMps: 7660,
 };
+
+test('a near-circular orbit above the geosynchronous band has no medium-orbit label', (t) => {
+  t.after(_clearDenseCatalogStateForTest);
+  const describe = (minutes) => {
+    _setTrackedSatelliteRefreshStateForTest({
+      noradId: 1,
+      name: 'Example orbiter',
+      satrec: { no: (2 * Math.PI) / minutes, ecco: 0.001 },
+    });
+    return satellitesLayer.describeSatellite(1).orbitClass;
+  };
+  assert.equal(describe(720), 'MEO');
+  assert.equal(describe(1436), 'GEO');
+  assert.equal(describe(2880), null);
+});
 
 test('satellite analyst record: full record maps every contract field', () => {
   const r = mapAnalystRecord(FULL_RAW);

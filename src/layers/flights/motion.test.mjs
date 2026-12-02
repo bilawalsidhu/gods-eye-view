@@ -110,7 +110,8 @@ test('fleet render time is shared without resampling or mutating the supplied in
     },
     {
       time: end,
-      position: Cesium.Cartesian3.fromDegrees(-96.99, 30, 1000),
+      // 480 m in 60 s: slower than any curve (data/fixCurve), so straight.
+      position: Cesium.Cartesian3.fromDegrees(-96.995, 30, 1000),
       track: 90,
     },
   ];
@@ -146,7 +147,8 @@ test('tracked callers still sample a fresh delayed time without a fleet epoch', 
     },
     {
       time: Cesium.JulianDate.addSeconds(start, 60, new Cesium.JulianDate()),
-      position: Cesium.Cartesian3.fromDegrees(-96.99, 30, 1000),
+      // 480 m in 60 s: slower than any curve (data/fixCurve), so straight.
+      position: Cesium.Cartesian3.fromDegrees(-96.995, 30, 1000),
       track: 90,
     },
   ];
@@ -440,4 +442,32 @@ test('an aircraft fix is told to the placement live, with its drawn height', () 
   assert.ok(Number.isNaN(told[1][1].speedMps));
   assert.ok(Number.isNaN(told[1][1].courseDeg));
   assert.equal(told[1][1].onGround, true);
+});
+
+test('the trail head reads the tracked position only from the frame it is drawn in', () => {
+  for (const create of [createMotion, createMilitaryMotion]) {
+    const position = { x: 1, y: 2, z: 3 };
+    const flightState = {
+      records: { data: new Map() },
+      _positionHistory: new Map(),
+      _focusEvidenceIds: new Set(),
+      _trackedIcao: 'abc123',
+      // No viewer: the drawn-frame count reads -1.
+      _viewer: null,
+      _drReconcileValid: true,
+      _drReconcileIcao: 'abc123',
+      _cachedDRPosition: position,
+      _cachedDRFrame: -1,
+      now: Date.now,
+    };
+    const motion = create({
+      flightState,
+      services: { groundFloor: {}, camera: {}, focus: {}, placement: null },
+      parts: { rendering: { _modelOwnsVisual: () => false } },
+    });
+    assert.equal(motion._trackedTrailCached(), position, 'this frame');
+    // Kept from a frame before: the head works it out for its own frame.
+    flightState._cachedDRFrame = -2;
+    assert.equal(motion._trackedTrailCached(), null, 'a frame before');
+  }
 });

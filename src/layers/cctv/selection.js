@@ -108,18 +108,20 @@ export function createSelection({
    * Sets the active camera by ID, initializes its projection runtime, refreshes
    * its frame, and updates styles.
    * @param {string} cameraId - ID of the camera to activate.
+   * @param {Object} [options]
+   * @param {boolean} [options.opening=false] - The opening camera following
+   *   the view, not someone's pick: settled moves may still replace it.
    * @returns {'activated'|'unchanged'|'not-found'} Discriminated activation result.
    */
 
-  function setActiveCamera(cameraId) {
+  function setActiveCamera(cameraId, { opening = false } = {}) {
     if (!cameraId || !layerState._recordById.has(cameraId))
       return CCTV_ACTIVATION_RESULT.NOT_FOUND;
     const record = layerState._recordById.get(cameraId);
     const previousActiveRecord = getActiveRecord();
     // Re-selecting the already-active camera is a no-op: re-running the
     // activation path re-probes and rewrites the plane entity's geometry, and
-    // that async primitive rebuild visibly flashes the monitor plane (owner
-    // field test 2026-07-04 — every click ON the plane picks its own camera).
+    // that async primitive rebuild visibly flashes the monitor plane.
     // `activationDone` distinguishes a real activation from the enable()-time
     // default `_activeCameraId` assignment, which never ran this path.
     if (
@@ -129,6 +131,9 @@ export function createSelection({
         record,
       )
     ) {
+      // Picking the camera a settled move re-opened is still a pick: later
+      // settled moves must leave it alone.
+      if (!opening) layerState._openingCameraProvisional = false;
       // Browser-only feeds have a separate player; a reselect retries it
       // without re-running activation or touching the projection geometry.
       if (parts.model.isBrowserOverlayCamera(record.camera)) {
@@ -139,7 +144,7 @@ export function createSelection({
     }
     layerState._activeCameraId = cameraId;
     layerState._autoHopSuspended = false;
-    layerState._openingCameraProvisional = false;
+    layerState._openingCameraProvisional = opening;
     // A real activation creates projection work — wake the self-stopping loop.
     parts.projection.startProjectionLoop();
     if (previousActiveRecord && previousActiveRecord !== record) {
@@ -169,7 +174,7 @@ export function createSelection({
       layerState._geoQueue.splice(queueIdx, 1);
       layerState._geoQueue.unshift(record);
     }
-    // §9.1: one obstruction probe per activation, cast before the geometry
+    // One obstruction probe per activation, cast before the geometry
     // pass; its range clamp lands a microtask later, before the next frame,
     // rewriting the geometry and asking again for the footprint ground. A
     // FIRST-EVER activation (no real ground sample yet) probes from the
@@ -184,9 +189,9 @@ export function createSelection({
     parts.geometry.ensureActiveCoverageEntities(record);
     parts.projection.ensureProjectionRuntime(record);
     parts.frames.refreshProjectionImage(record, true);
-    // FIX B9b: an explicit user (re)select re-arms one real ground sample for the
+    // An explicit user (re)select re-arms one real ground sample for the
     // newly-active camera, then freezes. Idle neighbors keep their resolved state.
-    // FIX B9c: if tiles are ready this real pass applies + re-resolves
+    // If tiles are ready this real pass applies + re-resolves
     // immediately; if tiles are still streaming, updateRecordGeometry's fallback
     // guard recomputes purely from the cached real ground (the pose + the probe
     // clamp above still land — no scene queries) and the record stays unresolved

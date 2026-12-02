@@ -16,6 +16,13 @@ export const BOX = Object.freeze({
   north: 30.3,
 });
 
+export const FIJI_BOX = Object.freeze({
+  west: 179,
+  south: -18,
+  east: -177,
+  north: -17,
+});
+
 export const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** Timers that fire only when the test says so. */
@@ -337,6 +344,9 @@ export function fakeController({ refuse = false } = {}) {
   const calls = [];
   const controller = {
     calls,
+    getActiveId: () => null,
+    getSwitchGeneration: () => null,
+    getSwitchOrigin: () => 'manual',
     acquireImageryComparison(options) {
       calls.push(['acquire', options.owner, options.switchPolicy]);
       if (refuse) throw new Error('held by bhote');

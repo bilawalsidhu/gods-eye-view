@@ -1,44 +1,25 @@
-/* Shared desktop command surface. Mobile and exclusive owners keep their layout. */
-body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
-    .ui-clean-view
-  ):not(.recording-mode):where(
-    :has(#gev-omnibar):has(#command-dock > #gev-voice-control)
-  ) {
+/* The command surface: [mic] [Omnibar] [chat] in one row above the World
+   Timeline, on desktop and on phones alike. Exclusive owners keep their
+   layout. It applies while the Omnibar is on the page and the voice control
+   is in the dock; that state, and the states its rules select on below, are
+   the page-root classes of src/ui/rail/rootClass.js. */
+body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
+    .recording-mode
+  ):where(.has-omnibar.dock-has-voice *) {
   --omnibar-dock-width: clamp(400px, 32vw, 460px);
   /* Clear of the attribution line under it, however many lines it wraps
      onto (--credit-line-height, src/ui/creditLineHeight.js). */
   --omnibar-credits-clear: calc(1rem + var(--credit-line-height, 28px) + 6px);
-  /* The World Timeline, and the dock and narrow corners placed from it,
-     rise over a line wrapped taller than its usual one or two lines. */
-  --omnibar-dock-bottom: max(74px, calc(var(--omnibar-credits-clear) + 2px));
+  /* The World Timeline, or the dock when it is alone, sits just above the
+     attribution line, as the docked view sits above the corner buttons; they
+     and the narrow corners placed from it rise over a line wrapped taller
+     than usual. */
+  --omnibar-dock-bottom: calc(var(--omnibar-credits-clear) + 4px);
   /* The dock sits above the World Timeline, rising by its height
      (--world-timeline-lift, world-timeline.css) as the plain dock does. */
   --omnibar-dock-raised: calc(
     var(--omnibar-dock-bottom) + var(--world-timeline-lift, 0px)
   );
-  --omnibar-coordinates-bottom: max(4.25rem, var(--omnibar-credits-clear));
-
-  #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
-    :is(.hud-top-left, .hud-top-right) {
-    top: clamp(92px, 10vh, 112px);
-  }
-
-  #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
-    .hud-top-left
-    .hud-readout:has(> #hud-mode) {
-    display: none;
-  }
-  #top-center-actions {
-    top: clamp(86px, 9.55vh, 108px);
-  }
-  #left-panel-stack.layout-focus {
-    bottom: var(--left-stack-safe-bottom, 4vh);
-  }
-
-  #world-timeline {
-    bottom: var(--omnibar-dock-bottom);
-    width: var(--omnibar-dock-width);
-  }
 
   #command-dock {
     --dock-voice-width: var(--omnibar-dock-width);
@@ -77,7 +58,9 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
       0 12px 32px rgba(0, 0, 0, 0.45);
     backdrop-filter: none;
   }
-  &:has(#gev-omnibar:focus-within) #command-dock > #gev-voice-control {
+  &:is(.omnibar-focus-within *, #gev-omnibar:focus-within)
+    #command-dock
+    > #gev-voice-control {
     border-color: rgba(54, 220, 255, 0.5);
     box-shadow:
       0 12px 32px rgba(0, 0, 0, 0.45),
@@ -240,8 +223,9 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
     -webkit-backdrop-filter: blur(26px) saturate(1.2);
     box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
   }
-  &:has(#gev-omnibar.has-results):not(
-      :has(#gev-voice-control[data-assistant-mode='voice'])
+  &:is(.omnibar-has-results *, #gev-omnibar.has-results):not(
+      .assistant-voice-mode *,
+      #gev-voice-control[data-assistant-mode='voice']
     )
     #command-dock
     > #gev-voice-control {
@@ -296,7 +280,8 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
     stroke-width: 1;
     opacity: 0.6;
   }
-  &:has(#gev-voice-control[data-assistant-mode='voice']) #gev-omnibar {
+  &:is(.assistant-voice-mode *, #gev-voice-control[data-assistant-mode='voice'])
+    #gev-omnibar {
     .omnibar-field {
       background: transparent;
     }
@@ -314,17 +299,55 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
       animation: omnibar-listening 2.4s ease-in-out infinite;
     }
   }
+}
 
-  /* Desktop uses Omnibar for search and the Visual rail for presets. */
-  #command-dock > :is(#location-bar, #control-panel) {
+/* Desktop places the corners, the HUD and the credits around the dock;
+   phones place them in mobile-shell.css. */
+body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
+    .ui-clean-view
+  ):not(.recording-mode):where(.has-omnibar.dock-has-voice *) {
+  --omnibar-coordinates-bottom: max(4.25rem, var(--omnibar-credits-clear));
+  --tactical-hud-bottom: 3.375rem;
+
+  #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
+    :is(.hud-top-left, .hud-top-right) {
+    top: clamp(92px, 10vh, 112px);
+  }
+
+  #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
+    .hud-top-left
+    .hud-readout:has(> #hud-mode) {
     display: none;
+  }
+  /* The globe actions sit on the title row, level with the title, with the
+     loading line under them (status.css). Narrower, where the row would reach
+     the title, they drop to the HUD's top rows and the loading line drops
+     with them, so it never covers the actions. */
+  #top-center-actions {
+    top: 32px;
+  }
+  @media (max-width: 1179px) {
+    #top-center-actions {
+      top: clamp(86px, 9.55vh, 108px);
+    }
+    #global-loading-status {
+      top: calc(clamp(86px, 9.55vh, 108px) + 42px);
+    }
+  }
+  #left-panel-stack.layout-focus {
+    bottom: var(--left-stack-safe-bottom, 4vh);
+  }
+
+  #world-timeline {
+    bottom: var(--omnibar-dock-bottom);
+    width: var(--omnibar-dock-width);
   }
 
   /* Align the plain credits with Power Up. The line wraps at every width
      rather than running under the corner row (Power Up and the language
      picker), whose side it stays clear of. */
   :is(#cesium-credits, #gev-credits),
-  &:has(#intel-hud[data-variant='minimal'].active)
+  &:is(.hud-minimal-active *, #intel-hud[data-variant='minimal'].active)
     :is(#cesium-credits, #gev-credits) {
     bottom: 1rem;
   }
@@ -337,24 +360,36 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
      the bottom right at every width. Expanded Context places it itself. */
   &:where(html[dir='rtl'] *):not(.context-docked) {
     :is(#cesium-credits, #gev-credits),
-    &:has(#intel-hud[data-variant='minimal'].active)
+    &:is(.hud-minimal-active *, #intel-hud[data-variant='minimal'].active)
       :is(#cesium-credits, #gev-credits) {
       right: 1.5rem;
       left: auto;
       text-align: right;
     }
   }
-  /* 8px above the bottom-right corner row (Power Up and the language picker:
-     32px tall, 14px up), as outside the Omnibar layout. */
-  #intel-hud[data-variant='tactical'] .hud-bottom-right {
-    bottom: 3.375rem;
+  /* Share the top edge even when the AIS readout spans several lines.
+     The row keeps 8px above Power Up and the language picker. */
+  #intel-hud[data-variant='tactical'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: end;
+    align-items: start;
+    padding-block-end: var(--tactical-hud-bottom);
   }
-  /* Right to left the attribution line is under the readout, which clears
-     it however many lines it wraps onto. */
-  &:where(html[dir='rtl'] *):not(.context-docked)
-    #intel-hud[data-variant='tactical']
-    .hud-bottom-right {
-    bottom: max(3.375rem, var(--omnibar-credits-clear));
+  #intel-hud[data-variant='tactical'] :is(.hud-bottom-left, .hud-bottom-right) {
+    position: relative;
+    bottom: auto;
+    grid-area: 1 / 1;
+  }
+  #intel-hud[data-variant='tactical'] .hud-bottom-left {
+    justify-self: left;
+  }
+  #intel-hud[data-variant='tactical'] .hud-bottom-right {
+    justify-self: right;
+  }
+  /* In RTL the credit line sits under the right readout. */
+  &:where(html[dir='rtl'] *):not(.context-docked) {
+    --tactical-hud-bottom: max(3.375rem, var(--omnibar-credits-clear));
   }
   /* Narrower than the two corners and the dock between them, the corners
      rise above the dock. */
@@ -363,18 +398,22 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
       calc(var(--omnibar-dock-raised) + 56px + 10px),
       var(--omnibar-credits-clear)
     );
-    #intel-hud[data-variant='tactical'] .hud-bottom-right,
-    &:where(html[dir='rtl'] *):not(.context-docked)
-      #intel-hud[data-variant='tactical']
-      .hud-bottom-right {
-      bottom: var(--omnibar-coordinates-bottom);
+    &,
+    &:where(html[dir='rtl'] *):not(.context-docked) {
+      --tactical-hud-bottom: calc(var(--omnibar-dock-raised) + 56px + 4px);
+    }
+    #intel-hud[data-variant='tactical']
+      :is(.hud-bottom-left, .hud-bottom-right) {
+      padding-block-end: 0;
     }
   }
-  #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
-    .hud-bottom-left {
+  #intel-hud[data-variant='minimal'] .hud-bottom-left {
     bottom: var(--omnibar-coordinates-bottom);
   }
-  &:not(.context-docked):has(#intel-hud[data-variant='minimal'].active)
+  &:not(.context-docked):is(
+      .hud-minimal-active *,
+      #intel-hud[data-variant='minimal'].active
+    )
     #right-context-rail {
     --omnibar-minimal-rail-height: min(
       var(--right-stack-max-height, 70vh),

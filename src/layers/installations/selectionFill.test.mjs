@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRendering } from './rendering.js';
 import { createLifecycle } from './lifecycle.js';
+import { colorFor } from './model.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 
 function harness() {
@@ -14,7 +15,7 @@ function harness() {
   let listener, removed = 0;
   const noop = () => {};
   const services = { ground: { floorAltitudeM: () => 0, cachedGroundFloor: () => 0 }, anchors: {}, render: { governorRequestRender: noop }, context: { removeEntityContextsForLayer: noop, clearSelectedEntityContextForLayer: noop }, picking: { registerPickOwner: noop, unregisterPickOwner: noop }, maps: { subscribeMapStack(cb) { listener = cb; return () => { listener = null; removed++; }; } } };
-  const parts = { model: { colorFor: () => [1, 165 / 255, 0, 1], installationSourceLabel: () => 'OpenStreetMap' }, viewport: { clearUnavailableRetry: noop }, ingestion: { setInstallationStatus: noop } };
+  const parts = { viewport: { clearUnavailableRetry: noop }, ingestion: { setInstallationStatus: noop } };
   parts.rendering = createRendering({ state, services, parts });
   parts.rendering.attach(viewer);
   const lifecycle = createLifecycle({ state, services, parts, source: {} }).methods;
@@ -32,7 +33,7 @@ test('selected multipart footprints drape on Google tiles with one constant tran
     assert.equal(fill.clampTo, 'tiles');
     assert.equal(fill.height, 'clampGround');
     assert.equal(fill.extrudeHeight, undefined);
-    assert.deepEqual(fill.fill, [1, 165 / 255, 0, 0.22]);
+    assert.deepEqual(fill.fill, [...colorFor(h.record).slice(0, 3), 0.22]);
   }
   assert.equal(fills[0].geometry.rings.length, 2, 'the hole is a second ring');
   assert.equal(fills[0].fill, fills[1].fill);
