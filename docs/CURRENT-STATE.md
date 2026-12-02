@@ -2338,12 +2338,20 @@ tile streams in; floors resolve before new badges appear (bounded wait), and a
 badge whose cell has not resolved clamps until it does, then moves in place.
 Overlay anchors start on the same floor and write marker properties only on
 change. Once the camera is still and tiles have settled, each overlay anchor is
-replaced once by the rendered surface under it (two depth samples per paint,
-accepted only within -30/+40 m of the floor cell), so badges do not float or
-sink on slopes; wedge corners follow their own floor cells instead of staying
-level with the apex. Unknown bearings never acquire a wedge. The selected
-card's `DIRECTION` wraps after rounding to whole degrees, so a mapped bearing
-of 359.5° or more reads `0°` rather than `360°`. The row reads
+replaced once by the rendered surface under it (accepted only within -30/+40 m
+of the floor cell), so badges do not float or sink on slopes; wedge corners
+follow their own floor cells instead of staying level with the apex. A sample
+outside that window puts the badge on its floor, also when the floor resolves
+after the check. Depth samples run outside the overlay paint, one per frame
+(every 250 ms while the host stops animation frames), and only on photoreal
+tiles (or where the globe port cannot say whether the globe is drawn). A drawn
+globe answers from its terrain (`sampleHeightNow` against `terrain`), read again
+whenever a badge is rebuilt. Checked depth samples are kept per camera (up to
+2,048) until the map source changes, even with the layer off; a rebuilt badge
+reuses its sample against the current floor, or the height it was placed at
+while that floor is not cached. Unknown bearings never acquire a wedge. The
+selected card's `DIRECTION` wraps after rounding to whole degrees, so a mapped
+bearing of 359.5° or more reads `0°` rather than `360°`. The row reads
 `N nearby · M on screen`; when every loaded camera is outside the view it adds
 "None on screen — nearby cameras are outside the view" instead of looking
 unloaded. `scripts/qa-alpr-journey.mjs` drives an Austin journey with ALPR off,
@@ -10508,6 +10516,12 @@ to its source feature, including generated IDs and IDs that collide with
 Cesium's multipart suffixes. Each segment gets its own feature's styling, click
 destination and horizon-culling reference, and each source feature has one
 reference stem. The source collections are not modified.
+
+Landing pins without a height are ground-clamped billboards, and Cesium
+reads the terrain height as it creates each one. A load adds the pins to
+their set `CABLE_LANDING_REVEALS_PER_FRAME` per rendered frame, those in
+view from the camera first, so switching the layer on does not do every
+read in one task; a disable drops the ones still waiting.
 
 Natural Earth regions and neighborhood polygon lookup are package exports,
 with lazy loaders, retry behavior, bundled datasets and attribution. The cable
