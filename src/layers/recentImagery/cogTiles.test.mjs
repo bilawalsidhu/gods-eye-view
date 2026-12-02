@@ -421,3 +421,30 @@ test('a custom render function decides what is drawn', async () => {
   assert.equal(drawn, true);
   assert.deepEqual(pixel(rgba, 100, 100), [30, 0, 0, 128]);
 });
+
+test('a read of the wrong size skips that scene', async () => {
+  const newer = sceneAround(LON, LAT, 32639, {
+    half: 2500,
+    pixelSize: 50,
+    colour: () => [10, 20, 30],
+  });
+  const older = sceneAround(LON, LAT, 32639, {
+    half: 2500,
+    pixelSize: 50,
+    colour: () => [200, 0, 0],
+  });
+  const { calls, readWindow: read } = fakeReader();
+  // The newer scene's read comes back one pixel narrow.
+  const readWindow = async (scene, options) => {
+    const result = await read(scene, options);
+    return scene === newer ? { ...result, width: result.width - 1 } : result;
+  };
+  const { rgba, drawn } = await renderTile({
+    tile: tileAt(LON, LAT, 14),
+    scenes: [newer, older],
+    readWindow,
+  });
+  assert.equal(drawn, true);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(pixel(rgba, 100, 100), [200, 0, 0, 255]);
+});

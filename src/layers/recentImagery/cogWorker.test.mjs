@@ -1,0 +1,443 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  createCogHandler,
+  createOpenCache,
+  readWindow,
+  sceneFromGranule,
+  splitAntimeridian,
+} from './cogWorker.js';
+import { lonLatToUtm, utmFromEpsg, utmToLonLat } from './utm.js';
+
+/** A fake GeoTIFF image: only what the worker asks of one. */
+function fakeImage({
+  width,
+  height,
+  resolution = [10, -10, 0],
+  origin = [0, 0, 0],
+  geoKeys = { GTRasterTypeGeoKey: 1 },
+  subfileType,
+  bands,
+}) {
+  const reads = [];
+  return {
+    reads,
+    fileDirectory:
+      subfileType === undefined ? {} : { NewSubfileType: subfileType },
+    getWidth: () => width,
+    getHeight: () => height,
+    getResolution: () => resolution,
+    getOrigin: () => origin,
+    getGeoKeys: () => geoKeys,
+    async readRasters(options) {
+      reads.push(options);
+      options.signal?.throwIfAborted();
+      const [x0, y0, x1, y1] = options.window;
+      const w = x1 - x0;
+      const h = y1 - y0;
+      const out = (bands ?? [1, 2, 3]).map((v) =>
+        new Uint8Array(w * h).fill(v),
+      );
+      out.width = w;
+      out.height = h;
+      return out;
+    },
+  };
+}
+
+/** A fake GeoTIFF over a list of images, the first the full resolution. */
+function fakeTiff(images) {
+  return {
+    getImageCount: async () => images.length,
+    getImage: async (i = 0) => images[i],
+  };
+}
+
+const GRANULE = {
+  id: 'S2B_39RWJ_20261201_0_L2A',
+  product: 'S2',
+  epsg: 32639,
+  footprint: [
+    [51, 25],
+    [52, 25],
+    [52, 26],
+    [51, 25],
+  ],
+  footprints: [
+    [
+      [51, 25],
+      [52, 25],
+      [52, 26],
+      [51, 25],
+    ],
+  ],
+  assets: { visual: 'https://example.test/TCI.tif' },
+};
+
+test('a granule becomes a scene with every level of its GeoTIFF', async () => {
+  // A Sentinel-2 10 m COG: overviews are not exactly halves.
+  const images = [
+    fakeImage({
+      width: 10980,
+      height: 10980,
+      origin: [499980, 2800020, 0],
+    }),
+    fakeImage({ width: 5490, height: 5490 }),
+    fakeImage({ width: 2745, height: 2745 }),
+    fakeImage({ width: 1373, height: 1373 }),
+  ];
+  const scene = await sceneFromGranule(GRANULE, fakeTiff(images));
+  assert.equal(scene.epsg, 32639);
+  assert.deepEqual(scene.footprints, GRANULE.footprints);
+  assert.equal(scene.levels.length, 4);
+  assert.deepEqual(
+    scene.levels.map((l) => l.width),
+    [10980, 5490, 2745, 1373],
+  );
+  assert.deepEqual(
+    scene.levels.map((l) => l.height),
+    [10980, 5490, 2745, 1373],
+  );
+  assert.equal(scene.levels[0].pixelSize, 10);
+  assert.equal(scene.levels[1].pixelSize, 20);
+  assert.equal(scene.levels[2].pixelSize, 40);
+  assert.ok(Math.abs(scene.levels[3].pixelSize - 79.9709) < 1e-4);
+  for (const [i, level] of scene.levels.entries()) {
+    assert.deepEqual(level.origin, [499980, 2800020]);
+    assert.equal(level.image, images[i]);
+  }
+});
+
+test('a PixelIsPoint GeoTIFF origin moves to the pixel corner', async () => {
+  const images = [
+    fakeImage({
+      width: 100,
+      height: 100,
+      origin: [500005, 2800015, 0],
+      geoKeys: { GTRasterTypeGeoKey: 2 },
+    }),
+  ];
+  const scene = await sceneFromGranule(GRANULE, fakeTiff(images));
+  assert.deepEqual(scene.levels[0].origin, [500000, 2800020]);
+});
+
+test('mask images are not levels', async () => {
+  const images = [
+    fakeImage({ width: 100, height: 100 }),
+    fakeImage({ width: 100, height: 100, subfileType: 4 }),
+    fakeImage({ width: 50, height: 50, subfileType: 1 }),
+  ];
+  const scene = await sceneFromGranule(GRANULE, fakeTiff(images));
+  assert.deepEqual(
+    scene.levels.map((l) => l.width),
+    [100, 50],
+  );
+});
+
+test('a ring across 180° is split into one ring on each side', () => {
+  const ring = [
+    [179, -17],
+    [-179, -17],
+    [-179, -18],
+    [179, -18],
+    [179, -17],
+  ];
+  const parts = splitAntimeridian(ring);
+  assert.equal(parts.length, 2);
+  const [west, east] = parts[0][0][0] > 0 ? parts : [parts[1], parts[0]];
+  for (const [lon] of west) assert.ok(lon >= 179 && lon <= 180, `${lon}`);
+  for (const [lon] of east) assert.ok(lon >= -180 && lon <= -179, `${lon}`);
+  // Both halves keep the full latitude range and stay closed.
+  for (const part of parts) {
+    const lats = part.map(([, lat]) => lat);
+    assert.equal(Math.min(...lats), -18);
+    assert.equal(Math.max(...lats), -17);
+    assert.deepEqual(part[0], part.at(-1));
+  }
+  assert.ok(west.some(([lon]) => lon === 180));
+  assert.ok(east.some(([lon]) => lon === -180));
+});
+
+test('a ring that does not cross 180° is kept as it is', () => {
+  const ring = GRANULE.footprints[0];
+  assert.deepEqual(splitAntimeridian(ring), [ring]);
+  // A long ring that does not jump is not split either.
+  const wide = [
+    [-170, 0],
+    [0, 0],
+    [170, 0],
+    [170, 1],
+    [0, 1],
+    [-170, 1],
+  ];
+  assert.deepEqual(splitAntimeridian(wide), [wide]);
+});
+
+test('a granule with a ring across 180° gets split footprints', async () => {
+  const granule = {
+    ...GRANULE,
+    footprints: [
+      [
+        [179.5, -17],
+        [-179.5, -17],
+        [-179.5, -18],
+        [179.5, -18],
+      ],
+    ],
+  };
+  const scene = await sceneFromGranule(
+    granule,
+    fakeTiff([fakeImage({ width: 10, height: 10 })]),
+  );
+  assert.equal(scene.footprints.length, 2);
+});
+
+test('readWindow reads the native window with no resampling', async () => {
+  const image = fakeImage({ width: 100, height: 100 });
+  const scene = { levels: [{ image }] };
+  const controller = new AbortController();
+  const result = await readWindow(scene, {
+    overview: 0,
+    window: [10, 20, 14, 23],
+    width: 4,
+    height: 3,
+    signal: controller.signal,
+  });
+  assert.equal(result.width, 4);
+  assert.equal(result.height, 3);
+  assert.equal(result.bands.length, 3);
+  assert.equal(result.bands[2][0], 3);
+  const [options] = image.reads;
+  assert.deepEqual(options.window, [10, 20, 14, 23]);
+  assert.equal(options.interleave, false);
+  assert.equal(options.signal, controller.signal);
+  assert.equal('width' in options, false);
+  assert.equal('height' in options, false);
+});
+
+test('readWindow drops a read whose size is not the window', async () => {
+  const image = fakeImage({ width: 100, height: 100 });
+  image.readRasters = async () => {
+    const out = [new Uint8Array(4), new Uint8Array(4), new Uint8Array(4)];
+    out.width = 2;
+    out.height = 2;
+    return out;
+  };
+  const result = await readWindow(
+    { levels: [{ image }] },
+    { overview: 0, window: [0, 0, 4, 3] },
+  );
+  assert.equal(result, null);
+});
+
+test('the open cache keeps 16 GeoTIFFs by URL, least recent out', async () => {
+  const opened = [];
+  const open = async (url) => {
+    opened.push(url);
+    return { url };
+  };
+  const cache = createOpenCache(open);
+  for (let i = 0; i < 16; i++) await cache(`u${i}`);
+  assert.equal(opened.length, 16);
+  assert.equal((await cache('u0')).url, 'u0');
+  assert.equal(opened.length, 16, 'a cached URL is not opened again');
+  await cache('u16'); // evicts u1, the least recently used
+  await cache('u0');
+  assert.equal(opened.length, 17);
+  await cache('u1');
+  assert.equal(opened.length, 18);
+});
+
+test('a failed open is not cached', async () => {
+  let fail = true;
+  let calls = 0;
+  const cache = createOpenCache(async () => {
+    calls++;
+    if (fail) throw new Error('HTTP 503');
+    return {};
+  });
+  await assert.rejects(cache('u'), /HTTP 503/);
+  fail = false;
+  await cache('u');
+  assert.equal(calls, 2);
+});
+
+// Qatar, UTM zone 39 N: a 5 km scene of 50 m pixels around a point.
+const LON = 51.5;
+const LAT = 25.3;
+
+function tileAt(lon, lat, z) {
+  const n = 2 ** z;
+  const rad = (lat * Math.PI) / 180;
+  return {
+    x: Math.floor(((lon + 180) / 360) * n),
+    y: Math.floor(
+      ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n,
+    ),
+    z,
+  };
+}
+
+function qatarGranule(url) {
+  const utm = utmFromEpsg(32639);
+  const [cx, cy] = lonLatToUtm(LON, LAT, utm);
+  const origin = [cx - 2500, cy + 2500];
+  const ring = [
+    [0, 0],
+    [100, 0],
+    [100, 100],
+    [0, 100],
+    [0, 0],
+  ].map(([c, r]) => utmToLonLat(origin[0] + c * 50, origin[1] - r * 50, utm));
+  const tiff = fakeTiff([
+    fakeImage({
+      width: 100,
+      height: 100,
+      resolution: [50, -50, 0],
+      origin: [...origin, 0],
+      bands: [10, 20, 30],
+    }),
+  ]);
+  return {
+    granule: {
+      ...GRANULE,
+      footprint: ring,
+      footprints: [ring],
+      assets: { visual: url },
+    },
+    tiff,
+  };
+}
+
+function handlerWith(tiffs) {
+  const posts = [];
+  const encoded = [];
+  const handler = createCogHandler({
+    open: async (url) => {
+      if (!tiffs[url]) throw new Error(`no ${url}`);
+      return tiffs[url];
+    },
+    encodePng: async (rgba, width, height) => {
+      encoded.push({ rgba, width, height });
+      return new ArrayBuffer(8);
+    },
+    post: (message, transfer) => posts.push({ message, transfer }),
+  });
+  return { handler, posts, encoded };
+}
+
+test('a tile request draws the scenes and posts PNG bytes', async () => {
+  const { granule, tiff } = qatarGranule('https://example.test/a.tif');
+  const { handler, posts, encoded } = handlerWith({
+    'https://example.test/a.tif': tiff,
+  });
+  await handler.handle({
+    id: 7,
+    type: 'tile',
+    tile: tileAt(LON, LAT, 14),
+    scenes: [granule],
+    render: 'tci',
+  });
+  assert.equal(posts.length, 1);
+  const { message, transfer } = posts[0];
+  assert.equal(message.id, 7);
+  assert.equal(message.ok, true);
+  assert.equal(message.drawn, true);
+  assert.ok(message.bytes instanceof ArrayBuffer);
+  assert.deepEqual(transfer, [message.bytes]);
+  assert.equal(encoded[0].width, 256);
+  assert.equal(encoded[0].height, 256);
+  // The middle of the tile is inside the scene: its colour came through.
+  const o = (128 * 256 + 128) * 4;
+  assert.deepEqual([...encoded[0].rgba.subarray(o, o + 4)], [10, 20, 30, 255]);
+});
+
+test('a tile with nothing drawn posts no bytes', async () => {
+  const { granule, tiff } = qatarGranule('https://example.test/a.tif');
+  const { handler, posts, encoded } = handlerWith({
+    'https://example.test/a.tif': tiff,
+  });
+  await handler.handle({
+    id: 1,
+    type: 'tile',
+    tile: tileAt(10, 50, 14),
+    scenes: [granule],
+  });
+  assert.deepEqual(posts[0].message, {
+    id: 1,
+    ok: true,
+    bytes: null,
+    drawn: false,
+  });
+  assert.equal(encoded.length, 0);
+});
+
+test('a scene far from the tile is not opened', async () => {
+  const { granule } = qatarGranule('https://example.test/missing.tif');
+  const { handler, posts } = handlerWith({});
+  await handler.handle({
+    id: 2,
+    type: 'tile',
+    tile: tileAt(10, 50, 14),
+    scenes: [granule],
+  });
+  assert.equal(posts[0].message.ok, true);
+});
+
+test('a read failure answers with the error', async () => {
+  const { granule } = qatarGranule('https://example.test/missing.tif');
+  const { handler, posts } = handlerWith({});
+  await handler.handle({
+    id: 3,
+    type: 'tile',
+    tile: tileAt(LON, LAT, 14),
+    scenes: [granule],
+  });
+  assert.equal(posts[0].message.ok, false);
+  assert.match(posts[0].message.error, /missing\.tif/);
+  assert.equal(posts[0].message.cancelled, undefined);
+});
+
+test('cancel aborts a running request', async () => {
+  const { granule, tiff } = qatarGranule('https://example.test/a.tif');
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const image = await tiff.getImage(0);
+  const read = image.readRasters.bind(image);
+  image.readRasters = async (options) => {
+    await gate;
+    return read(options);
+  };
+  const { handler, posts } = handlerWith({
+    'https://example.test/a.tif': tiff,
+  });
+  const running = handler.handle({
+    id: 9,
+    type: 'tile',
+    tile: tileAt(LON, LAT, 14),
+    scenes: [granule],
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await handler.handle({ id: 9, type: 'cancel' });
+  release();
+  await running;
+  assert.deepEqual(
+    posts.map((p) => p.message),
+    [{ id: 9, ok: false, cancelled: true }],
+  );
+  assert.ok(image.reads[0].signal.aborted);
+});
+
+test('thumbnail and export are not implemented yet', async () => {
+  const { handler, posts } = handlerWith({});
+  await handler.handle({ id: 4, type: 'thumbnail', box: {}, scenes: [] });
+  await handler.handle({ id: 5, type: 'export', box: {}, scenes: [] });
+  assert.deepEqual(
+    posts.map((p) => p.message),
+    [
+      { id: 4, ok: false, error: 'not implemented' },
+      { id: 5, ok: false, error: 'not implemented' },
+    ],
+  );
+});

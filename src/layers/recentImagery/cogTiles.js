@@ -197,7 +197,7 @@ function indexRange(values, lo, hi) {
  * `readWindow(scene, { overview, window: [x0, y0, x1, y1], width, height,
  * signal })` reads level `overview` pixels x0..x1-1, y0..y1-1 at native
  * resolution and resolves `{ bands, width, height }`, one row-major array per
- * band. `render` is a name (`'tci'`) or a function `(bands, k, rgba, o) =>
+ * band; a scene whose result is not the window's size is skipped. `render` is a name (`'tci'`) or a function `(bands, k, rgba, o) =>
  * boolean` that paints sample `k` at `rgba[o]` and returns false for nodata.
  * @param {object} options
  * @param {{ x: number, y: number, z: number }} options.tile
@@ -307,11 +307,15 @@ export async function renderTile({
       signal,
     });
     signal?.throwIfAborted();
-    if (!result?.bands) continue;
-    const stride = result.width ?? windowWidth;
+    if (
+      !result?.bands ||
+      result.width !== windowWidth ||
+      result.height !== windowHeight
+    )
+      continue;
     for (let k = 0; k < n; k++) {
       const p = pixels[k];
-      const sample = (rows[k] - minRow) * stride + (cols[k] - minCol);
+      const sample = (rows[k] - minRow) * windowWidth + (cols[k] - minCol);
       if (paint(result.bands, sample, rgba, p * 4)) {
         filled[p] = 1;
         empty--;
