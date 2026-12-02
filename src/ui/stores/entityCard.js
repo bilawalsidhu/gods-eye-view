@@ -901,6 +901,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
               distance: selected
                 ? (at) => greatCircleKm(anchor, at)
                 : inspectorGroundDistance(where, rect, false),
+              ...(!selected && {
+                rowDistance: (at) => greatCircleKm(anchor, at),
+              }),
               aircraft:
                 aircraft && (selected || tier.city)
                   ? aircraftOverheadTest({

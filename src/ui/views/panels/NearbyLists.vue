@@ -126,7 +126,7 @@ onUpdated(() => {
           <span class="nearby-lists__count"><template v-if="list.layerId === 'traffic'">{{ t('Road segments') }} · </template>{{ list.countLabel ?? formatNumber(list.count) }}</span>
         </h5>
         <ul>
-          <li v-for="(item, index) in list.items" :key="item.key" :class="{ 'nearby-lists__row--nearest': (list.firstIndex ?? 0) + index === 0, 'nearby-lists__row--via': item.via || rowNote(item) }">
+          <li v-for="(item, index) in list.items" :key="item.key" :class="{ 'nearby-lists__row--nearest': (list.firstIndex ?? 0) + index === 0, 'nearby-lists__row--via': item.via || rowNote(item), 'nearby-lists__row--note': vesselNotes.has(item.key) }">
             <UiButton
               :data-row-key="item.key"
               :data-row-layer="list.layerId"

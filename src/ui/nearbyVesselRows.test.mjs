@@ -62,4 +62,11 @@ test('vessel rows show type, speed and destination on a second line', async (t) 
     'Cargo · 8 kt · → GR JSY',
     null,
   ]);
+  // The note goes under the name, so a long one cannot squeeze the name.
+  assert.deepEqual(
+    [...at.querySelectorAll('li')].map((row) =>
+      row.classList.contains('nearby-lists__row--note'),
+    ),
+    [true, true, false],
+  );
 });

@@ -400,3 +400,46 @@ test('a view with whole-globe bounds keeps aircraft on and past the visible disc
   }
   assert.equal(g.overhead?.count ?? 0, 0);
 });
+
+test('Overhead rows with nothing selected read their distance from the view centre', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store } = harness([
+    {
+      id: 'flights',
+      enabled: true,
+      stats: { recordsRevision: 1, count: 2, lastUpdate: 1 },
+      records: [
+        point('far', 0, 8 * KM_DEG, { altitudeM: 10_000, onGround: false }),
+        point('near', 0, 2 * KM_DEG, { altitudeM: 10_000, onGround: false }),
+      ],
+    },
+  ]);
+  t.after(() => store.setViewContextShown(false, null));
+  store.setViewContextShown(true, 1);
+  // Both aircraft lie inside the view: 0 km from its edge.
+  const half = 20 * KM_DEG;
+  store.setView({
+    center: { lat: 0, lon: 0 },
+    eye: { lat: 0, lon: 0 },
+    rect: { west: -half, east: half, south: -half, north: half },
+    heightM: 20_000,
+  });
+  const read = () =>
+    store.inspectorGroup('flights', undefined, { overheadRadius: 250 });
+  let g = read();
+  if (g?.loading) {
+    t.mock.timers.tick(0);
+    g = read();
+  }
+  assert.equal(g.overhead?.count, 2);
+  assert.deepEqual(
+    g.overhead.items.map((row) => [
+      row.identity.record.id,
+      Math.round(row.distanceKm),
+    ]),
+    [
+      ['near', 2],
+      ['far', 8],
+    ],
+  );
+});

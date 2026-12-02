@@ -4751,6 +4751,28 @@ button.airport-link:focus-visible {
   white-space: nowrap;
 }
 
+/* A vessel's note is too long to sit beside its name: a line of its own
+   under the name, cut at the row's end. */
+.nearby-lists__row--note {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.nearby-lists__row--note > button:first-child {
+  flex-basis: 100%;
+}
+
+.nearby-lists__row--note > .nearby-lists__via {
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: -0.2rem;
+  padding-block-end: 0.3rem;
+  /* The row's start padding and border, the 16 px mark and the gap. */
+  padding-inline: calc(0.4rem + 2px + 16px + 0.45rem) 0.75rem;
+}
+
 .nearby-lists .nearby-lists__via .airport-link {
   display: inline;
   width: auto;

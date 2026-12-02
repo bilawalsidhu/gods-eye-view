@@ -2754,7 +2754,15 @@ export function viewSummaryForLayer(
             // The folded card counts these too: its bar covers them.
             classified?.push(record);
             nearbyClassified?.push(record);
-            keepBest(overheadBest, keep, -km, point, at);
+            // The range is measured to the view; a row reads its distance
+            // from the observer, which is not 0 inside the view.
+            keepBest(
+              overheadBest,
+              keep,
+              -(overhead.rowDistance?.(at) ?? km),
+              point,
+              at,
+            );
             continue;
           }
         }
