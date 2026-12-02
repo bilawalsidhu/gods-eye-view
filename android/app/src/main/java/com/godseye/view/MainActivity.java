@@ -99,14 +99,10 @@ public class MainActivity extends Activity {
     double initLat = 0;
     double initLng = 0;
     double initMi = 0;
-    String origin = "intent";
     if (getIntent() != null) {
       initLat = getIntent().getDoubleExtra("lat", 0);
       initLng = getIntent().getDoubleExtra("lng", 0);
       initMi = getIntent().getDoubleExtra("mi", 0);
-      if (initLat != 0 || initLng != 0) {
-        origin = "parameter";
-      }
     }
 
     webView = new WebView(this);

@@ -9,7 +9,7 @@
 - The in-app shim **no longer answers `/api/vessels`**, so the request reaches
   the shell — and the relay behind it — instead of a socket the page cannot key
   (Neo690, #9).
-- **GEV NAV** arrives as its own page and app catalog — `public/gev-nav.html`,
+- **GEV NAV** arrives as its own page and app catalog — `gev-nav.html`,
   `src/main-gev-nav.js`, the standalone `gev-nav` module and the catalog it
   reads — with the shell's source registry extended by the four layers the shell
   answers itself (fires, wind, weather, cyclones) on top of the 21 `main`
@@ -25,3 +25,9 @@
   come from `server/providers/traffic.js` reading `process.env.TOMTOM_API_KEY`,
   the vessel socket from the relay. `.env` (ignored, documented in
   `.env.example`) and Provider Settings are where a key lives (Neo690, #9).
+- **The dead halves of both changes are gone.** Removing the page's vessel
+  routes left its AIS client behind — the socket, the two maps and
+  `vesselsResponse`, 175 lines nothing called — and `src/app/gev-nav-catalog.js`
+  was imported by no file and would have thrown on `createApplication`, which it
+  never imports. Both are deleted, with the unused `#gev-nav-root` element and an
+  `origin` local in `MainActivity` that no code read (Neo690, #9).

@@ -6773,13 +6773,16 @@ read from `AISSTREAM_API_KEY` in the environment only, so a relay started withou
 one answers 503, which is also what a shell with no relay configured keeps
 answering. The in-app page shim no longer answers `/api/vessels` or
 `/api/vessels/track`, so those requests leave the page and reach the shell, and
-the shell's configured relay behind it.
+the shell's configured relay behind it. The client those routes used — the
+socket it opened into `wss://stream.aisstream.io`, the two maps it filled, and
+`vesselsResponse` — went with them: once the shim answered neither route, nothing
+called it, and a bundle carrying a socket it cannot key is a key-shaped hole.
 
 ## GEV NAV
 
-`gev-nav.html`, `src/main-gev-nav.js`, `src/standalone/gev-nav.js`,
-`src/standalone/gev-nav-catalog.js` and `src/app/gev-nav-catalog.js` make a
-navigation front end with its own entry and app catalog, and
+`gev-nav.html`, `src/main-gev-nav.js`, `src/standalone/gev-nav.js` and
+`src/standalone/gev-nav-catalog.js` make a navigation front end with its own
+entry, and
 `src/standalone/layerSources.js` gains the four layers the shell answers itself —
 fires, wind, weather, cyclones — beside the 21 sources already listed, none
 dropped. The page sits beside `index.html` and `build/vite.js` carries it as a
