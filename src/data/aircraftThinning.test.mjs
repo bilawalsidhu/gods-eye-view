@@ -193,3 +193,57 @@ test('createAircraftOverlapThinner matches thinAircraft across repeated passes a
   thinner.clear();
   assert.equal(thinner.candidateCount, 0);
 });
+
+test('growing past 256 candidates preserves earlier entries and keeps fleet-sized keepMask intact', () => {
+  const thinner = createAircraftOverlapThinner();
+  const fleetSize = 5_000;
+  const candidateCount = 1_200;
+  thinner.begin(fleetSize);
+
+  // First 256 entries include a pinned flight and a high-rank flight at (400, 300),
+  // plus well-spaced flights across the viewport; later entries cross 256, 512, 1024
+  // and occupy fleet slot indices well past candidateCount (up to 4999).
+  const contacts = [];
+  for (let i = 0; i < candidateCount; i += 1) {
+    const slotIndex =
+      i === 0 ? 5 : i === 1 ? 10 : Math.min(fleetSize - 1, i * 4 + 3);
+    const id = `grow-${i}`;
+    const pinned = i === 0;
+    const rank = i === 1 ? 95 : 40;
+    const x = i < 3 || i === candidateCount - 1 ? 400 : (i % 40) * 50;
+    const y = i < 3 || i === candidateCount - 1 ? 300 : Math.floor(i / 40) * 50;
+    const hash = contactThinningHash(id);
+    contacts.push({ id, slotIndex, x, y, sizePx: 20, rank, hash, pinned, smallType: false });
+    thinner.add(slotIndex, id, x, y, 20, rank, hash, pinned, false);
+  }
+
+  const out = { kept: 0, thinned: 0 };
+  thinner.solve(0.8, out);
+
+  // Fleet-sized keepMask must never be shrunk by candidate-buffer growth.
+  assert.ok(
+    thinner.keepMask.length >= fleetSize,
+    `keepMask length ${thinner.keepMask.length} < fleetSize ${fleetSize}`,
+  );
+  // Early pinned entry survived growth past 256 → 512 → 1024 → 2048.
+  assert.equal(thinner.keepMask[contacts[0].slotIndex], 1, 'early pinned survives growth');
+  // Crowded non-pinned entries at (400, 300) — including high slot index — are thinned.
+  assert.equal(thinner.keepMask[contacts[1].slotIndex], 0, 'crowded slot 10 thinned');
+  assert.equal(
+    thinner.keepMask[contacts[candidateCount - 1].slotIndex],
+    0,
+    'high fleet slot at crowded pixel is thinned (not out-of-bounds)',
+  );
+  // Every well-spaced early flight (indices 3..255) survived buffer growth.
+  for (let i = 3; i < 256; i += 1) {
+    const c = contacts[i];
+    if (Math.hypot(c.x - 400, c.y - 300) >= 20) {
+      assert.equal(
+        thinner.keepMask[c.slotIndex],
+        1,
+        `early spread candidate ${i} (slot ${c.slotIndex}) preserved across growth`,
+      );
+    }
+  }
+  assert.equal(out.kept + out.thinned, candidateCount);
+});

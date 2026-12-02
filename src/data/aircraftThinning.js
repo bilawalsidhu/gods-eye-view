@@ -77,30 +77,57 @@ export function createAircraftOverlapThinner() {
   let cellHeads = new Int32Array(0);
   let gen = 0;
 
+  function growInt32(src, len, nextCap) {
+    const dst = new Int32Array(nextCap);
+    if (len > 0) dst.set(src.subarray(0, len));
+    return dst;
+  }
+
+  function growUint32(src, len, nextCap) {
+    const dst = new Uint32Array(nextCap);
+    if (len > 0) dst.set(src.subarray(0, len));
+    return dst;
+  }
+
+  function growUint8(src, len, nextCap) {
+    const dst = new Uint8Array(nextCap);
+    if (len > 0) dst.set(src.subarray(0, len));
+    return dst;
+  }
+
+  function growFloat64(src, len, nextCap) {
+    const dst = new Float64Array(nextCap);
+    if (len > 0) dst.set(src.subarray(0, len));
+    return dst;
+  }
+
   function ensureCapacity(needed) {
     if (needed <= cap) return;
     let next = cap > 0 ? cap : 256;
     while (next < needed) next <<= 1;
+    const nextIds = new Array(next);
+    for (let i = 0; i < count; i += 1) nextIds[i] = ids[i];
+    ids = nextIds;
+    slotIndices = growInt32(slotIndices, count, next);
+    xs = growFloat64(xs, count, next);
+    ys = growFloat64(ys, count, next);
+    sizes = growFloat64(sizes, count, next);
+    ranks = growInt32(ranks, count, next);
+    hashes = growUint32(hashes, count, next);
+    pinnedFlags = growUint8(pinnedFlags, count, next);
+    smallFlags = growUint8(smallFlags, count, next);
+    order = new Int32Array(next);
+    nextNode = new Int32Array(next);
     cap = next;
-    ids = new Array(cap);
-    slotIndices = new Int32Array(cap);
-    xs = new Float64Array(cap);
-    ys = new Float64Array(cap);
-    sizes = new Float64Array(cap);
-    ranks = new Int32Array(cap);
-    hashes = new Uint32Array(cap);
-    pinnedFlags = new Uint8Array(cap);
-    smallFlags = new Uint8Array(cap);
-    order = new Int32Array(cap);
-    nextNode = new Int32Array(cap);
-    keepMask = new Uint8Array(cap);
   }
 
   function ensureMaskCapacity(maskLen) {
     if (maskLen <= keepMask.length) return;
     let next = keepMask.length > 0 ? keepMask.length : 256;
     while (next < maskLen) next <<= 1;
-    keepMask = new Uint8Array(next);
+    const dst = new Uint8Array(next);
+    if (keepMask.length > 0) dst.set(keepMask);
+    keepMask = dst;
   }
 
   function ensureTable(entries) {
@@ -194,6 +221,7 @@ export function createAircraftOverlapThinner() {
     /** Offer one on-screen contact into the current pass. */
     add(slotIndex, id, x, y, sizePx, rank, hash, pinned, smallType) {
       ensureCapacity(count + 1);
+      if (slotIndex >= keepMask.length) ensureMaskCapacity(slotIndex + 1);
       const idx = count++;
       slotIndices[idx] = slotIndex;
       ids[idx] = id;
