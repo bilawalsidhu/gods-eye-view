@@ -399,7 +399,7 @@ const distance = (n) => {
       </ul>
     </div>
 
-    <ContextRadius class="spot-conditions__radius" :label="t('Radius')" :swath-km="inSwath ? swathKm : null" />
+    <ContextRadius class="spot-conditions__radius" :label="t('Range', { context: 'how far around a place Context looks' })" :swath-km="inSwath ? swathKm : null" />
     <section v-if="nearCards.length" class="spot-conditions__near" :aria-label="title">
       <h4 class="nearby-lists__title spot-conditions__near-title" tabindex="-1">{{ title }}</h4>
       <LayerCard

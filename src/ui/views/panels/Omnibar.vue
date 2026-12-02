@@ -1403,11 +1403,15 @@ button:focus-visible { outline: 2px solid #7bd3ef; outline-offset: -2px; }
   border: 1px solid rgba(48, 194, 224, 0.4);
   border-radius: 8px;
 }
-.omnibar-mic.active,
 .omnibar-mic:not(:disabled):is(:hover, :focus-visible) {
   color: #36dcff;
   background: rgba(25, 151, 178, 0.2);
   border-color: #36dcff;
+}
+.omnibar-mic.active {
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 .omnibar-edge {
   display: none;
@@ -1538,9 +1542,9 @@ small {
 }
 
 .omnibar-strip__chip.active {
-  color: #fff;
-  background: rgba(54, 220, 255, 0.16);
-  border-color: rgba(54, 220, 255, 0.45);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 /* The chip the arrow keys are on. */

@@ -1,5 +1,6 @@
 /* Preserve component and responsive rule order in one stylesheet entry. */
 @import './src/ui/styles/foundation.css';
+@import './src/ui/styles/selected.css';
 @import './src/ui/styles/action-button.css';
 @import './src/ui/styles/button-size.css';
 @import './src/ui/styles/close-button.css';

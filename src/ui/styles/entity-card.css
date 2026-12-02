@@ -188,7 +188,9 @@
   align-items: center;
   justify-content: center;
   gap: 0.3rem;
-  height: 1.9rem;
+  /* Every button on a card is the regular button's height and corners
+     (button-size.css), so the ones side by side match. */
+  height: var(--button-height-regular);
   padding: 0 0.4rem;
   min-width: 0;
   color: var(--gev-tool-text);
@@ -199,7 +201,7 @@
   white-space: nowrap;
   background: var(--gev-tool-fill);
   border: 1px solid var(--gev-tool-border);
-  border-radius: var(--gev-tool-radius);
+  border-radius: var(--button-radius);
   cursor: pointer;
   transition:
     background 140ms ease,
@@ -579,12 +581,10 @@
 
 .entity-card__action-row .entity-card__action {
   flex: 1;
-  height: 2.1rem;
 }
 
 #entity-card .entity-card__action--lead {
   width: 100%;
-  height: 2.2rem;
 }
 
 /* The full list of details folds under its heading; the heading opens it. */
@@ -673,11 +673,12 @@
 /* The minimap's compass, top right: north at the top (the view is north up),
    the cyan needle on the course to the destination, its bearing beneath. */
 
-/* Follow, while the camera is on the craft. */
+/* A state the card holds (Following, Pinned, Docked): the one selected look
+   (selected.css), never the main action's. */
 #entity-card .entity-card__action--on {
-  color: var(--gev-tool-on);
-  background: var(--gev-tool-on-fill);
-  border-color: var(--gev-tool-on);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 /* ── Context refinements: one heading style, one tile style, even rhythm ── */
@@ -733,10 +734,13 @@
   cursor: pointer;
 }
 
-.view-context__title .view-context__pin:hover,
-.view-context__title .view-context__pin.is-on {
+.view-context__title .view-context__pin:hover {
   color: var(--gev-tool-on);
   border-color: var(--gev-tool-border);
+}
+
+.view-context__title .view-context__pin.is-on {
+  color: var(--selected-text);
 }
 
 .view-context__title .view-context__pin .material-symbols-outlined {
@@ -872,8 +876,8 @@
 }
 
 .view-context__radius-toggle.is-on {
-  color: #36dcff;
-  background: rgba(54, 220, 255, 0.12);
+  color: var(--selected-text);
+  background: var(--selected-fill);
 }
 
 .view-context__radius-value {
@@ -893,7 +897,7 @@
 }
 
 .view-context__radius-steps .is-on {
-  color: #36dcff;
+  color: var(--selected-text);
 }
 
 /* One tile per layer that is on: a dot for its feed, then its count. */
@@ -2016,29 +2020,8 @@
 }
 
 /* ── Cockpit leads an aircraft's actions ─────────────────────────────── */
-/* The lead action reads as on: cyan outline and text, a faint tint, no
-   solid fill. */
-#entity-card .entity-card__action--primary {
-  width: 100%;
-  height: 2.3rem;
-  color: var(--gev-tool-on);
-  font-weight: 600;
-  background: var(--gev-tool-on-fill);
-  border-color: var(--gev-tool-on);
-  box-shadow: 0 0 18px rgba(54, 220, 255, 0.28);
-}
-
-/* In the button row, the lead (Fly to, Follow) is as tall as the others. */
-#entity-card .entity-card__action-row .entity-card__action--primary {
-  width: auto;
-  height: 2.1rem;
-}
-
-#entity-card .entity-card__action--primary:hover {
-  color: #7be8ff;
-  background: rgba(0, 212, 255, 0.2);
-  border-color: #7be8ff;
-}
+/* The card's one main action (Cockpit, Bridge view or Orbital view; else
+   Follow or Fly to) is the kit's primary button (action-button.css). */
 
 /* An aircraft's altitude as a filled graph, graded by height: bright at
    the top, fading towards the baseline. */
@@ -2462,9 +2445,12 @@
   cursor: pointer;
 }
 
+/* The view shown: the one selected look (selected.css), its outline drawn
+   inside the borderless segment. */
 .entity-card__preview-switch button:is(.active, .is-on) {
-  color: #06151b;
-  background: #36dcff;
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  box-shadow: inset 0 0 0 1px var(--selected-border);
 }
 .route-globe__compass {
   position: absolute;
@@ -3245,10 +3231,14 @@
   pointer-events: auto;
 }
 
-.close-up-map__theme:hover,
-.close-up-map__theme[aria-pressed='true'] {
+.close-up-map__theme:hover {
   color: var(--accent, #00d4ff);
   border-color: currentColor;
+}
+
+.close-up-map__theme[aria-pressed='true'] {
+  color: var(--selected-text);
+  border-color: var(--selected-border);
 }
 
 /* The item's mark (its map sprite, or its glyph) at the centre of a ring
@@ -4341,9 +4331,9 @@
 }
 
 .radio-mini .radio-mini__pin.is-on {
-  color: var(--gev-tool-on);
-  background: var(--gev-tool-on-fill);
-  border-color: var(--gev-tool-on);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 /* Radio's volume: a speaker that mutes and a slider (RadioVolume.vue). */
@@ -4369,8 +4359,8 @@
 }
 
 .radio-volume__mute[aria-pressed='true'] {
-  color: var(--gev-tool-on);
-  border-color: var(--gev-tool-on);
+  color: var(--selected-text);
+  border-color: var(--selected-border);
 }
 
 .radio-volume__mute .material-symbols-outlined {

@@ -1428,8 +1428,9 @@ body.cockpit-mode #view-switcher button {
   cursor: not-allowed;
 }
 .cockpit-radio-transport button.active {
-  border-color: var(--cockpit-accent);
-  color: #fff;
+  border-color: var(--selected-border);
+  color: var(--selected-text);
+  background: var(--selected-fill);
 }
 .cockpit-radio-volume {
   display: grid;
@@ -1502,15 +1503,9 @@ html:not([lang='en']) #cockpit-brief-auto {
   white-space: nowrap;
 }
 #cockpit-brief-auto[aria-pressed='true'] {
-  border-color: var(--cockpit-accent);
-  background: color-mix(
-    in srgb,
-    var(--cockpit-accent) 14%,
-    rgba(0, 7, 12, 0.72)
-  );
-  color: #fff;
-  box-shadow: 0 0 10px
-    color-mix(in srgb, var(--cockpit-accent) 24%, transparent);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
+  color: var(--selected-text);
 }
 #cockpit-signal-toggle {
   width: 28px;
@@ -1563,9 +1558,11 @@ html:not([lang='en']) #cockpit-brief-auto {
     rgba(0, 7, 12, 0.4)
   );
 }
-.cockpit-signal-list li.track,
-.cockpit-signal-list li.current {
+.cockpit-signal-list li.track {
   border-inline-start-color: var(--cockpit-accent);
+}
+.cockpit-signal-list li.current {
+  border-inline-start-color: var(--selected-border);
 }
 .cockpit-signal-list li.nearby {
   border-inline-start-color: #fff;
@@ -1843,8 +1840,8 @@ html:not([lang='en']) .cockpit-brief-tabs button {
   cursor: pointer;
 }
 .cockpit-brief-tabs button[aria-current='true'] {
-  border-bottom-color: var(--cockpit-accent);
-  color: color-mix(in srgb, var(--cockpit-accent) 80%, white);
+  border-bottom-color: var(--selected-border);
+  color: var(--selected-text);
 }
 .cockpit-brief-tabs button:hover,
 .cockpit-brief-tabs button:focus-visible {

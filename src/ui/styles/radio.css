@@ -201,10 +201,9 @@ html:not([lang='en']) .radio-transport button {
 }
 
 #radio-play-btn.active {
-  color: #fff;
-  border-color: rgba(101, 247, 255, 0.8);
-  background: rgba(65, 220, 231, 0.18);
-  box-shadow: 0 0 12px rgba(65, 220, 231, 0.12);
+  color: var(--selected-text);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
 }
 .radio-volume-row {
   display: grid;
@@ -689,15 +688,15 @@ html:not([lang='en']) .data-toggle-row--count-line .data-count {
 }
 
 .data-row-list-item.active {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--accent-dim);
+  color: var(--selected-text);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
 }
 
 /* The step the camera is on during FLY: the same accent, plus a rail on the
    leading edge so it reads as "here", not "chosen". */
 .data-row-list-item.current {
-  border-left-color: var(--accent);
+  border-left-color: var(--selected-border);
   border-left-width: 2px;
 }
 

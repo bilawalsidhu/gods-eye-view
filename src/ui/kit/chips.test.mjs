@@ -195,22 +195,23 @@ test('the two kinds of chip share one shape and type, in two sizes', () => {
   assert.equal(value(sized[1], 'font-size'), '10px');
 });
 
-test('a pressable chip has one selected look: a cyan outline with a tint', () => {
+test('a chip has one selected look: the kit’s cyan outline with a tint', () => {
   const kit = rules(read(KIT_CSS));
   const selected = kit.filter((rule) =>
     rule.selectors.includes('.ui-button--chip.ui-button--pressed'),
   );
   assert.equal(selected.length, 1);
   assert.deepEqual(selected[0].selectors, [
+    '.ui-chip--selected',
     '.ui-button--chip.ui-button--pressed',
     ".ui-button--chip[aria-selected='true']",
-    '.ui-button--chip.ui-chip--selected',
     '.data-toggle-chip.active',
   ]);
+  // The selected look's tokens (selected.css; looks.test.mjs).
   assert.deepEqual(selected[0].declarations, [
-    ['border-color', 'var(--gev-tool-on)'],
-    ['background', 'var(--gev-tool-on-fill)'],
-    ['color', 'var(--gev-tool-on)'],
+    ['border-color', 'var(--selected-border)'],
+    ['background', 'var(--selected-fill)'],
+    ['color', 'var(--selected-text)'],
   ]);
   // A filled accent is a dialog's main action, never a chip.
   for (const [file, css] of [[KIT_CSS, read(KIT_CSS)], ...styleSources()])

@@ -22,9 +22,9 @@
 }
 
 .layer-finder__btn.active {
-  color: #36dcff;
-  background: rgba(54, 220, 255, 0.12);
-  border-color: rgba(54, 220, 255, 0.45);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 .layer-finder__filter {
@@ -69,7 +69,7 @@
 
 .layer-finder__menu button.active,
 .layer-finder__menu button.active .material-symbols-outlined {
-  color: #7af0ff;
+  color: var(--selected-text);
 }
 
 .layer-finder__bar {

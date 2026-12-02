@@ -260,10 +260,10 @@
   width: 2rem;
   height: 2rem;
   align-self: center;
-  border: 0;
+  /* Chat's one main action: the kit's primary button fills it
+     (action-button.css). */
+  padding: 0;
   border-radius: 0.4rem;
-  background: var(--accent);
-  color: #06141b;
   cursor: pointer;
 }
 #gev-chat-send:disabled {
@@ -1471,9 +1471,9 @@
     [aria-pressed='true'],
     [aria-selected='true']
   ) {
-  color: var(--accent);
-  background: rgba(54, 220, 255, 0.12);
-  border-color: rgba(54, 220, 255, 0.35);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 #command-dock
   #gev-voice-control

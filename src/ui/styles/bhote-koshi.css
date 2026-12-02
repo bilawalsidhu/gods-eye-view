@@ -577,9 +577,9 @@ html:not([lang='en']) .bhote-event-actions button {
 }
 
 .bhote-event-actions button[data-action='cinematic'][aria-pressed='true'] {
-  color: #071017;
-  border-color: var(--accent);
-  background: var(--accent);
+  color: var(--selected-text);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
 }
 
 .bhote-event-evidence {

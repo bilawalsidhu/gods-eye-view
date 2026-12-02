@@ -334,7 +334,8 @@ watch([mode, storyId], () => nextTick(watchCredit));
     <template v-if="mode === 'closed' && store.available">
       <UiButton
         id="hStories"
-        class="tbtn accent gs-entry"
+        variant="primary"
+        class="tbtn gs-entry"
         :class="{ 'gs-entry-compact': entry.compact }"
         :aria-label="entry.compact ? t('Stories') : undefined"
         :style="{ top: `${entry.top}px`, right: `${entry.right}px` }"
@@ -355,7 +356,7 @@ watch([mode, storyId], () => nextTick(watchCredit));
         <h2 id="hPopT">{{ t('GEV Stories') }}</h2>
         <p>{{ t('Curated, interactive views of what is happening on Earth. Play one, take over the map whenever you like, then pick the story back up.') }}</p>
         <div class="row">
-          <UiButton class="tbtn solid" @click="openExplore">{{ t('Browse stories') }}</UiButton>
+          <UiButton variant="primary" class="tbtn" @click="openExplore">{{ t('Browse stories') }}</UiButton>
           <UiButton class="tbtn" @click="markPopSeen">{{ t('Not now') }}</UiButton>
         </div>
       </div>

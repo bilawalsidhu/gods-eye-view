@@ -483,10 +483,11 @@ body.recording-mode .gev-pointer-reticle {
   color: var(--text-primary);
   border-color: var(--voice-panel-accent, var(--accent));
 }
+/* The tab shown: the one selected look (selected.css). */
 #gev-voice-control .gev-voice-panel [role='tab'][aria-selected='true'] {
-  color: var(--voice-panel-accent, var(--accent));
-  border-color: currentColor;
-  box-shadow: 0 -2px 0 currentColor inset;
+  color: var(--selected-text);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
 }
 #gev-voice-control .gev-voice-panel [role='tab']:focus,
 #gev-voice-control .gev-voice-panel :focus-visible {

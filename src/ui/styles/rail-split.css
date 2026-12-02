@@ -200,7 +200,7 @@
    read as the highlight stretching. */
 :is(.gev-panel-rail--left, .gev-panel-rail--right)
   .ui-rail__item.ui-rail__item--on {
-  color: #00d4ff !important;
+  color: var(--selected-text) !important;
 }
 
 :is(.gev-panel-rail--left, .gev-panel-rail--right)

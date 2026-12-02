@@ -758,7 +758,7 @@ function openSuggested() {
         <p v-else class="spot-conditions__loading spot-conditions__weather-wait">{{ weatherFailed ? t('No weather reading here.') : t('Reading conditions here…') }}</p>
       </div>
 
-      <ContextRadius v-if="showRange" :label="t('Overhead range')" overhead />
+      <ContextRadius v-if="showRange" :label="t('Range', { context: 'how far around a place Context looks' })" overhead />
 
       <slot name="cameras" />
       <h4 v-if="layerCards.length || readingTiles.length || overlayTiles.length" class="view-context__label">{{ t('Layers') }}</h4>

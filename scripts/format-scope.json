@@ -1358,6 +1358,8 @@
   "src/ui/kit/UiToggle.vue",
   "src/ui/kit/UiToggle.test.mjs",
   "src/ui/kit/toggles.test.mjs",
+  "src/ui/kit/looks.test.mjs",
+  "src/ui/styles/selected.css",
   "src/ui/styles/toggle.css",
   "src/ui/kit/UiDialog.vue",
   "src/ui/kit/UiDialog.test.mjs",

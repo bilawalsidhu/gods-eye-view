@@ -4295,7 +4295,7 @@ test('every card: three buttons at most and an Ask icon; Follow for what moves, 
   await nextTick();
   assert.deepEqual(labels().slice(0, 2), ['my_locationFly to', 'keepPin']);
   assert.ok(
-    $('.entity-card__action-row .entity-card__action--primary'),
+    $('.entity-card__action-row .ui-button--primary'),
     'Fly to leads when nothing else does',
   );
 });
@@ -12978,7 +12978,7 @@ test('the overhead range slider belongs to Satellites alone and globe ignores it
     0,
     'browsing skips the viewport reader',
   );
-  assert.equal(radius().textContent, 'Overhead range');
+  assert.equal(radius().textContent, 'Range');
   assert.match(
     $(
       ':is(.view-context__tile, .layer-card)[data-layer="satellites"]',
@@ -13026,7 +13026,7 @@ test('the overhead range slider belongs to Satellites alone and globe ignores it
       'aria-label',
     );
   // Satellites own the only slider; the other layers read the view.
-  assert.equal(radius().textContent, 'Overhead range');
+  assert.equal(radius().textContent, 'Range');
   assert.equal($('.view-context__radius-toggle'), null);
   const slider = () => $('.view-context__radius input');
   assert.equal(slider().getAttribute('aria-valuetext'), '500 km');

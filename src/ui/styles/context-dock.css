@@ -106,11 +106,16 @@ body.context-docked #global-context-panel .global-context-panel-inner {
 }
 
 .context-dock-btn:hover,
-.context-dock-btn:focus-visible,
-.context-dock-btn[aria-pressed='true'] {
+.context-dock-btn:focus-visible {
   color: var(--accent);
   border-color: var(--accent-dim);
   background: var(--accent-dim);
+}
+
+.context-dock-btn[aria-pressed='true'] {
+  color: var(--selected-text);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
 }
 
 /* Context's header buttons are one size on one line: search, expand, the

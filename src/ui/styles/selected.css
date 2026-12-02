@@ -1,0 +1,21 @@
+/* Three meanings, three looks. Each is defined once, and no other stylesheet
+   redraws one (src/ui/kit/looks.test.mjs):
+   - the main action of a view is filled with the accent: UiButton
+     variant="primary" (action-button.css), at most one in a view;
+   - the option that is selected among several is a cyan outline with a
+     tint: the three tokens below;
+   - a setting that is on is the kit's toggle, which reads ON (UiToggle,
+     toggle.css).
+
+   Selected covers every way a control says "this one": the checked segment
+   of a segmented control, the selected tab, the pressed chip or tile of a
+   grid of options, the current row of a list, and a button that shows a state
+   it holds (Following, Pinned, Live). A rule for such a state takes its
+   colours from these tokens and from nowhere else: never a fill, never
+   another hue. A feature rule still owns the control's shape and where the
+   outline shows (a border, or an inset shadow on a segment in a frame). */
+:root {
+  --selected-text: var(--accent);
+  --selected-border: var(--accent);
+  --selected-fill: rgba(0, 212, 255, 0.12);
+}

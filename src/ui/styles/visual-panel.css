@@ -60,9 +60,9 @@
 }
 
 .visual-presets__style.active {
-  color: var(--accent);
-  background: var(--accent-dim);
-  border-color: var(--accent-dim);
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 .visual-presets__icon {
