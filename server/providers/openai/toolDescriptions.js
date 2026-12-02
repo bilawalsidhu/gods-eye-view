@@ -6,15 +6,10 @@ import {
 export const ACTION_DESCRIPTIONS = {
   fly_to_location: {
     description:
-      "Fly the God's Eye View camera to a known city, geocoded country/region/city/landmark, or explicit WGS84 coordinate. Countries/cities frame the whole place; landmarks/buildings use close framing.",
+      "Fly the God's Eye View camera to a geocoded country/region/city/landmark, or explicit WGS84 coordinate. Countries/cities frame the whole place; landmarks/buildings use close framing.",
     $position: 1,
     parameters: {
       properties: {
-        locationId: {
-          description:
-            'Known city preset ID. Use when the requested place matches one of these cities.',
-          $position: 2,
-        },
         query: {
           description:
             'Plain place search query, e.g. "London", "Eiffel Tower", or "Dubai Marina". "pointer" = the spot under the cursor.',
@@ -405,13 +400,13 @@ export const ACTION_DESCRIPTIONS = {
   },
   control_radio: {
     description:
-      'Control Internet Radio playback without moving the map. Use select whenever the request includes a station category, name, country, coordinates, or nearby place—even when the user says play. Use play only for an unqualified "turn on/start the radio" request so the current or nearest station begins. Enable only reveals the Radio layer/markers without audio. Also supports disable, resume, pause, stop, next/previous, volume, and status.',
+      'Internet Radio. play starts sound from the current or nearest station; select starts sound from a station picked by category, name, country, coordinates or nearby place; enable shows the stations on the map with no sound; disable hides them and stops the sound. Also resume, pause, stop, next/previous, volume and status. The map does not move.',
     $position: 1,
     parameters: {
       properties: {
         action: {
           description:
-            'Use select for any request qualified by category, station, country, coordinates, or place. Use play only for an unqualified turn on/start/listen request. Use enable only when the user explicitly asks to show or enable the Radio layer or its markers without requesting audio.',
+            'play and select start sound (play with a category, place or station picks that station, as select does); enable and disable only show or hide the station markers.',
           $position: 2,
         },
         volumePct: {
@@ -420,8 +415,7 @@ export const ACTION_DESCRIPTIONS = {
           $position: 3,
         },
         category: {
-          description:
-            'Station category for select/next/previous. When the user requests playback with a category, action must be select, not play.',
+          description: 'Station category used by select, next and previous.',
           $position: 2,
         },
         locationId: {
@@ -463,7 +457,7 @@ export const ACTION_DESCRIPTIONS = {
         },
         layerId: {
           description:
-            'Optional: flights, military, ais-live-vessels or satellites. Other layers are not trackable; for fires use query "biggest fire" (turns the fires layer on).',
+            'Optional: flights, military, ais-live-vessels or satellites; the named layer is turned on if it is off, then searched. Without it, the enabled layers are searched. Other layers are not trackable; for fires use query "biggest fire" (turns the fires layer on).',
           $position: 1,
         },
       },

@@ -313,8 +313,9 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
   const mayFly = () =>
     !signal?.aborted && (beforeFly === null || beforeFly() !== false);
   const center = options.beforeRecover ? recoveryCenter(viewer) : undefined;
+  // An explicit bias (a named city the place belongs to) replaces the view's.
   const outcome = await placeSearch.geocode(query, {
-    bias: viewportBias(viewer),
+    bias: options.bias || viewportBias(viewer),
     signal,
   });
   signal?.throwIfAborted();
@@ -331,16 +332,19 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
   // geocoder read too broadly; a typed coordinate or a bundled name has no
   // ambiguity to rescue, and letting a nearby Places hit win would send an
   // operator who typed "43.1731, -79.0384" to whatever is closest instead.
-  const recovered = result?.exact
-    ? null
-    : await (options.recoverNearView || placesNearViewRecovery)(
-        viewer,
-        query,
-        result && !outcome.fallbackUsed ? { lat, lon: lng } : null,
-        signal,
-        placeSearch,
-        center,
-      );
+  // A search biased to a named city is not about the view, so the view's
+  // neighbourhood rescues nothing either.
+  const recovered =
+    result?.exact || options.bias
+      ? null
+      : await (options.recoverNearView || placesNearViewRecovery)(
+          viewer,
+          query,
+          result && !outcome.fallbackUsed ? { lat, lon: lng } : null,
+          signal,
+          placeSearch,
+          center,
+        );
   signal?.throwIfAborted();
   if (recovered) {
     lat = recovered.lat;
