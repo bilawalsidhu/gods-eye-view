@@ -1,15 +1,17 @@
 import { onFollowChanged } from '../data/followed.js';
 import { isExplicitLayerStateOrigin } from '../data/layerState.js';
 import {
-  registerCctvFocusRequestListener,
+  CCTV_FOCUS_REQUEST_EVENT,
   routeCctvFocusRequest,
 } from '../cctvFocusRequest.js';
 import {
+  WORLD_FOCUS_REQUEST_EVENT,
   flyToWorldTarget,
-  registerWorldFocusRequestListener,
+  registerFocusRequestListener,
   routeWorldFocusRequest,
 } from '../worldFocus.js';
 import { registerNavigationAuthorityListener } from '../navigationPolicy.js';
+import { WEATHER_PANEL_LAYER_IDS } from './weatherPanel.js';
 /** Own manager subscriptions and the camera-entry events that outlive controls. */
 export class LayerBindings {
   constructor({
@@ -50,6 +52,9 @@ export class LayerBindings {
   get _contextControls() {
     return this.readControls()._contextControls;
   }
+  get _spaceMissionsControls() {
+    return this.readControls()._spaceMissionsControls;
+  }
   get _cctvControls() {
     return this.readControls()._cctvControls;
   }
@@ -67,8 +72,9 @@ export class LayerBindings {
         (cameraId, durationSec) =>
           this.services.cctvLayer.focusCamera(cameraId, durationSec),
       );
-    this._removeCctvRequestFocusListener = registerCctvFocusRequestListener(
+    this._removeCctvRequestFocusListener = registerFocusRequestListener(
       window,
+      CCTV_FOCUS_REQUEST_EVENT,
       this._cctvRequestFocusHandler,
     );
     this._worldRequestFocusHandler = (event) =>
@@ -77,8 +83,9 @@ export class LayerBindings {
         (detail, fly) => this._runExplicitWorldFocus(detail, fly),
         (detail) => flyToWorldTarget(this.viewer, detail),
       );
-    this._removeWorldRequestFocusListener = registerWorldFocusRequestListener(
+    this._removeWorldRequestFocusListener = registerFocusRequestListener(
       window,
+      WORLD_FOCUS_REQUEST_EVENT,
       this._worldRequestFocusHandler,
     );
     this._navigationOwnerChangedRemover = onFollowChanged(
@@ -126,16 +133,17 @@ export class LayerBindings {
     for (const layer of this._weatherShellModules)
       layer.attachShellServices?.(null);
     this._weatherShellModules = [];
+    // Air Quality attaches last, as it did before the shared id list, so the
+    // imagery host sees the same redraw order when layers are already on.
     for (const id of [
-      'wind',
-      'weather-radar',
-      'weather-satellite',
-      'weather-lightning',
-      'weather-cyclones',
+      ...WEATHER_PANEL_LAYER_IDS.filter((id) => id !== 'air-quality'),
+      'air-quality',
     ]) {
       const layer = this._dataManager?.layers?.get(id)?.module;
       if (typeof layer?.attachShellServices !== 'function') continue;
-      const noun = id === 'weather-cyclones' ? 'cyclone' : 'weather';
+      let noun = 'weather';
+      if (id === 'weather-cyclones') noun = 'cyclone';
+      if (id === 'air-quality') noun = 'air quality';
       layer.attachShellServices({
         runNavigation: (navigate) =>
           this.runImmediateNavigation(noun, navigate),
@@ -157,6 +165,15 @@ export class LayerBindings {
           this.runImmediateNavigation('news', navigate),
       });
       this._weatherShellModules.push(news);
+    }
+    // Bike share flies into a covered city from its marker the same way.
+    const bikeshare = this._dataManager?.layers?.get('bikeshare')?.module;
+    if (typeof bikeshare?.attachShellServices === 'function') {
+      bikeshare.attachShellServices({
+        runNavigation: (navigate) =>
+          this.runImmediateNavigation('bike share', navigate),
+      });
+      this._weatherShellModules.push(bikeshare);
     }
   }
 
@@ -238,6 +255,7 @@ export class LayerBindings {
   attachDataManager(dataManager) {
     if (this._disposed) return;
     this._dataManager = dataManager || null;
+    this._syncContextDataManager?.();
     this.hud.attachDataManager(this._dataManager);
     this._updateTrafficSyncChip();
     if (this._dataManagerUnsubscribe) {
@@ -245,6 +263,7 @@ export class LayerBindings {
       this._dataManagerUnsubscribe = null;
     }
     this._contextControls.connect(this._dataManager);
+    this._spaceMissionsControls?.connect(this._dataManager);
     if (typeof this._dataManager?.subscribe === 'function') {
       this._dataManagerUnsubscribe = this._dataManager.subscribe((change) => {
         this._feedback._loadingFeedbackEvent = change;
@@ -310,6 +329,7 @@ export class LayerBindings {
     this._directionsShellModule?.attachShellServices?.(null);
     this._directionsShellModule = null;
     this._dataManager = null;
+    this._spaceMissionsControls?.connect(null);
     this._connectWeatherCamera();
   }
 }

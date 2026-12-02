@@ -1,8 +1,25 @@
 import { distance } from '../../geo/vector.js';
 import { t, msg } from '../../i18n/index.js';
 import { vesselCockpitInfo } from './cockpitSubject.js';
-import { vesselTypeCss } from '../../data/vesselLabels.js';
+import { finiteNumber } from './records.js';
+import {
+  NON_VESSEL_STYLES,
+  VESSEL_OVERLAY_SOURCE_ID,
+  vesselTypeCss,
+} from '../../data/vesselLabels.js';
+import { nonVesselKind, normalizeMmsi } from '../../data/vesselTypes.js';
 import { greatCircleMeters } from '../../geoDistance.js';
+import {
+  AIS_DEGRADED_STATUSES,
+  AIS_HEALTHY_STATUSES,
+  AIS_STATUS_REASON,
+  REFRESH_MS,
+  FOCUS_EVIDENCE_DEV,
+  VESSEL_LIFT_M,
+  followsClock,
+} from './policy.js';
+import { locateOnTrack } from '../../data/locate.js';
+import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 
 // ingestion.js is a portable export (package.json) and writes English labels
 // into state; translate the known ones here, pass anything else through.
@@ -17,16 +34,6 @@ function localizeFeedLabel(raw) {
   const key = FEED_STATE_LABEL_KEYS[raw.trim()];
   return key ? t(key) : raw;
 }
-import {
-  AIS_DEGRADED_STATUSES,
-  AIS_HEALTHY_STATUSES,
-  AIS_STATUS_REASON,
-  REFRESH_MS,
-  FOCUS_EVIDENCE_DEV,
-  VESSEL_LIFT_M,
-  followsClock,
-} from './policy.js';
-import { VESSEL_OVERLAY_SOURCE_ID } from '../../data/vesselLabels.js';
 
 const UUID_KEY =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -36,14 +43,26 @@ export function createQueries({
   services,
   parts: components,
   layer,
-  options,
 }) {
   const { state } = vesselState;
   const { formatKnots } = services.labels;
 
+  /** Whether the map shows `record`: its category is not hidden by the row's toggles. */
+  const shown = (record) => components.rendering.categoryShown(record);
+  // A station whose ground has not arrived is not drawn anywhere yet.
+  const groundPending = (record) =>
+    components.rendering.getVisual?.(record)?.groundUnknown === true;
+
+  /** A radar contact's colour: what it is when it is not a vessel, else its ship type's. */
+  function radarColor(record) {
+    const mark = nonVesselKind(record);
+    return mark ? NON_VESSEL_STYLES[mark].css : vesselTypeCss(record.type);
+  }
+
   /**
-   * The vessel keyed `id`, else the first whose MMSI is `id`: a link or a
-   * caller that names a vessel by its MMSI still finds it. A share link
+   * The vessel keyed `id`, else the first whose MMSI is `id`, both read as
+   * nine digits (`normalizeMmsi`): a link or a caller that names a vessel by
+   * its MMSI still finds it. A share link
    * carries a UUID key in lowercase, so a UUID matches in any case.
    * @param {string} id
    * @returns {object|null}
@@ -58,9 +77,100 @@ export function createQueries({
       return null;
     }
     if (!/^\d{1,10}$/.test(id)) return null;
+    // A link made before MMSIs were padded names a coast station or group by
+    // its seven or eight digits.
+    const wanted = normalizeMmsi(id);
     for (const candidate of state.records.byId?.values() ?? [])
-      if (candidate.mmsi === id) return candidate;
+      if (normalizeMmsi(candidate.mmsi) === wanted) return candidate;
     return null;
+  }
+
+  /** Each vessel's detection object, reused while its record is. */
+  const detectionObjects = new WeakMap();
+
+  /**
+   * A vessel's detection object where it is drawn now (its icon, or its
+   * model on the water), or null when it is not drawn: past the horizon, not
+   * there yet at the time drawn, or the ship the bridge camera rides with
+   * its icon hidden (drawn as its model, it still counts).
+   * @param {Object} record
+   * @returns {Object|null}
+   */
+  function detectableObject(record) {
+    const visual = components.rendering.getVisual(record);
+    if (!visual.visible) return null;
+    if (
+      state.cockpitSubjectId &&
+      record.id === state.cockpitSubjectId &&
+      !visual.modelOwnsVisual
+    )
+      return null;
+    components.rendering.readVesselNow(record);
+    const position = visual.position;
+    if (!position) return null;
+    let object = detectionObjects.get(record);
+    if (!object) {
+      object = {
+        sourceId: record.id,
+        type: 'SEA',
+        // Detection hides the callout while this card paints. A record
+        // keeps its card identity (an unkeyed one is rebuilt every poll).
+        cardSourceId: VESSEL_OVERLAY_SOURCE_ID,
+        cardEntryId: components.cards.vesselOverlayEntryId(record),
+      };
+      detectionObjects.set(record, object);
+    }
+    object.position = position;
+    object.skipLabel = record === state.selectedRecord;
+    // Text is rebuilt only when what it shows changes in place.
+    const name = record.name || record.mmsi || 'VESSEL';
+    if (object.id !== name) object.id = name;
+    if (object._labelType !== record.type) {
+      object._labelType = record.type;
+      object.klass = record.type
+        ? String(record.type).toUpperCase().slice(0, 14)
+        : undefined;
+    }
+    if (object._labelSpeed !== record.speed) {
+      object._labelSpeed = record.speed;
+      object.metric = formatKnots(record.speed); // record.speed is knots
+    }
+    return object;
+  }
+
+  /**
+   * The layer's count: the feed's, less the records of hidden categories
+   * (the row's toggles), which the map does not show, but with the selected
+   * vessel and the one the bridge rides, which it does. Read from the last
+   * visibility pass's tally; records it did not count are walked.
+   * @returns {number}
+   */
+  function shownCount() {
+    const categories = vesselState.categories;
+    if (!Object.values(categories).includes(false)) return state.feed.count;
+    let count = 0;
+    let tallied = 0;
+    for (const [category, n] of vesselState.categoryCounts) {
+      tallied += n;
+      if (categories[category] !== false) count += n;
+    }
+    for (const id of new Set([
+      state.selectedRecord?.id,
+      state.cockpitSubjectId,
+    ])) {
+      const record = id ? state.records.byId.get(id) : null;
+      if (
+        record &&
+        categories[components.rendering.categoryOf(record)] === false
+      )
+        count += 1;
+    }
+    if (tallied !== state.records.all.length) {
+      count = 0;
+      for (const record of state.records.all)
+        if (components.rendering.categoryShown(record)) count += 1;
+    }
+    return Math.min(count, state.feed.count);
   }
 
   /**
@@ -204,8 +314,9 @@ export function createQueries({
    * @returns {{id: string|null, vesselId: string|null, mmsi: string|null,
    *   name: string|null,
    *   lat: number|null, lon: number|null, speedKts: number|null,
-   *   courseDeg: number|null, shipType: string|null, destination: string|null,
-   *   navStatus: null}}
+   *   courseDeg: number|null, shipType: string|null, typeBroad: string|null,
+   *   length: number|null, beam: number|null, destination: string|null,
+   *   virtual: boolean, navStatus: null}}
    */
 
   function mapAnalystRecord(record) {
@@ -229,7 +340,12 @@ export function createQueries({
       speedKts: num(record?.speed),
       courseDeg: num(record?.course),
       shipType: text(record?.type),
+      // With the MMSI and destination, what its category is read from.
+      typeBroad: text(record?.typeBroad),
+      length: num(record?.length),
+      beam: num(record?.beam),
       destination: text(record?.destination),
+      virtual: record?.virtual === true,
       navStatus: null,
     };
   }
@@ -249,49 +365,12 @@ export function createQueries({
     return (Number.isFinite(geoidN) ? geoidN : 0) + liftM;
   }
 
-  /**
-   * Reduce one vessel-selection gesture to the layer-owned action it should
-   * perform. The interaction handler reserves only vessel-record residuals and
-   * trail picks as no-ops. The interaction wire also reserves sibling-owned
-   * picks before this reducer so their camera action cannot mutate AIS state.
-   *
-   * @param {{selectedId?: string|number|null, pickedId?: string|number|null,
-   *   gesture?: 'click'|'escape'}} input - Current selection plus owned pick.
-   * @returns {{action: 'none'|'select'|'deselect'}}
-   */
-
-  function reduceVesselSelection(input = {}) {
-    const selectedId = normalizeSelectionId(input.selectedId);
-    const pickedId = normalizeSelectionId(input.pickedId);
-    const gesture = input.gesture || 'click';
-
-    if (gesture === 'escape') {
-      return selectedId ? { action: 'deselect' } : { action: 'none' };
-    }
-    if (gesture !== 'click') {
-      return { action: 'none' };
-    }
-    if (pickedId) {
-      if (pickedId === selectedId) {
-        return { action: 'none' };
-      }
-      return { action: 'select' };
-    }
-    return selectedId ? { action: 'deselect' } : { action: 'none' };
-  }
-
   function normalizeSelectionId(value) {
     if (value === null || value === undefined) return null;
     const text = String(value).trim();
     return text || null;
   }
   const methods = {
-    mapAnalystRecord,
-    deriveAisFeedError,
-    classifyAisFeedSnapshot,
-    vesselDatumHeightM,
-    reduceVesselSelection,
-
     id: 'ais-live-vessels',
 
     name: 'Live AIS Vessels',
@@ -299,14 +378,15 @@ export function createQueries({
     icon: '◭',
 
     source: 'AISStream',
+    // Without an AISStream key the feed cannot start; the panel names the key.
+    requiresKeyId: 'aisstream',
 
     updateInterval: REFRESH_MS,
 
-    statsRefreshInterval: 1000,
-
     /**
-     * Find a vessel by its exact id, exact MMSI or case-insensitive name
-     * substring. Vessels can share an MMSI; the first that has it is found.
+     * Find a vessel by id (UUIDs case-insensitively), MMSI (1–10 digits; the
+     * first vessel with it) or else a case-insensitive name substring. A
+     * vessel of a hidden category is not found.
      * @param {string|number} query Vessel id, MMSI or partial vessel name.
      * @returns {{ id: string, mmsi: string, name: string, position: {x: number, y: number, z: number}, latitude: number, longitude: number, speedKt: number|null, course: number|null, type: string }|null}
      */
@@ -317,17 +397,23 @@ export function createQueries({
       const q = String(query).trim();
       if (!q) return null;
 
-      let record = state.records.byId.get(q) || null;
-      if (!record && /^\d+$/.test(q)) {
-        record = records.find((r) => r.mmsi === q) || null;
+      let record = recordFor(q);
+      if (record && !shown(record)) record = null;
+      if (!record && /^\d{1,10}$/.test(q)) {
+        const wanted = normalizeMmsi(q);
+        record =
+          records.find((r) => normalizeMmsi(r.mmsi) === wanted && shown(r)) ||
+          null;
       }
       if (!record) {
         const lower = q.toLowerCase();
         record =
-          records.find((r) =>
-            String(r.name || '')
-              .toLowerCase()
-              .includes(lower),
+          records.find(
+            (r) =>
+              shown(r) &&
+              String(r.name || '')
+                .toLowerCase()
+                .includes(lower),
           ) || null;
       }
       if (!record) return null;
@@ -366,7 +452,8 @@ export function createQueries({
       for (const record of records) {
         if (!Number.isFinite(record.lat) || !Number.isFinite(record.lon))
           continue;
-        const position = components.rendering.iconPosition(record);
+        if (!components.rendering.categoryShown(record)) continue;
+        const position = components.rendering.drawnPositionNow(record);
         if (!position) continue;
         const distanceM = distance(centerCartesian, position);
         if (!Number.isFinite(distanceM) || distanceM > range) continue;
@@ -383,7 +470,8 @@ export function createQueries({
     },
 
     /**
-     * Vessels around a point for the Cockpit bridge radar, nearest first.
+     * Vessels the map shows around a point for the Cockpit bridge radar,
+     * nearest first.
      * The ship whose bridge the Cockpit occupies is left out. Distances are
      * great-circle from the AIS positions, so no rendered visual is needed.
      * @param {number} lat Latitude of the centre, degrees.
@@ -404,15 +492,11 @@ export function createQueries({
         Number.isFinite(maxCount) && maxCount > 0 ? Math.floor(maxCount) : 60;
       const center = { lat, lon };
       const subject = state.cockpitSubjectId;
-      const finite = (value) => {
-        if (value === null || value === undefined || value === '') return null;
-        const number = Number(value);
-        return Number.isFinite(number) ? number : null;
-      };
 
       const entries = [];
       records.forEach((record, index) => {
         if (subject && String(record.id) === subject) return;
+        if (!shown(record)) return;
         const distanceM = greatCircleMeters(center, {
           lat: record.lat,
           lon: record.lon,
@@ -427,19 +511,14 @@ export function createQueries({
         name: String(record.name || record.mmsi || ''),
         latitude: record.lat,
         longitude: record.lon,
-        course: finite(record.course),
-        heading: finite(record.heading),
+        course: finiteNumber(record.course),
+        heading: finiteNumber(record.heading),
         type: String(record.type || ''),
-        color: vesselTypeCss(record.type),
+        color: radarColor(record),
         stale: (record.missedRefreshes || 0) > 0,
       }));
     },
 
-    /**
-     * Get positions of all currently loaded vessels.
-     * @param {number} [maxCount=800] Maximum entries to return.
-     * @returns {Array<{ id: string, label: string, position: {x: number, y: number, z: number}, latitude: number, longitude: number }>}
-     */
     /**
      * Whether this layer still carries a vessel, in O(1).
      *
@@ -462,6 +541,12 @@ export function createQueries({
       return Boolean(recordFor(String(id).trim()));
     },
 
+    /**
+     * Drawn positions of up to `maxCount` loaded vessels; vessels not drawn
+     * now are skipped.
+     * @param {number} [maxCount=800] Maximum entries to return.
+     * @returns {Array<{ id: string, label: string, position: {x: number, y: number, z: number}, latitude: number, longitude: number }>}
+     */
     getAllPositions(maxCount = 800) {
       const result = [];
       const records = state.records.all;
@@ -471,7 +556,8 @@ export function createQueries({
 
       for (const record of records) {
         if (result.length >= cap) break;
-        const position = components.rendering.iconPosition(record);
+        if (!components.rendering.categoryShown(record)) continue;
+        const position = components.rendering.drawnPositionNow(record);
         if (!position) continue;
         result.push({
           id: record.id,
@@ -496,31 +582,93 @@ export function createQueries({
       if (!state.feed.enabled) return [];
       const records = state.records.all;
       if (!Array.isArray(records) || !records.length) return [];
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 2000;
+      const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
       const result = [];
       for (const record of records) {
         if (result.length >= limit) break;
+        // The vessels the map shows: a hidden category is left out.
+        if (!components.rendering.categoryShown(record)) continue;
         result.push(mapAnalystRecord(record));
       }
       return result;
+    },
+
+    // A Context card refresh names a specific source vessel. A bare legacy
+    // lookup can still try the MMSI when the key does not identify a row.
+    getContextRecord(key, { exact = false } = {}) {
+      if (!state.feed.enabled) return null;
+      const record = state.records.byId.get(key);
+      if (record) return mapAnalystRecord(record);
+      return exact ? null : undefined;
+    },
+
+    /**
+     * Select a vessel by id as a click on it does: selected with its trail
+     * and card, and centred once (src/data/clickSelect.js).
+     * @param {string|number} id Vessel id.
+     * @param {{center?: boolean}} [options] `center: false` selects it and
+     *   leaves the camera to the caller (a pick from a list frames it).
+     * @returns {boolean} True if a matching vessel was selected; false for a
+     *   vessel of a hidden category.
+     */
+    pickById(id, { center = true } = {}) {
+      if (id === null || id === undefined) return false;
+      const record = recordFor(String(id).trim());
+      if (!record || !state.feed.enabled || !shown(record)) return false;
+      if (center) return components.selection.selectAndFocusVessel(record);
+      if (state.selectedRecord?.id !== record.id)
+        components.selection.selectVessel(record);
+      return true;
     },
 
     /**
      * Select a vessel by id via the same path as a map click
      * (highlight + HUD update). An AIS feed's vessels are keyed by MMSI.
      * @param {string|number} id Vessel id.
-     * @returns {boolean} True if a matching vessel was selected.
+     * @param {{origin?: string}} [options] `origin: 'share-restore'`: a share
+     *   link's vessel, selected even when its category is hidden, as the
+     *   vessel it was made with stays drawn.
+     * @returns {boolean} True if a matching vessel was selected; false for a
+     *   vessel of a hidden category otherwise, and for a station whose
+     *   ground is not known yet (a share link's restore asks again).
      */
-    selectById(id) {
+    selectById(id, { origin = 'programmatic' } = {}) {
       if (id === null || id === undefined) return false;
       const target = String(id).trim();
       if (!target) return false;
       const record = recordFor(target);
-      if (!record) return false;
+      if (!record || (!shown(record) && origin !== 'share-restore'))
+        return false;
+      if (groundPending(record)) return false;
       components.selection.selectVessel(record);
       return true;
+    },
+
+    /**
+     * Follow a vessel by id with the camera (the card's Follow, a spoken
+     * "track"): selected as a click selects it, then followed where the
+     * layer draws it. The one already followed stays followed.
+     * @param {string|number} id Vessel id.
+     * @param {{origin?: string}} [options] `origin: 'share-restore'`: a share
+     *   link's vessel, followed even when its category is hidden.
+     * @returns {boolean} True if the camera follows the vessel; false for a
+     *   vessel of a hidden category otherwise, and for a station whose
+     *   ground is not known yet.
+     */
+    trackById(id, { origin = 'programmatic' } = {}) {
+      if (id === null || id === undefined || !state.feed.enabled) return false;
+      const record = recordFor(String(id).trim());
+      if (!record || (!shown(record) && origin !== 'share-restore'))
+        return false;
+      if (groundPending(record)) return false;
+      if (state.selectedRecord?.id !== record.id)
+        components.selection.selectVessel(record);
+      return components.selection.followSelected();
+    },
+
+    /** Whether the camera follows the selected vessel now. */
+    isFollowed() {
+      return components.selection.isSelectedFollowed();
     },
 
     /**
@@ -580,22 +728,30 @@ export function createQueries({
     /**
      * Describe the selected vessel for the Cockpit bridge view.
      * @returns {object|null} `vesselCockpitInfo` fields plus `seaSurfaceHeightM`
-     *   (the local geoid height the sprite datum uses) and `markHeightM` (the
-     *   height the sprite is drawn at), or null when the layer is off or
-     *   nothing is selected.
+     *   (the height of what it stands on or flies at: the local geoid for a
+     *   vessel, a station's ground, a SAR aircraft's altitude) and
+     *   `markHeightM` (the height the sprite is drawn at), or null when the
+     *   layer is off, nothing is selected or it is a station whose ground
+     *   is not known yet.
      */
     getCockpitSubject() {
       if (!state.feed.enabled) return null;
       const info = vesselCockpitInfo(state.selectedRecord);
-      if (!info) return null;
-      const geoidN = components.tracking.currentGeoidN(
-        info.latitude,
-        info.longitude,
-      );
+      if (!info || groundPending(state.selectedRecord)) return null;
+      // The surface under it and its mark's height as the layer draws it: a
+      // station's ground, a SAR aircraft's reported altitude, else the sea.
+      const record = state.selectedRecord;
+      const heightM = (liftM) =>
+        components.rendering.anchorHeightM(
+          info.latitude,
+          info.longitude,
+          liftM,
+          record,
+        );
       return {
         ...info,
-        seaSurfaceHeightM: vesselDatumHeightM(geoidN, 0),
-        markHeightM: vesselDatumHeightM(geoidN, VESSEL_LIFT_M),
+        seaSurfaceHeightM: heightM(0),
+        markHeightM: heightM(VESSEL_LIFT_M),
       };
     },
 
@@ -627,9 +783,43 @@ export function createQueries({
     },
 
     /**
-     * Return a subset of vessels for the universal detection overlay.
-     * Deterministic stride sampling distributes selections evenly across the
-     * current record list while honoring the overlay's per-layer budget.
+     * The track reference of a loaded vessel, so it can be looked up again
+     * once it has left the feed (see locate).
+     * @param {string} id
+     * @returns {string|null}
+     */
+    referenceOf(id) {
+      if (id === null || id === undefined) return null;
+      return recordFor(String(id).trim())?.reference ?? null;
+    },
+
+    /**
+     * Where a vessel is at the layer's time (the world clock's while the
+     * layer follows it, else now), from its own track: for a vessel that has
+     * left the feed, so it can be found again.
+     * @param {string} id
+     * @param {{reference?: string, signal?: AbortSignal}} [options]
+     * @returns {Promise<{status: 'found', lat: number, lon: number,
+     *   altitudeM: ?number, observedAtMs: number}|{status: 'none'}>}
+     */
+    locate(id, { reference, signal } = {}) {
+      const atMs = followsClock(vesselState)
+        ? vesselState.worldNow()
+        : undefined;
+      return locateOnTrack(
+        vesselState._source,
+        reference ??
+          recordFor(String(id ?? '').trim())?.reference ??
+          String(id ?? ''),
+        { atMs, signal },
+      );
+    },
+
+    /**
+     * Return the vessels drawn now, for the universal detection overlay: the
+     * selected vessel first, then the others in list order. A `maxCount`
+     * below the drawn count samples the list with a deterministic stride;
+     * the selected vessel is never the one left out.
      * @param {Object} [options={}] - Options from the detection system.
      * @param {number} [options.maxCount] - Maximum objects to return (defaults to all).
      * @param {number} [options.seed] - Seed offset for stride sampling.
@@ -650,37 +840,15 @@ export function createQueries({
 
       const selected = state.selectedRecord;
       const result = [];
+      const selectedObject = selected ? detectableObject(selected) : null;
+      if (selectedObject) result.push(selectedObject);
       for (let idx = 0; idx < records.length; idx += 1) {
+        if (result.length >= maxCount) break;
         if ((idx - start) % stride !== 0) continue;
         const record = records[idx];
-        const visual = components.rendering.getVisual(record);
-        // Horizon visibility: a vessel drawn as its model still counts.
-        if (!visual.visible) continue;
-        // The ship the bridge camera rides, its icon hidden, is no object in
-        // view (drawn as its model, it still counts).
-        if (
-          state.cockpitSubjectId &&
-          record.id === state.cockpitSubjectId &&
-          !visual.modelOwnsVisual
-        )
-          continue;
-        const position = visual.position;
-        if (!position) continue;
-        result.push({
-          position,
-          sourceId: record.id,
-          id: record.name || record.mmsi || 'VESSEL',
-          type: 'SEA',
-          skipLabel: record === selected,
-          // Detection hides the callout while this card paints.
-          cardSourceId: VESSEL_OVERLAY_SOURCE_ID,
-          cardEntryId: components.cards.vesselOverlayEntryId(record),
-          klass: record.type
-            ? String(record.type).toUpperCase().slice(0, 14)
-            : undefined,
-          metric: formatKnots(record.speed), // record.speed is knots
-        });
-        if (result.length >= maxCount) break;
+        if (record === selected) continue;
+        const object = detectableObject(record);
+        if (object) result.push(object);
       }
       return result;
     },
@@ -698,7 +866,7 @@ export function createQueries({
       const waitingForFirstPosition =
         state.feed.firstConnectPhase === 'loading';
       return {
-        count: state.feed.count,
+        count: shownCount(),
         lastUpdate: state.feed.lastUpdate,
         loading: state.feed.loading || waitingForFirstPosition,
         loadingLabel: waitingForFirstPosition
@@ -712,6 +880,7 @@ export function createQueries({
             ? 'unavailable'
             : undefined,
         transportStatus: state.feed.transportStatus,
+        keyRequired: state.feed.transportStatus === 'missing-key',
         lastMessageAt: state.feed.lastMessageAt,
         rawRowCount: state.feed.rawRowCount,
         acceptedRowCount: state.feed.acceptedRowCount,
@@ -728,15 +897,10 @@ export function createQueries({
   };
 
   return {
-    aisRetryInSec,
-    describeDegradedAisFeed,
     deriveAisFeedError,
-    hasUsableVesselCoordinates,
     classifyAisFeedSnapshot,
     mapAnalystRecord,
     vesselDatumHeightM,
-    reduceVesselSelection,
-    normalizeSelectionId,
     methods,
   };
 }

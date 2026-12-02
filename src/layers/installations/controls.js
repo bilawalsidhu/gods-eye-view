@@ -1,42 +1,43 @@
-import { describeInstallationFeedback } from '../../data/installationFeedback.js';
+import { installationFeedback } from '../../data/installationFeedback.js';
 import {
   LAYER_ID,
   DISTANCE_PREFILTER_MARGIN_M,
   ANCHOR_REFRESH_M,
 } from './policy.js';
-import { formatNumber, t, tn } from '../../i18n/index.js';
+import { t } from '../../i18n/index.js';
 import { fromDegrees, toCartographicRadians } from '../../geo/ellipsoid.js';
 import { surfaceDistance } from '../../geo/geodesic.js';
 import { toDegrees, toRadians } from '../../geo/vector.js';
 import { cameraOf } from '../../render/rendererOf.js';
+import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { approximateSurfaceDistanceM } from './model.js';
 
-// installationFeedback.js is shared with the HUD (src/loadingFeedback.js) and
-// hands back msg()-marked English plus values; getStats translates them here.
-function localizeInstallationFeedback(feedback) {
-  if (feedback.text !== undefined) {
-    const values = {};
-    if (feedback.reason !== undefined) values.reason = t(feedback.reason);
-    if (feedback.seconds !== undefined) values.seconds = feedback.seconds;
-    return t(feedback.text, values);
+export function createControls({
+  state: layerState,
+  services,
+  parts,
+  source,
+  overlayHost,
+}) {
+  async function searchNearbyFromRow() {
+    if (
+      layerState.nearbySearchBusy ||
+      !layerState.enabled ||
+      layerState.contextAnchor
+    )
+      return;
+    layerState.nearbySearchBusy = true;
+    layerState.panel?.invalidate();
+    try {
+      await methods.searchNearby();
+    } catch (error) {
+      console.warn('[Installations] nearby search failed:', error);
+    } finally {
+      layerState.nearbySearchBusy = false;
+      layerState.panel?.invalidate();
+    }
   }
-  const { count, km } = feedback;
-  if (km) {
-    const kmText = formatNumber(km);
-    return count === 0
-      ? t('No mapped sites within {km} km of the contact', { km: kmText })
-      : tn(
-          count,
-          '{count} mapped site within {km} km of the contact',
-          '{count} mapped sites within {km} km of the contact',
-          { km: kmText },
-        );
-  }
-  return count === 0
-    ? t('No mapped sites in view')
-    : tn(count, '{count} mapped site in view', '{count} mapped sites in view');
-}
 
-export function createControls({ state: layerState, services, parts, source }) {
   const methods = {
     id: LAYER_ID,
 
@@ -48,16 +49,37 @@ export function createControls({ state: layerState, services, parts, source }) {
 
     updateInterval: 0,
 
-    statsRefreshInterval: 1000,
-
     visitNamedMarkers(visitor) {
       parts.namedMarkers.visit(visitor);
     },
 
     /** Request a one-shot Google Maps Places search around the current map view. */
     searchNearby() {
-      layerState.googleSearchRequested = true;
-      return parts.ingestion.loadInstallations();
+      if (!layerState.enabled || layerState.contextAnchor) return;
+      return parts.ingestion.loadInstallations({ searchPlaces: true });
+    },
+
+    /**
+     * The Data Layers row offers the one-shot nearby search while the layer
+     * is on. One search runs at a time; the row repaints when it settles.
+     */
+    getRowControls() {
+      if (!layerState.enabled) return null;
+      return {
+        chips: [
+          {
+            id: 'search-nearby',
+            label: t('Search nearby sites'),
+            title: t('Search for mapped sites around the current view'),
+            icon: 'travel_explore',
+            action: true,
+            disabled: Boolean(
+              layerState.nearbySearchBusy || layerState.contextAnchor,
+            ),
+            onClick: () => void searchNearbyFromRow(),
+          },
+        ],
+      };
     },
 
     /**
@@ -97,12 +119,13 @@ export function createControls({ state: layerState, services, parts, source }) {
       if (!next) {
         if (!previous) return false;
         layerState.contextAnchor = null;
+        layerState.panel?.invalidate();
         parts.viewport.scheduleLoad();
         return true;
       }
       if (
         previous &&
-        parts.model.approximateSurfaceDistanceM(
+        approximateSurfaceDistanceM(
           toRadians(previous.latitude),
           toRadians(previous.longitude),
           next.latitude,
@@ -111,6 +134,7 @@ export function createControls({ state: layerState, services, parts, source }) {
       )
         return false;
       layerState.contextAnchor = next;
+      if (!previous) layerState.panel?.invalidate();
       parts.viewport.scheduleLoad();
       return true;
     },
@@ -127,7 +151,7 @@ export function createControls({ state: layerState, services, parts, source }) {
       for (const record of layerState.records) {
         if (record.kind !== 'installation') continue;
         if (
-          parts.model.approximateSurfaceDistanceM(
+          approximateSurfaceDistanceM(
             centerCartographic.lat,
             centerCartographic.lon,
             record.latitude,
@@ -155,7 +179,7 @@ export function createControls({ state: layerState, services, parts, source }) {
       nearby.sort((a, b) => a.distanceM - b.distanceM);
       return nearby.slice(
         0,
-        Number.isFinite(maxCount) ? Math.max(1, Math.floor(maxCount)) : 50,
+        analystRecordLimit(maxCount, { fallback: 50, min: 1 }),
       );
     },
 
@@ -198,6 +222,29 @@ export function createControls({ state: layerState, services, parts, source }) {
     },
 
     /**
+     * The mapped installation whose label box the shared overlay paints at a
+     * canvas position: what a click lands on from far out, where the dot is
+     * 7 px. Another layer's card or label that takes clicks there wins, so
+     * this answers null. The dot, outline and fill themselves are query port
+     * hits, read with {@link findByPick}. Null for anything else.
+     * @param {{x: number, y: number}|null|undefined} position Canvas CSS px.
+     * @returns {object|null} As {@link getById}.
+     */
+    findAt(position) {
+      if (!Number.isFinite(position?.x) || !Number.isFinite(position?.y))
+        return null;
+      let top = null;
+      try {
+        top = overlayHost?.hitTest?.(position.x, position.y) ?? null;
+      } catch {
+        top = null;
+      }
+      if (top) return null;
+      const id = parts.namedMarkers?.labelAt?.(position) ?? null;
+      return id ? methods.getById(id) : null;
+    },
+
+    /**
      * Select and frame a mapped installation from another contextual UI.
      * @param {string} id Source-backed installation id.
      * @returns {boolean} True when an available installation was focused.
@@ -210,11 +257,11 @@ export function createControls({ state: layerState, services, parts, source }) {
       if (!parts.selection.selectRecord(record.id)) return false;
       cameraOf(layerState.viewer).flyToBounds(
         {
-          center: {
-            lon: record.longitude,
-            lat: record.latitude,
-            height: parts.rendering.installationSurfaceHeightM(record),
-          },
+          center: fromDegrees(
+            record.longitude,
+            record.latitude,
+            parts.rendering.installationSurfaceHeightM(record),
+          ),
           radius: 18000,
         },
         { durationS: 1.4 },
@@ -240,7 +287,7 @@ export function createControls({ state: layerState, services, parts, source }) {
         )
           continue;
         result.push({
-          id: record.name || record.id,
+          id: record.id || record.name,
           name: record.name || null,
           class: record.class || null,
           kind: record.kind || null,
@@ -285,13 +332,12 @@ export function createControls({ state: layerState, services, parts, source }) {
         retryAt: layerState.retryAt,
         retrying: layerState.loading && Boolean(layerState.failureReason),
         failureReason: layerState.failureReason,
-        statusMessage: localizeInstallationFeedback(
-          describeInstallationFeedback({
-            ...layerState,
-            count: layerState.lastUpdate ? mappedCount : undefined,
-            retrying: layerState.loading && Boolean(layerState.failureReason),
-          }),
-        ),
+        // English: the analyst reads it as is; displays translate it.
+        statusMessage: installationFeedback({
+          ...layerState,
+          count: layerState.lastUpdate ? mappedCount : undefined,
+          retrying: layerState.loading && Boolean(layerState.failureReason),
+        }),
         loadingLabel: layerState.loading
           ? t('loading mapped installation context')
           : '',

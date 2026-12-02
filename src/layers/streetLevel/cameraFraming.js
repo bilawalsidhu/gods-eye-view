@@ -1,5 +1,5 @@
 import { plausibleSurfaceHeight, sampledSurfaceHeight } from './view.js';
-import { toRadians } from '../../geo/index.js';
+import { fromDegrees, toRadians } from '../../geo/index.js';
 import { cameraOf, findQuery } from '../../render/rendererOf.js';
 
 /** Fly the globe camera once to frame a photo after it opens. */
@@ -17,9 +17,11 @@ export function createCameraFraming({ state }) {
   }
 
   /** Ask for the camera as a photo starts opening: a ticket for `frame`, null when refused (cockpit). */
-  function begin() {
+  function begin({ keepSelection = false } = {}) {
     if (!navigation?.begin || !navigation.reassert) return { generation: null };
-    const generation = navigation.begin('photo');
+    const generation = navigation.begin('photo', {
+      cancelPendingSelection: !keepSelection,
+    });
     return generation === false ? null : { generation };
   }
 
@@ -59,7 +61,7 @@ export function createCameraFraming({ state }) {
     };
     const started = cameraOf(state.viewer).flyToBounds(
       {
-        center: { lon: position.lon, lat: position.lat, height: ground + 2 },
+        center: fromDegrees(position.lon, position.lat, ground + 2),
         radius: 4,
       },
       {

@@ -1,4 +1,3 @@
-import { readLayerSource } from '../testSupport/readLayerSource.mjs';
 // src/data/trackedModelForm.test.mjs
 //
 // The TRACKED contact's form and size: selecting an aircraft changes its
@@ -11,19 +10,7 @@ import { readLayerSource } from '../testSupport/readLayerSource.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
-import flightsLayer, {
-  _setTrackedFlightRefreshStateForTest,
-  _trackedModelRegimeActiveForTest as flightsRegimeActive,
-  _updateTrackedModelForTest as flightsDriveTrackedModel,
-  _trackedBillboardColorForTest as flightsTrackedBillboardColor,
-  _driveFleetModelHandoffForTest as flightsDriveFleetModel,
-  _ensureFleetModelForTest as flightsEnsureFleetModel,
-  _trackedModelForTest as flightsTrackedModel,
-  _trackedIconLookForTest as flightsTrackedIconLook,
-  _modelSetIdsForTest as flightsModelSetIds,
-  _iconForTest as flightsIcon,
-  _setIconForTest as flightsSetIcon,
-} from './flights.js';
+import flightsLayer from './flights.js';
 import militaryFlightsLayer, {
   _setTrackedMilitaryRefreshStateForTest,
   _trackedModelRegimeActiveForTest as militaryRegimeActive,
@@ -36,6 +23,7 @@ import militaryFlightsLayer, {
   _modelSetIdsForTest as militaryModelSetIds,
   _iconForTest as militaryIcon,
   _setIconForTest as militarySetIcon,
+  _setCockpitDetectionSubjectForTest as militarySetCockpit,
 } from './militaryFlights.js';
 import { clearTr3bRegistry, setTr3b } from './tr3bRegistry.js';
 import {
@@ -47,6 +35,20 @@ import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
 import { loadFleetModelSet } from './fleetModels.js';
 import { aircraftLayerModelSpec } from '../layers/flights/modelSpec.js';
 import { fetchPublicFile } from '../testSupport/fleetGlb.mjs';
+const {
+  _setTrackedFlightRefreshStateForTest,
+  _trackedModelRegimeActiveForTest: flightsRegimeActive,
+  _updateTrackedModelForTest: flightsDriveTrackedModel,
+  _trackedBillboardColorForTest: flightsTrackedBillboardColor,
+  _driveFleetModelHandoffForTest: flightsDriveFleetModel,
+  _ensureFleetModelForTest: flightsEnsureFleetModel,
+  _trackedModelForTest: flightsTrackedModel,
+  _trackedIconLookForTest: flightsTrackedIconLook,
+  _modelSetIdsForTest: flightsModelSetIds,
+  _iconForTest: flightsIcon,
+  _setIconForTest: flightsSetIcon,
+  _setCockpitDetectionSubjectForTest: flightsSetCockpit,
+} = flightsLayer.testing;
 
 // The layers draw only once the fleet model set has loaded; load it from disk.
 const _silentInfo = console.info;
@@ -81,7 +83,13 @@ if (typeof globalThis.window === 'undefined') {
  *  a query port whose height samples are `sampleHeight`'s. */
 function viewerAtHeight(
   height,
-  { tilesLoaded = true, sampleHeight = () => undefined, eye } = {},
+  {
+    tilesLoaded = true,
+    sampleHeight = () => undefined,
+    eye,
+    capabilities,
+    frame,
+  } = {},
 ) {
   const tileset = { show: true, tilesLoaded };
   const draw = fakeDrawPort();
@@ -102,11 +110,28 @@ function viewerAtHeight(
     entities: { remove() {} },
   };
   return bindFakeCesiumCamera(viewer, {
+    capabilities,
     draw,
     globe: { isSettled: (kind) => kind !== 'tiles' || tileset.tilesLoaded },
     query: { sampleHeightNow: () => sampleHeight() },
     canvas: viewer.scene.canvas,
+    ...(frame ? { frame } : {}),
   });
+}
+
+/** A frame port whose `preRender` listeners run on `tick()`. */
+function manualFrame() {
+  const listeners = new Set();
+  return {
+    requestRender() {},
+    on(_phase, cb) {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    tick() {
+      for (const cb of [...listeners]) cb({});
+    },
+  };
 }
 
 /** The layer's fleet or tracked models set in the viewer's fake draw port. */
@@ -166,6 +191,7 @@ const LAYERS = [
     modelSetIds: flightsModelSetIds,
     trackedBillboardColor: flightsTrackedBillboardColor,
     trackedIconLook: flightsTrackedIconLook,
+    setCockpit: flightsSetCockpit,
     /** How far a grounded A320 stands its origin above the ground (scaled wheel clearance). */
     bellyM: aircraftLayerModelSpec(FLIGHTS_META).bellyM,
     seed({
@@ -175,6 +201,7 @@ const LAYERS = [
       onGround = false,
       models = [],
       trackedModelEligible = true,
+      meta = {},
     }) {
       const billboard = contactBillboard();
       _setTrackedFlightRefreshStateForTest({
@@ -192,6 +219,7 @@ const LAYERS = [
           altitude: 10_668,
           ...FLIGHTS_META,
           onGround,
+          ...meta,
         },
       });
       return iconView(icao24, flightsIcon, flightsSetIcon);
@@ -208,6 +236,7 @@ const LAYERS = [
     modelSetIds: militaryModelSetIds,
     trackedBillboardColor: militaryTrackedBillboardColor,
     trackedIconLook: militaryTrackedIconLook,
+    setCockpit: militarySetCockpit,
     bellyM: aircraftLayerModelSpec(MILITARY_META).bellyM,
     seed({
       viewer,
@@ -216,6 +245,7 @@ const LAYERS = [
       onGround = false,
       models = [],
       trackedModelEligible = true,
+      meta = {},
     }) {
       const billboard = contactBillboard();
       _setTrackedMilitaryRefreshStateForTest({
@@ -233,6 +263,7 @@ const LAYERS = [
           altitudeFt: 35_000,
           ...MILITARY_META,
           onGround,
+          ...meta,
         },
       });
       return iconView(icao24, militaryIcon, militarySetIcon);
@@ -1176,16 +1207,108 @@ for (const fixture of LAYERS) {
 
       viewer.draw.ready(modelSet(fixture, viewer, 'tracked').spec.id, ICAO);
       fixture.driveTrackedModel();
-      assert.equal(
-        fixture.ensureFleetModel(ICAO),
-        null,
-        'once the tracked model draws, the fleet model lets go',
-      );
+      const kept = fixture.ensureFleetModel(ICAO);
+      assert.ok(kept, 'once the tracked model draws, the fleet model is kept');
+      assert.equal(kept.ready, true, 'loaded');
+      assert.equal(kept.show, false, 'but hidden: one model draws the contact');
       assert.equal(
         fixture.trackedBillboardColor()[3],
         0,
         'the tracked model is the visual',
       );
+    } finally {
+      fixture.layer.setParams({ models3d: false });
+      fixture.layer.stopTracking();
+    }
+  });
+
+  test(`${fixture.name}: deselecting hands the contact straight back to its loaded fleet model, with no icon flash`, () => {
+    clearTr3bRegistry();
+    try {
+      fixture.layer.setParams({ models3d: true });
+      const viewer = viewerAtHeight(30_000);
+      const position = Cesium.Cartesian3.fromDegrees(-97.71, 30.21, 10_668);
+      const icon = fixture.seed({
+        viewer,
+        models: [
+          [
+            ICAO,
+            {
+              ready: true,
+              show: true,
+              modelMatrix: Cesium.Matrix4.fromTranslation(position),
+            },
+          ],
+        ],
+        trackedModelEligible: null,
+      });
+      fixture.driveTrackedModel();
+      viewer.draw.ready(modelSet(fixture, viewer, 'tracked').spec.id, ICAO);
+      fixture.driveTrackedModel();
+      assert.equal(
+        fixture.trackedModel().ready,
+        true,
+        'the tracked model draws',
+      );
+      icon.show = false; // as selecting it hides it
+
+      fixture.layer.stopTracking();
+      const fleetItem = modelSet(fixture, viewer, 'fleet').items.get(ICAO);
+      assert.equal(
+        fleetItem?.show,
+        true,
+        'the kept fleet model draws the contact in the same frame',
+      );
+      assert.equal(icon.show, false, 'and its icon never shows');
+      assert.equal(
+        modelSet(fixture, viewer, 'tracked').items.has(ICAO),
+        false,
+        'the tracked model is gone',
+      );
+    } finally {
+      fixture.layer.setParams({ models3d: false });
+      fixture.layer.stopTracking();
+    }
+  });
+
+  test(`${fixture.name}: deselecting shows the icon only when no fleet model is loaded`, () => {
+    clearTr3bRegistry();
+    try {
+      fixture.layer.setParams({ models3d: true });
+      const viewer = viewerAtHeight(30_000);
+      // Selected as an icon: no fleet model at all.
+      let icon = fixture.seed({
+        viewer,
+        models: [],
+        trackedModelEligible: null,
+      });
+      fixture.layer.stopTracking();
+      assert.equal(icon.show, true, 'no fleet model: the icon');
+
+      // A fleet model still loading when it is deselected.
+      icon = fixture.seed({
+        viewer,
+        models: [[ICAO, { ready: false, show: false }]],
+        trackedModelEligible: null,
+      });
+      fixture.layer.stopTracking();
+      assert.equal(icon.show, true, 'a fleet model not loaded yet: the icon');
+      assert.notEqual(
+        modelSet(fixture, viewer, 'fleet').items.get(ICAO)?.show,
+        true,
+        'and the model stays hidden until it loads',
+      );
+
+      // 3D turned off meanwhile: the icon, and the fleet model goes.
+      icon = fixture.seed({
+        viewer,
+        models: [[ICAO, { ready: true, show: false }]],
+        trackedModelEligible: null,
+      });
+      fixture.layer.setParams({ models3d: false });
+      fixture.layer.stopTracking();
+      assert.equal(icon.show, true, '3D off: the icon');
+      assert.equal(fixture.ensureFleetModel(ICAO), null, 'no fleet model kept');
     } finally {
       fixture.layer.setParams({ models3d: false });
       fixture.layer.stopTracking();
@@ -1229,10 +1352,11 @@ for (const fixture of LAYERS) {
         fleetItem.minPixelSize,
         'the same minimum pixel size',
       );
-      assert.notDeepEqual(
-        trackedItem.tint,
-        fleetItem.tint,
-        'only the colour differs',
+      assert.deepEqual(trackedItem.tint, fleetItem.tint, 'the same colour');
+      assert.deepEqual(
+        trackedItem.colorBlend,
+        fleetItem.colorBlend,
+        'the same colour blend',
       );
     } finally {
       fixture.layer.setParams({ models3d: false });
@@ -1263,11 +1387,27 @@ for (const fixture of LAYERS) {
         fleet.scaleByDistance,
         'the same scale by distance',
       );
+      assert.deepEqual(tracked.color, fleet.color, 'the same colour');
       // A landing changes the fleet icon's scale, and the tracked one's with it.
       fixture.seed({ viewer, onGround: true });
       const grounded = fixture.trackedIconLook(ICAO);
       assert.notEqual(grounded.fleet.scale, fleet.scale);
       assert.equal(grounded.tracked.sprite.scale, grounded.fleet.scale);
+    } finally {
+      fixture.layer.stopTracking();
+    }
+  });
+
+  test(`${fixture.name}: with view sheets, the tracked icon draws its fleet view`, () => {
+    clearTr3bRegistry();
+    try {
+      const viewer = viewerAtHeight(30_000, { capabilities: new Set(['viewSheets']) });
+      fixture.seed({ viewer });
+      const { tracked, fleet } = fixture.trackedIconLook(ICAO);
+      assert.equal(tracked.image, fleet.image);
+      assert.equal(typeof tracked.image.views, 'string');
+      assert.equal(tracked.imageLod, undefined);
+      assert.equal(fleet.imageLod, undefined);
     } finally {
       fixture.layer.stopTracking();
     }
@@ -1307,6 +1447,62 @@ for (const fixture of LAYERS) {
     }
   });
 
+  test(`${fixture.name}: in Cockpit the pilot's own airframe takes no tracked model`, () => {
+    clearTr3bRegistry();
+    try {
+      fixture.layer.setParams({ models3d: true });
+      const viewer = viewerAtHeight(1);
+      fixture.seed({ viewer });
+      assert.equal(
+        fixture.regimeActive(),
+        true,
+        'control: outside Cockpit the contact does model',
+      );
+
+      fixture.setCockpit(true, ICAO);
+      assert.equal(
+        fixture.regimeActive(),
+        false,
+        'in Cockpit you sit in your own airframe',
+      );
+
+      fixture.setCockpit(false, null);
+      assert.equal(
+        fixture.regimeActive(),
+        true,
+        'leaving Cockpit restores the handoff',
+      );
+    } finally {
+      fixture.setCockpit(false, null);
+      fixture.layer.setParams({ models3d: false });
+      fixture.layer.stopTracking();
+    }
+  });
+
+  test(`${fixture.name}: a tracked ground station's mast stands upright`, () => {
+    clearTr3bRegistry();
+    fixture.layer.stopTracking();
+    fixture.layer.setParams({ models3d: false });
+    const frame = manualFrame();
+    const viewer = viewerAtHeight(30_000, { frame });
+    try {
+      fixture.seed({
+        viewer,
+        tracked: false,
+        meta: { klass: 'station', typeCode: null, track: 90 },
+      });
+      assert.equal(fixture.layer.pickById(ICAO, { center: false }), true);
+      frame.tick();
+      const prefix = fixture.name === 'flights' ? 'flights' : 'military';
+      const item = viewer.draw.find(`${prefix}-tracked-icon:`)?.items.get(ICAO);
+      assert.ok(item, 'the tracked icon draws the station');
+      assert.equal(item.rotationMode, 'screen');
+      assert.equal(item.rotation, 0, 'a mast is drawn upright');
+    } finally {
+      fixture.layer.stopTracking();
+    }
+  });
+
   test(`${fixture.name}: deselecting drops the tracked model`, () => {
     clearTr3bRegistry();
     try {
@@ -1327,49 +1523,3 @@ for (const fixture of LAYERS) {
     }
   });
 }
-
-test('both layers reset the per-selection tracked-model state', async () => {
-  for (const name of ['flights.js', 'militaryFlights.js']) {
-    const source = readLayerSource(new URL(`./${name}`, import.meta.url));
-    // The reset must be reachable from the real teardown, not only a test seam.
-    assert.match(
-      source,
-      /(?:parts\.\w+\.)?_releaseTrackedModel\(\s*,?\s*\);\n\s*(?:parts\.\w+\.)?_resetTrackedSelectionState\(\s*,?\s*\);/,
-      `${name}: deselect clears the per-selection state in the production path`,
-    );
-    assert.match(
-      source,
-      /(?:(?:flightState|state)\.)?_trackedIcao\s*=\s*icao24;\n\s*(?:parts\.\w+\.)?_resetTrackedSelectionState\(\s*,?\s*\);/,
-      `${name}: selecting a contact starts from a clean per-selection state`,
-    );
-  }
-});
-
-test('the tracked model follows the fleet model rule, and the fleet the 3D toggle', async () => {
-  for (const name of ['flights.js', 'militaryFlights.js']) {
-    const source = readLayerSource(new URL(`./${name}`, import.meta.url));
-    const regime =
-      /^([ \t]*)function _trackedModelRegimeActive\b[\s\S]*?\n\1\}/m.exec(
-        source,
-      )?.[0];
-    assert.ok(regime, `${name}: _trackedModelRegimeActive is defined`);
-    assert.match(
-      regime,
-      /_trackedModelEligible === true/,
-      `${name}: the tracked contact takes its place in the fleet cap`,
-    );
-    assert.match(
-      regime,
-      /(?:parts\.\w+\.)?_modelRegimeActive\(\s*\)/,
-      `${name}: and the fleet's regime`,
-    );
-    const fleet = /^([ \t]*)function _modelRegimeActive\b[\s\S]*?\n\1\}/m.exec(
-      source,
-    )?.[0];
-    assert.match(
-      fleet,
-      /if\s*\(\s*!(?:(?:flightState|state)\.)?_models3dEnabled,?\s*\)\s*return\s*false;/,
-      `${name}: the fleet regime still obeys the DISPLAY-rail 3D toggle`,
-    );
-  }
-});

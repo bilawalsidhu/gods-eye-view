@@ -16,7 +16,7 @@ export function createLifecycle({
   // While on with a catalog, satellites can be shown at any time in reach of
   // their element sets. Registered once; off, the layer has no time to show,
   // and each step tells the clock once it has settled.
-  worldClock.register({
+  const clockSource = {
     id: 'satellites',
     coverage: () => {
       if (!layerState._enabled || !layerState._catalog.size) return null;
@@ -26,8 +26,10 @@ export function createLifecycle({
         end: now + SATELLITE_COVERAGE_MS,
       };
     },
-  });
-  const { holdContinuousRender, releaseContinuousRender } = services.render;
+  };
+  // Unregistered on destroy, so a page that builds the app again holds no old layer; init
+  // registers it again.
+  let uncover = worldClock.register(clockSource);
   const { registerPickOwner, unregisterPickOwner } = services.picking;
 
   /** Run the shared per-frame tick before each frame draws. */
@@ -38,15 +40,21 @@ export function createLifecycle({
   const methods = {
     // Catalog data refresh; propagation remains preRender-owned.
 
-    async init(viewer) {
+    async init(viewer, { panel = null } = {}) {
+      layerState._panel = panel;
+      uncover ??= worldClock.register(clockSource);
       // Asked first: a viewer without one fails before anything is built.
       const frame = frameOf(viewer);
       parts.catalog._abortActiveUpdates();
       clearFocusTarget('satellites');
+      for (const model of parts.stationModels ?? [])
+        model._destroyStationModel();
+      parts.viewSprites?._destroy?.();
       layerState._viewer = viewer;
       layerState._catalog = new Map();
       layerState._points = new Map();
       layerState._detectionObjects = new Map();
+      layerState._detectionResult.length = 0;
       layerState._orbitPaths = new Map();
       layerState._count = 0;
       layerState._lastUpdate = null;
@@ -92,30 +100,29 @@ export function createLifecycle({
 
     enable(viewer) {
       layerState._enabled = true;
-      holdContinuousRender('satellites'); // per-frame animator (perf wave 2)
+      // Drawn as often as the dots move on screen (rendering.js, the pace).
+      parts.rendering._startPace();
       parts.rendering._setPointsShown(
         parts.controls.satelliteVisualsVisible(
           layerState._enabled,
           layerState._params.showPoints,
         ),
       );
-      // Orbit rings + persistent ISS host label — show them; the ISS's ring
-      // follows its class (and its tracking).
+      // Orbit rings + persistent ISS host label — show them.
       for (const noradId of layerState._orbitPaths.keys())
         parts.rendering._setOrbitPathShown(
           noradId,
-          noradId === ISS_NORAD
-            ? parts.controls._issOrbitVisible()
-            : parts.controls.satelliteVisualsVisible(
-                layerState._enabled,
-                layerState._params.showOrbits,
-              ),
+          parts.controls.satelliteVisualsVisible(
+            layerState._enabled,
+            layerState._params.showOrbits,
+          ),
         );
       parts.labels._syncIssOverlay();
       // Re-attach input handlers and preRender propagation
       parts.interaction._installClickHandler(viewer);
-      // Pick-ownership (H2): satellite dot ids are numeric NORAD catalog numbers;
-      // the registry hands predicates String()-coerced ids, so match via Number().
+      // Pick-ownership: satellite dot ids are numeric NORAD catalog numbers;
+      // the registry hands predicates String()-coerced ids, so match via
+      // Number().
       registerPickOwner('satellites', (pickedId) => {
         const norad = Number(pickedId);
         return Number.isFinite(norad) && layerState._points.has(norad);
@@ -131,10 +138,13 @@ export function createLifecycle({
       parts.catalog._abortActiveUpdates();
       parts.tracking._cancelPendingTrackingRestore();
       layerState._enabled = false;
-      releaseContinuousRender('satellites');
+      parts.rendering._stopPace();
       parts.rendering._setPointsShown(false);
       parts.rendering._setOrbitPathsShown(false);
+      for (const model of parts.stationModels ?? [])
+        model._updateStationModel(); // off: releases the model
       parts.tracking._clearTracking();
+      parts.stationPanel._syncStationPanel(); // off: takes the panel down
       parts.labels._syncIssOverlay();
       // Remove click handler + keydown listener + preRender propagation while disabled
       layerState._clickSubscription?.();
@@ -154,7 +164,9 @@ export function createLifecycle({
 
     destroy(viewer) {
       parts.catalog._abortActiveUpdates();
-      releaseContinuousRender('satellites'); // direct-destroy path (perf wave 2 fix)
+      uncover?.();
+      uncover = null;
+      parts.rendering._stopPace();
       layerState._enabled = false;
       parts.tracking._clearTracking();
       parts.tracking._cancelPendingTrackingRestore();
@@ -172,10 +184,15 @@ export function createLifecycle({
       }
       layerState._overlayHost.clearSource(ISS_OVERLAY_SOURCE_ID);
       layerState._overlayHost.setVisible(ISS_OVERLAY_SOURCE_ID, false);
+      for (const model of parts.stationModels ?? [])
+        model._destroyStationModel();
+      parts.viewSprites?._destroy?.();
+      parts.stationPanel._destroyStationPanel();
       // The dots', tracked dot's and rings' sets are disposed of
       parts.rendering._detach(viewer);
       layerState._points.clear();
       layerState._detectionObjects.clear();
+      layerState._detectionResult.length = 0;
       layerState._orbitPaths.clear();
       layerState._catalog.clear();
       layerState._denseIds = [];
@@ -184,7 +201,7 @@ export function createLifecycle({
       layerState._denseStatus = 'idle';
       layerState._denseError = null;
       layerState._catalogRevision++;
-      layerState._rowControlsListener = null;
+      layerState._panel = null;
       layerState._count = 0;
       layerState._lastUpdate = null;
       layerState._coreStale = false;

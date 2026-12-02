@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ShareLinkManager } from './sharelink.js';
 import { ShareRestoration } from './ui/shareRestoration.js';
-import { DataLayerManager } from './data/manager.js';
+import { DataLayerManager } from './testSupport/dataLayerManager.mjs';
 import {
   LAYER_STATE_REGISTRY,
   REGISTERED_LAYER_IDS,
@@ -138,6 +138,89 @@ test("the app's own hash writes never trigger a restore", (t) => {
   window.dispatchEvent(new Event('popstate'));
   assert.equal(restores, 0);
   assert.equal(manager._initialRestorePending, false);
+  manager.destroy();
+});
+
+test('restore applies a hash even when the address already shows it', (t) => {
+  installTab(t, SHARE_A);
+  const manager = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()));
+  manager.completeInitialRestore(manager.parseInitialHash().restoreToken);
+  const restored = [];
+  manager.watchNavigation((state) => restored.push(state));
+  // Back landed here already, so the hash is known and a hashchange is ignored.
+  window.dispatchEvent(new Event('hashchange'));
+  assert.equal(restored.length, 0);
+  assert.equal(manager.restore(SHARE_A), true);
+  assert.equal(restored.length, 1);
+  manager.destroy();
+});
+
+test('restore reports a hash that is not a share state as not restored', (t) => {
+  installTab(t, SHARE_A);
+  const manager = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()));
+  manager.completeInitialRestore(manager.parseInitialHash().restoreToken);
+  const restored = [];
+  manager.watchNavigation((state) => restored.push(state));
+  assert.equal(manager.restore('not-a-share-state'), false);
+  assert.equal(restored.length, 0);
+  // The caller's hashchange fallback is not swallowed as already known.
+  assert.equal(manager._knownHash, null);
+  assert.equal(manager.restore(SHARE_A), true);
+  assert.equal(restored.length, 1);
+  manager.destroy();
+});
+
+test('holding writes first writes a view change still waiting for its debounce', (t) => {
+  installTab(t, SHARE_A);
+  const timers = installManualTimers(t);
+  const manager = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()));
+  manager.completeInitialRestore(manager.parseInitialHash().restoreToken);
+  const before = window.location.hash;
+  manager._buildHashParams = () => new URLSearchParams('v=2&lat=5');
+  manager._scheduleUpdate();
+  assert.equal(window.location.hash, before, 'still waiting');
+  manager.holdWrites(true);
+  assert.equal(window.location.hash, '#v=2&lat=5', 'written before the hold');
+  manager._buildHashParams = () => new URLSearchParams('v=2&lat=9');
+  assert.equal(manager.snapshotHash(), 'v=2&lat=9');
+  assert.equal(
+    window.location.hash,
+    '#v=2&lat=5',
+    'snapshot leaves the URL alone',
+  );
+  manager._scheduleUpdate();
+  assert.equal(timers.size, 0, 'nothing scheduled while held');
+  manager.destroy();
+});
+
+test('each owner releases only its own hold on writes', (t) => {
+  installTab(t, SHARE_A);
+  const timers = installManualTimers(t);
+  const manager = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()));
+  manager.completeInitialRestore(manager.parseInitialHash().restoreToken);
+  manager.holdWrites(true, 'opening');
+  manager.holdWrites(true);
+  manager.holdWrites(false, 'opening');
+  manager._scheduleUpdate();
+  assert.equal(timers.size, 0, 'Stories still holds them');
+  manager.holdWrites(false);
+  assert.equal(timers.size, 1, 'written again once none holds');
+  manager.destroy();
+});
+
+test('a hash write keeps the state another owner stored on the entry', (t) => {
+  installTab(t, SHARE_A);
+  const written = [];
+  globalThis.history.state = { gevStories: { stories: 'explore', depth: 1 } };
+  const replace = globalThis.history.replaceState;
+  globalThis.history.replaceState = (state, title, next) => {
+    written.push(state);
+    replace(state, title, next);
+  };
+  const manager = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()));
+  manager.completeInitialRestore(manager.parseInitialHash().restoreToken);
+  manager._updateHash();
+  assert.deepEqual(written, [{ gevStories: { stories: 'explore', depth: 1 } }]);
   manager.destroy();
 });
 

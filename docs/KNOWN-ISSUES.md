@@ -48,41 +48,8 @@ Next iteration candidates:
 
 ---
 
-### CCTV panel can appear "missing"
-Status: Open (workaround available)
-
-Context:
-- The rails lay their panels out themselves. No panel is dragged into place at
-  startup and no stored position is read, so a panel that looks missing is
-  collapsed or its layer is off rather than parked off-screen. The CCTV panel
-  starts collapsed and stays that way until you open it or a camera activates.
-
-Workaround:
-- Check that the CCTV layer is enabled in the Layers panel, then open the panel
-  from its header control; it also opens on its own when a camera activates.
-- To force it open on an ordinary load, store the expanded state and reload. In
-  the browser console:
-  - `localStorage.setItem('godsEyeView.v6.panelCollapsed.cctv-panel', '0');`
-  - `location.reload();`
-- Removing that key instead returns the panel to its default, which is collapsed:
-  - `localStorage.removeItem('godsEyeView.v6.panelCollapsed.cctv-panel');`
-  - `location.reload();`
-- Neither console line changes anything when the page was opened from a share
-  link: a shared view is laid out from the link, not from what this browser has
-  stored, so open the panel from its header control instead.
-
-Related keys (current versions):
-- Panel collapsed state: `godsEyeView.v6.panelCollapsed.<panel-id>` — `'0'` open,
-  `'1'` closed, absent means the panel's own default. A view opened from a share
-  link ignores the stored value entirely.
-- Panel positions: `godsEyeView.v8.panelPos.<panel-id>` — the current layout
-  writes none.
-- CCTV calibration: `godsEyeView.cctv.calibration.v2`
-
----
-
-### Height-datum residuals (branch `feat/height-datum`, pending merge)
-Status: Open (owner-accepted 2026-07-08, documented)
+### Height-datum residuals
+Status: Open (accepted, documented)
 
 - **Cold-start floor latency:** at a freshly-visited airport, grounded/low aircraft
   float low for ~1–2 poll cycles (30–60 s) and rise as terrain floors resolve;
@@ -105,16 +72,21 @@ Status: Open (source limits, by design)
   15-minute density product derived from Vaisala NLDN/GLD360 on an approximately
   8 km grid, for the Americas and Pacific only (110°E across the dateline to 0°,
   25°S–80°N). It is not a live strike counter or an all-clear.
-- **Cyclone advisories cover NOAA's basins only:** the Atlantic and the
-  eastern/central North Pacific (NHC and CPHC). Storms elsewhere do not appear.
-  The cone is forecast-center uncertainty, not storm size.
+- **Cyclone advisories come from two agencies:** NHC and CPHC for the Atlantic
+  and the eastern/central North Pacific, and the Joint Typhoon Warning Center
+  (JTWC) for the western North Pacific, North Indian Ocean and Southern
+  Hemisphere. JTWC is not the official warning centre for those basins, and its
+  winds are 1-minute averages, higher than the 10-minute winds regional centres
+  quote. The NHC cone is forecast-center uncertainty, not storm size; JTWC's
+  34-knot wind danger area is not a cone.
 - **Satellite clouds:** global infrared is hourly with typically 2–3 hours of
   source latency. Clouds only is a brightness filter, not a cloud mask.
 - **Wind is a forecast.** The animation flows through one forecast on an
   approximately 1° grid and does not advance forecast time or follow the
-  observed-history timeline.
-- **History is not shared.** Share links carry the weather layers and their
-  settings but open at Latest.
+  world timeline.
+- **Shared history depends on the source.** A share link made away from Live
+  opens at the same world time, paused; a weather product shows its frame there
+  only while the source still serves it, otherwise it reports the gap.
 - **3D Tiles detail window during history playback:** when a frame's detail image
   is slow to arrive, the window may fall back to the coarser full-extent image
   until it does.
@@ -239,3 +211,15 @@ Context:
 - Rain radar, Satellite clouds, Lightning density, Wind and Cyclone advisories
   are in the Weather group of Data Layers. Their current limits are listed under
   "Weather layers: coverage and meaning" above.
+
+---
+
+## Storage keys
+
+- Panel collapsed state: `godsEyeView.v6.panelCollapsed.<panel-id>` — `'0'` open,
+  `'1'` closed, absent means the panel's own default. A view opened from a share
+  link ignores the stored value entirely. Context uses
+  `godsEyeView.v6.panelCollapsed.global-context-panel`.
+- Panel positions: `godsEyeView.v8.panelPos.<panel-id>` — the current layout
+  writes none.
+- CCTV calibration: `godsEyeView.cctv.calibration.v2`

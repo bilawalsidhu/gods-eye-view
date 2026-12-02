@@ -1,7 +1,13 @@
+import { isFollowing } from '../../data/followed.js';
 import { isPointerFree } from '../../data/inputOwnership.js';
 import { inputFor } from '../../input/dispatcher.js';
 import { canvasOf, findCamera, findFrame } from '../../render/rendererOf.js';
 import { worldClock } from '../../time/worldClock.js';
+import {
+  ROCKET_MISSION_AMBIENT_OVERLAY_SOURCE_ID,
+  ROCKET_MISSION_SELECTED_OVERLAY_SOURCE_ID,
+  cockpitActive,
+} from './policy.js';
 
 const HOVER_PICK_INTERVAL_MS = 120;
 
@@ -150,20 +156,37 @@ function restoreCameraView(viewer, view, landedView) {
 /** The longest name a timeline mark carries, as in the mission index. */
 const MARK_LABEL_LENGTH = 27;
 
-export function createLifecycle({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+function markerLaunchId(hit) {
+  if (
+    hit?.sourceId !== ROCKET_MISSION_AMBIENT_OVERLAY_SOURCE_ID &&
+    hit?.sourceId !== ROCKET_MISSION_SELECTED_OVERLAY_SOURCE_ID
+  )
+    return null;
+  return hit.entryId.startsWith('launch:') ? hit.entryId.slice(7) : null;
+}
+
+export function createLifecycle({ state: layerState, services, parts }) {
   const { holdContinuousRender, releaseContinuousRender } = services.render;
+  const overlayAt = (position) =>
+    services.overlays?.hitTestWorldOverlay?.(position?.x, position?.y);
+  const missionsShown = () =>
+    layerState._enabled && parts.rendering.missionsShown();
+  const focusLaunch = (id, { move = true } = {}) => {
+    if (!id) return false;
+    const launch = layerState._launches.find((entry) => entry.id === id);
+    if (!launch) return false;
+    parts.selection.setSelectedMission(launch.id);
+    if (move) parts.selection.focusMission(launch);
+    parts.controls.notifyGlobePick(launch.id);
+    return true;
+  };
   let hover = null;
   // While on, the launches loaded span the time from the first to the last,
   // each one a mark labelled with its mission's name (the launch's where it
   // has none), cut short and in capitals as the mission index shows names.
   // Registered once; off, the layer has no time to show, and each step tells
   // the clock once it has settled.
-  worldClock.register({
+  const clockSource = {
     id: 'rocket-launches',
     coverage: () => {
       if (!layerState._enabled) return null;
@@ -184,11 +207,16 @@ export function createLifecycle({
       if (!marks.length) return null;
       return { start: marks[0].time, end: marks.at(-1).time, marks };
     },
-  });
+  };
+  // Unregistered on destroy, so a page that builds the app again holds no old layer; init
+  // registers it again.
+  let uncover = worldClock.register(clockSource);
 
   const methods = {
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
       layerState._viewer = viewer;
+      parts.controls?.watchRowControls?.(panel);
+      uncover ??= worldClock.register(clockSource);
       layerState._enabled = false;
       parts.panel.createMissionPanel();
       parts.overlays.createReplayVehicleOverlay();
@@ -200,25 +228,48 @@ export function createLifecycle({
       layerState._orbitMatches = 0;
       parts.overlays.clearMissionOverlaySources();
       const input = inputFor(viewer);
+      const overlayClicks = new WeakSet();
+      const unsubscribeLabelClick = input.onOverlayClick((event) => {
+        if (!missionsShown()) return false;
+        const hit = overlayAt(event.screenPosition);
+        if (!hit) return false;
+        // Capture the painted hit before other handlers can invalidate the
+        // overlay. An unrelated label keeps the click above mission geometry.
+        overlayClicks.add(event);
+        // The label is the card on top, so every other layer and the cockpit
+        // leave its click alone. In the cockpit, which holds the camera, the
+        // label and the dot select the mission without moving there.
+        return focusLaunch(markerLaunchId(hit), { move: !cockpitActive() });
+      });
       const unsubscribeClick = input.onClick((event) => {
-        if (!layerState._enabled || !parts.rendering.missionsShown()) return;
-        // The click's pick position (CSS px), as the click picked it.
-        const launchId = parts.rendering.launchIdFromPicks(
-          parts.rendering.missionHitsAt(event.position, 12),
-        );
-        if (!launchId) return;
-        parts.selection.setSelectedMission(launchId);
-        parts.selection.focusMission(
-          layerState._launches.find((launch) => launch.id === launchId),
+        // Another layer's card or label on top is that layer's click, read
+        // once per click as every layer reads it.
+        if (
+          !missionsShown() ||
+          overlayClicks.has(event) ||
+          services.picking?.clickCard?.(event)
+        )
+          return;
+        focusLaunch(
+          parts.rendering.launchIdFromPicks(
+            parts.rendering.missionHitsAt(event.position),
+          ),
+          { move: !cockpitActive() },
         );
       });
       hover = createLaunchHover({
         viewer,
-        enabled: () => layerState._enabled && parts.rendering.missionsShown(),
-        launchAt: parts.rendering.launchMarkerAt,
+        enabled: missionsShown,
+        launchAt(position) {
+          const hit = overlayAt(position);
+          return hit
+            ? Boolean(markerLaunchId(hit))
+            : parts.rendering.launchMarkerAt(position);
+        },
       });
       const unsubscribeHover = input.onPointer('move', hover.move);
       layerState._inputSubscription = () => {
+        unsubscribeLabelClick();
         unsubscribeClick();
         unsubscribeHover();
       };
@@ -236,7 +287,7 @@ export function createLifecycle({
       layerState._sourceController.abort();
       layerState._sourceController = new AbortController();
       layerState._enabled = true;
-      holdContinuousRender('rocket-launches'); // per-frame animator (perf wave 2)
+      holdContinuousRender('rocket-launches'); // per-frame animator
       layerState._lifecycleToken++;
       layerState._postTleRetryCount = 0;
       try {
@@ -269,16 +320,22 @@ export function createLifecycle({
         layerState._entryLandedView = null;
       }
       const token = layerState._lifecycleToken;
-      const flying = parts.selection.focusFullGlobe(layerState._viewer, {
-        complete: () => {
-          if (token === layerState._lifecycleToken)
-            layerState._entryLandedView = captureCameraView(layerState._viewer);
-        },
-        cancel: () => {
-          if (token === layerState._lifecycleToken)
-            layerState._entryCameraView = null;
-        },
-      });
+      const followed = isFollowing(layerState._viewer);
+      if (followed) layerState._cameraReleased = true;
+      const flying =
+        !followed &&
+        parts.selection.focusFullGlobe(layerState._viewer, {
+          complete: () => {
+            if (token === layerState._lifecycleToken)
+              layerState._entryLandedView = captureCameraView(
+                layerState._viewer,
+              );
+          },
+          cancel: () => {
+            if (token === layerState._lifecycleToken)
+              layerState._entryCameraView = null;
+          },
+        });
       if (!flying) layerState._entryCameraView = null;
       if (layerState._selectedLaunchId)
         parts.selection.setSelectedMission(
@@ -317,27 +374,38 @@ export function createLifecycle({
       parts.overlays.hideReplayVehicleOverlay();
       layerState._selectedLaunchId = null;
       parts.overlays.clearMissionOverlaySources();
-      await parts.ingestion.restoreSatelliteDependency();
       parts.panel.renderMissionPanel();
+      await parts.ingestion.restoreSatelliteDependency();
       layerState.coverageChanged();
     },
 
     async destroy(viewer) {
+      parts.controls?.watchRowControls?.(null);
       hover?.destroy();
+      uncover?.();
+      uncover = null;
       hover = null;
       layerState._sourceController.abort();
-      releaseContinuousRender('rocket-launches'); // direct-destroy path (perf wave 2 fix)
+      releaseContinuousRender('rocket-launches'); // direct-destroy path
       layerState._enabled = false;
       layerState._lifecycleToken++;
       layerState._updateDirty = false;
-      await parts.ingestion.restoreSatelliteDependency();
+      // A failed Satellites restore still tears everything else down; the
+      // failure is reported once teardown is complete.
+      let restoreError = null;
+      try {
+        await parts.ingestion.restoreSatelliteDependency();
+      } catch (error) {
+        restoreError = error;
+      }
+      layerState._inputSubscription?.();
+      layerState._inputSubscription = null;
+      parts.satelliteIntents.connect(null);
       parts.panel.clearMissionRosterHover();
       parts.replay.stopMissionReplay();
       layerState._cameraReleased = true;
       parts.selection.stopMissionZoomAnchor();
       parts.ingestion.clearPostTleRetry();
-      layerState._inputSubscription?.();
-      layerState._inputSubscription = null;
       if (layerState._declutterHandler) layerState._declutterHandler();
       layerState._declutterHandler = null;
       parts.launchPad.destroyLaunchPadZonePrimitive();
@@ -364,6 +432,7 @@ export function createLifecycle({
       layerState._satelliteStateBeforeMission = null;
       layerState._satelliteActivationPromise = null;
       layerState._dataManager = null;
+      if (restoreError) throw restoreError;
     },
   };
 

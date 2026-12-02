@@ -29,7 +29,8 @@ export const TIMELINE_UNSEEN_MS = 60_000;
  * or null when it carries fewer than two.
  * @param {unknown} value
  * @returns {Array<{atMs: number, lat: number, lon: number,
- *   altitudeM: number|null}>|null}
+ *   altitudeM: number|null, onGround?: boolean}>|null} `onGround` only where
+ *   the fix says.
  */
 export function readTimelineFixes(value) {
   if (!Array.isArray(value)) return null;
@@ -46,17 +47,46 @@ export function readTimelineFixes(value) {
     )
       continue;
     const altitudeM = Number(fix?.altitudeM);
-    fixes.push({
+    const read = {
       atMs,
       lat,
       lon,
       altitudeM:
         fix?.altitudeM != null && Number.isFinite(altitudeM) ? altitudeM : null,
-    });
+    };
+    if (typeof fix?.onGround === 'boolean') read.onGround = fix.onGround;
+    fixes.push(read);
   }
   if (fixes.length < 2) return null;
   fixes.sort((a, b) => a.atMs - b.atMs);
   return fixes;
+}
+
+/** The share of records whose fixes reach no further than fixesReachMs. */
+export const FIXES_REACH_SHARE = 0.9;
+
+/**
+ * How far the fixes a snapshot's records carry reach: the time by which
+ * FIXES_REACH_SHARE of them have their newest fix, so a few reaching far
+ * ahead do not stand for the rest (those whose fixes end sooner left), or
+ * null when none carries fixes.
+ * @param {Array<{fixes?: unknown}>|undefined} records
+ * @returns {number|null}
+ */
+export function fixesReachMs(records) {
+  const reaches = [];
+  for (const record of records ?? []) {
+    if (!Array.isArray(record?.fixes)) continue;
+    let reach = -Infinity;
+    for (const fix of record.fixes) {
+      const atMs = Number(fix?.atMs);
+      if (Number.isFinite(atMs) && atMs > reach) reach = atMs;
+    }
+    if (reach > -Infinity) reaches.push(reach);
+  }
+  if (!reaches.length) return null;
+  reaches.sort((a, b) => a - b);
+  return reaches[Math.ceil(FIXES_REACH_SHARE * reaches.length) - 1];
 }
 
 /**

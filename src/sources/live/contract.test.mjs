@@ -4,6 +4,7 @@ import {
   createFlightSource,
   createMilitarySource,
   createVesselSource,
+  normalizeOpenSkyAircraft,
   normalizeReadsbAircraft,
   normalizeVesselObservation,
   openSkySnapshot,
@@ -11,6 +12,7 @@ import {
   readSnapshotTimeline,
   vesselSnapshot,
 } from './index.js';
+import { KNOT_MPS } from '../../data/units.js';
 
 const now = 1800000000000;
 const aircraft = [
@@ -75,6 +77,8 @@ test('position-less OpenSky rows are seen, not missing; malformed rows stay inco
   const unpositioned = ['DEF456', ...aircraft.slice(1)];
   unpositioned[5] = null;
   unpositioned[6] = null;
+  assert.equal(normalizeOpenSkyAircraft(aircraft)?.id, 'abc123');
+  assert.equal(normalizeOpenSkyAircraft(unpositioned), null);
   const snapshot = openSkySnapshot({ states: [aircraft, unpositioned] });
   assert.equal(snapshot.records.length, 1);
   assert.equal(snapshot.complete, true);
@@ -217,7 +221,7 @@ test('vessel identity, opaque reference and heading/course remain distinct, unkn
   assert.equal(row.reference, 'opaque-reference');
   assert.equal(row.headingDeg, 45);
   assert.equal(row.courseDeg, 60);
-  assert.equal(row.speedMps, 10 * 0.514444);
+  assert.equal(row.speedMps, 10 * KNOT_MPS);
   assert.equal(row.altitudeDatum, 'sea-surface');
   assert.equal(row.observedAtMs, now);
   assert.equal('extra' in row, false);
@@ -613,4 +617,86 @@ test('a vessel with no name is not named by its id; a ten-digit MMSI is an MMSI'
     ['1234567890', '1234567890'],
   );
   assert.equal(named.name, 'EVER GIVEN');
+});
+
+test('aircraft a feed names as estimated are marked estimated, and only those', () => {
+  const row = (id) => [id, 'TEST1', 'US', 1, 1, -77, 39, 1000, false, 100, 90];
+  const vectors = openSkySnapshot({
+    time: 1,
+    states: [row('abc123'), row('def456')],
+    estimatedByIcao: ['ABC123', 'zzz999'],
+  }).records;
+  assert.equal(vectors[0].estimated, true);
+  assert.equal('estimated' in vectors[1], false);
+  assert.equal(
+    'estimated' in openSkySnapshot({ states: [row('abc123')] }).records[0],
+    false,
+  );
+  const rows = readsbSnapshot(
+    {
+      ac: [
+        { hex: 'abc123', lat: 39, lon: -77, estimated: true },
+        { hex: 'def456', lat: 39, lon: -77 },
+      ],
+    },
+    { observedAtMs: null },
+  ).records;
+  assert.equal(rows[0].estimated, true);
+  assert.equal('estimated' in rows[1], false);
+});
+
+test('a type sent alongside the state vectors becomes the record type code', () => {
+  const row = (id) => [id, 'TEST1', 'US', 1, 1, -77, 39, 1000, false, 100, 90];
+  const snapshot = openSkySnapshot({
+    time: 1,
+    states: [row('abc123'), row('def456')],
+    typeByIcao: { abc123: ' ec45 ', zzz999: 'B738' },
+  });
+  assert.equal(snapshot.records[0].typeCode, 'EC45');
+  assert.equal(snapshot.records[1].typeCode, null);
+  assert.equal(
+    openSkySnapshot({ states: [row('abc123')] }).records[0].typeCode,
+    null,
+  );
+});
+
+test('a feed ground transmitter reaches the observation in both shapes', () => {
+  const vector = (id) => [
+    id,
+    'TXLU03',
+    null,
+    now / 1000,
+    now / 1000,
+    11.78,
+    48.35,
+    null,
+    true,
+  ];
+  const snapshot = openSkySnapshot(
+    {
+      time: now / 1000,
+      states: [vector('342351'), vector('3c41c2')],
+      transmitterByIcao: ['342351'],
+    },
+    { now },
+  );
+  const byId = new Map(snapshot.records.map((row) => [row.id, row]));
+  assert.equal(byId.get('342351').transmitter, true);
+  assert.equal(Object.hasOwn(byId.get('3c41c2'), 'transmitter'), false);
+  const row = {
+    hex: '342351',
+    lat: 48.35,
+    lon: 11.78,
+    alt_baro: 'ground',
+    category: 'C0',
+    type: 'adsb_icao_nt',
+  };
+  assert.equal(normalizeReadsbAircraft(row, now).transmitter, true);
+  assert.equal(
+    Object.hasOwn(
+      normalizeReadsbAircraft({ ...row, type: 'adsb_icao' }, now),
+      'transmitter',
+    ),
+    false,
+  );
 });

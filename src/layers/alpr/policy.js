@@ -41,8 +41,6 @@ export const MAX_RENDERED = 1500;
 export const DIRECTION_CONE_M = 90;
 export const DIRECTION_CONE_HALF_ANGLE_DEG = 20;
 
-export const EARTH_MEAN_RADIUS_M = 6371008.8;
-
 /** Query boxes are snapped outward to this grid so nearby camera moves reuse
  * one accepted viewport snapshot rather than rebuilding records on every pan. */
 export const QUERY_SNAP_DEGREES = 0.05;
@@ -75,6 +73,3 @@ export const SURFACE_BELOW_FLOOR_M = 30;
 /** Rendered-surface refinements per paint while the camera is still. */
 export const SURFACE_SAMPLES_PER_PAINT = 2;
 export const SURFACE_ABOVE_FLOOR_M = 40;
-
-/** OSM attribution may collapse after five seconds; full credit stays in Data attribution. */
-export const CREDIT_DISPLAY_MS = 5000;

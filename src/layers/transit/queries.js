@@ -1,7 +1,4 @@
 import {
-  ACTIVATION_ENTER_ALTITUDE_M,
-  FEED_STALE_AFTER_MS,
-  aggregateTransitFeedHealth,
   transitDetectionClass,
   transitDetectionId,
   transitDetectionMetric,
@@ -9,42 +6,29 @@ import {
 import {
   TRANSIT_ENABLED_FEEDS,
   getRegisteredTransitFeed,
+  transitRouteLabel,
 } from '../../data/transitFeeds.js';
-import { transitModeTier } from '../../data/transitPresetStyle.js';
 import { t, tn } from '../../i18n/index.js';
 import {
   TRANSIT_STATION_DESCRIPTION,
   transitStationSegments,
 } from './stationModel.js';
+import { transitModeTier } from '../../data/transitPresetStyle.js';
+import { displayMotion } from '../../data/transitMovement.js';
+import {
+  ACTIVATION_ENTER_ALTITUDE_M,
+  FEED_STALE_AFTER_MS,
+  aggregateTransitFeedHealth,
+  vehicleReportTimeMs,
+} from '../../data/transitPolicy.js';
 
-/**
- * The row's count, split into the two populations the row draws.
- *
- * The Transit row shows live GTFS-RT vehicles AND the static SNCF station
- * network. One number for both would read as a count of trains, so the two
- * are named separately: "12 vehicles · 2792 stations".
- *
- * A population that is absent is NOT shown as a zero: a layer that has the
- * stations but no live vehicles yet reads "2792 stations", not "0 vehicles ·
- * 2792 stations". When neither is loaded the label is empty, which is the
- * panel's own way of saying there is nothing to count.
- *
- * @param {number} vehicles The live vehicle count.
- * @param {number} stations The mapped station count.
- * @returns {string} The count label, or '' when there is nothing to count.
- */
-export function transitCountLabel(vehicles, stations) {
-  const hasVehicles = Number.isFinite(vehicles) && vehicles > 0;
-  const hasStations = Number.isFinite(stations) && stations > 0;
-  if (hasVehicles && hasStations)
-    return t('{vehicles} vehicles · {stations} stations', {
-      vehicles: String(vehicles),
-      stations: String(stations),
-    });
-  if (hasVehicles) return t('{count} vehicles', { count: String(vehicles) });
-  if (hasStations) return t('{count} stations', { count: String(stations) });
-  return '';
-}
+/** The display's motion word as a record field for the Context card. */
+const MOTION_FIELD = Object.freeze({
+  'EN ROUTE': 'moving',
+  STOPPED: 'stopped',
+  WAITING: 'waiting',
+  'NO FIX': 'no-fix',
+});
 
 /** Regions, not feeds: one region can carry several feeds (Rio has two). */
 const TRANSIT_REGION_COUNT = new Set(
@@ -86,12 +70,8 @@ export function createQueries({ state, parts }) {
   /**
    * A stable 32-bit hash of a vehicle key, mixed with the caller's seed.
    *
-   * Selection has to survive ordinary churn. Striding by position in the map
-   * meant that one bus leaving at the front renumbered every bus behind it, so
-   * a single removal swapped the whole labelled set for its neighbours —
-   * visible as every callout jumping one vehicle sideways. A hash of the key
-   * belongs to the vehicle, not to its place in a list, so a removal anywhere
-   * leaves every other vehicle's standing untouched.
+   * Ranking by a hash of the key preserves every other vehicle's standing
+   * when one is removed.
    *
    * @param {string} key
    * @param {number} seed
@@ -119,13 +99,10 @@ export function createQueries({ state, parts }) {
    * pass writes in place, so they are live without a copy; only the motion
    * word is re-read per paint, and only for the entries actually handed over.
    *
-   * Two older rules stand. Visibility is applied FIRST: sampling the whole
-   * fleet and then discarding the hidden ones meant a single visible bus in a
-   * fleet of five thousand could fall outside the sample and go unlabelled
-   * while the overlay had thousands of slots free. And selection among the
-   * visible is by hash, not by position, so the labelled set is stable as
-   * vehicles come and go. The selected vehicle is handed over with
-   * `skipLabel` — it has its own fuller card.
+   * Apply visibility before sampling so a visible vehicle is never lost to a
+   * sample of the whole fleet. Select among visible vehicles by hash so the
+   * labelled set stays stable as vehicles come and go. The selected vehicle
+   * is handed over with `skipLabel` — it has its own fuller card.
    *
    * @param {{maxCount?: number, seed?: number}} [options]
    * @returns {Array<object>}
@@ -253,10 +230,14 @@ export function createQueries({ state, parts }) {
      * query engine. On demand only (once per spoken query); [] while the
      * layer is off.
      * @param {number} [maxCount=Infinity] Most records to return.
-     * @returns {Array<Object>} {id, label, routeId, mode, lat, lon, speedMps, courseDeg, status, occupancy}.
+     * @returns {Array<Object>} {id, label, routeId, mode, lat, lon, speedMps, courseDeg, status, occupancy},
+     *   plus `key` (the layer's own vehicle key, which a map click carries),
+     *   `route`, `operator`, `place`, `observedMs` and `motion` (what the
+     *   display shows: moving, stopped, waiting or no-fix) for the Context card.
      */
     getAnalystRecords(maxCount = Infinity) {
       if (!state._enabled) return [];
+      const now = Date.now();
       const num = (v) => (Number.isFinite(v) ? v : null);
       const result = [];
       for (const entry of state._vehicles.values()) {
@@ -264,46 +245,29 @@ export function createQueries({ state, parts }) {
         const record = entry.record || {};
         if (!Number.isFinite(record.lat) || !Number.isFinite(record.lon))
           continue;
+        const feed = feedForEntry(state, entry);
+        const reportedMs = vehicleReportTimeMs(record, entry.fetchedAt);
         result.push({
           id: record.label || record.id || entry.key,
           label: record.label || null,
           routeId: record.routeId || null,
           mode: entry.mode || null,
+          routeType: entry.routeType ?? null,
           lat: record.lat,
           lon: record.lon,
           speedMps: num(record.speedMps),
           courseDeg: num(entry.courseDeg ?? record.bearing),
           status: record.status || null,
           occupancy: record.occupancy || null,
-          // The station fields belong to the STATION network this same row
-          // draws. A vehicle record carries them empty, so one declared
-          // shape covers both halves of the merged layer.
-          name: null,
-          shortCode: null,
-          uic: null,
-          segment: null,
-        });
-      }
-      // The French passenger-station network the same row draws. Its rows are
-      // station records, not vehicle records, so they carry the station's own
-      // fields rather than a vehicle's.
-      for (const station of drawnStations()) {
-        if (result.length >= maxCount) break;
-        result.push({
-          id: station.id,
-          label: station.name,
-          routeId: null,
-          mode: 'station',
-          lat: station.lat,
-          lon: station.lon,
-          speedMps: null,
-          courseDeg: null,
-          status: station.shortCode || null,
-          occupancy: null,
-          name: station.name,
-          shortCode: station.shortCode,
-          uic: station.uic,
-          segment: station.segment,
+          key: entry.key,
+          route:
+            record.routeId && feed
+              ? transitRouteLabel(feed, record.routeId)
+              : record.routeId || null,
+          operator: feed?.name || null,
+          place: feed?.region || null,
+          observedMs: Number.isFinite(reportedMs) ? reportedMs : null,
+          motion: MOTION_FIELD[displayMotion(entry, now).word] || null,
         });
       }
       return result;
@@ -455,4 +419,29 @@ export function createQueries({ state, parts }) {
   };
 
   return { methods, refreshDetectCache };
+}
+
+/**
+ * The row's count, split into the two populations the row draws.
+ *
+ * The Transit row shows live GTFS-RT vehicles AND the static SNCF station
+ * network. One number for both would read as a count of trains, so the two
+ * are named separately: "12 vehicles · 2792 stations". A population that is
+ * absent is not shown as a zero; when neither is loaded the label is empty.
+ *
+ * @param {number} vehicles The live vehicle count.
+ * @param {number} stations The mapped station count.
+ * @returns {string} The count label, or '' when there is nothing to count.
+ */
+export function transitCountLabel(vehicles, stations) {
+  const hasVehicles = Number.isFinite(vehicles) && vehicles > 0;
+  const hasStations = Number.isFinite(stations) && stations > 0;
+  if (hasVehicles && hasStations)
+    return t('{vehicles} vehicles · {stations} stations', {
+      vehicles: String(vehicles),
+      stations: String(stations),
+    });
+  if (hasVehicles) return t('{count} vehicles', { count: String(vehicles) });
+  if (hasStations) return tn(stations, '{count} station', '{count} stations');
+  return '';
 }

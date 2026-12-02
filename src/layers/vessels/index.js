@@ -11,8 +11,12 @@ import { createPhotos } from './photos.js';
 import { createTesting } from './testing.js';
 import { createEvidence } from './evidence.js';
 import { createQueries } from './queries.js';
+import { createControls } from './controls.js';
 import { followsClock } from './policy.js';
-import { createSnapshotTimeline } from '../../time/snapshotTimeline.js';
+import {
+  createSnapshotTimeline,
+  snapshotAnswer,
+} from '../../time/snapshotTimeline.js';
 import { worldClock } from '../../time/worldClock.js';
 /** Compose one vessel layer with application-owned scene services. */
 export function createVesselLayer({ source, services, options = {} } = {}) {
@@ -29,10 +33,10 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
   parts.testing = createTesting(context);
   parts.evidence = createEvidence(context);
   parts.queries = createQueries(context);
+  parts.controls = createControls(context);
   parts.snapshots = createVesselSnapshotRenderer({
     state: vesselState.state,
     placement: services?.placement ?? null,
-    records: vesselState.state.records,
     rendering: parts.rendering,
     tracking: parts.tracking,
     selection: parts.selection,
@@ -58,6 +62,7 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
       layer.source = source;
     },
     followsClock: () => followsClock(vesselState),
+    timedAnswer: snapshotAnswer,
     reloadAtClock: () => vesselState.timeline.reload(),
   });
   // Vessels follow the world clock while the source declares a timeline.
@@ -77,22 +82,17 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
       state.feed.count = state.records.all.length;
       state.feed.lastUpdate = null;
     },
-    resumeLive: () => {
-      void parts.ingestion.loadLivePositions(vesselState.state.viewer);
-    },
+    resumeLive: () => parts.ingestion.resumeLive(vesselState.state.viewer),
   });
   Object.assign(
     layer,
     parts.queries.methods,
     parts.lifecycle.methods,
     parts.ingestion.methods,
+    parts.controls.methods,
   );
   layer.source = source?.label || 'Vessels';
   Object.assign(layer, {
-    applyVesselFocusDeemphasis: parts.rendering.applyVesselFocusDeemphasis,
-    buildVesselCard: parts.cards.buildVesselCard,
-    buildSelectedVesselCard: parts.cards.buildSelectedVesselCard,
-    cardScreenSeparated: parts.cards.cardScreenSeparated,
     /** The vessel's Open Vessel Photos photo, once its lookup answered. */
     getVesselPhoto: (id) =>
       parts.photos.vesselPhoto(vesselState.state.records.byId.get(id)),
@@ -100,16 +100,3 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
   Object.defineProperty(layer, 'testing', { value: parts.testing });
   return layer;
 }
-export { AIS_FIRST_CONNECT_GRACE_MS } from './policy.js';
-export {
-  VESSEL_OVERLAY_SOURCE_ID,
-  VESSEL_LABEL_GRID_PX,
-  VESSEL_DEFAULT_LABEL_LIMIT,
-  VESSEL_OVERLAY_MAX_COHORT,
-  VESSEL_CARD_FADE_DISTANCE_M,
-  normalizeVesselType,
-  vesselTypeCss,
-  accentForVesselType,
-  vesselOverlayCohortLimit,
-  applyVesselOverlayPolicy,
-} from '../../data/vesselLabels.js';

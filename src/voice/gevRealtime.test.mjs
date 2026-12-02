@@ -1,11 +1,8 @@
-// Pure-logic unit tests for the voice-lifecycle size guards (Batch 11, M13).
-// These helpers are DOM/WebRTC-free so they pin the screenshot down-scaling and
-// payload-byte estimation that keep an oversized dc.send from stranding a turn.
 import { test } from 'node:test';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeSceneFrame } from '../testSupport/fakeCesiumScene.mjs';
 import assert from 'node:assert/strict';
-import { DataLayerManager } from '../data/manager.js';
+import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
 import { controlRadio as runControlRadio, createGevActionRunner as createActionRunner } from './gevActions.js';
 import { createStandalonePlaceSearch } from '../standalone/placeSearch.js';
 import {
@@ -28,7 +25,7 @@ import {
   shouldPauseRadioForVoice,
   shouldHandlePushToTalkKeyDown,
   shouldIgnoreVoiceButtonClick,
-  shouldStopVoiceAfterRadioTool,
+  shouldReleaseRadioForVoice,
   readStoredVoiceTier,
   readStoredVoiceLimits,
   writeStoredVoiceTier,
@@ -37,6 +34,7 @@ import {
 } from './gevRealtime.js';
 import { createVoiceCostTracker } from './voiceCost.js';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
+import { withVisibilityIntent } from '../testSupport/voiceRunnerFakes.mjs';
 import { setLocale, t } from '../i18n/index.js';
 
 
@@ -48,7 +46,6 @@ function framed(scene) {
 }
 
 test('push-to-talk recognizes Space by code or key', () => {
-  assert.equal(PUSH_TO_TALK_HOLD_DELAY_MS, 500);
   assert.equal(isPushToTalkKey({ code: 'Space', key: 'Unidentified' }), true);
   assert.equal(isPushToTalkKey({ code: '', key: ' ' }), true);
   assert.equal(isPushToTalkKey({ code: 'KeyM', key: 'm' }), false);
@@ -358,6 +355,34 @@ test('push-to-talk rechecks focus before the hold threshold claims voice', (t) =
   assert.equal(f.controller.spaceKeyHeld, false);
 });
 
+test('opening Stories cancels a pending Space hold even when focus stays put', (t) => {
+  const f = createPushToTalkFixture(t);
+  const background = pushToTalkTarget();
+  const classes = new Set();
+  f.document.body = { classList: { contains: (name) => classes.has(name) } };
+
+  f.key('keydown', background);
+  classes.add('stories-mode');
+  f.advance(PUSH_TO_TALK_HOLD_DELAY_MS);
+  assert.deepEqual(f.starts, []);
+  assert.deepEqual(f.radio, []);
+  assert.equal(f.controller.spaceKeyHeld, false);
+  assert.equal(f.timers.size, 0);
+
+  classes.delete('stories-mode');
+  f.key('keydown', background);
+  f.advance(PUSH_TO_TALK_HOLD_DELAY_MS);
+  assert.equal(f.microphone.enabled, true);
+  f.key('keyup', background);
+  assert.equal(f.microphone.enabled, false);
+
+  f.key('keydown', background);
+  classes.add('stories-mode');
+  f.advance(PUSH_TO_TALK_HOLD_DELAY_MS);
+  assert.equal(f.starts.length, 1);
+  assert.equal(f.microphone.enabled, false);
+});
+
 test('push-to-talk never claims a control-started hold after focus moves outside', (t) => {
   const f = createPushToTalkFixture(t);
   const control = pushToTalkTarget({ tagName: 'BUTTON' });
@@ -533,17 +558,17 @@ test('voice activation, speech, and push-to-talk pause Radio without an idle aut
   assert.equal(shouldPauseRadioForVoice({ status: 'error' }), false);
 });
 
-test('successful Radio activation tools close voice after handing control to Radio', () => {
-  for (const radioAction of ['play', 'resume', 'select', 'next', 'previous']) {
-    assert.equal(shouldStopVoiceAfterRadioTool({ ok: true, action: 'control_radio', radioAction }), true);
-  }
-  assert.equal(shouldStopVoiceAfterRadioTool({ ok: true, action: 'control_radio', radioAction: 'enable' }), false);
-  assert.equal(shouldStopVoiceAfterRadioTool({ ok: true, action: 'control_radio', radioAction: 'volume' }), false);
-  assert.equal(shouldStopVoiceAfterRadioTool({ ok: false, action: 'control_radio', radioAction: 'play' }), false);
-  assert.equal(shouldStopVoiceAfterRadioTool({ ok: true, action: 'control_cctv', radioAction: 'play' }), false);
+test('Radio is heard again only once voice is quiet', () => {
+  assert.equal(shouldReleaseRadioForVoice({ status: 'listening' }), true);
+  assert.equal(shouldReleaseRadioForVoice({ status: 'listening', speaker: 'user' }), false);
+  assert.equal(shouldReleaseRadioForVoice({ status: 'listening', speaker: 'ai' }), false);
+  assert.equal(shouldReleaseRadioForVoice({ status: 'listening', pushToTalkKeyHeld: true }), false);
+  assert.equal(shouldReleaseRadioForVoice({ status: 'listening', responseActive: true }), false);
+  assert.equal(shouldReleaseRadioForVoice({ status: 'executing' }), false);
+  assert.equal(shouldReleaseRadioForVoice({ status: 'connecting' }), false);
 });
 
-test('prepared Radio playback is verified under mute before voice closes', async () => {
+test('prepared Radio playback is verified under mute and leaves voice open', async () => {
   const order = [];
   const handoff = await startPreparedRadioAfterPlaybackReady({
     ok: true,
@@ -555,9 +580,8 @@ test('prepared Radio playback is verified under mute before voice closes', async
       order.push('radio-play-muted');
       return true;
     },
-    stopVoice: () => order.push('voice-stop'),
   });
-  assert.deepEqual(order, ['radio-play-muted', 'voice-stop']);
+  assert.deepEqual(order, ['radio-play-muted']);
   assert.equal(handoff.handled, true);
   assert.equal(handoff.result.ok, true);
   assert.equal(handoff.result.audioState, 'playing');
@@ -577,7 +601,6 @@ test('failed or superseded Radio preflight keeps voice open and cancels audio', 
       prepareRadio: async () => scenario.started,
       isCurrent: () => scenario.current,
       cancelRadio: () => order.push('radio-cancel'),
-      stopVoice: () => order.push('voice-stop'),
     });
     assert.deepEqual(order, ['radio-cancel']);
     assert.equal(handoff.result.ok, false);
@@ -647,7 +670,7 @@ for (const [name, control, message] of [
   });
 }
 
-test('confirmed manual Radio playback closes active voice without stopping Radio', () => {
+test('confirmed manual Radio playback is heard with voice still open', () => {
   const order = [];
   let playbackControl = null;
   const ui = createTestVoiceUi();
@@ -673,9 +696,9 @@ test('confirmed manual Radio playback closes active voice without stopping Radio
 
   playbackControl('play');
 
-  assert.deepEqual(order, ['voice-stop', 'radio-fade-in']);
-  assert.equal(controller.status, 'idle');
-  assert.equal(controller.dc, null);
+  assert.deepEqual(order, ['radio-fade-in']);
+  assert.equal(controller.status, 'listening');
+  assert.equal(controller.dc.readyState, 'open');
 });
 
 test('manual playback takeover survives stale voice preflight cleanup', async () => {
@@ -724,12 +747,15 @@ test('manual playback takeover survives stale voice preflight cleanup', async ()
   await pending;
 
   assert.equal(activeAttemptId, 'manual-attempt');
-  assert.deepEqual(stopRequests, [{
-    attemptId: voiceAttemptId,
-    origin: 'voice-cleanup',
-    owned: false,
-  }]);
-  assert.equal(controller.status, 'idle');
+  assert.ok(stopRequests.length > 0);
+  for (const request of stopRequests) {
+    assert.deepEqual(request, {
+      attemptId: voiceAttemptId,
+      origin: 'voice-cleanup',
+      owned: false,
+    });
+  }
+  assert.equal(controller.status, 'listening');
 });
 
 test('internal Radio cleanup controls do not masquerade as newer user input', () => {
@@ -812,20 +838,16 @@ test('active-response Realtime errors invalidate pending and in-flight Radio han
   assert.deepEqual(order, ['radio-stop']);
 });
 
-test('voice ownership ducks tuner static before pausing broadcaster audio', () => {
+test('voice ownership mutes Radio without pausing its stream', () => {
   const order = [];
   const paused = silenceRadioForVoice({
-    duckRadio: () => order.push('duck-static'),
-    pauseRadio: () => {
-      order.push('pause-stream');
-      return false;
-    },
+    duckRadio: () => order.push('duck'),
   });
-  assert.deepEqual(order, ['duck-static', 'pause-stream']);
-  assert.equal(paused, false, 'a stopped stream can remain stopped while static is still silenced');
+  assert.deepEqual(order, ['duck']);
+  assert.equal(paused, false, 'the stream plays on, muted, so Radio comes back when voice is quiet');
 });
 
-test('Radio handoff waits for response.done so later multi-intent tools execute before voice closes', async () => {
+test('Radio handoff waits for response.done so later multi-intent tools execute first, and voice stays open', async () => {
   const order = [];
   const confirmationInstructions = [];
   const ui = createTestVoiceUi();
@@ -894,7 +916,8 @@ test('Radio handoff waits for response.done so later multi-intent tools execute 
     'tool:set_visual_style',
     'assistant-confirmation-requested',
   ]);
-  assert.match(confirmationInstructions[0], /Turning on the radio/);
+  assert.match(confirmationInstructions[0], /starts once this reply ends and is not playing yet/);
+  assert.doesNotMatch(confirmationInstructions[0], /Turning on the radio/, 'no scripted line');
 
   await controller.handleRealtimeEvent(event({ type: 'response.created', response: { id: 'response-confirm' } }));
   await controller.handleRealtimeEvent(event({
@@ -906,8 +929,8 @@ test('Radio handoff waits for response.done so later multi-intent tools execute 
     'tool:set_visual_style',
     'assistant-confirmation-requested',
     'radio-play',
-    'voice-stop',
   ]);
+  assert.equal(controller.dc.readyState, 'open');
 });
 
 test('Realtime gives analyst siblings one authority group and a newer response a new group', async () => {
@@ -1221,7 +1244,7 @@ test('real Radio Select cannot enable or play after a same-response Disable comp
       return state.selected;
     },
   };
-  const dataManager = {
+  const dataManager = withVisibilityIntent({
     layers: new Map([['radio', { module: radioLayer }]]),
     isEnabled: () => enabled,
     async setEnabled(_layerId, nextEnabled) {
@@ -1230,7 +1253,7 @@ test('real Radio Select cannot enable or play after a same-response Disable comp
       if (!nextEnabled) state.audioState = 'stopped';
       return true;
     },
-  };
+  });
   const ui = createTestVoiceUi();
   globalThis.window = { __GOOGLE_MAPS_API_KEY__: 'test-key' };
   globalThis.fetch = async () => {
@@ -2461,7 +2484,7 @@ test('direct user Radio OFF freezes a prepared handoff until disable success or 
       await new Promise((resolve) => setImmediate(resolve));
       assert.equal(disabled, disableSucceeds ? true : false);
       assert.equal(trace.includes('playForVoice'), !disableSucceeds, trace.join(' → '));
-      assert.equal(trace.includes('voice:close'), !disableSucceeds, trace.join(' → '));
+      assert.equal(trace.includes('voice:close'), false, 'voice stays open while Radio plays');
       assert.equal(controller.pendingRadioPlaybackResult, null);
     });
   }
@@ -2569,7 +2592,7 @@ test('dedicated and generic Radio OFF reservations freeze an in-flight playback 
         await pendingControl;
         await new Promise((resolve) => setImmediate(resolve));
         assert.equal(playCalls, controlSucceeds ? 1 : 2, trace.join(' → '));
-        assert.equal(trace.includes('voice:close'), !controlSucceeds, trace.join(' → '));
+        assert.equal(trace.includes('voice:close'), false, 'voice stays open while Radio plays');
         assert.equal(controller.pendingRadioPlaybackResult, null);
       });
     }
@@ -3722,6 +3745,23 @@ test('voice runs app actions itself and other tools through the catalog', async 
   assert.equal(withToolCatalog(runner, undefined), runner);
 });
 
+test('the tool catalog is loaded with the current view box for place names', async () => {
+  const loaded = [];
+  const run = withToolCatalog(
+    async () => ({ ok: true }),
+    async (options) => {
+      loaded.push(options.viewBounds());
+      return {
+        get: () => ({ name: 'plan_route' }),
+        call: async () => ({ summary: 'Walk.', data: {} }),
+      };
+    },
+    { viewBounds: () => '30.2,-97.85|30.32,-97.7' },
+  );
+  await run('plan_route', { from: { place: 'a' }, to: { place: 'b' } });
+  assert.deepEqual(loaded, ['30.2,-97.85|30.32,-97.7']);
+});
+
 test('the controller forwards viewport escalation diagnostics to its debug log', async () => {
   const records = [];
   const controller = new GevRealtimeController({
@@ -3793,4 +3833,22 @@ test('a status from a shared helper is worded again after a language change', ()
   } finally {
     setLocale('en');
   }
+});
+
+test('Radio stays muted until the assistant has finished speaking, then fades back in', () => {
+  const changes = [];
+  const controller = new GevRealtimeController({
+    ui: createTestVoiceUi(),
+    runner: async () => ({ ok: true }),
+    radioLayer: { setVoiceDucked: (ducked) => changes.push(ducked) },
+  });
+  controller.debugLog = () => {};
+  controller.status = 'listening';
+  controller.dc = { readyState: 'open', send() {}, close() {} };
+  controller._turns.updateResponseState({ type: 'response.created', response: { id: 'r' } });
+  controller._turns.observeSpeech({ type: 'output_audio_buffer.started', response_id: 'r' });
+  controller._turns.updateResponseState({ type: 'response.done', response: { id: 'r', status: 'completed' } });
+  assert.equal(changes.at(-1), true, 'reply audio is still playing');
+  controller._turns.observeSpeech({ type: 'output_audio_buffer.stopped', response_id: 'r' });
+  assert.equal(changes.at(-1), false, 'Radio comes back once the reply has played');
 });

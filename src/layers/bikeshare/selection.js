@@ -1,17 +1,20 @@
 import { t } from '../../i18n/index.js';
 import { inputFor } from '../../input/dispatcher.js';
+import { isUnderOtherCard } from '../../data/pickRegistry.js';
 import {
   BIKESHARE_SELECTED_OVERLAY_SOURCE_ID,
   BIKESHARE_SELECTED_OVERLAY_SOURCE_OPTIONS,
   SELECTED_POINT_STYLE,
+  COVERAGE_FLY_HEIGHT_M,
 } from './policy.js';
+import { GBFS_CITY_REGISTRY } from './registry.js';
+import { COVERAGE_ID_PREFIX } from './rendering.js';
+import { cameraOf } from '../../render/rendererOf.js';
+import { createSelectedVehicleOverlayEntry } from '../../data/transitPolicy.js';
 
-export function createSelection({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+export function createSelection({ state: layerState, services, parts }) {
+  const { setOverlayEntries, clearOverlaySource } = services.overlays;
+
   /**
    * Build a multi-line text label for the selected station popup.
    * Shows station name, availability counts, and any abnormal operational flags.
@@ -63,30 +66,14 @@ export function createSelection({
    */
 
   function createBikeshareSelectedOverlayEntry(key, record) {
-    const position = record?.position;
-    if (!key || !position) return null;
+    if (!key || !record?.position) return null;
     const [title, ...details] = buildSelectionLabel(record).split('\n');
-    return {
-      id: String(key),
-      position,
-      variant: 'selected',
-      selected: true,
-      protected: true,
-      paintLane: 'selected',
-      collisionGroup: 'ambient-card',
-      priority: Number.MAX_SAFE_INTEGER,
-      title,
-      details,
-      accent: '#00ffff',
-      interactive: false,
-      anchorRadiusPx: 9,
-      minAnchorGapPx: 11,
-      verticalOnly: true,
-      placement: 'above',
-      edgeFade: 'keyhole',
-      horizonCull: true,
-      terrainOcclusion: false,
-    };
+    return createSelectedVehicleOverlayEntry(
+      key,
+      record.position,
+      { title, details },
+      '#00ffff',
+    );
   }
 
   /**
@@ -101,7 +88,7 @@ export function createSelection({
     if (record?.position)
       layerState._stationSet?.upsert([parts.rendering.stationItem(record)]);
     if (layerState._selectedSet?.size()) layerState._selectedSet.clear();
-    layerState._overlayHost.clearSource(BIKESHARE_SELECTED_OVERLAY_SOURCE_ID);
+    clearOverlaySource(BIKESHARE_SELECTED_OVERLAY_SOURCE_ID);
   }
 
   /**
@@ -124,7 +111,7 @@ export function createSelection({
     ]);
     const entry = createBikeshareSelectedOverlayEntry(key, record);
     if (entry) {
-      layerState._overlayHost.setEntries(
+      setOverlayEntries(
         BIKESHARE_SELECTED_OVERLAY_SOURCE_ID,
         [entry],
         BIKESHARE_SELECTED_OVERLAY_SOURCE_OPTIONS,
@@ -133,21 +120,64 @@ export function createSelection({
   }
 
   /**
+   * The covered city a marker id names, or null.
+   * @param {unknown} id
+   */
+  function coverageCityOf(id) {
+    if (typeof id !== 'string' || !id.startsWith(COVERAGE_ID_PREFIX))
+      return null;
+    const cityId = id.slice(COVERAGE_ID_PREFIX.length);
+    return GBFS_CITY_REGISTRY.find((city) => city.id === cityId) ?? null;
+  }
+
+  /**
+   * Straight down over a covered city, low enough for its stations, as the
+   * shell's camera action when it gave one.
+   * @param {{ centerLat: number, centerLon: number }} city
+   */
+  function flyIntoCity(city) {
+    const viewer = layerState._viewer;
+    if (!viewer) return;
+    const fly = () =>
+      cameraOf(viewer).flyTo(
+        {
+          lon: city.centerLon,
+          lat: city.centerLat,
+          height: COVERAGE_FLY_HEIGHT_M,
+        },
+        { orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 } },
+      );
+    if (layerState._runNavigation) layerState._runNavigation(fly);
+    else fly();
+  }
+
+  /**
    * Install a screen-space click handler for station selection/deselection.
    * Also registers a global keydown listener for Escape-to-deselect.
    * Idempotent — does nothing if a handler is already installed.
    * @param {object} viewer - The viewer the layer draws on.
    */
-
   function _installClickHandler(viewer) {
     if (layerState._clickSubscription) return;
 
     layerState._clickSubscription = inputFor(viewer).onClick((event) => {
+      // Another layer's card or label painted on top takes the click: the item
+      // under it does not act, and the click is not empty space either.
+      if (isUnderOtherCard(event)) return;
       const hit = event.drawHit;
 
       if (hit) {
         // Clicking the selected highlight itself — ignore (don't deselect).
         if (hit.set === layerState._selectedSet?.id) return;
+
+        // A covered city's marker: fly down into it.
+        if (hit.set === layerState._coverageSet?.id) {
+          const city = coverageCityOf(hit.id);
+          if (city) {
+            flyIntoCity(city);
+            return;
+          }
+        }
 
         // A station dot of this layer's own set
         if (
@@ -177,11 +207,11 @@ export function createSelection({
     }
   }
   return {
-    buildSelectionLabel,
     createBikeshareSelectedOverlayEntry,
     _clearSelection,
     _selectStation,
     _installClickHandler,
     _onKeyDown,
+    coverageCityOf,
   };
 }

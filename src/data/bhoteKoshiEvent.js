@@ -1,3 +1,5 @@
+import { analystRecordLimit } from './analystRecordLimit.js';
+import { isFollowing } from './followed.js';
 import { isPointerFree } from './inputOwnership.js';
 import {
   clearOverlaySource,
@@ -5,6 +7,7 @@ import {
   setOverlayEntries,
   setOverlaySourceVisible,
 } from '../overlays/worldOverlay.js';
+import { drawCover } from '../overlays/worldOverlayDraw.js';
 import { WORLD_OVERLAY_STYLE } from '../overlays/worldOverlayTokens.js';
 import {
   governorRequestRender,
@@ -37,7 +40,14 @@ import {
 } from '../render/rendererOf.js';
 import { hexColor } from '../render/color.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
-import { clone, lerp, lerpInto, toRadians, vec } from '../geo/vector.js';
+import {
+  clone,
+  lerp,
+  lerpInto,
+  smoothstep,
+  toRadians,
+  vec,
+} from '../geo/vector.js';
 
 export const BHOTE_KOSHI_LAYER_ID = 'bhote-koshi-2026';
 export const BHOTE_KOSHI_OVERLAY_SOURCE_ID = 'bhote-koshi-witnesses';
@@ -347,12 +357,6 @@ export function evidenceSequenceWindow(beatId, timeline) {
   };
 }
 
-function smoothstep(from, to, value) {
-  if (to <= from) return value >= to ? 1 : 0;
-  const amount = clampUnit((value - from) / (to - from));
-  return amount * amount * (3 - 2 * amount);
-}
-
 /**
  * Resolve a card's reveal and recession from the one normalized story clock.
  * The stable hold matches the camera hold; no wall-clock TTL can drift from it.
@@ -479,21 +483,6 @@ function imageryEndpointText(entry) {
   return [name, date].filter(Boolean).join(' · ');
 }
 
-/** Compact, source-bounded disclosure for multi-source geolocation beats. */
-export function evidenceCorroborationLabel(observation) {
-  const count = Math.max(
-    0,
-    Math.floor(Number(observation?.corroboration?.sourceCount) || 0),
-  );
-  return count > 1
-    ? tn(
-        count,
-        '{count} GEOLOCATED SOURCE-MAP PLACEMENT',
-        '{count} GEOLOCATED SOURCE-MAP PLACEMENTS',
-      )
-    : '';
-}
-
 /** Interpolate headings across north using the shortest angular path. */
 export function interpolateHeadingDegrees(start, end, amount) {
   const from = Number(start) || 0;
@@ -571,42 +560,6 @@ export function sampleCinematicPose(progress, keyframes, result = {}) {
   return result;
 }
 
-/** Wrap a compact card summary without clipping a word at the canvas edge. */
-export function evidenceSummaryLines(value, maxChars = 52, maxLines = 2) {
-  const words = String(value || '')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  const limit = Math.max(8, Math.floor(Number(maxChars) || 52));
-  const lineLimit = Math.max(1, Math.floor(Number(maxLines) || 2));
-  const lines = [];
-  let current = '';
-  let consumed = 0;
-
-  for (let index = 0; index < words.length; index += 1) {
-    const word = words[index];
-    const candidate = current ? `${current} ${word}` : word;
-    if (candidate.length <= limit) {
-      current = candidate;
-      consumed = index + 1;
-      continue;
-    }
-    if (current) {
-      lines.push(current);
-      if (lines.length >= lineLimit) break;
-    }
-    current = word;
-    consumed = index + 1;
-  }
-  if (current && lines.length < lineLimit) lines.push(current);
-  if (consumed < words.length && lines.length > 0) {
-    let tail = lines.at(-1);
-    while (tail.length > limit - 1) tail = tail.slice(0, -1);
-    lines[lines.length - 1] = `${tail}…`;
-  }
-  return lines;
-}
-
 function closeFrame(frame) {
   try {
     frame?.close?.();
@@ -678,30 +631,6 @@ function evidenceFrameCanvas(observation) {
   canvas.height = layout.canvasHeight;
   canvas._bhoteEvidenceLayout = layout;
   return canvas;
-}
-
-function drawCover(ctx, image, x, y, width, height) {
-  const sourceWidth =
-    Number(image?.videoWidth || image?.width || image?.naturalWidth) || width;
-  const sourceHeight =
-    Number(image?.videoHeight || image?.height || image?.naturalHeight) ||
-    height;
-  const scale = Math.max(width / sourceWidth, height / sourceHeight);
-  const cropWidth = width / scale;
-  const cropHeight = height / scale;
-  const sourceX = Math.max(0, (sourceWidth - cropWidth) / 2);
-  const sourceY = Math.max(0, (sourceHeight - cropHeight) / 2);
-  ctx.drawImage(
-    image,
-    sourceX,
-    sourceY,
-    cropWidth,
-    cropHeight,
-    x,
-    y,
-    width,
-    height,
-  );
 }
 
 function drawContain(ctx, image, x, y, width, height) {
@@ -989,9 +918,10 @@ function createPanelRecords(event) {
       textContent: t('▶ PLAY SCENE'),
       hidden: true,
     }),
+    // `pressed` is the button's pressed state; the view renders it as one.
     cinematicButton: panelRecord({
       textContent: t('◉ CINEMATIC'),
-      attributes: { 'aria-pressed': 'false' },
+      pressed: false,
     }),
     storyReplayButton: panelRecord({ textContent: t('↺ FULL STORY') }),
     corridorButton: panelRecord(),
@@ -1013,6 +943,55 @@ function createPanelRecords(event) {
     beatTitle: panelRecord({ textContent: t('CAUSE') }),
     beatMeta: panelRecord({ textContent: t('CAPTURE TIME UNVERIFIED') }),
   });
+}
+
+/**
+ * Plain analyst records for an event pack's evidence spine: one per
+ * observation with a finite position, in pack order.
+ * @param {Array<object>} spine
+ * @param {number} [maxCount]
+ * @returns {Array<object>}
+ */
+export function bhoteKoshiEvidenceRecords(spine, maxCount = Infinity) {
+  const limit = analystRecordLimit(maxCount);
+  const clean = (value) =>
+    typeof value === 'string' && value.trim() ? value.trim() : null;
+  const result = [];
+  for (const observation of Array.isArray(spine) ? spine : []) {
+    if (result.length >= limit) break;
+    const lat = typeof observation?.lat === 'number' ? observation.lat : NaN;
+    const lon = typeof observation?.lon === 'number' ? observation.lon : NaN;
+    if (
+      !clean(observation?.id) ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon)
+    )
+      continue;
+    const captured = Date.parse(observation.timing?.capturedAt ?? '');
+    const geolocationName = clean(observation.provenance?.via);
+    const geolocationUrl = clean(observation.provenance?.viaUrl);
+    result.push({
+      id: observation.id,
+      name: clean(observation.shortTitle) || clean(observation.title),
+      summary: clean(observation.summary),
+      phase: clean(observation.phase),
+      lat,
+      lon,
+      capturedAtMs: Number.isFinite(captured) ? captured : null,
+      locationConfidence: clean(observation.confidence?.location),
+      timeConfidence: clean(observation.confidence?.time),
+      platform: clean(observation.media?.platform),
+      source:
+        clean(observation.media?.publisher) ||
+        clean(observation.media?.platform),
+      website: clean(observation.media?.sourceUrl),
+      geolocation:
+        geolocationName && geolocationUrl
+          ? { label: geolocationName, href: geolocationUrl }
+          : null,
+    });
+  }
+  return result;
 }
 
 export function createBhoteKoshiEventLayer({
@@ -1083,11 +1062,16 @@ export function createBhoteKoshiEventLayer({
   let _sceneMediaPlaybackCompletedBeatId = null;
   let _sceneMediaPlaybackTimer = null;
   let _sceneMediaOwner = null;
+  let _lastPanelRunToken = null;
   let _removeSceneMediaAbort = null;
   let _witnessEmbedActive = false;
   let _sceneRevealAnimationFrame = null;
   let _sceneRevealHoldActive = false;
   let _sceneRevealProgress = 1;
+  // How far a timeline seek's settled-camera reveal had come (0..1, linear).
+  let _sceneSeekRevealLinear = 1;
+  // The beat whose clip a run going on from a seek in its hold started again.
+  let _sceneMediaRestartBeatId = null;
   let _cinematicKeyframes = [];
   let _cinematicActive = false;
   let _cinematicReplayArmed = false;
@@ -1366,6 +1350,17 @@ export function createBhoteKoshiEventLayer({
     _removeSceneMediaAbort?.();
     _removeSceneMediaAbort = null;
     _sceneMediaOwner = owner;
+    const token = owner?.token;
+    // The Director uses one token across the run, including later shots.
+    if (
+      token &&
+      token !== _lastPanelRunToken &&
+      !token.cancelled &&
+      !token.signal?.aborted
+    ) {
+      _lastPanelRunToken = token;
+      panelStore.showView(_panelOwner);
+    }
     stopSceneMediaPlayback();
     releaseEvidenceVideo({ restorePoster: false });
     _embeddedMedia?.hide?.({ immediate: true });
@@ -1409,6 +1404,16 @@ export function createBhoteKoshiEventLayer({
       typeof _sceneControls.timelineSeek === 'object'
       ? _sceneControls.timelineSeek
       : null;
+  }
+
+  /** Whether a seek's moment in the hold comes after the shot's clip. */
+  function sceneSeekPassedMedia(seek) {
+    if (_sceneControls.evidenceMediaAutoplay !== true) return false;
+    const mediaDurationSec = Math.max(
+      SCENE_MEDIA_MIN_PLAYBACK_SECONDS,
+      Number(_sceneControls.mediaPlaybackHoldSec) || 0,
+    );
+    return Math.max(0, Number(seek?.holdElapsedSec) || 0) >= mediaDurationSec;
   }
 
   function sceneTimelineMediaVisible() {
@@ -1537,6 +1542,19 @@ export function createBhoteKoshiEventLayer({
     return (
       Number(media?.embedEndAtSec) > Number(media?.embedStartAtSec || 0) &&
       resolveEmbeddedMediaSource(media?.sourceUrl)?.provider === 'youtube'
+    );
+  }
+
+  /**
+   * Whether a run going on from a seek in this beat's hold started its clip
+   * again, so the hold has to play out as from its start.
+   */
+  function sceneShotRestartsMedia(beatId) {
+    return (
+      _enabled &&
+      _sceneBeatId === beatId &&
+      _sceneMediaRestartBeatId === beatId &&
+      sceneEvidenceMediaAutoplays()
     );
   }
 
@@ -1821,6 +1839,7 @@ export function createBhoteKoshiEventLayer({
   function applySceneTimelineSeek() {
     const seek = sceneTimelineSeek();
     if (!seek) return false;
+    _sceneSeekRevealLinear = 1;
     stopScenePathReveal();
     stopSceneEvidenceReveal();
     stopSceneMediaPlayback();
@@ -1844,6 +1863,43 @@ export function createBhoteKoshiEventLayer({
       _sceneRevealProgress = 1;
       return true;
     }
+
+    // The settled-camera reveal waits out the shot's clip and its exit
+    // (unless the path runs during the clip), then runs for its duration.
+    const mediaDurationSec =
+      _sceneControls.evidenceMediaAutoplay === true
+        ? Math.max(
+            SCENE_MEDIA_MIN_PLAYBACK_SECONDS,
+            Number(_sceneControls.mediaPlaybackHoldSec) || 0,
+          )
+        : 0;
+    const exitDurationSec =
+      _sceneControls.evidenceMediaAutoplay === true
+        ? Math.max(
+            SCENE_MEDIA_EXIT_SECONDS,
+            Number(_sceneControls.mediaExitDurationSec) || 0,
+          )
+        : 0;
+    const settledDurationSec = Math.max(
+      0.25,
+      Number(
+        sceneUsesSourcePath()
+          ? _sceneControls.evidencePathDurationSec
+          : sceneEvidenceSequenceAnimates()
+            ? _sceneControls.evidenceSequenceDurationSec
+            : _sceneControls.evidenceRevealDurationSec,
+      ) || 0.9,
+    );
+    const settledStartSec = Math.max(
+      0,
+      Number(_sceneControls.evidencePathStartDelaySec) || 0,
+      _sceneControls.evidencePathDuringMedia === true
+        ? 0
+        : mediaDurationSec + exitDurationSec,
+    );
+    const settledLinear = clampUnit(
+      (holdElapsedSec - settledStartSec) / settledDurationSec,
+    );
 
     if (scenePathMovesDuringCamera()) {
       const authoredDurationSec = Number(
@@ -1870,41 +1926,25 @@ export function createBhoteKoshiEventLayer({
                   Number(_sceneControls.evidenceRevealDurationSec) || 0.9,
                 ),
             );
+      // In the hold, an animated evidence sequence runs on its own clock
+      // after the camera's path; it stands where that clock has it.
+      const sequenceWindow =
+        cameraProgress >= 1 && sceneEvidenceSequenceAnimates()
+          ? evidenceSequenceWindow(_sceneBeatId, _evidenceTimeline)
+          : null;
+      if (sequenceWindow) {
+        _sceneSeekRevealLinear = settledLinear;
+        _sceneRevealProgress = smoothstep(0, 1, settledLinear);
+        _progress =
+          sequenceWindow.startProgress +
+          (sequenceWindow.targetProgress - sequenceWindow.startProgress) *
+            _sceneRevealProgress;
+      }
       return true;
     }
 
-    const mediaDurationSec =
-      _sceneControls.evidenceMediaAutoplay === true
-        ? Math.max(
-            SCENE_MEDIA_MIN_PLAYBACK_SECONDS,
-            Number(_sceneControls.mediaPlaybackHoldSec) || 0,
-          )
-        : 0;
-    const exitDurationSec =
-      _sceneControls.evidenceMediaAutoplay === true
-        ? Math.max(
-            SCENE_MEDIA_EXIT_SECONDS,
-            Number(_sceneControls.mediaExitDurationSec) || 0,
-          )
-        : 0;
-    const pathDurationSec = Math.max(
-      0.25,
-      Number(
-        sceneUsesSourcePath()
-          ? _sceneControls.evidencePathDurationSec
-          : sceneEvidenceSequenceAnimates()
-            ? _sceneControls.evidenceSequenceDurationSec
-            : _sceneControls.evidenceRevealDurationSec,
-      ) || 0.9,
-    );
-    const pathStartSec = Math.max(
-      0,
-      Number(_sceneControls.evidencePathStartDelaySec) || 0,
-      _sceneControls.evidencePathDuringMedia === true
-        ? 0
-        : mediaDurationSec + exitDurationSec,
-    );
-    const linear = clampUnit((holdElapsedSec - pathStartSec) / pathDurationSec);
+    const linear = settledLinear;
+    _sceneSeekRevealLinear = linear;
     _sceneRevealProgress = smoothstep(0, 1, linear);
     _scenePathRevealProgress =
       startProgress + (targetProgress - startProgress) * _sceneRevealProgress;
@@ -2025,7 +2065,11 @@ export function createBhoteKoshiEventLayer({
     _scenePathAnimationFrame = requestAnimationFrame(step);
   }
 
-  function startSceneEvidenceReveal() {
+  /**
+   * Start the settled-camera reveal, from `fromLinear` of its way when a run
+   * goes on from a timeline seek that had already brought it that far.
+   */
+  function startSceneEvidenceReveal(fromLinear = 0) {
     stopSceneEvidenceReveal();
     const sequenceAnimates = sceneEvidenceSequenceAnimates();
     if (
@@ -2069,7 +2113,25 @@ export function createBhoteKoshiEventLayer({
           );
     if (sequenceWindow) updateProgress(sequenceWindow.startProgress);
     let lastTickAt = performance.now();
-    let activeElapsedMs = 0;
+    let activeElapsedMs = clampUnit(fromLinear) * durationMs;
+    const applyReveal = (linear) => {
+      _sceneRevealProgress = smoothstep(0, 1, linear);
+      if (sequenceWindow) {
+        updateProgress(
+          sequenceWindow.startProgress +
+            (sequenceWindow.targetProgress - sequenceWindow.startProgress) *
+              _sceneRevealProgress,
+        );
+      } else if (!scenePathMovesDuringCamera()) {
+        const floodProgress = sourceWindow
+          ? sourceWindow.start +
+            (sourceWindow.target - sourceWindow.start) * _sceneRevealProgress
+          : targetFloodProgress * _sceneRevealProgress;
+        updateFloodTrace(floodProgress);
+        updateSurgeFront(floodProgress);
+      }
+    };
+    if (activeElapsedMs > 0) applyReveal(activeElapsedMs / durationMs);
     renderHost.hold(SCENE_REVEAL_RENDER_HOLD);
     _sceneRevealHoldActive = true;
     const step = (now) => {
@@ -2086,21 +2148,7 @@ export function createBhoteKoshiEventLayer({
         activeElapsedMs += tickAt - lastTickAt;
       lastTickAt = tickAt;
       const linear = clampUnit(activeElapsedMs / durationMs);
-      _sceneRevealProgress = smoothstep(0, 1, linear);
-      if (sequenceWindow) {
-        updateProgress(
-          sequenceWindow.startProgress +
-            (sequenceWindow.targetProgress - sequenceWindow.startProgress) *
-              _sceneRevealProgress,
-        );
-      } else if (!scenePathMovesDuringCamera()) {
-        const floodProgress = sourceWindow
-          ? sourceWindow.start +
-            (sourceWindow.target - sourceWindow.start) * _sceneRevealProgress
-          : targetFloodProgress * _sceneRevealProgress;
-        updateFloodTrace(floodProgress);
-        updateSurgeFront(floodProgress);
-      }
+      applyReveal(linear);
       renderHost.request('bhote-koshi-scene-beat-reveal');
       if (linear < 1) {
         _sceneRevealAnimationFrame = requestAnimationFrame(step);
@@ -2803,7 +2851,7 @@ export function createBhoteKoshiEventLayer({
       'textContent',
       _cinematicActive ? t('■ RELEASE CAMERA') : t('◉ CINEMATIC'),
     );
-    setElementAttribute(button, 'aria-pressed', String(_cinematicActive));
+    setElementProperty(button, 'pressed', _cinematicActive);
     return true;
   }
 
@@ -2902,11 +2950,12 @@ export function createBhoteKoshiEventLayer({
       : Number.isFinite(clientY) && bounds
         ? clientY - bounds.top
         : Number.NaN;
-    const hit = overlayHost.hitTest?.(x, y, {
-      sourceId: BHOTE_KOSHI_OVERLAY_SOURCE_ID,
-      filter: (entry) => String(entry?.id || '').startsWith('evidence-card-'),
-    });
-    if (typeof hit?.entry?.activate !== 'function') return;
+    // Only the card painted on top acts: an evidence card covered by
+    // another layer's card or label leaves the click to that card.
+    const hit = overlayHost.hitTest?.(x, y);
+    if (hit?.sourceId !== BHOTE_KOSHI_OVERLAY_SOURCE_ID) return;
+    if (!String(hit.entry?.id || '').startsWith('evidence-card-')) return;
+    if (typeof hit.entry.activate !== 'function') return;
     hit.entry.activate();
   }
 
@@ -3607,6 +3656,16 @@ export function createBhoteKoshiEventLayer({
           _dataManager?.setEnabled(BHOTE_KOSHI_LAYER_ID, false, {
             origin: 'user',
           }),
+        leaveView: () => {
+          if (!panelStore.leaveView(owner)) return false;
+          invalidateIntroAutostart();
+          stopPlayback();
+          const camera = findCamera(_viewer);
+          stopCinematic({
+            releaseCamera: !isFollowing(_viewer) && camera?.flying !== true,
+          });
+          return true;
+        },
         play: handlePlay,
         playScene: playWholeScene,
         toggleCinematic,
@@ -3786,6 +3845,7 @@ export function createBhoteKoshiEventLayer({
       _sceneControls.cameraTravel?.completed === true;
     const previousTravelCancelled =
       _sceneControls.cameraTravel?.cancelled === true;
+    const previousSeek = sceneTimelineSeek();
     if (params.presentation === BHOTE_KOSHI_SCENE_PRESENTATION) {
       _presentation = BHOTE_KOSHI_SCENE_PRESENTATION;
       _sceneSurface =
@@ -3840,6 +3900,27 @@ export function createBhoteKoshiEventLayer({
       stopSceneMediaPlayback();
       _sceneMediaPlaybackCompletedBeatId = null;
     }
+    // A run going on from a seek inside the settled hold plays on from that
+    // moment: the reveal continues from where the seek put it, and the clip
+    // starts again unless the seek was already past it.
+    const resumesSeek =
+      previousSeek != null &&
+      !sceneTimelineSeek() &&
+      !beatChanged &&
+      cameraIsSettled &&
+      cameraWasSettled &&
+      previouslyDeferred &&
+      nowDeferred;
+    if (resumesSeek && sceneSeekPassedMedia(previousSeek))
+      _sceneMediaPlaybackCompletedBeatId = _sceneBeatId;
+    if (
+      resumesSeek &&
+      sceneEvidenceMediaAutoplays() &&
+      !sceneSeekPassedMedia(previousSeek)
+    )
+      _sceneMediaRestartBeatId = _sceneBeatId;
+    else if (beatChanged || sceneTimelineSeek())
+      _sceneMediaRestartBeatId = null;
     if (!nowDeferred) {
       stopSceneEvidenceReveal();
       _sceneRevealProgress = 1;
@@ -3906,9 +3987,9 @@ export function createBhoteKoshiEventLayer({
         !timelineSeekActive &&
         cameraIsSettled &&
         (nowDeferred || sceneEvidenceSequenceAnimates()) &&
-        (beatChanged || !previouslyDeferred || !cameraWasSettled)
+        (beatChanged || !previouslyDeferred || !cameraWasSettled || resumesSeek)
       ) {
-        startSceneEvidenceReveal();
+        startSceneEvidenceReveal(resumesSeek ? _sceneSeekRevealLinear : 0);
       }
       if (!sceneDirected && params.cinematic === true)
         startCinematic({ play: params.autoPlay !== false });
@@ -3954,7 +4035,19 @@ export function createBhoteKoshiEventLayer({
     setParams,
     getParams,
     getSceneShotMediaHold,
+    sceneShotRestartsMedia,
     setSceneMediaPlayback,
+    /**
+     * The event pack's geolocated evidence (its evidence spine), as plain
+     * records for the analyst and the Context panel. Each stands where the
+     * pack geolocated it; empty while the layer is off or the pack unloaded.
+     * @param {number} [maxCount]
+     * @returns {Array<object>}
+     */
+    getAnalystRecords(maxCount = Infinity) {
+      if (!_enabled || !Array.isArray(_event?.evidenceSpine)) return [];
+      return bhoteKoshiEvidenceRecords(_event.evidenceSpine, maxCount);
+    },
     getStats() {
       return {
         count: _enabled ? 1 : 0,
@@ -3986,6 +4079,3 @@ export function createBhoteKoshiEventLayer({
     },
   };
 }
-
-const bhoteKoshiEventLayer = createBhoteKoshiEventLayer();
-export default bhoteKoshiEventLayer;

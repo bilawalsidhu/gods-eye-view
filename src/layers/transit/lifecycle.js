@@ -94,8 +94,9 @@ export function createLifecycle({ state, services, parts }) {
      * Create the point collection. Called once at bootstrap.
      * @param {object} viewer
      */
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
       state._viewer = viewer;
+      state._panel = panel;
       parts.rendering.createMarkers(viewer);
       // The station network is a SECOND display the Transit row owns: the
       // live fleet's icon sets and the French rail network's station pins,
@@ -103,28 +104,6 @@ export function createLifecycle({ state, services, parts }) {
       parts.stations.createPins(viewer);
       state._stationUpdatedAt = null;
       state._overlayHost.setVisible(TRANSIT_STATIONS_OVERLAY_SOURCE_ID, false);
-      state._enabled = false;
-      state._activeFeeds.clear();
-      state._feedStatus.clear();
-      state._inFlight.clear();
-      for (const entry of state._vehicles.values()) {
-        entry.detectContact = null;
-        parts.rendering.cancelWake(entry);
-        destroyTrack(entry.track);
-        entry.placement?.forget(entry.key);
-      }
-      state._vehicles.clear();
-      parts.height.clear();
-      state._selectedKey = null;
-      state._cockpitSubjectKey = null;
-      state._lastUpdate = null;
-      state._error = null;
-      state._limitWarned = false;
-      state._altitudeGateOpen = false;
-      state._moving.clear();
-      state._heightDirty.clear();
-      state._rotationPose = null;
-      state._rotationDirty = false;
       state._overlayHost.setVisible(TRANSIT_SELECTED_OVERLAY_SOURCE_ID, false);
       bindStyleEvents();
       console.log(
@@ -162,11 +141,10 @@ export function createLifecycle({ state, services, parts }) {
           state._vehicles.has(pickedId) ||
           transitStationIdFromPick(pickedId) !== null,
       );
-      if (!state._cameraChangedAttached) {
+      // Skip when already listening; watchCamera attaches only when the viewer
+      // has a camera, so a later enable retries.
+      if (!state._cameraChangedOff)
         parts.rendering.watchCamera(viewer, parts.viewport.onCameraChanged);
-        // Attached only with a camera to listen to, so a later enable retries.
-        state._cameraChangedAttached = state._cameraChangedOff !== null;
-      }
       parts.rendering.startFrames(viewer);
       parts.rendering.startModels();
       parts.viewport.runProximityCheck();
@@ -191,6 +169,8 @@ export function createLifecycle({ state, services, parts }) {
       state._visible.clear();
       clearTimeout(state._cameraDebounceTimer);
       state._cameraDebounceTimer = null;
+      // A hold ends with the layer (cockpitSubject.js).
+      state._cockpitSubjectKey = null;
       parts.selection.clearSelection();
       state._overlayHost.setVisible(TRANSIT_SELECTED_OVERLAY_SOURCE_ID, false);
       // A disabled row draws and counts nothing; the next enable reads the
@@ -200,7 +180,6 @@ export function createLifecycle({ state, services, parts }) {
       unregisterPickOwner('transit');
       // Unconditional: whatever watching started, none of it outlives this.
       parts.rendering.unwatchCamera();
-      state._cameraChangedAttached = false;
       parts.rendering.stopFrames();
       parts.ingestion.abortAllInFlight();
       state._activeFeeds.clear();
@@ -259,7 +238,7 @@ export function createLifecycle({ state, services, parts }) {
       state._stationUpdatedAt = null;
       parts.height.clear();
       unbindStyleEvents();
-      state._dataManager = null;
+      state._panel = null;
       state._viewer = null;
     },
   };

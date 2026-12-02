@@ -1,4 +1,5 @@
-const KNOT_MPS = 1852 / 3600;
+import { KNOT_MPS } from '../../data/units.js';
+
 const finiteOrNaN = (value) =>
   typeof value === 'number' && Number.isFinite(value) ? value : NaN;
 
@@ -26,19 +27,22 @@ function placementFix(record) {
  */
 export function createVesselSnapshotRenderer({
   state,
-  placement = null,
-  records,
+  placement,
   rendering,
   tracking,
   selection,
   cards,
-  followsClock = () => false,
+  followsClock,
 }) {
-  /** `replace`: the rows are the world at another time (see VesselRecords). */
+  /**
+   * `replace`: the rows are the world at another time (see VesselRecords).
+   * `handover`: the first live rows after the clock came back to live (see
+   * VesselRecords); they are live fixes.
+   */
   function reconcileVessels(
     viewer,
     rows,
-    { complete = true, replace = false } = {},
+    { complete = true, replace = false, handover = false } = {},
   ) {
     rendering.ensureCollections(viewer);
     const occluder = rendering.makeOccluder();
@@ -50,13 +54,14 @@ export function createVesselSnapshotRenderer({
             if (record.id) placement.observe(record.id, placementFix(record));
           }
         : () => {};
-    records.reconcile(
+    state.records.reconcile(
       rows,
       {
         complete,
         selectedRecord: state.selectedRecord,
         cap: rendering.renderRowLimit(),
         ...(replace && { replace }),
+        ...(handover && { handover }),
         ...(follow && { follow }),
       },
       {
@@ -90,9 +95,11 @@ export function createVesselSnapshotRenderer({
         },
       },
     );
-    // The selected vessel at the new time: its trail starts there.
+    // The selected vessel at the new time: its trail is drawn to it.
     if (replace && state.selectedRecord && state.trailId)
-      tracking.startSelectedVesselTrail(state.selectedRecord);
+      tracking.retimeSelectedVesselTrail(state.selectedRecord);
+    // Once a poll: the drawn tiles are asked for the stations' ground.
+    rendering.sampleStationGround?.();
     state.lastVisibilityUpdate = 0;
     rendering.updateVisibility(true);
   }

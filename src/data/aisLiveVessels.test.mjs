@@ -5,69 +5,50 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
-import {
-  AIS_FIRST_CONNECT_GRACE_MS,
-  deriveAisFeedError,
-  classifyAisFeedSnapshot,
-  buildVesselCard,
-  buildSelectedVesselCard,
-  cardScreenSeparated,
-  reduceVesselSelection,
-  vesselDatumHeightM,
-  _bindVesselInteractionForTest,
-  _setVesselStateForTest,
-  _reconcileVesselsForTest,
-  _applyAisFeedSnapshotForTest,
-  _loadLivePositionsForTest,
-  _beginAisSessionForTest,
-  _setAisRuntimeForTest,
-  _getVesselStateForTest,
-  _getVesselFeedStateForTest,
-  _setVesselOverlayHostForTest,
-  _updateVesselCardsForTest,
-  applyVesselFocusDeemphasis,
-  mapAnalystRecord,
-} from './aisLiveVessels.js';
+import { AIS_FIRST_CONNECT_GRACE_MS } from '../layers/vessels/policy.js';
 import aisLiveVesselsLayer from './aisLiveVessels.js';
 import { registerEntityContext, selectEntityContext } from './contextStore.js';
 import { WORLD_FOCUS_REQUEST_EVENT } from '../worldFocus.js';
 import { ensureGeoidReady, geoidHeight } from './geoid.js';
-import { registerPickOwner, unregisterPickOwner } from './pickRegistry.js';
+import {
+  isUnderOtherCard,
+  registerPickOwner,
+  setClickCardHitTest,
+  unregisterPickOwner,
+} from './pickRegistry.js';
 import { applyVesselOverlayPolicy } from './vesselLabels.js';
 import { fakeInput } from '../input/testDoubles.mjs';
-import { layerFeedState } from './manager.js';
+import { layerFeedState } from './feedState.js';
 import {
   presentSelectedVessel,
   subscribeSelectedVessel,
 } from '../hudReadouts.js';
-import { createVesselIconBook } from '../layers/vessels/iconBook.js';
+import { createIconBook } from '../render/motion/iconBook.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { entityFollowTarget } from '../data/followed.js';
+import { _resetSelectionForTest, claimSelection } from './clickSelect.js';
 
-test('open feed with vessels is healthy (null)', () => {
-  assert.equal(
-    deriveAisFeedError({ status: 'open', lastMessageAt: 1, error: null }, 42),
-    null,
-  );
-});
-
-test('open feed without a received message is not a fresh healthy update', () => {
-  assert.equal(
-    deriveAisFeedError({ status: 'open', lastMessageAt: null, error: null }, 0),
-    'awaiting first AIS message…',
-  );
-});
-
-test('open feed with a message but zero accepted positions stays non-fresh', () => {
-  assert.equal(
-    deriveAisFeedError({ status: 'open', lastMessageAt: 123, error: null }, 0),
-    'awaiting usable AIS positions…',
-  );
-});
+const {
+  _setVesselStateForTest,
+  _setAisRuntimeForTest,
+  _getVesselStateForTest,
+  _getVesselFeedStateForTest,
+  parts,
+  vesselState,
+} = aisLiveVesselsLayer.testing;
+const {
+  deriveAisFeedError,
+  classifyAisFeedSnapshot,
+  mapAnalystRecord,
+  vesselDatumHeightM,
+} = parts.queries;
+const { buildVesselCard, buildSelectedVesselCard, cardScreenSeparated } =
+  parts.cards;
+const { applyVesselFocusDeemphasis } = parts.rendering;
 
 test('snapshot classification distinguishes raw rows from accepted vessel positions', () => {
   const payload = {
-    status: 'open',
+    status: 'live',
     lastMessageAt: 123,
     rows: [
       { mmsi: 'bad-lat', lat: 'not-a-number', lon: 4 },
@@ -76,7 +57,7 @@ test('snapshot classification distinguishes raw rows from accepted vessel positi
     ],
   };
   const snapshot = classifyAisFeedSnapshot(payload);
-  assert.equal(snapshot.transportStatus, 'open');
+  assert.equal(snapshot.transportStatus, 'live');
   assert.equal(snapshot.lastMessageAt, 123);
   assert.equal(snapshot.rawRowCount, 3);
   assert.equal(snapshot.acceptedRowCount, 1);
@@ -89,7 +70,7 @@ test('snapshot classification distinguishes raw rows from accepted vessel positi
 
 test('raw rows that all fail normalization do not satisfy AIS product health', () => {
   const snapshot = classifyAisFeedSnapshot({
-    status: 'open',
+    status: 'live',
     lastMessageAt: 123,
     rows: [{ mmsi: 'invalid', lat: 'bad', lon: -95.1 }],
   });
@@ -135,7 +116,7 @@ test('closed feed with no rows surfaces "feed disconnected"', () => {
   );
 });
 
-test('non-open status but rows still flowing is treated as stale, not down (null)', () => {
+test('non-live status but rows still flowing is treated as stale, not down (null)', () => {
   // e.g. reconnecting/refreshing while a cached buffer still serves rows.
   assert.equal(
     deriveAisFeedError({ status: 'connecting', error: null }, 30),
@@ -162,7 +143,7 @@ test('missing status treated as healthy (older/other payload shapes) (null)', ()
 // The server reports feed health as live | stale | reconnecting | down. A
 // degraded feed must stay visible even while cached vessels are still drawn.
 
-test("'live' is the healthy status and reads exactly like the older 'open'", () => {
+test("'live' is the healthy status", () => {
   assert.equal(
     deriveAisFeedError({ status: 'live', lastMessageAt: 1, error: null }, 42),
     null,
@@ -221,7 +202,7 @@ test('a rejected API key reads as actionable, not as a countdown', () => {
   const runtime = makeFakeAisRuntime(1_000_000);
   _setAisRuntimeForTest(runtime.runtime);
   try {
-    _applyAisFeedSnapshotForTest(
+    parts.ingestion.applyAisFeedSnapshot(
       {},
       {
         status: 'auth-failed',
@@ -245,7 +226,7 @@ test('a degraded feed reports its retry countdown to the chip', () => {
   const runtime = makeFakeAisRuntime(1_000_000);
   _setAisRuntimeForTest(runtime.runtime);
   try {
-    _applyAisFeedSnapshotForTest(
+    parts.ingestion.applyAisFeedSnapshot(
       {},
       {
         status: 'reconnecting',
@@ -258,7 +239,7 @@ test('a degraded feed reports its retry countdown to the chip', () => {
     assert.equal(aisLiveVesselsLayer.getStats().retryInSec, 60);
 
     // A feed with nothing scheduled must not invent a countdown.
-    _applyAisFeedSnapshotForTest(
+    parts.ingestion.applyAisFeedSnapshot(
       {},
       { status: 'live', lastMessageAt: 5, rows: [] },
     );
@@ -344,14 +325,14 @@ test('zero accepted rows preserve warm vessel selection, trail, and freshness ti
     trailPositions: [POS],
     loaded: true,
     lastUpdate: 456,
-    transportStatus: 'open',
+    transportStatus: 'live',
     lastMessageAt: 123,
   });
   try {
-    const result = _applyAisFeedSnapshotForTest(
+    const result = parts.ingestion.applyAisFeedSnapshot(
       {},
       {
-        status: 'open',
+        status: 'live',
         lastMessageAt: 789,
         rows: [{ mmsi: 'invalid', lat: 'bad', lon: 4 }],
       },
@@ -366,7 +347,7 @@ test('zero accepted rows preserve warm vessel selection, trail, and freshness ti
       error: 'awaiting usable AIS positions…',
       status: undefined,
       lastUpdate: 456,
-      transportStatus: 'open',
+      transportStatus: 'live',
       lastMessageAt: 789,
       rawRowCount: 1,
       acceptedRowCount: 0,
@@ -384,16 +365,16 @@ test('zero accepted rows preserve warm vessel selection, trail, and freshness ti
   }
 });
 
-test('open first load stays LOADING for one bounded first-connect grace period', () => {
+test('live first load stays LOADING for one bounded first-connect grace period', () => {
   const clock = makeFakeAisRuntime();
   _setAisRuntimeForTest(clock.runtime);
   _setVesselStateForTest({ viewer: {}, records: [] });
   try {
-    _beginAisSessionForTest();
-    const result = _applyAisFeedSnapshotForTest(
+    parts.lifecycle.beginAisSession();
+    const result = parts.ingestion.applyAisFeedSnapshot(
       {},
       {
-        status: 'open',
+        status: 'live',
         lastMessageAt: null,
         rows: [],
       },
@@ -412,7 +393,7 @@ test('open first load stays LOADING for one bounded first-connect grace period',
     assert.equal(feed.firstConnectStartedAt, 1000);
     assert.equal(feed.firstConnectDeadline, 1000 + AIS_FIRST_CONNECT_GRACE_MS);
     assert.equal(layerFeedState(aisLiveVesselsLayer.getStats()), 'loading');
-    assert.equal(feed.transportStatus, 'open');
+    assert.equal(feed.transportStatus, 'live');
     assert.equal(feed.lastMessageAt, null);
     assert.equal(feed.rawRowCount, 0);
     assert.equal(feed.acceptedRowCount, 0);
@@ -432,18 +413,18 @@ test('open first load stays LOADING for one bounded first-connect grace period',
   }
 });
 
-test('open and connecting polls do not restart the first-connect deadline', () => {
+test('live and connecting polls do not restart the first-connect deadline', () => {
   const clock = makeFakeAisRuntime(5000);
   _setAisRuntimeForTest(clock.runtime);
   _setVesselStateForTest({ viewer: {}, records: [] });
   try {
-    _beginAisSessionForTest();
+    parts.lifecycle.beginAisSession();
     const initial = _getVesselFeedStateForTest();
     clock.advance(12000);
-    _applyAisFeedSnapshotForTest({}, { status: 'connecting', rows: [] });
-    _applyAisFeedSnapshotForTest(
+    parts.ingestion.applyAisFeedSnapshot({}, { status: 'connecting', rows: [] });
+    parts.ingestion.applyAisFeedSnapshot(
       {},
-      { status: 'open', lastMessageAt: 9, rows: [] },
+      { status: 'live', lastMessageAt: 9, rows: [] },
     );
     const afterPolls = _getVesselFeedStateForTest();
     assert.equal(
@@ -465,8 +446,8 @@ test('definitive AIS transport failures end grace immediately', () => {
   _setAisRuntimeForTest(clock.runtime);
   _setVesselStateForTest({ viewer: {}, records: [] });
   try {
-    _beginAisSessionForTest();
-    _applyAisFeedSnapshotForTest(
+    parts.lifecycle.beginAisSession();
+    parts.ingestion.applyAisFeedSnapshot(
       {},
       {
         status: 'missing-key',
@@ -486,22 +467,22 @@ test('definitive AIS transport failures end grace immediately', () => {
   }
 });
 
-test('first accepted position ends grace and warm data survives later open silence', () => {
+test('first accepted position ends grace and warm data survives later live silence', () => {
   const clock = makeFakeAisRuntime(7000);
   const record = makeRecord();
   _setAisRuntimeForTest(clock.runtime);
-  _setVesselOverlayHostForTest({
+  useVesselHost({
     setEntries() {},
     setVisible() {},
     clearSource() {},
   });
   _setVesselStateForTest({ viewer: {}, records: [record] });
   try {
-    _beginAisSessionForTest();
-    const accepted = _applyAisFeedSnapshotForTest(
+    parts.lifecycle.beginAisSession();
+    const accepted = parts.ingestion.applyAisFeedSnapshot(
       {},
       {
-        status: 'open',
+        status: 'live',
         lastMessageAt: 12,
         rows: [
           {
@@ -522,10 +503,10 @@ test('first accepted position ends grace and warm data survives later open silen
     assert.equal(clock.activeCount(), 0);
 
     clock.advance(5000);
-    const silent = _applyAisFeedSnapshotForTest(
+    const silent = parts.ingestion.applyAisFeedSnapshot(
       {},
       {
-        status: 'open',
+        status: 'live',
         lastMessageAt: 13,
         rows: [],
       },
@@ -540,7 +521,7 @@ test('first accepted position ends grace and warm data survives later open silen
     assert.equal(feed.error, 'awaiting usable AIS positions…');
   } finally {
     _setVesselStateForTest({ enabled: false });
-    _setVesselOverlayHostForTest();
+    useVesselHost();
     _setAisRuntimeForTest();
   }
 });
@@ -550,12 +531,12 @@ test('superseded first-connect timer cannot expire its replacement session', () 
   _setAisRuntimeForTest(clock.runtime);
   _setVesselStateForTest({ viewer: {}, records: [] });
   try {
-    _beginAisSessionForTest();
+    parts.lifecycle.beginAisSession();
     const oldTimer = clock.scheduled[0];
     const oldSessionId = _getVesselFeedStateForTest().sessionId;
 
     _setVesselStateForTest({ viewer: {}, records: [] });
-    _beginAisSessionForTest();
+    parts.lifecycle.beginAisSession();
     const replacement = _getVesselFeedStateForTest();
     assert.notEqual(replacement.sessionId, oldSessionId);
     assert.equal(replacement.firstConnectPhase, 'loading');
@@ -606,8 +587,8 @@ test('HTTP rejection ends first-connect grace without waiting for its deadline',
   _setAisRuntimeForTest(clock.runtime);
   _setVesselStateForTest({ viewer: {}, records: [] });
   try {
-    _beginAisSessionForTest();
-    await _loadLivePositionsForTest({});
+    parts.lifecycle.beginAisSession();
+    await parts.ingestion.loadLivePositions({});
     const feed = _getVesselFeedStateForTest();
     assert.equal(feed.loading, false);
     assert.equal(feed.status, 'unavailable');
@@ -643,7 +624,7 @@ test('superseded AIS response cannot mutate or finalize a replacement request', 
       loaded: true,
       lastUpdate: 100,
     });
-    const oldLoad = _loadLivePositionsForTest({});
+    const oldLoad = parts.ingestion.loadLivePositions({});
 
     // Simulate destroy/re-init replacement. The old fetch intentionally ignores abort.
     _setVesselStateForTest({
@@ -656,11 +637,11 @@ test('superseded AIS response cannot mutate or finalize a replacement request', 
       loaded: true,
       lastUpdate: 200,
     });
-    const replacementLoad = _loadLivePositionsForTest({});
+    const replacementLoad = parts.ingestion.loadLivePositions({});
 
     first.resolve(
       jsonResponse({
-        status: 'open',
+        status: 'live',
         lastMessageAt: 1000,
         rows: [
           { mmsi: oldRecord.mmsi, name: 'STALE RESPONSE', lat: 1, lon: 2 },
@@ -669,12 +650,20 @@ test('superseded AIS response cannot mutate or finalize a replacement request', 
     );
     await oldLoad;
     let feed = _getVesselFeedStateForTest();
-    assert.equal(feed.loading, true, 'old finally must not clear replacement loading ownership');
-    assert.equal(feed.lastUpdate, 200, 'old response must not advance replacement freshness');
+    assert.equal(
+      feed.loading,
+      true,
+      'old finally must not clear replacement loading ownership',
+    );
+    assert.equal(
+      feed.lastUpdate,
+      200,
+      'old response must not advance replacement freshness',
+    );
     assert.equal(feed.selectedId, replacement.mmsi);
 
     second.resolve(
-      jsonResponse({ status: 'open', lastMessageAt: null, rows: [] }),
+      jsonResponse({ status: 'live', lastMessageAt: null, rows: [] }),
     );
     await replacementLoad;
     feed = _getVesselFeedStateForTest();
@@ -713,11 +702,11 @@ test('disable and destroy make abort-ignoring AIS responses inert', async () => 
       loaded: true,
       lastUpdate: 300,
     });
-    const disabledLoad = _loadLivePositionsForTest({});
+    const disabledLoad = parts.ingestion.loadLivePositions({});
     aisLiveVesselsLayer.disable();
     disableResponse.resolve(
       jsonResponse({
-        status: 'open',
+        status: 'live',
         lastMessageAt: 1000,
         rows: [{ mmsi: record.mmsi, lat: 1, lon: 2 }],
       }),
@@ -736,11 +725,11 @@ test('disable and destroy make abort-ignoring AIS responses inert', async () => 
       loaded: true,
       lastUpdate: 400,
     });
-    const destroyedLoad = _loadLivePositionsForTest(viewer);
+    const destroyedLoad = parts.ingestion.loadLivePositions(viewer);
     aisLiveVesselsLayer.destroy(viewer);
     destroyResponse.resolve(
       jsonResponse({
-        status: 'open',
+        status: 'live',
         lastMessageAt: 2000,
         rows: [{ mmsi: record.mmsi, lat: 3, lon: 4 }],
       }),
@@ -763,7 +752,7 @@ test('disable and destroy make abort-ignoring AIS responses inert', async () => 
 
 /** One vessel row in a fresh set, as the layer adds it, plus its record. */
 function focusFixture() {
-  const icons = createVesselIconBook();
+  const icons = createIconBook();
   icons.put({
     id: '353136000',
     size: [32, 32],
@@ -908,51 +897,6 @@ test('vessel focus wire restores a hidden sprite before releasing the active pas
   assert.equal(focus(), 1);
 });
 
-// --- Selection gestures (FB-1) ---------------------------------------------
-
-test('vessel selection: empty-space click requests deselection', () => {
-  assert.deepEqual(
-    reduceVesselSelection({ selectedId: '353136000', gesture: 'click' }),
-    { action: 'deselect' },
-  );
-});
-
-test('vessel selection: no selection plus empty-space click is a no-op', () => {
-  assert.deepEqual(
-    reduceVesselSelection({ selectedId: null, pickedId: null, gesture: 'click' }),
-    { action: 'none' },
-  );
-});
-
-test('vessel selection: Escape deselects only when this layer owns a selection', () => {
-  assert.deepEqual(
-    reduceVesselSelection({ selectedId: 353136000, gesture: 'escape' }),
-    { action: 'deselect' },
-  );
-  assert.deepEqual(reduceVesselSelection({ gesture: 'escape' }), {
-    action: 'none',
-  });
-});
-
-test('vessel selection: another vessel replaces selection; same vessel is a no-op', () => {
-  assert.deepEqual(
-    reduceVesselSelection({
-      selectedId: '353136000',
-      pickedId: '367123450',
-      gesture: 'click',
-    }),
-    { action: 'select' },
-  );
-  assert.deepEqual(
-    reduceVesselSelection({
-      selectedId: '353136000',
-      pickedId: '353136000',
-      gesture: 'click',
-    }),
-    { action: 'none' },
-  );
-});
-
 // ─── canvas-card builders (LabelCollection → canvas-card migration) ──────────
 // Card models are pure: they read a vessel record and return a vesselLabels
 // entry ({position, gapPx, accent, title, details, selected}). Positions pass
@@ -971,7 +915,6 @@ function makeRecord(overrides = {}) {
     speed: 14.53,
     course: 230.6,
     heading: 231.2,
-    lastPositionUtc: '',
     missedRefreshes: 0,
     position: POS,
     ...overrides,
@@ -1012,7 +955,12 @@ function makeCesiumEvent() {
   };
 }
 
-function installWireHarness(picked, stateOverrides = {}) {
+function installWireHarness(
+  picked,
+  stateOverrides = {},
+  sceneExtras = {},
+  firstClick = null,
+) {
   const hadWindow = Object.hasOwn(globalThis, 'window');
   const hadDocument = Object.hasOwn(globalThis, 'document');
   const priorWindow = globalThis.window;
@@ -1020,6 +968,7 @@ function installWireHarness(picked, stateOverrides = {}) {
   const windowTarget = new EventTarget();
   windowTarget.location = { origin: 'http://localhost:4173' };
   const keyTarget = {
+    getElementById: () => null,
     keydown: null,
     added: [],
     removed: [],
@@ -1038,15 +987,18 @@ function installWireHarness(picked, stateOverrides = {}) {
     },
   };
   const viewer = {
-    scene: { pick: () => picked },
+    scene: { pick: () => picked, ...sceneExtras },
   };
   const input = fakeInput(viewer);
+  // A subscriber that runs before the layer's own (an aircraft layer).
+  if (firstClick) input.input.onClick(firstClick);
   // The camera port other layers follow through, with no pose to read; its
   // followChanged event counts who listens.
   const followChanged = makeCesiumEvent();
   const camera = {
     pose: () => null,
     followed: null,
+    cancelFlight() {},
     follow(target) {
       this.followed = target;
       followChanged.raise();
@@ -1077,19 +1029,20 @@ function installWireHarness(picked, stateOverrides = {}) {
   };
 
   globalThis.window = windowTarget;
-  globalThis.document = {
-    getElementById: () => null,
-  };
+  globalThis.document = keyTarget;
   _setVesselStateForTest({
     records: [record],
     selectedRecord: record,
     trail,
     trailId: record.mmsi,
     trailPositions: [POS],
-    interactionKeyTarget: keyTarget,
     ...stateOverrides,
   });
-  _bindVesselInteractionForTest(viewer, keyTarget);
+  parts.selection.bindVesselInteraction(viewer, keyTarget);
+  // A vessel set selected is the one selection, as a click leaves it.
+  _resetSelectionForTest();
+  const selected = aisLiveVesselsLayer.getSelectedInfo();
+  if (selected?.id) claimSelection('ais-live-vessels', selected.id);
 
   return {
     handler,
@@ -1105,6 +1058,7 @@ function installWireHarness(picked, stateOverrides = {}) {
     cleanup() {
       stopReadout();
       aisLiveVesselsLayer.destroy();
+      _resetSelectionForTest();
       unbindRenderer();
       if (hadWindow) globalThis.window = priorWindow;
       else delete globalThis.window;
@@ -1113,6 +1067,45 @@ function installWireHarness(picked, stateOverrides = {}) {
     },
   };
 }
+
+test('trackById selects a vessel and has the camera follow it, keyed by the vessel; deselecting ends the follow', () => {
+  const harness = installWireHarness(undefined, { selectedRecord: null });
+  try {
+    const id = harness.record.id;
+    assert.equal(aisLiveVesselsLayer.isFollowed(), false);
+    assert.equal(aisLiveVesselsLayer.trackById(harness.record.mmsi), true);
+    assert.equal(aisLiveVesselsLayer.getSelectedInfo()?.id, id);
+    assert.equal(harness.camera.followed?.key, `ais-live-vessels:${id}`);
+    assert.equal(aisLiveVesselsLayer.isFollowed(), true);
+    // The one followed stays followed.
+    const followed = harness.camera.followed;
+    assert.equal(aisLiveVesselsLayer.trackById(id), true);
+    assert.equal(harness.camera.followed, followed);
+    aisLiveVesselsLayer.clearSelection();
+    assert.equal(harness.camera.followed, null);
+    assert.equal(aisLiveVesselsLayer.trackById('no-such-vessel'), false);
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('a ship keyed by a catalog UUID, with no MMSI, is followed by a second click on its icon', () => {
+  const uuid = 'a9bc01b8-28d8-e116-1e73-1be093830bb3';
+  const record = makeRecord({ id: uuid, mmsi: '', name: 'EVER GIVEN' });
+  const harness = installWireHarness(
+    { id: uuid },
+    { records: [record], selectedRecord: null },
+  );
+  try {
+    harness.handler.click({ position: { x: 10, y: 20 } });
+    assert.equal(aisLiveVesselsLayer.getSelectedInfo()?.id, uuid);
+    assert.equal(harness.camera.followed, null);
+    harness.handler.click({ position: { x: 10, y: 20 } });
+    assert.equal(harness.camera.followed?.key, `ais-live-vessels:${uuid}`);
+  } finally {
+    harness.cleanup();
+  }
+});
 
 test('vessel interaction wire: trail pick does not deselect', () => {
   const harness = installWireHarness({ id: 'gev-trail:71' });
@@ -1134,7 +1127,10 @@ test('vessel interaction wire: a click on open water keeps the ship the bridge r
   try {
     aisLiveVesselsLayer.setCockpitSubject(harness.record.mmsi);
     harness.handler.click({ position: { x: 10, y: 20 } });
-    assert.equal(aisLiveVesselsLayer.getSelectedInfo()?.mmsi, harness.record.mmsi);
+    assert.equal(
+      aisLiveVesselsLayer.getSelectedInfo()?.mmsi,
+      harness.record.mmsi,
+    );
     assert.equal(harness.trail.clearCalls, 0);
     // Released, the same click deselects as it always has.
     aisLiveVesselsLayer.setCockpitSubject(null);
@@ -1224,7 +1220,7 @@ test('vessel interaction wire: CCTV-owned pick preserves vessel selection', () =
 
 test('vessel interaction wire: own-layer unkeyed record pick does not deselect', () => {
   // The layer's icon set, drawing the unkeyed row.
-  const icons = createVesselIconBook({
+  const icons = createIconBook({
     id: 'ais-vessels:test',
     upsert() {},
     remove() {},
@@ -1385,7 +1381,6 @@ test('vessel interaction lifecycle: disable detaches input and enable reinstalls
       trail: harness.trail,
       trailId: harness.record.mmsi,
       trailPositions: [POS],
-      interactionKeyTarget: harness.keyTarget,
     });
     disabledClick({ position: { x: 10, y: 20 } });
     disabledKeydown({ key: 'Escape' });
@@ -1396,7 +1391,7 @@ test('vessel interaction lifecycle: disable detaches input and enable reinstalls
 
     globalThis.fetch = async () => ({
       ok: true,
-      json: async () => ({ status: 'open', rows: [] }),
+      json: async () => ({ status: 'live', rows: [] }),
     });
     await aisLiveVesselsLayer.enable(harness.viewer);
 
@@ -1421,7 +1416,7 @@ test('enable owns one grace timer and disable/re-enable starts a new session', a
   const priorFetch = globalThis.fetch;
   const clock = makeFakeAisRuntime(20000);
   _setAisRuntimeForTest(clock.runtime);
-  globalThis.fetch = async () => jsonResponse({ status: 'open', rows: [] });
+  globalThis.fetch = async () => jsonResponse({ status: 'live', rows: [] });
   try {
     await aisLiveVesselsLayer.enable(harness.viewer);
     const first = _getVesselFeedStateForTest();
@@ -1461,6 +1456,36 @@ test('enable owns one grace timer and disable/re-enable starts a new session', a
   }
 });
 
+test('the layer turns on and off when its feed fails', async () => {
+  const harness = installWireHarness(undefined, { enabled: false });
+  const priorFetch = globalThis.fetch;
+  const priorWarn = console.warn;
+  const clock = makeFakeAisRuntime();
+  _setAisRuntimeForTest(clock.runtime);
+  globalThis.fetch = async () => ({
+    ok: false,
+    status: 503,
+    json: async () => ({
+      status: 'missing-key',
+      error: 'AISSTREAM_API_KEY is not set',
+    }),
+  });
+  console.warn = () => {};
+  try {
+    // Turning it on succeeds; the failure is shown on the layer.
+    assert.notEqual(await aisLiveVesselsLayer.enable(harness.viewer), false);
+    const feed = _getVesselFeedStateForTest();
+    assert.equal(feed.status, 'unavailable');
+    assert.equal(feed.error, 'AISSTREAM_API_KEY not set');
+    assert.notEqual(aisLiveVesselsLayer.disable(), false);
+  } finally {
+    globalThis.fetch = priorFetch;
+    console.warn = priorWarn;
+    harness.cleanup();
+    _setAisRuntimeForTest();
+  }
+});
+
 test('vessel trail lifecycle: deselect clears the selected-vessel trail', () => {
   const harness = installWireHarness(undefined);
   try {
@@ -1486,7 +1511,7 @@ test('vessel trail lifecycle: reconciliation eviction clears an orphaned trail',
     trailPositions: [POS],
   });
   try {
-    _reconcileVesselsForTest({}, []);
+    parts.snapshots.reconcileVessels({}, []);
     assert.equal(trail.clearCalls, 1);
     assert.deepEqual(_getVesselStateForTest(), {
       trailId: null,
@@ -1588,7 +1613,7 @@ test('cardScreenSeparated: rejects candidates inside the min separation radius',
 test('buildSelectedVesselCard: full detail card with MMSI + position time', () => {
   const card = buildSelectedVesselCard(
     makeRecord({
-      lastPositionUtc: '2026-07-27T11:22:33Z',
+      lastPositionEpoch: Date.parse('2026-07-27T11:22:33Z') / 1000,
     }),
   );
   assert.equal(card.selected, true);
@@ -1636,7 +1661,7 @@ test('vessel host publication preserves the shipped grid winner and separation s
       },
     },
   });
-  _setVesselOverlayHostForTest({
+  useVesselHost({
     setEntries(sourceId, entries, options) {
       publications.push({ sourceId, entries, options });
     },
@@ -1648,7 +1673,7 @@ test('vessel host publication preserves the shipped grid winner and separation s
     records: [low, winner, separated],
   });
   try {
-    _updateVesselCardsForTest([low, winner, separated]);
+    parts.rendering.updateClusteredLabels([low, winner, separated]);
     assert.equal(publications.length, 1);
     assert.deepEqual(
       publications[0].entries.map(({ id }) => id).sort(),
@@ -1660,7 +1685,7 @@ test('vessel host publication preserves the shipped grid winner and separation s
   } finally {
     unbind();
     _setVesselStateForTest({ enabled: false });
-    _setVesselOverlayHostForTest();
+    useVesselHost();
   }
 });
 
@@ -1687,7 +1712,7 @@ test('vessel real layer lifecycle publishes protected selection and leaves no st
   globalThis.window.addEventListener('gev:world-request-focus', (event) => {
     focusRequests.push(event.detail);
   });
-  _setVesselOverlayHostForTest(host);
+  useVesselHost(host);
   _setVesselStateForTest({
     viewer: {
       get canvas() {
@@ -1699,7 +1724,7 @@ test('vessel real layer lifecycle publishes protected selection and leaves no st
     selectedRecord: record,
   });
   try {
-    _updateVesselCardsForTest([]);
+    parts.rendering.updateClusteredLabels([]);
     const publication = calls.find(({ op }) => op === 'set');
     assert.ok(publication, 'production selector published to the host');
     assert.equal(publication.sourceId, 'ais-live-vessels');
@@ -1736,7 +1761,7 @@ test('vessel real layer lifecycle publishes protected selection and leaves no st
     );
   } finally {
     _setVesselStateForTest({ enabled: false });
-    _setVesselOverlayHostForTest();
+    useVesselHost();
     if (hadWindow) globalThis.window = priorWindow;
     else delete globalThis.window;
     globalThis.document = priorDocument;
@@ -1827,9 +1852,8 @@ test('vessel interaction wire: a vessel with an id and no MMSI is selected by cl
     { records: [idOnly], selectedRecord: null, trailId: null },
   );
   const requests = [];
-  harness.windowTarget.addEventListener(
-    WORLD_FOCUS_REQUEST_EVENT,
-    (event) => requests.push(event.detail),
+  harness.windowTarget.addEventListener(WORLD_FOCUS_REQUEST_EVENT, (event) =>
+    requests.push(event.detail),
   );
   try {
     harness.handler.click({ position: { x: 10, y: 20 } });
@@ -1843,16 +1867,31 @@ test('vessel interaction wire: a vessel with an id and no MMSI is selected by cl
 });
 
 /**
+ * Hand the vessel layer an overlay host, and answer the pick registry's
+ * card-on-top question from the same host, as the application does.
+ */
+function useVesselHost(host) {
+  vesselState._vesselOverlayHost =
+    host || vesselState.DEFAULT_VESSEL_OVERLAY_HOST;
+  setClickCardHitTest(host ? (x, y) => host.hitTest(x, y) : null);
+}
+
+/**
  * Overlay-host recorder whose hitTest answers with one card id. The real host
  * only publishes rects for `interactive` entries, so a stub returning a hit is
  * the same contract a painted, actionable card presents.
  */
-function hostWithCardHit(entryId) {
+function hostWithCardHit(entryId, topHit) {
   return {
     setEntries() {},
     setVisible() {},
     clearSource() {},
-    hitTest: () => (entryId ? { sourceId: 'ais-live-vessels', entryId } : null),
+    hitTest: (_x, _y, { sourceId } = {}) =>
+      !sourceId && topHit
+        ? topHit
+        : entryId
+          ? { sourceId: 'ais-live-vessels', entryId }
+          : null,
   };
 }
 
@@ -1868,9 +1907,7 @@ test('vessel interaction wire: clicking a card selects and transfers, like the s
   harness.windowTarget.addEventListener(WORLD_FOCUS_REQUEST_EVENT, (event) =>
     requests.push(event.detail),
   );
-  _setVesselOverlayHostForTest(
-    hostWithCardHit(`vessel:${harness.record.mmsi}`),
-  );
+  useVesselHost(hostWithCardHit(`vessel:${harness.record.mmsi}`));
   try {
     harness.handler.click({ position: { x: 10, y: 20 } });
     assert.equal(
@@ -1881,12 +1918,12 @@ test('vessel interaction wire: clicking a card selects and transfers, like the s
     assert.equal(requests[0].kind, 'vessel');
     assert.equal(requests[0].id, harness.record.mmsi);
   } finally {
-    _setVesselOverlayHostForTest(null);
+    useVesselHost(null);
     harness.cleanup();
   }
 });
 
-test('vessel interaction wire: clicking the selected vessel card refocuses exactly once', () => {
+test('vessel interaction wire: clicking the selected vessel card follows it, one camera command', () => {
   const harness = installWireHarness({
     primitive: {},
     content: {},
@@ -1896,21 +1933,54 @@ test('vessel interaction wire: clicking the selected vessel card refocuses exact
   harness.windowTarget.addEventListener(WORLD_FOCUS_REQUEST_EVENT, (event) =>
     requests.push(event.detail),
   );
-  _setVesselOverlayHostForTest(
-    hostWithCardHit(`vessel:${harness.record.mmsi}`),
-  );
+  useVesselHost(hostWithCardHit(`vessel:${harness.record.mmsi}`));
   try {
     harness.handler.click({ position: { x: 10, y: 20 } });
     assert.equal(
       aisLiveVesselsLayer.getSelectedInfo()?.mmsi,
       harness.record.mmsi,
     );
-    assert.equal(requests.length, 1);
-    assert.equal(requests[0].id, harness.record.mmsi);
+    // A second click on the selected vessel follows it: no centring flight.
+    assert.equal(requests.length, 0);
+    assert.equal(
+      harness.camera.followed?.key,
+      `ais-live-vessels:${harness.record.id}`,
+    );
     assert.equal(harness.trail.clearCalls, 0);
   } finally {
-    _setVesselOverlayHostForTest(null);
+    useVesselHost(null);
     harness.cleanup();
+  }
+});
+
+// Another layer's card on top takes the click from the vessel card under it
+// and from a vessel icon under it alike.
+test('vessel interaction wire: a covered card and a covered vessel pick both yield', () => {
+  for (const ownPick of [false, true]) {
+    const harness = installWireHarness(
+      ownPick ? { id: makeRecord().mmsi } : null,
+    );
+    const requests = [];
+    harness.windowTarget.addEventListener(WORLD_FOCUS_REQUEST_EVENT, (event) =>
+      requests.push(event.detail),
+    );
+    useVesselHost(
+      hostWithCardHit(`vessel:${harness.record.mmsi}`, {
+        sourceId: 'earthquakes',
+        entryId: 'quake:cover',
+      }),
+    );
+    try {
+      harness.handler.click({ position: { x: 10, y: 20 } });
+      assert.equal(requests.length, 0, `own pick: ${ownPick}`);
+      assert.equal(
+        aisLiveVesselsLayer.getSelectedInfo()?.mmsi,
+        harness.record.mmsi,
+      );
+    } finally {
+      useVesselHost(null);
+      harness.cleanup();
+    }
   }
 });
 
@@ -1925,7 +1995,7 @@ test('vessel interaction wire: an unknown card id preserves selection and never 
     requests.push(event.detail),
   );
   // An evicted vessel's card id resolves to no live record.
-  _setVesselOverlayHostForTest(hostWithCardHit('vessel:999999999'));
+  useVesselHost(hostWithCardHit('vessel:999999999'));
   try {
     harness.handler.click({ position: { x: 10, y: 20 } });
     assert.equal(
@@ -1934,34 +2004,137 @@ test('vessel interaction wire: an unknown card id preserves selection and never 
     );
     assert.equal(requests.length, 0);
   } finally {
-    _setVesselOverlayHostForTest(null);
+    useVesselHost(null);
     harness.cleanup();
   }
 });
 
-test('vessel interaction wire: a sibling-owned pick wins without selection mutation', () => {
-  // Another layer is already acting on this click; two camera commands is the
-  // worse failure, so the card is not consulted.
+test('vessel interaction wire: the vessel card on top wins over a sibling-owned pick', () => {
+  // The card painted on top takes the click; the sibling (an aircraft)
+  // stands aside under it, so there is one camera command, not two.
   registerPickOwner('flights', (pickedId) => pickedId === 'a1b2c3');
   const harness = installWireHarness({ id: 'a1b2c3' });
   const requests = [];
   harness.windowTarget.addEventListener(WORLD_FOCUS_REQUEST_EVENT, (event) =>
     requests.push(event.detail),
   );
-  _setVesselOverlayHostForTest(
-    hostWithCardHit(`vessel:${harness.record.mmsi}`),
-  );
+  useVesselHost(hostWithCardHit(`vessel:${harness.record.mmsi}`));
   try {
     harness.handler.click({ position: { x: 10, y: 20 } });
     assert.equal(
       aisLiveVesselsLayer.getSelectedInfo()?.mmsi,
       harness.record.mmsi,
     );
+    // The card's vessel, selected, is followed: one camera command.
     assert.equal(requests.length, 0);
+    assert.equal(
+      harness.camera.followed?.key,
+      `ais-live-vessels:${harness.record.id}`,
+    );
   } finally {
-    _setVesselOverlayHostForTest(null);
+    useVesselHost(null);
     harness.cleanup();
     unregisterPickOwner('flights');
+  }
+});
+
+// The aircraft layer runs first. Under the vessel's card it stands aside, so
+// the card takes the click: one action.
+test('vessel interaction wire: a card over an aircraft takes the click; the aircraft does not track', (t) => {
+  let tracked = null;
+  registerPickOwner('test-planes', (pickedId) => pickedId === 'plane:9');
+  t.after(() => unregisterPickOwner('test-planes'));
+  const harness = installWireHarness(
+    { id: 'plane:9' },
+    { selectedRecord: null },
+    {},
+    (event) => {
+      if (isUnderOtherCard(event)) return;
+      if (event.hit?.id === 'plane:9') tracked = 'plane:9';
+    },
+  );
+  const requests = [];
+  harness.windowTarget.addEventListener(WORLD_FOCUS_REQUEST_EVENT, (event) =>
+    requests.push(event.detail),
+  );
+  useVesselHost(hostWithCardHit(`vessel:${harness.record.mmsi}`));
+  try {
+    harness.handler.click({ position: { x: 10, y: 20 } });
+    assert.equal(tracked, null, 'the aircraft does not track');
+    assert.equal(requests.length, 1, 'the vessel card acts');
+    assert.equal(
+      aisLiveVesselsLayer.getSelectedInfo()?.mmsi,
+      harness.record.mmsi,
+    );
+  } finally {
+    useVesselHost(null);
+    harness.cleanup();
+  }
+});
+
+// A trail acts for nobody: the vessel's card painted over it still selects,
+// and a bare trail pick stays a no-op that keeps the selection.
+test('vessel interaction wire: a card over a trail selects; a bare trail is a no-op', () => {
+  for (const carded of [true, false]) {
+    const harness = installWireHarness(
+      { id: 'gev-trail:fl-a1b2c3:head' },
+      { selectedRecord: null },
+    );
+    const requests = [];
+    harness.windowTarget.addEventListener(WORLD_FOCUS_REQUEST_EVENT, (event) =>
+      requests.push(event.detail),
+    );
+    useVesselHost(
+      hostWithCardHit(carded ? `vessel:${harness.record.mmsi}` : null),
+    );
+    try {
+      harness.handler.click({ position: { x: 10, y: 20 } });
+      assert.equal(requests.length, carded ? 1 : 0, `card: ${carded}`);
+      assert.equal(
+        aisLiveVesselsLayer.getSelectedInfo()?.mmsi ?? null,
+        carded ? harness.record.mmsi : null,
+      );
+    } finally {
+      useVesselHost(null);
+      harness.cleanup();
+    }
+  }
+});
+
+// A coarse tap on the vessel's card over a fire, nearby or exact: the card on
+// top keeps the tap.
+test('vessel interaction wire: the card keeps a tap over a nearby or exact fire', (t) => {
+  const previous = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true });
+  t.after(() => {
+    if (previous) globalThis.matchMedia = previous;
+    else delete globalThis.matchMedia;
+  });
+  const fire = 'fire:near-miss';
+  registerPickOwner('test-exact-fires', (pickedId) => pickedId === fire);
+  t.after(() => unregisterPickOwner('test-exact-fires'));
+  for (const exact of [false, true]) {
+    const harness = installWireHarness(
+      exact ? { id: fire } : null,
+      { selectedRecord: null },
+      { drillPick: () => [{ id: fire }] },
+    );
+    const requests = [];
+    harness.windowTarget.addEventListener(WORLD_FOCUS_REQUEST_EVENT, (event) =>
+      requests.push(event.detail),
+    );
+    useVesselHost(hostWithCardHit(`vessel:${harness.record.mmsi}`));
+    try {
+      harness.handler.click({ position: { x: 10, y: 20 } });
+      assert.equal(requests.length, 1, `exact fire: ${exact}`);
+      assert.equal(
+        aisLiveVesselsLayer.getSelectedInfo()?.mmsi,
+        harness.record.mmsi,
+      );
+    } finally {
+      useVesselHost(null);
+      harness.cleanup();
+    }
   }
 });
 
@@ -1990,16 +2163,21 @@ for (const card of ['live', 'stale', 'absent', 'covered']) {
         );
         return { sourceId: 'cctv', entryId: 'vessel:999999999' };
       };
-    _setVesselOverlayHostForTest(host);
+    useVesselHost(host);
     try {
       harness.handler.click({ position: { x: 10, y: 20 } });
       assert.equal(
         aisLiveVesselsLayer.getSelectedInfo()?.mmsi,
         harness.record.mmsi,
       );
-      assert.equal(requests.length, card === 'live' ? 1 : 0);
+      // The live card is the selected vessel's: the click follows it.
+      assert.equal(requests.length, 0);
+      assert.equal(
+        harness.camera.followed?.key ?? null,
+        card === 'live' ? `ais-live-vessels:${harness.record.id}` : null,
+      );
     } finally {
-      _setVesselOverlayHostForTest(null);
+      useVesselHost(null);
       harness.cleanup();
       unregisterPickOwner('weather-cyclones');
     }
@@ -2009,10 +2187,20 @@ for (const card of ['live', 'stale', 'absent', 'covered']) {
 test('vessel card policy: only keyed cards publish a hit rect', () => {
   const keyed = applyVesselOverlayPolicy(buildVesselCard(makeRecord()));
   assert.equal(keyed.interactive, true);
-  const unkeyed = applyVesselOverlayPolicy(buildVesselCard(makeRecord({ mmsi: '' })));
-  assert.equal(unkeyed.interactive, false, 'an unkeyed card has no record to select');
+  const unkeyed = applyVesselOverlayPolicy(
+    buildVesselCard(makeRecord({ mmsi: '' })),
+  );
+  assert.equal(
+    unkeyed.interactive,
+    false,
+    'an unkeyed card has no record to select',
+  );
   const idOnly = buildVesselCard(makeRecord({ id: 'provider-7', mmsi: '' }));
-  assert.equal(applyVesselOverlayPolicy(idOnly).interactive, true, 'a source id is a key');
+  assert.equal(
+    applyVesselOverlayPolicy(idOnly).interactive,
+    true,
+    'a source id is a key',
+  );
   assert.equal(idOnly.id, 'vessel:provider-7');
 });
 
@@ -2026,7 +2214,11 @@ test('vessel cards are keyed by id and show the MMSI only when known', () => {
   );
   assert.equal(unknown.actionable, true);
   assert.match(unknown.details.at(-1), /^MMSI -- · /);
-  assert.equal(unknown.title, 'VESSEL', 'a name that is only the id is no name');
+  assert.equal(
+    unknown.title,
+    'VESSEL',
+    'a name that is only the id is no name',
+  );
 });
 
 test('vessel interaction wire: deselecting never moves the camera', () => {
@@ -2105,7 +2297,7 @@ test('vessel selection passes the opaque source reference to optional history', 
 });
 
 test('vessel focus wire skips hidden sprites at rest while a target is tracked', () => {
-  const icons = createVesselIconBook();
+  const icons = createIconBook();
   const records = Array.from({ length: 51 }, (_, i) => {
     const iconId = String(i);
     icons.put({ id: iconId, size: [32, 32], meta: { id: iconId } });
@@ -2156,7 +2348,6 @@ test('detection objects name the vessel card their callout gives way to', () => 
     speed: 9.5,
     course: 80,
     heading: 80,
-    lastPositionUtc: '',
     missedRefreshes: 0,
     position: POS,
     // Drawn and on screen (a record with no visual of its own is its own).
@@ -2188,6 +2379,43 @@ test('detection objects name the vessel card their callout gives way to', () => 
       .map((object) => object.id);
     assert.deepEqual(ids, ['NO MMSI']);
     aisLiveVesselsLayer.setCockpitSubject(null);
+  } finally {
+    _setVesselStateForTest({ enabled: false });
+  }
+});
+
+test('the selected vessel is a detection object first, even when a cap samples the list', () => {
+  const vessel = (mmsi, visible = true) => ({
+    name: `SHIP ${mmsi}`,
+    mmsi,
+    type: 'Cargo',
+    speed: 9.5,
+    course: 80,
+    heading: 80,
+    position: POS,
+    visible,
+  });
+  const records = Array.from({ length: 40 }, (_, i) =>
+    vessel(String(100 + i), i !== 3),
+  );
+  const selected = records[17];
+  _setVesselStateForTest({ viewer: {}, records, selectedRecord: selected });
+  try {
+    const all = aisLiveVesselsLayer.getDetectableObjects();
+    assert.equal(all.length, 39, 'every drawn vessel, none past the horizon');
+    assert.equal(all[0].sourceId, selected.id, 'the selected vessel first');
+    assert.equal(all[0].skipLabel, true);
+    assert.equal(
+      new Set(all.map((object) => object.sourceId)).size,
+      all.length,
+      'the selected vessel once',
+    );
+    // A stride of 4 from index 0 never lands on index 17.
+    const sampled = aisLiveVesselsLayer.getDetectableObjects({ maxCount: 10 });
+    assert.equal(sampled.length, 10);
+    assert.equal(sampled[0].sourceId, selected.id);
+    // The same vessel is the same object from paint to paint.
+    assert.equal(aisLiveVesselsLayer.getDetectableObjects()[0], all[0]);
   } finally {
     _setVesselStateForTest({ enabled: false });
   }
@@ -2245,4 +2473,84 @@ test('a virtual aid to navigation card says it is virtual', () => {
     buildSelectedVesselCard(aid).details[0],
     'ISOLATED DANGER · VIRTUAL',
   );
+});
+
+const FULL_RECORD = {
+  id: '353136000',
+  mmsi: '353136000',
+  name: 'EVER GIVEN',
+  lat: 29.55,
+  lon: -94.98,
+  speed: 12.3,
+  course: 214.0,
+  type: 'Cargo',
+  length: 110,
+  beam: 11,
+  destination: 'OAKLAND',
+};
+
+test('ais analyst record: full record maps every contract field', () => {
+  const r = mapAnalystRecord(FULL_RECORD);
+  assert.deepEqual(r, {
+    id: 'EVER GIVEN',
+    vesselId: '353136000',
+    mmsi: '353136000',
+    name: 'EVER GIVEN',
+    lat: 29.55,
+    lon: -94.98,
+    speedKts: 12.3,
+    courseDeg: 214.0,
+    shipType: 'Cargo',
+    typeBroad: null,
+    length: 110,
+    beam: 11,
+    destination: 'OAKLAND',
+    virtual: false,
+    navStatus: null, // /api/vessels does not surface NavigationalStatus
+  });
+});
+
+test('ais analyst record: nameless vessel falls back to mmsi id', () => {
+  const r = mapAnalystRecord({ ...FULL_RECORD, name: '  ' });
+  assert.equal(r.id, '353136000');
+  assert.equal(r.name, null);
+});
+
+test('ais analyst record: the key is the source id; the MMSI rides along when known', () => {
+  const shared = mapAnalystRecord({ ...FULL_RECORD, id: 'provider-a' });
+  assert.equal(shared.vesselId, 'provider-a');
+  assert.equal(shared.mmsi, '353136000');
+  const noMmsi = mapAnalystRecord({ ...FULL_RECORD, id: 'provider-b', mmsi: '', name: '' });
+  assert.equal(noMmsi.vesselId, 'provider-b');
+  assert.equal(noMmsi.mmsi, null);
+  assert.equal(noMmsi.id, 'provider-b', 'a nameless vessel with no MMSI is labelled by its id');
+});
+
+test('ais analyst record: empty strings and NaN become null, never undefined', () => {
+  const r = mapAnalystRecord({
+    mmsi: '',
+    name: 'VIRTUAL AID',
+    speed: NaN,
+    type: '',
+    destination: '',
+    virtual: true,
+  });
+  assert.equal(r.mmsi, null);
+  assert.equal(r.speedKts, null);
+  assert.equal(r.virtual, true);
+  assert.equal(r.length, null);
+  assert.equal(r.beam, null);
+  assert.equal(r.shipType, null);
+  assert.equal(r.destination, null);
+  for (const [key, value] of Object.entries(r)) {
+    assert.notEqual(value, undefined, `${key} must not be undefined`);
+    if (typeof value === 'number') assert.ok(Number.isFinite(value), `${key} must not be NaN`);
+  }
+});
+
+test('ais analyst record: output is JSON-safe (extra record fields do not leak)', () => {
+  // Extra fields on a record never reach the analyst output.
+  const r = mapAnalystRecord({ ...FULL_RECORD, position: { x: 1 }, billboard: {}, normal: {} });
+  assert.deepEqual(JSON.parse(JSON.stringify(r)), r);
+  assert.equal('position' in r, false);
 });

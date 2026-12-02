@@ -15,6 +15,28 @@ import { unwatchedRuntimeDirsPlugin } from './unwatched-cache.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
+/** Env-file values this process applied, kept across Vite restarts (the config module is re-bundled each time). */
+const ENV_FILE_VALUES = Symbol.for('gev.standalone.envFileValues');
+
+/**
+ * Apply the env files' values without overriding the shell. A key applied from
+ * a file earlier that no file sets any more is removed again, and a changed
+ * value replaces the old one. An EMPTY shell variable does not count as the
+ * shell's choice: the file's value is used (see mergeDotenvIntoEnv).
+ * @param {() => Record<string, string>} read the files' values
+ */
+export function applyEnvFiles(read, env = process.env) {
+  const previous = globalThis[ENV_FILE_VALUES] ?? new Map();
+  for (const [key, value] of previous) if (env[key] === value) delete env[key];
+  const applied = new Map();
+  for (const [key, value] of Object.entries(read())) {
+    if (env[key] !== undefined && String(env[key]).trim() !== '') continue;
+    env[key] = value;
+    applied.set(key, value);
+  }
+  globalThis[ENV_FILE_VALUES] = applied;
+}
+
 /**
  * The dotenv files Vite reads for a mode, in the same order it reads them.
  * Kept here so the file values can be read WITHOUT the environment overlay
@@ -102,7 +124,7 @@ export function standaloneViteConfig(
   // The files are read directly, because loadEnv resolves a key from
   // process.env first — an empty variable there would hide the file's real
   // value before the merge ever saw it.
-  mergeDotenvIntoEnv(readDotenvFiles(mode, configRoot), process.env);
+  applyEnvFiles(() => readDotenvFiles(mode, configRoot), process.env);
   // loadEnv still runs for everything else it contributes (the VITE_ prefixed
   // variables the client bundle reads, and the NODE_ENV/BROWSER markers).
   loadEnv(mode, configRoot, '');

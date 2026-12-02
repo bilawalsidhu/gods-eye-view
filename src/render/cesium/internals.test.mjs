@@ -6,12 +6,11 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {
   atEndOfTick,
-  billboardCollectionOf,
   billboardLoadError,
   cameraFlightActive,
-  closeRenderLoopLatch,
   commandExtents,
   creditDisplayContents,
+  customShaderTexture,
   defaultView,
   globeTilesDrawn,
   lastRenderTime,
@@ -43,7 +42,6 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/Scene.js', '_picking'],
     [ENGINE, 'Scene/Picking.js', '_pickOffscreenView'],
     [ENGINE, 'Scene/View.js', '_commandExtents'],
-    [ENGINE, 'Scene/Billboard.js', '_billboardCollection'],
     [ENGINE, 'Widget/CesiumWidget.js', '_renderLoopRunning'],
     [ENGINE, 'Core/Event.js', '_listeners'],
     [ENGINE, 'Core/Event.js', '_toAdd'],
@@ -70,6 +68,7 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/CreditDisplay.js', '_currentFrameCredits'],
     [ENGINE, 'Scene/CreditDisplay.js', '_currentCesiumCredit'],
     [ENGINE, 'Scene/Material.js', '_textures'],
+    [ENGINE, 'Scene/Model/CustomShader.js', '_textureManager'],
   ];
   const missing = fields.filter(
     ([root, file, field]) =>
@@ -137,15 +136,6 @@ test('the helpers read and write exactly those fields', () => {
   );
   assert.equal(commandExtents(view), view._commandExtents);
   assert.deepEqual(commandExtents(undefined), []);
-  const collection = {};
-  assert.equal(
-    billboardCollectionOf({ _billboardCollection: collection }),
-    collection,
-  );
-  const widget = { _renderLoopRunning: true };
-  closeRenderLoopLatch({ _cesiumWidget: widget });
-  assert.equal(widget._renderLoopRunning, false);
-  closeRenderLoopLatch({});
   assert.equal(renderPending({}), false);
   assert.equal(renderPending({ _renderRequested: true }), true);
   assert.equal(renderPending({ _hdrDirty: true }), true);
@@ -279,6 +269,18 @@ test('private Cesium fields are reached only through internals.js', () => {
         if (cesiumPrivate.has(name)) offenders.push(`${file} ._${name}`);
   }
   assert.deepEqual([...new Set(offenders)], []);
+});
+
+test('customShaderTexture reads the texture a custom shader made for a uniform', () => {
+  const texture = {};
+  const shader = {
+    _textureManager: {
+      getTexture: (name) => (name === 'u_a' ? texture : undefined),
+    },
+  };
+  assert.equal(customShaderTexture(shader, 'u_a'), texture);
+  assert.equal(customShaderTexture(shader, 'u_b'), undefined);
+  assert.equal(customShaderTexture(undefined, 'u_a'), undefined);
 });
 
 test('trimGlobeTiles empties the globe cache of what the frame did not draw', () => {

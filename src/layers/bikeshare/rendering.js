@@ -14,8 +14,15 @@ import {
   POINT_SCALE_BY_DISTANCE,
   POINT_FADE_BY_DISTANCE,
   POINT_DISABLE_DEPTH_TEST_M,
+  COVERAGE_PIXEL_SIZE,
+  COVERAGE_OUTLINE_WIDTH,
+  COVERAGE_HEIGHT_M,
 } from './policy.js';
-import { heightsOf } from '../../queries/heights.js';
+import { GBFS_CITY_REGISTRY } from './registry.js';
+import {
+  normalizeGbfsBool,
+  toNonNegativeInteger,
+} from '../../sources/gbfsStations.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { drawOf } from '../../render/rendererOf.js';
 
@@ -24,16 +31,17 @@ import { drawOf } from '../../render/rendererOf.js';
  * its own (`bikeshare:1:stations`, `bikeshare:1:selected`), so several can
  * share a renderer. Picks name them as `Hit.set`.
  */
-export const BIKESHARE_SET_ID = 'bikeshare';
+const BIKESHARE_SET_ID = 'bikeshare';
+
+/** A covered city's marker id: its registry id under this prefix. */
+export const COVERAGE_ID_PREFIX = 'city:';
 let instances = 0;
 
-export function createRendering({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+export function createRendering({ state: layerState, services, parts }) {
   const { governorRequestRender } = services.render;
+  // The ground under the stations: one batched terrain request per city
+  // (`resolveEllipsoidalGround`, cached), absent where none is supplied.
+  const terrain = services.terrain ?? null;
 
   /**
    * Make the layer's draw sets on `viewer`'s renderer (`drawOf`): the
@@ -52,6 +60,23 @@ export function createRendering({
       drawOrder: services.sprites?.spriteDrawOrder?.('bikeshare') ?? 0,
     });
     layerState._selectedSet = draw.points({ id: `${prefix}:selected` });
+    // One marker per covered city, drawn while the camera is too high for
+    // stations: the globe shows where bike share is.
+    layerState._coverageSet = draw.points({
+      id: `${prefix}:coverage`,
+      show: false,
+      drawOrder: services.sprites?.spriteDrawOrder?.('bikeshare') ?? 0,
+    });
+    layerState._coverageSet.set(
+      GBFS_CITY_REGISTRY.map((city) => ({
+        id: `${COVERAGE_ID_PREFIX}${city.id}`,
+        pos: fromDegrees(city.centerLon, city.centerLat, COVERAGE_HEIGHT_M),
+        pixelSize: COVERAGE_PIXEL_SIZE,
+        color: COLOR_GREEN,
+        outlineColor: [1, 1, 1, 0.9],
+        outlineWidth: COVERAGE_OUTLINE_WIDTH,
+      })),
+    );
     // Drawn from the start, empty, so both take their place in the scene
     // now, as the layer's collections did; the stations' place among the
     // other sprite layers is their draw order (`spriteDrawOrder`).
@@ -63,8 +88,10 @@ export function createRendering({
   function detachSets() {
     layerState._stationSet?.dispose();
     layerState._selectedSet?.dispose();
+    layerState._coverageSet?.dispose();
     layerState._stationSet = null;
     layerState._selectedSet = null;
+    layerState._coverageSet = null;
   }
 
   /**
@@ -98,12 +125,12 @@ export function createRendering({
    */
 
   function resolveCapacity(capacityFromInfo, status) {
-    const fromInfo = parts.model.toNonNegativeInteger(capacityFromInfo);
+    const fromInfo = toNonNegativeInteger(capacityFromInfo);
     if (fromInfo && fromInfo > 0) return fromInfo;
 
     // Derive capacity from current bikes + available docks
-    const bikes = parts.model.toNonNegativeInteger(status?.bikesAvailable, 0);
-    const docks = parts.model.toNonNegativeInteger(status?.docksAvailable, 0);
+    const bikes = toNonNegativeInteger(status?.bikesAvailable, 0);
+    const docks = toNonNegativeInteger(status?.docksAvailable, 0);
     const derived = bikes + docks;
     if (derived > 0) return derived;
 
@@ -157,8 +184,13 @@ export function createRendering({
   }
 
   /**
-   * The ECEF position for a station, on the sampled surface when possible.
-   * Falls back to a fixed small height offset if terrain sampling is unsupported.
+   * The ECEF position for a station: `POINT_HEIGHT_OFFSET_M` above its ground.
+   * The ground is the terrain's height there when it is already known
+   * (`cachedRealEllipsoidalGround`), else the ellipsoid until `groundCity`
+   * has it. Nothing here asks the renderer for the drawn surface's height:
+   * in Cesium that renders a pick pass for each station, tens of
+   * milliseconds each, which froze the page for seconds with a city's
+   * hundreds of stations, and missed 3D tiles not loaded yet.
    * @param {Object} station - Station info object with lat/lon.
    * @returns {{x: number, y: number, z: number}|null} ECEF metres, or null if coordinates are invalid.
    */
@@ -167,16 +199,60 @@ export function createRendering({
     const lon = Number(station?.lon);
     const lat = Number(station?.lat);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const ground = terrain?.cachedRealEllipsoidalGround?.(lat, lon) ?? 0;
+    return fromDegrees(lon, lat, ground + POINT_HEIGHT_OFFSET_M);
+  }
 
-    let height = POINT_HEIGHT_OFFSET_M;
-    // Sample terrain height so points sit on ground rather than at ellipsoid level
-    const viewer = layerState._viewer;
-    if (viewer && heightsOf(viewer).supported().surface) {
-      const sampled = heightsOf(viewer).now({ lon, lat });
-      if (sampled !== null) height = sampled + POINT_HEIGHT_OFFSET_M;
+  /**
+   * Lift a city's stations onto the terrain: one batched request for their
+   * ground heights, then each dot (and the selected station's highlight and
+   * card) moves where it belongs, in place. A station stays asked about
+   * until the terrain's own heights answer (`source: 'reearth'`): the
+   * service's sea-level stand-in while it fails moves the dot but leaves it
+   * to be asked again, which the service holds off while it cools down. A
+   * city removed, or a station gone, before the answer is left alone.
+   * @param {string} cityId
+   * @param {Array<Object>} records Render records not yet on the terrain.
+   * @returns {Promise<void>}
+   */
+
+  async function groundCity(cityId, records) {
+    if (!terrain?.resolveEllipsoidalGround) return;
+    const asking = records.filter(
+      (record) => record && !record.groundAsked && record.ground !== 'reearth',
+    );
+    if (!asking.length) return;
+    for (const record of asking) record.groundAsked = true;
+    let grounds;
+    try {
+      grounds = await terrain.resolveEllipsoidalGround(
+        asking.map((record) => ({ lat: record.lat, lon: record.lon })),
+      );
+    } catch {
+      grounds = null;
+    } finally {
+      for (const record of asking) record.groundAsked = false;
     }
-
-    return fromDegrees(lon, lat, height);
+    if (!grounds || !layerState._cityRuntime.has(cityId)) return;
+    const moved = [];
+    let selectedMoved = false;
+    asking.forEach((record, i) => {
+      const ellipsoid = grounds[i]?.ellipsoid;
+      if (!Number.isFinite(ellipsoid)) return;
+      if (layerState._stationRenderMap.get(record.key) !== record) return;
+      record.ground = grounds[i].source;
+      record.position = fromDegrees(
+        record.lon,
+        record.lat,
+        ellipsoid + POINT_HEIGHT_OFFSET_M,
+      );
+      moved.push(stationItem(record));
+      if (record.key === layerState._selectedKey) selectedMoved = true;
+    });
+    if (!moved.length) return;
+    layerState._stationSet?.upsert(moved);
+    if (selectedMoved) parts.selection?._selectStation(layerState._selectedKey);
+    governorRequestRender('bikeshare-ground');
   }
 
   /**
@@ -203,15 +279,19 @@ export function createRendering({
 
   function ensureCityPoints(cityId, stationMap) {
     // Deferred debounce/fetch completions mutate point primitives after the
-    // camera settled — each commit needs one frame in idle mode. (perf wave 2 fix)
+    // camera settled — each commit needs one frame in idle mode.
     governorRequestRender('bikeshare-points');
     const runtime = ensureCityRuntime(cityId);
 
     const added = [];
+    // Stations not on the terrain yet, new or drawn before.
+    const ungrounded = [];
     for (const station of stationMap.values()) {
-      const key = parts.model.stationKey(cityId, station.stationId);
-      if (layerState._stationRenderMap.has(key)) {
+      const key = `${cityId}:${station.stationId}`;
+      const drawn = layerState._stationRenderMap.get(key);
+      if (drawn) {
         runtime.stationKeys.add(key);
+        if (drawn.ground !== 'reearth') ungrounded.push(drawn);
         continue;
       }
 
@@ -234,11 +314,13 @@ export function createRendering({
         cityId,
         stationId: station.stationId,
         stationName: station.name,
+        lon: Number(station.lon),
+        lat: Number(station.lat),
         position,
         pixelSize: capacityToPixelSize(station.capacity),
         color: COLOR_NEUTRAL,
-        capacity: parts.model.toNonNegativeInteger(station.capacity),
-        publishedCapacity: parts.model.toNonNegativeInteger(station.capacity),
+        capacity: toNonNegativeInteger(station.capacity),
+        publishedCapacity: toNonNegativeInteger(station.capacity),
         bikesAvailable: null,
         docksAvailable: null,
         isInstalled: station.isInstalled,
@@ -248,12 +330,14 @@ export function createRendering({
       layerState._stationRenderMap.set(key, record);
       // A dot with distance-based scale and translucency falloff.
       added.push(stationItem(record));
+      ungrounded.push(record);
 
       runtime.stationKeys.add(key);
     }
     if (added.length) layerState._stationSet?.upsert(added);
 
     layerState._count = layerState._stationRenderMap.size;
+    if (ungrounded.length) void groundCity(cityId, ungrounded);
   }
 
   /**
@@ -300,30 +384,24 @@ export function createRendering({
     if (!runtime) return;
 
     const updated = [];
+    // Each refresh asks again for stations not on the terrain yet, so a
+    // terrain service that failed when the city came in still lifts them.
+    const ungrounded = [];
     for (const key of runtime.stationKeys) {
       const record = layerState._stationRenderMap.get(key);
       if (!record) continue;
+      if (record.ground !== 'reearth') ungrounded.push(record);
 
       const status = statusMap.get(record.stationId) || null;
       // Resolve from the published capacity, not last poll's derived value.
       const capacity = resolveCapacity(record.publishedCapacity, status);
       record.capacity = capacity;
 
-      record.bikesAvailable = parts.model.toNonNegativeInteger(
-        status?.bikesAvailable,
-      );
-      record.docksAvailable = parts.model.toNonNegativeInteger(
-        status?.docksAvailable,
-      );
-      record.isInstalled = parts.model.normalizeGbfsBool(
-        status?.isInstalled,
-        true,
-      );
-      record.isRenting = parts.model.normalizeGbfsBool(status?.isRenting, true);
-      record.isReturning = parts.model.normalizeGbfsBool(
-        status?.isReturning,
-        true,
-      );
+      record.bikesAvailable = toNonNegativeInteger(status?.bikesAvailable);
+      record.docksAvailable = toNonNegativeInteger(status?.docksAvailable);
+      record.isInstalled = normalizeGbfsBool(status?.isInstalled, true);
+      record.isRenting = normalizeGbfsBool(status?.isRenting, true);
+      record.isReturning = normalizeGbfsBool(status?.isReturning, true);
 
       // Update visual properties based on current status
       record.pixelSize = capacityToPixelSize(capacity);
@@ -331,16 +409,14 @@ export function createRendering({
       updated.push(stationItem(record));
     }
     if (updated.length) layerState._stationSet?.upsert(updated);
+    if (ungrounded.length) void groundCity(cityId, ungrounded);
   }
   return {
     attachSets,
     detachSets,
     stationItem,
     resolveCapacity,
-    capacityToPixelSize,
     statusToColor,
-    createStationPosition,
-    ensureCityRuntime,
     ensureCityPoints,
     removeCityPoints,
     applyStatusToPoints,

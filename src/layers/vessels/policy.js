@@ -1,5 +1,32 @@
 import { VESSEL_LABEL_GRID_PX } from '../../data/vesselLabels.js';
+import {
+  DEFAULT_VESSEL_CATEGORY_VISIBILITY,
+  VESSEL_CATEGORIES,
+} from '../../data/vesselTypes.js';
 import { msg } from '../../i18n/index.js';
+
+export { VESSEL_CATEGORY_LABELS } from '../../data/vesselCategoryLabels.js';
+
+/**
+ * Normalise requested category toggles against the current ones. Unknown
+ * keys are ignored and non-boolean values keep the current setting, so a
+ * malformed share link can hide nothing it did not name.
+ * @param {Record<string, unknown>} params
+ * @param {Record<string, boolean>} [current]
+ * @returns {Record<string, boolean>}
+ */
+export function normalizeVesselCategories(
+  params,
+  current = DEFAULT_VESSEL_CATEGORY_VISIBILITY,
+) {
+  const next = {};
+  for (const category of VESSEL_CATEGORIES)
+    next[category] =
+      typeof params?.[category] === 'boolean'
+        ? params[category]
+        : current[category] !== false;
+  return next;
+}
 
 export const FOCUS_EVIDENCE_DEV = import.meta.env?.DEV === true;
 
@@ -29,7 +56,7 @@ export const LABEL_GRID_PX = VESSEL_LABEL_GRID_PX;
 
 export const CARD_MIN_SEP_PX = 150;
 
-/** Trail hue for the selected vessel (PRD F4, pinned to the AIS teal-green family). */
+/** Trail hue for the selected vessel (AIS teal-green family). */
 
 export const TRAIL_COLOR = '#39ffd5';
 
@@ -45,6 +72,10 @@ export const TRAIL_HEIGHT_M = 3;
 
 export const VESSEL_LIFT_M = 3;
 
+/** @constant {number} Probes the mesh gate may refuse in a station's ground
+ *  cell before the layer stops offering that cell to the mesh sampler. */
+export const STATION_FLOOR_MAX_REFUSALS = 3;
+
 /** Combined cap on trail vertices (server backfill + live accumulation). */
 
 export const TRAIL_MAX_POINTS = 400;
@@ -52,6 +83,12 @@ export const TRAIL_MAX_POINTS = 400;
 /** Minimum movement (m) before a reconcile refresh appends a new trail point. */
 
 export const TRAIL_MIN_MOVE_M = 25;
+
+/** Longest head (m) drawn from the trail's last drawn fix to the vessel: a
+ * farther vessel (the clock jumped past the fixes the trail holds) keeps no
+ * head until its fixes arrive. */
+
+export const TRAIL_HEAD_MAX_M = 20000;
 
 /** Whether the layer shows the world clock's time instead of the live feed:
  *  its source declares a timeline and the clock is away from live. */
@@ -65,10 +102,10 @@ export const DEFAULT_AIS_RUNTIME = Object.freeze({
 });
 
 /**
- * Human-readable reasons for a non-'open' AISStream feed status, keyed to the
- * server's `_aisStreamStatus` values (see vite.config.js). Surfaced verbatim in
- * the layer chip so a dead feed reads "feed down" instead of a healthy-looking
- * "just now · 0 vessels".
+ * Reasons for a non-'live' AISStream feed status, keyed to the status the
+ * server reports (server/providers/vessels/ais-watchdog.js). Surfaced verbatim
+ * in the layer chip so a dead feed reads "feed down" instead of a
+ * healthy-looking "just now · 0 vessels".
  */
 
 export const AIS_STATUS_REASON = {
@@ -80,13 +117,9 @@ export const AIS_STATUS_REASON = {
   idle: msg('feed idle'),
 };
 
-/**
- * Statuses in which fresh data is flowing. 'open' is the pre-watchdog spelling
- * and is still accepted so a cached bundle and a restarted server never
- * disagree about health.
- */
+/** Statuses in which fresh data is flowing. */
 
-export const AIS_HEALTHY_STATUSES = new Set(['live', 'open']);
+export const AIS_HEALTHY_STATUSES = new Set(['live']);
 
 /**
  * Server statuses meaning "the feed is not delivering right now". These are

@@ -8,7 +8,8 @@ import {
   julianLessThan,
   secondsDifference,
 } from '../geo/julian.js';
-import { clone, copyInto, toDegrees, toRadians } from '../geo/vector.js';
+import { clone, copyInto } from '../geo/vector.js';
+import { greatCircleMeters, initialBearingDeg } from '../geoDistance.js';
 import {
   mergeTimelineRuns,
   readTimelineFixes,
@@ -17,25 +18,86 @@ import {
 
 /** Fixes nearer than this are too close to read a course between. */
 const COURSE_MIN_M = 5;
-const EARTH_RADIUS_M = 6_371_000;
 
 /** The initial great-circle course from one fix to another (degrees from
  * north), or null when they are too close to tell. */
 function courseBetween(from, to) {
-  const lat1 = toRadians(from.lat);
-  const lat2 = toRadians(to.lat);
-  const dLon = toRadians(to.lon - from.lon);
-  const dLat = lat2 - lat1;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
-  if (2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(a))) < COURSE_MIN_M)
-    return null;
-  const y = Math.sin(dLon) * Math.cos(lat2);
-  const x =
-    Math.cos(lat1) * Math.sin(lat2) -
-    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
-  return (toDegrees(Math.atan2(y, x)) + 360) % 360;
+  if (greatCircleMeters(from, to) < COURSE_MIN_M) return null;
+  return initialBearingDeg(from.lat, from.lon, to.lat, to.lon);
+}
+
+/**
+ * Where in `fixes` (in time order) the fixes to make begin: the last at or
+ * before the newest a contact holds, so the held run goes on into the new
+ * one and its seam is made again from the new run (its course heads where
+ * the new run goes, at the new record's height), and those after it. 0
+ * unless `history` is its own fixes around a time (`timeline` entries) and
+ * `fixes` starts at or before the newest of them and reaches it.
+ * @param {object[]|undefined} history
+ * @param {Array<{atMs: number}>} fixes
+ * @returns {number}
+ */
+function heldThrough(history, fixes) {
+  const newest = history?.[history.length - 1];
+  if (!newest || history[0].timeline !== true || newest.timeline !== true)
+    return 0;
+  const heldMs = newest.epochMs;
+  if (!(fixes[0].atMs <= heldMs && fixes[fixes.length - 1].atMs >= heldMs))
+    return 0;
+  let index = 0;
+  while (index < fixes.length && fixes[index].atMs <= heldMs) index++;
+  return index - 1;
+}
+
+/**
+ * The height a timeline fix is drawn at, and whether it is invented (a trail
+ * keeps no position for it). A fix on the ground has none of its own to
+ * invent: the trail stands it on the floor. In the air:
+ *  - while the record is in the air, at the record's render height moved by
+ *    the fix's own barometric change from the record's;
+ *  - while the record is on the ground its render height is the ground's, so
+ *    a fix that says it was in the air stands at its own barometric altitude
+ *    plus the geoid, as an airborne record's report does; a fix that does
+ *    not say, or has no altitude, is invented.
+ * @param {{lat: number, lon: number, onGround?: boolean, altitudeM: number|null}} fix
+ * @param {number|null} baroM The record's barometric altitude.
+ * @param {{renderAltitudeM: number, renderAltitudeInvented?: boolean, onGround?: boolean}} meta
+ * @param {((lat: number, lon: number) => number)|null} geoidHeight
+ * @returns {{heightM: number, invented: boolean, ownHeight?: boolean}}
+ *   `ownHeight`: the height is the fix's own, not derived from the record's.
+ */
+function timelineFixHeight(fix, baroM, meta, geoidHeight) {
+  if (meta.onGround === true) {
+    if (fix.onGround === true)
+      return { heightM: meta.renderAltitudeM, invented: false };
+    if (fix.onGround === false && fix.altitudeM !== null && geoidHeight)
+      return {
+        heightM: fix.altitudeM + geoidHeight(fix.lat, fix.lon),
+        invented: false,
+        ownHeight: true,
+      };
+    return { heightM: meta.renderAltitudeM, invented: true };
+  }
+  return {
+    heightM:
+      baroM !== null && fix.altitudeM !== null
+        ? meta.renderAltitudeM + (fix.altitudeM - baroM)
+        : meta.renderAltitudeM,
+    invented: fix.onGround !== true && meta.renderAltitudeInvented === true,
+  };
+}
+
+/**
+ * The geoid an aircraft layer's records place a barometric report with: the
+ * geoid height once it has loaded, 0 until then (as a record's own airborne
+ * height is), or null when the records hold no geoid.
+ * @param {{geoidReady?: boolean, services?: {geoidHeight?: Function}}|undefined} records
+ * @returns {((lat: number, lon: number) => number)|null}
+ */
+export function recordsGeoid(records) {
+  const geoidHeight = records?.services?.geoidHeight;
+  if (typeof geoidHeight !== 'function') return null;
+  return (lat, lon) => (records.geoidReady ? geoidHeight(lat, lon) : 0);
 }
 
 /**
@@ -48,9 +110,13 @@ function courseBetween(from, to) {
  * marked `timeline`.
  * @param {object[]|undefined} history The contact's history entries.
  * @param {object} observation The record, with `fixes` and `baroAltitudeM`.
- * @param {{renderAltitudeM: number, renderAltitudeInvented?: boolean}} meta
+ * @param {{renderAltitudeM: number, renderAltitudeInvented?: boolean,
+ *   onGround?: boolean}} meta
  * @param {number|null} velocity The record's ground speed (m/s).
  * @param {number} centreMs The snapshot's time: the fixes kept are nearest it.
+ * @param {{geoidHeight?: (lat: number, lon: number) => number}} [options] -
+ *   The geoid, for a fix in the air while the record is on the ground; with
+ *   none, such a fix is invented.
  * @returns {object[]|null}
  */
 export function mergeAircraftTimelineFixes(
@@ -59,33 +125,46 @@ export function mergeAircraftTimelineFixes(
   meta,
   velocity,
   centreMs,
+  { geoidHeight = null } = {},
 ) {
   const fixes = readTimelineFixes(observation?.fixes);
   if (!fixes) return null;
   const baroM = Number.isFinite(observation.baroAltitudeM)
     ? observation.baroAltitudeM
     : null;
-  const entries = fixes.map((fix, index) => {
+  // Playing on, the next snapshot's fixes mostly repeat those held: when its
+  // run reaches back into the held fixes, those stay as they are and only
+  // the seam and the fixes past it are made and added.
+  const from = heldThrough(history, fixes);
+  const entries = fixes.slice(from).map((fix, offset) => {
+    const index = from + offset;
     const course =
       index + 1 < fixes.length
         ? courseBetween(fix, fixes[index + 1])
         : courseBetween(fixes[index - 1], fix);
-    return {
+    const { heightM, invented, ownHeight } = timelineFixHeight(
+      fix,
+      baroM,
+      meta,
+      geoidHeight,
+    );
+    const entry = {
       time: julianFromEpochMs(fix.atMs),
       epochMs: fix.atMs,
-      position: fromDegrees(
-        fix.lon,
-        fix.lat,
-        baroM !== null && fix.altitudeM !== null
-          ? meta.renderAltitudeM + (fix.altitudeM - baroM)
-          : meta.renderAltitudeM,
-      ),
+      position: fromDegrees(fix.lon, fix.lat, heightM),
       velocity,
       // No reported track per fix: the course is read from the fixes.
       track: course ?? undefined,
-      inventedHeight: meta.renderAltitudeInvented === true,
+      inventedHeight: invented,
       timeline: true,
     };
+    // The fix's own ground state, where it says: a trail stands a fix on the
+    // ground on the floor, whatever the record is doing now.
+    if (typeof fix.onGround === 'boolean') entry.onGround = fix.onGround;
+    // Placed at its own height, not from the record's: a lift of the
+    // record onto the floor leaves it where it is.
+    if (ownHeight) entry.ownHeight = true;
+    return entry;
   });
   return mergeTimelineRuns(
     history ?? [],
@@ -138,7 +217,8 @@ export function historyUnseenAt(history, renderTime) {
  * Lift a grounded contact's history onto the floor: its newest fix to
  * `position`, or, when the history is its own fixes around the time
  * (`timeline` entries, the newest of them later than the time drawn), every
- * fix by the lift from `fromM` to `toM`, so it is not drawn rising to it.
+ * fix by the lift from `fromM` to `toM`, so it is not drawn rising to it;
+ * a fix in the air placed at its own height (`ownHeight`) stays where it is.
  * @param {object[]|undefined} history
  * @param {{x: number, y: number, z: number}} position The newest fix lifted (ECEF).
  * @param {number|null} fromM The height it was drawn at.
@@ -154,6 +234,8 @@ export function liftGroundedHistory(history, position, fromM, toM) {
     return;
   }
   for (const entry of history) {
+    // A fix in the air placed at its own height is not the record's to lift.
+    if (entry.ownHeight === true) continue;
     const carto = toCartographicRadians(entry.position);
     if (!carto) continue;
     copyInto(

@@ -1,4 +1,11 @@
 import { onFollowChanged } from '../data/followed.js';
+import {
+  bootStories,
+  stopVoiceForStories,
+  storiesOpener,
+} from '../stories/boot.js';
+import { t } from '../i18n/index.js';
+import { useStoriesStore } from '../ui/stores/stories.js';
 import { SceneDirector } from '../scenes/director.js';
 import { initAnnotations } from '../annotations/index.js';
 import { initDrawTool } from '../annotations/drawTool.js';
@@ -10,14 +17,17 @@ import {
 import { initGeoFileImport } from '../ui/geoFileImport.js';
 import { useDisplayStore } from '../ui/stores/display.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
+import { createContextCardOpener } from '../ui/stores/entityCard.js';
 import { initImageryBoxTool } from '../ui/imageryBoxTool.js';
 import { createRecentImageryPanel } from '../ui/recentImagery.js';
 import { createDataLibrary } from '../library/controller.js';
 import { flyToLibraryExtent } from '../library/camera.js';
+import { openingPlaying } from './openingIntro.js';
 import { createLibraryBrowser } from '../ui/libraryBrowser.js';
 import { useDataLibraryStore } from '../ui/stores/dataLibrary.js';
 import { localGeoJsonServices } from './localGeojsonServices.js';
 import { initGevVoiceCommands } from '../voice/gevRealtime.js';
+import { isStoriesOpen } from '../voice/realtimeInputPolicy.js';
 import { installViews, isEmbeddedInline } from './embed.js';
 import {
   installScopeMask,
@@ -30,6 +40,7 @@ import { installLayerReleaseTrim } from '../sceneCommandRelease.js';
 import {
   getRenderGovernorDiagnostics,
   governorRequestRender,
+  FOLLOW_FRAME_RATE,
   holdContinuousRender,
   releaseContinuousRender,
 } from '../renderGovernor.js';
@@ -40,6 +51,13 @@ import { overlayHost } from './layers/overlayHost.js';
  * Attach scene tools, rendering listeners and the application debug handle.
  * `scene` is what `createApplicationScene` returns; its `trimStaleCommands`
  * runs after each layer disable (a scene without one keeps that memory).
+ * `library.fetchTile` and `library.fetchData` fetch the Data Library's tiles
+ * and proxied datasets in place of the defaults (`createLibrarySource`).
+ * `library.fetchImpl` asks the library server (its catalog) in place of the
+ * page's fetch, for a server that wants the application's own credentials.
+ * `library.requireCatalog` offers only what the server's library catalog
+ * names, and nothing while it does not answer. `library: false` leaves the
+ * Data Library out: no catalog is asked, and no Browse button is drawn.
  */
 export function createApplicationTools({
   scene,
@@ -52,11 +70,12 @@ export function createApplicationTools({
   onSceneDirector,
   sceneDataPacks,
   drawMarkActions = [],
+  library = {},
   signal,
   defer,
 }) {
   const { viewer, renderer, tileset, mapStackController, operations } = scene;
-  const { styleManager, weatherEffects, cockpitCloudEffects } = controls;
+  const { styleManager, cockpitCloudEffects } = controls;
   const { dataManager } = data;
   const sceneDirector = new SceneDirector(viewer, styleManager, dataManager, {
     dataPacks: { overlayHost, ...sceneDataPacks },
@@ -71,11 +90,32 @@ export function createApplicationTools({
     installGlobeInViewRecovery(viewer, {
       // The scope mask hides everything outside its keyhole.
       keyholeRadius: () => (isScopeMaskEnabled() ? KEYHOLE_OUTER_RADIUS : 0),
-      // An authored scene frames its own shots, holds included.
-      paused: () => sceneDirector.running,
+      // An authored scene frames its own shots, holds included, and the
+      // opening starts with the globe as a speck.
+      paused: () => sceneDirector.running || openingPlaying(),
     }),
   );
   onSceneDirector?.(sceneDirector);
+  // Stories: GEV scenes on this globe, from a Stories button. Its screens,
+  // styles, story data and controller load on first use.
+  const storiesStore = useStoriesStore(applicationPinia());
+  let voiceCommands;
+  const stories = bootStories({
+    // Inline in a host page, the URL and history are the host's.
+    available: !isEmbeddedInline(),
+    viewer,
+    director: sceneDirector,
+    store: storiesStore,
+    onEnter: () => {
+      if (stopVoiceForStories(voiceCommands?.session))
+        storiesStore.flashToast(t('Voice is disabled in Stories.'), 4000);
+    },
+    onLoadFailed: () =>
+      styleManager._showToast?.(
+        t('Stories could not load. Check the connection and try again.'),
+      ),
+  });
+  defer(() => stories.destroy());
   const annotations = initAnnotations({
     viewer,
     tileset,
@@ -120,51 +160,60 @@ export function createApplicationTools({
     connect: connectDisplay,
   });
   defer(() => geoFileImport?.destroy());
-  // DATA ▸ Library: entries register their layers only when a viewer adds
-  // them, after the core catalog is sealed. The browser dialog and the
-  // controller share the application lifetime.
-  const dataLibrary = createDataLibrary({
-    dataManager,
-    services: localGeoJsonServices,
-    getTileset: () => tileset,
-    mapStackController,
-    shareLink: styleManager.shareLinkManager,
-    requestRender: governorRequestRender,
-    // Zoom to layer: an immediate navigation, so Cockpit can refuse it and
-    // the current follow owner is released first (as for imported files).
-    zoomTo: (extent) =>
-      styleManager.runImmediateNavigation('layer', () =>
-        flyToLibraryExtent(viewer, extent),
-      ) !== false,
-  });
-  defer(() => dataLibrary.destroy());
-  // Browse: the owner presents the dialog through the store; LayerPanelsView
-  // draws the Browse button and the dialog from it.
-  const libraryStore = useDataLibraryStore(applicationPinia());
-  const libraryBrowser = createLibraryBrowser({
-    library: dataLibrary,
-    publish: (view) => libraryStore.publish(view),
-  });
-  libraryStore.connect(libraryBrowser.controls);
-  defer(() => {
-    libraryBrowser.destroy();
-    libraryStore.connect(null);
-  });
-  dataLibrary.start({ signal }).catch((error) => {
-    if (!signal?.aborted) console.warn('[Library] start failed:', error);
-  });
-  // The live gate's handle (scripts/qa-data-library.mjs).
-  const libraryHandle = {
-    library: dataLibrary,
-    browser: libraryBrowser,
-    // What Copy Link would copy.
-    buildShareLink: () => styleManager.shareLinkManager?.buildLink?.() ?? null,
-  };
-  window.__gevDataLibrary = libraryHandle;
-  defer(() => {
-    if (window.__gevDataLibrary === libraryHandle)
-      delete window.__gevDataLibrary;
-  });
+  if (library !== false) {
+    // DATA ▸ Library: entries register their layers only when a viewer adds
+    // them, after the core catalog is sealed. The browser dialog and the
+    // controller share the application lifetime.
+    const dataLibrary = createDataLibrary({
+      dataManager,
+      services: localGeoJsonServices,
+      getTileset: () => tileset,
+      mapStackController,
+      shareLink: styleManager.shareLinkManager,
+      requestRender: governorRequestRender,
+      // An application's own tile and dataset fetches, when it keeps them in
+      // its own cache.
+      fetchImpl: library.fetchImpl ?? undefined,
+      fetchTile: library.fetchTile ?? null,
+      fetchData: library.fetchData ?? null,
+      requireCatalog: library.requireCatalog === true,
+      // Zoom to layer: an immediate navigation, so Cockpit can refuse it and
+      // the current follow owner is released first (as for imported files).
+      zoomTo: (extent) =>
+        styleManager.runImmediateNavigation('layer', () =>
+          flyToLibraryExtent(viewer, extent),
+        ) !== false,
+    });
+    defer(() => dataLibrary.destroy());
+    // Browse: the owner presents the dialog through the store; LayerPanelsView
+    // draws the Browse button and the dialog from it.
+    const libraryStore = useDataLibraryStore(applicationPinia());
+    const libraryBrowser = createLibraryBrowser({
+      library: dataLibrary,
+      publish: (view) => libraryStore.publish(view),
+    });
+    libraryStore.connect(libraryBrowser.controls);
+    defer(() => {
+      libraryBrowser.destroy();
+      libraryStore.connect(null);
+    });
+    dataLibrary.start({ signal }).catch((error) => {
+      if (!signal?.aborted) console.warn('[Library] start failed:', error);
+    });
+    // The live gate's handle (scripts/qa-data-library.mjs).
+    const libraryHandle = {
+      library: dataLibrary,
+      browser: libraryBrowser,
+      // What Copy Link would copy.
+      buildShareLink: () =>
+        styleManager.shareLinkManager?.buildLink?.() ?? null,
+    };
+    window.__gevDataLibrary = libraryHandle;
+    defer(() => {
+      if (window.__gevDataLibrary === libraryHandle)
+        delete window.__gevDataLibrary;
+    });
+  }
   // DATA ▸ Recent Imagery: the box tool claims the pointer like Draw and the
   // panel lives on the right rail, so both belong to the application
   // lifetime. The tileset lets the layer drape while the globe is hidden.
@@ -206,7 +255,7 @@ export function createApplicationTools({
     defer(startChrome({ loadingScreen, styleManager, dataManager, signal }));
   // Idle render governor: the loop draws on demand whenever nothing animates
   // per frame. It goes idle only now, after every module above has had its
-  // chance to hold. (perf wave 2)
+  // chance to hold.
   releaseContinuousRender('boot');
   // The renderer may keep a turned-off layer's draw commands (and so all its
   // entities) alive; trim them after each disable.
@@ -225,17 +274,18 @@ export function createApplicationTools({
   defer(() => destroyScopeMask());
 
   // The follow camera recomputes the tracked target's dead-reckon position
-  // every frame — tracking anything is a per-frame animation. (perf wave 2)
+  // every frame — tracking anything is a per-frame animation.
   const removeTrackingListener = onFollowChanged(viewer, (followed) => {
-    if (followed) holdContinuousRender('tracked-entity');
+    if (followed)
+      holdContinuousRender('tracked-entity', { maxFps: FOLLOW_FRAME_RATE });
     else releaseContinuousRender('tracked-entity');
   });
 
-  // Hidden-state suspension (perf wave 2): when the window/tab is hidden,
-  // stop the default render loop outright — a hidden canvas repaints for
-  // nobody, and browser rAF throttling still lets throttled frames burn
-  // GPU. Holder/data state is untouched, so return is seamless: restore
-  // the loop, refresh the one DOM surface we gated, render a frame.
+  // Hidden-state suspension: when the window/tab is hidden, stop the default
+  // render loop outright — a hidden canvas repaints for nobody, and browser
+  // rAF throttling still lets throttled frames burn GPU. Holder/data state is
+  // untouched, so return is seamless: restore the loop, refresh the one DOM
+  // surface we gated, render a frame.
   const syncVisibilitySuspension = () => {
     // A panel's host may report it hidden while it is on screen; the panel
     // keeps drawing itself (see keepPanelRendering in app/panelRendering.js).
@@ -257,33 +307,42 @@ export function createApplicationTools({
   });
   // Apply the CURRENT state too — bootstrap can complete while the tab is
   // already hidden, and waiting for the next transition would leave the
-  // loop burning behind a hidden tab. (perf wave 2 fix)
+  // loop burning behind a hidden tab.
   syncVisibilitySuspension();
 
-  window.__godsEyeView = {
-    viewer,
-    styleManager,
-    tileset,
-    dataManager,
-    sceneDirector,
-    mapStackController,
-    annotations,
-    weatherEffects,
-    cockpitCloudEffects,
-    getRenderGovernorDiagnostics,
-    surfaceServices: operations.surface,
-    requestRender: governorRequestRender,
-    entityRecords: { read: readEntityRecord, write: entityRecord },
-    // What the renderer's plugin lets QA scripts read (the Cesium viewer,
-    // for the default renderer), in place of the scene object above.
-    ...scene.qaHandles,
-  };
+  window.__godsEyeView = Object.defineProperties(
+    {
+      viewer,
+      styleManager,
+      tileset,
+      dataManager,
+      sceneDirector,
+      mapStackController,
+      annotations,
+      cockpitCloudEffects,
+      getRenderGovernorDiagnostics,
+      surfaceServices: operations.surface,
+      requestRender: governorRequestRender,
+      entityRecords: { read: readEntityRecord, write: entityRecord },
+    },
+    // What the renderer's plugin lets QA scripts read (the Cesium viewer and
+    // its photoreal tileset, for the default renderer), in place of the
+    // scene's objects above; read as they are when asked.
+    Object.getOwnPropertyDescriptors(scene.qaHandles ?? {}),
+  );
   const debug = window.__godsEyeView;
   defer(() => {
     if (window.__godsEyeView === debug) delete window.__godsEyeView;
   });
-  const voiceCommands = initGevVoiceCommands({
+  voiceCommands = initGevVoiceCommands({
     ...voice,
+    canStartVoice: () => !isStoriesOpen(),
+    // An app may supply what open_stories does; the Stories page by default.
+    openStories: storiesOpener({
+      openStories: voice?.openStories,
+      store: storiesStore,
+      stories,
+    }),
     floorServices: operations.surface.groundFloor,
     annotationResolver: operations.annotationResolver,
     searchNavigation: operations.searchAndFlyTo,
@@ -294,6 +353,8 @@ export function createApplicationTools({
     dataManager,
     sceneDirector,
     annotations,
+    // A voice or chat selection opens its card in Context, as a click does.
+    contextCard: createContextCardOpener(applicationPinia()),
   });
   defer(() => {
     voiceCommands.stop({ removeUi: true });

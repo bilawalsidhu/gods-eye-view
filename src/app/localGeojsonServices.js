@@ -1,4 +1,3 @@
-import { showOsmCredit, hideOsmCredit } from '../data/dataCredits.js';
 import { governorRequestRender } from '../renderGovernor.js';
 import {
   clearSelectedEntityContextForLayer,
@@ -7,24 +6,14 @@ import {
   removeEntityContextsForLayer,
   selectEntityContext,
 } from '../data/contextStore.js';
-import {
-  clearOverlaySource,
-  setOverlayEntries,
-  setOverlaySourceVisible,
-} from '../overlays/worldOverlay.js';
+import { overlayHost } from './layers/overlayHost.js';
 /** Existing standalone application operations, shared by its local layers. */
 export const localGeoJsonServices = Object.freeze({
-  overlayHost: Object.freeze({
-    clearSource: clearOverlaySource,
-    setEntries: setOverlayEntries,
-    setVisible: setOverlaySourceVisible,
-  }),
+  overlayHost,
   clearSelectedEntityContextForLayer,
   getSelectedEntityContext,
   registerEntityContext,
   removeEntityContextsForLayer,
   selectEntityContext,
   governorRequestRender,
-  showOsmCredit,
-  hideOsmCredit,
 });

@@ -2,6 +2,7 @@ import { createVesselFeed } from './ingestion.js';
 import { VesselRecords } from './records.js';
 import { DEFAULT_AIS_RUNTIME, followsClock } from './policy.js';
 import { worldTimeFor } from '../../time/worldClock.js';
+import { DEFAULT_VESSEL_CATEGORY_VISIBILITY } from '../../data/vesselTypes.js';
 
 export function createVesselState({ source, services }) {
   const {
@@ -44,6 +45,15 @@ export function createVesselState({ source, services }) {
 
   vesselState._aisSessionSequence = 0;
 
+  /** Each category shown or hidden by the row's toggles (`controls.js`). */
+  vesselState.categories = { ...DEFAULT_VESSEL_CATEGORY_VISIBILITY };
+
+  /** Records per category, shown or hidden, at the last visibility pass. */
+  vesselState.categoryCounts = new Map();
+
+  /** The panel's handle from init(), told when the row changes. */
+  vesselState._panel = null;
+
   /**
    * True once the EGM96 geoid grid has loaded (fire-and-forget warm at
    * enable(), aircraft idiom — see militaryFlights.js). Gates all synchronous
@@ -52,10 +62,6 @@ export function createVesselState({ source, services }) {
    */
 
   vesselState._geoidReady = false;
-
-  /** @type {Map<string, string>} `${cssColor}:${variant}` -> chevron SVG data URL */
-
-  vesselState.shipIconCache = new Map();
 
   /** Row ids for unkeyed (no-id) records, which are rebuilt every poll. */
 
@@ -78,8 +84,6 @@ export function createVesselState({ source, services }) {
     keydownHandler: null,
     /** Follow-change listener disposer. */
     trackedEntityRemover: null,
-    /** Test-only key target for enable-time interaction installation. */
-    interactionKeyTarget: null,
     preRenderRemover: null,
     /** Pending timer that renders one frame after a cadence-skipped pass. */
     trailingVisibilityTimer: null,
@@ -91,16 +95,23 @@ export function createVesselState({ source, services }) {
     activeFocusCount: 0,
     activeLabelCount: 0,
     selectedRecord: null,
+    /** What the camera follows the selected ship with, while asked to (`followSelected`). */
+    followTarget: null,
     /** @type {string|null} Id of the vessel whose bridge the Cockpit camera occupies; its sprite and card stay hidden. */
     cockpitSubjectId: null,
     /** @type {{setPositions: Function, clear: Function, destroy: Function}|null} Selected-vessel fading trail */
     trail: null,
     /** @type {{x: number, y: number, z: number}[]} Chronological ECEF trail vertices (oldest first) */
     trailPositions: [],
+    /** @type {number[]} Epoch ms of each trail vertex (NaN: undated, drawn
+     *  at any time), parallel to trailPositions. */
+    trailTimes: [],
+    /** How many trail vertices the body draws now, or -1 before it draws. */
+    trailBodyCount: -1,
+    /** @type {(() => void)|null} Stops drawing the trail's head each frame. */
+    trailHeadOff: null,
     /** @type {string|null} Id of the vessel that owns the active selected-vessel trail. */
     trailId: null,
-    /** @type {number} Monotonic token — invalidates in-flight backfill responses */
-    trailBackfillToken: 0,
     trailAbort: null,
   };
   return vesselState;

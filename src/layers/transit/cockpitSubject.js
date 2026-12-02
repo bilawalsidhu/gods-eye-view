@@ -3,20 +3,12 @@ import {
   getRegisteredTransitFeed,
   transitRouteLabel,
 } from '../../data/transitFeeds.js';
-import { displayMotion } from './movement.js';
-
-/**
- * `previous` when it holds each of `next`'s values, else a frozen copy of
- * `next`: a part of a snapshot that did not change is the one read before.
- * `next` is a draft, filled again on every read.
- */
-function reuse(previous, next) {
-  if (!previous) return Object.freeze({ ...next });
-  for (const name in next)
-    if (!Object.is(previous[name], next[name]))
-      return Object.freeze({ ...next });
-  return previous;
-}
+import {
+  fillFeedView,
+  fillMotionView,
+  finiteOrNull,
+  reuseSnapshot,
+} from '../../data/transitSnapshot.js';
 
 /**
  * Read access to one vehicle, and a hold on it for a first-person view.
@@ -43,14 +35,10 @@ function reuse(previous, next) {
  * @returns {{methods: object}}
  */
 export function createTransitCockpitSubject({ state, parts, services }) {
-  const liftM = Number.isFinite(services.ground?.GROUND_FLOOR_LIFT_M)
-    ? services.ground.GROUND_FLOOR_LIFT_M
-    : 0;
-  const finiteOrNull = (value) =>
-    typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const liftM = services.ground.GROUND_FLOOR_LIFT_M;
   /** Each vehicle's last snapshot, returned again while nothing changed. */
   const views = new WeakMap();
-  /** The drafts vehicleView fills on every read (reuse). */
+  /** The drafts vehicleView fills on every read (reuseSnapshot). */
   const draft = {
     view: {},
     feed: {},
@@ -67,15 +55,7 @@ export function createTransitCockpitSubject({ state, parts, services }) {
 
   function feedOf(feed, previous) {
     if (!feed) return null;
-    const next = draft.feed;
-    next.id = feed.id;
-    next.name = feed.name ?? null;
-    next.operator = feed.operator ?? null;
-    next.region = feed.region ?? null;
-    next.attribution = feed.attribution ?? null;
-    next.license = feed.license ?? null;
-    next.licenseUrl = feed.licenseUrl ?? null;
-    return reuse(previous, next);
+    return reuseSnapshot(previous, fillFeedView(draft.feed, feed));
   }
 
   /**
@@ -83,13 +63,16 @@ export function createTransitCockpitSubject({ state, parts, services }) {
    * lift: the drawn marker's height while the frame pass places it (in view,
    * or held), which near the ground follows the terrain between reports;
    * else its segment's two reports' floors at the playback fraction. Null
-   * while either floor is unknown, as on cold terrain, so a view waits for
-   * the surface. Not `entry.heightM`, the floor at the newest report, which
-   * playback has not reached yet.
+   * while either of those two floors is unknown, as on cold terrain, so a
+   * view waits for the surface. Not `entry.heightM`, the floor at the newest
+   * report, which playback has not reached yet.
    */
   function drawnFloorOf(entry) {
     const segment = entry.segment;
     if (!segment || entry.heightPending) return null;
+    const from = segment.from?.h;
+    const to = segment.to?.h;
+    if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
     const placed =
       entry.surfaceReady === true &&
       entry.hasRendered &&
@@ -99,9 +82,6 @@ export function createTransitCockpitSubject({ state, parts, services }) {
       const drawn = toCartographicRadians(entry.marker.position);
       if (drawn) return drawn.height - liftM;
     }
-    const from = segment.from?.h;
-    const to = segment.to?.h;
-    if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
     const f = Number.isFinite(segment.fraction)
       ? Math.max(0, Math.min(1, segment.fraction))
       : 1;
@@ -115,8 +95,6 @@ export function createTransitCockpitSubject({ state, parts, services }) {
     const record = entry.record;
     const sample = entry.sample ?? null;
     const feed = feedEntry(entry.feedId);
-    const reported = finiteOrNull(record.speedMps);
-    const derived = finiteOrNull(sample?.segmentSpeedMps);
     const status = state._feedStatus.get(entry.feedId);
 
     const position = draft.position;
@@ -125,19 +103,9 @@ export function createTransitCockpitSubject({ state, parts, services }) {
     position.groundHeightM = drawnFloorOf(entry);
     position.atMs = finiteOrNull(sample?.displayT);
 
-    const motion = draft.motion;
-    motion.reportedSpeedMps = reported;
-    motion.derivedSpeedMps = derived;
-    motion.speedSource =
-      reported !== null ? 'reported' : derived !== null ? 'derived' : null;
-    motion.courseDeg = finiteOrNull(entry.courseDeg);
+    const motion = fillMotionView(draft.motion, entry, status);
     motion.reportedBearingDeg = finiteOrNull(record.bearing);
     motion.segmentCourseDeg = finiteOrNull(sample?.segmentCourseDeg);
-    motion.phase = sample?.phase ?? null;
-    motion.word = displayMotion(entry, Date.now()).word;
-    motion.reportAgeMs = finiteOrNull(sample?.latestReportAgeMs);
-    motion.shownBehindMs = finiteOrNull(sample?.actualDelayMs);
-    motion.feedStale = status?.stale === true;
 
     const stop = draft.stop;
     stop.stopId = record.stopId || null;
@@ -164,23 +132,39 @@ export function createTransitCockpitSubject({ state, parts, services }) {
     view.mode = entry.mode ?? null;
     view.modeInferred = entry.modeInferred === true;
     view.feed = feedOf(feed, previous?.feed);
-    view.position = reuse(previous?.position, position);
-    view.motion = reuse(previous?.motion, motion);
-    view.stop = reuse(previous?.stop, stop);
-    view.provenance = reuse(previous?.provenance, provenance);
-    const snapshot = reuse(previous, view);
+    view.position = reuseSnapshot(previous?.position, position);
+    view.motion = reuseSnapshot(previous?.motion, motion);
+    view.stop = reuseSnapshot(previous?.stop, stop);
+    view.provenance = reuseSnapshot(previous?.provenance, provenance);
+    const snapshot = reuseSnapshot(previous, view);
     views.set(entry, snapshot);
     return snapshot;
   }
 
-  /** Show or hide a vehicle's sprite and trail for the hold. */
+  /**
+   * Place a vehicle and show or hide its sprite and trail for the hold now:
+   * the icon set draws a marker as it was last pushed, not as it is.
+   */
   function repaint(entry) {
     if (!entry?.marker) return;
-    if (entry.key === state._cockpitSubjectKey) entry.marker.show = false;
-    else parts.rendering.placeSample(entry);
+    parts.rendering.placeSample(entry);
+    parts.rendering.flushMarkers();
     parts.rendering.schedulePlayback(entry);
     parts.trails.update();
     state._detectRevision += 1;
+  }
+
+  /**
+   * A vehicle let go of is out of play until a sweep finds it in view. It
+   * played on while held, so the next sweep keeps its clock if it finds it in
+   * view (rendering.js).
+   */
+  function release(entry) {
+    if (!entry) return;
+    state._visible.delete(entry);
+    entry.releasedFromHold = true;
+    parts.rendering.requestVisibility();
+    repaint(entry);
   }
 
   const methods = {
@@ -202,13 +186,7 @@ export function createTransitCockpitSubject({ state, parts, services }) {
       const previous = state._vehicles.get(state._cockpitSubjectKey);
       if (key === null || key === undefined) {
         state._cockpitSubjectKey = null;
-        // The hold kept it in play out of view: it leaves until the next
-        // visibility sweep finds it in view again.
-        if (previous) {
-          state._visible.delete(previous);
-          parts.rendering.requestVisibility();
-        }
-        repaint(previous);
+        release(previous);
         parts.selection.refreshSelectedCard(true);
         return true;
       }
@@ -217,7 +195,7 @@ export function createTransitCockpitSubject({ state, parts, services }) {
       if (state._selectedKey !== key) parts.selection.selectVehicle(key);
       state._cockpitSubjectKey = key;
       state._visible.add(entry);
-      if (previous && previous !== entry) repaint(previous);
+      if (previous !== entry) release(previous);
       repaint(entry);
       parts.selection.refreshSelectedCard(true);
       return true;

@@ -23,9 +23,7 @@ import {
   elapsedLabel,
   evidenceBeatProgress,
   evidenceBeatPresentation,
-  evidenceCorroborationLabel,
   evidenceSequenceWindow,
-  evidenceSummaryLines,
   floodProgressForStoryProgress,
   interpolateHeadingDegrees,
   sampleCinematicPose,
@@ -34,12 +32,13 @@ import {
   usesProviderEmbeddedEvidence,
   visibleSegmentCount,
 } from './bhoteKoshiEvent.js';
-import { SCENE_RECIPES } from '../scenes/recipes.js';
+import { SCENE_RECIPES, getSceneAppendRecipeById } from '../scenes/recipes.js';
 import { LayerLifecycle } from './lifecycle.js';
 import { createBhoteKoshiEmbeddedMedia } from './bhoteKoshiEmbeddedMedia.js';
 import { SceneDirector } from '../scenes/director.js';
 
 const eventUrl = new URL('../../public/events/bhote-koshi-2026/event.json', import.meta.url);
+const event = JSON.parse(await readFile(eventUrl, 'utf8'));
 const eventModuleUrl = new URL('./bhoteKoshiEvent.js', import.meta.url);
 
 /** The event's divider as the imagery split store holds it, or undefined. */
@@ -101,6 +100,7 @@ function eventPanel() {
       get textContent() { return record().textContent; },
       get hidden() { return record().hidden; },
       get disabled() { return record().disabled; },
+      get pressed() { return record().pressed; },
       get value() { return typed ?? record().value; },
       set value(value) { typed = value; },
       getAttribute: (name) => record().attributes[name] ?? null,
@@ -301,7 +301,6 @@ function eventViewer(splitPosition = 0.37, ports = {}) {
 
 test('public lifecycle restores Nepal scene ownership without forwarding origin to enable', async () => {
   const previous = { document: globalThis.document, window: globalThis.window };
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   try {
     for (const initialMap of ['photoreal', 'esri-imagery']) {
       for (const origin of ['scene', 'local-restore', 'share-restore']) {
@@ -371,7 +370,6 @@ test('trimmed scene media holds through provider startup, playback and fade, the
   };
   let phase = 'starting';
   let hidden = 0;
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const layer = createBhoteKoshiEventLayer({
     eventLoader: async () => event,
     imagerySpecFactory: async (url) => ({ url }),
@@ -415,13 +413,184 @@ test('trimmed scene media holds through provider startup, playback and fade, the
   }
 });
 
+test('scene media plays again when a run goes on from a seek inside its hold, unless the seek was past the clip', async () => {
+  const previous = { document: globalThis.document, window: globalThis.window,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame };
+  installEventDom();
+  globalThis.window = { setTimeout: () => 1, clearTimeout() {} };
+  // The reveal's frames are not driven here; only that it starts.
+  let frames = 0;
+  globalThis.requestAnimationFrame = () => ++frames;
+  globalThis.cancelAnimationFrame = () => {};
+  let plays = 0;
+  const layer = createBhoteKoshiEventLayer({
+    eventLoader: async () => event,
+    imagerySpecFactory: async (url) => ({ url }),
+    terrainSampler: async (_viewer, observations) => observations.map(() => ({ height: 800 })),
+    mediaLoader: async () => { throw Object.assign(new Error('No bundled clip'), { name: 'AbortError' }); },
+    overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
+    renderHost: { request() {}, hold() {}, release() {} },
+    embeddedMediaFactory: () => ({ warm: () => true, show: () => true, play() { plays++; }, pause() {},
+      getPlaybackState: () => ({ phase: 'playing' }), hide() {}, destroy() {} }),
+  });
+  const controls = { evidenceMediaAutoplay: true, mediaPlaybackHoldSec: 4, cameraSettled: true,
+    deferEvidenceUntilCameraSettled: true };
+  const params = (sceneControls) => ({ presentation: 'scene-beat', sceneSurface: 'evidence-beat',
+    beatId: 'mailung-bazzar', sceneContext: { sceneId: 'scene', shotId: 'shot', holdSec: 7.65 }, sceneControls });
+  const seek = (holdElapsedSec) => ({ ...controls,
+    timelineSeek: { cameraProgress: 1, holdElapsedSec, holdDurationSec: 7.65, flightDurationSec: 2 } });
+  try {
+    const viewer = eventViewer();
+    await layer.init(viewer);
+    layer.setSceneMediaPlayback({ sceneId: 'scene', shotId: 'shot', token: { cancelled: false } });
+    // A seek 1 s into the hold shows that moment and plays nothing.
+    layer.setParams(params(seek(1)), { origin: 'scene' });
+    await layer.enable(viewer, { origin: 'scene' });
+    assert.equal(plays, 0);
+    assert.equal(layer.getSceneShotMediaHold('mailung-bazzar'), null);
+    // The run goes on from there: the clip starts again and holds the shot.
+    const framesBefore = frames;
+    layer.setParams(params(controls), { origin: 'scene' });
+    assert.ok(frames > framesBefore, 'the reveal runs again');
+    assert.ok(plays > 0, 'the clip plays');
+    assert.equal(layer.getSceneShotMediaHold('mailung-bazzar').pending, true);
+    // A seek after the clip goes on without it.
+    layer.setParams(params(seek(6)), { origin: 'scene' });
+    const before = plays;
+    layer.setParams(params(controls), { origin: 'scene' });
+    assert.equal(plays, before, 'the clip already played');
+    assert.equal(layer.getSceneShotMediaHold('mailung-bazzar').pending, false);
+  } finally { await layer.destroy(); Object.assign(globalThis, previous); }
+});
+
+test('a run going on from a seek in Timure’s hold resumes its evidence sequence from that point', async () => {
+  const keys = ['document', 'window', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame'];
+  const previous = Object.fromEntries(keys.map((key) => [key, globalThis[key]]));
+  installEventDom();
+  let now = 1000;
+  let nextFrame = 0;
+  const frames = new Map();
+  globalThis.window = { setTimeout: () => 1, clearTimeout() {} };
+  globalThis.performance = { now: () => now };
+  globalThis.requestAnimationFrame = (callback) => { frames.set(++nextFrame, callback); return nextFrame; };
+  globalThis.cancelAnimationFrame = (id) => frames.delete(id);
+  const frame = (ms) => {
+    now += ms;
+    const callback = frames.get(nextFrame);
+    frames.delete(nextFrame);
+    callback?.(now);
+  };
+  const layer = createBhoteKoshiEventLayer({
+    eventLoader: async () => event,
+    imagerySpecFactory: async (url) => ({ url }),
+    terrainSampler: async () => null,
+    mediaLoader: async () => { throw Object.assign(new Error('fixture'), { name: 'AbortError' }); },
+    overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
+    renderHost: { request() {}, hold() {}, release() {} },
+    embeddedMediaFactory: () => ({ warm: () => true, show: () => true, play() {}, pause() {},
+      getPlaybackState: () => ({ phase: 'completed' }), hide() {}, destroy() {} }),
+  });
+  const recipe = getSceneAppendRecipeById('bhote-koshi-nepal-evidence-pack');
+  const controls = { ...recipe.runtimeControlsByBeat['timure-cluster'], cameraSettled: true };
+  assert.equal(controls.evidenceSequence, true);
+  assert.equal(controls.evidencePathDuringCamera, true);
+  const params = (sceneControls) => ({ presentation: 'scene-beat', sceneSurface: 'evidence-beat',
+    beatId: 'timure-cluster', sceneControls });
+  // The sequence waits out the 6 s clip and its 0.65 s exit, then runs 12 s:
+  // 8 s into the hold it is 1.35 s along.
+  const seek = { ...controls,
+    timelineSeek: { cameraProgress: 1, holdElapsedSec: 8, holdDurationSec: 12, flightDurationSec: 2 } };
+  const at = (holdElapsedSec) => {
+    layer.setParams(params({ ...seek, timelineSeek: { ...seek.timelineSeek, holdElapsedSec } }),
+      { origin: 'scene' });
+    return layer.getPlaybackState().progress;
+  };
+  try {
+    const viewer = eventViewer();
+    await layer.init(viewer);
+    layer.setParams(params(seek), { origin: 'scene' });
+    await layer.enable(viewer, { origin: 'scene' });
+    // Where the sequence starts and ends, and where the seek puts it.
+    const start = at(0);
+    const end = at(30);
+    const atSeek = at(8);
+    assert.ok(start < atSeek && atSeek < end, `the seek shows the sequence partway (${start} < ${atSeek} < ${end})`);
+    // The run goes on: the sequence carries on from that point, not 0 or its end.
+    layer.setParams(params(controls), { origin: 'scene' });
+    assert.ok(Math.abs(layer.getPlaybackState().progress - atSeek) < 1e-9, 'it starts where the seek stood');
+    frame(1000);
+    const later = layer.getPlaybackState().progress;
+    assert.ok(atSeek < later && later < end, `and moves on from there (${atSeek} < ${later} < ${end})`);
+  } finally { await layer.destroy(); Object.assign(globalThis, previous); }
+});
+
+test('a run going on from a seek in Gyirong’s hold plays its restarted clip out before the next shot', async () => {
+  const previous = { document: globalThis.document, window: globalThis.window,
+    requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
+  installEventDom();
+  globalThis.window = { setTimeout: () => 1, clearTimeout() {} };
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  let plays = 0;
+  const layer = createBhoteKoshiEventLayer({
+    eventLoader: async () => event,
+    imagerySpecFactory: async (url) => ({ url }),
+    terrainSampler: async (_viewer, observations) => observations.map(() => ({ height: 800 })),
+    mediaLoader: async () => { throw Object.assign(new Error('No bundled clip'), { name: 'AbortError' }); },
+    overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
+    renderHost: { request() {}, hold() {}, release() {} },
+    embeddedMediaFactory: () => ({ warm: () => true, show: () => true, play() { plays++; }, pause() {},
+      getPlaybackState: () => ({ phase: 'playing' }), hide() {}, destroy() {} }),
+  });
+  const recipe = getSceneAppendRecipeById('bhote-koshi-nepal-evidence-pack');
+  const controls = { ...recipe.runtimeControlsByBeat['gyirong-border-gate'], cameraSettled: true };
+  const params = (sceneControls) => ({ presentation: 'scene-beat', sceneSurface: 'evidence-beat',
+    beatId: 'gyirong-border-gate', sceneContext: { sceneId: 'scene', shotId: 'shot', holdSec: 9.15 }, sceneControls });
+  const token = { cancelled: false, signal: new AbortController().signal };
+  const hold = async (resume) => {
+    const waits = [];
+    await SceneDirector.prototype._holdShot.call({
+      _layerStatesForShot: () => ({ [layer.id]: { enabled: true, params: params(controls) } }),
+      dataManager: { layers: new Map([[layer.id, { module: layer }]]) },
+      _effectiveShotHoldSec: () => 9.15,
+      _sleep: async (ms) => waits.push(ms),
+      stopScene: () => assert.fail('no timeout'),
+    }, { id: 'scene' }, { id: 'shot' }, token, resume);
+    return waits;
+  };
+  try {
+    const viewer = eventViewer();
+    await layer.init(viewer);
+    layer.setSceneMediaPlayback({ sceneId: 'scene', shotId: 'shot', token });
+    // 5 s into the 9.15 s hold, inside the 6 s clip, which has no media gate.
+    const resume = { holdElapsedSec: 5, holdDurationSec: 9.15 };
+    layer.setParams(params({ ...controls, timelineSeek: { cameraProgress: 1, ...resume, flightDurationSec: 2 } }),
+      { origin: 'scene' });
+    await layer.enable(viewer, { origin: 'scene' });
+    assert.equal(layer.getSceneShotMediaHold('gyirong-border-gate'), null, 'the clip is not trimmed');
+    layer.setParams(params(controls), { origin: 'scene' });
+    assert.ok(plays > 0, 'the clip starts again');
+    assert.equal(layer.sceneShotRestartsMedia('gyirong-border-gate'), true);
+    assert.deepEqual(await hold(resume), [9150], 'the hold plays out as from its start, not 4.15 s');
+    // A seek after the clip: only the rest of the hold.
+    const late = { holdElapsedSec: 8, holdDurationSec: 9.15 };
+    layer.setParams(params({ ...controls, timelineSeek: { cameraProgress: 1, ...late, flightDurationSec: 2 } }),
+      { origin: 'scene' });
+    layer.setParams(params(controls), { origin: 'scene' });
+    assert.equal(layer.sceneShotRestartsMedia('gyirong-border-gate'), false);
+    const [rest] = await hold(late);
+    assert.ok(Math.abs(rest - 1150) < 1e-6, String(rest));
+  } finally { await layer.destroy(); Object.assign(globalThis, previous); }
+});
+
 test('Pinokio source-card fallback selects authored Director dwell, not an impossible player hold', async () => {
+  const draft = structuredClone(event);
   const previous = { document: globalThis.document, window: globalThis.window };
   installEventDom();
   globalThis.window = { setTimeout: () => 1, clearTimeout() {} };
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const layer = createBhoteKoshiEventLayer({
-    eventLoader: async () => event,
+    eventLoader: async () => draft,
     imagerySpecFactory: async url => ({ url }),
     terrainSampler: async (_viewer, observations) => observations.map(() => ({ height: 800 })),
     mediaLoader: async () => { throw Object.assign(new Error('No bundled clip'), { name: 'AbortError' }); },
@@ -452,7 +621,7 @@ test('Pinokio source-card fallback selects authored Director dwell, not an impos
       stopScene: () => assert.fail('a source card must not time out'),
     }, { id: 'scene' }, { id: 'shot' }, token);
     assert.deepEqual(waits, [7650], 'use the authored dwell instead of completing instantly or polling 20 seconds');
-    event.evidenceSpine.find(item => item.id === 'mailung-bazzar').media.videoPath = 'fixture-approved.mp4';
+    draft.evidenceSpine.find(item => item.id === 'mailung-bazzar').media.videoPath = 'fixture-approved.mp4';
     assert.equal(layer.getSceneShotMediaHold('mailung-bazzar').pending, true,
       'an approved local clip remains a real playback owner even with the provider suppressed');
   } finally { await layer.destroy(); Object.assign(globalThis, previous); }
@@ -464,7 +633,6 @@ test('saved autoplay controls cannot authorize media; live shot ownership is can
   const timers = new Map(); let timerId = 0;
   globalThis.window = { setTimeout: fn => { timers.set(++timerId, fn); return timerId; }, clearTimeout: id => timers.delete(id) };
   const calls = [];
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const layer = createBhoteKoshiEventLayer({
     eventLoader: async () => event,
     imagerySpecFactory: async url => ({ url }),
@@ -597,16 +765,7 @@ test('Bhote Koshi camera holds its evidence beat, then travels by the next activ
   assert.equal(sampled.rangeM, 2000);
 });
 
-test('Bhote Koshi card summaries wrap on words instead of clipping mid-sentence', () => {
-  assert.deepEqual(
-    evidenceSummaryLines('Five geolocated public viewpoints document the flood passage.', 34, 2),
-    ['Five geolocated public viewpoints', 'document the flood passage.'],
-  );
-  assert.deepEqual(evidenceSummaryLines('one two three four five', 9, 1), ['one two…']);
-});
-
 test('Bhote Koshi evidence timeline is ordered by phase and corridor chainage with one active beat', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const timeline = buildEvidenceTimeline(event.evidenceSpine, event.reconstruction.corridor);
   assert.deepEqual(
     timeline.map((beat) => beat.observation.id),
@@ -656,7 +815,6 @@ test('Bhote Koshi evidence timeline is ordered by phase and corridor chainage wi
 });
 
 test('Bhote Koshi scene beats resolve stable ids inside their reveal windows', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const timeline = buildEvidenceTimeline(event.evidenceSpine, event.reconstruction.corridor);
   for (const beat of timeline) {
     const progress = evidenceBeatProgress(beat.observation.id, timeline, 0.36);
@@ -668,7 +826,6 @@ test('Bhote Koshi scene beats resolve stable ids inside their reveal windows', a
 });
 
 test('Bhote Koshi scene shots continue the standalone evidence clock from Border Gate onward', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const timeline = buildEvidenceTimeline(event.evidenceSpine, event.reconstruction.corridor);
   const border = evidenceSequenceWindow('gyirong-border-gate', timeline);
   assert.deepEqual(border, {
@@ -761,7 +918,6 @@ test('Bhote Koshi gives YouTube and Facebook players priority over local review 
 });
 
 test('Bhote Koshi beat navigation is deterministic in both directions and clamps at its ends', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const timeline = buildEvidenceTimeline(event.evidenceSpine, event.reconstruction.corridor);
   assert.equal(adjacentEvidenceIndex(0, timeline, -1), 0);
   assert.equal(adjacentEvidenceIndex(0, timeline, 1), 1);
@@ -772,7 +928,6 @@ test('Bhote Koshi beat navigation is deterministic in both directions and clamps
 });
 
 test('Bhote Koshi evidence fallback stays media-first and source-linked without card copy overload', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const timure = event.evidenceSpine.find((observation) => observation.id === 'timure-cluster');
   const originalDocument = globalThis.document;
   const contexts = [];
@@ -813,7 +968,6 @@ test('Bhote Koshi evidence fallback stays media-first and source-linked without 
 });
 
 test('Bhote Koshi evidence compositor contains portrait video from its decoded dimensions', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const observation = event.evidenceSpine[0];
   const drawCalls = [];
   const context = {
@@ -848,7 +1002,6 @@ test('Bhote Koshi evidence compositor contains portrait video from its decoded d
 });
 
 test('Bhote Koshi failed direct enable restores the prior map and shared split', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const mapCalls = [];
   const overlayCalls = [];
   const originalDocument = globalThis.document;
@@ -901,7 +1054,6 @@ test('Bhote Koshi failed direct enable restores the prior map and shared split',
 });
 
 test('Bhote Koshi cancellation during the map switch restores the prior stack', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   const controller = new AbortController();
@@ -945,7 +1097,6 @@ test('Bhote Koshi cancellation during the map switch restores the prior stack', 
 });
 
 test('Bhote Koshi disable preserves an operator-selected map and tears down every surface', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   const { body, removedProperties } = installEventDom();
@@ -1013,7 +1164,6 @@ test('Bhote Koshi disable preserves an operator-selected map and tears down ever
 });
 
 test('Bhote Koshi disable stops active playback and releases its global render hold', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   const originalPerformance = globalThis.performance;
@@ -1072,8 +1222,7 @@ test('Bhote Koshi disable stops active playback and releases its global render h
   }
 });
 
-test('Bhote Koshi passive restores do not start off-screen playback', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
+test('Bhote Koshi passive restores leave playback stopped and let the view reopen', async () => {
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   installEventDom();
@@ -1086,8 +1235,12 @@ test('Bhote Koshi passive restores do not start off-screen playback', async () =
     clearTimeout() {},
   };
   const viewer = eventViewer();
+  let eventLoads = 0;
   const layer = createBhoteKoshiEventLayer({
-    eventLoader: async () => event,
+    eventLoader: async () => {
+      eventLoads += 1;
+      return event;
+    },
     imagerySpecFactory: async (url) => ({ url }),
     embeddedMediaFactory: () => ({ show() {}, hide() {}, pause() {}, destroy() {} }),
     overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
@@ -1106,6 +1259,50 @@ test('Bhote Koshi passive restores do not start off-screen playback', async () =
     assert.deepEqual(timers, []);
     assert.deepEqual(viewer._test.cameraLooks, []);
     assert.equal(layer.getPlaybackState().playing, false);
+
+    const panelStore = useBhoteKoshiPanelStore(applicationPinia());
+    assert.equal(typeof panelStore.controls.leaveView, 'function');
+    assert.ok(panelStore.visiblePanel);
+    const evidence = layer.getAnalystRecords();
+    assert.ok(evidence.length > 0);
+
+    const sceneOwner = {
+      sceneId: 'nepal',
+      shotId: 'first',
+      token: { cancelled: false },
+    };
+    layer.setSceneMediaPlayback(sceneOwner);
+    assert.equal(panelStore.controls.leaveView(), true);
+    assert.equal(panelStore.visiblePanel, null);
+    assert.equal(layer.getPlaybackState().enabled, true);
+    assert.deepEqual(layer.getAnalystRecords(), evidence);
+
+    // The director clears and renews media ownership as the same run advances.
+    layer.setSceneMediaPlayback();
+    layer.setSceneMediaPlayback({ ...sceneOwner, shotId: 'second' });
+    assert.equal(panelStore.visiblePanel, null);
+
+    layer.setSceneMediaPlayback();
+    layer.setSceneMediaPlayback({
+      ...sceneOwner,
+      token: { cancelled: false, signal: AbortSignal.abort() },
+    });
+    assert.equal(panelStore.visiblePanel, null);
+
+    layer.setSceneMediaPlayback({ ...sceneOwner, token: { cancelled: false } });
+    assert.ok(panelStore.visiblePanel);
+    assert.equal(eventLoads, 1);
+    assert.equal(layer.getPlaybackState().playing, false);
+
+    assert.equal(
+      await manager.setEnabled(layer.id, false, { origin: 'user' }),
+      true,
+    );
+    assert.equal(
+      await manager.setEnabled(layer.id, true, { origin: 'local-restore' }),
+      true,
+    );
+    assert.ok(panelStore.visiblePanel);
   } finally {
     await manager.destroyLayer(layer.id);
     globalThis.document = originalDocument;
@@ -1114,7 +1311,6 @@ test('Bhote Koshi passive restores do not start off-screen playback', async () =
 });
 
 test('Bhote Koshi standalone Scene keeps its Esri cinematic contract', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   const originalPerformance = globalThis.performance;
@@ -1180,7 +1376,6 @@ test('Bhote Koshi standalone Scene keeps its Esri cinematic contract', async () 
 });
 
 test('Bhote Koshi scene beats preserve photoreal and never take camera ownership', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   const originalPerformance = globalThis.performance;
@@ -1511,7 +1706,6 @@ test('Bhote Koshi scene beats preserve photoreal and never take camera ownership
 });
 
 test('Nepal hybrid comparison preserves native split and terrain-clamped flood trail', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   installEventDom();
@@ -1592,7 +1786,6 @@ test('Nepal hybrid comparison preserves native split and terrain-clamped flood t
 });
 
 test('Bhote Koshi event pack keeps observations separate from reconstruction', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   assert.equal(BHOTE_KOSHI_LAYER_ID, event.id);
   assert.equal(event.imagery.before.observedAt, '2021-10-16');
   assert.equal(event.imagery.after.observedAt, '2026-08-27');
@@ -1650,7 +1843,6 @@ test('Bhote Koshi event pack keeps observations separate from reconstruction', a
   assert.equal(timure.corroboration.kind, 'multi-source geolocation cluster');
   assert.equal(timure.corroboration.sourceCount, 5);
   assert.equal(timure.corroboration.displayedSourceCount, 1);
-  assert.equal(evidenceCorroborationLabel(timure), '5 GEOLOCATED SOURCE-MAP PLACEMENTS');
   assert.match(event.reconstruction.caveat, /2021 historical reference versus 2026 post-event/i);
   assert.match(event.reconstruction.caveat, /not modeled arrival time/i);
   assert.match(event.reconstruction.caveat, /2025 Rasuwagadhi flood/i);
@@ -1659,7 +1851,6 @@ test('Bhote Koshi event pack keeps observations separate from reconstruction', a
 });
 
 test('Bhote Koshi publishes the evidence spine once and scrubs through cards and breadcrumbs', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   const { body } = installEventDom();
@@ -1719,13 +1910,13 @@ test('Bhote Koshi publishes the evidence spine once and scrubs through cards and
 });
 
 test('Bhote Koshi keeps one local fallback video active and unloads it on beat change and disable', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
+  const draft = structuredClone(event);
   // Synthetic clips exercise the player; public event data never bundles these.
-  event.evidenceSpine.find(({ id }) => id === 'immediate-collapse-viewpoint').media.videoPath = 'evidence-01.mp4';
-  event.evidenceSpine.find(({ id }) => id === 'timure-cluster').media.videoPath = 'evidence-04.mp4';
-  event.evidenceSpine.find(({ id }) => id === 'immediate-collapse-viewpoint').media.sourceUrl =
+  draft.evidenceSpine.find(({ id }) => id === 'immediate-collapse-viewpoint').media.videoPath = 'evidence-01.mp4';
+  draft.evidenceSpine.find(({ id }) => id === 'timure-cluster').media.videoPath = 'evidence-04.mp4';
+  draft.evidenceSpine.find(({ id }) => id === 'immediate-collapse-viewpoint').media.sourceUrl =
     'https://example.com/immediate-collapse';
-  event.evidenceSpine.find(({ id }) => id === 'timure-cluster').media.sourceUrl =
+  draft.evidenceSpine.find(({ id }) => id === 'timure-cluster').media.sourceUrl =
     'https://example.com/timure';
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
@@ -1764,7 +1955,7 @@ test('Bhote Koshi keeps one local fallback video active and unloads it on beat c
     return video;
   };
   const layer = createBhoteKoshiEventLayer({
-    eventLoader: async () => event,
+    eventLoader: async () => draft,
     imagerySpecFactory: async (url) => ({ url }),
     terrainSampler: async (_viewer, observations) => (
       observations.map((observation) => ({ height: observation.fallbackElevationM }))
@@ -1814,9 +2005,9 @@ test('Bhote Koshi keeps one local fallback video active and unloads it on beat c
 });
 
 test('Upper Valley Collapse autoplays its muted local fallback without starting the event clock', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
-  event.evidenceSpine.find(({ id }) => id === 'immediate-collapse-viewpoint').media.videoPath = 'evidence-01.mp4';
-  event.evidenceSpine.find(({ id }) => id === 'immediate-collapse-viewpoint').media.sourceUrl =
+  const draft = structuredClone(event);
+  draft.evidenceSpine.find(({ id }) => id === 'immediate-collapse-viewpoint').media.videoPath = 'evidence-01.mp4';
+  draft.evidenceSpine.find(({ id }) => id === 'immediate-collapse-viewpoint').media.sourceUrl =
     'https://example.com/immediate-collapse';
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
@@ -1865,7 +2056,7 @@ test('Upper Valley Collapse autoplays its muted local fallback without starting 
     return video;
   };
   const layer = createBhoteKoshiEventLayer({
-    eventLoader: async () => event,
+    eventLoader: async () => draft,
     imagerySpecFactory: async (url) => ({ url }),
     terrainSampler: async (_viewer, observations) => (
       observations.map((observation) => ({ height: observation.fallbackElevationM }))
@@ -1925,7 +2116,6 @@ test('Upper Valley Collapse autoplays its muted local fallback without starting 
 });
 
 test('Debris-Dammed Lake card opens its source and is armed for approved local video autoplay', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   installEventDom();
@@ -1940,6 +2130,7 @@ test('Debris-Dammed Lake card opens its source and is armed for approved local v
   };
   const viewer = eventViewer();
   let activeCard = null;
+  let coveredBy = null;
   const layer = createBhoteKoshiEventLayer({
     eventLoader: async () => event,
     imagerySpecFactory: async (url) => ({ url }),
@@ -1957,9 +2148,11 @@ test('Debris-Dammed Lake card opens its source and is armed for approved local v
       },
       setVisible() {},
       clearSource() {},
+      // As the host does: unfiltered, the topmost entry.
       hitTest(_x, _y, options) {
+        if (coveredBy && !options?.sourceId) return coveredBy;
         if (!activeCard || options?.filter?.(activeCard) === false) return null;
-        return { entry: activeCard };
+        return { sourceId: 'bhote-koshi-witnesses', entry: activeCard };
       },
     },
     renderHost: { request() {}, hold() {}, release() {} },
@@ -1986,6 +2179,11 @@ test('Debris-Dammed Lake card opens its source and is armed for approved local v
     } finally {
       releasePointer(lease);
     }
+    // Another layer's card painted over the evidence card takes the click.
+    coveredBy = { sourceId: 'earthquake-card', entryId: 'earthquake-card:q' };
+    viewer._test.canvas.dispatch('click', { offsetX: 640, offsetY: 420 });
+    assert.equal(opened.length, 0, 'a covered evidence card does not open');
+    coveredBy = null;
     viewer._test.canvas.dispatch('click', { offsetX: 640, offsetY: 420 });
     assert.deepEqual(opened, [[
       event.evidenceSpine[1].media.sourceUrl,
@@ -2003,7 +2201,6 @@ test('Debris-Dammed Lake card opens its source and is armed for approved local v
 });
 
 test('Nepal evidence shots resume the standalone callout and flood sequence from Border Gate', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const timeline = buildEvidenceTimeline(event.evidenceSpine, event.reconstruction.corridor);
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
@@ -2179,7 +2376,6 @@ test('Nepal evidence shots resume the standalone callout and flood sequence from
 });
 
 test('Bhote Koshi beat controls keep cards, flood, camera, and panel on the one clock', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const timeline = buildEvidenceTimeline(event.evidenceSpine, event.reconstruction.corridor);
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
@@ -2310,7 +2506,6 @@ test('Bhote Koshi beat controls keep cards, flood, camera, and panel on the one 
 });
 
 test('Bhote Koshi repeated event frames republish no panel and churn no camera', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   const originalPerformance = globalThis.performance;
@@ -2396,7 +2591,6 @@ test('Bhote Koshi frame path keeps evidence lookup scalar and wrapper-free', asy
 });
 
 test('Bhote Koshi cinematic camera stays synchronized through pause and deterministic scrubbing', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   const originalPerformance = globalThis.performance;
@@ -2459,6 +2653,21 @@ test('Bhote Koshi cinematic camera stays synchronized through pause and determin
     viewer._test.canvas.dispatch('pointerdown');
     assert.equal(layer.getCinematicState().active, false);
     assert.equal(viewer._test.cameraTransforms.length, 1);
+
+    const panelStore = useBhoteKoshiPanelStore(applicationPinia());
+    const evidence = layer.getAnalystRecords();
+    assert.ok(evidence.length);
+    panel.querySelector('[data-action="cinematic"]').dispatch('click');
+    assert.equal(layer.getPlaybackState().playing, true);
+    assert.equal(layer.getCinematicState().active, true);
+    assert.equal(panelStore.controls.leaveView(), true);
+    assert.equal(panelStore.visiblePanel, null);
+    assert.equal(layer.getPlaybackState().playing, false);
+    assert.equal(layer.getCinematicState().active, false);
+    assert.equal(viewer._test.cameraTransforms.length, 2);
+    assert.equal(layer.getPlaybackState().enabled, true);
+    assert.deepEqual(layer.getAnalystRecords(), evidence);
+
     await layer.disable();
     assert.equal(viewer._test.canvas._listeners.size, 0);
   } finally {
@@ -2471,7 +2680,6 @@ test('Bhote Koshi cinematic camera stays synchronized through pause and determin
 });
 
 test('Bhote Koshi replay restores cinematic ownership unless the operator released it', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   const originalPerformance = globalThis.performance;
@@ -2529,6 +2737,8 @@ test('Bhote Koshi replay restores cinematic ownership unless the operator releas
     play.dispatch('click');
     assert.equal(layer.getCinematicState().active, true);
     assert.equal(layer.getPlaybackState().progress, 0);
+    const cinematicControl = panel.querySelector('[data-action="cinematic"]');
+    assert.equal(cinematicControl.pressed, true, 'the cinematic button is pressed while it owns the camera');
     assert.equal(layer.getPlaybackState().playing, true);
     assert.equal(
       body.children.some((element) => element.id === 'bhote-koshi-story-strap'),
@@ -2538,6 +2748,7 @@ test('Bhote Koshi replay restores cinematic ownership unless the operator releas
     panel.querySelector('[data-action="cinematic"]').dispatch('click');
     assert.equal(layer.getCinematicState().active, false);
     assert.equal(viewer._test.cameraTransforms.length, 2);
+    assert.equal(cinematicControl.pressed, false, 'releasing the camera unpresses the button');
     animationCallbacks[1](91001);
     assert.equal(play.textContent, '↺ REPLAY');
     const cameraLookCount = viewer._test.cameraLooks.length;
@@ -2561,9 +2772,9 @@ test('Bhote Koshi replay restores cinematic ownership unless the operator releas
 });
 
 test('Bhote Koshi closes a poster that resolves after disable', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
-  event.evidenceSpine = event.evidenceSpine.slice(0, 1);
-  event.evidenceSpine[0].media.posterPath = 'evidence-09.jpg';
+  const draft = structuredClone(event);
+  draft.evidenceSpine = draft.evidenceSpine.slice(0, 1);
+  draft.evidenceSpine[0].media.posterPath = 'evidence-09.jpg';
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   installEventDom();
@@ -2572,7 +2783,7 @@ test('Bhote Koshi closes a poster that resolves after disable', async () => {
   let resolvePoster;
   const poster = { closed: false, close() { this.closed = true; } };
   const layer = createBhoteKoshiEventLayer({
-    eventLoader: async () => event,
+    eventLoader: async () => draft,
     imagerySpecFactory: async (url) => ({ url }),
     terrainSampler: async () => [{ height: 2800 }],
     mediaLoader: async (url) => {
@@ -2602,7 +2813,6 @@ test('Bhote Koshi closes a poster that resolves after disable', async () => {
 });
 
 test('every sourced shot grows its tail with its head, keeps its own card, and clears on exit', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const originals = Object.fromEntries(['document', 'window', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame']
     .map((key) => [key, globalThis[key]]));
   installEventDom();
@@ -2708,7 +2918,6 @@ test('every sourced shot grows its tail with its head, keeps its own card, and c
 });
 
 test('media-led upper-valley shots retain only their upstream prefix during camera travel', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const originals = Object.fromEntries(['document', 'window', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame']
     .map((key) => [key, globalThis[key]]));
   installEventDom();
@@ -2794,7 +3003,6 @@ test('media-led upper-valley shots retain only their upstream prefix during came
 });
 
 test('camera-led Nepal flood motion preserves its prefix and stays ahead of shot travel', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const originals = Object.fromEntries(['document', 'window', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame']
     .map((key) => [key, globalThis[key]]));
   installEventDom();
@@ -3001,7 +3209,6 @@ test('camera-led Nepal flood motion preserves its prefix and stays ahead of shot
 });
 
 test('Bhote Koshi corridor remains ordered downstream and inside the imagery rectangle', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const { west, south, east, north } = event.imagery.rectangle;
   let priorChainage = Number.NEGATIVE_INFINITY;
   for (const point of event.reconstruction.corridor) {
@@ -3013,7 +3220,6 @@ test('Bhote Koshi corridor remains ordered downstream and inside the imagery rec
 });
 
 test('an evidence point whose terrain sample misses sits at its fallback elevation, not sea level', async () => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   installEventDom();
@@ -3054,7 +3260,6 @@ test('an evidence point whose terrain sample misses sits at its fallback elevati
 
 for (const [source, expected] of [['terrain', 'sampled'], ['ellipsoid', 'fallback']]) {
   test(`the default terrain sampler places an evidence point at a ${source} answer's ${expected} height`, async () => {
-    const event = JSON.parse(await readFile(eventUrl, 'utf8'));
     const originalDocument = globalThis.document;
     const originalWindow = globalThis.window;
     installEventDom();
@@ -3102,7 +3307,6 @@ for (const [source, expected] of [['terrain', 'sampled'], ['ellipsoid', 'fallbac
 }
 
 test('an event image that fails to load takes the comparison down, not the event', async (t) => {
-  const event = JSON.parse(await readFile(eventUrl, 'utf8'));
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   installEventDom();

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import { normalizeAdsbLolPointResponse } from '../../../src/data/adsbLolFallback.js';
+import { positionedOpenSkyAircraftId } from '../../../src/sources/adsbFields.js';
 import { encodedBody, gzipBody } from '../common/compress.js';
 import {
   coalesceProxyRequest,
@@ -43,11 +44,13 @@ const OPENSKY_STATES_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
 /**
  * Credit-governor cooldown for a 429: OpenSky's retry-after bounded to
- * 30 s … 30 min, or 2 min when the header is absent.
+ * 30 s … 30 min, or 2 min when the header is absent. Exported for the
+ * `/tracks/*` governor in tracks.js, which reads the same header for its own
+ * bucket.
  * @param {Response} upstream Rate-limited response.
  * @returns {number} Cooldown (ms).
  */
-function openSkyRateLimitCooldownMs(upstream) {
+export function openSkyRateLimitCooldownMs(upstream) {
   // headers.get() gives null when absent, and Number(null) is 0, not NaN.
   const header = upstream.headers.get('x-rate-limit-retry-after-seconds');
   const retryAfterSec =
@@ -473,6 +476,42 @@ function openSkySourceIsStale(sourceEpochMs, now = Date.now()) {
 }
 
 /**
+ * How many unique positioned aircraft the Flights layer can read from a
+ * cached OpenSky snapshot. An unusable snapshot counts none.
+ * @param {string} body
+ * @returns {number}
+ */
+export function openSkyStateCount(body) {
+  try {
+    const { states } = JSON.parse(body) ?? {};
+    if (!Array.isArray(states)) return 0;
+    return new Set(states.map(positionedOpenSkyAircraftId).filter(Boolean))
+      .size;
+  } catch {
+    return 0;
+  }
+}
+
+/** The cached snapshot's aircraft count, remembered per snapshot. */
+let _openskyCounted = null;
+/**
+ * Context's nothing-on count: aircraft in the last snapshot the proxy cached,
+ * and when OpenSky observed them. Reading the count never asks OpenSky.
+ * @returns {?{count: number, at: ?number}}
+ */
+function cachedOpenSkyCount() {
+  if (!_openskyCacheBody || !_openskyCacheTime) return null;
+  if (_openskyCounted?.cacheTime !== _openskyCacheTime)
+    _openskyCounted = {
+      cacheTime: _openskyCacheTime,
+      count: openSkyStateCount(_openskyCacheBody),
+    };
+  return _openskyCounted.count
+    ? { count: _openskyCounted.count, at: _openskyCacheSourceEpochMs }
+    : null;
+}
+
+/**
  * Vite plugin: OpenSky Network proxy with multi-mode auth and response caching.
  *
  * Supports four auth modes controlled by OPENSKY_AUTH_MODE env:
@@ -841,6 +880,7 @@ export function openSkyProxy() {
   };
   return {
     name: 'opensky-proxy',
+    api: { readLayerCount: cachedOpenSkyCount },
     configureServer: installMiddleware,
     configurePreviewServer: installMiddleware,
   };

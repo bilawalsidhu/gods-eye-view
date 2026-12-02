@@ -5,13 +5,9 @@ import {
 } from './policy.js';
 import { cameraOf } from '../../render/rendererOf.js';
 
-export function createLifecycle({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+export function createLifecycle({ state: layerState, services, parts }) {
   const { registerPickOwner, unregisterPickOwner } = services.picking;
+  const { setOverlaySourceVisible } = services.overlays;
 
   /** Stop listening to the camera, if the layer is. */
   function detachCamera() {
@@ -21,43 +17,31 @@ export function createLifecycle({
 
   const methods = {
     /**
+     * The shell's services: `runNavigation(navigate)` runs a covered city's
+     * flight as an explicit camera action, as the other camera controls are.
+     * @param {{ runNavigation?: Function }|null} shellServices
+     */
+    attachShellServices(shellServices) {
+      layerState._runNavigation =
+        typeof shellServices?.runNavigation === 'function'
+          ? shellServices.runNavigation
+          : null;
+    },
+
+    /**
      * Initialize the bikeshare layer. Makes the station draw sets on the
-     * viewer's renderer (`drawOf`), resets all internal state, and installs
-     * the click handler. Called once during app bootstrap. Given a Cesium
-     * viewer with no renderer bound, the caller loads
-     * the package's `./render/cesium/unbound` export first.
+     * viewer's renderer (`drawOf`) and installs the click handler. Called
+     * once during app bootstrap. Given a Cesium viewer with no renderer
+     * bound, the caller loads the package's `./render/cesium/unbound` export
+     * first.
      * @param {object} viewer - The viewer the layer draws on.
      */
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
       parts.rendering.attachSets(viewer);
       layerState._viewer = viewer;
+      layerState._panel = panel;
 
-      layerState._enabled = false;
-      layerState._cameraDebounceTimer = null;
-      detachCamera();
-      layerState._altitudeGateEnabled = false;
-      layerState._proximityGeneration = 0;
-
-      layerState._activeCityIds = new Set();
-      layerState._cityRuntime = new Map();
-      layerState._stationInfoCache = new Map();
-      layerState._statusCache = new Map();
-      layerState._inFlightInfo = new Map();
-      layerState._inFlightStatus = new Map();
-      layerState._stationRenderMap = new Map();
-      layerState._clickSubscription = null;
-      layerState._selectedKey = null;
-      layerState._count = 0;
-      layerState._lastUpdate = null;
-      layerState._loading = false;
-      layerState._loadingOps = 0;
-      layerState._failedCityIds.clear();
-      layerState._limitWarned = false;
-
-      layerState._overlayHost.setVisible(
-        BIKESHARE_SELECTED_OVERLAY_SOURCE_ID,
-        false,
-      );
+      setOverlaySourceVisible(BIKESHARE_SELECTED_OVERLAY_SOURCE_ID, false);
 
       parts.selection._installClickHandler(viewer);
 
@@ -75,14 +59,14 @@ export function createLifecycle({
       layerState._enabled = true;
       layerState._failedCityIds.clear();
       layerState._stationSet.show = true;
-      layerState._overlayHost.setVisible(
-        BIKESHARE_SELECTED_OVERLAY_SOURCE_ID,
-        true,
-      );
+      setOverlaySourceVisible(BIKESHARE_SELECTED_OVERLAY_SOURCE_ID, true);
       parts.selection._installClickHandler(viewer);
-      // Pick-ownership (H2): station point ids are string render-map keys.
-      registerPickOwner('bikeshare', (pickedId) =>
-        layerState._stationRenderMap.has(pickedId),
+      // Pick ownership: station point ids are string render-map keys.
+      registerPickOwner(
+        'bikeshare',
+        (pickedId) =>
+          layerState._stationRenderMap.has(pickedId) ||
+          parts.selection.coverageCityOf(pickedId) !== null,
       );
 
       if (!layerState._cameraChangedOff) {
@@ -108,10 +92,7 @@ export function createLifecycle({
       clearTimeout(layerState._cameraDebounceTimer);
       layerState._cameraDebounceTimer = null;
       parts.selection._clearSelection();
-      layerState._overlayHost.setVisible(
-        BIKESHARE_SELECTED_OVERLAY_SOURCE_ID,
-        false,
-      );
+      setOverlaySourceVisible(BIKESHARE_SELECTED_OVERLAY_SOURCE_ID, false);
 
       layerState._clickSubscription?.();
       layerState._clickSubscription = null;
@@ -124,8 +105,8 @@ export function createLifecycle({
       parts.viewport.deactivateAllCities();
       layerState._cityRuntime.clear();
       if (layerState._stationSet) layerState._stationSet.show = false;
+      parts.viewport.showCoverage(false);
       layerState._count = 0;
-      layerState._loading = false;
       layerState._loadingOps = 0;
     },
 
@@ -134,10 +115,7 @@ export function createLifecycle({
       if (layerState._enabled) this.disable();
       else {
         parts.selection._clearSelection();
-        layerState._overlayHost.setVisible(
-          BIKESHARE_SELECTED_OVERLAY_SOURCE_ID,
-          false,
-        );
+        setOverlaySourceVisible(BIKESHARE_SELECTED_OVERLAY_SOURCE_ID, false);
         layerState._clickSubscription?.();
         layerState._clickSubscription = null;
         document.removeEventListener('keydown', parts.selection._onKeyDown);
@@ -146,7 +124,7 @@ export function createLifecycle({
       detachCamera();
       parts.ingestion.abortAllInFlight();
       parts.rendering.detachSets();
-      layerState._dataManager = null;
+      layerState._panel = null;
       layerState._viewer = null;
     },
   };

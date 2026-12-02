@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import test, { mock } from 'node:test';
 import {
+  MissingTile,
   createTileVideos,
+  decodedHeld,
+  decodedProvider,
+  decodedShownAt,
   framesOf,
   heldFrames,
   layerDrawn,
@@ -161,13 +165,24 @@ test('a layer is drawn once every tile drawn shows its own imagery', () => {
   );
 });
 
-/** A page whose videos load (or never do) as the test says. */
-function fakeVideoPage() {
+/**
+ * A page whose videos load (or never do) as the test says; with `presents`,
+ * they say when a frame is presented (`present`), and canvases record what
+ * they draw (`drawn`).
+ */
+function fakeVideoPage({ presents = false } = {}) {
   const made = [];
+  const drawn = [];
   const original = globalThis.document;
   globalThis.document = {
+    visibilityState: 'visible',
     createElement(tag) {
-      if (tag === 'canvas') return { getContext: () => ({ drawImage() {} }) };
+      if (tag === 'canvas')
+        return {
+          getContext: () => ({
+            drawImage: (video) => drawn.push(video.currentTime),
+          }),
+        };
       const target = new EventTarget();
       let time = 0;
       // Setting the time starts a seek, which the test ends (`seeked`).
@@ -189,11 +204,26 @@ function fakeVideoPage() {
         },
         load() {},
       });
+      if (presents) {
+        let callbacks = [];
+        video.requestVideoFrameCallback = (callback) =>
+          callbacks.push(callback);
+        video.present = () => {
+          const due = callbacks;
+          callbacks = [];
+          for (const callback of due) callback(0, { mediaTime: time });
+        };
+      }
       made.push(video);
       return video;
     },
   };
-  return { made, restore: () => (globalThis.document = original) };
+  return {
+    made,
+    drawn,
+    page: globalThis.document,
+    restore: () => (globalThis.document = original),
+  };
 }
 
 test('frames waiting on a tile video that is let go fail, never wait forever', async () => {
@@ -335,4 +365,185 @@ test('a video’s length is learnt with a longer wait, and a failed one is not l
     mock.timers.reset();
     restore();
   }
+});
+
+test('a tile video is drawn once its frame is presented, not when its seek ends', async () => {
+  const { made, drawn, restore } = fakeVideoPage({ presents: true });
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  try {
+    const videos = createTileVideos(4);
+    let done = false;
+    const frame = videos.frame('a.webm', 0.5).then(() => (done = true));
+    const video = made[0];
+    video.duration = 10;
+    video.dispatchEvent(new Event('loadeddata'));
+    await flush();
+    endSeek(video);
+    // However long a loaded page takes to present it.
+    mock.timers.tick(1000);
+    await flush();
+    assert.equal(done, false, 'the seek has ended, its frame not presented');
+    video.present();
+    await frame;
+    assert.deepEqual(drawn, [5]);
+    // Asked again where it stands: drawn at once, the frame it shows.
+    await videos.frame('a.webm', 0.5);
+    assert.deepEqual(drawn, [5, 5]);
+    // Seeked elsewhere: a frame presented before the seek is not its own.
+    let next = false;
+    const later = videos.frame('a.webm', 0.8).then(() => (next = true));
+    await flush();
+    endSeek(video);
+    await flush();
+    assert.equal(next, false);
+    video.present();
+    await later;
+    assert.deepEqual(drawn, [5, 5, 8]);
+  } finally {
+    mock.timers.reset();
+    restore();
+  }
+});
+
+test('a fresh tile video at its start is seeked there, and drawn once a frame is presented', async () => {
+  const { made, drawn, restore } = fakeVideoPage({ presents: true });
+  try {
+    const videos = createTileVideos(4);
+    const frame = videos.frame('a.webm', 0);
+    const video = made[0];
+    video.duration = 10;
+    video.dispatchEvent(new Event('loadeddata'));
+    await flush();
+    assert.equal(video.seeking, true, 'seeked although it stands there');
+    endSeek(video);
+    video.present();
+    await frame;
+    assert.deepEqual(drawn, [0]);
+  } finally {
+    restore();
+  }
+});
+
+test('a tile video that presents no frame fails after the seek timeout, counted while the page is shown', async () => {
+  const { made, drawn, page, restore } = fakeVideoPage({ presents: true });
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  try {
+    const videos = createTileVideos(4);
+    let failed = null;
+    videos.frame('a.webm', 0.5).catch((error) => (failed = error));
+    made[0].duration = 10;
+    made[0].dispatchEvent(new Event('loadeddata'));
+    await flush();
+    endSeek(made[0]);
+    await flush();
+    page.visibilityState = 'hidden';
+    mock.timers.tick(VIDEO_SEEK_TIMEOUT_MS);
+    await flush();
+    assert.equal(failed, null, 'a hidden page presents nothing: not failed');
+    page.visibilityState = 'visible';
+    mock.timers.tick(VIDEO_SEEK_TIMEOUT_MS);
+    await flush();
+    assert.match(String(failed), /showed no frame/);
+    assert.deepEqual(drawn, [], 'never drawn as it stands');
+    assert.equal(made[0].src, '', 'let go');
+    await assert.rejects(videos.frame('a.webm', 0.5), /failed to load lately/);
+  } finally {
+    mock.timers.reset();
+    restore();
+  }
+});
+
+/** A decoded source over slots 0, 100, 200, with what its tiles answer. */
+function decodedSource(answers = () => ({ missing: true })) {
+  const asked = [];
+  return {
+    asked,
+    kind: 'decoded',
+    slotAt: (ms) => (ms < 0 ? null : Math.min(200, Math.round(ms / 100) * 100)),
+    prefetch: (ms) => [Math.round(ms / 100) * 100, 300, NaN, 300, 400, 500],
+    tile: async (request) => {
+      asked.push(request);
+      return answers(request);
+    },
+  };
+}
+
+test('a decoded source shows the slot its clock names and holds the next it prefetches', () => {
+  const source = decodedSource();
+  assert.equal(framesOf(source).length, 0, 'no list to step through');
+  const at = decodedShownAt(source, 140);
+  assert.deepEqual(at, { nearest: 100, shown: [{ index: 100, weight: 1 }] });
+  assert.equal(decodedShownAt(source, -5), null, 'no slot: nothing shown');
+  assert.equal(decodedShownAt(source, NaN), null);
+  assert.deepEqual(decodedHeld(source, at, 2, 140), [100, 300, 400]);
+  assert.deepEqual(decodedHeld(source, at, 0, 140), [100]);
+  assert.deepEqual(
+    decodedHeld({ slotAt: () => 0 }, at, 3, 140),
+    [100],
+    'a source with no prefetch holds the shown slot only',
+  );
+});
+
+test("a decoded slot's tiles are the source's images, asked again when deferred", async () => {
+  const image = { width: 256, height: 256 };
+  let defers = 1;
+  const source = decodedSource(({ tile }) => {
+    if (tile.level === 9) return { missing: true };
+    if (defers-- > 0) return { defer: true };
+    return { image };
+  });
+  let frames = 0;
+  let shown = true;
+  const signals = new Set();
+  const provider = decodedProvider(
+    { kind: 'xyz', url: '', maxLevel: 10, tiling: 'webmercator' },
+    100,
+    source,
+    {
+      laterFrame: async () => {
+        frames += 1;
+      },
+      signals,
+      urgency: () => (shown ? 'shown' : 'prefetch'),
+    },
+  );
+  assert.ok(provider.tilingScheme instanceof Cesium.WebMercatorTilingScheme);
+  assert.equal(provider.maximumLevel, 10);
+  assert.equal(provider.hasAlphaChannel, true);
+  assert.equal(await provider.requestImage(1, 2, 3), image);
+  assert.equal(frames, 1, 'the deferred tile waited a frame');
+  assert.deepEqual(
+    source.asked.map((r) => [r.tile, r.slot, r.urgency]),
+    [
+      [{ x: 1, y: 2, level: 3 }, 100, 'shown'],
+      [{ x: 1, y: 2, level: 3 }, 100, 'shown'],
+    ],
+  );
+  shown = false;
+  await assert.rejects(provider.requestImage(0, 0, 9), MissingTile);
+  assert.equal(source.asked.at(-1).urgency, 'prefetch');
+  assert.equal(signals.size, 0, 'no tile left waiting');
+});
+
+test('a decoded tile answered after its slot was let go is closed, not drawn', async () => {
+  let release;
+  const closed = [];
+  const image = { close: () => closed.push('image') };
+  const source = decodedSource(
+    () => new Promise((resolve) => (release = () => resolve({ image }))),
+  );
+  const signals = new Set();
+  const provider = decodedProvider({ kind: 'single-image' }, 0, source, {
+    laterFrame: async () => {},
+    signals,
+    urgency: () => 'shown',
+  });
+  assert.equal(provider.maximumLevel, 0, 'one image over the rectangle');
+  const pending = provider.requestImage(0, 0, 0);
+  await Promise.resolve();
+  assert.ok(source.asked[0].signal instanceof AbortSignal);
+  for (const controller of signals) controller.abort();
+  release();
+  await assert.rejects(pending);
+  assert.deepEqual(closed, ['image']);
 });

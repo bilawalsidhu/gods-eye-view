@@ -1,6 +1,6 @@
 import { t } from '../../i18n/index.js';
 import {
-  AID_TO_NAVIGATION_STYLE,
+  NON_VESSEL_STYLES,
   vesselTypeCss,
   vesselOverlayCohortLimit,
   VESSEL_OVERLAY_SOURCE_ID,
@@ -16,11 +16,14 @@ import {
   findCamera,
   findFrame,
   findQuery,
+  rendererOf,
 } from '../../render/rendererOf.js';
 import { poseSignature } from '../../render/camera/poseSignature.js';
-import { createVesselIconBook } from './iconBook.js';
+import { createIconBook } from '../../render/motion/iconBook.js';
+import { hasRealName, vesselIdFromEntry } from './cards.js';
 import {
   VESSEL_LIFT_M,
+  STATION_FLOOR_MAX_REFUSALS,
   DEFAULT_RENDER_ROWS,
   DEFAULT_ACTIVE_LABELS,
   VISIBILITY_UPDATE_MS,
@@ -29,30 +32,76 @@ import {
   CARD_MIN_SEP_PX,
   followsClock,
 } from './policy.js';
-import { fixesMove, vesselPositionAt } from './motion.js';
+import {
+  fixesMove,
+  greatCircleAt,
+  vesselPositionAt,
+  vesselSpanAt,
+} from './motion.js';
 import { TIMELINE_UNSEEN_MS } from '../../time/timelineFixes.js';
 import {
+  fleetModelDiameterM,
   fleetModelSet,
   loadFleetModelSet,
   vesselModelSpec,
 } from '../../data/fleetModels.js';
 import { createFleetModelLayer } from '../../data/fleetModelInstances.js';
-import { isAidToNavigation } from '../../data/vesselTypes.js';
+import { vesselPartState } from '../../data/modelPartDrivers.js';
+import {
+  nonVesselKind,
+  vesselCategory,
+  vesselKind,
+  vesselShape,
+} from '../../data/vesselTypes.js';
+import {
+  nonVesselSprite,
+  VESSEL_SPRITE_HULL_FILL,
+  vesselSprite,
+} from '../../data/vesselSprites.js';
+import {
+  registerVesselViews,
+  vesselViewQuadDiameterM,
+  vesselViewRef,
+} from '../../data/vesselViews.js';
+import {
+  cssMetersPerPixel,
+  iconDrawnPx,
+  MODEL_HANDOFF_MIN_PREWARM_PX,
+  modelHandoffRangeM,
+} from '../../data/iconTrueSize.js';
+import { cssColor } from '../../render/color.js';
+import { KNOT_MPS } from '../../data/units.js';
+import { PACE_MAX_HZ, PACE_MIN_HZ, PACE_STEP_PX } from '../../renderPace.js';
 
 /** A moving vessel's next frame is asked for once it would move this far on
  * screen (pixels), so it glides when it moves visibly and the scene idles
  * when it does not. */
-const VESSEL_STEP_PX = 0.5;
-/** A frame is asked for at least this often while any drawn vessel moves. */
-const PLACEMENT_FRAME_MS = 1000;
+const VESSEL_STEP_PX = PACE_STEP_PX;
+/** A frame is asked for at least this often while any drawn vessel moves:
+ * the floor every moving layer keeps (renderPace.js). */
+const PLACEMENT_FRAME_MS = 1000 / PACE_MIN_HZ;
+/** And at most this often: the most a moving layer draws (renderPace.js). */
+const PLACEMENT_MIN_WAIT_MS = 1000 / PACE_MAX_HZ;
+/** While vessels' emphasis changes for a focus, they are drawn this often. */
+const VESSEL_FOCUS_FPS = 20;
 /** How often each vessel not drawn moves on as the world clock plays (wall
  * ms), so one that comes into view is judged where it is. */
 const HIDDEN_FOLLOW_MS = 250;
 
-/** The ship artwork's own raster size (px). */
+/** A vessel or aid sprite's drawn size before its scale (CSS px). */
 const SHIP_ICON_PX = 32;
+/** Gentle distance-based scale curve so zoomed-out vessels stay balanced against airliners. */
+const VESSEL_SCALE_BY_DISTANCE = Object.freeze({
+  near: 1000,
+  nearValue: 1.0,
+  far: 8_000_000,
+  farValue: 0.55,
+});
 
 let instances = 0;
+
+/** Tint by CSS colour: a handful of type colours. */
+const tints = new Map();
 
 /** How often the vessels near enough for a model are gathered again (wall ms). */
 const MODEL_CANDIDATES_MS = 500;
@@ -68,11 +117,63 @@ const CAMERA_STEP_FLOOR_M = 100;
 /** Scratch for where a moved vessel was drawn. */
 const _movedFrom = vec();
 
+/** The longest piece (metres) of the track between two fixes an icon is
+ * drawn along as one straight line on the renderer's clock: at 10 km the
+ * line runs under 2 m inside the great circle the layer reads it on. */
+const SEGMENT_PIECE_M = 10000;
+
+/** What is not a vessel and is drawn standing still and upright. */
+const FIXED_MARKS = new Set(['aid', 'station', 'platform', 'beacon']);
+
+/** Each record's kind and category, with the fields they were read from. */
+const recordClasses = new WeakMap();
+
+/**
+ * What a record is (`nonVesselKind`) and its category (`vesselCategory`),
+ * worked out again only when a field they read changes: the layer asks
+ * several times per record on every poll and visibility pass.
+ * @param {Object} record - Vessel record.
+ * @returns {{kind: ?string, category: string}}
+ */
+function recordClass(record) {
+  let entry = recordClasses.get(record);
+  if (
+    !entry ||
+    entry.type !== record.type ||
+    entry.typeBroad !== record.typeBroad ||
+    entry.mmsi !== record.mmsi ||
+    entry.destination !== record.destination ||
+    entry.virtual !== record.virtual
+  ) {
+    entry = {
+      type: record.type,
+      typeBroad: record.typeBroad,
+      mmsi: record.mmsi,
+      destination: record.destination,
+      virtual: record.virtual,
+      kind: nonVesselKind(record),
+      category: vesselCategory(record),
+    };
+    recordClasses.set(record, entry);
+  }
+  return entry;
+}
+
+/**
+ * Whether a record is drawn as a mark that stands still and upright: an
+ * aid to navigation, a station, a platform or a distress beacon. A
+ * search-and-rescue aircraft turns with its course, as a vessel does.
+ * @param {Object} record - Vessel record.
+ * @returns {boolean}
+ */
+export function isFixedMark(record) {
+  return FIXED_MARKS.has(recordClass(record).kind);
+}
+
 export function createRendering({
   vesselState,
   services,
   parts: components,
-  layer,
   options,
 }) {
   const { state } = vesselState;
@@ -83,9 +184,28 @@ export function createRendering({
     return visualRecords.get(record) || record;
   }
 
-  /** Where a record's icon is drawn: its row holds at the visual position. */
+  /** Where a record's icon is drawn: its row holds at the visual position
+   * (brought up to the time drawn while the renderer moves the icons); null
+   * for a station whose ground is not known, which is not drawn. */
   function iconPosition(record) {
-    return getVisual(record).position;
+    readVesselNow(record);
+    const visual = getVisual(record);
+    return visual.groundUnknown === true ? null : visual.position;
+  }
+
+  /**
+   * Where a record's icon is drawn now, for a reader of many vessels at
+   * once: while the renderer moves the icons, its segment at the world time
+   * (a new position each call); else the visual position, as iconPosition.
+   */
+  function drawnPositionNow(record) {
+    const visual = getVisual(record);
+    if (visual.groundUnknown === true) return null;
+    if (!segmentsOn() || !visual.position) return visual.position;
+    return (
+      state.icons?.position(visual.iconId, vesselState.worldNow()) ??
+      visual.position
+    );
   }
 
   function prepareRecordVisual(record) {
@@ -101,9 +221,10 @@ export function createRendering({
       visualRecords.set(record, visual);
     }
     const { lat, lon } = drawnAt(record);
-    visual.position = anchorAt(lat, lon);
+    visual.position = anchorAt(lat, lon, VESSEL_LIFT_M, record);
     // A ship model's origin is its waterline: the sea surface, unlifted.
-    visual.waterline = anchorAt(lat, lon, 0);
+    visual.waterline = anchorAt(lat, lon, 0, record);
+    noteGround(record, visual, lat, lon);
     visual.drawnLat = lat;
     visual.drawnLon = lon;
     // The world time it is drawn at, while it follows the clock.
@@ -128,22 +249,180 @@ export function createRendering({
     return { lat, lon };
   }
 
+  /** The drawn ground under the layer (`groundFloor`), or null without it. */
+  const groundFloor = services.groundFloor ?? null;
+
+  /**
+   * Whether a record is drawn over the ground rather than on the sea: a
+   * coast or base station stands on the land it is built on, and a
+   * search-and-rescue aircraft flies over it.
+   */
+  function overGround(record) {
+    const { kind } = recordClass(record);
+    return kind === 'station' || kind === 'aircraft';
+  }
+
+  /** Whether a record is a coast or base station, which stands on the ground. */
+  function onGround(record) {
+    return recordClass(record).kind === 'station';
+  }
+
+  /**
+   * Note the ground a record was placed on (`groundM`, the drawn ground's
+   * height then, or null) when it is drawn over the ground: the visibility
+   * pass places it again when that changes (its cell arrives, or a reading
+   * of the drawn 3D tiles replaces the bare-earth one). A station whose
+   * ground is not known yet (`groundUnknown`) is not drawn at all.
+   */
+  function noteGround(record, visual, lat, lon) {
+    visual.groundWatched = Boolean(groundFloor) && overGround(record);
+    visual.groundM = visual.groundWatched
+      ? groundFloor.cachedGroundFloor(lat, lon)
+      : null;
+    visual.groundUnknown =
+      visual.groundWatched &&
+      onGround(record) &&
+      !Number.isFinite(visual.groundM);
+  }
+
+  /**
+   * The ellipsoidal height an icon at `lat`/`lon` is drawn at: `liftM`
+   * above the sea surface (the geoid, once its grid has loaded). A station
+   * stands `liftM` above the drawn ground (`groundFloor`), below the sea
+   * surface too where the ground is; while that is not known its cell is
+   * asked for and the station is not drawn (`noteGround`). A
+   * search-and-rescue aircraft that reports its altitude is drawn at that
+   * altitude above the sea surface, never under the drawn ground.
+   * @param {number} lat
+   * @param {number} lon
+   * @param {number} liftM
+   * @param {Object|null} record
+   * @returns {number}
+   */
+  function anchorHeightM(lat, lon, liftM, record) {
+    const geoidN = components.tracking.currentGeoidN(lat, lon);
+    const seaM = components.queries.vesselDatumHeightM(geoidN, liftM);
+    const kind = record ? recordClass(record).kind : null;
+    if (kind !== 'station' && kind !== 'aircraft') return seaM;
+    const aircraft = kind === 'aircraft';
+    const airM =
+      aircraft && Number.isFinite(record.altitudeM)
+        ? components.queries.vesselDatumHeightM(
+            geoidN,
+            Math.max(record.altitudeM, liftM),
+          )
+        : seaM;
+    if (!groundFloor) return airM;
+    const groundM = groundFloor.cachedGroundFloor(lat, lon);
+    if (!Number.isFinite(groundM)) {
+      groundFloor.warmGroundFloor([{ lat, lon }]);
+      return airM;
+    }
+    return aircraft
+      ? groundFloor.floorAltitudeM(airM, groundM, liftM)
+      : groundM + liftM;
+  }
+
+  /**
+   * Where a trail vertex of `record` at its own fix stands, `liftM` above
+   * what it is drawn over (`anchorHeightM`); null for a vertex whose height
+   * is not known: a station whose ground has not arrived, or a
+   * search-and-rescue aircraft that reports no altitude, which is never
+   * drawn as a path along the sea.
+   * @param {Object} record
+   * @param {number} liftM
+   * @returns {{x: number, y: number, z: number}|null}
+   */
+  function trailVertexAt(record, liftM) {
+    if (!Number.isFinite(record?.lat) || !Number.isFinite(record?.lon))
+      return null;
+    const { kind } = recordClass(record);
+    if (kind === 'aircraft' && !Number.isFinite(record.altitudeM)) return null;
+    if (
+      kind === 'station' &&
+      groundFloor &&
+      !Number.isFinite(groundFloor.cachedGroundFloor(record.lat, record.lon))
+    )
+      return null;
+    return anchorAt(record.lat, record.lon, liftM, record);
+  }
+
+  /** @type {Map<string, number>} Station cell → probes the mesh gate refused. */
+  const stationFloorRefusals = new Map();
+  /** Bumped when the layer is disabled or destroyed: a refusal the sampler
+   *  reports frames after a call made before then is not counted. */
+  let stationGroundGeneration = 0;
+  const stationCellKey = (lat, lon) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
+
+  /**
+   * Offer the drawn 3D tiles' sampler (`meshFloor`) the cells of the stations
+   * that have no reading of them yet, once a poll, so a station stands on the
+   * tiles rather than on the bare earth under them. Its own icons are seen
+   * through. A cell whose reading the gate has refused
+   * STATION_FLOOR_MAX_REFUSALS times is not offered again: its stations
+   * keep the bare earth. The sampler reports a refusal as its probe is
+   * taken, which can be frames after this call.
+   */
+  function sampleStationGround() {
+    const sample = services.meshFloor?.sampleMeshFloorCells;
+    if (!sample || !groundFloor?.meshFloorPreferred?.() || !state.viewer)
+      return;
+    const points = [];
+    for (const record of state.records.all) {
+      if (!onGround(record) || !categoryShown(record)) continue;
+      const visual = getVisual(record);
+      const lat = visual.drawnLat ?? record.lat;
+      const lon = visual.drawnLon ?? record.lon;
+      if (groundFloor.cachedMeshFloor(lat, lon) != null) continue;
+      if (
+        (stationFloorRefusals.get(stationCellKey(lat, lon)) ?? 0) >=
+        STATION_FLOOR_MAX_REFUSALS
+      )
+        continue;
+      points.push({ lat, lon });
+    }
+    if (!points.length) return;
+    let pose = null;
+    try {
+      pose = findCamera(state.viewer)?.pose?.() ?? null;
+    } catch {
+      return;
+    }
+    const generation = stationGroundGeneration;
+    sample(state.viewer, points, {
+      sets: [iconSet?.id].filter(Boolean),
+      viewerLat: pose?.lat,
+      viewerLon: pose?.lon,
+      onRefused: ({ lat, lon }) => {
+        if (generation !== stationGroundGeneration) return;
+        const key = stationCellKey(lat, lon);
+        stationFloorRefusals.set(key, (stationFloorRefusals.get(key) ?? 0) + 1);
+      },
+    });
+  }
+
+  /** Forget the station cells' refusals (the layer is disabled or
+   *  destroyed); a refusal reported after this for an earlier call is not
+   *  counted. */
+  function forgetStationGround() {
+    stationGroundGeneration += 1;
+    stationFloorRefusals.clear();
+  }
+
   /**
    * Where an icon at `lat`/`lon` is anchored: VESSEL_LIFT_M above the sea
-   * surface (the geoid, once its grid has loaded).
+   * surface (the geoid, once its grid has loaded), or for `record` above
+   * what it stands or flies over (`anchorHeightM`).
    * @param {number} lat
    * @param {number} lon
    * @param {number} [liftM] Height above the sea surface (the icon's lift by
    *   default; 0 for a ship model's waterline).
+   * @param {Object|null} [record] The record drawn there.
    * @returns {{x: number, y: number, z: number}} ECEF metres: icon items,
    *   focus and the layer's queries take it as it is.
    */
-  function anchorAt(lat, lon, liftM = VESSEL_LIFT_M) {
-    const heightM = components.queries.vesselDatumHeightM(
-      components.tracking.currentGeoidN(lat, lon),
-      liftM,
-    );
-    return fromDegrees(lon, lat, heightM);
+  function anchorAt(lat, lon, liftM = VESSEL_LIFT_M, record = null) {
+    return fromDegrees(lon, lat, anchorHeightM(lat, lon, liftM, record));
   }
 
   /**
@@ -154,7 +433,7 @@ export function createRendering({
    */
   function anchorPosition(record, liftM = VESSEL_LIFT_M) {
     const { lat, lon } = drawnAt(record);
-    return anchorAt(lat, lon, liftM);
+    return anchorAt(lat, lon, liftM, record);
   }
 
   /**
@@ -164,15 +443,17 @@ export function createRendering({
    * second. Its icon is drawn there again.
    */
   function moveRecordVisual(record, visual, lat, lon) {
-    const heightM = components.queries.vesselDatumHeightM(
-      components.tracking.currentGeoidN(lat, lon),
-      VESSEL_LIFT_M,
-    );
+    const heightM = anchorHeightM(lat, lon, VESSEL_LIFT_M, record);
     fromDegreesInto(lon, lat, heightM, visual.position);
+    // A ship's waterline is its icon's lift below it; what is drawn over the
+    // ground has no ship model to stand there.
     fromDegreesInto(lon, lat, heightM - VESSEL_LIFT_M, visual.waterline);
+    noteGround(record, visual, lat, lon);
     visual.drawnLat = lat;
     visual.drawnLon = lon;
-    syncRecordIcon(record);
+    // Moving on the renderer's clock, its icon is where it is already.
+    if (segmentsOn()) visual.cullPosition = liftedForHorizon(visual.position);
+    else syncRecordIcon(record);
   }
 
   // Reused projection buffers for the card pass, grown to the candidates.
@@ -192,6 +473,7 @@ export function createRendering({
     advanceSpriteFocus,
     focusAlphaNeedsWrite,
     spriteFocusAtRest,
+    nearFarScalarValueAtDistance,
   } = services.focus;
   const {
     holdContinuousRender,
@@ -226,25 +508,145 @@ export function createRendering({
   function ensureCollections(viewer) {
     ensureModels(viewer);
     if (!viewer || state.icons) return;
+    const capabilities = rendererOf(viewer)?.capabilities ?? null;
+    iconMotion = capabilities?.has('motionSegments') === true;
+    iconTrueSize = capabilities?.has('iconTrueSize') === true;
+    segmentsWere = segmentsOn();
+    // On a renderer that draws view sheets a vessel is the view of its
+    // hull from where the eye is, not the flat hull.
+    iconViews = registerVesselViews(
+      drawOf(viewer),
+      capabilities,
+      services.fleet?.resolveAsset,
+    );
     const set = drawOf(viewer).icons({
       id: `ais-vessels:${++instances}`,
       // Translucent, as its billboards were: overlapping chevrons keep
       // their outlines rather than the first one's fill.
       blend: 'translucent',
       horizonCull: true,
+      // Toward the horizon a vessel shrinks and fades, as an aircraft does
+      // (the renderer's defaults, which are the aircraft sets').
+      recede: {},
       drawOrder: spriteDrawOrder?.('ais') ?? 0,
+      ...(iconMotion ? { motionClock: motionClock(segmentsWere) } : null),
     });
     // Columns of no rows put the set's host in the scene now, rather than
     // with its first vessel.
     set.setColumns?.({ ids: [] });
-    state.icons = createVesselIconBook(set);
+    iconSet = set;
+    state.icons = createIconBook(set, { capabilities });
     state.icons.show = state.feed.enabled;
+  }
+
+  // The icon draw set, and whether its renderer moves icons along motion
+  // segments on its own clock or supports GPU smooth-max true-size handoffs.
+  let iconSet = null;
+  let iconMotion = false;
+  // Whether a vessel's icon is drawn from the vessel view sheet.
+  let iconViews = false;
+  let iconTrueSize = false;
+  // Whether the icons last moved on the renderer's clock.
+  let segmentsWere = false;
+  // The record drawn under each icon id, for replanning an id.
+  const iconRecords = new Map();
+  // From when (world ms) each planned icon's motion holds: one planned
+  // after the time drawn is planned again when the time moves back.
+  const planFrom = new Map();
+  // The world time the icons were last checked against.
+  let replannedAtMs = -Infinity;
+
+  /**
+   * Whether vessel icons move on the renderer's clock: following the world
+   * clock, each is drawn along its track between two fixes as a segment the
+   * renderer moves every frame on the scene's time, and the layer writes an
+   * icon only when its segment runs out, rather than moving every drawn
+   * icon each frame. Live, a host placement moves them as before.
+   */
+  function segmentsOn() {
+    return iconMotion && followsClock(vesselState);
+  }
+
+  /** The set's motion clock: the scene's time while following the clock. */
+  const motionClock = (scene) =>
+    scene ? { kind: 'scene' } : { kind: 'live', delayMs: 0 };
+
+  /**
+   * The segment a vessel's icon moves along at world time `atMs`: the piece
+   * of its track between two fixes the time is in (at most SEGMENT_PIECE_M
+   * long), or where it holds; with when it runs out and from when it holds.
+   * Null for a vessel the clock does not move: it holds where it is drawn.
+   */
+  function planMotion(record, atMs) {
+    if (!record.motion && !fixesMove(record.fixes)) return null;
+    const span = vesselSpanAt(record, atMs);
+    if (!span) return null;
+    if (span.kind === 'hold') {
+      // Before its first fix it is drawn from TIMELINE_UNSEEN_MS ahead of
+      // it (seenYet): drawn again when the time crosses that.
+      let { fromMs, untilMs } = span;
+      const shownFromMs = record.fixes?.[0]?.atMs - TIMELINE_UNSEEN_MS;
+      if (fromMs === -Infinity && shownFromMs < untilMs) {
+        if (atMs < shownFromMs) untilMs = shownFromMs;
+        else fromMs = shownFromMs;
+      }
+      return {
+        motion: null,
+        pos: anchorAt(span.lat, span.lon, VESSEL_LIFT_M, record),
+        expiresAt: untilMs,
+        validFrom: fromMs,
+      };
+    }
+    const n = Math.max(1, Math.ceil(span.metres / SEGMENT_PIECE_M));
+    const spanMs = span.t1 - span.t0;
+    const pieceEnd = (i) => (i === n ? span.t1 : span.t0 + (spanMs * i) / n);
+    let k = Math.min(
+      n - 1,
+      Math.max(0, Math.floor(((atMs - span.t0) / spanMs) * n)),
+    );
+    // A time on a piece's end belongs to the next piece, whatever rounding
+    // says, so a segment is never drawn already run out.
+    while (k < n - 1 && pieceEnd(k + 1) <= atMs) k += 1;
+    while (k > 0 && pieceEnd(k) > atMs) k -= 1;
+    const t0 = pieceEnd(k);
+    const t1 = pieceEnd(k + 1);
+    const at = (i) =>
+      i === 0
+        ? { lat: span.lat0, lon: span.lon0 }
+        : i === n
+          ? { lat: span.lat1, lon: span.lon1 }
+          : greatCircleAt(span.lat0, span.lon0, span.lat1, span.lon1, i / n);
+    const a = at(k);
+    const b = at(k + 1);
+    const to = anchorAt(b.lat, b.lon, VESSEL_LIFT_M, record);
+    const courseDeg = vesselCourseDeg(record);
+    return {
+      motion: {
+        kind: 'lerp',
+        from: anchorAt(a.lat, a.lon, VESSEL_LIFT_M, record),
+        to,
+        t0,
+        t1,
+        course0Deg: courseDeg,
+        courseSlopeDeg: 0,
+      },
+      pos: to,
+      expiresAt: t1,
+      validFrom: t0,
+    };
   }
 
   /** Let the icon draw set go (the layer is destroyed). */
   function disposeCollections() {
     state.icons?.dispose();
     state.icons = null;
+    iconSet = null;
+    iconViews = false;
+    iconMotion = false;
+    iconTrueSize = false;
+    iconRecords.clear();
+    planFrom.clear();
+    replannedAtMs = -Infinity;
   }
 
   /** Whether the Cockpit's bridge camera rides this record's ship. */
@@ -270,26 +672,144 @@ export function createRendering({
     }
   }
 
+  /**
+   * Whether a record is shown by the row's toggles (`vesselState.categories`):
+   * its category is shown, or it is the selected (and so the followed)
+   * vessel or the one the bridge camera rides, which stay drawn and selected
+   * when their category is hidden. A station whose ground is not known yet
+   * is not shown either (`noteGround`). A hidden one draws no icon, model or
+   * card and is not picked.
+   */
+  function categoryShown(record) {
+    // A station whose ground is not known yet is drawn nowhere.
+    if (getVisual(record).groundUnknown === true) return false;
+    if (vesselState.categories[recordClass(record).category] !== false)
+      return true;
+    const id = record?.id;
+    return (
+      Boolean(id) &&
+      (id === state.selectedRecord?.id || id === state.cockpitSubjectId)
+    );
+  }
+
+  /** A record's category (`vesselCategory`), as the row's toggles read it. */
+  function categoryOf(record) {
+    return recordClass(record).category;
+  }
+
+  /**
+   * Take the category tally of a visibility pass; the row is painted again
+   * when it changed.
+   * @param {Map<string, number>} counts
+   */
+  function setCategoryCounts(counts) {
+    const previous = vesselState.categoryCounts;
+    vesselState.categoryCounts = counts;
+    if (
+      previous.size !== counts.size ||
+      [...counts].some(([category, count]) => previous.get(category) !== count)
+    )
+      vesselState._panel?.invalidate();
+  }
+
+  /** Draw every record again after the category toggles changed. */
+  function applyCategoryVisibility() {
+    if (state.icons)
+      for (const record of state.records.all) syncRecordIcon(record);
+    // Models are gathered again at once, without the hidden ones.
+    modelCandidatesAtMs = -Infinity;
+    updateVisibility(true);
+  }
+
+  /** A fixed mark's model across (m), as drawn: its bounding diameter, for a
+   *  buoy taller than it is wide; 0 where icons do not take a true size. */
+  function fixedMarkSizeM(spec) {
+    return iconTrueSize ? fleetModelDiameterM(spec) : 0;
+  }
+
+  /** World quad diameter (m) matching a vessel hull sprite 1:1 to its 3D length
+   *  (the view sheet's subject when it draws a view, else the flat hull),
+   *  3D models on or off, as an aircraft's. A fixed mark (aid, station,
+   *  platform, beacon) has no hull and keeps its symbol. */
+  function vesselTrueSizeM(record, spec = null) {
+    if (!iconTrueSize || isFixedMark(record) || record.virtual === true)
+      return 0;
+    const visual = getVisual(record);
+    const specKey = `${record.type}|${record.mmsi}|${record.length}|${record.beam}|${record.name}`;
+    let resolved = spec ?? modelItems.get(record.id)?.spec ?? null;
+    if (!resolved) {
+      if (visual.cachedSpecKey === specKey) {
+        resolved = visual.cachedSpec;
+      } else {
+        const set = fleetModelSet();
+        resolved = set ? vesselModelSpec(set, record) : null;
+        if (set) {
+          visual.cachedSpecKey = specKey;
+          visual.cachedSpec = resolved;
+        }
+      }
+    }
+    const lengthM =
+      resolved?.length > 0
+        ? resolved.length
+        : Number(record.length) > 0
+          ? Number(record.length)
+          : 0;
+    if (!(lengthM > 0)) return 0;
+    if (iconViews) {
+      const viewM = vesselViewQuadDiameterM(
+        vesselShape(record.type),
+        vesselKind(record.type),
+        lengthM,
+      );
+      if (viewM > 0) return viewM;
+    }
+    return lengthM / VESSEL_SPRITE_HULL_FILL;
+  }
+
   /** The icon item a record draws, as it now is. */
   function iconItem(record, visual) {
-    const selected = record === state.selectedRecord;
+    const fixed = isFixedMark(record);
     const courseDeg = vesselCourseDeg(record);
     // Following the clock, not there yet at the time drawn.
     visual.seen = seenYet(record);
+    const plan = segmentsOn()
+      ? planMotion(record, vesselState.worldNow())
+      : null;
+    visual.plan = plan;
+    const trueSizeM = vesselTrueSizeM(record);
+    const dissolve = visual.dissolve;
     return {
       id: visual.iconId,
-      // Hidden while the bridge camera rides it, its model draws it, or it
-      // is not there yet.
-      show: !isCockpitSubject(record) && !visual.modelOwnsVisual && visual.seen,
-      pos: visual.position,
-      image: shipIcon(record, selected),
+      // Hidden while the bridge camera rides it, its model owns the visual
+      // (past any active 180 ms dissolve), it is not there yet or its
+      // category is hidden.
+      show:
+        !isCockpitSubject(record) &&
+        (!visual.modelOwnsVisual || Boolean(dissolve)) &&
+        visual.seen &&
+        categoryShown(record),
+      pos: plan?.pos ?? visual.position,
+      image: shipIcon(record),
       size: [SHIP_ICON_PX, SHIP_ICON_PX],
-      // Selection changes the colour only, never the size.
+      // A view lies flat on the water: it is picked by its upright square,
+      // as an aircraft's view is.
+      ...(iconViews && !recordClass(record).kind
+        ? { pickProxy: { size: [SHIP_ICON_PX, SHIP_ICON_PX] } }
+        : {}),
+      // Tinted by type; selection changes neither the colour nor the size.
+      color: shipTint(record),
       scale: shipScale(record),
-      rotationMode: 'course',
-      // Held on course; `course` for renderers without motion segments.
+      scaleByDistance: VESSEL_SCALE_BY_DISTANCE,
+      // A fixed mark stands upright on screen; a vessel turns with course.
+      rotationMode: fixed ? 'screen' : 'course',
+      rotation: 0,
+      // Held on course, or along its track on the renderer's clock;
+      // `course` for renderers without motion segments.
       course: courseDeg,
-      motion: { kind: 'hold', courseDeg },
+      motion: plan?.motion ?? { kind: 'hold', courseDeg },
+      ...(trueSizeM > 0 ? { trueSizeM, alignGroundPlane: true } : {}),
+      ...(dissolve ? { dissolve } : {}),
       focus: state.icons?.focus(visual.iconId) ?? 1,
       disableDepthTest: Infinity,
       meta: visual.meta,
@@ -308,7 +828,8 @@ export function createRendering({
     const visual = getVisual(record);
     // The pick meta, and the key of the vessel's focus emphasis.
     visual.meta = { layer: 'ais-live-vessels', id: visual.iconId };
-    state.icons.put({ ...iconItem(record, visual), focus: 1 });
+    iconRecords.set(visual.iconId, record);
+    putIcon(visual, { ...iconItem(record, visual), focus: 1 });
     if (visual.position)
       visual.cullPosition = liftedForHorizon(visual.position);
     visual.visible = isVisible(visual.cullPosition, occluder, record);
@@ -325,8 +846,27 @@ export function createRendering({
   function syncRecordIcon(record) {
     const visual = getVisual(record);
     if (!state.icons?.has(visual.iconId) || !visual.position) return;
-    state.icons.put(iconItem(record, visual));
+    putIcon(visual, iconItem(record, visual));
     visual.cullPosition = liftedForHorizon(visual.position);
+  }
+
+  /** Draw a vessel's icon item, with when its segment runs out while the
+   * icons move on the renderer's clock. */
+  function putIcon(visual, item) {
+    if (!segmentsOn()) {
+      planFrom.delete(item.id);
+      // In a placement pass, written with the pass's others at its end:
+      // one write to the set, not one a vessel.
+      if (placedIcons && state.icons.expiresAt(item.id) === undefined) {
+        placedIcons.push(item);
+        return;
+      }
+      state.icons.put(item, { expiresAt: null });
+      return;
+    }
+    const plan = visual.plan;
+    planFrom.set(item.id, plan?.validFrom ?? -Infinity);
+    state.icons.put(item, { expiresAt: plan?.expiresAt ?? Infinity });
   }
 
   /**
@@ -341,65 +881,65 @@ export function createRendering({
     if (!icons?.has(visual.iconId)) return;
     forgetSpriteFocus(icons.item(visual.iconId).meta);
     icons.remove(visual.iconId);
+    iconRecords.delete(visual.iconId);
+    planFrom.delete(visual.iconId);
   }
 
   function shipScale(record) {
     const speed = Number(record.speed || 0);
-    if (speed >= 18) return 0.78;
-    if (speed >= 8) return 0.68;
-    return 0.6;
+    const t = Math.max(0, Math.min(1, (speed - 6) / (20 - 6)));
+    return 0.6 + (0.78 - 0.6) * t;
   }
 
   /**
    * Best available real-world direction of travel for a vessel, degrees
    * clockwise from north (true heading preferred, course-over-ground fallback).
-   * The renderer turns this into its screen rotation each frame. An aid to
-   * navigation is fixed, so it has none.
+   * The renderer turns this into its screen rotation each frame. A fixed
+   * mark (`isFixedMark`) has none.
    * @param {Object} record - Vessel record.
    * @returns {number} Course in degrees (0 when unknown).
    */
 
   function vesselCourseDeg(record) {
-    if (isAidToNavigation(record)) return 0;
+    if (isFixedMark(record)) return 0;
     const direction = record.heading ?? record.course;
     return Number.isFinite(direction) ? direction : 0;
   }
 
   /**
-   * Build (and cache) a chevron/delta-wing SVG data URL tinted for the vessel.
-   * The shape points north (up) so the row's course maps directly to heading.
-   * An aid to navigation, which has no heading, is a ringed disc instead.
-   * One icon is generated per color+variant and shares one atlas slot.
-   * @param {Object} record - Vessel record (drives per-type tint).
-   * @param {boolean} selected - True for the white/brighter selected variant.
-   * @returns {string} SVG data URL.
+   * The sprite a vessel is drawn as: on a renderer that draws view sheets,
+   * the view of its kind's hull (`vesselKind`) from where the eye is
+   * (`vesselViews.js`), with the flat hull to fall back on; else the flat
+   * white hull, bow up so the row's course turns it to its heading. A record
+   * that is not a vessel draws its own mark (`nonVesselSprite`) either way.
+   * The layer tints it (`shipTint`).
+   * @param {Object} record - Vessel record.
+   * @returns {string|{views: string, first: number, fallback: string}} SVG
+   *   data URL, or a view of the vessel sheet.
    */
 
-  function shipIcon(record, selected) {
-    const aid = isAidToNavigation(record);
-    const cssColor = selected
-      ? '#ffffff'
-      : aid
-        ? AID_TO_NAVIGATION_STYLE.css
-        : vesselTypeCss(record.type);
-    const key = `${cssColor}:${selected ? 'selected' : 'normal'}:${aid ? 'aid' : 'ship'}`;
-    if (vesselState.shipIconCache.has(key))
-      return vesselState.shipIconCache.get(key);
+  function shipIcon(record) {
+    const mark = recordClass(record).kind;
+    if (mark) return nonVesselSprite(mark);
+    const kind = vesselKind(record.type);
+    return iconViews
+      ? vesselViewRef(vesselShape(record.type), kind)
+      : vesselSprite(kind);
+  }
 
-    const stroke = selected ? 'rgba(6,26,32,0.95)' : 'rgba(4,18,24,0.9)';
-    const strokeWidth = selected ? 1.1 : 0.7;
-    const shape = aid
-      ? `<circle r="8" fill="${cssColor}" stroke="${stroke}" stroke-width="${strokeWidth * 2}"/>
-      <circle r="3" fill="${stroke}"/>`
-      : `<path d="M0,-14 L11,10 L4,7 L0,14 L-4,7 L-11,10 Z" fill="${cssColor}" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linejoin="round"/>`;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-    <g transform="translate(16,16)">
-      ${shape}
-    </g>
-  </svg>`;
-    const icon = 'data:image/svg+xml;base64,' + btoa(svg);
-    vesselState.shipIconCache.set(key, icon);
-    return icon;
+  /**
+   * A vessel's tint, `[r, g, b, a]`: its type's colour (vesselLabels.js,
+   * shared with its card), or the colour of what it is when it is not a
+   * vessel (`NON_VESSEL_STYLES`).
+   * @param {Object} record - Vessel record.
+   */
+
+  function shipTint(record) {
+    const mark = recordClass(record).kind;
+    const css = mark ? NON_VESSEL_STYLES[mark].css : vesselTypeCss(record.type);
+    let tint = tints.get(css);
+    if (!tint) tints.set(css, (tint = Object.freeze(cssColor(css))));
+    return tint;
   }
 
   // Under the DISPLAY rail's 3D toggle, vessels near the camera are drawn as
@@ -412,12 +952,26 @@ export function createRendering({
   let spareItems = new Map();
   let modelCandidatesAtMs = -Infinity;
 
+  /**
+   * Once the fleet set has loaded, draw each vessel's icon again: one with no
+   * reported length takes its true size from its model's typical length,
+   * which it lacked until then (3D models on or off). One pass.
+   */
+  function resizeForFleet() {
+    if (!iconTrueSize || !state.icons) return;
+    for (const record of state.records.all) syncRecordIcon(record);
+    governorRequestRender('ais-vessels-fleet');
+  }
+
   function ensureModels(viewer) {
     const fleet = services.fleet;
     if (!viewer || fleetModels || !fleet?.policy) return;
-    loadFleetModelSet({ resolveAsset: fleet.resolveAsset }).catch(() => {
-      /* models stay off; vessels keep their icons */
-    });
+    loadFleetModelSet({ resolveAsset: fleet.resolveAsset }).then(
+      resizeForFleet,
+      () => {
+        /* models stay off; vessels keep their icons */
+      },
+    );
     fleetModels = createFleetModelLayer({
       viewer,
       display: fleet.display,
@@ -425,16 +979,28 @@ export function createRendering({
       resolveAsset: fleet.resolveAsset,
       // A hull below the waterline would show through a plain globe.
       waterline: true,
+      // The models float on a moving sea surface when one is drawn.
+      seaSurface: fleet.seaSurface ?? null,
+      // Its radar sweeps while it is under way (speed in knots).
+      partState: (item, table) =>
+        vesselPartState(table, {
+          speedMps: Number.isFinite(item.record?.speed)
+            ? item.record.speed * KNOT_MPS
+            : null,
+        }),
     });
   }
 
   /**
    * The model item for `record`, its spec rebuilt only when its type or size
-   * changes; null for a virtual aid to navigation, which keeps its disc: no
-   * buoy stands there (vesselModelSpec).
+   * changes. Null for a virtual aid to navigation, which keeps its disc: no
+   * buoy stands there; for a station or aircraft, which keeps its mark: no
+   * ship model is one (vesselModelSpec); and for a hidden category.
    */
   function modelItem(record, set) {
-    if (record.virtual === true) return null;
+    if (record.virtual === true || !categoryShown(record)) return null;
+    const mark = recordClass(record).kind;
+    if (mark === 'station' || mark === 'aircraft') return null;
     let item = modelItems.get(record.id);
     if (!item || item.record !== record)
       item = {
@@ -443,34 +1009,57 @@ export function createRendering({
         tint: null,
         modelOwnsVisual: false,
       };
-    const specKey = `${record.type}|${record.mmsi}|${record.length}|${record.beam}|${record.name}`;
+    const specKey = `${record.type}|${record.typeBroad}|${record.mmsi}|${record.destination}|${record.length}|${record.beam}|${record.name}`;
     if (item.specKey !== specKey) {
       item.specKey = specKey;
       item.spec = vesselModelSpec(set, record);
     }
     item.position = getVisual(record).waterline;
-    // An aid to navigation is a fixed mark: it does not turn to a heading.
+    // A fixed mark (an aid, platform or beacon) does not turn to a heading.
     item.headingDeg = item.spec?.fixed ? 0 : vesselCourseDeg(record);
+    // A fixed mark's icon keeps its symbol's size, but its model still hands
+    // over by its drawn size, as every other vehicle's does: a buoy's own few
+    // metres, not the fixed range, which drew it a pixel or two wide.
+    item.trueSizeM = item.spec?.fixed
+      ? fixedMarkSizeM(item.spec)
+      : vesselTrueSizeM(record, item.spec);
+    item.symPx = SHIP_ICON_PX * shipScale(record);
+    item.symScaleCurve = VESSEL_SCALE_BY_DISTANCE;
     item.show = record.id !== state.cockpitSubjectId && seenYet(record);
     return item;
   }
 
-  /** Gather the vessels within the models' keep radius of the camera into `into`. */
+  /** Gather the vessels within the models' keep radius (or angular range for
+   *  large ships when `iconTrueSize` is enabled) of the camera into `into`. */
   function gatherModelItems(set, into) {
-    const eye = state.viewer
-      ? findCamera(state.viewer)?.pose()?.position
-      : null;
+    const pose = state.viewer ? findCamera(state.viewer)?.pose?.() : null;
+    const eye = pose?.position;
     if (!eye) return;
-    const policy = services.fleet.policy;
-    const keepM =
-      services.fleet.display?.()?.models3dMode === 'all'
-        ? policy.keepAllM
-        : policy.keepM;
-    const limitSq = keepM * keepM * 1.44;
+    const keepM = services.fleet.policy.keepM;
+    const viewportHeight =
+      iconTrueSize && state.viewer
+        ? Number(canvasOf(state.viewer)?.clientHeight) || 0
+        : 0;
+    // Cover the largest ships (~450 m hull / 0.875 fill ≈ 520 m quad) down to
+    // prewarmPx across any viewport/FOV while still culling >99% of global AIS.
+    const angularGatherM = iconTrueSize
+      ? modelHandoffRangeM(
+          520,
+          MODEL_HANDOFF_MIN_PREWARM_PX,
+          pose,
+          viewportHeight,
+        )
+      : 0;
+    const gatherM = iconTrueSize
+      ? Math.max(keepM * 1.2, angularGatherM * 1.25, 22_000)
+      : keepM * 1.2;
+    const limitSq = gatherM * gatherM;
     for (const record of state.records.all) {
-      const waterline = getVisual(record).waterline;
+      const visual = getVisual(record);
+      const waterline = visual.waterline;
       if (!waterline) continue;
-      if (distanceSquared(eye, waterline) > limitSq) continue;
+      if (!visual.modelOwnsVisual && distanceSquared(eye, waterline) > limitSq)
+        continue;
       const item = modelItem(record, set);
       if (item) into.set(record.id, item);
     }
@@ -479,14 +1068,16 @@ export function createRendering({
   /** Give a vessel's chevron back when its model no longer draws it. */
   function handBackVisual(record) {
     const visual = getVisual(record);
-    if (!visual.modelOwnsVisual) return;
+    if (!visual.modelOwnsVisual && !visual.dissolve) return;
     visual.modelOwnsVisual = false;
+    visual.dissolve = undefined;
     syncRecordIcon(record);
   }
 
   function updateModels() {
     if (!fleetModels) return;
-    if (!fleetModels.active()) {
+    const active = fleetModels.active();
+    if (!active) {
       if (modelItems.size) {
         modelItems.clear();
         fleetModels.frame(modelItems, performance.now());
@@ -515,9 +1106,15 @@ export function createRendering({
     fleetModels.frame(modelItems, now);
     for (const item of modelItems.values()) {
       const visual = getVisual(item.record);
-      if (item.modelOwnsVisual) {
-        if (!visual.modelOwnsVisual) {
+      const nextOwns = Boolean(item.modelOwnsVisual);
+      const nextDissolve = item.iconDissolve;
+      if (nextOwns) {
+        if (
+          visual.modelOwnsVisual !== true ||
+          visual.dissolve !== nextDissolve
+        ) {
           visual.modelOwnsVisual = true;
+          visual.dissolve = nextDissolve;
           syncRecordIcon(item.record);
         }
       } else handBackVisual(item.record);
@@ -548,7 +1145,8 @@ export function createRendering({
     state.preRenderRemover =
       findFrame(viewer)?.on('preRender', () => {
         if (state.feed.enabled) {
-          if (followsClock(vesselState)) followClockPositions();
+          syncSegments();
+          if (followsClock(vesselState)) followClock();
           else if (services.placement) followPlacements();
         }
         updateVisibility();
@@ -566,9 +1164,120 @@ export function createRendering({
   // vessels a fraction of a pixel each frame would take most of every frame.
   let hiddenFollowedAtWallMs = null;
   let hiddenCursor = 0;
+
+  /**
+   * Move vessels round-robin: a share of the list in proportion to the wall
+   * time since the last pass, so each one moves at least once per
+   * HIDDEN_FOLLOW_MS.
+   */
+  function followHiddenShare(atMs, wallMs, visit) {
+    const all = state.records.all;
+    const sinceMs =
+      hiddenFollowedAtWallMs === null
+        ? HIDDEN_FOLLOW_MS
+        : wallMs - hiddenFollowedAtWallMs;
+    const share = Math.min(
+      all.length,
+      Math.ceil((all.length * Math.max(0, sinceMs)) / HIDDEN_FOLLOW_MS),
+    );
+    if (share > 0) hiddenFollowedAtWallMs = wallMs;
+    for (let k = 0; k < share; k += 1) {
+      if (hiddenCursor >= all.length) hiddenCursor = 0;
+      visit(all[hiddenCursor], atMs);
+      hiddenCursor += 1;
+    }
+  }
+
+  function followHidden(record, atMs) {
+    followRecord(record, atMs, false, motionPass);
+  }
+
+  function catchUpHidden(record, atMs) {
+    if (visualRecords.get(record)?.position) catchUpVisual(record, atMs);
+    else followHidden(record, atMs);
+  }
   let clockPassAtMs = null;
   // Whether the last pass left drawn vessels short of its world time.
   let drawnBehind = false;
+  /** One world-clock pass: icons on the renderer's clock when it moves
+   * them, else moved by the layer. */
+  function followClock() {
+    syncSegments();
+    if (segmentsOn()) followClockSegments();
+    else followClockPositions();
+  }
+
+  /**
+   * Once a frame: when the icons start or stop moving on the renderer's
+   * clock (the layer starts or stops following the world clock), put the
+   * set on that clock and draw every icon again, along its segment or held.
+   */
+  function syncSegments() {
+    const on = segmentsOn();
+    if (on === segmentsWere) return;
+    segmentsWere = on;
+    iconSet?.setOptions?.({ motionClock: motionClock(on) });
+    // Leaving the clock, each icon holds where its segment last drew it;
+    // one a live update has drawn since (no world time drawn) stays there.
+    const lastAtMs = on ? -Infinity : replannedAtMs;
+    replannedAtMs = -Infinity;
+    for (const record of state.records.all) {
+      const drawnAtMs = visualRecords.get(record)?.drawnAtMs;
+      if (
+        lastAtMs > -Infinity &&
+        Number.isFinite(drawnAtMs) &&
+        catchUpVisual(record, lastAtMs)
+      )
+        continue;
+      syncRecordIcon(record);
+    }
+  }
+
+  // The vessels drawn with a card (and the selected one): their cards are
+  // anchored at where the layer reads them, so it reads them every frame.
+  const carded = new Set();
+
+  /**
+   * As the world clock plays with the icons on the renderer's clock: the
+   * renderer moves each icon along its segment, and the layer draws again
+   * only those whose segment ran out (or, the time moved back, started after
+   * it). Where the layer reads a vessel (its cards, picks, the horizon, its
+   * model) moves on by itself: every frame for the vessels drawn with a
+   * card or a model and the one the bridge camera rides, and for the rest a
+   * share of them each pass, so each moves at least every HIDDEN_FOLLOW_MS.
+   */
+  function followClockSegments() {
+    const atMs = vesselState.worldNow();
+    if (atMs < replannedAtMs)
+      for (const [id, from] of planFrom) if (from > atMs) replanIcon(id, atMs);
+    replannedAtMs = atMs;
+    for (const id of state.icons?.due(atMs) ?? []) replanIcon(id, atMs);
+    for (const record of carded) catchUpVisual(record, atMs);
+    for (const item of modelItems.values()) catchUpVisual(item.record, atMs);
+    const ridden = state.cockpitSubjectId
+      ? state.records.byId.get(state.cockpitSubjectId)
+      : null;
+    if (ridden) catchUpVisual(ridden, atMs);
+    followHiddenShare(atMs, performance.now(), catchUpHidden);
+  }
+
+  /**
+   * Bring where the layer reads a vessel up to the world time, for a reader
+   * that needs it where it is drawn now (the detection overlay): while the
+   * icons move on the renderer's clock, only some are read every frame.
+   */
+  function readVesselNow(record) {
+    if (segmentsOn()) catchUpVisual(record, vesselState.worldNow());
+  }
+
+  /** Draw an icon's vessel again where it is at `atMs`. */
+  function replanIcon(id, atMs) {
+    const record = iconRecords.get(id);
+    if (!record) return;
+    catchUpVisual(record, atMs);
+    syncRecordIcon(record);
+  }
+
   function followClockPositions() {
     const atMs = vesselState.worldNow();
     const wallMs = performance.now();
@@ -588,20 +1297,7 @@ export function createRendering({
       for (const record of all) followRecord(record, atMs, true, motion);
     // As much of the list as the wall time since the last pass is of
     // HIDDEN_FOLLOW_MS, going round it.
-    const sinceMs =
-      hiddenFollowedAtWallMs === null
-        ? HIDDEN_FOLLOW_MS
-        : wallMs - hiddenFollowedAtWallMs;
-    const share = Math.min(
-      all.length,
-      Math.ceil((all.length * Math.max(0, sinceMs)) / HIDDEN_FOLLOW_MS),
-    );
-    if (share > 0) hiddenFollowedAtWallMs = wallMs;
-    for (let k = 0; k < share; k += 1) {
-      if (hiddenCursor >= all.length) hiddenCursor = 0;
-      followRecord(all[hiddenCursor], atMs, false, motionPass);
-      hiddenCursor += 1;
-    }
+    followHiddenShare(atMs, wallMs, followHidden);
     if (!moveDrawn) return;
     askMotionFrame(motion);
     noteClockStep(atMs, motion);
@@ -733,26 +1429,88 @@ export function createRendering({
     return Math.abs(atMs - clockStep.atMs) * clockStep.pxPerMs < VESSEL_STEP_PX;
   }
 
-  // Live with a host-supplied placement, vessels move on between refreshes:
-  // drawn where it places them every frame, with the next frame asked for
-  // as soon as a drawn vessel would move visibly, so they move while the
-  // scene idles.
+  // Live with a host-supplied placement, vessels move on between refreshes.
+  // Drawn ones move once the fastest would have moved VESSEL_STEP_PX on
+  // screen since the pass that last moved them, at least three times a second
+  // and at most thirty (renderPace.js), and
+  // at once when the camera moves or zooms, new rows come or a vessel comes
+  // into view (underClockStep, on wall time). Moving an icon asks for a
+  // frame, so moving them on every frame would draw every frame: the frames
+  // between are left alone, and the next one is asked for when it is due.
+  let placementDue = true;
+  /** The icons a placement pass moved, while it runs (`putIcon`). */
+  let placedIcons = null;
+  /** Wall ms of the last pass that moved live-placed vessels. */
+  let placedWallMs = -Infinity;
   function followPlacements() {
     const nowMs = vesselState._aisRuntime.now();
+    const wallMs = performance.now();
+    // Never more often than a moving layer draws: a pass moving icons asks
+    // for a frame of its own, so without this a vessel close by moving
+    // over half a pixel a frame would draw every frame.
+    const sinceMs = wallMs - placedWallMs;
+    if (!placementDue && sinceMs < PLACEMENT_MIN_WAIT_MS) {
+      askFrameIn(PLACEMENT_MIN_WAIT_MS - sinceMs);
+      return;
+    }
+    if (!placementDue && underClockStep(nowMs, wallMs)) {
+      askFrameIn(
+        Math.max(
+          0,
+          Math.min(
+            PLACEMENT_FRAME_MS - (wallMs - clockStep.wallMs),
+            VESSEL_STEP_PX / clockStep.pxPerMs - (nowMs - clockStep.atMs),
+          ),
+        ),
+      );
+      return;
+    }
+    placementDue = false;
+    placedWallMs = wallMs;
     const motion = startMotionPass();
-    // Drawn vessels only, as a sprite or a model: a hidden one is placed
-    // again when it is drawn.
-    for (const record of state.records.all) {
-      const visual = visualRecords.get(record);
-      if (!visual?.position) continue;
-      if (!drawnNow(record, visual)) continue;
-      const placed = services.placement.place(record.id, nowMs);
-      if (placed) motion.moving = true;
-      const { lat, lon } = placed ?? record;
-      if (lat === visual.drawnLat && lon === visual.drawnLon) continue;
-      moveDrawnVisual(record, visual, lat, lon, motion);
+    placedIcons = [];
+    try {
+      // Drawn vessels only, as a sprite or a model: a hidden one is placed
+      // again when it is drawn.
+      for (const record of state.records.all) {
+        const visual = visualRecords.get(record);
+        if (!visual?.position) continue;
+        if (!drawnNow(record, visual)) continue;
+        const placed = services.placement.place(record.id, nowMs);
+        if (placed) motion.moving = true;
+        const { lat, lon } = placed ?? record;
+        // How fast it moves is measured over the time since it was last
+        // placed.
+        const elapsedMs =
+          placed && visual.placedAtMs > 0
+            ? nowMs - visual.placedAtMs
+            : undefined;
+        visual.placedAtMs = placed ? nowMs : undefined;
+        if (lat === visual.drawnLat && lon === visual.drawnLon) continue;
+        moveDrawnVisual(
+          record,
+          visual,
+          lat,
+          lon,
+          motion,
+          elapsedMs > 0 ? elapsedMs : undefined,
+        );
+      }
+    } finally {
+      const moved = placedIcons;
+      placedIcons = null;
+      state.icons?.putMany(moved);
     }
     askMotionFrame(motion);
+    noteClockStep(nowMs, motion);
+  }
+
+  /** Move live-placed vessels on the next frame however little they moved,
+   * and ask for that frame: new rows came, or a vessel came into view. */
+  function placeNow() {
+    if (!services.placement || followsClock(vesselState)) return;
+    placementDue = true;
+    if (state.feed.enabled) governorRequestRender('ais-vessels-placement');
   }
 
   // One pass of moving vessels: whether any drawn vessel is moving, how far
@@ -840,12 +1598,7 @@ export function createRendering({
         (motion.angle * canvas.clientHeight) / (2 * Math.tan(pose.fovy / 2))
       );
     if (pose.fovy > 0 || !(canvas.clientWidth > 0)) return 0;
-    let width = NaN;
-    try {
-      width = 2 / findCamera(state.viewer).matrices().projection[0];
-    } catch {
-      return 0;
-    }
+    const width = viewWidth(pose);
     return width > 0 ? (motion.metres * canvas.clientWidth) / width : 0;
   }
 
@@ -870,6 +1623,12 @@ export function createRendering({
   /** Ask for a vessel frame `waitMs` from now; one already asked for no
    * later stands. */
   function askFrameIn(waitMs) {
+    // A frame sooner than the next pass may come would move nothing, then
+    // ask again: two frames a move.
+    waitMs = Math.max(
+      waitMs,
+      PLACEMENT_MIN_WAIT_MS - (performance.now() - placedWallMs),
+    );
     const runtime = vesselState._aisRuntime;
     const dueMs = runtime.now() + waitMs;
     if (placementFrameTimer !== null) {
@@ -887,6 +1646,7 @@ export function createRendering({
   function cancelPlacementFrame() {
     motionPassWallMs = null;
     forgetClockStep();
+    placementDue = true;
     drawnBehind = false;
     hiddenFollowedAtWallMs = null;
     if (placementFrameTimer === null) return;
@@ -915,6 +1675,8 @@ export function createRendering({
   function updateVisibility(force = false) {
     if (!state.feed.enabled) return;
     if (force) governorRequestRender('ais-vessels-update');
+    // New rows are drawn where they were reported: placed before they show.
+    if (force) placementDue = true;
     const now = focusNowMs(performance.now());
     const focusTarget = getFocusTarget();
     const regularPass =
@@ -953,6 +1715,7 @@ export function createRendering({
       if (regularPass) {
         if (pose) vesselState._lastCamPoseSig = poseSignature(pose);
         updateClusteredLabels([]);
+        setCategoryCounts(new Map());
       }
       if (focusPass) {
         state.activeFocusCount = 0;
@@ -974,9 +1737,28 @@ export function createRendering({
       // The time the clock pass drew (a playing clock's time moves on within
       // the frame), so only vessels it did not reach are moved.
       const catchUpAtMs = worldMs === null ? null : (clockPassAtMs ?? worldMs);
+      let cameIntoView = false;
+      // The chips' counts, taken in the pass that visits every record.
+      const categoryCounts = new Map();
       for (const record of state.records.all) {
+        const { category } = recordClass(record);
+        categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
         const visual = getVisual(record);
+        // The ground under it changed since it was placed (its cell arrived,
+        // or a reading of the drawn tiles replaced the bare earth): it moves
+        // onto it now, not at the next poll.
+        if (
+          visual.groundWatched &&
+          groundFloor.cachedGroundFloor(visual.drawnLat, visual.drawnLon) !==
+            visual.groundM
+        ) {
+          prepareRecordVisual(record);
+          syncRecordIcon(record);
+        }
+        const wasVisible = visual.visible;
         visual.visible = isVisible(visual.cullPosition, occluder, record);
+        // One that comes into view was not placed while hidden.
+        if (visual.visible && wasVisible === false) cameIntoView = true;
         // One in view that the clock passes have not moved to the time yet
         // (a seek while paused shows it before its turn) is moved there and
         // judged again: no later pass would move it while the clock rests.
@@ -990,6 +1772,8 @@ export function createRendering({
         if (visual.seen !== seenYet(record)) syncRecordIcon(record);
         if (visual.visible) labelCandidates.push(record);
       }
+      if (cameIntoView) placeNow();
+      setCategoryCounts(categoryCounts);
       updateClusteredLabels(labelCandidates);
     }
     if (focusPass && query && pose) {
@@ -1002,8 +1786,9 @@ export function createRendering({
         cameraDistanceFor: (position) => distance(pose.position, position),
       });
       state.activeFocusCount = result.activeCount;
+      // Drawn while emphasis changes, at the rate fades draw elsewhere.
       if (result.activeCount > 0 || result.transitioning)
-        holdContinuousRender('ais-vessels');
+        holdContinuousRender('ais-vessels', { maxFps: VESSEL_FOCUS_FPS });
       else releaseContinuousRender('ais-vessels');
     }
   }
@@ -1039,7 +1824,7 @@ export function createRendering({
       const visual = getVisual(record);
       const id = visual?.iconId;
       const item = icons?.item(id);
-      const position = visual?.position;
+      const position = item ? drawnPositionNow(record) : visual?.position;
       if (!item || !position) continue;
       const sprite = item.meta;
       // Most of a worldwide feed sits behind the horizon. A hidden icon with
@@ -1052,18 +1837,35 @@ export function createRendering({
         !focusAlphaNeedsWrite(icons.focus(id), 1, params)
       )
         continue;
+      const pose = state.viewer ? findCamera(state.viewer)?.pose() : null;
+      const viewportHeight = Number(canvasOf(state.viewer)?.clientHeight) || 0;
+      // The sprite's size as drawn at its range from the eye: its scale by
+      // distance, then grown to the hull's true size when that is larger.
+      const cameraDistance = cameraDistanceFor(position);
+      const rangeScale =
+        nearFarScalarValueAtDistance?.(item.scaleByDistance, cameraDistance) ??
+        1;
+      let widthPx = item.size[0] * (item.scale ?? 1) * rangeScale;
+      let heightPx = item.size[1] * (item.scale ?? 1) * rangeScale;
+      if (item.trueSizeM > 0 && pose && viewportHeight > 0) {
+        const mpp = cssMetersPerPixel(pose, position, viewportHeight);
+        if (mpp > 0) {
+          widthPx = iconDrawnPx(widthPx, item.trueSizeM, mpp);
+          heightPx = iconDrawnPx(heightPx, item.trueSizeM, mpp);
+        }
+      }
       const focus = advanceSpriteFocus(sprite, {
         // Hidden/far-side icons still finish any pending release so the active
         // count remains truthful and they cannot reappear with stale dim alpha.
         screenPosition: visual.visible ? screenPositionFor(position) : null,
-        cameraDistance: cameraDistanceFor(position),
+        cameraDistance,
         nowMs,
         target,
         params,
-        // Vessel artwork is 32 px before scale. Including the ambient
-        // chevron's own rendered extent prevents edge-overlap misses.
-        spriteHalfWidthPx: item.size[0] * (item.scale ?? 1) * 0.5,
-        spriteHalfHeightPx: item.size[1] * (item.scale ?? 1) * 0.5,
+        // Vessel artwork is 32 px before scale (or true-size hull when zoomed in).
+        // Including the rendered extent prevents edge-overlap misses.
+        spriteHalfWidthPx: widthPx * 0.5,
+        spriteHalfHeightPx: heightPx * 0.5,
       });
       transitioning ||= focus.transitioning;
       if (focus.active) activeCount += 1;
@@ -1083,7 +1885,7 @@ export function createRendering({
   }
 
   function isVisible(cullPosition, occluder, record) {
-    if (record && !seenYet(record)) return false;
+    if (record && (!seenYet(record) || !categoryShown(record))) return false;
     if (!cullPosition || !occluder) return true;
     return occluder.isPointVisible(cullPosition);
   }
@@ -1115,12 +1917,18 @@ export function createRendering({
     const query = viewer ? findQuery(viewer) : null;
     const selected = state.selectedRecord;
     // From the bridge, the selected vessel is the viewer; its card would be
-    // pinned to the camera position.
-    const selectedCarded = selected && selected.id !== state.cockpitSubjectId;
+    // pinned to the camera position. A selected station whose ground is not
+    // known is not drawn, so it has no card until its ground lands.
+    const selectedCarded =
+      selected &&
+      selected.id !== state.cockpitSubjectId &&
+      getVisual(selected).groundUnknown !== true;
     const entries = selectedCarded
       ? [components.cards.buildSelectedVesselCard(selected)]
       : [];
     const maxLabels = labelRowLimit();
+    carded.clear();
+    if (selectedCarded) carded.add(selected);
 
     if (!query || !records.length || maxLabels <= 0) {
       state.activeLabelCount = entries.length;
@@ -1183,6 +1991,7 @@ export function createRendering({
         continue;
       accepted.push({ x: candidate.x, y: candidate.y });
       entries.push(components.cards.buildVesselCard(candidate.record));
+      carded.add(candidate.record);
     }
     state.activeLabelCount = entries.length;
     publishVesselOverlayEntries(entries);
@@ -1212,9 +2021,7 @@ export function createRendering({
           VESSEL_CARD_FADE_DISTANCE_M,
         );
         if (!card.interactive) return card;
-        const id = String(card.id || '').startsWith('vessel:')
-          ? card.id.slice('vessel:'.length)
-          : '';
+        const id = vesselIdFromEntry(card.id);
         const mmsi = state.records.byId.get(id)?.mmsi || '';
         return {
           ...card,
@@ -1223,7 +2030,7 @@ export function createRendering({
             : t('Focus {label}', { label: card.title }),
           activate: () => {
             const record = state.records.byId.get(id);
-            if (!record) return false;
+            if (!record || !categoryShown(record)) return false;
             components.selection.selectAndFocusVessel(record);
             return true;
           },
@@ -1240,7 +2047,11 @@ export function createRendering({
   function labelPriority(record, selected) {
     if (record === selected) return 100000;
     let score = 0;
-    if (hasUsefulName(record)) score += 1000;
+    if (
+      hasRealName(record) &&
+      !/^MMSI\s*\d+$/i.test(String(record.name).trim())
+    )
+      score += 1000;
     if (record.speed !== null)
       score += Math.min(400, Math.max(0, record.speed) * 20);
     if (record.heading !== null || record.course !== null) score += 80;
@@ -1248,24 +2059,17 @@ export function createRendering({
     return score;
   }
 
-  function hasUsefulName(record) {
-    const text = String(record.name || '').trim();
-    return Boolean(
-      text &&
-      text !== 'VESSEL' &&
-      !/^MMSI\s*\d+$/i.test(text) &&
-      text !== record.mmsi &&
-      text !== record.id,
-    );
-  }
-
   function setVisible(show) {
     if (state.icons) state.icons.show = show;
     fleetModels?.setVisible(show);
     if (!show && fleetModels) {
       fleetModels.clear();
-      for (const item of modelItems.values())
-        getVisual(item.record).modelOwnsVisual = false;
+      for (const item of modelItems.values()) {
+        const visual = getVisual(item.record);
+        visual.modelOwnsVisual = false;
+        visual.dissolve = undefined;
+        syncRecordIcon(item.record);
+      }
       modelItems.clear();
     }
     vesselState._vesselOverlayHost.setVisible(VESSEL_OVERLAY_SOURCE_ID, show);
@@ -1273,35 +2077,40 @@ export function createRendering({
   return {
     getVisual,
     iconPosition,
+    drawnPositionNow,
     forgetClockStep,
     prepareRecordVisual,
     anchorPosition,
     resetRecordVisuals,
     renderRowLimit,
-    labelRowLimit,
     ensureCollections,
     disposeCollections,
     addRecordPrimitives,
     syncRecordIcon,
     removeRecordPrimitives,
-    shipScale,
-    vesselCourseDeg,
-    shipIcon,
+    categoryShown,
+    categoryOf,
+    anchorHeightM,
+    overGround,
+    trailVertexAt,
+    sampleStationGround,
+    forgetStationGround,
+    isAirborneMark: (record) => recordClass(record).kind === 'aircraft',
+    isGroundStation: onGround,
+    applyCategoryVisibility,
     installRuntime,
     updateVisibility,
     cancelTrailingVisibilityPass,
     cancelPlacementFrame,
     followPlacements,
-    followClockPositions,
+    followClock,
+    readVesselNow,
+    syncSegments,
     applyVesselFocusDeemphasis,
     makeOccluder,
-    isVisible,
     updateClusteredLabels,
-    publishVesselOverlayEntries,
     labelPriority,
-    hasUsefulName,
     setVisible,
-    updateModels,
     destroyModels,
   };
 }

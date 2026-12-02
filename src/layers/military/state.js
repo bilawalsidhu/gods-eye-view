@@ -146,6 +146,12 @@ export function createFlightState({ source, services }) {
 
   flightState._trailFixes = [];
 
+  /** @type {{current: () => boolean, refloor: (options?: {force?: boolean, rejoin?: boolean}) => boolean, floorCells: (viewerLat: number|null, viewerLon: number|null, points?: Array<{lat: number, lon: number}>) => {mesh: Array<{lat: number, lon: number}>, cold: Array<{lat: number, lon: number}>, onMissed: (point: {lat: number, lon: number}) => void, onRefused: (point: {lat: number, lon: number}) => void}}|null}
+   *  The tracked history's floor handle: the cells a poll adds to its floor
+   *  batch, and the re-floor it runs after (`_backfillTrail`). */
+
+  flightState._trailFloor = null;
+
   /** @type {number} Body fixes drawn: those at or before the display time. */
 
   flightState._trailBodyCount = 0;
@@ -161,6 +167,11 @@ export function createFlightState({ source, services }) {
   /** @type {number} Monotonic token — invalidates in-flight backfill responses */
 
   flightState._trailBackfillToken = 0;
+  /**
+   * When the tracked aircraft's trace was last read (`flightState.now()` ms);
+   * Infinity while no trail's trace has been read, so none is read again.
+   */
+  flightState._trailRefreshedAtMs = Infinity;
 
   /** @type {number} Epoch ms of the last fleet dead-reckoning pass */
 
@@ -200,8 +211,6 @@ export function createFlightState({ source, services }) {
 
   flightState._scratchNearbyPos = { x: 0, y: 0, z: 0 };
 
-  flightState._scratchSonarScreen = { x: 0, y: 0 };
-
   flightState._scratchDrRaw = { x: 0, y: 0, z: 0 };
 
   flightState._scratchWarmupTime = { dayNumber: 0, secondsOfDay: 0 };
@@ -229,6 +238,18 @@ export function createFlightState({ source, services }) {
    *  previous display course instead of chasing noise). */
 
   flightState._drSpeedMps = null;
+
+  /** Sibling scratch: whether `_drSpeedMps` is a host-supplied placement's,
+   *  the speed it is drawn at (0 while it waits for its fixes), for motion
+   *  only; panels show the reported ground speed (`displayedKinematics`). */
+
+  flightState._drSpeedPlaced = false;
+
+  /** Sibling of `_cachedDRPosition`: whether a host-supplied placement placed
+   *  it (`_drSpeedPlaced` as the tracked aircraft was drawn), so its trail
+   *  ends where it is drawn rather than at the layer's display delay. */
+
+  flightState._cachedDRPlaced = false;
 
   flightState._drCourseHold = false;
 
@@ -280,8 +301,6 @@ export function createFlightState({ source, services }) {
   /** The raw position's last step, and that frame's length (s; 0 for none). */
   flightState._drPrevRawStep = { x: 0, y: 0, z: 0 };
   flightState._drPrevRawStepSec = 0;
-
-  flightState._drPrevMs = 0;
 
   /** World time of that frame: the wall clock live, the cursor following the clock. */
   flightState._drPrevWorldMs = 0;

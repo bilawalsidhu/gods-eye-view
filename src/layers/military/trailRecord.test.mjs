@@ -6,7 +6,7 @@ import { createStubRenderer } from '../../render/stub/index.js';
 import { createMotion } from './motion.js';
 import { createFlightState } from './state.js';
 import { createTracking } from './tracking.js';
-import { RENDER_DELAY_SEC, STALE_ALPHA } from './policy.js';
+import { MIL_ICON_COLOR, RENDER_DELAY_SEC, STALE_ALPHA } from './policy.js';
 
 // A tracked military contact's trail is its reports joined along the curve
 // the icon is drawn along between them, so the icon always sits on its trail
@@ -104,7 +104,11 @@ function harness({ fixes, info, nowMs, ground = () => null }) {
   flightState.now = () => clock;
   flightState._positionHistory.set(ICAO, fixes);
   const parts = {
-    rendering: { _modelOwnsVisual: () => false, _modelSpec: () => ({}) },
+    rendering: {
+      _modelOwnsVisual: () => false,
+      _modelSpec: () => ({}),
+      _fleetBillboardColor: () => MIL_ICON_COLOR,
+    },
     queries: {
       _toCleanText: (value) => (typeof value === 'string' ? value.trim() : ''),
       _formatAltitude: (ft) => `${ft} ft`,
@@ -649,6 +653,11 @@ test('military: a stalled feed dims the tracked plane as STALE', () => {
       dimmed: true,
     });
     assert.equal(h.tracking._trackedIconColor()[3], STALE_ALPHA);
+    assert.deepEqual(
+      h.tracking._trackedIconColor().slice(0, 3),
+      MIL_ICON_COLOR.slice(0, 3),
+      'faded in its own colour, never recoloured',
+    );
     assert.equal(h.flightState.records.missingPolls.has(ICAO), false);
   } finally {
     h.restore();
@@ -685,6 +694,84 @@ test('military: a report arriving after the plane has stopped far back: it jumps
     assertNoSpur(h.bodyPoints(), 'trail');
     assertNoSpur(h.head(), 'head');
     assert.ok(indexOfPoint(h.bodyPoints(), report.position) >= 0);
+  } finally {
+    h.restore();
+  }
+});
+
+test('military: a held tracked plane reads POSITION UNCONFIRMED, not STALE, and is drawn dimmed', () => {
+  const { fixes, info } = outOfCoverage();
+  const h = harness({ fixes, info, nowMs: pastReport(-5) });
+  try {
+    h.tracking._startTrail(ICAO);
+    h.run(pastReport(-2));
+    assert.equal(h.tracking._trackedStaleCue(ICAO).dimmed, false);
+    Object.assign(h.flightState.records.data.get(ICAO), {
+      positionUnconfirmed: true,
+      positionCandidate: { lat: 43, lon: -18.05, ms: T0 + 40 * SEC },
+    });
+    h.flightState.records.fixRepeated.add(ICAO);
+    assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
+      text: 'POSITION UNCONFIRMED',
+      dimmed: true,
+    });
+    const label = h.tracking._buildTrackedLabel(
+      h.flightState.records.data.get(ICAO),
+      ICAO,
+    );
+    assert.match(label, /POSITION UNCONFIRMED/);
+    assert.doesNotMatch(label, /STALE/);
+    assert.equal(h.tracking._trackedIconColor()[3], STALE_ALPHA);
+  } finally {
+    h.restore();
+  }
+});
+
+test('military: a tracked plane that really stopped reporting still reads STALE, position in doubt or not', () => {
+  const { fixes, info } = outOfCoverage();
+  const h = harness({ fixes, info, nowMs: pastReport(-5) });
+  try {
+    h.tracking._startTrail(ICAO);
+    h.run(pastReport(-2));
+    h.flightState.records.missingPolls.set(ICAO, 1);
+    h.flightState.records.data.get(ICAO).positionUnconfirmed = true;
+    assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
+      text: 'STALE',
+      dimmed: true,
+    });
+  } finally {
+    h.restore();
+  }
+});
+
+test('military: a flagged position the feed keeps re-sending reads STALE: nothing is held back', () => {
+  const { fixes, info } = outOfCoverage();
+  const h = harness({ fixes, info, nowMs: pastReport(-5) });
+  try {
+    h.tracking._startTrail(ICAO);
+    h.run(pastReport(-2));
+    h.flightState.records.data.get(ICAO).positionUnconfirmed = true;
+    h.flightState.records.fixRepeated.add(ICAO);
+    assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
+      text: 'STALE',
+      dimmed: true,
+    });
+  } finally {
+    h.restore();
+  }
+});
+
+test('military: a report marked to break before lifts the pen in the tracked trail', () => {
+  const { fixes, info } = outOfCoverage();
+  const h = harness({ fixes, info, nowMs: pastReport(-5) });
+  try {
+    h.tracking._startTrail(ICAO);
+    h.tracking._appendTrailFix(
+      Cesium.Cartesian3.fromDegrees(-108.0133, 43, 6_400),
+      T0 + 60 * SEC,
+      { breakBefore: true },
+    );
+    assert.equal(h.flightState._trailFixes.at(-1).breakBefore, true);
   } finally {
     h.restore();
   }

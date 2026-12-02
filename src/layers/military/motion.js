@@ -20,6 +20,7 @@ import {
   copyInto,
   distance,
   lerpInto,
+  RADIANS_PER_DEGREE,
   scale,
   sub,
   vec,
@@ -35,17 +36,17 @@ import {
   recoveryMs,
   limitCourseStep,
 } from '../../data/motionModel.js';
-import { CLASS_SCALE_2D } from '../../data/aircraftClass.js';
 import { placeLiveAircraft } from '../flights/placed.js';
 import {
   modelVisualAnchor,
   modelAnchorWorld,
 } from '../../data/modelVisualAnchor.js';
+import { headingFrame } from '../../data/modelRecord.js';
 import {
   displayDelayMs,
   followsClock,
-  MODEL_MIN_PX,
   BILLBOARD_SCALE,
+  MODEL_HEADING_OFFSET_DEG,
   TRACKED_BILLBOARD_SCALE_BY_DISTANCE,
   DR_CORRECTION_MS,
   COURSE_SLEW_DT_MAX_SEC,
@@ -56,10 +57,7 @@ import {
   aircraftMotionRegime,
   createMotionRegime,
   fixEpochMs,
-  fixPosition,
-  copyPosition,
   historyFix,
-  julianAt,
   fixSpeedMps,
   fixTrackDeg,
   staleCoastSeconds,
@@ -312,20 +310,17 @@ export function createMotion({
       const spec = parts.rendering._modelSpec(
         flightState.records.data.get(icao24),
       );
-      // Drawn as the fleet draws it: its own size, never under MODEL_MIN_PX.
+      // Drawn as the fleet draws it: at its true size.
       const focalLengthPx = viewportHeightPx / (2 * Math.tan(pose.fovy / 2));
       const projectedDiameterPx =
         (2 * spec.nativeRadiusM * spec.scale * focalLengthPx) / rangeM;
-      return Math.max(MODEL_MIN_PX, projectedDiameterPx);
+      return projectedDiameterPx;
     }
 
     const sprite = readEntityRecord(flightState._trackedEntity)?.sprite;
     const width = sprite?.width ?? 28;
     const height = sprite?.height ?? 28;
-    const scale =
-      sprite?.scale ??
-      BILLBOARD_SCALE *
-        (CLASS_SCALE_2D[flightState.records.data.get(icao24)?.klass] || 1);
+    const scale = sprite?.scale ?? BILLBOARD_SCALE;
     const scaleByDistance =
       sprite?.scaleByDistance ?? TRACKED_BILLBOARD_SCALE_BY_DISTANCE;
     const distanceScale = nearFarScalarValueAtDistance(scaleByDistance, rangeM);
@@ -354,6 +349,8 @@ export function createMotion({
     const sameTrack =
       flightState._drReconcileValid && flightState._drReconcileIcao === icao24;
     const raw = _deadReckon(icao24, flightState._scratchDrRaw);
+    flightState._cachedDRPlaced =
+      Boolean(raw) && flightState._drSpeedPlaced === true;
     flightState._cachedDRCourse = flightState._drCourseDeg;
     flightState._cachedDRSpeedMps = flightState._drSpeedMps;
     flightState._cachedDRHold = flightState._drCourseHold;
@@ -453,7 +450,6 @@ export function createMotion({
     } else flightState._drPrevRawStepSec = 0;
     copyInto(raw, flightState._drPrevRaw);
     copyInto(display, flightState._drPrevDisplay);
-    flightState._drPrevMs = nowMs;
     flightState._drPrevWorldMs = worldMs;
     flightState._drReconcileValid = true;
     flightState._cachedDRPosition = display;
@@ -479,6 +475,16 @@ export function createMotion({
    *  settled on this frame. Mirror of flights.js: getDetectableObjects + the readout run in postRender,
    *  later in the frame, so recomputing _trackedDisplayPosition there jitters the label against the
    *  now-stable plane. Null when no valid fix (callers fall back to the icon position). */
+
+  /** Whether a host-supplied placement placed the tracked aircraft where
+   *  `_trackedDisplayCached` holds it this frame, rather than this layer's
+   *  own motion at its display delay. */
+
+  function _trackedPlaced() {
+    return (
+      _trackedDisplayCached() !== null && flightState._cachedDRPlaced === true
+    );
+  }
 
   function _trackedDisplayCached() {
     return flightState._drReconcileValid &&
@@ -515,9 +521,8 @@ export function createMotion({
   }
 
   /** The tracked model's rendered bounding radius (m), or 0 when no model of this
-   *  contact is drawing. Carries the scale it is drawn at, which may be
-   *  above `scale` to satisfy its pixel floor — the trail head has to be judged
-   *  against the size the operator SEES, not the nominal one. */
+   *  contact is drawing, at the scale it is drawn at — the trail head has to
+   *  be judged against the size the operator SEES. */
   /** World-space origin of the tracked model, or null when no model of this
    *  contact is drawing. This is the centre the rendered bounding sphere is
    *  measured from, so the trail clip and the envelope agree on one frame. */
@@ -556,6 +561,9 @@ export function createMotion({
   /** Trail endpoint for the rendered tracked owner. Brackets/readouts stay on
    * the visual centre; only the trail moves to the model's aft-belly hardpoint. */
 
+  /** Scratch 4x4 ENU heading frame for pre-model aft-belly trail anchoring. */
+  const _trailAnchorFrame = new Float64Array(16);
+
   function _trackedTrailCached() {
     if (
       flightState._trackedIcao &&
@@ -574,7 +582,38 @@ export function createMotion({
         flightState._trackedTrailPos,
       );
     }
-    return _trackedDisplayCached();
+    // Only this frame's: the trail head is drawn before the frame's own
+    // position callbacks run, and the frame before may be long gone.
+    const cached =
+      flightState._cachedDRFrame === renderedFrames(flightState._viewer)
+        ? _trackedDisplayCached()
+        : null;
+    if (!cached || !flightState._trackedIcao) return cached;
+    // Project the aft-belly hardpoint even before the 3D model owns the visual
+    // so the trail head never jumps laterally or aft at the 2D↔3D handoff.
+    const spec = parts.rendering._modelSpec?.(
+      flightState.records.data.get(flightState._trackedIcao),
+    );
+    const anchor = spec?.trailAnchorNative;
+    if (
+      spec?.url &&
+      anchor &&
+      (anchor[0] || anchor[1] || anchor[2]) &&
+      !services.aircraftPresentation?.isTr3b?.(flightState._trackedIcao)
+    ) {
+      const heading =
+        ((_trackedDisplayCourse() || 0) +
+          (spec.headingOffsetDeg ?? MODEL_HEADING_OFFSET_DEG)) *
+        RADIANS_PER_DEGREE;
+      headingFrame(cached, heading, _trailAnchorFrame);
+      return modelAnchorWorld(
+        _trailAnchorFrame,
+        anchor,
+        spec.scale,
+        flightState._trackedTrailPos,
+      );
+    }
+    return cached;
   }
 
   /** Smoothed world course for the tracked aircraft this frame. Reads the
@@ -634,9 +673,6 @@ export function createMotion({
     flightState._cachedDRHold = false;
     flightState._trackedCourseMs = 0;
   }
-  /** The display instant `epochMs` as a Julian date, for `_motionRegime`. */
-  const _displayTimeAt = (epochMs, result) => julianAt(epochMs, result);
-
   /**
    * Re-floor STALE grounded contacts (mirror of the flights layer): a parked
    * contact whose feed went quiet froze at its pre-warm height. The
@@ -678,24 +714,29 @@ export function createMotion({
    * Sample the rendered mesh under the collected floor cells (see
    * meshFloorSampler.js), leaving this layer's own icon and model sets out
    * of the probe so it cannot land on an aircraft instead of the pavement.
+   * @param {Array<{lat: number, lon: number}>} points
+   * @param {number|undefined} viewerLat @param {number|undefined} viewerLon
+   * @param {{onMissed?: Function, onRefused?: Function}} [reports] - The
+   *   sampler's reports of probes that kept no reading and of readings its
+   *   gate refused against a known DEM floor; they can come frames later.
    */
-  function _sampleMeshFloor(points, viewerLat, viewerLon) {
+  function _sampleMeshFloor(points, viewerLat, viewerLon, reports = {}) {
     services.meshFloor.sampleMeshFloorCells(flightState._viewer, points, {
       sets: parts.rendering._groundSampleExclusions().sets,
       viewerLat,
       viewerLon,
+      onMissed: reports.onMissed,
+      onRefused: reports.onRefused,
     });
   }
 
   return {
     _deadReckon,
-    _fixPosition: fixPosition,
-    _copyPosition: copyPosition,
     _historyFix: historyFix,
     _refloorStaleGroundedContacts,
     _sampleMeshFloor,
     _motionRegime,
-    _displayTimeAt,
+    _displayTimeAt: julianFromEpochMs,
     _fixEpochMs: fixEpochMs,
     _signalLost,
     _extrapolateFix,
@@ -703,6 +744,7 @@ export function createMotion({
     _trackedFocusSizePx,
     _trackedDisplayPosition,
     _trackedDisplayCached,
+    _trackedPlaced,
     _trackedVisualCached,
     _trackedModelCenterWorld,
     _trackedModelEnvelopeM,

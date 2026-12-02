@@ -26,8 +26,9 @@ export function normalizeVessel(row) {
     id,
     mmsi,
     reference: row.reference ?? id,
-    imo: String(row.imo || ''),
     type: String(row.type || ''),
+    // The broad type beside a detailed `type`, '' when there is none.
+    typeBroad: String(row.typeBroad || ''),
     destination: String(row.destination || ''),
     // Hull length and beam (metres), null when unreported.
     length: positiveNumber(row.length),
@@ -37,7 +38,13 @@ export function normalizeVessel(row) {
     heading: finiteNumber(row.heading),
     // A virtual aid to navigation: a mark with nothing physical there.
     virtual: row.virtual === true,
-    lastPositionUtc: String(row.last_position_UTC || ''),
+    // A search-and-rescue aircraft's altitude (metres above the sea surface)
+    // and what gave it; null and `sea-surface` for everything on the sea.
+    altitudeM: finiteNumber(row.altitudeM),
+    altitudeDatum:
+      finiteNumber(row.altitudeM) === null
+        ? 'sea-surface'
+        : String(row.altitudeDatum || 'gnss'),
     lastPositionEpoch: finiteNumber(row.last_position_epoch),
     // Its own track around the time, from a snapshot at a time (see
     // src/time/timelineFixes.js); null when the row carries none.
@@ -63,7 +70,8 @@ function positiveNumber(value) {
   return number !== null && number > 0 ? number : null;
 }
 
-function finiteNumber(value) {
+/** A finite number, or null: null, undefined and '' are absent, not 0. */
+export function finiteNumber(value) {
   if (value === null || value === undefined || value === '') return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
@@ -103,7 +111,12 @@ export class VesselRecords {
    * between the two (see motion.js). `replace`: the rows are the world at
    * another time (the clock jumped), so they stand in for every vessel: one
    * they lack is gone at once, selected or not, and none moves from where it
-   * was at the time the clock left.
+   * was at the time the clock left. `handover`: the first live rows after the
+   * clock came back to live: a vessel they have moves to its live fix, not
+   * from where it was at the time the clock left; one they lack is judged
+   * as any live refresh judges it (a partial refresh, the selected vessel),
+   * by how old its newest fix is rather than when it was loaded, and holds
+   * at its last position meanwhile.
    */
   reconcile(
     rows,
@@ -112,6 +125,7 @@ export class VesselRecords {
       selectedRecord = null,
       cap = Infinity,
       replace = false,
+      handover = false,
       follow = false,
     },
     effects,
@@ -152,7 +166,7 @@ export class VesselRecords {
           record.fixReceivedAtMs = next.fixReceivedAtMs;
           record.fixFeedEpoch = next.fixFeedEpoch;
         }
-        if (replace) {
+        if (replace || handover) {
           record.motion = null;
           record.fixes = next.fixes;
         } else if (follow) {
@@ -174,8 +188,8 @@ export class VesselRecords {
         record.lat = next.lat;
         record.lon = next.lon;
         record.name = next.name;
-        record.imo = next.imo;
         record.type = next.type;
+        record.typeBroad = next.typeBroad;
         record.destination = next.destination;
         record.length = next.length;
         record.beam = next.beam;
@@ -183,7 +197,8 @@ export class VesselRecords {
         record.course = next.course;
         record.heading = next.heading;
         record.virtual = next.virtual;
-        record.lastPositionUtc = next.lastPositionUtc;
+        record.altitudeM = next.altitudeM;
+        record.altitudeDatum = next.altitudeDatum;
         record.lastPositionEpoch = next.lastPositionEpoch;
         record.missedRefreshes = 0;
 
@@ -195,6 +210,13 @@ export class VesselRecords {
     }
     for (const [id, record] of this.byId) {
       if (seen.has(id)) continue;
+      if (handover) {
+        record.motion = null;
+        record.fixes = null;
+        // Loaded for another time: last seen at its newest fix.
+        const fixMs = finiteNumber(record.lastPositionEpoch);
+        if (fixMs !== null) record.receivedAtMs = fixMs * 1000;
+      }
       if (replace) {
         effects.remove(record, record === selectedRecord);
         this.byId.delete(id);

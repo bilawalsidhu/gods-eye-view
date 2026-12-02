@@ -1,5 +1,3 @@
-import { TRACKED_ICON_COLOR } from '../layers/military/policy.js';
-import { TRACKED_CYAN } from '../layers/flights/policy.js';
 import { createRendering as civilRendering } from '../layers/flights/rendering.js';
 import { createRendering as militaryRendering } from '../layers/military/rendering.js';
 import { createMilitarySnapshotRenderer } from '../layers/military/snapshotRenderer.js';
@@ -9,11 +7,9 @@ import {
   aircraftMotionRegime,
   createMotionRegime,
   fixEpochMs,
-  fixPosition,
-  copyPosition,
   historyFix,
-  julianAt,
 } from './aircraftMotionRegime.js';
+import { julianFromEpochMs } from '../geo/julian.js';
 import { aircraftEmergency } from './aircraftEmergency.js';
 // Source-to-voice provenance, status retention/clearing, contact-time contracts,
 // and civil/military billboard, Cockpit and model tint regressions.
@@ -463,15 +459,16 @@ test('tint priorities cover normal, priority, emergency, tracking and Cockpit do
     assert.equal(rendering._modelColor('civil'), red);
     if (rendering._cockpitContactColor)
       assert.equal(rendering._cockpitContactColor('civil'), red);
+    // Tracking never recolours: a tracked emergency stays red.
     flightState._trackedIcao = 'civil';
-    assert.equal(
-      rendering._modelColor('civil'),
-      factory === civilRendering ? TRACKED_CYAN : TRACKED_ICON_COLOR,
-    );
+    assert.equal(rendering._modelColor('civil'), red);
     flightState._trackedIcao = null;
     flightState.records.data.set('civil', { emergency: null });
     // An ordinary model draws its mesh's own colours, whatever the billboard's.
     assert.deepEqual([...rendering._modelColor('civil')], [1, 1, 1, 1]);
+    flightState._trackedIcao = 'civil';
+    assert.deepEqual([...rendering._modelColor('civil')], [1, 1, 1, 1]);
+    flightState._trackedIcao = null;
   }
 });
 
@@ -485,6 +482,13 @@ test('GERMAN: an existing untracked military icon repaints each poll without los
     _groundSnap: { forget() {} },
     _cockpitContactMode: false,
     _cockpitNearContacts: new Set(),
+    // No delay, and none learned from the snapshot's reports.
+    _displayDelay: {
+      currentMs: 0,
+      step: () => 0,
+      noteReport() {},
+      settle() {},
+    },
   });
   const records = new MilitaryFlightRecords({
     geoidHeight: () => 0,
@@ -507,10 +511,8 @@ test('GERMAN: an existing untracked military icon repaints each poll without los
           { speed: 'speedMps', track: 'track' },
           createMotionRegime(),
         ),
-      _displayTimeAt: julianAt,
+      _displayTimeAt: julianFromEpochMs,
       _fixEpochMs: fixEpochMs,
-      _fixPosition: fixPosition,
-      _copyPosition: copyPosition,
       _historyFix: historyFix,
       _refloorStaleGroundedContacts() {},
       _sampleMeshFloor() {},
@@ -537,7 +539,10 @@ test('GERMAN: an existing untracked military icon repaints each poll without los
     rendering: parts.rendering,
     motion: parts.motion,
     icons,
-    tracking: {},
+    tracking: {
+      _floorBatch: (points) => ({ warm: points, mesh: points }),
+      _refloorTrail: () => false,
+    },
     queries: {},
   });
   for (const [emergency, red] of [
