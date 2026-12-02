@@ -1026,7 +1026,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'cd3b0f131da4422569031f04468b0e167696dab4aac5c2d73cfc7844f752ed44',
+    '51161f914c6873a9253ff708a0bd382379e831c80ed41e9cbd0afe07cc426c95',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1154,10 +1154,11 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // control_cockpit's entry/exit and resolve_area's AREA_TIMEOUT describe
   // what they do. track_entity says a named layer that is off is turned on.
   // control_radio says what each action does (which ones make sound).
-  assert.equal(block.length, 31429, 'serialized tool schema length drifted');
+  // fly_to_location takes the place by name only; the city preset IDs are gone.
+  assert.equal(block.length, 31223, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    '0df3d40015c20898f0bc0d15bcbe16bff5b2f7eb6882bbf6a792857ef4838c2a',
+    'fbe6dbede221e9351c5b9cf5b7f23f9bd7d9441a0a976480abcdc223abbbcc04',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

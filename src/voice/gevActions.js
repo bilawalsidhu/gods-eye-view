@@ -1131,6 +1131,12 @@ export function createGevActionRunner({
       if (enabled) _layerEnabledAt.set(layerId, Date.now());
       const layer = dataManager.getAll().find((item) => item.id === layerId);
       const snapshot = layer && enabled ? layerSnapshot(layer) : null;
+      // The Radio layer is its stations on the map; sound is control_radio's.
+      const radioAudio =
+        layerId === 'radio' && enabled
+          ? dataManager.layers.get('radio')?.module?.getUIState?.()
+              ?.audioState || 'stopped'
+          : null;
       return {
         ok: true,
         action: 'set_layer_visibility',
@@ -1139,6 +1145,14 @@ export function createGevActionRunner({
         ...lifecycleSummary,
         ...(snapshot?.feedState ? { feedState: snapshot.feedState } : {}),
         ...(snapshot?.source ? { source: snapshot.source } : {}),
+        ...(radioAudio
+          ? {
+              radioAudio,
+              next: RADIO_SOUNDING.includes(radioAudio)
+                ? undefined
+                : 'The Radio layer shows stations on the map and plays no sound; control_radio play starts a station.',
+            }
+          : {}),
       };
     }
 
