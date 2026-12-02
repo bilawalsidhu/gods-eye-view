@@ -20,6 +20,8 @@ const SHARED_STACK_OBSTACLES = [
   '#intel-hud .hud-left-edge',
   '#intel-hud .hud-right-edge',
   '#cockpit-context',
+  '#cockpit-orbital-readout',
+  '.cockpit-radar-console',
   '#cesium-credits .cesium-credit-logoContainer',
   '#cesium-credits .cesium-credit-textContainer',
   '#gev-credits',
@@ -411,6 +413,16 @@ export class PanelLayoutController {
 
   _syncLeftPanelAdaptiveLayout() {
     if (this.destroyed) return;
+    const orbitalReadout = document.getElementById('cockpit-orbital-readout');
+    if (
+      this._leftStackResizeObserver &&
+      this._observedOrbitalReadout !== orbitalReadout
+    ) {
+      if (this._observedOrbitalReadout)
+        this._leftStackResizeObserver.unobserve(this._observedOrbitalReadout);
+      if (orbitalReadout) this._leftStackResizeObserver.observe(orbitalReadout);
+      this._observedOrbitalReadout = orbitalReadout;
+    }
     layoutLeftPanelRail({
       stack: this._leftPanelStack,
       obstacles: document.querySelectorAll(LEFT_STACK_OBSTACLE_SELECTOR),

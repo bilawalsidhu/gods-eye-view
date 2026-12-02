@@ -1,3 +1,4 @@
+import { sentenceCase } from '../../data/sentenceCase.js';
 import { defineStore } from 'pinia';
 import { computed, markRaw, ref, shallowRef, triggerRef } from 'vue';
 import { layerFeedState } from '../../data/feedState.js';
@@ -13,6 +14,10 @@ import {
   inspectorViewScale,
   inspectorViewTier,
 } from '../inspectorSpatialIndex.js';
+import {
+  aircraftOverheadTest,
+  isOverheadAircraftLayer,
+} from '../inspectorOverhead.js';
 import { STREET_LEVEL_LAYER } from '../streetLevelEvents.js';
 import { DEFAULT_CONTEXT_RADIUS_KM } from '../contextRadius.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
@@ -90,7 +95,8 @@ export function sayWords(words, fallback = '') {
           ? sayWords(value)
           : value;
   if (words.context) values.context = words.context;
-  return t(words.text, values);
+  const said = t(words.text, values);
+  return words.sentence ? sentenceCase(said) : said;
 }
 
 /** A fact's or insight's value in the active language. */
@@ -160,6 +166,12 @@ export function inspectorScope(where) {
     hemisphere: isGlobeView(where) || wholeGround,
   };
 }
+
+/** Aircraft overhead need a ground footprint smaller than a hemisphere. */
+export const aircraftOverheadView = (where) =>
+  Boolean(where) &&
+  where.groundFootprint !== false &&
+  !inspectorScope(where).hemisphere;
 
 /**
  * How high an aircraft can fly, metres: in a sky-only view the candidates
@@ -665,6 +677,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   // These sources fetch a view-sized window, so points outside the view
   // cannot be interpreted as the nearest available results farther away.
   const viewLoaded = new Set([
+    STREET_LEVEL_LAYER,
     'ais-live-vessels',
     'transit',
     'rail',
@@ -701,10 +714,16 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     const module = layerOf(id);
     const selected = options.anchor != null;
     const globe = !selected && tier.globe;
+    const overhead =
+      !globe &&
+      isOverheadAircraftLayer(id) &&
+      Number.isFinite(options.overheadRadius) &&
+      (selected || aircraftOverheadView(where));
     const local =
-      !globe && supportsLocalScopes(id) && !options.query && !options.page;
-    // Only a selected item has a radius, around the item. With nothing
-    // selected every layer reads In view (Satellites use nearbyLayers).
+      !globe &&
+      (supportsLocalScopes(id) || overhead) &&
+      !options.query &&
+      !options.page;
     const dual = local && selected;
     if (local && !row.stats?.count) {
       const tone = layerFeedState(row.stats);
@@ -744,18 +763,27 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       row.stats?.count,
       options.revision,
     ]);
-    const optionsKey = JSON.stringify([
+    const settings = [
       selected ? radius : null,
       globe,
       sky,
       nearestOnly,
-      options.anchor,
       options.excludeKey,
       options.limit,
       options.query,
       options.page,
       options.beyond,
+      overhead ? options.overheadRadius : null,
       getLocale(),
+    ];
+    const optionsKey = JSON.stringify([...settings, options.anchor]);
+    // The observer and Overhead range keep the exit margin across movement
+    // and changes of card radius, page or language.
+    const overheadKey = JSON.stringify([
+      globe,
+      sky,
+      overhead ? options.overheadRadius : null,
+      selected ? (card.value?.key ?? null) : null,
     ]);
     const scopeKey = `${optionsKey}:${viewKey(where, where.corners)}`;
     const key = `${revision}:${scopeKey}`;
@@ -814,6 +842,13 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       const eye = where.eye ?? where.center;
       const bounds = sky || dual ? [] : [rect];
       if (dual) bounds.push(inspectorPointBounds(anchor, radius));
+      if (overhead) {
+        bounds.push(
+          selected
+            ? inspectorPointBounds(anchor, options.overheadRadius)
+            : expandInspectorBounds(rect, options.overheadRadius),
+        );
+      }
       if (skyAircraft)
         bounds.push(
           inspectorPointBounds(
@@ -860,6 +895,29 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         index: source?.index,
         localScopes: dual ? { anchor, excludeKey: options.excludeKey } : null,
         beyond: options.beyond ?? 0,
+        overhead: overhead
+          ? {
+              radius: options.overheadRadius,
+              distance: selected
+                ? (at) => greatCircleKm(anchor, at)
+                : inspectorGroundDistance(where, rect, false),
+              ...(!selected && {
+                rowDistance: (at) => greatCircleKm(anchor, at),
+              }),
+              aircraft:
+                aircraft && (selected || tier.city)
+                  ? aircraftOverheadTest({
+                      ...anchor,
+                      altitudeM:
+                        anchor.altitudeM ?? (selected ? 0 : where.groundM),
+                    })
+                  : null,
+              previous:
+                previous?.overheadKey === overheadKey
+                  ? (previous.value?.overhead?.keys ?? new Set())
+                  : new Set(),
+            }
+          : null,
         collectPopulation: summarizePopulation && !globe,
         nearestOnly,
         isPoint: inspectorPointRecord,
@@ -968,6 +1026,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       key,
       scopeKey,
       optionsKey,
+      overheadKey,
       value,
       at: now,
       revision,
@@ -979,10 +1038,12 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
 
   /**
    * @param {string[]} ids
-   * @param {{list?: boolean}} [options] `list`: a layer card's sorted list
-   *   (rows in range, then rows past it), not the three nearest.
+   * @param {{list?: boolean, overheadRadius?: number}} [options] `list`: a
+   *   layer card's sorted list (rows in range, then rows past it), not the
+   *   three nearest. `overheadRadius`: km within which aircraft count as
+   *   Overhead.
    */
-  function inspectorGroups(ids, { list = false } = {}) {
+  function inspectorGroups(ids, { list = false, overheadRadius } = {}) {
     const enabled = new Map(liveLayers().map((row) => [row.id, row]));
     scopeIndex.retain(enabled);
     for (const id of scopedAnswers.keys())
@@ -990,7 +1051,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     const sized = list ? { limit: LIST_ROWS, beyond: LIST_BEYOND_ROWS } : {};
     return ids.flatMap((id) => {
       const row = enabled.get(id);
-      const group = row && inspectorGroup(id, undefined, { row, ...sized });
+      const group =
+        row && inspectorGroup(id, undefined, { row, ...sized, overheadRadius });
       return group ? [group] : [];
     });
   }
@@ -1206,14 +1268,30 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    * revision. A failed radius read has no count and no selectable items.
    * @param {number} lat
    * @param {number} lon
-   * @param {{radiusKm?: number, limit?: number, query?: string, excludeKey?: string, excludeLayers?: string[], onlyLayers?: string[], breakdown?: boolean, overheadRange?: boolean, closestFlights?: boolean}} [options]
+   * @param {{radiusKm?: number, limit?: number, query?: string, excludeKey?: string, excludeLayers?: string[], onlyLayers?: string[], breakdown?: boolean, overheadRange?: boolean, closestFlights?: boolean, beyondLayers?: string[]|null, footprint?: object|null}} [options]
    *   `closestFlights` lists Flights' closest three when its radius is empty.
+   * @param {string[]|null} [options.beyondLayers] Layers allowed to return rows outside the radius.
+   * @param {object|null} [options.footprint] The view (`corners`, `rect`,
+   *   `heightM`) whose ground distance the radius is measured from, instead
+   *   of the point.
    */
   function nearbyLayers(lat, lon, options = {}) {
     void managerVersion.value;
     const dm = dataManager();
     if (!dm || !Number.isFinite(lat) || !Number.isFinite(lon)) return [];
-    const { onlyLayers = null, excludeLayers = [], ...asked } = options;
+    const {
+      onlyLayers = null,
+      excludeLayers = [],
+      beyondLayers = null,
+      footprint = null,
+      ...asked
+    } = options;
+    // A hemisphere or whole-globe stand-in has no ground footprint: measure
+    // from the view centre instead, as for a sky-only view.
+    const groundDistance =
+      footprint?.rect && !inspectorScope(footprint).hemisphere
+        ? inspectorGroundDistance(footprint, footprint.rect, false)
+        : null;
     const scope = onlyLayers ? nearbyFiltered : nearbyCard;
     const rows = liveLayers(dm).filter(
       (row) =>
@@ -1221,7 +1299,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         !excludeLayers.includes(row.id),
     );
     const layers = rows.map((row) => row.id).join('|');
-    const place = `${lat},${lon}`;
+    const place = footprint
+      ? viewKey(footprint, footprint.corners)
+      : `${lat},${lon}`;
     const changed = readLayers(
       scope.cache,
       rows,
@@ -1235,6 +1315,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         asked.overheadRange === true,
         asked.closestFlights === true,
         asked.beyond ?? 0,
+        beyondLayers,
         getLocale(),
       ]),
       (row, onSnapshotFallback) =>
@@ -1244,6 +1325,11 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
           { lat, lon },
           {
             ...asked,
+            beyond:
+              beyondLayers && !beyondLayers.includes(row.id) ? 0 : asked.beyond,
+            groundDistance: groundDistance
+              ? (at) => (at ? groundDistance(at) : Infinity)
+              : null,
             closestFallback:
               asked.closestFlights === true && row.id === 'flights',
             shownLayerName,
@@ -1800,8 +1886,11 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   }
   /** Fly back to a pinned view: the camera as it was (see setView's pose). */
   const flyToPose = (pose) => shell.value?.flyToPose?.(pose);
-  const setRadiusRing = (centre, radiusKm) =>
-    shell.value?.setRadiusRing?.(centre, radiusKm);
+  /** `owned`: whether an open Context view keeps the ring on the item. */
+  const setRadiusRing = (centre, radiusKm, options) =>
+    shell.value?.setRadiusRing?.(centre, radiusKm, options);
+  /** Hide the range ring while a body mode covers the Context rail. */
+  const coverRadiusRing = (covered) => shell.value?.coverRadiusRing?.(covered);
   const follow = () => {
     if (!card.value) return;
     shell.value?.follow?.(card.value);
@@ -1877,6 +1966,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     refresh,
     flyTo,
     setRadiusRing,
+    coverRadiusRing,
     follow,
     toggleFollow,
     ask,

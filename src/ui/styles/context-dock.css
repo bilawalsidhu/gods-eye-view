@@ -341,3 +341,46 @@ body.context-docked
   .global-context-panel-inner:has(.context-mini-foot > .radio-mini) {
   scroll-padding-bottom: 4rem;
 }
+
+/* Worldwide counts: an even two-column grid of same-height tiles, icon and
+   name on top, the number below, the age quieter under it. */
+.view-context__tiles--counts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 0.4rem;
+  margin-bottom: 0.6rem;
+}
+
+.view-context__tiles--counts .view-context__tile {
+  justify-content: flex-start;
+  gap: 0.25rem;
+  padding: 0.5rem 0.6rem;
+}
+
+.view-context__tiles--counts .view-context__tile-name {
+  font-size: 0.62rem;
+  letter-spacing: 0.02em;
+}
+
+.view-context__tiles--counts .view-context__tile-name .material-symbols-outlined {
+  width: 1rem;
+  font-size: 0.95rem;
+  text-align: center;
+}
+
+.view-context__tiles--counts .view-context__tile strong {
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.view-context__tiles--counts .view-context__tile-age {
+  margin-top: auto;
+  color: rgba(199, 214, 222, 0.45);
+  font-size: 0.54rem;
+}
+
+@media (max-width: 340px) {
+  .view-context__tiles--counts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
