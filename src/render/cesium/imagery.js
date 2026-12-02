@@ -916,8 +916,9 @@ export function createCesiumImagery(
           }
         } else if (target) {
           const current = target.indexOf(layer);
-          // Removing a frame below the insertion point shifts it down one.
-          const insertion = current < place ? place - 1 : place;
+          // Removing a frame below the insertion point shifts it down one; a
+          // frame no longer in the collection goes straight to the point.
+          const insertion = current >= 0 && current < place ? place - 1 : place;
           if (current !== insertion) {
             target.remove(layer, false);
             target.add(layer, Math.min(insertion, target.length));

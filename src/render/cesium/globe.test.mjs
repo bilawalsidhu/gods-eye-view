@@ -243,7 +243,8 @@ const order = (collection) =>
 
 /**
  * Cesium draping a tileset's imagery on a model whose imagery mapping is
- * ready: it reads the provider of every layer on the tileset.
+ * ready: it reads the provider of every layer on the tileset. The stub shapes
+ * match Cesium 1.138's ImageryPipelineStage; recheck them after an upgrade.
  */
 function drape(tileset) {
   Cesium.ImageryPipelineStage.process(
