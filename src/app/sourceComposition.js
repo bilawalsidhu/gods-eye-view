@@ -11,7 +11,7 @@ export const CATALOG_SOURCE_CONTRACTS = Object.freeze({
   directions: contract(['directions'], ['getRoute']),
   'recent-imagery': contract(
     ['recent-imagery'],
-    ['searchHls', 'getThumbnail', 'getTileTemplate'],
+    ['search', 'searchHls', 'getThumbnail', 'getTileTemplate'],
   ),
   flights: contract(['flights'], ['getSnapshot']),
   // Optional `getIdentities`: the military registry's background refresh

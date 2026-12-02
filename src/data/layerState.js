@@ -273,12 +273,22 @@ function boundedIntegerOption(key, token, defaultValue, { min, max }) {
 }
 
 /**
- * Recent Imagery day: runtime key `S30:2026-09-18`, URL form `S20260918`.
+ * Recent Imagery day: runtime key `S30:2026-09-18`, URL form `S20260918`; Sentinel-2 10 m uses `E`.
  * The calendar is checked both ways, and "today" is never consulted, so a
  * link decodes the same whenever it is opened.
  */
-const IMAGERY_LETTERS = Object.freeze({ S30: 'S', L30: 'L', VIIRS: 'V' });
-const IMAGERY_PRODUCTS = Object.freeze({ S: 'S30', L: 'L30', V: 'VIIRS' });
+const IMAGERY_LETTERS = Object.freeze({
+  S30: 'S',
+  L30: 'L',
+  VIIRS: 'V',
+  S2: 'E',
+});
+const IMAGERY_PRODUCTS = Object.freeze({
+  S: 'S30',
+  L: 'L30',
+  V: 'VIIRS',
+  E: 'S2',
+});
 
 function imageryKey(product, year, month, day) {
   const time = Date.UTC(Number(year), Number(month) - 1, Number(day));
@@ -296,7 +306,7 @@ function imageryPinOption(key, token) {
     token,
     defaultValue: null,
     normalize: (value) => {
-      const match = /^(S30|L30|VIIRS):(\d{4})-(\d{2})-(\d{2})$/.exec(
+      const match = /^(S30|L30|VIIRS|S2):(\d{4})-(\d{2})-(\d{2})$/.exec(
         typeof value === 'string' ? value.trim() : '',
       );
       return match ? imageryKey(match[1], match[2], match[3], match[4]) : null;
@@ -306,7 +316,7 @@ function imageryPinOption(key, token) {
       return `${IMAGERY_LETTERS[product]}${day.replaceAll('-', '')}`;
     },
     decode: (value) => {
-      const match = /^([SLV])(\d{4})(\d{2})(\d{2})$/.exec(
+      const match = /^([SLVE])(\d{4})(\d{2})(\d{2})$/.exec(
         typeof value === 'string' ? value : '',
       );
       return match
@@ -532,6 +542,7 @@ const OPTION_GROUPS = Object.freeze({
       boundedIntegerOption('split', 'p', 50, { min: 0, max: 100 }),
     ),
     booleanOption('viirs', 'v', false),
+    booleanOption('s2', 'x', true),
   ]),
   'street-level': Object.freeze([
     // Preserve the published Mapillary token; custom switches use stable IDs.

@@ -33,6 +33,7 @@
     "STARLINK",
     "STARLINK ···",
     "STARLINK ⚠",
+    "SENTINEL-2 · 10 m",
     "Sentinel-2",
     "Sentinel-2 L2A",
     "TLE",
@@ -194,6 +195,7 @@
     "San Francisco",
     "Scanlines",
     "Scope",
+    "SENTINEL-2 · 10 m",
     "Sentinel-2",
     "Sentinel-2 L2A",
     "Sonar",
@@ -513,7 +515,8 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "SENTINEL-2 · 10 m"
   ],
   "fr": [
     "1 min/s",
@@ -780,7 +783,8 @@
     "ΔN",
     "Ⅱ PAUSE",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "SENTINEL-2 · 10 m"
   ],
   "it": [
     "1 min/s",
@@ -903,6 +907,7 @@
     "Sahel",
     "San Francisco",
     "Scope",
+    "SENTINEL-2 · 10 m",
     "Sentinel-2",
     "Sentinel-2 L2A",
     "Sonar",
@@ -1061,6 +1066,7 @@
     "STARLINK",
     "STARLINK ···",
     "STARLINK ⚠",
+    "SENTINEL-2 · 10 m",
     "Sentinel-2",
     "Sentinel-2 L2A",
     "TLE",
@@ -1242,6 +1248,7 @@
     "STATUS",
     "Sahel",
     "Sensor",
+    "SENTINEL-2 · 10 m",
     "Sentinel-2",
     "Sentinel-2 L2A",
     "Sentinel-2 via HLS",
@@ -1373,7 +1380,8 @@
     "FL{n}",
     "< 2%",
     "2–10%",
-    "> 10%"
+    "> 10%",
+    "SENTINEL-2 · 10 m"
   ],
   "sv": [
     "STATION",
@@ -1444,6 +1452,7 @@
     "POSITION {age}",
     "fire behavior|Minimal",
     "{county} County",
+    "SENTINEL-2 · 10 m",
     "Sentinel-2",
     "Sentinel-2 L2A",
     "Sentinel-2 via HLS",
@@ -1618,7 +1627,8 @@
     "FL{n}",
     "< 2%",
     "2–10%",
-    "> 10%"
+    "> 10%",
+    "SENTINEL-2 · 10 m"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1654,6 +1664,7 @@
     "STARLINK",
     "STARLINK ···",
     "STARLINK ⚠",
+    "SENTINEL-2 · 10 m",
     "Sentinel-2",
     "Sentinel-2 L2A",
     "TLE",
@@ -1745,6 +1756,7 @@
     "STARLINK",
     "STARLINK ···",
     "STARLINK ⚠",
+    "SENTINEL-2 · 10 m",
     "Sentinel-2",
     "Sentinel-2 L2A",
     "TLE",
@@ -1831,6 +1843,7 @@
     "978 MHz UAT",
     "ALT {altitude} FT · GS {speed} KT · TRK {track}",
     "V/S {rate} FPM",
+    "SENTINEL-2 · 10 m",
     "Sentinel-2",
     "Sentinel-2 L2A",
     "Landsat 8/9",

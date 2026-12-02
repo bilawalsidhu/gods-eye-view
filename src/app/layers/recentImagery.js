@@ -9,7 +9,7 @@ const imageryTime = worldTimeFor('recent-imagery');
 /** Construct imagery presentation over one explicitly supplied acquisition source. */
 export function createApplicationRecentImagery({ source }) {
   return createRecentImageryLayer({
-    catalog: { searchHls: (...args) => source.searchHls(...args) },
+    catalog: { search: (...args) => source.search(...args) },
     renderer: createRecentImageryRenderer({
       requestRender: governorRequestRender,
       tileTemplate: (...args) => source.getTileTemplate(...args),

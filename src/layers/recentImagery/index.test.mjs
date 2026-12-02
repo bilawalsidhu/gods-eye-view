@@ -947,6 +947,7 @@ test('share links restore the box, both pins, the mode and a non-default split o
     mode: 2,
     split: 30,
     viirs: true,
+    s2: true,
   });
   assert.deepEqual(f.dataManager.adopted, [], 'a restore publishes nothing');
   // String modes and junk.
@@ -970,19 +971,20 @@ test('restored pins the catalog no longer lists are dropped and START HERE previ
   assert.equal(f.snap().auto.reason, 'clear');
 });
 
-test('the data-panel row carries only the two source chips', async () => {
+test('the data-panel row carries only the three source chips', async () => {
   const f = fixture({ viirs: false });
   await f.ready();
   const { chips } = f.layer.getRowControls();
   assert.deepEqual(
     chips.map(({ id, label, active, params }) => [id, label, active, params]),
     [
+      ['s2', 'SENTINEL-2 · 10 m', true, { s2: false }],
       ['hls', 'MORE DETAIL · 30 m', true, { hls: false }],
       ['viirs', 'DAILY OVERVIEW · 250 m', false, { viirs: true }],
     ],
   );
-  f.layer.setParams(chips[1].params);
-  assert.equal(f.layer.getRowControls().chips[1].active, true);
+  f.layer.setParams(chips[2].params);
+  assert.equal(f.layer.getRowControls().chips[2].active, true);
   assert.equal(f.layer.getParams().viirs, true);
 });
 
@@ -1646,7 +1648,7 @@ function realLayer({
   const globe = fakeGlobePort();
   const layer = createRecentImageryLayer({
     catalog: {
-      searchHls: async () => ({ candidates, truncated: false, errors: [] }),
+      search: async () => ({ candidates, truncated: false, errors: [] }),
     },
     renderer: createRecentImageryRenderer({
       tileTemplate: gibsTemplate,
@@ -2189,4 +2191,38 @@ test('Escape ends a deferred hand-over, and a followed pick keeps Esri through i
   await settleTimes(8);
   assert.equal(g.owned().a?.key, L16);
   assert.deepEqual(controller.calls.slice(before), [], 'no stack switches');
+});
+
+test('the S2 chip hides and shows Sentinel-2 days', async () => {
+  const E27 = 'S2:2026-09-20';
+  const f = fixture();
+  await f.ready([
+    candidate('VIIRS', '2026-09-21'),
+    candidate('S2', '2026-09-20', 3),
+    candidate('S30', '2026-09-18', 12),
+  ]);
+  const keys = () => f.snap().candidates.map((c) => c.key);
+  assert.ok(keys().includes(E27));
+  assert.equal(f.snap().sources.s2, true);
+  assert.equal(f.layer.setSources({ s2: false }), true);
+  assert.equal(f.snap().sources.s2, false);
+  assert.deepEqual(keys(), [V21, S18]);
+  assert.equal(f.snap().recommended.key, S18);
+  assert.equal(f.layer.getParams().s2, false);
+  assert.equal(f.layer.setSources({ s2: true }), true);
+  assert.ok(keys().includes(E27));
+  assert.equal(f.layer.getRowControls().chips[0].id, 's2');
+});
+
+test('a 300 km box reports tenMetre too-large', async () => {
+  const f = fixture();
+  assert.equal(f.snap().tenMetre, 'ok');
+  f.layer.enable();
+  assert.equal(
+    f.layer.setBox({ west: -99.5, south: 29, east: -96.5, north: 31.5 }),
+    true,
+  );
+  assert.equal(f.snap().tenMetre, 'too-large');
+  f.layer.setBox(BOX);
+  assert.equal(f.snap().tenMetre, 'ok');
 });

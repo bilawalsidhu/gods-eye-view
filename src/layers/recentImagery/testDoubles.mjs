@@ -325,7 +325,7 @@ export function fakeCatalog() {
   const searches = [];
   return {
     searches,
-    searchHls(request) {
+    search(request) {
       return new Promise((resolve, reject) => {
         request.signal?.addEventListener('abort', () =>
           reject(new Error('aborted')),

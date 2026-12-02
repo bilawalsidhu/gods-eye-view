@@ -2622,6 +2622,7 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     mode: 0,
     split: 50,
     viirs: false,
+    s2: true,
   });
   const state = createDefaultLayerState();
   state.enabledLayerIds = ['recent-imagery', 'flights'];
@@ -2635,6 +2636,7 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     mode: 2,
     split: 37,
     viirs: true,
+    s2: true,
   };
   const encoded = encode(state);
   assert.ok(
@@ -2721,6 +2723,7 @@ test('recent-imagery rejects impossible days and out-of-range edges instead of r
       mode: 0,
       split: 50,
       viirs: false,
+      s2: true,
     },
   );
   // An oversized payload fails closed at the shared 512-character cap.
@@ -3332,4 +3335,32 @@ test('a shared layer payload wins over start layers', async () => {
   assert.deepEqual(coordinator.getDurableState().enabledLayerIds, ['radio']);
   assert.equal(manager.isEnabled('earthquakes'), false);
   coordinator.destroy();
+});
+
+test('S2 days round-trip as E', () => {
+  const state = createDefaultLayerState();
+  state.enabledLayerIds = ['recent-imagery'];
+  state.options['recent-imagery'] = {
+    a: 'S2:2026-11-29',
+    b: 'S30:2026-09-18',
+  };
+  const encoded = encode(state);
+  assert.ok(encoded.includes('1.a.E20261129'), encoded);
+  assert.ok(encoded.includes('1.b.S20260918'), encoded);
+  const decoded = decodeLayerStateParams(new URLSearchParams(encoded));
+  assert.equal(decoded.options['recent-imagery'].a, 'S2:2026-11-29');
+  assert.equal(decoded.options['recent-imagery'].b, 'S30:2026-09-18');
+  assert.equal(imageryOptions('1.a.E20261329').a, null);
+});
+
+test('the s2 chip is stored only when off', () => {
+  assert.equal(createDefaultLayerState().options['recent-imagery'].s2, true);
+  const state = createDefaultLayerState();
+  state.enabledLayerIds = ['recent-imagery'];
+  const bare = new URLSearchParams(encode(state)).get('lo') || '';
+  assert.doesNotMatch(bare, /\.x\./);
+  state.options['recent-imagery'] = { s2: false };
+  assert.ok(encode(state).includes('1.x.0'), encode(state));
+  assert.equal(imageryOptions('1.x.0').s2, false);
+  assert.equal(imageryOptions('1.a.S20260918').s2, true);
 });

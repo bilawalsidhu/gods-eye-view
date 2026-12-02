@@ -35,6 +35,7 @@ import {
   utcDay,
   validateBox,
   sizeRefusal,
+  tenMetreAllowed,
   SLOT_IDS,
   clampUnit,
 } from './model.js';
@@ -80,10 +81,10 @@ const modeFrom = (value) =>
 
 /**
  * Create the layer.
- * @param {{ catalog?: { searchHls: Function }, renderer: object, thumbnails: object, host?: Function, globeOf?: Function, now?: () => Date, setTimeoutImpl?: Function, clearTimeoutImpl?: Function }} options
+ * @param {{ catalog?: { search: Function }, renderer: object, thumbnails: object, host?: Function, globeOf?: Function, now?: () => Date, setTimeoutImpl?: Function, clearTimeoutImpl?: Function }} options
  */
 export function createRecentImageryLayer({
-  catalog = { searchHls },
+  catalog = { search: searchHls },
   renderer,
   thumbnails,
   host = resolveImageryHost,
@@ -113,7 +114,7 @@ export function createRecentImageryLayer({
   let _searchAbort = null;
   let _lastUpdate = null;
 
-  const _sources = { hls: true, viirs: false };
+  const _sources = { s2: true, hls: true, viirs: false };
   let _showUnavailable = false;
   let _focusKey = null;
   let _visible = { first: 0, last: 5 };
@@ -647,7 +648,7 @@ export function createRecentImageryLayer({
     _catalogError = null;
     notify();
     try {
-      const result = await catalog.searchHls({
+      const result = await catalog.search({
         box: _box,
         days: CATALOG_DAYS,
         now: now(),
@@ -839,7 +840,7 @@ export function createRecentImageryLayer({
 
   function applySources(next) {
     let changed = false;
-    for (const id of ['hls', 'viirs']) {
+    for (const id of ['s2', 'hls', 'viirs']) {
       if (next?.[id] == null || Boolean(next[id]) === _sources[id]) continue;
       _sources[id] = Boolean(next[id]);
       changed = true;
@@ -1222,7 +1223,7 @@ export function createRecentImageryLayer({
     /**
      * Turn the source groups on or off. Off takes their cards and drapes
      * away and labels their pins "Source off"; on restores them.
-     * @param {{ hls?: boolean, viirs?: boolean }} next
+     * @param {{ s2?: boolean, hls?: boolean, viirs?: boolean }} next
      * @returns {boolean} Whether anything changed.
      */
     setSources(next) {
@@ -1357,6 +1358,8 @@ export function createRecentImageryLayer({
         zoomToFit: Boolean(_boxError && _refusalTarget),
         searching: _searching,
         sources: { ..._sources },
+        /** Whether the 10 m product serves the box; follows the box itself. */
+        tenMetre: !_box || tenMetreAllowed(_box) ? 'ok' : 'too-large',
         showUnavailable: _showUnavailable,
         hiddenCount: _showUnavailable
           ? 0
@@ -1425,6 +1428,13 @@ export function createRecentImageryLayer({
       return {
         chips: [
           {
+            id: 's2',
+            label: t('SENTINEL-2 · 10 m'),
+            active: _sources.s2,
+            title: t('Sentinel-2 L2A, 10 m, every 2–5 days'),
+            params: { s2: !_sources.s2 },
+          },
+          {
             id: 'hls',
             label: t('MORE DETAIL · 30 m'),
             active: _sources.hls,
@@ -1458,7 +1468,7 @@ export function createRecentImageryLayer({
     /**
      * Share-link and row-chip options: box edges as integers at degrees ×
      * 100000, the `a` and `b` pins, `mode` (0 image, 1 basemap, 2 A / B),
-     * `split` percent, `hls` / `viirs` source toggles.
+     * `split` percent, `s2` / `hls` / `viirs` source toggles.
      * @param {object} params
      * @returns {boolean}
      */
@@ -1523,6 +1533,7 @@ export function createRecentImageryLayer({
         mode: MODES.indexOf(_mode),
         split: Math.round(_split * 100),
         viirs: _sources.viirs,
+        s2: _sources.s2,
       };
     },
 

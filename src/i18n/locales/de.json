@@ -1655,6 +1655,8 @@
   "{label} catalog unavailable · {detail}": "{label}-Katalog nicht verfügbar · {detail}",
   "Daily overview for today may still be empty until the pass": "Die tägliche Übersicht für heute kann bis zum Überflug noch leer sein",
   "Box and images cleared": "Bereich und Bilder gelöscht",
+  "SENTINEL-2 · 10 m": "SENTINEL-2 · 10 m",
+  "Sentinel-2 L2A, 10 m, every 2–5 days": "Sentinel-2 L2A, 10 m, alle 2–5 Tage",
   "MORE DETAIL · 30 m": "MEHR DETAILS · 30 m",
   "Sentinel-2 and Landsat via HLS, 30 m, every 2–6 days": "Sentinel-2 und Landsat über HLS, 30 m, alle 2–6 Tage",
   "DAILY OVERVIEW · 250 m": "TÄGLICHE ÜBERSICHT · 250 m",
