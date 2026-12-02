@@ -1,5 +1,5 @@
 import { json2satrec, twoline2satrec } from 'satellite.js';
-import { parseTleText, tleCatalogNumber } from './tle.js';
+import { parseTleText, tleCatalogNumber, tleLineLaunchYear } from './tle.js';
 
 /**
  * Parse a CelesTrak GP catalog into `{ name, omm }` or `{ name, line1, line2 }`
@@ -42,7 +42,14 @@ export function elementsLaunchYear(entry) {
     const match = /^(\d{4})-/.exec(String(entry.omm.OBJECT_ID ?? ''));
     return match ? Number(match[1]) : null;
   }
-  const shortYear = Number(String(entry.line1 || '').slice(9, 11));
-  if (!Number.isFinite(shortYear)) return null;
-  return shortYear >= 57 ? 1900 + shortYear : 2000 + shortYear;
+  return tleLineLaunchYear(entry.line1);
+}
+
+/**
+ * The COSPAR ID (`1998-067A`) of an OMM entry, or null. TLE line 1 only
+ * carries a two-digit year; `cosparIdFromTleLine1` reads that form.
+ */
+export function elementsCosparId(entry) {
+  const id = String(entry.omm?.OBJECT_ID ?? '').trim();
+  return /^\d{4}-\d{3}[A-Z]{1,3}$/.test(id) ? id : null;
 }

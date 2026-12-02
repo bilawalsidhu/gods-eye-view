@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { propagate } from 'satellite.js';
 import {
   elementsCatalogNumber,
+  elementsCosparId,
   elementsLaunchYear,
   parseOrbitalElements,
   satrecFromElements,
@@ -55,6 +56,7 @@ test('OMM JSON keeps six-digit catalog numbers that TLE cannot carry', () => {
   assert.equal(satrec.error, 0);
   assert.equal(Number(satrec.satnum), 101031);
   assert.deepEqual(entries.map(elementsLaunchYear), [1998, 2026]);
+  assert.deepEqual(entries.map(elementsCosparId), ['1998-067A', '2026-233A']);
 });
 
 test('OMM and TLE for the same element set propagate to the same position', () => {

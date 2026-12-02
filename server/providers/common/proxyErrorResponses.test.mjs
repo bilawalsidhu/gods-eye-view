@@ -5,9 +5,10 @@ import path from 'node:path';
 import { providerCooldownMs } from '../space/cooldown.js';
 import { parseTerrainPoints } from '../../../src/data/terrainHeightsProxy.js';
 import { readResponseTextCapped, coalesceProxyRequest } from '../../../src/sources/httpBody.js';
-import { parseTleText, tleCatalogNumber } from '../../../src/sources/tle.js';
+import { elementsCatalogNumber, parseOrbitalElements } from '../../../src/sources/orbitalElements.js';
 import { makeRateLimiter, clientKey, clientNetworkKey, resolvePerMinuteCap } from './rate-limit.js';
 import { discardBody } from './http.js';
+import { encodedBody, gzipBody } from './compress.js';
 
 const source = ['local.js', 'common/http.js', 'aircraft/enrichment.js', 'terrain.js', 'space/celestrak.js', 'space/launch-library.js', '../../src/data/spaceProviderRequests.js']
   .map(file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'))
@@ -26,7 +27,8 @@ function extract(name) {
 function fixture(name, overrides = {}, preview = false) {
   const logs = [];
   const deps = {
-    readResponseTextCapped, coalesceProxyRequest, providerCooldownMs, parseTleText, tleCatalogNumber,
+    readResponseTextCapped, coalesceProxyRequest, providerCooldownMs, parseOrbitalElements, elementsCatalogNumber,
+    encodedBody, gzipBody,
     // adsbdb releases the bodies of the replies it does not read.
     discardBody,
     // The rate-limited proxies reach for these; give them the real ones so a
@@ -52,10 +54,10 @@ function fixture(name, overrides = {}, preview = false) {
     resolveTerrainHeightRequest: async () => { throw new Error(detail); },
     ...overrides,
   };
-  const helpers = ['launchLibraryRequestHeaders', 'celestrakTleUrl', 'celestrakSatcatUrl', 'launchLibraryRecentUrl'].map(extract).join('\n');
+  const helpers = ['launchLibraryRequestHeaders', 'celestrakTleUrl', 'celestrakOmmUrl', 'celestrakSatcatUrl', 'launchLibraryRecentUrl'].map(extract).join('\n');
   const plugin = new Function(...Object.keys(deps), `${helpers}\n${extract(name)}\nreturn ${name}();`)(...Object.values(deps));
   let middleware;
-  // A plugin with several routes (CelesTrak: TLEs, then SATCAT) is tested on its first.
+  // A plugin with several routes (CelesTrak: element sets, then SATCAT) is tested on its first.
   plugin[preview ? 'configurePreviewServer' : 'configureServer']({ middlewares: { use(_route, handler) { middleware ??= handler; } } });
   return {
     logs,
@@ -140,19 +142,20 @@ test('CelesTrak retains invalid-group and unavailable responses', async () => {
   assert.equal(res.headers['x-tle-cache'], 'NONE');
 });
 
-test('CelesTrak retains fresh and stale TLE caches', async () => {
+test('CelesTrak retains fresh and stale element caches', async () => {
   let now = Date.now();
   let calls = 0;
+  const omm = '[{"NORAD_CAT_ID":25544}]';
   const app = fixture('celestrakProxy', {
     Date: class extends Date { static now() { return now; } },
-    fetch: async () => { if (++calls > 1) throw new Error(detail); return new Response('1 valid-fixture-TLE'); },
+    fetch: async () => { if (++calls > 1) throw new Error(detail); return new Response(omm); },
   });
   assert.equal((await app.request('/stations')).headers['x-tle-cache'], 'MISS');
   assert.equal((await app.request('/stations')).headers['x-tle-cache'], 'HIT');
   now += 7 * 3600_000;
   const stale = await app.request('/stations');
   assert.equal(stale.status, 200);
-  assert.equal(stale.body, '1 valid-fixture-TLE');
+  assert.equal(stale.body, omm);
   assert.equal(stale.headers['x-tle-cache'], 'STALE-ERROR');
 });
 

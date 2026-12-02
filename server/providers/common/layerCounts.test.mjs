@@ -224,6 +224,19 @@ test('OpenSky: the count endpoint reports when the aircraft were observed', asyn
 
 const tle = (norad) =>
   `SAT ${norad}\n1 ${norad}U 98067A   26001.00000000  .00000000  00000-0  00000-0 0  9990\n2 ${norad}  51.6400 000.0000 0000000   0.0000   0.0000 15.50000000    00\n`;
+/** CelesTrak OMM JSON, the format the proxy fetches; TLE stays for old caches. */
+const omm = (...records) =>
+  JSON.stringify(
+    records.map((record) =>
+      typeof record === 'number'
+        ? {
+            OBJECT_NAME: `SAT ${record}`,
+            NORAD_CAT_ID: record,
+            EPOCH: '2026-01-01T00:00:00.000000',
+          }
+        : record,
+    ),
+  );
 
 test('each local composition reads counts from its own CelesTrak cache and deduplicates paired records', async (t) => {
   const now = 1_800_000_000_000;
@@ -238,11 +251,12 @@ test('each local composition reads counts from its own CelesTrak cache and dedup
   t.mock.method(fsp, 'rename', async () => {});
   const upstream = t.mock.method(globalThis, 'fetch', async (url) => {
     const group = new URL(url).searchParams.get('GROUP');
-    const orphan = 'ORPHAN\n1 12345U trailing\n';
+    // A record without an epoch is skipped, like an orphan TLE line.
+    const orphan = { OBJECT_NAME: 'ORPHAN', NORAD_CAT_ID: 12345 };
     const body =
       group === 'stations'
-        ? tle('25544') + tle('A0000') + tle('   42')
-        : tle('25544') + tle('00042') + tle('20580') + orphan;
+        ? omm(25544, 100000, 42)
+        : omm(25544, 42, 20580, orphan);
     return new Response(body);
   });
 
@@ -369,7 +383,7 @@ test('CelesTrak cold counts read only existing core TLE caches', async (t) => {
 test('CelesTrak counts prefer a fresh in-memory feed over an overlapping raw disk read', async (t) => {
   const now = 1_800_000_000_000;
   const stale = JSON.stringify({ at: now - 7 * 3600_000, body: tle('25544') });
-  const fresh = tle('25544') + tle('20580');
+  const fresh = omm(25544, 20580);
   const staleRead = Promise.withResolvers();
   const countReading = Promise.withResolvers();
   let firstRead = true;
@@ -416,13 +430,13 @@ test('CelesTrak counts prefer a fresh in-memory feed over an overlapping raw dis
   assert.equal(upstream.mock.callCount(), 1);
 });
 
-test('CelesTrak counts reflect the last usable cache when atomic TLE persistence fails', async (t) => {
+test('CelesTrak counts reflect the last usable cache when atomic persistence fails', async (t) => {
   await cacheDir(t);
   const raw = path.resolve('.gev-cache/celestrak-stations.json');
   const at = 1_800_000_000_000;
   const now = at + 7 * 3600_000;
   const old = { at, body: tle('25544') };
-  const fresh = old.body + tle('20580');
+  const fresh = omm(25544, 20580);
   await writeFile(raw, JSON.stringify(old));
   t.mock.method(Date, 'now', () => now);
   const upstream = t.mock.method(

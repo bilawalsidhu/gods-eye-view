@@ -637,17 +637,19 @@
     "modules": [
       "server/providers/space.js",
       "server/providers/space/celestrak.js",
+      "src/sources/orbitalElements.js",
       "src/sources/tle.js",
       "server/providers/common/same-site.js",
       "src/localRequestGate.mjs",
       "server/providers/space/cooldown.js",
       "server/providers/space/launch-library.js",
       "server/providers/common/http.js",
+      "server/providers/common/compress.js",
       "src/data/spaceProviderRequests.js",
       "src/sources/httpBody.js",
       "src/i18n/marker.js"
     ],
-    "external": []
+    "external": ["satellite.js"]
   },
   "space-requests": {
     "exports": ["./sources/space"],
