@@ -1105,6 +1105,7 @@
   "VIIRS daily mosaic, 250 m, follows broad changes; little detail under 25 km": "Mosaico giornaliero VIIRS, 250 m, mostra i cambiamenti su vasta scala; pochi dettagli sotto i 25 km",
   "Sentinel-2": "Sentinel-2",
   "Sentinel-2 via HLS": "Sentinel-2 tramite HLS",
+  "Sentinel-2 L2A": "Sentinel-2 L2A",
   "Landsat 8/9": "Landsat 8/9",
   "Landsat 8/9 via HLS": "Landsat 8/9 tramite HLS",
   "Daily overview": "Panoramica giornaliera",

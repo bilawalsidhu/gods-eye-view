@@ -1882,6 +1882,7 @@
   "{percent}% scene cloud": "{percent}% de nubes en la escena",
   "{min}–{max}% scene cloud": "{min}–{max}% de nubes en la escena",
   "Sentinel-2 via HLS": "Sentinel‑2 vía HLS",
+  "Sentinel-2 L2A": "Sentinel‑2 L2A",
   "Landsat 8/9 via HLS": "Landsat 8/9 vía HLS",
   "coverage|full": "completa",
   "coverage|partial": "parcial",

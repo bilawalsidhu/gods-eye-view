@@ -1043,6 +1043,7 @@
   "VIIRS daily mosaic, 250 m, follows broad changes; little detail under 25 km": "VIIRS 每日鑲嵌圖，250 m，反映大範圍變化；25 km 以下幾乎沒有細節",
   "Sentinel-2": "Sentinel-2",
   "Sentinel-2 via HLS": "Sentinel-2（經 HLS）",
+  "Sentinel-2 L2A": "Sentinel-2 L2A",
   "Landsat 8/9": "Landsat 8/9",
   "Landsat 8/9 via HLS": "Landsat 8/9（經 HLS）",
   "Daily overview": "每日概覽",

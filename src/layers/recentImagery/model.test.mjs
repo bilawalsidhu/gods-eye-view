@@ -21,6 +21,7 @@ import {
   utcDay,
   validateBox,
   sizeRefusal,
+  tenMetreAllowed,
   viirsCandidates,
   wvsSnapshotUrl,
 } from './model.js';
@@ -567,4 +568,72 @@ test('every edge and every box entry point refuses a missing edge', async () => 
     }
   }
   assert.ok(dequantizeBox({ west: 0, south: 0, east: 100000, north: 100000 }));
+});
+
+test('S2 sorts before S30 on the same day', () => {
+  const merged = mergeCandidates([
+    [hls('S30', '2026-11-29', [5]), hls('S2', '2026-11-29', [5])],
+  ]);
+  assert.deepEqual(
+    merged.map((c) => c.product),
+    ['S2', 'S30'],
+  );
+});
+
+test('START HERE takes a clear S2 day over the same day HLS', () => {
+  const result = rankLatest([
+    hls('S30', '2026-11-29', [5]),
+    hls('S2', '2026-11-29', [5]),
+  ]);
+  assert.equal(result.candidate.product, 'S2');
+  assert.equal(result.reason, 'clear');
+});
+
+test('a newer clear HLS day beats an older clear S2 day', () => {
+  const result = rankLatest([
+    hls('S30', '2026-11-29', [5]),
+    hls('S2', '2026-11-27', [5]),
+  ]);
+  assert.equal(result.reason, 'clear');
+  assert.equal(result.candidate.product, 'S30');
+});
+
+test('a too-large S2 day is never START HERE', () => {
+  const result = rankLatest([
+    hls('S2', '2026-11-29', [5], { availability: 'too-large' }),
+    ...viirsCandidates('2026-11-29', 1),
+  ]);
+  assert.equal(result.candidate.product, 'VIIRS');
+});
+
+test('the 10 m limit is 200 km', () => {
+  const square = (km) => {
+    const half = km / 2 / 111.32;
+    return { west: -half, east: half, south: -half, north: half };
+  };
+  assert.equal(tenMetreAllowed(square(199.9)), true);
+  assert.equal(tenMetreAllowed(square(200.1)), false);
+});
+
+test('the 200 km limit survives a share round trip', () => {
+  const roundEdges = (box) => dequantizeBox(quantizeBox(box));
+  let seed = 12345;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 2000; i += 1) {
+    const side = 200 + (rand() - 0.5) * 0.02;
+    const lat = (rand() - 0.5) * 120;
+    const lon = (rand() - 0.5) * 300;
+    const halfLat = side / 2 / 111.32;
+    const halfLon = halfLat / Math.cos((lat * Math.PI) / 180);
+    const box = {
+      west: lon - halfLon,
+      east: lon + halfLon,
+      south: lat - halfLat,
+      north: lat + halfLat,
+    };
+    assert.equal(tenMetreAllowed(box), tenMetreAllowed(roundEdges(box)));
+  }
 });

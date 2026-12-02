@@ -1922,6 +1922,7 @@
   "{percent}% scene cloud": "облачность сцены {percent}%",
   "{min}–{max}% scene cloud": "облачность сцены {min}–{max}%",
   "Sentinel-2 via HLS": "Sentinel‑2 через HLS",
+  "Sentinel-2 L2A": "Sentinel-2 L2A",
   "Landsat 8/9 via HLS": "Landsat 8/9 через HLS",
   "coverage|full": "полное",
   "coverage|partial": "частичное",
