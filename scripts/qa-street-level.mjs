@@ -1095,8 +1095,19 @@ async function main() {
       await step(
         'panorama row segments keep arrow navigation, wrapping and focus',
         async () => {
-          await page.click(`${LAYER_ROW} [data-chip-id="sl-pano-flat"]`);
+          const flat = `${LAYER_ROW} [data-chip-id="sl-pano-flat"]`;
+          await page.click(flat);
           await panoIs(page, 'flat');
+          // The arrows move from the option holding focus. The click gives it
+          // focus, but the photo closed just before can still move focus while
+          // its card settles, so the keys start from a focused option.
+          await page.focus(flat);
+          await page.waitForFunction(
+            (selector) =>
+              document.activeElement === document.querySelector(selector),
+            { timeout: 5_000 },
+            flat,
+          );
           await page.keyboard.press('ArrowRight');
           await panoIs(page, 'all');
           await page.keyboard.press('ArrowLeft');
