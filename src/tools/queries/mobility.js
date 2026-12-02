@@ -5,10 +5,6 @@ import {
   parseStationInformation,
   parseStationStatus,
 } from '../../sources/gbfsStations.js';
-import {
-  FEED_STALE_AFTER_MS,
-  isStaleVehicleFix,
-} from '../../layers/transit/policy.js';
 import { defineTool, ToolError } from '../catalog.js';
 import {
   AREA_SCHEMA,
@@ -20,6 +16,10 @@ import {
 } from '../area.js';
 import { LIMIT_SCHEMA, capRows, countNoun, isoTime } from '../results.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
+import {
+  FEED_STALE_AFTER_MS,
+  isStaleVehicleFix,
+} from '../../data/transitPolicy.js';
 
 const MAX_SYSTEMS = 3;
 

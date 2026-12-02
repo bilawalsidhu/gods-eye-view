@@ -260,3 +260,44 @@ test('region ring: a geocoder-typed state resolves from the bundled pack', async
   assert.deepEqual(geocoder.calls, ['Georgia']);
   assert.deepEqual(lookups, [], 'no boundary lookups');
 });
+
+test('region ring: a city Overpass gives no boundary for is outlined by Nominatim', async () => {
+  const asked = [];
+  const square = [
+    [-150.6, 0.4],
+    [-150.4, 0.4],
+    [-150.4, 0.6],
+    [-150.6, 0.6],
+    [-150.6, 0.4],
+  ];
+  const { resolveRegionRingForQuery } = createAnnotationResolver({
+    featureSource: featureSource({
+      getAdministrativeAreas: async () => ({ unavailable: true }),
+    }),
+    outlineRungs: {
+      resolve: async () => null,
+      regionOutline: async (ask) => {
+        asked.push(ask);
+        return { polygons: [[square]], name: 'Atlantis' };
+      },
+    },
+  });
+  const region = await resolveRegionRingForQuery(
+    'atlantis',
+    undefined,
+    geocoderFor({
+      lat: 0.5,
+      lng: -150.5,
+      label: 'Atlantis',
+      name: 'Atlantis',
+      types: ['locality', 'political'],
+    }),
+  );
+  assert.equal(region?.source, 'nominatim');
+  assert.equal(region.name, 'atlantis');
+  assert.deepEqual(region.geometry, [[square]]);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].scope, 'city');
+  assert.equal(asked[0].lat, 0.5);
+  assert.equal(asked[0].lon, -150.5);
+});

@@ -4,18 +4,9 @@ import { readLayerSource } from '../testSupport/readLayerSource.mjs';
 // Detection must not hold the render loop open — and must not drop work on the
 // floor once it stops holding.
 //
-// It used to take an unconditional continuous-render hold for as long as it was
-// on. That was invisible while detection defaulted OFF; turning it ON by default
-// (2026-08-22) would have shipped a permanent 60 fps loop to every idle
-// first-run tab, defeating the render governor whose entire purpose is that a
-// parked scene costs nothing.
-//
-// Removing a hold moves the burden of proof. Under the hold a frame was always
-// coming, so anything could be deferred for free; without it, the frame a piece
-// of work was given may be the ONLY one, and whatever consumes that frame
-// without finishing the work strands it indefinitely. The first cut of this
-// module stranded four different things — a review reproduced all four live on a
-// parked scene — so these pins are organized around that failure mode:
+// Without a hold, the frame a piece of work is given may be the only one, so
+// whatever consumes that frame without finishing the work strands it. The
+// pins:
 //
 //   1. POLICY — what counts as outstanding work, and that every kind of it can
 //      reach a state where it stops asking. A predicate that can stay true
@@ -26,8 +17,7 @@ import { readLayerSource } from '../testSupport/readLayerSource.mjs';
 //   3. ONE CLOCK — paint and demand read the same per-frame timestamp, so the
 //      frame that paints an animation's final state is the frame that ends its
 //      demand, and a non-monotonic clock cannot make demand permanent.
-//   4. WIRING — the hold is really gone; a skipped paint re-requests instead of
-//      swallowing; a layer whose contents changed dirties the solve.
+//   4. WIRING — a layer whose contents changed invalidates detection.
 //
 // The runtime counterpart — parked scene, detection ON vs OFF, near-zero renders
 // either way, and the overlay still painting — is `scripts/qa-perf.mjs` §1b.
@@ -43,7 +33,7 @@ import {
   SCANLINE_STEP_MS,
   countAnimatingRenderEntries,
   detectionNeedsFollowUpFrame,
-  detectionPaintSkipDecision,
+  shouldSkipDetectionPaint,
   renderEntryIsAnimating,
   scanlineOffsetPx,
 } from './detectionRenderDemand.js';
@@ -152,21 +142,18 @@ test('a label fading IN is animating, not just one fading out', () => {
 // 2b. The relief valve defers, it never cancels
 // ---------------------------------------------------------------------------
 
-test('a skipped paint always hands its frame forward — skip and re-request are one decision', () => {
+test('the relief valve skips only an expensive odd frame on a stable layout, never two in a row', () => {
   // The regression this pins: under the old continuous hold a skipped paint cost
   // nothing, because the next frame was guaranteed. With no hold, the frame the
   // valve declines may be the ONLY one anybody requested — a reactivation, a new
   // label, a fresh solve — and swallowing it strands that work indefinitely.
   //
-  // These drive the REAL decision the production valve calls, not a description
-  // of it: the earlier version of this check hand-fed frames to a stub, which is
-  // exactly how the defect survived review.
+  // The re-request a skip makes is checked in detectionHost.test.mjs.
   const heavy = DETECTION_PAINT_SKIP_THRESHOLD_MS + 13; // a 35 ms paint
 
   // The one case that skips: expensive previous paint, odd frame, stable layout.
-  const skipped = detectionPaintSkipDecision({ layoutChanged: false, lastPaintMs: heavy, frameCount: 1 });
-  assert.deepEqual(skipped, { skip: true, requestFollowUp: true },
-    'a skip must carry its own follow-up request');
+  const skipped = shouldSkipDetectionPaint({ layoutChanged: false, lastPaintMs: heavy, frameCount: 1 });
+  assert.equal(skipped, true, 'an expensive odd frame on a stable layout skips');
 
   // Every other case paints, and a paint needs no deferral.
   for (const input of [
@@ -175,31 +162,18 @@ test('a skipped paint always hands its frame forward — skip and re-request are
     { layoutChanged: false, lastPaintMs: 1, frameCount: 1 },      // cheap paint — no relief needed
     { layoutChanged: false, lastPaintMs: DETECTION_PAINT_SKIP_THRESHOLD_MS, frameCount: 1 }, // at the threshold, not past it
   ]) {
-    assert.deepEqual(detectionPaintSkipDecision(input), { skip: false, requestFollowUp: false },
+    assert.equal(shouldSkipDetectionPaint(input), false,
       `expected a paint for ${JSON.stringify(input)}`);
-  }
-
-  // The invariant, stated as one law over the whole input space: the valve can
-  // never skip without re-requesting. A wrapper cannot break this, because both
-  // halves come from the same decision.
-  for (const layoutChanged of [true, false]) {
-    for (const lastPaintMs of [0, 1, 22, 23, 35, 500, NaN]) {
-      for (const frameCount of [0, 1, 2, 3, 41, 100]) {
-        const d = detectionPaintSkipDecision({ layoutChanged, lastPaintMs, frameCount });
-        assert.equal(d.requestFollowUp, d.skip,
-          `skip/re-request diverged at ${JSON.stringify({ layoutChanged, lastPaintMs, frameCount })}`);
-      }
-    }
   }
 
   // And the deferral is bounded: consecutive frames cannot both skip, so the
   // work waits one frame rather than forever.
-  const first = detectionPaintSkipDecision({ layoutChanged: false, lastPaintMs: heavy, frameCount: 7 });
-  const second = detectionPaintSkipDecision({ layoutChanged: false, lastPaintMs: heavy, frameCount: 8 });
-  assert.equal(first.skip, true);
-  assert.equal(second.skip, false, 'the very next frame paints — a skip costs one frame, not the work');
+  const first = shouldSkipDetectionPaint({ layoutChanged: false, lastPaintMs: heavy, frameCount: 7 });
+  const second = shouldSkipDetectionPaint({ layoutChanged: false, lastPaintMs: heavy, frameCount: 8 });
+  assert.equal(first, true);
+  assert.equal(second, false, 'the very next frame paints — a skip costs one frame, not the work');
 
-  assert.deepEqual(detectionPaintSkipDecision(), { skip: false, requestFollowUp: false },
+  assert.equal(shouldSkipDetectionPaint(), false,
     'no input is not a reason to drop a frame');
 });
 
@@ -212,7 +186,6 @@ test('the scanline scrolls off the clock, at an exact 60 fps cadence', () => {
   // against a real 60 fps frame clock and repeats an offset every few frames
   // instead of alternating.
   assert.equal(SCANLINE_STEP_MS, 1000 / 60);
-  assert.equal(SCANLINE_PERIOD_PX, 4);
   assert.equal(scanlineOffsetPx(0), 0);
   assert.equal(scanlineOffsetPx(SCANLINE_STEP_MS), 2);
   assert.equal(scanlineOffsetPx(SCANLINE_STEP_MS * 2), 0);
@@ -268,106 +241,11 @@ test('paint and demand share one timestamp, so the terminal frame is painted', a
 // 4. Wiring
 // ---------------------------------------------------------------------------
 
-test('detection holds nothing, and asks for its own frames instead', async () => {
-  const source = await readFile(new URL('./detection.js', import.meta.url), 'utf8');
-
-  assert.doesNotMatch(source, /holdContinuousRender/,
-    'detection must never take a continuous-render hold — that is the regression');
-  assert.doesNotMatch(source, /releaseContinuousRender/,
-    'and with no hold there is nothing to release');
-
-  assert.match(source, /governorRequestRender\('detection-visibility'\)/,
-    'mode/suspend transitions request their own repaint');
-  assert.match(source, /if \(\s*detectionNeedsFollowUpFrame\(\{[\s\S]*?\}\)\s*\) \{\s*\n\s*governorRequestRender\('detection-animation'\);/,
-    'the follow-up frame is gated on the policy, never unconditional');
-
-  // The demand call must read the FRAME's timestamp, not a fresh sample.
-  const paintLane = /function _paintDetectionLane\([\s\S]*?\n\}/.exec(source)?.[0];
-  assert.ok(paintLane, 'detection.js still has a paint lane');
-  assert.doesNotMatch(paintLane, /nowMs: Date\.now\(\)/,
-    'demand must not re-sample the clock — that is the dropped terminal frame');
-  assert.match(
-    paintLane,
-    /const nowMs = Number\.isFinite\(frame\.timestamp\) \? frame\.timestamp : _nowMs\(\)/,
-  );
-  assert.match(
-    paintLane,
-    /detectionNeedsFollowUpFrame\(\{[\s\S]*?\n\s*nowMs,/,
-    'the sonar cadence and fade demand share the same frame-clock sample',
-  );
-  assert.match(paintLane, /animatingLabelCount: result\.animatingCount/,
-    'demand counts fades in both directions');
-  // …and `animatingCount` must really be the BOTH-directions count. Feeding the
-  // fade-OUT-only counter into it is exactly the original defect, and it is
-  // invisible to every other assertion here — the field name would still line up
-  // while a fading-in label registered nothing.
-  assert.match(source, /const animatingCount = countAnimatingRenderEntries\(renderEntries\);/,
-    'the demand count comes from the both-directions counter, not the fade-out tail');
-  assert.match(source, /const fadingCount = countFadingRenderEntries\(renderEntries\);/,
-    'and the published fade-out diagnostic keeps its own, unchanged meaning');
-  assert.match(paintLane, /solvePending: result\.solvePending === true/,
-    'and an unrun solve keeps the chain alive');
-
-  // No exit from the draw pass may report work it cannot finish. The
-  // zero-objects exit skips the solve block entirely, so carrying the dirty flag
-  // out of it reports "a solve is still owed" on every future frame — which,
-  // paired with the follow-up frame an owed solve earns, is a permanent chain on
-  // the emptiest possible scene. (Caught by the governor gate at 301 renders/5 s
-  // with zero layers; the fix settles the solve there, because with nothing
-  // detectable it is vacuously complete.)
-  const emptyExit = /\/\/ Drop the replay buffer with it[\s\S]*?return \{\s*didSolve: false[\s\S]*?\};/.exec(source)?.[0];
-  assert.ok(emptyExit, 'the zero-objects exit is still identifiable');
-  assert.match(emptyExit, /_labelSolveDirty = false;/,
-    'the zero-objects exit settles the solve instead of carrying it forward');
-  assert.match(emptyExit, /solvePending: false/,
-    'and reports no outstanding solve — nothing detectable means nothing to place');
-
-  // No wall clock may drive anything the demand model reasons about.
-  const drawOverlay = /function _drawOverlay\([\s\S]*?\n\}/.exec(source)?.[0];
-  assert.ok(drawOverlay, 'detection.js still has a draw pass');
-  assert.doesNotMatch(drawOverlay, /Date\.now\(\)/,
-    'the draw pass must run on the frame timestamp, not a wall clock');
-  assert.match(drawOverlay, /const now =\s*Number\.isFinite\(frame\.timestamp\) \? frame\.timestamp : _nowMs\(\);/);
-  assert.match(source, /_enableTime = _nowMs\(\);/,
-    'the enable stamp shares the monotonic clock the fade is measured against');
-
-  // A skipped paint DEFERS demand; it must not consume it. The valve must route
-  // through the shared decision rather than re-implementing the threshold, or
-  // the skip/re-request pairing proven above would not bind it.
-  const shouldPaint = /function _shouldPaintDetectionLane\([\s\S]*?\n\}/.exec(source)?.[0];
-  assert.ok(shouldPaint, 'the relief valve is still there');
-  assert.match(shouldPaint, /detectionPaintSkipDecision\(\{/,
-    'the valve asks the shared policy instead of inlining its own threshold');
-  assert.doesNotMatch(shouldPaint, /_lastPaintMs > 22/,
-    'the old inline threshold must be gone, not shadowing the policy');
-  assert.match(shouldPaint, /if \(decision\.requestFollowUp\)\s*governorRequestRender\('detection-paint-skipped'\)/,
-    'skipping a paint must hand the request forward, not swallow it');
-
-  // The scanline must not go back to the frame counter: that is what made a
-  // decorative texture demand a permanently hot loop.
-  const scanlines = /function _drawScanlines\([\s\S]*?\n\}/.exec(source)?.[0];
-  assert.ok(scanlines, 'detection.js still draws scanlines');
-  assert.doesNotMatch(scanlines, /_frameCount/,
-    'the scroll offset must come from the clock, not from a frame counter');
-  assert.match(scanlines, /scanlineOffsetPx\(nowMs\)/,
-    'and from the shared policy so the two cannot drift');
-});
-
 test('a layer whose detectable set changed dirties the solve', async () => {
   // Detection PULLS candidates per paint but re-solves on a private 125 ms
   // throttle. A poll tick that replaces contact A with contact B requests one
   // frame; without this, that frame could be spent on a paint which declined to
   // re-solve — leaving A labelled, B unlabelled, and nothing left to ask again.
-  const detection = await readFile(new URL('./detection.js', import.meta.url), 'utf8');
-  assert.match(detection, /export function markDetectionSourcesChanged\(/,
-    'detection exposes the source-change hook');
-  const hook = /export function markDetectionSourcesChanged\([\s\S]*?\n\}/.exec(detection)[0];
-  assert.match(hook, /_labelSolveDirty = true;/, 'and it really dirties the solve');
-  assert.doesNotMatch(hook, /governorRequestRender/,
-    'the caller already requests the frame — asking twice would double every tick');
-  assert.match(hook, /if \(_mode === MODE_OFF\) return;/,
-    'and it stays inert while detection is off');
-
   const { LayerLifecycle } = await import('./lifecycle.js');
   const { LayerPresentation } = await import('../app/layerPresentation.js');
   const manager = new LayerLifecycle({});

@@ -19,6 +19,7 @@ import { cameraFlightActive } from './internals.js';
 import { createCesiumFollow } from './follow.js';
 import { createCesiumControls } from './cameraControls.js';
 import { cameraOf, findCamera, provideUnboundCamera } from '../rendererOf.js';
+import { finiteVector } from '../../geo/vector.js';
 // Loads the factories an unbound viewer gets its credits, draw, frame,
 // input and query ports from, and a click's own Cesium picks.
 import './credits.js';
@@ -47,7 +48,7 @@ export const EASINGS = Object.freeze({
 });
 
 /** A contract destination as Cesium's: a Cartesian3, or a Rectangle. */
-export function toDestination(d) {
+function toDestination(d) {
   if ('rect' in d) {
     const r = d.rect;
     return Cesium.Rectangle.fromDegrees(r.west, r.south, r.east, r.north);
@@ -59,7 +60,7 @@ export function toDestination(d) {
  * A contract orientation as Cesium's; omitted angles are heading 0, pitch
  * straight down and roll 0, as the contract says.
  */
-export function toOrientation(o = {}) {
+function toOrientation(o = {}) {
   if ('direction' in o)
     return { direction: toCartesian(o.direction), up: toCartesian(o.up) };
   return {
@@ -85,9 +86,6 @@ function sameMatrix(array, matrix) {
     if (!Object.is(array[i], matrix[i])) return false;
   return true;
 }
-
-const finiteVector = (v) =>
-  !!v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
 
 /** Conservative globe/frustum visibility; null means unknown. */
 export function createPointsVisibility(scene, camera) {

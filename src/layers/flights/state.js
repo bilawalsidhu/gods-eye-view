@@ -1,3 +1,4 @@
+import { createEnrichmentQueue } from './enrichmentQueue.js';
 import { FlightRecords } from './records.js';
 import { createFlightFeed } from './ingestion.js';
 import { worldTimeFor } from '../../time/worldClock.js';
@@ -119,6 +120,9 @@ export function createFlightState({ source, services }) {
 
   flightState._pendingTrackingRestore = null;
 
+  /** @type {string|null} A share link's target, held drawable through the refresh that looks for it */
+  flightState._restoreCandidate = null;
+
   flightState._trackingIntentGeneration = 0;
 
   /** @type {object|null} The tracked aircraft's record holder (its entity record is what the app shows; the camera follows a target reading it) */
@@ -175,6 +179,12 @@ export function createFlightState({ source, services }) {
 
   flightState._trailFixes = [];
 
+  /** @type {{current: () => boolean, refloor: (options?: {force?: boolean}) => boolean, floorCells: (viewerLat: number|null, viewerLon: number|null, points?: Array<{lat: number, lon: number}>) => {mesh: Array<{lat: number, lon: number}>, cold: Array<{lat: number, lon: number}>, onMissed: (point: {lat: number, lon: number}) => void, onRefused: (point: {lat: number, lon: number}) => void}}|null}
+   *  The tracked history's floor handle: the cells a poll adds to its floor
+   *  batch, and the re-floor it runs after (`_backfillTrail`). */
+
+  flightState._trailFloor = null;
+
   /** @type {number} Body fixes drawn: those at or before the display time. */
 
   flightState._trailBodyCount = 0;
@@ -190,6 +200,11 @@ export function createFlightState({ source, services }) {
   /** @type {number} Monotonic token — invalidates in-flight backfill responses */
 
   flightState._trailBackfillToken = 0;
+  /**
+   * When the tracked aircraft's track was last read (`flightState.now()` ms);
+   * Infinity while no trail's track has been read, so none is read again.
+   */
+  flightState._trailRefreshedAtMs = Infinity;
 
   /** @type {number} Epoch ms of the last fleet dead-reckoning pass */
 
@@ -234,8 +249,6 @@ export function createFlightState({ source, services }) {
   flightState._scratchCockpitPos = { x: 0, y: 0, z: 0 };
 
   flightState._scratchNearbyPos = { x: 0, y: 0, z: 0 };
-
-  flightState._scratchSonarScreen = { x: 0, y: 0 };
 
   flightState._scratchDrRaw = { x: 0, y: 0, z: 0 };
 
@@ -325,21 +338,10 @@ export function createFlightState({ source, services }) {
 
   flightState._displayCourse = new Map();
 
-  flightState._enrichActive = 0;
-
-  flightState._enrichLastDispatchMs = 0;
-
-  /** @type {ReturnType<typeof setTimeout>|null} pending drip wake-up */
-
-  flightState._enrichDripTimer = null;
-
-  flightState._enrichQueue = [];
-
-  flightState._enrichSeen = new Set();
-
-  /** Lookup key -> epoch ms before which a failed lookup is not asked again. */
-
-  flightState._enrichRetryAfter = new Map();
+  flightState._enrich = createEnrichmentQueue({
+    source: () => flightState.feed._source,
+    signal: () => flightState.lifetime.signal,
+  });
 
   flightState._enrichAmbientBudget = ENRICH_AMBIENT_BUDGET_CEIL;
 
@@ -364,8 +366,6 @@ export function createFlightState({ source, services }) {
   /** The raw position's last step, and that frame's length (s; 0 for none). */
   flightState._drPrevRawStep = { x: 0, y: 0, z: 0 };
   flightState._drPrevRawStepSec = 0;
-
-  flightState._drPrevMs = 0;
 
   /** World time of that frame: the wall clock live, the cursor following the clock. */
   flightState._drPrevWorldMs = 0;

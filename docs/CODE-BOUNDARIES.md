@@ -86,18 +86,16 @@ only the main file. Exports, runtimes and new groups belong in the main file.
 
 ## Compatibility entries and owners
 
-| Retained entry                                      | Owner and current reason                                                                                           |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `src/data/manager.js`                               | Lifecycle/panel compatibility and existing tests; normal assembly constructs lifecycle and presentation separately |
-| `src/data/<layer>.js`                               | Legacy default instances; new assembly calls layer factories with supplied sources                                 |
-| `src/app/sources.js`, `src/services/application.js` | Existing default/override API; current application construction supplies its own instances                         |
-| `server/providers/local.js`                         | Existing Node composition barrel and provider helper re-exports                                                    |
+| Retained entry                                      | Owner and current reason                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `src/data/<layer>.js`                               | Legacy default instances; new assembly calls layer factories with supplied sources         |
+| `src/app/sources.js`, `src/services/application.js` | Existing default/override API; current application construction supplies its own instances |
 
 The one exact standalone-import exception is `server/providers/local.js` to
 `server/standalone/key-setup.js`. It does not authorize new compatibility
-back-edges. Voice actions use plain `src/data/feedState.js`, not the manager
-facade. Settings filesystem hardening belongs in
-`server/standalone/key-setup-hardening.mjs`; its settings policy is unchanged.
+back-edges. Voice actions use plain `src/data/feedState.js`. Settings
+filesystem hardening belongs in `server/standalone/key-setup-hardening.mjs`; its
+settings policy is unchanged.
 Test modules and the Node-only allocation benchmark are outside browser runtime.
 
 ## Build and standalone server configuration
@@ -125,10 +123,9 @@ use build-only dependency exceptions.
 
 `server/standalone/vite.config.js` loads the root environment and passes selected
 browser keys, host/port and the ordered local provider plugins to this helper.
-`server/providers/local.js` composes provider factories and re-exports existing
-helpers for compatibility. Provider Settings lives in `server/standalone/key-setup.js`
-and writes to the same root `.env` or Pinokio store as before. `vite.config.js`
-preserves the default configuration and named provider exports for tools/tests.
+`server/providers/local.js` composes provider factories. Provider Settings lives
+in `server/standalone/key-setup.js` and writes to the same root `.env` or
+Pinokio store as before. `vite.config.js` re-exports the default configuration.
 
 ## Aircraft and vessel providers
 
@@ -163,6 +160,12 @@ steps (`normalizeOsrmSteps`) Core's `/api/route` serves with `steps=1`. These fu
 credentials, requests, caches, environment loading, or rendering. Callers retain
 input validation and upstream-response acceptance. The boundary check builds
 this entry independently and rejects Node imports.
+
+`gods-eye-view/sources/nominatim-outlines` exports
+`createNominatimOutlineClient`, the client named-place outlines ask
+(`/api/geocode/outline`, with its `/api/geocode/status` probe). Its `fetchImpl`
+carries both requests, so an application whose routes need its own signed
+requests builds one with that fetch and passes it as `requests.outlines`.
 
 The browser's direct geocoding, annotation rendering and full Overpass query
 service remain in their existing modules.
@@ -325,33 +328,45 @@ within the resulting scroll range. The left pass notifies its caller after
 alignment so the right pass can follow. Neither pass installs listeners, timers
 or observers; construction/import does no work. Scheduling, preference writes,
 share restoration and movement of controls between containers remain caller-owned.
-Existing imports of `resolveHudRailLayout` from `cockpitMath.js` remain
-compatible through a re-export.
 
-### Adding a right-rail readout panel
+### Adding a Context list
 
-Add the shell in `src/ui/views/ContextView.vue` inside `#right-context-rail`:
-a `.panel-collapsible` with a stable `id` and matching `data-panel-id`, the
-existing `.panel-header`, collapse button and a dedicated body. Register it
-with the existing panel chrome/layout owners; do not allocate rail space in
-the body renderer. Set `hidden` while empty so the allocator ignores it, and
-expand through the existing collapse button only on first appearance per page
-session, and only when the chrome marked the restored state as a default
-(`data-collapsed-preference`), never over a stored or shared choice. Preserve
-the user's later collapse choice, including body remounts. Mark the body
-`data-rail-scroller` when it scrolls: the rail's measuring pass lifts its
-`max-height` and puts the scroll offset back afterwards. Panel bodies only
-scroll on an open-card change, with one write, never on a refresh.
+Weather, News and Recent Imagery expose their readouts as tabs in Context.
+Add its id, label and layers to `CONTEXT_LISTS` and `LIST_LAYERS` in
+`src/ui/contextLists.js`, and its body (`#context-list-<id>`, holding a
+dedicated body element) to `#context-lists` in `src/ui/views/ContextView.vue`.
+The body stays in the page while Context is closed or shows another tab, so
+the readout renders into it at any time. The readout reports
+`setContextListPresence(id, { count })` while its layer is on and
+`setContextListPresence(id, null)` when it goes off; that adds and removes the
+list tab. When one list is active, it has its own tab. When several are
+active, Lists holds a sub-tab for each.
 
-Compose `createRailCards({ container, document, onParams, onOpen })`. Rails
-have no time controls of their own; the world timeline moves time. Cards
-reconcile `{ id, title, badge, open, compact,
+`showContextList(id)` selects the list tab. For an explicit open action, follow
+`showListInContext` in `src/voice/gevActions.js`. It selects the list, opens
+`global-context-panel` with `setPanelCollapsed(id, false, { explicit: true })`,
+then calls `revealPanel(id)` with that panel ID to show its sheet on phones.
+Feed refreshes update the readout in place. Context owns the rail scroller.
+
+Use `src/ui/kit/ContextListCard.vue` for the list. In
+`src/ui/weather/WeatherReadout.vue`, each active product supplies a row.
+The readout passes the selected product ID, handles `select` and `back`, and
+renders the product's settings and readings in the `detail` slot. The readout
+owner clears the selection when the product turns off. The briefing and
+observed frame time use the `filter` slot above the rows.
+
+### Rail accordions and shared content blocks
+
+Mount `RailCards` (`src/ui/rail/RailCards.vue`) with `cards`, `onParams` and
+`onOpen` in its caller's container. Rails have no time controls of their own;
+the world timeline moves time. Cards reconcile `{ id, title, badge, open, compact,
 compactStatus, blocks }` in place. Their full-width native button headers expose
 `aria-expanded` and `aria-controls`; articles expose `data-open`. The feature
 adapter owns accordion state. Generic cards do not select data or enable layers.
 
 `blocks` is an ordered array of loose, optional `{ id, type, ... }` descriptors,
-rendered by `rail/RailCardBlocks.vue`. There are no per-section disclosures:
+rendered by `src/ui/rail/RailCardBlocks.vue`. The Weather readout also uses
+this component directly for its briefing and selected product details.
 
 - `summary`: `text`, a single summary line.
 - `list`: `list: { ariaLabel, items }`, keyed by `rail/RailRowList.vue`.
@@ -378,17 +393,6 @@ consumers. They expose `summary.settings`, `summary.actions` and optional
 `summary.result`; wind also retains its raw captured `summary.reading`.
 `readout: true` layer rows render only the toggle and source/meta line; their
 subscriptions still refresh the cards. Cards own configuration and readings.
-
-Weather orders cyclones, wind, then a bordered Observed history group containing
-the frame time and active radar, satellite and lightning cards. The group
-heading and scope name its active products. The frame time shows whenever any
-observed product is enabled and has a frame; the world timeline moves time.
-Exactly one active card is open. Header clicks and newly enabled ids choose it
-(the last new entry wins a batch); refreshes and clock ticks retain it. First
-appearance uses cyclones with storms, otherwise the first card. Disabling the
-open layer falls back to the first remaining card. A WeakMap per document keeps
-explicit choices through body remounts without adding share state. Card opening,
-storm selection and layer enabling remain independent.
 
 Optional card/badge class names provide feature styling. Card titles use
 `.data-name` typography; meta/time/badges use `.data-toggle-meta` typography;
@@ -422,8 +426,8 @@ facade's asynchronous teardown can yield.
 
 ## Ordinary action buttons
 
-The scene panels view and the CCTV panel draw their action buttons with the shared
-`gev-action-button` classes in `src/ui/styles/action-button.css`. Feature
+The scene panels view and the render failure notice draw their action buttons
+with the shared `gev-action-button` classes in `src/ui/styles/action-button.css`. Feature
 controllers own action dispatch, state, persistence and cleanup, and the views
 preserve IDs and layout hooks.
 
@@ -479,17 +483,18 @@ importing the renderer or station providers. Pure tuner calculations retain
 compatibility exports from the data layer. Disposal revokes DOM listeners and
 subscriptions before ending the active tuning interaction.
 
-### Camera panel controls
+### Camera controls
 
 `ui/cctv` composes camera controls, frame loading, calibration editing and status
-presentation. It receives DOM elements, the existing camera port and explicit
+presentation for Context's Camera settings tab and the camera card. It receives
+DOM elements, the existing camera port and explicit
 application actions; it imports no provider, layer or camera engine. Selection,
 placement, navigation and storage policy remain outside the component family.
 
 ### Context coordination
 
-`ui/context` owns mode controls, transactions, session restoration and manager
-subscriptions. Composition supplies the manager, installations search and
+`ui/context` owns the internal Contacts mode Cockpit uses, its transactions,
+session restoration and manager subscriptions. Composition supplies the manager and
 explicit visual/panel actions. `ui/context/policy` exposes the existing pure
 mode and restoration rules. No source transport or renderer is imported by
 these components; initial state and action results retain their existing shape.
@@ -577,6 +582,20 @@ engine as the controller's and `createDefaultMapSources`' `engine` option.
 Without one, constructing a controller throws, naming that export.
 
 A registry supplies `sources`, `defaultId`, `unknownId` and optional `recoveryId`.
+The registry can set `cardImagery` for hazard close-ups and satellite ground
+views. `tiles`, a template holding `{z}`, `{x}` and `{y}`, and a non-empty
+`credit` are required: without them the application fails to start. The optional
+`labels` template adds place names to the ground view. While they are drawn,
+the ground view shows `labelsCredit` (expanded, `labelsCreditFull`) in place
+of `credit`, so it names the providers of both the imagery and the names.
+`creditFull` and `labelsCredit` default to `credit`. For the expanded label
+credit, `labelsCreditFull` falls back to `labelsCredit`, then `creditFull`,
+then `credit`. Each credit is shown as plain text, not as credit markup.
+The cards load these tiles with `crossorigin="anonymous"`, so the `tiles` and
+`labels` servers must allow cross-origin reads (`Access-Control-Allow-Origin`).
+With `cardImagery: null`, hazard cards use the vector card map
+and the ground view shows only its label. Omitting `cardImagery` selects
+Esri World Imagery with Esri's place names on the ground view.
 Each source has a user-facing `descriptor`, availability/reason, and either an
 `imagery({ signal })` factory or a supplied `tileset`/`createTileset({ signal })`.
 Imagery sources can share a terrain definition with a stable `id` and
@@ -625,11 +644,12 @@ remains the manager's responsibility; classification also observes application
 abort when startup has not reached registration. Scene engines remain page-owned,
 so this change does not introduce multiple simultaneous viewers.
 
-Direct `src/data` compatibility entries retain their old defaults and testing
-exports. Browser regression probes use the registered instance's testing surface
-to avoid accidentally inspecting an unused compatibility instance. Existing source
-setters apply only to compatibility instances; the normal application supplies
-its sources at construction.
+Direct `src/data` compatibility entries retain their old defaults. Some, such as
+`src/data/aisLiveVessels.js`, no longer re-export testing helpers; their tests
+read the instance's `testing` surface. Browser regression probes use the
+registered instance's testing surface to avoid accidentally inspecting an unused
+compatibility instance. Existing source setters apply only to compatibility
+instances; the normal application supplies its sources at construction.
 
 ### Application operations
 
@@ -665,9 +685,11 @@ build, including unused imports.
 
 `app/layerPresentation` mounts the toggle panel and turns lifecycle activity into
 render requests and detection invalidation. It owns hidden-panel refresh and
-listener cleanup. Application data assembly constructs both owners explicitly;
-`data/manager` is the compatibility facade for direct callers. The ordinary
-state subscriptions retain their existing event contract.
+listener cleanup. Application data assembly constructs both owners explicitly
+(`src/app/data.js`): a `LayerLifecycle` from `data/lifecycle`, and a
+`LayerPresentation` attached to it for the panel. Tests build the same pair
+through `src/testSupport/dataLayerManager.mjs`. The ordinary state
+subscriptions retain their existing event contract.
 
 ## UI state owners
 
