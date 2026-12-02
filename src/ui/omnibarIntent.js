@@ -903,8 +903,16 @@ export function parseOmnibar(
         const [headLayer] = matchLayers(head);
         if (named(tailLayer))
           pair = { layer: tailLayer, place: head, layerFirst: false };
-        else if (named(headLayer) && !MISSION_WORD.test(tail))
-          pair = { layer: headLayer, place: tail, layerFirst: true };
+        else if (named(headLayer)) {
+          // A sensor keeps its mission number ("landsat 8 kyiv" is Kyiv);
+          // after another layer it is read as a place ("show flights 2").
+          const [first, ...rest] = words.slice(cut);
+          const place =
+            headLayer.id === 'recent-imagery' && MISSION_WORD.test(first)
+              ? rest.join(' ')
+              : tail;
+          if (place) pair = { layer: headLayer, place, layerFirst: true };
+        }
       }
       // "show radio stations", "flights here": a word about the layer, not
       // a place.

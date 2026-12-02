@@ -465,10 +465,49 @@ test('paging the day list keeps the day step open', async (t) => {
   assert.match($('.gev-guide-text').textContent, /Pick a day/);
 });
 
-test('with the slots pinned, the day step points at the SHOW chip', (t) => {
+test('with the slots pinned, the day step points at the SHOW chip of a day not shown', (t) => {
   const { slotA, addDay } = contextWithImagery(t);
+  // The shown day comes first: its chip would hide it.
+  const shown = addDay();
+  shown.card.classList.add('pinned');
+  shown.chip.classList.add('active');
+  addDay().chip.disabled = true;
   const { chip } = addDay();
+  addDay();
   slotA.dataset.state = 'pinned';
   const day = imageryWalk().at(-1);
   assertSameNode(day.targets()[0], chip);
+});
+
+test('a search that finds no day says why on USE VIEW, and on the day step once its days go', async (t) => {
+  const { useView, days, addDay } = contextWithImagery(t);
+  const readout = useView.parentNode;
+  const steps = imageryWalk();
+  const useViewIndex = steps.findIndex((step) => /USE VIEW/.test(step.text()));
+  t.after(() => $('.gev-guide-close')?.click());
+  startGuide(steps.slice(useViewIndex), { title: 'Recent Imagery' });
+  const text = () => $('.gev-guide-text').textContent;
+  await settle();
+  assert.doesNotMatch(text(), /No imagery/);
+  // The list's own words for an empty search.
+  const state = days.appendChild(document.createElement('div'));
+  state.className = 'context-list-card__state';
+  state.textContent = 'No imagery';
+  readout.dataset.days = '0';
+  await wait(450);
+  assert.match(text(), /No imagery/);
+  assert.match(text(), /USE VIEW/);
+  state.remove();
+  const { card } = addDay();
+  readout.dataset.days = '1';
+  await wait(800);
+  assert.match(text(), /Pick a day/);
+  // Every day found empty: the cards go and the list says so.
+  card.remove();
+  state.textContent = 'Every day is empty here';
+  days.appendChild(state);
+  readout.dataset.days = '0';
+  await wait(450);
+  assert.match(text(), /Every day is empty here/);
+  assertSameNode(steps.at(-1).targets()[0], useView);
 });

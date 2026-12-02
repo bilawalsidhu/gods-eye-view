@@ -683,6 +683,50 @@ test('a pending day pick from a previous search cannot finish the day step', asy
   await guide.waitForEnd();
 });
 
+const imagerySteps = () =>
+  layerGuide({ id: 'recent-imagery', shown: 'Recent Imagery' }, () => true, {
+    readAltitude: () => 0,
+  });
+
+test('with the first day shown, the day step points at another day’s SHOW chip', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  f.thumbnails.probe(V21, 'present');
+  f.chip(V21, 'a').click();
+  assert.equal(f.cards()[0].dataset.key, V21);
+  assert.ok(f.chip(V21, 'a').classList.contains('active'));
+  const [target] = imagerySteps().at(-1).targets();
+  assert.notEqual(target, f.chip(V21, 'a'));
+  assert.ok(target.matches('.ri-chip[data-slot="a"]:not(.active)'));
+  assert.equal(target.disabled, false);
+});
+
+test('a search with no day to show gives the walk the list’s reason', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: true, viirs: false });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const steps = imagerySteps();
+  const useView = steps.find((step) => /USE VIEW/.test(step.text()));
+  const readout = document.querySelector('.recent-imagery-readout');
+  assert.equal(readout.dataset.days, undefined, 'not while it searches');
+  f.catalog.searches.at(-1).resolve({ candidates: [], errors: [] });
+  await settle();
+  assert.equal(readout.dataset.days, '0');
+  assert.match(useView.text(), /No imagery/);
+  // Every day probed empty: the cards go, and the day step says so.
+  f.layer.setSources({ hls: true, viirs: true });
+  f.layer.setBox({ ...BOX, west: BOX.west - 0.1 });
+  f.catalog.resolveLast();
+  await settle();
+  assert.ok(f.cards().length > 0);
+  for (const card of f.cards()) f.thumbnails.probe(card.dataset.key, 'empty');
+  await settle();
+  assert.equal(f.cards().length, 0);
+  assert.equal(readout.dataset.days, '0');
+  assert.match(steps.at(-1).text(), /Every day is empty here/);
+});
+
 test('the selection bar reads the mode, both rows and a preview, with × reserved when empty', async (t) => {
   const f = fixture(t);
   await f.ready();

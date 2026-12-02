@@ -338,6 +338,51 @@ test('a mission number or product after a sensor name is no place', () => {
       text,
     );
   }
+  // With a place after it, the number stays with the name.
+  for (const [text, place] of [
+    ['show landsat 8 kyiv', 'kyiv'],
+    ['show landsat 9 kyiv', 'kyiv'],
+    ['show sentinel 2 paris', 'paris'],
+  ])
+    assert.equal(imagery(text), `fly(${place}) + layer(recent-imagery,on)`);
+  const plans = omnibar
+    .rows('sentinel hub kyiv')
+    .rows.filter((row) => row.kind === 'plan')
+    .map((row) => row.steps.map(stepOutcome).join(' + '));
+  assert.deepEqual(plans, ['fly(kyiv) + layer(recent-imagery,on)']);
+});
+
+test('a number or "hub" after another layer name reads as on main', () => {
+  const known = [
+    ...IMAGERY_LAYERS.filter((layer) => layer.id !== 'earthquakes'),
+    { id: 'earthquakes', name: 'Earthquakes (24h)', enabled: false },
+    { id: 'local-firms', name: 'FIRMS Active Fires', enabled: false },
+    { id: 'transit', name: 'Transit', enabled: false },
+  ];
+  const omnibar = createOmnibar({ layers: known });
+  for (const [text, place, id] of [
+    ['show earthquakes 24h', '24h', 'earthquakes'],
+    ['show news 24', '24', 'news'],
+    ['show fires 3', '3', 'local-firms'],
+    ['show flights 2', '2', 'flights'],
+    ['show me flights 2', '2', 'flights'],
+    ['show cctv 5', '5', 'cctv'],
+    ['show weather 2', '2', 'weather-radar'],
+    ['show traffic 5', '5', 'traffic'],
+    ['show transit hub', 'hub', 'transit'],
+    ['show radio 1', '1', 'radio'],
+  ]) {
+    assert.equal(
+      outcome(text, { layers: known }),
+      `fly(${place}) + layer(${id},on)`,
+      text,
+    );
+    const { rows } = omnibar.rows(text);
+    assert.ok(
+      rows.some((row) => row.kind === 'layer' && row.id === id),
+      text,
+    );
+  }
 });
 
 test('recent satellite imagery is never offered with the Esri map, and no map or style adds the layer', () => {

@@ -712,6 +712,7 @@ export function createRecentImageryPanel({
     return {
       hidden: !snapshot.enabled,
       mode: snapshot.mode,
+      days: dayCount(snapshot),
       dayPick: dayPickNumber,
       dayPickShown:
         dayPick &&

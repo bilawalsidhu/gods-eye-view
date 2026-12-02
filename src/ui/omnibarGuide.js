@@ -286,6 +286,17 @@ function imageryListSteps(isOn) {
   const zoomOffered = () => zoomIn()?.disabled === false;
   const hasDay = () => Boolean(inList('.ri-card'));
   const readout = () => inList('.recent-imagery-readout');
+  // A search that settled with no day to show: the list's own reason.
+  const noDayReason = () =>
+    readout()?.dataset.days === '0' && !zoomOffered()
+      ? inList('.ri-strip .context-list-card__state')?.textContent.trim()
+      : '';
+  const withReason = (text) =>
+    [noDayReason(), text].filter(Boolean).join(' · ');
+  const pressUseView = () =>
+    t('Press {action} to look for images of the area in view', {
+      action: t('USE VIEW'),
+    });
   let pickOnEntry;
   // With the mode's slots pinned, clicking a day only focuses it.
   const slotsFull = () =>
@@ -310,20 +321,19 @@ function imageryListSteps(isOn) {
     {
       prepare: () => useView()?.scrollIntoView?.({ block: 'center' }),
       targets: () => [useView()],
-      text: () =>
-        t('Press {action} to look for images of the area in view', {
-          action: t('USE VIEW'),
-        }),
+      text: () => withReason(pressUseView()),
       skip: () => off() || !useView(),
       done: () => hasDay() || zoomOffered(),
     },
     {
       targets: () => [zoomIn(), useView()],
       text: () =>
-        t('Press {zoom}, then {action} again', {
-          zoom: t('ZOOM IN'),
-          action: t('USE VIEW'),
-        }),
+        withReason(
+          t('Press {zoom}, then {action} again', {
+            zoom: t('ZOOM IN'),
+            action: t('USE VIEW'),
+          }),
+        ),
       skip: () => off() || !zoomOffered(),
       done: hasDay,
     },
@@ -331,12 +341,21 @@ function imageryListSteps(isOn) {
       prepare: () => {
         pickOnEntry = readout()?.dataset.dayPick;
       },
+      // The shown day's own chip would hide it: point at another day's.
+      // When every day goes (all found empty), back to USE VIEW.
       targets: () => [
-        slotsFull()
-          ? inList('.ri-card .ri-chip[data-slot="a"]:not([disabled])')
-          : inList('.ri-strip'),
+        !hasDay() && noDayReason()
+          ? useView()
+          : slotsFull()
+            ? inList(
+                '.ri-card .ri-chip[data-slot="a"]:not([disabled]):not(.active)',
+              )
+            : inList('.ri-strip'),
       ],
-      text: () => t('Pick a day to show it on the map'),
+      text: () =>
+        !hasDay() && noDayReason()
+          ? withReason(pressUseView())
+          : t('Pick a day to show it on the map'),
       skip: () => off() || !hasDay(),
       done: () => {
         const state = readout()?.dataset;
@@ -740,6 +759,13 @@ export function startGuide(steps, { title = '' } = {}) {
     if (exclusiveSurfaceActive(doc)) return stop();
     if (!current) return;
     if (current.done?.()) advance();
+    // A step's words may follow the state it waits on (an empty search).
+    const text = current.text();
+    if (text !== view.text) {
+      view.text = text;
+      view.status = `${view.count}: ${text}`;
+      paint();
+    }
     const targets = (current.targets?.() || []).filter(Boolean);
     const [main, ...rest] = targets.map((element) =>
       element.getBoundingClientRect(),
