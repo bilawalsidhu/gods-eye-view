@@ -741,20 +741,10 @@ body.recording-mode .gev-panel-rail {
   cursor: wait;
 }
 
-/* ALPR keeps its nearby count in the legend while a wider status chip
-   (including ENABLING / DISABLING) is shown. */
+/* ALPR keeps its nearby count in the legend while a status chip (including
+   Enabling / Disabling) is shown. */
 .data-toggle-row[data-layer-id='alpr-cameras']
-  .data-toggle-right:has(
-    .data-toggle-btn:is(
-      .transitioning,
-      .feed-loading,
-      .feed-degraded,
-      .feed-stale,
-      .feed-partial,
-      .feed-fallback,
-      .feed-unavailable
-    )
-  )
+  .data-toggle-right:has(.data-toggle-status)
   .data-count {
   display: none;
 }
@@ -795,24 +785,25 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   width: 100%;
 }
 
-#utilities-panel .utilities-tools .pp-toggle-btn {
+/* Utilities' rows are a regular button's height: Draw, whose toggle sits at
+   its end, and the Import button. */
+#utilities-panel .utilities-tools .pp-row {
   width: 100%;
-  box-sizing: border-box;
+  min-height: var(--button-height-regular);
   gap: 8px;
   padding-inline: 10px;
   color: var(--text-primary);
-  text-align: left;
+  text-align: start;
   background: transparent;
   border: 0;
   /* Draw keeps all four corners while its options show under it. */
   border-radius: var(--button-radius);
-  box-shadow: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   transition: background var(--transition-fast);
 }
 
-#utilities-panel .utilities-tools .pp-toggle-btn:hover {
+#utilities-panel .utilities-tools .pp-row:hover {
   background: rgba(255, 255, 255, 0.03);
 }
 
@@ -832,15 +823,6 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   letter-spacing: 0.3px;
   text-transform: none;
   color: var(--text-primary);
-}
-
-/* Draw marks its on state with an accent edge, like an active DISPLAY
-   button. */
-#utilities-panel
-  .utilities-tools
-  .pp-toggle-btn:is([aria-pressed='true'], .active) {
-  background: var(--accent-dim);
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 #utilities-panel

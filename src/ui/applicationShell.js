@@ -1430,9 +1430,8 @@ export class StyleManager extends ShellFacade {
     document.body.classList.toggle('ui-clean-view', shouldEnable);
     // Leaving clean view shows the panels again: repaint what they owe first.
     if (!shouldEnable) flushAllPanelContent();
-    if (this._cleanViewBtn) {
-      this._cleanViewBtn.classList.toggle('active', shouldEnable);
-    }
+    // The Visual panel's Clean UI toggle shows the state.
+    useDisplayStore(applicationPinia()).publishCleanView(shouldEnable);
     this._scheduleLeftPanelLayout();
   }
 

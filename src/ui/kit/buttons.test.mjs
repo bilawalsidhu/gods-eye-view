@@ -54,7 +54,6 @@ const PANEL_ROOTS = [
 
 // Controls in those panels that are not a sized button, and why.
 const NOT_SIZED = {
-  'data-toggle-btn': 'the layer ON/OFF toggle, which HAL-1374 replaces',
   'layer-section-index__tick':
     'a section marker: a 2px line, not a button face',
   'draw-color': 'a colour swatch: the colour itself',

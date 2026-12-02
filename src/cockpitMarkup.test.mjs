@@ -198,7 +198,9 @@ test('cockpit weather control is off before JavaScript restores an explicit opt-
   assert.ok(match, 'cockpit weather toggle markup is missing');
   assert.match(match[0], /aria-label="Enable cockpit weather effects"/);
   assert.match(match[0], /aria-pressed="false"/);
-  assert.match(match[0], /id="cockpit-weather-state">OFF</);
+  // The kit toggle: it reads OFF and nothing else.
+  assert.match(match[0], /class="[^"]*\bui-toggle\b[^"]*"/);
+  assert.match(match[0], />OFF<\/button>$/);
 });
 
 test('cockpit summary presents the focused item as Contact', () => {

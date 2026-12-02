@@ -27,7 +27,9 @@ test('partial feed controls distinguish incomplete records from stale data and o
   };
   const panel = LayerPanel.prototype;
   let toggle = presentLayerToggle(layer);
-  assert.equal(toggle.text, 'PARTIAL');
+  // The toggle says the layer is on; the chip beside it says how its feed is.
+  assert.equal(toggle.pressed, true);
+  assert.deepEqual(toggle.status, { state: 'partial', text: 'Partial' });
   assert.equal(toggle.feedState, 'partial');
   assert.equal(toggle.classes['feed-partial'], true);
   assert.equal(toggle.classes['feed-stale'], false);
@@ -55,10 +57,14 @@ test('partial feed controls distinguish incomplete records from stale data and o
   assert.equal(layerFeedState({ ...layer.stats, loading: true }), 'loading');
   layer.stats = { ...layer.stats, partial: false };
   toggle = presentLayerToggle(layer);
-  assert.equal(toggle.text, 'ON');
+  assert.equal(toggle.pressed, true);
+  assert.equal(toggle.status, null, 'a layer that is plainly on has no chip');
   assert.equal(toggle.classes['feed-partial'], false);
   layer.enabled = false;
-  assert.equal(presentLayerToggle(layer).text, 'OFF');
+  toggle = presentLayerToggle(layer);
+  assert.equal(toggle.pressed, false);
+  assert.equal(toggle.status, null);
+  assert.equal('text' in toggle, false, 'the toggle has no text of its own');
 });
 
 test('a stale row dates cached data by its oldest tile, not the last load', async () => {
@@ -334,11 +340,20 @@ test('an omitted source is visibly unavailable and cannot be toggled on', async 
     },
   };
   const toggle = presentLayerToggle(layer);
-  assert.equal(toggle.text, 'UNAVAILABLE');
+  assert.equal(toggle.pressed, false);
+  assert.deepEqual(toggle.status, {
+    state: 'unavailable',
+    text: 'Unavailable',
+  });
   assert.equal(toggle.ariaDisabled, true);
   assert.match(toggle.title, /not configured/);
+  // On but unavailable shows both: which way the switch is set, and why
+  // nothing arrives.
+  const on = presentLayerToggle({ ...layer, enabled: true });
+  assert.equal(on.pressed, true);
+  assert.equal(on.status.state, 'unavailable');
   assert.equal(
-    presentLayerToggle({ ...layer, enabled: true }).ariaDisabled,
+    on.ariaDisabled,
     false,
     'an active layer can always be switched off',
   );
@@ -387,7 +402,7 @@ test('the unavailable chip may abbreviate, but its accessible name keeps the ful
     enabled: false,
     stats: { sourceUnavailable: true, error: 'KEY REQUIRED' },
   });
-  assert.equal(toggle.text, 'UNAVAILABLE');
+  assert.equal(toggle.status.text, 'Unavailable');
   assert.equal(toggle.feedState, 'unavailable');
   assert.match(toggle.ariaLabel, /^Active Fires: UNAVAILABLE\./);
 });
@@ -960,7 +975,8 @@ test('a layer with no feed in view says why instead of "never"', async () => {
   ];
   for (const layer of rows) {
     // Guidance is normal operation: the layer is on and nothing has failed.
-    assert.equal(presentLayerToggle(layer).text, 'ON');
+    assert.equal(presentLayerToggle(layer).pressed, true);
+    assert.equal(presentLayerToggle(layer).status, null);
     assert.equal(presentLayerCount(layer.stats).empty, true);
     assert.equal(panel._buildMetaText(layer), layer.meta);
   }

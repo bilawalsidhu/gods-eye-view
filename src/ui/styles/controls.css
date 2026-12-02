@@ -321,7 +321,7 @@ html[data-locale-pending] [data-i18n] {
 
 #pp-toggles:not(.collapsed) > .pp-header-row,
 #pp-toggles:not(.collapsed) > .pp-panel-body > .pp-toggle-group,
-#pp-toggles:not(.collapsed) > .pp-panel-body > #clean-view-toggle {
+#pp-toggles:not(.collapsed) > .pp-panel-body > .pp-row {
   width: 100%;
 }
 
@@ -334,23 +334,43 @@ html[data-locale-pending] [data-i18n] {
   display: none;
 }
 
-.pp-toggle-btn {
+/* A row of the Visual and Utilities panels, and of Cockpit's Display: an
+   icon and a name, with the row's one control at its end. A row that switches
+   something is the label of the kit's toggle there (PanelToggleRow), which
+   alone shows the state; Import is a button in the same row shape. */
+.pp-row {
   display: flex;
   align-items: center;
   gap: 5px;
+  box-sizing: border-box;
+  min-height: var(--button-height-large);
   padding-inline: 12px;
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
+  border-radius: var(--button-radius);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   cursor: pointer;
+  /* A row is pressed, not read: a double click does not select its name. */
+  user-select: none;
   transition:
     background-color var(--transition-fast),
     border-color var(--transition-fast),
-    box-shadow var(--transition-fast),
-    color var(--transition-fast),
     border-radius var(--transition-fast);
-  outline: none;
+}
+
+/* The toggle sits at the end of its row, in both directions. */
+.pp-row > .ui-toggle {
+  margin-inline-start: auto;
+}
+
+/* A row whose toggle cannot be pressed dims with it. */
+.pp-row:has(> .ui-toggle:disabled) {
+  cursor: not-allowed;
+}
+
+.pp-row:has(> .ui-toggle:disabled) > :not(.ui-toggle) {
+  opacity: 0.45;
 }
 
 .pp-toggle-group {
@@ -358,12 +378,8 @@ html[data-locale-pending] [data-i18n] {
   max-width: 100%;
 }
 
-/* A row of the Visual panel is the large button height, whether it is a
-   button or a checkbox's label. */
-#pp-toggles .pp-toggle-btn {
+#pp-toggles .pp-row {
   width: 100%;
-  min-height: var(--button-height-large);
-  box-sizing: border-box;
 }
 
 #pp-toggles .pp-header-row {
@@ -430,7 +446,7 @@ html[data-locale-pending] [data-i18n] {
 }
 
 #pp-toggles.collapsed .pp-toggle-group,
-#pp-toggles.collapsed #clean-view-toggle,
+#pp-toggles.collapsed .pp-panel-body > .pp-row,
 #pp-toggles.collapsed #param-slider-panel,
 #pp-toggles.collapsed .visual-presets,
 #pp-toggles.collapsed .pp-section-heading,
@@ -438,15 +454,9 @@ html[data-locale-pending] [data-i18n] {
   display: none;
 }
 
-.pp-toggle-btn:hover {
+.pp-row:hover {
   border-color: var(--glass-border-hover);
   background: rgba(255, 255, 255, 0.06);
-}
-
-.pp-toggle-btn.active {
-  border-color: var(--accent);
-  background: var(--accent-dim);
-  box-shadow: 0 0 12px rgba(0, 212, 255, 0.15);
 }
 
 /* A row's icon: a Material Symbol (UiIcon). */
@@ -477,21 +487,10 @@ html[data-locale-pending] [data-i18n] {
   text-transform: uppercase;
 }
 
-.pp-toggle-btn.active .pp-label {
+/* A row's icon says whether it is on, as a Data Layers row's does: the
+   accent while its toggle is on. */
+.pp-row:has(> .ui-toggle[aria-pressed='true']) .pp-icon {
   color: var(--accent);
-}
-
-.pp-scope-toggle input {
-  margin: 0 0 0 auto;
-}
-
-.pp-scope-toggle:has(input:checked) .pp-label {
-  color: var(--accent);
-}
-
-.pp-scope-toggle:has(input:focus-visible) {
-  outline: 1px solid var(--accent);
-  outline-offset: 2px;
 }
 
 #scope-slider-row:has(input:disabled) {
@@ -522,8 +521,8 @@ html[data-locale-pending] [data-i18n] {
   display: flex;
 }
 
-.pp-toggle-group .pp-slider-row.visible ~ .pp-toggle-btn,
-.pp-toggle-group:has(.pp-slider-row.visible) .pp-toggle-btn {
+.pp-toggle-group .pp-slider-row.visible ~ .pp-row,
+.pp-toggle-group:has(.pp-slider-row.visible) .pp-row {
   border-radius: var(--button-radius) var(--button-radius) 0 0;
 }
 
@@ -580,9 +579,8 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   min-width: 200px;
 }
 
-.cyber-sonar-toggle-row .pp-mode-btn:not(.gev-segment) {
-  margin-left: auto;
-  min-width: 48px;
+.cyber-sonar-toggle-row .ui-toggle {
+  margin-inline-start: auto;
 }
 
 .pp-select {
@@ -829,7 +827,7 @@ body.gev-geo-import-drag #cesiumContainer {
 
 /* These controls also move into Cockpit Display; keep focus on the control
    itself and inside clipped button groups, independent of selection color. */
-.pp-toggle-btn:focus-visible,
+.pp-row:focus-visible,
 .pp-mode-btn:focus-visible {
   outline: 2px solid var(--text-primary);
   outline-offset: -3px;
@@ -837,10 +835,6 @@ body.gev-geo-import-drag #cesiumContainer {
 
 .pp-mode-btn:focus-visible {
   box-shadow: inset 0 0 0 4px #061014;
-}
-
-#clean-view-toggle {
-  width: var(--pp-expanded-width);
 }
 
 #clean-view-exit {
@@ -885,39 +879,6 @@ body.ui-clean-view #scene-panel {
 body.ui-clean-view #scene-runtime.active {
   opacity: 1;
   visibility: visible;
-}
-
-/* ── Detection Toggle States ─────────────────── */
-#detection-toggle.active {
-  border-color: rgba(0, 255, 80, 0.6);
-  background: rgba(0, 255, 80, 0.1);
-  box-shadow: 0 0 12px rgba(0, 255, 80, 0.15);
-}
-
-#detection-toggle.active .pp-label {
-  color: rgba(0, 255, 80, 0.9);
-}
-
-#detection-toggle.active .pp-icon {
-  color: rgba(0, 255, 80, 0.9);
-  text-shadow: 0 0 6px rgba(0, 255, 80, 0.5);
-}
-
-#detection-toggle.panoptic {
-  border-color: rgba(0, 255, 80, 0.8);
-  background: rgba(0, 255, 80, 0.18);
-  box-shadow: 0 0 16px rgba(0, 255, 80, 0.25);
-  animation: detection-pulse 2s ease-in-out infinite;
-}
-
-@keyframes detection-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 12px rgba(0, 255, 80, 0.15);
-  }
-  50% {
-    box-shadow: 0 0 22px rgba(0, 255, 80, 0.35);
-  }
 }
 
 /* ── Parameter Slider Panel ──────────────────── */

@@ -3,13 +3,14 @@ import { storeToRefs } from 'pinia';
 import { computed } from 'vue';
 import { t } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
-import UiIcon from '../../kit/UiIcon.vue';
 import UiSegmented from '../../kit/UiSegmented.vue';
 import { useDisplayStore } from '../../stores/display.js';
 import DrawMarkList from './DrawMarkList.vue';
 import DrawSwatches from './DrawSwatches.vue';
+import PanelToggleRow from './PanelToggleRow.vue';
 
-// UTILITIES ▸ Draw: the toggle, the shape and the colour for the next shape,
+// UTILITIES ▸ Draw: its row, whose toggle reads ON while the tool is armed,
+// the shape and the colour for the next shape,
 // the hint with Clear, and the drawn shapes' rows. The draw tool publishes
 // what they show and answers them through the display store.
 const display = useDisplayStore();
@@ -27,10 +28,7 @@ const shapeOptions = computed(() => [
 
 <template>
   <div class="pp-toggle-group" id="draw-group">
-    <UiButton size="regular" class="pp-toggle-btn" :pressed="draw?.active ?? false" pressed-class="active" id="draw-toggle" @click="act('toggleDraw')" :title="t('Draw on the world — click vertices, double-click or Enter to finish, Esc to cancel')">
-      <UiIcon class="pp-icon" name="draw" :size="null" />
-      <span class="pp-label">{{ t('Draw') }}</span>
-    </UiButton>
+    <PanelToggleRow toggle-id="draw-toggle" icon="draw" :label="t('Draw')" :title="t('Draw on the world — click vertices, double-click or Enter to finish, Esc to cancel')" :pressed="draw?.active ?? false" @click="act('toggleDraw')" />
     <div class="pp-slider-row" :class="{ visible: draw?.active }" id="draw-mode-row">
       <UiSegmented class="pp-mode-seg draw-shape-seg" item-class="pp-mode-btn" keyboard="none" :label="t('Shape to draw')" :options="shapeOptions" :model-value="drawShape" @update:model-value="act('setDrawShape', $event)" />
       <DrawSwatches id="draw-colors" :label="t('Colour of the next shape')" :model-value="draw?.color ?? 'primary'" @update:model-value="act('setDrawColor', $event)" />

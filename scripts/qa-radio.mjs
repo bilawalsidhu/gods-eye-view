@@ -220,6 +220,15 @@ async function main() {
       // (`selected-bracket`). Each row is a drawn point or billboard whose
       // pick id is the draw port's `{set, id, meta}`; `show` is whether it
       // draws, its set's host included.
+      // The Radio row's state word: the status chip beside its toggle
+      // (Enabling, Uncertain), else what the toggle reads (ON, OFF).
+      window.__qaRadioRowState = () => {
+        const row = document.querySelector('[data-layer-id="radio"]');
+        const shown =
+          row?.querySelector('.data-toggle-status') ||
+          row?.querySelector('.data-toggle-btn');
+        return shown?.textContent.trim().toUpperCase();
+      };
       window.__qaRadioRows = (kind) => {
         const pattern = new RegExp(`^radio:\\d+:${kind}$`);
         const out = [];
@@ -577,10 +586,10 @@ async function main() {
         playDisabled: document.getElementById('radio-play-btn').disabled,
         volumeDisabled: document.getElementById('radio-volume').disabled,
         fullLabel: document.querySelector('[data-layer-id="radio"] .data-toggle-btn').getAttribute('aria-label'),
-        fullText: document.querySelector('[data-layer-id="radio"] .data-toggle-btn').textContent,
-        layerState: document.querySelector('[data-layer-id="radio"] .data-toggle-btn').textContent.trim(),
+        fullText: window.__qaRadioRowState(),
+        layerState: window.__qaRadioRowState(),
         playbackMessage: document.getElementById('radio-playback-state').textContent,
-        dataRailText: document.querySelector('[data-layer-id="radio"] .data-toggle-btn')?.textContent,
+        dataRailText: window.__qaRadioRowState(),
         dataRailState: document.querySelector('[data-layer-id="radio"] .data-toggle-btn')?.dataset.feedState,
         dataRailLabel: document.querySelector('[data-layer-id="radio"] .data-toggle-btn')?.getAttribute('aria-label'),
         dataRailMeta: document.querySelector('[data-layer-id="radio"] .data-toggle-meta')?.textContent,
@@ -666,8 +675,8 @@ async function main() {
       manager: window.__godsEyeView.dataManager.getLayerLifecycleState('radio'),
       presentationActive: window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().presentationActive,
       markerSourceVisible: (window.__qaRadioRows('stations')[0]?.setShown ?? false),
-      full: document.querySelector('[data-layer-id="radio"] .data-toggle-btn').textContent,
-      layerState: document.querySelector('[data-layer-id="radio"] .data-toggle-btn').textContent.trim(),
+      full: window.__qaRadioRowState(),
+      layerState: window.__qaRadioRowState(),
       message: document.getElementById('radio-playback-state').textContent,
       stopDisabled: document.getElementById('radio-stop-btn').disabled,
       volumeDisabled: document.getElementById('radio-volume').disabled,
@@ -722,14 +731,14 @@ async function main() {
     // The Data Layers row repaints on a frame after the manager's state; a
     // row that never shows ENABLING still reaches the check below.
     await page.waitForFunction((power) => (
-      document.querySelector(power)?.textContent.trim() === 'ENABLING'
+      document.querySelector(power)?.dataset.feedState === 'enabling'
     ), { timeout: 3000 }, RADIO_POWER).catch(() => {});
     const enablingPresentation = await page.evaluate(() => ({
       manager: window.__godsEyeView.dataManager.getLayerLifecycleState('radio'),
       presentationActive: window.__godsEyeView.dataManager.layers.get('radio').module.getUIState().presentationActive,
       markerSourceVisible: (window.__qaRadioRows('stations')[0]?.setShown ?? false),
-      full: document.querySelector('[data-layer-id="radio"] .data-toggle-btn').textContent,
-      layerState: document.querySelector('[data-layer-id="radio"] .data-toggle-btn').textContent.trim(),
+      full: window.__qaRadioRowState(),
+      layerState: window.__qaRadioRowState(),
       message: document.getElementById('radio-playback-state').textContent,
       tunerHidden: document.getElementById('radio-tuner').hidden,
       stopDisabled: document.getElementById('radio-stop-btn').disabled,

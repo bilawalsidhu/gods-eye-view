@@ -1849,7 +1849,8 @@ test('uncertain lifecycle state overrides ordinary feed status without disabling
 
   const toggle = presentLayerToggle(layer);
 
-  assert.equal(toggle.text, 'UNCERTAIN');
+  assert.equal(toggle.pressed, true);
+  assert.deepEqual(toggle.status, { state: 'uncertain', text: 'Uncertain' });
   assert.equal(toggle.feedState, 'uncertain');
   assert.equal(toggle.ariaDisabled, false, 'the lifecycle toggle remains available to reconcile authority');
   assert.equal(toggle.ariaLabel, 'Radio: UNCERTAIN');

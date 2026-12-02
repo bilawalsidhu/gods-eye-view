@@ -407,6 +407,18 @@ export function formatList(items, options = { type: 'conjunction' }) {
   return cachedFormatter('list', Intl.ListFormat, options).format(items);
 }
 
+/**
+ * A word or phrase written in capitals (STALE, ENABLING) as a sentence writes
+ * it, by the active language's own casing: "Stale". A chip shows a status
+ * word this way.
+ * @param {string} text
+ */
+export function sentenceCase(text) {
+  const locale = getLocale();
+  const lower = String(text).toLocaleLowerCase(locale);
+  return lower.charAt(0).toLocaleUpperCase(locale) + lower.slice(1);
+}
+
 /** Locale-aware number formatting (Intl.NumberFormat). */
 export function formatNumber(value, options) {
   return cachedFormatter('number', Intl.NumberFormat, options).format(value);

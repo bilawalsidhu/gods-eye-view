@@ -31,6 +31,7 @@ import {
   getLocale,
   msg,
   onLocaleChange,
+  sentenceCase,
   t,
 } from '../i18n/index.js';
 
@@ -199,9 +200,13 @@ export function presentLayerCount(stats = {}) {
 }
 
 /**
- * A row's lifecycle toggle: its classes, feed state, label and accessible
- * name. A busy or unavailable toggle is `ariaDisabled` and stays focusable;
- * native `disabled` would evict keyboard focus in Chromium.
+ * A row's lifecycle toggle: whether it is on, its state classes, feed state
+ * and accessible name, and the status beside it. The toggle itself only ever
+ * reads ON or OFF (UiToggle); what the layer is doing or how its feed fares
+ * (ENABLING, STALE, UNAVAILABLE) is `status`, a chip beside it, so a row that
+ * is on but unavailable shows both. A busy or unavailable toggle is
+ * `ariaDisabled` and stays focusable; native `disabled` would evict keyboard
+ * focus in Chromium.
  * @param {object} layer Row from the layer manager's getAll().
  */
 export function presentLayerToggle(layer) {
@@ -245,21 +250,33 @@ export function presentLayerToggle(layer) {
     name: panelLabel(layer),
     state: stateText,
   });
+  const presentedState = transitioning
+    ? layer.lifecycleState
+    : uncertain
+      ? 'uncertain'
+      : feedState;
   return {
+    pressed: Boolean(layer.enabled),
     classes,
-    feedState: transitioning
-      ? layer.lifecycleState
-      : uncertain
-        ? 'uncertain'
-        : feedState,
+    feedState: presentedState,
     ariaDisabled: transitioning || (unavailable && !layer.enabled),
     ariaBusy: transitioning,
-    // The chip may abbreviate where a language's word is wider than the
-    // status column; the meta line and the accessible name keep the full word.
-    text:
-      showsFeedState && feedState === 'unavailable'
-        ? t('UNAVAILABLE', { context: 'status chip' })
-        : stateText,
+    // Nothing to add while the layer is plainly on or off.
+    status:
+      presentedState === 'nominal' || presentedState === 'off'
+        ? null
+        : {
+            state: presentedState,
+            // The chip may abbreviate where a language's word is wider than
+            // the status column; the meta line and the accessible name keep
+            // the full word.
+            // A chip is written in sentence case (chip.css).
+            text: sentenceCase(
+              presentedState === 'unavailable'
+                ? t('UNAVAILABLE', { context: 'status chip' })
+                : stateText,
+            ),
+          },
     title: keyGuidance,
     ariaLabel: keyGuidance ? `${ariaLabel}. ${keyGuidance}` : ariaLabel,
   };

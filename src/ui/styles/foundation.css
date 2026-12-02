@@ -281,11 +281,6 @@ body.cockpit-mode #cockpit-cloud-effects.active {
     0 0 17px rgba(55, 211, 239, 0.25);
 }
 
-#celestial-toggle:disabled {
-  cursor: not-allowed;
-  opacity: 0.42;
-}
-
 /* Hide Cesium default UI elements */
 .cesium-viewer-toolbar,
 .cesium-viewer-bottom,

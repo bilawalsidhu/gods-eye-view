@@ -547,7 +547,7 @@ test('a tile click dispatches its params', () => {
   view.destroy();
 });
 
-test('a toggle block flips aria-checked and dispatches its params', () => {
+test('a toggle block is the kit toggle: it reads ON or OFF and dispatches its params', () => {
   const f = railFixture();
   const calls = [];
   const view = railCards({
@@ -563,16 +563,19 @@ test('a toggle block flips aria-checked and dispatches its params', () => {
   });
   view.update([{ ...card, blocks: [toggle(true)] }]);
   const block = f.find((n) => n.dataset.blockId === 'toggle-stations');
-  assert.equal(block.textContent.trim(), 'STATIONS');
+  assert.equal(block.textContent.trim(), 'STATIONSON');
   const button = block.querySelector('button');
-  assert.equal(button.getAttribute('role'), 'switch');
-  assert.equal(button.getAttribute('aria-checked'), 'true');
+  assert.equal(button.hasAttribute('role'), false);
+  assert.ok(button.classList.contains('ui-toggle'));
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+  assert.equal(button.textContent, 'ON');
   assert.equal(button.getAttribute('aria-label'), 'STATIONS');
   button.click();
   assert.deepEqual(calls, [['a', { stations: false }]]);
   view.update([{ ...card, blocks: [toggle(false)] }]);
   assertSameNode(block.querySelector('button'), button);
-  assert.equal(button.getAttribute('aria-checked'), 'false');
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
+  assert.equal(button.textContent, 'OFF');
   button.click();
   assert.deepEqual(calls.at(-1), ['a', { stations: true }]);
   view.destroy();

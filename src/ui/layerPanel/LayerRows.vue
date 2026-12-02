@@ -8,13 +8,15 @@ import RowRange from './RowRange.vue';
 import RowSlider from './RowSlider.vue';
 import RowSwitch from './RowSwitch.vue';
 import RowText from './RowText.vue';
-import UiButton from '../kit/UiButton.vue';
+import UiChip from '../kit/UiChip.vue';
 import UiIcon from '../kit/UiIcon.vue';
+import UiToggle from '../kit/UiToggle.vue';
 import { vClassToggle } from '../rail/classToggle.js';
 
 // The data layer rows under their group headings. LayerPanel presents every
 // value; clicks reach it with the layer id, and it re-reads the live
-// descriptor before acting.
+// descriptor before acting. A row's toggle reads ON or OFF; what its feed or
+// lifecycle is doing (Stale, Unavailable, Enabling) is the chip before it.
 const props = defineProps({
   items: { type: Array, required: true },
   filtered: Set,
@@ -79,18 +81,20 @@ onBeforeUpdate(() => {
             ><RowText
               v-if="item.count"
               :class="['data-count', { 'data-count-empty': item.count.empty }]"
-              :text="item.count.text"
-            /><UiButton
+              :text="item.count.text" /><UiChip
+              v-if="item.toggle.status"
+              class="data-toggle-status"
+              :data-status="item.toggle.status.state"
+              >{{ item.toggle.status.text }}</UiChip
+            ><UiToggle
               :class="['data-toggle-btn', item.toggle.classes]"
+              :pressed="item.toggle.pressed"
               :data-feed-state="item.toggle.feedState"
               :aria-disabled="String(item.toggle.ariaDisabled)"
               :aria-busy="String(item.toggle.ariaBusy)"
               :title="item.toggle.title"
               :aria-label="item.toggle.ariaLabel"
-              @click="onToggle(item.id)"
-              >{{ item.toggle.text }}</UiButton
-            ></div
-          ></div
+              @click="onToggle(item.id)" /></div></div
         ><RowText tag="div" class="data-toggle-meta" :text="item.meta" /></div
       ><template v-if="item.controls"
         ><div class="data-toggle-controls" :hidden="item.controls.hidden"

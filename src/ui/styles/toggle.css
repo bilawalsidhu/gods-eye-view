@@ -1,0 +1,65 @@
+/* The kit's on/off control, UiToggle: the compact text button that reads ON
+   or OFF. Its height, corners and type are the compact button's
+   (button-size.css: 20px, 6px corners, 9px mono), the height of the chips
+   beside it. Three looks, which no other stylesheet redraws
+   (src/ui/kit/toggles.test.mjs):
+   - off: a bright label and border on a faint fill, so it reads as a button
+     to press, never as the dim grey of a disabled one;
+   - on: the accent, as label, border, tint and a soft glow;
+   - disabled: dimmed, with a not-allowed cursor and no hover. A toggle that
+     keeps keyboard focus while it cannot be pressed says so with
+     aria-disabled, and looks the same.
+   The rules load before the feature stylesheets, so a feature class still
+   places the toggle in its row. */
+.ui-toggle {
+  flex: none;
+  min-width: 38px;
+  padding-inline: 8px;
+  color: rgba(232, 234, 237, 0.88);
+  letter-spacing: 1.5px;
+  text-align: center;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.ui-toggle:hover:not(:disabled, [aria-disabled='true']) {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.ui-toggle[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  box-shadow: 0 0 10px rgba(0, 212, 255, 0.15);
+}
+
+.ui-toggle[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) {
+  color: var(--accent);
+  background: rgba(0, 212, 255, 0.24);
+  border-color: var(--accent);
+}
+
+.ui-toggle:is(:disabled, [aria-disabled='true']) {
+  opacity: 0.45;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* A toggle that is working (a layer starting or stopping). */
+.ui-toggle[aria-busy='true'] {
+  cursor: progress;
+}
+
+/* An inset ring stays visible inside a scrolling list and a clipped card. */
+.ui-toggle:focus-visible {
+  outline-offset: -3px;
+}

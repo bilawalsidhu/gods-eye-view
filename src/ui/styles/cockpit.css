@@ -983,43 +983,15 @@ body.cockpit-mode #view-switcher button {
   letter-spacing: 0.16em;
   white-space: nowrap;
 }
+/* The weather effects' name beside the kit's toggle, which shows the state. */
 .cockpit-context-weather {
   display: inline-flex;
-  min-width: 48px;
-  height: 20px;
   align-items: center;
-  justify-content: center;
   gap: 5px;
-  padding: 0 7px;
-  border: 1px solid color-mix(in srgb, var(--cockpit-accent) 46%, transparent);
-  border-radius: 999px;
-  background: color-mix(
-    in srgb,
-    var(--cockpit-accent) 8%,
-    rgba(0, 7, 12, 0.78)
-  );
-  color: color-mix(in srgb, var(--cockpit-accent) 82%, white);
+  color: rgba(244, 251, 255, 0.72);
   font: 700 6px/1 var(--font-mono);
   letter-spacing: 0.1em;
   cursor: pointer;
-}
-.cockpit-context-weather strong {
-  color: #fff;
-  font: inherit;
-}
-.cockpit-context-weather[aria-pressed='false'] {
-  border-color: rgba(244, 251, 255, 0.15);
-  background: rgba(0, 7, 12, 0.54);
-  color: rgba(244, 251, 255, 0.42);
-}
-.cockpit-context-weather[aria-pressed='false'] strong {
-  color: rgba(244, 251, 255, 0.5);
-}
-.cockpit-context-weather:hover,
-.cockpit-context-weather:focus-visible {
-  border-color: var(--cockpit-accent);
-  color: #fff;
-  outline: none;
 }
 .cockpit-context-actions {
   gap: 4px;
@@ -1415,15 +1387,22 @@ body.cockpit-mode #view-switcher button {
   max-height: none;
   overflow-y: visible;
 }
-#cockpit-display-panel .pp-toggle-btn {
+#cockpit-display-panel .pp-row {
   width: 100%;
-  min-height: var(--button-height-large);
-  box-sizing: border-box;
 }
 .cockpit-radio-compact {
   width: 100%;
 }
+/* The station's name, then the Radio toggle at the end of the row. */
+.cockpit-radio-power {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
 .cockpit-radio-station {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   color: #fff;
   font: 500 8px/1.2 var(--font-mono);

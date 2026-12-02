@@ -1,4 +1,4 @@
-import { getLocale, msg, t } from '../i18n/index.js';
+import { msg, sentenceCase, t } from '../i18n/index.js';
 import { layerFeedState } from '../data/feedState.js';
 
 // Feed-state values are machine ids (QA hooks, CSS feed-* classes); only the
@@ -17,9 +17,7 @@ export function inspectorFeedLabel(tone) {
   if (tone === 'nominal') return t('Live');
   if (tone === 'loading') return t('Loading');
   if (tone === 'stale') return t('Stale');
-  const locale = getLocale();
-  const label = t(FEED_STATE_LABEL_KEYS[tone]).toLocaleLowerCase(locale);
-  return label.charAt(0).toLocaleUpperCase(locale) + label.slice(1);
+  return sentenceCase(t(FEED_STATE_LABEL_KEYS[tone]));
 }
 
 /**
