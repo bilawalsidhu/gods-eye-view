@@ -298,7 +298,6 @@ test('traffic falls back to the Orbis flow endpoint when TomTom refuses the key 
   assert.equal(first.headers['x-tomtom-cache'], 'MISS');
   assert.deepEqual([...first.body], [4, 5, 6]);
   assert.deepEqual(calls, ['legacy', 'orbis']);
-  assert.equal(json(await request('/status')).keyRejected, false);
   // Both attempts were real upstream requests.
   assert.equal(json(await request('/status')).dailyCount, 2);
   // The working endpoint is remembered: no second 403 per tile.
@@ -332,7 +331,6 @@ test('traffic names a key both TomTom flow endpoints refuse and stops spending t
       : new Response('{}', { status });
   });
   const request = install(tomtomProxy());
-  assert.equal(json(await request('/status')).keyRejected, false);
   const refused = await request('/flow/8/1/1.pbf');
   assert.equal(refused.status, 403);
   assert.deepEqual(json(refused), { error: 'key_rejected' });
@@ -345,13 +343,11 @@ test('traffic names a key both TomTom flow endpoints refuse and stops spending t
   assert.equal(calls, 2);
   const state = json(await request('/status'));
   assert.equal(state.hasKey, true);
-  assert.equal(state.keyRejected, true);
   assert.equal(state.dailyCount, 2);
   // The verdict expires, so a key fixed at TomTom recovers without a restart.
   now += 5 * 60_000 + 1;
   status = 200;
   assert.equal((await request('/flow/8/1/1.pbf')).status, 200);
-  assert.equal(json(await request('/status')).keyRejected, false);
   // A replaced key is tried at once.
   status = 403;
   now += 120_001;
@@ -359,6 +355,69 @@ test('traffic names a key both TomTom flow endpoints refuse and stops spending t
   process.env.TOMTOM_API_KEY = 'replacement';
   status = 200;
   assert.equal((await request('/flow/8/6/1.pbf')).status, 200);
+});
+
+test('traffic lets one tile settle the endpoint while concurrent first tiles wait', async (t) => {
+  isolate(t, { TOMTOM_API_KEY: 'orbis-only', TOMTOM_DAILY_TILE_BUDGET: '' });
+  const calls = [];
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  t.mock.method(globalThis, 'fetch', async (raw) => {
+    const orbis = new URL(raw).pathname.startsWith('/maps/orbis/');
+    calls.push(orbis ? 'orbis' : 'legacy');
+    await gate;
+    return orbis
+      ? new Response(new Uint8Array([1]))
+      : new Response('{}', { status: 403 });
+  });
+  const request = install(tomtomProxy());
+  const tiles = [1, 2, 3, 4, 5, 6, 7, 8].map((x) =>
+    request(`/flow/8/${x}/1.pbf`),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(calls, ['legacy'], 'only the probe asks TomTom');
+  release();
+  const answers = await Promise.all(tiles);
+  assert.ok(answers.every((res) => res.status === 200));
+  // One legacy 403, then the probe's Orbis tile and one Orbis tile per waiter.
+  assert.deepEqual(calls, ['legacy', ...Array(8).fill('orbis')]);
+});
+
+test('traffic answers concurrent tiles of a refused key from one probe', async (t) => {
+  isolate(t, { TOMTOM_API_KEY: 'refused', TOMTOM_DAILY_TILE_BUDGET: '' });
+  let now = Date.UTC(2026, 10, 20, 12);
+  t.mock.method(Date, 'now', () => now);
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return new Response('{}', { status: 403 });
+  });
+  const request = install(tomtomProxy());
+  const burst = async () =>
+    Promise.all([1, 2, 3, 4, 5, 6].map((x) => request(`/flow/8/${x}/1.pbf`)));
+  for (const res of await burst())
+    assert.deepEqual(json(res), { error: 'key_rejected' });
+  assert.equal(calls, 2, 'one attempt per endpoint for the whole burst');
+  // The verdict expires: the next burst probes once more, not once per tile.
+  now += 5 * 60_000 + 1;
+  await burst();
+  assert.equal(calls, 4);
+});
+
+test('traffic skips the fallback request once the daily budget is spent', async (t) => {
+  isolate(t, { TOMTOM_API_KEY: 'orbis-only', TOMTOM_DAILY_TILE_BUDGET: '1' });
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (raw) => {
+    calls.push(
+      new URL(raw).pathname.startsWith('/maps/orbis/') ? 'orbis' : 'legacy',
+    );
+    return new Response('{}', { status: 403 });
+  });
+  const request = install(tomtomProxy());
+  const res = await request('/flow/8/1/1.pbf');
+  assert.deepEqual(calls, ['legacy']);
+  assert.equal(res.status, 502);
+  assert.equal(json(await request('/status')).dailyCount, 1);
 });
 
 test('traffic keeps an ordinary upstream failure on one endpoint and reports it as upstream', async (t) => {
@@ -375,7 +434,6 @@ test('traffic keeps an ordinary upstream failure on one endpoint and reports it 
   assert.equal(res.status, 502);
   assert.deepEqual(json(res), { error: 'upstream' });
   assert.deepEqual(calls, ['legacy']);
-  assert.equal(json(await request('/status')).keyRejected, false);
 });
 
 test('traffic middleware answers 502 to an oversized tile without caching it', async (t) => {

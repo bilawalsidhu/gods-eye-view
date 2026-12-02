@@ -48,6 +48,17 @@ const ORBIS_ROAD_CATEGORIES = Object.freeze({
   street: ['Local road', 'street'],
 });
 
+/**
+ * Orbis `street` subcategories → the TomTom Maps local-road grades, so an
+ * unclassified street keeps the "Major local road" (tertiary) class it had
+ * there. A street with no subcategory stays "Local road".
+ */
+const ORBIS_STREET_TYPES = Object.freeze({
+  unclassified: 'Major local road',
+  residential: 'Local road',
+  living_street: 'Minor local road',
+});
+
 /** Road class of a feature, in TomTom Maps terms, from either schema. */
 function roadClassOf(props) {
   if (typeof props.road_type === 'string')
@@ -56,6 +67,11 @@ function roadClassOf(props) {
     typeof props.road_category === 'string'
       ? props.road_category.replace(/_link$/, '')
       : null;
+  if (
+    category === 'street' &&
+    Object.hasOwn(ORBIS_STREET_TYPES, props.road_subcategory)
+  )
+    return [ORBIS_STREET_TYPES[props.road_subcategory], 'street'];
   if (category && Object.hasOwn(ORBIS_ROAD_CATEGORIES, category))
     return ORBIS_ROAD_CATEGORIES[category];
   // Kept as sent, so the drivable filter drops it by category.

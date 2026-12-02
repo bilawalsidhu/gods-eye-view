@@ -5020,9 +5020,11 @@ first. On HTTP 403, which TomTom answers when a key is not assigned that
 product, it asks the Orbis Maps one (`maps/orbis/traffic/flow/vector/tile`,
 `apiVersion=2`) and keeps whichever answered until the key changes or the
 process restarts; `flowDecode.js` reads both tile schemas into one segment
-shape. When both refuse the key, tiles answer `403 {error:'key_rejected'}`
-(shown as "TomTom key rejected"), `/api/tomtom/status` reports
-`keyRejected: true`, and upstream is left alone for five minutes.
+shape. Until an endpoint has served the key, one tile asks and concurrent
+tiles wait for its answer, so a first view does not pay both endpoints per
+tile; the fallback request is skipped once the daily tile budget is spent.
+When both refuse the key, tiles answer `403 {error:'key_rejected'}` (shown as
+"TomTom key rejected") and upstream is left alone for five minutes.
 Past the daily tile budget, or while TomTom fails, the proxy answers with its
 last copy of a tile (`x-tomtom-cache: STALE-BUDGET` / `STALE-ERROR`) however old
 it is, and every tile carries `x-tomtom-fetched-at`, the proxy fetch time

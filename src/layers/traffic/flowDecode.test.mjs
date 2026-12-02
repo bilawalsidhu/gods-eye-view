@@ -134,3 +134,32 @@ test('Orbis service roads, tracks and speedless lines never become traffic', () 
   );
   assert.equal(segments.filter(isDrivableFlowSegment).length, 0);
 });
+
+test('Orbis street subcategories keep the TomTom Maps local-road grades', () => {
+  const segments = decode([
+    {
+      relative_speed: 0.8,
+      road_category: 'street',
+      road_subcategory: 'unclassified',
+    },
+    {
+      relative_speed: 0.8,
+      road_category: 'street',
+      road_subcategory: 'residential',
+    },
+    {
+      relative_speed: 0.8,
+      road_category: 'street',
+      road_subcategory: 'living_street',
+    },
+    { relative_speed: 0.8, road_category: 'street' },
+  ]);
+  assert.deepEqual(
+    segments.map((s) => s.roadType),
+    ['Major local road', 'Local road', 'Minor local road', 'Local road'],
+  );
+  assert.deepEqual(
+    flowSegmentsToRoads(segments).map((road) => road.type),
+    ['tertiary', 'residential', 'residential', 'residential'],
+  );
+});

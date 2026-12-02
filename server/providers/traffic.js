@@ -55,7 +55,7 @@ import { admitSameSite } from './common/same-site.js';
  * at distinct tiles, spend the TomTom quota and leave the traffic layer on
  * 429 budget for the rest of the UTC day.
  *
- * GET /api/tomtom/status → {hasKey, keyRejected, dailyCount, budget, date}. Keyless mode:
+ * GET /api/tomtom/status → {hasKey, dailyCount, budget, date}. Keyless mode:
  * status reports hasKey:false and the tile endpoint 503s {error:'no_key'}
  * without touching upstream — the traffic layer then stays in simulation mode.
  *
@@ -89,16 +89,25 @@ export function tomtomProxy() {
     }),
   };
   /**
-   * What is known about the configured key: the endpoint that last served
-   * it, and until when both endpoints are known to refuse it. Reset when the
+   * What is known about the configured key: the endpoint to ask first,
+   * whether it has served this key, the probe in flight while it has not,
+   * and until when both endpoints are known to refuse it. Reset when the
    * key changes (Provider Settings rewrites process.env at runtime).
-   * @type {{key:string, endpoint:'legacy'|'orbis', rejectedUntil:number}}
+   * @type {{key:string, endpoint:'legacy'|'orbis', verified:boolean, probe:Promise<Buffer>|null, rejectedUntil:number}}
    */
-  let keyState = { key: '', endpoint: 'legacy', rejectedUntil: 0 };
+  let keyState = newKeyState('');
+  function newKeyState(key) {
+    return {
+      key,
+      endpoint: 'legacy',
+      verified: false,
+      probe: null,
+      rejectedUntil: 0,
+    };
+  }
   function currentKeyState() {
     const key = process.env.TOMTOM_API_KEY || '';
-    if (keyState.key !== key)
-      keyState = { key, endpoint: 'legacy', rejectedUntil: 0 };
+    if (keyState.key !== key) keyState = newKeyState(key);
     return keyState;
   }
   const isKeyRejected = () => Date.now() < currentKeyState().rejectedUntil;
@@ -213,23 +222,35 @@ export function tomtomProxy() {
     return buf;
   }
 
+  const keyRejectedError = () =>
+    Object.assign(
+      new Error(
+        'HTTP 403 on both flow endpoints: check the products assigned to the key and its domain whitelist at https://my.tomtom.com/keys',
+      ),
+      { status: 403 },
+    );
+
   /**
    * Fetch one tile from the endpoint this key last worked on, asking the
    * other one only when TomTom refuses the key (403). Both refusing marks
    * the key rejected; any other failure is an ordinary upstream error.
+   * The fallback request is skipped once the daily budget is spent.
    */
-  async function fetchUpstream(z, x, y) {
-    const state = currentKeyState();
+  async function fetchWithFallback(state, z, x, y) {
     const other = state.endpoint === 'legacy' ? 'orbis' : 'legacy';
     try {
-      return await fetchEndpoint(state.endpoint, z, x, y, state.key);
+      const buf = await fetchEndpoint(state.endpoint, z, x, y, state.key);
+      if (keyState === state) state.verified = true;
+      return buf;
     } catch (err) {
       if (err?.status !== 403) throw err;
+      if (isTomTomOverBudget(currentBudget(), dailyBudgetLimit())) throw err;
     }
     try {
       const buf = await fetchEndpoint(other, z, x, y, state.key);
       if (keyState === state) {
         state.endpoint = other;
+        state.verified = true;
         console.warn(
           `[tomtom-proxy] key refused on the ${other === 'orbis' ? 'TomTom Maps' : 'Orbis'} flow endpoint (HTTP 403); using the ${other === 'orbis' ? 'Orbis' : 'TomTom Maps'} one`,
         );
@@ -239,12 +260,31 @@ export function tomtomProxy() {
       if (err?.status !== 403) throw err;
       if (keyState === state)
         state.rejectedUntil = Date.now() + KEY_REJECTED_TTL_MS;
-      throw Object.assign(
-        new Error(
-          'HTTP 403 on both flow endpoints: check the products assigned to the key and its domain whitelist at https://my.tomtom.com/keys',
-        ),
-        { status: 403 },
-      );
+      state.verified = false;
+      throw keyRejectedError();
+    }
+  }
+
+  /**
+   * Until an endpoint has served the key (a new key, or a rejected key whose
+   * verdict expired), one tile probes and concurrent tiles wait for it, so a
+   * first view does not pay both endpoints once per tile. After an ordinary
+   * probe failure the waiters each try as usual.
+   */
+  async function fetchUpstream(z, x, y) {
+    const state = currentKeyState();
+    if (state.verified) return fetchWithFallback(state, z, x, y);
+    if (state.probe) {
+      await state.probe.catch(() => {});
+      if (isKeyRejected()) throw keyRejectedError();
+      return fetchWithFallback(currentKeyState(), z, x, y);
+    }
+    const probe = fetchWithFallback(state, z, x, y);
+    state.probe = probe;
+    try {
+      return await probe;
+    } finally {
+      if (state.probe === probe) state.probe = null;
     }
   }
 
@@ -285,7 +325,6 @@ export function tomtomProxy() {
           const b = currentBudget();
           sendJson(200, {
             hasKey,
-            keyRejected: hasKey && isKeyRejected(),
             dailyCount: b.count,
             budget: dailyBudgetLimit(),
             date: b.date,
