@@ -89,6 +89,7 @@ import { useLocationStore } from './stores/location.js';
 import { useOmnibarStore } from './stores/omnibar.js';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { focusInCard } from './cardFocus.js';
+import { cardImageryLook, setCardImagery } from './mapTiles.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 import { installEntityContext } from './entityContextBridge.js';
 import { createLayerCounts } from './layerCounts.js';
@@ -138,6 +139,9 @@ export class StyleManager extends ShellFacade {
     } = {},
   ) {
     super();
+    // Checked first, so a refused config throws before the shell starts anything.
+    const cardImagery = mapStackController?.getCardImagery?.();
+    cardImageryLook(cardImagery);
     const creditAirports = () =>
       registerDynamicCredit(this.viewer, OURAIRPORTS_CREDIT);
     this._localePickerEnabled = localePicker;
@@ -486,6 +490,7 @@ export class StyleManager extends ShellFacade {
         // Orbit's Live Signals rows list and focus its mapped sites.
         militaryInstallationsLayer: services.militaryInstallationsLayer,
         isTr3b: services.isTr3b,
+        isMilitaryIcao: services.isMilitaryIcao,
         toggleTr3b: services.toggleTr3b,
         militaryAwarenessLayer: services.militaryAwarenessLayer,
         cachedGroundFloor: services.cachedGroundFloor,
@@ -775,6 +780,8 @@ export class StyleManager extends ShellFacade {
     // re-arms its own ticker if the batch is still running.
     this._feedback.observeVisibility();
     this._layerBindings.observeCamera();
+    // Last, so a constructor that throws leaves the card imagery as it was.
+    this._releaseCardImagery = setCardImagery(cardImagery);
   }
 
   // Compatibility reads for existing controls, scene snapshots and Cockpit.
@@ -1946,6 +1953,9 @@ export class StyleManager extends ShellFacade {
     const { destroyTrackedReadout, destroyWorldOverlay, destroyDetection } =
       this.services;
     if (this._disposed) return;
+    // First, so a teardown step that throws cannot leave this application's card imagery drawn.
+    this._releaseCardImagery?.();
+    this._releaseCardImagery = null;
     useOmnibarStore(applicationPinia()).connect(null);
     this._removeRailEdgeScroll?.();
     this._removeEntityContext?.();

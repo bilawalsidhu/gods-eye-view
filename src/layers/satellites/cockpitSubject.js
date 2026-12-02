@@ -8,7 +8,7 @@ import {
   satelliteOwner,
   tleEpochMs,
 } from './classes.js';
-import { ISS_NORAD } from './policy.js';
+import { ISS_COMPANION_COARSE_M, ISS_NORAD } from './policy.js';
 import { trackedStation } from './stationModels.js';
 
 /** The layer id a satellite subject carries through Cockpit events and state. */
@@ -351,6 +351,39 @@ export function createCockpitSubject({ state: layerState, parts }) {
       return (
         trackedStation(layerState, parts)?.model?._cockpitMount?.(key) ?? null
       );
+    },
+
+    /**
+     * Entries sharing a ridden station's place, left out of Next and Closest.
+     * Drawn points shortlist candidates within the station model's coarse reach.
+     * Tracking compares both orbits at one instant to confirm a companion.
+     * @returns {Array<number>} Empty outside the Cockpit or off a station.
+     */
+    getCockpitCompanions() {
+      if (!_cockpitHeld()) return [];
+      const station = trackedStation(layerState, parts);
+      if (!station) return [];
+      const ids = new Set(layerState._dockedCompanions);
+      const at = parts.rendering._pointPosition(station.norad);
+      if (at) {
+        ids.add(station.norad);
+        const reachSq = ISS_COMPANION_COARSE_M ** 2;
+        for (const noradId of layerState._points.keys()) {
+          if (noradId === station.norad) continue;
+          const p = parts.rendering._pointPosition(noradId);
+          if (!p) continue;
+          const dx = p.x - at.x;
+          const dy = p.y - at.y;
+          const dz = p.z - at.z;
+          if (
+            dx * dx + dy * dy + dz * dz <= reachSq &&
+            parts.tracking._dockedToStation(noradId) === station.norad
+          )
+            ids.add(noradId);
+        }
+      }
+      ids.delete(layerState._trackedNorad);
+      return [...ids];
     },
 
     /**

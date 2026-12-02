@@ -158,6 +158,42 @@ function trackingIdOption(key, token, defaultValue = null) {
   });
 }
 
+/**
+ * A list of codes kept as one canonical string: upper case, each once, in
+ * the order given, joined by `-` (`DAL-UAL`); '' is none. Takes the list or
+ * its string. A value that is not a list of valid codes (or has more than
+ * `max`) normalizes to '' and does not decode.
+ */
+function codeListOption(key, token, pattern, { max = 20 } = {}) {
+  const read = (value) => {
+    const list =
+      typeof value === 'string'
+        ? value === ''
+          ? []
+          : value.split('-')
+        : Array.isArray(value)
+          ? value
+          : null;
+    if (!list) return null;
+    const codes = [];
+    for (const item of list) {
+      if (typeof item !== 'string') return null;
+      const code = item.trim().toUpperCase();
+      if (!pattern.test(code)) return null;
+      if (!codes.includes(code)) codes.push(code);
+    }
+    return codes.length > max ? null : codes.join('-');
+  };
+  return Object.freeze({
+    key,
+    token,
+    defaultValue: '',
+    normalize: (value) => read(value) ?? '',
+    encode: (value) => value,
+    decode: (value) => (typeof value === 'string' ? read(value) : null),
+  });
+}
+
 function enumOption(
   key,
   token,
@@ -448,6 +484,11 @@ const OPTION_GROUPS = Object.freeze({
     booleanOption('helicopters', 'h', true),
     booleanOption('ground', 'g', true),
     booleanOption('other', 'o', true),
+    // The airline and type filter (layers/flights/categories.js): ICAO
+    // airline and type designators; none by default, so a link from before
+    // it filters nothing.
+    codeListOption('airlines', 'c', /^[A-Z]{3}$/),
+    codeListOption('types', 'y', /^[A-Z0-9]{2,4}$/),
   ]),
   satellites: Object.freeze([
     enumOption('catalog', 'c', 'core', ['core', 'dense'], {

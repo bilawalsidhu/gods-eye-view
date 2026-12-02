@@ -2,22 +2,16 @@
 import { computed, ref, watch } from 'vue';
 import { t } from '../../../i18n/index.js';
 import { nearestCity } from '../../../data/wikidataCities.js';
-import {
-  ESRI_IMAGERY_CARD_CREDIT,
-  ESRI_IMAGERY_CREDIT,
-  OPENFREEMAP_CARD_CREDIT,
-  OPENFREEMAP_CARD_CREDIT_FULL,
-} from '../../../maps/attribution.js';
+import { OPENFREEMAP_CARD_CREDIT, OPENFREEMAP_CARD_CREDIT_FULL } from '../../../maps/attribution.js';
 import CardMapCanvas from './CardMapCanvas.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { cardMapTheme, toggleCardMapTheme } from '../../cardMap.js';
-import EntityMark from './EntityMark.vue';
-import { markKind } from '../../entityMark.js';
-import { cityCaption, closeUpPlace, closeUpZoom, onTileMap, tileBlock } from '../../mapTiles.js';
+import { cardImagery, cityCaption, closeUpPlace, closeUpZoom, onTileMap, tileBlock } from '../../mapTiles.js';
 
-// A close-up of where an item is, with its mark on the spot. Hazard cards
-// show aerial imagery; other cards use the styled OpenFreeMap vector map.
+// A close-up of where an item is, with a dot on the spot. Hazard cards
+// show cardImagery() (Esri World Imagery by default). Other cards, and
+// hazard cards when it is null, use the OpenFreeMap vector map.
 const HAZARD_LAYERS = new Set([
   'earthquakes',
   'local-firms',
@@ -28,8 +22,6 @@ const HAZARD_LAYERS = new Set([
 const props = defineProps({
   lat: { type: Number, required: true },
   lon: { type: Number, required: true },
-  /** The glyph where the item's layer has no sprite (a Material Symbols name). */
-  icon: { type: String, default: 'location_on' },
   /** The item's card: its kind sets the zoom, and a place's own name captions the map. */
   card: { type: Object, default: null },
   /**
@@ -42,7 +34,8 @@ const props = defineProps({
 
 const emit = defineEmits(['state', 'entered']);
 const zoom = computed(() => closeUpZoom(props.card));
-const imagery = computed(() => HAZARD_LAYERS.has(props.card?.layerId));
+const look = cardImagery();
+const imagery = computed(() => HAZARD_LAYERS.has(props.card?.layerId) && look !== null);
 // A moving item is drawn where it was when the map was taken, so the map is
 // taken again only once it has moved about 0.01° (about 1 km).
 const spot = ref(null);
@@ -67,7 +60,7 @@ watch(
 
 const imageryTiles = computed(() => {
   const at = spot.value;
-  return at?.imagery && onTileMap(at.lat) ? tileBlock(at.lat, at.lon, at.zoom) : [];
+  return at?.imagery && onTileMap(at.lat) ? tileBlock(at.lat, at.lon, at.zoom, look.tiles) : [];
 });
 
 // The caption names the place itself when the card does, else the city
@@ -85,8 +78,12 @@ watch(
   { immediate: true },
 );
 const place = computed(() => ownPlace.value || cityCaption(near.value));
+const credit = computed(() =>
+  imagery.value
+    ? { short: look.credit, full: look.creditFull }
+    : { short: OPENFREEMAP_CARD_CREDIT, full: OPENFREEMAP_CARD_CREDIT_FULL },
+);
 
-// The same mark the item has everywhere in Context (EntityMark.vue).
 // What of the map shows, measured when it draws: the hero round the spot,
 // the attribution bar and foot kept free of names.
 const root = ref(null);
@@ -102,8 +99,6 @@ function measure() {
   return { width: box.width, height: box.height, clearTop, clearBottom };
 }
 
-const markLayer = computed(() => props.card?.layerId || '');
-const mark = computed(() => (markLayer.value ? markKind(markLayer.value, props.card) : ''));
 </script>
 
 <template>
@@ -114,6 +109,7 @@ const mark = computed(() => (markLayer.value ? markKind(markLayer.value, props.c
           v-for="tile in imageryTiles"
           :key="tile.key"
           class="close-up-map__tile"
+          crossorigin="anonymous"
           :src="tile.src"
           :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }"
           width="257"
@@ -141,8 +137,8 @@ const mark = computed(() => (markLayer.value ? markKind(markLayer.value, props.c
         class="close-up-map__credit map-credit"
         :class="{ 'close-up-map__credit--imagery': imagery }"
         tabindex="0"
-        :title="imagery ? ESRI_IMAGERY_CREDIT : OPENFREEMAP_CARD_CREDIT_FULL"
-      ><bdi dir="ltr">{{ imagery ? ESRI_IMAGERY_CARD_CREDIT : OPENFREEMAP_CARD_CREDIT }}</bdi></small>
+        :title="credit.full"
+      ><bdi dir="ltr">{{ credit.short }}</bdi></small>
       <UiButton
         v-if="!imagery"
         class="close-up-map__theme"
@@ -153,7 +149,8 @@ const mark = computed(() => (markLayer.value ? markKind(markLayer.value, props.c
         <UiIcon name="light_mode" :size="null" />
       </UiButton>
     </div>
-    <span class="close-up-map__icon" aria-hidden="true"><EntityMark :layer="markLayer" :kind="mark" :icon="icon" /></span>
+    <!-- The map marks the item with a plain dot: the card above already names it. -->
+    <span class="close-up-map__icon close-up-map__dot" aria-hidden="true"></span>
     <div ref="foot" class="close-up-map__foot map-foot">
       <span v-if="place" class="close-up-map__label" :title="place">{{ place }}</span>
     </div>

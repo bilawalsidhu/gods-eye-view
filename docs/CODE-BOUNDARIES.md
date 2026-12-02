@@ -161,6 +161,12 @@ credentials, requests, caches, environment loading, or rendering. Callers retain
 input validation and upstream-response acceptance. The boundary check builds
 this entry independently and rejects Node imports.
 
+`gods-eye-view/sources/nominatim-outlines` exports
+`createNominatimOutlineClient`, the client named-place outlines ask
+(`/api/geocode/outline`, with its `/api/geocode/status` probe). Its `fetchImpl`
+carries both requests, so an application whose routes need its own signed
+requests builds one with that fetch and passes it as `requests.outlines`.
+
 The browser's direct geocoding, annotation rendering and full Overpass query
 service remain in their existing modules.
 
@@ -576,6 +582,20 @@ engine as the controller's and `createDefaultMapSources`' `engine` option.
 Without one, constructing a controller throws, naming that export.
 
 A registry supplies `sources`, `defaultId`, `unknownId` and optional `recoveryId`.
+The registry can set `cardImagery` for hazard close-ups and satellite ground
+views. `tiles`, a template holding `{z}`, `{x}` and `{y}`, and a non-empty
+`credit` are required: without them the application fails to start. The optional
+`labels` template adds place names to the ground view. While they are drawn,
+the ground view shows `labelsCredit` (expanded, `labelsCreditFull`) in place
+of `credit`, so it names the providers of both the imagery and the names.
+`creditFull` and `labelsCredit` default to `credit`. For the expanded label
+credit, `labelsCreditFull` falls back to `labelsCredit`, then `creditFull`,
+then `credit`. Each credit is shown as plain text, not as credit markup.
+The cards load these tiles with `crossorigin="anonymous"`, so the `tiles` and
+`labels` servers must allow cross-origin reads (`Access-Control-Allow-Origin`).
+With `cardImagery: null`, hazard cards use the vector card map
+and the ground view shows only its label. Omitting `cardImagery` selects
+Esri World Imagery with Esri's place names on the ground view.
 Each source has a user-facing `descriptor`, availability/reason, and either an
 `imagery({ signal })` factory or a supplied `tileset`/`createTileset({ signal })`.
 Imagery sources can share a terrain definition with a stable `id` and

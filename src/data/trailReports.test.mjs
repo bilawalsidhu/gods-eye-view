@@ -184,3 +184,15 @@ test('the head runs along the curve to the next report and stops before the disp
   for (const p of head)
     assert.ok(Math.abs(Cesium.Cartesian3.distance(p, at(0, R)) - R) < 20);
 });
+
+test('a report at a time the trail already holds is not kept twice', () => {
+  const fixes = [];
+  insertTrailFix(fixes, at(0, 0), 0, LIMIT);
+  insertTrailFix(fixes, at(1_500, 0), 15 * SEC, LIMIT);
+  insertTrailFix(fixes, at(1_510, 0), 15 * SEC, LIMIT);
+  assert.deepEqual(
+    fixes.map((f) => f.timeMs),
+    [0, 15 * SEC],
+  );
+  assert.equal(fixes[1].breakBefore, false);
+});
