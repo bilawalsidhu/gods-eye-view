@@ -36,10 +36,15 @@ export function decadesBetween(a, b) {
 /** The place `k` of the way from `from` to `to`, longitude and latitude evenly. */
 export function straightRoute(from, to) {
   const lonBy = wrapLongitude(to.lon - from.lon);
-  return (k) => ({
-    lon: wrapLongitude(from.lon + lonBy * k),
-    lat: from.lat + (to.lat - from.lat) * k,
-  });
+  return (k) =>
+    k <= 0
+      ? { lon: from.lon, lat: from.lat }
+      : k >= 1
+        ? { lon: to.lon, lat: to.lat }
+        : {
+            lon: wrapLongitude(from.lon + lonBy * k),
+            lat: from.lat + (to.lat - from.lat) * k,
+          };
 }
 
 /**

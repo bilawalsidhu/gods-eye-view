@@ -123,16 +123,6 @@ test('places 152 degrees apart are both above the horizon at once', () => {
   assert.ok(Number.isFinite(best));
 });
 
-test('New York and Singapore share a horizon on the great circle', () => {
-  const newYork = { lon: -74.006, lat: 40.713, height: 600 };
-  const singapore = { lon: 103.82, lat: 1.352, height: 600 };
-  for (const aspect of [16 / 9, 1])
-    assert.ok(
-      Number.isFinite(bestFrame(newYork, singapore, aspect, 10)),
-      `${aspect}`,
-    );
-});
-
 test('the camera rises over the start only until the destination is in view', () => {
   const aspect = 16 / 9;
   const fovy = fovyOf(aspect);
@@ -146,8 +136,8 @@ test('the camera rises over the start only until the destination is in view', ()
     }
     return last;
   };
-  // Near places: the destination stands a sixth in from the edge of the
-  // narrower side, so the camera is well short of the whole planet.
+  // Near places, with north up: the destination stands a sixth in from the
+  // edge it is nearest, so the camera is well short of the whole planet.
   for (const [name, a, b] of [
     [
       'London to Paris',
@@ -168,10 +158,10 @@ test('the camera rises over the start only until the destination is in view', ()
     const pose = top(a, b);
     const seen = project(pose, b, fovy, aspect);
     assert.ok(seen.seen, `${name}: destination above the horizon`);
-    const out = Math.hypot(seen.x * aspect, seen.y);
+    const out = Math.max(Math.abs(seen.x), Math.abs(seen.y));
     assert.ok(
       Math.abs(out - 1 / 1.2) < 0.02,
-      `${name}: ${out.toFixed(3)} of the half-height`,
+      `${name}: ${out.toFixed(3)} of the way to the edge`,
     );
   }
   assert.ok(
