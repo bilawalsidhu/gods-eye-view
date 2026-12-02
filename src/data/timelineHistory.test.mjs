@@ -271,3 +271,24 @@ test('a circling helicopter keeps every fix of its orbit, on its own reported tr
   );
   assert.equal(history[1].velocity, fixes[1].speedMps);
 });
+
+test('snapshots loaded well ahead of fast play keep the fixes at the time drawn, however dense', () => {
+  const spanMs = 15 * 60_000;
+  const base = 1_700_000_040_000;
+  let history = [];
+  for (let step = 0; step <= 14; step++) {
+    const at = base + step * 60_000;
+    const fixes = Array.from({ length: 1_801 }, (_, k) =>
+      fix(at - spanMs + k * 1_000, 35, 1_000, -115 + k * 0.0001),
+    );
+    history = mergeAircraftTimelineFixes(
+      history,
+      { baroAltitudeM: 1_000, fixes },
+      META,
+      10,
+      at,
+    );
+  }
+  assert.equal(historyUnseenAt(history, julian(base)), false);
+  assert.ok(history[0].epochMs <= base);
+});

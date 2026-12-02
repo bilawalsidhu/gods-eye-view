@@ -13,10 +13,13 @@ export const TIMELINE_FIX_SPACING_MS = 20_000;
 /**
  * An aircraft's kept fixes: every one a second or more apart, since a circling
  * helicopter turns a quarter circle in ten seconds and is drawn on the curve
- * between its fixes; the limit spans an hour at one every three seconds.
+ * between its fixes. The limit spans what TIMELINE_FIXES_LIMIT does at its own
+ * spacing, so snapshots loaded ahead of fast play never push out the fixes at
+ * the time drawn.
  */
-export const AIRCRAFT_FIXES_LIMIT = 1_200;
 export const AIRCRAFT_FIX_SPACING_MS = 1_000;
+export const AIRCRAFT_FIXES_LIMIT =
+  (TIMELINE_FIXES_LIMIT * TIMELINE_FIX_SPACING_MS) / AIRCRAFT_FIX_SPACING_MS;
 /**
  * The longest stretch of snapshot times a layer treats as loaded at once
  * (see src/time/snapshotTimeline.js). With each snapshot's fixes reaching a

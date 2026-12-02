@@ -3394,7 +3394,7 @@ brings back any that had left after it and drops those not there yet, while
 those it has keep their place, as their fixes put them. Paused, a time nearing
 the end of the fixes after the newest asks for the snapshot there. A contact is not drawn more than a minute before its first
 fix, as it was not there yet. Each vessel keeps at most 240 fixes, at least
-20 seconds apart, and each aircraft at most 1,200, at least a second apart, joined
+20 seconds apart, and each aircraft at most 4,800, at least a second apart, joined
 along the track each reports (`courseDeg`; read from the next fix without one); the loaded snapshot times span at most 20 minutes.
 Playing on with fixes, the layer asks for the next step 4 seconds of play
 ahead at the clock's rate (at least a step; at 60x, 4 minutes ahead), and play
