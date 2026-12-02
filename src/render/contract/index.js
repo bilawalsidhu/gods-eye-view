@@ -46,6 +46,7 @@ export const CAPABILITIES = Object.freeze([
   'lineAgeFade',
   'lineTimeWindow',
   'lineBreaks',
+  'setDrawn',
   'cluster',
   'styles',
   'bloom',
