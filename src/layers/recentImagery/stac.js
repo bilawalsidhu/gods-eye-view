@@ -127,6 +127,7 @@ export async function searchStac({
       datetime: `${startIso}/${endIso}`,
       limit: PAGE_SIZE,
       sortby: [{ field: 'properties.datetime', direction: 'desc' }],
+      ...(spec.fields && { fields: spec.fields }),
     };
     for (;;) {
       signal?.throwIfAborted();

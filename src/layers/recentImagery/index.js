@@ -113,6 +113,8 @@ export function createRecentImageryLayer({
   let _catalogError = null;
   let _searching = false;
   let _searchAbort = null;
+  /** Whether the latest search asked for Sentinel-2. */
+  let _searchedS2 = false;
   let _lastUpdate = null;
 
   const _sources = { s2: true, hls: true, viirs: false };
@@ -635,6 +637,16 @@ export function createRecentImageryLayer({
     _handoverDeferred = false;
   }
 
+  /**
+   * The S2 chip came on after a search that left Sentinel-2 out: search
+   * again, keeping the listed days until it lands.
+   */
+  function searchForS2() {
+    if (!_enabled || !_box || !_sources.s2 || _searchedS2) return;
+    if (!tenMetreAllowed(_box)) return;
+    void runSearch();
+  }
+
   function cancelSearch() {
     _searchAbort?.abort();
     _searchAbort = null;
@@ -647,6 +659,7 @@ export function createRecentImageryLayer({
     _searchAbort = abort;
     _searching = true;
     _catalogError = null;
+    _searchedS2 = _sources.s2;
     notify();
     try {
       const result = await catalog.search({
@@ -654,6 +667,7 @@ export function createRecentImageryLayer({
         days: CATALOG_DAYS,
         now: now(),
         signal: abort.signal,
+        s2: _sources.s2,
       });
       if (abort.signal.aborted) return;
       _candidates = result?.candidates || [];
@@ -1269,6 +1283,7 @@ export function createRecentImageryLayer({
      */
     setSources(next) {
       if (!applySources(next)) return false;
+      searchForS2();
       if (_enabled) {
         syncRender();
         requestThumbnails();
@@ -1522,6 +1537,7 @@ export function createRecentImageryLayer({
           const box = dequantizeBox(params);
           if (box) applyBox(box);
         }
+        searchForS2();
         // Read before the pins so a link's framing is in place when its
         // comparison first renders. Local storage never keeps the split, so
         // only a non-default value can have come from a link.

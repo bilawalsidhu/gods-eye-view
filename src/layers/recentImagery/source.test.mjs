@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { manualTimers, response } from './testDoubles.mjs';
+import { manualTimers, response, settle } from './testDoubles.mjs';
 import { createRecentImagerySource, dataPresent } from './source.js';
 import { gibsTemplate } from './model.js';
 
@@ -470,4 +470,74 @@ test('an S2 day no footprint reaches is empty and asks no worker', async () => {
   assert.equal(dataPresent(answer), 'false');
   assert.equal(cog.calls.length, 0);
   assert.deepEqual(answer.presentBoxes, []);
+});
+
+test('a stalled S2 search ends at its 10 s deadline; HLS and VIIRS list as usual', async () => {
+  const timers = manualTimers();
+  let stacSignal = null;
+  // Earth Search never answers and ignores the abort.
+  const { fetchImpl } = splitFetch((url, init) => {
+    stacSignal = init.signal;
+    return new Promise(() => {});
+  });
+  const source = createRecentImagerySource({
+    fetchImpl,
+    setTimeoutImpl: timers.setTimeoutImpl,
+    clearTimeoutImpl: timers.clearTimeoutImpl,
+  });
+  const pending = source.search({
+    box: STAC_BOX,
+    days: 3,
+    now: '2026-12-01T12:00:00Z',
+  });
+  await settle();
+  assert.deepEqual(
+    [...timers.pending.values()].map(({ ms }) => ms),
+    [10_000],
+  );
+  timers.flush();
+  const result = await pending;
+  assert.ok(result.candidates.some((c) => c.product === 'VIIRS'));
+  assert.ok(!result.candidates.some((c) => c.product === 'S2'));
+  assert.deepEqual(result.errors, [
+    { product: 'S2', message: 'Sentinel-2 search timed out' },
+  ]);
+  assert.equal(result.truncated, false);
+  assert.equal(stacSignal.aborted, true, 'the stalled request is cancelled');
+});
+
+test('an S2 search in time leaves no deadline timer behind', async () => {
+  const timers = manualTimers();
+  const { fetchImpl } = splitFetch(
+    () => new Response(JSON.stringify({ features: [], links: [] })),
+  );
+  const source = createRecentImagerySource({
+    fetchImpl,
+    setTimeoutImpl: timers.setTimeoutImpl,
+    clearTimeoutImpl: timers.clearTimeoutImpl,
+  });
+  const result = await source.search({
+    box: STAC_BOX,
+    days: 3,
+    now: '2026-12-01T12:00:00Z',
+  });
+  assert.deepEqual(result.errors, []);
+  assert.equal(timers.armed(), 0);
+  assert.equal(timers.cleared.length, 1);
+});
+
+test('with the S2 chip off no STAC request is made', async () => {
+  const { fetchImpl, urls } = splitFetch(() => {
+    throw new Error('STAC must not be called');
+  });
+  const result = await createRecentImagerySource({ fetchImpl }).search({
+    box: STAC_BOX,
+    days: 3,
+    now: '2026-12-01T12:00:00Z',
+    s2: false,
+  });
+  assert.equal(result.tenMetre, 'ok');
+  assert.ok(!urls.some((u) => u.includes('earth-search')));
+  assert.ok(result.candidates.some((c) => c.product === 'VIIRS'));
+  assert.deepEqual(result.errors, []);
 });

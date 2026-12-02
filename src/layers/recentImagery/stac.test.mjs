@@ -213,3 +213,47 @@ test('every part of an antimeridian MultiPolygon is a footprint', () => {
   assert.deepEqual(granule.footprints, [east, west]);
   assert.deepEqual(granule.footprint, east);
 });
+
+test('a search asks only for the fields a granule reads, on every page', async () => {
+  const bodies = [];
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body);
+    bodies.push(body);
+    return json({
+      features: [item(`S2_${bodies.length}`)],
+      links:
+        bodies.length === 1
+          ? [{ rel: 'next', method: 'POST', body: { ...body, next: 'p1' } }]
+          : [],
+    });
+  };
+  const result = await searchStac({
+    product: 'S2',
+    box: QATAR,
+    startIso: 'a',
+    endIso: 'b',
+    fetchImpl,
+  });
+  assert.equal(result.granules.length, 2);
+  for (const body of bodies) {
+    assert.deepEqual(body.fields.include, [
+      'id',
+      'geometry',
+      'bbox',
+      'properties.datetime',
+      'properties.eo:cloud_cover',
+      'properties.proj:epsg',
+      'properties.proj:code',
+      'assets.visual.href',
+      'assets.thumbnail.href',
+    ]);
+    // Earth Search keeps every asset an include names none of, so the
+    // others are excluded by name.
+    assert.ok(body.fields.exclude.includes('links'));
+    assert.ok(body.fields.exclude.includes('assets.visual-jp2'));
+    assert.ok(body.fields.exclude.includes('assets.red'));
+    assert.ok(
+      !body.fields.exclude.some((f) => /^assets\.(visual|thumbnail)$/.test(f)),
+    );
+  }
+});

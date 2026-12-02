@@ -2267,3 +2267,46 @@ test('an S2 EXPORT with nothing drawn, or across the dateline, fails with a reas
   f.layer.setAssignment('a', 'S2:2026-09-20');
   await assert.rejects(f.layer.exportImage('a'), /cannot cross the dateline/);
 });
+
+test('the search asks for S2 only while its chip is on; turning it on searches again', async () => {
+  const E20 = 'S2:2026-09-20';
+  const f = fixture();
+  f.layer.setSources({ s2: false });
+  await f.ready([
+    candidate('VIIRS', '2026-09-21'),
+    candidate('S30', '2026-09-18', 12),
+  ]);
+  assert.equal(f.catalog.searches.length, 1);
+  assert.equal(f.catalog.searches[0].request.s2, false);
+  // The row chip turns it on through setParams.
+  f.layer.setParams({ s2: true });
+  assert.equal(f.catalog.searches.length, 2, 'S2 is searched now');
+  assert.equal(f.catalog.searches[1].request.s2, true);
+  assert.deepEqual(
+    f.snap().candidates.map((c) => c.key),
+    [V21, S18],
+    'the listed days stay while S2 is searched',
+  );
+  f.catalog.resolveLast([
+    candidate('VIIRS', '2026-09-21'),
+    candidate('S2', '2026-09-20', 3),
+    candidate('S30', '2026-09-18', 12),
+  ]);
+  await settle();
+  assert.ok(f.snap().candidates.some((c) => c.key === E20));
+  // Off and on again: S2 days are already listed, no new search.
+  f.layer.setSources({ s2: false });
+  f.layer.setSources({ s2: true });
+  assert.equal(f.catalog.searches.length, 2);
+});
+
+test('turning the S2 chip on over a box wider than 200 km does not search again', async () => {
+  const f = fixture();
+  f.layer.setSources({ s2: false });
+  f.layer.enable();
+  f.layer.setBox({ west: -99.5, south: 29, east: -96.5, north: 31.5 });
+  f.catalog.resolveLast();
+  await settle();
+  f.layer.setSources({ s2: true });
+  assert.equal(f.catalog.searches.length, 1);
+});

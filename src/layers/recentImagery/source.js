@@ -25,6 +25,72 @@ const DAY_MS = 86_400_000;
  */
 const DEFAULT_HALF_DEADLINE_MS = 15_000;
 
+/** Deadline of the Sentinel-2 search, so HLS and VIIRS never wait on it. */
+const DEFAULT_S2_DEADLINE_MS = 10_000;
+const S2_TIMED_OUT = 'Sentinel-2 search timed out';
+
+const s2Failure = (message) => ({
+  granules: [],
+  truncated: false,
+  error: message,
+});
+
+/**
+ * The Sentinel-2 search raced against its deadline. A failure or a timeout
+ * resolves as an error entry; only the caller's cancellation rejects. The
+ * deadline cancels the request and settles even over a transport that
+ * ignores AbortSignal.
+ */
+function searchS2(
+  query,
+  { signal, deadlineMs, setTimeoutImpl, clearTimeoutImpl },
+) {
+  const controller = new AbortController();
+  return new Promise((resolve, reject) => {
+    let timer = null;
+    const done = () => {
+      if (timer !== null) clearTimeoutImpl(timer);
+      timer = null;
+      signal?.removeEventListener('abort', onAbort);
+    };
+    function onAbort() {
+      controller.abort(signal.reason);
+      done();
+      reject(signal.reason);
+    }
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (deadlineMs > 0)
+      timer = setTimeoutImpl(() => {
+        timer = null;
+        controller.abort(new DOMException(S2_TIMED_OUT, 'TimeoutError'));
+        done();
+        resolve(s2Failure(S2_TIMED_OUT));
+      }, deadlineMs);
+    searchStac({ ...query, signal: controller.signal }).then(
+      (value) => {
+        done();
+        resolve(value);
+      },
+      (error) => {
+        done();
+        if (signal?.aborted) reject(error);
+        else
+          resolve(
+            s2Failure(
+              controller.signal.aborted
+                ? S2_TIMED_OUT
+                : String(error?.message || error),
+            ),
+          );
+      },
+    );
+  });
+}
+
 /**
  * Worldview Snapshots rejects a BBOX with west > east, so a dateline box is
  * probed as its two non-crossing halves, wider first. A plain box is its
@@ -125,6 +191,7 @@ export function createRecentImagerySource({
   fetchImpl = (...args) => globalThis.fetch(...args),
   thumbnailUrl = wvsSnapshotUrl,
   halfDeadlineMs = DEFAULT_HALF_DEADLINE_MS,
+  s2DeadlineMs = DEFAULT_S2_DEADLINE_MS,
   setTimeoutImpl = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeoutImpl = (id) => globalThis.clearTimeout(id),
   cog = createCogClient(),
@@ -136,28 +203,39 @@ export function createRecentImagerySource({
     cog,
     searchHls: (query) => searchHls({ ...query, fetchImpl }),
     /**
-     * HLS and VIIRS candidates plus Sentinel-2 10 m ones for boxes within the
-     * 10 m limit. A failed Sentinel-2 search is an error entry, not a throw.
+     * HLS and VIIRS candidates plus, when `s2` is on, Sentinel-2 10 m ones
+     * for boxes within the 10 m limit. A failed or timed-out Sentinel-2
+     * search is an error entry, not a throw.
      */
-    async search({ box, days = CATALOG_DAYS, now = new Date(), signal } = {}) {
+    async search({
+      box,
+      days = CATALOG_DAYS,
+      now = new Date(),
+      signal,
+      s2: wantS2 = true,
+    } = {}) {
       const allowed = tenMetreAllowed(box);
       const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
       const validated = validateBox(box);
       const none = { granules: [], truncated: false, error: null };
       // searchHls reports a bad box or clock itself.
       const s2 =
-        allowed && validated.ok && Number.isFinite(nowMs)
-          ? searchStac({
-              product: 'S2',
-              box: validated.box,
-              startIso: `${utcDay(new Date(nowMs - (days - 1) * DAY_MS))}T00:00:00Z`,
-              endIso: new Date(nowMs).toISOString(),
-              fetchImpl,
-              signal,
-            }).catch((error) => {
-              if (signal?.aborted) throw error;
-              return { ...none, error: String(error?.message || error) };
-            })
+        wantS2 && allowed && validated.ok && Number.isFinite(nowMs)
+          ? searchS2(
+              {
+                product: 'S2',
+                box: validated.box,
+                startIso: `${utcDay(new Date(nowMs - (days - 1) * DAY_MS))}T00:00:00Z`,
+                endIso: new Date(nowMs).toISOString(),
+                fetchImpl,
+              },
+              {
+                signal,
+                deadlineMs: s2DeadlineMs,
+                setTimeoutImpl,
+                clearTimeoutImpl,
+              },
+            )
           : Promise.resolve(none);
       const [found, stac] = await Promise.all([
         searchHls({ box, days, now, signal, fetchImpl }),
