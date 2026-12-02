@@ -696,9 +696,24 @@ test('with the first day shown, the day step points at another day’s SHOW chip
   assert.equal(f.cards()[0].dataset.key, V21);
   assert.ok(f.chip(V21, 'a').classList.contains('active'));
   const [target] = imagerySteps().at(-1).targets();
-  assert.notEqual(target, f.chip(V21, 'a'));
+  assert.notEqual(target.closest('.ri-card').dataset.key, V21);
   assert.ok(target.matches('.ri-chip[data-slot="a"]:not(.active)'));
   assert.equal(target.disabled, false);
+});
+
+test('in A / B with both days pinned, the day step points at a third day', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  for (const key of [V21, S18, L16]) f.thumbnails.probe(key, 'present');
+  f.layer.setMode('ab');
+  f.chip(V21, 'b').click();
+  f.chip(L16, 'a').click();
+  await settle();
+  assert.deepEqual([f.snap().pins.a.key, f.snap().pins.b.key], [L16, V21]);
+  assert.equal(f.cards()[0].dataset.key, V21);
+  const [target] = imagerySteps().at(-1).targets();
+  assert.equal(target.closest('.ri-card').dataset.key, S18);
+  assert.equal(target.dataset.slot, 'a');
 });
 
 test('a search with no day to show gives the walk the list’s reason', async (t) => {

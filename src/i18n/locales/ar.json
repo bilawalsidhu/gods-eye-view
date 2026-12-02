@@ -4359,6 +4359,7 @@
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "تنتشر عناصر {layer} على مساحة واسعة، فلا يظهر منها إلا القليل عند هذا التقريب. أبعد العرض أو انتقل إلى عرض الكرة الأرضية.",
   "{layer} is on. Want to fine-tune what it shows?": "طبقة {layer} مفعّلة. هل تريد ضبط ما تعرضه؟",
   "Press {action} to look for images of the area in view": "اضغط على {action} للبحث عن صور المنطقة المعروضة",
+  "Move or zoom the map, then press {action}": "حرّك الخريطة أو غيّر تكبيرها، ثم اضغط على {action}",
   "Press {zoom}, then {action} again": "اضغط على {zoom}، ثم على {action} مرة أخرى",
   "Pick a day to show it on the map": "اختر يومًا لعرضه على الخريطة",
   "Show settings": "عرض الإعدادات",

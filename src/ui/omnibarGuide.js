@@ -293,16 +293,25 @@ function imageryListSteps(isOn) {
       : '';
   const withReason = (text) =>
     [noDayReason(), text].filter(Boolean).join(' · ');
+  // After an empty search the same view would search the same way.
   const pressUseView = () =>
-    t('Press {action} to look for images of the area in view', {
-      action: t('USE VIEW'),
-    });
+    noDayReason()
+      ? t('Move or zoom the map, then press {action}', {
+          action: t('USE VIEW'),
+        })
+      : t('Press {action} to look for images of the area in view', {
+          action: t('USE VIEW'),
+        });
   let pickOnEntry;
   // With the mode's slots pinned, clicking a day only focuses it.
   const slotsFull = () =>
     Boolean(inList('#ri-slot-a[data-state="pinned"]')) &&
     (readout()?.dataset.mode !== 'ab' ||
       Boolean(inList('#ri-slot-b[data-state="pinned"]')));
+  // A pinned day's chip would hide it, or end the A / B comparison.
+  const otherDayChip = () =>
+    inList('.ri-card:not(.pinned) .ri-chip[data-slot="a"]:not([disabled])');
+  const pager = () => inList('.context-list-card__pager--paged');
   return [
     ...openPanelSteps(RIGHT_RAIL, 'global-context-panel', t('Context')),
     {
@@ -322,6 +331,7 @@ function imageryListSteps(isOn) {
       prepare: () => useView()?.scrollIntoView?.({ block: 'center' }),
       targets: () => [useView()],
       text: () => withReason(pressUseView()),
+      liveText: true,
       skip: () => off() || !useView(),
       done: () => hasDay() || zoomOffered(),
     },
@@ -334,6 +344,7 @@ function imageryListSteps(isOn) {
             action: t('USE VIEW'),
           }),
         ),
+      liveText: true,
       skip: () => off() || !zoomOffered(),
       done: hasDay,
     },
@@ -341,23 +352,24 @@ function imageryListSteps(isOn) {
       prepare: () => {
         pickOnEntry = readout()?.dataset.dayPick;
       },
-      // The shown day's own chip would hide it: point at another day's.
-      // When every day goes (all found empty), back to USE VIEW.
+      // With the slots pinned, point at another day's chip, or the next
+      // page. When every day goes (all found empty), back to USE VIEW.
       targets: () => [
         !hasDay() && noDayReason()
           ? useView()
           : slotsFull()
-            ? inList(
-                '.ri-card .ri-chip[data-slot="a"]:not([disabled]):not(.active)',
-              )
+            ? otherDayChip() || pager()
             : inList('.ri-strip'),
       ],
       text: () =>
         !hasDay() && noDayReason()
           ? withReason(pressUseView())
           : t('Pick a day to show it on the map'),
+      liveText: true,
       skip: () => off() || !hasDay(),
       done: () => {
+        // The day shown is the only one to pick.
+        if (slotsFull() && hasDay() && !otherDayChip() && !pager()) return true;
         const state = readout()?.dataset;
         return state?.dayPickShown === 'true' && state.dayPick !== pickOnEntry;
       },
@@ -760,10 +772,10 @@ export function startGuide(steps, { title = '' } = {}) {
     if (!current) return;
     if (current.done?.()) advance();
     // A step's words may follow the state it waits on (an empty search).
-    const text = current.text();
+    // Only the callout follows: the status line says each step once.
+    const text = current.liveText ? current.text() : view.text;
     if (text !== view.text) {
       view.text = text;
-      view.status = `${view.count}: ${text}`;
       paint();
     }
     const targets = (current.targets?.() || []).filter(Boolean);

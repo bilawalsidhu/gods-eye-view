@@ -3874,6 +3874,7 @@
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "{layer}は広範囲に分布しているため、拡大すると一部しか見えません。縮小するか、地球全体の表示に切り替えてください。",
   "{layer} is on. Want to fine-tune what it shows?": "{layer}がオンになりました。表示内容を細かく調整しますか？",
   "Press {action} to look for images of the area in view": "{action}を押すと、表示中の範囲の画像を探します",
+  "Move or zoom the map, then press {action}": "地図を動かすかズームしてから、{action}を押します",
   "Press {zoom}, then {action} again": "{zoom}を押してから、もう一度{action}を押します",
   "Pick a day to show it on the map": "日付を選ぶと地図に表示されます",
   "Show settings": "設定を表示",

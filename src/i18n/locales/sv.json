@@ -3971,6 +3971,7 @@
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "Objekten i {layer} är utspridda över ett stort område. Få syns så här nära. Zooma ut eller tryck på globknappen.",
   "{layer} is on. Want to fine-tune what it shows?": "{layer} är på. Vill du finjustera vad som visas?",
   "Press {action} to look for images of the area in view": "Tryck på {action} för att söka bilder över området i vyn",
+  "Move or zoom the map, then press {action}": "Flytta eller zooma kartan och tryck sedan på {action}",
   "Press {zoom}, then {action} again": "Tryck på {zoom} och sedan på {action} igen",
   "Pick a day to show it on the map": "Välj en dag för att visa den på kartan",
   "Show settings": "Visa inställningar",

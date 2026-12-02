@@ -4068,6 +4068,7 @@
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "Los elementos de {layer} están repartidos por una zona amplia y apenas se ven a esta distancia. Aleja el mapa o pulsa el botón del globo.",
   "{layer} is on. Want to fine-tune what it shows?": "{layer} está activa. ¿Quieres ajustar lo que se muestra?",
   "Press {action} to look for images of the area in view": "Pulsa {action} para buscar imágenes de la zona visible",
+  "Move or zoom the map, then press {action}": "Mueve el mapa o cambia el zoom y luego pulsa {action}",
   "Press {zoom}, then {action} again": "Pulsa {zoom} y después {action} otra vez",
   "Pick a day to show it on the map": "Elige un día para mostrarlo en el mapa",
   "Show settings": "Mostrar ajustes",
