@@ -1,6 +1,9 @@
 <script setup>
+import { onBeforeUpdate } from 'vue';
+import { retainedRowPanelId } from './rowPanelPlacement.js';
 import RailChips from '../rail/RailChips.vue';
 import RailRowList from '../rail/RailRowList.vue';
+import RowPanel from './RowPanel.vue';
 import RowRange from './RowRange.vue';
 import RowSlider from './RowSlider.vue';
 import RowSwitch from './RowSwitch.vue';
@@ -11,13 +14,38 @@ import { vClassToggle } from '../rail/classToggle.js';
 // The data layer rows under their group headings. LayerPanel presents every
 // value; clicks reach it with the layer id, and it re-reads the live
 // descriptor before acting.
-defineProps({
+const props = defineProps({
   items: { type: Array, required: true },
+  filtered: Set,
   onToggle: { type: Function, default: () => {} },
   onChip: { type: Function, default: () => {} },
   onListItem: { type: Function, default: () => {} },
   onSlider: { type: Function, default: () => {} },
   onRange: { type: Function, default: () => {} },
+});
+
+function rowPanel(item) {
+  return (
+    retainedRowPanelId(item.id) ||
+    (item.controls?.hidden ? null : item.controls?.panel)
+  );
+}
+
+// Turning off a layer or losing a provider key can remove the focused control.
+onBeforeUpdate(() => {
+  const focused = globalThis.document?.activeElement;
+  const row = focused?.closest('.data-toggle-controls')?.parentElement;
+  if (!row) return;
+  const item = props.items.find((entry) => entry.id === row.dataset.layerId);
+  const sliderId = focused.dataset.sliderId;
+  if (
+    item &&
+    !props.filtered?.has(item.key) &&
+    (!item.controls ||
+      item.controls.hidden ||
+      (sliderId && sliderId !== item.controls.slider?.id))
+  )
+    row.querySelector('.data-toggle-btn')?.focus({ preventScroll: true });
 });
 </script>
 
@@ -26,6 +54,7 @@ defineProps({
     ><h3
       v-if="item.heading"
       class="data-layer-group-heading"
+      v-class-toggle="{ 'is-filtered': filtered?.has(item.key) }"
       :data-group="item.key"
       >{{ item.heading }}</h3
     ><div
@@ -33,6 +62,7 @@ defineProps({
       class="data-toggle-row"
       v-class-toggle="{
         'data-toggle-row--count-line': item.count?.countLine,
+        'is-filtered': filtered?.has(item.key),
       }"
       :data-layer-id="item.id"
       :data-layer-name="item.englishName"
@@ -69,6 +99,7 @@ defineProps({
             :on-select="(optionId) => onChip(item.id, optionId)"
           /><RowSlider
             v-if="item.controls.slider"
+            :key="item.controls.slider.id"
             :slider="item.controls.slider"
             :on-input="
               (value) => onSlider(item.id, item.controls.slider.id, value)
@@ -96,11 +127,19 @@ defineProps({
             :title="item.controls.info.title"
             :hidden="!item.controls.info.text"
             >{{ item.controls.info.text }}</div
+          ><div
+            v-if="item.controls.alert != null"
+            class="data-toggle-controls-info data-toggle-controls-alert"
+            role="status"
+            >{{ item.controls.alert }}</div
           ></div
-        ><RailRowList
-          :list="item.controls.list"
-          :on-select="
-            (entry) => onListItem(item.id, entry.id)
-          " /></template></div
+        ></template
+      ><RowPanel
+        v-if="rowPanel(item)"
+        :key="`${item.id}:${rowPanel(item)}`"
+        :element-id="rowPanel(item)" /><RailRowList
+        v-if="item.controls"
+        :list="item.controls.list"
+        :on-select="(entry) => onListItem(item.id, entry.id)" /></div
   ></template>
 </template>

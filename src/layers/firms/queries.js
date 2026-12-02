@@ -8,8 +8,10 @@ import {
   rampTrackGradient,
   sliderPositionForFrp,
 } from '../../data/firmsIntensity.js';
-import { formatNumber, formatUtcDayMonth, t } from '../../i18n/index.js';
+import { formatNumber, t } from '../../i18n/index.js';
+import { firmsWindowLabel } from './windowLabel.js';
 import { LOD_LEVELS, REFRESH_INTERVAL_MS } from './policy.js';
+import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 
 /** Slider resolution: whole-percent positions along the log axis. */
 const SLIDER_STEPS = 1000;
@@ -42,7 +44,46 @@ export function createQueries({
     high: t('High confidence detections only'),
   });
 
+  function contextRecord(fire, withDetectionKey = true) {
+    const record = components.model.mapAnalystRecord(fire);
+    if (withDetectionKey) record.key = fireDetectionKey(fire);
+    return record;
+  }
+
   const methods = {
+    // Nearby needs every shown position, even when many stronger fires lie
+    // elsewhere. Only its retained rows and text matches need analyst fields.
+    getNearbyContextPoints() {
+      return {
+        points: layerState._enabled ? layerState._firesByFrp.values() : [],
+        recordForPoint: contextRecord,
+      };
+    },
+
+    // FIRE- indices can change between snapshots. A Context detection key
+    // identifies the observed fire even when another fire shares its position.
+    getContextRecord(key) {
+      const sprite = key.startsWith('firms-');
+      if (!sprite && !key.startsWith('firms:')) return undefined;
+      if (!layerState._enabled) return null;
+      if (sprite) {
+        const fire = layerState._pickIndexById.get(key);
+        return fire ? contextRecord(fire) : null;
+      }
+      const [, lat, lon] = key.split(':', 3);
+      const latitude = Number(lat);
+      const longitude = Number(lon);
+      for (const fire of layerState._firesByFrp) {
+        if (
+          Math.abs(fire.lat - latitude) > 0.0001 ||
+          Math.abs(fire.lon - longitude) > 0.0001
+        )
+          continue;
+        if (fireDetectionKey(fire) === key) return contextRecord(fire);
+      }
+      return null;
+    },
+
     /** Return the selected detection as a plain record for application consumers. */
     getSelectedInfo() {
       const fire = layerState._selectedFire;
@@ -116,7 +157,7 @@ export function createQueries({
         components.selection.clearFireSelection();
       }
       if (layerState._enabled) components.rendering.renderCurrentLod(true);
-      layerState._rowControlsListener?.();
+      layerState._panel?.invalidate();
       return true;
     },
 
@@ -176,17 +217,6 @@ export function createQueries({
     },
 
     /**
-     * Install the panel's "row controls changed" callback: a load or a filter
-     * change moves the counter, and nothing else repaints the row before the
-     * next scheduled refresh.
-     * @param {(() => void)|null} listener
-     */
-    setRowControlsListener(listener) {
-      layerState._rowControlsListener =
-        typeof listener === 'function' ? listener : null;
-    },
-
-    /**
      * Layer stats for the data panel. Degraded feed states surface through
      * `error` (established qa-failstate pattern: a dead feed must never look
      * like a healthy empty layer) with a matching human `loadingLabel`:
@@ -215,10 +245,7 @@ export function createQueries({
       } else if (layerState._error) {
         loadingLabel = layerState._error;
       } else if (Number.isFinite(layerState._at)) {
-        loadingLabel = t('24 h to {day} {time} UTC', {
-          day: formatUtcDayMonth(layerState._at),
-          time: new Date(layerState._at).toISOString().slice(11, 16),
-        });
+        loadingLabel = firmsWindowLabel(layerState._at);
       } else if (layerState._lastUpdate) {
         loadingLabel = t('LIVE · updated {age}', {
           age: components.model.formatAgoMinutes(now - layerState._lastUpdate),
@@ -310,9 +337,7 @@ export function createQueries({
      */
     getAnalystRecords(maxCount = 2000) {
       if (!layerState._enabled || !layerState._firesByFrp.length) return [];
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 2000;
+      const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
       const result = [];
       for (const fire of layerState._firesByFrp) {
         result.push(components.model.mapAnalystRecord(fire));
@@ -334,15 +359,11 @@ export function createQueries({
       components.rendering.applyHandoffFade();
     },
 
-    /** Test seam: shapes drawn in the layer's own set (none: the heat is imagery). */
-    _entityCountForTest() {
-      return layerState._cells?.size() ?? 0;
-    },
-
     /** Test seam that binds the production click path and indexes. */
     _bindInteractionForTest(viewer, fires = []) {
       layerState._viewer = viewer;
       layerState._enabled = true;
+      layerState._visibility.show = true;
       layerState._allFires = fires;
       layerState._allFiresByFrp = [...fires];
       layerState._fires = fires;

@@ -58,7 +58,7 @@ export function isPlaceWord(text) {
 }
 
 /** Layers whose switching on starts sound. */
-export const SOUND_LAYERS = new Set(['radio']);
+const SOUND_LAYERS = new Set(['radio']);
 /** Camera moves that only their exact label asks for (b). */
 const NAMED_ONLY = new Set(['share', 'reset', 'zoom_to_globe']);
 
@@ -119,8 +119,12 @@ export function mayRunOnEnter(item, text, parsed, context) {
     case 'place':
       // A row only for picking ("Search … anyway") never runs on Enter.
       return !item.explicit;
-    case 'count-show':
     case 'entity':
+      // A loaded item that only starts with a callsign typed (BAW42DB for
+      // "BAW42") is offered, never run.
+      return !item.loose;
+    case 'count-show':
+    case 'found':
     case 'view-ask':
     case 'sel-fly':
     case 'sel-follow':
@@ -162,7 +166,10 @@ export function orderForEnter(items, text, parsed, context) {
   const askFirst = first?.kind === 'ask' && !String(text).includes('?');
   if (!first || (!askFirst && mayRunOnEnter(first, text, parsed, context)))
     return items;
-  const place = items.findIndex((item) => item.kind === 'place');
+  // A place row only for picking stays where it is.
+  const place = items.findIndex(
+    (item) => item.kind === 'place' && !item.explicit,
+  );
   if (place <= 0) return items;
   return [items[place], ...items.slice(0, place), ...items.slice(place + 1)];
 }

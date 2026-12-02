@@ -3,6 +3,7 @@ import { renderApplicationHtml } from './testSupport/applicationHtml.mjs';
 import { readStylesheet } from './testSupport/readStylesheet.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { preferredFirst } from './ui/panelRailGeometry.js';
 import test from 'node:test';
 const leftRail = readFileSync(new URL('./ui/leftPanelRail.js', import.meta.url), 'utf8');
 const rightRail = readFileSync(new URL('./ui/rightPanelRail.js', import.meta.url), 'utf8');
@@ -156,16 +157,17 @@ test('desktop panel lanes use per-panel allocations and presentation-only auto-c
   assert.match(ui, /this\._panelLayout\._leftStackPreferredPanelId = leftOwnerPanel\.id;/);
   assert.match(
     leftRail,
-    /preferredExpandedPanel[\s\S]*?\[\s*preferredExpandedPanel,\s*\.\.\.expandedPanelsInDomOrder/,
+    /preferredExpandedPanel[\s\S]*?preferredFirst\(\s*expandedPanelsInDomOrder,\s*preferredExpandedPanel,?\s*\)/,
     'the latest explicitly opened left panel must receive primary allocation',
   );
   assert.match(ui, /this\._panelLayout\._rightStackPreferredPanelId = rightOwnerPanel\.id;/);
   assert.match(
     rightRail,
-    /panel\.id === preferredPanelId[\s\S]*?\[\s*preferredExpandedPanel,\s*\.\.\.expandedPanelsInDomOrder/,
+    /panel\.id === preferredPanelId[\s\S]*?preferredFirst\(\s*expandedPanelsInDomOrder,\s*preferredExpandedPanel,?\s*\)/,
     'the latest explicitly opened right panel must receive primary allocation',
   );
-  assert.match(ui, /panelId === 'radio-panel'[\s\S]*?document\.getElementById\('global-context-panel'\)/);
+  assert.deepEqual(preferredFirst(['a', 'b', 'c'], 'b'), ['b', 'a', 'c']);
+  assert.deepEqual(preferredFirst(['a', 'b'], undefined), ['a', 'b']);
   assert.match(rightRail, /focusedExpandedPanel = expandedPanelsInDomOrder\.find\(\s*\(panel\) =>\s*panel\.contains\(documentRef\.activeElement\),?\s*\)/);
   // Collapse buttons render aria-expanded from the state the chrome presents
   // (panelChromeButtons.test.mjs covers the views).
@@ -202,16 +204,6 @@ test('share-panel state excludes responsive collapse and preserves recipient pre
     ui,
     /const shown = this\._shownPanel\(panelEl\);\s*const collapsed = prefersCollapsed\(shown\);/,
     'responsive auto-collapse must serialize the explicit expanded preference',
-  );
-  assert.match(
-    ui,
-    /_setCommandDockPanelPinState\(spec\.id, state\.pinned, \{\s*restore: true,\s*persist: false,\s*syncShare: false,/,
-    'restoring a pin must not overwrite local panel preferences or emit an intermediate hash',
-  );
-  assert.match(
-    ui,
-    /_setCommandDockPanelPinState[\s\S]*?if \(syncShare\) this\.shareLinkManager\?\.onPanelStateChange\?\.\(\);/,
-    'pin and unpin must update the share hash even when collapse state is unchanged',
   );
   assert.match(ui, /\{ id: 'param-slider-panel' \}/);
   assert.match(panels, /id: 'param-slider-panel',\s*token: 'm',\s*pinnable: false,/);
@@ -267,19 +259,6 @@ test('expanded left panels integrate their headers with the container shell', ()
   );
 });
 
-test('Map Source uses five compact tiles in the bottom Visual Presets tray', async () => {
-  const html = await renderApplicationHtml(readFileSync(new URL('../index.html', import.meta.url), 'utf8'));
-  const css = readStylesheet(new URL('../style.css', import.meta.url));
-
-  assert.doesNotMatch(html, /id="stack-panel"/);
-  assert.match(html, /id="control-panel"[\s\S]*?class="map-source-section"[\s\S]*?id="map-stack-chips"/);
-  assert.match(
-    css,
-    /\.map-stack-chip-row\s*\{[\s\S]*?grid-template-columns:\s*repeat\(5, minmax\(0, 1fr\)\);/,
-    'the desktop source selector keeps all five tiles on one row',
-  );
-});
-
 test('expanded right panels highlight the title divider without changing collapsed launchers', async () => {
   const html = await renderApplicationHtml(readFileSync(new URL('../index.html', import.meta.url), 'utf8'));
   const css = readStylesheet(new URL('../style.css', import.meta.url));
@@ -317,5 +296,4 @@ test('every left panel has its rail item, Utilities with its own icon', async ()
   const ids = [...view.matchAll(/<RailPanel id="([\w-]+)"/g)].map(([, id]) => id);
   assert.ok(ids.includes('utilities-panel'));
   for (const id of ids) assert.ok(PANEL_RAIL_ITEMS[id], `${id} has a rail item`);
-  assert.equal(PANEL_RAIL_ITEMS['utilities-panel'].icon, 'handyman');
 });

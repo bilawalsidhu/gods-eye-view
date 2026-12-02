@@ -27,8 +27,18 @@ import type {
 /** How an item's height is read. */
 export type HeightMode = 'absolute' | 'clampGround' | 'relativeGround';
 
-/** What `clampGround` / `relativeGround` clamp to. */
-export type ClampTarget = 'terrain' | 'tiles' | 'both';
+/**
+ * What `clampGround` / `relativeGround` clamp to. `overlay`: clamped
+ * shapes' flat fills and outlines, and draped lines, are drawn on the
+ * ellipsoid (height 0) over everything else, 3D tiles and terrain included,
+ * which never hide them: neither draped onto the tiles nor hidden under
+ * them. Only the ellipsoid hides them: what lies past its horizon from the
+ * eye is not drawn (the far side of the globe never shows through it).
+ * Their edges follow the surface's curve between their positions, as a
+ * draped item's do. Icons, points and models clamp to an `overlay` as to
+ * `both`; extruded shapes and walls stand on the surface as with `both`.
+ */
+export type ClampTarget = 'terrain' | 'tiles' | 'both' | 'overlay';
 
 /**
  * `cluster`: screen-space clustering of a set's icons. Which icons cluster
@@ -115,8 +125,19 @@ export interface SetSpec {
   /**
    * Among sets that do not depth-test against each other (items drawn with
    * `disableDepthTest`), a higher one draws over a lower one whatever order
-   * they were made in; equal ones keep that order. `pick` and `drillPick`
-   * name them topmost first. Default 0.
+   * they were made in; equal ones keep that order. Among sets of ground
+   * items (clamped shapes, draped lines), a higher one draws over a lower
+   * one whatever order they were made or first drawn in; equal ones stack
+   * as the renderer stacks them. A set that holds any ground item stacks
+   * as ground, the rest of its items with it. Ground sets at or below
+   * `TRAIL_DRAW_ORDER` stack over every other ground set, and sets clamped
+   * to an `overlay` draw over all ground, whatever their order. `pick` and
+   * `drillPick` name them topmost first. A line set at or below
+   * `TRAIL_DRAW_ORDER` with no explicit `blend` draws after globe and
+   * 3D-tile passes and before `Pass.OPAQUE` in each camera frustum (both
+   * render and colour-ID pick), so visible and terrain-dimmed (`depthFail`)
+   * trail segments sit beneath same-frustum sprites and 3D models while
+   * keeping terrain/3D-tile occlusion. Default 0.
    */
   drawOrder?: number;
   /** `false`: the set never takes part in picks. */
@@ -167,6 +188,34 @@ export interface Placed {
   disableDepthTest?: number;
 }
 
+/**
+ * `viewSheets`: one image of small sprites that show subjects from a sphere
+ * of directions, registered with `DrawPort.views`. An icon whose image is a
+ * view (`{views, first}`) lies flat on the ground, forward along its course,
+ * and is drawn as the sprite that shows it from where the eye is.
+ *
+ * The image is a grid of square cells, `cellPx` a side, `columns` across and
+ * `rows` down. A subject is a block of consecutive cells, row-major from its
+ * `first`: rings of frames `ringStepDeg` apart, from straight above (ring 0,
+ * one frame) downward, short of straight below; ring `k` holds `rings[k]`
+ * frames, from the eye dead ahead of the subject, round its right side, to
+ * dead astern. The eye on its left side draws the right side's frame
+ * mirrored. A frame's up is the subject's forward, turned by the smallest
+ * rotation that takes its up onto the frame's direction.
+ * The sheet is grey (equal red, green and blue). A renderer reads its red
+ * channel as grey. Keep each cell's outer 2 px transparent for half-size mips.
+ */
+export interface ViewSheet {
+  /** The sheet's URL. */
+  image: string;
+  cellPx: number;
+  columns: number;
+  rows: number;
+  ringStepDeg: number;
+  /** Frames in each ring; the first is 1. At most 18 rings. */
+  rings: readonly number[];
+}
+
 /** An image an icon draws: a URL, a slot in a shared atlas, or generated. */
 export type ImageRef =
   | string
@@ -174,6 +223,13 @@ export type ImageRef =
   | { svg: string }
   | { blob: Blob }
   | { canvas: HTMLCanvasElement | OffscreenCanvas; key: string };
+
+/** `viewSheets`: a subject of a registered sheet, by its first cell (icons only). */
+export interface ViewRef {
+  views: string;
+  first: number;
+  fallback?: ImageRef;
+}
 
 /**
  * How an icon moves between updates, on its set's `motionClock`. Times are
@@ -224,7 +280,13 @@ export interface CourseGlide {
 }
 
 export interface IconItem extends Placed {
-  image: ImageRef;
+  /**
+   * A view (`{views, first}`) needs `rotationMode: 'course'` and takes no
+   * `imageLod`. Register the sheet before drawing its icons. A set draws
+   * from one sheet. Until it loads, and if it fails, the icon draws its `fallback`
+   * (any image but a view) along its course, or nothing without one.
+   */
+  image: ImageRef | ViewRef;
   /** Drawn size in CSS pixels. */
   size: [width: number, height: number];
   color?: Color;
@@ -264,6 +326,35 @@ export interface IconItem extends Placed {
    * it (in a set that recedes, as `RecedeSpec` says).
    */
   focus?: number;
+  /**
+   * `iconTrueSize`: world diameter (metres) the icon's quad corresponds to at
+   * 1:1 scale. As eye distance shrinks, the drawn size smoothly transitions
+   * (finite-support quadratic smooth-max over 8 CSS px) from symbolic size to
+   * true perspective size (`trueSizeM / metersPerPixel`).
+   */
+  trueSizeM?: number;
+  /**
+   * `iconTrueSize`: wall-clock opacity dissolve across a 2D↔3D handoff
+   * (`startedAtMs` in wall-clock `Date.now()` milliseconds; `direction: 'out'`
+   * fades 1→0; `'in'` fades 0→1).
+   */
+  dissolve?: {
+    startedAtMs: number;
+    durationMs: number;
+    direction: 'in' | 'out';
+  };
+  /**
+   * `iconTrueSize`: smoothly shift the icon's RGB tint toward white across
+   * the smooth-max band so tinted sprites match un-tinted 3D models at handoff.
+   */
+  tintToModel?: boolean;
+  /**
+   * `iconTrueSize`: smoothly tilt a course-rotated flat (non-view) icon onto
+   * the local horizontal tangent plane across the smooth-max band so hulls
+   * foreshorten identically to their 3D models at oblique pitch. Ignored for
+   * view-sheet rows.
+   */
+  alignGroundPlane?: boolean;
 }
 
 export interface PointItem extends Placed {
@@ -599,7 +690,12 @@ export interface PartPose {
   highlight?: boolean | Color;
 }
 
-/** A plane showing an image, a video or a canvas. */
+/**
+ * A plane showing an image, a video or a canvas. Its set asks for the
+ * frames that draw a new source and, while a shown video plays, for each
+ * next frame, waking on the video's play, playing, canplay, loadeddata and
+ * seeked.
+ */
 export interface QuadItem {
   id: string;
   center: Position;
@@ -656,9 +752,10 @@ export type FieldSpec =
       /**
        * A raster on a sphere raised above the ground. Shells draw in
        * ascending `heightM`, alpha-blended and unlit; they are never picked
-       * and never in height queries. Changing `liftM` or `alpha` never
-       * rebuilds. An `update` that changes `image`, `rectangle` or `detail`
-       * keeps drawing what it drew until the new content can be drawn whole.
+       * and never in height queries. Changing `liftM`, `alpha` or
+       * `cloudKey` never rebuilds. An `update` that changes `image`,
+       * `rectangle` or `detail` keeps drawing what it drew until the new
+       * content can be drawn whole.
        */
       kind: 'rasterShell';
       id: string;
@@ -672,6 +769,14 @@ export type FieldSpec =
        */
       detail?: { image: ImageRef; rectangle: GeoRect } | null;
       alpha?: number;
+      /**
+       * 0..1, default 0. With stored sRGB channels r, g, b and source alpha a
+       * in 0..1, the drawn alpha is
+       * a * mix(1, smoothstep(0.40, 0.70, max(r, g, b) ** 2.2), cloudKey)
+       * times the field's `alpha`. The power converts sRGB to linear. A
+       * renderer that samples linear RGB omits it.
+       */
+      cloudKey?: number;
       /** What the raster shows, as imagery's `shows`. */
       shows?: string;
     };
@@ -739,6 +844,24 @@ export interface DrawSet<T> {
   dispose(): void;
 }
 
+/**
+ * `setDrawn`: a shape or line set (`DrawPort.shapes`, `DrawPort.lines`)
+ * that says when its latest write is drawn.
+ */
+export interface DrawnSet<T> extends DrawSet<T> {
+  on(event: 'ready', cb: (id: string) => void): Off;
+  on(event: 'loadFailed', cb: (id: string, message: string) => void): Off;
+  /**
+   * The set's latest write (`set`, `upsert`, `remove`, `clear`,
+   * `setColumns`) is drawn whole, or is from the next frame drawn on, where
+   * a set disposed or hidden in the listener is gone too: items handed from
+   * one set to another can stay in the first until the second says so, with
+   * no frame where neither draws them. Once per write; writes made before
+   * one is drawn are told once, when the latest is; never while hidden.
+   */
+  on(event: 'drawn', cb: () => void): Off;
+}
+
 export interface DrawPort {
   icons(spec: SetSpec): DrawSet<IconItem>;
   points(spec: SetSpec): DrawSet<PointItem>;
@@ -754,7 +877,8 @@ export interface DrawPort {
   field?(spec: FieldSpec): FieldHandle;
   /**
    * Whether clamped items (`clampTo: 'tiles' | 'both'`, draped lines and
-   * shapes) are draped onto the 3D tiles now (`draped`), or drawn over them
+   * shapes; never `overlay` ones, always drawn over the tiles) are draped
+   * onto the 3D tiles now (`draped`), or drawn over them
    * and hidden past the ellipsoid's horizon (`overlay`), the fallback a
    * renderer uses where it cannot drape. Without tiles in the base it is
    * `draped`: clamping to terrain or the ellipsoid always drapes, on a
@@ -765,4 +889,6 @@ export interface DrawPort {
   on(event: 'clampState', cb: (state: 'draped' | 'overlay') => void): Off;
   /** Register an atlas of images icons refer to by slot. */
   atlas(id: string, images: Record<string, ImageRef>): void;
+  /** `viewSheets`: register the sheet before an icon draws from it. */
+  views?(id: string, sheet: ViewSheet): void;
 }

@@ -3,14 +3,14 @@ import test from 'node:test';
 import fs from 'node:fs';
 import * as Cesium from 'cesium';
 import { createIconSet } from '../../data/iconSet.js';
-import { IconSetPrimitive } from './iconSetPrimitive.js';
+import { IconSetPrimitive, overDepthBias } from './iconSetPrimitive.js';
 
 // Node has no WebGL context to report line-width limits.
 Cesium.ContextLimits._minimumAliasedLineWidth = 1;
 Cesium.ContextLimits._maximumAliasedLineWidth = 10;
 
 /** The primitive's draw commands, made without a context: programs stubbed. */
-function commandsOf(options = {}) {
+function commandsOf(options = {}, context = undefined) {
   const made = [];
   const fromCache = Cesium.ShaderProgram.fromCache;
   Cesium.ShaderProgram.fromCache = ({ fragmentShaderSource }) => {
@@ -24,7 +24,7 @@ function commandsOf(options = {}) {
       renderTime: () => Cesium.JulianDate.now(),
       ...options,
     });
-    primitive._createCommands(undefined);
+    primitive._createCommands(context);
     return { primitive, programs: made };
   } finally {
     Cesium.ShaderProgram.fromCache = fromCache;
@@ -60,12 +60,10 @@ test('by default the set draws an opaque pass and a translucent one, and draws n
   assert.equal(primitive.drawsBlend('translucent'), false);
 });
 
-test('an over-depth row writes a depth of exactly 0, which a depth pick ignores', () => {
-  // Shaders do not compile under node: this reads the fragment shader's
-  // source. A depth past the near plane (as 1.0001 through
-  // czm_writeLogDepth was) is a surface to Cesium's depth pick, a near
-  // plane's distance from the camera, and the wheel stops zooming with an
-  // icon under the canvas centre (scripts/qa-zoom-under-icon.mjs).
+test('over-depth rows reject out-of-frustum log depths, guard globe depth at compile time, and keep PickDepth clean', () => {
+  // Shaders do not compile under node: verify both shader contracts, the
+  // compile-time WebGL 1 guard, the depthMask:false surface command and the
+  // update() depth-pick skip that keep PickDepth / wheel zoom on the surface.
   const source = fs.readFileSync(
     new URL('./iconSetPrimitive.js', import.meta.url),
     'utf8',
@@ -74,9 +72,26 @@ test('an over-depth row writes a depth of exactly 0, which a depth pick ignores'
     .slice(source.indexOf('const VERTEX_SHADER'))
     .split('const FRAGMENT_SHADER')
     .map((shader) => shader.replace(/\/\/.*$/gm, '')); // comments out
+
+  // Frustum discard runs before overDepth with Cesium's exact 0.9999999 near
+  // cutoff so out-of-frustum sprites never draw over closer geometry.
   assert.match(
     fragment,
-    /if \(v_overDepth > 0\.5\) gl_FragDepth = 0\.0;\s+else czm_writeLogDepth\(v_depthFromNearPlusOne\);/,
+    /v_depthFromNearPlusOne\s*<=\s*0\.9999999\s*\|\|\s*v_depthFromNearPlusOne\s*>\s*czm_farDepthFromNearPlusOne/,
+  );
+  // Globe-depth texture access is compiled out unless ICON_GLOBE_DEPTH is set
+  // (preventing unbound sampler crashes on WebGL 1 without WEBGL_depth_texture).
+  assert.match(fragment, /#ifdef ICON_GLOBE_DEPTH[\s\S]*czm_globeDepthTexture/);
+  assert.match(
+    fragment,
+    /#ifdef ICON_PICK_OUTPUT[\s\S]*out_FragColor\s*=\s*v_pickColor/,
+  );
+  assert.match(fragment, /u_surfaceDepth/);
+  assert.match(fragment, /u_overDepthBias/);
+  assert.match(fragment, /min\(gev_own,\s*gev_globe\)/);
+  assert.match(
+    fragment,
+    /clamp\(gev_target\s*-\s*u_overDepthBias,\s*1\.0e-5,\s*1\.0\)/,
   );
   // The vertex shader flags the row and leaves its log depth alone.
   assert.match(
@@ -84,4 +99,205 @@ test('an over-depth row writes a depth of exactly 0, which a depth pick ignores'
     /gl_Position\.z = -gl_Position\.w;[^}]*v_overDepth = 1\.0;/,
   );
   assert.doesNotMatch(vertex, /v_depthFromNearPlusOne\s*=/);
+
+  // Without depthTexture (WebGL 1 fallback): ICON_GLOBE_DEPTH is NOT defined.
+  const noDepth = commandsOf(
+    { drawOrder: () => -3 },
+    { webgl2: false, depthTexture: false },
+  );
+  for (const program of noDepth.programs) {
+    assert.ok(!program.defines.includes('ICON_GLOBE_DEPTH'));
+  }
+
+  // With depthTexture: ICON_GLOBE_DEPTH is defined, and surface sets
+  // (drawOrder < 0) have both a depthMask:false render command and a
+  // depthMask:false pick-only command (pickId: undefined bypasses Cesium's
+  // DerivedCommand.getPickRenderState depthMask override so scene.pick never
+  // pollutes PickDepth and sky/terrain picks match render order).
+  const withDepth = commandsOf(
+    { drawOrder: () => -3 },
+    { webgl2: true, depthTexture: true },
+  );
+  for (const program of withDepth.programs) {
+    assert.ok(program.defines.includes('ICON_GLOBE_DEPTH'));
+  }
+  const surface = withDepth.primitive._surfaceCommand;
+  assert.equal(surface.pass, Cesium.Pass.OPAQUE);
+  assert.equal(surface.renderState.depthTest.enabled, true);
+  assert.equal(
+    surface.renderState.depthTest.func,
+    Cesium.DepthFunction.LESS_OR_EQUAL,
+  );
+  assert.equal(surface.renderState.depthMask, false);
+  assert.equal(surface.renderState.blending.enabled, true);
+  assert.equal(surface.pickId, undefined);
+
+  const surfacePick = withDepth.primitive._surfacePickCommand;
+  assert.equal(surfacePick.pass, Cesium.Pass.OPAQUE);
+  assert.equal(surfacePick.renderState.depthTest.enabled, true);
+  assert.equal(
+    surfacePick.renderState.depthTest.func,
+    Cesium.DepthFunction.LESS_OR_EQUAL,
+  );
+  assert.equal(surfacePick.renderState.depthMask, false);
+  assert.equal(surfacePick.renderState.blending.enabled, false);
+  assert.equal(surfacePick.pickId, undefined);
+  assert.equal(surfacePick.pickOnly, true);
+  assert.ok(surfacePick.shaderProgram.defines.includes('ICON_PICK_OUTPUT'));
+
+  // Higher drawOrder layers get a strictly larger bias (smaller depth),
+  // including fractional drawOrder steps.
+  assert.ok(overDepthBias(0) > overDepthBias(-0.5));
+  assert.ok(overDepthBias(-0.5) > overDepthBias(-1));
+  assert.ok(overDepthBias(-1) > overDepthBias(-2));
+  assert.ok(overDepthBias(-2) > overDepthBias(-3));
+  assert.ok(overDepthBias(-3) > overDepthBias(-7));
+  assert.ok(overDepthBias(-12) > 0);
+
+  // Drive update() across render, pick, depth-pick, and fallback modes.
+  const runUpdate = (
+    primitive,
+    { passes, useLogDepth = true, depthTexture = true },
+  ) => {
+    const commandList = [];
+    primitive._syncAtlas = () => {};
+    primitive._syncViews = () => {};
+    primitive._allocate = () => {};
+    primitive._upload = () => {};
+    primitive._syncCamera = () => {};
+    primitive._texture = {};
+    primitive._generation = primitive.set.generation;
+    Object.defineProperty(primitive.set, 'count', {
+      value: 1,
+      configurable: true,
+    });
+    primitive.update({
+      passes,
+      useLogDepth,
+      mode: Cesium.SceneMode.SCENE3D,
+      context: { depthTexture, defaultTexture: {} },
+      commandList,
+    });
+    return commandList;
+  };
+
+  // Every `u_*` uniform declared in either shader must have a callback in `_uniforms`.
+  for (const shader of [vertex, fragment]) {
+    for (const match of shader.matchAll(
+      /\buniform\s+\w+\s+(u_[A-Za-z0-9_]+)/g,
+    )) {
+      const name = match[1];
+      assert.equal(
+        typeof withDepth.primitive._uniforms[name],
+        'function',
+        `shader uniform ${name} must be bound in IconSetPrimitive._uniforms`,
+      );
+    }
+  }
+
+  const renderCmds = runUpdate(withDepth.primitive, {
+    passes: { render: true, pick: false, depth: false, offscreen: false },
+  });
+  assert.deepEqual(renderCmds, [surface]);
+  assert.equal(withDepth.primitive._uniforms.u_pickPass(), 0);
+  assert.equal(withDepth.primitive.drawsBlend('translucent'), true);
+
+  const pickCmds = runUpdate(withDepth.primitive, {
+    passes: { render: false, pick: true, depth: false, offscreen: false },
+  });
+  assert.deepEqual(pickCmds, [surfacePick]);
+  assert.equal(withDepth.primitive._uniforms.u_pickPass(), 1);
+
+  // Without log depth, without depthTexture, or with opaque/additive blend,
+  // surface sets fall back to standard commands.
+  const noLogDepthCmds = runUpdate(withDepth.primitive, {
+    passes: { render: true, pick: false, depth: false, offscreen: false },
+    useLogDepth: false,
+  });
+  assert.deepEqual(noLogDepthCmds, withDepth.primitive._commands);
+  assert.equal(withDepth.primitive.drawsBlend('translucent'), false);
+
+  const noDepthTexCmds = runUpdate(withDepth.primitive, {
+    passes: { render: true, pick: false, depth: false, offscreen: false },
+    depthTexture: false,
+  });
+  assert.deepEqual(noDepthTexCmds, withDepth.primitive._commands);
+
+  for (const blend of ['opaque', 'additive']) {
+    const customSurface = commandsOf(
+      { drawOrder: () => -3, blend: () => blend },
+      { webgl2: true, depthTexture: true },
+    );
+    const customCmds = runUpdate(customSurface.primitive, {
+      passes: { render: true, pick: false, depth: false, offscreen: false },
+    });
+    assert.deepEqual(customCmds, customSurface.primitive._commands);
+    assert.equal(customSurface.primitive.drawsBlend('translucent'), false);
+  }
+
+  // Depth-only picks (pickTranslucentDepth / depth probe) skip icon commands.
+  const depthCmds = runUpdate(withDepth.primitive, {
+    passes: { render: false, pick: true, depth: true, offscreen: false },
+  });
+  assert.equal(depthCmds.length, 0);
+});
+
+test('shader wires smooth-max true size, wall-clock dissolve, tint mix and view cross-fade', () => {
+  const source = fs.readFileSync(
+    new URL('./iconSetPrimitive.js', import.meta.url),
+    'utf8',
+  );
+  const [vertex, fragment] = source
+    .slice(source.indexOf('const VERTEX_SHADER'))
+    .split('const FRAGMENT_SHADER')
+    .map((shader) => shader.replace(/\/\/.*$/gm, ''));
+  assert.match(vertex, /in vec4 style4;/);
+  assert.match(vertex, /iconSmoothMax\(/);
+  assert.match(vertex, /iconDissolveAlpha\(u_wallTime,/);
+  assert.match(vertex, /iconTrueSizeTintMix\(/);
+  assert.match(vertex, /iconViewGlyphWeight\(/);
+  assert.match(fragment, /v_viewWeight/);
+  assert.match(fragment, /v_glyphUv/);
+  // Pick coverage: cross-fade runs in pick pass too, and pick proxies never flatten.
+  assert.doesNotMatch(vertex, /w < 0\.999 && u_pickPass <= 0\.5/);
+  assert.match(vertex, /v_proxy <= 0\.5 && !views &&/);
+});
+
+test('WebGL 1 keeps 13 vertex attributes and omits ICON_TRUE_SIZE / style4', () => {
+  const captured = [];
+  const fromCache = Cesium.ShaderProgram.fromCache;
+  Cesium.ShaderProgram.fromCache = ({
+    vertexShaderSource,
+    attributeLocations,
+  }) => {
+    const program = {
+      vertexDefines: vertexShaderSource.defines,
+      attributeLocations,
+      destroy() {},
+    };
+    captured.push(program);
+    return program;
+  };
+  try {
+    const p1 = new IconSetPrimitive({
+      set: createIconSet(),
+      renderTime: () => Cesium.JulianDate.now(),
+    });
+    p1._createCommands({ webgl2: false });
+    assert.equal(Object.keys(captured[0].attributeLocations).length, 13);
+    assert.equal('style4' in captured[0].attributeLocations, false);
+    assert.equal(captured[0].vertexDefines.includes('ICON_TRUE_SIZE'), false);
+
+    captured.length = 0;
+    const p2 = new IconSetPrimitive({
+      set: createIconSet(),
+      renderTime: () => Cesium.JulianDate.now(),
+    });
+    p2._createCommands({ webgl2: true });
+    assert.equal(Object.keys(captured[0].attributeLocations).length, 14);
+    assert.equal(captured[0].attributeLocations.style4, 13);
+    assert.equal(captured[0].vertexDefines.includes('ICON_TRUE_SIZE'), true);
+  } finally {
+    Cesium.ShaderProgram.fromCache = fromCache;
+  }
 });

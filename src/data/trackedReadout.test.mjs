@@ -1,4 +1,3 @@
-import { readLayerSource } from '../testSupport/readLayerSource.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -16,6 +15,7 @@ import {
 import { entityRecord, readEntityRecord, withEntityRecord } from './entityRecords.js';
 import { entityFollowTarget } from './followed.js';
 import { bindRenderer } from '../render/rendererOf.js';
+import { _resetSelectionForTest, claimSelection, releaseSelection } from './clickSelect.js';
 
 function makeCesiumEvent() {
   const listeners = new Set();
@@ -267,38 +267,28 @@ test('trackedReadout cannot resurrect a dedicated canvas or render listener', as
   }
 });
 
-test('tracking layers write the record\'s labelModel and expose only their cached display positions', async () => {
-  const files = await Promise.all([
-    'flights.js',
-    'militaryFlights.js',
-    'satellites.js',
-    'militaryInstallations.js',
-  ].map(async (name) => [name, readLayerSource(new URL(`./${name}`, import.meta.url))]));
-  const sources = Object.fromEntries(files);
-  for (const [name, source] of files) {
-    assert.match(source, /entityRecord\([^)]*\)\.labelModel\s*=/, `${name} writes the explicit model into the entity record`);
-    assert.match(source, /entityRecord\([^)]*\)\.displayPosition\s*=/, `${name} exposes a display-position cache in the entity record`);
-    assert.doesNotMatch(source, /\.gev(LabelModel|DisplayPosition|VisualPosition|TrackedId|SelectionOrigin)\b/, `${name} hangs no tracked state on the entity`);
-  }
-  assert.match(sources['flights.js'], /entityRecord\([^)]*\)\.displayPosition\s*=\s*parts\.motion\._trackedDisplayCached/);
-  assert.match(sources['militaryFlights.js'], /entityRecord\([^)]*\)\.displayPosition\s*=\s*parts\.motion\._trackedDisplayCached/);
-  assert.match(
-    sources['satellites.js'],
-    /entityRecord\([^)]*\)\.displayPosition\s*=\s*_trackedDisplayCached/,
-  );
-  assert.equal(sources['flights.js'].includes('_trackedEntity.label.text'), false);
-  assert.equal(sources['militaryFlights.js'].includes('_trackedEntity.label.text'), false);
-  assert.equal(sources['satellites.js'].includes('_trackedEntity.label.text'), false);
-});
-
-test('civilian and military trail heads use the lower-centre model anchor', async () => {
-  const files = await Promise.all(['flights.js', 'militaryFlights.js'].map(async (name) => (
-    [name, readLayerSource(new URL(`./${name}`, import.meta.url))]
-  )));
-  for (const [name, source] of files) {
-    assert.ok(
-      (/const\s*head\s*=\s*(?:parts\.motion\.)?_trackedTrailCached\(\s*,?\s*\)\s*\|\|\s*(?:parts\.motion\.)?_trackedDisplayPosition\(\s*(?:flightState\.)?_trackedIcao,?\s*\);/).test(source),
-      `${name} trail head uses the dedicated lower-centre model anchor`,
-    );
+test('a clicked selection shows its card with nothing followed, and takes it away when released', () => {
+  const originalWindow = globalThis.window;
+  globalThis.window = new EventTarget();
+  _resetSelectionForTest();
+  const changed = makeCesiumEvent();
+  const display = { x: 1, y: 2, z: 3 };
+  const entity = withEntityRecord({ id: 'generated' }, { trackedId: 'ais-live-vessels:v1', displayPosition: () => display, labelModel: { title: 'NORTHERN STAR', details: [] } });
+  const { viewer } = followingViewer(null, changed);
+  const recorder = makeHostRecorder();
+  _setTrackedOverlayHostForTest(recorder.host);
+  try {
+    initTrackedReadout(viewer);
+    assert.equal(getActiveTrackedReadoutId(), null);
+    claimSelection('satellites', '25544', { subject: entityFollowTarget(entity, {}) });
+    assert.equal(getActiveTrackedReadoutId(), 'ais-live-vessels:v1', 'the card shows without a follow');
+    releaseSelection('satellites', '25544');
+    assert.equal(getActiveTrackedReadoutId(), null);
+    assert.equal(recorder.calls.at(-1).op, 'clear');
+  } finally {
+    destroyTrackedReadout();
+    _setTrackedOverlayHostForTest();
+    _resetSelectionForTest();
+    globalThis.window = originalWindow;
   }
 });

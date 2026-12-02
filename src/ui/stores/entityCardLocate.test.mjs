@@ -16,6 +16,7 @@ function setup({ found = true } = {}) {
     reference: 'vessel:v1',
   };
   let inFeed = true;
+  let layerEnabled = true;
   const asked = [];
   const module = {
     getAnalystRecords: () => (inFeed ? [{ ...vessel }] : []),
@@ -35,7 +36,7 @@ function setup({ found = true } = {}) {
     },
   };
   const dataManager = {
-    isEnabled: () => true,
+    isEnabled: () => layerEnabled,
     layers: new Map([['ais-live-vessels', { module }]]),
     getAll: () => [],
   };
@@ -44,6 +45,7 @@ function setup({ found = true } = {}) {
     followed: [],
     reselected: [],
     visible: true,
+    released: [],
     dataManager: () => dataManager,
     openPanel() {},
     flyTo(card) {
@@ -51,6 +53,9 @@ function setup({ found = true } = {}) {
     },
     follow(card) {
       shell.followed.push(card.key);
+    },
+    letGo(card) {
+      shell.released.push(card.key);
     },
     reselect(card, options) {
       shell.reselected.push([card.identity.id, options.follow]);
@@ -66,6 +71,9 @@ function setup({ found = true } = {}) {
     asked,
     leave: () => (inFeed = false),
     come: () => (inFeed = true),
+    setEnabled: (value) => {
+      layerEnabled = value;
+    },
   };
 }
 
@@ -151,4 +159,67 @@ test('a lookup still running when the item comes back is dropped', async (t) => 
   assert.equal(store.located, null, 'no old reading on a live card');
   assert.equal(store.card.lat, 1, 'the card keeps its live position');
   assert.deepEqual(shell.flown, [], 'the camera stays');
+});
+
+test('Fly to and Ask read the open camera’s current calibrated mount by id', (t) => {
+  const store = useEntityCardStore(createPinia());
+  t.after(() => store.clear());
+  const mount = { name: 'Camera A', latitude: 49, longitude: -123 };
+  let open = true;
+  const actions = [];
+  const module = {
+    findByQuery: (id) => (id === 'cam-a' ? { ...mount } : null),
+  };
+  store.connect({
+    isOpen: () => open,
+    dataManager: () => ({
+      layers: new Map([['cctv', { module }]]),
+      getAll: () => [],
+    }),
+    flyTo: (card) => actions.push([card.identity.id, card.lat, card.lon]),
+    ask: (card) => actions.push([card.identity.id, card.lat, card.lon]),
+  });
+  assert.ok(
+    store.select({
+      layerId: 'cctv',
+      id: 'cam-a',
+      label: mount.name,
+      lat: 49,
+      lon: -123,
+    }),
+  );
+  mount.latitude = 49.001;
+  store.flyTo();
+  open = false; // The Omnibar can act on this card after the panel closes.
+  mount.longitude = -123.002;
+  store.ask();
+  assert.deepEqual(actions, [
+    ['cam-a', 49.001, -123],
+    ['cam-a', 49.001, -123.002],
+  ]);
+  open = true;
+  mount.latitude = 49.003;
+  store.refresh();
+  assert.equal(store.card.lat, 49.003);
+});
+
+test('turning off a pinned selection keeps its card and releases its camera', (t) => {
+  const { store, shell, setEnabled } = setup();
+  t.after(() => store.clear());
+  const identity = { layerId: 'ais-live-vessels', id: 'v1' };
+  assert.equal(store.open(identity, { fromPin: true }), true);
+  const key = store.card.key;
+  store.following = key;
+  setEnabled(false);
+  store.refresh();
+  assert.equal(store.card?.key, key);
+  assert.equal(store.fromPin, true);
+  assert.deepEqual(shell.released, [key]);
+  assert.equal(store.isFollowing(), false);
+
+  setEnabled(true);
+  assert.equal(store.select(identity), true);
+  setEnabled(false);
+  store.refresh();
+  assert.equal(store.card, null);
 });
