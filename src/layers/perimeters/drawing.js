@@ -23,10 +23,10 @@ export const PERIMETER_EDGE = Object.freeze({
   widthPx: 3,
   style: { kind: 'solid', color: hexColor('#ffb347', 1) },
 });
-export const PERIMETER_HALO = {
+export const PERIMETER_HALO = Object.freeze({
   widthPx: 8,
   style: { kind: 'solid', color: hexColor('#160904', 0.75) },
-};
+});
 
 /**
  * Draw order of each kind of set: halos over fills, edges over halos, so

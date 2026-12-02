@@ -41,7 +41,9 @@ test('after every fire is revised bigger, one fire edited rebuilds a budget-size
   // WFIGS revises each fire: a new version, a new piece id, 1,000 vertices.
   for (let i = 0; i < 40; i++) {
     pieces = pieces.map((p) =>
-      p.fireId === `f${i}` ? piece(`f${i}`, 'v2/0', ring(-120 + i, 38, 1000)) : p,
+      p.fireId === `f${i}`
+        ? piece(`f${i}`, 'v2/0', ring(-120 + i, 38, 1000))
+        : p,
     );
     await h.layer.update();
   }

@@ -3,7 +3,11 @@
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import test from 'node:test';
-import { fakeScene, all, circle } from '../../testSupport/perimeterCesiumScene.mjs';
+import {
+  fakeScene,
+  all,
+  circle,
+} from '../../testSupport/perimeterCesiumScene.mjs';
 import './draw.js';
 
 for (const [name, next] of [
@@ -15,12 +19,26 @@ for (const [name, next] of [
       await import('../../layers/perimeters/index.js');
     const scene = fakeScene();
     const viewer = { scene };
-    const fires = [{ id: 'A', containedPct: 0, anchor: { lon: -120, lat: 38 } }];
+    const fires = [
+      { id: 'A', containedPct: 0, anchor: { lon: -120, lat: 38 } },
+    ];
     const west = circle(-120, 38, 0.05, 6499);
     const east = circle(-119.7, 38, 0.05, 40);
     let pieces = [
-      { id: 'v1/0', fireId: 'A', born: null, polygons: [[west]], outline: [west] },
-      { id: 'v1/1', fireId: 'A', born: null, polygons: [[east]], outline: [east] },
+      {
+        id: 'v1/0',
+        fireId: 'A',
+        born: null,
+        polygons: [[west]],
+        outline: [west],
+      },
+      {
+        id: 'v1/1',
+        fireId: 'A',
+        born: null,
+        polygons: [[east]],
+        outline: [east],
+      },
     ];
     const layer = createFirePerimetersLayer({
       source: {
@@ -66,13 +84,21 @@ for (const [name, next] of [
     frame();
     frame();
     const sets = new Set(
-      grounds().filter((g) => g.ready && g.show).map((g) => g),
+      grounds()
+        .filter((g) => g.ready && g.show)
+        .map((g) => g),
     );
     assert.ok(sets.size >= 2, `two fill hosts at first (${sets.size})`);
     assert.deepEqual(covered(), ['east', 'west'], 'both areas filled at first');
     const ring = next(west, east)[0];
     pieces = [
-      { id: 'v2/0', fireId: 'A', born: null, polygons: [[ring]], outline: [ring] },
+      {
+        id: 'v2/0',
+        fireId: 'A',
+        born: null,
+        polygons: [[ring]],
+        outline: [ring],
+      },
     ];
     assert.equal(await layer.update(viewer), true);
     frame();

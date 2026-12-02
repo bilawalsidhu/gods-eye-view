@@ -3,7 +3,12 @@
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import test from 'node:test';
-import { fakeScene, all, circle, square } from '../../testSupport/perimeterCesiumScene.mjs';
+import {
+  fakeScene,
+  all,
+  circle,
+  square,
+} from '../../testSupport/perimeterCesiumScene.mjs';
 import './draw.js';
 
 test('a fire moved to another edge group keeps a ready edge and halo', async () => {

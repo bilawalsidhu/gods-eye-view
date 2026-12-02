@@ -61,9 +61,6 @@ const LONE_SURROGATE = /\p{Surrogate}/u;
 
 /** The most name labels shown at once, the biggest fires in view. */
 const LABEL_LIMIT = 64;
-// The overlay host keeps at most this many entries of a source before it
-// projects them.
-const LABEL_COHORT_MAX = MAX_SOURCE_COHORT_LIMIT;
 
 /** Whether `lon, lat` lies in `rect` (degrees; west > east crosses 180°). */
 const inRect = ({ lon, lat }, rect) =>
@@ -285,7 +282,7 @@ export function createFirePerimetersLayer({
    * Name labels for every fire, biggest first, the selected one's card
    * standing in for its label; the overlay shows at most `LABEL_LIMIT` at
    * once, the biggest in view. With more fires than the host keeps
-   * (`LABEL_COHORT_MAX`), those in view go first, and the labels are
+   * (`MAX_SOURCE_COHORT_LIMIT`), those in view go first, and the labels are
    * published again when the camera stops.
    */
   function publishLabels() {
@@ -293,14 +290,14 @@ export function createFirePerimetersLayer({
     let rows = [..._fireById.values()]
       .filter(({ id }) => id !== _selectedId)
       .sort((a, b) => (b.acres || 0) - (a.acres || 0));
-    if (rows.length > LABEL_COHORT_MAX) {
+    if (rows.length > MAX_SOURCE_COHORT_LIMIT) {
       const rect = findCamera(_viewer)?.viewRectangle() ?? null;
       if (rect)
         rows = [
           ...rows.filter((row) => inRect(row.anchor, rect)),
           ...rows.filter((row) => !inRect(row.anchor, rect)),
         ];
-      rows = rows.slice(0, LABEL_COHORT_MAX);
+      rows = rows.slice(0, MAX_SOURCE_COHORT_LIMIT);
     }
     const entries = rows.map((row) => {
       const entry = {
@@ -513,6 +510,7 @@ export function createFirePerimetersLayer({
       });
       overlayHost?.setVisible?.(PERIMETER_OVERLAY_SOURCE_ID, true);
       overlayHost?.setVisible?.(PERIMETER_LABEL_SOURCE_ID, true);
+      if (_fireById.size) publishLabels();
       installClickHandler();
       // Labels and the card are written in the UI language.
       _offLocale ??= onLocaleChange(() => {
@@ -521,7 +519,8 @@ export function createFirePerimetersLayer({
       });
       _offCamera ??=
         findCamera(_viewer)?.on('moveEnd', () => {
-          if (_enabled && _fireById.size > LABEL_COHORT_MAX) publishLabels();
+          if (_enabled && _fireById.size > MAX_SOURCE_COHORT_LIMIT)
+            publishLabels();
         }) ?? null;
     },
 
