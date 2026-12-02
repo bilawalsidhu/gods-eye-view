@@ -6760,3 +6760,39 @@ non-Windows run answers that updates only apply to an installed copy. The
 installer keeps one stable asset name (`gods-eye-view-windows-setup.exe`) so the
 feed and the published download never point at different files, and the Windows
 workflow uploads `latest.yml` and the block map after the exe it names.
+
+## AIS relay and the vessel layer
+
+The vessel layer needs one long-lived process holding the AISStream socket, and
+no shell can provide it: the page cannot key `/api/vessels`, and the key must not
+enter the bundle. `server/ais-relay.mjs` mounts the existing `aisLiveProxy`
+middleware on a bare `http.createServer` — no Vite, no static files, one
+business route — and serves `GET /api/vessels`, `GET /api/vessels/track?mmsi=`
+and `GET /healthz`; every other path is a 404 and a POST is a 405. The key is
+read from `AISSTREAM_API_KEY` in the environment only, so a relay started without
+one answers 503, which is also what a shell with no relay configured keeps
+answering. The in-app page shim no longer answers `/api/vessels` or
+`/api/vessels/track`, so those requests leave the page and reach the shell, and
+the shell's configured relay behind it.
+
+## GEV NAV
+
+`public/gev-nav.html`, `src/main-gev-nav.js`, `src/standalone/gev-nav.js`,
+`src/standalone/gev-nav-catalog.js` and `src/app/gev-nav-catalog.js` make a
+navigation front end with its own entry and app catalog, and
+`src/standalone/layerSources.js` gains the four layers the shell answers itself —
+fires, wind, weather, cyclones — beside the 21 sources already listed, none
+dropped. The page is not wired into the build: Vite is configured with a single
+entry, so `public/gev-nav.html` is copied verbatim while its `<script>` and
+`/style.css` name paths a production build never emits, and no emitted bundle
+contains its code. It works under `vite dev` and nowhere else until
+`build/vite.js` carries a second Rollup input and the page moves beside
+`index.html`.
+
+Two smaller pieces travel with it. `MainActivity` reads `lat`, `lng` and `mi`
+from the launch intent so an external caller can open a location, and the HUD
+gains `hudWindowDrag.js` with its test plus the compact and provider-settings
+stylesheets, where the key-setup header no longer pushes its close button onto a
+line of its own in Russian. `THIRD_PARTY_NOTICES.md` records Cesium and the web
+shell dependencies, and the `androidResources.noCompress` requirement for
+Cesium's `.wasm`/`.glb`/`.bin` assets.
