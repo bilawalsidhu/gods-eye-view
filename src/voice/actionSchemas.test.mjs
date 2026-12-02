@@ -92,7 +92,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // resolve_area's AREA_TIMEOUT describe what they do.
     // control_cockpit's aircraft says analyst_query can find one to name,
     // and that in Cockpit it switches the ride.
-    '7672f137458ee060b6f681bafa8c9a8c276e52f00ff905072c930e446c1b508f',
+    // track_entity adds lookupOnly for aircraft feed lookups.
+    'da864d1fd7636ea64b80821a8d97e92787a43c250279a1dd57dbe4d9c6ab4dbf',
   );
 });
 
@@ -255,6 +256,8 @@ test('all legacy action arguments are byte-identical after removing the delibera
     }
   }
   const track = legacy.find((tool) => tool.name === 'track_entity').parameters;
+  // Feed lookup reuses tracking without changing legacy follow arguments.
+  delete track.properties.lookupOnly;
   delete track.anyOf;
   delete track.properties.query.minLength;
   delete track.properties.query.pattern;

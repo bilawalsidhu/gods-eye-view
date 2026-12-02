@@ -15,7 +15,7 @@ export function loadToolCatalog({ viewBounds } = {}) {
       { composeCatalog, coreTools, catalogForSurface },
       { createToolServices },
     ]) =>
-      catalogForSurface(
+      voiceCatalog(
         composeCatalog({
           tools: coreTools,
           services: createToolServices({
@@ -24,11 +24,20 @@ export function loadToolCatalog({ viewBounds } = {}) {
             viewBounds,
           }),
         }),
-        'voice',
+        catalogForSurface,
       ),
   );
   pending.catch(() => {
     pending = null;
   });
   return pending;
+}
+
+// Keep the internal feed operation out of the model-facing tool list/schema.
+function voiceCatalog(catalog, surface) {
+  return Object.freeze({
+    ...surface(catalog, 'voice'),
+    lookupAircraft: (args, options) =>
+      catalog.call('find_aircraft', args, options),
+  });
 }
