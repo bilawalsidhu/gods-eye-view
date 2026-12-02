@@ -24,6 +24,7 @@ import {
 import { CLEAR_WEATHER, mergeWeather } from '../weather.js';
 import { CAPABILITIES, CONTRACT_VERSION } from '../contract/index.js';
 import { isViewRef, viewLayout } from '../../data/viewSheet.js';
+import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { createStubCamera } from './camera.js';
 import { motionPosition } from '../motion/iconMotion.js';
 import { computeViewRectangle } from './viewRectangle.js';
@@ -607,6 +608,48 @@ export function createStubRenderer(options = {}) {
       },
       enumerable: true,
     });
+    // `setDrawn`: a shape or line set's latest write is drawn by the next
+    // render while the set shows: 'drawn' then, once.
+    if (
+      capabilities.has('setDrawn') &&
+      (kind === 'shapes' || kind === 'lines')
+    ) {
+      const drawnListeners = [];
+      let owed = false;
+      const key = { set: spec.id };
+      frameFlushes.set(key, () => {
+        if (!owed || !record.show || gone()) return;
+        owed = false;
+        deliver(drawnListeners);
+      });
+      for (const name of ['set', 'upsert', 'remove', 'clear', 'setColumns']) {
+        const call = handle[name];
+        if (!call) continue;
+        handle[name] = (...args) => {
+          if (!gone()) owed = true;
+          return call(...args);
+        };
+      }
+      const on = handle.on;
+      handle.on = (event, cb) => {
+        if (event !== 'drawn') return on(event, cb);
+        if (gone()) return () => {};
+        const entry = { cb, live: true };
+        drawnListeners.push(entry);
+        return () => {
+          entry.live = false;
+          const i = drawnListeners.indexOf(entry);
+          if (i >= 0) drawnListeners.splice(i, 1);
+        };
+      };
+      const dispose = handle.dispose;
+      handle.dispose = () => {
+        frameFlushes.delete(key);
+        for (const entry of drawnListeners) entry.live = false;
+        drawnListeners.length = 0;
+        dispose();
+      };
+    }
     return handle;
   }
 
@@ -1174,6 +1217,8 @@ export function createStubRenderer(options = {}) {
               position: p,
               depth: magnitude(sub(p, eye().position)),
               blocked: blockedItem(item),
+              ground: item.mode === 'draped',
+              order: set.spec.drawOrder ?? 0,
             });
         }
         continue;
@@ -1199,6 +1244,8 @@ export function createStubRenderer(options = {}) {
               position,
               depth: magnitude(sub(position, eye().position)),
               blocked: blockedItem(item),
+              ground: item.height === 'clampGround',
+              order: set.spec.drawOrder ?? 0,
             });
           const ring =
             item.outline && item.height === 'clampGround'
@@ -1359,6 +1406,18 @@ export function createStubRenderer(options = {}) {
         (a.over ? b.order - a.order || a.seq - b.seq : 0) ||
         a.depth - b.depth,
     );
+    // Ground hits (draped lines, clamped shapes) keep their places among the
+    // hits and are sorted among themselves: the highest draw order first
+    // (trails over the rest), of one order the nearest first.
+    const at = [];
+    hits.forEach((hit, i) => hit.ground && at.push(i));
+    const trail = (hit) => hit.order <= TRAIL_DRAW_ORDER;
+    const ground = at
+      .map((i) => hits[i])
+      .sort(
+        (a, b) => trail(b) - trail(a) || b.order - a.order || a.depth - b.depth,
+      );
+    at.forEach((i, k) => (hits[i] = ground[k]));
     const looked = depth === undefined ? hits : hits.slice(0, depth);
     const out = looked.filter((hit) => !hit.blocked);
     for (const hit of out) {
@@ -1367,6 +1426,7 @@ export function createStubRenderer(options = {}) {
       delete hit.over;
       delete hit.order;
       delete hit.seq;
+      delete hit.ground;
     }
     return out;
   }
