@@ -23,7 +23,7 @@ function placeAt(record, at) {
   record.placed = true;
 }
 
-function fixture() {
+function fixture({ isMilitaryIcao = () => false, isTr3b = () => false } = {}) {
   const info = {
     callsign: ' TEST123 ',
     registration: ' N123 ',
@@ -36,12 +36,12 @@ function fixture() {
     _models: new Map(),
     _detectionObjects: new Map(),
     _displayDelay: { currentMs: 0, step: () => 0 },
-    records: { data: new Map([['abc123', info]]) },
+    records: { data: new Map([['abc123', info]]), missingPolls: new Map() },
   };
   let formats = 0;
   const services = {
-    aircraftPresentation: {},
-    militaryRegistry: {},
+    aircraftPresentation: { isTr3b, tr3bAircraftClass: (_, kind) => kind },
+    militaryRegistry: { isMilitaryIcao },
     camera: {},
     focus: {},
     recession: {},
@@ -83,6 +83,75 @@ function fixture() {
     drawn: () => parts.icons._iconPosition('abc123', { x: 0, y: 0, z: 0 }),
   };
 }
+
+test('analyst records carry the reported height, null while it is invented', () => {
+  const f = fixture();
+  const record = () => f.queries.mapAnalystRecord('abc123', f.info);
+  f.info.renderAltitudeM = 300;
+  assert.equal(record().measuredHeightM, 300);
+  f.info.renderAltitudeInvented = true;
+  assert.equal(record().measuredHeightM, null);
+});
+
+test('Cockpit airline query admits known passenger callsigns without route enrichment', () => {
+  let military = false;
+  let reclassified = false;
+  const f = fixture({
+    isMilitaryIcao: () => military,
+    isTr3b: () => reclassified,
+  });
+  const nearby = () =>
+    f.queries.getNearby(f.drawn(), 1000, 5, { passengerOnly: true });
+  f.info.callsign = 'DAL120';
+  assert.deepEqual(
+    nearby().map(({ callsign }) => callsign),
+    ['DAL120'],
+  );
+  military = true;
+  assert.deepEqual(nearby(), []);
+  military = false;
+  reclassified = true;
+  assert.deepEqual(nearby(), []);
+  reclassified = false;
+  f.info.callsign = 'TEST123';
+  assert.deepEqual(nearby(), []);
+});
+
+test('Cockpit airline query admits passenger carriers from every region and leaves cargo out', () => {
+  const f = fixture();
+  const nearby = () =>
+    f.queries.getNearby(f.drawn(), 1000, 5, { passengerOnly: true });
+  for (const callsign of [
+    'RYR4KP',
+    'WZZ1234',
+    'QTR8',
+    'CCA981',
+    'CES5101',
+    'CSN3101',
+    'KAL017',
+    'ETH500',
+    'LAN800',
+    'AMX400',
+    'AXM123',
+    'CEB511',
+    'EXS42',
+    'FFT1234',
+    'TGW301',
+    'VOI800',
+    'CMP101',
+    'ABY123',
+  ]) {
+    f.info.callsign = callsign;
+    assert.deepEqual(
+      nearby().map((row) => row.callsign),
+      [callsign],
+    );
+  }
+  for (const callsign of ['FDX1234', 'UPS2871', 'GTI8401', 'CLX771']) {
+    f.info.callsign = callsign;
+    assert.deepEqual(nearby(), []);
+  }
+});
 
 test('candidate text follows in-place enrichment without freezing identity or positions', () => {
   const f = fixture();
@@ -148,7 +217,10 @@ test('candidate collection resolves models once and keeps handoffs live', (t) =>
   record.show = false;
   assert.deepEqual(f.queries.getDetectableObjects(), []);
   f.show(true);
-  assert.deepEqual({ ...f.queries.getDetectableObjects()[0].position }, f.drawn());
+  assert.deepEqual(
+    { ...f.queries.getDetectableObjects()[0].position },
+    f.drawn(),
+  );
   assert.equal(get.mock.callCount(), 6);
   record.show = true;
   assert.equal(f.parts.rendering._modelOwnsVisual('abc123'), true);

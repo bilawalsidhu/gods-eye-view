@@ -294,6 +294,12 @@ function _useOcclusionProbe(viewer) {
  * place just because its contact has since left the view.
  */
 const _surfaceSuppressedKeys = new Set();
+/**
+ * The keys in `_surfaceSuppressedKeys` only the orbital view's depth test
+ * put there (the contact is not depth-tested by itself): leaving orbit
+ * releases them, as no later paint tests those contacts again.
+ */
+const _orbitalSuppressedKeys = new Set();
 /** The paint's candidates, refilled by `_collectDetectableObjects`. */
 const _collected = [];
 /** What each paint asks the layers for, kept rather than made per layer. */
@@ -328,6 +334,12 @@ let _enableTime = 0;
 let _charWidth = 0;
 /** @type {boolean} Whether Cockpit view currently owns the viewport. */
 let _cockpitActive = false;
+/**
+ * @type {boolean} Whether the Cockpit rides a satellite. Seen from orbit,
+ * the Earth hides aircraft below the horizon on any frame, so every label is
+ * depth-tested each frame, not only depth-tested layers on solves.
+ */
+let _orbitalActive = false;
 /** @type {((event: CustomEvent) => void)|null} */
 let _cockpitModeListener = null;
 
@@ -375,6 +387,12 @@ export function initDetection(viewer, layers, onModeChange) {
   _hostSurface = _hostLane.surface;
   _cockpitModeListener = (event) => {
     _cockpitActive = event?.detail?.active === true;
+    _orbitalActive = _cockpitActive && event.detail.layerId === 'satellites';
+    if (!_orbitalActive) {
+      for (const key of _orbitalSuppressedKeys)
+        _surfaceSuppressedKeys.delete(key);
+      _orbitalSuppressedKeys.clear();
+    }
     _hostLane?.requestPaint();
   };
   if (typeof window !== 'undefined') {
@@ -411,6 +429,7 @@ export function destroyDetection() {
   }
   _cockpitModeListener = null;
   _cockpitActive = false;
+  _orbitalActive = false;
   _debugBanner = false;
   if (_hostSurface) _hostSurface.style.display = 'none';
   _hostLane?.unregister?.();
@@ -429,6 +448,7 @@ export function destroyDetection() {
   _labelArbiter.clear();
   _surfaceOcclusion.clear();
   _surfaceSuppressedKeys.clear();
+  _orbitalSuppressedKeys.clear();
   _releaseKeptPaintState();
   _useOcclusionProbe(null);
   _lastLabelSolveAt = 0;
@@ -683,6 +703,7 @@ function _applyModeState() {
     _labelArbiter.clear();
     _surfaceOcclusion.clear();
     _surfaceSuppressedKeys.clear();
+    _orbitalSuppressedKeys.clear();
     _releaseKeptPaintState();
     _occlusionProbe.reset();
     _lastLabelSolveAt = 0;
@@ -1425,7 +1446,7 @@ function _drawOverlay(frame) {
     const keyholeAlpha = keyholeLabelAlphaFromGeometry(sx, sy, keyhole);
     // Something the scene drew in front of a depth-tested contact hides its
     // bracket and callout too, on every frame, not only on solves.
-    if (obj.depthTested === true) {
+    if (obj.depthTested === true || _orbitalActive) {
       const testedLayerId = obj._layerId || 'unknown';
       const testedSourceId = obj.sourceId ?? obj.id ?? i;
       const hidden = _surfaceOcclusion.isHidden(
@@ -1441,8 +1462,13 @@ function _drawOverlay(frame) {
         renderIdentities.get(testedLayerId)?.has(testedSourceId)
       ) {
         const key = _detectionKey(testedLayerId, testedSourceId);
-        if (hidden) _surfaceSuppressedKeys.add(key);
-        else _surfaceSuppressedKeys.delete(key);
+        if (hidden) {
+          _surfaceSuppressedKeys.add(key);
+          if (obj.depthTested !== true) _orbitalSuppressedKeys.add(key);
+        } else {
+          _surfaceSuppressedKeys.delete(key);
+          _orbitalSuppressedKeys.delete(key);
+        }
       }
       if (hidden) continue;
     }
@@ -1671,7 +1697,10 @@ function _drawOverlay(frame) {
       const held = new Set();
       for (const entry of allEntries) held.add(entry.candidate.key);
       for (const key of _surfaceSuppressedKeys)
-        if (!held.has(key)) _surfaceSuppressedKeys.delete(key);
+        if (!held.has(key)) {
+          _surfaceSuppressedKeys.delete(key);
+          _orbitalSuppressedKeys.delete(key);
+        }
     }
   }
   const fadingCount = countFadingRenderEntries(renderEntries);

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import * as picking from '../../data/pickRegistry.js';
+import { resolvePickedContext } from '../../data/pickedContext.js';
+import { findRecord } from '../../data/entityContext.js';
 import { fakeInputUnderLabel } from '../../input/testDoubles.mjs';
 import {
   createShipwrecksLayer,
@@ -198,12 +200,23 @@ test('a click opens the card; a period that excludes the wreck closes it', async
   });
   h.layer.enable();
   await h.layer.update();
+  const dataManager = {
+    isEnabled: () => true,
+    layers: new Map([['shipwrecks', { module: h.layer }]]),
+  };
+  const context = () =>
+    resolvePickedContext(
+      { id: 'shipwreck:old', set: 'shipwrecks:markers' },
+      { dataManager },
+    );
   h.pick('old');
   h.handlers[0].click({ screenPosition: { x: 1, y: 1 } });
   const [card] = h.lastCard();
   assert.equal(card.id, 'shipwreck-card:old');
+  assert.equal(findRecord(dataManager, context())?.year, 1850);
   h.layer.setParams({ from: 1900, to: 1990 });
   assert.deepEqual(h.lastCard(), [], 'the hidden wreck loses its card');
+  assert.equal(context(), null, 'a filtered wreck no longer resolves');
   const shown = h.markers.billboards.filter((billboard) => billboard.show);
   assert.deepEqual(
     shown.map((billboard) => billboard.id),

@@ -490,6 +490,7 @@ export class StyleManager extends ShellFacade {
         // Orbit's Live Signals rows list and focus its mapped sites.
         militaryInstallationsLayer: services.militaryInstallationsLayer,
         isTr3b: services.isTr3b,
+        isMilitaryIcao: services.isMilitaryIcao,
         toggleTr3b: services.toggleTr3b,
         militaryAwarenessLayer: services.militaryAwarenessLayer,
         cachedGroundFloor: services.cachedGroundFloor,

@@ -789,6 +789,78 @@ test('a catalog satellite says before tracking whether it can be ridden', async 
   assert.equal(gps.cockpitIdentity, undefined, 'asking keeps nothing on it');
 });
 
+test('the entries sharing the ridden place are named only while the Cockpit rides', async (t) => {
+  const f = await fixture(t);
+  f.track(ISS_NORAD);
+  f.nextFrame();
+  f.state._dockedCompanions = new Set([36086]);
+  assert.deepEqual(f.methods.getCockpitCompanions(), [], 'tracked, not ridden');
+  f.methods.setCockpitSubject(String(ISS_NORAD));
+  assert.ok(f.methods.getCockpitCompanions().includes(36086));
+});
+
+test('on a station the Cockpit passes over every entry still counted as it', async (t) => {
+  const f = await fixture(t);
+  f.track(ISS_NORAD);
+  f.nextFrame();
+  f.methods.setCockpitSubject(String(ISS_NORAD));
+  // A vehicle 4 km off: beyond the 2 km label cluster, but within the
+  // station's 5 km companion reach, so tracking it brings the station view
+  // (and its ride) back. GPS, far off, is a satellite of its own.
+  f.state._dockedCompanions = new Set();
+  const iss = f.parts.rendering._pointPosition(ISS_NORAD);
+  const near = { x: iss.x + 4_000, y: iss.y, z: iss.z };
+  const pointPosition = f.parts.rendering._pointPosition;
+  f.parts.rendering._pointPosition = (id) =>
+    id === GPS ? near : pointPosition(id);
+  // Both orbits at one instant put it 4 km off too, as tracking reckons.
+  const restore = orbitOffset(f, GPS, 4_000);
+  assert.ok(f.methods.getCockpitCompanions().includes(GPS));
+  restore();
+  f.parts.rendering._pointPosition = pointPosition;
+  assert.ok(!f.methods.getCockpitCompanions().includes(GPS));
+  assert.ok(!f.methods.getCockpitCompanions().includes(ISS_NORAD));
+});
+
+/**
+ * Propagate `noradId` to `offsetM` metres east of the ISS at every instant.
+ * @returns {() => void} Restores the real propagation.
+ */
+function orbitOffset(f, noradId, offsetM) {
+  const propagate = f.parts.orbits.propagatePosition;
+  const issRec = f.state._catalog.get(ISS_NORAD).satrec;
+  const rec = f.state._catalog.get(noradId).satrec;
+  f.parts.orbits.propagatePosition = (satrec, date) => {
+    if (satrec !== rec) return propagate(satrec, date);
+    const iss = propagate(issRec, date);
+    // About offsetM along the parallel at the station's latitude.
+    const metresPerDeg =
+      (Math.PI / 180) * 6_378_137 * Math.cos((iss.latitude * Math.PI) / 180);
+    return { ...iss, longitude: iss.longitude + offsetM / metresPerDeg };
+  };
+  return () => {
+    f.parts.orbits.propagatePosition = propagate;
+  };
+}
+
+test('an entry drawn near the station but apart from it at one instant is a satellite of its own', async (t) => {
+  const f = await fixture(t);
+  f.track(ISS_NORAD);
+  f.nextFrame();
+  f.methods.setCockpitSubject(String(ISS_NORAD));
+  f.state._dockedCompanions = new Set();
+  // Drawn 7 km off (within twice the 5 km reach), but its orbit and the
+  // station's, at one instant, are 7 km apart: tracking it would not count
+  // as the station, so Next must still offer it.
+  const iss = f.parts.rendering._pointPosition(ISS_NORAD);
+  const near = { x: iss.x + 7_000, y: iss.y, z: iss.z };
+  const pointPosition = f.parts.rendering._pointPosition;
+  f.parts.rendering._pointPosition = (id) =>
+    id === GPS ? near : pointPosition(id);
+  t.after(orbitOffset(f, GPS, 7_000));
+  assert.ok(!f.methods.getCockpitCompanions().includes(GPS));
+});
+
 test('the station offers its mount only while the Cockpit rides it', async (t) => {
   const f = await fixture(t);
   const mount = { label: 'ZARYA' };
@@ -863,4 +935,39 @@ test('destroying the layer empties the result array detection last read', async 
     console.log = log;
   }
   assert.equal(list.length, 0, 'no satellite stays reachable through it');
+});
+
+test('an entry 4 km off at one instant but drawn 12 km off is still a station companion', async (t) => {
+  const f = await fixture(t);
+  f.track(ISS_NORAD);
+  f.nextFrame();
+  f.methods.setCockpitSubject(String(ISS_NORAD));
+  f.state._dockedCompanions = new Set();
+  const iss = f.parts.rendering._pointPosition(ISS_NORAD);
+  const far = { x: iss.x + 12_000, y: iss.y, z: iss.z };
+  const pointPosition = f.parts.rendering._pointPosition;
+  f.parts.rendering._pointPosition = (id) =>
+    id === GPS ? far : pointPosition(id);
+  t.after(orbitOffset(f, GPS, 4_000));
+  assert.equal(f.parts.tracking._dockedToStation(GPS), ISS_NORAD);
+  assert.ok(f.methods.getCockpitCompanions().includes(GPS));
+});
+
+test('a satellite drawn 1 km off a non-station ride is not a companion', async (t) => {
+  const f = await fixture(t);
+  f.track(GPS);
+  f.nextFrame();
+  f.methods.setCockpitSubject(String(GPS));
+  const gps = f.parts.rendering._pointPosition(GPS);
+  const near = { x: gps.x + 1000, y: gps.y, z: gps.z };
+  const pointPosition = f.parts.rendering._pointPosition;
+  f.parts.rendering._pointPosition = (id) =>
+    id === COMPANION ? near : pointPosition(id);
+  f.state._lastDockedScanMs = -Infinity;
+  f.parts.labels._refreshDockedCompanions(Date.now() + 1e9);
+  assert.ok(
+    f.state._dockedCompanions.has(COMPANION),
+    'label cluster picks it up',
+  );
+  assert.deepEqual(f.methods.getCockpitCompanions(), []);
 });
