@@ -5480,6 +5480,8 @@
       "src/layers/perimeters/source.js",
       "src/layers/perimeters/records.js",
       "src/layers/perimeters/cards.js",
+      "src/layers/perimeters/drawing.js",
+      "src/layers/perimeters/edges.js",
       "src/layers/perimeters/inciweb.js",
       "src/layers/gnss/index.js",
       "src/geo/rectangle.js",
@@ -6709,6 +6711,8 @@
       "src/layers/perimeters/source.js",
       "src/layers/perimeters/records.js",
       "src/layers/perimeters/cards.js",
+      "src/layers/perimeters/drawing.js",
+      "src/layers/perimeters/edges.js",
       "src/layers/perimeters/inciweb.js",
       "src/layers/gnss/index.js",
       "src/geo/rectangle.js",
@@ -8522,7 +8526,10 @@
       "src/layers/perimeters/source.js",
       "src/layers/perimeters/records.js",
       "src/layers/perimeters/cards.js",
+      "src/layers/perimeters/drawing.js",
+      "src/layers/perimeters/edges.js",
       "src/layers/perimeters/inciweb.js",
+      "src/data/spriteOrder.js",
       "src/i18n/index.js",
       "src/i18n/locale.js",
       "src/i18n/shippedLocales.js",
@@ -9274,7 +9281,8 @@
       "src/layers/wind/model.js",
       "src/render/recession.js",
       "src/render/modelParts.js",
-      "src/data/viewSheet.js"
+      "src/data/viewSheet.js",
+      "src/data/spriteOrder.js"
     ],
     "external": ["pbf", "@mapbox/vector-tile", "kdbush"]
   },
