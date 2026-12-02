@@ -47,6 +47,10 @@ const EDGE_KINDS = ['halos', 'lines'];
  * rebuild. A set takes new pieces until it holds a `FILL_SHARE`th of all
  * the fill vertices drawn, and at least `FILL_MIN_VERTICES`: the sets stay
  * few, as each costs draw calls every frame (scripts/qa-perimeters-perf.mjs).
+ * Where sets say when they are drawn (`setDrawn`), a revised fire's new
+ * piece goes back into its old set if it has room or holds nothing else.
+ * A set the fire left keeps its old fills until every set that took its
+ * new ones says `drawn`, unless that set alone took them.
  */
 const FILL_SHARE = 16;
 const FILL_MIN_VERTICES = 6000;
@@ -56,7 +60,10 @@ const FILL_MIN_VERTICES = 6000;
  * its edge (a `LINE_SHARE`th of all the edge vertices, at least
  * `LINE_MIN_VERTICES`), else starts one. A change to one fire writes only
  * its group's edge sets. A group grown past that room lets the changed
- * fires in it go, and they join groups again by the same rule.
+ * fires in it go, and they join groups again by the same rule; where sets
+ * say when they are drawn (`setDrawn`), the group they left keeps drawing
+ * their old edges until their new group's sets say `drawn`. The group
+ * is written meanwhile only when it changes otherwise.
  */
 const LINE_SHARE = 8;
 export const LINE_MIN_VERTICES = 6000;
@@ -88,7 +95,11 @@ const validLine = (line, min) =>
     (point) =>
       Array.isArray(point) &&
       Number.isFinite(point[0]) &&
-      Number.isFinite(point[1]),
+      Number.isFinite(point[1]) &&
+      point[0] >= -180 &&
+      point[0] <= 180 &&
+      point[1] >= -90 &&
+      point[1] <= 90,
   );
 
 /**
@@ -127,18 +138,29 @@ function partsByFire(parts) {
 
 /**
  * The draw sets of one layer, on `draw` (draw.d.ts `DrawPort`), their ids
- * starting `prefix`. `show()` says whether new sets show.
+ * starting `prefix`. `show()` says whether new sets show; `gpuMarkers`,
+ * whether the renderer's moving-icon path takes the markers; `setDrawn`,
+ * whether its shape and line sets say `drawn` (draw.d.ts `DrawnSet`).
  */
-export function createPerimeterDrawing({ draw, prefix, show }) {
+export function createPerimeterDrawing({
+  draw,
+  prefix,
+  show,
+  gpuMarkers = false,
+  setDrawn = false,
+}) {
   let count = 0;
   /**
-   * Fill sets, oldest first: `{set, vertices, pieces}`, the vertices they
-   * hold, and their pieces by key.
+   * Fill sets, oldest first: `{set, vertices, pieces, held}`, the vertices
+   * they hold, their pieces by key, and the old fills they keep for a
+   * hand-off (not counted in `vertices`).
    */
   let chunks = [];
   /**
-   * Edge groups, oldest first: `{fires, vertices, halos, lines}`, the
-   * fires' ids, the edge vertices they hold, and their two sets.
+   * Edge groups, oldest first: `{fires, vertices, halos, lines, held}`, the
+   * fires' ids, the edge vertices they hold, their two sets, and the old
+   * edges they keep for a hand-off (`{fireId, edge}`, not counted in
+   * `vertices`).
    */
   let groups = [];
   const groupOf = new Map();
@@ -151,6 +173,16 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
   const drawn = new Map();
   let markers = null;
   let markersKey = null;
+  /**
+   * Hand-offs under way (`setDrawn`): `{holder, items, waits, offs, done}`,
+   * the fill set or edge group that keeps `items` (in its `held`) until
+   * every set in `waits` says `drawn`.
+   */
+  let handoffs = [];
+  /** Fill sets left with nothing, drawing for a hand-off. */
+  const parkedChunks = new Set();
+  /** `drawAll` or `drawChanges`: which drew the sets; null after a throw. */
+  let mode = null;
 
   /** A fill or edge set. */
   function makeSet(kind) {
@@ -231,11 +263,16 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
     return { lines, halos, vertices };
   }
 
-  /** Write a group's two edge sets from its fires' edges. */
+  /**
+   * Write a group's two edge sets from its fires' edges and the old ones it
+   * holds; a fire drawn here again replaces its old edge in the same write.
+   */
   function writeGroup(group) {
+    group.held = group.held.filter(({ fireId }) => !group.fires.has(fireId));
     for (const kind of EDGE_KINDS) {
       const items = [];
       for (const fire of group.fires) items.push(...edges.get(fire)[kind]);
+      for (const { edge } of group.held) items.push(...edge[kind]);
       if (!items.length && !group[kind]) continue;
       group[kind] ??= makeSet(kind);
       group[kind].set(items);
@@ -244,9 +281,71 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
 
   /** Every fill and edge set. */
   function eachPerimeterSet(fn) {
-    for (const chunk of chunks) if (chunk.set) fn(chunk.set);
+    for (const chunk of [...chunks, ...parkedChunks])
+      if (chunk.set) fn(chunk.set);
     for (const group of groups)
       for (const kind of EDGE_KINDS) if (group[kind]) fn(group[kind]);
+  }
+
+  /** A chunk's fills: its pieces', and those it keeps for a hand-off. */
+  const fillsOf = (chunk) => [
+    ...[...chunk.pieces.values()].flatMap(({ fills }) => fills),
+    ...chunk.held,
+  ];
+
+  /**
+   * `holder` keeps drawing `items` until every set of `sets` says `drawn`
+   * (or is disposed): then `done(handoff)`.
+   */
+  function handOff(holder, items, sets, done) {
+    const handoff = { holder, items, waits: new Set(sets), offs: [], done };
+    if (!handoff.waits.size) return done(handoff);
+    handoffs.push(handoff);
+    for (const set of handoff.waits)
+      handoff.offs.push(
+        set.on('drawn', () => {
+          handoff.waits.delete(set);
+          if (!handoff.waits.size) endHandoff(handoff);
+        }),
+      );
+  }
+
+  function endHandoff(handoff) {
+    const at = handoffs.indexOf(handoff);
+    if (at < 0) return;
+    handoffs.splice(at, 1);
+    for (const off of handoff.offs) off();
+    handoff.done(handoff);
+  }
+
+  /** Dispose `set`: hand-offs waiting on it wait no more. */
+  function disposeSet(set) {
+    set.dispose();
+    for (const handoff of [...handoffs])
+      if (handoff.waits.delete(set) && !handoff.waits.size) endHandoff(handoff);
+  }
+
+  /** A hand-off of old fills ended: the chunk lets go of those it holds. */
+  function fillsHandedOff({ holder: chunk, items }) {
+    const going = chunk.held.filter((fill) => items.includes(fill));
+    chunk.held = chunk.held.filter((fill) => !items.includes(fill));
+    if (parkedChunks.has(chunk)) {
+      if (chunk.held.length) return;
+      parkedChunks.delete(chunk);
+      disposeSet(chunk.set);
+    } else if (going.length) chunk.set.remove(going.map(({ id }) => id));
+  }
+
+  /** A hand-off of old edges ended: the group is written without them. */
+  function edgesHandedOff({ holder: group, items }) {
+    const before = group.held.length;
+    group.held = group.held.filter((entry) => !items.includes(entry));
+    if (group.fires.size || group.held.length) {
+      if (group.held.length !== before) writeGroup(group);
+      return;
+    }
+    groups = groups.filter((other) => other !== group);
+    for (const kind of EDGE_KINDS) if (group[kind]) disposeSet(group[kind]);
   }
 
   function eachSet(fn) {
@@ -254,9 +353,22 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
     if (markers) fn(markers);
   }
 
+  /**
+   * Drawn by `next` (`drawAll` or `drawChanges`): the sets the other drew
+   * go first. Unset until the draw ends, so one cut short starts over.
+   */
+  function enter(next) {
+    if (mode !== next) dropPerimeters();
+    mode = null;
+  }
+
   /** Let go of every perimeter set (the markers stay). */
   function dropPerimeters() {
+    for (const { offs } of handoffs) for (const off of offs) off();
+    handoffs = [];
     eachPerimeterSet((set) => set.dispose());
+    parkedChunks.clear();
+    mode = null;
     chunks = [];
     groups = [];
     groupOf.clear();
@@ -268,19 +380,30 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
    * Every piece drawn again into one set of each kind (the same sets each
    * time, so the last picture draws until the new one is ready), its items
    * named `fire-perimeter:<fire>:<n>`, `…:<fire>:line:<n>` and
-   * `…:<fire>:halo:<n>`. After `drawChanges`, call `dropPerimeters()`
-   * first.
+   * `…:<fire>:halo:<n>`.
    */
   function drawAll(pieces) {
+    enter('all');
     const nextId = counter();
     const parts = pieces.map((piece) =>
       pieceParts(piece, `${PICK_PREFIX}${piece.fireId}:`, nextId),
     );
     if (!chunks.length)
-      chunks.push({ set: makeSet('fills'), vertices: 0, pieces: new Map() });
+      chunks.push({
+        set: makeSet('fills'),
+        vertices: 0,
+        pieces: new Map(),
+        held: [],
+      });
     chunks[0].set.set(parts.flatMap(({ fills }) => fills));
     if (!groups.length)
-      groups.push({ fires: new Set(), vertices: 0, halos: null, lines: null });
+      groups.push({
+        fires: new Set(),
+        vertices: 0,
+        halos: null,
+        lines: null,
+        held: [],
+      });
     const [group] = groups;
     group.fires.clear();
     edges.clear();
@@ -289,6 +412,7 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
       group.fires.add(fireId);
     }
     writeGroup(group);
+    mode = 'all';
   }
 
   /**
@@ -297,10 +421,11 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
    * `FILL_SHARE`), and a fire with a piece added or gone has its edge drawn
    * again, in its group's sets only (see `LINE_SHARE`). Items are named
    * `fire-perimeter:<fire>:<piece>:<n>` (fills), `…:line:<n>` and
-   * `…:halo:<n>`, `<piece>` URI-encoded. Returns the pieces added and
-   * removed.
+   * `…:halo:<n>`, `<piece>` URI-encoded. Hand-offs still under way from
+   * earlier calls go on. Returns the pieces added and removed.
    */
   function drawChanges(pieces, keys) {
+    enter('changes');
     const listed = new Set(keys);
     // Fires whose edge is drawn again.
     const dirty = new Set();
@@ -316,9 +441,11 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
     };
     // The fill sets a fire's removed pieces left: a new piece of the fire goes
     // back into one, so that set swaps the old fill for the new in one rebuild.
-    // A set emptied would go at once, the fire unfilled until another set is
-    // built.
+    // Without `setDrawn`, a set emptied goes at once, the fire unfilled until
+    // another set is built.
     const left = new Map();
+    // The fills removed, `{chunk, fireId, fills}`.
+    const gone = [];
     let removed = 0;
     for (const [key, part] of drawn) {
       if (listed.has(key)) continue;
@@ -329,7 +456,7 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
       if (!chunk) continue;
       chunk.pieces.delete(key);
       chunk.vertices -= part.vertices;
-      editOf(chunk).removed.push(...part.fills);
+      gone.push({ chunk, fireId: part.fireId, fills: part.fills });
       if (!left.has(part.fireId)) left.set(part.fireId, []);
       left.get(part.fireId).push(chunk);
     }
@@ -346,14 +473,24 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
       dirty.add(piece.fireId);
     }
     const room = Math.max(FILL_MIN_VERTICES, total / FILL_SHARE);
+    // The fill sets each fire's new pieces went into.
+    const took = new Map();
     for (const { key, part } of fresh) {
       drawn.set(key, part);
       if (!part.fills.length) continue;
       let chunk = left.get(part.fireId)?.shift();
+      // With hand-offs, only into a set with room for it (or with nothing
+      // else): the set the fire leaves keeps its old fill meanwhile.
+      if (
+        setDrawn &&
+        chunk?.pieces.size &&
+        chunk.vertices + part.vertices > room
+      )
+        chunk = null;
       if (!chunk) {
         chunk = chunks.at(-1);
         if (!chunk || chunk.vertices >= room) {
-          chunk = { set: null, vertices: 0, pieces: new Map() };
+          chunk = { set: null, vertices: 0, pieces: new Map(), held: [] };
           chunks.push(chunk);
         }
       }
@@ -361,24 +498,56 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
       chunk.pieces.set(key, part);
       chunk.vertices += part.vertices;
       editOf(chunk).drawn.push(...part.fills);
+      if (!took.has(part.fireId)) took.set(part.fireId, new Set());
+      took.get(part.fireId).add(chunk);
     }
-    // A fill set left with nothing goes.
+    // With hand-offs, a set a fire left keeps its old fills until every set
+    // that took its new ones says `drawn`, unless it alone took them and
+    // swaps the two in one write; one hand-off a set.
+    const keeping = new Map();
+    for (const { chunk, fireId, fills } of gone) {
+      const into = took.get(fireId);
+      if (setDrawn && into && !(into.size === 1 && into.has(chunk))) {
+        chunk.held.push(...fills);
+        let keep = keeping.get(chunk);
+        if (!keep) keeping.set(chunk, (keep = { fills: [], into: new Set() }));
+        keep.fills.push(...fills);
+        for (const other of into) keep.into.add(other);
+      } else editOf(chunk).removed.push(...fills);
+    }
+    // A fill set left with nothing goes, or draws on for a hand-off.
     chunks = chunks.filter((chunk) => {
       if (chunk.pieces.size) return true;
-      chunk.set?.dispose();
-      edits.delete(chunk);
+      if (chunk.held.length) parkedChunks.add(chunk);
+      else {
+        if (chunk.set) disposeSet(chunk.set);
+        edits.delete(chunk);
+      }
       return false;
     });
     for (const chunk of chunks) chunk.set ??= makeSet('fills');
     for (const [chunk, edit] of edits) {
+      // A piece drawn again replaces its old fill held here.
+      if (edit.drawn.length && chunk.held.length) {
+        const ids = new Set(edit.drawn.map(({ id }) => id));
+        chunk.held = chunk.held.filter(({ id }) => !ids.has(id));
+      }
       if (edit.removed.length && edit.drawn.length)
         // Removes and upserts may each rebuild the set: one set does both.
-        chunk.set.set([...chunk.pieces.values()].flatMap(({ fills }) => fills));
+        chunk.set.set(fillsOf(chunk));
       else if (edit.removed.length)
         chunk.set.remove(edit.removed.map(({ id }) => id));
-      else chunk.set.upsert(edit.drawn);
+      else if (edit.drawn.length) chunk.set.upsert(edit.drawn);
     }
+    for (const [chunk, { fills, into }] of keeping)
+      handOff(
+        chunk,
+        fills,
+        [...into].map((other) => other.set),
+        fillsHandedOff,
+      );
     if (dirty.size) drawEdges(dirty, keys);
+    mode = 'changes';
     return { added: fresh.length, removed };
   }
 
@@ -390,7 +559,11 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
         .filter(({ fireId }) => dirty.has(fireId)),
     );
     const touched = new Set();
+    // Groups that lost a fire gone, or took one.
+    const changed = new Set();
     const placing = [];
+    // Each grouped fire's edge as drawn before.
+    const old = new Map();
     for (const fireId of dirty) {
       const group = groupOf.get(fireId);
       const was = edges.get(fireId);
@@ -401,6 +574,7 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
           group.fires.delete(fireId);
           groupOf.delete(fireId);
           touched.add(group);
+          changed.add(group);
         }
         edges.delete(fireId);
         continue;
@@ -410,11 +584,14 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
       if (group) {
         group.vertices += edge.vertices - was.vertices;
         touched.add(group);
+        old.set(fireId, was);
       } else placing.push(fireId);
     }
     let total = 0;
     for (const { vertices } of edges.values()) total += vertices;
     const room = Math.max(LINE_MIN_VERTICES, total / LINE_SHARE);
+    // The group each fire moved out of left.
+    const movedFrom = new Map();
     // A group grown past its room lets its changed fires go, to be placed
     // again: a group made while its fires were small splits as they grow.
     for (const group of touched)
@@ -425,6 +602,7 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
         group.vertices -= edges.get(fireId).vertices;
         groupOf.delete(fireId);
         placing.push(fireId);
+        movedFrom.set(fireId, group);
       }
     for (const fireId of placing) {
       const need = edges.get(fireId).vertices;
@@ -436,19 +614,58 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
         )
           group = other;
       if (!group) {
-        group = { fires: new Set(), vertices: 0, halos: null, lines: null };
+        group = {
+          fires: new Set(),
+          vertices: 0,
+          halos: null,
+          lines: null,
+          held: [],
+        };
         groups.push(group);
       }
       group.fires.add(fireId);
       group.vertices += need;
       groupOf.set(fireId, group);
       touched.add(group);
+      changed.add(group);
     }
-    // A group left with no fire goes with its sets.
+    // With hand-offs, a group a fire moved out of keeps drawing its old edge
+    // until the sets of the group it joined say `drawn`; one hand-off a group.
+    const keeping = new Map();
+    if (setDrawn)
+      for (const [fireId, source] of movedFrom) {
+        const target = groupOf.get(fireId);
+        if (target === source) continue;
+        const entry = { fireId, edge: old.get(fireId) };
+        source.held.push(entry);
+        let keep = keeping.get(source);
+        if (!keep)
+          keeping.set(source, (keep = { entries: [], into: new Set() }));
+        keep.entries.push(entry);
+        keep.into.add(target);
+      }
+    // A group whose only change is fires gone out of it, their old edges
+    // held, draws that already; a group left with nothing goes.
     for (const group of touched)
-      if (group.fires.size) writeGroup(group);
-      else for (const kind of EDGE_KINDS) group[kind]?.dispose();
-    groups = groups.filter((group) => group.fires.size);
+      if (group.fires.size || group.held.length) {
+        if (
+          !keeping.has(group) ||
+          changed.has(group) ||
+          [...group.fires].some((fireId) => dirty.has(fireId))
+        )
+          writeGroup(group);
+      } else
+        for (const kind of EDGE_KINDS) if (group[kind]) disposeSet(group[kind]);
+    groups = groups.filter((group) => group.fires.size || group.held.length);
+    for (const [source, { entries, into }] of keeping)
+      handOff(
+        source,
+        entries,
+        [...into].flatMap((group) =>
+          EDGE_KINDS.map((kind) => group[kind]).filter(Boolean),
+        ),
+        edgesHandedOff,
+      );
   }
 
   /**
@@ -473,6 +690,9 @@ export function createPerimeterDrawing({ draw, prefix, show }) {
         anchor: 'bottom',
         displayRange: [PERIMETER_MARKER_FROM_M, Infinity],
         disableDepthTest: Infinity,
+        // The hold motion draws the flames on the renderer's moving-icon
+        // path, with the aircraft, so `drawOrder` keeps them under the planes.
+        ...(gpuMarkers ? { motion: { kind: 'hold' } } : {}),
       });
     }
     const joined = key.join('\n\n');

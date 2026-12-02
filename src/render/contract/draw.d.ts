@@ -839,6 +839,24 @@ export interface DrawSet<T> {
   dispose(): void;
 }
 
+/**
+ * `setDrawn`: a shape or line set (`DrawPort.shapes`, `DrawPort.lines`)
+ * that says when its latest write is drawn.
+ */
+export interface DrawnSet<T> extends DrawSet<T> {
+  on(event: 'ready', cb: (id: string) => void): Off;
+  on(event: 'loadFailed', cb: (id: string, message: string) => void): Off;
+  /**
+   * The set's latest write (`set`, `upsert`, `remove`, `clear`,
+   * `setColumns`) is drawn whole, or is from the next frame drawn on, where
+   * a set disposed or hidden in the listener is gone too: items handed from
+   * one set to another can stay in the first until the second says so, with
+   * no frame where neither draws them. Once per write; writes made before
+   * one is drawn are told once, when the latest is; never while hidden.
+   */
+  on(event: 'drawn', cb: () => void): Off;
+}
+
 export interface DrawPort {
   icons(spec: SetSpec): DrawSet<IconItem>;
   points(spec: SetSpec): DrawSet<PointItem>;

@@ -1036,6 +1036,97 @@ export function portChecks() {
       },
     ),
     check(
+      'draw.sets.drawn',
+      "a shape or line set's 'drawn' comes once per write, or once for writes made before it, never while hidden",
+      async (h, r) => {
+        await overAustin(h, r, 20000);
+        const d = 0.01;
+        const shape = (id, dLon) => ({
+          id,
+          geometry: {
+            kind: 'polygon',
+            rings: [
+              [
+                [-d, -d],
+                [d, -d],
+                [d, d],
+                [-d, d],
+              ].map(([x, y]) => ({
+                lon: AUSTIN.lon + dLon + x,
+                lat: AUSTIN.lat + y,
+              })),
+            ],
+          },
+          fill: [1, 0, 0, 0.5],
+          height: 'clampGround',
+        });
+        const line = (id, dLon) => ({
+          id,
+          positions: [
+            h.toEcef({ lon: AUSTIN.lon + dLon, lat: AUSTIN.lat - d }),
+            h.toEcef({ lon: AUSTIN.lon + dLon, lat: AUSTIN.lat + d }),
+          ],
+          widthPx: 4,
+          mode: 'draped',
+          style: { kind: 'solid', color: [1, 1, 1, 1] },
+        });
+        for (const [kind, item] of [
+          ['shapes', shape],
+          ['lines', line],
+        ]) {
+          const set = r.draw[kind]({
+            id: `conf:drawn-${kind}`,
+            clampTo: 'both',
+          });
+          let count = 0;
+          const off = set.on('drawn', () => (count += 1));
+          // Frames until 'drawn' has come `want` times, for at most 20 s.
+          const until = async (want) => {
+            const deadline = Date.now() + 20000;
+            while (count < want && Date.now() < deadline) await drawn(h, r, 1);
+          };
+          try {
+            await drawn(h, r, 4);
+            equal(count, 0, `${kind}: nothing written, nothing told`);
+            set.set([item('a', -0.02)]);
+            await until(1);
+            equal(count, 1, `${kind}: drawn once set`);
+            await drawn(h, r, 4);
+            equal(count, 1, `${kind}: not again while nothing changes`);
+            set.upsert([item('b', 0.02)]);
+            set.remove(['a']);
+            await until(2);
+            equal(count, 2, `${kind}: drawn after two writes`);
+            await drawn(h, r, 4);
+            equal(count, 2, `${kind}: once for both`);
+            set.show = false;
+            set.set([item('a', -0.02)]);
+            await drawn(h, r, 6);
+            equal(count, 2, `${kind}: never while hidden`);
+            set.show = true;
+            await until(3);
+            equal(count, 3, `${kind}: drawn once shown again`);
+            await drawn(h, r, 4);
+            equal(count, 3, `${kind}: and only once`);
+            await listenerRules(
+              r,
+              `${kind}.on('drawn')`,
+              (cb) => set.on('drawn', cb),
+              async () => {
+                const want = count + 1;
+                set.upsert([item(`c${count}`, 0)]);
+                await until(want);
+              },
+            );
+          } finally {
+            off();
+            set.dispose();
+          }
+        }
+      },
+      { capability: 'setDrawn' },
+    ),
+    check(
       'draw.field.rasterShell',
       "a shell draws its image, and its 'drawn' comes once per change, never while hidden",
       async (h, r) => {
@@ -1310,7 +1401,7 @@ export function portChecks() {
         const s = r.query.project(h.toEcef({ ...AUSTIN, height: 0 }));
         ok(s, 'the centre projects');
         const readsPixels = h.pixels !== false;
-        // Which of the two fills shows at the centre: red (high) or blue (low).
+        // The colour at the centre of the overlapping fills and line.
         const shows = async () => {
           await settled(r);
           r.frame.renderNow();
@@ -1323,11 +1414,15 @@ export function portChecks() {
             },
           });
           let red = 0;
+          let green = 0;
           let blue = 0;
           for (let i = 0; i < data.length; i += 4) {
             red += data[i];
+            green += data[i + 1];
             blue += data[i + 2];
           }
+          if (Math.min(red, green, blue) / (data.length / 4) > 200)
+            return 'white';
           return red > blue ? 'red' : 'blue';
         };
         const top = () => r.query.pick(s.x, s.y)?.set;
@@ -1391,6 +1486,8 @@ export function portChecks() {
           ],
           'the line on top of a fill set first drawn after it',
         );
+        if (readsPixels)
+          equal(await shows(), 'white', 'the line shows over the fills');
         for (const set of [high, low, lines, late]) set.dispose();
       },
     ),

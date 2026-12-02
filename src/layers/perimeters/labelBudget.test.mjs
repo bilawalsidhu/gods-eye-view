@@ -69,3 +69,45 @@ test('a small fire is offered a label though 64 bigger fires lie elsewhere', asy
   assert.equal(maxVisible, 64, 'at most 64 labels show at once');
   h.layer.destroy();
 });
+
+/** 900 fires around 100° E, 30° N, and a 10-acre fire at 120° W, 38° N. */
+const crowd = () => {
+  const fires = [];
+  for (let i = 0; i < 900; i++)
+    fires.push({
+      ...fireAt(`far${i}`, 100 + i * 0.01, 30),
+      name: `Far${i}`,
+      acres: 1000 + i,
+    });
+  fires.push({ ...fireAt('local', -120, 38), name: 'Local', acres: 10 });
+  return fires;
+};
+const over = (h, lon, lat) =>
+  h.renderer.camera.setView({ destination: { lon, lat, height: 150000 } });
+
+test("past the overlay host's 900 labels, a small fire in view is still published", async () => {
+  const fires = crowd();
+  const h = withOverlay(() => snapshot(fires, []));
+  over(h, -120, 38);
+  await h.layer.update();
+  const ids = h.labels().map((e) => e.id);
+  assert.ok(ids.length <= 900, `${ids.length} labels published`);
+  assert.ok(ids.includes('fire-perimeter-label:local'));
+  h.layer.destroy();
+});
+
+test('a camera move publishes the labels of the fires it stops over', async () => {
+  const fires = crowd();
+  const h = withOverlay(() => snapshot(fires, []));
+  over(h, 100, 30);
+  // The stub's first frame takes the camera as it is: no move to end.
+  h.renderer.testing.advance(1000);
+  await h.layer.update();
+  const has = () =>
+    h.labels().some((e) => e.id === 'fire-perimeter-label:local');
+  assert.equal(has(), false);
+  over(h, -120, 38);
+  h.renderer.testing.advance(1000);
+  assert.equal(has(), true);
+  h.layer.destroy();
+});

@@ -176,6 +176,20 @@ optional:
   draped and not, with segment colours and without, and
   `draw.lines.breaks.timeWindow` a line in runs cut by time whose first
   run is later than its second, each run cut by its own times.
+- Renderers with the `setDrawn` capability return `DrawnSet`s for shapes and
+  lines. Other adapters keep the base `DrawSet` events. `DrawnSet.on('drawn')` says
+  once per write (`set`, `upsert`, `remove`, `clear`, `setColumns`), or once
+  for writes made before one is drawn, that the set's latest write is drawn
+  whole, or is from the next frame drawn on; never while hidden. A set
+  disposed or hidden in the listener is gone in that same next frame, so a
+  layer can keep items in one set until the set that takes them over says
+  it draws them, with no frame where neither does (the Fire Perimeters
+  layer hands a fire's fill or edge from one set to another so). A renderer
+  without the capability never fires it. The Cesium port lists it: a set
+  whose write builds ground primitives tells it as they swap in
+  (`swapReady`), any other after the next frame drawn. The stub tells it
+  after the next frame rendered while the set shows. The check
+  `draw.sets.drawn` covers it on a shape set and a line set.
 - A solid line's `outline.widthPx` is the outline's whole width, half on
   each side, inside the line's own width: an 8 px line with a 4 px outline
   is 2 px of outline, 4 px of colour and 2 px of outline, as Cesium draws

@@ -8,6 +8,9 @@ export const PERIMETER_LABEL_SOURCE_ID = 'fire-perimeter-labels';
 /** A fire's name label's entry id: this, then the fire's id. */
 export const PERIMETER_LABEL_ID_PREFIX = 'fire-perimeter-label:';
 
+/** A longer fire name ends in an ellipsis on its map label. */
+const LABEL_NAME_MAX = 60;
+
 /** CSS accent for a perimeter card by containment progress. */
 function containmentAccent(containedPct) {
   if (!Number.isFinite(containedPct) || containedPct <= 0) return '#ff3b30';
@@ -104,7 +107,12 @@ function acresText(value) {
  * @returns {Object} World-overlay entry without `position`.
  */
 export function buildFireLabel(row, { gapPx, range }) {
-  const name = row.name || t('Unnamed incident');
+  const full = row.name || t('Unnamed incident');
+  const chars = [...full];
+  const name =
+    chars.length > LABEL_NAME_MAX
+      ? chars.slice(0, LABEL_NAME_MAX - 1).join('') + '…'
+      : full;
   return {
     id: `${PERIMETER_LABEL_ID_PREFIX}${row.id}`,
     variant: 'label',
@@ -121,6 +129,7 @@ export function buildFireLabel(row, { gapPx, range }) {
     gapPx,
     verticalOnly: true,
     placement: 'above',
+    stateless: true,
   };
 }
 

@@ -6,6 +6,9 @@
   to 1,200 km it also has a "name · acres" label; at most 64 labels show at
   once, the largest fires in view. The legend is one row, Burned area.
   Ground draw sets now stack by `drawOrder` too; trails and rail routes
-  still draw over other ground sets. **Breaking:**
+  still draw over other ground sets. Renderers can advertise `setDrawn`.
+  Their shape and line sets (`DrawnSet`) notify `on('drawn')` listeners
+  once the latest write is drawn. The `draw.sets.drawn` check covers it.
+  **Breaking:**
   `gods-eye-view/layers/perimeters` no longer exports
   `PERIMETER_AGE_BANDS`; use `PERIMETER_LEGEND` (German, @gekh, #1969).

@@ -9548,6 +9548,24 @@ test('a quad that moves from a blob to a URL lets the blob go once its old mater
   }
 });
 
+test('a set rewritten by an earlier drawn listener waits for the next frame', () => {
+  const scene = fakeScene();
+  const draw = drawOf({ scene });
+  const first = draw.shapes({ id: 'first' });
+  const second = draw.lines({ id: 'second' });
+  let calls = 0;
+  first.on('drawn', () => second.set([]));
+  second.on('drawn', () => calls++);
+  first.set([]);
+  second.set([]);
+  scene.postRender.raiseEvent();
+  assert.equal(calls, 0);
+  scene.postRender.raiseEvent();
+  assert.equal(calls, 1);
+  first.dispose();
+  second.dispose();
+});
+
 test('a set disposed by one of its listeners tells the later ones nothing more', async () => {
   const { loads, restore } = fakeModelLoads();
   try {

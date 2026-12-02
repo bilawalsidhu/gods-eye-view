@@ -884,6 +884,8 @@ export function createCesiumDraw({
   const timeWindows = ageFades && capabilities.has('lineTimeWindow');
   // And as several runs, not joined across their breaks (`LineItem.breaks`).
   const lineBreaks = capabilities.has('lineBreaks');
+  // Shape and line sets say when their latest write is drawn (`drawn`).
+  const drawnSets = capabilities.has('setDrawn');
   // Fields share the sets' ids.
   const fieldPart = createCesiumFields({
     scene,
@@ -912,6 +914,7 @@ export function createCesiumDraw({
   function silence(record) {
     record.listeners.ready.clear();
     record.listeners.loadFailed.clear();
+    record.listeners.drawn?.clear();
   }
 
   function makeSet(kind, spec, build) {
@@ -921,6 +924,9 @@ export function createCesiumDraw({
     const listeners = {
       ready: listenerList(report),
       loadFailed: listenerList(report),
+      ...(drawnSets && (kind === 'shapes' || kind === 'lines')
+        ? { drawn: listenerList(report) }
+        : {}),
     };
     const record = {
       kind,
@@ -1261,8 +1267,12 @@ export function createCesiumDraw({
     ]) {
       const call = handle[name];
       if (!call) continue;
+      const write = name !== 'setOptions' && listeners.drawn;
       handle[name] = (...args) => {
-        if (!record.disposed) return call(...args);
+        if (record.disposed) return;
+        // `drawn` is owed for this write (`tellDrawn`).
+        if (write) record.drawnOwed = true;
+        return call(...args);
       };
     }
     const { set: showSet } = Object.getOwnPropertyDescriptor(handle, 'show');
@@ -1502,13 +1512,8 @@ export function createCesiumDraw({
   let lastSurfaceDepthSupported = surfaceDepthSupported();
 
   const orderOf = (record) => record.spec.drawOrder ?? 0;
-  /**
-   * A ground set's place among ground sets: its draw order, trails (at or
-   * below `TRAIL_DRAW_ORDER`) over every other, as before ground sets
-   * stacked by order.
-   */
-  const groundOrder = (record) =>
-    orderOf(record) <= TRAIL_DRAW_ORDER ? Infinity : orderOf(record);
+  /** Whether a ground set stacks with the trails, over every other. */
+  const isTrail = (record) => orderOf(record) <= TRAIL_DRAW_ORDER;
 
   /**
    * `SetSpec.drawOrder`: the sets' hosts stacked in the scene's primitives
@@ -1517,7 +1522,7 @@ export function createCesiumDraw({
    * - Hosts with ground primitives (clamped fills, draped lines): Cesium
    *   draws the one later among the scene's primitives on top and picks it,
    *   so a lower order goes earlier; sets at or below `TRAIL_DRAW_ORDER`
-   *   (trails, rail routes) go after every other (`groundOrder`). Of one
+   *   (trails, rail routes) go after every other (`isTrail`). Of one
    *   order they keep their places: a new set's host comes in last, on top
    *   of its order. A host still retiring moves with the set's host, under
    *   it.
@@ -1581,9 +1586,10 @@ export function createCesiumDraw({
       placeHosts(
         groups.ground,
         slots,
-        // Two trails give NaN, which falls through to their slots.
         (a, b) =>
-          groundOrder(a.record) - groundOrder(b.record) || a.slot - b.slot,
+          isTrail(a.record) - isTrail(b.record) ||
+          orderOf(a.record) - orderOf(b.record) ||
+          a.slot - b.slot,
       );
   }
 
@@ -1658,6 +1664,27 @@ export function createCesiumDraw({
       record.pending = null;
       retire(record);
       requestRender();
+    }
+  }
+
+  /**
+   * After a draw and `swapReady`: a shape or line set written since it last
+   * said `drawn`, shown and with no ground primitives still building, says
+   * it. Its ground primitives swapped in show from the next frame, as do
+   * sets disposed or hidden by its listeners.
+   */
+  function tellDrawn() {
+    const due = [];
+    for (const record of sets.values())
+      if (record.drawnOwed && !record.pending && record.spec.show !== false) {
+        due.push(record);
+        record.drawnOwed = false;
+      }
+    for (const record of due) {
+      // An earlier listener may write again, hide or dispose this set.
+      if (record.disposed || record.drawnOwed) continue;
+      if (record.pending || record.spec.show === false) record.drawnOwed = true;
+      else record.listeners.drawn.fire();
     }
   }
 
@@ -6595,6 +6622,7 @@ export function createCesiumDraw({
     afterRender() {
       watchClamp();
       swapReady();
+      tellDrawn();
       // Clamped GPU icons take the ground under their segments.
       const budget = gpu.groundBudget();
       let grounded = false;
@@ -6687,15 +6715,13 @@ provideUnboundDraw((viewer) => {
     typeof scene.requestRender !== 'function'
   )
     return null;
-  const part = createCesiumDraw({
-    scene,
-    report: uncaught,
-    capabilities: new Set([
-      ...gpuIconCapabilities(scene),
-      'fields',
-      'modelParts',
-    ]),
-  });
+  const capabilities = new Set([
+    ...gpuIconCapabilities(scene),
+    'fields',
+    'modelParts',
+    'setDrawn',
+  ]);
+  const part = createCesiumDraw({ scene, report: uncaught, capabilities });
   unboundParts.set(part.port, part);
   const offs = [
     scene.preRender?.addEventListener?.(() => part.beforeRender()),
@@ -6704,6 +6730,8 @@ provideUnboundDraw((viewer) => {
   const off = () => offs.splice(0).forEach((remove) => remove?.());
   return {
     port: part.port,
+    // What it does, for `drawCapabilitiesOf`.
+    capabilities,
     dispose() {
       off();
       part.dispose({ removeHosts: true });

@@ -58,10 +58,10 @@ export const snapshot = (fires, pieces, { at = AT, revision } = {}) => ({
  * The layer drawn on the stub renderer, every write to its draw sets
  * logged as `{set, call, ids}` (`set` the set's id, `call` set, upsert or
  * remove, `ids` the item ids) in `writes`; to its marker sets, in
- * `iconWrites`.
+ * `iconWrites`. The stub uses the supplied capabilities or defaults to all.
  */
-export function harness(read, extra = {}) {
-  const renderer = createStubRenderer();
+export function harness(read, extra = {}, { capabilities } = {}) {
+  const renderer = createStubRenderer(capabilities ? { capabilities } : {});
   const viewer = {};
   bindRenderer(viewer, renderer);
   const writes = [];

@@ -608,6 +608,48 @@ export function createStubRenderer(options = {}) {
       },
       enumerable: true,
     });
+    // `setDrawn`: a shape or line set's latest write is drawn by the next
+    // render while the set shows: 'drawn' then, once.
+    if (
+      capabilities.has('setDrawn') &&
+      (kind === 'shapes' || kind === 'lines')
+    ) {
+      const drawnListeners = [];
+      let owed = false;
+      const key = { set: spec.id };
+      frameFlushes.set(key, () => {
+        if (!owed || !record.show || gone()) return;
+        owed = false;
+        deliver(drawnListeners);
+      });
+      for (const name of ['set', 'upsert', 'remove', 'clear', 'setColumns']) {
+        const call = handle[name];
+        if (!call) continue;
+        handle[name] = (...args) => {
+          if (!gone()) owed = true;
+          return call(...args);
+        };
+      }
+      const on = handle.on;
+      handle.on = (event, cb) => {
+        if (event !== 'drawn') return on(event, cb);
+        if (gone()) return () => {};
+        const entry = { cb, live: true };
+        drawnListeners.push(entry);
+        return () => {
+          entry.live = false;
+          const i = drawnListeners.indexOf(entry);
+          if (i >= 0) drawnListeners.splice(i, 1);
+        };
+      };
+      const dispose = handle.dispose;
+      handle.dispose = () => {
+        frameFlushes.delete(key);
+        for (const entry of drawnListeners) entry.live = false;
+        drawnListeners.length = 0;
+        dispose();
+      };
+    }
     return handle;
   }
 
@@ -1369,11 +1411,12 @@ export function createStubRenderer(options = {}) {
     // (trails over the rest), of one order the nearest first.
     const at = [];
     hits.forEach((hit, i) => hit.ground && at.push(i));
-    const rank = (hit) =>
-      hit.order <= TRAIL_DRAW_ORDER ? Infinity : hit.order;
+    const trail = (hit) => hit.order <= TRAIL_DRAW_ORDER;
     const ground = at
       .map((i) => hits[i])
-      .sort((a, b) => rank(b) - rank(a) || a.depth - b.depth);
+      .sort(
+        (a, b) => trail(b) - trail(a) || b.order - a.order || a.depth - b.depth,
+      );
     at.forEach((i, k) => (hits[i] = ground[k]));
     const looked = depth === undefined ? hits : hits.slice(0, depth);
     const out = looked.filter((hit) => !hit.blocked);

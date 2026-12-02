@@ -57,6 +57,21 @@ const markersOf = (h) => {
   return id ? h.renderer.testing.setRecord(id).items : new Map();
 };
 
+test('flame markers draw on the moving-icon path, as the aircraft do', async () => {
+  const h = withOverlay(() =>
+    snapshot(
+      [fireAt('A', -120, 38), fireAt('B', -119, 39)],
+      [piece('A', 'a1', AT - HOUR)],
+    ),
+  );
+  await h.layer.update();
+  const markers = [...markersOf(h).values()];
+  assert.equal(markers.length, 2);
+  for (const marker of markers)
+    assert.deepEqual(marker.motion, { kind: 'hold' });
+  h.layer.destroy();
+});
+
 test('each fire has a flame marker at its card anchor for far zoom, sized by acres', async () => {
   const fires = [
     { ...fireAt('small', -120, 38), acres: 100 },
