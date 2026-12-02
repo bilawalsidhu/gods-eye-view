@@ -422,10 +422,11 @@ export function createCesiumImagery(
     scene.imageryLayers ?? scene.globe?.imageryLayers;
   const usable = (collection) => collection && !collection.isDestroyed?.();
   /**
-   * Whether a layer can go in a collection now. Cesium drapes a 3D
-   * tileset's imagery reading the provider of every layer on it, ready or
-   * not, so one still loading (or failed) would stop the scene drawing; the
-   * globe waits for a provider itself.
+   * Whether a layer can go in a collection now. Draping a 3D tileset's
+   * imagery, Cesium's ImageryPipelineStage reads `imageryProvider.tilingScheme`
+   * of every layer on it, ready or not (Cesium 1.138): one still loading or
+   * failed would stop the scene drawing. The globe waits for a provider
+   * itself. A layer kept off is placed by the sync of a later scene update.
    */
   const canHold = (collection, layer) =>
     layer.ready || collection === globeCollection();
@@ -502,11 +503,6 @@ export function createCesiumImagery(
     // A layer showing timed frames hides its own imagery.
     layer.show = record.show && !record.timed;
     layer.splitDirection = Cesium.SplitDirection[SPLITS[record.split]];
-    // Kept off 3D tiles while it loads (`canHold`): placed once loaded.
-    if (!layer.ready)
-      layer.readyEvent.addEventListener(() => {
-        if (layer === record.cesium && !record.removed) sync();
-      });
     return layer;
   }
 
@@ -808,7 +804,7 @@ export function createCesiumImagery(
       );
       // One kept off 3D tiles while it loads is placed on the next frame.
       entry.layer.readyEvent.addEventListener(() => {
-        if (!entry.removed && !disposed) requestRender('imagery');
+        if (!disposed) requestRender('imagery');
       });
     } else {
       entry.offError = record.watchErrors(made);
@@ -846,6 +842,24 @@ export function createCesiumImagery(
     if (!record.cesium.isDestroyed()) record.cesium.show = record.show;
   }
 
+  function firstFrameIndex(record, host) {
+    const parent = host.indexOf(record.cesium);
+    if (parent >= 0) return parent + 1;
+
+    // The parent's insertion point passes over frames, its own and other
+    // timed layers'. Keep frames in port order so idle draws leave them be.
+    let place = placeIndex(record, host);
+    const at = layers.indexOf(record);
+    const owner = new Map();
+    layers.forEach((r, i) => {
+      for (const entry of r.timed?.layers.values() ?? [])
+        owner.set(entry.layer, i);
+    });
+    while (place > 0 && owner.get(host.get(place - 1)) >= at) place--;
+    while (place < host.length && owner.get(host.get(place)) < at) place++;
+    return place;
+  }
+
   /**
    * Before each frame: the frames each timed layer's clock shows now, and
    * those it prefetches, as layers just above its own, in time order.
@@ -871,12 +885,11 @@ export function createCesiumImagery(
           dropFrameLayer(entry);
           timed.layers.delete(index);
         }
-      const host =
-        usable(record.host) && record.host.contains(record.cesium)
-          ? record.host
-          : null;
+      // Frames can drape even while their parent's provider is loading.
+      const next = hostFor(record);
+      const host = usable(next) ? next : null;
       const weights = new Map(at?.shown.map((s) => [s.index, s.weight]));
-      let place = host ? host.indexOf(record.cesium) + 1 : -1;
+      let place = host ? firstFrameIndex(record, host) : -1;
       for (const index of held.sort((a, b) => a - b)) {
         let entry = timed.layers.get(index);
         if (!entry) {
@@ -901,9 +914,14 @@ export function createCesiumImagery(
             target.add(layer, Math.min(place, target.length));
             entry.host = target;
           }
-        } else if (target && target.indexOf(layer) !== place) {
-          target.remove(layer, false);
-          target.add(layer, Math.min(place, target.length));
+        } else if (target) {
+          const current = target.indexOf(layer);
+          // Removing a frame below the insertion point shifts it down one.
+          const insertion = current < place ? place - 1 : place;
+          if (current !== insertion) {
+            target.remove(layer, false);
+            target.add(layer, Math.min(insertion, target.length));
+          }
         }
         if (target) place = target.indexOf(layer) + 1;
       }

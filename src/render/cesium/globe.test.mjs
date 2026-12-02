@@ -42,6 +42,8 @@ function fakeScene() {
       },
     },
     preUpdate: new Cesium.Event(),
+    preRender: new Cesium.Event(),
+    postRender: new Cesium.Event(),
     fog: { enabled: true },
     sun: { show: true },
     moon: { show: false },
@@ -226,6 +228,19 @@ const readyProvider = (name) =>
   new Cesium.UrlTemplateImageryProvider({ url: url(name) });
 const imageUrl = (name) => `https://image.invalid/${name}.png`;
 
+const FRAMES = new Set([...ALL, 'imageryFrames']);
+/** One scene update followed by a draw. */
+function renderFrame(scene) {
+  scene.preUpdate.raiseEvent(scene);
+  scene.preRender.raiseEvent(scene);
+  scene.postRender.raiseEvent(scene);
+}
+/** The collection's layers by the host name of their URL. */
+const order = (collection) =>
+  Array.from({ length: collection.length }, (_, i) =>
+    providerUrl(collection.get(i)).split('.')[0].slice(8),
+  );
+
 /**
  * Cesium draping a tileset's imagery on a model whose imagery mapping is
  * ready: it reads the provider of every layer on the tileset.
@@ -244,12 +259,17 @@ function drape(tileset) {
   );
 }
 
-/** A base tileset drawn under a hidden globe, a ready layer draped on it. */
-function onTiles(ports) {
+function hideGlobeOverTileset(scene) {
   const tileset = fakeTileset();
   markBaseTileset(tileset);
-  ports.scene.primitives.add(tileset);
-  ports.scene.globe.show = false;
+  scene.primitives.add(tileset);
+  scene.globe.show = false;
+  return tileset;
+}
+
+/** A base tileset drawn under a hidden globe, a ready layer draped on it. */
+function onTiles(ports) {
+  const tileset = hideGlobeOverTileset(ports.scene);
   ports.port.imagery.add({ kind: 'xyz', url: url('ready') });
   assert.equal(tileset.imageryLayers.length, 1);
   return tileset;
@@ -274,9 +294,34 @@ test('a layer still loading waits off the base tileset; the globe takes it at on
 
   held[0].resolve(readyProvider('heat'));
   await loaded();
+  tick();
   assert.equal(tileset.imageryLayers.length, 2, 'on the tiles once loaded');
   assert.ok(providerUrl(tileset.imageryLayers.get(1)).includes('heat'));
   assert.doesNotThrow(() => drape(tileset));
+});
+
+test('a layer that loads after the globe is hidden is told shown only while the globe holds it', async (t) => {
+  const held = heldProviders(t);
+  const { scene, port, tick } = setup();
+  const tileset = fakeTileset();
+  markBaseTileset(tileset);
+  scene.primitives.add(tileset);
+  tick();
+  const handle = port.imagery.add({ kind: 'single-image', url: imageUrl('ov') });
+  const globe = scene.imageryLayers;
+  assert.equal(globe.length, 1);
+  const layer = globe.get(0);
+  const stale = [];
+  globe.layerShownOrHidden.addEventListener((changed, _index, show) => {
+    if (changed === layer && show && !globe.contains(layer)) stale.push(layer);
+  });
+  scene.globe.show = false;
+  held[0].resolve(readyProvider('ov'));
+  await loaded();
+  tick();
+  assert.deepEqual(stale, [], 'globe told a departed layer is shown');
+  assert.ok(tileset.imageryLayers.contains(layer));
+  handle.remove();
 });
 
 test('a layer whose provider failed never drapes on a base tileset', async (t) => {
@@ -323,6 +368,7 @@ test('a loading layer removed or replaced before it loads stays off the tiles', 
   assert.equal(tileset.imageryLayers.length, 1);
   held[0].resolve(readyProvider('old'));
   await loaded();
+  tick();
   assert.equal(tileset.imageryLayers.length, 1, 'the removed layer stays gone');
 
   // The base tileset changes while it loads: it drapes on the one drawn now.
@@ -334,6 +380,7 @@ test('a loading layer removed or replaced before it loads stays off the tiles', 
   assert.equal(next.imageryLayers.length, 1);
   held[1].resolve(readyProvider('new'));
   await loaded();
+  tick();
   assert.equal(next.imageryLayers.length, 2);
   assert.ok(providerUrl(next.imageryLayers.get(1)).includes('new'));
   assert.doesNotThrow(() => drape(next));
@@ -341,47 +388,201 @@ test('a loading layer removed or replaced before it loads stays off the tiles', 
   assert.equal(next.imageryLayers.length, 1);
 });
 
+function setSingleFrame(layer) {
+  layer.setFrames(
+    { kind: 'frames', frames: [{ time: 0, url: imageUrl('frame') }] },
+    { clock: 'own', prefetch: 0 },
+  );
+  layer.setFrameTime(0);
+}
+
 test('a timed frame still loading waits off the base tileset', async (t) => {
   const held = heldProviders(t);
-  const scene = fakeScene();
-  scene.preRender = new Cesium.Event();
-  scene.postRender = new Cesium.Event();
-  const { port } = createCesiumGlobe(
-    { scene },
-    {
-      capabilities: new Set([...ALL, 'imageryFrames']),
-      requestRender: () => {},
-    },
-  );
-  const tileset = fakeTileset();
-  markBaseTileset(tileset);
-  scene.primitives.add(tileset);
-  scene.globe.show = false;
+  const { scene, port, renders, tick } = setup(FRAMES);
+  const tileset = hideGlobeOverTileset(scene);
   const layer = port.imagery.add({
     kind: 'single-image',
     url: imageUrl('own'),
   });
   held[0].resolve(readyProvider('own'));
   await loaded();
+  tick();
   assert.equal(tileset.imageryLayers.length, 1);
 
-  layer.setFrames(
-    { kind: 'frames', frames: [{ time: 0, url: imageUrl('frame') }] },
-    { clock: 'own', prefetch: 0 },
-  );
-  layer.setFrameTime(0);
-  const frame = () => scene.preRender.raiseEvent(scene);
-  frame();
+  setSingleFrame(layer);
+  renderFrame(scene);
   assert.equal(held.length, 2, 'the frame is loading');
   assert.equal(tileset.imageryLayers.length, 1, 'not on the tiles yet');
   assert.doesNotThrow(() => drape(tileset));
 
+  renders.length = 0;
   held[1].resolve(readyProvider('frame'));
   await loaded();
-  frame();
+  assert.deepEqual(renders, ['imagery'], 'the loaded frame asks for a frame');
+  renderFrame(scene);
   assert.equal(tileset.imageryLayers.length, 2);
   assert.ok(providerUrl(tileset.imageryLayers.get(1)).includes('frame'));
   assert.doesNotThrow(() => drape(tileset));
+});
+
+function pendingFrameBetweenNeighbours(t) {
+  const held = heldProviders(t);
+  const { scene, port } = setup(FRAMES);
+  const tileset = hideGlobeOverTileset(scene);
+  port.imagery.add({ kind: 'xyz', url: url('below') });
+  const layer = port.imagery.add({ kind: 'single-image', url: imageUrl('own') });
+  port.imagery.add({ kind: 'xyz', url: url('above') });
+  const ready = [];
+  layer.on('frameReady', (time) => ready.push(time));
+  setSingleFrame(layer);
+  renderFrame(scene);
+  assert.equal(held.length, 2);
+  return { scene, tileset, ready, held };
+}
+
+test('a ready timed frame drapes while its parent loads, and after the parent fails', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { scene, tileset, ready, held } = pendingFrameBetweenNeighbours(t);
+  held[1].resolve(readyProvider('frame'));
+  await loaded();
+  renderFrame(scene);
+  assert.deepEqual(
+    order(tileset.imageryLayers),
+    ['below', 'frame', 'above'],
+    'between its neighbours while the parent loads',
+  );
+  assert.doesNotThrow(() => drape(tileset));
+  held[0].reject(Object.assign(new Error('gone'), { statusCode: 404 }));
+  await loaded();
+  renderFrame(scene);
+  renderFrame(scene);
+  assert.deepEqual(order(tileset.imageryLayers), ['below', 'frame', 'above']);
+  assert.doesNotThrow(() => drape(tileset));
+  assert.deepEqual(ready, [0]);
+});
+
+test('a frame placed before its parent loads moves just above it once it does', async (t) => {
+  const { scene, tileset, held } = pendingFrameBetweenNeighbours(t);
+  held[1].resolve(readyProvider('frame'));
+  await loaded();
+  renderFrame(scene);
+  assert.deepEqual(order(tileset.imageryLayers), ['below', 'frame', 'above']);
+  held[0].resolve(readyProvider('own'));
+  await loaded();
+  renderFrame(scene);
+  assert.deepEqual(order(tileset.imageryLayers), [
+    'below', 'own', 'frame', 'above',
+  ]);
+});
+
+function setTwoFrames(layer) {
+  layer.setFrames(
+    {
+      kind: 'frames',
+      frames: [
+        { time: 0, url: imageUrl('f0') },
+        { time: 1, url: imageUrl('f1') },
+      ],
+    },
+    { clock: 'own', prefetch: 1 },
+  );
+  layer.setFrameTime(0);
+}
+
+test('ready frames keep their places while their parent loads', async (t) => {
+  const held = heldProviders(t);
+  const { scene, port } = setup(FRAMES);
+  const collection = hideGlobeOverTileset(scene).imageryLayers;
+  port.imagery.add({ kind: 'xyz', url: url('below') });
+  const layer = port.imagery.add({ kind: 'single-image', url: imageUrl('own') });
+  port.imagery.add({ kind: 'xyz', url: url('above') });
+  setTwoFrames(layer);
+  renderFrame(scene);
+  held[1].resolve(readyProvider('f0'));
+  held[2].resolve(readyProvider('f1'));
+  await loaded();
+  renderFrame(scene);
+  assert.deepEqual(order(collection), ['below', 'f0', 'f1', 'above']);
+
+  const changed = t.mock.fn();
+  collection.layerAdded.addEventListener(changed);
+  collection.layerRemoved.addEventListener(changed);
+  for (let i = 0; i < 5; i++) renderFrame(scene);
+  assert.equal(
+    changed.mock.callCount(),
+    0,
+    'idle draws keep both frames in place',
+  );
+
+  held[0].resolve(readyProvider('own'));
+  await loaded();
+  renderFrame(scene);
+  assert.deepEqual(order(collection), ['below', 'own', 'f0', 'f1', 'above']);
+});
+
+for (const [name, lowerReady, base] of [
+  ['the lower parent ready', true, []],
+  ['both parents loading over a base', false, ['base']],
+]) {
+  test(`two timed layers keep their frames in port order, ${name}`, async (t) => {
+    const held = heldProviders(t);
+    const { scene, port } = setup(FRAMES);
+    const collection = hideGlobeOverTileset(scene).imageryLayers;
+    if (base.length) port.imagery.add({ kind: 'xyz', url: url('base') });
+    const lower = port.imagery.add({
+      kind: 'single-image',
+      url: imageUrl('l'),
+    });
+    const upper = port.imagery.add({
+      kind: 'single-image',
+      url: imageUrl('u'),
+    });
+    if (lowerReady) held[0].resolve(readyProvider('l'));
+    await loaded();
+    setSingleFrame(lower);
+    setSingleFrame(upper);
+    renderFrame(scene);
+    assert.equal(held.length, 4);
+    held[2].resolve(readyProvider('lf'));
+    held[3].resolve(readyProvider('uf'));
+    await loaded();
+    renderFrame(scene);
+    const parents = lowerReady ? ['l'] : [];
+    assert.deepEqual(order(collection), [...base, ...parents, 'lf', 'uf']);
+
+    const changed = t.mock.fn();
+    collection.layerAdded.addEventListener(changed);
+    collection.layerRemoved.addEventListener(changed);
+    for (let i = 0; i < 5; i++) renderFrame(scene);
+    assert.equal(changed.mock.callCount(), 0, 'idle draws keep the frames');
+
+    if (!lowerReady) held[0].resolve(readyProvider('l'));
+    held[1].resolve(readyProvider('u'));
+    await loaded();
+    renderFrame(scene);
+    assert.deepEqual(order(collection), [...base, 'l', 'lf', 'u', 'uf']);
+  });
+}
+
+test('frames loading out of order sit above their layer in time order', async (t) => {
+  const held = heldProviders(t);
+  const { scene, port } = setup(FRAMES);
+  const tileset = hideGlobeOverTileset(scene);
+  const layer = port.imagery.add({ kind: 'single-image', url: imageUrl('own') });
+  port.imagery.add({ kind: 'xyz', url: url('above') });
+  held[0].resolve(readyProvider('own'));
+  await loaded();
+  setTwoFrames(layer);
+  renderFrame(scene);
+  assert.equal(held.length, 3);
+  held[2].resolve(readyProvider('f1'));
+  await loaded();
+  renderFrame(scene);
+  assert.deepEqual(order(tileset.imageryLayers), ['own', 'f1', 'above']);
+  held[1].resolve(readyProvider('f0'));
+  await loaded();
+  renderFrame(scene);
+  assert.deepEqual(order(tileset.imageryLayers), ['own', 'f0', 'f1', 'above']);
 });
 
 test('without imageHooks a spec with main-thread hooks throws', () => {
@@ -773,6 +974,29 @@ test('a disposed port stops following the scene', () => {
   tick();
   assert.equal(tileset.imageryLayers.length, 0);
   assert.throws(() => port.imagery.add({ kind: 'xyz', url: url('b') }));
+});
+
+test('layers loading when the port is disposed place nothing once loaded', async (t) => {
+  const held = heldProviders(t);
+  const { scene, port, dispose, renders } = setup(FRAMES);
+  const tileset = hideGlobeOverTileset(scene);
+  port.imagery.add({ kind: 'single-image', url: imageUrl('late') });
+  const layer = port.imagery.add({ kind: 'single-image', url: imageUrl('own') });
+  held[1].resolve(readyProvider('own'));
+  await loaded();
+  setSingleFrame(layer);
+  renderFrame(scene);
+  assert.equal(held.length, 3);
+  const before = order(tileset.imageryLayers);
+  assert.deepEqual(before, ['own']);
+  dispose();
+  renders.length = 0;
+  held[0].resolve(readyProvider('late'));
+  held[2].resolve(readyProvider('frame'));
+  await loaded();
+  renderFrame(scene);
+  assert.deepEqual(order(tileset.imageryLayers), before);
+  assert.deepEqual(renders, []);
 });
 
 test('a layer with no zOrder counts as 0', () => {
