@@ -94,6 +94,7 @@ export function createKartaViewProvider({
         sequence: {
           selectedId: null,
           images: [],
+          ground: null,
           set: null,
           loading: false,
           error: null,
