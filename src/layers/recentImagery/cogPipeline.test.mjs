@@ -23,7 +23,7 @@ const later = () => new Promise((resolve) => setTimeout(resolve, 0));
 function fakeTiff({ width, pixelSize, origin, colour, gate }) {
   const image = {
     getWidth: () => width,
-    getHeight: () => width,
+    fileDirectory: { ImageLength: width },
     getResolution: () => [pixelSize, -pixelSize, 0],
     getOrigin: () => [...origin, 0],
     getGeoKeys: () => ({ GTRasterTypeGeoKey: 1 }),

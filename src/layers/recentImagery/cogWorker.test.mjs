@@ -31,9 +31,10 @@ function fakeImage({
   return {
     reads,
     fileDirectory:
-      subfileType === undefined ? {} : { NewSubfileType: subfileType },
+      subfileType === undefined
+        ? { ImageLength: height }
+        : { ImageLength: height, NewSubfileType: subfileType },
     getWidth: () => width,
-    getHeight: () => height,
     getResolution: () => resolution,
     getOrigin: () => origin,
     getGeoKeys: () => geoKeys,

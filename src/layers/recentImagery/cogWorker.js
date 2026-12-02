@@ -128,7 +128,7 @@ export async function sceneFromGranule(granule, tiff) {
     levels.push({
       pixelSize: Math.abs(resX) * (fullWidth / width),
       width,
-      height: image.getHeight(),
+      height: image.fileDirectory.ImageLength,
       origin,
       image,
     });
