@@ -979,7 +979,7 @@ test('the data-panel row carries only the three source chips', async () => {
     chips.map(({ id, label, active, params }) => [id, label, active, params]),
     [
       ['s2', 'SENTINEL-2 · 10 m', true, { s2: false }],
-      ['hls', 'MORE DETAIL · 30 m', true, { hls: false }],
+      ['hls', 'HLS · 30 m', true, { hls: false }],
       ['viirs', 'DAILY OVERVIEW · 250 m', false, { viirs: true }],
     ],
   );

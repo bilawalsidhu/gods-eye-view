@@ -1579,7 +1579,7 @@
   "Narrow the box to 200 km for 10 m": "Minska området till 200 km för 10 m",
   "{metres} per pixel": "{metres} per pixel",
   "Sentinel-2 L2A, 10 m, every 2–5 days": "Sentinel-2 L2A, 10 m, var 2–5:e dag",
-  "MORE DETAIL · 30 m": "MER DETALJER · 30 m",
+  "HLS · 30 m": "HLS · 30 m",
   "Sentinel-2 and Landsat via HLS, 30 m, every 2–6 days": "Sentinel-2 och Landsat via HLS, 30 m, med 2–6 dagars intervall",
   "DAILY OVERVIEW · 250 m": "DAGLIG ÖVERSIKT · 250 m",
   "VIIRS daily mosaic, 250 m, follows broad changes; little detail under 25 km": "VIIRS-dagsmosaik, 250 m, visar storskaliga förändringar; få detaljer under 25 km",

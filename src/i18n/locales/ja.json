@@ -1061,7 +1061,7 @@
   "Narrow the box to 200 km for 10 m": "10 m は範囲を 200 km 以内に",
   "{metres} per pixel": "1 ピクセルあたり {metres}",
   "Sentinel-2 L2A, 10 m, every 2–5 days": "Sentinel-2 L2A、10 m、2〜5日ごと",
-  "MORE DETAIL · 30 m": "高精細 · 30 m",
+  "HLS · 30 m": "HLS · 30 m",
   "Sentinel-2 and Landsat via HLS, 30 m, every 2–6 days": "HLS経由のSentinel-2とLandsat、30 m、2–6日ごと",
   "DAILY OVERVIEW · 250 m": "日次概観 · 250 m",
   "VIIRS daily mosaic, 250 m, follows broad changes; little detail under 25 km": "VIIRSの日次モザイク、250 m。広域の変化を追跡。25 km未満の範囲では細部をほぼ判別できない",

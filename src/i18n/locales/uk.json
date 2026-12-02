@@ -1123,7 +1123,7 @@
   "Narrow the box to 200 km for 10 m": "Звузьте область до 200 км для 10 м",
   "{metres} per pixel": "{metres} на піксель",
   "Sentinel-2 L2A, 10 m, every 2–5 days": "Sentinel-2 L2A, 10 м, кожні 2–5 днів",
-  "MORE DETAIL · 30 m": "БІЛЬШЕ ДЕТАЛЕЙ · 30 м",
+  "HLS · 30 m": "HLS · 30 m",
   "Sentinel-2 and Landsat via HLS, 30 m, every 2–6 days": "Sentinel‑2 і Landsat через HLS, 30 м, кожні 2–6 днів",
   "DAILY OVERVIEW · 250 m": "ЩОДЕННИЙ ОГЛЯД · 250 м",
   "VIIRS daily mosaic, 250 m, follows broad changes; little detail under 25 km": "Щоденна мозаїка VIIRS, 250 м, показує великі зміни; мало деталей у масштабі менш ніж 25 км",

@@ -972,7 +972,7 @@
   "Narrow the box to 200 km for 10 m": "צמצם את התיבה ל-200 ק״מ עבור 10 מ׳",
   "{metres} per pixel": "{metres} לפיקסל",
   "Sentinel-2 L2A, 10 m, every 2–5 days": "Sentinel-2 L2A, 10 מ׳, כל 2–5 ימים",
-  "MORE DETAIL · 30 m": "יותר פירוט · 30 מ׳",
+  "HLS · 30 m": "HLS · 30 m",
   "Sentinel-2 and Landsat via HLS, 30 m, every 2–6 days": "Sentinel-2 ו-Landsat דרך HLS, ברזולוציית 30 מ׳, כל 2–6 ימים",
   "DAILY OVERVIEW · 250 m": "סקירה יומית · 250 מ׳",
   "VIIRS daily mosaic, 250 m, follows broad changes; little detail under 25 km": "פסיפס יומי של VIIRS, ברזולוציית 250 מ׳, עוקב אחר שינויים רחבים; מעט פירוט מתחת ל-25 ק\"מ",

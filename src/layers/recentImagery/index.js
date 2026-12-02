@@ -1511,7 +1511,7 @@ export function createRecentImageryLayer({
           },
           {
             id: 'hls',
-            label: t('MORE DETAIL · 30 m'),
+            label: t('HLS · 30 m'),
             active: _sources.hls,
             title: t('Sentinel-2 and Landsat via HLS, 30 m, every 2–6 days'),
             params: { hls: !_sources.hls },
