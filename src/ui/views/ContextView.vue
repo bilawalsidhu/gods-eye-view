@@ -45,6 +45,7 @@ import {
   shownContextList,
   shownList,
 } from '../contextLists.js';
+import { revealContextList } from '../contextListReveal.js';
 import RadioFold from './panels/RadioFold.vue';
 import SdrCard from './panels/SdrCard.vue';
 import CameraList from './panels/CameraList.vue';
@@ -194,8 +195,9 @@ watch(listShown, (shown, previous) => {
   if (shown) settingsCameraId.value = null;
   else if (previous && !lists.value.length) pinned.show('inspect');
 });
-// A list layer a person turned on directly shows its list; one a link or a
-// restore turned on does not take Context over.
+// A list layer a person turned on directly shows its list, and Context comes
+// forward for one turned on by hand; one a link or a restore turned on does
+// not take Context over.
 const DIRECT_ON_MS = 15_000;
 watch(
   () => entityCards.lastDirectOn,
@@ -203,7 +205,9 @@ watch(
     const list = listForLayer(direct?.layerId);
     if (!list) return;
     const open = () => {
-      if (Date.now() - direct.at < DIRECT_ON_MS) showContextList(list);
+      if (Date.now() - direct.at >= DIRECT_ON_MS) return;
+      if (direct.origin === 'user') revealContextList(list);
+      else showContextList(list);
     };
     if (contextListPresence[list]) open();
     else onCleanup(watch(() => Boolean(contextListPresence[list]), open, { once: true }));

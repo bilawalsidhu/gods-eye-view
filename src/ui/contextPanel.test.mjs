@@ -106,6 +106,7 @@ import {
   resetContextLists,
   setContextListPresence,
   showContextList,
+  shownContextList,
 } from './contextLists.js';
 import { createRecentImageryPanel } from './recentImagery.js';
 import {
@@ -4178,6 +4179,95 @@ test('turning Weather on from Data Layers shows its list in Context', async (t) 
   assert.notEqual($('#context-lists').style.display, 'none');
   assert.notEqual($('#context-list-weather').style.display, 'none');
   assert.equal(chrome.panels['data-panel'].collapsed, false);
+});
+
+// Context folded, with the panel chrome's clicks recorded: a toggle flips
+// Context, a reveal opens its phone sheet as the shell does.
+function listRevealFixture(t) {
+  const fixed = fixture(t, [flightsOn([])], { startOpen: false });
+  t.after(resetContextLists);
+  const chrome = usePanelChromeStore(fixed.pinia);
+  const display = useDisplayStore(fixed.pinia);
+  const calls = [];
+  const owner = chrome.connect({
+    toggle: (id) => {
+      calls.push(['toggle', id]);
+      chrome.publish(owner, id, { collapsed: !chrome.panels[id].collapsed });
+    },
+    reveal: (id) => {
+      calls.push(['reveal', id]);
+      if (display.phoneShell?.enabled)
+        display.publishPhoneShell({ enabled: true, sheet: 'context' });
+    },
+  });
+  t.after(() => chrome.detach(owner));
+  chrome.publish(owner, 'global-context-panel', { collapsed: true });
+  // Context starts listening to layer changes on its first read.
+  fixed.cards.allLayers();
+  const turnOn = async (layerId, list, origin = 'user') => {
+    fixed.notifyLayers({ type: 'visibility', layerId, enabled: true, origin });
+    setContextListPresence(list, { count: 1 });
+    await settleTicks();
+  };
+  return { ...fixed, chrome, display, calls, turnOn };
+}
+
+test('a list layer turned on by hand unfolds Context on its list', async (t) => {
+  const { chrome, calls, turnOn } = listRevealFixture(t);
+  await turnOn('recent-imagery', 'recent-imagery');
+  assert.equal(shownContextList.value, 'recent-imagery');
+  assert.equal(chrome.panels['global-context-panel'].collapsed, false);
+  assert.deepEqual(calls, [['toggle', 'global-context-panel']]);
+});
+
+test('on a phone, a list layer turned on by hand opens the Context sheet on its list', async (t) => {
+  const { display, calls, turnOn } = listRevealFixture(t);
+  display.publishPhoneShell({ enabled: true, sheet: null });
+  await turnOn('news', 'news');
+  assert.equal(shownContextList.value, 'news');
+  assert.equal(display.phoneShell.sheet, 'context');
+  assert.deepEqual(calls, [['reveal', 'global-context-panel']]);
+});
+
+test('a list layer turned on by a restore or by voice leaves Context folded', async (t) => {
+  const { chrome, calls, turnOn } = listRevealFixture(t);
+  await turnOn('recent-imagery', 'recent-imagery', 'share-restore');
+  await turnOn('news', 'news', 'context-restore');
+  assert.equal(shownContextList.value, '', 'a restore does not take Context');
+  // Voice shows the list itself when asked to; its switch-on alone does not.
+  await turnOn('weather-radar', 'weather', 'voice');
+  assert.equal(shownContextList.value, 'weather');
+  assert.deepEqual(calls, []);
+  assert.equal(chrome.panels['global-context-panel'].collapsed, true);
+  await turnOn('recent-imagery', 'recent-imagery');
+  assert.equal(chrome.panels['global-context-panel'].collapsed, false);
+});
+
+test('on a phone, a list layer turned on by hand leaves another open sheet', async (t) => {
+  const { display, calls, turnOn } = listRevealFixture(t);
+  display.publishPhoneShell({ enabled: true, sheet: 'layers' });
+  await turnOn('recent-imagery', 'recent-imagery');
+  assert.equal(shownContextList.value, 'recent-imagery');
+  assert.equal(display.phoneShell.sheet, 'layers');
+  assert.deepEqual(calls, []);
+  // With no sheet open, the next one opens Context's.
+  display.publishPhoneShell({ enabled: true, sheet: null });
+  await turnOn('news', 'news');
+  assert.equal(shownContextList.value, 'news');
+  assert.equal(display.phoneShell.sheet, 'context');
+});
+
+test('a list layer turned on by hand in the Cockpit leaves Context folded', async (t) => {
+  const { chrome, calls, pinia, turnOn } = listRevealFixture(t);
+  const cockpit = useCockpitStore(pinia);
+  cockpit.publishPresence({ active: true });
+  await turnOn('recent-imagery', 'recent-imagery');
+  assert.equal(shownContextList.value, 'recent-imagery');
+  assert.deepEqual(calls, []);
+  assert.equal(chrome.panels['global-context-panel'].collapsed, true);
+  cockpit.publishPresence({ active: false });
+  await turnOn('news', 'news');
+  assert.equal(chrome.panels['global-context-panel'].collapsed, false);
 });
 
 test('each Lists sub-tab controls a tab panel that names it', async (t) => {

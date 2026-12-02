@@ -272,6 +272,7 @@
       "src/scenes/storyTags.js",
       "src/ui/contextSearch.js",
       "src/ui/contextLists.js",
+      "src/ui/contextListReveal.js",
       "src/ui/layerNames.js",
       "src/ui/views/panels/AltitudeGraph.vue",
       "src/ui/stores/omnibar.js",

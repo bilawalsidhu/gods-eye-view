@@ -344,8 +344,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
 
   /**
    * The last layer a person turned on directly (Data Layers, voice, search),
-   * `{layerId, at}`: a list layer's tab shows only for that, never for a
-   * restore or a link.
+   * `{layerId, origin, at}`: a list layer's tab shows only for that, never
+   * for a restore or a link.
    */
   const lastDirectOn = shallowRef(null);
 
@@ -377,7 +377,11 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       change.enabled &&
       (change.origin === 'user' || change.origin === 'voice')
     )
-      lastDirectOn.value = { layerId: change.layerId, at: Date.now() };
+      lastDirectOn.value = {
+        layerId: change.layerId,
+        origin: change.origin,
+        at: Date.now(),
+      };
     else if (
       change?.type === 'visibility' &&
       lastDirectOn.value?.layerId === change.layerId
