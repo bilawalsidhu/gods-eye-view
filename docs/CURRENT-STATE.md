@@ -3374,7 +3374,7 @@ the clock comes back to live is the one that takes over. A live snapshot that fa
 vessels, clears the layer; one dropped for a newer poll clears nothing.
 
 A timeline may also declare `spanMs`: each record of a snapshot at a time then
-carries `fixes`, `{ atMs, lat, lon, altitudeM?, onGround? }` in time order, its
+carries `fixes`, `{ atMs, lat, lon, altitudeM?, onGround?, courseDeg?, speedMps? }` in time order, its
 own track from `spanMs` before the time to `spanMs` after it
 (`src/time/timelineFixes.js`). A selected aircraft's trail takes each fix's ground
 state from the fix itself, never from the record's state now: a fix on the ground
@@ -3393,8 +3393,9 @@ newest loaded is asked for once and then stands in for every contact: it
 brings back any that had left after it and drops those not there yet, while
 those it has keep their place, as their fixes put them. Paused, a time nearing
 the end of the fixes after the newest asks for the snapshot there. A contact is not drawn more than a minute before its first
-fix, as it was not there yet. Each contact keeps at most 240 fixes, at least
-20 seconds apart, and the loaded snapshot times span at most 20 minutes.
+fix, as it was not there yet. Each vessel keeps at most 240 fixes, at least
+20 seconds apart, and each aircraft at most 1,200, at least a second apart, joined
+along the track each reports (`courseDeg`; read from the next fix without one); the loaded snapshot times span at most 20 minutes.
 Playing on with fixes, the layer asks for the next step 4 seconds of play
 ahead at the clock's rate (at least a step; at 60x, 4 minutes ahead), and play
 holds only a minute short of where the newest snapshot's fixes end (as far as

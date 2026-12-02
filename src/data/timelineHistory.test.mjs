@@ -227,3 +227,47 @@ test('a run that starts after the held fixes, or a history not of its own fixes,
     [0, 30_000, 90_000],
   );
 });
+
+test('a circling helicopter keeps every fix of its orbit, on its own reported track and speed', () => {
+  // An AS350's real reports: seconds, lat, lon, track, speed (kt).
+  const reports = [
+    [0, 36.16026, -115.08425, 205.4, 65.3],
+    [2, 36.15964, -115.0843, 186.1, 66.4],
+    [6, 36.15848, -115.08385, 154.2, 68.9],
+    [15, 36.15788, -115.0807, 78, 67.5],
+    [19, 36.15884, -115.07933, 38.9, 73.2],
+    [24, 36.16049, -115.07875, 358.6, 80],
+    [29, 36.16215, -115.07986, 315.5, 84.2],
+    [34, 36.16262, -115.08196, 276, 76.4],
+    [39, 36.16187, -115.08372, 230.5, 73.9],
+    [44, 36.16034, -115.08453, 188.8, 71.9],
+    [49, 36.1588, -115.08407, 152.4, 73.4],
+    [55, 36.15764, -115.08208, 110.9, 72.8],
+    [56, 36.15754, -115.0815, 100.2, 73.2],
+    [61, 36.15765, -115.07961, 72.3, 72.4],
+  ];
+  const fixes = reports.map(([s, lat, lon, courseDeg, kt]) => ({
+    atMs: s * 1000,
+    lat,
+    lon,
+    altitudeM: 650,
+    courseDeg,
+    speedMps: kt * 0.514444,
+  }));
+  const history = mergeAircraftTimelineFixes(
+    [],
+    { baroAltitudeM: 650, fixes },
+    META,
+    35,
+    fixes[0].atMs,
+  );
+  assert.deepEqual(
+    history.map((entry) => entry.epochMs),
+    fixes.map((f) => f.atMs),
+  );
+  assert.deepEqual(
+    history.map((entry) => entry.track),
+    fixes.map((f) => f.courseDeg),
+  );
+  assert.equal(history[1].velocity, fixes[1].speedMps);
+});
