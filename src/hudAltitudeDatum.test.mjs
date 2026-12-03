@@ -690,3 +690,149 @@ test('the view window is measured from the camera’s rectangle in degrees', () 
     env.restore();
   }
 });
+
+test('summary stays synced live across band ascents and uses SECTOR over Helsinki at District scale', () => {
+  const env = installHudEnvironment();
+  let hud;
+  try {
+    // Downtown Helsinki (77 km north of Port of Tallinn) at District (2.2 km).
+    env.camera.setPose({ lon: 24.95, lat: 60.16, height: 2_200 });
+    hud = new IntelHUD(env.viewer, { camera: env.camera.port, publish: env.publish });
+    hud._updateCameraData();
+    const districtSummary = env.elements.get('hud-summary').textContent;
+    assert.match(districtSummary, /DISTRICT/);
+    assert.match(districtSummary, /SECTOR 60\.16N 24\.95E/);
+    assert.doesNotMatch(districtSummary, /TALLINN/);
+
+    // Ascend to Globe (20,000 km) without firing moveEnd — summary updates live.
+    env.camera.setPose({ lon: 24.95, lat: 60.16, height: 20_000_000 });
+    hud._updateCameraData();
+    const globeSummary = env.elements.get('hud-summary').textContent;
+    assert.match(globeSummary, /GLOBE/);
+    assert.match(globeSummary, /SECTOR 60\.16N 24\.95E/);
+    assert.doesNotMatch(globeSummary, /TALLINN/);
+    assert.match(globeSummary, /ALT 20,?000(?:\.0)?KM/);
+
+    // Small altitude step (200 m -> 250 m) updates the printed ALT tag immediately.
+    env.camera.setPose({ lon: 24.95, lat: 60.16, height: 200 });
+    hud._updateCameraData();
+    assert.match(env.elements.get('hud-summary').textContent, /ALT 200M/);
+    env.camera.setPose({ lon: 24.95, lat: 60.16, height: 250 });
+    hud._updateCameraData();
+    assert.match(env.elements.get('hud-summary').textContent, /ALT 250M/);
+
+    // Stationary feed provenance change (nominal -> unavailable) repaints on next tick.
+    let flightsState = {
+      id: 'flights',
+      name: 'Live Flights',
+      enabled: true,
+      stats: { count: 10, lastUpdate: Date.now() },
+    };
+    hud._dataManager = { getAll: () => [flightsState] };
+    hud._updateCameraData();
+    assert.doesNotMatch(
+      env.elements.get('hud-summary').textContent,
+      /UNAVAILABLE/,
+    );
+    flightsState = {
+      id: 'flights',
+      name: 'Live Flights',
+      enabled: true,
+      stats: { count: 0, unavailable: true, error: 'down' },
+    };
+    hud._updateCameraData();
+    assert.match(env.elements.get('hud-summary').textContent, /UNAVAILABLE/);
+
+    // Interrupting a typing AI reply clears cached _lastSummaryReply so subsequent ascents keep syncing.
+    env.camera.setPose({ lon: 24.95, lat: 60.16, height: 2_200 });
+    hud._updateCameraData();
+    hud._lastSummaryReply = 'Midtown traffic active';
+    hud._typeSummary('Midtown traffic active');
+    hud._onCameraMoveStart();
+    assert.equal(hud._lastSummaryReply, null);
+    env.camera.setPose({ lon: 24.95, lat: 60.16, height: 3_000 });
+    hud._updateCameraData();
+    assert.match(env.elements.get('hud-summary').textContent, /ALT 3\.0KM/);
+  } finally {
+    hud?.destroy();
+    env.restore();
+  }
+});
+
+test('moveEnd fallback after a cached AI reply and a failed pending summary both keep live altitude current', async () => {
+  const env = installHudEnvironment();
+  const previousWindow = globalThis.window;
+  globalThis.window = globalThis;
+  let hud;
+  try {
+    let failRequest;
+    const pendingSummarize = new Promise((resolve) => {
+      failRequest = resolve;
+    });
+    env.camera.setPose({ lon: 24.95, lat: 60.16, height: 2_500 });
+    hud = new IntelHUD(env.viewer, {
+      camera: env.camera.port,
+      publish: env.publish,
+      summaryService: {
+        configured: async () => true,
+        summarize: () => pendingSummarize,
+      },
+    });
+    hud._summaryContext = async () => ({
+      locale: 'en',
+      placeLabels: ['Helsinki'],
+      streetLabels: [],
+      nearbyPlaceLabels: [],
+      enabledLayerLabels: [],
+      enabledLayers: [],
+      feedProvenance: { overall: null, layers: [] },
+    });
+
+    // Case 1: cached AI reply is replaced by moveEnd fallback at 2.5KM; next
+    // same-band ascent to 3.0KM must repaint 3.0KM instead of freezing at 2.5KM.
+    hud._summaryDirty = false;
+    hud._firstSummaryKicked = true;
+    hud.show();
+    hud._updateCameraData();
+    hud._lastSummaryReply = 'Helsinki harbor view';
+    hud._setSummaryText('Helsinki harbor view', false, true);
+    assert.equal(
+      env.elements.get('hud-summary').textContent,
+      'Helsinki harbor view',
+    );
+    // Same-band stationary tick keeps the displayed AI reply.
+    hud._updateCameraData();
+    assert.equal(
+      env.elements.get('hud-summary').textContent,
+      'Helsinki harbor view',
+    );
+    // moveEnd paints deterministic fallback at 2.5KM (leaving cached _lastSummaryReply intact).
+    hud._settle();
+    assert.match(env.elements.get('hud-summary').textContent, /ALT 2\.5KM/);
+    // Ascend to 3.0KM within the same District band -> live altitude repaints.
+    env.camera.setPose({ lon: 24.95, lat: 60.16, height: 3_000 });
+    hud._updateCameraData();
+    assert.match(env.elements.get('hud-summary').textContent, /ALT 3\.0KM/);
+
+    // Case 2: periodic summary request starts at 3.0KM; camera ascends to 3.4KM
+    // while pending; HTTP 503 failure must keep 3.4KM instead of rewinding to 3.0KM.
+    hud._summaryDirty = true;
+    const req = hud._updateSummary(false, false);
+    await new Promise((resolve) => setImmediate(resolve));
+    env.camera.setPose({ lon: 24.95, lat: 60.16, height: 3_400 });
+    hud._updateCameraData();
+    assert.match(env.elements.get('hud-summary').textContent, /ALT 3\.4KM/);
+    failRequest({ ok: false, status: 503, data: { error: 'busy' } });
+    await req;
+    assert.match(
+      env.elements.get('hud-summary').textContent,
+      /ALT 3\.4KM/,
+      'failed summary request must compose fallback from current 3.4KM metrics',
+    );
+  } finally {
+    hud?.destroy();
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+    env.restore();
+  }
+});

@@ -38,6 +38,81 @@ const LIGHTNING_STOPS = [
   ['200', '#00C7FF'],
   ['300+', '#00FF00'],
 ];
+/**
+ * Altitude envelope (metres) for rain radar opacity: dissolves in smoothly
+ * across Country arrival (2,100 → 1,400 km), holds across Country/Regional
+ * (1,400 → 350 km), and dissolves smoothly out before Metro/City (350 → 100 km).
+ */
+export const RADAR_ALTITUDE_TOP_GONE_M = 2_100_000;
+export const RADAR_ALTITUDE_TOP_FULL_M = 1_400_000;
+export const RADAR_ALTITUDE_BOTTOM_FULL_M = 350_000;
+export const RADAR_ALTITUDE_BOTTOM_GONE_M = 100_000;
+/**
+ * Floor factor kept outside the auto altitude window when radar is manually
+ * enabled or pinned, so an explicit user toggle never looks invisible.
+ */
+export const RADAR_MANUAL_ALTITUDE_FLOOR = 0.55;
+
+/** Lightning density fades smoothly out across Regional → Metro on descent. */
+export const LIGHTNING_ALTITUDE_BOTTOM_FULL_M = 350_000;
+export const LIGHTNING_ALTITUDE_BOTTOM_GONE_M = 120_000;
+
+function logSmoothstep(lo, hi, value) {
+  if (!(value > lo)) return 0;
+  if (value >= hi) return 1;
+  const t = Math.log(value / lo) / Math.log(hi / lo);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Pure altitude-driven opacity factor (0–1) for lightning density. Full at and
+ * above 350 km (Country/Regional), fading smoothly to 0 by 120 km (Metro) when
+ * auto-managed, or holding `manualFloor` when manually enabled.
+ */
+export function lightningAltitudeOpacityFactor(
+  altitudeM,
+  { manualFloor = RADAR_MANUAL_ALTITUDE_FLOOR } = {},
+) {
+  if (!Number.isFinite(altitudeM) || altitudeM <= 0) return 1;
+  const floor = Number.isFinite(manualFloor)
+    ? Math.max(0, Math.min(1, manualFloor))
+    : 0;
+  const lower = logSmoothstep(
+    LIGHTNING_ALTITUDE_BOTTOM_GONE_M,
+    LIGHTNING_ALTITUDE_BOTTOM_FULL_M,
+    altitudeM,
+  );
+  return Math.max(floor, lower);
+}
+
+/**
+ * Pure altitude-driven opacity factor (0–1) for rain radar. Non-finite or
+ * non-positive heights return 1 so headless harnesses without camera poses keep
+ * base alpha.
+ */
+export function radarAltitudeOpacityFactor(
+  altitudeM,
+  { manualFloor = RADAR_MANUAL_ALTITUDE_FLOOR } = {},
+) {
+  if (!Number.isFinite(altitudeM) || altitudeM <= 0) return 1;
+  const floor = Number.isFinite(manualFloor)
+    ? Math.max(0, Math.min(1, manualFloor))
+    : 0;
+  const upper =
+    1 -
+    logSmoothstep(
+      RADAR_ALTITUDE_TOP_FULL_M,
+      RADAR_ALTITUDE_TOP_GONE_M,
+      altitudeM,
+    );
+  const lower = logSmoothstep(
+    RADAR_ALTITUDE_BOTTOM_GONE_M,
+    RADAR_ALTITUDE_BOTTOM_FULL_M,
+    altitudeM,
+  );
+  return Math.max(floor, upper * lower);
+}
+
 // What each product names, paces and says. Text is a thunk so it is
 // translated when the row is built.
 const SATELLITE = {
@@ -46,6 +121,7 @@ const SATELLITE = {
   icon: '☁',
   updateInterval: 120_000,
   alpha: 0.7,
+  lightAlpha: 0.4,
   label: () => t('Satellite clouds'),
   units: () => '',
   stops: [],
@@ -61,7 +137,8 @@ const KINDS = Object.freeze({
     name: 'Rain radar',
     icon: '◉',
     updateInterval: 120_000,
-    alpha: 0.8,
+    alpha: 0.48,
+    lightAlpha: 0.28,
     gapMs: RADAR_MAX_GAP_MS,
     delayMs: 20 * 60_000,
     label: () => t('Rain radar · US'),
@@ -83,6 +160,7 @@ const KINDS = Object.freeze({
     icon: 'ϟ',
     updateInterval: 600_000,
     alpha: 0.8,
+    lightAlpha: 0.4,
     gapMs: LIGHTNING_MAX_GAP_MS,
     delayMs: 45 * 60_000,
     label: () => t('Lightning density · 15 min'),
@@ -216,6 +294,9 @@ export function createWeatherLayer({
   }
   let opacity = 'strong';
   let infrared = 100;
+  let layerOpacity = 1;
+  let autoManaged = false;
+  let lastAppliedAlpha = null;
   let viewer = null,
     rendering = null,
     manifest = null,
@@ -226,7 +307,8 @@ export function createWeatherLayer({
     loading = false;
   let generation = 0,
     error = null,
-    removeCamera = null;
+    removeCamera = null,
+    removeCameraChanged = null;
   let motion = null;
   let runNavigation = null;
   let imageryHost = null;
@@ -236,6 +318,36 @@ export function createWeatherLayer({
   let unregisterClock = null;
   let frameRequest = null;
   let noFrame = false;
+  const baseAlpha = () =>
+    opacity === 'light' ? (kind().lightAlpha ?? 0.4) : kind().alpha;
+  const currentAltitudeM = () => {
+    const height = findCamera(viewer)?.pose?.()?.height;
+    return Number.isFinite(height) ? height : NaN;
+  };
+  const effectiveAlpha = () => {
+    const base = baseAlpha();
+    const floor = autoManaged ? 0 : RADAR_MANUAL_ALTITUDE_FLOOR;
+    const alt = radar
+      ? radarAltitudeOpacityFactor(currentAltitudeM(), { manualFloor: floor })
+      : product === 'lightning'
+        ? lightningAltitudeOpacityFactor(currentAltitudeM(), {
+            manualFloor: floor,
+          })
+        : 1;
+    return base * alt * layerOpacity;
+  };
+  const syncAlpha = ({ force = false } = {}) => {
+    if (!rendering) return;
+    const next = effectiveAlpha();
+    if (
+      !force &&
+      lastAppliedAlpha !== null &&
+      Math.abs(next - lastAppliedAlpha) <= 1e-4
+    )
+      return;
+    lastAppliedAlpha = next;
+    rendering.setAlpha(next);
+  };
   // A product's own gap, and the delay after which its latest frame reads
   // late. A feed whose frames come further apart holds each frame, and waits
   // for the next, as long as its frames are apart (see atLeastFrameSpacing).
@@ -414,7 +526,7 @@ export function createWeatherLayer({
         'gev:map-stack-changed',
         onMapStackChanged,
       );
-      rendering.setAlpha(opacity === 'light' ? 0.4 : kind().alpha);
+      syncAlpha({ force: true });
       motion = matchMedia?.('(prefers-reduced-motion: reduce)');
       motion?.addEventListener?.('change', onVisibility);
       documentRef?.addEventListener?.('visibilitychange', onVisibility);
@@ -437,19 +549,34 @@ export function createWeatherLayer({
       if (destroyed) return;
       enabled = true;
       ensureClock();
+      syncAlpha();
       if (!removeCamera) {
         removeCamera =
           findCamera(viewer)?.on('moveEnd', () => {
             checkHost();
+            syncAlpha();
             notify();
           }) ?? null;
+      }
+      if ((radar || product === 'lightning') && !removeCameraChanged) {
+        removeCameraChanged =
+          findCamera(viewer)?.on(
+            'changed',
+            () => {
+              syncAlpha();
+            },
+            { threshold: 0.005 },
+          ) ?? null;
       }
       registerClock();
     },
     disable() {
       enabled = false;
+      autoManaged = false;
       removeCamera?.();
       removeCamera = null;
+      removeCameraChanged?.();
+      removeCameraChanged = null;
       unregisterClock?.();
       unregisterClock = null;
       dropFrames();
@@ -522,7 +649,7 @@ export function createWeatherLayer({
       if (infraredChanged) infrared = nextInfrared;
       if (['light', 'strong'].includes(params.opacity)) {
         opacity = params.opacity;
-        rendering?.setAlpha(opacity === 'light' ? 0.4 : kind().alpha);
+        syncAlpha({ force: true });
       }
       if (
         satellite &&
@@ -836,10 +963,26 @@ export function createWeatherLayer({
         observedAt: shownTime(),
       };
     },
+    setLayerOpacity(value) {
+      const clamped = Number.isFinite(value)
+        ? Math.max(0, Math.min(1, value))
+        : 1;
+      if (clamped === layerOpacity) return;
+      layerOpacity = clamped;
+      syncAlpha();
+    },
+    setAutoManaged(value) {
+      const next = Boolean(value);
+      if (next === autoManaged) return;
+      autoManaged = next;
+      syncAlpha();
+    },
     getDiagnostics() {
       const shared = clockState();
       return {
         ...rendering?.getDiagnostics(),
+        effectiveAlpha: lastAppliedAlpha,
+        autoManaged,
         playing: shared.advancing,
         followLatest: isLatest(),
         clock: {
@@ -859,6 +1002,8 @@ export function createWeatherLayer({
       if (ownClock) clock = ownClock = null;
       removeCamera?.();
       removeCamera = null;
+      removeCameraChanged?.();
+      removeCameraChanged = null;
       motion?.removeEventListener?.('change', onVisibility);
       documentRef?.removeEventListener?.('visibilitychange', onVisibility);
       eventTarget?.removeEventListener?.(

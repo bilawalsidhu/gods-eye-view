@@ -409,7 +409,7 @@ onBeforeUnmount(() => {
       <RouteGlobe v-if="views.includes('route') && made.has('route')" :key="`route-${card.key}`" class="entity-hero__layer" :class="layerClass('route')" :inert="layerInert('route')" :shown="activeFlightPreview === 'route' && previewVisible" :active="activeFlightPreview === 'route' && playing && previewVisible" :from="card.route.fromAt" :to="card.route.toAt" :at="{ lat: card.lat, lon: card.lon }" @ready="onDrawn('route')" @failed="routeFailed = true" />
       <AircraftModelHero v-if="modelKnown && made.has('model')" :key="card.key" class="entity-hero__layer" :class="layerClass('model')" :inert="layerInert('model')" :active="activeFlightPreview === 'model' && playing && previewVisible" :subject="card.modelSubject" :heading="card.heading || 0" :callouts="callouts" @pending="drawn.delete('model')" @ready="onDrawn('model')" @failed="modelFailed = true" />
       <FlightCockpitView v-if="views.includes('cockpit') && made.has('cockpit')" :key="`cockpit-${card.key}`" class="entity-hero__layer" :class="layerClass('cockpit')" :inert="layerInert('cockpit')" :shown="activeFlightPreview === 'cockpit' && previewVisible" :active="activeFlightPreview === 'cockpit' && playing && previewVisible" :lat="card.lat" :lon="card.lon" :altitude-m="card.altitudeM" :heading="card.heading" :speed-mps="card.speedMps" @failed="cockpitFailed = true" @ready="onDrawn('cockpit')" />
-      <CloseUpMap v-if="views.includes('map') && made.has('map')" :key="`map-${card.key}`" class="entity-hero__layer" :class="layerClass('map')" :inert="layerInert('map')" :active="activeFlightPreview === 'map' && previewVisible" :lat="card.lat" :lon="card.lon" :icon="card.icon" :card="card" @state="onMapState" @entered="onMapEntered" />
+      <CloseUpMap v-if="views.includes('map') && made.has('map')" :key="`map-${card.key}`" class="entity-hero__layer" :class="layerClass('map')" :inert="layerInert('map')" :active="activeFlightPreview === 'map' && previewVisible" :lat="card.lat" :lon="card.lon" :card="card" @state="onMapState" @entered="onMapEntered" />
       <div v-if="turns || views.includes('model')" class="entity-card__preview-switch" role="group" :aria-label="t('Preview')">
         <UiButton v-if="views.includes('photo')" :pressed="activeFlightPreview === 'photo'" pressed-class="active" :label="t('Photos')" @click="choosePreview('photo')"><UiIcon name="photo_camera" :size="null" /></UiButton>
         <UiButton v-if="views.includes('route')" :pressed="activeFlightPreview === 'route'" pressed-class="active" :label="t('Route')" @click="choosePreview('route')"><UiIcon name="timeline" :size="null" /></UiButton>
@@ -417,7 +417,10 @@ onBeforeUnmount(() => {
         <UiButton v-if="views.includes('cockpit')" :pressed="activeFlightPreview === 'cockpit'" pressed-class="active" :label="t('Cockpit view')" @click="choosePreview('cockpit')"><UiIcon name="visibility" :size="null" /></UiButton>
         <UiButton v-if="views.includes('map')" :pressed="activeFlightPreview === 'map'" pressed-class="active" :label="t('Map')" @click="choosePreview('map')"><UiIcon name="map" :size="null" /></UiButton>
         <UiButton v-if="tr3b" class="entity-hero__ufo" :pressed="!!tr3b.converted" pressed-class="is-on" :label="t('Reclassify the followed aircraft as TR-3B')" :title="tr3b.converted ? t('Restore real aircraft') : t('Reclassify as TR-3B')" @click="toggleTr3b">🛸</UiButton>
-        <UiButton v-if="turns || heroKind === 'model'" class="entity-card__preview-play" :disabled="reducedMotion" :label="autoSwitching ? t('Pause preview') : t('Play preview')" @click="togglePreviewSwitching"><UiIcon :name="autoSwitching ? 'pause' : 'play_arrow'" :size="null" /></UiButton>
+      </div>
+      <!-- Play/Pause sits on its own in the opposite corner, apart from the views. -->
+      <div v-if="turns || heroKind === 'model'" class="entity-card__preview-switch entity-hero__play">
+        <UiButton class="entity-card__preview-play" :disabled="reducedMotion" :label="autoSwitching ? t('Pause preview') : t('Play preview')" @click="togglePreviewSwitching"><UiIcon :name="autoSwitching ? 'pause' : 'play_arrow'" :size="null" /></UiButton>
       </div>
     </template>
     <a v-else-if="heroKind === 'photo'" :key="photo.src" class="entity-hero__layer entity-hero__photo is-shown" :href="photo.link || undefined" target="_blank" rel="noopener">
@@ -431,7 +434,7 @@ onBeforeUnmount(() => {
       <img crossorigin="anonymous" :src="placePhoto.still" alt="" referrerpolicy="no-referrer" v-on="{ error: rejectPlaceStill }" />
       <small v-if="placePhotoCredit" id="place-street-credit">{{ placePhotoCredit }}</small>
     </UiButton>
-    <CloseUpMap v-else-if="heroKind === 'map'" :key="`map-${card.key}`" class="entity-hero__layer is-shown" :active="previewVisible" :lat="card.lat" :lon="card.lon" :icon="card.icon" :card="card" />
+    <CloseUpMap v-else-if="heroKind === 'map'" :key="`map-${card.key}`" class="entity-hero__layer is-shown" :active="previewVisible" :lat="card.lat" :lon="card.lon" :card="card" />
     <slot v-else name="placeholder" />
   </div>
   <slot />

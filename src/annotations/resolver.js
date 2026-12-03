@@ -2501,6 +2501,20 @@ export function createAnnotationResolver({
     signal?.throwIfAborted();
     if (fp?.ring?.length >= 3)
       return { name: q, ring: fp.ring, source: 'remote-boundary' };
+    // Where Overpass gave no boundary (not configured, busy or no match), the
+    // same guarded Nominatim outline annotations use.
+    const outline = await outlineRungs
+      .regionOutline?.({
+        query: geo.primaryName || q,
+        scope,
+        lat: geo.lat,
+        lon: geo.lon,
+        signal,
+      })
+      .catch(() => null);
+    signal?.throwIfAborted();
+    if (outline?.polygons?.length)
+      return { name: q, geometry: outline.polygons, source: 'nominatim' };
     return null;
   }
 
