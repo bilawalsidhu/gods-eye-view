@@ -277,6 +277,8 @@ export function tomtomProxy() {
     if (state.verified) return fetchWithFallback(state, z, x, y);
     if (state.probe) {
       await state.probe;
+      // The key may have changed during the wait, to one already refused.
+      if (isKeyRejected()) throw keyRejectedError();
       if (isTomTomOverBudget(currentBudget(), dailyBudgetLimit()))
         throw new Error('daily tile budget spent');
       return fetchUpstream(z, x, y);
