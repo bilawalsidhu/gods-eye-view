@@ -532,7 +532,7 @@ test('a list layer a link or a restore turns on adds its tab but does not take C
   assert.equal(contextListsActive.value, true);
 });
 
-test('turning on Air Quality in Data Layers selects its Weather list', async (t) => {
+test('turning on Air Quality in Data Layers keeps Inspect: weather has no tab', async (t) => {
   const { $, turnOn } = fixture(t);
   await nextTick();
   const layer = {
@@ -561,8 +561,9 @@ test('turning on Air Quality in Data Layers selects its Weather list', async (t)
   host.querySelector('[data-layer-id="air-quality"] .data-toggle-btn').click();
   panel.rerender();
   await nextTick();
-  assert.equal($('#context-tab-lists').textContent.trim(), 'Weather · 1');
-  assert.equal($('#context-tab-lists').getAttribute('aria-selected'), 'true');
+  // Its readings are in Inspect's weather card, so no Weather tab shows.
+  assert.equal($('#context-tab-lists'), null);
+  assert.ok($('.view-context'));
 });
 
 test('enabling a second weather layer opens Weather once, even when its list already exists', async (t) => {

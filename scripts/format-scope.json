@@ -1949,7 +1949,9 @@
   "src/layers/streetLevel/cityProbeZoomCancel.test.mjs",
   "src/layers/vessels/partialImoKeepsVerifiedPhoto.test.mjs",
   "src/ui/worldwideFallback.test.mjs",
+  "src/voice/inViewBudget.test.mjs",
   "src/ui/rememberedLineEdge.test.mjs",
+  "src/ui/missionOverviewCommands.test.mjs",
   "src/data/localOnlyLayers.js",
   "src/ui/entityCardFacts.js"
 ]
