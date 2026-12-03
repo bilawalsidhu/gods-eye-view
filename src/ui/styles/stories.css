@@ -2691,6 +2691,11 @@
   overflow-x: auto;
   margin-right: -16px;
   scrollbar-width: none;
+  padding-right: 14px;
+}
+/* The row's end fades while more chips are out of view there (ExploreScreen
+   measures it), and not once the last chip is in view. */
+#gev-stories .fh-chips.is-clipped {
   -webkit-mask: linear-gradient(
     90deg,
     var(--color-black) calc(100% - 48px),
@@ -2701,7 +2706,6 @@
     var(--color-black) calc(100% - 48px),
     transparent
   );
-  padding-right: 14px;
 }
 #gev-stories .fh-chips::-webkit-scrollbar {
   display: none;
