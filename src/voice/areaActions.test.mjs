@@ -912,3 +912,38 @@ test('an area around a landmark keeps the enclosing feature’s parts and holes'
     'the second part',
   );
 });
+
+test('a US city from its bundled Census place is the city a natural ask names', async () => {
+  const sanFrancisco = () =>
+    makeAreas({
+      annotationResolver: fakeLadder({
+        label: 'San Francisco',
+        match: /san francisco/i,
+        outline: {
+          ring: BAGMATI_POLYGONS[0][0],
+          polygons: BAGMATI_POLYGONS,
+          adminArea: 'San Francisco',
+          adminLevel: 'city',
+          synthesized: false,
+          outlineSource: 'us-census',
+        },
+      }),
+    });
+  for (const level of [undefined, 'natural', 'city']) {
+    const { areas } = sanFrancisco();
+    const result = await areas.resolveAreaAction({
+      query: 'San Francisco',
+      ...(level ? { level } : {}),
+    });
+    assert.equal(result.ok, true, `${level}: ${result.error}`);
+    assert.equal(result.name, 'San Francisco');
+  }
+  // Asked as a state, a city is still not one.
+  const { areas } = sanFrancisco();
+  const state = await areas.resolveAreaAction({
+    query: 'San Francisco',
+    level: 'admin1',
+  });
+  assert.equal(state.ok, false);
+  assert.equal(state.code, 'AREA_IDENTITY_MISMATCH');
+});
