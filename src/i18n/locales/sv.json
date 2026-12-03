@@ -3368,6 +3368,7 @@
   "TomTom daily budget reached": "TomTom-dagsbudgeten är förbrukad",
   "TomTom flow from saved tiles": "TomTom-trafikflöde från sparade kartrutor",
   "TomTom flow unavailable": "TomTom-trafikflöde otillgängligt",
+  "TomTom key rejected": "TomTom-nyckeln avvisades",
   "TomTom key unavailable": "TomTom-nyckel otillgänglig",
   "TomTom live flow": "Live-trafikflöde från TomTom",
   "TomTom roads first; OpenStreetMap fills the rest, simulated": "TomTom-vägar först; OpenStreetMap fyller i resten, simulerat",

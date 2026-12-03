@@ -3347,6 +3347,7 @@
   "TomTom daily budget reached": "已达 TomTom 每日配额",
   "TomTom flow from saved tiles": "来自已保存图块的 TomTom 路况",
   "TomTom flow unavailable": "TomTom 路况不可用",
+  "TomTom key rejected": "TomTom 密钥被拒绝",
   "TomTom key unavailable": "TomTom 密钥不可用",
   "TomTom live flow": "TomTom 实时路况",
   "TomTom roads first; OpenStreetMap fills the rest, simulated": "优先使用 TomTom 道路及实时路况；缺失路段由 OpenStreetMap 补充，并模拟其路况",

@@ -3347,6 +3347,7 @@
   "TomTom daily budget reached": "TomTomの1日の上限に達しました",
   "TomTom flow from saved tiles": "保存済みタイルの TomTom 交通流データ",
   "TomTom flow unavailable": "TomTomの交通流を利用できません",
+  "TomTom key rejected": "TomTomキーが拒否されました",
   "TomTom key unavailable": "TomTomキーを利用できません",
   "TomTom live flow": "TomTom のライブ交通流",
   "TomTom roads first; OpenStreetMap fills the rest, simulated": "TomTomの道路を優先し、残りはOpenStreetMapで補完（シミュレーション）",

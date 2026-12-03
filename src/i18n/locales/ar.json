@@ -3452,6 +3452,7 @@
   "TomTom daily budget reached": "بلغت الحصة اليومية لـ TomTom",
   "TomTom flow from saved tiles": "تدفق حركة المرور من مربعات TomTom المحفوظة",
   "TomTom flow unavailable": "تدفق TomTom غير متاح",
+  "TomTom key rejected": "تم رفض مفتاح TomTom",
   "TomTom key unavailable": "مفتاح TomTom غير متاح",
   "TomTom live flow": "تدفق مباشر من TomTom",
   "TomTom roads first; OpenStreetMap fills the rest, simulated": "طرق TomTom أولًا؛ ويكمل OpenStreetMap الباقي بتدفق محاكى",

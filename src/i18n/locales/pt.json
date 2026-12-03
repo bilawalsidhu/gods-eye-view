@@ -3389,6 +3389,7 @@
   "TomTom daily budget reached": "Limite diário do TomTom atingido",
   "TomTom flow from saved tiles": "Fluxo de tráfego TomTom dos blocos de mapa salvos",
   "TomTom flow unavailable": "Fluxo do TomTom indisponível",
+  "TomTom key rejected": "Chave do TomTom recusada",
   "TomTom key unavailable": "Chave do TomTom indisponível",
   "TomTom live flow": "Fluxo ao vivo da TomTom",
   "TomTom roads first; OpenStreetMap fills the rest, simulated": "Primeiro as vias do TomTom; o OpenStreetMap completa o resto com fluxo simulado",
