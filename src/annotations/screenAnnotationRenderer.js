@@ -16,6 +16,7 @@ import {
   canvasOf as sceneCanvasOf,
   findCamera,
   findFrame,
+  findGlobe,
   findQuery,
 } from '../render/rendererOf.js';
 
@@ -106,8 +107,12 @@ export function createScreenAnnotationRenderer(
   const shown = () => store.board?.owner === owner;
   // Per-point ground height cache. Marks must sit on the real surface, not at
   // sea level — otherwise in elevated cities (Austin ~150 m) they project
-  // underground and parallax sinks them at oblique angles. Sampled once the
-  // tiles under the point load, then settled (stable, no per-frame jitter).
+  // underground and parallax sinks them at oblique angles. Coarse tiles round
+  // a summit off, so a pin placed as the camera flies in would sit far below
+  // it: a height found while the ground in view is loading is drawn but asked
+  // again each second, and one found over loaded ground is kept (stable, no
+  // per-frame jitter) until the ground next finishes loading, when it is
+  // asked once more, as the tiles under it may be finer now.
   const heightCache = new Map();
   const HEIGHT_CACHE_SOFT = 600; // target size; over this we evict keys not used this frame
   const HEIGHT_CACHE_HARD = 8000; // absolute ceiling — never exceeded
@@ -124,6 +129,16 @@ export function createScreenAnnotationRenderer(
   const heightRefused = new Set(); // keys refused during this pass
   let heightBudget = HEIGHT_SAMPLE_BUDGET; // unreserved slots left this pass
   let projGen = 0; // bumped each projection frame; entries used this frame are "hot"
+  // Times the ground in view has finished loading; a kept height is asked
+  // again after the next. A viewer with no globe port cannot say: its
+  // heights are kept once found.
+  let surfaceLoads = 0;
+  let surfaceWasLoaded = true;
+  const surfaceLoaded = () =>
+    findGlobe(viewer)?.isSettled?.('surface') !== false;
+  // Whether `cached` holds a height kept over the ground loaded now.
+  const current = (cached) =>
+    cached?.settled === true && cached.loads === surfaceLoads;
   function trimHeightCache() {
     if (heightCache.size <= HEIGHT_CACHE_SOFT) return;
     // Evict COLD keys first (not touched this frame), so the marks in view cannot
@@ -162,7 +177,7 @@ export function createScreenAnnotationRenderer(
   // the validated height once the tile loads, null until then.
   // `key` and `cached` are the caller's cache lookup for this coordinate.
   function groundHeight(lon, lat, key, cached) {
-    if (cached?.settled) {
+    if (current(cached)) {
       // Mark hot for this frame + bump to most-recently-used so heights for live
       // marks survive eviction while places we've navigated away from age out.
       cached.gen = projGen;
@@ -173,7 +188,7 @@ export function createScreenAnnotationRenderer(
     const now = Date.now();
     if (cached && now < cached.nextAttempt) {
       cached.gen = projGen;
-      return null;
+      return cached.h ?? null;
     }
     if (heightReserved.has(key)) {
       heightReserved.delete(key);
@@ -181,7 +196,8 @@ export function createScreenAnnotationRenderer(
       heightBudget--;
     } else {
       heightRefused.add(key);
-      return null;
+      if (cached) cached.gen = projGen;
+      return cached?.h ?? null;
     }
     try {
       const heights = heightsOf(viewer);
@@ -195,8 +211,17 @@ export function createScreenAnnotationRenderer(
             h > MIN_SURFACE_HEIGHT &&
             h < MAX_SURFACE_HEIGHT
           ) {
-            heightCache.set(key, { h, settled: true, gen: projGen });
-            trimHeightCache();
+            heightCache.set(
+              key,
+              surfaceLoaded()
+                ? { h, settled: true, loads: surfaceLoads, gen: projGen }
+                : {
+                    h,
+                    settled: false,
+                    gen: projGen,
+                    nextAttempt: now + HEIGHT_RETRY_MS,
+                  },
+            );
             return h;
           }
         }
@@ -204,13 +229,15 @@ export function createScreenAnnotationRenderer(
     } catch {
       /* tiles not ready */
     }
+    // A miss keeps the height found before, if any.
+    const h = cached?.h ?? null;
     heightCache.set(key, {
+      ...(h === null ? {} : { h }),
       settled: false,
       gen: projGen,
       nextAttempt: now + HEIGHT_RETRY_MS,
     });
-    trimHeightCache();
-    return null;
+    return h;
   }
 
   function add(anno) {
@@ -364,12 +391,12 @@ export function createScreenAnnotationRenderer(
   function project(lon, lat, connector = false) {
     if (!pose) return null;
     // Anchor at the real surface height (cached + validated), so marks sit on
-    // the ground/building instead of at sea level. The settle-once cache keeps
-    // it stable (no per-frame jitter that earlier broke nearby projections).
+    // the ground/building instead of at sea level. A kept height stays put
+    // between loads (no per-frame jitter that earlier broke nearby projections).
     const key = heightKey(lon, lat);
     const cached = heightCache.get(key);
     let sample = true;
-    if (!cached?.settled) {
+    if (!current(cached)) {
       // Unsettled: before sampling, cull only if the whole height range is hidden.
       const low = fromDegrees(lon, lat, MIN_SURFACE_HEIGHT);
       const high = fromDegrees(lon, lat, MAX_SURFACE_HEIGHT);
@@ -379,7 +406,9 @@ export function createScreenAnnotationRenderer(
       sample = connector || !rangeOutsideView(low, high);
       if (!sample && cached) cached.gen = projGen;
     }
-    const height = sample ? groundHeight(lon, lat, key, cached) : null;
+    const height = sample
+      ? groundHeight(lon, lat, key, cached)
+      : (cached?.h ?? null);
     const world = fromDegrees(lon, lat, height ?? 0);
     // Reject points behind the camera (they produce wrapped/extreme coords).
     if (behindEye(world)) return null;
@@ -513,6 +542,9 @@ export function createScreenAnnotationRenderer(
     heightBudget = HEIGHT_SAMPLE_BUDGET - heightReserved.size;
     heightRefused.clear();
     projGen += 1; // new frame: entries touched below are "hot" and survive trimming
+    const loaded = surfaceLoaded();
+    if (loaded && !surfaceWasLoaded) surfaceLoads += 1;
+    surfaceWasLoaded = loaded;
     pose = findCamera(viewer)?.pose() ?? null;
     cullingPlanes = viewPlanes(pose);
     passQuery = findQuery(viewer);
@@ -607,6 +639,9 @@ export function createScreenAnnotationRenderer(
     for (const key of heightQueue)
       if (!heightRefused.has(key)) heightQueue.delete(key);
     for (const key of heightRefused) heightQueue.add(key);
+    // Trimmed once every anchor in view has been marked hot this pass, so
+    // no anchor loses the height it was drawn at to one sampled before it.
+    trimHeightCache();
 
     // Keep clustered callouts readable.
     const placed = [];
