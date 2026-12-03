@@ -1,4 +1,4 @@
-import { osmIdentity } from './placeSearch.js';
+import { osmIdentity } from './osmIdentity.js';
 
 /** Normalize a Google forward-geocode result without leaking its address shape. */
 export function normalizeGooglePlace(result) {

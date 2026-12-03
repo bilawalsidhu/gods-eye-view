@@ -1,5 +1,5 @@
 import { foldPlaceText } from './data/placeNames.js';
-import { osmIdentity } from './search/placeSearch.js';
+import { osmIdentity } from './search/osmIdentity.js';
 
 /** Photon/OpenStreetMap place-search adapter. */
 const PHOTON_ENDPOINT = 'https://photon.komoot.io/api/';
