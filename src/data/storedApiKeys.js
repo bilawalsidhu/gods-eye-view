@@ -1,11 +1,17 @@
 // src/data/storedApiKeys.js
+//
+// No provider key is compiled into this bundle. A key written here is a key
+// published: this file ships to every visitor of the built app, and the
+// repository is public. Keys belong where the code that uses them runs:
+//
+//   * the server reads them from `.env` (ignored by git, documented in
+//     `.env.example`) — `TOMTOM_API_KEY` for the traffic tiles,
+//     `AISSTREAM_API_KEY` for the vessel socket that `server/ais-relay.mjs`
+//     holds, and the rest of the registry in `src/keySetupCore.mjs`;
+//   * this module holds only what the operator pastes into Provider Settings,
+//     which lands in `localStorage` under the app's origin and never leaves it.
 
 const STORAGE_KEY = 'gev:provider-api-keys';
-
-const DEFAULT_KEYS = Object.freeze({
-  AISSTREAM_API_KEY: 'b13504076b28b22035291257176edc65cd0ed6c4',
-  TOMTOM_API_KEY: 'wXoT3pXh2bF9KKdGBJ6U0R3tH7m8x4wQ',
-});
 
 /** Read only the keys saved from Provider Settings (no built-in defaults). */
 export function getStoredApiKeys() {
@@ -19,12 +25,15 @@ export function getStoredApiKeys() {
   return stored && typeof stored === 'object' ? stored : {};
 }
 
-/** Read all user-configured API keys combined with defaults. */
+/**
+ * The keys configured in Provider Settings.
+ *
+ * There are no built-in defaults to merge: a provider key belongs in the
+ * server's `.env`, where the request that needs it is made, not in a file the
+ * browser downloads.
+ */
 export function getAllApiKeys() {
-  return {
-    ...DEFAULT_KEYS,
-    ...getStoredApiKeys(),
-  };
+  return getStoredApiKeys();
 }
 
 /** Get one specific API key by env var name. */
@@ -34,7 +43,8 @@ export function getApiKey(name, fallback = '') {
 }
 
 /** Save one or more API keys to localStorage. A null, undefined or blank
- * value REMOVES the entry, returning that key to its built-in default. */
+ * value REMOVES the entry; with no built-in defaults, that returns the
+ * provider to "not configured" and its layer to the keyless rendering. */
 export function saveApiKeys(updates) {
   if (!updates || typeof updates !== 'object') return;
   const stored = { ...getStoredApiKeys() };

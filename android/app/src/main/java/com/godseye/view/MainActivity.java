@@ -95,6 +95,16 @@ public class MainActivity extends Activity {
     getWindow().setStatusBarColor(Color.parseColor("#05080A"));
     getWindow().setNavigationBarColor(Color.parseColor("#05080A"));
 
+    // Extract location parameters from intent
+    double initLat = 0;
+    double initLng = 0;
+    double initMi = 0;
+    if (getIntent() != null) {
+      initLat = getIntent().getDoubleExtra("lat", 0);
+      initLng = getIntent().getDoubleExtra("lng", 0);
+      initMi = getIntent().getDoubleExtra("mi", 0);
+    }
+
     webView = new WebView(this);
     webView.setLayoutParams(
       new ViewGroup.LayoutParams(
@@ -114,6 +124,14 @@ public class MainActivity extends Activity {
         ? "Data server: " + apiForwarder.describe()
         : "Data server: in-app live API (celestrak, flights, launches)"
     );
+
+    // Append location parameters to the URL if provided
+    String locationUrl;
+    if (initLat != 0 || initLng != 0) {
+      locationUrl = "https://appassets.androidplatform.net/index.html?lat=" + String.format(Locale.US, "%.4f", initLat) + "&lng=" + String.format(Locale.US, "%.4f", initLng) + "&mi=" + String.format(Locale.US, "%.1f", initMi);
+    } else {
+      locationUrl = "https://appassets.androidplatform.net/index.html";
+    }
 
     WebSettings settings = webView.getSettings();
     settings.setJavaScriptEnabled(true);
@@ -163,7 +181,9 @@ public class MainActivity extends Activity {
       WebView.setWebContentsDebuggingEnabled(true);
     }
 
-    if (savedInstanceState == null) {
+    if (initLat != 0 || initLng != 0) {
+      webView.loadUrl(locationUrl);
+    } else if (savedInstanceState == null) {
       webView.loadUrl(START_URL);
     } else {
       webView.restoreState(savedInstanceState);

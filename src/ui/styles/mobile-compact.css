@@ -46,6 +46,24 @@
     left: auto;
     transform: none;
     gap: 6px;
+    /* Seven buttons of 34px plus their gaps measure 274px; two more used to
+       push the row past the left edge, where it sat on the brand mark. The
+       two that belong to a desk - copying a share link and checking for
+       updates - stay on desktop only, and the row is capped so it can never
+       reach the logo even if another action is added. */
+    max-width: calc(100vw - 96px);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  #top-center-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  #top-center-actions #share-btn,
+  #top-center-actions #update-check-btn {
+    display: none;
   }
 
   #top-center-actions button {
@@ -58,6 +76,18 @@
 
   #top-center-actions .material-symbols-outlined {
     font-size: 17px;
+  }
+
+  /* Le bouton « cap au nord » quitte la barre d'actions. Il appartient aux
+     readouts du bas — il réaligne la vue, il ne commande pas l'en-tête — et la
+     barre du haut perd un emplacement de 34px, ce qui l'empêche de passer sous
+     le logo. Il se pose un interstice au-dessus du sélecteur de fournisseur
+     vocal, dont la hauteur suit le même 2vh que la bande de crédits. */
+  #top-center-actions #north-up-view {
+    position: fixed;
+    left: 10px;
+    bottom: calc(8px + 54px + 4px + min(28px, 2vh + 12px) + 6px);
+    z-index: 11;
   }
 
   #style-indicator {
@@ -472,7 +502,7 @@
     top: 54px;
     left: 12px;
     width: fit-content;
-    max-width: calc(100vw - 24px);
+    max-width: calc(100vw - 212px);
   }
 
   /* ── Windows: glass off, data on ─────────────
@@ -544,6 +574,7 @@
      corners now - the MGRS one and the imaging-scale one - and the merged
      window reads one colour only if the rule names both of them. */
   #intel-hud .hud-top-left *,
+  #intel-hud .hud-top-right *,
   #intel-hud .hud-bottom-left *,
   #intel-hud .hud-bottom-right * {
     color: rgba(0, 255, 255, 0.9);
@@ -564,17 +595,39 @@
     max-width: 100%;
   }
 
-  /* REC / orbital pass share the classification line's row on a phone and
-     cannot both fit; the recording cue is the desktop affordance. */
-  #intel-hud .hud-top-right {
-    display: none;
+  /* REC, the collection clock and the orbital pass were the desktop-only half
+     of the header: on a phone the classification window read as a banner with
+     nothing proving the feed was live. They come back as a tight right-hand
+     column aligned with the classification line, and the left window yields
+     them the room (see its max-width above). */
+  /* `[data-variant]` is deliberate: the tactical variant pins this corner at
+     max(14vh, 136px), which lands under the action row; the attribute selector
+     matches that rule and source order settles the tie. */
+  #intel-hud[data-variant] .hud-top-right {
+    display: block;
+    top: 54px;
+    right: 12px;
+    left: auto;
+    padding: 4px 6px;
+    max-width: 45vw;
   }
 
   /* 10px/1.6 overflows a 360px phone by a few pixels; the line is a single
-     unbreakable string, so the tracking gives way rather than the text. */
+     unbreakable string, so the tracking gives way rather than the text. It
+     now shares the row with the REC / orbital column, so it gives way a
+     little more and never breaks: half a banner reads as a broken banner. */
   #intel-hud .hud-classification {
-    font-size: 9.5px;
-    letter-spacing: 1.1px;
+    font-size: 8.6px;
+    letter-spacing: 0.55px;
+    white-space: nowrap;
+  }
+
+  /* Same reason on the right: two short lines, each on one line. */
+  #intel-hud[data-variant] .hud-top-right .hud-rec,
+  #intel-hud[data-variant] .hud-top-right .hud-orbital {
+    font-size: 8.6px;
+    letter-spacing: 0.2px;
+    white-space: nowrap;
   }
 
   #intel-hud .hud-system {

@@ -216,8 +216,37 @@ test('a drag stops at the edge of the viewport', () => {
   const control = createHudWindowDrag({ document: doc, storage: fakeStorage() });
   topLeft.emit('pointerdown', { clientX: 100, clientY: 80, pointerType: 'touch', button: 0 });
   doc.listeners.get('pointermove')({ clientX: 600, clientY: 900, preventDefault() {} });
-  // 360 - 4 - 336 - 12 = 8 to the right, 720 - 4 - 116 - 54 = 546 down.
-  assert.deepEqual(offsetOf(topLeft), { x: '8px', y: '546px' });
+  // The row edge still owns the horizontal stop: 360 - 4 - 336 - 12 = 8. The
+  // vertical drag now stops at the banner's own band rather than the window
+  // edge: 720 * 0.45 - 116 - 54 = 154.
+  assert.deepEqual(offsetOf(topLeft), { x: '8px', y: '154px' });
+  control.destroy();
+});
+
+test('the telemetry window cannot be dragged up under the banner', () => {
+  const telemetry = fakeWindow({ left: 12, top: 480, width: 336, height: 98 });
+  const doc = fakeDocument({ '.hud-bottom-center': telemetry });
+  const control = createHudWindowDrag({ document: doc, storage: fakeStorage() });
+  telemetry.emit('pointerdown', {
+    clientX: 100,
+    clientY: 500,
+    pointerType: 'touch',
+    button: 0,
+  });
+  doc.listeners.get('pointermove')({ clientX: 100, clientY: 40, preventDefault() {} });
+  // 720 * 0.5 - 480 = -120: the block stops level with the middle of the
+  // screen instead of landing on the classification window.
+  assert.deepEqual(offsetOf(telemetry), { x: '0px', y: '-120px' });
+  control.destroy();
+});
+
+test('a stored offset that breaks the band is pulled back on restore', () => {
+  const telemetry = fakeWindow({ left: 12, top: 480, width: 336, height: 98 });
+  const doc = fakeDocument({ '.hud-bottom-center': telemetry });
+  const storage = fakeStorage({ telemetry: { x: 0, y: -300 } });
+  const control = createHudWindowDrag({ document: doc, storage });
+  assert.deepEqual(offsetOf(telemetry), { x: '0px', y: '-120px' });
+  assert.deepEqual(storage.read(), { telemetry: { x: 0, y: -120 } });
   control.destroy();
 });
 

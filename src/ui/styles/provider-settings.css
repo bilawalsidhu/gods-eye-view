@@ -115,9 +115,11 @@
 .key-setup-header,
 .key-setup-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+  row-gap: 0.3rem;
   color: rgba(171, 210, 220, 0.6);
   font-family: var(--font-mono);
   font-size: 0.58rem;
@@ -126,6 +128,11 @@
 }
 
 .key-setup-kicker {
+  /* base 0 : le titre se replie sur deux lignes au lieu de pousser la croix
+     sur une ligne a lui (constate en russe, 44 caracteres). */
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: rgba(54, 220, 255, 0.86);
 }
 
@@ -182,6 +189,8 @@
   gap: 0.42rem;
   margin-top: 1rem;
   min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -200,6 +209,7 @@
 .key-setup-row {
   display: grid;
   gap: 0.35rem;
+  min-width: 0;
   padding: 0.6rem 0.7rem;
   background: rgba(29, 69, 81, 0.14);
   border: 1px solid rgba(100, 200, 220, 0.15);
@@ -213,8 +223,11 @@
 
 .key-setup-row-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+  row-gap: 0.2rem;
+  min-width: 0;
   font-family: var(--font-mono);
 }
 
@@ -222,6 +235,8 @@
   font-size: 0.7rem;
   font-weight: 600;
   letter-spacing: 0.08rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .key-setup-led {
@@ -238,10 +253,12 @@
 }
 
 .key-setup-tier {
+  flex: none;
   font-size: 0.55rem;
 }
 
 .key-setup-exposed {
+  flex: none;
   padding: 0.05rem 0.3rem;
   color: rgba(255, 200, 120, 0.75);
   font-size: 0.5rem;
@@ -252,12 +269,21 @@
 }
 
 .key-setup-get {
-  margin-left: auto;
+  /* Long translations (« ПОЛУЧИТЬ КЛЮЧ ↗ », « احصل على مفتاح ↗ ») wrap inside the row
+     instead of overflowing it: #key-setup clips its own overflow, so a link
+     that could neither shrink nor wrap lost its last characters. */
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
   color: rgba(54, 220, 255, 0.75);
   font-size: 0.58rem;
   letter-spacing: 0.08rem;
+  line-height: 1.35;
+  text-align: end;
   text-decoration: none;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .key-setup-get:hover,
