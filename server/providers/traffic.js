@@ -268,16 +268,18 @@ export function tomtomProxy() {
   /**
    * Until an endpoint has served the key (a new key, or a rejected key whose
    * verdict expired), one tile probes and concurrent tiles wait for it, so a
-   * first view does not pay both endpoints once per tile. After an ordinary
-   * probe failure the waiters each try as usual.
+   * first view does not pay both endpoints once per tile. A failed probe fails
+   * its waiters too, and the next request probes again. The budget is read
+   * again after the wait: the probe or an earlier waiter may have spent it.
    */
   async function fetchUpstream(z, x, y) {
     const state = currentKeyState();
     if (state.verified) return fetchWithFallback(state, z, x, y);
     if (state.probe) {
-      await state.probe.catch(() => {});
-      if (isKeyRejected()) throw keyRejectedError();
-      return fetchWithFallback(currentKeyState(), z, x, y);
+      await state.probe;
+      if (isTomTomOverBudget(currentBudget(), dailyBudgetLimit()))
+        throw new Error('daily tile budget spent');
+      return fetchUpstream(z, x, y);
     }
     const probe = fetchWithFallback(state, z, x, y);
     state.probe = probe;

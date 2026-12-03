@@ -404,6 +404,46 @@ test('traffic answers concurrent tiles of a refused key from one probe', async (
   assert.equal(calls, 4);
 });
 
+test('traffic tiles that waited for the probe stay within the daily budget', async (t) => {
+  isolate(t, { TOMTOM_API_KEY: 'orbis-only', TOMTOM_DAILY_TILE_BUDGET: '4' });
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (raw) => {
+    calls++;
+    return new URL(raw).pathname.startsWith('/maps/orbis/')
+      ? new Response(new Uint8Array([1]))
+      : new Response('{}', { status: 403 });
+  });
+  const request = install(tomtomProxy());
+  const answers = await Promise.all(
+    [1, 2, 3, 4, 5, 6, 7, 8].map((x) => request(`/flow/8/${x}/1.pbf`)),
+  );
+  // The probe takes two requests, so two of the seven waiters get a tile.
+  assert.equal(calls, 4);
+  assert.equal(answers.filter((res) => res.status === 200).length, 3);
+  assert.equal(json(await request('/status')).dailyCount, 4);
+});
+
+test('traffic tiles waiting on a probe that fails do not each ask TomTom', async (t) => {
+  isolate(t, { TOMTOM_API_KEY: 'fixture-key', TOMTOM_DAILY_TILE_BUDGET: '' });
+  let calls = 0;
+  let status = 500;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return status === 200
+      ? new Response(new Uint8Array([1]))
+      : new Response('', { status });
+  });
+  const request = install(tomtomProxy());
+  const answers = await Promise.all(
+    [1, 2, 3, 4, 5, 6].map((x) => request(`/flow/8/${x}/1.pbf`)),
+  );
+  assert.ok(answers.every((res) => res.status === 502));
+  assert.equal(calls, 1);
+  // The next request probes again.
+  status = 200;
+  assert.equal((await request('/flow/8/2/1.pbf')).status, 200);
+});
+
 test('traffic skips the fallback request once the daily budget is spent', async (t) => {
   isolate(t, { TOMTOM_API_KEY: 'orbis-only', TOMTOM_DAILY_TILE_BUDGET: '1' });
   const calls = [];
