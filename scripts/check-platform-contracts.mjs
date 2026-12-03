@@ -25,6 +25,8 @@ export const PLATFORM_FILES = Object.freeze([
   'desktop/package.json',
   'desktop/electron-builder.yml',
   'desktop/prepare-payload.mjs',
+  'desktop/buildVersion.mjs',
+  'desktop/build-installer.mjs',
   'android/app/build.gradle',
   'android/app/src/main/AndroidManifest.xml',
   'ios/project.yml',
@@ -397,17 +399,48 @@ export function evaluatePlatformContracts(files) {
     ),
   );
 
+  // Every desktop build is stamped from the clock, never chosen: the version is
+  // `1.<days since 2026-01-01 UTC>.<minutes into that day>`, written by the
+  // build to `desktop/release/version.txt`, and the release reads that file.
+  // The contract reads the three declarations that keep it that way, so a
+  // workflow that goes back to picking a run number fails here.
+  const desktopClock = textOf(files, 'desktop/buildVersion.mjs');
+  const desktopInstaller = textOf(files, 'desktop/build-installer.mjs');
+  const desktopWorkflow = textOf(
+    files,
+    '.github/workflows/windows-installer.yml',
+  );
   checks.push(
     check(
       'desktop.version',
       /^\d+\.\d+\.\d+$/.test(String(desktopVersion ?? '')) &&
-        textOf(files, '.github/workflows/windows-installer.yml').includes(
-          'GEV_DESKTOP_VERSION=1.0.${{ github.run_number }}',
+        desktopClock.includes(
+          'export const DESKTOP_VERSION_EPOCH = Date.UTC(2026, 0, 1);',
         ) &&
+        desktopClock.includes('const VERSIONINFO_MAX = 65_535;') &&
+        desktopClock.includes('return `1.${days}.${minutes}`;') &&
+        desktopInstaller.includes(
+          "import { desktopVersion } from './buildVersion.mjs';",
+        ) &&
+        desktopInstaller.includes(
+          '`--config.extraMetadata.version=${version}`',
+        ) &&
+        desktopInstaller.includes(
+          "path.join(DESKTOP_DIR, 'release', 'version.txt')",
+        ) &&
+        desktopWorkflow.includes(
+          "$versionFile = 'desktop/release/version.txt'",
+        ) &&
+        desktopWorkflow.includes('if (-not (Test-Path $versionFile))') &&
+        desktopWorkflow.includes(
+          '$version = (Get-Content $versionFile -Raw).Trim()',
+        ) &&
+        !desktopWorkflow.includes('GEV_DESKTOP_VERSION') &&
+        !desktopWorkflow.includes('github.run_number') &&
         textOf(files, 'desktop/electron-builder.yml').includes(
           'artifactName: gods-eye-view-windows-setup.exe',
         ),
-      `desktop package version ${desktopVersion}; CI assigns a rising 1.0.<run> version`,
+      `desktop package version ${desktopVersion}; the build stamps 1.<days>.<minutes> from the clock, writes version.txt and the release reads that file instead of a chosen run number`,
     ),
   );
 
