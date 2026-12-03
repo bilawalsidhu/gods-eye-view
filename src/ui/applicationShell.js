@@ -218,7 +218,7 @@ export class StyleManager extends ShellFacade {
           dataManager: this._dataManager,
           setLayer: (id, enabled) =>
             this._dataManager?.setEnabled(id, enabled, { origin: 'user' }),
-          centre: (lat, lon) =>
+          centre: (lat, lon, { onCancel } = {}) =>
             this.runImmediateNavigation('target', () =>
               this.services.flyToLandmark?.(this.viewer, lat, lon, {
                 range: 6000,
@@ -226,6 +226,7 @@ export class StyleManager extends ShellFacade {
                 heading: 0,
                 buildingHeight: 0,
                 duration: 2.0,
+                onCancel,
               }),
             ),
           seek: (ms) => worldClock.seek(ms),
@@ -373,6 +374,8 @@ export class StyleManager extends ShellFacade {
         cachedGroundFloor: services.cachedGroundFloor,
         warmGroundFloor: services.warmGroundFloor,
         cctvLayer: services.cctvLayer,
+        registerDetectionLayers: services.registerDetectionLayers,
+        markDetectionSourcesChanged: services.markDetectionSourcesChanged,
       },
       readControls: () => ({
         hud: this.hud,
@@ -490,6 +493,7 @@ export class StyleManager extends ShellFacade {
         // Orbit's Live Signals rows list and focus its mapped sites.
         militaryInstallationsLayer: services.militaryInstallationsLayer,
         isTr3b: services.isTr3b,
+        isMilitaryIcao: services.isMilitaryIcao,
         toggleTr3b: services.toggleTr3b,
         militaryAwarenessLayer: services.militaryAwarenessLayer,
         cachedGroundFloor: services.cachedGroundFloor,
@@ -673,6 +677,7 @@ export class StyleManager extends ShellFacade {
       (modeLabel) => {
         this._updateDetectionButton(modeLabel);
       },
+      (navigate) => this.runImmediateLocationNavigation(navigate),
     );
     initTrackedReadout(viewer);
     setDetectionStyle(this.activeStyle);

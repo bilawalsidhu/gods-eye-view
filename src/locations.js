@@ -13,6 +13,7 @@ import {
 import { unavailablePlaceSearch } from './search/placeSearch.js';
 import { cancelCameraArrival } from './data/cameraArrival.js';
 import { guardCameraAboveGround } from './cameraGroundGuard.js';
+import { lookAtPose, startGlobeJump } from './globeJump.js';
 import { CITY_POIS } from './cityPois.js';
 import { fromDegrees, toRadians } from './geo/index.js';
 import { heightsOf } from './queries/heights.js';
@@ -72,8 +73,9 @@ export function flyToGlobeView(viewer, options = {}) {
 }
 
 /**
- * Fly the camera to a landmark using lookAt-based targeting.
- * Guarantees the target is centered in viewport via flyToBoundingSphere + lookAt.
+ * Fly the camera to a landmark and centre it on arrival (lookAt, then release). A landmark
+ * `GLOBE_JUMP.minKm` or more away is reached by a jump over the globe
+ * (src/globeJump.js), a nearer one by the renderer's flight.
  *
  * @param {object} viewer
  * @param {number} lat - Latitude in degrees
@@ -84,10 +86,11 @@ export function flyToGlobeView(viewer, options = {}) {
  * @param {number} options.heading - Camera heading in degrees (default 0)
  * @param {number} options.buildingHeight - Estimated landmark center height above ground (default 30)
  * @param {number} options.groundElevation - Fallback ground elevation when terrain isn't loaded (default 0)
- * @param {number} options.duration - Flight duration in seconds (default 3.0)
+ * @param {number} options.duration - The renderer's flight time in seconds (default 3.0); a jump takes its own
  * @param {{cachedGroundFloor?: Function, warmGroundFloor?: Function}} [options.ground] -
  *   Optional ground-floor service; its cached elevation outranks `groundElevation`
- * @returns {{ targetPosition: {x: number, y: number, z: number} }} The computed target for orbit use
+ * @returns {{ targetPosition: {x: number, y: number, z: number}, boundingRadius: number, range: number, buildingBounds: object|null, durationMs: number }}
+ *   The computed target for orbit use, the framing range, and how long the flight or jump takes
  */
 export function flyToLandmark(viewer, lat, lon, options = {}) {
   cancelCameraArrival(viewer);
@@ -149,62 +152,67 @@ export function flyToLandmark(viewer, lat, lon, options = {}) {
     range: framingRange,
   };
 
-  if (typeof onStart === 'function') {
-    try {
-      onStart();
-    } catch {
-      /* no-op */
-    }
-  }
+  callSafely(onStart);
 
   // Fly to target, then lock with lookAt for guaranteed centering
   const camera = cameraOf(viewer);
-  camera.flyToBounds(
-    { center: targetPosition, radius: boundingRadius },
+  const arrive = () => {
+    camera.lookAt(targetPosition, hpr);
+    camera.release();
+    // Framing used a predicted ground height. Once tiles stream in, measure
+    // the rendered surface and lift the eye if it is buried or pressed
+    // against it; a newer arrival or a manual gesture ends the check.
+    try {
+      guardCameraAboveGround(
+        viewer,
+        { lat, lon },
+        { isStale: () => generation !== arrivalGeneration },
+      );
+    } catch {
+      /* best-effort */
+    }
+    callSafely(onComplete);
+  };
+  const cancelled = () => callSafely(onCancel);
+  // No jump for a near place, reduced motion or a landing under the
+  // ellipsoid: the renderer flies.
+  const landing = lookAtPose(targetPosition, hpr);
+  const jump = startGlobeJump(
+    viewer,
+    { ...landing, place: { lat, lon } },
     {
-      offset: hpr,
-      durationS: duration,
-      onComplete: () => {
-        camera.lookAt(targetPosition, hpr);
-        camera.release();
-        // Framing used a predicted ground height. Once tiles stream in, measure
-        // the rendered surface and lift the eye if it is buried or pressed
-        // against it; a newer arrival or a manual gesture ends the check.
-        try {
-          guardCameraAboveGround(
-            viewer,
-            { lat, lon },
-            { isStale: () => generation !== arrivalGeneration },
-          );
-        } catch {
-          /* best-effort */
-        }
-        if (typeof onComplete === 'function') {
-          try {
-            onComplete();
-          } catch {
-            /* no-op */
-          }
-        }
-      },
-      onCancel: () => {
-        if (typeof onCancel === 'function') {
-          try {
-            onCancel();
-          } catch {
-            /* no-op */
-          }
-        }
-      },
+      onComplete: arrive,
+      onCancel: cancelled,
     },
   );
+  if (!jump)
+    camera.flyToBounds(
+      { center: targetPosition, radius: boundingRadius },
+      {
+        offset: hpr,
+        durationS: duration,
+        onComplete: arrive,
+        onCancel: cancelled,
+      },
+    );
 
   return {
     targetPosition,
     boundingRadius,
     range: framingRange,
     buildingBounds: bounds,
+    durationMs: jump ? jump.ms : duration * 1000,
   };
+}
+
+/** Run an optional caller callback, never letting it throw into a flight. */
+function callSafely(callback) {
+  if (typeof callback !== 'function') return;
+  try {
+    callback();
+  } catch {
+    /* no-op */
+  }
 }
 
 /**
@@ -313,8 +321,9 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
   const mayFly = () =>
     !signal?.aborted && (beforeFly === null || beforeFly() !== false);
   const center = options.beforeRecover ? recoveryCenter(viewer) : undefined;
+  // An explicit bias (a named city the place belongs to) replaces the view's.
   const outcome = await placeSearch.geocode(query, {
-    bias: viewportBias(viewer),
+    bias: options.bias || viewportBias(viewer),
     signal,
   });
   signal?.throwIfAborted();
@@ -331,16 +340,19 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
   // geocoder read too broadly; a typed coordinate or a bundled name has no
   // ambiguity to rescue, and letting a nearby Places hit win would send an
   // operator who typed "43.1731, -79.0384" to whatever is closest instead.
-  const recovered = result?.exact
-    ? null
-    : await (options.recoverNearView || placesNearViewRecovery)(
-        viewer,
-        query,
-        result && !outcome.fallbackUsed ? { lat, lon: lng } : null,
-        signal,
-        placeSearch,
-        center,
-      );
+  // A search biased to a named city is not about the view, so the view's
+  // neighbourhood rescues nothing either.
+  const recovered =
+    result?.exact || options.bias
+      ? null
+      : await (options.recoverNearView || placesNearViewRecovery)(
+          viewer,
+          query,
+          result && !outcome.fallbackUsed ? { lat, lon: lng } : null,
+          signal,
+          placeSearch,
+          center,
+        );
   signal?.throwIfAborted();
   if (recovered) {
     lat = recovered.lat;
@@ -944,38 +956,29 @@ function flyToViewportBounds(viewer, viewport, options = {}) {
         };
   if (typeof beforeFly === 'function' && beforeFly() === false)
     return CANCELLED_SEARCH;
-  if (typeof onStart === 'function') {
-    try {
-      onStart();
-    } catch {
-      /* no-op */
-    }
-  }
-  cameraOf(viewer).flyTo(
-    { rect },
+  // A newer arrival retires the last one's ground check, as flyToLandmark's does.
+  cancelCameraArrival(viewer);
+  callSafely(onStart);
+  const completed = () => callSafely(onComplete);
+  const cancelled = () => callSafely(onCancel);
+  const jump = startGlobeJump(
+    viewer,
     {
-      durationS: duration,
-      endFrame: 'world',
-      onComplete: () => {
-        if (typeof onComplete === 'function') {
-          try {
-            onComplete();
-          } catch {
-            /* no-op */
-          }
-        }
-      },
-      onCancel: () => {
-        if (typeof onCancel === 'function') {
-          try {
-            onCancel();
-          } catch {
-            /* no-op */
-          }
-        }
-      },
+      view: { destination: { rect } },
+      place: { lat: metrics.centerLat, lon: metrics.centerLng },
     },
+    { onComplete: completed, onCancel: cancelled },
   );
+  if (!jump)
+    cameraOf(viewer).flyTo(
+      { rect },
+      {
+        durationS: duration,
+        endFrame: 'world',
+        onComplete: completed,
+        onCancel: cancelled,
+      },
+    );
   // Same short-way-round rule for the reported centre: averaging raw longitudes
   // puts a dateline-crossing box's centre on the opposite side of the planet.
   return {
@@ -984,6 +987,7 @@ function flyToViewportBounds(viewer, viewport, options = {}) {
     range: null,
     viewBounds: viewport,
     navigationMode,
+    durationMs: jump ? jump.ms : duration * 1000,
   };
 }
 

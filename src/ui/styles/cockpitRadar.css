@@ -13,6 +13,9 @@
     transparent
   );
   --radar-readout-height: 22px;
+  --radar-header-height: 28px;
+  --radar-beyond-height: 0px;
+  --radar-scope-min: 96px;
   container-type: size;
   display: flex;
   flex-direction: column;
@@ -32,10 +35,59 @@
 .cockpit-radar[hidden] {
   display: none;
 }
+.cockpit-radar-header {
+  flex: none;
+  width: calc(100% - 16px);
+  min-height: var(--radar-header-height);
+  gap: 4px;
+}
+.cockpit-radar--with-beyond {
+  /* Leave room for the list heading and its first row. */
+  --radar-scope-min: 64px;
+  --radar-beyond-height: calc(22px + 18px * var(--radar-beyond-rows));
+}
+.cockpit-radar-beyond {
+  flex: 0 1 auto;
+  width: calc(100% - 16px);
+  max-height: calc(var(--radar-beyond-height) - 4px);
+  min-height: min(40px, calc(var(--radar-beyond-height) - 4px));
+  overflow-y: auto;
+  padding-top: 4px;
+  border-top: 1px solid var(--radar-line);
+}
+.cockpit-radar-beyond h3 {
+  font: inherit;
+}
+.cockpit-radar-beyond li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-block: 2px;
+  list-style: none;
+}
+.cockpit-radar-beyond li > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cockpit-radar-beyond li > span:last-child {
+  flex: none;
+}
 .cockpit-radar-scope {
   position: relative;
   flex: none;
-  width: min(100cqw, calc(100cqh - var(--radar-readout-height) - 4px));
+  width: min(
+    100cqw,
+    max(
+      var(--radar-scope-min),
+      calc(
+        100cqh - var(--radar-header-height) - var(--radar-readout-height) -
+          var(--radar-beyond-height) - 8px
+      )
+    )
+  );
   aspect-ratio: 1;
   overflow: hidden;
   border: 1px solid var(--radar-line);

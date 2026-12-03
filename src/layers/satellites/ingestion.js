@@ -1,7 +1,12 @@
-import { twoline2satrec } from 'satellite.js';
 import { msg } from '../../i18n/index.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
-import { noradIdFromSatnum, tleLineLaunchYear } from '../../sources/tle.js';
+import { noradIdFromSatnum } from '../../sources/tle.js';
+import {
+  elementsCatalogNumber,
+  elementsCosparId,
+  elementsLaunchYear,
+  satrecFromElements,
+} from '../../sources/orbitalElements.js';
 import { CATALOG_GROUPS, ISS_NORAD } from './policy.js';
 import { classifySatellite, parseSatcatCsv } from './classes.js';
 import { matchImagingSensor } from './sensors.js';
@@ -291,20 +296,18 @@ export function createIngestion({
 
         const now = new Date(layerState.now());
 
-        // Process all TLE entries in CATALOG_GROUPS order
+        // Process all element sets in CATALOG_GROUPS order
         const allEntries = [];
         for (const r of results) {
           for (const e of r.entries)
             allEntries.push({ ...e, group: r.tag, stale: r.stale });
         }
 
-        // Every group each TLE came in, keyed by its catalog-number column:
+        // Every group each element set came in, keyed by its catalog number:
         // the shown tag is the first, but classification reads them all.
         const groupsByNumber = new Map();
         for (const entry of allEntries) {
-          const number = String(entry.line1 || '')
-            .slice(2, 7)
-            .trim();
+          const number = elementsCatalogNumber(entry);
           const groups = groupsByNumber.get(number);
           if (!groups) groupsByNumber.set(number, [entry.group]);
           else if (!groups.includes(entry.group)) groups.push(entry.group);
@@ -315,7 +318,7 @@ export function createIngestion({
         let coreStale = false;
 
         for (const entry of allEntries) {
-          const satrec = twoline2satrec(entry.line1, entry.line2);
+          const satrec = satrecFromElements(entry);
           if (!satrec || satrec.error !== 0) continue;
 
           const noradId = noradIdFromSatnum(satrec.satnum);
@@ -323,14 +326,12 @@ export function createIngestion({
           seen.add(noradId);
 
           // Store in catalog
-          const launchYear = tleLineLaunchYear(entry.line1);
+          const launchYear = elementsLaunchYear(entry);
           const ucs = layerState._ucs?.get(noradId) || null;
           const satcat = layerState._satcat.get(noradId) || null;
-          const groups = groupsByNumber.get(
-            String(entry.line1 || '')
-              .slice(2, 7)
-              .trim(),
-          ) || [entry.group];
+          const groups = groupsByNumber.get(elementsCatalogNumber(entry)) || [
+            entry.group,
+          ];
           layerState._catalog.set(noradId, {
             name: entry.name,
             satrec,
@@ -338,8 +339,10 @@ export function createIngestion({
             groups,
             // satellite.js does not keep the designator the year match reads.
             launchYear,
+            // TLE lines only for a cache written before the switch to OMM.
             line1: entry.line1,
             line2: entry.line2,
+            cosparId: elementsCosparId(entry),
             satelliteClass: classifySatellite({
               noradId,
               name: entry.name,

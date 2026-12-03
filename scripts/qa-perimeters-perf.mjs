@@ -8,7 +8,8 @@
  *   GOOGLE_MAPS_API_KEY= CESIUM_ION_TOKEN= npm run dev -- --port 5199
  *   node scripts/qa-perimeters-perf.mjs --url http://localhost:5199
  *
- * The layer is made in the page over the app's viewer, with a source that
+ * The layer is made in the page over the app's viewer and with the app's
+ * overlay host, so a step includes publishing labels, with a source that
  * serves the peak snapshot at the moment asked. After the first draw
  * settles, each step moves the moment on an hour and reads again from a
  * task of the page's own (its `longtask` observer never sees a task run by
@@ -18,6 +19,9 @@
  *
  * Options:
  *   --steps 6
+ *   --height 2500000
+ *                  camera height, metres; labels show from 80 to 1,200 km, so
+ *                  600000 times their layout too
  *   --no-ids       pieces without `pieces[].id`, drawn whole
  *   --layer /src/layers/perimeters/index.js
  *                  the layer module the page imports. To time another version,
@@ -43,6 +47,7 @@ const QUIET_MS = Number(opt('--quiet-ms', '3000'));
 const IDS = !argv.includes('--no-ids');
 const JSON_OUT = opt('--json', null);
 const LAYER = opt('--layer', '/src/layers/perimeters/index.js');
+const HEIGHT = Number(opt('--height', '2500000'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const browser = await puppeteer.launch({
@@ -71,7 +76,7 @@ try {
   );
   await sleep(8000);
   await page.keyboard.press('Escape');
-  await page.evaluate(async () => {
+  await page.evaluate(async (height) => {
     const gev = window.__godsEyeView;
     const v = gev.viewer;
     v.camera.cancelFlight?.();
@@ -86,16 +91,17 @@ try {
       destination: v.scene.globe.ellipsoid.cartographicToCartesian({
         longitude: (-114 * Math.PI) / 180,
         latitude: (40 * Math.PI) / 180,
-        height: 2_500_000,
+        height,
       }),
       orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
     });
-  });
+  }, HEIGHT);
   await sleep(5000);
 
   const setup = await page.evaluate(
     async (ids, layerUrl, steps) => {
       const { createFirePerimetersLayer } = await import(layerUrl);
+      const { overlayHost } = await import('/src/app/layers/overlayHost.js');
       const { perimeterPeak, peakSnapshot, peakVertices } =
         await import('/scripts/fixtures/perimeterPeak.mjs');
       const v = window.__godsEyeView.viewer;
@@ -121,6 +127,7 @@ try {
         source: {
           getSnapshot: async () => peakSnapshot(peak, bench.at, { ids }),
         },
+        overlayHost,
       });
       layer.init(v);
       layer.enable(v);

@@ -27,6 +27,8 @@ export function createState({ sweepClock, overlayHost }) {
     _picks: new Map(),
     /** Drawn surface items, culled by their feature's reference each sweep. */
     _surfaceItems: [],
+    /** Landing pins drawn but not in their set yet, in view first. */
+    _pendingLandingReveals: [],
     /** Fetched JSON kept across disable/enable (see releaseDrawing). */
     _cachedCableJson: null,
     _cachedLandingJson: null,
