@@ -293,6 +293,25 @@ test('Escape in the search field closes it without reaching the panel', async (t
   assert.equal(document.activeElement?.id, 'layer-finder-search-btn');
 });
 
+test('one press on the clear button empties the search and keeps the field', async (t) => {
+  const { search, shown } = fixture(t);
+  const clear = () =>
+    document.querySelector('.layer-finder__field .ui-search-field__clear');
+  document.getElementById('layer-finder-search-btn').click();
+  await flush();
+  assert.equal(clear(), null, 'an empty field has nothing to clear');
+  await search('vessels');
+  assert.deepEqual(shown(), ['ais-live-vessels']);
+  assert.equal(clear().getAttribute('aria-label'), 'Clear search');
+  clear().click();
+  await flush();
+  const input = document.getElementById('layer-finder-input');
+  assert.equal(input.value, '');
+  assert.equal(document.activeElement, input);
+  assert.equal(clear(), null);
+  assert.deepEqual(shown(), ['flights', 'ais-live-vessels', 'weather-radar']);
+});
+
 test('the filter menu takes focus, moves with the arrows and closes on Escape', async (t) => {
   const { openFilter } = fixture(t);
   const menu = await openFilter();
