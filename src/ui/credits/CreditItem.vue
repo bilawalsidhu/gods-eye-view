@@ -30,7 +30,7 @@ const parts = computed(() =>
 </script>
 
 <template>
-  <span v-if="parts" class="gev-credit"
+  <span v-if="parts" class="gev-credit" :title="credit.text"
     >{{ parts[0]
     }}<a :href="href" target="_blank" rel="noopener noreferrer">{{
       parts[1]
@@ -40,6 +40,7 @@ const parts = computed(() =>
     :is="href ? 'a' : 'span'"
     v-else
     class="gev-credit"
+    :title="logo ? undefined : credit.text"
     :href="href || undefined"
     :target="href ? '_blank' : undefined"
     :rel="href ? 'noopener noreferrer' : undefined"

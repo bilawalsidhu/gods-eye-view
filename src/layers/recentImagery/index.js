@@ -444,16 +444,17 @@ export function createRecentImageryLayer({
   /**
    * Publish what a direct interaction changed, so the durable state and the
    * share link follow it. Never while applying params (a restore): a nested
-   * intent would supersede the one being applied.
+   * intent would supersede the one being applied. Automatic changes pass a
+   * passive origin, so they never overwrite the saved layer state.
    */
-  function publish(keys) {
+  function publish(keys, origin = 'user') {
     if (_applyingParams || _destroyed || !_dataManager?.adoptLayerParams)
       return;
     const params = layer.getParams();
     const picked = {};
     for (const key of keys) picked[key] = params[key];
     try {
-      _dataManager.adoptLayerParams(layer.id, picked, { origin: 'user' });
+      _dataManager.adoptLayerParams(layer.id, picked, { origin });
     } catch (error) {
       console.warn('[Data:RecentImagery] publish failed:', error);
     }
@@ -751,9 +752,9 @@ export function createRecentImageryLayer({
     const cutoff = final ? (result?.s2Cutoff ?? null) : null;
     const answered = (product) =>
       !(result?.errors || []).some((e) => e.product === product);
-    // Early or failed Sentinel-2 results may omit days the previous answer listed.
+    // Early, failed or NASA-only results may omit days the previous answer listed.
     const keptS2 =
-      refresh && (!final || !answered('S2'))
+      refresh && (!askedS2 || !final || !answered('S2'))
         ? _candidates.filter((c) => c.product === 'S2')
         : [];
     _candidates = mergeCandidates([result?.candidates || [], keptS2]);
@@ -777,7 +778,7 @@ export function createRecentImageryLayer({
         dropped = true;
       }
     }
-    if (dropped) publish(['a', 'b']);
+    if (dropped) publish(['a', 'b'], 'programmatic');
     if (refresh) {
       if (!candidateFor(_focusKey)) _focusKey = null;
       if (!candidateFor(_followKey)) _followKey = null;
@@ -794,12 +795,17 @@ export function createRecentImageryLayer({
 
   async function runSearch() {
     cancelSearch();
+    const askedS2 = s2Eligible();
+    const askedNasa = _sources.hls || _sources.viirs;
+    // Every source off, or 10 m only over a box too large for it.
+    if (!askedS2 && !askedNasa) {
+      notify();
+      return;
+    }
     const abort = new AbortController();
     _searchAbort = abort;
     _searching = true;
     _catalogError = null;
-    const askedS2 = s2Eligible();
-    const askedNasa = !askedS2 || _sources.hls || _sources.viirs;
     _searchS2 = askedS2;
     _searchNasa = askedNasa;
     notify();
@@ -1015,6 +1021,13 @@ export function createRecentImageryLayer({
         _auto?.key !== followed.key
       )
         _followKey = null;
+      // A clicked preview whose source went off no longer holds the map.
+      // A hold from Escape (no preview) stays.
+      const held = _autoHeld ? candidateFor(_previewKey) : null;
+      if (!_sources[id] && held && sourceOf(held.product) === id) {
+        _autoHeld = false;
+        _previewKey = null;
+      }
     }
     return changed;
   }
@@ -1585,7 +1598,11 @@ export function createRecentImageryLayer({
           ? formatCandidateReadout(focus, now(), READOUT_WORDS)
           : '',
         recommended: ranked.candidate
-          ? { key: ranked.candidate.key, reason: ranked.reason }
+          ? {
+              key: ranked.candidate.key,
+              reason: ranked.reason,
+              ...(ranked.finer && { finer: true }),
+            }
           : null,
         mode: _mode,
         pins: { a: imageSnapshot(_assigned.a), b: imageSnapshot(_assigned.b) },

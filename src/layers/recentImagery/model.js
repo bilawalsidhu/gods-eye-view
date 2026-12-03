@@ -708,10 +708,11 @@ export function coverageFor(candidate, box) {
  * the newest non-empty VIIRS day (`overview`). `certain` is false when the
  * catalog was truncated. Within a tier, 'prefer' selects its newest 10 m
  * day, and 'near' selects that day if it is at most one day older than the
- * tier's newest acquisition.
+ * tier's newest acquisition. `finer` is true only when that 10 m day
+ * replaced a newer coarser one.
  * @param {Array<object>} candidates
  * @param {{ maxCloud?: number, truncated?: boolean, tenMetre?: 'near' | 'prefer' }} [options]
- * @returns {{ candidate: object | null, reason: 'clear' | 'cloudy' | 'partial' | 'overview' | null, certain: boolean }}
+ * @returns {{ candidate: object | null, reason: 'clear' | 'cloudy' | 'partial' | 'overview' | null, certain: boolean, finer?: true }}
  */
 export function rankLatest(
   candidates,
@@ -750,7 +751,9 @@ export function rankLatest(
           (tenMetre === 'prefer' ||
             dayTime(first.day) - dayTime(c.day) <= DAY_MS),
       );
-    return { candidate: finer || first, reason, certain };
+    return finer
+      ? { candidate: finer, reason, certain, finer: true }
+      : { candidate: first, reason, certain };
   }
   return { candidate: null, reason: null, certain };
 }

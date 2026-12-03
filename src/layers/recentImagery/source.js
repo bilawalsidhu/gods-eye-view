@@ -160,7 +160,7 @@ export function createRecentImagerySource({
      * search is an error entry. s2Cutoff is the day on or before which a cap,
      * failure or timeout may have left days out, or null. onEarly receives the
      * NASA days first when Sentinel-2 is still searching. Pass nasa: false to
-     * skip the NASA catalogs when Sentinel-2 is searched.
+     * skip the NASA catalogs.
      */
     async search({
       box,
@@ -177,7 +177,7 @@ export function createRecentImagerySource({
         validated.ok &&
         tenMetreAllowed(validated.box) &&
         Number.isFinite(new Date(now).getTime());
-      const searchNasa = wantNasa || !searchS2;
+      const searchNasa = Boolean(wantNasa);
       if (searchS2)
         try {
           preconnect(PRODUCTS.S2.stac.assetOrigin);

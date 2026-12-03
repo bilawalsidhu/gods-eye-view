@@ -1452,3 +1452,34 @@ test('Details credits Copernicus for a 10 m day', async (t) => {
   assert.match(text(), /NASA GIBS/);
   assert.match(text(), /Copernicus Sentinel data 2026/);
 });
+
+test('START HERE credits 10 m only when it replaced a newer 30 m day', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const details = () => {
+    const header = f
+      .byId('ri-details')
+      .find((node) => node.classList.contains('rail-card-header'));
+    if (header.parentNode.dataset.open !== 'true') header.click();
+    return f.byId('ri-details').textContent;
+  };
+  // Clear sky decides: the newer HLS day is cloudy.
+  f.catalog.resolveLast([
+    candidate('S30', '2026-09-18', 90),
+    candidate('S2', '2026-09-12', 5),
+  ]);
+  await settle();
+  assert.equal(f.snap().recommended.key, 'S2:2026-09-12');
+  assert.match(details(), /START HERE · newest clear day/);
+  assert.doesNotMatch(details(), /10 m preferred/);
+  // Both clear: the 10 m day one day older replaces the newer HLS day.
+  f.layer.setBox({ ...BOX, west: -97.81 });
+  f.catalog.resolveLast([
+    candidate('S30', '2026-09-18', 5),
+    candidate('S2', '2026-09-17', 5),
+  ]);
+  await settle();
+  assert.equal(f.snap().recommended.key, 'S2:2026-09-17');
+  assert.match(details(), /START HERE · 10 m preferred over a newer 30 m day/);
+});

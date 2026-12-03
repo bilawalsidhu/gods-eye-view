@@ -115,17 +115,9 @@ const START_HERE_PREFERRED_TITLE = msg(
 );
 const START_HERE_PREFERRED_REASON = msg('10 m preferred over a newer 30 m day');
 
-/** START HERE picked a 10 m day although a newer 30 m day is listed. */
+/** START HERE picked a 10 m day in place of a newer 30 m day. */
 function tenMetrePreferred(snapshot) {
-  const pick = snapshot.candidates.find(
-    (day) => day.key === snapshot.recommended?.key,
-  );
-  return (
-    Boolean(PRODUCTS[pick?.product]?.cog) &&
-    snapshot.candidates.some(
-      (day) => PRODUCTS[day.product]?.resolutionM === 30 && day.day > pick.day,
-    )
-  );
+  return Boolean(snapshot.recommended?.finer);
 }
 
 const PLACEHOLDERS = {
