@@ -573,13 +573,19 @@ test('an unstated Apple configuration is skipped, never guessed', () => {
 });
 
 test('the Android tools are looked for in the newest build-tools directory', () => {
+  // resolveAndroidTool joins the candidates with the host separator, so the
+  // fixture is built the same way: a POSIX literal never matches on Windows,
+  // where the same SDK directory reads C:\...\build-tools\35.0.0.
+  const sdk = path.join(path.sep, 'sdk');
+  const buildTools = path.join(sdk, 'build-tools');
+  const newest = path.join(buildTools, '35.0.0', 'apksigner');
   const found = resolveAndroidTool('apksigner', {
-    env: { ANDROID_HOME: '/sdk' },
-    exists: (candidate) => candidate === '/sdk/build-tools/35.0.0/apksigner',
+    env: { ANDROID_HOME: sdk },
+    exists: (candidate) => candidate === newest,
     readdir: (directory) =>
-      directory === '/sdk/build-tools' ? ['9.0.0', '35.0.0', '34.0.0'] : [],
+      directory === buildTools ? ['9.0.0', '35.0.0', '34.0.0'] : [],
   });
-  assert.equal(found.path, '/sdk/build-tools/35.0.0/apksigner');
+  assert.equal(found.path, newest);
   assert.ok(compareVersions('9.0.0', '35.0.0') < 0);
   assert.ok(compareVersions('35.0.0', '35.0.0') === 0);
   assert.equal(
