@@ -1,4 +1,5 @@
 import { installationFeedback } from '../../data/installationFeedback.js';
+import { installationClassLabel, installationTitle } from './classLabel.js';
 import {
   LAYER_ID,
   DISTANCE_PREFILTER_MARGIN_M,
@@ -37,6 +38,9 @@ export function createControls({
       layerState.panel?.invalidate();
     }
   }
+
+  const detectResult = [];
+  const detectPool = [];
 
   const methods = {
     id: LAYER_ID,
@@ -296,6 +300,61 @@ export function createControls({
         });
       }
       return result;
+    },
+
+    /**
+     * Detection-overlay seam: exposes visible named installations as pooled
+     * site fixtures (`type: 'SITE'`, `tier: 'site'`) coordinated with
+     * `military-installations` overlay cards so brackets never double-label.
+     * @param {{maxCount?: number}} [options]
+     * @returns {Array<object>}
+     */
+    getDetectableObjects(options = {}) {
+      detectResult.length = 0;
+      if (!layerState.enabled || !parts.namedMarkers?.visit) {
+        return detectResult;
+      }
+      const maxCount = Number.isFinite(options.maxCount)
+        ? Math.max(1, Math.floor(options.maxCount))
+        : 400;
+      parts.namedMarkers.visit((recordId, point) => {
+        if (detectResult.length >= maxCount) return;
+        if (!point?.position || point.show === false) return;
+        const record = layerState.recordById.get(recordId);
+        const shortName = record
+          ? installationTitle(record.name)
+          : String(recordId);
+        const metric = record?.class
+          ? installationClassLabel(record.class)
+          : '';
+        const slot = detectResult.length;
+        let obj = detectPool[slot];
+        if (!obj) {
+          obj = {
+            sourceId: '',
+            position: null,
+            id: '',
+            metric: '',
+            type: 'SITE',
+            tier: 'site',
+            cardSourceId: LAYER_ID,
+            cardEntryId: '',
+            skipLabel: false,
+          };
+          detectPool[slot] = obj;
+        }
+        obj.sourceId = String(recordId);
+        obj.position = point.position;
+        obj.id = shortName;
+        obj.metric = metric;
+        obj.type = 'SITE';
+        obj.tier = 'site';
+        obj.cardSourceId = LAYER_ID;
+        obj.cardEntryId = String(recordId);
+        obj.skipLabel = recordId === layerState.selectedId;
+        detectResult.push(obj);
+      });
+      return detectResult;
     },
 
     getStats() {

@@ -618,6 +618,15 @@ async function main() {
       }),
     );
     await hookRenderErrors(page);
+    // Keep the Street Level browser gate isolated from Smart Layers so parking
+    // at 900 m does not auto-enable Flights, CCTV, and Street Traffic on SwiftShader.
+    await page.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem('gev:smart-layers:v1', '0');
+      } catch {
+        // storage is unavailable on about:blank before navigating to the app origin
+      }
+    });
     if (fixture) await serveFixtures(page, fixture);
     await boot(page, url);
     const renderer = await page.evaluate(() => {
@@ -1095,8 +1104,24 @@ async function main() {
       await step(
         'panorama row segments keep arrow navigation, wrapping and focus',
         async () => {
-          await page.click(`${LAYER_ROW} [data-chip-id="sl-pano-flat"]`);
+          await openStreetLevelRow(page);
+          const flat = `${LAYER_ROW} [data-chip-id="sl-pano-flat"]:enabled`;
+          await page.waitForSelector(flat, { visible: true });
+          // The rail can still move after the photo card closes. Begin the
+          // keyboard drill on the enabled control without aiming at a moving row.
+          await page.focus(flat);
+          await page.keyboard.press('Space');
           await panoIs(page, 'flat');
+          // The arrows move from the option holding focus. The photo closed
+          // just before can still move focus while its card settles, so the
+          // keys start from a focused option.
+          await page.focus(flat);
+          await page.waitForFunction(
+            (selector) =>
+              document.activeElement === document.querySelector(selector),
+            { timeout: 5_000 },
+            flat,
+          );
           await page.keyboard.press('ArrowRight');
           await panoIs(page, 'all');
           await page.keyboard.press('ArrowLeft');

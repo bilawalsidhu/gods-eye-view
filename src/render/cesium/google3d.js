@@ -3,6 +3,8 @@
  * @description Google Photorealistic 3D Tiles for the Cesium renderer, by
  * the routes `selectMapStartupRoute` (`src/maps/startupRoute.js`) names.
  */
+import { unloadFailedTiles } from './internals.js';
+
 export { selectMapStartupRoute } from '../../maps/startupRoute.js';
 
 const clean = (value) => String(value || '').trim();
@@ -46,6 +48,57 @@ export function browserMemoryClass() {
 
 const browserBudget = () => photorealCacheBudget(browserMemoryClass());
 
+/** The wait before failed tiles are asked for again, doubled up to the most. */
+export const TILE_RETRY_MS = 5_000;
+export const TILE_RETRY_MAX_MS = 120_000;
+
+/**
+ * Ask again for tiles that failed to load. Cesium never does, and draws a
+ * tile's children only once all of them have loaded, so one tile Google
+ * refused (a 403 or 429 in a burst of requests) would keep its area coarse
+ * until the page is reloaded. The wait doubles while tiles keep failing and
+ * starts over once every tile in view has loaded.
+ *
+ * @param {object} tileset Cesium3DTileset.
+ * @param {() => void} [requestRender] Draws a frame, in which Cesium asks for
+ *   the tiles in view; a still scene draws none by itself.
+ */
+function retryFailedTiles(tileset, requestRender) {
+  let wait = TILE_RETRY_MS;
+  let timer = null;
+  tileset.tileFailed.addEventListener(() => {
+    timer ??= setTimeout(() => {
+      timer = null;
+      wait = Math.min(wait * 2, TILE_RETRY_MAX_MS);
+      const count = unloadFailedTiles(tileset);
+      console.warn(`[Google 3D] Asking again for ${count} failed tiles`);
+      requestRender?.();
+    }, wait);
+  });
+  // Cesium counts a failed tile as done: with a retry due, not all loaded.
+  tileset.allTilesLoaded.addEventListener(() => {
+    if (timer === null) wait = TILE_RETRY_MS;
+  });
+  const destroy = tileset.destroy;
+  tileset.destroy = function () {
+    clearTimeout(timer);
+    return destroy.call(this);
+  };
+}
+
+/**
+ * Streaming options shared by every Google Photorealistic 3D Tiles route so
+ * Cesium prefetches flight destinations while airborne and prioritizes
+ * screen-center building detail without expanding device memory budgets.
+ */
+export const PHOTOREAL_STREAMING_OPTIONS = Object.freeze({
+  preloadFlightDestinations: true,
+  foveatedScreenSpaceError: true,
+  foveatedConeSize: 0.35,
+  foveatedTimeDelay: 0.15,
+  dynamicScreenSpaceError: true,
+});
+
 /**
  * Load Google Photorealistic 3D Tiles through direct Google access when
  * configured, otherwise through Cesium ion's hosted Google asset. Direct
@@ -53,18 +106,21 @@ const browserBudget = () => photorealCacheBudget(browserMemoryClass());
  * server (see googleTokens.js). If direct access fails and an ion token is
  * available, ion is the recovery path.
  *
- * Every route caches tiles within `photorealCacheBudget` for this device.
+ * Every route caches tiles within `photorealCacheBudget` for this device and
+ * asks again for tiles that failed (`retryFailedTiles`).
  *
  * @param {object} Cesium
  * @param {{googleApiKey?: string, cesiumToken?: string, googleTokens?: {token: Function}|null}} credentials
- * @param {{budget?: {cacheBytes: number, maximumCacheOverflowBytes: number}}} [options]
+ * @param {{budget?: {cacheBytes: number, maximumCacheOverflowBytes: number},
+ *   requestRender?: () => void}} [options]
  *   `budget` defaults to this browser's; tests pass their own.
+ *   `requestRender` draws a frame of the scene the tileset is added to.
  * @returns {Promise<{tileset: object|null, route: 'google-direct'|'google-token'|'google-ion'|'osm', errors: Error[]}>}
  */
 export async function loadPhotorealisticTileset(
   Cesium,
   { googleApiKey = '', cesiumToken = '', googleTokens = null } = {},
-  { budget = browserBudget() } = {},
+  { budget = browserBudget(), requestRender } = {},
 ) {
   const googleKey = clean(googleApiKey);
   const ionToken = clean(cesiumToken);
@@ -90,6 +146,7 @@ export async function loadPhotorealisticTileset(
   for (const attempt of attempts) {
     try {
       const tileset = await attempt.create();
+      retryFailedTiles(tileset, requestRender);
       return { tileset, route: attempt.route, errors };
     } catch (error) {
       errors.push(error instanceof Error ? error : new Error(String(error)));
@@ -112,6 +169,7 @@ export function createGoogleDirectTileset(
   return Cesium.createGooglePhotorealistic3DTileset(
     { key, onlyUsingWithGoogleGeocoder: true },
     {
+      ...PHOTOREAL_STREAMING_OPTIONS,
       ...budget,
       asynchronouslyLoadImagery: true,
       enableCollision: true,
@@ -122,6 +180,9 @@ export function createGoogleDirectTileset(
 
 /** How often the token route asks its source for the current token. */
 export const TOKEN_REFRESH_MS = 15_000;
+
+/** How long a token may be refused with 403s before a new one is asked for. */
+export const TOKEN_REFUSED_MS = 60_000;
 
 /**
  * A `Resource` class whose requests carry the bearer token `auth.token`
@@ -173,7 +234,12 @@ function bearerResourceClass(Resource, auth) {
  * so requests take up a renewed token before the old one is refused; the
  * timer stops when the tileset is destroyed. A tile refused for an expired
  * token all the same (a background tab's timers run late) renews it, once
- * for all the requests that sent it, and is tried once more.
+ * for all the requests that sent it, and is tried once more. Google answers
+ * 403 both for an expired token and when it refuses a valid one, so a 403
+ * only takes the source's current token, which is a new one if that expired,
+ * and leaves the tile to `retryFailedTiles`. A token still refused
+ * `TOKEN_REFUSED_MS` after its first 403 is renewed as for a 401: it may be
+ * revoked, or expired while this computer's clock runs behind.
  */
 export async function createGoogleTokenTileset(
   Cesium,
@@ -190,6 +256,8 @@ export async function createGoogleTokenTileset(
   const refresh = setInterval(() => {
     tokens.token().then(take, () => {});
   }, TOKEN_REFRESH_MS);
+  // The token last refused with a 403, and since when.
+  const refused = { token: null, since: 0 };
   const BearerResource = bearerResourceClass(Cesium.Resource, auth);
   const credit = Cesium.GoogleMaps.getDefaultCredit?.();
   const resource = new BearerResource({
@@ -201,7 +269,16 @@ export async function createGoogleTokenTileset(
       const sent = failed._sentToken;
       // Another refusal or the timer has renewed it already.
       if (sent !== auth.token) return true;
-      const renewed = take(await tokens.token({ replacing: sent }));
+      if (error.statusCode === 403 && refused.token !== sent)
+        Object.assign(refused, { token: sent, since: Date.now() });
+      const renew =
+        error.statusCode === 401 ||
+        Date.now() - refused.since >= TOKEN_REFUSED_MS;
+      const renewed = take(
+        await (renew ? tokens.token({ replacing: sent }) : tokens.token()),
+      );
+      // Given the same token again, wait as long before the next renewal.
+      if (renew) refused.since = Date.now();
       return renewed !== sent;
     },
   });
@@ -209,6 +286,7 @@ export async function createGoogleTokenTileset(
   try {
     // The settings the key route gives Cesium's Google helper.
     tileset = await Cesium.Cesium3DTileset.fromUrl(resource, {
+      ...PHOTOREAL_STREAMING_OPTIONS,
       ...budget,
       enableCollision: true,
       // Tiles keep drawing their own texture while draped weather loads.
@@ -242,6 +320,7 @@ export async function createGoogleIonTileset(
   signal?.throwIfAborted();
   // The settings the key route gives Cesium's Google helper.
   return Cesium.Cesium3DTileset.fromUrl(resource, {
+    ...PHOTOREAL_STREAMING_OPTIONS,
     ...budget,
     enableCollision: true,
     // Tiles keep drawing their own texture while draped weather loads.

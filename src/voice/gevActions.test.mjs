@@ -62,6 +62,12 @@ import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { fakeSceneQuery } from '../testSupport/fakeCesiumScene.mjs';
 import { bindRenderer, cameraOf } from '../render/rendererOf.js';
 import { entityFollowTarget, isFollowing } from '../data/followed.js';
+import {
+  clearSpotlight,
+  getSpotlightState,
+  isSpotlightActive,
+  isSpotlightMatch,
+} from '../data/spotlight.js';
 import { installPlacePick } from '../ui/placePick.js';
 import { _setAirportsFetchForTest } from '../data/airports.js';
 import {
@@ -1133,7 +1139,7 @@ test("a stale motion does not follow a newer reply's fly-to", async () => {
   assert.equal(result.cancelled, true);
 });
 
-test('a motion gives up on a flight that has not landed in 15 s', async (t) => {
+test('a motion gives up on a flight that has not landed in 20 s', async (t) => {
   const { viewer, styleManager } = tiltAfterFlightHarness();
   const runner = createGevActionRunner({
     viewer,
@@ -1148,11 +1154,62 @@ test('a motion gives up on a flight that has not landed in 15 s', async (t) => {
   const moved = runner('move_camera', { motion: 'orbit' });
   const movedDone = settledYet(moved);
   await Promise.resolve();
-  t.mock.timers.tick(14_999);
-  await Promise.resolve();
+  t.mock.timers.tick(19_999);
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(movedDone(), false);
   t.mock.timers.tick(1);
   const result = await moved;
+  assert.equal(result.ok, false);
+  assert.match(result.error, /did not arrive/);
+});
+
+async function motionAfterSlowLookup(t) {
+  t.after(() => interruptCameraMotion('test-cleanup'));
+  const { viewer, styleManager } = tiltAfterFlightHarness();
+  let startFlight;
+  let landFlight;
+  const runner = createGevActionRunner({
+    viewer,
+    styleManager,
+    dataManager: fakeVoiceManager(),
+    searchNavigation: (_viewer, query, options) =>
+      new Promise((resolve) => {
+        startFlight = () => {
+          options.onStart?.();
+          resolve({ label: query, navigationMode: 'city-overview' });
+        };
+        landFlight = options.onComplete;
+      }),
+  });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const fly = runner('fly_to_location', { query: 'Somewhere Far' });
+  const motion = runner('move_camera', { motion: 'orbit' });
+  const settled = settledYet(motion);
+  t.mock.timers.tick(18_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  startFlight();
+  assert.equal((await fly).ok, true);
+  return { motion, settled, landFlight };
+}
+
+test('a motion waits out a slow lookup, then times the flight from its start', async (t) => {
+  const { motion, settled, landFlight } = await motionAfterSlowLookup(t);
+  t.mock.timers.tick(5_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled(), false);
+  landFlight();
+  const result = await motion;
+  assert.equal(result.ok, true);
+  assert.equal(result.motion, 'orbit');
+});
+
+test('a started flight that never lands times the motion out from its start', async (t) => {
+  const { motion, settled } = await motionAfterSlowLookup(t);
+  t.mock.timers.tick(9_999);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled(), false);
+  t.mock.timers.tick(1);
+  const result = await motion;
   assert.equal(result.ok, false);
   assert.match(result.error, /did not arrive/);
 });
@@ -2331,6 +2388,49 @@ test('showing a layer opens the panel that holds its row: Directions lives in Ut
     globalThis.document = previous.document;
     globalThis.CSS = previous.CSS;
   }
+});
+
+test('turning the Radio layer on reports that nothing is playing and which call plays', async () => {
+  const viewer = fakeVoiceViewer();
+  let enabled = false;
+  let audioState = 'stopped';
+  const dataManager = {
+    layers: new Map([
+      ['radio', { module: { getUIState: () => ({ audioState }) } }],
+    ]),
+    isEnabled: () => enabled,
+    getLayerLifecycleState: () => ({
+      enabled,
+      lifecycleState: enabled ? 'enabled' : 'disabled',
+      uncertain: false,
+    }),
+    getAll: () => [{ id: 'radio', name: 'Radio' }],
+    async setEnabled(_id, value) {
+      enabled = value;
+      return true;
+    },
+  };
+  const runner = createGevActionRunner({
+    viewer,
+    styleManager: {},
+    dataManager,
+  });
+  const silent = await runner('set_layer_visibility', {
+    layerId: 'radio',
+    enabled: true,
+  });
+  assert.equal(silent.ok, true);
+  assert.equal(silent.radioAudio, 'stopped');
+  assert.match(silent.next, /control_radio play/);
+
+  enabled = false;
+  audioState = 'playing';
+  const playing = await runner('set_layer_visibility', {
+    layerId: 'radio',
+    enabled: true,
+  });
+  assert.equal(playing.radioAudio, 'playing');
+  assert.equal(playing.next, undefined, 'a playing station needs no next call');
 });
 
 test('generic layer visibility forwards cancellation and reports semantic failure', async () => {
@@ -3515,6 +3615,40 @@ test('voice CCTV coverage writes the canonical durable coverage mode', async () 
     ['cctv', { coverageMode: 'off' }, { origin: 'voice' }],
     ['cctv', { coverageMode: 'on' }, { origin: 'voice' }],
   ]);
+});
+
+test('Radio enable shows the stations and says which call plays one', async () => {
+  let enabled = false;
+  const state = {
+    stationCount: 4,
+    filter: 'all',
+    selected: null,
+    audioState: 'stopped',
+    volume: 0.8,
+  };
+  const dataManager = {
+    layers: new Map([
+      ['radio', { module: { getUIState: () => ({ ...state }) } }],
+    ]),
+    isEnabled: () => enabled,
+    async setEnabled(_id, value) {
+      enabled = value;
+    },
+  };
+  const silent = await controlRadio({}, dataManager, { action: 'enable' });
+  assert.equal(silent.ok, true);
+  assert.equal(silent.audioState, 'stopped');
+  assert.match(silent.next, /control_radio play starts a station/);
+
+  state.audioState = 'playing';
+  const playing = await controlRadio({}, dataManager, { action: 'enable' });
+  assert.equal(
+    playing.next,
+    undefined,
+    'a station already sounding needs no next call',
+  );
+  const off = await controlRadio({}, dataManager, { action: 'disable' });
+  assert.equal(off.next, undefined);
 });
 
 test('voice Radio resolves Austin and exposes semantic selection, volume, pause, and stop', async () => {
@@ -11657,4 +11791,223 @@ test('fly_to_location with a preset and a place name that is not it searches the
   }
   assert.equal(searched.length, 2);
   runner.dispose();
+});
+
+test('spotlight_entities and clear_spotlight match enriched and un-enriched live flights immediately', async () => {
+  clearSpotlight();
+  try {
+    const flightRows = [
+      {
+        id: 'DAL101',
+        icao24: 'a00001',
+        callsign: 'DAL101',
+        operator: 'Delta Air Lines',
+        aircraftClass: 'airliner',
+        lat: 30.2,
+        lon: -97.7,
+        altitudeM: 10500,
+      },
+      {
+        // Un-enriched ADS-B record: operator is null, only DAL callsign is known
+        id: 'DAL202',
+        icao24: 'a00002',
+        callsign: 'DAL202',
+        operator: null,
+        aircraftClass: 'widebody',
+        lat: 30.3,
+        lon: -97.8,
+        altitudeM: 11200,
+      },
+      {
+        id: 'UAL303',
+        icao24: 'a00003',
+        callsign: 'UAL303',
+        operator: 'United Airlines',
+        aircraftClass: 'widebody',
+        lat: 30.4,
+        lon: -97.9,
+        altitudeM: 11000,
+      },
+    ];
+    const { viewer, styleManager } = createVoiceNavigationHarness();
+    const runner = createActionRunner({
+      viewer,
+      styleManager,
+      dataManager: {
+        layers: new Map([
+          [
+            'flights',
+            {
+              module: {
+                getStats: () => ({
+                  count: flightRows.length,
+                  lastUpdate: Date.now(),
+                }),
+                getAnalystRecords: () => flightRows,
+              },
+            },
+          ],
+        ]),
+        isEnabled: (id) => id === 'flights',
+        getAll: () => [
+          {
+            id: 'flights',
+            name: 'Flights',
+            enabled: true,
+            stats: { count: flightRows.length, lastUpdate: Date.now() },
+          },
+        ],
+      },
+    });
+
+    // Structured operator spotlight matches BOTH enriched and un-enriched DAL flights
+    const res = await runner('spotlight_entities', {
+      layer: 'flights',
+      operator: 'Delta',
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.matchedCount, 2);
+    assert.equal(res.label, 'Delta flights');
+    assert.deepEqual(res.callsignPrefixes, ['DAL']);
+    assert.equal(isSpotlightActive(), true);
+    assert.equal(isSpotlightMatch('flights', 'a00001'), true);
+    assert.equal(isSpotlightMatch('flights', 'a00002'), true);
+    assert.equal(isSpotlightMatch('flights', 'a00003'), false);
+    // Newly ingested un-enriched DAL plane matches immediately via compiled predicate
+    assert.equal(
+      isSpotlightMatch('flights', 'a99999', {
+        callsign: 'DAL888',
+        airline: null,
+      }),
+      true,
+    );
+    assert.equal(
+      isSpotlightMatch('flights', 'a99998', {
+        callsign: 'SWA12',
+        airline: null,
+      }),
+      false,
+    );
+
+    // Natural-language query spotlight ("United flights")
+    const united = await runner('spotlight_entities', {
+      query: 'United flights',
+    });
+    assert.equal(united.ok, true);
+    assert.equal(united.matchedCount, 1);
+    assert.equal(united.label, 'United flights');
+    assert.equal(isSpotlightMatch('flights', 'a00003'), true);
+    assert.equal(isSpotlightMatch('flights', 'a00001'), false);
+
+    // Clear spotlight restores full emphasis
+    const cleared = await runner('clear_spotlight', {});
+    assert.equal(cleared.ok, true);
+    assert.equal(cleared.cleared, true);
+    assert.equal(cleared.previousLabel, 'United flights');
+    assert.equal(isSpotlightActive(), false);
+    assert.equal(getSpotlightState().matchCount, 0);
+
+    // analyst_query with spotlight: true populates spotlight AND adds live airline-prefix fallback
+    const aq = await runner('analyst_query', {
+      layers: ['flights'],
+      scope: { kind: 'anywhere' },
+      filters: [{ field: 'operator', op: 'contains', value: 'Delta' }],
+      spotlight: true,
+    });
+    assert.equal(aq.ok, true);
+    assert.equal(isSpotlightActive(), true);
+    assert.equal(aq.spotlight.active, true);
+    assert.equal(aq.spotlight.label, 'Delta flights');
+    assert.equal(isSpotlightMatch('flights', 'a00001'), true);
+    assert.equal(isSpotlightMatch('flights', 'a00002'), true);
+    assert.equal(
+      isSpotlightMatch('flights', 'a77777', {
+        callsign: 'DAL555',
+        airline: null,
+      }),
+      true,
+    );
+    assert.equal(isSpotlightMatch('flights', 'a00003'), false);
+
+    // analyst_query without spotlight does NOT alter spotlight after clear
+    clearSpotlight();
+    const aqNoSpot = await runner('analyst_query', {
+      layers: ['flights'],
+      scope: { kind: 'anywhere' },
+    });
+    assert.equal(aqNoSpot.ok, true);
+    assert.equal(isSpotlightActive(), false);
+  } finally {
+    clearSpotlight();
+  }
+});
+
+test('analyst Spotlight counts and highlights the same contacts within its radius', async (t) => {
+  t.after(clearSpotlight);
+  const rows = [
+    { id: 'near', icao24: 'a00001', lat: 10.01, lon: 20, altitudeM: 7000 },
+    { id: 'far', icao24: 'a00002', lat: 11, lon: 20, altitudeM: 7000 },
+    { id: 'low', icao24: 'a00003', lat: 10.01, lon: 20, altitudeM: 5000 },
+  ];
+  const { runner } = manifestRunner({
+    flights: {
+      getStats: () => ({ count: rows.length, lastUpdate: Date.now() }),
+      getAnalystRecords: () => rows,
+    },
+  });
+  const response = await runner('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'radius', km: 20, center: { lat: 10, lon: 20 } },
+    filters: [{ field: 'altitudeM', op: 'gt', value: 6000 }],
+    spotlight: true,
+  });
+  assert.equal(response.count, 1);
+  assert.equal(getSpotlightState().matchCount, 1);
+  assert.deepEqual(
+    rows
+      .filter((row) => isSpotlightMatch('flights', row.icao24, row))
+      .map((row) => row.id),
+    ['near'],
+  );
+});
+
+test('the Spotlight chip translates generated labels at render time and preserves explicit labels', async (t) => {
+  const { createSSRApp } = await import('vue');
+  const { createPinia } = await import('pinia');
+  const { renderToString } = await import('vue/server-renderer');
+  const { default: Omnibar } = await import('../ui/views/panels/Omnibar.vue');
+  const { getLocale, setLocale } = await import('../i18n/index.js');
+  const previous = getLocale();
+  t.after(async () => {
+    clearSpotlight();
+    await setLocale(previous);
+  });
+  const chip = async () =>
+    (await renderToString(createSSRApp(Omnibar).use(createPinia()))).match(
+      /class="omnibar-spotlight-pill__label"[^>]*>([^<]*)</,
+    )?.[1];
+  const { runner } = manifestRunner({
+    flights: {
+      getStats: () => ({ count: 1, lastUpdate: Date.now() }),
+      getAnalystRecords: () => [
+        { id: 'DAL101', lat: 10, lon: 20, callsign: 'DAL101' },
+      ],
+    },
+  });
+  await setLocale('en');
+  await runner('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'anywhere' },
+    spotlight: true,
+  });
+  assert.equal(await chip(), 'Flights spotlight');
+  await setLocale('es');
+  assert.equal(await chip(), 'Vuelos destacados');
+  await runner('spotlight_entities', { operator: 'Delta' });
+  assert.equal(await chip(), 'Vuelos de Delta');
+  await runner('spotlight_entities', {
+    operator: 'Delta',
+    label: 'Flights spotlight',
+  });
+  assert.equal(await chip(), 'Flights spotlight');
 });

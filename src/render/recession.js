@@ -12,6 +12,10 @@
  * An item's alpha is its own times `max(combinedAlphaFloor, focus × haze)`:
  * focus and haze multiply, and their product never falls under the floor.
  * Icons also draw at their scale times the scale factor; models only fade.
+ *
+ * Separately, icons can shrink with the eye's height: over `shrinkFromM` they
+ * draw at `(shrinkFromM / height)^shrinkPower` of their scale, never under
+ * `shrinkFloor`, eased every frame. By default nothing shrinks.
  */
 
 /** What a set that recedes takes for what its `recede` leaves out. */
@@ -23,6 +27,9 @@ export const RECEDE_DEFAULTS = Object.freeze({
   globeViewBlendStartM: 3_500_000,
   globeViewBlendEndM: 4_500_000,
   earthRadiusM: 6_378_137,
+  shrinkFromM: Infinity,
+  shrinkPower: 0,
+  shrinkFloor: 1,
 });
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -46,6 +53,9 @@ export function recedeParams(spec, base = RECEDE_DEFAULTS) {
     globeViewBlendStartM: base.globeViewBlendStartM,
     globeViewBlendEndM: base.globeViewBlendEndM,
     earthRadiusM: base.earthRadiusM,
+    shrinkFromM: base.shrinkFromM,
+    shrinkPower: base.shrinkPower,
+    shrinkFloor: base.shrinkFloor,
   };
   if (Number.isFinite(given.startLimbRatio))
     next.startLimbRatio = clamp(given.startLimbRatio, 0, 0.99);
@@ -66,7 +76,28 @@ export function recedeParams(spec, base = RECEDE_DEFAULTS) {
     next.globeViewBlendStartM = Math.max(1, next.globeViewBlendEndM - 1);
   if (Number.isFinite(given.earthRadiusM))
     next.earthRadiusM = Math.max(1, given.earthRadiusM);
+  if (Number.isFinite(given.shrinkFromM))
+    next.shrinkFromM = Math.max(1, given.shrinkFromM);
+  if (Number.isFinite(given.shrinkPower))
+    next.shrinkPower = clamp(given.shrinkPower, 0, 4);
+  if (Number.isFinite(given.shrinkFloor))
+    next.shrinkFloor = clamp(given.shrinkFloor, 0.05, 1);
   return next;
+}
+
+/**
+ * What icons shrink by with the eye this high: 1 up to `shrinkFromM`, then
+ * `(shrinkFromM / height)^shrinkPower`, never under `shrinkFloor`.
+ * @param {number} cameraHeightM
+ * @param {typeof RECEDE_DEFAULTS} params
+ * @returns {number}
+ */
+export function heightShrink(cameraHeightM, params) {
+  if (!(cameraHeightM > params.shrinkFromM)) return 1;
+  return Math.max(
+    params.shrinkFloor,
+    (params.shrinkFromM / cameraHeightM) ** params.shrinkPower,
+  );
 }
 
 /**
@@ -86,18 +117,19 @@ export function limbDistanceM(
 
 /**
  * What one frame's items recede by, from the eye's height: whether they
- * recede at all (`active`), the limb's distance, and the strength the blend
- * band leaves (1 under it, 0 over it).
+ * recede at all (`active`), the limb's distance, the strength the blend
+ * band leaves (1 under it, 0 over it), and the height shrink (`shrink`).
  * @param {number} cameraHeightM
  * @param {typeof RECEDE_DEFAULTS} params
- * @param {{active: boolean, limbM: number, strength: number}} [result]
- * @returns {{active: boolean, limbM: number, strength: number}}
+ * @param {{active: boolean, limbM: number, strength: number, shrink?: number}} [result]
+ * @returns {{active: boolean, limbM: number, strength: number, shrink: number}}
  */
 export function recedeFrame(
   cameraHeightM,
   params,
-  result = { active: false, limbM: 1, strength: 0 },
+  result = { active: false, limbM: 1, strength: 0, shrink: 1 },
 ) {
+  result.shrink = heightShrink(cameraHeightM, params);
   const limbM = limbDistanceM(cameraHeightM, params.earthRadiusM);
   const active =
     Number.isFinite(cameraHeightM) &&
@@ -122,10 +154,11 @@ export function recedeFrame(
 }
 
 /**
- * The scale and haze an item this far from the eye recedes by in `frame`,
- * and its distance as a share of the limb's (null while nothing recedes).
+ * The scale (height shrink included) and haze an item this far from the eye
+ * recedes by in `frame`, and its distance as a share of the limb's (null
+ * while nothing recedes toward it).
  * @param {number} distanceM
- * @param {{active: boolean, limbM: number, strength: number}} frame
+ * @param {{active: boolean, limbM: number, strength: number, shrink?: number}} frame
  * @param {typeof RECEDE_DEFAULTS} params
  * @param {{scale: number, alpha: number, limbRatio: number|null}} [result]
  * @returns {{scale: number, alpha: number, limbRatio: number|null}}
@@ -136,8 +169,9 @@ export function recedeFactors(
   params,
   result = { scale: 1, alpha: 1, limbRatio: null },
 ) {
+  const shrink = frame.shrink ?? 1;
   if (!frame.active || !Number.isFinite(distanceM) || distanceM < 0) {
-    result.scale = 1;
+    result.scale = shrink;
     result.alpha = 1;
     result.limbRatio = null;
     return result;
@@ -145,7 +179,7 @@ export function recedeFactors(
   const limbRatio = distanceM / frame.limbM;
   result.limbRatio = limbRatio;
   if (limbRatio <= params.startLimbRatio) {
-    result.scale = 1;
+    result.scale = shrink;
     result.alpha = 1;
     return result;
   }
@@ -156,7 +190,7 @@ export function recedeFactors(
   );
   // Smoothstep: no slope at either end of the band.
   const ease = t * t * (3 - 2 * t) * frame.strength;
-  result.scale = 1 + (params.scaleFloor - 1) * ease;
+  result.scale = (1 + (params.scaleFloor - 1) * ease) * shrink;
   result.alpha = 1 + (params.alphaFloor - 1) * ease;
   return result;
 }

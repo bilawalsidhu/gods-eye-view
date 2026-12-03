@@ -14,6 +14,7 @@ import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSelect from '../../kit/UiSelect.js';
 import { StyleParameterRows } from '../../styleParameters.js';
+import { canonicalizeDensity } from '../../../data/detectionPolicy.js';
 import VisualPresets from './VisualPresets.vue';
 
 // The Display panel. VisualSettings presents the HUD, Sonar, Scope,
@@ -41,7 +42,15 @@ const sonar = computed(() => view.value?.sonar ?? null);
 const sonarOn = computed(() => sonar.value?.enabled ?? false);
 const detection = computed(() => view.value?.detection ?? null);
 const detectButton = computed(() => detection.value?.button ?? null);
-const allocation = computed(() => detection.value?.allocation ?? 'ELASTIC');
+const allocation = computed(() => detection.value?.allocation ?? 'WEIGHTED');
+const densityStopText = (value) => {
+  const stop = canonicalizeDensity(value);
+  if (stop === 0) return t('Min');
+  if (stop === 25) return t('Sparse');
+  if (stop === 50) return t('Balanced');
+  if (stop === 75) return t('Dense');
+  return t('Max');
+};
 const scopeOn = computed(() => view.value?.scope.enabled ?? true);
 const scopeFeather = computed(() => view.value?.scope.featherPct ?? 100);
 const scopeOpacity = computed(() => view.value?.scope.opacityPct ?? 100);
@@ -65,8 +74,24 @@ const modelsOptions = computed(() => [
   { value: 'all', label: t('All'), attrs: { id: 'models3d-mode-all', 'data-mode': 'all' } },
 ]);
 const allocationOptions = computed(() => [
-  { value: 'ELASTIC', label: t('Elastic'), attrs: { id: 'detection-allocation-elastic', 'data-allocation': 'ELASTIC' } },
-  { value: 'WEIGHTED', label: t('Weighted'), attrs: { id: 'detection-allocation-weighted', 'data-allocation': 'WEIGHTED' } },
+  {
+    value: 'ELASTIC',
+    label: t('Elastic'),
+    attrs: {
+      id: 'detection-allocation-elastic',
+      'data-allocation': 'ELASTIC',
+      title: t('Every layer gets an equal share of boxes and labels'),
+    },
+  },
+  {
+    value: 'WEIGHTED',
+    label: t('Weighted'),
+    attrs: {
+      id: 'detection-allocation-weighted',
+      'data-allocation': 'WEIGHTED',
+      title: t('Layers that matter most at this altitude get more'),
+    },
+  },
 ]);
 </script>
 
@@ -145,12 +170,12 @@ const allocationOptions = computed(() => [
     </UiButton>
     <div class="pp-slider-row detection-slider-row" :class="{ visible: detection?.rowsVisible }" id="detection-slider-row">
       <label class="pp-slider-mini-label" for="detection-density-slider">{{ t('Density') }}</label>
-      <UiSlider class="pp-slider" id="detection-density-slider" @update:model-value="act('setDensity', $event)" min="0" max="100" step="25" :model-value="detection?.densityPct ?? 50" :aria-label="t('Detection label density')" />
+      <UiSlider class="pp-slider" id="detection-density-slider" @update:model-value="act('setDensity', $event)" min="0" max="100" step="25" :model-value="detection?.densityPct ?? 50" :aria-label="t('Detection density')" :aria-valuetext="densityStopText(detection?.densityPct ?? 50)" :title="t('How many contacts get a box, and how many of those get a label')" />
       <span class="pp-slider-value" id="detection-density-value">{{ pct(detection?.densityPct ?? 50) }}</span>
     </div>
     <div class="pp-slider-row detection-allocation-row" :class="{ visible: detection?.rowsVisible }" id="detection-allocation-row">
       <span class="pp-slider-mini-label">{{ t('Allocation') }}</span>
-      <UiSegmented class="pp-mode-seg detection-allocation-seg" item-class="pp-mode-btn" keyboard="none" :label="t('Detection label allocation')" :options="allocationOptions" :model-value="allocation" @update:model-value="act('setAllocation', $event)" />
+      <UiSegmented class="pp-mode-seg detection-allocation-seg" item-class="pp-mode-btn" keyboard="none" :label="t('Detection allocation')" :options="allocationOptions" :model-value="allocation" @update:model-value="act('setAllocation', $event)" />
     </div>
     <div class="pp-slider-row detection-fade-row" :class="{ visible: detection?.rowsVisible }" id="detection-fade-row">
       <label class="pp-slider-mini-label" for="detection-fade-slider">{{ t('Fade') }}</label>

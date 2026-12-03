@@ -335,6 +335,16 @@ export function layoutRightPanelRail({
     onRetry();
     return;
   }
+  const contextIndex = expandedPanels.findIndex(
+    ({ id }) => id === 'global-context-panel',
+  );
+  if (contextIndex >= 0) {
+    const used = expandedHeights.reduce((total, height) => total + height, 0);
+    expandedHeights[contextIndex] += Math.max(
+      0,
+      expandedAvailableHeight - used,
+    );
+  }
   // Write-if-changed. This pass runs on the 500 ms stats cadence. Rewriting
   // an unchanged allocation wakes the world-overlay occluder observer and
   // defeats parked-idle render savings. Measurement leaves these values intact.

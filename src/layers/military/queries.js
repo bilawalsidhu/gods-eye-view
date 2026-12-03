@@ -1,3 +1,9 @@
+import { findCamera, rendererOf } from '../../render/rendererOf.js';
+import {
+  cssMetersPerPixel,
+  iconDrawnPx,
+  iconNearFarScale,
+} from '../../data/iconTrueSize.js';
 import { displayedKinematics } from '../../data/motionModel.js';
 import { t } from '../../i18n/index.js';
 import { toLonLatH } from '../../geo/ellipsoid.js';
@@ -422,95 +428,173 @@ export function createQueries({
      * @param {number} [options.seed] - Seed offset for stride sampling (for frame variation)
      * @returns {Array<{position: {x: number, y: number, z: number}, id: string, type: string, skipLabel: boolean}>}
      */
+    _buildDetectableMilitary(
+      icao24,
+      icons,
+      occluder,
+      t,
+      camPos,
+      camPose,
+      vpHeight,
+      viewHolder,
+    ) {
+      if (
+        flightState._cockpitContactMode &&
+        icao24.toLowerCase() === flightState._cockpitSubjectId
+      )
+        return null;
+      const isTracked = icao24 === flightState._trackedIcao;
+      const record = flightState._models.get(icao24);
+      const modelOwnsVisual = parts.rendering._modelOwnsVisual(icao24);
+      if (!isTracked && !icons.shown(icao24) && !modelOwnsVisual) return null;
+      const info = flightState.records.data.get(icao24);
+      const callsign = info?.callsign?.trim();
+      const registration = info?.registration?.trim();
+      let object = flightState._detectionObjects.get(icao24);
+      if (!object) {
+        object = {
+          sourceId: icao24,
+          type: 'AIR',
+          tier: 'military',
+          _weldPos: vec(),
+          _iconPos: vec(),
+        };
+        flightState._detectionObjects.set(icao24, object);
+      }
+      const spec = modelOwnsVisual ? parts.rendering._modelSpec(info) : null;
+      const pos = isTracked
+        ? parts.motion._trackedVisualCached() ||
+          icons.position(icao24, t, object._iconPos)
+        : modelOwnsVisual
+          ? modelVisualAnchor(
+              record.matrix,
+              spec.visualCenterNative,
+              parts.rendering._modelDrawnScale(
+                record,
+                spec,
+                (viewHolder.view ??= parts.rendering._drawnScaleView()),
+              ),
+              object._weldPos || (object._weldPos = vec()),
+            )
+          : icons.position(icao24, t, object._iconPos);
+      if (
+        !pos ||
+        (!isTracked &&
+          !modelOwnsVisual &&
+          !parts.icons._aboveHorizon(pos, occluder))
+      )
+        return null;
+      object.position = pos;
+      object.skipLabel = isTracked;
+      object.headingDeg = Number.isFinite(info?.track)
+        ? info.track
+        : Number.NaN;
+      const item = icons.item?.(icao24);
+      if (item && camPos) {
+        const dx = camPos.x - pos.x;
+        const dy = camPos.y - pos.y;
+        const dz = camPos.z - pos.z;
+        const camDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        const distScale = iconNearFarScale(item.scaleByDistance, camDist);
+        const symPx = (item.size?.[0] ?? 20) * (item.scale ?? 1) * distScale;
+        let drawnPx = symPx;
+        if (item.trueSizeM > 0 && camPose && vpHeight > 0) {
+          const mpp = cssMetersPerPixel(camPose, pos, vpHeight);
+          if (mpp > 0) drawnPx = iconDrawnPx(symPx, item.trueSizeM, mpp);
+        }
+        const half = Math.max(6, Math.min(44, Math.ceil(drawnPx * 0.46) + 2));
+        object.bracketHalfWidth = half;
+        object.bracketHalfHeight = half;
+      } else {
+        object.bracketHalfWidth = 0;
+        object.bracketHalfHeight = 0;
+      }
+      const id = callsign || registration || icao24;
+      if (object.id !== id) object.id = id;
+      const klass = tr3bTypeLabel(icao24, info?.type || 'MIL');
+      if (object.klass !== klass) object.klass = klass;
+      const altitudeFt = info?.onGround ? 0 : (info?.altitudeFt ?? 0);
+      if (object._altitudeFt !== altitudeFt) {
+        object._altitudeFt = altitudeFt;
+        object.metric = formatFlightLevel(altitudeFt * FOOT_M);
+      }
+      const squawk = info?.squawk;
+      const isEmergency =
+        info?.emergency?.severity === 'emergency' ||
+        info?.emergency === true ||
+        squawk === '7500' ||
+        squawk === '7600' ||
+        squawk === '7700';
+      object.tier = isEmergency ? 'emergency' : 'military';
+      object.salience = isEmergency ? 3 : 0;
+      return object;
+    },
+
+    getDetectableObjectById(icao24) {
+      const icons = flightState._icons;
+      if (!icons || !icons.show || !icao24) return null;
+      const viewer = flightState._viewer;
+      const cam = viewer ? findCamera(viewer) : null;
+      const camPose = cam?.pose?.() ?? null;
+      const camPos = camPose?.position ?? cam?.position ?? null;
+      const vpHeight = viewer
+        ? Number(rendererOf(viewer)?.canvas?.clientHeight) || 0
+        : 0;
+      const holder = (flightState._viewScratch ??= { view: null });
+      holder.view = null;
+      return this._buildDetectableMilitary(
+        icao24,
+        icons,
+        parts.icons._occluder(),
+        parts.icons._displayMs(),
+        camPos,
+        camPose,
+        vpHeight,
+        holder,
+      );
+    },
+
+    getTrackedDetectableObject() {
+      const tracked = flightState._trackedIcao;
+      return tracked ? this.getDetectableObjectById(tracked) : null;
+    },
+
     getDetectableObjects(options = {}) {
       const icons = flightState._icons;
-      if (!icons || !icons.show) return [];
+      const result = (flightState._detectionResult ??= []);
+      result.length = 0;
+      if (!icons || !icons.show) return result;
       const maxCount = Number.isFinite(options.maxCount)
         ? Math.max(1, Math.floor(options.maxCount))
         : icons.count;
       const seed = Number.isFinite(options.seed) ? Math.floor(options.seed) : 0;
-      // Deterministic stride: evenly space selections across the icon rows
       const stride = Math.max(1, Math.ceil(icons.count / maxCount));
       const start = seed % stride;
       const occluder = parts.icons._occluder();
       const t = parts.icons._displayMs();
+      const viewer = flightState._viewer;
+      const cam = viewer ? findCamera(viewer) : null;
+      const camPose = cam?.pose?.() ?? null;
+      const camPos = camPose?.position ?? cam?.position ?? null;
+      const vpHeight = viewer
+        ? Number(rendererOf(viewer)?.canvas?.clientHeight) || 0
+        : 0;
 
-      const result = [];
-      const ids = icons.ids();
-      /** One camera and viewport for every model's drawn scale. */
-      let view = null;
+      const ids = icons.idList ? icons.idList() : icons.ids();
+      const holder = (flightState._viewScratch ??= { view: null });
+      holder.view = null;
       for (let i = start; i < ids.length; i += stride) {
-        const icao24 = ids[i];
-        if (
-          flightState._cockpitContactMode &&
-          icao24.toLowerCase() === flightState._cockpitSubjectId
-        )
-          continue;
-        const isTracked = icao24 === flightState._trackedIcao;
-        // Keep planes rendered as a 3D model (icon hidden) so the detection box
-        // doesn't vanish on the 2D→3D handoff.
-        const record = flightState._models.get(icao24);
-        const modelOwnsVisual = parts.rendering._modelOwnsVisual(icao24);
-        if (!isTracked && !icons.shown(icao24) && !modelOwnsVisual) continue;
-        const info = flightState.records.data.get(icao24);
-        const callsign = info?.callsign?.trim();
-        const registration = info?.registration?.trim();
-        let object = flightState._detectionObjects.get(icao24);
-        if (!object) {
-          object = {
-            sourceId: icao24,
-            type: 'AIR',
-            tier: 'military',
-            _weldPos: vec(),
-            _iconPos: vec(),
-          };
-          flightState._detectionObjects.set(icao24, object);
-        }
-        // WELD (mirror of flights.js): anchor to whatever owns the visual. Model-owned
-        // contacts read the translation the fleet tick already wrote into their
-        // modelMatrix; icon-owned contacts keep the drawn icon position, where icon and
-        // bracket are co-located anyway.
-        const spec = modelOwnsVisual ? parts.rendering._modelSpec(info) : null;
-        const pos = isTracked
-          ? parts.motion._trackedVisualCached() ||
-            icons.position(icao24, t, object._iconPos)
-          : modelOwnsVisual
-            ? modelVisualAnchor(
-                record.matrix,
-                spec.visualCenterNative,
-                parts.rendering._modelDrawnScale(
-                  record,
-                  spec,
-                  (view ??= parts.rendering._drawnScaleView()),
-                ),
-                object._weldPos || (object._weldPos = vec()),
-              )
-            : icons.position(icao24, t, object._iconPos);
-        // An icon past the horizon is not drawn, so it is not detectable.
-        if (
-          !pos ||
-          (!isTracked &&
-            !modelOwnsVisual &&
-            !parts.icons._aboveHorizon(pos, occluder))
-        )
-          continue;
-        object.position = pos;
-        object.skipLabel = isTracked;
-        const id = callsign || registration || icao24;
-        if (object.id !== id) object.id = id;
-        // Card surface: detectionDraw composes its secondary line from
-        // `[src.klass, src.metric]`, so a converted contact's card must name the
-        // TR-3B, not the airframe underneath it.
-        const klass = tr3bTypeLabel(icao24, info?.type || 'MIL');
-        if (object.klass !== klass) object.klass = klass;
-        // A grounded contact shows no flight level, like the civil layer; its
-        // sticky altitudeFt may still be the approach height.
-        const altitudeFt = info?.onGround ? 0 : (info?.altitudeFt ?? 0);
-        if (object._altitudeFt !== altitudeFt) {
-          object._altitudeFt = altitudeFt;
-          // military metadata stores altitudeFt (feet); the helper takes metres
-          object.metric = formatFlightLevel(altitudeFt * FOOT_M);
-        }
+        const object = this._buildDetectableMilitary(
+          ids[i],
+          icons,
+          occluder,
+          t,
+          camPos,
+          camPose,
+          vpHeight,
+          holder,
+        );
+        if (!object) continue;
         result.push(object);
         if (result.length >= maxCount) break;
       }

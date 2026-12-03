@@ -149,6 +149,7 @@ export function createPanoramaxProvider({
         sequence: {
           selectedId: null,
           images: [],
+          ground: null,
           set: null,
           loading: false,
           error: null,

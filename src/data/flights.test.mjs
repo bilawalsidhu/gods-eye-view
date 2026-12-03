@@ -110,6 +110,7 @@ test('flights analyst record: full record maps every contract field', () => {
     lat: 30.1945,
     lon: -97.6699,
     altitudeM: 1234.5,
+    measuredHeightM: null,
     speedMps: 210.2,
     heading: 187.4,
     verticalRateMps: -4.5,
