@@ -457,6 +457,13 @@ export function createAircraftModels({
     return fromDegrees(at.lon, at.lat, h + _modelSpec(meta).bellyM);
   }
 
+  /** How far over the ground a contact's model stands, metres; undefined for
+   *  a contact not held. */
+  function _standsAtM(icao24) {
+    const meta = state.records.data.get(icao24);
+    return meta ? _modelSpec(meta).bellyM : undefined;
+  }
+
   /** How a contact's model draws now: the IR boost's flat white, or its tint. */
   function _shadingOf() {
     return state._irBoost ? 'unlit' : 'pbr';
@@ -1483,6 +1490,8 @@ export function createAircraftModels({
     if (nowMs - state._lastFleetTickMs < policy.FLEET_DR_INTERVAL_MS) return;
     state._lastFleetTickMs = nowMs;
     const pose = _pose();
+    // Following the clock, the records are for the time shown.
+    parts.timelineRecords?.pass(nowMs);
     // Every contact in this pass shares the same delayed display instant.
     const t = parts.icons._displayMs();
 
@@ -1500,7 +1509,7 @@ export function createAircraftModels({
       t,
       state._scratchFleetRenderTime,
     );
-    afterReplan(renderTime, t, nowMs, pose?.position ?? null);
+    afterReplan(renderTime, t, nowMs, pose?.position ?? null, pose);
     const focusTarget = getFocusTarget();
     parts.icons._focusIcons(t, nowMs, focusTarget);
     // Airborne helicopters in view step their rotor frame (none: no work).
@@ -1781,6 +1790,7 @@ export function createAircraftModels({
   }
   return {
     _createModelSets,
+    _standsAtM,
     _disposeModelSets,
     _setModelsShown,
     _modelSetIds,

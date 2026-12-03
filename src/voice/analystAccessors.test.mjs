@@ -60,7 +60,7 @@ test('bikeshare stations join coordinates from station information', () => {
     'a station without coordinates is not countable',
   );
   assert.deepEqual(rows[0], {
-    id: 'Congress',
+    id: 'austin:1',
     name: 'Congress',
     city: 'austin',
     lat: 30.27,

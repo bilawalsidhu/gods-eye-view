@@ -29,6 +29,7 @@ export inventory. Use declared exports rather than reaching into internal files.
 | `src/app/`             | Construct supplied components, share scene/request services, cancel startup and dispose the application |
 | `src/standalone/`      | Select the default catalog, local sources and setup controls                                            |
 | `src/ui/`              | Navigation generations, restoration, visual state, panel snapshots and their subscriptions              |
+| `src/smartLayers/`     | Pure zoom/time/coverage layer policy, preference storage and DOM-free Smart Layers state machine        |
 | `src/data/`            | Lifecycle, context and feed state; legacy default-layer facades                                         |
 | `src/layers/<family>/` | Source acquisition, records and Cesium resources with explicit controller/renderer owners               |
 | `src/sources/`         | Portable protocols and source contracts; request state belongs to each factory instance                 |
@@ -160,6 +161,12 @@ steps (`normalizeOsrmSteps`) Core's `/api/route` serves with `steps=1`. These fu
 credentials, requests, caches, environment loading, or rendering. Callers retain
 input validation and upstream-response acceptance. The boundary check builds
 this entry independently and rejects Node imports.
+
+`gods-eye-view/sources/nominatim-outlines` exports
+`createNominatimOutlineClient`, the client named-place outlines ask
+(`/api/geocode/outline`, with its `/api/geocode/status` probe). Its `fetchImpl`
+carries both requests, so an application whose routes need its own signed
+requests builds one with that fetch and passes it as `requests.outlines`.
 
 The browser's direct geocoding, annotation rendering and full Overpass query
 service remain in their existing modules.
@@ -576,6 +583,20 @@ engine as the controller's and `createDefaultMapSources`' `engine` option.
 Without one, constructing a controller throws, naming that export.
 
 A registry supplies `sources`, `defaultId`, `unknownId` and optional `recoveryId`.
+The registry can set `cardImagery` for hazard close-ups and satellite ground
+views. `tiles`, a template holding `{z}`, `{x}` and `{y}`, and a non-empty
+`credit` are required: without them the application fails to start. The optional
+`labels` template adds place names to the ground view. While they are drawn,
+the ground view shows `labelsCredit` (expanded, `labelsCreditFull`) in place
+of `credit`, so it names the providers of both the imagery and the names.
+`creditFull` and `labelsCredit` default to `credit`. For the expanded label
+credit, `labelsCreditFull` falls back to `labelsCredit`, then `creditFull`,
+then `credit`. Each credit is shown as plain text, not as credit markup.
+The cards load these tiles with `crossorigin="anonymous"`, so the `tiles` and
+`labels` servers must allow cross-origin reads (`Access-Control-Allow-Origin`).
+With `cardImagery: null`, hazard cards use the vector card map
+and the ground view shows only its label. Omitting `cardImagery` selects
+Esri World Imagery with Esri's place names on the ground view.
 Each source has a user-facing `descriptor`, availability/reason, and either an
 `imagery({ signal })` factory or a supplied `tileset`/`createTileset({ signal })`.
 Imagery sources can share a terrain definition with a stable `id` and
@@ -775,6 +796,10 @@ server adapters without importing search composition.
 `./sources/overpass` exports the quoted-string/comment lexer. The lexer alone is
 not a query validator: spatial bounds, timeouts and other policy remain in the
 server sanitizer. Existing server imports keep their compatibility exports.
+
+`./sources/osm-features` exports the browser client for `/api/osm/features`;
+`./sources/osm-feature-query` exports that route's query compiler, limits and
+answer summary, with no Node dependency, for a server that has its own route.
 
 Runtime formatting discovers tracked and new non-ignored `.js`, `.mjs` and `.cjs`
 files under the configured owned roots. Tests retain explicit adoption. Git and

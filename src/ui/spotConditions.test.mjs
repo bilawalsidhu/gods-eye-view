@@ -5,6 +5,7 @@ import {
   useHazardSources,
   weatherLook,
 } from './spotConditions.js';
+import { formatUtcDayMonth, t as tr } from '../i18n/index.js';
 
 test('an omitted weather code stays unknown while WMO zero means clear', () => {
   assert.equal(weatherLook(null).label, 'Conditions unknown');
@@ -150,4 +151,91 @@ test('stopping the newer of two sets of hazard sources reads the older again, no
   stopFirst();
   assert.deepEqual(await places(), ['second']);
   assert.deepEqual(asked, [], 'no default feed is fetched');
+});
+
+// Sources that each hold one snapshot, the others empty.
+function onlySources(t, given) {
+  const empty = (snapshot) => ({ getSnapshot: async () => snapshot });
+  const stop = useHazardSources({
+    earthquakes: empty([]),
+    cyclones: empty({ storms: [] }),
+    perimeters: empty({ fires: [], pieces: [] }),
+    fires: empty({ fires: [] }),
+    ...given,
+  });
+  t.after(stop);
+  return stop;
+}
+
+test('hazard sources are read with a signal, as their layers read them', async (t) => {
+  const signals = [];
+  onlySources(t, {
+    cyclones: {
+      // Written to the layer contract: no default for the options.
+      async getSnapshot({ signal }) {
+        signals.push(signal);
+        return { storms: [] };
+      },
+    },
+  });
+  const { failed } = await hazardReadNear(35, -108, 50, { force: true });
+  assert.deepEqual(failed, []);
+  assert.ok(signals[0] instanceof AbortSignal);
+});
+
+test('an archived FIRMS snapshot names its 24 h window; a live one reads last day', async (t) => {
+  const at = Date.UTC(2026, 9, 21, 15, 0);
+  const hotspots = async (snapshotAt) => {
+    const stop = onlySources(t, {
+      fires: {
+        getSnapshot: async () => ({
+          at: snapshotAt,
+          fires: [{ lat: 35, lon: -108 }],
+        }),
+      },
+    });
+    const { rows } = await hazardReadNear(35, -108, 50, {
+      fires: true,
+      force: true,
+    });
+    stop();
+    return rows.find(({ kind }) => kind === 'hotspots').detail;
+  };
+  assert.equal(
+    await hotspots(at),
+    tr('24 h to {day} {time} UTC', {
+      day: formatUtcDayMonth(at),
+      time: '15:00',
+    }),
+  );
+  assert.equal(await hotspots(null), tr('last day'));
+});
+
+test('an archived perimeter shows only the times known at its snapshot', async (t) => {
+  const at = Date.UTC(2026, 6, 3, 12);
+  const fire = (id, updatedTime, discoveredTime = at - 86_400_000) => ({
+    id,
+    name: 'Fixture Fire',
+    anchor: { lat: 35, lon: -108 },
+    discoveredTime,
+    updatedTime,
+  });
+  onlySources(t, {
+    perimeters: {
+      getSnapshot: async () => ({
+        at,
+        fires: [
+          fire('known', at - 3_600_000),
+          fire('updated-later', at + 7_200_000),
+          fire('found-later', at + 7_200_000, at + 3_600_000),
+        ],
+        pieces: [],
+      }),
+    },
+  });
+  const { rows } = await hazardReadNear(35, -108, 50, { force: true });
+  assert.deepEqual(
+    rows.filter(({ kind }) => kind === 'wildfire').map(({ time }) => time),
+    [at - 3_600_000, at - 86_400_000, null],
+  );
 });

@@ -206,9 +206,13 @@ export const nightVisionShader = {
       // Edge glow / corona on bright objects
       float corona = bloomAccum * bloom * 1.5;
 
-      // ── P43 phosphor green (530nm) ──────────────────────
+      // ── P43 phosphor green (530nm) with soft highlight shoulder ──
+      // Soft shoulder compression prevents sunlit terrain and bright urban roofs
+      // from clipping into solid neon green, preserving midtone map texture.
       vec3 phosphor = vec3(0.16, 1.0, 0.22);
-      vec3 nvgColor = phosphor * (amplified + corona);
+      float tubeSignal = amplified + corona;
+      float compressed = tubeSignal / (1.0 + 0.42 * tubeSignal);
+      vec3 nvgColor = phosphor * compressed;
 
       // ── Scintillation (image intensifier sparkle noise) ──
       // Base tube grain (slow, coherent)

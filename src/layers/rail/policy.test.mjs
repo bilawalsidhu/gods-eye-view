@@ -12,6 +12,7 @@ import {
   RAIL_LIVE_POSITION_SOURCES,
   buildRailSelectionCopy,
   createRailSelectedOverlayEntry,
+  formatRailRouteLabel,
   isLiveRailPositionSource,
   normalizeRailCategories,
   playbackModeFor,
@@ -65,6 +66,16 @@ const unstampedMetro = Object.freeze({
   mode: 'metro',
   lat: 42.36,
   lon: -71.06,
+});
+
+test('formatRailRouteLabel decodes Digitraffic Finland GTFS route keys while leaving other feeds untouched', () => {
+  assert.equal(formatRailRouteLabel('LPV_HKI_A_HL_10'), 'A');
+  assert.equal(formatRailRouteLabel('KE_HKI_K_HL_10'), 'K');
+  assert.equal(formatRailRouteLabel('OL_HKI_30_S_10'), 'S 30');
+  assert.equal(formatRailRouteLabel('TPE_HKI_948_IC_10'), 'IC 948');
+  assert.equal(formatRailRouteLabel('ICE 702'), 'ICE 702');
+  assert.equal(formatRailRouteLabel('CR-Lowell'), 'CR-Lowell');
+  assert.equal(formatRailRouteLabel('NE_CORRIDOR'), 'NE_CORRIDOR');
 });
 
 test('every category is on by default', () => {

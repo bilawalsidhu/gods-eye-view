@@ -27,8 +27,23 @@ function enrichFailureIsFinal(error) {
 }
 
 /**
+ * How long a temporarily failed lookup stays unasked. A rate-limit refusal
+ * says itself when to ask again (`retryAfterMs`), so that wins; any other
+ * temporary failure waits ENRICH_RETRY_COOLDOWN_MS.
+ * @param {*} error The rejection, as `LiveSourceError` carries it.
+ * @returns {number} Milliseconds.
+ */
+function enrichCooldownMs(error) {
+  const hinted = Number(error?.retryAfterMs);
+  return error?.code === 'limited' && Number.isFinite(hinted) && hinted > 0
+    ? hinted
+    : ENRICH_RETRY_COOLDOWN_MS;
+}
+
+/**
  * Each key is asked once per session; a temporary failure may be retried
- * after ENRICH_RETRY_COOLDOWN_MS. Answers (found or not) and permanent
+ * after ENRICH_RETRY_COOLDOWN_MS, or after a rate-limit refusal's own
+ * `retryAfterMs` (see enrichCooldownMs). Answers (found or not) and permanent
  * refusals are final. Fan-out is bounded by ENRICH_MAX_INFLIGHT and
  * ENRICH_DISPATCH_GAP_MS (policy.js); priority jobs go to the front.
  */
@@ -92,7 +107,7 @@ export function createEnrichmentQueue({
           (error) => {
             if (jobSignal.aborted || enrichFailureIsFinal(error)) return;
             seen.delete(job.key);
-            retryAfter.set(job.key, now() + ENRICH_RETRY_COOLDOWN_MS);
+            retryAfter.set(job.key, now() + enrichCooldownMs(error));
           },
         )
         .catch(() => {

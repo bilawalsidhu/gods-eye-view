@@ -31,7 +31,11 @@ test('each surface offers the tools the table does not turn off', () => {
   const voice = names(toolsForSurface(coreTools, 'voice'));
   assert.ok(voice.includes('get_weather'));
   assert.ok(voice.includes('military_awareness'));
-  assert.ok(!voice.includes('aircraft_in_area'));
+  // The flights and vessels layers load around the view; these read the
+  // feeds anywhere else.
+  assert.ok(voice.includes('aircraft_in_area'));
+  assert.ok(voice.includes('vessels_in_area'));
+  assert.ok(!voice.includes('find_aircraft'));
 });
 
 test('overrides turn a tool on or off for one surface', () => {

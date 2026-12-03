@@ -789,6 +789,10 @@ test('unknown fields, operators, scopes and wrong-typed values are refused with 
   assert.equal(field.ok, false);
   assert.equal(field.code, 'UNKNOWN_FIELD');
   assert.ok(field.allowed.includes('altitudeM'));
+  assert.match(field.error, /flights holds each record as it is now, with no history: earlier events \(a landing yesterday\) are not in it\./);
+  const quake = await engine.query({ layers: ['earthquakes'], filters: [{ field: 'landed', op: 'eq', value: true }] });
+  assert.equal(quake.code, 'UNKNOWN_FIELD');
+  assert.doesNotMatch(quake.error, /no history/);
   const op = await engine.query({ layers: ['flights'], filters: [{ field: 'altitudeM', op: 'wat', value: 5 }] });
   assert.equal(op.code, 'BAD_OPERATOR');
   assert.deepEqual(op.allowed, ['gt', 'gte', 'lt', 'lte', 'eq', 'neq']);
@@ -1386,4 +1390,24 @@ test('a slow scan yields on a time budget, not only every 20,000 rows', async ()
   clearInterval(timer);
   assert.equal(result.count, 4_000);
   assert.ok(ticks >= 5, `the scan yielded ${ticks} times in ~200 ms of work`);
+});
+
+test('analyst: a follow-up after a radius around a place measures from that place', async () => {
+  // The camera is parked far from the given place (Oregon vs Austin).
+  const eng = makeContactsEngine(null);
+  const center = { lat: 30.2, lon: -97.7 };
+  const first = await eng.query({
+    layers: ['flights'],
+    scope: { kind: 'radius', km: 250, center },
+    sortBy: 'distance',
+  });
+  assert.equal(first.ok, true);
+  assert.equal(first.items[0].id, 'SWA1');
+  assert.equal(first.items[0].distanceKm, 0);
+  const next = await eng.query({ followUp: true, sortBy: 'distance' });
+  assert.equal(next.ok, true);
+  assert.deepEqual(
+    next.items.map((item) => [item.id, item.distanceKm]),
+    first.items.map((item) => [item.id, item.distanceKm]),
+  );
 });

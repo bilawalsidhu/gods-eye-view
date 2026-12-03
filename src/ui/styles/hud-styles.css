@@ -56,22 +56,14 @@
   right: -12px;
 }
 
-/* Give the outer corner L-marks breathing room below the title subtitle and
-   above the bottom-right corner row in desktop Omnibar mode. */
+/* Give the top corner L-marks breathing room below the title subtitle
+   in desktop Omnibar mode. */
 body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
     .ui-clean-view
   ):not(.recording-mode):where(.has-omnibar.dock-has-voice *)
   #intel-hud[data-hud-style][data-variant='tactical']
   :is(.hud-top-left, .hud-top-right) {
   top: clamp(110px, 12vh, 124px);
-}
-
-body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
-    .ui-clean-view
-  ):not(.recording-mode):where(.has-omnibar.dock-has-voice *)
-  #intel-hud[data-hud-style][data-variant='tactical']
-  .hud-bottom-right {
-  bottom: max(4rem, var(--omnibar-credits-clear, 4rem));
 }
 
 /* Status tally row: crisp 7px dot + localized LIVE/REPLAY/REC label + timestamp. */

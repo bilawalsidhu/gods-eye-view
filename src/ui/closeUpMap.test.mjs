@@ -13,6 +13,7 @@ import {
   cityCaption,
   closeUpPlace,
   closeUpZoom,
+  setCardImagery,
   tileBlock,
 } from './mapTiles.js';
 import {
@@ -22,7 +23,6 @@ import {
   OPENFREEMAP_CARD_CREDIT,
   OPENFREEMAP_CARD_CREDIT_FULL,
 } from '../maps/attribution.js';
-import { vesselSprite } from '../data/vesselSprites.js';
 import { bindLocale, getLocale, setLocale } from '../i18n/index.js';
 import { loadCities } from '../data/wikidataCities.js';
 import {
@@ -43,14 +43,11 @@ test('the zoom table: each kind looks as close as suits it, anything else the de
     assert.ok(zoom >= low && zoom <= high, `${kind}: z${zoom}`);
   };
   within('airport', 11, 12);
-  for (const kind of [
-    'fire',
-    'fire perimeter',
-    'vessel',
-    'earthquake',
-    'installation',
-  ])
+  for (const kind of ['fire', 'fire perimeter', 'earthquake', 'installation'])
     within(kind, 11, 12);
+  // Moving craft show the country round them.
+  within('aircraft', 4, 6);
+  within('vessel', 4, 6);
   within('place', 13, 14);
   within('camera', 15, 16);
   within('plate reader', 15, 16);
@@ -201,7 +198,6 @@ test('the map is drawn from vector tiles at the zoom for its kind, crediting its
   const $$ = mount(t, {
     lat: 37.6213,
     lon: -122.379,
-    icon: 'flight',
     card: {
       layerId: 'place',
       kind: 'airport',
@@ -238,7 +234,9 @@ test('the map is drawn from vector tiles at the zoom for its kind, crediting its
     label.textContent,
     /^San Francisco International Airport, San Francisco, United States$/,
   );
-  assert.equal($$('.close-up-map__icon')[0].textContent, 'flight');
+  // The close-up map marks the item with a plain dot, not its glyph.
+  assert.equal($$('.close-up-map__dot').length, 1);
+  assert.equal($$('.close-up-map__dot')[0].textContent, '');
 });
 
 test('the close-up switches styles while keeping its attribution visible', async (t) => {
@@ -407,22 +405,18 @@ const allCss = fs
   )
   .join('\n');
 
-test("a vessel's map shows the sprite the map draws it with, not a glyph", async (t) => {
+test("a vessel's close-up map marks it with a plain dot, not a sprite or glyph", async (t) => {
   const $$ = mount(t, {
     lat: 46.5,
     lon: -84.35,
-    icon: 'directions_boat',
     card: { layerId: 'ais-live-vessels', kind: 'vessel', shipType: 'tanker' },
   });
   await nextTick();
-  const [ring] = $$('.close-up-map__icon');
-  const mark = ring.querySelector('.entity-mark');
-  assert.equal(
-    mark.style.getPropertyValue('--mark'),
-    `url("${vesselSprite('tanker')}")`,
-  );
-  assert.equal(mark.textContent, '', 'no glyph text');
-  assert.equal(ring.getAttribute('aria-hidden'), 'true');
+  const [dot] = $$('.close-up-map__dot');
+  assert.ok(dot, 'the dot marker is drawn');
+  assert.equal(dot.querySelector('.entity-mark'), null, 'no sprite');
+  assert.equal(dot.textContent, '', 'no glyph text');
+  assert.equal(dot.getAttribute('aria-hidden'), 'true');
 });
 
 test('the marker is centred in its circle whatever the mark', () => {
@@ -468,7 +462,6 @@ test('a map kept behind another view asks for no new tiles as its item moves, an
   const props = reactive({
     lat: 37.6213,
     lon: -122.379,
-    icon: 'flight',
     active: true,
     card: { kind: 'airport', place: { airport: { name: 'SFO' } } },
   });
@@ -517,7 +510,6 @@ test('a map used without the prop is shown and follows its item as before', asyn
   const props = reactive({
     lat: 30.27,
     lon: -97.74,
-    icon: 'place',
     card: { kind: 'airport', place: { airport: { name: 'AUS' } } },
   });
   mount(t, props);
@@ -526,4 +518,50 @@ test('a map used without the prop is shown and follows its item as before', asyn
   await settle();
   assert.equal(asked.length, 2);
   assert.notDeepEqual(asked[1].tiles, asked[0].tiles);
+});
+
+test('a hazard card draws the imagery the map sources name', async (t) => {
+  useSource(t);
+  const template = 'https://imagery.example/{z}/{y}/{x}';
+  t.after(
+    setCardImagery({
+      tiles: template,
+      credit: 'Example imagery',
+      creditFull: 'Example imagery, in full',
+    }),
+  );
+  const props = {
+    lat: 60.4,
+    lon: -147.9,
+    active: true,
+    card: { layerId: 'earthquakes', kind: 'earthquake' },
+  };
+  const all = mount(t, props);
+  await settle();
+  const srcs = all('img').map((tile) => tile.src);
+  assert.deepEqual(
+    srcs,
+    tileBlock(props.lat, props.lon, closeUpZoom(props.card), template).map(
+      ({ src }) => src,
+    ),
+  );
+  const [credit] = all('.close-up-map__top .map-credit');
+  assert.equal(credit.textContent, 'Example imagery');
+  assert.equal(credit.title, 'Example imagery, in full');
+});
+
+test('a hazard card uses the vector map when the map sources name no imagery', async (t) => {
+  useSource(t);
+  t.after(setCardImagery(null));
+  const all = mount(t, {
+    lat: 60.4,
+    lon: -147.9,
+    active: true,
+    card: { layerId: 'earthquakes', kind: 'earthquake' },
+  });
+  await settle();
+  assert.equal(all('img').length, 0, 'no imagery tiles');
+  assert.equal(all('canvas').length, 1, 'the vector card map');
+  const [credit] = all('.close-up-map__top .map-credit');
+  assert.equal(credit.textContent, OPENFREEMAP_CARD_CREDIT);
 });

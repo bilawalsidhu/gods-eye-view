@@ -5,6 +5,8 @@
  * module so density cannot drift into contradictory mode semantics again.
  */
 
+import { VIEW_BAND_IDS, bandFor, nextBand } from './viewBands.js';
+
 export const ALLOCATION_ELASTIC = 'ELASTIC';
 export const ALLOCATION_WEIGHTED = 'WEIGHTED';
 export const ALLOCATION_STRATEGIES = Object.freeze([
@@ -98,16 +100,215 @@ export function detectionHorizontalSector(screenX, viewportWidth) {
   return 'front';
 }
 
-const VIEW_SCALE_BUDGETS = Object.freeze({
-  street: Object.freeze({ 0: 9, 25: 23, 50: 45, 75: 68, 100: 90 }),
-  city: Object.freeze({ 0: 7, 25: 18, 50: 35, 75: 53, 100: 70 }),
-  metro: Object.freeze({ 0: 6, 25: 14, 50: 28, 75: 41, 100: 55 }),
-  regional: Object.freeze({ 0: 4, 25: 10, 50: 20, 75: 30, 100: 40 }),
-  // Full-globe views leave substantial radial screen space around the Earth.
-  // Dense satellite fields can use that space without card overlap, so the
-  // global row intentionally has a larger ceiling than the regional row.
-  global: Object.freeze({ 0: 6, 25: 14, 50: 28, 75: 42, 100: 56 }),
+/** Number of quantized alpha bands for detection brackets (0 skips painting). */
+export const BRACKET_ALPHA_STEPS = 16;
+
+/**
+ * Quantize a bracket paint alpha into `0..steps` using nearest rounding.
+ * Band 0 means skip painting completely (anything below `1 / (2 * steps)`).
+ * @param {number} alpha - Paint alpha, 0-1.
+ * @param {number} [steps=16] - Quantization step count.
+ * @returns {number} Integer band in `[0, steps]`.
+ */
+export function bracketAlphaBand(alpha, steps = BRACKET_ALPHA_STEPS) {
+  const clamped = Math.max(0, Math.min(1, Number(alpha) || 0));
+  return Math.round(clamped * steps);
+}
+
+/** Ordered 7-band altitude regimes (closest first), unified with `viewBands.js`. */
+export const VIEW_REGIMES = Object.freeze([...VIEW_BAND_IDS].reverse());
+
+/** Deep-space satellite handoff: ambient surface detection tapers to 0 across 15–25 Mm. */
+export const DEEP_SPACE_HANDOFF_START_M = 15_000_000;
+export const DEEP_SPACE_HANDOFF_END_M = 25_000_000;
+
+/** Country all-visible bracket dissolve window (smoothstep across 2,400 → 1,100 km). */
+export const ALL_GLYPHS_FADE_START_M = 2_400_000;
+export const ALL_GLYPHS_FADE_FULL_M = 1_100_000;
+
+function logSmoothstep(lo, hi, value) {
+  if (!(value > lo)) return 0;
+  if (value >= hi) return 1;
+  const t = Math.log(value / lo) / Math.log(hi / lo);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Multiplier (0–1) for ambient non-satellite detection as the camera pulls
+ * into deep space. Full (`1`) through 15,000 km; smoothly `0` by 25,000 km so
+ * GEO/deep-space views hand detection cleanly over to satellites.
+ */
+export function deepSpaceSurfaceFactor(altitudeM) {
+  const raw = Number(altitudeM);
+  if (!Number.isFinite(raw)) return 0;
+  if (raw <= DEEP_SPACE_HANDOFF_START_M) return 1;
+  if (raw >= DEEP_SPACE_HANDOFF_END_M) return 0;
+  return (
+    1 - logSmoothstep(DEEP_SPACE_HANDOFF_START_M, DEEP_SPACE_HANDOFF_END_M, raw)
+  );
+}
+
+/**
+ * Opacity ramp (0–1) for newly revealed unbudgeted `allGlyphs` brackets when
+ * descending from Continental into Country (`2,600 → 1,900 km`). Eliminates
+ * any 1-frame box pop at the 2,400 km band crossing while keeping full boxes
+ * everywhere at or below 1,900 km.
+ */
+export function unbudgetedGlyphAlphaFor(altitudeM) {
+  const raw = Number(altitudeM);
+  if (!Number.isFinite(raw)) return 0;
+  if (raw <= ALL_GLYPHS_FADE_FULL_M) return 1;
+  if (raw >= ALL_GLYPHS_FADE_START_M) return 0;
+  return (
+    1 - logSmoothstep(ALL_GLYPHS_FADE_FULL_M, ALL_GLYPHS_FADE_START_M, raw)
+  );
+}
+
+/**
+ * Outside-keyhole label readability floor for wide-desktop Country and lower
+ * views (`< 2,600 km`). Preserves strict zero when the user cranks OUTSIDE to
+ * 0, and stays `0` at Continental/Globe where circular globe framing applies.
+ */
+export function wideMapLabelOutsideFloor(
+  altitudeM,
+  outsideOpacity = AIRCRAFT_BRACKET_FLOOR_ANCHOR,
+) {
+  const raw = Number(outsideOpacity);
+  const outside = Number.isFinite(raw)
+    ? Math.max(0, Math.min(1, raw))
+    : AIRCRAFT_BRACKET_FLOOR_ANCHOR;
+  if (outside <= 0) return 0;
+  const scale =
+    outside >= AIRCRAFT_BRACKET_FLOOR_ANCHOR
+      ? 1
+      : outside / AIRCRAFT_BRACKET_FLOOR_ANCHOR;
+  const ramp = unbudgetedGlyphAlphaFor(altitudeM);
+  return Math.max(outside, 0.85 * scale * ramp);
+}
+
+/**
+ * Monotonically non-increasing label budgets across the 7 canonical bands
+ * (district → globe), giving Country and Regional rich edge-to-edge coverage
+ * while staying calm at Continental and Globe.
+ */
+export const VIEW_SCALE_BUDGETS = Object.freeze({
+  district: Object.freeze({ 0: 9, 25: 25, 50: 48, 75: 74, 100: 140 }),
+  city: Object.freeze({ 0: 8, 25: 22, 50: 42, 75: 66, 100: 112 }),
+  metro: Object.freeze({ 0: 7, 25: 20, 50: 38, 75: 60, 100: 84 }),
+  regional: Object.freeze({ 0: 7, 25: 19, 50: 36, 75: 56, 100: 78 }),
+  country: Object.freeze({ 0: 6, 25: 17, 50: 34, 75: 52, 100: 74 }),
+  continental: Object.freeze({ 0: 5, 25: 13, 50: 26, 75: 38, 100: 68 }),
+  globe: Object.freeze({ 0: 4, 25: 11, 50: 22, 75: 30, 100: 64 }),
 });
+
+/** Monotonically non-increasing bounding-box budgets from district → globe. */
+export const VIEW_SCALE_BOX_BUDGETS = Object.freeze({
+  district: Object.freeze({ 0: 9, 25: 70, 50: 160, 75: 260, 100: 420 }),
+  city: Object.freeze({ 0: 8, 25: 66, 50: 150, 75: 245, 100: 330 }),
+  metro: Object.freeze({ 0: 7, 25: 62, 50: 140, 75: 230, 100: 240 }),
+  regional: Object.freeze({ 0: 7, 25: 60, 50: 135, 75: 215, 100: 215 }),
+  country: Object.freeze({ 0: 6, 25: 56, 50: 125, 75: 195, 100: 200 }),
+  continental: Object.freeze({ 0: 5, 25: 40, 50: 88, 75: 140, 100: 168 }),
+  globe: Object.freeze({ 0: 4, 25: 22, 50: 50, 75: 84, 100: 160 }),
+});
+
+const REFERENCE_VIEWPORT_AREA = 1_440_000;
+
+/**
+ * Viewport area multiplier normalized against a 1600x900 reference viewport,
+ * clamped to `[0.4, 1.5]`. Invalid dimensions fall back to 1.
+ */
+export function viewportAreaFactor(width, height) {
+  const w = Number(width);
+  const h = Number(height);
+  if (!(w > 0) || !(h > 0) || !Number.isFinite(w) || !Number.isFinite(h))
+    return 1;
+  return Math.max(0.4, Math.min(1.5, (w * h) / REFERENCE_VIEWPORT_AREA));
+}
+
+const LAYER_WEIGHT_LOG_ANCHORS = Object.freeze([
+  Math.log10(3_000),
+  Math.log10(20_000),
+  Math.log10(75_000),
+  Math.log10(350_000),
+  Math.log10(1_400_000),
+  Math.log10(4_500_000),
+  Math.log10(12_000_000),
+]);
+
+const FIRMS_WEIGHT_CURVE = Object.freeze([0.5, 0.7, 1.0, 1.3, 1.45, 1.4, 1.1]);
+const LAUNCHES_WEIGHT_CURVE = Object.freeze([
+  1.2, 1.2, 1.3, 1.4, 1.5, 1.6, 1.6,
+]);
+const AIR_QUALITY_WEIGHT_CURVE = Object.freeze([
+  0.9, 1.1, 1.2, 0.8, 0.3, 0.1, 0.05,
+]);
+const ALPR_WEIGHT_CURVE = Object.freeze([
+  1.4, 1.1, 0.5, 0.15, 0.05, 0.05, 0.05,
+]);
+
+const LAYER_WEIGHT_CURVES = Object.freeze({
+  traffic: Object.freeze([1.6, 0.9, 0.3, 0.1, 0.05, 0.05, 0.05]),
+  transit: Object.freeze([1.5, 1.3, 0.8, 0.25, 0.05, 0.05, 0.05]),
+  rail: Object.freeze([1.2, 1.3, 1.3, 1.0, 0.5, 0.15, 0.05]),
+  cctv: Object.freeze([1.5, 1.1, 0.5, 0.15, 0.05, 0.05, 0.05]),
+  bikeshare: Object.freeze([1.2, 0.7, 0.2, 0.05, 0.05, 0.05, 0.05]),
+  'alpr-cameras': ALPR_WEIGHT_CURVE,
+  alpr: ALPR_WEIGHT_CURVE,
+  'air-quality': AIR_QUALITY_WEIGHT_CURVE,
+  airQuality: AIR_QUALITY_WEIGHT_CURVE,
+  flights: Object.freeze([1.0, 1.0, 1.2, 1.4, 1.35, 0.78, 0.7]),
+  'local-adsb': Object.freeze([1.0, 1.0, 1.2, 1.4, 1.35, 0.78, 0.7]),
+  localAdsb: Object.freeze([1.0, 1.0, 1.2, 1.4, 1.35, 0.78, 0.7]),
+  military: Object.freeze([1.4, 1.4, 1.5, 1.6, 1.55, 1.2, 0.9]),
+  'military-installations': Object.freeze([0.5, 0.6, 0.9, 1.2, 1.3, 1.15, 0.6]),
+  'ais-live-vessels': Object.freeze([0.8, 0.9, 1.1, 1.3, 1.2, 0.8, 0.6]),
+  'local-firms': FIRMS_WEIGHT_CURVE,
+  firms: FIRMS_WEIGHT_CURVE,
+  wildfire: FIRMS_WEIGHT_CURVE,
+  earthquakes: Object.freeze([0.3, 0.4, 0.7, 1.1, 1.4, 1.6, 1.7]),
+  'rocket-launches': LAUNCHES_WEIGHT_CURVE,
+  launches: LAUNCHES_WEIGHT_CURVE,
+  satellites: Object.freeze([0.1, 0.1, 0.2, 0.4, 1.0, 1.87, 1.9]),
+});
+
+/**
+ * Continuous log-altitude relevance weight for a detection layer.
+ * Piecewise-linear in `log10(altitudeM)` across the seven band anchor heights,
+ * plus the 15–25 Mm deep-space satellite handoff for non-satellite layers.
+ * @param {string} layerId
+ * @param {number} altitudeM
+ * @returns {number}
+ */
+export function layerWeightFor(layerId, altitudeM) {
+  const curve = LAYER_WEIGHT_CURVES[layerId];
+  const raw = Number(altitudeM);
+  const alt = Number.isFinite(raw) ? Math.max(1, raw) : 12_000_000;
+  let base = 1;
+  if (curve) {
+    const logH = Math.log10(alt);
+    const last = LAYER_WEIGHT_LOG_ANCHORS.length - 1;
+    if (logH <= LAYER_WEIGHT_LOG_ANCHORS[0]) base = curve[0];
+    else if (logH >= LAYER_WEIGHT_LOG_ANCHORS[last]) base = curve[last];
+    else {
+      base = curve[last];
+      for (let i = 0; i < last; i++) {
+        const a = LAYER_WEIGHT_LOG_ANCHORS[i];
+        const b = LAYER_WEIGHT_LOG_ANCHORS[i + 1];
+        if (logH <= b) {
+          const t = (logH - a) / (b - a);
+          base = curve[i] + (curve[i + 1] - curve[i]) * t;
+          break;
+        }
+      }
+    }
+  }
+  if (layerId === 'satellites') {
+    const handoff = 1 - deepSpaceSurfaceFactor(alt);
+    return base + 0.4 * handoff;
+  }
+  return base * deepSpaceSurfaceFactor(alt);
+}
 
 /** Clamp and canonicalize arbitrary input onto the five approved density stops. */
 export function canonicalizeDensity(inputPct, fallback = 50) {
@@ -165,7 +366,7 @@ export function normalizeAllocationStrategy(
     : ALLOCATION_ELASTIC;
 }
 
-/** Classify camera altitude into the shared label-budget view scale. */
+/** Classify camera altitude into the five legacy view-scale names. */
 export function viewScaleForAltitude(altitudeM) {
   const altitude = Number.isFinite(Number(altitudeM))
     ? Math.max(0, Number(altitudeM))
@@ -177,11 +378,81 @@ export function viewScaleForAltitude(altitudeM) {
   return 'global';
 }
 
-/** Resolve the collective text-callout cap for an altitude and density stop. */
-export function labelBudgetFor(altitudeM, densityPct) {
-  const scale = viewScaleForAltitude(altitudeM);
+/**
+ * Classify camera altitude into the seven canonical view bands (`viewBands.js`)
+ * with shared ±12% boundary hysteresis. Accepts legacy aliases (`street` →
+ * `district`, `orbital` → `globe`) for smooth migration.
+ * @param {number} altitudeM - Camera altitude in metres.
+ * @param {string|null} [previousRegime] - Last active band id for hysteresis.
+ * @returns {'district'|'city'|'metro'|'regional'|'country'|'continental'|'globe'}
+ */
+export function viewRegimeFor(altitudeM, previousRegime = null) {
+  const altitude = Number.isFinite(Number(altitudeM))
+    ? Math.max(0, Number(altitudeM))
+    : 1e9;
+  const normalizedPrev =
+    previousRegime === 'street'
+      ? 'district'
+      : previousRegime === 'orbital'
+        ? 'globe'
+        : previousRegime;
+  const prevIdx = normalizedPrev ? VIEW_BAND_IDS.indexOf(normalizedPrev) : -1;
+  const idx = prevIdx >= 0 ? nextBand(prevIdx, altitude) : bandFor(altitude);
+  return VIEW_BAND_IDS[idx ?? 0];
+}
+
+function clampAreaFactor(areaFactor) {
+  if (areaFactor === undefined || areaFactor === null) return 1;
+  const raw = Number(areaFactor);
+  return Number.isFinite(raw) ? Math.max(0.4, Math.min(1.5, raw)) : 1;
+}
+
+/** Continuous log10-altitude interpolation across the six regime anchor heights. */
+function interpolateBudgetTable(table, altitudeM, stop) {
+  const raw = Number(altitudeM);
+  const alt = Number.isFinite(raw) ? Math.max(1, raw) : 5_000_000;
+  const logH = Math.log10(alt);
+  const last = LAYER_WEIGHT_LOG_ANCHORS.length - 1;
+  if (logH <= LAYER_WEIGHT_LOG_ANCHORS[0]) return table[VIEW_REGIMES[0]][stop];
+  if (logH >= LAYER_WEIGHT_LOG_ANCHORS[last])
+    return table[VIEW_REGIMES[last]][stop];
+  for (let i = 0; i < last; i++) {
+    const a = LAYER_WEIGHT_LOG_ANCHORS[i];
+    const b = LAYER_WEIGHT_LOG_ANCHORS[i + 1];
+    if (logH <= b) {
+      const t = (logH - a) / (b - a);
+      const va = table[VIEW_REGIMES[i]][stop];
+      const vb = table[VIEW_REGIMES[i + 1]][stop];
+      return va + (vb - va) * t;
+    }
+  }
+  return table[VIEW_REGIMES[last]][stop];
+}
+
+/** Resolve the collective text-callout cap for an altitude, stop, and viewport area factor. */
+export function labelBudgetFor(
+  altitudeM,
+  densityPct,
+  areaFactor = 1,
+  _previousRegime = null,
+) {
   const stop = canonicalizeDensity(densityPct);
-  return VIEW_SCALE_BUDGETS[scale][stop];
+  const factor = clampAreaFactor(areaFactor);
+  const base = interpolateBudgetTable(VIEW_SCALE_BUDGETS, altitudeM, stop);
+  return Math.max(1, Math.round(base * factor));
+}
+
+/** Resolve the collective bounding-box cap for an altitude, stop, and viewport area factor. */
+export function boxBudgetFor(
+  altitudeM,
+  densityPct,
+  areaFactor = 1,
+  _previousRegime = null,
+) {
+  const stop = canonicalizeDensity(densityPct);
+  const factor = clampAreaFactor(areaFactor);
+  const base = interpolateBudgetTable(VIEW_SCALE_BOX_BUDGETS, altitudeM, stop);
+  return Math.max(1, Math.round(base * factor));
 }
 
 /**

@@ -157,6 +157,26 @@ export function aircraftViewQuadDiameterM(
   );
 }
 
+// Each view block frames a baked model. Its transparent margin and the
+// proportions of a proxy (e.g. a widebody) belong to that model's geometry.
+const framedModels = SUBJECTS.map((key) => {
+  const { model, radiusM } = manifest.subjects[key];
+  return {
+    name: model
+      .split('/')
+      .pop()
+      .replace(/\.glb$/, ''),
+    quadM: (2 * radiusM) / AIRCRAFT_VIEW_FILL,
+  };
+});
+
+/** The baked model and world diameter of a view sprite before instance scaling. */
+export function aircraftViewFrame(image) {
+  return image?.views === AIRCRAFT_VIEWS.id
+    ? framedModels[image.first / FRAMES]
+    : undefined;
+}
+
 /** Draw ports the sheet is registered on. */
 const registered = new WeakSet();
 

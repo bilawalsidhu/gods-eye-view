@@ -7,7 +7,9 @@ import { formatNumber, msg, t, tn } from '../i18n/index.js';
 import { createUsgsEarthquakeSource } from '../layers/earthquakes/source.js';
 import { createCycloneSource } from '../layers/cyclones/source.js';
 import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
+import { knownAt } from '../layers/perimeters/records.js';
 import { createFirmsSource } from '../layers/firms/source.js';
+import { firmsWindowLabel } from '../layers/firms/windowLabel.js';
 import { hazardSourcesNow } from './hazardSources.js';
 
 export { useHazardSources } from './hazardSources.js';
@@ -63,37 +65,18 @@ function snapshot(name, load, force) {
   return promise;
 }
 
-/** The source of hazard `name`: the application's, else `byDefault()`. */
-function hazardSource(name, byDefault) {
-  const { sources } = hazardSourcesNow();
-  if (!sources) return byDefault();
-  const source = sources[name];
-  if (!source) throw new Error(`No ${name} source`);
-  return source;
-}
-
-const quakes = (force) =>
+// Read hazard `name` through the application's source, else `byDefault()`,
+// as the layers read theirs. The kept snapshot is shared by every card, so
+// no card aborts it.
+const feed = (name, byDefault, force) =>
   snapshot(
-    'quakes',
-    () => hazardSource('earthquakes', createUsgsEarthquakeSource).getSnapshot(),
-    force,
-  );
-const storms = (force) =>
-  snapshot(
-    'storms',
-    () => hazardSource('cyclones', createCycloneSource).getSnapshot(),
-    force,
-  );
-const perimeters = (force) =>
-  snapshot(
-    'perimeters',
-    () => hazardSource('perimeters', createWfigsPerimeterSource).getSnapshot(),
-    force,
-  );
-const fires = (force) =>
-  snapshot(
-    'fires',
-    () => hazardSource('fires', createFirmsSource).getSnapshot(),
+    name,
+    () => {
+      const { sources } = hazardSourcesNow();
+      const source = sources ? sources[name] : byDefault();
+      if (!source) throw new Error(`No ${name} source`);
+      return source.getSnapshot({ signal: new AbortController().signal });
+    },
     force,
   );
 
@@ -145,10 +128,10 @@ export async function hazardReadNear(
 ) {
   const here = { lat, lon };
   const [quakeRows, stormSnap, perimeterSnap, fireSnap] = await Promise.all([
-    quakes(force),
-    storms(force),
-    perimeters(force),
-    withFires ? fires(force) : null,
+    feed('earthquakes', createUsgsEarthquakeSource, force),
+    feed('cyclones', createCycloneSource, force),
+    feed('perimeters', createWfigsPerimeterSource, force),
+    withFires ? feed('fires', createFirmsSource, force) : null,
   ]);
   const found = [];
   const add = (row) => {
@@ -209,7 +192,10 @@ export async function hazardReadNear(
       ]
         .filter(Boolean)
         .join(' · '),
-      time: fire.updatedTime || fire.discoveredTime || null,
+      time:
+        knownAt(fire.updatedTime, perimeterSnap?.at) ||
+        knownAt(fire.discoveredTime, perimeterSnap?.at) ||
+        null,
       at,
     });
   }
@@ -239,7 +225,7 @@ export async function hazardReadNear(
         '{count} satellite fire hit',
         '{count} satellite fire hits',
       ),
-      detail: t('last day'),
+      detail: firmsWindowLabel(fireSnap?.at) ?? t('last day'),
       time: null,
       at: nearest,
     });
