@@ -3410,6 +3410,7 @@
   "TomTom daily budget reached": "Исчерпан дневной лимит TomTom",
   "TomTom flow from saved tiles": "Данные TomTom о движении из сохранённых тайлов",
   "TomTom flow unavailable": "Поток TomTom недоступен",
+  "TomTom key rejected": "Ключ TomTom отклонён",
   "TomTom key unavailable": "Ключ TomTom недоступен",
   "TomTom live flow": "Поток TomTom в реальном времени",
   "TomTom roads first; OpenStreetMap fills the rest, simulated": "Сначала дороги TomTom; остальное дополняет OpenStreetMap с симуляцией потока",
