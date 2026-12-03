@@ -228,12 +228,16 @@ jobs:
 
       # A build number that only ever rises, so installing over an older copy is
       # an update rather than a refusal — the WebView keeps its storage, and the
-      # operator's provider keys are in that storage.
+      # operator's provider keys are in that storage. Both numbers come from the
+      # build clock (`scripts/build-clock.mjs`), never from the run counter: the
+      # counter starts at 1 for every repository and only moves when the CI
+      # runs, so a locally built IPA could sit above the published one for
+      # weeks, and the phone would refuse the newer build as a downgrade.
       - name: Compute the version
         run: |
           set -euo pipefail
-          echo "GEV_VERSION_NAME=1.0.${{ github.run_number }}" >> "$GITHUB_ENV"
-          echo "GEV_BUILD_NUMBER=${{ github.run_number }}" >> "$GITHUB_ENV"
+          echo "GEV_VERSION_NAME=$(node scripts/build-clock.mjs --version)" >> "$GITHUB_ENV"
+          echo "GEV_BUILD_NUMBER=$(node scripts/build-clock.mjs --build-number)" >> "$GITHUB_ENV"
 
       # Everything Apple lives in this step and never leaves the runner: the
       # identity into a throwaway keychain, the profile into the user's profile

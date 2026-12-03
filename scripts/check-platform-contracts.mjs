@@ -40,6 +40,7 @@ export const PLATFORM_FILES = Object.freeze([
   'src/standalone/layerSources.js',
   'scripts/install-latest-apk.mjs',
   'scripts/prepare-ios-payload.mjs',
+  'scripts/build-clock.mjs',
   'scripts/verify-published-assets.mjs',
   'src/updates/updateChannel.js',
   '.github/workflows/windows-installer.yml',
@@ -345,17 +346,33 @@ export function evaluatePlatformContracts(files) {
     ),
   );
 
+  // The iOS build is stamped from the clock too: `MARKETING_VERSION` is
+  // `1.<days since 2026-01-01 UTC>.<minutes into that day>` and
+  // `CURRENT_PROJECT_VERSION` the same instant in whole minutes. A version
+  // taken from the run counter starts at 1 for every repository, so a locally
+  // built IPA can sit above the published one until the counter catches up.
+  const buildClock = textOf(files, 'scripts/build-clock.mjs');
   checks.push(
     check(
       'ios.version',
       iosProject.includes("MARKETING_VERSION: '1.0'") &&
         iosProject.includes("CURRENT_PROJECT_VERSION: '1'") &&
         iosPlistString(iosPlist, 'CFBundleShortVersionString') === '1.0' &&
-        iosWorkflow.includes('GEV_VERSION_NAME=1.0.${{ github.run_number }}') &&
-        iosWorkflow.includes('GEV_BUILD_NUMBER=${{ github.run_number }}') &&
+        buildClock.includes(
+          'export const BUILD_CLOCK_EPOCH = Date.UTC(2026, 0, 1);',
+        ) &&
+        buildClock.includes('return `1.${days}.${minutes}`;') &&
+        buildClock.includes('return days * MINUTES_PER_DAY + minutes;') &&
+        iosWorkflow.includes(
+          'GEV_VERSION_NAME=$(node scripts/build-clock.mjs --version)',
+        ) &&
+        iosWorkflow.includes(
+          'GEV_BUILD_NUMBER=$(node scripts/build-clock.mjs --build-number)',
+        ) &&
+        !iosWorkflow.includes('github.run_number') &&
         iosWorkflow.includes('MARKETING_VERSION="$GEV_VERSION_NAME"') &&
         iosWorkflow.includes('CURRENT_PROJECT_VERSION="$GEV_BUILD_NUMBER"'),
-      'the Xcode spec, xtool plist and CI agree on the iOS version and build number',
+      'the Xcode spec and plist keep their local 1.0 defaults; CI stamps both numbers from the build clock, never the run number',
     ),
   );
 

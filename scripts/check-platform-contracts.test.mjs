@@ -133,6 +133,24 @@ test('an iOS marketing version drift is caught', () => {
   assert.ok(failed(evaluatePlatformContracts(files), 'ios.version'));
 });
 
+test('an iOS build named by run number is caught', () => {
+  const files = mutate(
+    '.github/workflows/ios-app.yml',
+    'GEV_VERSION_NAME=$(node scripts/build-clock.mjs --version)',
+    'GEV_VERSION_NAME=1.0.${{ github.run_number }}',
+  );
+  assert.ok(failed(evaluatePlatformContracts(files), 'ios.version'));
+});
+
+test('an iOS clock that moves its epoch is caught', () => {
+  const files = mutate(
+    'scripts/build-clock.mjs',
+    'export const BUILD_CLOCK_EPOCH = Date.UTC(2026, 0, 1);',
+    'export const BUILD_CLOCK_EPOCH = Date.UTC(2025, 0, 1);',
+  );
+  assert.ok(failed(evaluatePlatformContracts(files), 'ios.version'));
+});
+
 test('a version scheme that drops the day field is caught', () => {
   const files = mutate(
     'desktop/buildVersion.mjs',
