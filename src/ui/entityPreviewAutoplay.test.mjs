@@ -382,22 +382,28 @@ test('no turns while the page is hidden', async (context) => {
   wrapper.unmount();
 });
 
-// Play/Pause ends the row on either reading direction: its hairline and its
-// rounded corners are on the inline sides, so they mirror right to left.
-test('Play/Pause sets itself off by logical sides that mirror in right to left', async () => {
+test('Play/Pause sits apart in the opposite corner, placed by logical sides that mirror in right to left', async () => {
   const { readFileSync } = await import('node:fs');
   const css = readFileSync(
     new URL('./styles/entity-card.css', import.meta.url),
     'utf8',
   );
-  const rule =
+  const play =
+    css.match(/\.entity-hero \.entity-hero__play\s*\{([^}]*)\}/)?.[1] ?? '';
+  const group =
     css.match(
-      /\.entity-card__preview-switch \.entity-card__preview-play\s*\{([^}]*)\}/,
-    )?.[1] || '';
-  assert.match(rule, /border-inline-start:/);
-  assert.match(rule, /border-start-end-radius:\s*5px/);
-  assert.match(rule, /border-end-end-radius:\s*5px/);
-  assert.doesNotMatch(rule, /border-(left|right)\b|border-radius:/);
+      /\.entity-hero \.entity-card__preview-switch\s*\{([^}]*)\}/,
+    )?.[1] ?? '';
+  assert.match(play, /inset-inline-start:\s*auto/);
+  assert.match(play, /inset-inline-end:\s*6px/);
+  assert.match(group, /inset-inline-start:\s*6px/);
+  assert.doesNotMatch(play + group, /\b(left|right)\s*:/);
+  const wrapper = mountPreview(flight());
+  await settle(wrapper);
+  const button = playButton(wrapper).element;
+  assert.ok(button.closest('.entity-hero__play'));
+  assert.equal(button.closest('[role="group"]'), null);
+  wrapper.unmount();
 });
 
 test('picking Route starts motion that continues when automatic switching is disabled', async () => {

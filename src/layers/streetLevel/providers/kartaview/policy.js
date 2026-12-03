@@ -81,8 +81,10 @@ export const PAGE_TIMEOUT_MS = 30_000;
 export const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 /** A photo download (tens of kilobytes to a few megabytes). */
 export const IMAGE_TIMEOUT_MS = 15_000;
-/** Whether a photo file is there (not archived): headers only. */
+/** Whether a photo file is there (not archived). */
 export const IMAGE_PROBE_TIMEOUT_MS = 8_000;
+/** The size a probe asks the image proxy for. */
+export const IMAGE_PROBE_SIZE = Object.freeze([16, 16]);
 /** Nearest photos probed (at once) before giving up on archived ones; ‹ › skip this many. */
 export const NEAREST_PROBES = 6;
 export const ARCHIVED_MESSAGE = msg(

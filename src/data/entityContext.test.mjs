@@ -541,17 +541,13 @@ test('fact formatting follows the field suffix', () => {
 });
 
 test('warnings lead with an emergency, then the squawk code, and stay out of the facts', () => {
-  assert.deepEqual(
-    warningsOf({ emergency: true, emergencyKind: 'medical' }),
-    ['Emergency: medical'],
-  );
+  assert.deepEqual(warningsOf({ emergency: true, emergencyKind: 'medical' }), [
+    'Emergency: medical',
+  ]);
   assert.deepEqual(warningsOf({ squawk: '7600' }), [
     'Radio failure (squawk 7600)',
   ]);
-  assert.deepEqual(
-    warningsOf({ squawk: '1200', emergencyKind: 'none' }),
-    [],
-  );
+  assert.deepEqual(warningsOf({ squawk: '1200', emergencyKind: 'none' }), []);
   assert.deepEqual(warningsOf({ tsunami: 1 }), ['Tsunami warning issued']);
   const urgent = manager({
     flights: {
@@ -1907,4 +1903,48 @@ test('an unlisted type is named with the card word of its own context', () => {
     formatFact('aircraftClass', 'airliner').words.context,
     undefined,
   );
+});
+
+test('a vessel card leads with Type, Speed and Course and lists Destination, MMSI, Size and position time, speed or not', () => {
+  const ships = manager({
+    'ais-live-vessels': {
+      name: 'Vessels',
+      records: [
+        {
+          id: 'ECODIAMOND',
+          vesselId: 'v1',
+          name: 'ECODIAMOND',
+          mmsi: '240490800',
+          shipType: '84',
+          destination: 'PERIOXI',
+          length: 144,
+          beam: 23,
+          speedKts: null,
+          courseDeg: null,
+          positionEpochSec: Date.UTC(2026, 0, 1, 17, 41, 48) / 1000,
+          navStatus: null,
+          lat: 37,
+          lon: 23,
+        },
+      ],
+    },
+  });
+  const card = describeEntity(ships, {
+    layerId: 'ais-live-vessels',
+    id: 'ECODIAMOND',
+  });
+  assert.deepEqual(card.headline, ['vesselType', 'speedKts', 'courseDeg']);
+  const shown = Object.fromEntries(
+    card.facts.map((fact) => [fact.field, fact.value]),
+  );
+  // Every headline figure is there, "—" when unreported, as the callout's "--".
+  assert.deepEqual(
+    card.headline.map((field) => shown[field]),
+    ['Tanker', '—', '—'],
+  );
+  assert.equal(shown.destination, 'PERIOXI');
+  assert.equal(shown.mmsi, '240490800');
+  assert.equal(shown.size, '144 × 23 m');
+  assert.equal(shown.positionTime, '17:41:48Z');
+  assert.equal(shown.shipType, undefined);
 });

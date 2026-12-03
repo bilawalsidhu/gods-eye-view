@@ -94,6 +94,12 @@ export function createFlightState({ source, services }) {
 
   flightState._iconFocusActive = 0;
 
+  /** Screen-space overlap thinning state (HAL-1237 + PR #2051). */
+  flightState._thinningHashes = new Map();
+  flightState._thinningDirty = true;
+  flightState._spotlightUnsub = null;
+  flightState._thinTuningUnsub = null;
+
   /** Stable lightweight records reused by the detection overlay between polls. */
 
   flightState._detectionObjects = new Map();
@@ -200,6 +206,11 @@ export function createFlightState({ source, services }) {
   /** @type {number} Monotonic token — invalidates in-flight backfill responses */
 
   flightState._trailBackfillToken = 0;
+  /**
+   * When the tracked aircraft's track was last read (`flightState.now()` ms);
+   * Infinity while no trail's track has been read, so none is read again.
+   */
+  flightState._trailRefreshedAtMs = Infinity;
 
   /** @type {number} Epoch ms of the last fleet dead-reckoning pass */
 

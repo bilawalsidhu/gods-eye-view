@@ -47,6 +47,8 @@ export function createIngestion({
       const previousSelection = layerState._selectedFire;
       layerState._selectedFire = null;
       layerState._allFires = adaptFirmsRecords(payload?.fires);
+      // The snapshot these came from, handed to a stand-in with them.
+      layerState._allFiresPayload = payload;
       // Sorted once per payload; applyFilter only filters, so a slider drag
       // over 200k detections never re-sorts.
       layerState._allFiresByFrp = [...layerState._allFires].sort(

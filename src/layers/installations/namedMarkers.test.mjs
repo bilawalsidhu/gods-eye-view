@@ -5,7 +5,10 @@ import { createNamedMarkers, namedPointId } from './namedMarkers.js';
 import { createLifecycle } from './lifecycle.js';
 import { bindFakeCesiumCamera } from '../../testSupport/fakeCameraPort.mjs';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
-import { fakeSceneFrame, fakeSceneQuery } from '../../testSupport/fakeCesiumScene.mjs';
+import {
+  fakeSceneFrame,
+  fakeSceneQuery,
+} from '../../testSupport/fakeCesiumScene.mjs';
 import { createLocalInfrastructureOverlayEntry } from '../../data/localGeojsonCore.js';
 
 function setup(t) {
@@ -34,21 +37,85 @@ function setup(t) {
   };
   const boxes = new Map();
   let x = -100;
-  t.mock.method(C.SceneTransforms, 'worldToWindowCoordinates', () => new C.Cartesian2(x, 300));
-  const camera = { changed: new C.Event(), moveEnd: new C.Event(), positionWC: C.Cartesian3.fromDegrees(0, 0, 1e6), directionWC: new C.Cartesian3(0, 0, -1) };
-  const state = { viewer: { camera, dataSources: { add() {}, remove() {} }, scene: { canvas: { clientWidth: 1280, clientHeight: 800 }, preRender: new C.Event(), primitives: { add: (p) => p, remove() {} } } }, enabled: true, contextAnchor: { latitude: 0, longitude: 0 } };
+  t.mock.method(
+    C.SceneTransforms,
+    'worldToWindowCoordinates',
+    () => new C.Cartesian2(x, 300),
+  );
+  const camera = {
+    changed: new C.Event(),
+    moveEnd: new C.Event(),
+    positionWC: C.Cartesian3.fromDegrees(0, 0, 1e6),
+    directionWC: new C.Cartesian3(0, 0, -1),
+  };
+  const state = {
+    viewer: {
+      camera,
+      dataSources: { add() {}, remove() {} },
+      scene: {
+        canvas: { clientWidth: 1280, clientHeight: 800 },
+        preRender: new C.Event(),
+        primitives: { add: (p) => p, remove() {} },
+      },
+    },
+    enabled: true,
+    contextAnchor: { latitude: 0, longitude: 0 },
+  };
   const draw = fakeDrawPort();
-  bindFakeCesiumCamera(state.viewer, { draw, query: fakeSceneQuery(state.viewer), frame: fakeSceneFrame(state.viewer) });
-  const services = { render: { governorRequestRender() {} }, picking: { registerPickOwner() {}, unregisterPickOwner() {} }, context: { clearSelectedEntityContextForLayer() {} } };
+  bindFakeCesiumCamera(state.viewer, {
+    draw,
+    query: fakeSceneQuery(state.viewer),
+    frame: fakeSceneFrame(state.viewer),
+  });
+  const services = {
+    render: { governorRequestRender() {} },
+    picking: { registerPickOwner() {}, unregisterPickOwner() {} },
+    context: { clearSelectedEntityContextForLayer() {} },
+  };
   let loads = 0;
   const parts = { rendering: { attach() {}, setShown() {}, detach() {}, installationSurfaceHeightM: () => 0, clearRendered() {} }, viewport: { scheduleLoad: () => loads++, clearUnavailableRetry() {} }, selection: { installInteraction() {} }, ingestion: { setInstallationStatus() {} } };
   const ctx = { state, services, parts, source: {}, overlayHost };
   parts.namedMarkers = createNamedMarkers(ctx);
   const lifecycle = createLifecycle(ctx).methods;
-  lifecycle.init(state.viewer); lifecycle.enable();
-  const records = [1, 2].map((n) => ({ id: `osm:military:w${n}`, name: `Site ${n}`, namedArea: true, areaM2: 100 / n, latitude: 0, longitude: 0, pointOnly: true }));
-  const points = () => [...draw.sets.values()].find((set) => set.kind === 'points' && !set.disposed);
-  return { state, camera, draw, points, get labels() { return labels; }, get options() { return options; }, get visible() { return visible; }, records, markers: parts.namedMarkers, lifecycle, boxes, setX: (value) => { x = value; }, publications: () => publications, loads: () => loads };
+  lifecycle.init(state.viewer);
+  lifecycle.enable();
+  const records = [1, 2].map((n) => ({
+    id: `osm:military:w${n}`,
+    name: `Site ${n}`,
+    namedArea: true,
+    areaM2: 100 / n,
+    latitude: 0,
+    longitude: 0,
+    pointOnly: true,
+  }));
+  const points = () =>
+    [...draw.sets.values()].find(
+      (set) => set.kind === 'points' && !set.disposed,
+    );
+  return {
+    state,
+    camera,
+    draw,
+    points,
+    get labels() {
+      return labels;
+    },
+    get options() {
+      return options;
+    },
+    get visible() {
+      return visible;
+    },
+    records,
+    markers: parts.namedMarkers,
+    lifecycle,
+    boxes,
+    setX: (value) => {
+      x = value;
+    },
+    publications: () => publications,
+    loads: () => loads,
+  };
 }
 
 test('Contacts camera motion reprojects and declutters existing labels without source loads or primitive replacement', (t) => {
@@ -66,14 +133,33 @@ test('Contacts camera motion reprojects and declutters existing labels without s
   assert.equal(h.loads(), 0);
   assert.equal(h.publications(), 3);
   const items = [...h.points().items.values()];
-  assert.deepEqual(items.map((item) => [item.id, item.pixelSize, item.outlineWidth, item.disableDepthTest, item.show]), h.records.map((r) => [namedPointId(r.id), 7, 1, Infinity, true]));
+  assert.deepEqual(
+    items.map((item) => [
+      item.id,
+      item.pixelSize,
+      item.outlineWidth,
+      item.disableDepthTest,
+      item.show,
+    ]),
+    h.records.map((r) => [namedPointId(r.id), 7, 1, Infinity, true]),
+  );
   assert.equal(h.points().spec.horizonCull, true);
   assert.equal(h.points().show, true);
-  h.setX(1400); h.camera.positionWC = C.Cartesian3.fromDegrees(0, 0, 1.1e6); h.state.viewer.scene.preRender.raiseEvent();
-  assert.equal(h.markers.stats().pointsOnScreen, 0, 'small pose changes refresh before render');
+  h.setX(1400);
+  h.camera.positionWC = C.Cartesian3.fromDegrees(0, 0, 1.1e6);
+  h.state.viewer.scene.preRender.raiseEvent();
+  assert.equal(
+    h.markers.stats().pointsOnScreen,
+    0,
+    'small pose changes refresh before render',
+  );
   h.lifecycle.disable();
   assert.equal(h.points().show, false);
-  assert.equal(h.camera.changed.numberOfListeners, 1, 'only the viewport listener remains');
+  assert.equal(
+    h.camera.changed.numberOfListeners,
+    1,
+    'only the viewport listener remains',
+  );
   assert.equal(h.state.viewer.scene.preRender.numberOfListeners, 0);
   assert.equal(h.labels.length, 0);
   assert.equal(h.visible, false);
@@ -84,7 +170,11 @@ test('Contacts camera motion reprojects and declutters existing labels without s
   assert.equal(h.publications(), 5);
   h.lifecycle.destroy(h.state.viewer);
   assert.equal(h.camera.changed.numberOfListeners, 0);
-  assert.equal(h.camera.moveEnd.numberOfListeners, 1, "only the camera port's own");
+  assert.equal(
+    h.camera.moveEnd.numberOfListeners,
+    1,
+    "only the camera port's own",
+  );
   assert.equal(h.state.viewer.scene.preRender.numberOfListeners, 0);
 });
 
@@ -148,7 +238,9 @@ test('canonical aliases transfer named marker ownership without replacing marker
       assert.equal(point, originalPoint);
       assert.equal(currentLabel, label);
       assert.equal(point.id.installationId, record.id);
-      assert.deepEqual(h.points().items.get(namedPointId(record.id)).meta, { installationId: record.id });
+      assert.deepEqual(h.points().items.get(namedPointId(record.id)).meta, {
+        installationId: record.id,
+      });
       assert.equal(currentLabel.id, record.id);
     });
   }
@@ -186,7 +278,11 @@ test('the bounded host cohort ranks wide points and polygon titles by area', (t)
     h.state.viewer.scene.preRender.raiseEvent();
   }
   assert.equal(h.labels[0], first);
-  assert.equal(h.publications(), publications, 'camera frames never rebuild host entries');
+  assert.equal(
+    h.publications(),
+    publications,
+    'camera frames never rebuild host entries',
+  );
   h.lifecycle.destroy(h.state.viewer);
   assert.equal(h.labels.length, 0);
 });
@@ -214,7 +310,7 @@ test('wide and polygon titles use the Data Centers entry contract and persistent
   h.lifecycle.destroy(h.state.viewer);
 });
 
-test("labelAt finds the site whose label box was painted at a point, in CSS px", (t) => {
+test('labelAt finds the site whose label box was painted at a point, in CSS px', (t) => {
   const h = setup(t);
   h.markers.sync(h.records);
   const [first, second] = h.records.map((record) => record.id);
@@ -278,5 +374,42 @@ test('Contacts can select a point outside the normal title cap or an unnamed pol
     assert.equal(h.labels.filter((e) => e.selected).length, 1);
     assert.equal(h.labels.length, 512);
   }
+  h.lifecycle.destroy(h.state.viewer);
+});
+
+test('[Visual-3] nearby duplicate-title OSM fragments deduplicate to one canonical label', (t) => {
+  const h = setup(t);
+  const records = [
+    {
+      ...h.records[0],
+      id: 'way/edwards-main',
+      name: 'Edwards Air Force Base',
+      latitude: 34.905,
+      longitude: -117.884,
+      areaM2: 120_000_000,
+    },
+    {
+      ...h.records[0],
+      id: 'node/edwards-airfield',
+      name: 'Edwards Air Force Base',
+      latitude: 34.94,
+      longitude: -117.81,
+      areaM2: 5_000_000,
+    },
+    {
+      ...h.records[0],
+      id: 'way/vandenberg',
+      name: 'Vandenberg Space Force Base',
+      latitude: 34.742,
+      longitude: -120.572,
+      areaM2: 80_000_000,
+    },
+  ];
+  h.markers.sync(records);
+  assert.deepEqual(
+    h.labels.map((e) => e.id),
+    ['way/edwards-main', 'way/vandenberg'],
+    'duplicate nearby Edwards Air Force Base fragment must be deduplicated to the largest canonical installation',
+  );
   h.lifecycle.destroy(h.state.viewer);
 });

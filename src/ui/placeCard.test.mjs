@@ -169,7 +169,7 @@ const flightsLayer = (records, enabled = true) => ({
   stats: { count: records.length },
 });
 
-test('a place found by search opens its card: close-up map on top, place line, weather and daylight, suggestions', async (t) => {
+test('a place found by search opens its card: close-up map on top, place line, weather and daylight, no suggestions', async (t) => {
   useAirports(t, []);
   const { $, cards, search, flown, rows, pinia } = fixture(t, [
     flightsLayer([], false),
@@ -196,7 +196,7 @@ test('a place found by search opens its card: close-up map on top, place line, w
   assert.deepEqual(tiles, ['weather', 'daylight']);
   assert.match($('.place-details__tiles').textContent, /18 °C/);
   assert.equal(
-    $('.place-details__open'),
+    $('.view-context__suggest-open'),
     null,
     'no suggestions without mounted filter controls',
   );
@@ -205,16 +205,9 @@ test('a place found by search opens its card: close-up map on top, place line, w
   const presented = layerFinderFor(list);
   assert.ok(presented);
   await nextTick();
-  // Suggested here: global layers that are off, never Cameras (no declared coverage).
-  assert.deepEqual(
-    [...document.querySelectorAll('.place-details__chip')].map((chip) =>
-      chip.textContent.trim(),
-    ),
-    ['Live Flights', 'Satellites'],
-  );
-  $('.place-details__open').click();
-  assert.deepEqual(presented.selection.value.picked, ['flights', 'satellites']);
-  assert.deepEqual(finder.selection.picked, ['flights', 'satellites']);
+  // Suggested layers are deferred: no chips even with filter controls.
+  assert.equal($('.view-context__suggest'), null);
+  assert.equal(presented.selection.value.picked.length, 0);
   assert.ok(
     rows.every((row) => !row.enabled),
     'nothing switches on',

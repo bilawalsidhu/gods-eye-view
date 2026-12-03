@@ -124,8 +124,7 @@ html[dir='rtl']
   :is(
     .cockpit-news-list li *,
     .radio-stations__now-head strong,
-    .radio-stations__name,
-    .cockpit-radio-station
+    .radio-stations__name
   ) {
   unicode-bidi: plaintext;
 }

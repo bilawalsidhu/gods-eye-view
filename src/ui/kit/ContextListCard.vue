@@ -69,6 +69,7 @@ import {
   nextTick,
   onBeforeUnmount,
   onBeforeUpdate,
+  onMounted,
   onUpdated,
   ref,
   shallowRef,
@@ -149,9 +150,28 @@ const emit = defineEmits([
 
 const headId = computed(() => `context-list-card-${props.id}`);
 const memory = listCardMemory(props.id, props.pageSize);
+// A folded card with no matching rows has no toggle, so it opens to keep its
+// filters reachable; the stored fold comes back with the rows.
 const rowsOpen = computed(
-  () => !props.collapsible || props.forceOpen || (memory.open ?? true),
+  () =>
+    !props.collapsible ||
+    props.forceOpen ||
+    (memory.open ?? true) ||
+    (['ready', 'empty'].includes(presentationState.value) &&
+      !order.value.length),
 );
+// Working inside a card opened by its empty filter keeps it open when rows return.
+function keepSelfOpened(event) {
+  if (
+    memory.open !== false ||
+    props.forceOpen ||
+    order.value.length ||
+    !rowsOpen.value
+  )
+    return;
+  if (event.target?.closest?.('.context-list-card__head')) return;
+  memory.open = true;
+}
 function toggleRows() {
   memory.open = !rowsOpen.value;
 }
@@ -428,7 +448,13 @@ onUpdated(() => {
     card?.querySelector(`#${headId.value}`);
   next?.focus({ preventScroll: true });
 });
+onMounted(() => {
+  root.value.addEventListener('pointerdown', keepSelfOpened);
+  root.value.addEventListener('focusin', keepSelfOpened);
+});
 onBeforeUnmount(() => {
+  root.value.removeEventListener('pointerdown', keepSelfOpened);
+  root.value.removeEventListener('focusin', keepSelfOpened);
   const active = globalThis.document?.activeElement;
   if (!active || !root.value?.contains(active)) return;
   const scroller = scrollerOf();
@@ -632,7 +658,7 @@ onBeforeUnmount(() => {
           </nav>
         </div>
       </template>
-      <slot name="footer" />
+      <slot v-if="rowsOpen" name="footer" />
     </template>
   </section>
 </template>
