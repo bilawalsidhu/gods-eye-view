@@ -6328,6 +6328,42 @@ Replay transport uses one Play/Pause toggle plus Cancel. During ascent only the 
 
 When runtime behavior or architecture changes, update this file in the same change set as code updates.
 
+## Code scanning
+
+`.github/workflows/codeql.yml` used to run an **advanced** CodeQL setup in a
+repository whose **default setup** is enabled. GitHub refuses to process an
+advanced analysis while the default setup runs, so every `Analyze (…)` job
+failed on that conflict rather than on a finding, on every pull request. The
+workflow is removed: the failing checks disappear.
+
+**Removing it also removed the analysis.** The default setup is configured with
+no languages selected, and no analysis has ever been uploaded:
+
+```
+GET /repos/Neo690/GEV-IIN/code-scanning/default-setup
+  → state: configured, languages: [], updated_at: null
+GET /repos/Neo690/GEV-IIN/code-scanning/analyses
+  → 404 no analysis found
+```
+
+So the repository currently scans nothing, and a green `Analyze (…)` list would
+not mean it does. To restore coverage, in the repository settings:
+
+1. **Settings → Code security → Code scanning → Default setup → Configure.**
+2. Select the languages this repository ships: **JavaScript/TypeScript**
+   (`src/`, `build/`, `scripts/`, `server/`) and **Java/Kotlin** (`android/`),
+   plus **Swift** for `ios/` and **Actions** for the workflow files themselves.
+3. Save and wait for the first run under **Actions → CodeQL** (jobs named
+   `CodeQL` / `Analyze (…)`). A first analysis takes several minutes per
+   language; until one lands, **Security → Code scanning** stays empty.
+4. Verify with the API: `code-scanning/default-setup` lists the chosen
+   languages, and `code-scanning/analyses` returns an analysis instead of 404.
+
+Do not add an advanced workflow back while the default setup is enabled: that
+combination is exactly the red state this change removes, and GitHub keeps
+rejecting the upload with _"CodeQL analyses from advanced configurations cannot
+be processed when the default setup is enabled."_ Pick one setup, not both.
+
 ## Dependency security baseline
 
 The lockfile uses DOMPurify 3.4.17, protobufjs 8.8.0, PostCSS 8.5.28,
