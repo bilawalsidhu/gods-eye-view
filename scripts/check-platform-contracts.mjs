@@ -39,6 +39,7 @@ export const PLATFORM_FILES = Object.freeze([
   'src/data/inAppApi.js',
   'src/standalone/layerSources.js',
   'scripts/install-latest-apk.mjs',
+  'scripts/apk-badging.mjs',
   'scripts/prepare-ios-payload.mjs',
   'scripts/build-clock.mjs',
   'scripts/verify-published-assets.mjs',
@@ -345,8 +346,21 @@ export function evaluatePlatformContracts(files) {
         !androidGradle.includes('GEV_VERSION_CODE') &&
         !androidGradle.includes('GEV_VERSION_NAME') &&
         !androidWorkflow.includes('run_number') &&
-        androidWorkflow.includes('output-metadata.json'),
-      'Android stamps its versionName and versionCode from the build clock, and the notes read them back from the APK metadata',
+        !androidWorkflow.includes('output-metadata.json') &&
+        androidWorkflow.includes('node scripts/apk-badging.mjs') &&
+        androidWorkflow.includes('--github-env') &&
+        androidWorkflow.includes('--code-only') &&
+        androidWorkflow.includes('does not rise above the published') &&
+        textOf(files, 'scripts/apk-badging.mjs').includes(
+          'export function parseBadging',
+        ) &&
+        textOf(files, 'scripts/apk-badging.mjs').includes(
+          'if (!Number.isSafeInteger(Number(versionCode)))',
+        ) &&
+        textOf(files, 'scripts/apk-badging.mjs').includes(
+          'no package: line with a versionCode and versionName',
+        ),
+      'Android stamps both numbers from the build clock, the notes read them from the built APK with aapt badging, and the publisher refuses a versionCode that does not rise above the published one',
     ),
   );
 

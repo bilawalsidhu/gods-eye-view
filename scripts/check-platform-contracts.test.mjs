@@ -142,6 +142,30 @@ test('an Android version clock drift is caught', () => {
   assert.ok(failed(evaluatePlatformContracts(files), 'android.version'));
 });
 
+test('a workflow that trusts AGP metadata again is caught', () => {
+  const files = platformFiles();
+  files['.github/workflows/android-apk.yml'] += '\n# output-metadata.json\n';
+  assert.ok(failed(evaluatePlatformContracts(files), 'android.version'));
+});
+
+test('a publisher that stops comparing versionCodes is caught', () => {
+  const files = mutate(
+    '.github/workflows/android-apk.yml',
+    'does not rise above the published',
+    'differs from the published',
+  );
+  assert.ok(failed(evaluatePlatformContracts(files), 'android.version'));
+});
+
+test('an APK reader that stops refusing a malformed package line is caught', () => {
+  const files = mutate(
+    'scripts/apk-badging.mjs',
+    'if (!Number.isSafeInteger(Number(versionCode))) {',
+    'if (false) {',
+  );
+  assert.ok(failed(evaluatePlatformContracts(files), 'android.version'));
+});
+
 test('an iOS marketing version drift is caught', () => {
   const files = mutate(
     'ios/project.yml',

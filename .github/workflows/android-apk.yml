@@ -173,21 +173,49 @@ jobs:
           APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
           "$APKSIGNER" verify --print-certs "$APK"
 
+      - name: Read the version the APK carries
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          # The notes describe the file that will be uploaded, so the version is
+          # read from that file (`aapt badging`), not from an AGP intermediate
+          # whose path can move. The reader fails on a package line it cannot
+          # parse instead of reporting a version nothing verified.
+          node scripts/apk-badging.mjs "$APK" --github-env
+
+      - name: Refuse a versionCode that does not rise
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "this build: versionName $APK_VERSION_NAME, versionCode $APK_VERSION_CODE"
+          PREVIOUS=$(mktemp -d)
+          if gh release view apk-latest >/dev/null 2>&1; then
+            gh release download apk-latest --pattern gods-eye-view.apk --dir "$PREVIOUS"
+            PREVIOUS_CODE=$(node scripts/apk-badging.mjs "$PREVIOUS/gods-eye-view.apk" --code-only)
+            echo "published APK: versionCode $PREVIOUS_CODE"
+            # Android refuses an update whose versionCode is not above the
+            # installed one. Publishing a build that does not rise would point
+            # the rolling release at an APK every phone declines to install.
+            if [ "$APK_VERSION_CODE" -le "$PREVIOUS_CODE" ]; then
+              echo "::error::versionCode $APK_VERSION_CODE does not rise above the published $PREVIOUS_CODE"
+              exit 1
+            fi
+          else
+            echo "apk-latest does not exist yet: nothing to compare against"
+          fi
+
       - name: Publish the APK to the rolling release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           cp android/app/build/outputs/apk/release/app-release.apk gods-eye-view.apk
-          # The build stamps its version from the clock (android/app/build.gradle)
-          # and AGP records it beside the APK. Reading that file keeps the notes
-          # on the version the phone will compare, instead of recomputing a clock
-          # that has moved since the build started.
-          META=android/app/build/outputs/apk/release/output-metadata.json
-          test -f "$META"
-          NAME=$(node -p "require('./$META').elements[0].versionName")
-          CODE=$(node -p "require('./$META').elements[0].versionCode")
-          echo "APK version: $NAME (versionCode $CODE)"
+          # Read from this APK in an earlier step; ${VAR:?} turns a value that
+          # was never read into a failure instead of an empty note.
+          NAME=${APK_VERSION_NAME:?the APK version was not read}
+          CODE=${APK_VERSION_CODE:?the APK versionCode was not read}
           NOTES="Built from ${GITHUB_SHA} (${NAME}, versionCode ${CODE}) on ${GITHUB_REF_NAME}."
           gh release view apk-latest >/dev/null 2>&1 \
             || gh release create apk-latest --title "God's Eye View — Android" --notes "$NOTES" --latest
