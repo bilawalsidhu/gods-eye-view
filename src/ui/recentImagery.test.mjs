@@ -24,10 +24,20 @@ import {
 } from '../layers/recentImagery/testDoubles.mjs';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { fakeGlobePort } from '../testSupport/fakeGlobePort.mjs';
+import { t as translate } from '../i18n/index.js';
+import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
+import { escapeRegExp } from './omnibarRows.js';
 
 const S18 = 'S30:2026-09-18';
 const L16 = 'L30:2026-09-16';
 const V21 = 'VIIRS:2026-09-21';
+
+// The walk names the Recent Imagery buttons by the buttons' own labels.
+const USE_VIEW = translate(RI_BUTTON_LABELS.useView);
+const ZOOM_IN = translate(RI_BUTTON_LABELS.zoomIn);
+/** A pattern from a template whose ${} parts match literally. */
+const said = (strings, ...parts) =>
+  new RegExp(String.raw(strings, ...parts.map(escapeRegExp)));
 
 // ---- the test document ------------------------------------------------------
 // The readout renders its cards with Vue, so it runs in a real document. These
@@ -722,7 +732,7 @@ test('a search with no day to show gives the walk the list’s reason', async (t
   f.layer.enable();
   f.layer.setBox(BOX);
   const steps = imagerySteps();
-  const useView = steps.find((step) => /USE VIEW/.test(step.text()));
+  const useView = steps.find((step) => said`${USE_VIEW}`.test(step.text()));
   const readout = document.querySelector('.recent-imagery-readout');
   assert.equal(readout.dataset.days, undefined, 'not while it searches');
   f.catalog.searches.at(-1).resolve({ candidates: [], errors: [] });
@@ -742,20 +752,25 @@ test('a search with no day to show gives the walk the list’s reason', async (t
   assert.match(steps.at(-1).text(), /Every day is empty here/);
 });
 
-test('after ZOOM IN, a search with no day points the walk back at USE VIEW', async (t) => {
+test('after Zoom in, a search with no day points the walk back at Use view', async (t) => {
   const f = fixture(t);
   f.layer.setSources({ hls: true, viirs: false });
   f.layer.enable();
   f.layer.setBox({ west: 0, south: 0, east: 20, north: 20 });
   assert.equal(f.byId('ri-zoom-in').disabled, false);
-  const zoomStep = imagerySteps().find((step) => /ZOOM IN/.test(step.text()));
+  const zoomStep = imagerySteps().find((step) =>
+    said`${ZOOM_IN}`.test(step.text()),
+  );
   f.layer.setBox(BOX);
   f.catalog.searches.at(-1).resolve({ candidates: [], errors: [] });
   await settle();
   assert.equal(f.byId('ri-zoom-in').disabled, true);
   assert.match(zoomStep.text(), /No imagery/);
-  assert.match(zoomStep.text(), /Move or zoom the map, then press USE VIEW/);
-  assert.doesNotMatch(zoomStep.text(), /ZOOM IN/);
+  assert.match(
+    zoomStep.text(),
+    said`Move or zoom the map, then press ${USE_VIEW}`,
+  );
+  assert.doesNotMatch(zoomStep.text(), said`${ZOOM_IN}`);
   assert.deepEqual(zoomStep.targets(), [f.byAction('use-view')]);
 });
 

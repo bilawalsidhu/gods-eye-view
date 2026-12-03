@@ -16,6 +16,7 @@ import {
 } from '../i18n/index.js';
 import { createImagerySplit, globeSplitTarget } from './imagerySplit.js';
 import RecentImageryReadout from './recentImagery/RecentImageryReadout.vue';
+import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
 import { listCardMemory } from './kit/ContextListCard.vue';
 import { setContextListPresence } from './contextLists.js';
 import {
@@ -342,7 +343,7 @@ export function createRecentImageryPanel({
           },
           {
             id: 'use-view',
-            label: t('USE VIEW'),
+            label: t(RI_BUTTON_LABELS.useView),
             title: t('Use the current view as the box'),
             onClick: () => {
               exportError = null;

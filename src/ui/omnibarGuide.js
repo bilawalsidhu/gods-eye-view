@@ -19,6 +19,7 @@ import { t } from '../i18n/index.js';
 import { exclusiveSurfaceActive } from '../exclusiveSurfaces.js';
 import { LABEL_LAYERS } from './labelLayers.js';
 import { contextListShown } from './contextLists.js';
+import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
 import {
   CAMERA_SETTINGS_EVENT,
   ESCAPE_OWNING_DIALOGS,
@@ -282,7 +283,7 @@ function imageryListSteps(isOn) {
   const inList = (selector) => $(`#recent-imagery-panel-body ${selector}`);
   const useView = () => inList('[data-action-id="use-view"]');
   const zoomIn = () => inList('#ri-zoom-in');
-  // ZOOM IN is offered while the view is refused as too wide.
+  // Zoom in is offered while the view is refused as too wide.
   const zoomOffered = () => zoomIn()?.disabled === false;
   const hasDay = () => Boolean(inList('.ri-card'));
   const readout = () => inList('.recent-imagery-readout');
@@ -297,10 +298,10 @@ function imageryListSteps(isOn) {
   const pressUseView = () =>
     noDayReason()
       ? t('Move or zoom the map, then press {action}', {
-          action: t('USE VIEW'),
+          action: t(RI_BUTTON_LABELS.useView),
         })
       : t('Press {action} to look for images of the area in view', {
-          action: t('USE VIEW'),
+          action: t(RI_BUTTON_LABELS.useView),
         });
   let pickOnEntry;
   // With the mode's slots pinned, clicking a day only focuses it.
@@ -336,15 +337,15 @@ function imageryListSteps(isOn) {
       done: () => hasDay() || zoomOffered(),
     },
     {
-      // Zoomed in and still no day: ZOOM IN is spent, so back to USE VIEW.
+      // Zoomed in, still no day: zoom in is spent; back to the view button.
       targets: () => (noDayReason() ? [useView()] : [zoomIn(), useView()]),
       text: () =>
         withReason(
           noDayReason()
             ? pressUseView()
             : t('Press {zoom}, then {action} again', {
-                zoom: t('ZOOM IN'),
-                action: t('USE VIEW'),
+                zoom: t(RI_BUTTON_LABELS.zoomIn),
+                action: t(RI_BUTTON_LABELS.useView),
               }),
         ),
       liveText: true,
@@ -356,7 +357,7 @@ function imageryListSteps(isOn) {
         pickOnEntry = readout()?.dataset.dayPick;
       },
       // With the slots pinned, point at another day's chip, or the next
-      // page. When every day goes (all found empty), back to USE VIEW.
+      // page. When every day goes (all found empty), back to the view button.
       targets: () => [
         !hasDay() && noDayReason()
           ? useView()

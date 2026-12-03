@@ -21,10 +21,20 @@ import {
   showContextList,
 } from './contextLists.js';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
+import { t as translate } from '../i18n/index.js';
+import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
+import { escapeRegExp } from './omnibarRows.js';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const $ = (selector) => document.querySelector(selector);
 const until = (t, check) => t.waitFor(check, { timeout: 5000 });
+
+// The walk names the Recent Imagery buttons by the buttons' own labels.
+const USE_VIEW = translate(RI_BUTTON_LABELS.useView);
+const ZOOM_IN = translate(RI_BUTTON_LABELS.zoomIn);
+/** A pattern from a template whose ${} parts match literally. */
+const said = (strings, ...parts) =>
+  new RegExp(String.raw(strings, ...parts.map(escapeRegExp)));
 
 // The walk looks at its step four times a second and moves on 350 ms after
 // a press. To check that it stayed, wait out three looks (or its end) rather
@@ -433,7 +443,7 @@ function imageryWalk(enabled = true) {
   );
 }
 
-test('the Recent Imagery walk ends on its list in Context: Lists, Imagery, USE VIEW, a day', (t) => {
+test('the Recent Imagery walk ends on its list in Context: Lists, Imagery, Use view, a day', (t) => {
   const { contextButton, listsTab, imageryTab, useView, days, addDay } =
     contextWithImagery(t);
   const steps = imageryWalk();
@@ -479,51 +489,59 @@ test('the Recent Imagery walk ends on its list in Context: Lists, Imagery, USE V
   assert.ok(flights.at(-1).offer);
 });
 
-test('a refused USE VIEW keeps the walk there; ZOOM IN, then USE VIEW, leads to a day', async (t) => {
+test('a refused Use view keeps the walk there; Zoom in, then Use view, leads to a day', async (t) => {
   const { useView, zoomIn, addDay } = contextWithImagery(t);
   const steps = imageryWalk();
-  const useViewIndex = steps.findIndex((step) => /USE VIEW/.test(step.text()));
+  const useViewIndex = steps.findIndex((step) =>
+    said`${USE_VIEW}`.test(step.text()),
+  );
   t.after(() => $('.gev-guide-close')?.click());
   const looked = walkLooks(t);
   startGuide(steps.slice(useViewIndex), { title: 'Recent Imagery' });
   const text = () => $('.gev-guide-text')?.textContent ?? '';
   await settle();
-  assert.match(text(), /USE VIEW/);
+  assert.match(text(), said`${USE_VIEW}`);
   useView.click();
   await looked();
-  assert.match(text(), /USE VIEW/);
+  assert.match(text(), said`${USE_VIEW}`);
   assert.doesNotMatch(text(), /Pick a day/);
   zoomIn.disabled = false;
-  await until(t, () => assert.match(text(), /ZOOM IN, then USE VIEW again/));
+  await until(t, () =>
+    assert.match(text(), said`${ZOOM_IN}, then ${USE_VIEW} again`),
+  );
   zoomIn.click();
   await looked();
-  assert.match(text(), /ZOOM IN/);
+  assert.match(text(), said`${ZOOM_IN}`);
   useView.click();
   zoomIn.disabled = true;
   addDay();
   await until(t, () => assert.match(text(), /Pick a day/));
 });
 
-test('after ZOOM IN, a search with no day points back at USE VIEW, not the spent ZOOM IN', async (t) => {
+test('after Zoom in, a search with no day points back at Use view, not the spent Zoom in', async (t) => {
   const { useView, zoomIn, days } = contextWithImagery(t);
   const readout = useView.parentNode;
   const steps = imageryWalk();
-  const useViewIndex = steps.findIndex((step) => /USE VIEW/.test(step.text()));
+  const useViewIndex = steps.findIndex((step) =>
+    said`${USE_VIEW}`.test(step.text()),
+  );
   t.after(() => $('.gev-guide-close')?.click());
   startGuide(steps.slice(useViewIndex), { title: 'Recent Imagery' });
   const text = () => $('.gev-guide-text')?.textContent ?? '';
   await settle();
   zoomIn.disabled = false;
-  await until(t, () => assert.match(text(), /ZOOM IN, then USE VIEW again/));
-  // Zoomed in, USE VIEW searched again and found nothing.
+  await until(t, () =>
+    assert.match(text(), said`${ZOOM_IN}, then ${USE_VIEW} again`),
+  );
+  // Zoomed in, Use view searched again and found nothing.
   zoomIn.disabled = true;
   const state = days.appendChild(document.createElement('div'));
   state.className = 'context-list-card__state';
   state.textContent = 'No imagery';
   readout.dataset.days = '0';
   await until(t, () => assert.match(text(), /No imagery/));
-  assert.match(text(), /Move or zoom the map, then press USE VIEW/);
-  assert.doesNotMatch(text(), /ZOOM IN/);
+  assert.match(text(), said`Move or zoom the map, then press ${USE_VIEW}`);
+  assert.doesNotMatch(text(), said`${ZOOM_IN}`);
   const zoomStep = steps[useViewIndex + 1];
   assert.equal(zoomStep.targets().length, 1);
   assertSameNode(zoomStep.targets()[0], useView);
@@ -591,17 +609,19 @@ test('with only the shown day to pick, the day step points at the pager, or is d
   assert.equal(day.done(), true);
 });
 
-test('a search that finds no day says why on USE VIEW, and on the day step once its days go', async (t) => {
+test('a search that finds no day says why on Use view, and on the day step once its days go', async (t) => {
   const { useView, days, addDay } = contextWithImagery(t);
   const readout = useView.parentNode;
   const steps = imageryWalk();
-  const useViewIndex = steps.findIndex((step) => /USE VIEW/.test(step.text()));
+  const useViewIndex = steps.findIndex((step) =>
+    said`${USE_VIEW}`.test(step.text()),
+  );
   t.after(() => $('.gev-guide-close')?.click());
   startGuide(steps.slice(useViewIndex), { title: 'Recent Imagery' });
   const text = () => $('.gev-guide-text')?.textContent ?? '';
   await settle();
   assert.doesNotMatch(text(), /No imagery/);
-  assert.match(text(), /Press USE VIEW to look for images/);
+  assert.match(text(), said`Press ${USE_VIEW} to look for images`);
   const status = $('.gev-guide-status');
   const announced = status.textContent;
   // The list's own words for an empty search.
@@ -611,7 +631,7 @@ test('a search that finds no day says why on USE VIEW, and on the day step once 
   readout.dataset.days = '0';
   await until(t, () => assert.match(text(), /No imagery/));
   // The same view would search the same way: move first.
-  assert.match(text(), /Move or zoom the map, then press USE VIEW/);
+  assert.match(text(), said`Move or zoom the map, then press ${USE_VIEW}`);
   // The callout follows the search; the status line keeps the step's words.
   assert.equal(status.textContent, announced);
   state.remove();
@@ -624,6 +644,6 @@ test('a search that finds no day says why on USE VIEW, and on the day step once 
   days.appendChild(state);
   readout.dataset.days = '0';
   await until(t, () => assert.match(text(), /Every day is empty here/));
-  assert.match(text(), /Move or zoom the map, then press USE VIEW/);
+  assert.match(text(), said`Move or zoom the map, then press ${USE_VIEW}`);
   assertSameNode(steps.at(-1).targets()[0], useView);
 });
