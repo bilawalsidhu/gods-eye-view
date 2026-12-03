@@ -1022,3 +1022,21 @@ test("a sibling layer's item over a stand-in fire wins the click", () => {
     unregisterPickOwner('flights');
   }
 });
+
+test("a fire revealed past the filter is drawn past the close band's cap", (t) => {
+  const fires = Array.from({ length: 3001 }, (_, i) => makeFire({
+    index: i, lat: 30.51 + i * 0.001, frp: 5000 - i, acqMs: 1_753_600_000_000 + i,
+  }));
+  const priorDocument = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => null }) };
+  t.after(() => {
+    if (priorDocument === undefined) delete globalThis.document;
+    else globalThis.document = priorDocument;
+  });
+  const h = harness({ fires, withDataSource: true });
+  t.after(() => { h.layer.destroy(h.viewer); h.cleanup(); });
+  const weak = fires.at(-1);
+  h.layer.revealFire(fireDetectionKey(weak));
+  h.layer._renderLodForTest('close');
+  assert.ok(h.layer.getContextRecord(`firms-${weak.index}`));
+});

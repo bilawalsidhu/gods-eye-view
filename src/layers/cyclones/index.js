@@ -117,6 +117,32 @@ export function createCyclonesLayer({
   const notify = () => listener?.();
   const selected = () =>
     snapshot?.storms.find((storm) => storm.id === selectedId) || null;
+  function stormRecord(storm, id) {
+    const lat = storm.position?.latitude;
+    const lon = storm.position?.longitude;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    return {
+      id,
+      lat,
+      lon,
+      name: storm.name || null,
+      classification: storm.classification || null,
+      basin: storm.basin || null,
+      windKt: Number.isFinite(storm.windKt) ? storm.windKt : null,
+      pressureHpa: Number.isFinite(storm.pressureHpa)
+        ? storm.pressureHpa
+        : null,
+    };
+  }
+  function contextStorm(id) {
+    if (typeof id !== 'string' || !id.startsWith('cyclone:')) return undefined;
+    if (!enabled || destroyed) return null;
+    return (
+      snapshot?.storms.find(
+        (storm) => storm.id === id.slice('cyclone:'.length),
+      ) ?? null
+    );
+  }
   function clearSelectedContext({ evicted = false } = {}) {
     if (selectedContextStormId) {
       if (!evicted)
@@ -520,6 +546,30 @@ export function createCyclonesLayer({
       return controls;
     },
     /**
+     * Every active storm the layer holds, as Context's nearest list fills
+     * past the radius (nearest first): the ids getContextRecord and pickById accept.
+     * @returns {Array<{id: string, name: string, lat: number, lon: number}>}
+     */
+    getSeenRecords() {
+      if (!enabled || destroyed) return [];
+      const records = [];
+      for (const storm of snapshot?.storms || []) {
+        const record = stormRecord(storm, `cyclone:${storm.id}`);
+        if (record) records.push(record);
+      }
+      return records;
+    },
+    getContextRecord(id) {
+      const storm = contextStorm(id);
+      return storm && stormRecord(storm, id);
+    },
+    pickById(id) {
+      const storm = contextStorm(id);
+      if (!storm) return false;
+      layer.setParams({ stormId: storm.id });
+      return selectedId === storm.id;
+    },
+    /**
      * Snapshot loaded active storms as plain JSON-safe records for the analyst
      * query engine. On demand only (once per spoken query); [] while the
      * layer is off.
@@ -528,23 +578,11 @@ export function createCyclonesLayer({
      */
     getAnalystRecords(maxCount = Infinity) {
       if (!enabled || destroyed) return [];
-      const num = (v) => (Number.isFinite(v) ? v : null);
       const result = [];
       for (const storm of snapshot?.storms || []) {
         if (result.length >= maxCount) break;
-        const lat = storm.position?.latitude;
-        const lon = storm.position?.longitude;
-        if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-        result.push({
-          id: storm.name || storm.id,
-          name: storm.name || null,
-          classification: storm.classification || null,
-          basin: storm.basin || null,
-          lat,
-          lon,
-          windKt: num(storm.windKt),
-          pressureHpa: num(storm.pressureHpa),
-        });
+        const record = stormRecord(storm, `cyclone:${storm.id}`);
+        if (record) result.push(record);
       }
       return result;
     },

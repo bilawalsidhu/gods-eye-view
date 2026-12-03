@@ -38,7 +38,12 @@ export function shouldRetryAfterActiveTle({
   );
 }
 
-export function createIngestion({ state: layerState, parts, source }) {
+export function createIngestion({
+  state: layerState,
+  parts,
+  source,
+  services,
+}) {
   function clearPostTleRetry() {
     if (layerState._retryTimer) clearTimeout(layerState._retryTimer);
     layerState._retryTimer = null;
@@ -140,10 +145,10 @@ export function createIngestion({ state: layerState, parts, source }) {
         manager.setLayerParams('satellites', kept.display);
     }
     if (layerState._satelliteStateBeforeMission.display) {
-      manager.setLayerParams('satellites', {
-        showPoints: false,
-        showOrbits: false,
-      });
+      // Missions turns Satellites on, so its points show like the layer's own.
+      const { showPoints, showOrbits } =
+        parts.policyHelpers.satelliteParamsForSpaceMissions(null);
+      manager.setLayerParams('satellites', { showPoints, showOrbits });
     }
     if (manager.isEnabled('satellites')) return;
     const activation = Promise.resolve(manager.setEnabled('satellites', true));
@@ -170,6 +175,31 @@ export function createIngestion({ state: layerState, parts, source }) {
         layerState._satelliteActivationPromise = null;
       }
     }
+  }
+
+  function borrowRestoredSatellites() {
+    const manager = layerState._dataManager;
+    if (!manager || !layerState._enabled) return;
+    const kept = layerState._satelliteStateBeforeMission;
+    const { showPoints, showOrbits } =
+      parts.policyHelpers.satelliteParamsAfterSpaceMissions(
+        kept?.display ?? manager.getLayerParams('satellites'),
+      );
+    layerState._satelliteStateBeforeMission = {
+      enabled: false,
+      display: { showPoints, showOrbits },
+    };
+    manager.setLayerParams('satellites', {
+      showPoints: true,
+      showOrbits: false,
+    });
+  }
+
+  function keepRestoredSatellites() {
+    // Return the temporary display settings now that the share owns visibility.
+    const display = layerState._satelliteStateBeforeMission?.display;
+    layerState._satelliteStateBeforeMission = null;
+    if (display) layerState._dataManager?.setLayerParams('satellites', display);
   }
 
   async function restoreSatelliteDependency() {
@@ -249,6 +279,16 @@ export function createIngestion({ state: layerState, parts, source }) {
       if (layerState._renderedTleText === layerState._activeTleText)
         clearPostTleRetry();
       layerState._count = launches.length;
+      // Pad ground heights are fetched ahead, so a replay's climb starts on
+      // the ground rather than inside it.
+      services?.groundFloor?.warmGroundFloor?.(
+        launches
+          .filter(
+            (launch) =>
+              Number.isFinite(launch.lat) && Number.isFinite(launch.lon),
+          )
+          .map((launch) => ({ lat: launch.lat, lon: launch.lon })),
+      );
       // The roster reads these to tell a loaded empty index from loading.
       layerState._lastUpdate = Date.now();
       layerState._lastError = null;
@@ -332,6 +372,8 @@ export function createIngestion({ state: layerState, parts, source }) {
     clearPostTleRetry,
     captureSatelliteDependency,
     restoreSatelliteDependency,
+    borrowRestoredSatellites,
+    keepRestoredSatellites,
     methods,
   };
 }

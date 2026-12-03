@@ -1084,6 +1084,7 @@ test('quake overlays take the click over a nearby or exact fire; a bare fire act
   const state = {
     _viewer: h.viewer,
     _icons: { id: fireHit.set },
+    _heldFires: [],
     _pickIndexById: new Map([[fireHit.id, fire]]),
     _fireByCardId: new Map(),
     _contextIds: new Set(),

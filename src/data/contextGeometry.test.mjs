@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   contextLine,
+  footprintGroundDistance,
   linePointWithinRadius,
   linePointInRect,
 } from './contextGeometry.js';
@@ -57,4 +58,26 @@ test('a line point in the rectangle is the nearest one the visibility test accep
     nearest(() => false),
     null,
   );
+});
+
+test('a point on the far side of the globe is not inside the view footprint', () => {
+  const eye = { lat: 36, lon: -118 };
+  const corners = [
+    { lat: 56, lon: -143 },
+    { lat: 56, lon: -93 },
+    { lat: 16, lon: -98 },
+    { lat: 16, lon: -138 },
+  ];
+  const distance = footprintGroundDistance(corners, eye, 3_000_000);
+  assert.ok(distance, 'a footprint distance function');
+  assert.equal(distance(eye), 0, 'the centre is inside');
+  const nearOutside = distance({ lat: 14, lon: -118 });
+  assert.ok(
+    nearOutside > 0 && nearOutside < 1000,
+    `near exterior point ${nearOutside}`,
+  );
+  const antipode = distance({ lat: -36, lon: 62 });
+  const pariaman = distance({ lat: -0.62, lon: 100.12 });
+  assert.ok(antipode > 5000, `antipode is ${antipode} km from the view`);
+  assert.ok(pariaman > 5000, `Pariaman is ${pariaman} km from the view`);
 });

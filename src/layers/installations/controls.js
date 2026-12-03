@@ -13,6 +13,12 @@ import { cameraOf } from '../../render/rendererOf.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { approximateSurfaceDistanceM } from './model.js';
 
+/** The type the map label shows (BASE, AIRFIELD) as a card reads it: Base. */
+const typeLabel = (klass) => {
+  const text = installationClassLabel(klass).toLocaleLowerCase();
+  return text.charAt(0).toLocaleUpperCase() + text.slice(1);
+};
+
 export function createControls({
   state: layerState,
   services,
@@ -38,6 +44,17 @@ export function createControls({
       layerState.panel?.invalidate();
     }
   }
+
+  /** The shared row for analyst queries and remembered lists. */
+  const analystRow = (record) => ({
+    id: record.id || record.name,
+    name: record.name || null,
+    class: record.class || null,
+    installationType: typeLabel(record.class),
+    kind: record.kind || null,
+    lat: record.latitude,
+    lon: record.longitude,
+  });
 
   const detectResult = [];
   const detectPool = [];
@@ -200,6 +217,7 @@ export function createControls({
       if (!record || record.kind !== 'installation') return null;
       return {
         ...record,
+        installationType: typeLabel(record.class),
         position: fromDegrees(
           record.longitude,
           record.latitude,
@@ -273,6 +291,19 @@ export function createControls({
       return true;
     },
 
+    /** Installations loaded earlier this session, as getAnalystRecords gives them. */
+    getSeenRecords() {
+      if (!layerState.enabled || !layerState.seen) return [];
+      const result = [];
+      for (const record of layerState.seen.values())
+        if (
+          Number.isFinite(record.latitude) &&
+          Number.isFinite(record.longitude)
+        )
+          result.push(analystRow(record));
+      return result;
+    },
+
     /**
      * Snapshot loaded mapped installations as plain JSON-safe records for the analyst
      * query engine. On demand only (once per spoken query); [] while the
@@ -290,14 +321,7 @@ export function createControls({
           !Number.isFinite(record.longitude)
         )
           continue;
-        result.push({
-          id: record.id || record.name,
-          name: record.name || null,
-          class: record.class || null,
-          kind: record.kind || null,
-          lat: record.latitude,
-          lon: record.longitude,
-        });
+        result.push(analystRow(record));
       }
       return result;
     },

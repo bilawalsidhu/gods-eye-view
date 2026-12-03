@@ -88,6 +88,14 @@ export const DATA_CREDITS = [
       "· each photo keeps its author's open licence, credited beside it",
   },
   {
+    key: 'wikimedia-commons-vessel-photos',
+    html:
+      'Vessel photos (when Open Vessel Photos has none): ' +
+      '<a href="https://commons.wikimedia.org" target="_blank" rel="noopener">Wikimedia Commons</a>, found through ' +
+      '<a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a> (CC0) ' +
+      "· each photo keeps its author's licence, credited beside it",
+  },
+  {
     key: 'aisstream',
     html:
       'Live vessels (AIS): ' +

@@ -540,8 +540,12 @@ export function createShipwrecksLayer({
           era: eraOf(record),
           lat: record.lat,
           lon: record.lon,
-          depth: record.depth,
+          depthM: record.depth,
+          // As its map card lists them.
           casualties: record.casualties,
+          survivors: record.survivors,
+          country: record.country,
+          cause: record.cause,
         });
       }
       return out;

@@ -1,6 +1,10 @@
 import { adaptFirmsRecords } from '../../data/firmsAdapt.js';
 import { fireDetectionKey } from '../../data/firmsLabels.js';
-import { filterFires } from '../../data/firmsIntensity.js';
+import {
+  filterFires,
+  firePassesFilter,
+  isDefaultFireFilter,
+} from '../../data/firmsIntensity.js';
 import { msg } from '../../i18n/index.js';
 import { isSnapshotEnd } from './windowLabel.js';
 
@@ -54,7 +58,9 @@ export function createIngestion({
       layerState._allFiresByFrp = [...layerState._allFires].sort(
         (a, b) => b.frp - a.frp,
       );
-      applyFilter();
+      applyFilter(
+        previousSelection ? fireDetectionKey(previousSelection) : null,
+      );
       // Data age, not response age: a stale proxy payload truthfully reads old.
       layerState._lastUpdate = Number.isFinite(payload?.fetchedAt)
         ? payload.fetchedAt
@@ -93,6 +99,30 @@ export function createIngestion({
     }
   }
 
+  /** The loaded fires with these detection keys; only fires at a key's position are keyed. */
+  function firesWithKeys(keys) {
+    const found = new Set();
+    if (!keys.size) return found;
+    const wanted = [...keys].map((key) => {
+      const [, lat, lon] = key.split(':', 3);
+      return { key, lat: Number(lat), lon: Number(lon) };
+    });
+    const resolved = new Set();
+    for (const fire of layerState._allFires) {
+      for (const { key, lat, lon } of wanted)
+        if (
+          !(Math.abs(fire.lat - lat) > 0.0001) &&
+          !(Math.abs(fire.lon - lon) > 0.0001) &&
+          fireDetectionKey(fire) === key
+        ) {
+          found.add(fire);
+          resolved.add(key);
+        }
+      if (resolved.size === wanted.length) break;
+    }
+    return found;
+  }
+
   /**
    * Run the intensity filter over the loaded payload. This is the ONE place
    * the shown set is derived: `_fires` / `_firesByFrp` feed markers, cards,
@@ -101,14 +131,36 @@ export function createIngestion({
    * the heat raster are built per shown set, so their caches go with it.
    */
 
-  function applyFilter() {
-    layerState._fires = filterFires(layerState._allFires, layerState._filter);
+  function applyFilter(heldKey = null) {
+    const filter = layerState._filter;
     layerState._cellCacheByGrid.clear();
     layerState._heatRaster = null;
-    layerState._firesByFrp = filterFires(
-      layerState._allFiresByFrp,
-      layerState._filter,
+    // A fire picked from Context's "outside the filter" list, the selected
+    // one, and (during a refresh) the one selected before stay drawn past
+    // the filter.
+    const held = firesWithKeys(
+      new Set(
+        [
+          layerState._revealedKey,
+          heldKey,
+          layerState._selectedFire
+            ? fireDetectionKey(layerState._selectedFire)
+            : null,
+        ].filter(Boolean),
+      ),
     );
+    layerState._heldFires = [...held];
+    const shows =
+      held.size && !isDefaultFireFilter(filter)
+        ? (fire) => held.has(fire) || firePassesFilter(fire, filter)
+        : null;
+    layerState._fires = shows
+      ? layerState._allFires.filter(shows)
+      : filterFires(layerState._allFires, filter);
+    components.queries?.resetListMemos();
+    layerState._firesByFrp = shows
+      ? layerState._allFiresByFrp.filter(shows)
+      : filterFires(layerState._allFiresByFrp, filter);
     layerState._count = layerState._fires.length;
     layerState._totalCount = layerState._allFires.length;
   }
@@ -139,5 +191,5 @@ export function createIngestion({
     },
   };
 
-  return { loadHeatmap, applyFilter, findMatchingFire, methods };
+  return { loadHeatmap, firesWithKeys, applyFilter, findMatchingFire, methods };
 }

@@ -675,6 +675,20 @@ export function createFirePerimetersLayer({
       _stale = false;
     },
 
+    /**
+     * Every incident the feed holds, at its card anchor, so Context lists the
+     * nearest past the view when few are in it.
+     */
+    getSeenRecords() {
+      if (!_draw || !_enabled) return [];
+      return Array.from(_fireById.values(), ({ id, name, anchor }) => ({
+        id,
+        name: name || id,
+        lat: anchor.lat,
+        lon: anchor.lon,
+      }));
+    },
+
     /** Snapshot incident facts at each fire's card anchor for Context, Nearby and search. */
     getAnalystRecords(maxCount = 2000) {
       if (!_draw || !_enabled) return [];
@@ -733,6 +747,21 @@ export function createFirePerimetersLayer({
       };
     },
 
+    /** Select an incident from Context, as a click on it does (no flight: the caller frames it). */
+    pickById(id) {
+      const key = String(id ?? '');
+      if (!_enabled || !_fireById.has(key)) return false;
+      selectFire(key);
+      return true;
+    },
+    isSelected(id) {
+      return _selectedId !== null && _selectedId === String(id);
+    },
+    clearSelection(id) {
+      if (!layer.isSelected(id)) return;
+      resetSelection();
+      publishSelectedCard();
+    },
     getStats() {
       return {
         count: _fireById.size,

@@ -25,6 +25,9 @@ import {
   earthquakeZoomLabel,
   earthquakeDiscRadiusM,
   describeEarthquake,
+  earthquakeSeverityName,
+  earthquakeDepthBandName,
+  earthquakeEventLink,
 } from './model.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { msg } from '../../i18n/marker.js';
@@ -197,7 +200,25 @@ export function createEarthquakesLayer({
 
   /** The analyst record of an event, keyed by its stable id. */
   function contextRecord(event) {
-    return mapAnalystRecord({ ...event, usgsId: event.stableId });
+    const record = mapAnalystRecord({ ...event, usgsId: event.stableId });
+    // The card's lead: the class words (English keys the card translates),
+    // the depth band's colour and the USGS page.
+    Object.defineProperty(record, 'presentation', {
+      enumerable: false,
+      value: {
+        severity: Number.isFinite(record.magnitude)
+          ? earthquakeSeverityName(record.magnitude)
+          : '',
+        depthBand: Number.isFinite(record.depthKm)
+          ? earthquakeDepthBandName(record.depthKm)
+          : '',
+        depthColor: Number.isFinite(record.depthKm)
+          ? depthAccent(record.depthKm)
+          : '',
+        link: earthquakeEventLink(event.usgsId ?? event.stableId),
+      },
+    });
+    return record;
   }
 
   /** The drawn event a click's draw hit is on: an item of this layer's set. */
@@ -632,6 +653,19 @@ export function createEarthquakesLayer({
     getContextRecord(id) {
       const event = _enabled ? contextEvent(id) : null;
       return event ? contextRecord(event) : null;
+    },
+
+    /**
+     * Every quake the feed holds, so Context lists the nearest past the
+     * view when few are in it (the feed is worldwide, so all are known).
+     */
+    getSeenRecords() {
+      if (!_enabled || !_events.length) return [];
+      return _events.map((event) => {
+        const record = mapAnalystRecord({ ...event, usgsId: event.stableId });
+        record.name = record.place || record.id;
+        return record;
+      });
     },
 
     /**

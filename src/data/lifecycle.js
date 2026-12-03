@@ -2383,6 +2383,7 @@ export class LayerLifecycle {
         icon: entry.module.icon,
         source: entry.module.source,
         showInTogglePanel: entry.module.showInTogglePanel !== false,
+        disposition: this._registrationDispositions?.get(id),
         // Whose row or readout text follows the scene's time: the panel reads
         // it again when the time moves, and the layer pushes nothing for it.
         followsTime: entry.module.panelFollowsTime === true,

@@ -8,7 +8,12 @@ import {
   sub,
   unitVector,
 } from '../geo/vector.js';
-import { EARTH_RADIUS_KM, greatCircleKm, isGeoPoint } from '../geoDistance.js';
+import {
+  EARTH_RADIUS_KM,
+  greatCircleKm,
+  isGeoPoint,
+  wrapLon,
+} from '../geoDistance.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { horizonFrom } from '../geo/horizon.js';
 
@@ -162,7 +167,11 @@ export function footprintGroundDistance(corners, eye, heightM) {
       radius: Math.sqrt(Math.max(0, 1 - offset * offset)),
     };
   });
+  const cameraDistance = magnitude(footprint.camera);
+  const up = scale(footprint.camera, 1 / cameraDistance);
+  const horizon = EARTH_RADIUS_KM / cameraDistance;
   const contains = (point) =>
+    dot(point, up) >= horizon - 1e-12 &&
     edges.every(({ normal, offset }) => dot(normal, point) >= offset - 1e-12);
   return (at) => {
     const point = at.x === undefined ? unitVector(at.lat, at.lon) : at;
@@ -236,7 +245,7 @@ function longitudePieces(dx) {
 function closestParameter(a, dx, dy, center, distanceAt, start = 0, end = 1) {
   if (start === end || (!dx && !dy)) return start;
   // A meridian or parallel has an analytic minimum on the sphere.
-  if (!dx || !dy) {
+  if (center && (!dx || !dy)) {
     const rad = Math.PI / 180;
     const lon = longitudeDelta(center.lon - a.lon);
     const centerLat = center.lat * rad;
@@ -275,6 +284,39 @@ function closestParameter(a, dx, dy, center, distanceAt, start = 0, end = 1) {
     consider((left + right) / 2);
   }
   return best;
+}
+
+/** Find the point on a drawn path nearest the ground footprint. */
+export function linePointNearestFootprint(paths, distanceToFootprint, limitKm) {
+  let at = null;
+  let km = limitKm;
+  for (const { points } of paths) {
+    const path = points();
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1];
+      const b = path[i];
+      const dx = longitudeDelta(b.lon - a.lon);
+      const dy = b.lat - a.lat;
+      const pointAt = (t) => ({
+        lat: a.lat + dy * t,
+        lon: wrapLon(a.lon + dx * t),
+      });
+      const distanceAt = (t) => distanceToFootprint(pointAt(t));
+      if (
+        Math.min(distanceAt(0), distanceAt(1)) -
+          segmentLengthBound(a.lat, b.lat, dx) >
+        km
+      )
+        continue;
+      const t = closestParameter(a, dx, dy, null, distanceAt);
+      const distance = distanceAt(t);
+      if (distance < km) {
+        km = distance;
+        at = { ...pointAt(t), lineAnchor: true };
+      }
+    }
+  }
+  return { at, km };
 }
 
 /** Upper bound on the distance travelled along a segment in degrees. */

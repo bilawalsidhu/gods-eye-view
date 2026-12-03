@@ -1,3 +1,4 @@
+import { firePassesFilter } from '../../data/firmsIntensity.js';
 import {
   FIRMS_OVERLAY_SOURCE_ID,
   fireDetectionKey,
@@ -127,13 +128,33 @@ export function createSelection({
   }
 
   /**
+   * Let go of a fire the selection kept: one the filter hides goes back
+   * under it; one it shows is simply no longer drawn past the band's cap.
+   */
+  function releaseHeld(fire) {
+    if (!fire || fireDetectionKey(fire) === layerState._revealedKey) return;
+    if (firePassesFilter(fire, layerState._filter)) {
+      layerState._heldFires = layerState._heldFires.filter(
+        (held) => held !== fire,
+      );
+      return;
+    }
+    components.ingestion.applyFilter();
+    if (layerState._enabled) components.rendering.renderCurrentLod(true);
+    layerState._panel?.invalidate();
+  }
+
+  /**
    * Select a fire: show its detail label and mark it selected in the shared
    * context store so voice "what's selected" resolves to it.
    * @param {Object} fire - Detection record.
    */
 
   function selectFire(fire, publishSelection = true) {
+    const previous = layerState._selectedFire;
     layerState._selectedFire = fire;
+    if (!layerState._heldFires.includes(fire)) layerState._heldFires.push(fire);
+    if (previous && previous !== fire) releaseHeld(previous);
     try {
       registerFireContext(fire);
       layerState._contextIds.add(fireDetectionKey(fire));
@@ -144,10 +165,17 @@ export function createSelection({
     components.cards.rebuildAmbientLabels();
   }
 
+  function isSelected(id) {
+    const fire = layerState._selectedFire;
+    return Boolean(fire && fireDetectionKey(fire) === String(id));
+  }
+
   function clearFireSelection() {
-    if (!layerState._selectedFire) return;
+    const previous = layerState._selectedFire;
+    if (!previous) return;
     layerState._selectedFire = null;
     clearSelectedEntityContextForLayer(id);
+    releaseHeld(previous);
     components.cards.rebuildAmbientLabels();
   }
 
@@ -265,6 +293,7 @@ export function createSelection({
     standInFire,
     selectFire,
     clearFireSelection,
+    isSelected,
     refreshContextRegistrations,
     registerFireContext,
     clearContextRegistrations,
