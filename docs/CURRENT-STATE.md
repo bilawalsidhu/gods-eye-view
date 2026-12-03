@@ -2491,8 +2491,10 @@ cameras drawn as icons. On a globe map a marker stands on the drawn terrain. A
 camera the height batch never answered for takes the drawn terrain as its ground
 once it is near the screen. It reads that height again from much closer, once
 the terrain in view has loaded, or when the terrain source changes. A later
-Re:Earth answer replaces it. A fallback preserves it. Close up every camera
-shows. Cameras on one mount draw side by side and their records keep the mount.
+Re:Earth answer replaces it. A fallback preserves it. A camera with a
+precomputed ground height (`groundHeights`) starts from that and is left out of
+the height batch; on a globe map its exact Re:Earth height is asked for when it
+gets geometry. Close up every camera shows. Cameras on one mount draw side by side and their records keep the mount.
 Ground placement has at most two attempts per camera and view regime. The view
 pass reruns while the camera moves, paced by its own cost, and when the terrain
 in view finishes loading.
