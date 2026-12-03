@@ -20,7 +20,11 @@ import {
 import { resolveDeicticArgs } from './deixis.js';
 import { isStoriesOpen } from './realtimeInputPolicy.js';
 export { readLayerLifecycleSummary } from './layerSummary.js';
-import { msg } from '../i18n/index.js';
+import { msg, englishText } from '../i18n/marker.js';
+import {
+  AIRCRAFT_CATEGORY_LABELS,
+  AIRCRAFT_CLASS_LABELS,
+} from '../data/aircraftClass.js';
 import { useProviderSettingsStore } from '../ui/stores/providerSettings.js';
 import {
   findDataLayerRow,
@@ -97,6 +101,15 @@ import {
   normalizeAnalystSpec,
   selectAnalystRows,
 } from '../data/analystEngine.js';
+import {
+  buildSpotlightPredicate,
+  clearSpotlight,
+  getSpotlightState,
+  isSpotlightActive,
+  refreshSpotlightFromAnalystItems,
+  resolveAirlineName,
+  resolveAirlinePrefixes,
+} from '../data/spotlight.js';
 import { voiceLayer, voiceLayerAliasMap } from './layerManifest.js';
 import { layerFeedState } from '../data/feedState.js';
 import {
@@ -114,6 +127,7 @@ import * as defaultFloorServices from '../data/groundFloor.js';
 import { isPickedWorldPosition } from '../data/scenePick.js';
 import { unavailablePlaceSearch } from '../search/placeSearch.js';
 import { watchCameraOwner } from '../navigationPolicy.js';
+import { CALL_TURN_MS } from './realtimeProtocol.js';
 import * as defaultAnnotationResolver from '../annotations/annotationResolver.js';
 import { normalizeRadioCountryInput } from '../data/radioCountry.js';
 import { TR3B_CLASS } from '../data/tr3bRegistry.js';
@@ -377,6 +391,30 @@ const BASEMAP_CONTEXT_WAIT_MS = 1500;
 const LAYER_ON_WAIT_MS = 8000;
 /** How long analyst_query enableLayers waits for a layer's first data. */
 const ANALYST_FIRST_DATA_MS = 12000;
+/**
+ * Resolves once `before` settles or any of `signals` aborts, whichever comes
+ * first, and leaves no listener behind on a signal that did not abort.
+ */
+const turnComes = (before, signals) =>
+  new Promise((resolve) => {
+    const live = signals.filter(Boolean);
+    const go = () => {
+      for (const signal of live) signal.removeEventListener('abort', go);
+      resolve();
+    };
+    if (live.some((signal) => signal.aborted)) return resolve();
+    for (const signal of live)
+      signal.addEventListener('abort', go, { once: true });
+    before.then(go, go);
+  });
+/** Run a caller's hook; one that throws cannot stop the call or its queue. */
+const callerHook = (hook) => {
+  try {
+    hook?.();
+  } catch {
+    /* The call runs and releases its turn regardless. */
+  }
+};
 const viewTargetCache = new WeakMap();
 
 /** Create application actions over the supplied scene and services. */
@@ -397,6 +435,7 @@ export function createGevActionRunner({
   osmSearch = null,
   areaOptions = null,
   contextCard = null,
+  callTurnMs = CALL_TURN_MS,
 }) {
   // Voice enable times and analyst follow-up memory belong to this runner.
   // Speech builders turn results into say/display envelopes; callers extend
@@ -739,12 +778,41 @@ export function createGevActionRunner({
         ...(destination && search.groupBy ? { group_by: search.groupBy } : {}),
       };
       return [
-        `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
+        {
+          layerKey,
+          tool: search.tool,
+          args,
+          // A plain count over a named area or a radius is the same question
+          // the live feed answers, so the catalog runs it (gevRealtime.js).
+          runnable:
+            statuses.length === 1 &&
+            !filters.length &&
+            !asked.sortBy &&
+            (kind === 'region' ||
+              (kind === 'radius' && scope.km >= 1 && scope.km <= 2000)) &&
+            !('place' in area && area.place === '<place>'),
+          countedOver:
+            kind === 'region'
+              ? `the bounding box of "${scope.name}" (${search.tool} looks a place up as its box, not its outline)`
+              : `${area.radius_km} km around ${area.lat}, ${area.lon}`,
+          note: `${layerName(layerKey)} holds only what was loaded around the view${loading ? ' (still loading)' : ''}; ${search.tool} reads the live feed in any area: ${search.tool} ${JSON.stringify(args)}.`,
+        },
       ];
     });
-    return searches.length
-      ? { ...answer, loadedAroundView: searches.join(' ') }
-      : answer;
+    if (!searches.length) return answer;
+    const runnable = searches
+      .filter((search) => search.runnable)
+      .map(({ layerKey, tool, args, countedOver }) => ({
+        layerKey,
+        tool,
+        args,
+        countedOver,
+      }));
+    return {
+      ...answer,
+      loadedAroundView: searches.map((search) => search.note).join(' '),
+      ...(runnable.length ? { liveFeedSearches: runnable } : {}),
+    };
   };
 
   /**
@@ -818,9 +886,12 @@ export function createGevActionRunner({
     for (const layerId of layerIds) {
       let records = [];
       try {
+        // Every loaded aircraft, not the first 2,000 a bare read returns: a
+        // busy sky holds more, and the one named is often outside those.
         records =
-          dataManager.layers?.get?.(layerId)?.module?.getAnalystRecords?.() ||
-          [];
+          dataManager.layers
+            ?.get?.(layerId)
+            ?.module?.getAnalystRecords?.(ANALYST_RECORD_CAP) || [];
       } catch {
         records = [];
       }
@@ -1073,6 +1144,12 @@ export function createGevActionRunner({
       if (enabled) _layerEnabledAt.set(layerId, Date.now());
       const layer = dataManager.getAll().find((item) => item.id === layerId);
       const snapshot = layer && enabled ? layerSnapshot(layer) : null;
+      // The Radio layer is its stations on the map; sound is control_radio's.
+      const radioAudio =
+        layerId === 'radio' && enabled
+          ? dataManager.layers.get('radio')?.module?.getUIState?.()
+              ?.audioState || 'stopped'
+          : null;
       return {
         ok: true,
         action: 'set_layer_visibility',
@@ -1081,6 +1158,14 @@ export function createGevActionRunner({
         ...lifecycleSummary,
         ...(snapshot?.feedState ? { feedState: snapshot.feedState } : {}),
         ...(snapshot?.source ? { source: snapshot.source } : {}),
+        ...(radioAudio
+          ? {
+              radioAudio,
+              next: RADIO_SOUNDING.includes(radioAudio)
+                ? undefined
+                : RADIO_LAYER_SILENT,
+            }
+          : {}),
       };
     }
 
@@ -2231,6 +2316,54 @@ export function createGevActionRunner({
           runOptions,
         );
       }
+      // A preset sent with a place name that is not that preset ("dc" with
+      // "Boston"): the name is the place asked for, so the flight goes there
+      // and the answer says which preset was left out.
+      const presetId = normalizeLocationId(args.locationId);
+      const named = String(args.query || '').trim();
+      // A locationId that is no preset ("boston") is a place name: it is
+      // searched as one.
+      const unknownPreset = String(args.locationId || '').trim();
+      const placed =
+        args.referent !== undefined ||
+        (Number.isFinite(Number(args.latitude)) &&
+          Number.isFinite(Number(args.longitude)));
+      if (unknownPreset && !presetId && !named && !placed) {
+        const { locationId: _unknown, ...rest } = args;
+        const flown = await runGevAction(
+          name,
+          { ...rest, query: unknownPreset },
+          runOptions,
+        );
+        return flown && typeof flown === 'object'
+          ? {
+              ...flown,
+              presetLeftOut: `"${unknownPreset}" is not a city preset, so it was searched as a place name.`,
+            }
+          : flown;
+      }
+      if (
+        presetId &&
+        named &&
+        named.toLowerCase() !== 'pointer' &&
+        !nameNamesPreset(named, presetId)
+      ) {
+        const { locationId: _preset, ...byName } = args;
+        const city = CITY_POIS[presetId];
+        const near = cityBias(city);
+        // The name is searched near the preset's city, so a part of it
+        // ("downtown") stays in that city and another city keeps its name.
+        const flown = await runGevAction(name, byName, {
+          ...runOptions,
+          ...(near ? { searchBias: near } : {}),
+        });
+        return flown && typeof flown === 'object'
+          ? {
+              ...flown,
+              presetLeftOut: `locationId "${args.locationId}" is ${city?.name || presetId}, not "${named}", so "${named}" was searched instead, near ${city?.name || presetId}.`,
+            }
+          : flown;
+      }
       // Chained fly-tos: a grab during an earlier one still flying counts.
       // The flight replaced is the last one that moved, past lookups that
       // found nothing.
@@ -2272,6 +2405,8 @@ export function createGevActionRunner({
           }
         };
       const flown = flyToRequestedLocation(viewer, args, {
+        onFlightStart: flight.start,
+        searchBias: runOptions.searchBias || null,
         onFlightEnd: flight.settle,
         onProgress: reportProgress,
         placeSearch,
@@ -2637,6 +2772,14 @@ export function createGevActionRunner({
       return { ...answer, ...turned };
     }
 
+    if (name === 'spotlight_entities') {
+      return runSpotlightEntities(dataManager, args);
+    }
+
+    if (name === 'clear_spotlight') {
+      return runClearSpotlight();
+    }
+
     if (name === 'move_camera') {
       const motion = String(args.motion || '').toLowerCase();
       // A lookup that already found nothing does not hide the last flight
@@ -2665,7 +2808,7 @@ export function createGevActionRunner({
         // Bad arguments are refused now, not after waiting on the flight.
         const argsError = moveCameraArgsError(args);
         if (argsError) return argsError;
-        const deadline = Date.now() + VOICE_FLIGHT_WAIT_MS;
+        const lookupDeadline = Date.now() + VOICE_FLIGHT_WAIT_MS;
         const start = pending;
         // Act on where the camera lands. Whatever a flight reports, a later
         // fly-to replaces it, and the wait moves to that one as soon as it
@@ -2675,18 +2818,25 @@ export function createGevActionRunner({
         // can still land; running there would take navigation and cancel the
         // newer one. A later lookup that found nothing moved nothing, so the
         // motion looks past it to the last flight that did move the camera.
+        // A search flight has its own landing deadline, measured from takeoff.
         let flight = start;
         let status;
         for (;;) {
           status = await waitForVoiceFlight(
             flight,
             runOptions.signal,
-            deadline,
+            flight.startedAt === null
+              ? lookupDeadline
+              : flight.startedAt + VOICE_FLIGHT_MOVE_MS,
             voiceFlightWatchers,
           );
           if (status === 'aborted' || status === 'timeout' || !current()) break;
           const target = voiceFlightTarget(voiceFlight, start);
-          if (!target || (target === flight && status !== 'newer')) break;
+          if (
+            !target ||
+            (target === flight && status !== 'newer' && status !== 'started')
+          )
+            break;
           flight = target;
         }
         if (!current())
@@ -2698,8 +2848,8 @@ export function createGevActionRunner({
             motion,
             error: `Not run: the flight this ${motion} was waiting for did not arrive.`,
           };
-        // The flight lands even when the user grabs the globe mid-flight;
-        // the queued motion must not take the camera back from them.
+        // A renderer flight can land after the user grabs the globe. A jump
+        // stops on that input. Leave the camera with the user in either case.
         if (manualCameraInputCount() !== flight.inputCount)
           return {
             ok: false,
@@ -2927,10 +3077,14 @@ export function createGevActionRunner({
     }
 
     if (name === 'track_entity') {
-      // Fires are tracked on the FIRMS layer: it is turned on if it is off.
+      // Fires are tracked on the FIRMS layer, and a named aircraft, vessel or
+      // satellite layer is searched: either is turned on if it is off.
+      const named = args.layerId ? normalizeLayerId(args.layerId) : null;
       const needs = /\bfires?\b/i.test(String(args.query || ''))
         ? ['local-firms']
-        : [];
+        : TRACKABLE_FAMILIES.some((family) => family.layerId === named)
+          ? [named]
+          : [];
       return withLayersOn('track_entity', needs, runOptions, () =>
         trackEntity(viewer, dataManager, styleManager, args, {
           isCurrent: current,
@@ -2976,6 +3130,8 @@ export function createGevActionRunner({
   // direct call still invalidates the older attempt.
   const serializedSiblingActions = new Set([
     'analyst_query',
+    'spotlight_entities',
+    'clear_spotlight',
     'resolve_area',
     'find_imagery',
     'osm_query',
@@ -2983,6 +3139,15 @@ export function createGevActionRunner({
   let serializedAttempt = 0;
   let serializedSiblingGroup = null;
   let serializedSiblingTail = Promise.resolve();
+  // Every call one reply makes runs in the order the reply made them, each
+  // after the one before it has answered: a later call often needs what an
+  // earlier one sets up (a layer turned on before the time is moved over it,
+  // a plane selected before its Cockpit is entered). Run side by side, the
+  // later one failed on a map the earlier one had not changed yet.
+  // A call that never answers holds the next only for callTurnMs (above the
+  // longest wait an action makes), so one stuck step cannot freeze the reply.
+  // One queue per reply, dropped once its last call has settled.
+  const orderedTails = new Map();
   // Direct/programmatic callers do not necessarily arrive through
   // createVoiceSession, so the runner must own the conversation lifetime of
   // its serialized spatial workflows as well. Reset/dispose abort the real
@@ -2999,6 +3164,36 @@ export function createGevActionRunner({
         error: 'Voice ended.',
       };
     const epoch = conversation;
+    let releaseOrdered = null;
+    const replyGroup = callerOptions.authorityGroup || null;
+    if (replyGroup) {
+      const before = orderedTails.get(replyGroup) || Promise.resolve();
+      const done = new Promise((resolve) => {
+        releaseOrdered = resolve;
+      });
+      // A call that stops waiting still holds the next behind the one before.
+      const tail = Promise.all([before, done]);
+      orderedTails.set(replyGroup, tail);
+      tail.then(() => {
+        if (orderedTails.get(replyGroup) === tail)
+          orderedTails.delete(replyGroup);
+      });
+      // A call given up on (its turn superseded, voice ended or reset) stops
+      // waiting and does not run: it would act on a map the user has moved
+      // on from.
+      callerHook(callerOptions.onQueued);
+      await turnComes(before, [callerOptions.signal, conversationAbort.signal]);
+      if (callerOptions.signal?.aborted || epoch !== conversation || disposed) {
+        releaseOrdered();
+        return {
+          ok: false,
+          action: name,
+          cancelled: true,
+          error: 'This request was superseded.',
+        };
+      }
+      callerHook(callerOptions.onTurn);
+    }
     let attempt = null;
     let releaseSerializedSibling = null;
     if (serializedSiblingActions.has(name)) {
@@ -3022,6 +3217,15 @@ export function createGevActionRunner({
         attempt = ++serializedAttempt;
       }
     }
+    // Past callTurnMs the next call may start even while this one runs.
+    const turnCap =
+      releaseOrdered || releaseSerializedSibling
+        ? setTimeout(() => {
+            releaseOrdered?.();
+            releaseSerializedSibling?.();
+          }, callTurnMs)
+        : null;
+    turnCap?.unref?.();
     const runnerSignal = serializedSiblingActions.has(name)
       ? conversationAbort.signal
       : null;
@@ -3090,7 +3294,9 @@ export function createGevActionRunner({
         deixis?.onPointerUsed?.();
       return out;
     } finally {
+      clearTimeout(turnCap);
       releaseSerializedSibling?.();
+      releaseOrdered?.();
     }
   }
   /**
@@ -3103,6 +3309,7 @@ export function createGevActionRunner({
     conversationAbort = new AbortController();
     conversation++;
     serializedAttempt++;
+    orderedTails.clear();
     serializedSiblingGroup = null;
     serializedSiblingTail = Promise.resolve();
     analystEngine?.reset();
@@ -3154,6 +3361,10 @@ const VIEW_LOADED_SEARCH = Object.freeze({
     tool: 'aircraft_in_area',
     destinationFields: ['routeDestination'],
   }),
+  transit: Object.freeze({
+    tool: 'get_transit_vehicles',
+    destinationFields: [],
+  }),
 });
 /** Layers a voice Cockpit entry can ride. */
 const COCKPIT_AIRCRAFT_LAYERS = Object.freeze(['flights', 'military']);
@@ -3173,7 +3384,7 @@ function riddenAircraft(dataManager, styleManager) {
     const records =
       dataManager.layers
         ?.get?.(target.layerId)
-        ?.module?.getAnalystRecords?.() || [];
+        ?.module?.getAnalystRecords?.(ANALYST_RECORD_CAP) || [];
     const id = String(target.id).toLowerCase();
     const record = records.find(
       (row) => String(row?.icao24 || '').toLowerCase() === id,
@@ -3806,6 +4017,9 @@ async function resolveRadioLocation(
 
 /** Radio audio states in which a stream is sounding or about to. */
 const RADIO_SOUNDING_STATES = new Set(['playing', 'loading', 'buffering']);
+/** What a shown Radio layer with no station sounding means for the user. */
+const RADIO_LAYER_SILENT =
+  'The Radio layer shows stations on the map and plays no sound; control_radio play starts a station.';
 
 /** Voice Radio controls over the Radio layer's public player surface. */
 export async function controlRadio(
@@ -3977,7 +4191,16 @@ export async function controlRadio(
         summarize,
       );
     }
-    return { ok: true, action: 'control_radio', ...summarize() };
+    const state = summarize();
+    return {
+      ok: true,
+      action: 'control_radio',
+      ...state,
+      next:
+        shouldEnable && !RADIO_SOUNDING.includes(state.audioState)
+          ? RADIO_LAYER_SILENT
+          : undefined,
+    };
   }
   if (action === 'status')
     return { ok: true, action: 'control_radio', ...summarize() };
@@ -4739,7 +4962,8 @@ function voiceReplyOf(options) {
 }
 
 /**
- * A voice flight's end: 'arrived', 'cancelled' or 'failed', settled once.
+ * A voice flight's start after lookup and its end ('arrived', 'cancelled'
+ * or 'failed'), each reported once.
  * `replaced` is the last flight that moved when this one began (past lookups
  * that found nothing), landed or not. It is kept only while this one may turn
  * out to have moved nothing (a lookup that found no place), so a queued
@@ -4754,8 +4978,14 @@ function trackVoiceFlight(inputCount, replaced = null) {
     // Manual input after this means the user took the camera mid-flight.
     inputCount,
     status: null,
-    // Waiters to tell when this flight ends.
+    // Waiters to tell when this flight starts or ends.
     watchers: new Set(),
+    startedAt: null,
+    start: () => {
+      if (flight.done || flight.startedAt !== null) return;
+      flight.startedAt = Date.now();
+      for (const notify of [...flight.watchers]) notify('started');
+    },
     settle: (status) => {
       if (flight.done) return;
       flight.done = true;
@@ -4787,11 +5017,14 @@ function voiceFlightTarget(latest, start = null) {
 }
 
 /**
- * Longest a motion waits for its flight (geocode plus flight, which is about
- * 2 s) before giving up. The wait also holds the tool output, and on Gemini
- * the later tools in the turn.
+ * Longest a motion waits for a place lookup (up to 12 s), the building
+ * footprint and ground height. This also holds the tool output and, on
+ * Gemini, later tools in the turn.
  */
-const VOICE_FLIGHT_WAIT_MS = 15_000;
+const VOICE_FLIGHT_WAIT_MS = 20_000;
+
+/** Landing deadline from a search flight's start. A far jump takes up to about 6.5 s. */
+const VOICE_FLIGHT_MOVE_MS = 10_000;
 
 /**
  * Motions that act on the place the camera ends up at, so one sent beside a
@@ -4808,7 +5041,8 @@ const VOICE_FLIGHT_WAITING_MOTIONS = new Set([
 ]);
 
 /**
- * Wait for a voice flight to end, or for a newer one to begin ('newer'):
+ * Wait for a voice flight to end, report takeoff ('started'), or yield
+ * to a newer flight ('newer'):
  * 'timeout' or 'aborted' if neither happens. A flight that has ended answers
  * at once. Every listener is removed when the wait ends, so a flight that
  * never settles holds nothing.
@@ -6093,7 +6327,9 @@ async function flyToRequestedLocation(
     runImmediate = null,
     beginDeferred = null,
     reassertDeferred = null,
+    onFlightStart = null,
     onFlightEnd = null,
+    searchBias = null,
   } = {},
 ) {
   const requestedRangeM = Number(args.rangeM);
@@ -6264,6 +6500,7 @@ async function flyToRequestedLocation(
     const destination = await searchNavigation(viewer, query, {
       placeSearch,
       signal,
+      ...(searchBias ? { bias: searchBias } : {}),
       ...(rangeM ? { range: rangeM } : {}),
       forceClose: args.viewMode === 'close',
       // 'overview' frames the geocode viewport even for precise-place results —
@@ -6272,7 +6509,10 @@ async function flyToRequestedLocation(
       duration: 2.2,
       ...arrivalHooks,
       beforeFly: managedDeferred ? () => reassertDeferred(generation) : null,
-      onStart: managedDeferred ? null : onStart,
+      onStart: () => {
+        onFlightStart?.();
+        if (!managedDeferred) onStart?.();
+      },
     });
     if (destination?.cancelled) return cancelled(query);
     const response = {
@@ -6292,6 +6532,29 @@ async function flyToRequestedLocation(
 
   throw new Error(
     'fly_to_location needs a locationId, query, or latitude/longitude',
+  );
+}
+
+/** A city preset's bounds as a search bias ("south,west|north,east"). */
+function cityBias(city) {
+  const box = city?.viewBounds;
+  if (!box) return null;
+  return `${box.southwest.lat},${box.southwest.lng}|${box.northeast.lat},${box.northeast.lng}`;
+}
+
+/**
+ * Whether a place name names a city preset: the preset id, an alias or the
+ * city's name, before any ", state/country" ("Washington, DC", "Austin, TX").
+ */
+function nameNamesPreset(name, locationId) {
+  const city = String(name || '')
+    .split(',')[0]
+    .replace(/[.]/g, '')
+    .trim()
+    .toLowerCase();
+  return (
+    normalizeLocationId(city) === locationId ||
+    city === String(CITY_POIS[locationId]?.name || '').toLowerCase()
   );
 }
 
@@ -7939,6 +8202,10 @@ async function runAnalystQuery(
   // arbitrary points — only "how many aircraft around <this contact>" is
   // unified, because that is the question the panel is already answering.
   if (entityWindow) {
+    if (args.spotlight === true) {
+      const spotlight = applyAnalystSpotlight(dataManager, args, entityWindow);
+      return { ...entityWindow, spotlight };
+    }
     return entityWindow;
   }
 
@@ -7968,7 +8235,7 @@ async function runAnalystQuery(
         `"how many aircraft are nearby". This query measured something else — ${result.count} ${result.scopeLabel}. ` +
         'Give this one only if the operator asked about that specific area, and name both scopes if you give both.'
       : null;
-  return {
+  const response = {
     ok: true,
     action: 'analyst_query',
     count: result.count,
@@ -8005,5 +8272,395 @@ async function runAnalystQuery(
         }
       : {}),
     ...(countsReconciliation ? { countsReconciliation } : {}),
+  };
+  if (args.spotlight === true) {
+    response.spotlight = applyAnalystSpotlight(dataManager, args, response);
+  }
+  return response;
+}
+
+const SPOTLIGHT_CLASS_WORDS = Object.freeze([
+  ['business jet', 'bizjet'],
+  ['widebody', 'widebody'],
+  ['quadjet', 'quadjet'],
+  ['helicopter', 'helicopter'],
+  ['turboprop', 'turboprop'],
+  ['fastjet', 'fastjet'],
+  ['fighter', 'fastjet'],
+  ['bizjet', 'bizjet'],
+  ['heavy', 'heavy'],
+  ['glider', 'glider'],
+  ['drone', 'uav'],
+  ['uav', 'uav'],
+]);
+
+function inferSpotlightLayerFromQuery(query) {
+  const lower = String(query || '').toLowerCase();
+  if (/\bmilitary\b/.test(lower)) return 'military';
+  if (/\b(?:ships?|vessels?|boats?|tankers?|cargo ships?)\b/.test(lower))
+    return 'ais-live-vessels';
+  if (/\b(?:satellites?|sats?)\b/.test(lower)) return 'satellites';
+  if (/\b(?:earthquakes?|quakes?)\b/.test(lower)) return 'earthquakes';
+  if (/\b(?:wildfires?|fires?)\b/.test(lower)) return 'local-firms';
+  if (
+    /\b(?:flights?|planes?|aircraft|jets?|airliners?|widebod(?:y|ies)|helicopters?|bizjets?|turboprops?)\b/.test(
+      lower,
+    ) ||
+    resolveAirlinePrefixes(lower).length > 0
+  ) {
+    return 'flights';
+  }
+  return null;
+}
+
+function inferSpotlightAircraftClass(query) {
+  const lower = String(query || '').toLowerCase();
+  for (const [phrase, klass] of SPOTLIGHT_CLASS_WORDS) {
+    if (new RegExp(`\\b${phrase}\\b`).test(lower)) return klass;
+  }
+  return null;
+}
+
+// Whole messages let each language place the target and inflect the layer noun.
+const SPOTLIGHT_LABELS = {
+  flights: [msg('Flights spotlight'), msg('{target} flights')],
+  military: [
+    msg('Military flights spotlight'),
+    msg('{target} military flights'),
+  ],
+  'ais-live-vessels': [msg('Vessels spotlight'), msg('{target} vessels')],
+  satellites: [msg('Satellites spotlight'), msg('{target} satellites')],
+  earthquakes: [msg('Earthquakes spotlight'), msg('{target} earthquakes')],
+  'local-firms': [msg('Fires spotlight'), msg('{target} fires')],
+};
+
+function generatedSpotlightLabel(layerKey, target, targetWords) {
+  const [title, template] = Object.hasOwn(SPOTLIGHT_LABELS, layerKey)
+    ? SPOTLIGHT_LABELS[layerKey]
+    : [msg('Contacts spotlight'), msg('{target} contacts')];
+  return target
+    ? {
+        label: englishText(template, { target }),
+        labelWords: {
+          text: template,
+          values: { target: targetWords || target },
+        },
+      }
+    : { label: title, labelWords: { text: title } };
+}
+
+function spotlightClassWords(value) {
+  const key = value.toLowerCase();
+  if (Object.hasOwn(AIRCRAFT_CLASS_LABELS, key))
+    return {
+      text: AIRCRAFT_CLASS_LABELS[key],
+      ...(key === 'unknown' && { context: 'aircraft class' }),
+    };
+  if (Object.hasOwn(AIRCRAFT_CATEGORY_LABELS, key))
+    return {
+      text: AIRCRAFT_CATEGORY_LABELS[key],
+      context: 'aircraft category',
+    };
+  switch (key) {
+    case 'heavy':
+      return { text: msg('Heavy aircraft') };
+    case 'super':
+      return { text: msg('Super-heavy aircraft') };
+    case 'heli':
+    case 'chopper':
+      return { text: AIRCRAFT_CLASS_LABELS.helicopter };
+    case 'fighter':
+      return { text: AIRCRAFT_CLASS_LABELS.fastjet };
+    case 'drone':
+      return { text: AIRCRAFT_CLASS_LABELS.uav };
+    case 'business jet':
+      return { text: AIRCRAFT_CLASS_LABELS.bizjet };
+    default:
+      return null;
+  }
+}
+
+function capitalizeLeading(text) {
+  const s = String(text || '').trim();
+  return s ? s[0].toUpperCase() + s.slice(1) : '';
+}
+
+function collectLayerRecordsForSpotlight(dataManager, layerIds, predicate) {
+  const matched = [];
+  if (!dataManager?.layers || typeof predicate !== 'function') return matched;
+  for (const layerId of layerIds) {
+    if (
+      typeof dataManager.isEnabled === 'function' &&
+      !dataManager.isEnabled(layerId)
+    ) {
+      continue;
+    }
+    const mod = dataManager.layers.get(layerId)?.module;
+    if (typeof mod?.getAnalystRecords !== 'function') continue;
+    const rows = mod.getAnalystRecords(ANALYST_RECORD_CAP) || [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i];
+      if (row && predicate(layerId, row)) {
+        matched.push({ layerKey: layerId, ...row });
+      }
+    }
+  }
+  return matched;
+}
+
+function applyAnalystSpotlight(dataManager, args, result) {
+  const queriedLayers = (result.coverage?.layersQueried || [])
+    .map((layer) => layer.layerKey)
+    .filter(Boolean);
+  const layers = queriedLayers.length
+    ? queriedLayers
+    : Array.isArray(args.layers) && args.layers.length
+      ? args.layers
+      : ['flights'];
+  const layerKey = layers.length === 1 ? layers[0] : null;
+  const filters = Array.isArray(args.filters) ? args.filters : [];
+  const firstFilter = filters[0] || null;
+  const matchField = firstFilter?.field ? String(firstFilter.field) : null;
+  const matchValue =
+    firstFilter && firstFilter.value !== undefined && firstFilter.value !== null
+      ? String(firstFilter.value)
+      : null;
+
+  const operatorFilter = filters.find(
+    (f) => f && (f.field === 'operator' || f.field === 'airline'),
+  );
+  const operatorName = operatorFilter
+    ? resolveAirlineName(String(operatorFilter.value || '')) ||
+      String(operatorFilter.value || '').trim()
+    : null;
+  const label = generatedSpotlightLabel(
+    operatorName ? layerKey || 'flights' : layerKey,
+    operatorName || matchValue,
+    matchField === 'aircraftClass' && matchValue && !operatorName
+      ? spotlightClassWords(matchValue)
+      : null,
+  );
+
+  const spec = {
+    layers,
+    ...(layerKey ? { layerKey } : {}),
+    filters,
+  };
+  // Geographic and follow-up queries have already selected their membership.
+  // Render those IDs until the next query; a field predicate alone loses scope.
+  const live =
+    !args.followUp &&
+    effectiveAnalystScopeKind(args, result.coverage) === 'anywhere';
+  const predicate = live ? buildSpotlightPredicate(spec) : null;
+
+  const items = Array.isArray(result.items) ? [...result.items] : [];
+  // When spotlighting flights by airline/operator, also fold in any live
+  // un-enriched ADS-B contacts whose callsign matches the airline's ICAO
+  // prefix so they highlight immediately without waiting for adsbdb.
+  const hasAircraftLayer = layers.some(
+    (id) => id === 'flights' || id === 'military',
+  );
+  if (operatorFilter && hasAircraftLayer && predicate) {
+    const seen = new Set();
+    for (const item of items) {
+      const key = `${item.layerKey || layerKey || ''}:${item.icao24 || item.id}`;
+      seen.add(key);
+    }
+    const liveMatches = collectLayerRecordsForSpotlight(
+      dataManager,
+      layers.filter((id) => id === 'flights' || id === 'military'),
+      predicate,
+    );
+    for (const row of liveMatches) {
+      const key = `${row.layerKey}:${row.icao24 || row.id}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        items.push(row);
+      }
+    }
+  }
+
+  return refreshSpotlightFromAnalystItems(items, {
+    ...label,
+    layerKey,
+    matchField,
+    matchValue,
+    predicate,
+    spec,
+  });
+}
+
+/** Spotlight filter operators, as analyst_query's. */
+const SPOTLIGHT_FILTER_OPS = new Set([
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'eq',
+  'neq',
+  'contains',
+]);
+
+/** A trimmed string argument cut to `max` characters (the schema stays short). */
+const spotlightText = (value, max) =>
+  typeof value === 'string' ? value.trim().slice(0, max) : '';
+
+function runSpotlightEntities(dataManager, args = {}) {
+  const query = spotlightText(args.query, 160);
+  const explicitLayer = args.layer ? normalizeLayerId(args.layer) : null;
+  let operator = spotlightText(args.operator, 80);
+  const explicitPrefix = spotlightText(args.callsignPrefix, 16).toUpperCase();
+  let aircraftClass = spotlightText(args.aircraftClass, 40);
+  const filters = (Array.isArray(args.filters) ? args.filters : [])
+    .filter(
+      (f) =>
+        f &&
+        typeof f === 'object' &&
+        typeof f.field === 'string' &&
+        SPOTLIGHT_FILTER_OPS.has(f.op),
+    )
+    .slice(0, 8);
+
+  const queryPrefixes = query ? resolveAirlinePrefixes(query) : [];
+  const operatorPrefixes = operator ? resolveAirlinePrefixes(operator) : [];
+  if (!operator && queryPrefixes.length > 0) {
+    operator = resolveAirlineName(query) || '';
+  }
+  if (!aircraftClass && query) {
+    aircraftClass = inferSpotlightAircraftClass(query) || '';
+  }
+
+  const callsignPrefixes = [
+    ...new Set([
+      ...(explicitPrefix ? [explicitPrefix] : []),
+      ...operatorPrefixes,
+      ...queryPrefixes,
+    ]),
+  ];
+
+  const layerKey =
+    explicitLayer ||
+    inferSpotlightLayerFromQuery(query) ||
+    (operator || explicitPrefix || aircraftClass ? 'flights' : null);
+
+  const spec = {
+    ...(layerKey ? { layerKey } : {}),
+    ...(operator ? { operator } : {}),
+    ...(explicitPrefix ? { callsignPrefix: explicitPrefix } : {}),
+    ...(callsignPrefixes.length ? { callsignPrefixes } : {}),
+    ...(aircraftClass ? { aircraftClass } : {}),
+    ...(filters.length ? { filters } : {}),
+    ...(query ? { query } : {}),
+  };
+
+  const predicate = buildSpotlightPredicate(spec);
+  if (!predicate) {
+    return {
+      ok: false,
+      action: 'spotlight_entities',
+      error:
+        'Specify what to spotlight (query, operator, callsignPrefix, aircraftClass, or filters).',
+    };
+  }
+
+  const targetLayers = layerKey
+    ? [layerKey]
+    : [...(dataManager?.layers?.keys?.() || [])].filter(
+        (id) =>
+          typeof dataManager.isEnabled !== 'function' ||
+          dataManager.isEnabled(id),
+      );
+
+  const matchedItems = collectLayerRecordsForSpotlight(
+    dataManager,
+    targetLayers,
+    predicate,
+  );
+
+  const matchField = operator
+    ? 'operator'
+    : explicitPrefix
+      ? 'callsign'
+      : aircraftClass
+        ? 'aircraftClass'
+        : filters[0]?.field
+          ? String(filters[0].field)
+          : query
+            ? 'query'
+            : null;
+  const matchValue = operator
+    ? operator
+    : explicitPrefix
+      ? explicitPrefix
+      : aircraftClass
+        ? aircraftClass
+        : filters[0]?.value != null
+          ? String(filters[0].value)
+          : query || null;
+
+  const explicitLabel = spotlightText(args.label, 80);
+  const operatorDisplay = operator
+    ? resolveAirlineName(operator) || capitalizeLeading(operator)
+    : '';
+  const target =
+    operatorDisplay || explicitPrefix || capitalizeLeading(aircraftClass);
+  const label = explicitLabel
+    ? { label: explicitLabel }
+    : target
+      ? generatedSpotlightLabel(
+          layerKey || 'flights',
+          target,
+          !operatorDisplay && !explicitPrefix && aircraftClass
+            ? spotlightClassWords(aircraftClass)
+            : null,
+        )
+      : query
+        ? { label: capitalizeLeading(query) }
+        : generatedSpotlightLabel(
+            layerKey,
+            matchValue,
+            matchField === 'aircraftClass' && matchValue
+              ? spotlightClassWords(matchValue)
+              : null,
+          );
+
+  const state = refreshSpotlightFromAnalystItems(matchedItems, {
+    ...label,
+    layerKey,
+    matchField,
+    matchValue,
+    predicate,
+    spec,
+  });
+
+  return {
+    ok: true,
+    action: 'spotlight_entities',
+    matchedCount: state.matchCount,
+    label: state.label,
+    layerKey: state.layerKey,
+    callsignPrefixes,
+    spotlight: state,
+    say:
+      state.matchCount > 0
+        ? `Spotlighting ${state.matchCount} ${state.label}.`
+        : `Spotlight set for ${state.label}.`,
+  };
+}
+
+function runClearSpotlight() {
+  const prev = getSpotlightState();
+  const wasActive = isSpotlightActive();
+  clearSpotlight();
+  const state = getSpotlightState();
+  return {
+    ok: true,
+    action: 'clear_spotlight',
+    cleared: wasActive,
+    previousLabel: prev.label || null,
+    spotlight: state,
+    say: wasActive
+      ? `Cleared ${prev.label ? `${prev.label} ` : ''}spotlight.`
+      : 'No spotlight is active.',
   };
 }

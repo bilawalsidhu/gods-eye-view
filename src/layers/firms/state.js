@@ -21,6 +21,7 @@ export function createFirmsState({ services, config }) {
     _error: null,
     /** Every adapted detection in the current payload, before the filter. */
     _allFires: [],
+    _allFiresPayload: null,
     _allFiresByFrp: [],
     /**
      * The detections that pass the intensity filter — the ONLY set rendering,

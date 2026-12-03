@@ -1,9 +1,10 @@
 <script setup>
 import { storeToRefs } from 'pinia';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 
 // The bridge radar: a heading-up scope of nearby AIS vessels, with a line
 // where the bridge view looks when it is turned off the bow. The Cockpit
@@ -26,7 +27,32 @@ const GLOW_FRAMES = [
   { opacity: 0.25, offset: 1 },
 ];
 
-const { radar, instruments } = storeToRefs(useCockpitStore());
+const cockpit = useCockpitStore();
+const { radar, instruments } = storeToRefs(cockpit);
+const previousButton = ref(null);
+const nextButton = ref(null);
+const navRow = ref(null);
+
+// Before a focused button turns off, hand focus to its neighbour or to the
+// navigation row, which stays shown in the compact layout.
+function handFocus(from, to) {
+  if (!from?.$el || document.activeElement !== from.$el) return;
+  nextTick(() =>
+    (to()?.$el ?? navRow.value)?.focus({ preventScroll: true }),
+  );
+}
+watch(
+  () => radar.value?.navigation?.next,
+  (next) => !next && handFocus(nextButton.value, () =>
+    radar.value?.navigation?.previous ? previousButton.value : null),
+  { flush: 'pre' },
+);
+watch(
+  () => radar.value?.navigation?.previous,
+  (previous) => !previous && handFocus(previousButton.value, () =>
+    radar.value?.navigation?.next ? nextButton.value : null),
+  { flush: 'pre' },
+);
 
 // The bridge view's look line: the yaw the view is turned to off the bow,
 // kept unwrapped so its turn eases the short way across astern. Unwrapping
@@ -142,7 +168,18 @@ const rangeAction = computed(() =>
 </script>
 
 <template>
-  <section id="cockpit-radar" class="cockpit-radar" :aria-label="t('Bridge radar')" :hidden="!radar">
+  <section id="cockpit-radar" class="cockpit-radar" :class="{ 'cockpit-radar--with-beyond': radar?.beyond?.length }" :style="{ '--radar-beyond-rows': radar?.beyond?.length }" :aria-label="t('Bridge radar')" :hidden="!radar">
+    <header class="cockpit-card-header cockpit-radar-header">
+      <span class="cockpit-card-kicker">{{ t('Bridge radar') }}</span>
+      <nav ref="navRow" class="cockpit-card-actions" tabindex="-1" :aria-label="t('Step between vessels')">
+        <UiButton ref="previousButton" :label="t('Previous')" :title="radar?.navigation?.previous" :disabled="!radar?.navigation?.previous" @click="cockpit.act('navigateBridge', -1)">
+          <UiIcon name="skip_previous" :size="null" />
+        </UiButton>
+        <UiButton ref="nextButton" :label="t('Next')" :title="radar?.navigation?.next" :disabled="!radar?.navigation?.next" @click="cockpit.act('navigateBridge', 1)">
+          <UiIcon name="skip_next" :size="null" />
+        </UiButton>
+      </nav>
+    </header>
     <div class="cockpit-radar-scope" aria-hidden="true">
       <template v-if="radar">
         <span v-for="fraction in ringFractions" :key="fraction" class="cockpit-radar-ring" :style="{ width: percent(fraction), height: percent(fraction) }"></span>
@@ -163,5 +200,15 @@ const rangeAction = computed(() =>
       <span class="cockpit-radar-rings">{{ ringLabel }}</span>
       <span class="cockpit-radar-count">{{ countLabel }}</span>
     </div>
+    <section v-if="radar?.beyond?.length" class="cockpit-radar-beyond" :aria-label="t('Beyond radar range')">
+      <h3>{{ t('Beyond radar range') }}</h3>
+      <ol>
+        <li v-for="vessel in radar.beyond" :key="vessel.id">
+          <span :title="vessel.name">{{ vessel.name }}</span>
+          <small v-if="vessel.stale">{{ t('Stale') }}</small>
+          <span>{{ vessel.distance }}</span>
+        </li>
+      </ol>
+    </section>
   </section>
 </template>

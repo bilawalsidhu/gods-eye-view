@@ -8,7 +8,11 @@ import {
   createGoogleTokenTileset,
   loadPhotorealisticTileset,
   photorealCacheBudget,
+  PHOTOREAL_STREAMING_OPTIONS,
+  TILE_RETRY_MAX_MS,
+  TILE_RETRY_MS,
   TOKEN_REFRESH_MS,
+  TOKEN_REFUSED_MS,
 } from './google3d.js';
 
 const MIB = 1024 * 1024;
@@ -17,6 +21,17 @@ const DESKTOP = {
   maximumCacheOverflowBytes: 1024 * MIB,
 };
 const PHONE = { cacheBytes: 384 * MIB, maximumCacheOverflowBytes: 128 * MIB };
+
+/** A tileset stand-in with the events and tiles a retry uses. */
+function fakeTileset(props) {
+  return {
+    ...props,
+    tileFailed: new RealCesium.Event(),
+    allTilesLoaded: new RealCesium.Event(),
+    root: { _contentState: 3, children: [] },
+    destroy() {},
+  };
+}
 
 /** A Cesium stand-in recording the tileset options each route passes. */
 function fakeCesium() {
@@ -34,13 +49,13 @@ function fakeCesium() {
     },
     async createGooglePhotorealistic3DTileset(api, tilesetOptions) {
       options.push(tilesetOptions);
-      return { route: 'direct' };
+      return fakeTileset({ route: 'direct' });
     },
     IonResource: { fromAssetId: async (id, init) => ({ id, ...init }) },
     Cesium3DTileset: {
       async fromUrl(resource, tilesetOptions) {
         options.push(tilesetOptions);
-        return { route: 'url', resource, destroy() {} };
+        return fakeTileset({ route: 'url', resource });
       },
     },
   };
@@ -296,9 +311,147 @@ test('tiles refused for an expired token renew it once and are tried again', asy
   assert.deepEqual(sent.at(-1), ['tile-4.glb', 'second']);
 });
 
+test('a 403 for a valid token asks for no new token; one for an expired token does', async (t) => {
+  const source = tokenSource('first');
+  source.next = 'minted';
+  const { root, sent } = await tokenTileset(t, source, (url, token) =>
+    token === 'first' ? 403 : 200,
+  );
+  const tile = (url) => root.getDerivedResource({ url }).fetchJson();
+  const results = await Promise.allSettled(['a.glb', 'b.glb'].map(tile));
+  assert.deepEqual(
+    results.map((result) => result.status),
+    ['rejected', 'rejected'],
+  );
+  assert.equal(source.renewals, 0);
+  assert.equal(sent.length, 2);
+  // The source renews a token that expired when asked for the current one.
+  source.current = 'second';
+  await tile('c.glb');
+  assert.equal(source.renewals, 0);
+  assert.deepEqual(sent.slice(2), [
+    ['c.glb', 'first'],
+    ['c.glb', 'second'],
+  ]);
+});
+
+test('a token still refused with 403s a minute after the first is renewed once', async (t) => {
+  const source = tokenSource('revoked');
+  const { root, sent } = await tokenTileset(t, source, (url, token) =>
+    token === 'second' ? 200 : 403,
+  );
+  t.mock.timers.reset();
+  t.mock.timers.enable({ apis: ['Date'] });
+  const tiles = async () =>
+    (
+      await Promise.allSettled(
+        ['a.glb', 'b.glb', 'c.glb'].map((url) =>
+          root.getDerivedResource({ url }).fetchJson(),
+        ),
+      )
+    ).map((result) => result.status);
+  const refused = ['rejected', 'rejected', 'rejected'];
+  assert.deepEqual(await tiles(), refused);
+  t.mock.timers.tick(TOKEN_REFUSED_MS - 1);
+  assert.deepEqual(await tiles(), refused);
+  assert.equal(source.renewals, 0);
+  // The server has no newer token yet: asked once, then not for a minute.
+  source.next = 'revoked';
+  t.mock.timers.tick(1);
+  assert.deepEqual(await tiles(), refused);
+  const asked = source.calls.filter((call) => call.replacing).length;
+  assert.deepEqual(await tiles(), refused);
+  assert.equal(source.calls.filter((call) => call.replacing).length, asked);
+  source.next = 'second';
+  source.renewals = 0;
+  t.mock.timers.tick(TOKEN_REFUSED_MS);
+  sent.length = 0;
+  assert.deepEqual(await tiles(), ['fulfilled', 'fulfilled', 'fulfilled']);
+  assert.equal(source.renewals, 1);
+  assert.equal(sent.filter(([, token]) => token === 'second').length, 3);
+});
+
+test('a failed child under a parent waiting on it is retried after a wait that doubles', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  t.mock.method(console, 'warn', () => {});
+  for (const credentials of [
+    { googleApiKey: 'key' },
+    { googleTokens: tokens },
+    { cesiumToken: 'ion' },
+  ]) {
+    let frames = 0;
+    const { tileset } = await loadPhotorealisticTileset(
+      fakeCesium(),
+      credentials,
+      { budget: PHONE, requestRender: () => (frames += 1) },
+    );
+    const child = { _contentState: 3, children: [] };
+    tileset.root.children = [{ _contentState: 3, children: [] }, child];
+    const fail = () => {
+      child._contentState = 5;
+      tileset.tileFailed.raiseEvent({});
+      tileset.tileFailed.raiseEvent({});
+      // Cesium counts the failed tile as done.
+      tileset.allTilesLoaded.raiseEvent();
+    };
+    const retriedAfter = (wait) => {
+      const before = frames;
+      t.mock.timers.tick(wait - 1);
+      assert.equal(child._contentState, 5);
+      assert.equal(frames, before);
+      t.mock.timers.tick(1);
+      assert.equal(child._contentState, 0);
+      assert.equal(frames, before + 1);
+    };
+    for (const wait of [5_000, 10_000, 20_000, 40_000, 80_000, 120_000]) {
+      fail();
+      retriedAfter(wait);
+    }
+    fail();
+    retriedAfter(TILE_RETRY_MAX_MS);
+    // Every tile in view loaded: the next failure waits the least again.
+    tileset.allTilesLoaded.raiseEvent();
+    fail();
+    retriedAfter(TILE_RETRY_MS);
+    // Destroyed: no retry comes.
+    fail();
+    tileset.destroy();
+    t.mock.timers.tick(TILE_RETRY_MAX_MS);
+    assert.equal(child._contentState, 5);
+  }
+});
+
 test('a refusal not for the token is not tried again', async (t) => {
   const source = tokenSource('first');
   const { root } = await tokenTileset(t, source, () => 404);
   await assert.rejects(root.getDerivedResource({ url: 'a.glb' }).fetchJson());
   assert.equal(source.calls.length, 1);
+});
+
+test('every Google 3D route enables flight preloading and foveated streaming without expanding budgets', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const Cesium = fakeCesium();
+  await createGoogleDirectTileset(Cesium, 'direct-key', { budget: PHONE });
+  const tokenTile = await createGoogleTokenTileset(Cesium, tokens, {
+    budget: PHONE,
+  });
+  tokenTile.destroy();
+  await createGoogleIonTileset(Cesium, 'ion-token', { budget: DESKTOP });
+  assert.equal(Cesium.options.length, 3);
+  for (const opts of Cesium.options) {
+    assert.equal(opts.preloadFlightDestinations, true);
+    assert.equal(opts.foveatedScreenSpaceError, true);
+    assert.equal(
+      opts.foveatedConeSize,
+      PHOTOREAL_STREAMING_OPTIONS.foveatedConeSize,
+    );
+    assert.equal(
+      opts.foveatedTimeDelay,
+      PHOTOREAL_STREAMING_OPTIONS.foveatedTimeDelay,
+    );
+    assert.equal(opts.dynamicScreenSpaceError, true);
+  }
+  assert.equal(Cesium.options[0].cacheBytes, PHONE.cacheBytes);
+  assert.equal(Cesium.options[1].cacheBytes, PHONE.cacheBytes);
+  assert.equal(Cesium.options[2].cacheBytes, DESKTOP.cacheBytes);
 });

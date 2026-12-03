@@ -1691,3 +1691,23 @@ test('a tap near a local aircraft but on nothing selects nothing, as the exact p
   harness.click();
   assert.deepEqual(calls.selected, []);
 });
+
+test('analyst records carry the vertical rate in metres per second', async (t) => {
+  const receiver = fakeReceiver({ mode: 'adsb', connected: true });
+  const { layer } = await enabledLayer(receiver, { now: 100_000 });
+  t.after(() => layer.destroy());
+  receiver.set({
+    aircraft: [
+      record({ verticalRateFpm: -1_000 }),
+      record({ icao: 'a0b702', verticalRateFpm: null }),
+    ],
+  });
+  await layer.update();
+  const rows = layer.getAnalystRecords();
+  const descending = rows.find((row) => row.icao24 === 'abc123');
+  assert.ok(Math.abs(descending.verticalRateMps - -5.08) < 1e-9);
+  assert.equal(
+    rows.find((row) => row.icao24 === 'a0b702').verticalRateMps,
+    null,
+  );
+});

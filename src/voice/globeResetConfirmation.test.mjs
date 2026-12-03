@@ -1030,9 +1030,11 @@ test('a real tool followup waits for a reset still pending in the previous respo
     args: {},
   });
   complete(controller, 'reset-response');
+  // The response's one reply waits for all its calls: none goes out while the
+  // reset still runs, although the lookup has answered.
   assert.equal(
     sent.filter((event) => event.type === 'response.create').length,
-    1,
+    0,
   );
   assert.equal(
     JSON.parse(
@@ -1040,14 +1042,19 @@ test('a real tool followup waits for a reset still pending in the previous respo
     ).ok,
     true,
   );
+  finishReset({ ok: true, action: 'zoom_to_globe' });
+  await reset;
+  // Exactly one reply once the reset has settled and the response completed.
+  assert.equal(
+    sent.filter((event) => event.type === 'response.create').length,
+    1,
+  );
+  // The follow-up it asks for rotates on the settled reset.
   begin(controller, 'followup');
-  const rotation = invoke(controller, {
+  await invoke(controller, {
     responseId: 'followup',
     callId: 'waiting-rotation',
   });
-  assert.deepEqual(calls, ['zoom_to_globe', 'get_current_view_state']);
-  finishReset({ ok: true, action: 'zoom_to_globe' });
-  await Promise.all([reset, rotation]);
   assert.deepEqual(calls, [
     'zoom_to_globe',
     'get_current_view_state',
@@ -1057,6 +1064,52 @@ test('a real tool followup waits for a reset still pending in the previous respo
     sent.filter((event) => event.item?.call_id === 'waiting-rotation').length,
     1,
   );
+});
+
+test('a follow-up sent once the cap passes still waits for a reset pending in the previous response', async () => {
+  let finishReset;
+  const pending = new Promise((resolve) => {
+    finishReset = resolve;
+  });
+  const { controller, sent, calls } = harness((name) =>
+    name === 'zoom_to_globe' ? pending : { ok: true, action: name },
+  );
+  controller._turns.callTurnMs = 30;
+  begin(controller, 'reset-response');
+  const reset = invoke(controller, {
+    responseId: 'reset-response',
+    callId: 'pending-reset',
+    name: 'zoom_to_globe',
+    args: {},
+  });
+  await invoke(controller, {
+    responseId: 'reset-response',
+    callId: 'fast-lookup',
+    name: 'get_current_view_state',
+    args: {},
+  });
+  complete(controller, 'reset-response');
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  // The reset is past the cap: the reply no longer waits for it.
+  assert.equal(
+    sent.filter((event) => event.type === 'response.create').length,
+    1,
+  );
+  begin(controller, 'followup');
+  const rotation = invoke(controller, {
+    responseId: 'followup',
+    callId: 'waiting-rotation',
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  // The follow-up's rotation waits for the reset still running.
+  assert.deepEqual(calls, ['zoom_to_globe', 'get_current_view_state']);
+  finishReset({ ok: true, action: 'zoom_to_globe' });
+  await Promise.all([reset, rotation]);
+  assert.deepEqual(calls, [
+    'zoom_to_globe',
+    'get_current_view_state',
+    'move_camera',
+  ]);
 });
 
 test('a recoverable collision keeps a completed reset successful for its rotation', async () => {

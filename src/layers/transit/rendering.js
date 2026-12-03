@@ -34,6 +34,7 @@ import {
 import {
   MARKER_PIXEL_SIZE,
   ROTATION_REFRESH_MS,
+  TRANSIT_DETECT_MAX_ALTITUDE_M,
   VISIBILITY_REFRESH_MS,
   TRANSIT_MODE_COLORS,
   vehicleNearView,
@@ -233,6 +234,7 @@ export function createRendering({ state, services, parts }) {
    */
   function itemOf(entry) {
     const marker = entry.marker;
+    const selected = state._selectedKey === entry.key;
     const item = (entry.iconItem ||= {
       id: entry.key,
       pos: marker.position,
@@ -325,8 +327,11 @@ export function createRendering({ state, services, parts }) {
     });
   }
 
+  let terrainLoadCount = 0;
+  let terrainProgressOff = null;
   /**
-   * Listen for the camera moving, at this layer's own threshold.
+   * Listen for the camera moving, at this layer's own threshold, and for
+   * the globe loading terrain tiles.
    *
    * The camera port measures `changed` per listener, so this layer's finer
    * trigger (it needs to notice it has entered a feed's coverage) is its own
@@ -336,6 +341,10 @@ export function createRendering({ state, services, parts }) {
    */
   function watchCamera(viewer, onChanged) {
     unwatchCamera();
+    terrainProgressOff =
+      findGlobe(viewer)?.on?.('progress', (progress) => {
+        if (progress.terrainPending > 0) terrainLoadCount++;
+      }) ?? null;
     state._cameraChangedOff =
       findCamera(viewer)?.on('changed', onChanged, {
         threshold: CAMERA_PERCENTAGE_CHANGED,
@@ -353,8 +362,10 @@ export function createRendering({ state, services, parts }) {
       }) ?? null;
   }
 
-  /** Stop listening for the camera moving. */
+  /** Stop listening for camera movement and terrain loads. */
   function unwatchCamera() {
+    terrainProgressOff?.();
+    terrainProgressOff = null;
     state._cameraChangedOff?.();
     state._cameraChangedOff = null;
     state._cameraFirstTickOff?.();
@@ -430,11 +441,8 @@ export function createRendering({ state, services, parts }) {
   // that way.
   let flatVersion = null;
   let flatTerrain = false;
-  function askFlat(globe) {
-    const view = viewOf();
-    if (view.surface === undefined)
-      view.surface = globe.surfaceVersion?.() ?? 0;
-    const version = view.surface;
+  function askFlat() {
+    const version = surfaceVersion();
     if (version === flatVersion) return;
     flatVersion = version;
     const pose = cameraPose();
@@ -464,6 +472,32 @@ export function createRendering({ state, services, parts }) {
   }
 
   /**
+   * The globe's `surfaceVersion`, read once in a task; 0 without one.
+   * @returns {number}
+   */
+  function surfaceVersion() {
+    const view = viewOf();
+    if (view.surface === undefined)
+      view.surface = findGlobe(state._viewer)?.surfaceVersion?.() ?? 0;
+    return view.surface;
+  }
+
+  /** Whether the globe has loaded the terrain tiles in view. */
+  function terrainSettled() {
+    return findGlobe(state._viewer)?.isSettled?.('terrain') !== false;
+  }
+
+  /**
+   * How many of the globe's progress reports had terrain tiles loading. A
+   * height window that sees it move knows tiles loaded, even ones that
+   * finished between two windows.
+   * @returns {number}
+   */
+  function terrainLoads() {
+    return terrainLoadCount;
+  }
+
+  /**
    * What the globe draws under the fleet: `'none'` when it is hidden (the
    * photoreal stack), `'flat'` on the ellipsoid, `'terrain'` otherwise.
    * @returns {'none'|'flat'|'terrain'}
@@ -471,7 +505,7 @@ export function createRendering({ state, services, parts }) {
   function globeSurface() {
     const globe = findGlobe(state._viewer);
     if (globe?.isGlobeVisible?.() !== true) return 'none';
-    askFlat(globe);
+    askFlat();
     return flatTerrain ? 'flat' : 'terrain';
   }
 
@@ -1162,9 +1196,14 @@ export function createRendering({ state, services, parts }) {
     forgetView();
     const pose = cameraPose();
     if (!pose) return 0;
+    const pipLod =
+      Number.isFinite(pose.height) &&
+      pose.height > TRANSIT_DETECT_MAX_ALTITUDE_M;
+    const pipLodChanged = state._pipLod !== pipLod;
+    state._pipLod = pipLod;
     const query = findQuery(state._viewer);
     const planes = viewPlanes(pose);
-    let changed = false;
+    let changed = pipLodChanged;
     for (const entry of state._vehicles.values()) {
       if (!entry.marker) continue;
       // Refresh hidden clocks before testing admission, even if no frame has
@@ -1309,6 +1348,9 @@ export function createRendering({ state, services, parts }) {
     stopFrames,
     cameraHeightM,
     globeSurface,
+    surfaceVersion,
+    terrainSettled,
+    terrainLoads,
     sampleMeshFloors,
     resumePlayback,
     maintainPresentation,

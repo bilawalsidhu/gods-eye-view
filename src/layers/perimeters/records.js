@@ -238,7 +238,7 @@ export function firePerimeterSnapshot(
     stale: stale === true,
     revision: versions.sort().join('|'),
     note: msg(
-      "Age counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.",
+      "Last growth counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.",
     ),
     fires,
     pieces,

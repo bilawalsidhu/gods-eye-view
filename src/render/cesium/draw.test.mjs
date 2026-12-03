@@ -107,6 +107,18 @@ function timeFrames(t) {
   t.mock.method(performance, 'now', () => frameClock.ms);
 }
 
+// The sky turns about 0.0042°/s, past a 1e-6 tolerance within 14 ms, so hold
+// the wall clock still for a slow run to read the expected time.
+function holdWallClock(t, at = Date.UTC(2026, 0, 1, 12)) {
+  const wall = { ms: at };
+  t.mock.method(Date, 'now', () => wall.ms);
+  return wall;
+}
+const skyTurnAt = (ms) =>
+  Cesium.Transforms.computeTemeToPseudoFixedMatrix(
+    Cesium.JulianDate.fromDate(new Date(ms)),
+  );
+
 function drawOver(scene = fakeScene()) {
   const viewer = { scene };
   const draw = drawOf(viewer);
@@ -229,6 +241,78 @@ test('draped lines are ground polylines; a rebuild keeps the old ones until the 
   set.dispose();
   assert.equal(scene.added.length, 0);
 });
+
+for (const kind of ['lines', 'shapes'])
+  test(`${kind}: the last ready ground draws through rebuilds queued before the next is ready`, () => {
+    const { scene, draw, frame } = drawOver();
+    const set = draw[kind]({ id: `queued-${kind}` });
+    const item = (id, color) =>
+      kind === 'lines'
+        ? {
+            id,
+            positions: [
+              { lon: 0, lat: 0 },
+              { lon: 1, lat: 1 },
+            ],
+            widthPx: 2,
+            mode: 'draped',
+            style: { kind: 'solid', color },
+          }
+        : {
+            id,
+            geometry: {
+              kind: 'ellipse',
+              center: { lon: 0, lat: 0 },
+              semiMajor: 1000,
+              semiMinor: 1000,
+            },
+            fill: color,
+            height: 'clampGround',
+          };
+    const groundsOf = (host) => {
+      const out = [];
+      for (let i = 0; i < host.length; i++) {
+        const part = host.get(i);
+        if (
+          part instanceof Cesium.GroundPrimitive ||
+          part instanceof Cesium.GroundPolylinePrimitive
+        )
+          out.push(part);
+      }
+      return out;
+    };
+    const ready = (host) => {
+      for (const ground of groundsOf(host))
+        Object.defineProperty(ground, 'ready', { value: true });
+    };
+    // Ground drawn now: shown and ready, in a host in the scene.
+    const drawn = () =>
+      scene.added.flatMap(groundsOf).filter((g) => g.show && g.ready);
+
+    set.set([item('a', '#ff0000')]);
+    const first = scene.added[0];
+    ready(first);
+    frame();
+    assert.deepEqual(drawn(), groundsOf(first));
+    // Rebuilds every frame, each before the one before it is ready.
+    set.set([item('a', '#00ff00'), item('b', '#00ff00')]);
+    frame();
+    set.set([item('a', '#0000ff'), item('c', '#0000ff')]);
+    frame();
+    set.upsert([item('d', '#0000ff')]);
+    frame();
+    set.remove(['c']);
+    frame();
+    assert.ok(scene.added.includes(first), 'the ready host stays');
+    assert.deepEqual(drawn(), groundsOf(first), 'and draws, alone');
+    assert.equal(scene.added.length, 2, 'beside the newest build only');
+    const newest = scene.added.find((host) => host !== first);
+    ready(newest);
+    frame();
+    assert.deepEqual(scene.added, [newest], 'gone once the newest is ready');
+    assert.deepEqual(drawn(), groundsOf(newest));
+    set.dispose();
+  });
 
 test('a draped outlined line keeps its outline in its own material', () =>
   withImageClasses(() => {
@@ -1943,6 +2027,147 @@ test('sprite layers stack flights on top, all under a set at the default order',
   for (const set of [highlight, endpoint, ...sets]) set.dispose();
 });
 
+/** Ground and sprite sets over a real primitive collection, by name. */
+function groundOrderScene() {
+  const scene = fakeScene();
+  scene.primitives = new Cesium.PrimitiveCollection();
+  const { draw, frame } = drawOver(scene);
+  const fill = (id) => ({
+    id,
+    geometry: {
+      kind: 'rectangle',
+      rect: { west: 0, south: 0, east: 1, north: 1 },
+    },
+    fill: '#ff0000',
+    height: 'clampGround',
+  });
+  const line = (id) => ({
+    id,
+    positions: [
+      { lon: 0, lat: 0 },
+      { lon: 1, lat: 1 },
+    ],
+    widthPx: 2,
+    mode: 'draped',
+    style: { kind: 'solid', color: '#ffffff' },
+  });
+  const dot = { id: 'd', pos: { lon: 0, lat: 0 }, pixelSize: 4, color: '#fff' };
+  const order = () => {
+    const out = [];
+    for (let i = 0; i < scene.primitives.length; i++)
+      out.push(scene.primitives.get(i).drawSetId ?? 'other');
+    return out;
+  };
+  return { scene, draw, frame, fill, line, dot, order };
+}
+
+test('ground sets stack by drawOrder, a higher one later, ties where they are', () => {
+  const { scene, draw, fill, line, dot, order } = groundOrderScene();
+  const other = scene.primitives.add(new Cesium.PrimitiveCollection());
+  const fills = draw.shapes({ id: 'fills' });
+  const lines = draw.lines({ id: 'lines', drawOrder: 1 });
+  const sprites = draw.points({ id: 'sprites', drawOrder: 2 });
+  const ground = draw.shapes({ id: 'ground' });
+  fills.set([fill('a')]);
+  lines.set([line('l')]);
+  sprites.set([dot]);
+  ground.set([fill('g')]);
+  // Another layer's ground at 0, drawn after the lines, goes under them,
+  // among the slots the ground sets hold; the sprite set and the scene's
+  // other primitives keep theirs.
+  assert.deepEqual(order(), ['other', 'fills', 'ground', 'sprites', 'lines']);
+  const linesHost = scene.primitives.get(4);
+  // A fill set first drawn after the lines goes under them, at once, and
+  // nothing is destroyed on the way.
+  const more = draw.shapes({ id: 'more' });
+  more.set([fill('m')]);
+  assert.deepEqual(order(), [
+    'other',
+    'fills',
+    'ground',
+    'sprites',
+    'more',
+    'lines',
+  ]);
+  assert.equal(scene.primitives.get(5), linesHost, 'the same host');
+  assert.ok(!linesHost.isDestroyed());
+  // Raised and lowered, by setOptions.
+  more.setOptions({ drawOrder: 3 });
+  assert.deepEqual(order(), [
+    'other',
+    'fills',
+    'ground',
+    'sprites',
+    'lines',
+    'more',
+  ]);
+  fills.setOptions({ drawOrder: 2 });
+  assert.deepEqual(order(), [
+    'other',
+    'ground',
+    'lines',
+    'sprites',
+    'fills',
+    'more',
+  ]);
+  for (const set of [fills, lines, sprites, ground, more]) set.dispose();
+});
+
+test('ground sets all at 0 stay as first drawn, beside sprites with an order', () => {
+  const { draw, fill, dot, order } = groundOrderScene();
+  const early = draw.shapes({ id: 'early' });
+  const late = draw.shapes({ id: 'late' });
+  // Made later, drawn first.
+  late.set([fill('b')]);
+  early.set([fill('a')]);
+  const sprites = draw.points({ id: 'sprites', drawOrder: 2 });
+  sprites.set([dot]);
+  const plain = draw.points({ id: 'plain' });
+  plain.set([dot]);
+  // The sprites stack among their own slots; the ground keeps its own.
+  assert.deepEqual(order(), ['late', 'early', 'sprites', 'plain']);
+  // A set written empty holds no ground: it stacks with the sprites until
+  // it does, then takes its place among the ground sets.
+  const empty = draw.lines({ id: 'empty', drawOrder: -1 });
+  empty.set([]);
+  assert.deepEqual(order(), ['late', 'early', 'sprites', 'plain', 'empty']);
+  empty.set([
+    {
+      id: 'l',
+      positions: [
+        { lon: 0, lat: 0 },
+        { lon: 1, lat: 1 },
+      ],
+      widthPx: 2,
+      mode: 'draped',
+      style: { kind: 'solid', color: '#ffffff' },
+    },
+  ]);
+  assert.deepEqual(order(), ['empty', 'late', 'sprites', 'plain', 'early']);
+  for (const set of [early, late, sprites, plain, empty]) set.dispose();
+});
+
+test('a ground set moved by drawOrder takes the host it still retires with it', () => {
+  const { scene, draw, frame, fill, line, order } = groundOrderScene();
+  const lines = draw.lines({ id: 'lines', drawOrder: 1 });
+  lines.set([line('a')]);
+  const first = scene.primitives.get(0);
+  for (let i = 0; i < first.length; i++)
+    if (first.get(i) instanceof Cesium.GroundPolylinePrimitive)
+      Object.defineProperty(first.get(i), 'ready', { value: true });
+  frame();
+  // Rebuilt: the ready host draws on, under the new one, until it is ready.
+  lines.set([line('a'), line('b')]);
+  const second = scene.primitives.get(1);
+  assert.deepEqual(order(), ['lines', 'lines']);
+  const fills = draw.shapes({ id: 'fills' });
+  fills.set([fill('f')]);
+  assert.deepEqual(order(), ['fills', 'lines', 'lines']);
+  assert.equal(scene.primitives.get(1), first, 'the retiring host, under');
+  assert.equal(scene.primitives.get(2), second, 'the new one');
+  for (const set of [lines, fills]) set.dispose();
+});
+
 test('surface GPU icon sets (drawOrder < 0) order ascending after overlays so higher drawOrder paints last', () => {
   const scene = fakeScene();
   scene.primitives = new Cesium.PrimitiveCollection();
@@ -2440,7 +2665,7 @@ test('points show only within their display range', () => {
   set.dispose();
 });
 
-test('the fire perimeters layer draws holed ground fills and draped outlines on a viewer of its own', async () => {
+test('the fire perimeters layer draws holed ground fills and draped edges over halos on a viewer of its own', async () => {
   const { createFirePerimetersLayer } =
     await import('../../layers/perimeters/index.js');
   const scene = fakeScene();
@@ -2490,11 +2715,14 @@ test('the fire perimeters layer draws holed ground fills and draped outlines on 
   const [instance] = fill.geometryInstances;
   assert.equal(instance.id.id, 'fire-perimeter:a:0');
   assert.equal(instance.geometry._polygonHierarchy.holes.length, 1);
-  const [line] = of(Cesium.GroundPolylinePrimitive);
+  // The edge, over its halo, in a set of its own.
+  const [halo, line] = of(Cesium.GroundPolylinePrimitive);
   assert.equal(line.classificationType, Cesium.ClassificationType.BOTH);
   assert.equal(line.geometryInstances.length, 2, 'the hole is outlined too');
-  assert.equal(line.geometryInstances[0].geometry.width, 2);
+  assert.equal(line.geometryInstances[0].geometry.width, 3);
   assert.equal(line.geometryInstances[0].id.id, 'fire-perimeter:a:line:0');
+  assert.equal(halo.geometryInstances[0].id.id, 'fire-perimeter:a:halo:0');
+  assert.ok(halo.geometryInstances[0].geometry.width > 3);
   layer.destroy();
   assert.equal(scene.added.length, 0);
 });
@@ -4205,15 +4433,13 @@ test('the vessels layer draws its ships as one GPU icon set that holds them on c
     const tau = set.seconds(Cesium.JulianDate.now());
     assert.equal(set.course(row, tau), 90, 'held on its heading');
     assert.equal(set.course(set.row('244000002'), tau), 200, 'or its course');
-    assert.equal(set.width(row), 32);
+    assert.equal(set.width(row), 20);
+    // Scaled by kind, not speed: an untyped vessel draws at the 'other'
+    // class scale whatever its speed, so a moored ship keeps its size.
+    assert.ok(Math.abs(set.scale(row) - 0.65) < 1e-6, 'class scale');
     assert.ok(
-      Math.abs(set.scale(row) - (0.6 + (0.78 - 0.6) * ((12 - 6) / (20 - 6)))) <
-        1e-6,
-      'scaled smoothly by speed over 6–20 kn',
-    );
-    assert.ok(
-      Math.abs(set.scale(set.row('244000002')) - 0.6) < 1e-6,
-      'clamped to 0.6 below 6 kn',
+      Math.abs(set.scale(set.row('244000002')) - 0.65) < 1e-6,
+      'speed does not change it',
     );
     assert.equal(set.flags(row) & ICON_ROTATES, ICON_ROTATES);
     assert.equal(set.flags(row) & ICON_CULL_LIFT, ICON_CULL_LIFT);
@@ -8005,12 +8231,13 @@ test('a video quad keeps frames coming while it plays, read anew at a new size',
       const first = fill.appearance.material;
       assert.equal(first.uniforms.image, video);
       part.beforeRender();
+      // Past the frames a new image needs, a playing video still asks for
+      // the next one, and a paused one for none.
+      part.afterRender();
+      part.afterRender();
       renders = 0;
       part.afterRender();
       assert.ok(renders > 0, 'a playing video asks for the next frame');
-      // Past the frames a new image needs, a paused video asks for none.
-      part.afterRender();
-      part.afterRender();
       video.paused = true;
       renders = 0;
       part.afterRender();
@@ -8057,6 +8284,49 @@ test('a video quad keeps frames coming while it plays, read anew at a new size',
     } finally {
       globalThis.HTMLVideoElement = realVideo;
     }
+  }));
+
+test('a quad given another canvas asks for the frames that bind it, then none', () =>
+  withImageClasses(() => {
+    const scene = fakeScene();
+    // Requests made before a frame draws are one frame, as in Cesium.
+    let pending = false;
+    scene.requestRender = () => (pending = true);
+    const part = createCesiumDraw({
+      scene,
+      report: (error) => assert.fail(error),
+    });
+    const set = part.port.quads({ id: 'monitors' });
+    const quad = (canvas) => ({
+      id: 'q',
+      center: { x: 6378137, y: 0, z: 0 },
+      orientation: { x: 0, y: 0, z: 0, w: 1 },
+      size: [16, 9],
+      source: { canvas },
+      alpha: 0.95,
+    });
+    set.set([quad({ width: 4, height: 4 })]);
+    for (let i = 0; i < 5; i++) {
+      part.beforeRender();
+      part.afterRender();
+    }
+    const next = { width: 4, height: 4 };
+    pending = false;
+    set.upsert([quad(next)]);
+    let drawn = 0;
+    while (pending && drawn < 100) {
+      pending = false;
+      drawn += 1;
+      part.beforeRender();
+      part.afterRender();
+    }
+    assert.equal(
+      scene.added[0].get(0).appearance.material.uniforms.image,
+      next,
+    );
+    assert.ok(drawn >= 2 && drawn <= 4, `${drawn} frames drawn`);
+    assert.equal(pending, false, 'and then it is idle');
+    set.dispose();
   }));
 
 test('meshes draw their triangles in the frame at their origin', () =>
@@ -8148,8 +8418,9 @@ test('meshes draw their triangles in the frame at their origin', () =>
     set.dispose();
   }));
 
-test('an inertial line with a depth-fail style draws behind the surface too, turned with the sky', () =>
+test('an inertial line with a depth-fail style draws behind the surface too, turned with the sky', (t) =>
   withImageClasses(() => {
+    const wall = holdWallClock(t);
     const { scene, draw } = drawOver();
     const set = draw.lines({ id: 'sky-deep' });
     set.set([
@@ -8176,7 +8447,7 @@ test('an inertial line with a depth-fail style draws behind the surface too, tur
     assert.equal(found.length, 1);
     assert.ok(found[0].depthFailAppearance, 'drawn behind the surface');
     const expected = Cesium.Matrix3.multiplyByVector(
-      Cesium.Transforms.computeTemeToPseudoFixedMatrix(Cesium.JulianDate.now()),
+      skyTurnAt(wall.ms),
       Cesium.Cartesian3.UNIT_X,
       new Cesium.Cartesian3(),
     );
@@ -8192,6 +8463,7 @@ test('an inertial line with a depth-fail style draws behind the surface too, tur
 test('a pattern line draws its image along it, repeated, and an inertial line turns with the sky', (t) =>
   withImageClasses(() => {
     timeFrames(t);
+    const wall = holdWallClock(t);
     const { scene, draw, frame } = drawOver();
     const set = draw.lines({ id: 'orbit-rings' });
     const ring = [
@@ -8231,7 +8503,7 @@ test('a pattern line draws its image along it, repeated, and an inertial line tu
         new Cesium.Cartesian3(),
       );
     const expected = Cesium.Matrix3.multiplyByVector(
-      Cesium.Transforms.computeTemeToPseudoFixedMatrix(Cesium.JulianDate.now()),
+      skyTurnAt(wall.ms),
       Cesium.Cartesian3.UNIT_X,
       new Cesium.Cartesian3(),
     );
@@ -8239,19 +8511,13 @@ test('a pattern line draws its image along it, repeated, and an inertial line tu
       Cesium.Cartesian3.equalsEpsilon(turnedTo(), expected, 1e-6),
       'turned as Cesium turns TEME',
     );
-    const realNow = Date.now;
-    try {
-      const at = realNow();
-      Date.now = () => at + 3_600_000;
-      frame();
-      const later = turnedTo();
-      // An hour turns the frame about 15 degrees about the pole.
-      const angle = Cesium.Cartesian3.angleBetween(later, expected);
-      assert.ok(Math.abs(Cesium.Math.toDegrees(angle) - 15.04) < 0.05);
-      assert.ok(Math.abs(later.z) < 1e-9);
-    } finally {
-      Date.now = realNow;
-    }
+    wall.ms += 3_600_000;
+    frame();
+    const anHourOn = turnedTo();
+    // An hour turns the frame about 15 degrees about the pole.
+    const angle = Cesium.Cartesian3.angleBetween(anHourOn, expected);
+    assert.ok(Math.abs(Cesium.Math.toDegrees(angle) - 15.04) < 0.05);
+    assert.ok(Math.abs(anHourOn.z) < 1e-9);
     // Never settled into a static batch; shown and hidden in place. A
     // hidden line that never settles leaves its collection, which would
     // draw it on regardless, until it shows again.
@@ -9337,6 +9603,24 @@ test('a quad that moves from a blob to a URL lets the blob go once its old mater
     URL.createObjectURL = create;
     names.forEach((name, i) => (globalThis[name] = real[i]));
   }
+});
+
+test('a set rewritten by an earlier drawn listener waits for the next frame', () => {
+  const scene = fakeScene();
+  const draw = drawOf({ scene });
+  const first = draw.shapes({ id: 'first' });
+  const second = draw.lines({ id: 'second' });
+  let calls = 0;
+  first.on('drawn', () => second.set([]));
+  second.on('drawn', () => calls++);
+  first.set([]);
+  second.set([]);
+  scene.postRender.raiseEvent();
+  assert.equal(calls, 0);
+  scene.postRender.raiseEvent();
+  assert.equal(calls, 1);
+  first.dispose();
+  second.dispose();
 });
 
 test('a set disposed by one of its listeners tells the later ones nothing more', async () => {

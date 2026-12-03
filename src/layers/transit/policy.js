@@ -40,12 +40,95 @@ export const MAX_VEHICLES_TOTAL = 15_000;
 export const FLOOR_WARM_PER_POLL = 300;
 /** How soon after a warm the layer looks again to see which cells landed. */
 export const FLOOR_REREAD_MS = 900;
-/** Re-reads before a poll's cycle gives up and waits for the next poll. */
+/** Reread passes every poll's cycle makes, after its first. */
 export const FLOOR_REREAD_ATTEMPTS = 6;
+/**
+ * Reread passes, after its first, a cycle may go on to while a drawn point
+ * (a marker, or the path it is drawn along) still waits for a terrain
+ * read; undrawn history never extends it. Past it, a point left waiting
+ * outside a pass brings one more. Under a poll's worth, so a camera that
+ * never stops leaves the cycle idle before the next poll.
+ */
+export const FLOOR_REREAD_MAX_ATTEMPTS = 12;
+/**
+ * Terrain heights read from the globe's loaded surface are kept per point
+ * (1e-5°, about a metre): one read is a ray cast against the finest terrain mesh
+ * loaded there, not a table lookup, and a fleet asks for every trail fix on
+ * every reread. While terrain tiles load, a kept height is reused this long
+ * before the point is read again.
+ */
+export const TERRAIN_HEIGHT_FRESH_MS = 2_000;
+/**
+ * A height read once the globe has loaded no terrain tile for this long is
+ * kept until it loads one: a read takes the finest tile loaded at the point,
+ * whatever the camera's pose, and tiles are loaded and freed only while some
+ * are loading.
+ */
+export const TERRAIN_SETTLE_MS = 5_000;
+/** Terrain read budgets are counted over windows of this length. */
+export const TERRAIN_READ_WINDOW_MS = 200;
+/**
+ * Milliseconds of terrain reads in one window. Past it a point never read
+ * takes the last height read in its ~111 m floor cell, or waits for a later
+ * pass. A vehicle's position with no kept height is read regardless; marker
+ * reads take at most half of the budget from trail points, and re-reads of
+ * kept positions stop at that half.
+ */
+export const TERRAIN_READ_BUDGET_MS = 16;
+/**
+ * The share of that budget re-reads of kept points may use, marker
+ * re-reads included, leaving the rest for trail points never read.
+ */
+export const TERRAIN_REFRESH_BUDGET_MS = 12;
+/**
+ * How much a terrain height matters to what is drawn, lowest first. HISTORY is
+ * a past fix of a vehicle that is not selected (its trail is not drawn) and
+ * may use a quarter of each budget; PATH is the stretch a marker is drawn
+ * along, or any fix of the selected vehicle; MARKER is a vehicle's own
+ * position, read even past the window's budget while it has no kept height.
+ */
+export const TERRAIN_NEED = Object.freeze({ HISTORY: 0, PATH: 1, MARKER: 2 });
+/** Points kept, and floor cells; the oldest quarter of either is dropped past it. */
+export const TERRAIN_HEIGHT_CACHE_MAX = 60_000;
 
 // --- Rendering ---
 /** On-screen glyph size in CSS px at the near end of the distance ramp. */
 export const MARKER_PIXEL_SIZE = 20;
+/**
+ * GPU altitude scaling curve for transit vehicles (Cesium/WorldFX NearFarScalar
+ * `rawT^0.2` law): crisp 6.4 px glowing corridor pips above 30 km, smoothly
+ * ramping through ~14 km into directional silhouettes and full 20 px at <= 8 km.
+ */
+export const TRANSIT_SCALE_BY_DISTANCE = Object.freeze({
+  near: 8_000,
+  nearValue: 1.0,
+  far: 30_000,
+  farValue: 0.32,
+});
+/**
+ * Drawn CSS px threshold where GPU `imageLod` swaps from a glowing corridor
+ * pip to a directional vehicle silhouette (~14.2 km eye range).
+ */
+export const TRANSIT_SILHOUETTE_SWITCH_PX = 10.5;
+/** Minimum invisible pick target (CSS px) so 6 px corridor pips stay clickable. */
+export const TRANSIT_PIP_PICK_PROXY_PX = 24;
+/** Above this camera height (m), transit renders as corridor pips without brackets. */
+export const TRANSIT_DETECT_MAX_ALTITUDE_M = 15_000;
+
+/** Mirror Cesium/WorldFX `NearFarScalar` (`d^2` normalized to the 0.2 power). */
+export function transitDistanceScale(distanceM) {
+  if (!Number.isFinite(distanceM)) return 1;
+  const nearSq =
+    TRANSIT_SCALE_BY_DISTANCE.near * TRANSIT_SCALE_BY_DISTANCE.near;
+  const farSq = TRANSIT_SCALE_BY_DISTANCE.far * TRANSIT_SCALE_BY_DISTANCE.far;
+  const rawT = (distanceM * distanceM - nearSq) / (farSq - nearSq);
+  const t = Math.pow(Math.max(0, Math.min(1, rawT)), 0.2);
+  return (
+    TRANSIT_SCALE_BY_DISTANCE.nearValue +
+    (TRANSIT_SCALE_BY_DISTANCE.farValue - TRANSIT_SCALE_BY_DISTANCE.nearValue) *
+      t
+  );
+}
 /**
  * How often the fleet's screen-space rotations may be recomputed. Projecting a
  * course into screen space depends on the camera, so a moving camera would
@@ -355,10 +438,13 @@ export function transitModeAbbr(mode, feed = null) {
 export function transitDetectionId(record, feed = null) {
   const route =
     typeof record?.routeId === 'string' ? record.routeId.trim() : '';
-  if (route) return elideRouteText(transitRouteLabel(feed, route));
+  if (route) {
+    const label = transitRouteLabel(feed, route).replace(/^CR-/i, '');
+    return elideRouteText(label);
+  }
   const label = typeof record?.label === 'string' ? record.label.trim() : '';
   if (label) return elideRouteText(label);
-  return elideRouteText(String(record?.id || 'TRANSIT'));
+  return '';
 }
 
 /** Longest route text the single-line detection label can carry. */
@@ -413,9 +499,11 @@ export function transitDetectionMetric(
   nowMs = Date.now(),
   feed = null,
 ) {
-  const kind = transitModeAbbr(mode, feed);
-  // What the screen shows it doing, not the feed's `current_status`: that
-  // dates the report while the display still animates the segment before it.
+  void mode;
+  void feed;
+  // Calm metric: a stopped bus or tram at a signal or stop is normal city
+  // traffic, so only stale fixes append status copy beside the route number.
   const state = displayMotion(entry, nowMs).word;
-  return state ? `${kind} ${state}` : kind;
+  if (state === 'NO FIX') return 'STALE';
+  return '';
 }
