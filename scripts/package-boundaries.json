@@ -535,6 +535,7 @@
       "build/embed-framing.js",
       "build/localeChunks.js",
       "build/panel.js",
+      "build/photonEndpoint.js",
       "build/registerVue.js",
       "build/vite.js",
       "build/vueLoader.js",
