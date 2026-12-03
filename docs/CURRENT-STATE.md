@@ -3445,6 +3445,10 @@ aircraft's altitude, speed and ground state at the time shown are read from the
 two fixes either side of it too (`src/data/timelineRecord.js`), on the ground
 only between two fixes there: a snapshot's record is for the snapshot's moment,
 which playing on is ahead.
+Of the selected aircraft and those drawn as models, each fix up to a minute on
+is stood on the ground under it when it is on the ground, and raised onto it when
+its barometric altitude is below it, as one rolling out that still reports itself
+in the air is on a high-pressure day.
 Playing on with fixes, the layer asks for the next step 4 seconds of play
 ahead at the clock's rate (at least a step; at 60x, 4 minutes ahead), and play
 holds only a minute short of where the newest snapshot's fixes end (as far as

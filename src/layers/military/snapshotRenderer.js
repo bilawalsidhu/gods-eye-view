@@ -13,6 +13,7 @@ import {
   recordsGeoid,
 } from '../../data/timelineHistory.js';
 import {
+  fixesToFloor,
   settleTimelineRecord,
   unsettleTimelineRecord,
 } from '../../data/timelineRecord.js';
@@ -126,6 +127,11 @@ export function createMilitarySnapshotRenderer({
       if (timelineHistory) {
         flightState._positionHistory.set(icao24, timelineHistory);
         settleTimelineRecord(flightState, icao24, writeTimelineState);
+        // Drawn close, it stands on the ground under each of its fixes.
+        if (isTracked || flightState._models.has(icao24))
+          _floorWarmPoints.push(
+            ...fixesToFloor(timelineHistory, flightState.now()),
+          );
       }
       const groundFlipped =
         shownOnGround !== null && shownOnGround !== (meta.onGround === true);

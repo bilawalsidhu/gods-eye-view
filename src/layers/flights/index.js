@@ -46,6 +46,7 @@ export function createCivilFlightLayer({
     parts,
     followsClock: () => followsClock(flightState),
     write: writeTimelineState,
+    ground: services.groundFloor,
     noteGrounded: (icao24, onGround) =>
       noteGrounded(flightState, parts.motion, icao24, onGround),
   });

@@ -9,12 +9,19 @@
  * state are read from the same fixes here, so an aircraft is on the ground,
  * gear, icon, label and model, when its position is.
  */
-import { toCartographicRadians } from '../geo/ellipsoid.js';
+import { fromDegrees, toCartographicRadians } from '../geo/ellipsoid.js';
 import { isStationClass } from './aircraftClass.js';
 
 /** How often every contact is brought to the time shown, ms; the selected
  *  one and those drawn as models are on every fleet pass. */
 export const RECORDS_PASS_MS = 1_000;
+
+/** How far past the time shown a contact's fixes are raised onto the ground. */
+export const FLOOR_AHEAD_MS = 60_000;
+/** Above this (ellipsoidal metres) a fix's ground is not read. */
+const FLOOR_MAX_ALT_M = 4_500;
+/** A new reading of the ground moves a fix only by more than this. */
+const FLOOR_MOVES_M = 0.5;
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const known = (value) => typeof value === 'number' && Number.isFinite(value);
@@ -97,6 +104,71 @@ export function timelineStateAt(history, atMs) {
 }
 
 /**
+ * Whether a history entry's ground is read: its own fix, low enough (a fix on
+ * the ground has a null height, which is).
+ * @param {{heightM?: number|null}} entry
+ */
+const nearGround = (entry) =>
+  entry.heightM !== undefined && entry.heightM < FLOOR_MAX_ALT_M;
+
+/**
+ * The fixes whose ground a contact drawn close needs read next.
+ * @param {object[]} history
+ * @param {number} atMs
+ * @returns {Array<{lat: number, lon: number}>}
+ */
+export function fixesToFloor(history, atMs) {
+  return history
+    .slice(entryBefore(history, atMs))
+    .filter(
+      (entry) => entry.epochMs <= atMs + FLOOR_AHEAD_MS && nearGround(entry),
+    );
+}
+
+/**
+ * Stand a contact's fixes on the ground around `atMs` on it, and raise those
+ * in the air that are below it onto it: a barometric altitude reads the day's pressure too, tens of metres
+ * low on some, and an aircraft rolling out still reports itself in the air.
+ * Ground read later, or better, raises them then, but the two it is drawn
+ * between now are left once raised, so it never steps.
+ * @param {object[]|undefined} history
+ * @param {number} atMs
+ * @param {{cachedGroundFloor: (lat: number, lon: number) => number|null,
+ *   floorAltitudeM: Function, warmGroundFloor: Function}} ground
+ * @param {number} [liftM] How far over the ground it stands.
+ * @returns {boolean} Whether any moved.
+ */
+export function floorTimelineFixes(history, atMs, ground, liftM) {
+  if (!history?.length || history[0].timeline !== true) return false;
+  let moved = false;
+  let cold = null;
+  const from = entryBefore(history, atMs);
+  for (let i = from; i < history.length; i++) {
+    const entry = history[i];
+    if (entry.epochMs > atMs + FLOOR_AHEAD_MS) break;
+    if (!nearGround(entry)) continue;
+    if (entry.flooredM !== undefined && i <= from + 1) continue;
+    const groundM = ground.cachedGroundFloor(entry.lat, entry.lon);
+    if (!known(groundM)) {
+      // Asked for once; the answer is read on a later pass.
+      if (!entry.floorAsked) (cold ??= []).push(entry);
+      entry.floorAsked = true;
+      continue;
+    }
+    const heightM = ground.floorAltitudeM(entry.heightM, groundM, liftM);
+    const was = entry.flooredM ?? entry.heightM ?? -Infinity;
+    entry.flooredM = was;
+    if (Math.abs(heightM - was) <= FLOOR_MOVES_M) continue;
+    entry.flooredM = heightM;
+    // A new position, not the old one moved: a curve is kept by its ends.
+    entry.position = fromDegrees(entry.lon, entry.lat, heightM);
+    moved = true;
+  }
+  if (cold) ground.warmGroundFloor(cold);
+  return moved;
+}
+
+/**
  * Bring one contact's record to the time shown, from its own fixes; a contact
  * without them keeps its record.
  * @param {object} state The layer's state.
@@ -133,6 +205,7 @@ export function settleTimelineRecord(state, id, write) {
  * @param {object} options.parts The layer's parts, read as they are used.
  * @param {() => boolean} options.followsClock
  * @param {Function} options.write As `settleTimelineRecord` takes it.
+ * @param {object} [options.ground] The ground floor (services/groundFloor.js).
  * @param {(id: string, onGround: boolean) => void} [options.noteGrounded]
  *   The layer's own keeping of which contacts are on the ground.
  * @returns {{pass: (nowMs: number) => void}}
@@ -142,9 +215,24 @@ export function createTimelineRecords({
   parts,
   followsClock,
   write,
+  ground = null,
   noteGrounded = () => {},
 }) {
   let passedAtMs = -Infinity;
+
+  /** Keep one drawn close, the selected one or a model, off the ground. */
+  function floor(id) {
+    if (!ground) return;
+    if (
+      floorTimelineFixes(
+        state._positionHistory.get(id),
+        state.now(),
+        ground,
+        parts.rendering._standsAtM(id),
+      )
+    )
+      parts.icons._planIcon(id);
+  }
 
   function advance(id) {
     const record = state.records.data.get(id);
@@ -168,6 +256,8 @@ export function createTimelineRecords({
       const tracked = state._trackedIcao;
       if (Math.abs(nowMs - passedAtMs) >= RECORDS_PASS_MS) {
         passedAtMs = nowMs;
+        if (tracked) floor(tracked);
+        for (const id of state._models.keys()) if (id !== tracked) floor(id);
         for (const id of state.records.data.keys()) advance(id);
         if (tracked && state._trackedEntity)
           parts.tracking._updateTrackedLabelModel(tracked);

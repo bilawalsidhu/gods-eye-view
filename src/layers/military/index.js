@@ -39,6 +39,7 @@ export function createMilitaryFlightLayer({
     parts,
     followsClock: () => followsClock(flightState),
     write: writeTimelineState,
+    ground: services.groundFloor,
   });
   const applySnapshot = createMilitarySnapshotRenderer({
     flightState,

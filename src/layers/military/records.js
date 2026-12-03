@@ -220,10 +220,14 @@ export class MilitaryFlightRecords {
     // their icon is depth-test-free (see the surfaceM:null block
     // above — same one-shot-invariant reasoning).
     if (!onGround && renderAltitudeM < GROUND_FLOOR_WARM_MAX_ALT_M) {
-      renderAltitudeM = floorAltitudeM(
-        renderAltitudeM,
-        cachedGroundFloor(lat, lon),
-      );
+      // One with its own fixes around the time is placed on them, and they
+      // are raised one by one (timelineRecord.js): lifted here, it would lift
+      // them all.
+      if (!(followsClock && aircraft.fixes))
+        renderAltitudeM = floorAltitudeM(
+          renderAltitudeM,
+          cachedGroundFloor(lat, lon),
+        );
       _floorWarmPoints.push({ lat, lon });
     } else if (onGround) {
       // Grounded contacts: warm the floor cell, and — round 4 — when NO

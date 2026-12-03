@@ -453,6 +453,13 @@ export function createAircraftModels({
     return fromDegrees(at.lon, at.lat, h + _modelSpec(meta).bellyM);
   }
 
+  /** How far over the ground a contact's model stands, metres; undefined for
+   *  a contact not held. */
+  function _standsAtM(icao24) {
+    const meta = state.records.data.get(icao24);
+    return meta ? _modelSpec(meta).bellyM : undefined;
+  }
+
   /** How a contact's model draws now: the IR boost's flat white, or its tint. */
   function _shadingOf() {
     return state._irBoost ? 'unlit' : 'pbr';
@@ -1779,6 +1786,7 @@ export function createAircraftModels({
   }
   return {
     _createModelSets,
+    _standsAtM,
     _disposeModelSets,
     _setModelsShown,
     _modelSetIds,
