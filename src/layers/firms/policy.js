@@ -7,6 +7,28 @@ import { cssColor } from '../../render/color.js';
 export const REFRESH_INTERVAL_MS = 600_000;
 
 /**
+ * Orbital quiet altitude hysteresis (±5% around 3,000 km) for suppressing
+ * ambient fire brackets, text labels, and cards while keeping volumetric glow
+ * dots and any selected fire detail card visible.
+ */
+export const FIRMS_ORBITAL_QUIET_ENTER_M = 3_150_000;
+export const FIRMS_ORBITAL_QUIET_EXIT_M = 2_850_000;
+
+/**
+ * Resolve whether ambient FIRMS labels/brackets should stay quiet at `heightM`
+ * with ±5% hysteresis around 3,000 km to avoid boundary chatter.
+ * @param {number} heightM
+ * @param {boolean} [wasQuiet=false]
+ * @returns {boolean}
+ */
+export function isFirmsOrbitalQuiet(heightM, wasQuiet = false) {
+  if (!Number.isFinite(heightM)) return false;
+  return wasQuiet
+    ? heightM > FIRMS_ORBITAL_QUIET_EXIT_M
+    : heightM > FIRMS_ORBITAL_QUIET_ENTER_M;
+}
+
+/**
  * LOD bands keyed by camera height. `heat` bands (above ~4,500 km) drape a
  * Snap Map–style heatmap over the globe (firmsHeatRaster.js); their
  * `gridDegrees` aggregation only feeds the "N FIRES" cards. `detections`

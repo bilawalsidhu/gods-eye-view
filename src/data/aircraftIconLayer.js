@@ -84,6 +84,28 @@ const CLASS_SCALE_BY_DISTANCE = Object.freeze({
   vehicle: classScaleCurve(0.9),
   station: classScaleCurve(1.05),
 });
+/** The fleet's scale at globe range unless a layer gives its own. */
+const DEFAULT_FAR_SCALE = 0.5;
+
+/**
+ * The fleet's distance curves with their far end at `farScale`.
+ * @param {number} farScale
+ */
+function fleetScaleCurves(farScale) {
+  const withFar = (curve) => Object.freeze({ ...curve, farValue: farScale });
+  return {
+    normal: withFar(NORMAL_SCALE_BY_DISTANCE),
+    byClass: Object.freeze(
+      Object.fromEntries(
+        Object.entries(CLASS_SCALE_BY_DISTANCE).map(([kind, curve]) => [
+          kind,
+          withFar(curve),
+        ]),
+      ),
+    ),
+  };
+}
+
 const COCKPIT_SCALE_BY_DISTANCE = Object.freeze({
   near: 1000,
   nearValue: 1.15,
@@ -142,11 +164,13 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
   const pending = new Map();
   const removed = new Set();
   // Ids not drawn whatever their item says: following the clock, the time
-  // drawn is before the contact was there (`setUnseen`).
+  // drawn is before the contact was there (`setUnseen`), or altitude thinning
+  // hid it to preserve visual clarity and frame budget (`setThinned`).
   const unseen = new Set();
-  /** The item as the draw set takes it: hidden while unseen. */
+  const thinned = new Set();
+  /** The item as the draw set takes it: hidden while unseen or thinned. */
   const drawnItem = (item) =>
-    unseen.has(item.id) && item.show !== false
+    (unseen.has(item.id) || thinned.has(item.id)) && item.show !== false
       ? { ...item, show: false }
       : item;
   // The ids the draw set holds.
@@ -203,12 +227,13 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
      * Infinity when planned to hold, -Infinity while never planned.
      */
     expires: (id) => book.expiresAt(id),
-    /** The ids whose motion ran out by `t`, to plan afresh. */
-    due: (t) => book.due(t),
+    /** The non-thinned ids whose motion ran out by `t`, to plan afresh. */
+    due: (t) => book.dueIterable(t, thinned),
     /** Where an id is drawn at `t` (into `result` when given), or null. */
     position: (id, t, result) => book.position(id, t, result),
     course: (id, t) => book.course(id, t),
-    shown: (id) => book.item(id)?.show !== false && !unseen.has(id),
+    shown: (id) =>
+      book.item(id)?.show !== false && !unseen.has(id) && !thinned.has(id),
     focus: (id) => book.focus(id),
     alpha: (id) => book.item(id)?.alpha ?? 1,
     scale: (id) => book.item(id)?.scale ?? 1,
@@ -255,11 +280,29 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     },
     /** Whether an id is kept from being drawn (`setUnseen`). */
     unseen: (id) => unseen.has(id),
+    /**
+     * Hide (true) or restore (false) an id under altitude/density thinning
+     * without disturbing its `show` (model handoff / tracking) or `unseen`
+     * (timeline) flags. Returns true when membership flipped.
+     */
+    setThinned(id, value) {
+      const item = book.item(id);
+      const next = Boolean(value);
+      if (!item || thinned.has(id) === next) return false;
+      if (next) thinned.add(id);
+      else thinned.delete(id);
+      pending.set(id, drawnItem(item));
+      schedule();
+      return true;
+    },
+    /** Whether an id is currently hidden by altitude thinning. */
+    thinned: (id) => thinned.has(id),
     setFocus: (id, factor) => icons.update(id, { focus: factor }),
     remove(id) {
       if (!book.has(id)) return;
       book.remove(id);
       unseen.delete(id);
+      thinned.delete(id);
       pending.delete(id);
       if (sent.has(id)) {
         removed.add(id);
@@ -267,8 +310,9 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
       }
     },
     clear() {
-      for (const id of book.ids()) book.remove(id);
+      book.dispose();
       unseen.clear();
+      thinned.clear();
       pending.clear();
       removed.clear();
       sent.clear();
@@ -277,8 +321,9 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     /** Write what is waiting now. */
     flush,
     dispose() {
-      for (const id of book.ids()) book.remove(id);
+      book.dispose();
       unseen.clear();
+      thinned.clear();
       pending.clear();
       removed.clear();
       sent.clear();
@@ -502,8 +547,16 @@ export function createAircraftIcons({
   afterSettle = () => {},
   onForget = () => {},
   resolveAsset = (url) => url,
+  farScale = DEFAULT_FAR_SCALE,
+  heightShrink = null,
 }) {
   const { focusPassIsNeeded } = services.focus;
+  const resolveFarScale = () => {
+    const v = typeof farScale === 'function' ? farScale() : farScale;
+    return Number.isFinite(v) && v > 0 ? v : DEFAULT_FAR_SCALE;
+  };
+  let activeFarScale = resolveFarScale();
+  let scaleCurves = fleetScaleCurves(activeFarScale);
   const placement = services.placement ?? null;
   // A live contact's placed position at a wall time, or null.
   const placeAt = placement
@@ -538,6 +591,24 @@ export function createAircraftIcons({
   let sentDelayMs = NaN;
   // The `recede` the set was last sent.
   let sentRecede = null;
+  // The tuning `sentRecede` was made from: with a height shrink, the set's
+  // recede is the tuning with it added.
+  let recedeBase = null;
+  let recedeShrink = null;
+
+  /** The aircraft tuning as this set recedes by, its height shrink added. */
+  function _recedeSpec() {
+    const base = aircraftRecedeSpec();
+    const shrink =
+      typeof heightShrink === 'function' ? heightShrink() : heightShrink;
+    if (!shrink) return base;
+    if (base !== recedeBase || shrink !== recedeShrink || !sentRecede) {
+      recedeBase = base;
+      recedeShrink = shrink;
+      return Object.freeze({ ...base, ...shrink });
+    }
+    return sentRecede;
+  }
   /**
    * From when (display ms) each planned row's motion holds: a row whose
    * motion starts after the time drawn is planned again when the time moves
@@ -579,10 +650,34 @@ export function createAircraftIcons({
   /** The set recedes by the aircraft tuning: sent again when it changes. */
   function _syncRecede() {
     if (!liveSet) return;
-    const recede = aircraftRecedeSpec();
+    const recede = _recedeSpec();
     if (recede === sentRecede) return;
     sentRecede = recede;
     liveSet.setOptions({ recede });
+  }
+
+  /**
+   * Re-apply `scaleByDistance` curves to all live fleet icons when a dynamic
+   * `farScale` tuning hook changes. Single comparison on steady frames.
+   */
+  function _syncFarScale() {
+    const next = resolveFarScale();
+    if (next === activeFarScale) return false;
+    activeFarScale = next;
+    scaleCurves = fleetScaleCurves(activeFarScale);
+    const icons = state._icons;
+    if (!icons || state._cockpitContactMode) return true;
+    const data = state.records?.data;
+    const rendering = parts.rendering;
+    for (const id of icons.idList()) {
+      const info = data?.get(id);
+      const kind = rendering._iconKind(id, info?.klass);
+      const curve = trueSize
+        ? (scaleCurves.byClass[kind] ?? scaleCurves.normal)
+        : scaleCurves.normal;
+      icons.update(id, { scaleByDistance: curve });
+    }
+    return true;
   }
 
   /**
@@ -592,7 +687,10 @@ export function createAircraftIcons({
    * @returns {string} The set's id.
    */
   function _createIcons(viewer) {
-    sentRecede = aircraftRecedeSpec();
+    recedeBase = null;
+    recedeShrink = null;
+    sentRecede = null;
+    sentRecede = _recedeSpec();
     const set = drawOf(viewer).icons({
       id: `${layerId}-icons:${++instances}`,
       horizonCull: true,
@@ -1049,7 +1147,10 @@ export function createAircraftIcons({
         for (const [icao24, from] of planFrom)
           if (from > t) _planIcon(icao24, { rewound: true });
       replannedAt = t;
-      for (const icao24 of state._icons.due(t)) _planIcon(icao24);
+      for (const icao24 of state._icons.due(t)) {
+        if (state._icons.thinned(icao24)) continue;
+        _planIcon(icao24);
+      }
     } finally {
       planView = null;
     }
@@ -1066,6 +1167,7 @@ export function createAircraftIcons({
     const spotlightOn = focusPassIsNeeded(null, 0, layerId);
     const {
       advanceSpriteFocus,
+      forgetSpriteFocus,
       focusAlphaNeedsWrite,
       nearFarScalarValueAtDistance,
       spriteFocusAtRest,
@@ -1080,7 +1182,20 @@ export function createAircraftIcons({
     let active = 0;
     let fading = 0;
     for (const id of icons.ids()) {
-      if (!icons.shown(id) && !state._models.has(id)) continue;
+      if (!icons.shown(id) && !state._models.has(id)) {
+        // A thinned icon dimmed, or starting to dim, stays active while a
+        // target is selected; once deselected it is back at full emphasis.
+        if (
+          icons.thinned(id) &&
+          !target &&
+          !spotlightOn &&
+          (icons.focus(id) < 1 || !spriteFocusAtRest(icons.item(id)?.meta))
+        ) {
+          forgetSpriteFocus?.(icons.item(id)?.meta);
+          if (icons.focus(id) < 1) icons.setFocus(id, 1);
+        }
+        continue;
+      }
       const item = icons.item(id);
       const current = item.focus ?? 1;
       // Nothing tracked, no spotlight, and nothing pending: stays at full emphasis.
@@ -1165,8 +1280,8 @@ export function createAircraftIcons({
       size,
       scale: rendering._fleetBillboardScale(icao24),
       scaleByDistance: trueSize
-        ? (CLASS_SCALE_BY_DISTANCE[kind] ?? NORMAL_SCALE_BY_DISTANCE)
-        : NORMAL_SCALE_BY_DISTANCE,
+        ? (scaleCurves.byClass[kind] ?? scaleCurves.normal)
+        : scaleCurves.normal,
       ...(trueSizeM > 0 ? { trueSizeM } : {}),
     };
   }
@@ -1404,6 +1519,7 @@ export function createAircraftIcons({
     _addIcon,
     _forgetContact,
     _iconIds,
+    _syncFarScale,
   };
 }
 

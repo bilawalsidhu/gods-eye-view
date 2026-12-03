@@ -456,6 +456,8 @@ export function createFlightSnapshotRenderer({
     // contact does not move, so lifting its stored fix in place is safe.
     motion._refloorStaleGroundedContacts(currentIcaos);
     categories?.setCounts(categoryCounts);
+    flightState._thinningDirty = true;
+    icons._applyAltitudeThinning?.(icons._displayMs(), Date.now(), null, true);
 
     return { count: flightState._icons.count, ids: acceptedSnapshotIcaos };
   };
