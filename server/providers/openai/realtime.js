@@ -25,9 +25,16 @@ import { hasProxySignals } from '../../../src/localRequestGate.mjs';
 
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
+/**
+ * A socket from exactly one of these three loopback addresses with no
+ * forwarding header. A reverse proxy on this machine is not the owner, even
+ * one listed in GEV_TRUSTED_PROXY_IPS.
+ */
 function isLoopbackRequest(req) {
-  if (hasProxySignals(req.headers || {})) return false;
-  return LOOPBACK_ADDRESSES.has(String(req.socket?.remoteAddress || ''));
+  return (
+    LOOPBACK_ADDRESSES.has(String(req.socket?.remoteAddress || '')) &&
+    !hasProxySignals(req.headers || {})
+  );
 }
 
 function isSameOriginRequest(req) {
@@ -196,21 +203,22 @@ function createRealtimeTokenHandler({
       return;
     }
 
+    if (authMode === 'oauth' && !isLoopbackRequest(req)) {
+      res.statusCode = 403;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(
+        JSON.stringify({
+          error: 'ChatGPT OAuth voice is available only from this machine',
+        }),
+      );
+      return;
+    }
+
     // Per-IP throttle (GEV_RATELIMIT_OPENAI_PER_MIN). On by default; 0 disables.
     if (!enforceRateLimit(openAiRateLimiter(), req, res)) return;
 
     let bearer;
     if (authMode === 'oauth') {
-      if (!isLoopbackRequest(req)) {
-        res.statusCode = 403;
-        res.setHeader('Content-Type', 'application/json');
-        res.end(
-          JSON.stringify({
-            error: 'ChatGPT OAuth voice is available only from this machine',
-          }),
-        );
-        return;
-      }
       try {
         bearer = resolveOAuthAccessToken();
       } catch (error) {

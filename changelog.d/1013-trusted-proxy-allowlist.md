@@ -1,5 +1,6 @@
-- Support `GEV_TRUSTED_PROXY_IPS` to allow single-hop TLS-terminating reverse proxies
-  (exact IPv4/IPv6 addresses and IPv4 CIDRs) to access cost-bearing endpoints while
-  strictly rejecting multi-hop and extraneous proxy signals (#978, #1013). Proxied
-  requests are excluded from ChatGPT OAuth loopback routes, and malformed CIDR/IP
-  tokens fail closed.
+- API-key voice, typed chat, places, news and the other key-spending routes
+  work behind a reverse proxy you list in `GEV_TRUSTED_PROXY_IPS` by address
+  or CIDR block. It may add one `X-Forwarded-For` and one `X-Forwarded-Proto`.
+  Other recognized forwarding headers and foreign origins are refused.
+  Mistyped entries grant no access. Provider Settings, ChatGPT sign-in and the
+  Street View camera fallback still serve only direct requests (VG31OP, #1013).

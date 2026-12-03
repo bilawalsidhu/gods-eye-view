@@ -1,4 +1,5 @@
 import { isIPv6 } from 'node:net';
+import { hasProxySignals } from '../../../src/localRequestGate.mjs';
 import { makeRateLimiter } from '../../../src/sources/rateLimit.js';
 export { makeRateLimiter } from '../../../src/sources/rateLimit.js';
 
@@ -53,13 +54,15 @@ export function makeCostRateLimiter(envValue, defaultPerMin) {
 }
 
 /**
- * Client key for rate limiting. Uses the real socket peer address only — we do
- * NOT trust X-Forwarded-For (client-controlled; a rotating value would mint fresh
- * quota and grow the limiter map). This is a localhost dev proxy, so the socket
- * address is the real client.
+ * Key by socket peer. Never trust the client-controlled X-Forwarded-For value.
+ * A loopback socket with forwarding headers gets a separate proxied:<address>
+ * bucket so a local reverse proxy's users cannot spend the owner's window.
  */
 export function clientKey(req) {
-  return String(req.socket?.remoteAddress || 'local');
+  const address = String(req.socket?.remoteAddress || 'local');
+  if (isLoopbackPeer(address) && hasProxySignals(req.headers || {}))
+    return `proxied:${address}`;
+  return address;
 }
 
 const IPV4_MAPPED_RE = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i;
@@ -68,7 +71,7 @@ const IPV4_MAPPED_RE = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i;
  * Whether a socket peer address is this machine: IPv4 loopback in any of its
  * forms (`127.0.0.0/8`, including the IPv4-mapped `::ffff:127.x` a dual-stack
  * listener reports) or the IPv6 loopback. Non-address keys are not loopback.
- * @param {string} address - A `clientKey` value.
+ * @param {string} address - A socket address or a `clientKey` value; a `proxied:` key is not loopback.
  * @returns {boolean}
  */
 export function isLoopbackPeer(address) {

@@ -8,6 +8,9 @@ import {
 import { validateLibraryCatalog } from '../../src/library/manifest.js';
 import { libraryEntry } from '../../src/library/catalog.js';
 
+// These tests exercise the default policy with no trusted proxy.
+delete process.env.GEV_TRUSTED_PROXY_IPS;
+
 const base = {
   family: 'events',
   provider: 'Fixture',

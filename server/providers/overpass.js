@@ -4,7 +4,6 @@ import {
   clientNetworkKey,
   isLoopbackPeer,
 } from './common/rate-limit.js';
-import { hasProxySignals } from '../../src/localRequestGate.mjs';
 import { readRequestBody } from './common/request.js';
 import { admitSameSiteKeyless } from './common/same-site.js';
 import {
@@ -61,20 +60,15 @@ const _overpassRateLimiter = makeRateLimiter({
 });
 
 /**
- * Classify a request for admission. Direct loopback — a loopback socket with
- * no forwarding header — is the owner's own pool; everything else, including a
- * loopback socket that carries forwarding headers (a local reverse proxy), is
- * remote. A proxied request keeps its socket identity under a `proxied:`
- * prefix, so it never shares a bucket with the owner's direct requests.
+ * Classify a request for admission. Direct loopback — a loopback socket with no
+ * forwarding header — is the owner's own pool; everything else is remote.
+ * `clientKey` gives a loopback socket that carries forwarding headers (a local
+ * reverse proxy) a `proxied:` key, so it never shares the owner's bucket.
  * @param {import('http').IncomingMessage} req
  * @returns {{direct: boolean, key: string}}
  */
 function overpassAdmissionClass(req) {
-  const peer = clientNetworkKey(req);
-  if (!isLoopbackPeer(clientKey(req))) return { direct: false, key: peer };
-  if (hasProxySignals(req.headers || {}))
-    return { direct: false, key: `proxied:${peer}` };
-  return { direct: true, key: peer };
+  return { direct: isLoopbackPeer(clientKey(req)), key: clientNetworkKey(req) };
 }
 
 /**
@@ -148,10 +142,11 @@ function overpassProxy({ routing = {} } = {}) {
           return;
         }
 
-        // Keyless gate: refuses cross-site browser requests but, unlike the
-        // cost-bearing routes, admits the forwarding headers a reverse proxy
-        // adds — the layers that depend on Overpass must keep working for an
-        // instance deployed the way the README documents.
+        // The keyless gate refuses cross-site browser requests and admits the
+        // forwarding headers a reverse proxy adds — the layers that depend on
+        // Overpass must keep working for an instance deployed the way the README
+        // documents. Cost-bearing routes accept forwarding headers only from a
+        // proxy listed in GEV_TRUSTED_PROXY_IPS.
         if (admitSameSiteKeyless(req, res)) return;
         const admission = overpassAdmissionClass(req);
         if (!admitOverpassRequest(admission)) {
