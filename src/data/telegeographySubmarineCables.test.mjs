@@ -638,7 +638,14 @@ function createCableHarness({
       clockMs += ms;
     },
     click(drawHit, ground = null) {
-      clickHandler?.({ drawHit, pick: null, ground: () => ground });
+      clickHandler?.({
+        drawHit,
+        pick: null,
+        ground: () => ground,
+        surface: !drawHit,
+        // Nothing else drawn near the click.
+        windowHit: () => ({ id: null, drawHit: null, surface: true }),
+      });
     },
     async load() {
       layer.enable(viewer);
@@ -741,15 +748,11 @@ test('cables, landing pins and references draw as their entities did', async () 
 
   const [line] = env.set('lines').items.values();
   assert.equal(line.mode, 'draped');
-  // A pipe: the cable's colour between darker edges, wide enough to click.
-  assert.equal(line.widthPx, 8);
+  // A thin line in the cable's colour, no edges, as cable maps draw them.
+  assert.equal(line.widthPx, 2);
   assert.deepEqual(line.style, {
     kind: 'solid',
     color: [0x39 / 255, 0xd5 / 255, 1, 0.92],
-    outline: {
-      color: [(0x39 / 255) * 0.35, (0xd5 / 255) * 0.35, 0.35, 0.95],
-      widthPx: 3,
-    },
   });
   assert.equal(line.clampTo, undefined, 'cable lines follow the stack');
   // Along the rhumb line, as GeoJSON lines were, in steps under 10 km.
@@ -1290,7 +1293,7 @@ test('multipart cables keep their own styling, picking and culling on every segm
       (hex & 255) / 255,
       0.92,
     ]);
-    assert.equal(line.widthPx, 8);
+    assert.equal(line.widthPx, 2);
   }
   assert.deepEqual(picksOf(env, 'lines'), [
     { lon: -40, lat: 35 },
