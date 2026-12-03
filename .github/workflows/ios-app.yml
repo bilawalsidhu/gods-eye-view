@@ -23,6 +23,26 @@ name: iOS app
 # ios/README.md says how to produce each value, and what the phone needs before
 # it will install what this job publishes.
 on:
+  # A pull request that touches the shell compiles it. The job below is the
+  # only thing that runs here, and the `ipa` job is kept off pull requests, so
+  # this proves the workflow still builds without writing the rolling release
+  # from a branch (see the `ipa` job's `if:`).
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'scripts/build-clock.mjs'
+      - 'scripts/prepare-ios-payload.mjs'
+      - 'src/**'
+      - 'public/**'
+      - 'build/**'
+      - 'server/**'
+      - 'config/**'
+      - 'index.html'
+      - 'style.css'
+      - 'vite.config.js'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/ios-app.yml'
   push:
     branches: [android-shell, main, ios-shell]
     paths:
@@ -154,7 +174,9 @@ jobs:
     name: Sign and publish the IPA
     needs: build
     # No signing identity, no .ipa. Skipped rather than failed: see the header.
-    if: needs.build.outputs.signing == 'true'
+    # A pull request builds the shell (the `build` job) but never publishes:
+    # the rolling `ios-latest` release is written from a release branch only.
+    if: needs.build.outputs.signing == 'true' && github.event_name != 'pull_request'
     runs-on: macos-15
     timeout-minutes: 60
     env:
