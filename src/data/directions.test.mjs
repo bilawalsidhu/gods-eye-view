@@ -177,14 +177,14 @@ test('row chips: modes, arming, and command availability follow the state', () =
     'clear',
   ]);
   assert.equal(chips.find((c) => c.id === 'mode-car').active, true);
-  assert.equal(chips.find((c) => c.id === 'set-a').label, 'SET A');
+  assert.equal(chips.find((c) => c.id === 'set-a').label, 'Set A');
   assert.deepEqual(chips.find((c) => c.id === 'set-a').params, { arm: 'a' });
   assert.equal(chips.find((c) => c.id === 'fly').disabled, true);
   assert.equal(chips.find((c) => c.id === 'swap').disabled, true);
   assert.equal(chips.find((c) => c.id === 'clear').disabled, true);
 
   const armed = directionsRowControls({ ...idle, armed: 'a' }).chips;
-  assert.equal(armed.find((c) => c.id === 'set-a').label, 'CLICK MAP');
+  assert.equal(armed.find((c) => c.id === 'set-a').label, 'Click map');
   assert.deepEqual(
     armed.find((c) => c.id === 'set-a').params,
     { arm: null },
@@ -215,14 +215,14 @@ test('row chips: modes, arming, and command availability follow the state', () =
 });
 
 test('stats guide the user, show progress, and summarize a route honestly', () => {
-  assert.equal(directionsStats(idle).coverage, 'SET A, then click the globe');
+  assert.equal(directionsStats(idle).coverage, 'Set A, then click the globe');
   assert.equal(
     directionsStats({ ...idle, armed: 'b' }).coverage,
     'Click the globe to place B',
   );
   assert.equal(
     directionsStats({ ...idle, a: A }).coverage,
-    'SET B, then click the globe',
+    'Set B, then click the globe',
   );
   const routing = directionsStats({ ...idle, a: A, b: B, status: 'routing' });
   assert.equal(routing.loading, true);
@@ -244,7 +244,7 @@ test('stats guide the user, show progress, and summarize a route honestly', () =
   assert.equal(ready.loading, undefined);
   assert.equal(
     directionsStats(idle).loadingLabel,
-    'SET A, then click the globe',
+    'Set A, then click the globe',
   );
   const failed = directionsStats({
     ...idle,
@@ -438,7 +438,7 @@ test('the FLY chip reports a flight in progress', () => {
     route,
     flightStep: 1,
   }).chips.find((chip) => chip.id === 'fly');
-  assert.equal(flying.label, 'FLYING');
+  assert.equal(flying.label, 'Flying');
   assert.equal(flying.busy, true);
   assert.equal(flying.active, true);
 });

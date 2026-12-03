@@ -102,8 +102,8 @@ test('a pressed styled button looks as a hovered one does', () => {
 test('a ghost button, the tones and the size alone carry no style', () => {
   const kitButton =
     /\.ui-button(?:--(?:ghost|accent|danger|pressed|compact))?(?![\w-])/;
-  // size="compact" styles the action variant only.
-  const look = /\.ui-button--(?:action|primary|icon)(?![\w-])/;
+  // size="compact" styles the action and chip variants only.
+  const look = /\.ui-button--(?:action|primary|icon|chip)(?![\w-])/;
   for (const rule of all)
     for (const selector of rule.selectors)
       assert.ok(
@@ -113,7 +113,9 @@ test('a ghost button, the tones and the size alone carry no style', () => {
 });
 
 test('UiChip, UiEmpty, UiBadge and UiSegmented wear Core’s skins', () => {
+  // The read-only chip and the pressable one share a rule (chips.test.mjs).
   shares('.ui-chip', '.news-chip');
+  shares('.ui-chip', '.ui-button--chip');
   shares('.ui-chip--selected', '.news-chip--official');
   shares('.ui-empty', '.news-readout__empty');
   assert.match(ruleWith('.ui-empty__hint').body, /display:\s*block/);

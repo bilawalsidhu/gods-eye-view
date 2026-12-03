@@ -63,7 +63,7 @@ const modeOptions = computed(() =>
         :title="t('Fly in until the view fits the 1,000 km limit')"
         :disabled="!view.notice.fit"
         :aria-hidden="String(!view.notice.fit)"
-        >{{ t('ZOOM IN') }}</UiButton
+        >{{ t('Zoom in', { context: 'recent imagery' }) }}</UiButton
       ></div
     ><ContextListCard
       id="recent-imagery"
@@ -152,7 +152,7 @@ const modeOptions = computed(() =>
         :aria-hidden="String(!view.swap.live)"
         :pressed="Boolean(view.swap.pressed)"
         pressed-class="active"
-        >{{ t('SWAP') }}</UiButton
+        >{{ t('Swap') }}</UiButton
       ><div class="ri-exports"
         ><RailCardBlocks
           :blocks="view.exports"

@@ -708,7 +708,7 @@ test('a plain link never auto-loads a billed photo: it arms the panel and says s
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(calls[0][1].autoOpen, false);
   assert.deepEqual(toasts, [
-    'Street View is ready: press OPEN GOOGLE STREET VIEW to load it',
+    'Street View is ready: press Open Google Street View to load it',
   ]);
   assert.deepEqual(
     panels,

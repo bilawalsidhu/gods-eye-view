@@ -23,6 +23,7 @@ import {
 import StoriesHeader from './StoriesHeader.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
+import UiChip from '../../kit/UiChip.vue';
 import UiSelect from '../../kit/UiSelect.js';
 
 /**
@@ -535,7 +536,7 @@ defineExpose({
                 :aria-label="t('Topics')"
               >
                 <UiButton
-                  class="chip"
+                  variant="chip"
                   :pressed="!chips.length"
                   @click="toggleChip('')"
                   >{{ t('All') }}</UiButton
@@ -543,7 +544,7 @@ defineExpose({
                 <UiButton
                   v-for="c in topics"
                   :key="c"
-                  class="chip"
+                  variant="chip"
                   :pressed="chips.includes(c)"
                   @click="toggleChip(c)"
                   >{{ t(c) }}</UiButton
@@ -618,9 +619,9 @@ defineExpose({
                   alt=""
                   loading="lazy"
                 />
-                <span class="chip">{{
-                  s.draft ? t('DRAFT') : t('STORY')
-                }}</span>
+                <UiChip class="story-kind">{{
+                  s.draft ? t('Draft') : t('Story', { context: 'kind' })
+                }}</UiChip>
                 <span class="dur">{{ fmtDur(s.durationMs) }}</span>
                 <UiButton
                   class="thumb-play"

@@ -160,7 +160,7 @@ test('the STARLINK row chip is stateless and declares the params to apply', () =
     _setDenseCatalogStateForTest({});
     const chip = satellitesLayer.getRowControls().chips.find((entry) => entry.id === 'catalog');
     assert.equal(chip.id, 'catalog');
-    assert.equal(chip.label, 'STARLINK');
+    assert.equal(chip.label, 'Starlink');
     assert.equal(chip.active, false);
     assert.equal(chip.busy, false);
     assert.equal(chip.state, 'idle');
@@ -198,7 +198,7 @@ test('STARLINK reports loading, then ACTIVE only once the points exist', async (
     const settled = await settleChip();
     assert.equal(settled.active, true, 'active once the dense points are on screen');
     assert.equal(settled.state, 'active');
-    assert.equal(settled.label, 'STARLINK');
+    assert.equal(settled.label, 'Starlink');
     assert.deepEqual(settled.params, { catalog: 'core' }, 'a settled chip toggles back off');
 
     // The completion pushed a refresh, and the STARLINK chip gained its swatch
@@ -229,7 +229,7 @@ test('a failed STARLINK load leaves the chip off, with a warning and a retry', a
     // The layer is off again, so the chip reads off, not on-and-broken; a
     // small mark and its tooltip say the last try failed and why.
     assert.equal(settled.state, 'idle', 'the normal off look, not the error state');
-    assert.equal(settled.label, 'STARLINK ⚠', 'a warning mark on the off chip');
+    assert.equal(settled.label, 'Starlink ⚠', 'a warning mark on the off chip');
     assert.match(
       settled.title,
       /^Starlink didn't load: .*502.*\. Click to try again$/,
@@ -247,7 +247,7 @@ test('a failed STARLINK load leaves the chip off, with a warning and a retry', a
     const recovered = await settleChip();
     assert.equal(recovered.state, 'active');
     assert.equal(recovered.active, true);
-    assert.equal(recovered.label, 'STARLINK', 'the warning mark is gone');
+    assert.equal(recovered.label, 'Starlink', 'the warning mark is gone');
     assert.doesNotMatch(recovered.title, /502/, 'the stale failure reason is gone');
   } finally {
     console.warn = warn;
@@ -276,7 +276,7 @@ test('a 200 that yields no usable satellites is a failure, not a live catalog', 
       const chip = await settleChip();
       assert.equal(chip.active, false, `${name}: never active with zero dense points`);
       assert.equal(chip.state, 'idle', `${name}: off, not on-and-broken`);
-      assert.equal(chip.label, 'STARLINK ⚠', `${name}: reported as a failure`);
+      assert.equal(chip.label, 'Starlink ⚠', `${name}: reported as a failure`);
       assert.equal(satellitesLayer.getParams().catalog, 'core', `${name}: mode reverted`);
       assert.match(chip.title, /no satellites/, `${name}: says why`);
       _clearDenseCatalogStateForTest();
@@ -307,14 +307,14 @@ test('an explicit return to core clears a failure the user never caused', async 
     globalThis.fetch = async () => ({ ok: false, status: 502 });
     _setDenseCatalogStateForTest({});
     satellitesLayer.setParams({ catalog: 'dense' });
-    assert.equal((await settleChip()).label, 'STARLINK ⚠');
+    assert.equal((await settleChip()).label, 'Starlink ⚠');
     assert.equal(satellitesLayer.getParams().catalog, 'core', 'the failure already reverted it');
 
     // A no-op restore of the pre-mission snapshot.
     satellitesLayer.setParams({ catalog: 'core', showPoints: true, showOrbits: true });
     const restored = starlinkChip();
     assert.equal(restored.state, 'idle');
-    assert.equal(restored.label, 'STARLINK', 'the warning does not survive the restore');
+    assert.equal(restored.label, 'Starlink', 'the warning does not survive the restore');
     assert.doesNotMatch(restored.title, /502/);
   } finally {
     console.warn = warn;
@@ -449,7 +449,7 @@ test('every class but Starlink shows by default; each class chip turns its class
     assert.deepEqual(shown(), [25544, 90001, 90002, 90003], 'all but Starlink');
     assert.deepEqual(
       satellitesLayer.getRowControls().chips.map((entry) => entry.label),
-      ['STATIONS', 'IMAGING', 'TELECOM', 'STARLINK', 'PROBES', 'DEBRIS'],
+      ['Stations', 'Imaging', 'Telecom', 'Starlink', 'Probes', 'Debris'],
     );
     assert.equal(chip('imaging').active, true);
     assert.equal(chip('telecom').active, true);
@@ -481,7 +481,7 @@ test('every class but Starlink shows by default; each class chip turns its class
     assert.equal(chip('debris').active, false);
     assert.equal(chip('debris').swatch, undefined, 'an off pill drops its colour');
     assert.equal(chip('debris').count, undefined, 'and its count');
-    assert.equal(chip('debris').label, 'DEBRIS', 'and keeps its name');
+    assert.equal(chip('debris').label, 'Debris', 'and keeps its name');
     assert.deepEqual(satellitesLayer.getParams().classes, {
       stations: true,
       imaging: true,

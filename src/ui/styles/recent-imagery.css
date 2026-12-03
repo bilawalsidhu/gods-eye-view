@@ -25,10 +25,12 @@
   visibility: hidden;
   pointer-events: none;
 }
+/* A chip here keeps the compact chip's height (chip.css) and never wraps: it
+   is a block, so a label too long for its cell ends in an ellipsis. */
 .recent-imagery-readout .data-toggle-chip {
-  box-sizing: border-box;
+  display: block;
   min-width: 0;
-  height: 22px;
+  height: 20px;
   padding: 0 4px;
   overflow: hidden;
   text-align: center;
@@ -42,16 +44,13 @@
 
 /* 1. SELECT BOX · USE VIEW · CLEAR, three equal cells. */
 .recent-imagery-readout .ri-actions-row {
-  height: 22px;
+  height: 20px;
 }
 .recent-imagery-readout .ri-actions-row .rail-card-actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   margin: 0;
-}
-.recent-imagery-readout .ri-actions-row .data-toggle-chip {
-  height: 22px;
 }
 
 /* 2 and 3b. One-line notice and hint: always there, empty or not. */
@@ -77,12 +76,14 @@
 .recent-imagery-readout .ri-notice.has-action .ri-notice-text {
   padding-right: 52px;
 }
+/* The one chip smaller than the compact size: it sits inside the 14px line. */
 .recent-imagery-readout .ri-zoom-in {
   position: absolute;
   top: 0;
   right: 0;
   width: 46px;
   height: 14px;
+  min-height: 0;
   padding: 0 3px;
   font-size: 8px;
   line-height: 12px;
@@ -108,8 +109,7 @@
 .recent-imagery-readout .ri-draw-area {
   max-width: 100%;
   height: auto;
-  min-height: 22px;
-  padding: 4px 8px;
+  padding: 2px 8px;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -227,10 +227,6 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
 }
-.recent-imagery-readout .ri-card-chips .data-toggle-chip {
-  height: 20px;
-  font-weight: 700;
-}
 /* Outside A / B there is one chip (SHOW): in a translation it takes the
    whole row, so a long label is not cut to a stub. English keeps the
    reserved B half. */
@@ -259,9 +255,6 @@ html:not([lang='en'])
 .recent-imagery-readout .ri-mode {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.recent-imagery-readout .ri-selection .data-toggle-chip {
-  height: 20px;
 }
 .recent-imagery-readout .ri-slot {
   display: grid;
@@ -390,7 +383,6 @@ html:not([lang='en']) .recent-imagery-readout .ri-swap {
   color: var(--text-dim);
 }
 .recent-imagery-readout .ri-details .rail-card-actions .data-toggle-chip {
-  height: 20px;
   padding: 0 7px;
 }
 

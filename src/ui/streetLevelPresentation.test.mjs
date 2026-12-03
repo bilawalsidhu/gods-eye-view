@@ -201,7 +201,7 @@ test('viewer caption reads "Image by" left, date right, and links to Mapillary',
       enabled: true,
       street: {
         open: true,
-        providerLabel: 'MAPILLARY',
+        providerLabel: 'Mapillary',
         imageId: '1814275685699406',
         creator: 'mapfool',
         capturedAt: Date.UTC(2023, 9, 8),
@@ -219,7 +219,7 @@ test('viewer caption reads "Image by" left, date right, and links to Mapillary',
     view.viewer.link,
     'https://www.mapillary.com/app/?pKey=1814275685699406&focus=photo',
   );
-  assert.equal(view.viewer.linkLabel, 'MAPILLARY ↗');
+  assert.equal(view.viewer.linkLabel, 'Mapillary ↗');
   assert.equal(view.viewer.open, true);
 });
 
@@ -252,7 +252,7 @@ test('a Street View caption names the place, dates it by month, and offers no FI
         open: true,
         providerId: 'google',
         providerName: 'Google Street View',
-        providerLabel: 'STREET VIEW',
+        providerLabel: 'Street View',
         imageId: 'pano-1',
         title: '1014 10th St',
         creator: 'Google',
@@ -269,7 +269,7 @@ test('a Street View caption names the place, dates it by month, and offers no FI
   assert.equal(view.viewer.captionLeft, '1014 10th St · Image by Google');
   assert.equal(view.viewer.captionRight, '360° · 0°');
   assert.equal(view.viewer.captionDate, '2023-01');
-  assert.equal(view.viewer.linkLabel, 'STREET VIEW ↗');
+  assert.equal(view.viewer.linkLabel, 'Street View ↗');
   assert.equal(view.viewer.renderModes, false);
 });
 
@@ -316,11 +316,11 @@ test('the meta line keeps the sequence count and adds the other providers’ hin
   );
 });
 
-test('OPEN STREET VIEW shows while Street View is on, and waits for street zoom', () => {
+test('Open Street View shows while Street View is on, and waits for street zoom', () => {
   const streetView = provider({
     id: 'google',
     name: 'Google Street View',
-    label: 'STREET VIEW',
+    label: 'Street View',
     groundClick: true,
     requiresKeyId: 'google-maps',
   });
@@ -335,7 +335,7 @@ test('OPEN STREET VIEW shows while Street View is on, and waits for street zoom'
   const ready = view({ groundClickReady: true });
   assert.deepEqual(ready, {
     visible: true,
-    label: 'OPEN STREET VIEW',
+    label: 'Open Street View',
     title: 'Open Google Street View at the centre of the view',
     disabled: false,
     providerIds: ['google'],
@@ -375,19 +375,19 @@ test('KEY REQUIRED points at Street View when it would draw with the Google key'
         provider({
           id: 'google',
           name: 'Google Street View',
-          label: 'STREET VIEW',
+          label: 'Street View',
           on: false,
           configured: true,
           requiresKeyId: 'google-maps',
         }),
       ],
       keyAlternatives: [
-        { id: 'google', label: 'STREET VIEW', requiresKeyId: 'google-maps' },
+        { id: 'google', label: 'Street View', requiresKeyId: 'google-maps' },
       ],
     }),
   );
   const guidance =
-    'Needs MAPILLARY_CLIENT_TOKEN — add it in Provider Settings, or light STREET VIEW to use your Google Maps key';
+    'Needs MAPILLARY_CLIENT_TOKEN — add it in Provider Settings, or light Street View to use your Google Maps key';
   assert.equal(view.meta, guidance);
   // Off Google 3D Street View is not listed: plain KEY REQUIRED.
   const plain = presentStreetLevel(

@@ -789,7 +789,7 @@ test('row action chips use live disabled state and descriptive counts without wr
     chips: [
       {
         id: 'find',
-        label: 'SHOW NEAREST',
+        label: 'Show nearest',
         disabled: blocked,
         onClick: () => calls++,
       },

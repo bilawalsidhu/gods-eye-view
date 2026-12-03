@@ -1162,7 +1162,7 @@ test('with no Mapillary token, the layer points at Street View, on Google 3D onl
   const stats = layer.getStats();
   assert.equal(stats.keyRequired, true);
   assert.deepEqual(stats.keyAlternatives, [
-    { id: 'google', label: 'GOOGLE STREET VIEW', requiresKeyId: 'google-maps' },
+    { id: 'google', label: 'Google Street View', requiresKeyId: 'google-maps' },
   ]);
   assert.deepEqual(layer.getUIState().keyAlternatives, stats.keyAlternatives);
   stack.switchTo('esri-imagery');
@@ -1951,7 +1951,7 @@ test('show_street_level opens a KartaView photo, and a plain link opens it at on
     nearestImage: async () => nearest,
   });
   kartaview.name = 'KartaView';
-  kartaview.label = 'KARTAVIEW';
+  kartaview.label = 'KartaView';
   kartaview.defaultOn = false;
   // As the real provider: 360° / flat and SINCE (the setFilter log stays in
   // the fake's closure).
@@ -2036,7 +2036,7 @@ test('show_street_level switches from KartaView to Panoramax and opens its photo
     nearestImage: async () => 'px-1',
   });
   panoramax.name = 'Panoramax';
-  panoramax.label = 'PANORAMAX';
+  panoramax.label = 'Panoramax';
   panoramax.defaultOn = false;
   const { layer, viewer } = await enabledLayer(t, [
     mapillary,

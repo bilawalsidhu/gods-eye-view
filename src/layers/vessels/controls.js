@@ -69,7 +69,7 @@ export function createControls({ vesselState, parts: components }) {
         const label = categoryLabel(category);
         const chip = {
           id: `vessels-${category}`,
-          label: label.toUpperCase(),
+          label,
           title: on
             ? t('Hide {category}', { category: label })
             : t('Show {category}', { category: label }),
