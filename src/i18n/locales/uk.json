@@ -4996,5 +4996,12 @@
   "⚠️ Not installed": "⚠️ Не встановлено",
   "⚠️ Not renting": "⚠️ Не видає",
   "⚠️ Not returning": "⚠️ Не приймає",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 вільно {bikes} · місць {docks} · містк. {capacity}"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 вільно {bikes} · місць {docks} · містк. {capacity}",
+  "Clear all annotations (Shift+Esc)": "Очистити всі позначки (Shift+Esc)",
+  "Clear outline (Shift+Esc)": "Очистити контур (Shift+Esc)",
+  "Cleared {count}": "Очищено: {count}",
+  "Dismiss": "Закрити",
+  "Keep": "Залишити",
+  "Keep this outline on the board (K)": "Зберегти цей контур на дошці (K)",
+  "Search outline": "Контур пошуку"
 }

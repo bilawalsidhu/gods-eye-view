@@ -4887,5 +4887,12 @@
   "⚠️ Not installed": "⚠️ לא מותקנת",
   "⚠️ Not renting": "⚠️ לא משכירה",
   "⚠️ Not returning": "⚠️ לא מקבלת החזרות",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} זמינים · {docks} עמדות · {capacity} קיבולת"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} זמינים · {docks} עמדות · {capacity} קיבולת",
+  "Clear all annotations (Shift+Esc)": "ניקוי כל הסימונים (Shift+Esc)",
+  "Clear outline (Shift+Esc)": "ניקוי קו המתאר (Shift+Esc)",
+  "Cleared {count}": "נוקו {count}",
+  "Dismiss": "סגירה",
+  "Keep": "השארה",
+  "Keep this outline on the board (K)": "שמירת קו מתאר זה על הלוח (K)",
+  "Search outline": "קו מתאר מחיפוש"
 }

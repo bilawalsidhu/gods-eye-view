@@ -4887,5 +4887,12 @@
   "⚠️ Not installed": "⚠️ No instalada",
   "⚠️ Not renting": "⚠️ No alquila",
   "⚠️ Not returning": "⚠️ No admite devoluciones",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} disp · {docks} anclajes · {capacity} cap"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} disp · {docks} anclajes · {capacity} cap",
+  "Clear all annotations (Shift+Esc)": "Borrar todas las anotaciones (Shift+Esc)",
+  "Clear outline (Shift+Esc)": "Borrar contorno (Shift+Esc)",
+  "Cleared {count}": "{count} borrados",
+  "Dismiss": "Descartar",
+  "Keep": "Conservar",
+  "Keep this outline on the board (K)": "Mantener este contorno en el mapa (K)",
+  "Search outline": "Contorno de búsqueda"
 }
