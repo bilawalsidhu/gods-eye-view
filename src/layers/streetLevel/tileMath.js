@@ -150,3 +150,82 @@ export function zoomForHeight(heightM, bands) {
     if (heightM <= maxHeightM) return zoom;
   return null;
 }
+
+/** Count geometry points before decoding, using vector-tile's _pbf and _geometry offsets. */
+export function featurePointCount(feature, limit) {
+  if (feature._geometry < 0) return 0;
+  const pbf = feature._pbf;
+  pbf.pos = feature._geometry;
+  const end = pbf.readVarint() + pbf.pos;
+  if (end > pbf.length) throw new Error('Incomplete vector tile geometry');
+  let points = 0;
+  while (pbf.pos < end) {
+    const command = pbf.readVarint();
+    const kind = command & 7;
+    const repetitions = Math.floor(command / 8);
+    if (kind !== 1 && kind !== 2 && kind !== 7)
+      throw new Error('Unknown vector tile geometry command');
+    // ClosePath also allocates a point in loadGeometry.
+    points += repetitions;
+    if (points > limit) return limit + 1;
+    if (kind === 7) continue;
+    for (let i = 0; i < repetitions; i++) {
+      pbf.readSVarint();
+      pbf.readSVarint();
+      if (pbf.pos > end) throw new Error('Incomplete vector tile geometry');
+    }
+  }
+  return points;
+}
+
+/** Add a vector tile's accepted point features to degree-cell sums. */
+export function binTilePoints(
+  layer,
+  { x, y, z },
+  {
+    cellDegrees,
+    maxPoints,
+    featureAt = (i) => layer.feature(i),
+    includePoint = () => true,
+    addPoint,
+  },
+) {
+  let remaining = maxPoints;
+  for (let i = 0; i < layer.length; i++) {
+    const feature = featureAt(i);
+    if (feature.type !== 1) continue;
+    remaining -= featurePointCount(feature, remaining);
+    if (remaining < 0) throw new Error('Vector tile point limit exceeded');
+    for (const ring of feature.loadGeometry()) {
+      for (const point of ring) {
+        if (!includePoint(point, layer.extent)) continue;
+        const [lon, lat] = tileLocalToLonLat(
+          point.x,
+          point.y,
+          layer.extent,
+          x,
+          y,
+          z,
+        );
+        if (
+          !Number.isFinite(lon) ||
+          !Number.isFinite(lat) ||
+          Math.abs(lon) > 180 ||
+          Math.abs(lat) > 90
+        )
+          continue;
+        const key = `${Math.floor(lon / cellDegrees)},${Math.floor(lat / cellDegrees)}`;
+        addPoint(key, lon, lat);
+      }
+    }
+  }
+}
+
+export function addTileCell(cells, key, lon, lat) {
+  const cell = cells.get(key);
+  if (cell) {
+    cell[0] += lon;
+    cell[1] += lat;
+    cell[2]++;
+  } else cells.set(key, [lon, lat, 1]);
+}
