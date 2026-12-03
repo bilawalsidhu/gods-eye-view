@@ -9,6 +9,7 @@ import {
   cameraDriver,
   decadesBetween,
   globeFlight,
+  poseView,
   straightRoute,
   turnToLevel,
 } from './globeFlight.js';
@@ -228,6 +229,7 @@ export function startGlobeJump(
     active = null;
     landed = completed;
     stopFrames?.();
+    camera.preloadView?.(null);
     stopCommands();
     for (const type of inputs) canvas.removeEventListener(type, onInput);
     releaseContinuousRender('globe-jump');
@@ -237,6 +239,8 @@ export function startGlobeJump(
   }
 
   active = owner;
+  // The landing loads while the camera flies there.
+  camera.preloadView?.(poseView(to));
   driver.place(flight.pose(0));
   let startedAt = null;
   stopFrames = frames.on('preUpdate', ({ now }) => {

@@ -3,7 +3,12 @@ import { wrapLongitude } from '../geo/vector.js';
 import { findCamera } from '../render/rendererOf.js';
 import { isEmbedded } from './embed.js';
 import { prefersReducedMotion } from '../reducedMotion.js';
-import { cameraDriver, easeInOutCubic, globeFlight } from '../globeFlight.js';
+import {
+  cameraDriver,
+  easeInOutCubic,
+  globeFlight,
+  poseView,
+} from '../globeFlight.js';
 
 /**
  * The opening: once the world has loaded, the loading screen's logo turns
@@ -306,6 +311,7 @@ export function playOpeningIntro({
     playing -= 1;
     try {
       if (frame) win.cancelAnimationFrame(frame);
+      camera.preloadView?.(null);
       stopCommands();
       for (const type of inputs)
         win.removeEventListener(type, onInput, { capture: true });
@@ -318,6 +324,8 @@ export function playOpeningIntro({
   }
 
   const flight = openingFlight({ target, farHeight });
+  // The view it ends at loads while the globe turns there.
+  camera.preloadView?.(poseView(target));
   const start = win.performance.now();
   const step = () => {
     frame = 0;

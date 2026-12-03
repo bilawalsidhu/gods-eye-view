@@ -183,10 +183,12 @@ function stage({
   };
   window.matchMedia = () => ({ matches: false });
   const views = [];
+  const preloads = [];
   const commandListeners = new Set();
   let current = { ...target, fovy };
   const camera = {
     pose: () => ({ ...current }),
+    preloadView: (view) => preloads.push(view),
     rawMove(pose) {
       current = { ...pose, fovy };
     },
@@ -204,6 +206,7 @@ function stage({
     window,
     screen,
     views,
+    preloads,
     camera,
     commandListeners,
     doc,
@@ -257,6 +260,35 @@ test('the opening runs to the start view, then hides the cover', async () => {
   assert.equal(last.orientation.pitch, TARGET.pitch);
   assert.equal(openingPlaying(), false);
   assert.equal(s.commandListeners.size, 0);
+});
+
+test('the start view loads while the globe turns there, until the opening ends', async () => {
+  for (const end of ['land', 'skip', 'stop']) {
+    const s = stage();
+    const opening = s.play();
+    assert.deepEqual(s.preloads, [
+      {
+        destination: {
+          lon: TARGET.lon,
+          lat: TARGET.lat,
+          height: TARGET.height,
+        },
+        orientation: {
+          heading: TARGET.heading,
+          pitch: TARGET.pitch,
+          roll: TARGET.roll ?? 0,
+        },
+      },
+    ]);
+    s.advance(2000);
+    assert.equal(s.preloads.length, 1, end);
+    if (end === 'land') s.advanceTo(30000);
+    else if (end === 'skip')
+      s.window.dispatchEvent(new s.window.Event('keydown'));
+    else s.otherMove();
+    await opening.done;
+    assert.deepEqual(s.preloads.slice(1), [null], end);
+  }
 });
 
 test("the person's input skips to the start view", async () => {

@@ -13,6 +13,7 @@ test('capabilities follow what the scene supports', () => {
   const effects = [
     'followFrame',
     'pointVisibility',
+    'viewPreload',
     'followAutodetect',
     'cameraChangeThreshold',
     'holdChanges',

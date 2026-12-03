@@ -4535,7 +4535,11 @@ nearest): about 1,100 km up from London to Paris, the whole planet (the start
 view's height) from about 76° apart. Only then, at the top, the planet turns
 under the camera in longitude and latitude, as in the opening, so north stays
 up, over the poles too. Once the turn ends, the camera closes in, turning to
-the landing angles as the opening does. Nearer
+the landing angles as the opening does. While it flies, the landing loads
+ahead (the camera port's `preloadView`, `src/render/cesium/viewPreload.js`):
+Cesium's flight-destination pass on the photoreal tiles, and the base imagery
+and terrain tiles around the landing's centre, asked at the lowest priority.
+Nearer
 places, reduced motion, or a camera or landing at or below the ellipsoid keep
 the renderer's flight. A press, touch or wheel on the map,
 a camera command other than a bare `release`, or a move on the renderer's own
@@ -6173,7 +6177,8 @@ loading text fades and the logo glides to the centre. The eye grows past the
 screen edges as the drawn planet in its pupil gives way to the globe. The
 globe grows to whole-planet size and turns once west to east, stopping over
 the destination. For a closer or angled view, the camera then approaches or
-turns to match it (`src/app/openingIntro.js`).
+turns to match it (`src/app/openingIntro.js`). The view it ends at loads
+ahead meanwhile, as a globe jump's landing does.
 A bare address or a link that restores only a view plays the opening.
 Links that follow or select something or open Street Level photos skip it,
 as do failed, refused or superseded restores, a newer navigation, Stories

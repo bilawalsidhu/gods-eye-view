@@ -64,7 +64,7 @@ const toDegrees = (rad) => (rad * 180) / Math.PI;
  * The provider of the lowest shown imagery layer, the base map the globe
  * drapes, when it can be asked for a tile; else null.
  */
-function baseImageryProvider(viewer) {
+export function baseImageryProvider(viewer) {
   const layers = viewer.imageryLayers ?? viewer.scene?.imageryLayers;
   const count = Number.isInteger(layers?.length) ? layers.length : 0;
   for (let i = 0; i < count; i += 1) {

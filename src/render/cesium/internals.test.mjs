@@ -13,6 +13,7 @@ import {
   customShaderTexture,
   defaultView,
   globeTilesDrawn,
+  holdFlightPreload,
   lastRenderTime,
   lastSeenCamera,
   materialTexture,
@@ -133,6 +134,52 @@ test('every private field the app reaches is still declared by the installed Ces
       ),
       event,
     );
+});
+
+test('the flight-destination pre-load still runs on what its helpers set', () => {
+  const read = (file) => fs.readFileSync(path.join(ENGINE, file), 'utf8');
+  assert.match(
+    read('Scene/Camera.js'),
+    /\nCamera\.prototype\.canPreloadFlight = function/,
+  );
+  const scene = read('Scene/Scene.js');
+  assert.match(scene, /this\.preloadFlightCamera = new Camera\(this\);/);
+  assert.match(scene, /this\.preloadFlightCullingVolume = /);
+  const pass = scene.slice(scene.indexOf('function updatePreloadFlightPass('));
+  const body = pass.slice(0, pass.indexOf('\n}'));
+  assert.match(body, /if \(!camera\.canPreloadFlight\(\)\) \{/);
+  assert.match(body, /\.camera = scene\.preloadFlightCamera;/);
+  assert.match(body, /\.cullingVolume =\s+scene\.preloadFlightCullingVolume;/);
+  assert.match(
+    scene,
+    /tryAndCatchError\(this, updatePreloadFlightPass\);/,
+    'run each frame',
+  );
+});
+
+test('holdFlightPreload answers for the camera while allowed, then lets go', () => {
+  let flight = false;
+  const proto = {
+    canPreloadFlight() {
+      return flight;
+    },
+  };
+  const camera = Object.create(proto);
+  let allowed = true;
+  const release = holdFlightPreload(camera, () => allowed);
+  assert.equal(camera.canPreloadFlight(), true);
+  allowed = false;
+  assert.equal(camera.canPreloadFlight(), false);
+  flight = true;
+  assert.equal(camera.canPreloadFlight(), true, 'its own flight still does');
+  release();
+  assert.equal(Object.hasOwn(camera, 'canPreloadFlight'), false);
+  release();
+  assert.equal(
+    holdFlightPreload({}, () => true)(),
+    undefined,
+    'no camera check',
+  );
 });
 
 test('the helpers read and write exactly those fields', () => {

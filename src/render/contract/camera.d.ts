@@ -243,6 +243,14 @@ export interface CameraPort {
    * margin smaller than the shortest WGS84 radius.
    */
   visiblePoints?(points: Ecef[], horizonMarginM: number): boolean | null;
+  /**
+   * `viewPreload`: start loading what `view` shows, for a camera the
+   * application moves there itself, a view set each frame, which the
+   * renderer's own flights cannot see coming. It loads on alongside what is
+   * on screen until `null`, or another view, ends it; a view without a
+   * destination ends it too. Moves nothing, and is no camera command.
+   */
+  preloadView?(view: ViewSpec | null): void;
   pose(): CameraPose;
   /**
    * Place the eye. A position with a `{direction, up}` orientation is placed
