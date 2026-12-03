@@ -327,9 +327,11 @@ test('from orbit nothing is requested or drawn, and the hint says to zoom in', a
   assert.equal(onGlobe(), 0, 'nothing drawn');
   assert.equal(state.coverage.zoom, null);
   assert.equal(coverage.stats().hint, ZOOM_IN_HINT);
+  assert.equal(coverage.stats().tooHigh, true);
   viewer.view.height = 900;
   coverage.refresh();
   assert.equal(coverage.stats().hint, '', 'back at street zoom');
+  assert.equal(coverage.stats().tooHigh, false);
   assert.equal(source.calls.length, 2);
   coverage.clear();
 });

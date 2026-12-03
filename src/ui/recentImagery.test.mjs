@@ -200,7 +200,7 @@ function fixture(t, { fetchImpl, controller = fakeController() } = {}) {
   const cards = () =>
     root.findAll((node) => node.classList.contains('ri-card'));
   const card = (key) => cards().find((node) => node.dataset.key === key);
-  /** Click a day's row: it previews that day. */
+  /** Click a day's tile: outside A / B it shows that day. */
   const open = (key) =>
     card(key)
       .find((node) => node.classList.contains('ri-card-open'))
@@ -703,7 +703,7 @@ test('a focused day found empty hands focus to the row in its place, and day key
   );
   // happy-dom leaves native Enter activation to the browser.
   open.click();
-  assert.equal(f.snap().preview.key, S18);
+  assert.equal(f.snap().pins.a.key, S18, 'its tile shows the day');
   const before = f.snap().focus.key;
   open.dispatchEvent(
     new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
@@ -711,11 +711,11 @@ test('a focused day found empty hands focus to the row in its place, and day key
   assert.notEqual(f.snap().focus.key, before, 'ArrowDown moves on from it');
 });
 
-test('clicks: a row previews its day, a chip pins, SELECT BOX toggles the tool, USE VIEW and CLEAR drive the layer', async (t) => {
+test('clicks: a tile shows its day, a chip pins, SELECT BOX toggles the tool, USE VIEW and CLEAR drive the layer', async (t) => {
   const f = fixture(t);
   await f.ready();
   f.open(L16);
-  assert.equal(f.snap().preview.key, L16);
+  assert.equal(f.snap().pins.a.key, L16);
   f.chip(S18, 'a').click();
   assert.equal(f.snap().pins.a.key, S18);
   const selectBox = f.byAction('select-box');
@@ -781,9 +781,9 @@ test('with no box the list offers to draw one: the action starts the box tool, a
     assert.match(f.part(node, 'ri-card-cloud').textContent, /cloud/);
   }
   assert.deepEqual(f.presence(), { count: cards.length }, 'one per pass');
-  // A pass row shows that pass.
+  // A pass's tile shows that pass.
   f.open(L16);
-  assert.equal(f.snap().preview.key, L16);
+  assert.equal(f.snap().pins.a.key, L16);
   // Clearing the box brings the action back.
   f.byAction('clear').click();
   assert.notEqual(draw(), null);
@@ -801,7 +801,7 @@ test("Escape clears the preview first, then cancels the box tool, then is not th
   assert.equal(f.tool.isActive(), false);
   assert.equal(f.key('Escape').defaultPrevented, false);
   // From elsewhere in the panel Escape only acts when there is something to undo.
-  f.open(L16);
+  f.layer.preview(L16);
   const escape = f.byId('ri-opacity').dispatch('keydown', { key: 'Escape' });
   assert.equal(escape.defaultPrevented, true);
   assert.equal(f.snap().preview.key, null);
@@ -826,7 +826,7 @@ test('the readout owns Escape only while it has a preview or the box tool to und
   f.key('Escape');
   assert.equal(f.tool.isActive(), false);
   assert.equal(owns(), false);
-  f.open(L16);
+  f.layer.preview(L16);
   assert.equal(owns(), true, 'previewing a day');
 });
 
@@ -1265,7 +1265,7 @@ test('keyboard navigation reveals the focused Imagery day', async (t) => {
 
 test('a new Imagery box resets the page but refreshes for its current box keep it', async (t) => {
   const f = fixture(t);
-  const days = Array.from({ length: 6 }, (_, i) =>
+  const days = Array.from({ length: 7 }, (_, i) =>
     candidate('S30', `2026-09-${21 - i}`),
   );
   const range = () =>
@@ -1276,13 +1276,24 @@ test('a new Imagery box resets the page but refreshes for its current box keep i
   await settle();
   f.strip.querySelector('[data-list-next]').click();
   await settle();
-  assert.equal(range(), '6–6 of 6');
+  assert.equal(range(), '7–7 of 7');
   f.layer.setAlpha(0.9);
   await settle();
-  assert.equal(range(), '6–6 of 6');
+  assert.equal(range(), '7–7 of 7');
   f.layer.setBox({ ...BOX, east: BOX.east + 0.1 });
   f.catalog.resolveLast(days);
   await settle();
-  assert.equal(range(), '1–5 of 6');
+  assert.equal(range(), '1–6 of 7');
   assert.equal(f.cards()[0].dataset.key, days[0].key);
+});
+
+test('clicking the shown pass tile again keeps it shown', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  f.thumbnails.setStatus(S18, 'present');
+  f.layer.setVisibleRange(0, 3);
+  f.part(f.card(S18), 'ri-card-open').click();
+  assert.equal(f.snap().pins.a.key, S18, 'first click shows the pass');
+  f.part(f.card(S18), 'ri-card-open').click();
+  assert.equal(f.snap().pins.a.key, S18, 'second click keeps it shown');
 });

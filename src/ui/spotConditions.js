@@ -14,6 +14,13 @@ import { hazardSourcesNow } from './hazardSources.js';
 
 export { useHazardSources } from './hazardSources.js';
 
+export const HAZARD_LAYERS = Object.freeze({
+  quake: 'earthquakes',
+  storm: 'weather-cyclones',
+  wildfire: 'fire-perimeters',
+  hotspots: 'local-firms',
+});
+
 // Weather is kept per spot. Hazard feeds are global snapshots shared by
 // all spots for a few minutes.
 
@@ -146,6 +153,11 @@ export async function hazardReadNear(
     if (!(greatCircleKm(here, at) <= radiusKm)) continue;
     add({
       kind: 'quake',
+      // The item to open on its layer when the row is picked.
+      item:
+        (quake.stableId ?? quake.id)
+          ? { layerId: 'earthquakes', id: String(quake.stableId ?? quake.id) }
+          : null,
       icon: 'earthquake',
       title: Number.isFinite(Number.parseFloat(quake.mag))
         ? t('M{mag} earthquake', { mag: Number(quake.mag).toFixed(1) })
@@ -164,6 +176,9 @@ export async function hazardReadNear(
     if (!(greatCircleKm(here, at) <= radiusKm)) continue;
     add({
       kind: 'storm',
+      item: storm.id
+        ? { layerId: 'weather-cyclones', id: `cyclone:${storm.id}` }
+        : null,
       icon: 'cyclone',
       title: stormTitle(storm),
       detail: storm.windKt ? t('{n} kt winds', { n: storm.windKt }) : '',
@@ -179,6 +194,10 @@ export async function hazardReadNear(
     const acres = Number(fire.acres);
     add({
       kind: 'wildfire',
+      item:
+        (fire.stableId ?? fire.id)
+          ? { layerId: 'fire-perimeters', id: String(fire.stableId ?? fire.id) }
+          : null,
       icon: 'local_fire_department',
       title: fire.name || t('Wildfire'),
       detail: [
@@ -309,3 +328,17 @@ export function weatherFacts(now) {
     });
   return facts;
 }
+
+export const SATELLITE_NEARBY_LAYERS = Object.freeze([
+  'satellites',
+  'flights',
+  'bikeshare',
+  'rail',
+  'transit',
+  'air-quality',
+  'earthquakes',
+  'weather-cyclones',
+  'fire-perimeters',
+  'local-firms',
+  'rocket-launches',
+]);

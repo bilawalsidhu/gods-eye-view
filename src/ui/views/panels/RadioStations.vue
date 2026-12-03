@@ -1,5 +1,5 @@
 <script setup>
-import { computed, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, shallowRef, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, getLocale, t, tn } from '../../../i18n/index.js';
 import { greatCircleKm } from '../../../geoDistance.js';
@@ -203,15 +203,6 @@ const stations = computed(() => {
   const city = selectedCity.value;
   return city ? filtered.filter((station) => cityOf(station)?.id === city) : filtered;
 });
-const foldSlot = shallowRef(null);
-defineExpose({ stations, foldSlot });
-// Only a page of the directory reaches the list's row and focus watchers.
-const pageWindow = computed(() => {
-  const total = stations.value.length;
-  const page = Math.min(memory.page, Math.max(0, Math.ceil(total / memory.size) - 1));
-  const first = page * memory.size;
-  return { total, items: stations.value.slice(first, first + memory.size) };
-});
 const listState = computed(() => {
   if (catalog.value.length) return 'ready';
   if (props.ui?.loading) return 'loading';
@@ -220,6 +211,31 @@ const listState = computed(() => {
     ? 'loading'
     : 'ready';
 });
+// Only a page of the directory reaches the list's row and focus watchers.
+const pageWindow = computed(() => {
+  const total = stations.value.length;
+  const page = Math.min(memory.page, Math.max(0, Math.ceil(total / memory.size) - 1));
+  const first = page * memory.size;
+  return { total, items: stations.value.slice(first, first + memory.size) };
+});
+const list = shallowRef(null);
+if (!props.cockpit) {
+  watch(
+    () => {
+      if (!props.ui?.enabled) return null;
+      return {
+        state: listState.value,
+        count: pageWindow.value.total,
+        items: (list.value?.visiblePageRows ?? []).slice(0, 5).map(({ id }) => ({ id: String(id) })),
+      };
+    },
+    (list) => cards.setInspectorList('radio', list),
+    { immediate: true, flush: 'sync' },
+  );
+  onBeforeUnmount(() => cards.setInspectorList('radio', null));
+}
+const foldSlot = shallowRef(null);
+defineExpose({ stations, foldSlot });
 const emit = defineEmits(['has-matches']);
 watch(
   () => Boolean(props.ui?.enabled && search.value && stations.value.length),
@@ -278,6 +294,7 @@ const metaDistance = computed(() => (selected.value ? distance(away(selected.val
   <ContextListCard
     v-if="ui?.enabled"
     :id="listId"
+    ref="list"
     class="radio-stations"
     collapsible
     :force-open="Boolean(search)"
@@ -322,7 +339,7 @@ const metaDistance = computed(() => (selected.value ? distance(away(selected.val
             <span v-if="metaDistance" class="radio-stations__meta-distance">{{ metaDistance }}</span>
           </p>
           <RadioVolume class="radio-stations__volume" :ui="ui" />
-          <div class="radio-stations__actions">
+          <div class="radio-stations__actions entity-card__action-row entity-card__action-row--joined">
             <UiButton class="entity-card__action" @click="togglePlayback">
               <UiIcon :name="playingHere ? 'pause' : 'play_arrow'" :size="null" />{{ playingHere ? t('Pause') : t('Play') }}
             </UiButton>

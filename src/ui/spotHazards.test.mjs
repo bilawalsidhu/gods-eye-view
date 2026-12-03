@@ -13,6 +13,7 @@ import {
   contextSearchOpen,
   contextSearchText,
 } from './contextSearch.js';
+import { createCyclonesLayer } from '../layers/cyclones/index.js';
 import SpotConditions from './views/panels/SpotConditions.vue';
 import { useOmnibarStore } from './stores/omnibar.js';
 import { useEntityCardStore } from './stores/entityCard.js';
@@ -93,7 +94,17 @@ const FEEDS = {
   },
 };
 
-function fixture(t, { firmsOn, props = {}, feeds = FEEDS, layers = [] }) {
+function fixture(
+  t,
+  {
+    firmsOn,
+    props = {},
+    feeds = FEEDS,
+    cover = null,
+    layers = [],
+    setLayerAnswer = true,
+  },
+) {
   const asked = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
@@ -108,7 +119,10 @@ function fixture(t, { firmsOn, props = {}, feeds = FEEDS, layers = [] }) {
   const firms = { id: 'local-firms', name: 'Active Fires', enabled: firmsOn };
   const turnedOn = [];
   useOmnibarStore(pinia).connect({
-    setLayer: async (...args) => turnedOn.push(args),
+    setLayer: async (...args) => {
+      turnedOn.push(args);
+      return setLayerAnswer;
+    },
     layers: () => [
       { id: 'earthquakes', name: 'Earthquakes', enabled: false },
       { id: 'weather-cyclones', name: 'Tropical Storms', enabled: false },
@@ -134,7 +148,10 @@ function fixture(t, { firmsOn, props = {}, feeds = FEEDS, layers = [] }) {
       () => listeners.delete(listener)
     ),
   };
-  useEntityCardStore(pinia).connect({ dataManager: () => manager });
+  useEntityCardStore(pinia).connect({
+    dataManager: () => manager,
+    selectionCover: () => cover?.value ?? null,
+  });
   const shown = reactive({
     lat: HERE.lat,
     lon: HERE.lon,
@@ -142,16 +159,20 @@ function fixture(t, { firmsOn, props = {}, feeds = FEEDS, layers = [] }) {
     ownLayer: 'flights',
     ...props,
   });
-  const app = createApp({ render: () => h(SpotConditions, { ...shown }) }).use(
-    pinia,
-  );
+  const app = createApp({
+    render: () =>
+      h('article', { id: 'entity-card' }, [
+        h('h3', { class: 'entity-card__title' }, 'Selected item'),
+        h(SpotConditions, { ...shown, key: shown.excludeKey }),
+      ]),
+  }).use(pinia);
   app.mount(document.body.appendChild(document.createElement('div')));
   t.after(() => {
     app.unmount();
     globalThis.fetch = realFetch;
     setContextRadiusKm(250);
   });
-  return { asked, firms, shown, notifyLayers, flown, turnedOn };
+  return { asked, firms, shown, notifyLayers, flown, turnedOn, pinia };
 }
 
 const settle = async () => {
@@ -278,9 +299,11 @@ test('satellite Nearby fills five satellite rows even when flights already fill 
         '[data-spatial-layer="satellites"]',
       );
       assert.ok(satellites);
+      // Nothing inside a radius (no sensor): the head counts the nearest
+      // listed past it; inside a swath it counts what the swath holds.
       assert.equal(
         satellites.querySelector('strong').textContent,
-        String(inside.length),
+        swathKm ? String(inside.length) : '5',
       );
       assert.ok(
         satellites
@@ -593,7 +616,7 @@ test('the hazard heading counts results beyond the five displayed rows', async (
   );
 });
 
-test('picking a hazard whose layer is off flies to it and leaves the layer off', async (t) => {
+test('picking a hazard whose layer is off turns that layer on to open the hazard there', async (t) => {
   const { flown, turnedOn } = fixture(t, { firmsOn: false });
   await settle();
   const quake = document.querySelector(
@@ -605,6 +628,258 @@ test('picking a hazard whose layer is off flies to it and leaves the layer off',
   );
   quake.click();
   await settle();
-  assert.deepEqual(turnedOn, [], 'Context never toggles layers');
-  assert.equal(flown[0]?.[0], 'fly_to_location');
+  // Its layer turns on as a row click would; the quake then opens on it.
+  assert.deepEqual(turnedOn, [['earthquakes', true]]);
+  assert.equal(flown.length, 0, 'no bare fly-to while the item opens');
+});
+
+test('the hazard opens as its own item once its layer is on, with Back to this card', async (t) => {
+  const { turnedOn, pinia } = fixture(t, { firmsOn: false });
+  const store = useEntityCardStore(pinia);
+  const opened = [];
+  store.open = (identity, options) => (opened.push([identity, options]), true);
+  await settle();
+  document.querySelector('.spot-conditions__hazard--quake button').click();
+  await settle();
+  assert.deepEqual(turnedOn, [['earthquakes', true]]);
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0][0].layerId, 'earthquakes');
+  assert.ok(opened[0][0].id, 'the quake by its id');
+  assert.deepEqual(opened[0][1], { fromCard: true, fly: true });
+});
+
+test('a hazard whose layer will not turn on opens nothing', async (t) => {
+  const { turnedOn, pinia, flown } = fixture(t, {
+    firmsOn: false,
+    setLayerAnswer: false,
+  });
+  const store = useEntityCardStore(pinia);
+  const opened = [];
+  store.open = (identity) => (opened.push(identity), true);
+  await settle();
+  document.querySelector('.spot-conditions__hazard--quake button').click();
+  await settle();
+  assert.deepEqual(turnedOn, [['earthquakes', true]]);
+  assert.equal(opened.length, 0);
+  assert.equal(flown.length, 0);
+});
+
+test('a satellite card lists no remembered rows for layers it does not list past the swath', async (t) => {
+  const layers = ['local-dams', 'bikeshare'].map((id) => ({
+    id,
+    enabled: true,
+    name: id,
+    module: {
+      getAnalystRecords: () => [],
+      getSeenRecords: () => [
+        {
+          id: 'one',
+          name: 'Remembered site',
+          lat: HERE.lat + 0.5,
+          lon: HERE.lon,
+        },
+      ],
+    },
+  }));
+  fixture(t, {
+    props: { ownLayer: 'satellites', excludeKey: 'satellites:1', swathKm: 20 },
+    layers,
+  });
+  await settle();
+  assert.ok(
+    !document.querySelector('.spot-conditions__near [data-layer="local-dams"]'),
+  );
+  assert.match(
+    document.querySelector('.spot-conditions__near [data-layer="bikeshare"]')
+      .textContent,
+    /Remembered site/,
+  );
+});
+
+for (const move of ['camera move', 'fly-only hazard pick']) {
+  test(`a pending hazard pick gives way to a ${move}`, async (t) => {
+    const { pinia, notifyLayers, flown } = fixture(t, { firmsOn: true });
+    const store = useEntityCardStore(pinia);
+    let revision = 0,
+      calls = 0;
+    store.cameraRevision = () => revision;
+    store.open = () => (++calls, false);
+    await settle();
+    document.querySelector('.spot-conditions__hazard--quake button').click();
+    await settle();
+    assert.equal(calls, 1);
+    if (move === 'camera move') revision++;
+    else {
+      document
+        .querySelector('.spot-conditions__hazard--hotspots button')
+        .click();
+      assert.equal(flown.length, 1);
+    }
+    notifyLayers();
+    await new Promise((resolve) => setTimeout(resolve, 520));
+    assert.equal(calls, 1);
+  });
+}
+
+for (const [kind, note] of [
+  ['quake', "Couldn't find that quake on its layer"],
+  ['storm', "Couldn't find that storm on its layer"],
+  ['wildfire', "Couldn't find that fire on its layer"],
+]) {
+  test(`a ${kind} pick its layer never shows says so after the wait, until the next pick`, async (t) => {
+    shiftClock(t, 6 * 60_000);
+    const perimeters = FEEDS['/api/fire-perimeters'];
+    const { pinia } = fixture(t, {
+      firmsOn: true,
+      feeds: {
+        ...FEEDS,
+        '/api/fire-perimeters': {
+          ...perimeters,
+          rows: [{ ...perimeters.rows[0], stableId: 'ridge' }],
+        },
+      },
+    });
+    const store = useEntityCardStore(pinia);
+    store.open = () => false;
+    await settle();
+    const status = () =>
+      document.querySelector('.spot-conditions__hazards [role="status"]');
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    document.querySelector(`.spot-conditions__hazard--${kind} button`).click();
+    for (let i = 0; i < 5; i++) await nextTick();
+    t.mock.timers.tick(59_999);
+    await nextTick();
+    assert.equal(status(), null, 'nothing while it still waits');
+    t.mock.timers.tick(1);
+    await nextTick();
+    assert.equal(status()?.textContent, note);
+    document.querySelector('.spot-conditions__hazard--hotspots button').click();
+    await nextTick();
+    assert.equal(status(), null, 'the next pick clears it');
+  });
+}
+
+test("a storm hazard opens its storm's card on the real store, and Back returns to the origin", async (t) => {
+  const cyclone = createCyclonesLayer({
+    feed: { getSnapshot: async () => FEEDS['/api/cyclones'] },
+    createRendering: () => ({
+      setSnapshot: async () => true,
+      setSelection() {},
+      clear() {},
+      destroy() {},
+    }),
+  });
+  cyclone.init(null);
+  cyclone.enable();
+  t.after(() => cyclone.destroy());
+  const { pinia, notifyLayers } = fixture(t, {
+    firmsOn: false,
+    layers: [
+      {
+        id: 'weather-cyclones',
+        enabled: true,
+        name: 'Storms',
+        module: cyclone,
+      },
+      {
+        id: 'flights',
+        enabled: true,
+        name: 'Flights',
+        module: {
+          getAnalystRecords: () => [{ id: 'a1', name: 'Origin', ...HERE }],
+        },
+      },
+    ],
+  });
+  const store = useEntityCardStore(pinia);
+  t.after(() => store.clear());
+  assert.ok(store.open({ layerId: 'flights', id: 'a1' }));
+  const origin = store.card.key;
+  await settle();
+  document.querySelector('.spot-conditions__hazard--storm button').click();
+  await nextTick();
+  assert.equal(store.card.key, origin);
+  await cyclone.update();
+  notifyLayers();
+  await settle();
+  assert.equal(store.card.identity.id, 'cyclone:al052026');
+  assert.ok(store.back());
+  assert.equal(store.card.key, origin);
+});
+
+for (const changed of [false, true]) {
+  test(
+    changed
+      ? 'a hazard pick still waiting is dropped when Clean View comes on'
+      : 'a waiting hazard pick opens while its cover stays the same',
+    async (t) => {
+      const cover = { value: { cleanView: null, reconstruction: null } };
+      const { pinia, notifyLayers } = fixture(t, { firmsOn: false, cover });
+      let ready = false;
+      const opened = [];
+      useEntityCardStore(pinia).open = (identity) =>
+        ready && (opened.push(identity), true);
+      await settle();
+      document.querySelector('.spot-conditions__hazard--quake button').click();
+      await settle();
+      if (changed) cover.value = { cleanView: 1, reconstruction: null };
+      ready = true;
+      notifyLayers();
+      await settle();
+      assert.equal(opened.length, changed ? 0 : 1);
+    },
+  );
+}
+
+test('the expired-pick note stays when its only hazard leaves the list', async (t) => {
+  shiftClock(t, 6 * 60_000);
+  const { pinia, shown } = fixture(t, {
+    firmsOn: false,
+    feeds: {
+      ...FEEDS,
+      '/api/cyclones': { ...FEEDS['/api/cyclones'], storms: [] },
+      '/api/fire-perimeters': { ...FEEDS['/api/fire-perimeters'], rows: [] },
+    },
+  });
+  useEntityCardStore(pinia).open = () => false;
+  await settle();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  document.querySelector('.spot-conditions__hazard--quake button').click();
+  for (let i = 0; i < 5; i++) await nextTick();
+  t.mock.timers.tick(60_000);
+  await nextTick();
+  shown.lat += 5;
+  for (let i = 0; i < 10; i++) {
+    await nextTick();
+    t.mock.timers.tick(500);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.equal(document.querySelector('.spot-conditions__hazard--quake'), null);
+  assert.equal(
+    document.querySelector('.spot-conditions__hazards [role="status"]')
+      ?.textContent,
+    "Couldn't find that quake on its layer",
+  );
+});
+
+test('keyboard opening a hazard keeps focus inside Context', async (t) => {
+  const { pinia, shown } = fixture(t, { firmsOn: false });
+  const store = useEntityCardStore(pinia);
+  store.open = (identity) => {
+    shown.excludeKey = `${identity.layerId}:${identity.id}`;
+    return true;
+  };
+  await settle();
+  const button = document.querySelector(
+    '.spot-conditions__hazard--quake button',
+  );
+  button.focus();
+  assert.equal(document.activeElement, button);
+  button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+  await settle();
+  assert.match(shown.excludeKey, /^earthquakes:/, 'the quake opened');
+  assert.equal(
+    document.activeElement,
+    document.querySelector('#entity-card .entity-card__title'),
+  );
 });

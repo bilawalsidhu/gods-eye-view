@@ -10,6 +10,7 @@ import {
   createLayerCounts,
   LAYER_COUNTS_REFETCH_MS,
   LAYER_COUNTS_WARM_RETRY_MS,
+  selectCountTiles,
 } from './layerCounts.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 
@@ -595,4 +596,58 @@ test('a tile ready while Inspect was hidden shows once it reopens', async () => 
   await r.owner.update({ shown: true });
   await r.advanceTo(60_000);
   assert.equal(r.state().counts.cctv.count, 7);
+});
+
+test('first run with a layer on and no counts yet still fills the row to four', () => {
+  const rows = [
+    { id: 'rocket-launches', enabled: true, name: 'Space Missions' },
+    { id: 'satellites', enabled: true, name: 'Satellites' },
+    ...['flights', 'cctv', 'ais-live-vessels', 'local-firms'].map((id) => ({
+      id,
+      enabled: false,
+      name: id,
+    })),
+  ];
+  const tiles = selectCountTiles(rows, {
+    worldwide: {},
+    recent: () => null,
+    now: Date.now(),
+    toneOf: () => 'nominal',
+    kindOf: () => 'items',
+  });
+  assert.equal(tiles.length, 4);
+  assert.ok(
+    tiles.every((tile) => !tile.pending || !tile.row.enabled),
+    'no placeholder for a layer that is on',
+  );
+});
+
+test('pending tiles preserve the recency order of enabled nonpriority counts', () => {
+  const tiles = selectCountTiles(
+    [
+      {
+        id: 'earthquakes',
+        enabled: true,
+        stats: { count: 7, lastUpdate: 2000 },
+      },
+      {
+        id: 'ais-live-vessels',
+        enabled: true,
+        stats: { count: 8, lastUpdate: 1000 },
+      },
+      { id: 'flights', enabled: false },
+      { id: 'cctv', enabled: false },
+    ],
+    {
+      worldwide: {},
+      recent: () => null,
+      now: 2000,
+      toneOf: () => 'nominal',
+      kindOf: () => 'items',
+    },
+  );
+  assert.deepEqual(
+    tiles.map(({ id }) => id),
+    ['earthquakes', 'ais-live-vessels', 'flights', 'cctv'],
+  );
 });

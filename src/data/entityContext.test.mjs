@@ -14,6 +14,7 @@ import { createControls } from '../layers/awareness/controls.js';
 import { createControls as createInstallationControls } from '../layers/installations/controls.js';
 import { createOrbits } from '../layers/satellites/orbits.js';
 import { createSatellitesLayer } from '../layers/satellites/index.js';
+import { gnssAreaRecord } from '../layers/gnss/records.js';
 import {
   aircraftInsights,
   describeEntity,
@@ -1947,4 +1948,138 @@ test('a vessel card leads with Type, Speed and Course and lists Destination, MMS
   assert.equal(shown.size, '144 × 23 m');
   assert.equal(shown.positionTime, '17:41:48Z');
   assert.equal(shown.shipType, undefined);
+});
+
+test('a mapped camera faces in degrees with its compass point', () => {
+  assert.equal(formatFact('directionDeg', 182).value, '182° S');
+  assert.equal(formatFact('directionDeg', 359.6).value, '0° N');
+});
+
+test('a shipwreck card leads with its deaths and depth and lists what its map card says', () => {
+  const card = describeEntity(
+    manager({
+      shipwrecks: {
+        name: 'Shipwrecks',
+        records: [
+          {
+            id: 'wikidata:Q1',
+            name: 'Example',
+            vesselType: 'Ferry',
+            year: 1912,
+            lat: 41.7,
+            lon: -49.9,
+            depthM: 3800,
+            casualties: 1500,
+            survivors: 700,
+            country: 'Canada',
+            cause: 'Struck an iceberg',
+          },
+        ],
+      },
+    }),
+    { layerId: 'shipwrecks', id: 'wikidata:Q1' },
+  );
+  assert.deepEqual(card.headline, ['casualties', 'depthM']);
+  const shown = Object.fromEntries(
+    card.facts.map((fact) => [fact.field, [fact.label, fact.value]]),
+  );
+  assert.deepEqual(shown.casualties, ['Fatalities', '1,500']);
+  assert.deepEqual(shown.depthM, ['Depth', '3,800 m']);
+  assert.deepEqual(shown.survivors, ['Survivors', '700']);
+  assert.deepEqual(shown.year, ['Year', '1912']);
+  assert.equal(shown.cause[1], 'Struck an iceberg');
+  assert.equal(shown.country[1], 'Canada');
+});
+
+test('a GNSS score beside a band edge shows its hundredth', () => {
+  const record = gnssAreaRecord({
+    id: '842a107ffffffff',
+    lat: 33.1,
+    lon: 35.2,
+    aircraft: 51,
+    degraded: 2,
+    percentDegraded: 1.96,
+    level: 'low',
+  });
+  const card = describeEntity(null, {
+    layerId: 'gnss-integrity',
+    id: record.id,
+    record,
+  });
+  assert.equal(
+    card.facts.find((fact) => fact.field === 'lowAccuracyPct').value,
+    '1.96%',
+  );
+});
+
+test('a GNSS area card leads with its low-accuracy score and band and says it is a sample', () => {
+  const nowMs = Date.UTC(2026, 11, 3, 12);
+  const record = gnssAreaRecord({
+    id: '842a107ffffffff',
+    lat: 33.1,
+    lon: 35.2,
+    aircraft: 24,
+    degraded: 4,
+    percentDegraded: 12.5,
+    level: 'high',
+    observedAt: nowMs - 4 * 60_000,
+  });
+  const card = describeEntity(
+    null,
+    { layerId: 'gnss-integrity', id: record.id, record },
+    { nowMs },
+  );
+  assert.equal(card.kind, 'GNSS area');
+  assert.equal(card.title, 'Sampled GNSS area');
+  assert.deepEqual(card.headline, ['lowAccuracyPct', 'scoreBand']);
+  const shown = Object.fromEntries(
+    card.facts.map((fact) => [fact.field, [fact.label, fact.value]]),
+  );
+  assert.deepEqual(shown.lowAccuracyPct, ['Low-accuracy score', '12.5%']);
+  assert.deepEqual(shown.scoreBand, ['Band', '> 10%']);
+  assert.deepEqual(shown.sampledAircraft, ['Aircraft sampled', '24']);
+  assert.deepEqual(shown.lowAccuracyAircraft, ['Reporting low accuracy', '4']);
+  assert.deepEqual(shown.h3Cell, ['H3 cell', '842a107ffffffff']);
+  assert.deepEqual(shown.sampleWindowMin, ['Sample window', '30 min']);
+  assert.equal(card.source, 'adsb.lol');
+  assert.equal(card.observedAgeMs, 4 * 60_000, 'its age, as last sampled');
+  assert.equal(card.key, 'gnss-integrity:842a107ffffffff');
+});
+
+test('a GhostMaps report card hides its raw product id and lists its description lines', () => {
+  const record = {
+    id: 'cip:0',
+    product: 'cip',
+    map: 'Intel Picture',
+    name: 'Strike',
+    folder: 'Kinetic',
+    lat: 48.5,
+    lon: 35.1,
+  };
+  Object.defineProperty(record, 'details', {
+    get: () => [
+      { label: 'Date Of Event', value: '11/3/2026' },
+      { label: '', value: 'Reported near the bridge.' },
+    ],
+  });
+  const card = describeEntity(null, {
+    layerId: 's2-ghostmaps',
+    id: record.id,
+    record,
+  });
+  assert.equal(
+    card.facts.some(({ field }) => field === 'product'),
+    false,
+    'no raw product id',
+  );
+  assert.ok(card.facts.some(({ field }) => field === 'map'));
+  assert.deepEqual(
+    card.facts
+      .filter(({ field }) => field.startsWith('details:'))
+      .map(({ label, value }) => [label, value]),
+    [
+      ['Date Of Event', '11/3/2026'],
+      ['Details', 'Reported near the bridge.'],
+    ],
+  );
 });

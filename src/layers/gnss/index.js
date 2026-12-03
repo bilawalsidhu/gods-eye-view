@@ -1,3 +1,4 @@
+import { greatCircleKm } from '../../geoDistance.js';
 import { insertRanked } from '../../data/insertRanked.js';
 import { rayEllipsoid, toLonLatH } from '../../geo/ellipsoid.js';
 import { rectangleCenter } from '../../geo/rectangle.js';
@@ -11,11 +12,15 @@ import {
   GNSS_WINDOW_MS,
   accumulateGnssObservations,
   binGnssCells,
+  gnssAreaRecord,
   gnssCellKey,
   gnssCellRing,
   gnssProvenance,
   pruneGnssObservations,
 } from './records.js';
+/** Farthest a sampled area answers for a point it does not cover (km). */
+const NEAREST_SAMPLE_KM = 400;
+
 export * from './records.js';
 export { createAdsbGnssSource } from './source.js';
 
@@ -441,16 +446,36 @@ export function createGnssIntegrityLayer({
       } catch {
         return null;
       }
-      const cell = _cells.find((candidate) => candidate.id === id);
-      if (!cell) return null;
+      let cell = _cells.find((candidate) => candidate.id === id);
+      // No sample here: the nearest sampled area within reach, said so.
+      let nearestKm = null;
+      if (!cell) {
+        for (const candidate of _cells) {
+          const km = greatCircleKm({ lat, lon }, candidate);
+          if (
+            km <= NEAREST_SAMPLE_KM &&
+            (nearestKm === null || km < nearestKm)
+          ) {
+            cell = candidate;
+            nearestKm = km;
+          }
+        }
+        if (!cell) return null;
+      }
       return {
         value: t(LEVEL_LABELS[cell.level]),
-        detail: tn(
-          cell.aircraft,
-          '{degraded} of {count} aircraft reported low accuracy',
-          '{degraded} of {count} aircraft reported low accuracy',
-          { degraded: formatNumber(cell.degraded) },
-        ),
+        detail:
+          nearestKm === null
+            ? tn(
+                cell.aircraft,
+                '{degraded} of {count} aircraft reported low accuracy',
+                '{degraded} of {count} aircraft reported low accuracy',
+                { degraded: formatNumber(cell.degraded) },
+              )
+            : t('Nearest sample · {n} km away', {
+                n: formatNumber(Math.max(1, Math.round(nearestKm))),
+              }),
+        ...(nearestKm !== null && { nearest: true }),
         at: cell.observedAt,
         // The legend band and its colour, so a reading can match the map,
         // and the band in short beside the score's name.
@@ -459,6 +484,17 @@ export function createGnssIntegrityLayer({
         short: t(LEVEL_SHORT[cell.level]),
         measure: t(LEVEL_MEASURE),
       };
+    },
+
+    /**
+     * A sampled area's card record by its cell id; null once it has left
+     * the window or while the layer is off.
+     */
+    getContextRecord(id) {
+      const cell = _enabled && _cells.find((candidate) => candidate.id === id);
+      return cell
+        ? gnssAreaRecord(cell, { windowMs, source: layer.source })
+        : null;
     },
 
     /** Sampled cells for spatial filtering, empty while the layer is off. */
@@ -511,6 +547,8 @@ export function createGnssIntegrityLayer({
           ),
           lat: area.lat,
           lon: area.lon,
+          // Opens the area's own card.
+          record: gnssAreaRecord(area, { windowMs, source: layer.source }),
         })),
         note: t('Sampled around views you visited'),
       };

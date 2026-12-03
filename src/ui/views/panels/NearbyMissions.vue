@@ -1,6 +1,6 @@
 <script setup>
 import { storeToRefs } from 'pinia';
-import { computed, onBeforeUnmount, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, watch } from 'vue';
 import { useNow } from '../../useNow.js';
 import { t } from '../../../i18n/index.js';
 import { useEntityCardStore } from '../../stores/entityCard.js';
@@ -23,6 +23,13 @@ import MissionDetail from './MissionDetail.vue';
 const props = defineProps({ feed: { type: Object, default: null } });
 const cards = useEntityCardStore();
 const { enabled, roster, mission, layer } = storeToRefs(useSpaceMissionsStore());
+
+const setAside = inject('missionSetAside', computed(() => false));
+const returnToSetAside = inject('returnToSetAsideMission', null);
+function selectMission(entry) {
+  if (setAside.value && String(entry.id) === String(mission.value?.id)) returnToSetAside?.();
+  else layer.value?.selectMissionAt(entry.index, { keepFollow: true });
+}
 
 const entries = computed(() => (enabled.value && roster.value?.entries) || []);
 const troubled = computed(() => props.feed && !['nominal', 'loading'].includes(props.feed.tone));
@@ -58,6 +65,8 @@ const upcoming = (entry) => missionIsUpcoming(entry, now.value);
     v-if="enabled"
     id="space-missions"
     header-close
+    collapsible
+    :force-open="Boolean(contextNeedle)"
     class="nearby-missions"
     :title="t('Space Missions')"
     icon="rocket_launch"
@@ -70,10 +79,10 @@ const upcoming = (entry) => missionIsUpcoming(entry, now.value);
     :query="contextNeedle"
     :return-revision="`${cards.view?.manualInputCount ?? 0}:${cards.viewCommandRevision}`"
     :group-by="provider"
-    :selected="mission?.id ?? null"
+    :selected="setAside ? null : (mission?.id ?? null)"
     :state="state"
     :back-title="t('Show all missions')"
-    @select="(entry) => layer?.selectMissionAt(entry.index, { keepFollow: true })"
+    @select="selectMission"
     @back="layer?.deselectMission()"
     @row-pointer="(entry) => (entry ? layer?.rosterPointerEnter(entry.index) : layer?.rosterPointerLeave())"
     @row-focus="(entry) => layer?.rosterFocus(entry.index)"

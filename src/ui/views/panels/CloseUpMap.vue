@@ -62,6 +62,11 @@ const imageryTiles = computed(() => {
   const at = spot.value;
   return at?.imagery && onTileMap(at.lat) ? tileBlock(at.lat, at.lon, at.zoom, look.tiles) : [];
 });
+// Town and region names over the imagery, so a hazard reads against places.
+const labelTiles = computed(() => {
+  const at = spot.value;
+  return at?.imagery && look?.labels && onTileMap(at.lat) ? tileBlock(at.lat, at.lon, at.zoom, look.labels) : [];
+});
 
 // The caption names the place itself when the card does, else the city
 // nearest the spot.
@@ -80,7 +85,7 @@ watch(
 const place = computed(() => ownPlace.value || cityCaption(near.value));
 const credit = computed(() =>
   imagery.value
-    ? { short: look.credit, full: look.creditFull }
+    ? { short: look.labels ? look.labelsCredit : look.credit, full: look.labels ? look.labelsCreditFull : look.creditFull }
     : { short: OPENFREEMAP_CARD_CREDIT, full: OPENFREEMAP_CARD_CREDIT_FULL },
 );
 
@@ -109,6 +114,19 @@ function measure() {
           v-for="tile in imageryTiles"
           :key="tile.key"
           class="close-up-map__tile"
+          crossorigin="anonymous"
+          :src="tile.src"
+          :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }"
+          width="257"
+          height="257"
+          alt=""
+          decoding="async"
+          draggable="false"
+        />
+        <img
+          v-for="tile in labelTiles"
+          :key="`label:${tile.key}`"
+          class="close-up-map__tile close-up-map__labels"
           crossorigin="anonymous"
           :src="tile.src"
           :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }"

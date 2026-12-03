@@ -15,6 +15,108 @@ export const COUNT_TILE_LAYERS = Object.freeze([
 ]);
 const TILE_IDS = new Set(COUNT_TILE_LAYERS.map((layer) => layer.id));
 
+/** While enabled, satellites and a regional flights fallback count loaded items. */
+export const usesLoadedCount = (id, tone) =>
+  id === 'satellites' || (id === 'flights' && tone === 'fallback');
+
+function tileCount(row, { worldwide, recent, now, tone, kind }) {
+  const { id, stats } = row;
+  if (
+    row.showInTogglePanel === false ||
+    id === 'directions' ||
+    stats?.sourceUnavailable
+  )
+    return null;
+  const worldwideCount = worldwide[id];
+  const known =
+    worldwideCount?.count > 0 && !(row.enabled && usesLoadedCount(id, tone))
+      ? worldwideCount
+      : null;
+  const remembered = !known && !row.enabled ? recent(id, now) : null;
+  const live = row.enabled ? stats : null;
+  const count = known?.count ?? remembered?.count ?? live?.count;
+  if (
+    !Number.isFinite(count) ||
+    count <= 0 ||
+    (!known && row.enabled && kind !== 'items')
+  )
+    return null;
+  const stamp = known
+    ? known.at
+    : remembered
+      ? remembered.at
+      : live?.lastUpdate;
+  return {
+    count,
+    at: Number.isFinite(stamp) ? stamp : null,
+    worldwide: Boolean(known),
+  };
+}
+
+const PRIORITY_COUNT_LAYERS = ['flights', 'satellites', 'cctv'];
+
+/** A layer's place among count rows: the priority layers first, then `layers` order; a layer not listed goes last. */
+export function countLayerRank(id, layers = []) {
+  const priority = PRIORITY_COUNT_LAYERS.indexOf(id);
+  if (priority >= 0) return priority;
+  const at = layers.findIndex((layer) => layer.id === id);
+  return PRIORITY_COUNT_LAYERS.length + (at < 0 ? layers.length : at);
+}
+
+const MIN_COUNT_TILES = 4;
+export const COUNT_TILE_PAGE = 4;
+
+/** Choose the count tiles Inspect shows, including placeholders until counts arrive. */
+export function selectCountTiles(
+  rows,
+  { worldwide, recent, now, toneOf, kindOf },
+) {
+  const byId = new Map();
+  for (const row of rows) {
+    const { id } = row;
+    const tile = tileCount(row, {
+      worldwide,
+      recent,
+      now,
+      tone: toneOf(row),
+      kind: kindOf(id),
+    });
+    if (!tile) continue;
+    const on = Boolean(row.enabled);
+    byId.set(id, { id, row, ...tile, on });
+  }
+  // Placeholders fill the row to four until the worldwide counts arrive.
+  for (const { id } of COUNT_TILE_LAYERS) {
+    if (byId.size >= MIN_COUNT_TILES) break;
+    const row = rows.find((candidate) => candidate.id === id);
+    if (
+      byId.has(id) ||
+      !row ||
+      row.enabled ||
+      row.showInTogglePanel === false ||
+      row.stats?.sourceUnavailable
+    )
+      continue;
+    byId.set(id, {
+      id,
+      row,
+      count: null,
+      at: null,
+      worldwide: true,
+      on: false,
+      pending: true,
+    });
+  }
+  return [...byId.values()]
+    .sort(
+      (a, b) =>
+        Number(b.on) - Number(a.on) ||
+        countLayerRank(a.id) - countLayerRank(b.id) ||
+        (b.at ?? 0) - (a.at ?? 0),
+    )
+    .slice(0, COUNT_TILE_PAGE * 3);
+}
+
 /** Minimum time between asks each time Inspect is shown again. */
 export const LAYER_COUNTS_REFETCH_MS = 30 * 60_000;
 /** Time between asks while the server reports a tile it is still filling. */

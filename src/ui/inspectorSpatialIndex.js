@@ -26,7 +26,7 @@ export function inspectorScopeLabel(scope, radius, item) {
   if (scope === 'loaded') return t('Loaded', { context: 'Inspector scope' });
   if (scope === 'closest') return t('Closest to view');
   if (scope === 'none') return t('None in view');
-  if (scope === 'nearest') return t('In view · nearest 3');
+  if (scope === 'nearest') return t('In view · nearest first');
   if (scope === 'overhead')
     return t('Overhead within {n} km', { n: formatNumber(radius) });
   if (scope === 'nearby')

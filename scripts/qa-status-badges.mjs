@@ -36,11 +36,22 @@ try {
         document.getElementById('loading-screen')?.classList.contains('hidden'),
       { timeout: 60000 },
     );
-    // Weather's list shows in Context's list tab; the camera tools' CAL chip
-    // waits in their hidden home until a camera card's Camera settings tab
-    // shows it.
+    // Inspect shows the Wind row. The camera tools' CAL chip waits in its hidden home.
     await page.evaluate(async () => {
-      const { dataManager, styleManager: manager } = window.__godsEyeView;
+      const {
+        viewer,
+        dataManager,
+        styleManager: manager,
+      } = window.__godsEyeView;
+      const radians = Math.PI / 180;
+      viewer.camera.setView({
+        destination: viewer.scene.ellipsoid.cartographicToCartesian({
+          longitude: -97.7 * radians,
+          latitude: 30.3 * radians,
+          height: 100_000,
+        }),
+        orientation: { heading: 0, pitch: -90 * radians, roll: 0 },
+      });
       await dataManager.setEnabled('wind', true);
       manager.setPanelCollapsed('global-context-panel', false, {
         persist: false,
@@ -69,46 +80,31 @@ try {
         },
       });
     });
-    await page.waitForSelector('#context-tab-lists', { visible: true });
-    await page.click('#context-tab-lists');
-    await page.waitForSelector(
-      '#context-lists .weather-coverage.gev-status-badge',
-      {
-        visible: true,
-      },
-    );
-    const inventory = await page.evaluate(() => {
+    const windStatus =
+      '.view-context__weather-layers [data-layer="wind"] .view-context__dot';
+    await page.waitForSelector(windStatus, { visible: true });
+    const inventory = await page.evaluate((selector) => {
       const quality = document.getElementById('cctv-quality-chip');
-      const coverage = [
-        ...document.querySelectorAll('#context-lists .weather-coverage'),
-      ];
+      const status = document.querySelector(selector);
       return {
-        shared: coverage.every((node) =>
-          node.classList.contains('gev-status-badge'),
-        ),
-        silent: [quality, ...coverage].every(
+        weather:
+          status?.getAttribute('role') === 'img' &&
+          Boolean(status.getAttribute('aria-label')),
+        silent: [quality, status].every(
           (node) =>
+            node &&
             !node.hasAttribute('aria-live') &&
-            !node.hasAttribute('role') &&
             !node.hasAttribute('tabindex'),
         ),
-        coverage:
-          coverage.length > 0 &&
-          coverage.every(
-            (node) =>
-              node.textContent &&
-              !node.hidden &&
-              node.classList.contains('gev-status-badge--plain'),
-          ),
       };
-    });
+    }, windStatus);
     check(
-      `${lang}: populated Weather badges share the view`,
-      inventory.shared && inventory.coverage,
+      `${lang}: Inspect exposes the Wind status`,
+      inventory.weather,
       inventory,
     );
     check(
-      `${lang}: read-only badge semantics remain intact`,
+      `${lang}: status indicators remain read-only`,
       inventory.silent,
       inventory,
     );
@@ -168,7 +164,7 @@ try {
           .waitForFunction(
             () =>
               document
-                .querySelector('#context-lists .weather-coverage')
+                .querySelector('.view-context__weather-layers li')
                 ?.getBoundingClientRect().width > 0,
             { timeout: 3000 },
           )
@@ -181,9 +177,12 @@ try {
         );
         const layout = await page.evaluate(() =>
           [
-            ...document.querySelectorAll('#context-lists .weather-coverage'),
+            ...document.querySelectorAll(
+              '.view-context__weather-layers :is(.view-context__weather-layer-name, .view-context__weather-layer-value)',
+            ),
           ].map((node) => {
             const rect = node.getBoundingClientRect();
+            const row = node.closest('li').getBoundingClientRect();
             const panel = node
               .closest('#global-context-panel')
               .getBoundingClientRect();
@@ -200,15 +199,17 @@ try {
               fits:
                 rect.width > 0 &&
                 rect.height > 0 &&
+                Boolean(node.textContent.trim()) &&
                 rect.left >= panel.left - 1 &&
                 rect.right <= panel.right + 1 &&
-                node.scrollWidth <= node.clientWidth + 1,
+                rect.left >= row.left - 1 &&
+                rect.right <= row.right + 1,
             };
           }),
         );
         check(
-          `${lang}/${theme}: Weather badges fit Context at ${width}px`,
-          layout.length >= 1 && layout.every((node) => node.fits),
+          `${lang}/${theme}: Weather row names and values fit Inspect at ${width}px`,
+          layout.length >= 2 && layout.every((node) => node.fits),
           layout,
         );
         if (width === 390)

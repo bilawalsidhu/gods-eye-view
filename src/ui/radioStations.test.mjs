@@ -117,6 +117,16 @@ test('Radio city, tag and Context text filters compose across zoom and directory
       (button) => button.textContent.trim() === name,
     );
   assert.deepEqual(keys(), ['news', 'music', 'distant', 'rural', 'unknown']);
+  const cards = useEntityCardStore(pinia);
+  const fold = card.querySelector('.layer-card__toggle');
+  fold.click();
+  await nextTick();
+  assert.deepEqual(keys(), []);
+  assert.equal(cards.inspectorLists.radio.count, 5);
+  assert.deepEqual(cards.inspectorLists.radio.items, []);
+  fold.click();
+  await nextTick();
+  assert.deepEqual(cards.inspectorLists.radio.items.map(({ id }) => id), keys());
   const strips = card.querySelectorAll('.city-filter__strip');
   assert.equal(strips.length, 1);
   const stripChips = () => Array.from(strips[0].querySelectorAll('button'));
@@ -167,6 +177,9 @@ test('Radio city, tag and Context text filters compose across zoom and directory
   );
   contextSearchText.value = 'morning';
   await settle();
+  assert.deepEqual(useEntityCardStore(pinia).inspectorLists.radio, {
+    state: 'ready', count: 1, items: [{ id: 'news' }],
+  });
   assert.deepEqual(keys(), ['news']);
   assert.deepEqual(
     stripChips().map((button) => button.textContent.trim()),

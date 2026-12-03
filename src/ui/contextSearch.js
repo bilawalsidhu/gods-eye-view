@@ -14,8 +14,7 @@ export const contextNeedle = computed(() =>
 );
 
 /** Whether any of the given strings holds the searched text (true when not searching). */
-export function matchesContextSearch(...parts) {
-  const needle = contextNeedle.value;
+export function matchesNeedle(needle, ...parts) {
   if (!needle) return true;
   return parts.some(
     (part) =>
@@ -25,9 +24,14 @@ export function matchesContextSearch(...parts) {
   );
 }
 
-/** Match the compact roster label, full launch and mission names, or operator. */
-export function matchesMissionSearch(entry) {
-  return matchesContextSearch(
+export function matchesContextSearch(...parts) {
+  return matchesNeedle(contextNeedle.value, ...parts);
+}
+
+/** Match roster names and operator. Only a string overrides the panel search, including in array callbacks. */
+export function matchesMissionSearch(entry, needle) {
+  return matchesNeedle(
+    typeof needle === 'string' ? needle : contextNeedle.value,
     entry.label,
     entry.name,
     entry.missionName,

@@ -647,14 +647,14 @@ test('the close-up map draws with the vector renderer, credits OpenStreetMap and
   assert.equal(canvas.dataset.state, 'ready');
   assert.deepEqual(canvas.getContext('2d').calls[0], [
     '=fillStyle',
-    CARD_MAP_COLOURS.land,
+    '#ffffff', // the light (toner) map is the default
   ]);
   assert.equal(canvas.getAttribute('aria-hidden'), 'true');
   assert.match(
     canvas.getAttribute('style'),
     /width: 768px; height: 768px; transform: translate\(-?\d+px, -?\d+px\)/,
   );
-  assert.equal(source.asked[0].zoom, 14, 'a place at its own zoom');
+  assert.equal(source.asked[0].zoom, 8, 'a place at city and region level');
   assert.equal($$('img').length, 0, 'no tile images');
   const markup = document.body.innerHTML;
   assert.doesNotMatch(markup, /arcgisonline|World_Imagery|Esri/i);
@@ -1190,7 +1190,7 @@ test('a map still is a spot and a zoom, drawn on a pin with the vector renderer 
   assert.equal(maps[0].dataset.state, 'ready');
   assert.deepEqual(maps[0].getContext('2d').calls[0], [
     '=fillStyle',
-    CARD_MAP_COLOURS.land,
+    '#ffffff', // the light (toner) map is the default
   ]);
   assert.equal(maps[0].width, 256);
   assert.equal(maps[0].height, 160);

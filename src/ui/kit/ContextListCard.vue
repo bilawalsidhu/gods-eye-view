@@ -121,6 +121,8 @@ const props = defineProps({
   forceOpen: Boolean,
   /** The key of the item whose detail shows, or null for the list. */
   selected: { type: [String, Number], default: null },
+  /** An item whose detail stays mounted, hidden, while the list shows (a camera's enlarged view outlives Inspect's overview). */
+  heldKey: { type: [String, Number], default: null },
   /** `ready`, or `loading`, `empty` or `failed` with nothing to list. */
   state: { type: String, default: 'ready' },
   /** Each row a button; false for rows that hold controls of their own,
@@ -290,6 +292,16 @@ const detailShown = computed(
   () =>
     Boolean(selectedItem.value) ||
     (props.allowUnlisted && props.selected !== null),
+);
+defineExpose({
+  visiblePageRows: computed(() =>
+    !detailShown.value && rowsOpen.value && presentationState.value === 'ready'
+      ? rows.value
+      : [],
+  ),
+});
+const detailMounted = computed(
+  () => detailShown.value || props.heldKey !== null,
 );
 // A pick or Back made with the card's own controls moves focus with it,
 // also when the click left focus on the page (Safari does not focus a
@@ -537,7 +549,8 @@ onBeforeUnmount(() => {
     </p>
     <!-- The detail in the list's place: Esc here is the card's (Back). -->
     <div
-      v-if="detailShown"
+      v-if="detailMounted"
+      v-show="detailShown"
       class="context-list-card__detail"
       data-owns-escape
       @keydown="onDetailKey"
@@ -552,7 +565,7 @@ onBeforeUnmount(() => {
       >
       <slot name="detail" :item="selectedItem" :close="back" />
     </div>
-    <template v-else>
+    <template v-if="!detailShown">
       <slot
         v-if="rowsOpen"
         name="filter"

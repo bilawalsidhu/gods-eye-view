@@ -133,7 +133,6 @@
   "Active": "生效时间",
   "Active Fires": "活跃火点",
   "Active cyclone advisories and warnings": "生效的气旋公告和警报",
-  "Active weather": "已启用的天气图层",
   "Add a Gemini API key in Provider Settings": "请在服务商设置中添加 Gemini API 密钥",
   "Add attachment": "添加附件",
   "Add provider keys with Power Up, or change the language": "在 Power Up 中添加服务提供商密钥，或切换语言",
@@ -175,7 +174,6 @@
   "Airport vehicle": "机场车辆",
   "Airport vehicles": "机场车辆",
   "Alert": "警报",
-  "Alerts": "警报",
   "All": "全部",
   "All airlines and types": "所有航空公司和机型",
   "All categories": "所有类别",
@@ -237,7 +235,6 @@
   "At least {count}": "至少 {count}",
   "At least {count} {kind}": "{kind}：至少 {count}",
   "At least {items}": "至少 {items}",
-  "At map center": "地图中心",
   "At most {count} files at once — remove one first.": "一次最多 {count} 个文件——请先移除一个。",
   "At most {limit} keys per save": "每次最多保存 {limit} 个密钥",
   "At the centre of the view": "视图中心",
@@ -526,7 +523,6 @@
   "Choose files": "选择文件",
   "Choose your mode": "选择模式",
   "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · 一个本地调谐器由 FM 与本地 ADS-B 图层共享。",
-  "Cities": "城市",
   "City": "城市",
   "City Overload": "城市过载",
   "City view": "城市视图",
@@ -743,7 +739,6 @@
   "DENSE": "密集",
   "DEST ---°": "目的地 ---°",
   "DEST {bearing}": "目的地 {bearing}",
-  "DESTINATION": "目的地",
   "DETECT": "探测",
   "DIR UNKNOWN": "风向未知",
   "DIRECTORY BAND": "目录频段",
@@ -1057,7 +1052,6 @@
   "FIELD REPORTS · {count}": "现场报道 · {count}",
   "FILL": "填充",
   "FILTER": "滤镜",
-  "FINAL POSITION": "最终位置",
   "FIRE": "火点",
   "FIRE · {frp} MW": "火点 · {frp} MW",
   "FIRE · {name}": "火场 · {name}",
@@ -1175,8 +1169,6 @@
   "Following": "跟随中",
   "Forecast": "预报",
   "Forecast · does not follow history": "预报 · 不随观测历史变化",
-  "Forecast · valid {valid}": "预报 · 有效时间 {valid}",
-  "Forecast · valid {valid} · issued {issued}": "预报 · 有效时间 {valid} · 发布时间 {issued}",
   "Forget the box and its images": "清除框选及其影像",
   "Forward": "向前",
   "Found {mhz} MHz · {snr} dB": "找到 {mhz} MHz · {snr} dB",
@@ -1417,7 +1409,6 @@
   "Imported {file}": "已导入 {file}",
   "Importing project": "正在导入项目",
   "In view": "视野内",
-  "In view · nearest 3": "视野内 · 最近 3 项",
   "In {area}": "位于 {area}",
   "In {place}": "{place}境内",
   "InciWeb ↗ · click card to open": "InciWeb ↗ · 点击卡片打开",
@@ -1570,7 +1561,6 @@
   "Last contact": "最后联系",
   "Last growth counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.": "最近一次扩展从 WFIGS 测绘时间算起，否则从记录的最后编辑时间算起。边界已简化至约 100 米。",
   "Last growth time": "最近一次扩展",
-  "Last known counts": "最近已知数量",
   "Last known {age}": "最近已知 {age}",
   "Last reading · {age}": "最后数据 · {age}",
   "Last report: arriving at stop {stop}": "最近上报：即将到达站点 {stop}",
@@ -1853,7 +1843,6 @@
   "N. America": "北美",
   "N/A": "无",
   "NADIR": "回到天底",
-  "NAME": "名称",
   "NASA FIRMS · LIVE": "NASA FIRMS · 实时",
   "NASA video, via YouTube": "NASA 视频，经由 YouTube",
   "NAV": "导航",
@@ -1986,7 +1975,6 @@
   },
   "No file chosen": "未选择文件",
   "No flights within {radius} of the current view": "当前视野 {radius} 范围内没有航班",
-  "No frame at this time": "此时间没有画面",
   "No frame within {gap} h of {time}": "{time} 前后 {gap} 小时内没有帧",
   "No frame within {gap} min of {time}": "{time} 前后 {gap} 分钟内没有帧",
   "No imagery": "无影像",
@@ -2103,7 +2091,6 @@
   "ORBITAL VIEW · NADIR": "轨道视图 · 天底",
   "ORBITAL VIEW · OFF-NADIR": "轨道视图 · 偏离天底",
   "OSM Places": "OSM 地点",
-  "OSM mapped · Public map data": "OSM 已标注 · 公开地图数据",
   "OSM routing": "OSM 路线规划",
   "OTHER": "其他",
   "OUTSIDE IMAGERY SWIPE": "不在影像对比范围内",
@@ -2373,6 +2360,62 @@
   "Position as of {time}": "位置（截至 {time}）",
   "Position surveyed (within about {m} m)": "实测位置（误差约 {m} m）",
   "Position time": "位置时间",
+  "Wind now": "当前风",
+  "In view · nearest first": "视图内 · 最近优先",
+  "Not installed": "未安装",
+  "Not renting": "暂停租车",
+  "Not returning": "暂停还车",
+  "Opacity, details": "不透明度、详情",
+  "Cities": "城市",
+  "{n} h": "{n} 小时",
+  "{n} d": "{n} 天",
+  "Controlling agency": "管制机构",
+  "Along coasts · zoom in to see them": "沿海地区 · 放大后可见",
+  "On ski slopes · zoom in to see them": "滑雪场 · 放大后可见",
+  "Buoys, beacons, lights and harbour marks": "浮标、航标、灯标和港口标志",
+  "Downhill and cross-country runs, lifts": "速降和越野雪道、缆车",
+  "Outside the filter": "筛选范围之外",
+  "Updated": "已更新",
+  "Cause": "起因",
+  "Behavior": "火情",
+  "Personnel": "人员",
+  "County": "县",
+  "Cost to date": "迄今费用",
+  "Incident type": "事件类型",
+  "Complex": "火灾群",
+  "Exit cockpit to fly to a street level city": "退出驾驶舱以飞往有街景的城市",
+  "report": "报告",
+  "Year": "年份",
+  "Fatalities": "死亡人数",
+  "Survivors": "幸存者",
+  "Needs an OpenAQ key": "需要 OpenAQ 密钥",
+  "Model estimate · Open-Meteo (CAMS)": "模型估算 · Open-Meteo (CAMS)",
+  "Model estimate": "模型估算",
+  "Air quality data by Open-Meteo.com": "空气质量数据由 Open-Meteo.com 提供",
+  "GNSS area": "GNSS 区域",
+  "Sampled GNSS area": "采样的 GNSS 区域",
+  "Band": "区间",
+  "Aircraft sampled": "采样飞机",
+  "Reporting low accuracy": "报告低精度",
+  "H3 cell": "H3 单元",
+  "Sample window": "采样时段",
+  "Nearest sample · {n} km away": "最近的采样 · {n} 公里外",
+  "Couldn't find that quake on its layer": "在其图层上找不到该地震",
+  "Couldn't find that storm on its layer": "在其图层上找不到该风暴",
+  "Couldn't find that fire on its layer": "在其图层上找不到该火灾",
+  "Layer counts": "图层计数",
+  "{count} cities with street-level imagery — click one to fly in": {
+    "other": "{count} 个城市有街景影像 — 点击即可飞入"
+  },
+  "{count} cities with mapped cameras — click one to fly in": {
+    "other": "{count} 个有已标注摄像头的城市 — 点击其中一个飞往该处"
+  },
+  "Direction": "朝向",
+  "Camera type": "摄像头类型",
+  "Manufacturer": "制造商",
+  "{n}° {dir}": "{n}° {dir}",
+  "Ref": "编号",
+  "OSM mapped · Public map data": "OSM 已标注 · 公开地图数据",
   "Position: centre of the protected area": "位置：保护区中心",
   "Post-tropical cyclone": "后热带气旋",
   "Potential tropical cyclone": "潜在热带气旋",
@@ -2747,7 +2790,6 @@
   "SSE": "南东南",
   "SSW": "南西南",
   "STAGE": "子级",
-  "STAGE / RE-ENTRY / RECOVERY": "子级 / 再入 / 回收",
   "STALE": "过期",
   "STALE FEED": "数据源过期",
   "STALE · Roads: {source} · Flow: cached TomTom tiles": "过期 · 道路：{source} · 路况：TomTom 缓存瓦片",
@@ -2764,7 +2806,6 @@
   "STATION UNAVAILABLE": "电台不可用",
   "STATION VIEW · {name}": "空间站视图 · {name}",
   "STATIONS": "空间站",
-  "STATUS": "状态",
   "STD": "标准",
   "STOP": "停止",
   "STORY": "故事",
@@ -3186,7 +3227,6 @@
   "TUNING": "调谐中",
   "TURNING OFF LIVE DATA": "正在关闭实时数据",
   "TXT, Markdown, CSV, JSON or GeoJSON · up to 10 KB in total. Attachments are sent to your AI provider with your message.": "TXT、Markdown、CSV、JSON 或 GeoJSON · 总计最多 10 KB。附件会随消息发送给你的 AI 服务商。",
-  "TYPE": "类型",
   "Tactical": "战术",
   "Tactical HUD": "战术 HUD",
   "Take the exit": "从出口驶出",
@@ -3621,7 +3661,6 @@
   "Weather": "天气",
   "Weather / Emergency": "天气 / 应急",
   "Weather HTTP {status}": "天气 HTTP {status}",
-  "Weather briefing": "天气简报",
   "Weather data by Open-Meteo.com": "天气数据由 Open-Meteo.com 提供",
   "Weather here": "此处天气",
   "Weather image HTTP {status}": "天气图像 HTTP {status}",
@@ -4194,12 +4233,6 @@
   "{count} cameras loaded · enable CCTV to activate": {
     "other": "已加载 {count} 个摄像头 · 启用 CCTV 以激活"
   },
-  "{count} cities with mapped cameras — click one to fly in": {
-    "other": "{count} 个有已标注摄像头的城市 — 点击其中一个飞往该处"
-  },
-  "{count} cities with street-level imagery — click one to fly in": {
-    "other": "{count} 个城市有街景影像 — 点击即可飞入"
-  },
   "{count} contacts in frame": {
     "other": "画面中 {count} 个目标"
   },
@@ -4272,9 +4305,6 @@
   "{count} placemarks": {
     "other": "{count} 个地标"
   },
-  "{count} quakes nearby, oldest first": {
-    "other": "附近地震 {count} 次，按时间先后"
-  },
   "{count} reports today": {
     "other": "今日 {count} 条报道"
   },
@@ -4329,7 +4359,6 @@
   "{degraded} of {count} aircraft reported low accuracy": {
     "other": "精度低：{count} 架飞机中有 {degraded} 架"
   },
-  "{detail} · Does not follow history": "{detail} · 不随观测历史变化",
   "{detail} · nearest": "{detail} · 最接近",
   "{detail} · synced": "{detail} · 已同步",
   "{direction} {angle}°": "{direction} {angle}°",
@@ -4524,9 +4553,6 @@
   "{n} ships": {
     "other": "{n} 艘船舶"
   },
-  "{n} stations": {
-    "other": "{n} 个站点"
-  },
   "{n} streets in view · click a line for its nearest photo": {
     "other": "视野内共 {n} 条街道 · 点击线段查看距其最近的照片"
   },
@@ -4616,7 +4642,6 @@
   "{target} vessels": "船舶 · {target}",
   "{tier} applies next session": "{tier} 将在下次会话生效",
   "{time} left": "剩余 {time}",
-  "{time} · {minutes} min ago": "{time} · {minutes} 分钟前",
   "{type}  SPD: {speed}  HDG: {heading}": "{type}  SPD: {speed}  HDG: {heading}",
   "{utc} UTC": "UTC {utc}",
   "{utc} UTC · local time loading…": "UTC {utc} · 正在加载当地时间…",

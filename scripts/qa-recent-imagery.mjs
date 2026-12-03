@@ -29,7 +29,7 @@ const SLOW_RENDER = process.env.QA_RECENT_IMAGERY_SLOW_RENDER === '1';
 const ZOOM_TIMEOUT_MS = SLOW_RENDER ? 4_000 : 2_000;
 const STEP_TIMEOUT = 20_000;
 const AUSTIN = { lon: -97.74, lat: 30.27, height: 12_000 };
-const PANEL = '#context-list-recent-imagery';
+const PANEL = '.view-context__imagery';
 
 async function networkAvailable() {
   try {
@@ -142,13 +142,14 @@ function installPageHelpers() {
       const line = document.getElementById('recent-imagery-split-line');
       return Boolean(line && !line.hidden);
     },
-    /** The Imagery list's tab label: its sub-tab, or the one Lists tab. */
-    imageryTab() {
-      const tab =
-        document.getElementById('context-list-tab-recent-imagery') ||
-        document.getElementById('context-tab-lists');
-      const text = tab?.textContent?.trim() || '';
-      return /^Imagery\b/.test(text) ? text : null;
+    imageryCount() {
+      return (
+        document
+          .querySelector(
+            '.view-context__imagery .ri-strip .context-list-card__head strong',
+          )
+          ?.textContent?.trim() || null
+      );
     },
     /** What scrolls the readout: its list body or the nearest scrolling ancestor. */
     scroller() {
@@ -211,9 +212,9 @@ const state = () =>
       borrowedEsri: snapshot.borrowedEsri,
       error: snapshot.error,
       diagnostics: qa.layer().diagnostics(),
-      cards: document.querySelectorAll('#context-list-recent-imagery .ri-card')
+      cards: document.querySelectorAll('.view-context__imagery .ri-card')
         .length,
-      listTab: window.__riQa.imageryTab(),
+      imageryCount: window.__riQa.imageryCount(),
       noticeText: text('ri-notice-text'),
       hintText: text('ri-hint'),
       rowA: text('ri-slot-a'),
@@ -332,7 +333,7 @@ const CONTROLS = {
   clear: `${PANEL} [data-action-id="clear"]`,
   notice: '#ri-notice',
   'zoom-in': '#ri-zoom-in',
-  strip: `${PANEL} .ri-strip`,
+  'strip-heading': `${PANEL} .ri-strip .context-list-card__head`,
   hint: '#ri-hint',
   'mode-image': `${PANEL} .ri-mode-btn[data-mode="image"]`,
   'mode-basemap': `${PANEL} .ri-mode-btn[data-mode="basemap"]`,
@@ -349,7 +350,7 @@ const CONTROLS = {
 };
 const measure = () =>
   page.evaluate((controls) => {
-    const panel = document.getElementById('context-list-recent-imagery');
+    const panel = document.querySelector('.view-context__imagery');
     const body = window.__riQa.scroller();
     const panelRect = panel?.getBoundingClientRect();
     const out = { bodyScroll: body?.scrollTop ?? null, rects: {} };
@@ -448,7 +449,7 @@ try {
       window.__godsEyeView.dataManager.isEnabled('recent-imagery'),
     ),
   );
-  // Its list is a tab in Context; the person opens Context to see it.
+  // Recent Imagery moves its readout into Inspect.
   await page.evaluate(() =>
     window.__godsEyeView.styleManager.setPanelCollapsed(
       'global-context-panel',
@@ -456,47 +457,19 @@ try {
       { persist: false, syncShare: false },
     ),
   );
-  check(
-    'Context offers the Imagery list once enabled',
-    await until(() => Boolean(window.__riQa.imageryTab())),
-  );
-  await click('#context-tab-lists');
-  // With other lists on, Imagery has a sub-tab of its own.
-  await page.evaluate(() =>
-    document.getElementById('context-list-tab-recent-imagery')?.click(),
-  );
-  check(
-    'its tab shows the Imagery list',
-    await until(() =>
-      document.getElementById('context-list-recent-imagery')?.checkVisibility(),
-    ),
-  );
-  const listPlacement = await page.evaluate(() => {
-    const list = document.getElementById('context-list-recent-imagery');
-    const body = document.getElementById('recent-imagery-panel-body');
-    return {
-      inContext: Boolean(list?.closest('#global-context-panel')),
-      bodyInList: body?.parentElement === list,
-      readoutInBody: body?.firstElementChild?.classList.contains(
-        'recent-imagery-readout',
-      ),
-      body: body?.offsetHeight,
-      tab: window.__riQa.imageryTab(),
-      selected:
-        document
-          .getElementById('context-tab-lists')
-          ?.getAttribute('aria-selected') === 'true',
-    };
+  await page.waitForSelector('.view-context__imagery .recent-imagery-readout', {
+    visible: true,
   });
+  await click('.view-context__imagery-more');
   check(
-    'the readout sits in the Context Imagery list, under its selected tab',
-    listPlacement.inContext &&
-      listPlacement.bodyInList &&
-      listPlacement.readoutInBody &&
-      listPlacement.body > 0 &&
-      listPlacement.selected &&
-      Boolean(listPlacement.tab),
-    JSON.stringify(listPlacement),
+    'the readout sits in Context Inspect',
+    await until(() =>
+      document
+        .querySelector(
+          '#context-tab-view .view-context__imagery .recent-imagery-readout',
+        )
+        ?.checkVisibility(),
+    ),
   );
   const listOf = (selector, key) =>
     page.evaluate(
@@ -539,7 +512,7 @@ try {
     (await page.evaluate(
       () =>
         document.querySelector(
-          '#context-list-recent-imagery [data-action-id="clear"]',
+          '.view-context__imagery [data-action-id="clear"]',
         )?.disabled,
     )) === true &&
       current.hintText === 'Select a box or use the view' &&
@@ -563,7 +536,7 @@ try {
     searched && Boolean(current.box),
     `${current.candidates.length} candidates, error=${current.error} boxError=${current.boxError}`,
   );
-  const pageSize = 5; // ContextListCard's default page size.
+  const pageSize = 6;
   const dayKeys = current.candidates.map(({ key }) => key);
   const expectPage = (start) =>
     until(
@@ -585,7 +558,7 @@ try {
       },
     );
   check(
-    'the first page contains the first five days or fewer',
+    'the first page contains the first six days or fewer',
     dayKeys.length > 0 && (await expectPage(0)),
   );
   if (dayKeys.length > pageSize) {
@@ -599,19 +572,15 @@ try {
       (await click(`${PANEL} [data-list-previous]`)) && (await expectPage(0)),
     );
   }
-  const countText = await page.evaluate(() => window.__riQa.imageryTab());
+  const countText = await page.evaluate(() => window.__riQa.imageryCount());
   check(
-    'the Imagery tab reads the day count',
-    countText === `Imagery · ${current.candidates.length}`,
+    'the Imagery list shows the day count',
+    countText === String(current.candidates.length),
     countText,
   );
   const startHere = await page.evaluate(() =>
-    [
-      ...document.querySelectorAll(
-        '#context-list-recent-imagery .ri-card-start',
-      ),
-    ]
-      .filter((node) => !node.hidden)
+    [...document.querySelectorAll('.view-context__imagery .ri-card-start')]
+      .filter((node) => node.checkVisibility({ visibilityProperty: true }))
       .map((node) => node.closest('.ri-card').dataset.key),
   );
   check(
@@ -741,12 +710,12 @@ try {
   // The readout paints on the frame after the layer changes: wait for it.
   const cardFlag = (key) =>
     document.querySelector(
-      `#context-list-recent-imagery .ri-card[data-key="${key}"] .ri-card-flag`,
+      `.view-context__imagery .ri-card[data-key="${key}"] .ri-card-flag`,
     )?.textContent;
   await until(
     (key) =>
       document.querySelector(
-        `#context-list-recent-imagery .ri-card[data-key="${key}"] .ri-card-flag`,
+        `.view-context__imagery .ri-card[data-key="${key}"] .ri-card-flag`,
       )?.textContent === 'PREVIEW',
     targetKey,
     2_000,
@@ -764,7 +733,7 @@ try {
         (key) =>
           document
             .querySelector(
-              `#context-list-recent-imagery .ri-card[data-key="${key}"] .ri-chip[data-slot="a"]`,
+              `.view-context__imagery .ri-card[data-key="${key}"] .ri-chip[data-slot="a"]`,
             )
             ?.getAttribute('aria-pressed'),
         targetKey,
@@ -863,7 +832,7 @@ try {
     (key) =>
       [
         ...document.querySelectorAll(
-          `#context-list-recent-imagery .ri-card[data-key="${key}"] .ri-chip`,
+          `.view-context__imagery .ri-card[data-key="${key}"] .ri-chip`,
         ),
       ].map((chip) => chip.textContent),
     targetKey,
@@ -1339,9 +1308,7 @@ try {
         })(),
       context: window.__riQa.headerOnScreen('global-context-panel'),
       list: Boolean(
-        document
-          .getElementById('context-list-recent-imagery')
-          ?.checkVisibility(),
+        document.querySelector('.view-context__imagery')?.checkVisibility(),
       ),
     }));
     check(
@@ -1428,9 +1395,11 @@ try {
     `${hostsDetail(current)} split=${current.splitVisible}`,
   );
   check(
-    'the Imagery list tab goes when the layer is off',
-    current.listTab === null,
-    String(current.listTab),
+    'the Recent Imagery section leaves Inspect when the layer is off',
+    await until(
+      () =>
+        !document.querySelector('.view-context__imagery')?.checkVisibility(),
+    ),
   );
   onPhotorealOnly('disabling hands Google 3D back', await backOnPhotoreal());
   await wait(1_500);

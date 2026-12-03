@@ -1033,3 +1033,16 @@ test('a moving Context keeps the lone panel aligned until its new height settles
   assert.equal(f.stack.dataset.soleTop, 'raised');
   assert.ok(Number(f.stack.dataset.safeTop) < alignedTop);
 });
+
+test('the Stories card is an obstacle for the right column', async () => {
+  const { readFileSync } = await import('node:fs');
+  const controller = readFileSync(
+    new URL('./panelLayoutController.js', import.meta.url),
+    'utf8',
+  );
+  const [, obstacles] =
+    /const RIGHT_STACK_OBSTACLE_SELECTOR = \[([\s\S]*?)\]\.join/.exec(
+      controller,
+    );
+  assert.ok(obstacles.includes("'#hPop'"));
+});

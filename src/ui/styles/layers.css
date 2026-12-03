@@ -861,6 +861,57 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   -webkit-backdrop-filter: none;
 }
 
+/* A mission's facts, one row each under its actions. */
+.mission-card__rows {
+  margin: 0.4rem 0 0;
+}
+
+.mission-card__row {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 0.6rem;
+  padding: 0.4rem 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 0.78rem;
+}
+
+.mission-card__row dt {
+  color: var(--text-muted, rgba(225, 236, 242, 0.55));
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.mission-card__row dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.mission-card__row dd small {
+  display: block;
+  opacity: 0.7;
+  font-size: 0.7rem;
+}
+
+.mission-card__none {
+  color: var(--text-muted, rgba(225, 236, 242, 0.55));
+}
+
+/* Replay | Fly to | Pin fill the card's width, as a flight's bar does. */
+#space-mission-panel .mission-card__actions .entity-card__action-row--joined {
+  display: flex;
+  width: 100%;
+}
+
+#space-mission-panel
+  .mission-card__actions
+  .entity-card__action-row--joined
+  > * {
+  flex: 1 1 0;
+  justify-content: center;
+}
+
 /* ── Smart Layers switch & AUTO chip ─────────── */
 #smart-layers-row {
   display: flex;

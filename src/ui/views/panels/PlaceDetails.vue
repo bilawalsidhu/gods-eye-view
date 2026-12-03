@@ -28,6 +28,7 @@ import { focusCardTitle } from '../../cardFocus.js';
 // airport's figures say it is off and offer to open it.
 const props = defineProps({
   card: { type: Object, required: true },
+  after: { type: Object, default: null },
   airportSpeeds: { type: Object, required: true },
 });
 
@@ -175,17 +176,19 @@ function openSuggestions() {
 </script>
 
 <template>
-  <div class="place-details">
+  <div class="place-details place-details--ordered" :class="{ 'place-details--airport': airport }">
     <PlaceLine :lat="card.lat" :lon="card.lon" :name="card.title" :from="card.place?.from || 'search'" :airport="airport" :headed="false" :time="time" />
-    <div class="entity-card__tiles place-details__tiles" :style="{ gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))` }">
+    <div class="entity-card__tiles place-details__tiles entity-card__tiles--strip" :style="{ gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))` }">
       <div v-for="tile in tiles" :key="tile.field" class="entity-card__tile" :data-field="tile.field" :title="tile.title || undefined">
         <span>{{ tile.label }}</span>
         <strong><abbr v-if="tile.marked" class="place-details__estimate" :title="tile.title">{{ tile.number }}</abbr><template v-else>{{ tile.number }}</template></strong>
       </div>
     </div>
     <a v-if="weather?.source === 'open-meteo' && Number.isFinite(weather.temperatureC)" class="entity-card__weather-credit" href="https://open-meteo.com/" target="_blank" rel="noopener">{{ t('Weather data by Open-Meteo.com') }}</a>
-    <UiButton v-if="flightsOff" class="place-details__flights-off" @click="openLayers(['flights'])">{{ flightsOffHint }}</UiButton>
-    <NearbyLists v-if="airport" :lists="flightsOff ? [] : trafficLists" :title="t('Flights at {code}', { code: airportCode })" @focus-lost="focusCardTitle()" />
-    <SuggestedLayers v-if="SUGGESTED_LAYERS_SHOWN" :layers="suggestions" :heading="t('Suggested here')" @open="openSuggestions" />
+    <Teleport :to="after" :disabled="!after">
+      <UiButton v-if="flightsOff" class="place-details__flights-off" @click="openLayers(['flights'])">{{ flightsOffHint }}</UiButton>
+      <NearbyLists v-if="airport" estimate-note :lists="flightsOff ? [] : trafficLists" :title="t('Flights at {code}', { code: airportCode })" @focus-lost="focusCardTitle()" />
+      <SuggestedLayers v-if="SUGGESTED_LAYERS_SHOWN" :layers="suggestions" :heading="t('Suggested here')" @open="openSuggestions" />
+    </Teleport>
   </div>
 </template>

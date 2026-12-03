@@ -4,11 +4,12 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
-import { formatDate, formatNumber, getLocale, msg, t, translateKnown } from '../../../i18n/index.js';
+import { formatDate, formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { contextAgeText, durationText } from '../../contextTime.js';
 import { approximatePosition } from '../../distanceText.js';
 import { factFigure, factLabel, factValue, isCoverageLineCard, sayWords, useEntityCardStore } from '../../stores/entityCard.js';
 import EntityPreview from './EntityPreview.vue';
+import ViewWeather from './ViewWeather.vue';
 import AltitudeGraph from './AltitudeGraph.vue';
 import RouteProfile from './RouteProfile.vue';
 import AirportLink from './AirportLink.vue';
@@ -18,12 +19,14 @@ import { useStreetLevelStore } from '../../stores/streetLevel.js';
 import { useCctvStore } from '../../stores/cctv.js';
 import { useDockedStore } from '../../stores/docked.js';
 import SpotConditions from './SpotConditions.vue';
+import HazardSummary from './HazardSummary.vue';
+import { hazardSummary } from '../../hazardSummary.js';
 import ReadingHero from './ReadingHero.vue';
 import { PANEL_LABEL_KEYS, shownLayerName } from '../../layerNames.js';
 import { countryName, nearestCity } from '../../../data/wikidataCities.js';
 import { reportingProviderCredit } from '../../../layers/wildlifeSightings/photoText.js';
-import { flagEmoji } from '../../../data/aircraftCountry.js';
-import { ownerMark, preloadOwnerFlags, shownOwnerMark } from '../../ownerFlag.js';
+import { cameraCardFields, satelliteCardFacts } from '../../entityCardFacts.js';
+import OwnerFlag, { useShownOwnerMark } from './OwnerFlag.vue';
 import { compassName } from '../../spotConditions.js';
 import ItemCharts from './ItemCharts.vue';
 import EntityMark from './EntityMark.vue';
@@ -36,6 +39,7 @@ import { useLayerFinderStore } from '../../stores/layerFinder.js';
 import SuggestedLayers from './SuggestedLayers.vue';
 import { PLACE_LAYER, groundSpeedTrend, placePin, spotCoordinates } from '../../placeCard.js';
 import { pinMap } from '../../mapTiles.js';
+import StreetLevelCardControls from './StreetLevelCardControls.vue';
 import PlaceDetails from './PlaceDetails.vue';
 import CardBack from './CardBack.vue';
 import { applyCardView, readCardView } from '../../cardView.js';
@@ -61,6 +65,7 @@ const props = defineProps({
   embeddedClose: { type: Function, default: null },
 });
 const store = useEntityCardStore();
+
 function closeCard() {
   if (props.embeddedClose) props.embeddedClose();
   else store.clear({ dismiss: true });
@@ -68,6 +73,7 @@ function closeCard() {
 
 const { card, lost, locationWithheld, tick, fromPin, away, finding, located, lastSeen, restoreView } = storeToRefs(store);
 // A place or an airport: its own card parts.
+const hazard = computed(() => hazardSummary(store, card.value));
 const isPlace = computed(() => card.value?.layerId === PLACE_LAYER);
 const airportSpeeds = groundSpeedTrend();
 watch(() => card.value?.key, () => airportSpeeds.clear(), { flush: 'sync' });
@@ -89,8 +95,10 @@ watch(
 );
 function readPinnedLayer() {
   const current = card.value;
-  if (!fromPin.value || !current || isPlace.value) return null;
-  const id = current.layerId;
+  if (!fromPin.value || !current) return null;
+  // A pinned place names a layer only when it was saved from one (a launch site).
+  const id = isPlace.value ? current.place?.layer : current.layerId;
+  if (!id) return null;
   const off = store.layerOff(id);
   const module = store.layerModule(id);
   if (module && !off) return null;
@@ -106,7 +114,7 @@ function readPinnedLayer() {
   };
 }
 const pinnedLayer = computed(readPinnedLayer);
-// Context never switches a layer on: a pinned item's layer that is off is
+// A pinned item never switches its layer on: a pinned item's layer that is off is
 // suggested, and Open shows it picked out in Data Layers.
 const finder = useLayerFinderStore();
 const chrome = usePanelChromeStore();
@@ -120,6 +128,12 @@ function openPinnedLayer() {
 // A matching frame can supply a label for the camera card.
 const cctv = useCctvStore();
 const { frame: cctvFrame } = storeToRefs(cctv);
+// The codes have their own line. Back, pins and Ask use the title with codes in brackets.
+const airportCodes = computed(() => card.value?.place?.airport
+  ? card.value.facts?.find((fact) => fact.field === 'codes')?.value || ''
+  : '');
+const placeAfterEl = ref(null);
+const headTitle = computed(() => card.value?.place?.airport?.name || shownTitle.value || '');
 const shownTitle = computed(() => {
   const current = card.value;
   if (current?.titleWords) return sayWords(current.titleWords, current.title);
@@ -155,7 +169,7 @@ onBeforeUnmount(() => clearTimeout(flyNoteTimer));
 // is, "ADS-B · 4 s ago". A moving item that dropped out of its feed says so.
 const source = computed(() => {
   void tick.value;
-  return store.sourceOf(card.value);
+  return translateKnown(store.sourceOf(card.value));
 });
 // More details names a camera's provider plainly as its source, not the
 // layer's own source wording.
@@ -171,6 +185,10 @@ const sourceLine = computed(() => {
     const text = [streetPhoto.value.provider, streetPhoto.value.sourceDate].filter(Boolean).join(' · ');
     return text ? { tone: 'aged', text } : null;
   }
+  // Airspace: whose data it is, and that it is not for planning, as its
+  // map label warns.
+  if (current.layerId === 'drone-airspace')
+    return { tone: 'aged', text: [shownSource.value, t('Informational only · not for flight planning')].filter(Boolean).join(' · ') };
   // A decoded still can be a cached frame or a fallback without a capture time.
   if (camera.value) {
     const owner = camera.value.credit !== shownSource.value ? camera.value.credit : '';
@@ -228,36 +246,7 @@ const orbitTiles = computed(() => {
 });
 // The records keep only a positive sensor width (widestSwathKm).
 const swathKm = computed(() => satellite.value?.sensor?.swathKm ?? null);
-const OBJECT_TYPES = { PAY: () => t('Payload'), 'R/B': () => t('Rocket body'), DEB: () => t('Debris') };
-const OPS_STATUS = {
-  '+': () => t('Operational'),
-  P: () => t('Partly operational'),
-  B: () => t('Backup'),
-  S: () => t('Spare'),
-  X: () => t('Extended mission'),
-  '-': () => t('Not operational'),
-  D: () => t('Decayed'),
-};
-const launchFacts = computed(() => {
-  const found = satellite.value;
-  if (!found) return [];
-  const launched = Date.parse(found.launchDate || '');
-  return [
-    { label: t('Orbit'), value: found.orbitClass || '' },
-    { label: t('Launched'), value: Number.isFinite(launched) ? formatDate(launched, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '' },
-    {
-      label: t('Owner'),
-      // A pasted flag still finds its owner. Draw the flag separately from the text.
-      value: found.owner ? `${flagEmoji(found.ownerCountryCode)} ${found.owner}`.trim() : '',
-      ownerLabel: found.owner?.trim(),
-    },
-    { label: t('Type'), value: OBJECT_TYPES[found.objectType]?.() || found.objectType || '' },
-    { label: t('Operator'), value: found.operator || '' },
-    { label: t('Status'), value: OPS_STATUS[found.opsStatus]?.() || '' },
-    { label: t('Sensor'), value: found.sensor?.label || '' },
-    { label: t('COSPAR ID'), value: found.cosparId || '' },
-  ].filter((fact) => fact.value);
-});
+const launchFacts = computed(() => satelliteCardFacts(satellite.value));
 
 // A street-level photo: its source and capture date on the
 // source line; source, date, heading and whether it is flat or 360° under
@@ -277,6 +266,7 @@ const streetPhoto = computed(() => {
   const added = record.capturedAtSource === 'added';
   const dateLabel = added ? t('Added') : t('Captured');
   return {
+    providerId: record.providerId || '',
     provider: record.provider ? translateKnown(record.provider) : '',
     captured,
     dateLabel,
@@ -312,32 +302,7 @@ const pinned = usePinnedStore();
 // missing one's place goes to facing, refresh, then provider. A row of fewer
 // than two figures is left out, its figure going under More details. The
 // provider is More details' Data source, which a provider in the row hides.
-function cameraFeedLabel(type) {
-  if (type === 'image') return t('Image');
-  return /^(hls|mjpeg|mp4|webm)$/.test(type) ? type.toUpperCase() : type;
-}
-
-const cameraFields = computed(() => {
-  const found = camera.value;
-  if (!found) return { tiles: [], facts: [] };
-  const field = (key, label, value) => (value ? { field: key, label, value } : null);
-  const city = field('city', t('City'), found.city);
-  const fov = field('fov', t('Field of view'), Number.isFinite(found.fovDeg) ? t('{n}°', { n: formatNumber(Math.round(found.fovDeg)) }) : '');
-  const range = field('range', t('Range'), Number.isFinite(found.rangeM) ? t('{n} m', { n: formatNumber(Math.round(found.rangeM)) }) : '');
-  const direction = Number.isFinite(found.headingDeg) ? t(compassName(found.headingDeg)) : '';
-  const facing = field('facing', t('Facing'), direction && found.headingEstimated ? t('~{n}', { n: direction }) : direction);
-  const refresh = field('refresh', t('Refresh'), Number.isFinite(found.refreshMs) ? t('{n} s', { n: formatNumber(Math.round(found.refreshMs / 1000)) }) : '');
-  const provider = field('provider', t('Provider'), found.provider);
-  const standIns = [facing, refresh, provider].filter(Boolean);
-  let row = [city, fov, range].map((slot) => slot || standIns.shift() || null).filter(Boolean);
-  if (row.length < 2) row = [];
-  const shown = new Set(row);
-  return {
-    tiles: row.map(({ field: key, label, value }) => ({ field: key, label, number: value, unit: '' })),
-    facts: [field('feed', t('Feed'), cameraFeedLabel(found.feedType)), city, fov, range, facing, refresh].filter((fact) => fact && !shown.has(fact)),
-    providerInRow: shown.has(provider),
-  };
-});
+const cameraFields = computed(() => cameraCardFields(camera.value));
 const cameraTiles = computed(() => cameraFields.value.tiles);
 // A search keeps the description when it holds the text.
 const descriptionShown = computed(() =>
@@ -486,21 +451,10 @@ async function cameraVideoCanvas(key, cameraId, signal) {
   return drawn() && stillShowing(key, cameraId) ? find('.cctv-preview__video canvas') : null;
 }
 
-const countryMark = computed(() => ownerMark(
-  { countryCode: card.value?.countryCode || satellite.value?.ownerCountryCode },
-  { locale: getLocale() },
-));
-const flagSheetReady = ref(null);
-watch(
-  () => countryMark.value?.kind === 'flag' ? `${card.value.key}:${countryMark.value.code}` : null,
-  async (key) => {
-    if (key && !flagSheetReady.value) flagSheetReady.value = await preloadOwnerFlags();
-  },
-  { immediate: true },
+const flag = useShownOwnerMark(
+  () => ({ countryCode: card.value?.countryCode || satellite.value?.ownerCountryCode }),
+  () => card.value?.key,
 );
-const flag = computed(() => shownOwnerMark(countryMark.value, {
-  ready: flagSheetReady.value === true, failed: flagSheetReady.value === false,
-}));
 
 // The key numbers: the live figures the item's kind leads with (how high,
 // how fast and which way for an aircraft; a quake's
@@ -528,6 +482,13 @@ const subtitle = computed(() => {
     const at = Number.isFinite(current.lat) && Number.isFinite(current.lon) ? `${formatNumber(current.lat, { maximumFractionDigits: 4 })}, ${formatNumber(current.lon, { maximumFractionDigits: 4 })}` : '';
     return [camera.value.city, at].filter(Boolean).join(' · ');
   }
+  // Airspace: what it is and who controls it, as its map label reads.
+  if (current.layerId === 'drone-airspace') {
+    const facts = current.facts ?? [];
+    const found = (field) => facts.find((fact) => fact.field === field);
+    const value = (field) => (found(field) ? factValue(found(field)) : '');
+    return [value('type'), value('agency')].filter(Boolean).join(' · ');
+  }
   const cls = current.aircraftClass;
   const clsName =
     cls === 'unknown'
@@ -545,6 +506,8 @@ const subtitle = computed(() => {
 const HALF_WIDTH_CHARS = 18;
 const wideFact = (fact) => String(factValue(fact) ?? '').length > HALF_WIDTH_CHARS;
 
+// Layers whose facts show as open rows under the actions, not folded.
+const ROW_FACT_LAYERS = new Set(['fire-perimeters']);
 const gridFacts = computed(() => {
   // A street-level photo's record fields are its own facts (streetFacts).
   if (card.value?.layerId === STREET_LEVEL_LAYER) return [];
@@ -555,14 +518,16 @@ const gridFacts = computed(() => {
     (fact) =>
       !shown.has(fact.field) &&
       !(card.value?.operator && fact.field === 'operator') &&
-      !(card.value?.aircraftClass && fact.field === 'aircraftClass'),
+      !(card.value?.aircraftClass && fact.field === 'aircraftClass') &&
+      // Airspace reads its type and agency under its title.
+      !(card.value?.layerId === 'drone-airspace' && (fact.field === 'type' || fact.field === 'agency')),
   );
 });
 // Things that stay put also get the weather there and its local time.
 // A place shows its weather and local time on top already.
 const showLocal = computed(() => !locationWithheld.value && !isPlace.value && !card.value?.moving && Number.isFinite(card.value?.lat) && Number.isFinite(card.value?.lon));
 const hasMore = computed(
-  () => gridFacts.value.length || extraFacts.value.length || showLocal.value || (!card.value?.obscured && position.value) || card.value?.links?.length,
+  () => (!ROW_FACT_LAYERS.has(card.value?.layerId) && gridFacts.value.length) || extraFacts.value.length || showLocal.value || (!card.value?.obscured && position.value) || card.value?.links?.length,
 );
 
 // How far along its route the flight is, when both airports are known: the
@@ -612,6 +577,12 @@ watch(
 );
 // Without a route to draw along, an aircraft keeps its altitude trace.
 const altitudeTrace = computed(() => card.value?.kind === 'aircraft' && Number.isFinite(card.value?.altitudeM) && !routeProgress.value);
+// The strip leaves out what the graphs below always show with their trend:
+// a satellite's altitude and speed. An aircraft keeps its altitude here, as
+// its graph waits until the aircraft moves.
+const SATELLITE_GRAPH_FIELDS = new Set(['altitudeM', 'speedMps']);
+const stripTiles = computed(() => card.value?.kind === 'satellite'
+  ? tiles.value.filter((tile) => !SATELLITE_GRAPH_FIELDS.has(tile.field)) : tiles.value);
 
 const kindLabel = computed(() => (card.value ? t(card.value.kind) : ''));
 // The mark before the kind line: the sprite the map draws the item with.
@@ -633,6 +604,9 @@ const kindLine = computed(() => {
 // Follow or Fly to, Pin, Dock for supported cameras and street photos, and
 // Ask with this item attached.
 const leadAction = computed(() => (store.canCockpit() ? 'cockpit' : store.canFollow() ? 'follow' : 'fly'));
+// Every card reads the same way: its figures first in one strip, then its
+// ride (cockpit, bridge, orbit) if it has one, then Follow or Fly to, Pin,
+// Dock and Ask joined in one bar.
 // The lead names the view it enters: an aircraft's cockpit, a satellite's
 // orbital view, a vessel's bridge, a subject provider's own face, or a
 // train's or a bus's cab (rideFace.js).
@@ -666,17 +640,10 @@ watch(
             <div class="entity-card__name">
               <CardBack :card="card" />
               <span class="entity-card__kind"><EntityMark :layer="card.layerId" :kind="cardMark" :icon="card.icon" :size="14" /> {{ kindLine }}</span>
-              <h3 class="entity-card__title">{{ shownTitle }}</h3>
+              <h3 class="entity-card__title">{{ headTitle }}</h3>
+              <span v-if="airportCodes" class="entity-card__codes">{{ airportCodes }}</span>
               <span v-if="subtitle || card.countryCode" class="entity-card__subtitle" :title="subtitle || undefined">
-                <span
-                  v-if="card.countryCode && flag"
-                  class="entity-card__flag"
-                  :class="{ 'entity-card__flag--picture': flag.kind === 'flag' }"
-                  :style="flag.style"
-                  role="img"
-                  :aria-label="flag.title || flag.label"
-                  :title="flag.title || flag.label"
-                >{{ flag.kind === 'badge' ? flag.label : '' }}</span>{{ subtitle }}
+                <OwnerFlag v-if="card.countryCode" :mark="flag" class="entity-card__flag" picture-class="entity-card__flag--picture" />{{ subtitle }}
               </span>
               <span v-if="sourceLine" class="entity-card__source-line" :class="`entity-card__source-line--${sourceLine.tone}`">{{ sourceLine.text }}</span>
               <span v-if="card.obscured && position" class="entity-card__source-line entity-card__where">{{ position }}</span>
@@ -690,11 +657,19 @@ watch(
             <span>{{ card.warnings.map((warning, index) => sayWords(card.warningWords?.[index], warning)).join(' · ') }}</span>
           </div>
 
+          <PlaceDetails v-if="isPlace && !contextNeedle" :key="`place:${card.key}`" :card="card" :airport-speeds="airportSpeeds" :after="placeAfterEl" />
+          <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="head" />
+          <div v-if="stripTiles.length && !contextNeedle && !['earthquakes', 'local-firms'].includes(card.layerId)" class="entity-card__tiles entity-card__tiles--strip" :style="{ gridTemplateColumns: `repeat(${stripTiles.length}, minmax(0, 1fr))` }">
+            <div v-for="tile in stripTiles" :key="tile.field" class="entity-card__tile" :title="[tile.number, tile.unit].filter(Boolean).join(' ')">
+              <span>{{ tile.label }}</span>
+              <strong>{{ tile.number }}<small v-if="tile.unit">{{ tile.unit }}</small></strong>
+            </div>
+          </div>
           <div class="entity-card__actions">
             <UiButton v-if="leadAction === 'cockpit'" class="entity-card__action entity-card__action--primary entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">
-              <UiIcon :name="rideFace.icon" :size="null" />{{ rideFace.label }}
+              <UiIcon class="entity-card__ride-badge" :name="rideFace.icon" :size="null" />{{ rideFace.label }}<UiIcon class="entity-card__ride-arrow" name="arrow_forward" :size="null" />
             </UiButton>
-            <div class="entity-card__action-row">
+            <div class="entity-card__action-row entity-card__action-row--joined">
               <UiButton v-if="store.canFollow()" class="entity-card__action" :class="{ 'entity-card__action--primary': leadAction === 'follow' && !store.isFollowing() }" :pressed="Boolean(store.isFollowing())" pressed-class="entity-card__action--on" @click="store.toggleFollow()">
                 <UiIcon name="navigation" :size="null" />{{ store.isFollowing() ? t('Following') : t('Follow') }}
               </UiButton>
@@ -714,94 +689,21 @@ watch(
             </div>
           </div>
           <p class="entity-card__fly-note" role="status">{{ flyNote ? t(flyNote) : '' }}</p>
-
-          <template v-if="pinnedLayer">
-            <p class="view-context__hint" data-pinned-layer-hint>{{ pinnedLayer.available
-              ? t('Turn on {layer} for more context.', { layer: pinnedLayer.name })
-              : t('{layer} is unavailable. Showing the saved item.', { layer: pinnedLayer.name }) }}</p>
-            <SuggestedLayers v-if="SUGGESTED_LAYERS_SHOWN && pinnedLayer.available && finder.controlsMounted" :layers="[pinnedLayer]" @open="openPinnedLayer" />
-            <!-- With suggestions off, the hint still leads to its layer in Data Layers. -->
-            <UiButton v-else-if="pinnedLayer.available && finder.controlsMounted" class="view-context__pointer" data-pinned-layer-open @click="openPinnedLayer">
-              <UiIcon name="layers" :size="null" />
-              <span class="view-context__pointer-text">{{ t('Open Data Layers') }}</span>
-            </UiButton>
-          </template>
-
-          <PlaceDetails v-if="isPlace && !contextNeedle" :key="`place:${card.key}`" :card="card" :airport-speeds="airportSpeeds" />
-
-          <ReadingHero v-if="card.reading && !contextNeedle" :reading="card.reading" />
-
-          <p v-if="descriptionShown" class="entity-card__description">{{ card.description }}</p>
-
-          <div v-if="tiles.length && !contextNeedle" class="entity-card__tiles" :style="{ gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))` }">
-            <div v-for="tile in tiles" :key="tile.field" class="entity-card__tile" :title="[tile.number, tile.unit].filter(Boolean).join(' ')">
-              <span>{{ tile.label }}</span>
-              <strong>{{ tile.number }}<small v-if="tile.unit">{{ tile.unit }}</small></strong>
-            </div>
+          <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
+          <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="rows" />
+          <!-- A wildfire incident's record reads as rows under the actions. -->
+          <dl v-if="ROW_FACT_LAYERS.has(card.layerId) && !contextNeedle && gridFacts.length" class="mission-card__rows quake-summary__rows" data-fact-rows>
+            <div v-for="fact in gridFacts" :key="fact.field" class="mission-card__row"><dt>{{ factLabel(fact) }}</dt><dd>{{ factValue(fact) }}</dd></div>
+          </dl>
+          <!-- A camera opened in the view shares Inspect's weather. -->
+          <div v-if="embedded && store.inlineWeather" class="entity-card__weather" data-card-weather>
+            <ViewWeather v-bind="store.inlineWeather" />
           </div>
-
-          <p v-if="acartiaCredit" class="entity-card__source">
-            {{ acartiaCredit }} · {{ t('CC BY 4.0') }}
-          </p>
-          <div v-if="acartiaCredit || card.observationHref || card.wildlifeViewingGuidance" class="entity-card__attribution-links">
-            <a v-if="acartiaCredit" href="https://acartia.io/" target="_blank" rel="noopener noreferrer">{{ t('Acartia') }} ↗</a>
-            <a v-if="card.observationHref" :href="card.observationHref" target="_blank" rel="noopener noreferrer">{{ t('iNaturalist') }} ↗</a>
-            <a v-if="card.wildlifeViewingGuidance" href="https://www.bewhalewise.org" target="_blank" rel="noopener noreferrer">{{ t('Be Whale Wise') }} ↗</a>
-          </div>
-
-          <RouteProfile
-            v-if="routeProgress && !contextNeedle"
-            :from="card.route.from"
-            :to="card.route.to"
-            :from-place="routePlaces.from"
-            :to-place="routePlaces.to"
-            :share="routeProgress.share"
-            :altitude-m="lost ? null : card.altitudeM"
-            :eta="routeProgress.eta"
-          />
-          <template v-else-if="card.route && !contextNeedle">
-            <div class="entity-card__route" :class="{ 'entity-card__route--unverified': !card.route.verified }">
-              <AirportLink :code="card.route.from" class="entity-card__route-end"><strong>{{ card.route.from }}</strong></AirportLink>
-              <span class="entity-card__route-line" aria-hidden="true"><UiIcon name="flight" :size="null" /></span>
-              <AirportLink :code="card.route.to" class="entity-card__route-end"><strong>{{ card.route.to }}</strong></AirportLink>
-            </div>
-            <p
-              v-if="!card.route.verified"
-              class="entity-card__route-note"
-              :title="t('The scheduled route for this flight number does not match where the plane is; it may be another leg of the same flight.')"
-            >
-              <UiIcon name="warning" :size="null" />{{ t('Scheduled · unverified: does not match where the plane is') }}
-            </p>
-          </template>
-          <AltitudeGraph v-if="altitudeTrace" v-show="!contextNeedle" :key="`altitude:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.altitudeM" :tick="tick" compact />
-          <template v-if="card.kind === 'satellite'">
-            <AltitudeGraph v-show="!contextNeedle" :key="`orbit-altitude:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.altitudeM" :tick="tick" unit="km" />
-            <AltitudeGraph v-show="!contextNeedle" :key="`orbit-speed:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.speedMps" :tick="tick" unit="km/s" :label="t('Speed')" />
-          </template>
-
-          <ItemCharts :active="!contextNeedle" :key="`charts:${card.key}`" :card="card" :tick="tick" />
-
-          <!-- Satellite cards use the imaging swath when known, or the Nearby radius. -->
-          <SpotConditions
-            v-if="!locationWithheld && Number.isFinite(card.lat) && Number.isFinite(card.lon) && !(isPlace && fromPin)"
-            :key="card.key"
-            :lat="card.lat"
-            :lon="card.lon"
-            :exclude-key="card.key"
-            :own-layer="card.layerId"
-            :embedded="embedded"
-            :approximate="approximatePosition(card)"
-            :swath-km="swathKm"
-            :settle-km="card.moving ? 25 : 1"
-          />
-
-          <!-- Facts only, folded; a search opens it to show what matches.
-               Keyed by the item, so every new pick starts folded. -->
-          <UiEmpty v-if="contextNeedle && !gridFacts.length && !extraFacts.length && !descriptionShown" class="entity-card__no-match" :title="t('Nothing in this item’s details matches “{text}”.', { text: contextSearchText.trim() })" />
+          <!-- The rest of the record, folded, right under the actions. -->
           <details v-if="contextNeedle ? gridFacts.length || extraFacts.length : hasMore" :key="`more:${detailsKey}`" class="entity-card__section entity-card__more" :open="!!contextNeedle">
             <summary class="entity-card__more-title">{{ contextNeedle ? t('Matching details') : t('More details') }}</summary>
             <dl class="entity-card__facts">
-              <div v-for="fact in gridFacts" :key="fact.field" class="entity-card__fact" :class="{ 'entity-card__fact--wide': wideFact(fact) }">
+              <div v-for="fact in (ROW_FACT_LAYERS.has(card.layerId) && !contextNeedle ? [] : gridFacts)" :key="fact.field" class="entity-card__fact" :class="{ 'entity-card__fact--wide': wideFact(fact) }">
                 <dt>{{ factLabel(fact) }}</dt>
                 <dd :title="factValue(fact)">{{ factValue(fact) }}</dd>
               </div>
@@ -832,6 +734,83 @@ watch(
               <a v-for="link in card.links" :key="link.kind" :href="link.href" target="_blank" rel="noopener noreferrer">{{ t(link.label) }} ↗</a>
             </div>
           </details>
+          <StreetLevelCardControls :photo-id="card.identity?.id || ''" v-if="card.layerId === 'street-level' && !contextNeedle" :provider-id="streetPhoto?.providerId || ''" />
+
+          <template v-if="pinnedLayer">
+            <p class="view-context__hint" data-pinned-layer-hint>{{ pinnedLayer.available
+              ? t('Turn on {layer} for more context.', { layer: pinnedLayer.name })
+              : t('{layer} is unavailable. Showing the saved item.', { layer: pinnedLayer.name }) }}</p>
+            <SuggestedLayers v-if="SUGGESTED_LAYERS_SHOWN && pinnedLayer.available && finder.controlsMounted" :layers="[pinnedLayer]" @open="openPinnedLayer" />
+            <!-- With suggestions off, the hint still leads to its layer in Data Layers. -->
+            <UiButton v-else-if="pinnedLayer.available && finder.controlsMounted" class="view-context__pointer" data-pinned-layer-open @click="openPinnedLayer">
+              <UiIcon name="layers" :size="null" />
+              <span class="view-context__pointer-text">{{ t('Open Data Layers') }}</span>
+            </UiButton>
+          </template>
+
+
+          <ReadingHero v-if="card.reading && !contextNeedle" :reading="card.reading" />
+
+          <p v-if="descriptionShown" class="entity-card__description">{{ card.description }}</p>
+
+          <p v-if="acartiaCredit" class="entity-card__source">
+            {{ acartiaCredit }} · {{ t('CC BY 4.0') }}
+          </p>
+          <div v-if="acartiaCredit || card.observationHref || card.wildlifeViewingGuidance" class="entity-card__attribution-links">
+            <a v-if="acartiaCredit" href="https://acartia.io/" target="_blank" rel="noopener noreferrer">{{ t('Acartia') }} ↗</a>
+            <a v-if="card.observationHref" :href="card.observationHref" target="_blank" rel="noopener noreferrer">{{ t('iNaturalist') }} ↗</a>
+            <a v-if="card.wildlifeViewingGuidance" href="https://www.bewhalewise.org" target="_blank" rel="noopener noreferrer">{{ t('Be Whale Wise') }} ↗</a>
+          </div>
+
+          <RouteProfile
+            v-if="routeProgress && !contextNeedle"
+            :from="card.route.from"
+            :to="card.route.to"
+            :from-place="routePlaces.from"
+            :to-place="routePlaces.to"
+            :share="routeProgress.share"
+            :altitude-m="lost ? null : card.altitudeM"
+            :eta="routeProgress.eta"
+          />
+          <template v-else-if="card.route && !contextNeedle">
+            <div class="entity-card__route" :class="{ 'entity-card__route--unverified': !card.route.verified }">
+              <AirportLink :code="card.route.from" flag class="entity-card__route-end"><strong>{{ card.route.from }}</strong></AirportLink>
+              <span class="entity-card__route-line" aria-hidden="true"><UiIcon name="flight" :size="null" /></span>
+              <AirportLink :code="card.route.to" flag class="entity-card__route-end"><strong>{{ card.route.to }}</strong></AirportLink>
+            </div>
+            <p
+              v-if="!card.route.verified"
+              class="entity-card__route-note"
+              :title="t('The scheduled route for this flight number does not match where the plane is; it may be another leg of the same flight.')"
+            >
+              <UiIcon name="warning" :size="null" />{{ t('Scheduled · unverified: does not match where the plane is') }}
+            </p>
+          </template>
+          <AltitudeGraph v-if="altitudeTrace" v-show="!contextNeedle" :key="`altitude:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.altitudeM" :tick="tick" compact />
+          <template v-if="card.kind === 'satellite'">
+            <AltitudeGraph v-show="!contextNeedle" :key="`orbit-altitude:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.altitudeM" :tick="tick" unit="km" />
+            <AltitudeGraph v-show="!contextNeedle" :key="`orbit-speed:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.speedMps" :tick="tick" unit="km/s" :label="t('Speed')" />
+          </template>
+
+          <ItemCharts :active="!contextNeedle" :key="`charts:${card.key}`" :card="card" :tick="tick" />
+
+          <!-- Satellite cards use the imaging swath when known, or the Nearby radius. -->
+          <SpotConditions
+            v-if="!locationWithheld && Number.isFinite(card.lat) && Number.isFinite(card.lon) && !(isPlace && fromPin && !card.place?.layer)"
+            :key="card.key"
+            :lat="card.lat"
+            :lon="card.lon"
+            :exclude-key="card.key"
+            :own-layer="card.place?.layer || card.layerId"
+            :embedded="embedded"
+            :approximate="approximatePosition(card)"
+            :swath-km="swathKm"
+            :settle-km="card.moving ? 25 : 1"
+          />
+
+          <!-- Facts only, folded; a search opens it to show what matches.
+               Keyed by the item, so every new pick starts folded. -->
+          <UiEmpty v-if="contextNeedle && !gridFacts.length && !extraFacts.length && !descriptionShown" class="entity-card__no-match" :title="t('Nothing in this item’s details matches “{text}”.', { text: contextSearchText.trim() })" />
         </template>
       </EntityPreview>
     </section>

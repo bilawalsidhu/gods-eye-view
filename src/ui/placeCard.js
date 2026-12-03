@@ -403,9 +403,15 @@ export function placePin(identity, title) {
 export function missionSitePin(mission) {
   if (!Number.isFinite(mission?.lat) || !Number.isFinite(mission?.lon))
     return null;
-  const { lat, lon, site, title } = mission;
-  const name = site || title;
-  return placePin(placeIdentity({ name, lat, lon, from: 'spot' }), name);
+  const { lat, lon, site, title, id } = mission;
+  const name = title || site;
+  const identity = placeIdentity({ name, lat, lon, from: 'spot' });
+  // The pin is the mission: opened with Space Missions off its card says so,
+  // and with the layer on the mission's own card opens again.
+  identity.place.layer = 'rocket-launches';
+  identity.place.missionId = id ? String(id) : null;
+  if (id) identity.id = `mission:${id}`;
+  return placePin(identity, name);
 }
 
 export function viewPlaceName(place) {

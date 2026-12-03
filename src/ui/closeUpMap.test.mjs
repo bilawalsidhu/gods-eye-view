@@ -18,6 +18,7 @@ import {
 } from './mapTiles.js';
 import {
   ESRI_IMAGERY_CREDIT,
+  ESRI_IMAGERY_PLACES_CREDIT,
   ESRI_PLACES_TILES,
   ESRI_TILES,
   OPENFREEMAP_CARD_CREDIT,
@@ -43,18 +44,34 @@ test('the zoom table: each kind looks as close as suits it, anything else the de
     assert.ok(zoom >= low && zoom <= high, `${kind}: z${zoom}`);
   };
   within('airport', 11, 12);
-  for (const kind of ['fire', 'fire perimeter', 'earthquake', 'installation'])
-    within(kind, 11, 12);
+  for (const kind of ['fire', 'installation']) within(kind, 11, 12);
+  // A quake or a wildfire reads against the towns and region round it.
+  within('earthquake', 7, 9);
+  within('fire perimeter', 7, 9);
   // Moving craft show the country round them.
   within('aircraft', 4, 6);
   within('vessel', 4, 6);
-  within('place', 13, 14);
+  // A place or a spot reads by its city and region names.
+  within('place', 8, 10);
   within('camera', 15, 16);
   within('plate reader', 15, 16);
+  // Wide things read by their region; stations and sightings by their town.
+  within('storm', 4, 6);
+  // A sampled GNSS area, some 45 km across, reads by its region.
+  within('GNSS area', 5, 7);
+  within('news report', 7, 9);
+  within('shipwreck', 8, 10);
+  within('report', 8, 10);
+  within('air quality station', 10, 12);
+  within('sighting', 10, 12);
+  within('train', 10, 12);
+  within('vehicle', 11, 13);
+  within('road segment', 12, 13);
   assert.ok(Number.isInteger(CLOSE_UP_ZOOM.default));
   assert.equal(closeUpZoom({ kind: 'airport' }), CLOSE_UP_ZOOM.airport);
   assert.equal(closeUpZoom({ kind: 'camera' }), CLOSE_UP_ZOOM.camera);
-  assert.equal(closeUpZoom({ kind: 'storm' }), CLOSE_UP_ZOOM.default);
+  assert.equal(closeUpZoom({ kind: 'storm' }), CLOSE_UP_ZOOM.storm);
+  assert.equal(closeUpZoom({ kind: 'feature' }), CLOSE_UP_ZOOM.default);
   assert.equal(closeUpZoom(null), CLOSE_UP_ZOOM.default);
 });
 
@@ -247,19 +264,19 @@ test('the close-up switches styles while keeping its attribution visible', async
     if (cardMapTheme.value !== 'dark') toggleCardMapTheme();
     globalThis.localStorage?.removeItem('gev.cardMapTheme');
   });
-  assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+  assert.equal(toggle.getAttribute('aria-pressed'), 'true', 'light by default');
   toggle.click();
   await settle();
-  assert.equal(toggle.getAttribute('aria-pressed'), 'true');
-  assert.equal(cardMapTheme.value, 'toner');
+  assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+  assert.equal(cardMapTheme.value, 'dark');
   assert.equal(
     $$('.close-up-map__credit')[0].textContent,
     OPENFREEMAP_CARD_CREDIT,
   );
   toggle.click();
   await settle();
-  assert.equal(toggle.getAttribute('aria-pressed'), 'false');
-  assert.equal(cardMapTheme.value, 'dark');
+  assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+  assert.equal(cardMapTheme.value, 'toner');
 });
 
 // Include the component styles alongside card and phone rules.
@@ -335,7 +352,8 @@ test('a hazard card uses Esri at its normal map scale and keeps its last frame w
     card: { layerId: 'earthquakes', kind: 'earthquake' },
   });
   const all = mount(t, props);
-  const tileUrls = () => all('img').map((tile) => tile.src);
+  const tileUrls = () =>
+    all('img:not(.close-up-map__labels)').map((tile) => tile.src);
   await settle();
   assert.deepEqual(tileUrls(), []);
   assert.deepEqual(asked, []);
@@ -359,7 +377,12 @@ test('a hazard card uses Esri at its normal map scale and keeps its last frame w
     assert.equal(all('canvas').length, 0);
     assert.equal(all('.close-up-map__theme').length, 0);
     const [credit] = all('.close-up-map__top .map-credit');
-    assert.equal(credit.title, ESRI_IMAGERY_CREDIT);
+    // Place labels draw over the imagery; the credit names both.
+    assert.ok(
+      all('.close-up-map__labels').length > 0,
+      'labels over the imagery',
+    );
+    assert.equal(credit.title, ESRI_IMAGERY_PLACES_CREDIT);
     assert.ok(credit.classList.contains('close-up-map__credit--imagery'));
     assert.equal(credit.tabIndex, 0);
     assert.match(

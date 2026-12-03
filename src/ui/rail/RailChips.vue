@@ -18,35 +18,46 @@ const chipClass = (chip) =>
 </script>
 
 <template>
-  <UiButton
-    v-for="chip in chips"
-    :key="chip.id"
-    :data-chip-id="chip.id"
-    :data-chip-icon="chip.icon || undefined"
-    :class="chipClass(chip)"
-    :pressed="chip.action ? undefined : Boolean(chip.active)"
-    pressed-class="active"
-    :style="chip.color ? `--chip-color: ${chip.color}` : undefined"
-    :data-chip-color="chip.color || undefined"
-    :label="chip.icon ? chip.label : undefined"
-    :title="chip.title || (chip.icon ? chip.label : undefined)"
-    :disabled="Boolean(chip.disabled)"
-    :aria-busy="String(Boolean(chip.busy))"
-    @click="onSelect(chip)"
-    ><UiIcon v-if="chip.icon" :name="chip.icon" :size="null" /><template
-      v-else-if="chip.swatch"
-      ><span
-        class="data-toggle-chip-swatch"
-        aria-hidden="true"
-        :style="{ background: chip.swatch }"
-      ></span
-      ><span>{{ chip.label }}</span
-      ><template v-if="chip.countText"
-        >{{ ' '
-        }}<span class="data-toggle-chip-count">{{
-          chip.countText
-        }}</span></template
-      ></template
-    ><template v-else>{{ chip.label }}</template></UiButton
-  >
+  <template v-for="chip in chips" :key="chip.id">
+    <a
+      v-if="chip.href && !chip.disabled"
+      :data-chip-id="chip.id"
+      :class="chipClass(chip)"
+      :href="chip.href"
+      target="_blank"
+      rel="noopener"
+      :title="chip.title"
+      >{{ chip.label }}</a
+    >
+    <UiButton
+      v-else
+      :data-chip-id="chip.id"
+      :data-chip-icon="chip.icon || undefined"
+      :class="chipClass(chip)"
+      :pressed="chip.action ? undefined : Boolean(chip.active)"
+      pressed-class="active"
+      :style="chip.color ? `--chip-color: ${chip.color}` : undefined"
+      :data-chip-color="chip.color || undefined"
+      :label="chip.icon ? chip.label : undefined"
+      :title="chip.title || (chip.icon ? chip.label : undefined)"
+      :disabled="Boolean(chip.disabled)"
+      :aria-busy="String(Boolean(chip.busy))"
+      @click="onSelect(chip)"
+      ><UiIcon v-if="chip.icon" :name="chip.icon" :size="null" /><template
+        v-else-if="chip.swatch"
+        ><span
+          class="data-toggle-chip-swatch"
+          aria-hidden="true"
+          :style="{ background: chip.swatch }"
+        ></span
+        ><span>{{ chip.label }}</span
+        ><template v-if="chip.countText"
+          >{{ ' '
+          }}<span class="data-toggle-chip-count">{{
+            chip.countText
+          }}</span></template
+        ></template
+      ><template v-else>{{ chip.label }}</template></UiButton
+    >
+  </template>
 </template>

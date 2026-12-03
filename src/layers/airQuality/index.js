@@ -228,6 +228,13 @@ const NO_VALUE = '—';
  * group's mean. The computed value stays in the data.
  */
 const AQI_SHOWN_MAX = 500;
+/** The model reading's value for each pollutant view it has (`spotModel.js`). */
+const MODEL_POLLUTANTS = Object.freeze({
+  'PM2.5': 'pm25',
+  PM10: 'pm10',
+  O3: 'o3',
+  NO2: 'no2',
+});
 /** A US AQI as the card and the map show it. */
 const aqiText = (index) =>
   index > AQI_SHOWN_MAX ? `${AQI_SHOWN_MAX}+` : String(index);
@@ -358,6 +365,7 @@ export function createAirQualityLayer({
   picking = null,
   pointer = null,
   fieldSource = null,
+  modelSource = null,
   clock = worldClock,
   registerCredit = replaceDynamicCredit,
   groundHeight = null,
@@ -666,6 +674,10 @@ export function createAirQualityLayer({
   };
 
   const notify = () => _panel?.invalidate();
+  /** A model answer for the spot value landed: the card reads it again. */
+  const modelLanded = () => {
+    if (_enabled) notify();
+  };
   /**
    * Whether the page is hidden (a background tab): the retry loop, OpenAQ's
    * discovery every few seconds among it, waits until it is shown again.
@@ -986,6 +998,67 @@ export function createAirQualityLayer({
     if (!AIR_QUALITY_POLLUTANT_VIEWS.includes(view)) return reading.label;
     const text = scaleText(reading);
     return text === NO_VALUE ? reading.label : `${text} ${layerUnits(view)}`;
+  };
+  /** The value's reason where no station is within the radius. */
+  const noStationNear = () => ({
+    value: null,
+    reason: t('No station within {n} km', {
+      n: formatNumber(AIR_QUALITY_VALUE_RADIUS_KM),
+    }),
+  });
+  /**
+   * A model reading (`modelSource`) as the card shows it in the current
+   * view: a pollutant view's concentration and EEA band when the model has
+   * that pollutant, else the US AQI and its category. Null when it has
+   * neither.
+   */
+  const modelValue = (reading) => {
+    const concentration = reading[MODEL_POLLUTANTS[view]];
+    let shown;
+    let short;
+    let band;
+    let category;
+    if (Number.isFinite(concentration)) {
+      shown = `${view} ${concentrationText(view, concentration)} ${layerUnits(view)}`;
+      short = shown;
+      band = EEA_HOURLY_BANDS[hourlyBandIndex(view, concentration)];
+      category = band && bandLabel(band.label, 'EEA hourly quality');
+    } else if (Number.isFinite(reading.usAqi)) {
+      const index = aqiText(Math.round(reading.usAqi));
+      shown = `${AQI_NAME} ${index}`;
+      short = `AQI ${index}`;
+      band = usAqiBand(Math.round(reading.usAqi));
+      category = band && bandLabel(band.label, 'US AQI category');
+    } else return null;
+    creditModel(reading.observedMs);
+    return {
+      ...(!Number.isFinite(concentration) &&
+        view !== 'aqi' && { offLegend: true }),
+      ...(band && { level: band.label, color: band.color }),
+      value: category ? `${shown} · ${category}` : shown,
+      ...(category && { short, measure: category }),
+      // A model estimate, never a measurement; Open-Meteo is credited
+      // beside it (CC BY 4.0).
+      detail: t('Model estimate · Open-Meteo (CAMS)'),
+      model: true,
+      credit: 'open-meteo',
+      ...(Number.isFinite(reading.observedMs) && { at: reading.observedMs }),
+    };
+  };
+  /**
+   * The model's value at a point with no station near: pending while it is
+   * asked, then the value. With no model value, why: the key the stations
+   * need, no station near, or null while the stations have not answered.
+   */
+  const modelValueAt = (lat, lon) => {
+    const answer = modelSource.readAt(lat, lon, modelLanded);
+    if (answer?.status === 'pending') return { value: null, pending: true };
+    const shown = answer?.status === 'ready' && modelValue(answer.reading);
+    return shown || noModelValue();
+  };
+  const noModelValue = () => {
+    if (keyRequired()) return { value: null, reason: t('Needs an OpenAQ key') };
+    return _readings.length || asked().some(answered) ? noStationNear() : null;
   };
   /** The view centre in degrees, or null when the camera has no view. */
   const viewCentre = () => {
@@ -1883,6 +1956,11 @@ export function createAirQualityLayer({
     stationsAt() !== null ||
     atNow() ||
     (!fieldOn() && layerTime() <= clock.wallNow());
+  const modelTimely = () =>
+    liveTime() ||
+    (stationsAt() === null &&
+      layerTime() <= clock.wallNow() &&
+      stationsTimely());
   /**
    * Whether the stations show: at a time they belong to, and away from now
    * once a provider answered for that hour.
@@ -1966,6 +2044,19 @@ export function createAirQualityLayer({
       html,
     });
   };
+
+  function creditModel(observedMs) {
+    if (!_viewer) return;
+    const year = new Date(
+      Number.isFinite(observedMs) ? observedMs : Date.now(),
+    ).getUTCFullYear();
+    registerCredit(_viewer, {
+      key: 'air-quality-model',
+      html:
+        'Air-quality model estimates (Air quality layer, where no station is near): <a href="https://open-meteo.com/en/licence" target="_blank" rel="noopener">Air quality data by Open-Meteo.com</a> (CC BY 4.0) · ' +
+        `Generated using Copernicus Atmosphere Monitoring Service information ${year}. Neither the European Commission nor ECMWF is responsible for any use that may be made of the information it contains.`,
+    });
+  }
 
   /** Let go of the run held, and of its step. */
   const dropRun = () => {
@@ -3305,9 +3396,12 @@ export function createAirQualityLayer({
      * observation is older than `STALE_AFTER_MS`. Returns null while off, with
      * no readings, or for invalid coordinates. Returns `{value: null, reason}`
      * when no station is within AIR_QUALITY_VALUE_RADIUS_KM.
+     *
+     * With a `modelSource`, a point with no station within the radius (or no
+     * readings at all) reads the model instead (`modelValueAt`).
      */
     getValueAt(lat, lon) {
-      if (!_enabled || !_readings.length) return null;
+      if (!_enabled || (!_readings.length && !modelSource)) return null;
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
       let nearest = null;
       let nearestKm = Infinity;
@@ -3318,13 +3412,11 @@ export function createAirQualityLayer({
           nearestKm = km;
         }
       }
-      if (!nearest || nearestKm > AIR_QUALITY_VALUE_RADIUS_KM)
-        return {
-          value: null,
-          reason: t('No station within {n} km', {
-            n: formatNumber(AIR_QUALITY_VALUE_RADIUS_KM),
-          }),
-        };
+      if (!nearest || nearestKm > AIR_QUALITY_VALUE_RADIUS_KM) {
+        if (!modelSource) return noStationNear();
+        if (modelTimely()) return modelValueAt(lat, lon);
+        return stationsTimely() ? noModelValue() : null;
+      }
       const number = scaleText(nearest);
       const shown =
         view === 'aqi'
@@ -3339,6 +3431,11 @@ export function createAirQualityLayer({
           color: nearest.color,
         }),
         value: category ? `${shown} · ${category}` : shown,
+        // In short for a narrow row, its category the note's first words.
+        ...(category && {
+          short: view === 'aqi' ? `AQI ${number}` : shown,
+          measure: category,
+        }),
         detail: `${nearest.name} · ${formatQuantity(Math.round(nearestKm), 'km')}`,
         ...(Number.isFinite(nearest.observedMs)
           ? {

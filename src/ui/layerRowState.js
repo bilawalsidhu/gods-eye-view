@@ -54,6 +54,11 @@ export function inspectorHasLayers(rows, missionsEnabled) {
   );
 }
 
+/** Point weather reads one spot: shown off the globe at Regional band and closer, or in a camera's card. */
+export function showsPointWeather(scopeTier, inlineCamera = false) {
+  return !scopeTier?.globe && ((scopeTier?.band ?? 0) >= 3 || inlineCamera);
+}
+
 export function presentLayerRow(row) {
   const stats = row.stats || {};
   // A refresh of a layer holding items keeps its feed state and total.
@@ -97,4 +102,13 @@ export function splitBar(found, minimumParts = 2) {
       tone: part.label === 'Other' && !part.context ? 'other' : colour++,
     })),
   };
+}
+
+export function layerKindOf(module) {
+  if (
+    typeof module?.getAnalystRecords === 'function' &&
+    module.supportsAnalystRecords !== false
+  )
+    return 'items';
+  return typeof module?.getValueAt === 'function' ? 'field' : 'overlay';
 }

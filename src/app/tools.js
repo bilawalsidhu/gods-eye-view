@@ -14,6 +14,7 @@ import {
   storiesOpener,
 } from '../stories/boot.js';
 import { t } from '../i18n/index.js';
+import { imageryInInspect } from '../ui/contextLists.js';
 import { useStoriesStore } from '../ui/stores/stories.js';
 import { SceneDirector } from '../scenes/director.js';
 import { initAnnotations } from '../annotations/index.js';
@@ -347,12 +348,16 @@ export function createApplicationTools({
     });
     // The readout mounts in its rail body through the layer panel, like the
     // weather readout.
+    // It shows in Inspect, not a tab of its own.
     data.presentation.attachRecentImagery((container) =>
       createRecentImageryPanel({
         container,
         viewer,
         layer: recentImagery,
         tool: imageryBoxTool,
+        onPresence: (state) => {
+          imageryInInspect.value = Boolean(state);
+        },
       }),
     );
     // The live gate's handle (scripts/qa-recent-imagery.mjs).

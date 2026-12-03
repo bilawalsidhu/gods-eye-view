@@ -11,7 +11,7 @@ import {
   routeWorldFocusRequest,
 } from '../worldFocus.js';
 import { registerNavigationAuthorityListener } from '../navigationPolicy.js';
-import { WEATHER_PANEL_LAYER_IDS } from './weatherPanel.js';
+import { WEATHER_PANEL_LAYER_IDS } from './contextLists.js';
 /** Own manager subscriptions and the camera-entry events that outlive controls. */
 export class LayerBindings {
   constructor({
@@ -174,6 +174,14 @@ export class LayerBindings {
           this.runImmediateNavigation('bike share', navigate),
       });
       this._weatherShellModules.push(bikeshare);
+    }
+    const alpr = this._dataManager?.layers?.get('alpr-cameras')?.module;
+    if (typeof alpr?.attachShellServices === 'function') {
+      alpr.attachShellServices({
+        runNavigation: (navigate) =>
+          this.runImmediateNavigation('camera', navigate),
+      });
+      this._weatherShellModules.push(alpr);
     }
   }
 

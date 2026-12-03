@@ -3,6 +3,7 @@ import { requestWithDeadline } from '../sources/requestDeadline.js';
 const pageVisible = () => globalThis.document?.visibilityState !== 'hidden';
 const SETTLE_MS = 400;
 const READ_TIMEOUT_MS = 15_000;
+export const CARD_WEATHER_FRESH_MS = 5 * 60_000;
 export const WEATHER_RETRY_MS = 60_000;
 const REFRESH_MS = 11 * 60_000;
 // The point-weather request sends coordinates to five decimal places.

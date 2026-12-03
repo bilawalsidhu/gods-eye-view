@@ -896,9 +896,14 @@ export function createRecentImageryPanel({
       if (!chip.disabled) pin(chip.dataset.slot, card.dataset.key);
       return;
     }
+    // A day's tile shows it as A; in A / B it previews, and the
+    // A and B chips pick the side.
     if (card && target.closest('.ri-card-open')) {
       exportError = null;
-      layer.preview(card.dataset.key);
+      const show = card.querySelector('.ri-chip[data-slot="a"]');
+      if (snapshot.mode === 'ab' || !show || show.disabled)
+        layer.preview(card.dataset.key);
+      else layer.setAssignment('a', card.dataset.key);
       return;
     }
     if (target?.closest?.('.ri-swap') && !swap.disabled) {

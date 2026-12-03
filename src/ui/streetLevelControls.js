@@ -26,6 +26,12 @@ function isEmbedPage() {
  * photo, and each image the viewer moves on to, is announced through
  * `actions.showPhoto`, so Context can show its card.
  */
+function swallow(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  event.stopImmediatePropagation?.();
+}
+
 export class StreetLevelControls {
   constructor({
     root,
@@ -101,6 +107,7 @@ export class StreetLevelControls {
 
   _bind() {
     const el = this._elements;
+    // A photo card repeats the imagery filters and coverage status from this row.
     this.layer.presentRowControls?.(() =>
       streetLevelRowControls(this._view, {
         toggleProvider: (id) => this._toggleProvider(id),
@@ -112,23 +119,72 @@ export class StreetLevelControls {
       prepare: (requestId) => this._preparePaidPhoto(requestId),
       isVisible: () => this._paidPhotoVisible(),
     });
-    // EXPAND is the browser's fullscreen. iPhone Safari has no element
-    // fullscreen, so there it is a top-layer popover; with neither, no button.
+    // EXPAND opens the photo in a popup over the page, as a camera's bigger
+    // view does (a top-layer popover); without popovers it is the browser's
+    // fullscreen, and with neither there is no button.
     this._expandMode =
-      typeof el.viewerWrap?.requestFullscreen === 'function'
-        ? 'fullscreen'
-        : typeof el.viewerWrap?.showPopover === 'function'
-          ? 'popover'
+      typeof el.viewerWrap?.showPopover === 'function'
+        ? 'popover'
+        : typeof el.viewerWrap?.requestFullscreen === 'function'
+          ? 'fullscreen'
           : null;
     this._popoverOpen = false;
     if (this._expandMode) {
       this.listen(el.viewerExpand, 'click', () => this._toggleExpanded());
       if (this._expandMode === 'fullscreen')
         this.listen(document, 'fullscreenchange', () => this._syncExpanded());
-      else
+      else {
         this.listen(el.viewerWrap, 'toggle', (event) =>
           this._onPopoverToggle(event),
         );
+        // A press outside the popup closes it and goes no further: the map
+        // under it must not take the click and drop the selection.
+        const outside = (event) => {
+          if (!this._popoverOpen || el.viewerWrap.contains(event.target))
+            return false;
+          swallow(event);
+          return true;
+        };
+        const samePointer = (event) =>
+          !Number.isFinite(event.pointerId) ||
+          !Number.isFinite(this._dismissing?.pointerId) ||
+          event.pointerId === this._dismissing.pointerId;
+        this.listen(
+          window,
+          'pointercancel',
+          (event) => {
+            if (samePointer(event)) this._dismissing = null;
+          },
+          { capture: true },
+        );
+        this.listen(
+          window,
+          'pointerdown',
+          (event) => {
+            this._dismissing = outside(event)
+              ? { pointerId: event.pointerId }
+              : null;
+            if (this._dismissing) this._exitExpanded();
+          },
+          { capture: true },
+        );
+        for (const type of ['pointerup', 'mousedown', 'mouseup', 'click'])
+          this.listen(
+            window,
+            type,
+            (event) => {
+              if (
+                !this._dismissing ||
+                !samePointer(event) ||
+                el.viewerWrap.contains(event.target)
+              )
+                return;
+              swallow(event);
+              if (type === 'click') this._dismissing = null;
+            },
+            { capture: true },
+          );
+      }
       // Esc shrinks the photo before Context's own Esc can close its card,
       // in a browser that hands the key to the page while full screen too.
       this.listen(el.viewerWrap, 'keydown', (event) => {
@@ -425,8 +481,11 @@ export class StreetLevelControls {
 
   _onPopoverToggle(event) {
     this._popoverOpen = event.newState === 'open';
-    if (!this._popoverOpen)
+    if (!this._popoverOpen) {
       this._elements.viewerWrap.removeAttribute('popover');
+      // A sequence playing in the popup pauses as it closes.
+      this.layer.stopPlayback?.();
+    }
     this._syncExpanded();
   }
 
