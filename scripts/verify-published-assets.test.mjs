@@ -57,6 +57,25 @@ const SIGNER = [
   '',
 ].join('\n');
 
+// The real shape of build-tools 37's output for the published APK: one block
+// per scheme, and no `Signer #N` line at all.
+const SIGNER_37 = [
+  'Verifies',
+  'Verified using v1 scheme (JAR signing): false',
+  'Verified using v2 scheme (APK Signature Scheme v2): true',
+  'Verified using v3 scheme (APK Signature Scheme v3): true',
+  'Verified using v3.1 scheme (APK Signature Scheme v3.1): false',
+  'Verified using v3.2 scheme (APK Signature Scheme v3.2): false',
+  'Verified using v4 scheme (APK Signature Scheme v4): false',
+  'Verified for SourceStamp: false',
+  'Number of signers: 1',
+  'V2 Signer: certificate DN: CN=Gods Eye View, OU=Neo690, O=Neo690, L=Lyon, C=FR',
+  'V2 Signer: certificate SHA-256 digest: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+  'V3.0 Signer: certificate DN: CN=Gods Eye View, OU=Neo690, O=Neo690, L=Lyon, C=FR',
+  'V3.0 Signer: certificate SHA-256 digest: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+  '',
+].join('\n');
+
 function desktopRelease({
   body = 'Built from 92d8f27 (1.0.120) on main.',
   assets = [
@@ -307,14 +326,82 @@ test('notes without a version cannot vouch for the feed, so the gate fails', () 
   );
 });
 
+test('the installer the feed names is checked, whatever brand it carries', () => {
+  // A rolling release can be republished by a branch that carries the newer
+  // brand. The feed names that file, so that is the installer to check; the
+  // gate failing here would be the gate's outdated name, not a bad release.
+  const renamed = 'gev-iin-windows-setup.exe';
+  const feed = FEED.replaceAll(INSTALLER_NAME, renamed);
+  const checks = verifyDesktop({
+    release: desktopRelease({
+      assets: [
+        { name: 'latest.yml', size: Buffer.byteLength(feed) },
+        { name: renamed, size: INSTALLER.length },
+      ],
+    }),
+    feedText: feed,
+    installer: {
+      path: '/tmp/gev-iin-windows-setup.exe',
+      bytes: INSTALLER.length,
+      sha512: INSTALLER_SHA,
+    },
+  });
+  assert.equal(channelStatus(checks), 'pass', JSON.stringify(checks, null, 2));
+  assert.match(
+    checks.find((entry) => entry.name === 'feed.name').detail,
+    /names gev-iin-windows-setup\.exe, which the release carries/,
+  );
+});
+
+test('an older installer left beside the published one fails the gate', () => {
+  const stale = 'gev-iin-windows-setup.exe';
+  const checks = verifyDesktop({
+    release: desktopRelease({
+      assets: [
+        { name: 'latest.yml', size: Buffer.byteLength(FEED) },
+        { name: INSTALLER_NAME, size: INSTALLER.length },
+        { name: stale, size: INSTALLER.length },
+        { name: `${stale}.blockmap`, size: 10 },
+      ],
+    }),
+    feedText: FEED,
+    installer: {
+      path: '/tmp/installer.exe',
+      bytes: INSTALLER.length,
+      sha512: INSTALLER_SHA,
+    },
+  });
+  const result = checks.find((entry) => entry.name === 'installer.stale');
+  assert.equal(result.status, 'fail');
+  assert.match(result.detail, /gev-iin-windows-setup\.exe/);
+  assert.equal(channelStatus(checks), 'fail');
+
+  const clean = verifyDesktop({
+    release: desktopRelease(),
+    feedText: FEED,
+    installer: {
+      path: '/tmp/installer.exe',
+      bytes: INSTALLER.length,
+      sha512: INSTALLER_SHA,
+    },
+  });
+  assert.equal(
+    clean.find((entry) => entry.name === 'installer.stale').status,
+    'pass',
+  );
+});
+
 test('a release missing the installer or the feed fails before any download', () => {
   const noInstaller = verifyDesktop({
     release: desktopRelease({ assets: [{ name: 'latest.yml', size: 1 }] }),
+    feedText: FEED,
   });
   assert.equal(channelStatus(noInstaller), 'fail');
-  assert.equal(
-    noInstaller.find((entry) => entry.name === 'installer').status,
-    'fail',
+  const named = noInstaller.find((entry) => entry.name === 'feed.name');
+  assert.equal(named.status, 'fail');
+  assert.match(
+    named.detail,
+    /names gods-eye-view-windows-setup\.exe, but the release carries/,
   );
 
   const noRelease = verifyDesktop({ release: null });
@@ -350,6 +437,32 @@ test('apksigner output yields the signer and the schemes that were verified', ()
   assert.equal(parsed.schemes[1], false);
 });
 
+test('build-tools 37 signer lines parse to one signer, not none', () => {
+  const parsed = parseApkSigner(SIGNER_37);
+  assert.equal(parsed.signers.length, 1);
+  assert.equal(
+    parsed.signers[0].sha256,
+    '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+  );
+  assert.equal(
+    parsed.signers[0].dn,
+    'CN=Gods Eye View, OU=Neo690, O=Neo690, L=Lyon, C=FR',
+  );
+  assert.equal(parsed.schemes[2], true);
+  assert.equal(parsed.schemes[3], true);
+
+  const checks = verifyApk({
+    release: apkRelease(),
+    apk: {
+      path: '/tmp/gods-eye-view.apk',
+      bytes: Buffer.byteLength('apk bytes'),
+    },
+    badgingText: BADGING,
+    signerText: SIGNER_37,
+  });
+  assert.equal(channelStatus(checks), 'pass', JSON.stringify(checks, null, 2));
+});
+
 test('a certificate digest is normalised from either form', () => {
   const bare =
     '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -373,6 +486,26 @@ test('a matching APK passes the android channel', () => {
     checks.find((entry) => entry.name === 'apk.certificate-pin').status,
     'skip',
   );
+});
+
+test('an older APK left beside the published one fails the gate', () => {
+  const bytes = Buffer.from('apk bytes');
+  const release = apkRelease({ bytes });
+  release.assets.push({
+    name: 'gev-iin.apk',
+    size: bytes.length,
+    updatedAt: '2026-12-03T15:42:47Z',
+  });
+  const checks = verifyApk({
+    release,
+    apk: { path: '/tmp/gods-eye-view.apk', bytes: bytes.length },
+    badgingText: BADGING,
+    signerText: SIGNER,
+  });
+  const result = checks.find((entry) => entry.name === 'apk.stale');
+  assert.equal(result.status, 'fail');
+  assert.match(result.detail, /gev-iin\.apk/);
+  assert.equal(channelStatus(checks), 'fail');
 });
 
 test('the APK version must match the notes and its version code the name', () => {
@@ -559,7 +692,7 @@ test('with the Apple secrets configured the IPA must exist', () => {
 
   const missing = verifyIos({ release: null, appleSigning: 'true' });
   assert.equal(channelStatus(missing), 'fail');
-  assert.match(missing[0].detail, /carries no gods-eye-view\.ipa/);
+  assert.match(missing[0].detail, /carries no \.ipa/);
 });
 
 test('an unstated Apple configuration is skipped, never guessed', () => {

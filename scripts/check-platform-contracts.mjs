@@ -210,7 +210,16 @@ export function evaluatePlatformContracts(files) {
   const assets = updateChannelAssets(updateChannel).filter(
     (asset) => asset !== 'setup',
   );
+  // The gate takes its file names from the code that uses them: the APK name
+  // is the updater's `APK_ASSET_NAME`, and the installer is whatever
+  // `latest.yml` names, so neither can drift from the file the user actually
+  // downloads. Only the IPA is still spelled out in the gate, and that is the
+  // one name compared here.
   const gateAssets = releaseGateAssets(gate);
+  const gateImportsApkName = /\bassetName:\s*APK_ASSET_NAME\b/.test(gate);
+  // `feed?.path` is the feed's own name for the installer: the gate has to
+  // consult it rather than fall back to a name of its own.
+  const gateReadsInstallerFromFeed = /\bfeed\?\.path\b/.test(gate);
   checks.push(
     check(
       'channels.assets',
@@ -219,8 +228,11 @@ export function evaluatePlatformContracts(files) {
           .filter((channel) => channel.tag !== RELEASE_CHANNELS.windows.tag)
           .map((channel) => channel.asset),
         assets,
-      ) && sameMembers(expectedAssets(), gateAssets),
-      `updater ${assets.join(', ') || 'none'}; gate ${gateAssets.join(', ') || 'none'}`,
+      ) &&
+        sameMembers([RELEASE_CHANNELS.ios.asset], gateAssets) &&
+        gateImportsApkName &&
+        gateReadsInstallerFromFeed,
+      `updater ${assets.join(', ') || 'none'}; gate declares ${gateAssets.join(', ') || 'none'}; APK name imported ${gateImportsApkName ? 'yes' : 'no'}; installer read from the feed ${gateReadsInstallerFromFeed ? 'yes' : 'no'}`,
     ),
   );
 

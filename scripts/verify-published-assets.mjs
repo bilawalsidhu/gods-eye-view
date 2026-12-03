@@ -9,14 +9,22 @@
  * script downloads what is published and checks the three promises the release
  * makes:
  *
- *   desktop  `latest.yml` names `gods-eye-view-windows-setup.exe`, its size and
- *            base64 SHA-512 match the downloaded installer, and its version
- *            matches the version in the release notes.
- *   android  `gods-eye-view.apk` is `com.godseye.view`, its versionName matches
- *            the release notes and its versionCode the name, `apksigner`
- *            verifies the signature, and the APK carries a v2/v3 scheme (what
- *            Android 7+ checks before installing an update). When
- *            ANDROID_CERT_SHA256 is pinned, the signing certificate must match.
+ *   desktop  `latest.yml` names the installer, its size and base64 SHA-512
+ *            match the downloaded file, and its version matches the version in
+ *            the release notes. The feed decides which file that is: a name
+ *            baked into this script would check yesterday's brand while the
+ *            release carried today's, and report a good publish as a failure.
+ *            No second `.exe` may sit beside it, because a file the feed does
+ *            not name is a build nobody checked that a user can still download.
+ *   android  the APK the in-app updater downloads (`APK_ASSET_NAME`, imported
+ *            from `install-latest-apk.mjs` so the two cannot disagree) is
+ *            `com.godseye.view`, its versionName matches the release notes and
+ *            its versionCode the name, `apksigner` verifies the signature, and
+ *            the APK carries a v2/v3 scheme (what Android 7+ checks before
+ *            installing an update). When ANDROID_CERT_SHA256 is pinned, the
+ *            signing certificate must match. No second `.apk` may sit beside
+ *            it for the same reason as the desktop installer: the phone will
+ *            install whichever one the user downloads.
  *   ios      with no Apple signing secrets configured, `ios-latest` must carry
  *            no `.ipa` at all: a stale one is installable-looking and cannot be
  *            rebuilt. With the secrets configured, the `.ipa` must exist.
@@ -52,6 +60,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   APK_APPLICATION_ID,
+  APK_ASSET_NAME,
   parseArgs,
   parseRepo,
 } from './install-latest-apk.mjs';
@@ -67,13 +76,15 @@ export const RELEASES = Object.freeze({
   desktop: Object.freeze({
     label: 'Windows installer',
     tag: 'desktop-latest',
-    assetName: 'gods-eye-view-windows-setup.exe',
+    // No installer name here: `latest.yml` carries it, and that is the file
+    // the updater fetches, so that is the file to check.
     feedName: 'latest.yml',
   }),
   android: Object.freeze({
     label: 'Android APK',
     tag: 'apk-latest',
-    assetName: 'gods-eye-view.apk',
+    // The name the in-app updater downloads, taken from the updater itself.
+    assetName: APK_ASSET_NAME,
   }),
   ios: Object.freeze({
     label: 'iOS IPA',
@@ -108,6 +119,33 @@ export function summarize(channels) {
 export function assetNameFromUrl(value) {
   const text = String(value ?? '').split(/[?#]/)[0];
   return text.slice(text.lastIndexOf('/') + 1);
+}
+
+/**
+ * The installer `latest.yml` names, resolved the way the updater resolves it:
+ * the flat `path` first, then the first `files` entry's URL. `null` when the
+ * feed names no file at all.
+ */
+export function installerNameFromFeed(feed) {
+  const named = feed?.path || feed?.files?.[0]?.url || '';
+  return named ? assetNameFromUrl(named) : null;
+}
+
+/**
+ * Files of the same kind a release carries beside the one an updater fetches.
+ *
+ * A rolling release is overwritten file by file, so a build that uploads under
+ * another name leaves the previous file in place: two `*.apk` on `apk-latest`
+ * means a user can download a build no check looked at, and the phone will
+ * install it. The feed names the desktop installer and the updater names the
+ * APK, so any other file of that kind is a copy nothing points at.
+ */
+export function staleCopies(release, keep, extension) {
+  return (release?.assets ?? [])
+    .filter(
+      (asset) => asset.name.endsWith(extension) && asset.name !== keep,
+    )
+    .map((asset) => asset.name);
 }
 
 /**
@@ -204,6 +242,12 @@ export function notesVersion(body) {
 
 /**
  * The checks over the Windows channel's published feed and installer.
+ *
+ * The feed is what the updater reads, so it also names the published
+ * installer, and the gate checks that file. A name baked in here would report a
+ * renamed build as a missing installer, which is a failure of the gate rather
+ * than of the release.
+ *
  * @param {{release?: object|null, feedText?: string|null,
  *   installer?: {path: string, bytes: number, sha512: string}|null}} input
  */
@@ -216,9 +260,6 @@ export function verifyDesktop({
   const checks = [];
   const feedAsset = release?.assets?.find(
     (asset) => asset.name === spec.feedName,
-  );
-  const installerAsset = release?.assets?.find(
-    (asset) => asset.name === spec.assetName,
   );
 
   checks.push(
@@ -241,16 +282,7 @@ export function verifyDesktop({
         : `${spec.tag} carries no ${spec.feedName}, so the updater has nothing to read`,
     ),
   );
-  checks.push(
-    check(
-      'installer',
-      installerAsset ? 'pass' : 'fail',
-      installerAsset
-        ? `${spec.assetName} is published (${installerAsset.size} bytes)`
-        : `${spec.tag} carries no ${spec.assetName}`,
-    ),
-  );
-  if (!feedAsset || !installerAsset) return checks;
+  if (!feedAsset) return checks;
 
   if (!feedText) {
     checks.push(
@@ -276,15 +308,58 @@ export function verifyDesktop({
   );
 
   checks.push(verifyFeedVersion(feed, release));
-  checks.push(verifyFeedName(feed, spec.assetName));
-  checks.push(verifyFeedSize(feed, installerAsset, spec.assetName));
+
+  const installerName = installerNameFromFeed(feed);
+  const installerAsset = installerName
+    ? release.assets.find((asset) => asset.name === installerName)
+    : null;
+  if (!installerName) {
+    checks.push(
+      check(
+        'feed.name',
+        'fail',
+        'latest.yml names no file, so the updater cannot fetch one',
+      ),
+    );
+    return checks;
+  }
+  if (!installerAsset) {
+    const carried = release.assets.map((asset) => asset.name).join(', ');
+    checks.push(
+      check(
+        'feed.name',
+        'fail',
+        `${spec.feedName} names ${installerName}, but the release carries ${carried || 'no assets'}`,
+      ),
+    );
+    return checks;
+  }
+  checks.push(
+    check(
+      'feed.name',
+      'pass',
+      `${spec.feedName} names ${installerName}, which the release carries (${installerAsset.size} bytes)`,
+    ),
+  );
+  checks.push(verifyFeedSize(feed, installerAsset, installerName));
+
+  const staleInstallers = staleCopies(release, installerName, '.exe');
+  checks.push(
+    check(
+      'installer.stale',
+      staleInstallers.length ? 'fail' : 'pass',
+      staleInstallers.length
+        ? `${spec.tag} also carries ${staleInstallers.join(', ')}: the updater downloads ${installerName}, so an older installer under another name can still be fetched; delete it`
+        : `${spec.tag} carries no second .exe beside ${installerName}`,
+    ),
+  );
 
   if (!installer) {
     checks.push(
       check(
         'installer.download',
         'fail',
-        `${spec.assetName} could not be downloaded`,
+        `${installerName} could not be downloaded`,
       ),
     );
     return checks;
@@ -295,9 +370,9 @@ export function verifyDesktop({
       `the download is ${installer.bytes} bytes, the release says ${installerAsset.size}`,
     );
   }
-  const declared = declaredSha512(feed, spec.assetName);
+  const declared = declaredSha512(feed, installerName);
   if (!declared.length) {
-    failures.push(`${spec.feedName} declares no sha512 for ${spec.assetName}`);
+    failures.push(`${spec.feedName} declares no sha512 for ${installerName}`);
   }
   for (const value of declared) {
     if (value !== installer.sha512) {
@@ -342,36 +417,6 @@ function verifyFeedVersion(feed, release) {
     'pass',
     `version ${feed.version} matches the release notes`,
   );
-}
-
-function verifyFeedName(feed, assetName) {
-  const named = feed.path || feed.files[0]?.url || '';
-  if (!named) {
-    return check(
-      'feed.name',
-      'fail',
-      'latest.yml names no file, so the updater cannot fetch one',
-    );
-  }
-  const actual = assetNameFromUrl(named);
-  if (actual !== assetName) {
-    return check(
-      'feed.name',
-      'fail',
-      `latest.yml names ${actual}, but the release carries ${assetName}`,
-    );
-  }
-  const entry = feed.files.find(
-    (file) => assetNameFromUrl(file.url) === assetName,
-  );
-  if (!entry) {
-    return check(
-      'feed.name',
-      'fail',
-      `latest.yml has no file entry for ${assetName}`,
-    );
-  }
-  return check('feed.name', 'pass', `latest.yml names ${assetName}`);
 }
 
 function verifyFeedSize(feed, installerAsset, assetName) {
@@ -428,25 +473,40 @@ export function parseBadging(text) {
  * `apksigner verify --verbose --print-certs` output: one entry per signer and
  * the scheme lines. The digest is what an update in place is checked against on
  * the phone.
+ *
+ * The signer lines moved in build-tools 37: 34 and older print
+ * `Signer #1 certificate DN: ...` once, 37 prints one block per scheme as
+ * `V2 Signer: certificate DN: ...`, `V3.0 Signer: certificate ...`, so the same
+ * certificate arrives two or three times. Both shapes are read, and the copies
+ * are merged by digest; a genuinely rotated key (two distinct digests) stays
+ * two signers.
  */
 export function parseApkSigner(text) {
-  const signers = new Map();
+  const records = [];
   const schemes = {};
-  for (const line of String(text ?? '').split(/\r?\n/)) {
-    const dn = line.match(/^Signer #(\d+) certificate DN: (.*)$/);
-    if (dn) {
-      const entry = signers.get(dn[1]) ?? { index: Number(dn[1]) };
-      entry.dn = dn[2].trim();
-      signers.set(dn[1], entry);
-      continue;
-    }
-    const digest = line.match(
-      /^Signer #(\d+) certificate SHA-256 digest: ([0-9a-fA-F:]+)$/,
+  for (const raw of String(text ?? '').split(/\r?\n/)) {
+    const line = raw.trim();
+    const numbered = /^Signer #(\d+) certificate (DN|SHA-256 digest): (.*)$/.exec(
+      line,
     );
-    if (digest) {
-      const entry = signers.get(digest[1]) ?? { index: Number(digest[1]) };
-      entry.sha256 = normalizeCertificateDigest(digest[2]);
-      signers.set(digest[1], entry);
+    const labelled = numbered
+      ? null
+      : /^(V\d+(?:\.\d+)?) Signer: certificate (DN|SHA-256 digest): (.*)$/.exec(
+          line,
+        );
+    const match = numbered
+      ? { key: `#${numbered[1]}`, field: numbered[2], value: numbered[3] }
+      : labelled
+        ? { key: labelled[1], field: labelled[2], value: labelled[3] }
+        : null;
+    if (match) {
+      let entry = records.find((record) => record.key === match.key);
+      if (!entry) {
+        entry = { key: match.key, dn: null, sha256: null };
+        records.push(entry);
+      }
+      if (match.field === 'DN') entry.dn = match.value.trim();
+      else entry.sha256 = normalizeCertificateDigest(match.value);
       continue;
     }
     const scheme = line.match(
@@ -454,10 +514,25 @@ export function parseApkSigner(text) {
     );
     if (scheme) schemes[scheme[1]] = scheme[2] === 'true';
   }
-  return {
-    signers: [...signers.values()].sort((a, b) => a.index - b.index),
-    schemes,
-  };
+
+  const signers = [];
+  for (const record of records) {
+    const twin = signers.find((signer) =>
+      record.sha256 && signer.sha256
+        ? signer.sha256 === record.sha256
+        : !record.sha256 && !signer.sha256 && signer.dn === record.dn,
+    );
+    if (twin) {
+      if (!twin.dn && record.dn) twin.dn = record.dn;
+      continue;
+    }
+    signers.push({
+      dn: record.dn,
+      sha256: record.sha256,
+      index: signers.length + 1,
+    });
+  }
+  return { signers, schemes };
 }
 
 /** A SHA-256 certificate digest from either the colon-separated or bare form. */
@@ -513,6 +588,17 @@ export function verifyApk({
     ),
   );
   if (!apkAsset) return checks;
+
+  const staleApks = staleCopies(release, spec.assetName, '.apk');
+  checks.push(
+    check(
+      'apk.stale',
+      staleApks.length ? 'fail' : 'pass',
+      staleApks.length
+        ? `${spec.tag} also carries ${staleApks.join(', ')}: the updater downloads ${spec.assetName}, so an older APK under another name can still be fetched; delete it`
+        : `${spec.tag} carries no second .apk beside ${spec.assetName}`,
+    ),
+  );
 
   if (!apk) {
     checks.push(
@@ -719,14 +805,16 @@ export function verifyIos({ release = null, appleSigning = 'unknown' } = {}) {
       ),
     ];
   }
-  const ipa = release?.assets?.find((asset) => asset.name === spec.assetName);
+  const ipa = (release?.assets ?? []).find((asset) =>
+    asset.name.endsWith('.ipa'),
+  );
   return [
     check(
       'ipa.present',
       ipa ? 'pass' : 'fail',
       ipa
-        ? `${spec.assetName} is published (${ipa.size} bytes)`
-        : `the Apple signing secrets are configured but ${spec.tag} carries no ${spec.assetName}`,
+        ? `${ipa.name} is published (${ipa.size} bytes)`
+        : `the Apple signing secrets are configured but ${spec.tag} carries no .ipa`,
     ),
   ];
 }
@@ -997,12 +1085,43 @@ function failChannel(channel, detail) {
 }
 
 async function runDesktop(context) {
-  if (context.log) context.log('desktop: reading latest.yml and the installer');
+  if (context.log) context.log('desktop: reading latest.yml');
   const spec = RELEASES.desktop;
+  // The feed has to be read before the installer can be named, so it is
+  // downloaded first and the installer it names second. Both reads use the
+  // settle loop, so a republish between them is re-read rather than reported.
+  const first = await readStableRelease({
+    repo: context.repo,
+    tag: spec.tag,
+    wanted: [spec.feedName],
+    directory: context.directory,
+    token: context.token,
+    timeoutMs: context.timeoutMs,
+    fetchImpl: context.fetchImpl,
+    readTextFor: (name) => name === spec.feedName,
+  });
+  const firstFeedText = first.files[spec.feedName]?.text ?? null;
+  let firstFeed = null;
+  try {
+    firstFeed = firstFeedText ? parseLatestYml(firstFeedText) : null;
+  } catch {
+    firstFeed = null;
+  }
+  const installerName = installerNameFromFeed(firstFeed);
+  if (!installerName) {
+    const checks = verifyDesktop({
+      release: first.release,
+      feedText: firstFeedText,
+    });
+    return { channel: 'desktop', status: channelStatus(checks), checks };
+  }
+
+  if (context.log)
+    context.log(`desktop: reading ${installerName} and the feed it came from`);
   const { release, files } = await readStableRelease({
     repo: context.repo,
     tag: spec.tag,
-    wanted: [spec.feedName, spec.assetName],
+    wanted: [spec.feedName, installerName],
     directory: context.directory,
     token: context.token,
     timeoutMs: context.timeoutMs,
@@ -1011,8 +1130,8 @@ async function runDesktop(context) {
   });
   const checks = verifyDesktop({
     release,
-    feedText: files[spec.feedName]?.text ?? null,
-    installer: files[spec.assetName] ?? null,
+    feedText: files[spec.feedName]?.text ?? firstFeedText,
+    installer: files[installerName] ?? null,
   });
   return { channel: 'desktop', status: channelStatus(checks), checks };
 }
