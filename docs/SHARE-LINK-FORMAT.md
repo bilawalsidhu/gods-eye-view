@@ -209,15 +209,15 @@ for it.) In v1:
 | allocation, fade, outside | ELASTIC, 7, 1 |
 | celestial ring            | off           |
 
-| Style        | Shader parameters (field 27 defaults)                           |
-| ------------ | --------------------------------------------------------------- |
-| normal       | none                                                            |
-| retro        | pixelation 1, distortion 0, instability 0.42                    |
-| surveillance | gain 0.18, bloom 0.22, scanlineStr 0.96, pixelation 1           |
-| thermal      | sensitivity 0.85, bloom 0.2, mode 0.33, pixelation 1, palette 0 |
-| anime        | saturation 1, edgeThick 0.5                                     |
-| noir         | contrastAmt 1.2, grainAmt 0.5, vignetteAmt 0.5                  |
-| snow         | retired: decodes as normal; its parameters are dropped          |
+| Style        | Shader parameters (field 27 defaults)                               |
+| ------------ | ------------------------------------------------------------------- |
+| normal       | none                                                                |
+| retro        | pixelation 3.5, distortion 0, instability 0.42                      |
+| surveillance | gain 0.24, bloom 0.16, scanlineStr 0.65, pixelation 1.5             |
+| thermal      | sensitivity 0.78, bloom 0.18, mode 0.33, pixelation 1.25, palette 0 |
+| anime        | saturation 1, edgeThick 0.5                                         |
+| noir         | contrastAmt 1.2, grainAmt 0.5, vignetteAmt 0.5                      |
+| snow         | retired: decodes as normal; its parameters are dropped              |
 
 These are frozen like every other default: the codec reads them from the
 app's tables today, and a test pins them, so if a table moves the old values
@@ -248,6 +248,14 @@ A layer's number is derived from its permanent layer-state token
 index in `0–9a–z`, a two-character token is 36 + first × 36 + second. The
 token ledger never reassigns a token, so layer numbers never change and new
 layers need no change here.
+
+Only durable layers (`LayerStateCoordinator.getDurableState()`, originating
+from explicit `'user' | 'voice' | 'tool'` choices or start layers) are written
+into a share link. Automatic toggles performed by Smart Layers carry the
+non-explicit origin `'smart'` (`SMART_LAYER_ORIGIN` in `src/data/layerState.js`)
+and are never persisted to `gev:layer-state:v2` or serialized into a share
+link; pinning an `AUTO` chip issues an explicit `'user'` request and promotes
+the layer into durable state like any manual toggle.
 
 Field 10 is a bitset: bit _n_ of byte ⌊n/8⌋ (least significant first) is set
 when layer _n_ is on. Present-but-empty means "every layer off"; an absent

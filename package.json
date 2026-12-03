@@ -300,6 +300,8 @@
     "./sources/http-body": "./src/sources/httpBody.js",
     "./sources/library": "./src/library/proxy.js",
     "./sources/overpass": "./src/sources/overpass.js",
+    "./sources/osm-features": "./src/sources/osmFeatures.js",
+    "./sources/osm-feature-query": "./server/providers/overpass/osmFeatures.js",
     "./search/nominatim": "./src/search/nominatim.js",
     "./sources/nominatim": "./src/sources/nominatim.js",
     "./server/providers/transit": {

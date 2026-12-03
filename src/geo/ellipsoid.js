@@ -85,8 +85,19 @@ const EPSILON12 = 1e-12;
 const CENTER_TOLERANCE_SQUARED = 0.1;
 
 export function geodeticSurfaceNormal(p, ellipsoid) {
+  return geodeticSurfaceNormalInto(p, vec(), ellipsoid);
+}
+
+export function geodeticSurfaceNormalInto(p, out, ellipsoid) {
   const o = ellipsoidArg(ellipsoid).oneOverRadiiSquared;
-  return normalize(vec(p.x * o.x, p.y * o.y, p.z * o.z));
+  const x = p.x * o.x,
+    y = p.y * o.y,
+    z = p.z * o.z;
+  const length = Math.sqrt(x * x + y * y + z * z);
+  out.x = x / length;
+  out.y = y / length;
+  out.z = z / length;
+  return out;
 }
 
 function geodeticSurfaceNormalCartographic(lon, lat) {
@@ -159,6 +170,11 @@ export function positionToEcef(position) {
 
 /** The point on the ellipsoid along the geodetic normal, or null at the centre. */
 export function scaleToGeodeticSurface(p, ellipsoid) {
+  return scaleToGeodeticSurfaceInto(p, vec(), ellipsoid);
+}
+
+/** Write the point on the geodetic surface into caller-owned storage. */
+export function scaleToGeodeticSurfaceInto(p, out, ellipsoid) {
   const e = ellipsoidArg(ellipsoid);
   const { x: positionX, y: positionY, z: positionZ } = p;
   const oneOverRadiiX = e.oneOverRadii.x;
@@ -169,19 +185,25 @@ export function scaleToGeodeticSurface(p, ellipsoid) {
   const z2 = positionZ * positionZ * oneOverRadiiZ * oneOverRadiiZ;
   const squaredNorm = x2 + y2 + z2;
   const ratio = Math.sqrt(1.0 / squaredNorm);
-  const intersection = scale(p, ratio);
+  out.x = positionX * ratio;
+  out.y = positionY * ratio;
+  out.z = positionZ * ratio;
   if (squaredNorm < CENTER_TOLERANCE_SQUARED)
-    return Number.isFinite(ratio) ? intersection : null;
+    return Number.isFinite(ratio) ? out : null;
 
   const oneOverRadiiSquaredX = e.oneOverRadiiSquared.x;
   const oneOverRadiiSquaredY = e.oneOverRadiiSquared.y;
   const oneOverRadiiSquaredZ = e.oneOverRadiiSquared.z;
-  const gradient = vec(
-    intersection.x * oneOverRadiiSquaredX * 2.0,
-    intersection.y * oneOverRadiiSquaredY * 2.0,
-    intersection.z * oneOverRadiiSquaredZ * 2.0,
-  );
-  let lambda = ((1.0 - ratio) * magnitude(p)) / (0.5 * magnitude(gradient));
+  const gx = out.x * oneOverRadiiSquaredX * 2.0;
+  const gy = out.y * oneOverRadiiSquaredY * 2.0;
+  const gz = out.z * oneOverRadiiSquaredZ * 2.0;
+  const gradientLength = Math.sqrt(gx * gx + gy * gy + gz * gz);
+  let lambda =
+    ((1.0 - ratio) *
+      Math.sqrt(
+        positionX * positionX + positionY * positionY + positionZ * positionZ,
+      )) /
+    (0.5 * gradientLength);
   let correction = 0.0;
   let func, denominator, xMultiplier, yMultiplier, zMultiplier;
   let xMultiplier2, yMultiplier2, zMultiplier2;
@@ -205,11 +227,10 @@ export function scaleToGeodeticSurface(p, ellipsoid) {
     const derivative = -2.0 * denominator;
     correction = func / derivative;
   } while (Math.abs(func) > EPSILON12);
-  return vec(
-    positionX * xMultiplier,
-    positionY * yMultiplier,
-    positionZ * zMultiplier,
-  );
+  out.x = positionX * xMultiplier;
+  out.y = positionY * yMultiplier;
+  out.z = positionZ * zMultiplier;
+  return out;
 }
 
 /**

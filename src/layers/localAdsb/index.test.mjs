@@ -5,7 +5,12 @@ import * as Cesium from 'cesium';
 import { VEHICLE_TINT_CSS } from '../../data/aircraftClass.js';
 import { layerFeedState } from '../../data/feedState.js';
 import { aircraftIcon } from '../../data/aircraftIcons.js';
-import { ROTOR_STILL_FRAME, rotorFrame } from '../../data/rotorFrames.js';
+import { ROTOR_STILL_FRAME } from '../../data/aircraftIcons.js';
+import { HELICOPTER_VIEW } from '../../data/aircraftViews.js';
+import { spriteFrame } from '../../data/spriteFrames.js';
+
+/** A helicopter's rotor frame while its rotor turns. */
+const rotorFrame = (id, nowMs) => spriteFrame(HELICOPTER_VIEW, id, nowMs, true);
 import {
   createLocalAdsbLayer,
   localAdsbCardModel,
@@ -1690,4 +1695,24 @@ test('a tap near a local aircraft but on nothing selects nothing, as the exact p
   harness.viewer.viewer.drillHits = [];
   harness.click();
   assert.deepEqual(calls.selected, []);
+});
+
+test('analyst records carry the vertical rate in metres per second', async (t) => {
+  const receiver = fakeReceiver({ mode: 'adsb', connected: true });
+  const { layer } = await enabledLayer(receiver, { now: 100_000 });
+  t.after(() => layer.destroy());
+  receiver.set({
+    aircraft: [
+      record({ verticalRateFpm: -1_000 }),
+      record({ icao: 'a0b702', verticalRateFpm: null }),
+    ],
+  });
+  await layer.update();
+  const rows = layer.getAnalystRecords();
+  const descending = rows.find((row) => row.icao24 === 'abc123');
+  assert.ok(Math.abs(descending.verticalRateMps - -5.08) < 1e-9);
+  assert.equal(
+    rows.find((row) => row.icao24 === 'a0b702').verticalRateMps,
+    null,
+  );
 });

@@ -1036,6 +1036,97 @@ export function portChecks() {
       },
     ),
     check(
+      'draw.sets.drawn',
+      "a shape or line set's 'drawn' comes once per write, or once for writes made before it, never while hidden",
+      async (h, r) => {
+        await overAustin(h, r, 20000);
+        const d = 0.01;
+        const shape = (id, dLon) => ({
+          id,
+          geometry: {
+            kind: 'polygon',
+            rings: [
+              [
+                [-d, -d],
+                [d, -d],
+                [d, d],
+                [-d, d],
+              ].map(([x, y]) => ({
+                lon: AUSTIN.lon + dLon + x,
+                lat: AUSTIN.lat + y,
+              })),
+            ],
+          },
+          fill: [1, 0, 0, 0.5],
+          height: 'clampGround',
+        });
+        const line = (id, dLon) => ({
+          id,
+          positions: [
+            h.toEcef({ lon: AUSTIN.lon + dLon, lat: AUSTIN.lat - d }),
+            h.toEcef({ lon: AUSTIN.lon + dLon, lat: AUSTIN.lat + d }),
+          ],
+          widthPx: 4,
+          mode: 'draped',
+          style: { kind: 'solid', color: [1, 1, 1, 1] },
+        });
+        for (const [kind, item] of [
+          ['shapes', shape],
+          ['lines', line],
+        ]) {
+          const set = r.draw[kind]({
+            id: `conf:drawn-${kind}`,
+            clampTo: 'both',
+          });
+          let count = 0;
+          const off = set.on('drawn', () => (count += 1));
+          // Frames until 'drawn' has come `want` times, for at most 20 s.
+          const until = async (want) => {
+            const deadline = Date.now() + 20000;
+            while (count < want && Date.now() < deadline) await drawn(h, r, 1);
+          };
+          try {
+            await drawn(h, r, 4);
+            equal(count, 0, `${kind}: nothing written, nothing told`);
+            set.set([item('a', -0.02)]);
+            await until(1);
+            equal(count, 1, `${kind}: drawn once set`);
+            await drawn(h, r, 4);
+            equal(count, 1, `${kind}: not again while nothing changes`);
+            set.upsert([item('b', 0.02)]);
+            set.remove(['a']);
+            await until(2);
+            equal(count, 2, `${kind}: drawn after two writes`);
+            await drawn(h, r, 4);
+            equal(count, 2, `${kind}: once for both`);
+            set.show = false;
+            set.set([item('a', -0.02)]);
+            await drawn(h, r, 6);
+            equal(count, 2, `${kind}: never while hidden`);
+            set.show = true;
+            await until(3);
+            equal(count, 3, `${kind}: drawn once shown again`);
+            await drawn(h, r, 4);
+            equal(count, 3, `${kind}: and only once`);
+            await listenerRules(
+              r,
+              `${kind}.on('drawn')`,
+              (cb) => set.on('drawn', cb),
+              async () => {
+                const want = count + 1;
+                set.upsert([item(`c${count}`, 0)]);
+                await until(want);
+              },
+            );
+          } finally {
+            off();
+            set.dispose();
+          }
+        }
+      },
+      { capability: 'setDrawn' },
+    ),
+    check(
       'draw.field.rasterShell',
       "a shell draws its image, and its 'drawn' comes once per change, never while hidden",
       async (h, r) => {
@@ -1275,6 +1366,129 @@ export function portChecks() {
         );
         first.dispose();
         second.dispose();
+      },
+    ),
+    check(
+      'draw.drawOrder.ground',
+      'of ground sets, the higher draw order is on top and picked, whatever order they were made or first drawn in',
+      async (h, r) => {
+        await overAustin(h, r, 3000);
+        const d = 0.002;
+        const fill = (id, color) => ({
+          id,
+          geometry: {
+            kind: 'rectangle',
+            rect: {
+              west: AUSTIN.lon - d,
+              south: AUSTIN.lat - d,
+              east: AUSTIN.lon + d,
+              north: AUSTIN.lat + d,
+            },
+          },
+          fill: color,
+          height: 'clampGround',
+        });
+        const line = (id) => ({
+          id,
+          positions: [
+            h.toEcef({ lon: AUSTIN.lon - d, lat: AUSTIN.lat }),
+            h.toEcef({ lon: AUSTIN.lon + d, lat: AUSTIN.lat }),
+          ],
+          widthPx: 16,
+          mode: 'draped',
+          style: { kind: 'solid', color: '#ffffff' },
+        });
+        const s = r.query.project(h.toEcef({ ...AUSTIN, height: 0 }));
+        ok(s, 'the centre projects');
+        const readsPixels = h.pixels !== false;
+        // The colour at the centre of the overlapping fills and line.
+        const shows = async () => {
+          await settled(r);
+          r.frame.renderNow();
+          const { data } = r.readPixels({
+            crop: {
+              x: Math.round(s.x) - 2,
+              y: Math.round(s.y) - 2,
+              width: 5,
+              height: 5,
+            },
+          });
+          let red = 0;
+          let green = 0;
+          let blue = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            red += data[i];
+            green += data[i + 1];
+            blue += data[i + 2];
+          }
+          if (Math.min(red, green, blue) / (data.length / 4) > 200)
+            return 'white';
+          return red > blue ? 'red' : 'blue';
+        };
+        const top = () => r.query.pick(s.x, s.y)?.set;
+        const sets = () =>
+          r.query
+            .drillPick(s.x, s.y)
+            .map((x) => x.set)
+            .filter((set) => set.startsWith('conf:ground-order-'));
+        const ready = async () => {
+          await drawn(h, r);
+          await settled(r);
+          await drawn(h, r);
+        };
+        // Made first and drawn first, but higher: on top.
+        const high = r.draw.shapes({
+          id: 'conf:ground-order-high',
+          drawOrder: 2,
+        });
+        high.set([fill('a', '#ff0000')]);
+        const low = r.draw.shapes({ id: 'conf:ground-order-low' });
+        low.set([fill('b', '#0000ff')]);
+        await ready();
+        equal(top(), 'conf:ground-order-high', 'the higher fill');
+        deepEqual(
+          sets(),
+          ['conf:ground-order-high', 'conf:ground-order-low'],
+          'topmost first',
+        );
+        if (readsPixels) equal(await shows(), 'red', 'the higher fill shows');
+        low.setOptions({ drawOrder: 3 });
+        await drawn(h, r);
+        equal(top(), 'conf:ground-order-low', 'raised, the pick flips');
+        deepEqual(
+          sets(),
+          ['conf:ground-order-low', 'conf:ground-order-high'],
+          'and the drill',
+        );
+        if (readsPixels)
+          equal(await shows(), 'blue', 'raised, it shows on top');
+        // A line set over the fills; a lower fill set, made and first drawn
+        // after it, stays under it.
+        const lines = r.draw.lines({
+          id: 'conf:ground-order-lines',
+          drawOrder: 5,
+        });
+        const late = r.draw.shapes({
+          id: 'conf:ground-order-late',
+          drawOrder: 4,
+        });
+        lines.set([line('l')]);
+        await ready();
+        late.set([fill('c', '#00ff00')]);
+        await ready();
+        deepEqual(
+          sets(),
+          [
+            'conf:ground-order-lines',
+            'conf:ground-order-late',
+            'conf:ground-order-low',
+            'conf:ground-order-high',
+          ],
+          'the line on top of a fill set first drawn after it',
+        );
+        if (readsPixels)
+          equal(await shows(), 'white', 'the line shows over the fills');
+        for (const set of [high, low, lines, late]) set.dispose();
       },
     ),
     check(
