@@ -336,7 +336,6 @@ test('the installer the feed names is checked, whatever brand it carries', () =>
     release: desktopRelease({
       assets: [
         { name: 'latest.yml', size: Buffer.byteLength(feed) },
-        { name: INSTALLER_NAME, size: INSTALLER.length },
         { name: renamed, size: INSTALLER.length },
       ],
     }),
@@ -351,6 +350,44 @@ test('the installer the feed names is checked, whatever brand it carries', () =>
   assert.match(
     checks.find((entry) => entry.name === 'feed.name').detail,
     /names gev-iin-windows-setup\.exe, which the release carries/,
+  );
+});
+
+test('an older installer left beside the published one fails the gate', () => {
+  const stale = 'gev-iin-windows-setup.exe';
+  const checks = verifyDesktop({
+    release: desktopRelease({
+      assets: [
+        { name: 'latest.yml', size: Buffer.byteLength(FEED) },
+        { name: INSTALLER_NAME, size: INSTALLER.length },
+        { name: stale, size: INSTALLER.length },
+        { name: `${stale}.blockmap`, size: 10 },
+      ],
+    }),
+    feedText: FEED,
+    installer: {
+      path: '/tmp/installer.exe',
+      bytes: INSTALLER.length,
+      sha512: INSTALLER_SHA,
+    },
+  });
+  const result = checks.find((entry) => entry.name === 'installer.stale');
+  assert.equal(result.status, 'fail');
+  assert.match(result.detail, /gev-iin-windows-setup\.exe/);
+  assert.equal(channelStatus(checks), 'fail');
+
+  const clean = verifyDesktop({
+    release: desktopRelease(),
+    feedText: FEED,
+    installer: {
+      path: '/tmp/installer.exe',
+      bytes: INSTALLER.length,
+      sha512: INSTALLER_SHA,
+    },
+  });
+  assert.equal(
+    clean.find((entry) => entry.name === 'installer.stale').status,
+    'pass',
   );
 });
 
@@ -449,6 +486,26 @@ test('a matching APK passes the android channel', () => {
     checks.find((entry) => entry.name === 'apk.certificate-pin').status,
     'skip',
   );
+});
+
+test('an older APK left beside the published one fails the gate', () => {
+  const bytes = Buffer.from('apk bytes');
+  const release = apkRelease({ bytes });
+  release.assets.push({
+    name: 'gev-iin.apk',
+    size: bytes.length,
+    updatedAt: '2026-12-03T15:42:47Z',
+  });
+  const checks = verifyApk({
+    release,
+    apk: { path: '/tmp/gods-eye-view.apk', bytes: bytes.length },
+    badgingText: BADGING,
+    signerText: SIGNER,
+  });
+  const result = checks.find((entry) => entry.name === 'apk.stale');
+  assert.equal(result.status, 'fail');
+  assert.match(result.detail, /gev-iin\.apk/);
+  assert.equal(channelStatus(checks), 'fail');
 });
 
 test('the APK version must match the notes and its version code the name', () => {

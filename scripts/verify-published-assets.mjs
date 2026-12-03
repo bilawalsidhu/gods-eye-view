@@ -14,13 +14,17 @@
  *            the release notes. The feed decides which file that is: a name
  *            baked into this script would check yesterday's brand while the
  *            release carried today's, and report a good publish as a failure.
+ *            No second `.exe` may sit beside it, because a file the feed does
+ *            not name is a build nobody checked that a user can still download.
  *   android  the APK the in-app updater downloads (`APK_ASSET_NAME`, imported
  *            from `install-latest-apk.mjs` so the two cannot disagree) is
  *            `com.godseye.view`, its versionName matches the release notes and
  *            its versionCode the name, `apksigner` verifies the signature, and
  *            the APK carries a v2/v3 scheme (what Android 7+ checks before
  *            installing an update). When ANDROID_CERT_SHA256 is pinned, the
- *            signing certificate must match.
+ *            signing certificate must match. No second `.apk` may sit beside
+ *            it for the same reason as the desktop installer: the phone will
+ *            install whichever one the user downloads.
  *   ios      with no Apple signing secrets configured, `ios-latest` must carry
  *            no `.ipa` at all: a stale one is installable-looking and cannot be
  *            rebuilt. With the secrets configured, the `.ipa` must exist.
@@ -125,6 +129,23 @@ export function assetNameFromUrl(value) {
 export function installerNameFromFeed(feed) {
   const named = feed?.path || feed?.files?.[0]?.url || '';
   return named ? assetNameFromUrl(named) : null;
+}
+
+/**
+ * Files of the same kind a release carries beside the one an updater fetches.
+ *
+ * A rolling release is overwritten file by file, so a build that uploads under
+ * another name leaves the previous file in place: two `*.apk` on `apk-latest`
+ * means a user can download a build no check looked at, and the phone will
+ * install it. The feed names the desktop installer and the updater names the
+ * APK, so any other file of that kind is a copy nothing points at.
+ */
+export function staleCopies(release, keep, extension) {
+  return (release?.assets ?? [])
+    .filter(
+      (asset) => asset.name.endsWith(extension) && asset.name !== keep,
+    )
+    .map((asset) => asset.name);
 }
 
 /**
@@ -321,6 +342,17 @@ export function verifyDesktop({
     ),
   );
   checks.push(verifyFeedSize(feed, installerAsset, installerName));
+
+  const staleInstallers = staleCopies(release, installerName, '.exe');
+  checks.push(
+    check(
+      'installer.stale',
+      staleInstallers.length ? 'fail' : 'pass',
+      staleInstallers.length
+        ? `${spec.tag} also carries ${staleInstallers.join(', ')}: the updater downloads ${installerName}, so an older installer under another name can still be fetched; delete it`
+        : `${spec.tag} carries no second .exe beside ${installerName}`,
+    ),
+  );
 
   if (!installer) {
     checks.push(
@@ -556,6 +588,17 @@ export function verifyApk({
     ),
   );
   if (!apkAsset) return checks;
+
+  const staleApks = staleCopies(release, spec.assetName, '.apk');
+  checks.push(
+    check(
+      'apk.stale',
+      staleApks.length ? 'fail' : 'pass',
+      staleApks.length
+        ? `${spec.tag} also carries ${staleApks.join(', ')}: the updater downloads ${spec.assetName}, so an older APK under another name can still be fetched; delete it`
+        : `${spec.tag} carries no second .apk beside ${spec.assetName}`,
+    ),
+  );
 
   if (!apk) {
     checks.push(

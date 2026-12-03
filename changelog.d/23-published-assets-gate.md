@@ -6,4 +6,8 @@
   37, which prints one `V2`/`V3.0 Signer:` block per scheme instead of a
   numbered signer — the shape the gate had parsed since 34. Both shapes are
   merged by certificate digest, so a rotated key still counts as two signers,
-  and a release whose signature genuinely does not verify still fails.
+  and a release whose signature genuinely does not verify still fails. The gate
+  also fails when a release carries a second `.apk` or a second `.exe` beside
+  the file the updater downloads: a rolling release replaces files one at a
+  time, so an older build uploaded under another name stays downloadable while
+  no check ever looks at it.
