@@ -7,6 +7,7 @@ import { vClassToggle } from '../../rail/classToggle.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import UiToggle from '../../kit/UiToggle.vue';
 
 // The Cockpit Contact card. The Cockpit controller presents its scope,
 // navigation, cohort counts, nearest contact and weather toggle; until it
@@ -97,10 +98,10 @@ function rideFlight(id) {
     </template>
     <footer class="cockpit-context-footer">
       <span v-if="showContactDetails" id="cockpit-context-uncertainty">{{ c.uncertainty }}</span>
-      <UiButton id="cockpit-weather-toggle" class="cockpit-context-weather" :aria-label="weatherLabel" :pressed="Boolean(c.weather)" :title="weatherLabel">
+      <label class="cockpit-context-weather">
         <span>{{ t('WX') }}</span>
-        <strong id="cockpit-weather-state">{{ c.weather ? t('ON') : t('OFF') }}</strong>
-      </UiButton>
+        <UiToggle id="cockpit-weather-toggle" :pressed="Boolean(c.weather)" :label="weatherLabel" :title="weatherLabel" />
+      </label>
       <time v-if="showContactDetails" id="cockpit-context-updated">{{ c.updated }}</time>
     </footer>
   </aside>

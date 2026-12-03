@@ -7,7 +7,9 @@ import { useRadioStore } from '../../stores/radio.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import { useDisplayStore } from '../../stores/display.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiChip from '../../kit/UiChip.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import UiToggle from '../../kit/UiToggle.vue';
 
 // The Cockpit's Display and Radio launchers and their popovers, and the
 // desktop look's rail, whose icons stay at the edge and open one panel at a
@@ -74,7 +76,11 @@ const radioLabel = computed(() =>
         <UiButton id="cockpit-radio-toggle-btn" @click="act('toggleCockpitRadio')" class="cockpit-utility-glyph" :aria-expanded="String(open.radio)" aria-controls="cockpit-radio-panel" :aria-label="radioLabel" :title="radioLabel"><UiIcon :name="open.radio ? 'arrow_right' : 'arrow_left'" :size="16" /></UiButton>
       </div>
       <div id="cockpit-radio-panel" class="cockpit-utility-popover" role="group" :aria-label="t('Radio')" :hidden="!open.radio">
-        <UiButton id="cockpit-radio-enable-btn" @click="act('toggleRadio', 'cockpit')" class="panel-layer-toggle" :pressed="Boolean(cockpit?.enable.active)" pressed-class="active" :aria-label="cockpit?.enable.label" :aria-disabled="cockpit ? String(cockpit.enable.busy) : undefined" :aria-busy="cockpit ? String(cockpit.enable.busy) : undefined">{{ cockpit ? cockpit.enable.text : t('ENABLE') }}</UiButton>
+        <div class="cockpit-radio-power">
+          <strong class="cockpit-radio-station">{{ t('Radio') }}</strong>
+          <UiChip v-if="cockpit?.enable.status" id="cockpit-radio-status">{{ cockpit.enable.status }}</UiChip>
+          <UiToggle id="cockpit-radio-enable-btn" @click="act('toggleRadio', 'cockpit')" :pressed="Boolean(cockpit?.enable.active)" pressed-class="active" :label="cockpit ? cockpit.enable.label : t('Enable Radio')" :title="cockpit ? cockpit.enable.label : t('Enable Radio')" :aria-disabled="cockpit ? String(cockpit.enable.busy) : undefined" :aria-busy="cockpit ? String(cockpit.enable.busy) : undefined" />
+        </div>
         <div id="cockpit-radio-mini"></div>
         <div id="cockpit-radio-stations"></div>
       </div>

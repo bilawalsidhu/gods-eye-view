@@ -6,15 +6,16 @@ import { vFocusSafeChildren } from '../../rail/focusSafeChildren.js';
 import { useDisplayStore } from '../../stores/display.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
+import UiToggle from '../../kit/UiToggle.vue';
 
 // DISPLAY ▸ Import: the button, the hidden picker, the imported files and
 // the hint. The file import publishes the rows and hint; until it does, the
 // list is empty. A pick and the row buttons call its actions. Before the
 // row holding keyboard focus goes, focus moves to the next row's same
-// button, else the previous row's, else the Import button. Each row's
-// actions (show or hide, fly to, remove) are icon buttons the file import
-// describes, Show/Hide a pressed toggle. The list's template is one line:
-// templates keep whitespace.
+// button, else the previous row's, else the Import button. The file import
+// describes each row's actions: whether the file shows is the kit's toggle
+// (ON or OFF), fly to and remove are icon buttons. The list's template is
+// one line: templates keep whitespace.
 const display = useDisplayStore();
 const { geoImport } = storeToRefs(display);
 const rows = computed(() => geoImport.value?.rows ?? []);
@@ -62,12 +63,12 @@ function leave() {
 
 <template>
   <div class="pp-toggle-group" id="geo-import-group">
-    <UiButton size="regular" ref="importButton" class="pp-toggle-btn" id="geo-import-button" @click="openPicker" :title="t('Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.')">
+    <UiButton size="regular" ref="importButton" class="pp-row" id="geo-import-button" @click="openPicker" :title="t('Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.')">
       <UiIcon class="pp-icon" name="upload_file" :size="null" />
       <span class="pp-label">{{ t('Import') }}</span>
     </UiButton>
     <input ref="picker" type="file" id="geo-import-input" accept=".geojson,.json,.kml,.kmz,.gpx" multiple hidden @change="pick" :aria-label="t('Choose GeoJSON, KML, KMZ or GPX files')">
-    <ul class="geo-import-list" :class="{ visible: listed }" id="geo-import-list" v-focus-safe-children="leave" :aria-label="t('Imported files')"><li v-for="row in rows" :key="row.id" class="geo-import-row" :data-import-id="row.id"><span :class="['geo-import-swatch', { 'own-styles': row.ownStyles }]" :style="row.ownStyles ? null : { background: row.color }"></span><span class="geo-import-name" :title="row.title">{{ row.name }}</span><UiButton size="small" v-for="item in row.actions" :key="item.action" class="geo-import-action" :data-action="item.action" :label="item.label" :pressed="item.pressed" @click="display.act(ROW_ACTIONS[item.action], row.id)"><UiIcon :name="item.icon" :size="null" /></UiButton></li></ul>
+    <ul class="geo-import-list" :class="{ visible: listed }" id="geo-import-list" v-focus-safe-children="leave" :aria-label="t('Imported files')"><li v-for="row in rows" :key="row.id" class="geo-import-row" :data-import-id="row.id"><span :class="['geo-import-swatch', { 'own-styles': row.ownStyles }]" :style="row.ownStyles ? null : { background: row.color }"></span><span class="geo-import-name" :title="row.title">{{ row.name }}</span><template v-for="item in row.actions" :key="item.action"><UiToggle v-if="item.action === 'toggle'" :data-action="item.action" :label="item.label" :title="item.label" :pressed="item.pressed" @click="display.act(ROW_ACTIONS[item.action], row.id)" /><UiButton v-else size="small" class="geo-import-action" :data-action="item.action" :label="item.label" @click="display.act(ROW_ACTIONS[item.action], row.id)"><UiIcon :name="item.icon" :size="null" /></UiButton></template></li></ul>
     <span class="draw-hint geo-import-hint" id="geo-import-hint" aria-live="polite">{{ geoImport?.hint ?? '' }}</span>
   </div>
 </template>

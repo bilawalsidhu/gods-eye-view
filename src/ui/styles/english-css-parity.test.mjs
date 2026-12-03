@@ -32,15 +32,14 @@ function declaration(block, prop) {
   return m ? m[1].replace(/\s+/g, ' ').trim() : undefined;
 }
 
-test('layer status chip keeps its English width (82px)', () => {
-  const rules = unguardedRules(
-    css('radio.css'),
-    `.data-toggle-btn.feed-loading, .data-toggle-btn.feed-degraded,
-     .data-toggle-btn.feed-stale, .data-toggle-btn.feed-partial,
-     .data-toggle-btn.feed-fallback, .data-toggle-btn.feed-unavailable`,
-  );
-  assert.equal(rules.length, 1);
-  assert.equal(declaration(rules[0], 'min-width'), '82px');
+test('the layer toggle keeps one width (38px); its status is a chip beside it', () => {
+  // The toggle only reads ON or OFF, so a status word never widens it.
+  const [toggle] = unguardedRules(css('toggle.css'), '.ui-toggle');
+  assert.ok(toggle);
+  assert.equal(declaration(toggle, 'min-width'), '38px');
+  const [status] = unguardedRules(css('radio.css'), '.data-toggle-status');
+  assert.ok(status);
+  assert.equal(declaration(status, 'white-space'), 'nowrap');
 });
 
 test('Directions steps keep one line with an ellipsis in English', () => {

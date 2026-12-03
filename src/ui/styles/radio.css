@@ -520,114 +520,41 @@ html:not([lang='en']) .data-toggle-row--count-line .data-count {
   text-align: left;
 }
 
-/* The "—" placeholder gives way to a wide status chip, so the name keeps the
+/* The "—" placeholder gives way to the status chip, so the name keeps the
    room it needs. */
-html:not([lang='en'])
-  .data-toggle-right:has(
-    .data-toggle-btn:is(
-      .transitioning,
-      .feed-loading,
-      .feed-degraded,
-      .feed-stale,
-      .feed-partial,
-      .feed-fallback,
-      .feed-unavailable
-    )
-  )
-  .data-count-empty {
+.data-toggle-right:has(.data-toggle-status) .data-count-empty {
   display: none;
 }
 
-.data-toggle-btn {
-  padding: 3px 10px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 1.5px;
-  color: var(--text-dim);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 4px;
-  cursor: pointer;
-  transition:
-    background-color var(--transition-fast),
-    border-color var(--transition-fast),
-    box-shadow var(--transition-fast),
-    color var(--transition-fast),
-    min-width var(--transition-fast),
-    letter-spacing var(--transition-fast);
-  outline: none;
-  min-width: 38px;
-  text-align: center;
-}
-
-html:not([lang='en']) .data-toggle-btn {
+/* What the layer's feed or lifecycle is doing, beside the toggle: a
+   read-only chip (UiChip), keyed by colour. Amber while the data is stale,
+   partial or a fallback, orange while it is degraded, red while its source is
+   unavailable; loading and switching keep the chip's own grey. */
+.data-toggle-status {
   flex: none;
   white-space: nowrap;
 }
 
-/* An inset ring stays visible inside the scrolling layer list. */
-.data-toggle-btn:focus-visible {
-  outline: 2px solid var(--text-primary);
-  outline-offset: -3px;
-}
-
-.data-toggle-btn.feed-loading,
-.data-toggle-btn.feed-degraded,
-.data-toggle-btn.feed-stale,
-.data-toggle-btn.feed-partial,
-.data-toggle-btn.feed-fallback,
-.data-toggle-btn.feed-unavailable {
-  min-width: 82px;
-  letter-spacing: 0.8px;
-}
-
-/* Status chips up to eight characters share one width; a longer word grows
-   its own chip rather than widening every chip and squeezing every name. */
-html:not([lang='en'])
-  .data-toggle-btn:is(
-    .feed-loading,
-    .feed-degraded,
-    .feed-stale,
-    .feed-partial,
-    .feed-fallback,
-    .feed-unavailable
-  ) {
-  min-width: 72px;
-}
-
-.data-toggle-btn:hover {
-  border-color: var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.data-toggle-btn.active {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--accent-dim);
-  box-shadow: 0 0 10px rgba(0, 212, 255, 0.15);
-}
-
-.data-toggle-btn.active.feed-stale,
-.data-toggle-btn.active.feed-partial,
-.data-toggle-btn.active.feed-fallback {
+.data-toggle-status:is(
+  [data-status='stale'],
+  [data-status='partial'],
+  [data-status='fallback']
+) {
   color: #ffd27a;
   border-color: rgba(255, 190, 82, 0.75);
   background: rgba(255, 174, 51, 0.1);
-  box-shadow: 0 0 10px rgba(255, 174, 51, 0.12);
 }
 
-.data-toggle-btn.active.feed-degraded {
+.data-toggle-status[data-status='degraded'] {
   color: #ffad72;
   border-color: rgba(255, 137, 72, 0.78);
   background: rgba(255, 112, 48, 0.1);
-  box-shadow: 0 0 10px rgba(255, 112, 48, 0.12);
 }
 
-.data-toggle-btn.active.feed-unavailable {
+.data-toggle-status[data-status='unavailable'] {
   color: #ff8585;
   border-color: rgba(255, 92, 92, 0.78);
   background: rgba(255, 60, 60, 0.1);
-  box-shadow: 0 0 10px rgba(255, 60, 60, 0.12);
 }
 
 .data-toggle-meta {
@@ -1056,25 +983,26 @@ html:not([lang='en']) .data-row-list-text {
   --gev-field-background: rgba(38, 25, 8, 0.52);
   --gev-field-disabled-opacity: 0.4;
 }
-.sdr-radio-card button,
+/* The card's own buttons; the AMP toggle keeps the kit's look (toggle.css). */
+.sdr-radio-card button:where(:not(.ui-toggle)),
 .sdr-radio-card input[type='number'] {
   min-height: 28px;
   border-radius: 5px;
   font: 8px/1 var(--font-mono);
 }
-.sdr-radio-card button {
+.sdr-radio-card button:where(:not(.ui-toggle)) {
   padding: 6px 8px;
   cursor: pointer;
 }
-.sdr-radio-card button:hover:not(:disabled),
-.sdr-radio-card button:focus-visible:not(:disabled),
-.sdr-radio-card button.active {
+.sdr-radio-card button:where(:not(.ui-toggle)):hover:not(:disabled),
+.sdr-radio-card button:where(:not(.ui-toggle)):focus-visible:not(:disabled),
+.sdr-radio-card button:where(:not(.ui-toggle)).active {
   border-color: #ffd38a;
   color: #fff;
   outline: none;
   background: rgba(130, 83, 18, 0.28);
 }
-.sdr-radio-card button:disabled {
+.sdr-radio-card button:where(:not(.ui-toggle)):disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }

@@ -44,7 +44,7 @@ function input(el, value, type = 'input') {
   el.dispatchEvent(new Event(type, { bubbles: true }));
 }
 
-test('buttons, sliders, the layout select and the Scope checkbox call their actions', async (t) => {
+test('buttons, sliders, the layout select and the Scope toggle call their actions', async (t) => {
   const store = mount(t);
   const { calls } = recorder(store);
   for (const id of [
@@ -71,8 +71,7 @@ test('buttons, sliders, the layout select and the Scope checkbox call their acti
   input($('scope-feather-slider'), 150);
   input($('bloom-intensity-slider'), 24);
   input($('sharpen-intensity-slider'), 37);
-  $('scope-toggle').checked = false;
-  $('scope-toggle').dispatchEvent(new Event('change', { bubbles: true }));
+  $('scope-toggle').click();
   assert.deepEqual(calls, [
     ['toggleHud'],
     ['toggleSonar'],

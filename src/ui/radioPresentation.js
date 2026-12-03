@@ -4,7 +4,7 @@
  * playback line, the Cockpit's compact radio controls and the directory
  * tuner from what this publishes (`gev-radio` store).
  */
-import { t } from '../i18n/index.js';
+import { sentenceCase, t } from '../i18n/index.js';
 
 export function renderRadioState(state) {
   if (this.destroyed || !state || !this._radioPanel) return;
@@ -33,11 +33,6 @@ export function renderRadioState(state) {
     ?.classList.toggle('radio-broadcasting', state.audioState === 'playing');
   const lifecycleLabel =
     lifecycleState === 'enabling' ? t('ENABLING') : t('DISABLING');
-  const enableLabel = uncertain
-    ? t('RECONCILE')
-    : enabled
-      ? t('DISABLE')
-      : t('ENABLE');
   const enableAria = uncertain
     ? t('Reconcile Radio — lifecycle uncertain')
     : enabled
@@ -155,9 +150,15 @@ export function renderRadioState(state) {
       state.audioState === 'error',
     );
   }
+  // The Cockpit's Radio toggle reads ON or OFF; what the layer is doing
+  // while that is not the whole story is the chip beside it.
   const enable = {
     active: enabled,
-    text: transitioning ? lifecycleLabel : enableLabel,
+    status: transitioning
+      ? sentenceCase(lifecycleLabel)
+      : uncertain
+        ? sentenceCase(t('UNCERTAIN'))
+        : null,
     label: enableAria,
     busy: transitioning,
   };

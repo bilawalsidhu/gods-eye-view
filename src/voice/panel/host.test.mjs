@@ -315,7 +315,10 @@ test('actual facade remount keeps failed-save live preferences/view and manual c
     timeoutPersisted: false,
   });
   assert.equal(commands.ui.state.preferences.previewChecked, false);
-  assert.equal($('#gev-voice-preview-enabled').checked, false);
+  assert.equal(
+    $('#gev-voice-preview-enabled').getAttribute('aria-pressed'),
+    'false',
+  );
   assert.match(commands.ui.state.preferences.timeoutNote, /could not be saved/);
   assert.equal(preferenceWrites(), 2);
   assert.equal(active(), 'gev-voice-provider');
@@ -1099,9 +1102,10 @@ test('with Preview off, chat Settings reach the voice preferences', async (t) =>
     assert.equal(shown(selector), true, selector);
   // Chat's frame keeps the voice tabs and dock layout buttons away.
   assert.equal(shown('.gev-voice-panel-tabs'), false);
+  // The preference is the kit toggle: it reads OFF, and a press turns it on.
   const preview = $('#gev-voice-preview-enabled');
-  preview.checked = true;
-  preview.dispatchEvent(new Event('change', { bubbles: true }));
+  assert.equal(preview.textContent, 'OFF');
+  preview.click();
   assert.equal(f.commands.getVoicePreferences().previewEnabled, true);
   const timeout = $('#gev-voice-timeout-select');
   timeout.value = '10';

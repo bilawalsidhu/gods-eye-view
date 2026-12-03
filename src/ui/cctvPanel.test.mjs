@@ -72,17 +72,34 @@ test('the camera tools keep their initial markup until the controls render', (t)
   const { byId } = panel(t);
   // A block of its own (Context's Camera settings tab), not a fold.
   assert.equal(byId('cctv-tools').tagName, 'DIV');
-  // Toggles: a name, a switch and their state in aria-pressed.
+  // Toggles: a name, then the kit toggle, which reads ON or OFF and carries
+  // the state in aria-pressed.
   const toggle = (id) => [
+    byId(id).closest('label').firstElementChild.textContent,
+    byId(id).getAttribute('aria-label'),
     byId(id).textContent,
     byId(id).getAttribute('aria-pressed'),
   ];
-  assert.deepEqual(toggle('cctv-coverage-btn'), ['CoverageOff', 'false']);
-  assert.deepEqual(toggle('cctv-auto-hop-btn'), [
-    'Hop between cameras',
+  assert.deepEqual(toggle('cctv-coverage-btn'), [
+    'Coverage',
+    'Coverage',
+    'OFF',
     'false',
   ]);
-  assert.deepEqual(toggle('cctv-projection-btn'), ['Projection', 'true']);
+  assert.deepEqual(toggle('cctv-auto-hop-btn'), [
+    'Hop between cameras',
+    'Hop between cameras',
+    'OFF',
+    'false',
+  ]);
+  assert.deepEqual(toggle('cctv-projection-btn'), [
+    'Projection',
+    'Projection',
+    'ON',
+    'true',
+  ]);
+  for (const id of Object.values(BUTTONS))
+    assert.ok(byId(id).classList.contains('ui-toggle'), id);
   assert.equal(byId('cctv-quality-chip').textContent, 'CAL · --');
   assert.equal(byId('cctv-quality-chip').hasAttribute('data-cal-badge'), false);
   for (const id of Object.values(BUTTONS))
@@ -124,14 +141,19 @@ test('an active camera renders the toggles, CAL chip and meta line', async (t) =
   await nextTick();
   for (const id of Object.values(BUTTONS))
     assert.equal(byId(id).disabled, false, id);
+  // Coverage's third step is named beside its toggle and in its name; the
+  // toggle itself still reads ON.
+  const coverage = byId('cctv-coverage-btn');
   assert.equal(
-    byId('cctv-coverage-btn').querySelector('.gev-tool-toggle__state')
+    coverage.closest('label').querySelector('.gev-tool-toggle__state')
       .textContent,
     'Viewshed',
   );
-  assert.equal(byId('cctv-coverage-btn').classList.contains('is-on'), true);
-  assert.equal(byId('cctv-auto-hop-btn').textContent, 'Hop between cameras');
-  assert.equal(byId('cctv-projection-btn').textContent, 'Projection');
+  assert.equal(coverage.getAttribute('aria-label'), 'Coverage: Viewshed');
+  assert.equal(coverage.textContent, 'ON');
+  assert.equal(coverage.classList.contains('is-on'), true);
+  assert.equal(byId('cctv-auto-hop-btn').textContent, 'ON');
+  assert.equal(byId('cctv-projection-btn').textContent, 'OFF');
   assert.equal(byId('cctv-projection-btn').classList.contains('is-on'), false);
   // The toggles say their state to assistive technology, not only by colour.
   const pressed = (id) => byId(id).getAttribute('aria-pressed');

@@ -515,7 +515,6 @@ body.recording-mode .gev-pointer-reticle {
   color: var(--text-primary);
 }
 .gev-voice-preference-toggle {
-  flex-direction: row-reverse;
   justify-content: space-between;
   min-height: 2.75rem;
   font-weight: 600;

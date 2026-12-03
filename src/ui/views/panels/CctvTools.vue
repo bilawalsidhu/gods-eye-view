@@ -6,6 +6,7 @@ import CctvCalValue from '../../cctv/CctvCalValue.vue';
 import UiBadge from '../../kit/UiBadge.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiSelect from '../../kit/UiSelect.js';
+import UiToggle from '../../kit/UiToggle.vue';
 import { useCctvStore } from '../../stores/cctv.js';
 
 // CctvControls binds these element IDs at startup. Context moves the same
@@ -25,10 +26,12 @@ const frameData = computed(() =>
       }
     : {},
 );
-const coverageState = computed(() => {
-  const mode = view.value?.coverage?.mode;
-  return mode === 'viewshed' ? t('Viewshed') : mode === 'on' ? t('On') : t('Off');
-});
+// Coverage steps off, on, then viewshed. Its toggle reads ON for both; the
+// viewshed is named beside it and in the toggle's accessible name.
+const viewshed = computed(() => view.value?.coverage?.mode === 'viewshed');
+const coverageName = computed(() =>
+  viewshed.value ? t('{name}: {state}', { name: t('Coverage'), state: t('Viewshed') }) : t('Coverage'),
+);
 // Projection is on until the controls say otherwise, as the layer starts.
 const projectionOn = computed(() => (view.value ? Boolean(view.value.projection?.active) : true));
 /** How long auto-hop stays on each camera, in seconds (the layer's bounds). */
@@ -61,21 +64,25 @@ const CAL_ROWS = [
       <section class="cctv-tools__group" :aria-label="t('View')">
         <h5 class="cctv-tools__head">{{ t('View') }}</h5>
         <div class="cctv-tools__toggles">
-          <UiButton id="cctv-projection-btn" class="gev-tool-toggle" :pressed="projectionOn" pressed-class="is-on" :disabled="view?.toggleDisabled">
-            <span class="gev-tool-toggle__switch" aria-hidden="true"></span>{{ t('Projection') }}
-          </UiButton>
-          <UiButton id="cctv-coverage-btn" class="gev-tool-toggle" :pressed="Boolean(view?.coverage.active)" pressed-class="is-on" :title="t('Off, on, then viewshed')" :disabled="view?.toggleDisabled">
-            <span class="gev-tool-toggle__switch" aria-hidden="true"></span>{{ t('Coverage') }}<span class="gev-tool-toggle__state">{{ coverageState }}</span>
-          </UiButton>
+          <label class="gev-tool-toggle">
+            <span>{{ t('Projection') }}</span>
+            <UiToggle id="cctv-projection-btn" :pressed="projectionOn" pressed-class="is-on" :label="t('Projection')" :disabled="view?.toggleDisabled" />
+          </label>
+          <label class="gev-tool-toggle" :title="t('Off, on, then viewshed')">
+            <span>{{ t('Coverage') }}</span>
+            <span v-if="viewshed" class="gev-tool-toggle__state">{{ t('Viewshed') }}</span>
+            <UiToggle id="cctv-coverage-btn" :pressed="Boolean(view?.coverage.active)" pressed-class="is-on" :label="coverageName" :title="t('Off, on, then viewshed')" :disabled="view?.toggleDisabled" />
+          </label>
         </div>
       </section>
 
       <section class="cctv-tools__group" :aria-label="t('Auto-hop')">
         <h5 class="cctv-tools__head">{{ t('Auto-hop') }}</h5>
         <div class="cctv-tools__toggles">
-          <UiButton id="cctv-auto-hop-btn" class="gev-tool-toggle" :pressed="Boolean(view?.autoHop.active)" pressed-class="is-on" :disabled="view?.toggleDisabled">
-            <span class="gev-tool-toggle__switch" aria-hidden="true"></span>{{ t('Hop between cameras') }}
-          </UiButton>
+          <label class="gev-tool-toggle">
+            <span>{{ t('Hop between cameras') }}</span>
+            <UiToggle id="cctv-auto-hop-btn" :pressed="Boolean(view?.autoHop.active)" pressed-class="is-on" :label="t('Hop between cameras')" :disabled="view?.toggleDisabled" />
+          </label>
           <label class="cctv-tools__interval">
             <span>{{ t('Every') }}</span>
             <UiSelect id="cctv-auto-hop-sec" :model-value="hopSec" :disabled="view?.toggleDisabled" :aria-label="t('Seconds on each camera')">

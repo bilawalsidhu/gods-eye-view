@@ -135,6 +135,14 @@ export const useDisplayStore = defineStore('gev-display', () => {
   /** The phone shell's tab bar; null until the shell first presents it. */
   const [phoneShell, publishPhoneShell] = presented();
 
+  /** Whether Clean UI is on, which its toggle in the Visual panel shows. */
+  const cleanView = shallowRef(false);
+
+  /** @param {boolean} on */
+  function publishCleanView(on) {
+    cleanView.value = Boolean(on);
+  }
+
   return {
     view,
     publish,
@@ -158,6 +166,8 @@ export const useDisplayStore = defineStore('gev-display', () => {
     publishCockpitPortal,
     phoneShell,
     publishPhoneShell,
+    cleanView,
+    publishCleanView,
     mapSource,
     publishMapSource,
     mapSourceControls,

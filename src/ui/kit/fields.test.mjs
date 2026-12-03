@@ -405,8 +405,13 @@ test('a key cap in a search box is the kit’s: no view writes its own', () => {
 test('no stylesheet gives a search box, dropdown or checkbox a look of its own', () => {
   const names = controlNames(views().map((file) => read(file)));
   // The scan knows the sites: each kind of control is named somewhere.
-  for (const kind of ['select', 'search', 'checkLabel'])
-    assert.ok(names[kind].size > 3, kind);
+  // Few checkboxes are left: an on/off setting is a UiToggle (toggles.test.mjs).
+  for (const [kind, least] of [
+    ['select', 4],
+    ['search', 4],
+    ['checkLabel', 2],
+  ])
+    assert.ok(names[kind].size >= least, kind);
   const found = [];
   const unused = new Set(
     Object.entries(ALLOWED).flatMap(([file, lines]) =>
