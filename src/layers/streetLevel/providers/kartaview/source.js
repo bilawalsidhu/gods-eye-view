@@ -1,4 +1,5 @@
 import {
+  IMAGE_PROBE_SIZE,
   IMAGE_PROBE_TIMEOUT_MS,
   MAX_RESPONSE_BYTES,
   KARTAVIEW_API_HOST,
@@ -20,6 +21,7 @@ import {
   TILE_CONCURRENCY,
   TILE_TIMEOUT_MS,
   photoFilterParams,
+  resizedImageUrl,
 } from './policy.js';
 import { msg } from '../../../../i18n/index.js';
 import { createLimiter } from '../../limiter.js';
@@ -46,8 +48,12 @@ export class KartaViewSourceError extends Error {
 const NO_ANSWER = msg('KartaView did not answer in time — try again');
 const UNREACHABLE = msg('KartaView could not be reached — check the network');
 const UNREADABLE = msg('KartaView sent an answer that could not be read');
-/** Statuses that mean a photo file is gone, not that storage hiccupped. */
-const GONE_STATUSES = Object.freeze([403, 404, 409, 410]);
+/**
+ * Statuses that mean a photo file is gone, not that KartaView hiccupped. The
+ * image proxy answers 500 for a file that is not on storage (archived or
+ * never uploaded), within a second.
+ */
+const GONE_STATUSES = Object.freeze([403, 404, 409, 410, 500]);
 
 /** Resolves after `ms`, or rejects when `signal` aborts first. */
 function wait(ms, signal) {
@@ -323,13 +329,15 @@ export function createKartaViewSource({
     },
 
     /**
-     * Whether a photo file is there: true, false when it is gone (archived
-     * photos answer 409, and a HEAD says 200 regardless), or null when the
-     * storage did not say (timeout, network, 5xx). It GETs and stops at the
-     * headers.
+     * Whether a photo file is there: true, false when it is gone, or null
+     * when KartaView did not say (timeout, network, any other status). It
+     * asks the image proxy for a 16 px copy, so the answer is under 1 kB:
+     * the photo storage hosts resolve to a private address, so only the
+     * proxy reaches them.
      */
     async probeImage(url, { signal } = {}) {
       if (!url) return false;
+      url = resizedImageUrl(url, IMAGE_PROBE_SIZE);
       const controller = new AbortController();
       const onAbort = () => controller.abort(signal.reason);
       if (signal?.aborted) throw signal.reason;

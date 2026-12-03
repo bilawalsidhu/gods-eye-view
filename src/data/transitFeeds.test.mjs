@@ -861,3 +861,21 @@ test('Bucharest, Cluj and Turin route ids give trams, trolleybuses and a funicul
   assert.equal(mode('gtt-torino', '6U'), 'bus');
   assert.equal(mode('gtt-torino', null), 'bus', 'no route: the default');
 });
+
+test('HSL Helsinki decodes JORE route ids into public line numbers', () => {
+  const hsl = getTransitFeed('hsl-helsinki');
+  assert.equal(transitRouteLabel(hsl, '1004'), '4');
+  assert.equal(transitRouteLabel(hsl, '1006T'), '6T');
+  assert.equal(transitRouteLabel(hsl, '1011'), '11');
+  assert.equal(transitRouteLabel(hsl, '1020'), '20');
+  assert.equal(transitRouteLabel(hsl, '4300'), '300');
+  assert.equal(transitRouteLabel(hsl, '31M1'), 'M1');
+  assert.equal(transitRouteLabel(hsl, '31M2'), 'M2');
+  assert.equal(transitRouteLabel(hsl, '3001I'), 'I');
+  assert.equal(transitRouteLabel(hsl, '3002A'), 'A');
+  assert.equal(transitRouteLabel(hsl, '100H'), 'H');
+  assert.equal(transitRouteLabel(hsl, '2246KT'), '246KT');
+  assert.equal(transitRouteLabel(hsl, '2349BK'), '349BK');
+  assert.equal(transitRouteLabel(hsl, '4587BK'), '587BK');
+  assert.equal(transitRouteLabel(hsl, '550'), '550');
+});

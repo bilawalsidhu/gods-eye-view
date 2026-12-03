@@ -13,7 +13,7 @@ export const CALL_TURN_MS = 35_000;
  */
 export const SUPERSEDED_RESPONSE_MEMORY = 8;
 
-/** Return whether a voice transition should pause Radio playback. */
+/** Return whether a voice transition should duck Radio playback. */
 export function shouldPauseRadioForVoice({
   status = 'idle',
   speaker = 'idle',
@@ -28,21 +28,28 @@ export function shouldPauseRadioForVoice({
   );
 }
 
-/** Successful Radio voice actions that should hand control back to playing audio. */
-export function shouldStopVoiceAfterRadioTool(result) {
-  return Boolean(
-    result?.ok &&
-    result.action === 'control_radio' &&
-    ['play', 'resume', 'select', 'next', 'previous'].includes(
-      result.radioAction,
-    ),
+/**
+ * Return whether voice has gone quiet enough for Radio to be heard again:
+ * listening, nobody speaking, no reply in progress and no Space hold.
+ */
+export function shouldReleaseRadioForVoice({
+  status = 'idle',
+  speaker = 'idle',
+  pushToTalkKeyHeld = false,
+  responseActive = false,
+} = {}) {
+  return (
+    status === 'listening' &&
+    speaker === 'idle' &&
+    !pushToTalkKeyHeld &&
+    !responseActive
   );
 }
 
-/** Verify muted broadcaster playback before closing voice and releasing Radio. */
+/** Verify muted broadcaster playback, then let Radio be heard beside voice. */
 export async function startPreparedRadioAfterPlaybackReady(
   result,
-  { prepareRadio, stopVoice, cancelRadio, isCurrent = () => true } = {},
+  { prepareRadio, cancelRadio, isCurrent = () => true } = {},
 ) {
   if (!result?.ok || !result.radioPlaybackRequested)
     return { handled: false, result };
@@ -64,7 +71,6 @@ export async function startPreparedRadioAfterPlaybackReady(
         },
       };
     }
-    stopVoice?.();
     return {
       handled: true,
       result: {
@@ -87,10 +93,13 @@ export async function startPreparedRadioAfterPlaybackReady(
   }
 }
 
-/** Silence both broadcaster audio and tuner static when voice owns the speaker. */
-export function silenceRadioForVoice({ duckRadio, pauseRadio } = {}) {
+/**
+ * Silence Radio while voice owns the speaker. The stream keeps playing muted,
+ * so Radio comes back when voice goes quiet.
+ */
+export function silenceRadioForVoice({ duckRadio } = {}) {
   duckRadio?.();
-  return pauseRadio?.() || false;
+  return false;
 }
 
 export function shouldSendViewportImage(viewScale) {
@@ -180,7 +189,7 @@ export function responseInstructionForToolResult(result) {
     return `This Radio action completed, and Radio remains ${state} as requested: it is not playing, and the request was not cancelled. ${REQUEST_PROGRESS}`;
   }
   if (result?.action === 'control_radio' && result.radioPlaybackRequested) {
-    return `Radio playback is prepared and starts once this reply ends ("Turning on the radio."); it is not playing yet. ${REQUEST_PROGRESS}`;
+    return `Radio playback is prepared: it starts once this reply ends and is not playing yet. ${REQUEST_PROGRESS}`;
   }
   if (result?.schedule === 'silent') {
     return `That was a lookup; its result is the state it read. ${REQUEST_PROGRESS} ${APP_GUIDANCE}`;
