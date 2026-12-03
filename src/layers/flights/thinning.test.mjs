@@ -450,3 +450,133 @@ test('runtime tuning hook supports get, set, reset, stats, clamping, and globalT
   assert.equal(typeof globalThis.__gevFlightThinTuning?.reset, 'function');
   assert.equal(typeof globalThis.__gevFlightThinTuning?.stats, 'function');
 });
+
+test('departing expired hidden flight refreshes live dead-reckoned position and uses batch projectMany', () => {
+  const icons = createContactIcons();
+  const data = new Map();
+  const replanned = [];
+  const pose = nadir(10, 48, 3_000_000);
+  const scalarProject = projector(() => pose);
+  let batchCalls = 0;
+
+  // Two aircraft start overlapping at (10, 48): `leader` is a widebody (wins),
+  // `departing` is a smaller airliner whose icon segment has already expired.
+  data.set('leader', { onGround: false, klass: 'widebody' });
+  data.set('departing', { onGround: false, klass: 'airliner' });
+  icons.put(
+    {
+      id: 'leader',
+      pos: fromDegrees(10, 48, 10_000),
+      motion: { kind: 'hold', courseDeg: 0 },
+      course: 0,
+      size: [20, 20],
+      scale: 1,
+      focus: 1,
+      show: true,
+    },
+    { expiresAt: Infinity },
+  );
+  icons.put(
+    {
+      id: 'departing',
+      pos: fromDegrees(10, 48, 10_000),
+      motion: { kind: 'hold', courseDeg: 0 },
+      course: 0,
+      size: [20, 20],
+      scale: 1,
+      focus: 1,
+      show: true,
+    },
+    { expiresAt: 500 },
+  );
+
+  let departingLon = 10;
+  const flightState = {
+    _icons: icons,
+    _viewer: {},
+    records: { data },
+    _categories: {
+      airliners: true,
+      regional: true,
+      business: true,
+      light: true,
+      helicopters: true,
+      other: true,
+    },
+    _trackedIcao: null,
+    _pendingTrackIcao: null,
+    _restoreTrackCandidateIcao: null,
+    _models: new Set(),
+    _focusEvidenceIds: new Set(),
+    _flightFilter: null,
+    _cockpitContactMode: false,
+    _thinningDirty: false,
+    _thinningHashes: new Map(),
+  };
+
+  const parts = {
+    categories: createCategories({ flightState, services: {} }),
+    icons: {
+      _displayMs: () => 1_000,
+      _aboveHorizon: () => true,
+      _planIcon: (id) => replanned.push(id),
+      _syncRecede: () => {},
+      _syncFarScale: () => {},
+    },
+    motion: {
+      _displayTimeAt: (ms) => ms,
+      _deadReckon: (id, out) => {
+        if (id !== 'departing') return null;
+        const p = fromDegrees(departingLon, 48, 10_000);
+        out.x = p.x;
+        out.y = p.y;
+        out.z = p.z;
+        return out;
+      },
+    },
+  };
+
+  const thinning = createThinning({
+    flightState,
+    services: {},
+    parts,
+    tuning: createFlightThinTuning(),
+    cameraPose: () => pose,
+    projectMany: (source, out) => {
+      batchCalls += 1;
+      for (let i = 0; i < source.length / 3; i += 1) {
+        const s = scalarProject({
+          x: source[i * 3],
+          y: source[i * 3 + 1],
+          z: source[i * 3 + 2],
+        });
+        out[i * 2] = s.x;
+        out[i * 2 + 1] = s.y;
+      }
+    },
+    viewSize: () => VIEW,
+  });
+
+  // Pass 1: overlapping at (10, 48) -> leader wins, departing is thinned without replanning.
+  thinning.refresh(0);
+  assert.equal(batchCalls, 1, 'batch projectMany is called once per pass');
+  assert.equal(icons.thinned('leader'), false);
+  assert.equal(icons.thinned('departing'), true);
+  assert.deepEqual(replanned, [], 'thinned flight incurs zero GPU replans');
+
+  // Pass 2: live dead-reckoning moves departing far clear (14°E) even though its
+  // icon segment is still expired at 10°E -> thinning detects it is clear and reveals it.
+  departingLon = 14;
+  thinning.refresh(2_000);
+  assert.equal(batchCalls, 2);
+  assert.equal(
+    icons.thinned('departing'),
+    false,
+    'departing expired flight reappears once clear of the stationary winner',
+  );
+  assert.deepEqual(
+    replanned,
+    ['departing'],
+    'reappearing expired flight triggers _planIcon once on reveal',
+  );
+});

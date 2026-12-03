@@ -62,8 +62,8 @@ export function createThinning({
   tuning = flightThinTuning,
   cameraPose = () =>
     flightState._viewer ? findCamera(flightState._viewer)?.pose() : null,
-  project = (position) =>
-    findQuery(flightState._viewer)?.project(position) ?? null,
+  project = null,
+  projectMany = null,
   viewSize = () => {
     const canvas = canvasOf(flightState._viewer);
     return {
@@ -82,6 +82,10 @@ export function createThinning({
   let lastCockpit = false;
   let tunedVersion = tuning.version;
   let candidateSlots = new Int32Array(0);
+  let projSlots = new Int32Array(0);
+  let projWorldXyz = new Float64Array(0);
+  let projScreenXy = new Float32Array(0);
+  let projDistM = new Float64Array(0);
 
   const liveStats = { drawn: 0, total: 0, thinned: 0, heightM: Number.NaN };
 
@@ -90,6 +94,10 @@ export function createThinning({
     let next = candidateSlots.length > 0 ? candidateSlots.length : 256;
     while (next < needed) next <<= 1;
     candidateSlots = new Int32Array(next);
+    projSlots = new Int32Array(next);
+    projWorldXyz = new Float64Array(next * 3);
+    projScreenXy = new Float32Array(next * 2);
+    projDistM = new Float64Array(next);
   }
 
   function _isEmergencyMeta(meta) {
@@ -229,7 +237,12 @@ export function createThinning({
 
     thinner.begin(count);
     ensureCandidateSlots(count);
-    let candidateCount = 0;
+    const deadReckon =
+      typeof parts.motion?._deadReckon === 'function'
+        ? parts.motion._deadReckon
+        : null;
+    let renderTime = null;
+    let projCount = 0;
 
     for (let i = 0; i < count; i += 1) {
       const id = ids[i];
@@ -239,31 +252,76 @@ export function createThinning({
         icons.setThinned(id, false);
         continue;
       }
-      const position = icons.position(id, t, scratch);
+      // Refresh expired hidden flights from live dead-reckoning without writing
+      // to GPU/Cesium so departing contacts reappear cleanly once clear.
+      let position;
+      if (deadReckon && icons.expires(id) <= t) {
+        if (renderTime === null) {
+          renderTime =
+            typeof parts.motion?._displayTimeAt === 'function'
+              ? parts.motion._displayTimeAt(t)
+              : t;
+        }
+        position =
+          deadReckon(id, scratch, renderTime) ?? icons.position(id, t, scratch);
+      } else {
+        position = icons.position(id, t, scratch);
+      }
       if (!position) {
         _applyThinnedState(icons, id, false, t);
         continue;
       }
       if (!parts.icons._aboveHorizon(position, horizon)) continue;
-      const screen = project(position);
-      if (
-        !screen ||
-        !(
-          screen.x >= 0 &&
-          screen.x <= width &&
-          screen.y >= 0 &&
-          screen.y <= height
-        )
-      )
-        continue;
+      const p3 = projCount * 3;
+      projSlots[projCount] = i;
+      projWorldXyz[p3] = position.x;
+      projWorldXyz[p3 + 1] = position.y;
+      projWorldXyz[p3 + 2] = position.z;
+      projDistM[projCount] = distance(pose.position, position);
+      projCount += 1;
+    }
 
+    if (projCount > 0) {
+      const query = flightState._viewer ? findQuery(flightState._viewer) : null;
+      if (typeof projectMany === 'function') {
+        projectMany(projWorldXyz.subarray(0, projCount * 3), projScreenXy);
+      } else if (!project && typeof query?.projectMany === 'function') {
+        query.projectMany(
+          projWorldXyz.subarray(0, projCount * 3),
+          projScreenXy,
+        );
+      } else {
+        const scalarProject =
+          typeof project === 'function'
+            ? project
+            : (pos) => query?.project?.(pos) ?? null;
+        for (let k = 0; k < projCount; k += 1) {
+          const p3 = k * 3;
+          scratch.x = projWorldXyz[p3];
+          scratch.y = projWorldXyz[p3 + 1];
+          scratch.z = projWorldXyz[p3 + 2];
+          const s = scalarProject(scratch);
+          projScreenXy[k * 2] = s ? s.x : Number.NaN;
+          projScreenXy[k * 2 + 1] = s ? s.y : Number.NaN;
+        }
+      }
+    }
+
+    let candidateCount = 0;
+    for (let k = 0; k < projCount; k += 1) {
+      const sx = projScreenXy[k * 2];
+      const sy = projScreenXy[k * 2 + 1];
+      if (!(sx >= 0 && sx <= width && sy >= 0 && sy <= height)) continue;
+
+      const slot = projSlots[k];
+      const id = ids[slot];
       const meta = data.get(id);
       const item = icons.item(id);
       const sizePx =
         Math.max(item?.size?.[0] ?? 20, item?.size?.[1] ?? 20) *
         (item?.scale ?? 1) *
         shrink *
-        scaleAt(item?.scaleByDistance, distance(pose.position, position));
+        scaleAt(item?.scaleByDistance, projDistM[k]);
 
       const pinned = _pinned(id, meta, focusFlightId, spotlightOn);
       const smallType = _yields(id, meta, largerShown);
@@ -276,18 +334,8 @@ export function createThinning({
         hashCache?.set(id, hash);
       }
 
-      thinner.add(
-        i,
-        id,
-        screen.x,
-        screen.y,
-        sizePx,
-        rank,
-        hash,
-        pinned,
-        smallType,
-      );
-      candidateSlots[candidateCount++] = i;
+      thinner.add(slot, id, sx, sy, sizePx, rank, hash, pinned, smallType);
+      candidateSlots[candidateCount++] = slot;
     }
 
     thinner.solve(tuning.overlap, _solveOut);

@@ -35,18 +35,37 @@ function makePerspectiveRig({
   const metersPerDegLat = 111_320;
   const metersPerDegLon =
     metersPerDegLat * Math.cos((centerLat * Math.PI) / 180);
+  let projectCalls = 0;
+  let projectManyCalls = 0;
+  function projectCoords(x, y, z) {
+    const geo = toLonLatH({ x, y, z });
+    if (!geo) return null;
+    const dxM = (geo.lon - centerLon) * metersPerDegLon;
+    const dyM = (geo.lat - centerLat) * metersPerDegLat;
+    const mpp = (2 * heightM * Math.tan(fovy / 2)) / height;
+    if (!(mpp > 0)) return null;
+    return {
+      x: width / 2 + dxM / mpp,
+      y: height / 2 - dyM / mpp,
+    };
+  }
   const query = {
     project(position) {
-      const geo = toLonLatH(position);
-      if (!geo) return null;
-      const dxM = (geo.lon - centerLon) * metersPerDegLon;
-      const dyM = (geo.lat - centerLat) * metersPerDegLat;
-      const mpp = (2 * heightM * Math.tan(fovy / 2)) / height;
-      if (!(mpp > 0)) return null;
-      return {
-        x: width / 2 + dxM / mpp,
-        y: height / 2 - dyM / mpp,
-      };
+      projectCalls += 1;
+      return projectCoords(position.x, position.y, position.z);
+    },
+    projectMany(source, out) {
+      projectManyCalls += 1;
+      const count = source.length / 3;
+      for (let i = 0; i < count; i += 1) {
+        const s = projectCoords(
+          source[i * 3],
+          source[i * 3 + 1],
+          source[i * 3 + 2],
+        );
+        out[i * 2] = s ? s.x : Number.NaN;
+        out[i * 2 + 1] = s ? s.y : Number.NaN;
+      }
     },
   };
   const canvas = { clientWidth: width, clientHeight: height };
@@ -73,6 +92,12 @@ function makePerspectiveRig({
     canvas,
     drawSet,
     shownItems,
+    get projectCalls() {
+      return projectCalls;
+    },
+    get projectManyCalls() {
+      return projectManyCalls;
+    },
     setHeight(nextM) {
       heightM = nextM;
     },
@@ -86,20 +111,20 @@ test('live vessels thin dense coastal clusters smoothly in screen space at Globe
     const lat = 51.0 + (i % 10) * 0.12;
     const lon = 2.0 + Math.floor(i / 10) * 0.15;
     const isFishing = i >= 60 && i < 80;
-    const isMoored = i >= 80;
+    const isMooredHarbor = i >= 80;
     fleet.push(
       observation(`v-${i}`, {
         mmsi: String(200000000 + i),
         name: isFishing
           ? `TRAWLER ${i}`
-          : isMoored
-            ? `BERTHED ${i}`
+          : isMooredHarbor
+            ? `HARBOR LAUNCH ${i}`
             : `TANKER ${i}`,
-        type: isFishing ? '30' : '80',
+        type: isFishing ? '30' : isMooredHarbor ? '99' : '80',
         latitude: lat,
         longitude: lon,
-        length: isFishing ? 24 : 240,
-        speedMps: isMoored ? 0 : 7.2,
+        length: isFishing || isMooredHarbor ? 24 : 240,
+        speedMps: isMooredHarbor ? 0 : 7.2,
       }),
     );
   }
@@ -315,6 +340,138 @@ test('non-overlapping Taiwan Strait vessels have zero cliff across 86 km to 195 
       rig.shownItems.get('strait-2')?.show,
       true,
       'small-craft suppression releases cleanly below 1,000 km',
+    );
+  } finally {
+    clearSpotlight();
+    layer.destroy();
+  }
+});
+
+test('departing hidden vessel samples live placement via projectMany and reappears once clear; moored military and large hulls stay visible at orbital height', async () => {
+  const fleet = [
+    observation('stationary-tanker', {
+      mmsi: '416100001',
+      name: 'VLCC LEADER',
+      type: '80',
+      latitude: 24.0,
+      longitude: 119.5,
+      length: 320,
+      speedMps: 7.5,
+    }),
+    observation('departing-cargo', {
+      mmsi: '416100002',
+      name: 'DEPARTING CARGO',
+      type: '70',
+      latitude: 24.0,
+      longitude: 119.5,
+      length: 180,
+      speedMps: 7.0,
+    }),
+    observation('anchored-tanker', {
+      mmsi: '416100005',
+      name: 'VLCC ANCHOR',
+      type: '80',
+      latitude: 23.0,
+      longitude: 121.0,
+      length: 320,
+      speedMps: 0,
+    }),
+    observation('moored-carrier', {
+      mmsi: '416100003',
+      name: 'CVN PIER',
+      type: '35',
+      latitude: 26.0,
+      longitude: 122.0,
+      length: 330,
+      speedMps: 0,
+    }),
+    observation('moored-small', {
+      mmsi: '416100004',
+      name: 'SMALL LAUNCH',
+      type: '99',
+      latitude: 22.0,
+      longitude: 117.0,
+      length: 18,
+      speedMps: 0,
+    }),
+  ];
+
+  let departingLon = 119.5;
+  const placement = {
+    observe() {},
+    forget() {},
+    clear() {},
+    place(id) {
+      if (id === 'departing-cargo') return { lat: 24.0, lon: departingLon };
+      return null;
+    },
+  };
+
+  const rig = makePerspectiveRig({
+    centerLon: 119.5,
+    centerLat: 24.0,
+    initialHeightM: 195_000,
+  });
+
+  const { layer, drawFrame } = await setupVesselLayer(fleet, {
+    camera: rig.camera,
+    query: rig.query,
+    canvas: rig.canvas,
+    drawSet: rig.drawSet,
+    placement,
+  });
+
+  try {
+    drawFrame();
+    assert.ok(
+      rig.projectManyCalls >= 1,
+      'vessel thinning uses batch query.projectMany',
+    );
+    assert.equal(
+      rig.projectCalls,
+      0,
+      'vessel thinning never falls back to scalar query.project when projectMany exists',
+    );
+    assert.equal(
+      rig.shownItems.get('stationary-tanker')?.show,
+      true,
+      'higher-rank tanker wins initial overlap',
+    );
+    assert.equal(
+      rig.shownItems.get('departing-cargo')?.show,
+      false,
+      'overlapping cargo vessel starts thinned',
+    );
+
+    // Move departing vessel clear via live placement (even while hidden so
+    // followPlacements skips it) -> next visibility pass samples live placement
+    // and reveals it immediately.
+    departingLon = 120.2;
+    layer.testing.parts.rendering.updateVisibility(true);
+    assert.equal(
+      rig.shownItems.get('departing-cargo')?.show,
+      true,
+      'departing hidden vessel reappears once clear of stationary winner',
+    );
+
+    // Climb to orbital height (2,000 km): moored naval carrier and large moored
+    // VLCC tanker stay visible, while moored small launch (18 m) yields.
+    rig.setHeight(2_000_000);
+    layer.testing.parts.rendering.updateVisibility(true);
+    assert.equal(
+      rig.shownItems.get('moored-carrier')?.show,
+      true,
+      'moored military vessel is exempt from orbital small-craft hide',
+    );
+    assert.equal(
+      rig.shownItems.get('anchored-tanker')?.show,
+      true,
+      'anchored large tanker is exempt from orbital small-craft hide',
+    );
+    assert.equal(
+      rig.shownItems.get('moored-small')?.show,
+      false,
+      'moored small harbor launch yields at orbital height',
     );
   } finally {
     clearSpotlight();

@@ -42,6 +42,7 @@ export async function setupVesselLayer(
     panel = null,
     groundFloor = null,
     meshFloor = null,
+    placement = null,
     track = null,
     camera = null,
     query = null,
@@ -129,6 +130,7 @@ export async function setupVesselLayer(
       },
       ...(groundFloor && { groundFloor }),
       ...(meshFloor && { meshFloor }),
+      ...(placement && { placement }),
     },
   });
   const icons = createIconBook(drawSet);
