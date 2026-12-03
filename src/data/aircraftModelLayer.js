@@ -1479,6 +1479,8 @@ export function createAircraftModels({
     if (nowMs - state._lastFleetTickMs < policy.FLEET_DR_INTERVAL_MS) return;
     state._lastFleetTickMs = nowMs;
     const pose = _pose();
+    // Following the clock, the records are for the time shown.
+    parts.timelineRecords?.pass(nowMs);
     // Every contact in this pass shares the same delayed display instant.
     const t = parts.icons._displayMs();
 
