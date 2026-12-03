@@ -273,3 +273,25 @@ test('onto another surface, or far from its last measurement, an aircraft takes 
   t.mock.timers.tick(1000);
   assert.equal(snap.heightFor(viewer, 'a00001', along(171)), 1660);
 });
+
+test('an aircraft’s height depends on where it is asked for, not on who asked elsewhere', () => {
+  const viewer = makeViewer();
+  const snap = createGroundSnap({ groundFloor });
+  snap.heightFor(viewer, 'a00001', along(0));
+  viewer.ground.heightM = 1651;
+  assert.equal(snap.heightFor(viewer, 'a00001', along(51)), 1650);
+  assert.equal(snap.heightFor(viewer, 'a00001', along(80)), 1651);
+  assert.equal(snap.heightFor(viewer, 'a00001', along(51)), 1650);
+});
+
+test('an aircraft that stopped while its tiles streamed takes its height when they settle', () => {
+  const viewer = makeViewer();
+  const snap = createGroundSnap({ groundFloor });
+  snap.heightFor(viewer, 'a00001', along(0));
+  viewer.surfaceLoaded = false;
+  viewer.ground.heightM = 1651;
+  assert.equal(snap.heightFor(viewer, 'a00001', along(51)), 1650);
+  assert.equal(snap.heightFor(viewer, 'a00001', along(51)), 1650);
+  viewer.surfaceLoaded = true;
+  assert.equal(snap.heightFor(viewer, 'a00001', along(51)), 1651);
+});

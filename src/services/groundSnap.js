@@ -78,6 +78,9 @@ const STEP_BLEND_M = 25;
  *  measurement has rolled there (m); one further off was held while tiles
  *  streamed, or the clock jumped, and takes its new height at once. */
 const ROLLED_MAX_M = 60;
+/** @constant {number} Moved less than this since it last asked, a contact
+ *  stands still (m). */
+const STOPPED_M = 0.01;
 /** First retry delay after a sample finds no ground (ms); doubles per consecutive miss. */
 const RETRY_BASE_MS = 2000;
 /** Backoff cap (ms) — on the OSM fallback (no tile skin) sampleHeight misses forever. */
@@ -121,10 +124,12 @@ function _tilesReady(viewer) {
 export function createGroundSnap({ groundFloor }) {
   const { cachedMeshFloor, meshFloorPreferred, reportValidatedMeshFloorCell } =
     groundFloor;
-  /** @type {Map<string, {h: number|null, fromM?: number|null, samplePos: {x: number, y: number, z: number}|null,
+  /** @type {Map<string, {h: number|null, fromM?: number|null,
+   *  waitedAt?: {x: number, y: number, z: number}|null, samplePos: {x: number, y: number, z: number}|null,
    *  held: boolean, nextRetryMs: number, misses: number}>} Per-icao snap state:
    *  the sampled height, the height it stood at before while it blends from that
-   *  (`fromM`), and the surface point it was measured at, whether that
+   *  (`fromM`), where it last asked while held (`waitedAt`), and the surface
+   *  point it was measured at, whether that
    *  pair is still the fresh answer or has been demoted to a bounded last-known
    *  (`held`), and the retry backoff a miss earned. */
   const entries = new Map();
@@ -164,18 +169,17 @@ export function createGroundSnap({ groundFloor }) {
     if (fresh != null && fresh - entry.h > HELD_SNAP_CONTRADICTION_M) {
       return dropHold(entry);
     }
+    entry.waitedAt = surfacePos;
     return entry.h;
   }
 
   /** The height a contact stands at: its measurement, reached from the height
-   *  it stood at before over STEP_BLEND_M of travel from where it was taken. */
+   *  it stood at before over STEP_BLEND_M from where it was taken. Only the
+   *  place decides: callers asking at other places do not change it. */
   function standingM(entry, surfacePos) {
     if (entry.fromM == null) return entry.h;
     const travelled = Math.sqrt(distanceSquared(surfacePos, entry.samplePos));
-    if (travelled >= STEP_BLEND_M) {
-      entry.fromM = null;
-      return entry.h;
-    }
+    if (travelled >= STEP_BLEND_M) return entry.h;
     return entry.fromM + ((entry.h - entry.fromM) * travelled) / STEP_BLEND_M;
   }
 
@@ -312,10 +316,16 @@ export function createGroundSnap({ groundFloor }) {
     }
     // A fresh sample RELEASES any hold: this is a measurement of where the
     // contact is now, and it outranks a memory of where it was.
+    // One that stopped while its measurement was waited for would never travel
+    // the blend.
+    const stopped =
+      entry?.waitedAt != null &&
+      distanceSquared(surfacePos, entry.waitedAt) < STOPPED_M * STOPPED_M;
     const stoodM = heldSnapM(entry, surfacePos);
     // Further apart than one surface's slope is another surface: no blend.
     const fromM =
       stoodM != null &&
+      !stopped &&
       Math.abs(sampled - stoodM) <= HELD_SNAP_CONTRADICTION_M &&
       distanceSquared(surfacePos, entry.samplePos) <=
         ROLLED_MAX_M * ROLLED_MAX_M
