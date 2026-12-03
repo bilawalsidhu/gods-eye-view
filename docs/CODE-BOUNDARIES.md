@@ -29,6 +29,7 @@ export inventory. Use declared exports rather than reaching into internal files.
 | `src/app/`             | Construct supplied components, share scene/request services, cancel startup and dispose the application |
 | `src/standalone/`      | Select the default catalog, local sources and setup controls                                            |
 | `src/ui/`              | Navigation generations, restoration, visual state, panel snapshots and their subscriptions              |
+| `src/smartLayers/`     | Pure zoom/time/coverage layer policy, preference storage and DOM-free Smart Layers state machine        |
 | `src/data/`            | Lifecycle, context and feed state; legacy default-layer facades                                         |
 | `src/layers/<family>/` | Source acquisition, records and Cesium resources with explicit controller/renderer owners               |
 | `src/sources/`         | Portable protocols and source contracts; request state belongs to each factory instance                 |
@@ -795,6 +796,10 @@ server adapters without importing search composition.
 `./sources/overpass` exports the quoted-string/comment lexer. The lexer alone is
 not a query validator: spatial bounds, timeouts and other policy remain in the
 server sanitizer. Existing server imports keep their compatibility exports.
+
+`./sources/osm-features` exports the browser client for `/api/osm/features`;
+`./sources/osm-feature-query` exports that route's query compiler, limits and
+answer summary, with no Node dependency, for a server that has its own route.
 
 Runtime formatting discovers tracked and new non-ignored `.js`, `.mjs` and `.cjs`
 files under the configured owned roots. Tests retain explicit adoption. Git and

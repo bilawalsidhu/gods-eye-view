@@ -673,6 +673,7 @@ export function createTracking({
         baroAlt,
         onGround: waypoint.onGround === true,
         timeMs: observedAtMs,
+        track: waypoint.courseDeg,
       });
     }
     if (refresh) {
@@ -698,11 +699,12 @@ export function createTracking({
       token === flightState._trailBackfillToken &&
       icao24 === flightState._trackedIcao;
     await floorTrailHistory({
-      points: parsed.map(({ lat, lon, baroAlt, onGround, timeMs }) => ({
+      points: parsed.map(({ lat, lon, baroAlt, onGround, timeMs, track }) => ({
         lat,
         lon,
         onGround,
         timeMs,
+        track,
         heightM: baroAlt > 0 ? baroAlt + geoidHeight(lat, lon) : null,
       })),
       groundFloor: services.groundFloor,
@@ -1048,13 +1050,37 @@ export function createTracking({
     return lines.join('\n');
   }
 
+  function _buildTrackedLabelModel(icao24) {
+    const info = flightState.records.data.get(icao24);
+    const squawk = info?.squawk;
+    const emergency =
+      info?.emergency?.severity === 'emergency' ||
+      squawk === '7500' ||
+      squawk === '7600' ||
+      squawk === '7700';
+    const stale = _trackedStaleCue(icao24);
+    const model = trackedLabelModelFromText(
+      _trackedLabelText(icao24),
+      emergency ? '#FF4444' : '#39d0ff',
+    );
+    if (emergency) {
+      // i18n-ignore: canonical native-card status token
+      model.status = 'EMERGENCY';
+      model.emphasis = true;
+    } else if (stale.dimmed) {
+      // i18n-ignore: canonical native-card status token
+      model.status = 'STALE';
+    }
+    return model;
+  }
+
   /** Write the explicit tracked presentation model and refresh its host entry. */
 
   function _updateTrackedLabelModel(icao24) {
     if (!flightState._trackedEntity || icao24 !== flightState._trackedIcao)
       return;
     entityRecord(flightState._trackedEntity).labelModel =
-      trackedLabelModelFromText(_trackedLabelText(icao24), '#39d0ff');
+      _buildTrackedLabelModel(icao24);
     refreshTrackedReadout(flightState._trackedEntity);
     // The readout and the context slot describe the same contact — refresh them
     // together so voice never narrates a fix the card has already replaced.
@@ -1325,7 +1351,7 @@ export function createTracking({
     entityRecord(flightState._trackedEntity).trackedId = `flights:${icao24}`;
     entityRecord(flightState._trackedEntity).sprite = sprite;
     entityRecord(flightState._trackedEntity).labelModel =
-      trackedLabelModelFromText(_trackedLabelText(icao24), '#39d0ff');
+      _buildTrackedLabelModel(icao24);
 
     // A follow (Follow, voice, a share link) has no view of the plane to
     // keep: a billboard has a ~zero bounding sphere, so the renderer's default

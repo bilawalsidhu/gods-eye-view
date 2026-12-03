@@ -115,9 +115,11 @@ export function applyVesselOverlayPolicy(
     collisionGroup: 'ambient-card',
     cardStyle: 'tactical',
     // Selected detail cards may move beside the contact to clear solid panels.
+    // A selected card's leader starts close to its tight renderer-owned bracket.
     ...cardClearance(Number(card?.gapPx) || 10, {
-      minGapPx: selected ? 28 : 12,
+      minGapPx: selected ? 20 : 12,
       verticalOnly: !selected,
+      leaderInsetPx: selected ? 10 : 6,
     }),
     maxDistance: selected ? Number.POSITIVE_INFINITY : fadeDistance,
     distanceFadeStartRatio: VESSEL_CARD_FADE_START_RATIO,

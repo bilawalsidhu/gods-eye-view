@@ -41,6 +41,17 @@ const POINT_SCALE_BY_DISTANCE = Object.freeze({
 });
 
 /**
+ * Ambient satellite dots dissolve out smoothly across 1,600 km → 800 km as the
+ * camera descends into G3 Regional so they never snap off on retirement.
+ */
+const POINT_FADE_BY_DISTANCE = Object.freeze({
+  near: 800_000,
+  nearValue: 0.0,
+  far: 1_600_000,
+  farValue: 1.0,
+});
+
+/**
  * The tracked satellite's dot: 14 px in the satellite's own colour with a
  * white outline, drawn over everything. Tracking never recolours it.
  */
@@ -599,6 +610,7 @@ export function createRendering({
       _stationAlphaFactor: 1,
       _spriteAlphaFactor: 1,
       scaleByDistance: POINT_SCALE_BY_DISTANCE,
+      fadeByDistance: POINT_FADE_BY_DISTANCE,
       disableDepthTest: 0,
       show,
       meta: { noradId },

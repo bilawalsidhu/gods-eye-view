@@ -757,6 +757,7 @@ export function createStubRenderer(options = {}) {
     },
     // The stub drapes wherever it is asked to: it never falls back.
     clampState: () => 'draped',
+    setPrefixAlpha: () => false,
     on(event, cb) {
       if (event !== 'clampState') return () => {};
       const entry = { cb, live: true };
