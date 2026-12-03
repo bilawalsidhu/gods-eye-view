@@ -15,8 +15,11 @@ import {
 } from '../geo/ellipsoid.js';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
 import { createDisplayDelay } from './displayDelay.js';
-import { aircraftIcon, FLEET_ICON_PX } from './aircraftIcons.js';
-import { ROTOR_STILL_FRAME } from './rotorFrames.js';
+import {
+  aircraftIcon,
+  FLEET_ICON_PX,
+  ROTOR_STILL_FRAME,
+} from './aircraftIcons.js';
 
 /** A display delay that never changes (ms). */
 const fixedDelay = (ms) => ({ currentMs: ms, step: () => ms });
