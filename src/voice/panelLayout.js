@@ -281,6 +281,12 @@ function layOut({ ui, name, placement = null, handle = null }) {
     if (mobile && !minimized)
       panel.style.width = `${landscape ? Math.min(sheetWidth, dockRect.width) : sheetWidth}px`;
     else panel.style.removeProperty('width');
+    // The CSS cap assumes the dock near the bottom; on a phone held sideways
+    // the timeline lifts it, so the panel fits the room left and scrolls.
+    const room = Math.min(dockRect?.top ?? Infinity, box.top) - 24;
+    if (mobile && !minimized && Number.isFinite(room))
+      panel.style.maxHeight = `${Math.max(120, room)}px`;
+    else panel.style.removeProperty('max-height');
     const before = snapNext ? panel.getBoundingClientRect() : null;
     const rect = panel.getBoundingClientRect();
     const base = Math.min(dockRect?.top ?? Infinity, box.top);
