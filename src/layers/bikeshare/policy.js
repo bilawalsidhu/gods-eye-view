@@ -135,13 +135,13 @@ export const POINT_SCALE_BY_DISTANCE = Object.freeze({
   farValue: 0.4,
 });
 
-/** Station dots fade out with distance. */
+/** Station dots fade out smoothly to zero by 50 km so they emerge seamlessly into G5/G6. */
 
 export const POINT_FADE_BY_DISTANCE = Object.freeze({
   near: 200,
   nearValue: 1.0,
-  far: 180000,
-  farValue: 0.15,
+  far: 50000,
+  farValue: 0.0,
 });
 
 /** Station dots draw over the ground within this many metres of the eye. */

@@ -140,7 +140,7 @@ export class LocationNavigation {
       onPoi: (id, index) => this._onPoiClick(id, index),
       onSearch: (query) => this._locationLookup.run(query),
       onSearchEdit: () => this._setLocationSearchError(null),
-      onReset: () => this.resetToGlobeView(),
+      onReset: () => this.resetToGlobeView({ fullReset: true }),
     });
     // The new lookup's reset settles a replaced lookup's search through the
     // new controls, so it subscribes once they are in place.
@@ -307,7 +307,7 @@ export class LocationNavigation {
    * Fly out to the full globe over the current spot, or to `view` (the start
    * view's shape: `{ lon, lat, height, heading?, pitch? }`, degrees).
    */
-  resetToGlobeView({ view = null } = {}) {
+  resetToGlobeView({ view = null, fullReset = false } = {}) {
     const {
       GLOBE_VIEW,
       flyToGlobeView,
@@ -397,7 +397,17 @@ export class LocationNavigation {
       this._publishGlobeResetting?.(false);
       this._globeResetPromise = null;
       this._cancelGlobeReset = null;
-      if (result.ok) this._noteViewCommand?.();
+      if (result.ok) {
+        this._noteViewCommand?.();
+        if (
+          fullReset &&
+          typeof window !== 'undefined' &&
+          typeof window.dispatchEvent === 'function' &&
+          typeof CustomEvent === 'function'
+        ) {
+          window.dispatchEvent(new CustomEvent('gev:globe-reset'));
+        }
+      }
       resolveReset(result);
     };
     this._cancelGlobeReset = () => finish(true);

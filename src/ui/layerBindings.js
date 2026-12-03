@@ -262,13 +262,41 @@ export class LayerBindings {
       this._dataManagerUnsubscribe();
       this._dataManagerUnsubscribe = null;
     }
+    if (this._dataManagerActivityUnsubscribe) {
+      this._dataManagerActivityUnsubscribe();
+      this._dataManagerActivityUnsubscribe = null;
+    }
     this._contextControls.connect(this._dataManager);
     this._spaceMissionsControls?.connect(this._dataManager);
+    this.services?.registerDetectionLayers?.(
+      this._dataManager?.layers ?? new Map(),
+    );
     if (typeof this._dataManager?.subscribe === 'function') {
       this._dataManagerUnsubscribe = this._dataManager.subscribe((change) => {
+        if (
+          this._dataManager?.layers &&
+          (change?.type === 'registered' || change?.type === 'unregistered')
+        ) {
+          this.services?.registerDetectionLayers?.(this._dataManager.layers);
+        }
+        this.services?.markDetectionSourcesChanged?.(
+          change?.layerId || 'layer-change',
+        );
         this._feedback._loadingFeedbackEvent = change;
         this._updateGlobalLoadingFeedback(performance.now());
       });
+    }
+    if (typeof this._dataManager?.subscribeActivity === 'function') {
+      this._dataManagerActivityUnsubscribe =
+        this._dataManager.subscribeActivity((event) => {
+          if (event?.type !== 'registrations') return;
+          if (this._dataManager?.layers) {
+            this.services?.registerDetectionLayers?.(this._dataManager.layers);
+          }
+          this.services?.markDetectionSourcesChanged?.(
+            event?.layerId || 'registrations',
+          );
+        });
     }
     this._updateGlobalLoadingFeedback(performance.now());
     this._syncContextModeButtons();
@@ -326,6 +354,9 @@ export class LayerBindings {
   disconnect() {
     this._dataManagerUnsubscribe?.();
     this._dataManagerUnsubscribe = null;
+    this._dataManagerActivityUnsubscribe?.();
+    this._dataManagerActivityUnsubscribe = null;
+    this.services?.registerDetectionLayers?.(new Map());
     this._directionsShellModule?.attachShellServices?.(null);
     this._directionsShellModule = null;
     this._dataManager = null;

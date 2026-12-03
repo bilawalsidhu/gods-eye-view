@@ -100,6 +100,16 @@ export function aircraftRecessionFactors(
   );
 }
 
+/** The sprite scale alone for a detection sweep, with kept factor storage. */
+export function aircraftRecessionScale(cameraDistanceM, cameraHeightM) {
+  return aircraftRecessionFactorsResolved(
+    cameraDistanceM,
+    cameraHeightM,
+    _params,
+    _scratchFactors,
+  ).scale;
+}
+
 /**
  * The alpha an aircraft draws with: base × max(combined floor, focus × limb
  * haze). Icon sets compose the same thing in their shader; models need it here.

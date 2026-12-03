@@ -1,4 +1,13 @@
-import { onFollowChanged } from '../data/followed.js';
+import { followedOf, onFollowChanged } from '../data/followed.js';
+import { getSelectedEntityContext } from '../data/contextStore.js';
+import { LAYER_RESTORE_ORIGINS } from '../data/layerState.js';
+import { worldClock } from '../time/worldClock.js';
+import { createSmartLayersController } from '../smartLayers/controller.js';
+import { createSmartLayersPresenter } from '../ui/smartLayersPresenter.js';
+import {
+  isCoreSmartLayersPaused,
+  observeCoreSmartLayersPause,
+} from './smartLayersPause.js';
 import {
   bootStories,
   stopVoiceForStories,
@@ -22,7 +31,7 @@ import { initImageryBoxTool } from '../ui/imageryBoxTool.js';
 import { createRecentImageryPanel } from '../ui/recentImagery.js';
 import { createDataLibrary } from '../library/controller.js';
 import { flyToLibraryExtent } from '../library/camera.js';
-import { openingPlaying } from './openingIntro.js';
+import { openingPlaying, subscribeOpeningState } from './openingIntro.js';
 import { stopGlobeJump } from '../globeJump.js';
 import { createLibraryBrowser } from '../ui/libraryBrowser.js';
 import { useDataLibraryStore } from '../ui/stores/dataLibrary.js';
@@ -72,6 +81,7 @@ export function createApplicationTools({
   sceneDataPacks,
   drawMarkActions = [],
   library = {},
+  smartLayers = undefined,
   signal,
   defer,
 }) {
@@ -99,6 +109,107 @@ export function createApplicationTools({
   // Stop the module-wide jump at teardown so the next application starts idle.
   defer(stopGlobeJump);
   onSceneDirector?.(sceneDirector);
+  let smartLayersController = null;
+  if (smartLayers !== false) {
+    const hasRealShareState = () =>
+      Boolean(
+        styleManager._initialShareState &&
+        styleManager._initialShareState.layerOrigin !==
+          LAYER_RESTORE_ORIGINS.local,
+      );
+    let initialSharePending = hasRealShareState();
+    const isCorePaused = () =>
+      isCoreSmartLayersPaused({
+        doc: document,
+        styleManager,
+        sceneDirector,
+        openingPlaying,
+        isEmbeddedInline,
+        initialSharePending: () => initialSharePending,
+      });
+    const protectedLayerIds = () => {
+      const ids = new Set();
+      const selected = getSelectedEntityContext({ dataManager });
+      if (selected?.layerId) ids.add(selected.layerId);
+      const followed = followedOf(viewer);
+      if (followed) {
+        const recordLayer = followed.entity
+          ? readEntityRecord(followed.entity)?.layerId
+          : null;
+        if (recordLayer) ids.add(recordLayer);
+        else if (typeof followed.key === 'string') {
+          const prefix = followed.key.split(':')[0];
+          if (prefix && dataManager.layers.has(prefix)) ids.add(prefix);
+        }
+      }
+      return ids;
+    };
+    smartLayersController = createSmartLayersController({
+      manager: dataManager,
+      camera: renderer.camera,
+      clock: worldClock,
+      paused: isCorePaused,
+      selectionLayerId: protectedLayerIds,
+      startLayerIds: styleManager._shareRestoration?._startLayers ?? [],
+      hasShareState: hasRealShareState,
+      host: smartLayers && typeof smartLayers === 'object' ? smartLayers : {},
+    });
+    const smartLayersPresenter = createSmartLayersPresenter({
+      controller: smartLayersController,
+      presentation: data.presentation,
+    });
+    const syncSmartPause = () => {
+      smartLayersController.syncPause();
+      smartLayersPresenter.syncSuppression();
+    };
+    const onInitialShareSettled = () => {
+      initialSharePending = false;
+      smartLayersController.notifyInitialShareRestoreSettled();
+    };
+    const onNavShareSettled = (event) => {
+      const detail = event?.detail;
+      const isShare =
+        typeof detail?.dormantShare === 'boolean'
+          ? detail.dormantShare
+          : detail?.layerOrigin !== LAYER_RESTORE_ORIGINS.local;
+      smartLayersController.notifyNavigationRestoreSettled({ isShare });
+    };
+    const onGlobeReset = () => {
+      smartLayersController.notifyGlobeReset();
+    };
+    void Promise.resolve(styleManager.initialRestorePromise).finally(
+      onInitialShareSettled,
+    );
+    window.addEventListener(
+      'gev:initial-share-restore-settled',
+      onInitialShareSettled,
+    );
+    window.addEventListener(
+      'gev:share-navigation-restore-settled',
+      onNavShareSettled,
+    );
+    window.addEventListener('gev:globe-reset', onGlobeReset);
+    const stopCorePauseObservers = observeCoreSmartLayersPause({
+      doc: document,
+      pinia: applicationPinia(),
+      subscribeOpeningState,
+      onChange: syncSmartPause,
+    });
+    defer(() => {
+      window.removeEventListener(
+        'gev:initial-share-restore-settled',
+        onInitialShareSettled,
+      );
+      window.removeEventListener(
+        'gev:share-navigation-restore-settled',
+        onNavShareSettled,
+      );
+      window.removeEventListener('gev:globe-reset', onGlobeReset);
+      stopCorePauseObservers();
+      smartLayersPresenter.destroy();
+      smartLayersController.destroy();
+    });
+  }
   // Stories: GEV scenes on this globe, from a Stories button. Its screens,
   // styles, story data and controller load on first use.
   const storiesStore = useStoriesStore(applicationPinia());
@@ -327,6 +438,9 @@ export function createApplicationTools({
       surfaceServices: operations.surface,
       requestRender: governorRequestRender,
       entityRecords: { read: readEntityRecord, write: entityRecord },
+      ...(smartLayersController
+        ? { smartLayers: { getState: () => smartLayersController.getState() } }
+        : {}),
     },
     // What the renderer's plugin lets QA scripts read (the Cesium viewer and
     // its photoreal tileset, for the default renderer), in place of the
@@ -385,6 +499,7 @@ export function createApplicationTools({
     sceneDirector,
     annotations,
     voiceCommands,
+    smartLayers: smartLayersController,
     pointer: {
       claim: claimPointer,
       release: releasePointer,

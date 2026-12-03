@@ -8,6 +8,7 @@ import {
   createGoogleTokenTileset,
   loadPhotorealisticTileset,
   photorealCacheBudget,
+  PHOTOREAL_STREAMING_OPTIONS,
   TILE_RETRY_MAX_MS,
   TILE_RETRY_MS,
   TOKEN_REFRESH_MS,
@@ -425,4 +426,32 @@ test('a refusal not for the token is not tried again', async (t) => {
   const { root } = await tokenTileset(t, source, () => 404);
   await assert.rejects(root.getDerivedResource({ url: 'a.glb' }).fetchJson());
   assert.equal(source.calls.length, 1);
+});
+
+test('every Google 3D route enables flight preloading and foveated streaming without expanding budgets', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const Cesium = fakeCesium();
+  await createGoogleDirectTileset(Cesium, 'direct-key', { budget: PHONE });
+  const tokenTile = await createGoogleTokenTileset(Cesium, tokens, {
+    budget: PHONE,
+  });
+  tokenTile.destroy();
+  await createGoogleIonTileset(Cesium, 'ion-token', { budget: DESKTOP });
+  assert.equal(Cesium.options.length, 3);
+  for (const opts of Cesium.options) {
+    assert.equal(opts.preloadFlightDestinations, true);
+    assert.equal(opts.foveatedScreenSpaceError, true);
+    assert.equal(
+      opts.foveatedConeSize,
+      PHOTOREAL_STREAMING_OPTIONS.foveatedConeSize,
+    );
+    assert.equal(
+      opts.foveatedTimeDelay,
+      PHOTOREAL_STREAMING_OPTIONS.foveatedTimeDelay,
+    );
+    assert.equal(opts.dynamicScreenSpaceError, true);
+  }
+  assert.equal(Cesium.options[0].cacheBytes, PHONE.cacheBytes);
+  assert.equal(Cesium.options[1].cacheBytes, PHONE.cacheBytes);
+  assert.equal(Cesium.options[2].cacheBytes, DESKTOP.cacheBytes);
 });

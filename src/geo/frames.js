@@ -4,18 +4,17 @@
  * east-north-up frame at a point, rotation about an axis, and the offset a
  * heading, pitch and range puts an eye at.
  */
-import { geodeticSurfaceNormal } from './ellipsoid.js';
+import { geodeticSurfaceNormalInto } from './ellipsoid.js';
 import {
   EPSILON14,
   PI_OVER_TWO,
   add,
   clamp,
-  clone,
+  copyInto,
   cross,
   dot,
   equalsEpsilon,
   negate,
-  normalize,
   scale,
   sub,
   vec,
@@ -52,23 +51,38 @@ export const isIdentity = (frame) =>
 
 /** East-north-up at `origin`. */
 export function eastNorthUp(origin) {
+  return eastNorthUpInto(origin, {
+    x: vec(),
+    y: vec(),
+    z: vec(),
+    origin: vec(),
+  });
+}
+
+/** Write the local basis into an existing frame for a per-contact render sweep. */
+export function eastNorthUpInto(origin, out) {
+  const { x: east, y: north, z: up } = out;
+  copyInto(origin, out.origin);
+  east.z = 0;
   if (
     equalsEpsilon(origin.x, 0, EPSILON14) &&
     equalsEpsilon(origin.y, 0, EPSILON14)
   ) {
-    // At a pole: east is +y, north points away from the pole.
     const sign = Math.sign(origin.z) || 1;
-    return {
-      x: vec(0, 1, 0),
-      y: vec(-sign, 0, 0),
-      z: vec(0, 0, sign),
-      origin: clone(origin),
-    };
+    east.x = north.y = north.z = up.x = up.y = 0;
+    east.y = 1;
+    north.x = -sign;
+    up.z = sign;
+  } else {
+    geodeticSurfaceNormalInto(origin, up);
+    const horizontal = Math.sqrt(origin.y * origin.y + origin.x * origin.x);
+    east.x = -origin.y / horizontal;
+    east.y = origin.x / horizontal;
+    north.x = -up.z * east.y;
+    north.y = up.z * east.x;
+    north.z = up.x * east.y - up.y * east.x;
   }
-  const up = geodeticSurfaceNormal(origin);
-  const east = normalize(vec(-origin.y, origin.x, 0));
-  const north = cross(up, east);
-  return { x: east, y: north, z: up, origin: clone(origin) };
+  return out;
 }
 
 export const frameVector = (frame, v) =>
