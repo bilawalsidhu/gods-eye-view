@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { parseBadgingFields } from './apk-badging.mjs';
 import {
   assetNameFromUrl,
   channelStatus,
@@ -11,7 +12,6 @@ import {
   normalizeCertificateDigest,
   notesVersion,
   parseApkSigner,
-  parseBadging,
   parseLatestYml,
   resolveAndroidTool,
   sha512Base64,
@@ -410,19 +410,19 @@ test('a release missing the installer or the feed fails before any download', ()
 });
 
 test('an APK manifest is read from the badging line, whatever the field order', () => {
-  assert.deepEqual(parseBadging(BADGING), {
+  assert.deepEqual(parseBadgingFields(BADGING), {
     packageName: 'com.godseye.view',
     versionCode: '1175',
     versionName: '1.0.1175',
   });
   const reordered =
     "package: versionName='1.0.1175' name='com.godseye.view' versionCode='1175'";
-  assert.deepEqual(parseBadging(reordered), {
+  assert.deepEqual(parseBadgingFields(reordered), {
     packageName: 'com.godseye.view',
     versionCode: '1175',
     versionName: '1.0.1175',
   });
-  assert.equal(parseBadging('W/ziparchive: something odd'), null);
+  assert.equal(parseBadgingFields('W/ziparchive: something odd'), null);
 });
 
 test('apksigner output yields the signer and the schemes that were verified', () => {

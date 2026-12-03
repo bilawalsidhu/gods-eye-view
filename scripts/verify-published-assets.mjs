@@ -58,6 +58,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// One badging parser for the gate and the APK workflow: `apk-badging.mjs`
+// reads what aapt printed, and this gate only decides what a release means.
+import { parseBadgingFields } from './apk-badging.mjs';
 import {
   APK_APPLICATION_ID,
   APK_ASSET_NAME,
@@ -452,24 +455,6 @@ function declaredSha512(feed, assetName) {
 }
 
 /**
- * `aapt`/`aapt2 dump badging`'s package line. Both tools print the same fields;
- * reading each field on its own keeps the order from mattering.
- */
-export function parseBadging(text) {
-  const line = String(text ?? '')
-    .split(/\r?\n/)
-    .find((entry) => entry.startsWith('package: '));
-  if (!line) return null;
-  const field = (name) =>
-    line.match(new RegExp(`\\b${name}='([^']*)'`))?.[1] ?? null;
-  return {
-    packageName: field('name'),
-    versionCode: field('versionCode'),
-    versionName: field('versionName'),
-  };
-}
-
-/**
  * `apksigner verify --verbose --print-certs` output: one entry per signer and
  * the scheme lines. The digest is what an update in place is checked against on
  * the phone.
@@ -620,7 +605,7 @@ export function verifyApk({
     ),
   );
 
-  const badging = badgingText ? parseBadging(badgingText) : null;
+  const badging = badgingText ? parseBadgingFields(badgingText) : null;
   if (!badging) {
     checks.push(
       check(

@@ -22,34 +22,63 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /**
- * `package: name='com.godseye.view' versionCode='484716' versionName='1.336.876'`
+ * The fields of aapt's `package:` line, or null when aapt printed none.
  *
- * aapt2 omits the quotes in some builds, so both forms are accepted.
+ * Values are the strings aapt printed. The published-assets gate compares the
+ * version code with the last component of the version name and reports both as
+ * written, so a coerced number would stop matching; `parseBadging` is the
+ * strict reader the workflow uses, and both read this one extraction.
+ *
+ * aapt2 omits the quotes in some builds and a line can print its fields in any
+ * order, so each field is read on its own rather than by position.
+ *
+ * @param {string} output - `aapt badging` stdout.
+ * @returns {{packageName: string|null, versionCode: string|null,
+ *   versionName: string|null}|null}
  */
-const PACKAGE_LINE =
-  /^package: name='?([^'\s]+)'?\s+versionCode='?([^'\s]+)'?\s+versionName='?([^'\s]+)'?/m;
+export function parseBadgingFields(output) {
+  const line = String(output ?? '')
+    .split(/\r?\n/)
+    .find((entry) => entry.startsWith('package: '));
+  if (!line) return null;
+  const field = (name) => {
+    const match = line.match(
+      new RegExp(`\\b${name}=(?:'([^']*)'|([^'\\s]+))`),
+    );
+    return match ? (match[1] ?? match[2]) : null;
+  };
+  return {
+    packageName: field('name'),
+    versionCode: field('versionCode'),
+    versionName: field('versionName'),
+  };
+}
 
 /**
- * Read the identity aapt prints for one APK.
+ * Read the identity aapt prints for one APK, refusing anything unreadable.
  *
  * @param {string} output - `aapt badging` stdout.
  * @returns {{packageName: string, versionCode: number, versionName: string}}
  */
 export function parseBadging(output) {
-  const text = String(output ?? '');
-  const line = PACKAGE_LINE.exec(text);
-  if (!line) {
+  const fields = parseBadgingFields(output);
+  if (
+    !fields ||
+    !fields.packageName ||
+    !fields.versionCode ||
+    !fields.versionName
+  ) {
     throw new Error(
       'aapt badging printed no package: line with a versionCode and versionName; ' +
         'refusing to report a version that was not read. First lines:\n' +
-        text.split('\n').slice(0, 5).join('\n'),
+        String(output ?? '').split('\n').slice(0, 5).join('\n'),
     );
   }
-  const [, packageName, versionCode, versionName] = line;
+  const { packageName, versionCode, versionName } = fields;
   if (!Number.isSafeInteger(Number(versionCode))) {
     throw new Error(`versionCode '${versionCode}' is not an integer`);
   }
-  if (!versionName || versionName === 'null') {
+  if (versionName === 'null') {
     throw new Error('the APK carries no versionName');
   }
   return { packageName, versionCode: Number(versionCode), versionName };
