@@ -176,7 +176,7 @@
 }
 
 .data-library-item.is-on {
-  border-color: var(--accent-glow);
+  border-color: var(--selected-border);
 }
 
 .data-library-item.is-unavailable .data-library-name,
@@ -197,10 +197,10 @@
   gap: 6px;
 }
 
+/* A card's Add, Remove and Zoom are ordinary actions (action-button.css):
+   every card offers them, so none is the dialog's one main action. */
 .data-library-action {
   min-width: 82px;
-  font: 600 10px/1.4 var(--font-mono);
-  letter-spacing: 1px;
 }
 
 .data-library-item-head {

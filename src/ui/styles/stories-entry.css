@@ -68,21 +68,9 @@
   height: 16px;
   flex: none;
 }
-#gev-stories .tbtn.accent {
-  border-color: rgba(0, 212, 255, 0.55);
-  color: var(--accent);
-  background: rgba(0, 212, 255, 0.08);
-  box-shadow: 0 0 18px -6px var(--accent-glow);
-}
-#gev-stories .tbtn.accent:hover {
-  background: rgba(0, 212, 255, 0.14);
-}
-#gev-stories .tbtn.solid {
-  background: var(--accent);
-  color: #001820;
-  border-color: transparent;
-  font-weight: 600;
-}
+/* A view's main action here (Stories on the map, Browse stories, Share,
+   Play story) is the kit's primary button, which fills it with the accent
+   (action-button.css); this class only shapes it. */
 #gev-stories .h-pop {
   position: absolute;
   z-index: 9;
@@ -239,9 +227,6 @@ body.cockpit-mode #gev-stories .gs-pop {
 #gev-stories .gs-opened-toast {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-}
-#gev-stories .gs-entry {
-  background: rgba(6, 24, 34, 0.92);
 }
 #gev-stories .gs-pop,
 #gev-stories .gs-opened-toast {

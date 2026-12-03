@@ -820,10 +820,6 @@ body.gev-geo-import-drag #cesiumContainer {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-primary);
 }
-.pp-mode-btn:not(.gev-segment).active {
-  background: var(--accent);
-  color: #000;
-}
 
 /* These controls also move into Cockpit Display; keep focus on the control
    itself and inside clipped button groups, independent of selection color. */

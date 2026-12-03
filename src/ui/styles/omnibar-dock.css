@@ -114,8 +114,8 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
       [aria-pressed='true'],
       [aria-expanded='true']
     ) {
-    background: rgba(54, 220, 255, 0.14);
-    border-color: rgba(54, 220, 255, 0.6);
+    background: var(--selected-fill);
+    border-color: var(--selected-border);
   }
   #command-dock #gev-voice-control .gev-mic-orbit,
   #command-dock #gev-chat-button > svg {

@@ -4371,7 +4371,7 @@ test('every card: three buttons at most and an Ask icon; Follow for what moves, 
   await nextTick();
   assert.deepEqual(labels().slice(0, 2), ['my_locationFly to', 'keepPin']);
   assert.ok(
-    $('.entity-card__action-row .entity-card__action--primary'),
+    $('.entity-card__action-row .ui-button--primary'),
     'Fly to leads when nothing else does',
   );
 });
@@ -12906,7 +12906,7 @@ test('the city view separates overhead aircraft from ground rows without duplica
     row('edge01')[0].closest('.nearby-lists').getAttribute('aria-label'),
     /Overhead/,
   );
-  assert.equal($('.view-context__radius-label').textContent, 'Overhead range');
+  assert.equal($('.view-context__radius-label').textContent, 'Range');
 });
 
 test('the selected card draws one radius ring and updates it only for a changed centre or range', async (t) => {
@@ -13361,7 +13361,7 @@ test('the shared overhead range measures the actual footprint and globe ignores 
     0,
     'browsing skips the viewport reader',
   );
-  assert.equal(radius().textContent, 'Overhead range');
+  assert.equal(radius().textContent, 'Range');
   assert.match(
     $(
       ':is(.view-context__tile, .layer-card)[data-layer="satellites"]',
@@ -13409,7 +13409,7 @@ test('the shared overhead range measures the actual footprint and globe ignores 
       'aria-label',
     );
   // One overhead slider covers both sky layers. Earthquakes use the view.
-  assert.equal(radius().textContent, 'Overhead range');
+  assert.equal(radius().textContent, 'Range');
   assert.equal($('.view-context__radius-toggle'), null);
   const slider = () => $('.view-context__radius input');
   assert.equal(slider().getAttribute('aria-valuetext'), '500 km');
@@ -14630,7 +14630,7 @@ test('a sky-only view keeps satellites around the centre and shows the overhead 
     /· 1$/,
     'satellites are read around the view centre',
   );
-  assert.equal($('.view-context__radius-label')?.textContent, 'Overhead range');
+  assert.equal($('.view-context__radius-label')?.textContent, 'Range');
 
   satellitesRow.enabled = false;
   notifyLayers();

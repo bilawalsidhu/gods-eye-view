@@ -350,8 +350,8 @@ html:not([lang='en']) .rail-card-setting {
 }
 
 .rail-card-tile.is-active {
-  background: rgba(54, 220, 255, 0.1);
-  border-color: rgba(54, 220, 255, 0.75);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 .rail-card-tile-swatch {

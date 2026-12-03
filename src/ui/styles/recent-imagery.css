@@ -150,8 +150,8 @@
   border-color: var(--glass-border-hover);
 }
 .recent-imagery-readout .ri-card.focused {
-  border-color: var(--accent);
-  background: var(--accent-dim);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
 }
 .recent-imagery-readout .ri-card.preview {
   box-shadow: inset 0 0 0 1px rgba(139, 233, 255, 0.35);

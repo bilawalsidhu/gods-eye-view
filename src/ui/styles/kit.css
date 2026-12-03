@@ -130,9 +130,9 @@
 }
 .ui-rail__item--on,
 .ui-rail__item--on:hover:not(:disabled) {
-  border-color: var(--accent-dim);
-  background: var(--accent-dim);
-  color: var(--accent);
+  border-color: var(--selected-border);
+  background: var(--selected-fill);
+  color: var(--selected-text);
 }
 .ui-rail__item:disabled {
   opacity: 0.35;
