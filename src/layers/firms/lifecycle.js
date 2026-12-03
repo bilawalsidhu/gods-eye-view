@@ -120,6 +120,7 @@ export function createLifecycle({
       components.selection.clearContextRegistrations();
       clearSelectedEntityContextForLayer(id);
       layerState._allFires = [];
+      layerState._allFiresPayload = null;
       layerState._allFiresByFrp = [];
       layerState._fires = [];
       layerState._firesByFrp = [];

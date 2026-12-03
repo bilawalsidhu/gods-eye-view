@@ -345,6 +345,15 @@ async function main() {
         });
         return;
       }
+      // Worldwide counts stay local so these checks never warm provider caches.
+      if (url.origin === APP_ORIGIN && url.pathname === '/api/layer-counts') {
+        request.respond({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ now: Date.now(), counts: [], warming: [] }),
+        });
+        return;
+      }
       request.continue();
     });
 
@@ -1223,37 +1232,67 @@ async function main() {
           && JSON.stringify(nearbyOpened.before) === JSON.stringify(nearbyOpened.after),
         JSON.stringify(nearbyOpened),
       );
+      // Each layer's count is its layer card's head figure (LayerCard.vue).
       await page.waitForFunction(() => ['flights', 'military'].every((id) =>
-        document.querySelector(`.view-context .nearby-lists__layer[data-layer="${id}"] .nearby-lists__count`),
+        /\d/.test(document.querySelector(`.view-context .layer-card[data-layer="${id}"] .view-context__block-head strong`)?.textContent ?? ''),
       ), { timeout: 15000 });
       const panelVsSpoken = await evalPage(async () => {
         const { useEntityCardStore } = await import(`${window.__gevQaSourceBase}/ui/stores/entityCard.js`);
-        const { contextRadiusKm } = await import(`${window.__gevQaSourceBase}/ui/contextRadius.js`);
+        const { contextRadiusKm, overheadRangeKm } = await import(`${window.__gevQaSourceBase}/ui/contextRadius.js`);
         const store = useEntityCardStore();
         const center = store.view?.center;
         const km = contextRadiusKm.value;
-        const counts = ['flights', 'military'].map((id) => Number(
-          document.querySelector(`.view-context .nearby-lists__layer[data-layer="${id}"] .nearby-lists__count`)
-            ?.textContent.replace(/[^0-9]/g, ''),
-        ));
+        // The panel's answer over the voice query's own area: each layer's
+        // count within the Context radius of the view centre, as a card for a
+        // place there would show it. The rendered head counts (in view) cover
+        // a different area: the gate needs them shown and positive, and does
+        // not compare them with the spoken count.
+        const groups = store.nearbyLayers(center?.lat, center?.lon, {
+          radiusKm: km,
+          onlyLayers: ['flights', 'military'],
+        });
+        const counts = ['flights', 'military'].map((id) =>
+          groups.find((group) => group.layerId === id)?.count ?? null);
+        const headGroups = store.inspectorGroups(['flights', 'military'], {
+          list: true,
+          overheadRadius: overheadRangeKm.value,
+        });
+        const headSource = ['flights', 'military'].map((id) => {
+          const group = headGroups.find((row) => row.layerId === id);
+          return group ? group.count + (group.overhead?.count ?? 0) : null;
+        });
+        const inView = ['flights', 'military'].map((id) => Number(document
+          .querySelector(`.view-context .layer-card[data-layer="${id}"] .view-context__block-head strong`)
+          ?.textContent.replace(/[^0-9]/g, '')));
         const spoken = await window.__gevVoiceCommands.runner('analyst_query', {
           layers: ['flights', 'military'],
           scope: { kind: 'radius', center, km },
         });
         return {
-          center, km, counts,
+          center, km, counts, inView, headSource,
+          // What each card's head count covers, for a failure's evidence.
+          scopes: ['flights', 'military'].map((id) =>
+            document.querySelector(`.view-context .layer-card[data-layer="${id}"] .layer-card__scope`)?.textContent ?? null),
           panelAircraft: counts.reduce((total, count) => total + count, 0),
           spokenOk: spoken?.ok,
           spokenCount: spoken?.count ?? null,
+          spokenScope: spoken?.scopeLabel ?? null,
+          spokenItems: (spoken?.items ?? []).map((item) => item.id ?? item.label ?? null),
           selected: store.card?.key ?? null,
         };
       });
       record(
-        'panel===spoken: rendered Nearby and voice aircraft counts agree',
+        'panel===spoken: Context-radius counts and the voice count agree, head counts shown',
         panelVsSpoken.spokenOk === true
           && panelVsSpoken.counts.every((count) => Number.isFinite(count) && count > 0)
+          && panelVsSpoken.inView.every((count) => Number.isFinite(count) && count > 0)
           && panelVsSpoken.spokenCount === panelVsSpoken.panelAircraft
           && panelVsSpoken.selected === null,
+        JSON.stringify(panelVsSpoken),
+      );
+      record(
+        'panel: each layer card head count equals its In view plus Overhead count',
+        panelVsSpoken.inView.every((n, index) => n === panelVsSpoken.headSource[index]),
         JSON.stringify(panelVsSpoken),
       );
 

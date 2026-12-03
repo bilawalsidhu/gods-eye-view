@@ -61,15 +61,14 @@ export const MARKER_SCALE_BY_DISTANCE = Object.freeze([
 export const SELECTED_MARKER_ICON_SIZE = 60;
 export const MAX_CANVAS_FRUSTUMS = 64;
 
-/** Metres a floor-placed marker sits above its resolved ground cell. */
+/** Metres a marker sits above its floor cell or the sampled surface. */
 export const MARKER_FLOOR_LIFT_M = 1.5;
 
-/** Rendered-surface samples one overlay paint may take (each is a depth render). */
-export const ANCHOR_SAMPLES_PER_PAINT = 4;
+/** Checked depth-sample answers kept by camera id, so a refresh or re-enable
+ * does not sample those cameras again. */
+export const REMEMBERED_SURFACE_ANSWERS = 2048;
 
 /** Accepted rendered-surface window around a floor cell (a cut or an embankment
  * sits within it; a rooftop or an unstreamed tile usually does not). */
 export const SURFACE_BELOW_FLOOR_M = 30;
-/** Rendered-surface refinements per paint while the camera is still. */
-export const SURFACE_SAMPLES_PER_PAINT = 2;
 export const SURFACE_ABOVE_FLOOR_M = 40;

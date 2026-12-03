@@ -1,4 +1,8 @@
-import { fireDetectionKey } from '../../data/firmsLabels.js';
+import {
+  FIRMS_OVERLAY_SOURCE_ID,
+  fireDetectionKey,
+  formatFrpMw,
+} from '../../data/firmsLabels.js';
 import {
   FIRMS_CONFIDENCE_MODES,
   FRP_SLIDER_TICKS,
@@ -10,7 +14,11 @@ import {
 } from '../../data/firmsIntensity.js';
 import { formatNumber, t } from '../../i18n/index.js';
 import { firmsWindowLabel } from './windowLabel.js';
-import { LOD_LEVELS, REFRESH_INTERVAL_MS } from './policy.js';
+import {
+  LOD_LEVELS,
+  REFRESH_INTERVAL_MS,
+  isFirmsOrbitalQuiet,
+} from './policy.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 
 /** Slider resolution: whole-percent positions along the log axis. */
@@ -298,29 +306,98 @@ export function createQueries({
     },
 
     /**
-     * Detection-overlay seam, shaped like the other layers' detectable
-     * objects (traffic/flights). NOT yet registered in initDetection's layer
-     * list — wiring fires through the detection/label-arbiter pipeline is a
-     * deliberate post-PR#1 task; when that happens the arbiter replaces this
-     * layer's greedy declutter as the SELECTOR and the shared overlay remains
-     * the renderer. Walks the FRP-sorted index so the strongest fires come first.
+     * Detection-overlay seam: walks the FRP-sorted index strongest-first up to
+     * `maxCount` (default 400), reusing pooled records for zero per-frame GC.
+     * Coordinates `cardSourceId`/`cardEntryId` with FIRMS world-overlay cards
+     * so detection brackets never double-label an active fire card.
      * @param {{maxCount?: number}} [options]
-     * @returns {Array<{position: {x: number, y: number, z: number}, id: string, type: string}>}
-     *   Positions are ECEF.
+     * @returns {Array<Object>}
      */
     getDetectableObjects(options = {}) {
-      if (!layerState._enabled || !layerState._firesByFrp.length) return [];
+      const result = (layerState._detectResult ??= []);
+      result.length = 0;
+      if (!layerState._enabled || !layerState._firesByFrp.length) return result;
       const maxCount = Number.isFinite(options.maxCount)
         ? Math.max(1, Math.floor(options.maxCount))
-        : 250;
-      const result = [];
-      for (const fire of layerState._firesByFrp) {
-        result.push({
-          position: components.model.firePosition(fire),
-          id: `FIRE-${String(fire.index).padStart(5, '0')}`,
-          type: 'FIRE',
-        });
-        if (result.length >= maxCount) break;
+        : 400;
+      const pool = (layerState._detectPool ??= []);
+      const fires = layerState._firesByFrp;
+      const selectedFire = layerState._selectedFire;
+      // Suppress floating ambient `FIRE ... MW` text labels AND red detection
+      // brackets at orbital/Globe scale (> 3,000 km with ±5% hysteresis) where
+      // volumetric glow dots already carry fires cleanly without carpeting
+      // Africa/Siberia. Keep ambient cards synchronized when crossing the band.
+      const camHeightM = components.viewport?.cameraHeight?.();
+      const wasQuiet = layerState._orbitalQuiet === true;
+      const orbitalQuiet = isFirmsOrbitalQuiet(camHeightM, wasQuiet);
+      if (orbitalQuiet !== wasQuiet) {
+        layerState._orbitalQuiet = orbitalQuiet;
+        components.cards?.rebuildAmbientLabels?.();
+      }
+      const pushFire = (fire, position, halfExtent = 0) => {
+        const slot = result.length;
+        const key = (fire._detKey ??= fireDetectionKey(fire));
+        const frp = Number.isFinite(fire.frp) && fire.frp > 0 ? fire.frp : 0;
+        const metric =
+          fire._detMetric !== undefined
+            ? fire._detMetric
+            : (fire._detMetric = frp > 0 ? `${formatFrpMw(frp)} MW` : '');
+        const isSelected = fire === selectedFire;
+        const cardEntryId = isSelected
+          ? (fire._detSelCardId ??= `selected-fire:${key}`)
+          : (fire._detCardId ??= `fire:${key}`);
+        let entry = pool[slot];
+        if (!entry) {
+          entry = {
+            sourceId: '',
+            position: null,
+            id: 'FIRE',
+            metric: '',
+            type: 'FIRE',
+            tier: 'fire',
+            frp: 0,
+            salience: 0,
+            cardSourceId: FIRMS_OVERLAY_SOURCE_ID,
+            cardEntryId: '',
+            skipLabel: false,
+          };
+          pool[slot] = entry;
+        }
+        entry.sourceId = key;
+        entry.position = position ?? components.model.firePosition(fire);
+        entry.bracketHalfWidth = entry.bracketHalfHeight = halfExtent;
+        entry.id = 'FIRE';
+        entry.metric = metric;
+        entry.type = 'FIRE';
+        entry.tier = 'fire';
+        entry.frp = frp;
+        entry.salience = frp >= 1000 ? 3 : frp >= 300 ? 2 : frp >= 100 ? 1 : 0;
+        entry.cardSourceId = FIRMS_OVERLAY_SOURCE_ID;
+        entry.cardEntryId = cardEntryId;
+        entry.skipLabel = isSelected || orbitalQuiet;
+        result.push(entry);
+      };
+      if (orbitalQuiet) {
+        if (selectedFire && fires.includes(selectedFire)) {
+          pushFire(selectedFire);
+        }
+        return result;
+      }
+      if (options.drawnOnly) {
+        components.rendering.visitDrawnGlows(pushFire);
+        return result;
+      }
+      // Always reserve slot 0 for the selected visible fire so a low-FRP
+      // selection beyond maxCount is never truncated.
+      let emittedSelected = false;
+      if (selectedFire && fires.includes(selectedFire)) {
+        pushFire(selectedFire);
+        emittedSelected = true;
+      }
+      for (let i = 0; i < fires.length && result.length < maxCount; i++) {
+        const fire = fires[i];
+        if (emittedSelected && fire === selectedFire) continue;
+        pushFire(fire);
       }
       return result;
     },

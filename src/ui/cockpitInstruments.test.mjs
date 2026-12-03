@@ -327,11 +327,13 @@ test('re-renders keep the visibility and classes the controller publishes on the
   assert.equal($('#cockpit-speed-rim').classList.contains('external'), true);
 });
 
-test('a route shows the flight plan and the destination arrow', async (t) => {
-  const { $, text, owner } = fixture(t);
+test('a route shows the flight plan in Contact and keeps the destination arrow', async (t) => {
+  const { $, text, owner, store } = fixture(t);
+  store.publishPresence({ active: true, context: true });
   updateHud.call(owner, ROUTED, 1000, true);
   await nextTick();
   assert.equal($('#cockpit-route').hidden, false);
+  assert.equal($('#cockpit-route').parentElement.id, 'cockpit-contact-route');
   assert.equal(text('#cockpit-route-from'), 'AUS · Austin');
   assert.equal(text('#cockpit-route-to'), 'DEN · Denver');
   assert.equal(text('#cockpit-route-status'), 'ARROW · ESTIMATED DIRECTION');

@@ -197,7 +197,7 @@ export function createSelectedVehicleOverlayEntry(key, position, copy, accent) {
     accent,
     interactive: false,
     anchorRadiusPx: 9,
-    minAnchorGapPx: 11,
+    minAnchorGapPx: 10,
     verticalOnly: true,
     placement: 'above',
     edgeFade: 'keyhole',
