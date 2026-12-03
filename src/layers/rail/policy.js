@@ -114,6 +114,17 @@ export const TRACK_MAX_GRADE = 0.05;
 export const TRACK_SETTLE_MPS = 0.5;
 export const TRACK_SNAP_M = 2_000;
 export const MARKER_PIXEL_SIZE = 18;
+/**
+ * Shrink rail discs smoothly as the camera pulls out from District (8 km) into
+ * Regional views (80 km), so bright commuter dots stay crisp without dominating
+ * regional airspace beside aircraft icons.
+ */
+export const RAIL_SCALE_BY_DISTANCE = Object.freeze({
+  near: 8_000,
+  nearValue: 1,
+  far: 80_000,
+  farValue: 0.45,
+});
 export const SELECTED_CARD_REFRESH_MS = 250;
 /** While a train is selected, every other train is drawn at this opacity. */
 export const UNSELECTED_TRAIN_ALPHA = 0.35;
@@ -227,6 +238,26 @@ const RAIL_POSITION_SOURCE_WORDS = Object.freeze({
 export const RAIL_CARD_MAX_LINES = 6;
 
 /**
+ * Decode Finnish Digitraffic GTFS composite route keys such as
+ * `LPV_HKI_A_HL_10` -> `A` or `OL_HKI_30_S_10` -> `S 30` so both detection
+ * badges and selected train cards show concise human-readable line names.
+ * Non-matching route IDs from all other feeds pass through unchanged.
+ * @param {string} rawLabel
+ * @returns {string}
+ */
+export function formatRailRouteLabel(rawLabel) {
+  if (typeof rawLabel !== 'string' || !rawLabel.includes('_')) return rawLabel;
+  const match = /^[A-Z]{2,4}_[A-Z]{2,4}_([A-Z0-9]{1,4})_([A-Z]{1,3})_\d+$/.exec(
+    rawLabel,
+  );
+  if (!match) return rawLabel;
+  const [, lineOrNum, kind] = match;
+  return kind === 'HL' || /^[A-Z]$/.test(lineOrNum)
+    ? lineOrNum
+    : `${kind} ${lineOrNum}`;
+}
+
+/**
  * The card's title: the route when the feed names one, else the trip's
  * headsign, else the vehicle's own label, else its id.
  * @param {object} record
@@ -237,7 +268,9 @@ export const RAIL_CARD_MAX_LINES = 6;
 function railCardTitle(record, headsign, t) {
   const to = headsign ? t('To {headsign}', { headsign }) : '';
   if (record.routeId) {
-    const route = t('Route {route}', { route: record.routeId });
+    const route = t('Route {route}', {
+      route: formatRailRouteLabel(record.routeId),
+    });
     return `🚆 ${to ? `${route} · ${to}` : route}`;
   }
   if (to) return `🚆 ${to}`;

@@ -14,6 +14,9 @@
   --scroll-track: rgb(var(--color-white-rgb) / 0.06);
   --accent-dim: var(--color-accent-wash);
   --accent-glow: rgb(var(--color-accent-rgb) / 0.4);
+  --smart-auto-color: var(--color-accent-pale);
+  --smart-auto-border: rgb(var(--color-accent-rgb) / 0.45);
+  --smart-auto-bg: rgb(var(--color-accent-rgb) / 0.06);
   --text-primary: var(--color-text-primary);
   --text-secondary: var(--color-text-secondary);
   --text-dim: var(--color-text-dim);
@@ -40,7 +43,7 @@
   --left-collapsed-width: 176px;
   --display-panel-expanded-width: 272px;
   --cockpit-radio-collapsed-width: 148px;
-  --cockpit-radio-expanded-width: 232px;
+  --cockpit-radio-expanded-width: 320px;
 }
 
 * {

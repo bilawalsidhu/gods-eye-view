@@ -14,7 +14,7 @@ import {
 import { boxContains, nearestToCentre } from './model.js';
 import { msg } from '../../i18n/index.js';
 import { createAlprFloorResolver } from './floors.js';
-import { createAlprOverlay } from './overlay.js';
+import { createAlprOverlay, heightUnder } from './overlay.js';
 import { lookupAlprModelSpec } from './modelSpecs.js';
 import { specSummary } from '../cctv/modelSpecs.js';
 import {
@@ -58,25 +58,14 @@ export function createAlprPresentation({ state, services, source }) {
   let floorResolve = null;
   const floors = createAlprFloorResolver(services.groundFloor);
 
-  /** Heights under a camera now, through the renderer's query port. */
-  function heightNow(record, against) {
-    const query = findQuery(state.viewer);
-    if (!query) return null;
-    const point = { lon: record.longitude, lat: record.latitude };
-    // A miss is tiles still streaming. The markers are no ground: the
-    // height sees through them.
-    return against === 'terrain'
-      ? query.sampleHeightNow(point, { against: 'terrain' })
-      : query.sampleHeightNow(point, { exclude: [markers.icons?.id] });
-  }
-
   /**
    * The ground under a camera: the rendered surface, else the terrain,
    * else the cached floor; null when none is plausible.
    */
   function groundHeight(record) {
-    let height = heightNow(record);
-    if (!validAlprGroundHeight(height)) height = heightNow(record, 'terrain');
+    let height = heightUnder(state, record);
+    if (!validAlprGroundHeight(height))
+      height = heightUnder(state, record, 'terrain');
     if (!validAlprGroundHeight(height))
       height = cachedGroundFloor(record.latitude, record.longitude);
     return validAlprGroundHeight(height) ? height : null;

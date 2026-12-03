@@ -33,6 +33,10 @@ const props = defineProps({
   rows: { type: Array, default: () => [] },
   /** In range but not listed (the list keeps the nearest). */
   more: { type: Number, default: 0 },
+  /** Aircraft or satellites above 10° of elevation, listed under their own divider. */
+  overheadRows: { type: Array, default: () => [] },
+  /** That divider's text ("Overhead within 250 km · 3"). */
+  overheadLabel: { type: String, default: '' },
   /** The nearest items past the range. */
   beyond: { type: Array, default: () => [] },
   divider: { type: String, default: '' },
@@ -62,14 +66,16 @@ function toggle() {
 }
 
 // Every item, the divider's place among them, and the page shown.
-const entries = computed(() => [...props.rows, ...props.beyond]);
+const entries = computed(() => [...props.rows, ...props.overheadRows, ...props.beyond]);
 const pages = computed(() => Math.max(1, Math.ceil(entries.value.length / LIST_PAGE_SIZE)));
 const page = computed(() => Math.min(memory.page, pages.value - 1));
 const first = computed(() => page.value * LIST_PAGE_SIZE);
 const shown = computed(() => entries.value.slice(first.value, first.value + LIST_PAGE_SIZE));
 const split = computed(() => Math.max(0, props.rows.length - first.value));
 const above = computed(() => shown.value.slice(0, split.value));
-const below = computed(() => shown.value.slice(split.value));
+const endOverhead = computed(() => Math.max(split.value, props.rows.length + props.overheadRows.length - first.value));
+const overhead = computed(() => shown.value.slice(split.value, endOverhead.value));
+const below = computed(() => shown.value.slice(endOverhead.value));
 // Keep the outside scope visible when paging past the range boundary.
 const dividerShown = computed(() => Boolean(props.divider) && below.value.length > 0);
 const lastPage = computed(() => page.value === pages.value - 1);
@@ -136,8 +142,10 @@ onBeforeUnmount(() => {
     <div v-if="open && entries.length" class="layer-card__rows view-context__block-rows">
       <p v-if="rowsLabel && above.length" class="view-context__tile-age layer-card__rows-label">{{ rowsLabel }}</p>
       <NearbyLists v-if="above.length" :lists="[group(above, first, nearestBadge)]" :title="rowsLabel || name" rows-only :approximate="approximate" :select-item="selectItem" :external-focus="externalFocus" @focus-lost="emit('focus-lost')" />
+      <p v-if="overhead.length" class="layer-card__divider" role="separator">{{ overheadLabel }}</p>
+      <NearbyLists v-if="overhead.length" :lists="[group(overhead, first + above.length, false)]" :title="overheadLabel" rows-only :approximate="approximate" :select-item="selectItem" :external-focus="externalFocus" @focus-lost="emit('focus-lost')" />
       <p v-if="dividerShown" class="layer-card__divider" role="separator">{{ divider }}</p>
-      <NearbyLists v-if="below.length" :lists="[group(below, first + above.length, false)]" :title="divider || name" rows-only :approximate="approximate" :select-item="selectItem" :external-focus="externalFocus" @focus-lost="emit('focus-lost')" />
+      <NearbyLists v-if="below.length" :lists="[group(below, first + above.length + overhead.length, false)]" :title="divider || name" rows-only :approximate="approximate" :select-item="selectItem" :external-focus="externalFocus" @focus-lost="emit('focus-lost')" />
       <p v-if="lastPage && more > 0" class="view-context__tile-age layer-card__end">{{ t('{n} more in range, farther out', { n: formatNumber(more) }) }}</p>
       <p v-if="lastPage && end" class="view-context__tile-age layer-card__end">{{ end }}</p>
       <nav v-if="pages > 1" class="context-list-card__pager context-list-card__pager--paged" :aria-label="t('Pages')">

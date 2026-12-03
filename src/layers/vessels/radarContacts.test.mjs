@@ -113,6 +113,41 @@ test('the ship whose bridge the Cockpit rides is not its own contact', () => {
   assert.equal(layer.getRadarContacts(54.5, 10.2, 6 * 1852).length, 2);
 });
 
+test('the civilian bridge supplement lists only eligible vessels beyond the scope', () => {
+  const layer = layerWith([
+    record('own', 0),
+    record('near', 2),
+    record('far', 18),
+    record('naval', 7, { type: '35' }),
+    record('unknown', 9, { type: '' }),
+    record('closest', 10, { type: '60' }),
+    record('next', 12, { type: '30', missedRefreshes: 1 }),
+  ]);
+  const beyond = () =>
+    layer.bridgeNeighbours(54.5, 10.2, {
+      beyondLimit: 2,
+      beyondM: 6 * 1852,
+    }).beyond;
+  layer.setCockpitSubject('own');
+  const contacts = beyond();
+  assert.deepEqual(
+    contacts.map(({ id }) => id),
+    ['closest', 'next'],
+  );
+  assert.ok(contacts[0].distanceM < contacts[1].distanceM);
+  assert.equal(contacts[1].stale, true);
+  assert.deepEqual(
+    layer.bridgeNeighbours(54.5, 10.2, {
+      excludeIds: ['near', 'closest'],
+    }).next?.id,
+    'far',
+  );
+  assert.equal(layer.selectBridgeVessel('naval'), false);
+
+  layer.setCockpitSubject('naval');
+  assert.deepEqual(beyond(), []);
+});
+
 test('ships with no MMSI each keep a key of their own', () => {
   const layer = layerWith([
     record('', 1, { name: 'A' }),
@@ -145,4 +180,28 @@ test("the ridden ship's trail is hidden while the bridge holds it", () => {
 test('a disabled layer has no radar contacts', () => {
   const layer = layerWith([record('1', 1)], { enabled: false });
   assert.deepEqual(layer.getRadarContacts(54.5, 10.2, 6 * 1852), []);
+});
+
+test('descriptive AIS types count as civilian bridge vessels', () => {
+  const layer = layerWith([
+    record('own', 0, { type: 'Bulk Carrier', typeBroad: 'Cargo' }),
+    record('other', 9, { type: 'Oil Products Tanker', typeBroad: 'Tanker' }),
+  ]);
+  layer.setCockpitSubject('own');
+  assert.deepEqual(
+    layer.bridgeNeighbours(54.5, 10.2).next?.id,
+    'other',
+    'Next finds no destination',
+  );
+  assert.deepEqual(
+    layer
+      .bridgeNeighbours(54.5, 10.2, {
+        beyondLimit: 2,
+        beyondM: 6 * 1852,
+      })
+      .beyond.map(({ id }) => id),
+    ['other'],
+    'Beyond rows are empty',
+  );
+  assert.equal(layer.selectBridgeVessel('other'), true);
 });
