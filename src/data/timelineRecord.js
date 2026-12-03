@@ -134,7 +134,8 @@ export function fixesToFloor(history, atMs) {
  * pressure too, tens of metres low on some, and an aircraft rolling out still
  * reports itself in the air. The two it is drawn between now are always
  * among them, however far apart. Ground read later, or better, moves them
- * then; those two only up, out of the ground, so it never drops.
+ * then; those two only up, out of the ground, except that a fix on the ground
+ * is put on it when it is first read.
  * @param {object[]|undefined} history
  * @param {number} atMs
  * @param {{cachedGroundFloor: (lat: number, lon: number) => number|null,
