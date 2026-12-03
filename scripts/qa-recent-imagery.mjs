@@ -234,6 +234,15 @@ const state = () =>
     const gev = window.__godsEyeView;
     const split = document.getElementById('recent-imagery-split-line');
     const text = (id) => document.getElementById(id)?.textContent || '';
+    // A slot row is read by its tag and its value, not by its unpin
+    // button, whose glyph is an icon and not part of what the row says.
+    const slot = (id) =>
+      ['.ri-slot-tag', '.ri-slot-value']
+        .map(
+          (part) =>
+            document.getElementById(id)?.querySelector(part)?.textContent || '',
+        )
+        .join('');
     const hosts = qa.hosts();
     return {
       box: snapshot.box,
@@ -258,8 +267,8 @@ const state = () =>
       imageryCount: window.__riQa.imageryCount(),
       noticeText: text('ri-notice-text'),
       hintText: text('ri-hint'),
-      rowA: text('ri-slot-a'),
-      rowB: text('ri-slot-b'),
+      rowA: slot('ri-slot-a'),
+      rowB: slot('ri-slot-b'),
       splitVisible: Boolean(
         split && !split.hidden && split.getBoundingClientRect().height > 0,
       ),
@@ -844,7 +853,7 @@ try {
   current = await state();
   check(
     'row A reads the previewed day, row B reads the basemap',
-    /^IMAGE.+ · preview×$/.test(current.rowA) && current.rowB === 'VSBasemap×',
+    /^IMAGE.+ · preview$/.test(current.rowA) && current.rowB === 'VSBasemap',
     `${current.rowA} | ${current.rowB}`,
   );
   onPhotorealOnly(
@@ -1018,7 +1027,7 @@ try {
   );
   check(
     'row A reads the pinned day without "preview"',
-    /^IMAGE.+×$/.test(current.rowA) && !/preview/.test(current.rowA),
+    /^IMAGE.+$/.test(current.rowA) && !/preview/.test(current.rowA),
     current.rowA,
   );
   await checkLayout('pinned');
@@ -1071,7 +1080,7 @@ try {
   );
   check(
     'row B reads the basemap, lit',
-    current.rowB === 'VSBasemap×' &&
+    current.rowB === 'VSBasemap' &&
       (await page.evaluate(() =>
         document.getElementById('ri-slot-b').classList.contains('lit'),
       )),
@@ -1100,8 +1109,8 @@ try {
     current.mode === 'ab' &&
       current.pinA === targetKey &&
       !current.splitVisible &&
-      /^A.+×$/.test(current.rowA) &&
-      current.rowB === 'BNot set×',
+      /^A.+$/.test(current.rowA) &&
+      current.rowB === 'BNot set',
     `${current.rowA} | ${current.rowB}`,
   );
   const chipLabels = await page.evaluate(
@@ -1167,7 +1176,7 @@ try {
   );
   check(
     'row B reads the pinned day',
-    /^B.+×$/.test(current.rowB) && !/Not set/.test(current.rowB),
+    /^B.+$/.test(current.rowB) && !/Not set/.test(current.rowB),
     current.rowB,
   );
   onPhotorealOnly(
@@ -1216,7 +1225,7 @@ try {
     restored && JSON.stringify(current.splitLabels) === '["A","B"]',
     JSON.stringify(current.splitLabels),
   );
-  check('B unpins from its ×', await click('#ri-unpin-b'));
+  check('B unpins from its button', await click('#ri-unpin-b'));
   const singleA = await until(
     () =>
       window.__riQa.owned() === 1 &&
@@ -1245,7 +1254,7 @@ try {
     current.activeStack,
   );
   await checkLayout('B unpinned');
-  check('A unpins from its ×', await click('#ri-unpin-a'));
+  check('A unpins from its button', await click('#ri-unpin-a'));
   check('with nothing shown, no layer remains', await ownedIs(0));
   onPhotorealOnly(
     'with nothing shown, Google 3D comes back',
