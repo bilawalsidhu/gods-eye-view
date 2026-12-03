@@ -987,6 +987,9 @@ const schemas = [
         enableLayers: {
           type: 'boolean',
         },
+        spotlight: {
+          type: 'boolean',
+        },
       },
     },
   },
@@ -1096,6 +1099,47 @@ const schemas = [
         minElevationDeg: { type: 'number', minimum: 5, maximum: 60 },
         visibleOnly: { type: 'boolean' },
       },
+    },
+  },
+  {
+    name: 'spotlight_entities',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        query: {
+          type: 'string',
+        },
+        layer: {
+          type: 'string',
+        },
+        operator: {
+          type: 'string',
+        },
+        callsignPrefix: {
+          type: 'string',
+        },
+        aircraftClass: {
+          type: 'string',
+        },
+        filters: {
+          type: 'array',
+          // Each item is an analyst_query filter ({field, op, value}); the
+          // runner validates them, so the schema stays short for the prompt.
+          items: { type: 'object' },
+        },
+        label: {
+          type: 'string',
+        },
+      },
+    },
+  },
+  {
+    name: 'clear_spotlight',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {},
     },
   },
 ];

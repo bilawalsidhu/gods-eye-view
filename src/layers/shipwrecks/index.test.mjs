@@ -140,6 +140,23 @@ test('markers live in one set, shown only while the layer is on', async () => {
   assert.equal(h.markers.set, undefined, 'the set is disposed');
 });
 
+test('only a wreck in a lake above sea level reads the ground', async () => {
+  const h = harness({
+    snapshots: [
+      snapshot([wreck('sea'), wreck('lake', { lat: 46.999, lon: -85.11 })]),
+    ],
+  });
+  h.layer.enable();
+  await h.layer.update();
+  assert.deepEqual(
+    h.markers.billboards.map(({ id, height }) => [id, height]),
+    [
+      ['shipwreck:sea', 'absolute'],
+      ['shipwreck:lake', 'clampGround'],
+    ],
+  );
+});
+
 test('markers sit on the wreck: no eye offset, bigger toll drawn last', async () => {
   const h = harness({
     snapshots: [

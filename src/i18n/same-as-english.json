@@ -34,7 +34,6 @@
     "STARLINK ···",
     "STARLINK ⚠",
     "Sentinel-2",
-    "Sentinel-2 L2A",
     "TLE",
     "WHOT/BHOT",
     "acartia.io ↗",
@@ -61,7 +60,12 @@
     "{utc} UTC",
     "UTC",
     "FL{n}",
-    "2–10%"
+    "2–10%",
+    "MMSI {id}",
+    "SQK {code}",
+    "V/S",
+    "{layers} +{count}",
+    "Sentinel-2 L2A"
   ],
   "de": [
     "1090 MHz",
@@ -195,7 +199,6 @@
     "Scanlines",
     "Scope",
     "Sentinel-2",
-    "Sentinel-2 L2A",
     "Sonar",
     "Soul",
     "Station",
@@ -309,7 +312,21 @@
     "Position",
     "Codes",
     "Feed",
-    "{value} km²"
+    "{value} km²",
+    "GLOBAL",
+    "MMSI {id}",
+    "Max",
+    "Min",
+    "ROUTE",
+    "SAT",
+    "SQK {code}",
+    "V/S",
+    "{value} FPM",
+    "{value} M",
+    "smart layers|AUTO",
+    "smart layers|Live",
+    "{layers} +{count}",
+    "Sentinel-2 L2A"
   ],
   "es": [
     "1 min/s",
@@ -513,7 +530,17 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "GLOBAL",
+    "MMSI {id}",
+    "SAT",
+    "SQK {code}",
+    "V/S",
+    "{value} FPM",
+    "{value} M",
+    "smart layers|AUTO",
+    "{layers} +{count}",
+    "view band|CONTINENTAL"
   ],
   "fr": [
     "1 min/s",
@@ -780,7 +807,21 @@
     "ΔN",
     "Ⅱ PAUSE",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "Dense",
+    "MMSI {id}",
+    "Max",
+    "Min",
+    "ROUTE",
+    "SAT",
+    "SQK {code}",
+    "V/S",
+    "[ ] CONTACT",
+    "{value} FPM",
+    "{value} M",
+    "smart layers|AUTO",
+    "{layers} +{count}",
+    "view band|GLOBE"
   ],
   "it": [
     "1 min/s",
@@ -904,7 +945,6 @@
     "San Francisco",
     "Scope",
     "Sentinel-2",
-    "Sentinel-2 L2A",
     "Sonar",
     "Soul",
     "Sudan",
@@ -1023,6 +1063,19 @@
     "{n} areas",
     "Volume, {percent}",
     "{value} km²",
+    "MMSI {id}",
+    "Max",
+    "Min",
+    "SAT",
+    "SQK {code}",
+    "V/S",
+    "{value} FPM",
+    "{value} M",
+    "smart layers|AUTO",
+    "smart layers|Replay",
+    "smart layers|Live",
+    "{layers} +{count}",
+    "Sentinel-2 L2A",
     "{metres} per pixel"
   ],
   "ja": [
@@ -1063,7 +1116,6 @@
     "STARLINK ···",
     "STARLINK ⚠",
     "Sentinel-2",
-    "Sentinel-2 L2A",
     "TLE",
     "USB {rate} msg/s",
     "WHOT/BHOT",
@@ -1115,7 +1167,14 @@
     "< 2%",
     "2–10%",
     "> 10%",
-    "{value} km²"
+    "{value} km²",
+    "MMSI {id}",
+    "SQK {code}",
+    "V/S",
+    "{value} FPM",
+    "{value} M",
+    "{layers} +{count}",
+    "Sentinel-2 L2A"
   ],
   "pt": [
     "1 min/s",
@@ -1244,7 +1303,6 @@
     "Sahel",
     "Sensor",
     "Sentinel-2",
-    "Sentinel-2 L2A",
     "Sentinel-2 via HLS",
     "Sonar",
     "Soul",
@@ -1322,7 +1380,18 @@
     "{value} km²",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "GLOBAL",
+    "MMSI {id}",
+    "SAT",
+    "SQK {code}",
+    "V/S",
+    "{value} FPM",
+    "{value} M",
+    "smart layers|AUTO",
+    "{layers} +{count}",
+    "view band|CONTINENTAL",
+    "Sentinel-2 L2A"
   ],
   "ru": [
     "1900–1945",
@@ -1346,7 +1415,6 @@
     "STARLINK",
     "STARLINK ···",
     "STARLINK ⚠",
-    "Sentinel-2 L2A",
     "TLE",
     "VS",
     "WHOT/BHOT",
@@ -1374,7 +1442,12 @@
     "FL{n}",
     "< 2%",
     "2–10%",
-    "> 10%"
+    "> 10%",
+    "MMSI {id}",
+    "SQK {code}",
+    "V/S",
+    "{layers} +{count}",
+    "Sentinel-2 L2A"
   ],
   "sv": [
     "STATION",
@@ -1446,7 +1519,6 @@
     "fire behavior|Minimal",
     "{county} County",
     "Sentinel-2",
-    "Sentinel-2 L2A",
     "Sentinel-2 via HLS",
     "Landsat 8/9",
     "Landsat 8/9 via HLS",
@@ -1574,6 +1646,18 @@
     "Position",
     "{n} stations",
     "{value} km²",
+    "MMSI {id}",
+    "Max",
+    "Min",
+    "SAT",
+    "SQK {code}",
+    "V/S",
+    "{value} FPM",
+    "{value} M",
+    "smart layers|AUTO",
+    "smart layers|Live",
+    "{layers} +{count}",
+    "Sentinel-2 L2A",
     "{metres} per pixel"
   ],
   "uk": [
@@ -1594,7 +1678,6 @@
     "STARLINK",
     "STARLINK ···",
     "STARLINK ⚠",
-    "Sentinel-2 L2A",
     "TLE",
     "WHOT/BHOT",
     "{region}, {country}",
@@ -1620,7 +1703,12 @@
     "FL{n}",
     "< 2%",
     "2–10%",
-    "> 10%"
+    "> 10%",
+    "MMSI {id}",
+    "SQK {code}",
+    "V/S",
+    "{layers} +{count}",
+    "Sentinel-2 L2A"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1657,7 +1745,6 @@
     "STARLINK ···",
     "STARLINK ⚠",
     "Sentinel-2",
-    "Sentinel-2 L2A",
     "TLE",
     "Techno",
     "Trance",
@@ -1711,7 +1798,12 @@
     "FL{n}",
     "< 2%",
     "2–10%",
-    "> 10%"
+    "> 10%",
+    "MMSI {id}",
+    "SQK {code}",
+    "V/S",
+    "{layers} +{count}",
+    "Sentinel-2 L2A"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -1748,7 +1840,6 @@
     "STARLINK ···",
     "STARLINK ⚠",
     "Sentinel-2",
-    "Sentinel-2 L2A",
     "TLE",
     "Techno",
     "Trance",
@@ -1802,7 +1893,12 @@
     "FL{n}",
     "< 2%",
     "2–10%",
-    "> 10%"
+    "> 10%",
+    "MMSI {id}",
+    "SQK {code}",
+    "V/S",
+    "{layers} +{count}",
+    "Sentinel-2 L2A"
   ],
   "he": [
     "{speed} kn",
@@ -1834,7 +1930,6 @@
     "ALT {altitude} FT · GS {speed} KT · TRK {track}",
     "V/S {rate} FPM",
     "Sentinel-2",
-    "Sentinel-2 L2A",
     "Landsat 8/9",
     "Google Street View",
     "GOOGLE STREET VIEW",
@@ -1922,6 +2017,11 @@
     "{utc} UTC",
     "UTC",
     "FL{n}",
-    "2–10%"
+    "2–10%",
+    "MMSI {id}",
+    "SQK {code}",
+    "V/S",
+    "{layers} +{count}",
+    "Sentinel-2 L2A"
   ]
 }

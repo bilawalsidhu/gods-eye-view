@@ -1027,7 +1027,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '6e3e81fa8147234635535dd9341d37ece0b13db795b4f6ceee40cf72ce4174aa',
+    'c5eafe1654bba1f6cc6470a49f9eeee8dca9af0292870ef9ebb1184a73975ee2',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1041,8 +1041,15 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
         'open_stories',
         'control_time',
         'filter_flights',
+        'spotlight_entities',
+        'clear_spotlight',
       ].includes(tool.name),
   );
+  // Semantic spotlight adds an optional `spotlight` flag to analyst_query; strip it for the legacy pin.
+  const analystProps = legacyTools.find((tool) => tool.name === 'analyst_query')
+    .parameters.properties;
+  assert.equal(analystProps.spotlight?.type, 'boolean');
+  delete analystProps.spotlight;
   const hudLayout = legacyTools.find((tool) => tool.name === 'set_hud')
     .parameters.properties.layout;
   assert.deepEqual(hudLayout.enum, ['tactical', 'minimal']);

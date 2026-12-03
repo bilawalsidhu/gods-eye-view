@@ -160,11 +160,20 @@ export function mergeAircraftTimelineFixes(
       // reaches them on; without one, the course is read from the fixes.
       track: fix.courseDeg ?? course ?? undefined,
       inventedHeight: invented,
+      // Its own barometric altitude: its record's at the time (timelineRecord.js).
+      baroM: fix.altitudeM,
       timeline: true,
     };
     // The fix's own ground state, where it says: a trail stands a fix on the
     // ground on the floor, whatever the record is doing now.
     if (typeof fix.onGround === 'boolean') entry.onGround = fix.onGround;
+    // Where the ground under it is read, and its height in the air, null on
+    // the ground (timelineRecord.js): it is drawn on or above the ground.
+    if (fix.onGround === true || !invented) {
+      entry.lat = fix.lat;
+      entry.lon = fix.lon;
+      entry.heightM = fix.onGround === true ? null : heightM;
+    }
     // Placed at its own height, not from the record's: a lift of the
     // record onto the floor leaves it where it is.
     if (ownHeight) entry.ownHeight = true;
@@ -224,7 +233,8 @@ export function historyUnseenAt(history, renderTime) {
  * `position`, or, when the history is its own fixes around the time
  * (`timeline` entries, the newest of them later than the time drawn), every
  * fix by the lift from `fromM` to `toM`, so it is not drawn rising to it;
- * a fix in the air placed at its own height (`ownHeight`) stays where it is.
+ * a fix in the air placed at its own height (`ownHeight`) stays where it is,
+ * and so does one its own ground has placed (`flooredM`, timelineRecord.js).
  * @param {object[]|undefined} history
  * @param {{x: number, y: number, z: number}} position The newest fix lifted (ECEF).
  * @param {number|null} fromM The height it was drawn at.
@@ -241,7 +251,7 @@ export function liftGroundedHistory(history, position, fromM, toM) {
   }
   for (const entry of history) {
     // A fix in the air placed at its own height is not the record's to lift.
-    if (entry.ownHeight === true) continue;
+    if (entry.ownHeight === true || entry.flooredM !== undefined) continue;
     const carto = toCartographicRadians(entry.position);
     if (!carto) continue;
     copyInto(

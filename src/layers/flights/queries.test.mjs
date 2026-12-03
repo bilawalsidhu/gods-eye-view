@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
+import { fetchPublicFile } from '../../testSupport/fleetGlb.mjs';
+import {
+  loadFleetModelSet,
+  resetFleetModelSet,
+} from '../../data/fleetModels.js';
+import { aircraftViewRef } from '../../data/aircraftViews.js';
+import { bindRenderer } from '../../render/rendererOf.js';
 import { createQueries } from './queries.js';
 import { createRendering } from './rendering.js';
 import { createIcons } from './icons.js';
@@ -179,6 +186,27 @@ test('candidate text follows in-place enrichment without freezing identity or po
   assert.equal(first.sourceId, 'abc123');
 });
 
+test('a callout names a contact by callsign, registration, else type; a grounded hex-only contact keeps its box without a label', () => {
+  const f = fixture();
+  const read = () => f.queries.getDetectableObjects()[0];
+  f.info.callsign = '';
+  f.info.registration = '';
+  f.info.typeCode = 'B738';
+  assert.equal(read().id, 'B738');
+  assert.equal(read().skipLabel, false);
+  f.info.typeCode = null;
+  f.info.onGround = false;
+  assert.equal(read().id, 'abc123', 'airborne: the address, as before');
+  assert.equal(read().skipLabel, false);
+  f.info.onGround = true;
+  const grounded = read();
+  assert.ok(grounded, 'still detectable: its box draws');
+  assert.equal(grounded.skipLabel, true, 'no hex label on the apron');
+  f.info.callsign = 'UAL1';
+  assert.equal(read().id, 'UAL1');
+  assert.equal(read().skipLabel, false);
+});
+
 test('unchanged candidate text is normalized once across paints', (t) => {
   const f = fixture();
   const trim = String.prototype.trim;
@@ -301,4 +329,88 @@ test('hasContact declines while the contact icons are hidden, whatever they stil
   assert.equal(queries.hasContact('abc123'), true);
   flightState._icons.show = false;
   assert.equal(queries.hasContact('abc123'), null);
+});
+
+test('aircraft brackets follow the visible sprite and then the model at its drawn scale', (t) => {
+  const f = fixture();
+  const position = { x: 1, y: 2, z: 3 };
+  const pose = {
+    position: { ...position, z: 1004 },
+    height: 1001,
+    fovy: Math.PI / 2,
+    direction: { x: 0, y: 0, z: -1 },
+    right: { x: 1, y: 0, z: 0 },
+    up: { x: 0, y: 1, z: 0 },
+  };
+  f.flightState._viewer = {};
+  t.after(
+    bindRenderer(f.flightState._viewer, {
+      camera: { pose: () => pose },
+      canvas: { clientHeight: 2000 },
+    }),
+  );
+  f.parts.icons._aboveHorizon = () => true;
+  const icons = f.flightState._icons;
+  icons.update('abc123', { size: [20, 20], scale: 1.5, trueSizeM: 0 });
+  const bulk = () => f.queries.getDetectableObjects()[0];
+  const one = () => f.queries.getDetectableObjectById('abc123');
+  assert.equal(
+    bulk().bracketHalfWidth,
+    16,
+    '30 px symbolic quad includes transparent padding',
+  );
+  icons.update('abc123', { trueSizeM: 120 });
+  assert.equal(
+    one().bracketHalfWidth,
+    57,
+    'a large true-size sprite clears the old 44 px cap',
+  );
+  const record = modelRecord({ ready: true, show: true, at: position });
+  f.flightState._models.set('abc123', record);
+  f.parts.rendering._modelSpec = () => ({
+    length: 32,
+    beam: 18,
+    scale: 1,
+    verticalHalfExtentM: 5,
+    visualCenterNative: [0, 0, 0],
+  });
+  f.show(false);
+  // Just over one metre per CSS pixel. The hidden sprite would still claim 57 px.
+  assert.equal(bulk().bracketHalfWidth, 11);
+  assert.equal(one().bracketHalfHeight, 18);
+  pose.position.z = 103.1;
+  assert.equal(bulk().bracketHalfWidth, 92);
+  assert.equal(one().bracketHalfHeight, 162);
+});
+
+test('a broadside aircraft view fits the baked airframe within its transparent sprite', async (t) => {
+  t.after(resetFleetModelSet);
+  await loadFleetModelSet({ fetchImpl: fetchPublicFile });
+  const f = fixture();
+  f.place(new Cesium.Cartesian3(6_378_137, 0, 0));
+  f.parts.icons._aboveHorizon = () => true;
+  f.flightState._viewer = {};
+  t.after(
+    bindRenderer(f.flightState._viewer, {
+      camera: {
+        pose: () => ({
+          position: { x: 6_378_137, y: 1001, z: 0 },
+          height: 1000,
+          fovy: Math.PI / 2,
+          direction: { x: 0, y: -1, z: 0 },
+          up: { x: 1, y: 0, z: 0 },
+          right: { x: 0, y: 0, z: 1 },
+        }),
+      },
+      canvas: { clientHeight: 2000 },
+    }),
+  );
+  f.flightState._icons.update('abc123', {
+    image: aircraftViewRef('airliner'),
+    trueSizeM: 120,
+  });
+  const object = f.queries.getDetectableObjects()[0];
+  // A320 sheet: 37.57 m long, 7.56 m above its origin, in a ~41 m cell.
+  assert.equal(object.bracketHalfWidth, 57);
+  assert.equal(object.bracketHalfHeight, 25);
 });
