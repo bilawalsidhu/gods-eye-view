@@ -36,21 +36,21 @@
   gap: 0.35rem;
   margin: 0;
   padding: 0.45rem 0.6rem;
-  color: rgba(225, 244, 248, 0.92);
+  color: rgb(var(--color-text-tint-rgb) / 0.92);
   font-family: var(--font-mono);
   font-size: 0.6rem;
   letter-spacing: 0.09rem;
   line-height: 1;
   background: linear-gradient(
     145deg,
-    rgba(10, 27, 37, 0.92),
-    rgba(7, 13, 22, 0.9)
+    rgb(var(--color-surface-blue-rgb) / 0.92),
+    rgb(var(--color-surface-rgb) / 0.9)
   );
-  border: 1px solid rgba(54, 220, 255, 0.38);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.38);
   border-radius: 0.42rem;
   box-shadow:
-    0 0.4rem 1.6rem rgba(0, 0, 0, 0.5),
-    0 0 1.2rem rgba(0, 212, 255, 0.07);
+    0 0.4rem 1.6rem rgb(var(--color-black-rgb) / 0.5),
+    0 0 1.2rem rgb(var(--color-accent-rgb) / 0.07);
   backdrop-filter: blur(18px) saturate(1.2);
   -webkit-backdrop-filter: blur(18px) saturate(1.2);
   cursor: pointer;
@@ -65,10 +65,10 @@
 .locale-picker.is-open .locale-picker-button {
   background: linear-gradient(
     145deg,
-    rgba(14, 38, 51, 0.95),
-    rgba(9, 18, 28, 0.93)
+    rgb(var(--color-surface-overlay-rgb) / 0.95),
+    rgb(var(--color-surface-blue-rgb) / 0.93)
   );
-  border-color: rgba(54, 220, 255, 0.7);
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.7);
   outline: none;
 }
 
@@ -81,7 +81,7 @@
   flex: none;
   width: 0.95rem;
   height: 0.95rem;
-  color: #55dff5;
+  color: var(--color-accent-bright);
 }
 
 .locale-picker-caret {
@@ -113,14 +113,14 @@
   padding: 0.45rem;
   color: var(--text-primary);
   background:
-    linear-gradient(145deg, rgba(10, 27, 37, 0.97), rgba(7, 13, 22, 0.95)),
-    rgba(7, 17, 25, 0.96);
-  border: 1px solid rgba(54, 220, 255, 0.42);
+    linear-gradient(145deg, rgb(var(--color-surface-blue-rgb) / 0.97), rgb(var(--color-surface-rgb) / 0.95)),
+    rgb(var(--color-surface-blue-rgb) / 0.96);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.42);
   border-radius: 0.55rem;
   box-shadow:
-    0 1rem 3rem rgba(0, 0, 0, 0.65),
-    0 0 2rem rgba(0, 212, 255, 0.08),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.025);
+    0 1rem 3rem rgb(var(--color-black-rgb) / 0.65),
+    0 0 2rem rgb(var(--color-accent-rgb) / 0.08),
+    inset 0 0 0 1px rgb(var(--color-white-rgb) / 0.025);
   backdrop-filter: blur(24px) saturate(1.25);
   -webkit-backdrop-filter: blur(24px) saturate(1.25);
 }
@@ -131,7 +131,7 @@
 
 .locale-picker-heading {
   padding: 0.2rem 0.4rem 0.45rem;
-  color: rgba(85, 223, 245, 0.85);
+  color: rgb(var(--color-accent-bright-rgb) / 0.85);
   font-family: var(--font-mono);
   font-size: 0.55rem;
   letter-spacing: 0.14rem;
@@ -190,14 +190,14 @@
 }
 
 .locale-picker-option[aria-selected='true'] .locale-picker-native {
-  color: #55dff5;
+  color: var(--color-accent-bright);
 }
 
 .locale-picker-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
-  color: rgba(199, 225, 231, 0.6);
+  color: rgb(var(--color-text-cool-rgb) / 0.6);
   font-family: var(--font-mono);
   font-size: 0.55rem;
   letter-spacing: 0.05rem;
@@ -208,13 +208,13 @@
   width: 0.95rem;
   height: 0.95rem;
   margin-inline-start: auto;
-  color: #55dff5;
+  color: var(--color-accent-bright);
 }
 
 .locale-picker-empty {
   margin: 0;
   padding: 0.5rem;
-  color: rgba(199, 225, 231, 0.62);
+  color: rgb(var(--color-text-cool-rgb) / 0.62);
   font-family: var(--font-mono);
   font-size: 0.6rem;
 }

@@ -35,9 +35,9 @@
   --panel-surface-font: var(--font-sans);
   --panel-surface-detail: none;
   --panel-surface-frame: none;
-  --panel-surface-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+  --panel-surface-shadow: 0 8px 24px rgb(var(--color-black-rgb) / 0.38);
   --panel-surface-title: var(--text-secondary);
-  --panel-surface-error: #ff9b8e;
+  --panel-surface-error: var(--color-coral);
   --panel-surface-width: 300px;
   --panel-surface-collapsed-width: var(--left-collapsed-width);
 }

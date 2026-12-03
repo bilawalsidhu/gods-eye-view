@@ -258,7 +258,7 @@ const ALLOWED = {
   'src/ui/styles/first-run.css': [
     '.first-run-suppress input { width: 0.82rem }',
     '.first-run-suppress input { height: 0.82rem }',
-    '.first-run-suppress input { accent-color: #30c2e0 }',
+    '.first-run-suppress input { accent-color: var(--color-accent-mid) }',
   ],
   // A finger's 44px, under `@media (pointer: coarse)`.
   'src/ui/styles/voice-card.css': [

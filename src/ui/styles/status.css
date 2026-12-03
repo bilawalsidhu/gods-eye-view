@@ -35,7 +35,7 @@
 #top-center-actions button:hover,
 #top-center-actions button:focus-visible {
   border-color: var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgb(var(--color-white-rgb) / 0.06);
   transform: scale(1.1);
 }
 
@@ -91,32 +91,32 @@
   max-width: calc(100vw - 32px);
   padding: 6px 10px;
   border-radius: 7px;
-  border: 1px solid rgba(0, 212, 255, 0.24);
-  background: rgba(3, 10, 18, 0.78);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.24);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.78);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  color: rgba(170, 252, 255, 0.92);
+  color: rgb(var(--color-accent-pale-rgb) / 0.92);
   font-family: var(--font-mono);
   font-size: 8px;
   letter-spacing: 1.35px;
   text-transform: uppercase;
   transform: translateX(-50%);
   box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.34),
-    0 0 14px rgba(0, 212, 255, 0.08);
+    0 8px 24px rgb(var(--color-black-rgb) / 0.34),
+    0 0 14px rgb(var(--color-accent-rgb) / 0.08);
   pointer-events: none;
 }
 #global-loading-status[hidden] {
   display: none;
 }
 #global-loading-label {
-  color: rgba(184, 244, 255, 0.92);
+  color: rgb(var(--color-accent-pale-rgb) / 0.92);
 }
 #global-loading-detail {
   min-width: 34px;
   max-width: min(220px, 38vw);
   overflow: hidden;
-  color: #00e1ff;
+  color: var(--color-accent-bright);
   font-weight: 600;
   letter-spacing: 1.6px;
   text-align: right;
@@ -147,52 +147,52 @@ html:not([lang='en']) #global-loading-detail {
   display: none;
 }
 #global-loading-status[data-state='error'] {
-  border-color: rgba(255, 98, 82, 0.55);
-  color: #ff9b8e;
+  border-color: rgb(var(--color-danger-rgb) / 0.55);
+  color: var(--color-coral);
 }
 #global-loading-status[data-state='error'] #global-loading-label,
 #global-loading-status[data-state='error'] #global-loading-detail {
-  color: #ff9b8e;
+  color: var(--color-coral);
 }
 #global-loading-status[data-state='cancelled'] {
-  color: #ffd488;
+  color: var(--color-feed-stale);
 }
 #global-loading-status:is([data-state='retry'], [data-state='key-required']) {
-  border-color: rgba(255, 212, 136, 0.55);
+  border-color: rgb(var(--color-feed-stale-rgb) / 0.55);
 }
 #global-loading-status:is([data-state='retry'], [data-state='key-required'])
   #global-loading-label,
 #global-loading-status:is([data-state='retry'], [data-state='key-required'])
   #global-loading-detail {
-  color: #ffd488;
+  color: var(--color-feed-stale);
 }
 #global-loading-status[data-state='cancelled'] #global-loading-label,
 #global-loading-status[data-state='cancelled'] #global-loading-detail {
-  color: #ffd488;
+  color: var(--color-feed-stale);
 }
 /* A last-known notice is a sentence with the entity's id on a second line;
    the id is shown whole (a vessel UUID is 36 characters). */
 #global-loading-status[data-state='last-known'] {
   flex-direction: column;
   gap: 3px;
-  border-color: rgba(255, 212, 136, 0.55);
+  border-color: rgb(var(--color-feed-stale-rgb) / 0.55);
   text-align: center;
 }
 #global-loading-status[data-state='last-known'] #global-loading-label {
-  color: #ffd488;
+  color: var(--color-feed-stale);
 }
 #global-loading-status[data-state='last-known'] #global-loading-detail {
   max-width: none;
-  color: rgba(255, 228, 176, 0.82);
+  color: rgb(var(--color-feed-stale-rgb) / 0.82);
   letter-spacing: 1.2px;
   text-align: center;
   text-transform: none;
 }
 #global-loading-status[data-state='acquiring'] {
-  border-color: rgba(0, 212, 255, 0.42);
+  border-color: rgb(var(--color-accent-rgb) / 0.42);
   box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.34),
-    0 0 18px rgba(0, 212, 255, 0.12);
+    0 8px 24px rgb(var(--color-black-rgb) / 0.34),
+    0 0 18px rgb(var(--color-accent-rgb) / 0.12);
 }
 
 .share-icon {
@@ -212,11 +212,11 @@ html:not([lang='en']) #global-loading-detail {
   gap: 10px;
   padding: 6px 10px;
   border-radius: 7px;
-  border: 1px solid rgba(0, 212, 255, 0.24);
-  background: rgba(3, 10, 18, 0.78);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.24);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.78);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  color: rgba(170, 252, 255, 0.92);
+  color: rgb(var(--color-accent-pale-rgb) / 0.92);
   font-family: var(--font-mono);
   font-size: 8px;
   letter-spacing: 1.35px;
@@ -227,8 +227,8 @@ html:not([lang='en']) #global-loading-detail {
     opacity 0.22s ease,
     transform 0.22s ease;
   box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.34),
-    0 0 14px rgba(0, 212, 255, 0.08);
+    0 8px 24px rgb(var(--color-black-rgb) / 0.34),
+    0 0 14px rgb(var(--color-accent-rgb) / 0.08);
 }
 
 /* Stacked below the traffic chip so both can show at once */
@@ -244,12 +244,12 @@ html:not([lang='en']) #global-loading-detail {
 
 #traffic-sync-label,
 #cctv-sync-label {
-  color: rgba(184, 244, 255, 0.92);
+  color: rgb(var(--color-accent-pale-rgb) / 0.92);
 }
 
 #traffic-sync-progress,
 #cctv-sync-progress {
-  color: #00e1ff;
+  color: var(--color-accent-bright);
   font-weight: 600;
   letter-spacing: 1.6px;
   min-width: 34px;
@@ -423,11 +423,11 @@ html:not([lang='en']) #global-loading-detail {
   overflow-y: auto;
   padding: 20px 22px;
   background: var(--glass-bg);
-  border: 1px solid #ff7272;
+  border: 1px solid var(--color-feed-unavailable);
   border-radius: 12px;
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 0 24px rgba(255, 88, 88, 0.18);
+  box-shadow: 0 0 24px rgb(var(--color-danger-rgb) / 0.18);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 13px;
@@ -441,7 +441,7 @@ html:not([lang='en']) #global-loading-detail {
   font-weight: 600;
   letter-spacing: 2px;
   text-transform: uppercase;
-  color: #ff7272;
+  color: var(--color-feed-unavailable);
 }
 
 #render-failure p {
@@ -503,7 +503,7 @@ html:not([lang='en']) #global-loading-detail {
     opacity 0.3s ease,
     visibility 0.3s ease,
     transform 0.3s ease;
-  box-shadow: 0 0 20px rgba(0, 212, 255, 0.15);
+  box-shadow: 0 0 20px rgb(var(--color-accent-rgb) / 0.15);
 }
 
 #toast.visible {

@@ -2017,6 +2017,9 @@
     "modules": [
       "src/ui/styles.js",
       "style.css",
+      "src/ui/styles/tokens.css",
+      "src/ui/kit/colors.test.mjs",
+      "src/testSupport/cssPalette.mjs",
       "src/ui/styles/foundation.css",
       "src/ui/styles/controls.css",
       "src/ui/styles/status.css",

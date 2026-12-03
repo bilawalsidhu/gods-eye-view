@@ -9,6 +9,7 @@
 // (a fill, an orange, or its own cyan).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { resolvePaletteColors } from '../../testSupport/cssPalette.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -147,6 +148,7 @@ function without(text, pseudo) {
 const HEX = /#([0-9a-f]{3,8})(?![0-9a-f])/gi;
 const RGB = /rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:[\s,/]+([\d.]+%?))?/gi;
 function colours(value) {
+  value = resolvePaletteColors(value);
   const found = [];
   for (const [, hex] of value.matchAll(HEX)) {
     const full =
@@ -211,7 +213,9 @@ function ownSelectedLooks(css) {
         const rest = value.replace(TOKEN[kind], '');
         if (value.includes(TOKEN[kind]) && !cyan(rest) && !orange(rest))
           continue;
-        found.push(`${selector} { ${property}: ${value} }`);
+        found.push(
+          `${selector} { ${property}: ${resolvePaletteColors(value)} }`,
+        );
       }
     }
   return found;
@@ -226,7 +230,9 @@ function ownFills(css) {
   for (const rule of rules(css)) {
     const value = (name) =>
       rule.declarations.find(([property]) => property === name)?.[1] ?? '';
-    const fill = value('background') || value('background-color');
+    const fill = resolvePaletteColors(
+      value('background') || value('background-color'),
+    );
     const solid =
       /^(?:var\(--(?:accent|primary-fill|cockpit-accent)\)|#[0-9a-f]{3,6})$/i.test(
         fill,
@@ -263,15 +269,15 @@ const NOT_THE_SELECTED_LOOK = {
     // The welcome's chosen mode (the app's one orange selection) and its
     // progress dots: PR #2076 owns the welcome and moves them to the tokens.
     "[aria-pressed='true'] { border-color: rgba(48, 194, 224, 0.75) }",
-    "[aria-pressed='true'] { border-color: rgba(255, 159, 67, 0.85) }",
-    "[aria-pressed='true']:hover { border-color: rgba(255, 159, 67, 0.85) }",
-    "[aria-pressed='true']:focus-visible { border-color: rgba(255, 159, 67, 0.85) }",
+    "[aria-pressed='true'] { border-color: rgba(255, 173, 114, 0.85) }",
+    "[aria-pressed='true']:hover { border-color: rgba(255, 173, 114, 0.85) }",
+    "[aria-pressed='true']:focus-visible { border-color: rgba(255, 173, 114, 0.85) }",
   ]
     .map((line) => `.first-run-missions button${line}`)
     .concat('.first-run-dots li.on { background: #30c2e0 }'),
   'src/ui/styles/radio.css': [
     // The local receiver's card is amber throughout (its own palette).
-    '.sdr-radio-card button:where(:not(.ui-toggle)).active { border-color: #ffd38a }',
+    '.sdr-radio-card button:where(:not(.ui-toggle)).active { border-color: #ffd27a }',
   ],
   'src/ui/styles/stories.css': [
     // A pager's dot: the dot itself is the mark.
@@ -285,9 +291,9 @@ const NOT_THE_SELECTED_LOOK = {
   ],
   'src/ui/styles/voice-cost.css': [
     // The premium voice tier is amber because it costs more: a warning.
-    "[aria-pressed='true'] { color: #ffc46b }",
-    "[aria-pressed='true'] { border-color: rgba(255, 196, 107, 0.55) }",
-    "[aria-pressed='true'] { background: rgba(255, 196, 107, 0.12) }",
+    "[aria-pressed='true'] { color: #ffd27a }",
+    "[aria-pressed='true'] { border-color: rgba(255, 210, 122, 0.55) }",
+    "[aria-pressed='true'] { background: rgba(255, 210, 122, 0.12) }",
   ].map((line) => `.gev-voice-tier-btn${line}`),
 };
 
@@ -437,7 +443,7 @@ test('selected has one look: the kit’s tokens, never a fill or an orange', () 
   assert.deepEqual(tokens, {
     '--selected-text': 'var(--accent)',
     '--selected-border': 'var(--accent)',
-    '--selected-fill': 'rgba(0, 212, 255, 0.12)',
+    '--selected-fill': 'var(--color-selected-tint)',
   });
   // Only the kit defines them; no other sheet points them elsewhere.
   for (const [file, css] of stylesheets())

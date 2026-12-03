@@ -94,8 +94,8 @@ html:not([lang='en']):not(:lang(zh)):not(:lang(ja))
    (button-size.css). */
 .ui-button--icon,
 .panel-collapse-btn {
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.12);
+  background: rgb(var(--color-white-rgb) / 0.03);
   color: var(--text-dim);
   /* A long title or a header action must not squeeze the toggle. */
   flex-shrink: 0;
@@ -112,7 +112,7 @@ html:not([lang='en']):not(:lang(zh)):not(:lang(ja))
 .panel-collapse-btn:hover {
   border-color: var(--glass-border-hover);
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.07);
+  background: rgb(var(--color-white-rgb) / 0.07);
 }
 
 .ui-button--icon:disabled {
@@ -190,7 +190,7 @@ html:not([lang='en']):not(:lang(zh)):not(:lang(ja))
   width: 128px;
   height: auto;
   margin: 0 auto 24px;
-  filter: drop-shadow(0 0 24px rgba(0, 246, 255, 0.42));
+  filter: drop-shadow(0 0 24px rgb(var(--color-accent-pale-rgb) / 0.42));
   animation: logo-pulse 2s ease-in-out infinite;
 }
 
@@ -258,6 +258,10 @@ html[data-locale-pending] [data-i18n] {
   animation: pulse 2s ease-in-out infinite;
 }
 
+.loader-status--error {
+  color: var(--color-red-strong);
+}
+
 @keyframes pulse {
   0%,
   100% {
@@ -288,8 +292,8 @@ html[data-locale-pending] [data-i18n] {
   border-radius: var(--panel-radius);
   background: var(--glass-bg);
   box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    0 8px 32px rgb(var(--color-black-rgb) / 0.42),
+    inset 0 1px 0 rgb(var(--color-white-rgb) / 0.04);
   backdrop-filter: blur(24px) saturate(1.4);
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
 }
@@ -374,8 +378,8 @@ html[data-locale-pending] [data-i18n] {
   border-radius: var(--panel-radius);
   background: var(--glass-bg);
   box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    0 8px 32px rgb(var(--color-black-rgb) / 0.42),
+    inset 0 1px 0 rgb(var(--color-white-rgb) / 0.04);
   backdrop-filter: blur(24px) saturate(1.4);
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
   cursor: default;
@@ -410,7 +414,7 @@ html[data-locale-pending] [data-i18n] {
 
 .pp-row:hover {
   border-color: var(--glass-border-hover);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgb(var(--color-white-rgb) / 0.06);
 }
 
 /* A row's icon: a Material Symbol (UiIcon). */
@@ -571,13 +575,13 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   width: 16px;
   height: 16px;
   padding: 0;
-  border: 1px solid rgba(0, 0, 0, 0.45);
+  border: 1px solid rgb(var(--color-black-rgb) / 0.45);
   border-radius: 50%;
   cursor: pointer;
 }
 /* The swatch keeps its own colour in every theme; only a ring marks it. */
 #utilities-panel .draw-color:is(.active, :hover, :focus-visible) {
-  border-color: rgba(0, 0, 0, 0.45);
+  border-color: rgb(var(--color-black-rgb) / 0.45);
   box-shadow: none;
 }
 #utilities-panel .draw-color.active,
@@ -625,11 +629,11 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   opacity: 0.85;
 }
 .draw-mark-name:hover {
-  border-color: rgba(255, 255, 255, 0.14);
+  border-color: rgb(var(--color-white-rgb) / 0.14);
 }
 .draw-mark-name:focus {
   border-color: var(--accent);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgb(var(--color-white-rgb) / 0.06);
 }
 .draw-mark-row.hidden-mark .draw-mark-name,
 .draw-mark-row.hidden-mark .draw-mark-swatch {
@@ -664,7 +668,7 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
 .draw-clear-btn {
   flex: 0 0 auto;
   padding-inline: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.14);
 }
 .draw-hint {
   flex-basis: 100%;
@@ -730,7 +734,7 @@ body.gev-drawing #cesiumContainer canvas {
   width: var(--button-height-small);
   padding: 0;
   background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.14);
   color: var(--text-dim);
   cursor: pointer;
 }
@@ -760,7 +764,7 @@ body.gev-geo-import-drag #cesiumContainer {
 }
 .pp-mode-btn:not(.gev-segment) {
   flex: 1;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgb(var(--color-white-rgb) / 0.04);
   border: none;
   color: var(--text-dim);
   letter-spacing: 0.6px;
@@ -771,7 +775,7 @@ body.gev-geo-import-drag #cesiumContainer {
     color var(--transition-fast);
 }
 .pp-mode-btn:not(.gev-segment):hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgb(var(--color-white-rgb) / 0.08);
   color: var(--text-primary);
 }
 
@@ -784,7 +788,7 @@ body.gev-geo-import-drag #cesiumContainer {
 }
 
 .pp-mode-btn:focus-visible {
-  box-shadow: inset 0 0 0 4px #061014;
+  box-shadow: inset 0 0 0 4px var(--color-surface-blue);
 }
 
 #clean-view-exit {
@@ -794,9 +798,9 @@ body.gev-geo-import-drag #cesiumContainer {
   transform: translateX(50%);
   z-index: 300;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(8, 10, 14, 0.88);
-  color: #d9f7ff;
+  border: 1px solid rgb(var(--color-white-rgb) / 0.25);
+  background: rgb(var(--color-background-rgb) / 0.88);
+  color: var(--color-text-tint);
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: 1.8px;
@@ -852,7 +856,7 @@ body.ui-clean-view #scene-runtime.active {
   padding: 14px 16px;
   backdrop-filter: blur(24px) saturate(1.4);
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 8px 32px rgb(var(--color-black-rgb) / 0.5);
   opacity: 0;
   visibility: hidden;
   transform: translateY(6px);
@@ -886,8 +890,8 @@ body.ui-clean-view #scene-runtime.active {
 #param-slider-panel:not(.collapsed) .panel-divider {
   background: linear-gradient(
     90deg,
-    rgb(0 212 255 / 28%),
-    rgba(0, 212, 255, 0.18) 58%,
+    rgb(var(--color-accent-rgb) / 0.28),
+    rgb(var(--color-accent-rgb) / 0.18) 58%,
     transparent
   );
 }

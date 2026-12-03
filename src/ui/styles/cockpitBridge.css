@@ -82,7 +82,11 @@
 #cockpit-hud[data-subject='vessel']
   .cockpit-speed-rim
   .cockpit-altitude-rim-rail {
-  background: linear-gradient(90deg, rgba(0, 7, 12, 0.3), transparent 70%);
+  background: linear-gradient(
+    90deg,
+    rgb(var(--color-surface-recessed-rgb) / 0.3),
+    transparent 70%
+  );
 }
 #cockpit-hud[data-subject='vessel']
   .cockpit-speed-rim
@@ -120,7 +124,7 @@
   padding: 2px 5px;
   border: 1px solid var(--cockpit-accent);
   border-radius: 2px;
-  background: rgba(0, 7, 12, 0.78);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.78);
 }
 
 /* Heading: a straight horizontal tape under flat readouts. */
@@ -140,10 +144,15 @@
   -webkit-mask-image: linear-gradient(
     90deg,
     transparent,
-    #000 12% 88%,
+    var(--color-black) 12% 88%,
     transparent
   );
-  mask-image: linear-gradient(90deg, transparent, #000 12% 88%, transparent);
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    var(--color-black) 12% 88%,
+    transparent
+  );
 }
 #cockpit-hud[data-subject='vessel'] .cockpit-compass-tape::before {
   inset: 0 0 auto;
@@ -163,7 +172,7 @@
         transparent calc(50% + 0.5px)
       )
       50% 0 / calc(14% / 3) 6px repeat-x,
-    rgba(0, 7, 12, 0.34);
+    rgb(var(--color-surface-recessed-rgb) / 0.34);
   /* Scrolled with the divisions (--tape-shift slots of 14% each). */
   background-position:
     calc(50% + var(--tape-shift, 0) * 14cqw) 0,
@@ -257,10 +266,10 @@ body.cockpit-bridge #view-switcher button {
   border: 1px solid color-mix(in srgb, var(--cockpit-accent) 30%, transparent);
   border-top-color: color-mix(in srgb, var(--cockpit-accent) 64%, transparent);
   border-radius: 2px;
-  background: rgba(0, 7, 12, 0.68);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.68);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.04),
-    0 0 28px rgba(0, 0, 0, 0.26);
+    inset 0 1px 0 rgb(var(--color-white-rgb) / 0.04),
+    0 0 28px rgb(var(--color-black-rgb) / 0.26);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   pointer-events: auto;
@@ -341,7 +350,7 @@ body.cockpit-bridge #view-switcher button {
   padding: 2px 6px;
   border: 1px solid color-mix(in srgb, var(--cockpit-accent) 46%, transparent);
   border-radius: 2px;
-  background: rgba(0, 7, 12, 0.62);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.62);
   color: var(--cockpit-accent);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -355,8 +364,8 @@ body.cockpit-bridge #view-switcher button {
   padding: 3px 8px;
   border: 1px solid color-mix(in srgb, var(--cockpit-accent) 64%, transparent);
   border-radius: 2px;
-  background: rgba(0, 7, 12, 0.78);
-  color: #f4fbff;
+  background: rgb(var(--color-surface-recessed-rgb) / 0.78);
+  color: var(--color-text-tint);
   font: inherit;
   font-size: 10px;
   letter-spacing: 0.14em;

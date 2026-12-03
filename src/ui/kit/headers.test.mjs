@@ -6,6 +6,7 @@
 // or boxes a header button or the close button.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { resolvePaletteColors } from '../../testSupport/cssPalette.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -270,7 +271,9 @@ function oneOffs(css, { closes, collapses, around }) {
       if (!named && !reached) continue;
       for (const [property, value] of rule.declarations)
         if (BOX.test(property) || (close && property === 'color'))
-          found.push(`${selector} { ${property}: ${value} }`);
+          found.push(
+            `${selector} { ${property}: ${resolvePaletteColors(value)} }`,
+          );
     }
   return found;
 }
@@ -331,14 +334,14 @@ const ALLOWED = {
   ),
   'src/ui/styles/provider-settings.css': [
     ' { padding: 0.15rem }',
-    ' { color: rgba(171, 210, 220, 0.6) }',
+    ' { color: rgb(var(--color-text-cool-rgb) / 0.6) }',
     ' { border: 1px solid transparent }',
     ' { border-radius: 0.3rem }',
-    ':hover { color: rgba(225, 244, 248, 0.95) }',
+    ':hover { color: rgb(var(--color-text-tint-rgb) / 0.95) }',
     ':hover { border-color: rgba(54, 220, 255, 0.5) }',
-    ':focus-visible { color: rgba(225, 244, 248, 0.95) }',
+    ':focus-visible { color: rgb(var(--color-text-tint-rgb) / 0.95) }',
     ':focus-visible { border-color: rgba(54, 220, 255, 0.5) }',
-  ].map((line) => `.key-setup-close${line}`),
+  ].map((line) => resolvePaletteColors(`.key-setup-close${line}`)),
 };
 
 test('the scans find a header of its own, a text glyph and a restyled button', () => {

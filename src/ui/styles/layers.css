@@ -64,9 +64,9 @@
   backdrop-filter: blur(24px) saturate(1.4);
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
   box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(255, 255, 255, 0.03) inset,
-    0 1px 0 rgba(255, 255, 255, 0.06) inset;
+    0 8px 32px rgb(var(--color-black-rgb) / 0.5),
+    0 0 0 1px rgb(var(--color-white-rgb) / 0.03) inset,
+    0 1px 0 rgb(var(--color-white-rgb) / 0.06) inset;
   max-height: min(
     620px,
     calc(100vh - var(--left-stack-top) - var(--left-stack-gap) - 36px)
@@ -92,7 +92,7 @@
 .data-layer-group-heading {
   margin: 8px 10px 2px;
   padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid rgb(var(--color-white-rgb) / 0.1);
   color: var(--text-secondary);
   font-size: 10px;
   font-weight: 600;
@@ -113,7 +113,7 @@
 }
 
 .data-toggle-row:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgb(var(--color-white-rgb) / 0.03);
 }
 
 /* Selected-only, provenance-first proximity results. This is intentionally a
@@ -341,12 +341,12 @@ body.recording-mode .gev-panel-rail {
 }
 #space-mission-panel .mission-data-section {
   margin: 0 0 11px;
-  border-top: 1px solid rgba(34, 230, 230, 0.18);
+  border-top: 1px solid rgb(var(--color-accent-bright-rgb) / 0.18);
   padding-top: 9px;
 }
 #space-mission-panel .mission-data-section h4 {
   margin: 0 0 6px;
-  color: #22e6e6;
+  color: var(--color-accent-bright);
   font:
     10px 'JetBrains Mono',
     monospace;
@@ -359,7 +359,7 @@ body.recording-mode .gev-panel-rail {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
-  color: #d8ffff;
+  color: var(--color-text-tint);
   font:
     9px 'JetBrains Mono',
     monospace;
@@ -367,15 +367,15 @@ body.recording-mode .gev-panel-rail {
 }
 #space-mission-panel .mission-data-table th {
   padding: 4px 5px;
-  border-bottom: 1px solid rgba(34, 230, 230, 0.22);
-  color: rgba(190, 230, 230, 0.58);
+  border-bottom: 1px solid rgb(var(--color-accent-bright-rgb) / 0.22);
+  color: rgb(var(--color-text-cool-rgb) / 0.58);
   font-weight: 400;
   text-align: left;
 }
 #space-mission-panel .mission-data-table td {
   overflow-wrap: anywhere;
   padding: 6px 5px;
-  border-bottom: 1px solid rgba(34, 230, 230, 0.1);
+  border-bottom: 1px solid rgb(var(--color-accent-bright-rgb) / 0.1);
   vertical-align: top;
 }
 #space-mission-panel .mission-data-table th:nth-child(1),
@@ -389,12 +389,12 @@ body.recording-mode .gev-panel-rail {
 #space-mission-panel .mission-data-table small {
   display: block;
   margin-top: 3px;
-  color: rgba(190, 230, 230, 0.56);
+  color: rgb(var(--color-text-cool-rgb) / 0.56);
   font-size: 8px;
   line-height: 1.35;
 }
 #space-mission-panel .mission-table-empty {
-  color: rgba(190, 230, 230, 0.56);
+  color: rgb(var(--color-text-cool-rgb) / 0.56);
   text-align: center;
 }
 #space-mission-panel .mission-replay-speed-control {
@@ -402,9 +402,9 @@ body.recording-mode .gev-panel-rail {
   gap: 5px;
   margin: 1px 0 10px;
   padding: 8px 10px 6px;
-  border: 1px solid rgba(34, 230, 230, 0.2);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.2);
   border-radius: 5px;
-  background: rgba(3, 21, 31, 0.36);
+  background: rgb(var(--color-surface-blue-rgb) / 0.36);
 }
 #space-mission-panel .mission-replay-speed-control[hidden] {
   display: none;
@@ -413,7 +413,7 @@ body.recording-mode .gev-panel-rail {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: rgba(190, 230, 230, 0.68);
+  color: rgb(var(--color-text-cool-rgb) / 0.68);
   font:
     8px 'JetBrains Mono',
     monospace;
@@ -429,7 +429,7 @@ body.recording-mode .gev-panel-rail {
 #space-mission-panel .mission-replay-speed-scale {
   display: flex;
   justify-content: space-between;
-  color: rgba(190, 230, 230, 0.42);
+  color: rgb(var(--color-text-primary-rgb) / 0.42);
   font:
     7px 'JetBrains Mono',
     monospace;
@@ -464,7 +464,7 @@ body.recording-mode .gev-panel-rail {
 /* The name block as the item card sets it. */
 #space-mission-panel .entity-card__kind {
   display: block;
-  color: rgba(199, 214, 222, 0.5);
+  color: rgb(var(--color-text-cool-rgb) / 0.5);
   font-size: 0.56rem;
   letter-spacing: 0.08rem;
 }
@@ -479,12 +479,12 @@ body.recording-mode .gev-panel-rail {
   justify-self: start;
   margin-top: 0.15rem;
   padding: 0.1rem 0.45rem;
-  color: rgba(54, 220, 255, 0.9);
+  color: rgb(var(--color-accent-bright-rgb) / 0.9);
   font: 500 0.56rem var(--font-mono);
   letter-spacing: 0.06rem;
   text-transform: uppercase;
-  background: rgba(54, 220, 255, 0.1);
-  border: 1px solid rgba(54, 220, 255, 0.3);
+  background: rgb(var(--color-accent-bright-rgb) / 0.1);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.3);
   border-radius: 999px;
 }
 /* The top image while a replay runs: its phase and the vehicle's figures. */
@@ -492,17 +492,17 @@ body.recording-mode .gev-panel-rail {
   height: 168px;
   background: radial-gradient(
     ellipse 55% 60% at 50% 55%,
-    rgba(255, 159, 67, 0.12),
-    rgba(255, 255, 255, 0.02) 70%
+    rgb(var(--color-feed-degraded-rgb) / 0.12),
+    rgb(var(--color-white-rgb) / 0.02) 70%
   );
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.07);
 }
 #space-mission-panel .mission-card__replay {
   display: grid;
   place-content: center;
   justify-items: center;
   gap: 0.35rem;
-  color: #ffc078;
+  color: var(--color-warning);
   font-family: var(--font-mono);
   text-align: center;
 }
@@ -515,7 +515,7 @@ body.recording-mode .gev-panel-rail {
   text-transform: uppercase;
 }
 #space-mission-panel .mission-card__telemetry {
-  color: rgba(225, 236, 242, 0.75);
+  color: rgb(var(--color-text-primary-rgb) / 0.75);
   font-size: 0.66rem;
 }
 #space-mission-panel button {
@@ -551,8 +551,8 @@ body.recording-mode .gev-panel-rail {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #22e6e6;
-  box-shadow: 0 0 7px rgba(34, 230, 230, 0.78);
+  background: var(--color-accent-bright);
+  box-shadow: 0 0 7px rgb(var(--color-accent-bright-rgb) / 0.78);
 }
 
 .mission-replay-vehicle-overlay[data-mode='orbit']
@@ -571,18 +571,18 @@ body.recording-mode .gev-panel-rail {
   width: 48px;
   height: 72px;
   overflow: visible;
-  filter: drop-shadow(0 0 6px rgba(34, 230, 230, 0.66));
+  filter: drop-shadow(0 0 6px rgb(var(--color-accent-bright-rgb) / 0.66));
 }
 
 .mission-replay-rocket-body {
-  fill: #22e6e6;
-  stroke: #22e6e6;
+  fill: var(--color-accent-bright);
+  stroke: var(--color-accent-bright);
   stroke-width: 2;
   stroke-linejoin: round;
 }
 
 .mission-replay-rocket-port {
-  fill: #22e6e6;
+  fill: var(--color-accent-bright);
   stroke: none;
 }
 
@@ -594,7 +594,7 @@ body.recording-mode .gev-panel-rail {
   width: 72px;
   height: 72px;
   overflow: visible;
-  filter: drop-shadow(0 0 4px rgba(34, 230, 230, 0.9));
+  filter: drop-shadow(0 0 4px rgb(var(--color-accent-bright-rgb) / 0.9));
 }
 
 .mission-replay-vehicle-overlay.is-thrusting .mission-replay-thrust {
@@ -603,7 +603,7 @@ body.recording-mode .gev-panel-rail {
 
 .mission-replay-thrust ellipse {
   fill: none;
-  stroke: rgba(34, 230, 230, 0.98);
+  stroke: rgb(var(--color-accent-bright-rgb) / 0.98);
   stroke-width: 2;
   opacity: 0;
   vector-effect: non-scaling-stroke;
@@ -612,7 +612,7 @@ body.recording-mode .gev-panel-rail {
 }
 
 .mission-replay-thrust ellipse:nth-child(2n) {
-  stroke: rgba(216, 255, 255, 0.78);
+  stroke: rgb(var(--color-text-tint-rgb) / 0.78);
 }
 
 .mission-replay-vehicle-overlay.is-paused .mission-replay-thrust ellipse {
@@ -624,14 +624,14 @@ body.recording-mode .gev-panel-rail {
   top: 18px;
   left: 70px;
   min-width: 188px;
-  color: #fff;
+  color: var(--color-white);
   font:
     9px/1.38 'JetBrains Mono',
     monospace;
   letter-spacing: 0.075em;
   text-shadow:
-    0 1px 2px #001018,
-    0 0 6px #001018;
+    0 1px 2px var(--color-surface-blue),
+    0 0 6px var(--color-surface-blue);
   white-space: nowrap;
 }
 
@@ -641,13 +641,13 @@ body.recording-mode .gev-panel-rail {
 }
 
 .mission-replay-overlay-callout strong {
-  color: #22e6e6;
+  color: var(--color-accent-bright);
   font-size: 10px;
   font-weight: 500;
 }
 
 .mission-replay-overlay-callout span {
-  color: rgba(255, 255, 255, 0.92);
+  color: rgb(var(--color-white-rgb) / 0.92);
   white-space: pre-line;
 }
 
@@ -701,8 +701,8 @@ body.recording-mode .gev-panel-rail {
   border-radius: var(--panel-radius);
   background: var(--glass-bg);
   box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    0 8px 32px rgb(var(--color-black-rgb) / 0.5),
+    inset 0 1px 0 rgb(var(--color-white-rgb) / 0.05);
   backdrop-filter: blur(24px) saturate(1.4);
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
 }
@@ -716,18 +716,18 @@ body.recording-mode .gev-panel-rail {
 .panel-layer-toggle {
   min-width: 54px;
   padding: 4px 7px;
-  border: 1px solid rgba(98, 181, 255, 0.3);
+  border: 1px solid rgb(var(--color-info-rgb) / 0.3);
   border-radius: 5px;
-  color: #8fcfff;
-  background: rgba(42, 113, 171, 0.12);
+  color: var(--color-info);
+  background: rgb(var(--color-blue-deep-rgb) / 0.12);
   font: 7px/1.1 var(--font-mono);
   letter-spacing: 0.1em;
   cursor: pointer;
 }
 .panel-layer-toggle:hover,
 .panel-layer-toggle:focus-visible {
-  border-color: #79c2ff;
-  color: #fff;
+  border-color: var(--color-info);
+  color: var(--color-white);
   outline: none;
 }
 .panel-layer-toggle.active {
@@ -803,7 +803,7 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 }
 
 #utilities-panel .utilities-tools .pp-row:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgb(var(--color-white-rgb) / 0.03);
 }
 
 #utilities-panel .utilities-tools .pp-icon {

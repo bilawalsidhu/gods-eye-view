@@ -1,0 +1,120 @@
+/* The UI palette. Base sRGB triplets are grouped by use. Semantic roles
+   below reuse these triplets and may specify an opacity. */
+:root {
+  /* Surfaces and dark text. */
+  --color-background-rgb: 10 10 15;
+  --color-surface-rgb: 12 12 20;
+  --color-surface-raised-rgb: 18 18 28;
+  --color-surface-amber-rgb: 130 83 18;
+  --color-surface-warm-rgb: 38 25 8;
+  --color-surface-recessed-rgb: 3 8 13;
+  --color-surface-blue-rgb: 5 17 24;
+  --color-surface-overlay-rgb: 16 40 48;
+  --color-background: rgb(var(--color-background-rgb));
+  --color-surface: rgb(var(--color-surface-rgb));
+  --color-surface-raised: rgb(var(--color-surface-raised-rgb));
+  --color-surface-amber: rgb(var(--color-surface-amber-rgb));
+  --color-surface-warm: rgb(var(--color-surface-warm-rgb));
+  --color-surface-recessed: rgb(var(--color-surface-recessed-rgb));
+  --color-surface-blue: rgb(var(--color-surface-blue-rgb));
+  --color-surface-overlay: rgb(var(--color-surface-overlay-rgb));
+
+  /* Text and neutral marks. */
+  --color-text-primary-rgb: 232 234 237;
+  --color-text-tint-rgb: 232 251 255;
+  --color-text-steel-rgb: 50 54 62;
+  --color-text-muted-rgb: 154 167 179;
+  --color-text-cool-rgb: 199 214 222;
+  --color-text-primary: rgb(var(--color-text-primary-rgb));
+  --color-text-tint: rgb(var(--color-text-tint-rgb));
+  --color-text-steel: rgb(var(--color-text-steel-rgb));
+  --color-text-muted: rgb(var(--color-text-muted-rgb));
+  --color-text-cool: rgb(var(--color-text-cool-rgb));
+
+  /* Cyan accents. */
+  --color-accent-rgb: 0 212 255;
+  --color-accent-bright-rgb: 54 220 255;
+  --color-accent-mid-rgb: 48 194 224;
+  --color-accent-deep-rgb: 29 69 81;
+  --color-accent-muted-rgb: 35 139 168;
+  --color-accent-pale-rgb: 122 240 255;
+  --color-accent: rgb(var(--color-accent-rgb));
+  --color-accent-bright: rgb(var(--color-accent-bright-rgb));
+  --color-accent-mid: rgb(var(--color-accent-mid-rgb));
+  --color-accent-deep: rgb(var(--color-accent-deep-rgb));
+  --color-accent-muted: rgb(var(--color-accent-muted-rgb));
+  --color-accent-pale: rgb(var(--color-accent-pale-rgb));
+
+  /* Warnings and amber feed states. */
+  --color-warning-rgb: 255 181 71;
+  --color-feed-stale-rgb: 255 210 122;
+  --color-feed-degraded-rgb: 255 173 114;
+  --color-amber-strong-rgb: 255 179 0;
+  --color-amber-deep-rgb: 158 134 95;
+  --color-amber-muted-rgb: 213 168 99;
+  --color-warning: rgb(var(--color-warning-rgb));
+  --color-feed-stale: rgb(var(--color-feed-stale-rgb));
+  --color-feed-degraded: rgb(var(--color-feed-degraded-rgb));
+  --color-amber-strong: rgb(var(--color-amber-strong-rgb));
+  --color-amber-deep: rgb(var(--color-amber-deep-rgb));
+  --color-amber-muted: rgb(var(--color-amber-muted-rgb));
+
+  /* Danger and unavailable feed. */
+  --color-danger-rgb: 255 92 108;
+  --color-feed-unavailable-rgb: 255 133 133;
+  --color-red-strong-rgb: 255 69 58;
+  --color-coral-rgb: 255 155 126;
+  --color-red-soft-rgb: 255 196 203;
+  --color-danger: rgb(var(--color-danger-rgb));
+  --color-feed-unavailable: rgb(var(--color-feed-unavailable-rgb));
+  --color-red-strong: rgb(var(--color-red-strong-rgb));
+  --color-coral: rgb(var(--color-coral-rgb));
+  --color-red-soft: rgb(var(--color-red-soft-rgb));
+
+  /* Success and live marks. */
+  --color-success-rgb: 75 227 160;
+  --color-green-signal-rgb: 141 255 135;
+  --color-green-deep-rgb: 30 81 57;
+  --color-green-pale-rgb: 143 245 221;
+  --color-success: rgb(var(--color-success-rgb));
+  --color-green-signal: rgb(var(--color-green-signal-rgb));
+  --color-green-deep: rgb(var(--color-green-deep-rgb));
+  --color-green-pale: rgb(var(--color-green-pale-rgb));
+
+  /* Blue information. */
+  --color-blue-deep-rgb: 42 113 171;
+  --color-info-rgb: 121 194 255;
+  --color-blue-deep: rgb(var(--color-blue-deep-rgb));
+  --color-info: rgb(var(--color-info-rgb));
+
+  /* Violet information. */
+  --color-violet-rgb: 199 146 255;
+  --color-violet: rgb(var(--color-violet-rgb));
+
+  /* Highlights. */
+  --color-white-rgb: 255 255 255;
+  --color-white: rgb(var(--color-white-rgb));
+
+  /* Shadows and scrims. */
+  --color-black-rgb: 0 0 0;
+  --color-black: rgb(var(--color-black-rgb));
+
+  /* Semantic roles with shared colors and opacity. */
+  --color-accent-ink: var(--color-surface-blue);
+  --color-on: var(--color-accent-bright);
+  --color-on-glow: rgb(var(--color-accent-bright-rgb) / 0.15);
+  --color-on-hover: rgb(var(--color-accent-bright-rgb) / 0.24);
+  --color-off-text: rgb(var(--color-text-primary-rgb) / 0.88);
+  --color-off-fill: rgb(var(--color-white-rgb) / 0.06);
+  --color-off-border: rgb(var(--color-white-rgb) / 0.32);
+  --color-surface-glass: rgb(var(--color-surface-rgb) / 0.72);
+  --color-border-rest: rgb(var(--color-white-rgb) / 0.08);
+  --color-border-hover: rgb(var(--color-white-rgb) / 0.15);
+  --color-accent-wash: rgb(var(--color-accent-rgb) / 0.15);
+  --color-on-fill: rgb(var(--color-accent-bright-rgb) / 0.15);
+  --color-accent-tint: var(--color-accent-pale);
+  --color-action-hover: var(--color-accent-pale);
+  --color-text-secondary: rgb(var(--color-text-primary-rgb) / 0.5);
+  --color-text-dim: rgb(var(--color-text-primary-rgb) / 0.3);
+  --color-selected-tint: rgb(var(--color-accent-rgb) / 0.12);
+}

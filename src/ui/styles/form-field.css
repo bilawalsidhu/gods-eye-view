@@ -3,8 +3,9 @@
    their own layout. */
 .gev-field {
   min-width: 0;
-  background: var(--gev-field-background, rgba(255, 255, 255, 0.06));
-  border: 1px solid var(--gev-field-border-color, rgba(255, 255, 255, 0.14));
+  background: var(--gev-field-background, rgb(var(--color-white-rgb) / 0.06));
+  border: 1px solid
+    var(--gev-field-border-color, rgb(var(--color-white-rgb) / 0.14));
   border-radius: 7px;
   color: var(--gev-field-color, var(--text-primary));
   padding: 6px 8px;
@@ -38,9 +39,13 @@
   min-height: var(--button-height-regular);
   padding: 0 8px;
   padding-inline-end: 24px;
-  border: 1px solid var(--gev-field-border-color, rgba(255, 255, 255, 0.14));
+  border: 1px solid
+    var(--gev-field-border-color, rgb(var(--color-white-rgb) / 0.14));
   border-radius: var(--button-radius);
-  background-color: var(--gev-field-background, rgba(255, 255, 255, 0.06));
+  background-color: var(
+    --gev-field-background,
+    rgb(var(--color-white-rgb) / 0.06)
+  );
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='rgba(255,255,255,0.62)' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 8px center;
@@ -82,8 +87,8 @@
   font-family: var(--font-mono);
   font-size: 9px;
   letter-spacing: 0.7px;
-  --gev-field-background: rgba(0, 212, 255, 0.1);
-  --gev-field-border-color: rgba(0, 212, 255, 0.5);
+  --gev-field-background: rgb(var(--color-accent-rgb) / 0.1);
+  --gev-field-border-color: rgb(var(--color-accent-rgb) / 0.5);
   border-radius: 4px;
   padding: 1px 3px;
   -moz-appearance: textfield;

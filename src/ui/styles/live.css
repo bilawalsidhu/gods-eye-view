@@ -12,7 +12,7 @@
   min-height: 0;
   margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px solid rgba(65, 220, 231, 0.16);
+  border-top: 1px solid rgb(var(--color-accent-bright-rgb) / 0.16);
 }
 .live-panel-inner {
   position: relative;
@@ -21,10 +21,10 @@
   flex-direction: column;
   gap: 8px;
   padding: 10px;
-  border: 1px solid rgba(65, 220, 231, 0.18);
+  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.18);
   border-radius: 8px;
-  background: rgba(2, 15, 20, 0.42);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  background: rgb(var(--color-surface-blue-rgb) / 0.42);
+  box-shadow: inset 0 1px 0 rgb(var(--color-white-rgb) / 0.035);
 }
 #live-panel .panel-header {
   margin-bottom: 0;
@@ -48,16 +48,16 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.28);
+  background: rgb(var(--color-white-rgb) / 0.28);
   box-shadow: none;
   flex: none;
 }
 .live-dot.waiting {
-  background: #ffb547;
+  background: var(--color-warning);
 }
 .live-dot.on-air {
-  background: #ff3b3b;
-  box-shadow: 0 0 6px rgba(255, 59, 59, 0.9);
+  background: var(--color-red-strong);
+  box-shadow: 0 0 6px rgb(var(--color-red-strong-rgb) / 0.9);
   animation: live-blink 1.2s ease-in-out infinite;
 }
 @keyframes live-blink {
@@ -103,9 +103,9 @@
   align-items: center;
   justify-content: center;
   padding: 1px 4px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.25);
   border-radius: 2px;
-  background: rgba(0, 7, 12, 0.6);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.6);
   color: inherit;
   cursor: pointer;
   line-height: 1;
@@ -121,7 +121,7 @@
 }
 .live-step:hover,
 .live-step:focus-visible {
-  border-color: var(--cockpit-accent, #00dcff);
+  border-color: var(--cockpit-accent, var(--color-accent-bright));
   outline: none;
 }
 
@@ -130,8 +130,8 @@
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  background: #000;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: var(--color-black);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.18);
   border-radius: 2px;
   overflow: hidden;
 }
@@ -159,10 +159,10 @@
   min-width: 44px;
   min-height: 44px;
   padding: 8px 18px;
-  border: 1px solid rgba(255, 255, 255, 0.45);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.45);
   border-radius: 4px;
-  background: rgba(0, 7, 12, 0.72);
-  color: #f4fbff;
+  background: rgb(var(--color-surface-recessed-rgb) / 0.72);
+  color: var(--color-text-tint);
   font: inherit;
   font-size: 12px;
   letter-spacing: 0.1em;
@@ -170,7 +170,7 @@
 }
 .live-play:hover,
 .live-play:focus-visible {
-  border-color: #ff3b3b;
+  border-color: var(--color-red-strong);
   outline: none;
 }
 .live-play .material-symbols-outlined {
@@ -191,34 +191,34 @@
   background:
     radial-gradient(
       circle at 50% 40%,
-      rgba(0, 220, 255, 0.08),
+      rgb(var(--color-accent-bright-rgb) / 0.08),
       transparent 60%
     ),
-    #050a0f;
+    var(--color-surface-recessed);
 }
 .live-card-dot {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.3);
+  background: rgb(var(--color-white-rgb) / 0.3);
 }
 .live-card.offline .live-card-dot {
-  background: #ff3b3b;
+  background: var(--color-red-strong);
   opacity: 0.6;
 }
 .live-card button {
   padding: 3px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.35);
   border-radius: 2px;
-  background: rgba(0, 7, 12, 0.7);
-  color: #f4fbff;
+  background: rgb(var(--color-surface-recessed-rgb) / 0.7);
+  color: var(--color-text-tint);
   font: inherit;
   letter-spacing: 0.12em;
   cursor: pointer;
 }
 .live-card button:hover,
 .live-card button:focus-visible {
-  border-color: var(--cockpit-accent, #00dcff);
+  border-color: var(--cockpit-accent, var(--color-accent-bright));
   outline: none;
 }
 

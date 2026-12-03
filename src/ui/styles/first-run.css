@@ -27,9 +27,9 @@
   border: 1px solid var(--glass-border);
   border-radius: var(--panel-radius);
   box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(255, 255, 255, 0.03) inset,
-    0 1px 0 rgba(255, 255, 255, 0.06) inset;
+    0 8px 32px rgb(var(--color-black-rgb) / 0.5),
+    0 0 0 1px rgb(var(--color-white-rgb) / 0.03) inset,
+    0 1px 0 rgb(var(--color-white-rgb) / 0.06) inset;
   backdrop-filter: blur(24px) saturate(1.4);
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
   opacity: 0;
@@ -63,7 +63,7 @@
   position: fixed;
   z-index: 174;
   inset: 0;
-  background: rgba(3, 8, 14, 0.28);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.28);
   opacity: 0;
   transition: opacity 220ms ease;
   pointer-events: none;
@@ -80,10 +80,10 @@
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(48, 194, 224, 0.8),
+    rgb(var(--color-accent-mid-rgb) / 0.8),
     transparent
   );
-  box-shadow: 0 0 1rem rgba(48, 194, 224, 0.45);
+  box-shadow: 0 0 1rem rgb(var(--color-accent-mid-rgb) / 0.45);
   pointer-events: none;
 }
 
@@ -93,7 +93,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  color: rgba(171, 210, 220, 0.6);
+  color: rgb(var(--color-text-cool-rgb) / 0.6);
   font-family: var(--font-mono);
   font-size: 0.75rem;
   letter-spacing: 0.08rem;
@@ -101,7 +101,7 @@
 }
 
 .first-run-kicker {
-  color: rgba(48, 194, 224, 0.86);
+  color: rgb(var(--color-accent-mid-rgb) / 0.86);
 }
 
 #first-run-launcher h2 {
@@ -115,7 +115,7 @@
 #first-run-description {
   max-width: 29rem;
   margin-top: 0.3rem;
-  color: rgba(215, 231, 235, 0.66);
+  color: rgb(var(--color-text-primary-rgb) / 0.66);
   font-size: 0.78rem;
   line-height: 1.5;
 }
@@ -147,7 +147,7 @@
   align-items: center;
   gap: 0.6rem;
   margin: 0;
-  color: rgba(171, 210, 220, 0.6);
+  color: rgb(var(--color-text-cool-rgb) / 0.6);
   font-family: var(--font-mono);
   font-size: 0.56rem;
   font-weight: 500;
@@ -159,34 +159,34 @@
   content: '';
   flex: 1;
   height: 1px;
-  background: rgba(100, 200, 220, 0.16);
+  background: rgb(var(--color-accent-mid-rgb) / 0.16);
 }
 
 .first-run-tag {
   padding: 0.08rem 0.4rem;
-  color: rgba(48, 194, 224, 0.86);
+  color: rgb(var(--color-accent-mid-rgb) / 0.86);
   font-family: var(--font-mono);
   font-size: 0.5rem;
   font-weight: 500;
   letter-spacing: 0.08rem;
   text-transform: uppercase;
-  border: 1px solid rgba(48, 194, 224, 0.38);
+  border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.38);
   border-radius: 999px;
   white-space: nowrap;
 }
 
 .first-run-tag--soon {
-  color: rgba(199, 225, 231, 0.55);
-  border-color: rgba(199, 225, 231, 0.22);
+  color: rgb(var(--color-text-cool-rgb) / 0.55);
+  border-color: rgb(var(--color-text-cool-rgb) / 0.22);
 }
 
 /* Shared tile surface: modes, tiers, missions and link cards. */
 .first-run-mode,
 .first-run-missions button,
 .first-run-link-card {
-  color: rgba(225, 244, 248, 0.92);
-  background: rgba(29, 69, 81, 0.18);
-  border: 1px solid rgba(100, 200, 220, 0.18);
+  color: rgb(var(--color-text-tint-rgb) / 0.92);
+  background: rgb(var(--color-accent-deep-rgb) / 0.18);
+  border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.18);
   border-radius: 0.5rem;
 }
 
@@ -206,9 +206,9 @@
 }
 
 .first-run-mode[data-first-run-mode='god'] {
-  background: rgba(25, 151, 178, 0.14);
-  border-color: rgba(48, 194, 224, 0.62);
-  box-shadow: 0 0 1.4rem rgba(0, 212, 255, 0.08);
+  background: rgb(var(--color-accent-muted-rgb) / 0.14);
+  border-color: rgb(var(--color-accent-mid-rgb) / 0.62);
+  box-shadow: 0 0 1.4rem rgb(var(--color-accent-rgb) / 0.08);
 }
 
 .first-run-mode[data-first-run-mode='analyst'] {
@@ -221,14 +221,14 @@
   right: 0.7rem;
   width: 0.85rem;
   height: 0.85rem;
-  border: 1px solid rgba(199, 225, 231, 0.45);
+  border: 1px solid rgb(var(--color-text-cool-rgb) / 0.45);
   border-radius: 50%;
 }
 
 .first-run-mode[data-first-run-mode='god'] .first-run-radio {
-  border-color: #30c2e0;
-  box-shadow: inset 0 0 0 0.2rem rgba(7, 17, 25, 0.96);
-  background: #30c2e0;
+  border-color: var(--color-accent-mid);
+  box-shadow: inset 0 0 0 0.2rem rgb(var(--color-surface-blue-rgb) / 0.96);
+  background: var(--color-accent-mid);
 }
 
 .first-run-mode-body,
@@ -257,7 +257,7 @@
 
 .first-run-mode-copy {
   margin: 0;
-  color: rgba(215, 231, 235, 0.66);
+  color: rgb(var(--color-text-primary-rgb) / 0.66);
   font-size: 0.68rem;
   line-height: 1.45;
 }
@@ -269,13 +269,13 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  color: rgba(199, 225, 231, 0.6);
+  color: rgb(var(--color-text-cool-rgb) / 0.6);
   font-size: 0.6rem;
 }
 
 .first-run-mode-points li::before {
   content: '\2022\00a0';
-  color: rgba(48, 194, 224, 0.7);
+  color: rgb(var(--color-accent-mid-rgb) / 0.7);
 }
 
 /* Drawn previews, so the card needs no image assets. */
@@ -285,7 +285,7 @@
   place-items: center;
   min-height: 5rem;
   overflow: hidden;
-  border: 1px solid rgba(100, 200, 220, 0.16);
+  border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.16);
   border-radius: 0.35rem;
 }
 
@@ -293,26 +293,32 @@
   background:
     repeating-linear-gradient(
       0deg,
-      rgba(48, 194, 224, 0.05) 0 1px,
+      rgb(var(--color-accent-mid-rgb) / 0.05) 0 1px,
       transparent 1px 7px
     ),
-    #050d14;
+    var(--color-surface);
 }
 
 .first-run-preview--god i {
   width: 3.4rem;
   height: 3.4rem;
-  border: 1px solid rgba(48, 194, 224, 0.75);
+  border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.75);
   border-radius: 50%;
 }
 
 .first-run-preview--analyst {
   background:
-    linear-gradient(rgba(199, 225, 231, 0.08), rgba(199, 225, 231, 0.08)) 0.6rem
-      0.7rem / 55% 0.3rem no-repeat,
-    linear-gradient(rgba(199, 225, 231, 0.06), rgba(199, 225, 231, 0.06)) 0.6rem
-      1.3rem / 40% 0.3rem no-repeat,
-    #0b141c;
+    linear-gradient(
+        rgb(var(--color-text-cool-rgb) / 0.08),
+        rgb(var(--color-text-cool-rgb) / 0.08)
+      )
+      0.6rem 0.7rem / 55% 0.3rem no-repeat,
+    linear-gradient(
+        rgb(var(--color-text-cool-rgb) / 0.06),
+        rgb(var(--color-text-cool-rgb) / 0.06)
+      )
+      0.6rem 1.3rem / 40% 0.3rem no-repeat,
+    var(--color-surface-raised);
 }
 
 .first-run-preview--analyst i {
@@ -321,11 +327,11 @@
   height: 1.8rem;
   background: linear-gradient(
     90deg,
-    rgba(199, 225, 231, 0.12) 0 18%,
+    rgb(var(--color-text-cool-rgb) / 0.12) 0 18%,
     transparent 18% 22%,
-    rgba(199, 225, 231, 0.2) 22% 48%,
+    rgb(var(--color-text-cool-rgb) / 0.2) 22% 48%,
     transparent 48% 52%,
-    rgba(199, 225, 231, 0.1) 52% 100%
+    rgb(var(--color-text-cool-rgb) / 0.1) 52% 100%
   );
   border-radius: 0.2rem;
 }
@@ -333,21 +339,21 @@
 .first-run-preview--stories {
   width: 4.2rem;
   min-height: 4.2rem;
-  color: rgba(48, 194, 224, 0.8);
+  color: rgb(var(--color-accent-mid-rgb) / 0.8);
   background:
     radial-gradient(
       circle at 30% 20%,
-      rgba(48, 194, 224, 0.18),
+      rgb(var(--color-accent-mid-rgb) / 0.18),
       transparent 60%
     ),
-    #071520;
+    var(--color-accent-ink);
 }
 
 /* ── 2 · Performance (a preview: no setting yet) ── */
 
 .first-run-missions small,
 .first-run-link-body small {
-  color: rgba(198, 220, 226, 0.55);
+  color: rgb(var(--color-text-cool-rgb) / 0.55);
   font-size: 0.62rem;
 }
 
@@ -391,29 +397,29 @@
 }
 
 .first-run-missions button > .material-symbols-outlined:first-child {
-  color: rgba(85, 223, 245, 0.75);
+  color: rgb(var(--color-accent-bright-rgb) / 0.75);
   font-size: 1rem;
 }
 
 /* The selected start: what ENTER KEYHOLE will run. */
 .first-run-missions button[aria-pressed='true'] {
-  background: rgba(25, 151, 178, 0.18);
-  border-color: rgba(48, 194, 224, 0.75);
-  box-shadow: inset 0 0 0 1px rgba(48, 194, 224, 0.35);
+  background: rgb(var(--color-accent-muted-rgb) / 0.18);
+  border-color: rgb(var(--color-accent-mid-rgb) / 0.75);
+  box-shadow: inset 0 0 0 1px rgb(var(--color-accent-mid-rgb) / 0.35);
 }
 
 .first-run-missions
   button[aria-pressed='true']
   > .material-symbols-outlined:first-child {
-  color: #4bc4d8;
+  color: var(--color-accent-mid);
 }
 
 .first-run-missions button:hover,
 .first-run-missions button:focus-visible,
 a.first-run-link-card:hover,
 a.first-run-link-card:focus-visible {
-  background: rgba(25, 151, 178, 0.16);
-  border-color: rgba(48, 194, 224, 0.62);
+  background: rgb(var(--color-accent-muted-rgb) / 0.16);
+  border-color: rgb(var(--color-accent-mid-rgb) / 0.62);
   outline: none;
 }
 
@@ -444,11 +450,11 @@ a.first-run-link-card:focus-visible {
   background:
     repeating-linear-gradient(
       135deg,
-      rgba(48, 194, 224, 0.035) 0 0.5rem,
+      rgb(var(--color-accent-mid-rgb) / 0.035) 0 0.5rem,
       transparent 0.5rem 1rem
     ),
-    rgba(29, 69, 81, 0.18);
-  border-color: rgba(48, 194, 224, 0.34);
+    rgb(var(--color-accent-deep-rgb) / 0.18);
+  border-color: rgb(var(--color-accent-mid-rgb) / 0.34);
 }
 
 .first-run-link-row {
@@ -459,7 +465,7 @@ a.first-run-link-card:focus-visible {
 
 .first-run-link-card--quiet {
   border-style: dashed;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgb(var(--color-white-rgb) / 0.02);
   transition:
     background var(--transition-fast),
     border-color var(--transition-fast);
@@ -471,10 +477,10 @@ a.first-run-link-card:focus-visible {
   place-items: center;
   width: 2rem;
   height: 2rem;
-  color: rgba(48, 194, 224, 0.85);
+  color: rgb(var(--color-accent-mid-rgb) / 0.85);
   font-family: var(--font-mono);
   font-size: 0.6rem;
-  border: 1px solid rgba(100, 200, 220, 0.25);
+  border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.25);
   border-radius: 0.35rem;
 }
 
@@ -485,7 +491,7 @@ a.first-run-link-card:focus-visible {
 .first-run-link-button {
   flex: none;
   padding: 0.42rem 0.7rem;
-  color: rgba(225, 244, 248, 0.92);
+  color: rgb(var(--color-text-tint-rgb) / 0.92);
   background: transparent;
   cursor: pointer;
   font-family: var(--font-mono);
@@ -493,7 +499,7 @@ a.first-run-link-card:focus-visible {
   letter-spacing: 0.1rem;
   text-decoration: none;
   white-space: nowrap;
-  border: 1px solid rgba(48, 194, 224, 0.5);
+  border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.5);
   border-radius: 0.35rem;
   transition:
     background var(--transition-fast),
@@ -502,14 +508,14 @@ a.first-run-link-card:focus-visible {
 
 .first-run-link-button:not([aria-disabled='true']):hover,
 .first-run-link-button:focus-visible {
-  background: rgba(25, 151, 178, 0.2);
-  border-color: #30c2e0;
+  background: rgb(var(--color-accent-muted-rgb) / 0.2);
+  border-color: var(--color-accent-mid);
   outline: none;
 }
 
 .first-run-link-button[aria-disabled='true'] {
-  color: rgba(199, 225, 231, 0.5);
-  border-color: rgba(199, 225, 231, 0.2);
+  color: rgb(var(--color-text-primary-rgb) / 0.5);
+  border-color: rgb(var(--color-text-cool-rgb) / 0.2);
   cursor: default;
 }
 
@@ -519,16 +525,16 @@ a.first-run-link-card:focus-visible {
   align-items: center;
   gap: 0.5rem;
   padding: 0.62rem 1rem;
-  color: #031018;
+  color: var(--color-surface-blue);
   font-family: var(--font-mono);
   font-size: 0.66rem;
   font-weight: 600;
   letter-spacing: 0.12rem;
   text-transform: none;
-  background: #30c2e0;
-  border: 1px solid #30c2e0;
+  background: var(--color-accent-mid);
+  border: 1px solid var(--color-accent-mid);
   border-radius: 0.4rem;
-  box-shadow: 0 0 1.4rem rgba(48, 194, 224, 0.25);
+  box-shadow: 0 0 1.4rem rgb(var(--color-accent-mid-rgb) / 0.25);
   cursor: pointer;
   transition:
     background var(--transition-fast),
@@ -541,9 +547,9 @@ a.first-run-link-card:focus-visible {
 
 .first-run-enter:hover,
 .first-run-enter:focus-visible {
-  background: #6bcde0;
-  box-shadow: 0 0 1.8rem rgba(48, 194, 224, 0.45);
-  outline: 2px solid rgba(48, 194, 224, 0.5);
+  background: var(--color-accent-mid);
+  box-shadow: 0 0 1.8rem rgb(var(--color-accent-mid-rgb) / 0.45);
+  outline: 2px solid rgb(var(--color-accent-mid-rgb) / 0.5);
   outline-offset: 2px;
 }
 
@@ -763,7 +769,7 @@ a.first-run-link-card:focus-visible {
 .first-run-globe {
   width: 82%;
   height: 82%;
-  color: rgba(48, 194, 224, 0.55);
+  color: rgb(var(--color-accent-mid-rgb) / 0.55);
 }
 
 /* The globe's meridians are full circles squeezed sideways; a squeeze that
@@ -842,7 +848,7 @@ a.first-run-link-card:focus-visible {
   inset: 0;
   width: 100%;
   height: 100%;
-  color: rgba(48, 194, 224, 0.6);
+  color: rgb(var(--color-accent-mid-rgb) / 0.6);
   pointer-events: none;
 }
 
@@ -1008,7 +1014,7 @@ a.first-run-link-card:focus-visible {
   inset-inline-start: 1.1rem;
   width: 1px;
   height: 0.7rem;
-  background: rgba(48, 194, 224, 0.8);
+  background: rgb(var(--color-accent-mid-rgb) / 0.8);
   transform: scaleY(0);
   transform-origin: bottom;
   transition: transform 140ms ease-out;
@@ -1023,7 +1029,7 @@ a.first-run-link-card:focus-visible {
   bottom: calc(100% + 0.7rem);
   inset-inline-start: 0.5rem;
   padding: 0.28rem 0.5rem;
-  color: rgba(225, 244, 248, 0.95);
+  color: rgb(var(--color-text-tint-rgb) / 0.95);
   font-family: var(--font-mono);
   font-size: 0.56rem;
   font-weight: 400;
@@ -1034,10 +1040,10 @@ a.first-run-link-card:focus-visible {
   max-width: min(15rem, var(--first-run-callout-max, 15rem));
   box-sizing: border-box;
   white-space: normal;
-  background: rgba(5, 14, 20, 0.94);
-  border: 1px solid rgba(48, 194, 224, 0.5);
+  background: rgb(var(--color-surface-blue-rgb) / 0.94);
+  border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.5);
   border-radius: 3px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 4px 14px rgb(var(--color-black-rgb) / 0.45);
   opacity: 0;
   clip-path: inset(0 100% 0 0);
   transition:
@@ -1086,13 +1092,13 @@ a.first-run-link-card:focus-visible {
 /* Selection reads in orange: the chosen mode and the chosen start. */
 .first-run-mode[data-first-run-mode='god'],
 .first-run-missions button[aria-pressed='true'] {
-  border-color: rgba(255, 159, 67, 0.85);
-  box-shadow: inset 0 0 0 1px rgba(255, 159, 67, 0.3);
+  border-color: rgb(var(--color-feed-degraded-rgb) / 0.85);
+  box-shadow: inset 0 0 0 1px rgb(var(--color-feed-degraded-rgb) / 0.3);
 }
 
 .first-run-mode[data-first-run-mode='god'] .first-run-radio {
-  border-color: #ff9f43;
-  background: #ff9f43;
+  border-color: var(--color-feed-degraded);
+  background: var(--color-feed-degraded);
 }
 
 /* A mini timeline under the globe: the playhead sweeps the track and the
@@ -1156,7 +1162,7 @@ a.first-run-link-card:focus-visible {
 .first-run-missions button:focus-visible,
 a.first-run-link-card:hover,
 a.first-run-link-card:focus-visible {
-  border-color: rgba(54, 220, 255, 0.62);
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.62);
 }
 
 .first-run-missions button:hover > .material-symbols-outlined:first-child,
@@ -1165,37 +1171,37 @@ a.first-run-link-card:focus-visible {
   > .material-symbols-outlined:first-child,
 a.first-run-link-card:hover .first-run-link-badge,
 a.first-run-link-card:focus-visible .first-run-link-badge {
-  color: #55dff5;
+  color: var(--color-accent-bright);
 }
 
 .first-run-link-button:not([aria-disabled='true']):hover,
 .first-run-link-button:focus-visible {
-  color: #e1f4f8;
-  border-color: #36dcff;
+  color: var(--color-text-tint);
+  border-color: var(--color-accent-bright);
 }
 
 .first-run-enter:hover,
 .first-run-enter:focus-visible {
-  background: #36dcff;
-  border-color: #36dcff;
-  box-shadow: 0 0 1.4rem rgba(54, 220, 255, 0.35);
-  outline-color: rgba(54, 220, 255, 0.5);
+  background: var(--color-accent-bright);
+  border-color: var(--color-accent-bright);
+  box-shadow: 0 0 1.4rem rgb(var(--color-accent-bright-rgb) / 0.35);
+  outline-color: rgb(var(--color-accent-bright-rgb) / 0.5);
 }
 
 #first-run-launcher [data-callout]:hover::before,
 #first-run-launcher [data-callout]:focus-visible::before {
-  background: rgba(54, 220, 255, 0.85);
+  background: rgb(var(--color-accent-bright-rgb) / 0.85);
 }
 
 #first-run-launcher [data-callout]:hover::after,
 #first-run-launcher [data-callout]:focus-visible::after {
-  border-color: rgba(54, 220, 255, 0.55);
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.55);
 }
 
 /* A selected chip keeps its orange border on hover. */
 .first-run-missions button[aria-pressed='true']:hover,
 .first-run-missions button[aria-pressed='true']:focus-visible {
-  border-color: rgba(255, 159, 67, 0.85);
+  border-color: rgb(var(--color-feed-degraded-rgb) / 0.85);
 }
 
 /* ── Steps ── */
@@ -1227,7 +1233,7 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
 .first-run-dots li {
   width: 0.45rem;
   height: 0.45rem;
-  background: rgba(199, 225, 231, 0.18);
+  background: rgb(var(--color-text-cool-rgb) / 0.18);
   border-radius: 999px;
   transition:
     width 220ms ease,
@@ -1235,12 +1241,12 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
 }
 
 .first-run-dots li.done {
-  background: rgba(48, 194, 224, 0.45);
+  background: rgb(var(--color-accent-mid-rgb) / 0.45);
 }
 
 .first-run-dots li.on {
   width: 1.4rem;
-  background: #30c2e0;
+  background: var(--color-accent-mid);
 }
 
 .first-run-step {
@@ -1359,8 +1365,8 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
   flex-direction: column;
   gap: 0.35rem;
   padding: 0.85rem;
-  background: rgba(29, 69, 81, 0.18);
-  border: 1px solid rgba(100, 200, 220, 0.18);
+  background: rgb(var(--color-accent-deep-rgb) / 0.18);
+  border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.18);
   border-radius: 0.5rem;
 }
 
@@ -1371,7 +1377,7 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
 }
 
 .first-run-tip small {
-  color: rgba(198, 220, 226, 0.6);
+  color: rgb(var(--color-text-cool-rgb) / 0.6);
   font-size: 0.64rem;
   line-height: 1.4;
 }
@@ -1382,9 +1388,9 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
   place-items: center;
   height: 3.2rem;
   margin-bottom: 0.2rem;
-  color: rgba(48, 194, 224, 0.85);
-  background: #050d14;
-  border: 1px solid rgba(100, 200, 220, 0.14);
+  color: rgb(var(--color-accent-mid-rgb) / 0.85);
+  background: var(--color-surface);
+  border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.14);
   border-radius: 0.35rem;
 }
 
@@ -1409,7 +1415,7 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
   top: calc(50% - 0.6rem);
   width: 0.4rem;
   height: 0.4rem;
-  background: #ff9f43;
+  background: var(--color-feed-degraded);
   border-radius: 50%;
   animation: first-run-dot 2.4s ease-in-out infinite;
 }
@@ -1465,20 +1471,20 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
 /* Footer: Back sits before the main action. */
 .first-run-back {
   padding: 0.5rem 0.9rem;
-  color: rgba(199, 225, 231, 0.75);
+  color: rgb(var(--color-text-cool-rgb) / 0.75);
   font-family: var(--font-mono);
   font-size: 0.62rem;
   letter-spacing: 0.12rem;
   background: none;
-  border: 1px solid rgba(199, 225, 231, 0.2);
+  border: 1px solid rgb(var(--color-text-cool-rgb) / 0.2);
   border-radius: 0.4rem;
   cursor: pointer;
 }
 
 .first-run-back:hover,
 .first-run-back:focus-visible {
-  color: #e1f4f8;
-  border-color: rgba(54, 220, 255, 0.6);
+  color: var(--color-text-tint);
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.6);
 }
 
 /* Each step is short, so the card fits its content: its top stays on the
@@ -1526,7 +1532,7 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
 .first-run-footer {
   margin-top: 0.55rem;
   padding-top: 0.55rem;
-  border-top: 1px solid rgba(100, 200, 220, 0.14);
+  border-top: 1px solid rgb(var(--color-accent-mid-rgb) / 0.14);
   font-size: 0.75rem;
   letter-spacing: 0.055rem;
 }
@@ -1558,7 +1564,7 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
 
 .first-run-dismiss:hover,
 .first-run-dismiss:focus-visible {
-  color: rgba(48, 194, 224, 0.86);
+  color: rgb(var(--color-accent-mid-rgb) / 0.86);
 }
 
 .first-run-dismiss-touch {
@@ -1577,7 +1583,7 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
 
 .first-run-suppress {
   gap: 0.4rem;
-  color: rgba(199, 225, 231, 0.66);
+  color: rgb(var(--color-text-cool-rgb) / 0.66);
   text-transform: none;
   font-size: 0.62rem;
   letter-spacing: 0.02rem;
@@ -1588,12 +1594,12 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
   width: 0.82rem;
   height: 0.82rem;
   margin: 0;
-  accent-color: #30c2e0;
+  accent-color: var(--color-accent-mid);
   cursor: pointer;
 }
 
 .first-run-suppress:hover {
-  color: rgba(225, 244, 248, 0.92);
+  color: rgb(var(--color-text-tint-rgb) / 0.92);
 }
 
 /* The live region carries mission progress and failures, so it owns a full row
@@ -1601,14 +1607,14 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
 .first-run-note {
   min-height: 1.1rem;
   margin-top: 0.35rem;
-  color: rgba(199, 225, 231, 0.62);
+  color: rgb(var(--color-text-cool-rgb) / 0.62);
   font-family: var(--font-mono);
   font-size: 0.62rem;
   line-height: 1.35;
 }
 
 #first-run-launcher[data-state='loading'] .first-run-note {
-  color: rgba(48, 194, 224, 0.85);
+  color: rgb(var(--color-accent-mid-rgb) / 0.85);
 }
 
 /* Every surface that claims the screen hides the launcher. This list is the CSS
@@ -1745,12 +1751,12 @@ body.scene-playback-mode .first-run-backdrop {
 .first-run-choices[data-scrollable='true'] {
   -webkit-mask-image: linear-gradient(
     to bottom,
-    #000 calc(100% - 1.4rem),
+    var(--color-black) calc(100% - 1.4rem),
     transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
-    #000 calc(100% - 1.4rem),
+    var(--color-black) calc(100% - 1.4rem),
     transparent 100%
   );
 }
@@ -1768,8 +1774,16 @@ body.scene-playback-mode .first-run-backdrop {
 
 @keyframes first-run-scroll-fade {
   to {
-    -webkit-mask-image: linear-gradient(to bottom, #000 100%, transparent 100%);
-    mask-image: linear-gradient(to bottom, #000 100%, transparent 100%);
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      var(--color-black) 100%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      var(--color-black) 100%,
+      transparent 100%
+    );
   }
 }
 

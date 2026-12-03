@@ -225,7 +225,7 @@ function ghost(id, rect) {
   g.className = 'morph';
   // Without a picture the ghost keeps the cards' placeholder look (CSS).
   const thumb = store.thumbs?.[id] || '';
-  if (thumb) g.style.background = `#04070a url("${thumb}") center / cover no-repeat`;
+  if (thumb) g.style.background = `var(--gs-morph-bg) url("${thumb}") center / cover no-repeat`;
   Object.assign(g.style, rect);
   appEl.value?.appendChild(g);
   return g;

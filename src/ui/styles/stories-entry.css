@@ -3,20 +3,20 @@
    styles (stories.css) load with Stories itself. */
 /* Ported from the GEV Stories prototype (gev-stories-real-globe.html), scoped to #gev-stories. */
 #gev-stories {
-  --bg-dark: #0a0a0f;
-  --glass-bg: rgba(12, 12, 20, 0.72);
-  --glass-strong: rgba(14, 14, 24, 0.9);
-  --glass-border: rgba(255, 255, 255, 0.08);
-  --glass-border-hover: rgba(255, 255, 255, 0.15);
-  --accent: #00d4ff;
-  --accent-dim: rgba(0, 212, 255, 0.15);
-  --accent-glow: rgba(0, 212, 255, 0.4);
-  --text-primary: #e8eaed;
-  --text-secondary: rgba(232, 234, 237, 0.64);
-  --text-dim: rgba(232, 234, 237, 0.42);
-  --menu-bg: #12121c;
-  --warn: #ffb45a;
-  --cable: #a9b8ff;
+  --bg-dark: var(--color-background);
+  --glass-bg: rgb(var(--color-surface-rgb) / 0.72);
+  --glass-strong: rgb(var(--color-surface-rgb) / 0.9);
+  --glass-border: rgb(var(--color-white-rgb) / 0.08);
+  --glass-border-hover: rgb(var(--color-white-rgb) / 0.15);
+  --accent: var(--color-accent);
+  --accent-dim: rgb(var(--color-accent-rgb) / 0.15);
+  --accent-glow: rgb(var(--color-accent-rgb) / 0.4);
+  --text-primary: var(--color-text-primary);
+  --text-secondary: rgb(var(--color-text-primary-rgb) / 0.64);
+  --text-dim: rgb(var(--color-text-primary-rgb) / 0.42);
+  --menu-bg: var(--color-surface-raised);
+  --warn: var(--color-warning);
+  --cable: var(--color-info);
   --font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --panel-radius: 16px;
@@ -27,7 +27,7 @@
   color-scheme: dark;
 }
 #gev-stories {
-  background: #050508;
+  background: var(--color-surface-recessed);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 14px;
@@ -79,7 +79,7 @@
   width: 300px;
   padding: 16px;
   border-radius: var(--panel-radius);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 20px 50px rgb(var(--color-black-rgb) / 0.55);
   animation: gsx-popIn 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 #gev-stories .h-pop::before {
@@ -126,9 +126,9 @@
   gap: 12px;
   padding: 10px 10px 10px 16px;
   border-radius: 14px;
-  background: rgba(12, 12, 20, 0.92);
-  border: 1px solid rgba(0, 212, 255, 0.35);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  background: rgb(var(--color-surface-rgb) / 0.92);
+  border: 1px solid rgb(var(--color-accent-rgb) / 0.35);
+  box-shadow: 0 16px 40px rgb(var(--color-black-rgb) / 0.5);
   animation: gsx-popIn 0.25s ease;
   max-width: calc(100% - 28px);
 }
@@ -271,7 +271,7 @@ body.mobile-shell:is([data-mobile-sheet], .mobile-keyboard-open)
 }
 #gev-stories .gs-pop,
 #gev-stories .gs-opened-toast {
-  background: rgba(12, 12, 20, 0.95);
+  background: rgb(var(--color-surface-rgb) / 0.95);
 }
 
 /* GEV's phone layout: icon-only, the size of the icon buttons beside it. */

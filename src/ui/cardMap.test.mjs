@@ -1344,7 +1344,7 @@ test('the map is never mirrored, its foot follows the reading direction, and its
   assert.match(marker, /box-shadow:[^;]*var\(--accent-glow/);
   assert.match(
     rule('\\.card-map'),
-    /background:\s*#06080b/,
+    /background:\s*var\(--color-surface-recessed\)/,
     'plain dark until drawn, or if it cannot be',
   );
 });

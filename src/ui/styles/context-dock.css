@@ -101,13 +101,13 @@ body.mobile-shell .context-dock-btn {
   z-index: 2;
   flex: none;
   margin: 0 0 0.5rem;
-  background: rgba(16, 22, 28, 0.94);
+  background: rgb(var(--color-surface-raised-rgb) / 0.94);
   backdrop-filter: blur(8px);
 }
 
 .entity-card__no-match {
   margin: 0 0 0.7rem;
-  color: rgba(199, 214, 222, 0.6);
+  color: rgb(var(--color-text-cool-rgb) / 0.6);
   font-size: 0.66rem;
 }
 
@@ -208,7 +208,7 @@ html[dir='rtl'] body.context-docked #right-context-rail {
   /* At the column's bottom however short the content above is. */
   margin-top: auto;
   padding-block: 0.6rem 0.2rem;
-  background: rgba(12, 12, 20, 0.96);
+  background: rgb(var(--color-surface-rgb) / 0.96);
   border-top: 1px solid var(--glass-border);
 }
 

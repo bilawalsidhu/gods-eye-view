@@ -18,9 +18,9 @@
   font-family: var(--font-mono);
   font-size: 9px;
   letter-spacing: 0.7px;
-  color: #91edff;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--color-accent-pale);
+  background: rgb(var(--color-white-rgb) / 0.04);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.12);
   border-radius: 7px;
   padding: 4px 7px;
   cursor: text;
@@ -30,8 +30,8 @@
 }
 
 .cctv-cal-value:hover:not(:disabled) {
-  border-color: rgba(0, 212, 255, 0.45);
-  background: rgba(0, 212, 255, 0.08);
+  border-color: rgb(var(--color-accent-rgb) / 0.45);
+  background: rgb(var(--color-accent-rgb) / 0.08);
 }
 
 .cctv-cal-value:focus-visible {
@@ -73,5 +73,5 @@ html:not([lang='en']) .cctv-cal-value {
 #cctv-summary {
   font-family: var(--font-mono);
   letter-spacing: 0.4px;
-  color: #a8f7ff;
+  color: var(--color-accent-pale);
 }

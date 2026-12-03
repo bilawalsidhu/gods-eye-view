@@ -41,7 +41,7 @@
   grid-column: 2 / 4;
   grid-row: 1;
   align-self: center;
-  color: rgba(190, 221, 230, 0.58);
+  color: rgb(var(--color-text-cool-rgb) / 0.58);
   font-size: 0.39rem;
   letter-spacing: 0.07rem;
   text-align: center;
@@ -61,8 +61,8 @@
   padding: 0;
   border-radius: 50%;
   box-shadow:
-    0 0 0 0.2rem rgba(0, 212, 255, 0.06),
-    0 0 1rem rgba(0, 212, 255, 0.12);
+    0 0 0 0.2rem rgb(var(--color-accent-rgb) / 0.06),
+    0 0 1rem rgb(var(--color-accent-rgb) / 0.12);
 }
 
 #command-dock .gev-mic-orbit {
@@ -79,7 +79,7 @@
 
 #command-dock .gev-mic-label {
   font-size: 0.35rem;
-  color: rgba(190, 221, 230, 0.72);
+  color: rgb(var(--color-text-cool-rgb) / 0.72);
   letter-spacing: 0.02rem;
 }
 
@@ -92,14 +92,18 @@
   gap: 0.12rem;
   height: 2.2rem;
   padding: 0.2rem 0.1rem;
-  border-bottom: 1px solid rgba(54, 220, 255, 0.34);
+  border-bottom: 1px solid rgb(var(--color-accent-bright-rgb) / 0.34);
 }
 
 #command-dock .gev-voice-visualizer span {
   width: 0.18rem;
   height: 0.55rem;
-  background: linear-gradient(to top, #28b9db, #71eaff);
-  box-shadow: 0 0 0.35rem rgba(54, 220, 255, 0.28);
+  background: linear-gradient(
+    to top,
+    var(--color-accent-mid),
+    var(--color-accent-pale)
+  );
+  box-shadow: 0 0 0.35rem rgb(var(--color-accent-bright-rgb) / 0.28);
   transform-origin: bottom;
 }
 

@@ -17,13 +17,13 @@
   width: min(94vw, 1240px);
   padding: 6px;
   overflow: visible;
-  background: rgba(9, 18, 27, 0.84);
-  border: 1px solid rgba(123, 189, 211, 0.28);
+  background: rgb(var(--color-surface-blue-rgb) / 0.84);
+  border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.28);
   border-radius: 12px;
   box-shadow:
-    0 12px 36px rgba(0, 0, 0, 0.58),
-    0 0 0 1px rgba(255, 255, 255, 0.03) inset,
-    0 0 28px rgba(0, 212, 255, 0.06);
+    0 12px 36px rgb(var(--color-black-rgb) / 0.58),
+    0 0 0 1px rgb(var(--color-white-rgb) / 0.03) inset,
+    0 0 28px rgb(var(--color-accent-rgb) / 0.06);
   backdrop-filter: blur(28px) saturate(1.35);
   -webkit-backdrop-filter: blur(28px) saturate(1.35);
   transform: translateX(-50%);
@@ -48,13 +48,13 @@
   min-width: 0;
   margin: -14px 0;
   padding: 19px 14px 12px;
-  border-color: rgba(0, 212, 255, 0.36);
+  border-color: rgb(var(--color-accent-rgb) / 0.36);
   border-radius: 12px;
-  background: rgba(8, 31, 42, 0.94);
+  background: rgb(var(--color-surface-blue-rgb) / 0.94);
   box-shadow:
-    0 12px 30px rgba(0, 0, 0, 0.56),
-    0 0 26px rgba(0, 212, 255, 0.12),
-    0 0 0 1px rgba(0, 212, 255, 0.08) inset;
+    0 12px 30px rgb(var(--color-black-rgb) / 0.56),
+    0 0 26px rgb(var(--color-accent-rgb) / 0.12),
+    0 0 0 1px rgb(var(--color-accent-rgb) / 0.08) inset;
 }
 
 #command-dock .gev-voice-kicker {
@@ -63,7 +63,7 @@
   right: 14px;
   left: 14px;
   overflow: hidden;
-  color: rgba(190, 221, 230, 0.52);
+  color: rgb(var(--color-text-primary-rgb) / 0.52);
   font-family: var(--font-mono);
   font-size: 7px;
   letter-spacing: 1.5px;

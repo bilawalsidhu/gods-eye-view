@@ -3,10 +3,10 @@
    sources, banner, darkening veil and progress line. Every rule is scoped to
    the generic view, so the built-in views keep their own looks. */
 #cockpit-hud[data-generic] {
-  --cockpit-subject-panel: rgba(0, 7, 12, 0.66);
+  --cockpit-subject-panel: rgb(var(--color-surface-recessed-rgb) / 0.66);
   --cockpit-subject-live: var(--cockpit-accent);
-  --cockpit-subject-estimate: #c9b6ff;
-  --cockpit-subject-warning: #ffb800;
+  --cockpit-subject-estimate: var(--color-violet);
+  --cockpit-subject-warning: var(--color-amber-strong);
   --cockpit-subject-alert: var(--cockpit-emergency);
   --cockpit-subject-progress-band: 46px;
 }
@@ -31,7 +31,7 @@
 #cockpit-hud[data-generic] .cockpit-veil {
   position: absolute;
   inset: 0;
-  background: #000;
+  background: var(--color-black);
   pointer-events: none;
   transition: opacity 0.25s linear;
 }
@@ -42,9 +42,9 @@
   background: repeating-linear-gradient(
     90deg,
     transparent 0 22%,
-    rgba(255, 214, 150, 0.16) 23%,
-    rgba(255, 236, 200, 0.42) 24%,
-    rgba(255, 214, 150, 0.16) 25%,
+    rgb(var(--color-feed-stale-rgb) / 0.16) 23%,
+    rgb(var(--color-feed-stale-rgb) / 0.42) 24%,
+    rgb(var(--color-feed-stale-rgb) / 0.16) 25%,
     transparent 26% 48%
   );
   filter: blur(3px);
@@ -139,7 +139,7 @@
   gap: 3px;
   margin: 0;
   padding: 6px 10px;
-  background: rgba(0, 7, 12, 0.5);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.5);
   font-size: 10px;
   letter-spacing: 0.06em;
 }
@@ -190,7 +190,7 @@
   padding: 2px 6px;
   border: 1px solid color-mix(in srgb, var(--cockpit-accent) 46%, transparent);
   border-radius: 2px;
-  background: rgba(0, 7, 12, 0.62);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.62);
   color: var(--cockpit-accent);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -204,8 +204,8 @@
   padding: 3px 8px;
   border: 1px solid color-mix(in srgb, var(--cockpit-accent) 64%, transparent);
   border-radius: 2px;
-  background: rgba(0, 7, 12, 0.78);
-  color: #f4fbff;
+  background: rgb(var(--color-surface-recessed-rgb) / 0.78);
+  color: var(--color-text-tint);
   font: inherit;
   font-size: 10px;
   letter-spacing: 0.14em;
@@ -249,7 +249,7 @@
 #cockpit-hud[data-generic] .cockpit-progress-travelled {
   position: absolute;
   inset: 0 auto 0 0;
-  background: rgba(0, 7, 12, 0.72);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.72);
 }
 #cockpit-hud[data-generic] .cockpit-progress-tick {
   position: absolute;

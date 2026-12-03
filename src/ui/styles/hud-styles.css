@@ -193,21 +193,24 @@ body.recording-mode #intel-hud[data-hud-style] #hud-rec-dot {
    ═══════════════════════════════════════════════════════════════════════════ */
 
 #intel-hud[data-hud-style='dual-reg'] {
-  --hud-reg-ink: rgba(214, 236, 240, 0.72);
-  --hud-reg-hot: rgba(238, 249, 251, 0.94);
-  --hud-reg-dim: rgba(186, 214, 220, 0.52);
-  --hud-reg-edge: rgba(200, 226, 232, 0.34);
-  --hud-reg-amber: #ffb300;
-  --hud-reg-amber-line: rgba(255, 179, 0, 0.78);
-  --hud-reg-amber-tip: rgba(255, 179, 0, 0.16);
-  --hud-reg-amber-rule: rgba(255, 179, 0, 0.44);
-  --hud-reg-red: #ff453a;
-  --hud-reg-red-ink: #ff5a50;
-  --hud-reg-glow: 0 0 5px rgba(150, 228, 240, 0.3), 0 0 1px rgba(0, 0, 0, 0.45);
+  --hud-reg-ink: rgb(var(--color-text-primary-rgb) / 0.72);
+  --hud-reg-hot: rgb(var(--color-text-tint-rgb) / 0.94);
+  --hud-reg-dim: rgb(var(--color-text-cool-rgb) / 0.52);
+  --hud-reg-edge: rgb(var(--color-text-cool-rgb) / 0.34);
+  --hud-reg-amber: var(--color-amber-strong);
+  --hud-reg-amber-line: rgb(var(--color-amber-strong-rgb) / 0.78);
+  --hud-reg-amber-tip: rgb(var(--color-amber-strong-rgb) / 0.16);
+  --hud-reg-amber-rule: rgb(var(--color-amber-strong-rgb) / 0.44);
+  --hud-reg-red: var(--color-red-strong);
+  --hud-reg-red-ink: var(--color-red-strong);
+  --hud-reg-glow:
+    0 0 5px rgb(var(--color-accent-pale-rgb) / 0.3),
+    0 0 1px rgb(var(--color-black-rgb) / 0.45);
   --hud-reg-glow-hot:
-    0 0 8px rgba(170, 236, 248, 0.4), 0 0 1px rgba(0, 0, 0, 0.5);
-  --hud-reg-glow-amber: 0 0 8px rgba(255, 179, 0, 0.5);
-  --hud-reg-glow-red: 0 0 8px rgba(255, 69, 58, 0.75);
+    0 0 8px rgb(var(--color-accent-pale-rgb) / 0.4),
+    0 0 1px rgb(var(--color-black-rgb) / 0.5);
+  --hud-reg-glow-amber: 0 0 8px rgb(var(--color-amber-strong-rgb) / 0.5);
+  --hud-reg-glow-red: 0 0 8px rgb(var(--color-red-strong-rgb) / 0.75);
 }
 
 #intel-hud[data-hud-style='dual-reg'] * {
@@ -222,7 +225,7 @@ body.recording-mode #intel-hud[data-hud-style] #hud-rec-dot {
 
 #intel-hud[data-hud-style='dual-reg'] .hud-bracket::before,
 #intel-hud[data-hud-style='dual-reg'] .hud-bracket::after {
-  box-shadow: 0 0 6px rgba(255, 179, 0, 0.32);
+  box-shadow: 0 0 6px rgb(var(--color-amber-strong-rgb) / 0.32);
 }
 
 #intel-hud[data-hud-style='dual-reg'] .hud-bracket::before {
@@ -362,7 +365,7 @@ body.recording-mode #intel-hud[data-hud-style] #hud-rec-dot {
 
 #intel-hud[data-hud-style='dual-reg'] .hud-summary::after {
   background: var(--hud-reg-amber);
-  box-shadow: 0 0 6px rgba(255, 179, 0, 0.6);
+  box-shadow: 0 0 6px rgb(var(--color-amber-strong-rgb) / 0.6);
 }
 
 #intel-hud[data-hud-style='dual-reg'] #hud-rec-dot {
@@ -375,7 +378,7 @@ body.recording-mode #intel-hud[data-hud-style] #hud-rec-dot {
   font-weight: 600;
   letter-spacing: 0.22em;
   color: var(--hud-reg-red-ink);
-  text-shadow: 0 0 8px rgba(255, 69, 58, 0.5);
+  text-shadow: 0 0 8px rgb(var(--color-red-strong-rgb) / 0.5);
 }
 
 #intel-hud[data-hud-style='dual-reg'] #hud-timestamp {
@@ -412,7 +415,7 @@ html:not([dir='rtl'])
   background: transparent;
   box-shadow:
     inset 0 0 0 1.5px var(--hud-reg-amber),
-    0 0 7px rgba(255, 179, 0, 0.6);
+    0 0 7px rgb(var(--color-amber-strong-rgb) / 0.6);
 }
 
 #intel-hud[data-hud-style='dual-reg'][data-time-state='replay'] .hud-rec-label {
@@ -423,8 +426,8 @@ html:not([dir='rtl'])
 #intel-hud[data-hud-style='dual-reg'][data-time-state='replay'] #hud-timestamp {
   color: var(--hud-reg-amber);
   text-shadow:
-    0 0 10px rgba(255, 179, 0, 0.5),
-    0 0 1px rgba(0, 0, 0, 0.5);
+    0 0 10px rgb(var(--color-amber-strong-rgb) / 0.5),
+    0 0 1px rgb(var(--color-black-rgb) / 0.5);
 }
 
 #intel-hud[data-hud-style='dual-reg'][data-time-state='replay'] .hud-orbital {
@@ -434,9 +437,9 @@ html:not([dir='rtl'])
   letter-spacing: 0.16em;
   line-height: 14px;
   padding: 0 5px;
-  border: 1px solid rgba(255, 179, 0, 0.62);
+  border: 1px solid rgb(var(--color-amber-strong-rgb) / 0.62);
   color: var(--hud-reg-amber);
-  text-shadow: 0 0 8px rgba(255, 179, 0, 0.45);
+  text-shadow: 0 0 8px rgb(var(--color-amber-strong-rgb) / 0.45);
 }
 
 #intel-hud[data-hud-style='dual-reg'] :is(#hud-mgrs, #hud-gsd) {
@@ -480,18 +483,21 @@ html:not([dir='rtl'])
    ═══════════════════════════════════════════════════════════════════════════ */
 
 #intel-hud[data-hud-style='vault'] {
-  --hud-v-ink: rgba(143, 245, 221, 0.74);
-  --hud-v-hot: rgba(226, 255, 247, 0.95);
-  --hud-v-dim: rgba(112, 208, 188, 0.56);
-  --hud-v-arm: rgba(143, 245, 221, 0.56);
-  --hud-v-arm-tip: rgba(143, 245, 221, 0.1);
-  --hud-v-amber: #ffb300;
-  --hud-v-red: #ff453a;
-  --hud-v-red-ink: #ff6056;
-  --hud-v-glow: 0 0 6px rgba(143, 245, 221, 0.34), 0 0 1px rgba(0, 0, 0, 0.45);
+  --hud-v-ink: rgb(var(--color-green-pale-rgb) / 0.74);
+  --hud-v-hot: rgb(var(--color-text-tint-rgb) / 0.95);
+  --hud-v-dim: rgb(var(--color-success-rgb) / 0.56);
+  --hud-v-arm: rgb(var(--color-green-pale-rgb) / 0.56);
+  --hud-v-arm-tip: rgb(var(--color-green-pale-rgb) / 0.1);
+  --hud-v-amber: var(--color-amber-strong);
+  --hud-v-red: var(--color-red-strong);
+  --hud-v-red-ink: var(--color-danger);
+  --hud-v-glow:
+    0 0 6px rgb(var(--color-green-pale-rgb) / 0.34),
+    0 0 1px rgb(var(--color-black-rgb) / 0.45);
   --hud-v-glow-hot:
-    0 0 10px rgba(143, 245, 221, 0.48), 0 0 1px rgba(0, 0, 0, 0.5);
-  --hud-v-glow-amb: 0 0 9px rgba(255, 179, 0, 0.52);
+    0 0 10px rgb(var(--color-green-pale-rgb) / 0.48),
+    0 0 1px rgb(var(--color-black-rgb) / 0.5);
+  --hud-v-glow-amb: 0 0 9px rgb(var(--color-amber-strong-rgb) / 0.52);
 }
 
 #intel-hud[data-hud-style='vault'] * {
@@ -614,14 +620,14 @@ html:not([dir='rtl'])
   line-height: 15px;
   padding: 0 6px;
   margin: 0 0 7px;
-  border: 1px solid rgba(143, 245, 221, 0.45);
+  border: 1px solid rgb(var(--color-green-pale-rgb) / 0.45);
   color: var(--hud-v-ink);
 }
 
 #intel-hud[data-hud-style='vault'][data-identity-accent='on']
   .hud-classification {
-  border-color: rgba(255, 179, 0, 0.72);
-  background: rgba(255, 179, 0, 0.08);
+  border-color: rgb(var(--color-amber-strong-rgb) / 0.72);
+  background: rgb(var(--color-amber-strong-rgb) / 0.08);
   color: var(--hud-v-amber);
   text-shadow: var(--hud-v-glow-amb);
 }
@@ -643,7 +649,7 @@ html:not([dir='rtl'])
 #intel-hud[data-hud-style='vault'] .hud-summary-wrap {
   margin-top: 9px;
   padding-inline-start: 10px;
-  border-inline-start: 1px solid rgba(255, 179, 0, 0.54);
+  border-inline-start: 1px solid rgb(var(--color-amber-strong-rgb) / 0.54);
   max-width: 345px;
 }
 
@@ -653,18 +659,18 @@ html:not([dir='rtl'])
   line-height: 1.52;
   letter-spacing: 0.03em;
   text-transform: none;
-  color: rgba(202, 250, 238, 0.82);
+  color: rgb(var(--color-green-pale-rgb) / 0.82);
   opacity: 1;
 }
 
 #intel-hud[data-hud-style='vault'] .hud-summary::after {
   background: var(--hud-v-amber);
-  box-shadow: 0 0 7px rgba(255, 179, 0, 0.65);
+  box-shadow: 0 0 7px rgb(var(--color-amber-strong-rgb) / 0.65);
 }
 
 #intel-hud[data-hud-style='vault'] #hud-rec-dot {
   background: var(--hud-v-red);
-  box-shadow: 0 0 8px rgba(255, 69, 58, 0.85);
+  box-shadow: 0 0 8px rgb(var(--color-red-strong-rgb) / 0.85);
 }
 
 #intel-hud[data-hud-style='vault'] .hud-rec-label {
@@ -673,14 +679,14 @@ html:not([dir='rtl'])
   letter-spacing: 0.18em;
   line-height: 14px;
   padding: 0 5px;
-  border: 1px solid rgba(255, 69, 58, 0.62);
+  border: 1px solid rgb(var(--color-red-strong-rgb) / 0.62);
   color: var(--hud-v-red-ink);
-  text-shadow: 0 0 8px rgba(255, 69, 58, 0.52);
+  text-shadow: 0 0 8px rgb(var(--color-red-strong-rgb) / 0.52);
 }
 
 #intel-hud[data-hud-style='vault'][data-recording='on'] .hud-rec-label,
 body.recording-mode #intel-hud[data-hud-style='vault'] .hud-rec-label {
-  background: rgba(255, 69, 58, 0.16);
+  background: rgb(var(--color-red-strong-rgb) / 0.16);
 }
 
 #intel-hud[data-hud-style='vault'] #hud-timestamp {
@@ -714,12 +720,12 @@ html:not([dir='rtl']) #intel-hud[data-hud-style='vault'] #hud-timestamp::after {
   background: transparent;
   box-shadow:
     inset 0 0 0 1.5px var(--hud-v-amber),
-    0 0 7px rgba(255, 179, 0, 0.65);
+    0 0 7px rgb(var(--color-amber-strong-rgb) / 0.65);
 }
 
 #intel-hud[data-hud-style='vault'][data-time-state='replay'] .hud-rec-label {
-  border-color: rgba(255, 179, 0, 0.72);
-  background: rgba(255, 179, 0, 0.08);
+  border-color: rgb(var(--color-amber-strong-rgb) / 0.72);
+  background: rgb(var(--color-amber-strong-rgb) / 0.08);
   color: var(--hud-v-amber);
   text-shadow: var(--hud-v-glow-amb);
 }
@@ -727,8 +733,8 @@ html:not([dir='rtl']) #intel-hud[data-hud-style='vault'] #hud-timestamp::after {
 #intel-hud[data-hud-style='vault'][data-time-state='replay'] #hud-timestamp {
   color: var(--hud-v-amber);
   text-shadow:
-    0 0 12px rgba(255, 179, 0, 0.55),
-    0 0 1px rgba(0, 0, 0, 0.5);
+    0 0 12px rgb(var(--color-amber-strong-rgb) / 0.55),
+    0 0 1px rgb(var(--color-black-rgb) / 0.5);
 }
 
 #intel-hud[data-hud-style='vault'][data-time-state='replay'] .hud-orbital {
@@ -738,8 +744,8 @@ html:not([dir='rtl']) #intel-hud[data-hud-style='vault'] #hud-timestamp::after {
   letter-spacing: 0.16em;
   line-height: 14px;
   padding: 0 5px;
-  border: 1px solid rgba(255, 179, 0, 0.66);
-  background: rgba(255, 179, 0, 0.07);
+  border: 1px solid rgb(var(--color-amber-strong-rgb) / 0.66);
+  background: rgb(var(--color-amber-strong-rgb) / 0.07);
   color: var(--hud-v-amber);
   text-shadow: var(--hud-v-glow-amb);
 }
@@ -775,26 +781,29 @@ html:not([dir='rtl']) #intel-hud[data-hud-style='vault'] #hud-timestamp::after {
    ═══════════════════════════════════════════════════════════════════════════ */
 
 #intel-hud[data-hud-style='dual-bezel'] {
-  --hud-b-ink: rgba(214, 240, 238, 0.74);
-  --hud-b-hot: rgba(240, 252, 250, 0.95);
-  --hud-b-dim: rgba(178, 214, 212, 0.54);
-  --hud-b-amber: #ffb300;
-  --hud-b-frame: rgba(255, 179, 0, 0.56);
-  --hud-b-red: #ff453a;
-  --hud-b-red-ink: #ff5c52;
-  --hud-b-glow: 0 0 6px rgba(155, 232, 226, 0.28), 0 0 1px rgba(0, 0, 0, 0.48);
+  --hud-b-ink: rgb(var(--color-text-primary-rgb) / 0.74);
+  --hud-b-hot: rgb(var(--color-text-tint-rgb) / 0.95);
+  --hud-b-dim: rgb(var(--color-text-cool-rgb) / 0.54);
+  --hud-b-amber: var(--color-amber-strong);
+  --hud-b-frame: rgb(var(--color-amber-strong-rgb) / 0.56);
+  --hud-b-red: var(--color-red-strong);
+  --hud-b-red-ink: var(--color-danger);
+  --hud-b-glow:
+    0 0 6px rgb(var(--color-accent-pale-rgb) / 0.28),
+    0 0 1px rgb(var(--color-black-rgb) / 0.48);
   --hud-b-glow-hot:
-    0 0 10px rgba(185, 242, 238, 0.38), 0 0 1px rgba(0, 0, 0, 0.52);
-  --hud-b-glow-amb: 0 0 10px rgba(255, 179, 0, 0.52);
+    0 0 10px rgb(var(--color-accent-pale-rgb) / 0.38),
+    0 0 1px rgb(var(--color-black-rgb) / 0.52);
+  --hud-b-glow-amb: 0 0 10px rgb(var(--color-amber-strong-rgb) / 0.52);
 }
 
 #intel-hud[data-hud-style='dual-bezel'][data-time-state='replay'] {
-  --hud-b-frame: rgba(255, 179, 0, 0.84);
+  --hud-b-frame: rgb(var(--color-amber-strong-rgb) / 0.84);
 }
 
 #intel-hud[data-hud-style='dual-bezel'][data-recording='on'],
 body.recording-mode #intel-hud[data-hud-style='dual-bezel'] {
-  --hud-b-frame: rgba(255, 69, 58, 0.72);
+  --hud-b-frame: rgb(var(--color-red-strong-rgb) / 0.72);
 }
 
 #intel-hud[data-hud-style='dual-bezel'] * {
@@ -829,7 +838,7 @@ body.recording-mode #intel-hud[data-hud-style='dual-bezel'] {
       1px no-repeat,
     repeating-linear-gradient(
         to right,
-        rgba(255, 179, 0, 0.42) 0 1px,
+        rgb(var(--color-amber-strong-rgb) / 0.42) 0 1px,
         transparent 1px 11px
       )
       center top / 122px 5px no-repeat,
@@ -866,14 +875,14 @@ body.mobile-shell #intel-hud[data-hud-style='dual-bezel']::after {
   line-height: 15px;
   padding: 0 6px;
   margin: 0 0 7px;
-  border: 1px solid rgba(255, 179, 0, 0.36);
+  border: 1px solid rgb(var(--color-amber-strong-rgb) / 0.36);
   color: var(--hud-b-dim);
 }
 
 #intel-hud[data-hud-style='dual-bezel'][data-identity-accent='on']
   .hud-classification {
-  border-color: rgba(255, 179, 0, 0.72);
-  background: rgba(255, 179, 0, 0.08);
+  border-color: rgb(var(--color-amber-strong-rgb) / 0.72);
+  background: rgb(var(--color-amber-strong-rgb) / 0.08);
   color: var(--hud-b-amber);
   text-shadow: var(--hud-b-glow-amb);
 }
@@ -895,7 +904,7 @@ body.mobile-shell #intel-hud[data-hud-style='dual-bezel']::after {
 #intel-hud[data-hud-style='dual-bezel'] .hud-summary-wrap {
   margin-top: 9px;
   padding-inline-start: 10px;
-  border-inline-start: 1px solid rgba(255, 179, 0, 0.56);
+  border-inline-start: 1px solid rgb(var(--color-amber-strong-rgb) / 0.56);
   max-width: 345px;
 }
 
@@ -905,18 +914,18 @@ body.mobile-shell #intel-hud[data-hud-style='dual-bezel']::after {
   line-height: 1.52;
   letter-spacing: 0.03em;
   text-transform: none;
-  color: rgba(226, 244, 242, 0.82);
+  color: rgb(var(--color-text-tint-rgb) / 0.82);
   opacity: 1;
 }
 
 #intel-hud[data-hud-style='dual-bezel'] .hud-summary::after {
   background: var(--hud-b-amber);
-  box-shadow: 0 0 7px rgba(255, 179, 0, 0.65);
+  box-shadow: 0 0 7px rgb(var(--color-amber-strong-rgb) / 0.65);
 }
 
 #intel-hud[data-hud-style='dual-bezel'] #hud-rec-dot {
   background: var(--hud-b-red);
-  box-shadow: 0 0 8px rgba(255, 69, 58, 0.85);
+  box-shadow: 0 0 8px rgb(var(--color-red-strong-rgb) / 0.85);
 }
 
 #intel-hud[data-hud-style='dual-bezel'] .hud-rec-label {
@@ -924,7 +933,7 @@ body.mobile-shell #intel-hud[data-hud-style='dual-bezel']::after {
   font-weight: 600;
   letter-spacing: 0.22em;
   color: var(--hud-b-red-ink);
-  text-shadow: 0 0 8px rgba(255, 69, 58, 0.55);
+  text-shadow: 0 0 8px rgb(var(--color-red-strong-rgb) / 0.55);
 }
 
 #intel-hud[data-hud-style='dual-bezel'] #hud-timestamp {
@@ -932,10 +941,10 @@ body.mobile-shell #intel-hud[data-hud-style='dual-bezel']::after {
   font-weight: 500;
   letter-spacing: 0.14em;
   line-height: 1.3;
-  color: #f8ebd0;
+  color: var(--color-text-primary);
   text-shadow:
-    0 0 9px rgba(255, 196, 100, 0.38),
-    0 0 1px rgba(0, 0, 0, 0.5);
+    0 0 9px rgb(var(--color-feed-stale-rgb) / 0.38),
+    0 0 1px rgb(var(--color-black-rgb) / 0.5);
 }
 
 html:not([dir='rtl'])
@@ -962,7 +971,7 @@ html:not([dir='rtl'])
   background: transparent;
   box-shadow:
     inset 0 0 0 1.5px var(--hud-b-amber),
-    0 0 8px rgba(255, 179, 0, 0.72);
+    0 0 8px rgb(var(--color-amber-strong-rgb) / 0.72);
 }
 
 #intel-hud[data-hud-style='dual-bezel'][data-time-state='replay']
@@ -975,8 +984,8 @@ html:not([dir='rtl'])
   #hud-timestamp {
   color: var(--hud-b-amber);
   text-shadow:
-    0 0 12px rgba(255, 179, 0, 0.6),
-    0 0 1px rgba(0, 0, 0, 0.5);
+    0 0 12px rgb(var(--color-amber-strong-rgb) / 0.6),
+    0 0 1px rgb(var(--color-black-rgb) / 0.5);
 }
 
 #intel-hud[data-hud-style='dual-bezel'][data-time-state='replay'] .hud-orbital {
@@ -986,8 +995,8 @@ html:not([dir='rtl'])
   letter-spacing: 0.16em;
   line-height: 14px;
   padding: 0 5px;
-  border: 1px solid rgba(255, 179, 0, 0.68);
-  background: rgba(255, 179, 0, 0.08);
+  border: 1px solid rgb(var(--color-amber-strong-rgb) / 0.68);
+  background: rgb(var(--color-amber-strong-rgb) / 0.08);
   color: var(--hud-b-amber);
   text-shadow: var(--hud-b-glow-amb);
 }
@@ -1023,16 +1032,14 @@ html:not([dir='rtl'])
    ═══════════════════════════════════════════════════════════════════════════ */
 
 #intel-hud[data-hud-style='classic'] {
-  --hud-c-ink: var(--hud-color, rgba(0, 255, 255, 0.66));
-  --hud-c-hot: color-mix(
-    in srgb,
-    var(--hud-color, rgba(0, 255, 255, 0.66)) 65%,
-    rgb(235, 255, 255)
-  );
-  --hud-c-glow: 0 0 5px var(--hud-glow, rgba(0, 255, 255, 0.42));
-  --hud-c-glow-hot: 0 0 9px var(--hud-glow, rgba(0, 255, 255, 0.5));
-  --hud-c-amber: #ffb300;
-  --hud-c-red: #ff3b30;
+  --hud-c-ink: var(--hud-color, rgb(var(--color-accent-pale-rgb) / 0.66));
+  --hud-c-hot: var(--hud-highlight, rgb(var(--color-accent-pale-rgb) / 0.779));
+  --hud-c-glow: 0 0 5px
+    var(--hud-glow, rgb(var(--color-accent-pale-rgb) / 0.42));
+  --hud-c-glow-hot: 0 0 9px
+    var(--hud-glow, rgb(var(--color-accent-pale-rgb) / 0.5));
+  --hud-c-amber: var(--color-amber-strong);
+  --hud-c-red: var(--color-red-strong);
 }
 
 #intel-hud[data-hud-style='classic'] * {
@@ -1047,7 +1054,7 @@ html:not([dir='rtl'])
 
 #intel-hud[data-hud-style='classic'] .hud-bracket::before,
 #intel-hud[data-hud-style='classic'] .hud-bracket::after {
-  box-shadow: 0 0 6px var(--hud-glow, rgba(0, 255, 255, 0.35));
+  box-shadow: 0 0 6px var(--hud-glow, rgb(var(--color-accent-pale-rgb) / 0.35));
 }
 
 #intel-hud[data-hud-style='classic'] .hud-bracket::before {
@@ -1096,7 +1103,7 @@ html:not([dir='rtl'])
 #intel-hud[data-hud-style='classic'][data-identity-accent='on']
   .hud-classification {
   color: var(--hud-c-amber);
-  text-shadow: 0 0 8px rgba(255, 179, 0, 0.55);
+  text-shadow: 0 0 8px rgb(var(--color-amber-strong-rgb) / 0.55);
 }
 
 #intel-hud[data-hud-style='classic'] .hud-system {
@@ -1132,20 +1139,20 @@ html:not([dir='rtl'])
 
 #intel-hud[data-hud-style='classic'] .hud-summary::after {
   background: var(--hud-c-amber);
-  box-shadow: 0 0 6px rgba(255, 179, 0, 0.6);
+  box-shadow: 0 0 6px rgb(var(--color-amber-strong-rgb) / 0.6);
 }
 
 #intel-hud[data-hud-style='classic'] #hud-rec-dot {
   background: var(--hud-c-red);
-  box-shadow: 0 0 7px rgba(255, 59, 48, 0.85);
+  box-shadow: 0 0 7px rgb(var(--color-red-strong-rgb) / 0.85);
 }
 
 #intel-hud[data-hud-style='classic'] .hud-rec-label {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 2px;
-  color: #ff554c;
-  text-shadow: 0 0 7px rgba(255, 59, 48, 0.58);
+  color: var(--color-red-strong);
+  text-shadow: 0 0 7px rgb(var(--color-red-strong-rgb) / 0.58);
 }
 
 #intel-hud[data-hud-style='classic'] #hud-timestamp {
@@ -1164,7 +1171,7 @@ html:not([dir='rtl'])
   top: 0;
   right: 0;
   color: var(--hud-c-amber);
-  text-shadow: 0 0 8px rgba(255, 179, 0, 0.55);
+  text-shadow: 0 0 8px rgb(var(--color-amber-strong-rgb) / 0.55);
 }
 
 #intel-hud[data-hud-style='classic'] .hud-orbital {
@@ -1179,17 +1186,17 @@ html:not([dir='rtl'])
   background: transparent;
   box-shadow:
     inset 0 0 0 1.5px var(--hud-c-amber),
-    0 0 7px rgba(255, 179, 0, 0.65);
+    0 0 7px rgb(var(--color-amber-strong-rgb) / 0.65);
 }
 
 #intel-hud[data-hud-style='classic'][data-time-state='replay'] .hud-rec-label {
   color: var(--hud-c-amber);
-  text-shadow: 0 0 8px rgba(255, 179, 0, 0.55);
+  text-shadow: 0 0 8px rgb(var(--color-amber-strong-rgb) / 0.55);
 }
 
 #intel-hud[data-hud-style='classic'][data-time-state='replay'] #hud-timestamp {
   color: var(--hud-c-amber);
-  text-shadow: 0 0 10px rgba(255, 179, 0, 0.55);
+  text-shadow: 0 0 10px rgb(var(--color-amber-strong-rgb) / 0.55);
 }
 
 #intel-hud[data-hud-style='classic'][data-time-state='replay'] .hud-orbital {
@@ -1198,10 +1205,10 @@ html:not([dir='rtl'])
   letter-spacing: 1.6px;
   line-height: 14px;
   padding: 0 5px;
-  border: 1px solid rgba(255, 179, 0, 0.66);
-  background: rgba(255, 179, 0, 0.06);
+  border: 1px solid rgb(var(--color-amber-strong-rgb) / 0.66);
+  background: rgb(var(--color-amber-strong-rgb) / 0.06);
   color: var(--hud-c-amber);
-  text-shadow: 0 0 8px rgba(255, 179, 0, 0.48);
+  text-shadow: 0 0 8px rgb(var(--color-amber-strong-rgb) / 0.48);
   opacity: 1;
 }
 

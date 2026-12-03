@@ -5,8 +5,8 @@
    what to do and how far along the walk is. Clicks pass through to the
    app: the guide only points. */
 .gev-guide {
-  --gev-guide-accent: #ff9f43;
-  --gev-guide-accent-soft: rgba(255, 159, 67, 0.5);
+  --gev-guide-accent: var(--color-feed-degraded);
+  --gev-guide-accent-soft: rgb(var(--color-feed-degraded-rgb) / 0.5);
   position: fixed;
   z-index: 400;
   inset: 0;
@@ -16,9 +16,9 @@
 /* ── Spotlight ── */
 .gev-guide-ring {
   position: fixed;
-  border: 1px solid rgba(255, 159, 67, 0.28);
+  border: 1px solid rgb(var(--color-feed-degraded-rgb) / 0.28);
   border-radius: 8px;
-  box-shadow: 0 0 0 200vmax rgba(3, 8, 14, 0.55);
+  box-shadow: 0 0 0 200vmax rgb(var(--color-surface-recessed-rgb) / 0.55);
   opacity: 0;
   transition:
     left 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
@@ -43,7 +43,7 @@
     linear-gradient(var(--gev-guide-accent) 0 0) bottom right / 2px 12px;
   background-repeat: no-repeat;
   content: '';
-  filter: drop-shadow(0 0 4px rgba(255, 159, 67, 0.6));
+  filter: drop-shadow(0 0 4px rgb(var(--color-feed-degraded-rgb) / 0.6));
 }
 
 /* A soft ping that grows out of the frame: "press here". */
@@ -57,7 +57,7 @@
 
 /* A second frame inside the spotlight does not dim the screen again. */
 .gev-guide-ring--sub {
-  border-color: rgba(255, 159, 67, 0.4);
+  border-color: rgb(var(--color-feed-degraded-rgb) / 0.4);
   border-radius: 6px;
   box-shadow: none;
 }
@@ -80,13 +80,13 @@
   position: fixed;
   width: 280px;
   padding: 0.7rem 0.8rem 0.65rem;
-  color: rgba(232, 238, 242, 0.95);
-  background: rgba(40, 44, 52, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgb(var(--color-text-primary-rgb) / 0.95);
+  background: rgb(var(--color-surface-overlay-rgb) / 0.9);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.12);
   border-radius: 12px;
   box-shadow:
-    0 16px 40px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    0 16px 40px rgb(var(--color-black-rgb) / 0.55),
+    inset 0 1px 0 rgb(var(--color-white-rgb) / 0.06);
   backdrop-filter: blur(22px) saturate(1.3);
   -webkit-backdrop-filter: blur(22px) saturate(1.3);
   opacity: 0;
@@ -117,7 +117,7 @@
   width: 18px;
   height: 1px;
   background: var(--gev-guide-accent);
-  box-shadow: 0 0 6px rgba(255, 159, 67, 0.7);
+  box-shadow: 0 0 6px rgb(var(--color-feed-degraded-rgb) / 0.7);
 }
 
 .gev-guide-callout::after {
@@ -126,7 +126,7 @@
   margin-top: -2px;
   background: var(--gev-guide-accent);
   border-radius: 50%;
-  box-shadow: 0 0 6px rgba(255, 159, 67, 0.9);
+  box-shadow: 0 0 6px rgb(var(--color-feed-degraded-rgb) / 0.9);
 }
 
 .gev-guide-callout[data-side='right']::before {
@@ -152,11 +152,11 @@
 
 /* The edge the line leaves from picks up the accent. */
 .gev-guide-callout[data-side='right'] {
-  border-left-color: rgba(255, 159, 67, 0.55);
+  border-left-color: rgb(var(--color-feed-degraded-rgb) / 0.55);
 }
 
 .gev-guide-callout[data-side='left'] {
-  border-right-color: rgba(255, 159, 67, 0.55);
+  border-right-color: rgb(var(--color-feed-degraded-rgb) / 0.55);
 }
 
 /* Header: what this walk is about, how far along, and a close. */
@@ -185,7 +185,7 @@
 }
 
 .gev-guide-count {
-  color: rgba(214, 220, 226, 0.55);
+  color: rgb(var(--color-text-cool-rgb) / 0.55);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.06rem;
 }
@@ -207,18 +207,18 @@
 .gev-guide-progress li {
   flex: 1;
   height: 2px;
-  background: rgba(214, 220, 226, 0.16);
+  background: rgb(var(--color-text-cool-rgb) / 0.16);
   border-radius: 2px;
   transition: background 220ms ease;
 }
 
 .gev-guide-progress li.done {
-  background: rgba(255, 159, 67, 0.55);
+  background: rgb(var(--color-feed-degraded-rgb) / 0.55);
 }
 
 .gev-guide-progress li.current {
   background: var(--gev-guide-accent);
-  box-shadow: 0 0 6px rgba(255, 159, 67, 0.6);
+  box-shadow: 0 0 6px rgb(var(--color-feed-degraded-rgb) / 0.6);
 }
 
 .gev-guide-callout.swap .gev-guide-body {
@@ -237,7 +237,7 @@
   align-items: center;
   gap: 0.45rem;
   margin: 0.4rem 0 0;
-  color: rgba(214, 220, 226, 0.6);
+  color: rgb(var(--color-text-cool-rgb) / 0.6);
   font-size: 0.68rem;
 }
 
@@ -262,7 +262,7 @@
   gap: 0.4rem;
   margin-top: 0.7rem;
   padding-top: 0.55rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  border-top: 1px solid rgb(var(--color-white-rgb) / 0.07);
 }
 
 .gev-guide-actions > span {
@@ -275,7 +275,7 @@
   align-items: center;
   gap: 0.35rem;
   margin: 0;
-  color: rgba(214, 220, 226, 0.45);
+  color: rgb(var(--color-text-primary-rgb) / 0.45);
   font-size: 0.62rem;
 }
 
@@ -290,7 +290,7 @@
 
 .gev-guide-actions button {
   padding: 0.28rem 0.6rem;
-  color: #1a1206;
+  color: var(--color-surface-warm);
   font-family: var(--font-mono);
   font-size: 0.58rem;
   font-weight: 600;
@@ -313,26 +313,26 @@
 
 .gev-guide-actions button:hover,
 .gev-guide-actions button:focus-visible {
-  background: #ffb36b;
-  border-color: #ffb36b;
+  background: var(--color-feed-degraded);
+  border-color: var(--color-feed-degraded);
 }
 
 /* Secondary buttons: skip a step that waits, or decline the offer. */
 .gev-guide-actions button.quiet,
 .gev-guide-actions .gev-guide-skip {
-  color: rgba(214, 220, 226, 0.75);
+  color: rgb(var(--color-text-cool-rgb) / 0.75);
   font-weight: 400;
   background: none;
-  border-color: rgba(214, 220, 226, 0.2);
+  border-color: rgb(var(--color-text-cool-rgb) / 0.2);
 }
 
 .gev-guide-actions button.quiet:hover,
 .gev-guide-actions button.quiet:focus-visible,
 .gev-guide-actions .gev-guide-skip:hover,
 .gev-guide-actions .gev-guide-skip:focus-visible {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 159, 67, 0.6);
+  color: var(--color-white);
+  background: rgb(var(--color-white-rgb) / 0.06);
+  border-color: rgb(var(--color-feed-degraded-rgb) / 0.6);
 }
 
 @keyframes gev-guide-ping {

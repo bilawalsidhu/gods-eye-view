@@ -7,17 +7,17 @@
 
 .cockpit-context-window,
 .cockpit-signal-window {
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-top-color: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.08);
+  border-top-color: rgb(var(--color-white-rgb) / 0.14);
   border-radius: 16px;
-  background: rgba(12, 12, 20, 0.72);
+  background: rgb(var(--color-surface-rgb) / 0.72);
   box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    0 8px 32px rgb(var(--color-black-rgb) / 0.42),
+    inset 0 1px 0 rgb(var(--color-white-rgb) / 0.04);
   backdrop-filter: blur(24px) saturate(1.4);
   -webkit-backdrop-filter: blur(24px) saturate(1.4);
   text-shadow: none;
-  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  scrollbar-color: rgb(var(--color-white-rgb) / 0.18) transparent;
 }
 
 /* Open, both windows share one compact size; their lists scroll. */
@@ -63,22 +63,22 @@
 }
 
 .cockpit-context-window[data-state='uncertain'] {
-  border-top-color: rgba(116, 219, 255, 0.72);
+  border-top-color: rgb(var(--color-accent-bright-rgb) / 0.72);
 }
 
 .cockpit-context-window[data-state='lost'] {
-  border-top-color: rgba(213, 168, 99, 0.72);
+  border-top-color: rgb(var(--color-amber-muted-rgb) / 0.72);
 }
 
 .cockpit-context-window[data-collapsed='true'],
 .cockpit-signal-window[data-collapsed='true'] {
   border-radius: 12px;
-  background: rgba(12, 12, 20, 0.66);
+  background: rgb(var(--color-surface-rgb) / 0.66);
 }
 
 /* Headers: a quiet hairline like the panel headers. */
 .cockpit-card-header {
-  border-bottom-color: rgba(255, 255, 255, 0.08);
+  border-bottom-color: rgb(var(--color-white-rgb) / 0.08);
 }
 
 /* Rows and tiles inside: the card style used in Context and Visual. */
@@ -86,9 +86,9 @@
 .cockpit-signal-list li,
 .cockpit-news-list li,
 .cockpit-local-grid > div {
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.06);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.035);
+  background: rgb(var(--color-white-rgb) / 0.035);
 }
 
 /* The weather tiles stand apart as cards, with no lit grid behind them,
@@ -105,19 +105,19 @@
 }
 
 .cockpit-route-card {
-  border-bottom-color: rgba(255, 255, 255, 0.08);
+  border-bottom-color: rgb(var(--color-white-rgb) / 0.08);
 }
 
 /* Display / Radio: the closed launchers and the open panels match too. */
 :root
   body.cockpit-mode:not(.mobile-shell)
   .cockpit-utility-control.is-expanded {
-  border-color: rgba(255, 255, 255, 0.08);
+  border-color: rgb(var(--color-white-rgb) / 0.08);
   border-radius: 16px;
-  background: rgba(12, 12, 20, 0.72);
+  background: rgb(var(--color-surface-rgb) / 0.72);
   box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    0 8px 32px rgb(var(--color-black-rgb) / 0.42),
+    inset 0 1px 0 rgb(var(--color-white-rgb) / 0.04);
 }
 
 /* ── Cockpit uses the main page's rails ───────────────────────────────
@@ -208,9 +208,9 @@
       [data-rail-item='pp-toggles']
     )[aria-pressed='true']
   ) {
-  background: rgba(16, 20, 28, 0.82) !important;
-  border-color: rgba(255, 255, 255, 0.14) !important;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45) !important;
+  background: rgb(var(--color-surface-raised-rgb) / 0.82) !important;
+  border-color: rgb(var(--color-white-rgb) / 0.14) !important;
+  box-shadow: 0 6px 20px rgb(var(--color-black-rgb) / 0.45) !important;
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
 }
@@ -261,36 +261,36 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   position: relative;
   display: block;
   padding: 5px 10px 5px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  box-shadow: inset 2px 0 0 rgba(244, 251, 255, 0.22);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.06);
+  box-shadow: inset 2px 0 0 rgb(var(--color-text-tint-rgb) / 0.22);
 }
 
 .cockpit-signal-list li:is(.track, .current) {
   border-color: var(--selected-border);
   background: var(--selected-fill);
-  box-shadow: inset 2px 0 0 var(--cockpit-accent, #00d4ff);
+  box-shadow: inset 2px 0 0 var(--cockpit-accent, var(--color-accent));
 }
 
 .cockpit-signal-list li:is(.nearby) {
-  border-color: rgba(255, 255, 255, 0.06);
-  box-shadow: inset 2px 0 0 rgba(244, 251, 255, 0.55);
+  border-color: rgb(var(--color-white-rgb) / 0.06);
+  box-shadow: inset 2px 0 0 rgb(var(--color-text-tint-rgb) / 0.55);
 }
 
 .cockpit-signal-list li:is(.military, .warning) {
-  border-color: rgba(255, 255, 255, 0.06);
-  box-shadow: inset 2px 0 0 #d5a863;
+  border-color: rgb(var(--color-white-rgb) / 0.06);
+  box-shadow: inset 2px 0 0 var(--color-amber-muted);
 }
 
 .cockpit-signal-list li.actionable:is(:hover, :focus-within) {
-  border-color: rgba(0, 212, 255, 0.3);
-  background: rgba(0, 212, 255, 0.08);
+  border-color: rgb(var(--color-accent-rgb) / 0.3);
+  background: rgb(var(--color-accent-rgb) / 0.08);
 }
 
 .cockpit-signal-list time {
   position: absolute;
   top: 6px;
   inset-inline-end: 28px;
-  color: rgba(224, 236, 242, 0.4);
+  color: rgb(var(--color-text-tint-rgb) / 0.4);
   font: 7px/1 var(--font-mono);
   letter-spacing: 0.06em;
   font-variant-numeric: tabular-nums;
@@ -313,17 +313,17 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
 
 .cockpit-signal-target-chevron {
   justify-self: end;
-  color: rgba(224, 236, 242, 0.5) !important;
+  color: rgb(var(--color-text-primary-rgb) / 0.5) !important;
 }
 
 .cockpit-signal-list
   li.actionable:is(:hover, :focus-within)
   .cockpit-signal-target-chevron {
-  color: #fff !important;
+  color: var(--color-white) !important;
 }
 
 .cockpit-signal-list span:not([class]) {
-  color: rgba(224, 236, 242, 0.62);
+  color: rgb(var(--color-text-primary-rgb) / 0.62);
   font-size: 8px;
   letter-spacing: 0.08em;
 }
@@ -414,7 +414,7 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   align-items: center;
   gap: 8px;
   padding: 4px 4px 10px 8px;
-  color: rgba(224, 236, 242, 0.78);
+  color: rgb(var(--color-text-primary-rgb) / 0.78);
   font: 9px/1 var(--font-mono);
   letter-spacing: 0.22em;
 }
@@ -426,7 +426,7 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   flex: 0 1 22px;
   height: 1px;
   margin-right: auto;
-  background: rgba(255, 255, 255, 0.18);
+  background: rgb(var(--color-white-rgb) / 0.18);
   box-shadow: none;
 }
 
@@ -446,10 +446,10 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   width: 22px;
   height: 22px;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.12);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.03);
-  color: rgba(206, 232, 239, 0.75);
+  background: rgb(var(--color-white-rgb) / 0.03);
+  color: rgb(var(--color-text-primary-rgb) / 0.75);
   font: 13px/1 var(--font-mono);
   cursor: pointer;
 }
@@ -458,8 +458,8 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
 :root
   body.cockpit-mode:not(.mobile-shell)
   .cockpit-utility-collapse:focus-visible {
-  border-color: rgba(0, 212, 255, 0.45);
-  color: #fff;
+  border-color: rgb(var(--color-accent-rgb) / 0.45);
+  color: var(--color-white);
   outline: none;
 }
 
@@ -511,12 +511,12 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   flex-direction: column;
   gap: 12px;
   padding: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.14);
   border-radius: 14px;
-  background: rgba(16, 20, 28, 0.82);
+  background: rgb(var(--color-surface-raised-rgb) / 0.82);
   box-shadow:
-    0 6px 20px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    0 6px 20px rgb(var(--color-black-rgb) / 0.45),
+    inset 0 1px 0 rgb(var(--color-white-rgb) / 0.05);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
 }
@@ -534,7 +534,7 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   display: flex;
   align-items: center;
   height: 32px;
-  color: rgba(225, 236, 242, 0.82);
+  color: rgb(var(--color-text-primary-rgb) / 0.82);
   font:
     500 9.28px/1 Inter,
     -apple-system,
@@ -559,7 +559,7 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   border: 1px solid transparent;
   border-radius: 10px;
   background: transparent;
-  color: var(--text-secondary, rgba(206, 232, 239, 0.75));
+  color: var(--text-secondary, rgb(var(--color-text-primary-rgb) / 0.75));
   cursor: pointer;
   transition:
     color var(--transition-fast, 120ms),
@@ -575,8 +575,8 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
 }
 
 :root body.cockpit-mode:not(.mobile-shell) .cockpit-utility-rail__item:hover {
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-primary, #fff);
+  background: rgb(var(--color-white-rgb) / 0.05);
+  color: var(--text-primary, var(--color-white));
 }
 
 :root body.cockpit-mode:not(.mobile-shell) .cockpit-utility-rail__item.is-on,
@@ -614,10 +614,10 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   position: absolute;
   inset: -5px;
   z-index: -1;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.14);
   border-radius: 14px;
-  background: rgba(16, 20, 28, 0.82);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  background: rgb(var(--color-surface-raised-rgb) / 0.82);
+  box-shadow: 0 6px 20px rgb(var(--color-black-rgb) / 0.45);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   content: '';
@@ -635,7 +635,7 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   .cockpit-utility-rail:has(.cockpit-utility-rail__item:nth-child(2):hover)
   .cockpit-utility-rail__labels
   > span:nth-child(2) {
-  color: var(--text-primary, #fff);
+  color: var(--text-primary, var(--color-white));
 }
 
 /* Mirror the left rail's 52px inset, clear of the HUD's vertical readouts. */
