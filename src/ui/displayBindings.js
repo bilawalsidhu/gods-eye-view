@@ -69,7 +69,7 @@ export class DisplayBindings {
     this._applicationShortcuts = bindApplicationShortcuts({
       documentRef: document,
       actions: {
-        setStyle: (style) => this.setStyle(style),
+        setStyle: (style) => this.pickLook(style),
         toggleHud,
         toggleOrbit: () => this._toggleOrbit(),
         toggleCleanView: () => this.toggleCleanView(),
@@ -86,7 +86,7 @@ export class DisplayBindings {
     this._detachDisplayControls?.();
     const store = this.displayStore ?? useDisplayStore(applicationPinia());
     const token = store.connect({
-      setStyle: (style) => this.setStyle(style),
+      setStyle: (style) => this.pickLook(style),
       toggleBloom: visual(() => this._setBloomEnabled(!this.bloomEnabled)),
       setBloomIntensity: visual((value) => this._setBloomIntensity(value)),
       toggleSharpen: visual(() =>

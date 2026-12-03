@@ -288,14 +288,6 @@
   margin-left: auto;
 }
 
-.gev-guide-keys kbd {
-  padding: 0.05rem 0.3rem;
-  font-family: var(--font-mono);
-  font-size: 0.54rem;
-  border: 1px solid rgba(214, 220, 226, 0.22);
-  border-radius: 4px;
-}
-
 .gev-guide-actions button {
   padding: 0.28rem 0.6rem;
   color: #1a1206;

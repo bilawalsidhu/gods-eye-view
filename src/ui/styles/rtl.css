@@ -111,8 +111,7 @@ html[dir='rtl']
     .cockpit-compass,
     .cockpit-pitch-rail,
     .cockpit-altitude-rim,
-    .cockpit-roll-arc,
-    .cockpit-vision-controls
+    .cockpit-roll-arc
   ) {
   direction: ltr;
 }

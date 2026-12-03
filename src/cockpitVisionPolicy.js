@@ -34,6 +34,11 @@ export function cockpitVisionModeForStyle(style) {
   return COCKPIT_MODE_BY_STYLE[String(style || '').toLowerCase()] || 'optical';
 }
 
+/** The map look a Cockpit vision mode shows, as the look picker names it. */
+export function styleForCockpitVisionMode(mode) {
+  return TARGET_STYLE_BY_MODE[mode] || 'normal';
+}
+
 /** Settle pending map-style crossfades and return their intended final intensities. */
 export function captureCockpitVisionBaseline(stages, transitions) {
   const baseline = {};

@@ -23,6 +23,7 @@ const KIT_COMPONENTS = [
 ];
 const KIT_CSS = [
   'src/ui/styles/search-field.css',
+  'src/ui/styles/kbd.css',
   'src/ui/styles/form-field.css',
   'src/ui/styles/checkbox.css',
 ];
@@ -372,7 +373,9 @@ test('the kit components draw the control and wear the kit’s class', () => {
   const [input] = tags(search, 'input');
   assert.match(input, /type="search"/);
   assert.match(input, /class="ui-search-field__input"/);
-  assert.match(tags(search, 'kbd')[0], /class="ui-kbd"/);
+  // Its key is the kit's key box (keys.test.mjs).
+  assert.equal(tags(search, 'UiKbd').length, 1);
+  assert.equal(tags(search, 'kbd').length, 0);
   const [box] = tags(template(read('src/ui/kit/UiCheckbox.vue')), 'input');
   assert.match(box, /type="checkbox"/);
   assert.match(box, /class="ui-checkbox__input"/);
@@ -385,9 +388,8 @@ test('the Omnibar keeps its frame and wears the kit’s input and key cap', () =
     tag.includes('id="gev-omnibar-input"'),
   );
   assert.equal(attribute(input, 'class'), 'ui-search-field__input');
-  const caps = tags(markup, 'kbd');
-  assert.equal(caps.length, 1);
-  assert.ok(attribute(caps[0], 'class').split(' ').includes('ui-kbd'));
+  assert.equal(tags(markup, 'UiKbd').length, 1);
+  assert.equal(tags(markup, 'kbd').length, 0);
 });
 
 test('a key cap in a search box is the kit’s: no view writes its own', () => {
@@ -397,7 +399,7 @@ test('a key cap in a search box is the kit’s: no view writes its own', () => {
     for (const match of markup.matchAll(
       /<UiSearchField(?![\w-])[\s\S]*?<\/UiSearchField>/g,
     ))
-      if (/<kbd[\s>]/.test(match[0])) found.push(file);
+      if (/<(?:kbd|UiKbd)[\s>]/.test(match[0])) found.push(file);
   }
   assert.deepEqual(found, [], 'pass the key as `shortcut`');
 });

@@ -505,12 +505,7 @@
   --btn-radius: 2px;
 }
 #cockpit-hud[data-subject='satellite']
-  :is(
-    .cockpit-vision-controls,
-    .cockpit-vision-controls button,
-    .cockpit-utility-glyph,
-    #cockpit-brief-auto
-  ) {
+  :is(.cockpit-utility-glyph, #cockpit-brief-auto) {
   border-radius: 2px;
 }
 body.cockpit-orbit #view-switcher button {
