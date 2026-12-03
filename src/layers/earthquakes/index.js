@@ -30,6 +30,16 @@ import {
   earthquakeEventLink,
 } from './model.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import {
+  beginSpotlightReconcile,
+  endSpotlightReconcile,
+  hasLayerSpotlight,
+  isSpotlightHidden,
+  isSpotlightMatch,
+  layerMatchesSpotlightTarget,
+  spotlightVisit,
+  subscribeSpotlight,
+} from '../../data/spotlight.js';
 import { msg } from '../../i18n/marker.js';
 export * from './model.js';
 export { createUsgsEarthquakeSource } from './source.js';
@@ -173,6 +183,7 @@ export function createEarthquakesLayer({
   const canSelect = () => Boolean(input && picking);
   // The disc whose flat fill is faded while the painter draws its gradient.
   let _fadedDiscId = null;
+  let _spotlightUnsub = null;
 
   /**
    * A quake's disc: filled on the ground, with static axes (re-tessellating
@@ -181,14 +192,15 @@ export function createEarthquakesLayer({
    * quake's disc is all but clear: the ripples painter fills it with a
    * gradient instead, and the faint fill keeps it pickable.
    */
-  function discItem(event, faded = false) {
+  function discItem(event, faded = false, dimmed = false) {
     const radius = earthquakeDiscRadiusM(event.mag);
     const [r, g, b] = depthColor(event.depthKm || 0);
-    const fillAlpha = faded
+    const baseAlpha = faded
       ? SELECTED_DISC_ALPHA
       : event.mag >= 5.0
         ? 0.4
         : 0.3;
+    const fillAlpha = dimmed && !faded ? baseAlpha * 0.25 : baseAlpha;
     return {
       id: `${PICK_PREFIX}${event.stableId}`,
       geometry: {
@@ -201,6 +213,63 @@ export function createEarthquakesLayer({
       height: 'clampGround',
       clampTo: 'both',
     };
+  }
+
+  function rebuildDisplay() {
+    if (!_discs) return;
+    const spotlightTargeted = layerMatchesSpotlightTarget(EARTHQUAKES_LAYER_ID);
+    const spotlightDims = hasLayerSpotlight(EARTHQUAKES_LAYER_ID);
+    if (spotlightTargeted) beginSpotlightReconcile(EARTHQUAKES_LAYER_ID);
+
+    const nextDiscs = [];
+    const overlayEntries = [];
+    for (let i = 0; i < _events.length; i += 1) {
+      const event = _events[i];
+      const id = event.stableId;
+      const isSelected = id === _selectedId;
+      if (spotlightTargeted) spotlightVisit(EARTHQUAKES_LAYER_ID, id, event);
+      if (!isSelected && isSpotlightHidden(EARTHQUAKES_LAYER_ID, id, event)) {
+        continue;
+      }
+      const dimmed =
+        spotlightDims &&
+        !isSelected &&
+        !isSpotlightMatch(EARTHQUAKES_LAYER_ID, id, event);
+      nextDiscs.push(discItem(event, Boolean(ripples) && isSelected, dimmed));
+      const label = createEarthquakeOverlayEntry({
+        id,
+        position: event.position,
+        magnitude: event.mag,
+        accent: depthAccent(event.depthKm || 0),
+      });
+      if (dimmed) label.opacity = 0.25;
+      if (canSelect()) {
+        label.interactive = true;
+        label.accessibilityLabel = earthquakeZoomLabel(
+          { mag: event.mag, place: event.place },
+          text,
+        );
+        label.activate = () => selectAndFocus(id);
+      }
+      overlayEntries.push(label);
+    }
+    if (spotlightTargeted) endSpotlightReconcile(EARTHQUAKES_LAYER_ID);
+
+    // Bigger quakes first, so a small quake inside a big one's disc is
+    // drawn, and picked, on top of it.
+    nextDiscs.sort((a, b) => b.geometry.semiMajor - a.geometry.semiMajor);
+    _discs.set(nextDiscs);
+    if (_enabled) {
+      overlayHost.setEntries(
+        EARTHQUAKE_OVERLAY_SOURCE_ID,
+        selectEarthquakeOverlayCohort(overlayEntries),
+        {
+          cohortLimit: EARTHQUAKE_OVERLAY_COHORT_LIMIT,
+          collisionCapacity: EARTHQUAKE_OVERLAY_COLLISION_CAPACITY,
+          moving: false,
+        },
+      );
+    }
   }
 
   /** Fade one disc's flat fill (and restore the one faded before). */
@@ -519,6 +588,12 @@ export function createEarthquakesLayer({
       if (_discs) _discs.show = true;
       overlayHost.setVisible(EARTHQUAKE_OVERLAY_SOURCE_ID, true);
       installClickHandler();
+      if (!_spotlightUnsub) {
+        _spotlightUnsub = subscribeSpotlight(() => {
+          if (_enabled && _events.length > 0) rebuildDisplay();
+        });
+      }
+      if (_events.length > 0) rebuildDisplay();
       coverageChanged();
     },
 
@@ -526,6 +601,10 @@ export function createEarthquakesLayer({
       _request?.abort();
       _request = null;
       _enabled = false;
+      if (_spotlightUnsub) {
+        _spotlightUnsub();
+        _spotlightUnsub = null;
+      }
       if (_discs) _discs.show = false;
       removeClickHandler();
       clearSelection();
@@ -546,10 +625,8 @@ export function createEarthquakesLayer({
         if (request.signal.aborted || _request !== request || !_enabled)
           return false;
 
-        const nextDiscs = [];
         const nextEvents = [];
         let count = 0;
-        const overlayEntries = [];
 
         for (const {
           stableId,
@@ -563,7 +640,7 @@ export function createEarthquakesLayer({
         } of rows) {
           count++;
           const position = fromDegrees(lon, lat);
-          const event = {
+          nextEvents.push({
             stableId: String(stableId),
             usgsId,
             mag,
@@ -573,33 +650,9 @@ export function createEarthquakesLayer({
             lon,
             lat,
             position,
-          };
-          nextEvents.push(event);
-          nextDiscs.push(
-            discItem(event, Boolean(ripples) && event.stableId === _selectedId),
-          );
-          const label = createEarthquakeOverlayEntry({
-            id: String(stableId),
-            position,
-            magnitude: mag,
-            accent: depthAccent(depthKm || 0),
           });
-          if (canSelect()) {
-            const id = String(stableId);
-            label.interactive = true;
-            label.accessibilityLabel = earthquakeZoomLabel(
-              { mag, place },
-              text,
-            );
-            label.activate = () => selectAndFocus(id);
-          }
-          overlayEntries.push(label);
         }
 
-        // Bigger quakes first, so a small quake inside a big one's disc is
-        // drawn, and picked, on top of it.
-        nextDiscs.sort((a, b) => b.geometry.semiMajor - a.geometry.semiMajor);
-        _discs.set(nextDiscs);
         _events = nextEvents;
         _eventsByMag = nextEvents
           .slice()
@@ -609,21 +662,11 @@ export function createEarthquakesLayer({
         );
         _fadedDiscId =
           ripples && _eventById.has(_selectedId) ? _selectedId : null;
+        rebuildDisplay();
         // A selected quake still in the feed keeps its card, refreshed; one
         // that left the 24 h window loses it.
         if (_selectedId) publishCard();
         coverageChanged();
-        if (_enabled) {
-          overlayHost.setEntries(
-            EARTHQUAKE_OVERLAY_SOURCE_ID,
-            selectEarthquakeOverlayCohort(overlayEntries),
-            {
-              cohortLimit: EARTHQUAKE_OVERLAY_COHORT_LIMIT,
-              collisionCapacity: EARTHQUAKE_OVERLAY_COLLISION_CAPACITY,
-              moving: false,
-            },
-          );
-        }
 
         _count = count;
         _lastUpdate = Date.now();
@@ -644,6 +687,10 @@ export function createEarthquakesLayer({
     destroy(viewer = _viewer) {
       _request?.abort();
       _request = null;
+      if (_spotlightUnsub) {
+        _spotlightUnsub();
+        _spotlightUnsub = null;
+      }
       removeClickHandler();
       clearSelection();
       ripples?.dispose?.();

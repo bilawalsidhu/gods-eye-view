@@ -50,6 +50,14 @@ import { TIMELINE_UNSEEN_MS } from '../time/timelineFixes.js';
 import { fleetColor } from './fleetModelDraw.js';
 import { placeAircraftAt } from '../layers/flights/placed.js';
 import { fnv1a } from './fnv1a.js';
+import {
+  beginSpotlightReconcile,
+  endSpotlightReconcile,
+  getSpotlightRevision,
+  isSpotlightHidden,
+  layerMatchesSpotlightTarget,
+  spotlightVisit,
+} from './spotlight.js';
 
 /** Raster size of the cockpit contact pip (cockpitContactDot.js draws 16 px). */
 const COCKPIT_DOT_PX = 16;
@@ -172,13 +180,18 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
   const pending = new Map();
   const removed = new Set();
   // Ids not drawn whatever their item says: following the clock, the time
-  // drawn is before the contact was there (`setUnseen`), or altitude thinning
-  // hid it to preserve visual clarity and frame budget (`setThinned`).
+  // drawn is before the contact was there (`setUnseen`), altitude thinning
+  // hid it to preserve visual clarity and frame budget (`setThinned`), or an
+  // active spotlight in isolate/exclude mode suppressed it (`setSpotlightHidden`).
   const unseen = new Set();
   const thinned = new Set();
-  /** The item as the draw set takes it: hidden while unseen or thinned. */
+  const spotlightHidden = new Set();
+  /** The item as the draw set takes it: hidden while unseen, thinned, or spotlight-hidden. */
   const drawnItem = (item) =>
-    (unseen.has(item.id) || thinned.has(item.id)) && item.show !== false
+    (unseen.has(item.id) ||
+      thinned.has(item.id) ||
+      spotlightHidden.has(item.id)) &&
+    item.show !== false
       ? { ...item, show: false }
       : item;
   // The ids the draw set holds.
@@ -241,7 +254,10 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     position: (id, t, result) => book.position(id, t, result),
     course: (id, t) => book.course(id, t),
     shown: (id) =>
-      book.item(id)?.show !== false && !unseen.has(id) && !thinned.has(id),
+      book.item(id)?.show !== false &&
+      !unseen.has(id) &&
+      !thinned.has(id) &&
+      !spotlightHidden.has(id),
     focus: (id) => book.focus(id),
     alpha: (id) => book.item(id)?.alpha ?? 1,
     scale: (id) => book.item(id)?.scale ?? 1,
@@ -305,12 +321,32 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     },
     /** Whether an id is currently hidden by altitude thinning. */
     thinned: (id) => thinned.has(id),
+    /**
+     * Hide (true) or restore (false) an id under an active spotlight in
+     * `isolate` or `exclude` mode without disturbing `show`, `unseen`, or
+     * `thinned`. Returns true when membership flipped.
+     */
+    setSpotlightHidden(id, value) {
+      const item = book.item(id);
+      const next = Boolean(value);
+      if (!item || spotlightHidden.has(id) === next) return false;
+      if (next) spotlightHidden.add(id);
+      else spotlightHidden.delete(id);
+      pending.set(id, drawnItem(item));
+      schedule();
+      return true;
+    },
+    /** Whether an id is currently hidden by an active spotlight (`isolate`/`exclude`). */
+    spotlightHidden: (id) => spotlightHidden.has(id),
+    /** Whether any id is currently hidden by an active spotlight. */
+    hasSpotlightHidden: () => spotlightHidden.size > 0,
     setFocus: (id, factor) => icons.update(id, { focus: factor }),
     remove(id) {
       if (!book.has(id)) return;
       book.remove(id);
       unseen.delete(id);
       thinned.delete(id);
+      spotlightHidden.delete(id);
       pending.delete(id);
       if (sent.has(id)) {
         removed.add(id);
@@ -321,6 +357,7 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
       book.dispose();
       unseen.clear();
       thinned.clear();
+      spotlightHidden.clear();
       pending.clear();
       removed.clear();
       sent.clear();
@@ -332,6 +369,7 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
       book.dispose();
       unseen.clear();
       thinned.clear();
+      spotlightHidden.clear();
       pending.clear();
       removed.clear();
       sent.clear();
@@ -1167,6 +1205,48 @@ export function createAircraftIcons({
   }
 
   /**
+   * Reconcile spotlight visibility (`isolate` / `exclude`) and live match
+   * counts for this aircraft layer. Throttled to 500 ms unless the spotlight
+   * revision changed, keeping tracked/cockpit contacts exempt from hiding.
+   */
+  let _lastSpotlightRev = -1;
+  let _lastSpotlightReconcileMs = -Infinity;
+  function _syncSpotlightHidden(nowMs = Date.now()) {
+    const icons = state._icons;
+    if (!icons || typeof icons.setSpotlightHidden !== 'function') return;
+    const rev = getSpotlightRevision();
+    const targeted = layerMatchesSpotlightTarget(layerId);
+    if (!targeted) {
+      if (icons.hasSpotlightHidden?.()) {
+        for (const id of icons.ids()) icons.setSpotlightHidden(id, false);
+      }
+      _lastSpotlightRev = rev;
+      _lastSpotlightReconcileMs = nowMs;
+      return;
+    }
+    if (rev === _lastSpotlightRev && nowMs - _lastSpotlightReconcileMs < 500) {
+      return;
+    }
+    _lastSpotlightRev = rev;
+    _lastSpotlightReconcileMs = nowMs;
+
+    const trackedId = state._trackedIcao;
+    const pendingId = state._pendingTrackingRestoreIcao;
+    const cockpitId = state._cockpitSubjectId;
+    const records = state.records?.data;
+
+    beginSpotlightReconcile(layerId);
+    for (const id of icons.ids()) {
+      const record = records?.get(id) ?? null;
+      spotlightVisit(layerId, id, record);
+      const exempt = id === trackedId || id === pendingId || id === cockpitId;
+      const hidden = !exempt && isSpotlightHidden(layerId, id, record);
+      icons.setSpotlightHidden(id, hidden);
+    }
+    endSpotlightReconcile(layerId);
+  }
+
+  /**
    * Advance focus de-emphasis for every drawn row (and every row a fleet model
    * draws for, whose alpha reads it), only while a focus target exists or some
    * row is still relaxing back to full emphasis. Each row whose emphasis moved
@@ -1560,6 +1640,7 @@ export function createAircraftIcons({
     _planIcon,
     _settleIcon,
     _replanExpired,
+    _syncSpotlightHidden,
     _focusIcons,
     _applyIconPresentation,
     _fleetLook,

@@ -8918,12 +8918,69 @@ const SPOTLIGHT_FILTER_OPS = new Set([
 const spotlightText = (value, max) =>
   typeof value === 'string' ? value.trim().slice(0, max) : '';
 
+function sanitizeSpotlightRegion(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  if (typeof raw.label === 'string' && raw.label.trim()) {
+    out.label = raw.label.trim().slice(0, 80);
+  }
+  if (
+    Array.isArray(raw.bbox) &&
+    raw.bbox.length === 4 &&
+    raw.bbox.every((n) => Number.isFinite(Number(n)))
+  ) {
+    out.bbox = raw.bbox.map(Number);
+  }
+  if (Array.isArray(raw.polygons) && raw.polygons.length > 0) {
+    out.polygons = raw.polygons;
+  }
+  if (
+    raw.center &&
+    typeof raw.center === 'object' &&
+    Number.isFinite(Number(raw.center.lat)) &&
+    Number.isFinite(Number(raw.center.lon))
+  ) {
+    out.center = {
+      lat: Number(raw.center.lat),
+      lon: Number(raw.center.lon),
+    };
+    const radiusKm = Number.isFinite(Number(raw.radiusKm))
+      ? Number(raw.radiusKm)
+      : Number.isFinite(Number(raw.radiusM))
+        ? Number(raw.radiusM) / 1000
+        : null;
+    if (radiusKm !== null && radiusKm > 0) out.radiusKm = radiusKm;
+  }
+  return out.bbox || out.polygons || (out.center && out.radiusKm) ? out : null;
+}
+
 function runSpotlightEntities(dataManager, args = {}) {
+  const rawMode = spotlightText(args.mode, 16).toLowerCase();
+  const requestedMode =
+    rawMode === 'isolate' || rawMode === 'exclude' ? rawMode : 'spotlight';
   const query = spotlightText(args.query, 160);
   const explicitLayer = args.layer ? normalizeLayerId(args.layer) : null;
+  const explicitLayers = Array.isArray(args.layers)
+    ? [
+        ...new Set(
+          args.layers.map((id) => normalizeLayerId(id)).filter(Boolean),
+        ),
+      ]
+    : [];
   let operator = spotlightText(args.operator, 80);
   const explicitPrefix = spotlightText(args.callsignPrefix, 16).toUpperCase();
   let aircraftClass = spotlightText(args.aircraftClass, 40);
+  const vesselCategory = spotlightText(args.vesselCategory, 32);
+  const flag = spotlightText(args.flag, 48);
+  const minMagnitude =
+    args.minMagnitude !== undefined &&
+    args.minMagnitude !== null &&
+    Number.isFinite(Number(args.minMagnitude))
+      ? Number(args.minMagnitude)
+      : null;
+  const minMagnitudeExclusive = args.minMagnitudeExclusive === true;
+  const militaryOnly = args.militaryOnly === true;
+  const region = sanitizeSpotlightRegion(args.region);
   const filters = (Array.isArray(args.filters) ? args.filters : [])
     .filter(
       (f) =>
@@ -8951,17 +9008,48 @@ function runSpotlightEntities(dataManager, args = {}) {
     ]),
   ];
 
-  const layerKey =
+  const inferredLayer =
     explicitLayer ||
     inferSpotlightLayerFromQuery(query) ||
-    (operator || explicitPrefix || aircraftClass ? 'flights' : null);
+    (vesselCategory
+      ? 'ais-live-vessels'
+      : minMagnitude !== null
+        ? 'earthquakes'
+        : operator || explicitPrefix || aircraftClass
+          ? 'flights'
+          : flag
+            ? 'ais-live-vessels'
+            : null);
+
+  const resolvedLayers =
+    explicitLayers.length > 0
+      ? explicitLayers
+      : inferredLayer
+        ? [inferredLayer]
+        : [];
+  const layerKey = resolvedLayers.length === 1 ? resolvedLayers[0] : null;
+  const mode =
+    (requestedMode === 'isolate' || requestedMode === 'exclude') &&
+    resolvedLayers.length > 0
+      ? requestedMode
+      : 'spotlight';
 
   const spec = {
+    mode,
+    ...(resolvedLayers.length ? { layers: resolvedLayers } : {}),
     ...(layerKey ? { layerKey } : {}),
     ...(operator ? { operator } : {}),
     ...(explicitPrefix ? { callsignPrefix: explicitPrefix } : {}),
     ...(callsignPrefixes.length ? { callsignPrefixes } : {}),
     ...(aircraftClass ? { aircraftClass } : {}),
+    ...(vesselCategory ? { vesselCategory } : {}),
+    ...(flag ? { flag } : {}),
+    ...(minMagnitude !== null ? { minMagnitude } : {}),
+    ...(minMagnitude !== null && minMagnitudeExclusive
+      ? { minMagnitudeExclusive: true }
+      : {}),
+    ...(militaryOnly ? { militaryOnly: true } : {}),
+    ...(region ? { region } : {}),
     ...(filters.length ? { filters } : {}),
     ...(query ? { query } : {}),
   };
@@ -8972,17 +9060,18 @@ function runSpotlightEntities(dataManager, args = {}) {
       ok: false,
       action: 'spotlight_entities',
       error:
-        'Specify what to spotlight (query, operator, callsignPrefix, aircraftClass, or filters).',
+        'Specify what to spotlight (query, operator, callsignPrefix, aircraftClass, vesselCategory, flag, minMagnitude, region, or filters).',
     };
   }
 
-  const targetLayers = layerKey
-    ? [layerKey]
-    : [...(dataManager?.layers?.keys?.() || [])].filter(
-        (id) =>
-          typeof dataManager.isEnabled !== 'function' ||
-          dataManager.isEnabled(id),
-      );
+  const targetLayers =
+    resolvedLayers.length > 0
+      ? resolvedLayers
+      : [...(dataManager?.layers?.keys?.() || [])].filter(
+          (id) =>
+            typeof dataManager.isEnabled !== 'function' ||
+            dataManager.isEnabled(id),
+        );
 
   const matchedItems = collectLayerRecordsForSpotlight(
     dataManager,
@@ -8996,27 +9085,44 @@ function runSpotlightEntities(dataManager, args = {}) {
       ? 'callsign'
       : aircraftClass
         ? 'aircraftClass'
-        : filters[0]?.field
-          ? String(filters[0].field)
-          : query
-            ? 'query'
-            : null;
+        : vesselCategory
+          ? 'vesselCategory'
+          : flag
+            ? 'flag'
+            : minMagnitude !== null
+              ? 'magnitude'
+              : filters[0]?.field
+                ? String(filters[0].field)
+                : query
+                  ? 'query'
+                  : null;
   const matchValue = operator
     ? operator
     : explicitPrefix
       ? explicitPrefix
       : aircraftClass
         ? aircraftClass
-        : filters[0]?.value != null
-          ? String(filters[0].value)
-          : query || null;
+        : vesselCategory
+          ? vesselCategory
+          : flag
+            ? flag
+            : minMagnitude !== null
+              ? `M${minMagnitude}+`
+              : filters[0]?.value != null
+                ? String(filters[0].value)
+                : query || null;
 
   const explicitLabel = spotlightText(args.label, 80);
   const operatorDisplay = operator
     ? resolveAirlineName(operator) || capitalizeLeading(operator)
     : '';
   const target =
-    operatorDisplay || explicitPrefix || capitalizeLeading(aircraftClass);
+    operatorDisplay ||
+    explicitPrefix ||
+    capitalizeLeading(aircraftClass) ||
+    capitalizeLeading(vesselCategory) ||
+    capitalizeLeading(flag) ||
+    (minMagnitude !== null ? `M${minMagnitude}+` : '');
   const label = explicitLabel
     ? { label: explicitLabel }
     : target
@@ -9039,25 +9145,40 @@ function runSpotlightEntities(dataManager, args = {}) {
 
   const state = refreshSpotlightFromAnalystItems(matchedItems, {
     ...label,
+    mode,
     layerKey,
+    ...(resolvedLayers.length ? { layers: resolvedLayers } : {}),
     matchField,
     matchValue,
     predicate,
-    spec,
+    spec: { ...spec, label: label.label },
   });
+
+  const verb =
+    mode === 'isolate'
+      ? 'Isolating'
+      : mode === 'exclude'
+        ? 'Hiding'
+        : 'Spotlighting';
 
   return {
     ok: true,
     action: 'spotlight_entities',
+    mode: state.mode,
     matchedCount: state.matchCount,
     label: state.label,
     layerKey: state.layerKey,
+    layers: state.layers,
     callsignPrefixes,
     spotlight: state,
     say:
       state.matchCount > 0
-        ? `Spotlighting ${state.matchCount} ${state.label}.`
-        : `Spotlight set for ${state.label}.`,
+        ? `${verb} ${state.matchCount} ${state.label}.`
+        : mode === 'isolate'
+          ? `Isolating ${state.label}.`
+          : mode === 'exclude'
+            ? `Hiding ${state.label}.`
+            : `Spotlight set for ${state.label}.`,
   };
 }
 

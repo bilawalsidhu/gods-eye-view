@@ -1107,11 +1107,19 @@ const schemas = [
       type: 'object',
       additionalProperties: false,
       properties: {
+        mode: {
+          type: 'string',
+          enum: ['spotlight', 'isolate', 'exclude'],
+        },
         query: {
           type: 'string',
         },
         layer: {
           type: 'string',
+        },
+        layers: {
+          type: 'array',
+          items: { type: 'string' },
         },
         operator: {
           type: 'string',
@@ -1121,6 +1129,18 @@ const schemas = [
         },
         aircraftClass: {
           type: 'string',
+        },
+        vesselCategory: {
+          type: 'string',
+        },
+        flag: {
+          type: 'string',
+        },
+        minMagnitude: {
+          type: 'number',
+        },
+        region: {
+          type: 'object',
         },
         filters: {
           type: 'array',

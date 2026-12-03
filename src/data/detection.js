@@ -51,6 +51,7 @@ import {
 import {
   hasLayerSpotlight,
   isSpotlightActive,
+  isSpotlightHidden,
   isSpotlightMatch,
   subscribeSpotlight,
 } from './spotlight.js';
@@ -4978,6 +4979,16 @@ function _drawOverlay(frame) {
         } else {
           bracketOpacityCounts.hidden++;
         }
+        continue;
+      }
+
+      // Spotlight isolate/exclude: never paint glyphs or labels for hidden contacts.
+      if (
+        spotlightActive &&
+        !isTracked &&
+        isSpotlightHidden(layerId, sourceId, obj)
+      ) {
+        if (state) _retireBoxState(state);
         continue;
       }
 

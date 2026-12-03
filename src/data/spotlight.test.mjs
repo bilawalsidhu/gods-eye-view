@@ -3,20 +3,32 @@ import assert from 'node:assert/strict';
 import {
   AIRLINE_DESIGNATORS,
   SpotlightBitset,
+  applySpotlight,
+  beginSpotlightReconcile,
   buildSpotlightPredicate,
   clearSpotlight,
   computeFlightInterestScore,
+  countryCodeForMmsi,
+  endSpotlightReconcile,
+  getSpotlightLiveCount,
+  getSpotlightMode,
   getSpotlightRevision,
   getSpotlightState,
   hasLayerSpotlight,
   isSpotlightActive,
+  isSpotlightHidden,
   isSpotlightMatch,
   refreshSpotlightFromAnalystItems,
   resolveAirlineName,
   resolveAirlinePrefixes,
+  resolveSpotlightCountryCode,
   setSpotlight,
+  spotlightVisit,
   subscribeSpotlight,
+  subscribeSpotlightCount,
 } from './spotlight.js';
+import { createContactIcons } from './aircraftIconLayer.js';
+import { spotlightSpriteAlpha } from './focusDeemphasis.js';
 
 afterEach(() => {
   clearSpotlight();
@@ -434,4 +446,238 @@ test('aircraft class Spotlight uses the Flights categories and type classificati
     helicopters('flights', { typeCode: 'EC35', klass: 'station' }),
     false,
   );
+});
+
+test('spotlight modes follow the 3-state contract (spotlight, isolate, exclude) without dimming on exclude', () => {
+  const dal = { callsign: 'DAL101', operator: 'Delta Air Lines' };
+  const ual = { callsign: 'UAL202', operator: 'United Airlines' };
+
+  // 1) spotlight: dims non-matches, hides nothing
+  applySpotlight({
+    mode: 'spotlight',
+    layers: ['flights'],
+    operator: 'Delta',
+    label: 'Delta flights',
+  });
+  assert.equal(getSpotlightMode(), 'spotlight');
+  assert.equal(hasLayerSpotlight('flights'), true);
+  assert.equal(hasLayerSpotlight('ais-live-vessels'), false);
+  assert.equal(isSpotlightMatch('flights', 'a1', dal), true);
+  assert.equal(isSpotlightMatch('flights', 'b2', ual), false);
+  assert.equal(isSpotlightHidden('flights', 'a1', dal), false);
+  assert.equal(isSpotlightHidden('flights', 'b2', ual), false);
+  const settledMs = Date.now() + 1000;
+  assert.equal(spotlightSpriteAlpha('flights', 'b2', ual, settledMs), 0.25);
+
+  // 2) isolate: pins matches, hides non-matches in target layer only
+  applySpotlight({
+    mode: 'isolate',
+    layers: ['flights'],
+    operator: 'Delta',
+    label: 'Delta flights',
+  });
+  assert.equal(getSpotlightMode(), 'isolate');
+  assert.equal(hasLayerSpotlight('flights'), true);
+  assert.equal(isSpotlightMatch('flights', 'a1', dal), true);
+  assert.equal(isSpotlightMatch('flights', 'b2', ual), false);
+  assert.equal(isSpotlightHidden('flights', 'a1', dal), false);
+  assert.equal(isSpotlightHidden('flights', 'b2', ual), true);
+  assert.equal(isSpotlightHidden('ais-live-vessels', 'v1', { type: 'Cargo' }), false);
+
+  // 3) exclude: hides matches, NEVER dims non-matches, NEVER pins matches
+  applySpotlight({
+    mode: 'exclude',
+    layers: ['flights'],
+    operator: 'Delta',
+    label: 'Delta flights',
+  });
+  assert.equal(getSpotlightMode(), 'exclude');
+  assert.equal(hasLayerSpotlight('flights'), false);
+  assert.equal(isSpotlightMatch('flights', 'a1', dal), false);
+  assert.equal(isSpotlightMatch('flights', 'b2', ual), false);
+  assert.equal(isSpotlightHidden('flights', 'a1', dal), true);
+  assert.equal(isSpotlightHidden('flights', 'b2', ual), false);
+  assert.equal(spotlightSpriteAlpha('flights', 'b2', ual, settledMs + 1000), 1);
+
+  // 4) Safety guard: isolate/exclude without explicit layers downgrades to spotlight
+  applySpotlight({
+    mode: 'isolate',
+    operator: 'Delta',
+    label: 'Delta flights',
+  });
+  assert.equal(getSpotlightMode(), 'spotlight');
+  assert.equal(isSpotlightHidden('flights', 'b2', ual), false);
+
+  // 5) applySpotlight(null) clears cleanly
+  applySpotlight(null);
+  assert.equal(isSpotlightActive(), false);
+});
+
+test('vesselCategory, maritime flag (MMSI MID + explicit flag), and vessel layer aliasing work seamlessly', () => {
+  assert.equal(resolveSpotlightCountryCode('Russian'), 'RU');
+  assert.equal(resolveSpotlightCountryCode('Iranian'), 'IR');
+  assert.equal(countryCodeForMmsi('273456789'), 'RU');
+  assert.equal(countryCodeForMmsi(273456789), 'RU');
+  assert.equal(countryCodeForMmsi('211123456'), 'DE');
+  assert.equal(countryCodeForMmsi('12345'), null);
+
+  applySpotlight({
+    mode: 'isolate',
+    layers: ['vessels'], // alias for 'ais-live-vessels'
+    vesselCategory: 'tankers',
+    label: 'Tankers',
+  });
+  assert.equal(hasLayerSpotlight('ais-live-vessels'), true);
+  assert.equal(hasLayerSpotlight('vessels'), true);
+  const tanker = { id: 'v1', type: '80', lat: 26.5, lon: 56.3 };
+  const cargo = { id: 'v2', type: '70', lat: 26.5, lon: 56.3 };
+  assert.equal(isSpotlightMatch('ais-live-vessels', 'v1', tanker), true);
+  assert.equal(isSpotlightHidden('ais-live-vessels', 'v1', tanker), false);
+  assert.equal(isSpotlightHidden('ais-live-vessels', 'v2', cargo), true);
+
+  applySpotlight({
+    mode: 'exclude',
+    layers: ['ais-live-vessels'],
+    flag: 'Russian',
+    label: 'Russian ships',
+  });
+  const ruShip = { id: 'v-ru', mmsi: '273998877', type: 'Cargo' };
+  const deShip = { id: 'v-de', mmsi: '211001122', type: 'Cargo' };
+  assert.equal(isSpotlightHidden('ais-live-vessels', 'v-ru', ruShip), true);
+  assert.equal(isSpotlightHidden('ais-live-vessels', 'v-de', deShip), false);
+});
+
+test('spatial region scoping supports antimeridian bbox, polygon with holes, and center+radiusKm', () => {
+  // 1) Antimeridian bbox [170, -20, -170, 20]
+  const antiPred = buildSpotlightPredicate({
+    layers: ['ais-live-vessels'],
+    region: { bbox: [170, -20, -170, 20] },
+  });
+  assert.equal(antiPred('ais-live-vessels', { lat: 0, lon: 175 }), true);
+  assert.equal(antiPred('ais-live-vessels', { lat: 0, lon: -175 }), true);
+  assert.equal(antiPred('ais-live-vessels', { lat: 0, lon: 0 }), false);
+  assert.equal(antiPred('ais-live-vessels', { lat: 35, lon: 175 }), false);
+
+  // 2) Polygon with hole (outer square [0..10, 0..10], inner hole [3..7, 3..7])
+  const polyPred = buildSpotlightPredicate({
+    layers: ['ais-live-vessels'],
+    vesselCategory: 'tankers',
+    region: {
+      polygons: [
+        [
+          [
+            [0, 0],
+            [10, 0],
+            [10, 10],
+            [0, 10],
+            [0, 0],
+          ],
+          [
+            [3, 3],
+            [7, 3],
+            [7, 7],
+            [3, 7],
+            [3, 3],
+          ],
+        ],
+      ],
+    },
+  });
+  assert.equal(polyPred('ais-live-vessels', { type: 'Tanker', lat: 1, lon: 1 }), true);
+  assert.equal(polyPred('ais-live-vessels', { type: 'Tanker', lat: 5, lon: 5 }), false); // inside hole
+  assert.equal(polyPred('ais-live-vessels', { type: 'Cargo', lat: 1, lon: 1 }), false); // wrong category
+
+  // 3) Center + radiusKm (near London 51.5074, -0.1278, 50 km)
+  const londonPred = buildSpotlightPredicate({
+    layers: ['flights'],
+    operator: 'Delta',
+    region: { center: { lat: 51.5074, lon: -0.1278 }, radiusKm: 50 },
+  });
+  assert.equal(
+    londonPred('flights', { callsign: 'DAL10', lat: 51.47, lon: -0.4543 }), // LHR ~23 km
+    true,
+  );
+  assert.equal(
+    londonPred('flights', { callsign: 'DAL10', lat: 48.8566, lon: 2.3522 }), // Paris ~344 km
+    false,
+  );
+});
+
+test('earthquake minMagnitude predicate supports inclusive and exclusive thresholds', () => {
+  const gte5 = buildSpotlightPredicate({
+    layers: ['earthquakes'],
+    minMagnitude: 5,
+  });
+  assert.equal(gte5('earthquakes', { mag: 5.0 }), true);
+  assert.equal(gte5('earthquakes', { mag: 6.2 }), true);
+  assert.equal(gte5('earthquakes', { mag: 4.9 }), false);
+
+  const gt5 = buildSpotlightPredicate({
+    layers: ['earthquakes'],
+    minMagnitude: 5,
+    minMagnitudeExclusive: true,
+  });
+  assert.equal(gt5('earthquakes', { mag: 5.0 }), false);
+  assert.equal(gt5('earthquakes', { mag: 5.1 }), true);
+});
+
+test('live reconcile updates subscribeSpotlightCount without bumping revision or firing subscribeSpotlight', () => {
+  applySpotlight({
+    mode: 'spotlight',
+    layers: ['flights'],
+    operator: 'Delta',
+    label: 'Delta flights',
+  });
+  const revAfterApply = getSpotlightRevision();
+  let stateEvents = 0;
+  let countEvents = 0;
+  let lastCount = -1;
+  const unsubState = subscribeSpotlight(() => {
+    stateEvents += 1;
+  });
+  const unsubCount = subscribeSpotlightCount((s) => {
+    countEvents += 1;
+    lastCount = s.matchCount;
+  });
+
+  beginSpotlightReconcile('flights');
+  spotlightVisit('flights', 'a1', { callsign: 'DAL101' });
+  spotlightVisit('flights', 'a2', { callsign: 'DAL202' });
+  spotlightVisit('flights', 'b1', { callsign: 'UAL303' });
+  endSpotlightReconcile('flights');
+
+  assert.equal(getSpotlightRevision(), revAfterApply);
+  assert.equal(stateEvents, 0);
+  assert.equal(countEvents, 1);
+  assert.equal(lastCount, 2);
+  assert.equal(getSpotlightLiveCount(), 2);
+  assert.equal(getSpotlightState().matchCount, 2);
+
+  // Reconciling the same count again is a no-op
+  beginSpotlightReconcile('flights');
+  spotlightVisit('flights', 'a1', { callsign: 'DAL101' });
+  spotlightVisit('flights', 'a2', { callsign: 'DAL202' });
+  endSpotlightReconcile('flights');
+  assert.equal(countEvents, 1);
+
+  unsubState();
+  unsubCount();
+});
+
+test('createContactIcons spotlightHidden is independent of setThinned', () => {
+  const icons = createContactIcons(null);
+  icons.put({ id: 'a1', pos: { x: 1, y: 2, z: 3 }, show: true });
+  assert.equal(icons.shown('a1'), true);
+
+  icons.setSpotlightHidden('a1', true);
+  assert.equal(icons.shown('a1'), false);
+  assert.equal(icons.spotlightHidden('a1'), true);
+
+  // Altitude unthinning must NOT reveal a spotlight-hidden aircraft
+  icons.setThinned('a1', true);
+  icons.setThinned('a1', false);
+  assert.equal(icons.shown('a1'), false);
+
+  icons.setSpotlightHidden('a1', false);
+  assert.equal(icons.shown('a1'), true);
 });

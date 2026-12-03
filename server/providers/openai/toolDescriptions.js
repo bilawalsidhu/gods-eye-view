@@ -728,17 +728,24 @@ export const ACTION_DESCRIPTIONS = {
     },
   },
   spotlight_entities: {
-    description:
-      'Highlight matching live contacts and dim the rest ("highlight all Delta flights").',
+    description: 'Highlight, isolate ("only"), or hide matching live contacts.',
     $position: 1,
     parameters: {
       properties: {
+        mode: {
+          description: 'spotlight, isolate, or exclude.',
+          $position: 1,
+        },
         query: {
           description: 'Request text.',
           $position: 1,
         },
         layer: {
           description: 'Layer id.',
+          $position: 1,
+        },
+        layers: {
+          description: 'Target layer ids.',
           $position: 1,
         },
         operator: {
@@ -751,6 +758,22 @@ export const ACTION_DESCRIPTIONS = {
         },
         aircraftClass: {
           description: 'Aircraft class.',
+          $position: 1,
+        },
+        vesselCategory: {
+          description: 'Vessel type.',
+          $position: 1,
+        },
+        flag: {
+          description: 'Flag/country.',
+          $position: 1,
+        },
+        minMagnitude: {
+          description: 'Min magnitude.',
+          $position: 1,
+        },
+        region: {
+          description: 'Area {bbox, polygons, center, radiusKm, label}.',
           $position: 1,
         },
         filters: {

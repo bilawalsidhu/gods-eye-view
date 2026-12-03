@@ -90,7 +90,15 @@ import {
   computeVesselThinningRank,
   contactThinningHash,
 } from '../../data/contactThinning.js';
-import { hasLayerSpotlight, isSpotlightMatch } from '../../data/spotlight.js';
+import {
+  beginSpotlightReconcile,
+  endSpotlightReconcile,
+  hasLayerSpotlight,
+  isSpotlightHidden,
+  isSpotlightMatch,
+  layerMatchesSpotlightTarget,
+  spotlightVisit,
+} from '../../data/spotlight.js';
 
 /** Reusable solve summary for zero-alloc screen-space vessel thinning. */
 const _vesselThinOut = { kept: 0, thinned: 0 };
@@ -1173,6 +1181,21 @@ export function createRendering({
     });
   }
 
+  function vesselSpotlightHidden(record) {
+    if (!record) return false;
+    if (
+      record === state.selectedRecord ||
+      record.id === state.cockpitSubjectId
+    ) {
+      return false;
+    }
+    return (
+      isSpotlightHidden('ais-live-vessels', record.id, record) ||
+      (record.mmsi != null &&
+        isSpotlightHidden('ais-live-vessels', record.mmsi, record))
+    );
+  }
+
   /**
    * The model item for `record`, its spec rebuilt only when its type or size
    * changes. Null for a virtual aid to navigation, which keeps its disc: no
@@ -1180,7 +1203,12 @@ export function createRendering({
    * ship model is one (vesselModelSpec); and for a hidden category.
    */
   function modelItem(record, set) {
-    if (record.virtual === true || !categoryShown(record)) return null;
+    if (
+      record.virtual === true ||
+      !categoryShown(record) ||
+      vesselSpotlightHidden(record)
+    )
+      return null;
     const mark = recordClass(record).kind;
     if (mark === 'station' || mark === 'aircraft') return null;
     let item = modelItems.get(record.id);
@@ -1990,7 +2018,8 @@ export function createRendering({
           if (
             !categoryShown(record) ||
             !seenYet(record) ||
-            isAidCulled(record, lastAidsHidden)
+            isAidCulled(record, lastAidsHidden) ||
+            vesselSpotlightHidden(record)
           ) {
             continue;
           }
@@ -2130,11 +2159,18 @@ export function createRendering({
       }
       const keepMask = thinner.keepMask;
 
+      const spotlightTargeted = layerMatchesSpotlightTarget('ais-live-vessels');
+      if (spotlightTargeted) beginSpotlightReconcile('ais-live-vessels');
+      let anySpotlightVisibilityFlip = false;
+
       for (let i = 0; i < total; i += 1) {
         const record = all[i];
         const { category } = recordClass(record);
         categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
         const visual = getVisual(record);
+        if (spotlightTargeted) {
+          spotlightVisit('ais-live-vessels', record.id ?? record.mmsi, record);
+        }
         // The ground under it changed since it was placed (its cell arrived,
         // or a reading of the drawn tiles replaced the bare earth): it moves
         // onto it now, not at the next poll.
@@ -2148,17 +2184,28 @@ export function createRendering({
         }
         const wasVisible = visual.visible;
         const aidHidden = isAidCulled(record, lastAidsHidden);
+        const spotlightHidden = vesselSpotlightHidden(record);
+        const spotlightHiddenFlipped =
+          Boolean(visual.spotlightHidden) !== spotlightHidden;
+        visual.spotlightHidden = spotlightHidden;
+        if (spotlightHiddenFlipped) anySpotlightVisibilityFlip = true;
         const thinned = thinActive && keepMask[i] === 0;
         const thinFlipped = Boolean(visual.thinned) !== thinned;
         visual.thinned = thinned;
         let movedOnReveal = false;
-        if (!thinned && thinActive && thinMovedMask[i] === 1) {
+        if (
+          !thinned &&
+          !spotlightHidden &&
+          thinActive &&
+          thinMovedMask[i] === 1
+        ) {
           moveRecordVisual(record, visual, thinMovedLat[i], thinMovedLon[i]);
           movedOnReveal = !segmentsOn();
         }
         visual.visible =
           !aidHidden &&
           !thinned &&
+          !spotlightHidden &&
           isVisible(visual.cullPosition, occluder, record);
         // One that comes into view was not placed while hidden.
         if (visual.visible && wasVisible === false) cameIntoView = true;
@@ -2173,19 +2220,23 @@ export function createRendering({
           visual.visible =
             !aidHidden &&
             !thinned &&
+            !spotlightHidden &&
             isVisible(visual.cullPosition, occluder, record);
         // A vessel the time drawn reaches (or leaves), a buoy crossing the
-        // 45 km altitude ceiling, or a contact crossing an altitude-thinning
-        // tier shows (or hides) its icon.
+        // 45 km altitude ceiling, a contact crossing an altitude-thinning
+        // tier, or a spotlight isolate/exclude flip shows (or hides) its icon.
         if (
           !movedOnReveal &&
           (visual.seen !== seenYet(record) ||
             visual.aidHidden !== aidHidden ||
-            thinFlipped)
+            thinFlipped ||
+            spotlightHiddenFlipped)
         )
           syncRecordIcon(record);
         if (visual.visible) labelCandidates.push(record);
       }
+      if (spotlightTargeted) endSpotlightReconcile('ais-live-vessels');
+      if (anySpotlightVisibilityFlip) modelCandidatesAtMs = -Infinity;
       if (cameIntoView) placeNow();
       setCategoryCounts(categoryCounts);
       updateClusteredLabels(labelCandidates);
