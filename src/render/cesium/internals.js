@@ -333,3 +333,31 @@ export function answerGroundHeightStale(scene, { get, cleared }) {
 export function groundHeightUnderCamera(scene) {
   return scene._globeHeight;
 }
+
+/** Cesium's `Cesium3DTileContentState`, which it does not export. */
+const TILE_UNLOADED = 0;
+const TILE_FAILED = 5;
+
+/**
+ * Put a tileset's failed tiles back to unloaded, so Cesium asks for the ones
+ * in view again: it requests only unloaded tiles, and leaves a failed one
+ * failed for good. `google3d.js` calls it some time after tiles fail. Walks
+ * every tile the tileset knows of, as a failure's event names no tile. A tile
+ * that failed while its content was processed stays failed: it still holds
+ * that content, which Cesium may have counted and cached already.
+ * @param {object} tileset Cesium3DTileset.
+ * @returns {number} How many were put back.
+ */
+export function unloadFailedTiles(tileset) {
+  let count = 0;
+  const stack = [tileset.root];
+  while (stack.length > 0) {
+    const tile = stack.pop();
+    if (tile._contentState === TILE_FAILED && !tile.content) {
+      tile._contentState = TILE_UNLOADED;
+      count += 1;
+    }
+    for (const child of tile.children) stack.push(child);
+  }
+  return count;
+}
