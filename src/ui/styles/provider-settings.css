@@ -256,6 +256,22 @@
   outline: none;
 }
 
+/* Touch: a row's Get key link and its fields answer a finger over the kit's
+   tap area (tap-area.css). The link's padding adds no height to its row,
+   and the link sits above the line of text under it. */
+@media (pointer: coarse) {
+  .key-setup-get {
+    position: relative;
+    z-index: 1;
+    margin-block: -10px;
+    padding-block: 10px;
+  }
+
+  .key-setup-fields input {
+    min-height: var(--tap-area);
+  }
+}
+
 .key-setup-unlocks {
   margin: 0;
   color: rgba(198, 220, 226, 0.6);

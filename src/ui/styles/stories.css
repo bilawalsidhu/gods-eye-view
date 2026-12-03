@@ -938,6 +938,13 @@
   #gev-stories .feed-grip:focus-visible {
     outline-offset: -2px;
   }
+  /* Touch: the grip answers over the kit's tap area (tap-area.css); its bar
+     stays where it is. */
+  @media (pointer: coarse) {
+    #gev-stories .feed-grip {
+      height: var(--tap-area);
+    }
+  }
   #gev-stories .ex-feed,
   #gev-stories .ex-body[data-side='right'] .ex-feed {
     border: 0;
@@ -2681,6 +2688,14 @@
 }
 #gev-stories .fh-chips::-webkit-scrollbar {
   display: none;
+}
+/* Touch: the scroller clips, so it gives each chip's tap area (tap-area.css)
+   room above and below without moving the row. */
+@media (pointer: coarse) {
+  #gev-stories .fh-chips {
+    margin-block: -4px;
+    padding-block: 4px;
+  }
 }
 /* The topics are pressable chips (chip.css), one line that scrolls. */
 #gev-stories .fh-chips > * {

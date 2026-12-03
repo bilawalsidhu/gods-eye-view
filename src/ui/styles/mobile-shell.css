@@ -186,6 +186,16 @@ body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack > #pp-toggles {
   transform: none;
 }
 
+/* The Layers list scrolls inside its own panel, so Utilities and Authoring
+   stay below it in the sheet instead of being drawn over its rows: shrunk
+   to fit the sheet, the panel used to let its rows spill out under them. */
+body.mobile-shell[data-mobile-sheet='layers'] #left-panel-stack > #data-panel {
+  flex: 1 1 auto;
+  min-height: min(240px, 100%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 /* ── Dock: [mic] [Omnibar] [chat] above the World Timeline ─────────────
    The desktop dock (omnibar-dock.css), spanning the width above the tab
    bar, with touch-sized targets. A keyboard on screen lifts it above the
@@ -334,7 +344,7 @@ body.mobile-shell #gev-credits .gev-credits-expand {
 body.mobile-shell #gev-credits .gev-credits-expand::after {
   content: '';
   position: absolute;
-  inset: -10px -10px -6px -4px;
+  inset: -10px -10px -6.5px -4px;
 }
 
 /* When the software keyboard raises the Omnibar, there is no footer band below

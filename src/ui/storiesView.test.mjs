@@ -1,5 +1,6 @@
 import '../testSupport/registerDom.mjs';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createApp, nextTick } from 'vue';
 import { createPinia } from 'pinia';
@@ -32,6 +33,75 @@ test('the announcement stays unread when a lazy Stories open resolves to false',
   entry.click();
   await nextTick();
   assert.equal(localStorage.getItem('gevStoriesPopSeen'), '1');
+});
+
+test('the announcement waits behind a dialog, and once seen a dialog closes it for the visit', async (t) => {
+  // A MutationObserver reports in a microtask.
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+  };
+  const mount = () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const pinia = createPinia();
+    useStoriesStore(pinia).connect({ open: async () => false });
+    const app = createApp(StoriesView).use(pinia);
+    app.mount(host);
+    return { host, unmount: () => (app.unmount(), host.remove()) };
+  };
+  const unread = () => localStorage.getItem('gevStoriesPopSeen') === null;
+  localStorage.removeItem('gevStoriesPopSeen');
+  t.after(() => localStorage.removeItem('gevStoriesPopSeen'));
+  // Any dialog: a kit dialog, or a sheet with the dialog role (the welcome,
+  // the keys dialog).
+  const dialogs = document.body.appendChild(document.createElement('div'));
+  dialogs.innerHTML =
+    '<dialog></dialog><aside id="first-run-launcher" role="dialog"></aside>';
+  const [native, sheet] = dialogs.children;
+
+  // Not seen yet: it waits while a dialog is open, then shows.
+  const first = mount();
+  const pop = () => first.host.querySelector('#hPop');
+  await settle();
+  assert.equal(pop(), null, 'it does not open over the welcome');
+  // Another dialog opening and closing meanwhile changes nothing.
+  native.setAttribute('open', '');
+  await settle();
+  native.removeAttribute('open');
+  await settle();
+  assert.equal(pop(), null, 'still waiting: the welcome is open');
+  sheet.hidden = true;
+  await settle();
+  assert.ok(pop(), 'it shows once no dialog is open');
+  assert.ok(unread());
+
+  // Seen: a dialog that opens closes it, and it stays closed afterwards.
+  native.setAttribute('open', '');
+  await settle();
+  assert.equal(pop(), null, 'a dialog closes it');
+  assert.ok(first.host.querySelector('#hStories'), 'the Stories button stays');
+  native.removeAttribute('open');
+  await settle();
+  assert.equal(pop(), null, 'it does not come back when the dialog closes');
+  sheet.hidden = false;
+  await settle();
+  sheet.hidden = true;
+  await settle();
+  assert.equal(pop(), null, 'nor after another dialog');
+  // It was never marked read: the next visit shows it again.
+  assert.ok(unread());
+  first.unmount();
+  const next = mount();
+  await settle();
+  assert.ok(next.host.querySelector('#hPop'), 'the next visit shows it');
+  next.unmount();
+  dialogs.remove();
+  // On a phone the Stories button gives way to a dialog too, by the same
+  // signal's root class.
+  assert.match(
+    readFileSync(new URL('./styles/stories-entry.css', import.meta.url), 'utf8'),
+    /\.dialog-open body\.mobile-shell #gev-stories \.gs-entry \{\s*display: none;/,
+  );
 });
 
 test('the story screen previews a drag and seeks once on release', async (t) => {

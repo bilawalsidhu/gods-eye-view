@@ -866,6 +866,13 @@
 #gev-chat-suggestions button:hover {
   background: #36dcff18;
 }
+/* Touch: a suggestion clips its long text, so it is the tap area's height
+   itself (tap-area.css). */
+@media (pointer: coarse) {
+  #gev-chat-suggestions button {
+    min-height: var(--tap-area);
+  }
+}
 #gev-chat-panel[data-minimized='true'] #gev-chat-suggestions {
   display: none;
 }

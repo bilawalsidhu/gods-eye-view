@@ -191,22 +191,63 @@ body.cockpit-mode #gev-stories .gs-entry,
 body.cockpit-mode #gev-stories .gs-pop {
   display: none;
 }
+/* The first-visit card sits beside the Stories button, to its left (and left
+   of the HUD clock under the corner: popPlacement), its pointer on the
+   button's side. */
 #gev-stories .gs-pop {
   position: fixed;
   z-index: 1201;
   left: auto;
+  max-width: calc(100vw - 24px);
+}
+#gev-stories .gs-pop::before {
+  top: 12px;
+  right: -7px;
+  transform: rotate(135deg);
 }
 #gev-stories .gs-opened-toast {
   position: fixed;
   z-index: 1201;
   bottom: 110px;
 }
-@media (max-width: 720px) {
-  #gev-stories .gs-pop {
-    left: 12px;
-    right: 12px !important;
-    width: auto;
-  }
+/* On a phone the card docks above the search bar as a short strip: its name
+   and its two buttons. There it covers neither the globe's middle nor the
+   buttons along the top, and it sits by the thumb. It gives way to an open
+   sheet and to the keyboard, as it does to a dialog (StoriesView). */
+body.mobile-shell #gev-stories .gs-pop {
+  top: auto !important;
+  right: 12px !important;
+  bottom: calc(var(--mobile-tab-space) + 100px);
+  left: 12px;
+  width: auto;
+  padding: 12px 14px;
+}
+body.mobile-shell #gev-stories .gs-pop::before,
+body.mobile-shell #gev-stories .gs-pop p {
+  display: none;
+}
+body.mobile-shell #gev-stories .gs-pop .k,
+body.mobile-shell #gev-stories .gs-pop h2 {
+  display: inline;
+  margin: 0;
+}
+body.mobile-shell #gev-stories .gs-pop h2 {
+  margin-inline-start: 8px;
+  font-size: 15px;
+}
+body.mobile-shell #gev-stories .gs-pop .row {
+  margin-top: 10px;
+}
+body.mobile-shell:is([data-mobile-sheet], .mobile-keyboard-open)
+  #gev-stories
+  .gs-pop {
+  display: none;
+}
+/* A dialog fills a phone's screen: the Stories button, which floats above
+   the page, gives way to it too. `.dialog-open` is a page-root class
+   (src/ui/openDialogs.js). */
+.dialog-open body.mobile-shell #gev-stories .gs-entry {
+  display: none;
 }
 /* Shared with the screens' panels (stories.css). */
 @keyframes gsx-popIn {
