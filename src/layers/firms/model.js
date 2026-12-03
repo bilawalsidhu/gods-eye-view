@@ -433,7 +433,10 @@ export function createModel({
       protected: selected,
       collisionGroup: 'ambient-card',
       cardStyle: 'tactical',
-      ...cardClearance(Number(card?.gapPx) || 10),
+      // A selected card's leader starts close to its tight renderer-owned bracket.
+      ...cardClearance(Number(card?.gapPx) || 10, {
+        leaderInsetPx: selected ? 10 : 6,
+      }),
       maxDistance: selected ? Number.POSITIVE_INFINITY : fadeDistance,
       distanceFadeStartRatio: 0.7,
       edgeFade: 'keyhole',

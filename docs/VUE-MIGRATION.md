@@ -677,9 +677,11 @@ slot whenever its view is drawn.
    briefing and Contact cards' positions stay imperative, because the same
    pass measures them straight after writing them.
    `CockpitUtilityControls` renders the Display
-   and Radio launchers, which popover is open and the compact Radio
-   controls from the `gev-radio` store that RadioControls publishes to and
-   answers through. The Cockpit display portal publishes the Display
+   and Radio launchers and which popover is open, from the `gev-radio` store
+   that RadioControls publishes to and answers through; the Radio popover's
+   `#cockpit-radio-mini` and `#cockpit-radio-stations` slots take the shared
+   mini player and station list, which Context teleports in. The Cockpit display
+   portal publishes the Display
    popover's slots to the `gev-display` store while Cockpit is on, and
    `DisplayPanel` teleports its HUD, Detection, Parameters and 3D groups into
    them and back; the portal keeps each surface's scroll position and puts

@@ -10,6 +10,7 @@ import {
   STALE_ALPHA,
   followsClock,
 } from './policy.js';
+import { flightThinTuning } from './thinTuning.js';
 
 /** Pinned grounded rows rewrite only past this displayed move (m²) or turn (°). */
 const PIN_MOVE_SQ_M = 1;
@@ -32,6 +33,8 @@ export function createIcons({ flightState, services, parts, resolveAsset }) {
     staleAlpha: STALE_ALPHA,
     courseMaxDps: COURSE_MAX_DPS,
     cockpitContactSizePx: COCKPIT_CONTACT_SIZE_PX,
+    farScale: () => flightThinTuning.farScale,
+    heightShrink: () => flightThinTuning.heightShrink,
     holdsPlan: (icao24) =>
       flightState._focusEvidenceIds.has(icao24) ||
       flightState._floorPinned.has(icao24),
@@ -48,8 +51,18 @@ export function createIcons({ flightState, services, parts, resolveAsset }) {
       flightState._displayFloorState.delete(icao24);
       flightState._grounded.delete(icao24);
       flightState._floorPinned.delete(icao24);
+      flightState._thinningHashes.delete(icao24);
     },
   });
+
+  /**
+   * Forward thinning trigger to `parts.thinning.refresh()` (kept as a method on
+   * `parts.icons` so snapshot rendering and tests stay decoupled).
+   */
+  function _applyAltitudeThinning(_t, nowMs = Date.now(), pose = null) {
+    icons._syncFarScale?.();
+    parts.thinning?.refresh(nowMs, pose);
+  }
 
   /**
    * Grounded contacts stand on the floor under where they are DRAWN, which the
@@ -73,7 +86,7 @@ export function createIcons({ flightState, services, parts, resolveAsset }) {
     let index = -1;
     for (const icao24 of flightState._grounded) {
       if (icao24 === flightState._trackedIcao) continue;
-      if (!set.has(icao24)) continue;
+      if (!set.has(icao24) || set.thinned(icao24)) continue;
       index += 1;
       if (
         index % FLOOR_FAR_EVERY_TICKS !== turn &&
@@ -146,5 +159,5 @@ export function createIcons({ flightState, services, parts, resolveAsset }) {
     );
   }
 
-  return { ...icons, _floorGroundedIcons };
+  return { ...icons, _floorGroundedIcons, _applyAltitudeThinning };
 }

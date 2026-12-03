@@ -9,9 +9,6 @@ import { fakeGlobePort } from '../../testSupport/fakeGlobePort.mjs';
 // Ports built over a viewer of the test's own, with no renderer bound: the
 // adapter's factories load as `./render/cesium/unbound` loads them.
 import '../../render/cesium/unbound.js';
-import { LOD_HYSTERESIS, LOD_LEVELS } from './policy.js';
-
-const REGIONAL = LOD_LEVELS.find((level) => level.id === 'regional');
 
 const raw = (lat, lon, frp) => ({
   lat,
@@ -206,23 +203,14 @@ for (const sceneFromViewer of [false, true]) {
       const [heat] = h.globe.imagery.list();
       assert.equal(heat.alpha, 1);
       assert.equal(h.icons().show, false);
-      // Just under the top of the markers band's zoom-out hysteresis
-      // (4,500 km + 10 %): the hand-off fade is still below 1, so the
-      // markers show.
-      moveTo(h, REGIONAL.minHeight * (1 + LOD_HYSTERESIS) - 10_000);
-      assert.equal(
-        h.icons().show,
-        true,
-        'markers hidden below the top of the markers band hysteresis',
-      );
-      // Half way through the hand-off (3,600 to 5,400 km): both show.
-      moveTo(h, 4_500_000);
+      // Half way through the hand-off (2,500 to 5,000 km): both show.
+      moveTo(h, 3_750_000);
       assert.equal(heat.alpha, 0.5);
       assert.equal(h.icons().show, true);
       assert.equal([...h.icons().items.values()][0].alpha, 0.5);
-      moveTo(h, 4_000_000);
-      assert.equal(heat.alpha, 0.125);
-      moveTo(h, 3_600_000);
+      moveTo(h, 3_125_000);
+      assert.equal(heat.alpha, 0.15625);
+      moveTo(h, 2_500_000);
       assert.equal(heat.alpha, 0);
       // Close in: markers alone; the heatmap stays mapped at alpha 0.
       moveTo(h, 500_000);

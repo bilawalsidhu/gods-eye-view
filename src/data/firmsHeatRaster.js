@@ -105,10 +105,18 @@ function kernel(sigma) {
   return { k, radius };
 }
 
-export function blurGaussian(grid, width, height, sigma) {
+export function blurGaussian(
+  grid,
+  width,
+  height,
+  sigma,
+  { out = null, scratch = null } = {},
+) {
   const { k, radius } = kernel(sigma);
-  const tmp = new Float32Array(grid.length);
-  const out = new Float32Array(grid.length);
+  const tmp =
+    scratch && scratch.length === grid.length
+      ? (scratch.fill(0), scratch)
+      : new Float32Array(grid.length);
   for (let y = 0; y < height; y++) {
     const row = y * width;
     for (let x = 0; x < width; x++) {
@@ -120,17 +128,21 @@ export function blurGaussian(grid, width, height, sigma) {
       }
     }
   }
+  const target =
+    out && out.length === grid.length
+      ? (out.fill(0), out)
+      : new Float32Array(grid.length);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const v = tmp[y * width + x];
       if (v === 0) continue;
       for (let i = -radius; i <= radius; i++) {
         const yy = Math.min(height - 1, Math.max(0, y + i)); // poles clamp
-        out[yy * width + x] += v * k[i + radius];
+        target[yy * width + x] += v * k[i + radius];
       }
     }
   }
-  return out;
+  return target;
 }
 
 /** Bins of the log-density histogram used to find the reference quantile. */
@@ -186,12 +198,10 @@ export function buildHeatRaster(
   fires,
   { width, height, sigmaPx, percentile = 0.995 },
 ) {
-  const density = blurGaussian(
-    binFires(fires, { width, height }),
-    width,
-    height,
-    sigmaPx,
-  );
+  // Reuse the binned grid as the vertical-pass output so peak Float32 memory
+  // stays at two buffers (grid + one scratch) instead of three.
+  const grid = binFires(fires, { width, height });
+  const density = blurGaussian(grid, width, height, sigmaPx, { out: grid });
   const reference = percentileOfNonZero(density, percentile);
   const rgba = new Uint8ClampedArray(width * height * 4);
   if (reference > 0) {
