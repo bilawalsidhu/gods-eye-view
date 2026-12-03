@@ -9,6 +9,7 @@ import { cssColor, withAlpha } from '../../render/color.js';
 import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
 import { SELECTED_CARD_SOURCE_OPTIONS } from '../../overlays/worldOverlayTokens.js';
 import { msg, t } from '../../i18n/index.js';
+import { isTrackingSelectionGesture } from '../../data/trackingClickGesture.js';
 import {
   DRONE_AIRSPACE_OVERLAY_SOURCE_ID,
   droneAirspaceAnchorDegrees,
@@ -59,6 +60,7 @@ export function createDroneAirspaceLayer({
   overlayHost = null,
   inputFor = defaultInputFor,
   picking = null,
+  openContextCard = null,
 } = {}) {
   if (typeof source?.getSnapshot !== 'function')
     throw new TypeError('Drone airspace requires a snapshot source');
@@ -134,8 +136,11 @@ export function createDroneAirspaceLayer({
       const picked = event.topHit;
       const zoneId = picked ? pickedZoneId(event.drawHit) : null;
       if (zoneId) {
+        // A camera drag that ends near its start is not a selection.
+        if (!isTrackingSelectionGesture(event.gesture)) return;
         _selectedId = zoneId;
         publishSelectedCard();
+        openContextCard?.({ layerId: layer.id, id: zoneId });
         return;
       }
       if (picked) {

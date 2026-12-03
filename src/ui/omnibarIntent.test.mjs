@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   RETIRED_PANEL_TARGETS,
+  hasActionVerb,
   isPanelText,
   magnitudeFloor,
   parseOmnibar,
+  parseSpotlightIntent,
 } from './omnibarIntent.js';
 
 const matchLayers = (term) =>
@@ -466,4 +468,103 @@ test('the retired Street Level panel opens its photo or its Data Layers row, and
     const step = steps(line).find((s) => s.kind === 'panel');
     assert.equal(RETIRED_PANEL_TARGETS[step?.item], target, line);
   }
+});
+
+test('omnibar detects natural-language spotlight and clear-spotlight phrases', () => {
+  const deltaFlights = parseOmnibar('highlight all Delta flights', matchNamed);
+  assert.deepEqual(
+    [...deltaFlights.steps],
+    [
+      {
+        kind: 'spotlight',
+        action: 'set',
+        query: 'delta flights',
+        layer: 'flights',
+        operator: 'Delta',
+        callsignPrefixes: ['DAL'],
+        label: 'Delta flights',
+      },
+    ],
+  );
+  assert.equal(deltaFlights.asked.has(deltaFlights.steps[0]), true);
+  assert.equal(deltaFlights.ambiguous, false);
+
+  const unitedFlights = parseOmnibar('spotlight United flights', matchNamed);
+  assert.deepEqual(
+    [...unitedFlights.steps],
+    [
+      {
+        kind: 'spotlight',
+        action: 'set',
+        query: 'united flights',
+        layer: 'flights',
+        operator: 'United',
+        callsignPrefixes: ['UAL'],
+        label: 'United flights',
+      },
+    ],
+  );
+
+  const bareDelta = parseOmnibar('highlight Delta', matchNamed);
+  assert.deepEqual(
+    [...bareDelta.steps],
+    [
+      {
+        kind: 'spotlight',
+        action: 'set',
+        query: 'delta',
+        layer: 'flights',
+        operator: 'Delta',
+        callsignPrefixes: ['DAL'],
+        label: 'Delta flights',
+      },
+    ],
+  );
+
+  const nearPlace = parseOmnibar(
+    'highlight all Delta flights near Austin',
+    matchNamed,
+  );
+  assert.deepEqual(
+    nearPlace.steps.map((s) => s.kind),
+    ['place', 'spotlight'],
+  );
+  assert.equal(nearPlace.steps[0].place, 'austin');
+  assert.equal(nearPlace.steps[1].operator, 'Delta');
+
+  for (const clearText of [
+    'clear spotlight',
+    'clear highlight',
+    'clear the spotlight',
+    'remove highlight',
+    'spotlight off',
+    'unhighlight',
+  ]) {
+    const parsed = parseOmnibar(clearText, matchNamed);
+    assert.deepEqual(
+      [...parsed.steps],
+      [{ kind: 'spotlight', action: 'clear' }],
+      clearText,
+    );
+    assert.equal(parsed.asked.has(parsed.steps[0]), true, clearText);
+    assert.equal(hasActionVerb(clearText), true, clearText);
+  }
+
+  assert.equal(hasActionVerb('highlight all Delta flights'), true);
+  assert.equal(hasActionVerb('spotlight United flights'), true);
+  assert.equal(hasActionVerb('Clear Lake'), false);
+  assert.deepEqual(parseSpotlightIntent('spotlight DHL flights'), {
+    kind: 'spotlight',
+    action: 'set',
+    query: 'dhl flights',
+    layer: 'flights',
+    operator: 'DHL',
+    callsignPrefixes: ['DHK', 'BCS'],
+    label: 'DHL flights',
+  });
+  assert.deepEqual(parseSpotlightIntent('clear highlight'), {
+    kind: 'spotlight',
+    action: 'clear',
+  });
+  assert.equal(parseSpotlightIntent('Clear Lake'), null);
 });

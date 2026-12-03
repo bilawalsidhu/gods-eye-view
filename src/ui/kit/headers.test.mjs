@@ -69,6 +69,8 @@ const OWN_HEADINGS = {
     'the cockpit cards keep their instrument frame (a kicker over the title; two rows on the briefing); their buttons are the kit’s',
   'cockpit-context-header':
     'the cockpit Contact card (see cockpit-card-header)',
+  'cockpit-radar-header':
+    'the cockpit bridge radar card (see cockpit-card-header)',
   'cockpit-signal-header':
     'the cockpit briefing card (see cockpit-card-header)',
   'gev-voice-card-header':

@@ -638,7 +638,6 @@ test('the close-up map draws with the vector renderer, credits OpenStreetMap and
   const { $$ } = mount(t, CloseUpMap, {
     lat: 48.8584,
     lon: 2.2945,
-    icon: 'place',
     card: { layerId: 'place', kind: 'place', title: 'Eiffel Tower' },
   });
   await settle();

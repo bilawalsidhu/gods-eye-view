@@ -11,7 +11,6 @@ import { historyBracketIndex, historyUnseenAt } from './timelineHistory.js';
 import {
   COAST_MAX_SPEED_MPS,
   courseBetweenCartesians,
-  speedRamp,
   STALE_COAST_MAX_SEC,
   staleCoastLimitSeconds,
   staleHoldsForFix,
@@ -100,6 +99,30 @@ function historyCurve(a, b) {
   );
 }
 
+/** @constant {number} Two reports nearer than this (m) say nothing of where the
+ *  aircraft heads (a hover's GPS noise): its reported track does. */
+export const CHORD_NOISE_M = 10;
+/** @constant {number} Two reports this far apart (m) or more: the line between
+ *  them is the way it moves, and it faces along it. */
+export const CHORD_COURSE_M = 30;
+
+/**
+ * How far the course of an aircraft drawn straight between two reports turns
+ * from their time-interpolated reported tracks toward the line between them:
+ * 0 for reports within a hover's GPS noise, 1 once they are clearly apart,
+ * whatever the class or speed. Drawn moving along the line, it faces along
+ * it, never sideways (a helicopter that flew a loop between two reports a
+ * minute apart moves along the line between them; with its reported tracks
+ * it slid across the map facing anywhere).
+ * @param {number} chordLenM
+ * @returns {number}
+ */
+export function chordCourseWeight(chordLenM) {
+  if (!(chordLenM > CHORD_NOISE_M)) return 0;
+  if (chordLenM >= CHORD_COURSE_M) return 1;
+  return (chordLenM - CHORD_NOISE_M) / (CHORD_COURSE_M - CHORD_NOISE_M);
+}
+
 /** A reusable result for `aircraftMotionRegime`. */
 export function createMotionRegime() {
   return {
@@ -131,11 +154,10 @@ export function createMotionRegime() {
  *   pair describes one: `piece` is the curve's piece at `renderTime`, a
  *   contract `arc` segment with its times. Otherwise straight from `a` to
  *   `b` (`piece` null), and the course of the DISPLAYED motion blends the
- *   time-interpolated reported track toward the chord by `blend`: the chord
- *   is only trustworthy when the segment covers real ground (at hover its
- *   direction is GPS jitter; on a slow tight turn it STEPS the whole
- *   per-segment turn at each boundary), and helicopters never use it
- *   (rotorcraft chords are noise-dominated at their typical speeds).
+ *   time-interpolated reported track toward the chord by `blend`
+ *   (`chordCourseWeight`): along the chord once the reports are clearly
+ *   apart, so the aircraft faces the way it is drawn moving, and from the
+ *   reported tracks only within a hover's GPS noise.
  * - `fix`: extrapolate `fix` by the elapsed time clamped to [minDt, maxDt].
  *   Warm-up (renderTime predates ALL history: freshly seen or just tracked,
  *   before a poll interval of history exists) runs the OLDEST fix BACKWARD,
@@ -200,7 +222,7 @@ export function aircraftMotionRegime(
       span > 0 ? chordLenM / span : (info && info[fields.speed]) || 0;
     const fallbackTrack = (info && info[fields.track]) || 0;
     const trackFrom = Number.isFinite(a.track) ? a.track : fallbackTrack;
-    const blend = info && info.klass === 'helicopter' ? 0 : speedRamp(speed);
+    const blend = chordCourseWeight(chordLenM);
     const curve = span > 0 ? historyCurve(a, pairB) : null;
     result.kind = 'between';
     result.a = a;

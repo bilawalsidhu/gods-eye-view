@@ -125,7 +125,6 @@ const KEPT = {
   // where the icon font is not drawn.
   'src/data/transitFeeds.js': '🚌🚎🚊🚋🚇🚝🚆🚞🚡⛴🚏',
   'src/layers/rail/policy.js': '🚆',
-  'src/layers/bikeshare/queries.js': '🚲',
   'src/layers/bikeshare/selection.js': '🚲⚠',
   'src/layers/firms/model.js': '▲',
   'src/overlays/worldOverlayAllocation.worker.mjs': '▲',
