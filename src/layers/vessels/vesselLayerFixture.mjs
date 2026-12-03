@@ -45,6 +45,7 @@ export async function setupVesselLayer(
     track = null,
     camera = null,
     query = null,
+    canvas = null,
     drawSet = null,
   } = {},
 ) {
@@ -55,6 +56,7 @@ export async function setupVesselLayer(
   bindRenderer(viewer, {
     ...(camera && { camera }),
     ...(query && { query }),
+    ...(canvas && { canvas }),
     frame: {
       on(name, handler) {
         if (name !== 'preRender') return noop;

@@ -3,7 +3,7 @@ import { VesselRecords } from './records.js';
 import { DEFAULT_AIS_RUNTIME, followsClock } from './policy.js';
 import { worldTimeFor } from '../../time/worldClock.js';
 import { DEFAULT_VESSEL_CATEGORY_VISIBILITY } from '../../data/vesselTypes.js';
-import { ContactThinner } from '../../data/contactThinning.js';
+import { createAircraftOverlapThinner } from '../../data/aircraftThinning.js';
 
 export function createVesselState({ source, services }) {
   const {
@@ -70,8 +70,9 @@ export function createVesselState({ source, services }) {
   // The ship whose icon is hidden under the bridge camera (cockpit subject).
   vesselState._iconHiddenId = null;
 
-  /** Deterministic cube-sphere altitude thinner (HAL-1237). */
-  vesselState._thinner = new ContactThinner('vessels');
+  /** Zero-allocation screen-space overlap thinner (HAL-1237). */
+  vesselState._thinner = createAircraftOverlapThinner();
+  vesselState._thinHigh = false;
   vesselState._thinningHashes = new Map();
   vesselState._spotlightUnsub = null;
 

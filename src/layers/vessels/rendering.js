@@ -85,12 +85,36 @@ import { PACE_MAX_HZ, PACE_MIN_HZ, PACE_STEP_PX } from '../../renderPace.js';
 import {
   computeVesselThinningRank,
   contactThinningHash,
-  isVesselEligibleForTier,
 } from '../../data/contactThinning.js';
 import { hasLayerSpotlight, isSpotlightMatch } from '../../data/spotlight.js';
 
-/** Reusable flags object for zero-alloc vessel thinning eligibility checks. */
-const _vesselThinFlags = { isFixed: false, primaryCategoriesShown: true };
+/** Reusable solve summary for zero-alloc screen-space vessel thinning. */
+const _vesselThinOut = { kept: 0, thinned: 0 };
+/** Below this camera height (m), draw every vessel unthinned. */
+const VESSEL_THIN_ALL_BELOW_M = 10_000;
+/** Minimum centre gap as a share of mean drawn icon size (matches Flights). */
+const VESSEL_THIN_OVERLAP = 0.8;
+/** Above this height (m), small/harbor/moored vessels yield while primary shipping is shown. */
+const VESSEL_SMALL_TYPES_FROM_M = 1_200_000;
+/** Hysteresis return height (m) for restoring small/harbor/moored vessels. */
+const VESSEL_SMALL_TYPES_BACK_M = 1_000_000;
+/** Gentle GPU icon height shrink above 1,000 km so orbital views stay crisp. */
+const VESSEL_THIN_SHRINK_FROM_M = 1_000_000;
+const VESSEL_THIN_SHRINK_POWER = 0.35;
+const VESSEL_THIN_SHRINK_FLOOR = 0.75;
+const VESSEL_RECEDE = Object.freeze({
+  shrinkFromM: VESSEL_THIN_SHRINK_FROM_M,
+  shrinkPower: VESSEL_THIN_SHRINK_POWER,
+  shrinkFloor: VESSEL_THIN_SHRINK_FLOOR,
+});
+
+function vesselHeightShrink(heightM) {
+  if (!(heightM > VESSEL_THIN_SHRINK_FROM_M)) return 1;
+  return Math.max(
+    VESSEL_THIN_SHRINK_FLOOR,
+    (VESSEL_THIN_SHRINK_FROM_M / heightM) ** VESSEL_THIN_SHRINK_POWER,
+  );
+}
 
 /** A moving vessel's next frame is asked for once it would move this far on
  * screen (pixels), so it glides when it moves visibly and the scene idles
@@ -575,9 +599,9 @@ export function createRendering({
       // their outlines rather than the first one's fill.
       blend: 'translucent',
       horizonCull: true,
-      // Toward the horizon a vessel shrinks and fades, as an aircraft does
-      // (the renderer's defaults, which are the aircraft sets').
-      recede: {},
+      // Toward the horizon a vessel shrinks and fades, as an aircraft does,
+      // with gentle GPU height shrink above 1,000 km matching the overlap pass.
+      recede: VESSEL_RECEDE,
       drawOrder: spriteDrawOrder?.('ais') ?? 0,
       ...(iconMotion ? { motionClock: motionClock(segmentsWere) } : null),
     });
@@ -1863,18 +1887,36 @@ export function createRendering({
       const all = state.records.all;
       const total = all.length;
 
-      // Deterministic zero-alloc cube-sphere altitude thinning (HAL-1237).
+      // Smooth screen-space overlap thinning (HAL-1237): only hides a vessel
+      // icon when its screen position actually overlaps a higher-priority
+      // vessel, eliminating the old 140 km cube-sphere cliff while keeping
+      // dense ports and straits crisp at orbital height.
+      const heightM = pose?.height ?? NaN;
+      if (Number.isFinite(heightM)) {
+        vesselState._thinHigh = vesselState._thinHigh
+          ? heightM > VESSEL_SMALL_TYPES_BACK_M
+          : heightM >= VESSEL_SMALL_TYPES_FROM_M;
+      }
+      const canvas = state.viewer ? canvasOf(state.viewer) : null;
+      const viewW = Number(canvas?.clientWidth) || 0;
+      const viewH = Number(canvas?.clientHeight) || 0;
       const thinner = vesselState._thinner;
-      const thinActive = thinner.beginPass(total, pose?.height ?? NaN, false);
+      const thinActive =
+        heightM >= VESSEL_THIN_ALL_BELOW_M &&
+        Boolean(query && pose?.position && viewW > 0 && viewH > 0);
       if (thinActive) {
+        thinner.begin(total);
+        thinner.keepMask.fill(1, 0, total);
         const cats = vesselState.categories;
-        // Only lift intrinsic harbor/small-craft drops when the operator
-        // narrowed out all primary shipping categories (tankers, cargo, passenger).
+        // Only lift high-altitude small-craft/moored suppression when the
+        // operator narrowed out all primary shipping categories.
         const primaryCategoriesShown =
           !cats ||
           cats.tankers !== false ||
           cats.cargo !== false ||
           cats.passenger !== false;
+        const suppressSmallTypes =
+          vesselState._thinHigh && primaryCategoriesShown;
         const spotlightOn =
           hasLayerSpotlight('ais-live-vessels') || hasLayerSpotlight('vessels');
         const focusVesselId =
@@ -1883,12 +1925,37 @@ export function createRendering({
             ? focusTarget.id
             : null;
         const hashCache = vesselState._thinningHashes;
+        const shrink = vesselHeightShrink(heightM);
         for (let i = 0; i < total; i += 1) {
           const record = all[i];
-          if (!categoryShown(record) || !seenYet(record)) continue;
-          const exempt =
+          if (
+            !categoryShown(record) ||
+            !seenYet(record) ||
+            isAidCulled(record, lastAidsHidden)
+          ) {
+            continue;
+          }
+          const visual = getVisual(record);
+          const pos = visual.position;
+          if (!pos || !isVisible(visual.cullPosition, occluder, record)) {
+            continue;
+          }
+          const screen = query.project(pos);
+          if (
+            !screen ||
+            !(
+              screen.x >= 0 &&
+              screen.x <= viewW &&
+              screen.y >= 0 &&
+              screen.y <= viewH
+            )
+          ) {
+            continue;
+          }
+          const pinned =
             record === state.selectedRecord ||
             record.id === state.cockpitSubjectId ||
+            Boolean(visual.modelOwnsVisual) ||
             (focusVesselId != null &&
               (record.id === focusVesselId || record.mmsi === focusVesselId)) ||
             (spotlightOn &&
@@ -1898,27 +1965,16 @@ export function createRendering({
                 isSpotlightMatch('vessels', record.id, record) ||
                 (record.mmsi &&
                   isSpotlightMatch('vessels', record.mmsi, record))));
-          if (exempt) {
-            thinner.keepExempt(i);
-            continue;
-          }
           const fixed = isFixedMark(record);
           const kind = fixed ? 'other' : vesselKind(record.type);
-          _vesselThinFlags.isFixed = fixed;
-          _vesselThinFlags.primaryCategoriesShown = primaryCategoriesShown;
-          if (
-            !isVesselEligibleForTier(
-              record,
-              kind,
-              thinner.tier,
-              _vesselThinFlags,
-            )
-          ) {
-            continue;
-          }
-          const visual = getVisual(record);
-          const pos = visual.position;
-          if (!pos) continue;
+          const smallType =
+            suppressSmallTypes &&
+            (fixed ||
+              kind === 'pleasure' ||
+              kind === 'sailing' ||
+              kind === 'fishing' ||
+              kind === 'tug' ||
+              (record.speed !== null && record.speed <= 0.5));
           const idKey = record.id || visual.iconId;
           let hash = hashCache.get(idKey);
           if (hash === undefined) {
@@ -1926,9 +1982,27 @@ export function createRendering({
             hashCache.set(idKey, hash);
           }
           const rank = computeVesselThinningRank(record, kind, fixed);
-          thinner.offerPos(i, pos, rank, hash);
+          const sizePx =
+            SHIP_ICON_PX *
+            shipScale(record) *
+            shrink *
+            iconNearFarScale(
+              VESSEL_SCALE_BY_DISTANCE,
+              distance(pose.position, pos),
+            );
+          thinner.add(
+            i,
+            idKey,
+            screen.x,
+            screen.y,
+            sizePx,
+            rank,
+            hash,
+            pinned,
+            smallType,
+          );
         }
-        thinner.finishPass();
+        thinner.solve(VESSEL_THIN_OVERLAP, _vesselThinOut);
       }
       const keepMask = thinner.keepMask;
 
