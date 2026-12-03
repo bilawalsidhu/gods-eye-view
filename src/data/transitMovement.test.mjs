@@ -286,6 +286,9 @@ test('a placed vehicle’s parts follow how fast it is drawn, not the speed it r
   // After a long gap, or a step back in time, it is measured again.
   updatePlayback(e, 90_000, 90_000);
   assert.equal(drawnVehicle(e).speedMps, 7);
+  lat += 0.0001;
+  updatePlayback(e, 89_000, 91_000);
+  assert.equal(drawnVehicle(e).speedMps, 7);
 });
 test('a vehicle is at a stop where it reported stopping, once it is drawn there', () => {
   const at = (lat) => ({ sample: { lat, lon: 0 }, stops: e.stops });

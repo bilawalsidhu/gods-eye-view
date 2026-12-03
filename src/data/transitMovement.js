@@ -218,7 +218,7 @@ function measureDrawnSpeed(entry, wallNowMs) {
   const elapsed = from ? wallNowMs - from.wallMs : NaN;
   if (elapsed >= 0 && elapsed < DRAWN_SPEED_MS[0]) return;
   entry.drawnSpeedMps =
-    elapsed <= DRAWN_SPEED_MS[1]
+    elapsed > 0 && elapsed <= DRAWN_SPEED_MS[1]
       ? (approxDistanceM(from, entry.sample) * 1000) / elapsed
       : NaN;
   if (from) {
