@@ -247,7 +247,12 @@ point whose range lies outside one plane of the view frustum is not sampled
 either. Both ends of an arrow are sampled even outside the view, so its visible
 part runs to their real height. Until sampled, a point is projected at 0 m. At
 most 32 samples run per `projectAll()` pass, oldest-refused first, and each
-anchor retries a miss at most once a second.
+anchor retries a miss at most once a second, keeping any height it already has.
+A height sampled while the globe port says the surface in view is still loading
+(`isSettled('surface')` false) is drawn but sampled again each second; one
+sampled over a loaded surface is kept until the surface next finishes loading,
+then sampled once more, since the tiles under it may be finer by then. The
+height cache is trimmed once per pass, after every anchor in view is marked.
 
 ## Shared distance checks
 
