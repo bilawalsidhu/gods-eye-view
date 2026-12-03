@@ -12,8 +12,12 @@ import {
   mergeAircraftTimelineFixes,
   recordsGeoid,
 } from '../../data/timelineHistory.js';
+import {
+  settleTimelineRecord,
+  unsettleTimelineRecord,
+} from '../../data/timelineRecord.js';
 import { POSITION_HISTORY_LIMIT } from '../flights/recordPolicy.js';
-import { followsClock } from './policy.js';
+import { followsClock, writeTimelineState } from './policy.js';
 import { newestReport, pushReport } from '../../data/aircraftMotionRegime.js';
 import { observeLiveAircraft } from '../flights/placed.js';
 
@@ -89,23 +93,20 @@ export function createMilitarySnapshotRenderer({
       const icao24 = aircraft.id;
 
       currentIcaos.add(icao24);
-      const { prevMeta, meta, groundFlipped, fixEpochMs } = records.receive(
-        aircraft,
-        {
-          observedAtMs: receiptNowMs,
-          floorWarmPoints: _floorWarmPoints,
-          modelOwnsVisual: aircraft.onGround
-            ? rendering._modelOwnsVisual(icao24)
-            : false,
-          followsClock: followsClock(flightState),
-        },
-      );
+      const shownOnGround = unsettleTimelineRecord(flightState, icao24);
+      const { prevMeta, meta, fixEpochMs } = records.receive(aircraft, {
+        observedAtMs: receiptNowMs,
+        floorWarmPoints: _floorWarmPoints,
+        modelOwnsVisual: aircraft.onGround
+          ? rendering._modelOwnsVisual(icao24)
+          : false,
+        followsClock: followsClock(flightState),
+      });
       const position = fromDegrees(
         meta.rawLon,
         meta.rawLat,
         meta.renderAltitudeM,
       );
-      if (groundFlipped) flightState._groundSnap.forget(icao24);
       const isTracked = icao24 === flightState._trackedIcao;
 
       // Following the clock, a record may carry its own track around the
@@ -121,6 +122,14 @@ export function createMilitarySnapshotRenderer({
             { geoidHeight: recordsGeoid(records) },
           )
         : null;
+      // The record is the snapshot's moment; it is shown at the clock's.
+      if (timelineHistory) {
+        flightState._positionHistory.set(icao24, timelineHistory);
+        settleTimelineRecord(flightState, icao24, writeTimelineState);
+      }
+      const groundFlipped =
+        shownOnGround !== null && shownOnGround !== (meta.onGround === true);
+      if (groundFlipped) flightState._groundSnap.forget(icao24);
       // A host-supplied placement, if any, is told every fix as taken.
       observeLiveAircraft(
         flightState,
@@ -144,7 +153,6 @@ export function createMilitarySnapshotRenderer({
               onGround: entry.onGround,
               track: entry.track,
             });
-        flightState._positionHistory.set(icao24, timelineHistory);
         meta.turnRateDps = 0;
       } else {
         // Append to position history stamped with the FEED's fix epoch.
