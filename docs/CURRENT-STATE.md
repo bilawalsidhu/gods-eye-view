@@ -8661,6 +8661,10 @@ and unreachable upstream (502/504) separately from road geometry.
   zero and the highest speed and course the fields can encode. Vessel cards and
   the HUD wrap the direction after rounding to whole degrees, so a course of
   359.5° or more reads `0°` (`0DEG` in the HUD) rather than `360°`.
+- A position reported as "not available" (latitude 91, longitude 181), or any
+  latitude beyond ±90° or longitude beyond ±180°, is treated as no position: the
+  store keeps the vessel's last real fix and track, the report still counts as
+  feed liveness, and the vessel layer refuses such a row as a second check.
 - The first enable in a session starts one 30-second client grace timer. Until
   an accepted vessel position arrives, `live`/`connecting` transport reports
   `LOADING`; the timer is not restarted by the 60-second poll. Expiry or a
