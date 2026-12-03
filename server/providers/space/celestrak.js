@@ -78,9 +78,10 @@ export function celestrakProxy() {
         // Space Missions (`getActiveTle`) reads the full active catalog.
         'active',
       ]),
-      // An upstream error page parses to zero records — treat as failure, keep cache.
+      // An error page or a cut-off body parses to zero records — treat as
+      // failure, keep cache. The request asks for JSON, so TLE text is one too.
       validate: (body) =>
-        /^\s*\[\s*\{/.test(body) && body.includes('"NORAD_CAT_ID"'),
+        /^\s*\[/.test(body) && parseOrbitalElements(body).length > 0,
       invalid: 'no OMM records in response',
     },
     {
@@ -181,6 +182,44 @@ export function celestrakProxy() {
       return { at: Date.now(), body };
     }
 
+    /** Refresh one group from upstream, single-flight; null on failure. */
+    function refresh(group) {
+      if (!inflight.has(group)) {
+        inflight.set(
+          group,
+          fetchUpstream(group)
+            .then(async (fresh) => {
+              mem.set(group, fresh);
+              await writeDisk(group, fresh);
+              return fresh;
+            })
+            .catch((err) => {
+              if (Date.now() >= feedCooldownUntil)
+                feedCooldownUntil = Date.now() + 60000;
+              console.warn(
+                '[celestrak-proxy] refresh failed — serving cache if any',
+              );
+              return null;
+            })
+            .finally(() => inflight.delete(group)),
+        );
+      }
+      return inflight.get(group);
+    }
+
+    /** Fill one group's cache unless it is fresh or the feed is cooling down. */
+    async function warm(group) {
+      const entry = mem.get(group) ?? (await restoreFromDisk(group));
+      if (
+        entry &&
+        Date.now() - entry.at < feed.ttlMs &&
+        parseOrbitalElements(entry.body).length
+      )
+        return;
+      if (Date.now() < cooldownUntil()) return;
+      await refresh(group);
+    }
+
     const handler = async (req, res) => {
       const group = String(req.url || '')
         .replace(/^\//, '')
@@ -243,27 +282,7 @@ export function celestrakProxy() {
           return;
         }
         // Stale or missing → refresh, single-flight per group.
-        if (!inflight.has(group)) {
-          inflight.set(
-            group,
-            fetchUpstream(group)
-              .then(async (fresh) => {
-                mem.set(group, fresh);
-                await writeDisk(group, fresh);
-                return fresh;
-              })
-              .catch((err) => {
-                if (Date.now() >= feedCooldownUntil)
-                  feedCooldownUntil = Date.now() + 60000;
-                console.warn(
-                  '[celestrak-proxy] refresh failed — serving cache if any',
-                );
-                return null;
-              })
-              .finally(() => inflight.delete(group)),
-          );
-        }
-        const fresh = await inflight.get(group);
+        const fresh = await refresh(group);
         if (fresh) {
           await send(200, fresh.body, 'MISS', fresh);
         } else if (entry) {
@@ -280,7 +299,7 @@ export function celestrakProxy() {
         await send(500, 'celestrak proxy error', 'ERROR');
       }
     };
-    return { route: feed.route, handler, mem, readDisk };
+    return { route: feed.route, handler, mem, readDisk, warm, cooldownUntil };
   }
 
   const handlers = feeds.map(createFeedHandler);
@@ -297,18 +316,27 @@ export function celestrakProxy() {
     );
     const ids = new Set();
     let at = Infinity;
+    let missing = 0;
     for (const [index, group] of coreGroups.entries()) {
       // Counts don't warm the route cache. Prefer any refresh that landed
       // in memory while the count was reading the disk.
       const entry = tle.mem.get(group) ?? saved[index];
-      if (!entry) continue;
       // OMM JSON, or TLE text from a cache written before the switch.
-      const records = parseOrbitalElements(entry.body);
-      if (!records.length) continue;
+      const records = entry ? parseOrbitalElements(entry.body) : [];
+      if (!records.length) {
+        missing++;
+        continue;
+      }
       at = Math.min(at, entry.at);
       for (const record of records) ids.add(elementsCatalogNumber(record));
     }
-    return ids.size ? { count: ids.size, at } : null;
+    return ids.size ? { count: ids.size, at, complete: missing === 0 } : null;
+  }
+
+  /** Fetch the core TLE groups into the feed cache, unless the feed is cooling down. */
+  function warmLayerCount() {
+    if (Date.now() < tle.cooldownUntil()) return null;
+    return Promise.all(coreGroups.map((group) => tle.warm(group)));
   }
 
   const installMiddleware = (server) => {
@@ -317,7 +345,7 @@ export function celestrakProxy() {
   };
   return {
     name: 'celestrak-proxy',
-    api: { readLayerCount },
+    api: { readLayerCount, warmLayerCount },
     configureServer: installMiddleware,
     configurePreviewServer: installMiddleware,
   };

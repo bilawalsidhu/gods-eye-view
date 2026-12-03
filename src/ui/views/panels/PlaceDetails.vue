@@ -9,14 +9,13 @@ import { weatherLook } from '../../spotConditions.js';
 import { useNow } from '../../useNow.js';
 import { clockLine, dayLengthMinutes, durationText } from '../../contextTime.js';
 import { AIRPORT_TRAFFIC_KM, airportTraffic, nearbyRow } from '../../placeCard.js';
-import { suggestLayers } from '../../layerSuggestions.js';
+import { SUGGESTED_LAYERS_SHOWN, suggestLayers } from '../../layerSuggestions.js';
 import { useLayerFinderStore } from '../../stores/layerFinder.js';
 import { inspectorFeedLabel, presentLayerRow } from '../../layerRowState.js';
 import { shownLayerName } from '../../layerNames.js';
 import PlaceLine from './PlaceLine.vue';
 import UiButton from '../../kit/UiButton.vue';
-import UiChip from '../../kit/UiChip.vue';
-import UiIcon from '../../kit/UiIcon.vue';
+import SuggestedLayers from './SuggestedLayers.vue';
 import NearbyLists from './NearbyLists.vue';
 import { focusCardTitle } from '../../cardFocus.js';
 
@@ -159,13 +158,13 @@ const trafficLists = computed(() => {
 // Suggested here: layers that would show something at this place. Open
 // shows them picked out in Data Layers; nothing switches on.
 const suggestions = computed(() => {
-  if (!finder.controlsMounted) return [];
+  if (!SUGGESTED_LAYERS_SHOWN || !finder.controlsMounted) return [];
   void managerVersion.value;
   void layerRevision.value;
   const rows = store.allLayers();
   return suggestLayers(rows, { place: true }).map((id) => {
     const row = rows.find((layer) => layer.id === id);
-    return { id, name: String(row?.name || id), icon: String(row?.icon || '') };
+    return { id, name: shownLayerName(row?.name, id), icon: String(row?.icon || '') };
   });
 });
 function openSuggestions() {
@@ -187,16 +186,6 @@ function openSuggestions() {
     <a v-if="weather?.source === 'open-meteo' && Number.isFinite(weather.temperatureC)" class="entity-card__weather-credit" href="https://open-meteo.com/" target="_blank" rel="noopener">{{ t('Weather data by Open-Meteo.com') }}</a>
     <UiButton v-if="flightsOff" class="place-details__flights-off" @click="openLayers(['flights'])">{{ flightsOffHint }}</UiButton>
     <NearbyLists v-if="airport" :lists="flightsOff ? [] : trafficLists" :title="t('Flights at {code}', { code: airportCode })" @focus-lost="focusCardTitle()" />
-    <section v-if="suggestions.length" class="place-details__suggested" :aria-label="t('Suggested here')">
-      <h4 class="place-details__head">{{ t('Suggested here') }}</h4>
-      <ul class="place-details__chips">
-        <li v-for="layer in suggestions" :key="layer.id">
-          <UiChip class="place-details__chip"><UiIcon v-if="layer.icon" :name="layer.icon" :size="null" />{{ shownLayerName(layer.name, layer.id) }}</UiChip>
-        </li>
-      </ul>
-      <UiButton class="place-details__open" @click="openSuggestions">
-        <span>{{ t('Show these in Data Layers') }}</span><span class="place-details__open-go">{{ t('Open') }} ›</span>
-      </UiButton>
-    </section>
+    <SuggestedLayers v-if="SUGGESTED_LAYERS_SHOWN" :layers="suggestions" :heading="t('Suggested here')" @open="openSuggestions" />
   </div>
 </template>

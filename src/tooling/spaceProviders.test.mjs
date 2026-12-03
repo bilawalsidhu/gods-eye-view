@@ -14,7 +14,8 @@ import {
 import { createLaunchSource } from 'gods-eye-view/layers/launches/source';
 
 /** A CelesTrak OMM JSON body, the shape the proxy now fetches. */
-const OMM = '[{"OBJECT_NAME":"ISS (ZARYA)","NORAD_CAT_ID":25544}]';
+const OMM =
+  '[{"OBJECT_NAME":"ISS (ZARYA)","NORAD_CAT_ID":25544,"EPOCH":"2026-10-16T18:57:11.728512"}]';
 
 function install(plugin, preview = false) {
   const routes = new Map();
@@ -144,6 +145,17 @@ test('exported CelesTrak plugin coalesces refreshes, retains stale element sets,
   // CelesTrak answers JSON errors too: no records means no refresh.
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ error: 'throttled' }),
+  );
+  now += 61_000;
+  assert.equal(
+    (await request('/api/celestrak', '/stations')).headers['x-tle-cache'],
+    'STALE-ERROR',
+  );
+  // Nor does a body cut off partway replace the good copy.
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response(tle.slice(0, -2)),
   );
   now += 61_000;
   const stale = await request('/api/celestrak', '/stations');

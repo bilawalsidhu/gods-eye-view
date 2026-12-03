@@ -38,6 +38,8 @@ import {
 import {
   destroyDetection,
   initDetection,
+  registerDetectionLayers,
+  markDetectionSourcesChanged,
   cycleMode as cycleDetectionMode,
   getDetectionDiagnostics as readDetectionDiagnostics,
   getDetectionTuning,
@@ -49,6 +51,7 @@ import {
   setDetectionTuning,
 } from '../data/detection.js';
 import { isTr3b, toggleTr3b } from '../data/tr3bRegistry.js';
+import { isMilitaryIcao } from '../data/militaryRegistry.js';
 import {
   holdContinuousRender,
   releaseContinuousRender,
@@ -108,6 +111,8 @@ export class StyleManager extends ApplicationShell {
         activateWorldOverlayAction,
         destroyDetection,
         initDetection,
+        registerDetectionLayers,
+        markDetectionSourcesChanged,
         cycleDetectionMode,
         readDetectionDiagnostics,
         getDetectionTuning,
@@ -118,6 +123,7 @@ export class StyleManager extends ApplicationShell {
         setDetectionStyle,
         setDetectionTuning,
         isTr3b,
+        isMilitaryIcao,
         toggleTr3b,
         holdContinuousRender,
         releaseContinuousRender,

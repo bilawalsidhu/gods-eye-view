@@ -40,7 +40,6 @@ function render(state) {
       error: Boolean(view.playback.error),
       button: view.transport.play.text,
       stopDisabled: view.transport.stopDisabled,
-      cockpit: view.cockpit.play.glyph,
     };
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
@@ -48,7 +47,7 @@ function render(state) {
   }
 }
 
-const readyToPlay = { status: READY, error: false, button: 'PLAY', stopDisabled: true, cockpit: '▶' };
+const readyToPlay = { status: READY, error: false, button: 'PLAY', stopDisabled: true };
 
 test('Next before Play only selects, and Play tries just that station', async () => {
   await withLayer([stations[1].streamUrl], async ({ playUrls }) => {
@@ -256,7 +255,6 @@ test('while a stream connects the transport buttons offer Pause, because a click
   });
   assert.equal(shown.status, 'Connecting directly to broadcaster…');
   assert.equal(shown.button, 'PAUSE');
-  assert.equal(shown.cockpit, 'Ⅱ');
 });
 
 test('a dial release plays only if a stream was active when the drag began', async () => {

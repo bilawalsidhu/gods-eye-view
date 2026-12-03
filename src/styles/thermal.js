@@ -180,8 +180,8 @@ export const thermalShader = {
       blurred /= totalWeight;
       vec4 original = texture(colorTexture, uv);
 
-      // Mix between sharp and blurred based on intensity
-      vec3 src = mix(original.rgb, blurred, 0.6 * intensity);
+      // Mix between sharp and blurred based on intensity (kept crisp enough for street structure)
+      vec3 src = mix(original.rgb, blurred, 0.32 * intensity);
 
       // ── Luminance → temperature mapping ─────────────────
       float luma = dot(src, vec3(0.299, 0.587, 0.114));
@@ -226,7 +226,7 @@ export const thermalShader = {
         }
       }
       bloomSample /= bloomWeight;
-      thermalColor += bloomSample * bloom * 0.8;
+      thermalColor += bloomSample * bloom * 0.48;
 
       // ── Coherent temporal noise (slowly drifting, cloud-like) ──
       vec2 noiseCoord = uv * 80.0 + vec2(time * 0.3, time * 0.2);
