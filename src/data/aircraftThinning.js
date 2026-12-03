@@ -15,9 +15,33 @@
  *
  * Small types (`smallType: true`) are left out unless `pinned`.
  *
+ * A contact the same thinner kept in its last pass keeps its place: it ranks
+ * `THIN_KEEP_RANK` higher, and stays until one ranked before it comes closer
+ * than `THIN_KEEP_SHARE` of the gap a hidden contact needs to come back.
+ * Ranks move with every new fix (climb rate, cruise height, staleness) and
+ * contacts drift between passes, so without that margin two icons drawn on
+ * top of each other would trade places, and the ones at the gap blink, every
+ * pass.
+ *
  * @module data/aircraftThinning
  */
 import { fnv1a } from './fnv1a.js';
+
+/**
+ * Share of the separation a contact kept in the last pass needs to stay
+ * shown; a hidden one needs the whole separation to come back.
+ */
+export const THIN_KEEP_SHARE = 0.75;
+
+/**
+ * Rank a contact kept in the last pass gains over contacts that were hidden:
+ * more than a fix's climb rate (4), cruise height (2) and staleness (8) move
+ * it together (`computeFlightThinningRank`).
+ */
+export const THIN_KEEP_RANK = 16;
+
+/** Passes between sweeps of ids the thinner has not seen for a while. */
+const KEPT_SWEEP_PASSES = 64;
 
 const CELL_BIAS = 16_384;
 const CELL_MAX = 32_767;
@@ -66,6 +90,7 @@ export function createAircraftOverlapThinner() {
   let hashes = new Uint32Array(0);
   let pinnedFlags = new Uint8Array(0);
   let smallFlags = new Uint8Array(0);
+  let keptFlags = new Uint8Array(0);
   let order = new Int32Array(0);
   let nextNode = new Int32Array(0);
   let keepMask = new Uint8Array(0);
@@ -76,6 +101,14 @@ export function createAircraftOverlapThinner() {
   let cellGen = new Int32Array(0);
   let cellHeads = new Int32Array(0);
   let gen = 0;
+
+  /** Id → the pass that last kept it (shown), for the keep margin. */
+  const keptPass = new Map();
+  let pass = 0;
+  /** Forget an id not kept in the last pass (`Map.forEach` callback). */
+  const sweepKept = (at, id) => {
+    if (at < pass - 1) keptPass.delete(id);
+  };
 
   function growInt32(src, len, nextCap) {
     const dst = new Int32Array(nextCap);
@@ -116,6 +149,7 @@ export function createAircraftOverlapThinner() {
     hashes = growUint32(hashes, count, next);
     pinnedFlags = growUint8(pinnedFlags, count, next);
     smallFlags = growUint8(smallFlags, count, next);
+    keptFlags = new Uint8Array(next);
     order = new Int32Array(next);
     nextNode = new Int32Array(next);
     cap = next;
@@ -156,7 +190,10 @@ export function createAircraftOverlapThinner() {
   function compareCandidates(a, b) {
     const dp = pinnedFlags[b] - pinnedFlags[a];
     if (dp !== 0) return dp;
-    const dr = ranks[b] - ranks[a];
+    const dr =
+      ranks[b] +
+      keptFlags[b] * THIN_KEEP_RANK -
+      (ranks[a] + keptFlags[a] * THIN_KEEP_RANK);
     if (dr !== 0) return dr;
     const ha = hashes[a];
     const hb = hashes[b];
@@ -249,6 +286,12 @@ export function createAircraftOverlapThinner() {
     solve(overlap, out = null) {
       const target = out ?? { kept: 0, thinned: 0 };
       const n = count;
+      // Every pass counts, so "kept in the last pass" means the one before.
+      const lastPass = pass;
+      pass += 1;
+      if (pass % KEPT_SWEEP_PASSES === 0) {
+        keptPass.forEach(sweepKept);
+      }
       if (n === 0) {
         target.kept = 0;
         target.thinned = 0;
@@ -264,6 +307,8 @@ export function createAircraftOverlapThinner() {
           keepMask[slotIndices[i]] = 0;
           continue;
         }
+        const wasKept = keptPass.get(ids[i]) === lastPass;
+        keptFlags[i] = wasKept ? 1 : 0;
         order[activeCount++] = i;
         const need = sep * sizes[i];
         if (need > cellPx) cellPx = need;
@@ -279,6 +324,7 @@ export function createAircraftOverlapThinner() {
       if (sep === 0) {
         for (let k = 0; k < activeCount; k += 1) {
           keepMask[slotIndices[order[k]]] = 1;
+          keptPass.set(ids[order[k]], pass);
         }
         target.kept = activeCount;
         target.thinned = n - activeCount;
@@ -295,6 +341,7 @@ export function createAircraftOverlapThinner() {
 
       const invCellPx = 1 / cellPx;
       const halfSep = sep * 0.5;
+      const keepSep = halfSep * THIN_KEEP_SHARE;
       let kept = 0;
 
       for (let k = 0; k < activeCount; k += 1) {
@@ -302,6 +349,7 @@ export function createAircraftOverlapThinner() {
         const x = xs[i];
         const y = ys[i];
         const sz = sizes[i];
+        const share = keptFlags[i] !== 0 ? keepSep : halfSep;
         const col = Math.floor(x * invCellPx);
         const row = Math.floor(y * invCellPx);
         let crowded = false;
@@ -315,7 +363,7 @@ export function createAircraftOverlapThinner() {
               for (let j = cellHeads[slot]; j !== -1; j = nextNode[j]) {
                 const dx = xs[j] - x;
                 const dy = ys[j] - y;
-                const apart = halfSep * (sizes[j] + sz);
+                const apart = share * (sizes[j] + sz);
                 if (dx * dx + dy * dy < apart * apart) {
                   crowded = true;
                   break;
@@ -331,6 +379,7 @@ export function createAircraftOverlapThinner() {
         }
 
         keepMask[slotIndices[i]] = 1;
+        keptPass.set(ids[i], pass);
         kept += 1;
         const key = packCellKey(col, row);
         const slot = findSlot(key);
@@ -352,6 +401,7 @@ export function createAircraftOverlapThinner() {
     clear() {
       for (let i = 0; i < count; i += 1) ids[i] = undefined;
       count = 0;
+      keptPass.clear();
     },
   };
 }
