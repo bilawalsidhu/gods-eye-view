@@ -565,6 +565,8 @@ export function createAircraftIcons({
     ? (icao24, wallMs, info, history, out) =>
         placeAircraftAt(placement, icao24, wallMs, info, history, out)
     : null;
+  /** The focus pass's scratch position. */
+  const focusPosition = { x: 0, y: 0, z: 0 };
   // The near-image switch the rows were last written with (CSS px).
   let switchPx = nearImageSwitchPx(1);
   /** Whether the renderer draws icons along their course from the aircraft
@@ -1162,7 +1164,8 @@ export function createAircraftIcons({
    * Advance focus de-emphasis for every drawn row (and every row a fleet model
    * draws for, whose alpha reads it), only while a focus target exists or some
    * row is still relaxing back to full emphasis. Each row whose emphasis moved
-   * is written as its item.
+   * is written as its item. The pass covers the whole fleet, so a row at full
+   * emphasis is projected only if it may reach the target on screen.
    */
   function _focusIcons(t, nowMs, target) {
     if (!focusPassIsNeeded(target, state._iconFocusActive, layerId)) return;
@@ -1171,16 +1174,35 @@ export function createAircraftIcons({
       advanceSpriteFocus,
       forgetSpriteFocus,
       focusAlphaNeedsWrite,
+      focusTargetMayReach,
       nearFarScalarValueAtDistance,
       spriteFocusAtRest,
     } = services.focus;
     const icons = state._icons;
     const viewer = state._viewer;
     const query = viewer ? findQuery(viewer) : null;
-    const pose = viewer ? findCamera(viewer)?.pose() : null;
+    const camera = viewer ? findCamera(viewer) : null;
+    const pose = camera?.pose() ?? null;
     const eye = pose?.position ?? null;
-    const viewportHeight =
-      Number(rendererOf(viewer)?.canvas?.clientHeight) || 0;
+    const projection = camera?.matrices?.().projection;
+    const canvas = rendererOf(viewer)?.canvas;
+    const viewportHeight = Number(canvas?.clientHeight) || 0;
+    const viewportWidth = Number(canvas?.clientWidth) || 0;
+    // Whether a row away from the target can be left out by its place on screen
+    // worked out from the pose: not under a spotlight, which dims rows anywhere,
+    // nor where the projection is off-centre or orthographic.
+    const placeable =
+      !spotlightOn &&
+      projection?.[8] === 0 &&
+      projection[9] === 0 &&
+      projection[11] === -1 &&
+      eye != null &&
+      pose.direction != null &&
+      pose.right != null &&
+      pose.up != null &&
+      pose.fovy > 0 &&
+      viewportHeight > 0 &&
+      viewportWidth > 0;
     let active = 0;
     let fading = 0;
     for (const id of icons.ids()) {
@@ -1200,15 +1222,13 @@ export function createAircraftIcons({
       }
       const item = icons.item(id);
       const current = item.focus ?? 1;
+      const atRest = current === 1 && spriteFocusAtRest(item.meta);
       // Nothing tracked, no spotlight, and nothing pending: stays at full emphasis.
-      if (
-        !target &&
-        !spotlightOn &&
-        current === 1 &&
-        spriteFocusAtRest(item.meta)
-      )
-        continue;
-      const position = icons.position(id, t);
+      if (!target && !spotlightOn && atRest) continue;
+      const position = icons.position(id, t, focusPosition);
+      const mpp = cssMetersPerPixel(pose, position, viewportHeight);
+      // Behind the eye it is not on screen, and stays at full emphasis too.
+      if (atRest && placeable && !(mpp > 0)) continue;
       const cameraDistance = eye ? distance(eye, position) : Number.NaN;
       const distanceScale = nearFarScalarValueAtDistance(
         item.scaleByDistance,
@@ -1217,12 +1237,22 @@ export function createAircraftIcons({
       const factor = (item.scale ?? 1) * distanceScale;
       let widthPx = item.size[0] * factor;
       let heightPx = item.size[1] * factor;
-      if (item.trueSizeM > 0 && viewportHeight > 0) {
-        const mpp = cssMetersPerPixel(pose, position, viewportHeight);
-        if (mpp > 0) {
-          widthPx = iconDrawnPx(widthPx, item.trueSizeM, mpp);
-          heightPx = iconDrawnPx(heightPx, item.trueSizeM, mpp);
-        }
+      if (item.trueSizeM > 0 && mpp > 0) {
+        widthPx = iconDrawnPx(widthPx, item.trueSizeM, mpp);
+        heightPx = iconDrawnPx(heightPx, item.trueSizeM, mpp);
+      }
+      if (atRest && placeable) {
+        const { right, up } = pose;
+        const dx = position.x - eye.x;
+        const dy = position.y - eye.y;
+        const dz = position.z - eye.z;
+        const x =
+          viewportWidth / 2 +
+          (dx * right.x + dy * right.y + dz * right.z) / mpp;
+        const y =
+          viewportHeight / 2 - (dx * up.x + dy * up.y + dz * up.z) / mpp;
+        if (!focusTargetMayReach(target, x, y, widthPx * 0.5, heightPx * 0.5))
+          continue;
       }
       const focus = advanceSpriteFocus(item.meta, {
         screenPosition: query?.project(position) ?? null,
@@ -1237,7 +1267,12 @@ export function createAircraftIcons({
       });
       if (focus.active || focus.transitioning) active++;
       if (focus.transitioning) fading++;
-      if (focusAlphaNeedsWrite(current, focus.factor))
+      // The last step back to full emphasis is written however small: a row
+      // left just short of it is never at rest.
+      if (
+        focusAlphaNeedsWrite(current, focus.factor) ||
+        (focus.factor === 1 && current !== 1)
+      )
         icons.setFocus(id, focus.factor);
     }
     state._iconFocusActive = active;
