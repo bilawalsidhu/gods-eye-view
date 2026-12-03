@@ -10,6 +10,7 @@ import {
   PHOTO_API_RETRIES,
   PHOTO_API_FIRST_TIMEOUT_MS,
   PHOTO_API_TIMEOUT_MS,
+  resizedImageUrl,
   PAGE_TIMEOUT_MS,
   TILE_CONCURRENCY,
 } from './policy.js';
@@ -285,14 +286,20 @@ test('a lookup that times out is asked once more, then reported as no answer in 
   assert.equal(calls, 2);
 });
 
-test('an image probe reads only the status: an archived photo (409) is not showable', async () => {
+test('an image probe asks the proxy for a tiny copy: a file it cannot read (500) is not showable', async () => {
   const seen = [];
+  const asked = [];
+  const archived = resizedImageUrl(
+    'https://storage13.openstreetcam.org/archived.jpg',
+    [16, 16],
+  );
   const source = createKartaViewSource({
     fetchImpl: async (url, { signal }) => {
       seen.push(signal);
+      asked.push(url);
       return {
-        ok: !url.includes('archived'),
-        status: url.includes('archived') ? 409 : 200,
+        ok: url !== archived,
+        status: url === archived ? 500 : 200,
       };
     },
   });
@@ -305,6 +312,13 @@ test('an image probe reads only the status: an archived photo (409) is not showa
     false,
   );
   assert.equal(await source.probeImage(null), false);
+  // Never the storage host itself: it resolves to a private address.
+  assert.ok(
+    asked.every((url) =>
+      url.startsWith('https://cdn.kartaview.org/pr:sharp/rs:fit:16:16/'),
+    ),
+    asked.join(' '),
+  );
   assert.ok(
     seen.every((signal) => signal.aborted),
     'the body is dropped',

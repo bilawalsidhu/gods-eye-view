@@ -1,5 +1,6 @@
 import { createFrameRateMonitor } from './frameRateMonitor.js';
 import { bindApplicationShortcuts } from './visualInput.js';
+import { GLOBAL_POST_DEFAULTS } from './visualPresets.js';
 import { useDisplayStore } from './stores/display.js';
 import { applicationPinia } from './vueRuntime.js';
 
@@ -154,7 +155,9 @@ export class DisplayBindings {
         this.setStyle('normal');
         // The HUD layout and the Sonar style stay as the viewer set them.
         this._applyGlobalPostDefaults({ keepHudVariant: true });
-        this._setDetectionAllocation('ELASTIC');
+        this._setDetectionAllocation(
+          GLOBAL_POST_DEFAULTS.detectionAllocation || 'WEIGHTED',
+        );
         this._setScope({ enabled: true, featherPct: 100, opacityPct: 100 });
         this._setModels3dEnabled(true);
         this._setModels3dMode('proximity');

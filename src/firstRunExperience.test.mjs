@@ -1020,7 +1020,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '707afca4fd8ad34df20856b53d745889ed57c7f24a52df037b392950b0996357',
+    '656946e2b49953f5625a8579ba3685eedd97f6b23ebb6a6c372ca5fa28d958bc',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1034,8 +1034,15 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
         'open_stories',
         'control_time',
         'filter_flights',
+        'spotlight_entities',
+        'clear_spotlight',
       ].includes(tool.name),
   );
+  // Semantic spotlight adds an optional `spotlight` flag to analyst_query; strip it for the legacy pin.
+  const analystProps = legacyTools.find((tool) => tool.name === 'analyst_query')
+    .parameters.properties;
+  assert.equal(analystProps.spotlight?.type, 'boolean');
+  delete analystProps.spotlight;
   const hudLayout = legacyTools.find((tool) => tool.name === 'set_hud')
     .parameters.properties.layout;
   assert.deepEqual(hudLayout.enum, ['tactical', 'minimal']);
@@ -1147,10 +1154,12 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // track_entity (fires) and frame_overhead say they turn their layer on;
   // control_cockpit's entry/exit and resolve_area's AREA_TIMEOUT describe
   // what they do. track_entity says a named layer that is off is turned on.
-  assert.equal(block.length, 31709, 'serialized tool schema length drifted');
+  // control_radio says what each action does (which ones make sound).
+  // fly_to_location takes the place by name only; the city preset IDs are gone.
+  assert.equal(block.length, 31223, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    'ce78d9cfefaa4ae29c037a2873268607daa62d7461d0f0fdb127f3c4e50ec1af',
+    'fbe6dbede221e9351c5b9cf5b7f23f9bd7d9441a0a976480abcdc223abbbcc04',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

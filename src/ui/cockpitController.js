@@ -5,6 +5,7 @@ import {
   readAircraftInfo,
   readSatelliteInfo,
   readVesselInfo,
+  navigateBridge,
   readSubjectCandidate,
   readSubjectLayerId,
   subjectContext,
@@ -581,6 +582,7 @@ export class CockpitViewController {
 Object.assign(CockpitViewController.prototype, {
   readAircraftInfo,
   readVesselInfo,
+  navigateBridge,
   readSatelliteInfo,
   beginOrbital,
   orbitalViewSignal,

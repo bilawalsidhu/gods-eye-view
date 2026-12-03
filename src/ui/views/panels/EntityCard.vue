@@ -25,7 +25,6 @@ import { reportingProviderCredit } from '../../../layers/wildlifeSightings/photo
 import { flagEmoji } from '../../../data/aircraftCountry.js';
 import { ownerMark, preloadOwnerFlags, shownOwnerMark } from '../../ownerFlag.js';
 import { compassName } from '../../spotConditions.js';
-import { satelliteSwath } from '../../satelliteSwath.js';
 import ItemCharts from './ItemCharts.vue';
 import EntityMark from './EntityMark.vue';
 import { markKind } from '../../entityMark.js';
@@ -40,6 +39,7 @@ import { pinMap } from '../../mapTiles.js';
 import PlaceDetails from './PlaceDetails.vue';
 import CardBack from './CardBack.vue';
 import { applyCardView, readCardView } from '../../cardView.js';
+import { SUGGESTED_LAYERS_SHOWN } from '../../layerSuggestions.js';
 import { captureCameraPin } from '../../frameStill.js';
 import { savedPhotoCredit } from '../../streetPhotoCredit.js';
 import { cameraSource } from '../../cameraCredit.js';
@@ -226,7 +226,8 @@ const orbitTiles = computed(() => {
   if (!Number.isFinite(orbit?.inclinationDeg)) return [];
   return [{ field: 'inclination', label: t('Inclination'), number: `${formatNumber(orbit.inclinationDeg, { maximumFractionDigits: 1 })}°`, unit: '' }];
 });
-const swath = computed(() => (card.value?.kind === 'satellite' ? satelliteSwath(satellite.value, card.value.altitudeM) : null));
+// The records keep only a positive sensor width (widestSwathKm).
+const swathKm = computed(() => satellite.value?.sensor?.swathKm ?? null);
 const OBJECT_TYPES = { PAY: () => t('Payload'), 'R/B': () => t('Rocket body'), DEB: () => t('Debris') };
 const OPS_STATUS = {
   '+': () => t('Operational'),
@@ -653,7 +654,7 @@ watch(
   <Transition name="entity-card">
     <section v-if="card" ref="cardRoot" id="entity-card" class="entity-card" :aria-label="t('Selected on the map')" :data-layer="card.layerId" :data-kind="card.kind">
       <!-- The hero leads: what the item looks like, then what it does. -->
-      <EntityPreview :card="card" :title="shownTitle" :swath-km="swath?.km ?? null" :position-withheld="locationWithheld">
+      <EntityPreview :card="card" :title="shownTitle" :swath-km="swathKm" :position-withheld="locationWithheld">
         <template #placeholder>
           <div class="entity-hero__placeholder" :class="{ 'entity-hero__placeholder--bare': !tiles.length }">
             <UiIcon class="entity-hero__glyph" :name="card.icon" :size="null" />
@@ -718,7 +719,12 @@ watch(
             <p class="view-context__hint" data-pinned-layer-hint>{{ pinnedLayer.available
               ? t('Turn on {layer} for more context.', { layer: pinnedLayer.name })
               : t('{layer} is unavailable. Showing the saved item.', { layer: pinnedLayer.name }) }}</p>
-            <SuggestedLayers v-if="pinnedLayer.available && finder.controlsMounted" :layers="[pinnedLayer]" @open="openPinnedLayer" />
+            <SuggestedLayers v-if="SUGGESTED_LAYERS_SHOWN && pinnedLayer.available && finder.controlsMounted" :layers="[pinnedLayer]" @open="openPinnedLayer" />
+            <!-- With suggestions off, the hint still leads to its layer in Data Layers. -->
+            <UiButton v-else-if="pinnedLayer.available && finder.controlsMounted" class="view-context__pointer" data-pinned-layer-open @click="openPinnedLayer">
+              <UiIcon name="layers" :size="null" />
+              <span class="view-context__pointer-text">{{ t('Open Data Layers') }}</span>
+            </UiButton>
           </template>
 
           <PlaceDetails v-if="isPlace && !contextNeedle" :key="`place:${card.key}`" :card="card" :airport-speeds="airportSpeeds" />
@@ -775,7 +781,7 @@ watch(
 
           <ItemCharts :active="!contextNeedle" :key="`charts:${card.key}`" :card="card" :tick="tick" />
 
-          <!-- Nearby, on every card; a satellite lists what is inside its swath. -->
+          <!-- Satellite cards use the imaging swath when known, or the Nearby radius. -->
           <SpotConditions
             v-if="!locationWithheld && Number.isFinite(card.lat) && Number.isFinite(card.lon) && !(isPlace && fromPin)"
             :key="card.key"
@@ -785,7 +791,7 @@ watch(
             :own-layer="card.layerId"
             :embedded="embedded"
             :approximate="approximatePosition(card)"
-            :swath-km="swath?.km ?? null"
+            :swath-km="swathKm"
             :settle-km="card.moving ? 25 : 1"
           />
 

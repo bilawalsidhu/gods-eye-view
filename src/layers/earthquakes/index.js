@@ -1,5 +1,6 @@
-import { fromDegrees } from '../../geo/ellipsoid.js';
-import { drawOf } from '../../render/rendererOf.js';
+import { fromDegrees, fromDegreesInto } from '../../geo/ellipsoid.js';
+import { drawOf, findCamera } from '../../render/rendererOf.js';
+import { heightsOf } from '../../queries/heights.js';
 import { worldClock } from '../../time/worldClock.js';
 import {
   SELECTED_CARD_SOURCE_OPTIONS,
@@ -45,6 +46,11 @@ const PICK_PREFIX = 'earthquake:';
 const EARTHQUAKE_FOCUS_RANGE_PER_RADIUS = 3.5;
 /** The selected quake's flat fill, faint under the painted gradient. */
 const SELECTED_DISC_ALPHA = 0.04;
+const EQ_HEIGHT_OPTS = Object.freeze({});
+const EQ_HEIGHT_TERRAIN_OPTS = Object.freeze({ against: 'terrain' });
+const EQ_HEIGHT_SAMPLE_MAX_CAM_ALT_M = 1_000_000;
+const EQ_HEIGHT_RETRY_MS = 5_000;
+const _heightQueryPoint = { lon: 0, lat: 0 };
 let instances = 0;
 
 /**
@@ -108,6 +114,9 @@ export function createEarthquakesLayer({
   // What the discs were drawn from, so analyst reads come from the layer, not the
   // drawing, and the timeline reads its marks ({ mag, time, place, usgsId }).
   let _events = [];
+  let _eventsByMag = [];
+  const _detectResult = [];
+  const _detectPool = [];
   let _uncover = null;
   // The marks last told to the clock, so a refresh with the same strong
   // quakes does not tell it again.
@@ -512,6 +521,7 @@ export function createEarthquakesLayer({
             depthKm,
             lon,
             lat,
+            position,
           };
           nextEvents.push(event);
           nextDiscs.push(
@@ -540,6 +550,9 @@ export function createEarthquakesLayer({
         nextDiscs.sort((a, b) => b.geometry.semiMajor - a.geometry.semiMajor);
         _discs.set(nextDiscs);
         _events = nextEvents;
+        _eventsByMag = nextEvents
+          .slice()
+          .sort((a, b) => (b.mag || 0) - (a.mag || 0));
         _eventById = new Map(
           nextEvents.map((event) => [event.stableId, event]),
         );
@@ -592,6 +605,8 @@ export function createEarthquakesLayer({
       _discs?.dispose();
       _discs = null;
       _events = [];
+      _eventsByMag = [];
+      _detectResult.length = 0;
       _eventById = new Map();
       _uncover?.();
       _uncover = null;
@@ -631,6 +646,178 @@ export function createEarthquakesLayer({
       if (!_discs || !_enabled || !_events.length) return [];
       const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
       return _events.slice(0, limit).map(contextRecord);
+    },
+
+    /**
+     * Detection-overlay seam: returns pooled seismic records sorted strongest
+     * magnitude first, coordinated with the earthquake overlay labels so
+     * detection brackets never double-label a quake label or selected card.
+     * @param {{maxCount?: number}} [options]
+     * @returns {Array<object>}
+     */
+    getDetectableObjects(options = {}) {
+      _detectResult.length = 0;
+      if (!_enabled || !_eventsByMag.length) return _detectResult;
+      const maxCount = Number.isFinite(options.maxCount)
+        ? Math.max(1, Math.floor(options.maxCount))
+        : _eventsByMag.length;
+      const limit = Math.min(_eventsByMag.length, maxCount);
+      const now = Date.now();
+      const camHeight = _viewer
+        ? (findCamera(_viewer)?.pose?.()?.height ?? null)
+        : null;
+      const allowHeightSample = !(
+        Number.isFinite(camHeight) && camHeight > EQ_HEIGHT_SAMPLE_MAX_CAM_ALT_M
+      );
+      const heights =
+        !groundHeight && allowHeightSample && _viewer
+          ? heightsOf(_viewer)
+          : null;
+      const canQuery = heights !== null;
+      let heightSamplesLeft = allowHeightSample
+        ? groundHeight || canQuery
+          ? 4
+          : 0
+        : 0;
+      for (let i = 0; i < limit; i++) {
+        const event = _eventsByMag[i];
+        const mag = Number(event.mag) || 0;
+        if (!event._detPos) {
+          event._detPos = fromDegrees(event.lon, event.lat, 0);
+          event._detHeight = null;
+          event._detHeightMisses = 0;
+          event._detHeightRetryAt = 0;
+        }
+        // Sample ground height only while unresolved and below 1,000 km
+        // altitude; once resolved, cache it forever. After two consecutive
+        // misses (off-screen/far-side/unloaded tile), back off per event so
+        // synchronous terrain raycasts never stall every detection solve frame.
+        if (
+          event._detHeight === null &&
+          heightSamplesLeft > 0 &&
+          !(event._detHeightRetryAt > now)
+        ) {
+          heightSamplesLeft--;
+          let h = null;
+          if (groundHeight) {
+            try {
+              const sampled = groundHeight(_viewer, event.lon, event.lat);
+              if (
+                Number.isFinite(sampled) &&
+                sampled >= -500 &&
+                sampled <= 9000
+              ) {
+                h = sampled;
+              }
+            } catch {
+              // ignore height query failure
+            }
+          } else if (canQuery) {
+            _heightQueryPoint.lon = event.lon;
+            _heightQueryPoint.lat = event.lat;
+            try {
+              let sampled = heights.now(_heightQueryPoint, EQ_HEIGHT_OPTS);
+              if (
+                !(
+                  Number.isFinite(sampled) &&
+                  sampled >= -500 &&
+                  sampled <= 9000
+                ) &&
+                heightSamplesLeft > 0
+              ) {
+                heightSamplesLeft--;
+                sampled = heights.now(
+                  _heightQueryPoint,
+                  EQ_HEIGHT_TERRAIN_OPTS,
+                );
+              }
+              if (
+                Number.isFinite(sampled) &&
+                sampled >= -500 &&
+                sampled <= 9000
+              ) {
+                h = sampled;
+              }
+            } catch {
+              // ignore height query failure
+            }
+          }
+          if (h !== null) {
+            if (Math.abs(h) > 0.5) {
+              fromDegreesInto(event.lon, event.lat, h, event._detPos);
+            }
+            event._detHeight = h;
+            event._detHeightMisses = 0;
+            event._detHeightRetryAt = 0;
+          } else {
+            event._detHeightMisses = (event._detHeightMisses || 0) + 1;
+            if (event._detHeightMisses >= 2) {
+              event._detHeightRetryAt = now + EQ_HEIGHT_RETRY_MS;
+            }
+          }
+        }
+        if (event._detId === undefined) {
+          event._detId = `M${mag.toFixed(1)}`;
+          event._detDepthText = Number.isFinite(event.depthKm)
+            ? `${Math.max(0, Math.round(event.depthKm))}KM`
+            : '';
+          event._detAgeBucket = Number.NaN;
+          event._detMetric = event._detDepthText;
+        }
+        let olderThanDay = false;
+        let ageBucket = -1;
+        if (Number.isFinite(event.time)) {
+          const ageMs = Math.max(0, now - event.time);
+          olderThanDay = ageMs > 86_400_000;
+          const ageHours = ageMs / 3_600_000;
+          if (ageHours < 1) ageBucket = 0;
+          else if (ageHours < 48) ageBucket = Math.round(ageHours);
+          else ageBucket = 1000 + Math.round(ageHours / 24);
+        }
+        if (event._detAgeBucket !== ageBucket) {
+          event._detAgeBucket = ageBucket;
+          let ageText = '';
+          if (ageBucket === 0) ageText = '<1H';
+          else if (ageBucket > 0 && ageBucket < 1000) ageText = `${ageBucket}H`;
+          else if (ageBucket >= 1000) ageText = `${ageBucket - 1000}D`;
+          event._detMetric =
+            event._detDepthText && ageText
+              ? `${event._detDepthText} · ${ageText}`
+              : event._detDepthText || ageText;
+        }
+        let salience = mag >= 6.5 ? 3 : mag >= 5.5 ? 2 : mag >= 4.5 ? 1 : 0;
+        if (olderThanDay && salience > 0) salience -= 1;
+        let entry = _detectPool[i];
+        if (!entry) {
+          entry = {
+            sourceId: '',
+            position: null,
+            id: '',
+            metric: '',
+            type: 'QUAKE',
+            tier: 'seismic',
+            magnitude: 0,
+            salience: 0,
+            cardSourceId: EARTHQUAKE_OVERLAY_SOURCE_ID,
+            cardEntryId: '',
+            skipLabel: false,
+          };
+          _detectPool[i] = entry;
+        }
+        entry.sourceId = event.stableId;
+        entry.position = event._detPos;
+        entry.id = event._detId;
+        entry.metric = event._detMetric;
+        entry.type = 'QUAKE';
+        entry.tier = 'seismic';
+        entry.magnitude = mag;
+        entry.salience = salience;
+        entry.cardSourceId = EARTHQUAKE_OVERLAY_SOURCE_ID;
+        entry.cardEntryId = event.stableId;
+        entry.skipLabel = event.stableId === _selectedId;
+        _detectResult.push(entry);
+      }
+      return _detectResult;
     },
 
     getStats() {
