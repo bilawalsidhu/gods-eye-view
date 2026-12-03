@@ -54,12 +54,6 @@
   background: rgb(var(--color-black-rgb) / 0.12);
 }
 
-.data-library-close {
-  min-width: 30px;
-  font-size: 16px;
-  line-height: 1;
-}
-
 /* At a glance: four stat tiles above the intro. Text tokens only. */
 .data-library-stats {
   display: grid;
@@ -143,13 +137,8 @@
   font: 10px/1.4 var(--font-mono);
 }
 
-.data-library-reset {
-  min-height: 26px;
-  padding: 3px 10px;
-  font: 600 10px/1.4 var(--font-mono);
-  letter-spacing: 1px;
-}
-
+/* Remove all is the kit's danger action (action-button.css). Armed, it
+   waits for the confirming click in the danger colour. */
 .data-library-reset.is-armed {
   border-color: var(--panel-surface-error);
   color: var(--panel-surface-error);
@@ -229,15 +218,7 @@
   gap: 4px;
 }
 
-.data-library-badge {
-  padding: 0 5px;
-  border: 1px solid var(--glass-border-hover);
-  border-radius: 4px;
-  color: var(--text-secondary);
-  font: 600 9px/1.6 var(--font-mono);
-  letter-spacing: 0.08em;
-}
-
+/* A badge is a read-only chip (chip.css); a tone keys it with a colour. */
 .data-library-badge--good {
   border-color: var(--accent-glow);
   color: var(--accent);

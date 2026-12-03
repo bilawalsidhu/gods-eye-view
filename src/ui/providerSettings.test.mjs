@@ -4,6 +4,7 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createPinia } from 'pinia';
 import { createApp, defineComponent, h, nextTick } from 'vue';
 import { initKeySetup } from '../keySetup.js';
@@ -160,6 +161,101 @@ test('the chip counts what is missing and the rows render from the status', asyn
     'configured externally',
   );
   assert.equal(firms.querySelector('.key-setup-fields') === null, true);
+});
+
+test('the dialog’s controls are the kit’s: close, main action, chips, fields and the Esc key box', async (t) => {
+  const { $ } = await fixture(t);
+  const classes = (element) => [...element.classList];
+  const has = (element, ...names) =>
+    names.every((name) => element.classList.contains(name));
+  // The shared header's close, and the footer's one main action.
+  assert.ok(has($('[data-key-setup-close]'), 'ui-close-button', 'ui-button--icon'));
+  const apply = $('[data-key-setup-apply]');
+  assert.ok(has(apply, 'ui-button--primary', 'ui-button--regular'), classes(apply));
+  assert.equal(apply.closest('.ui-dialog-footer') !== null, true);
+  assert.equal(
+    document.querySelectorAll('#key-setup .ui-button--primary').length,
+    1,
+    'one main action',
+  );
+  // Esc is a key box beside what it does; no hint is written as text.
+  const hint = $('.key-setup-hint');
+  assert.equal(hint.querySelector('kbd.ui-kbd').textContent, 'Esc');
+  assert.equal(hint.textContent, 'EscClose');
+  // A row: chips, the kit's field, then its actions, the link first.
+  const google = $('[data-key-id="google-maps"]');
+  assert.ok(has(google.querySelector('.key-setup-exposed'), 'ui-chip'));
+  assert.ok(has(google.querySelector('input'), 'gev-field'));
+  const openai = $('[data-key-id="openai"]');
+  assert.deepEqual(
+    [...openai.children].map((child) => child.className),
+    [
+      'key-setup-row-head',
+      'key-setup-unlocks',
+      'key-setup-fields',
+      'key-setup-actions',
+      'key-setup-cloud-auth',
+    ],
+  );
+  const [get, remove] = openai.querySelector('.key-setup-actions').children;
+  assert.equal(get.tagName, 'A');
+  assert.ok(has(get, 'ui-chip', 'key-setup-get'), 'a chip that is a link');
+  assert.ok(
+    has(remove, 'ui-button--action', 'ui-button--danger', 'ui-button--small'),
+    classes(remove),
+  );
+  assert.ok(
+    has(
+      openai.querySelector('.key-setup-cloud-auth-toggle'),
+      'ui-button--action',
+      'ui-button--small',
+    ),
+  );
+  assert.ok(
+    has($('[data-key-id="firms"] .key-setup-external'), 'ui-chip'),
+    'an external key keeps its link and has no fields',
+  );
+  assert.equal(
+    $('[data-key-id="firms"] .key-setup-actions .key-setup-get').textContent,
+    'MANAGE ↗',
+  );
+});
+
+test('on a phone the dialog fits the screen and a row stacks, its actions on a line that wraps', () => {
+  const css = readFileSync(
+    new URL('./styles/provider-settings.css', import.meta.url),
+    'utf8',
+  ).replace(/\/\*[\s\S]*?\*\//g, '');
+  const phone = css.slice(css.indexOf('@media (max-width: 620px)'));
+  assert.match(
+    phone,
+    /#key-setup \{\s*width: calc\(\s*100vw - max\(0\.75rem, env\(safe-area-inset-left\)\) -\s*max\(0\.75rem, env\(safe-area-inset-right\)\)\s*\);/,
+  );
+  assert.match(
+    phone,
+    /\.key-setup-row \{\s*grid-template-columns: minmax\(0, 1fr\);\s*\}/,
+  );
+  assert.match(
+    phone,
+    /\.key-setup-actions \{\s*display: flex;\s*flex-wrap: wrap;/,
+  );
+  // Nothing is cut short: a label wraps inside its button.
+  assert.match(phone, /white-space: normal;/);
+  assert.doesNotMatch(css, /text-overflow:\s*ellipsis/);
+  // The rows scroll; the header and the footer do not.
+  assert.match(css, /\.key-setup-rows \{[^}]*overflow-y: auto;/);
+  // A touch screen: every control's tap area is the kit's (a button's and a
+  // link chip's `::after`, a field at the regular height). The only rule here
+  // for a coarse pointer hides the Esc hint.
+  const coarse = [...css.matchAll(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/g)];
+  assert.deepEqual(
+    coarse.map((match) => match[1].replace(/\s+/g, ' ').trim()),
+    ['.key-setup-hint { display: none; }'],
+  );
+  assert.match(
+    css,
+    /\.key-setup-fields \.gev-field \{[^}]*min-height: var\(--button-height-regular\);/,
+  );
 });
 
 test('the chip opens the dialog onto its first field; closing fades it and restores the status line', async (t) => {

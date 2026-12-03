@@ -22,10 +22,9 @@
   overflow: hidden;
   color: var(--text-primary);
   /* The same frosted glass as the side panels, so the card reads as part of
-     the shell rather than a separate dialog. */
+     the shell rather than a separate dialog. The border, header and footer
+     are the shared dialog frame's (dialog.css). */
   background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--panel-radius);
   box-shadow:
     0 8px 32px rgb(var(--color-black-rgb) / 0.5),
     0 0 0 1px rgb(var(--color-white-rgb) / 0.03) inset,
@@ -87,34 +86,18 @@
   pointer-events: none;
 }
 
-.first-run-header,
+/* The footer's own words; the row itself is the shared footer (dialog.css). */
 .first-run-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
   color: rgb(var(--color-text-cool-rgb) / 0.6);
   font-family: var(--font-mono);
   font-size: 0.75rem;
-  letter-spacing: 0.08rem;
+  letter-spacing: 0.055rem;
   text-transform: uppercase;
-}
-
-.first-run-kicker {
-  color: rgb(var(--color-accent-mid-rgb) / 0.86);
-}
-
-#first-run-launcher h2 {
-  margin-top: 0.6rem;
-  font-family: var(--font-mono);
-  font-size: clamp(1.25rem, 2.4vw, 1.75rem);
-  font-weight: 500;
-  letter-spacing: -0.045rem;
 }
 
 #first-run-description {
   max-width: 29rem;
-  margin-top: 0.3rem;
+  margin-top: 0.65rem;
   color: rgb(var(--color-text-primary-rgb) / 0.66);
   font-size: 0.78rem;
   line-height: 1.5;
@@ -162,22 +145,16 @@
   background: rgb(var(--color-accent-mid-rgb) / 0.16);
 }
 
+/* A tag is a read-only chip (chip.css), keyed with a colour. */
 .first-run-tag {
-  padding: 0.08rem 0.4rem;
+  border-color: rgb(var(--color-accent-mid-rgb) / 0.38);
   color: rgb(var(--color-accent-mid-rgb) / 0.86);
-  font-family: var(--font-mono);
-  font-size: 0.5rem;
-  font-weight: 500;
-  letter-spacing: 0.08rem;
-  text-transform: uppercase;
-  border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.38);
-  border-radius: 999px;
   white-space: nowrap;
 }
 
 .first-run-tag--soon {
-  color: rgb(var(--color-text-cool-rgb) / 0.55);
   border-color: rgb(var(--color-text-cool-rgb) / 0.22);
+  color: rgb(var(--color-text-cool-rgb) / 0.55);
 }
 
 /* Shared tile surface: modes, tiers, missions and link cards. */
@@ -205,10 +182,10 @@
   padding: 0.7rem 2.2rem 0.7rem 0.7rem;
 }
 
+/* The mode in use is the selected one: the selected look (selected.css). */
 .first-run-mode[data-first-run-mode='god'] {
-  background: rgb(var(--color-accent-muted-rgb) / 0.14);
-  border-color: rgb(var(--color-accent-mid-rgb) / 0.62);
-  box-shadow: 0 0 1.4rem rgb(var(--color-accent-rgb) / 0.08);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 .first-run-mode[data-first-run-mode='analyst'] {
@@ -226,9 +203,9 @@
 }
 
 .first-run-mode[data-first-run-mode='god'] .first-run-radio {
-  border-color: var(--color-accent-mid);
+  border-color: var(--selected-border);
   box-shadow: inset 0 0 0 0.2rem rgb(var(--color-surface-blue-rgb) / 0.96);
-  background: var(--color-accent-mid);
+  background: var(--selected-border);
 }
 
 .first-run-mode-body,
@@ -401,17 +378,17 @@
   font-size: 1rem;
 }
 
-/* The selected start: what ENTER KEYHOLE will run. */
+/* The selected start, what ENTER KEYHOLE will run: the selected look
+   (selected.css). */
 .first-run-missions button[aria-pressed='true'] {
-  background: rgb(var(--color-accent-muted-rgb) / 0.18);
-  border-color: rgb(var(--color-accent-mid-rgb) / 0.75);
-  box-shadow: inset 0 0 0 1px rgb(var(--color-accent-mid-rgb) / 0.35);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 .first-run-missions
   button[aria-pressed='true']
   > .material-symbols-outlined:first-child {
-  color: var(--color-accent-mid);
+  color: var(--selected-text);
 }
 
 .first-run-missions button:hover,
@@ -425,8 +402,7 @@ a.first-run-link-card:focus-visible {
 
 /* aria-disabled, not :disabled — the JS keeps the buttons focusable while a
    mission runs so the keyboard is never dumped out of the launcher mid-flight. */
-.first-run-missions button[aria-disabled='true'],
-.first-run-enter[aria-disabled='true'] {
+.first-run-missions button[aria-disabled='true'] {
   cursor: wait;
   opacity: 0.48;
   pointer-events: none;
@@ -488,69 +464,21 @@ a.first-run-link-card:focus-visible {
   font-size: 1.05rem;
 }
 
+/* Browse stories is a kit action (action-button.css); the card places it. */
 .first-run-link-button {
   flex: none;
-  padding: 0.42rem 0.7rem;
-  color: rgb(var(--color-text-tint-rgb) / 0.92);
-  background: transparent;
-  cursor: pointer;
-  font-family: var(--font-mono);
-  font-size: 0.58rem;
-  letter-spacing: 0.1rem;
-  text-decoration: none;
-  white-space: nowrap;
-  border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.5);
-  border-radius: 0.35rem;
-  transition:
-    background var(--transition-fast),
-    border-color var(--transition-fast);
 }
 
-.first-run-link-button:not([aria-disabled='true']):hover,
-.first-run-link-button:focus-visible {
-  background: rgb(var(--color-accent-muted-rgb) / 0.2);
-  border-color: var(--color-accent-mid);
-  outline: none;
-}
-
-.first-run-link-button[aria-disabled='true'] {
-  color: rgb(var(--color-text-primary-rgb) / 0.5);
-  border-color: rgb(var(--color-text-cool-rgb) / 0.2);
-  cursor: default;
-}
-
-/* ── The main action ── */
+/* ── The main action: the kit's primary button (action-button.css); its
+   arrow is sized here. ── */
 .first-run-enter {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.62rem 1rem;
-  color: var(--color-surface-blue);
-  font-family: var(--font-mono);
-  font-size: 0.66rem;
-  font-weight: 600;
-  letter-spacing: 0.12rem;
-  text-transform: none;
-  background: var(--color-accent-mid);
-  border: 1px solid var(--color-accent-mid);
-  border-radius: 0.4rem;
-  box-shadow: 0 0 1.4rem rgb(var(--color-accent-mid-rgb) / 0.25);
-  cursor: pointer;
-  transition:
-    background var(--transition-fast),
-    box-shadow var(--transition-fast);
 }
 
 .first-run-enter .material-symbols-outlined {
   font-size: 1rem;
-}
-
-.first-run-enter:hover,
-.first-run-enter:focus-visible {
-  background: var(--color-accent-mid);
-  box-shadow: 0 0 1.8rem rgb(var(--color-accent-mid-rgb) / 0.45);
-  outline: 2px solid rgb(var(--color-accent-mid-rgb) / 0.5);
-  outline-offset: 2px;
 }
 
 /* ── Compact rows: everything below the mode choice stays short, so the card
@@ -638,10 +566,6 @@ a.first-run-link-card:focus-visible {
   min-height: 2.6rem;
 }
 
-.first-run-link-button {
-  padding: 0.3rem 0.6rem;
-}
-
 /* More from Halfpixel: one-line link chips. */
 .first-run-link-card--quiet {
   padding: 0.28rem 0.6rem 0.28rem 0.4rem;
@@ -662,6 +586,11 @@ a.first-run-link-card:focus-visible {
   height: 1.3rem;
   font-size: 0.5rem;
   border-radius: 50%;
+}
+
+/* A badge that is an icon (YouTube's play mark), sized to the letters. */
+.first-run-link-card--quiet .first-run-link-badge .material-symbols-outlined {
+  font-size: 0.85rem;
 }
 
 .first-run-link-card--quiet .first-run-link-body strong {
@@ -687,13 +616,7 @@ a.first-run-link-card:focus-visible {
   font-size: 1.1rem;
 }
 
-#first-run-launcher h2 {
-  margin-top: 0.35rem;
-  font-size: clamp(1.15rem, 2vw, 1.5rem);
-}
-
 #first-run-description {
-  margin-top: 0.2rem;
   max-width: 40rem;
 }
 
@@ -1089,18 +1012,6 @@ a.first-run-link-card:focus-visible {
   }
 }
 
-/* Selection reads in orange: the chosen mode and the chosen start. */
-.first-run-mode[data-first-run-mode='god'],
-.first-run-missions button[aria-pressed='true'] {
-  border-color: rgb(var(--color-feed-degraded-rgb) / 0.85);
-  box-shadow: inset 0 0 0 1px rgb(var(--color-feed-degraded-rgb) / 0.3);
-}
-
-.first-run-mode[data-first-run-mode='god'] .first-run-radio {
-  border-color: var(--color-feed-degraded);
-  background: var(--color-feed-degraded);
-}
-
 /* A mini timeline under the globe: the playhead sweeps the track and the
    played part lights up behind it. Paused partway while not selected. */
 .first-run-time-track,
@@ -1174,20 +1085,6 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
   color: var(--color-accent-bright);
 }
 
-.first-run-link-button:not([aria-disabled='true']):hover,
-.first-run-link-button:focus-visible {
-  color: var(--color-text-tint);
-  border-color: var(--color-accent-bright);
-}
-
-.first-run-enter:hover,
-.first-run-enter:focus-visible {
-  background: var(--color-accent-bright);
-  border-color: var(--color-accent-bright);
-  box-shadow: 0 0 1.4rem rgb(var(--color-accent-bright-rgb) / 0.35);
-  outline-color: rgb(var(--color-accent-bright-rgb) / 0.5);
-}
-
 #first-run-launcher [data-callout]:hover::before,
 #first-run-launcher [data-callout]:focus-visible::before {
   background: rgb(var(--color-accent-bright-rgb) / 0.85);
@@ -1198,36 +1095,23 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
   border-color: rgb(var(--color-accent-bright-rgb) / 0.55);
 }
 
-/* A selected chip keeps its orange border on hover. */
+/* A selected start keeps the selected look under the pointer. */
 .first-run-missions button[aria-pressed='true']:hover,
 .first-run-missions button[aria-pressed='true']:focus-visible {
-  border-color: rgb(var(--color-feed-degraded-rgb) / 0.85);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
 }
 
 /* ── Steps ── */
-.first-run-header {
-  position: relative;
-}
-
+/* The dots sit in the header row, between the title and the close button
+   (UiDialogHeader's `extra` slot), so a long title wraps beside them. */
 .first-run-dots {
-  position: absolute;
-  left: 50%;
   display: flex;
+  flex: none;
   gap: 0.4rem;
   margin: 0;
   padding: 0;
   list-style: none;
-  transform: translateX(-50%);
-}
-
-/* The dots sit centred over the row, outside its flow, so the kicker and
-   Skip each keep to their own half: a long locale wraps instead of running
-   under the dots. (At 620px and below the dots join the flow.) */
-@media (min-width: 621px) {
-  .first-run-kicker,
-  .first-run-dismiss {
-    max-width: calc(50% - 2.4rem);
-  }
 }
 
 .first-run-dots li {
@@ -1241,12 +1125,12 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
 }
 
 .first-run-dots li.done {
-  background: rgb(var(--color-accent-mid-rgb) / 0.45);
+  background: rgb(var(--color-accent-rgb) / 0.45);
 }
 
 .first-run-dots li.on {
   width: 1.4rem;
-  background: var(--color-accent-mid);
+  background: var(--accent);
 }
 
 .first-run-step {
@@ -1468,25 +1352,8 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
   }
 }
 
-/* Footer: Back sits before the main action. */
-.first-run-back {
-  padding: 0.5rem 0.9rem;
-  color: rgb(var(--color-text-cool-rgb) / 0.75);
-  font-family: var(--font-mono);
-  font-size: 0.62rem;
-  letter-spacing: 0.12rem;
-  background: none;
-  border: 1px solid rgb(var(--color-text-cool-rgb) / 0.2);
-  border-radius: 0.4rem;
-  cursor: pointer;
-}
-
-.first-run-back:hover,
-.first-run-back:focus-visible {
-  color: var(--color-text-tint);
-  border-color: rgb(var(--color-accent-bright-rgb) / 0.6);
-}
-
+/* Footer: Back, a kit action (action-button.css), sits before the main
+   action. */
 /* Each step is short, so the card fits its content: its top stays on the
    HUD band, and it may grow at most to the band's bottom. */
 #first-run-launcher {
@@ -1525,76 +1392,12 @@ a.first-run-link-card:focus-visible .first-run-link-badge {
   line-clamp: 2;
 }
 
-.first-run-footer .first-run-enter {
-  padding: 0.5rem 0.9rem;
-}
-
-.first-run-footer {
-  margin-top: 0.55rem;
-  padding-top: 0.55rem;
-  border-top: 1px solid rgb(var(--color-accent-mid-rgb) / 0.14);
-  font-size: 0.75rem;
-  letter-spacing: 0.055rem;
-}
-
-.first-run-dismiss {
-  position: relative;
-  padding: 0;
-  padding-inline-start: 0.75rem;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-  cursor: pointer;
-}
-
-/* A 44px touch target drawn outside the layout, so the header row keeps the
-   height of its one line of text; a 44px button box would nearly treble it. */
-.first-run-dismiss::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  right: 0;
-  left: 0;
-  height: 44px;
-  transform: translateY(-50%);
-}
-
-.first-run-dismiss:hover,
-.first-run-dismiss:focus-visible {
-  color: rgb(var(--color-accent-mid-rgb) / 0.86);
-}
-
-.first-run-dismiss-touch {
-  display: none;
-}
-
-/* No hover and a coarse pointer: a phone or tablet, where ESC means nothing. */
-@media (hover: none) and (pointer: coarse) {
-  .first-run-dismiss-key {
-    display: none;
-  }
-  .first-run-dismiss-touch {
-    display: inline;
-  }
-}
-
 .first-run-suppress {
   gap: 0.4rem;
   color: rgb(var(--color-text-cool-rgb) / 0.66);
   text-transform: none;
   font-size: 0.62rem;
   letter-spacing: 0.02rem;
-  cursor: pointer;
-}
-
-.first-run-suppress input {
-  width: 0.82rem;
-  height: 0.82rem;
-  margin: 0;
-  accent-color: var(--color-accent-mid);
   cursor: pointer;
 }
 
@@ -1653,13 +1456,9 @@ body.scene-playback-mode .first-run-backdrop {
     transform: translate(-50%, 0) scale(1);
   }
   /* The card has to clear the dock on a 375 x 812 phone, so the sections
-     stack into one column and scroll. The dismiss button stays: it is the only
+     stack into one column and scroll. The close button stays: it is the only
      way to close the card without choosing on a phone, which has no ESC key. */
-  #first-run-launcher h2 {
-    margin-top: 0.45rem;
-  }
   #first-run-description {
-    margin-top: 0.25rem;
     font-size: 0.72rem;
   }
   .first-run-choices {
@@ -1718,12 +1517,8 @@ body.scene-playback-mode .first-run-backdrop {
   .first-run-preview {
     display: none;
   }
-  #first-run-launcher h2 {
-    margin-top: 0.3rem;
-    font-size: 1.1rem;
-  }
   #first-run-description {
-    margin-top: 0.2rem;
+    margin-top: 0.4rem;
     font-size: 0.7rem;
     line-height: 1.4;
   }
@@ -1818,10 +1613,6 @@ body:not(.mobile-shell) #first-run-launcher.visible {
 }
 
 @media (max-width: 620px) {
-  .first-run-dots {
-    position: static;
-    transform: none;
-  }
   .first-run-tips,
   .first-run-missions--tiles {
     grid-template-columns: minmax(0, 1fr);
@@ -1845,7 +1636,10 @@ body:not(.mobile-shell) #first-run-launcher.visible {
     max-height: calc(100dvh - 6.55rem);
   }
 }
-.first-run-back[aria-disabled='true'] {
+/* aria-disabled, not :disabled: Back and Browse stories keep keyboard focus
+   while the steps change or a mission starts. */
+.first-run-back[aria-disabled='true'],
+.first-run-link-button[aria-disabled='true'] {
   opacity: 0.5;
   cursor: wait;
 }

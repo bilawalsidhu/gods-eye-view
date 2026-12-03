@@ -109,7 +109,7 @@ function otherOnOffs(source) {
 // with its reason, and the last test drops an entry that goes.
 const CHECKBOXES = {
   'src/ui/views/WelcomeView.vue':
-    '"Don\'t show this again": a choice recorded on the way out of a dialog (#2076 owns the file)',
+    '"Don\'t show this again": a choice recorded on the way out of a dialog',
   'src/ui/views/panels/DataLibraryDialog.vue':
     '"Only what this instance serves": filters the list under it',
   'src/ui/views/stories/ExploreScreen.vue':

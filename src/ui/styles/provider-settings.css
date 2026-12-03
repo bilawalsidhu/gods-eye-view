@@ -1,7 +1,8 @@
 /* ============================================================
    POWER UP — in-app key setup (dev server only, src/keySetup.js)
-   Same voice as the first-run launcher: glass card, cyan trim,
-   mono kickers. The chip retires once every key is configured.
+   Same voice as the first-run launcher: a glass card in the shared
+   dialog frame (dialog.css), which draws its border, header, footer
+   and main action. The chip retires once every key is configured.
    ============================================================ */
 
 /* The chip sits in the bottom-right corner row (#corner-actions,
@@ -75,8 +76,6 @@
       rgb(var(--color-surface-rgb) / 0.95)
     ),
     rgb(var(--color-surface-blue-rgb) / 0.96);
-  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.42);
-  border-radius: 0.65rem;
   box-shadow:
     0 1.4rem 4.5rem rgb(var(--color-black-rgb) / 0.72),
     0 0 2.5rem rgb(var(--color-accent-rgb) / 0.09),
@@ -116,12 +115,12 @@
   pointer-events: none;
 }
 
-.key-setup-header,
-.key-setup-footer {
-  display: flex;
+/* The footer's hint: the Esc key box (kbd.css) and what it does. The row
+   itself is the shared footer, its main action the kit's (dialog.css). */
+.key-setup-hint {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+  gap: 0.4rem;
   color: rgb(var(--color-text-cool-rgb) / 0.6);
   font-family: var(--font-mono);
   font-size: 0.58rem;
@@ -129,45 +128,17 @@
   text-transform: uppercase;
 }
 
-.key-setup-kicker {
-  color: rgb(var(--color-accent-bright-rgb) / 0.86);
-}
-
-/* A UiCloseButton (close-button.css). */
-.key-setup-close {
-  display: grid;
-  place-items: center;
-  padding: 0.15rem;
-  color: rgb(var(--color-text-cool-rgb) / 0.6);
-  border: 1px solid transparent;
-  border-radius: 0.3rem;
-  transition:
-    color var(--transition-fast),
-    border-color var(--transition-fast);
-}
-
-.key-setup-close:hover,
-.key-setup-close:focus-visible {
-  color: rgb(var(--color-text-tint-rgb) / 0.95);
-  border-color: rgb(var(--color-accent-bright-rgb) / 0.5);
-  outline: none;
-}
-
-.key-setup-close .material-symbols-outlined {
-  font-size: 1rem;
-}
-
-#key-setup h2 {
-  margin-top: 0.6rem;
-  font-family: var(--font-mono);
-  font-size: clamp(1.25rem, 2.4vw, 1.75rem);
-  font-weight: 500;
-  letter-spacing: -0.045rem;
+/* A touch screen has no Esc: the close button says it alone. */
+@media (pointer: coarse) {
+  .key-setup-hint {
+    display: none;
+  }
 }
 
 #key-setup-description {
+  flex: none;
   max-width: 31rem;
-  margin-top: 0.3rem;
+  margin-top: 0.65rem;
   color: rgb(var(--color-text-primary-rgb) / 0.66);
   font-size: 0.78rem;
   line-height: 1.5;
@@ -182,21 +153,32 @@
 
 .key-setup-rows {
   display: grid;
+  flex: 1 1 auto;
   gap: 0.42rem;
   margin-top: 1rem;
-  min-height: 0;
+  min-height: min(9rem, 30dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
 
+/* A row: its title line with the provider's link at the end, what the key
+   unlocks, its fields, then Remove. Two columns, so the link sits beside the
+   title while the rest spans the row. */
 .key-setup-row {
   display: grid;
-  gap: 0.35rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
   padding: 0.6rem 0.7rem;
   background: rgb(var(--color-accent-deep-rgb) / 0.14);
   border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.15);
   border-radius: 0.42rem;
+}
+
+.key-setup-row > * {
+  grid-column: 1 / -1;
+  min-width: 0;
 }
 
 .key-setup-row[data-set='true'] {
@@ -204,17 +186,21 @@
   border-color: rgb(var(--color-success-rgb) / 0.32);
 }
 
-.key-setup-row-head {
+.key-setup-row > .key-setup-row-head {
   display: flex;
+  flex-wrap: wrap;
+  grid-column: 1;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.3rem 0.5rem;
   font-family: var(--font-mono);
 }
 
 .key-setup-row-head strong {
+  min-width: 0;
   font-size: 0.7rem;
   font-weight: 600;
   letter-spacing: 0.08rem;
+  overflow-wrap: anywhere;
 }
 
 .key-setup-led {
@@ -234,46 +220,45 @@
   font-size: 0.55rem;
 }
 
+/* Two read-only chips (chip.css), each keyed with a colour: a key that runs
+   in the browser, and one this app does not manage. */
 .key-setup-exposed {
-  padding: 0.05rem 0.3rem;
+  border-color: rgb(var(--color-feed-stale-rgb) / 0.3);
   color: rgb(var(--color-feed-stale-rgb) / 0.75);
-  font-size: 0.5rem;
-  letter-spacing: 0.06rem;
-  text-transform: uppercase;
-  border: 1px solid rgb(var(--color-feed-stale-rgb) / 0.3);
-  border-radius: 0.3rem;
 }
 
+.key-setup-external {
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.28);
+  color: rgb(var(--color-accent-bright-rgb) / 0.7);
+}
+
+/* The row's actions. On a wide dialog they are cells of the row: the
+   provider's link beside the title, Remove under the fields. */
+.key-setup-actions {
+  display: contents;
+}
+
+/* The provider's page: a chip that is a link (chip.css; its tap area is the
+   kit's, tap-area.css), keyed with the accent. */
 .key-setup-get {
-  margin-left: auto;
+  grid-row: 1;
+  grid-column: 2;
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.28);
   color: rgb(var(--color-accent-bright-rgb) / 0.75);
-  font-size: 0.58rem;
-  letter-spacing: 0.08rem;
   text-decoration: none;
   white-space: nowrap;
 }
 
 .key-setup-get:hover,
 .key-setup-get:focus-visible {
+  border-color: rgb(var(--color-accent-bright-rgb) / 0.65);
   color: var(--color-accent-bright);
-  text-decoration: underline;
-  outline: none;
 }
 
-/* Touch: a row's Get key link and its fields answer a finger over the kit's
-   tap area (tap-area.css). The link's padding adds no height to its row,
-   and the link sits above the line of text under it. */
-@media (pointer: coarse) {
-  .key-setup-get {
-    position: relative;
-    z-index: 1;
-    margin-block: -10px;
-    padding-block: 10px;
-  }
-
-  .key-setup-fields input {
-    min-height: var(--tap-area);
-  }
+/* Remove is the kit's danger action (action-button.css); the row places it. */
+.key-setup-remove {
+  grid-column: 1 / -1;
+  justify-self: start;
 }
 
 .key-setup-unlocks {
@@ -287,33 +272,39 @@
   gap: 0.3rem;
 }
 
-.key-setup-fields input {
+/* A key's field is the kit's field (form-field.css) at the regular control
+   height, which is a finger's tap area too, in the dialog's own palette and
+   the mono face a key reads best in. */
+#key-setup {
+  --gev-field-background: rgb(var(--color-surface-blue-rgb) / 0.72);
+  --gev-field-border-color: rgb(var(--color-accent-mid-rgb) / 0.22);
+  --gev-field-color: rgb(var(--color-text-tint-rgb) / 0.92);
+}
+
+.key-setup-fields .gev-field {
+  box-sizing: border-box;
   width: 100%;
-  padding: 0.42rem 0.55rem;
-  color: rgb(var(--color-text-tint-rgb) / 0.92);
+  min-height: var(--button-height-regular);
+  border-radius: var(--button-radius);
   font-family: var(--font-mono);
   font-size: 0.66rem;
-  background: rgb(var(--color-surface-blue-rgb) / 0.72);
-  border: 1px solid rgb(var(--color-accent-mid-rgb) / 0.22);
-  border-radius: 0.32rem;
 }
 
-.key-setup-fields input:focus {
-  border-color: rgb(var(--color-accent-bright-rgb) / 0.65);
-  outline: none;
-}
-
-.key-setup-fields input::placeholder {
+.key-setup-fields .gev-field::placeholder {
   color: rgb(var(--color-text-cool-rgb) / 0.42);
 }
 
+/* Cloud voice sign-in: what is in use, and the kit action that switches it.
+   The action drops under the words where the row is too narrow for both. */
 .key-setup-cloud-auth {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.35rem 0.5rem;
 }
 
 .key-setup-cloud-auth-state {
+  min-width: 0;
   color: rgb(var(--color-text-cool-rgb) / 0.7);
   font-family: var(--font-mono);
   font-size: 0.56rem;
@@ -321,61 +312,12 @@
 }
 
 .key-setup-cloud-auth-toggle {
-  margin-left: auto;
-  padding: 0.28rem 0.55rem;
-  color: rgb(var(--color-accent-bright-rgb) / 0.9);
-  font-family: var(--font-mono);
-  font-size: 0.55rem;
-  letter-spacing: 0.06rem;
-  background: rgb(var(--color-accent-bright-rgb) / 0.08);
-  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.28);
-  border-radius: 0.32rem;
-  cursor: pointer;
-}
-
-.key-setup-cloud-auth-toggle:hover,
-.key-setup-cloud-auth-toggle:focus-visible {
-  border-color: rgb(var(--color-accent-bright-rgb) / 0.65);
-  outline: none;
+  margin-inline-start: auto;
 }
 
 .key-setup-cloud-auth-toggle[aria-disabled='true'] {
   cursor: wait;
   opacity: 0.5;
-}
-
-.key-setup-footer {
-  margin-top: 0.85rem;
-}
-
-.key-setup-apply {
-  padding: 0.5rem 0.95rem;
-  color: var(--color-surface-blue);
-  font-family: var(--font-mono);
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: 0.09rem;
-  background: linear-gradient(
-    180deg,
-    var(--color-accent-bright),
-    var(--color-accent-mid)
-  );
-  border: none;
-  border-radius: 0.38rem;
-  cursor: pointer;
-  transition: filter var(--transition-fast);
-}
-
-.key-setup-apply:hover,
-.key-setup-apply:focus-visible {
-  filter: brightness(1.08);
-  outline: none;
-}
-
-.key-setup-apply[aria-disabled='true'] {
-  cursor: wait;
-  opacity: 0.5;
-  pointer-events: none;
 }
 
 .key-setup-note {
@@ -400,37 +342,55 @@ body.scene-playback-mode #key-setup {
   display: none;
 }
 
-/* Provider Settings additions: externally-managed badge + per-row remove. */
-.key-setup-external {
-  padding: 0.05rem 0.3rem;
-  color: rgb(var(--color-accent-bright-rgb) / 0.7);
-  font-size: 0.5rem;
-  letter-spacing: 0.06rem;
-  text-transform: uppercase;
-  border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.28);
-  border-radius: 0.3rem;
-  white-space: nowrap;
+/* A short screen (a phone on its side): the description gives way first. It
+   scrolls, so the rows keep room and the header and footer stay. */
+@media (max-height: 620px) {
+  #key-setup-description {
+    flex: 0 1 auto;
+    min-height: 2.4rem;
+    overflow-y: auto;
+  }
 }
 
-.key-setup-remove {
-  justify-self: start;
-  padding: 0.28rem 0.55rem;
-  color: rgb(var(--color-coral-rgb) / 0.8);
-  font-family: var(--font-mono);
-  font-size: 0.55rem;
-  letter-spacing: 0.08rem;
-  background: none;
-  border: 1px solid rgb(var(--color-coral-rgb) / 0.3);
-  border-radius: 0.32rem;
-  cursor: pointer;
-  transition:
-    color var(--transition-fast),
-    border-color var(--transition-fast);
-}
+/* A phone: the dialog takes the width of the screen inside a gutter that
+   clears a notch, and a row stacks: title, what it unlocks, its fields at
+   full width, then its actions on a line that wraps. Nothing is cut short: a
+   long word breaks, and a long label wraps inside its button. */
+@media (max-width: 620px) {
+  #key-setup {
+    width: calc(
+      100vw - max(0.75rem, env(safe-area-inset-left)) -
+        max(0.75rem, env(safe-area-inset-right))
+    );
+    max-height: calc(
+      100dvh - max(0.75rem, env(safe-area-inset-top)) -
+        max(0.75rem, env(safe-area-inset-bottom))
+    );
+    padding: 0.9rem;
+  }
 
-.key-setup-remove:hover,
-.key-setup-remove:focus-visible {
-  color: var(--color-coral);
-  border-color: rgb(var(--color-coral-rgb) / 0.65);
-  outline: none;
+  .key-setup-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .key-setup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .key-setup-cloud-auth-toggle {
+    margin-inline-start: 0;
+  }
+
+  .key-setup-get {
+    white-space: normal;
+  }
+
+  #key-setup .ui-button:where(.ui-button--action, .ui-button--primary) {
+    max-width: 100%;
+    white-space: normal;
+    text-align: start;
+  }
 }

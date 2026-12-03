@@ -798,22 +798,16 @@ test('markup, startup ordering and accessibility remain pinned', async () => {
   assert.match(choicesBlock, /overflow-y: auto;/);
 });
 
-test('the header text keeps clear of the centred step dots', () => {
+test('the step dots sit in the header row, so a long title wraps beside them', () => {
   const css = fs.readFileSync(
     new URL('./ui/styles/first-run.css', import.meta.url),
     'utf8',
   );
-  // Above 620px the dots are absolutely centred over the header row, so the
-  // kicker and Skip must stop short of them; long locales then wrap.
-  assert.match(css, /\.first-run-dots \{\s*position: absolute;\s*left: 50%;/);
-  assert.match(
-    css,
-    /@media \(min-width: 621px\) \{\s*\.first-run-kicker,\s*\.first-run-dismiss \{\s*max-width: calc\(50% - 2\.4rem\);\s*\}\s*\}/,
-  );
-  assert.match(
-    css,
-    /@media \(max-width: 620px\) \{\s*\.first-run-dots \{\s*position: static;/,
-  );
+  // In the row's flow, between the title and the close button: a long locale
+  // wraps the title instead of running under dots centred over the row.
+  const dots = css.match(/\.first-run-dots \{([^}]*)\}/)?.[1] || '';
+  assert.match(dots, /display: flex;\s*flex: none;/);
+  assert.doesNotMatch(css, /\.first-run-dots \{[^}]*position:/);
 });
 
 test('reduced motion stops every first-run animation, however specific', () => {
@@ -906,36 +900,36 @@ test('the Stories announcement waits behind the welcome card', () => {
   assert.ok(popup > root, 'StoriesView renders #hPop inside #gev-stories');
 });
 
-test('the card closes without a keyboard: the ESC hint is a button, kept on phones', async () => {
+test('the card closes without a keyboard: its header has the shared close button, kept on phones', async () => {
   const html = await renderApplicationHtml(
     fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8'),
   );
   // The whole stylesheet, so a hide rule added in any other file is caught too.
   const css = readStylesheet(new URL('../style.css', import.meta.url));
-  const header = html.slice(
-    html.indexOf('class="first-run-header"'),
-    html.indexOf('id="first-run-title"'),
+  const launcher = html.slice(html.indexOf('id="first-run-launcher"'));
+  const header = launcher.slice(
+    launcher.indexOf('<header class="ui-dialog-header"'),
+    launcher.indexOf('</header>'),
   );
+  // The shared dialog header: the title, the step dots, then the close button.
   assert.match(
     header,
-    /<button type="button" class="[^"]*\bfirst-run-dismiss\b[^"]*" data-first-run-dismiss>/,
+    /<h2 id="first-run-title" class="ui-dialog-title">Welcome to God's Eye View<\/h2>\s*<ol\b[^>]*class="first-run-dots"[\s\S]*<\/ol>\s*<button type="button" class="[^"]*\bui-dialog-close\b[^"]*"[^>]*aria-label="Close"[^>]*data-first-run-dismiss[^>]*>/,
   );
-  assert.match(header, />SKIP · ESC</);
-  assert.match(header, />SKIP</);
   // It closes the way ESC does, through the one dismiss path, so the session
   // flag and focus handling are the same: firstRunLauncherView.test.mjs.
   // Phones used to hide the hint, leaving no way out but picking a mission.
-  assert.doesNotMatch(css, /\.first-run-dismiss\s*\{[^}]*display:\s*none/);
-  // A 44px touch target that does not add to the header row's height.
-  assert.match(
+  assert.doesNotMatch(
     css,
-    /\.first-run-dismiss::before \{[^}]*position: absolute;[^}]*height: 44px;/,
+    /(?:\.ui-dialog-close|\[data-first-run-dismiss\])\s*\{[^}]*display:\s*none/,
   );
-  assert.doesNotMatch(css, /\.first-run-dismiss \{[^}]*min-height/);
-  // Touch screens read SKIP rather than a key they do not have.
+  // It is the kit's close button, so on a touch screen it answers over the
+  // kit's tap area, 44px tall, which adds nothing to the header row's height
+  // (tap-area.css).
+  assert.match(header, /class="[^"]*\bui-close-button\b[^"]*\bui-dialog-close\b/);
   assert.match(
     css,
-    /@media \(hover: none\) and \(pointer: coarse\) \{\s*\.first-run-dismiss-key \{\s*display: none;/,
+    /:where\(\.ui-close-button, \.ui-collapse-button, \.ui-panel-edge\) \{\s*--tap-area-tall: var\(--tap-area-roomy\);/,
   );
 });
 

@@ -105,7 +105,8 @@ Three meanings have three looks, each defined once in the kit
   `variant="primary"`, at most one in a view (Capture shot in Authoring; the
   card's Cockpit, Bridge view or Orbital view, else Follow or Fly to; Stories
   on the map's top bar and Browse stories in its first-visit popup; Share on
-  the Stories page and Play story on the picked story; Send in chat). Every
+  the Stories page and Play story on the picked story; Send in chat; Save
+  keys in the keys dialog and Next in the welcome). Every
   other action is an ordinary one, and no feature class fills a control with
   the accent on its own.
 - **Selected**, the option chosen among several and a state a button holds,
@@ -221,9 +222,9 @@ mouse nothing changes.
   room for a coarse pointer only (a row gap, a taller row): the map source
   chips, a scene's shot rows, the nearby rows, the chat suggestions,
   and a scene's tag chips. A link in running text (the data attribution
-  list, the keys dialog's Get key) takes the area as padding on the link
-  itself, which adds no height to its line, so the text keeps its size and
-  line height.
+  list) takes the area as padding on the link itself, which adds no height
+  to its line, so the text keeps its size and line height. The keys dialog's
+  Get key is a chip that is a link, so its area is the kit's.
 `src/ui/kit/taps.test.mjs` fails when the kit's area drops under 32px, when
 a stylesheet sizes a control under it for a coarse pointer (Draw's colour
 swatches, 24px, are the named exception), or when a feature claims a
@@ -493,8 +494,8 @@ in a span) except an imported file's Remove, one of the row's icon
 `UiButton`s (show or hide, fly to, remove) that draw the icon the file
 import names for each. The Story context sheet's Close is a text button, a
 plain `UiButton`. On a touch screen it keeps its size and takes a larger
-tap area around it (below). Its `glyph` and `bare` props are retired and ignored; the
-dialogs PR #2076 owns still pass them.
+tap area around it (below). It takes no size and no look from its caller:
+a dialog's close, which `UiDialogHeader` draws, is the same 24px button.
 `UiSearchField` takes `v-model`, a required `label` (the input's
 accessible name), `placeholder`, `size` and `tag` (`div`, given
 `role="search"` by the site, or `label`); attributes and classes go to the
@@ -578,6 +579,38 @@ Explore's filter, the credits, the Omnibar guide's callout) and the render
 failure's `alertdialog` are
 other controls. The two dialogs share no declarations, so it has no kit
 rules.
+
+**Core's four dialogs share one frame** (`src/ui/styles/dialog.css`,
+`src/ui/kit/dialogs.test.mjs`): the Data Library, key setup ("Power up the
+globe"), the data attribution sheet and the first-run welcome, whichever
+element each is (a `UiDialog`, or an element with the dialog role, which the
+"a dialog is open" signal above reads).
+- The border is `.ui-dialog-frame`. The header is `UiDialogHeader`: the
+  title, an `<h2>` with the id the dialog's `aria-labelledby` names, in small
+  mono capitals; an `extra` slot (the welcome's step dots); and the close,
+  the kit's `UiCloseButton` as it is (24px, the kit's tap area on a touch
+  screen), named by `closeLabel` and given a site's hook through
+  `closeAttrs`. A click emits `close`, and the owner closes the dialog. No
+  dialog writes a title or a close of its own.
+- A dialog with a footer wears `.ui-dialog-footer`: what it offers beside its
+  main action first, the main action last. The main action is the kit's
+  (`UiButton variant="primary"`, one in the dialog: SAVE KEYS, the welcome's
+  NEXT and ENTER KEYHOLE), and `dialog.css` only keeps it at the end of the
+  row, which wraps where it is too narrow, and dims it while it is busy
+  (`aria-disabled`, so it keeps keyboard focus).
+- Inside, each dialog uses the kit: an action is a `UiButton` with a named
+  size (Remove and Remove all are the danger action, the welcome's Back and
+  Browse stories and the voice sign-in switch ordinary ones); a tag or a
+  badge is a `UiChip`, keyed with a colour; the keys dialog's Get key and
+  Manage are a chip that is a link (`a.ui-chip`); a key's field is the kit's
+  field (`.gev-field`) at the regular control height; the welcome's chosen
+  mode and start wear the selected tokens; and the keys dialog's "Esc" is a
+  `UiKbd` beside "Close", hidden on a touch screen.
+- Geometry, surface and content stay in each dialog's own stylesheet. On a
+  phone (620px and narrower) the keys dialog takes the screen's width inside
+  a gutter that clears a notch, and a provider's row stacks: its name, what
+  the key unlocks, its fields at full width, then its actions on a line that
+  wraps; the rows scroll between the header and the footer.
 `UiSlider` keeps the native range input rather than drawing a
 `role="slider"` track, so Core's keyboard, form behaviour and styling stay;
 it takes `v-model`, `min`, `max`, `step` and `disabled`, emits a

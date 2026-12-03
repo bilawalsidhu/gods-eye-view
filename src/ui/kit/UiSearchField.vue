@@ -102,7 +102,6 @@ defineExpose({ focus });
       v-if="props.clearLabel && props.modelValue"
       class="ui-search-field__clear"
       :class="props.clearClass"
-      glyph="icon"
       :label="props.clearLabel"
       :title="props.clearLabel"
       @click="clear"
