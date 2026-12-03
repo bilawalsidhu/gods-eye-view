@@ -1,5 +1,6 @@
 import { sentenceCase } from '../../data/sentenceCase.js';
 import { defineStore } from 'pinia';
+import { VIEW_BAND_BOUNDS_M } from '../../data/viewBands.js';
 import { computed, markRaw, ref, shallowRef, triggerRef } from 'vue';
 import { layerFeedState } from '../../data/feedState.js';
 import { EARTH_RADIUS_KM, greatCircleKm } from '../../geoDistance.js';
@@ -145,7 +146,8 @@ const MOVING_REFRESH_COST_SHARE = 0.01;
 const COSTLY_READ_MS = 16;
 
 /** Camera height at which the Inspector switches to its globe layout. */
-const GLOBE_HEIGHT_M = 5_000_000;
+// The Globe band of the shared zoom ladder (data/viewBands.js).
+const GLOBE_HEIGHT_M = VIEW_BAND_BOUNDS_M[0];
 /** Whether a view is the globe view, where "in view" is what the camera's height can see. */
 export const isGlobeView = (where) =>
   Boolean(where?.center) && (where.heightM ?? 0) >= GLOBE_HEIGHT_M;
@@ -532,6 +534,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     else if (settled || !scopeTier.value) {
       const tier = inspectorViewTier(next, scopeTier.value);
       if (
+        scopeTier.value?.band !== tier.band ||
         scopeTier.value?.globe !== tier.globe ||
         scopeTier.value?.city !== tier.city
       )

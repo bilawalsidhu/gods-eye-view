@@ -454,6 +454,45 @@ test('a vessel announced by its layer is named by its own id', (t) => {
     'picking the same label reveals its card',
   );
   assert.deepEqual(named, ['5fdca702', 'fire:1'], 'Back history is preserved');
+  assert.deepEqual(named, ['5fdca702', 'fire:1']);
+
+  // Deliberate selection clear removes a matching Inspector card; evictions do not.
+  let clearedCount = 0;
+  store.card = { layerId: 'ais-live-vessels', id: '5fdca702' };
+  store.clear = () => {
+    clearedCount++;
+    store.card = null;
+  };
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:entity-selection-cleared', {
+      detail: { layerId: 'ais-live-vessels', reason: 'evicted' },
+    }),
+  );
+  assert.equal(
+    clearedCount,
+    0,
+    'feed eviction keeps last-known Inspector card',
+  );
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:entity-selection-cleared', {
+      detail: { layerId: 'flights', reason: 'deliberate' },
+    }),
+  );
+  assert.equal(
+    clearedCount,
+    0,
+    'clearing another layer leaves vessel Inspector intact',
+  );
+  globalThis.dispatchEvent(
+    new CustomEvent('gev:entity-selection-cleared', {
+      detail: { layerId: 'ais-live-vessels', reason: 'deliberate' },
+    }),
+  );
+  assert.equal(
+    clearedCount,
+    1,
+    'deliberate vessel clear resets Context Inspector',
+  );
 });
 
 test('Context keeps the selected source vessel when a different hull shares its MMSI', async (t) => {
@@ -2358,11 +2397,11 @@ test('on a tilted globe view, what is in view is bounded by the camera, not the 
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const viewer = { scene: {} };
   const input = fakeInput(viewer);
-  // The camera is 5,000 km above (0, 0); the middle of the screen falls on
+  // The camera is 7,500 km above (0, 0), in the Globe band; the middle of the screen falls on
   // (0, 25).
   const unbind = bindRenderer(viewer, {
     camera: {
-      pose: () => ({ lat: 0, lon: 0, height: 5_000_000 }),
+      pose: () => ({ lat: 0, lon: 0, height: 7_500_000 }),
       viewRectangle: () => null,
       on: () => () => {},
     },
@@ -2416,8 +2455,8 @@ test('on a tilted globe view, what is in view is bounded by the camera, not the 
 
   t.mock.timers.tick(0);
   assert.deepEqual(store.view.center, { lat: 0, lon: 25 });
-  const horizonDegrees = (Math.acos(6371 / (6371 + 5000)) * 180) / Math.PI;
-  assert.ok(horizonDegrees > 55 && horizonDegrees < 57);
+  const horizonDegrees = (Math.acos(6371 / (6371 + 7500)) * 180) / Math.PI;
+  assert.ok(horizonDegrees > 62 && horizonDegrees < 64);
   // The camera sees the middle of the screen. A point 70 degrees from the
   // ground under it is behind the Earth at every heading and tilt.
   assert.deepEqual(
@@ -2967,7 +3006,7 @@ test('a same-center globe crossing refreshes metadata and pauses weather and adm
   assert.equal(f.countRequests.length, 1);
 
   f.replaceManager([]);
-  f.pose.height = 6_000_000;
+  f.pose.height = 8_000_000;
   f.cameraEvents.get('moveEnd')();
   await nextTick();
   assert.deepEqual(f.store.inspectorRows, []);

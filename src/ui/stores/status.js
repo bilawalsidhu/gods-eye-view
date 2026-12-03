@@ -23,8 +23,9 @@ export const useStatusStore = defineStore('gev-status', () => {
   const [cctv, publishCctv] = presented();
 
   /**
-   * The page toast, `{text, visible, shown}`; null until the first one.
-   * `shown` changes with every show, which rewrites the text.
+   * The page toast, `{text, visible, shown, action, hold, release}`; null
+   * until the first one. `shown` changes with every show, which rewrites the
+   * text. `action` is `{label, run}` or null.
    */
   const [toast, publishToast] = presented();
 

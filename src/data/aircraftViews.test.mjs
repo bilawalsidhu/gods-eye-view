@@ -10,8 +10,12 @@ import {
   registerAircraftViews,
   AIRCRAFT_VIEWS,
 } from './aircraftViews.js';
-import { ROTOR_FRAMES, ROTOR_STILL_FRAME } from './rotorFrames.js';
-import { aircraftIcon, FLEET_ICON_PX } from './aircraftIcons.js';
+import {
+  aircraftIcon,
+  FLEET_ICON_PX,
+  ROTOR_FRAMES,
+  ROTOR_STILL_FRAME,
+} from './aircraftIcons.js';
 import { CLASS_MODELS } from './fleetModels.js';
 import manifest from './aircraftViews.json' with { type: 'json' };
 
@@ -57,8 +61,8 @@ test('a helicopter draws the block of its rotor frame, the still frame by defaul
     const ref = aircraftViewRef('helicopter', frame);
     assert.equal(
       ref.first,
-      AIRCRAFT_VIEWS.subjects[`helicopter${frame}`],
-      `frame ${frame}`,
+      AIRCRAFT_VIEWS.subjects.helicopter + frame * AIRCRAFT_VIEWS.frames,
+      `frame ${frame}: the subject's blocks follow one another`,
     );
     assert.equal(
       ref.fallback,
@@ -70,7 +74,9 @@ test('a helicopter draws the block of its rotor frame, the still frame by defaul
     aircraftViewRef('helicopter').fallback,
     aircraftIcon('helicopter', FLEET_ICON_PX, ROTOR_STILL_FRAME),
   );
-  const still = AIRCRAFT_VIEWS.subjects[`helicopter${ROTOR_STILL_FRAME}`];
+  const still =
+    AIRCRAFT_VIEWS.subjects.helicopter +
+    ROTOR_STILL_FRAME * AIRCRAFT_VIEWS.frames;
   for (const frame of [undefined, -1, 3, 1.5, NaN])
     assert.equal(aircraftViewRef('helicopter', frame).first, still, `${frame}`);
 });
@@ -221,7 +227,7 @@ test('aircraftViewQuadDiameterM matches real aircraft length without nativeRadiu
     ) < 1e-6,
   );
 
-  // Helicopters map to helicopter0; airport vehicles (ZVEH) compensate for
+  // Helicopters map to their one subject; airport vehicles (ZVEH) compensate for
   // the ~0.89 van glyph body fill so visual length matches real car length.
   assert.ok(aircraftViewQuadDiameterM('helicopter') > 14);
   const zvehCar = aircraftViewQuadDiameterM('vehicle', {

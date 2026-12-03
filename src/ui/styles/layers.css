@@ -860,3 +860,120 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
+
+/* ── Smart Layers switch & AUTO chip ─────────── */
+#smart-layers-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--glass-border);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+#smart-layers-row label {
+  flex: 1 1 auto;
+  min-width: 0;
+  cursor: pointer;
+}
+
+#smart-layers-row .ui-icon {
+  color: var(--smart-auto-color);
+  font-size: 14px;
+}
+
+@media (pointer: coarse) {
+  #smart-layers-row {
+    min-height: 44px;
+  }
+}
+
+body.mobile-shell #smart-layers-row {
+  min-height: 44px;
+}
+
+.data-auto-chip {
+  position: relative;
+  flex: none;
+  padding: 2px 5px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  line-height: 1.2;
+  color: var(--smart-auto-color);
+  background: var(--smart-auto-bg);
+  border: 1px dashed var(--smart-auto-border);
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.data-auto-chip::before {
+  position: absolute;
+  inset: -7px -3px;
+  content: '';
+}
+
+.data-auto-chip:hover,
+.data-auto-chip:focus-visible {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.data-auto-chip:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .data-auto-chip {
+    transition: none;
+  }
+}
+
+/* Keep the AUTO chip, count, and wider status badges inside the row across all
+   locales so English rows do not clip against the panel edge. */
+.data-toggle-top:has(.data-auto-chip) {
+  gap: 6px;
+}
+
+.data-toggle-top:has(.data-auto-chip) .data-toggle-left {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.data-toggle-top:has(.data-auto-chip) .data-name {
+  min-width: 0;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.data-toggle-right:has(.data-auto-chip) {
+  flex: none;
+  gap: 6px;
+}
+
+.data-toggle-right:has(.data-auto-chip) .data-count {
+  min-width: auto;
+}
+
+.data-toggle-right:has(.data-auto-chip):has(
+    .data-toggle-btn:is(
+      .transitioning,
+      .feed-loading,
+      .feed-degraded,
+      .feed-stale,
+      .feed-partial,
+      .feed-fallback,
+      .feed-unavailable
+    )
+  )
+  .data-count {
+  display: none;
+}

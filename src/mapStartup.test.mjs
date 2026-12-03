@@ -15,7 +15,9 @@ function fakeCesium(outcomes = []) {
   const next = () => {
     const outcome = outcomes.shift();
     if (outcome instanceof Error) throw outcome;
-    return outcome;
+    // The events a loaded tileset is listened to on.
+    const event = { addEventListener() {} };
+    return Object.assign(outcome, { tileFailed: event, allTilesLoaded: event });
   };
   return {
     calls,
