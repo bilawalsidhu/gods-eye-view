@@ -65,15 +65,13 @@
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
-/* Shot-row actions retain their smaller footprint and quieter hover treatment
-   (size="compact", on the action variant only: :where keeps the kit
-   selector at one class's weight). */
+/* Shot-row actions keep tighter sides and a quieter hover (size="compact",
+   on the action variant only: :where keeps the kit selector at one class's
+   weight). The compact height, corners and type are button-size.css's. */
 .ui-button--compact:where(.ui-button--action),
 .gev-action-button--compact {
-  border-radius: 6px;
-  font-size: 8px;
   letter-spacing: 0.8px;
-  padding: 4px 6px;
+  padding-inline: 6px;
 }
 
 /* A pressed compact action keeps its pressed look under the pointer. */

@@ -115,18 +115,13 @@ html:not([lang='en']):not(:lang(zh)):not(:lang(ja))
 }
 
 /* A panel's collapse toggle, and the kit's square glyph button
-   (UiButton variant="icon"). */
+   (UiButton variant="icon"). Its size and glyph type are the kit's
+   (button-size.css). */
 .ui-button--icon,
 .panel-collapse-btn {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.03);
   color: var(--text-dim);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1;
   /* A long title or a header action must not squeeze the toggle. */
   flex-shrink: 0;
   cursor: pointer;
@@ -343,10 +338,9 @@ html[data-locale-pending] [data-i18n] {
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 7px 12px;
+  padding-inline: 12px;
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
-  border-radius: 8px;
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   cursor: pointer;
@@ -364,9 +358,11 @@ html[data-locale-pending] [data-i18n] {
   max-width: 100%;
 }
 
+/* A row of the Visual panel is the large button height, whether it is a
+   button or a checkbox's label. */
 #pp-toggles .pp-toggle-btn {
   width: 100%;
-  min-height: 38px;
+  min-height: var(--button-height-large);
   box-sizing: border-box;
 }
 
@@ -422,18 +418,7 @@ html[data-locale-pending] [data-i18n] {
 }
 
 #pp-toggles > .pp-header-row .pp-collapse-btn {
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  font-size: 12px;
   padding: 0;
-}
-
-/* In the default theme Display's toggle matches the other panels' 22px. */
-:root #pp-toggles > .pp-header-row .pp-collapse-btn {
-  width: 22px;
-  height: 22px;
-  font-size: 13px;
 }
 
 #pp-toggles.collapsed {
@@ -464,7 +449,10 @@ html[data-locale-pending] [data-i18n] {
   box-shadow: 0 0 12px rgba(0, 212, 255, 0.15);
 }
 
+/* A character glyph (◎, ▣, ✈): set in the body face, whose fallbacks draw it,
+   not in the button's label face. */
 .pp-icon {
+  font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1;
 }
@@ -542,7 +530,7 @@ html[data-locale-pending] [data-i18n] {
 
 .pp-toggle-group .pp-slider-row.visible ~ .pp-toggle-btn,
 .pp-toggle-group:has(.pp-slider-row.visible) .pp-toggle-btn {
-  border-radius: 8px 8px 0 0;
+  border-radius: var(--button-radius) var(--button-radius) 0 0;
 }
 
 .pp-slider {
@@ -729,9 +717,8 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
 }
 .draw-clear-btn {
   flex: 0 0 auto;
-  padding: 0 8px;
+  padding-inline: 8px;
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 6px;
 }
 .draw-hint {
   flex-basis: 100%;
@@ -794,12 +781,10 @@ body.gev-drawing #cesiumContainer canvas {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: var(--button-height-small);
   padding: 0;
   background: transparent;
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 6px;
   color: var(--text-dim);
   cursor: pointer;
 }
@@ -829,12 +814,9 @@ body.gev-geo-import-drag #cesiumContainer {
 }
 .pp-mode-btn:not(.gev-segment) {
   flex: 1;
-  height: 22px;
   background: rgba(255, 255, 255, 0.04);
   border: none;
   color: var(--text-dim);
-  font-family: var(--font-mono);
-  font-size: 9px;
   letter-spacing: 0.6px;
   text-transform: uppercase;
   cursor: pointer;

@@ -123,14 +123,27 @@ test('a collapsed launcher drops its divider so English titles fit whole', () =>
     /margin-left:\s*auto/,
     'the launcher toggle',
   );
-  // The kit's icon button shares the toggle's rule.
-  const button = rules.find(({ selector }) =>
+  // The kit's icon button shares the toggle's rules: its size
+  // (button-size.css) and its surface, which keeps it from shrinking.
+  const button = rules.filter(({ selector }) =>
     selector.split(', ').includes('.panel-collapse-btn'),
   );
-  assert.match(
-    button?.body || '',
-    /flex-shrink:\s*0/,
+  assert.ok(
+    button.every(({ selector }) =>
+      selector.split(', ').includes('.ui-button--icon'),
+    ),
+  );
+  assert.ok(
+    button.some(({ body }) => /flex-shrink:\s*0/.test(body)),
     'a long title must not squeeze the toggle',
+  );
+  assert.ok(
+    button.some(({ body }) =>
+      /width:\s*var\(--button-height-small\);\s*height:\s*var\(--button-height-small\)/.test(
+        body,
+      ),
+    ),
+    'the toggle is the small button size on both sides',
   );
 });
 
@@ -155,7 +168,9 @@ test('the default theme geometry change leaves the base gutters alone', () => {
     ({ selector }) =>
       selector === '#pp-toggles > .pp-header-row .pp-collapse-btn',
   );
-  assert.match(display?.body || '', /font-size:\s*12px/);
+  // Display's toggle takes its size from the kit, as every panel's does.
+  assert.match(display?.body || '', /padding:\s*0/);
+  assert.doesNotMatch(display?.body || '', /width|height|font-size/);
 });
 
 test('Data Layers and Context share the 14px side gutters', () => {
