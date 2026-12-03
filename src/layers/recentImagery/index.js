@@ -1070,6 +1070,38 @@ export function createRecentImageryLayer({
       return height;
     },
 
+    /**
+     * The newest clear day over a box by the layer's own catalog window,
+     * coverage and cloud rules, without choosing the box or changing what
+     * the layer shows. Context reads it for the view while the layer is off.
+     * @param {object} box Degrees box.
+     * @param {{ signal?: AbortSignal }} [options]
+     * @returns {Promise<{ day: string, product: string, resolutionM: number } | null>}
+     *   Null when the box is refused or no day is clear. Rejects when a
+     *   catalog failed and no clear day was found: nothing is known then.
+     */
+    async clearDayFor(box, { signal } = {}) {
+      const result = validateBox(box);
+      if (!result.ok) return null;
+      const found = await catalog.searchHls({
+        box: result.box,
+        days: CATALOG_DAYS,
+        now: now(),
+        signal,
+      });
+      const { candidate, reason } = rankLatest(found?.candidates || [], {
+        truncated: Boolean(found?.truncated),
+      });
+      if (reason === 'clear')
+        return {
+          day: candidate.day,
+          product: candidate.product,
+          resolutionM: PRODUCTS[candidate.product].resolutionM,
+        };
+      if (found?.errors?.length) throw new Error('Imagery catalog unavailable');
+      return null;
+    },
+
     /** A 10 km box centred on a point. */
     boxFromPinAt(lon, lat) {
       const box = boxFromPin(lon, lat);

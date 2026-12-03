@@ -2190,3 +2190,66 @@ test('Escape ends a deferred hand-over, and a followed pick keeps Esri through i
   assert.equal(g.owned().a?.key, L16);
   assert.deepEqual(controller.calls.slice(before), [], 'no stack switches');
 });
+
+test('clearDayFor reads the newest clear day for a box with the layer off and changes nothing it shows', async () => {
+  const f = fixture();
+  const before = f.snap();
+  const reading = f.layer.clearDayFor(BOX);
+  assert.equal(f.catalog.searches.length, 1);
+  const { request } = f.catalog.searches[0];
+  assert.deepEqual(request.box, BOX);
+  assert.equal(request.days, 30, "the layer's own window");
+  assert.equal(request.now, NOW, "the layer's own clock");
+  // A newer partial and a newer cloudy day lose to the clear one.
+  f.catalog.resolveLast([
+    candidate('VIIRS', '2026-09-21'),
+    { ...candidate('S30', '2026-09-20', 2), coverage: 'partial' },
+    candidate('L30', '2026-09-19', 60),
+    candidate('S30', '2026-09-18', 12),
+  ]);
+  assert.deepEqual(await reading, {
+    day: '2026-09-18',
+    product: 'S30',
+    resolutionM: 30,
+  });
+  assert.equal(f.snap().box, null, 'no box is chosen');
+  assert.equal(f.snap().enabled, false);
+  assert.deepEqual(f.snap().candidates, before.candidates);
+  assert.deepEqual(f.dataManager.adopted, [], 'nothing is published');
+});
+
+test('clearDayFor answers null for no clear day or a refused box, and rejects when a catalog failed', async () => {
+  const f = fixture();
+  const cloudy = f.layer.clearDayFor(BOX);
+  f.catalog.resolveLast([
+    candidate('VIIRS', '2026-09-21'),
+    candidate('L30', '2026-09-19', 60),
+    { ...candidate('S30', '2026-09-18', 3), coverage: 'partial' },
+  ]);
+  assert.equal(await cloudy, null);
+  assert.equal(
+    await f.layer.clearDayFor({ west: 0, south: 0, east: 20, north: 20 }),
+    null,
+  );
+  assert.equal(f.catalog.searches.length, 1, 'a refused box is not searched');
+  const failed = f.layer.clearDayFor(BOX);
+  f.catalog.searches.at(-1).resolve({
+    candidates: [candidate('VIIRS', '2026-09-21')],
+    truncated: false,
+    errors: [{ product: 'S30', message: 'HTTP 503 from CMR' }],
+  });
+  await assert.rejects(failed);
+  // One collection failing still answers with the other's clear day.
+  const partly = f.layer.clearDayFor(BOX);
+  f.catalog.searches.at(-1).resolve({
+    candidates: [candidate('L30', '2026-09-17', 4)],
+    truncated: false,
+    errors: [{ product: 'S30', message: 'HTTP 503 from CMR' }],
+  });
+  assert.equal((await partly)?.day, '2026-09-17');
+  const controller = new AbortController();
+  const aborted = f.layer.clearDayFor(BOX, { signal: controller.signal });
+  assert.equal(f.catalog.searches.at(-1).request.signal, controller.signal);
+  controller.abort();
+  await assert.rejects(aborted);
+});
