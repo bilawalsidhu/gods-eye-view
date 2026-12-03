@@ -52,6 +52,7 @@ export function createMilitaryFlightLayer({
     motion: parts.motion,
     icons: parts.icons,
     queries: parts.queries,
+    timelineRecords: parts.timelineRecords,
   });
   parts.ingestion = createIngestion({
     feed: flightState.feed,

@@ -253,3 +253,49 @@ test('the ground is read for the fixes from the time shown to a minute on', () =
     [50_000, 100_000, 110_000],
   );
 });
+
+test('the next snapshot over a raised landing leaves it and its trail on the ground', () => {
+  const { state, record } = landed(105);
+  state._trackedIcao = 'a';
+  const merge = (fixes) =>
+    mergeAircraftTimelineFixes(
+      state._positionHistory.get('a'),
+      { baroAltitudeM: FIELD_M, fixes },
+      record,
+      record.velocity,
+      160_000,
+      { geoidHeight: () => 0 },
+    );
+  state._trailFixes = state._positionHistory.get('a').map((entry) => ({
+    timeMs: entry.epochMs,
+    onGround: entry.onGround,
+    position: { ...entry.position },
+  }));
+  const records = createTimelineRecords({
+    state,
+    parts: {
+      rendering: { _standsAtM: () => STANDS_M },
+      icons: { _planIcon() {} },
+      tracking: { _refreshTrailDisplay: () => state.log.push('trail') },
+    },
+    followsClock: () => true,
+    write,
+    ground: groundAt({ m: RUNWAY_M }),
+  });
+  assert.equal(records.floors('a'), true);
+  assert.equal(records.floors('b'), false);
+  records.floor('a');
+  assert.deepEqual(state.log, ['trail']);
+  // In the air it is raised with the fix it is of; on the ground it has its own.
+  assert.equal(heights(state._trailFixes)[2], 633);
+  assert.equal(heights(state._trailFixes)[3], 600);
+  // The seam, the newest fix held, is made again from the new run.
+  const more = [...LANDING, fix(165, FIELD_M, true, 5)];
+  state._positionHistory.set('a', merge(more));
+  assert.equal(heights(state._positionHistory.get('a'))[4], 600);
+  records.floor('a');
+  assert.deepEqual(
+    heights(state._positionHistory.get('a')).slice(2),
+    [633, 633, 633, 633],
+  );
+});

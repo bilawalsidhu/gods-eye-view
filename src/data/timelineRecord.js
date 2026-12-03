@@ -10,6 +10,7 @@
  * gear, icon, label and model, when its position is.
  */
 import { fromDegrees, toCartographicRadians } from '../geo/ellipsoid.js';
+import { clone } from '../geo/vector.js';
 import { isStationClass } from './aircraftClass.js';
 
 /** How often every contact is brought to the time shown, ms; the selected
@@ -230,8 +231,27 @@ export function createTimelineRecords({
         ground,
         parts.rendering._standsAtM(id),
       )
-    )
+    ) {
+      raiseTrail(id);
       parts.icons._planIcon(id);
+    }
+  }
+
+  /** The selected one's trail goes through the fixes it is drawn on. */
+  function raiseTrail(id) {
+    if (id !== state._trackedIcao || !state._trailFixes?.length) return;
+    const raised = new Map();
+    for (const entry of state._positionHistory.get(id))
+      if (entry.flooredM !== undefined) raised.set(entry.epochMs, entry);
+    let moved = false;
+    for (const point of state._trailFixes) {
+      const entry = raised.get(point.timeMs);
+      // One on the ground stands on the floor already (trailFloor.js).
+      if (!entry || point.onGround === true) continue;
+      point.position = clone(entry.position);
+      moved = true;
+    }
+    if (moved) parts.tracking._refreshTrailDisplay();
   }
 
   function advance(id) {
@@ -250,6 +270,12 @@ export function createTimelineRecords({
   }
 
   return {
+    /** Whether a contact is drawn close enough for its own fixes to be stood on
+     *  the ground: the selected one and those drawn as models. */
+    floors: (id) =>
+      Boolean(ground) && (id === state._trackedIcao || state._models.has(id)),
+    /** As a snapshot's fixes are merged, before the contact is drawn on them. */
+    floor,
     /** Each fleet pass, before anything is drawn from a record. */
     pass(nowMs) {
       if (!followsClock()) return;

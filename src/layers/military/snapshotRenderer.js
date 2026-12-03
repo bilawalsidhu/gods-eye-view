@@ -57,6 +57,7 @@ export function createMilitarySnapshotRenderer({
   motion,
   icons,
   queries,
+  timelineRecords = null,
 }) {
   const { warmGroundFloor, cachedGroundFloor } = groundFloor;
   const { registerMilitaryIcaos } = militaryRegistry;
@@ -95,6 +96,10 @@ export function createMilitarySnapshotRenderer({
 
       currentIcaos.add(icao24);
       const shownOnGround = unsettleTimelineRecord(flightState, icao24);
+      const ownFloor =
+        followsClock(flightState) &&
+        Boolean(aircraft.fixes) &&
+        timelineRecords?.floors(icao24) === true;
       const { prevMeta, meta, fixEpochMs } = records.receive(aircraft, {
         observedAtMs: receiptNowMs,
         floorWarmPoints: _floorWarmPoints,
@@ -102,6 +107,7 @@ export function createMilitarySnapshotRenderer({
           ? rendering._modelOwnsVisual(icao24)
           : false,
         followsClock: followsClock(flightState),
+        ownFloor,
       });
       const position = fromDegrees(
         meta.rawLon,
@@ -126,12 +132,14 @@ export function createMilitarySnapshotRenderer({
       // The record is the snapshot's moment; it is shown at the clock's.
       if (timelineHistory) {
         flightState._positionHistory.set(icao24, timelineHistory);
-        settleTimelineRecord(flightState, icao24, writeTimelineState);
         // Drawn close, it stands on the ground under each of its fixes.
-        if (isTracked || flightState._models.has(icao24))
+        if (ownFloor) {
+          timelineRecords.floor(icao24);
           _floorWarmPoints.push(
             ...fixesToFloor(timelineHistory, flightState.now()),
           );
+        }
+        settleTimelineRecord(flightState, icao24, writeTimelineState);
       }
       const groundFlipped =
         shownOnGround !== null && shownOnGround !== (meta.onGround === true);

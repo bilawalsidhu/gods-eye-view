@@ -79,6 +79,7 @@ export class MilitaryFlightRecords {
       floorWarmPoints: _floorWarmPoints,
       modelOwnsVisual,
       followsClock = false,
+      ownFloor = false,
     },
   ) {
     const { geoidHeight, cachedGroundFloor, floorAltitudeM } = this.services;
@@ -223,7 +224,7 @@ export class MilitaryFlightRecords {
       // One with its own fixes around the time is placed on them, and they
       // are raised one by one (timelineRecord.js): lifted here, it would lift
       // them all.
-      if (!(followsClock && aircraft.fixes))
+      if (!ownFloor)
         renderAltitudeM = floorAltitudeM(
           renderAltitudeM,
           cachedGroundFloor(lat, lon),

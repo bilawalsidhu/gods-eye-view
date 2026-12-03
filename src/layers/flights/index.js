@@ -63,6 +63,7 @@ export function createCivilFlightLayer({
     enrichment: parts.enrichment,
     queries: parts.queries,
     categories: parts.categories,
+    timelineRecords: parts.timelineRecords,
   });
   parts.ingestion = createIngestion({
     feed: flightState.feed,
