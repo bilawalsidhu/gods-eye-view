@@ -22,6 +22,19 @@ test('sonar on/off control cannot fire after disposal', () => {
   assert.deepEqual(calls, ['toggle']);
 });
 
+test('the visible HUD window reset reaches the reset action', () => {
+  const hudWindowsReset = element();
+  const calls = [];
+  const control = bindDisplayControls({
+    elements: { hudWindowsReset },
+    actions: { resetHudWindows: () => calls.push('reset') },
+  });
+  hudWindowsReset.dispatchEvent(new Event('click'));
+  control.destroy();
+  hudWindowsReset.dispatchEvent(new Event('click'));
+  assert.deepEqual(calls, ['reset']);
+});
+
 test('controls read current values without preventing native input behavior', () => {
   const bloomSlider = element('24');
   const hudLayout = element('tactical');
