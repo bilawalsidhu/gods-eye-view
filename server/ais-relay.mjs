@@ -31,8 +31,11 @@ const HOST = process.env.AIS_RELAY_HOST || '127.0.0.1';
 const PORT = Number(process.env.AIS_RELAY_PORT || 8791);
 const HAS_KEY = Boolean(process.env.AISSTREAM_API_KEY);
 
-/** Mounts the probe hands back: `{ prefix, handler }`, connect-style mounting. */
-const MOUNTS = [];
+/**
+ * The mount `aisLiveProxy().configureServer` installs: `{ prefix, handler }`,
+ * connect-style. The probe calls `use` once, for `/api/vessels`.
+ */
+let mounted = null;
 
 const json = (res, status, body) => {
   res.statusCode = status;
@@ -68,16 +71,17 @@ const server = createServer((req, res) => {
     return;
   }
 
-  const mount = MOUNTS.find(
-    ({ prefix }) => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`),
-  );
-  if (!mount) {
+  const { prefix, handler } = mounted || {};
+  if (
+    !prefix ||
+    !(url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))
+  ) {
     json(res, 404, { error: 'not_found', path: url.pathname });
     return;
   }
   // Connect mounts the handler at the prefix and hands it the rest of the URL.
-  req.url = `${url.pathname.slice(mount.prefix.length) || '/'}${url.search}`;
-  mount.handler(req, res);
+  req.url = `${url.pathname.slice(prefix.length) || '/'}${url.search}`;
+  handler(req, res);
 });
 
 // The same entry point Vite calls: it installs the route, starts the feed's
@@ -85,7 +89,7 @@ const server = createServer((req, res) => {
 aisLiveProxy().configureServer({
   middlewares: {
     use(prefix, handler) {
-      MOUNTS.push({ prefix, handler });
+      mounted = { prefix, handler };
     },
   },
   httpServer: server,
