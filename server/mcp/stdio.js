@@ -101,10 +101,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     // A client may start several of these for one connection; they share
     // the install's panel key so the panel works whichever one it reaches.
     const panelKey = sharedPanelKey({ log: (line) => console.error(line) });
-    // This process does not read the env files the app's server does.
+    // This process does not read the env files the app's server does, nor
+    // knows its mode (preview is production): either's setting counts.
     const { loadEnv } = await import('vite');
     const root = fileURLToPath(new URL('../../', import.meta.url));
-    const { PHOTON_URL: photonUrl } = loadEnv('development', root, 'PHOTON_');
+    const photonUrl = ['production', 'development']
+      .map((mode) => loadEnv(mode, root, 'PHOTON_').PHOTON_URL)
+      .find((value) => value !== undefined);
     const server = createLocalMcpServer({ ...options, photonUrl, panelKey });
     await serveStdio(server, {
       input: process.stdin,
