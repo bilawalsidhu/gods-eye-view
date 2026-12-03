@@ -62,6 +62,41 @@
   height: auto;
 }
 
+/* Without the icon font an icon shows its glyph's name as a word, over the
+   label beside it. The page starts under `data-icons-pending`, and where the
+   font cannot load (a network that blocks its host) iconFont.js marks the
+   page `data-icons-missing`. Either way an icon is an empty box of its own
+   size, which never shows its name; once the font is known to be missing the
+   box holds a dot, so a control that is only an icon still shows where it
+   is. The font host's stylesheet makes an icon an inline block; it is missing
+   with the font, so the first rule stands in for it and yields to any rule
+   that lays an icon out. */
+:where(html:is([data-icons-pending], [data-icons-missing]))
+  :where(.material-symbols-outlined, .celestial-marker) {
+  display: inline-block;
+}
+
+html:is([data-icons-pending], [data-icons-missing])
+  :is(.material-symbols-outlined, .celestial-marker) {
+  width: 1em;
+  overflow: hidden !important;
+  line-height: 1;
+  white-space: nowrap !important;
+  direction: ltr;
+  color: transparent !important;
+  text-shadow: none !important;
+  user-select: none;
+}
+
+html[data-icons-missing]
+  :is(.material-symbols-outlined, .celestial-marker) {
+  background-image: radial-gradient(
+    circle at center,
+    rgb(var(--color-text-cool-rgb) / 0.6) 0 0.14em,
+    transparent 0.16em
+  );
+}
+
 .ui-tooltip {
   position: relative;
   display: inline-flex;
