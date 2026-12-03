@@ -1,5 +1,5 @@
 import { EARTH_RADIUS_M } from '../geoDistance.js';
-import { unitVector } from '../data/contextGeometry.js';
+import { unitVector } from '../geo/vector.js';
 
 const ENTER_ELEVATION = Math.tan((10 * Math.PI) / 180);
 const LEAVE_ELEVATION = Math.tan((8 * Math.PI) / 180);

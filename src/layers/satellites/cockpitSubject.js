@@ -38,10 +38,17 @@ function satelliteIdentity(noradId, sat) {
   const epochMs = tleEpochMs(sat.satrec);
   const identity = Object.freeze({
     satelliteClass,
-    cosparId: sat.satcat?.cosparId || cosparIdFromTleLine1(sat.line1),
+    cosparId:
+      sat.satcat?.cosparId || sat.cosparId || cosparIdFromTleLine1(sat.line1),
+    // The epoch comes from the SGP4 record, so an OMM element set has one
+    // too; the lines exist only for TLE text, and the TLE disclosure needs both.
     tle:
-      sat.line1 && sat.line2 && epochMs !== null
-        ? Object.freeze({ line1: sat.line1, line2: sat.line2, epochMs })
+      epochMs !== null
+        ? Object.freeze({
+            line1: sat.line1 || null,
+            line2: sat.line2 || null,
+            epochMs,
+          })
         : null,
     owner: freezeOwner(
       satelliteOwner({ ucs: sat.ucs, satcat: sat.satcat, satelliteClass }),
@@ -247,7 +254,7 @@ export function createCockpitSubject({ state: layerState, parts }) {
      *   velocityMps: number|null, stale: false,
      *   satelliteClass: 'stations'|'imaging'|'telecom'|'starlink'|'probes'|'debris',
      *   cosparId: string|null,
-     *   tle: {line1: string, line2: string, epochMs: number}|null,
+     *   tle: {line1: string|null, line2: string|null, epochMs: number}|null,
      *   owner: {countryCode: string|null, label: string|null}|null,
      *   operator: string|null}|null} Null while the layer is off or nothing
      *   is tracked.

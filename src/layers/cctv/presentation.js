@@ -297,9 +297,11 @@ export function createPresentation({
       // separately from the currently applied frustum ground. Google-3D may
       // legitimately refine the latter to the rendered mesh, so callers must
       // not infer the prior by subtracting mount height from live geometry.
-      // A height read from drawn terrain is unavailable as a Re:Earth prior.
+      // A shipped height or one read from drawn terrain is unavailable as a
+      // Re:Earth prior.
       groundPriorM:
         Number.isFinite(record.groundPrior?.ellipsoid) &&
+        record.groundPrior.source !== 'shipped' &&
         record.groundPrior.source !== 'drawn-terrain'
           ? record.groundPrior.ellipsoid
           : null,

@@ -11,7 +11,6 @@ import {
   CONTEXT_LINES,
   footprintTest,
   groundLineCrossing,
-  unitVector,
   linePointInCap,
   linePointInRect,
   linePointWithinRadius,
@@ -31,6 +30,7 @@ import { vesselCategory } from './vesselTypes.js';
 import { vesselFacts, vesselSizeFact, vesselTypeFact } from './vesselFacts.js';
 import { fireDetectionKey } from './firmsLabels.js';
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
+import { unitVector } from '../geo/vector.js';
 import { horizonFrom } from '../geo/horizon.js';
 import { KNOT_MPS } from './units.js';
 

@@ -4433,15 +4433,13 @@ test('the vessels layer draws its ships as one GPU icon set that holds them on c
     const tau = set.seconds(Cesium.JulianDate.now());
     assert.equal(set.course(row, tau), 90, 'held on its heading');
     assert.equal(set.course(set.row('244000002'), tau), 200, 'or its course');
-    assert.equal(set.width(row), 32);
+    assert.equal(set.width(row), 20);
+    // Scaled by kind, not speed: an untyped vessel draws at the 'other'
+    // class scale whatever its speed, so a moored ship keeps its size.
+    assert.ok(Math.abs(set.scale(row) - 0.65) < 1e-6, 'class scale');
     assert.ok(
-      Math.abs(set.scale(row) - (0.6 + (0.78 - 0.6) * ((12 - 6) / (20 - 6)))) <
-        1e-6,
-      'scaled smoothly by speed over 6–20 kn',
-    );
-    assert.ok(
-      Math.abs(set.scale(set.row('244000002')) - 0.6) < 1e-6,
-      'clamped to 0.6 below 6 kn',
+      Math.abs(set.scale(set.row('244000002')) - 0.65) < 1e-6,
+      'speed does not change it',
     );
     assert.equal(set.flags(row) & ICON_ROTATES, ICON_ROTATES);
     assert.equal(set.flags(row) & ICON_CULL_LIFT, ICON_CULL_LIFT);
