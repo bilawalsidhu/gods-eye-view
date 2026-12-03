@@ -560,7 +560,10 @@ test('a quake without depth uses a neutral colour throughout the layer', async (
 
   const neutral = 176 / 255;
   assert.deepEqual(h.discs().items.get('earthquake:missing').fill, [
-    neutral, neutral, neutral, 0.3,
+    neutral,
+    neutral,
+    neutral,
+    0.3,
   ]);
   assert.deepEqual(h.discs().items.get('earthquake:zero').fill, [1, 0, 0, 0.3]);
   assert.equal(h.lastLabels()[0].accent, 'rgb(176,176,176)');
