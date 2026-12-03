@@ -549,6 +549,30 @@ test('the selected quake runs contour rings to its disc edge; clearing stops the
   assert.deepEqual(calls.at(-1), ['dispose']);
 });
 
+test('a quake without depth uses a neutral colour throughout the layer', async () => {
+  const shown = [];
+  const h = harness(
+    [quake('missing', { depthKm: null }), quake('zero', { depthKm: 0 })],
+    { ripples: { show: (target) => shown.push(target) } },
+  );
+  h.layer.enable(h.viewer);
+  await h.layer.update(h.viewer);
+
+  const neutral = 176 / 255;
+  assert.deepEqual(h.discs().items.get('earthquake:missing').fill, [
+    neutral, neutral, neutral, 0.3,
+  ]);
+  assert.deepEqual(h.discs().items.get('earthquake:zero').fill, [1, 0, 0, 0.3]);
+  assert.equal(h.lastLabels()[0].accent, 'rgb(176,176,176)');
+
+  h.clickDisc('missing');
+  const [card] = h.lastCard();
+  assert.equal(card.accent, 'rgb(176,176,176)');
+  assert.equal(card.details[0], '■□□□□□');
+  assert.equal(shown.at(-1).color, 'rgb(176,176,176)');
+  h.layer.destroy();
+});
+
 test('an Inspector pick runs the same quake animation without a second flight', async () => {
   const shown = [];
   const idless = quake('event-stable', { usgsId: null });

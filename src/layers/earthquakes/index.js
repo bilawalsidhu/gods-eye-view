@@ -150,7 +150,7 @@ export function createEarthquakesLayer({
    */
   function discItem(event, faded = false) {
     const radius = earthquakeDiscRadiusM(event.mag);
-    const [r, g, b] = depthColor(event.depthKm || 0);
+    const [r, g, b] = depthColor(event.depthKm);
     const fillAlpha = faded
       ? SELECTED_DISC_ALPHA
       : event.mag >= 5.0
@@ -233,7 +233,7 @@ export function createEarthquakesLayer({
       interactive: true,
       title,
       details,
-      accent: depthAccent(event.depthKm || 0),
+      accent: depthAccent(event.depthKm),
       position: fromDegrees(event.lon, event.lat),
     });
     if (_selectedLink) {
@@ -276,7 +276,7 @@ export function createEarthquakesLayer({
           ? () => groundHeight(_viewer, event.lon, event.lat)
           : null,
         radiusM: earthquakeDiscRadiusM(event.mag),
-        color: depthAccent(event.depthKm || 0),
+        color: depthAccent(event.depthKm),
       },
       { restart: user },
     );
@@ -531,7 +531,7 @@ export function createEarthquakesLayer({
             id: String(stableId),
             position,
             magnitude: mag,
-            accent: depthAccent(depthKm || 0),
+            accent: depthAccent(depthKm),
           });
           if (canSelect()) {
             const id = String(stableId);
