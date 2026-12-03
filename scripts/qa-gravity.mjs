@@ -335,6 +335,16 @@ async function main() {
 
     // ── (iii) PROBE ───────────────────────────────────────────────────────
     console.log('(iii) PROBE — click northern India, chart the record...');
+    // Smart Layers may have turned on Flights or other pickable layers for this
+    // view; a click on one of their entities would open its card, not probe.
+    await page.evaluate(async (keep) => {
+      const { dataManager } = window.__godsEyeView;
+      for (const [id, entry] of dataManager.layers) {
+        if (id !== keep && entry.enabled)
+          await dataManager.setEnabled(id, false, { origin: 'user' });
+      }
+    }, LAYER_ID);
+    await sleep(1000);
     await page.mouse.click(720, 450);
     const probed = await waitFor(page, async () => {
       const c = await card(page);
