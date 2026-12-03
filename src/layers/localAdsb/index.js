@@ -2,9 +2,11 @@ import { isStationClass, VEHICLE_TINT_CSS } from '../../data/aircraftClass.js';
 import { aircraftIcon } from '../../data/aircraftIcons.js';
 import {
   aircraftViewRef,
+  HELICOPTER_VIEW,
   registerAircraftViews,
 } from '../../data/aircraftViews.js';
-import { rotorFrame } from '../../data/rotorFrames.js';
+import { spriteFrame } from '../../data/spriteFrames.js';
+import { enginesTurn } from '../../data/modelPartDrivers.js';
 import { FOOT_M, KNOT_MPS } from '../../data/units.js';
 import {
   courseScreenRotation,
@@ -375,12 +377,17 @@ export function createLocalAdsbLayer({
     const kind = marker.iconKind ?? 'airliner';
     const frame =
       kind === 'helicopter'
-        ? rotorFrame(marker.id, at, {
-            onGround: marker.onGround,
-            speedMps: Number.isFinite(marker.record?.groundSpeedKt)
-              ? marker.record.groundSpeedKt * KNOT_MPS
-              : null,
-          })
+        ? spriteFrame(
+            HELICOPTER_VIEW,
+            marker.id,
+            at,
+            enginesTurn({
+              onGround: marker.onGround,
+              speedMps: Number.isFinite(marker.record?.groundSpeedKt)
+                ? marker.record.groundSpeedKt * KNOT_MPS
+                : null,
+            }),
+          )
         : undefined;
     const view = views ? aircraftViewRef(kind, frame) : null;
     return {

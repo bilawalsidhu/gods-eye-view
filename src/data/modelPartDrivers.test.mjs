@@ -202,6 +202,67 @@ test('a bus’s wheels roll with its speed, top forward; its doors open at a sto
   assert.deepEqual(groundVehiclePartState(BUS, { speedMps: 10.1 }), moving);
 });
 
+/** A tram's pantograph and a trolleybus's poles, as the fleet set's part tables have them. */
+const TRAM = partTableOf({
+  parts: [
+    { name: 'body', kind: 'body' },
+    {
+      name: 'pantograph',
+      kind: 'hinge',
+      pivot: [-0.5, 3.47, 0],
+      axis: [0, 0, -1],
+      limits: [30, 0],
+      rest: 0,
+    },
+    { name: 'axle_1', kind: 'spin', pivot: [-3.3, 0.5, 0], axis: [0, 0, -1] },
+  ],
+});
+const TROLLEYBUS = partTableOf({
+  parts: [
+    { name: 'body', kind: 'body' },
+    {
+      name: 'poles',
+      kind: 'hinge',
+      pivot: [-3, 3.4, 0],
+      axis: [0, 0, -1],
+      limits: [20, 0],
+      rest: 0,
+    },
+  ],
+});
+
+test('pantographs and trolley poles are raised while in service: moving, stopped or at a stop', () => {
+  for (const vehicle of [
+    { speedMps: 10 },
+    { speedMps: 0, atStop: true },
+    { speedMps: 0, atStop: false },
+    { speedMps: null },
+    {},
+  ]) {
+    assert.equal(
+      groundVehiclePartState(TRAM, vehicle)?.deploy?.pantograph,
+      1,
+      JSON.stringify(vehicle),
+    );
+    assert.deepEqual(
+      groundVehiclePartState(TROLLEYBUS, vehicle),
+      { deploy: { poles: 1 } },
+      JSON.stringify(vehicle),
+    );
+  }
+  // Only a hinge of that name: a marker or a spin part named so is left alone.
+  const markers = partTableOf({
+    parts: [
+      { name: 'body', kind: 'body' },
+      { name: 'pantograph', kind: 'marker' },
+      { name: 'poles', kind: 'spin', axis: [0, 1, 0] },
+    ],
+  });
+  assert.equal(groundVehiclePartState(markers, { speedMps: 0 }), undefined);
+  // A bus without either is unchanged.
+  assert.equal(groundVehiclePartState(BUS, { speedMps: 0 }), undefined);
+});
+
 test('an airport vehicle rolls its wheels and never holds its doors open; an aircraft is posed as one', () => {
   // A van: wheels roll with its speed.
   const rolling = aircraftLayerPartState(BUS, {

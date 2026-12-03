@@ -5,7 +5,12 @@ import * as Cesium from 'cesium';
 import { VEHICLE_TINT_CSS } from '../../data/aircraftClass.js';
 import { layerFeedState } from '../../data/feedState.js';
 import { aircraftIcon } from '../../data/aircraftIcons.js';
-import { ROTOR_STILL_FRAME, rotorFrame } from '../../data/rotorFrames.js';
+import { ROTOR_STILL_FRAME } from '../../data/aircraftIcons.js';
+import { HELICOPTER_VIEW } from '../../data/aircraftViews.js';
+import { spriteFrame } from '../../data/spriteFrames.js';
+
+/** A helicopter's rotor frame while its rotor turns. */
+const rotorFrame = (id, nowMs) => spriteFrame(HELICOPTER_VIEW, id, nowMs, true);
 import {
   createLocalAdsbLayer,
   localAdsbCardModel,

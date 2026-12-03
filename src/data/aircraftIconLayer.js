@@ -35,10 +35,12 @@ import {
   TRACKED_ICON_PX,
 } from './aircraftIcons.js';
 import { cockpitContactDotImage } from './cockpitContactDot.js';
-import { rotorFrame, rotorTurns } from './rotorFrames.js';
+import { spriteFrame } from './spriteFrames.js';
+import { enginesTurn } from './modelPartDrivers.js';
 import {
   aircraftViewQuadDiameterM,
   aircraftViewRef,
+  HELICOPTER_VIEW,
   registerAircraftViews,
 } from './aircraftViews.js';
 import { cssMetersPerPixel, iconDrawnPx } from './iconTrueSize.js';
@@ -1182,14 +1184,19 @@ export function createAircraftIcons({
   }
 
   /**
-   * The rotor frame a contact draws at `nowMs` (`rotorFrames.js`): a
+   * The rotor frame a contact draws at `nowMs` (`spriteFrames.js`): a
    * helicopter's, which holds still on the ground unless it taxis; undefined
    * for every other kind.
    */
   function _rotorFrameOf(icao24, info, nowMs) {
     if (parts.rendering._iconKind(icao24, info?.klass) !== 'helicopter')
       return undefined;
-    return rotorFrame(icao24, nowMs, _rotorState(info));
+    return spriteFrame(
+      HELICOPTER_VIEW,
+      icao24,
+      nowMs,
+      enginesTurn(_rotorState(info)),
+    );
   }
 
   /** What turns a contact's rotor: whether it is grounded, and its speed (m/s). */
@@ -1203,7 +1210,8 @@ export function createAircraftIcons({
 
   /**
    * Turn the rotors of the airborne helicopters in view: each one's images
-   * are written again only when its rotor frame changed (`ROTOR_FPS`, run
+   * are written again only when its rotor frame changed (the helicopter's
+   * `frames.fps` in the sheet's manifest, run
    * from the fleet pass). One out of view, below the horizon, or hidden for
    * its 3D model keeps its frame. The tracked one is drawn by the tracked
    * icon, which is given its new images. With no airborne helicopter drawn
@@ -1218,7 +1226,7 @@ export function createAircraftIcons({
     if (!rotors.size || !icons) return;
     let occluder;
     for (const [id, rotor] of rotors) {
-      const frame = rotorFrame(id, nowMs);
+      const frame = spriteFrame(HELICOPTER_VIEW, id, nowMs, true);
       // Drawn at this frame, or already judged at it: nothing to do.
       if (frame === rotor.drawn || frame === rotor.checked) continue;
       rotor.checked = frame;
@@ -1299,7 +1307,7 @@ export function createAircraftIcons({
     icons.update(icao24, look);
     // An airborne helicopter drawn as its glyph turns its rotor.
     const frame = cockpitDot ? undefined : heliFrame;
-    if (frame === undefined || !rotorTurns(_rotorState(info))) {
+    if (frame === undefined || !enginesTurn(_rotorState(info))) {
       // A tracked helicopter that lands shows the still frame at once.
       if (rotors.delete(icao24) && tracked)
         parts.tracking?._syncTrackedBillboardImage?.();

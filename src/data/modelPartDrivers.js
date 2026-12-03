@@ -26,8 +26,12 @@
  *   while the vessel is under way, faster than {@link UNDER_WAY_MPS}.
  * - **Road and rail vehicles** ({@link groundVehiclePartState}): spin parts
  *   named `axle…` roll with the vehicle's speed (their pivot's height is the
- *   wheel's radius), and slide parts named `doors…` are open while the
- *   vehicle is stopped at a stop.
+ *   wheel's radius), slide parts named `doors…` are open while the
+ *   vehicle is stopped at a stop, and hinge parts named `pantograph…` or
+ *   `poles…` (a tram's or train's pantograph, a trolleybus's trolley poles)
+ *   are raised, to the wire, while it is in service: always, since a feed
+ *   reports only vehicles in service. Cranes, booms, ramps and other hinges
+ *   stay at rest: no feed says what they are doing.
  *
  * Fractions and speeds are rounded ({@link DEPLOY_STEP}, {@link SPEED_STEP_MPS})
  * so a record that barely changes asks for the same state.
@@ -79,7 +83,7 @@ function ramp(value, from, to) {
 
 /**
  * Whether an aircraft's engines and rotors turn: airborne, or on the ground
- * moving faster than {@link MOVING_MPS}. The rotor sprite (`rotorFrames.js`)
+ * moving faster than {@link MOVING_MPS}. The rotor sprite (`spriteFrames.js`)
  * follows the same rule as the model's spinning parts.
  * @param {{onGround?: boolean, speedMps?: number|null}} aircraft
  * @returns {boolean}
@@ -213,8 +217,8 @@ export function vesselPartState(table, { speedMps }) {
 
 /**
  * A road or rail vehicle's part state, by the rule in the module comment;
- * undefined when it neither moves nor stands at a stop, or its model has no
- * part the rule drives.
+ * undefined when its model has no part the rule drives, or it neither moves
+ * nor stands at a stop and has no pantograph or poles.
  * @param {import('../render/modelParts').PartTable|null|undefined} table
  * @param {{speedMps?: number|null, atStop?: boolean}} vehicle
  * @returns {import('../render/contract/draw').ModelPartState|undefined}
@@ -239,5 +243,7 @@ export function groundVehiclePartState(table, { speedMps, atStop }) {
   if (atStop && speed < STOPPED_MPS)
     for (const part of partsOf(table, 'slide', ['doors']))
       deploy[part.name] = 1;
+  for (const part of partsOf(table, 'hinge', ['pantograph', 'poles']))
+    deploy[part.name] = 1;
   return stateOf(spin, deploy);
 }
