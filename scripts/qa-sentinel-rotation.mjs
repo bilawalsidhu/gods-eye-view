@@ -61,6 +61,23 @@ import { chromeExecutablePath } from './qa-chrome.mjs';
 
 const COORDINATE_TOLERANCE = 1e-6;
 const FONT_STYLESHEET = 'fonts.googleapis.com';
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * How long a boot lets a fixture reach its layer, how often it looks, and how
+ * many loads it starts before calling the fixture starved.
+ *
+ * Enabling used to be driven by the panel's labels, and a layer that is still
+ * booting carries `LOADING`, not `ON`: the sweep left it enabled, and the click
+ * that followed, once it had finished loading, turned it back OFF. The pair
+ * boot then found the installations layer empty and waited out its budget for
+ * a fixture nothing would fetch. The manager's settled state replaces the
+ * label. A second load covers the race that remains: a request aborted by the
+ * camera move leaves a parked camera with nothing to re-trigger it, so the
+ * gate re-issues the load once instead of only waiting for it.
+ */
+const FIXTURE_LOAD_ATTEMPTS = 2;
+const FIXTURE_LOAD_WAIT_MS = 20_000;
+const FIXTURE_LOAD_POLL_MS = 250;
 const MEMORY_KEY = 'gev:sentinel:visited-sites';
 /**
  * The one wording of a lost rotation: the assertion fails with it and
@@ -414,10 +431,57 @@ async function waitForApp(page) {
   await waitForStartupFlight(page);
 }
 
+/** The layer's own view of itself: settled state, phases and fixture count. */
+async function readLayerState(page, layerId) {
+  return page.evaluate((layerId) => {
+    const manager = window.__godsEyeView.dataManager;
+    const entry = manager.layers.get(layerId);
+    const stats = entry?.module?.getStats?.() ?? {};
+    return {
+      enabled: manager.isEnabled(layerId),
+      ...(manager.getLayerLifecycleState(layerId) ?? {}),
+      count: stats.count ?? 0,
+      loading: stats.loading === true,
+      error: stats.error ?? null,
+    };
+  }, layerId);
+}
+
+/**
+ * Wait for the layer to hold its fixture sites, starting one more load when
+ * the first never arrives. Bounded: `FIXTURE_LOAD_ATTEMPTS` loads, then a
+ * failure that names what the layer reported instead of "nothing happened".
+ */
+async function waitForLayerFixture(page, layer) {
+  const wanted = layer.sites.length;
+  let state = null;
+  for (let load = 1; load <= FIXTURE_LOAD_ATTEMPTS; load += 1) {
+    const deadline = Date.now() + FIXTURE_LOAD_WAIT_MS;
+    do {
+      state = await readLayerState(page, layer.id);
+      if (state.count >= wanted) return;
+      await sleep(FIXTURE_LOAD_POLL_MS);
+    } while (Date.now() < deadline);
+
+    if (load === FIXTURE_LOAD_ATTEMPTS) break;
+    // Re-enabling re-runs the layer's own update(): the request the camera move
+    // aborted does not come back while the camera stands still.
+    await page.evaluate(async (layerId) => {
+      const manager = window.__godsEyeView.dataManager;
+      await manager.setEnabled(layerId, false, { origin: 'user' });
+      await manager.setEnabled(layerId, true, { origin: 'user' });
+    }, layer.id);
+  }
+  throw new Error(
+    `${layer.label} fixture did not reach the layer after ${FIXTURE_LOAD_ATTEMPTS} loads of ${FIXTURE_LOAD_WAIT_MS / 1000}s: ${JSON.stringify(state)}`,
+  );
+}
+
 /**
  * Set the fixture's view, leave only the named layers enabled, and show them.
  * `layers` is one entry per layer the boot needs, each with the sites its
- * fixture is expected to produce.
+ * fixture is expected to produce. Enabling goes through the manager's settled
+ * state, so a layer still booting cannot be toggled the wrong way.
  */
 async function prepareLayers(page, { camera, layers }) {
   const layerIds = layers.map((layer) => layer.id);
@@ -432,19 +496,17 @@ async function prepareLayers(page, { camera, layers }) {
         ),
         orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
       });
-      for (const entry of document.querySelectorAll(
-        '#data-toggles [data-layer-id]',
-      )) {
-        const button = entry.querySelector('.data-toggle-btn');
-        if (button?.textContent?.trim() === 'ON') button.click();
+      // Drive the manager, not the panel: the button carries `LOADING` while a
+      // layer boots, so a label sweep both misses that layer and lets the next
+      // click turn it back off. `setEnabled` resolves once the layer settled.
+      const manager = window.__godsEyeView.dataManager;
+      for (const layerId of manager.getEnabledLayerIds()) {
+        if (!layerIds.includes(layerId))
+          await manager.setEnabled(layerId, false, { origin: 'user' });
       }
-      await new Promise((resolve) => setTimeout(resolve, 800));
       for (const layerId of layerIds) {
-        document
-          .querySelector(
-            `#data-toggles [data-layer-id="${layerId}"] .data-toggle-btn`,
-          )
-          ?.click();
+        if (!manager.isEnabled(layerId))
+          await manager.setEnabled(layerId, true, { origin: 'user' });
       }
     },
     { layerIds, camera },
@@ -453,19 +515,7 @@ async function prepareLayers(page, { camera, layers }) {
   // Every layer the boot enabled must reach its fixture and expose exactly the
   // sites that fixture carries, at their published coordinates.
   for (const layer of layers) {
-    await page.evaluate(
-      async ({ layerId, count, label }) => {
-        const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-        for (let attempt = 0; attempt < 60; attempt += 1) {
-          const module =
-            window.__godsEyeView.dataManager.layers.get(layerId)?.module;
-          if ((module?.getStats?.().count ?? 0) >= count) return;
-          await sleep(500);
-        }
-        throw new Error(`${label} fixture did not reach the layer`);
-      },
-      { layerId: layer.id, count: layer.sites.length, label: layer.label },
-    );
+    await waitForLayerFixture(page, layer);
 
     const layerSites = await page.evaluate((layerId) => {
       const module =
