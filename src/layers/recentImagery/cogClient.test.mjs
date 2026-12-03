@@ -31,7 +31,6 @@ function fakeWorkers() {
 const TILE_REQUEST = {
   tile: { x: 1, y: 2, z: 3 },
   scenes: [{ id: 'a' }],
-  render: 'tci',
 };
 
 test('no worker is created until the first request', async () => {
@@ -43,6 +42,8 @@ test('no worker is created until the first request', async () => {
   const second = client.tile(TILE_REQUEST);
   assert.equal(workers.length, 1, 'one worker serves every request');
   const [a, b] = workers[0].posted;
+  assert.deepEqual(b.scenes, TILE_REQUEST.scenes);
+  assert.equal('sceneSet' in b, false);
   assert.notEqual(a.id, b.id);
   workers[0].answer({ id: a.id, ok: true, bytes: null, drawn: false });
   workers[0].answer({ id: b.id, ok: true, bytes: null, drawn: false });
@@ -57,7 +58,6 @@ test("a tile request resolves with the worker's bytes", async () => {
   assert.equal(sent.type, 'tile');
   assert.deepEqual(sent.tile, TILE_REQUEST.tile);
   assert.deepEqual(sent.scenes, TILE_REQUEST.scenes);
-  assert.equal(sent.render, 'tci');
   const bytes = new ArrayBuffer(4);
   workers[0].answer({ id: sent.id, ok: true, bytes, drawn: true });
   const result = await pending;
@@ -69,19 +69,17 @@ test('thumbnail and export post their own types', async () => {
   const { workers, createWorker } = fakeWorkers();
   const client = createCogClient({ createWorker });
   const thumb = client.thumbnail({ box: {}, scenes: [], size: 128 });
-  const file = client.exportImage({ box: {}, scenes: [], maxSide: 4096 });
+  const file = client.exportImage({ box: {}, scenes: [] });
   const [t, e] = workers[0].posted;
   assert.equal(t.type, 'thumbnail');
   assert.equal(e.type, 'export');
-  assert.equal(e.maxSide, 4096);
   workers[0].answer({
     id: e.id,
     ok: true,
     bytes: new ArrayBuffer(1),
     drawn: true,
-    metresPerPixel: 10,
   });
-  assert.equal((await file).metresPerPixel, 10);
+  assert.equal((await file).drawn, true);
   workers[0].answer({ id: t.id, ok: false, error: 'not implemented' });
   await assert.rejects(thumb, /not implemented/);
 });
@@ -175,4 +173,18 @@ test('a worker that cannot be created rejects instead of throwing', async () => 
   await assert.rejects(pending, /Worker blocked/);
   await assert.rejects(client.tile(TILE_REQUEST), /Worker blocked/);
   assert.equal(attempts, 2, 'the next request tries again');
+});
+
+test('close rejects pending calls as aborted and the next call starts a new worker', async () => {
+  const { workers, createWorker } = fakeWorkers();
+  const client = createCogClient({ createWorker });
+  const first = client.tile(TILE_REQUEST);
+  client.close();
+  await assert.rejects(first, { name: 'AbortError' });
+  assert.equal(workers[0].terminated, true);
+  const next = client.tile(TILE_REQUEST);
+  assert.equal(workers.length, 2);
+  workers[1].answer({ id: workers[1].posted[0].id, ok: true });
+  assert.deepEqual(await next, { bytes: null, drawn: false });
+  client.destroy();
 });

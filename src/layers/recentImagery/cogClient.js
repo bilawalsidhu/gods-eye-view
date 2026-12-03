@@ -6,6 +6,7 @@
 const abortError = () =>
   new DOMException('The request was aborted', 'AbortError');
 
+// Vite hosts use ES workers or inline dynamic imports for the GeoTIFF decoders.
 const defaultWorker = () =>
   new Worker(new URL('./cogWorker.js', import.meta.url), { type: 'module' });
 
@@ -13,8 +14,8 @@ const defaultWorker = () =>
  * @param {object} [options]
  * @param {() => Worker} [options.createWorker]
  * @returns {{ tile: Function, thumbnail: Function, exportImage: Function,
- *   destroy: Function }} each request `(req, signal?)` resolves
- *   `{ bytes: ArrayBuffer | null, drawn: boolean, metresPerPixel? }`
+ *   close: Function, destroy: Function }} each request `(req, signal?)` resolves
+ *   `{ bytes: ArrayBuffer | null, drawn: boolean }`
  */
 export function createCogClient({ createWorker = defaultWorker } = {}) {
   let worker = null;
@@ -41,11 +42,7 @@ export function createCogClient({ createWorker = defaultWorker } = {}) {
     if (!current) return;
     current.onmessage = null;
     current.onerror = null;
-    try {
-      current.terminate();
-    } catch {
-      /* already gone */
-    }
+    current.terminate();
   };
 
   const ensureWorker = () => {
@@ -57,12 +54,8 @@ export function createCogClient({ createWorker = defaultWorker } = {}) {
       const entry = settle(data?.id);
       if (!entry) return;
       if (data.ok) {
-        const { bytes = null, drawn = false, metresPerPixel } = data;
-        entry.resolve(
-          metresPerPixel === undefined
-            ? { bytes, drawn }
-            : { bytes, drawn, metresPerPixel },
-        );
+        const { bytes = null, drawn = false } = data;
+        entry.resolve({ bytes, drawn });
       } else if (data.cancelled) entry.reject(abortError());
       else entry.reject(new Error(data.error || 'COG worker request failed'));
     };
@@ -101,17 +94,24 @@ export function createCogClient({ createWorker = defaultWorker } = {}) {
         reject,
         release: () => signal?.removeEventListener('abort', onAbort),
       });
-      target.postMessage({ ...req, id, type });
+      try {
+        target.postMessage({ ...req, id, type });
+      } catch (error) {
+        settle(id).reject(error);
+      }
     });
   };
 
   return {
-    /** One 256 px Web Mercator tile as PNG bytes; null bytes when empty. */
     tile: (req, signal) => request('tile', req, signal),
-    /** A thumbnail of a box as PNG bytes. */
     thumbnail: (req, signal) => request('thumbnail', req, signal),
-    /** A full-resolution image of a box as PNG bytes. */
+    /** The box at native 10 m, up to about 4,000 px a side (see exportGeometry), with its credit footer, as PNG bytes. */
     exportImage: (req, signal) => request('export', req, signal),
+    /** Stops the worker and aborts pending calls. A later call starts a new worker. */
+    close() {
+      discard();
+      rejectAll(abortError());
+    },
     /** Stops the worker; pending and later calls reject. */
     destroy() {
       destroyed = true;

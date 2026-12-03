@@ -11,6 +11,7 @@ import { bindFakeCesiumCredits } from '../testSupport/fakeCreditsPort.mjs';
 
 test('every credit carries a unique key and some markup to render', () => {
   const keys = DATA_CREDITS.map((entry) => entry.key);
+  assert.ok(keys.includes('copernicus-sentinel'));
   assert.equal(
     new Set(keys).size,
     keys.length,

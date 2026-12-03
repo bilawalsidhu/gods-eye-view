@@ -3032,6 +3032,7 @@
       "src/layers/recentImagery/thumbnails.js",
       "src/layers/recentImagery/stac.js",
       "src/layers/recentImagery/utm.js",
+      "src/data/areaGeometry.js",
       "src/layers/recentImagery/cogTiles.js",
       "src/layers/recentImagery/cogClient.js",
       "src/layers/recentImagery/cogWorker.js",
@@ -3058,9 +3059,16 @@
       "src/maps/globeEngine.js",
       "src/maps/engine.js",
       "src/maps/keylessTerrain.js",
-      "src/maps/attribution.js"
+      "src/maps/attribution.js",
+      "src/layers/recentImagery/cogSource.js",
+      "src/data/lru.js",
+      "src/sources/httpBody.js",
+      "src/sources/requestDeadline.js",
+      "src/library/relief.js",
+      "src/data/tomtomTiles.js",
+      "src/data/tileBudget.js"
     ],
-    "external": ["cesium"]
+    "external": ["cesium", "geotiff"]
   },
   "fire-layer": {
     "exports": ["./layers/firms"],
@@ -6201,7 +6209,10 @@
       "src/data/satelliteViews.json",
       "src/layers/satellites/viewSprites.js",
       "src/data/vesselViews.js",
-      "src/data/vesselViews.json"
+      "src/data/vesselViews.json",
+      "src/layers/recentImagery/cogSource.js",
+      "src/sdr/sdr.worker.js",
+      "src/sdr/adsbDecoder.js"
     ],
     "external": [
       "hls.js",
@@ -6219,7 +6230,9 @@
       "vue",
       "pinia",
       "vue-i18n",
-      "kdbush"
+      "kdbush",
+      "geotiff",
+      "@jtarrio/signals"
     ]
   },
   "application-catalog": {
@@ -6887,6 +6900,7 @@
       "src/layers/recentImagery/thumbnails.js",
       "src/layers/recentImagery/stac.js",
       "src/layers/recentImagery/utm.js",
+      "src/data/areaGeometry.js",
       "src/layers/recentImagery/cogTiles.js",
       "src/layers/recentImagery/cogClient.js",
       "src/layers/recentImagery/cogWorker.js",
@@ -7125,7 +7139,11 @@
       "src/data/missionsByTime.js",
       "src/layers/streetLevel/photos.js",
       "src/ui/contextEvents.js",
-      "src/ui/hazardSources.js"
+      "src/ui/hazardSources.js",
+      "src/layers/recentImagery/cogSource.js",
+      "src/library/relief.js",
+      "src/sdr/sdr.worker.js",
+      "src/sdr/adsbDecoder.js"
     ],
     "external": [
       "hls.js",
@@ -7141,7 +7159,9 @@
       "vue",
       "pinia",
       "vue-i18n",
-      "kdbush"
+      "kdbush",
+      "geotiff",
+      "@jtarrio/signals"
     ]
   },
   "application-operations": {
@@ -7648,10 +7668,19 @@
       "src/layers/recentImagery/model.js",
       "src/layers/recentImagery/cogClient.js",
       "src/layers/recentImagery/cogWorker.js",
+      "src/data/areaGeometry.js",
       "src/layers/recentImagery/cogTiles.js",
-      "src/layers/recentImagery/utm.js"
+      "src/layers/recentImagery/utm.js",
+      "src/layers/recentImagery/cogSource.js",
+      "src/data/lru.js",
+      "src/sources/httpBody.js",
+      "src/sources/requestDeadline.js",
+      "src/geo/vector.js",
+      "src/library/relief.js",
+      "src/data/tomtomTiles.js",
+      "src/data/tileBudget.js"
     ],
-    "external": []
+    "external": ["geotiff"]
   },
   "directions-layer": {
     "exports": ["./layers/directions"],

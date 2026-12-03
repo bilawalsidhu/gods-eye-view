@@ -22,15 +22,12 @@ import { createRadioSource } from '../layers/radio/source.js';
 import { createBundledCableSource } from '../layers/submarineCables/bundledSource.js';
 import { searchHls } from '../layers/recentImagery/catalog.js';
 import {
-  CATALOG_DAYS,
-  groupGranulesByDay,
   rankLatest,
   tenMetreAllowed,
-  utcDay,
   validateBox,
   wvsSnapshotUrl,
 } from '../layers/recentImagery/model.js';
-import { searchStac } from '../layers/recentImagery/stac.js';
+import { searchS2Days } from '../layers/recentImagery/stac.js';
 import { createSatelliteSource } from '../layers/satellites/source.js';
 import { createTrafficSource } from '../layers/traffic/source.js';
 import { createTransitSource } from '../layers/transit/source.js';
@@ -107,71 +104,39 @@ export function createToolServices({
   };
 }
 
-const DAY_MS = 86_400_000;
 /** How long the Sentinel-2 10 m search may take before its line is left out. */
 const TEN_METRE_TIMEOUT_MS = 8_000;
 /** One page of the newest scenes holds the newest day over a 200 km box. */
 const TEN_METRE_MAX_ITEMS = 100;
 
 /**
- * Recent keyless satellite imagery: the clearest recent HLS or VIIRS day and
- * its image, and the newest Sentinel-2 10 m day (`tenMetre`) for a box within
- * the 10 m limit. A failed or slow Sentinel-2 search leaves `tenMetre` out.
+ * latest and getSnapshot provide the clearest recent HLS or VIIRS day and
+ * its image. For boxes within the 10 m limit, newestTenMetre returns the
+ * newest Sentinel-2 day as { day, cloud }, or null if none arrives in time.
  */
 export function createImageryService({
   fetchImpl,
   tenMetreTimeoutMs = TEN_METRE_TIMEOUT_MS,
 }) {
-  /** `{ day, cloud }` of the newest Sentinel-2 day over the box, or null. */
-  async function newestTenMetre(box, signal) {
-    const validated = validateBox(box);
-    if (signal?.aborted || !validated.ok || !tenMetreAllowed(validated.box))
-      return null;
-    const controller = new AbortController();
-    const stop = () => controller.abort(signal?.reason);
-    signal?.addEventListener?.('abort', stop, { once: true });
-    let timer = null;
-    // The deadline holds even over a fetch that ignores its signal.
-    const deadline = new Promise((resolve) => {
-      timer = setTimeout(() => {
-        controller.abort(new DOMException('Timed out', 'TimeoutError'));
-        resolve(null);
-      }, tenMetreTimeoutMs);
-    });
-    const now = Date.now();
-    const search = searchStac({
-      product: 'S2',
-      box: validated.box,
-      startIso: `${utcDay(new Date(now - (CATALOG_DAYS - 1) * DAY_MS))}T00:00:00Z`,
-      endIso: new Date(now).toISOString(),
-      fetchImpl,
-      signal: controller.signal,
-      maxItems: TEN_METRE_MAX_ITEMS,
-    }).then(
-      ({ granules }) => {
-        const newest = groupGranulesByDay(granules)[0];
-        return newest ? { day: newest.day, cloud: newest.cloud } : null;
-      },
-      () => null,
-    );
-    try {
-      return await Promise.race([search, deadline]);
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener?.('abort', stop);
-    }
-  }
-
   return {
+    async newestTenMetre({ box, signal }) {
+      const validated = validateBox(box);
+      if (!validated.ok || !tenMetreAllowed(validated.box)) return null;
+      const { candidates } = await searchS2Days({
+        box: validated.box,
+        fetchImpl,
+        signal,
+        deadlineMs: tenMetreTimeoutMs,
+        maxItems: TEN_METRE_MAX_ITEMS,
+      });
+      const newest = candidates[0];
+      return newest ? { day: newest.day, cloud: newest.cloud } : null;
+    },
     async latest({ box, signal }) {
-      const [result, tenMetre] = await Promise.all([
-        searchHls({ box, fetchImpl, signal }),
-        newestTenMetre(box, signal),
-      ]);
+      const result = await searchHls({ box, fetchImpl, signal });
       return {
         ...rankLatest(result.candidates, { truncated: result.truncated }),
         errors: result.errors,
-        ...(tenMetre ? { tenMetre } : {}),
       };
     },
     async getSnapshot({ product, day, box, width, height, signal }) {

@@ -8,8 +8,9 @@ const imageryTime = worldTimeFor('recent-imagery');
 
 /** Construct imagery presentation over one explicitly supplied acquisition source. */
 export function createApplicationRecentImagery({ source }) {
-  return createRecentImageryLayer({
+  const layer = createRecentImageryLayer({
     catalog: { search: (...args) => source.search(...args) },
+    tenMetre: Boolean(source.cog),
     renderer: createRecentImageryRenderer({
       requestRender: governorRequestRender,
       tileTemplate: (...args) => source.getTileTemplate(...args),
@@ -25,4 +26,14 @@ export function createApplicationRecentImagery({ source }) {
     }),
     now: () => new Date(imageryTime()),
   });
+  const release = source.acquire?.();
+  const destroy = layer.destroy.bind(layer);
+  layer.destroy = (...args) => {
+    try {
+      return destroy(...args);
+    } finally {
+      release?.();
+    }
+  };
+  return layer;
 }

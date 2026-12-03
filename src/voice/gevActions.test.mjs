@@ -6460,6 +6460,9 @@ test('imagery siblings from one response serialize panel ownership in call order
       snapshot = { ...snapshot, box, searching: true };
       return true;
     },
+    viewBox() {
+      return { west: 0, south: 0, east: 1, north: 1 };
+    },
     useCurrentView() {
       snapshot = {
         ...snapshot,

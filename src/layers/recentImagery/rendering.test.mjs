@@ -6,7 +6,13 @@ import {
   createRecentImageryRenderer,
 } from './rendering.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
-import { boxKey, creditFor, gibsTemplate, nonCrossingBoxes } from './model.js';
+import {
+  PRODUCTS,
+  boxKey,
+  creditFor,
+  gibsTemplate,
+  nonCrossingBoxes,
+} from './model.js';
 import { BOX, FIJI_BOX } from './testDoubles.mjs';
 import { fakeGlobePort } from '../../testSupport/fakeGlobePort.mjs';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
@@ -522,7 +528,6 @@ test('an S2 day drapes through fetchTile, not a GIBS URL', async () => {
     // The globe port's `level` is the worker's `z`.
     tile: { x: 3, y: 0, z: 1 },
     scenes: S2A.granules,
-    render: 'tci',
   });
   assert.equal(calls[0].signal, signal);
   assert.equal(globe.layers.length, 1, 'HLS keeps its URL path');
@@ -608,9 +613,19 @@ test('the credit line names Copernicus and Earth Search with the scene year', ()
   renderer.showSlot('a', S2A, BOX);
   assert.deepEqual(globe.layers[0].spec.credit, {
     text: 'Contains modified Copernicus Sentinel data 2026 · Earth Search',
+    href: PRODUCTS.S2.creditHref,
+    inline: true,
   });
   assert.equal(creditFor(S30), 'NASA GIBS');
   assert.equal(creditFor(VIIRS), 'NASA GIBS');
+});
+
+test('the S2 drape credit is inline and GIBS is not', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S2A, BOX);
+  assert.equal(globe.layers[0].spec.credit.inline, true);
+  renderer.showSlot('a', S30, BOX);
+  assert.ok(!globe.layers[0].spec.credit.inline);
 });
 
 test('a too-large box drapes no S2 layer', () => {
@@ -623,7 +638,7 @@ test('a too-large box drapes no S2 layer', () => {
 
 test('export of an S2 day asks the worker at native size up to 4096 px', async () => {
   const calls = [];
-  const answer = { bytes: new ArrayBuffer(8), drawn: true, metresPerPixel: 10 };
+  const answer = { bytes: new ArrayBuffer(8), drawn: true };
   const cog = {
     tile: async () => ({ bytes: null, drawn: false }),
     exportImage: async (req, signal) => {
@@ -635,7 +650,6 @@ test('export of an S2 day asks the worker at native size up to 4096 px', async (
   const signal = new AbortController().signal;
   assert.equal(
     await renderer.exportImage(S2A, BOX, {
-      maxSide: 4096,
       scale: '10 m per pixel',
       signal,
     }),
@@ -646,8 +660,6 @@ test('export of an S2 day asks the worker at native size up to 4096 px', async (
       req: {
         box: BOX,
         scenes: S2A.granules,
-        maxSide: 4096,
-        render: 'tci',
         credit:
           'Contains modified Copernicus Sentinel data 2026 · Earth Search',
         scale: '10 m per pixel',
@@ -657,7 +669,6 @@ test('export of an S2 day asks the worker at native size up to 4096 px', async (
   ]);
   // 4096 px is the default; HLS and VIIRS days are not the worker's.
   await renderer.exportImage(S2A, BOX);
-  assert.equal(calls[1].req.maxSide, 4096);
   assert.equal(await renderer.exportImage(S30, BOX), null);
   assert.equal(await renderer.exportImage(VIIRS, BOX), null);
   assert.equal(calls.length, 2);

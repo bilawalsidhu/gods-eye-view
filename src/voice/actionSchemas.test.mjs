@@ -93,8 +93,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // control_cockpit's aircraft says analyst_query can find one to name,
     // and that in Cockpit it switches the ride.
     // find_imagery's source gains s2 and its description names Sentinel-2
-    // 10 m for areas up to 200 km.
-    '06abfbfd840662c7644dcc3482384626d4d284ac7d5a3de25d31956ca93b4ac0',
+    // 10 m and describes the size and sources-off refusals.
+    '3345fc5b156dc8f1c87c953ac3c976218576f6d79b49bf98c9f6672b09e3cd92',
   );
 });
 

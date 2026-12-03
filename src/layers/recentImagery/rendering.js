@@ -15,7 +15,6 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { markBaseTileset } from '../../render/baseTilesets.js';
 import { drawOf } from '../../render/rendererOf.js';
-import { EXPORT_MAX_SIDE } from './cogTiles.js';
 import {
   PRODUCTS,
   SLOT_IDS,
@@ -23,6 +22,7 @@ import {
   clampUnit,
   lonSpanDeg,
   nonCrossingBoxes,
+  sceneKey,
   tenMetreAllowed,
 } from './model.js';
 
@@ -38,7 +38,8 @@ const partsKey = (parts) => parts.map(boxKey).sort().join(';');
  * The parts of a box a slot drapes. The VIIRS JPEG has no alpha and would
  * draw an empty side black, so it drapes only parts Worldview confirmed
  * present, and no part of a dateline box before the probe answers. A PNG
- * drapes every part not confirmed empty.
+ * from HLS drapes every part not confirmed empty. A 10 m day drapes every
+ * part while the box is within the 200 km limit, and none beyond it.
  */
 function drapedParts(candidate, box, { availableBoxes, emptyBoxes }) {
   const parts = nonCrossingBoxes(box);
@@ -117,10 +118,7 @@ export function createRecentImageryRenderer({
     if (!cog) return Promise.resolve({ missing: true });
     const { x, y, level: z } = tile;
     return cog
-      .tile(
-        { tile: { x, y, z }, scenes: candidate.granules, render: 'tci' },
-        signal,
-      )
+      .tile({ tile: { x, y, z }, scenes: candidate.granules }, signal)
       .then(({ bytes, drawn }) =>
         drawn && bytes
           ? { bytes, contentType: 'image/png' }
@@ -147,23 +145,8 @@ export function createRecentImageryRenderer({
       east: box.east,
       north: box.north,
     };
-    if (product.cog) {
-      return {
-        kind: 'xyz',
-        url: 'cog://{z}/{x}/{y}',
-        tiling: 'webMercator',
-        minLevel: 0,
-        maxLevel: product.maxLevel,
-        rectangle,
-        credit: { text: creditFor(candidate) },
-        admit,
-        fetchTile: (request) => fetchCogTile(candidate, request),
-      };
-    }
-    return {
+    const base = {
       kind: 'xyz',
-      url: tileTemplate(candidate.product, candidate.day),
-      subdomains: ['a', 'b', 'c'],
       tiling: 'webMercator',
       minLevel: 0,
       maxLevel: product.maxLevel,
@@ -171,6 +154,22 @@ export function createRecentImageryRenderer({
       credit: { text: creditFor(candidate) },
       admit,
     };
+    return product.cog
+      ? {
+          ...base,
+          credit: {
+            ...base.credit,
+            ...(product.creditHref && { href: product.creditHref }),
+            inline: true,
+          },
+          url: 'cog://{z}/{x}/{y}',
+          fetchTile: (request) => fetchCogTile(candidate, request),
+        }
+      : {
+          ...base,
+          url: tileTemplate(candidate.product, candidate.day),
+          subdomains: ['a', 'b', 'c'],
+        };
   }
 
   function removeOwned(slotId) {
@@ -207,7 +206,7 @@ export function createRecentImageryRenderer({
   return {
     /**
      * Drape the parts of a candidate's box that the evidence allows (see drapedParts).
-     * The same candidate on the same port keeps the layer of each unchanged part.
+     * The same candidate with the same scenes on the same port keeps the layer of each unchanged part.
      * @param {'a'|'b'} slotId
      * @param {object} candidate
      * @param {object} box Degrees box.
@@ -237,6 +236,7 @@ export function createRecentImageryRenderer({
         current &&
         current.globe === host.globe &&
         current.candidate.key === candidate.key &&
+        sceneKey(current.candidate) === sceneKey(candidate) &&
         parts.length
       ) {
         if (partsKey(current.parts) !== partsKey(parts)) {
@@ -284,26 +284,20 @@ export function createRecentImageryRenderer({
 
     /**
      * A COG day's box as a PNG from the worker, at native resolution up to
-     * `maxSide` px a side, with its credit and the `scale` line in a footer
+     * about 4,000 px a side (see exportGeometry), with its credit and the `scale` line in a footer
      * below the image. Null for a day the worker does not draw.
      * @param {object} candidate
      * @param {object} box Degrees box.
-     * @param {{ maxSide?: number, scale?: string, signal?: AbortSignal }} [options]
-     * @returns {Promise<{ bytes: ArrayBuffer | null, drawn: boolean, metresPerPixel: number } | null>}
+     * @param {{ scale?: string, signal?: AbortSignal }} [options]
+     * @returns {Promise<{ bytes: ArrayBuffer | null, drawn: boolean } | null>}
      */
-    exportImage(
-      candidate,
-      box,
-      { maxSide = EXPORT_MAX_SIDE, scale = '', signal } = {},
-    ) {
+    exportImage(candidate, box, { scale = '', signal } = {}) {
       if (!PRODUCTS[candidate?.product]?.cog || !cog?.exportImage)
         return Promise.resolve(null);
       return cog.exportImage(
         {
           box,
           scenes: candidate.granules,
-          maxSide,
-          render: 'tci',
           credit: creditFor(candidate),
           scale,
         },

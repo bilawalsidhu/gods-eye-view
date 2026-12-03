@@ -1,8 +1,7 @@
 /**
- * Recent Imagery layer: pick a box, list the last 30 days of HLS (Sentinel-2 /
- * Landsat) and VIIRS imagery that touch it, and drape the days the operator
- * pins. No polling — work happens when the box changes. Rendering, thumbnails
- * and the catalog are injected, so the state machine runs under `node:test`.
+ * Recent Imagery lists Sentinel-2 L2A at 10 m from Earth Search, HLS at
+ * 30 m and VIIRS at 250 m. The DETAIL switch selects the coarsest source.
+ * A COG worker drapes Sentinel-2 days. Box changes trigger catalog searches.
  *
  * The mode is explicit. IMAGE shows one pinned day (slot `a`); VS BASEMAP
  * swipes that day (left) against the basemap (right); A / B swipes day `a`
@@ -29,6 +28,7 @@ import {
   dequantizeBox,
   fitViewHeightM,
   formatCandidateReadout,
+  mergeCandidates,
   parseCandidateKey,
   quantizeBox,
   rankLatest,
@@ -40,7 +40,7 @@ import {
   clampUnit,
 } from './model.js';
 import { msg, t } from '../../i18n/index.js';
-import { EXPORT_MAX_SIDE, exportGeometry } from './cogTiles.js';
+import { exportGeometry } from './cogTiles.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { READOUT_WORDS, displayDay, displayMetres } from './display.js';
 import { canvasOf, findCamera, findGlobe } from '../../render/rendererOf.js';
@@ -69,6 +69,22 @@ const DEFAULT_SPLIT = 0.5;
 const BOX_EDGES = ['west', 'south', 'east', 'north'];
 const OTHER_SLOT = { a: 'b', b: 'a' };
 
+const TIER_SOURCES = Object.freeze({
+  '10m': Object.freeze({ hls: false, viirs: false }),
+  '30m': Object.freeze({ hls: true, viirs: false }),
+  '250m': Object.freeze({ hls: true, viirs: true }),
+});
+
+const DETAIL_TIERS = Object.freeze(Object.keys(TIER_SOURCES));
+const SOURCE_IDS = Object.freeze(['s2', 'hls', 'viirs']);
+const SOURCE_SETS = Object.freeze([
+  'hls',
+  'viirs',
+  's2+viirs',
+  'hls+viirs',
+  'none',
+]);
+
 const boxSignature = (box) =>
   box ? BOX_EDGES.map((edge) => Number(box[edge]).toFixed(6)).join(',') : '';
 const sourceOf = (product) => PRODUCTS[product]?.source || null;
@@ -81,11 +97,13 @@ const modeFrom = (value) =>
       : null;
 
 /**
- * Create the layer.
- * @param {{ catalog?: { search: Function }, renderer: object, thumbnails: object, host?: Function, globeOf?: Function, now?: () => Date, setTimeoutImpl?: Function, clearTimeoutImpl?: Function }} options
+ * Create the layer. tenMetre indicates that the catalog can draw 10 m days
+ * through a COG client and defaults to whether the catalog has search.
+ * @param {{ catalog?: { search?: Function, searchHls?: Function }, tenMetre?: boolean, renderer: object, thumbnails: object, host?: Function, globeOf?: Function, now?: () => Date, setTimeoutImpl?: Function, clearTimeoutImpl?: Function }} options
  */
 export function createRecentImageryLayer({
-  catalog = { search: searchHls },
+  catalog = { searchHls },
+  tenMetre = typeof catalog?.search === 'function',
   renderer,
   thumbnails,
   host = resolveImageryHost,
@@ -114,10 +132,37 @@ export function createRecentImageryLayer({
   let _searching = false;
   let _searchAbort = null;
   /** Whether the latest search asked for Sentinel-2. */
-  let _searchedS2 = false;
+  let _searchS2 = false;
+  let _s2Found = false;
+  /** Whether the latest search asked the NASA catalogs. */
+  let _searchNasa = false;
+  /** Whether the listed days include the NASA catalogs' answer. */
+  let _nasaListed = false;
   let _lastUpdate = null;
 
-  const _sources = { s2: true, hls: true, viirs: false };
+  const s2Supported =
+    Boolean(tenMetre) && typeof catalog?.search === 'function';
+  const tenMetreBox = () =>
+    s2Supported && Boolean(_box) && tenMetreAllowed(_box);
+  const s2Eligible = () => _sources.s2 && tenMetreBox();
+  const tiers = DETAIL_TIERS.filter((tier) => tier !== '10m' || s2Supported);
+  const search =
+    typeof catalog?.search === 'function'
+      ? (q) => catalog.search(q)
+      : (q) => catalog.searchHls(q);
+  const tierSources = (tier) => ({ s2: s2Supported, ...TIER_SOURCES[tier] });
+  const _sources = tierSources('30m');
+  const tierOf = () =>
+    tiers.find((tier) =>
+      Object.entries(tierSources(tier)).every(
+        ([key, on]) => _sources[key] === on,
+      ),
+    ) ?? null;
+  const sourceSet = () =>
+    SOURCE_IDS.filter((id) => _sources[id]).join('+') || 'none';
+  const applyTier = (tier) => applySources(tierSources(tier));
+  let _detailManual = false;
+  const preferTenMetre = () => !_detailManual && tenMetreBox();
   let _showUnavailable = false;
   let _focusKey = null;
   let _visible = { first: 0, last: 5 };
@@ -134,6 +179,8 @@ export function createRecentImageryLayer({
   /** The automatic day was empty and a user pick has first claim on its slot. */
   let _handoverDeferred = false;
   let _auto = null;
+  /** A dismissed or clicked preview stays put when more results arrive. */
+  let _autoHeld = false;
   let _notice = null;
   let _split = DEFAULT_SPLIT;
   let _splitFromLink = false;
@@ -180,9 +227,12 @@ export function createRecentImageryLayer({
   const sourceOn = (candidate) =>
     Boolean(candidate && _sources[sourceOf(candidate.product)]);
 
-  /** Worldview's Data-Present header is the only proof a day has pixels. */
+  // A retry can change the scenes even on a day hidden by the previous probe.
+  const thumbnailFor = (candidate) => thumbnails.get(candidate.key, candidate);
+
+  /** The thumbnail's Data-Present answer is the only proof a day has pixels. */
   const availability = (candidate) => {
-    const status = thumbnails.get(candidate.key)?.status;
+    const status = thumbnailFor(candidate)?.status;
     return status === 'empty' || status === 'present'
       ? status
       : candidate.availability;
@@ -200,7 +250,7 @@ export function createRecentImageryLayer({
    */
   const previewFailed = (candidate) =>
     Boolean(PRODUCTS[candidate?.product]?.cog) &&
-    thumbnails.get(candidate.key)?.status === 'error';
+    thumbnailFor(candidate)?.status === 'error';
 
   const sourcedCandidates = () => _candidates.filter(sourceOn);
   /** Source-on candidates, minus confirmed-empty days unless asked for. */
@@ -258,6 +308,9 @@ export function createRecentImageryLayer({
       return;
     }
     if (focusIndexIn(list) >= 0) return;
+    // A pin restored before its day is listed keeps focus while the search runs.
+    if (_searching && activeSlotOf(_focusKey) && !candidateFor(_focusKey))
+      return;
     const previous = _candidates.findIndex((c) => c.key === _focusKey);
     let best = list[0];
     if (previous >= 0) {
@@ -282,7 +335,7 @@ export function createRecentImageryLayer({
       list
         .filter((candidate) => !previewFailed(candidate))
         .map(withAvailability),
-      { truncated: _truncated },
+      { truncated: _truncated, tenMetre: preferTenMetre() ? 'prefer' : 'near' },
     );
 
   /**
@@ -307,7 +360,7 @@ export function createRecentImageryLayer({
     if (_pending) return true;
     const followed = candidateFor(_followKey);
     if (!followed) return false;
-    const status = thumbnails.get(followed.key)?.status;
+    const status = thumbnailFor(followed)?.status;
     return status !== 'empty' && status !== 'error';
   }
 
@@ -340,13 +393,12 @@ export function createRecentImageryLayer({
       (availability(preview) === 'empty' ||
         (wasAutoPreview && previewFailed(preview)))
     ) {
-      const wasAuto = wasAutoPreview;
       _previewKey = null;
       _auto = null;
       changed = true;
       // A day the user picked meanwhile, still being probed or debounced,
       // takes the slot instead of the next ranked day.
-      if (wasAuto) {
+      if (wasAutoPreview) {
         if (pickWaiting()) _handoverDeferred = true;
         else autoPreview(preview.key);
       }
@@ -589,8 +641,7 @@ export function createRecentImageryLayer({
     for (const slotId of SLOT_IDS) {
       const candidate = candidateFor(shown[slotId]);
       if (candidate && _hostInfo.collection) {
-        const { availableBoxes, emptyBoxes } =
-          thumbnails.get(candidate.key) ?? {};
+        const { availableBoxes, emptyBoxes } = thumbnailFor(candidate) ?? {};
         renderer.showSlot(slotId, candidate, _box, {
           alpha: _alpha,
           splitDirection: !live
@@ -648,6 +699,9 @@ export function createRecentImageryLayer({
   }
 
   function resetCatalog() {
+    _autoHeld = false;
+    _s2Found = false;
+    _nasaListed = false;
     _candidates = [];
     _truncated = false;
     _catalogErrors = [];
@@ -657,13 +711,17 @@ export function createRecentImageryLayer({
   }
 
   /**
-   * The S2 chip came on after a search that left Sentinel-2 out: search
-   * again, keeping the listed days until it lands.
+   * A source came on that the listed days left out. Search again, keeping
+   * the listed days until it lands.
    */
-  function searchForS2() {
-    if (!_enabled || !_box || !_sources.s2 || _searchedS2) return;
-    if (!tenMetreAllowed(_box)) return;
-    void runSearch();
+  function searchForMissing() {
+    if (!_enabled || !_box) return;
+    const needS2 = s2Eligible() && !_s2Found && !(_searching && _searchS2);
+    const needNasa =
+      (_sources.hls || _sources.viirs) &&
+      !_nasaListed &&
+      !(_searching && _searchNasa);
+    if (needS2 || needNasa) void runSearch();
   }
 
   function cancelSearch() {
@@ -672,36 +730,97 @@ export function createRecentImageryLayer({
     _searching = false;
   }
 
+  function updateAutoPreview() {
+    if (
+      !_candidates.length ||
+      _pending ||
+      (_previewKey && _auto?.key !== _previewKey) ||
+      (_followKey && _auto?.key !== _followKey)
+    )
+      return;
+    const old = _auto?.key ?? null;
+    _previewKey = null;
+    if (_followKey === old) _followKey = null;
+    _auto = null;
+    autoPreview(old);
+  }
+
+  function adopt(result, { final, askedS2, askedNasa }) {
+    _nasaListed = askedNasa;
+    const refresh = _candidates.length > 0;
+    const cutoff = final ? (result?.s2Cutoff ?? null) : null;
+    const answered = (product) =>
+      !(result?.errors || []).some((e) => e.product === product);
+    // Early or failed Sentinel-2 results may omit days the previous answer listed.
+    const keptS2 =
+      refresh && (!final || !answered('S2'))
+        ? _candidates.filter((c) => c.product === 'S2')
+        : [];
+    _candidates = mergeCandidates([result?.candidates || [], keptS2]);
+    _truncated = Boolean(result?.truncated);
+    _catalogErrors = result?.errors || [];
+    _lastUpdate = Date.now();
+    if (final && askedS2 && answered('S2')) _s2Found = true;
+    let dropped = false;
+    for (const slot of SLOT_IDS) {
+      const key = _assigned[slot];
+      if (!key || candidateFor(key)) continue;
+      const { product, day } = parseCandidateKey(key);
+      if (
+        product === 'S2'
+          ? final &&
+            (!tenMetreAllowed(_box) ||
+              (askedS2 && answered(product) && !(cutoff && day <= cutoff)))
+          : askedNasa && answered(product)
+      ) {
+        _assigned[slot] = null;
+        dropped = true;
+      }
+    }
+    if (dropped) publish(['a', 'b']);
+    if (refresh) {
+      if (!candidateFor(_focusKey)) _focusKey = null;
+      if (!candidateFor(_followKey)) _followKey = null;
+      if (!candidateFor(_previewKey)) _previewKey = null;
+      if (!_autoHeld) updateAutoPreview();
+    } else {
+      _previewKey = null;
+      _auto = null;
+      _focusKey =
+        [_assigned.a, _assigned.b].find((key) => activeSlotOf(key)) || null;
+      if (!_focusKey) autoPreview();
+    }
+  }
+
   async function runSearch() {
     cancelSearch();
     const abort = new AbortController();
     _searchAbort = abort;
     _searching = true;
     _catalogError = null;
-    _searchedS2 = _sources.s2;
+    const askedS2 = s2Eligible();
+    const askedNasa = !askedS2 || _sources.hls || _sources.viirs;
+    _searchS2 = askedS2;
+    _searchNasa = askedNasa;
     notify();
     try {
-      const result = await catalog.search({
+      const result = await search({
         box: _box,
         days: CATALOG_DAYS,
         now: now(),
         signal: abort.signal,
-        s2: _sources.s2,
+        s2: askedS2,
+        nasa: askedNasa,
+        onEarly(early) {
+          if (abort.signal.aborted) return;
+          adopt(early, { final: false, askedS2, askedNasa });
+          syncRender();
+          requestThumbnails();
+          notify();
+        },
       });
       if (abort.signal.aborted) return;
-      _candidates = result?.candidates || [];
-      _truncated = Boolean(result?.truncated);
-      _catalogErrors = result?.errors || [];
-      _lastUpdate = Date.now();
-      // Drop days the catalog no longer lists; start from a pinned day or
-      // the recommended one.
-      for (const slotId of SLOT_IDS)
-        if (!candidateFor(_assigned[slotId])) _assigned[slotId] = null;
-      _previewKey = null;
-      _auto = null;
-      _focusKey =
-        [_assigned.a, _assigned.b].find((key) => activeSlotOf(key)) || null;
-      if (!_focusKey) autoPreview();
+      adopt(result, { final: true, askedS2, askedNasa });
     } catch (error) {
       if (abort.signal.aborted) return;
       resetCatalog();
@@ -795,6 +914,7 @@ export function createRecentImageryLayer({
       boxSignature(result.box) === boxSignature(_box) &&
       (_searching || _candidates.length)
     ) {
+      searchForMissing();
       notify();
       return true;
     }
@@ -833,10 +953,15 @@ export function createRecentImageryLayer({
     return _catalogError;
   }
 
-  function hlsCatalogsFailed(errors) {
-    return ['S30', 'L30'].every((product) =>
-      errors.some((error) => error.product === product),
-    );
+  /** Whether every queried catalog failed without leaving a day. VIIRS needs no catalog search. */
+  function catalogsFailed(errors) {
+    const failed = (product) =>
+      errors.some((e) => e.product === product) &&
+      !_candidates.some((c) => c.product === product);
+    const groups = [];
+    if (s2Eligible()) groups.push(failed('S2'));
+    if (_sources.hls) groups.push(failed('S30') && failed('L30'));
+    return groups.length > 0 && groups.every(Boolean);
   }
 
   function catalogNote(error) {
@@ -898,7 +1023,18 @@ export function createRecentImageryLayer({
     id: 'recent-imagery',
     name: 'Recent Imagery',
     icon: '🛰',
-    source: 'NASA GIBS · HLS + VIIRS',
+    get source() {
+      const names = [];
+      if (_sources.s2) names.push('Earth Search · Sentinel-2 L2A');
+      const nasa = [_sources.hls && 'HLS', _sources.viirs && 'VIIRS'].filter(
+        Boolean,
+      );
+      if (nasa.length) names.push('NASA GIBS · ' + nasa.join(' + '));
+      return (
+        names.join(' · ') ||
+        'NASA GIBS · HLS + VIIRS · Earth Search · Sentinel-2 L2A'
+      );
+    },
     updateInterval: 0,
 
     init(viewer, { panel = null } = {}) {
@@ -1059,6 +1195,12 @@ export function createRecentImageryLayer({
       return true;
     },
 
+    /** Read the camera's ground rectangle without changing the box. */
+    viewBox(viewer = _viewer) {
+      const rectangle = findCamera(viewer)?.viewRectangle();
+      return rectangle ? boxFromDegrees(rectangle) : null;
+    },
+
     /**
      * Use the camera's view rectangle as the box. A view wider than the cap
      * is refused with its size, never silently shrunk.
@@ -1066,10 +1208,9 @@ export function createRecentImageryLayer({
      * @returns {boolean}
      */
     useCurrentView(viewer = _viewer) {
-      const rectangle = findCamera(viewer)?.viewRectangle();
-      if (!rectangle)
+      const box = layer.viewBox(viewer);
+      if (!box)
         return refuseBox('Point the camera at the ground to use the view');
-      const box = boxFromDegrees(rectangle);
       if (validateBox(box).reason === 'too-large') {
         const { width, height } = boxSideKm(box);
         return refuseBox(
@@ -1170,6 +1311,7 @@ export function createRecentImageryLayer({
         notify();
         return false;
       }
+      _autoHeld = true;
       applyPreview(candidate.key);
       notify();
       return true;
@@ -1184,7 +1326,10 @@ export function createRecentImageryLayer({
         _pending || _followKey || _handoverDeferred || plan().preview,
       );
       applyPreview(null);
-      if (had) notify();
+      if (had) {
+        _autoHeld = true;
+        notify();
+      }
       return had;
     },
 
@@ -1225,44 +1370,22 @@ export function createRecentImageryLayer({
       return true;
     },
 
-    /**
-     * EXPORT of a slot's Sentinel-2 day (its pin, else its preview): the box
-     * drawn by the COG worker at native 10 m up to 4,096 px a side, with the
-     * credit and metres per pixel in a footer, and its file name. Null when
-     * the slot shows no such day (the panel exports the others itself).
-     * @param {'a'|'b'} slotId
-     * @param {{ signal?: AbortSignal }} [options]
-     * @returns {Promise<{ bytes: ArrayBuffer, fileName: string } | null>}
-     */
-    async exportImage(slotId, { signal } = {}) {
-      if (!SLOT_IDS.includes(slotId) || !_box) return null;
-      if (slotId === 'b' && _mode !== 'ab') return null;
-      const shown = plan();
-      const key =
-        _assigned[slotId] || (shown.preview === slotId ? shown[slotId] : null);
-      const candidate = candidateFor(key);
-      if (!PRODUCTS[candidate?.product]?.cog || !sourceOn(candidate))
-        return null;
-      if (_box.west > _box.east)
-        throw new TypeError('A snapshot cannot cross the dateline');
-      const box = _box;
-      const { metresPerPixel } = exportGeometry(box, {
-        maxSide: EXPORT_MAX_SIDE,
-      });
-      const scale = t('{metres} per pixel', {
-        metres: displayMetres(Math.round(metresPerPixel * 10) / 10),
-      });
-      const result = await renderer.exportImage(candidate, box, {
-        maxSide: EXPORT_MAX_SIDE,
+    /** Export a Sentinel-2 candidate in the current box as PNG bytes, or null for no image. */
+    async exportImage(candidate, { signal } = {}) {
+      if (!_box || !PRODUCTS[candidate?.product]?.cog) return null;
+      const geometry = exportGeometry(_box);
+      const scale = geometry
+        ? t('{metres} per pixel', {
+            metres: displayMetres(
+              Math.round(geometry.metresPerPixel * 10) / 10,
+            ),
+          })
+        : '';
+      const result = await renderer.exportImage(candidate, _box, {
         scale,
         signal,
       });
-      if (!result?.drawn || !result.bytes)
-        throw new Error('No imagery in the box');
-      return {
-        bytes: result.bytes,
-        fileName: `recent-imagery-${candidate.product}-${candidate.day}.png`,
-      };
+      return result?.drawn && result.bytes ? result.bytes : null;
     },
 
     /**
@@ -1301,8 +1424,18 @@ export function createRecentImageryLayer({
      * @returns {boolean} Whether anything changed.
      */
     setSources(next) {
-      if (!applySources(next)) return false;
-      searchForS2();
+      const manualChanged = !_detailManual;
+      _detailManual = true;
+      if (
+        !applySources(s2Supported ? next : { ...next, s2: false }) &&
+        !manualChanged
+      ) {
+        searchForMissing();
+        return false;
+      }
+      updateAutoPreview();
+      searchForMissing();
+      publish(['detail', 'viirs']);
       if (_enabled) {
         syncRender();
         requestThumbnails();
@@ -1378,6 +1511,7 @@ export function createRecentImageryLayer({
       _toolHandler?.();
       thumbnails.clear();
       _box = null;
+      if (!_detailManual) applyTier('30m');
       _boxError = null;
       _refusalTarget = null;
       resetCatalog();
@@ -1420,7 +1554,7 @@ export function createRecentImageryLayer({
         preview: candidate.key === previewKey,
         pending: candidate.key === pendingKey,
         drapable: drapable(candidate),
-        thumbnail: thumbnails.get(candidate.key),
+        thumbnail: thumbnailFor(candidate),
       }));
       const focus = candidates[focusIndex] || null;
       const comparing = swipeLive(shown);
@@ -1433,8 +1567,13 @@ export function createRecentImageryLayer({
         zoomToFit: Boolean(_boxError && _refusalTarget),
         searching: _searching,
         sources: { ..._sources },
+        detail: {
+          tier: tierOf(),
+          auto: !_detailManual,
+          prefer10m: preferTenMetre(),
+        },
         /** Whether the 10 m product serves the box; follows the box itself. */
-        tenMetre: !_box || tenMetreAllowed(_box) ? 'ok' : 'too-large',
+        tenMetreAllowed: !_box || tenMetreAllowed(_box),
         showUnavailable: _showUnavailable,
         hiddenCount: _showUnavailable
           ? 0
@@ -1479,10 +1618,7 @@ export function createRecentImageryLayer({
         toolActive: _toolActive,
         error:
           guidance() ||
-          (!_searching &&
-          _sources.hls &&
-          !_sources.viirs &&
-          hlsCatalogsFailed(_catalogErrors)
+          (!_searching && !_sources.viirs && catalogsFailed(_catalogErrors)
             ? msg('Imagery catalog unavailable')
             : null),
         notice: _notice,
@@ -1498,34 +1634,26 @@ export function createRecentImageryLayer({
       return () => _listeners.delete(listener);
     },
 
-    /** The data-panel row carries the three source toggles only. */
+    /** The DETAIL switch: the coarsest resolution to list. */
     getRowControls() {
+      const titles = {
+        '10m': t('Only 10 m days: Sentinel-2 L2A, every 2–5 days'),
+        '30m': t('Down to 30 m: adds Sentinel-2 and Landsat via HLS'),
+        '250m': t('Down to 250 m: adds the VIIRS daily overview'),
+      };
       return {
-        chips: [
-          {
-            id: 's2',
-            label: t('SENTINEL-2 · 10 m'),
-            active: _sources.s2,
-            title: t('Sentinel-2 L2A, 10 m, every 2–5 days'),
-            params: { s2: !_sources.s2 },
-          },
-          {
-            id: 'hls',
-            label: t('HLS · 30 m'),
-            active: _sources.hls,
-            title: t('Sentinel-2 and Landsat via HLS, 30 m, every 2–6 days'),
-            params: { hls: !_sources.hls },
-          },
-          {
-            id: 'viirs',
-            label: t('DAILY OVERVIEW · 250 m'),
-            active: _sources.viirs,
-            title: t(
-              'VIIRS daily mosaic, 250 m, follows broad changes; little detail under 25 km',
-            ),
-            params: { viirs: !_sources.viirs },
-          },
-        ],
+        segmented: {
+          id: 'detail',
+          label: t('Detail'),
+          ariaLabel: t('Coarsest image detail to list'),
+          options: tiers.map((tier) => ({
+            id: 'detail-' + tier,
+            label: displayMetres(parseInt(tier, 10)),
+            title: titles[tier],
+            active: tierOf() === tier,
+            params: { detail: tier, viirs: false },
+          })),
+        },
       };
     },
 
@@ -1541,9 +1669,9 @@ export function createRecentImageryLayer({
     },
 
     /**
-     * Share-link and row-chip options: box edges as integers at degrees ×
+     * Share-link and row options: box edges as integers at degrees ×
      * 100000, the `a` and `b` pins, `mode` (0 image, 1 basemap, 2 A / B),
-     * `split` percent, `s2` / `hls` / `viirs` source toggles.
+     * `split` percent, `detail` tier (or source set matching no tier) and the legacy `viirs` flag.
      * @param {object} params
      * @returns {boolean}
      */
@@ -1551,12 +1679,33 @@ export function createRecentImageryLayer({
       if (!params || typeof params !== 'object') return false;
       _applyingParams = true;
       try {
-        let changed = applySources(params);
-        if (BOX_EDGES.every((edge) => params[edge] != null)) {
-          const box = dequantizeBox(params);
-          if (box) applyBox(box);
+        let changed = false;
+        const wasManual = _detailManual;
+        const incomingBox = BOX_EDGES.every((edge) => params[edge] != null)
+          ? dequantizeBox(params)
+          : null;
+        if (tiers.includes(params.detail)) {
+          _detailManual = true;
+          changed = applyTier(params.detail);
+        } else if (SOURCE_SETS.includes(params.detail)) {
+          const on = new Set(params.detail.split('+'));
+          _detailManual = true;
+          changed = applySources({
+            s2: s2Supported && on.has('s2'),
+            hls: on.has('hls'),
+            viirs: on.has('viirs'),
+          });
+        } else if (params.viirs === true) {
+          _detailManual = true;
+          changed = applyTier('250m');
+        } else if (params.detail === 'auto') {
+          _detailManual = false;
+          changed = applyTier('30m');
         }
-        searchForS2();
+        changed ||= wasManual !== _detailManual;
+        if (incomingBox) applyBox(incomingBox);
+        if (changed) updateAutoPreview();
+        searchForMissing();
         // Read before the pins so a link's framing is in place when its
         // comparison first renders. Local storage never keeps the split, so
         // only a non-default value can have come from a link.
@@ -1608,8 +1757,8 @@ export function createRecentImageryLayer({
         b: _assigned.b,
         mode: MODES.indexOf(_mode),
         split: Math.round(_split * 100),
-        viirs: _sources.viirs,
-        s2: _sources.s2,
+        viirs: false,
+        detail: _detailManual ? (tierOf() ?? sourceSet()) : 'auto',
       };
     },
 
@@ -1648,7 +1797,7 @@ export function createRecentImageryLayer({
               usable(candidate) && !PRODUCTS[candidate.product].overview,
           )
           .map((candidate) => {
-            const empty = thumbnails.get(candidate.key)?.emptyBoxes;
+            const empty = thumbnailFor(candidate)?.emptyBoxes;
             for (const point of points) {
               if (hasPointBox(empty, point.key)) continue;
               const match = candidateAtPoint(candidate, point.lon, lat);
@@ -1669,7 +1818,7 @@ export function createRecentImageryLayer({
             )
               return false;
             if (!crossesDateline) return true;
-            const present = thumbnails.get(candidate.key)?.availableBoxes;
+            const present = thumbnailFor(candidate)?.availableBoxes;
             return points.some((point) => hasPointBox(present, point.key));
           }),
         );
@@ -1696,10 +1845,8 @@ export function createRecentImageryLayer({
       // heartbeat, so it doubles as the map-stack watch.
       if (!_unsubscribeMap) followMap();
       const failures = _searching ? [] : _catalogErrors.filter(sourceOn);
-      // Both HLS collections can fail while the result still lists
-      // unprobed VIIRS days. Only proven coverage can keep the feed usable.
       const unavailable =
-        hlsCatalogsFailed(failures) && !_candidates.some(drapable);
+        catalogsFailed(failures) && !_candidates.some(drapable);
       return {
         count: _candidates.length,
         loading: _searching,

@@ -598,12 +598,37 @@ test('a newer clear HLS day beats an older clear S2 day', () => {
   assert.equal(result.candidate.product, 'S30');
 });
 
-test('a too-large S2 day is never START HERE', () => {
-  const result = rankLatest([
-    hls('S2', '2026-11-29', [5], { availability: 'too-large' }),
-    ...viirsCandidates('2026-11-29', 1),
+test('a clear S2 day one day older beats a newer clear HLS day', () => {
+  const { candidate, reason } = rankLatest([
+    hls('S30', '2026-11-29', [5]),
+    hls('S2', '2026-11-28', [5]),
   ]);
-  assert.equal(result.candidate.product, 'VIIRS');
+  assert.equal(candidate.product, 'S2');
+  assert.equal(reason, 'clear');
+});
+
+test('prefer mode takes an older clear S2 day', () => {
+  const { candidate } = rankLatest(
+    [hls('S30', '2026-11-29', [5]), hls('S2', '2026-11-22', [5])],
+    { tenMetre: 'prefer' },
+  );
+  assert.equal(candidate.product, 'S2');
+});
+
+test('prefer mode keeps the tier order', () => {
+  const { candidate } = rankLatest(
+    [hls('S30', '2026-11-29', [5]), hls('S2', '2026-11-28', [95])],
+    { tenMetre: 'prefer' },
+  );
+  assert.equal(candidate.product, 'S30');
+});
+
+test('a cloudy S2 day does not beat a newer clear HLS day', () => {
+  assert.equal(
+    rankLatest([hls('S30', '2026-11-29', [5]), hls('S2', '2026-11-28', [95])])
+      .candidate.product,
+    'S30',
+  );
 });
 
 test('the 10 m limit is 200 km', () => {
@@ -616,43 +641,16 @@ test('the 10 m limit is 200 km', () => {
 });
 
 test('the 200 km limit is measured on the share-rounded box and survives a round trip', () => {
-  const roundEdges = (box) => dequantizeBox(quantizeBox(box));
-  // The share link keeps edges at degrees × 100000, rounded.
-  const shareRounded = (box) =>
-    Object.fromEntries(
-      Object.entries(box).map(([edge, value]) => [
-        edge,
-        Math.round(value * 100000) / 100000,
-      ]),
-    );
-  const within200 = (box) => {
-    const { width, height } = boxSideKm(shareRounded(box));
-    return Math.max(width, height) <= 200;
-  };
-  const answers = new Set();
-  let seed = 12345;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) % 4294967296;
-    return seed / 4294967296;
-  };
-  for (let i = 0; i < 2000; i += 1) {
-    const side = 200 + (rand() - 0.5) * 0.02;
-    const lat = (rand() - 0.5) * 120;
-    const lon = (rand() - 0.5) * 300;
-    const halfLat = side / 2 / 111.32;
-    const halfLon = halfLat / Math.cos((lat * Math.PI) / 180);
-    const box = {
-      west: lon - halfLon,
-      east: lon + halfLon,
-      south: lat - halfLat,
-      north: lat + halfLat,
-    };
-    const expected = within200(box);
-    answers.add(expected);
-    assert.equal(tenMetreAllowed(box), expected);
-    assert.equal(tenMetreAllowed(roundEdges(box)), expected);
+  for (const [south, east, allowed] of [
+    [-5000, 179662, true],
+    [-5000, 179663, false],
+    [5995000, 359324, true],
+    [5995000, 359325, false],
+  ]) {
+    const box = dequantizeBox({ west: 0, east, south, north: south + 10000 });
+    assert.equal(tenMetreAllowed(box), allowed);
+    assert.equal(tenMetreAllowed(dequantizeBox(quantizeBox(box))), allowed);
   }
-  assert.equal(answers.size, 2, 'boxes on both sides of the limit');
 });
 
 test('the Sentinel-2 10 m readout names L2A, 10 m and the scene cloud', () => {

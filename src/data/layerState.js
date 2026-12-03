@@ -283,12 +283,19 @@ const IMAGERY_LETTERS = Object.freeze({
   VIIRS: 'V',
   S2: 'E',
 });
-const IMAGERY_PRODUCTS = Object.freeze({
-  S: 'S30',
-  L: 'L30',
-  V: 'VIIRS',
-  E: 'S2',
-});
+const IMAGERY_PRODUCTS = Object.fromEntries(
+  Object.entries(IMAGERY_LETTERS).map(([name, letter]) => [letter, name]),
+);
+const IMAGERY_KEY = new RegExp(
+  '^(' +
+    Object.keys(IMAGERY_LETTERS).join('|') +
+    '):(\\d{4})-(\\d{2})-(\\d{2})$',
+);
+const IMAGERY_PIN = new RegExp(
+  '^([' +
+    Object.keys(IMAGERY_PRODUCTS).join('') +
+    '])(\\d{4})(\\d{2})(\\d{2})$',
+);
 
 function imageryKey(product, year, month, day) {
   const time = Date.UTC(Number(year), Number(month) - 1, Number(day));
@@ -306,7 +313,7 @@ function imageryPinOption(key, token) {
     token,
     defaultValue: null,
     normalize: (value) => {
-      const match = /^(S30|L30|VIIRS|S2):(\d{4})-(\d{2})-(\d{2})$/.exec(
+      const match = IMAGERY_KEY.exec(
         typeof value === 'string' ? value.trim() : '',
       );
       return match ? imageryKey(match[1], match[2], match[3], match[4]) : null;
@@ -316,9 +323,7 @@ function imageryPinOption(key, token) {
       return `${IMAGERY_LETTERS[product]}${day.replaceAll('-', '')}`;
     },
     decode: (value) => {
-      const match = /^([SLVE])(\d{4})(\d{2})(\d{2})$/.exec(
-        typeof value === 'string' ? value : '',
-      );
+      const match = IMAGERY_PIN.exec(typeof value === 'string' ? value : '');
       return match
         ? imageryKey(IMAGERY_PRODUCTS[match[1]], match[2], match[3], match[4])
         : null;
@@ -541,8 +546,38 @@ const OPTION_GROUPS = Object.freeze({
     shareOnlyOption(
       boundedIntegerOption('split', 'p', 50, { min: 0, max: 100 }),
     ),
+    // Older links enable the 250 m tier with this flag.
     booleanOption('viirs', 'v', false),
-    booleanOption('s2', 'x', true),
+    // A picked DETAIL tier or the exact sources a voice request chose.
+    shareOnlyOption(
+      enumOption(
+        'detail',
+        'd',
+        'auto',
+        [
+          'auto',
+          '10m',
+          '30m',
+          '250m',
+          'hls',
+          'viirs',
+          's2+viirs',
+          'hls+viirs',
+          'none',
+        ],
+        {
+          auto: 'a',
+          '10m': '10',
+          '30m': '30',
+          '250m': '250',
+          hls: 'h',
+          viirs: 'v',
+          's2+viirs': 'ev',
+          'hls+viirs': 'hv',
+          none: 'n',
+        },
+      ),
+    ),
   ]),
   'street-level': Object.freeze([
     // Preserve the published Mapillary token; custom switches use stable IDs.

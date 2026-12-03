@@ -1,21 +1,21 @@
 /**
- * Web Worker that reads Sentinel-2 Cloud-Optimised GeoTIFFs and answers
- * `cogClient.js` requests with PNG bytes. Messages in:
- * `{ id, type: 'tile', tile, scenes, render }`,
- * `{ id, type: 'thumbnail', … }`,
- * `{ id, type: 'export', box, scenes, maxSide, render, credit, scale }`,
- * `{ id, type: 'cancel' }`; `scenes` are STAC
- * granules (`stac.js`). Out: `{ id, ok: true, bytes, drawn }` (bytes
- * transferred, null when nothing is drawn; an export adds `metresPerPixel`)
- * or `{ id, ok: false, error }` / `{ id, ok: false, cancelled: true }`.
+ * COG worker requests:
+ * { id, type: 'tile', tile, scenes }, { id, type: 'thumbnail', box, scenes, size },
+ * { id, type: 'export', box, scenes, credit, scale }, { id, type: 'cancel' }.
+ * Replies: { id, ok: true, bytes, drawn } or { id, ok: false } with error or cancelled: true.
  */
-
-import { fromUrl } from 'geotiff';
+import GeoTIFF from 'geotiff';
+import { readResponseBytesCapped } from '../../sources/httpBody.js';
+import { createLru } from '../../data/lru.js';
 import {
-  EXPORT_MAX_SIDE,
+  createByteCache,
+  createFlight,
+  createRangeLimiter,
+  createRangeSource,
+} from './cogSource.js';
+import {
   clearNoData,
   exportGeometry,
-  footerLayout,
   pngWithText,
   previewPlacements,
   renderBox,
@@ -23,93 +23,70 @@ import {
 } from './cogTiles.js';
 
 const OPEN_LIMIT = 8;
-// geotiff reads a remote file in 64 KiB blocks and keeps them in a QuickLRU
-// of `cacheSize`, which holds up to 2 × cacheSize − 1 blocks (current and
-// previous generation). The block caches of the cached files stay within
-// 8 files × 89 blocks × 64 KiB = 46.7 MB.
-const SOURCE_OPTIONS = Object.freeze({ blockSize: 65536, cacheSize: 45 });
+// Compressed blocks of all open files share 32 MiB. Each read holds the blocks it needs.
+const BLOCK_CACHE_BYTES = 32 * 1024 * 1024;
+// Decoded tiles across all levels share 48 MiB.
+const DECODED_CACHE_BYTES = 48 * 1024 * 1024;
+// A real TCI tile is 1024 x 1024 x 3 = 3 MiB. Bounding a malformed stream during inflation needs a custom decoder.
+const MAX_DECODED_TILE_BYTES = 16 * 1024 * 1024;
+// A TCI holds a few hundred internal tiles across its levels.
+const MAX_BLOCKS_PER_FILE = 65536;
+const MAX_IMAGES = 16;
+const MAX_WINDOW_PIXELS = 4096 * 4096;
+const MAX_TILES_PER_READ = 64;
+const PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
+// An export loads at most 24 MiB of compressed tiles ahead of its bands.
+// This must stay well below BLOCK_CACHE_BYTES so blocks survive until their bands read them.
+const PREFETCH_BYTES = 24 * 1024 * 1024;
+const PREVIEW_MAX_PIXELS = 1024 * 1024;
 const TILE_SIZE = 256;
 // GeoTIFF GTRasterTypeGeoKey: the tie point is a pixel centre.
 const RASTER_PIXEL_IS_POINT = 2;
 // TIFF NewSubfileType bit of a transparency mask.
 const SUBFILE_MASK = 4;
 
-/**
- * A ring as rings that do not cross 180°: a ring with a longitude jump of
- * more than 180° between neighbours is cut at ±180°; any other ring is kept.
- * @param {Array<[number, number]>} ring  [lon, lat] pairs
- * @returns {Array<Array<[number, number]>>}
- */
-export function splitAntimeridian(ring) {
-  const count = ring.length;
-  const crosses = ring.some(
-    ([lon], i) => Math.abs(ring[(i + 1) % count][0] - lon) > 180,
-  );
-  if (!crosses) return [ring];
-  const closed =
-    count > 1 &&
-    ring[0][0] === ring[count - 1][0] &&
-    ring[0][1] === ring[count - 1][1];
-  const points = closed ? ring.slice(0, -1) : ring;
-  // Unwrap: every longitude within 180° of the one before.
-  const unwrapped = [];
-  for (const [lon, lat] of points) {
-    let x = lon;
-    const prev = unwrapped.at(-1)?.[0];
-    if (prev !== undefined) {
-      while (x - prev > 180) x -= 360;
-      while (x - prev < -180) x += 360;
+/** geotiff 2.1.3 getTileOrStrip(x,y,sample,decoder,signal) resolves {x,y,sample,data}. */
+export function cacheDecodedTiles(image, prefix, cache) {
+  if (typeof image.getTileOrStrip !== 'function') return;
+  const read = image.getTileOrStrip.bind(image);
+  const flights = new Map();
+  image.getTileOrStrip = async (x, y, sample, decoder, signal) => {
+    signal?.throwIfAborted();
+    const key = [prefix, x, y, sample].join('|');
+    const cached = cache.get(key);
+    if (cached) return cached;
+    let flight = flights.get(key);
+    if (!flight) {
+      const expected =
+        image.getTileWidth() * image.getTileHeight() * image.getBytesPerPixel();
+      if (expected > MAX_DECODED_TILE_BYTES)
+        throw new Error('Decoded COG tile too large');
+      const forget = () => {
+        if (flights.get(key) === flight) flights.delete(key);
+      };
+      flight = createFlight(async (own) => {
+        const tile = await read(x, y, sample, decoder, own);
+        if (tile.data.byteLength > expected)
+          throw new Error('Decoded COG tile too large');
+        if (tile.data.byteLength) cache.set(key, tile, tile.data.byteLength);
+        return tile;
+      }, forget);
+      flights.set(key, flight);
+      flight.promise.then(forget, forget);
     }
-    unwrapped.push([x, lat]);
-  }
-  const edge = unwrapped.some(([x]) => x > 180) ? 180 : -180;
-  const shift = edge > 0 ? -360 : 360;
-  const west = clipAt(unwrapped, edge, true);
-  const east = clipAt(unwrapped, edge, false);
-  const outer = (edge > 0 ? east : west).map(([x, lat]) => [x + shift, lat]);
-  const inner = edge > 0 ? west : east;
-  return [inner, outer]
-    .filter((part) => part.length >= 3)
-    .map((part) => (closed ? [...part, part[0]] : part));
+    return flight.join(signal);
+  };
 }
 
-/** Sutherland-Hodgman clip of a ring to lon ≤ edge (`west`) or lon ≥ edge. */
-function clipAt(points, edge, west) {
-  const inside = ([x]) => (west ? x <= edge : x >= edge);
-  const out = [];
-  for (let i = 0; i < points.length; i++) {
-    const a = points[i];
-    const b = points[(i + 1) % points.length];
-    if (inside(a)) out.push(a);
-    if ((a[0] - edge) * (b[0] - edge) < 0) {
-      const t = (edge - a[0]) / (b[0] - a[0]);
-      out.push([edge, a[1] + t * (b[1] - a[1])]);
-    }
-  }
-  return out;
+function allSamplesAre(values, expected) {
+  return typeof values === 'number'
+    ? values === expected
+    : values.every((value) => value === expected);
 }
 
-/** Every footprint ring of a granule, none crossing 180°. */
-function footprintsOf(granule) {
-  const rings = Array.isArray(granule?.footprints)
-    ? granule.footprints
-    : [granule?.footprint];
-  return rings
-    .filter((ring) => Array.isArray(ring) && ring.length >= 3)
-    .flatMap(splitAntimeridian);
-}
-
-/**
- * The `cogTiles.js` scene of a granule from its opened GeoTIFF: one level per
- * image (full resolution first, then overviews; masks skipped), all sharing
- * the full image's top-left pixel corner.
- * @param {object} granule  a `stac.js` granule
- * @param {object} tiff  an opened `geotiff` GeoTIFF
- * @returns {Promise<object>}
- */
-export async function sceneFromGranule(granule, tiff) {
+/** Finest image followed by reduced-resolution overviews sharing its origin. */
+export async function levelsOf(tiff, onImage) {
   const full = await tiff.getImage(0);
-  const count = await tiff.getImageCount();
   const fullWidth = full.getWidth();
   const [resX, resY] = full.getResolution();
   const [x, y] = full.getOrigin();
@@ -119,44 +96,128 @@ export async function sceneFromGranule(granule, tiff) {
       ? [x - Math.abs(resX) / 2, y + Math.abs(resY) / 2]
       : [x, y];
   const levels = [];
-  for (let i = 0; i < count; i++) {
-    const image = i ? await tiff.getImage(i) : full;
-    if (i && (image.fileDirectory?.NewSubfileType ?? 0) & SUBFILE_MASK)
+  let blocks = 0;
+  for (let i = 0; i < MAX_IMAGES; i++) {
+    let image;
+    try {
+      image = i ? await tiff.getImage(i) : full;
+    } catch (error) {
+      if (i && Number.isInteger(error.index)) break;
+      throw error;
+    }
+    if (!image) break;
+    const directory = image.fileDirectory;
+    blocks += (directory.TileOffsets ?? directory.StripOffsets)?.length ?? 0;
+    if (blocks > MAX_BLOCKS_PER_FILE)
+      throw new Error('COG directory too large');
+    const width = image.getWidth(),
+      height = directory.ImageLength;
+    const type = directory.NewSubfileType ?? 0;
+    if (
+      i &&
+      (!(type & 1) ||
+        type & SUBFILE_MASK ||
+        width >= levels.at(-1).width ||
+        Math.abs(
+          height - (full.fileDirectory.ImageLength * width) / fullWidth,
+        ) > 1)
+    )
       continue;
-    const width = image.getWidth();
+    if (![1, 5, 8, 32946].includes(directory.Compression ?? 1))
+      throw new Error('Unsupported COG compression');
+    if (
+      (directory.SamplesPerPixel ?? 3) < 3 ||
+      !allSamplesAre(directory.BitsPerSample ?? 8, 8) ||
+      !allSamplesAre(directory.SampleFormat ?? 1, 1)
+    )
+      throw new Error('Unsupported COG samples');
+    for (const size of [
+      directory.TileWidth,
+      directory.TileLength,
+      directory.RowsPerStrip,
+    ])
+      if (size !== undefined && !(Number.isSafeInteger(size) && size > 0))
+        throw new Error('Bad COG tile size');
+    onImage?.(image, i);
     // Overviews are not exact halves (10980 → 1373 px is 79.97 m).
     levels.push({
       pixelSize: Math.abs(resX) * (fullWidth / width),
       width,
-      height: image.fileDirectory.ImageLength,
+      height,
       origin,
       image,
     });
   }
-  return {
-    id: granule.id,
-    epsg: granule.epsg ?? geoKeys.ProjectedCSTypeGeoKey,
-    footprints: footprintsOf(granule),
-    levels,
-    image: tiff,
-  };
+  return { epsg: geoKeys.ProjectedCSTypeGeoKey ?? null, levels };
+}
+
+/** Whether a window of an image is more than one read may take. */
+function windowTooLarge(image, [x0, y0, x1, y1]) {
+  if ((x1 - x0) * (y1 - y0) > MAX_WINDOW_PIXELS) return true;
+  if (!image.getTileWidth || !image.getTileHeight) return false;
+  const tw = image.getTileWidth();
+  const th = image.getTileHeight();
+  return (
+    (Math.ceil(x1 / tw) - Math.floor(x0 / tw)) *
+      (Math.ceil(y1 / th) - Math.floor(y0 / th)) >
+    MAX_TILES_PER_READ
+  );
 }
 
 /**
  * `cogTiles.js` reader: the window of one level at native size, one array
- * per band; null when the read is not the window's size.
+ * per band. The renderer verifies the returned band count and dimensions.
  */
 export async function readWindow(scene, { overview, window, signal }) {
   const { image } = scene.levels[overview];
+  if (windowTooLarge(image, window)) throw new Error('COG window too large');
   const rasters = await image.readRasters({
     window,
+    samples: [0, 1, 2],
     interleave: false,
     signal,
   });
-  const width = window[2] - window[0];
-  const height = window[3] - window[1];
-  if (rasters?.width !== width || rasters?.height !== height) return null;
-  return { bands: rasters, width, height };
+  return { bands: rasters, width: rasters.width, height: rasters.height };
+}
+
+/**
+ * The internal tiles (or strips) of a geotiff 2.1.3 image under a window, as
+ * its getTileOrStrip(x, y, sample) reads them: `{ x, y, sample, offset,
+ * length }`, each RGB sample's own tile when the image is planar.
+ */
+export function tileSlices(image, [x0, y0, x1, y1]) {
+  const directory = image.fileDirectory ?? {};
+  const tiled = Boolean(directory.TileOffsets);
+  const offsets = tiled ? directory.TileOffsets : directory.StripOffsets;
+  const counts = tiled ? directory.TileByteCounts : directory.StripByteCounts;
+  const tileWidth = image.getTileWidth?.();
+  const tileHeight = image.getTileHeight?.();
+  if (!offsets || !counts || !(tileWidth > 0) || !(tileHeight > 0)) return [];
+  const across = Math.ceil(image.getWidth() / tileWidth);
+  const down = Math.ceil(directory.ImageLength / tileHeight);
+  const samples =
+    directory.PlanarConfiguration === 2
+      ? Math.min(directory.SamplesPerPixel ?? 1, 3)
+      : 1;
+  const slices = [];
+  for (let sample = 0; sample < samples; sample++)
+    for (
+      let y = Math.floor(y0 / tileHeight);
+      y < Math.ceil(y1 / tileHeight);
+      y++
+    )
+      for (
+        let x = Math.floor(x0 / tileWidth);
+        x < Math.ceil(x1 / tileWidth);
+        x++
+      ) {
+        const index = (sample * down + y) * across + x;
+        const offset = offsets[index];
+        const length = counts[index];
+        if (Number.isSafeInteger(offset) && Number.isSafeInteger(length))
+          slices.push({ x, y, sample, offset, length });
+      }
+  return slices;
 }
 
 /**
@@ -167,33 +228,36 @@ export async function readWindow(scene, { overview, window, signal }) {
  * @returns {(url: string) => Promise<object>}
  */
 export function createOpenCache(open, limit = OPEN_LIMIT) {
-  const cache = new Map();
-  return (url) => {
-    let entry = cache.get(url);
-    if (entry) cache.delete(url);
-    else {
-      entry = Promise.resolve().then(() => open(url));
-      entry.catch(() => {
-        if (cache.get(url) === entry) cache.delete(url);
-      });
-    }
+  const cache = createLru(limit);
+  const cachedOpen = (url) => {
+    const hit = cache.get(url);
+    if (hit) return hit;
+    const entry = Promise.resolve().then(() => open(url));
     cache.set(url, entry);
-    while (cache.size > limit) cache.delete(cache.keys().next().value);
+    entry.catch(() => {
+      if (cache.get(url) === entry) cache.delete(url);
+    });
     return entry;
   };
+  cachedOpen.forget = (url) => cache.delete(url);
+  return cachedOpen;
 }
 
-/** How many GeoTIFFs the worker keeps open. */
-export const COG_OPEN_LIMIT = OPEN_LIMIT;
+export function createCogOpener({
+  fetchImpl = (...args) => globalThis.fetch(...args),
+} = {}) {
+  const blocks = createByteCache(BLOCK_CACHE_BYTES);
+  const limiter = createRangeLimiter();
+  const pending = new Map();
+  return createOpenCache((url) =>
+    GeoTIFF.fromSource(
+      createRangeSource(url, { fetchImpl, blocks, limiter, pending }),
+    ),
+  );
+}
 
-/**
- * The worker's opener: `fromUrl` with bounded block caches, behind the
- * open-file cache.
- * @param {typeof fromUrl} [openUrl]
- * @returns {(url: string) => Promise<object>}
- */
-export function createCogOpener(openUrl = fromUrl) {
-  return createOpenCache((url) => openUrl(url, { ...SOURCE_OPTIONS }));
+async function pngBytes(canvas) {
+  return (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer();
 }
 
 /** RGBA pixels as PNG bytes. */
@@ -202,22 +266,63 @@ async function encodePngCanvas(rgba, width, height) {
   canvas
     .getContext('2d')
     .putImageData(new ImageData(rgba, width, height), 0, 0);
-  const blob = await canvas.convertToBlob({ type: 'image/png' });
-  return blob.arrayBuffer();
+  return pngBytes(canvas);
 }
 
 /** Previews fetched and decoded at once. */
 const PREVIEW_CONCURRENCY = 4;
 
+/** The size declared by the JPEG frame before the compressed scan. */
+function jpegSize(bytes) {
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  const u16 = (offset) => (bytes[offset] << 8) | bytes[offset + 1];
+  let i = 2;
+  while (i < bytes.length && bytes[i++] === 0xff) {
+    while (bytes[i] === 0xff) i++;
+    const marker = bytes[i++];
+    if (marker === 0xda || marker === 0xd9) break;
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (i + 2 > bytes.length) break;
+    const length = u16(i);
+    if (length < 2 || i + length > bytes.length) break;
+    if (
+      marker >= 0xc0 &&
+      marker <= 0xcf &&
+      ![0xc4, 0xc8, 0xcc].includes(marker)
+    ) {
+      if (length < 8) break;
+      const height = u16(i + 3);
+      const width = u16(i + 5);
+      return width && height ? { width, height } : null;
+    }
+    i += length;
+  }
+  return null;
+}
+
 /**
- * A scene preview (a small JPEG) as a decoded canvas with its no-data pixels
+ * A scene preview (a small JPEG, its dimensions checked before decoding) as a decoded canvas with its no-data pixels
  * transparent; the decoded bitmap is released at once.
  */
 async function loadPreviewImage(url, signal) {
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const bitmap = await createImageBitmap(await response.blob());
+  const bytes = await readResponseBytesCapped(
+    response,
+    PREVIEW_MAX_BYTES,
+    signal,
+  ).catch((error) => {
+    if (error.code === 'RESPONSE_TOO_LARGE')
+      throw new Error('Preview too large');
+    throw error;
+  });
+  const size = jpegSize(bytes);
+  if (!size || size.width * size.height > PREVIEW_MAX_PIXELS)
+    throw new Error('Preview too large');
+  const bitmap = await createImageBitmap(new Blob([bytes]));
   try {
+    if (bitmap.width * bitmap.height > PREVIEW_MAX_PIXELS)
+      throw new Error('Preview too large');
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const context = canvas.getContext('2d');
     context.drawImage(bitmap, 0, 0);
@@ -234,28 +339,51 @@ async function loadPreviewImage(url, signal) {
 async function drawPreviewCanvas(placed, size) {
   const canvas = new OffscreenCanvas(size, size);
   const context = canvas.getContext('2d');
-  for (const { image, x, y, width, height } of placed)
-    context.drawImage(image, x, y, width, height);
-  const blob = await canvas.convertToBlob({ type: 'image/png' });
-  return blob.arrayBuffer();
+  for (const { image, pieces } of placed) {
+    for (const {
+      rect: [x0, y0, x1, y1],
+      transform: [a, b, c, d, e, f],
+    } of pieces) {
+      context.save();
+      context.beginPath();
+      context.rect(x0, y0, x1 - x0, y1 - y0);
+      context.clip();
+      context.setTransform(
+        a / image.width,
+        b / image.width,
+        c / image.height,
+        d / image.height,
+        e,
+        f,
+      );
+      context.drawImage(image, 0, 0);
+      context.restore();
+    }
+  }
+  return pngBytes(canvas);
 }
 
 /**
  * The export's canvas: bands of the image put from the top, then the footer
  * text on a dark strip, encoded as PNG.
- * @param {number} width
- * @param {number} height image and footer, px
+ * @param {object} geometry Image placement, full canvas dimensions and footer layout.
  */
-function createExportCanvas(width, height) {
-  const canvas = new OffscreenCanvas(width, height);
+function createExportCanvas({
+  width,
+  left,
+  canvasWidth,
+  canvasHeight,
+  footer: layout,
+}) {
+  const canvas = new OffscreenCanvas(canvasWidth, canvasHeight);
   const context = canvas.getContext('2d');
   return {
     putBand(rgba, top, rows) {
-      context.putImageData(new ImageData(rgba, width, rows), 0, top);
+      context.putImageData(new ImageData(rgba, width, rows), left, top);
     },
-    drawFooter(layout, lines) {
+    drawFooter(lines) {
       context.fillStyle = '#111';
-      context.fillRect(0, layout.top, width, layout.height);
+      context.fillRect(0, layout.top, canvasWidth, layout.height);
       context.fillStyle = '#eee';
       context.font = `${layout.fontPx}px sans-serif`;
       context.textBaseline = 'top';
@@ -265,8 +393,7 @@ function createExportCanvas(width, height) {
       });
     },
     async encode() {
-      const blob = await canvas.convertToBlob({ type: 'image/png' });
-      return blob.arrayBuffer();
+      return pngBytes(canvas);
     },
   };
 }
@@ -280,8 +407,8 @@ function createExportCanvas(width, height) {
  * @param {(url: string, signal: AbortSignal) => Promise<object>}
  *   [options.loadPreview] URL → decoded preview image
  * @param {(placed: object[], size: number) => Promise<ArrayBuffer>}
- *   [options.drawPreviews] placed images → PNG bytes
- * @param {(width: number, height: number) => { putBand: Function,
+ *   [options.drawPreviews] placed images, each with its pieces → PNG bytes
+ * @param {(geometry: object) => { putBand: Function,
  *   drawFooter: Function, encode: () => Promise<ArrayBuffer> }}
  *   [options.exportCanvas] the export's canvas
  * @param {(message: object, transfer?: Transferable[]) => void} options.post
@@ -296,47 +423,98 @@ export function createCogHandler({
   post,
 }) {
   const running = new Map();
+  const opened = new WeakMap();
+  const decoded = createByteCache(DECODED_CACHE_BYTES);
+  const prefixes = new WeakMap();
+  function levelsFor(tiff, url) {
+    if (!opened.has(tiff)) {
+      const value = levelsOf(tiff, (image, index) => {
+        prefixes.set(image, url + '|' + index);
+        cacheDecodedTiles(image, url + '|' + index, decoded);
+      });
+      opened.set(tiff, value);
+      value.catch(() => {
+        opened.delete(tiff);
+        open.forget?.(url);
+      });
+    }
+    return opened.get(tiff);
+  }
 
   /**
-   * The granules as listed scenes, opened and read on demand. Files are
-   * opened only for a scene that meets the pixels while they are still
-   * empty (renderTile's openScene). A scene that cannot be opened or read
-   * is skipped and its error kept in `failures`: with nothing drawn, it is
-   * the answer, so a passing failure is not kept as empty imagery.
+   * The listed scenes of one request. A failed open or read is collected in
+   * failures and answers null, unless the request was aborted.
    */
   function sceneAccess(scenes, signal) {
-    const listed = (Array.isArray(scenes) ? scenes : [])
-      .filter((granule) => typeof granule?.assets?.visual === 'string')
-      .map((granule) => ({ granule, footprints: footprintsOf(granule) }));
+    const listed = (Array.isArray(scenes) ? scenes : []).filter(
+      (granule) => typeof granule?.assets?.visual === 'string',
+    );
     const failures = [];
     const skip = (error) => {
       if (signal.aborted) throw error;
       failures.push(error);
       return null;
     };
-    const openScene = async ({ granule }) => {
+    const openScene = async (granule) => {
       try {
-        return await sceneFromGranule(
-          granule,
-          await open(granule.assets.visual),
-        );
+        const url = granule.assets.visual;
+        const { epsg, levels } = await levelsFor(await open(url), url);
+        if (epsg != null && granule.epsg != null && epsg !== granule.epsg)
+          throw new Error('COG projection differs from the catalog');
+        return { epsg: epsg ?? granule.epsg, levels };
       } catch (error) {
         return skip(error);
       }
     };
-    const readOrRetry = async (scene, options) => {
-      try {
-        return await readWindow(scene, options);
-      } catch (error) {
-        if (signal.aborted) throw error;
-        // geotiff can fail one of several reads sharing a block; try again.
-        return readWindow(scene, options).catch(skip);
-      }
+    return {
+      listed,
+      failures,
+      openScene,
+      readWindow: (scene, options) => readWindow(scene, options).catch(skip),
     };
-    return { listed, failures, openScene, readWindow: readOrRetry };
   }
 
-  async function drawTile({ tile, scenes, render = 'tci' }, signal) {
+  /**
+   * renderBox's prefetch: starts loading the compressed tiles under the
+   * windows, in order, up to PREFETCH_BYTES, through each file's range
+   * source. Tiles already decoded are skipped.
+   */
+  function prefetchWindows(requests, signal) {
+    const bySource = new Map();
+    let bytes = 0;
+    for (const { scene, overview, window } of requests) {
+      const image = scene?.levels?.[overview]?.image;
+      const source = image?.source;
+      if (
+        typeof source?.prefetch !== 'function' ||
+        windowTooLarge(image, window)
+      )
+        continue;
+      const prefix = prefixes.get(image);
+      const entry = bySource.get(source) ?? { slices: [], offsets: new Set() };
+      bySource.set(source, entry);
+      for (const slice of tileSlices(image, window)) {
+        if (entry.offsets.has(slice.offset)) continue;
+        if (
+          prefix &&
+          decoded.get([prefix, slice.x, slice.y, slice.sample].join('|'))
+        )
+          continue;
+        bytes += slice.length;
+        if (bytes > PREFETCH_BYTES) break;
+        entry.offsets.add(slice.offset);
+        entry.slices.push(slice);
+      }
+      if (bytes > PREFETCH_BYTES) break;
+    }
+    return Promise.all(
+      [...bySource]
+        .filter(([, { slices }]) => slices.length)
+        .map(([source, { slices }]) => source.prefetch(slices, signal)),
+    );
+  }
+
+  async function drawTile({ tile, scenes }, signal) {
     const access = sceneAccess(scenes, signal);
     const { rgba, drawn } = await renderTile({
       tile,
@@ -344,7 +522,6 @@ export function createCogHandler({
       size: TILE_SIZE,
       readWindow: access.readWindow,
       openScene: access.openScene,
-      render,
       signal,
     });
     if (access.failures.length && !drawn) throw access.failures[0];
@@ -354,28 +531,18 @@ export function createCogHandler({
   }
 
   /**
-   * The box at native resolution up to `maxSide` px a side, drawn in row
+   * The box at native resolution up to about 4,000 px a side (see exportGeometry), drawn in row
    * bands onto one canvas, with the credit and scale in a footer below the
    * image and the credit in the PNG's `Copyright` text.
    */
-  async function drawExport(
-    {
-      box,
-      scenes,
-      maxSide = EXPORT_MAX_SIDE,
-      render = 'tci',
-      credit = '',
-      scale = '',
-    },
-    signal,
-  ) {
+  async function drawExport({ box, scenes, credit = '', scale = '' }, signal) {
     if (box && Number(box.west) > Number(box.east))
       throw new Error('An export cannot cross the dateline');
-    const geometry = exportGeometry(box, { maxSide });
+    const geometry = exportGeometry(box);
     if (!geometry) throw new Error('An export needs a box with an area');
     const { width, height, metresPerPixel } = geometry;
-    const layout = footerLayout(width, height);
     const access = sceneAccess(scenes, signal);
+    const plan = sceneAccess(scenes, signal);
     // Only bands with a pixel drawn are put on the canvas, which is made for
     // the first of them.
     let canvas = null;
@@ -387,24 +554,22 @@ export function createCogHandler({
       scenes: access.listed,
       readWindow: access.readWindow,
       openScene: access.openScene,
-      render,
+      planScene: plan.openScene,
+      prefetch: prefetchWindows,
       signal,
-      onBand(rgba, top, rows) {
-        let opaque = false;
-        for (let i = 3; i < rgba.length && !opaque; i += 4)
-          opaque = rgba[i] > 0;
-        if (!opaque) return;
-        canvas ??= exportCanvas(width, height + layout.height);
+      onBand(rgba, top, rows, drawn) {
+        if (!drawn) return;
+        canvas ??= exportCanvas(geometry);
         canvas.putBand(rgba, top, rows);
       },
     });
-    if (access.failures.length && !drawn) throw access.failures[0];
-    if (!drawn) return { bytes: null, drawn: false, metresPerPixel };
-    canvas.drawFooter(layout, [credit, scale]);
+    if (access.failures.length) throw access.failures[0];
+    if (!drawn) return { bytes: null, drawn: false };
+    canvas.drawFooter([credit, scale]);
     const png = await canvas.encode();
     signal.throwIfAborted();
     const bytes = pngWithText(png, 'Copyright', credit).buffer;
-    return { bytes, drawn: true, metresPerPixel };
+    return { bytes, drawn: true };
   }
 
   /** The scenes' previews placed in the box's square; a failed one is skipped. */
@@ -417,7 +582,6 @@ export function createCogHandler({
     const failures = [];
     const loaded = new Array(placements.length).fill(null);
     let next = 0;
-    // At most PREVIEW_CONCURRENCY loads run at once; a failed one is skipped.
     const lane = async () => {
       while (next < placements.length) {
         const index = next++;
@@ -457,21 +621,19 @@ export function createCogHandler({
     }
   }
 
+  const draws = new Map([
+    ['tile', drawTile],
+    ['thumbnail', drawThumbnail],
+    ['export', drawExport],
+  ]);
+
   async function handle(message) {
     const { id, type } = message ?? {};
     if (type === 'cancel') {
       running.get(id)?.abort();
       return;
     }
-    if (type === 'thumbnail' && message.kind !== 'preview') {
-      post({ id, ok: false, error: `Unknown thumbnail kind: ${message.kind}` });
-      return;
-    }
-    const draw = new Map([
-      ['tile', drawTile],
-      ['thumbnail', drawThumbnail],
-      ['export', drawExport],
-    ]).get(type);
+    const draw = draws.get(type);
     if (!draw) {
       post({ id, ok: false, error: `Unknown request type: ${type}` });
       return;
@@ -479,16 +641,8 @@ export function createCogHandler({
     const controller = new AbortController();
     running.set(id, controller);
     try {
-      const { bytes, drawn, metresPerPixel } = await draw(
-        message,
-        controller.signal,
-      );
-      post(
-        metresPerPixel === undefined
-          ? { id, ok: true, bytes, drawn }
-          : { id, ok: true, bytes, drawn, metresPerPixel },
-        bytes ? [bytes] : [],
-      );
+      const { bytes, drawn } = await draw(message, controller.signal);
+      post({ id, ok: true, bytes, drawn }, bytes ? [bytes] : []);
     } catch (error) {
       if (controller.signal.aborted) post({ id, ok: false, cancelled: true });
       else post({ id, ok: false, error: String(error?.message ?? error) });

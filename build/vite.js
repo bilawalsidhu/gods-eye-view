@@ -211,6 +211,8 @@ export function createBrowserViteConfig({
         '@jtarrio/signals/demod/modes.js',
         '@jtarrio/webrtlsdr/rtlsdr.js',
         'egm96-universal',
+        // Reached first through the Recent Imagery COG worker.
+        'geotiff',
         // Loaded on demand when the first street-level image opens.
         'mapillary-js',
       ],

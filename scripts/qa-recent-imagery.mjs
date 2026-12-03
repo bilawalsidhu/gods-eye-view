@@ -15,7 +15,8 @@
  * qa-shots/recent-imagery), QA_HEADFUL=1.
  * QA_RECENT_IMAGERY_SLOW_RENDER=1 permits loaded SwiftShader CI to use a
  * 4 s ZOOM IN wait (default 2 s).
- * Every wait is bounded. Without NASA access the run skips with code 0.
+ * Every wait is bounded. Without NASA CMR access the run skips with code 0.
+ * Without Earth Search only the Sentinel-2 checks skip.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,24 +32,36 @@ const STEP_TIMEOUT = 20_000;
 const AUSTIN = { lon: -97.74, lat: 30.27, height: 12_000 };
 const PANEL = '#context-list-recent-imagery';
 
-async function networkAvailable() {
+async function reachable(url, init = {}) {
   try {
-    const response = await fetch(
-      'https://cmr.earthdata.nasa.gov/search/collections.json?page_size=1',
-      { signal: AbortSignal.timeout(8_000) },
-    );
+    const response = await fetch(url, {
+      ...init,
+      signal: AbortSignal.timeout(8_000),
+    });
     return response.ok;
   } catch {
     return false;
   }
 }
 
-if (!(await networkAvailable())) {
+if (
+  !(await reachable(
+    'https://cmr.earthdata.nasa.gov/search/collections.json?page_size=1',
+  ))
+) {
   console.log(
     'SKIP: cmr.earthdata.nasa.gov is unreachable — the live Recent Imagery gate needs network access.',
   );
   process.exit(0);
 }
+
+// As the app searches, use a plain GET that refuses redirects.
+const EARTH_SEARCH = await reachable(
+  'https://earth-search.aws.element84.com/v1/search?collections=sentinel-2-l2a&limit=1',
+  { redirect: 'error' },
+);
+if (!EARTH_SEARCH)
+  console.log('SKIP (Sentinel-2 checks only): Earth Search is unreachable.');
 
 const browser = await puppeteer.launch({
   headless: !HEADFUL,
@@ -114,29 +127,55 @@ function installPageHelpers() {
     layer: () => window.__gevRecentImagery.layer,
     snap: () => window.__gevRecentImagery.layer.getSnapshot(),
     owned: () => window.__gevRecentImagery.layer.diagnostics().ownedCount,
-    gibs(collection) {
+    drapes(collection) {
       const out = [];
       for (let i = 0; i < (collection?.length || 0); i += 1) {
         const layer = collection.get(i);
-        if (
-          String(layer?.imageryProvider?.url || '').includes(
-            'earthdata.nasa.gov',
-          )
-        )
-          out.push(layer.splitDirection);
+        const url = String(layer?.imageryProvider?.url || '');
+        if (url.startsWith('cog://')) this.lastCogUrl ??= url;
+        if (url.includes('earthdata.nasa.gov') || url.startsWith('cog://'))
+          out.push({ url, split: layer.splitDirection });
       }
       return out;
     },
     hosts() {
       const gev = window.__godsEyeView;
-      const globe = this.gibs(gev.viewer.imageryLayers);
-      const tileset = this.gibs(gev.tileset?.imageryLayers);
+      const globe = this.drapes(gev.viewer.imageryLayers);
+      const tileset = this.drapes(gev.tileset?.imageryLayers);
       return {
         globe: globe.length,
         tileset: tileset.length,
-        splits: [...globe, ...tileset],
+        splits: [...globe, ...tileset].map((d) => d.split),
+        urls: [...globe, ...tileset].map((d) => d.url),
         globeShown: gev.viewer.scene.globe.show,
       };
+    },
+    async cogTileDrawn() {
+      const { viewer, tileset } = window.__godsEyeView;
+      const { west, east, south, north } = this.snap().box;
+      const lon = (west + east) / 2;
+      const lat = (south + north) / 2;
+      const level = 12;
+      const count = 2 ** level;
+      const x = Math.floor(((lon + 180) / 360) * count);
+      const y = Math.floor(
+        ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) *
+          count,
+      );
+      for (const layers of [viewer.imageryLayers, tileset?.imageryLayers]) {
+        for (let i = 0; i < (layers?.length ?? 0); i++) {
+          const provider = layers.get(i).imageryProvider;
+          if (!String(provider?.url).startsWith('cog://')) continue;
+          try {
+            const image = provider.requestImage(x, y, level);
+            if (image === undefined) return null;
+            return (await image)?.width > 0;
+          } catch {
+            return false;
+          }
+        }
+      }
+      return false;
     },
     splitShown() {
       const line = document.getElementById('recent-imagery-split-line');
@@ -507,12 +546,16 @@ try {
       selector,
       key,
     );
+  const detail =
+    '[data-layer-id="recent-imagery"] [data-segmented-id="detail"]';
   check(
-    'the data-panel row carries only the two source chips',
-    (await listOf(
+    'the row has one DETAIL switch',
+    !(await listOf(
       '[data-layer-id="recent-imagery"] .data-toggle-chip',
       'chipId',
-    )) === 'hls,viirs',
+    )) &&
+      (await listOf(detail + ' [data-chip-id]', 'chipId')) ===
+        'detail-10m,detail-30m,detail-250m',
   );
   const actionIds = await listOf(
     `${PANEL} .ri-actions-row [data-action-id]`,
@@ -563,6 +606,15 @@ try {
     searched && Boolean(current.box),
     `${current.candidates.length} candidates, error=${current.error} boxError=${current.boxError}`,
   );
+  check(
+    'automatic DETAIL shows 30 m',
+    await page.evaluate(
+      (selector) =>
+        document.querySelector(selector + ' [aria-checked="true"]')?.dataset
+          .chipId === 'detail-30m',
+      detail,
+    ),
+  );
   const pageSize = 5; // ContextListCard's default page size.
   const dayKeys = current.candidates.map(({ key }) => key);
   const expectPage = (start) =>
@@ -605,6 +657,15 @@ try {
     countText === `Imagery · ${current.candidates.length}`,
     countText,
   );
+  const recommended = await page.evaluate(
+    () => window.__riQa.snap().recommended?.key ?? null,
+  );
+  const targetPage = Math.floor(dayKeys.indexOf(recommended) / pageSize);
+  let pageIndex = 0;
+  while (pageIndex < targetPage && (await click(PANEL + ' [data-list-next]'))) {
+    pageIndex += 1;
+    if (!(await expectPage(pageIndex * pageSize))) break;
+  }
   const startHere = await page.evaluate(() =>
     [
       ...document.querySelectorAll(
@@ -615,21 +676,26 @@ try {
       .map((node) => node.closest('.ri-card').dataset.key),
   );
   check(
-    'exactly one card wears START HERE',
-    startHere.length === 1,
+    'exactly one card wears START HERE, on the recommended day',
+    startHere.length === 1 && startHere[0] === recommended,
     startHere.join(','),
   );
   check(
     'the START HERE day previews on its own',
-    await until(() => {
+    await until((key) => {
       const snap = window.__riQa.snap();
       return (
-        Boolean(snap.preview.key) &&
+        Boolean(key) &&
+        snap.preview.key === key &&
         snap.preview.slot === 'a' &&
         window.__riQa.owned() === 1
       );
-    }),
+    }, recommended),
   );
+  while (pageIndex > 0 && (await click(PANEL + ' [data-list-previous]'))) {
+    pageIndex -= 1;
+    if (!(await expectPage(pageIndex * pageSize))) break;
+  }
   current = await state();
   check(
     'row A reads the previewed day, row B reads the basemap',
@@ -1007,6 +1073,70 @@ try {
   );
   await checkLayout('A unpinned');
 
+  console.log(
+    'Sentinel-2 drape template:',
+    await page.evaluate(() => window.__riQa.lastCogUrl),
+  );
+  const sharedDetail = (value) =>
+    until((expected) => {
+      const options =
+        new URLSearchParams(location.hash.slice(1)).get('lo') || '';
+      const match = /(?:^|_)1\.d\.(10|30|250)(?:_|$)/.exec(options);
+      return (match?.[1] ?? null) === expected;
+    }, value);
+  check('automatic detail has no share token', await sharedDetail(null));
+  const hlsCard =
+    PANEL + ' .ri-card:is([data-key^="S30:"],[data-key^="L30:"]) .ri-card-open';
+  const pages = await page.evaluate(() =>
+    Math.ceil(window.__riQa.snap().candidates.length / 5),
+  );
+  let picked = false;
+  for (let i = 0; i < pages && !picked; i++) {
+    picked = await click(hlsCard);
+    if (!picked) await click(PANEL + ' [data-list-next]');
+  }
+  check(
+    'an HLS card in automatic DETAIL previews one NASA drape',
+    picked &&
+      (await until(() => {
+        const { urls } = window.__riQa.hosts();
+        return urls.length === 1 && urls[0].includes('earthdata.nasa.gov');
+      })),
+  );
+  await click(detail + ' [data-chip-id="detail-10m"]');
+  check('10 m detail is shared', await sharedDetail('10'));
+  if (EARTH_SEARCH) {
+    check(
+      '10 m detail lists Sentinel-2 days and no HLS cards',
+      await until((panel) => {
+        const { candidates } = window.__riQa.snap();
+        return (
+          candidates.length > 0 &&
+          candidates.every((day) => day.product === 'S2') &&
+          !document.querySelector(
+            panel + ' .ri-card:is([data-key^="S30:"],[data-key^="L30:"])',
+          )
+        );
+      }, PANEL),
+    );
+    check(
+      'a 10 m card previews one Sentinel-2 drape',
+      (await click(PANEL + ' .ri-card-open')) &&
+        (await until(() => {
+          const { urls } = window.__riQa.hosts();
+          return urls.length === 1 && urls[0].startsWith('cog://');
+        })),
+    );
+    check(
+      'the Sentinel-2 drape draws a COG tile',
+      await until(async () => (await window.__riQa.cogTileDrawn()) === true),
+    );
+  } else
+    console.log('[SKIP] 10 m Sentinel-2 checks — Earth Search unreachable');
+  await click(detail + ' [data-chip-id="detail-30m"]');
+  check('30 m detail is shared', await sharedDetail('30'));
+  await click(PANEL + ' .ri-card-open');
+
   // ── the share link carries the pins and the mode ────────────────────────
   await clickMode('basemap');
   await pressOnStrip('a');
@@ -1017,7 +1147,7 @@ try {
       const options = params.get('lo') || '';
       return (
         layers.includes('1') &&
-        /(^|_)1\.a\.[SLV]\d{8}/.test(options) &&
+        /(^|_)1\.a\.[SLVE]\d{8}/.test(options) &&
         /(^|_)1\.m\.1(_|$)/.test(options) &&
         /(^|_)1\.w\.-?\d+/.test(options)
       );

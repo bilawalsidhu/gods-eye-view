@@ -20,6 +20,9 @@
 import {
   PRODUCTS,
   boxCentre,
+  boxFromPin,
+  validateBox,
+  tenMetreAllowed,
   boxSideKm,
   rankLatest,
 } from '../layers/recentImagery/model.js';
@@ -36,20 +39,14 @@ const DRAPE_WAIT_MS = 8_000;
 const DAY_MS = 86_400_000;
 
 const round = (value) => Math.round(value);
-/**
- * The source chips each `source` turns on, all three named; no source keeps
- * the chips that are on.
- */
+/** Source groups for each named voice selection. */
 const SOURCE_CHIPS = Object.freeze({
   s2: { s2: true, hls: false, viirs: false },
   hls: { s2: false, hls: true, viirs: false },
   viirs: { s2: false, hls: false, viirs: true },
   any: { s2: true, hls: true, viirs: true },
 });
-/**
- * How the answer names a day's source: a 10 m day by its sensor line and
- * resolution, others by their product name.
- */
+
 const sourceName = (product, fallback) =>
   !product
     ? fallback
@@ -76,6 +73,7 @@ export function panelOwnershipKey(snapshot) {
     snapshot?.pins?.b?.key ?? null,
     snapshot?.mode ?? null,
     snapshot?.sources ?? null,
+    snapshot?.detail?.auto ?? null,
   ]);
 }
 
@@ -103,7 +101,7 @@ export function imageryDateRange(dateRange, now = Date.now()) {
  * The candidates that satisfy the filters, ranked by the layer's own rule
  * (coverage, then clear sky, then newest).
  * @param {Array<object>} candidates Layer snapshot candidates.
- * @param {{from?: number, to?: number, maxCloudPct?: number|null, truncated?: boolean}} filters
+ * @param {{from?: number, to?: number, maxCloudPct?: number|null, truncated?: boolean, tenMetre?: 'near' | 'prefer'}} filters
  */
 export function selectImagery(
   candidates,
@@ -112,6 +110,7 @@ export function selectImagery(
     to = Infinity,
     maxCloudPct = null,
     truncated = false,
+    tenMetre = 'near',
   } = {},
 ) {
   // Compared as UTC days: an acquisition belongs to the day it was taken.
@@ -131,6 +130,7 @@ export function selectImagery(
   const ranked = rankLatest(eligible, {
     maxCloud: maxCloudPct ?? undefined,
     truncated,
+    tenMetre,
   });
   return { eligible, best: ranked.candidate, reason: ranked.reason };
 }
@@ -266,6 +266,32 @@ export async function findImagery(
           { cancelled: true, ...(areaName ? { area: areaName } : {}) },
         );
   try {
+    const sources = Object.hasOwn(SOURCE_CHIPS, args.source)
+      ? SOURCE_CHIPS[args.source]
+      : null;
+    const proposed = box?.pin
+      ? boxFromPin(box.pin.lon, box.pin.lat)
+      : (box ?? layer.viewBox(viewer));
+    const effective = sources ?? layer.getSnapshot().sources;
+    if (!effective.s2 && !effective.hls && !effective.viirs)
+      return fail(
+        'SOURCES_OFF',
+        'Every Recent Imagery source is off. Pick a detail level on its row, or name a source.',
+      );
+    if (
+      effective.s2 &&
+      !effective.hls &&
+      !effective.viirs &&
+      proposed &&
+      validateBox(proposed).ok &&
+      !tenMetreAllowed(proposed)
+    ) {
+      return fail(
+        'TEN_METRE_TOO_LARGE',
+        '10 m imagery needs an area up to 200 km across. Zoom in or pick a smaller area.',
+        areaName ? { area: areaName } : {},
+      );
+    }
     if (!dataManager.isEnabled?.(LAYER_ID)) {
       const enabled = await enableLayer(true);
       if (offWatch.requested()) return displaced();
@@ -280,40 +306,34 @@ export async function findImagery(
         );
     }
 
-    const sources = Object.hasOwn(SOURCE_CHIPS, args.source)
-      ? SOURCE_CHIPS[args.source]
-      : null;
     // The operator's own settings, put back if the box is refused.
     const before = layer.getSnapshot();
+    const choose = () =>
+      box?.pin
+        ? layer.boxFromPinAt(box.pin.lon, box.pin.lat)
+        : box
+          ? layer.setBox(box)
+          : layer.useCurrentView(viewer);
+    const refused = () =>
+      fail(
+        'BOX_REFUSED',
+        (layer.getSnapshot().boxError || 'That area cannot be searched.') +
+          '. Zoom in or pick a smaller area.',
+        areaName ? { area: areaName } : {},
+      );
+    if (!proposed || !validateBox(proposed).ok) {
+      choose();
+      return refused();
+    }
     if (sources) layer.setSources(sources);
     layer.setMode?.('image');
-
-    const accepted = box?.pin
-      ? layer.boxFromPinAt(box.pin.lon, box.pin.lat)
-      : box
-        ? layer.setBox(box)
-        : layer.useCurrentView(viewer);
-    const restorePanel = () => {
-      if (before?.sources) layer.setSources(before.sources);
-      if (before?.mode) layer.setMode?.(before.mode);
-    };
-    if (!accepted) {
-      const reason =
-        layer.getSnapshot().boxError || 'That area cannot be searched.';
-      restorePanel();
-      return fail('BOX_REFUSED', `${reason}. Zoom in or pick a smaller area.`, {
-        ...(areaName ? { area: areaName } : {}),
-      });
-    }
-    // Sentinel-2 alone finds nothing over an area too large for 10 m: the
-    // operator's chips come back and the answer says why.
-    if (args.source === 's2' && layer.getSnapshot().tenMetre === 'too-large') {
-      restorePanel();
-      return fail(
-        'TEN_METRE_TOO_LARGE',
-        '10 m imagery needs an area up to 200 km across. Zoom in or pick a smaller area.',
-        { ...(areaName ? { area: areaName } : {}) },
-      );
+    if (!choose()) {
+      if (sources) {
+        if (before.detail?.auto) layer.setParams({ detail: 'auto' });
+        else layer.setSources(before.sources);
+      }
+      if (before.mode) layer.setMode?.(before.mode);
+      return refused();
     }
 
     // This request owns the panel state it just set. The operator can take
@@ -355,6 +375,7 @@ export async function findImagery(
       ...(range || {}),
       maxCloudPct,
       truncated: snapshot.notes?.some((note) => /truncated/i.test(note)),
+      tenMetre: snapshot.detail?.prefer10m ? 'prefer' : 'near',
     });
     const windowNote = 'the catalog covers the last 30 days';
     if (!best) {

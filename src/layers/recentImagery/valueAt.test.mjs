@@ -33,6 +33,7 @@ function fixture() {
     setTimeoutImpl: timers.setTimeoutImpl,
     clearTimeoutImpl: timers.clearTimeoutImpl,
   });
+  layer.setParams({ detail: '30m' });
   layer.init({ camera: {} });
   return { layer, catalog, thumbnails };
 }

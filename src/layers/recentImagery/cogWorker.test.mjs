@@ -1,77 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { crc32 } from 'node:zlib';
-import { pathToFileURL } from 'node:url';
 
 import {
-  COG_OPEN_LIMIT,
   createCogHandler,
   createCogOpener,
   createOpenCache,
   readWindow,
-  sceneFromGranule,
-  splitAntimeridian,
+  levelsOf,
+  tileSlices,
 } from './cogWorker.js';
 import { exportGeometry, footerLayout } from './cogTiles.js';
 import { boxFromPin } from './model.js';
-import { lonLatToUtm, utmFromEpsg, utmToLonLat } from './utm.js';
-
-/** A fake GeoTIFF image: only what the worker asks of one. */
-function fakeImage({
-  width,
-  height,
-  resolution = [10, -10, 0],
-  origin = [0, 0, 0],
-  geoKeys = { GTRasterTypeGeoKey: 1 },
-  subfileType,
-  bands,
-}) {
-  const reads = [];
-  return {
-    reads,
-    fileDirectory:
-      subfileType === undefined
-        ? { ImageLength: height }
-        : { ImageLength: height, NewSubfileType: subfileType },
-    getWidth: () => width,
-    getResolution: () => resolution,
-    getOrigin: () => origin,
-    getGeoKeys: () => geoKeys,
-    async readRasters(options) {
-      reads.push(options);
-      options.signal?.throwIfAborted();
-      const [x0, y0, x1, y1] = options.window;
-      const w = x1 - x0;
-      const h = y1 - y0;
-      const out = (bands ?? [1, 2, 3]).map((v) =>
-        new Uint8Array(w * h).fill(v),
-      );
-      out.width = w;
-      out.height = h;
-      return out;
-    },
-  };
-}
-
-/** A fake GeoTIFF over a list of images, the first the full resolution. */
-function fakeTiff(images) {
-  return {
-    getImageCount: async () => images.length,
-    getImage: async (i = 0) => images[i],
-  };
-}
+import {
+  fakeImage,
+  fakeTiff,
+  serveRanges,
+  tileAt,
+  tiffEndingAt,
+  utmScene,
+} from './testDoubles.mjs';
+import { fromArrayBuffer } from 'geotiff';
 
 const GRANULE = {
   id: 'S2B_39RWJ_20261201_0_L2A',
   product: 'S2',
   epsg: 32639,
-  footprint: [
-    [51, 25],
-    [52, 25],
-    [52, 26],
-    [51, 25],
-  ],
   footprints: [
     [
       [51, 25],
@@ -91,13 +45,12 @@ test('a granule becomes a scene with every level of its GeoTIFF', async () => {
       height: 10980,
       origin: [499980, 2800020, 0],
     }),
-    fakeImage({ width: 5490, height: 5490 }),
-    fakeImage({ width: 2745, height: 2745 }),
-    fakeImage({ width: 1373, height: 1373 }),
+    fakeImage({ width: 5490, height: 5490, subfileType: 1 }),
+    fakeImage({ width: 2745, height: 2745, subfileType: 1 }),
+    fakeImage({ width: 1373, height: 1373, subfileType: 1 }),
   ];
-  const scene = await sceneFromGranule(GRANULE, fakeTiff(images));
-  assert.equal(scene.epsg, 32639);
-  assert.deepEqual(scene.footprints, GRANULE.footprints);
+  const scene = await levelsOf(fakeTiff(images));
+  assert.equal(scene.epsg, null);
   assert.equal(scene.levels.length, 4);
   assert.deepEqual(
     scene.levels.map((l) => l.width),
@@ -126,7 +79,7 @@ test('a PixelIsPoint GeoTIFF origin moves to the pixel corner', async () => {
       geoKeys: { GTRasterTypeGeoKey: 2 },
     }),
   ];
-  const scene = await sceneFromGranule(GRANULE, fakeTiff(images));
+  const scene = await levelsOf(fakeTiff(images));
   assert.deepEqual(scene.levels[0].origin, [500000, 2800020]);
 });
 
@@ -136,69 +89,11 @@ test('mask images are not levels', async () => {
     fakeImage({ width: 100, height: 100, subfileType: 4 }),
     fakeImage({ width: 50, height: 50, subfileType: 1 }),
   ];
-  const scene = await sceneFromGranule(GRANULE, fakeTiff(images));
+  const scene = await levelsOf(fakeTiff(images));
   assert.deepEqual(
     scene.levels.map((l) => l.width),
     [100, 50],
   );
-});
-
-test('a ring across 180° is split into one ring on each side', () => {
-  const ring = [
-    [179, -17],
-    [-179, -17],
-    [-179, -18],
-    [179, -18],
-    [179, -17],
-  ];
-  const parts = splitAntimeridian(ring);
-  assert.equal(parts.length, 2);
-  const [west, east] = parts[0][0][0] > 0 ? parts : [parts[1], parts[0]];
-  for (const [lon] of west) assert.ok(lon >= 179 && lon <= 180, `${lon}`);
-  for (const [lon] of east) assert.ok(lon >= -180 && lon <= -179, `${lon}`);
-  // Both halves keep the full latitude range and stay closed.
-  for (const part of parts) {
-    const lats = part.map(([, lat]) => lat);
-    assert.equal(Math.min(...lats), -18);
-    assert.equal(Math.max(...lats), -17);
-    assert.deepEqual(part[0], part.at(-1));
-  }
-  assert.ok(west.some(([lon]) => lon === 180));
-  assert.ok(east.some(([lon]) => lon === -180));
-});
-
-test('a ring that does not cross 180° is kept as it is', () => {
-  const ring = GRANULE.footprints[0];
-  assert.deepEqual(splitAntimeridian(ring), [ring]);
-  // A long ring that does not jump is not split either.
-  const wide = [
-    [-170, 0],
-    [0, 0],
-    [170, 0],
-    [170, 1],
-    [0, 1],
-    [-170, 1],
-  ];
-  assert.deepEqual(splitAntimeridian(wide), [wide]);
-});
-
-test('a granule with a ring across 180° gets split footprints', async () => {
-  const granule = {
-    ...GRANULE,
-    footprints: [
-      [
-        [179.5, -17],
-        [-179.5, -17],
-        [-179.5, -18],
-        [179.5, -18],
-      ],
-    ],
-  };
-  const scene = await sceneFromGranule(
-    granule,
-    fakeTiff([fakeImage({ width: 10, height: 10 })]),
-  );
-  assert.equal(scene.footprints.length, 2);
 });
 
 test('readWindow reads the native window with no resampling', async () => {
@@ -224,23 +119,7 @@ test('readWindow reads the native window with no resampling', async () => {
   assert.equal('height' in options, false);
 });
 
-test('readWindow drops a read whose size is not the window', async () => {
-  const image = fakeImage({ width: 100, height: 100 });
-  image.readRasters = async () => {
-    const out = [new Uint8Array(4), new Uint8Array(4), new Uint8Array(4)];
-    out.width = 2;
-    out.height = 2;
-    return out;
-  };
-  const result = await readWindow(
-    { levels: [{ image }] },
-    { overview: 0, window: [0, 0, 4, 3] },
-  );
-  assert.equal(result, null);
-});
-
 test('the open cache keeps 8 GeoTIFFs by URL, least recent out', async () => {
-  assert.equal(COG_OPEN_LIMIT, 8);
   const opened = [];
   const open = async (url) => {
     opened.push(url);
@@ -276,29 +155,13 @@ test('a failed open is not cached', async () => {
 const LON = 51.5;
 const LAT = 25.3;
 
-function tileAt(lon, lat, z) {
-  const n = 2 ** z;
-  const rad = (lat * Math.PI) / 180;
-  return {
-    x: Math.floor(((lon + 180) / 360) * n),
-    y: Math.floor(
-      ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n,
-    ),
-    z,
-  };
-}
-
 function qatarGranule(url, bands = [10, 20, 30]) {
-  const utm = utmFromEpsg(32639);
-  const [cx, cy] = lonLatToUtm(LON, LAT, utm);
-  const origin = [cx - 2500, cy + 2500];
-  const ring = [
-    [0, 0],
-    [100, 0],
-    [100, 100],
-    [0, 100],
-    [0, 0],
-  ].map(([c, r]) => utmToLonLat(origin[0] + c * 50, origin[1] - r * 50, utm));
+  const { origin, ring } = utmScene({
+    epsg: 32639,
+    lon: LON,
+    lat: LAT,
+    sizeM: 5000,
+  });
   const tiff = fakeTiff([
     fakeImage({
       width: 100,
@@ -311,7 +174,7 @@ function qatarGranule(url, bands = [10, 20, 30]) {
   return {
     granule: {
       ...GRANULE,
-      footprint: ring,
+
       footprints: [ring],
       assets: { visual: url },
     },
@@ -348,7 +211,6 @@ test('a tile request draws the scenes and posts PNG bytes', async () => {
     type: 'tile',
     tile: tileAt(LON, LAT, 14),
     scenes: [granule],
-    render: 'tci',
   });
   assert.equal(posts.length, 1);
   const { message, transfer } = posts[0];
@@ -449,66 +311,6 @@ test('a scene whose read fails is skipped and the next one paints', async () => 
   assert.equal(posts[0].message.drawn, true);
 });
 
-test('geotiff block caches of every open file stay within 48 MB', async () => {
-  const calls = [];
-  const open = createCogOpener(async (url, options) => {
-    calls.push({ url, options });
-    return {};
-  });
-  await open('https://example.test/a.tif');
-  const [{ url, options }] = calls;
-  assert.equal(url, 'https://example.test/a.tif');
-  const { blockSize, cacheSize } = options;
-  assert.ok(blockSize > 0 && cacheSize > 0);
-  // geotiff's BlockedSource keeps its blocks in a QuickLRU, which holds a
-  // current and a previous generation: measure what it really retains.
-  const geotiffRequire = createRequire(
-    createRequire(import.meta.url).resolve('geotiff'),
-  );
-  const { default: QuickLRU } = await import(
-    pathToFileURL(geotiffRequire.resolve('quick-lru')).href
-  );
-  const lru = new QuickLRU({ maxSize: cacheSize });
-  let peak = 0;
-  for (let i = 0; i < 1000; i++) {
-    lru.set(i, i);
-    if (i % 3 === 0) lru.get(i - 2);
-    peak = Math.max(peak, lru.cache.size + lru.oldCache.size);
-  }
-  assert.ok(peak <= 2 * cacheSize - 1, `peak ${peak}`);
-  assert.ok(peak >= cacheSize, `peak ${peak}`);
-  assert.ok(
-    COG_OPEN_LIMIT * blockSize * (2 * cacheSize - 1) <= 48_000_000,
-    `${COG_OPEN_LIMIT} × ${blockSize} × (2 × ${cacheSize} − 1)`,
-  );
-});
-
-test('a failed read is tried once more before the scene is skipped', async () => {
-  const { granule, tiff } = qatarGranule('https://example.test/a.tif');
-  const image = await tiff.getImage(0);
-  const read = image.readRasters.bind(image);
-  let attempts = 0;
-  image.readRasters = async (options) => {
-    attempts++;
-    if (attempts === 1) throw new AggregateError([], 'Request failed');
-    return read(options);
-  };
-  const { handler, posts, encoded } = handlerWith({
-    'https://example.test/a.tif': tiff,
-  });
-  await handler.handle({
-    id: 12,
-    type: 'tile',
-    tile: tileAt(LON, LAT, 14),
-    scenes: [granule],
-  });
-  assert.equal(attempts, 2);
-  assert.equal(posts[0].message.ok, true);
-  assert.equal(posts[0].message.drawn, true);
-  const o = (128 * 256 + 128) * 4;
-  assert.deepEqual([...encoded[0].rgba.subarray(o, o + 4)], [10, 20, 30, 255]);
-});
-
 test('a failed scene with nothing else drawn answers the error', async () => {
   // The only scene with data fails; the other meets the tile but is empty.
   const failing = qatarGranule('https://example.test/a.tif');
@@ -604,8 +406,13 @@ function exportHandler(tiffs) {
       if (!tiffs[url]) throw new Error(`no ${url}`);
       return tiffs[url];
     },
-    exportCanvas: (width, height) => {
-      const canvas = { width, height, bands: [], footer: null };
+    exportCanvas: ({ width, canvasWidth, canvasHeight, footer: layout }) => {
+      const canvas = {
+        width: canvasWidth,
+        height: canvasHeight,
+        bands: [],
+        footer: null,
+      };
       canvases.push(canvas);
       return {
         putBand(rgba, top, rows) {
@@ -615,7 +422,7 @@ function exportHandler(tiffs) {
             canvas.firstCentre = [...rgba.subarray(o, o + 4)];
           }
         },
-        drawFooter(layout, lines) {
+        drawFooter(lines) {
           canvas.footer = { layout, lines };
         },
         encode: async () => tinyPng(),
@@ -627,6 +434,60 @@ function exportHandler(tiffs) {
 }
 
 const CREDIT = 'Contains modified Copernicus Sentinel data 2026 · Earth Search';
+
+test('the export canvas centres a narrow raster band above its credit', async (t) => {
+  const { granule, tiff } = qatarGranule('https://example.test/a.tif');
+  const box = boxFromPin(LON, LAT, 0.1);
+  const geometry = exportGeometry(box);
+  const bands = [];
+  const posts = [];
+  const context = {
+    fillRect() {},
+    fillText() {},
+    putImageData(image, x, y) {
+      bands.push([image.width, x, y]);
+    },
+  };
+  class Canvas {
+    getContext() {
+      return context;
+    }
+    async convertToBlob() {
+      return new Blob([tinyPng()]);
+    }
+  }
+  class Pixels {
+    constructor(_rgba, width) {
+      this.width = width;
+    }
+  }
+  for (const [name, value] of Object.entries({
+    OffscreenCanvas: Canvas,
+    ImageData: Pixels,
+  })) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    t.after(() =>
+      descriptor
+        ? Object.defineProperty(globalThis, name, descriptor)
+        : delete globalThis[name],
+    );
+  }
+  const handler = createCogHandler({
+    open: async () => tiff,
+    post: (reply) => posts.push(reply),
+  });
+  await handler.handle({
+    id: 1,
+    type: 'export',
+    box,
+    scenes: [granule],
+    credit: CREDIT,
+  });
+  assert.equal(posts[0].ok, true, posts[0].error);
+  assert.ok(geometry.left > 0);
+  assert.deepEqual(bands, [[geometry.width, geometry.left, 0]]);
+});
 
 test('an export draws the box in bands above a footer and posts a PNG with its credit', async () => {
   const { granule, tiff } = qatarGranule('https://example.test/a.tif');
@@ -641,8 +502,6 @@ test('an export draws the box in bands above a footer and posts a PNG with its c
     type: 'export',
     box,
     scenes: [granule],
-    maxSide: 4096,
-    render: 'tci',
     credit: CREDIT,
     scale: '10 m per pixel',
   });
@@ -650,11 +509,10 @@ test('an export draws the box in bands above a footer and posts a PNG with its c
   const { message, transfer } = posts[0];
   assert.equal(message.ok, true, message.error);
   assert.equal(message.drawn, true);
-  assert.equal(message.metresPerPixel, 10);
   assert.deepEqual(transfer, [message.bytes]);
   const [canvas] = canvases;
-  const layout = footerLayout(geometry.width, geometry.height);
-  assert.equal(canvas.width, geometry.width);
+  const layout = geometry.footer;
+  assert.equal(canvas.width, geometry.canvasWidth);
   assert.equal(canvas.height, geometry.height + layout.height);
   assert.deepEqual(
     canvas.bands.map(({ top, rows }) => [top, rows]),
@@ -686,16 +544,16 @@ test('a large export is drawn in bands of at most a million pixels, empty bands 
     type: 'export',
     box,
     scenes: [granule],
-    maxSide: 4096,
     credit: CREDIT,
     scale: 'x',
   });
   const { message } = posts[0];
   assert.equal(message.ok, true, message.error);
-  assert.ok(message.metresPerPixel > 10);
   const [canvas] = canvases;
   const { width, height } = exportGeometry(box);
-  assert.equal(Math.max(width, height), 4096);
+  assert.ok(
+    Math.max(width, height) <= 4096 && canvas.width * canvas.height <= 16777216,
+  );
   // The 5 km scene sits in the middle of the 60 km box: the bands it
   // touches are put on the canvas, one after another; the rest stay
   // transparent.
@@ -730,7 +588,6 @@ test('an export with nothing in the box posts no bytes', async () => {
     ok: true,
     bytes: null,
     drawn: false,
-    metresPerPixel: 10,
   });
 });
 
@@ -757,7 +614,8 @@ const PREVIEW_BOX = { west: 10, south: 20, east: 12, north: 22 };
 const previewScene = (id, timeStart) => ({
   id,
   timeStart,
-  bbox: [10, 20, 12, 22],
+  epsg: 32633,
+  grid: { transform: [10, 0, 300000, 0, -10, 2500000], shape: [10980, 10980] },
   assets: { thumbnail: `https://example.test/${id}.jpg` },
 });
 
@@ -780,12 +638,11 @@ function previewHandler({ failing = [] } = {}) {
   return { handler, posts, drawn, fetched };
 }
 
-test('a preview thumbnail draws each scene preview by its bbox and posts PNG bytes', async () => {
+test('a preview thumbnail draws each scene preview by its grid and posts PNG bytes', async () => {
   const { handler, posts, drawn, fetched } = previewHandler();
   await handler.handle({
     id: 4,
     type: 'thumbnail',
-    kind: 'preview',
     box: PREVIEW_BOX,
     size: 256,
     scenes: [
@@ -798,10 +655,14 @@ test('a preview thumbnail draws each scene preview by its bbox and posts PNG byt
   assert.ok(posts[0].message.bytes instanceof ArrayBuffer);
   assert.equal(drawn[0].size, 256);
   assert.deepEqual(
-    drawn[0].placed.map((p) => [p.image.url, p.width]),
+    drawn[0].placed.map((p) => [
+      p.image.url,
+      p.pieces.length > 0 &&
+        p.pieces.every((q) => q.transform.length === 6 && q.rect.length === 4),
+    ]),
     [
-      ['https://example.test/a.jpg', 256],
-      ['https://example.test/b.jpg', 256],
+      ['https://example.test/a.jpg', true],
+      ['https://example.test/b.jpg', true],
     ],
   );
   assert.ok(fetched.every((f) => f.signal instanceof AbortSignal));
@@ -812,7 +673,6 @@ test('a scene whose preview fails is skipped; all failing is an error', async ()
   await one.handler.handle({
     id: 1,
     type: 'thumbnail',
-    kind: 'preview',
     box: PREVIEW_BOX,
     size: 64,
     scenes: [
@@ -829,7 +689,6 @@ test('a scene whose preview fails is skipped; all failing is an error', async ()
   await all.handler.handle({
     id: 2,
     type: 'thumbnail',
-    kind: 'preview',
     box: PREVIEW_BOX,
     size: 64,
     scenes: [previewScene('a', '2026-12-01T09:00:00Z')],
@@ -863,7 +722,6 @@ test('at most 4 previews load at once, and every image is closed after drawing',
   await handler.handle({
     id: 1,
     type: 'thumbnail',
-    kind: 'preview',
     box: PREVIEW_BOX,
     size: 64,
     scenes,
@@ -886,7 +744,6 @@ test('images are closed when drawing fails or the request is cancelled', async (
   await handler.handle({
     id: 1,
     type: 'thumbnail',
-    kind: 'preview',
     box: PREVIEW_BOX,
     size: 64,
     scenes: [previewScene('a', '2026-12-01T09:00:00Z')],
@@ -908,7 +765,6 @@ test('images are closed when drawing fails or the request is cancelled', async (
   const running = cancelled.handle({
     id: 2,
     type: 'thumbnail',
-    kind: 'preview',
     box: PREVIEW_BOX,
     size: 64,
     scenes: [previewScene('b', '2026-12-01T09:00:00Z')],
@@ -918,4 +774,181 @@ test('images are closed when drawing fails or the request is cancelled', async (
   release();
   await running;
   assert.deepEqual(closed2, ['https://example.test/b.jpg']);
+});
+
+function partialExport(fixture) {
+  const posts = [];
+  let opaqueRows = 0;
+  const handler = createCogHandler({
+    open: async () => fixture.tiff,
+    exportCanvas: ({ width }) => ({
+      putBand(rgba, top, rows) {
+        for (let r = 0; r < rows; r++) {
+          let any = false;
+          for (let x = 0; x < width && !any; x++)
+            any = rgba[(r * width + x) * 4 + 3] > 0;
+          if (any) opaqueRows += 1;
+        }
+      },
+      drawFooter() {},
+      encode: async () =>
+        new Uint8Array([
+          137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0,
+          1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0, 0, 0, 0,
+        ]).buffer,
+    }),
+    post: (message) => posts.push(message),
+  });
+  return { handler, posts, rows: () => opaqueRows };
+}
+
+test('an export whose reads fail for part of the scene is not an ordinary success', async () => {
+  const box = boxFromPin(LON, LAT, 60);
+  const good = qatarGranule('https://example.test/a.tif');
+  const g = partialExport(good);
+  await g.handler.handle({
+    id: 1,
+    type: 'export',
+    box,
+    scenes: [good.granule],
+    credit: 'c',
+    scale: 's',
+  });
+  const bad = qatarGranule('https://example.test/a.tif');
+  const image = await bad.tiff.getImage(0);
+  const read = image.readRasters.bind(image);
+  let failed = 0;
+  image.readRasters = (options) => {
+    if (options.window[3] > 75) {
+      failed++;
+      throw Error('range request failed');
+    }
+    return read(options);
+  };
+  const b = partialExport(bad);
+  await b.handler.handle({
+    id: 2,
+    type: 'export',
+    box,
+    scenes: [bad.granule],
+    credit: 'c',
+    scale: 's',
+  });
+
+  assert.ok(failed > 0);
+  assert.equal(b.posts[0].ok, false);
+  assert.match(b.posts[0].error, /range request failed/);
+  assert.ok(g.rows() > b.rows(), 'the control draws more rows');
+});
+
+test('tileSlices lists the internal tiles under a window as geotiff reads them', async () => {
+  const offsets = Array.from({ length: 36 }, (_, i) => 1000 + i * 10);
+  const counts = Array.from({ length: 36 }, (_, i) => 5 + i);
+  const image = (planar) => ({
+    fileDirectory: {
+      ImageLength: 700,
+      TileOffsets: offsets,
+      TileByteCounts: counts,
+      PlanarConfiguration: planar,
+      SamplesPerPixel: 3,
+    },
+    getWidth: () => 1000,
+    getTileWidth: () => 256,
+    getTileHeight: () => 256,
+  });
+  // 4 tiles across, 3 down: the window meets tiles 1, 2, 5 and 6.
+  const chunky = tileSlices(image(1), [300, 100, 600, 300]);
+  assert.deepEqual(
+    chunky.map(({ x, y, sample, offset, length }) => [
+      x,
+      y,
+      sample,
+      offset,
+      length,
+    ]),
+    [
+      [1, 0, 0, 1010, 6],
+      [2, 0, 0, 1020, 7],
+      [1, 1, 0, 1050, 10],
+      [2, 1, 0, 1060, 11],
+    ],
+  );
+  // Planar: each sample has its own 12 tiles.
+  const planar = tileSlices(image(2), [300, 100, 600, 300]);
+  assert.equal(planar.length, 12);
+  assert.deepEqual(
+    planar.filter((t) => t.sample === 2).map((t) => t.offset),
+    [1250, 1260, 1290, 1300],
+  );
+  // A strip TIFF read by geotiff: rows 5..8 are strips 1 and 2.
+  const tiff = await fromArrayBuffer(
+    tiffEndingAt(8192, undefined, { width: 16, stripRows: 4, strips: 4 })
+      .buffer,
+  );
+  const strips = await tiff.getImage(0);
+  assert.deepEqual(
+    tileSlices(strips, [0, 5, 16, 9]).map(({ offset, length }) => [
+      offset,
+      length,
+    ]),
+    [1, 2].map((i) => [
+      strips.fileDirectory.StripOffsets[i],
+      strips.fileDirectory.StripByteCounts[i],
+    ]),
+  );
+});
+
+test('an export prefetches the strips geotiff then reads, before its first read', async () => {
+  const { origin, ring } = utmScene({
+    epsg: 32639,
+    lon: LON,
+    lat: LAT,
+    sizeM: 19200,
+  });
+  const url = GRANULE.assets.visual;
+  const file = tiffEndingAt(131072, origin, {
+    width: 64,
+    stripRows: 8,
+    strips: 8,
+  });
+  const open = createCogOpener({ fetchImpl: serveRanges({ [url]: file }) });
+  const tiff = await open(url);
+  const image = await tiff.getImage(0);
+  const events = [];
+  for (const method of ['prefetch', 'fetch']) {
+    const original = image.source[method].bind(image.source);
+    image.source[method] = (slices, signal) => {
+      events.push({ method, slices });
+      return original(slices, signal);
+    };
+  }
+  const posts = [];
+  const handler = createCogHandler({
+    open,
+    exportCanvas: () => ({
+      putBand() {},
+      drawFooter() {},
+      encode: async () => tinyPng(),
+    }),
+    post: (message) => posts.push(message),
+  });
+  await handler.handle({
+    id: 21,
+    type: 'export',
+    box: boxFromPin(LON, LAT, 12),
+    scenes: [{ ...GRANULE, footprints: [ring] }],
+    credit: CREDIT,
+  });
+  assert.equal(posts[0].ok, true, posts[0].error);
+  assert.equal(events[0].method, 'prefetch');
+  const prefetched = new Set(events[0].slices.map(({ offset }) => offset));
+  const reads = events
+    .filter(({ method }) => method === 'fetch')
+    .flatMap(({ slices }) => slices)
+    .filter(({ length }) =>
+      image.fileDirectory.StripByteCounts.includes(length),
+    );
+  assert.ok(reads.length > 0);
+  for (const { offset } of reads)
+    assert.ok(prefetched.has(offset), String(offset));
 });

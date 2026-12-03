@@ -73,19 +73,19 @@ export async function fetchCmrPages({
   return { granules, truncated: hits > readCount || capped > 0 };
 }
 
-function finiteOrNull(value) {
+export function finiteOrNull(value) {
   if (value === null || value === undefined || value === '') return null;
   const numeric = Number(value);
   return Number.isFinite(numeric) ? numeric : null;
 }
 
-function isoOrNull(value) {
+export function isoOrNull(value) {
   return typeof value === 'string' && Number.isFinite(Date.parse(value))
     ? value
     : null;
 }
 
-function ringOf(points) {
+export function ringOf(points) {
   const ring = points
     .map(([lon, lat]) => [finiteOrNull(lon), finiteOrNull(lat)])
     .filter(([lon, lat]) => lon !== null && lat !== null);

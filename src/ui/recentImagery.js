@@ -20,6 +20,7 @@ import { listCardMemory } from './kit/ContextListCard.vue';
 import { setContextListPresence } from './contextLists.js';
 import {
   PRODUCTS,
+  creditFor,
   boxKey,
   hhmm,
   nonCrossingBoxes,
@@ -109,6 +110,24 @@ const START_HERE_REASONS = {
   partial: msg('newest day (partial coverage)'),
   overview: msg('newest overview'),
 };
+const START_HERE_PREFERRED_TITLE = msg(
+  '10 m day preferred over a newer 30 m day for this box',
+);
+const START_HERE_PREFERRED_REASON = msg('10 m preferred over a newer 30 m day');
+
+/** START HERE picked a 10 m day although a newer 30 m day is listed. */
+function tenMetrePreferred(snapshot) {
+  const pick = snapshot.candidates.find(
+    (day) => day.key === snapshot.recommended?.key,
+  );
+  return (
+    Boolean(PRODUCTS[pick?.product]?.cog) &&
+    snapshot.candidates.some(
+      (day) => PRODUCTS[day.product]?.resolutionM === 30 && day.day > pick.day,
+    )
+  );
+}
+
 const PLACEHOLDERS = {
   empty: msg('No imagery'),
   error: msg('Unavailable'),
@@ -378,7 +397,7 @@ export function createRecentImageryPanel({
   }
 
   // ---- days -------------------------------------------------------------
-  function cardView(candidate, index) {
+  function cardView(candidate, index, preferred) {
     const day = displayDay(candidate.day);
     const ab = snapshot.mode === 'ab';
     const focused = index === snapshot.focusIndex;
@@ -430,8 +449,10 @@ export function createRecentImageryPanel({
       flag,
       start: recommended
         ? t(
-            START_HERE_TITLES[snapshot.recommended.reason] ||
-              msg('Newest day with imagery for this box'),
+            preferred
+              ? START_HERE_PREFERRED_TITLE
+              : START_HERE_TITLES[snapshot.recommended.reason] ||
+                  msg('Newest day with imagery for this box'),
           )
         : '',
       date: day,
@@ -449,6 +470,7 @@ export function createRecentImageryPanel({
 
   function stripView() {
     const candidates = snapshot.candidates;
+    const preferred = tenMetrePreferred(snapshot);
     // A day that leaves the list loses its image with its row.
     const keys = new Set(candidates.map((candidate) => candidate.key));
     for (const key of imaged) if (!keys.has(key)) imaged.delete(key);
@@ -458,12 +480,14 @@ export function createRecentImageryPanel({
     const failed = Boolean(snapshot.box && snapshot.error);
     // Over 200 km no Sentinel-2 day is searched: one greyed row says why.
     const narrow =
-      snapshot.box && snapshot.sources.s2 && snapshot.tenMetre === 'too-large'
+      snapshot.box && snapshot.sources.s2 && !snapshot.tenMetreAllowed
         ? t('Narrow the box to 200 km for 10 m')
         : '';
     return {
       narrow,
-      cards: candidates.map(cardView),
+      cards: candidates.map((candidate, index) =>
+        cardView(candidate, index, preferred),
+      ),
       state: candidates.length
         ? 'ready'
         : snapshot.searching
@@ -479,7 +503,9 @@ export function createRecentImageryPanel({
         ? t('Drag a box on the map (Esc cancels)')
         : snapshot.hiddenCount
           ? t('Every day is empty here')
-          : !snapshot.sources.hls && !snapshot.sources.viirs
+          : !snapshot.sources.s2 &&
+              !snapshot.sources.hls &&
+              !snapshot.sources.viirs
             ? t('Sources off')
             : t('No imagery'),
     };
@@ -639,7 +665,9 @@ export function createRecentImageryPanel({
         });
       });
     }
-    const reason = START_HERE_REASONS[snapshot.recommended?.reason];
+    const reason = tenMetrePreferred(snapshot)
+      ? START_HERE_PREFERRED_REASON
+      : START_HERE_REASONS[snapshot.recommended?.reason];
     if (reason)
       lines.push({
         id: 'start',
@@ -658,13 +686,28 @@ export function createRecentImageryPanel({
         text: t('Daily overview shows little detail in a box this small'),
         muted: true,
       });
-    lines.push({
-      id: 'credit',
-      text: t(
-        'Imagery: NASA GIBS and Worldview · HLS (Sentinel-2, Landsat 8/9) and VIIRS',
-      ),
-      muted: true,
-    });
+    if (
+      snapshot.sources.hls ||
+      snapshot.sources.viirs ||
+      (snapshot.focus && snapshot.focus.product !== 'S2')
+    )
+      lines.push({
+        id: 'credit',
+        text: t(
+          'Imagery: NASA GIBS and Worldview · HLS (Sentinel-2, Landsat 8/9) and VIIRS',
+        ),
+        muted: true,
+      });
+    const s2Day =
+      snapshot.focus?.product === 'S2'
+        ? snapshot.focus.day
+        : snapshot.candidates.find((day) => day.product === 'S2')?.day;
+    if (s2Day)
+      lines.push({
+        id: 'credit-s2',
+        text: creditFor({ product: 'S2', day: s2Day }),
+        muted: true,
+      });
     return lines;
   }
 
@@ -861,12 +904,13 @@ export function createRecentImageryPanel({
       // A Sentinel-2 day is drawn by the layer's COG worker; the others come
       // from Worldview.
       let blob;
-      let fileName = `recent-imagery-${candidate.product}-${candidate.day}.png`;
+      const fileName = `recent-imagery-${candidate.product}-${candidate.day}.png`;
       if (PRODUCTS[candidate.product]?.cog) {
-        const drawn = await layer.exportImage(slotId, { signal: abort.signal });
-        if (!drawn) throw new Error('No imagery in the box');
-        blob = new Blob([drawn.bytes], { type: 'image/png' });
-        fileName = drawn.fileName;
+        const bytes = await layer.exportImage(candidate, {
+          signal: abort.signal,
+        });
+        if (!bytes) throw new Error(t('No imagery in the box'));
+        blob = new Blob([bytes], { type: 'image/png' });
       } else blob = await worldviewSnapshot(candidate);
       if (destroyed) return false;
       const href = createObjectUrl(blob);

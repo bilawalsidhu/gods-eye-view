@@ -6,6 +6,9 @@ const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47]);
 const imagery = (latest) => ({
   snapshots: [],
   boxes: [],
+  async newestTenMetre() {
+    return latest.tenMetre ?? null;
+  },
   async latest({ box }) {
     this.boxes.push(box);
     return latest;
@@ -132,7 +135,7 @@ test('get_recent_imagery names the newest S2 day and still returns the HLS pictu
   const result = await catalog.call('get_recent_imagery', { area: austin });
   assert.equal(
     result.summary,
-    'Most recent image of the requested box: Sentinel-2 (30 m), 2026-09-28, clear, 2–6% cloud. Newest 10 m Sentinel-2: 2026-09-30, 4% cloud.',
+    'Most recent image of the requested box: Sentinel-2 (30 m), 2026-09-28, clear, 2–6% cloud. Newest 10 m Sentinel-2: 2026-09-30, 1–4% cloud.',
   );
   assert.equal(service.snapshots[0].product, 'S30');
   assert.deepEqual(result.images, [
@@ -158,4 +161,23 @@ test('get_recent_imagery names the newest S2 day and still returns the HLS pictu
     (await none.call('get_recent_imagery', { area: austin })).summary,
     'No recent satellite image covers the requested box. Newest 10 m Sentinel-2: 2026-09-30, cloud cover unknown.',
   );
+});
+
+test('the snapshot starts before the 10 m lookup settles', async () => {
+  let finish;
+  const service = imagery({
+    candidate: { product: 'S30', day: '2026-09-28' },
+    reason: 'clear',
+  });
+  service.newestTenMetre = () => new Promise((r) => (finish = r));
+  service.getSnapshot = async () => {
+    finish({ day: '2026-09-27', cloud: null });
+    return { contentType: 'image/png', bytes: PNG };
+  };
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: { imagery: service },
+  });
+  const result = await catalog.call('get_recent_imagery', { area: austin });
+  assert.equal(result.data.newest_10m.day, '2026-09-27');
 });

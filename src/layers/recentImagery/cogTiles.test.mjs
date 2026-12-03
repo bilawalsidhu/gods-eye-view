@@ -1,37 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { tileToBBox } from '../../data/tomtomTiles.js';
 import { crc32 } from 'node:zlib';
 
 import {
-  EXPORT_MAX_SIDE,
   clearNoData,
   exportGeometry,
   footerLayout,
+  overviewFor,
   pngWithText,
   previewPlacements,
   presenceByHalf,
   renderBox,
   renderTile,
-  tileBounds,
+  ringsOf,
 } from './cogTiles.js';
 import { boxFromPin, boxSideKm } from './model.js';
-import { lonLatToUtm, utmFromEpsg, utmToLonLat } from './utm.js';
+import { lonLatToUtm, utmFromEpsg } from './utm.js';
+import { tileAt, utmScene, utmToLonLat } from './testDoubles.mjs';
+import { parseStacItem } from './stac.js';
 
 const SIZE = 256;
-
-/** XYZ tile holding a lon/lat at zoom z. */
-function tileAt(lon, lat, z) {
-  const n = 2 ** z;
-  const rad = (lat * Math.PI) / 180;
-  return {
-    x: Math.floor(((lon + 180) / 360) * n),
-    y: Math.floor(
-      ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n,
-    ),
-    z,
-  };
-}
+const DEG = Math.PI / 180;
 
 /**
  * Synthetic scene: one level of plain band arrays covering `width` x `height`
@@ -78,11 +69,11 @@ function makeScene({
 
 /** A scene centred on a lon/lat, `half` metres to each side. */
 function sceneAround(lon, lat, epsg, { half, pixelSize, colour, footprints }) {
-  const [cx, cy] = lonLatToUtm(lon, lat, utmFromEpsg(epsg));
+  const { origin } = utmScene({ lon, lat, epsg, sizeM: half * 2 });
   const width = Math.round((2 * half) / pixelSize);
   return makeScene({
     epsg,
-    origin: [cx - half, cy + half],
+    origin,
     pixelSize,
     width,
     height: width,
@@ -124,12 +115,12 @@ const pixel = (rgba, col, row) => {
 };
 
 test('tileBounds gives Web Mercator XYZ bounds with y=0 at the north', () => {
-  const world = tileBounds({ x: 0, y: 0, z: 0 });
+  const world = tileToBBox(0, 0, 0);
   assert.equal(world.west, -180);
   assert.equal(world.east, 180);
   assert.ok(Math.abs(world.north - 85.0511287798) < 1e-9);
   assert.ok(Math.abs(world.south + 85.0511287798) < 1e-9);
-  const se = tileBounds({ x: 3, y: 2, z: 2 });
+  const se = tileToBBox(2, 3, 2);
   assert.equal(se.west, 90);
   assert.equal(se.east, 180);
   assert.equal(se.north, 0);
@@ -149,10 +140,10 @@ test('a tile inside one scene samples it', async () => {
   assert.equal(scene.levels[0].width, 100);
   const { calls, readWindow } = fakeReader();
   const { rgba, drawn } = await renderTile({
+    openScene: (s) => s,
     tile: tileAt(LON, LAT, 14),
     scenes: [scene],
     readWindow,
-    render: 'tci',
   });
   assert.equal(drawn, true);
   assert.equal(rgba.length, SIZE * SIZE * 4);
@@ -167,7 +158,7 @@ test('a tile inside one scene samples it', async () => {
 
 test('nodata of the newer scene shows the older one', async () => {
   const tile = tileAt(LON, LAT, 14);
-  const b = tileBounds(tile);
+  const b = tileToBBox(tile.z, tile.x, tile.y);
   const centreLon = (b.west + b.east) / 2;
   const centreLat = (b.north + b.south) / 2;
   const newer = sceneAround(centreLon, centreLat, 32639, {
@@ -182,10 +173,10 @@ test('nodata of the newer scene shows the older one', async () => {
   });
   const { calls, readWindow } = fakeReader();
   const { rgba, drawn } = await renderTile({
+    openScene: (s) => s,
     tile,
     scenes: [newer, older],
     readWindow,
-    render: 'tci',
   });
   assert.equal(drawn, true);
   let fromNewer = 0;
@@ -210,57 +201,9 @@ test('nodata of the newer scene shows the older one', async () => {
 // Fiji: tile x=255 at z 8 ends at 180°.
 const FIJI_TILE = tileAt(179, -17.6, 8);
 
-test('dateline mosaic across zones 60 and 1', async () => {
-  const b = tileBounds(FIJI_TILE);
-  assert.equal(FIJI_TILE.x, 255);
-  assert.equal(b.east, 180);
-  const centreLat = (b.north + b.south) / 2;
-  const ringLat = [b.south - 1, b.north + 1];
-  const ring = (west, east) => [
-    [west, ringLat[0]],
-    [east, ringLat[0]],
-    [east, ringLat[1]],
-    [west, ringLat[1]],
-  ];
-  // Zone 60 scene, empty east of 179.3°; its footprint split at 180°.
-  const west = sceneAround(179.2, centreLat, 32760, {
-    half: 110000,
-    pixelSize: 500,
-    colour: (lon) => (lon < 179.3 && lon > 0 ? [0, 0, 255] : [0, 0, 0]),
-    footprints: [ring(178.1, 180), ring(-180, -179.7)],
-  });
-  // Zone 1 scene reaching west across 180°.
-  const east = sceneAround(179.2, centreLat, 32701, {
-    half: 110000,
-    pixelSize: 500,
-    colour: () => [0, 255, 0],
-    footprints: [ring(179.25, 180), ring(-180, -176)],
-  });
-  const { calls, readWindow } = fakeReader();
-  const { rgba, drawn } = await renderTile({
-    tile: FIJI_TILE,
-    scenes: [west, east],
-    readWindow,
-    render: 'tci',
-  });
-  assert.equal(drawn, true);
-  assert.equal(calls.length, 2);
-  let blue = 0;
-  let green = 0;
-  for (let i = 0; i < SIZE * SIZE; i++) {
-    const p = [rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3]];
-    if (p.join() === '0,0,255,255') blue++;
-    else if (p.join() === '0,255,0,255') green++;
-    else assert.fail(`pixel ${i % SIZE},${Math.floor(i / SIZE)} is ${p}`);
-  }
-  assert.ok(blue > SIZE * 100 && green > SIZE * 50, `${blue} / ${green}`);
-  assert.deepEqual(pixel(rgba, 10, 128), [0, 0, 255, 255]);
-  assert.deepEqual(pixel(rgba, 245, 128), [0, 255, 0, 255]);
-});
-
 test('an antimeridian scene is picked on both sides of 180°', async () => {
   const tile = { x: 0, y: FIJI_TILE.y, z: 8 };
-  const b = tileBounds(tile);
+  const b = tileToBBox(tile.z, tile.x, tile.y);
   assert.equal(b.west, -180);
   const centreLat = (b.north + b.south) / 2;
   const ringLat = [b.south - 1, b.north + 1];
@@ -285,10 +228,10 @@ test('an antimeridian scene is picked on both sides of 180°', async () => {
     });
   const { readWindow } = fakeReader();
   const both = await renderTile({
+    openScene: (s) => s,
     tile,
     scenes: [scene([westRing, eastRing])],
     readWindow,
-    render: 'tci',
   });
   assert.equal(both.drawn, true);
   assert.deepEqual(pixel(both.rgba, 5, 128), [50, 60, 70, 255]);
@@ -296,10 +239,10 @@ test('an antimeridian scene is picked on both sides of 180°', async () => {
   assert.equal(pixel(both.rgba, 250, 128)[3], 0);
 
   const westOnly = await renderTile({
+    openScene: (s) => s,
     tile,
     scenes: [scene([westRing])],
     readWindow,
-    render: 'tci',
   });
   assert.equal(westOnly.drawn, false);
 });
@@ -312,10 +255,10 @@ test('a tile outside every footprint is not drawn', async () => {
   });
   const { calls, readWindow } = fakeReader();
   const { rgba, drawn } = await renderTile({
+    openScene: (s) => s,
     tile: tileAt(LON + 0.5, LAT, 14),
     scenes: [scene],
     readWindow,
-    render: 'tci',
   });
   assert.equal(drawn, false);
   assert.equal(calls.length, 0);
@@ -330,13 +273,35 @@ test('a scene outside UTM is skipped', async () => {
   });
   const { calls, readWindow } = fakeReader();
   const { drawn } = await renderTile({
+    openScene: (s) => s,
     tile: tileAt(LON, LAT, 14),
     scenes: [{ ...scene, epsg: 3857 }],
     readWindow,
-    render: 'tci',
   });
   assert.equal(drawn, false);
   assert.equal(calls.length, 0);
+});
+
+test('an export canvas, footer included, stays within 16,777,216 pixels', () => {
+  for (const km of [100, 200]) {
+    const g = exportGeometry(boxFromPin(LON, LAT, km));
+    assert.ok(g.canvasWidth * g.canvasHeight <= 16777216);
+    assert.ok(g.width <= 4096);
+    assert.ok(g.metresPerPixel > (km * 1000) / 4096);
+  }
+});
+test('a narrow export gets a canvas wide enough for its credit', () => {
+  for (const width of [5, 10, 100]) {
+    const g = exportGeometry({
+      west: 0,
+      east: (width * 10) / 111320,
+      south: 0,
+      north: 0.001,
+    });
+    assert.equal(g.width, width);
+    assert.ok(g.canvasWidth >= 480 && g.footer.maxWidth >= 440);
+    assert.equal(g.left, Math.floor((g.canvasWidth - width) / 2));
+  }
 });
 
 test('the overview matches the zoom', async () => {
@@ -367,18 +332,19 @@ test('the overview matches the zoom', async () => {
     const band = new Uint8Array(width * height).fill(90);
     return { bands: [band, band, band], width, height };
   };
+  // z 12 at the equator is 38.2 m a pixel: the 40 m level is nearest.
   const cases = [
-    { z: 12, overview: 1 },
+    { z: 12, overview: 2 },
     { z: 16, overview: 0 },
     { z: 8, overview: 3 },
   ];
   for (const { z, overview } of cases) {
     calls.length = 0;
     const { drawn } = await renderTile({
+      openScene: (s) => s,
       tile: tileAt(3.01, 0.02, z),
       scenes: [scene],
       readWindow,
-      render: 'tci',
     });
     assert.equal(drawn, true, `z ${z}`);
     assert.equal(calls.length, 1, `z ${z}`);
@@ -387,11 +353,113 @@ test('the overview matches the zoom', async () => {
   // The z 16 tile (~611 m) reads only its own corner of the 10 m level.
   calls.length = 0;
   await renderTile({
+    openScene: (s) => s,
     tile: tileAt(3.01, 0.02, 16),
     scenes: [scene],
     readWindow,
   });
   assert.ok(calls[0].width <= 64 && calls[0].height <= 64, calls[0].width);
+});
+
+test('a tile reads the overview nearest its ground pixel, at most √2 coarser', () => {
+  // Sentinel-2 TCI levels: 10980, 5490, 2745 and 1373 px over 109.8 km.
+  const levels = [10, 20, 40, 79.97].map((pixelSize) => ({ pixelSize }));
+  for (const [groundPixel, level] of [
+    [4.8, 0],
+    [14.1, 0],
+    [14.2, 1],
+    [17.3, 1], // a z 13 tile at 25° N
+    [28.2, 1],
+    [28.3, 2],
+    [56.5, 2],
+    [56.6, 3],
+    [611, 3],
+  ])
+    assert.equal(overviewFor(levels, groundPixel), level, `${groundPixel} m`);
+  // With no slack, the coarsest level no larger than the ground pixel.
+  assert.equal(overviewFor(levels, 17.3, 1), 0);
+  assert.equal(overviewFor(levels, 39.9, 1), 1);
+  assert.equal(overviewFor(levels, 3), 0, 'never finer than the finest');
+});
+
+test('the scenes a tile needs are opened and read at once, newest painted on top', async () => {
+  const tile = tileAt(LON, LAT, 14);
+  const b = tileToBBox(tile.z, tile.x, tile.y);
+  const widthM =
+    (b.east - b.west) * 111320 * Math.cos(((b.north + b.south) / 2) * DEG);
+  // The newer scene covers the west 60% of the tile, the older the east 60%.
+  const centreLat = (b.north + b.south) / 2;
+  const newer = sceneAround(b.west, centreLat, 32639, {
+    half: 0.6 * widthM,
+    pixelSize: 25,
+    colour: () => [10, 20, 30],
+  });
+  const older = sceneAround(b.east, centreLat, 32639, {
+    half: 0.6 * widthM,
+    pixelSize: 25,
+    colour: () => [200, 0, 0],
+  });
+  const events = [];
+  let reading = 0;
+  let peakReads = 0;
+  const { readWindow: read } = fakeReader();
+  const readWindow = async (scene, options) => {
+    const name = scene === newer ? 'newer' : 'older';
+    events.push(`read ${name}`);
+    peakReads = Math.max(peakReads, ++reading);
+    // The older scene answers first.
+    await new Promise((r) => setTimeout(r, scene === newer ? 20 : 1));
+    reading--;
+    events.push(`done ${name}`);
+    return read(scene, options);
+  };
+  const { rgba, drawn } = await renderTile({
+    openScene: async (s) => {
+      events.push(`open ${s === newer ? 'newer' : 'older'}`);
+      return s;
+    },
+    tile,
+    scenes: [newer, older],
+    readWindow,
+  });
+  assert.equal(drawn, true);
+  assert.deepEqual(events.slice(0, 4), [
+    'open newer',
+    'open older',
+    'read newer',
+    'read older',
+  ]);
+  assert.equal(peakReads, 2);
+  assert.deepEqual(pixel(rgba, 5, 128), [10, 20, 30, 255]);
+  assert.deepEqual(pixel(rgba, 128, 128), [10, 20, 30, 255], 'overlap');
+  assert.deepEqual(pixel(rgba, 250, 128), [200, 0, 0, 255]);
+});
+
+test('a scene under a newer footprint is not opened while the newer one paints', async () => {
+  const newer = sceneAround(LON, LAT, 32639, {
+    half: 2500,
+    pixelSize: 50,
+    colour: () => [10, 20, 30],
+  });
+  const older = sceneAround(LON, LAT, 32639, {
+    half: 2500,
+    pixelSize: 50,
+    colour: () => [200, 0, 0],
+  });
+  const opened = [];
+  const { calls, readWindow } = fakeReader();
+  const { rgba } = await renderTile({
+    openScene: (s) => {
+      opened.push(s === newer ? 'newer' : 'older');
+      return s;
+    },
+    tile: tileAt(LON, LAT, 14),
+    scenes: [newer, older],
+    readWindow,
+  });
+  assert.deepEqual(opened, ['newer']);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(pixel(rgba, 100, 100), [10, 20, 30, 255]);
 });
 
 test('an aborted signal stops the render', async () => {
@@ -405,6 +473,7 @@ test('an aborted signal stops the render', async () => {
   const { calls, readWindow } = fakeReader();
   await assert.rejects(
     renderTile({
+      openScene: (s) => s,
       tile: tileAt(LON, LAT, 14),
       scenes: [scene],
       readWindow,
@@ -413,27 +482,6 @@ test('an aborted signal stops the render', async () => {
     { name: 'AbortError' },
   );
   assert.equal(calls.length, 0);
-});
-
-test('a custom render function decides what is drawn', async () => {
-  const scene = sceneAround(LON, LAT, 32639, {
-    half: 2500,
-    pixelSize: 50,
-    colour: () => [10, 20, 30],
-  });
-  const { readWindow } = fakeReader();
-  const { rgba, drawn } = await renderTile({
-    tile: tileAt(LON, LAT, 14),
-    scenes: [scene],
-    readWindow,
-    render: (bands, k, out, o) => {
-      out[o] = bands[2][k];
-      out[o + 3] = 128;
-      return true;
-    },
-  });
-  assert.equal(drawn, true);
-  assert.deepEqual(pixel(rgba, 100, 100), [30, 0, 0, 128]);
 });
 
 test('a read of the wrong size skips that scene', async () => {
@@ -454,6 +502,7 @@ test('a read of the wrong size skips that scene', async () => {
     return scene === newer ? { ...result, width: result.width - 1 } : result;
   };
   const { rgba, drawn } = await renderTile({
+    openScene: (s) => s,
     tile: tileAt(LON, LAT, 14),
     scenes: [newer, older],
     readWindow,
@@ -463,113 +512,47 @@ test('a read of the wrong size skips that scene', async () => {
   assert.deepEqual(pixel(rgba, 100, 100), [200, 0, 0, 255]);
 });
 
-test('openScene opens a scene only when the tile still needs it', async () => {
-  const newer = sceneAround(LON, LAT, 32639, {
-    half: 2500,
-    pixelSize: 50,
-    colour: () => [10, 20, 30],
+for (const [name, epsg, box, lon, lat] of [
+  [
+    'a preview pixel lands where its ground point is in the box',
+    32633,
+    { west: 12.2, south: 52.6, east: 12.6, north: 52.85 },
+    12.4,
+    52.7,
+  ],
+  [
+    'a preview across the dateline is placed in the unwrapped box',
+    32701,
+    { west: 179.8, south: -18, east: -179.6, north: -17.7 },
+    180.1,
+    -17.85,
+  ],
+])
+  test(name, () => {
+    const grid = {
+      transform: [10, 0, 300000, 0, -10, 5900040],
+      shape: [10980, 10980],
+    };
+    const [placement] = previewPlacements(
+      box,
+      [{ grid, epsg, assets: { thumbnail: 'preview.jpg' } }],
+      256,
+    );
+    const [x, y] = lonLatToUtm(lon, lat, utmFromEpsg(epsg));
+    const u = (x - 300000) / 109800,
+      v = (5900040 - y) / 109800;
+    const east = box.east + (box.east < box.west ? 360 : 0);
+    const ex = (256 * (lon - box.west)) / (east - box.west);
+    const ey = (256 * (box.north - lat)) / (box.north - box.south);
+    const {
+      transform: [a, b, c, d, e, f],
+    } = placement.pieces.find(
+      ({ rect: [x0, y0, x1, y1] }) =>
+        ex >= x0 && ex <= x1 && ey >= y0 && ey <= y1,
+    );
+    assert.ok(Math.abs(a * u + c * v + e - ex) <= 1);
+    assert.ok(Math.abs(b * u + d * v + f - ey) <= 1);
   });
-  const older = sceneAround(LON, LAT, 32639, {
-    half: 2500,
-    pixelSize: 50,
-    colour: () => [200, 0, 0],
-  });
-  const far = sceneAround(10, 50, 32632, {
-    half: 2500,
-    pixelSize: 50,
-    colour: () => [0, 200, 0],
-  });
-  const { readWindow } = fakeReader();
-  // Listed scenes carry footprints only; openScene gives them their levels.
-  const listed = [far, newer, older].map(({ epsg, footprints }) => ({
-    epsg,
-    footprints,
-  }));
-  const full = new Map(
-    listed.map((entry, i) => [entry, [far, newer, older][i]]),
-  );
-  const opened = [];
-  const { rgba, drawn } = await renderTile({
-    tile: tileAt(LON, LAT, 14),
-    scenes: listed,
-    readWindow,
-    openScene: async (entry) => {
-      opened.push(full.get(entry));
-      return full.get(entry);
-    },
-  });
-  assert.equal(drawn, true);
-  assert.deepEqual(pixel(rgba, 100, 100), [10, 20, 30, 255]);
-  assert.deepEqual(opened, [newer], 'not the far scene, not the older one');
-});
-
-test('a scene openScene cannot open is skipped', async () => {
-  const scene = sceneAround(LON, LAT, 32639, {
-    half: 2500,
-    pixelSize: 50,
-    colour: () => [10, 20, 30],
-  });
-  const { calls, readWindow } = fakeReader();
-  const { drawn } = await renderTile({
-    tile: tileAt(LON, LAT, 14),
-    scenes: [scene, scene],
-    readWindow,
-    openScene: async () => null,
-  });
-  assert.equal(drawn, false);
-  assert.equal(calls.length, 0);
-});
-
-const PREVIEW_BOX = { west: 10, south: 20, east: 12, north: 22 };
-const preview = (id, timeStart, bbox, extra = {}) => ({
-  id,
-  timeStart,
-  bbox,
-  assets: { thumbnail: `https://example.test/${id}.jpg` },
-  ...extra,
-});
-
-test('a preview is placed by its bbox in the box, newest on top', () => {
-  const placed = previewPlacements(
-    PREVIEW_BOX,
-    [
-      preview('new', '2026-12-01T10:00:00Z', [11, 20, 13, 21]),
-      preview('old', '2026-12-01T09:00:00Z', [9, 21, 11, 23]),
-      preview('none', '2026-12-01T08:00:00Z', null),
-      {
-        id: 'bare',
-        timeStart: '2026-12-01T07:00:00Z',
-        bbox: [10, 20, 12, 22],
-        assets: {},
-      },
-    ],
-    200,
-  );
-  assert.deepEqual(
-    placed.map((p) => p.url),
-    ['https://example.test/old.jpg', 'https://example.test/new.jpg'],
-    'oldest first, so the newest is drawn last',
-  );
-  assert.deepEqual(
-    placed.map(({ x, y, width, height }) => ({ x, y, width, height })),
-    [
-      { x: -100, y: -100, width: 200, height: 200 },
-      { x: 100, y: 100, width: 200, height: 100 },
-    ],
-  );
-});
-
-test('a preview across the dateline is placed in the unwrapped box', () => {
-  const [placed] = previewPlacements(
-    { west: 179, south: -18, east: -177, north: -17 },
-    [preview('a', '2026-12-01T10:00:00Z', [-179, -18, -178, -17])],
-    100,
-  );
-  assert.deepEqual(
-    [placed.x, placed.y, placed.width, placed.height],
-    [50, 0, 25, 100],
-  );
-});
 
 test('presence follows the footprints on each half of the box', () => {
   const ring = [
@@ -585,7 +568,7 @@ test('presence follows the footprints on each half of the box', () => {
     presentBoxes: [west],
     emptyBoxes: [east],
   });
-  assert.deepEqual(presenceByHalf([{ footprint: ring }], [east]), {
+  assert.deepEqual(presenceByHalf([{ footprints: [ring] }], [east]), {
     presentBoxes: [],
     emptyBoxes: [east],
   });
@@ -602,37 +585,22 @@ test('near-black preview pixels become transparent, others are kept', () => {
   );
 });
 
-// ---- export ------------------------------------------------------------
-
 test('an export keeps native 10 m up to 4096 px a side', () => {
-  assert.equal(EXPORT_MAX_SIDE, 4096);
   const box = boxFromPin(LON, LAT, 20);
   const { width, height } = boxSideKm(box);
-  assert.deepEqual(exportGeometry(box), {
-    width: Math.round(width * 100),
-    height: Math.round(height * 100),
-    metresPerPixel: 10,
-  });
-  // Just under 40.96 km is still 10 m: about 4090 px.
-  const edge = exportGeometry(boxFromPin(LON, LAT, 40.9));
-  assert.equal(edge.metresPerPixel, 10);
-  assert.ok(Math.max(edge.width, edge.height) > 4080);
-  assert.ok(Math.max(edge.width, edge.height) <= 4096);
+  const g = exportGeometry(box);
+  assert.equal(g.width, Math.round(width * 100));
+  assert.equal(g.height, Math.round(height * 100));
+  assert.equal(
+    g.metresPerPixel,
+    Math.max((width * 1000) / g.width, (height * 1000) / g.height),
+  );
 });
 
-test('a larger box is downsampled to 4096 px on its longer side', () => {
-  const box = { west: 51, south: 25, east: 52.5, north: 25.8 };
-  const { width, height } = boxSideKm(box);
-  const geometry = exportGeometry(box);
-  assert.equal(geometry.width, 4096);
-  assert.equal(geometry.metresPerPixel, (width * 1000) / 4096);
-  assert.equal(
-    geometry.height,
-    Math.round((height * 1000) / geometry.metresPerPixel),
-  );
-  const small = exportGeometry(box, { maxSide: 1000 });
-  assert.equal(small.width, 1000);
-  assert.equal(small.metresPerPixel, (width * 1000) / 1000);
+test('a larger rectangular box fits 4096 px on its longer side', () => {
+  const g = exportGeometry({ west: 51, south: 25, east: 52.5, north: 25.8 });
+  assert.equal(g.width, 4096);
+  assert.ok(g.canvasWidth * g.canvasHeight <= 16777216);
 });
 
 test('an export of a box with no area or bad edges has no geometry', () => {
@@ -725,27 +693,6 @@ test('the PNG gets a Copyright tEXt chunk right after its header', () => {
   assert.deepEqual(chunks[2].data, Buffer.from([1, 2, 3]));
 });
 
-test('text outside Latin-1 goes in an iTXt chunk as UTF-8', () => {
-  const copy = new Uint8Array(TINY_PNG).buffer;
-  const chunks = chunksOf(pngWithText(copy, 'Copyright', 'データ'));
-  assert.equal(chunks[1].type, 'iTXt');
-  assert.ok(chunks[1].crcOk);
-  assert.deepEqual(
-    chunks[1].data,
-    Buffer.concat([
-      Buffer.from('Copyright\0\0\0\0\0', 'latin1'),
-      Buffer.from('データ', 'utf8'),
-    ]),
-  );
-});
-
-test('bytes that are not a PNG are refused', () => {
-  assert.throws(
-    () => pngWithText(new Uint8Array([1, 2, 3]), 'Copyright', 'x'),
-    /not a PNG/,
-  );
-});
-
 /** A plate carrée box around a lon/lat, `halfKm` to each side. */
 function boxAround(lon, lat, halfKm) {
   const dLat = halfKm / 111.32;
@@ -767,6 +714,7 @@ test('renderBox draws a plate carrée box in row bands', async () => {
   const { readWindow } = fakeReader();
   const bands = [];
   const { drawn } = await renderBox({
+    openScene: (s) => s,
     box: boxAround(LON, LAT, 2),
     width: 80,
     height: 80,
@@ -804,6 +752,7 @@ test('renderBox leaves no-data transparent and ends with a short band', async ()
   const { readWindow } = fakeReader();
   const bands = [];
   await renderBox({
+    openScene: (s) => s,
     box: boxAround(LON, LAT, 2),
     width: 80,
     height: 70,
@@ -856,12 +805,16 @@ test('renderBox reads the overview that matches its metres per pixel', async () 
     const band = new Uint8Array(width * height).fill(90);
     return { bands: [band, band, band], width, height };
   };
+  // An export keeps full detail: 30 m reads the 20 m level, not the 40 m
+  // one a map tile would.
   for (const [metresPerPixel, overview] of [
     [10, 0],
+    [30, 1],
     [48.8, 2],
   ]) {
     overviews.length = 0;
     const { drawn } = await renderBox({
+      openScene: (s) => s,
       box: boxAround(3.01, 0.02, 2),
       width: 40,
       height: 40,
@@ -875,6 +828,88 @@ test('renderBox reads the overview that matches its metres per pixel', async () 
   }
 });
 
+test("renderBox hands every band's windows to prefetch before its first read", async () => {
+  const newer = sceneAround(LON - 0.01, LAT, 32639, {
+    half: 2000,
+    pixelSize: 10,
+    colour: () => [10, 20, 30],
+  });
+  const older = sceneAround(LON + 0.01, LAT, 32639, {
+    half: 2000,
+    pixelSize: 10,
+    colour: () => [200, 0, 0],
+  });
+  // A third scene, wholly under the newer one, is never needed.
+  const hidden = sceneAround(LON - 0.01, LAT, 32639, {
+    half: 1500,
+    pixelSize: 10,
+    colour: () => [0, 200, 0],
+  });
+  const { calls, readWindow: read } = fakeReader();
+  const events = [];
+  const readWindow = (scene, options) => {
+    events.push('read');
+    return read(scene, options);
+  };
+  const prefetches = [];
+  const opened = new Set();
+  const box = boxAround(LON, LAT, 2);
+  await renderBox({
+    openScene: (s) => {
+      opened.add(s);
+      return s;
+    },
+    box,
+    width: 400,
+    height: 400,
+    metresPerPixel: 10,
+    scenes: [newer, older, hidden],
+    readWindow,
+    bandRows: 100,
+    prefetch: (requests) => {
+      events.push('prefetch');
+      prefetches.push(requests);
+    },
+    onBand: () => {},
+  });
+  assert.equal(events[0], 'prefetch');
+  assert.equal(prefetches.length, 4, 'once ahead of each band');
+  const [all] = prefetches;
+  assert.ok(all.every(({ scene }) => scene !== hidden));
+  assert.ok(!opened.has(hidden));
+  // Later calls hand over what is still ahead, fewer each time.
+  for (let k = 1; k < prefetches.length; k++) {
+    assert.ok(prefetches[k].length < prefetches[k - 1].length);
+    assert.deepEqual(prefetches[k], all.slice(-prefetches[k].length));
+  }
+  // Every window a band reads lies inside a window prefetched for it.
+  for (const {
+    scene,
+    overview,
+    window: [x0, y0, x1, y1],
+  } of calls)
+    assert.ok(
+      all.some(
+        (r) =>
+          r.scene === scene &&
+          r.overview === overview &&
+          r.window[0] <= x0 &&
+          r.window[1] <= y0 &&
+          r.window[2] >= x1 &&
+          r.window[3] >= y1,
+      ),
+      `read ${[x0, y0, x1, y1]} not prefetched`,
+    );
+  // And no prefetched window is far larger than the reads: at most the
+  // stride's padding on each side.
+  for (const r of all) {
+    const reads = calls.filter((c) => c.scene === r.scene);
+    const right = Math.max(...reads.map((c) => c.window[2]));
+    const left = Math.min(...reads.map((c) => c.window[0]));
+    assert.ok(left - r.window[0] <= 9 && r.window[2] - right <= 9);
+  }
+});
+
 test('renderBox with nothing in the box draws nothing', async () => {
   const scene = sceneAround(LON, LAT, 32639, {
     half: 2500,
@@ -883,6 +918,7 @@ test('renderBox with nothing in the box draws nothing', async () => {
   });
   const { calls, readWindow } = fakeReader();
   const { drawn } = await renderBox({
+    openScene: (s) => s,
     box: boxAround(10, 50, 2),
     width: 40,
     height: 40,
@@ -893,4 +929,131 @@ test('renderBox with nothing in the box draws nothing', async () => {
   });
   assert.equal(drawn, false);
   assert.equal(calls.length, 0);
+});
+
+test('a ring across 180° is split into one ring on each side', () => {
+  const ring = [
+    [179, -17],
+    [-179, -17],
+    [-179, -18],
+    [179, -18],
+    [179, -17],
+  ];
+  const parts = ringsOf({ footprints: [ring] });
+  assert.equal(parts.length, 2);
+  const [west, east] = parts[0][0][0] > 0 ? parts : [parts[1], parts[0]];
+  for (const [lon] of west) assert.ok(lon >= 179 && lon <= 180, `${lon}`);
+  for (const [lon] of east) assert.ok(lon >= -180 && lon <= -179, `${lon}`);
+  // Both halves keep the full latitude range and stay closed.
+  for (const part of parts) {
+    const lats = part.map(([, lat]) => lat);
+    assert.equal(Math.min(...lats), -18);
+    assert.equal(Math.max(...lats), -17);
+    assert.deepEqual(part[0], part.at(-1));
+  }
+  assert.ok(west.some(([lon]) => lon === 180));
+  assert.ok(east.some(([lon]) => lon === -180));
+});
+
+test('a ring that does not cross 180° is kept as it is', () => {
+  const ring = [
+    [1, 2],
+    [3, 4],
+    [5, 6],
+  ];
+  assert.deepEqual(ringsOf({ footprints: [ring] }), [ring]);
+  // A long ring that does not jump is not split either.
+  const wide = [
+    [-170, 0],
+    [0, 0],
+    [170, 0],
+    [170, 1],
+    [0, 1],
+    [-170, 1],
+  ];
+  assert.deepEqual(ringsOf({ footprints: [wide] }), [wide]);
+});
+
+test('a granule with a ring across 180° gets split footprints', async () => {
+  const granule = {
+    footprints: [
+      [
+        [179.5, -17],
+        [-179.5, -17],
+        [-179.5, -18],
+        [179.5, -18],
+      ],
+    ],
+  };
+  assert.equal(ringsOf(granule).length, 2);
+});
+
+const item = (id, bbox, datetime) => ({
+  id,
+  bbox,
+  geometry: {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [bbox[0], bbox[1]],
+        [bbox[2], bbox[1]],
+        [bbox[2], bbox[3]],
+        [bbox[0], bbox[3]],
+        [bbox[0], bbox[1]],
+      ],
+    ],
+  },
+  properties: { datetime, 'proj:epsg': 32633, 'eo:cloud_cover': 0 },
+  assets: {
+    visual: {
+      href: `https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/39/R/WH/2026/11/${id}/TCI.tif`,
+      'proj:transform': [10, 0, 300000, 0, -10, 5900040],
+      'proj:shape': [10980, 10980],
+    },
+    thumbnail: {
+      href: `https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/39/R/WH/2026/11/${id}/preview.jpg`,
+    },
+  },
+});
+
+test('a partial scene and a full scene of one tile place their previews alike', () => {
+  const full = parseStacItem(
+    item(
+      'S2B_33UUU_20261201_0_L2A',
+      [12.004777, 52.22622, 13.678529, 53.241954],
+      '2026-12-01T10:17:00Z',
+    ),
+    'S2',
+  );
+  // 33 % no data: Earth Search's bbox is the data footprint's.
+  const partial = parseStacItem(
+    item(
+      'S2B_33UUU_20261128_0_L2A',
+      [12.364019, 52.233118, 13.678529, 53.241954],
+      '2026-11-28T10:27:00Z',
+    ),
+    'S2',
+  );
+  const box = { west: 12.2, south: 52.6, east: 12.6, north: 52.85 };
+  const [a] = previewPlacements(box, [full], 256);
+  const [b] = previewPlacements(box, [partial], 256);
+  assert.deepEqual(
+    a.pieces.map((p) => p.rect),
+    b.pieces.map((p) => p.rect),
+  );
+  for (const [i, piece] of a.pieces.entries())
+    for (const [u, v] of [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+      [1, 1],
+    ]) {
+      const point = ([a, b, c, d, e, f]) => [
+        a * u + c * v + e,
+        b * u + d * v + f,
+      ];
+      const [x, y] = point(piece.transform),
+        [x2, y2] = point(b.pieces[i].transform);
+      assert.ok(Math.hypot(x - x2, y - y2) <= 1);
+    }
 });

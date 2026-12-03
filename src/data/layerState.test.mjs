@@ -2622,7 +2622,7 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     mode: 0,
     split: 50,
     viirs: false,
-    s2: true,
+    detail: 'auto',
   });
   const state = createDefaultLayerState();
   state.enabledLayerIds = ['recent-imagery', 'flights'];
@@ -2636,7 +2636,7 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     mode: 2,
     split: 37,
     viirs: true,
-    s2: true,
+    detail: 'auto',
   };
   const encoded = encode(state);
   assert.ok(
@@ -2723,7 +2723,7 @@ test('recent-imagery rejects impossible days and out-of-range edges instead of r
       mode: 0,
       split: 50,
       viirs: false,
-      s2: true,
+      detail: 'auto',
     },
   );
   // An oversized payload fails closed at the shared 512-character cap.
@@ -3353,17 +3353,28 @@ test('S2 days round-trip as E', () => {
   assert.equal(imageryOptions('1.a.E20261329').a, null);
 });
 
-test('the s2 chip is stored only when off', () => {
-  assert.equal(createDefaultLayerState().options['recent-imagery'].s2, true);
+test('the detail tier is shared only when picked', () => {
   const state = createDefaultLayerState();
   state.enabledLayerIds = ['recent-imagery'];
-  // With the chip on, a pin is written and the chip is not.
-  state.options['recent-imagery'] = { a: 'S30:2026-09-18', s2: true };
-  const on = encode(state);
-  assert.ok(on.includes('1.a.S20260918'), on);
-  assert.doesNotMatch(on, /1\.x\./);
-  state.options['recent-imagery'] = { s2: false };
-  assert.ok(encode(state).includes('1.x.0'), encode(state));
-  assert.equal(imageryOptions('1.x.0').s2, false);
-  assert.equal(imageryOptions('1.a.S20260918').s2, true);
+  assert.doesNotMatch(encode(state), /1\.d\./);
+  state.options['recent-imagery'] = { detail: '30m' };
+  assert.ok(encode(state).includes('1.d.30'));
+  assert.equal(imageryOptions('1.d.30').detail, '30m');
+  assert.equal(imageryOptions('1.a.S20260918').detail, 'auto');
+  assert.equal(
+    parseStoredLayerState(serializeStoredLayerState(state)).options[
+      'recent-imagery'
+    ].detail,
+    'auto',
+  );
+});
+
+test('a voice source set is shared exactly', () => {
+  const state = createDefaultLayerState();
+  state.options['recent-imagery'] = { detail: 'hls' };
+  state.enabledLayerIds = ['recent-imagery'];
+  assert.ok(encode(state).includes('1.d.h'));
+  assert.equal(imageryOptions('1.d.hv').detail, 'hls+viirs');
+  assert.equal(imageryOptions('1.d.x').detail, 'auto');
+  assert.equal(imageryOptions('1.d.30').detail, '30m');
 });

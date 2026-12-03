@@ -2641,6 +2641,7 @@ async function recentImageryInContext(t) {
     setTimeoutImpl: timers.setTimeoutImpl,
     clearTimeoutImpl: timers.clearTimeoutImpl,
   });
+  layer.setParams({ detail: '30m' });
   layer.setSources({ viirs: true });
   const viewer = {
     camera: {},
@@ -11595,6 +11596,7 @@ test('field tiles distinguish failed, pending and empty readings', async (t) => 
     thumbnails,
     host: () => ({ collection: {}, kind: 'globe' }),
   });
+  layer.setSources({ s2: false, hls: true, viirs: false });
   const manager = new LayerLifecycle({ scene: {} });
   manager.register(layer);
   layer.attachDataManager(manager);
@@ -11670,7 +11672,11 @@ test('field tiles distinguish failed, pending and empty readings', async (t) => 
 
   layer.setSources({ viirs: true });
   await update();
-  assert.equal(tone(), 'Unavailable', 'unprobed VIIRS supplies no coverage');
+  assert.equal(
+    tone(),
+    'Unavailable',
+    'no VIIRS overview has confirmed pixels yet',
+  );
 
   thumbnails.probe('VIIRS:2026-09-21', 'present');
   await update();

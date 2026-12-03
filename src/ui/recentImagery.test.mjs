@@ -123,6 +123,7 @@ function fixture(t, { fetchImpl, controller = fakeController() } = {}) {
     setTimeoutImpl: timers.setTimeoutImpl,
     clearTimeoutImpl: timers.clearTimeoutImpl,
   });
+  layer.setParams({ detail: '30m' });
   layer.setSources({ viirs: true });
   const viewer = {
     camera: {},
@@ -1221,7 +1222,7 @@ test('destroy returns every listener, the divider and the list tab', async (t) =
 
 test('the Imagery list distinguishes both HLS catalogs failing from an empty search', async (t) => {
   const f = fixture(t);
-  f.layer.setSources({ hls: true, viirs: false });
+  f.layer.setSources({ s2: false, hls: true, viirs: false });
   f.layer.enable();
   f.layer.setBox(BOX);
   f.catalog.searches.at(-1).resolve({
@@ -1296,7 +1297,7 @@ test('a too-large box shows the narrow-the-box row and no S2 rows', async (t) =>
   f.layer.setBox({ west: 0, south: 0, east: 3, north: 3 });
   f.catalog.resolveLast();
   await settle();
-  assert.equal(f.snap().tenMetre, 'too-large');
+  assert.equal(f.snap().tenMetreAllowed, false);
   const rows = f.root.findAll((node) =>
     node.classList.contains('ri-narrow-row'),
   );
@@ -1375,7 +1376,7 @@ test('EXPORT of an S2 day downloads the worker PNG, named by its day, and keeps 
     assert.equal(f.renderer.exports.length, 1);
     // A worker that drew nothing is a failed export.
     f.layer.setAssignment('a', S2_28);
-    f.renderer.exportAnswer = { bytes: null, drawn: false, metresPerPixel: 10 };
+    f.renderer.exportAnswer = { bytes: null, drawn: false };
     assert.equal(await f.readout.exportImage('a'), false);
     assert.equal(
       f.byId('ri-notice-text').textContent,
@@ -1421,4 +1422,33 @@ test('with a too-large box and no days the list still says to narrow the box', a
   );
   assert.equal(rows.length, 1);
   assert.equal(rows[0].textContent, 'Narrow the box to 200 km for 10 m');
+});
+
+test('an S2-only empty box does not say Sources off', async (t) => {
+  const f = fixture(t);
+  f.layer.setParams({ detail: '10m' });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([]);
+  await settle();
+  assert.match(f.strip.textContent, /No imagery/);
+  assert.doesNotMatch(f.strip.textContent, /Sources off/);
+});
+
+test('Details credits Copernicus for a 10 m day', async (t) => {
+  const f = fixture(t);
+  f.layer.setParams({ detail: '10m' });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([candidate('S2', '2026-09-20', 3)]);
+  await settle();
+  f.byId('ri-details')
+    .find((n) => n.classList.contains('rail-card-header'))
+    .click();
+  const text = () => f.byId('ri-details').textContent;
+  assert.match(text(), /Copernicus Sentinel data 2026/);
+  assert.doesNotMatch(text(), /NASA GIBS/);
+  f.layer.setParams({ detail: '30m' });
+  assert.match(text(), /NASA GIBS/);
+  assert.match(text(), /Copernicus Sentinel data 2026/);
 });

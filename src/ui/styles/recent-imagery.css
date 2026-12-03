@@ -130,8 +130,7 @@
     border-color var(--transition-fast),
     background-color var(--transition-fast);
 }
-/* The greyed row that says why no 10 m days are listed: one line, as wide as
-   a row, never wrapping. */
+/* Keep the 10 m size guidance on one line. */
 .recent-imagery-readout .ri-narrow-row {
   margin-block: 2px;
   padding: 6px 8px;

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { lonLatToUtm, utmFromEpsg, utmToLonLat } from './utm.js';
+import { utmToLonLat } from './testDoubles.mjs';
+import { lonLatToUtm, utmFromEpsg } from './utm.js';
 
 /** Small seeded generator so the random points repeat run to run. */
 function seeded(seed) {
@@ -72,4 +73,25 @@ test('a point across 180° projects into the neighbouring zone', () => {
   const [lon, lat] = utmToLonLat(x, y, { zone: 1, south: true });
   assert.ok(angleGap(lon, 179.5) < 1e-8, String(lon));
   assert.ok(Math.abs(lat + 17.8) < 1e-8, String(lat));
+});
+
+test('forward projection matches PROJ at zone edges, high latitudes and both hemispheres', () => {
+  // Reference values from PROJ (pyproj), independent of the projection under test.
+  for (const [zone, south, lon, lat, easting, northing] of [
+    [33, false, 12, 0, 166021.4431, 0],
+    [33, false, 18, 60, 667294.8211, 6655205.4836],
+    [33, false, 15, 84, 500000, 9328093.8306],
+    [33, false, 12, 84, 465005.3449, 9329005.1824],
+    [60, true, 180, -80, 558132.2151, 1116915.0441],
+    [1, true, -180, -45, 263553.9739, 5012670.4953],
+    [39, false, 54, 25, 802818.6878, 2768300.2188],
+    [19, true, -72, -0.5, 166034.0983, 9944658.6118],
+    [1, false, -177, 45, 500000, 4982950.4002],
+  ]) {
+    const [x, y] = lonLatToUtm(lon, lat, { zone, south });
+    assert.ok(
+      Math.abs(x - easting) <= 0.001 && Math.abs(y - northing) <= 0.001,
+      `zone ${zone} at ${lon}, ${lat}`,
+    );
+  }
 });

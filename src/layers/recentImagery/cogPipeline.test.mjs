@@ -6,83 +6,63 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createCogClient } from './cogClient.js';
-import { createCogHandler } from './cogWorker.js';
+import { createCogHandler, createCogOpener } from './cogWorker.js';
 import { createRecentImageryRenderer } from './rendering.js';
 import { creditFor, gibsTemplate } from './model.js';
-import { lonLatToUtm, utmFromEpsg, utmToLonLat } from './utm.js';
+import {
+  encodePng,
+  decodePng,
+  fakeImage,
+  fakeTiff,
+  utmScene,
+  tileAt,
+  settle,
+  tiffEndingAt,
+  serveRanges,
+} from './testDoubles.mjs';
+import { tileToBBox } from '../../data/tomtomTiles.js';
 import { fakeGlobePort } from '../../testSupport/fakeGlobePort.mjs';
 
 const TILE_SIZE = 256;
-const later = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-/**
- * A one-level GeoTIFF of one colour; reads wait for `gate` when given.
- * @param {{ width: number, pixelSize: number, origin: number[],
- *   colour: number[], gate?: Promise<void> }} options
- */
-function fakeTiff({ width, pixelSize, origin, colour, gate }) {
-  const image = {
-    getWidth: () => width,
-    fileDirectory: { ImageLength: width },
-    getResolution: () => [pixelSize, -pixelSize, 0],
-    getOrigin: () => [...origin, 0],
-    getGeoKeys: () => ({ GTRasterTypeGeoKey: 1 }),
-    async readRasters({ window, signal }) {
-      await gate;
-      signal?.throwIfAborted();
-      const w = window[2] - window[0];
-      const h = window[3] - window[1];
-      const out = colour.map((v) => new Uint8Array(w * h).fill(v));
-      out.width = w;
-      out.height = h;
-      return out;
-    },
-  };
-  return { getImageCount: async () => 1, getImage: async () => image };
-}
-
 /**
  * A square UTM scene of `sizeM` metres centred on a point, as a STAC granule
  * (footprint from its corners) and its GeoTIFF.
  */
 function scene({ id, epsg, lon, lat, sizeM, pixelSize, colour, gate }) {
-  const utm = utmFromEpsg(epsg);
-  const [cx, cy] = lonLatToUtm(lon, lat, utm);
-  const origin = [cx - sizeM / 2, cy + sizeM / 2];
-  const ring = [
-    [0, 0],
-    [sizeM, 0],
-    [sizeM, sizeM],
-    [0, sizeM],
-    [0, 0],
-  ].map(([dx, dy]) => utmToLonLat(origin[0] + dx, origin[1] - dy, utm));
+  const { origin, ring } = utmScene({ epsg, lon, lat, sizeM });
   const url = `https://example.test/${id}/TCI.tif`;
   return {
     granule: {
       id,
       product: 'S2',
       epsg,
-      footprint: ring,
       footprints: [ring],
       assets: { visual: url },
     },
     url,
-    tiff: fakeTiff({
-      width: sizeM / pixelSize,
-      pixelSize,
-      origin,
-      colour,
-      gate,
-    }),
+    tiff: fakeTiff([
+      fakeImage({
+        height: sizeM / pixelSize,
+        width: sizeM / pixelSize,
+        resolution: [pixelSize, -pixelSize, 0],
+        origin,
+        bands: colour,
+        gate,
+      }),
+    ]),
   };
 }
 
 /**
  * `createWorker` for the COG client: a worker in this process around the
  * real handler. Messages are cloned and answered on later turns, as across
- * a thread; PNG encoding is the raw RGBA, so a test can read pixels back.
+ * a thread. Tests can supply an encoder or read the raw RGBA directly.
  */
-function inProcessWorker(scenes) {
+function inProcessWorker(
+  scenes,
+  open,
+  encodePng = async (rgba) => rgba.slice().buffer,
+) {
   const tiffs = new Map(scenes.map(({ url, tiff }) => [url, tiff]));
   return () => {
     const worker = {
@@ -95,12 +75,14 @@ function inProcessWorker(scenes) {
       terminate() {},
     };
     const handler = createCogHandler({
-      open: async (url) => {
-        const tiff = tiffs.get(url);
-        if (!tiff) throw new Error(`no ${url}`);
-        return tiff;
-      },
-      encodePng: async (rgba) => rgba.slice().buffer,
+      open:
+        open ??
+        (async (url) => {
+          const tiff = tiffs.get(url);
+          if (!tiff) throw new Error(`no ${url}`);
+          return tiff;
+        }),
+      encodePng,
       post: (message) =>
         setTimeout(() => worker.onmessage?.({ data: message }), 0),
     });
@@ -109,9 +91,12 @@ function inProcessWorker(scenes) {
 }
 
 /** The renderer on a fake globe, its COG client on an in-process worker. */
-function pipeline(scenes) {
-  const cog = createCogClient({ createWorker: inProcessWorker(scenes) });
+function pipeline(scenes, { maxTileRequests, open, encodePng } = {}) {
+  const cog = createCogClient({
+    createWorker: inProcessWorker(scenes, open, encodePng),
+  });
   const renderer = createRecentImageryRenderer({
+    maxTileRequests,
     tileTemplate: gibsTemplate,
     creditFor,
     cog,
@@ -122,16 +107,9 @@ function pipeline(scenes) {
 }
 
 /** The renderer contract's tile (`{ x, y, level }`) holding a point. */
-function tileAt(lon, lat, level) {
-  const n = 2 ** level;
-  const rad = (lat * Math.PI) / 180;
-  return {
-    x: Math.floor(((lon + 180) / 360) * n),
-    y: Math.floor(
-      ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n,
-    ),
-    level,
-  };
+function globeTile(lon, lat, level) {
+  const { x, y } = tileAt(lon, lat, level);
+  return { x, y, level };
 }
 
 /** The centre pixel of a tile answer's RGBA bytes. */
@@ -171,7 +149,7 @@ test('a Sentinel-2 tile asked for by the renderer is drawn by the worker', async
       renderer.showSlot('a', day('2026-12-01', [doha]), QATAR),
       true,
     );
-    const answer = await fetchTile(globe.layers[0], tileAt(51.5, 25.3, 14));
+    const answer = await fetchTile(globe.layers[0], globeTile(51.5, 25.3, 14));
     assert.deepEqual(centre(answer), [10, 20, 30, 255]);
   } finally {
     cog.destroy();
@@ -210,16 +188,16 @@ test('a dateline box draws zone 60 and zone 1 scenes on both sides of 180°', as
     const east = globe.layers.find((l) => l.spec.rectangle.west < 0);
     const red = [200, 0, 0, 255];
     assert.deepEqual(
-      centre(await fetchTile(west, tileAt(179.9, -17.75, 14))),
+      centre(await fetchTile(west, globeTile(179.9, -17.75, 14))),
       red,
     );
     assert.deepEqual(
-      centre(await fetchTile(east, tileAt(-179.97, -17.75, 14))),
+      centre(await fetchTile(east, globeTile(-179.97, -17.75, 14))),
       red,
       'the zone 60 scene draws east of 180°',
     );
     assert.deepEqual(
-      centre(await fetchTile(east, tileAt(-179.7, -17.75, 14))),
+      centre(await fetchTile(east, globeTile(-179.7, -17.75, 14))),
       [0, 0, 200, 255],
     );
   } finally {
@@ -227,7 +205,7 @@ test('a dateline box draws zone 60 and zone 1 scenes on both sides of 180°', as
   }
 });
 
-test("a day's tile answered after the next day is shown never reaches that day's layer", async () => {
+test("a replaced day's pending tile is cancelled and frees its slot", async () => {
   let release;
   const gate = new Promise((resolve) => (release = resolve));
   const first = scene({
@@ -249,28 +227,65 @@ test("a day's tile answered after the next day is shown never reaches that day's
     pixelSize: 50,
     colour: [100, 1, 1],
   });
-  const { renderer, globe, cog } = pipeline([first, second]);
+  const { renderer, globe, cog } = pipeline([first, second], {
+    maxTileRequests: 1,
+  });
   try {
-    const tile = tileAt(51.5, 25.3, 14);
+    const tile = globeTile(51.5, 25.3, 14);
     renderer.showSlot('a', day('2026-12-01', [first]), QATAR);
     const dayOne = globe.layers[0];
-    let dayOneAnswer = null;
-    const pending = fetchTile(dayOne, tile).then((answer) => {
-      dayOneAnswer = answer;
-      return answer;
-    });
-    await later();
+    const pending = dayOne.request(tile, (signal) =>
+      fetchTile(dayOne, tile, signal),
+    );
+    await settle();
     renderer.showSlot('a', day('2026-12-02', [second]), QATAR);
     assert.equal(dayOne.removed, true);
     const dayTwo = globe.layers[0];
     assert.notEqual(dayTwo, dayOne);
-    const dayTwoAnswer = await fetchTile(dayTwo, tile);
-    assert.equal(dayOneAnswer, null, 'day one is still being read');
-    assert.deepEqual(centre(dayTwoAnswer), [100, 1, 1, 255]);
+    assert.deepEqual(await pending, { missing: true });
+    const admitted = dayTwo.request(tile, () => fetchTile(dayTwo, tile));
+    assert.notEqual(admitted, undefined);
+    assert.deepEqual(centre(await admitted), [100, 1, 1, 255]);
     release();
-    // Day one's late answer goes to day one's own request only.
-    assert.deepEqual(centre(await pending), [1, 100, 1, 255]);
-    assert.deepEqual(centre(await fetchTile(dayTwo, tile)), [100, 1, 1, 255]);
+  } finally {
+    cog.destroy();
+  }
+});
+
+test('a byte-backed GeoTIFF is drawn through the production opener', async () => {
+  const params = {
+    id: 'strip',
+    epsg: 32639,
+    lon: 51.5,
+    lat: 25.3,
+    sizeM: 4800,
+    pixelSize: 300,
+    colour: [10, 20, 30],
+  };
+  const sample = scene(params);
+  const bytes = tiffEndingAt(65536, utmScene(params).origin);
+  const open = createCogOpener({
+    // The browser can read the 206 body even when CORS hides Content-Range.
+    fetchImpl: serveRanges({ [sample.url]: bytes }, { exposeRange: false }),
+  });
+  const { renderer, globe, cog } = pipeline([sample], { open, encodePng });
+  try {
+    renderer.showSlot('a', day('2026-12-01', [sample]), QATAR);
+    // Node has no OffscreenCanvas. Encode the worker's RGBA as a PNG and read it back.
+    const tile = globeTile(params.lon, params.lat, 12);
+    const answer = await fetchTile(globe.layers[0], tile);
+    assert.equal(answer.contentType, 'image/png');
+    const { width, height, rgba } = decodePng(answer.bytes);
+    assert.equal(width, 256);
+    assert.equal(height, 256);
+    const { west, east, north, south } = tileToBBox(tile.level, tile.x, tile.y);
+    const col = Math.floor(((params.lon - west) / (east - west)) * width);
+    const row = Math.floor(((north - params.lat) / (north - south)) * height);
+    const offset = (row * width + col) * 4;
+    assert.deepEqual([...rgba.subarray(offset, offset + 4)], [10, 20, 30, 255]);
+    const cornerX = col < width / 2 ? width - 1 : 0;
+    const cornerY = row < height / 2 ? height - 1 : 0;
+    assert.equal(rgba[(cornerY * width + cornerX) * 4 + 3], 0);
   } finally {
     cog.destroy();
   }
