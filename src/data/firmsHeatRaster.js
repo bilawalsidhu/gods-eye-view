@@ -18,9 +18,8 @@ export const HEAT_MAX_ALPHA = 0.6;
 /**
  * The FRP marker ramp as a continuous glow, from a red edge through orange
  * and gold to a pale white-hot core. The edge is a bright red, not the
- * markers' dark ember, and starts half opaque so weak regions still read over
- * forest and savanna, and never more than 60% opaque: the hottest regions used
- * to reach 92% and hid the coast under them.
+ * markers' dark ember, and is half opaque by 0.08 so weak regions still read
+ * over forest and savanna. No stop is more opaque than HEAT_MAX_ALPHA.
  */
 export const HEAT_PALETTE = Object.freeze([
   { at: 0.0, rgb: [232, 58, 30], alpha: 0 },

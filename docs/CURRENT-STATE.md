@@ -5481,10 +5481,10 @@ burn, and a cluster of detections reads brighter than one), Gaussian-blurred by 
 pixel so each fire stays a distinct spot about the size of its marker,
 normalized on a log scale against the 99.5th percentile and mapped through the
 same hues, from a bright red edge through orange and gold to a pale
-white-hot core. The edge starts half opaque, so regions far below
-the hottest ones still read over forest and savanna imagery, and no stop is more
-than 60% opaque, so coastlines and the layers under the hottest regions stay
-readable. Nothing is painted where
+white-hot core. The edge fades in and is half opaque by 8% of the scale, so
+regions far below the hottest ones still read over forest and savanna imagery,
+and no stop is more than 60% opaque, so coastlines and the layers under the
+hottest regions stay readable. Nothing is painted where
 nothing burns (`src/data/firmsHeatRaster.js`). It is one full-globe imagery
 tile on the active imagery host (`src/layers/firms/heatImagery.js`), rebuilt
 on each data refresh or filter change (the first far-band paint at once,
