@@ -645,6 +645,7 @@
     "runtime": "node",
     "exports": ["./server/providers/space"],
     "modules": [
+      "server/providers/common/compress.js",
       "server/providers/common/http.js",
       "server/providers/common/same-site.js",
       "server/providers/space.js",
@@ -655,9 +656,10 @@
       "src/i18n/marker.js",
       "src/localRequestGate.mjs",
       "src/sources/httpBody.js",
+      "src/sources/orbitalElements.js",
       "src/sources/tle.js"
     ],
-    "external": []
+    "external": ["satellite.js"]
   },
   "space-requests": {
     "exports": ["./sources/space"],
@@ -3322,6 +3324,7 @@
       "src/render/recession.js",
       "src/render/rendererOf.js",
       "src/renderPace.js",
+      "src/sources/orbitalElements.js",
       "src/sources/tle.js",
       "src/styles/styleStages.js",
       "src/time/worldClock.js",
@@ -5873,6 +5876,7 @@
       "src/sources/nominatimStatus.js",
       "src/sources/openFreeMap.js",
       "src/sources/openFreeMapOutlines.js",
+      "src/sources/orbitalElements.js",
       "src/sources/osmFeatures.js",
       "src/sources/overpassFeatures.js",
       "src/sources/overpassFeaturesRecords.js",
@@ -7139,6 +7143,7 @@
       "src/sources/nominatimStatus.js",
       "src/sources/openFreeMap.js",
       "src/sources/openFreeMapOutlines.js",
+      "src/sources/orbitalElements.js",
       "src/sources/overpassFeatures.js",
       "src/sources/overpassFeaturesRecords.js",
       "src/sources/overpassRoads.js",
@@ -8990,6 +8995,7 @@
       "src/loadingFeedback.js",
       "src/localRequestGate.mjs",
       "src/sources/gbfsStations.js",
+      "src/sources/orbitalElements.js",
       "src/sources/tle.js",
       "src/tools/area.js",
       "src/tools/catalog.js",

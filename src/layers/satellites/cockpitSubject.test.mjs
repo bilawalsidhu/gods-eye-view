@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { json2satrec } from 'satellite.js';
 import { createState } from './state.js';
 import { createControls } from './controls.js';
 import { createOrbits } from './orbits.js';
@@ -935,6 +936,40 @@ test('destroying the layer empties the result array detection last read', async 
     console.log = log;
   }
   assert.equal(list.length, 0, 'no satellite stays reachable through it');
+});
+
+test('an OMM element set still gives the Cockpit its epoch and COSPAR ID', () => {
+  // CelesTrak serves catalog numbers above 99999 only as OMM: no TLE lines.
+  const satrec = json2satrec({
+    OBJECT_NAME: 'DRAGON CRS-35',
+    OBJECT_ID: '2026-233A',
+    EPOCH: '2026-10-16T18:57:11.728512',
+    MEAN_MOTION: 15.48899044,
+    ECCENTRICITY: 0.00067481,
+    INCLINATION: 51.6326,
+    RA_OF_ASC_NODE: 58.3278,
+    ARG_OF_PERICENTER: 271.9059,
+    MEAN_ANOMALY: 88.1156,
+    EPHEMERIS_TYPE: 0,
+    CLASSIFICATION_TYPE: 'U',
+    NORAD_CAT_ID: 101031,
+    ELEMENT_SET_NO: 999,
+    REV_AT_EPOCH: 32,
+    BSTAR: 0.0001501181,
+    MEAN_MOTION_DOT: 0.00007803,
+    MEAN_MOTION_DDOT: 0,
+  });
+  const info = satelliteCockpitInfo(
+    101031,
+    { name: 'DRAGON CRS-35', group: 'stations', satrec, cosparId: '2026-233A' },
+    { latitude: 1, longitude: 2, altitude: 4e5 },
+  );
+  assert.equal(info.cosparId, '2026-233A');
+  assert.equal(info.tle.line1, null);
+  assert.equal(info.tle.line2, null);
+  assert.ok(
+    Math.abs(info.tle.epochMs - Date.parse('2026-10-16T18:57:11.728Z')) < 1000,
+  );
 });
 
 test('an entry 4 km off at one instant but drawn 12 km off is still a station companion', async (t) => {

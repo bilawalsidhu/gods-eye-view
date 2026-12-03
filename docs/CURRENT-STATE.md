@@ -1571,7 +1571,7 @@ count without an observation time, the Inspector keeps its previous dated count
 for that layer when one exists. Layers omitted from the response show no worldwide
 count. Area counts and wider catalogues
 such as satellites with Starlink are excluded.
-The age of a cached count uses the server clock. The CelesTrak TLE caches and
+The age of a cached count uses the server clock. The CelesTrak GP caches and
 the saved FIRMS count survive a restart. The other counts are in memory.
 
 ## Wikidata cities pack
@@ -5053,7 +5053,7 @@ the method, host and path guards apply as well.
 
 ## Upstream body bounds
 
-FIRMS CSV, CelesTrak TLE groups, adsb.lol military responses, TomTom flow
+FIRMS CSV, CelesTrak GP groups, adsb.lol military responses, TomTom flow
 tiles, OpenSky states/all and adsbdb lookups read their bodies through the
 shared streaming readers in `src/sources/httpBody.js`, so a declared or observed body
 over the cap is refused with `RESPONSE_TOO_LARGE` and cancelled rather than
@@ -5288,9 +5288,19 @@ apply.
 
 ## Satellite and launch provider modules
 
-`server/providers/space/` owns the CelesTrak TLE and Launch Library 2 Node
+`server/providers/space/` owns the CelesTrak GP and Launch Library 2 Node
 proxies, with their routes, six-hour/15-minute caches, disk storage, stale
 fallback, request coalescing and optional LL2 server token.
+CelesTrak groups are fetched as OMM JSON, because CelesTrak serves no catalog
+number above 99999 as TLE; objects catalogued since July 2026 would otherwise
+never load. `src/sources/orbitalElements.js` parses OMM and still accepts TLE
+text, so caches written before the switch keep serving stale fallbacks. Entries
+are keyed by catalog number and launch year through its helpers, the server
+layer count reads either format, and the proxy gzips its bodies (OMM JSON is
+about 2.3 times the size of the same TLE text). The Cockpit orbital view takes
+an element set's epoch from its SGP4 record and its COSPAR ID from OMM
+`OBJECT_ID`; its element-set disclosure shows the TLE lines, or the OMM
+elements when there are no TLE lines.
 The Node-only `gods-eye-view/server/providers/space` export supplies factories;
 `sources/space` supplies fixed upstream URL builders with no I/O or environment
 access. Callers retain validation, transport and response policy.
