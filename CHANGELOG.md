@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- An aircraft rolling along a sloping runway or taxiway rises and falls with
+  it smoothly; its model stepped by up to a metre every 50 m (samehkhamis).
 - At a past time an aircraft landing where its altitude reads low is drawn
   on the runway, not hidden under it until it reports itself on the ground,
   and its trail with it (samehkhamis).
