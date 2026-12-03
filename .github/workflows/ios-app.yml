@@ -24,7 +24,7 @@ name: iOS app
 # it will install what this job publishes.
 on:
   push:
-    branches: [android-shell, main, ios-shell]
+    branches: [android-shell, main]
     paths:
       - 'ios/**'
       - 'scripts/prepare-ios-payload.mjs'
