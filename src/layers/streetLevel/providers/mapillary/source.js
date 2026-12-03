@@ -1,3 +1,4 @@
+import { readResponseJsonCapped } from '../../../../sources/httpBody.js';
 import { msg } from '../../../../i18n/marker.js';
 import { requestWithDeadline } from '../../../../sources/requestDeadline.js';
 import { NEAREST_RADIUS_M } from '../../policy.js';
@@ -9,6 +10,11 @@ import {
   SEQUENCE_IMAGE_FIELDS,
   SEQUENCE_IMAGES_LIMIT,
 } from './policy.js';
+
+// The server answers at most 20,000 cells.
+const OVERVIEW_MAX_CELLS = 20_000;
+const OVERVIEW_ERROR_MAX_BYTES = 64 * 1024;
+const OVERVIEW_MAX_BYTES = 4 * 1024 * 1024;
 
 /** English data: Street Level's UI translates it. */
 const NO_ANSWER = msg('Mapillary did not answer in time — try again');
@@ -28,12 +34,19 @@ export class MapillarySourceError extends Error {
   }
 }
 
-async function readJsonOrThrow(response, label) {
+async function readJsonOrThrow(
+  response,
+  label,
+  { maxBytes, errorMaxBytes = maxBytes, signal } = {},
+) {
   let payload = null;
   try {
-    payload = await response.json();
-  } catch {
-    /* status is authoritative */
+    const cap = response.ok ? maxBytes : errorMaxBytes;
+    payload = cap
+      ? await readResponseJsonCapped(response, cap, signal)
+      : await response.json();
+  } catch (error) {
+    if (maxBytes && response.ok) throw error;
   }
   if (!response.ok)
     throw new MapillarySourceError(
@@ -71,6 +84,7 @@ export function createMapillarySource({
   const urls = {
     status: '/api/mapillary/status',
     tiles: '/api/mapillary/tiles',
+    overview: '/api/mapillary/overview',
     graph: MAPILLARY_GRAPH_HOST,
     ...endpoints,
   };
@@ -127,6 +141,23 @@ export function createMapillarySource({
         cache: 'no-store',
       });
       return readJsonOrThrow(response, 'Mapillary status');
+    },
+
+    /** World coverage cells `[lon, lat, count]`; `configured: false` without a server token. */
+    async getOverview({ signal } = {}) {
+      const response = await fetchImpl(urls.overview, { signal });
+      const body = await readJsonOrThrow(response, 'Mapillary overview', {
+        maxBytes: OVERVIEW_MAX_BYTES,
+        errorMaxBytes: OVERVIEW_ERROR_MAX_BYTES,
+        signal,
+      });
+      if (Array.isArray(body?.cells) && body.cells.length > OVERVIEW_MAX_CELLS)
+        return {
+          ...body,
+          cells: body.cells.slice(0, OVERVIEW_MAX_CELLS),
+          partial: true,
+        };
+      return body;
     },
 
     /** Raw protobuf bytes for one tile; an empty array means no data. */

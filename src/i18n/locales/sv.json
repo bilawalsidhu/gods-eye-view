@@ -529,6 +529,7 @@
   "Choose files": "Välj filer",
   "Choose your mode": "Välj läge",
   "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · en lokal tuner som delas av FM-radion och lagret ”Lokal ADS-B”.",
+  "Cities": "Städer",
   "City": "Stad",
   "City Overload": "Överbelastad stad",
   "City view": "Stadsvy",
@@ -2118,6 +2119,7 @@
   "ORBITAL VIEW · NADIR": "OMLOPPSVY · NADIR",
   "ORBITAL VIEW · OFF-NADIR": "OMLOPPSVY · OFF-NADIR",
   "OSM Places": "OSM-platser",
+  "OSM mapped · Public map data": "Kartlagd i OSM · Offentliga kartdata",
   "OSM routing": "OSM-ruttplanering",
   "OTHER": "ÖVRIGT",
   "OUTSIDE IMAGERY SWIPE": "UTANFÖR BILDJÄMFÖRELSEN",
@@ -4231,6 +4233,14 @@
   "{count} cameras loaded · enable CCTV to activate": {
     "one": "{count} kamera laddad · aktivera CCTV för att använda den",
     "other": "{count} kameror laddade · aktivera CCTV för att använda dem"
+  },
+  "{count} cities with mapped cameras — click one to fly in": {
+    "one": "{count} stad med kartlagda kameror – klicka för att flyga dit",
+    "other": "{count} städer med kartlagda kameror – klicka på en för att flyga dit"
+  },
+  "{count} cities with street-level imagery — click one to fly in": {
+    "one": "{count} stad med bilder i gatuplan – klicka för att flyga dit",
+    "other": "{count} städer med bilder i gatuplan – klicka på en för att flyga dit"
   },
   "{count} contacts in frame": {
     "one": "{count} kontakt i bild",

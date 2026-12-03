@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createKartaViewProvider } from './index.js';
+import { createKartaViewSource } from './source.js';
 import {
   COVERAGE_TUNING,
   COVERAGE_ZOOMS,
@@ -149,6 +150,65 @@ function setup(sourceOptions, contextOptions, { readMask } = {}) {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test('city probes respect the first refusal, including queued and cancelled probes', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const pending = [];
+  const source = createKartaViewSource({
+    fetchImpl: () => {
+      const request = Promise.withResolvers();
+      pending.push(request);
+      return request.promise;
+    },
+  });
+  const layer = createKartaViewProvider({ source }).create(
+    fakeContext().context,
+  );
+  const controller = new AbortController();
+  const probe = (lon, signal) =>
+    layer.hasImageryNear({ lat: 1, lon }, { signal });
+  const settling = Promise.allSettled([
+    probe(1),
+    probe(2),
+    probe(3),
+    probe(4, controller.signal),
+  ]);
+  await new Promise(setImmediate);
+  assert.equal(pending.length, 2);
+  controller.abort();
+  pending[0].resolve(
+    new Response(null, {
+      status: 429,
+      headers: { 'Retry-After': '90' },
+    }),
+  );
+  await new Promise(setImmediate);
+  assert.equal(
+    pending.length,
+    2,
+    'the queued probe observes the refusal at admission',
+  );
+  pending[1].resolve(
+    new Response(null, {
+      status: 503,
+      headers: { 'Retry-After': new Date(Date.now() + 120_000).toUTCString() },
+    }),
+  );
+  const results = await settling;
+  assert.equal(results[0].reason.retryAfterSec, 90);
+  assert.equal(results[1].reason.retryAfterSec, 120);
+  assert.equal(results[2].reason.status, 429);
+  assert.equal(results[3].reason.name, 'AbortError');
+  t.mock.timers.tick(100_000);
+  await assert.rejects(probe(5), { status: 503, retryAfterSec: 20 });
+  assert.equal(pending.length, 2);
+  t.mock.timers.tick(20_000);
+  const resumed = probe(5);
+  await new Promise(setImmediate);
+  assert.equal(pending.length, 3);
+  pending[2].resolve(Response.json({ result: { data: [] } }));
+  assert.equal(await resumed, false);
+});
 
 test('KartaView registers keyless, off by default, with Mapillary’s filters and its own wording', () => {
   const { definition } = setup();

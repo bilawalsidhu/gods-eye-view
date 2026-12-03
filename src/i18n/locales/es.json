@@ -532,6 +532,7 @@
   "Choose files": "Elegir archivos",
   "Choose your mode": "Elige tu modo",
   "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · un sintonizador local compartido entre FM y la capa ADS-B local.",
+  "Cities": "Ciudades",
   "City": "Ciudad",
   "City Overload": "Sobrecarga urbana",
   "City view": "Vista de ciudad",
@@ -2134,6 +2135,7 @@
   "ORBITAL VIEW · NADIR": "VISTA ORBITAL · NADIR",
   "ORBITAL VIEW · OFF-NADIR": "VISTA ORBITAL · FUERA DEL NADIR",
   "OSM Places": "Lugares OSM",
+  "OSM mapped · Public map data": "Mapeado en OSM · Datos de mapa públicos",
   "OSM routing": "Rutas de OSM",
   "OTHER": "OTRO",
   "OUTSIDE IMAGERY SWIPE": "FUERA DE LA COMPARACIÓN DE IMÁGENES",
@@ -4271,6 +4273,16 @@
     "one": "{count} cámara cargada · activa CCTV para activarla",
     "many": "{count} de cámaras cargadas · activa CCTV para activarlas",
     "other": "{count} cámaras cargadas · activa CCTV para activarlas"
+  },
+  "{count} cities with mapped cameras — click one to fly in": {
+    "one": "{count} ciudad con cámaras mapeadas: haz clic para volar allí",
+    "many": "{count} ciudades con cámaras mapeadas: haz clic en una para volar allí",
+    "other": "{count} ciudades con cámaras mapeadas: haz clic en una para volar allí"
+  },
+  "{count} cities with street-level imagery — click one to fly in": {
+    "one": "{count} ciudad con imágenes a pie de calle: haz clic para acercarte",
+    "many": "{count} ciudades con imágenes a pie de calle: haz clic en una para acercarte",
+    "other": "{count} ciudades con imágenes a pie de calle: haz clic en una para acercarte"
   },
   "{count} contacts in frame": {
     "one": "{count} contacto en el encuadre",

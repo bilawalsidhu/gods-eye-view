@@ -425,6 +425,18 @@ export function createPanoramaxProvider({
           return { configured: true };
         },
 
+        /** Whether the provider returns a picture in the search box around the point. */
+        async hasImageryNear(
+          { lat, lon },
+          { signal, radiusM = 1000, onSearchError } = {},
+        ) {
+          const items = await source.nearestItems(
+            { lat, lon, radius: radiusM, limit: 1 },
+            { signal, onSearchError },
+          );
+          return items.length > 0;
+        },
+
         init(cesiumViewer) {
           state.viewer = cesiumViewer;
           cones.ensureCollections(cesiumViewer);
@@ -536,8 +548,9 @@ export function createPanoramaxProvider({
               ? preferred
               : null;
           preferred = null;
-          const ask = (collections, radius = NEAREST_RADIUS_M) =>
-            source.nearestItems(
+          const ask = async (collections, radius = NEAREST_RADIUS_M) => {
+            let searchError;
+            const items = await source.nearestItems(
               {
                 lat,
                 lon,
@@ -547,17 +560,33 @@ export function createPanoramaxProvider({
                 pano: filter.pano,
                 sinceMs: filter.sinceMs,
               },
-              { signal },
+              { signal, onSearchError: (error) => (searchError = error) },
             );
+            const hit = nearestOf(items, point, radius);
+            if (!hit && searchError) throw searchError;
+            return hit;
+          };
+          let sequenceError = null;
           if (wanted) {
-            const hit = nearestOf(
-              await ask(wanted.sequenceId, wanted.radius),
-              point,
-              wanted.radius,
-            );
-            if (hit) return hit.id;
+            try {
+              const hit = await ask(wanted.sequenceId, wanted.radius);
+              if (hit) return hit.id;
+            } catch (error) {
+              // Only an HTTP failure leaves the ordinary nearby search worth trying.
+              if (
+                signal?.aborted ||
+                !(Number(error?.status) >= 400) ||
+                error?.status === 429 ||
+                Number(error?.retryAfterSec) > 0
+              )
+                throw error;
+              sequenceError = error;
+            }
           }
-          return nearestOf(await ask(null), point)?.id ?? null;
+          const found = (await ask(null))?.id ?? null;
+          // An empty, narrower search cannot rule out imagery on the clicked sequence.
+          if (found === null && sequenceError) throw sequenceError;
+          return found;
         },
 
         viewer,

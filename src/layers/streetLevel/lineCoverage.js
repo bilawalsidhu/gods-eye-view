@@ -63,6 +63,7 @@ export function sequenceIdFromPick(pickId, prefix) {
 export function freshCoverage({ keyless = false } = {}) {
   return {
     zoom: null,
+    tooHigh: false,
     /** Current zoom's tiles by `z/x/y` key. */
     tiles: new Map(),
     /**
@@ -591,7 +592,8 @@ export function createLineCoverage({
       ? cameraHeight - (ground ?? 0)
       : null;
     const zoom = coverageZoom(zoomFor(height));
-    if (zoom == null) return { hint: messages.tooHigh || ZOOM_IN_HINT };
+    if (zoom == null)
+      return { hint: messages.tooHigh || ZOOM_IN_HINT, tooHigh: true };
     // Rays meet the ground where it really is (1,600 m up in Denver) and stop
     // short of the horizon, which would stretch the box to the world.
     const ranged = {
@@ -616,7 +618,8 @@ export function createLineCoverage({
   function refresh() {
     const viewer = state.viewer;
     if (!viewer || !state.context.isActive() || state.coverage.blocked) return;
-    const { zoom, tiles, hint } = wantedTiles(viewer);
+    const { zoom, tiles, hint, tooHigh } = wantedTiles(viewer);
+    state.coverage.tooHigh = tooHigh === true;
     if (hint) {
       state.coverage.hint = hint;
       clear();
@@ -811,6 +814,7 @@ export function createLineCoverage({
   function stats() {
     const { blocked } = state.coverage;
     return {
+      tooHigh: state.coverage.tooHigh === true,
       count: sequenceCount(),
       drawnVersion,
       // Waiting for the key status is loading too, not an empty view.

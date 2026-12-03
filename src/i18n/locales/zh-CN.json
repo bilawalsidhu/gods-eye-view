@@ -526,6 +526,7 @@
   "Choose files": "选择文件",
   "Choose your mode": "选择模式",
   "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · 一个本地调谐器由 FM 与本地 ADS-B 图层共享。",
+  "Cities": "城市",
   "City": "城市",
   "City Overload": "城市过载",
   "City view": "城市视图",
@@ -2102,6 +2103,7 @@
   "ORBITAL VIEW · NADIR": "轨道视图 · 天底",
   "ORBITAL VIEW · OFF-NADIR": "轨道视图 · 偏离天底",
   "OSM Places": "OSM 地点",
+  "OSM mapped · Public map data": "OSM 已标注 · 公开地图数据",
   "OSM routing": "OSM 路线规划",
   "OTHER": "其他",
   "OUTSIDE IMAGERY SWIPE": "不在影像对比范围内",
@@ -4191,6 +4193,12 @@
   },
   "{count} cameras loaded · enable CCTV to activate": {
     "other": "已加载 {count} 个摄像头 · 启用 CCTV 以激活"
+  },
+  "{count} cities with mapped cameras — click one to fly in": {
+    "other": "{count} 个有已标注摄像头的城市 — 点击其中一个飞往该处"
+  },
+  "{count} cities with street-level imagery — click one to fly in": {
+    "other": "{count} 个城市有街景影像 — 点击即可飞入"
   },
   "{count} contacts in frame": {
     "other": "画面中 {count} 个目标"

@@ -529,6 +529,7 @@
   "Choose files": "Dateien wählen",
   "Choose your mode": "Modus wählen",
   "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · ein lokaler Tuner, den UKW und die Ebene „Lokales ADS-B“ gemeinsam nutzen.",
+  "Cities": "Städte",
   "City": "Stadt",
   "City Overload": "Stadt-Überlast",
   "City view": "Stadtansicht",
@@ -2118,6 +2119,7 @@
   "ORBITAL VIEW · NADIR": "ORBITALANSICHT · NADIR",
   "ORBITAL VIEW · OFF-NADIR": "ORBITALANSICHT · NADIRABWEICHUNG",
   "OSM Places": "OSM-Orte",
+  "OSM mapped · Public map data": "OSM-kartiert · Öffentliche Kartendaten",
   "OSM routing": "OSM-Routing",
   "OTHER": "SONSTIGE",
   "OUTSIDE IMAGERY SWIPE": "NICHT IM BILDVERGLEICH",
@@ -4231,6 +4233,14 @@
   "{count} cameras loaded · enable CCTV to activate": {
     "one": "{count} Kamera geladen · CCTV aktivieren",
     "other": "{count} Kameras geladen · CCTV aktivieren"
+  },
+  "{count} cities with mapped cameras — click one to fly in": {
+    "one": "{count} Stadt mit kartierten Kameras – zum Hineinfliegen anklicken",
+    "other": "{count} Städte mit kartierten Kameras – eine anklicken, um hineinzufliegen"
+  },
+  "{count} cities with street-level imagery — click one to fly in": {
+    "one": "{count} Stadt mit Bildern auf Straßenebene – zum Hineinfliegen anklicken",
+    "other": "{count} Städte mit Bildern auf Straßenebene – eine anklicken, um hineinzufliegen"
   },
   "{count} contacts in frame": {
     "one": "{count} Kontakt im Bild",

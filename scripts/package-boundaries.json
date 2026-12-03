@@ -199,6 +199,7 @@
       "src/sources/proxyRows.js",
       "src/sources/requestDeadline.js",
       "src/sources/sourceSlot.js",
+      "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js",
       "src/splitFlap.js",
       "src/stories/format.js",
@@ -3577,6 +3578,7 @@
       "src/sources/openFreeMap.js",
       "src/sources/phaseTiming.js",
       "src/sources/requestDeadline.js",
+      "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js",
       "src/styles/styleStages.js"
     ],
@@ -3796,6 +3798,7 @@
       "src/sources/overpassRoads.js",
       "src/sources/phaseTiming.js",
       "src/sources/requestDeadline.js",
+      "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js"
     ],
     "external": ["cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
@@ -4069,6 +4072,7 @@
       "src/input/dispatcher.js",
       "src/input/sensorPick.js",
       "src/layers/streetLevel/cameraFraming.js",
+      "src/layers/streetLevel/cityMarkers.js",
       "src/layers/streetLevel/credits.js",
       "src/layers/streetLevel/filter.js",
       "src/layers/streetLevel/glyphs.js",
@@ -4225,6 +4229,7 @@
       "src/layers/alpr/tileRecords.js",
       "src/layers/alpr/visuals.js",
       "src/layers/cctv/modelSpecs.js",
+      "src/layers/streetLevel/cityMarkers.js",
       "src/layers/streetLevel/policy.js",
       "src/layers/streetLevel/tileMath.js",
       "src/queries/heights.js",
@@ -4259,6 +4264,7 @@
       "src/sources/httpBody.js",
       "src/sources/phaseTiming.js",
       "src/sources/requestDeadline.js",
+      "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js",
       "src/styles/styleStages.js"
     ],
@@ -4741,6 +4747,7 @@
       "./voice/actions"
     ],
     "modules": [
+      "src/layers/streetLevel/cityMarkers.js",
       "scripts/qa-street-level.mjs",
       "src/agent/worldPacket.js",
       "src/annotations/annotationEngine.js",
@@ -6313,6 +6320,7 @@
   "application-layer-construction": {
     "exports": ["./application/layers"],
     "modules": [
+      "src/layers/streetLevel/cityMarkers.js",
       "src/data/wikidataCities.js",
       "src/data/local_data/wikidata_places/files.js",
       "scripts/qa-street-level.mjs",
@@ -7383,6 +7391,7 @@
       "src/sources/phaseTiming.js",
       "src/sources/requestDeadline.js",
       "src/sources/sourceSlot.js",
+      "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js"
     ],
     "external": [
@@ -7911,6 +7920,7 @@
       "src/layers/streetLevel/tileMath.js",
       "src/sources/httpBody.js",
       "src/sources/phaseTiming.js",
+      "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf"]
@@ -7957,6 +7967,7 @@
       "src/sources/openFreeMap.js",
       "src/sources/phaseTiming.js",
       "src/sources/requestDeadline.js",
+      "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf"]
@@ -8002,6 +8013,7 @@
       "src/sources/openFreeMap.js",
       "src/sources/overpassRoads.js",
       "src/sources/phaseTiming.js",
+      "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf"]
@@ -9173,6 +9185,7 @@
       "src/sources/requestDeadline.js",
       "src/sources/sourceSlot.js",
       "src/sources/transitHistory.js",
+      "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js",
       "src/sources/windBody.js",
       "src/tools/catalog.js",

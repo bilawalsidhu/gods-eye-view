@@ -133,11 +133,21 @@ function countryNames(rows) {
 }
 
 let loading = null;
+// A stalled pack request is abandoned so the next call can retry.
+const CITY_PACK_TIMEOUT_MS = 90_000;
+
 /** The indexed pack; a failed load is retried on the next call. */
 export function loadCities(fetchImpl = (...args) => globalThis.fetch(...args)) {
-  loading ??= fetchImpl(
-    new URL('./local_data/wikidata_cities/cities.json', import.meta.url),
-  )
+  if (loading) return loading;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), CITY_PACK_TIMEOUT_MS);
+  loading = Promise.resolve()
+    .then(() =>
+      fetchImpl(
+        new URL('./local_data/wikidata_cities/cities.json', import.meta.url),
+        { signal: controller.signal },
+      ),
+    )
     .then((response) => {
       if (!response.ok) throw new Error(`cities pack: HTTP ${response.status}`);
       return response.json();
@@ -152,7 +162,8 @@ export function loadCities(fetchImpl = (...args) => globalThis.fetch(...args)) {
     .catch((error) => {
       loading = null;
       throw error;
-    });
+    })
+    .finally(() => clearTimeout(timeout));
   return loading;
 }
 

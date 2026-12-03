@@ -736,9 +736,8 @@ async function main() {
           );
           assert.ok(target, 'the photo has an adjacent fixture image');
           await page.click('#sl-viewer-expand');
-          await page.waitForFunction(
-            () => document.fullscreenElement?.id === 'sl-viewer-wrap',
-          );
+          const expanded = '#sl-viewer-wrap:popover-open';
+          await page.waitForSelector(expanded, { visible: true });
           await page.click(
             delta === 1 ? '.sl-photo-step-next' : '.sl-photo-step-prev',
           );
@@ -747,12 +746,9 @@ async function main() {
             (u, wanted) => u.street.imageId === wanted && !u.street.loading,
             target.id,
           );
-          assert.equal(
-            await page.evaluate(() => document.fullscreenElement?.id),
-            'sl-viewer-wrap',
-            'stepping keeps the same viewer in native fullscreen',
-          );
-          await page.evaluate(() => document.exitFullscreen());
+          assert.ok(await page.$(expanded), 'stepping keeps the popover open');
+          await page.keyboard.press('Escape');
+          await page.waitForSelector(expanded, { hidden: true });
           await page.waitForSelector(PHOTO_VIEW, { visible: true });
         }
         await press(page, PHOTO_CLOSE);

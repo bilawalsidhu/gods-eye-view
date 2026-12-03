@@ -468,6 +468,18 @@ export function createKartaViewProvider({
           return { configured: true };
         },
 
+        /** Whether any photo lies within `radiusM` of a point. */
+        async hasImageryNear({ lat, lon }, { signal, radiusM = 2000 } = {}) {
+          const records = await source.nearestPhotos(
+            { lat, lon },
+            { signal, cityProbe: true },
+          );
+          return records.some((record) => {
+            const photo = normalizePhoto(record);
+            return photo && approxDistanceM({ lat, lon }, photo) <= radiusM;
+          });
+        },
+
         init(cesiumViewer) {
           state.viewer = cesiumViewer;
           cones.ensureCollections(cesiumViewer);

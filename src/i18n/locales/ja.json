@@ -526,6 +526,7 @@
   "Choose files": "ファイルを選択",
   "Choose your mode": "モードを選択",
   "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": "Chrome/Edge · WebUSB · FMとローカルADS-Bレイヤーで1台のローカルチューナーを共有します。",
+  "Cities": "都市",
   "City": "市区町村",
   "City Overload": "シティオーバーロード",
   "City view": "市街ビュー",
@@ -2102,6 +2103,7 @@
   "ORBITAL VIEW · NADIR": "軌道ビュー · 直下",
   "ORBITAL VIEW · OFF-NADIR": "軌道ビュー · オフナディア",
   "OSM Places": "OSMの場所",
+  "OSM mapped · Public map data": "OSM でマッピング済み · 公開地図データ",
   "OSM routing": "OSMルート検索",
   "OTHER": "その他",
   "OUTSIDE IMAGERY SWIPE": "画像比較の範囲外",
@@ -4191,6 +4193,12 @@
   },
   "{count} cameras loaded · enable CCTV to activate": {
     "other": "カメラ {count}台を読込済み · CCTVを有効にして使用"
+  },
+  "{count} cities with mapped cameras — click one to fly in": {
+    "other": "マッピング済みカメラのある都市 {count} 件 — クリックして移動"
+  },
+  "{count} cities with street-level imagery — click one to fly in": {
+    "other": "ストリートレベル画像のある都市 {count}件 — クリックして移動"
   },
   "{count} contacts in frame": {
     "other": "視野内のコンタクト {count}件"

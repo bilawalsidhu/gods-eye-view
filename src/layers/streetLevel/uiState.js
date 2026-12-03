@@ -10,6 +10,7 @@ import { msg, t } from '../../i18n/index.js';
  * @property {boolean} keyRequired   no usable key: missing or rejected
  * @property {boolean} [keyRejected] the provider refused the configured key
  * @property {string|null} requiresKeyId
+ * @property {boolean} [tooHigh] Above the line source’s zoom ceiling.
  * @property {boolean} loading
  * @property {number} count
  * @property {string} hint
@@ -20,6 +21,19 @@ import { msg, t } from '../../i18n/index.js';
  * @property {{noun: string, action: string}|null} [coverageLabel]
  * @property {'capture'|'upload'} [sinceBasis]   What its SINCE compares.
  */
+
+/** Whether every active line source is above its own zoom ceiling. */
+export function coverageTooHigh(providers) {
+  const lines = providers.filter(
+    (provider) => provider.on && !provider.groundClick,
+  );
+  return (
+    lines.length > 0 &&
+    lines.every(
+      (provider) => provider.tooHigh && !provider.count && !provider.loading,
+    )
+  );
+}
 
 /**
  * Totals over switched-on providers. Key-gated only when every one lacks its
