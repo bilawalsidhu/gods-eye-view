@@ -1098,8 +1098,12 @@ try {
     const entered = await enterCockpit();
     await settle();
     const insideCockpit = mode();
-    cockpit.cycleVisionMode(1);
+    // A look picked from the Cockpit's Visual tiles, as a person picks it.
+    document
+      .querySelector('#cockpit-display-panel .visual-presets__style[data-style="retro"]')
+      .click();
     await settle();
+    const pickedLook = cockpit.visionMode;
     const afterVisionCycle = mode();
     cockpit.setVisionMode('optical');
     await settle();
@@ -1147,6 +1151,7 @@ try {
       entered,
       insideCockpit,
       afterVisionCycle,
+      pickedLook,
       exited,
       afterCockpitExit,
       afterCockpitExitDensity,
@@ -1183,9 +1188,10 @@ try {
       // operator was sitting at, and regardless of the override flag.
       && contactsDetection.afterContactsOn === 'DENSE'
       && contactsDetection.afterContactsOnDensity === 75
-      // Cockpit is a move WITHIN Contacts: enter, vision cycle and — the actual
+      // Cockpit is a move WITHIN Contacts: enter, a picked look and — the actual
       // bug — EXIT must all leave detection exactly where it was.
       && contactsDetection.insideCockpit === 'DENSE'
+      && contactsDetection.pickedLook === 'crt'
       && contactsDetection.afterVisionCycle === 'DENSE'
       && contactsDetection.afterCockpitExit === 'DENSE'
       && contactsDetection.afterCockpitExitDensity === 75
@@ -1421,28 +1427,35 @@ try {
     manager._setCockpitDisclosure('radio', false);
   });
 
+  // The Cockpit's look is picked in its Visual popover, with the look tiles
+  // the main page's Visual panel shows (VisualLooks): six tiles, keys 1 to 6.
   const visionCycle = await page.evaluate(async () => {
     const manager = window.__godsEyeView.styleManager;
     const cockpit = manager.cockpitView;
-    const current = document.getElementById('cockpit-vision-current');
-    const label = document.getElementById('cockpit-vision-current-label');
+    const tiles = () => [...document.querySelectorAll(
+      '#cockpit-display-panel [data-cockpit-display-slot="look"] .visual-presets__style',
+    )];
     const settle = (ms = 900) => new Promise((resolve) => setTimeout(resolve, ms));
+    const rendered = () => new Promise((resolve) => setTimeout(resolve, 0));
     const intensities = () => Object.fromEntries(
       Object.entries(manager.stages || {}).map(([name, stage]) => [name, stage.uniforms?.intensity]),
     );
-    const read = () => ({
-      mode: current?.dataset.cockpitVision,
-      label: label?.textContent?.trim(),
-      aria: current?.getAttribute('aria-label'),
-      displayOpen: document.getElementById('cockpit-display-toggle-btn')?.getAttribute('aria-expanded'),
-      radioOpen: document.getElementById('cockpit-radio-toggle-btn')?.getAttribute('aria-expanded'),
-      parametersActive: document.getElementById('param-slider-panel')?.classList.contains('active'),
-      parametersCollapsed: document.getElementById('param-slider-panel')?.classList.contains('collapsed'),
-      signalCollapsed: cockpit.signalCollapsed,
-      focusRetained: document.activeElement === current,
-      activeStyle: manager.activeStyle,
-      intensities: intensities(),
-    });
+    const read = (picked = null) => {
+      const pressed = tiles().filter((tile) => tile.getAttribute('aria-pressed') === 'true');
+      return {
+        mode: cockpit.visionMode,
+        pressed: pressed.map((tile) => tile.dataset.style),
+        label: pressed[0]?.querySelector('.visual-presets__label')?.textContent?.trim(),
+        displayOpen: document.getElementById('cockpit-display-toggle-btn')?.getAttribute('aria-expanded'),
+        radioOpen: document.getElementById('cockpit-radio-toggle-btn')?.getAttribute('aria-expanded'),
+        parametersActive: document.getElementById('param-slider-panel')?.classList.contains('active'),
+        parametersCollapsed: document.getElementById('param-slider-panel')?.classList.contains('collapsed'),
+        signalCollapsed: cockpit.signalCollapsed,
+        focusRetained: !picked || document.activeElement === picked,
+        activeStyle: manager.activeStyle,
+        intensities: intensities(),
+      };
+    };
     const reenter = async () => {
       cockpit.exit({ restoreTracking: true });
       await settle();
@@ -1452,16 +1465,22 @@ try {
       }
       return false;
     };
-    manager._setCockpitDisclosure('display', false);
     manager._setCockpitDisclosure('radio', false);
     cockpit.setVisionMode('optical');
-    await Promise.resolve();
-    current.focus({ preventScroll: true });
+    // The tiles are in the Visual popover, which its launcher opens.
+    const launcher = document.getElementById('cockpit-display-toggle-btn');
+    if (launcher.getAttribute('aria-expanded') !== 'true') launcher.click();
+    await rendered();
+    const order = tiles().map((tile) => tile.dataset.style);
+    const keys = tiles().map((tile) => tile.getAttribute('aria-keyshortcuts'));
+    const shown = tiles().every((tile) => tile.getBoundingClientRect().width > 0);
     const states = [read()];
-    for (let index = 0; index < 6; index += 1) {
-      current.click();
-      await Promise.resolve();
-      states.push(read());
+    for (const style of ['retro', 'surveillance', 'thermal', 'anime', 'noir', 'normal']) {
+      const picked = tiles().find((tile) => tile.dataset.style === style);
+      picked.focus({ preventScroll: true });
+      picked.click();
+      await rendered();
+      states.push(read(picked));
     }
     const originalStyle = manager.activeStyle;
     // A Noir map preset: Cockpit enters on Noir, Normal clears every shader
@@ -1470,12 +1489,13 @@ try {
     manager.setStyle('noir');
     await settle();
     const enteredOnNoir = await reenter();
+    await rendered();
     const entryNoir = read();
     cockpit.setVisionMode('optical');
-    await Promise.resolve();
+    await rendered();
     const normalInsideNoir = read();
     cockpit.setVisionMode('crt');
-    await Promise.resolve();
+    await rendered();
     const cockpitOnlyCrt = read();
     const exitedNoir = cockpit.exit({ restoreTracking: true }) === true;
     await settle();
@@ -1484,8 +1504,12 @@ try {
     await settle();
     const reentered = await reenter();
     cockpit.setVisionMode('optical');
-    await Promise.resolve();
+    await rendered();
+    document.activeElement?.blur?.();
     return {
+      order,
+      keys,
+      shown,
       states,
       enteredOnNoir,
       entryNoir,
@@ -1497,17 +1521,27 @@ try {
     };
   });
   const cycleModes = ['optical', 'crt', 'nvg', 'thermal', 'anime', 'noir', 'optical'];
-  const cycleLabels = ['NORMAL', 'CRT', 'NVG', 'FLIR', 'ANIME', 'NOIR', 'NORMAL'];
+  const cycleLooks = ['normal', 'retro', 'surveillance', 'thermal', 'anime', 'noir', 'normal'];
+  const cycleLabels = ['Normal', 'CRT', 'NVG', 'FLIR', 'Anime', 'Noir', 'Normal'];
   check(
-    'Cockpit vision control exposes Normal, CRT, NVG, FLIR, Anime and Noir before wrapping',
-    JSON.stringify(visionCycle.states.map((state) => state.mode)) === JSON.stringify(cycleModes)
-      && JSON.stringify(visionCycle.states.map((state) => state.label)) === JSON.stringify(cycleLabels)
-      && visionCycle.states[5]?.aria === 'Current cockpit vision style: Noir. Activate for next style.'
-      && visionCycle.states[6]?.aria === 'Current cockpit vision style: Normal. Activate for next style.',
-    JSON.stringify(visionCycle.states.map(({ mode, label, aria }) => ({ mode, label, aria }))),
+    'the Cockpit look picker shows Normal, CRT, NVG, FLIR, Anime and Noir with keys 1 to 6, and presses the one picked',
+    visionCycle.shown
+      && JSON.stringify(visionCycle.order) === JSON.stringify(cycleLooks.slice(0, 6))
+      && JSON.stringify(visionCycle.keys) === JSON.stringify(['1', '2', '3', '4', '5', '6'])
+      && JSON.stringify(visionCycle.states.map((state) => state.mode)) === JSON.stringify(cycleModes)
+      && visionCycle.states.every((state, index) => (
+        JSON.stringify(state.pressed) === JSON.stringify([cycleLooks[index]])
+      ))
+      && JSON.stringify(visionCycle.states.map((state) => state.label)) === JSON.stringify(cycleLabels),
+    JSON.stringify({
+      order: visionCycle.order,
+      keys: visionCycle.keys,
+      shown: visionCycle.shown,
+      states: visionCycle.states.map(({ mode, pressed, label }) => ({ mode, pressed, label })),
+    }),
   );
   check(
-    'user vision changes open Display for every temporary treatment and retain selector focus',
+    'a picked look keeps Visual open with its parameters for every temporary treatment, and focus on its tile',
     visionCycle.states.slice(1, 6).every((state) => state.displayOpen === 'true')
       && visionCycle.states.slice(1, 6).every((state) => state.radioOpen === 'false')
       && visionCycle.states.slice(1, 6).every((state) => state.parametersActive)
@@ -1532,9 +1566,9 @@ try {
     'Cockpit enters on the Noir map preset, Normal clears it, and Exit Cockpit restores it',
     visionCycle.enteredOnNoir
       && visionCycle.entryNoir?.mode === 'noir'
-      && visionCycle.entryNoir?.label === 'NOIR'
+      && visionCycle.entryNoir?.label === 'Noir'
       && visionCycle.normalInsideNoir?.mode === 'optical'
-      && visionCycle.normalInsideNoir?.label === 'NORMAL'
+      && visionCycle.normalInsideNoir?.label === 'Normal'
       && visionCycle.normalInsideNoir?.activeStyle === 'noir'
       && Object.values(visionCycle.normalInsideNoir?.intensities || {}).every((value) => value === 0)
       && visionCycle.cockpitOnlyCrt?.mode === 'crt'
@@ -1547,6 +1581,16 @@ try {
       && visionCycle.reentered,
     JSON.stringify(visionCycle),
   );
+  // The look keys work in Cockpit as they do on the main page.
+  await page.keyboard.press('2');
+  const keyedLook = await page.evaluate(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const cockpit = window.__godsEyeView.styleManager.cockpitView;
+    const mode = cockpit.visionMode;
+    cockpit.setVisionMode('optical');
+    return mode;
+  });
+  check('key 2 picks CRT in Cockpit', keyedLook === 'crt', keyedLook);
   await page.evaluate(() => window.__godsEyeView.styleManager.cockpitView.setVisionMode('noir'));
   await page.screenshot({ path: path.join(shotsDir, 'vision-noir.png') });
   await page.evaluate(() => window.__godsEyeView.styleManager.cockpitView.setVisionMode('optical'));
@@ -2233,7 +2277,6 @@ try {
           chevron: rect(route.querySelector('.cockpit-route-chevron')),
           reticle: rect(hud('.cockpit-reticle')),
           rollArc: rect(hud('.cockpit-roll-arc')),
-          vision: rect(hud('.cockpit-vision-controls')),
           switcher: rect(document.getElementById('view-switcher')),
           viewport: { width: innerWidth, height: innerHeight },
         };
@@ -2242,11 +2285,11 @@ try {
       }
     });
     const obstacles = {
-      portrait: ['speed', 'altitude', 'route', 'chevron', 'reticle', 'rollArc', 'vision'],
+      portrait: ['speed', 'altitude', 'route', 'chevron', 'reticle', 'rollArc'],
       // The row covers the roll arc's lower tick ends; ticks and labels stay readable.
-      landscape: ['speed', 'altitude', 'route', 'chevron', 'reticle', 'vision'],
-      // No free band between the instruments: only the vision controls.
-      short: ['vision'],
+      landscape: ['speed', 'altitude', 'route', 'chevron', 'reticle'],
+      // No free band between the instruments: the row shares theirs.
+      short: [],
     }[room];
     const overlaps = (a, b) => Boolean(a && b)
       && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
@@ -2254,7 +2297,7 @@ try {
     const switcherCentre = (phoneRow.switcher?.left + phoneRow.switcher?.right) / 2;
     const [first, second] = phoneRow.launchers;
     check(
-      `${width}×${height} Cockpit Display/Radio row is centred in one line, on screen, tappable and clear of ${obstacles.join(', ')}`,
+      `${width}×${height} Cockpit Visual/Radio row is centred in one line, on screen and tappable${obstacles.length ? `, and clear of ${obstacles.join(', ')}` : ''}`,
       phoneRow.launchers.length === 2
         && phoneRow.launchers.every((launcher) => launcher.width > 0)
         && phoneRow.speed?.width > 0

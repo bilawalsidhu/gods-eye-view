@@ -127,6 +127,7 @@ const resetLabel = computed(() =>
             :label="t('Search')"
             autocomplete="off"
             :placeholder="t('Name, provider or country')"
+            :clear-label="t('Clear search')"
             :model-value="view.filter.query"
             @update:model-value="controls?.setQuery($event)"
           />

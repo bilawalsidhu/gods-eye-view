@@ -16,8 +16,9 @@ import UiButton from './UiButton.vue';
 // `disabled` is the native attribute. A toggle that must keep keyboard focus
 // while it cannot be pressed (a layer that is starting, a source that is
 // unavailable) passes `aria-disabled="true"`, and `aria-busy="true"` while it
-// works; both dim it as `disabled` does. Health and progress (STALE,
-// UNAVAILABLE, ENABLING) are never the toggle's text: they go beside it.
+// works; both dim it as `disabled` does, and an `aria-disabled` toggle emits
+// nothing when it is clicked. Health and progress (STALE, UNAVAILABLE,
+// ENABLING) are never the toggle's text: they go beside it.
 defineOptions({ inheritAttrs: false });
 
 const props = defineProps({
@@ -31,6 +32,7 @@ const props = defineProps({
 const emit = defineEmits(['click', 'change']);
 
 function press(event) {
+  if (event.currentTarget?.getAttribute('aria-disabled') === 'true') return;
   emit('click', event);
   emit('change', !props.pressed);
 }

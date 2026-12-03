@@ -243,6 +243,19 @@ body.mobile-shell:is([data-mobile-sheet], .mobile-keyboard-open)
   .gs-pop {
   display: none;
 }
+/* A short screen (a phone on its side) has no room for the strip under the
+   corner column: Power Up, the language and, below them, the Stories button.
+   There the strip stops short of the column (its 12px inset, a 36px button
+   and an 8px gap) and never lies over those buttons. */
+@media (max-height: 460px) {
+  body.mobile-shell #gev-stories .gs-pop {
+    right: 56px !important;
+  }
+  :root[dir='rtl'] body.mobile-shell #gev-stories .gs-pop {
+    right: 12px !important;
+    left: 56px;
+  }
+}
 /* A dialog fills a phone's screen: the Stories button, which floats above
    the page, gives way to it too. `.dialog-open` is a page-root class
    (src/ui/openDialogs.js). */

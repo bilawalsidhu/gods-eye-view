@@ -252,7 +252,7 @@ test('the page keeps its waiting text hidden until then, logo and title shown', 
     new URL('../ui/styles/controls.css', import.meta.url),
     'utf8',
   );
-  assert.match(html, /<html lang="en" data-locale-pending>/);
+  assert.match(html, /<html lang="en" data-locale-pending[\s>]/);
   assert.match(
     css,
     /html\[data-locale-pending\] \[data-i18n\] \{\s*visibility: hidden;/,
