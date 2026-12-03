@@ -2,6 +2,7 @@ import test from 'node:test';
 import * as Cesium from 'cesium';
 import assert from 'node:assert/strict';
 import { until } from '../../testSupport/kartaViewFakes.mjs';
+import { searchHls } from './catalog.js';
 import { createRecentImagerySource } from './source.js';
 import { createThumbnailLoader } from './thumbnails.js';
 import { boxKey, gibsTemplate, nonCrossingBoxes } from './model.js';
@@ -2191,25 +2192,45 @@ test('Escape ends a deferred hand-over, and a followed pick keeps Esri through i
   assert.deepEqual(controller.calls.slice(before), [], 'no stack switches');
 });
 
-test('clearDayFor reads the newest clear day for a box with the layer off and changes nothing it shows', async () => {
+test("clearDayWindow is the window's last day, null while the HLS source is off", () => {
+  const { layer } = fixture();
+  assert.equal(layer.clearDayWindow(), '2026-09-21');
+  layer.setSources({ hls: false, viirs: true });
+  assert.equal(layer.clearDayWindow(), null);
+  layer.setSources({ hls: true });
+  assert.equal(layer.clearDayWindow(), '2026-09-21');
+});
+
+function sliver(product, day, cloud) {
+  const c = candidate(product, day, cloud);
+  const footprint = [
+    [-97.9, 30.1],
+    [-97.76, 30.1],
+    [-97.76, 30.4],
+    [-97.9, 30.4],
+  ];
+  return { ...c, granules: c.granules.map((g) => ({ ...g, footprint })) };
+}
+
+test('readClearDays and clearDayIn find the newest clear day for a box without changing what the layer shows', async () => {
   const f = fixture();
   const before = f.snap();
-  const reading = f.layer.clearDayFor(BOX);
+  const reading = f.layer.readClearDays(BOX);
   assert.equal(f.catalog.searches.length, 1);
   const { request } = f.catalog.searches[0];
   assert.deepEqual(request.box, BOX);
   assert.equal(request.days, 30, "the layer's own window");
   assert.equal(request.now, NOW, "the layer's own clock");
+  assert.equal(request.maxRecords, 200);
   // A newer partial and a newer cloudy day lose to the clear one.
   f.catalog.resolveLast([
     candidate('VIIRS', '2026-09-21'),
-    { ...candidate('S30', '2026-09-20', 2), coverage: 'partial' },
+    sliver('S30', '2026-09-20', 2),
     candidate('L30', '2026-09-19', 60),
     candidate('S30', '2026-09-18', 12),
   ]);
-  assert.deepEqual(await reading, {
+  assert.deepEqual(f.layer.clearDayIn(await reading, BOX), {
     day: '2026-09-18',
-    product: 'S30',
     resolutionM: 30,
   });
   assert.equal(f.snap().box, null, 'no box is chosen');
@@ -2218,38 +2239,112 @@ test('clearDayFor reads the newest clear day for a box with the layer off and ch
   assert.deepEqual(f.dataManager.adopted, [], 'nothing is published');
 });
 
-test('clearDayFor answers null for no clear day or a refused box, and rejects when a catalog failed', async () => {
+test('clearDayIn answers null for no clear day or a refused box, and throws when a catalog failed', async () => {
   const f = fixture();
-  const cloudy = f.layer.clearDayFor(BOX);
+  const cloudy = f.layer.readClearDays(BOX);
   f.catalog.resolveLast([
     candidate('VIIRS', '2026-09-21'),
     candidate('L30', '2026-09-19', 60),
-    { ...candidate('S30', '2026-09-18', 3), coverage: 'partial' },
+    sliver('S30', '2026-09-18', 3),
   ]);
-  assert.equal(await cloudy, null);
+  assert.equal(f.layer.clearDayIn(await cloudy, BOX), null);
+  assert.equal(f.layer.clearDayIn(null, BOX), null);
   assert.equal(
-    await f.layer.clearDayFor({ west: 0, south: 0, east: 20, north: 20 }),
+    await f.layer.readClearDays({ west: 0, south: 0, east: 20, north: 20 }),
     null,
   );
   assert.equal(f.catalog.searches.length, 1, 'a refused box is not searched');
-  const failed = f.layer.clearDayFor(BOX);
+  const failed = f.layer.readClearDays(BOX);
   f.catalog.searches.at(-1).resolve({
     candidates: [candidate('VIIRS', '2026-09-21')],
     truncated: false,
     errors: [{ product: 'S30', message: 'HTTP 503 from CMR' }],
   });
-  await assert.rejects(failed);
+  const answer = await failed;
+  assert.throws(
+    () => f.layer.clearDayIn(answer, BOX),
+    /Imagery catalog unavailable/,
+  );
   // One collection failing still answers with the other's clear day.
-  const partly = f.layer.clearDayFor(BOX);
+  const partly = f.layer.readClearDays(BOX);
   f.catalog.searches.at(-1).resolve({
     candidates: [candidate('L30', '2026-09-17', 4)],
     truncated: false,
     errors: [{ product: 'S30', message: 'HTTP 503 from CMR' }],
   });
-  assert.equal((await partly)?.day, '2026-09-17');
+  assert.equal(f.layer.clearDayIn(await partly, BOX)?.day, '2026-09-17');
   const controller = new AbortController();
-  const aborted = f.layer.clearDayFor(BOX, { signal: controller.signal });
+  const aborted = f.layer.readClearDays(BOX, { signal: controller.signal });
   assert.equal(f.catalog.searches.at(-1).request.signal, controller.signal);
   controller.abort();
   await assert.rejects(aborted);
+});
+
+test('the clear-day read takes one CMR page per collection', async () => {
+  const ring = [
+    [-98, 30],
+    [-97, 30],
+    [-97, 31],
+    [-98, 31],
+    [-98, 30],
+  ];
+  const item = (i, product, day) => ({
+    meta: { 'concept-id': `${product}-${i}` },
+    umm: {
+      TemporalExtent: {
+        RangeDateTime: { BeginningDateTime: day + 'T17:00:00Z' },
+      },
+      AdditionalAttributes: [{ Name: 'CLOUD_COVERAGE', Values: ['5'] }],
+      SpatialExtent: {
+        HorizontalSpatialDomain: {
+          Geometry: {
+            GPolygons: [
+              {
+                Boundary: {
+                  Points: ring.map(([Longitude, Latitude]) => ({
+                    Longitude,
+                    Latitude,
+                  })),
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+  });
+  const hitsOf = { C2021957295: 538, C2021957657: 386 };
+  for (const spread of [true, false]) {
+    const served = { C2021957295: 0, C2021957657: 0 };
+    const requests = [];
+    const fetchImpl = async (url) => {
+      const id = Object.keys(hitsOf).find((k) => url.includes(k));
+      requests.push(id);
+      const size = new URL(url).searchParams.get('page_size');
+      const pageSize = Number(size) || 200;
+      const rows = Math.min(pageSize, hitsOf[id] - served[id]);
+      const start = served[id];
+      served[id] += rows;
+      return {
+        ok: true,
+        headers: {
+          get: () => (served[id] < hitsOf[id] ? `cursor-${served[id]}` : null),
+        },
+        json: async () => ({
+          hits: hitsOf[id],
+          items: Array.from({ length: rows }, (_, i) => {
+            const index = start + i;
+            const day = spread ? 18 - Math.floor(index / 30) : 18;
+            return item(index, id, '2026-09-' + String(day).padStart(2, '0'));
+          }),
+        }),
+      };
+    };
+    const catalog = { searchHls: (q) => searchHls({ ...q, fetchImpl }) };
+    const layer = createRecentImageryLayer({ catalog, now: () => NOW });
+    const found = layer.clearDayIn(await layer.readClearDays(BOX), BOX);
+    if (spread) assert.equal(found?.day, '2026-09-18');
+    else assert.equal(found, null);
+    assert.deepEqual(requests.sort(), Object.keys(hitsOf));
+  }
 });

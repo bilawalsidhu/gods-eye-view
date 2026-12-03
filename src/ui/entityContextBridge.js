@@ -52,7 +52,8 @@ import {
 } from './mobileSheets.js';
 import { useVoiceStore } from './stores/voice.js';
 import { createViewWeather } from './viewWeather.js';
-import { IMAGERY_LAYER, createViewImagery } from './viewImagery.js';
+import { contextNeedle } from './contextSearch.js';
+import { createViewImagery } from './viewImagery.js';
 import { layerOfferable } from '../data/layerOfferable.js';
 
 /** Camera distance (m) that frames an item of each kind. */
@@ -1094,16 +1095,12 @@ export function installEntityContext({
         { immediate: true, flush: 'post' },
       ),
     );
-    // The Recent Imagery row reads the layer's catalog for the settled view,
-    // only while Context shows it and the layer is off and offered.
-    // Its switch is read from the rows the Inspector already published.
-    const imageryModule = () => {
-      const module = manager()?.layers?.get?.(IMAGERY_LAYER)?.module;
-      return typeof module?.clearDayFor === 'function' ? module : null;
-    };
-    store.publishViewImagery(null);
+    // Recent Imagery row: its on/off switch comes from the Inspector rows already published.
+    const imageryModule = () =>
+      manager()?.layers?.get('recent-imagery')?.module;
     imagery = createViewImagery({
-      search: (box, options) => imageryModule().clearDayFor(box, options),
+      search: (box, options) => imageryModule().readClearDays(box, options),
+      rank: (answer, view) => imageryModule().clearDayIn(answer, view),
       publish: store.publishViewImagery,
     });
     stopInspectorWatchers.push(
@@ -1114,21 +1111,26 @@ export function installEntityContext({
           () => store.scopeTier,
           motionPending,
           () => store.inspectorRows,
-          () => store.layerRevision,
+          () => store.card,
+          () => contextNeedle.value,
         ],
         () => {
           const row = store.inspectorRows.find(
-            ({ id }) => id === IMAGERY_LAYER,
+            ({ id }) => id === 'recent-imagery',
           );
+          const windowDay = imageryModule()?.clearDayWindow?.() ?? null;
           imagery.update({
             shown:
               store.readViewContextShown() &&
+              !store.card &&
+              !contextNeedle.value &&
               layerOfferable(row) &&
-              Boolean(imageryModule()),
+              windowDay !== null,
             layerOn: Boolean(row?.enabled),
             moving: motionPending.value,
             view: hasCameraSnapshot ? store.view : null,
             tier: store.scopeTier,
+            windowDay,
           });
         },
         { immediate: true, flush: 'post' },

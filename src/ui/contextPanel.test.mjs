@@ -5,6 +5,7 @@ import { ownerFlagStyle, preloadOwnerFlags } from './ownerFlag.js';
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import { styleFixture } from '../testSupport/styleFixture.mjs';
+import { fakeLayerManager } from '../testSupport/fakeLayerManager.mjs';
 import assert from 'node:assert/strict';
 import { useCctvStore } from './stores/cctv.js';
 import { useLiveStore } from './stores/live.js';
@@ -274,20 +275,12 @@ function fixture(
   const picked = [];
   const letGone = [];
   const asked = [];
-  // The data manager's change listeners: a test announces a layer change.
-  const layerListeners = new Set();
+  const shared = fakeLayerManager(t, rows);
+  let manager = shared.manager;
+  // A test announces a layer change to the data manager's listeners.
   const notifyLayers = (change = { type: 'enabled' }) => {
-    layerListeners.forEach((listener) => listener(change));
+    shared.announce(change);
     if (!useInspector) cards.publishInspectorRows(manager.getAll());
-  };
-  let manager = {
-    layers: new Map(rows.map((row) => [row.id, row])),
-    isEnabled: (id) => Boolean(rows.find((row) => row.id === id)?.enabled),
-    getAll: () => rows.slice(),
-    subscribe(listener) {
-      layerListeners.add(listener);
-      return () => layerListeners.delete(listener);
-    },
   };
   const dataManager = () => manager;
   let point;

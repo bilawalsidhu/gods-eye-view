@@ -1,6 +1,6 @@
 // src/ui/contextImageryRow.test.mjs — Context's Recent Imagery row over
-// happy-dom: the camera, the Context bridge and the real layer, with its
-// catalog answered by hand.
+// happy-dom: the camera, the Context bridge and the real layer, initialised
+// on its first enable, with its catalog answered by hand.
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,6 +9,10 @@ import { createApp, nextTick } from 'vue';
 import ContextView from './views/ContextView.vue';
 import { resetListCardMemory } from './kit/ContextListCard.vue';
 import { resetContextLists } from './contextLists.js';
+import {
+  fakeLayerManager,
+  PRESENCE_DELAY_MS,
+} from '../testSupport/fakeLayerManager.mjs';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
@@ -16,8 +20,10 @@ import { createLayerCounts } from './layerCounts.js';
 import { installEntityContext } from './entityContextBridge.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeInput } from '../input/testDoubles.mjs';
-import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
+import { contextSearchOpen, contextSearchText } from './contextSearch.js';
+import { useDisplayStore } from './stores/display.js';
 import { createRecentImageryLayer } from '../layers/recentImagery/index.js';
+import { displayDay } from '../layers/recentImagery/display.js';
 import {
   candidate,
   fakeCatalog,
@@ -49,7 +55,7 @@ const shift = (rect, dLon) => ({
 });
 
 /** The real Recent Imagery layer on a fake catalog, off. */
-function imageryLayer() {
+function imageryLayer(clock) {
   const catalog = fakeCatalog();
   const timers = manualTimers();
   const layer = createRecentImageryLayer({
@@ -57,19 +63,15 @@ function imageryLayer() {
     renderer: fakeRenderer(),
     thumbnails: fakeThumbnails(),
     host: () => ({ collection: {}, kind: 'globe' }),
-    now: () => NOW,
+    now: () => clock.now,
     setTimeoutImpl: timers.setTimeoutImpl,
     clearTimeoutImpl: timers.clearTimeoutImpl,
   });
-  const viewer = { camera: {}, scene: { requestRender() {} } };
-  bindFakeCesiumCamera(viewer);
-  layer.init(viewer, { panel: { invalidate() {} } });
-  layer.attachMapStackController(fakeController());
   return { layer, catalog };
 }
 
 /** Context mounted with the bridge, a camera the test points, and Recent Imagery. */
-function fixture(t, { startOpen = true } = {}) {
+function fixture(t, { startOpen = true, clock = { now: NOW } } = {}) {
   resetListCardMemory();
   resetContextLists();
   const realFetch = globalThis.fetch;
@@ -79,7 +81,7 @@ function fixture(t, { startOpen = true } = {}) {
   const pinia = createPinia();
   const cards = useEntityCardStore(pinia);
   const chrome = usePanelChromeStore(pinia);
-  const { layer, catalog } = imageryLayer();
+  const { layer, catalog } = imageryLayer(clock);
   const row = {
     id: 'recent-imagery',
     name: 'Recent Imagery',
@@ -87,32 +89,11 @@ function fixture(t, { startOpen = true } = {}) {
     stats: {},
     module: layer,
   };
-  const rows = [row];
-  const listeners = new Set();
-  const switched = [];
-  const manager = {
-    layers: new Map(rows.map((entry) => [entry.id, entry])),
-    isEnabled: (id) => Boolean(rows.find((entry) => entry.id === id)?.enabled),
-    getAll: () => rows.slice(),
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    async setEnabled(id, enabled, { origin = 'programmatic' } = {}) {
-      switched.push({ id, enabled, origin });
-      const entry = rows.find((candidate) => candidate.id === id);
-      entry.enabled = Boolean(enabled);
-      if (enabled) entry.module.enable();
-      else entry.module.disable();
-      for (const listener of listeners)
-        listener({ type: 'visibility', layerId: id, enabled, origin });
-      return true;
-    },
-  };
+  const viewer = { scene: { requestRender() {} } };
+  const { manager, announce, switched } = fakeLayerManager(t, [row], { viewer });
   layer.attachDataManager({ adoptLayerParams: () => true });
 
   const app = createApp(ContextView).use(pinia);
-  const viewer = { scene: {} };
   const input = fakeInput(viewer);
   const cameraListeners = new Map();
   let pose = { lat: 0, lon: 0, height: 20_000_000 };
@@ -127,6 +108,7 @@ function fixture(t, { startOpen = true } = {}) {
       },
     },
   });
+  layer.attachMapStackController(fakeController());
   const counts = useLayerCountsStore(pinia);
   let owner = null;
   let dispose = () => {};
@@ -158,18 +140,24 @@ function fixture(t, { startOpen = true } = {}) {
   chrome.publish(owner, 'global-context-panel', { collapsed: !startOpen });
   chrome.publish(owner, 'data-panel', { collapsed: true });
 
-  /** Settle the camera over `next` at `height` metres. */
-  const point = async (next, height = CITY_M) => {
+  const setCamera = (next, height = CITY_M) => {
     rect = next;
     pose = {
       lat: (next.south + next.north) / 2,
       lon: (next.west + next.east) / 2,
       height,
     };
-    cameraListeners.get('moveEnd')();
+  };
+  const fire = (event) => cameraListeners.get(event)();
+  const flush = async () => {
     await nextTick();
     await turn();
     await nextTick();
+  };
+  const point = async (next, height = CITY_M) => {
+    setCamera(next, height);
+    fire('moveEnd');
+    await flush();
   };
   const answer = async (candidates) => {
     catalog.resolveLast(candidates);
@@ -178,6 +166,16 @@ function fixture(t, { startOpen = true } = {}) {
     await nextTick();
   };
   return {
+    pinia,
+    flush,
+    frame: async () => {
+      await new Promise((resolve) => setTimeout(resolve, PRESENCE_DELAY_MS * 2));
+      await flush();
+    },
+    setCamera,
+    fire,
+    announce,
+    clock,
     cards,
     layer,
     catalog,
@@ -189,9 +187,7 @@ function fixture(t, { startOpen = true } = {}) {
     imageryRow: () => document.querySelector('[data-imagery-row]'),
     open: async () => {
       chrome.publish(owner, 'global-context-panel', { collapsed: false });
-      await nextTick();
-      await turn();
-      await nextTick();
+      await flush();
     },
     close: async () => {
       chrome.publish(owner, 'global-context-panel', { collapsed: true });
@@ -210,6 +206,10 @@ test('a clear day at city framing with the layer off shows one row, a keyboard b
   const row = f.imageryRow();
   assert.ok(row, 'the row shows');
   assert.match(row.textContent, /Recent imagery · clear 30\sm on Dec\s1/);
+  assert.equal(
+    row.querySelector('.view-context__pointer-date').textContent,
+    displayDay('2026-12-01'),
+  );
   assert.equal(row.tagName, 'BUTTON', 'reached and pressed by keyboard');
   assert.equal(row.closest('#global-context-panel') !== null, true);
   // The view's box, not the layer's: the read changed nothing on the layer.
@@ -229,7 +229,7 @@ test('no clear day or a view past the layer limit shows nothing, and says nothin
   );
   // Globe scale: no read at all.
   await f.point(WHOLE_GLOBE, 20_000_000);
-  // Country framing over a 1,300 km box: no read either.
+  // Country framing over a box about 1,150 km wide (past the 1,000 km limit): no read either.
   await f.point({ west: -104, south: 27, east: -92, north: 34 }, 1_500_000);
   assert.equal(f.catalog.searches.length, 1);
   assert.equal(f.imageryRow(), null);
@@ -250,28 +250,9 @@ test('no catalog read while Context is closed', async (t) => {
   );
 });
 
-test('one read per quantized view; a new view aborts the read in flight', async (t) => {
-  const f = fixture(t);
-  await f.point(AUSTIN);
-  await f.point(shift(AUSTIN, 0.004));
-  assert.equal(f.catalog.searches.length, 1, 'a small pan keeps its read');
-  const first = f.catalog.searches[0].request;
-  await f.point(shift(AUSTIN, 1));
-  assert.equal(first.signal.aborted, true);
-  assert.equal(f.catalog.searches.length, 2);
-  await f.answer(CLEAR_DAYS);
-  assert.ok(f.imageryRow());
-  // Back over Austin: read again (its read was aborted), then cached.
-  await f.point(AUSTIN);
-  await f.answer(CLOUDY_DAYS);
-  await f.point(shift(AUSTIN, 1));
-  assert.ok(f.imageryRow(), 'the cached answer shows at once');
-  await f.point(AUSTIN);
-  assert.equal(f.catalog.searches.length, 3);
-});
-
 test('a tap turns Recent Imagery on with its box on the view, and the row goes', async (t) => {
   const f = fixture(t);
+  f.layer.setBox(shift(AUSTIN, 1));
   await f.point(AUSTIN);
   await f.answer(CLEAR_DAYS);
   f.imageryRow().click();
@@ -280,11 +261,19 @@ test('a tap turns Recent Imagery on with its box on the view, and the row goes',
   assert.deepEqual(f.switched, [
     { id: 'recent-imagery', enabled: true, origin: 'user' },
   ]);
+  assert.equal(
+    f.row.initialized,
+    true,
+    'the first enable initialised the layer',
+  );
+  assert.equal(f.layer.getSnapshot().boxError, null);
   assert.equal(f.layer.getSnapshot().enabled, true);
   assert.deepEqual(f.layer.getSnapshot().box, AUSTIN, 'the box is the view');
   assert.equal(f.imageryRow(), null, 'the layer is on: no row');
   // The layer runs its own search for the box; Context reads no more.
   const reads = f.catalog.searches.length;
+  assert.equal(reads, 2, 'one Context read and one layer search');
+  assert.deepEqual(f.catalog.searches[1].request.box, AUSTIN);
   await f.point(shift(AUSTIN, 1));
   assert.equal(f.catalog.searches.length, reads);
   assert.equal(f.imageryRow(), null);
@@ -308,18 +297,186 @@ test('opening Context or zooming never turns the layer on', async (t) => {
   assert.equal(f.layer.getSnapshot().enabled, false);
 });
 
-test('the row hides when the layer is turned on elsewhere, and returns when it is off', async (t) => {
+test('with the HLS source off there is no read and no row, and a shown row goes', async (t) => {
+  await t.test('HLS off before settling', async (t) => {
+    const f = fixture(t);
+    f.layer.setSources({ hls: false, viirs: true });
+    await f.point(AUSTIN);
+    assert.equal(f.catalog.searches.length, 0);
+    assert.equal(f.imageryRow(), null);
+  });
+  await t.test('HLS off after a clear day is shown', async (t) => {
+    const f = fixture(t);
+    await f.point(AUSTIN);
+    await f.answer(CLEAR_DAYS);
+    assert.ok(f.imageryRow());
+    f.layer.setSources({ hls: false });
+    f.announce({ type: 'params', layerId: 'recent-imagery' });
+    await f.flush();
+    assert.equal(f.imageryRow(), null);
+    assert.equal(f.catalog.searches.length, 1);
+  });
+});
+
+test('the row goes while the camera moves and returns when it settles', async (t) => {
   const f = fixture(t);
   await f.point(AUSTIN);
   await f.answer(CLEAR_DAYS);
   assert.ok(f.imageryRow());
-  await f.manager.setEnabled('recent-imagery', true, { origin: 'user' });
-  await nextTick();
-  await nextTick();
+  f.fire('moveStart');
+  await f.flush();
+  f.setCamera(shift(AUSTIN, 1));
   assert.equal(f.imageryRow(), null);
-  await f.manager.setEnabled('recent-imagery', false, { origin: 'user' });
-  await nextTick();
-  await nextTick();
-  assert.ok(f.imageryRow(), 'back from the cache');
+  assert.equal(f.cards.viewImagery, null);
+  await f.point(AUSTIN);
+  assert.ok(f.imageryRow());
+  assert.equal(f.catalog.searches.length, 1);
+});
+
+test('camera motion withdrawing a focused row keeps focus in Context', async (t) => {
+  const f = fixture(t);
+  await f.point(AUSTIN);
+  await f.answer(CLEAR_DAYS);
+  f.imageryRow().focus();
+  f.fire('moveStart');
+  await f.flush();
+  assert.equal(f.imageryRow(), null);
+  assert.notEqual(document.activeElement, document.body);
+  assert.ok(
+    document.querySelector('#global-context-panel').contains(document.activeElement),
+  );
+});
+
+test('Enter on the row hands focus to the Imagery list, not the body', async (t) => {
+  const f = fixture(t);
+  await f.point(AUSTIN);
+  await f.answer(CLEAR_DAYS);
+  const row = f.imageryRow();
+  row.focus();
+  assert.equal(document.activeElement, row);
+  // Enter on a native button dispatches a click.
+  row.click();
+  await f.flush();
+  assert.notEqual(document.activeElement, document.body);
+  await f.frame();
+  assert.equal(f.layer.getSnapshot().enabled, true);
+  assert.equal(f.imageryRow(), null);
+  assert.notEqual(document.activeElement, document.body);
+  assert.ok(document.activeElement.isConnected);
+  assert.ok(
+    ['context-list-tab-recent-imagery', 'context-tab-lists'].includes(
+      document.activeElement.id,
+    ),
+  );
+});
+
+test('after a clock seek the cached day is not offered', async (t) => {
+  const f = fixture(t);
+  await f.point(AUSTIN);
+  await f.answer(CLEAR_DAYS);
+  assert.match(f.imageryRow().textContent, /Dec\s1/);
+  f.clock.now = new Date('2026-06-15T12:00:00Z');
+  await f.point({ west: 2.15, south: 48.7, east: 2.55, north: 49 });
+  const reads = f.catalog.searches.length;
+  await f.point(AUSTIN);
+  assert.equal(f.imageryRow(), null);
+  assert.equal(f.catalog.searches.length, reads + 1);
+  assert.equal(f.catalog.searches.at(-1).request.now, f.clock.now);
+});
+
+test('no read and no row while the layer is not offered', async (t) => {
+  for (const change of [
+    { stats: { keyRequired: true } },
+    { stats: { sourceUnavailable: true } },
+    { stats: { transportStatus: 'auth-failed' } },
+    { showInTogglePanel: false },
+  ]) {
+    await t.test(JSON.stringify(change), async (t) => {
+      const f = fixture(t);
+      Object.assign(f.row, change);
+      await f.point(AUSTIN);
+      assert.equal(f.catalog.searches.length, 0);
+      assert.equal(f.imageryRow(), null);
+    });
+  }
+});
+
+test('a Context search hides the row and stops the read', async (t) => {
+  const f = fixture(t);
+  t.after(() => {
+    contextSearchOpen.value = false;
+    contextSearchText.value = '';
+  });
+  await f.point(AUSTIN);
+  assert.equal(f.catalog.searches.length, 1);
+  contextSearchOpen.value = true;
+  contextSearchText.value = 'x';
+  await f.flush();
+  assert.ok(f.catalog.searches[0].request.signal.aborted);
+  assert.equal(f.imageryRow(), null);
+  contextSearchText.value = '';
+  await f.flush();
+  await f.answer(CLEAR_DAYS);
+  assert.ok(f.imageryRow());
+  contextSearchText.value = 'x';
+  await f.flush();
+  assert.equal(f.imageryRow(), null);
+  assert.equal(f.cards.viewImagery, null);
+});
+
+test("the row's tap stays quiet when the layer cannot turn on or refuses the view", async (t) => {
+  const f = fixture(t);
+  await f.point(AUSTIN);
+  await f.answer(CLEAR_DAYS);
+  assert.ok(f.imageryRow());
+  const enable = f.manager.setEnabled;
+  const refused = t.mock.fn(async () => {
+    throw new Error('refused');
+  });
+  f.manager.setEnabled = refused;
+  await f.cards.openViewImagery();
   assert.equal(f.layer.getSnapshot().enabled, false);
+  assert.equal(refused.mock.callCount(), 1);
+  assert.ok(!f.row.initialized, 'the layer was never initialised');
+  assert.deepEqual(
+    f.layer.getSnapshot().box,
+    AUSTIN,
+    'the view became the box before the enable failed',
+  );
+  assert.equal(f.layer.getSnapshot().boxError, null);
+  const unchanged = t.mock.fn(async () => true);
+  f.manager.setEnabled = unchanged;
+  await f.cards.openViewImagery();
+  assert.equal(f.layer.getSnapshot().enabled, false);
+  assert.equal(unchanged.mock.callCount(), 1);
+  assert.deepEqual(f.layer.getSnapshot().box, AUSTIN);
+  f.manager.setEnabled = enable;
+  f.setCamera({ west: -104, south: 27, east: -92, north: 34 });
+  await f.cards.openViewImagery();
+  assert.deepEqual(
+    f.layer.getSnapshot().box,
+    AUSTIN,
+    'a refused view keeps the box',
+  );
+  assert.deepEqual(f.switched, []);
+  assert.equal(f.layer.getSnapshot().enabled, false);
+});
+
+test('on a phone, leaving the Context sheet aborts the read and coming back reads the view', async (t) => {
+  const f = fixture(t);
+  const display = useDisplayStore(f.pinia);
+  t.after(() => display.publishPhoneShell(null));
+  display.publishPhoneShell({ enabled: true, sheet: 'context' });
+  await f.flush();
+  await f.point(AUSTIN);
+  assert.equal(f.catalog.searches.length, 1);
+  display.publishPhoneShell({ enabled: true, sheet: 'layers' });
+  await f.flush();
+  assert.ok(f.catalog.searches[0].request.signal.aborted);
+  assert.equal(f.imageryRow(), null);
+  display.publishPhoneShell({ enabled: true, sheet: 'context' });
+  await f.flush();
+  assert.equal(f.catalog.searches.length, 2);
+  await f.answer(CLEAR_DAYS);
+  assert.ok(f.imageryRow());
 });

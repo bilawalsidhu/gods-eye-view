@@ -1,4 +1,4 @@
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { msg } from '../i18n/index.js';
 
 // The providers of Lists in Context. With two or more on, Lists has a
@@ -45,6 +45,29 @@ export function listForLayer(layerId) {
  * count). Their readouts report here as they show and hide.
  */
 export const contextListPresence = reactive({});
+
+/**
+ * Wait for a list's presence and the render that shows its tab.
+ * @param {string} id A CONTEXT_LISTS id.
+ * @param {number} timeoutMs
+ * @returns {Promise<boolean>} False when the wait expires.
+ */
+export function waitForContextListPresence(id, timeoutMs) {
+  if (contextListPresence[id]) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const stop = watch(
+      () => Boolean(contextListPresence[id]),
+      (on) => on && finish(true),
+      { flush: 'post' },
+    );
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    function finish(shown) {
+      clearTimeout(timer);
+      stop();
+      resolve(shown);
+    }
+  });
+}
 
 /**
  * Report whether a list's layer is on.

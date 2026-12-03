@@ -1,6 +1,7 @@
 <script setup>
-import { computed, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdated, ref, shallowRef, watch } from 'vue';
 import { focusedRow, replacementRow } from '../../cardFocus.js';
+import { listForLayer, waitForContextListPresence } from '../../contextLists.js';
 import { storeToRefs } from 'pinia';
 import { contextNeedle, contextSearchText, matchesMissionSearch } from '../../contextSearch.js';
 import { formatNumber, getLocale, t, tn } from '../../../i18n/index.js';
@@ -526,6 +527,8 @@ onBeforeUpdate(() => {
   if (!heldFocus && active.matches('.layer-card__toggle, .context-list-card__page-button')) {
     heldFocus = { fallback: active.closest('.layer-card') ?? active };
   }
+  // The imagery row goes while the camera moves and when its layer turns on.
+  if (!heldFocus && active.matches('[data-imagery-row]')) heldFocus = { fallback: rowFallback(viewBox.value) };
   if (!heldFocus && active.matches('.view-context__block, .view-context__blocks, .nearby-lists__title, .view-context__radius input')) {
     heldFocus = { fallback: active };
   }
@@ -681,17 +684,44 @@ function openDataLayers() {
   revealDataLayers(chrome);
 }
 
-// A clear recent satellite day for the view, read by the bridge while
-// Recent Imagery is off; the tap turns the layer on over the view. The
-// date never breaks across lines.
+// The date stays on one line in every locale, including those without word spaces.
 const imageryRow = computed(() => {
   const offer = store.viewImagery;
-  if (!offer || contextNeedle.value || globeView.value) return '';
-  return t('Recent imagery · clear {resolution} on {date}', {
+  if (!offer || store.card || contextNeedle.value || globeView.value) return null;
+  const text = t('Recent imagery · clear {resolution} on {date}', {
     resolution: displayMetres(offer.resolutionM),
-    date: displayDay(offer.day).replace(/\s/g, ' '),
+    date: '\u0000',
   });
+  const at = text.indexOf('\u0000');
+  if (at < 0) return { before: text, date: '', after: '' };
+  return { before: text.slice(0, at), date: displayDay(offer.day), after: text.slice(at + 1) };
 });
+
+// The Imagery readout publishes on its next panel frame. After the timeout,
+// focus can go to the Context panel's body.
+const LIST_SHOW_WAIT_MS = 2_000;
+
+// When the row goes, hand its focus to the Imagery list unless the user moved it.
+async function openImagery(event) {
+  const button = event.currentTarget;
+  const doc = globalThis.document;
+  const held = button?.contains(doc?.activeElement);
+  await store.openViewImagery();
+  await nextTick();
+  if (!held || button.isConnected) return;
+  const fell = doc.activeElement;
+  if (fell && fell !== doc.body && !(viewBox.value && fell === rowFallback(viewBox.value))) return;
+  const list = listForLayer('recent-imagery');
+  await waitForContextListPresence(list, LIST_SHOW_WAIT_MS);
+  await nextTick();
+  const active = doc.activeElement;
+  if (active && active !== doc.body && active !== fell) return;
+  (
+    doc.getElementById(`context-list-tab-${list}`) ??
+    doc.getElementById('context-tab-lists') ??
+    doc.querySelector('#global-context-panel [data-rail-scroller][tabindex]')
+  )?.focus({ preventScroll: true });
+}
 
 const suggestionView = computed((previous) =>
   store.viewMoving && previous ? previous : view.value,
@@ -760,9 +790,9 @@ function openSuggested() {
       </div>
     </template>
 
-    <UiButton v-if="imageryRow" class="view-context__pointer" data-imagery-row @click="store.openViewImagery()">
+    <UiButton v-if="imageryRow" class="view-context__pointer" data-imagery-row @click="openImagery">
       <UiIcon :name="FIELD_ICONS['recent-imagery']" :size="null" />
-      <span class="view-context__pointer-text">{{ imageryRow }}</span>
+      <span class="view-context__pointer-text">{{ imageryRow.before }}<span class="view-context__pointer-date">{{ imageryRow.date }}</span>{{ imageryRow.after }}</span>
       <span class="view-context__pointer-go">{{ t('Open') }} ›</span>
     </UiButton>
 

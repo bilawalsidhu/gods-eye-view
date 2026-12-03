@@ -22,7 +22,6 @@ import {
 import { STREET_LEVEL_LAYER } from '../streetLevelEvents.js';
 import { DEFAULT_CONTEXT_RADIUS_KM } from '../contextRadius.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
-import { IMAGERY_LAYER } from '../viewImagery.js';
 import {
   alertsNear,
   describeEntity,
@@ -305,7 +304,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   const viewWeather = shallowRef(null);
   /**
    * A clear Recent Imagery day for the view while that layer is off
-   * (ui/viewImagery.js): `{key, box, day, product, resolutionM}`, or null.
+   * (ui/viewImagery.js): `{day, resolutionM}`, or null.
    */
   const viewImagery = shallowRef(null);
   /**
@@ -354,24 +353,19 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   }
 
   /**
-   * The Recent Imagery row's tap: turn the layer on, as its Data Layers
-   * switch does, with its box on the view the row was read for.
-   * @returns {Promise<boolean>} Whether the layer is on with that box.
+   * The view becomes the box from the manager's viewer, which works before
+   * the layer's first init. Then the layer turns on as its Data Layers switch does.
    */
   async function openViewImagery() {
-    const offer = viewImagery.value;
     const dm = dataManager();
-    const layer = dm?.layers?.get?.(IMAGERY_LAYER)?.module;
-    if (!offer?.box || !dm?.setEnabled || typeof layer?.setBox !== 'function')
-      return false;
+    const layer = dm?.layers?.get('recent-imagery')?.module;
+    if (!viewImagery.value || !layer?.useCurrentView(dm.viewer)) return;
+    if (dm.isEnabled?.('recent-imagery')) return;
     try {
-      if (!dm.isEnabled?.(IMAGERY_LAYER))
-        await dm.setEnabled(IMAGERY_LAYER, true, { origin: 'user' });
+      await dm.setEnabled('recent-imagery', true, { origin: 'user' });
     } catch {
       // The layer's own row says why it did not turn on.
     }
-    if (!dm.isEnabled?.(IMAGERY_LAYER)) return false;
-    return layer.setBox(offer.box);
   }
 
   /** Manager identity changes invalidate row readers without a feed update. */
