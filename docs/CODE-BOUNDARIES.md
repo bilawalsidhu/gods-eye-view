@@ -332,29 +332,12 @@ share restoration and movement of controls between containers remain caller-owne
 
 ### Adding a Context list
 
-Weather, News and Recent Imagery expose their readouts as tabs in Context.
-Add its id, label and layers to `CONTEXT_LISTS` and `LIST_LAYERS` in
-`src/ui/contextLists.js`, and its body (`#context-list-<id>`, holding a
-dedicated body element) to `#context-lists` in `src/ui/views/ContextView.vue`.
-The body stays in the page while Context is closed or shows another tab, so
-the readout renders into it at any time. The readout reports
-`setContextListPresence(id, { count })` while its layer is on and
-`setContextListPresence(id, null)` when it goes off; that adds and removes the
-list tab. When one list is active, it has its own tab. When several are
-active, Lists holds a sub-tab for each.
-
-`showContextList(id)` selects the list tab. For an explicit open action, follow
-`showListInContext` in `src/voice/gevActions.js`. It selects the list, opens
-`global-context-panel` with `setPanelCollapsed(id, false, { explicit: true })`,
-then calls `revealPanel(id)` with that panel ID to show its sheet on phones.
-Feed refreshes update the readout in place. Context owns the rail scroller.
-
-Use `src/ui/kit/ContextListCard.vue` for the list. In
-`src/ui/weather/WeatherReadout.vue`, each active product supplies a row.
-The readout passes the selected product ID, handles `select` and `back`, and
-renders the product's settings and readings in the `detail` slot. The readout
-owner clears the selection when the product turns off. The briefing and
-observed frame time use the `filter` slot above the rows.
+News reports its presence through `setContextListPresence` in
+`src/ui/contextLists.js`, which adds or removes the list tab. The body in
+`src/ui/views/ContextView.vue` stays mounted across tab changes and
+`showContextList` selects it. Weather and Recent Imagery appear in Inspect.
+Context owns the rail scroller. On phones, the panel's reveal action opens
+its sheet.
 
 ### Rail accordions and shared content blocks
 
@@ -366,8 +349,7 @@ compactStatus, blocks }` in place. Their full-width native button headers expose
 adapter owns accordion state. Generic cards do not select data or enable layers.
 
 `blocks` is an ordered array of loose, optional `{ id, type, ... }` descriptors,
-rendered by `src/ui/rail/RailCardBlocks.vue`. The Weather readout also uses
-this component directly for its briefing and selected product details.
+rendered by `src/ui/rail/RailCardBlocks.vue`.
 
 - `summary`: `text`, a single summary line.
 - `list`: `list: { ariaLabel, items }`, keyed by `rail/RailRowList.vue`.
@@ -392,14 +374,13 @@ focused controls survive feed refreshes.
 Weather descriptors retain top-level `chips`, `list` and `legend` for non-DOM
 consumers. They expose `summary.settings`, `summary.actions` and optional
 `summary.result`; wind also retains its raw captured `summary.reading`.
-`readout: true` layer rows render only the toggle and source/meta line; their
-subscriptions still refresh the cards. Cards own configuration and readings.
+Data Layers renders each weather product’s settings, toggles and actions. Inspect
+shows its readings. Other `readout: true` rows keep the toggle and source line.
 
 Optional card/badge class names provide feature styling. Card titles use
 `.data-name` typography; meta/time/badges use `.data-toggle-meta` typography;
 setting/result labels use `.panel-title`; chips retain `.data-toggle-chip`.
-Reserve one status line, even without a legend. Use app tokens. Wind's footer
-reads the map center into a result after the action. The captured location stays
+Use app tokens. Wind's read action samples the map center. The captured location stays
 fixed until another read; model changes resample that location, units reformat
 it, and × clears both reading and map marker.
 
@@ -410,8 +391,8 @@ Keep persistence with panel chrome: collapse uses
 `godsEyeView.v6.panelCollapsed.<panelId>`, positions are
 not stored (`godsEyeView.v8.panelPos.<panelId>` stays reserved), and share state uses the registered panel id.
 Do not rename existing
-ids or reset persistence versions when adding a body. The WEATHER adapter is
-`src/ui/weatherPanel.js`; it keeps no time of its own and shows the world clock's.
+ids or reset persistence versions when adding a body. Weather readings appear
+in Inspect. Data Layers shows the product controls.
 
 ## Visual input
 
