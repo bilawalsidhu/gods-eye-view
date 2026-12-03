@@ -1517,6 +1517,9 @@ export function createAnnotationResolver({
     if (namedArea) {
       const fp = await adminAreaOutline(namedArea, scope, signal);
       if (isUnavailableCapability(fp) || isRateLimitedOutcome(fp)) return fp;
+      // A blip on the named relation is retried, never answered (and cached)
+      // with a boundary matched by name instead.
+      if (fp === undefined) return undefined;
       if (fp && !exceedsScopeArea(fp, scope)) {
         cacheWrite(footprintCache, cacheKey, fp);
         return fp;

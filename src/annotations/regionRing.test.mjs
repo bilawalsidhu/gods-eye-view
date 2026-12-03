@@ -351,6 +351,20 @@ test('region ring: a city is the boundary the geocoder says it is', async () => 
   assert.equal(asked[0], 3612394677, 'the metropolitan city it found');
 });
 
+test('region ring: a failed lookup of the named boundary is retried, not replaced', async () => {
+  const asked = [];
+  const { resolveRegionRingForQuery } = createAnnotationResolver({
+    featureSource: kathmanduAreas(asked),
+  });
+  const geocoder = geocoderFor({
+    ...kathmandu,
+    osm: { type: 'relation', id: 12394677 },
+  });
+  await resolveRegionRingForQuery('Kathmandu', undefined, geocoder);
+  await resolveRegionRingForQuery('Kathmandu', undefined, geocoder);
+  assert.deepEqual(asked, [3612394677, 3612394677]);
+});
+
 test('region ring: a numbered ward does not match its city by name', async () => {
   const asked = [];
   const { resolveRegionRingForQuery } = createAnnotationResolver({
