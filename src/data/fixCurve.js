@@ -12,9 +12,10 @@
  * reports, height changes evenly with time.
  *
  * The straight line between the reports is drawn instead (no curve) when
- * either report has no track, the pair is slower than 40 m/s (taxiing,
+ * either report has no track, the pair is slower than 10 m/s (taxiing,
  * hovering, holding still), or a track points more than 75° off the line
- * between them: the reports do not describe one smooth turn.
+ * between them: the reports do not describe one smooth turn. Helicopters
+ * fly their turns at 25–40 m/s, and curve like any aircraft.
  *
  * Each segment runs on for two seconds past its end along the same turn, so
  * when the next segment comes a little late the renderer keeps the icon moving
@@ -25,7 +26,7 @@ import { motionPosition } from '../render/motion/iconMotion.js';
 import { norm180, norm360 } from '../geo/vector.js';
 
 /** @constant {number} Pairs slower than this (m/s) are joined straight. */
-const CURVE_MIN_SPEED_MPS = 40;
+const CURVE_MIN_SPEED_MPS = 10;
 /** @constant {number} A track further than this (°) off the chord is joined straight. */
 const CURVE_MAX_TRACK_OFF_DEG = 75;
 /** @constant {number} How long (s) a segment runs on past its end. */

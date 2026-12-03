@@ -180,7 +180,7 @@ test('voice resumes the retained station through its muted handoff with Radio st
   await manager.setEnabled('radio', false, { origin: 'user' });
   layer.pause({ origin: 'user' });
   const channel = { readyState: 'open' };
-  let handedOff = false;
+  let heard = false;
   const voice = new RealtimeRadio({
     readRadioLayer: () => layer,
     readDataManager: () => manager,
@@ -190,8 +190,11 @@ test('voice resumes the retained station through its muted handoff with Radio st
     operations: {
       debugLog() {},
       stop() {
-        assert.equal(layer.getUIState().voiceDucked, true);
-        handedOff = true;
+        assert.fail('voice stays open while Radio plays');
+      },
+      mayReleaseRadio: () => {
+        heard = true;
+        return true;
       },
     },
   });
@@ -201,7 +204,8 @@ test('voice resumes the retained station through its muted handoff with Radio st
   assert.equal(layer.getUIState().audioState, 'paused');
   voice.setPendingPlayback(prepared);
   await voice.startPendingRadioHandoff();
-  assert.equal(handedOff, true);
+  assert.equal(heard, true, 'Radio is let through once playing');
+  assert.equal(layer.getUIState().voiceDucked, false);
   assert.equal(layer.getUIState().playingStationId, ID_A);
   assert.equal(layer.getUIState().audioState, 'playing');
   assert.equal(FakeAudio.made.at(-1).paused, false);

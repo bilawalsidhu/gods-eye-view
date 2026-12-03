@@ -1,4 +1,5 @@
 import {
+  COAST_FLOOR_CEILING_M,
   COAST_FLOOR_LIFT_M,
   COURSE_HOLD_SPEED_MPS,
   courseSlewCapDps,
@@ -293,9 +294,6 @@ export const COAST_FLOOR_LOOKAHEAD_MS = 10_000;
 /** How far apart (ms) the ground under a coast is read, and how long each
  *  piece of a coast the ground lifts runs. */
 export const COAST_FLOOR_STEP_MS = 1_000;
-/** A coast from above this height (m) never meets the ground: no terrain
- *  is this high, and a level coast only rises off the ellipsoid. */
-const COAST_ABOVE_TERRAIN_M = 9_000;
 
 /**
  * How far the ground lifts an icon at `position`: metres to raise it to
@@ -342,9 +340,11 @@ function raised(position, lift) {
 export function floorCoastArc(arc, t, cachedGroundFloor) {
   if (!(arc.maxDtS > 0) || typeof cachedGroundFloor !== 'function') return null;
   const fixCarto = toCartographicRadians(arc.fix);
+  // A coast from above the ceiling that does not descend never meets the
+  // ground: a level coast only rises off the ellipsoid.
   if (
     fixCarto &&
-    fixCarto.height > COAST_ABOVE_TERRAIN_M &&
+    fixCarto.height > COAST_FLOOR_CEILING_M &&
     !((arc.climbMps ?? 0) < 0)
   )
     return null;
@@ -1062,7 +1062,8 @@ export function createAircraftIcons({
    * is written as its item.
    */
   function _focusIcons(t, nowMs, target) {
-    if (!focusPassIsNeeded(target, state._iconFocusActive)) return;
+    if (!focusPassIsNeeded(target, state._iconFocusActive, layerId)) return;
+    const spotlightOn = focusPassIsNeeded(null, 0, layerId);
     const {
       advanceSpriteFocus,
       focusAlphaNeedsWrite,
@@ -1082,8 +1083,14 @@ export function createAircraftIcons({
       if (!icons.shown(id) && !state._models.has(id)) continue;
       const item = icons.item(id);
       const current = item.focus ?? 1;
-      // Nothing tracked and nothing pending: it stays at full emphasis.
-      if (!target && current === 1 && spriteFocusAtRest(item.meta)) continue;
+      // Nothing tracked, no spotlight, and nothing pending: stays at full emphasis.
+      if (
+        !target &&
+        !spotlightOn &&
+        current === 1 &&
+        spriteFocusAtRest(item.meta)
+      )
+        continue;
       const position = icons.position(id, t);
       const cameraDistance = eye ? distance(eye, position) : Number.NaN;
       const distanceScale = nearFarScalarValueAtDistance(
@@ -1107,6 +1114,9 @@ export function createAircraftIcons({
         target,
         spriteHalfWidthPx: widthPx * 0.5,
         spriteHalfHeightPx: heightPx * 0.5,
+        layerId,
+        entityId: id,
+        record: state.records?.data?.get(id) ?? null,
       });
       if (focus.active || focus.transitioning) active++;
       if (focus.transitioning) fading++;

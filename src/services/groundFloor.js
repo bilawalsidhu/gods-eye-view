@@ -1,3 +1,5 @@
+import { fixedIndex } from './fixedIndex.js';
+
 /**
  * Construct an instance-owned groundFloor service with explicit dependencies.
  * `floorResolveDeadlineMs` (default 1200) is FLOOR_RESOLVE_DEADLINE_MS; tests
@@ -23,6 +25,13 @@ export function createGroundFloor({
   const MESH_FLOOR_BELOW_PRIOR_M = 15;
   const MESH_FLOOR_ABOVE_PRIOR_M = 80;
 
+  /** @constant {number} Pitch of the coarse floor grid in degrees — the spacing
+   *  `coarseFloorCoord` rounds to, and therefore the step between adjacent cells. */
+  const FLOOR_CELL_DEG = 0.001;
+
+  /** @constant {number} Decimal places `coarseFloorCoord` keeps: the digits of `FLOOR_CELL_DEG`. */
+  const FLOOR_CELL_DIGITS = Math.round(-Math.log10(FLOOR_CELL_DEG));
+
   /**
    * Snaps a coordinate to the coarse (3-decimal, ~111 m) floor grid.
    * @param {number} lat
@@ -30,7 +39,32 @@ export function createGroundFloor({
    * @returns {{lat: number, lon: number}} Grid-cell coordinate.
    */
   function coarseFloorCoord(lat, lon) {
-    return { lat: Number(lat.toFixed(3)), lon: Number(lon.toFixed(3)) };
+    return {
+      lat: Number(lat.toFixed(FLOOR_CELL_DIGITS)),
+      lon: Number(lon.toFixed(FLOOR_CELL_DIGITS)),
+    };
+  }
+
+  /**
+   * One coordinate's coarse cell as an integer: `Number(deg.toFixed(3))` in
+   * thousandths of a degree (see `fixedIndex`).
+   * @param {number} deg
+   * @returns {number}
+   */
+  function coarseCellIndex(deg) {
+    return fixedIndex(deg, 3);
+  }
+
+  /**
+   * Key of a coarse cell in `_meshCells`: the two indices packed into one
+   * number, or the text form for an index too far out of range to pack.
+   * @param {number} latIndex @param {number} lonIndex
+   * @returns {number|string}
+   */
+  function meshCellKey(latIndex, lonIndex) {
+    return Math.abs(lonIndex) < 500_000 && Math.abs(latIndex) < 1e9
+      ? latIndex * 1_000_000 + lonIndex
+      : `${latIndex},${lonIndex}`;
   }
 
   /**
@@ -87,10 +121,6 @@ export function createGroundFloor({
     const lifted = floorM + liftM;
     return displayHeightM < lifted ? lifted : null;
   }
-
-  /** @constant {number} Pitch of the coarse floor grid in degrees — the spacing
-   *  `coarseFloorCoord` rounds to, and therefore the step between adjacent cells. */
-  const FLOOR_CELL_DEG = 0.001;
 
   /** @constant {number} Resolved neighbours required before one may be borrowed.
    *  A single reading cannot be checked against anything: a hangar roof and an
@@ -361,8 +391,8 @@ export function createGroundFloor({
   // The visible photogrammetric mesh can sit above the bare-earth DEM. Use the nearest
   // validated mesh reading in the cell to keep contacts above the visible surface.
   // Slightly above is fine. The DEM provides the instant prior, fallback and sanity gate.
-  /** @type {Map<string, Array<{lat: number, lon: number, h: number}>>}
-   *  coarse cell key -> rendered-surface readings (m, ellipsoidal), each kept
+  /** @type {Map<number|string, Array<{lat: number, lon: number, h: number}>>}
+   *  coarse cell key (`meshCellKey`) -> rendered-surface readings (m, ellipsoidal), each kept
    *  at the point it was probed. A read answers from the reading nearest the
    *  asked point, so a viaduct and the street beside it in one cell keep their
    *  own heights. */
@@ -405,8 +435,7 @@ export function createGroundFloor({
       !Number.isFinite(heightM)
     )
       return;
-    const c = coarseFloorCoord(lat, lon);
-    const key = `${c.lat},${c.lon}`;
+    const key = meshCellKey(coarseCellIndex(lat), coarseCellIndex(lon));
     if (!_meshCells.has(key)) _meshCells.set(key, [{ lat, lon, h: heightM }]);
   }
 
@@ -431,10 +460,11 @@ export function createGroundFloor({
    */
   function reportValidatedMeshFloorCell(lat, lon, heightM) {
     if (![lat, lon, heightM].every(Number.isFinite)) return false;
-    const cell = coarseFloorCoord(lat, lon);
-    const prior = cachedRealEllipsoidalGround(cell.lat, cell.lon);
+    const latIndex = coarseCellIndex(lat);
+    const lonIndex = coarseCellIndex(lon);
+    const prior = cachedRealEllipsoidalGround(latIndex / 1000, lonIndex / 1000);
     if (!meshFloorSampleWithinPrior(heightM, prior)) return false;
-    const key = `${cell.lat},${cell.lon}`;
+    const key = meshCellKey(latIndex, lonIndex);
     const readings = _meshCells.get(key);
     if (!readings) {
       _meshCells.set(key, [{ lat, lon, h: heightM }]);
@@ -475,8 +505,9 @@ export function createGroundFloor({
   function cachedMeshFloor(lat, lon) {
     if (!_meshPreferred) return null;
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-    const c = coarseFloorCoord(lat, lon);
-    const readings = _meshCells.get(`${c.lat},${c.lon}`);
+    const readings = _meshCells.get(
+      meshCellKey(coarseCellIndex(lat), coarseCellIndex(lon)),
+    );
     if (!readings) return null;
     if (readings.length === 1) return readings[0].h;
     const k = Math.cos((lat * Math.PI) / 180) ** 2;
@@ -511,8 +542,43 @@ export function createGroundFloor({
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
     const mesh = cachedMeshFloor(lat, lon);
     if (mesh != null) return mesh;
-    const c = coarseFloorCoord(lat, lon);
-    return cachedRealEllipsoidalGround(c.lat, c.lon);
+    return cachedRealEllipsoidalGround(
+      coarseCellIndex(lat) / 1000,
+      coarseCellIndex(lon) / 1000,
+    );
+  }
+
+  /**
+   * Ground-floor reads for one synchronous loop. DEM reads share a value
+   * per ~111 m cell except at rounding boundaries. Mesh reads use each
+   * point's nearest sample. Build a reader per loop: cells warm up between loops.
+   * @returns {(lat: number, lon: number) => (number|null|undefined)}
+   */
+  function floorReader() {
+    if (_meshPreferred) return cachedGroundFloor;
+    const cells = new Map();
+    const perDeg = 1 / FLOOR_CELL_DEG;
+    return (lat, lon) => {
+      const y = lat * perDeg,
+        x = lon * perDeg;
+      const row = Math.round(y),
+        column = Math.round(x);
+      // cachedGroundFloor picks the cell as toFixed does (coarseCellIndex).
+      // At a cell edge that and Math.round can pick different cells, so an
+      // edge point asks directly.
+      if (!(
+        Math.abs(Math.abs(y - row) - 0.5) > 1e-6 &&
+        Math.abs(Math.abs(x - column) - 0.5) > 1e-6
+      ))
+        return cachedGroundFloor(lat, lon);
+      const key = row * 1e6 + column;
+      let floor = cells.get(key);
+      if (floor === undefined) {
+        floor = cachedGroundFloor(lat, lon) ?? null;
+        cells.set(key, floor);
+      }
+      return floor;
+    };
   }
 
   /** @constant {number} Max ms a one-shot consumer (trail backfill) waits for
@@ -663,6 +729,7 @@ export function createGroundFloor({
     cachedMeshFloor,
     _clearMeshFloorCellsForTest,
     cachedGroundFloor,
+    floorReader,
     FLOOR_RESOLVE_DEADLINE_MS,
     resolveGroundFloorCellsBounded,
     resolveGroundFloorCells,

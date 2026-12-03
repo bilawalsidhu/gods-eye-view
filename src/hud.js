@@ -17,6 +17,7 @@
  *
  * Color theming is driven by the active shader mode via CSS custom properties.
  */
+import { nextBand } from './data/viewBands.js';
 import { applicationServices } from './services/application.js';
 
 import { toDegrees, toRadians } from './geo/index.js';
@@ -190,19 +191,23 @@ function summaryForbiddenWords(context) {
   ];
 }
 
-/** The name shown for a _viewBand() id. */
+/** The name shown for each band of the shared zoom ladder (data/viewBands.js). */
 function viewBandLabel(band) {
   switch (band) {
-    case 'STREET':
-      return t('STREET', { context: 'view band' });
-    case 'CITY':
+    case 6:
+      return t('DISTRICT', { context: 'view band' });
+    case 5:
       return t('CITY', { context: 'view band' });
-    case 'METRO':
+    case 4:
       return t('METRO', { context: 'view band' });
-    case 'REGIONAL':
+    case 3:
       return t('REGIONAL', { context: 'view band' });
+    case 2:
+      return t('COUNTRY', { context: 'view band' });
+    case 1:
+      return t('CONTINENTAL', { context: 'view band' });
     default:
-      return t('GLOBAL', { context: 'view band' });
+      return t('GLOBE', { context: 'view band' });
   }
 }
 
@@ -380,6 +385,10 @@ export class IntelHUD {
     // A) kick a real AI summary once the intro fly-to settles.
     this._firstMetricsShown = false;
     this._firstSummaryKicked = false;
+    this._showingAiSummary = false;
+    this._lastSummarySyncBand = null;
+    this._lastSummarySyncAltTag = null;
+    this._lastSummarySyncProvenance = null;
     // ALT readout datum: the camera height the renderer reports is ELLIPSOIDAL, the
     // number a viewer reads is MSL. N comes from the same lazy ~2.7 MB EGM96
     // chunk the flight layers use — requested on the first telemetry tick of a
@@ -405,6 +414,7 @@ export class IntelHUD {
       if (this._summaryRequest || typing) {
         // Cancelled requests and partially typed replies are not reusable answers.
         this._lastSummarySignature = null;
+        this._lastSummaryReply = null;
       }
       this._summaryRequest?.abort();
       this._stopSummaryTyping();
@@ -790,12 +800,43 @@ export class IntelHUD {
       ona,
     };
 
-    // First time we have real telemetry: replace the "Awaiting telemetry..."
-    // placeholder with the deterministic summary line instantly (no network),
-    // so there's always meaningful context on screen. The AI summary upgrades
-    // this within a second via the moveEnd kick / periodic refresh.
-    if (!this._firstMetricsShown) {
+    // Keep the deterministic summary line synced live whenever the view band,
+    // feed provenance warning, or printed altitude tag changes (and no settled
+    // AI reply owns the current band). That prevents stale "LOADING | DISTRICT
+    // ALT 2.2KM" text from clinging to the top-left HUD during continuous
+    // ascents, descents, or feed-state changes.
+    const band = this._viewBand(altM);
+    const provenance = hudTelemetryProvenance(
+      this._dataManager?.getAll?.() || [],
+    );
+    const provenanceKey = provenance
+      ? `${provenance.state}:${(provenance.names || []).join(',')}`
+      : '';
+    const altDisplayM = Number.isFinite(altMslM) ? altMslM : altM;
+    const altTag = hudAltitude(altDisplayM);
+    const prevBand = this._lastSummarySyncBand;
+    const bandChanged = prevBand != null && band !== prevBand;
+    const altChanged =
+      this._lastSummarySyncAltTag != null &&
+      altTag !== this._lastSummarySyncAltTag;
+    const provenanceChanged =
+      this._lastSummarySyncProvenance != null &&
+      provenanceKey !== this._lastSummarySyncProvenance;
+    if (
+      !this._firstMetricsShown ||
+      bandChanged ||
+      (!this._showingAiSummary &&
+        !this._summaryTypingInterval &&
+        (altChanged || provenanceChanged))
+    ) {
+      if (bandChanged) {
+        this._lastSummaryReply = null;
+        this._markSummaryDirty();
+      }
       this._firstMetricsShown = true;
+      this._lastSummarySyncBand = band;
+      this._lastSummarySyncAltTag = altTag;
+      this._lastSummarySyncProvenance = provenanceKey;
       this._setSummaryText(this._composeSummary(), false);
     }
 
@@ -871,16 +912,15 @@ export class IntelHUD {
   }
 
   /**
-   * Classify the camera altitude into a named observation band.
+   * The camera altitude's band on the shared zoom ladder (0 Globe .. 6
+   * District), the bands Smart Layers and its notices name.
    * @param {number} altM - Camera altitude in meters.
-   * @returns {'STREET'|'CITY'|'METRO'|'REGIONAL'|'GLOBAL'} Band label.
+   * @returns {number} Band index.
    */
   _viewBand(altM) {
-    if (altM < 1200) return 'STREET';
-    if (altM < 5000) return 'CITY';
-    if (altM < 30000) return 'METRO';
-    if (altM < 250000) return 'REGIONAL';
-    return 'GLOBAL';
+    // The shared band with its hysteresis, as Smart Layers and Context track it.
+    this._band = nextBand(this._band ?? null, altM) ?? 0;
+    return this._band;
   }
 
   /**
@@ -933,11 +973,11 @@ export class IntelHUD {
    * @returns {{ city: string, poi: string, lat: number, lon: number, distKm: number }|null}
    *   Nearest point with distance, or null if no POIs are loaded.
    */
-  _nearestKnownPoint(latDeg, lonDeg) {
+  _nearestKnownPoint(latDeg, lonDeg, maxKm = Infinity) {
     let best = null;
     for (const point of NEARBY_POINTS) {
       const distKm = greatCircleKm({ lat: latDeg, lon: lonDeg }, point);
-      if (!best || distKm < best.distKm) {
+      if (distKm <= maxKm && (!best || distKm < best.distKm)) {
         best = { ...point, distKm };
       }
     }
@@ -956,8 +996,16 @@ export class IntelHUD {
 
     const modeLabel = this._view.mode || t(MODE_LABELS.normal);
     const region = this._regionLabel(m.latDeg, m.lonDeg);
-    const nearest = this._nearestKnownPoint(m.latDeg, m.lonDeg);
     const band = this._viewBand(m.altM);
+    // At Globe/Continental scale (>= 1,500 km), report the clean coordinate
+    // sector instead of naming a local landmark. At City/District (< 20 km),
+    // only cite a curated landmark within 25 km so non-preset cities (e.g.
+    // Helsinki, 77 km across the sea from Tallinn) report their own sector.
+    const nearest = this._nearestKnownPoint(
+      m.latDeg,
+      m.lonDeg,
+      band <= 1 ? -1 : band >= 5 ? 25 : Infinity,
+    );
     const window = this._viewWindowKm(m.latDeg);
     // Rough local timezone from longitude (15 deg per hour)
     const utcOffset = Math.round(m.lonDeg / 15);
@@ -1047,9 +1095,8 @@ export class IntelHUD {
 
   /** {@link _updateSummary}'s work. */
   async _runSummaryUpdate(animate, force) {
-    const fallbackText = this._composeSummary();
     if (!this._latestMetrics) {
-      this._setSummaryText(fallbackText, animate);
+      this._setSummaryText(this._composeSummary(), animate);
       return;
     }
     if (!force && !this._summaryDirty) return;
@@ -1061,7 +1108,7 @@ export class IntelHUD {
     if (!(await this._summaryAvailable())) {
       if (revision !== this._summaryRevision) return;
       this._summaryDirty = false;
-      this._setSummaryText(fallbackText, animate);
+      this._setSummaryText(this._composeSummary(), animate);
       return;
     }
     if (revision !== this._summaryRevision) return;
@@ -1078,9 +1125,9 @@ export class IntelHUD {
       console.warn('[HUD] summary context unavailable:', error);
       // Left dirty on purpose: the next periodic tick retries instead of
       // sticking on the fallback line for the rest of the session. The
-      // fallback was composed for this view; a moved camera keeps its own.
+      // fallback is composed from current metrics so a live climb isn't rewound.
       if (revision === this._summaryRevision)
-        this._setSummaryText(fallbackText, animate);
+        this._setSummaryText(this._composeSummary(), animate);
       return;
     }
     if (revision !== this._summaryRevision) return;
@@ -1092,7 +1139,7 @@ export class IntelHUD {
     ].some((list) => list?.length);
     if (!described) {
       this._summaryDirty = false;
-      this._setSummaryText(fallbackText, false);
+      this._setSummaryText(this._composeSummary(), false);
       return;
     }
     const signature = JSON.stringify(context);
@@ -1105,12 +1152,14 @@ export class IntelHUD {
       if (this._lastSummaryReply)
         this._setSummaryText(
           aiSummaryLine(this._lastSummaryReply, context.warning),
+          false,
+          true,
         );
       return;
     }
     if (this._summaryRequest) return;
 
-    if (force) this._setSummaryText(fallbackText, false);
+    if (force) this._setSummaryText(this._composeSummary(), false);
     this._summaryDirty = false;
     this._lastSummarySignature = signature;
     this._lastSummaryReply = null;
@@ -1130,7 +1179,7 @@ export class IntelHUD {
       if (revision !== this._summaryRevision) return;
       if (isHudSummaryUnconfigured(response.status, data)) {
         this._summaryUnconfigured = true;
-        this._setSummaryText(fallbackText, animate);
+        this._setSummaryText(this._composeSummary(), animate);
         return;
       }
       if (!response.ok || !data?.summary) {
@@ -1147,11 +1196,13 @@ export class IntelHUD {
         this._lastSummaryReply = data.summary;
       }
       // The warning is the HUD's own translated state, not the model's words.
+      const hasReply = Boolean(this._lastSummaryReply);
       this._setSummaryText(
-        this._lastSummaryReply
+        hasReply
           ? aiSummaryLine(this._lastSummaryReply, context.warning)
-          : fallbackText,
+          : this._composeSummary(),
         animate,
+        hasReply,
       );
     } catch (error) {
       // The 5 s timeout is a failure like any other; a move's abort (or
@@ -1164,7 +1215,7 @@ export class IntelHUD {
         this._lastSummarySignature = null;
         this._summaryDirty = true;
       }
-      if (!moved) this._setSummaryText(fallbackText, animate);
+      if (!moved) this._setSummaryText(this._composeSummary(), animate);
     } finally {
       window.clearTimeout(timeout);
       if (this._summaryRequest === controller) this._summaryRequest = null;
@@ -1175,7 +1226,8 @@ export class IntelHUD {
     }
   }
 
-  _setSummaryText(text, animate) {
+  _setSummaryText(text, animate, isAi = false) {
+    this._showingAiSummary = Boolean(isAi);
     // Nothing types out off screen: the text is there when the view is back.
     if (animate && this._displayed) {
       this._typeSummary(text);

@@ -114,6 +114,17 @@ export const TRACK_MAX_GRADE = 0.05;
 export const TRACK_SETTLE_MPS = 0.5;
 export const TRACK_SNAP_M = 2_000;
 export const MARKER_PIXEL_SIZE = 18;
+/**
+ * Shrink rail discs smoothly as the camera pulls out from District (8 km) into
+ * Regional views (80 km), so bright commuter dots stay crisp without dominating
+ * regional airspace beside aircraft icons.
+ */
+export const RAIL_SCALE_BY_DISTANCE = Object.freeze({
+  near: 8_000,
+  nearValue: 1,
+  far: 80_000,
+  farValue: 0.45,
+});
 export const SELECTED_CARD_REFRESH_MS = 250;
 /** While a train is selected, every other train is drawn at this opacity. */
 export const UNSELECTED_TRAIN_ALPHA = 0.35;

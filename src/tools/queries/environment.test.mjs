@@ -652,7 +652,7 @@ test('military awareness gathers contacts around a point and marks failures', as
   });
   assert.equal(result.data.radius_km, 100);
   const voice = catalogForSurface(catalog, 'voice');
-  assert.equal(voice.get('aircraft_in_area'), undefined);
+  assert.equal(voice.get('find_aircraft'), undefined);
   assert.deepEqual(
     Object.keys(
       (

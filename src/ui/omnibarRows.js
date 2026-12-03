@@ -764,6 +764,10 @@ export function stepLabel(step) {
       return t('Nearest aircraft');
     case 'follow':
       return t('Follow {target}', { target: step.query.toUpperCase() });
+    case 'spotlight':
+      return step.action === 'clear'
+        ? t('Clear spotlight')
+        : t('Spotlight {target}', { target: step.label || step.query });
     default:
       return '';
   }

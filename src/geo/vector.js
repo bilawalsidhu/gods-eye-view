@@ -40,7 +40,7 @@ export const cross = (a, b) =>
   vec(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 export const magnitude = (a) => Math.sqrt(dot(a, a));
 /** Straight-line (chord) distance, not along the surface. */
-export const distance = (a, b) => magnitude(sub(a, b));
+export const distance = (a, b) => Math.sqrt(distanceSquared(a, b));
 /**
  * The squared chord distance, allocating nothing: what per-frame code
  * compares and, through `Math.sqrt`, measures with (bit for bit `distance`).
@@ -76,6 +76,16 @@ export const RADIANS_PER_DEGREE = Math.PI / 180;
 const DEGREES_PER_RADIAN = 180 / Math.PI;
 export const toRadians = (degrees) => degrees * RADIANS_PER_DEGREE;
 export const toDegrees = (radians) => radians * DEGREES_PER_RADIAN;
+/** A point on the unit sphere, for comparing distances with one dot product. */
+export function unitVector(lat, lon, out = { x: 0, y: 0, z: 0 }) {
+  const phi = (lat * Math.PI) / 180;
+  const lambda = (lon * Math.PI) / 180;
+  const cosPhi = Math.cos(phi);
+  out.x = cosPhi * Math.cos(lambda);
+  out.y = cosPhi * Math.sin(lambda);
+  out.z = Math.sin(phi);
+  return out;
+}
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /** `a` to `b` by `t`, written as the default renderer writes it. */
 export const lerp = (a, b, t) => (1 - t) * a + t * b;

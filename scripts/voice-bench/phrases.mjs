@@ -486,10 +486,11 @@ export const DIALOGUES = Object.freeze([
     turns: ['Track UAL428', 'Stop'],
     results: {
       track_entity: [{ ok: true, tracking: 'UAL428', layerId: 'flights' }],
-      move_camera: [null, { ok: true, stopped: false, tracking: true, note: 'No camera motion was active; an entity is being tracked.' }],
+      // Stop ends the tracking too, so it says something was moving.
+      move_camera: [null, { ok: true, action: 'move_camera', motion: 'stop', stopped: true, wasMoving: true }],
     },
     first: { expect: 'track_entity', typedArgs: [where('track_entity', (a) => /UAL\s*428/i.test(a.query || ''))] },
-    second: { expect: 'stop_tracking' },
+    second: { expect: { oneOf: ['move_camera', 'stop_tracking'] } },
   },
   {
     id: 'paris-then-closer',

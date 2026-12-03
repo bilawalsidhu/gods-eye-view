@@ -110,7 +110,8 @@ test('fleet render time is shared without resampling or mutating the supplied in
     },
     {
       time: end,
-      position: Cesium.Cartesian3.fromDegrees(-96.99, 30, 1000),
+      // 480 m in 60 s: slower than any curve (data/fixCurve), so straight.
+      position: Cesium.Cartesian3.fromDegrees(-96.995, 30, 1000),
       track: 90,
     },
   ];
@@ -146,7 +147,8 @@ test('tracked callers still sample a fresh delayed time without a fleet epoch', 
     },
     {
       time: Cesium.JulianDate.addSeconds(start, 60, new Cesium.JulianDate()),
-      position: Cesium.Cartesian3.fromDegrees(-96.99, 30, 1000),
+      // 480 m in 60 s: slower than any curve (data/fixCurve), so straight.
+      position: Cesium.Cartesian3.fromDegrees(-96.995, 30, 1000),
       track: 90,
     },
   ];

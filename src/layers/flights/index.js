@@ -17,6 +17,8 @@ import {
   snapshotAnswer,
 } from '../../time/snapshotTimeline.js';
 import { worldClock } from '../../time/worldClock.js';
+import { createTimelineRecords } from '../../data/timelineRecord.js';
+import { followsClock, noteGrounded, writeTimelineState } from './policy.js';
 
 /** Compose one civil-flight layer with application-owned scene services. */
 export function createCivilFlightLayer({
@@ -39,6 +41,14 @@ export function createCivilFlightLayer({
   parts.queries = createQueries(context);
   parts.clockFollow = createClockFollow(context);
   parts.categories = createCategories(context);
+  parts.timelineRecords = createTimelineRecords({
+    state: flightState,
+    parts,
+    followsClock: () => followsClock(flightState),
+    write: writeTimelineState,
+    noteGrounded: (icao24, onGround) =>
+      noteGrounded(flightState, parts.motion, icao24, onGround),
+  });
   const applySnapshot = createFlightSnapshotRenderer({
     flightState,
     placement: services.placement ?? null,

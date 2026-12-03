@@ -124,6 +124,8 @@ export const TRAIL_COLOR = '#00d4ff';
 /** @constant {number} Combined cap on trail vertices (backfill + live accumulation). */
 
 export const TRAIL_MAX_POINTS = 2000;
+/** How often (ms) the tracked aircraft's dense track is read again for its trail. */
+export const TRAIL_REFRESH_MS = 60_000;
 
 // The tracked history's floor work per poll (see data/trailFloor).
 export {
@@ -156,6 +158,23 @@ export const POLL_INTERVAL_MS = 30_000;
 /** Whether the layer shows the world clock's time instead of the live feed:
  *  its source declares a timeline and the clock is away from live. */
 export const followsClock = (state) => state.timeline?.active() === true;
+
+/** Write what a contact's fixes say at a time into its record
+ *  (src/data/timelineRecord.js), where they say. */
+export function writeTimelineState(record, { baroM, speedMps }) {
+  if (baroM !== undefined) record.altitude = baroM;
+  if (speedMps !== undefined) record.velocity = speedMps;
+}
+
+/** Keep which contacts stand on the floor under where they are drawn. */
+export function noteGrounded(state, motion, icao24, onGround) {
+  if (onGround) {
+    state._grounded.add(icao24);
+  } else if (state._grounded.delete(icao24)) {
+    state._floorPinned.delete(icao24);
+    motion._retireDisplayFloorState(icao24, Date.now());
+  }
+}
 
 /** How far behind the time contacts are drawn (ms): the feed's display
  *  delay live, none following the clock, whose snapshots are loaded ahead

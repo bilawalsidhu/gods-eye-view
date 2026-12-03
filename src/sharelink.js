@@ -352,25 +352,36 @@ export class ShareLinkManager {
   /**
    * Restore a share hash now, even when it is the one the address already
    * shows: an owner that changed the view under it (Stories, after a GEV
-   * scene) hands the person's view back this way. Navigation must be watched.
+   * scene, or tab view history) hands the person's view back this way.
+   * Navigation must be watched.
    * @param {string} hash Without the leading `#`.
+   * @param {{ layerOrigin?: string, dormantShare?: boolean }} [options] Optional
+   *   layer-restore origin override (e.g. `'local-restore'` for tab view
+   *   history so start layers keep Smart Layers ownership across reloads) and
+   *   whether Smart Layers should enter dormant mode on settle.
    * @returns {boolean} Whether a restore began: false when the hash is not a
    *   share state, which a later hashchange may then try again.
    */
-  restore(hash) {
+  restore(hash, { layerOrigin, dormantShare } = {}) {
     if (this._destroyed || !this._onNavigate || typeof hash !== 'string')
       return false;
     const url = new URL(window.location.href);
     url.hash = hash;
     history.replaceState(history.state, '', url.href);
     this._knownHash = null;
-    if (this._handleLocationChange(this._onNavigate)) return true;
+    if (
+      this._handleLocationChange(this._onNavigate, {
+        layerOrigin,
+        dormantShare,
+      })
+    )
+      return true;
     this._knownHash = null;
     return false;
   }
 
   /** @returns {boolean} Whether a restore began. */
-  _handleLocationChange(onNavigate) {
+  _handleLocationChange(onNavigate, { layerOrigin, dormantShare } = {}) {
     if (this._destroyed) return false;
     const hash = window.location.hash.slice(1);
     // Back/Forward fires both popstate and hashchange for one entry.
@@ -378,6 +389,8 @@ export class ShareLinkManager {
     this._knownHash = hash;
     const state = this._parseShareHash(hash);
     if (!state) return false;
+    if (layerOrigin) state.layerOrigin = layerOrigin;
+    if (typeof dormantShare === 'boolean') state.dormantShare = dormantShare;
     this._beginIncomingRestore(state);
     onNavigate(state);
     try {
