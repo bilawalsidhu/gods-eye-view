@@ -119,19 +119,22 @@ const nearGround = (entry) =>
  * @returns {Array<{lat: number, lon: number}>}
  */
 export function fixesToFloor(history, atMs) {
+  const from = entryBefore(history, atMs);
   return history
-    .slice(entryBefore(history, atMs))
+    .slice(from)
     .filter(
-      (entry) => entry.epochMs <= atMs + FLOOR_AHEAD_MS && nearGround(entry),
+      (entry, i) =>
+        (i <= 1 || entry.epochMs <= atMs + FLOOR_AHEAD_MS) && nearGround(entry),
     );
 }
 
 /**
  * Stand a contact's fixes on the ground around `atMs` on it, and raise those
- * in the air that are below it onto it: a barometric altitude reads the day's pressure too, tens of metres
- * low on some, and an aircraft rolling out still reports itself in the air.
- * Ground read later, or better, raises them then, but the two it is drawn
- * between now are left once raised, so it never steps.
+ * in the air that are below it onto it: a barometric altitude reads the day's
+ * pressure too, tens of metres low on some, and an aircraft rolling out still
+ * reports itself in the air. The two it is drawn between now are always
+ * among them, however far apart. Ground read later, or better, moves them
+ * then; those two only up, out of the ground, so it never drops.
  * @param {object[]|undefined} history
  * @param {number} atMs
  * @param {{cachedGroundFloor: (lat: number, lon: number) => number|null,
@@ -146,9 +149,9 @@ export function floorTimelineFixes(history, atMs, ground, liftM) {
   const from = entryBefore(history, atMs);
   for (let i = from; i < history.length; i++) {
     const entry = history[i];
-    if (entry.epochMs > atMs + FLOOR_AHEAD_MS) break;
+    const drawnNow = i <= from + 1;
+    if (!drawnNow && entry.epochMs > atMs + FLOOR_AHEAD_MS) break;
     if (!nearGround(entry)) continue;
-    if (entry.flooredM !== undefined && i <= from + 1) continue;
     const groundM = ground.cachedGroundFloor(entry.lat, entry.lon);
     if (!known(groundM)) {
       // Asked for once; the answer is read on a later pass.
@@ -160,6 +163,7 @@ export function floorTimelineFixes(history, atMs, ground, liftM) {
     const was = entry.flooredM ?? entry.heightM ?? -Infinity;
     entry.flooredM = was;
     if (Math.abs(heightM - was) <= FLOOR_MOVES_M) continue;
+    if (drawnNow && heightM < was) continue;
     entry.flooredM = heightM;
     // A new position, not the old one moved: a curve is kept by its ends.
     entry.position = fromDegrees(entry.lon, entry.lat, heightM);

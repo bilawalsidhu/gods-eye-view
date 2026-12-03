@@ -240,10 +240,33 @@ test('ground not known yet is asked for once, and stands the fixes when it comes
   height.m = RUNWAY_M;
   assert.equal(floorTimelineFixes(history, 105_000, ground, STANDS_M), true);
   assert.deepEqual(heights(history).slice(2), [633, 633, 633]);
-  // Read better, only the fixes it has not reached move: it never steps.
+  // Read lower, only the fixes it has not reached move: it never drops.
+  height.m = RUNWAY_M - 5;
+  assert.equal(floorTimelineFixes(history, 105_000, ground, STANDS_M), true);
+  assert.deepEqual(heights(history).slice(2), [633, 633, 628]);
+  // Read higher, all of them do: it is never left underground.
   height.m = RUNWAY_M + 5;
   assert.equal(floorTimelineFixes(history, 105_000, ground, STANDS_M), true);
-  assert.deepEqual(heights(history).slice(2), [633, 633, 638]);
+  assert.deepEqual(heights(history).slice(2), [638, 638, 638]);
+});
+
+test('ground first read too low still raises the two fixes it is drawn between when read better', () => {
+  const fixes = [fix(0, 620, false, 60), fix(10, 620, false, 60)];
+  const history = landed(5, fixes).state._positionHistory.get('a');
+  const height = { m: FIELD_M };
+  const ground = groundAt(height);
+  assert.equal(floorTimelineFixes(history, 5_000, ground, STANDS_M), false);
+  height.m = RUNWAY_M;
+  assert.equal(floorTimelineFixes(history, 5_000, ground, STANDS_M), true);
+  assert.deepEqual(heights(history).slice(0, 2), [633, 633]);
+});
+
+test('both fixes it is drawn between are raised, however far apart', () => {
+  const fixes = [fix(0, 600, false, 60), fix(120, 600, false, 60)];
+  const history = landed(30, fixes).state._positionHistory.get('a');
+  assert.equal(fixesToFloor(history, 30_000).length, 2);
+  floorTimelineFixes(history, 30_000, groundAt({ m: RUNWAY_M }), STANDS_M);
+  assert.deepEqual(heights(history).slice(0, 2), [633, 633]);
 });
 
 test('the ground is read for the fixes from the time shown to a minute on', () => {
