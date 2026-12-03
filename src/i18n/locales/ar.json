@@ -2398,6 +2398,8 @@
   "Photo · {licence}": "صورة · {licence}",
   "Photo: {photographer} · {licence}": "صورة: {photographer} · {licence}",
   "Photos": "صور",
+  "Looking for a photo…": "جارٍ البحث عن صورة…",
+  "No photo available": "لا تتوفر صورة",
   "Pick Line to measure a distance or Area for its size, then click points on the map; double-click or Enter finishes": "اختر «خط» لقياس مسافة أو «مساحة» لقياس حجمها، ثم انقر نقاطًا على الخريطة؛ وانقر نقرًا مزدوجًا أو اضغط Enter للإنهاء",
   "Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)": "اختر نمطًا: عادي أو CRT أو NVG أو FLIR أو أنمي أو نوار (المفاتيح 1–6)",
   "Pick a shape, then click the map.": "اختر شكلًا، ثم انقر على الخريطة.",
