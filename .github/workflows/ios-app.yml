@@ -491,6 +491,60 @@ jobs:
 
           echo "ipa: $(du -h "$IPA" | cut -f1), $(find "$APP" -type f | wc -l | tr -d ' ') files in the app"
 
+      # A rolling release takes whatever is uploaded to it. Only a build whose
+      # number is above the published one may replace it: two builds inside the
+      # same UTC minute share a number (see scripts/build-clock.mjs), and a
+      # rerun of an older commit produces a lower one, so an unconditional
+      # upload would replace a newer app with an older one and the phone would
+      # refuse it as a downgrade. The number is read from the `.ipa` that was
+      # just built, never recomputed from the clock: what ships is what is
+      # compared. `CURRENT_PROJECT_VERSION` is what Xcode writes here as
+      # `CFBundleVersion`.
+      - name: Check the build number rises
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          BUILT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' ios/build/unpacked/Payload/GodsEyeView.app/Info.plist)"
+          case "$BUILT" in
+            ''|*[!0-9]*)
+              echo "::error::the built ipa carries CFBundleVersion '$BUILT', not a positive integer"
+              exit 1
+              ;;
+          esac
+
+          PREVIOUS=""
+          PREVIOUS_DIR="$RUNNER_TEMP/published-ipa"
+          rm -rf "$PREVIOUS_DIR"
+          mkdir -p "$PREVIOUS_DIR"
+          # No release, or no .ipa in it, means there is nothing to outrank yet.
+          if gh release download ios-latest --pattern '*.ipa' --dir "$PREVIOUS_DIR" 2>/dev/null; then
+            PREVIOUS_IPA="$(find "$PREVIOUS_DIR" -name '*.ipa' -type f -print -quit)"
+            if [ -n "$PREVIOUS_IPA" ]; then
+              rm -rf "$PREVIOUS_DIR/unpacked"
+              mkdir -p "$PREVIOUS_DIR/unpacked"
+              unzip -q "$PREVIOUS_IPA" -d "$PREVIOUS_DIR/unpacked"
+              PREVIOUS_APP="$(find "$PREVIOUS_DIR/unpacked/Payload" -maxdepth 1 -name '*.app' -type d -print -quit)"
+              if [ -z "$PREVIOUS_APP" ]; then
+                echo "::error::$PREVIOUS_IPA carries no Payload/*.app, so its build number cannot be read"
+                exit 1
+              fi
+              PREVIOUS="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PREVIOUS_APP/Info.plist" 2>/dev/null || true)"
+              case "$PREVIOUS" in
+                ''|*[!0-9]*)
+                  echo "::error::the published ipa carries CFBundleVersion '$PREVIOUS', not an integer, so the new build cannot be proven newer"
+                  exit 1
+                  ;;
+              esac
+            fi
+          fi
+
+          echo "ipa build number: built $BUILT, published ${PREVIOUS:-none}"
+          if [ -n "$PREVIOUS" ] && [ "$BUILT" -le "$PREVIOUS" ]; then
+            echo "::error::the built ipa is $BUILT, not above the published $PREVIOUS: uploading it would replace a newer app with a downgrade"
+            exit 1
+          fi
+
       - name: Publish the IPA to the rolling release
         env:
           GH_TOKEN: ${{ github.token }}
