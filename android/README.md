@@ -39,8 +39,12 @@ https://github.com/Neo690/gods-eye-view/releases/latest/download/gods-eye-view.a
 ```
 
 Open that link on the phone, download, and install (the browser asks once to
-allow installs from that source). Each build gets a fresh `versionCode`, so the
-installer offers it as an update.
+allow installs from that source). The version is the moment of the build, never
+a number chosen by hand: `versionName` is `1.<days since 2026-01-01 UTC>.<minutes
+into that UTC day>` and `versionCode` counts seconds since the same instant
+(`android/app/build.gradle`). Both only grow, so a CI build always offers itself
+as an update and an APK built earlier — on a laptop or on the runner — can never
+sit above one published later.
 
 The CI key comes from the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
 `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` repository secrets; the keystore

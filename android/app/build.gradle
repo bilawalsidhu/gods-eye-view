@@ -10,10 +10,37 @@ def ciKeystore = System.getenv('GEV_KEYSTORE_PATH')
 def ciKeyAlias = System.getenv('GEV_KEY_ALIAS') ?: 'godseyeview'
 def ciStorePassword = System.getenv('GEV_KEYSTORE_PASSWORD')
 def ciKeyPassword = System.getenv('GEV_KEY_PASSWORD') ?: ciStorePassword
-// A per-build version code keeps the phone's installer on the "update" path
-// instead of treating a new download as the same version.
-def buildVersionCode = (System.getenv('GEV_VERSION_CODE') ?: '1').toInteger()
-def buildVersionName = (System.getenv('GEV_VERSION_NAME') ?: '1.0')
+// The APK's version is the moment of the build, never a number someone picks.
+// Android refuses an APK whose versionCode is not above the installed one, so a
+// local build that chose its own code could sit above every published build
+// until the CI caught up — the desktop shipped exactly that with a local
+// 1.0.200. The clock removes the choice, with the epoch and the shape the
+// desktop installer stamps:
+//
+//   1.<days since 2026-01-01 UTC>.<minutes into that UTC day>
+//
+// The versionCode counts whole seconds since the same instant: it only grows
+// with time, two builds share one only inside the same second (where the name
+// repeats for a whole minute), and it stays under Android's 2,100,000,000
+// ceiling until 2092.
+def versionEpochMs = java.time.Instant.parse('2026-01-01T00:00:00Z').toEpochMilli()
+def clockVersion = { long nowMs ->
+  long elapsed = nowMs - versionEpochMs
+  if (elapsed < 0) {
+    throw new GradleException('The build clock is before 2026-01-01T00:00:00Z; fix the machine clock.')
+  }
+  def code = elapsed.intdiv(1000L)
+  if (code > 2_100_000_000L) {
+    throw new GradleException('The build clock is past the last versionCode Android accepts.')
+  }
+  [
+    code: code.toInteger(),
+    name: "1.${elapsed.intdiv(86_400_000L)}.${elapsed.mod(86_400_000L).intdiv(60_000L)}".toString(),
+  ]
+}
+def buildVersion = clockVersion(System.currentTimeMillis())
+def buildVersionCode = buildVersion.code
+def buildVersionName = buildVersion.name
 // Origin of a running copy of this project's server. The live layers ask their
 // own origin for /api/*; the shell replays those calls here. Empty keeps the
 // app self-contained, with the server-backed layers reporting unavailable.

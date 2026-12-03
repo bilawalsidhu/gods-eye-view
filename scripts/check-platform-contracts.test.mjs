@@ -133,11 +133,11 @@ test('a publisher that ignores shared web changes is caught', () => {
   assert.ok(failed(evaluatePlatformContracts(files), 'publish.windows.paths'));
 });
 
-test('an Android default version drift is caught', () => {
+test('an Android version clock drift is caught', () => {
   const files = mutate(
     'android/app/build.gradle',
-    "System.getenv('GEV_VERSION_CODE') ?: '1'",
-    "System.getenv('GEV_VERSION_CODE') ?: '2'",
+    "java.time.Instant.parse('2026-01-01T00:00:00Z')",
+    "java.time.Instant.parse('2026-01-02T00:00:00Z')",
   );
   assert.ok(failed(evaluatePlatformContracts(files), 'android.version'));
 });
